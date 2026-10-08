@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Meadow: internal apps as code, on your Postgres</title>
+    <meta name="description" content="Build internal apps as React and SQL, governed by Postgres row-level security. Self-host for free or run with SSO, SCIM and audit for your team." />
+    <meta name="theme-color" content="#059669" />
+    <meta property="og:title" content="Meadow: internal apps as code, on your Postgres" />
+    <meta property="og:description" content="Internal apps as React and SQL, with row-level security, SSO and an MCP server for coding agents." />
+    <meta property="og:image" content="%VITE_SITE_URL%/images/og.png" />
+    <meta property="og:type" content="website" />
+    <link rel="canonical" href="%VITE_SITE_URL%/" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preload" as="image" href="/images/meadow-fog.webp" />
+    <script>
+      (function () {
+        var t = localStorage.getItem('meadow-site-theme');
+        if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        document.documentElement.dataset.theme = t;
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
