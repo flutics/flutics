@@ -123,6 +123,11 @@ func run(cfg config.Config, migrateOnly bool, log *slog.Logger) error {
 		return nil
 	}
 	log.Info("cluster", "instance", node.ID, "version", version.Version, "rate_limit", limiter.Kind(), "events", q.Kind(), "db_max_conns", p.Config().MaxConns)
+	if cfg.MCPEnabled {
+		log.Info("mcp server on", "url", cfg.PublicURL+"/mcp", "auth", "bearer token or session")
+	} else {
+		log.Info("mcp server off (MCP_SERVER_ENABLED=false)")
+	}
 
 	// Background work stops on bg cancel, after HTTP has drained.
 	bg, cancelBG := context.WithCancel(context.WithoutCancel(ctx))
