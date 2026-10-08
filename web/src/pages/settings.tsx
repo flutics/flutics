@@ -725,6 +725,103 @@ function ConnectionsAdmin() {
   );
 }
 
+type TelemetryView = {
+  enabled: boolean;
+  admin_enabled: boolean;
+  disabled_by: '' | 'admin' | 'MEADOW_TELEMETRY' | 'DO_NOT_TRACK';
+  endpoint: string;
+  interval_hours: number;
+  installation_id: string;
+  last_sent_at?: string;
+  last_status: string;
+  next_run_at?: string;
+  payload: unknown;
+  last_payload?: unknown;
+};
+
+function Telemetry() {
+  const toast = useToast();
+  const [view, setView] = useState<TelemetryView | null>(null);
+  const [show, setShow] = useState<'' | 'next' | 'last'>('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    get('/admin/telemetry').then(setView);
+  }, []);
+  if (!view) return null;
+  const envOff = view.disabled_by === 'MEADOW_TELEMETRY' || view.disabled_by === 'DO_NOT_TRACK';
+  const toggle = async (on: boolean) => {
+    setBusy(true);
+    try {
+      setView(await put('/admin/telemetry', { enabled: on }));
+      toast(on ? 'Telemetry on' : 'Telemetry off');
+    } catch (e: any) {
+      toast(e.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const status = view.enabled ? 'On' : envOff ? `Off · ${view.disabled_by === 'DO_NOT_TRACK' ? 'DO_NOT_TRACK=1' : 'MEADOW_TELEMETRY=off'}` : 'Off';
+  return (
+    <div className="panel" style={{ maxWidth: 620 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <h3>Telemetry</h3>
+        <span className={'tg ' + (view.enabled ? 'g' : '')}>{status}</span>
+      </div>
+      <p className="ds">Anonymous, aggregate usage report sent once a day by one instance</p>
+      <dl className="kv" style={{ margin: '12px 0' }}>
+        <dt>Endpoint</dt>
+        <dd className="mono">{view.endpoint}</dd>
+        <dt>Installation ID</dt>
+        <dd className="mono">{view.installation_id}</dd>
+        <dt>Last sent</dt>
+        <dd>
+          {view.last_sent_at ? ago(view.last_sent_at) : 'Never'}
+          {view.last_status ? <span className="sub"> · {view.last_status}</span> : null}
+        </dd>
+        {view.enabled && view.next_run_at && (
+          <>
+            <dt>Next report</dt>
+            <dd>{fmtDate(view.next_run_at)}</dd>
+          </>
+        )}
+      </dl>
+      <div className="srow">
+        <div className="l">
+          <b>Send usage report</b>
+          {envOff && <span>Disabled by the server environment</span>}
+        </div>
+        <Switch on={view.enabled} disabled={envOff || busy} onChange={toggle} />
+      </div>
+      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
+        <button className="btn" onClick={() => setShow('next')}>
+          View payload
+        </button>
+      </div>
+      <Modal
+        title="Telemetry payload"
+        open={!!show}
+        onCancel={() => setShow('')}
+        footer={null}
+        width={640}
+      >
+        {view.last_payload ? (
+          <div style={{ marginBottom: 10 }}>
+            <Seg
+              value={show || 'next'}
+              options={[
+                ['next', 'Next report'],
+                ['last', 'Last sent'],
+              ]}
+              onChange={(k) => setShow(k as 'next' | 'last')}
+            />
+          </div>
+        ) : null}
+        <div className="code-view">{JSON.stringify(show === 'last' ? view.last_payload : view.payload, null, 2)}</div>
+      </Modal>
+    </div>
+  );
+}
+
 export function Settings() {
   const { tab = 'profile' } = useParams();
   const { can, path, me } = useShell();
@@ -735,7 +832,7 @@ export function Settings() {
     ['tokens', 'API tokens'],
   ];
   if (can('workspaces:update')) tabs.push(['sso', 'SSO & SCIM'], ['connections', 'Connections']);
-  if (me.instance_admin) tabs.push(['storage', 'Storage']);
+  if (me.instance_admin) tabs.push(['storage', 'Storage'], ['telemetry', 'Telemetry']);
   return (
     <div className="pg">
       <PageH title="Settings" />
@@ -743,7 +840,7 @@ export function Settings() {
         {tabs.map(([k, l]) => (
           <button key={k} className={tab === k ? 'on' : ''} onClick={() => nav(path('settings/' + k))}>
             {l}
-            {(k === 'sso' || k === 'connections' || k === 'storage') && (
+            {(k === 'sso' || k === 'connections' || k === 'storage' || k === 'telemetry') && (
               <span className="tg" style={{ marginLeft: 4 }}>
                 Admin
               </span>
@@ -757,6 +854,7 @@ export function Settings() {
       {tab === 'sso' && can('workspaces:update') && <SSO />}
       {tab === 'connections' && can('workspaces:update') && <ConnectionsAdmin />}
       {tab === 'storage' && me.instance_admin && <Storage />}
+      {tab === 'telemetry' && me.instance_admin && <Telemetry />}
     </div>
   );
 }
