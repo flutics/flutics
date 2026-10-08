@@ -28,7 +28,7 @@ queries:
     sql: |
       select to_char(date_trunc('month', booked_at), 'YYYY-MM') as month, sum(amount_usd) as revenue, count(*) as bookings
       from bookings
-      where booked_at >= (date_trunc('month', current_date) - make_interval(months => :months - 1))::date
+      where booked_at >= (date_trunc('month', current_date) - (:months - 1) * interval '1 month')::date
       group by 1 order by 1
     args:
       months: { type: int, default: 12, min: 1, max: 36 }
@@ -38,7 +38,7 @@ queries:
     sql: |
       select region, sum(amount_usd) as revenue, count(*) as bookings
       from bookings
-      where booked_at >= (date_trunc('month', current_date) - make_interval(months => :months - 1))::date
+      where booked_at >= (date_trunc('month', current_date) - (:months - 1) * interval '1 month')::date
       group by region order by revenue desc
     args:
       months: { type: int, default: 12, min: 1, max: 36 }

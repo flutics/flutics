@@ -94,7 +94,7 @@ export function Users() {
               <td className="sub">{u.email}</td>
               <td style={{ whiteSpace: 'normal' }}>{u.groups.map((g: any) => g.name).join(', ') || <span className="sub">—</span>}</td>
               <td>
-                {u.roles.length ? u.roles.map((r: any) => <span key={r.id} className={'tg' + (r.name === 'Owner' ? ' g' : '')} style={{ marginRight: 4 }}>{r.name}</span>) : <span className="sub">via groups</span>}
+                {u.roles?.length ? u.roles.map((r: any) => <span key={r.id} className={'tg' + (r.name === 'Owner' ? ' g' : '')} style={{ marginRight: 4 }}>{r.name}</span>) : <span className="sub">via groups</span>}
                 {u.status !== 'active' && <span className="tg r">suspended</span>}
               </td>
               <td>{sourceTag(u.source)}</td>

@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -13,6 +15,7 @@ import (
 	"github.com/allanbr/meadow/internal/manifest"
 	"github.com/allanbr/meadow/internal/rbac"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // AppInfo is catalog metadata for an app or dataset.
@@ -400,6 +403,9 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 			}
 		}
 	}
+	if err := typecheckQueries(ctx, tx, schema, vr.Compiled); err != nil {
+		return res, err
+	}
 	if err := syncImporterPrivileges(ctx, tx, appID); err != nil {
 		return nil, err
 	}
@@ -508,4 +514,49 @@ func bumpPatch(v string) string {
 	}
 	p := semverParts(v)
 	return fmt.Sprintf("%d.%d.%d", p[0], p[1], p[2]+1)
+}
+
+// typecheckQueries prepares every query against the migrated schema so type and
+// name errors surface at publish time instead of at the first call.
+func typecheckQueries(ctx context.Context, tx pgx.Tx, schema string, c *manifest.Compiled) error {
+	if c == nil {
+		return nil
+	}
+	path := []string{manifest.QuoteIdent(schema)}
+	rows, err := tx.Query(ctx, `select distinct 'exports_' || a.schema_name from meadow.app_imports i join meadow.apps a on a.id = i.exporter_app_id
+		where i.importer_app_id = (select id from meadow.apps where schema_name = $1) and i.kind = 'view'`, schema)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var sn string
+		rows.Scan(&sn)
+		path = append(path, manifest.QuoteIdent(sn))
+	}
+	rows.Close()
+	path = append(path, "meadow_rt", "pg_catalog")
+	if _, err := tx.Exec(ctx, "set local search_path = "+strings.Join(path, ", ")); err != nil {
+		return err
+	}
+	ids := make([]string, 0, len(c.Queries))
+	for id := range c.Queries {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		sp, err := tx.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		_, err = sp.Prepare(ctx, "", c.Queries[id].SQL)
+		sp.Rollback(ctx)
+		if err != nil {
+			var pe *pgconn.PgError
+			if errors.As(err, &pe) && (pe.Code == "42P01" || pe.Code == "42501" || pe.Code == "3F000") {
+				continue // pending imports and privileges are checked at runtime
+			}
+			return &Error{Status: 422, Msg: fmt.Sprintf("query %s: %s", id, pgMessage(err))}
+		}
+	}
+	return nil
 }
