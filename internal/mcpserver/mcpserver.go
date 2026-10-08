@@ -16,6 +16,7 @@ import (
 	"github.com/flutics/meadow/internal/client"
 	"github.com/flutics/meadow/internal/manifest"
 	"github.com/flutics/meadow/internal/scaffold"
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -40,7 +41,7 @@ type validateIn struct {
 
 type publishIn struct {
 	Dir       string            `json:"dir,omitempty" jsonschema:"app directory containing meadow.yaml and src/main.tsx (stdio only)"`
-	Manifest  string            `json:"manifest,omitempty" jsonschema:"meadow.yaml contents (instead of dir)"`
+	Manifest  string            `json:"manifest,omitempty" jsonschema:"meadow.yaml contents"`
 	Files     map[string]string `json:"files,omitempty" jsonschema:"app sources by path, e.g. {\"src/main.tsx\": \"...\"} (with manifest)"`
 	Workspace string            `json:"workspace,omitempty" jsonschema:"workspace slug"`
 	Force     bool              `json:"force,omitempty" jsonschema:"allow destructive schema changes (drops data)"`
@@ -99,7 +100,8 @@ func build(version string, remote bool, conn func(w string) (*client.Client, str
 			return text(rules + "\n\nJSON Schema:\n" + string(manifest.JSONSchema)), nil, nil
 		})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "scaffold_app", Description: "Create a starter app (meadow.yaml, src/main.tsx, editor types). Writes to dir when given, otherwise returns the files."},
+	mcp.AddTool(s, &mcp.Tool{Name: "scaffold_app", Description: pick(remote, "Create a starter app (meadow.yaml, src/main.tsx, editor types). Writes to dir when given, otherwise returns the files.",
+		"Create a starter app (meadow.yaml, src/main.tsx, editor types) and return the files."), InputSchema: inputSchema[scaffoldIn](remote)},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in scaffoldIn) (*mcp.CallToolResult, any, error) {
 			if in.Dir != "" && remote {
 				return nil, nil, errNoFS
@@ -118,7 +120,7 @@ func build(version string, remote bool, conn func(w string) (*client.Client, str
 			return jsonResult(files)
 		})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "validate_manifest", Description: "Validate a meadow.yaml locally (schema, types, SQL, RLS expressions, exports). Returns errors and warnings."},
+	mcp.AddTool(s, &mcp.Tool{Name: "validate_manifest", Description: "Validate a meadow.yaml locally (schema, types, SQL, RLS expressions, exports). Returns errors and warnings.", InputSchema: inputSchema[validateIn](remote)},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in validateIn) (*mcp.CallToolResult, any, error) {
 			src := []byte(in.Manifest)
 			if len(src) == 0 {
@@ -137,7 +139,8 @@ func build(version string, remote bool, conn func(w string) (*client.Client, str
 			return jsonResult(Validate(src))
 		})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "publish_app", Description: "Build and publish an app: either dir (stdio only) or manifest plus files (src/main.tsx and its relative imports). Applies additive schema migrations; destructive changes need force. Use dry_run to preview the plan."},
+	mcp.AddTool(s, &mcp.Tool{Name: "publish_app", Description: pick(remote, "Build and publish an app: either dir or manifest plus files (src/main.tsx and its relative imports). Applies additive schema migrations; destructive changes need force. Use dry_run to preview the plan.",
+		"Build and publish an app from manifest plus files (src/main.tsx and its relative imports; bundled on the server). Applies additive schema migrations; destructive changes need force. Use dry_run to preview the plan."), InputSchema: inputSchema[publishIn](remote)},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in publishIn) (*mcp.CallToolResult, any, error) {
 			c, w, err := conn(in.Workspace)
 			if err != nil {
@@ -187,7 +190,7 @@ func build(version string, remote bool, conn func(w string) (*client.Client, str
 			return jsonResult(out)
 		})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "list_apps", Description: "Apps and datasets in a workspace, with versions, imports and exports."},
+	mcp.AddTool(s, &mcp.Tool{Name: "list_apps", Description: "Apps and datasets in a workspace, with versions, imports and exports.", InputSchema: inputSchema[wsArg](remote)},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in wsArg) (*mcp.CallToolResult, any, error) {
 			c, w, err := conn(in.Workspace)
 			if err != nil {
@@ -255,6 +258,29 @@ func Validate(src []byte) map[string]any {
 		warns = []manifest.Issue{}
 	}
 	return map[string]any{"ok": vr.OK(), "errors": errs, "warnings": warns, "slug": m.Slug, "version": m.Version}
+}
+
+func pick(remote bool, stdio, http string) string {
+	if remote {
+		return http
+	}
+	return stdio
+}
+
+// inputSchema is In's inferred schema. Over HTTP the server has no filesystem
+// and no CLI config, so dir is dropped and workspace is described as required.
+func inputSchema[In any](remote bool) *jsonschema.Schema {
+	s, err := jsonschema.For[In](nil)
+	if err != nil {
+		panic(err)
+	}
+	if remote {
+		delete(s.Properties, "dir")
+		if w := s.Properties["workspace"]; w != nil {
+			w.Description = "workspace slug (see list_workspaces)"
+		}
+	}
+	return s
 }
 
 func text(s string) *mcp.CallToolResult {
