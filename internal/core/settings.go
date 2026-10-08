@@ -207,12 +207,12 @@ type TestResult struct {
 	Backend string  `json:"backend"`
 }
 
-func openStorage(m map[string]any) (storage.Storage, error) {
+func (s *Service) openStorage(m map[string]any) (storage.Storage, error) {
 	var c storage.Config
 	if err := fromMap(m, &c); err != nil {
 		return nil, errf(400, "invalid storage settings")
 	}
-	st, err := storage.Open(c)
+	st, err := storage.OpenWith(c, s.DB)
 	if err != nil {
 		return nil, errf(400, "%v", err)
 	}
@@ -225,7 +225,7 @@ func (s *Service) TestSetting(ctx context.Context, key string, in SettingInput) 
 	if err != nil {
 		return nil, err
 	}
-	c, err := openStorage(m)
+	c, err := s.openStorage(m)
 	if err != nil {
 		return &TestResult{OK: false, Error: err.Error()}, nil
 	}
@@ -246,7 +246,7 @@ func (s *Service) SaveSetting(ctx context.Context, key string, in SettingInput, 
 	if err != nil {
 		return nil, err
 	}
-	c, err := openStorage(m)
+	c, err := s.openStorage(m)
 	if err != nil {
 		return nil, err
 	}
@@ -305,7 +305,7 @@ func (s *Service) ApplySettings(ctx context.Context, key string) error {
 	if err != nil {
 		return err
 	}
-	st, err := storage.Open(c)
+	st, err := storage.OpenWith(c, s.DB)
 	if err != nil {
 		return err
 	}

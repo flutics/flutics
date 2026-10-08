@@ -50,7 +50,7 @@
         <li class="checked">RBAC scoped to workspaces; groups; per-workspace app catalog</li>
         <li class="checked">Shell: catalog, pinned tabs, customizable sidebar, Cmd+K, dark mode, settings, admin pages</li>
         <li class="checked">CLI (<code>login</code>, <code>init</code>, <code>validate</code>, <code>build</code>, <code>dev</code>, <code>publish</code>, <code>apps</code>, <code>query</code>, <code>action</code>), MCP server, <code>skills/meadow-apps/SKILL.md</code></li>
-        <li class="checked">Storage setting: local or S3-compatible (AWS, R2, MinIO), encrypted write-only keys, Test connection</li>
+        <li class="checked">Storage setting: local, S3-compatible (AWS, R2, MinIO) or Postgres, encrypted write-only keys, Test connection</li>
         <li class="checked">Signed outbound webhooks (<code>Meadow-Signature</code> HMAC-SHA256)</li>
         <li class="checked">Minimal event log (<code>app.published</code>, <code>app.deleted</code>, <code>action.executed</code>) and admin Events page</li>
         <li class="checked">Docker Compose (Postgres 17 + server)</li>
@@ -108,6 +108,7 @@
             <tr><td class="nowrap">2026-10-08</td><td>Users are not Postgres roles. One restricted role per app plus per-transaction <code>set_config</code> claims (the Supabase pattern) so RLS applies per person and pooling still works with SCIM churn.</td></tr>
             <tr><td class="nowrap">2026-10-08</td><td>Hybrid data model: central datasets plus app-owned tables shareable with workspaces or apps at private / protected / public levels.</td></tr>
             <tr><td class="nowrap">2026-10-08</td><td>Storage is a setting (local or S3-compatible), not hard-wired to AWS.</td></tr>
+            <tr><td class="nowrap">2026-10-08</td><td>Bundles can also be stored in Postgres (<code>MEADOW_STORAGE=postgres</code>, table <code>meadow.blobs</code>) for hosts without a persistent or shared disk, such as free container tiers where the app and content origins run as two services on one database.</td></tr>
             <tr><td class="nowrap">2026-10-08</td><td>Automations, rules and queue adapters dropped from the MVP; external platforms integrate through signed webhooks. Workflow engines are integrated, not rebuilt.</td></tr>
             <tr><td class="nowrap">2026-10-08</td><td>Snowflake connections are registered per workspace and referenced by name from the manifest. The security integration uses OAuth scope <code>session:role-any</code>, so each query names its role and Snowflake checks that the signed-in user holds it; admins can set a default role/warehouse and a warehouse allowlist. Snowflake SQL is checked lexically (single read-only statement), not parsed; Snowflake enforces privileges. Actions never target connections.</td></tr>
             <tr><td class="nowrap">2026-10-08</td><td>Vercel isn’t used to host the app (it needs a long-running Go server, Postgres and a separate content origin). It could still host a landing page or docs.</td></tr>

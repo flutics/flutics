@@ -63,6 +63,7 @@ func TestConfigValidate(t *testing.T) {
 		{Config{Kind: "s3", S3: S3Config{Region: "us-east-1"}}, false},
 		{Config{Kind: "s3", S3: S3Config{Bucket: "b", Region: "auto", Endpoint: "ftp://x"}}, false},
 		{Config{Kind: "s3", S3: S3Config{Bucket: "b", Region: "auto", AccessKeyID: "k"}}, false},
+		{Config{Kind: "postgres"}, true},
 		{Config{Kind: "gcs"}, false},
 	}
 	for i, c := range cases {

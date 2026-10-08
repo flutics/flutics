@@ -237,11 +237,15 @@ tables such as FX Rates) are managed on the Data page or with
 ## Storage
 
 App bundles are stored under `<app id>/<version>/app.js`, either on the local
-filesystem or in any S3-compatible bucket (Amazon S3, Cloudflare R2, MinIO, …;
-`internal/storage`, aws-sdk-go-v2).
+filesystem, in any S3-compatible bucket (Amazon S3, Cloudflare R2, MinIO, …;
+`internal/storage`, aws-sdk-go-v2) or in the Postgres database itself
+(`meadow.blobs`). Database storage needs no disk or bucket and every instance
+sharing the database serves every bundle, which suits hosts with an ephemeral
+filesystem (free container tiers such as Render's) and small installations;
+prefer S3 for large volumes of assets.
 
-- **Environment**: `MEADOW_STORAGE=local|s3` plus the `MEADOW_STORAGE_PATH` /
-  `MEADOW_S3_*` variables below. Without static keys the default AWS
+- **Environment**: `MEADOW_STORAGE=local|s3|postgres` plus the
+  `MEADOW_STORAGE_PATH` / `MEADOW_S3_*` variables below. Without static keys the default AWS
   credential chain applies (task role, instance profile, `AWS_*`).
 - **Settings > Storage** (instance admins, i.e. users who hold the Owner role
   in a workspace): a saved setting overrides the environment until you choose
@@ -262,7 +266,8 @@ filesystem or in any S3-compatible bucket (Amazon S3, Cloudflare R2, MinIO, …;
 
 API: `GET|PUT|DELETE /api/v1/admin/settings/storage`,
 `POST /api/v1/admin/settings/storage/test` with
-`{"config": {"kind": "s3", "s3": {"bucket", "region", "endpoint", "path_style", "prefix", "access_key_id", "secret_access_key"}}}`.
+`{"config": {"kind": "s3", "s3": {"bucket", "region", "endpoint", "path_style", "prefix", "access_key_id", "secret_access_key"}}}`
+(or `{"config": {"kind": "postgres"}}`).
 
 ## Events
 
@@ -402,7 +407,7 @@ sticky sessions.
 | Migrations, seed | `pg_advisory_lock` (727001 migrate, 727002 bootstrap): instances starting together wait for each other |
 | Instance list | heartbeats in `meadow.instances` every 15 s (`GET /api/v1/admin/cluster`, instance admins) |
 | Git push webhooks | deduplicated by `X-GitHub-Delivery` |
-| App bundles | must be shared storage (S3/R2/MinIO) with more than one instance; the server warns at startup otherwise |
+| App bundles | must be shared storage (S3/R2/MinIO, or `MEADOW_STORAGE=postgres`) with more than one instance; the server warns at startup otherwise |
 
 **Behind a load balancer.** Set `MEADOW_TRUSTED_PROXIES` to the load balancer's
 addresses (CIDRs, or `private` for RFC 1918 + loopback, which suits an ALB in a
@@ -482,7 +487,7 @@ for the next report and the last one sent. Schema version 1, every field:
 | `go_version`, `os`, `arch` | `go1.24.4`, `linux`, `amd64` | build platform |
 | `deployment.container` | `ecs` | `none`, `docker`, `kubernetes` or `ecs` |
 | `deployment.instances` | `3` | server instances with a heartbeat in the last 2 minutes |
-| `deployment.storage` | `s3` | `local` or `s3` |
+| `deployment.storage` | `s3` | `local`, `s3` or `postgres` |
 | `deployment.rate_limit` | `postgres` | `memory`, `postgres` or `redis` |
 | `deployment.events` | `postgres-outbox` | `postgres-outbox` or `inprocess` |
 | `deployment.postgres` | `17` | Postgres major version |
@@ -571,7 +576,7 @@ Route 53 ─► CloudFront ─┬─► S3 (OAC)        shell SPA, toolchain, ap
 | `MEADOW_ADDR` / `MEADOW_CONTENT_ADDR` | `:8080` / `:8081` |
 | `MEADOW_PUBLIC_URL` / `MEADOW_CONTENT_URL` | `http://localhost:8080` / `http://127.0.0.1:8081` |
 | `MEADOW_SECRET` | dev value; required (≥32 chars) when the public URL is not localhost |
-| `MEADOW_STORAGE`, `MEADOW_DATA_DIR`, `MEADOW_STORAGE_PATH` | `local`, `./data`, `$MEADOW_DATA_DIR/bundles` |
+| `MEADOW_STORAGE`, `MEADOW_DATA_DIR`, `MEADOW_STORAGE_PATH` | `local` (or `s3`, `postgres`), `./data`, `$MEADOW_DATA_DIR/bundles` |
 | `MEADOW_S3_BUCKET`, `MEADOW_S3_REGION`, `MEADOW_S3_PREFIX` | –, `AWS_REGION` or `us-east-1`, – |
 | `MEADOW_S3_ENDPOINT`, `MEADOW_S3_PATH_STYLE` | for R2/MinIO, e.g. `http://127.0.0.1:9000`, `true` |
 | `MEADOW_S3_ACCESS_KEY_ID`, `MEADOW_S3_SECRET_ACCESS_KEY` | static keys; default AWS credential chain when unset |

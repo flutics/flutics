@@ -79,7 +79,7 @@ func run(cfg config.Config, migrateOnly bool, log *slog.Logger) error {
 	svc.Limiter.Disabled = cfg.DisableRateLimit
 	if sc, src, err := svc.StorageConfig(ctx); err != nil {
 		log.Error("storage settings unreadable; using local storage", "err", err)
-	} else if backend, err := storage.Open(sc); err != nil {
+	} else if backend, err := storage.OpenWith(sc, p); err != nil {
 		log.Error("storage misconfigured; using local storage", "source", src, "err", err)
 	} else {
 		store.Swap(backend)
@@ -155,8 +155,8 @@ func run(cfg config.Config, migrateOnly bool, log *slog.Logger) error {
 	sched.Start(bg)
 	tel.Notice(ctx)
 	if n, _ := cluster.Active(ctx, p, 0); n > 1 {
-		if sc, _, err := svc.StorageConfig(ctx); err == nil && sc.Kind != storage.KindS3 {
-			log.Warn("several instances share this database but bundle storage is local; use S3-compatible storage (or a shared volume) so every instance can serve every bundle", "instances", n)
+		if sc, _, err := svc.StorageConfig(ctx); err == nil && sc.Kind != storage.KindS3 && sc.Kind != storage.KindPostgres {
+			log.Warn("several instances share this database but bundle storage is local; use S3-compatible or postgres storage (or a shared volume) so every instance can serve every bundle", "instances", n)
 		}
 	}
 
