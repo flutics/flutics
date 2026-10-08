@@ -25,25 +25,8 @@ type rawManifest struct {
 	Tables      yaml.Node `yaml:"tables"`
 	Queries     []rawQuery
 	Actions     []rawAction
-	Exports     []rawExport     `yaml:"exports"`
-	Imports     []string        `yaml:"imports"`
-	Events      yaml.Node       `yaml:"events"`
-	Automations []rawAutomation `yaml:"automations"`
-}
-
-type rawAutomation struct {
-	ID      string        `yaml:"id"`
-	On      string        `yaml:"on"`
-	From    string        `yaml:"from"`
-	Run     AutomationRun `yaml:"run"`
-	Retries *int          `yaml:"retries"`
-}
-
-type rawEvent struct {
-	Description string    `yaml:"description"`
-	Visibility  string    `yaml:"visibility"`
-	ShareWith   []string  `yaml:"share_with"`
-	Payload     yaml.Node `yaml:"payload"`
+	Exports     []rawExport `yaml:"exports"`
+	Imports     []string    `yaml:"imports"`
 }
 
 type rawExport struct {
@@ -62,7 +45,6 @@ type rawTable struct {
 	Columns    yaml.Node  `yaml:"columns"`
 	Indexes    [][]string `yaml:"indexes"`
 	RLS        RLS        `yaml:"rls"`
-	Checks     []*Check   `yaml:"checks"`
 }
 
 type rawQuery struct {
@@ -86,8 +68,6 @@ type rawAction struct {
 	Args        yaml.Node       `yaml:"args"`
 	RateLimit   string          `yaml:"rate_limit"`
 	Request     *WebhookRequest `yaml:"request"`
-	Steps       []*ActionStep   `yaml:"steps"`
-	Emit        yaml.Node       `yaml:"emit"`
 }
 
 // ParseError is returned for YAML that cannot be decoded at all.
@@ -163,7 +143,7 @@ func Parse(src []byte) (*Manifest, error) {
 		if err := v.Decode(&rt); err != nil {
 			return &ParseError{fmt.Sprintf("tables.%s: %v", name, err)}
 		}
-		t := &Table{Name: name, Visibility: rt.Visibility, ShareWith: rt.ShareWith, Indexes: rt.Indexes, RLS: rt.RLS, Columns: []*Column{}, Checks: rt.Checks}
+		t := &Table{Name: name, Visibility: rt.Visibility, ShareWith: rt.ShareWith, Indexes: rt.Indexes, RLS: rt.RLS, Columns: []*Column{}}
 		if err := eachMapping(&rt.Columns, "tables."+name+".columns", func(cn string, cv *yaml.Node) error {
 			c, err := decodeColumn(cn, cv, "tables."+name+".columns")
 			if err != nil {
@@ -193,33 +173,8 @@ func Parse(src []byte) (*Manifest, error) {
 		if err != nil {
 			return nil, err
 		}
-		emits, err := decodeEmit(&ra.Emit, fmt.Sprintf("actions[%d].emit", i))
-		if err != nil {
-			return nil, err
-		}
 		m.Actions = append(m.Actions, &Action{ID: ra.ID, Description: ra.Description, Kind: ra.Kind, Table: ra.Table, Key: ra.Key,
-			Upsert: ra.Upsert, Args: args, RateLimit: ra.RateLimit, Request: ra.Request, Steps: ra.Steps, Emit: emits})
-	}
-	if err := eachMapping(&raw.Events, "events", func(name string, v *yaml.Node) error {
-		var re rawEvent
-		if v.Kind == yaml.ScalarNode && v.Value != "" && v.Tag != "!!null" {
-			re.Description = v.Value
-		} else if v.Kind != yaml.ScalarNode {
-			if err := v.Decode(&re); err != nil {
-				return &ParseError{fmt.Sprintf("events.%s: %v", name, err)}
-			}
-		}
-		payload, err := decodeArgs(&re.Payload, "events."+name+".payload")
-		if err != nil {
-			return err
-		}
-		m.Events = append(m.Events, &EventDef{Name: name, Description: re.Description, Visibility: re.Visibility, ShareWith: re.ShareWith, Payload: payload})
-		return nil
-	}); err != nil {
-		return nil, err
-	}
-	for _, ra := range raw.Automations {
-		m.Automations = append(m.Automations, &Automation{ID: ra.ID, On: strings.TrimSpace(ra.On), From: ra.From, Run: ra.Run, Retries: ra.Retries})
+			Upsert: ra.Upsert, Args: args, RateLimit: ra.RateLimit, Request: ra.Request})
 	}
 	m.Exports = []*Export{}
 	for i, re := range raw.Exports {
@@ -249,39 +204,6 @@ func Parse(src []byte) (*Manifest, error) {
 		m.Exports = append(m.Exports, e)
 	}
 	return m, nil
-}
-
-// decodeEmit accepts `emit: deal.won`, `emit: {event: deal.won, payload: {...}}` or a list of either.
-func decodeEmit(n *yaml.Node, path string) ([]*Emit, error) {
-	if n == nil || n.Kind == 0 || (n.Kind == yaml.ScalarNode && (n.Tag == "!!null" || n.Value == "")) {
-		return nil, nil
-	}
-	one := func(x *yaml.Node) (*Emit, error) {
-		if x.Kind == yaml.ScalarNode {
-			return &Emit{Event: strings.TrimSpace(x.Value)}, nil
-		}
-		e := &Emit{}
-		if err := x.Decode(e); err != nil {
-			return nil, &ParseError{fmt.Sprintf("%s: %v", path, err)}
-		}
-		return e, nil
-	}
-	if n.Kind == yaml.SequenceNode {
-		out := []*Emit{}
-		for _, x := range n.Content {
-			e, err := one(x)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, e)
-		}
-		return out, nil
-	}
-	e, err := one(n)
-	if err != nil {
-		return nil, err
-	}
-	return []*Emit{e}, nil
 }
 
 // FromJSON loads a stored, normalized manifest.

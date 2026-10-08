@@ -8,25 +8,20 @@ import (
 	"time"
 
 	"github.com/flutics/meadow/internal/auth"
-	"github.com/flutics/meadow/internal/events"
 	"github.com/flutics/meadow/internal/storage"
 )
 
-// Instance settings keys.
-const (
-	SettingStorage = "storage"
-	SettingEvents  = "events"
-)
+// SettingStorage is the instance storage setting (the only instance setting today).
+const SettingStorage = "storage"
 
 // secretPaths are write-only fields: stored sealed with the server key and
 // never returned to clients.
 var secretPaths = map[string][]string{
 	SettingStorage: {"s3.access_key_id", "s3.secret_access_key"},
-	SettingEvents:  {"redis.password", "sqs.access_key_id", "sqs.secret_access_key", "pubsub.credentials_json", "servicebus.connection_string"},
 }
 
 // hinted secrets show their last four characters (access key ids are not keys).
-var hinted = map[string]bool{"s3.access_key_id": true, "sqs.access_key_id": true}
+var hinted = map[string]bool{"s3.access_key_id": true}
 
 // SecretState describes a write-only field without revealing it.
 type SecretState struct {
@@ -43,7 +38,6 @@ type SettingView struct {
 	UpdatedAt *time.Time             `json:"updated_at,omitempty"`
 	UpdatedBy string                 `json:"updated_by,omitempty"`
 	Active    string                 `json:"active"`
-	Extra     map[string]any         `json:"extra,omitempty"`
 }
 
 // SettingInput is a PUT/test body. Empty secret fields keep the stored value.
@@ -107,27 +101,6 @@ func (s *Service) envStorage() storage.Config {
 		Endpoint: c.S3Endpoint, AccessKeyID: c.S3AccessKeyID, SecretAccessKey: c.S3SecretKey, PathStyle: c.S3PathStyle, Prefix: c.S3Prefix}}
 }
 
-// envEvents is the queue configuration from the environment.
-func (s *Service) envEvents() events.Config {
-	c := s.Cfg
-	ec := events.Config{Kind: orDefault(c.EventsQueue, events.KindInProcess),
-		SQS: events.SQSConfig{QueueURL: c.SQSQueueURL, Region: c.SQSRegion, Endpoint: c.SQSEndpoint, AccessKeyID: c.SQSAccessKeyID, SecretAccessKey: c.SQSSecretKey}}
-	if c.RedisURL != "" {
-		if rc, err := events.ParseRedisURL(c.RedisURL); err == nil {
-			ec.Redis = rc
-		}
-	}
-	ec.Redis.Stream = orDefault(ec.Redis.Stream, c.RedisStream)
-	return ec
-}
-
-func (s *Service) envSetting(key string) map[string]any {
-	if key == SettingStorage {
-		return toMap(s.envStorage())
-	}
-	return toMap(s.envEvents())
-}
-
 // loadSetting returns the effective config (secrets included) and its source.
 func (s *Service) loadSetting(ctx context.Context, key string) (map[string]any, string, *time.Time, string, error) {
 	var cfg map[string]any
@@ -137,7 +110,7 @@ func (s *Service) loadSetting(ctx context.Context, key string) (map[string]any, 
 	err := s.DB.QueryRow(ctx, `select i.config, i.secrets_enc, i.updated_at, coalesce(u.name, '') from meadow.instance_settings i
 		left join meadow.users u on u.id = i.updated_by where i.key = $1`, key).Scan(&cfg, &enc, &at, &by)
 	if noRows(err) {
-		return s.envSetting(key), "env", nil, "", nil
+		return toMap(s.envStorage()), "env", nil, "", nil
 	}
 	if err != nil {
 		return nil, "", nil, "", err
@@ -163,17 +136,6 @@ func (s *Service) StorageConfig(ctx context.Context) (storage.Config, string, er
 		return storage.Config{}, "", err
 	}
 	var c storage.Config
-	err = fromMap(m, &c)
-	return c, src, err
-}
-
-// EventsConfig returns the effective queue configuration.
-func (s *Service) EventsConfig(ctx context.Context) (events.Config, string, error) {
-	m, src, _, _, err := s.loadSetting(ctx, SettingEvents)
-	if err != nil {
-		return events.Config{}, "", err
-	}
-	var c events.Config
 	err = fromMap(m, &c)
 	return c, src, err
 }
@@ -204,16 +166,8 @@ func (s *Service) GetSetting(ctx context.Context, key string) (*SettingView, err
 		v.Secrets[p] = st
 		setPath(m, p, nil)
 	}
-	switch key {
-	case SettingStorage:
-		if s.Store != nil {
-			v.Active = s.Store.Describe()
-		}
-	case SettingEvents:
-		if s.Bus != nil {
-			v.Active = s.Bus.Queue().Kind()
-			v.Extra = map[string]any{"consumers": s.Bus.Consumers()}
-		}
+	if s.Store != nil {
+		v.Active = s.Store.Describe()
 	}
 	return v, nil
 }
@@ -252,33 +206,16 @@ type TestResult struct {
 	Backend string  `json:"backend"`
 }
 
-type checker interface {
-	Check(context.Context) error
-}
-
-func (s *Service) open(key string, m map[string]any) (checker, string, func(), error) {
-	switch key {
-	case SettingStorage:
-		var c storage.Config
-		if err := fromMap(m, &c); err != nil {
-			return nil, "", nil, errf(400, "invalid storage settings")
-		}
-		st, err := storage.Open(c)
-		if err != nil {
-			return nil, "", nil, errf(400, "%v", err)
-		}
-		return st, st.Describe(), func() {}, nil
-	default:
-		var c events.Config
-		if err := fromMap(m, &c); err != nil {
-			return nil, "", nil, errf(400, "invalid queue settings")
-		}
-		q, err := events.Open(c)
-		if err != nil {
-			return nil, "", nil, errf(400, "%v", err)
-		}
-		return q, q.Kind(), func() { q.Close() }, nil
+func openStorage(m map[string]any) (storage.Storage, error) {
+	var c storage.Config
+	if err := fromMap(m, &c); err != nil {
+		return nil, errf(400, "invalid storage settings")
 	}
+	st, err := storage.Open(c)
+	if err != nil {
+		return nil, errf(400, "%v", err)
+	}
+	return st, nil
 }
 
 // TestSetting opens the configured backend and checks connectivity without saving.
@@ -287,16 +224,15 @@ func (s *Service) TestSetting(ctx context.Context, key string, in SettingInput) 
 	if err != nil {
 		return nil, err
 	}
-	c, desc, closeFn, err := s.open(key, m)
+	c, err := openStorage(m)
 	if err != nil {
 		return &TestResult{OK: false, Error: err.Error()}, nil
 	}
-	defer closeFn()
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	t0 := time.Now()
 	err = c.Check(cctx)
-	res := &TestResult{OK: err == nil, Ms: float64(time.Since(t0).Microseconds()) / 1000, Backend: desc}
+	res := &TestResult{OK: err == nil, Ms: float64(time.Since(t0).Microseconds()) / 1000, Backend: c.Describe()}
 	if err != nil {
 		res.Error = err.Error()
 	}
@@ -309,7 +245,7 @@ func (s *Service) SaveSetting(ctx context.Context, key string, in SettingInput, 
 	if err != nil {
 		return nil, err
 	}
-	c, _, closeFn, err := s.open(key, m)
+	c, err := openStorage(m)
 	if err != nil {
 		return nil, err
 	}
@@ -317,7 +253,6 @@ func (s *Service) SaveSetting(ctx context.Context, key string, in SettingInput, 
 	err = c.Check(cctx)
 	cancel()
 	if err != nil {
-		closeFn()
 		return nil, errf(422, "connection check failed: %v", err)
 	}
 	sec := map[string]string{}
@@ -331,29 +266,16 @@ func (s *Service) SaveSetting(ctx context.Context, key string, in SettingInput, 
 	if len(sec) > 0 {
 		b, _ := json.Marshal(sec)
 		if enc, err = auth.Encrypt(s.Cfg.Secret, b); err != nil {
-			closeFn()
 			return nil, err
 		}
 	}
 	if _, err := s.DB.Exec(ctx, `insert into meadow.instance_settings(key, config, secrets_enc, updated_by, updated_at) values ($1,$2,$3,$4,now())
 		on conflict (key) do update set config = excluded.config, secrets_enc = excluded.secrets_enc, updated_by = excluded.updated_by, updated_at = now()`,
 		key, m, enc, nullable(userID)); err != nil {
-		closeFn()
 		return nil, err
 	}
-	switch key {
-	case SettingStorage:
-		if d, ok := s.Store.(*storage.Dynamic); ok {
-			d.Swap(c.(storage.Storage))
-		}
-	case SettingEvents:
-		if s.Bus != nil {
-			go s.Bus.Switch(context.Background(), c.(events.Queue))
-		} else {
-			closeFn()
-		}
-	default:
-		closeFn()
+	if d, ok := s.Store.(*storage.Dynamic); ok {
+		d.Swap(c)
 	}
 	s.Audit(ctx, "", userID, "", "settings.update", key, map[string]any{"kind": m["kind"]})
 	return s.GetSetting(ctx, key)
@@ -374,33 +296,18 @@ func (s *Service) ResetSetting(ctx context.Context, key string, userID string) (
 	return s.GetSetting(ctx, key)
 }
 
-// ApplySettings (re)builds the active backend for key from the effective config.
+// ApplySettings (re)builds the active storage backend from the effective config.
 func (s *Service) ApplySettings(ctx context.Context, key string) error {
-	switch key {
-	case SettingStorage:
-		c, _, err := s.StorageConfig(ctx)
-		if err != nil {
-			return err
-		}
-		st, err := storage.Open(c)
-		if err != nil {
-			return err
-		}
-		if d, ok := s.Store.(*storage.Dynamic); ok {
-			d.Swap(st)
-		}
-	case SettingEvents:
-		c, _, err := s.EventsConfig(ctx)
-		if err != nil {
-			return err
-		}
-		q, err := events.Open(c)
-		if err != nil {
-			return err
-		}
-		if s.Bus != nil {
-			go s.Bus.Switch(context.Background(), q)
-		}
+	c, _, err := s.StorageConfig(ctx)
+	if err != nil {
+		return err
+	}
+	st, err := storage.Open(c)
+	if err != nil {
+		return err
+	}
+	if d, ok := s.Store.(*storage.Dynamic); ok {
+		d.Swap(st)
 	}
 	return nil
 }

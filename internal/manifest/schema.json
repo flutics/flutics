@@ -138,7 +138,8 @@
             "method": { "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"] },
             "url": { "type": "string" },
             "headers": { "type": "object", "additionalProperties": { "type": "string" } },
-            "body": {}
+            "body": {},
+            "sign": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$", "description": "Secret name (MEADOW_SECRET_<NAME>) used to HMAC-sign the request in the Meadow-Signature header." }
           }
         }
       }

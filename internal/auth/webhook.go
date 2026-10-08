@@ -1,4 +1,4 @@
-package events
+package auth
 
 import (
 	"crypto/hmac"
@@ -10,13 +10,13 @@ import (
 	"time"
 )
 
-// SignatureHeader carries the HMAC signature of outbound webhook deliveries:
+// SignatureHeader carries the HMAC signature of outbound call_webhook requests:
 //
 //	Meadow-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<body>")>
 const SignatureHeader = "Meadow-Signature"
 
-// Sign returns the Meadow-Signature header value for body at time ts.
-func Sign(secret string, ts int64, body []byte) string {
+// SignWebhook returns the Meadow-Signature header value for body at time ts.
+func SignWebhook(secret string, ts int64, body []byte) string {
 	return "t=" + strconv.FormatInt(ts, 10) + ",v1=" + mac(secret, ts, body)
 }
 
@@ -28,8 +28,8 @@ func mac(secret string, ts int64, body []byte) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// Verify checks a Meadow-Signature header. tolerance bounds clock skew and replay (0 = 5 minutes).
-func Verify(secret, header string, body []byte, tolerance time.Duration) error {
+// VerifyWebhook checks a Meadow-Signature header. tolerance bounds clock skew and replay (0 = 5 minutes).
+func VerifyWebhook(secret, header string, body []byte, tolerance time.Duration) error {
 	if tolerance == 0 {
 		tolerance = 5 * time.Minute
 	}

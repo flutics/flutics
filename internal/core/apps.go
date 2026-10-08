@@ -419,7 +419,7 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	res.Applied = true
 	res.Created = !exists
 	s.Audit(ctx, in.WorkspaceID, in.ActorID, "", "app.publish", m.Slug, map[string]any{"version": version, "trigger": in.Trigger, "destructive": plan.Destructive, "forced": in.Force})
-	s.EmitPlatform(ctx, in.WorkspaceID, appID, m.Slug, "app.published", in.ActorID, map[string]any{"app": m.Slug, "name": m.Name, "version": version,
+	s.Emit(ctx, in.WorkspaceID, appID, m.Slug, "app.published", in.ActorID, map[string]any{"app": m.Slug, "name": m.Name, "version": version,
 		"trigger": orDefault(in.Trigger, "api"), "created": !exists, "git_sha": in.GitSHA})
 	app, err := s.appBySlug(ctx, m.Slug)
 	if err != nil {

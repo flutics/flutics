@@ -317,8 +317,6 @@ func Validate(m *Manifest) *Result {
 		validateAction(r, p, a, m, tables)
 	}
 
-	validateRules(r, m, tables)
-
 	exportNames := map[string]bool{}
 	for _, t := range m.Tables {
 		validateVisibility(r, "tables."+t.Name, t.Visibility, t.ShareWith, true)
@@ -475,11 +473,11 @@ func validateArg(r *Result, p string, a *Arg, m *Manifest) {
 	}
 }
 
+var signNameRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
+
 func validateAction(r *Result, p string, a *Action, m *Manifest, tables map[string]*Table) {
 	switch a.Kind {
 	case "insert_data", "merge_data", "delete_data":
-	case "composite":
-		return // validated in validateRules
 	case "call_webhook":
 		if a.Request == nil || a.Request.URL == "" {
 			r.err(p+".request.url", "is required")
@@ -495,13 +493,16 @@ func validateAction(r *Result, p string, a *Action, m *Manifest, tables map[stri
 			default:
 				r.err(p+".request.method", "unsupported method")
 			}
+			if a.Request.Sign != "" && !signNameRe.MatchString(a.Request.Sign) {
+				r.err(p+".request.sign", "must be a secret name like crm_hook (read from MEADOW_SECRET_CRM_HOOK)")
+			}
 		}
 		for _, arg := range a.Args {
 			validateArg(r, p+".args."+arg.Name, arg, m)
 		}
 		return
 	default:
-		r.err(p+".kind", "must be insert_data, merge_data, delete_data, call_webhook or composite")
+		r.err(p+".kind", "must be insert_data, merge_data, delete_data or call_webhook")
 		return
 	}
 	t := tables[a.Table]

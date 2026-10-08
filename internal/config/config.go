@@ -27,19 +27,12 @@ type Config struct {
 	S3SecretKey      string
 	S3PathStyle      bool
 	S3Prefix         string
-	EventsQueue      string // inprocess | redis | sqs | pubsub | servicebus
-	RedisURL         string
-	RedisStream      string
-	SQSQueueURL      string
-	SQSRegion        string
-	SQSEndpoint      string
-	SQSAccessKeyID   string
-	SQSSecretKey     string
 	CORSOrigins      []string
 	InsecureCookies  bool
 	Seed             bool
 	SeedPassword     string
 	WebhookAllow     []string
+	WebhookSigning   string // default HMAC secret for call_webhook requests
 	GitWebhookSecret string
 	OIDCIssuer       string
 	OIDCClientID     string
@@ -95,19 +88,12 @@ func Load() Config {
 		S3SecretKey:      env("MEADOW_S3_SECRET_ACCESS_KEY", ""),
 		S3PathStyle:      boolEnv("MEADOW_S3_PATH_STYLE"),
 		S3Prefix:         env("MEADOW_S3_PREFIX", ""),
-		EventsQueue:      env("MEADOW_EVENTS_QUEUE", "inprocess"),
-		RedisURL:         env("MEADOW_REDIS_URL", ""),
-		RedisStream:      env("MEADOW_REDIS_STREAM", "meadow:events"),
-		SQSQueueURL:      env("MEADOW_SQS_QUEUE_URL", ""),
-		SQSRegion:        env("MEADOW_SQS_REGION", env("AWS_REGION", "us-east-1")),
-		SQSEndpoint:      env("MEADOW_SQS_ENDPOINT", ""),
-		SQSAccessKeyID:   env("MEADOW_SQS_ACCESS_KEY_ID", ""),
-		SQSSecretKey:     env("MEADOW_SQS_SECRET_ACCESS_KEY", ""),
 		CORSOrigins:      list("MEADOW_CORS_ORIGINS"),
 		InsecureCookies:  boolEnv("MEADOW_INSECURE_COOKIES"),
 		Seed:             boolEnv("MEADOW_SEED"),
 		SeedPassword:     env("MEADOW_SEED_PASSWORD", "meadow-dev"),
 		WebhookAllow:     list("MEADOW_WEBHOOK_ALLOWLIST"),
+		WebhookSigning:   env("MEADOW_WEBHOOK_SIGNING_SECRET", ""),
 		GitWebhookSecret: env("MEADOW_GIT_WEBHOOK_SECRET", ""),
 		OIDCIssuer:       env("MEADOW_OIDC_ISSUER", ""),
 		OIDCClientID:     env("MEADOW_OIDC_CLIENT_ID", ""),
