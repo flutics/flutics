@@ -289,7 +289,7 @@ function Sidebar() {
 
   const cur = loc.pathname.split('/').slice(3);
   const isOn = (it: SidebarItem) => (it.type === 'page' ? cur[0] === it.ref : cur[0] === 'apps' && cur[1] === it.ref);
-  const counts: Record<string, number | undefined> = { catalog: apps.length, connections: 1, users: ws.members, groups: ws.groups };
+  const counts: Record<string, number | undefined> = { catalog: apps.length, users: ws.members, groups: ws.groups };
   const render = (it: SidebarItem) => {
     if (it.type === 'page') {
       const p = PAGES[it.ref];

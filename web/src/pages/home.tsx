@@ -104,7 +104,7 @@ export function Home() {
               {ws.members} · {ws.groups} groups
             </dd>
             <dt>Connections</dt>
-            <dd>Internal Postgres</dd>
+            <dd>Meadow Postgres</dd>
             <dt>Your role</dt>
             <dd>
               <span className={'tg' + (role === 'Owner' ? ' g' : '')}>{role}</span>
