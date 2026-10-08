@@ -103,6 +103,7 @@ actions:
       method: POST
       url: "{{secret:slack_webhook}}"          # MEADOW_SECRET_SLACK_WEBHOOK on the server
       body: { text: "{{user.name}} flagged {{args.vendor}}" }
+      sign: slack_signing                      # optional: HMAC-sign with MEADOW_SECRET_SLACK_SIGNING
     args:
       vendor: { type: text, max_length: 120 }
     rate_limit: 10/min
@@ -123,6 +124,14 @@ actions:
 - Adding tables, columns and indexes is automatic. Dropping or retyping a column
   is destructive: publish refuses unless you pass `--force` (data is lost).
 - Webhook hosts must be on the server's egress allowlist (`MEADOW_WEBHOOK_ALLOWLIST`).
+  Requests carry `Meadow-Delivery`, `Meadow-App`, `Meadow-Action` and, when a
+  signing secret is configured (`request.sign` or the server default),
+  `Meadow-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, "<t>.<body>")>`.
+  Receivers should verify it and deduplicate on `Meadow-Delivery`.
+- Every successful action is recorded as an `action.executed` event that
+  workspace admins can see on the Events page. Do not put secrets in action
+  arguments you would not want in that log (only the action id, kind and row
+  count are logged, not the arguments).
 - In YAML flow maps (`{ ... }`), quote anything that looks like a number or contains `:`.
 
 ## Sharing data between apps
