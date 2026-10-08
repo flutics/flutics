@@ -244,3 +244,33 @@ section.alt { background: var(--bg-2); border-top: 1px solid var(--line); border
 .gal-stage { position: relative; aspect-ratio: 16 / 10; background: var(--bg-2); }
 .gal-stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top left; opacity: 0; transition: opacity .45s ease; }
 .gal-stage img.on { opacity: 1; }
+
+/* agents */
+.agents { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; align-items: center; }
+@media (max-width: 960px) { .agents { grid-template-columns: 1fr; } }
+.row-item { display: flex; gap: 16px; }
+.row-item .ico { flex: none; margin: 0; }
+.row-item p { font-size: 15px; margin-top: 4px; }
+.code-stack { display: flex; flex-direction: column; gap: 14px; }
+.code { background: var(--code-bg); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.code-h { font: 12px var(--mono); color: #8fa598; padding: 10px 16px; border-bottom: 1px solid #1d2a23; }
+.code pre { margin: 0; padding: 16px; overflow-x: auto; }
+.code code { font: 13px/1.7 var(--mono); color: var(--code-fg); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--muted); }
+
+/* integrations */
+.int-top { display: flex; justify-content: space-between; align-items: flex-start; }
+.status { font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.status.ok { background: var(--accent-soft); color: var(--accent-ink); border-color: transparent; }
+.int p { font-size: 14px; }
+
+/* security */
+.security { position: relative; overflow: hidden; background: #08100c; color: #e6eee9; --muted: #a3b5aa; --line: #22312a; }
+.sec-bg { position: absolute; inset: 0; background: url('/images/misty-field.webp') center 60% / cover no-repeat; opacity: .22; }
+.security .wrap { position: relative; }
+.security .eyebrow { color: #6ee7b7; }
+.sec-card { background: rgb(255 255 255 / 4%); border: 1px solid rgb(255 255 255 / 10%); border-radius: var(--radius); padding: 24px; backdrop-filter: blur(6px); }
+.sec-card ul { list-style: none; padding: 0; margin: 14px 0 0; display: flex; flex-direction: column; gap: 12px; }
+.sec-card li { display: flex; gap: 10px; font-size: 14.5px; color: #c9d6ce; }
+.sec-card li svg { flex: none; margin-top: 4px; color: #6ee7b7; }
