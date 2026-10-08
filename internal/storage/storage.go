@@ -1,6 +1,6 @@
-// Package storage stores immutable app bundles and assets. Two backends:
-// the local filesystem (development, single node) and S3-compatible object
-// storage (AWS S3, Cloudflare R2, MinIO). The active backend is chosen from
+// Package storage stores immutable app bundles and assets. Three backends:
+// the local filesystem (development, single node), S3-compatible object
+// storage (AWS S3, Cloudflare R2, MinIO) and the Postgres database itself. The active backend is chosen from
 // the environment and can be changed at runtime from Settings > Storage.
 package storage
 
@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Storage is a minimal blob store.
@@ -30,8 +32,9 @@ var ErrNotFound = errors.New("not found")
 
 // Kinds of storage backends.
 const (
-	KindLocal = "local"
-	KindS3    = "s3"
+	KindLocal    = "local"
+	KindS3       = "s3"
+	KindPostgres = "postgres"
 )
 
 // Config selects and configures a backend. Secrets are plain here; callers
@@ -73,8 +76,9 @@ func (c Config) Validate() error {
 		if (c.S3.AccessKeyID == "") != (c.S3.SecretAccessKey == "") {
 			return errors.New("set both access key id and secret access key, or neither to use the default AWS credential chain")
 		}
+	case KindPostgres:
 	default:
-		return fmt.Errorf("unknown storage kind %q (local or s3)", c.Kind)
+		return fmt.Errorf("unknown storage kind %q (local, s3 or postgres)", c.Kind)
 	}
 	return nil
 }
@@ -87,9 +91,22 @@ func Open(c Config) (Storage, error) {
 	switch c.Kind {
 	case KindS3:
 		return NewS3(c.S3)
+	case KindPostgres:
+		return nil, errors.New("postgres storage needs the database pool (use OpenWith)")
 	default:
 		return &Local{Dir: c.Path}, nil
 	}
+}
+
+// OpenWith builds a backend from a config; db backs the postgres kind.
+func OpenWith(c Config, db *pgxpool.Pool) (Storage, error) {
+	if c.Kind == KindPostgres {
+		if db == nil {
+			return nil, errors.New("postgres storage needs a database")
+		}
+		return &Postgres{DB: db}, nil
+	}
+	return Open(c)
 }
 
 // New keeps the original constructor used by tests: local under dataDir/bundles.

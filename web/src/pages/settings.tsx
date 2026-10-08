@@ -420,7 +420,12 @@ function Storage() {
   const s3 = cfg.s3;
   const setS3 = (patch: Partial<StorageView['config']['s3']>) => setCfg({ ...cfg, s3: { ...s3, ...patch } });
   const body = () => ({
-    config: cfg.kind === 's3' ? { kind: 's3', s3: { ...s3, access_key_id: keyId, secret_access_key: secret } } : { kind: 'local', path: cfg.path },
+    config:
+      cfg.kind === 's3'
+        ? { kind: 's3', s3: { ...s3, access_key_id: keyId, secret_access_key: secret } }
+        : cfg.kind === 'postgres'
+          ? { kind: 'postgres' }
+          : { kind: 'local', path: cfg.path },
   });
   const run = async (what: string, fn: () => Promise<void>) => {
     setBusy(what);
@@ -471,10 +476,11 @@ function Storage() {
           <b>Backend</b>
         </div>
         <Seg
-          value={cfg.kind === 's3' ? 's3' : 'local'}
+          value={cfg.kind === 's3' || cfg.kind === 'postgres' ? cfg.kind : 'local'}
           options={[
             ['local', 'Local filesystem'],
             ['s3', 'S3-compatible'],
+            ['postgres', 'Database'],
           ]}
           onChange={(k) => {
             setCfg({ ...cfg, kind: k });
@@ -482,7 +488,7 @@ function Storage() {
           }}
         />
       </div>
-      {cfg.kind !== 's3' ? (
+      {cfg.kind === 'postgres' ? null : cfg.kind !== 's3' ? (
         <div className="fld" style={{ margin: '12px 0' }}>
           <label>Path</label>
           <Input value={cfg.path} onChange={(e) => setCfg({ ...cfg, path: e.target.value })} />

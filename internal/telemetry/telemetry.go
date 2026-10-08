@@ -67,8 +67,8 @@ func (t *Telemetry) Collect(ctx context.Context) (*schema.Ping, error) {
 	}
 	p.Deployment.Container = Container()
 	p.Deployment.Instances, _ = cluster.Active(ctx, db, 2*time.Minute)
-	if sc, _, err := t.Svc.StorageConfig(ctx); err == nil && sc.Kind == "s3" {
-		p.Deployment.Storage = "s3"
+	if sc, _, err := t.Svc.StorageConfig(ctx); err == nil && (sc.Kind == "s3" || sc.Kind == "postgres") {
+		p.Deployment.Storage = sc.Kind
 	} else {
 		p.Deployment.Storage = "local"
 	}

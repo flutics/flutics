@@ -1,0 +1,40 @@
+package storage
+
+import (
+	"context"
+	"errors"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// Postgres stores blobs in the control-plane database (meadow.blobs). It needs
+// no disk or bucket, so every instance sharing the database can serve every
+// bundle; it suits hosts with an ephemeral filesystem and small deployments.
+// Use S3-compatible storage for large volumes of assets.
+type Postgres struct{ DB *pgxpool.Pool }
+
+func (p *Postgres) Put(ctx context.Context, key string, data []byte, contentType string) error {
+	_, err := p.DB.Exec(ctx, `insert into meadow.blobs(key, data, content_type) values ($1, $2, $3)
+		on conflict (key) do update set data = excluded.data, content_type = excluded.content_type, updated_at = now()`,
+		key, data, contentType)
+	return err
+}
+
+func (p *Postgres) Get(ctx context.Context, key string) ([]byte, error) {
+	var b []byte
+	err := p.DB.QueryRow(ctx, `select data from meadow.blobs where key = $1`, key).Scan(&b)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return b, err
+}
+
+func (p *Postgres) Delete(ctx context.Context, key string) error {
+	_, err := p.DB.Exec(ctx, `delete from meadow.blobs where key = $1`, key)
+	return err
+}
+
+func (p *Postgres) Check(ctx context.Context) error { return probe(ctx, p) }
+
+func (p *Postgres) Describe() string { return "postgres://meadow.blobs" }
