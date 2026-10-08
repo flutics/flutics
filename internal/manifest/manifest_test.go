@@ -1,0 +1,204 @@
+package manifest
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func mustParse(t *testing.T, src string) *Manifest {
+	t.Helper()
+	m, err := Parse([]byte(src))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	return m
+}
+
+func TestExamplesValidate(t *testing.T) {
+	files, _ := filepath.Glob("../../examples/*/meadow.yaml")
+	if len(files) < 3 {
+		t.Fatalf("expected example manifests, found %d", len(files))
+	}
+	for _, f := range files {
+		b, _ := os.ReadFile(f)
+		m, err := Parse(b)
+		if err != nil {
+			t.Fatalf("%s: %v", f, err)
+		}
+		r := Validate(m)
+		if !r.OK() {
+			t.Fatalf("%s: %s", f, r.Error())
+		}
+	}
+}
+
+const base = `
+manifest: 1
+name: Test
+slug: test-app
+tables:
+  items:
+    columns:
+      title: { type: text, required: true }
+      status: { type: enum, values: [a, b], default: a }
+      owner_id: { type: user, default: $user_id }
+    rls:
+      select: "true"
+      insert: "owner_id = current_user_id()"
+`
+
+func expectErr(t *testing.T, src, want string) {
+	t.Helper()
+	m := mustParse(t, src)
+	r := Validate(m)
+	if r.OK() {
+		t.Fatalf("expected error containing %q, got none", want)
+	}
+	if !strings.Contains(r.Error(), want) {
+		t.Fatalf("expected error containing %q, got %q", want, r.Error())
+	}
+}
+
+func TestRejectsBadSQL(t *testing.T) {
+	cases := map[string]string{
+		"delete from items":                                   "only SELECT",
+		"select 1; select 2":                                  "exactly one statement",
+		"select * from meadow.users":                          "schema-qualified",
+		"select * from other_table":                           "unknown table",
+		"select set_config('meadow.user_id', 'x', true)":      "not allowed",
+		"select pg_read_file('/etc/passwd')":                  "not allowed",
+		"select * from items for update":                      "FOR UPDATE",
+		"with x as (delete from items returning *) select 1":  "DELETE",
+		"select current_setting('meadow.user_id')":            "not allowed",
+		"select * from items where title = :missing":          "not declared",
+	}
+	for sql, want := range cases {
+		src := base + "queries:\n  - id: q\n    rate_limit: 10/min\n    sql: \"" + sql + "\"\n"
+		expectErr(t, src, want)
+	}
+}
+
+func TestAcceptsGoodQuery(t *testing.T) {
+	src := base + `queries:
+  - id: q
+    rate_limit: 10/min
+    sql: |
+      with mine as (select * from items where owner_id = :user_id)
+      select m.id, m.title, u.name, 'a:b' as s, now()::date from mine m join meadow_users u on u.id = m.owner_id
+      where (:status is null or m.status = :status) limit :limit
+    args:
+      status: { type: enum, ref: items.status, optional: true }
+      limit: { type: int, default: 10, max: 100 }
+`
+	m := mustParse(t, src)
+	r := Validate(m)
+	if !r.OK() {
+		t.Fatal(r.Error())
+	}
+	cq := r.Compiled.Queries["q"]
+	if len(cq.Params) != 3 || cq.Params[0] != "user_id" {
+		t.Fatalf("params: %v", cq.Params)
+	}
+	if !strings.Contains(cq.SQL, "($1::text)::uuid") || !strings.Contains(cq.SQL, "'a:b'") {
+		t.Fatalf("rewrite: %s", cq.SQL)
+	}
+	if cq.Args["user_id"].Source != "session" {
+		t.Fatal("user_id must be session-injected")
+	}
+}
+
+func TestValidationErrors(t *testing.T) {
+	expectErr(t, strings.Replace(base, "slug: test-app", "slug: Bad Slug", 1), "slug")
+	expectErr(t, strings.Replace(base, "type: text, required", "type: varchar, required", 1), "unknown type")
+	expectErr(t, strings.Replace(base, `insert: "owner_id = current_user_id()"`, `insert: "pg_sleep(1) is null"`, 1), "not allowed")
+	expectErr(t, base+"actions:\n  - id: a\n    kind: insert_data\n    table: items\n    args:\n      status: {}\n", "required column \"title\"")
+	expectErr(t, base+"actions:\n  - id: a\n    kind: drop_table\n", "must be insert_data")
+	expectErr(t, base+"queries:\n  - id: q\n    sql: select 1\n    args:\n      user_id: text\n", "injected from the session")
+	expectErr(t, base+"exports:\n  - name: items\n    sql: select id from items\n    columns: {id: uuid}\n", "versioned")
+	expectErr(t, base+"exports:\n  - name: items_v1\n    visibility: secret\n    sql: select id from items\n    columns: {id: uuid}\n", "visibility")
+	expectErr(t, base+"exports:\n  - name: items_v1\n    visibility: public\n    share_with: [app:x-y]\n    sql: select id from items\n    columns: {id: uuid}\n", "share_with only applies")
+	expectErr(t, base+"imports: [test-app.items_v1]\n", "itself")
+	expectErr(t, base+"imports: [not valid]\n", "must be <app-slug>")
+}
+
+func TestCoerce(t *testing.T) {
+	a := &Arg{Name: "n", Type: "int", Max: ptr(10)}
+	if _, err := a.Coerce(11.0); err == nil {
+		t.Fatal("max not enforced")
+	}
+	if _, err := a.Coerce(1.5); err == nil {
+		t.Fatal("int not enforced")
+	}
+	if v, err := a.Coerce(3.0); err != nil || *v != "3" {
+		t.Fatal(err)
+	}
+	e := &Arg{Name: "s", Type: "enum", Values: []string{"x"}}
+	if _, err := e.Coerce("y"); err == nil {
+		t.Fatal("enum not enforced")
+	}
+	u := &Arg{Name: "u", Type: "uuid"}
+	if _, err := u.Coerce("1; drop table x"); err == nil {
+		t.Fatal("uuid not enforced")
+	}
+}
+
+func ptr(f float64) *float64 { return &f }
+
+func TestPlanDestructive(t *testing.T) {
+	n := Names{Schema: "app_x", ExportSchema: "exports_app_x", Role: "app_x_rt", WorkspaceID: "00000000-0000-0000-0000-000000000000"}
+	old := mustParse(t, base)
+	Validate(old)
+	p := BuildPlan(nil, old, n)
+	if p.Destructive {
+		t.Fatal("initial plan should not be destructive")
+	}
+	// additive change
+	add := mustParse(t, strings.Replace(base, "      owner_id:", "      note: { type: text }\n      owner_id:", 1))
+	Validate(add)
+	if p := BuildPlan(old, add, n); p.Destructive {
+		t.Fatalf("adding a nullable column is not destructive: %v", p.Summary())
+	}
+	// drop column
+	drop := mustParse(t, strings.Replace(base, "      status: { type: enum, values: [a, b], default: a }\n", "", 1))
+	Validate(drop)
+	if p := BuildPlan(old, drop, n); !p.Destructive {
+		t.Fatal("dropping a column must be destructive")
+	}
+	// enum narrowing
+	narrow := mustParse(t, strings.Replace(base, "values: [a, b]", "values: [a]", 1))
+	Validate(narrow)
+	if p := BuildPlan(old, narrow, n); !p.Destructive {
+		t.Fatal("removing enum values must be destructive")
+	}
+	// enum widening
+	wide := mustParse(t, strings.Replace(base, "values: [a, b]", "values: [a, b, c]", 1))
+	Validate(wide)
+	if p := BuildPlan(old, wide, n); p.Destructive {
+		t.Fatal("adding enum values is not destructive")
+	}
+	// export contract change
+	e1 := mustParse(t, base+"exports:\n  - name: items_v1\n    sql: select id, title from items\n    columns: {id: uuid, title: text}\n")
+	e2 := mustParse(t, base+"exports:\n  - name: items_v1\n    sql: select id from items\n    columns: {id: uuid}\n")
+	Validate(e1)
+	Validate(e2)
+	if p := BuildPlan(e1, e2, n); !p.Destructive {
+		t.Fatal("changing an export contract must be destructive")
+	}
+}
+
+func TestTableVisibilityExport(t *testing.T) {
+	m := mustParse(t, strings.Replace(base, "  items:\n", "  items:\n    visibility: public\n", 1))
+	if r := Validate(m); !r.OK() {
+		t.Fatal(r.Error())
+	}
+	e := m.Export("items")
+	if e == nil || e.Visibility != Public || e.Kind != "view" {
+		t.Fatalf("expected public table export, got %+v", e)
+	}
+	priv := mustParse(t, base)
+	if priv.Export("items") != nil {
+		t.Fatal("private tables must not be exported")
+	}
+}

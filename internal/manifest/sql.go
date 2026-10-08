@@ -1,0 +1,251 @@
+package manifest
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	pg_query "github.com/pganalyze/pg_query_go/v6"
+)
+
+// Rewritten is a query with :name placeholders converted to typed positional parameters.
+type Rewritten struct {
+	SQL   string
+	Names []string // parameter order ($1 = Names[0])
+}
+
+// RewritePlaceholders converts :name placeholders into ($n::text)::<type> parameters.
+// Strings, quoted identifiers, dollar-quoted bodies, comments and :: casts are left alone.
+// typeOf returns the Postgres type for an argument name ("" if unknown).
+func RewritePlaceholders(sql string, typeOf func(string) string) (Rewritten, error) {
+	var b strings.Builder
+	idx := map[string]int{}
+	names := []string{}
+	n := len(sql)
+	i := 0
+	for i < n {
+		c := sql[i]
+		switch {
+		case c == '\'':
+			j := i + 1
+			for j < n {
+				if sql[j] == '\'' {
+					if j+1 < n && sql[j+1] == '\'' {
+						j += 2
+						continue
+					}
+					break
+				}
+				j++
+			}
+			if j >= n {
+				return Rewritten{}, fmt.Errorf("unterminated string literal")
+			}
+			b.WriteString(sql[i : j+1])
+			i = j + 1
+		case c == '"':
+			j := strings.IndexByte(sql[i+1:], '"')
+			if j < 0 {
+				return Rewritten{}, fmt.Errorf("unterminated quoted identifier")
+			}
+			b.WriteString(sql[i : i+j+2])
+			i += j + 2
+		case c == '-' && i+1 < n && sql[i+1] == '-':
+			j := strings.IndexByte(sql[i:], '\n')
+			if j < 0 {
+				j = n - i
+			}
+			b.WriteString(sql[i : i+j])
+			i += j
+		case c == '/' && i+1 < n && sql[i+1] == '*':
+			j := strings.Index(sql[i+2:], "*/")
+			if j < 0 {
+				return Rewritten{}, fmt.Errorf("unterminated comment")
+			}
+			b.WriteString(sql[i : i+j+4])
+			i += j + 4
+		case c == '$' && i+1 < n && (sql[i+1] == '$' || isIdentStart(sql[i+1])):
+			// dollar quoting: $tag$ ... $tag$
+			j := i + 1
+			for j < n && sql[j] != '$' && isIdentChar(sql[j]) {
+				j++
+			}
+			if j < n && sql[j] == '$' {
+				tag := sql[i : j+1]
+				end := strings.Index(sql[j+1:], tag)
+				if end < 0 {
+					return Rewritten{}, fmt.Errorf("unterminated dollar-quoted string")
+				}
+				b.WriteString(sql[i : j+1+end+len(tag)])
+				i = j + 1 + end + len(tag)
+			} else {
+				b.WriteByte(c)
+				i++
+			}
+		case c == ':' && i+1 < n && sql[i+1] == ':':
+			b.WriteString("::")
+			i += 2
+		case c == ':' && i+1 < n && isIdentStart(sql[i+1]):
+			j := i + 1
+			for j < n && isIdentChar(sql[j]) {
+				j++
+			}
+			name := sql[i+1 : j]
+			k, ok := idx[name]
+			if !ok {
+				names = append(names, name)
+				k = len(names)
+				idx[name] = k
+			}
+			t := typeOf(name)
+			if t == "" {
+				t = "text"
+			}
+			fmt.Fprintf(&b, "($%d::text)::%s", k, t)
+			i = j
+		default:
+			b.WriteByte(c)
+			i++
+		}
+	}
+	return Rewritten{SQL: b.String(), Names: names}, nil
+}
+
+func isIdentStart(c byte) bool {
+	return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+func isIdentChar(c byte) bool { return isIdentStart(c) || (c >= '0' && c <= '9') }
+
+// Functions that must never appear in app SQL (privilege, file system, session state).
+var deniedFuncPrefixes = []string{"pg_", "lo_", "dblink", "set_config", "query_to_xml", "table_to_xml", "cursor_to_xml",
+	"schema_to_xml", "database_to_xml", "txid_", "current_setting", "inet_server", "inet_client", "version"}
+
+// CheckSelect verifies that sql (already rewritten with $n parameters) is a single
+// read-only SELECT that only references allowed relations (app tables, imported
+// views and meadow_users). It rejects DDL, DML, multi-statements, locking clauses,
+// schema-qualified names and dangerous functions.
+func CheckSelect(sql string, allowed map[string]bool) error {
+	res, err := pg_query.ParseToJSON(sql)
+	if err != nil {
+		return fmt.Errorf("SQL parse error: %v", err)
+	}
+	var tree struct {
+		Stmts []struct {
+			Stmt map[string]any `json:"stmt"`
+		} `json:"stmts"`
+	}
+	if err := json.Unmarshal([]byte(res), &tree); err != nil {
+		return err
+	}
+	if len(tree.Stmts) != 1 {
+		return fmt.Errorf("exactly one statement is allowed, found %d", len(tree.Stmts))
+	}
+	stmt := tree.Stmts[0].Stmt
+	if _, ok := stmt["SelectStmt"]; !ok {
+		for k := range stmt {
+			return fmt.Errorf("only SELECT statements are allowed (found %s)", strings.TrimSuffix(k, "Stmt"))
+		}
+	}
+	return walkCheck(stmt, allowed, collectCTEs(stmt))
+}
+
+// CheckExpr validates an RLS policy expression in the context of a table.
+func CheckExpr(expr string, table string, allowed map[string]bool) error {
+	if strings.Contains(expr, ";") {
+		return fmt.Errorf("semicolons are not allowed in expressions")
+	}
+	return CheckSelect(fmt.Sprintf("select 1 from %s where (%s)", quoteIdent(table), expr), allowed)
+}
+
+func collectCTEs(n any) map[string]bool {
+	out := map[string]bool{}
+	var walk func(any)
+	walk = func(n any) {
+		switch v := n.(type) {
+		case map[string]any:
+			if cte, ok := v["CommonTableExpr"].(map[string]any); ok {
+				if name, ok := cte["ctename"].(string); ok {
+					out[name] = true
+				}
+			}
+			for _, c := range v {
+				walk(c)
+			}
+		case []any:
+			for _, c := range v {
+				walk(c)
+			}
+		}
+	}
+	walk(n)
+	return out
+}
+
+var deniedNodes = map[string]string{
+	"InsertStmt": "INSERT", "UpdateStmt": "UPDATE", "DeleteStmt": "DELETE", "MergeStmt": "MERGE",
+	"LockingClause": "FOR UPDATE/SHARE", "IntoClause": "SELECT INTO", "CopyStmt": "COPY",
+}
+
+func walkCheck(n any, allowed, ctes map[string]bool) error {
+	switch v := n.(type) {
+	case map[string]any:
+		for k, child := range v {
+			if what, bad := deniedNodes[k]; bad {
+				return fmt.Errorf("%s is not allowed in queries", what)
+			}
+			switch k {
+			case "RangeVar":
+				rv, _ := child.(map[string]any)
+				if s, _ := rv["schemaname"].(string); s != "" {
+					return fmt.Errorf("schema-qualified table %q is not allowed; reference tables by name", s+"."+fmt.Sprint(rv["relname"]))
+				}
+				if c, _ := rv["catalogname"].(string); c != "" {
+					return fmt.Errorf("catalog-qualified names are not allowed")
+				}
+				rel, _ := rv["relname"].(string)
+				if !allowed[rel] && !ctes[rel] {
+					return fmt.Errorf("unknown table %q (only this app's tables, imported views and meadow_users are visible)", rel)
+				}
+			case "FuncCall":
+				fc, _ := child.(map[string]any)
+				parts := []string{}
+				if names, ok := fc["funcname"].([]any); ok {
+					for _, nm := range names {
+						if m, ok := nm.(map[string]any); ok {
+							if s, ok := m["String"].(map[string]any); ok {
+								parts = append(parts, fmt.Sprint(s["sval"]))
+							}
+						}
+					}
+				}
+				if len(parts) > 1 && parts[0] != "meadow_rt" && parts[0] != "pg_catalog" {
+					return fmt.Errorf("schema-qualified function %q is not allowed", strings.Join(parts, "."))
+				}
+				fn := strings.ToLower(parts[len(parts)-1])
+				for _, p := range deniedFuncPrefixes {
+					if strings.HasPrefix(fn, p) {
+						return fmt.Errorf("function %s() is not allowed", fn)
+					}
+				}
+			}
+			if err := walkCheck(child, allowed, ctes); err != nil {
+				return err
+			}
+		}
+	case []any:
+		for _, c := range v {
+			if err := walkCheck(c, allowed, ctes); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func quoteIdent(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }
+
+// QuoteIdent quotes a SQL identifier.
+func QuoteIdent(s string) string { return quoteIdent(s) }
+
+// QuoteLiteral quotes a SQL string literal.
+func QuoteLiteral(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
