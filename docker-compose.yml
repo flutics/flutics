@@ -1,5 +1,13 @@
-# Local stack: Postgres 17 + the Meadow API (which also serves the shell SPA on
-# :8080 and the sandboxed app content origin on :8081).
+# Local stack: Postgres 17 + the Meadow API (which also serves the shell SPA,
+# /mcp on :8080 and the sandboxed app content origin on :8081).
+#
+#   docker compose up --build                       # one instance
+#   docker compose --profile redis up --build       # + Redis (set REDIS_URL=redis://redis:6379/0 in .env)
+#   docker compose --profile cloud up --build       # + meadow-cloud telemetry collector on :8090
+#   docker compose -f docker-compose.yml -f compose.scale.yml up --build --scale api=3
+#                                                   # N instances behind nginx on :8080/:8081
+#
+# Settings come from the environment or a .env file next to this file (see README, Configuration).
 services:
   db:
     image: postgres:17-alpine
@@ -15,23 +23,56 @@ services:
       timeout: 3s
       retries: 30
 
+  redis:
+    image: valkey/valkey:8-alpine
+    profiles: ["redis"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
   api:
     build: .
     depends_on:
       db:
         condition: service_healthy
     environment:
-      MEADOW_DATABASE_URL: postgres://meadow:meadow@db:5432/meadow?sslmode=disable
-      MEADOW_PUBLIC_URL: http://localhost:8080
-      MEADOW_CONTENT_URL: http://127.0.0.1:8081
+      DATABASE_URL: ${DATABASE_URL:-postgres://meadow:meadow@db:5432/meadow?sslmode=disable}
+      MEADOW_DB_MAX_CONNS: ${MEADOW_DB_MAX_CONNS:-20}
+      REDIS_URL: ${REDIS_URL:-}
+      MEADOW_PUBLIC_URL: ${MEADOW_PUBLIC_URL:-http://localhost:8080}
+      MEADOW_CONTENT_URL: ${MEADOW_CONTENT_URL:-http://127.0.0.1:8081}
       MEADOW_SECRET: ${MEADOW_SECRET:-dev-insecure-secret-change-me-0123456789}
       MEADOW_SEED: ${MEADOW_SEED:-true}
       MEADOW_GIT_WEBHOOK_SECRET: ${MEADOW_GIT_WEBHOOK_SECRET:-}
+      MEADOW_TRUSTED_PROXIES: ${MEADOW_TRUSTED_PROXIES:-}
+      MCP_SERVER_ENABLED: ${MCP_SERVER_ENABLED:-true}
+      # Anonymous telemetry: off with MEADOW_TELEMETRY=off or DO_NOT_TRACK=1.
+      MEADOW_TELEMETRY: ${MEADOW_TELEMETRY:-on}
+      DO_NOT_TRACK: ${DO_NOT_TRACK:-}
+      MEADOW_TELEMETRY_URL: ${MEADOW_TELEMETRY_URL:-https://telemetry.flutics.net/v1/telemetry/ping}
     ports:
       - "8080:8080"
       - "8081:8081"
     volumes:
       - appdata:/app/data
+
+  cloud:
+    build:
+      context: .
+      dockerfile: Dockerfile.cloud
+    profiles: ["cloud"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${MEADOW_CLOUD_DATABASE_URL:-postgres://meadow:meadow@db:5432/meadow?sslmode=disable}
+      MEADOW_CLOUD_ADMIN_TOKEN: ${MEADOW_CLOUD_ADMIN_TOKEN:-}
+      MEADOW_CLOUD_LATEST_VERSION: ${MEADOW_CLOUD_LATEST_VERSION:-}
+      MEADOW_CLOUD_CHANGELOG_URL: ${MEADOW_CLOUD_CHANGELOG_URL:-}
+    ports:
+      - "8090:8090"
 
 volumes:
   pgdata:
