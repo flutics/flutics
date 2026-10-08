@@ -3,10 +3,11 @@
 // consumes them and hands each one to the registered consumers (today: the
 // Postgres persister behind the admin Events page).
 //
-// The only Queue shipped is in-process. The interface is kept small so a
-// durable transport (Redis Streams, SQS, ...) can be added without touching
-// publishers or consumers. Delivery is at-least-once; consumers key on the
-// event id.
+// Two queues ship: the Postgres outbox (default; durable, transactional,
+// shared by every server instance) and an in-process queue (tests,
+// MEADOW_EVENTS=inprocess). The interface is kept small so another transport
+// (Redis Streams, SQS, ...) can be added without touching publishers or
+// consumers. Delivery is at-least-once; consumers key on the event id.
 package events
 
 import (

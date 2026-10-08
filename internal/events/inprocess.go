@@ -17,7 +17,7 @@ type InProcess struct {
 	// pending counts events published but not yet finished (buffered,
 	// being handled, or waiting for a redelivery).
 	pending atomic.Int64
-	Log    *slog.Logger
+	Log     *slog.Logger
 }
 
 // NewInProcess returns an empty in-process queue.

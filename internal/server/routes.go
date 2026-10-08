@@ -105,6 +105,9 @@ func (s *Server) buildRoutes() []Route {
 		{"PUT", "/api/v1/admin/settings/{key}", Session, InstanceAdmin, s.putSetting},
 		{"DELETE", "/api/v1/admin/settings/{key}", Session, InstanceAdmin, s.resetSetting},
 		{"POST", "/api/v1/admin/settings/{key}/test", Session, InstanceAdmin, s.testSetting},
+		{"GET", "/api/v1/admin/telemetry", Session, InstanceAdmin, s.getTelemetry},
+		{"PUT", "/api/v1/admin/telemetry", Session, InstanceAdmin, s.putTelemetry},
+		{"GET", "/api/v1/admin/cluster", Session, InstanceAdmin, s.getCluster},
 	}
 }
 
@@ -120,7 +123,7 @@ func (s *Server) login(c *Ctx) error {
 	if err != nil {
 		return err
 	}
-	raw, sess, err := s.Svc.CreateSession(ctx, u.ID, clientIP(c.R), c.R.UserAgent())
+	raw, sess, err := s.Svc.CreateSession(ctx, u.ID, s.clientIP(c.R), c.R.UserAgent())
 	if err != nil {
 		return err
 	}
@@ -672,7 +675,7 @@ func (s *Server) rtCall(c *Ctx, action bool) error {
 	if !perms.Has(need) {
 		return &core.Error{Status: 403, Msg: "missing permission " + need}
 	}
-	if !s.Svc.Limiter.Allow("rt:"+c.P.UserID+":"+a.ID, 600, time.Minute) {
+	if !s.Svc.Limiter.Allow(c.R.Context(), "rt:"+c.P.UserID+":"+a.ID, 600, time.Minute) {
 		return &core.Error{Status: 429, Msg: "rate limit exceeded"}
 	}
 	args, err := c.args()

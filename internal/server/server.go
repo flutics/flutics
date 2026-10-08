@@ -12,16 +12,20 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
 	"runtime/debug"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/allanbr/meadow/internal/auth"
 	"github.com/allanbr/meadow/internal/core"
+	"github.com/allanbr/meadow/internal/db"
 	"github.com/allanbr/meadow/internal/rbac"
+	"github.com/allanbr/meadow/internal/telemetry"
 )
 
 const (
@@ -76,9 +80,16 @@ type Ctx struct {
 // Server holds the HTTP handlers.
 type Server struct {
 	Svc    *core.Service
+	Tel    *telemetry.Telemetry // nil: created on demand (tests)
+	Node   string               // instance id
 	routes []Route
 	log    *slog.Logger
 	oidc   *oidcCache
+	// Draining is set on SIGTERM: /readyz answers 503 so the load balancer
+	// stops sending new requests before the server shuts down.
+	Draining atomic.Bool
+	// Ready, when set, adds checks to /readyz (e.g. Redis).
+	Ready func(ctx context.Context) error
 }
 
 // New builds the server and its route table.
@@ -131,12 +142,57 @@ func writeErr(w http.ResponseWriter, err error) {
 	json.NewEncoder(w).Encode(body)
 }
 
-func clientIP(r *http.Request) string {
+// clientIP returns the caller's address. X-Forwarded-For is only honoured when
+// the direct peer is a trusted proxy (MEADOW_TRUSTED_PROXIES, e.g. the ALB
+// subnets): the list is walked from the right, skipping trusted hops, and the
+// first untrusted address is the client. Without this every request behind a
+// load balancer shares the balancer's address (and its sign-in rate limit).
+func (s *Server) clientIP(r *http.Request) string {
+	return ClientIP(r, s.Svc.Cfg.TrustedProxies)
+}
+
+// ClientIP implements clientIP for a list of trusted proxy prefixes.
+func ClientIP(r *http.Request, trusted []netip.Prefix) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
+	}
+	peer, err := netip.ParseAddr(host)
+	if err != nil || !isTrusted(peer.Unmap(), trusted) {
+		return host
+	}
+	hops := []string{}
+	for _, h := range r.Header.Values("X-Forwarded-For") {
+		for _, p := range strings.Split(h, ",") {
+			if p = strings.TrimSpace(p); p != "" {
+				hops = append(hops, p)
+			}
+		}
+	}
+	for i := len(hops) - 1; i >= 0; i-- {
+		a, err := netip.ParseAddr(hops[i])
+		if err != nil {
+			return host // malformed chain: fall back to the peer
+		}
+		if !isTrusted(a.Unmap(), trusted) {
+			return a.Unmap().String()
+		}
+	}
+	if len(hops) > 0 {
+		if a, err := netip.ParseAddr(hops[0]); err == nil {
+			return a.Unmap().String()
+		}
 	}
 	return host
+}
+
+func isTrusted(a netip.Addr, trusted []netip.Prefix) bool {
+	for _, p := range trusted {
+		if p.Contains(a) {
+			return true
+		}
+	}
+	return false
 }
 
 // Handler returns the platform origin handler (shell + API + SCIM + SSO + hooks).
@@ -150,18 +206,48 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /sso/{ws}/login", s.ssoLogin)
 	mux.HandleFunc("GET /sso/callback", s.ssoCallback)
 	mux.HandleFunc("POST /hooks/git", s.gitHook)
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		if err := s.Svc.DB.Ping(r.Context()); err != nil {
-			http.Error(w, "db unavailable", 503)
-			return
-		}
-		w.Write([]byte("ok"))
-	})
+	mux.HandleFunc("GET /healthz", s.healthz)
+	mux.HandleFunc("GET /readyz", s.readyz)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, &core.Error{Status: 404, Msg: "no such endpoint"})
 	})
 	mux.HandleFunc("/", s.serveShell)
 	return s.middleware(mux)
+}
+
+// healthz is liveness: the process is up and serving HTTP. It does not touch
+// the database, so a database outage does not get healthy tasks killed.
+func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write([]byte("ok"))
+}
+
+// readyz is readiness: not draining, database reachable, migrations applied,
+// shared backends (Redis) reachable. Load balancer health checks use it.
+func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	fail := func(msg string) { http.Error(w, msg, http.StatusServiceUnavailable) }
+	if s.Draining.Load() {
+		fail("draining")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	if err := s.Svc.DB.Ping(ctx); err != nil {
+		fail("database unavailable")
+		return
+	}
+	if p, err := db.Pending(ctx, s.Svc.DB); err != nil || len(p) > 0 {
+		fail("migrations pending")
+		return
+	}
+	if s.Ready != nil {
+		if err := s.Ready(ctx); err != nil {
+			fail(err.Error())
+			return
+		}
+	}
+	w.Write([]byte("ready"))
 }
 
 func (s *Server) middleware(next http.Handler) http.Handler {
@@ -173,7 +259,7 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 				s.log.Error("panic", "err", rec, "stack", string(debug.Stack()))
 				writeErr(sw, errors.New("panic"))
 			}
-			if !strings.HasPrefix(r.URL.Path, "/assets/") {
+			if !strings.HasPrefix(r.URL.Path, "/assets/") && r.URL.Path != "/healthz" && r.URL.Path != "/readyz" {
 				s.log.Info("http", "method", r.Method, "path", r.URL.Path, "status", sw.status, "ms", time.Since(start).Milliseconds())
 			}
 		}()
@@ -316,7 +402,7 @@ func (s *Server) serveRoute(rt Route, w http.ResponseWriter, r *http.Request) {
 	}
 	if rt.Auth == Public {
 		if strings.HasPrefix(rt.Path, "/api/v1/auth/") && unsafeMethod(r.Method) {
-			if !limiter.Allow("auth:"+clientIP(r), 10, time.Minute) {
+			if !limiter.AllowStrict(ctx, "auth:"+s.clientIP(r), 10, time.Minute) {
 				writeErr(w, &core.Error{Status: 429, Msg: "too many attempts; try again in a minute"})
 				return
 			}
@@ -339,7 +425,7 @@ func (s *Server) serveRoute(rt Route, w http.ResponseWriter, r *http.Request) {
 		writeErr(w, &core.Error{Status: 403, Msg: "app tokens cannot call this endpoint"})
 		return
 	}
-	if !limiter.Allow("api:"+p.UserID, 1200, time.Minute) {
+	if !limiter.Allow(ctx, "api:"+p.UserID, 1200, time.Minute) {
 		writeErr(w, &core.Error{Status: 429, Msg: "rate limit exceeded"})
 		return
 	}
@@ -431,4 +517,9 @@ func (s *Server) setSessionCookie(w http.ResponseWriter, val string, maxAge int)
 		SameSite: http.SameSiteLaxMode, MaxAge: maxAge})
 }
 
-var _ = context.Background
+func (s *Server) telemetry() *telemetry.Telemetry {
+	if s.Tel != nil {
+		return s.Tel
+	}
+	return telemetry.New(s.Svc, s.Node, s.log)
+}

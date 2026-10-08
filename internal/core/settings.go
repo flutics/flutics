@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/allanbr/meadow/internal/auth"
+	"github.com/allanbr/meadow/internal/cluster"
 	"github.com/allanbr/meadow/internal/storage"
 )
 
@@ -277,6 +278,7 @@ func (s *Service) SaveSetting(ctx context.Context, key string, in SettingInput, 
 	if d, ok := s.Store.(*storage.Dynamic); ok {
 		d.Swap(c)
 	}
+	cluster.Notify(ctx, s.DB, cluster.ChanSettings, key) // other instances reload
 	s.Audit(ctx, "", userID, "", "settings.update", key, map[string]any{"kind": m["kind"]})
 	return s.GetSetting(ctx, key)
 }
@@ -292,6 +294,7 @@ func (s *Service) ResetSetting(ctx context.Context, key string, userID string) (
 	if err := s.ApplySettings(ctx, key); err != nil {
 		return nil, err
 	}
+	cluster.Notify(ctx, s.DB, cluster.ChanSettings, key)
 	s.Audit(ctx, "", userID, "", "settings.reset", key, nil)
 	return s.GetSetting(ctx, key)
 }

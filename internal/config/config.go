@@ -2,9 +2,11 @@
 package config
 
 import (
+	"net/netip"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type Config struct {
@@ -39,7 +41,35 @@ type Config struct {
 	OIDCClientSecret string
 	Toolchain        string
 	DisableRateLimit bool
+
+	// Database pool and RDS IAM authentication.
+	DBMaxConns int32
+	DBMinConns int32
+	DBIAMAuth  bool   // MEADOW_DB_IAM_AUTH: RDS IAM tokens instead of a password
+	DBRegion   string // region for IAM tokens (AWS_REGION)
+
+	// Shared state across instances.
+	RedisURL         string         // REDIS_URL / MEADOW_REDIS_URL: redis://, rediss:// (TLS)
+	RateLimitBackend string         // auto | memory | postgres | redis
+	Events           string         // outbox (default) | inprocess
+	TrustedProxies   []netip.Prefix // MEADOW_TRUSTED_PROXIES: CIDRs whose X-Forwarded-For is trusted
+	InstanceID       string         // MEADOW_INSTANCE_ID; random when empty
+
+	// Shutdown: readiness turns 503 for DrainDelay, then in-flight requests get ShutdownTimeout.
+	DrainDelay      time.Duration
+	ShutdownTimeout time.Duration
+	LogLevel        string
+
+	// Anonymous telemetry (see README "Telemetry").
+	Telemetry         bool   // false when MEADOW_TELEMETRY=off or DO_NOT_TRACK=1
+	TelemetryOffBy    string // MEADOW_TELEMETRY | DO_NOT_TRACK when switched off by the environment
+	TelemetryURL      string
+	TelemetryDelay    time.Duration // first send after start-up
+	TelemetryInterval time.Duration
 }
+
+// DefaultTelemetryURL is the Meadow telemetry collector (cmd/meadow-cloud).
+const DefaultTelemetryURL = "https://telemetry.allanbr.net/v1/telemetry/ping"
 
 // DevSecret is the built-in secret for local development only.
 const DevSecret = "dev-insecure-secret-change-me-0123456789"
@@ -61,6 +91,64 @@ func list(k string) []string {
 	return out
 }
 
+func durEnv(k string, def time.Duration) time.Duration {
+	if d, err := time.ParseDuration(os.Getenv(k)); err == nil && d >= 0 {
+		return d
+	}
+	return def
+}
+
+func intEnv(k string, def int) int {
+	if n, err := strconv.Atoi(os.Getenv(k)); err == nil && n > 0 {
+		return n
+	}
+	return def
+}
+
+// ParseCIDRs parses a comma-separated list of CIDRs or single addresses.
+// "private" expands to the RFC 1918 + loopback + ULA ranges.
+func ParseCIDRs(v string) ([]netip.Prefix, error) {
+	out := []netip.Prefix{}
+	for _, p := range strings.Split(v, ",") {
+		p = strings.TrimSpace(p)
+		switch {
+		case p == "":
+			continue
+		case p == "private":
+			for _, c := range []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "::1/128", "fc00::/7"} {
+				out = append(out, netip.MustParsePrefix(c))
+			}
+			continue
+		case !strings.Contains(p, "/"):
+			a, err := netip.ParseAddr(p)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, netip.PrefixFrom(a, a.BitLen()))
+			continue
+		}
+		pf, err := netip.ParsePrefix(p)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, pf.Masked())
+	}
+	return out, nil
+}
+
+// telemetry reports whether telemetry is on, and which variable turned it off.
+func telemetry() (bool, string) {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("MEADOW_TELEMETRY"))) {
+	case "off", "false", "0", "no", "disabled":
+		return false, "MEADOW_TELEMETRY"
+	}
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("DO_NOT_TRACK"))) {
+	case "1", "true", "yes":
+		return false, "DO_NOT_TRACK"
+	}
+	return true, ""
+}
+
 func boolEnv(k string) bool {
 	b, _ := strconv.ParseBool(os.Getenv(k))
 	return b
@@ -68,8 +156,10 @@ func boolEnv(k string) bool {
 
 // Load reads configuration from the environment with local-dev defaults.
 func Load() Config {
+	proxies, _ := ParseCIDRs(os.Getenv("MEADOW_TRUSTED_PROXIES"))
+	tel, telOff := telemetry()
 	return Config{
-		DatabaseURL:      env("MEADOW_DATABASE_URL", "postgres://meadow:meadow@localhost:5432/meadow?sslmode=disable"),
+		DatabaseURL:      env("MEADOW_DATABASE_URL", env("DATABASE_URL", "postgres://meadow:meadow@localhost:5432/meadow?sslmode=disable")),
 		Addr:             env("MEADOW_ADDR", ":8080"),
 		ContentAddr:      env("MEADOW_CONTENT_ADDR", ":8081"),
 		PublicURL:        strings.TrimRight(env("MEADOW_PUBLIC_URL", "http://localhost:8080"), "/"),
@@ -100,5 +190,23 @@ func Load() Config {
 		OIDCClientSecret: env("MEADOW_OIDC_CLIENT_SECRET", ""),
 		Toolchain:        env("MEADOW_TOOLCHAIN", "2026.10"),
 		DisableRateLimit: boolEnv("MEADOW_DISABLE_RATE_LIMIT"),
+
+		DBMaxConns:        int32(intEnv("MEADOW_DB_MAX_CONNS", 20)),
+		DBMinConns:        int32(intEnv("MEADOW_DB_MIN_CONNS", 0)),
+		DBIAMAuth:         boolEnv("MEADOW_DB_IAM_AUTH"),
+		DBRegion:          env("MEADOW_DB_REGION", env("AWS_REGION", env("AWS_DEFAULT_REGION", ""))),
+		RedisURL:          env("MEADOW_REDIS_URL", env("REDIS_URL", "")),
+		RateLimitBackend:  strings.ToLower(env("MEADOW_RATE_LIMIT_BACKEND", "auto")),
+		Events:            strings.ToLower(env("MEADOW_EVENTS", "outbox")),
+		TrustedProxies:    proxies,
+		InstanceID:        env("MEADOW_INSTANCE_ID", ""),
+		DrainDelay:        durEnv("MEADOW_DRAIN_DELAY", 0),
+		ShutdownTimeout:   durEnv("MEADOW_SHUTDOWN_TIMEOUT", 25*time.Second),
+		LogLevel:          strings.ToLower(env("MEADOW_LOG_LEVEL", "info")),
+		Telemetry:         tel,
+		TelemetryOffBy:    telOff,
+		TelemetryURL:      env("MEADOW_TELEMETRY_URL", DefaultTelemetryURL),
+		TelemetryDelay:    durEnv("MEADOW_TELEMETRY_DELAY", 5*time.Minute),
+		TelemetryInterval: durEnv("MEADOW_TELEMETRY_INTERVAL", 24*time.Hour),
 	}
 }

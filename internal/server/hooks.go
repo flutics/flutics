@@ -67,14 +67,22 @@ func (s *Server) gitHook(w http.ResponseWriter, r *http.Request) {
 		hits = append(hits, h)
 	}
 	rows.Close()
+	// GitHub redelivers on timeouts, possibly to another instance: the
+	// delivery id makes the insert idempotent.
+	delivery := r.Header.Get("X-GitHub-Delivery")
+	var deliveryID any
+	if delivery != "" {
+		deliveryID = delivery
+	}
 	queued := []string{}
 	for _, h := range hits {
-		s.Svc.DB.Exec(ctx, `insert into meadow.deploys(workspace_id, app_id, trigger, status, repo, ref, sha, payload) values ($1,$2,'git','queued',$3,$4,$5,$6)`,
-			h.ws, h.id, p.Repository.FullName, p.Ref, p.After, json.RawMessage(body))
+		s.Svc.DB.Exec(ctx, `insert into meadow.deploys(workspace_id, app_id, trigger, status, repo, ref, sha, payload, delivery_id) values ($1,$2,'git','queued',$3,$4,$5,$6,$7)
+			on conflict do nothing`, h.ws, h.id, p.Repository.FullName, p.Ref, p.After, json.RawMessage(body), deliveryID)
 		queued = append(queued, h.slug)
 	}
 	if len(hits) == 0 {
-		s.Svc.DB.Exec(ctx, `insert into meadow.deploys(trigger, status, repo, ref, sha) values ('git','unmatched',$1,$2,$3)`, p.Repository.FullName, p.Ref, p.After)
+		s.Svc.DB.Exec(ctx, `insert into meadow.deploys(trigger, status, repo, ref, sha, delivery_id) values ('git','unmatched',$1,$2,$3,$4) on conflict do nothing`,
+			p.Repository.FullName, p.Ref, p.After, deliveryID)
 	}
 	writeJSON(w, 202, map[string]any{"queued": queued, "sha": p.After})
 }

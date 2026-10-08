@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"sync"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // Consumer handles every event; errors cause redelivery.
@@ -40,8 +42,7 @@ func (b *Bus) Register(name string, h func(ctx context.Context, ev Event, attemp
 // Queue returns the transport.
 func (b *Bus) Queue() Queue { return b.q }
 
-// Publish fills id/time defaults and hands the event to the queue.
-func (b *Bus) Publish(ctx context.Context, ev Event) (Event, error) {
+func prepare(ev Event) (Event, error) {
 	if ev.ID == "" {
 		ev.ID = NewID()
 	}
@@ -54,7 +55,33 @@ func (b *Bus) Publish(ctx context.Context, ev Event) (Event, error) {
 	if ev.Type == "" || ev.WorkspaceID == "" {
 		return ev, errors.New("event type and workspace are required")
 	}
-	err := b.q.Publish(ctx, ev)
+	return ev, nil
+}
+
+// PublishTx records the event inside tx when the queue supports it (the
+// outbox), so it exists only if tx commits. Otherwise it returns a function
+// that publishes the event; call it after the commit.
+func (b *Bus) PublishTx(ctx context.Context, tx pgx.Tx, ev Event) (after func(), err error) {
+	ev, err = prepare(ev)
+	if err != nil {
+		return func() {}, err
+	}
+	if tp, ok := b.q.(TxPublisher); ok && tx != nil {
+		if err := tp.PublishTx(ctx, tx, ev); err != nil {
+			return func() {}, err
+		}
+		return func() {}, nil
+	}
+	return func() { b.Publish(context.WithoutCancel(ctx), ev) }, nil
+}
+
+// Publish fills id/time defaults and hands the event to the queue.
+func (b *Bus) Publish(ctx context.Context, ev Event) (Event, error) {
+	ev, err := prepare(ev)
+	if err != nil {
+		return ev, err
+	}
+	err = b.q.Publish(ctx, ev)
 	if err != nil {
 		b.Log.Error("event publish failed", "type", ev.Type, "event", ev.ID, "err", err)
 	}

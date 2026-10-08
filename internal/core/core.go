@@ -28,12 +28,13 @@ type Service struct {
 	Cfg     config.Config
 	Limiter *Limiter
 	Bus     *events.Bus // nil disables events (some tests)
+	Usage   *Usage      // query/action counters for telemetry
 	rtCache sync.Map    // version id -> *appRuntime
 }
 
 // New creates a service.
 func New(db *pgxpool.Pool, st storage.Storage, cfg config.Config) *Service {
-	return &Service{DB: db, Store: st, Cfg: cfg, Limiter: NewLimiter()}
+	return &Service{DB: db, Store: st, Cfg: cfg, Limiter: NewLimiter(), Usage: &Usage{}}
 }
 
 // Error carries an HTTP-ish status and a user-facing message.

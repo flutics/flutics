@@ -45,13 +45,7 @@ func (s *Service) Emit(ctx context.Context, wsID, appID, appSlug, typ, actorID s
 	if s.Bus == nil {
 		return
 	}
-	actor := events.Actor{ID: actorID, Kind: "user"}
-	if actorID == "" {
-		actor.Kind = "system"
-	} else if u, err := s.GetUser(ctx, actorID); err == nil {
-		actor.Email = u.Email
-	}
-	s.emitAs(ctx, wsID, appID, appSlug, typ, actor, payload)
+	s.emitAs(ctx, wsID, appID, appSlug, typ, s.actorFor(ctx, actorID), payload)
 }
 
 func (s *Service) emitAs(ctx context.Context, wsID, appID, appSlug, typ string, actor events.Actor, payload map[string]any) {
@@ -60,6 +54,29 @@ func (s *Service) emitAs(ctx context.Context, wsID, appID, appSlug, typ string, 
 	}
 	b, _ := json.Marshal(payload)
 	s.Bus.Publish(context.WithoutCancel(ctx), events.Event{WorkspaceID: wsID, AppID: appID, App: appSlug, Type: typ, Payload: b, Actor: actor})
+}
+
+// emitTx records an event in tx (transactional outbox): it is dispatched only
+// if tx commits, and survives a crash after the commit. With a queue that
+// cannot join the transaction, the returned function publishes it; callers
+// run it after a successful commit.
+func (s *Service) emitTx(ctx context.Context, tx pgx.Tx, wsID, appID, appSlug, typ string, actor events.Actor, payload map[string]any) (func(), error) {
+	if s.Bus == nil {
+		return func() {}, nil
+	}
+	b, _ := json.Marshal(payload)
+	return s.Bus.PublishTx(ctx, tx, events.Event{WorkspaceID: wsID, AppID: appID, App: appSlug, Type: typ, Payload: b, Actor: actor})
+}
+
+// actorFor resolves the event actor for a user id ("" = system).
+func (s *Service) actorFor(ctx context.Context, userID string) events.Actor {
+	actor := events.Actor{ID: userID, Kind: "user"}
+	if userID == "" {
+		actor.Kind = "system"
+	} else if u, err := s.GetUser(ctx, userID); err == nil {
+		actor.Email = u.Email
+	}
+	return actor
 }
 
 // EventRow is a persisted event.
