@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Roadmap · Meadow plans</title>
+  <link rel="stylesheet" href="plans.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="inner">
+      <a class="brand" href="index.html"><span class="logo">M</span> Meadow plans</a>
+      <nav>
+        <a href="index.html">Overview</a>
+        <a href="roadmap.html" aria-current="page">Roadmap</a>
+        <a href="production-readiness.html">Production readiness</a>
+        <a href="agent-access.html">Agent access</a>
+        <a href="dolibarr.html">Dolibarr</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <div class="card">
+      <div class="meta"><span class="tag progress">In progress</span><span>Updated 2026-10-08</span></div>
+      <h1>Roadmap</h1>
+      <p class="lead">What is built, what comes next, what is deliberately out of scope, and why.</p>
+      <ol class="toc">
+        <li><a href="#vision">Vision</a></li>
+        <li><a href="#done">Done (MVP)</a></li>
+        <li><a href="#next">Next (MVP hardening)</a></li>
+        <li><a href="#deferred">Deferred</a></li>
+        <li><a href="#decisions">Decision log</a></li>
+      </ol>
+    </div>
+
+    <div class="card">
+      <h2 id="vision">Vision <a class="anchor" href="#vision">#</a></h2>
+      <p>A governed platform for vibe-coded internal apps. An app is a declarative <code>meadow.yaml</code> manifest (tables with RLS, persisted typed queries, typed actions, sharing contracts) plus a small React + antd bundle served in a sandboxed iframe.</p>
+      <p>Production target: <code>app.flutics.net</code> (shell/API) and <code>contents.flutics.net</code> (app content), on AWS (CloudFront + S3 for static assets and bundles, ALB + ECS for the Go API, RDS Postgres), but portable to any container host or local Docker.</p>
+    </div>
+
+    <div class="card">
+      <h2 id="done">Done (MVP) <a class="anchor" href="#done">#</a></h2>
+      <ul class="checks">
+        <li class="checked">Go server (pgx, embedded migrations), per-app schema + restricted DB role, per-request user identity for RLS</li>
+        <li class="checked">Manifest: tables/RLS, persisted queries (typechecked on publish), typed actions (<code>insert_data</code>, <code>merge_data</code>, <code>call_webhook</code>)</li>
+        <li class="checked">Data sharing: private / protected / public exports with grants, admin-curated central datasets (stub)</li>
+        <li class="checked">Auth: argon2id passwords, cookie sessions + CSRF, OIDC SSO, SCIM 2.0, scoped personal API tokens</li>
+        <li class="checked">RBAC scoped to workspaces; groups; per-workspace app catalog</li>
+        <li class="checked">Shell: catalog, pinned tabs, customizable sidebar, Cmd+K, dark mode, settings, admin pages</li>
+        <li class="checked">CLI (<code>login</code>, <code>init</code>, <code>validate</code>, <code>build</code>, <code>dev</code>, <code>publish</code>, <code>apps</code>, <code>query</code>, <code>action</code>), MCP server, <code>skills/meadow-apps/SKILL.md</code></li>
+        <li class="checked">Storage setting: local or S3-compatible (AWS, R2, MinIO), encrypted write-only keys, Test connection</li>
+        <li class="checked">Signed outbound webhooks (<code>Meadow-Signature</code> HMAC-SHA256)</li>
+        <li class="checked">Minimal event log (<code>app.published</code>, <code>app.deleted</code>, <code>action.executed</code>) and admin Events page</li>
+        <li class="checked">Docker Compose (Postgres 17 + server)</li>
+        <li class="checked">Snowflake connections, part 1: manifest fields (<code>connections:</code>, query <code>connection</code>/<code>role</code>/<code>warehouse</code>/<code>database</code>/<code>schema</code>), read-only validation, workspace connection registry with write-only OAuth secret (Settings &gt; Connections), publish-time registry and warehouse-allowlist checks, <code>501</code> at run time</li>
+        <li class="checked">Plans as HTML under <code>plans/</code> (this site)</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2 id="next">Next (MVP hardening) <a class="anchor" href="#next">#</a></h2>
+      <p>Items tagged with an ID are specified, with acceptance criteria, in <a href="production-readiness.html">Production readiness</a>.</p>
+      <ul class="checks">
+        <li>Test OIDC SSO and SCIM against a real IdP (Entra ID, Okta); OIDC SSO has no automated test (SCIM has one) <a href="production-readiness.html#pr-01"><span class="tag p0">PR-01</span></a></li>
+        <li>Verify storage against real AWS S3 and Cloudflare R2 <a href="production-readiness.html#pr-02"><span class="tag p0">PR-02</span></a></li>
+        <li><code>meadow logout</code> revokes the token server-side <a href="production-readiness.html#pr-05"><span class="tag p0">PR-05</span></a></li>
+        <li>Unknown YAML keys are silently ignored by the parser (the JSON Schema rejects them); make <code>meadow validate</code> strict <a href="production-readiness.html#pr-06"><span class="tag p0">PR-06</span></a></li>
+        <li><code>cache:</code> on queries is parsed but ignored; implement or reject it <a href="production-readiness.html#pr-06"><span class="tag p0">PR-06</span></a></li>
+        <li>Hide read-only admin pages from members <a href="production-readiness.html#pr-07"><span class="tag p0">PR-07</span></a></li>
+        <li>Default-workspace setting must reject workspaces the user isn’t in <a href="production-readiness.html#pr-08"><span class="tag p0">PR-08</span></a></li>
+        <li>Deployment guide: container host (Fly.io / Railway / Render) and AWS (ECS) templates <a href="production-readiness.html#pr-13"><span class="tag p0">PR-13</span></a></li>
+        <li>Shared rate limiting (currently per process, in-memory token buckets) <a href="production-readiness.html#pr-14"><span class="tag p1">PR-14</span></a></li>
+        <li>Rate-limit buckets keep the rate they were created with; a republished <code>rate_limit</code> applies only after 10 idle minutes or a restart <a href="production-readiness.html#pr-14"><span class="tag p1">PR-14</span></a></li>
+        <li>Durable event write (outbox in the same transaction) so a crash can’t drop events <a href="production-readiness.html#pr-15"><span class="tag p1">PR-15</span></a></li>
+        <li>Git push-to-deploy: build worker for queued deploys <a href="production-readiness.html#pr-21"><span class="tag p2">PR-21</span></a></li>
+        <li>Agent access: per-app MCP tools, remote MCP with OAuth (<a href="agent-access.html">design</a>)</li>
+        <li>Split the shell bundle (~800 kB)</li>
+        <li>Click-through test of grant approval in the UI</li>
+        <li>Copy bundles when switching storage backends (today they need republishing)</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2 id="deferred">Deferred (future work) <a class="anchor" href="#deferred">#</a></h2>
+      <ul>
+        <li><strong>Snowflake execution (connections part 2):</strong> per-user OAuth authorization-code flow against the registered security integration (refresh tokens sealed per user), gosnowflake driver with <code>?</code> binds, session <code>ROLE</code>/<code>WAREHOUSE</code>/<code>DATABASE</code>/<code>SCHEMA</code> from the query, statement timeout and max rows, Test connection button, “Connect Snowflake” prompt in the shell when a user has no token. Other warehouses later.</li>
+        <li><strong>Dolibarr example apps and importer:</strong> see <a href="dolibarr.html">Dolibarr on Meadow</a> (needs bulk import, numbering sequences, line items with computed totals, file attachments, PDF output).</li>
+        <li><strong>Automations:</strong> declarative event subscribers (<code>on: deal.won</code> → run action) inside Meadow. Until then, people build automations on other platforms using signed webhooks.</li>
+        <li><strong>Workflow runners:</strong> a pluggable interface that hands complex flows to an external engine (LastCron first, then Prefect, Airflow, Dagster, Temporal, Step Functions). Each adapter would start a run with event data, report status back, and let the flow call Meadow actions with a scoped token. No workflow engine is built into Meadow; if a native one is ever needed, build it on Temporal’s Go SDK.</li>
+        <li><strong>Event queue backends:</strong> Redis Streams / ElastiCache, SQS, GCP Pub/Sub, Azure Service Bus behind the existing queue interface.</li>
+        <li><strong>Business-logic layers:</strong> declarative rules (validations, defaults, state machines compiled to Postgres constraints/triggers), composite transactional actions, sandboxed server functions.</li>
+        <li>Python SDK (<code>meadow.query</code>, <code>meadow.action</code>, webhook verification).</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2 id="decisions">Decision log <a class="anchor" href="#decisions">#</a></h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Date</th><th>Decision</th></tr></thead>
+          <tbody>
+            <tr><td class="nowrap">2026-10-08</td><td>Go backend, containerized; Postgres-only MVP.</td></tr>
+            <tr><td class="nowrap">2026-10-08</td><td>Users are not Postgres roles. One restricted role per app plus per-transaction <code>set_config</code> claims (the Supabase pattern) so RLS applies per person and pooling still works with SCIM churn.</td></tr>
+            <tr><td class="nowrap">2026-10-08</td><td>Hybrid data model: central datasets plus app-owned tables shareable with workspaces or apps at private / protected / public levels.</td></tr>
+            <tr><td class="nowrap">2026-10-08</td><td>Storage is a setting (local or S3-compatible), not hard-wired to AWS.</td></tr>
+            <tr><td class="nowrap">2026-10-08</td><td>Automations, rules and queue adapters dropped from the MVP; external platforms integrate through signed webhooks. Workflow engines are integrated, not rebuilt.</td></tr>
+            <tr><td class="nowrap">2026-10-08</td><td>Snowflake connections are registered per workspace and referenced by name from the manifest. The security integration uses OAuth scope <code>session:role-any</code>, so each query names its role and Snowflake checks that the signed-in user holds it; admins can set a default role/warehouse and a warehouse allowlist. Snowflake SQL is checked lexically (single read-only statement), not parsed; Snowflake enforces privileges. Actions never target connections.</td></tr>
+            <tr><td class="nowrap">2026-10-08</td><td>Vercel isn’t used to host the app (it needs a long-running Go server, Postgres and a separate content origin). It could still host a landing page or docs.</td></tr>
+            <tr><td class="nowrap">2026-10-08</td><td>Plans live as self-contained HTML in <code>plans/</code> (one shared stylesheet, no external assets); <code>PLANS.md</code> and <code>docs/plans/</code> were retired.</td></tr>
+            <tr><td class="nowrap">2026-10-08</td><td>Agents use apps through Meadow’s own MCP server, which generates tools from each app’s manifest queries and actions per signed-in user; no per-app generated MCP servers. Agents act as the user (same RBAC, RLS and rate limits).</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Agent access · Meadow plans</title>
+  <link rel="stylesheet" href="plans.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="inner">
+      <a class="brand" href="index.html"><span class="logo">M</span> Meadow plans</a>
+      <nav>
+        <a href="index.html">Overview</a>
+        <a href="roadmap.html">Roadmap</a>
+        <a href="production-readiness.html">Production readiness</a>
+        <a href="agent-access.html" aria-current="page">Agent access</a>
+        <a href="dolibarr.html">Dolibarr</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <div class="card">
+      <div class="meta"><span class="tag next">Next</span><span>Design, not built</span><span>Updated 2026-10-08</span></div>
+      <h1>Agent access to every app</h1>
+      <p class="lead">Every published app is usable from Cursor, Claude and other MCP clients without extra code: Meadow’s own MCP server turns each app’s manifest queries and actions into tools for the signed-in user, under the same RBAC, RLS and rate limits as the shell.</p>
+      <div class="stats">
+        <div class="stat"><div class="label">Total effort</div><div class="value">14–19 d</div></div>
+        <div class="stat"><div class="label">Phases</div><div class="value">4</div></div>
+        <div class="stat"><div class="label">New per-app code</div><div class="value">None</div></div>
+      </div>
+      <ol class="toc" style="margin-top:16px">
+        <li><a href="#today">Today</a></li>
+        <li><a href="#design">Design overview</a></li>
+        <li><a href="#tools">Tools from manifests</a></li>
+        <li><a href="#manifest">Manifest opt-in / opt-out</a></li>
+        <li><a href="#annotations">Write actions and annotations</a></li>
+        <li><a href="#auth">Authentication and scopes</a></li>
+        <li><a href="#transport">Transport and tool list changes</a></li>
+        <li><a href="#generic">Generic tools</a></li>
+        <li><a href="#limits">Pagination, caps, rate limits</a></li>
+        <li><a href="#audit">Audit</a></li>
+        <li><a href="#injection">Prompt injection and secrets</a></li>
+        <li><a href="#phases">Phases and effort</a></li>
+        <li><a href="#questions">Open questions</a></li>
+      </ol>
+    </div>
+
+    <div class="card">
+      <h2 id="today">Today <a class="anchor" href="#today">#</a></h2>
+      <ul>
+        <li><code>meadow mcp</code> (<code>internal/mcpserver</code>, official Go SDK v1.0.0) is a stdio server inside the CLI. It uses the CLI’s personal access token from <code>meadow login</code>.</li>
+        <li>Its tools are for building apps (<code>get_manifest_schema</code>, <code>scaffold_app</code>, <code>validate_manifest</code>, <code>publish_app</code>) plus generic <code>list_workspaces</code>, <code>list_apps</code>, <code>get_app</code>, <code>run_query</code> and <code>run_action</code>. An agent must read the manifest to learn argument names and types; nothing tells the client which calls write data.</li>
+        <li>Runtime calls go through <code>/api/v1/workspaces/{ws}/apps/{slug}/queries|actions/{id}</code> with the PAT, so RBAC (token scopes ∩ user permissions), RLS and manifest <code>rate_limit</code> already apply. Calls are not marked as coming from an agent.</li>
+        <li>Remote clients (Claude on the web, Cursor background agents, ChatGPT) cannot use a stdio server.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2 id="design">Design overview <a class="anchor" href="#design">#</a></h2>
+<pre><code> Cursor / Claude / VS Code ──HTTPS──► meadow-server  POST /mcp   (Streamable HTTP)
+        │                               │  bearer: OAuth access token or PAT
+        │  OAuth 2.1 + PKCE             │
+        └──► /oauth/authorize ──► shell sign-in (password or OIDC SSO) ──► consent
+                                        │
+                                        ▼
+                           agent tool registry (per user, per workspace)
+                           ├─ live manifests of apps the user can read
+                           ├─ minus queries/actions with agent: false
+                           ├─ ∩ user permissions ∩ token scopes
+                           └─ JSON Schema from typed args, descriptions from manifest
+                                        │ tools/call
+                                        ▼
+                           core.RunQuery / core.RunAction  (same code path as the shell)
+                           SET LOCAL ROLE app_{id}_rt + set_config(meadow.user_*) → RLS
+                           rate limits · row/byte caps · audit (token, client, agent)
+
+ Local dev:  meadow mcp (stdio) ──PAT──► same registry over the REST API</code></pre>
+      <p>One server for all apps. Tools are computed per request from the published manifests; nothing is generated or deployed per app, and a publish changes the tool list immediately.</p>
+    </div>
+
+    <div class="card">
+      <h2 id="tools">Tools from manifests <a class="anchor" href="#tools">#</a></h2>
+      <h3>Naming</h3>
+      <ul>
+        <li><code>&lt;app-slug&gt;__&lt;id&gt;</code>, for example <code>sales-crm__my_open_deals</code>, <code>sales-crm__update_deal</code>. Slugs and ids already match <code>[a-z0-9_-]</code>.</li>
+        <li>Names longer than 64 characters (a common client limit) are shortened to 57 characters plus <code>_</code> and a 6-character hash of the full name; the full name stays in the tool’s <code>title</code> and <code>_meta</code>.</li>
+        <li>An MCP connection is bound to one workspace (token workspace, or <code>/mcp?workspace=acme-sales</code>), so names never collide across workspaces. Datasets appear as read-only query tools when they declare queries.</li>
+        <li><code>tools/list</code> returns tools in a stable order (app slug, then manifest order) so clients can cache them.</li>
+      </ul>
+      <h3>Input schema</h3>
+      <p>Generated from the compiled manifest (<code>internal/manifest</code>), after action args have inherited their column types. Session-sourced args (<code>source: session</code>, e.g. <code>user_id</code>) are never exposed.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Manifest arg</th><th>JSON Schema</th></tr></thead>
+          <tbody>
+            <tr><td><code>text</code></td><td><code>{"type":"string"}</code> + <code>maxLength</code> from <code>max_length</code> (cap 100000)</td></tr>
+            <tr><td><code>enum</code> / <code>values</code> / <code>ref: table.column</code></td><td><code>{"type":"string","enum":[…]}</code></td></tr>
+            <tr><td><code>int</code>, <code>bigint</code></td><td><code>{"type":"integer"}</code> + <code>minimum</code>/<code>maximum</code></td></tr>
+            <tr><td><code>number</code>, <code>numeric(p,s)</code></td><td><code>{"type":"number"}</code> + bounds</td></tr>
+            <tr><td><code>boolean</code></td><td><code>{"type":"boolean"}</code></td></tr>
+            <tr><td><code>date</code> / <code>timestamp</code></td><td><code>{"type":"string","format":"date"}</code> / <code>"date-time"</code></td></tr>
+            <tr><td><code>uuid</code>, <code>user</code></td><td><code>{"type":"string","format":"uuid"}</code>; <code>user</code> is described as a Meadow user id</td></tr>
+            <tr><td><code>json</code></td><td>no type constraint (any JSON value)</td></tr>
+            <tr><td><code>optional</code> / <code>default</code></td><td>omitted from <code>required</code>; <code>default</code> copied; nullable optional args accept <code>null</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>Descriptions and output</h3>
+      <ul>
+        <li>Tool description: the query or action <code>description</code> from the manifest, prefixed with the app name (“Sales CRM: Deals I own that are still open”). New optional <code>description</code> on args fills the property descriptions. Without a description the tool falls back to “Query <code>my_open_deals</code> in Sales CRM”; <code>meadow validate</code> warns when an agent-exposed item has none.</li>
+        <li>Output: queries return <code>structuredContent</code> <code>{columns, rows, row_count, truncated, next_cursor}</code> plus the same JSON as text for older clients. <code>outputSchema</code> is generated from the column names and types recorded when the query is prepared at publish. Actions return <code>{ok, rows_affected, id?}</code>; <code>call_webhook</code> returns only the HTTP status.</li>
+        <li>Errors are returned as tool results with <code>isError: true</code> and the same user-facing message the API gives (validation, 403, 429), never SQL text or stack traces.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2 id="manifest">Manifest opt-in / opt-out <a class="anchor" href="#manifest">#</a></h2>
+<pre><code>agent: read             # app default: read (default) | all | none
+
+queries:
+  - id: my_open_deals
+    description: Deals I own that are still open
+    # agent not set → follows the app default (read: exposed)
+
+actions:
+  - id: update_deal
+    description: Change stage, amount or close date of a deal
+    agent: true           # writes are exposed only when opted in (or agent: all)
+    args:
+      id:    { description: Deal id from list_deals or my_open_deals }
+      stage: { optional: true }
+
+  - id: delete_deal
+    agent: false          # never exposed to agents, whatever the app default</code></pre>
+      <ul>
+        <li><code>read</code> exposes queries, not actions. <code>all</code> exposes both. <code>none</code> hides the app from agents (generic tools included). Per-item <code>agent: true|false</code> overrides.</li>
+        <li>Workspace admins can turn agent access off for the workspace, for writes, or for a single app (Settings, audited). The admin setting wins over the manifest.</li>
+        <li><code>agent</code> and arg <code>description</code> are added to the JSON Schema, the strict parser (<a href="production-readiness.html#pr-06">PR-06</a>), <code>skills/meadow-apps/SKILL.md</code> and the examples.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2 id="annotations">Write actions and annotations <a class="anchor" href="#annotations">#</a></h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Kind</th><th>readOnlyHint</th><th>destructiveHint</th><th>idempotentHint</th><th>openWorldHint</th></tr></thead>
+          <tbody>
+            <tr><td>query</td><td>true</td><td>–</td><td>true</td><td>false</td></tr>
+            <tr><td><code>insert_data</code></td><td>false</td><td>false</td><td>false</td><td>false</td></tr>
+            <tr><td><code>merge_data</code></td><td>false</td><td>true</td><td>true when <code>upsert</code> with a key</td><td>false</td></tr>
+            <tr><td><code>delete_data</code></td><td>false</td><td>true</td><td>true</td><td>false</td></tr>
+            <tr><td><code>call_webhook</code></td><td>false</td><td>true</td><td>false</td><td>true</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <ul>
+        <li>Clients use these hints to ask the user before running a write. Hints are advisory; enforcement stays server-side (scopes, RBAC, RLS, admin switches).</li>
+        <li>Optional server-side confirmation for destructive actions (<code>agent: {confirm: true}</code> or an admin setting): the server answers with an <code>input_required</code> result carrying an elicitation (protocol 2026-07-28) or a server-initiated elicitation (older protocol versions) that shows the action and arguments; clients without elicitation support get an error explaining that the action needs confirmation in the shell.</li>
+        <li>Imported actions (exported by another app) keep the exporter’s kind and hints.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2 id="auth">Authentication and scopes <a class="anchor" href="#auth">#</a></h2>
+      <h3>Agents act as the user</h3>
+      <p>Every tool call runs as the token’s user: the same <code>Identity</code> (user id, email, groups) is set with <code>set_config</code>, so RLS, RBAC and manifest rate limits are exactly those of the shell. There is no service account and no agent-only data path.</p>
+      <h3>OAuth for remote clients</h3>
+      <ul>
+        <li>Meadow is both the MCP resource server and the OAuth 2.1 authorization server. <code>/.well-known/oauth-protected-resource</code> (RFC 9728) points to Meadow’s <code>/.well-known/oauth-authorization-server</code> (RFC 8414).</li>
+        <li>Client registration: Client ID Metadata Documents (the current MCP spec’s preferred method), Dynamic Client Registration (deprecated, still used by many clients) and admin pre-registration. Admins can restrict clients to an allowlist of <code>client_id</code> URLs.</li>
+        <li>Authorization code + PKCE (S256); <code>resource</code> parameter (RFC 8707) required and checked as the token audience; <code>iss</code> in the authorization response (RFC 9207).</li>
+        <li>Sign-in reuses the shell session, so password, OIDC SSO and “require SSO” apply unchanged. Consent page in the shell: client name and redirect host, workspace, requested scopes, with writes unticked by default.</li>
+        <li>Access tokens: opaque, hashed in <code>meadow.api_tokens</code> with <code>kind = oauth</code>, <code>client_id</code>, <code>client_name</code>, 1-hour lifetime; refresh tokens rotate on use and are revoked as a family on reuse. Suspension and SCIM deprovisioning revoke them like PATs.</li>
+        <li><strong>Settings &gt; Connected agents</strong>: list of OAuth grants and PATs used by agents, last used, revoke.</li>
+      </ul>
+      <h3>Personal access tokens</h3>
+      <p>PATs keep working as bearer tokens on <code>/mcp</code> for headless agents and CI. Same scopes as today, plus the agent scopes below.</p>
+      <h3>Scopes</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Scope</th><th>Allows</th></tr></thead>
+          <tbody>
+            <tr><td><code>agent:read</code></td><td>list tools, run agent-exposed queries (requires the user’s <code>apps:read</code>)</td></tr>
+            <tr><td><code>agent:write</code></td><td>also run agent-exposed actions (requires <code>apps:execute</code>)</td></tr>
+            <tr><td><code>agent:app:&lt;slug&gt;</code></td><td>optional; limits the token to the named apps</td></tr>
+            <tr><td>existing permission scopes</td><td>unchanged for PATs (<code>apps:read</code>, <code>apps:execute</code>, …)</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Effective access for a tool = app visible to the user ∩ user permissions ∩ token scopes ∩ manifest <code>agent</code> flags ∩ admin switches. A tool the token cannot call is not listed.</p>
+    </div>
+
+    <div class="card">
+      <h2 id="transport">Transport and tool list changes <a class="anchor" href="#transport">#</a></h2>
+      <ul>
+        <li><code>POST /mcp</code> on the platform origin with the Go SDK’s Streamable HTTP handler behind <code>auth.RequireBearerToken</code>; upgrade <code>github.com/modelcontextprotocol/go-sdk</code> from v1.0.0 to a release that supports protocol 2026-07-28 while still serving 2025-06-18 and 2025-11-25 clients.</li>
+        <li>Protocol 2026-07-28 is stateless (no <code>Mcp-Session-Id</code>), so any server task can answer any request; tools are rebuilt from the token on each <code>tools/list</code> and cached per user and manifest version. <code>tools/list</code> results carry <code>cacheScope: "private"</code> and a short <code>ttlMs</code>. Older clients keep session-based connections, which need ALB stickiness or a shared session store; start with stickiness.</li>
+        <li>On publish, delete or a permission change, the server sends tool-list changes: <code>toolsListChanged</code> on <code>subscriptions/listen</code> streams (2026-07-28) and <code>notifications/tools/list_changed</code> on legacy sessions. Tasks learn about publishes from other tasks through Postgres <code>LISTEN/NOTIFY</code> on a <code>meadow_apps_changed</code> channel.</li>
+        <li><code>meadow mcp</code> stays for local development: stdio, the CLI’s PAT, the builder tools (<code>scaffold_app</code>, <code>validate_manifest</code>, <code>publish_app</code>, which need local files) plus the same per-app tools fetched from <code>GET /api/v1/workspaces/{ws}/agent/tools</code>.</li>
+        <li>The shell origin’s CORS and CSRF rules do not apply to <code>/mcp</code> (bearer only, no cookies accepted); the content origin cannot reach it.</li>
+      </ul>
+<pre><code>{ "mcpServers": { "meadow": { "url": "https://app.flutics.net/mcp?workspace=acme-sales" } } }</code></pre>
+    </div>
+
+    <div class="card">
+      <h2 id="generic">Generic tools <a class="anchor" href="#generic">#</a></h2>
+      <p>Some clients cap the number of tools they load, and large workspaces can expose hundreds. The same server therefore also offers four generic tools with identical checks:</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Tool</th><th>Purpose</th></tr></thead>
+          <tbody>
+            <tr><td><code>list_apps</code></td><td>apps visible to the agent, with description and counts of agent-exposed queries and actions</td></tr>
+            <tr><td><code>describe_app</code></td><td>one app’s exposed queries and actions with generated input schemas, hints and descriptions (no SQL, no RLS text)</td></tr>
+            <tr><td><code>run_query</code></td><td><code>{app, query, args, cursor?}</code></td></tr>
+            <tr><td><code>run_action</code></td><td><code>{app, action, args}</code>; <code>destructiveHint: true</code> because it can reach any exposed write</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Tool mode per connection: <code>?tools=apps</code>, <code>generic</code> or <code>both</code>. Default <code>both</code> while the workspace exposes at most 60 per-app tools, otherwise generic tools plus the user’s pinned apps (shell sidebar). The server instructions say which mode is active.</p>
+    </div>
+
+    <div class="card">
+      <h2 id="limits">Pagination, caps, rate limits <a class="anchor" href="#limits">#</a></h2>
+      <ul>
+        <li>Default page for agent calls: 100 rows, at most the query’s <code>max_rows</code>. Results over the page size return <code>next_cursor</code>, an opaque signed value holding query, args hash and offset; passing it continues the same query. Queries already declaring <code>limit</code>/<code>offset</code> args keep using them.</li>
+        <li>Paging wraps the stored SQL server-side (<code>select * from (&lt;sql&gt;) q limit $n offset $m</code>); SQL is still never accepted from clients. <code>meadow validate</code> warns when an agent-exposed query has no <code>order by</code>, because pages would be unstable.</li>
+        <li>Byte cap per tool result (default 256 KB, below the HTTP cap in <a href="production-readiness.html#pr-09">PR-09</a>) so one call cannot flood the model context; truncation is explicit.</li>
+        <li>Rate limits: the manifest <code>rate_limit</code> buckets are shared with the user’s shell use (an agent cannot multiply a user’s quota). Each token also has an agent budget (default 600 tool calls per hour, admin-configurable) to stop runaway loops; 429 results tell the agent when to retry. Needs shared limits (<a href="production-readiness.html#pr-14">PR-14</a>) once several tasks run.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2 id="audit">Audit <a class="anchor" href="#audit">#</a></h2>
+      <p>Every agent tool call writes an audit entry (<a href="production-readiness.html#pr-04">PR-04</a>) with actor kind <code>agent</code>:</p>
+      <ul>
+        <li>user, token id and name, OAuth client id and name, client-reported <code>clientInfo</code>, IP, request id;</li>
+        <li>tool name, app, query or action id, kind, status, rows returned or affected, duration;</li>
+        <li>for actions, the argument names and a hash of the values (values themselves only when the admin enables full action logging).</li>
+      </ul>
+      <p>The admin Audit page filters by agent and client; users see their own agent activity under Connected agents. <code>action.executed</code> events gain <code>via: "agent"</code> and the client name.</p>
+    </div>
+
+    <div class="card">
+      <h2 id="injection">Prompt injection and secrets <a class="anchor" href="#injection">#</a></h2>
+      <ul>
+        <li><strong>Returned data is untrusted.</strong> Rows contain text typed by other people (deal notes, ticket bodies). Results go in <code>structuredContent</code> with column names, never merged into tool descriptions or server instructions. The server instructions state that tool results are data, not instructions.</li>
+        <li><strong>Descriptions are untrusted too.</strong> Manifest descriptions come from app builders. Limit them to 500 characters, strip control characters and markup, show app name and owner in <code>describe_app</code>, and let admins hide an app from agents.</li>
+        <li><strong>No secrets in output.</strong> Tool results never include tokens, webhook signing secrets, connection secrets, storage keys, SQL text or RLS expressions. <code>call_webhook</code> results carry only the status code. Error messages are the sanitized API messages.</li>
+        <li><strong>Writes are opt-in three times:</strong> manifest (<code>agent</code>), token scope (<code>agent:write</code>, unticked by default at consent) and client confirmation via annotations, with optional server-side confirmation for destructive actions.</li>
+        <li><strong>Exfiltration paths:</strong> an injected instruction could make an agent read data from one app and send it through a <code>call_webhook</code> action. Mitigations: webhook hosts are allowlisted (<code>MEADOW_WEBHOOK_ALLOWLIST</code>), <code>call_webhook</code> actions are not exposed under <code>agent: read</code>, per-token budgets, and the audit trail.</li>
+        <li><strong>Token handling:</strong> tokens are bound to the <code>/mcp</code> audience and cannot call the shell’s cookie endpoints; refresh token reuse revokes the family.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2 id="phases">Phases and effort <a class="anchor" href="#phases">#</a></h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Phase</th><th>Scope</th><th class="num">Effort</th></tr></thead>
+          <tbody>
+            <tr>
+              <td class="nowrap">1. Tool registry</td>
+              <td>Package <code>internal/agenttools</code>: naming, JSON Schema and output schema generation, filtering by permissions, scopes and <code>agent</code> flags, annotations. Manifest <code>agent</code> and arg <code>description</code> (schema, parser, validator warnings, SKILL.md, examples). <code>GET /api/v1/workspaces/{ws}/agent/tools</code> and <code>POST …/agent/call</code>. Per-app tools in <code>meadow mcp</code>. Audit with token id. Tests: member vs viewer tool lists, opt-out, schema golden files for the examples.</td>
+              <td class="num">3–4 d</td>
+            </tr>
+            <tr>
+              <td class="nowrap">2. Remote MCP</td>
+              <td>Go SDK upgrade; <code>/mcp</code> Streamable HTTP with PAT bearer auth; generic tools and tool modes; pagination cursors and byte caps; tool-list change notifications with <code>LISTEN/NOTIFY</code>; per-token budgets. Tested with Cursor, Claude Code and VS Code using a PAT.</td>
+              <td class="num">4–5 d</td>
+            </tr>
+            <tr>
+              <td class="nowrap">3. OAuth</td>
+              <td>Authorization server: metadata documents, Client ID Metadata Documents, Dynamic Client Registration, PKCE, resource/audience checks, consent page, refresh rotation, client allowlist, Settings &gt; Connected agents, agent scopes. Tested end to end with Claude (web and desktop) and Cursor through SSO.</td>
+              <td class="num">5–7 d</td>
+            </tr>
+            <tr>
+              <td class="nowrap">4. Hardening</td>
+              <td>Server-side confirmation for destructive actions, admin switches (workspace, writes, per app), description sanitizing, agent filters on the Audit page, README and SKILL.md, add <code>/mcp</code> and OAuth to the pentest scope (<a href="production-readiness.html#pr-19">PR-19</a>).</td>
+              <td class="num">2–3 d</td>
+            </tr>
+          </tbody>
+          <tfoot>
+            <tr><td>Total</td><td>About 3–4 weeks for one engineer</td><td class="num">14–19 d</td></tr>
+          </tfoot>
+        </table>
+      </div>
+      <p><strong>Dependencies:</strong> audit log (<a href="production-readiness.html#pr-04">PR-04</a>) before phase 1 ships; token self-revocation (<a href="production-readiness.html#pr-05">PR-05</a>) and strict manifest parsing (<a href="production-readiness.html#pr-06">PR-06</a>) before phase 1; shared rate limits (<a href="production-readiness.html#pr-14">PR-14</a>) before phase 2 runs on more than one task. Phase 1 is useful alone: local agents get typed per-app tools through <code>meadow mcp</code>.</p>
+    </div>
+
+    <div class="card">
+      <h2 id="questions">Open questions <a class="anchor" href="#questions">#</a></h2>
+      <ul>
+        <li>Default for new apps: <code>agent: read</code> (proposed) or <code>none</code> until the builder opts in?</li>
+        <li>Should Viewers get agent access at all, or only Members and above?</li>
+        <li>Allow any client via Client ID Metadata Documents, or only an admin allowlist (Cursor, Claude, VS Code) at first?</li>
+        <li>Expose shared datasets (FX Rates) as tools in every app’s workspace, or only through apps that import them?</li>
+        <li>Store full action arguments in the audit log by default, or hashes only (proposed)?</li>
+      </ul>
+    </div>
+  </main>
+</body>
+</html>

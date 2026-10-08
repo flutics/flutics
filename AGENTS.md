@@ -5,7 +5,8 @@ Instructions for coding agents (Cursor, Claude Code, Codex, etc.) working in thi
 ## Always keep docs current
 
 - **Every change that affects behavior, setup, configuration, the manifest format, the CLI, the API, or the architecture must update `README.md` in the same commit.** If a README (`README.md` or `README.html`) exists in a subdirectory you touch, keep it current too. Stale docs are a bug.
-- When you finish, move or close items in `PLANS.md`: mark what you completed, add anything you found but did not do to the right section, and record notable design decisions in its decision log.
+- **Keep the plans in `plans/` current.** When you finish, update `plans/roadmap.html` (move completed items to Done, add anything you found but did not do to Next or Deferred, record notable design decisions in the decision log) and any plan your change touches (`plans/production-readiness.html`, `plans/agent-access.html`, …), including its status in `plans/index.html`.
+- **New plans are HTML in `plans/`**, not Markdown: one self-contained file per plan using the shared `plans/plans.css` (no external CDNs, scripts or fonts), linked from `plans/index.html` with a status (Done / In progress / Next / Deferred). Copy the header/nav from an existing plan and add the new page to every plan's nav.
 - If you change the manifest format, actions, queries, sharing, or the CLI, also update `skills/meadow-apps/SKILL.md` (the guide other agents use to build Meadow apps) and the examples under `examples/` that it references.
 - Add a screenshot to `docs/screenshots/` when you add or substantially change a page.
 
@@ -19,7 +20,7 @@ internal/           manifest, core (publish, runtime, sharing), server (HTTP, SC
 web/                shell SPA (React + antd + Vite) and the app toolchain (import map + SDK)
 examples/           Sales CRM, Ops Tickets, Revenue Report, FX Rates (dataset)
 skills/meadow-apps/ SKILL.md for agents building apps on Meadow
-PLANS.md            roadmap, open gaps, decision log
+plans/              HTML plans: index, roadmap + decision log, production readiness, agent access, …
 ```
 
 ## Build and test
@@ -39,5 +40,5 @@ Go 1.24 is the local toolchain; `go mod tidy` currently needs 1.25 because of a 
 - Secrets (storage keys, SCIM tokens, webhook signing secrets) are write-only: encrypted at rest, never returned by the API, never logged.
 - RBAC is scoped to workspaces (`apps:*`, `workspaces:*`, `groups:*`, `users:*`). New endpoints must check permissions and have a test proving non-admins are rejected.
 - Keep the UI clean: no explanatory filler, no text that echoes instructions, antd defaults, light and dark mode both checked.
-- Keep scope tight. Meadow is an MVP: Postgres-only, no built-in workflow engine (see `PLANS.md`). Don't add features listed as deferred without being asked.
+- Keep scope tight. Meadow is an MVP: Postgres-only, no built-in workflow engine (see `plans/roadmap.html`). Don't add features listed as deferred without being asked.
 - Commit in small, descriptive commits. Don't rewrite published history.
