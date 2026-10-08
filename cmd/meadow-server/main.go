@@ -69,16 +69,9 @@ func run(migrateOnly bool, log *slog.Logger) error {
 		store.Swap(backend)
 		log.Info("storage", "backend", backend.Describe(), "source", src)
 	}
-	// Event bus: queue from Settings > Events or the environment; in-process fallback.
-	var q events.Queue = events.NewInProcess()
-	if ec, src, err := svc.EventsConfig(ctx); err != nil {
-		log.Error("event settings unreadable; using the in-process queue", "err", err)
-	} else if eq, err := events.Open(ec); err != nil {
-		log.Error("event queue misconfigured; using the in-process queue", "source", src, "err", err)
-	} else {
-		q = eq
-		log.Info("event queue", "kind", q.Kind(), "source", src)
-	}
+	// Event log: in-process queue, persisted to meadow.events.
+	q := events.NewInProcess()
+	q.Log = log
 	bus := svc.InitEvents(q)
 	bus.Log = log
 	bus.Start(ctx)

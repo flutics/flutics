@@ -7,82 +7,23 @@ import "strings"
 
 // Manifest is the normalized form of meadow.yaml. It is stored as JSON per app version.
 type Manifest struct {
-	Manifest    int           `json:"manifest"`
-	Kind        string        `json:"kind"` // app | dataset
-	Name        string        `json:"name"`
-	Slug        string        `json:"slug"`
-	Description string        `json:"description,omitempty"`
-	Workspace   string        `json:"workspace,omitempty"`
-	Category    string        `json:"category,omitempty"`
-	Color       string        `json:"color,omitempty"`
-	Version     string        `json:"version,omitempty"`
-	Toolchain   string        `json:"toolchain"`
-	Owners      []string      `json:"owners,omitempty"`
-	Connections []string      `json:"connections,omitempty"`
-	Tables      []*Table      `json:"tables"`
-	Queries     []*Query      `json:"queries"`
-	Actions     []*Action     `json:"actions"`
-	Exports     []*Export     `json:"exports"`
-	Imports     []string      `json:"imports,omitempty"`
-	Events      []*EventDef   `json:"events,omitempty"`
-	Automations []*Automation `json:"automations,omitempty"`
-}
-
-// EventDef declares a custom event an app may emit (e.g. deal.won).
-type EventDef struct {
-	Name        string   `json:"name"`
-	Description string   `json:"description,omitempty"`
-	Visibility  string   `json:"visibility,omitempty"` // private (default) | protected | public
-	ShareWith   []string `json:"share_with,omitempty"`
-	Payload     []*Arg   `json:"payload,omitempty"` // documented payload fields
-}
-
-// Automation is a declarative subscriber: when an event arrives, run an action.
-type Automation struct {
-	ID      string        `json:"id"`
-	On      string        `json:"on"`             // event type, e.g. deal.won or record.inserted
-	From    string        `json:"from,omitempty"` // emitting app slug; empty = any app the event is visible to
-	Run     AutomationRun `json:"run"`
-	Retries *int          `json:"retries,omitempty"`
-}
-
-// AutomationRun names the action to call: an own action, or an imported exported action.
-type AutomationRun struct {
-	App    string         `json:"app,omitempty" yaml:"app"`
-	Action string         `json:"action" yaml:"action"`
-	Args   map[string]any `json:"args,omitempty" yaml:"args"`
-}
-
-// RetryCount returns the configured retries (default 3).
-func (a *Automation) RetryCount() int {
-	if a.Retries == nil {
-		return 3
-	}
-	return *a.Retries
-}
-
-// Emit publishes an event after an action commits.
-type Emit struct {
-	Event   string         `json:"event" yaml:"event"`
-	Payload map[string]any `json:"payload,omitempty" yaml:"payload"`
-	// When restricts emission to records whose fields equal these values; on
-	// updates at least one of the fields must also have changed.
-	When map[string]any `json:"when,omitempty" yaml:"when"`
-}
-
-// ActionStep is one step of a composite action, run in the same transaction.
-type ActionStep struct {
-	Name   string         `json:"name" yaml:"name"`
-	Action string         `json:"action,omitempty" yaml:"action"`
-	Query  string         `json:"query,omitempty" yaml:"query"`
-	Args   map[string]any `json:"args,omitempty" yaml:"args"`
-}
-
-// Check is a table-level validation rule compiled to a CHECK constraint.
-type Check struct {
-	Name    string `json:"name" yaml:"name"`
-	Check   string `json:"check" yaml:"check"`
-	Message string `json:"message,omitempty" yaml:"message"`
+	Manifest    int       `json:"manifest"`
+	Kind        string    `json:"kind"` // app | dataset
+	Name        string    `json:"name"`
+	Slug        string    `json:"slug"`
+	Description string    `json:"description,omitempty"`
+	Workspace   string    `json:"workspace,omitempty"`
+	Category    string    `json:"category,omitempty"`
+	Color       string    `json:"color,omitempty"`
+	Version     string    `json:"version,omitempty"`
+	Toolchain   string    `json:"toolchain"`
+	Owners      []string  `json:"owners,omitempty"`
+	Connections []string  `json:"connections,omitempty"`
+	Tables      []*Table  `json:"tables"`
+	Queries     []*Query  `json:"queries"`
+	Actions     []*Action `json:"actions"`
+	Exports     []*Export `json:"exports"`
+	Imports     []string  `json:"imports,omitempty"`
 }
 
 type Table struct {
@@ -92,7 +33,6 @@ type Table struct {
 	Columns    []*Column  `json:"columns"`
 	Indexes    [][]string `json:"indexes,omitempty"`
 	RLS        RLS        `json:"rls"`
-	Checks     []*Check   `json:"checks,omitempty"`
 }
 
 type RLS struct {
@@ -114,12 +54,6 @@ type Column struct {
 	MaxLength int      `json:"max_length,omitempty" yaml:"max_length"`
 	Min       *float64 `json:"min,omitempty" yaml:"min"`
 	Max       *float64 `json:"max,omitempty" yaml:"max"`
-	MinLength int      `json:"min_length,omitempty" yaml:"min_length"`
-	Pattern   string   `json:"pattern,omitempty" yaml:"pattern"`
-	// Transitions makes an enum column a state machine: from-state -> allowed next states.
-	Transitions map[string][]string `json:"transitions,omitempty" yaml:"transitions"`
-	// Initial lists the states a new row may start in (default: any).
-	Initial []string `json:"initial,omitempty" yaml:"initial"`
 }
 
 type Arg struct {
@@ -156,20 +90,22 @@ type WebhookRequest struct {
 	URL     string            `json:"url" yaml:"url"`
 	Headers map[string]string `json:"headers,omitempty" yaml:"headers"`
 	Body    any               `json:"body,omitempty" yaml:"body"`
+	// Sign names the server secret (MEADOW_SECRET_<NAME>) used to HMAC-sign
+	// the request (Meadow-Signature header). Without it the server-wide
+	// MEADOW_WEBHOOK_SIGNING_SECRET is used when set.
+	Sign string `json:"sign,omitempty" yaml:"sign"`
 }
 
 type Action struct {
 	ID          string          `json:"id"`
 	Description string          `json:"description,omitempty"`
-	Kind        string          `json:"kind"` // insert_data | merge_data | delete_data | call_webhook | composite
+	Kind        string          `json:"kind"` // insert_data | merge_data | delete_data | call_webhook
 	Table       string          `json:"table,omitempty"`
 	Key         []string        `json:"key,omitempty"`
 	Upsert      bool            `json:"upsert,omitempty"`
 	Args        []*Arg          `json:"args"`
 	RateLimit   string          `json:"rate_limit,omitempty"`
 	Request     *WebhookRequest `json:"request,omitempty"`
-	Steps       []*ActionStep   `json:"steps,omitempty"`
-	Emit        []*Emit         `json:"emit,omitempty"`
 }
 
 // Visibility levels for tables and exports.
@@ -211,16 +147,6 @@ func (t *Table) Column(name string) *Column {
 	for _, c := range t.Columns {
 		if c.Name == name {
 			return c
-		}
-	}
-	return nil
-}
-
-// Event finds a declared custom event.
-func (m *Manifest) Event(name string) *EventDef {
-	for _, e := range m.Events {
-		if e.Name == name {
-			return e
 		}
 	}
 	return nil
