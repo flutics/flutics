@@ -14,6 +14,7 @@
         <a href="index.html">Overview</a>
         <a href="roadmap.html">Roadmap</a>
         <a href="production-readiness.html">Production readiness</a>
+        <a href="scalability.html">Scalability</a>
         <a href="agent-access.html" aria-current="page">Agent access</a>
         <a href="dolibarr.html">Dolibarr</a>
       </nav>
@@ -21,7 +22,7 @@
   </header>
   <main>
     <div class="card">
-      <div class="meta"><span class="tag next">Next</span><span>Design, not built</span><span>Updated 2026-10-08</span></div>
+      <div class="meta"><span class="tag progress">In progress</span><span>Remote MCP with PATs shipped; per-app tools and OAuth not built</span><span>Updated 2026-10-08</span></div>
       <h1>Agent access to every app</h1>
       <p class="lead">Every published app is usable from Cursor, Claude and other MCP clients without extra code: Meadow’s own MCP server turns each app’s manifest queries and actions into tools for the signed-in user, under the same RBAC, RLS and rate limits as the shell.</p>
       <div class="stats">
@@ -52,7 +53,8 @@
         <li><code>meadow mcp</code> (<code>internal/mcpserver</code>, official Go SDK v1.0.0) is a stdio server inside the CLI. It uses the CLI’s personal access token from <code>meadow login</code>.</li>
         <li>Its tools are for building apps (<code>get_manifest_schema</code>, <code>scaffold_app</code>, <code>validate_manifest</code>, <code>publish_app</code>) plus generic <code>list_workspaces</code>, <code>list_apps</code>, <code>get_app</code>, <code>run_query</code> and <code>run_action</code>. An agent must read the manifest to learn argument names and types; nothing tells the client which calls write data.</li>
         <li>Runtime calls go through <code>/api/v1/workspaces/{ws}/apps/{slug}/queries|actions/{id}</code> with the PAT, so RBAC (token scopes ∩ user permissions), RLS and manifest <code>rate_limit</code> already apply. Calls are not marked as coming from an agent.</li>
-        <li>Remote clients (Claude on the web, Cursor background agents, ChatGPT) cannot use a stdio server.</li>
+        <li><strong>Shipped 2026-10-08:</strong> <code>meadow-server</code> serves the same tools over Streamable HTTP at <code>/mcp</code> on the main origin, on by default (<code>MCP_SERVER_ENABLED=false</code> disables it). Auth is the API’s: <code>Authorization: Bearer</code> PAT, or a browser session with CSRF header and same-origin <code>Origin</code>; <code>401</code> carries <code>WWW-Authenticate: Bearer</code>. Stateless mode (no <code>Mcp-Session-Id</code>, JSON responses): every request builds a server for the caller, so any instance answers (tested by initializing on one instance and calling tools on another). Tools call the API handlers in-process, so RBAC, RLS, rate limits (600/min per user on <code>/mcp</code>) and events are unchanged. <code>publish_app</code> takes <code>manifest</code> + <code>files</code> and bundles in memory (no filesystem; only relative imports and toolchain packages); <code>dir</code> is rejected over HTTP. Still on Go SDK v1.0.0 (protocol 2025-06-18).</li>
+        <li>Not yet: per-app generated tools (phase 1), OAuth (phase 3), tool-list change notifications, per-token budgets.</li>
       </ul>
     </div>
 
@@ -198,9 +200,10 @@ actions:
         <li>Protocol 2026-07-28 is stateless (no <code>Mcp-Session-Id</code>), so any server task can answer any request; tools are rebuilt from the token on each <code>tools/list</code> and cached per user and manifest version. <code>tools/list</code> results carry <code>cacheScope: "private"</code> and a short <code>ttlMs</code>. Older clients keep session-based connections, which need ALB stickiness or a shared session store; start with stickiness.</li>
         <li>On publish, delete or a permission change, the server sends tool-list changes: <code>toolsListChanged</code> on <code>subscriptions/listen</code> streams (2026-07-28) and <code>notifications/tools/list_changed</code> on legacy sessions. Tasks learn about publishes from other tasks through Postgres <code>LISTEN/NOTIFY</code> on a <code>meadow_apps_changed</code> channel.</li>
         <li><code>meadow mcp</code> stays for local development: stdio, the CLI’s PAT, the builder tools (<code>scaffold_app</code>, <code>validate_manifest</code>, <code>publish_app</code>, which need local files) plus the same per-app tools fetched from <code>GET /api/v1/workspaces/{ws}/agent/tools</code>.</li>
-        <li>The shell origin’s CORS and CSRF rules do not apply to <code>/mcp</code> (bearer only, no cookies accepted); the content origin cannot reach it.</li>
+        <li><del>Bearer only, no cookies accepted.</del> Changed 2026-10-08: <code>/mcp</code> accepts the same auth as the API (PAT bearer or session). Session requests need the CSRF header and a same-origin <code>Origin</code>; any request with a foreign <code>Origin</code> is refused, so other sites cannot drive it from a signed-in browser. The content origin cannot reach it.</li>
       </ul>
-<pre><code>{ "mcpServers": { "meadow": { "url": "https://app.allanbr.net/mcp?workspace=acme-sales" } } }</code></pre>
+<pre><code>{ "mcpServers": { "meadow": { "url": "https://app.allanbr.net/mcp",
+  "headers": { "Authorization": "Bearer mdw_pat_..." } } } }</code></pre>
     </div>
 
     <div class="card">
@@ -265,8 +268,8 @@ actions:
               <td class="num">3–4 d</td>
             </tr>
             <tr>
-              <td class="nowrap">2. Remote MCP</td>
-              <td>Go SDK upgrade; <code>/mcp</code> Streamable HTTP with PAT bearer auth; generic tools and tool modes; pagination cursors and byte caps; tool-list change notifications with <code>LISTEN/NOTIFY</code>; per-token budgets. Tested with Cursor, Claude Code and VS Code using a PAT.</td>
+              <td class="nowrap">2. Remote MCP <span class="tag progress">Partly done</span></td>
+              <td><strong>Done:</strong> <code>/mcp</code> Streamable HTTP (stateless) with PAT and session auth, existing generic tools, in-memory publish, works across instances, shared rate limit. <strong>Left:</strong> Go SDK upgrade; tool modes; pagination cursors and byte caps; tool-list change notifications with <code>LISTEN/NOTIFY</code>; per-token budgets. Tested with Cursor, Claude Code and VS Code using a PAT.</td>
               <td class="num">4–5 d</td>
             </tr>
             <tr>

@@ -14,6 +14,7 @@
         <a href="index.html">Overview</a>
         <a href="roadmap.html" aria-current="page">Roadmap</a>
         <a href="production-readiness.html">Production readiness</a>
+        <a href="scalability.html">Scalability</a>
         <a href="agent-access.html">Agent access</a>
         <a href="dolibarr.html">Dolibarr</a>
       </nav>
@@ -55,6 +56,10 @@
         <li class="checked">Docker Compose (Postgres 17 + server)</li>
         <li class="checked">Snowflake connections, part 1: manifest fields (<code>connections:</code>, query <code>connection</code>/<code>role</code>/<code>warehouse</code>/<code>database</code>/<code>schema</code>), read-only validation, workspace connection registry with write-only OAuth secret (Settings &gt; Connections), publish-time registry and warehouse-allowlist checks, <code>501</code> at run time</li>
         <li class="checked">Plans as HTML under <code>plans/</code> (this site)</li>
+        <li class="checked">Multi-instance: shared rate limits (Postgres or Redis), transactional event outbox, cluster jobs, settings via LISTEN/NOTIFY, migration advisory locks, trusted proxies, <code>/readyz</code> and drain, RDS IAM auth (<a href="scalability.html">Scalability</a>)</li>
+        <li class="checked">Telemetry: anonymous daily report, on by default, off via <code>MEADOW_TELEMETRY=off</code>, <code>DO_NOT_TRACK=1</code> or Settings; payload viewer; one sender per cluster. <code>meadow-cloud</code> collector and release feed</li>
+        <li class="checked">MCP over Streamable HTTP at <code>/mcp</code> in <code>meadow-server</code> (PAT or session auth, stateless, <code>MCP_SERVER_ENABLED</code>)</li>
+        <li class="checked">Marketing site in <code>site/</code> (static, deploys separately)</li>
       </ul>
     </div>
 
@@ -70,11 +75,10 @@
         <li>Hide read-only admin pages from members <a href="production-readiness.html#pr-07"><span class="tag p0">PR-07</span></a></li>
         <li>Default-workspace setting must reject workspaces the user isn’t in <a href="production-readiness.html#pr-08"><span class="tag p0">PR-08</span></a></li>
         <li>Deployment guide: container host (Fly.io / Railway / Render) and AWS (ECS) templates <a href="production-readiness.html#pr-13"><span class="tag p0">PR-13</span></a></li>
-        <li>Shared rate limiting (currently per process, in-memory token buckets) <a href="production-readiness.html#pr-14"><span class="tag p1">PR-14</span></a></li>
-        <li>Rate-limit buckets keep the rate they were created with; a republished <code>rate_limit</code> applies only after 10 idle minutes or a restart <a href="production-readiness.html#pr-14"><span class="tag p1">PR-14</span></a></li>
-        <li>Durable event write (outbox in the same transaction) so a crash can’t drop events <a href="production-readiness.html#pr-15"><span class="tag p1">PR-15</span></a></li>
         <li>Git push-to-deploy: build worker for queued deploys <a href="production-readiness.html#pr-21"><span class="tag p2">PR-21</span></a></li>
-        <li>Agent access: per-app MCP tools, remote MCP with OAuth (<a href="agent-access.html">design</a>)</li>
+        <li>Agent access: per-app MCP tools and OAuth for remote MCP (<a href="agent-access.html">design</a>)</li>
+        <li>Deploy the telemetry collector at <code>telemetry.allanbr.net</code> and the site at <code>meadow.allanbr.net</code>; confirm the contact address on the site</li>
+        <li>Test RDS IAM auth and ElastiCache TLS on AWS (<a href="scalability.html#next">Scalability</a>)</li>
         <li>Split the shell bundle (~800 kB)</li>
         <li>Click-through test of grant approval in the UI</li>
         <li>Copy bundles when switching storage backends (today they need republishing)</li>
@@ -108,6 +112,10 @@
             <tr><td class="nowrap">2026-10-08</td><td>Snowflake connections are registered per workspace and referenced by name from the manifest. The security integration uses OAuth scope <code>session:role-any</code>, so each query names its role and Snowflake checks that the signed-in user holds it; admins can set a default role/warehouse and a warehouse allowlist. Snowflake SQL is checked lexically (single read-only statement), not parsed; Snowflake enforces privileges. Actions never target connections.</td></tr>
             <tr><td class="nowrap">2026-10-08</td><td>Vercel isn’t used to host the app (it needs a long-running Go server, Postgres and a separate content origin). It could still host a landing page or docs.</td></tr>
             <tr><td class="nowrap">2026-10-08</td><td>Plans live as self-contained HTML in <code>plans/</code> (one shared stylesheet, no external assets); <code>PLANS.md</code> and <code>docs/plans/</code> were retired.</td></tr>
+            <tr><td class="nowrap">2026-10-08</td><td>Postgres is the coordination layer for multiple instances (rate limits, outbox, jobs, NOTIFY, advisory locks); Redis is optional and only for rate limits. Jobs use a conditional <code>UPDATE</code> claim per period instead of leader election.</td></tr>
+            <tr><td class="nowrap">2026-10-08</td><td>Telemetry is on by default, anonymous and bucketed, fully listed in the README and visible in Settings before it is sent; the environment overrides the UI switch. The collector does not store IP addresses.</td></tr>
+            <tr><td class="nowrap">2026-10-08</td><td>MCP over HTTP is built into <code>meadow-server</code> (on by default) and accepts the API's own auth (PAT or session with CSRF and Origin checks), stateless so any instance answers. Supersedes "bearer only" in the agent-access design.</td></tr>
+            <tr><td class="nowrap">2026-10-08</td><td>The marketing site is a separate static Vite build in <code>site/</code>; prices are placeholders in one data file and the comparison table is dated and limited to verifiable claims.</td></tr>
             <tr><td class="nowrap">2026-10-08</td><td>Agents use apps through Meadow’s own MCP server, which generates tools from each app’s manifest queries and actions per signed-in user; no per-app generated MCP servers. Agents act as the user (same RBAC, RLS and rate limits).</td></tr>
           </tbody>
         </table>
