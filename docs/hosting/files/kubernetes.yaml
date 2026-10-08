@@ -1,0 +1,94 @@
+# Meadow on Kubernetes: one Deployment, one Service with both ports, one Ingress with
+# a host rule per origin. Assumes ingress-nginx and cert-manager (ClusterIssuer
+# "letsencrypt"); adjust for your controller. Secret "meadow" holds DATABASE_URL and
+# MEADOW_SECRET (and REDIS_URL / S3 keys if used):
+#   kubectl create secret generic meadow \
+#     --from-literal=DATABASE_URL='postgres://meadow:...@db.example.internal:5432/meadow?sslmode=require' \
+#     --from-literal=MEADOW_SECRET="$(openssl rand -hex 32)"
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: meadow
+  labels: { app: meadow }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: meadow }
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  template:
+    metadata:
+      labels: { app: meadow }
+    spec:
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: meadow
+          image: registry.example.com/meadow-server:1.0.0
+          ports:
+            - { name: app, containerPort: 8080 }
+            - { name: content, containerPort: 8081 }
+          envFrom:
+            - secretRef: { name: meadow }
+          env:
+            - { name: MEADOW_PUBLIC_URL, value: "https://meadow.example.com" }
+            - { name: MEADOW_CONTENT_URL, value: "https://apps.meadow-content.example.net" }
+            - { name: MEADOW_STORAGE, value: "postgres" }       # or s3 + MEADOW_S3_*; never local with replicas > 1
+            - { name: MEADOW_TRUSTED_PROXIES, value: "private" } # the ingress controller's pod network
+            - { name: MEADOW_DRAIN_DELAY, value: "5s" }
+            - { name: MEADOW_DB_MAX_CONNS, value: "10" }
+            - { name: MEADOW_TELEMETRY, value: "on" }
+          readinessProbe:
+            httpGet: { path: /readyz, port: app }
+            periodSeconds: 5
+            failureThreshold: 2
+          livenessProbe:
+            httpGet: { path: /healthz, port: app }
+            periodSeconds: 10
+            failureThreshold: 6
+          startupProbe:
+            httpGet: { path: /healthz, port: app }
+            periodSeconds: 5
+            failureThreshold: 60
+          resources:
+            requests: { cpu: 250m, memory: 256Mi }
+            limits: { memory: 1Gi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: meadow
+spec:
+  selector: { app: meadow }
+  ports:
+    - { name: app, port: 8080, targetPort: app }
+    - { name: content, port: 8081, targetPort: content }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: meadow
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+    nginx.ingress.kubernetes.io/proxy-body-size: 12m
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [meadow.example.com, apps.meadow-content.example.net]
+      secretName: meadow-tls
+  rules:
+    - host: meadow.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: meadow, port: { name: app } } }
+    - host: apps.meadow-content.example.net
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: meadow, port: { name: content } } }
