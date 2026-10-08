@@ -63,7 +63,7 @@ export function Motion() {
                     <b>{s.title}</b>
                     <span className="t">{s.text}</span>
                   </span>
-                  {i === step && auto && inView && <span className="bar" aria-hidden="true" />}
+                  {i === step && auto && inView && !reducedMotion() && <span className="bar" aria-hidden="true" />}
                 </button>
               </li>
             ))}

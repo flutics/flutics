@@ -1,0 +1,66 @@
+# Meadow marketing site
+
+The public landing page for Meadow, a static Vite + React build with no runtime
+dependencies beyond React. It lives next to the product (`../web`) but deploys
+on its own, for example to `meadow.allanbr.net`, while the product runs at
+`app.allanbr.net`.
+
+```bash
+npm ci
+npm run dev        # http://localhost:5180
+npm run build      # → dist/ (static files, deploy anywhere)
+npm run preview    # serve dist/ on http://localhost:5181
+```
+
+## Configuration
+
+Links that depend on the deployment are read at build time from `VITE_*`
+variables (`.env.production` holds the defaults; `.env.example` documents them):
+
+| Variable | Default | Used for |
+|---|---|---|
+| `VITE_SITE_URL` | `https://meadow.allanbr.net` | canonical and Open Graph URLs |
+| `VITE_APP_URL` | `https://app.allanbr.net` | "Open Meadow", "Sign in", MCP and CLI examples |
+| `VITE_CONTACT_URL` | `mailto:hello@allanbr.net` | "Talk to us" and footer contact (set a real inbox or form) |
+| `VITE_REPO_URL` | empty | footer "Source" link and the self-host buttons; empty points them at the self-host FAQ |
+
+```bash
+VITE_SITE_URL=https://meadow.example.com VITE_APP_URL=https://apps.example.com npm run build
+```
+
+## Editing content
+
+| What | Where |
+|---|---|
+| Pricing plans and prices | `src/data/pricing.ts` (one file; `placeholder: true` shows the "indicative prices" note) |
+| Comparison table | `src/data/comparison.ts` (update `asOf` with every change; factual, sourced claims only) |
+| FAQ | `src/data/faq.ts` |
+| Sections | `src/sections/*.tsx`, in page order in `src/App.tsx` |
+| Styles, light and dark tokens | `src/styles.css` (`:root` and `[data-theme='dark']`) |
+
+Productivity numbers on the page are labelled as design targets, not measured
+results. Do not add statistics, testimonials or customer logos without a source
+and permission.
+
+## Images
+
+- Product screenshots: `public/screens/*.webp`, converted from
+  `../docs/screenshots/` (seeded demo data). Refresh them when the UI changes.
+- Photos: `public/images/*.webp`, downloaded from Unsplash and served from this
+  site (never hotlinked). Sources and photographer credits: [`CREDITS.md`](CREDITS.md).
+  Add new photos the same way and record them there.
+
+## Behaviour
+
+- Theme follows the OS on first visit; the toggle stores `meadow-site-theme` in
+  localStorage. An inline script in `index.html` sets it before paint.
+- Entrance animations use IntersectionObserver and CSS transitions. With
+  `prefers-reduced-motion: reduce`, all content is visible immediately and the
+  "How it works" walkthrough does not auto-advance.
+- No analytics, cookies or third-party requests.
+
+## Deploying
+
+`dist/` is plain static files. Any static host works (Cloudflare Pages, S3 +
+CloudFront, Netlify, nginx). Build command `npm run build`, output directory
+`dist`. Long-cache `dist/assets/*` (hashed names); keep `index.html` short-cached.
