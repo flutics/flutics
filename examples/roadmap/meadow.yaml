@@ -1,0 +1,165 @@
+manifest: 1
+name: Roadmap
+slug: roadmap
+version: 1.0.0
+description: Meadow's own roadmap, from backlog to done, linked to the plans.
+category: Product
+color: "#8b5cf6"
+toolchain: "2026.10"
+owners: [group:platform-admins]
+
+tables:
+  cards:
+    columns:
+      code:          { type: text, max_length: 20 }          # plan id such as PR-11
+      title:         { type: text, required: true, max_length: 200 }
+      description:   { type: text, max_length: 4000 }
+      status:        { type: enum, values: [backlog, next, in_progress, review, done], default: backlog }
+      position:      { type: number, default: 0 }            # order within a column
+      priority:      { type: enum, values: [P0, P1, P2], default: P1 }
+      area:          { type: enum, values: [security, scaling, ops, agents, data, integrations, product], required: true }
+      plan:          { type: enum, values: [roadmap, production-readiness, scalability, agent-access, dolibarr] }
+      plan_section:  { type: text, max_length: 80 }          # anchor in the plan page, e.g. pr-11
+      estimate_days: { type: "numeric(5,2)", min: 0, max: 365 }
+      owner_id:      { type: user }
+    indexes: [[status, position], [owner_id]]
+    rls:
+      select: "true"
+      insert: "created_by = current_user_id()"
+      update: "owner_id = current_user_id() or created_by = current_user_id() or has_group('platform-admins') or has_group('it')"
+      delete: "has_group('platform-admins')"
+
+  activity:
+    columns:
+      card_id:     { type: ref, table: cards, on_delete: cascade, required: true }
+      from_status: { type: enum, values: [backlog, next, in_progress, review, done] }
+      to_status:   { type: enum, values: [backlog, next, in_progress, review, done], required: true }
+      actor_id:    { type: user, default: $user_id }
+    indexes: [[card_id]]
+    rls:
+      select: "true"
+      insert: "actor_id = current_user_id()"
+
+  settings:
+    columns:
+      name:  { type: text, required: true, unique: true, max_length: 40 }
+      value: { type: text, max_length: 500 }
+    rls:
+      select: "true"
+      insert: "has_group('platform-admins')"
+      update: "has_group('platform-admins')"
+
+queries:
+  - id: list_cards
+    sql: |
+      select c.id, c.code, c.title, c.description, c.status, c.position, c.priority, c.area,
+             c.plan, c.plan_section, c.estimate_days, c.owner_id, u.name as owner,
+             c.created_at, c.updated_at
+      from cards c
+      left join meadow_users u on u.id = c.owner_id
+      where (:area is null or c.area = :area)
+        and (:priority is null or c.priority = :priority)
+        and (:plan is null or c.plan = :plan)
+        and (:owner_id is null or c.owner_id = :owner_id)
+        and (:search is null
+             or c.title ilike '%' || :search || '%'
+             or c.description ilike '%' || :search || '%'
+             or c.code ilike '%' || :search || '%')
+      order by c.position, c.created_at
+      limit 500
+    args:
+      area:     { type: enum, ref: cards.area, optional: true }
+      priority: { type: enum, ref: cards.priority, optional: true }
+      plan:     { type: enum, ref: cards.plan, optional: true }
+      owner_id: { type: user, optional: true }
+      search:   { type: text, optional: true, max_length: 100 }
+    rate_limit: 120/min
+
+  - id: card_activity
+    sql: |
+      select a.id, a.from_status, a.to_status, a.created_at, u.name as actor
+      from activity a
+      left join meadow_users u on u.id = a.actor_id
+      where a.card_id = :card_id
+      order by a.created_at desc
+      limit 50
+    args:
+      card_id: { type: uuid }
+    rate_limit: 120/min
+
+  - id: list_people
+    sql: select id, name from meadow_users order by name
+    rate_limit: 30/min
+
+  - id: get_settings
+    sql: select name, value from settings
+    rate_limit: 30/min
+
+actions:
+  - id: create_card
+    kind: insert_data
+    table: cards
+    args:
+      title:         {}
+      area:          {}
+      code:          { optional: true }
+      description:   { optional: true }
+      status:        { optional: true }
+      position:      { optional: true }
+      priority:      { optional: true }
+      plan:          { optional: true }
+      plan_section:  { optional: true }
+      estimate_days: { optional: true }
+      owner_id:      { optional: true }
+    rate_limit: 30/min
+
+  - id: update_card
+    kind: merge_data
+    table: cards
+    args:
+      id:            {}
+      title:         { optional: true }
+      area:          { optional: true }
+      code:          { optional: true }
+      description:   { optional: true }
+      priority:      { optional: true }
+      plan:          { optional: true }
+      plan_section:  { optional: true }
+      estimate_days: { optional: true }
+      owner_id:      { optional: true }
+    rate_limit: 60/min
+
+  - id: move_card
+    kind: merge_data
+    table: cards
+    args:
+      id:       {}
+      status:   {}
+      position: {}
+    rate_limit: 120/min
+
+  - id: log_move
+    kind: insert_data
+    table: activity
+    args:
+      card_id:     {}
+      from_status: { optional: true }
+      to_status:   {}
+    rate_limit: 120/min
+
+  - id: delete_card
+    kind: delete_data
+    table: cards
+    args:
+      id: {}
+    rate_limit: 20/min
+
+  - id: set_setting
+    kind: merge_data
+    table: settings
+    key: [name]
+    upsert: true
+    args:
+      name:  {}
+      value: { optional: true }
+    rate_limit: 10/min

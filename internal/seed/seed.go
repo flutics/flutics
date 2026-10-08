@@ -1,5 +1,6 @@
 // Package seed creates the local development data set: the Acme organization,
-// workspaces, users, groups, the example apps and a dataset.
+// workspaces, users, groups, the example apps (including the Roadmap board
+// seeded from plans/) and a dataset.
 package seed
 
 import (
@@ -114,7 +115,7 @@ func Run(ctx context.Context, s *core.Service, examplesDir, password string) err
 	}
 
 	perms, _ := rbac.Effective(ctx, s.DB, ids["admin"], sales.ID)
-	for _, slug := range []string{"fx-rates", "sales-crm", "revenue-report", "ops-tickets"} {
+	for _, slug := range []string{"fx-rates", "sales-crm", "revenue-report", "ops-tickets", "roadmap"} {
 		if err := PublishDir(ctx, s, filepath.Join(examplesDir, slug), sales.ID, ids["admin"], perms, "seed"); err != nil {
 			return fmt.Errorf("seed app %s: %w", slug, err)
 		}
@@ -123,7 +124,7 @@ func Run(ctx context.Context, s *core.Service, examplesDir, password string) err
 		return err
 	}
 	s.PutPrefs(ctx, ids["admin"], "light", &sales.ID)
-	s.PutTabs(ctx, ids["admin"], sales.ID, []string{"sales-crm", "revenue-report", "ops-tickets"})
+	s.PutTabs(ctx, ids["admin"], sales.ID, []string{"sales-crm", "revenue-report", "ops-tickets", "roadmap"})
 	s.PutSidebar(ctx, ids["admin"], sales.ID, []core.SidebarItem{{Type: "page", Ref: "home"}, {Type: "page", Ref: "catalog"}, {Type: "page", Ref: "connections"},
 		{Type: "app", Ref: "sales-crm"}, {Type: "app", Ref: "revenue-report"}})
 	return nil
@@ -247,6 +248,9 @@ func seedRows(ctx context.Context, s *core.Service, ids map[string]string) error
 			values ($1,$2,$3,$4,$5,$6,$5,$7,$7)`, t.title, t.prio, t.status, asg, ids[t.requester], comp, ts); err != nil {
 			return err
 		}
+	}
+	if err := seedRoadmap(ctx, s, ids, now); err != nil {
+		return err
 	}
 	fx := schemaOf(ctx, s, "fx-rates")
 	for _, c := range []struct {
