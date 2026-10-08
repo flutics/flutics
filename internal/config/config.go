@@ -71,8 +71,9 @@ type Config struct {
 	MCPEnabled bool
 }
 
-// DefaultTelemetryURL is the Meadow telemetry collector (cmd/meadow-cloud).
-const DefaultTelemetryURL = "https://telemetry.flutics.net/v1/telemetry/ping"
+// DefaultTelemetryURL is a placeholder for the telemetry collector (cmd/meadow-cloud);
+// set MEADOW_TELEMETRY_URL to the deployed collector.
+const DefaultTelemetryURL = "https://telemetry.meadow.example/v1/telemetry/ping"
 
 // DevSecret is the built-in secret for local development only.
 const DevSecret = "dev-insecure-secret-change-me-0123456789"

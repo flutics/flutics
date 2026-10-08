@@ -28,7 +28,7 @@ psql "$PG/postgres" -qc "drop database if exists meadow_cloud with (force)" -c "
 rm -rf /tmp/meadow-demo-data && mkdir -p /tmp/meadow-demo-data
 
 DATABASE_URL="$PG/meadow_cloud?sslmode=disable" MEADOW_CLOUD_ADDR=:$CLOUD MEADOW_CLOUD_ADMIN_TOKEN=demo-admin \
-  MEADOW_CLOUD_LATEST_VERSION=0.1.0 MEADOW_CLOUD_CHANGELOG_URL=https://meadow.flutics.net/changelog \
+  MEADOW_CLOUD_LATEST_VERSION=0.1.0 MEADOW_CLOUD_CHANGELOG_URL=https://meadow.example.com/changelog \
   ./bin/meadow-cloud > $LOG/cloud.log 2>&1 &
 PIDS+=($!)
 

@@ -28,9 +28,11 @@ export function Pricing() {
                 <span className="amt">{p.price}</span>
                 <span className="unit">{p.unit}</span>
               </div>
-              <a className={`btn ${'highlight' in p && p.highlight ? 'primary' : 'ghost'}`} href={hrefs[p.cta.href] || p.cta.href}>
-                {p.cta.label}
-              </a>
+              {(p.cta.href in hrefs ? hrefs[p.cta.href] : p.cta.href) && (
+                <a className={`btn ${'highlight' in p && p.highlight ? 'primary' : 'ghost'}`} href={hrefs[p.cta.href] || p.cta.href}>
+                  {p.cta.label}
+                </a>
+              )}
               <ul>
                 {p.features.map((f) => (
                   <li key={f}>

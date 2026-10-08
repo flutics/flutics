@@ -202,7 +202,7 @@ actions:
         <li><code>meadow mcp</code> stays for local development: stdio, the CLI’s PAT, the builder tools (<code>scaffold_app</code>, <code>validate_manifest</code>, <code>publish_app</code>, which need local files) plus the same per-app tools fetched from <code>GET /api/v1/workspaces/{ws}/agent/tools</code>.</li>
         <li><del>Bearer only, no cookies accepted.</del> Changed 2026-10-08: <code>/mcp</code> accepts the same auth as the API (PAT bearer or session). Session requests need the CSRF header and a same-origin <code>Origin</code>; any request with a foreign <code>Origin</code> is refused, so other sites cannot drive it from a signed-in browser. The content origin cannot reach it.</li>
       </ul>
-<pre><code>{ "mcpServers": { "meadow": { "url": "https://app.flutics.net/mcp",
+<pre><code>{ "mcpServers": { "meadow": { "url": "https://meadow.example.com/mcp",
   "headers": { "Authorization": "Bearer mdw_pat_..." } } } }</code></pre>
     </div>
 
