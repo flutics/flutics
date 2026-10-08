@@ -24,7 +24,7 @@
     <div class="card">
       <div class="meta"><span class="tag progress">In progress</span><span>Updated 2026-10-08</span></div>
       <h1>Roadmap</h1>
-      <p class="lead">What is built, what comes next, what is deliberately out of scope, and why.</p>
+      <p class="lead">What is built, what comes next, what is deliberately out of scope, and why. Live board: the <strong>Roadmap</strong> app in Meadow (<code>examples/roadmap</code>).</p>
       <ol class="toc">
         <li><a href="#vision">Vision</a></li>
         <li><a href="#done">Done (MVP)</a></li>
@@ -60,6 +60,7 @@
         <li class="checked">Telemetry: anonymous daily report, on by default, off via <code>MEADOW_TELEMETRY=off</code>, <code>DO_NOT_TRACK=1</code> or Settings; payload viewer; one sender per cluster. <code>meadow-cloud</code> collector and release feed</li>
         <li class="checked">MCP over Streamable HTTP at <code>/mcp</code> in <code>meadow-server</code> (PAT or session auth, stateless, <code>MCP_SERVER_ENABLED</code>)</li>
         <li class="checked">Marketing site in <code>site/</code> (static, deploys separately)</li>
+        <li class="checked">Roadmap example app (<code>examples/roadmap</code>): kanban of the items on these pages, seeded with the demo data</li>
       </ul>
     </div>
 
@@ -95,6 +96,8 @@
         <li><strong>Event queue backends:</strong> Redis Streams / ElastiCache, SQS, GCP Pub/Sub, Azure Service Bus behind the existing queue interface.</li>
         <li><strong>Business-logic layers:</strong> declarative rules (validations, defaults, state machines compiled to Postgres constraints/triggers), composite transactional actions, sandboxed server functions.</li>
         <li>Python SDK (<code>meadow.query</code>, <code>meadow.action</code>, webhook verification).</li>
+        <li><strong>Update check:</strong> notice for instance admins when <code>meadow-cloud</code>’s <code>/v1/releases/latest</code> reports a newer release.</li>
+        <li><strong>In-app agentic builder:</strong> create and change apps from a prompt in the shell, on top of the scaffold, validate and publish tools.</li>
       </ul>
     </div>
 
@@ -119,6 +122,7 @@
             <tr><td class="nowrap">2026-10-08</td><td>The marketing site is a separate static Vite build in <code>site/</code>; prices are placeholders in one data file and the comparison table is dated and limited to verifiable claims.</td></tr>
             <tr><td class="nowrap">2026-10-08</td><td>No personal names or personal domains in the product, seed data, site or code defaults: the seeded admin is a fictional user, the telemetry URL default is a placeholder (<code>telemetry.meadow.example</code>, set <code>MEADOW_TELEMETRY_URL</code>), site links default to <code>example.com</code> hosts, screenshot frames show <code>meadow.app</code>, and the site contact link is optional (hidden when <code>VITE_CONTACT_URL</code> is unset).</td></tr>
             <tr><td class="nowrap">2026-10-08</td><td>Agents use apps through Meadow’s own MCP server, which generates tools from each app’s manifest queries and actions per signed-in user; no per-app generated MCP servers. Agents act as the user (same RBAC, RLS and rate limits).</td></tr>
+            <tr><td class="nowrap">2026-10-08</td><td>Plan items are also tracked as cards in the Roadmap example app (Backlog, Next, In progress, Review, Done). These HTML pages stay the readable docs; each card records its plan page and section. Card moves go through a typed <code>move_card</code> action; the activity log is a second <code>insert_data</code> call from the app, because actions cannot write two tables in one transaction.</td></tr>
           </tbody>
         </table>
       </div>
