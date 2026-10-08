@@ -1,0 +1,60 @@
+{
+  "family": "meadow",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+  "cpu": "512",
+  "memory": "1024",
+  "runtimePlatform": { "operatingSystemFamily": "LINUX", "cpuArchitecture": "X86_64" },
+  "executionRoleArn": "arn:aws:iam::123456789012:role/meadow-ecs-execution",
+  "taskRoleArn": "arn:aws:iam::123456789012:role/meadow-task",
+  "containerDefinitions": [
+    {
+      "name": "meadow",
+      "image": "123456789012.dkr.ecr.eu-central-1.amazonaws.com/meadow-server:1.0.0-rds",
+      "essential": true,
+      "portMappings": [
+        { "name": "app", "containerPort": 8080, "protocol": "tcp" },
+        { "name": "content", "containerPort": 8081, "protocol": "tcp" }
+      ],
+      "environment": [
+        { "name": "MEADOW_PUBLIC_URL", "value": "https://meadow.example.com" },
+        { "name": "MEADOW_CONTENT_URL", "value": "https://apps.meadow-content.example.net" },
+        { "name": "DATABASE_URL", "value": "postgres://meadow@meadow.abc123xyz.eu-central-1.rds.amazonaws.com:5432/meadow?sslmode=verify-full&sslrootcert=/etc/ssl/rds-global-bundle.pem" },
+        { "name": "MEADOW_DB_IAM_AUTH", "value": "true" },
+        { "name": "AWS_REGION", "value": "eu-central-1" },
+        { "name": "MEADOW_DB_MAX_CONNS", "value": "20" },
+        { "name": "MEADOW_STORAGE", "value": "s3" },
+        { "name": "MEADOW_S3_BUCKET", "value": "meadow-bundles-123456789012" },
+        { "name": "MEADOW_S3_PREFIX", "value": "bundles/" },
+        { "name": "MEADOW_TRUSTED_PROXIES", "value": "10.0.0.0/16" },
+        { "name": "MEADOW_DRAIN_DELAY", "value": "10s" },
+        { "name": "MEADOW_SHUTDOWN_TIMEOUT", "value": "25s" },
+        { "name": "MEADOW_TELEMETRY", "value": "off" },
+        { "name": "MCP_SERVER_ENABLED", "value": "true" }
+      ],
+      "secrets": [
+        { "name": "MEADOW_SECRET", "valueFrom": "arn:aws:secretsmanager:eu-central-1:123456789012:secret:meadow/server-AbCdEf:MEADOW_SECRET::" },
+        { "name": "REDIS_URL", "valueFrom": "arn:aws:secretsmanager:eu-central-1:123456789012:secret:meadow/server-AbCdEf:REDIS_URL::" },
+        { "name": "MEADOW_OIDC_CLIENT_SECRET", "valueFrom": "arn:aws:secretsmanager:eu-central-1:123456789012:secret:meadow/server-AbCdEf:MEADOW_OIDC_CLIENT_SECRET::" }
+      ],
+      "healthCheck": {
+        "command": ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz || exit 1"],
+        "interval": 10,
+        "timeout": 3,
+        "retries": 3,
+        "startPeriod": 60
+      },
+      "stopTimeout": 45,
+      "readonlyRootFilesystem": false,
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/meadow",
+          "awslogs-region": "eu-central-1",
+          "awslogs-stream-prefix": "meadow",
+          "awslogs-create-group": "true"
+        }
+      }
+    }
+  ]
+}

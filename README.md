@@ -9,6 +9,9 @@ inside one shell with a catalog, tabs, a command palette and admin pages.
 Roadmap, decision log and plans: [`plans/index.html`](plans/index.html)
 (production readiness, scalability, agent access, Dolibarr).
 
+Self-hosting (VPS, AWS, Render, Fly.io, Railway, Kubernetes):
+[`docs/hosting/`](docs/hosting/README.md).
+
 ```
 examples/        Sales CRM, Ops Tickets, Revenue Report, Roadmap, FX Rates, Transaction Lab
 cmd/meadow-server  API + shell origin (:8080) + app content origin (:8081)
@@ -95,8 +98,23 @@ with demo users, groups and the example apps. For local development only:
 | Email | `admin@acme.test` |
 | Password | `meadow-dev` (override with `MEADOW_SEED_PASSWORD`) |
 
-Other seeded users share the same password. Never enable `MEADOW_SEED` outside a
-local machine.
+Other seeded users share the same password. Outside local development, enable
+`MEADOW_SEED` only once, with a strong `MEADOW_SEED_PASSWORD`, to create the
+first admin (there is no setup page yet); see
+[First admin](docs/hosting/README.md#first-admin-bootstrap).
+
+### Self-hosting
+
+[`docs/hosting/`](docs/hosting/README.md) covers requirements, the two origins
+(each needs its own hostname and TLS), configuration, a production checklist,
+and step-by-step setups: one VPS with Docker Compose behind Caddy, nginx or
+CyberPanel/OpenLiteSpeed ([vps.md](docs/hosting/vps.md)), AWS ECS Fargate with
+an ALB and RDS ([aws.md](docs/hosting/aws.md)), Render
+([render.md](docs/hosting/render.md)), Fly.io, Railway and Kubernetes
+([other-platforms.md](docs/hosting/other-platforms.md)), and upgrades, backups
+and scaling ([operations.md](docs/hosting/operations.md)). Copy-paste configs
+are in `docs/hosting/files/`. Render-specific setup (Blueprint, trusted proxies,
+free-tier limits): [render.md](docs/hosting/render.md).
 
 ### Tests
 
@@ -634,6 +652,9 @@ Route 53 ─► CloudFront ─┬─► S3 (OAC)        shell SPA, toolchain, ap
   `MEADOW_DRAIN_DELAY`. Details in [Scaling out](#scaling-out).
 - WAF on CloudFront/ALB for coarse rate limiting at the edge. CloudWatch logs and
   metrics come from structured logs.
+
+Step by step (ALB host rules, task definition, RDS roles, S3 policy, autoscaling):
+[`docs/hosting/aws.md`](docs/hosting/aws.md).
 
 ## Configuration
 
