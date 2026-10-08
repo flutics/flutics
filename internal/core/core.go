@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"github.com/allanbr/meadow/internal/config"
+	"github.com/allanbr/meadow/internal/events"
 	"github.com/allanbr/meadow/internal/storage"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -26,7 +27,8 @@ type Service struct {
 	Store   storage.Storage
 	Cfg     config.Config
 	Limiter *Limiter
-	rtCache sync.Map // version id -> *appRuntime
+	Bus     *events.Bus // nil disables events (some tests)
+	rtCache sync.Map    // version id -> *appRuntime
 }
 
 // New creates a service.

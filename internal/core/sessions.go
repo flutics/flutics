@@ -115,6 +115,12 @@ func (s *Service) CreateAPIToken(ctx context.Context, userID, wsID, name string,
 		return "", nil, errf(400, "at least one scope is required")
 	}
 	for _, sc := range scopes {
+		if slug, ok := strings.CutPrefix(sc, "app:"); ok {
+			if !wsSlugRe.MatchString(slug) {
+				return "", nil, errf(400, "invalid app scope %q (use app:<slug>)", sc)
+			}
+			continue
+		}
 		if sc != "*" && !rbac.Valid(sc) {
 			return "", nil, errf(400, "unknown scope %q", sc)
 		}

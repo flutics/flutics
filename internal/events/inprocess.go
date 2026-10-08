@@ -16,6 +16,7 @@ type InProcess struct {
 	groups map[string]chan Delivery
 	closed bool
 	retry  atomic.Int64 // redeliveries waiting for their backoff
+	busy   atomic.Int64 // deliveries being handled right now
 	Log    *slog.Logger
 }
 
@@ -74,20 +75,28 @@ func (q *InProcess) Consume(ctx context.Context, group string, h Handler) error 
 			if !ok {
 				return nil
 			}
-			if err := h(ctx, d); err != nil {
-				if d.Attempt >= MaxDeliveries {
-					q.Log.Error("event dropped after max deliveries", "event", d.Event.ID, "type", d.Event.Type, "err", err)
-					continue
-				}
-				next := Delivery{Event: d.Event, Attempt: d.Attempt + 1}
-				q.retry.Add(1)
-				time.AfterFunc(backoff(d.Attempt), func() {
-					ch <- next
-					q.retry.Add(-1)
-				})
-			}
+			q.busy.Add(1)
+			q.handle(ctx, ch, d, h)
+			q.busy.Add(-1)
 		}
 	}
+}
+
+func (q *InProcess) handle(ctx context.Context, ch chan Delivery, d Delivery, h Handler) {
+	err := h(ctx, d)
+	if err == nil {
+		return
+	}
+	if d.Attempt >= MaxDeliveries {
+		q.Log.Error("event dropped after max deliveries", "event", d.Event.ID, "type", d.Event.Type, "err", err)
+		return
+	}
+	next := Delivery{Event: d.Event, Attempt: d.Attempt + 1}
+	q.retry.Add(1)
+	time.AfterFunc(backoff(d.Attempt), func() {
+		ch <- next
+		q.retry.Add(-1)
+	})
 }
 
 func (q *InProcess) Check(context.Context) error { return nil }
@@ -108,7 +117,7 @@ func (q *InProcess) Close() error {
 func (q *InProcess) Pending() int {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	n := int(q.retry.Load())
+	n := int(q.retry.Load() + q.busy.Load())
 	for _, ch := range q.groups {
 		n += len(ch)
 	}

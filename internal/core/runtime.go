@@ -35,6 +35,7 @@ type Result struct {
 	Truncated bool             `json:"truncated,omitempty"`
 	Ms        float64          `json:"ms"`
 	Status    int              `json:"status,omitempty"`
+	Emitted   []string         `json:"emitted,omitempty"` // ids of events published after commit
 }
 
 // AppRef is minimal app identity used by HTTP handlers.
@@ -177,6 +178,38 @@ func (s *Service) RunQuery(ctx context.Context, appID, queryID string, args map[
 	if err := s.rateLimit("q:"+appID+":"+queryID+":"+id.UserID, cq.Query.RateLimit); err != nil {
 		return nil, err
 	}
+	params, err := bindQueryParams(cq, args, id)
+	if err != nil {
+		return nil, err
+	}
+	maxRows, timeout := 1000, "5s"
+	if cq.Query.Limits != nil {
+		if cq.Query.Limits.MaxRows > 0 {
+			maxRows = cq.Query.Limits.MaxRows
+		}
+		if cq.Query.Limits.Timeout != "" {
+			timeout = cq.Query.Limits.Timeout
+		}
+	}
+	tx, err := s.beginSession(ctx, rt, id, true, timeout)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	rows, err := tx.Query(ctx, cq.SQL, params...)
+	if err != nil {
+		return nil, s.importErr(ctx, rt, err)
+	}
+	res, err := collect(rows, maxRows)
+	if err != nil {
+		return nil, s.importErr(ctx, rt, err)
+	}
+	res.Ms = float64(time.Since(start).Microseconds()) / 1000
+	return res, nil
+}
+
+// bindQueryParams validates client args and binds them (plus session args) in placeholder order.
+func bindQueryParams(cq *manifest.CompiledQuery, args map[string]any, id *Identity) ([]any, error) {
 	for k := range args {
 		if a := cq.Args[k]; a == nil || a.Source == "session" {
 			return nil, errf(400, "unknown argument %q", k)
@@ -204,30 +237,7 @@ func (s *Service) RunQuery(ctx context.Context, appID, queryID string, args map[
 			params[i] = *v
 		}
 	}
-	maxRows, timeout := 1000, "5s"
-	if cq.Query.Limits != nil {
-		if cq.Query.Limits.MaxRows > 0 {
-			maxRows = cq.Query.Limits.MaxRows
-		}
-		if cq.Query.Limits.Timeout != "" {
-			timeout = cq.Query.Limits.Timeout
-		}
-	}
-	tx, err := s.beginSession(ctx, rt, id, true, timeout)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback(ctx)
-	rows, err := tx.Query(ctx, cq.SQL, params...)
-	if err != nil {
-		return nil, s.importErr(ctx, rt, err)
-	}
-	res, err := collect(rows, maxRows)
-	if err != nil {
-		return nil, s.importErr(ctx, rt, err)
-	}
-	res.Ms = float64(time.Since(start).Microseconds()) / 1000
-	return res, nil
+	return params, nil
 }
 
 func collect(rows pgx.Rows, max int) (*Result, error) {
@@ -295,6 +305,9 @@ func mapPgErr(err error) error {
 		case "23503":
 			return errf(400, "referenced row does not exist")
 		case "23514":
+			if pe.Hint == "meadow:rule" {
+				return errf(409, "%s", pe.Message)
+			}
 			return errf(400, "value violates constraint %s", pe.ConstraintName)
 		case "23502":
 			return errf(400, "%s is required", pe.ColumnName)
@@ -422,145 +435,6 @@ func (s *Service) runImportedAction(ctx context.Context, rt *appRuntime, ref str
 		return nil, err
 	}
 	res.Ms = float64(time.Since(start).Microseconds()) / 1000
-	return res, nil
-}
-
-func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Action, args map[string]any, id *Identity) (*Result, error) {
-	argMap := map[string]*manifest.Arg{}
-	for _, ar := range a.Args {
-		argMap[ar.Name] = ar
-	}
-	for k := range args {
-		if argMap[k] == nil {
-			return nil, errf(400, "unknown argument %q", k)
-		}
-	}
-	if a.Kind == "call_webhook" {
-		return s.callWebhook(ctx, rt, a, args, id)
-	}
-	t := rt.M.Table(a.Table)
-	if t == nil {
-		return nil, errf(500, "table %s missing", a.Table)
-	}
-	colType := func(name string) string {
-		if name == "id" {
-			return "uuid"
-		}
-		if c := t.Column(name); c != nil {
-			pt, _ := manifest.PGType(c.Type)
-			return pt
-		}
-		return "text"
-	}
-	isKey := map[string]bool{}
-	for _, k := range a.Key {
-		isKey[k] = true
-	}
-	type kv struct {
-		col string
-		val any
-	}
-	sets, keys := []kv{}, []kv{}
-	for _, ar := range a.Args {
-		raw, present := args[ar.Name]
-		if !present && !isKey[ar.Name] {
-			if a.Kind == "merge_data" || (ar.Optional && ar.Default == nil) {
-				continue
-			}
-		}
-		if !present && ar.Default == nil && !ar.Optional {
-			return nil, errf(400, "argument %q is required", ar.Name)
-		}
-		v, err := ar.Coerce(raw)
-		if err != nil {
-			return nil, &Error{Status: 400, Msg: err.Error()}
-		}
-		var val any
-		if v != nil {
-			val = *v
-		}
-		if isKey[ar.Name] {
-			if val == nil {
-				return nil, errf(400, "key %q is required", ar.Name)
-			}
-			keys = append(keys, kv{ar.Name, val})
-		} else {
-			sets = append(sets, kv{ar.Name, val})
-		}
-	}
-	T := manifest.QuoteIdent(rt.Schema) + "." + manifest.QuoteIdent(t.Name)
-	params := []any{}
-	ph := func(col string, v any) string {
-		params = append(params, v)
-		return fmt.Sprintf("($%d::text)::%s", len(params), colType(col))
-	}
-	insertSQL := func() string {
-		cols, vals := []string{}, []string{}
-		for _, x := range append(append([]kv{}, keys...), sets...) {
-			cols = append(cols, manifest.QuoteIdent(x.col))
-			vals = append(vals, ph(x.col, x.val))
-		}
-		if len(cols) == 0 {
-			return "insert into " + T + " default values returning *"
-		}
-		return fmt.Sprintf("insert into %s (%s) values (%s) returning *", T, strings.Join(cols, ", "), strings.Join(vals, ", "))
-	}
-	where := func() string {
-		w := []string{}
-		for _, k := range keys {
-			w = append(w, manifest.QuoteIdent(k.col)+" = "+ph(k.col, k.val))
-		}
-		return strings.Join(w, " and ")
-	}
-	var sql string
-	switch a.Kind {
-	case "insert_data":
-		sql = insertSQL()
-	case "merge_data":
-		if len(sets) == 0 {
-			return nil, errf(400, "nothing to update")
-		}
-		set := []string{}
-		for _, x := range sets {
-			set = append(set, manifest.QuoteIdent(x.col)+" = "+ph(x.col, x.val))
-		}
-		sql = fmt.Sprintf("update %s set %s where %s returning *", T, strings.Join(set, ", "), where())
-	case "delete_data":
-		sql = fmt.Sprintf("delete from %s where %s returning id", T, where())
-	default:
-		return nil, errf(400, "unsupported action kind %s", a.Kind)
-	}
-	tx, err := s.beginSession(ctx, rt, id, false, "5s")
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback(ctx)
-	rows, err := tx.Query(ctx, sql, params...)
-	if err != nil {
-		return nil, mapPgErr(err)
-	}
-	res, err := collect(rows, 1000)
-	if err != nil {
-		return nil, mapPgErr(err)
-	}
-	if res.RowCount == 0 && a.Kind == "merge_data" && a.Upsert {
-		params = params[:0]
-		isql := insertSQL()
-		rows, err := tx.Query(ctx, isql, params...)
-		if err != nil {
-			return nil, mapPgErr(err)
-		}
-		if res, err = collect(rows, 1000); err != nil {
-			return nil, mapPgErr(err)
-		}
-	}
-	if res.RowCount == 0 && a.Kind != "insert_data" {
-		return nil, errf(404, "no matching row, or row-level security does not allow this change")
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return nil, mapPgErr(err)
-	}
-	s.Audit(ctx, rt.WorkspaceID, id.UserID, id.Email, "action.run", rt.Slug+"."+a.ID, map[string]any{"rows": res.RowCount})
 	return res, nil
 }
 

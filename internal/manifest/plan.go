@@ -42,7 +42,7 @@ func (p *Plan) add(s Step) {
 func (p *Plan) Summary() []string {
 	out := []string{}
 	for _, s := range p.Steps {
-		if s.Op == "setup" || s.Op == "policies" || s.Op == "grants" {
+		if s.Op == "setup" || s.Op == "policies" || s.Op == "grants" || s.Op == "rules" {
 			continue
 		}
 		line := s.Op + " " + s.Target
@@ -118,9 +118,10 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 		ot := oldTables[t.Name]
 		if ot == nil {
 			p.add(Step{Op: "create_table", Target: t.Name, SQL: createTableSQL(t, n)})
-			continue
+		} else {
+			diffTable(p, ot, t, n)
 		}
-		diffTable(p, ot, t, n)
+		checkSteps(p, ot, t, n)
 	}
 	if old != nil {
 		for _, ot := range old.Tables {
@@ -155,6 +156,9 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 	}
 	if len(pol) > 0 {
 		p.add(Step{Op: "policies", Target: n.Schema, SQL: pol})
+	}
+	if rs := rulesSteps(old, next, n); len(rs) > 0 {
+		p.add(Step{Op: "rules", Target: n.Schema, SQL: rs})
 	}
 	grants := []string{}
 	for _, t := range next.Tables {
@@ -287,6 +291,12 @@ func checkExpr(c *Column) string {
 	}
 	if c.MaxLength > 0 {
 		parts = append(parts, fmt.Sprintf("char_length(%s) <= %d", col, c.MaxLength))
+	}
+	if c.MinLength > 0 {
+		parts = append(parts, fmt.Sprintf("char_length(%s) >= %d", col, c.MinLength))
+	}
+	if c.Pattern != "" {
+		parts = append(parts, fmt.Sprintf("%s ~ %s", col, QuoteLiteral(c.Pattern)))
 	}
 	if c.Min != nil {
 		parts = append(parts, fmt.Sprintf("%s >= %v", col, *c.Min))
@@ -448,6 +458,9 @@ func narrows(old, c *Column) bool {
 		}
 	}
 	if c.MaxLength > 0 && (old.MaxLength == 0 || c.MaxLength < old.MaxLength) {
+		return true
+	}
+	if c.MinLength > old.MinLength || (c.Pattern != "" && c.Pattern != old.Pattern) {
 		return true
 	}
 	if c.Min != nil && (old.Min == nil || *c.Min > *old.Min) {

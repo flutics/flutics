@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/allanbr/meadow/internal/config"
 	"github.com/allanbr/meadow/internal/core"
 	"github.com/allanbr/meadow/internal/db"
+	"github.com/allanbr/meadow/internal/events"
 	"github.com/allanbr/meadow/internal/rbac"
 	"github.com/allanbr/meadow/internal/seed"
 	"github.com/allanbr/meadow/internal/server"
@@ -56,11 +58,31 @@ func run(migrateOnly bool, log *slog.Logger) error {
 	if err := rbac.EnsureBuiltins(ctx, p); err != nil {
 		return err
 	}
-	st, err := storage.New(cfg.Storage, cfg.DataDir, cfg.S3Bucket)
-	if err != nil {
-		return err
+	// Storage: Settings > Storage (stored, secrets sealed) overrides the environment.
+	store := storage.NewDynamic(&storage.Local{Dir: filepath.Join(cfg.DataDir, "bundles")})
+	svc := core.New(p, store, cfg)
+	if sc, src, err := svc.StorageConfig(ctx); err != nil {
+		log.Error("storage settings unreadable; using local storage", "err", err)
+	} else if backend, err := storage.Open(sc); err != nil {
+		log.Error("storage misconfigured; using local storage", "source", src, "err", err)
+	} else {
+		store.Swap(backend)
+		log.Info("storage", "backend", backend.Describe(), "source", src)
 	}
-	svc := core.New(p, st, cfg)
+	// Event bus: queue from Settings > Events or the environment; in-process fallback.
+	var q events.Queue = events.NewInProcess()
+	if ec, src, err := svc.EventsConfig(ctx); err != nil {
+		log.Error("event settings unreadable; using the in-process queue", "err", err)
+	} else if eq, err := events.Open(ec); err != nil {
+		log.Error("event queue misconfigured; using the in-process queue", "source", src, "err", err)
+	} else {
+		q = eq
+		log.Info("event queue", "kind", q.Kind(), "source", src)
+	}
+	bus := svc.InitEvents(q)
+	bus.Log = log
+	bus.Start(ctx)
+	defer bus.Stop()
 	if cfg.Seed {
 		if err := seed.Run(ctx, svc, cfg.ExamplesDir, cfg.SeedPassword); err != nil {
 			return err

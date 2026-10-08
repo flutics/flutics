@@ -30,11 +30,11 @@ type PubSub struct{ cfg PubSubConfig }
 
 func NewPubSub(c PubSubConfig) (*PubSub, error) { return &PubSub{cfg: c}, nil }
 
-func (p *PubSub) Kind() string                                  { return KindPubSub }
-func (p *PubSub) Publish(context.Context, Event) error          { return ErrNotImplemented }
+func (p *PubSub) Kind() string                                   { return KindPubSub }
+func (p *PubSub) Publish(context.Context, Event) error           { return ErrNotImplemented }
 func (p *PubSub) Consume(context.Context, string, Handler) error { return ErrNotImplemented }
-func (p *PubSub) Check(context.Context) error                   { return ErrNotImplemented }
-func (p *PubSub) Close() error                                  { return nil }
+func (p *PubSub) Check(context.Context) error                    { return ErrNotImplemented }
+func (p *PubSub) Close() error                                   { return nil }
 
 // ServiceBus is a placeholder for an azservicebus adapter:
 // Publish -> Sender.SendMessage (ApplicationProperties["type"]); Consume ->
@@ -44,8 +44,8 @@ type ServiceBus struct{ cfg ServiceBusConfig }
 
 func NewServiceBus(c ServiceBusConfig) (*ServiceBus, error) { return &ServiceBus{cfg: c}, nil }
 
-func (s *ServiceBus) Kind() string                                  { return KindServiceBus }
-func (s *ServiceBus) Publish(context.Context, Event) error          { return ErrNotImplemented }
+func (s *ServiceBus) Kind() string                                   { return KindServiceBus }
+func (s *ServiceBus) Publish(context.Context, Event) error           { return ErrNotImplemented }
 func (s *ServiceBus) Consume(context.Context, string, Handler) error { return ErrNotImplemented }
-func (s *ServiceBus) Check(context.Context) error                   { return ErrNotImplemented }
-func (s *ServiceBus) Close() error                                  { return nil }
+func (s *ServiceBus) Check(context.Context) error                    { return ErrNotImplemented }
+func (s *ServiceBus) Close() error                                   { return nil }

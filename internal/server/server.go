@@ -39,6 +39,9 @@ const (
 	AppRT                   // short-lived app token, session or API token (runtime calls)
 )
 
+// InstanceAdmin marks routes for instance-level settings (users who may create workspaces).
+const InstanceAdmin = "instance:admin"
+
 // Route is one API endpoint. Every route under /api/v1/workspaces/{ws} must
 // declare the permission it needs; the middleware enforces it before the handler runs.
 type Route struct {
@@ -365,7 +368,12 @@ func (s *Server) serveRoute(rt Route, w http.ResponseWriter, r *http.Request) {
 		}
 		c.WS, c.Perms = ws, perms
 	}
-	if rt.Perm != "" {
+	if rt.Perm == InstanceAdmin {
+		if !s.Svc.IsInstanceAdmin(ctx, p.UserID) {
+			writeErr(w, &core.Error{Status: 403, Msg: "instance administrators only"})
+			return
+		}
+	} else if rt.Perm != "" {
 		if c.Perms == nil {
 			writeErr(w, &core.Error{Status: 500, Msg: "route misconfigured"})
 			return
