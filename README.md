@@ -114,7 +114,7 @@ answer any request. Browser requests from a foreign `Origin` are refused; a
 missing or bad token gets `401` with `WWW-Authenticate: Bearer`.
 
 ```json
-{ "mcpServers": { "meadow": { "url": "https://app.allanbr.net/mcp",
+{ "mcpServers": { "meadow": { "url": "https://meadow.example.com/mcp",
   "headers": { "Authorization": "Bearer mdw_pat_..." } } } }
 ```
 
@@ -467,8 +467,9 @@ startup log says so in one line.
 | UI | Settings > Telemetry > "Send usage report" (instance admins; audited) |
 
 The environment wins: when it turns telemetry off, the UI switch is disabled and
-says why. `MEADOW_TELEMETRY_URL` changes the endpoint (default
-`https://telemetry.allanbr.net/v1/telemetry/ping`).
+says why. `MEADOW_TELEMETRY_URL` sets the collector endpoint; the default
+`https://telemetry.meadow.example/v1/telemetry/ping` is a placeholder, so point
+it at your deployed `meadow-cloud`.
 
 **What is sent.** Settings > Telemetry > "View payload" shows the exact JSON
 for the next report and the last one sent. Schema version 1, every field:
@@ -521,8 +522,9 @@ runs it on :8090.
 
 `site/` is the public landing page (static Vite + React, light and dark,
 reduced-motion aware). It builds and deploys separately from the product; set
-`VITE_SITE_URL` (e.g. `https://meadow.allanbr.net`) and `VITE_APP_URL`
-(`https://app.allanbr.net`) at build time. Pricing, comparison and FAQ content
+`VITE_SITE_URL` (e.g. `https://meadow.example.com`) and `VITE_APP_URL`
+(`https://app.meadow.example.com`) at build time; `VITE_CONTACT_URL` is optional
+(contact links are hidden when it is unset). Pricing, comparison and FAQ content
 live in `site/src/data/`. Photo credits: `site/CREDITS.md`. See
 [`site/README.md`](site/README.md).
 
@@ -564,7 +566,7 @@ Route 53 ─► CloudFront ─┬─► S3 (OAC)        shell SPA, toolchain, ap
 | `MEADOW_LOG_LEVEL` | `info` (`debug`, `warn`, `error`) |
 | `MCP_SERVER_ENABLED` | `true`: MCP over HTTP at `/mcp` |
 | `MEADOW_TELEMETRY`, `DO_NOT_TRACK` | on; `MEADOW_TELEMETRY=off` or `DO_NOT_TRACK=1` turns telemetry off |
-| `MEADOW_TELEMETRY_URL` | `https://telemetry.allanbr.net/v1/telemetry/ping` |
+| `MEADOW_TELEMETRY_URL` | `https://telemetry.meadow.example/v1/telemetry/ping` |
 | `MEADOW_TELEMETRY_DELAY`, `MEADOW_TELEMETRY_INTERVAL` | `5m`, `24h` |
 | `MEADOW_ADDR` / `MEADOW_CONTENT_ADDR` | `:8080` / `:8081` |
 | `MEADOW_PUBLIC_URL` / `MEADOW_CONTENT_URL` | `http://localhost:8080` / `http://127.0.0.1:8081` |

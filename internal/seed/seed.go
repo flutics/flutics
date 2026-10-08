@@ -21,7 +21,7 @@ const AdminEmail = "admin@acme.test"
 type person struct{ key, email, name string }
 
 var people = []person{
-	{"admin", AdminEmail, "Allan Brunstein"},
+	{"admin", AdminEmail, "Robin Hayes"},
 	{"sam", "sam@acme.test", "Sam Rivera"},
 	{"taylor", "taylor@acme.test", "Taylor Morgan"},
 	{"alex", "alex@acme.test", "Alex Kim"},

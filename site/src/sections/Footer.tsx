@@ -46,7 +46,7 @@ export function Footer() {
           <h4>Company</h4>
           <a href="#security">Security</a>
           <a href="#compare">Compare</a>
-          <a href={CONTACT_URL}>Contact</a>
+          {CONTACT_URL && <a href={CONTACT_URL}>Contact</a>}
           {REPO_URL && <a href={REPO_URL}>Source</a>}
         </nav>
         <nav aria-label="Account">
@@ -56,7 +56,7 @@ export function Footer() {
         </nav>
       </div>
       <div className="wrap foot-base">
-        <span>© {year} Allan Brunstein</span>
+        <span>© {year} Meadow</span>
         <span>Photos from Unsplash, credited in CREDITS.md</span>
       </div>
     </footer>

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { FRAME_HOST } from '../config';
 import { Frame, Icon, Reveal, SectionHead } from '../ui';
 
 const features = [
@@ -49,7 +50,7 @@ export function Features() {
             ))}
           </div>
           <div id="gal-panel" role="tabpanel" aria-labelledby={`tab-${i}`}>
-            <Frame title={`app.allanbr.net / ${shots[i].k.toLowerCase()}`}>
+            <Frame title={`${FRAME_HOST} / ${shots[i].k.toLowerCase()}`}>
               <div className="gal-stage">
                 {shots.map((s, n) => (
                   <img key={s.src} src={s.src} alt={n === i ? s.alt : ''} aria-hidden={n !== i} className={n === i ? 'on' : ''} width={1600} height={1000} loading="lazy" />

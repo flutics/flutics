@@ -2,8 +2,8 @@
 
 The public landing page for Meadow, a static Vite + React build with no runtime
 dependencies beyond React. It lives next to the product (`../web`) but deploys
-on its own, for example to `meadow.allanbr.net`, while the product runs at
-`app.allanbr.net`.
+on its own, for example to `meadow.example.com`, while the product runs at
+`app.meadow.example.com`.
 
 ```bash
 npm ci
@@ -19,9 +19,9 @@ variables (`.env.production` holds the defaults; `.env.example` documents them):
 
 | Variable | Default | Used for |
 |---|---|---|
-| `VITE_SITE_URL` | `https://meadow.allanbr.net` | canonical and Open Graph URLs |
-| `VITE_APP_URL` | `https://app.allanbr.net` | "Open Meadow", "Sign in", MCP and CLI examples |
-| `VITE_CONTACT_URL` | `mailto:hello@allanbr.net` | "Talk to us" and footer contact (set a real inbox or form) |
+| `VITE_SITE_URL` | `https://meadow.example.com` | canonical and Open Graph URLs |
+| `VITE_APP_URL` | `https://app.meadow.example.com` | "Open Meadow", "Sign in", MCP and CLI examples |
+| `VITE_CONTACT_URL` | empty | "Talk to us" and footer "Contact" (a `mailto:` or form URL); empty hides both |
 | `VITE_REPO_URL` | empty | footer "Source" link and the self-host buttons; empty points them at the self-host FAQ |
 
 ```bash

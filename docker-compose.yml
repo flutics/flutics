@@ -51,7 +51,7 @@ services:
       # Anonymous telemetry: off with MEADOW_TELEMETRY=off or DO_NOT_TRACK=1.
       MEADOW_TELEMETRY: ${MEADOW_TELEMETRY:-on}
       DO_NOT_TRACK: ${DO_NOT_TRACK:-}
-      MEADOW_TELEMETRY_URL: ${MEADOW_TELEMETRY_URL:-https://telemetry.allanbr.net/v1/telemetry/ping}
+      MEADOW_TELEMETRY_URL: ${MEADOW_TELEMETRY_URL:-https://telemetry.meadow.example/v1/telemetry/ping}
     ports:
       - "8080:8080"
       - "8081:8081"

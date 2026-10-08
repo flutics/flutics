@@ -1,4 +1,4 @@
-import { APP_URL } from '../config';
+import { APP_URL, FRAME_HOST } from '../config';
 import { Frame, Icon, useInView } from '../ui';
 
 export function Hero() {
@@ -31,7 +31,7 @@ export function Hero() {
           <p className="hero-note">Go server, Postgres, one container. No per-seat fee to self-host.</p>
         </div>
         <div ref={ref} className={`hero-shot ${inView ? 'in' : ''}`}>
-          <Frame title="app.allanbr.net / acme-sales / catalog">
+          <Frame title={`${FRAME_HOST} / acme-sales / catalog`}>
             <div className="shot-crop">
             <img
               className="only-light"
