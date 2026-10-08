@@ -63,16 +63,16 @@ func expectErr(t *testing.T, src, want string) {
 
 func TestRejectsBadSQL(t *testing.T) {
 	cases := map[string]string{
-		"delete from items":                                   "only SELECT",
-		"select 1; select 2":                                  "exactly one statement",
-		"select * from meadow.users":                          "schema-qualified",
-		"select * from other_table":                           "unknown table",
-		"select set_config('meadow.user_id', 'x', true)":      "not allowed",
-		"select pg_read_file('/etc/passwd')":                  "not allowed",
-		"select * from items for update":                      "FOR UPDATE",
-		"with x as (delete from items returning *) select 1":  "DELETE",
-		"select current_setting('meadow.user_id')":            "not allowed",
-		"select * from items where title = :missing":          "not declared",
+		"delete from items":                                  "only SELECT",
+		"select 1; select 2":                                 "exactly one statement",
+		"select * from meadow.users":                         "schema-qualified",
+		"select * from other_table":                          "unknown table",
+		"select set_config('meadow.user_id', 'x', true)":     "not allowed",
+		"select pg_read_file('/etc/passwd')":                 "not allowed",
+		"select * from items for update":                     "FOR UPDATE",
+		"with x as (delete from items returning *) select 1": "DELETE",
+		"select current_setting('meadow.user_id')":           "not allowed",
+		"select * from items where title = :missing":         "not declared",
 	}
 	for sql, want := range cases {
 		src := base + "queries:\n  - id: q\n    rate_limit: 10/min\n    sql: \"" + sql + "\"\n"

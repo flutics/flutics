@@ -26,7 +26,7 @@ type rawManifest struct {
 	Queries     []rawQuery
 	Actions     []rawAction
 	Exports     []rawExport `yaml:"exports"`
-	Imports []string `yaml:"imports"`
+	Imports     []string    `yaml:"imports"`
 }
 
 type rawExport struct {
@@ -40,11 +40,11 @@ type rawExport struct {
 }
 
 type rawTable struct {
-	Visibility string   `yaml:"visibility"`
-	ShareWith  []string `yaml:"share_with"`
-	Columns yaml.Node  `yaml:"columns"`
-	Indexes [][]string `yaml:"indexes"`
-	RLS     RLS        `yaml:"rls"`
+	Visibility string     `yaml:"visibility"`
+	ShareWith  []string   `yaml:"share_with"`
+	Columns    yaml.Node  `yaml:"columns"`
+	Indexes    [][]string `yaml:"indexes"`
+	RLS        RLS        `yaml:"rls"`
 }
 
 type rawQuery struct {

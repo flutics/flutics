@@ -43,7 +43,9 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Msg }
 
-func errf(status int, f string, a ...any) *Error { return &Error{Status: status, Msg: fmt.Sprintf(f, a...)} }
+func errf(status int, f string, a ...any) *Error {
+	return &Error{Status: status, Msg: fmt.Sprintf(f, a...)}
+}
 
 // Common errors.
 var (

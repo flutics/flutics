@@ -22,9 +22,9 @@ import (
 
 type appRuntime struct {
 	AppID, WorkspaceID, WorkspaceSlug, Slug, Name, Schema, Role, VersionID, Version string
-	M              *manifest.Manifest
-	C              *manifest.Compiled
-	ImportSchemas  []string
+	M                                                                               *manifest.Manifest
+	C                                                                               *manifest.Compiled
+	ImportSchemas                                                                   []string
 }
 
 // Result of a query or action.

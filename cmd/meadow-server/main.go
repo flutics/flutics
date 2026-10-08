@@ -1,0 +1,105 @@
+// Command meadow-server runs the Meadow platform: migrations, built-in roles,
+// optional seed data, the shell/API origin and the sandboxed content origin.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/allanbr/meadow/internal/config"
+	"github.com/allanbr/meadow/internal/core"
+	"github.com/allanbr/meadow/internal/db"
+	"github.com/allanbr/meadow/internal/rbac"
+	"github.com/allanbr/meadow/internal/seed"
+	"github.com/allanbr/meadow/internal/server"
+	"github.com/allanbr/meadow/internal/storage"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func main() {
+	migrateOnly := flag.Bool("migrate", false, "apply migrations (and seed if enabled) then exit")
+	flag.Parse()
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	if err := run(*migrateOnly, log); err != nil {
+		log.Error("fatal", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run(migrateOnly bool, log *slog.Logger) error {
+	cfg := config.Load()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	p, err := openWithRetry(ctx, cfg.DatabaseURL, log)
+	if err != nil {
+		return err
+	}
+	defer p.Close()
+	if err := db.Migrate(ctx, p); err != nil {
+		return err
+	}
+	if err := rbac.EnsureBuiltins(ctx, p); err != nil {
+		return err
+	}
+	st, err := storage.New(cfg.Storage, cfg.DataDir, cfg.S3Bucket)
+	if err != nil {
+		return err
+	}
+	svc := core.New(p, st, cfg)
+	if cfg.Seed {
+		if err := seed.Run(ctx, svc, cfg.ExamplesDir, cfg.SeedPassword); err != nil {
+			return err
+		}
+	}
+	if migrateOnly {
+		return nil
+	}
+	srv := server.New(svc)
+	api := &http.Server{Addr: cfg.Addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	content := &http.Server{Addr: cfg.ContentAddr, Handler: srv.ContentHandler(), ReadHeaderTimeout: 10 * time.Second}
+	errc := make(chan error, 2)
+	go func() { errc <- api.ListenAndServe() }()
+	go func() { errc <- content.ListenAndServe() }()
+	log.Info("meadow is running", "shell", cfg.PublicURL, "content", cfg.ContentURL)
+	select {
+	case <-ctx.Done():
+	case err := <-errc:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+	}
+	sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	api.Shutdown(sctx)
+	content.Shutdown(sctx)
+	return nil
+}
+
+func openWithRetry(ctx context.Context, url string, log *slog.Logger) (*pgxpool.Pool, error) {
+	var last error
+	for i := 0; i < 30; i++ {
+		p, err := db.Open(ctx, url)
+		if err == nil {
+			if err = p.Ping(ctx); err == nil {
+				return p, nil
+			}
+			p.Close()
+		}
+		last = err
+		log.Info("waiting for database", "err", err)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+	return nil, last
+}

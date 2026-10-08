@@ -9,11 +9,11 @@ import (
 	"testing"
 
 	"github.com/allanbr/meadow/internal/config"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/allanbr/meadow/internal/db"
 	"github.com/allanbr/meadow/internal/rbac"
 	"github.com/allanbr/meadow/internal/storage"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Open returns a pool on a clean, migrated database named meadow_test_<name>,
