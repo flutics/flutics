@@ -1,0 +1,107 @@
+import { StrictMode, useCallback, useEffect, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { ConfigProvider, theme as antTheme } from 'antd';
+import { get, setCSRF } from './api';
+import { Shell, resolveTheme, type Me } from './shell';
+import { Login } from './pages/login';
+import { Home } from './pages/home';
+import { Catalog } from './pages/catalog';
+import { AppDetailPage } from './pages/appdetail';
+import { Connections } from './pages/connections';
+import { Users } from './pages/users';
+import { Groups } from './pages/groups';
+import { Roles } from './pages/roles';
+import { Data } from './pages/data';
+import { Settings } from './pages/settings';
+import './styles.css';
+
+const FONT = 'ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif';
+
+function antdTheme(mode: 'light' | 'dark') {
+  const dark = mode === 'dark';
+  return {
+    algorithm: dark ? antTheme.darkAlgorithm : antTheme.defaultAlgorithm,
+    token: {
+      colorPrimary: dark ? '#34d399' : '#059669',
+      colorLink: dark ? '#34d399' : '#059669',
+      colorBgContainer: dark ? '#14171b' : '#ffffff',
+      colorBgElevated: dark ? '#14171b' : '#ffffff',
+      colorBorder: dark ? '#23272e' : '#e6e8eb',
+      colorBorderSecondary: dark ? '#1c1f25' : '#eef0f2',
+      colorText: dark ? '#e7e9ec' : '#111827',
+      colorTextSecondary: dark ? '#a3a9b3' : '#4b5563',
+      colorTextTertiary: dark ? '#6b7280' : '#8a94a3',
+      colorTextLightSolid: dark ? '#04140e' : '#ffffff',
+      fontFamily: FONT,
+      fontSize: 13,
+      borderRadius: 7,
+      controlHeight: 30,
+    },
+  };
+}
+
+function Root() {
+  const [me, setMe] = useState<Me | null | undefined>(undefined);
+  const [mode, setMode] = useState<'light' | 'dark'>(resolveTheme(localStorage.getItem('meadow-theme') || 'light'));
+  useEffect(() => {
+    get('/me')
+      .then((m) => {
+        setCSRF(m.csrf_token);
+        if (m.prefs?.theme) localStorage.setItem('meadow-theme', m.prefs.theme);
+        setMe(m);
+      })
+      .catch(() => setMe(null));
+  }, []);
+  const onTheme = useCallback((t: 'light' | 'dark') => setMode(t), []);
+  useEffect(() => {
+    document.body.classList.toggle('dark', mode === 'dark');
+  }, [mode]);
+  if (me === undefined) return null;
+  return (
+    <ConfigProvider theme={antdTheme(mode)}>
+      <Routes>
+        <Route path="/login" element={me ? <Navigate to="/" replace /> : <Login mode={mode} />} />
+        <Route path="/" element={me ? <DefaultWorkspace me={me} /> : <Navigate to="/login" replace />} />
+        <Route path="/w/:ws" element={me ? <Shell me={me} onTheme={onTheme} /> : <Navigate to="/login" replace />}>
+          <Route index element={<Navigate to="home" replace />} />
+          <Route path="home" element={<Home />} />
+          <Route path="catalog" element={<Catalog />} />
+          <Route path="catalog/:slug" element={<AppDetailPage />} />
+          <Route path="apps/:slug" element={null} />
+          <Route path="connections" element={<Connections />} />
+          <Route path="data" element={<Data />} />
+          <Route path="users" element={<Users />} />
+          <Route path="groups" element={<Groups />} />
+          <Route path="roles" element={<Roles />} />
+          <Route path="settings" element={<Settings />} />
+          <Route path="settings/:tab" element={<Settings />} />
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </ConfigProvider>
+  );
+}
+
+function DefaultWorkspace({ me }: { me: Me }) {
+  const nav = useNavigate();
+  useEffect(() => {
+    const def = me.workspaces.find((w) => w.id === me.prefs?.default_workspace) || me.workspaces[0];
+    if (def) nav(`/w/${def.slug}/home`, { replace: true });
+  }, [me, nav]);
+  if (!me.workspaces.length)
+    return (
+      <div className="login">
+        <div className="login-card">You are not a member of any workspace yet.</div>
+      </div>
+    );
+  return null;
+}
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <BrowserRouter>
+      <Root />
+    </BrowserRouter>
+  </StrictMode>,
+);
