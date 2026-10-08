@@ -1,0 +1,26 @@
+# Several meadow-server instances behind nginx, sharing Postgres and the bundle
+# volume (use S3 storage in production):
+#   docker compose -f docker-compose.yml -f compose.scale.yml up --build --scale api=3
+# Add --profile redis and REDIS_URL=redis://redis:6379/0 to share rate limits in Redis.
+services:
+  api:
+    ports: !reset []
+    environment:
+      MEADOW_TRUSTED_PROXIES: private
+      MEADOW_DRAIN_DELAY: 2s
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/readyz || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  lb:
+    image: nginx:1.27-alpine
+    depends_on:
+      api:
+        condition: service_healthy
+    volumes:
+      - ./deploy/nginx-scale.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "8080:8080"
+      - "8081:8081"

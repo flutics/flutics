@@ -13,12 +13,13 @@ FROM golang:1.24-alpine AS go
 RUN apk add --no-cache build-base git
 WORKDIR /src
 ENV GOTOOLCHAIN=local CGO_ENABLED=1
+ARG VERSION=0.0.0-dev
 COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd/ cmd/
 COPY internal/ internal/
-RUN go build -trimpath -ldflags="-s -w" -o /out/meadow-server ./cmd/meadow-server \
- && go build -trimpath -ldflags="-s -w" -o /out/meadow ./cmd/meadow
+RUN go build -trimpath -ldflags="-s -w -X github.com/allanbr/meadow/internal/version.Version=${VERSION}" -o /out/meadow-server ./cmd/meadow-server \
+ && go build -trimpath -ldflags="-s -w -X github.com/allanbr/meadow/internal/version.Version=${VERSION}" -o /out/meadow ./cmd/meadow
 
 # 3. Runtime
 FROM alpine:3.20
@@ -38,5 +39,7 @@ ENV MEADOW_ADDR=:8080 \
     MEADOW_TOOLCHAIN_DIR=/app/web/dist-toolchain \
     MEADOW_EXAMPLES_DIR=/app/examples
 EXPOSE 8080 8081
+# Liveness only; load balancers should use /readyz.
 HEALTHCHECK --interval=10s --timeout=3s --retries=6 CMD wget -qO- http://127.0.0.1:8080/healthz || exit 1
+STOPSIGNAL SIGTERM
 ENTRYPOINT ["meadow-server"]

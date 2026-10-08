@@ -1,0 +1,20 @@
+# syntax=docker/dockerfile:1
+# meadow-cloud: telemetry collector + release API (no cgo, no web assets).
+FROM golang:1.24-alpine AS go
+WORKDIR /src
+ENV GOTOOLCHAIN=local CGO_ENABLED=0
+ARG VERSION=0.0.0-dev
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd/ cmd/
+COPY internal/ internal/
+RUN go build -trimpath -ldflags="-s -w -X github.com/allanbr/meadow/internal/version.Version=${VERSION}" -o /out/meadow-cloud ./cmd/meadow-cloud
+
+FROM alpine:3.20
+RUN apk add --no-cache ca-certificates && adduser -D -u 10001 meadow
+COPY --from=go /out/meadow-cloud /usr/local/bin/
+USER meadow
+ENV MEADOW_CLOUD_ADDR=:8090
+EXPOSE 8090
+HEALTHCHECK --interval=10s --timeout=3s --retries=6 CMD wget -qO- http://127.0.0.1:8090/healthz || exit 1
+ENTRYPOINT ["meadow-cloud"]
