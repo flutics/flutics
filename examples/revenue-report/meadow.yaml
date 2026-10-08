@@ -1,7 +1,7 @@
 manifest: 1
 name: Revenue Report
 slug: revenue-report
-version: 0.9.0
+version: 0.9.1
 description: Monthly bookings by region, with the live pipeline from Sales CRM.
 category: Finance Analytics
 color: "#10b981"

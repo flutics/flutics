@@ -1,0 +1,236 @@
+// Package mcpserver exposes Meadow to coding agents over MCP (stdio).
+package mcpserver
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/flutics/meadow/internal/client"
+	"github.com/flutics/meadow/internal/manifest"
+	"github.com/flutics/meadow/internal/scaffold"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+const instructions = `Meadow hosts internal apps: a meadow.yaml manifest (tables with RLS, typed parameterized queries, actions, exports/imports) plus a React + antd bundle in src/main.tsx that talks to the backend only through @meadow/sdk (useQuery, useAction, toast). Typical loop: scaffold_app → edit files → validate_manifest → publish_app (dry_run first when changing existing tables) → run_query to check data. Read get_manifest_schema before writing a manifest.`
+
+type empty struct{}
+
+type wsArg struct {
+	Workspace string `json:"workspace,omitempty" jsonschema:"workspace slug; defaults to the CLI's current workspace"`
+}
+
+type scaffoldIn struct {
+	Slug string `json:"slug" jsonschema:"app slug, lowercase with dashes, e.g. vendor-reviews"`
+	Name string `json:"name,omitempty" jsonschema:"display name"`
+	Dir  string `json:"dir,omitempty" jsonschema:"directory to write into; omit to only return the file contents"`
+}
+
+type validateIn struct {
+	Manifest string `json:"manifest,omitempty" jsonschema:"meadow.yaml contents"`
+	Dir      string `json:"dir,omitempty" jsonschema:"app directory containing meadow.yaml (used when manifest is empty)"`
+}
+
+type publishIn struct {
+	Dir       string `json:"dir" jsonschema:"app directory containing meadow.yaml and src/main.tsx"`
+	Workspace string `json:"workspace,omitempty" jsonschema:"workspace slug"`
+	Force     bool   `json:"force,omitempty" jsonschema:"allow destructive schema changes (drops data)"`
+	DryRun    bool   `json:"dry_run,omitempty" jsonschema:"validate and plan the migration without applying it"`
+}
+
+type appIn struct {
+	Slug      string `json:"slug" jsonschema:"app slug"`
+	Workspace string `json:"workspace,omitempty" jsonschema:"workspace slug"`
+}
+
+type callIn struct {
+	App       string         `json:"app" jsonschema:"app slug"`
+	ID        string         `json:"id" jsonschema:"query or action id from the manifest"`
+	Args      map[string]any `json:"args,omitempty" jsonschema:"named arguments"`
+	Workspace string         `json:"workspace,omitempty" jsonschema:"workspace slug"`
+}
+
+// New builds the MCP server. Config is re-read on every call so `meadow login` takes effect immediately.
+func New(version string) *mcp.Server {
+	s := mcp.NewServer(&mcp.Implementation{Name: "meadow", Version: version}, &mcp.ServerOptions{Instructions: instructions})
+	conn := func(w string) (*client.Client, string, error) {
+		cfg := client.LoadConfig()
+		if cfg.Token == "" {
+			return nil, "", errors.New("not logged in: run `meadow login` in a terminal first")
+		}
+		if w == "" {
+			w = cfg.Workspace
+		}
+		return client.New(cfg), w, nil
+	}
+	needWS := func(w string) error {
+		if w == "" {
+			return errors.New("no workspace: pass workspace or run `meadow use <workspace>`")
+		}
+		return nil
+	}
+
+	mcp.AddTool(s, &mcp.Tool{Name: "get_manifest_schema", Description: "JSON Schema of meadow.yaml plus authoring rules. Read this before writing or changing a manifest."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, _ empty) (*mcp.CallToolResult, any, error) {
+			return text(rules + "\n\nJSON Schema:\n" + string(manifest.JSONSchema)), nil, nil
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "scaffold_app", Description: "Create a starter app (meadow.yaml, src/main.tsx, editor types). Writes to dir when given, otherwise returns the files."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in scaffoldIn) (*mcp.CallToolResult, any, error) {
+			if in.Dir != "" {
+				paths, err := scaffold.Write(in.Dir, in.Slug, in.Name)
+				if err != nil {
+					return nil, nil, err
+				}
+				return jsonResult(map[string]any{"created": paths})
+			}
+			files, err := scaffold.Files(in.Slug, in.Name)
+			if err != nil {
+				return nil, nil, err
+			}
+			return jsonResult(files)
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "validate_manifest", Description: "Validate a meadow.yaml locally (schema, types, SQL, RLS expressions, exports). Returns errors and warnings."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in validateIn) (*mcp.CallToolResult, any, error) {
+			src := []byte(in.Manifest)
+			if len(src) == 0 {
+				if in.Dir == "" {
+					return nil, nil, errors.New("pass manifest or dir")
+				}
+				b, err := os.ReadFile(filepath.Join(in.Dir, "meadow.yaml"))
+				if err != nil {
+					return nil, nil, err
+				}
+				src = b
+			}
+			return jsonResult(Validate(src))
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "publish_app", Description: "Build src/ and publish the app in dir. Applies additive schema migrations; destructive changes need force. Use dry_run to preview the plan."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in publishIn) (*mcp.CallToolResult, any, error) {
+			c, w, err := conn(in.Workspace)
+			if err != nil {
+				return nil, nil, err
+			}
+			if err := needWS(w); err != nil {
+				return nil, nil, err
+			}
+			res, err := c.Publish(w, in.Dir, client.PublishOptions{Force: in.Force, DryRun: in.DryRun, Trigger: "mcp"})
+			if err != nil {
+				if res != nil {
+					b, _ := json.MarshalIndent(res, "", "  ")
+					return nil, nil, fmt.Errorf("%v\n%s", err, b)
+				}
+				return nil, nil, err
+			}
+			return jsonResult(res)
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "list_workspaces", Description: "Workspaces the signed-in user belongs to, with their permissions."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, _ empty) (*mcp.CallToolResult, any, error) {
+			c, _, err := conn("")
+			if err != nil {
+				return nil, nil, err
+			}
+			out, err := c.Workspaces()
+			if err != nil {
+				return nil, nil, err
+			}
+			return jsonResult(out)
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "list_apps", Description: "Apps and datasets in a workspace, with versions, imports and exports."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in wsArg) (*mcp.CallToolResult, any, error) {
+			c, w, err := conn(in.Workspace)
+			if err != nil {
+				return nil, nil, err
+			}
+			if err := needWS(w); err != nil {
+				return nil, nil, err
+			}
+			out, err := c.Apps(w)
+			if err != nil {
+				return nil, nil, err
+			}
+			return jsonResult(out)
+		})
+
+	mcp.AddTool(s, &mcp.Tool{Name: "get_app", Description: "An app's live manifest, tables, endpoints, data sharing grants and versions."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in appIn) (*mcp.CallToolResult, any, error) {
+			c, w, err := conn(in.Workspace)
+			if err != nil {
+				return nil, nil, err
+			}
+			if err := needWS(w); err != nil {
+				return nil, nil, err
+			}
+			out, err := c.App(w, in.Slug)
+			if err != nil {
+				return nil, nil, err
+			}
+			return jsonResult(out)
+		})
+
+	call := func(kind string) func(context.Context, *mcp.CallToolRequest, callIn) (*mcp.CallToolResult, any, error) {
+		return func(ctx context.Context, _ *mcp.CallToolRequest, in callIn) (*mcp.CallToolResult, any, error) {
+			c, w, err := conn(in.Workspace)
+			if err != nil {
+				return nil, nil, err
+			}
+			if err := needWS(w); err != nil {
+				return nil, nil, err
+			}
+			out, err := c.Call(w, in.App, kind, in.ID, in.Args)
+			if err != nil {
+				return nil, nil, err
+			}
+			return jsonResult(out)
+		}
+	}
+	mcp.AddTool(s, &mcp.Tool{Name: "run_query", Description: "Run a declared query as the signed-in user (RLS applies). Returns columns and rows."}, call("queries"))
+	mcp.AddTool(s, &mcp.Tool{Name: "run_action", Description: "Run a declared action as the signed-in user (insert_data, merge_data, delete_data, call_webhook)."}, call("actions"))
+	return s
+}
+
+// Validate parses and validates a manifest, returning a JSON-friendly report.
+func Validate(src []byte) map[string]any {
+	m, err := manifest.Parse(src)
+	if err != nil {
+		return map[string]any{"ok": false, "errors": []manifest.Issue{{Message: err.Error()}}, "warnings": []manifest.Issue{}}
+	}
+	vr := manifest.Validate(m)
+	errs, warns := vr.Errors, vr.Warnings
+	if errs == nil {
+		errs = []manifest.Issue{}
+	}
+	if warns == nil {
+		warns = []manifest.Issue{}
+	}
+	return map[string]any{"ok": vr.OK(), "errors": errs, "warnings": warns, "slug": m.Slug, "version": m.Version}
+}
+
+func text(s string) *mcp.CallToolResult {
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: s}}}
+}
+
+func jsonResult(v any) (*mcp.CallToolResult, any, error) {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return nil, nil, err
+	}
+	return text(string(b)), nil, nil
+}
+
+const rules = `Authoring rules:
+- Tables get id (uuid), created_at, created_by, updated_at automatically. Column types: text, int, bigint, number, numeric(p,s), boolean, date, timestamp, uuid, json, enum (values: [...]), user, ref (to another table in the app).
+- Every table needs rls: select/insert/update/delete SQL predicates. Helpers: current_user_id(), current_user_email(), has_group('slug').
+- Queries are SQL with :named args; declare every arg with a type (or ref: table.column). Optional args are NULL when omitted. :user_id and :user_email are injected from the session.
+- Actions: insert_data / merge_data / delete_data on one table (args map to columns), or call_webhook (URL must be on the allowlist). Imported actions are called as "<app>.<action>".
+- Tables are private by default (a table may set visibility: public|protected to export itself read-only). Share stable read contracts with exports: [{name: deals_v1, sql: ..., columns: {...}, visibility: private|protected|public, share_with: [app:x, workspace:y]}] or {name: create_deal, kind: action}. Import with imports: [sales-crm.deals_v1]. Protected imports need an approval grant; importers get SELECT only, and writes go through exported actions.
+- Removing or retyping columns is destructive and requires force.
+- In YAML flow maps quote values that look like numbers or contain ':' (e.g. toolchain: "2026.10").
+- Frontend: export default a React component from src/main.tsx. Only react, react-dom, antd, @ant-design/icons, dayjs and @meadow/sdk are available; no network access other than the SDK.`

@@ -1,0 +1,208 @@
+// Package scaffold generates a starter Meadow app.
+package scaffold
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
+
+var slugRe = regexp.MustCompile(`^[a-z][a-z0-9-]{1,48}[a-z0-9]$`)
+
+// Files returns the starter files for an app, keyed by relative path.
+func Files(slug, name string) (map[string]string, error) {
+	if !slugRe.MatchString(slug) {
+		return nil, fmt.Errorf("slug %q must be lowercase letters, digits and dashes (3-50 chars)", slug)
+	}
+	if name == "" {
+		parts := strings.Split(slug, "-")
+		for i, p := range parts {
+			parts[i] = strings.ToUpper(p[:1]) + p[1:]
+		}
+		name = strings.Join(parts, " ")
+	}
+	r := strings.NewReplacer("{{slug}}", slug, "{{name}}", name)
+	return map[string]string{
+		"meadow.yaml":         r.Replace(manifestTmpl),
+		"src/main.tsx":        r.Replace(mainTmpl),
+		"tsconfig.json":       tsconfigTmpl,
+		"src/meadow-env.d.ts": SDKTypes,
+		".gitignore":          "dist/\nnode_modules/\n",
+	}, nil
+}
+
+// Write creates the files under dir, refusing to overwrite existing ones.
+func Write(dir, slug, name string) ([]string, error) {
+	files, err := Files(slug, name)
+	if err != nil {
+		return nil, err
+	}
+	for p := range files {
+		if _, err := os.Stat(filepath.Join(dir, p)); err == nil {
+			return nil, fmt.Errorf("%s already exists", filepath.Join(dir, p))
+		}
+	}
+	out := []string{}
+	for _, p := range []string{"meadow.yaml", "src/main.tsx", "src/meadow-env.d.ts", "tsconfig.json", ".gitignore"} {
+		full := filepath.Join(dir, p)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(full, []byte(files[p]), 0o644); err != nil {
+			return nil, err
+		}
+		out = append(out, full)
+	}
+	return out, nil
+}
+
+const manifestTmpl = `manifest: 1
+name: {{name}}
+slug: {{slug}}
+version: 0.1.0
+description: ""
+category: General
+toolchain: "2026.10"
+
+tables:
+  items:
+    columns:
+      title:    { type: text, required: true, max_length: 200 }
+      status:   { type: enum, values: [open, done], default: open }
+      owner_id: { type: user, default: $user_id }
+    rls:
+      select: "true"
+      insert: "owner_id = current_user_id()"
+      update: "owner_id = current_user_id()"
+      delete: "owner_id = current_user_id()"
+
+queries:
+  - id: list_items
+    sql: |
+      select i.id, i.title, i.status, u.name as owner, i.updated_at
+      from items i left join meadow_users u on u.id = i.owner_id
+      order by i.updated_at desc
+      limit 200
+    rate_limit: 120/min
+
+actions:
+  - id: create_item
+    kind: insert_data
+    table: items
+    args:
+      title:  {}
+      status: { optional: true }
+    rate_limit: 30/min
+
+  - id: update_item
+    kind: merge_data
+    table: items
+    args:
+      id:     {}
+      title:  { optional: true }
+      status: { optional: true }
+    rate_limit: 60/min
+
+  - id: delete_item
+    kind: delete_data
+    table: items
+    args:
+      id: {}
+    rate_limit: 20/min
+`
+
+const mainTmpl = `import { useState } from 'react';
+import { Button, Flex, Input, Table, Tag, Typography } from 'antd';
+import { PlusOutlined } from '@ant-design/icons';
+import { toast, useAction, useQuery } from '@meadow/sdk';
+
+type Item = { id: string; title: string; status: 'open' | 'done'; owner: string | null; updated_at: string };
+
+export default function App() {
+  const items = useQuery<Item>('list_items');
+  const create = useAction('create_item');
+  const update = useAction('update_item');
+  const [title, setTitle] = useState('');
+
+  const add = async () => {
+    if (!title.trim()) return;
+    await create.run({ title: title.trim() });
+    setTitle('');
+    toast('Item added');
+    items.refetch();
+  };
+
+  return (
+    <div style={{ padding: 16 }}>
+      <Flex justify="space-between" align="center" style={{ marginBottom: 12 }}>
+        <Typography.Title level={5} style={{ margin: 0 }}>{{name}}</Typography.Title>
+        <Flex gap={8}>
+          <Input placeholder="New item" value={title} onChange={(e) => setTitle(e.target.value)} onPressEnter={add} style={{ width: 240 }} />
+          <Button type="primary" icon={<PlusOutlined />} loading={create.loading} onClick={add}>Add</Button>
+        </Flex>
+      </Flex>
+      <Table<Item>
+        rowKey="id"
+        size="middle"
+        loading={items.loading}
+        dataSource={items.rows}
+        pagination={false}
+        columns={[
+          { title: 'Title', dataIndex: 'title' },
+          {
+            title: 'Status',
+            dataIndex: 'status',
+            render: (s: Item['status'], r) => (
+              <Tag color={s === 'done' ? 'green' : 'default'} style={{ cursor: 'pointer' }}
+                onClick={async () => { await update.run({ id: r.id, status: s === 'done' ? 'open' : 'done' }); items.refetch(); }}>
+                {s}
+              </Tag>
+            ),
+          },
+          { title: 'Owner', dataIndex: 'owner' },
+        ]}
+      />
+    </div>
+  );
+}
+`
+
+const tsconfigTmpl = `{
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "include": ["src"]
+}
+`
+
+// SDKTypes describes @meadow/sdk for editors; the runtime comes from the toolchain import map.
+const SDKTypes = `declare module '@meadow/sdk' {
+  export type Theme = 'light' | 'dark';
+  export type User = { id: string; name: string; email: string };
+  export type Result<T> = { columns: { name: string; type: string }[]; rows: T[]; row_count: number; truncated?: boolean; ms: number };
+  export class MeadowError extends Error { status: number; detail?: unknown }
+  export function query<T = any>(id: string, args?: Record<string, unknown>): Promise<Result<T>>;
+  export function action<T = any>(id: string, args?: Record<string, unknown>): Promise<Result<T>>;
+  export function toast(text: string, kind?: 'success' | 'error'): void;
+  export function ready(): Promise<void>;
+  export function getUser(): User | null;
+  export function getTheme(): Theme;
+  export function useTheme(): Theme;
+  export function useUser(): User | null;
+  export function useQuery<T = any>(id: string, args?: Record<string, unknown>, opts?: { enabled?: boolean }): {
+    data: Result<T> | null; rows: T[]; loading: boolean; error: MeadowError | null; refetch: () => Promise<Result<T> | null>;
+  };
+  export function useAction<T = any>(id: string): {
+    run: (args?: Record<string, unknown>) => Promise<Result<T>>; loading: boolean; error: MeadowError | null;
+  };
+  export const config: { app: string; app_id: string; name: string; version: string; toolchain: string };
+}
+`

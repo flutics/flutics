@@ -1,0 +1,122 @@
+package mcpserver_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/flutics/meadow/internal/client"
+	"github.com/flutics/meadow/internal/core"
+	"github.com/flutics/meadow/internal/mcpserver"
+	"github.com/flutics/meadow/internal/scaffold"
+	"github.com/flutics/meadow/internal/server"
+	"github.com/flutics/meadow/internal/testdb"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+var ctx = context.Background()
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestCLIAndMCPPublish drives the same client the CLI uses, then the MCP tools,
+// against a real server: login → scaffold → publish → action → query.
+func TestCLIAndMCPPublish(t *testing.T) {
+	pool, cfg, st := testdb.Open(t, "mcp")
+	cfg.DisableRateLimit = true
+	mux := http.NewServeMux()
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	cfg.PublicURL, cfg.ContentURL, cfg.InsecureCookies = srv.URL, "http://content.test", true
+	svc := core.New(pool, st, cfg)
+	svc.Limiter.Disabled = true
+	mux.Handle("/", server.New(svc).Handler())
+	org, err := svc.DefaultOrgID(ctx)
+	must(t, err)
+	u, err := svc.CreateUser(ctx, org, "dev@t.test", "Dev", "correct-horse-1", "local", nil)
+	must(t, err)
+	_, err = svc.CreateWorkspace(ctx, org, "Team", "team", u.ID)
+	must(t, err)
+
+	// CLI path
+	t.Setenv("MEADOW_CONFIG_DIR", t.TempDir())
+	t.Setenv("MEADOW_URL", "")
+	t.Setenv("MEADOW_TOKEN", "")
+	t.Setenv("MEADOW_WORKSPACE", "")
+	c := client.New(&client.Config{URL: srv.URL})
+	tok, _, _, err := c.Login("dev@t.test", "correct-horse-1", "")
+	must(t, err)
+	if !strings.HasPrefix(tok, "mdw_pat_") {
+		t.Fatalf("unexpected token %q", tok)
+	}
+	conf := &client.Config{URL: srv.URL, Token: tok, Workspace: "team"}
+	must(t, conf.Save())
+	c = client.New(conf)
+	dir := filepath.Join(t.TempDir(), "todo")
+	_, err = scaffold.Write(dir, "todo-list", "")
+	must(t, err)
+	res, err := c.Publish("team", dir, client.PublishOptions{Trigger: "cli"})
+	must(t, err)
+	if res["version"] != "0.1.0" {
+		t.Fatalf("publish result: %v", res)
+	}
+	_, err = c.Call("team", "todo-list", "actions", "create_item", map[string]any{"title": "first"})
+	must(t, err)
+	out, err := c.Call("team", "todo-list", "queries", "list_items", nil)
+	must(t, err)
+	if out["row_count"].(float64) != 1 {
+		t.Fatalf("expected 1 row, got %v", out)
+	}
+
+	// MCP path over an in-memory transport
+	s := mcpserver.New("test")
+	t1, t2 := mcp.NewInMemoryTransports()
+	_, err = s.Connect(ctx, t1, nil)
+	must(t, err)
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "t", Version: "1"}, nil).Connect(ctx, t2, nil)
+	must(t, err)
+	defer cs.Close()
+	tools := map[string]bool{}
+	for tool, err := range cs.Tools(ctx, nil) {
+		must(t, err)
+		tools[tool.Name] = true
+	}
+	for _, n := range []string{"get_manifest_schema", "scaffold_app", "validate_manifest", "publish_app", "list_apps", "get_app", "run_query", "run_action", "list_workspaces"} {
+		if !tools[n] {
+			t.Errorf("missing MCP tool %s", n)
+		}
+	}
+	callTool := func(name string, args map[string]any) string {
+		t.Helper()
+		r, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+		must(t, err)
+		txt := r.Content[0].(*mcp.TextContent).Text
+		if r.IsError {
+			t.Fatalf("%s failed: %s", name, txt)
+		}
+		return txt
+	}
+	var v map[string]any
+	json.Unmarshal([]byte(callTool("validate_manifest", map[string]any{"manifest": "manifest: 1\nname: X\nslug: x\n"})), &v)
+	if v["ok"] != false {
+		t.Fatalf("invalid manifest reported ok: %v", v)
+	}
+	dir2 := filepath.Join(t.TempDir(), "notes")
+	callTool("scaffold_app", map[string]any{"slug": "agent-notes", "dir": dir2})
+	callTool("publish_app", map[string]any{"dir": dir2})
+	callTool("run_action", map[string]any{"app": "agent-notes", "id": "create_item", "args": map[string]any{"title": "from mcp"}})
+	if !strings.Contains(callTool("run_query", map[string]any{"app": "agent-notes", "id": "list_items"}), "from mcp") {
+		t.Fatal("query did not return the row created over MCP")
+	}
+	if !strings.Contains(callTool("list_apps", nil), "agent-notes") {
+		t.Fatal("list_apps misses the published app")
+	}
+}

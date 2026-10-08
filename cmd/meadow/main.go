@@ -1,0 +1,607 @@
+// Command meadow is the Meadow CLI: login, scaffold, develop and publish apps,
+// and serve the MCP tools for coding agents.
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"sort"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/flutics/meadow/internal/bundler"
+	"github.com/flutics/meadow/internal/client"
+	"github.com/flutics/meadow/internal/mcpserver"
+	"github.com/flutics/meadow/internal/scaffold"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"golang.org/x/term"
+)
+
+var version = "0.1.0"
+
+const usage = `meadow — build and publish internal apps
+
+Usage:
+  meadow login [--url URL] [--email EMAIL] [--workspace WS]
+  meadow logout
+  meadow whoami
+  meadow use WORKSPACE                 set the default workspace
+  meadow workspaces list
+  meadow init SLUG [--name NAME] [--dir DIR]
+  meadow validate [DIR]
+  meadow build [DIR]                   write dist/app.js
+  meadow dev [DIR]                     rebuild and republish on change
+  meadow publish [DIR] [--force] [--dry-run] [--workspace WS]
+  meadow publish --git REPO [--ref REF] [--path SUBDIR]
+  meadow apps list [--workspace WS]
+  meadow apps get SLUG
+  meadow query APP ID [--args JSON]
+  meadow action APP ID [--args JSON]
+  meadow mcp                           MCP server on stdio
+  meadow version
+
+Environment: MEADOW_URL, MEADOW_TOKEN, MEADOW_WORKSPACE, MEADOW_CONFIG_DIR.
+`
+
+func main() {
+	if len(os.Args) < 2 {
+		fmt.Fprint(os.Stderr, usage)
+		os.Exit(2)
+	}
+	cmd, args := os.Args[1], os.Args[2:]
+	var err error
+	switch cmd {
+	case "login":
+		err = login(args)
+	case "logout":
+		err = logout()
+	case "whoami":
+		err = whoami()
+	case "use":
+		err = use(args)
+	case "workspaces", "ws":
+		err = workspaces(args)
+	case "init":
+		err = initApp(args)
+	case "validate":
+		err = validate(args)
+	case "build":
+		err = build(args)
+	case "dev":
+		err = dev(args)
+	case "publish":
+		err = publish(args)
+	case "apps":
+		err = apps(args)
+	case "query":
+		err = call("queries", args)
+	case "action":
+		err = call("actions", args)
+	case "mcp":
+		err = mcpserver.New(version).Run(context.Background(), &mcp.StdioTransport{})
+	case "version", "--version", "-v":
+		fmt.Println("meadow", version)
+	case "help", "-h", "--help":
+		fmt.Print(usage)
+	default:
+		fmt.Fprintf(os.Stderr, "unknown command %q\n\n%s", cmd, usage)
+		os.Exit(2)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+		os.Exit(1)
+	}
+}
+
+// parse lets flags appear before or after positional arguments.
+func parse(fs *flag.FlagSet, args []string) []string {
+	var pos []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			os.Exit(2)
+		}
+		args = fs.Args()
+		if len(args) == 0 {
+			return pos
+		}
+		pos = append(pos, args[0])
+		args = args[1:]
+	}
+}
+
+func authed() (*client.Config, *client.Client, error) {
+	cfg := client.LoadConfig()
+	if cfg.Token == "" {
+		return nil, nil, errors.New("not logged in; run `meadow login`")
+	}
+	return cfg, client.New(cfg), nil
+}
+
+func workspaceOr(cfg *client.Config, flagWS string) (string, error) {
+	if flagWS != "" {
+		return flagWS, nil
+	}
+	if cfg.Workspace != "" {
+		return cfg.Workspace, nil
+	}
+	return "", errors.New("no workspace; pass --workspace or run `meadow use <workspace>`")
+}
+
+func prompt(label string) string {
+	fmt.Fprint(os.Stderr, label)
+	s, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+	return strings.TrimSpace(s)
+}
+
+func login(args []string) error {
+	f := flag.NewFlagSet("login", flag.ExitOnError)
+	url := f.String("url", "", "Meadow URL")
+	email := f.String("email", "", "email")
+	wsFlag := f.String("workspace", "", "bind the token to one workspace")
+	stdin := f.Bool("password-stdin", false, "read the password from stdin")
+	parse(f, args)
+	cfg := client.LoadConfig()
+	if *url != "" {
+		cfg.URL = strings.TrimRight(*url, "/")
+	}
+	if *email == "" {
+		*email = prompt("Email: ")
+	}
+	var pw string
+	switch {
+	case *stdin:
+		b, _ := io.ReadAll(os.Stdin)
+		pw = strings.TrimRight(string(b), "\r\n")
+	case os.Getenv("MEADOW_PASSWORD") != "":
+		pw = os.Getenv("MEADOW_PASSWORD")
+	case term.IsTerminal(int(os.Stdin.Fd())):
+		fmt.Fprint(os.Stderr, "Password: ")
+		b, err := term.ReadPassword(int(os.Stdin.Fd()))
+		fmt.Fprintln(os.Stderr)
+		if err != nil {
+			return err
+		}
+		pw = string(b)
+	default:
+		return errors.New("no terminal; use --password-stdin")
+	}
+	c := client.New(cfg)
+	tok, id, user, err := c.Login(*email, pw, *wsFlag)
+	if err != nil {
+		return err
+	}
+	cfg.Token, cfg.TokenID, cfg.Email = tok, id, *email
+	if *wsFlag != "" {
+		cfg.Workspace = *wsFlag
+	} else if cfg.Workspace == "" {
+		c.Token = tok
+		if me, err := c.Me(); err == nil {
+			if p, ok := me["prefs"].(map[string]any); ok {
+				if d, ok := p["default_workspace"].(string); ok {
+					cfg.Workspace = d
+				}
+			}
+			if cfg.Workspace == "" {
+				if wss, ok := me["workspaces"].([]any); ok && len(wss) > 0 {
+					cfg.Workspace, _ = wss[0].(map[string]any)["slug"].(string)
+				}
+			}
+		}
+	}
+	if err := cfg.Save(); err != nil {
+		return err
+	}
+	fmt.Printf("Logged in to %s as %s", cfg.URL, user["email"])
+	if cfg.Workspace != "" {
+		fmt.Printf(" (workspace %s)", cfg.Workspace)
+	}
+	fmt.Println()
+	return nil
+}
+
+func logout() error {
+	cfg := client.LoadConfig()
+	if cfg.Token == "" {
+		fmt.Println("Not logged in")
+		return nil
+	}
+	cfg.Token, cfg.TokenID = "", ""
+	if err := cfg.Save(); err != nil {
+		return err
+	}
+	fmt.Println("Logged out. Revoke the token in Settings → API tokens if it may have leaked.")
+	return nil
+}
+
+func whoami() error {
+	cfg, c, err := authed()
+	if err != nil {
+		return err
+	}
+	me, err := c.Me()
+	if err != nil {
+		return err
+	}
+	u, _ := me["user"].(map[string]any)
+	fmt.Printf("%s <%s>\n%s", u["name"], u["email"], cfg.URL)
+	if cfg.Workspace != "" {
+		fmt.Printf(" · workspace %s", cfg.Workspace)
+	}
+	fmt.Println()
+	return nil
+}
+
+func use(args []string) error {
+	if len(args) != 1 {
+		return errors.New("usage: meadow use WORKSPACE")
+	}
+	cfg, c, err := authed()
+	if err != nil {
+		return err
+	}
+	wss, err := c.Workspaces()
+	if err != nil {
+		return err
+	}
+	for _, w := range wss {
+		if w["slug"] == args[0] {
+			cfg.Workspace = args[0]
+			if err := cfg.Save(); err != nil {
+				return err
+			}
+			fmt.Println("Using workspace", args[0])
+			return nil
+		}
+	}
+	return fmt.Errorf("workspace %q not found", args[0])
+}
+
+func workspaces(args []string) error {
+	if len(args) > 0 && args[0] != "list" && args[0] != "ls" {
+		return errors.New("usage: meadow workspaces list")
+	}
+	cfg, c, err := authed()
+	if err != nil {
+		return err
+	}
+	wss, err := c.Workspaces()
+	if err != nil {
+		return err
+	}
+	tw := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
+	fmt.Fprintln(tw, "\tSLUG\tNAME\tAPPS\tMEMBERS")
+	for _, w := range wss {
+		mark := ""
+		if w["slug"] == cfg.Workspace {
+			mark = "*"
+		}
+		fmt.Fprintf(tw, "%s\t%v\t%v\t%v\t%v\n", mark, w["slug"], w["name"], w["apps"], w["members"])
+	}
+	return tw.Flush()
+}
+
+func initApp(args []string) error {
+	f := flag.NewFlagSet("init", flag.ExitOnError)
+	name := f.String("name", "", "display name")
+	dir := f.String("dir", "", "target directory (default ./SLUG)")
+	pos := parse(f, args)
+	if len(pos) != 1 {
+		return errors.New("usage: meadow init SLUG [--name NAME] [--dir DIR]")
+	}
+	d := *dir
+	if d == "" {
+		d = pos[0]
+	}
+	paths, err := scaffold.Write(d, pos[0], *name)
+	if err != nil {
+		return err
+	}
+	for _, p := range paths {
+		fmt.Println("  created", p)
+	}
+	fmt.Printf("\nNext:\n  cd %s\n  meadow dev        # publish and republish on save\n  meadow publish    # publish once\n", d)
+	return nil
+}
+
+func dirArg(pos []string) string {
+	if len(pos) > 0 {
+		return pos[0]
+	}
+	return "."
+}
+
+func validate(args []string) error {
+	f := flag.NewFlagSet("validate", flag.ExitOnError)
+	pos := parse(f, args)
+	dir := dirArg(pos)
+	src, err := os.ReadFile(filepath.Join(dir, "meadow.yaml"))
+	if err != nil {
+		return err
+	}
+	rep := mcpserver.Validate(src)
+	printIssues(rep)
+	if rep["ok"] != true {
+		return errors.New("manifest is invalid")
+	}
+	fmt.Printf("✓ %s %s is valid\n", rep["slug"], rep["version"])
+	return nil
+}
+
+func printIssues(rep map[string]any) {
+	b, _ := json.Marshal(rep)
+	var r struct {
+		Errors, Warnings []struct{ Path, Message string }
+	}
+	json.Unmarshal(b, &r)
+	for _, e := range r.Errors {
+		fmt.Fprintf(os.Stderr, "  ✗ %s: %s\n", e.Path, e.Message)
+	}
+	for _, w := range r.Warnings {
+		fmt.Fprintf(os.Stderr, "  ! %s: %s\n", w.Path, w.Message)
+	}
+}
+
+func build(args []string) error {
+	f := flag.NewFlagSet("build", flag.ExitOnError)
+	pos := parse(f, args)
+	dir := dirArg(pos)
+	b, err := bundler.Build(dir, true)
+	if err != nil {
+		return err
+	}
+	out := filepath.Join(dir, "dist", "app.js")
+	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(out, b, 0o644); err != nil {
+		return err
+	}
+	fmt.Printf("✓ %s (%.1f kB)\n", out, float64(len(b))/1024)
+	return nil
+}
+
+func publish(args []string) error {
+	f := flag.NewFlagSet("publish", flag.ExitOnError)
+	force := f.Bool("force", false, "allow destructive schema changes")
+	dry := f.Bool("dry-run", false, "plan without applying")
+	wsFlag := f.String("workspace", "", "workspace slug")
+	gitRepo := f.String("git", "", "publish from a git repository URL or path")
+	ref := f.String("ref", "", "branch or tag (with --git)")
+	sub := f.String("path", ".", "app directory inside the repository (with --git)")
+	pos := parse(f, args)
+	cfg, c, err := authed()
+	if err != nil {
+		return err
+	}
+	w, err := workspaceOr(cfg, *wsFlag)
+	if err != nil {
+		return err
+	}
+	dir := dirArg(pos)
+	opts := client.PublishOptions{Force: *force, DryRun: *dry, Trigger: "cli"}
+	if *gitRepo != "" {
+		tmp, err := os.MkdirTemp("", "meadow-git-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(tmp)
+		cloneArgs := []string{"clone", "--quiet", "--depth", "1"}
+		if *ref != "" {
+			cloneArgs = append(cloneArgs, "--branch", *ref)
+		}
+		cloneArgs = append(cloneArgs, "--", *gitRepo, tmp)
+		cmd := exec.Command("git", cloneArgs...)
+		cmd.Stderr = os.Stderr
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("git clone: %w", err)
+		}
+		dir = filepath.Join(tmp, filepath.Clean("/"+*sub))
+		sha, branch, _ := client.GitInfo(tmp)
+		opts.GitSHA, opts.GitRef, opts.RepoURL, opts.Trigger = sha, branch, *gitRepo, "git"
+		if *ref != "" {
+			opts.GitRef = *ref
+		}
+	}
+	return doPublish(c, cfg, w, dir, opts)
+}
+
+func doPublish(c *client.Client, cfg *client.Config, w, dir string, opts client.PublishOptions) error {
+	start := time.Now()
+	res, err := c.Publish(w, dir, opts)
+	if res != nil {
+		printPublish(res, opts.DryRun)
+	}
+	if err != nil {
+		return err
+	}
+	app, _ := res["app"].(map[string]any)
+	if opts.DryRun {
+		fmt.Printf("Dry run OK in %s\n", time.Since(start).Round(time.Millisecond))
+		return nil
+	}
+	slug := ""
+	if app != nil {
+		slug, _ = app["slug"].(string)
+	}
+	fmt.Printf("✓ Published %s v%v to %s in %s\n", slug, res["version"], w, time.Since(start).Round(time.Millisecond))
+	if app != nil && app["kind"] == "app" {
+		fmt.Printf("  %s/w/%s/apps/%s\n", cfg.URL, w, slug)
+	}
+	return nil
+}
+
+func printPublish(res map[string]any, dry bool) {
+	if v, ok := res["validation"].(map[string]any); ok {
+		printIssues(v)
+	}
+	if s, ok := res["summary"].([]any); ok && len(s) > 0 {
+		label := "Changes"
+		if dry || res["applied"] != true {
+			label = "Planned changes"
+		}
+		fmt.Println(label + ":")
+		for _, x := range s {
+			fmt.Println("  ·", x)
+		}
+	}
+	if im, ok := res["imports"].([]any); ok {
+		for _, x := range im {
+			m, _ := x.(map[string]any)
+			if m != nil && m["status"] != "approved" && m["status"] != "public" {
+				fmt.Printf("  ! import %v is %v\n", m["ref"], m["status"])
+			}
+		}
+	}
+}
+
+// dev publishes, then watches the directory and republishes on change.
+func dev(args []string) error {
+	f := flag.NewFlagSet("dev", flag.ExitOnError)
+	wsFlag := f.String("workspace", "", "workspace slug")
+	pos := parse(f, args)
+	cfg, c, err := authed()
+	if err != nil {
+		return err
+	}
+	w, err := workspaceOr(cfg, *wsFlag)
+	if err != nil {
+		return err
+	}
+	dir := dirArg(pos)
+	opts := client.PublishOptions{Trigger: "cli"}
+	last := snapshot(dir)
+	if err := doPublish(c, cfg, w, dir, opts); err != nil {
+		fmt.Fprintln(os.Stderr, "error:", err)
+	}
+	fmt.Println("Watching for changes (Ctrl+C to stop)…")
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt)
+	tick := time.NewTicker(600 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-sig:
+			fmt.Println()
+			return nil
+		case <-tick.C:
+			cur := snapshot(dir)
+			if cur == last {
+				continue
+			}
+			last = cur
+			fmt.Printf("\n[%s] change detected\n", time.Now().Format("15:04:05"))
+			if err := doPublish(c, cfg, w, dir, opts); err != nil {
+				fmt.Fprintln(os.Stderr, "error:", err)
+			}
+		}
+	}
+}
+
+func snapshot(dir string) string {
+	var parts []string
+	filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() && (d.Name() == "dist" || d.Name() == "node_modules" || strings.HasPrefix(d.Name(), ".") && p != dir) {
+			return filepath.SkipDir
+		}
+		if !d.IsDir() {
+			if info, err := d.Info(); err == nil {
+				parts = append(parts, fmt.Sprintf("%s:%d:%d", p, info.Size(), info.ModTime().UnixNano()))
+			}
+		}
+		return nil
+	})
+	sort.Strings(parts)
+	return strings.Join(parts, "|")
+}
+
+func apps(args []string) error {
+	f := flag.NewFlagSet("apps", flag.ExitOnError)
+	wsFlag := f.String("workspace", "", "workspace slug")
+	pos := parse(f, args)
+	cfg, c, err := authed()
+	if err != nil {
+		return err
+	}
+	w, err := workspaceOr(cfg, *wsFlag)
+	if err != nil {
+		return err
+	}
+	sub := "list"
+	if len(pos) > 0 {
+		sub = pos[0]
+	}
+	switch sub {
+	case "list", "ls":
+		list, err := c.Apps(w)
+		if err != nil {
+			return err
+		}
+		tw := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
+		fmt.Fprintln(tw, "SLUG\tNAME\tKIND\tVERSION\tPUBLISHED")
+		for _, a := range list {
+			upd := ""
+			if t, err := time.Parse(time.RFC3339Nano, fmt.Sprint(a["published_at"])); err == nil {
+				upd = t.Local().Format("2006-01-02 15:04")
+			}
+			fmt.Fprintf(tw, "%v\t%v\t%v\t%v\t%s\n", a["slug"], a["name"], a["kind"], a["version"], upd)
+		}
+		return tw.Flush()
+	case "get", "show":
+		if len(pos) < 2 {
+			return errors.New("usage: meadow apps get SLUG")
+		}
+		a, err := c.App(w, pos[1])
+		if err != nil {
+			return err
+		}
+		return printJSON(a)
+	}
+	return fmt.Errorf("unknown apps subcommand %q", sub)
+}
+
+func call(kind string, args []string) error {
+	f := flag.NewFlagSet(kind, flag.ExitOnError)
+	wsFlag := f.String("workspace", "", "workspace slug")
+	raw := f.String("args", "{}", "arguments as JSON")
+	pos := parse(f, args)
+	if len(pos) != 2 {
+		return fmt.Errorf("usage: meadow %s APP ID [--args JSON]", map[string]string{"queries": "query", "actions": "action"}[kind])
+	}
+	cfg, c, err := authed()
+	if err != nil {
+		return err
+	}
+	w, err := workspaceOr(cfg, *wsFlag)
+	if err != nil {
+		return err
+	}
+	var a map[string]any
+	if err := json.Unmarshal([]byte(*raw), &a); err != nil {
+		return fmt.Errorf("--args: %w", err)
+	}
+	res, err := c.Call(w, pos[0], kind, pos[1], a)
+	if err != nil {
+		return err
+	}
+	return printJSON(res)
+}
+
+func printJSON(v any) error {
+	e := json.NewEncoder(os.Stdout)
+	e.SetIndent("", "  ")
+	return e.Encode(v)
+}
