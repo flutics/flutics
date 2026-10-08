@@ -3,6 +3,9 @@ import { Hero } from './sections/Hero';
 import { Motion } from './sections/Motion';
 import { Productivity } from './sections/Productivity';
 import { Features } from './sections/Features';
+import { Agents } from './sections/Agents';
+import { Integrations } from './sections/Integrations';
+import { Security } from './sections/Security';
 
 export function App() {
   return (
@@ -16,6 +19,9 @@ export function App() {
         <Motion />
         <Productivity />
         <Features />
+        <Agents />
+        <Integrations />
+        <Security />
       </main>
     </>
   );
