@@ -14,6 +14,7 @@
         <a href="index.html" aria-current="page">Overview</a>
         <a href="roadmap.html">Roadmap</a>
         <a href="production-readiness.html">Production readiness</a>
+        <a href="scalability.html">Scalability</a>
         <a href="agent-access.html">Agent access</a>
         <a href="dolibarr.html">Dolibarr</a>
       </nav>
@@ -49,9 +50,14 @@
               <td>Hardening checklist before real users: IdP, storage, audit, rate limits, ops, secrets, DR. P0 ≈ 2–3 weeks.</td>
             </tr>
             <tr>
+              <td class="nowrap"><a href="scalability.html">Scalability</a></td>
+              <td><span class="tag done">Done</span></td>
+              <td>N instances on one Postgres: shared rate limits (Postgres or Redis), transactional outbox, cluster jobs, settings via LISTEN/NOTIFY, migration locks, trusted proxies, readiness and drain. ECS reference.</td>
+            </tr>
+            <tr>
               <td class="nowrap"><a href="agent-access.html">Agent access</a></td>
-              <td><span class="tag next">Next</span></td>
-              <td>Expose every app’s manifest queries and actions as MCP tools (same RBAC/RLS), with OAuth over Streamable HTTP.</td>
+              <td><span class="tag progress">In progress</span></td>
+              <td>Remote MCP at <code>/mcp</code> (PAT or session, stateless) shipped. Next: per-app tools from manifests, OAuth.</td>
             </tr>
             <tr>
               <td class="nowrap"><a href="dolibarr.html">Dolibarr example apps</a></td>

@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Scalability · Meadow plans</title>
+  <link rel="stylesheet" href="plans.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="inner">
+      <a class="brand" href="index.html"><span class="logo">M</span> Meadow plans</a>
+      <nav>
+        <a href="index.html">Overview</a>
+        <a href="roadmap.html">Roadmap</a>
+        <a href="production-readiness.html">Production readiness</a>
+        <a href="scalability.html" aria-current="page">Scalability</a>
+        <a href="agent-access.html">Agent access</a>
+        <a href="dolibarr.html">Dolibarr</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <div class="card">
+      <div class="meta"><span class="tag done">Done</span><span>Multi-instance safe; verified live with two instances</span><span>Updated 2026-10-08</span></div>
+      <h1>Scalability: many instances, one database</h1>
+      <p class="lead">Meadow runs as N identical <code>meadow-server</code> tasks behind a load balancer. Postgres is the coordination point for everything shared; Redis/Valkey is optional for rate limits. No sticky sessions, no leader election service, no extra infrastructure for a small cluster.</p>
+      <div class="stats">
+        <div class="stat"><div class="label">Required</div><div class="value">Postgres</div></div>
+        <div class="stat"><div class="label">Optional</div><div class="value">Redis</div></div>
+        <div class="stat"><div class="label">Sticky sessions</div><div class="value">None</div></div>
+      </div>
+      <ol class="toc" style="margin-top:16px">
+        <li><a href="#state">Where shared state lives</a></li>
+        <li><a href="#ratelimit">Rate limits</a></li>
+        <li><a href="#outbox">Events: transactional outbox</a></li>
+        <li><a href="#jobs">Cluster jobs</a></li>
+        <li><a href="#settings">Settings propagation</a></li>
+        <li><a href="#lifecycle">Startup, health, shutdown</a></li>
+        <li><a href="#proxies">Client IPs behind a load balancer</a></li>
+        <li><a href="#ecs">ECS reference deployment</a></li>
+        <li><a href="#verified">Verified</a></li>
+        <li><a href="#next">Open items</a></li>
+      </ol>
+    </div>
+
+    <div class="card">
+      <h2 id="state">Where shared state lives <a class="anchor" href="#state">#</a></h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>State</th><th>Store</th><th>Notes</th></tr></thead>
+          <tbody>
+            <tr><td>Sessions, PATs, app tokens</td><td>Postgres</td><td>Sessions and PATs stored hashed; app tokens are HS256 with the shared <code>MEADOW_SECRET</code>.</td></tr>
+            <tr><td>OIDC login state</td><td>Signed cookie</td><td>HMAC-signed and stateless; any instance can finish a login another started. Provider metadata is cached per process, keyed by issuer.</td></tr>
+            <tr><td>Rate-limit buckets</td><td>Postgres or Redis</td><td>See below. Memory only for single-instance development.</td></tr>
+            <tr><td>Events</td><td>Postgres outbox</td><td>Exactly-once delivery to <code>meadow.events</code>.</td></tr>
+            <tr><td>Periodic jobs</td><td><code>meadow.jobs</code></td><td>One claim per period cluster-wide.</td></tr>
+            <tr><td>Settings (storage)</td><td>Postgres + <code>NOTIFY</code></td><td>Reloaded on every instance.</td></tr>
+            <tr><td>Instance registry</td><td><code>meadow.instances</code></td><td>Heartbeat every 15 s; used for the instance count and the admin cluster view.</td></tr>
+            <tr><td>Usage counters</td><td><code>meadow.usage_hourly</code></td><td>Each instance flushes its counters every minute; telemetry sums them.</td></tr>
+            <tr><td>App bundles</td><td>S3-compatible storage</td><td>Local disk works only when every instance shares the volume; the server warns at startup.</td></tr>
+            <tr><td>Runtime query cache</td><td>Per process</td><td>Keyed by immutable app version id, so it cannot go stale.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 id="ratelimit">Rate limits <a class="anchor" href="#ratelimit">#</a></h2>
+      <ul>
+        <li>Algorithm: GCRA (burst = limit). One atomic statement per check: an <code>INSERT … ON CONFLICT … WHERE … RETURNING</code> on the unlogged <code>meadow.rate_limits</code> table, or a Lua script on Redis using the server's <code>TIME</code>.</li>
+        <li>The rate spec (<code>60/1m0s</code>) is part of the key, so a republished <code>rate_limit</code> takes effect on the next call.</li>
+        <li>Backend selection: <code>MEADOW_RATE_LIMIT_BACKEND=auto</code> picks Redis when <code>REDIS_URL</code> is set (<code>rediss://</code> for ElastiCache TLS), else Postgres. <code>memory</code> is for one instance.</li>
+        <li>Failure policy: sign-in and SSO limits fail closed (429) when the store is unreachable; API, MCP and app limits fail open and log.</li>
+        <li>Cost: one round trip per limited request. Postgres is fine for small clusters; switch to Redis when the rate-limit table shows up in database load.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2 id="outbox">Events: transactional outbox <a class="anchor" href="#outbox">#</a></h2>
+<pre><code>action tx: SET LOCAL ROLE app_x_rt → write rows → RESET ROLE → INSERT meadow.event_outbox → COMMIT
+                                                                     │ NOTIFY meadow_outbox
+dispatcher (every instance):  SELECT … WHERE processed_at IS NULL AND available_at &lt;= now()
+                              FOR UPDATE SKIP LOCKED LIMIT 100
+                              → insert into meadow.events (on conflict do nothing) → mark processed_by</code></pre>
+      <ul>
+        <li>An event exists exactly when the change committed; a rolled-back or RLS-rejected action leaves none.</li>
+        <li>Failures set <code>last_error</code>, bump <code>attempts</code> and push <code>available_at</code> back (backoff, 5 attempts).</li>
+        <li><code>MEADOW_EVENTS=inprocess</code> keeps the in-memory queue for a single instance.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2 id="jobs">Cluster jobs <a class="anchor" href="#jobs">#</a></h2>
+      <p>Jobs that must run once per period cluster-wide (telemetry, cleanup) are rows in <code>meadow.jobs</code>. Every instance ticks; the one whose <code>UPDATE meadow.jobs SET next_run_at = now() + every + jitter WHERE name = $1 AND next_run_at &lt;= now()</code> affects a row runs the job. No lease to expire and no leader to fail over: if the winner crashes mid-run, the next period runs anyway.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Job</th><th>Every</th><th>Does</th></tr></thead>
+          <tbody>
+            <tr><td><code>telemetry</code></td><td>24 h ± 1 h (first after 5 min)</td><td>One anonymous report per cluster (README, Telemetry).</td></tr>
+            <tr><td><code>cleanup</code></td><td>10 min</td><td>Expired sessions, outbox &gt; 7 d, stale heartbeats, usage &gt; 35 d, idle rate-limit rows.</td></tr>
+            <tr><td>deploy worker</td><td>–</td><td>Not built (<a href="production-readiness.html#pr-21">PR-21</a>). Push webhooks are deduplicated by delivery id today.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 id="settings">Settings propagation <a class="anchor" href="#settings">#</a></h2>
+      <ul>
+        <li>Saving or resetting a setting sends <code>NOTIFY meadow_settings, '&lt;key&gt;'</code>. Each instance holds one <code>LISTEN</code> connection (reconnects with backoff and resyncs everything after a reconnect) and reopens the storage backend.</li>
+        <li>A 30 s poll compares a fingerprint of the settings rows as a fallback (PgBouncer in transaction mode, dropped notifications).</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2 id="lifecycle">Startup, health, shutdown <a class="anchor" href="#lifecycle">#</a></h2>
+      <ul>
+        <li>Migrations run under <code>pg_advisory_lock(727001)</code>; built-in roles and seed data under 727002. Instances started together wait, then find nothing to do. <code>meadow-server -migrate</code> runs them and exits (one-off ECS task).</li>
+        <li><code>/healthz</code>: liveness only. <code>/readyz</code>: 503 while draining, if Postgres is down, if migrations are pending, or if the Redis store is down.</li>
+        <li>SIGTERM: mark not ready → wait <code>MEADOW_DRAIN_DELAY</code> → <code>http.Server.Shutdown</code> within <code>MEADOW_SHUTDOWN_TIMEOUT</code> → stop scheduler, dispatcher, listener and flush usage → delete the heartbeat row.</li>
+        <li>Pool size per instance: <code>MEADOW_DB_MAX_CONNS</code> (20). Keep <code>tasks × max_conns + 1 LISTEN connection per task</code> under RDS <code>max_connections</code>, or put RDS Proxy in front (LISTEN then needs a pinned session; the poll covers it).</li>
+        <li>RDS IAM auth: <code>MEADOW_DB_IAM_AUTH=true</code> signs a 15-minute token for each new connection (<code>BeforeConnect</code>); requires TLS.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2 id="proxies">Client IPs behind a load balancer <a class="anchor" href="#proxies">#</a></h2>
+      <p>Before this work, every request behind an ALB had the ALB's address, so all users shared one 10/min sign-in budget. Now <code>MEADOW_TRUSTED_PROXIES</code> (CIDRs, IPs or <code>private</code>) lists hops whose <code>X-Forwarded-For</code> is believed; the client IP is the rightmost untrusted address. Requests from untrusted peers ignore the header, so clients cannot spoof it.</p>
+    </div>
+
+    <div class="card">
+      <h2 id="ecs">ECS reference deployment <a class="anchor" href="#ecs">#</a></h2>
+<pre><code>Route 53 → CloudFront → ALB (health /readyz, deregistration delay 15 s)
+                         └─ ECS service: N × meadow-server (Fargate, private subnets, stopTimeout 45 s)
+                              DATABASE_URL=postgres://meadow@&lt;rds&gt;:5432/meadow?sslmode=verify-full
+                              MEADOW_DB_IAM_AUTH=true   AWS_REGION=…
+                              REDIS_URL=rediss://&lt;elasticache&gt;:6379        (optional)
+                              MEADOW_TRUSTED_PROXIES=private   MEADOW_DRAIN_DELAY=10s
+                              MEADOW_STORAGE=s3   MEADOW_SECRET from Secrets Manager
+                              MEADOW_TELEMETRY=off                         (optional)
+                         ├─ RDS for PostgreSQL, Multi-AZ
+                         ├─ ElastiCache for Valkey (TLS), optional
+                         └─ S3 bucket for bundles</code></pre>
+      <p>Deploys: run the task definition once with <code>-migrate</code>, then roll the service. Autoscaling on CPU or ALB request count needs no extra coordination.</p>
+    </div>
+
+    <div class="card">
+      <h2 id="verified">Verified <a class="anchor" href="#verified">#</a></h2>
+      <p><code>scripts/multi-instance-demo.sh</code> (two instances on a fresh database, local collector), run 2026-10-08 with the Postgres limiter and again with <code>REDIS_URL</code>:</p>
+      <ul class="checks">
+        <li class="checked">Both started at once on an empty database: 4 migrations applied once, one org seeded, both <code>/readyz</code> 200.</li>
+        <li class="checked">Sign-in limit shared: alternating instances, attempts 1–10 → 401, 11–12 → 429; another client behind the same proxy → 401.</li>
+        <li class="checked">App limit shared: 80 <code>update_deal</code> calls alternating instances → exactly 60 succeeded, 20 got 429 (Postgres and Redis).</li>
+        <li class="checked">Events once: 60 outbox rows, all <code>attempts = 1</code>, processed by both instances (33/27 and 24/36), 60 <code>action.executed</code> events, no duplicates.</li>
+        <li class="checked">Storage setting saved on A, applied on B within a second (<code>storage settings reloaded</code> in B's log).</li>
+        <li class="checked">Telemetry: collector received exactly 1 ping; <code>meadow.jobs</code> shows one sender and the next run 24 h later.</li>
+        <li class="checked">MCP: initialize on A, <code>tools/list</code> and <code>list_apps</code> on B with the same PAT.</li>
+        <li class="checked">SIGTERM on B: <code>/readyz</code> 503 while <code>/healthz</code> 200, clean stop, heartbeat removed, A unaffected.</li>
+      </ul>
+      <p>Automated tests: migration race (6 pools), job claim (8 contenders, one winner), outbox exactly-once (2 dispatchers, 300 events), shared limiter across backends, login limit across two servers, settings propagation, telemetry single sender (3 schedulers), MCP across two servers.</p>
+    </div>
+
+    <div class="card">
+      <h2 id="next">Open items <a class="anchor" href="#next">#</a></h2>
+      <ul>
+        <li>Run on real RDS with IAM auth and ElastiCache TLS (implemented, not tested against AWS).</li>
+        <li>The compose scale setup was validated with <code>docker compose config</code> only; Docker was not available in the build environment.</li>
+        <li>Deploy build worker as a cluster job (<a href="production-readiness.html#pr-21">PR-21</a>).</li>
+        <li>Metrics: outbox lag, rate-limit store latency, job runs (<a href="production-readiness.html#pr-11">PR-11</a>).</li>
+        <li>Copy bundles when switching storage backends.</li>
+      </ul>
+    </div>
+  </main>
+</body>
+</html>
