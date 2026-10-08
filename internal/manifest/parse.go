@@ -21,7 +21,7 @@ type rawManifest struct {
 	Version     string    `yaml:"version"`
 	Toolchain   string    `yaml:"toolchain"`
 	Owners      []string  `yaml:"owners"`
-	Connections []string  `yaml:"connections"`
+	Connections yaml.Node `yaml:"connections"`
 	Tables      yaml.Node `yaml:"tables"`
 	Queries     []rawQuery
 	Actions     []rawAction
@@ -52,6 +52,10 @@ type rawQuery struct {
 	Description string    `yaml:"description"`
 	SQL         string    `yaml:"sql"`
 	Connection  string    `yaml:"connection"`
+	Role        string    `yaml:"role"`
+	Warehouse   string    `yaml:"warehouse"`
+	Database    string    `yaml:"database"`
+	Schema      string    `yaml:"schema"`
 	Args        yaml.Node `yaml:"args"`
 	RateLimit   string    `yaml:"rate_limit"`
 	Cache       string    `yaml:"cache"`
@@ -62,6 +66,7 @@ type rawAction struct {
 	ID          string          `yaml:"id"`
 	Description string          `yaml:"description"`
 	Kind        string          `yaml:"kind"`
+	Connection  string          `yaml:"connection"`
 	Table       string          `yaml:"table"`
 	Key         []string        `yaml:"key"`
 	Upsert      bool            `yaml:"upsert"`
@@ -132,11 +137,16 @@ func Parse(src []byte) (*Manifest, error) {
 	m := &Manifest{
 		Manifest: raw.Manifest, Kind: raw.Kind, Name: raw.Name, Slug: raw.Slug, Description: strings.TrimSpace(raw.Description),
 		Workspace: raw.Workspace, Category: raw.Category, Color: raw.Color, Version: raw.Version, Toolchain: raw.Toolchain,
-		Owners: raw.Owners, Connections: raw.Connections, Imports: raw.Imports,
+		Owners: raw.Owners, Connections: []*Connection{}, Imports: raw.Imports,
 		Tables: []*Table{}, Queries: []*Query{}, Actions: []*Action{},
 	}
 	if m.Kind == "" {
 		m.Kind = "app"
+	}
+	if conns, err := decodeConnections(&raw.Connections); err != nil {
+		return nil, err
+	} else {
+		m.Connections = conns
 	}
 	err := eachMapping(&raw.Tables, "tables", func(name string, v *yaml.Node) error {
 		var rt rawTable
@@ -166,6 +176,7 @@ func Parse(src []byte) (*Manifest, error) {
 			return nil, err
 		}
 		m.Queries = append(m.Queries, &Query{ID: rq.ID, Description: rq.Description, SQL: strings.TrimSpace(rq.SQL), Connection: rq.Connection,
+			Role: rq.Role, Warehouse: rq.Warehouse, Database: rq.Database, Schema: rq.Schema,
 			Args: args, RateLimit: rq.RateLimit, Cache: rq.Cache, Limits: rq.Limits})
 	}
 	for i, ra := range raw.Actions {
@@ -173,7 +184,7 @@ func Parse(src []byte) (*Manifest, error) {
 		if err != nil {
 			return nil, err
 		}
-		m.Actions = append(m.Actions, &Action{ID: ra.ID, Description: ra.Description, Kind: ra.Kind, Table: ra.Table, Key: ra.Key,
+		m.Actions = append(m.Actions, &Action{ID: ra.ID, Description: ra.Description, Kind: ra.Kind, Connection: ra.Connection, Table: ra.Table, Key: ra.Key,
 			Upsert: ra.Upsert, Args: args, RateLimit: ra.RateLimit, Request: ra.Request})
 	}
 	m.Exports = []*Export{}
@@ -204,6 +215,36 @@ func Parse(src []byte) (*Manifest, error) {
 		m.Exports = append(m.Exports, e)
 	}
 	return m, nil
+}
+
+// decodeConnections accepts a list of {name, kind} mappings or bare names
+// (shorthand for kind snowflake, the only external kind).
+func decodeConnections(n *yaml.Node) ([]*Connection, error) {
+	out := []*Connection{}
+	if n == nil || n.Kind == 0 || (n.Kind == yaml.ScalarNode && (n.Tag == "!!null" || n.Value == "")) {
+		return out, nil
+	}
+	if n.Kind != yaml.SequenceNode {
+		return nil, &ParseError{fmt.Sprintf("connections: expected a list (line %d)", n.Line)}
+	}
+	for i, it := range n.Content {
+		c := &Connection{}
+		switch it.Kind {
+		case yaml.ScalarNode:
+			c.Name = it.Value
+		case yaml.MappingNode:
+			if err := it.Decode(c); err != nil {
+				return nil, &ParseError{fmt.Sprintf("connections[%d]: %v", i, err)}
+			}
+		default:
+			return nil, &ParseError{fmt.Sprintf("connections[%d]: expected a name or {name, kind} (line %d)", i, it.Line)}
+		}
+		if c.Kind == "" {
+			c.Kind = "snowflake"
+		}
+		out = append(out, c)
+	}
+	return out, nil
 }
 
 // FromJSON loads a stored, normalized manifest.

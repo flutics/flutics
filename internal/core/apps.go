@@ -283,6 +283,11 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 		imports = append(imports, resolved{ref, ex, e})
 	}
 
+	// External connections must be registered in the workspace.
+	if err := s.checkConnections(ctx, in.WorkspaceID, m); err != nil {
+		return res, err
+	}
+
 	// Version.
 	version := m.Version
 	var latest string
@@ -547,6 +552,9 @@ func typecheckQueries(ctx context.Context, tx pgx.Tx, schema string, c *manifest
 	}
 	sort.Strings(ids)
 	for _, id := range ids {
+		if c.Queries[id].Query.Connection != "" {
+			continue // runs on an external connection, not in Postgres
+		}
 		sp, err := tx.Begin(ctx)
 		if err != nil {
 			return err

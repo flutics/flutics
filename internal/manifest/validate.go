@@ -119,8 +119,19 @@ func Validate(m *Manifest) *Result {
 			r.err(fmt.Sprintf("owners[%d]", i), "must be group:<slug> or user:<email>")
 		}
 	}
-	if len(m.Connections) > 0 {
-		r.err("connections", "external connections (Snowflake and others) are not available yet; use Postgres tables")
+	conns := map[string]*Connection{}
+	for i, c := range m.Connections {
+		p := fmt.Sprintf("connections[%d]", i)
+		if !identRe.MatchString(c.Name) {
+			r.err(p+".name", "connection names must be lowercase identifiers")
+		}
+		if conns[c.Name] != nil {
+			r.err(p, "duplicate connection %q", c.Name)
+		}
+		if !contains(ConnectionKinds, c.Kind) {
+			r.err(p+".kind", "must be snowflake (Meadow Postgres is the default; omit connection on the query)")
+		}
+		conns[c.Name] = c
 	}
 
 	tables := map[string]*Table{}
@@ -229,8 +240,19 @@ func Validate(m *Manifest) *Result {
 			r.err(p, "duplicate query id")
 		}
 		qids[q.ID] = true
-		if q.Connection != "" {
-			r.err(p+".connection", "external connections are not available yet")
+		external := q.Connection != ""
+		if external && conns[q.Connection] == nil {
+			r.err(p+".connection", "connection %q is not declared in connections", q.Connection)
+		}
+		for _, f := range []struct{ name, val string }{{"role", q.Role}, {"warehouse", q.Warehouse}, {"database", q.Database}, {"schema", q.Schema}} {
+			if f.val == "" {
+				continue
+			}
+			if !external {
+				r.err(p+"."+f.name, "only valid on queries with a Snowflake connection")
+			} else if !ValidSnowflakeIdent(f.val) {
+				r.err(p+"."+f.name, "must be an unquoted Snowflake identifier")
+			}
 		}
 		if q.RateLimit == "" {
 			q.RateLimit = "120/min"
@@ -257,15 +279,21 @@ func Validate(m *Manifest) *Result {
 			r.err(p+".sql", "is required")
 			continue
 		}
-		rw, err := RewritePlaceholders(q.SQL, func(n string) string {
-			if a := args[n]; a != nil {
-				return argPGType(a.Type)
-			}
-			if t, ok := ReservedArgs[n]; ok {
-				return argPGType(t)
-			}
-			return ""
-		})
+		var rw Rewritten
+		var err error
+		if external {
+			rw, err = RewriteSnowflakePlaceholders(q.SQL)
+		} else {
+			rw, err = RewritePlaceholders(q.SQL, func(n string) string {
+				if a := args[n]; a != nil {
+					return argPGType(a.Type)
+				}
+				if t, ok := ReservedArgs[n]; ok {
+					return argPGType(t)
+				}
+				return ""
+			})
+		}
 		if err != nil {
 			r.err(p+".sql", "%v", err)
 			continue
@@ -288,7 +316,12 @@ func Validate(m *Manifest) *Result {
 				r.warn(p+".args."+a.Name, "declared but not used in sql")
 			}
 		}
-		if err := CheckSelect(rw.SQL, allowed); err != nil {
+		if external {
+			err = CheckSnowflakeSelect(q.SQL)
+		} else {
+			err = CheckSelect(rw.SQL, allowed)
+		}
+		if err != nil {
 			r.err(p+".sql", "%v", err)
 			continue
 		}
@@ -313,6 +346,13 @@ func Validate(m *Manifest) *Result {
 			r.warn(p+".rate_limit", "missing; defaulting to 60/min")
 		} else if _, _, err := ParseRate(a.RateLimit); err != nil {
 			r.err(p+".rate_limit", "%v", err)
+		}
+		if a.Connection != "" {
+			if conns[a.Connection] != nil {
+				r.err(p+".connection", "%s connections are read-only; actions can only change this app's tables", conns[a.Connection].Kind)
+			} else {
+				r.err(p+".connection", "connection %q is not declared in connections; actions can only change this app's tables", a.Connection)
+			}
 		}
 		validateAction(r, p, a, m, tables)
 	}

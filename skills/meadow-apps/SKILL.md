@@ -171,6 +171,47 @@ imports:
 - Workspace datasets (`kind: dataset`, managed by admins on the Data page or
   `POST /api/v1/workspaces/{ws}/datasets`) are imported the same way.
 
+## Snowflake queries
+
+Queries run on Meadow Postgres by default. To read from Snowflake, a workspace
+admin first registers a connection (Settings > Connections, e.g. `warehouse`);
+the app then declares it and names it on read-only queries:
+
+```yaml
+connections:
+  - name: warehouse              # same name as the registered connection
+    kind: snowflake
+
+queries:
+  - id: revenue_by_region
+    connection: warehouse
+    role: FINANCE_ANALYST        # optional; Snowflake checks the user holds it
+    warehouse: REPORTING_WH      # optional; else the connection's default
+    database: ANALYTICS          # optional
+    schema: FINANCE              # optional
+    sql: |
+      select region, sum(amount_usd) as amount
+      from bookings where booked_at >= :since group by region
+    args:
+      since: { type: date }
+    rate_limit: 30/min
+```
+
+- Queries run as the signed-in user's own Snowflake identity (OAuth, scope
+  `session:role-any`): the query picks the role, Snowflake enforces it. There is
+  no service account and no RLS on the Meadow side for these queries.
+- One `SELECT` or `WITH … SELECT` statement. No writes, DDL, `USE`/`SET`,
+  `CALL`, `IDENTIFIER()` or `SYSTEM$` functions (quote a column literally named
+  like a keyword: `"update"`). Arguments work exactly like Postgres queries;
+  `v:field` path syntax is not a placeholder.
+- `role`/`warehouse`/`database`/`schema` are unquoted identifiers and only valid
+  with `connection`. Actions cannot target a connection; write to Meadow tables.
+- Publishing fails if the connection is not registered in the workspace, no
+  warehouse can be resolved, or the warehouse is outside the connection's
+  allowlist. Meadow does not typecheck Snowflake SQL.
+- Execution is not available yet: calling these queries returns
+  `501 Snowflake execution not available yet`. Handle the error in the UI.
+
 ## Frontend
 
 ```tsx
