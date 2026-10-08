@@ -99,7 +99,7 @@ export function Catalog() {
         <input className="inp" placeholder="Search apps" value={q} onChange={(e) => setQ(e.target.value)} />
         <Seg
           value={seg}
-          onChange={setSeg}
+          onChange={(v) => setSeg(v as typeof seg)}
           options={[
             ['all', 'All'],
             ['pinned', 'Pinned'],

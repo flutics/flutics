@@ -254,7 +254,7 @@ export function Data() {
         <span>Grants</span>
         <Seg
           value={seg}
-          onChange={setSeg}
+          onChange={(v) => setSeg(v as typeof seg)}
           options={[
             ['all', 'All'],
             ['pending', pending ? `Pending · ${pending}` : 'Pending'],

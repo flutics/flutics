@@ -97,7 +97,7 @@ export function Home() {
           <dl className="kv">
             <dt>Apps</dt>
             <dd>
-              {apps.filter((a) => a.kind === 'app').length} apps · {apps.filter((a) => a.kind === 'dataset').length} datasets
+              {plural(apps.filter((a) => a.kind === 'app').length, 'app')} · {plural(apps.filter((a) => a.kind === 'dataset').length, 'dataset')}
             </dd>
             <dt>Members</dt>
             <dd>
@@ -117,3 +117,5 @@ export function Home() {
     </div>
   );
 }
+
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
