@@ -287,13 +287,22 @@ func jsonValue(v any, oid uint32) any {
 	return v
 }
 
+var rlsTable = regexp.MustCompile(`for table "([^"]+)"`)
+
 func mapPgErr(err error) error {
 	var pe *pgconn.PgError
 	if errors.As(err, &pe) {
 		switch pe.Code {
 		case "42501":
 			if strings.Contains(pe.Message, "row-level security") {
-				return errf(403, "not permitted by row-level security on %s", pe.TableName)
+				table := pe.TableName
+				if m := rlsTable.FindStringSubmatch(pe.Message); table == "" && m != nil {
+					table = m[1] // Postgres names the table only in the message
+				}
+				if table == "" {
+					return errf(403, "not permitted by row-level security")
+				}
+				return errf(403, "not permitted by row-level security on %s", table)
 			}
 			return errf(403, "permission denied: %s", pe.Message)
 		case "23505":
