@@ -241,3 +241,15 @@ func TestEffectivePermissions(t *testing.T) {
 		t.Fatal("suspended users have no permissions")
 	}
 }
+
+func TestPublishTypechecksQueries(t *testing.T) {
+	f := setup(t)
+	bad := strings.Replace(notesApp, "select id from notes where owner_id = :user_id", "select id from notes where no_such_column = :user_id", 1)
+	_, err := f.publish(t, f.wsA, f.owner, bad)
+	if status(err) != 422 || !strings.Contains(err.Error(), "no_such_column") {
+		t.Fatalf("publish with a broken query must 422, got %v", err)
+	}
+	if _, err := f.s.appBySlug(ctx, "notes"); err == nil {
+		t.Fatal("failed publish must not create the app")
+	}
+}

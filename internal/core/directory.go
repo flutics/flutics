@@ -21,8 +21,8 @@ type User struct {
 	CreatedAt    time.Time  `json:"created_at"`
 	LastActiveAt *time.Time `json:"last_active_at,omitempty"`
 	PasswordHash *string    `json:"-"`
-	Groups       []Ref      `json:"groups,omitempty"`
-	Roles        []Ref      `json:"roles,omitempty"`
+	Groups       []Ref      `json:"groups"`
+	Roles        []Ref      `json:"roles"`
 }
 
 type Ref struct {
@@ -39,7 +39,7 @@ type Workspace struct {
 	Members int      `json:"members"`
 	Groups  int      `json:"groups"`
 	Apps    int      `json:"apps"`
-	Perms   []string `json:"permissions,omitempty"`
+	Perms   []string `json:"permissions"`
 }
 
 type Group struct {

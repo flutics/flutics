@@ -24,8 +24,11 @@ export function AppView({ app, active }: { app: any; active: boolean }) {
   const themeRef = useRef(theme);
   themeRef.current = theme;
 
+  const ready = useRef(false);
   const send = useCallback(
-    (msg: any) => frame.current?.contentWindow?.postMessage(msg, contentOrigin),
+    (msg: any) => {
+      if (ready.current) frame.current?.contentWindow?.postMessage(msg, contentOrigin);
+    },
     [contentOrigin],
   );
   const fetchToken = useCallback(async () => {
@@ -42,6 +45,7 @@ export function AppView({ app, active }: { app: any; active: boolean }) {
       try {
         switch (m.type) {
           case 'meadow:ready': {
+            ready.current = true;
             const t = await fetchToken();
             send({
               type: 'meadow:init', token: t.token, expires_at: t.expires_at, theme: themeRef.current,
@@ -114,6 +118,7 @@ export function AppView({ app, active }: { app: any; active: boolean }) {
             className="btn sm gh"
             title="Reload"
             onClick={() => {
+              ready.current = false;
               setStatus('loading');
               setNonce((n) => n + 1);
             }}

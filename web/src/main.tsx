@@ -86,7 +86,7 @@ function Root() {
 function DefaultWorkspace({ me }: { me: Me }) {
   const nav = useNavigate();
   useEffect(() => {
-    const def = me.workspaces.find((w) => w.id === me.prefs?.default_workspace) || me.workspaces[0];
+    const def = me.workspaces.find((w) => w.slug === me.prefs?.default_workspace) || me.workspaces[0];
     if (def) nav(`/w/${def.slug}/home`, { replace: true });
   }, [me, nav]);
   if (!me.workspaces.length)

@@ -95,7 +95,7 @@ export function Roles() {
               <tr key={p}>
                 <td className="mono">{p}</td>
                 {roles.map((r) => {
-                  const has = r.permissions.includes(p);
+                  const has = (r.permissions || []).includes(p);
                   return (
                     <td key={r.id}>
                       {r.name === 'Builder' && r.builtin && p === 'apps:delete' ? (

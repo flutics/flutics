@@ -122,6 +122,7 @@ func Run(ctx context.Context, s *core.Service, examplesDir, password string) err
 	if err := seedRows(ctx, s, ids); err != nil {
 		return err
 	}
+	s.PutPrefs(ctx, ids["admin"], "light", &sales.ID)
 	s.PutTabs(ctx, ids["admin"], sales.ID, []string{"sales-crm", "revenue-report", "ops-tickets"})
 	s.PutSidebar(ctx, ids["admin"], sales.ID, []core.SidebarItem{{Type: "page", Ref: "home"}, {Type: "page", Ref: "catalog"}, {Type: "page", Ref: "connections"},
 		{Type: "app", Ref: "sales-crm"}, {Type: "app", Ref: "revenue-report"}})

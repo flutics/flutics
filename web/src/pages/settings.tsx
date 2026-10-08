@@ -67,8 +67,8 @@ function Profile() {
         </div>
         <Select
           style={{ width: 240 }}
-          value={defWs || me.workspaces[0]?.id}
-          options={me.workspaces.map((w) => ({ value: w.id, label: w.name }))}
+          value={defWs || me.workspaces[0]?.slug}
+          options={me.workspaces.map((w) => ({ value: w.slug, label: w.name }))}
           onChange={async (v) => {
             setDefWs(v);
             await put('/me/prefs', { theme: me.prefs.theme, default_workspace: v });

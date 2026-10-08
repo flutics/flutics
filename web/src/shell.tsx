@@ -189,6 +189,12 @@ export function Shell({ me: initialMe, onTheme }: { me: Me; onTheme: (t: 'light'
     return () => window.removeEventListener('keydown', fn);
   }, []);
 
+  // Frames mount on first activation and then stay alive while the tab is open.
+  const [visited, setVisited] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    if (activeApp && !visited.has(activeApp)) setVisited(new Set(visited).add(activeApp));
+  }, [activeApp, visited]);
+
   if (!ws || !loaded) return <div className="mk" data-theme={theme} />;
 
   const ctx: ShellCtx = {
@@ -208,7 +214,7 @@ export function Shell({ me: initialMe, onTheme }: { me: Me; onTheme: (t: 'light'
               <div className="view" style={{ display: activeApp ? 'none' : undefined }}>
                 <Outlet />
               </div>
-              {tabApps.map((a: any) => (
+              {tabApps.filter((a: any) => visited.has(a.slug) || activeApp === a.slug).map((a: any) => (
                 <div key={a.slug} style={{ display: activeApp === a.slug ? 'block' : 'none', height: '100%' }}>
                   <AppView app={a} active={activeApp === a.slug} />
                 </div>
@@ -424,7 +430,6 @@ function Sidebar() {
                             setDrag(null);
                             setOver(null);
                           },
-                          className: undefined,
                           style: { boxShadow: over === i && drag != null && drag !== i ? 'inset 0 2px 0 var(--ac)' : undefined, opacity: drag === i ? 0.4 : 1 },
                         }
                       : {}
