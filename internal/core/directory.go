@@ -1,0 +1,684 @@
+package core
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/allanbr/meadow/internal/auth"
+	"github.com/allanbr/meadow/internal/rbac"
+	"github.com/jackc/pgx/v5"
+)
+
+type User struct {
+	ID           string     `json:"id"`
+	OrgID        string     `json:"-"`
+	Email        string     `json:"email"`
+	Name         string     `json:"name"`
+	Status       string     `json:"status"`
+	Source       string     `json:"source"`
+	ExternalID   *string    `json:"external_id,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
+	LastActiveAt *time.Time `json:"last_active_at,omitempty"`
+	PasswordHash *string    `json:"-"`
+	Groups       []Ref      `json:"groups,omitempty"`
+	Roles        []Ref      `json:"roles,omitempty"`
+}
+
+type Ref struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type Workspace struct {
+	ID      string   `json:"id"`
+	OrgID   string   `json:"-"`
+	OrgName string   `json:"org"`
+	Slug    string   `json:"slug"`
+	Name    string   `json:"name"`
+	Members int      `json:"members"`
+	Groups  int      `json:"groups"`
+	Apps    int      `json:"apps"`
+	Perms   []string `json:"permissions,omitempty"`
+}
+
+type Group struct {
+	ID          string     `json:"id"`
+	WorkspaceID string     `json:"workspace_id"`
+	Name        string     `json:"name"`
+	Slug        string     `json:"slug"`
+	Description string     `json:"description"`
+	Source      string     `json:"source"`
+	ExternalID  *string    `json:"external_id,omitempty"`
+	SyncedAt    *time.Time `json:"synced_at,omitempty"`
+	Members     []Ref      `json:"members"`
+	Roles       []Ref      `json:"roles"`
+}
+
+type Role struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Builtin     bool     `json:"builtin"`
+	Permissions []string `json:"permissions"`
+	Groups      int      `json:"groups"`
+	Users       int      `json:"users"`
+}
+
+// Identity is the caller identity passed into app runtime sessions.
+type Identity struct {
+	UserID string
+	Email  string
+	Name   string
+	Groups []string // lowercase group names and slugs in the workspace
+}
+
+const userCols = `id, org_id, email, name, status, source, external_id, created_at, last_active_at, password_hash`
+
+func scanUser(row pgx.Row) (*User, error) {
+	u := &User{}
+	err := row.Scan(&u.ID, &u.OrgID, &u.Email, &u.Name, &u.Status, &u.Source, &u.ExternalID, &u.CreatedAt, &u.LastActiveAt, &u.PasswordHash)
+	if noRows(err) {
+		return nil, ErrNotFound
+	}
+	return u, err
+}
+
+func (s *Service) GetUser(ctx context.Context, id string) (*User, error) {
+	return scanUser(s.DB.QueryRow(ctx, `select `+userCols+` from meadow.users where id = $1`, id))
+}
+
+func (s *Service) FindUserByEmail(ctx context.Context, email string) (*User, error) {
+	return scanUser(s.DB.QueryRow(ctx, `select `+userCols+` from meadow.users where lower(email) = lower($1)`, strings.TrimSpace(email)))
+}
+
+// CreateUser inserts a user. Password may be empty (SSO/SCIM users).
+func (s *Service) CreateUser(ctx context.Context, orgID, email, name, password, source string, externalID *string) (*User, error) {
+	email = strings.TrimSpace(strings.ToLower(email))
+	if !strings.Contains(email, "@") || len(email) > 254 {
+		return nil, errf(400, "a valid email is required")
+	}
+	var hash *string
+	if password != "" {
+		h, err := auth.HashPassword(password)
+		if err != nil {
+			return nil, errf(400, "%v", err)
+		}
+		hash = &h
+	}
+	if name == "" {
+		name = strings.Split(email, "@")[0]
+	}
+	u, err := scanUser(s.DB.QueryRow(ctx, `insert into meadow.users(org_id, email, name, password_hash, source, external_id)
+		values ($1,$2,$3,$4,$5,$6) returning `+userCols, orgID, email, name, hash, source, externalID))
+	if isUnique(err) {
+		return nil, errf(409, "a user with this email already exists")
+	}
+	return u, err
+}
+
+func (s *Service) SetPassword(ctx context.Context, userID, password string) error {
+	h, err := auth.HashPassword(password)
+	if err != nil {
+		return errf(400, "%v", err)
+	}
+	_, err = s.DB.Exec(ctx, `update meadow.users set password_hash = $2 where id = $1`, userID, h)
+	return err
+}
+
+// SetUserStatus suspends or reactivates a user. Suspension revokes sessions and tokens immediately.
+func (s *Service) SetUserStatus(ctx context.Context, userID, status string) error {
+	if status != "active" && status != "suspended" {
+		return errf(400, "status must be active or suspended")
+	}
+	if _, err := s.DB.Exec(ctx, `update meadow.users set status = $2 where id = $1`, userID, status); err != nil {
+		return err
+	}
+	if status == "suspended" {
+		s.DB.Exec(ctx, `delete from meadow.sessions where user_id = $1`, userID)
+		s.DB.Exec(ctx, `update meadow.api_tokens set revoked_at = now() where user_id = $1 and revoked_at is null`, userID)
+	}
+	return nil
+}
+
+func (s *Service) AddMember(ctx context.Context, wsID, userID, source string) error {
+	_, err := s.DB.Exec(ctx, `insert into meadow.workspace_members(workspace_id, user_id, source) values ($1,$2,$3) on conflict do nothing`, wsID, userID, source)
+	return err
+}
+
+func (s *Service) IsMember(ctx context.Context, wsID, userID string) bool {
+	var ok bool
+	s.DB.QueryRow(ctx, `select exists(select 1 from meadow.workspace_members where workspace_id=$1 and user_id=$2)`, wsID, userID).Scan(&ok)
+	return ok
+}
+
+// RemoveMember removes a user from a workspace, its groups and direct role bindings.
+func (s *Service) RemoveMember(ctx context.Context, wsID, userID string) error {
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	tx.Exec(ctx, `delete from meadow.group_members where user_id = $2 and group_id in (select id from meadow.groups where workspace_id = $1)`, wsID, userID)
+	tx.Exec(ctx, `delete from meadow.role_bindings where workspace_id = $1 and subject_type = 'user' and subject_id = $2`, wsID, userID)
+	tag, err := tx.Exec(ctx, `delete from meadow.workspace_members where workspace_id = $1 and user_id = $2`, wsID, userID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return tx.Commit(ctx)
+}
+
+// ListMembers lists workspace members with their groups and direct roles.
+func (s *Service) ListMembers(ctx context.Context, wsID string) ([]*User, error) {
+	rows, err := s.DB.Query(ctx, `select `+prefixCols("u.", userCols)+` from meadow.users u
+		join meadow.workspace_members m on m.user_id = u.id where m.workspace_id = $1 order by u.name`, wsID)
+	if err != nil {
+		return nil, err
+	}
+	users := []*User{}
+	byID := map[string]*User{}
+	for rows.Next() {
+		u, err := scanUser(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		u.Groups, u.Roles = []Ref{}, []Ref{}
+		users = append(users, u)
+		byID[u.ID] = u
+	}
+	rows.Close()
+	grows, err := s.DB.Query(ctx, `select gm.user_id, g.id, g.name from meadow.group_members gm join meadow.groups g on g.id = gm.group_id
+		where g.workspace_id = $1 order by g.name`, wsID)
+	if err != nil {
+		return nil, err
+	}
+	for grows.Next() {
+		var uid string
+		var r Ref
+		grows.Scan(&uid, &r.ID, &r.Name)
+		if u := byID[uid]; u != nil {
+			u.Groups = append(u.Groups, r)
+		}
+	}
+	grows.Close()
+	rrows, err := s.DB.Query(ctx, `select rb.subject_id, r.id, r.name from meadow.role_bindings rb join meadow.roles r on r.id = rb.role_id
+		where rb.workspace_id = $1 and rb.subject_type = 'user' order by r.position`, wsID)
+	if err != nil {
+		return nil, err
+	}
+	for rrows.Next() {
+		var uid string
+		var r Ref
+		rrows.Scan(&uid, &r.ID, &r.Name)
+		if u := byID[uid]; u != nil {
+			u.Roles = append(u.Roles, r)
+		}
+	}
+	rrows.Close()
+	return users, nil
+}
+
+func prefixCols(p, cols string) string {
+	parts := strings.Split(cols, ",")
+	for i, c := range parts {
+		parts[i] = p + strings.TrimSpace(c)
+	}
+	return strings.Join(parts, ", ")
+}
+
+// ---- workspaces ----
+
+func (s *Service) scanWorkspace(row pgx.Row) (*Workspace, error) {
+	w := &Workspace{}
+	err := row.Scan(&w.ID, &w.OrgID, &w.OrgName, &w.Slug, &w.Name, &w.Members, &w.Groups, &w.Apps)
+	if noRows(err) {
+		return nil, ErrNotFound
+	}
+	return w, err
+}
+
+const wsSelect = `select w.id, w.org_id, o.name, w.slug, w.name,
+	(select count(*) from meadow.workspace_members m where m.workspace_id = w.id)::int,
+	(select count(*) from meadow.groups g where g.workspace_id = w.id)::int,
+	(select count(*) from meadow.apps a where a.workspace_id = w.id and a.current_version_id is not null)::int
+	from meadow.workspaces w join meadow.orgs o on o.id = w.org_id`
+
+// GetWorkspace looks up a workspace by slug or id.
+func (s *Service) GetWorkspace(ctx context.Context, slugOrID string) (*Workspace, error) {
+	if uuidLike(slugOrID) {
+		return s.scanWorkspace(s.DB.QueryRow(ctx, wsSelect+` where w.id = $1`, slugOrID))
+	}
+	return s.scanWorkspace(s.DB.QueryRow(ctx, wsSelect+` where w.slug = $1`, slugOrID))
+}
+
+func uuidLike(s string) bool { return len(s) == 36 && strings.Count(s, "-") == 4 }
+
+// ListUserWorkspaces returns workspaces the user is a member of, with effective permissions.
+func (s *Service) ListUserWorkspaces(ctx context.Context, userID string) ([]*Workspace, error) {
+	rows, err := s.DB.Query(ctx, wsSelect+` where w.id in (select workspace_id from meadow.workspace_members where user_id = $1) order by w.name`, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := []*Workspace{}
+	for rows.Next() {
+		w, err := s.scanWorkspace(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out = append(out, w)
+	}
+	rows.Close()
+	for _, w := range out {
+		p, err := rbac.Effective(ctx, s.DB, userID, w.ID)
+		if err != nil {
+			return nil, err
+		}
+		w.Perms = p.List()
+	}
+	return out, nil
+}
+
+// CanCreateWorkspace: workspaces:create is evaluated at org level (any workspace grants it).
+func (s *Service) CanCreateWorkspace(ctx context.Context, userID string) bool {
+	ws, err := s.ListUserWorkspaces(ctx, userID)
+	if err != nil {
+		return false
+	}
+	for _, w := range ws {
+		for _, p := range w.Perms {
+			if p == rbac.WorkspacesCreate {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// CreateWorkspace creates a workspace and makes the creator its Owner.
+func (s *Service) CreateWorkspace(ctx context.Context, orgID, name, slug, creatorID string) (*Workspace, error) {
+	if slug == "" {
+		slug = Slugify(name)
+	}
+	if strings.TrimSpace(name) == "" || !wsSlugRe.MatchString(slug) {
+		return nil, errf(400, "name and a valid slug are required")
+	}
+	var id string
+	err := s.DB.QueryRow(ctx, `insert into meadow.workspaces(org_id, slug, name, created_by) values ($1,$2,$3,$4) returning id`, orgID, slug, name, nullable(creatorID)).Scan(&id)
+	if isUnique(err) {
+		return nil, errf(409, "a workspace with this slug already exists")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if creatorID != "" {
+		if err := s.AddMember(ctx, id, creatorID, "local"); err != nil {
+			return nil, err
+		}
+		if err := s.BindRole(ctx, id, s.BuiltinRoleID(ctx, "Owner"), "user", creatorID); err != nil {
+			return nil, err
+		}
+	}
+	return s.GetWorkspace(ctx, id)
+}
+
+func nullable(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+func (s *Service) RenameWorkspace(ctx context.Context, wsID, name string) error {
+	if strings.TrimSpace(name) == "" {
+		return errf(400, "name is required")
+	}
+	_, err := s.DB.Exec(ctx, `update meadow.workspaces set name = $2 where id = $1`, wsID, strings.TrimSpace(name))
+	return err
+}
+
+// DeleteWorkspace drops the workspace, its apps' schemas and roles.
+func (s *Service) DeleteWorkspace(ctx context.Context, wsID string) error {
+	rows, err := s.DB.Query(ctx, `select id from meadow.apps where workspace_id = $1`, wsID)
+	if err != nil {
+		return err
+	}
+	ids := []string{}
+	for rows.Next() {
+		var id string
+		rows.Scan(&id)
+		ids = append(ids, id)
+	}
+	rows.Close()
+	for _, id := range ids {
+		if err := s.DeleteApp(ctx, id); err != nil {
+			return err
+		}
+	}
+	_, err = s.DB.Exec(ctx, `delete from meadow.workspaces where id = $1`, wsID)
+	return err
+}
+
+// ---- roles ----
+
+func (s *Service) BuiltinRoleID(ctx context.Context, name string) string {
+	var id string
+	s.DB.QueryRow(ctx, `select id from meadow.roles where workspace_id is null and lower(name) = lower($1)`, name).Scan(&id)
+	return id
+}
+
+func (s *Service) BindRole(ctx context.Context, wsID, roleID, subjectType, subjectID string) error {
+	_, err := s.DB.Exec(ctx, `insert into meadow.role_bindings(workspace_id, role_id, subject_type, subject_id) values ($1,$2,$3,$4) on conflict do nothing`,
+		wsID, roleID, subjectType, subjectID)
+	return err
+}
+
+// ListRoles returns built-in roles plus the workspace's custom roles.
+func (s *Service) ListRoles(ctx context.Context, wsID string) ([]*Role, error) {
+	rows, err := s.DB.Query(ctx, `select r.id, r.name, r.description, r.builtin,
+		coalesce((select array_agg(permission order by permission) from meadow.role_permissions rp where rp.role_id = r.id), '{}'),
+		(select count(*) from meadow.role_bindings b where b.role_id = r.id and b.workspace_id = $1 and b.subject_type='group')::int,
+		(select count(*) from meadow.role_bindings b where b.role_id = r.id and b.workspace_id = $1 and b.subject_type='user')::int
+		from meadow.roles r where r.workspace_id is null or r.workspace_id = $1 order by r.builtin desc, r.position, r.name`, wsID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []*Role{}
+	for rows.Next() {
+		r := &Role{}
+		if err := rows.Scan(&r.ID, &r.Name, &r.Description, &r.Builtin, &r.Permissions, &r.Groups, &r.Users); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func validPerms(perms []string) error {
+	for _, p := range perms {
+		if !rbac.Valid(p) {
+			return errf(400, "unknown permission %q", p)
+		}
+	}
+	return nil
+}
+
+func (s *Service) CreateRole(ctx context.Context, wsID, name, desc string, perms []string) (string, error) {
+	if strings.TrimSpace(name) == "" {
+		return "", errf(400, "name is required")
+	}
+	if err := validPerms(perms); err != nil {
+		return "", err
+	}
+	var id string
+	err := s.DB.QueryRow(ctx, `insert into meadow.roles(workspace_id, name, description) values ($1,$2,$3) returning id`, wsID, strings.TrimSpace(name), desc).Scan(&id)
+	if isUnique(err) {
+		return "", errf(409, "a role with this name already exists")
+	}
+	if err != nil {
+		return "", err
+	}
+	return id, s.setRolePerms(ctx, id, perms)
+}
+
+func (s *Service) roleInWorkspace(ctx context.Context, wsID, roleID string) (builtin bool, err error) {
+	var ws *string
+	err = s.DB.QueryRow(ctx, `select workspace_id, builtin from meadow.roles where id = $1`, roleID).Scan(&ws, &builtin)
+	if noRows(err) || (ws != nil && *ws != wsID) {
+		return false, ErrNotFound
+	}
+	return builtin, err
+}
+
+func (s *Service) UpdateRole(ctx context.Context, wsID, roleID string, name, desc *string, perms []string) error {
+	builtin, err := s.roleInWorkspace(ctx, wsID, roleID)
+	if err != nil {
+		return err
+	}
+	if builtin {
+		return errf(400, "built-in roles cannot be changed; create a custom role instead")
+	}
+	if name != nil {
+		if _, err := s.DB.Exec(ctx, `update meadow.roles set name = $2 where id = $1`, roleID, strings.TrimSpace(*name)); err != nil {
+			if isUnique(err) {
+				return errf(409, "a role with this name already exists")
+			}
+			return err
+		}
+	}
+	if desc != nil {
+		s.DB.Exec(ctx, `update meadow.roles set description = $2 where id = $1`, roleID, *desc)
+	}
+	if perms != nil {
+		if err := validPerms(perms); err != nil {
+			return err
+		}
+		return s.setRolePerms(ctx, roleID, perms)
+	}
+	return nil
+}
+
+func (s *Service) setRolePerms(ctx context.Context, roleID string, perms []string) error {
+	if _, err := s.DB.Exec(ctx, `delete from meadow.role_permissions where role_id = $1`, roleID); err != nil {
+		return err
+	}
+	for _, p := range perms {
+		if _, err := s.DB.Exec(ctx, `insert into meadow.role_permissions(role_id, permission) values ($1,$2) on conflict do nothing`, roleID, p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Service) DeleteRole(ctx context.Context, wsID, roleID string) error {
+	builtin, err := s.roleInWorkspace(ctx, wsID, roleID)
+	if err != nil {
+		return err
+	}
+	if builtin {
+		return errf(400, "built-in roles cannot be deleted")
+	}
+	_, err = s.DB.Exec(ctx, `delete from meadow.roles where id = $1`, roleID)
+	return err
+}
+
+// SetSubjectRoles replaces the roles bound to a user or group in a workspace.
+func (s *Service) SetSubjectRoles(ctx context.Context, wsID, subjectType, subjectID string, roleIDs []string) error {
+	for _, r := range roleIDs {
+		if _, err := s.roleInWorkspace(ctx, wsID, r); err != nil {
+			return errf(400, "unknown role %s", r)
+		}
+	}
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `delete from meadow.role_bindings where workspace_id = $1 and subject_type = $2 and subject_id = $3`, wsID, subjectType, subjectID); err != nil {
+		return err
+	}
+	for _, r := range roleIDs {
+		if _, err := tx.Exec(ctx, `insert into meadow.role_bindings(workspace_id, role_id, subject_type, subject_id) values ($1,$2,$3,$4) on conflict do nothing`, wsID, r, subjectType, subjectID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+// ---- groups ----
+
+// ListGroups returns the workspace's groups with members and roles.
+func (s *Service) ListGroups(ctx context.Context, wsID string) ([]*Group, error) {
+	rows, err := s.DB.Query(ctx, `select id, workspace_id, name, slug, description, source, external_id, synced_at from meadow.groups where workspace_id = $1 order by name`, wsID)
+	if err != nil {
+		return nil, err
+	}
+	out := []*Group{}
+	byID := map[string]*Group{}
+	for rows.Next() {
+		g := &Group{Members: []Ref{}, Roles: []Ref{}}
+		if err := rows.Scan(&g.ID, &g.WorkspaceID, &g.Name, &g.Slug, &g.Description, &g.Source, &g.ExternalID, &g.SyncedAt); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out = append(out, g)
+		byID[g.ID] = g
+	}
+	rows.Close()
+	mrows, err := s.DB.Query(ctx, `select gm.group_id, u.id, u.name from meadow.group_members gm join meadow.users u on u.id = gm.user_id
+		join meadow.groups g on g.id = gm.group_id where g.workspace_id = $1 order by u.name`, wsID)
+	if err != nil {
+		return nil, err
+	}
+	for mrows.Next() {
+		var gid string
+		var r Ref
+		mrows.Scan(&gid, &r.ID, &r.Name)
+		if g := byID[gid]; g != nil {
+			g.Members = append(g.Members, r)
+		}
+	}
+	mrows.Close()
+	rrows, err := s.DB.Query(ctx, `select rb.subject_id, r.id, r.name from meadow.role_bindings rb join meadow.roles r on r.id = rb.role_id
+		where rb.workspace_id = $1 and rb.subject_type = 'group' order by r.position, r.name`, wsID)
+	if err != nil {
+		return nil, err
+	}
+	for rrows.Next() {
+		var gid string
+		var r Ref
+		rrows.Scan(&gid, &r.ID, &r.Name)
+		if g := byID[gid]; g != nil {
+			g.Roles = append(g.Roles, r)
+		}
+	}
+	rrows.Close()
+	return out, nil
+}
+
+func (s *Service) GetGroup(ctx context.Context, wsID, groupID string) (*Group, error) {
+	gs, err := s.ListGroups(ctx, wsID)
+	if err != nil {
+		return nil, err
+	}
+	for _, g := range gs {
+		if g.ID == groupID {
+			return g, nil
+		}
+	}
+	return nil, ErrNotFound
+}
+
+func (s *Service) CreateGroup(ctx context.Context, wsID, name, desc, source string, externalID *string) (*Group, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil, errf(400, "name is required")
+	}
+	var id string
+	err := s.DB.QueryRow(ctx, `insert into meadow.groups(workspace_id, name, slug, description, source, external_id, synced_at)
+		values ($1,$2,$3,$4,$5,$6, case when $5 = 'scim' then now() end) returning id`, wsID, name, Slugify(name), desc, source, externalID).Scan(&id)
+	if isUnique(err) {
+		return nil, errf(409, "a group with this name already exists")
+	}
+	if err != nil {
+		return nil, err
+	}
+	return s.GetGroup(ctx, wsID, id)
+}
+
+func (s *Service) UpdateGroup(ctx context.Context, wsID, groupID string, name, desc *string) error {
+	if name != nil {
+		n := strings.TrimSpace(*name)
+		if n == "" {
+			return errf(400, "name is required")
+		}
+		if _, err := s.DB.Exec(ctx, `update meadow.groups set name = $3, slug = $4 where id = $1 and workspace_id = $2`, groupID, wsID, n, Slugify(n)); err != nil {
+			if isUnique(err) {
+				return errf(409, "a group with this name already exists")
+			}
+			return err
+		}
+	}
+	if desc != nil {
+		s.DB.Exec(ctx, `update meadow.groups set description = $3 where id = $1 and workspace_id = $2`, groupID, wsID, *desc)
+	}
+	return nil
+}
+
+func (s *Service) DeleteGroup(ctx context.Context, wsID, groupID string) error {
+	tag, err := s.DB.Exec(ctx, `delete from meadow.groups where id = $1 and workspace_id = $2`, groupID, wsID)
+	if err == nil && tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	s.DB.Exec(ctx, `delete from meadow.role_bindings where subject_type='group' and subject_id = $1`, groupID)
+	return err
+}
+
+// SetGroupMembers replaces a group's members; new members join the workspace.
+func (s *Service) SetGroupMembers(ctx context.Context, wsID, groupID string, userIDs []string) error {
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `delete from meadow.group_members where group_id = $1`, groupID); err != nil {
+		return err
+	}
+	for _, u := range userIDs {
+		if _, err := tx.Exec(ctx, `insert into meadow.workspace_members(workspace_id, user_id) values ($1,$2) on conflict do nothing`, wsID, u); err != nil {
+			return errf(400, "unknown user %s", u)
+		}
+		if _, err := tx.Exec(ctx, `insert into meadow.group_members(group_id, user_id) values ($1,$2) on conflict do nothing`, groupID, u); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *Service) AddGroupMember(ctx context.Context, wsID, groupID, userID string) error {
+	if err := s.AddMember(ctx, wsID, userID, "local"); err != nil {
+		return err
+	}
+	_, err := s.DB.Exec(ctx, `insert into meadow.group_members(group_id, user_id) values ($1,$2) on conflict do nothing`, groupID, userID)
+	return err
+}
+
+func (s *Service) RemoveGroupMember(ctx context.Context, groupID, userID string) error {
+	_, err := s.DB.Exec(ctx, `delete from meadow.group_members where group_id = $1 and user_id = $2`, groupID, userID)
+	return err
+}
+
+// LoadIdentity builds the runtime identity (groups by lowercase name and slug).
+func (s *Service) LoadIdentity(ctx context.Context, userID, wsID string) (*Identity, error) {
+	u, err := s.GetUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	id := &Identity{UserID: u.ID, Email: u.Email, Name: u.Name, Groups: []string{}}
+	rows, err := s.DB.Query(ctx, `select g.name, g.slug from meadow.group_members gm join meadow.groups g on g.id = gm.group_id where gm.user_id = $1 and g.workspace_id = $2`, userID, wsID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var n, sl string
+		rows.Scan(&n, &sl)
+		id.Groups = append(id.Groups, strings.ToLower(n), sl)
+	}
+	return id, nil
+}
+
+// DefaultOrgID returns the deployment's organization.
+func (s *Service) DefaultOrgID(ctx context.Context) (string, error) {
+	var id string
+	err := s.DB.QueryRow(ctx, `select id from meadow.orgs order by created_at limit 1`).Scan(&id)
+	if noRows(err) {
+		err = s.DB.QueryRow(ctx, `insert into meadow.orgs(slug, name) values ('default', 'Default') returning id`).Scan(&id)
+	}
+	return id, err
+}

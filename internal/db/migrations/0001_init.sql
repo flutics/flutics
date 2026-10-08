@@ -213,17 +213,15 @@ create table meadow.data_grants (
   exporter_app_id uuid not null references meadow.apps(id) on delete cascade,
   export_name text not null,
   target_type text not null check (target_type in ('app','workspace')),
-  target_app_id uuid references meadow.apps(id) on delete cascade,
-  target_workspace_id uuid references meadow.workspaces(id) on delete cascade,
+  target_slug text not null,
   status text not null default 'pending' check (status in ('pending','approved','revoked')),
   source text not null default 'request' check (source in ('manifest','request','admin')),
   requested_by uuid,
   requested_at timestamptz not null default now(),
   decided_by uuid,
   decided_at timestamptz,
-  check ((target_type = 'app' and target_app_id is not null) or (target_type = 'workspace' and target_workspace_id is not null))
+  unique (exporter_app_id, export_name, target_type, target_slug)
 );
-create unique index data_grants_uq on meadow.data_grants (exporter_app_id, export_name, target_type, coalesce(target_app_id, target_workspace_id));
 
 create table meadow.deploys (
   id uuid primary key default gen_random_uuid(),

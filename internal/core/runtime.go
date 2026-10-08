@@ -1,0 +1,653 @@
+package core
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/allanbr/meadow/internal/manifest"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+type appRuntime struct {
+	AppID, WorkspaceID, WorkspaceSlug, Slug, Name, Schema, Role, VersionID, Version string
+	M              *manifest.Manifest
+	C              *manifest.Compiled
+	ImportSchemas  []string
+}
+
+// Result of a query or action.
+type Result struct {
+	Columns   []string         `json:"columns"`
+	Rows      []map[string]any `json:"rows"`
+	RowCount  int              `json:"row_count"`
+	Truncated bool             `json:"truncated,omitempty"`
+	Ms        float64          `json:"ms"`
+	Status    int              `json:"status,omitempty"`
+}
+
+// AppRef is minimal app identity used by HTTP handlers.
+type AppRef struct {
+	ID, WorkspaceID, Slug, Name, Kind, Version, Toolchain, BundleKey string
+	CreatedBy                                                        *string
+}
+
+// FindApp resolves an app by id or slug (current version).
+func (s *Service) FindApp(ctx context.Context, idOrSlug string) (*AppRef, error) {
+	col := "a.slug"
+	if uuidLike(idOrSlug) {
+		col = "a.id::text"
+	}
+	r := &AppRef{}
+	var bk *string
+	err := s.DB.QueryRow(ctx, `select a.id, a.workspace_id, a.slug, a.name, a.kind, v.version, v.toolchain, v.bundle_key, a.created_by
+		from meadow.apps a join meadow.app_versions v on v.id = a.current_version_id where `+col+` = $1`, idOrSlug).
+		Scan(&r.ID, &r.WorkspaceID, &r.Slug, &r.Name, &r.Kind, &r.Version, &r.Toolchain, &bk, &r.CreatedBy)
+	if noRows(err) {
+		return nil, ErrNotFound
+	}
+	if bk != nil {
+		r.BundleKey = *bk
+	}
+	return r, err
+}
+
+func (s *Service) runtimeFor(ctx context.Context, appID string) (*appRuntime, error) {
+	rt := &appRuntime{}
+	var mj []byte
+	err := s.DB.QueryRow(ctx, `select a.id, a.workspace_id, w.slug, a.slug, a.name, a.schema_name, v.id, v.version, v.manifest from meadow.apps a
+		join meadow.workspaces w on w.id = a.workspace_id
+		join meadow.app_versions v on v.id = a.current_version_id where a.id = $1`, appID).
+		Scan(&rt.AppID, &rt.WorkspaceID, &rt.WorkspaceSlug, &rt.Slug, &rt.Name, &rt.Schema, &rt.VersionID, &rt.Version, &mj)
+	if noRows(err) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, err
+	}
+	if c, ok := s.rtCache.Load(rt.VersionID); ok {
+		cached := c.(*appRuntime)
+		if time.Since(cachedAt(cached)) < 30*time.Second {
+			return cached, nil
+		}
+	}
+	rt.Role = rt.Schema + "_rt"
+	if rt.M, err = manifest.FromJSON(mj); err != nil {
+		return nil, err
+	}
+	vr := manifest.Validate(rt.M)
+	if !vr.OK() {
+		return nil, fmt.Errorf("stored manifest no longer validates: %s", vr.Error())
+	}
+	rt.C = vr.Compiled
+	rows, err := s.DB.Query(ctx, `select distinct 'exports_' || a.schema_name from meadow.app_imports i join meadow.apps a on a.id = i.exporter_app_id
+		where i.importer_app_id = $1 and i.kind = 'view'`, appID)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var sn string
+		rows.Scan(&sn)
+		rt.ImportSchemas = append(rt.ImportSchemas, sn)
+	}
+	rows.Close()
+	loadedAt.Store(rt, time.Now())
+	s.rtCache.Store(rt.VersionID, rt)
+	return rt, nil
+}
+
+func cachedAt(rt *appRuntime) time.Time {
+	if t, ok := loadedAt.Load(rt); ok {
+		return t.(time.Time)
+	}
+	return time.Time{}
+}
+
+func (s *Service) beginSession(ctx context.Context, rt *appRuntime, id *Identity, readOnly bool, timeout string) (pgx.Tx, error) {
+	opts := pgx.TxOptions{}
+	if readOnly {
+		opts.AccessMode = pgx.ReadOnly
+	}
+	tx, err := s.DB.BeginTx(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+	groups, _ := json.Marshal(lowerAll(id.Groups))
+	path := []string{manifest.QuoteIdent(rt.Schema)}
+	for _, x := range rt.ImportSchemas {
+		path = append(path, manifest.QuoteIdent(x))
+	}
+	path = append(path, "meadow_rt")
+	if timeout == "" {
+		timeout = "5s"
+	}
+	if _, err := tx.Exec(ctx, `select set_config('meadow.user_id', $1, true), set_config('meadow.user_email', $2, true),
+		set_config('meadow.groups', $3, true), set_config('search_path', $4, true), set_config('statement_timeout', $5, true)`,
+		id.UserID, id.Email, string(groups), strings.Join(path, ", "), timeout); err != nil {
+		tx.Rollback(ctx)
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, "set local role "+manifest.QuoteIdent(rt.Role)); err != nil {
+		tx.Rollback(ctx)
+		return nil, err
+	}
+	return tx, nil
+}
+
+func lowerAll(xs []string) []string {
+	out := make([]string, len(xs))
+	for i, x := range xs {
+		out[i] = strings.ToLower(x)
+	}
+	return out
+}
+
+func (s *Service) rateLimit(key, spec string) error {
+	n, per, err := manifest.ParseRate(spec)
+	if err != nil || n == 0 {
+		return nil
+	}
+	if !s.Limiter.Allow(key, n, time.Duration(per)*time.Second) {
+		return errf(429, "rate limit exceeded (%s)", spec)
+	}
+	return nil
+}
+
+// RunQuery executes a declared query as the caller. Client SQL is never accepted.
+func (s *Service) RunQuery(ctx context.Context, appID, queryID string, args map[string]any, id *Identity) (*Result, error) {
+	start := time.Now()
+	rt, err := s.runtimeFor(ctx, appID)
+	if err != nil {
+		return nil, err
+	}
+	cq := rt.C.Queries[queryID]
+	if cq == nil {
+		return nil, errf(404, "query %q is not declared in %s's manifest", queryID, rt.Slug)
+	}
+	if err := s.rateLimit("q:"+appID+":"+queryID+":"+id.UserID, cq.Query.RateLimit); err != nil {
+		return nil, err
+	}
+	for k := range args {
+		if a := cq.Args[k]; a == nil || a.Source == "session" {
+			return nil, errf(400, "unknown argument %q", k)
+		}
+	}
+	params := make([]any, len(cq.Params))
+	for i, name := range cq.Params {
+		a := cq.Args[name]
+		if a.Source == "session" || a.Type == "" {
+			switch name {
+			case "user_id":
+				params[i] = id.UserID
+			case "user_email":
+				params[i] = id.Email
+			}
+			continue
+		}
+		v, err := a.Coerce(args[name])
+		if err != nil {
+			return nil, &Error{Status: 400, Msg: err.Error()}
+		}
+		if v == nil {
+			params[i] = nil
+		} else {
+			params[i] = *v
+		}
+	}
+	maxRows, timeout := 1000, "5s"
+	if cq.Query.Limits != nil {
+		if cq.Query.Limits.MaxRows > 0 {
+			maxRows = cq.Query.Limits.MaxRows
+		}
+		if cq.Query.Limits.Timeout != "" {
+			timeout = cq.Query.Limits.Timeout
+		}
+	}
+	tx, err := s.beginSession(ctx, rt, id, true, timeout)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	rows, err := tx.Query(ctx, cq.SQL, params...)
+	if err != nil {
+		return nil, s.importErr(ctx, rt, err)
+	}
+	res, err := collect(rows, maxRows)
+	if err != nil {
+		return nil, s.importErr(ctx, rt, err)
+	}
+	res.Ms = float64(time.Since(start).Microseconds()) / 1000
+	return res, nil
+}
+
+func collect(rows pgx.Rows, max int) (*Result, error) {
+	defer rows.Close()
+	fds := rows.FieldDescriptions()
+	res := &Result{Columns: make([]string, len(fds)), Rows: []map[string]any{}}
+	for i, f := range fds {
+		res.Columns[i] = f.Name
+	}
+	for rows.Next() {
+		if len(res.Rows) >= max {
+			res.Truncated = true
+			break
+		}
+		vals, err := rows.Values()
+		if err != nil {
+			return nil, err
+		}
+		row := make(map[string]any, len(vals))
+		for i, v := range vals {
+			row[res.Columns[i]] = jsonValue(v, fds[i].DataTypeOID)
+		}
+		res.Rows = append(res.Rows, row)
+	}
+	res.RowCount = len(res.Rows)
+	return res, rows.Err()
+}
+
+func jsonValue(v any, oid uint32) any {
+	switch x := v.(type) {
+	case nil:
+		return nil
+	case [16]byte:
+		return fmt.Sprintf("%x-%x-%x-%x-%x", x[0:4], x[4:6], x[6:8], x[8:10], x[10:16])
+	case pgtype.Numeric:
+		f, err := x.Float64Value()
+		if err != nil || !f.Valid {
+			return nil
+		}
+		return f.Float64
+	case time.Time:
+		if oid == pgtype.DateOID {
+			return x.Format("2006-01-02")
+		}
+		return x.UTC().Format(time.RFC3339)
+	case pgtype.Interval, pgtype.Time:
+		return fmt.Sprint(x)
+	case []byte:
+		return string(x)
+	}
+	return v
+}
+
+func mapPgErr(err error) error {
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) {
+		switch pe.Code {
+		case "42501":
+			if strings.Contains(pe.Message, "row-level security") {
+				return errf(403, "not permitted by row-level security on %s", pe.TableName)
+			}
+			return errf(403, "permission denied: %s", pe.Message)
+		case "23505":
+			return errf(409, "duplicate value: %s", pe.Detail)
+		case "23503":
+			return errf(400, "referenced row does not exist")
+		case "23514":
+			return errf(400, "value violates constraint %s", pe.ConstraintName)
+		case "23502":
+			return errf(400, "%s is required", pe.ColumnName)
+		case "22P02", "22007", "22008", "22003":
+			return errf(400, "invalid value: %s", pe.Message)
+		case "57014":
+			return errf(504, "statement timed out")
+		}
+		return errf(400, "%s", pe.Message)
+	}
+	return err
+}
+
+// importErr explains failures caused by imports that are not (or no longer) granted.
+func (s *Service) importErr(ctx context.Context, rt *appRuntime, err error) error {
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) && (pe.Code == "42P01" || pe.Code == "42501") {
+		for _, ref := range rt.M.ParsedImports() {
+			if !strings.Contains(pe.Message, `"`+ref.Export+`"`) && !strings.Contains(pe.Message, " "+ref.Export) {
+				continue
+			}
+			ex, e2 := s.appBySlug(ctx, ref.App)
+			if e2 != nil {
+				return errf(403, "imported app %s no longer exists", ref.App)
+			}
+			e, _, _ := exportOf(ctx, s.DB, ex.ID, ref.Export)
+			_, _, st, _ := accessVia(ctx, s.DB, ex.ID, ex.WorkspaceID, e, rt.Slug, rt.WorkspaceID, rt.WorkspaceSlug)
+			switch st {
+			case "pending":
+				return errf(403, "access to %s.%s is awaiting approval by %s", ref.App, ref.Export, ex.Name)
+			case "approved":
+			default:
+				return errf(403, "%s.%s is not shared with %s", ref.App, ref.Export, rt.Name)
+			}
+		}
+	}
+	return mapPgErr(err)
+}
+
+func pgMessage(err error) string {
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) {
+		return pe.Message
+	}
+	return err.Error()
+}
+
+// RunAction executes a declared action (or an imported, granted action of another app).
+func (s *Service) RunAction(ctx context.Context, appID, actionID string, args map[string]any, id *Identity) (*Result, error) {
+	start := time.Now()
+	rt, err := s.runtimeFor(ctx, appID)
+	if err != nil {
+		return nil, err
+	}
+	if strings.Contains(actionID, ".") {
+		return s.runImportedAction(ctx, rt, actionID, args, id, start)
+	}
+	a := rt.M.Action(actionID)
+	if a == nil {
+		return nil, errf(404, "action %q is not declared in %s's manifest", actionID, rt.Slug)
+	}
+	if err := s.rateLimit("a:"+appID+":"+actionID+":"+id.UserID, a.RateLimit); err != nil {
+		return nil, err
+	}
+	res, err := s.execAction(ctx, rt, a, args, id)
+	if err != nil {
+		return nil, err
+	}
+	res.Ms = float64(time.Since(start).Microseconds()) / 1000
+	return res, nil
+}
+
+func (s *Service) runImportedAction(ctx context.Context, rt *appRuntime, ref string, args map[string]any, id *Identity, start time.Time) (*Result, error) {
+	declared := false
+	for _, im := range rt.M.Imports {
+		if im == ref {
+			declared = true
+		}
+	}
+	if !declared {
+		return nil, errf(404, "%s does not import %s", rt.Slug, ref)
+	}
+	ir, _ := manifest.ParseImport(ref)
+	ex, err := s.appBySlug(ctx, ir.App)
+	if err != nil {
+		return nil, err
+	}
+	e, em, err := exportOf(ctx, s.DB, ex.ID, ir.Export)
+	if err != nil {
+		return nil, err
+	}
+	if e == nil || e.Kind != "action" {
+		return nil, errf(404, "%s does not export an action named %q", ex.Name, ir.Export)
+	}
+	_, _, st, err := accessVia(ctx, s.DB, ex.ID, ex.WorkspaceID, e, rt.Slug, rt.WorkspaceID, rt.WorkspaceSlug)
+	if err != nil {
+		return nil, err
+	}
+	if st != "approved" {
+		if st == "pending" {
+			return nil, errf(403, "access to %s is awaiting approval by %s", ref, ex.Name)
+		}
+		return nil, errf(403, "%s is not shared with %s", ref, rt.Name)
+	}
+	a := em.Action(ir.Export)
+	if a == nil {
+		return nil, errf(404, "action %q not found", ir.Export)
+	}
+	exrt, err := s.runtimeFor(ctx, ex.ID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.rateLimit("a:"+ex.ID+":"+a.ID+":"+rt.AppID+":"+id.UserID, a.RateLimit); err != nil {
+		return nil, err
+	}
+	// The exporter's action runs under the exporter's role; the end user's RLS applies.
+	idInExporter := id
+	if ex.WorkspaceID != rt.WorkspaceID {
+		if li, err := s.LoadIdentity(ctx, id.UserID, ex.WorkspaceID); err == nil {
+			idInExporter = li
+		}
+	}
+	res, err := s.execAction(ctx, exrt, exrt.M.Action(a.ID), args, idInExporter)
+	if err != nil {
+		return nil, err
+	}
+	res.Ms = float64(time.Since(start).Microseconds()) / 1000
+	return res, nil
+}
+
+func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Action, args map[string]any, id *Identity) (*Result, error) {
+	argMap := map[string]*manifest.Arg{}
+	for _, ar := range a.Args {
+		argMap[ar.Name] = ar
+	}
+	for k := range args {
+		if argMap[k] == nil {
+			return nil, errf(400, "unknown argument %q", k)
+		}
+	}
+	if a.Kind == "call_webhook" {
+		return s.callWebhook(ctx, rt, a, args, id)
+	}
+	t := rt.M.Table(a.Table)
+	if t == nil {
+		return nil, errf(500, "table %s missing", a.Table)
+	}
+	colType := func(name string) string {
+		if name == "id" {
+			return "uuid"
+		}
+		if c := t.Column(name); c != nil {
+			pt, _ := manifest.PGType(c.Type)
+			return pt
+		}
+		return "text"
+	}
+	isKey := map[string]bool{}
+	for _, k := range a.Key {
+		isKey[k] = true
+	}
+	type kv struct {
+		col string
+		val any
+	}
+	sets, keys := []kv{}, []kv{}
+	for _, ar := range a.Args {
+		raw, present := args[ar.Name]
+		if !present && !isKey[ar.Name] {
+			if a.Kind == "merge_data" || (ar.Optional && ar.Default == nil) {
+				continue
+			}
+		}
+		if !present && ar.Default == nil && !ar.Optional {
+			return nil, errf(400, "argument %q is required", ar.Name)
+		}
+		v, err := ar.Coerce(raw)
+		if err != nil {
+			return nil, &Error{Status: 400, Msg: err.Error()}
+		}
+		var val any
+		if v != nil {
+			val = *v
+		}
+		if isKey[ar.Name] {
+			if val == nil {
+				return nil, errf(400, "key %q is required", ar.Name)
+			}
+			keys = append(keys, kv{ar.Name, val})
+		} else {
+			sets = append(sets, kv{ar.Name, val})
+		}
+	}
+	T := manifest.QuoteIdent(rt.Schema) + "." + manifest.QuoteIdent(t.Name)
+	params := []any{}
+	ph := func(col string, v any) string {
+		params = append(params, v)
+		return fmt.Sprintf("($%d::text)::%s", len(params), colType(col))
+	}
+	insertSQL := func() string {
+		cols, vals := []string{}, []string{}
+		for _, x := range append(append([]kv{}, keys...), sets...) {
+			cols = append(cols, manifest.QuoteIdent(x.col))
+			vals = append(vals, ph(x.col, x.val))
+		}
+		if len(cols) == 0 {
+			return "insert into " + T + " default values returning *"
+		}
+		return fmt.Sprintf("insert into %s (%s) values (%s) returning *", T, strings.Join(cols, ", "), strings.Join(vals, ", "))
+	}
+	where := func() string {
+		w := []string{}
+		for _, k := range keys {
+			w = append(w, manifest.QuoteIdent(k.col)+" = "+ph(k.col, k.val))
+		}
+		return strings.Join(w, " and ")
+	}
+	var sql string
+	switch a.Kind {
+	case "insert_data":
+		sql = insertSQL()
+	case "merge_data":
+		if len(sets) == 0 {
+			return nil, errf(400, "nothing to update")
+		}
+		set := []string{}
+		for _, x := range sets {
+			set = append(set, manifest.QuoteIdent(x.col)+" = "+ph(x.col, x.val))
+		}
+		sql = fmt.Sprintf("update %s set %s where %s returning *", T, strings.Join(set, ", "), where())
+	case "delete_data":
+		sql = fmt.Sprintf("delete from %s where %s returning id", T, where())
+	default:
+		return nil, errf(400, "unsupported action kind %s", a.Kind)
+	}
+	tx, err := s.beginSession(ctx, rt, id, false, "5s")
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	rows, err := tx.Query(ctx, sql, params...)
+	if err != nil {
+		return nil, mapPgErr(err)
+	}
+	res, err := collect(rows, 1000)
+	if err != nil {
+		return nil, mapPgErr(err)
+	}
+	if res.RowCount == 0 && a.Kind == "merge_data" && a.Upsert {
+		params = params[:0]
+		isql := insertSQL()
+		rows, err := tx.Query(ctx, isql, params...)
+		if err != nil {
+			return nil, mapPgErr(err)
+		}
+		if res, err = collect(rows, 1000); err != nil {
+			return nil, mapPgErr(err)
+		}
+	}
+	if res.RowCount == 0 && a.Kind != "insert_data" {
+		return nil, errf(404, "no matching row, or row-level security does not allow this change")
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, mapPgErr(err)
+	}
+	s.Audit(ctx, rt.WorkspaceID, id.UserID, id.Email, "action.run", rt.Slug+"."+a.ID, map[string]any{"rows": res.RowCount})
+	return res, nil
+}
+
+var tmplRe = regexp.MustCompile(`\{\{\s*([a-zA-Z0-9_.:]+)\s*\}\}`)
+
+func (s *Service) callWebhook(ctx context.Context, rt *appRuntime, a *manifest.Action, args map[string]any, id *Identity) (*Result, error) {
+	vals := map[string]string{"user.id": id.UserID, "user.email": id.Email, "user.name": id.Name, "app.slug": rt.Slug}
+	for _, ar := range a.Args {
+		v, err := ar.Coerce(args[ar.Name])
+		if err != nil {
+			return nil, &Error{Status: 400, Msg: err.Error()}
+		}
+		if v != nil {
+			vals["args."+ar.Name] = *v
+		}
+	}
+	render := func(s string) (string, error) {
+		var rerr error
+		out := tmplRe.ReplaceAllStringFunc(s, func(m string) string {
+			k := tmplRe.FindStringSubmatch(m)[1]
+			if name, ok := strings.CutPrefix(k, "secret:"); ok {
+				v := os.Getenv("MEADOW_SECRET_" + strings.ToUpper(name))
+				if v == "" {
+					rerr = errf(500, "webhook secret %q is not configured", name)
+				}
+				return v
+			}
+			return vals[k]
+		})
+		return out, rerr
+	}
+	target, err := render(a.Request.URL)
+	if err != nil {
+		return nil, err
+	}
+	u, err := url.Parse(target)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") {
+		return nil, errf(400, "invalid webhook URL")
+	}
+	allowed := false
+	for _, h := range s.Cfg.WebhookAllow {
+		if strings.EqualFold(h, u.Hostname()) {
+			allowed = true
+		}
+	}
+	if !allowed {
+		return nil, errf(403, "webhook host %s is not in the egress allowlist", u.Hostname())
+	}
+	var body io.Reader
+	if a.Request.Body != nil {
+		b, _ := json.Marshal(a.Request.Body)
+		rendered, err := render(string(b))
+		if err != nil {
+			return nil, err
+		}
+		body = bytes.NewReader([]byte(rendered))
+	}
+	method := strings.ToUpper(orDefault(a.Request.Method, "POST"))
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "Meadow-Webhooks/1")
+	for k, v := range a.Request.Headers {
+		rv, err := render(v)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set(k, rv)
+	}
+	client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	t0 := time.Now()
+	resp, err := client.Do(req)
+	status := 0
+	var errMsg *string
+	if err != nil {
+		m := err.Error()
+		errMsg = &m
+	} else {
+		status = resp.StatusCode
+		resp.Body.Close()
+	}
+	s.DB.Exec(ctx, `insert into meadow.webhook_deliveries(app_id, action_id, status, error, duration_ms) values ($1,$2,$3,$4,$5)`,
+		rt.AppID, a.ID, status, errMsg, time.Since(t0).Milliseconds())
+	if err != nil {
+		return nil, errf(502, "webhook failed: %v", err)
+	}
+	return &Result{Columns: []string{"status"}, Rows: []map[string]any{{"status": status}}, RowCount: 1, Status: status}, nil
+}

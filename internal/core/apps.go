@@ -1,0 +1,511 @@
+package core
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/allanbr/meadow/internal/manifest"
+	"github.com/allanbr/meadow/internal/rbac"
+	"github.com/jackc/pgx/v5"
+)
+
+// AppInfo is catalog metadata for an app or dataset.
+type AppInfo struct {
+	ID            string       `json:"id"`
+	WorkspaceID   string       `json:"workspace_id"`
+	WorkspaceSlug string       `json:"workspace"`
+	Kind          string       `json:"kind"`
+	Slug          string       `json:"slug"`
+	Name          string       `json:"name"`
+	Description   string       `json:"description"`
+	Category      string       `json:"category"`
+	Color         string       `json:"color"`
+	Version       string       `json:"version"`
+	VersionID     string       `json:"version_id"`
+	Toolchain     string       `json:"toolchain"`
+	PublishedAt   time.Time    `json:"published_at"`
+	CreatedBy     *string      `json:"created_by,omitempty"`
+	OwnerName     string       `json:"owner_name"`
+	RepoURL       *string      `json:"repo_url,omitempty"`
+	Tables        int          `json:"tables"`
+	Queries       int          `json:"queries"`
+	Actions       int          `json:"actions"`
+	Exports       []ExportInfo `json:"exports"`
+	Imports       []ImportInfo `json:"imports"`
+	ContentURL    string       `json:"content_url,omitempty"`
+	CanManage     bool         `json:"can_manage"`
+}
+
+// AppDetail adds the manifest and version history.
+type AppDetail struct {
+	AppInfo
+	ManifestYAML string             `json:"manifest_yaml"`
+	Manifest     *manifest.Manifest `json:"manifest"`
+	Versions     []VersionInfo      `json:"versions"`
+}
+
+type VersionInfo struct {
+	Version     string    `json:"version"`
+	PublishedAt time.Time `json:"published_at"`
+	Trigger     string    `json:"trigger"`
+	GitSHA      *string   `json:"git_sha,omitempty"`
+	By          string    `json:"by"`
+}
+
+const appSelect = `select a.id, a.workspace_id, w.slug, a.kind, a.slug, a.name, a.description, a.category, a.color,
+	v.version, v.id, v.toolchain, v.published_at, a.created_by, coalesce(u.name, ''), a.repo_url, v.manifest
+	from meadow.apps a
+	join meadow.workspaces w on w.id = a.workspace_id
+	join meadow.app_versions v on v.id = a.current_version_id
+	left join meadow.users u on u.id = a.created_by`
+
+func (s *Service) scanApps(ctx context.Context, rows pgx.Rows) ([]*AppInfo, error) {
+	defer rows.Close()
+	out := []*AppInfo{}
+	for rows.Next() {
+		a := &AppInfo{}
+		var mj []byte
+		if err := rows.Scan(&a.ID, &a.WorkspaceID, &a.WorkspaceSlug, &a.Kind, &a.Slug, &a.Name, &a.Description, &a.Category, &a.Color,
+			&a.Version, &a.VersionID, &a.Toolchain, &a.PublishedAt, &a.CreatedBy, &a.OwnerName, &a.RepoURL, &mj); err != nil {
+			return nil, err
+		}
+		if m, err := manifest.FromJSON(mj); err == nil {
+			a.Tables, a.Queries, a.Actions = len(m.Tables), len(m.Queries), len(m.Actions)
+			a.Exports = []ExportInfo{}
+			for _, e := range m.AllExports() {
+				a.Exports = append(a.Exports, ExportInfo{Name: e.Name, Kind: e.Kind, Visibility: e.Visibility, Description: e.Description,
+					Columns: e.Columns, ShareWith: e.ShareWith, Grants: []GrantInfo{}})
+			}
+		}
+		if a.Kind == "app" {
+			a.ContentURL = s.Cfg.ContentURL + "/apps/" + a.Slug + "/"
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// ListApps returns published apps and datasets in a workspace with sharing info.
+func (s *Service) ListApps(ctx context.Context, wsID string) ([]*AppInfo, error) {
+	rows, err := s.DB.Query(ctx, appSelect+` where a.workspace_id = $1 order by a.kind, a.name`, wsID)
+	if err != nil {
+		return nil, err
+	}
+	apps, err := s.scanApps(ctx, rows)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range apps {
+		if err := s.fillSharing(ctx, a); err != nil {
+			return nil, err
+		}
+	}
+	return apps, nil
+}
+
+func (s *Service) appBySlug(ctx context.Context, slug string) (*AppInfo, error) {
+	rows, err := s.DB.Query(ctx, appSelect+` where a.slug = $1`, slug)
+	if err != nil {
+		return nil, err
+	}
+	apps, err := s.scanApps(ctx, rows)
+	if err != nil {
+		return nil, err
+	}
+	if len(apps) == 0 {
+		return nil, ErrNotFound
+	}
+	return apps[0], nil
+}
+
+// GetApp returns an app in a workspace by slug, with manifest and versions.
+func (s *Service) GetApp(ctx context.Context, wsID, slug string) (*AppDetail, error) {
+	a, err := s.appBySlug(ctx, slug)
+	if err != nil {
+		return nil, err
+	}
+	if a.WorkspaceID != wsID {
+		return nil, ErrNotFound
+	}
+	if err := s.fillSharing(ctx, a); err != nil {
+		return nil, err
+	}
+	d := &AppDetail{AppInfo: *a, Versions: []VersionInfo{}}
+	var mj []byte
+	if err := s.DB.QueryRow(ctx, `select manifest_yaml, manifest from meadow.app_versions where id = $1`, a.VersionID).Scan(&d.ManifestYAML, &mj); err != nil {
+		return nil, err
+	}
+	d.Manifest, _ = manifest.FromJSON(mj)
+	rows, err := s.DB.Query(ctx, `select v.version, v.published_at, v.trigger, v.git_sha, coalesce(u.name,'') from meadow.app_versions v
+		left join meadow.users u on u.id = v.published_by where v.app_id = $1 order by v.published_at desc limit 20`, a.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var v VersionInfo
+		rows.Scan(&v.Version, &v.PublishedAt, &v.Trigger, &v.GitSHA, &v.By)
+		d.Versions = append(d.Versions, v)
+	}
+	return d, nil
+}
+
+// PublishInput describes a publish request (CLI, API, MCP, git, seed).
+type PublishInput struct {
+	WorkspaceID  string
+	ManifestYAML []byte
+	Bundle       []byte
+	Force        bool
+	DryRun       bool
+	ActorID      string
+	Perms        rbac.Set
+	Trigger      string
+	GitSHA       string
+	GitRef       string
+	RepoURL      string
+}
+
+// PublishResult reports the validation, plan and outcome.
+type PublishResult struct {
+	App        *AppInfo           `json:"app,omitempty"`
+	Version    string             `json:"version"`
+	Created    bool               `json:"created"`
+	Applied    bool               `json:"applied"`
+	Validation *manifest.Result   `json:"validation"`
+	Plan       *manifest.Plan     `json:"plan,omitempty"`
+	Summary    []string           `json:"summary"`
+	Imports    []ImportInfo       `json:"imports"`
+}
+
+func names(appID, wsID, schema string) manifest.Names {
+	return manifest.Names{Schema: schema, ExportSchema: "exports_" + schema, Role: schema + "_rt", WorkspaceID: wsID}
+}
+
+// Publish validates a manifest, plans and applies the migration, stores the
+// bundle, registers the new version and updates data-sharing grants.
+func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult, error) {
+	m, err := manifest.Parse(in.ManifestYAML)
+	if err != nil {
+		return nil, &Error{Status: 422, Msg: err.Error()}
+	}
+	vr := manifest.Validate(m)
+	res := &PublishResult{Validation: vr, Summary: []string{}, Imports: []ImportInfo{}}
+	if !vr.OK() {
+		return res, &Error{Status: 422, Msg: "manifest is invalid: " + vr.Error(), Detail: vr}
+	}
+
+	// Existing app?
+	var appID, appWS, schema, kind string
+	var curVersion *string
+	err = s.DB.QueryRow(ctx, `select a.id, a.workspace_id, a.schema_name, a.kind, a.current_version_id from meadow.apps a where a.slug = $1`, m.Slug).
+		Scan(&appID, &appWS, &schema, &kind, &curVersion)
+	exists := err == nil
+	if err != nil && !noRows(err) {
+		return nil, err
+	}
+	if exists && appWS != in.WorkspaceID {
+		return nil, errf(409, "the slug %q is already used by an app in another workspace", m.Slug)
+	}
+	if exists && kind != m.Kind {
+		return nil, errf(409, "%q is a %s; kind cannot change", m.Slug, kind)
+	}
+	need := rbac.AppsCreate
+	if exists {
+		need = rbac.AppsUpdate
+	}
+	if m.Kind == "dataset" {
+		need = rbac.WorkspacesUpdate // datasets are admin-owned
+	}
+	if !in.Perms.Has(need) {
+		return nil, errf(403, "missing permission %s", need)
+	}
+	if m.Kind == "app" && len(in.Bundle) == 0 && !in.DryRun {
+		return nil, errf(400, "an app bundle (dist/app.js) is required")
+	}
+	if m.Kind == "dataset" && len(in.Bundle) > 0 {
+		return nil, errf(400, "datasets have no frontend bundle")
+	}
+	if len(in.Bundle) > 10<<20 {
+		return nil, errf(413, "bundle exceeds 10 MB")
+	}
+	if !exists {
+		appID = newUUID()
+		schema = "app_" + strings.ReplaceAll(appID, "-", "")[:12]
+	}
+
+	var old *manifest.Manifest
+	if exists && curVersion != nil {
+		var mj []byte
+		if err := s.DB.QueryRow(ctx, `select manifest from meadow.app_versions where id = $1`, *curVersion).Scan(&mj); err != nil {
+			return nil, err
+		}
+		old, _ = manifest.FromJSON(mj)
+	}
+
+	// Resolve imports against exporters' live manifests.
+	type resolved struct {
+		ref      manifest.ImportRef
+		exporter *AppInfo
+		export   *manifest.Export
+	}
+	imports := []resolved{}
+	for _, ref := range m.ParsedImports() {
+		ex, err := s.appBySlug(ctx, ref.App)
+		if err == ErrNotFound {
+			return res, errf(422, "import %s.%s: no app named %q", ref.App, ref.Export, ref.App)
+		} else if err != nil {
+			return nil, err
+		}
+		em, err := s.liveManifest(ctx, ex.VersionID)
+		if err != nil {
+			return nil, err
+		}
+		e := em.Export(ref.Export)
+		if e == nil {
+			if em.Table(ref.Export) != nil {
+				return res, errf(422, "import %s.%s: table %q is private to %s", ref.App, ref.Export, ref.Export, ex.Name)
+			}
+			return res, errf(422, "import %s.%s: %s has no export named %q", ref.App, ref.Export, ex.Name, ref.Export)
+		}
+		if e.Visibility == manifest.Private {
+			return res, errf(422, "import %s.%s: export is private", ref.App, ref.Export)
+		}
+		imports = append(imports, resolved{ref, ex, e})
+	}
+
+	// Version.
+	version := m.Version
+	var latest string
+	if exists {
+		s.DB.QueryRow(ctx, `select version from meadow.app_versions where app_id = $1 order by published_at desc limit 1`, appID).Scan(&latest)
+		var taken bool
+		s.DB.QueryRow(ctx, `select exists(select 1 from meadow.app_versions where app_id = $1 and version = $2)`, appID, version).Scan(&taken)
+		if version == "" || taken {
+			base := latest
+			if semverLess(latest, version) {
+				base = version
+			}
+			version = bumpPatch(base)
+		}
+	} else if version == "" {
+		version = "0.1.0"
+	}
+	res.Version = version
+
+	n := names(appID, in.WorkspaceID, schema)
+	plan := manifest.BuildPlan(old, m, n)
+	res.Plan = plan
+	res.Summary = plan.Summary()
+	if plan.Destructive && !in.Force {
+		return res, &Error{Status: 409, Msg: "the migration plan contains destructive changes; review it and publish with --force", Detail: res}
+	}
+	if in.DryRun {
+		return res, nil
+	}
+
+	// Store the bundle first (immutable key); harmless if the transaction fails.
+	var bundleKey, bundleSum *string
+	if len(in.Bundle) > 0 {
+		k := fmt.Sprintf("%s/%s/app.js", appID, version)
+		if err := s.Store.Put(ctx, k, in.Bundle, "text/javascript"); err != nil {
+			return nil, err
+		}
+		sum := sha256.Sum256(in.Bundle)
+		h := hex.EncodeToString(sum[:])
+		bundleKey, bundleSum = &k, &h
+	}
+
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	if !exists {
+		if _, err := tx.Exec(ctx, `insert into meadow.apps(id, workspace_id, kind, slug, name, schema_name, created_by) values ($1,$2,$3,$4,$5,$6,$7)`,
+			appID, in.WorkspaceID, m.Kind, m.Slug, m.Name, schema, nullable(in.ActorID)); err != nil {
+			if isUnique(err) {
+				return nil, errf(409, "slug %q is taken", m.Slug)
+			}
+			return nil, err
+		}
+	}
+	if _, err := tx.Exec(ctx, fmt.Sprintf(`set local search_path = %s, meadow_rt, pg_catalog`, manifest.QuoteIdent(schema))); err != nil {
+		return nil, err
+	}
+	tx.Exec(ctx, `set local lock_timeout = '10s'`)
+	for _, st := range plan.Steps {
+		for _, sql := range st.SQL {
+			if _, err := tx.Exec(ctx, sql); err != nil {
+				return res, &Error{Status: 422, Msg: fmt.Sprintf("migration step %s %s failed: %v", st.Op, st.Target, pgMessage(err)), Detail: res}
+			}
+		}
+	}
+	mj, _ := json.Marshal(m)
+	var versionID string
+	if err := tx.QueryRow(ctx, `insert into meadow.app_versions(app_id, version, manifest, manifest_yaml, bundle_key, bundle_sha256, toolchain, git_sha, git_ref, trigger, published_by)
+		values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning id`, appID, version, mj, string(in.ManifestYAML), bundleKey, bundleSum, m.Toolchain,
+		nullable(in.GitSHA), nullable(in.GitRef), orDefault(in.Trigger, "api"), nullable(in.ActorID)).Scan(&versionID); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `update meadow.apps set current_version_id = $2, name = $3, description = $4, category = $5, color = $6,
+		repo_url = coalesce($7, repo_url), updated_at = now() where id = $1`, appID, versionID, m.Name, m.Description, m.Category, m.Color, nullable(in.RepoURL)); err != nil {
+		return nil, err
+	}
+	pj, _ := json.Marshal(plan)
+	if _, err := tx.Exec(ctx, `insert into meadow.migrations(app_id, version_id, plan, destructive, forced, applied_by) values ($1,$2,$3,$4,$5,$6)`,
+		appID, versionID, pj, plan.Destructive, in.Force, nullable(in.ActorID)); err != nil {
+		return nil, err
+	}
+
+	// Data sharing: grants declared by this app's exports (share_with) are approved by publishing.
+	if err := s.syncManifestGrants(ctx, tx, appID, m, in.ActorID); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `delete from meadow.app_imports where importer_app_id = $1`, appID); err != nil {
+		return nil, err
+	}
+	var wsSlug string
+	tx.QueryRow(ctx, `select slug from meadow.workspaces where id = $1`, in.WorkspaceID).Scan(&wsSlug)
+	for _, im := range imports {
+		if _, err := tx.Exec(ctx, `insert into meadow.app_imports(importer_app_id, exporter_app_id, export_name, kind) values ($1,$2,$3,$4)`,
+			appID, im.exporter.ID, im.ref.Export, im.export.Kind); err != nil {
+			return nil, err
+		}
+		allowed, err := importAllowed(ctx, tx, im.exporter, im.export, m.Slug, in.WorkspaceID, wsSlug)
+		if err != nil {
+			return nil, err
+		}
+		if !allowed {
+			// Request access; auto-approve when the publisher may approve for the exporter.
+			canApprove := s.canApproveFor(ctx, tx, im.exporter, in.ActorID)
+			status, decided := "pending", any(nil)
+			if canApprove {
+				status, decided = "approved", nullable(in.ActorID)
+			}
+			if _, err := tx.Exec(ctx, `insert into meadow.data_grants(exporter_app_id, export_name, target_type, target_slug, status, source, requested_by, decided_by, decided_at)
+				values ($1,$2,'app',$3,$4,'request',$5,$6, case when $4 = 'approved' then now() end)
+				on conflict (exporter_app_id, export_name, target_type, target_slug) do update set
+				  status = case when meadow.data_grants.status = 'revoked' and $4 = 'pending' then 'pending' when $4 = 'approved' then 'approved' else meadow.data_grants.status end,
+				  requested_by = excluded.requested_by, requested_at = now(),
+				  decided_by = coalesce(excluded.decided_by, meadow.data_grants.decided_by),
+				  decided_at = case when $4 = 'approved' then now() else meadow.data_grants.decided_at end`,
+				im.exporter.ID, im.ref.Export, m.Slug, status, nullable(in.ActorID), decided); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if err := syncImporterPrivileges(ctx, tx, appID); err != nil {
+		return nil, err
+	}
+	if err := syncExporterPrivileges(ctx, tx, appID); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	res.Applied = true
+	res.Created = !exists
+	s.Audit(ctx, in.WorkspaceID, in.ActorID, "", "app.publish", m.Slug, map[string]any{"version": version, "trigger": in.Trigger, "destructive": plan.Destructive, "forced": in.Force})
+	app, err := s.appBySlug(ctx, m.Slug)
+	if err != nil {
+		return nil, err
+	}
+	s.fillSharing(ctx, app)
+	res.App = app
+	res.Imports = app.Imports
+	return res, nil
+}
+
+func orDefault(s, d string) string {
+	if s == "" {
+		return d
+	}
+	return s
+}
+
+func (s *Service) liveManifest(ctx context.Context, versionID string) (*manifest.Manifest, error) {
+	if rt, ok := s.rtCache.Load(versionID); ok {
+		return rt.(*appRuntime).M, nil
+	}
+	var mj []byte
+	if err := s.DB.QueryRow(ctx, `select manifest from meadow.app_versions where id = $1`, versionID).Scan(&mj); err != nil {
+		return nil, err
+	}
+	return manifest.FromJSON(mj)
+}
+
+// DeleteApp drops an app, its schemas and runtime role.
+func (s *Service) DeleteApp(ctx context.Context, appID string) error {
+	var schema string
+	if err := s.DB.QueryRow(ctx, `select schema_name from meadow.apps where id = $1`, appID).Scan(&schema); err != nil {
+		if noRows(err) {
+			return ErrNotFound
+		}
+		return err
+	}
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	n := names(appID, "", schema)
+	// Importers lose access first.
+	rows, _ := tx.Query(ctx, `select distinct a.schema_name from meadow.app_imports i join meadow.apps a on a.id = i.importer_app_id where i.exporter_app_id = $1`, appID)
+	others := []string{}
+	for rows.Next() {
+		var sn string
+		rows.Scan(&sn)
+		others = append(others, sn)
+	}
+	rows.Close()
+	for _, sql := range []string{
+		"drop schema if exists " + manifest.QuoteIdent(n.ExportSchema) + " cascade",
+		"drop schema if exists " + manifest.QuoteIdent(n.Schema) + " cascade",
+	} {
+		if _, err := tx.Exec(ctx, sql); err != nil {
+			return err
+		}
+	}
+	tx.Exec(ctx, fmt.Sprintf(`do $$ begin if exists (select 1 from pg_roles where rolname = %s) then execute 'drop owned by %s cascade'; execute 'drop role %s'; end if; end $$`,
+		manifest.QuoteLiteral(n.Role), manifest.QuoteIdent(n.Role), manifest.QuoteIdent(n.Role)))
+	_ = others
+	if _, err := tx.Exec(ctx, `delete from meadow.data_grants where target_type = 'app' and target_slug = (select slug from meadow.apps where id = $1)`, appID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `delete from meadow.apps where id = $1`, appID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func semverParts(v string) [3]int {
+	var p [3]int
+	for i, s := range strings.SplitN(v, ".", 3) {
+		p[i], _ = strconv.Atoi(s)
+	}
+	return p
+}
+
+func semverLess(a, b string) bool {
+	pa, pb := semverParts(a), semverParts(b)
+	for i := 0; i < 3; i++ {
+		if pa[i] != pb[i] {
+			return pa[i] < pb[i]
+		}
+	}
+	return false
+}
+
+func bumpPatch(v string) string {
+	if v == "" {
+		return "0.1.0"
+	}
+	p := semverParts(v)
+	return fmt.Sprintf("%d.%d.%d", p[0], p[1], p[2]+1)
+}
