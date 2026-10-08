@@ -173,14 +173,14 @@ type PublishInput struct {
 
 // PublishResult reports the validation, plan and outcome.
 type PublishResult struct {
-	App        *AppInfo           `json:"app,omitempty"`
-	Version    string             `json:"version"`
-	Created    bool               `json:"created"`
-	Applied    bool               `json:"applied"`
-	Validation *manifest.Result   `json:"validation"`
-	Plan       *manifest.Plan     `json:"plan,omitempty"`
-	Summary    []string           `json:"summary"`
-	Imports    []ImportInfo       `json:"imports"`
+	App        *AppInfo         `json:"app,omitempty"`
+	Version    string           `json:"version"`
+	Created    bool             `json:"created"`
+	Applied    bool             `json:"applied"`
+	Validation *manifest.Result `json:"validation"`
+	Plan       *manifest.Plan   `json:"plan,omitempty"`
+	Summary    []string         `json:"summary"`
+	Imports    []ImportInfo     `json:"imports"`
 }
 
 func names(appID, wsID, schema string) manifest.Names {

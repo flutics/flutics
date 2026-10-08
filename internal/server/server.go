@@ -1,0 +1,426 @@
+// Package server exposes Meadow over HTTP: the platform shell + JSON API (one
+// origin), SCIM 2.0, OIDC SSO, the git webhook and the sandboxed content origin
+// that serves app bundles.
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"runtime/debug"
+	"strings"
+	"time"
+
+	"github.com/flutics/meadow/internal/auth"
+	"github.com/flutics/meadow/internal/core"
+	"github.com/flutics/meadow/internal/rbac"
+)
+
+const (
+	sessionCookie = "meadow_session"
+	maxBody       = 12 << 20
+)
+
+// AuthMode controls which principals may call a route.
+type AuthMode int
+
+const (
+	Public  AuthMode = iota // no authentication
+	User                    // session or personal API token
+	Session                 // browser session only (cookie + CSRF)
+	AppRT                   // short-lived app token, session or API token (runtime calls)
+)
+
+// Route is one API endpoint. Every route under /api/v1/workspaces/{ws} must
+// declare the permission it needs; the middleware enforces it before the handler runs.
+type Route struct {
+	Method string
+	Path   string
+	Auth   AuthMode
+	Perm   string // workspace permission; "a|b" means any of
+	H      func(*Ctx) error
+}
+
+// Principal is the authenticated caller.
+type Principal struct {
+	Kind      string // session | pat | app
+	UserID    string
+	Session   *core.Session
+	Token     *core.APIToken
+	AppID     string
+	AppWS     string
+	rawCookie string
+}
+
+// Ctx is passed to handlers.
+type Ctx struct {
+	W     http.ResponseWriter
+	R     *http.Request
+	P     *Principal
+	WS    *core.Workspace
+	Perms rbac.Set
+	s     *Server
+}
+
+// Server holds the HTTP handlers.
+type Server struct {
+	Svc    *core.Service
+	routes []Route
+	log    *slog.Logger
+	oidc   *oidcCache
+}
+
+// New builds the server and its route table.
+func New(svc *core.Service) *Server {
+	s := &Server{Svc: svc, log: slog.New(slog.NewTextHandler(os.Stderr, nil)), oidc: newOIDCCache()}
+	s.routes = s.buildRoutes()
+	return s
+}
+
+// Routes exposes the route table (used by tests to assert every endpoint is guarded).
+func (s *Server) Routes() []Route { return s.routes }
+
+func (c *Ctx) JSON(status int, v any) error {
+	c.W.Header().Set("Content-Type", "application/json; charset=utf-8")
+	c.W.WriteHeader(status)
+	return json.NewEncoder(c.W).Encode(v)
+}
+
+func (c *Ctx) OK(v any) error { return c.JSON(200, v) }
+
+func (c *Ctx) Bind(v any) error {
+	dec := json.NewDecoder(io.LimitReader(c.R.Body, 1<<20))
+	dec.UseNumber()
+	if err := dec.Decode(v); err != nil && err != io.EOF {
+		return &core.Error{Status: 400, Msg: "invalid JSON body"}
+	}
+	return nil
+}
+
+func (c *Ctx) Param(n string) string { return c.R.PathValue(n) }
+
+func (c *Ctx) Need(p string) error {
+	if !c.Perms.Has(p) {
+		return &core.Error{Status: 403, Msg: "missing permission " + p}
+	}
+	return nil
+}
+
+func writeErr(w http.ResponseWriter, err error) {
+	status, body := 500, map[string]any{"error": "internal error"}
+	if e, ok := core.AsError(err); ok {
+		status = e.Status
+		body = map[string]any{"error": e.Msg}
+		if e.Detail != nil {
+			body["detail"] = e.Detail
+		}
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(body)
+}
+
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+// Handler returns the platform origin handler (shell + API + SCIM + SSO + hooks).
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	for _, rt := range s.routes {
+		rt := rt
+		mux.HandleFunc(rt.Method+" "+rt.Path, func(w http.ResponseWriter, r *http.Request) { s.serveRoute(rt, w, r) })
+	}
+	s.mountSCIM(mux)
+	mux.HandleFunc("GET /sso/{ws}/login", s.ssoLogin)
+	mux.HandleFunc("GET /sso/callback", s.ssoCallback)
+	mux.HandleFunc("POST /hooks/git", s.gitHook)
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		if err := s.Svc.DB.Ping(r.Context()); err != nil {
+			http.Error(w, "db unavailable", 503)
+			return
+		}
+		w.Write([]byte("ok"))
+	})
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, &core.Error{Status: 404, Msg: "no such endpoint"})
+	})
+	mux.HandleFunc("/", s.serveShell)
+	return s.middleware(mux)
+}
+
+func (s *Server) middleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		sw := &statusWriter{ResponseWriter: w, status: 200}
+		defer func() {
+			if rec := recover(); rec != nil {
+				s.log.Error("panic", "err", rec, "stack", string(debug.Stack()))
+				writeErr(sw, errors.New("panic"))
+			}
+			if !strings.HasPrefix(r.URL.Path, "/assets/") {
+				s.log.Info("http", "method", r.Method, "path", r.URL.Path, "status", sw.status, "ms", time.Since(start).Milliseconds())
+			}
+		}()
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Content-Security-Policy", fmt.Sprintf("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src %s; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'", s.Svc.Cfg.ContentURL))
+		if !s.cors(sw, r) {
+			return
+		}
+		r.Body = http.MaxBytesReader(sw, r.Body, maxBody)
+		next.ServeHTTP(sw, r)
+	})
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(s int) { w.status = s; w.ResponseWriter.WriteHeader(s) }
+
+// cors implements strict CORS: same-origin by default; the content origin may call
+// the runtime endpoints with bearer app tokens (no cookies); an explicit allowlist
+// may call the rest of the API with credentials.
+func (s *Server) cors(w http.ResponseWriter, r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" || origin == s.Svc.Cfg.PublicURL {
+		return true
+	}
+	h := w.Header()
+	allowed := false
+	if strings.HasPrefix(r.URL.Path, "/api/v1/rt/") && origin == s.Svc.Cfg.ContentURL {
+		h.Set("Access-Control-Allow-Origin", origin)
+		h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+		h.Set("Access-Control-Allow-Methods", "POST, OPTIONS")
+		h.Set("Access-Control-Max-Age", "600")
+		h.Add("Vary", "Origin")
+		allowed = true
+	} else {
+		for _, o := range s.Svc.Cfg.CORSOrigins {
+			if o == origin {
+				h.Set("Access-Control-Allow-Origin", origin)
+				h.Set("Access-Control-Allow-Credentials", "true")
+				h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-CSRF-Token")
+				h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+				h.Add("Vary", "Origin")
+				allowed = true
+			}
+		}
+	}
+	if r.Method == http.MethodOptions {
+		if allowed {
+			w.WriteHeader(204)
+		} else {
+			w.WriteHeader(403)
+		}
+		return false
+	}
+	return true
+}
+
+func (s *Server) originAllowed(r *http.Request) bool {
+	o := r.Header.Get("Origin")
+	if o == "" {
+		// Fall back to Referer; browsers always send one of them on unsafe requests.
+		ref := r.Header.Get("Referer")
+		if ref == "" {
+			return true // non-browser clients
+		}
+		if u, err := url.Parse(ref); err == nil {
+			o = u.Scheme + "://" + u.Host
+		}
+	}
+	if o == s.Svc.Cfg.PublicURL {
+		return true
+	}
+	for _, a := range s.Svc.Cfg.CORSOrigins {
+		if a == o {
+			return true
+		}
+	}
+	return false
+}
+
+func unsafeMethod(m string) bool {
+	return m != http.MethodGet && m != http.MethodHead && m != http.MethodOptions
+}
+
+// authenticate resolves the caller from a bearer token or the session cookie.
+func (s *Server) authenticate(r *http.Request, mode AuthMode) (*Principal, error) {
+	ctx := r.Context()
+	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
+		tok := strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))
+		if strings.HasPrefix(tok, "mdw_pat_") {
+			if mode == Session {
+				return nil, &core.Error{Status: 403, Msg: "this endpoint requires a browser session"}
+			}
+			t, err := s.Svc.APITokenByRaw(ctx, tok)
+			if err != nil {
+				return nil, &core.Error{Status: 401, Msg: "invalid or expired token"}
+			}
+			return &Principal{Kind: "pat", UserID: t.UserID, Token: t}, nil
+		}
+		if mode != AppRT {
+			return nil, &core.Error{Status: 401, Msg: "invalid token"}
+		}
+		c, err := auth.ParseAppToken(s.Svc.Cfg.Secret, tok)
+		if err != nil {
+			return nil, &core.Error{Status: 401, Msg: "invalid or expired app token"}
+		}
+		return &Principal{Kind: "app", UserID: c.Subject, AppID: strings.TrimPrefix(c.Audience[0], "app:"), AppWS: c.Workspace}, nil
+	}
+	ck, err := r.Cookie(sessionCookie)
+	if err != nil || ck.Value == "" {
+		return nil, &core.Error{Status: 401, Msg: "authentication required"}
+	}
+	sess, err := s.Svc.SessionByToken(ctx, ck.Value)
+	if err != nil {
+		return nil, &core.Error{Status: 401, Msg: "session expired"}
+	}
+	if unsafeMethod(r.Method) {
+		if !s.originAllowed(r) {
+			return nil, &core.Error{Status: 403, Msg: "cross-origin request rejected"}
+		}
+		if r.Header.Get("X-CSRF-Token") != sess.CSRF {
+			return nil, &core.Error{Status: 403, Msg: "missing or invalid CSRF token"}
+		}
+	}
+	return &Principal{Kind: "session", UserID: sess.UserID, Session: sess, rawCookie: ck.Value}, nil
+}
+
+func (s *Server) serveRoute(rt Route, w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	c := &Ctx{W: w, R: r, s: s}
+	limiter := s.Svc.Limiter
+	if s.Svc.Cfg.DisableRateLimit {
+		limiter.Disabled = true
+	}
+	if rt.Auth == Public {
+		if strings.HasPrefix(rt.Path, "/api/v1/auth/") && unsafeMethod(r.Method) {
+			if !limiter.Allow("auth:"+clientIP(r), 10, time.Minute) {
+				writeErr(w, &core.Error{Status: 429, Msg: "too many attempts; try again in a minute"})
+				return
+			}
+			if !s.originAllowed(r) {
+				writeErr(w, &core.Error{Status: 403, Msg: "cross-origin request rejected"})
+				return
+			}
+		}
+		if err := rt.H(c); err != nil {
+			s.handleErr(w, r, err)
+		}
+		return
+	}
+	p, err := s.authenticate(r, rt.Auth)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	if p.Kind == "app" && rt.Auth != AppRT {
+		writeErr(w, &core.Error{Status: 403, Msg: "app tokens cannot call this endpoint"})
+		return
+	}
+	if !limiter.Allow("api:"+p.UserID, 1200, time.Minute) {
+		writeErr(w, &core.Error{Status: 429, Msg: "rate limit exceeded"})
+		return
+	}
+	c.P = p
+	if wsKey := r.PathValue("ws"); wsKey != "" {
+		ws, err := s.Svc.GetWorkspace(ctx, wsKey)
+		if err != nil {
+			writeErr(w, &core.Error{Status: 404, Msg: "workspace not found"})
+			return
+		}
+		if p.Token != nil && p.Token.WorkspaceID != nil && *p.Token.WorkspaceID != ws.ID {
+			writeErr(w, &core.Error{Status: 403, Msg: "token is not valid for this workspace"})
+			return
+		}
+		perms, err := rbac.Effective(ctx, s.Svc.DB, p.UserID, ws.ID)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		if len(perms) == 0 {
+			writeErr(w, &core.Error{Status: 404, Msg: "workspace not found"})
+			return
+		}
+		if p.Token != nil {
+			perms = perms.Intersect(p.Token.Scopes)
+		}
+		c.WS, c.Perms = ws, perms
+	}
+	if rt.Perm != "" {
+		if c.Perms == nil {
+			writeErr(w, &core.Error{Status: 500, Msg: "route misconfigured"})
+			return
+		}
+		ok := false
+		for _, need := range strings.Split(rt.Perm, "|") {
+			if c.Perms.Has(need) {
+				ok = true
+			}
+		}
+		if !ok {
+			writeErr(w, &core.Error{Status: 403, Msg: "missing permission " + rt.Perm})
+			return
+		}
+	}
+	if err := rt.H(c); err != nil {
+		s.handleErr(w, r, err)
+	}
+}
+
+func (s *Server) handleErr(w http.ResponseWriter, r *http.Request, err error) {
+	if _, ok := core.AsError(err); !ok {
+		s.log.Error("handler error", "path", r.URL.Path, "err", err)
+	}
+	writeErr(w, err)
+}
+
+// serveShell serves the built React shell with SPA fallback.
+func (s *Server) serveShell(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.NotFound(w, r)
+		return
+	}
+	dir := s.Svc.Cfg.WebDir
+	clean := filepath.Clean("/" + r.URL.Path)
+	p := filepath.Join(dir, clean)
+	if st, err := os.Stat(p); err == nil && !st.IsDir() {
+		if strings.HasPrefix(clean, "/assets/") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		}
+		http.ServeFile(w, r, p)
+		return
+	}
+	index := filepath.Join(dir, "index.html")
+	if _, err := os.Stat(index); err != nil {
+		http.Error(w, "web shell not built: run `npm run build` in web/", 503)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-cache")
+	http.ServeFile(w, r, index)
+}
+
+func (s *Server) setSessionCookie(w http.ResponseWriter, val string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: val, Path: "/", HttpOnly: true, Secure: !s.Svc.Cfg.InsecureCookies,
+		SameSite: http.SameSiteLaxMode, MaxAge: maxAge})
+}
+
+var _ = context.Background

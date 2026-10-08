@@ -1,0 +1,714 @@
+package server
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/flutics/meadow/internal/auth"
+	"github.com/flutics/meadow/internal/core"
+	"github.com/flutics/meadow/internal/manifest"
+	"github.com/flutics/meadow/internal/rbac"
+)
+
+const ws = "/api/v1/workspaces/{ws}"
+
+func (s *Server) buildRoutes() []Route {
+	return []Route{
+		// auth
+		{"POST", "/api/v1/auth/login", Public, "", s.login},
+		{"POST", "/api/v1/auth/logout", Session, "", s.logout},
+		{"POST", "/api/v1/auth/cli", Public, "", s.cliLogin},
+		{"GET", "/api/v1/auth/providers", Public, "", s.providers},
+		{"GET", "/api/v1/manifest/schema", Public, "", s.manifestSchema},
+		{"GET", "/api/v1/permissions", User, "", s.permissionCatalog},
+
+		// current user
+		{"GET", "/api/v1/me", User, "", s.me},
+		{"PATCH", "/api/v1/me", Session, "", s.updateMe},
+		{"POST", "/api/v1/me/password", Session, "", s.changePassword},
+		{"PUT", "/api/v1/me/prefs", User, "", s.putPrefs},
+		{"GET", "/api/v1/me/tokens", User, "", s.listTokens},
+		{"POST", "/api/v1/me/tokens", Session, "", s.createToken},
+		{"DELETE", "/api/v1/me/tokens/{id}", Session, "", s.revokeToken},
+
+		// workspaces
+		{"GET", "/api/v1/workspaces", User, "", s.listWorkspaces},
+		{"POST", "/api/v1/workspaces", Session, "", s.createWorkspace},
+		{"GET", ws, User, rbac.WorkspacesRead, s.getWorkspace},
+		{"PATCH", ws, Session, rbac.WorkspacesUpdate, s.renameWorkspace},
+		{"DELETE", ws, Session, rbac.WorkspacesDelete, s.deleteWorkspace},
+		{"GET", ws + "/layout", User, rbac.WorkspacesRead, s.getLayout},
+		{"PUT", ws + "/layout", User, rbac.WorkspacesRead, s.putLayout},
+		{"GET", ws + "/audit", User, rbac.WorkspacesUpdate, s.audit},
+
+		// apps + datasets
+		{"GET", ws + "/apps", User, rbac.AppsRead, s.listApps},
+		{"POST", ws + "/apps/validate", User, rbac.AppsRead, s.validate},
+		{"POST", ws + "/apps/publish", User, rbac.AppsCreate + "|" + rbac.AppsUpdate, s.publish},
+		{"POST", ws + "/datasets", User, rbac.WorkspacesUpdate, s.publishDataset},
+		{"GET", ws + "/apps/{slug}", User, rbac.AppsRead, s.getApp},
+		{"DELETE", ws + "/apps/{slug}", User, rbac.AppsDelete, s.deleteApp},
+		{"POST", ws + "/apps/{slug}/token", Session, rbac.AppsRead, s.appToken},
+		{"POST", ws + "/apps/{slug}/queries/{id}", User, rbac.AppsRead, s.runQuery},
+		{"POST", ws + "/apps/{slug}/actions/{id}", User, rbac.AppsExecute, s.runAction},
+
+		// data sharing
+		{"GET", ws + "/grants", User, rbac.AppsRead, s.listGrants},
+		{"POST", ws + "/grants/{id}", User, rbac.AppsRead, s.decideGrant},
+		{"POST", ws + "/grants", User, rbac.AppsRead, s.shareExport},
+
+		// runtime (sandboxed iframe, bearer app token)
+		{"POST", "/api/v1/rt/apps/{app}/queries/{id}", AppRT, "", s.rtQuery},
+		{"POST", "/api/v1/rt/apps/{app}/actions/{id}", AppRT, "", s.rtAction},
+
+		// directory
+		{"GET", ws + "/users", User, rbac.UsersRead, s.listUsers},
+		{"POST", ws + "/users", User, rbac.UsersCreate, s.addUser},
+		{"PATCH", ws + "/users/{id}", User, rbac.UsersUpdate, s.updateUser},
+		{"PUT", ws + "/users/{id}/roles", User, rbac.UsersUpdate, s.setUserRoles},
+		{"DELETE", ws + "/users/{id}", User, rbac.UsersDelete, s.removeUser},
+		{"GET", ws + "/groups", User, rbac.GroupsRead, s.listGroups},
+		{"POST", ws + "/groups", User, rbac.GroupsCreate, s.createGroup},
+		{"PATCH", ws + "/groups/{id}", User, rbac.GroupsUpdate, s.updateGroup},
+		{"PUT", ws + "/groups/{id}/members", User, rbac.GroupsUpdate, s.setGroupMembers},
+		{"PUT", ws + "/groups/{id}/roles", User, rbac.GroupsUpdate, s.setGroupRoles},
+		{"DELETE", ws + "/groups/{id}", User, rbac.GroupsDelete, s.deleteGroup},
+		{"GET", ws + "/roles", User, rbac.WorkspacesRead, s.listRoles},
+		{"POST", ws + "/roles", User, rbac.WorkspacesUpdate, s.createRole},
+		{"PATCH", ws + "/roles/{id}", User, rbac.WorkspacesUpdate, s.updateRole},
+		{"DELETE", ws + "/roles/{id}", User, rbac.WorkspacesUpdate, s.deleteRole},
+
+		// identity provider + provisioning
+		{"GET", ws + "/sso", Session, rbac.WorkspacesUpdate, s.getSSO},
+		{"PUT", ws + "/sso", Session, rbac.WorkspacesUpdate, s.putSSO},
+		{"GET", ws + "/scim-tokens", Session, rbac.WorkspacesUpdate, s.listSCIMTokens},
+		{"POST", ws + "/scim-tokens", Session, rbac.WorkspacesUpdate, s.createSCIMToken},
+		{"DELETE", ws + "/scim-tokens/{id}", Session, rbac.WorkspacesUpdate, s.revokeSCIMToken},
+	}
+}
+
+// ---- auth ----
+
+func (s *Server) login(c *Ctx) error {
+	var in struct{ Email, Password string }
+	if err := c.Bind(&in); err != nil {
+		return err
+	}
+	ctx := c.R.Context()
+	u, err := s.Svc.Login(ctx, strings.TrimSpace(in.Email), in.Password)
+	if err != nil {
+		return err
+	}
+	raw, sess, err := s.Svc.CreateSession(ctx, u.ID, clientIP(c.R), c.R.UserAgent())
+	if err != nil {
+		return err
+	}
+	s.setSessionCookie(c.W, raw, int(core.SessionTTL.Seconds()))
+	return c.OK(map[string]any{"user": u, "csrf_token": sess.CSRF})
+}
+
+func (s *Server) logout(c *Ctx) error {
+	s.Svc.DeleteSession(c.R.Context(), c.P.rawCookie)
+	s.setSessionCookie(c.W, "", -1)
+	return c.OK(map[string]any{"ok": true})
+}
+
+// cliLogin exchanges credentials for a personal API token (used by `meadow login`).
+func (s *Server) cliLogin(c *Ctx) error {
+	var in struct {
+		Email, Password, Name, Workspace string
+		Days                             int
+	}
+	if err := c.Bind(&in); err != nil {
+		return err
+	}
+	ctx := c.R.Context()
+	u, err := s.Svc.Login(ctx, strings.TrimSpace(in.Email), in.Password)
+	if err != nil {
+		return err
+	}
+	wsID := ""
+	if in.Workspace != "" {
+		w, err := s.Svc.GetWorkspace(ctx, in.Workspace)
+		if err != nil || !s.Svc.IsMember(ctx, w.ID, u.ID) {
+			return &core.Error{Status: 404, Msg: "workspace not found"}
+		}
+		wsID = w.ID
+	}
+	name := in.Name
+	if name == "" {
+		name = "meadow CLI"
+	}
+	days := in.Days
+	if days <= 0 || days > 365 {
+		days = 90
+	}
+	raw, t, err := s.Svc.CreateAPIToken(ctx, u.ID, wsID, name, []string{"*"}, days)
+	if err != nil {
+		return err
+	}
+	return c.OK(map[string]any{"token": raw, "info": t, "user": u})
+}
+
+func (s *Server) providers(c *Ctx) error {
+	rows, err := s.Svc.DB.Query(c.R.Context(), `select w.slug, w.name from meadow.idp_configs c join meadow.workspaces w on w.id = c.workspace_id where c.enabled order by w.name`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	out := []map[string]string{}
+	for rows.Next() {
+		var slug, name string
+		rows.Scan(&slug, &name)
+		out = append(out, map[string]string{"workspace": slug, "name": name, "url": "/sso/" + slug + "/login"})
+	}
+	if s.Svc.Cfg.OIDCIssuer != "" {
+		out = append(out, map[string]string{"workspace": "", "name": "Single sign-on", "url": "/sso/_/login"})
+	}
+	return c.OK(map[string]any{"password": true, "sso": out})
+}
+
+func (s *Server) manifestSchema(c *Ctx) error {
+	c.W.Header().Set("Content-Type", "application/schema+json")
+	_, err := c.W.Write(manifest.JSONSchema)
+	return err
+}
+
+func (s *Server) permissionCatalog(c *Ctx) error {
+	return c.OK(map[string]any{"groups": rbac.Catalog, "all": rbac.All()})
+}
+
+// ---- me ----
+
+func (s *Server) me(c *Ctx) error {
+	ctx := c.R.Context()
+	u, err := s.Svc.GetUser(ctx, c.P.UserID)
+	if err != nil {
+		return err
+	}
+	wss, err := s.Svc.ListUserWorkspaces(ctx, u.ID)
+	if err != nil {
+		return err
+	}
+	out := map[string]any{
+		"user": u, "workspaces": wss, "prefs": s.Svc.GetPrefs(ctx, u.ID),
+		"can_create_workspace": s.Svc.CanCreateWorkspace(ctx, u.ID),
+		"content_url":          s.Svc.Cfg.ContentURL, "toolchain": s.Svc.Cfg.Toolchain,
+	}
+	if c.P.Session != nil {
+		out["csrf_token"] = c.P.Session.CSRF
+	}
+	return c.OK(out)
+}
+
+func (s *Server) updateMe(c *Ctx) error {
+	var in struct{ Name string }
+	if err := c.Bind(&in); err != nil {
+		return err
+	}
+	name := strings.TrimSpace(in.Name)
+	if name == "" || len(name) > 120 {
+		return &core.Error{Status: 400, Msg: "name is required"}
+	}
+	_, err := s.Svc.DB.Exec(c.R.Context(), `update meadow.users set name = $2 where id = $1`, c.P.UserID, name)
+	if err != nil {
+		return err
+	}
+	return s.me(c)
+}
+
+func (s *Server) changePassword(c *Ctx) error {
+	var in struct {
+		Current string `json:"current"`
+		New     string `json:"new"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return err
+	}
+	ctx := c.R.Context()
+	u, err := s.Svc.GetUser(ctx, c.P.UserID)
+	if err != nil {
+		return err
+	}
+	if u.PasswordHash != nil && !auth.VerifyPassword(*u.PasswordHash, in.Current) {
+		return &core.Error{Status: 400, Msg: "current password is incorrect"}
+	}
+	if err := s.Svc.SetPassword(ctx, u.ID, in.New); err != nil {
+		return err
+	}
+	return c.OK(map[string]any{"ok": true})
+}
+
+func (s *Server) putPrefs(c *Ctx) error {
+	var in struct {
+		Theme            string  `json:"theme"`
+		DefaultWorkspace *string `json:"default_workspace"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return err
+	}
+	if err := s.Svc.PutPrefs(c.R.Context(), c.P.UserID, in.Theme, in.DefaultWorkspace); err != nil {
+		return err
+	}
+	return c.OK(s.Svc.GetPrefs(c.R.Context(), c.P.UserID))
+}
+
+func (s *Server) listTokens(c *Ctx) error {
+	ts, err := s.Svc.ListAPITokens(c.R.Context(), c.P.UserID)
+	if err != nil {
+		return err
+	}
+	return c.OK(ts)
+}
+
+func (s *Server) createToken(c *Ctx) error {
+	var in struct {
+		Name      string   `json:"name"`
+		Workspace string   `json:"workspace"`
+		Scopes    []string `json:"scopes"`
+		Days      int      `json:"days"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return err
+	}
+	ctx := c.R.Context()
+	wsID := ""
+	if in.Workspace != "" {
+		w, err := s.Svc.GetWorkspace(ctx, in.Workspace)
+		if err != nil || !s.Svc.IsMember(ctx, w.ID, c.P.UserID) {
+			return &core.Error{Status: 404, Msg: "workspace not found"}
+		}
+		wsID = w.ID
+	}
+	raw, t, err := s.Svc.CreateAPIToken(ctx, c.P.UserID, wsID, in.Name, in.Scopes, in.Days)
+	if err != nil {
+		return err
+	}
+	return c.JSON(201, map[string]any{"token": raw, "info": t})
+}
+
+func (s *Server) revokeToken(c *Ctx) error {
+	if err := s.Svc.RevokeAPIToken(c.R.Context(), c.P.UserID, c.Param("id")); err != nil {
+		return err
+	}
+	return c.OK(map[string]any{"ok": true})
+}
+
+// ---- workspaces ----
+
+func (s *Server) listWorkspaces(c *Ctx) error {
+	wss, err := s.Svc.ListUserWorkspaces(c.R.Context(), c.P.UserID)
+	if err != nil {
+		return err
+	}
+	return c.OK(wss)
+}
+
+func (s *Server) createWorkspace(c *Ctx) error {
+	var in struct{ Name, Slug string }
+	if err := c.Bind(&in); err != nil {
+		return err
+	}
+	ctx := c.R.Context()
+	if !s.Svc.CanCreateWorkspace(ctx, c.P.UserID) {
+		return core.ErrForbidden
+	}
+	u, err := s.Svc.GetUser(ctx, c.P.UserID)
+	if err != nil {
+		return err
+	}
+	w, err := s.Svc.CreateWorkspace(ctx, u.OrgID, in.Name, in.Slug, u.ID)
+	if err != nil {
+		return err
+	}
+	return c.JSON(201, w)
+}
+
+func (s *Server) getWorkspace(c *Ctx) error {
+	w := *c.WS
+	w.Perms = c.Perms.List()
+	return c.OK(w)
+}
+
+func (s *Server) renameWorkspace(c *Ctx) error {
+	var in struct{ Name string }
+	if err := c.Bind(&in); err != nil {
+		return err
+	}
+	if err := s.Svc.RenameWorkspace(c.R.Context(), c.WS.ID, in.Name); err != nil {
+		return err
+	}
+	return c.OK(map[string]any{"ok": true})
+}
+
+func (s *Server) deleteWorkspace(c *Ctx) error {
+	if err := s.Svc.DeleteWorkspace(c.R.Context(), c.WS.ID); err != nil {
+		return err
+	}
+	return c.OK(map[string]any{"ok": true})
+}
+
+func (s *Server) getLayout(c *Ctx) error {
+	return c.OK(s.Svc.GetLayout(c.R.Context(), c.P.UserID, c.WS.ID))
+}
+
+func (s *Server) putLayout(c *Ctx) error {
+	var in struct {
+		Sidebar *[]core.SidebarItem `json:"sidebar"`
+		Tabs    *[]string           `json:"tabs"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return err
+	}
+	ctx := c.R.Context()
+	if in.Sidebar != nil {
+		if err := s.Svc.PutSidebar(ctx, c.P.UserID, c.WS.ID, *in.Sidebar); err != nil {
+			return err
+		}
+	}
+	if in.Tabs != nil {
+		if err := s.Svc.PutTabs(ctx, c.P.UserID, c.WS.ID, *in.Tabs); err != nil {
+			return err
+		}
+	}
+	return c.OK(s.Svc.GetLayout(ctx, c.P.UserID, c.WS.ID))
+}
+
+func (s *Server) audit(c *Ctx) error {
+	rows, err := s.Svc.DB.Query(c.R.Context(), `select l.at, coalesce(nullif(l.actor,''), u.name, 'system'), l.action, l.target, coalesce(l.meta,'{}'::jsonb)
+		from meadow.audit_log l left join meadow.users u on u.id = l.actor_id where l.workspace_id = $1 order by l.at desc limit 200`, c.WS.ID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	out := []map[string]any{}
+	for rows.Next() {
+		var at time.Time
+		var actor, action, target string
+		var meta map[string]any
+		if err := rows.Scan(&at, &actor, &action, &target, &meta); err != nil {
+			return err
+		}
+		out = append(out, map[string]any{"at": at, "actor": actor, "action": action, "target": target, "meta": meta})
+	}
+	return c.OK(out)
+}
+
+// ---- apps ----
+
+func (s *Server) listApps(c *Ctx) error {
+	apps, err := s.Svc.ListApps(c.R.Context(), c.WS.ID)
+	if err != nil {
+		return err
+	}
+	for _, a := range apps {
+		s.decorate(c, a)
+	}
+	return c.OK(apps)
+}
+
+func (s *Server) decorate(c *Ctx, a *core.AppInfo) {
+	if a.Kind == "app" {
+		a.ContentURL = s.Svc.Cfg.ContentURL + "/apps/" + a.Slug + "/"
+	}
+	mine := a.CreatedBy != nil && *a.CreatedBy == c.P.UserID
+	a.CanManage = c.Perms.Has(rbac.WorkspacesUpdate) || (mine && c.Perms.Has(rbac.AppsUpdate))
+}
+
+func (s *Server) getApp(c *Ctx) error {
+	d, err := s.Svc.GetApp(c.R.Context(), c.WS.ID, c.Param("slug"))
+	if err != nil {
+		return err
+	}
+	s.decorate(c, &d.AppInfo)
+	return c.OK(d)
+}
+
+func (s *Server) validate(c *Ctx) error {
+	body, err := readManifestBody(c)
+	if err != nil {
+		return err
+	}
+	m, err := manifest.Parse(body)
+	if err != nil {
+		return c.OK(map[string]any{"ok": false, "errors": []manifest.Issue{{Path: "", Message: err.Error()}}, "warnings": []manifest.Issue{}})
+	}
+	vr := manifest.Validate(m)
+	out := map[string]any{"ok": vr.OK(), "errors": nonNil(vr.Errors), "warnings": nonNil(vr.Warnings), "manifest": m}
+	return c.OK(out)
+}
+
+func nonNil(xs []manifest.Issue) []manifest.Issue {
+	if xs == nil {
+		return []manifest.Issue{}
+	}
+	return xs
+}
+
+// readManifestBody accepts raw YAML or {"manifest": "..."} JSON.
+func readManifestBody(c *Ctx) ([]byte, error) {
+	b, err := io.ReadAll(io.LimitReader(c.R.Body, 1<<20))
+	if err != nil {
+		return nil, &core.Error{Status: 400, Msg: "could not read body"}
+	}
+	if strings.HasPrefix(c.R.Header.Get("Content-Type"), "application/json") {
+		var in struct {
+			Manifest string `json:"manifest"`
+		}
+		if err := json.Unmarshal(b, &in); err != nil {
+			return nil, &core.Error{Status: 400, Msg: "invalid JSON body"}
+		}
+		return []byte(in.Manifest), nil
+	}
+	return b, nil
+}
+
+func formBool(r *http.Request, k string) bool {
+	v, _ := strconv.ParseBool(r.FormValue(k))
+	return v
+}
+
+// publish accepts multipart/form-data: manifest (file or field), bundle (file),
+// force, dry_run, git_sha, git_ref, repo_url.
+func (s *Server) publish(c *Ctx) error {
+	r := c.R
+	if err := r.ParseMultipartForm(maxBody); err != nil {
+		return &core.Error{Status: 400, Msg: "expected multipart/form-data with manifest and bundle"}
+	}
+	man := []byte(r.FormValue("manifest"))
+	if f, _, err := r.FormFile("manifest"); err == nil {
+		man, _ = io.ReadAll(f)
+		f.Close()
+	}
+	var bundle []byte
+	if f, _, err := r.FormFile("bundle"); err == nil {
+		bundle, _ = io.ReadAll(f)
+		f.Close()
+	}
+	trigger := "api"
+	if c.P.Kind == "pat" {
+		trigger = "cli"
+	}
+	if t := r.FormValue("trigger"); t == "mcp" || t == "git" || t == "cli" {
+		trigger = t
+	}
+	res, err := s.Svc.Publish(r.Context(), core.PublishInput{
+		WorkspaceID: c.WS.ID, ManifestYAML: man, Bundle: bundle, Force: formBool(r, "force"), DryRun: formBool(r, "dry_run"),
+		ActorID: c.P.UserID, Perms: c.Perms, Trigger: trigger, GitSHA: r.FormValue("git_sha"), GitRef: r.FormValue("git_ref"), RepoURL: r.FormValue("repo_url"),
+	})
+	return publishResponse(c, res, err)
+}
+
+func publishResponse(c *Ctx, res *core.PublishResult, err error) error {
+	if err != nil {
+		e, ok := core.AsError(err)
+		if ok && res != nil {
+			return c.JSON(e.Status, map[string]any{"error": e.Msg, "result": res})
+		}
+		return err
+	}
+	status := 200
+	if res.Created {
+		status = 201
+	}
+	return c.JSON(status, res)
+}
+
+func (s *Server) publishDataset(c *Ctx) error {
+	body, err := readManifestBody(c)
+	if err != nil {
+		return err
+	}
+	m, err := manifest.Parse(body)
+	if err != nil {
+		return &core.Error{Status: 422, Msg: err.Error()}
+	}
+	if m.Kind != "dataset" {
+		return &core.Error{Status: 422, Msg: "kind must be dataset"}
+	}
+	force := c.R.URL.Query().Get("force") == "true"
+	dry := c.R.URL.Query().Get("dry_run") == "true"
+	res, err := s.Svc.Publish(c.R.Context(), core.PublishInput{WorkspaceID: c.WS.ID, ManifestYAML: body, Force: force, DryRun: dry,
+		ActorID: c.P.UserID, Perms: c.Perms, Trigger: "api"})
+	return publishResponse(c, res, err)
+}
+
+func (s *Server) appInWS(c *Ctx) (*core.AppRef, error) {
+	a, err := s.Svc.FindApp(c.R.Context(), c.Param("slug"))
+	if err != nil || a.WorkspaceID != c.WS.ID {
+		return nil, core.ErrNotFound
+	}
+	return a, nil
+}
+
+func (s *Server) deleteApp(c *Ctx) error {
+	a, err := s.appInWS(c)
+	if err != nil {
+		return err
+	}
+	// Builders may delete only their own apps; admins may delete any.
+	if !c.Perms.Has(rbac.WorkspacesUpdate) && (a.CreatedBy == nil || *a.CreatedBy != c.P.UserID) {
+		return &core.Error{Status: 403, Msg: "you can only delete apps you created"}
+	}
+	if err := s.Svc.DeleteApp(c.R.Context(), a.ID); err != nil {
+		return err
+	}
+	s.Svc.Audit(c.R.Context(), c.WS.ID, c.P.UserID, "", "app.delete", a.Slug, nil)
+	return c.OK(map[string]any{"ok": true})
+}
+
+func (s *Server) appToken(c *Ctx) error {
+	a, err := s.appInWS(c)
+	if err != nil {
+		return err
+	}
+	if a.Kind != "app" {
+		return &core.Error{Status: 400, Msg: "datasets have no runtime"}
+	}
+	tok, exp, err := auth.SignAppToken(s.Svc.Cfg.Secret, c.P.UserID, a.ID, c.WS.ID)
+	if err != nil {
+		return err
+	}
+	return c.OK(map[string]any{
+		"token": tok, "expires_at": exp, "app_id": a.ID, "version": a.Version, "toolchain": a.Toolchain,
+		"api_url": s.Svc.Cfg.PublicURL + "/api/v1/rt/apps/" + a.ID,
+	})
+}
+
+type callBody struct {
+	Args map[string]any `json:"args"`
+}
+
+func (c *Ctx) args() (map[string]any, error) {
+	var b callBody
+	dec := json.NewDecoder(io.LimitReader(c.R.Body, 1<<20))
+	if err := dec.Decode(&b); err != nil && err != io.EOF {
+		return nil, &core.Error{Status: 400, Msg: "invalid JSON body"}
+	}
+	if b.Args == nil {
+		b.Args = map[string]any{}
+	}
+	return b.Args, nil
+}
+
+func (s *Server) runQuery(c *Ctx) error  { return s.call(c, false) }
+func (s *Server) runAction(c *Ctx) error { return s.call(c, true) }
+
+func (s *Server) call(c *Ctx, action bool) error {
+	a, err := s.appInWS(c)
+	if err != nil {
+		return err
+	}
+	args, err := c.args()
+	if err != nil {
+		return err
+	}
+	id, err := s.Svc.LoadIdentity(c.R.Context(), c.P.UserID, c.WS.ID)
+	if err != nil {
+		return err
+	}
+	var res *core.Result
+	if action {
+		res, err = s.Svc.RunAction(c.R.Context(), a.ID, c.Param("id"), args, id)
+	} else {
+		res, err = s.Svc.RunQuery(c.R.Context(), a.ID, c.Param("id"), args, id)
+	}
+	if err != nil {
+		return err
+	}
+	return c.OK(res)
+}
+
+// rt endpoints are called from the sandboxed iframe with a short-lived app token.
+func (s *Server) rtQuery(c *Ctx) error  { return s.rtCall(c, false) }
+func (s *Server) rtAction(c *Ctx) error { return s.rtCall(c, true) }
+
+func (s *Server) rtCall(c *Ctx, action bool) error {
+	ctx := c.R.Context()
+	a, err := s.Svc.FindApp(ctx, c.Param("app"))
+	if err != nil {
+		return err
+	}
+	if c.P.Kind == "app" && c.P.AppID != a.ID {
+		return &core.Error{Status: 403, Msg: "token is not valid for this app"}
+	}
+	if c.P.Token != nil && c.P.Token.WorkspaceID != nil && *c.P.Token.WorkspaceID != a.WorkspaceID {
+		return &core.Error{Status: 403, Msg: "token is not valid for this workspace"}
+	}
+	perms, err := rbac.Effective(ctx, s.Svc.DB, c.P.UserID, a.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	if c.P.Token != nil {
+		perms = perms.Intersect(c.P.Token.Scopes)
+	}
+	need := rbac.AppsRead
+	if action {
+		need = rbac.AppsExecute
+	}
+	if !perms.Has(need) {
+		return &core.Error{Status: 403, Msg: "missing permission " + need}
+	}
+	if !s.Svc.Limiter.Allow("rt:"+c.P.UserID+":"+a.ID, 600, time.Minute) {
+		return &core.Error{Status: 429, Msg: "rate limit exceeded"}
+	}
+	args, err := c.args()
+	if err != nil {
+		return err
+	}
+	id, err := s.Svc.LoadIdentity(ctx, c.P.UserID, a.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	var res *core.Result
+	if action {
+		res, err = s.Svc.RunAction(ctx, a.ID, c.Param("id"), args, id)
+	} else {
+		res, err = s.Svc.RunQuery(ctx, a.ID, c.Param("id"), args, id)
+	}
+	if err != nil {
+		return err
+	}
+	return c.OK(res)
+}
+
+// ---- grants ----
+
+func (s *Server) listGrants(c *Ctx) error {
+	gs, err := s.Svc.ListGrants(c.R.Context(), c.WS.ID, c.WS.Slug, c.P.UserID)
+	if err != nil {
+		return err
+	}
+	return c.OK(gs)
+}
+
+func (s *Server) decideGrant(c *Ctx) error {
+	var in struct{ Status string }
+	if err := c.Bind(&in); err != nil {
+		return err
+	}
+	if err := s.Svc.DecideGrant(c.R.Context(), c.Param("id"), c.P.UserID, in.Status); err != nil {
+		return err
+	}
+	return c.OK(map[string]any{"ok": true})
+}
+
+func (s *Server) shareExport(c *Ctx) error {
+	var in struct{ App, Export, Target string }
+	if err := c.Bind(&in); err != nil {
+		return err
+	}
+	a, err := s.Svc.FindApp(c.R.Context(), in.App)
+	if err != nil || a.WorkspaceID != c.WS.ID {
+		return core.ErrNotFound
+	}
+	id, err := s.Svc.ShareExport(c.R.Context(), a.Slug, in.Export, in.Target, c.P.UserID)
+	if err != nil {
+		return err
+	}
+	return c.JSON(201, map[string]any{"id": id})
+}

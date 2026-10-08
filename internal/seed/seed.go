@@ -68,7 +68,7 @@ func Run(ctx context.Context, s *core.Service, examplesDir, password string) err
 	}
 	type grp struct {
 		name, role, source string
-		members []string
+		members            []string
 	}
 	salesGroups := []grp{
 		{"Platform Admins", "Owner", "local", []string{"admin"}},
@@ -221,7 +221,7 @@ func seedRows(ctx context.Context, s *core.Service, ids map[string]string) error
 	ops := schemaOf(ctx, s, "ops-tickets")
 	tickets := []struct {
 		title, prio, status, assignee, requester, company string
-		ago                                                time.Duration
+		ago                                               time.Duration
 	}{
 		{"Laptop refresh for Q4 hires", "P2", "in_progress", "casey", "taylor", "", 48 * time.Hour},
 		{"Badge access for new office", "P1", "open", "alex", "sam", "", 4 * time.Hour},

@@ -297,7 +297,7 @@ func checkExpr(c *Column) string {
 	return strings.Join(parts, " and ")
 }
 
-func checkName(t, c string) string { return q(trunc63(t + "_" + c + "_chk")) }
+func checkName(t, c string) string  { return q(trunc63(t + "_" + c + "_chk")) }
 func uniqueName(t, c string) string { return q(trunc63(t + "_" + c + "_key")) }
 func indexName(t string, cols []string) string {
 	return q(trunc63(t + "_" + strings.Join(cols, "_") + "_idx"))

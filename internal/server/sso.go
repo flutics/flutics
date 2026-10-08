@@ -1,0 +1,230 @@
+package server
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/flutics/meadow/internal/auth"
+	"github.com/flutics/meadow/internal/core"
+	"github.com/coreos/go-oidc/v3/oidc"
+	"golang.org/x/oauth2"
+)
+
+// OIDC single sign-on. Each workspace may configure its own issuer/client
+// (stored encrypted); MEADOW_OIDC_* provides a global fallback. Uses the
+// authorization code flow with PKCE, state and nonce.
+
+type oidcCache struct {
+	mu sync.Mutex
+	m  map[string]cachedProvider
+}
+
+type cachedProvider struct {
+	p   *oidc.Provider
+	iss string
+	at  time.Time
+}
+
+func newOIDCCache() *oidcCache { return &oidcCache{m: map[string]cachedProvider{}} }
+
+func (c *oidcCache) forget(key string) {
+	c.mu.Lock()
+	delete(c.m, key)
+	c.mu.Unlock()
+}
+
+func (s *Server) provider(r *http.Request, key, issuer string) (*oidc.Provider, error) {
+	s.oidc.mu.Lock()
+	cp, ok := s.oidc.m[key]
+	s.oidc.mu.Unlock()
+	if ok && cp.iss == issuer && time.Since(cp.at) < time.Hour {
+		return cp.p, nil
+	}
+	p, err := oidc.NewProvider(r.Context(), issuer)
+	if err != nil {
+		return nil, err
+	}
+	s.oidc.mu.Lock()
+	s.oidc.m[key] = cachedProvider{p: p, iss: issuer, at: time.Now()}
+	s.oidc.mu.Unlock()
+	return p, nil
+}
+
+type ssoState struct {
+	WS       string `json:"ws"`
+	State    string `json:"state"`
+	Nonce    string `json:"nonce"`
+	Verifier string `json:"verifier"`
+	Exp      int64  `json:"exp"`
+}
+
+func (s *Server) sign(b []byte) string {
+	m := hmac.New(sha256.New, []byte("sso-state:"+s.Svc.Cfg.Secret))
+	m.Write(b)
+	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
+}
+
+func (s *Server) ssoFail(w http.ResponseWriter, r *http.Request, msg string) {
+	http.Redirect(w, r, "/login?error="+url.QueryEscape(msg), http.StatusFound)
+}
+
+// idpFor resolves the IdP for a workspace slug ("_" = global configuration).
+func (s *Server) idpFor(r *http.Request, slug string) (*core.IdPConfig, *core.Workspace, error) {
+	if slug == "_" {
+		if s.Svc.Cfg.OIDCIssuer == "" {
+			return nil, nil, core.ErrNotFound
+		}
+		return &core.IdPConfig{Issuer: s.Svc.Cfg.OIDCIssuer, ClientID: s.Svc.Cfg.OIDCClientID, ClientSecret: s.Svc.Cfg.OIDCClientSecret, Enabled: true, Global: true}, nil, nil
+	}
+	w, err := s.Svc.GetWorkspace(r.Context(), slug)
+	if err != nil {
+		return nil, nil, err
+	}
+	cfg, err := s.Svc.GetIdP(r.Context(), w.ID, true)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !cfg.Enabled || cfg.Issuer == "" || cfg.ClientID == "" {
+		return nil, nil, core.ErrNotFound
+	}
+	return cfg, w, nil
+}
+
+func (s *Server) oauthConfig(p *oidc.Provider, cfg *core.IdPConfig) *oauth2.Config {
+	return &oauth2.Config{ClientID: cfg.ClientID, ClientSecret: cfg.ClientSecret, Endpoint: p.Endpoint(),
+		RedirectURL: s.Svc.Cfg.PublicURL + "/sso/callback", Scopes: []string{oidc.ScopeOpenID, "email", "profile"}}
+}
+
+func (s *Server) ssoLogin(w http.ResponseWriter, r *http.Request) {
+	if !s.Svc.Limiter.Allow("sso:"+clientIP(r), 30, time.Minute) {
+		http.Error(w, "too many requests", 429)
+		return
+	}
+	slug := r.PathValue("ws")
+	cfg, _, err := s.idpFor(r, slug)
+	if err != nil {
+		s.ssoFail(w, r, "Single sign-on is not configured for this workspace")
+		return
+	}
+	p, err := s.provider(r, slug, cfg.Issuer)
+	if err != nil {
+		s.log.Error("oidc discovery", "issuer", cfg.Issuer, "err", err)
+		s.ssoFail(w, r, "Could not reach the identity provider")
+		return
+	}
+	st := ssoState{WS: slug, State: auth.NewToken(""), Nonce: auth.NewToken(""), Verifier: oauth2.GenerateVerifier(), Exp: time.Now().Add(10 * time.Minute).Unix()}
+	b, _ := json.Marshal(st)
+	val := base64.RawURLEncoding.EncodeToString(b) + "." + s.sign(b)
+	http.SetCookie(w, &http.Cookie{Name: "meadow_sso", Value: val, Path: "/sso", HttpOnly: true, Secure: !s.Svc.Cfg.InsecureCookies, SameSite: http.SameSiteLaxMode, MaxAge: 600})
+	u := s.oauthConfig(p, cfg).AuthCodeURL(st.State, oidc.Nonce(st.Nonce), oauth2.S256ChallengeOption(st.Verifier))
+	http.Redirect(w, r, u, http.StatusFound)
+}
+
+func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	ck, err := r.Cookie("meadow_sso")
+	if err != nil {
+		s.ssoFail(w, r, "Sign-in session expired, try again")
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: "meadow_sso", Value: "", Path: "/sso", MaxAge: -1, HttpOnly: true, Secure: !s.Svc.Cfg.InsecureCookies})
+	raw, sig, _ := strings.Cut(ck.Value, ".")
+	b, err := base64.RawURLEncoding.DecodeString(raw)
+	if err != nil || !hmac.Equal([]byte(sig), []byte(s.sign(b))) {
+		s.ssoFail(w, r, "Invalid sign-in state")
+		return
+	}
+	var st ssoState
+	if json.Unmarshal(b, &st) != nil || time.Now().Unix() > st.Exp || r.URL.Query().Get("state") != st.State {
+		s.ssoFail(w, r, "Invalid sign-in state")
+		return
+	}
+	if e := r.URL.Query().Get("error"); e != "" {
+		s.ssoFail(w, r, "Identity provider returned: "+e)
+		return
+	}
+	cfg, ws, err := s.idpFor(r, st.WS)
+	if err != nil {
+		s.ssoFail(w, r, "Single sign-on is not configured")
+		return
+	}
+	p, err := s.provider(r, st.WS, cfg.Issuer)
+	if err != nil {
+		s.ssoFail(w, r, "Could not reach the identity provider")
+		return
+	}
+	oc := s.oauthConfig(p, cfg)
+	tok, err := oc.Exchange(ctx, r.URL.Query().Get("code"), oauth2.VerifierOption(st.Verifier))
+	if err != nil {
+		s.ssoFail(w, r, "Could not complete sign-in")
+		return
+	}
+	rawID, _ := tok.Extra("id_token").(string)
+	idt, err := p.Verifier(&oidc.Config{ClientID: cfg.ClientID}).Verify(ctx, rawID)
+	if err != nil || idt.Nonce != st.Nonce {
+		s.ssoFail(w, r, "Invalid identity token")
+		return
+	}
+	var claims struct {
+		Email             string `json:"email"`
+		EmailVerified     *bool  `json:"email_verified"`
+		PreferredUsername string `json:"preferred_username"`
+		UPN               string `json:"upn"`
+		Name              string `json:"name"`
+	}
+	idt.Claims(&claims)
+	email := claims.Email
+	if email == "" && strings.Contains(claims.PreferredUsername, "@") {
+		email = claims.PreferredUsername
+	}
+	if email == "" {
+		email = claims.UPN
+	}
+	if email == "" || (claims.EmailVerified != nil && !*claims.EmailVerified) {
+		s.ssoFail(w, r, "Your identity provider did not return a verified email")
+		return
+	}
+	u, err := s.Svc.FindUserByEmail(ctx, email)
+	if err != nil {
+		if ws == nil || !cfg.JIT {
+			s.ssoFail(w, r, "Your account has not been provisioned")
+			return
+		}
+		u, err = s.Svc.CreateUser(ctx, ws.OrgID, email, claims.Name, "", "sso", nil)
+		if err != nil {
+			s.ssoFail(w, r, "Could not create your account")
+			return
+		}
+	}
+	if u.Status != "active" {
+		s.ssoFail(w, r, "This account is suspended")
+		return
+	}
+	dest := "/"
+	if ws != nil {
+		if !s.Svc.IsMember(ctx, ws.ID, u.ID) {
+			if !cfg.JIT {
+				s.ssoFail(w, r, "You are not a member of this workspace")
+				return
+			}
+			s.Svc.AddMember(ctx, ws.ID, u.ID, "sso")
+			s.Svc.SetSubjectRoles(ctx, ws.ID, "user", u.ID, []string{s.Svc.BuiltinRoleID(ctx, "Member")})
+		}
+		dest = "/w/" + ws.Slug
+		s.Svc.Audit(ctx, ws.ID, u.ID, "", "auth.sso", email, nil)
+	}
+	rawSess, _, err := s.Svc.CreateSession(ctx, u.ID, clientIP(r), r.UserAgent())
+	if err != nil {
+		s.ssoFail(w, r, "Could not create a session")
+		return
+	}
+	s.setSessionCookie(w, rawSess, int(core.SessionTTL.Seconds()))
+	http.Redirect(w, r, dest, http.StatusFound)
+}

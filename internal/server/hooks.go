@@ -1,0 +1,86 @@
+package server
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+)
+
+// gitHook is the push-to-deploy webhook stub. It verifies a GitHub-style
+// X-Hub-Signature-256 HMAC, matches the pushed repository to apps whose last
+// publish recorded that repo_url and queues a deploy row per app. A build worker
+// (not part of the MVP) would check out the commit and run `meadow publish`.
+func (s *Server) gitHook(w http.ResponseWriter, r *http.Request) {
+	secret := s.Svc.Cfg.GitWebhookSecret
+	if secret == "" {
+		writeJSON(w, 503, map[string]any{"error": "git webhook is not configured (set MEADOW_GIT_WEBHOOK_SECRET)"})
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, 5<<20))
+	if err != nil {
+		writeJSON(w, 400, map[string]any{"error": "could not read body"})
+		return
+	}
+	m := hmac.New(sha256.New, []byte(secret))
+	m.Write(body)
+	want := "sha256=" + hex.EncodeToString(m.Sum(nil))
+	if !hmac.Equal([]byte(want), []byte(r.Header.Get("X-Hub-Signature-256"))) {
+		writeJSON(w, 401, map[string]any{"error": "invalid signature"})
+		return
+	}
+	if ev := r.Header.Get("X-GitHub-Event"); ev != "" && ev != "push" {
+		writeJSON(w, 202, map[string]any{"ignored": ev})
+		return
+	}
+	var p struct {
+		Ref        string `json:"ref"`
+		After      string `json:"after"`
+		Repository struct {
+			FullName string `json:"full_name"`
+			CloneURL string `json:"clone_url"`
+			HTMLURL  string `json:"html_url"`
+			SSHURL   string `json:"ssh_url"`
+		} `json:"repository"`
+	}
+	if err := json.Unmarshal(body, &p); err != nil {
+		writeJSON(w, 400, map[string]any{"error": "invalid payload"})
+		return
+	}
+	ctx := r.Context()
+	norm := func(u string) string { return strings.TrimSuffix(strings.TrimSuffix(strings.ToLower(u), "/"), ".git") }
+	candidates := []string{norm(p.Repository.CloneURL), norm(p.Repository.HTMLURL), norm(p.Repository.SSHURL)}
+	rows, err := s.Svc.DB.Query(ctx, `select id, workspace_id, slug from meadow.apps
+		where lower(trim(trailing '/' from regexp_replace(coalesce(repo_url,''), '\.git$', ''))) = any($1)`, candidates)
+	if err != nil {
+		writeJSON(w, 500, map[string]any{"error": "internal error"})
+		return
+	}
+	type hit struct{ id, ws, slug string }
+	hits := []hit{}
+	for rows.Next() {
+		var h hit
+		rows.Scan(&h.id, &h.ws, &h.slug)
+		hits = append(hits, h)
+	}
+	rows.Close()
+	queued := []string{}
+	for _, h := range hits {
+		s.Svc.DB.Exec(ctx, `insert into meadow.deploys(workspace_id, app_id, trigger, status, repo, ref, sha, payload) values ($1,$2,'git','queued',$3,$4,$5,$6)`,
+			h.ws, h.id, p.Repository.FullName, p.Ref, p.After, json.RawMessage(body))
+		queued = append(queued, h.slug)
+	}
+	if len(hits) == 0 {
+		s.Svc.DB.Exec(ctx, `insert into meadow.deploys(trigger, status, repo, ref, sha) values ('git','unmatched',$1,$2,$3)`, p.Repository.FullName, p.Ref, p.After)
+	}
+	writeJSON(w, 202, map[string]any{"queued": queued, "sha": p.After})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(v)
+}

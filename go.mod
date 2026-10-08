@@ -5,6 +5,7 @@ go 1.24.4
 require (
 	github.com/coreos/go-oidc/v3 v3.14.1 // indirect
 	github.com/evanw/esbuild v0.25.5 // indirect
+	github.com/go-jose/go-jose/v4 v4.0.5 // indirect
 	github.com/golang-jwt/jwt/v5 v5.2.2 // indirect
 	github.com/google/jsonschema-go v0.3.0 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect

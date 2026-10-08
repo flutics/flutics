@@ -30,9 +30,9 @@ type Table struct {
 	Name       string     `json:"name"`
 	Visibility string     `json:"visibility,omitempty"` // private (default) | protected | public
 	ShareWith  []string   `json:"share_with,omitempty"`
-	Columns []*Column  `json:"columns"`
-	Indexes [][]string `json:"indexes,omitempty"`
-	RLS     RLS        `json:"rls"`
+	Columns    []*Column  `json:"columns"`
+	Indexes    [][]string `json:"indexes,omitempty"`
+	RLS        RLS        `json:"rls"`
 }
 
 type RLS struct {

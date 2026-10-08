@@ -1,0 +1,806 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/flutics/meadow/internal/core"
+)
+
+// SCIM 2.0 (RFC 7643/7644) for Users and Groups, authenticated with a per-workspace
+// bearer token. SCIM groups become Meadow groups (source=scim) whose membership is
+// read-only in the UI; admins bind roles to them.
+
+const (
+	scimUser   = "urn:ietf:params:scim:schemas:core:2.0:User"
+	scimGroup  = "urn:ietf:params:scim:schemas:core:2.0:Group"
+	scimList   = "urn:ietf:params:scim:api:messages:2.0:ListResponse"
+	scimError  = "urn:ietf:params:scim:api:messages:2.0:Error"
+	scimPatch  = "urn:ietf:params:scim:api:messages:2.0:PatchOp"
+	scimMaxPer = 200
+)
+
+type scimCtx struct {
+	w    http.ResponseWriter
+	r    *http.Request
+	wsID string
+	s    *Server
+}
+
+func (s *Server) mountSCIM(mux *http.ServeMux) {
+	h := func(f func(*scimCtx) error) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+			if !s.Svc.Limiter.Allow("scim:"+clientIP(r), 1200, time.Minute) {
+				scimErr(w, 429, "too many requests")
+				return
+			}
+			wsID, err := s.Svc.SCIMWorkspace(r.Context(), strings.TrimSpace(tok))
+			if tok == "" || err != nil {
+				scimErr(w, 401, "invalid bearer token")
+				return
+			}
+			c := &scimCtx{w: w, r: r, wsID: wsID, s: s}
+			if err := f(c); err != nil {
+				if e, ok := core.AsError(err); ok {
+					scimErr(w, e.Status, e.Msg)
+					return
+				}
+				s.log.Error("scim", "err", err)
+				scimErr(w, 500, "internal error")
+			}
+		}
+	}
+	mux.HandleFunc("GET /scim/v2/ServiceProviderConfig", h(scimSPC))
+	mux.HandleFunc("GET /scim/v2/ResourceTypes", h(scimResourceTypes))
+	mux.HandleFunc("GET /scim/v2/Schemas", h(scimSchemas))
+	mux.HandleFunc("GET /scim/v2/Users", h(scimListUsers))
+	mux.HandleFunc("POST /scim/v2/Users", h(scimCreateUser))
+	mux.HandleFunc("GET /scim/v2/Users/{id}", h(scimGetUser))
+	mux.HandleFunc("PUT /scim/v2/Users/{id}", h(scimPutUser))
+	mux.HandleFunc("PATCH /scim/v2/Users/{id}", h(scimPatchUser))
+	mux.HandleFunc("DELETE /scim/v2/Users/{id}", h(scimDeleteUser))
+	mux.HandleFunc("GET /scim/v2/Groups", h(scimListGroups))
+	mux.HandleFunc("POST /scim/v2/Groups", h(scimCreateGroup))
+	mux.HandleFunc("GET /scim/v2/Groups/{id}", h(scimGetGroup))
+	mux.HandleFunc("PUT /scim/v2/Groups/{id}", h(scimPutGroup))
+	mux.HandleFunc("PATCH /scim/v2/Groups/{id}", h(scimPatchGroup))
+	mux.HandleFunc("DELETE /scim/v2/Groups/{id}", h(scimDeleteGroup))
+}
+
+func scimErr(w http.ResponseWriter, status int, detail string) {
+	w.Header().Set("Content-Type", "application/scim+json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(map[string]any{"schemas": []string{scimError}, "status": strconv.Itoa(status), "detail": detail})
+}
+
+func (c *scimCtx) json(status int, v any) error {
+	c.w.Header().Set("Content-Type", "application/scim+json")
+	c.w.WriteHeader(status)
+	return json.NewEncoder(c.w).Encode(v)
+}
+
+func (c *scimCtx) bind(v any) error {
+	b, err := io.ReadAll(io.LimitReader(c.r.Body, 1<<20))
+	if err != nil || json.Unmarshal(b, v) != nil {
+		return &core.Error{Status: 400, Msg: "invalid JSON"}
+	}
+	return nil
+}
+
+func (c *scimCtx) base() string { return c.s.Svc.Cfg.PublicURL + "/scim/v2" }
+
+func scimSPC(c *scimCtx) error {
+	return c.json(200, map[string]any{
+		"schemas":               []string{"urn:ietf:params:scim:schemas:core:2.0:ServiceProviderConfig"},
+		"patch":                 map[string]bool{"supported": true},
+		"bulk":                  map[string]any{"supported": false, "maxOperations": 0, "maxPayloadSize": 0},
+		"filter":                map[string]any{"supported": true, "maxResults": scimMaxPer},
+		"changePassword":        map[string]bool{"supported": false},
+		"sort":                  map[string]bool{"supported": false},
+		"etag":                  map[string]bool{"supported": false},
+		"authenticationSchemes": []map[string]any{{"type": "oauthbearertoken", "name": "OAuth Bearer Token", "description": "Per-workspace SCIM token", "primary": true}},
+	})
+}
+
+func scimResourceTypes(c *scimCtx) error {
+	rt := func(name, schema string) map[string]any {
+		return map[string]any{"schemas": []string{"urn:ietf:params:scim:schemas:core:2.0:ResourceType"}, "id": name, "name": name,
+			"endpoint": "/" + name + "s", "schema": schema, "meta": map[string]string{"resourceType": "ResourceType", "location": c.base() + "/ResourceTypes/" + name}}
+	}
+	return c.json(200, map[string]any{"schemas": []string{scimList}, "totalResults": 2, "startIndex": 1, "itemsPerPage": 2,
+		"Resources": []any{rt("User", scimUser), rt("Group", scimGroup)}})
+}
+
+func scimSchemas(c *scimCtx) error {
+	attr := func(name, typ string, req bool) map[string]any {
+		return map[string]any{"name": name, "type": typ, "multiValued": false, "required": req, "mutability": "readWrite", "returned": "default", "uniqueness": "none"}
+	}
+	return c.json(200, map[string]any{"schemas": []string{scimList}, "totalResults": 2, "startIndex": 1, "itemsPerPage": 2, "Resources": []any{
+		map[string]any{"id": scimUser, "name": "User", "attributes": []any{attr("userName", "string", true), attr("displayName", "string", false), attr("active", "boolean", false), attr("externalId", "string", false)}},
+		map[string]any{"id": scimGroup, "name": "Group", "attributes": []any{attr("displayName", "string", true), attr("externalId", "string", false)}},
+	}})
+}
+
+// ---- users ----
+
+type scimName struct {
+	Formatted  string `json:"formatted,omitempty"`
+	GivenName  string `json:"givenName,omitempty"`
+	FamilyName string `json:"familyName,omitempty"`
+}
+
+type scimEmail struct {
+	Value   string `json:"value"`
+	Type    string `json:"type,omitempty"`
+	Primary bool   `json:"primary,omitempty"`
+}
+
+type scimUserIn struct {
+	UserName    string      `json:"userName"`
+	ExternalID  *string     `json:"externalId"`
+	DisplayName string      `json:"displayName"`
+	Name        scimName    `json:"name"`
+	Emails      []scimEmail `json:"emails"`
+	Active      any         `json:"active"`
+}
+
+func (u scimUserIn) email() string {
+	for _, e := range u.Emails {
+		if e.Primary && e.Value != "" {
+			return e.Value
+		}
+	}
+	if strings.Contains(u.UserName, "@") {
+		return u.UserName
+	}
+	if len(u.Emails) > 0 {
+		return u.Emails[0].Value
+	}
+	return u.UserName
+}
+
+func (u scimUserIn) displayName() string {
+	if u.DisplayName != "" {
+		return u.DisplayName
+	}
+	if u.Name.Formatted != "" {
+		return u.Name.Formatted
+	}
+	return strings.TrimSpace(u.Name.GivenName + " " + u.Name.FamilyName)
+}
+
+func scimBool(v any) (bool, bool) {
+	switch b := v.(type) {
+	case bool:
+		return b, true
+	case string:
+		x, err := strconv.ParseBool(strings.ToLower(b))
+		return x, err == nil
+	}
+	return false, false
+}
+
+func (c *scimCtx) userResource(u *core.User) map[string]any {
+	given, family, _ := strings.Cut(u.Name, " ")
+	groups := []map[string]string{}
+	rows, err := c.s.Svc.DB.Query(c.r.Context(), `select g.id, g.name from meadow.group_members gm join meadow.groups g on g.id = gm.group_id where gm.user_id = $1 and g.workspace_id = $2`, u.ID, c.wsID)
+	if err == nil {
+		for rows.Next() {
+			var id, n string
+			rows.Scan(&id, &n)
+			groups = append(groups, map[string]string{"value": id, "display": n, "$ref": c.base() + "/Groups/" + id})
+		}
+		rows.Close()
+	}
+	r := map[string]any{
+		"schemas": []string{scimUser}, "id": u.ID, "userName": u.Email, "displayName": u.Name,
+		"name":   scimName{Formatted: u.Name, GivenName: given, FamilyName: family},
+		"emails": []scimEmail{{Value: u.Email, Type: "work", Primary: true}}, "active": u.Status == "active", "groups": groups,
+		"meta": map[string]any{"resourceType": "User", "created": u.CreatedAt.UTC().Format(time.RFC3339), "lastModified": u.CreatedAt.UTC().Format(time.RFC3339), "location": c.base() + "/Users/" + u.ID},
+	}
+	if u.ExternalID != nil {
+		r["externalId"] = *u.ExternalID
+	}
+	return r
+}
+
+var scimFilterRe = regexp.MustCompile(`(?i)^\s*(\w+(?:\.\w+)?)\s+eq\s+"((?:[^"\\]|\\.)*)"\s*$`)
+
+func parseFilter(f string) (attr, val string, err error) {
+	if f == "" {
+		return "", "", nil
+	}
+	m := scimFilterRe.FindStringSubmatch(f)
+	if m == nil {
+		return "", "", &core.Error{Status: 400, Msg: "unsupported filter; only `attr eq \"value\"` is supported"}
+	}
+	return strings.ToLower(m[1]), strings.ReplaceAll(m[2], `\"`, `"`), nil
+}
+
+func paging(r *http.Request) (start, count int) {
+	start, _ = strconv.Atoi(r.URL.Query().Get("startIndex"))
+	if start < 1 {
+		start = 1
+	}
+	count = scimMaxPer
+	if v := r.URL.Query().Get("count"); v != "" {
+		count, _ = strconv.Atoi(v)
+	}
+	if count < 0 {
+		count = 0
+	}
+	if count > scimMaxPer {
+		count = scimMaxPer
+	}
+	return
+}
+
+func (c *scimCtx) listResponse(total, start int, items []any) error {
+	return c.json(200, map[string]any{"schemas": []string{scimList}, "totalResults": total, "startIndex": start, "itemsPerPage": len(items), "Resources": items})
+}
+
+func scimListUsers(c *scimCtx) error {
+	attr, val, err := parseFilter(c.r.URL.Query().Get("filter"))
+	if err != nil {
+		return err
+	}
+	us, err := c.s.Svc.ListMembers(c.r.Context(), c.wsID)
+	if err != nil {
+		return err
+	}
+	filtered := []*core.User{}
+	for _, u := range us {
+		switch attr {
+		case "":
+		case "username", "emails.value", "emails":
+			if !strings.EqualFold(u.Email, val) {
+				continue
+			}
+		case "externalid":
+			if u.ExternalID == nil || *u.ExternalID != val {
+				continue
+			}
+		case "id":
+			if u.ID != val {
+				continue
+			}
+		default:
+			return &core.Error{Status: 400, Msg: "unsupported filter attribute " + attr}
+		}
+		filtered = append(filtered, u)
+	}
+	start, count := paging(c.r)
+	items := []any{}
+	for i := start - 1; i < len(filtered) && len(items) < count; i++ {
+		items = append(items, c.userResource(filtered[i]))
+	}
+	return c.listResponse(len(filtered), start, items)
+}
+
+func (c *scimCtx) member(id string) (*core.User, error) {
+	u, err := c.s.Svc.GetUser(c.r.Context(), id)
+	if err != nil || !c.s.Svc.IsMember(c.r.Context(), c.wsID, u.ID) {
+		return nil, &core.Error{Status: 404, Msg: "user not found"}
+	}
+	return u, nil
+}
+
+func (c *scimCtx) orgID(ctx context.Context) (string, error) {
+	w, err := c.s.Svc.GetWorkspace(ctx, c.wsID)
+	if err != nil {
+		return "", err
+	}
+	return w.OrgID, nil
+}
+
+func scimCreateUser(c *scimCtx) error {
+	var in scimUserIn
+	if err := c.bind(&in); err != nil {
+		return err
+	}
+	ctx := c.r.Context()
+	email := strings.ToLower(strings.TrimSpace(in.email()))
+	if email == "" || !strings.Contains(email, "@") {
+		return &core.Error{Status: 400, Msg: "userName or a primary email is required"}
+	}
+	org, err := c.orgID(ctx)
+	if err != nil {
+		return err
+	}
+	u, err := c.s.Svc.FindUserByEmail(ctx, email)
+	if err == nil {
+		if u.OrgID != org {
+			return &core.Error{Status: 409, Msg: "user already exists"}
+		}
+		if c.s.Svc.IsMember(ctx, c.wsID, u.ID) {
+			return &core.Error{Status: 409, Msg: "user already exists"}
+		}
+		// Existing person (e.g. member of another workspace): link and add.
+		c.s.Svc.DB.Exec(ctx, `update meadow.users set external_id = coalesce($2, external_id) where id = $1`, u.ID, in.ExternalID)
+	} else {
+		u, err = c.s.Svc.CreateUser(ctx, org, email, in.displayName(), "", "scim", in.ExternalID)
+		if err != nil {
+			return err
+		}
+	}
+	if err := c.s.Svc.AddMember(ctx, c.wsID, u.ID, "scim"); err != nil {
+		return err
+	}
+	c.s.Svc.SetSubjectRoles(ctx, c.wsID, "user", u.ID, []string{c.s.Svc.BuiltinRoleID(ctx, "Member")})
+	if b, ok := scimBool(in.Active); ok && !b {
+		c.s.Svc.SetUserStatus(ctx, u.ID, "suspended")
+	}
+	c.s.Svc.Audit(ctx, c.wsID, "", "scim", "scim.user.create", email, nil)
+	u, _ = c.s.Svc.GetUser(ctx, u.ID)
+	return c.json(201, c.userResource(u))
+}
+
+func scimGetUser(c *scimCtx) error {
+	u, err := c.member(c.r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	return c.json(200, c.userResource(u))
+}
+
+func (c *scimCtx) applyUser(u *core.User, name, email *string, ext *string, active *bool) error {
+	ctx := c.r.Context()
+	db := c.s.Svc.DB
+	if name != nil && strings.TrimSpace(*name) != "" {
+		if _, err := db.Exec(ctx, `update meadow.users set name = $2 where id = $1`, u.ID, strings.TrimSpace(*name)); err != nil {
+			return err
+		}
+	}
+	if email != nil && strings.Contains(*email, "@") && !strings.EqualFold(*email, u.Email) {
+		if _, err := db.Exec(ctx, `update meadow.users set email = lower($2) where id = $1`, u.ID, *email); err != nil {
+			return &core.Error{Status: 409, Msg: "email already in use"}
+		}
+	}
+	if ext != nil {
+		db.Exec(ctx, `update meadow.users set external_id = $2 where id = $1`, u.ID, *ext)
+	}
+	if active != nil {
+		st := "active"
+		if !*active {
+			st = "suspended"
+		}
+		if err := c.s.Svc.SetUserStatus(ctx, u.ID, st); err != nil {
+			return err
+		}
+		c.s.Svc.Audit(ctx, c.wsID, "", "scim", "scim.user."+st, u.Email, nil)
+	}
+	return nil
+}
+
+func scimPutUser(c *scimCtx) error {
+	u, err := c.member(c.r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	var in scimUserIn
+	if err := c.bind(&in); err != nil {
+		return err
+	}
+	name, email := in.displayName(), in.email()
+	var active *bool
+	if b, ok := scimBool(in.Active); ok {
+		active = &b
+	}
+	if err := c.applyUser(u, &name, &email, in.ExternalID, active); err != nil {
+		return err
+	}
+	u, _ = c.s.Svc.GetUser(c.r.Context(), u.ID)
+	return c.json(200, c.userResource(u))
+}
+
+type patchOp struct {
+	Op    string          `json:"op"`
+	Path  string          `json:"path"`
+	Value json.RawMessage `json:"value"`
+}
+
+type patchReq struct {
+	Operations []patchOp `json:"Operations"`
+}
+
+func rawString(v json.RawMessage) (string, bool) {
+	var s string
+	if json.Unmarshal(v, &s) == nil {
+		return s, true
+	}
+	return "", false
+}
+
+func rawBool(v json.RawMessage) (bool, bool) {
+	var x any
+	if json.Unmarshal(v, &x) != nil {
+		return false, false
+	}
+	return scimBool(x)
+}
+
+func scimPatchUser(c *scimCtx) error {
+	u, err := c.member(c.r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	var in patchReq
+	if err := c.bind(&in); err != nil {
+		return err
+	}
+	var name, email, ext *string
+	var active *bool
+	given, family, _ := strings.Cut(u.Name, " ")
+	nameParts := false
+	set := func(path string, v json.RawMessage) {
+		switch strings.ToLower(path) {
+		case "active":
+			if b, ok := rawBool(v); ok {
+				active = &b
+			}
+		case "displayname", "name.formatted":
+			if s, ok := rawString(v); ok {
+				name = &s
+			}
+		case "name.givenname":
+			if s, ok := rawString(v); ok {
+				given, nameParts = s, true
+			}
+		case "name.familyname":
+			if s, ok := rawString(v); ok {
+				family, nameParts = s, true
+			}
+		case "username", `emails[type eq "work"].value`, "emails[primary eq true].value":
+			if s, ok := rawString(v); ok {
+				email = &s
+			}
+		case "externalid":
+			if s, ok := rawString(v); ok {
+				ext = &s
+			}
+		}
+	}
+	for _, op := range in.Operations {
+		switch strings.ToLower(op.Op) {
+		case "replace", "add":
+			if op.Path != "" {
+				set(op.Path, op.Value)
+				continue
+			}
+			var obj map[string]json.RawMessage
+			if json.Unmarshal(op.Value, &obj) != nil {
+				return &core.Error{Status: 400, Msg: "invalid patch value"}
+			}
+			for k, v := range obj {
+				if strings.EqualFold(k, "name") {
+					var n scimName
+					if json.Unmarshal(v, &n) == nil {
+						if n.Formatted != "" {
+							name = &n.Formatted
+						}
+						if n.GivenName != "" {
+							given, nameParts = n.GivenName, true
+						}
+						if n.FamilyName != "" {
+							family, nameParts = n.FamilyName, true
+						}
+					}
+					continue
+				}
+				set(k, v)
+			}
+		case "remove":
+			// Removing attributes is a no-op for the attributes Meadow stores.
+		default:
+			return &core.Error{Status: 400, Msg: "unsupported op " + op.Op}
+		}
+	}
+	if nameParts && name == nil {
+		n := strings.TrimSpace(given + " " + family)
+		name = &n
+	}
+	if err := c.applyUser(u, name, email, ext, active); err != nil {
+		return err
+	}
+	u, _ = c.s.Svc.GetUser(c.r.Context(), u.ID)
+	return c.json(200, c.userResource(u))
+}
+
+// scimDeleteUser deprovisions: the user leaves the workspace; with no other
+// memberships left they are suspended (sessions and tokens revoked).
+func scimDeleteUser(c *scimCtx) error {
+	u, err := c.member(c.r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	ctx := c.r.Context()
+	if err := c.s.Svc.RemoveMember(ctx, c.wsID, u.ID); err != nil {
+		return err
+	}
+	var others int
+	c.s.Svc.DB.QueryRow(ctx, `select count(*) from meadow.workspace_members where user_id = $1`, u.ID).Scan(&others)
+	if others == 0 {
+		c.s.Svc.SetUserStatus(ctx, u.ID, "suspended")
+	}
+	c.s.Svc.Audit(ctx, c.wsID, "", "scim", "scim.user.delete", u.Email, nil)
+	c.w.WriteHeader(204)
+	return nil
+}
+
+// ---- groups ----
+
+type scimMember struct {
+	Value   string `json:"value"`
+	Display string `json:"display,omitempty"`
+}
+
+type scimGroupIn struct {
+	DisplayName string       `json:"displayName"`
+	ExternalID  *string      `json:"externalId"`
+	Members     []scimMember `json:"members"`
+}
+
+func (c *scimCtx) groupResource(g *core.Group, withMembers bool) map[string]any {
+	r := map[string]any{"schemas": []string{scimGroup}, "id": g.ID, "displayName": g.Name,
+		"meta": map[string]any{"resourceType": "Group", "location": c.base() + "/Groups/" + g.ID}}
+	if g.ExternalID != nil {
+		r["externalId"] = *g.ExternalID
+	}
+	if withMembers {
+		ms := []map[string]string{}
+		for _, m := range g.Members {
+			ms = append(ms, map[string]string{"value": m.ID, "display": m.Name, "$ref": c.base() + "/Users/" + m.ID})
+		}
+		r["members"] = ms
+	}
+	return r
+}
+
+func scimListGroups(c *scimCtx) error {
+	attr, val, err := parseFilter(c.r.URL.Query().Get("filter"))
+	if err != nil {
+		return err
+	}
+	gs, err := c.s.Svc.ListGroups(c.r.Context(), c.wsID)
+	if err != nil {
+		return err
+	}
+	withMembers := !strings.Contains(strings.ToLower(c.r.URL.Query().Get("excludedAttributes")), "members")
+	filtered := []*core.Group{}
+	for _, g := range gs {
+		switch attr {
+		case "":
+		case "displayname":
+			if !strings.EqualFold(g.Name, val) {
+				continue
+			}
+		case "externalid":
+			if g.ExternalID == nil || *g.ExternalID != val {
+				continue
+			}
+		case "id":
+			if g.ID != val {
+				continue
+			}
+		default:
+			return &core.Error{Status: 400, Msg: "unsupported filter attribute " + attr}
+		}
+		filtered = append(filtered, g)
+	}
+	start, count := paging(c.r)
+	items := []any{}
+	for i := start - 1; i < len(filtered) && len(items) < count; i++ {
+		items = append(items, c.groupResource(filtered[i], withMembers))
+	}
+	return c.listResponse(len(filtered), start, items)
+}
+
+func (c *scimCtx) group(id string) (*core.Group, error) {
+	g, err := c.s.Svc.GetGroup(c.r.Context(), c.wsID, id)
+	if err != nil {
+		return nil, &core.Error{Status: 404, Msg: "group not found"}
+	}
+	return g, nil
+}
+
+func (c *scimCtx) memberIDs(ms []scimMember) ([]string, error) {
+	out := []string{}
+	for _, m := range ms {
+		if _, err := c.member(m.Value); err != nil {
+			return nil, &core.Error{Status: 400, Msg: fmt.Sprintf("member %s is not provisioned in this workspace", m.Value)}
+		}
+		out = append(out, m.Value)
+	}
+	return out, nil
+}
+
+func (c *scimCtx) markSynced(groupID string) {
+	c.s.Svc.DB.Exec(c.r.Context(), `update meadow.groups set synced_at = now(), source = 'scim' where id = $1`, groupID)
+}
+
+func scimCreateGroup(c *scimCtx) error {
+	var in scimGroupIn
+	if err := c.bind(&in); err != nil {
+		return err
+	}
+	ctx := c.r.Context()
+	ids, err := c.memberIDs(in.Members)
+	if err != nil {
+		return err
+	}
+	g, err := c.s.Svc.CreateGroup(ctx, c.wsID, in.DisplayName, "", "scim", in.ExternalID)
+	if err != nil {
+		return err
+	}
+	if len(ids) > 0 {
+		if err := c.s.Svc.SetGroupMembers(ctx, c.wsID, g.ID, ids); err != nil {
+			return err
+		}
+	}
+	c.s.Svc.Audit(ctx, c.wsID, "", "scim", "scim.group.create", g.Name, nil)
+	g, _ = c.group(g.ID)
+	return c.json(201, c.groupResource(g, true))
+}
+
+func scimGetGroup(c *scimCtx) error {
+	g, err := c.group(c.r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	return c.json(200, c.groupResource(g, true))
+}
+
+func scimPutGroup(c *scimCtx) error {
+	g, err := c.group(c.r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	var in scimGroupIn
+	if err := c.bind(&in); err != nil {
+		return err
+	}
+	ids, err := c.memberIDs(in.Members)
+	if err != nil {
+		return err
+	}
+	ctx := c.r.Context()
+	if in.DisplayName != "" && in.DisplayName != g.Name {
+		if err := c.s.Svc.UpdateGroup(ctx, c.wsID, g.ID, &in.DisplayName, nil); err != nil {
+			return err
+		}
+	}
+	if err := c.s.Svc.SetGroupMembers(ctx, c.wsID, g.ID, ids); err != nil {
+		return err
+	}
+	c.markSynced(g.ID)
+	g, _ = c.group(g.ID)
+	return c.json(200, c.groupResource(g, true))
+}
+
+var memberPathRe = regexp.MustCompile(`(?i)^members\[value eq "([^"]+)"\]$`)
+
+func scimPatchGroup(c *scimCtx) error {
+	g, err := c.group(c.r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	var in patchReq
+	if err := c.bind(&in); err != nil {
+		return err
+	}
+	ctx := c.r.Context()
+	members := map[string]bool{}
+	for _, m := range g.Members {
+		members[m.ID] = true
+	}
+	parseMembers := func(v json.RawMessage) ([]string, error) {
+		var ms []scimMember
+		if err := json.Unmarshal(v, &ms); err != nil {
+			var one scimMember
+			if json.Unmarshal(v, &one) != nil {
+				return nil, &core.Error{Status: 400, Msg: "invalid members value"}
+			}
+			ms = []scimMember{one}
+		}
+		return c.memberIDs(ms)
+	}
+	for _, op := range in.Operations {
+		path := strings.ToLower(op.Path)
+		switch strings.ToLower(op.Op) {
+		case "add", "replace":
+			switch {
+			case path == "members":
+				ids, err := parseMembers(op.Value)
+				if err != nil {
+					return err
+				}
+				if strings.EqualFold(op.Op, "replace") {
+					members = map[string]bool{}
+				}
+				for _, id := range ids {
+					members[id] = true
+				}
+			case path == "displayname":
+				if s, ok := rawString(op.Value); ok {
+					if err := c.s.Svc.UpdateGroup(ctx, c.wsID, g.ID, &s, nil); err != nil {
+						return err
+					}
+				}
+			case path == "externalid":
+				if s, ok := rawString(op.Value); ok {
+					c.s.Svc.DB.Exec(ctx, `update meadow.groups set external_id = $2 where id = $1`, g.ID, s)
+				}
+			case path == "":
+				var obj struct {
+					DisplayName *string      `json:"displayName"`
+					Members     []scimMember `json:"members"`
+				}
+				if json.Unmarshal(op.Value, &obj) != nil {
+					return &core.Error{Status: 400, Msg: "invalid patch value"}
+				}
+				if obj.DisplayName != nil {
+					if err := c.s.Svc.UpdateGroup(ctx, c.wsID, g.ID, obj.DisplayName, nil); err != nil {
+						return err
+					}
+				}
+				if obj.Members != nil {
+					ids, err := c.memberIDs(obj.Members)
+					if err != nil {
+						return err
+					}
+					for _, id := range ids {
+						members[id] = true
+					}
+				}
+			}
+		case "remove":
+			if m := memberPathRe.FindStringSubmatch(op.Path); m != nil {
+				delete(members, m[1])
+			} else if path == "members" {
+				if len(op.Value) == 0 {
+					members = map[string]bool{}
+				} else {
+					var ms []scimMember
+					json.Unmarshal(op.Value, &ms)
+					for _, x := range ms {
+						delete(members, x.Value)
+					}
+				}
+			}
+		default:
+			return &core.Error{Status: 400, Msg: "unsupported op " + op.Op}
+		}
+	}
+	ids := []string{}
+	for id := range members {
+		ids = append(ids, id)
+	}
+	if err := c.s.Svc.SetGroupMembers(ctx, c.wsID, g.ID, ids); err != nil {
+		return err
+	}
+	c.markSynced(g.ID)
+	c.s.Svc.Audit(ctx, c.wsID, "", "scim", "scim.group.patch", g.Name, map[string]any{"members": len(ids)})
+	g, _ = c.group(g.ID)
+	return c.json(200, c.groupResource(g, true))
+}
+
+func scimDeleteGroup(c *scimCtx) error {
+	g, err := c.group(c.r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	if err := c.s.Svc.DeleteGroup(c.r.Context(), c.wsID, g.ID); err != nil {
+		return err
+	}
+	c.s.Svc.Audit(c.r.Context(), c.wsID, "", "scim", "scim.group.delete", g.Name, nil)
+	c.w.WriteHeader(204)
+	return nil
+}

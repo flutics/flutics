@@ -24,36 +24,36 @@ type ExportInfo struct {
 
 // ImportInfo describes one import of an app and whether access is granted.
 type ImportInfo struct {
-	Ref         string  `json:"ref"`
-	App         string  `json:"app"`
-	AppName     string  `json:"app_name"`
-	Export      string  `json:"export"`
-	Kind        string  `json:"kind"`
-	Visibility  string  `json:"visibility"`
-	Status      string  `json:"status"` // approved | pending | revoked | denied
-	Via         string  `json:"via"`    // public | app | workspace | ""
-	GrantID     *string `json:"grant_id,omitempty"`
+	Ref        string  `json:"ref"`
+	App        string  `json:"app"`
+	AppName    string  `json:"app_name"`
+	Export     string  `json:"export"`
+	Kind       string  `json:"kind"`
+	Visibility string  `json:"visibility"`
+	Status     string  `json:"status"` // approved | pending | revoked | denied
+	Via        string  `json:"via"`    // public | app | workspace | ""
+	GrantID    *string `json:"grant_id,omitempty"`
 }
 
 // GrantInfo is a data-sharing grant from an exporter to an app or workspace.
 type GrantInfo struct {
-	ID            string     `json:"id"`
-	ExporterID    string     `json:"exporter_id"`
-	ExporterSlug  string     `json:"exporter"`
-	ExporterName  string     `json:"exporter_name"`
-	ExporterWS    string     `json:"exporter_workspace"`
-	ExportName    string     `json:"export"`
-	Visibility    string     `json:"visibility"`
-	TargetType    string     `json:"target_type"`
-	TargetSlug    string     `json:"target"`
-	TargetName    string     `json:"target_name"`
-	Status        string     `json:"status"`
-	Source        string     `json:"source"`
-	RequestedBy   string     `json:"requested_by"`
-	RequestedAt   time.Time  `json:"requested_at"`
-	DecidedBy     string     `json:"decided_by"`
-	DecidedAt     *time.Time `json:"decided_at,omitempty"`
-	CanDecide     bool       `json:"can_decide"`
+	ID           string     `json:"id"`
+	ExporterID   string     `json:"exporter_id"`
+	ExporterSlug string     `json:"exporter"`
+	ExporterName string     `json:"exporter_name"`
+	ExporterWS   string     `json:"exporter_workspace"`
+	ExportName   string     `json:"export"`
+	Visibility   string     `json:"visibility"`
+	TargetType   string     `json:"target_type"`
+	TargetSlug   string     `json:"target"`
+	TargetName   string     `json:"target_name"`
+	Status       string     `json:"status"`
+	Source       string     `json:"source"`
+	RequestedBy  string     `json:"requested_by"`
+	RequestedAt  time.Time  `json:"requested_at"`
+	DecidedBy    string     `json:"decided_by"`
+	DecidedAt    *time.Time `json:"decided_at,omitempty"`
+	CanDecide    bool       `json:"can_decide"`
 }
 
 type querier = rbac.Querier
@@ -72,9 +72,10 @@ func exportOf(ctx context.Context, q querier, appID, name string) (*manifest.Exp
 }
 
 // accessVia decides whether an importer may use an export:
-//   private   -> never
-//   public    -> any app in the exporter's workspace; other workspaces need a grant
-//   protected -> an approved grant to the importing app or its workspace
+//
+//	private   -> never
+//	public    -> any app in the exporter's workspace; other workspaces need a grant
+//	protected -> an approved grant to the importing app or its workspace
 func accessVia(ctx context.Context, q querier, exporterID, exporterWS string, e *manifest.Export, importerSlug, importerWS, importerWSSlug string) (string, *string, string, error) {
 	if e == nil || e.Visibility == manifest.Private {
 		return "", nil, "denied", nil

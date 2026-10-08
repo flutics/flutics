@@ -1,0 +1,464 @@
+package server
+
+import (
+	"strings"
+
+	"github.com/flutics/meadow/internal/core"
+	"github.com/flutics/meadow/internal/rbac"
+)
+
+// ---- users ----
+
+func (s *Server) listUsers(c *Ctx) error {
+	us, err := s.Svc.ListMembers(c.R.Context(), c.WS.ID)
+	if err != nil {
+		return err
+	}
+	return c.OK(us)
+}
+
+// addUser adds an existing org user to the workspace, or creates a local user.
+func (s *Server) addUser(c *Ctx) error {
+	var in struct {
+		Email    string   `json:"email"`
+		Name     string   `json:"name"`
+		Password string   `json:"password"`
+		Roles    []string `json:"roles"`
+		Groups   []string `json:"groups"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return err
+	}
+	ctx := c.R.Context()
+	if err := s.checkAssignable(c, in.Roles); err != nil {
+		return err
+	}
+	for _, gid := range in.Groups {
+		g, err := s.Svc.GetGroup(ctx, c.WS.ID, gid)
+		if err != nil {
+			return err
+		}
+		if err := s.checkGroupRoles(c, g); err != nil {
+			return err
+		}
+	}
+	u, err := s.Svc.FindUserByEmail(ctx, in.Email)
+	if err != nil {
+		u, err = s.Svc.CreateUser(ctx, c.WS.OrgID, in.Email, strings.TrimSpace(in.Name), in.Password, "local", nil)
+		if err != nil {
+			return err
+		}
+	} else if u.OrgID != c.WS.OrgID {
+		return &core.Error{Status: 409, Msg: "a user with this email already exists"}
+	}
+	if err := s.Svc.AddMember(ctx, c.WS.ID, u.ID, "local"); err != nil {
+		return err
+	}
+	roles := in.Roles
+	if len(roles) == 0 && len(in.Groups) == 0 {
+		roles = []string{s.Svc.BuiltinRoleID(ctx, "Member")}
+	}
+	if len(roles) > 0 {
+		if err := s.Svc.SetSubjectRoles(ctx, c.WS.ID, "user", u.ID, roles); err != nil {
+			return err
+		}
+	}
+	for _, gid := range in.Groups {
+		g, err := s.Svc.GetGroup(ctx, c.WS.ID, gid)
+		if err != nil {
+			return err
+		}
+		if err := s.checkGroupRoles(c, g); err != nil {
+			return err
+		}
+		if err := s.Svc.AddGroupMember(ctx, c.WS.ID, g.ID, u.ID); err != nil {
+			return err
+		}
+	}
+	s.Svc.Audit(ctx, c.WS.ID, c.P.UserID, "", "user.add", u.Email, nil)
+	return c.JSON(201, u)
+}
+
+func (s *Server) memberParam(c *Ctx) (*core.User, error) {
+	u, err := s.Svc.GetUser(c.R.Context(), c.Param("id"))
+	if err != nil || !s.Svc.IsMember(c.R.Context(), c.WS.ID, u.ID) {
+		return nil, core.ErrNotFound
+	}
+	return u, nil
+}
+
+func (s *Server) updateUser(c *Ctx) error {
+	var in struct {
+		Name   *string `json:"name"`
+		Status *string `json:"status"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return err
+	}
+	u, err := s.memberParam(c)
+	if err != nil {
+		return err
+	}
+	ctx := c.R.Context()
+	if in.Name != nil && strings.TrimSpace(*in.Name) != "" {
+		if _, err := s.Svc.DB.Exec(ctx, `update meadow.users set name = $2 where id = $1`, u.ID, strings.TrimSpace(*in.Name)); err != nil {
+			return err
+		}
+	}
+	if in.Status != nil {
+		if u.ID == c.P.UserID {
+			return &core.Error{Status: 400, Msg: "you cannot change your own status"}
+		}
+		if u.Source == "scim" {
+			return &core.Error{Status: 409, Msg: "this user is managed by your identity provider"}
+		}
+		if err := s.Svc.SetUserStatus(ctx, u.ID, *in.Status); err != nil {
+			return err
+		}
+		s.Svc.Audit(ctx, c.WS.ID, c.P.UserID, "", "user."+*in.Status, u.Email, nil)
+	}
+	u, _ = s.Svc.GetUser(ctx, u.ID)
+	return c.OK(u)
+}
+
+// checkAssignable prevents privilege escalation: callers may only hand out roles
+// whose permissions they hold themselves.
+func (s *Server) checkAssignable(c *Ctx, roleIDs []string) error {
+	if len(roleIDs) == 0 {
+		return nil
+	}
+	roles, err := s.Svc.ListRoles(c.R.Context(), c.WS.ID)
+	if err != nil {
+		return err
+	}
+	byID := map[string]*core.Role{}
+	for _, r := range roles {
+		byID[r.ID] = r
+	}
+	for _, id := range roleIDs {
+		r := byID[id]
+		if r == nil {
+			return &core.Error{Status: 400, Msg: "unknown role " + id}
+		}
+		for _, p := range r.Permissions {
+			if !c.Perms.Has(p) {
+				return &core.Error{Status: 403, Msg: "you cannot assign the " + r.Name + " role"}
+			}
+		}
+	}
+	return nil
+}
+
+func (s *Server) setUserRoles(c *Ctx) error {
+	var in struct {
+		Roles []string `json:"roles"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return err
+	}
+	u, err := s.memberParam(c)
+	if err != nil {
+		return err
+	}
+	if err := s.checkAssignable(c, in.Roles); err != nil {
+		return err
+	}
+	if err := s.Svc.SetSubjectRoles(c.R.Context(), c.WS.ID, "user", u.ID, in.Roles); err != nil {
+		return err
+	}
+	s.Svc.Audit(c.R.Context(), c.WS.ID, c.P.UserID, "", "user.roles", u.Email, map[string]any{"roles": in.Roles})
+	return c.OK(map[string]any{"ok": true})
+}
+
+func (s *Server) removeUser(c *Ctx) error {
+	u, err := s.memberParam(c)
+	if err != nil {
+		return err
+	}
+	if u.ID == c.P.UserID {
+		return &core.Error{Status: 400, Msg: "you cannot remove yourself"}
+	}
+	if err := s.Svc.RemoveMember(c.R.Context(), c.WS.ID, u.ID); err != nil {
+		return err
+	}
+	s.Svc.Audit(c.R.Context(), c.WS.ID, c.P.UserID, "", "user.remove", u.Email, nil)
+	return c.OK(map[string]any{"ok": true})
+}
+
+// checkMembers requires every user to already be a workspace member.
+func (s *Server) checkMembers(c *Ctx, ids []string) error {
+	for _, id := range ids {
+		if !s.Svc.IsMember(c.R.Context(), c.WS.ID, id) {
+			return &core.Error{Status: 400, Msg: "user " + id + " is not a member of this workspace"}
+		}
+	}
+	return nil
+}
+
+// checkGroupRoles stops callers from joining people to groups that carry more
+// privileges than they hold.
+func (s *Server) checkGroupRoles(c *Ctx, g *core.Group) error {
+	ids := []string{}
+	for _, r := range g.Roles {
+		ids = append(ids, r.ID)
+	}
+	return s.checkAssignable(c, ids)
+}
+
+// ---- groups ----
+
+func (s *Server) listGroups(c *Ctx) error {
+	gs, err := s.Svc.ListGroups(c.R.Context(), c.WS.ID)
+	if err != nil {
+		return err
+	}
+	return c.OK(gs)
+}
+
+func (s *Server) createGroup(c *Ctx) error {
+	var in struct {
+		Name        string   `json:"name"`
+		Description string   `json:"description"`
+		Members     []string `json:"members"`
+		Roles       []string `json:"roles"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return err
+	}
+	ctx := c.R.Context()
+	if len(in.Roles) > 0 {
+		if !c.Perms.Has(rbac.GroupsUpdate) {
+			return &core.Error{Status: 403, Msg: "missing permission " + rbac.GroupsUpdate}
+		}
+		if err := s.checkAssignable(c, in.Roles); err != nil {
+			return err
+		}
+	}
+	if err := s.checkMembers(c, in.Members); err != nil {
+		return err
+	}
+	g, err := s.Svc.CreateGroup(ctx, c.WS.ID, in.Name, in.Description, "local", nil)
+	if err != nil {
+		return err
+	}
+	if len(in.Members) > 0 {
+		if err := s.Svc.SetGroupMembers(ctx, c.WS.ID, g.ID, in.Members); err != nil {
+			return err
+		}
+	}
+	if len(in.Roles) > 0 {
+		if err := s.Svc.SetSubjectRoles(ctx, c.WS.ID, "group", g.ID, in.Roles); err != nil {
+			return err
+		}
+	}
+	s.Svc.Audit(ctx, c.WS.ID, c.P.UserID, "", "group.create", g.Name, nil)
+	g, _ = s.Svc.GetGroup(ctx, c.WS.ID, g.ID)
+	return c.JSON(201, g)
+}
+
+func (s *Server) updateGroup(c *Ctx) error {
+	var in struct {
+		Name        *string `json:"name"`
+		Description *string `json:"description"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return err
+	}
+	g, err := s.Svc.GetGroup(c.R.Context(), c.WS.ID, c.Param("id"))
+	if err != nil {
+		return err
+	}
+	if g.Source == "scim" && in.Name != nil {
+		return &core.Error{Status: 409, Msg: "this group is managed by your identity provider"}
+	}
+	if err := s.Svc.UpdateGroup(c.R.Context(), c.WS.ID, g.ID, in.Name, in.Description); err != nil {
+		return err
+	}
+	g, _ = s.Svc.GetGroup(c.R.Context(), c.WS.ID, g.ID)
+	return c.OK(g)
+}
+
+func (s *Server) setGroupMembers(c *Ctx) error {
+	var in struct {
+		Members []string `json:"members"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return err
+	}
+	g, err := s.Svc.GetGroup(c.R.Context(), c.WS.ID, c.Param("id"))
+	if err != nil {
+		return err
+	}
+	if g.Source == "scim" {
+		return &core.Error{Status: 409, Msg: "membership of this group is managed by your identity provider"}
+	}
+	if err := s.checkMembers(c, in.Members); err != nil {
+		return err
+	}
+	if err := s.checkGroupRoles(c, g); err != nil {
+		return err
+	}
+	if err := s.Svc.SetGroupMembers(c.R.Context(), c.WS.ID, g.ID, in.Members); err != nil {
+		return err
+	}
+	s.Svc.Audit(c.R.Context(), c.WS.ID, c.P.UserID, "", "group.members", g.Name, map[string]any{"count": len(in.Members)})
+	g, _ = s.Svc.GetGroup(c.R.Context(), c.WS.ID, g.ID)
+	return c.OK(g)
+}
+
+func (s *Server) setGroupRoles(c *Ctx) error {
+	var in struct {
+		Roles []string `json:"roles"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return err
+	}
+	g, err := s.Svc.GetGroup(c.R.Context(), c.WS.ID, c.Param("id"))
+	if err != nil {
+		return err
+	}
+	if err := s.checkAssignable(c, in.Roles); err != nil {
+		return err
+	}
+	if err := s.Svc.SetSubjectRoles(c.R.Context(), c.WS.ID, "group", g.ID, in.Roles); err != nil {
+		return err
+	}
+	s.Svc.Audit(c.R.Context(), c.WS.ID, c.P.UserID, "", "group.roles", g.Name, map[string]any{"roles": in.Roles})
+	g, _ = s.Svc.GetGroup(c.R.Context(), c.WS.ID, g.ID)
+	return c.OK(g)
+}
+
+func (s *Server) deleteGroup(c *Ctx) error {
+	g, err := s.Svc.GetGroup(c.R.Context(), c.WS.ID, c.Param("id"))
+	if err != nil {
+		return err
+	}
+	if g.Source == "scim" {
+		return &core.Error{Status: 409, Msg: "this group is managed by your identity provider"}
+	}
+	if err := s.Svc.DeleteGroup(c.R.Context(), c.WS.ID, g.ID); err != nil {
+		return err
+	}
+	s.Svc.Audit(c.R.Context(), c.WS.ID, c.P.UserID, "", "group.delete", g.Name, nil)
+	return c.OK(map[string]any{"ok": true})
+}
+
+// ---- roles ----
+
+func (s *Server) listRoles(c *Ctx) error {
+	rs, err := s.Svc.ListRoles(c.R.Context(), c.WS.ID)
+	if err != nil {
+		return err
+	}
+	return c.OK(rs)
+}
+
+func (s *Server) permsWithin(c *Ctx, perms []string) error {
+	for _, p := range perms {
+		if !c.Perms.Has(p) {
+			return &core.Error{Status: 403, Msg: "you cannot grant " + p}
+		}
+	}
+	return nil
+}
+
+func (s *Server) createRole(c *Ctx) error {
+	var in struct {
+		Name        string   `json:"name"`
+		Description string   `json:"description"`
+		Permissions []string `json:"permissions"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return err
+	}
+	if err := s.permsWithin(c, in.Permissions); err != nil {
+		return err
+	}
+	id, err := s.Svc.CreateRole(c.R.Context(), c.WS.ID, in.Name, in.Description, in.Permissions)
+	if err != nil {
+		return err
+	}
+	s.Svc.Audit(c.R.Context(), c.WS.ID, c.P.UserID, "", "role.create", in.Name, map[string]any{"permissions": in.Permissions})
+	return c.JSON(201, map[string]any{"id": id})
+}
+
+func (s *Server) updateRole(c *Ctx) error {
+	var in struct {
+		Name        *string  `json:"name"`
+		Description *string  `json:"description"`
+		Permissions []string `json:"permissions"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return err
+	}
+	if err := s.permsWithin(c, in.Permissions); err != nil {
+		return err
+	}
+	if err := s.Svc.UpdateRole(c.R.Context(), c.WS.ID, c.Param("id"), in.Name, in.Description, in.Permissions); err != nil {
+		return err
+	}
+	s.Svc.Audit(c.R.Context(), c.WS.ID, c.P.UserID, "", "role.update", c.Param("id"), map[string]any{"permissions": in.Permissions})
+	return c.OK(map[string]any{"ok": true})
+}
+
+func (s *Server) deleteRole(c *Ctx) error {
+	if err := s.Svc.DeleteRole(c.R.Context(), c.WS.ID, c.Param("id")); err != nil {
+		return err
+	}
+	s.Svc.Audit(c.R.Context(), c.WS.ID, c.P.UserID, "", "role.delete", c.Param("id"), nil)
+	return c.OK(map[string]any{"ok": true})
+}
+
+// ---- SSO / SCIM config ----
+
+func (s *Server) getSSO(c *Ctx) error {
+	cfg, err := s.Svc.GetIdP(c.R.Context(), c.WS.ID, false)
+	if err != nil {
+		return err
+	}
+	toks, err := s.Svc.ListSCIMTokens(c.R.Context(), c.WS.ID)
+	if err != nil {
+		return err
+	}
+	return c.OK(map[string]any{
+		"oidc": cfg, "redirect_uri": s.Svc.Cfg.PublicURL + "/sso/callback", "login_url": s.Svc.Cfg.PublicURL + "/sso/" + c.WS.Slug + "/login",
+		"scim_base_url": s.Svc.Cfg.PublicURL + "/scim/v2", "scim_tokens": toks,
+	})
+}
+
+func (s *Server) putSSO(c *Ctx) error {
+	var in core.IdPConfig
+	if err := c.Bind(&in); err != nil {
+		return err
+	}
+	if err := s.Svc.PutIdP(c.R.Context(), c.WS.ID, &in); err != nil {
+		return err
+	}
+	s.oidc.forget(c.WS.ID)
+	s.Svc.Audit(c.R.Context(), c.WS.ID, c.P.UserID, "", "sso.update", in.Issuer, map[string]any{"enabled": in.Enabled})
+	return s.getSSO(c)
+}
+
+func (s *Server) listSCIMTokens(c *Ctx) error {
+	toks, err := s.Svc.ListSCIMTokens(c.R.Context(), c.WS.ID)
+	if err != nil {
+		return err
+	}
+	return c.OK(toks)
+}
+
+func (s *Server) createSCIMToken(c *Ctx) error {
+	raw, err := s.Svc.CreateSCIMToken(c.R.Context(), c.WS.ID, c.P.UserID)
+	if err != nil {
+		return err
+	}
+	s.Svc.Audit(c.R.Context(), c.WS.ID, c.P.UserID, "", "scim.token.create", "", nil)
+	return c.JSON(201, map[string]any{"token": raw, "scim_base_url": s.Svc.Cfg.PublicURL + "/scim/v2"})
+}
+
+func (s *Server) revokeSCIMToken(c *Ctx) error {
+	if err := s.Svc.RevokeSCIMToken(c.R.Context(), c.WS.ID, c.Param("id")); err != nil {
+		return err
+	}
+	return c.OK(map[string]any{"ok": true})
+}

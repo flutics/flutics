@@ -56,11 +56,11 @@ type Compiled struct {
 }
 
 var (
-	identRe   = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
-	slugRe    = regexp.MustCompile(`^[a-z][a-z0-9-]{1,48}[a-z0-9]$`)
-	semverRe  = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
-	exportRe  = regexp.MustCompile(`^[a-z][a-z0-9_]*_v[0-9]+$`)
-	colorRe   = regexp.MustCompile(`^(#[0-9a-fA-F]{6}|[a-z]+)$`)
+	identRe  = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
+	slugRe   = regexp.MustCompile(`^[a-z][a-z0-9-]{1,48}[a-z0-9]$`)
+	semverRe = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
+	exportRe = regexp.MustCompile(`^[a-z][a-z0-9_]*_v[0-9]+$`)
+	colorRe  = regexp.MustCompile(`^(#[0-9a-fA-F]{6}|[a-z]+)$`)
 )
 
 // SupportedToolchains are the toolchain versions served by the content origin.

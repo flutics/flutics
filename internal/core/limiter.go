@@ -9,9 +9,9 @@ import (
 
 // Limiter is an in-memory keyed token-bucket limiter (Redis in production).
 type Limiter struct {
-	mu      sync.Mutex
-	buckets map[string]*entry
-	last    time.Time
+	mu       sync.Mutex
+	buckets  map[string]*entry
+	last     time.Time
 	Disabled bool
 }
 

@@ -8,28 +8,28 @@ import (
 )
 
 type Config struct {
-	DatabaseURL     string
-	Addr            string // platform shell + API
-	ContentAddr     string // sandboxed app content origin
-	PublicURL       string // e.g. http://localhost:8080
-	ContentURL      string // e.g. http://127.0.0.1:8081
-	Secret          string // signs app tokens, encrypts IdP secrets
-	DataDir         string
-	WebDir          string // built shell (Vite dist)
-	ToolchainDir    string // built toolchain (dist-toolchain)
-	ExamplesDir     string
-	Storage         string // local | s3
-	S3Bucket        string
-	CORSOrigins     []string
-	InsecureCookies bool
-	Seed            bool
-	SeedPassword    string
-	WebhookAllow    []string
+	DatabaseURL      string
+	Addr             string // platform shell + API
+	ContentAddr      string // sandboxed app content origin
+	PublicURL        string // e.g. http://localhost:8080
+	ContentURL       string // e.g. http://127.0.0.1:8081
+	Secret           string // signs app tokens, encrypts IdP secrets
+	DataDir          string
+	WebDir           string // built shell (Vite dist)
+	ToolchainDir     string // built toolchain (dist-toolchain)
+	ExamplesDir      string
+	Storage          string // local | s3
+	S3Bucket         string
+	CORSOrigins      []string
+	InsecureCookies  bool
+	Seed             bool
+	SeedPassword     string
+	WebhookAllow     []string
 	GitWebhookSecret string
-	OIDCIssuer      string
-	OIDCClientID    string
+	OIDCIssuer       string
+	OIDCClientID     string
 	OIDCClientSecret string
-	Toolchain       string
+	Toolchain        string
 	DisableRateLimit bool
 }
 
