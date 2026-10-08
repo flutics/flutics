@@ -319,7 +319,7 @@ function Versions({ app }: { app: any }) {
             <td>
               <span className="tg">{v.trigger}</span>
             </td>
-            <td className="mono">{v.git_sha ? v.git_sha.slice(0, 7) : '—'}</td>
+            <td className="mono">{v.git_sha ? `${v.git_sha.slice(0, 7)}${v.git_ref ? ' · ' + v.git_ref : ''}` : '—'}</td>
           </tr>
         ))}
       </tbody>

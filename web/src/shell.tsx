@@ -312,7 +312,7 @@ function Sidebar() {
   };
   const candidates = [
     ...Object.entries(PAGES)
-      .filter(([k, p]) => !sidebar.some((s) => s.type === 'page' && s.ref === k) && (!p.perm || can(p.perm)))
+      .filter(([k, p]) => ['home', 'catalog', 'connections'].includes(k) && !sidebar.some((s) => s.type === 'page' && s.ref === k) && (!p.perm || can(p.perm)))
       .map(([k, p]) => ({ type: 'page' as const, ref: k, label: p.label, icon: <I n={p.icon} /> })),
     ...apps
       .filter((a) => !sidebar.some((s) => s.type === 'app' && s.ref === a.slug))

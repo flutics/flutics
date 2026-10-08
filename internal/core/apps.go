@@ -58,6 +58,7 @@ type VersionInfo struct {
 	PublishedAt time.Time `json:"published_at"`
 	Trigger     string    `json:"trigger"`
 	GitSHA      *string   `json:"git_sha,omitempty"`
+	GitRef      *string   `json:"git_ref,omitempty"`
 	By          string    `json:"by"`
 }
 
@@ -145,7 +146,7 @@ func (s *Service) GetApp(ctx context.Context, wsID, slug string) (*AppDetail, er
 		return nil, err
 	}
 	d.Manifest, _ = manifest.FromJSON(mj)
-	rows, err := s.DB.Query(ctx, `select v.version, v.published_at, v.trigger, v.git_sha, coalesce(u.name,'') from meadow.app_versions v
+	rows, err := s.DB.Query(ctx, `select v.version, v.published_at, v.trigger, v.git_sha, v.git_ref, coalesce(u.name,'') from meadow.app_versions v
 		left join meadow.users u on u.id = v.published_by where v.app_id = $1 order by v.published_at desc limit 20`, a.ID)
 	if err != nil {
 		return nil, err
@@ -153,7 +154,7 @@ func (s *Service) GetApp(ctx context.Context, wsID, slug string) (*AppDetail, er
 	defer rows.Close()
 	for rows.Next() {
 		var v VersionInfo
-		rows.Scan(&v.Version, &v.PublishedAt, &v.Trigger, &v.GitSHA, &v.By)
+		rows.Scan(&v.Version, &v.PublishedAt, &v.Trigger, &v.GitSHA, &v.GitRef, &v.By)
 		d.Versions = append(d.Versions, v)
 	}
 	return d, nil

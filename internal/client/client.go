@@ -1,0 +1,279 @@
+// Package client is the HTTP client used by the meadow CLI and MCP server.
+package client
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/allanbr/meadow/internal/bundler"
+)
+
+// Config is persisted at ~/.config/meadow/config.json (mode 0600).
+type Config struct {
+	URL       string `json:"url"`
+	Token     string `json:"token,omitempty"`
+	TokenID   string `json:"token_id,omitempty"`
+	Email     string `json:"email,omitempty"`
+	Workspace string `json:"workspace,omitempty"`
+}
+
+// ConfigPath honours MEADOW_CONFIG_DIR and XDG_CONFIG_HOME.
+func ConfigPath() string {
+	if d := os.Getenv("MEADOW_CONFIG_DIR"); d != "" {
+		return filepath.Join(d, "config.json")
+	}
+	d, err := os.UserConfigDir()
+	if err != nil {
+		d = "."
+	}
+	return filepath.Join(d, "meadow", "config.json")
+}
+
+// LoadConfig reads the config file and applies MEADOW_URL / MEADOW_TOKEN / MEADOW_WORKSPACE.
+func LoadConfig() *Config {
+	c := &Config{URL: "http://localhost:8080"}
+	if b, err := os.ReadFile(ConfigPath()); err == nil {
+		json.Unmarshal(b, c)
+	}
+	if v := os.Getenv("MEADOW_URL"); v != "" {
+		c.URL = v
+	}
+	if v := os.Getenv("MEADOW_TOKEN"); v != "" {
+		c.Token = v
+	}
+	if v := os.Getenv("MEADOW_WORKSPACE"); v != "" {
+		c.Workspace = v
+	}
+	c.URL = strings.TrimRight(c.URL, "/")
+	return c
+}
+
+func (c *Config) Save() error {
+	p := ConfigPath()
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+		return err
+	}
+	b, _ := json.MarshalIndent(c, "", "  ")
+	return os.WriteFile(p, b, 0o600)
+}
+
+// Client talks to the Meadow API with a personal access token.
+type Client struct {
+	URL   string
+	Token string
+	HTTP  *http.Client
+}
+
+func New(cfg *Config) *Client {
+	return &Client{URL: cfg.URL, Token: cfg.Token, HTTP: &http.Client{Timeout: 2 * time.Minute}}
+}
+
+// APIError is a non-2xx response.
+type APIError struct {
+	Status int
+	Msg    string
+	Body   map[string]any
+}
+
+func (e *APIError) Error() string { return fmt.Sprintf("%s (HTTP %d)", e.Msg, e.Status) }
+
+func (c *Client) do(req *http.Request, out any) error {
+	if c.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
+	req.Header.Set("User-Agent", "meadow-cli")
+	res, err := c.HTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(res.Body, 32<<20))
+	if res.StatusCode >= 300 {
+		e := &APIError{Status: res.StatusCode, Msg: http.StatusText(res.StatusCode)}
+		if json.Unmarshal(b, &e.Body) == nil {
+			if m, ok := e.Body["error"].(string); ok && m != "" {
+				e.Msg = m
+			}
+		}
+		if res.StatusCode == 401 {
+			e.Msg += "; run `meadow login`"
+		}
+		return e
+	}
+	if out == nil {
+		return nil
+	}
+	if p, ok := out.(*[]byte); ok {
+		*p = b
+		return nil
+	}
+	return json.Unmarshal(b, out)
+}
+
+// Do sends a JSON request.
+func (c *Client) Do(method, path string, body, out any) error {
+	var r io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		r = bytes.NewReader(b)
+	}
+	req, err := http.NewRequest(method, c.URL+path, r)
+	if err != nil {
+		return err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	return c.do(req, out)
+}
+
+// Login exchanges email/password for a personal access token.
+func (c *Client) Login(email, password, workspace string) (token, tokenID string, user map[string]any, err error) {
+	host, _ := os.Hostname()
+	var out struct {
+		Token string         `json:"token"`
+		Info  map[string]any `json:"info"`
+		User  map[string]any `json:"user"`
+	}
+	err = c.Do("POST", "/api/v1/auth/cli", map[string]any{"email": email, "password": password, "workspace": workspace, "name": "meadow CLI (" + host + ")"}, &out)
+	if err != nil {
+		return
+	}
+	id, _ := out.Info["id"].(string)
+	return out.Token, id, out.User, nil
+}
+
+func ws(w string) string { return "/api/v1/workspaces/" + url.PathEscape(w) }
+
+func (c *Client) Me() (map[string]any, error) {
+	var out map[string]any
+	return out, c.Do("GET", "/api/v1/me", nil, &out)
+}
+
+func (c *Client) Workspaces() ([]map[string]any, error) {
+	var out []map[string]any
+	return out, c.Do("GET", "/api/v1/workspaces", nil, &out)
+}
+
+func (c *Client) Apps(w string) ([]map[string]any, error) {
+	var out []map[string]any
+	return out, c.Do("GET", ws(w)+"/apps", nil, &out)
+}
+
+func (c *Client) App(w, slug string) (map[string]any, error) {
+	var out map[string]any
+	return out, c.Do("GET", ws(w)+"/apps/"+url.PathEscape(slug), nil, &out)
+}
+
+func (c *Client) Call(w, slug, kind, id string, args map[string]any) (map[string]any, error) {
+	var out map[string]any
+	if args == nil {
+		args = map[string]any{}
+	}
+	return out, c.Do("POST", ws(w)+"/apps/"+url.PathEscape(slug)+"/"+kind+"/"+url.PathEscape(id), map[string]any{"args": args}, &out)
+}
+
+func (c *Client) Validate(w string, manifest []byte) (map[string]any, error) {
+	var out map[string]any
+	return out, c.Do("POST", ws(w)+"/apps/validate", map[string]any{"manifest": string(manifest)}, &out)
+}
+
+func (c *Client) Schema() ([]byte, error) {
+	req, _ := http.NewRequest("GET", c.URL+"/api/v1/manifest/schema", nil)
+	var b []byte
+	return b, c.do(req, &b)
+}
+
+// PublishOptions control a publish.
+type PublishOptions struct {
+	Force, DryRun bool
+	Trigger       string
+	GitSHA        string
+	GitRef        string
+	RepoURL       string
+}
+
+// Publish builds the app in dir (datasets need no bundle) and uploads it.
+func (c *Client) Publish(w, dir string, o PublishOptions) (map[string]any, error) {
+	man, err := os.ReadFile(filepath.Join(dir, "meadow.yaml"))
+	if err != nil {
+		return nil, fmt.Errorf("read meadow.yaml: %w", err)
+	}
+	var bundle []byte
+	if _, err := bundler.Entry(dir); err == nil {
+		if bundle, err = bundler.Build(dir, true); err != nil {
+			return nil, err
+		}
+	}
+	if o.GitSHA == "" {
+		o.GitSHA, o.GitRef, o.RepoURL = GitInfo(dir)
+	}
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	fw, _ := mw.CreateFormFile("manifest", "meadow.yaml")
+	fw.Write(man)
+	if bundle != nil {
+		fw, _ = mw.CreateFormFile("bundle", "app.js")
+		fw.Write(bundle)
+	}
+	for k, v := range map[string]string{"git_sha": o.GitSHA, "git_ref": o.GitRef, "repo_url": o.RepoURL, "trigger": o.Trigger} {
+		if v != "" {
+			mw.WriteField(k, v)
+		}
+	}
+	if o.Force {
+		mw.WriteField("force", "true")
+	}
+	if o.DryRun {
+		mw.WriteField("dry_run", "true")
+	}
+	mw.Close()
+	req, err := http.NewRequest("POST", c.URL+ws(w)+"/apps/publish", &buf)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	var out map[string]any
+	err = c.do(req, &out)
+	var ae *APIError
+	if errors.As(err, &ae) && ae.Body != nil {
+		if r, ok := ae.Body["result"].(map[string]any); ok {
+			return r, err
+		}
+	}
+	return out, err
+}
+
+// GitInfo returns HEAD sha, branch and origin URL when dir is in a git work tree.
+func GitInfo(dir string) (sha, ref, repo string) {
+	run := func(args ...string) string {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		b, err := cmd.Output()
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSpace(string(b))
+	}
+	sha = run("rev-parse", "HEAD")
+	if sha == "" {
+		return "", "", ""
+	}
+	ref = run("rev-parse", "--abbrev-ref", "HEAD")
+	repo = run("remote", "get-url", "origin")
+	return
+}
