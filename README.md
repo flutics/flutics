@@ -13,6 +13,8 @@ cmd/meadow       CLI and MCP server
 internal/        manifest, core (publish, runtime, sharing), server (HTTP, SCIM, SSO), rbac, auth, …
 web/             shell SPA (React, antd, Vite) and the app toolchain (import map + SDK)
 skills/meadow-apps/SKILL.md   guide for coding agents
+AGENTS.md        rules for agents working on this repo (keep README.md current)
+PLANS.md         roadmap, open gaps, decision log
 ```
 
 ## Run it
