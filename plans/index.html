@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Meadow plans</title>
+  <link rel="stylesheet" href="plans.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="inner">
+      <a class="brand" href="index.html"><span class="logo">M</span> Meadow plans</a>
+      <nav>
+        <a href="index.html" aria-current="page">Overview</a>
+        <a href="roadmap.html">Roadmap</a>
+        <a href="production-readiness.html">Production readiness</a>
+        <a href="agent-access.html">Agent access</a>
+        <a href="dolibarr.html">Dolibarr</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <div class="card">
+      <h1>Plans</h1>
+      <p class="lead">Design notes and checklists for Meadow. Each document is standalone HTML; update it when the related work moves.</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Plan</th>
+              <th>Status</th>
+              <th>Summary</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="nowrap"><a href="roadmap.html#done">MVP platform</a></td>
+              <td><span class="tag done">Done</span></td>
+              <td>Server, manifest, RLS runtime, data sharing, auth (SSO, SCIM, PATs), shell, CLI and MCP, storage settings, signed webhooks, event log, Snowflake connections part 1.</td>
+            </tr>
+            <tr>
+              <td class="nowrap"><a href="roadmap.html">Roadmap</a></td>
+              <td><span class="tag progress">In progress</span></td>
+              <td>Done / Next / Deferred work and the decision log (moved from <code>PLANS.md</code>).</td>
+            </tr>
+            <tr>
+              <td class="nowrap"><a href="production-readiness.html">Production readiness</a></td>
+              <td><span class="tag next">Next</span></td>
+              <td>Hardening checklist before real users: IdP, storage, audit, rate limits, ops, secrets, DR. P0 ≈ 2–3 weeks.</td>
+            </tr>
+            <tr>
+              <td class="nowrap"><a href="agent-access.html">Agent access</a></td>
+              <td><span class="tag next">Next</span></td>
+              <td>Expose every app’s manifest queries and actions as MCP tools (same RBAC/RLS), with OAuth over Streamable HTTP.</td>
+            </tr>
+            <tr>
+              <td class="nowrap"><a href="dolibarr.html">Dolibarr example apps</a></td>
+              <td><span class="tag deferred">Deferred</span></td>
+              <td>ERP/CRM example apps and an importer for an existing Dolibarr instance; platform gaps noted.</td>
+            </tr>
+            <tr>
+              <td class="nowrap">Snowflake execution</td>
+              <td><span class="tag deferred">Deferred</span></td>
+              <td>Connections part 2: per-user OAuth, gosnowflake driver, statement timeout and max rows. Registry and validation already shipped (see roadmap).</td>
+            </tr>
+            <tr>
+              <td class="nowrap">Automations &amp; workflow runners</td>
+              <td><span class="tag deferred">Deferred</span></td>
+              <td>Event subscribers and pluggable external engines; until then signed webhooks.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="muted small">Agents: keep these pages current when you change related behavior; add new plans as HTML under <code>plans/</code>. See <code>AGENTS.md</code>.</p>
+    </div>
+  </main>
+</body>
+</html>

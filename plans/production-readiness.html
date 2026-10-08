@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Production readiness · Meadow plans</title>
+  <link rel="stylesheet" href="plans.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="inner">
+      <a class="brand" href="index.html"><span class="logo">M</span> Meadow plans</a>
+      <nav>
+        <a href="index.html">Overview</a>
+        <a href="roadmap.html">Roadmap</a>
+        <a href="production-readiness.html" aria-current="page">Production readiness</a>
+        <a href="agent-access.html">Agent access</a>
+        <a href="dolibarr.html">Dolibarr</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <div class="card">
+      <div class="meta"><span class="tag next">Next</span><span>Updated 2026-10-08</span><span>Checked against commit 102175e</span></div>
+      <h1>Production readiness</h1>
+      <p class="lead">What Meadow needs before real users, in priority order. Each item records the current code state, the work, and how we know it is done.</p>
+      <div class="stats">
+        <div class="stat"><div class="label">P0 · before first real users</div><div class="value">13 items · 12–15 d</div></div>
+        <div class="stat"><div class="label">P1 · before wider rollout</div><div class="value">7 items · 11.5–13.5 d</div></div>
+        <div class="stat"><div class="label">P2 · later</div><div class="value">2 items · 6–8 d</div></div>
+      </div>
+      <p class="muted small" style="margin-top:12px">Efforts are engineer-days for one person familiar with the codebase, including tests and README updates. “d” = day.</p>
+    </div>
+
+    <div class="card">
+      <h2 id="summary">Checklist <a class="anchor" href="#summary">#</a></h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>ID</th><th>Item</th><th>Phase</th><th class="num">Effort</th></tr></thead>
+          <tbody>
+            <tr><td class="nowrap"><a href="#pr-01">PR-01</a></td><td>Real IdP tests for OIDC SSO and SCIM (Entra ID, Okta)</td><td><span class="tag p0">P0</span></td><td class="num">1.5–2 d</td></tr><tr><td class="nowrap"><a href="#pr-02">PR-02</a></td><td>Real AWS S3 and Cloudflare R2 tests</td><td><span class="tag p0">P0</span></td><td class="num">0.5 d</td></tr><tr><td class="nowrap"><a href="#pr-03">PR-03</a></td><td>Hardened production configuration</td><td><span class="tag p0">P0</span></td><td class="num">1–1.5 d</td></tr><tr><td class="nowrap"><a href="#pr-04">PR-04</a></td><td>Audit log with admin UI and export</td><td><span class="tag p0">P0</span></td><td class="num">2–3 d</td></tr><tr><td class="nowrap"><a href="#pr-05">PR-05</a></td><td>Server-side token revocation on logout</td><td><span class="tag p0">P0</span></td><td class="num">0.5 d</td></tr><tr><td class="nowrap"><a href="#pr-06">PR-06</a></td><td>Reject unknown manifest keys</td><td><span class="tag p0">P0</span></td><td class="num">0.5 d</td></tr><tr><td class="nowrap"><a href="#pr-07">PR-07</a></td><td>Hide admin pages from members</td><td><span class="tag p0">P0</span></td><td class="num">0.5 d</td></tr><tr><td class="nowrap"><a href="#pr-08">PR-08</a></td><td>Default-workspace membership check</td><td><span class="tag p0">P0</span></td><td class="num">0.25 d</td></tr><tr><td class="nowrap"><a href="#pr-09">PR-09</a></td><td>Per-app query timeouts, row caps and result size limits</td><td><span class="tag p0">P0</span></td><td class="num">1 d</td></tr><tr><td class="nowrap"><a href="#pr-10">PR-10</a></td><td>Backup, restore and DR guidance</td><td><span class="tag p0">P0</span></td><td class="num">1 d</td></tr><tr><td class="nowrap"><a href="#pr-11">PR-11</a></td><td>Health, readiness, metrics and structured logs</td><td><span class="tag p0">P0</span></td><td class="num">1 d</td></tr><tr><td class="nowrap"><a href="#pr-12">PR-12</a></td><td>Dependency and container scanning, SBOM in CI</td><td><span class="tag p0">P0</span></td><td class="num">1 d</td></tr><tr><td class="nowrap"><a href="#pr-13">PR-13</a></td><td>Deploy pipeline for the platform</td><td><span class="tag p0">P0</span></td><td class="num">1.5–2 d</td></tr><tr><td class="nowrap"><a href="#pr-14">PR-14</a></td><td>Shared rate limiting and live rate_limit changes</td><td><span class="tag p1">P1</span></td><td class="num">2 d</td></tr><tr><td class="nowrap"><a href="#pr-15">PR-15</a></td><td>Durable events (transactional outbox)</td><td><span class="tag p1">P1</span></td><td class="num">1.5–2 d</td></tr><tr><td class="nowrap"><a href="#pr-16">PR-16</a></td><td>Connection pool limits per app</td><td><span class="tag p1">P1</span></td><td class="num">1–1.5 d</td></tr><tr><td class="nowrap"><a href="#pr-17">PR-17</a></td><td>Secret rotation</td><td><span class="tag p1">P1</span></td><td class="num">2 d</td></tr><tr><td class="nowrap"><a href="#pr-18">PR-18</a></td><td>Distributed tracing</td><td><span class="tag p1">P1</span></td><td class="num">1 d</td></tr><tr><td class="nowrap"><a href="#pr-19">PR-19</a></td><td>External penetration test and security review</td><td><span class="tag p1">P1</span></td><td class="num">1 d prep + 2–3 d fixes</td></tr><tr><td class="nowrap"><a href="#pr-20">PR-20</a></td><td>Data retention for events and logs</td><td><span class="tag p1">P1</span></td><td class="num">1 d</td></tr><tr><td class="nowrap"><a href="#pr-21">PR-21</a></td><td>Git push-to-deploy build worker</td><td><span class="tag p2">P2</span></td><td class="num">3–4 d</td></tr><tr><td class="nowrap"><a href="#pr-22">PR-22</a></td><td>GDPR-style user export and deletion</td><td><span class="tag p2">P2</span></td><td class="num">3–4 d</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>Already in place</h3>
+      <ul>
+        <li>App SQL runs under a per-app <code>nologin</code> role with <code>SET LOCAL ROLE</code> and per-transaction identity claims; RLS on every table.</li>
+        <li>Separate content origin with nonce CSP, sandboxed iframe, 5-minute app tokens bound to one app.</li>
+        <li>Every route declares its permission in <code>internal/server/routes.go</code>; a test fails when a workspace route has none.</li>
+        <li>Sessions in httpOnly, Secure, SameSite=Lax cookies with CSRF token and Origin check; argon2id passwords; hashed, scoped, expiring PATs.</li>
+        <li>Write-only secrets sealed with AES-256-GCM; dev secret refused outside localhost.</li>
+        <li>Statement timeout and row cap on every query; request body limit of 12 MB.</li>
+      </ul>
+    </div>
+
+<div class="card"><h2 id="p0">P0: before first real users <a class="anchor" href="#p0">#</a></h2><p class="muted">12–15 engineer-days, about 2½–3 weeks for one engineer (2 weeks with two in parallel).</p>
+<section class="item" id="pr-01">
+  <h3><span class="id">PR-01</span> Real IdP tests for OIDC SSO and SCIM (Entra ID, Okta)</h3>
+  <div class="facts"><span class="tag p0">P0</span><span>Effort 1.5–2 d</span></div>
+  <dl>
+    <dt>Current state</dt><dd><ul><li>OIDC SSO (<code>internal/server/sso.go</code>: PKCE, state, nonce, JIT provisioning, “require SSO”) has no automated test.</li><li>SCIM 2.0 has one test (<code>internal/server/scim_test.go</code>) using hand-written Entra/Okta-style PATCH bodies; it has never run against a real tenant.</li></ul></dd>
+    <dt>Work</dt><dd><ul><li>Developer tenants in Entra ID and Okta; an enterprise app per IdP pointing at a staging Meadow.</li><li>Manual run of the provisioning and sign-in flows; fix mapping gaps (Entra’s <code>Operations</code> casing, Okta’s <code>active=false</code> PATCH, group renames, <code>externalId</code>).</li><li>A Go test with an in-process OIDC issuer (<code>httptest</code>, signed ID tokens) covering login, nonce/state mismatch, JIT user creation, require-SSO and group claims.</li><li>Short setup runbook per IdP in the README.</li></ul></dd>
+    <dt>Acceptance criteria</dt><dd><ul class="checks"><li>Sign-in through Entra ID and Okta creates the user on first login and lands in the right workspace.</li><li>SCIM create, update, deactivate and group membership changes from both IdPs show up in Meadow within one provisioning cycle; a deactivated user’s sessions and tokens stop working immediately.</li><li>Okta’s SCIM test suite and Entra’s SCIM validator pass for Users and Groups.</li><li><code>go test ./internal/server</code> includes the OIDC flow and runs in CI.</li></ul></dd>
+  </dl>
+</section>
+<section class="item" id="pr-02">
+  <h3><span class="id">PR-02</span> Real AWS S3 and Cloudflare R2 tests</h3>
+  <div class="facts"><span class="tag p0">P0</span><span>Effort 0.5 d</span></div>
+  <dl>
+    <dt>Current state</dt><dd><ul><li><code>internal/storage</code> is tested against a fake S3 server and, when reachable, MinIO (<code>MEADOW_TEST_S3_*</code>). Never verified on AWS or R2.</li></ul></dd>
+    <dt>Work</dt><dd><ul><li>Run the storage tests and Settings &gt; Storage <em>Test connection</em> against an AWS bucket (task role and static keys, SSE-KMS, Block Public Access on) and an R2 bucket (<code>region=auto</code>, account endpoint).</li><li>Document the minimal IAM policy (<code>s3:GetObject</code>, <code>PutObject</code>, <code>DeleteObject</code> on the prefix, <code>s3:ListBucket</code> for <code>HeadBucket</code>).</li></ul></dd>
+    <dt>Acceptance criteria</dt><dd><ul class="checks"><li>Publish and load an app with bundles on each backend; the probe under <code>.meadow-probe/</code> passes and leaves no objects.</li><li>The README lists the exact IAM policy and R2 settings that were tested.</li></ul></dd>
+  </dl>
+</section>
+<section class="item" id="pr-03">
+  <h3><span class="id">PR-03</span> Hardened production configuration</h3>
+  <div class="facts"><span class="tag p0">P0</span><span>Effort 1–1.5 d</span></div>
+  <dl>
+    <dt>Current state</dt><dd><ul><li><code>cmd/meadow-server/main.go</code> refuses the dev secret outside localhost; nothing else is validated.</li><li><code>MEADOW_SEED=true</code> works anywhere and creates demo users with the default password <code>meadow-dev</code>; <code>docker-compose.yml</code> defaults it to <code>true</code>.</li><li>No HSTS header. Cookies are <code>Secure</code> unless <code>MEADOW_INSECURE_COOKIES</code>; <code>MEADOW_DISABLE_RATE_LIMIT</code> has no guard.</li><li><code>clientIP()</code> (<code>internal/server/server.go</code>) uses <code>RemoteAddr</code>: behind an ALB every client shares one auth rate-limit bucket (10/min) and logs show the load balancer’s IP.</li><li>HTTP servers set only <code>ReadHeaderTimeout</code>; the default database URL uses <code>sslmode=disable</code>.</li></ul></dd>
+    <dt>Work</dt><dd><ul><li><code>MEADOW_ENV=production</code> turns on strict validation at startup and exits with every problem listed: HTTPS public and content URLs on different registrable domains, secret length, <code>sslmode=verify-full</code> (or <code>require</code>), and refusal of <code>MEADOW_SEED</code>, <code>MEADOW_INSECURE_COOKIES</code> and <code>MEADOW_DISABLE_RATE_LIMIT</code>.</li><li><code>Strict-Transport-Security: max-age=31536000; includeSubDomains</code> on both origins when served over HTTPS.</li><li><code>MEADOW_TRUSTED_PROXIES</code> (CIDRs); <code>X-Forwarded-For</code> is honoured only from those hops.</li><li><code>ReadTimeout</code>, <code>WriteTimeout</code> (long enough for publish uploads) and <code>IdleTimeout</code>.</li><li>Compose keeps seed data for local use only; production templates never set it.</li></ul></dd>
+    <dt>Acceptance criteria</dt><dd><ul class="checks"><li>A table-driven test proves each invalid setting stops startup in production mode with a clear message.</li><li>Behind a proxy, two clients from different IPs get separate auth buckets; a spoofed <code>X-Forwarded-For</code> from an untrusted hop is ignored.</li><li>Mozilla Observatory grade A or better for the shell origin on staging.</li></ul></dd>
+  </dl>
+</section>
+<section class="item" id="pr-04">
+  <h3><span class="id">PR-04</span> Audit log with admin UI and export</h3>
+  <div class="facts"><span class="tag p0">P0</span><span>Effort 2–3 d</span></div>
+  <dl>
+    <dt>Current state</dt><dd><ul><li><code>meadow.audit_log</code> exists and <code>Service.Audit()</code> (<code>internal/core/core.go</code>) records app publish/delete, grant decisions, user/group/role changes, SSO sign-in, SCIM changes, token and SCIM-token creation, instance settings and <code>action.run</code>.</li><li>Not recorded: password sign-ins and failures, logouts, token revocation, query runs, and which token or agent made an API call. The <code>ip</code> column is never written. Writes are fire-and-forget (errors ignored).</li><li>The only UI is the Home activity feed; <code>GET /workspaces/{ws}/audit</code> returns the latest 200 rows with no filters.</li></ul></dd>
+    <dt>Work</dt><dd><ul><li>One audit entry shape: actor user, actor kind (<code>user</code>, <code>token</code>, <code>scim</code>, <code>agent</code>, <code>system</code>), token id and name, OAuth client (once <a href="agent-access.html">agent access</a> lands), IP, user agent, request id, target, metadata.</li><li>Cover: sign-in success/failure (password, SSO, CLI), logout, permission changes (roles, bindings, group roles), publishes, grants, token create/revoke, admin and instance settings, SCIM operations, every API-token and agent call to queries and actions (args omitted, row count and status kept).</li><li>Admin <strong>Audit</strong> page (<code>workspaces:update</code>): filters for actor, action, app, date range and text; row detail drawer; CSV and JSON Lines export streamed from the server.</li><li>Instance-level entries (settings) visible to instance admins.</li></ul></dd>
+    <dt>Acceptance criteria</dt><dd><ul class="checks"><li>A test asserts that each listed event writes exactly one entry with actor, IP and request id.</li><li>Members and builders get 403 on the audit endpoints and do not see the page.</li><li>Export of 100k entries streams without loading them into memory.</li><li>Failed audit writes are logged at error level and counted in metrics.</li></ul></dd>
+  </dl>
+</section>
+<section class="item" id="pr-05">
+  <h3><span class="id">PR-05</span> Server-side token revocation on logout</h3>
+  <div class="facts"><span class="tag p0">P0</span><span>Effort 0.5 d</span></div>
+  <dl>
+    <dt>Current state</dt><dd><ul><li>Shell sign-out deletes the session row (works).</li><li><code>meadow logout</code> (<code>cmd/meadow/main.go</code>) only clears the local config and tells the user to revoke the token in Settings; <code>DELETE /api/v1/me/tokens/{id}</code> requires a browser session, so a token cannot revoke itself.</li><li>Expired sessions are never purged.</li></ul></dd>
+    <dt>Work</dt><dd><ul><li><code>DELETE /api/v1/me/tokens/current</code> authenticated by the token being revoked; the CLI calls it before clearing local config.</li><li>“Sign out other sessions” in Settings; purge of expired sessions (see PR-20).</li></ul></dd>
+    <dt>Acceptance criteria</dt><dd><ul class="checks"><li>After <code>meadow logout</code> the previous token gets 401.</li><li>A test covers self-revocation and that one user cannot revoke another’s token.</li></ul></dd>
+  </dl>
+</section>
+<section class="item" id="pr-06">
+  <h3><span class="id">PR-06</span> Reject unknown manifest keys</h3>
+  <div class="facts"><span class="tag p0">P0</span><span>Effort 0.5 d</span></div>
+  <dl>
+    <dt>Current state</dt><dd><ul><li><code>internal/manifest/parse.go</code> decodes YAML with <code>yaml.v3</code> into structs without strict field checking; the published JSON Schema has <code>additionalProperties: false</code>, so the editor and the server disagree. A misspelled <code>rate_limit</code> or <code>limits</code> silently falls back to defaults.</li><li><code>cache:</code> on queries is parsed (<code>types.go</code>) and ignored.</li></ul></dd>
+    <dt>Work</dt><dd><ul><li>Strict decoding at every level with the YAML path and a “did you mean” suggestion.</li><li>Reject <code>cache:</code> until it is implemented.</li><li>Same check in <code>meadow validate</code>, the MCP <code>validate_manifest</code> tool and the publish API.</li></ul></dd>
+    <dt>Acceptance criteria</dt><dd><ul class="checks"><li>All manifests under <code>examples/</code> still validate.</li><li>Tests with a misspelled key at the top level, in a table, column, query, arg, action, export and connection each fail with the right path.</li></ul></dd>
+  </dl>
+</section>
+<section class="item" id="pr-07">
+  <h3><span class="id">PR-07</span> Hide admin pages from members</h3>
+  <div class="facts"><span class="tag p0">P0</span><span>Effort 0.5 d</span></div>
+  <dl>
+    <dt>Current state</dt><dd><ul><li>The shell’s Admin section (<code>web/src/shell.tsx</code>) shows Users, Groups, Roles and Data to anyone with the read permission, and the built-in Member role holds <code>users:read</code>, <code>groups:read</code> and <code>workspaces:read</code> (<code>internal/rbac/rbac.go</code>). Members therefore see every user’s email and role assignment.</li></ul></dd>
+    <dt>Work</dt><dd><ul><li>Show the Admin section only with an admin permission (<code>users:update</code>, <code>groups:update</code> or <code>workspaces:update</code> respectively); keep the read APIs that pickers need but return only name and id to non-admins.</li><li>Direct navigation to an admin URL without permission shows a 403 result page.</li></ul></dd>
+    <dt>Acceptance criteria</dt><dd><ul class="checks"><li>Logged in as Member and Viewer: no Admin section; <code>/w/{ws}/users</code> shows 403; user lists from the API carry no roles or SCIM fields.</li><li>Screenshots for admin and member in light and dark mode.</li></ul></dd>
+  </dl>
+</section>
+<section class="item" id="pr-08">
+  <h3><span class="id">PR-08</span> Default-workspace membership check</h3>
+  <div class="facts"><span class="tag p0">P0</span><span>Effort 0.25 d</span></div>
+  <dl>
+    <dt>Current state</dt><dd><ul><li><code>PutPrefs</code> (<code>internal/core/sessions.go</code>) resolves the slug but does not check membership, so any workspace can be stored and the endpoint reveals which slugs exist. The shell falls back to the first workspace.</li></ul></dd>
+    <dt>Work</dt><dd><ul><li>Check membership; return the same 400 for unknown and non-member workspaces.</li></ul></dd>
+    <dt>Acceptance criteria</dt><dd><ul class="checks"><li>A test proves a non-member slug is rejected with the same message as an unknown one.</li></ul></dd>
+  </dl>
+</section>
+<section class="item" id="pr-09">
+  <h3><span class="id">PR-09</span> Per-app query timeouts, row caps and result size limits</h3>
+  <div class="facts"><span class="tag p0">P0</span><span>Effort 1 d</span></div>
+  <dl>
+    <dt>Current state</dt><dd><ul><li>Queries run with <code>statement_timeout</code> (default 5s, manifest <code>limits.timeout</code> up to 30s) and stop collecting at <code>max_rows</code> (default 1000, max 10000) in <code>collect()</code> (<code>internal/core/runtime.go</code>).</li><li>Actions use a fixed 5s timeout. There is no byte limit on results: 10000 wide rows (large <code>text</code>/<code>json</code>) are built in memory and encoded in one response.</li><li>No <code>lock_timeout</code> or <code>idle_in_transaction_session_timeout</code>; no instance-wide ceilings an operator can set.</li></ul></dd>
+    <dt>Work</dt><dd><ul><li>Result byte cap (default 5 MB) enforced while rows are collected; responses carry <code>truncated: true</code> and the reason.</li><li>Instance ceilings <code>MEADOW_MAX_QUERY_TIMEOUT</code>, <code>MEADOW_MAX_ROWS</code>, <code>MEADOW_MAX_RESULT_BYTES</code>; the effective limit is the smaller of manifest and ceiling.</li><li><code>lock_timeout</code> (2s) and <code>idle_in_transaction_session_timeout</code> set in the session for every app transaction; action timeout from manifest <code>limits</code>.</li></ul></dd>
+    <dt>Acceptance criteria</dt><dd><ul class="checks"><li><code>select pg_sleep(60)</code> is cancelled at the ceiling with a 504-style error naming the limit.</li><li>A query producing 50 MB returns at most the cap with <code>truncated</code> set, and server memory stays flat in a load test.</li><li>A write blocked by a row lock fails at <code>lock_timeout</code>.</li></ul></dd>
+  </dl>
+</section>
+<section class="item" id="pr-10">
+  <h3><span class="id">PR-10</span> Backup, restore and DR guidance</h3>
+  <div class="facts"><span class="tag p0">P0</span><span>Effort 1 d</span></div>
+  <dl>
+    <dt>Current state</dt><dd><ul><li>Nothing documented. State is Postgres (control plane, one schema per app), bundle storage, and <code>MEADOW_SECRET</code> (required to unseal stored secrets).</li><li>App roles are cluster-wide (<code>create role … nologin</code> in <code>internal/manifest/plan.go</code>), so a <code>pg_dump</code> of the Meadow database restores without them; RDS snapshots and PITR include them.</li></ul></dd>
+    <dt>Work</dt><dd><ul><li>Runbook: RDS automated backups with PITR (35 days), Multi-AZ, S3 versioning and lifecycle on the bundle bucket, <code>MEADOW_SECRET</code> in Secrets Manager with a separate backup.</li><li><code>meadow-server -repair</code>: recreate missing app roles and grants from the live manifests (for logical restores and cross-cluster moves).</li><li>Targets: RPO ≤ 5 min, RTO ≤ 1 h.</li></ul></dd>
+    <dt>Acceptance criteria</dt><dd><ul class="checks"><li>A restore drill into an empty environment from snapshot and from <code>pg_dump</code> + <code>-repair</code>: apps load, queries run under RLS, stored storage and connection secrets unseal.</li><li>Drill steps and timings recorded in the README; repeat quarterly.</li></ul></dd>
+  </dl>
+</section>
+<section class="item" id="pr-11">
+  <h3><span class="id">PR-11</span> Health, readiness, metrics and structured logs</h3>
+  <div class="facts"><span class="tag p0">P0</span><span>Effort 1 d</span></div>
+  <dl>
+    <dt>Current state</dt><dd><ul><li><code>GET /healthz</code> on the shell origin pings the database; the content origin always answers ok.</li><li>Logs use <code>slog.NewTextHandler</code>; the request line has method, path, status and duration, but no request id, user, workspace or app.</li><li>No metrics.</li></ul></dd>
+    <dt>Work</dt><dd><ul><li><code>/livez</code> (process up) and <code>/readyz</code> (database reachable, migrations at the expected version, storage reachable); ALB and container health checks use <code>/readyz</code>.</li><li>JSON logs (<code>MEADOW_LOG_FORMAT=json</code>, default in production) with request id (also returned as <code>X-Request-Id</code>), user id, workspace, app, query or action id and duration; never arguments, tokens or secrets.</li><li>Prometheus <code>/metrics</code> on a separate internal port: HTTP latency and status by route, query/action duration and errors by app, pgx pool stats, rate-limit rejections, event queue depth, audit write failures.</li><li>CloudWatch dashboard and alarms (5xx rate, p95 latency, pool saturation, readiness failures).</li></ul></dd>
+    <dt>Acceptance criteria</dt><dd><ul class="checks"><li>Killing the database flips <code>/readyz</code> to 503 within 5s while <code>/livez</code> stays 200.</li><li>A test asserts no log line contains a token, password or argument value.</li><li>Metrics are scraped on staging and the alarms fire in a test.</li></ul></dd>
+  </dl>
+</section>
+<section class="item" id="pr-12">
+  <h3><span class="id">PR-12</span> Dependency and container scanning, SBOM in CI</h3>
+  <div class="facts"><span class="tag p0">P0</span><span>Effort 1 d</span></div>
+  <dl>
+    <dt>Current state</dt><dd><ul><li>There is no CI configuration in the repository (no <code>.github/</code>). Base images are tagged, not pinned by digest; the runtime image includes <code>git</code>.</li></ul></dd>
+    <dt>Work</dt><dd><ul><li>GitHub Actions: web build, <code>go build</code>, <code>go vet</code>, <code>go test</code> with a Postgres service (fail if tests skip), <code>govulncheck</code>, <code>npm audit --omit=dev</code>, Trivy image scan, Syft SBOM (CycloneDX) attached to the image, Dependabot for Go, npm, Docker and Actions.</li><li>Pin base images by digest; drop <code>git</code> from the runtime image unless the build worker (PR-21) needs it there.</li></ul></dd>
+    <dt>Acceptance criteria</dt><dd><ul class="checks"><li>Pull requests are blocked on failing tests or on high/critical vulnerabilities that have a fix.</li><li>Every pushed image has an SBOM and a scan report.</li></ul></dd>
+  </dl>
+</section>
+<section class="item" id="pr-13">
+  <h3><span class="id">PR-13</span> Deploy pipeline for the platform</h3>
+  <div class="facts"><span class="tag p0">P0</span><span>Effort 1.5–2 d</span></div>
+  <dl>
+    <dt>Current state</dt><dd><ul><li>A Dockerfile and Compose file exist; the AWS target (CloudFront, ALB, ECS Fargate, RDS, S3, Secrets Manager) is described in the README but there is no infrastructure code and no automated deploy.</li></ul></dd>
+    <dt>Work</dt><dd><ul><li>Infrastructure as code (Terraform or CDK) for the AWS target: two hostnames, CloudFront with the content CSP, ALB, ECS service (≥2 tasks), RDS Multi-AZ, S3 buckets, Secrets Manager, WAF rate rules.</li><li>CI on <code>main</code>: build and push to ECR, run <code>meadow-server -migrate</code> as a one-off task, rolling deploy, smoke test, automatic rollback on failed health checks.</li><li>Short guide for a single-container host (Fly.io, Railway or Render).</li></ul></dd>
+    <dt>Acceptance criteria</dt><dd><ul class="checks"><li>A merge to <code>main</code> reaches staging without manual steps; promotion to production is one approval.</li><li>A failed migration or health check leaves the previous version serving.</li></ul></dd>
+  </dl>
+</section>
+</div>
+<div class="card"><h2 id="p1">P1: before wider rollout <a class="anchor" href="#p1">#</a></h2><p class="muted">11.5–13.5 engineer-days, plus 1–2 weeks of vendor time for the pentest.</p>
+<section class="item" id="pr-14">
+  <h3><span class="id">PR-14</span> Shared rate limiting and live rate_limit changes</h3>
+  <div class="facts"><span class="tag p1">P1</span><span>Effort 2 d</span></div>
+  <dl>
+    <dt>Current state</dt><dd><ul><li><code>core.Limiter</code> (<code>internal/core/limiter.go</code>) keeps token buckets in memory per process; with N tasks the effective limit is N times higher.</li><li>A bucket keeps the rate it was created with, so a republished <code>rate_limit</code> applies only after 10 idle minutes or a restart.</li></ul></dd>
+    <dt>Work</dt><dd><ul><li>Postgres-backed limiter (GCRA, one upsert per check on an unlogged table, periodic cleanup) behind the same interface; Redis as an optional backend.</li><li>Include the rate spec in the bucket key so a new <code>rate_limit</code> takes effect on the next call.</li><li>Auth limits fail closed when the store is unavailable; app limits fail open with an error log and metric.</li><li>Until this ships, run one task or rely on WAF rate rules (PR-13).</li></ul></dd>
+    <dt>Acceptance criteria</dt><dd><ul class="checks"><li>Two server processes share one limit within ±5%.</li><li>Republishing <code>rate_limit</code> from 60/min to 5/min is enforced on the next request.</li><li>p99 overhead under 2 ms on staging.</li></ul></dd>
+  </dl>
+</section>
+<section class="item" id="pr-15">
+  <h3><span class="id">PR-15</span> Durable events (transactional outbox)</h3>
+  <div class="facts"><span class="tag p1">P1</span><span>Effort 1.5–2 d</span></div>
+  <dl>
+    <dt>Current state</dt><dd><ul><li>Events go to the in-process queue after the action commits (<code>internal/events/inprocess.go</code>); events buffered when the process stops are lost.</li></ul></dd>
+    <dt>Work</dt><dd><ul><li>Insert the event row in the same transaction as the action or publish; a dispatcher claims undelivered rows with <code>FOR UPDATE SKIP LOCKED</code> for consumers.</li><li>Keep the queue interface so a Redis or SQS transport can be added later.</li></ul></dd>
+    <dt>Acceptance criteria</dt><dd><ul class="checks"><li>Killing the server between commit and delivery loses no events (test).</li><li>A rolled-back action writes no event.</li></ul></dd>
+  </dl>
+</section>
+<section class="item" id="pr-16">
+  <h3><span class="id">PR-16</span> Connection pool limits per app</h3>
+  <div class="facts"><span class="tag p1">P1</span><span>Effort 1–1.5 d</span></div>
+  <dl>
+    <dt>Current state</dt><dd><ul><li>One pgx pool serves the platform API and every app (<code>internal/db/db.go</code>: <code>MaxConns</code> raised to 20 when the URL sets less than 10). A slow app can take every connection and block sign-in and admin pages. App roles are <code>nologin</code>, so Postgres <code>CONNECTION LIMIT</code> does not apply.</li></ul></dd>
+    <dt>Work</dt><dd><ul><li>Per-app concurrency limit (semaphore, default 5, configurable per app by admins) and a reserved slice of the pool for platform requests.</li><li>Acquire timeout returns 503 with <code>Retry-After</code>; pool size documented against RDS <code>max_connections</code>.</li></ul></dd>
+    <dt>Acceptance criteria</dt><dd><ul class="checks"><li>Saturating one app with slow queries leaves sign-in and other apps responsive (load test).</li><li>Metrics show per-app in-flight queries and rejections.</li></ul></dd>
+  </dl>
+</section>
+<section class="item" id="pr-17">
+  <h3><span class="id">PR-17</span> Secret rotation</h3>
+  <div class="facts"><span class="tag p1">P1</span><span>Effort 2 d</span></div>
+  <dl>
+    <dt>Current state</dt><dd><ul><li><code>MEADOW_SECRET</code> signs app tokens (HS256) and derives the AES-256-GCM key for stored secrets; changing it makes stored secrets unreadable and invalidates app tokens.</li><li>SCIM tokens can be created and revoked (manual overlap), with no expiry.</li><li>Webhook signing secrets come from the environment, one value each, so rotation breaks receivers until they update.</li></ul></dd>
+    <dt>Work</dt><dd><ul><li>Key ring: <code>MEADOW_SECRET</code> plus <code>MEADOW_SECRET_PREVIOUS</code>; key id in the token header and the sealed-blob prefix; <code>meadow-server -reseal</code> re-encrypts stored secrets under the current key.</li><li>Optional SCIM token expiry with last-used shown in Settings.</li><li>Webhook overlap: during rotation send two <code>v1=</code> signatures (old and new secret) in <code>Meadow-Signature</code>.</li><li>Rotation runbook in the README.</li></ul></dd>
+    <dt>Acceptance criteria</dt><dd><ul class="checks"><li>Rotating <code>MEADOW_SECRET</code> with the previous key configured causes no failed requests and stored secrets remain readable after <code>-reseal</code>.</li><li>A receiver verifying with either secret accepts deliveries during overlap.</li></ul></dd>
+  </dl>
+</section>
+<section class="item" id="pr-18">
+  <h3><span class="id">PR-18</span> Distributed tracing</h3>
+  <div class="facts"><span class="tag p1">P1</span><span>Effort 1 d</span></div>
+  <dl>
+    <dt>Current state</dt><dd><ul><li>No tracing.</li></ul></dd>
+    <dt>Work</dt><dd><ul><li>OpenTelemetry for HTTP handlers and pgx (query spans with app and query id, never arguments); OTLP exporter off by default; trace id in logs.</li></ul></dd>
+    <dt>Acceptance criteria</dt><dd><ul class="checks"><li>A request through the shell, runtime API and Postgres appears as one trace in the collector on staging.</li></ul></dd>
+  </dl>
+</section>
+<section class="item" id="pr-19">
+  <h3><span class="id">PR-19</span> External penetration test and security review</h3>
+  <div class="facts"><span class="tag p1">P1</span><span>Effort 1 d prep + 2–3 d fixes</span></div>
+  <dl>
+    <dt>Current state</dt><dd><ul><li>No external review yet. The sensitive areas are the iframe sandbox and content origin, app tokens over <code>postMessage</code>, SQL validation and the per-app role/RLS model, SCIM/SSO, PAT scopes and the webhook allowlist.</li></ul></dd>
+    <dt>Work</dt><dd><ul><li>Threat model and scope document; book the vendor during P0 so testing runs on the P0 build (vendor time 1–2 weeks calendar).</li><li>Fix findings; retest highs.</li></ul></dd>
+    <dt>Acceptance criteria</dt><dd><ul class="checks"><li>No open critical or high findings before wider rollout; mediums have owners and dates.</li><li>Report stored with the remediation list.</li></ul></dd>
+  </dl>
+</section>
+<section class="item" id="pr-20">
+  <h3><span class="id">PR-20</span> Data retention for events and logs</h3>
+  <div class="facts"><span class="tag p1">P1</span><span>Effort 1 d</span></div>
+  <dl>
+    <dt>Current state</dt><dd><ul><li><code>meadow.events</code>, <code>meadow.audit_log</code>, <code>meadow.webhook_deliveries</code> and expired <code>meadow.sessions</code> grow without bound; no purge job.</li></ul></dd>
+    <dt>Work</dt><dd><ul><li>Instance retention settings (defaults: events 90 days, webhook deliveries 30 days, audit 1 year, sessions on expiry).</li><li>Daily purge under a Postgres advisory lock so only one task runs it; monthly partitions for the audit log if volume requires.</li></ul></dd>
+    <dt>Acceptance criteria</dt><dd><ul class="checks"><li>Rows older than the configured window are removed by the next run; a test covers each table.</li><li>Retention values appear in Settings and in the audit log when changed.</li></ul></dd>
+  </dl>
+</section>
+</div>
+<div class="card"><h2 id="p2">P2: later <a class="anchor" href="#p2">#</a></h2><p class="muted">6–8 engineer-days.</p>
+<section class="item" id="pr-21">
+  <h3><span class="id">PR-21</span> Git push-to-deploy build worker</h3>
+  <div class="facts"><span class="tag p2">P2</span><span>Effort 3–4 d</span></div>
+  <dl>
+    <dt>Current state</dt><dd><ul><li><code>POST /hooks/git</code> (<code>internal/server/hooks.go</code>) verifies the signature and inserts <code>queued</code> rows into <code>meadow.deploys</code>; nothing consumes them.</li></ul></dd>
+    <dt>Work</dt><dd><ul><li>Worker that claims queued deploys (<code>SKIP LOCKED</code>), clones at the pushed sha in an isolated container with no credentials beyond a short-lived workspace-bound token, runs the build and publish, and writes status and logs back.</li><li>Deploy status on the app page; failed builds notify the app owner.</li></ul></dd>
+    <dt>Acceptance criteria</dt><dd><ul class="checks"><li>A push to the tracked branch publishes the new version within 2 minutes; a broken build leaves the live version untouched.</li><li>Build containers cannot reach the database or instance metadata.</li></ul></dd>
+  </dl>
+</section>
+<section class="item" id="pr-22">
+  <h3><span class="id">PR-22</span> GDPR-style user export and deletion</h3>
+  <div class="facts"><span class="tag p2">P2</span><span>Effort 3–4 d</span></div>
+  <dl>
+    <dt>Current state</dt><dd><ul><li>SCIM delete removes the membership and suspends a user with no other workspace (revoking sessions and tokens); there is no export and no hard delete or anonymization. App tables reference people through <code>user</code> columns; audit entries hold emails.</li></ul></dd>
+    <dt>Work</dt><dd><ul><li>Export: profile, memberships, roles, tokens, audit entries, and rows in app tables where a <code>user</code>-typed column matches (found from the live manifests), as a ZIP of JSON files.</li><li>Deletion: anonymize the user row, delete sessions, tokens and preferences, pseudonymize audit actors, and give app owners a report of tables still holding the user id.</li><li>Both actions restricted to instance admins and audited.</li></ul></dd>
+    <dt>Acceptance criteria</dt><dd><ul class="checks"><li>An export for a seeded user contains their deals and tickets from the example apps.</li><li>After deletion the email no longer appears anywhere in the <code>meadow</code> schema except as a pseudonymous id in the audit log.</li></ul></dd>
+  </dl>
+</section>
+</div>
+
+    <div class="card">
+      <h2 id="order">Suggested order for P0 <a class="anchor" href="#order">#</a></h2>
+      <ol>
+        <li><strong>Week 1:</strong> PR-12 CI, PR-03 production config, PR-05 / PR-06 / PR-07 / PR-08 quick fixes, PR-09 limits. Book the pentest (PR-19) and request IdP tenants.</li>
+        <li><strong>Week 2:</strong> PR-04 audit log, PR-11 observability, PR-13 deploy pipeline to staging.</li>
+        <li><strong>Week 3:</strong> PR-01 IdP tests and PR-02 storage on staging, PR-10 restore drill, fixes found along the way.</li>
+      </ol>
+    </div>
+  </main>
+</body>
+</html>

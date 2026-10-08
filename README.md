@@ -6,6 +6,9 @@ sharing contracts) plus a small React + antd bundle. Meadow migrates the schema,
 runs every query as the signed-in user, and serves the app in a sandboxed iframe
 inside one shell with a catalog, tabs, a command palette and admin pages.
 
+Roadmap, decision log and plans: [`plans/index.html`](plans/index.html)
+(production readiness, agent access, Dolibarr).
+
 ```
 examples/        Sales CRM, Ops Tickets, Revenue Report, FX Rates (dataset)
 cmd/meadow-server  API + shell origin (:8080) + app content origin (:8081)
@@ -13,8 +16,8 @@ cmd/meadow       CLI and MCP server
 internal/        manifest, core (publish, runtime, sharing), server (HTTP, SCIM, SSO), rbac, auth, …
 web/             shell SPA (React, antd, Vite) and the app toolchain (import map + SDK)
 skills/meadow-apps/SKILL.md   guide for coding agents
-AGENTS.md        rules for agents working on this repo (keep README.md current)
-PLANS.md         roadmap, open gaps, decision log
+AGENTS.md        rules for agents working on this repo (keep README.md and plans/ current)
+plans/           roadmap, decision log and design plans (HTML; open plans/index.html)
 ```
 
 ## Run it

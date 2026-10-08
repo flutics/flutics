@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Dolibarr on Meadow · Meadow plans</title>
+  <link rel="stylesheet" href="plans.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="inner">
+      <a class="brand" href="index.html"><span class="logo">M</span> Meadow plans</a>
+      <nav>
+        <a href="index.html">Overview</a>
+        <a href="roadmap.html">Roadmap</a>
+        <a href="production-readiness.html">Production readiness</a>
+        <a href="agent-access.html">Agent access</a>
+        <a href="dolibarr.html" aria-current="page">Dolibarr</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <div class="card">
+      <div class="meta"><span class="tag deferred">Deferred</span><span>Plan only, nothing built</span><span>Written 2026-10-08</span></div>
+      <h1>Dolibarr on Meadow: example apps and importer</h1>
+<p>Goal: example apps under <code>examples/</code> that cover what a small company uses
+Dolibarr ERP/CRM for (third parties, contacts, products/services, proposals,
+orders, invoices, payments, supplier side, projects/tasks), plus one importer
+that brings an existing (old) Dolibarr instance's data into them.</p>
+<p>Short verdict: <strong>importing the data and browsing/editing master data is
+moderate work and fits Meadow today. Recreating Dolibarr's document workflow
+(validated numbering, frozen totals, PDFs, attachments, payment allocation) is
+not easy</strong>, because Meadow deliberately has no server-side business logic yet.
+See <a href="#verdict-and-effort">Verdict</a>.</p>
+      <ol class="toc">
+        <li><a href="#dolibarr-data-model-what-we-import">Dolibarr data model (what we import)</a></li>
+        <li><a href="#meadow-apps">Meadow apps</a></li>
+        <li><a href="#what-meadow-is-missing-to-do-this-well">What Meadow is missing to do this well</a></li>
+        <li><a href="#verdict-and-effort">Verdict and effort</a></li>
+        <li><a href="#open-questions-for-the-user">Open questions for the user</a></li>
+      </ol>
+    </div>
+<div class="card">
+<h2 id="dolibarr-data-model-what-we-import">1. Dolibarr data model (what we import) <a class="anchor" href="#dolibarr-data-model-what-we-import">#</a></h2>
+<p>All tables are prefixed <code>llx_</code> (the prefix is configurable at install; read
+<code>$dolibarr_main_db_prefix</code> from <code>conf/conf.php</code> if it differs). Most business
+tables carry <code>rowid</code> (PK), <code>entity</code> (multi-company id, <code>1</code> without the
+Multicompany module), <code>ref</code>, <code>datec</code>/<code>tms</code> (created/modified), <code>fk_user_author</code>,
+and <code>fk_statut</code> / <code>status</code>. Custom fields live in <code>llx_&lt;table&gt;_extrafields</code>
+(<code>fk_object</code> → <code>rowid</code>), defined in <code>llx_extrafields</code>.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Area</th>
+<th>Tables</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Third parties</td>
+<td><code>llx_societe</code></td>
+<td><code>nom</code> (name), <code>name_alias</code>, <code>code_client</code>, <code>code_fournisseur</code>, <code>client</code> (0 none, 1 customer, 2 prospect, 3 both), <code>fournisseur</code> (0/1), <code>status</code> (0 closed, 1 active), address/zip/town, <code>fk_pays</code> → <code>llx_c_country</code>, phone, email, url, <code>tva_intra</code>, <code>siren</code>/<code>siret</code>/<code>ape</code>/<code>idprof4..6</code>, <code>cond_reglement</code>, <code>mode_reglement</code>, <code>multicurrency_code</code></td>
+</tr>
+<tr>
+<td>Sales reps</td>
+<td><code>llx_societe_commerciaux</code></td>
+<td>third party ↔ <code>llx_user</code></td>
+</tr>
+<tr>
+<td>Contacts</td>
+<td><code>llx_socpeople</code></td>
+<td><code>fk_soc</code>, <code>lastname</code>, <code>firstname</code>, <code>poste</code>, <code>email</code>, phones, <code>statut</code>, <code>priv</code></td>
+</tr>
+<tr>
+<td>Roles on documents</td>
+<td><code>llx_element_contact</code> + <code>llx_c_type_contact</code></td>
+<td>contact/user per proposal/order/invoice/project with a role (billing, shipping, project leader…)</td>
+</tr>
+<tr>
+<td>Categories (tags)</td>
+<td><code>llx_categorie</code>, <code>llx_categorie_societe</code>, <code>llx_categorie_contact</code>, <code>llx_categorie_product</code>, …</td>
+<td></td>
+</tr>
+<tr>
+<td>Products/services</td>
+<td><code>llx_product</code></td>
+<td><code>ref</code>, <code>label</code>, <code>description</code>, <code>fk_product_type</code> (0 product, 1 service), <code>price</code>, <code>price_ttc</code>, <code>price_base_type</code> (HT/TTC), <code>tva_tx</code>, <code>tosell</code>, <code>tobuy</code>, <code>barcode</code>, weight/size, <code>stock</code> (cached), accounting codes</td>
+</tr>
+<tr>
+<td>Price levels</td>
+<td><code>llx_product_price</code>, <code>llx_product_customer_price</code>, <code>llx_product_fournisseur_price</code></td>
+<td>multi-price levels, customer prices, supplier prices</td>
+</tr>
+<tr>
+<td>Stock</td>
+<td><code>llx_entrepot</code>, <code>llx_product_stock</code>, <code>llx_stock_mouvement</code></td>
+<td>warehouses, qty per warehouse, movements</td>
+</tr>
+<tr>
+<td>Proposals</td>
+<td><code>llx_propal</code> + <code>llx_propaldet</code></td>
+<td><code>fk_statut</code> 0 draft, 1 validated, 2 signed, 3 not signed, 4 billed; <code>fin_validite</code></td>
+</tr>
+<tr>
+<td>Customer orders</td>
+<td><code>llx_commande</code> + <code>llx_commandedet</code></td>
+<td><code>fk_statut</code> −1 canceled, 0 draft, 1 validated, 2 in progress, 3 closed; <code>facture</code> = billed flag</td>
+</tr>
+<tr>
+<td>Shipments</td>
+<td><code>llx_expedition</code> + <code>llx_expeditiondet</code></td>
+<td>optional</td>
+</tr>
+<tr>
+<td>Customer invoices</td>
+<td><code>llx_facture</code> + <code>llx_facturedet</code></td>
+<td><code>type</code> 0 standard, 1 replacement, 2 credit note, 3 deposit, 5 situation; <code>fk_statut</code> 0 draft, 1 unpaid, 2 paid/closed, 3 abandoned; <code>paye</code>; <code>datef</code>, <code>date_lim_reglement</code>; <code>fk_facture_source</code> for credit notes</td>
+</tr>
+<tr>
+<td>Customer payments</td>
+<td><code>llx_paiement</code> + <code>llx_paiement_facture</code></td>
+<td>one payment can settle several invoices; <code>fk_paiement</code> → <code>llx_c_paiement</code> (CHQ, VIR, CB, LIQ…); <code>fk_bank</code> → <code>llx_bank</code></td>
+</tr>
+<tr>
+<td>Supplier side</td>
+<td><code>llx_supplier_proposal(det)</code>, <code>llx_commande_fournisseur(det)</code>, <code>llx_facture_fourn</code> + <code>llx_facture_fourn_det</code>, <code>llx_paiementfourn</code> + <code>llx_paiementfourn_facturefourn</code></td>
+<td>mirror of the customer side</td>
+</tr>
+<tr>
+<td>Bank</td>
+<td><code>llx_bank_account</code>, <code>llx_bank</code></td>
+<td>bank lines, reconciliation</td>
+</tr>
+<tr>
+<td>Projects</td>
+<td><code>llx_projet</code>, <code>llx_projet_task</code>, time spent</td>
+<td><code>llx_projet.fk_statut</code> 0 draft, 1 open, 2 closed; opportunity fields; tasks have <code>fk_task_parent</code>, <code>planned_workload</code>, <code>progress</code></td>
+</tr>
+<tr>
+<td>Agenda</td>
+<td><code>llx_actioncomm</code> (+ <code>llx_actioncomm_resources</code>)</td>
+<td>calls, meetings, emails linked to third parties/contacts/objects</td>
+</tr>
+<tr>
+<td>Links between objects</td>
+<td><code>llx_element_element</code></td>
+<td><code>fk_source</code>/<code>sourcetype</code> → <code>fk_target</code>/<code>targettype</code> (propal → commande → facture, …)</td>
+</tr>
+<tr>
+<td>Users</td>
+<td><code>llx_user</code>, <code>llx_usergroup(_user)</code></td>
+<td>match to Meadow users by email</td>
+</tr>
+<tr>
+<td>Dictionaries</td>
+<td><code>llx_c_country</code>, <code>llx_c_currencies</code>, <code>llx_c_tva</code>, <code>llx_c_payment_term</code>, <code>llx_c_paiement</code>, <code>llx_c_typent</code>, <code>llx_c_units</code></td>
+<td>reference data</td>
+</tr>
+<tr>
+<td>Documents</td>
+<td>files under <code>DOL_DATA_ROOT</code> (<code>documents/facture/&lt;ref&gt;/&lt;ref&gt;.pdf</code>, <code>propale/…</code>, <code>societe/&lt;id&gt;/…</code>, <code>projet/&lt;ref&gt;/…</code>), indexed in <code>llx_ecm_files</code> on newer versions</td>
+<td>not in the database</td>
+</tr>
+</tbody>
+</table></div>
+<p>Every line table (<code>*det</code>) has <code>fk_product</code> (nullable for free-text lines),
+<code>description</code>/<code>label</code>, <code>qty</code>, <code>subprice</code> (unit price excl. tax), <code>remise_percent</code>,
+<code>tva_tx</code>, <code>localtax1_tx</code>/<code>localtax2_tx</code>, <code>total_ht</code>, <code>total_tva</code>, <code>total_ttc</code>,
+<code>product_type</code>, <code>rang</code> (position), and <code>multicurrency_*</code> columns on newer versions.</p>
+<h3 id="version-differences-an-old-instance-matters">Version differences (an "old" instance matters) <a class="anchor" href="#version-differences-an-old-instance-matters">#</a></h3>
+<p>Column and table names changed over time, so the importer must detect the
+version (<code>llx_const</code> <code>MAIN_VERSION_LAST_UPGRADE</code> / <code>MAIN_VERSION_LAST_INSTALL</code>,
+or <code>GET /api/index.php/status</code>) and map per version. Confirmed examples:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Version</th>
+<th>Change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>3.8 (2015)</td>
+<td>REST API module introduced (Restler); only a few resources at first</td>
+</tr>
+<tr>
+<td>10.0</td>
+<td><code>llx_facture.facnumber</code> → <code>ref</code></td>
+</tr>
+<tr>
+<td>14.0</td>
+<td><code>llx_facture.total</code> → <code>total_ht</code>, <code>tva</code> → <code>total_tva</code>; <code>tva</code> → <code>total_tva</code> on <code>llx_propal</code>, <code>llx_commande</code> (and other headers)</td>
+</tr>
+<tr>
+<td>18.0</td>
+<td><code>llx_projet_task_time</code> → <code>llx_element_time</code> (<code>fk_task</code> → <code>fk_element</code>, <code>task_date</code> → <code>element_date</code>, <code>task_duration</code> → <code>element_duration</code>, new <code>elementtype = 'task'</code>)</td>
+</tr>
+</tbody>
+</table></div>
+<p>The importer should not hard-code these: introspect columns
+(<code>information_schema.columns</code>) and pick the first existing name from a list
+(<code>ref|facnumber</code>, <code>total_ht|total</code>, <code>total_tva|tva</code>, …). Dolibarr can also run
+on PostgreSQL; the same mapping applies.</p>
+<h3 id="ways-to-get-the-data-out">Ways to get the data out <a class="anchor" href="#ways-to-get-the-data-out">#</a></h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Option</th>
+<th>How</th>
+<th>Pros</th>
+<th>Cons</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>A. SQL dump</strong></td>
+<td>Dolibarr <em>Home &gt; Admin tools &gt; Backup</em> (mysqldump, <code>.sql</code>/<code>.sql.gz</code>) or <code>mysqldump --single-transaction</code></td>
+<td>complete, works for every version, offline and repeatable, no access to production needed</td>
+<td>needs version-aware mapping; raw status codes; files are separate (tar <code>documents/</code>)</td>
+</tr>
+<tr>
+<td><strong>B. Direct MySQL connection</strong></td>
+<td>read-only DB user (<code>GRANT SELECT</code>), importer connects over the network/SSH tunnel</td>
+<td>same code as A; incremental re-sync via <code>tms</code></td>
+<td>DB is rarely reachable; production load</td>
+</tr>
+<tr>
+<td><strong>C. REST API pull</strong></td>
+<td>enable module <em>API REST</em>, create a user with an API key, <code>GET /api/index.php/&lt;resource&gt;?limit=&amp;page=&amp;sqlfilters=</code> with header <code>DOLAPIKEY</code></td>
+<td>respects Dolibarr permissions; objects come with <code>lines</code>; documents via <code>/documents/download</code></td>
+<td>old versions expose few resources and fields; N+1 calls (payments per invoice); slow pagination; dictionaries partial</td>
+</tr>
+<tr>
+<td>D. CSV exports</td>
+<td><em>Tools &gt; Exports</em> profiles per object</td>
+<td>no technical access needed</td>
+<td>manual, lossy, no links between objects</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Recommendation:</strong> one importer with two sources behind one canonical model:
+<strong><code>mysql</code></strong> (primary; used both for a dump restored into a throwaway
+MariaDB/MySQL container and for a direct read-only connection) and <strong><code>api</code></strong>
+(fallback when no database access is possible, practical from ~v10 on). Skip
+CSV.</p>
+</div>
+<div class="card">
+<h2 id="meadow-apps">2. Meadow apps <a class="anchor" href="#meadow-apps">#</a></h2>
+<p>Five apps plus one dataset and the importer app, all in one workspace (e.g.
+<code>acme-erp</code>). Every imported row keeps <code>dolibarr_id</code> (unique per table) so imports
+are idempotent and links can be rebuilt; <code>dolibarr_ref</code> keeps the original
+reference (FA2401-0001). Custom fields go into an <code>extra json</code> column.</p>
+<p>Groups used in RLS: <code>erp-admins</code> (everything), <code>sales</code>, <code>finance</code>,
+<code>purchasing</code>, <code>projects</code>; the importer runs as a member of <code>erp-admins</code>.</p>
+<h3 id="erp-dictionaries-dataset-admin-owned">2.1 <code>erp-dictionaries</code> (dataset, admin-owned) <a class="anchor" href="#erp-dictionaries-dataset-admin-owned">#</a></h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Table</th>
+<th>From</th>
+<th>Visibility</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>countries</code> (code, label, eec)</td>
+<td><code>llx_c_country</code></td>
+<td>public</td>
+</tr>
+<tr>
+<td><code>currencies</code> (code, label)</td>
+<td><code>llx_c_currencies</code></td>
+<td>public</td>
+</tr>
+<tr>
+<td><code>vat_rates</code> (country_code, rate, label, active)</td>
+<td><code>llx_c_tva</code></td>
+<td>public</td>
+</tr>
+<tr>
+<td><code>payment_terms</code> (code, label, days, end_of_month)</td>
+<td><code>llx_c_payment_term</code></td>
+<td>public</td>
+</tr>
+<tr>
+<td><code>payment_modes</code> (code, label)</td>
+<td><code>llx_c_paiement</code></td>
+<td>public</td>
+</tr>
+</tbody>
+</table></div>
+<p>Currency conversion reuses the existing <strong>FX Rates</strong> dataset.</p>
+<h3 id="erp-parties-customers-and-suppliers">2.2 <code>erp-parties</code> — Customers &amp; suppliers <a class="anchor" href="#erp-parties-customers-and-suppliers">#</a></h3>
+<p>Tables:</p>
+<ul>
+<li><code>parties</code>: name, alias, <code>customer_code</code>, <code>supplier_code</code>, <code>is_customer</code>,
+  <code>is_prospect</code>, <code>is_supplier</code>, <code>status</code> enum (active, closed), address, zip,
+  town, <code>country_code</code>, phone, email, website, <code>vat_number</code>, <code>company_ids json</code>
+  (siren/siret/idprof), <code>payment_term</code>, <code>payment_mode</code>, <code>currency</code>,
+  <code>sales_rep_id user</code>, notes, <code>extra json</code>, <code>dolibarr_id bigint unique</code>.</li>
+<li><code>contacts</code>: <code>party_id ref parties</code>, first/last name, job title, email,
+  phones, <code>status</code>, <code>private boolean</code>, <code>owner_id user</code>, <code>dolibarr_id</code>.</li>
+<li><code>tags</code>, <code>party_tags</code>, <code>contact_tags</code>.</li>
+<li><code>activities</code> (from <code>llx_actioncomm</code>): type, label, <code>party_id</code>, <code>contact_id</code>,
+  <code>starts_at</code>, <code>ends_at</code>, <code>done</code>, <code>owner_id</code>, note.</li>
+</ul>
+<p>Sharing: export <code>parties_v1</code> (id, name, codes, is_customer, is_supplier,
+country_code, currency, vat_number, payment_term) <strong>public</strong>; <code>contacts_v1</code>
+<strong>protected</strong>, shared with <code>app:erp-sales</code>, <code>app:erp-billing</code>,
+<code>app:erp-projects</code>. RLS: everyone in the workspace reads parties; private
+contacts only for their owner; writes for <code>sales</code>/<code>erp-admins</code>.</p>
+<p>Queries: <code>search_parties(q, kind, status, limit)</code>, <code>party_detail(id)</code>,
+<code>contacts_of(party_id)</code>, <code>activities_of(party_id)</code>.
+Actions: <code>create_party</code>, <code>update_party</code>, <code>create_contact</code>, <code>update_contact</code>,
+<code>log_activity</code>, and importer upserts (below).</p>
+<h3 id="erp-catalog-products-services-stock">2.3 <code>erp-catalog</code> — Products, services, stock <a class="anchor" href="#erp-catalog-products-services-stock">#</a></h3>
+<ul>
+<li><code>products</code>: <code>ref unique</code>, label, description, <code>kind</code> enum (product, service),
+  <code>price numeric(24,8)</code>, <code>price_incl_tax</code>, <code>price_base</code> enum (excl, incl),
+  <code>vat_rate numeric(6,3)</code>, <code>to_sell</code>, <code>to_buy</code>, unit, barcode, weight,
+  <code>status</code>, <code>accounting_code_sell/buy</code>, <code>extra json</code>, <code>dolibarr_id</code>.</li>
+<li><code>customer_prices</code> (product, party_id uuid, price), <code>supplier_prices</code>
+  (product, supplier party_id, supplier_ref, price, min_qty).</li>
+<li><code>warehouses</code>, <code>stock_levels</code> (product, warehouse, qty),
+  <code>stock_movements</code> (product, warehouse, qty, kind, label, moved_at, origin).</li>
+</ul>
+<p>Sharing: <code>products_v1</code> <strong>public</strong> (id, ref, label, kind, price, vat_rate,
+to_sell, to_buy, unit). Exported action <code>record_stock_movement</code> (protected,
+shared with <code>app:erp-sales</code> and <code>app:erp-purchasing</code>) so shipments and
+receptions can move stock.</p>
+<h3 id="erp-sales-proposals-and-customer-orders">2.4 <code>erp-sales</code> — Proposals and customer orders <a class="anchor" href="#erp-sales-proposals-and-customer-orders">#</a></h3>
+<ul>
+<li><code>proposals</code>: <code>ref</code>, status enum (draft, validated, signed, refused, billed),
+  <code>party_id uuid</code>, <code>contact_id uuid</code>, <code>project_id uuid</code>, <code>date</code>, <code>valid_until</code>,
+  <code>currency</code>, <code>fx_rate</code>, <code>total_excl</code>, <code>total_tax</code>, <code>total_incl</code>, notes,
+  <code>sales_rep_id user</code>, <code>dolibarr_id</code>.</li>
+<li><code>proposal_lines</code>: <code>proposal_id ref proposals (cascade)</code>, <code>position</code>,
+  <code>product_id uuid</code>, description, qty, <code>unit_price</code>, <code>discount_pct</code>,
+  <code>vat_rate</code>, <code>line_excl</code>, <code>line_tax</code>, <code>line_incl</code>.</li>
+<li><code>orders</code> / <code>order_lines</code>: same shape plus <code>billed boolean</code>,
+  <code>delivery_date</code>, <code>source_proposal_id</code>.</li>
+</ul>
+<p>Imports: <code>erp-parties.parties_v1</code>, <code>erp-parties.contacts_v1</code>,
+<code>erp-catalog.products_v1</code>, <code>erp-projects.projects_v1</code>.
+Exports: <code>orders_v1</code> (protected → <code>app:erp-billing</code>) and action
+<code>mark_order_billed</code> (protected → <code>app:erp-billing</code>).</p>
+<p>RLS idea that works today: lines are editable only while the parent is a draft:</p>
+<pre><code>proposal_lines:
+  rls:
+    select: &quot;true&quot;
+    insert: &quot;exists (select 1 from proposals p where p.id = proposal_id and p.status = 'draft')&quot;
+    update: &quot;exists (select 1 from proposals p where p.id = proposal_id and p.status = 'draft')&quot;
+    delete: &quot;exists (select 1 from proposals p where p.id = proposal_id and p.status = 'draft')&quot;
+</code></pre>
+<p>Queries: <code>list_proposals(status, party, from, to)</code>, <code>proposal(id)</code> with lines,
+<code>pipeline_by_status</code>, <code>orders_to_bill</code>, <code>sales_by_month</code>, <code>top_customers</code>.
+Actions: create/update header, add/update/delete line, <code>validate_proposal</code>,
+<code>mark_signed</code>, <code>convert_to_order</code> (needs several writes, see gaps).</p>
+<h3 id="erp-billing-customer-invoices-credit-notes-payments">2.5 <code>erp-billing</code> — Customer invoices, credit notes, payments <a class="anchor" href="#erp-billing-customer-invoices-credit-notes-payments">#</a></h3>
+<ul>
+<li><code>invoices</code>: <code>ref</code>, <code>type</code> enum (standard, replacement, credit_note,
+  deposit, situation), status enum (draft, unpaid, paid, abandoned),
+  <code>party_id</code>, <code>project_id</code>, <code>source_order_id</code>, <code>credit_of_id</code>, <code>date</code>,
+  <code>due_date</code>, <code>currency</code>, <code>fx_rate</code>, totals, <code>paid boolean</code>, notes,
+  <code>dolibarr_id</code>.</li>
+<li><code>invoice_lines</code>: as proposal lines.</li>
+<li><code>payments</code>: <code>ref</code>, <code>date</code>, <code>amount</code>, <code>mode</code>, <code>reference</code> (cheque/transfer
+  number), <code>bank_account_id</code>, <code>dolibarr_id</code>.</li>
+<li><code>payment_allocations</code>: <code>payment_id</code>, <code>invoice_id</code>, <code>amount</code>
+  (<code>llx_paiement_facture</code>).</li>
+<li><code>bank_accounts</code>, optional <code>bank_lines</code>.</li>
+</ul>
+<p>Imports: <code>parties_v1</code>, <code>contacts_v1</code>, <code>products_v1</code>, <code>erp-sales.orders_v1</code>,
+<code>erp-sales.mark_order_billed</code>, <code>projects_v1</code>, FX Rates.
+Exports: <code>invoices_v1</code> (protected → <code>app:erp-projects</code> for project
+profitability, <code>workspace:acme-finance</code> for reporting).</p>
+<p>Queries: <code>receivables_aging</code>, <code>unpaid_invoices(party)</code>, <code>invoice(id)</code>,
+<code>revenue_by_month(currency)</code>, <code>vat_summary(from, to)</code>, <code>payments(from, to)</code>.
+Credit notes are invoices with <code>type = credit_note</code> and negative totals, as
+in Dolibarr.</p>
+<h3 id="erp-purchasing-supplier-orders-invoices-payments">2.6 <code>erp-purchasing</code> — Supplier orders, invoices, payments <a class="anchor" href="#erp-purchasing-supplier-orders-invoices-payments">#</a></h3>
+<p>Mirror of sales/billing on the supplier side: <code>supplier_orders(+lines)</code>,
+<code>supplier_invoices(+lines)</code>, <code>supplier_payments</code>,
+<code>supplier_payment_allocations</code>. Imports <code>parties_v1</code> (filtered on
+<code>is_supplier</code>), <code>products_v1</code>, <code>record_stock_movement</code>. Queries:
+<code>payables_aging</code>, <code>spend_by_supplier</code>, <code>to_receive</code>.</p>
+<h3 id="erp-projects-projects-tasks-time">2.7 <code>erp-projects</code> — Projects, tasks, time <a class="anchor" href="#erp-projects-projects-tasks-time">#</a></h3>
+<ul>
+<li><code>projects</code>: <code>ref</code>, title, <code>party_id</code>, status enum (draft, open, closed),
+  <code>starts_on</code>, <code>ends_on</code>, <code>budget</code>, <code>opportunity_amount</code>,
+  <code>opportunity_status</code>, <code>leader_id user</code>, <code>public boolean</code>, <code>dolibarr_id</code>.</li>
+<li><code>tasks</code>: <code>project_id ref</code>, <code>parent_id ref tasks</code>, ref, label, <code>starts_on</code>,
+  <code>ends_on</code>, <code>planned_hours</code>, <code>progress</code>, <code>assignee_id user</code>.</li>
+<li><code>time_entries</code>: <code>task_id ref</code>, <code>user_id user</code>, <code>date</code>, <code>hours</code>, note
+  (from <code>llx_projet_task_time</code> / <code>llx_element_time</code>).</li>
+<li><code>project_members</code> (from <code>llx_element_contact</code> roles).</li>
+</ul>
+<p>Exports <code>projects_v1</code> (public). Imports <code>parties_v1</code>,
+<code>erp-billing.invoices_v1</code> for a profitability query (time × rate vs invoiced).
+RLS: private projects visible to members only (<code>exists (select 1 from
+project_members m where m.project_id = id and m.user_id = current_user_id())</code>).</p>
+<h3 id="erp-import-dolibarr-import-runs-app-importer-tool">2.8 <code>erp-import</code> — Dolibarr import runs (app) + importer (tool) <a class="anchor" href="#erp-import-dolibarr-import-runs-app-importer-tool">#</a></h3>
+<p>The Meadow app is the control panel; the importer itself runs outside Meadow
+(Meadow has no background jobs and <code>call_webhook</code> cannot read responses).</p>
+<p>App tables: <code>runs</code> (source kind, Dolibarr version, entity, started_at,
+finished_at, status, <code>counts json</code>, dry_run), <code>run_errors</code> (run, object type,
+dolibarr_id, message), <code>user_map</code> (Dolibarr login/email → Meadow user, editable
+before a run), <code>settings</code> (which objects to import, entity, default currency).
+UI: runs list with per-object counts, error drill-down, user mapping table.</p>
+<p>Importer tool: <code>examples/dolibarr/importer</code> (Go, same module, uses
+<code>internal/client</code> with a personal access token), run as</p>
+<pre><code>meadow login --url https://meadow.example.com --workspace acme-erp
+go run ./examples/dolibarr/importer --source mysql --dsn 'ro:pw@tcp(127.0.0.1:3306)/dolibarr' --entity 1 --dry-run
+go run ./examples/dolibarr/importer --source api --url https://erp.example.com --api-key $DOLAPIKEY
+</code></pre>
+<p>Steps:</p>
+<ol>
+<li>Detect version, table prefix and available columns; refuse unknown
+   major layouts with a clear message.</li>
+<li>Load dictionaries → <code>erp-dictionaries</code> (dataset publish or admin actions).</li>
+<li>Load users → match by email into <code>user_map</code>; unmatched authors keep a text
+   <code>dolibarr_author</code>.</li>
+<li>Import in dependency order: parties → contacts → tags → products → prices →
+   warehouses/stock → projects → tasks → proposals (+lines) → orders (+lines) →
+   invoices (+lines) → payments (+allocations) → supplier side → time →
+   activities → links (<code>llx_element_element</code> → <code>source_*_id</code> columns).</li>
+<li>Each row goes through the owning app's upsert action keyed on
+   <code>dolibarr_id</code> (<code>kind: merge_data</code>, <code>upsert: true</code>, RLS limited to
+   <code>erp-admins</code>), carrying Dolibarr's own totals and dates (historical
+   documents keep their numbers and totals exactly; nothing is recomputed).</li>
+<li>Record counts and errors in <code>erp-import</code>; re-runs only touch rows whose
+   <code>tms</code> changed (incremental sync) when the source is <code>mysql</code> or <code>api</code>.</li>
+<li>Optional: upload documents from a <code>documents/</code> tarball once attachments
+   exist (gap below).</li>
+</ol>
+<p>Status codes become enums in the importer (table in section 1), so apps never
+see Dolibarr's magic numbers.</p>
+</div>
+<div class="card">
+<h2 id="what-meadow-is-missing-to-do-this-well">3. What Meadow is missing to do this well <a class="anchor" href="#what-meadow-is-missing-to-do-this-well">#</a></h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Gap</th>
+<th>Why it matters here</th>
+<th>Proposal</th>
+<th>Effort</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Bulk actions</strong></td>
+<td>one row per action call and 1200 API calls/min per user: ~100k rows (lines included) take well over an hour</td>
+<td><code>rows: [...]</code> (≤ 500) on <code>insert_data</code>/<code>merge_data</code>, one transaction, same arg coercion and RLS</td>
+<td>2–3 d</td>
+</tr>
+<tr>
+<td><strong>Multi-step transactional actions</strong></td>
+<td>"validate invoice" = assign number + freeze totals + set status; "convert proposal to order" copies header and lines</td>
+<td>composite actions (dropped from the MVP) or sandboxed server functions</td>
+<td>5–8 d</td>
+</tr>
+<tr>
+<td><strong>Numbering sequences</strong></td>
+<td>Dolibarr masks like <code>FA{yy}{mm}-{0000}</code>, drafts <code>(PROV12)</code></td>
+<td><code>sequence</code> default/column type with a mask, assigned on a status transition, gap-free per workspace</td>
+<td>2–3 d</td>
+</tr>
+<tr>
+<td><strong>Computed columns / totals</strong></td>
+<td>line totals (qty × price × (1 − discount), VAT) and header totals; rounding rules</td>
+<td>generated columns for lines (Postgres <code>generated always as</code>), header totals in queries or a recompute step inside the composite action</td>
+<td>2–4 d</td>
+</tr>
+<tr>
+<td><strong>File attachments</strong></td>
+<td>invoice PDFs, signed proposals, product images, the old <code>documents/</code> tree</td>
+<td><code>file</code> column type, upload/download endpoints on storage (local/S3) with signed URLs, RLS by row, SDK <code>upload()</code></td>
+<td>4–6 d</td>
+</tr>
+<tr>
+<td><strong>PDF generation</strong></td>
+<td>sending invoices and proposals</td>
+<td>short term: print stylesheet in the app (iframe sandbox may need <code>allow-modals</code> for <code>window.print()</code>); later a server-side renderer (Chromium/Gotenberg)</td>
+<td>1–2 d / 5+ d</td>
+</tr>
+<tr>
+<td><strong>Cross-app references</strong></td>
+<td><code>invoices.party_id</code> cannot be a foreign key to another app's table</td>
+<td>soft refs validated against an imported view at action time</td>
+<td>2–3 d</td>
+</tr>
+<tr>
+<td><strong>Email sending</strong></td>
+<td>send invoice/proposal by email</td>
+<td><code>call_webhook</code> to an allowlisted mail service works today</td>
+<td>0</td>
+</tr>
+<tr>
+<td><strong>Multi-currency</strong></td>
+<td><code>multicurrency_code</code>/<code>_tx</code>/<code>_total_*</code></td>
+<td>works today with <code>numeric(24,8)</code> + <code>currency</code> text + FX Rates dataset; no money type needed</td>
+<td>0</td>
+</tr>
+<tr>
+<td><strong>Strict manifest parsing</strong></td>
+<td>typos in YAML keys are silently ignored</td>
+<td>make unknown keys an error in <code>meadow validate</code></td>
+<td>0.5 d</td>
+</tr>
+<tr>
+<td><strong>Read-only MySQL connection</strong></td>
+<td>option B without running the external importer</td>
+<td>a <code>mysql</code> connection kind next to Snowflake (registry exists; execution does not)</td>
+<td>5+ d</td>
+</tr>
+<tr>
+<td><strong>Accounting / bank reconciliation</strong></td>
+<td>Dolibarr's double-entry accounting module</td>
+<td>out of scope; export to the accounting tool instead</td>
+<td>–</td>
+</tr>
+</tbody>
+</table></div>
+</div>
+<div class="card">
+<h2 id="verdict-and-effort">4. Verdict and effort <a class="anchor" href="#verdict-and-effort">#</a></h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Phase</th>
+<th>Scope</th>
+<th>Effort (1 engineer)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1. Read-mostly migration</td>
+<td>dictionaries dataset, parties, catalog, projects (editable); sales/billing/purchasing as imported, read-only history with list/detail views and reports; importer (<code>mysql</code> source, version mapping, idempotent upserts, run log); bulk actions in Meadow</td>
+<td><strong>2.5–3.5 weeks</strong></td>
+</tr>
+<tr>
+<td>2. Day-to-day use</td>
+<td>new proposals/orders/invoices with line editors, numbering, validation, payment allocation, print-to-PDF, attachments; importer <code>api</code> source and document upload</td>
+<td><strong>+4–6 weeks</strong> (about half of it platform work)</td>
+</tr>
+<tr>
+<td>3. Parity extras</td>
+<td>stock movements from shipments/receptions, recurring invoices, situation invoices, agenda sync, accounting export</td>
+<td>open-ended</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Is it easy?</strong> Getting the data in and making it browsable, searchable and
+reportable is a solid but ordinary job: the Dolibarr schema is well known,
+the mapping is mechanical, and Meadow's tables, RLS, typed queries, exports and
+imports cover it. The hard 20% is everything Dolibarr does on "Validate":
+gap-free numbering, frozen totals with its rounding rules, PDFs, and linking
+payments to invoices atomically. Meadow has none of that server-side today, by
+design, so Phase 2 is mostly Meadow platform work rather than app work. If the
+goal is to retire the old instance, do Phase 1 first and keep Dolibarr (or an
+invoicing SaaS) for issuing invoices until Phase 2 lands.</p>
+<h2 id="open-questions-for-the-user">5. Open questions for the user <a class="anchor" href="#open-questions-for-the-user">#</a></h2>
+<ul>
+<li>Dolibarr version and database engine (MySQL/MariaDB or PostgreSQL)? Is the
+  Multicompany module used (more than one <code>entity</code>)?</li>
+<li>Which modules are actually used (supplier side, stock, projects, agenda,
+  shipments, contracts, tickets)? Which extrafields matter?</li>
+<li>One-shot migration or a sync period with both systems live?</li>
+<li>Data volume (third parties, invoices, lines) and size of the <code>documents/</code>
+  directory?</li>
+<li>Can we get a dump (preferred) or only API access?</li>
+</ul>
+</div>
+  </main>
+</body>
+</html>
