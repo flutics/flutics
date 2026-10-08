@@ -1,0 +1,197 @@
+---
+name: meadow-apps
+description: Build, change and publish internal apps on Meadow (meadow.yaml manifest + React/antd bundle). Use when asked to create a Meadow app, add tables/queries/actions, share data between apps, or publish with the meadow CLI or MCP tools.
+---
+
+# Building Meadow apps
+
+A Meadow app is a directory with two parts:
+
+```
+my-app/
+  meadow.yaml        # backend: tables + RLS, queries, actions, exports/imports
+  src/main.tsx       # frontend: default-export a React component
+```
+
+There is no server code. The platform creates the schema, runs queries as the
+signed-in user (Postgres RLS applies), and serves the bundle in a sandboxed
+iframe. The frontend reaches data only through `@meadow/sdk`.
+
+## Workflow
+
+```bash
+meadow login --url http://localhost:8080    # once; stores a scoped API token
+meadow init vendor-reviews                  # scaffold
+cd vendor-reviews
+meadow validate                             # local checks: schema, SQL, RLS, types
+meadow publish --dry-run                    # show the migration plan
+meadow dev                                  # publish and republish on every save
+meadow publish                              # publish once (records git sha/branch/remote)
+meadow query vendor-reviews list_items      # call a query as yourself
+```
+
+With MCP (`meadow mcp` on stdio), the same loop is: `get_manifest_schema` →
+`scaffold_app` → edit → `validate_manifest` → `publish_app` (`dry_run` first) →
+`run_query` / `run_action` to check.
+
+## Manifest
+
+```yaml
+manifest: 1
+name: Vendor Reviews
+slug: vendor-reviews            # lowercase, dashes; becomes the URL and import prefix
+version: 0.1.0                  # semver; bump on every publish
+description: Security reviews of third-party vendors.
+category: IT
+color: "#6366f1"
+toolchain: "2026.10"            # quote it, YAML would read 2026.10 as a number
+owners: [group:it]
+
+imports:
+  - sales-crm.companies         # public table: no approval needed
+
+tables:
+  reviews:
+    columns:                    # id, created_at, created_by, updated_at are automatic
+      vendor:      { type: text, required: true, max_length: 120 }
+      risk:        { type: enum, values: [low, medium, high], default: medium }
+      score:       { type: "numeric(5,2)", min: 0, max: 100 }
+      due:         { type: date }
+      reviewer_id: { type: user, default: $user_id }
+    indexes: [[risk], [reviewer_id, due]]
+    rls:                        # SQL predicates; every table needs them
+      select: "true"
+      insert: "reviewer_id = current_user_id()"
+      update: "reviewer_id = current_user_id() or has_group('it')"
+      delete: "has_group('it')"
+
+queries:
+  - id: list_reviews
+    sql: |
+      select r.id, r.vendor, r.risk, r.score, r.due, u.name as reviewer
+      from reviews r left join meadow_users u on u.id = r.reviewer_id
+      where (:risk is null or r.risk = :risk)
+      order by r.due nulls last
+      limit :limit
+    args:
+      risk:  { type: enum, ref: reviews.risk, optional: true }
+      limit: { type: int, default: 50, min: 1, max: 200 }
+    rate_limit: 120/min
+
+actions:
+  - id: create_review
+    kind: insert_data
+    table: reviews
+    args:
+      vendor: {}                # type comes from the column
+      risk:   { optional: true }
+      due:    { optional: true }
+    rate_limit: 30/min
+
+  - id: update_review
+    kind: merge_data            # update by key (default [id])
+    table: reviews
+    args:
+      id:    {}
+      risk:  { optional: true }
+      score: { optional: true }
+    rate_limit: 60/min
+
+  - id: notify_slack
+    kind: call_webhook
+    request:
+      method: POST
+      url: "{{secret:slack_webhook}}"          # MEADOW_SECRET_SLACK_WEBHOOK on the server
+      body: { text: "{{user.name}} flagged {{args.vendor}}" }
+    args:
+      vendor: { type: text, max_length: 120 }
+    rate_limit: 10/min
+```
+
+### Rules
+
+- Column types: `text`, `int`, `bigint`, `number`, `numeric(p,s)` (quoted),
+  `boolean`, `date`, `timestamp`, `uuid`, `json`, `enum` (`values: [...]`),
+  `user` (a Meadow user id), `ref` (`table: other_table`, optional `on_delete: cascade`).
+- RLS helpers: `current_user_id()`, `current_user_email()`, `has_group('slug')`.
+  `meadow_users` (id, name, email) is readable for display names.
+- Queries use `:named` parameters only. Declare every argument with a `type`
+  (or `ref: table.column`). Optional arguments arrive as NULL, so write
+  `(:x is null or col = :x)`. `:user_id` / `:user_email` come from the session.
+  One statement, read-only; DDL, `set`, and access to other schemas are rejected.
+- Publishing typechecks every query against the migrated schema.
+- Adding tables, columns and indexes is automatic. Dropping or retyping a column
+  is destructive: publish refuses unless you pass `--force` (data is lost).
+- Webhook hosts must be on the server's egress allowlist (`MEADOW_WEBHOOK_ALLOWLIST`).
+- In YAML flow maps (`{ ... }`), quote anything that looks like a number or contains `:`.
+
+## Sharing data between apps
+
+Tables are private to their app. To share:
+
+```yaml
+# exporter: sales-crm
+tables:
+  companies:
+    visibility: public           # whole table, read-only, for any app in the workspace
+exports:
+  - name: deals_v1               # versioned contract: keep columns stable, add deals_v2 for changes
+    visibility: protected        # private | protected | public
+    share_with: [app:revenue-report, workspace:acme-finance]
+    sql: |
+      select d.id, d.title, d.stage, d.amount, c.name as company
+      from deals d join companies c on c.id = d.company_id
+    columns: { id: uuid, title: text, stage: text, amount: number, company: text }
+  - name: create_deal            # the only way another app can write here
+    kind: action
+    visibility: protected
+    share_with: [app:revenue-report]
+```
+
+```yaml
+# importer: revenue-report
+imports:
+  - sales-crm.deals_v1           # then: select ... from deals_v1
+  - sales-crm.create_deal        # then: action('sales-crm.create_deal', {...})
+```
+
+- `public`: any app in the same workspace can import without approval.
+- `protected`: needs a grant. `share_with` in the exporter's manifest grants it at
+  publish time; otherwise publishing the importer creates a pending request that
+  the exporter's owner or a workspace admin approves on the Data page.
+  Other workspaces always go through a grant.
+- Importers get SELECT on the export views only; end-user RLS still applies.
+- Workspace datasets (`kind: dataset`, managed by admins on the Data page or
+  `POST /api/v1/workspaces/{ws}/datasets`) are imported the same way.
+
+## Frontend
+
+```tsx
+import { useState } from 'react';
+import { Button, Table, Tag } from 'antd';
+import { useQuery, useAction, toast, useTheme } from '@meadow/sdk';
+
+export default function App() {
+  const [risk, setRisk] = useState<string | undefined>();
+  const reviews = useQuery('list_reviews', { risk, limit: 100 });   // re-runs when args change
+  const create = useAction('create_review');
+  return (
+    <>
+      <Button onClick={async () => { await create.run({ vendor: 'Acme' }); toast('Added'); reviews.refetch(); }}>
+        Add
+      </Button>
+      <Table rowKey="id" loading={reviews.loading} dataSource={reviews.rows}
+        columns={[{ title: 'Vendor', dataIndex: 'vendor' }, { title: 'Risk', dataIndex: 'risk', render: (r) => <Tag>{r}</Tag> }]} />
+    </>
+  );
+}
+```
+
+- Available imports: `react`, `react-dom`, `antd`, `@ant-design/icons`, `dayjs`,
+  `@meadow/sdk`. Nothing else is bundled from npm; keep the app self-contained.
+- The app is already wrapped in antd `ConfigProvider` (light/dark follows the
+  shell) and `App`; use `App.useApp()` for modals/messages, or `toast()`.
+- `query(id, args)` / `action(id, args)` return `{ columns, rows, row_count, ms }`
+  and throw `MeadowError` (`status`, `message`).
+- No direct network access: the iframe's CSP only allows the Meadow API.
+- Layout: the app fills the tab; use 16px padding and antd components, no custom fonts.
