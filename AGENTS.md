@@ -1,0 +1,43 @@
+# AGENTS.md
+
+Instructions for coding agents (Cursor, Claude Code, Codex, etc.) working in this repository.
+
+## Always keep docs current
+
+- **Every change that affects behavior, setup, configuration, the manifest format, the CLI, the API, or the architecture must update `README.md` in the same commit.** If a README (`README.md` or `README.html`) exists in a subdirectory you touch, keep it current too. Stale docs are a bug.
+- When you finish, move or close items in `PLANS.md`: mark what you completed, add anything you found but did not do to the right section, and record notable design decisions in its decision log.
+- If you change the manifest format, actions, queries, sharing, or the CLI, also update `skills/meadow-apps/SKILL.md` (the guide other agents use to build Meadow apps) and the examples under `examples/` that it references.
+- Add a screenshot to `docs/screenshots/` when you add or substantially change a page.
+
+## Project map
+
+```
+cmd/meadow-server   API + shell origin (:8080) + app content origin (:8081)
+cmd/meadow          CLI and MCP server
+internal/           manifest, core (publish, runtime, sharing), server (HTTP, SCIM, SSO),
+                    rbac, auth, storage, events, db (migrations), seed, testdb
+web/                shell SPA (React + antd + Vite) and the app toolchain (import map + SDK)
+examples/           Sales CRM, Ops Tickets, Revenue Report, FX Rates (dataset)
+skills/meadow-apps/ SKILL.md for agents building apps on Meadow
+PLANS.md            roadmap, open gaps, decision log
+```
+
+## Build and test
+
+```bash
+(cd web && npm ci && npm run build)
+go build ./... && go vet ./...
+go test ./...            # needs Postgres; tests SKIP (not fail) without it, so confirm "ok"
+scripts/dev-reset.sh     # re-seed local DB and restart the dev server
+```
+
+Go 1.24 is the local toolchain; `go mod tidy` currently needs 1.25 because of a test dependency, so edit `go.mod` by hand and run `go mod verify`.
+
+## Ground rules
+
+- **Security model is non-negotiable.** Every app query runs under the app's own restricted Postgres role (`SET LOCAL ROLE app_<id>`) with the user's identity set via `set_config('meadow.*', …)` so RLS applies. Never run app SQL as the server role, never build SQL from user input, never weaken CSP/iframe sandboxing or the separate content origin.
+- Secrets (storage keys, SCIM tokens, webhook signing secrets) are write-only: encrypted at rest, never returned by the API, never logged.
+- RBAC is scoped to workspaces (`apps:*`, `workspaces:*`, `groups:*`, `users:*`). New endpoints must check permissions and have a test proving non-admins are rejected.
+- Keep the UI clean: no explanatory filler, no text that echoes instructions, antd defaults, light and dark mode both checked.
+- Keep scope tight. Meadow is an MVP: Postgres-only, no built-in workflow engine (see `PLANS.md`). Don't add features listed as deferred without being asked.
+- Commit in small, descriptive commits. Don't rewrite published history.
