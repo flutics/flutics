@@ -317,6 +317,8 @@ func Validate(m *Manifest) *Result {
 		validateAction(r, p, a, m, tables)
 	}
 
+	validateRules(r, m, tables)
+
 	exportNames := map[string]bool{}
 	for _, t := range m.Tables {
 		validateVisibility(r, "tables."+t.Name, t.Visibility, t.ShareWith, true)
@@ -476,6 +478,8 @@ func validateArg(r *Result, p string, a *Arg, m *Manifest) {
 func validateAction(r *Result, p string, a *Action, m *Manifest, tables map[string]*Table) {
 	switch a.Kind {
 	case "insert_data", "merge_data", "delete_data":
+	case "composite":
+		return // validated in validateRules
 	case "call_webhook":
 		if a.Request == nil || a.Request.URL == "" {
 			r.err(p+".request.url", "is required")
@@ -497,7 +501,7 @@ func validateAction(r *Result, p string, a *Action, m *Manifest, tables map[stri
 		}
 		return
 	default:
-		r.err(p+".kind", "must be insert_data, merge_data, delete_data or call_webhook")
+		r.err(p+".kind", "must be insert_data, merge_data, delete_data, call_webhook or composite")
 		return
 	}
 	t := tables[a.Table]

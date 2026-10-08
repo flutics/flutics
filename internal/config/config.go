@@ -19,7 +19,22 @@ type Config struct {
 	ToolchainDir     string // built toolchain (dist-toolchain)
 	ExamplesDir      string
 	Storage          string // local | s3
+	StoragePath      string // local storage root (default DataDir/bundles)
 	S3Bucket         string
+	S3Region         string
+	S3Endpoint       string
+	S3AccessKeyID    string
+	S3SecretKey      string
+	S3PathStyle      bool
+	S3Prefix         string
+	EventsQueue      string // inprocess | redis | sqs | pubsub | servicebus
+	RedisURL         string
+	RedisStream      string
+	SQSQueueURL      string
+	SQSRegion        string
+	SQSEndpoint      string
+	SQSAccessKeyID   string
+	SQSSecretKey     string
 	CORSOrigins      []string
 	InsecureCookies  bool
 	Seed             bool
@@ -72,7 +87,22 @@ func Load() Config {
 		ToolchainDir:     env("MEADOW_TOOLCHAIN_DIR", "./web/dist-toolchain"),
 		ExamplesDir:      env("MEADOW_EXAMPLES_DIR", "./examples"),
 		Storage:          env("MEADOW_STORAGE", "local"),
+		StoragePath:      env("MEADOW_STORAGE_PATH", ""),
 		S3Bucket:         env("MEADOW_S3_BUCKET", ""),
+		S3Region:         env("MEADOW_S3_REGION", env("AWS_REGION", "us-east-1")),
+		S3Endpoint:       env("MEADOW_S3_ENDPOINT", ""),
+		S3AccessKeyID:    env("MEADOW_S3_ACCESS_KEY_ID", ""),
+		S3SecretKey:      env("MEADOW_S3_SECRET_ACCESS_KEY", ""),
+		S3PathStyle:      boolEnv("MEADOW_S3_PATH_STYLE"),
+		S3Prefix:         env("MEADOW_S3_PREFIX", ""),
+		EventsQueue:      env("MEADOW_EVENTS_QUEUE", "inprocess"),
+		RedisURL:         env("MEADOW_REDIS_URL", ""),
+		RedisStream:      env("MEADOW_REDIS_STREAM", "meadow:events"),
+		SQSQueueURL:      env("MEADOW_SQS_QUEUE_URL", ""),
+		SQSRegion:        env("MEADOW_SQS_REGION", env("AWS_REGION", "us-east-1")),
+		SQSEndpoint:      env("MEADOW_SQS_ENDPOINT", ""),
+		SQSAccessKeyID:   env("MEADOW_SQS_ACCESS_KEY_ID", ""),
+		SQSSecretKey:     env("MEADOW_SQS_SECRET_ACCESS_KEY", ""),
 		CORSOrigins:      list("MEADOW_CORS_ORIGINS"),
 		InsecureCookies:  boolEnv("MEADOW_INSECURE_COOKIES"),
 		Seed:             boolEnv("MEADOW_SEED"),

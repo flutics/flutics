@@ -88,6 +88,24 @@ func (s *Server) buildRoutes() []Route {
 		{"GET", ws + "/scim-tokens", Session, rbac.WorkspacesUpdate, s.listSCIMTokens},
 		{"POST", ws + "/scim-tokens", Session, rbac.WorkspacesUpdate, s.createSCIMToken},
 		{"DELETE", ws + "/scim-tokens/{id}", Session, rbac.WorkspacesUpdate, s.revokeSCIMToken},
+
+		// events, automations, webhook subscriptions
+		{"GET", ws + "/events", User, rbac.WorkspacesUpdate, s.listEvents},
+		{"GET", ws + "/events/meta", User, rbac.WorkspacesUpdate, s.eventMeta},
+		{"GET", ws + "/events/{id}", User, rbac.WorkspacesUpdate, s.getEvent},
+		{"GET", ws + "/automation-runs", User, rbac.WorkspacesUpdate, s.listRuns},
+		{"POST", ws + "/automation-runs/{id}/retry", User, rbac.WorkspacesUpdate, s.retryRun},
+		{"GET", ws + "/deliveries", User, rbac.WorkspacesUpdate, s.listDeliveries},
+		{"GET", ws + "/subscriptions", User, rbac.WorkspacesUpdate, s.listSubscriptions},
+		{"POST", ws + "/subscriptions", Session, rbac.WorkspacesUpdate, s.createSubscription},
+		{"PATCH", ws + "/subscriptions/{id}", Session, rbac.WorkspacesUpdate, s.updateSubscription},
+		{"DELETE", ws + "/subscriptions/{id}", Session, rbac.WorkspacesUpdate, s.deleteSubscription},
+
+		// instance settings (storage, event queue): instance admins only
+		{"GET", "/api/v1/admin/settings/{key}", Session, InstanceAdmin, s.getSetting},
+		{"PUT", "/api/v1/admin/settings/{key}", Session, InstanceAdmin, s.putSetting},
+		{"DELETE", "/api/v1/admin/settings/{key}", Session, InstanceAdmin, s.resetSetting},
+		{"POST", "/api/v1/admin/settings/{key}/test", Session, InstanceAdmin, s.testSetting},
 	}
 }
 
@@ -198,6 +216,7 @@ func (s *Server) me(c *Ctx) error {
 		"user": u, "workspaces": wss, "prefs": s.Svc.GetPrefs(ctx, u.ID),
 		"can_create_workspace": s.Svc.CanCreateWorkspace(ctx, u.ID),
 		"content_url":          s.Svc.Cfg.ContentURL, "toolchain": s.Svc.Cfg.Toolchain,
+		"instance_admin": s.Svc.IsInstanceAdmin(ctx, u.ID),
 	}
 	if c.P.Session != nil {
 		out["csrf_token"] = c.P.Session.CSRF
@@ -558,6 +577,7 @@ func (s *Server) deleteApp(c *Ctx) error {
 		return err
 	}
 	s.Svc.Audit(c.R.Context(), c.WS.ID, c.P.UserID, "", "app.delete", a.Slug, nil)
+	s.Svc.EmitPlatform(c.R.Context(), c.WS.ID, a.ID, a.Slug, "app.deleted", c.P.UserID, map[string]any{"app": a.Slug, "name": a.Name})
 	return c.OK(map[string]any{"ok": true})
 }
 
@@ -603,6 +623,9 @@ func (s *Server) call(c *Ctx, action bool) error {
 	if err != nil {
 		return err
 	}
+	if err := tokenAppAllowed(c.P, a.Slug); err != nil {
+		return err
+	}
 	args, err := c.args()
 	if err != nil {
 		return err
@@ -638,6 +661,9 @@ func (s *Server) rtCall(c *Ctx, action bool) error {
 	}
 	if c.P.Token != nil && c.P.Token.WorkspaceID != nil && *c.P.Token.WorkspaceID != a.WorkspaceID {
 		return &core.Error{Status: 403, Msg: "token is not valid for this workspace"}
+	}
+	if err := tokenAppAllowed(c.P, a.Slug); err != nil {
+		return err
 	}
 	perms, err := rbac.Effective(ctx, s.Svc.DB, c.P.UserID, a.WorkspaceID)
 	if err != nil {

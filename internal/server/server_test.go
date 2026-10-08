@@ -158,7 +158,7 @@ func TestEveryWorkspaceRouteDeclaresPermission(t *testing.T) {
 			t.Errorf("%s %s is public", r.Method, r.Path)
 		}
 		for _, p := range strings.Split(r.Perm, "|") {
-			if p != "" && !rbac.Valid(p) {
+			if p != "" && p != InstanceAdmin && !rbac.Valid(p) {
 				t.Errorf("%s %s uses unknown permission %q", r.Method, r.Path, p)
 			}
 		}
