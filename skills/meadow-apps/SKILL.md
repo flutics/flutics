@@ -128,10 +128,8 @@ actions:
   signing secret is configured (`request.sign` or the server default),
   `Meadow-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, "<t>.<body>")>`.
   Receivers should verify it and deduplicate on `Meadow-Delivery`.
-- Every successful action is recorded as an `action.executed` event that
-  workspace admins can see on the Events page. Do not put secrets in action
-  arguments you would not want in that log (only the action id, kind and row
-  count are logged, not the arguments).
+- Every successful action is recorded as an `action.executed` event (action id,
+  kind and row count; arguments are not logged) on the admin Events page.
 - In YAML flow maps (`{ ... }`), quote anything that looks like a number or contains `:`.
 
 ## Sharing data between apps
