@@ -2,6 +2,7 @@ package mcpserver_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -145,15 +146,48 @@ func TestRemoteMCPOverHTTP(t *testing.T) {
 		t.Fatalf("workspaces: %s", out)
 	}
 
-	// The server's filesystem is out of reach.
+	// The server's filesystem is out of reach: the tools do not offer dir, and
+	// passing it anyway is refused.
+	for tool, err := range a.Tools(ctx, nil) {
+		must(t, err)
+		b, _ := json.Marshal(tool.InputSchema)
+		if strings.Contains(string(b), `"dir"`) || strings.Contains(string(b), "CLI") {
+			t.Fatalf("%s schema over HTTP: %s", tool.Name, b)
+		}
+	}
 	for name, args := range map[string]map[string]any{
 		"scaffold_app":      {"slug": "x-app", "dir": t.TempDir()},
 		"validate_manifest": {"dir": "/etc"},
 		"publish_app":       {"workspace": "team", "dir": "/tmp"},
 	} {
-		if out, isErr := call(a, name, args); !isErr || !strings.Contains(out, "not available over HTTP") {
-			t.Fatalf("%s with dir: %v %s", name, isErr, out)
+		r, err := a.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+		if err == nil && !r.IsError {
+			t.Fatalf("%s with dir accepted: %v", name, r.Content)
 		}
+	}
+
+	// A token bound to one workspace with narrow scopes lists only that
+	// workspace and only the permissions it can use.
+	_, err = svc.CreateWorkspace(ctx, org, "Other", "other", dev.ID)
+	must(t, err)
+	out, _ = call(a, "list_workspaces", nil)
+	json.Unmarshal([]byte(out), &wss)
+	if len(wss) != 2 {
+		t.Fatalf("unbound token workspaces: %s", out)
+	}
+	boundTok, _, err := svc.CreateAPIToken(ctx, dev.ID, ws.ID, "bound", []string{"apps:read", "apps:execute"}, 0)
+	must(t, err)
+	bound, err := connect(instances[0], boundTok)
+	must(t, err)
+	defer bound.Close()
+	out, _ = call(bound, "list_workspaces", nil)
+	wss = nil
+	json.Unmarshal([]byte(out), &wss)
+	if len(wss) != 1 || wss[0]["slug"] != "team" || fmt.Sprint(wss[0]["permissions"]) != "[apps:execute apps:read]" {
+		t.Fatalf("bound token workspaces: %s", out)
+	}
+	if out, isErr := call(bound, "list_apps", map[string]any{"workspace": "other"}); !isErr {
+		t.Fatalf("bound token listed another workspace: %s", out)
 	}
 	if out, isErr := call(a, "publish_app", map[string]any{"workspace": "team", "manifest": man,
 		"files": map[string]string{"src/main.tsx": `import x from '../../../../etc/passwd'; export default x`}}); !isErr {

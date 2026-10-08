@@ -141,11 +141,17 @@ missing or bad token gets `401` with `WWW-Authenticate: Bearer`.
   "headers": { "Authorization": "Bearer mdw_pat_..." } } } }
 ```
 
+Create the token in Settings > API tokens (or `POST /api/v1/me/tokens` from a
+signed-in session), ideally bound to one workspace with only the scopes the
+agent needs (e.g. `apps:read`, `apps:execute`, plus `apps:create`/`apps:update`
+to publish). `list_workspaces` then shows only that workspace, with the role's
+permissions narrowed to the token's scopes.
+
 Over HTTP the server has no filesystem access: `publish_app` takes
 `manifest` (YAML text) and `files` (`{"src/main.tsx": "...", ...}`) and bundles
 them in memory (relative imports and the toolchain packages only; at most 200
 files, 1 MB each, 4 MB total). `scaffold_app` returns the files instead of
-writing them, and `dir` arguments are rejected. `workspace` is required.
+writing them; the tools do not offer `dir` and reject it. `workspace` is required.
 
 **Local, over stdio.** `meadow mcp` runs the same tools on stdio with the CLI's
 login and can read and write a local app directory (`dir`).

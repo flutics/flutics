@@ -326,6 +326,23 @@ func (s *Server) listWorkspaces(c *Ctx) error {
 	if err != nil {
 		return err
 	}
+	// A personal access token sees what it can use: only its bound workspace,
+	// with the role's permissions narrowed to the token's scopes.
+	if t := c.P.Token; t != nil {
+		out := []*core.Workspace{}
+		for _, w := range wss {
+			if t.WorkspaceID != nil && *t.WorkspaceID != w.ID {
+				continue
+			}
+			set := rbac.Set{}
+			for _, p := range w.Perms {
+				set[p] = true
+			}
+			w.Perms = set.Intersect(t.Scopes).List()
+			out = append(out, w)
+		}
+		wss = out
+	}
 	return c.OK(wss)
 }
 
