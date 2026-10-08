@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -35,6 +36,12 @@ func main() {
 
 func run(migrateOnly bool, log *slog.Logger) error {
 	cfg := config.Load()
+	if cfg.Secret == config.DevSecret || len(cfg.Secret) < 32 {
+		if !strings.HasPrefix(cfg.PublicURL, "http://localhost") && !strings.HasPrefix(cfg.PublicURL, "http://127.0.0.1") {
+			return errors.New("MEADOW_SECRET must be set to a random value of at least 32 characters outside local development")
+		}
+		log.Warn("using the development secret; set MEADOW_SECRET in any shared environment")
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
