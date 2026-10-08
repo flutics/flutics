@@ -1,4 +1,7 @@
-// Package mcpserver exposes Meadow to coding agents over MCP (stdio).
+// Package mcpserver exposes Meadow to coding agents over MCP: on stdio
+// (`meadow mcp`, using the CLI login and local app directories) and over
+// Streamable HTTP at /mcp inside meadow-server (NewRemote: the caller's own
+// token, no access to the server's filesystem).
 package mcpserver
 
 import (
@@ -9,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/allanbr/meadow/internal/bundler"
 	"github.com/allanbr/meadow/internal/client"
 	"github.com/allanbr/meadow/internal/manifest"
 	"github.com/allanbr/meadow/internal/scaffold"
@@ -35,10 +39,12 @@ type validateIn struct {
 }
 
 type publishIn struct {
-	Dir       string `json:"dir" jsonschema:"app directory containing meadow.yaml and src/main.tsx"`
-	Workspace string `json:"workspace,omitempty" jsonschema:"workspace slug"`
-	Force     bool   `json:"force,omitempty" jsonschema:"allow destructive schema changes (drops data)"`
-	DryRun    bool   `json:"dry_run,omitempty" jsonschema:"validate and plan the migration without applying it"`
+	Dir       string            `json:"dir,omitempty" jsonschema:"app directory containing meadow.yaml and src/main.tsx (stdio only)"`
+	Manifest  string            `json:"manifest,omitempty" jsonschema:"meadow.yaml contents (instead of dir)"`
+	Files     map[string]string `json:"files,omitempty" jsonschema:"app sources by path, e.g. {\"src/main.tsx\": \"...\"} (with manifest)"`
+	Workspace string            `json:"workspace,omitempty" jsonschema:"workspace slug"`
+	Force     bool              `json:"force,omitempty" jsonschema:"allow destructive schema changes (drops data)"`
+	DryRun    bool              `json:"dry_run,omitempty" jsonschema:"validate and plan the migration without applying it"`
 }
 
 type appIn struct {
@@ -53,10 +59,9 @@ type callIn struct {
 	Workspace string         `json:"workspace,omitempty" jsonschema:"workspace slug"`
 }
 
-// New builds the MCP server. Config is re-read on every call so `meadow login` takes effect immediately.
+// New builds the stdio MCP server. Config is re-read on every call so `meadow login` takes effect immediately.
 func New(version string) *mcp.Server {
-	s := mcp.NewServer(&mcp.Implementation{Name: "meadow", Version: version}, &mcp.ServerOptions{Instructions: instructions})
-	conn := func(w string) (*client.Client, string, error) {
+	return build(version, false, func(w string) (*client.Client, string, error) {
 		cfg := client.LoadConfig()
 		if cfg.Token == "" {
 			return nil, "", errors.New("not logged in: run `meadow login` in a terminal first")
@@ -65,9 +70,25 @@ func New(version string) *mcp.Server {
 			w = cfg.Workspace
 		}
 		return client.New(cfg), w, nil
-	}
+	})
+}
+
+// NewRemote builds the MCP server for one HTTP request: every tool calls the
+// Meadow API through c (authenticated as the caller, so RBAC and RLS apply
+// exactly as for the API), and no tool reads or writes the server's files.
+func NewRemote(version string, c *client.Client) *mcp.Server {
+	return build(version, true, func(w string) (*client.Client, string, error) { return c, w, nil })
+}
+
+var errNoFS = errors.New("dir is not available over HTTP: pass the file contents instead")
+
+func build(version string, remote bool, conn func(w string) (*client.Client, string, error)) *mcp.Server {
+	s := mcp.NewServer(&mcp.Implementation{Name: "meadow", Version: version}, &mcp.ServerOptions{Instructions: instructions})
 	needWS := func(w string) error {
 		if w == "" {
+			if remote {
+				return errors.New("no workspace: pass workspace (see list_workspaces)")
+			}
 			return errors.New("no workspace: pass workspace or run `meadow use <workspace>`")
 		}
 		return nil
@@ -80,6 +101,9 @@ func New(version string) *mcp.Server {
 
 	mcp.AddTool(s, &mcp.Tool{Name: "scaffold_app", Description: "Create a starter app (meadow.yaml, src/main.tsx, editor types). Writes to dir when given, otherwise returns the files."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in scaffoldIn) (*mcp.CallToolResult, any, error) {
+			if in.Dir != "" && remote {
+				return nil, nil, errNoFS
+			}
 			if in.Dir != "" {
 				paths, err := scaffold.Write(in.Dir, in.Slug, in.Name)
 				if err != nil {
@@ -101,6 +125,9 @@ func New(version string) *mcp.Server {
 				if in.Dir == "" {
 					return nil, nil, errors.New("pass manifest or dir")
 				}
+				if remote {
+					return nil, nil, errNoFS
+				}
 				b, err := os.ReadFile(filepath.Join(in.Dir, "meadow.yaml"))
 				if err != nil {
 					return nil, nil, err
@@ -110,7 +137,7 @@ func New(version string) *mcp.Server {
 			return jsonResult(Validate(src))
 		})
 
-	mcp.AddTool(s, &mcp.Tool{Name: "publish_app", Description: "Build src/ and publish the app in dir. Applies additive schema migrations; destructive changes need force. Use dry_run to preview the plan."},
+	mcp.AddTool(s, &mcp.Tool{Name: "publish_app", Description: "Build and publish an app: either dir (stdio only) or manifest plus files (src/main.tsx and its relative imports). Applies additive schema migrations; destructive changes need force. Use dry_run to preview the plan."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in publishIn) (*mcp.CallToolResult, any, error) {
 			c, w, err := conn(in.Workspace)
 			if err != nil {
@@ -119,7 +146,24 @@ func New(version string) *mcp.Server {
 			if err := needWS(w); err != nil {
 				return nil, nil, err
 			}
-			res, err := c.Publish(w, in.Dir, client.PublishOptions{Force: in.Force, DryRun: in.DryRun, Trigger: "mcp"})
+			opts := client.PublishOptions{Force: in.Force, DryRun: in.DryRun, Trigger: "mcp"}
+			var res map[string]any
+			switch {
+			case in.Manifest != "":
+				var bundle []byte
+				if len(in.Files) > 0 {
+					if bundle, err = bundler.BuildFiles(in.Files, true); err != nil {
+						return nil, nil, err
+					}
+				}
+				res, err = c.PublishBytes(w, []byte(in.Manifest), bundle, opts)
+			case in.Dir == "":
+				return nil, nil, errors.New("pass manifest and files, or dir")
+			case remote:
+				return nil, nil, errNoFS
+			default:
+				res, err = c.Publish(w, in.Dir, opts)
+			}
 			if err != nil {
 				if res != nil {
 					b, _ := json.MarshalIndent(res, "", "  ")

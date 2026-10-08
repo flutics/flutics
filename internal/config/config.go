@@ -66,6 +66,9 @@ type Config struct {
 	TelemetryURL      string
 	TelemetryDelay    time.Duration // first send after start-up
 	TelemetryInterval time.Duration
+
+	// MCPEnabled serves MCP over Streamable HTTP at /mcp (MCP_SERVER_ENABLED, default true).
+	MCPEnabled bool
 }
 
 // DefaultTelemetryURL is the Meadow telemetry collector (cmd/meadow-cloud).
@@ -149,6 +152,13 @@ func telemetry() (bool, string) {
 	return true, ""
 }
 
+func boolDefault(k string, def bool) bool {
+	if b, err := strconv.ParseBool(strings.TrimSpace(os.Getenv(k))); err == nil {
+		return b
+	}
+	return def
+}
+
 func boolEnv(k string) bool {
 	b, _ := strconv.ParseBool(os.Getenv(k))
 	return b
@@ -208,5 +218,6 @@ func Load() Config {
 		TelemetryURL:      env("MEADOW_TELEMETRY_URL", DefaultTelemetryURL),
 		TelemetryDelay:    durEnv("MEADOW_TELEMETRY_DELAY", 5*time.Minute),
 		TelemetryInterval: durEnv("MEADOW_TELEMETRY_INTERVAL", 24*time.Hour),
+		MCPEnabled:        boolDefault("MCP_SERVER_ENABLED", true),
 	}
 }
