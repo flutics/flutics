@@ -32,6 +32,7 @@ export function Hero() {
         </div>
         <div ref={ref} className={`hero-shot ${inView ? 'in' : ''}`}>
           <Frame title="app.flutics.net / acme-sales / catalog">
+            <div className="shot-crop">
             <img
               className="only-light"
               src="/screens/01-catalog-light.webp"
@@ -47,6 +48,7 @@ export function Hero() {
               height={1000}
               alt="Sales CRM open in a Meadow tab in dark mode, showing the deal pipeline"
             />
+            </div>
           </Frame>
         </div>
       </div>
