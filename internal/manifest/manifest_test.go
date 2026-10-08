@@ -202,3 +202,82 @@ func TestTableVisibilityExport(t *testing.T) {
 		t.Fatal("private tables must not be exported")
 	}
 }
+
+const snowBase = base + `connections:
+  - name: warehouse
+    kind: snowflake
+`
+
+func TestSnowflakeQuery(t *testing.T) {
+	src := snowBase + `queries:
+  - id: revenue
+    connection: warehouse
+    role: FINANCE_ANALYST
+    warehouse: REPORTING_WH
+    database: ANALYTICS
+    schema: FINANCE
+    rate_limit: 30/min
+    sql: |
+      -- semi-structured paths are not placeholders
+      select b.region, b.payload:customer.name::string as customer, sum(b.amount) as amount
+      from analytics.finance.bookings b
+      where b.booked_at >= :since and (:region is null or b.region = :region) and b.owner = :user_email
+        and b.note <> 'a:b' and b.tags[0]:x is not null
+      group by 1, 2;
+    args:
+      since: { type: date }
+      region: { type: text, optional: true }
+`
+	m := mustParse(t, src)
+	r := Validate(m)
+	if !r.OK() {
+		t.Fatal(r.Error())
+	}
+	cq := r.Compiled.Queries["revenue"]
+	want := []string{"since", "region", "region", "user_email"}
+	if strings.Join(cq.Params, ",") != strings.Join(want, ",") {
+		t.Fatalf("params: %v", cq.Params)
+	}
+	if strings.Count(cq.SQL, "?") != 4 || !strings.Contains(cq.SQL, "payload:customer.name::string") || !strings.Contains(cq.SQL, "'a:b'") || strings.HasSuffix(cq.SQL, ";") {
+		t.Fatalf("rewrite: %s", cq.SQL)
+	}
+	if cq.Query.Role != "FINANCE_ANALYST" || cq.Query.Warehouse != "REPORTING_WH" {
+		t.Fatalf("session fields lost: %+v", cq.Query)
+	}
+	// bare names are shorthand for kind snowflake
+	short := mustParse(t, base+"connections: [warehouse]\n")
+	if len(short.Connections) != 1 || short.Connections[0].Kind != "snowflake" {
+		t.Fatalf("shorthand: %+v", short.Connections)
+	}
+}
+
+func TestSnowflakeValidation(t *testing.T) {
+	q := func(extra, sql string) string {
+		return snowBase + "queries:\n  - id: q\n    rate_limit: 10/min\n" + extra + "    sql: \"" + sql + "\"\n"
+	}
+	cases := map[string]string{
+		q("    connection: other\n", "select 1"):                                                                                           `connection "other" is not declared`,
+		q("    role: ANALYST\n", "select 1 from items"):                                                                                    "role: only valid on queries with a Snowflake connection",
+		q("    warehouse: WH\n", "select 1 from items"):                                                                                    "warehouse: only valid",
+		q("    database: DB\n    schema: S\n", "select 1 from items"):                                                                      "database: only valid",
+		q("    connection: warehouse\n    role: \\\"x y\\\"\n", "select 1"):                                                                "unquoted Snowflake identifier",
+		q("    connection: warehouse\n", "delete from t"):                                                                                  "only SELECT or WITH",
+		q("    connection: warehouse\n", "select 1; drop table t"):                                                                         "exactly one statement",
+		q("    connection: warehouse\n", "with x as (select 1) insert into t select * from x"):                                             "INSERT is not allowed",
+		q("    connection: warehouse\n", "select system$cancel_all_queries(1)"):                                                            "not allowed",
+		q("    connection: warehouse\n", "select * from identifier(:t)"):                                                                   "IDENTIFIER is not allowed",
+		q("    connection: warehouse\n", "select * from t where a = :missing"):                                                             "not declared in args",
+		base + "connections:\n  - name: pg\n    kind: postgres\n":                                                                          "must be snowflake",
+		base + "connections:\n  - name: Bad Name\n":                                                                                        "lowercase identifiers",
+		snowBase + "actions:\n  - id: a\n    kind: insert_data\n    connection: warehouse\n    table: items\n    args:\n      title: {}\n": "snowflake connections are read-only",
+		base + "actions:\n  - id: a\n    kind: insert_data\n    connection: nope\n    table: items\n    args:\n      title: {}\n":          `connection "nope" is not declared`,
+	}
+	for src, want := range cases {
+		expectErr(t, src, want)
+	}
+	// quoted identifiers and string literals may contain denied words
+	ok := mustParse(t, q("    connection: warehouse\n", `select \"update\", 'delete me' as s from t`))
+	if r := Validate(ok); !r.OK() {
+		t.Fatal(r.Error())
+	}
+}

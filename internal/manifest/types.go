@@ -7,24 +7,36 @@ import "strings"
 
 // Manifest is the normalized form of meadow.yaml. It is stored as JSON per app version.
 type Manifest struct {
-	Manifest    int       `json:"manifest"`
-	Kind        string    `json:"kind"` // app | dataset
-	Name        string    `json:"name"`
-	Slug        string    `json:"slug"`
-	Description string    `json:"description,omitempty"`
-	Workspace   string    `json:"workspace,omitempty"`
-	Category    string    `json:"category,omitempty"`
-	Color       string    `json:"color,omitempty"`
-	Version     string    `json:"version,omitempty"`
-	Toolchain   string    `json:"toolchain"`
-	Owners      []string  `json:"owners,omitempty"`
-	Connections []string  `json:"connections,omitempty"`
-	Tables      []*Table  `json:"tables"`
-	Queries     []*Query  `json:"queries"`
-	Actions     []*Action `json:"actions"`
-	Exports     []*Export `json:"exports"`
-	Imports     []string  `json:"imports,omitempty"`
+	Manifest    int           `json:"manifest"`
+	Kind        string        `json:"kind"` // app | dataset
+	Name        string        `json:"name"`
+	Slug        string        `json:"slug"`
+	Description string        `json:"description,omitempty"`
+	Workspace   string        `json:"workspace,omitempty"`
+	Category    string        `json:"category,omitempty"`
+	Color       string        `json:"color,omitempty"`
+	Version     string        `json:"version,omitempty"`
+	Toolchain   string        `json:"toolchain"`
+	Owners      []string      `json:"owners,omitempty"`
+	Connections []*Connection `json:"connections,omitempty"`
+	Tables      []*Table      `json:"tables"`
+	Queries     []*Query      `json:"queries"`
+	Actions     []*Action     `json:"actions"`
+	Exports     []*Export     `json:"exports"`
+	Imports     []string      `json:"imports,omitempty"`
 }
+
+// Connection declares an external data source the app's queries may use. The
+// workspace admin registers a connection with the same name (Settings >
+// Connections); publishing fails when it is missing. Meadow Postgres is the
+// default and is never declared.
+type Connection struct {
+	Name string `json:"name" yaml:"name"`
+	Kind string `json:"kind" yaml:"kind"` // snowflake
+}
+
+// ConnectionKinds are the supported external connection kinds.
+var ConnectionKinds = []string{"snowflake"}
 
 type Table struct {
 	Name       string     `json:"name"`
@@ -75,14 +87,21 @@ type Limits struct {
 }
 
 type Query struct {
-	ID          string  `json:"id"`
-	Description string  `json:"description,omitempty"`
-	SQL         string  `json:"sql"`
-	Connection  string  `json:"connection,omitempty"`
-	Args        []*Arg  `json:"args"`
-	RateLimit   string  `json:"rate_limit"`
-	Cache       string  `json:"cache,omitempty"`
-	Limits      *Limits `json:"limits,omitempty"`
+	ID          string `json:"id"`
+	Description string `json:"description,omitempty"`
+	SQL         string `json:"sql"`
+	Connection  string `json:"connection,omitempty"` // empty = Meadow Postgres
+	// Snowflake session settings (only with a Snowflake connection). The
+	// connection's OAuth scope is session:role-any, so the query picks the role
+	// and Snowflake checks that the signed-in user holds it.
+	Role      string  `json:"role,omitempty"`
+	Warehouse string  `json:"warehouse,omitempty"`
+	Database  string  `json:"database,omitempty"`
+	Schema    string  `json:"schema,omitempty"`
+	Args      []*Arg  `json:"args"`
+	RateLimit string  `json:"rate_limit"`
+	Cache     string  `json:"cache,omitempty"`
+	Limits    *Limits `json:"limits,omitempty"`
 }
 
 type WebhookRequest struct {
@@ -99,7 +118,8 @@ type WebhookRequest struct {
 type Action struct {
 	ID          string          `json:"id"`
 	Description string          `json:"description,omitempty"`
-	Kind        string          `json:"kind"` // insert_data | merge_data | delete_data | call_webhook
+	Kind        string          `json:"kind"`                 // insert_data | merge_data | delete_data | call_webhook
+	Connection  string          `json:"connection,omitempty"` // always rejected: connections are read-only
 	Table       string          `json:"table,omitempty"`
 	Key         []string        `json:"key,omitempty"`
 	Upsert      bool            `json:"upsert,omitempty"`
@@ -145,6 +165,16 @@ func (m *Manifest) Table(name string) *Table {
 
 func (t *Table) Column(name string) *Column {
 	for _, c := range t.Columns {
+		if c.Name == name {
+			return c
+		}
+	}
+	return nil
+}
+
+// Conn finds a declared connection by name.
+func (m *Manifest) Conn(name string) *Connection {
+	for _, c := range m.Connections {
 		if c.Name == name {
 			return c
 		}

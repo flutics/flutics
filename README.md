@@ -175,9 +175,13 @@ queries and actions (CORS: content origin only, no credentials).
 - Every route declares its permission in one table (`internal/server/routes.go`),
   enforced by middleware. A test fails if a workspace route has none.
   Admins cannot grant permissions they do not hold.
-- Rate limits: 10/min per IP on auth endpoints, 1200/min per user on the API,
-  per-query and per-action limits from the manifest. CORS is strict:
-  same-origin plus explicit `MEADOW_CORS_ORIGINS`.
+- Rate limits (token buckets, burst = the limit, in memory per server
+  process): 10/min per client IP on `POST /api/v1/auth/*`, 1200/min per user on
+  the authenticated API, 600/min per user and app on the iframe runtime, and the
+  manifest's `rate_limit` per query or action, user and app (defaults 120/min and
+  60/min). Exceeding one returns 429. With several server tasks the effective
+  limit multiplies; use WAF limits at the edge until a shared store exists. CORS
+  is strict: same-origin plus explicit `MEADOW_CORS_ORIGINS`.
 
 **Data sharing.** Tables are private by default. A table or a versioned
 export (`deals_v1`, a view in `exports_app_{id}`) declares a visibility level:
@@ -284,12 +288,65 @@ Go code can use `auth.VerifyWebhook(secret, header, body, 0)` from
 
 ## Connections
 
-Postgres is the only connection in the MVP (the platform database, one schema
-per app). **Snowflake** is planned as a per-workspace connection that signs
-users in via Snowflake SSO/OAuth. Each workspace registers a Snowflake security
-integration and stores its OAuth **client id and client secret**. Queries then
-run with the end user's own Snowflake identity and roles, not with a shared
-service account.
+Queries run on **Meadow Postgres** (the platform database, one schema per app)
+unless they name a connection. **Snowflake** connections are registered per
+workspace and referenced by name from `meadow.yaml`; the manifest format,
+validation and registry are in place, **execution is not**: running a Snowflake
+query returns `501 Snowflake execution not available yet` until the driver and
+OAuth sign-in exist.
+
+**Registry.** Workspace admins (`workspaces:update`) manage connections under
+**Settings > Connections**: name (fixed once created), account identifier
+(`myorg-myaccount`), OAuth client ID and secret of the Snowflake security
+integration, optional default role and default warehouse, and an optional
+warehouse allowlist (empty = any). The client secret is write-only: sealed with
+AES-256-GCM under `MEADOW_SECRET` in `meadow.connections`, never returned (the API
+reports `has_secret`); a blank secret on save keeps the stored one. Members see
+the connections, without the client ID, on the **Connections** page. A
+connection that a published app uses cannot be deleted.
+
+API: `GET|POST /api/v1/workspaces/{ws}/connections`,
+`PUT|DELETE /api/v1/workspaces/{ws}/connections/{id}` with
+`{"name", "kind": "snowflake", "account", "oauth_client_id", "oauth_client_secret", "default_role", "default_warehouse", "warehouses": []}`.
+
+**Manifest.**
+
+```yaml
+connections:
+  - name: warehouse            # must match a registered connection
+    kind: snowflake            # "- warehouse" is shorthand for the same
+
+queries:
+  - id: revenue_by_region
+    connection: warehouse      # omit for Meadow Postgres
+    role: FINANCE_ANALYST      # optional: the query picks the role
+    warehouse: REPORTING_WH    # optional: else the connection's default
+    database: ANALYTICS        # optional
+    schema: FINANCE            # optional
+    sql: |
+      select region, sum(amount_usd) as amount
+      from bookings where booked_at >= :since group by region
+    args:
+      since: { type: date }
+```
+
+- **Roles.** The Snowflake integration is created with OAuth scope
+  `session:role-any`, so the query's `role` (or the connection's default role,
+  or the user's own default) is requested for the session and Snowflake decides
+  whether the signed-in user holds it. Meadow never uses a shared service account.
+- **Validation** (`meadow validate`, publish, MCP): the connection must be
+  declared in `connections:` (kind `snowflake`); `role`, `warehouse`,
+  `database` and `schema` are unquoted Snowflake identifiers and only allowed on
+  queries with a connection; the SQL must be one `SELECT` or `WITH … SELECT`
+  statement (write, DDL, session, `CALL`, `IDENTIFIER()` and `SYSTEM$` keywords
+  are rejected outside literals and quoted names); actions cannot target a
+  connection. Arguments are declared and coerced exactly like Postgres queries;
+  `:name` binds become `?` parameters (`v:field` path syntax is left alone).
+  Snowflake SQL is not parsed or typechecked by Meadow.
+- **Publishing** fails with a clear error when a declared connection is not
+  registered in the workspace (`connection lakehouse is not registered in this
+  workspace (Settings > Connections)`), when no warehouse can be resolved, or
+  when the warehouse is not in the connection's allowlist.
 
 ## AWS target
 
@@ -327,5 +384,6 @@ Route 53 ─► CloudFront ─┬─► S3 (OAC)        shell SPA, toolchain, ap
 | `MEADOW_SECRET_<NAME>` | values for `{{secret:name}}` and `request.sign` in webhook actions |
 | `MEADOW_WEBHOOK_SIGNING_SECRET` | default HMAC secret for `call_webhook` requests |
 | `MEADOW_GIT_WEBHOOK_SECRET` | enables `/hooks/git` |
+| `MEADOW_DISABLE_RATE_LIMIT` | turns off all rate limits (tests only) |
 | `MEADOW_SEED`, `MEADOW_SEED_PASSWORD` | local seed data |
 | `MEADOW_INSECURE_COOKIES` | drop the `Secure` cookie flag (plain-http hosts other than localhost) |

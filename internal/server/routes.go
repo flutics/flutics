@@ -89,6 +89,12 @@ func (s *Server) buildRoutes() []Route {
 		{"POST", ws + "/scim-tokens", Session, rbac.WorkspacesUpdate, s.createSCIMToken},
 		{"DELETE", ws + "/scim-tokens/{id}", Session, rbac.WorkspacesUpdate, s.revokeSCIMToken},
 
+		// external connections (Snowflake): members list them, admins manage them
+		{"GET", ws + "/connections", User, rbac.WorkspacesRead, s.listConnections},
+		{"POST", ws + "/connections", Session, rbac.WorkspacesUpdate, s.createConnection},
+		{"PUT", ws + "/connections/{id}", Session, rbac.WorkspacesUpdate, s.updateConnection},
+		{"DELETE", ws + "/connections/{id}", Session, rbac.WorkspacesUpdate, s.deleteConnection},
+
 		// event log
 		{"GET", ws + "/events", User, rbac.WorkspacesUpdate, s.listEvents},
 		{"GET", ws + "/events/meta", User, rbac.WorkspacesUpdate, s.eventMeta},

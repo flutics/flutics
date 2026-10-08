@@ -17,7 +17,21 @@
     "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$", "description": "Omit to auto-increment the patch version." },
     "toolchain": { "enum": ["2026.10"] },
     "owners": { "type": "array", "items": { "type": "string", "pattern": "^(group|user):.+$" } },
-    "connections": { "type": "array", "items": { "type": "string" }, "maxItems": 0, "description": "Reserved for Snowflake and other connections." },
+    "connections": {
+      "type": "array",
+      "description": "External connections the app's queries use, registered by a workspace admin under the same name (Settings > Connections). Meadow Postgres is the default and is not declared.",
+      "items": {
+        "anyOf": [
+          { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$", "description": "Shorthand for {name, kind: snowflake}." },
+          {
+            "type": "object",
+            "required": ["name"],
+            "additionalProperties": false,
+            "properties": { "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" }, "kind": { "enum": ["snowflake"], "default": "snowflake" } }
+          }
+        ]
+      }
+    },
     "tables": {
       "type": "object",
       "propertyNames": { "pattern": "^[a-z][a-z0-9_]{0,62}$" },
@@ -98,6 +112,7 @@
         }
       ]
     },
+    "snowflakeIdent": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_$]{0,254}$" },
     "rate": { "type": "string", "pattern": "^\\d+/(s|sec|second|m|min|minute|h|hour)$" },
     "query": {
       "type": "object",
@@ -107,7 +122,11 @@
         "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
         "description": { "type": "string" },
         "sql": { "type": "string", "description": "Single SELECT; :name placeholders bind typed args." },
-        "connection": { "type": "string" },
+        "connection": { "type": "string", "description": "Name from connections; omit for Meadow Postgres. Snowflake queries are read-only (one SELECT or WITH statement)." },
+        "role": { "$ref": "#/$defs/snowflakeIdent", "description": "Snowflake role for this query (OAuth scope session:role-any); Snowflake checks that the user holds it. Defaults to the connection's default role." },
+        "warehouse": { "$ref": "#/$defs/snowflakeIdent", "description": "Snowflake warehouse; defaults to the connection's default warehouse and must be in its allowlist when one is set." },
+        "database": { "$ref": "#/$defs/snowflakeIdent" },
+        "schema": { "$ref": "#/$defs/snowflakeIdent" },
         "args": { "type": "object", "additionalProperties": { "$ref": "#/$defs/arg" } },
         "rate_limit": { "$ref": "#/$defs/rate" },
         "cache": { "type": "string" },
