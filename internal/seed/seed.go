@@ -5,6 +5,7 @@ package seed
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math/rand"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"github.com/flutics/meadow/internal/bundler"
 	"github.com/flutics/meadow/internal/core"
 	"github.com/flutics/meadow/internal/rbac"
+	"github.com/jackc/pgx/v5"
 )
 
 // AdminEmail is the seeded development administrator.
@@ -31,12 +33,19 @@ var people = []person{
 	{"riley", "riley@acme.test", "Riley Chen"},
 }
 
-// Run seeds the database if the Acme org does not exist yet.
+// seededApps are published into Acme Sales, in this order.
+var seededApps = []string{"fx-rates", "sales-crm", "revenue-report", "ops-tickets", "roadmap"}
+
+// Run seeds the database if the Acme org does not exist yet. When the org
+// exists but the demo rows are missing (an earlier seed stopped after
+// publishing the apps), it adds the rows only.
 func Run(ctx context.Context, s *core.Service, examplesDir, password string) error {
 	var exists bool
-	s.DB.QueryRow(ctx, `select exists(select 1 from meadow.orgs where slug = 'acme')`).Scan(&exists)
+	if err := s.DB.QueryRow(ctx, `select exists(select 1 from meadow.orgs where slug = 'acme')`).Scan(&exists); err != nil {
+		return err
+	}
 	if exists {
-		return nil
+		return resumeRows(ctx, s)
 	}
 	if err := rbac.EnsureBuiltins(ctx, s.DB); err != nil {
 		return err
@@ -115,19 +124,109 @@ func Run(ctx context.Context, s *core.Service, examplesDir, password string) err
 	}
 
 	perms, _ := rbac.Effective(ctx, s.DB, ids["admin"], sales.ID)
-	for _, slug := range []string{"fx-rates", "sales-crm", "revenue-report", "ops-tickets", "roadmap"} {
+	for _, slug := range seededApps {
 		if err := PublishDir(ctx, s, filepath.Join(examplesDir, slug), sales.ID, ids["admin"], perms, "seed"); err != nil {
 			return fmt.Errorf("seed app %s: %w", slug, err)
 		}
 	}
-	if err := seedRows(ctx, s, ids); err != nil {
-		return err
+	return seedRowsAndPrefs(ctx, s, sales.ID, ids)
+}
+
+func seedRowsAndPrefs(ctx context.Context, s *core.Service, salesID string, ids map[string]string) error {
+	if err := seedRows(ctx, s, salesID, ids); err != nil {
+		return fmt.Errorf("seed rows: %w", err)
 	}
-	s.PutPrefs(ctx, ids["admin"], "light", &sales.ID)
-	s.PutTabs(ctx, ids["admin"], sales.ID, []string{"sales-crm", "revenue-report", "ops-tickets", "roadmap"})
-	s.PutSidebar(ctx, ids["admin"], sales.ID, []core.SidebarItem{{Type: "page", Ref: "home"}, {Type: "page", Ref: "catalog"}, {Type: "page", Ref: "connections"},
+	s.PutPrefs(ctx, ids["admin"], "light", &salesID)
+	s.PutTabs(ctx, ids["admin"], salesID, []string{"sales-crm", "revenue-report", "ops-tickets", "roadmap"})
+	s.PutSidebar(ctx, ids["admin"], salesID, []core.SidebarItem{{Type: "page", Ref: "home"}, {Type: "page", Ref: "catalog"}, {Type: "page", Ref: "connections"},
 		{Type: "app", Ref: "sales-crm"}, {Type: "app", Ref: "revenue-report"}})
 	return nil
+}
+
+// seededTables hold the demo rows; seedRows fills them in one transaction.
+var seededTables = []struct{ app, table string }{
+	{"sales-crm", "companies"}, {"sales-crm", "deals"}, {"revenue-report", "bookings"},
+	{"ops-tickets", "tickets"}, {"roadmap", "cards"}, {"fx-rates", "rates"},
+}
+
+// resumeRows completes a seed that stopped after the apps were published: if
+// every seeded app exists and all of its seeded tables are empty, the rows are
+// added. Any other partial state is reported rather than guessed at.
+func resumeRows(ctx context.Context, s *core.Service) error {
+	for _, slug := range seededApps {
+		if schemaOf(ctx, s, slug) == `""` {
+			return fmt.Errorf("seed incomplete: the acme org exists but app %s is missing; reset the database (or unset MEADOW_SEED) to continue", slug)
+		}
+	}
+	for _, t := range seededTables {
+		var has bool
+		if err := s.DB.QueryRow(ctx, `select exists(select 1 from `+schemaOf(ctx, s, t.app)+`.`+t.table+`)`).Scan(&has); err != nil {
+			return err
+		}
+		if has {
+			return nil // seeded (or the demo data is in use): leave it alone
+		}
+	}
+	var salesID string
+	if err := s.DB.QueryRow(ctx, `select w.id from meadow.workspaces w join meadow.orgs o on o.id = w.org_id where o.slug = 'acme' and w.slug = 'acme-sales'`).Scan(&salesID); err != nil {
+		return fmt.Errorf("seed resume: workspace acme-sales: %w", err)
+	}
+	ids := map[string]string{}
+	for _, p := range people {
+		var id string
+		if err := s.DB.QueryRow(ctx, `select id from meadow.users where email = $1`, p.email).Scan(&id); err != nil {
+			return fmt.Errorf("seed resume: user %s: %w", p.email, err)
+		}
+		ids[p.key] = id
+	}
+	return seedRowsAndPrefs(ctx, s, salesID, ids)
+}
+
+// rowWriter writes demo rows in one transaction with the same request claims
+// the app runtime sets (meadow.user_id, meadow.user_email, meadow.groups) for
+// the user each row is attributed to. App tables use FORCE ROW LEVEL SECURITY,
+// so their insert policies apply to the table owner too; only a superuser or a
+// BYPASSRLS role skips them, and managed Postgres (Render, RDS, Cloud SQL)
+// gives neither. Seeding as the attributed user keeps the demo data valid
+// under the apps' own policies.
+type rowWriter struct {
+	ctx context.Context
+	s   *core.Service
+	tx  pgx.Tx
+	ws  string
+	ids map[string]string
+	cur string
+}
+
+// as switches the claims to the seeded user key (admin, sam, ...).
+func (w *rowWriter) as(key string) error {
+	uid := w.ids[key]
+	if uid == "" {
+		return fmt.Errorf("unknown seed user %q", key)
+	}
+	if uid == w.cur {
+		return nil
+	}
+	id, err := w.s.LoadIdentity(w.ctx, uid, w.ws)
+	if err != nil {
+		return err
+	}
+	groups, _ := json.Marshal(id.Groups)
+	if _, err := w.tx.Exec(w.ctx, `select set_config('meadow.user_id', $1, true), set_config('meadow.user_email', $2, true), set_config('meadow.groups', $3, true)`,
+		id.UserID, id.Email, string(groups)); err != nil {
+		return err
+	}
+	w.cur = uid
+	return nil
+}
+
+// exec runs one insert as the given seeded user.
+func (w *rowWriter) exec(key, sql string, args ...any) error {
+	if err := w.as(key); err != nil {
+		return err
+	}
+	_, err := w.tx.Exec(w.ctx, sql, args...)
+	return err
 }
 
 // PublishDir builds (if needed) and publishes an app directory.
@@ -155,7 +254,13 @@ func schemaOf(ctx context.Context, s *core.Service, slug string) string {
 	return `"` + sn + `"`
 }
 
-func seedRows(ctx context.Context, s *core.Service, ids map[string]string) error {
+func seedRows(ctx context.Context, s *core.Service, salesID string, ids map[string]string) error {
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	w := &rowWriter{ctx: ctx, s: s, tx: tx, ws: salesID, ids: ids}
 	crm := schemaOf(ctx, s, "sales-crm")
 	companies := []struct{ name, domain, seg string }{
 		{"Northwind Traders", "northwind.example", "enterprise"}, {"Globex", "globex.example", "mid_market"}, {"Initech", "initech.example", "enterprise"},
@@ -165,7 +270,10 @@ func seedRows(ctx context.Context, s *core.Service, ids map[string]string) error
 	cid := map[string]string{}
 	for _, c := range companies {
 		var id string
-		if err := s.DB.QueryRow(ctx, `insert into `+crm+`.companies(name, domain, segment, owner_id, created_by) values ($1,$2,$3,$4,$4) returning id`,
+		if err := w.as("sam"); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `insert into `+crm+`.companies(name, domain, segment, owner_id, created_by) values ($1,$2,$3,$4,$4) returning id`,
 			c.name, c.domain, c.seg, ids["sam"]).Scan(&id); err != nil {
 			return err
 		}
@@ -190,7 +298,7 @@ func seedRows(ctx context.Context, s *core.Service, ids map[string]string) error
 	}
 	for _, d := range deals {
 		ts := now.Add(-d.ago)
-		if _, err := s.DB.Exec(ctx, `insert into `+crm+`.deals(company_id, title, stage, amount, close_date, owner_id, created_by, created_at, updated_at)
+		if err := w.exec(d.owner, `insert into `+crm+`.deals(company_id, title, stage, amount, close_date, owner_id, created_by, created_at, updated_at)
 			values ($1,$2,$3,$4,$5,$6,$6,$7,$7)`, cid[d.company], d.title, d.stage, d.amount, now.AddDate(0, 0, d.close).Format("2006-01-02"), ids[d.owner], ts); err != nil {
 			return err
 		}
@@ -215,7 +323,7 @@ func seedRows(ctx context.Context, s *core.Service, ids map[string]string) error
 					day = now
 				}
 				amt := rg.base * growth / float64(n) * (0.8 + r.Float64()*0.4)
-				if _, err := s.DB.Exec(ctx, `insert into `+rev+`.bookings(booked_at, region, amount_usd, customer, created_by) values ($1,$2,$3,$4,$5)`,
+				if err := w.exec("jordan", `insert into `+rev+`.bookings(booked_at, region, amount_usd, customer, created_by) values ($1,$2,$3,$4,$5)`,
 					day.Format("2006-01-02"), rg.name, float64(int(amt)), customers[r.Intn(len(customers))], ids["jordan"]); err != nil {
 					return err
 				}
@@ -244,12 +352,12 @@ func seedRows(ctx context.Context, s *core.Service, ids map[string]string) error
 			comp = t.company
 		}
 		ts := now.Add(-t.ago)
-		if _, err := s.DB.Exec(ctx, `insert into `+ops+`.tickets(title, priority, status, assignee_id, requester_id, company, created_by, created_at, updated_at)
+		if err := w.exec(t.requester, `insert into `+ops+`.tickets(title, priority, status, assignee_id, requester_id, company, created_by, created_at, updated_at)
 			values ($1,$2,$3,$4,$5,$6,$5,$7,$7)`, t.title, t.prio, t.status, asg, ids[t.requester], comp, ts); err != nil {
 			return err
 		}
 	}
-	if err := seedRoadmap(ctx, s, ids, now); err != nil {
+	if err := seedRoadmap(ctx, w, now); err != nil {
 		return err
 	}
 	fx := schemaOf(ctx, s, "fx-rates")
@@ -257,9 +365,9 @@ func seedRows(ctx context.Context, s *core.Service, ids map[string]string) error
 		cur  string
 		rate float64
 	}{{"EUR", 1.09}, {"GBP", 1.27}, {"HUF", 0.0027}, {"JPY", 0.0067}, {"BRL", 0.18}} {
-		if _, err := s.DB.Exec(ctx, `insert into `+fx+`.rates(currency, rate_to_usd, as_of) values ($1,$2,$3)`, c.cur, c.rate, now.Format("2006-01-02")); err != nil {
+		if err := w.exec("admin", `insert into `+fx+`.rates(currency, rate_to_usd, as_of) values ($1,$2,$3)`, c.cur, c.rate, now.Format("2006-01-02")); err != nil {
 			return err
 		}
 	}
-	return nil
+	return tx.Commit(ctx)
 }

@@ -108,19 +108,26 @@ func run(cfg config.Config, migrateOnly bool, log *slog.Logger) error {
 	}
 	bus := svc.InitEvents(q)
 	bus.Log = log
+	var seedErr error
 	if err := db.WithLock(ctx, p, db.LockBootstrap, func(*pgxpool.Conn) error {
 		if err := rbac.EnsureBuiltins(ctx, p); err != nil {
 			return err
 		}
 		if cfg.Seed {
-			return seed.Run(ctx, svc, cfg.ExamplesDir, cfg.SeedPassword)
+			seedErr = seed.Run(ctx, svc, cfg.ExamplesDir, cfg.SeedPassword)
 		}
 		return nil
 	}); err != nil {
 		return err
 	}
 	if migrateOnly {
-		return nil
+		// A migrate job reports a failed seed with a non-zero exit.
+		return seedErr
+	}
+	if seedErr != nil {
+		// Demo data is optional: serve without it rather than restart in a loop
+		// (a restart cannot fix it). The error stays visible in the log.
+		log.Error("seed failed; serving without complete demo data", "err", seedErr)
 	}
 	log.Info("cluster", "instance", node.ID, "version", version.Version, "rate_limit", limiter.Kind(), "events", q.Kind(), "db_max_conns", p.Config().MaxConns)
 	if cfg.MCPEnabled {
