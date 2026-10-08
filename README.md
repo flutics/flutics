@@ -63,6 +63,12 @@ local machine.
 go test ./...        # needs Postgres; uses MEADOW_TEST_DATABASE_URL or postgres://meadow:meadow@localhost:5432/postgres
 ```
 
+S3 tests also run against a real S3-compatible endpoint when one is reachable
+(`MEADOW_TEST_S3_ENDPOINT`, default `http://127.0.0.1:9000` with MinIO's
+`minioadmin`/`minioadmin`; override with `MEADOW_TEST_S3_ACCESS_KEY_ID` /
+`MEADOW_TEST_S3_SECRET_ACCESS_KEY`). Without one they skip; a fake S3 server
+test always runs.
+
 Each package creates its own `meadow_test_*` database. Tests skip (not fail) if
 Postgres is unreachable, so check the output says `ok`, not `skipped`.
 
@@ -130,8 +136,8 @@ unsafe functions), diffs it against the live version, and applies the plan in
 one transaction: schema `app_{id}`, tables, RLS policies, export views and
 grants. Destructive steps (drop/retype column, drop table) are refused with 409
 unless `force` is set. Every query is then prepared against the migrated schema
-so type errors fail the publish. The bundle goes to storage (local FS;
-S3 interface stubbed) and the version is registered.
+so type errors fail the publish. The bundle goes to storage (see
+[Storage](#storage)) and the version is registered.
 
 **Runtime.** Queries and actions run in a transaction that sets
 `meadow.user_id`, `meadow.user_email` and `meadow.groups` with `set_config`,
@@ -188,6 +194,92 @@ admin Data page. Workspace **datasets** (`kind: dataset`, admin-owned shared
 tables such as FX Rates) are managed on the Data page or with
 `POST /api/v1/workspaces/{ws}/datasets` and imported the same way.
 
+## Storage
+
+App bundles are stored under `<app id>/<version>/app.js`, either on the local
+filesystem or in any S3-compatible bucket (Amazon S3, Cloudflare R2, MinIO, …;
+`internal/storage`, aws-sdk-go-v2).
+
+- **Environment**: `MEADOW_STORAGE=local|s3` plus the `MEADOW_STORAGE_PATH` /
+  `MEADOW_S3_*` variables below. Without static keys the default AWS
+  credential chain applies (task role, instance profile, `AWS_*`).
+- **Settings > Storage** (instance admins, i.e. users who hold the Owner role
+  in a workspace): a saved setting overrides the environment until you choose
+  *Use server configuration*. *Test connection* checks the bucket
+  (`HeadBucket`, then a write/read/delete probe under `.meadow-probe/`) without
+  saving; *Save* runs the same check and refuses a backend that fails it.
+- Access key ID and secret access key are write-only. They are stored in
+  `meadow.instance_settings.secrets_enc`, sealed with AES-256-GCM under a key
+  derived from `MEADOW_SECRET`, and the API returns only whether they are set
+  (plus the last four characters of the key ID). A blank field on save keeps
+  the stored value. Rotating `MEADOW_SECRET` makes stored secrets unreadable:
+  save them again.
+- Switching backends does not copy data. Bundles published earlier stay
+  readable: the previous backend is kept as a read fallback while the process
+  runs, and at startup the server always falls back to the local
+  `$MEADOW_DATA_DIR/bundles` directory. Bundles left in a different bucket
+  after a move need a republish (or a copy under the new prefix).
+
+API: `GET|PUT|DELETE /api/v1/admin/settings/storage`,
+`POST /api/v1/admin/settings/storage/test` with
+`{"config": {"kind": "s3", "s3": {"bucket", "region", "endpoint", "path_style", "prefix", "access_key_id", "secret_access_key"}}}`.
+
+## Events
+
+The platform writes an event log: `app.published`, `app.deleted` and
+`action.executed` (action id, kind, affected rows, HTTP status for webhooks,
+and `via` for imported actions). Workspace admins (`workspaces:update`) browse it on
+the admin **Events** page (filter by type, app or text; click a row for the
+JSON payload) or with `GET /api/v1/workspaces/{ws}/events?type=&app=&q=&before=`.
+
+Events go through a small queue interface (`internal/events`: `Publish`,
+`Consume`, `Close`) to a persister that writes `meadow.events`. The only queue
+shipped is in-process: events are published after the action commits, the
+persister retries a failed write with backoff, and events still buffered when
+the process exits are lost. A durable transport (Redis Streams, SQS) fits behind
+the same interface.
+
+## Outbound webhooks
+
+`call_webhook` actions send an HTTP request to an allowlisted host
+(`MEADOW_WEBHOOK_ALLOWLIST`). No redirects are followed and the timeout is 10s.
+Each request carries:
+
+| Header | |
+|---|---|
+| `Meadow-Delivery` | unique id per request (use it to deduplicate) |
+| `Meadow-App`, `Meadow-Action` | the app slug and action id |
+| `Meadow-Signature` | `t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>` |
+
+The signing secret is the server secret named by the action's `request.sign`
+(`sign: crm_hook` reads `MEADOW_SECRET_CRM_HOOK`), or else
+`MEADOW_WEBHOOK_SIGNING_SECRET`. If `sign` names a secret that is not set, the
+action fails instead of sending an unsigned request. Manifest `headers` cannot
+override the signature.
+
+To verify, recompute the HMAC over the timestamp, a dot and the raw request
+body, compare it in constant time, and reject timestamps older than a few
+minutes:
+
+```python
+import hashlib, hmac, time
+
+def verify(secret: str, header: str, body: bytes, tolerance: int = 300) -> bool:
+    parts = dict(p.split("=", 1) for p in header.split(","))
+    ts = int(parts["t"])
+    want = hmac.new(secret.encode(), f"{ts}.".encode() + body, hashlib.sha256).hexdigest()
+    return abs(time.time() - ts) <= tolerance and hmac.compare_digest(want, parts["v1"])
+```
+
+```bash
+# test vector: secret "secret", t=1700000000, body {}
+printf '1700000000.{}' | openssl dgst -sha256 -hmac secret
+# → b8569b78799ff9e3cbff0fc2d63a33a2b57f3282abd07c37ae5e8e7d79a5f163
+```
+
+Go code can use `auth.VerifyWebhook(secret, header, body, 0)` from
+`internal/auth`.
+
 ## Connections
 
 Postgres is the only connection in the MVP (the platform database, one schema
@@ -203,7 +295,7 @@ service account.
 Route 53 ─► CloudFront ─┬─► S3 (OAC)        shell SPA, toolchain, app bundles (immutable, versioned paths)
                         └─► ALB ─► ECS Fargate (meadow-server, ≥2 tasks, private subnets)
                                      ├─► RDS for PostgreSQL (Multi-AZ, IAM auth, encrypted)
-                                     ├─► S3 (bundle storage, MEADOW_STORAGE=s3)
+                                     ├─► S3 (bundle storage: MEADOW_STORAGE=s3 or Settings > Storage)
                                      └─► Secrets Manager (MEADOW_SECRET, OIDC/Snowflake client secrets, webhook secrets)
 ```
 
@@ -223,11 +315,15 @@ Route 53 ─► CloudFront ─┬─► S3 (OAC)        shell SPA, toolchain, ap
 | `MEADOW_ADDR` / `MEADOW_CONTENT_ADDR` | `:8080` / `:8081` |
 | `MEADOW_PUBLIC_URL` / `MEADOW_CONTENT_URL` | `http://localhost:8080` / `http://127.0.0.1:8081` |
 | `MEADOW_SECRET` | dev value; required (≥32 chars) when the public URL is not localhost |
-| `MEADOW_STORAGE`, `MEADOW_DATA_DIR`, `MEADOW_S3_BUCKET` | `local`, `./data`, – |
+| `MEADOW_STORAGE`, `MEADOW_DATA_DIR`, `MEADOW_STORAGE_PATH` | `local`, `./data`, `$MEADOW_DATA_DIR/bundles` |
+| `MEADOW_S3_BUCKET`, `MEADOW_S3_REGION`, `MEADOW_S3_PREFIX` | –, `AWS_REGION` or `us-east-1`, – |
+| `MEADOW_S3_ENDPOINT`, `MEADOW_S3_PATH_STYLE` | for R2/MinIO, e.g. `http://127.0.0.1:9000`, `true` |
+| `MEADOW_S3_ACCESS_KEY_ID`, `MEADOW_S3_SECRET_ACCESS_KEY` | static keys; default AWS credential chain when unset |
 | `MEADOW_CORS_ORIGINS` | extra allowed origins (comma-separated) |
 | `MEADOW_OIDC_ISSUER`, `MEADOW_OIDC_CLIENT_ID`, `MEADOW_OIDC_CLIENT_SECRET` | global SSO (per-workspace SSO is configured in Settings) |
 | `MEADOW_WEBHOOK_ALLOWLIST` | hosts `call_webhook` may reach |
-| `MEADOW_SECRET_<NAME>` | values for `{{secret:name}}` in webhook actions |
+| `MEADOW_SECRET_<NAME>` | values for `{{secret:name}}` and `request.sign` in webhook actions |
+| `MEADOW_WEBHOOK_SIGNING_SECRET` | default HMAC secret for `call_webhook` requests |
 | `MEADOW_GIT_WEBHOOK_SECRET` | enables `/hooks/git` |
 | `MEADOW_SEED`, `MEADOW_SEED_PASSWORD` | local seed data |
 | `MEADOW_INSECURE_COOKIES` | drop the `Secure` cookie flag (plain-http hosts other than localhost) |
