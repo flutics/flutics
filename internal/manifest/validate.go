@@ -1,0 +1,650 @@
+package manifest
+
+import (
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Issue is a single validation finding. Path points at the manifest element.
+type Issue struct {
+	Path    string `json:"path"`
+	Message string `json:"message"`
+}
+
+func (i Issue) String() string { return i.Path + ": " + i.Message }
+
+// Result of validating a manifest.
+type Result struct {
+	Errors   []Issue   `json:"errors"`
+	Warnings []Issue   `json:"warnings"`
+	Compiled *Compiled `json:"-"`
+}
+
+func (r *Result) OK() bool { return len(r.Errors) == 0 }
+
+func (r *Result) err(path, f string, a ...any) {
+	r.Errors = append(r.Errors, Issue{path, fmt.Sprintf(f, a...)})
+}
+func (r *Result) warn(path, f string, a ...any) {
+	r.Warnings = append(r.Warnings, Issue{path, fmt.Sprintf(f, a...)})
+}
+
+// Error joins all errors into a single message.
+func (r *Result) Error() string {
+	parts := []string{}
+	for _, e := range r.Errors {
+		parts = append(parts, e.String())
+	}
+	return strings.Join(parts, "; ")
+}
+
+// CompiledQuery is a validated, parameterized query ready to execute.
+type CompiledQuery struct {
+	Query  *Query
+	SQL    string
+	Params []string
+	Args   map[string]*Arg
+}
+
+// Compiled holds executable artifacts produced by validation.
+type Compiled struct {
+	Queries map[string]*CompiledQuery
+	Views   map[string]string
+}
+
+var (
+	identRe   = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
+	slugRe    = regexp.MustCompile(`^[a-z][a-z0-9-]{1,48}[a-z0-9]$`)
+	semverRe  = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
+	exportRe  = regexp.MustCompile(`^[a-z][a-z0-9_]*_v[0-9]+$`)
+	colorRe   = regexp.MustCompile(`^(#[0-9a-fA-F]{6}|[a-z]+)$`)
+)
+
+// SupportedToolchains are the toolchain versions served by the content origin.
+var SupportedToolchains = []string{"2026.10"}
+
+// PlatformColumns are added to every table by Meadow.
+var PlatformColumns = []string{"id", "created_at", "created_by", "updated_at"}
+
+// ReservedArgs are injected server-side from the caller's session.
+var ReservedArgs = map[string]string{"user_id": "user", "user_email": "text"}
+
+var reservedTables = map[string]bool{"meadow_users": true, "users": false}
+
+func isPlatformCol(n string) bool {
+	for _, p := range PlatformColumns {
+		if p == n {
+			return true
+		}
+	}
+	return false
+}
+
+// Validate checks a manifest, normalizes defaults (argument types inherited from
+// columns, default rate limits) and compiles queries. It never touches a database.
+func Validate(m *Manifest) *Result {
+	r := &Result{Errors: []Issue{}, Warnings: []Issue{}}
+	if m.Manifest != 1 {
+		r.err("manifest", "must be 1")
+	}
+	if m.Kind != "app" && m.Kind != "dataset" {
+		r.err("kind", "must be app or dataset")
+	}
+	if strings.TrimSpace(m.Name) == "" || len(m.Name) > 80 {
+		r.err("name", "is required (max 80 characters)")
+	}
+	if !slugRe.MatchString(m.Slug) {
+		r.err("slug", "must be 3-50 lowercase letters, digits or dashes, starting with a letter")
+	}
+	if len(m.Description) > 500 {
+		r.err("description", "max 500 characters")
+	}
+	if m.Toolchain == "" {
+		m.Toolchain = SupportedToolchains[len(SupportedToolchains)-1]
+	}
+	if !contains(SupportedToolchains, m.Toolchain) {
+		r.err("toolchain", "unsupported toolchain %q (supported: %s)", m.Toolchain, strings.Join(SupportedToolchains, ", "))
+	}
+	if m.Version != "" && !semverRe.MatchString(m.Version) {
+		r.err("version", "must be semver like 1.2.0")
+	}
+	if m.Color != "" && !colorRe.MatchString(m.Color) {
+		r.err("color", "must be a color name or #rrggbb")
+	}
+	for i, o := range m.Owners {
+		if !strings.HasPrefix(o, "group:") && !strings.HasPrefix(o, "user:") {
+			r.err(fmt.Sprintf("owners[%d]", i), "must be group:<slug> or user:<email>")
+		}
+	}
+	if len(m.Connections) > 0 {
+		r.err("connections", "external connections (Snowflake and others) are not available yet; use Postgres tables")
+	}
+
+	tables := map[string]*Table{}
+	for _, t := range m.Tables {
+		p := "tables." + t.Name
+		if !identRe.MatchString(t.Name) {
+			r.err(p, "table names must be lowercase identifiers")
+		}
+		if strings.HasPrefix(t.Name, "pg_") || strings.HasPrefix(t.Name, "meadow") {
+			r.err(p, "table name is reserved")
+		}
+		if tables[t.Name] != nil {
+			r.err(p, "duplicate table")
+		}
+		tables[t.Name] = t
+	}
+	allowed := map[string]bool{"meadow_users": true}
+	for n := range tables {
+		allowed[n] = true
+	}
+	viewAllowed := map[string]bool{}
+	for k, v := range allowed {
+		viewAllowed[k] = v
+	}
+	importNames := map[string]bool{}
+	_ = exportRe
+	seenImports := map[string]bool{}
+	for i, s := range m.Imports {
+		p := fmt.Sprintf("imports[%d]", i)
+		ref, ok := ParseImport(s)
+		if !ok {
+			r.err(p, "must be <app-slug>.<export_id>, e.g. sales-crm.deals_v1")
+			continue
+		}
+		if ref.App == m.Slug {
+			r.err(p, "an app cannot import from itself")
+		}
+		if seenImports[s] {
+			r.err(p, "duplicate import")
+		}
+		seenImports[s] = true
+		if tables[ref.Export] != nil {
+			r.err(p, "import %q collides with table %q", s, ref.Export)
+		}
+		if importNames[ref.Export] {
+			r.err(p, "two imports share the name %q", ref.Export)
+		}
+		importNames[ref.Export] = true
+		allowed[ref.Export] = true
+	}
+
+	for _, t := range m.Tables {
+		p := "tables." + t.Name
+		if len(t.Columns) == 0 {
+			r.err(p+".columns", "at least one column is required")
+		}
+		cols := map[string]bool{}
+		for _, c := range t.Columns {
+			cp := p + ".columns." + c.Name
+			if !identRe.MatchString(c.Name) {
+				r.err(cp, "column names must be lowercase identifiers")
+			}
+			if isPlatformCol(c.Name) {
+				r.err(cp, "%q is added by Meadow automatically", c.Name)
+			}
+			if cols[c.Name] {
+				r.err(cp, "duplicate column")
+			}
+			cols[c.Name] = true
+			validateColumn(r, cp, c, tables)
+		}
+		for i, idx := range t.Indexes {
+			if len(idx) == 0 {
+				r.err(fmt.Sprintf("%s.indexes[%d]", p, i), "empty index")
+			}
+			for _, c := range idx {
+				if !cols[c] && !isPlatformCol(c) {
+					r.err(fmt.Sprintf("%s.indexes[%d]", p, i), "unknown column %q", c)
+				}
+			}
+		}
+		if t.RLS == (RLS{}) {
+			r.warn(p+".rls", "no RLS policies: every row is hidden and writes are denied")
+		}
+		for op, expr := range map[string]string{"select": t.RLS.Select, "insert": t.RLS.Insert, "update": t.RLS.Update, "delete": t.RLS.Delete} {
+			if expr == "" {
+				continue
+			}
+			if err := CheckExpr(expr, t.Name, viewAllowed); err != nil {
+				r.err(p+".rls."+op, "%v", err)
+			}
+		}
+	}
+
+	comp := &Compiled{Queries: map[string]*CompiledQuery{}, Views: map[string]string{}}
+	qids := map[string]bool{}
+	for i, q := range m.Queries {
+		p := fmt.Sprintf("queries[%d]", i)
+		if q.ID != "" {
+			p = "queries." + q.ID
+		}
+		if !identRe.MatchString(q.ID) {
+			r.err(p+".id", "query ids must be lowercase identifiers")
+		}
+		if qids[q.ID] {
+			r.err(p, "duplicate query id")
+		}
+		qids[q.ID] = true
+		if q.Connection != "" {
+			r.err(p+".connection", "external connections are not available yet")
+		}
+		if q.RateLimit == "" {
+			q.RateLimit = "120/min"
+			r.warn(p+".rate_limit", "missing; defaulting to 120/min")
+		} else if _, _, err := ParseRate(q.RateLimit); err != nil {
+			r.err(p+".rate_limit", "%v", err)
+		}
+		if q.Limits != nil {
+			if q.Limits.MaxRows < 0 || q.Limits.MaxRows > 10000 {
+				r.err(p+".limits.max_rows", "must be between 1 and 10000")
+			}
+			if q.Limits.Timeout != "" {
+				if d, err := time.ParseDuration(q.Limits.Timeout); err != nil || d <= 0 || d > 30*time.Second {
+					r.err(p+".limits.timeout", "must be a duration up to 30s")
+				}
+			}
+		}
+		args := map[string]*Arg{}
+		for _, a := range q.Args {
+			validateArg(r, p+".args."+a.Name, a, m)
+			args[a.Name] = a
+		}
+		if strings.TrimSpace(q.SQL) == "" {
+			r.err(p+".sql", "is required")
+			continue
+		}
+		rw, err := RewritePlaceholders(q.SQL, func(n string) string {
+			if a := args[n]; a != nil {
+				return argPGType(a.Type)
+			}
+			if t, ok := ReservedArgs[n]; ok {
+				return argPGType(t)
+			}
+			return ""
+		})
+		if err != nil {
+			r.err(p+".sql", "%v", err)
+			continue
+		}
+		used := map[string]bool{}
+		for _, n := range rw.Names {
+			used[n] = true
+			if args[n] == nil {
+				if t, ok := ReservedArgs[n]; ok {
+					a := &Arg{Name: n, Type: t, Source: "session"}
+					args[n] = a
+					q.Args = append(q.Args, a)
+				} else {
+					r.err(p+".sql", "placeholder :%s is not declared in args", n)
+				}
+			}
+		}
+		for _, a := range q.Args {
+			if !used[a.Name] {
+				r.warn(p+".args."+a.Name, "declared but not used in sql")
+			}
+		}
+		if err := CheckSelect(rw.SQL, allowed); err != nil {
+			r.err(p+".sql", "%v", err)
+			continue
+		}
+		comp.Queries[q.ID] = &CompiledQuery{Query: q, SQL: rw.SQL, Params: rw.Names, Args: args}
+	}
+
+	aids := map[string]bool{}
+	for i, a := range m.Actions {
+		p := fmt.Sprintf("actions[%d]", i)
+		if a.ID != "" {
+			p = "actions." + a.ID
+		}
+		if !identRe.MatchString(a.ID) {
+			r.err(p+".id", "action ids must be lowercase identifiers")
+		}
+		if aids[a.ID] {
+			r.err(p, "duplicate action id")
+		}
+		aids[a.ID] = true
+		if a.RateLimit == "" {
+			a.RateLimit = "60/min"
+			r.warn(p+".rate_limit", "missing; defaulting to 60/min")
+		} else if _, _, err := ParseRate(a.RateLimit); err != nil {
+			r.err(p+".rate_limit", "%v", err)
+		}
+		validateAction(r, p, a, m, tables)
+	}
+
+	exportNames := map[string]bool{}
+	for _, t := range m.Tables {
+		validateVisibility(r, "tables."+t.Name, t.Visibility, t.ShareWith, true)
+		if t.Visibility != "" && t.Visibility != Private {
+			exportNames[t.Name] = true
+		}
+	}
+	for i, e := range m.Exports {
+		p := fmt.Sprintf("exports[%d]", i)
+		if e.Name != "" {
+			p = "exports." + e.Name
+		}
+		validateVisibility(r, p, e.Visibility, e.ShareWith, false)
+		if exportNames[e.Name] {
+			r.err(p, "duplicate export name")
+		}
+		exportNames[e.Name] = true
+		switch e.Kind {
+		case "action":
+			if a := m.Action(e.Name); a == nil {
+				r.err(p+".name", "exported actions must name an action of this app")
+			}
+			if e.SQL != "" || len(e.Columns) > 0 {
+				r.err(p, "action exports take no sql or columns")
+			}
+			continue
+		case "view":
+		default:
+			r.err(p+".kind", "must be view or action")
+			continue
+		}
+		if !exportRe.MatchString(e.Name) {
+			r.err(p+".name", "export view names must be versioned, e.g. deals_v1")
+		}
+		if tables[e.Name] != nil {
+			r.err(p+".name", "collides with a table name")
+		}
+		if len(e.Columns) == 0 {
+			r.err(p+".columns", "declare the stable column contract")
+		}
+		for _, c := range e.Columns {
+			if _, ok := PGType(c.Type); !ok || c.Type == "ref" || c.Type == "enum" {
+				r.err(p+".columns."+c.Name, "invalid type %q", c.Type)
+			}
+		}
+		if e.SQL == "" {
+			r.err(p+".sql", "is required for view exports")
+			continue
+		}
+		if rw, err := RewritePlaceholders(e.SQL, func(string) string { return "" }); err == nil && len(rw.Names) > 0 {
+			r.err(p+".sql", "export views cannot take parameters")
+			continue
+		}
+		if err := CheckSelect(e.SQL, viewAllowed); err != nil {
+			r.err(p+".sql", "%v", err)
+			continue
+		}
+	}
+	for _, e := range m.AllExports() {
+		if e.Kind == "view" {
+			comp.Views[e.Name] = e.SQL
+		}
+	}
+	if m.Kind == "dataset" && len(m.AllExports()) == 0 {
+		r.warn("exports", "datasets are only useful when a table or view is protected or public")
+	}
+	r.Compiled = comp
+	sort.SliceStable(r.Errors, func(i, j int) bool { return r.Errors[i].Path < r.Errors[j].Path })
+	return r
+}
+
+func validateColumn(r *Result, p string, c *Column, tables map[string]*Table) {
+	if _, ok := PGType(c.Type); !ok {
+		r.err(p+".type", "unknown type %q (use %s)", c.Type, strings.Join(ColumnTypes, ", "))
+		return
+	}
+	if c.Type == "enum" {
+		if len(c.Values) == 0 {
+			r.err(p+".values", "enum columns need values")
+		}
+		for _, v := range c.Values {
+			if v == "" || strings.ContainsAny(v, "'\\") {
+				r.err(p+".values", "invalid enum value %q", v)
+			}
+		}
+	} else if len(c.Values) > 0 {
+		r.err(p+".values", "only enum columns take values")
+	}
+	if c.Type == "ref" {
+		if tables[c.Table] == nil {
+			r.err(p+".table", "ref columns need an existing table")
+		}
+		switch c.OnDelete {
+		case "", "cascade", "set null", "restrict":
+		default:
+			r.err(p+".on_delete", "must be cascade, set null or restrict")
+		}
+	}
+	if c.MaxLength < 0 || (c.MaxLength > 0 && c.Type != "text") {
+		r.err(p+".max_length", "only valid for text columns")
+	}
+	if (c.Min != nil || c.Max != nil) && !isNumericType(c.Type) {
+		r.err(p, "min/max only apply to numeric columns")
+	}
+	if c.Default != nil {
+		if _, err := DefaultSQL(c); err != nil {
+			r.err(p+".default", "%v", err)
+		}
+	}
+}
+
+func validateArg(r *Result, p string, a *Arg, m *Manifest) {
+	if a.Ref != "" && a.Type == "" {
+		a.Type = "enum"
+	}
+	if a.Ref != "" {
+		parts := strings.SplitN(a.Ref, ".", 2)
+		var col *Column
+		if len(parts) == 2 {
+			if t := m.Table(parts[0]); t != nil {
+				col = t.Column(parts[1])
+			}
+		}
+		if col == nil || col.Type != "enum" {
+			r.err(p+".ref", "must reference an enum column as table.column")
+		} else {
+			a.Values = col.Values
+		}
+	}
+	if a.Type == "" {
+		r.err(p+".type", "is required")
+		return
+	}
+	if !contains(ArgTypes, a.Type) {
+		r.err(p+".type", "unknown type %q (use %s)", a.Type, strings.Join(ArgTypes, ", "))
+	}
+	if a.Type == "enum" && len(a.Values) == 0 {
+		r.err(p+".values", "enum args need values or ref")
+	}
+	if a.Source != "" && a.Source != "session" {
+		r.err(p+".source", "only 'session' is supported")
+	}
+	if a.Source == "session" {
+		if _, ok := ReservedArgs[a.Name]; !ok {
+			r.err(p+".source", "session args must be named user_id or user_email")
+		}
+	} else if _, ok := ReservedArgs[a.Name]; ok {
+		r.err(p, "%s is injected from the session; it cannot be a client argument", a.Name)
+	}
+	if a.Default != nil {
+		if _, err := (&Arg{Name: a.Name, Type: a.Type, Values: a.Values}).Coerce(a.Default); err != nil {
+			r.err(p+".default", "%v", err)
+		}
+	}
+}
+
+func validateAction(r *Result, p string, a *Action, m *Manifest, tables map[string]*Table) {
+	switch a.Kind {
+	case "insert_data", "merge_data", "delete_data":
+	case "call_webhook":
+		if a.Request == nil || a.Request.URL == "" {
+			r.err(p+".request.url", "is required")
+		} else {
+			if !strings.HasPrefix(a.Request.URL, "https://") && !strings.HasPrefix(a.Request.URL, "{{secret:") && !strings.HasPrefix(a.Request.URL, "http://") {
+				r.err(p+".request.url", "must be an https URL or {{secret:name}}")
+			}
+			if strings.HasPrefix(a.Request.URL, "http://") {
+				r.warn(p+".request.url", "plain http webhooks are only allowed in development")
+			}
+			switch strings.ToUpper(a.Request.Method) {
+			case "", "GET", "POST", "PUT", "PATCH", "DELETE":
+			default:
+				r.err(p+".request.method", "unsupported method")
+			}
+		}
+		for _, arg := range a.Args {
+			validateArg(r, p+".args."+arg.Name, arg, m)
+		}
+		return
+	default:
+		r.err(p+".kind", "must be insert_data, merge_data, delete_data or call_webhook")
+		return
+	}
+	t := tables[a.Table]
+	if t == nil {
+		r.err(p+".table", "unknown table %q", a.Table)
+		return
+	}
+	if a.Kind != "insert_data" && len(a.Key) == 0 {
+		a.Key = []string{"id"}
+	}
+	for _, k := range a.Key {
+		if k != "id" && t.Column(k) == nil {
+			r.err(p+".key", "unknown column %q", k)
+		}
+	}
+	argNames := map[string]bool{}
+	for _, arg := range a.Args {
+		ap := p + ".args." + arg.Name
+		argNames[arg.Name] = true
+		var col *Column
+		if arg.Name == "id" {
+			col = &Column{Name: "id", Type: "uuid"}
+		} else {
+			col = t.Column(arg.Name)
+		}
+		if col == nil {
+			r.err(ap, "%q is not a column of %s", arg.Name, a.Table)
+			continue
+		}
+		if arg.Type == "" && arg.Ref == "" {
+			switch col.Type {
+			case "ref", "user":
+				arg.Type = "uuid"
+			default:
+				if strings.HasPrefix(col.Type, "numeric") {
+					arg.Type = "number"
+				} else {
+					arg.Type = col.Type
+				}
+			}
+			if col.Type == "enum" {
+				arg.Values = col.Values
+			}
+			if arg.MaxLength == 0 {
+				arg.MaxLength = col.MaxLength
+			}
+			if arg.Min == nil {
+				arg.Min = col.Min
+			}
+			if arg.Max == nil {
+				arg.Max = col.Max
+			}
+		}
+		validateArg(r, ap, arg, m)
+	}
+	for _, k := range a.Key {
+		if !argNames[k] {
+			r.err(p+".args", "key column %q must be an argument", k)
+		}
+	}
+	if a.Kind == "insert_data" {
+		for _, c := range t.Columns {
+			if c.Required && c.Default == nil && !argNames[c.Name] {
+				r.err(p+".args", "required column %q has no default and is missing from args", c.Name)
+			}
+		}
+	}
+}
+
+// DefaultSQL renders a column default as SQL.
+func DefaultSQL(c *Column) (string, error) {
+	switch d := c.Default.(type) {
+	case string:
+		switch d {
+		case "$user_id":
+			if c.Type != "user" && c.Type != "uuid" {
+				return "", fmt.Errorf("$user_id only fits user or uuid columns")
+			}
+			return "meadow_rt.current_user_id()", nil
+		case "$user_email":
+			return "meadow_rt.current_user_email()", nil
+		case "$now":
+			if c.Type != "timestamp" {
+				return "", fmt.Errorf("$now only fits timestamp columns")
+			}
+			return "now()", nil
+		case "$today":
+			if c.Type != "date" {
+				return "", fmt.Errorf("$today only fits date columns")
+			}
+			return "current_date", nil
+		}
+		if strings.HasPrefix(d, "$") {
+			return "", fmt.Errorf("unknown default %q (use $user_id, $user_email, $now or $today)", d)
+		}
+		if c.Type == "enum" && !contains(c.Values, d) {
+			return "", fmt.Errorf("default %q is not one of the enum values", d)
+		}
+		pt, _ := PGType(c.Type)
+		if c.Type != "text" && c.Type != "enum" {
+			a := &Arg{Name: c.Name, Type: c.Type}
+			if c.Type == "ref" || c.Type == "user" {
+				a.Type = "uuid"
+			}
+			if _, err := a.Coerce(d); err != nil {
+				return "", err
+			}
+		}
+		return QuoteLiteral(d) + "::" + pt, nil
+	case bool:
+		if c.Type != "boolean" {
+			return "", fmt.Errorf("boolean default on %s column", c.Type)
+		}
+		return fmt.Sprint(d), nil
+	case int, int64, float64:
+		if !isNumericType(c.Type) {
+			return "", fmt.Errorf("numeric default on %s column", c.Type)
+		}
+		return fmt.Sprint(d), nil
+	}
+	return "", fmt.Errorf("unsupported default value")
+}
+
+func contains(xs []string, s string) bool {
+	for _, x := range xs {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+var targetRe = regexp.MustCompile(`^(app|workspace):[a-z][a-z0-9-]{1,48}[a-z0-9]$`)
+
+func validateVisibility(r *Result, p, vis string, share []string, table bool) {
+	switch vis {
+	case "", Private, Protected, Public:
+	default:
+		r.err(p+".visibility", "must be private, protected or public")
+	}
+	if len(share) > 0 && vis != Protected {
+		r.err(p+".share_with", "share_with only applies to protected visibility")
+	}
+	for i, t := range share {
+		if !targetRe.MatchString(t) {
+			r.err(fmt.Sprintf("%s.share_with[%d]", p, i), "must be app:<slug> or workspace:<slug>")
+		}
+	}
+	_ = table
+}

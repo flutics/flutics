@@ -1,0 +1,22 @@
+manifest: 1
+kind: dataset
+name: FX Rates
+slug: fx-rates
+description: Monthly currency conversion rates maintained by Finance.
+category: Finance
+color: "#64748b"
+toolchain: "2026.10"
+owners: [group:platform-admins]
+
+tables:
+  rates:
+    visibility: public
+    columns:
+      currency:    { type: text, required: true, max_length: 3 }
+      rate_to_usd: { type: "numeric(12,6)", required: true, min: 0 }
+      as_of:       { type: date, required: true }
+    indexes: [[currency, as_of]]
+    rls:
+      select: "true"
+      insert: "has_group('platform-admins')"
+      update: "has_group('platform-admins')"

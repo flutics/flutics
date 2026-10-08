@@ -1,0 +1,161 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://meadow.dev/schemas/manifest-v1.json",
+  "title": "Meadow manifest (meadow.yaml)",
+  "type": "object",
+  "required": ["manifest", "name", "slug"],
+  "additionalProperties": false,
+  "properties": {
+    "manifest": { "const": 1 },
+    "kind": { "enum": ["app", "dataset"], "default": "app" },
+    "name": { "type": "string", "maxLength": 80 },
+    "slug": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,48}[a-z0-9]$" },
+    "description": { "type": "string", "maxLength": 500 },
+    "workspace": { "type": "string", "description": "Workspace slug; the CLI flag or token workspace wins when set." },
+    "category": { "type": "string" },
+    "color": { "type": "string", "pattern": "^(#[0-9a-fA-F]{6}|[a-z]+)$" },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$", "description": "Omit to auto-increment the patch version." },
+    "toolchain": { "enum": ["2026.10"] },
+    "owners": { "type": "array", "items": { "type": "string", "pattern": "^(group|user):.+$" } },
+    "connections": { "type": "array", "items": { "type": "string" }, "maxItems": 0, "description": "Reserved for Snowflake and other connections." },
+    "tables": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_]{0,62}$" },
+      "additionalProperties": { "$ref": "#/$defs/table" }
+    },
+    "queries": { "type": "array", "items": { "$ref": "#/$defs/query" } },
+    "actions": { "type": "array", "items": { "$ref": "#/$defs/action" } },
+    "exports": { "type": "array", "items": { "$ref": "#/$defs/export" } },
+    "imports": { "type": "array", "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,48}[a-z0-9]\\.[a-z][a-z0-9_]{0,62}$" } }
+  },
+  "$defs": {
+    "visibility": { "enum": ["private", "protected", "public"] },
+    "shareTarget": { "type": "string", "pattern": "^(app|workspace):[a-z][a-z0-9-]{1,48}[a-z0-9]$" },
+    "columnType": {
+      "anyOf": [
+        { "enum": ["text", "int", "bigint", "number", "boolean", "date", "timestamp", "uuid", "json", "enum", "user", "ref"] },
+        { "type": "string", "pattern": "^numeric\\(\\d{1,2},\\s*\\d{1,2}\\)$" }
+      ]
+    },
+    "column": {
+      "anyOf": [
+        { "$ref": "#/$defs/columnType" },
+        {
+          "type": "object",
+          "required": ["type"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "$ref": "#/$defs/columnType" },
+            "required": { "type": "boolean" },
+            "unique": { "type": "boolean" },
+            "default": { "description": "Literal, or $user_id, $user_email, $now, $today" },
+            "values": { "type": "array", "items": { "type": "string" } },
+            "table": { "type": "string" },
+            "on_delete": { "enum": ["cascade", "set null", "restrict"] },
+            "max_length": { "type": "integer", "minimum": 1 },
+            "min": { "type": "number" },
+            "max": { "type": "number" }
+          }
+        }
+      ]
+    },
+    "table": {
+      "type": "object",
+      "required": ["columns"],
+      "additionalProperties": false,
+      "properties": {
+        "visibility": { "$ref": "#/$defs/visibility" },
+        "share_with": { "type": "array", "items": { "$ref": "#/$defs/shareTarget" } },
+        "columns": { "type": "object", "additionalProperties": { "$ref": "#/$defs/column" } },
+        "indexes": { "type": "array", "items": { "type": "array", "items": { "type": "string" } } },
+        "rls": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "select": { "type": "string" }, "insert": { "type": "string" },
+            "update": { "type": "string" }, "delete": { "type": "string" }
+          }
+        }
+      }
+    },
+    "arg": {
+      "anyOf": [
+        { "enum": ["text", "int", "bigint", "number", "boolean", "date", "timestamp", "uuid", "json", "enum", "user"] },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "type": { "enum": ["text", "int", "bigint", "number", "boolean", "date", "timestamp", "uuid", "json", "enum", "user"] },
+            "optional": { "type": "boolean" },
+            "default": {},
+            "min": { "type": "number" },
+            "max": { "type": "number" },
+            "max_length": { "type": "integer" },
+            "values": { "type": "array", "items": { "type": "string" } },
+            "ref": { "type": "string", "pattern": "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$" },
+            "source": { "const": "session" }
+          }
+        }
+      ]
+    },
+    "rate": { "type": "string", "pattern": "^\\d+/(s|sec|second|m|min|minute|h|hour)$" },
+    "query": {
+      "type": "object",
+      "required": ["id", "sql"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
+        "description": { "type": "string" },
+        "sql": { "type": "string", "description": "Single SELECT; :name placeholders bind typed args." },
+        "connection": { "type": "string" },
+        "args": { "type": "object", "additionalProperties": { "$ref": "#/$defs/arg" } },
+        "rate_limit": { "$ref": "#/$defs/rate" },
+        "cache": { "type": "string" },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "max_rows": { "type": "integer", "maximum": 10000 }, "timeout": { "type": "string" } }
+        }
+      }
+    },
+    "action": {
+      "type": "object",
+      "required": ["id", "kind"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
+        "description": { "type": "string" },
+        "kind": { "enum": ["insert_data", "merge_data", "delete_data", "call_webhook"] },
+        "table": { "type": "string" },
+        "key": { "type": "array", "items": { "type": "string" } },
+        "upsert": { "type": "boolean" },
+        "args": { "type": "object", "additionalProperties": { "$ref": "#/$defs/arg" } },
+        "rate_limit": { "$ref": "#/$defs/rate" },
+        "request": {
+          "type": "object",
+          "required": ["url"],
+          "properties": {
+            "method": { "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"] },
+            "url": { "type": "string" },
+            "headers": { "type": "object", "additionalProperties": { "type": "string" } },
+            "body": {}
+          }
+        }
+      }
+    },
+    "export": {
+      "type": "object",
+      "required": ["name"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "description": "View exports must be versioned, e.g. deals_v1. Action exports name an action." },
+        "kind": { "enum": ["view", "action"] },
+        "description": { "type": "string" },
+        "visibility": { "$ref": "#/$defs/visibility", "default": "protected" },
+        "share_with": { "type": "array", "items": { "$ref": "#/$defs/shareTarget" } },
+        "sql": { "type": "string" },
+        "columns": { "type": "object", "additionalProperties": { "$ref": "#/$defs/column" } }
+      }
+    }
+  }
+}

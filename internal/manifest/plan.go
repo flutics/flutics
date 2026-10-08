@@ -1,0 +1,460 @@
+package manifest
+
+import (
+	"fmt"
+	"reflect"
+	"sort"
+	"strings"
+)
+
+// Step is one migration step. Destructive steps need --force.
+type Step struct {
+	Op          string   `json:"op"`
+	Target      string   `json:"target"`
+	Destructive bool     `json:"destructive,omitempty"`
+	Note        string   `json:"note,omitempty"`
+	SQL         []string `json:"sql"`
+}
+
+// Plan is the migration plan from the live manifest to a new one.
+type Plan struct {
+	Steps       []Step   `json:"steps"`
+	Destructive bool     `json:"destructive"`
+	Notes       []string `json:"notes,omitempty"`
+}
+
+// Names of the database objects that belong to an app.
+type Names struct {
+	Schema       string // app_{id}
+	ExportSchema string // exports_app_{id}
+	Role         string // app_{id}_rt
+	WorkspaceID  string
+}
+
+func (p *Plan) add(s Step) {
+	if s.Destructive {
+		p.Destructive = true
+	}
+	p.Steps = append(p.Steps, s)
+}
+
+// Summary returns human-readable lines for CLI output.
+func (p *Plan) Summary() []string {
+	out := []string{}
+	for _, s := range p.Steps {
+		if s.Op == "setup" || s.Op == "policies" || s.Op == "grants" {
+			continue
+		}
+		line := s.Op + " " + s.Target
+		if s.Destructive {
+			line = "DESTRUCTIVE " + line
+		}
+		if s.Note != "" {
+			line += " (" + s.Note + ")"
+		}
+		out = append(out, line)
+	}
+	return out
+}
+
+func q(s string) string { return QuoteIdent(s) }
+
+func trunc63(s string) string {
+	if len(s) > 63 {
+		return s[:63]
+	}
+	return s
+}
+
+// BuildPlan diffs old (nil for a new app) against next and renders DDL.
+func BuildPlan(old, next *Manifest, n Names) *Plan {
+	p := &Plan{Steps: []Step{}}
+	S, X, R := q(n.Schema), q(n.ExportSchema), q(n.Role)
+	setup := []string{
+		"create schema if not exists " + S,
+		"create schema if not exists " + X,
+		fmt.Sprintf("do $$ begin if not exists (select 1 from pg_roles where rolname = %s) then create role %s nologin; end if; end $$", QuoteLiteral(n.Role), R),
+		fmt.Sprintf("grant %s to current_user", R),
+		fmt.Sprintf("grant usage on schema %s, %s, meadow_rt to %s", S, X, R),
+		fmt.Sprintf("create or replace view %s.meadow_users as select u.id, u.name, u.email from meadow.users u join meadow.workspace_members m on m.user_id = u.id where m.workspace_id = %s::uuid and u.status = 'active'", S, QuoteLiteral(n.WorkspaceID)),
+		fmt.Sprintf("grant select on %s.meadow_users to %s", S, R),
+	}
+	op := "setup"
+	if old == nil {
+		op = "setup"
+	}
+	p.add(Step{Op: op, Target: n.Schema, SQL: setup})
+	oldTables := map[string]*Table{}
+	if old != nil {
+		for _, t := range old.Tables {
+			oldTables[t.Name] = t
+		}
+	}
+	// Export views are dropped first so column changes on base tables never conflict.
+	oldExports := map[string]*Export{}
+	if old != nil {
+		for _, e := range old.AllExports() {
+			if e.Kind == "view" {
+				oldExports[e.Name] = e
+			}
+		}
+	}
+	newExports := map[string]*Export{}
+	for _, e := range next.AllExports() {
+		if e.Kind == "view" {
+			newExports[e.Name] = e
+		}
+	}
+	drops := []string{}
+	for name := range oldExports {
+		drops = append(drops, fmt.Sprintf("drop view if exists %s.%s", X, q(name)))
+	}
+	sort.Strings(drops)
+	if len(drops) > 0 {
+		p.add(Step{Op: "drop_export_views", Target: n.ExportSchema, SQL: drops, Note: "recreated below"})
+	}
+
+	for _, t := range topoTables(next.Tables) {
+		ot := oldTables[t.Name]
+		if ot == nil {
+			p.add(Step{Op: "create_table", Target: t.Name, SQL: createTableSQL(t, n)})
+			continue
+		}
+		diffTable(p, ot, t, n)
+	}
+	if old != nil {
+		for _, ot := range old.Tables {
+			if next.Table(ot.Name) == nil {
+				p.add(Step{Op: "drop_table", Target: ot.Name, Destructive: true, Note: "all rows are deleted",
+					SQL: []string{fmt.Sprintf("drop table if exists %s.%s cascade", S, q(ot.Name))}})
+			}
+		}
+	}
+	// RLS policies are re-rendered on every publish.
+	pol := []string{}
+	for _, t := range next.Tables {
+		T := S + "." + q(t.Name)
+		for _, opn := range []string{"select", "insert", "update", "delete"} {
+			pol = append(pol, fmt.Sprintf("drop policy if exists meadow_%s on %s", opn, T))
+		}
+		if t.RLS.Select != "" {
+			pol = append(pol, fmt.Sprintf("create policy meadow_select on %s for select using (%s)", T, t.RLS.Select))
+		}
+		if t.RLS.Insert != "" {
+			pol = append(pol, fmt.Sprintf("create policy meadow_insert on %s for insert with check (%s)", T, t.RLS.Insert))
+		}
+		if t.RLS.Update != "" {
+			pol = append(pol, fmt.Sprintf("create policy meadow_update on %s for update using (%s) with check (%s)", T, t.RLS.Update, t.RLS.Update))
+		}
+		if t.RLS.Delete != "" {
+			pol = append(pol, fmt.Sprintf("create policy meadow_delete on %s for delete using (%s)", T, t.RLS.Delete))
+		}
+		if ot := oldTables[t.Name]; ot != nil && ot.RLS != t.RLS {
+			p.Notes = append(p.Notes, fmt.Sprintf("RLS policies on %s changed; review before publishing", t.Name))
+		}
+	}
+	if len(pol) > 0 {
+		p.add(Step{Op: "policies", Target: n.Schema, SQL: pol})
+	}
+	grants := []string{}
+	for _, t := range next.Tables {
+		grants = append(grants, fmt.Sprintf("grant select, insert, update, delete on %s.%s to %s", S, q(t.Name), R))
+	}
+	if len(grants) > 0 {
+		p.add(Step{Op: "grants", Target: n.Role, SQL: grants})
+	}
+	// Export views: contract enforced by casting each declared column.
+	names := []string{}
+	for name := range newExports {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		e := newExports[name]
+		cols := []string{}
+		for _, c := range e.Columns {
+			pt, _ := PGType(c.Type)
+			cols = append(cols, fmt.Sprintf("s.%s::%s as %s", q(c.Name), pt, q(c.Name)))
+		}
+		V := X + "." + q(name)
+		sqls := []string{
+			fmt.Sprintf("create view %s as select %s from (%s) as s", V, strings.Join(cols, ", "), e.SQL),
+			fmt.Sprintf("grant create on schema %s to %s", X, R),
+			fmt.Sprintf("alter view %s owner to %s", V, R),
+			fmt.Sprintf("revoke create on schema %s from %s", X, R),
+		}
+		st := Step{Op: "create_export_view", Target: name, SQL: sqls}
+		if oe := oldExports[name]; oe != nil {
+			st.Op = "replace_export_view"
+			if !sameContract(oe.Columns, e.Columns) {
+				st.Destructive = true
+				st.Note = "export contract changed; publish a new version (e.g. " + nextVersionName(name) + ") instead"
+			}
+		}
+		p.add(st)
+	}
+	for name := range oldExports {
+		if newExports[name] == nil {
+			p.add(Step{Op: "remove_export", Target: name, Destructive: true, Note: "importing apps lose access", SQL: []string{}})
+		}
+	}
+	return p
+}
+
+func nextVersionName(n string) string {
+	i := strings.LastIndex(n, "_v")
+	if i < 0 {
+		return n + "_v2"
+	}
+	var v int
+	fmt.Sscanf(n[i+2:], "%d", &v)
+	return fmt.Sprintf("%s_v%d", n[:i], v+1)
+}
+
+func sameContract(a, b []*Column) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		pa, _ := PGType(a[i].Type)
+		pb, _ := PGType(b[i].Type)
+		if a[i].Name != b[i].Name || pa != pb {
+			return false
+		}
+	}
+	return true
+}
+
+func topoTables(ts []*Table) []*Table {
+	byName := map[string]*Table{}
+	for _, t := range ts {
+		byName[t.Name] = t
+	}
+	out := []*Table{}
+	seen := map[string]int{}
+	var visit func(t *Table)
+	visit = func(t *Table) {
+		if seen[t.Name] != 0 {
+			return
+		}
+		seen[t.Name] = 1
+		for _, c := range t.Columns {
+			if c.Type == "ref" && c.Table != t.Name {
+				if dep := byName[c.Table]; dep != nil {
+					visit(dep)
+				}
+			}
+		}
+		seen[t.Name] = 2
+		out = append(out, t)
+	}
+	for _, t := range ts {
+		visit(t)
+	}
+	return out
+}
+
+func columnDef(t *Table, c *Column, n Names) string {
+	pt, _ := PGType(c.Type)
+	d := q(c.Name) + " " + pt
+	if c.Required {
+		d += " not null"
+	}
+	if c.Default != nil {
+		if ds, err := DefaultSQL(c); err == nil {
+			d += " default " + ds
+		}
+	}
+	if c.Type == "ref" {
+		od := c.OnDelete
+		if od == "" {
+			od = "restrict"
+		}
+		d += fmt.Sprintf(" constraint %s references %s.%s(id) on delete %s", q(trunc63(t.Name+"_"+c.Name+"_fkey")), q(n.Schema), q(c.Table), od)
+	}
+	return d
+}
+
+func checkExpr(c *Column) string {
+	parts := []string{}
+	col := q(c.Name)
+	if c.Type == "enum" && len(c.Values) > 0 {
+		vals := []string{}
+		for _, v := range c.Values {
+			vals = append(vals, QuoteLiteral(v))
+		}
+		parts = append(parts, fmt.Sprintf("%s in (%s)", col, strings.Join(vals, ", ")))
+	}
+	if c.MaxLength > 0 {
+		parts = append(parts, fmt.Sprintf("char_length(%s) <= %d", col, c.MaxLength))
+	}
+	if c.Min != nil {
+		parts = append(parts, fmt.Sprintf("%s >= %v", col, *c.Min))
+	}
+	if c.Max != nil {
+		parts = append(parts, fmt.Sprintf("%s <= %v", col, *c.Max))
+	}
+	return strings.Join(parts, " and ")
+}
+
+func checkName(t, c string) string { return q(trunc63(t + "_" + c + "_chk")) }
+func uniqueName(t, c string) string { return q(trunc63(t + "_" + c + "_key")) }
+func indexName(t string, cols []string) string {
+	return q(trunc63(t + "_" + strings.Join(cols, "_") + "_idx"))
+}
+
+func createTableSQL(t *Table, n Names) []string {
+	T := q(n.Schema) + "." + q(t.Name)
+	defs := []string{"id uuid primary key default gen_random_uuid()"}
+	for _, c := range t.Columns {
+		defs = append(defs, columnDef(t, c, n))
+	}
+	defs = append(defs,
+		"created_at timestamptz not null default now()",
+		"created_by uuid default meadow_rt.current_user_id()",
+		"updated_at timestamptz not null default now()")
+	out := []string{fmt.Sprintf("create table %s (\n  %s\n)", T, strings.Join(defs, ",\n  "))}
+	for _, c := range t.Columns {
+		if ce := checkExpr(c); ce != "" {
+			out = append(out, fmt.Sprintf("alter table %s add constraint %s check (%s)", T, checkName(t.Name, c.Name), ce))
+		}
+		if c.Unique {
+			out = append(out, fmt.Sprintf("alter table %s add constraint %s unique (%s)", T, uniqueName(t.Name, c.Name), q(c.Name)))
+		}
+	}
+	for _, idx := range t.Indexes {
+		out = append(out, indexSQL(T, t.Name, idx))
+	}
+	out = append(out,
+		fmt.Sprintf("create trigger meadow_touch before update on %s for each row execute function meadow_rt.touch_updated_at()", T),
+		fmt.Sprintf("alter table %s enable row level security", T),
+		fmt.Sprintf("alter table %s force row level security", T))
+	return out
+}
+
+func indexSQL(T, table string, cols []string) string {
+	qc := []string{}
+	for _, c := range cols {
+		qc = append(qc, q(c))
+	}
+	return fmt.Sprintf("create index if not exists %s on %s (%s)", indexName(table, cols), T, strings.Join(qc, ", "))
+}
+
+func diffTable(p *Plan, ot, t *Table, n Names) {
+	T := q(n.Schema) + "." + q(t.Name)
+	for _, c := range t.Columns {
+		oc := ot.Column(c.Name)
+		if oc == nil {
+			st := Step{Op: "add_column", Target: t.Name + "." + c.Name, SQL: []string{fmt.Sprintf("alter table %s add column %s", T, columnDef(t, c, n))}}
+			if c.Required && c.Default == nil {
+				st.Destructive = true
+				st.Note = "required column without default fails if the table has rows"
+			}
+			if ce := checkExpr(c); ce != "" {
+				st.SQL = append(st.SQL, fmt.Sprintf("alter table %s add constraint %s check (%s)", T, checkName(t.Name, c.Name), ce))
+			}
+			if c.Unique {
+				st.SQL = append(st.SQL, fmt.Sprintf("alter table %s add constraint %s unique (%s)", T, uniqueName(t.Name, c.Name), q(c.Name)))
+			}
+			p.add(st)
+			continue
+		}
+		target := t.Name + "." + c.Name
+		C := q(c.Name)
+		npt, _ := PGType(c.Type)
+		opt, _ := PGType(oc.Type)
+		if npt != opt || (c.Type == "ref") != (oc.Type == "ref") || c.Table != oc.Table || c.OnDelete != oc.OnDelete {
+			sqls := []string{}
+			if oc.Type == "ref" {
+				sqls = append(sqls, fmt.Sprintf("alter table %s drop constraint if exists %s", T, q(trunc63(t.Name+"_"+c.Name+"_fkey"))))
+			}
+			sqls = append(sqls, fmt.Sprintf("alter table %s alter column %s type %s using %s::%s", T, C, npt, C, npt))
+			if c.Type == "ref" {
+				od := c.OnDelete
+				if od == "" {
+					od = "restrict"
+				}
+				sqls = append(sqls, fmt.Sprintf("alter table %s add constraint %s foreign key (%s) references %s.%s(id) on delete %s", T, q(trunc63(t.Name+"_"+c.Name+"_fkey")), C, q(n.Schema), q(c.Table), od))
+			}
+			destructive := !(opt == "integer" && (npt == "bigint" || npt == "numeric")) && !(npt == "text" && opt != "text")
+			if oc.Type == "ref" || c.Type == "ref" {
+				destructive = true
+			}
+			p.add(Step{Op: "alter_column_type", Target: target, Destructive: destructive, Note: opt + " -> " + npt, SQL: sqls})
+		}
+		if c.Required != oc.Required {
+			if c.Required {
+				p.add(Step{Op: "set_not_null", Target: target, Destructive: true, Note: "fails if existing rows are null",
+					SQL: []string{fmt.Sprintf("alter table %s alter column %s set not null", T, C)}})
+			} else {
+				p.add(Step{Op: "drop_not_null", Target: target, SQL: []string{fmt.Sprintf("alter table %s alter column %s drop not null", T, C)}})
+			}
+		}
+		if !reflect.DeepEqual(c.Default, oc.Default) {
+			s := fmt.Sprintf("alter table %s alter column %s drop default", T, C)
+			if c.Default != nil {
+				ds, _ := DefaultSQL(c)
+				s = fmt.Sprintf("alter table %s alter column %s set default %s", T, C, ds)
+			}
+			p.add(Step{Op: "set_default", Target: target, SQL: []string{s}})
+		}
+		if nce, oce := checkExpr(c), checkExpr(oc); nce != oce {
+			sqls := []string{fmt.Sprintf("alter table %s drop constraint if exists %s", T, checkName(t.Name, c.Name))}
+			if nce != "" {
+				sqls = append(sqls, fmt.Sprintf("alter table %s add constraint %s check (%s)", T, checkName(t.Name, c.Name), nce))
+			}
+			p.add(Step{Op: "alter_check", Target: target, Destructive: narrows(oc, c), Note: "constraint changed", SQL: sqls})
+		}
+		if c.Unique != oc.Unique {
+			s := fmt.Sprintf("alter table %s drop constraint if exists %s", T, uniqueName(t.Name, c.Name))
+			if c.Unique {
+				s = fmt.Sprintf("alter table %s add constraint %s unique (%s)", T, uniqueName(t.Name, c.Name), C)
+			}
+			p.add(Step{Op: "alter_unique", Target: target, SQL: []string{s}})
+		}
+	}
+	for _, oc := range ot.Columns {
+		if t.Column(oc.Name) == nil {
+			p.add(Step{Op: "drop_column", Target: t.Name + "." + oc.Name, Destructive: true, Note: "column data is deleted",
+				SQL: []string{fmt.Sprintf("alter table %s drop column if exists %s cascade", T, q(oc.Name))}})
+		}
+	}
+	oldIdx := map[string]bool{}
+	for _, i := range ot.Indexes {
+		oldIdx[strings.Join(i, ",")] = true
+	}
+	newIdx := map[string]bool{}
+	for _, i := range t.Indexes {
+		newIdx[strings.Join(i, ",")] = true
+		if !oldIdx[strings.Join(i, ",")] {
+			p.add(Step{Op: "create_index", Target: t.Name + "(" + strings.Join(i, ", ") + ")", SQL: []string{indexSQL(T, t.Name, i)}})
+		}
+	}
+	for _, i := range ot.Indexes {
+		if !newIdx[strings.Join(i, ",")] {
+			p.add(Step{Op: "drop_index", Target: t.Name + "(" + strings.Join(i, ", ") + ")",
+				SQL: []string{fmt.Sprintf("drop index if exists %s.%s", q(n.Schema), indexName(t.Name, i))}})
+		}
+	}
+}
+
+// narrows reports whether a constraint change can reject existing data.
+func narrows(old, c *Column) bool {
+	if c.Type == "enum" {
+		for _, v := range old.Values {
+			if !contains(c.Values, v) {
+				return true
+			}
+		}
+	}
+	if c.MaxLength > 0 && (old.MaxLength == 0 || c.MaxLength < old.MaxLength) {
+		return true
+	}
+	if c.Min != nil && (old.Min == nil || *c.Min > *old.Min) {
+		return true
+	}
+	if c.Max != nil && (old.Max == nil || *c.Max < *old.Max) {
+		return true
+	}
+	return false
+}

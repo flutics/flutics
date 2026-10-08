@@ -1,0 +1,79 @@
+manifest: 1
+name: Ops Tickets
+slug: ops-tickets
+version: 2.1.0
+description: Internal requests with priority, assignee and SLA tracking.
+category: Operations
+color: "#f59e0b"
+toolchain: "2026.10"
+owners: [group:it]
+
+imports:
+  - sales-crm.companies           # public table export: no approval needed
+
+tables:
+  tickets:
+    columns:
+      title:        { type: text, required: true, max_length: 200 }
+      details:      { type: text, max_length: 4000 }
+      priority:     { type: enum, values: [P1, P2, P3], default: P3 }
+      status:       { type: enum, values: [open, in_progress, waiting, done], default: open }
+      assignee_id:  { type: user }
+      requester_id: { type: user, default: $user_id }
+      company:      { type: text, max_length: 120 }
+    indexes: [[status], [assignee_id]]
+    rls:
+      select: "true"
+      insert: "requester_id = current_user_id()"
+      update: "requester_id = current_user_id() or assignee_id = current_user_id() or has_group('it') or has_group('platform-admins')"
+      delete: "has_group('it') or has_group('platform-admins')"
+
+queries:
+  - id: list_tickets
+    sql: |
+      select t.id, t.title, t.details, t.priority, t.status, t.assignee_id, a.name as assignee,
+             r.name as requester, t.company, t.created_at, t.updated_at
+      from tickets t
+      left join meadow_users a on a.id = t.assignee_id
+      left join meadow_users r on r.id = t.requester_id
+      where (:status is null or t.status = :status)
+        and (:search is null or t.title ilike '%' || :search || '%')
+      order by case t.priority when 'P1' then 1 when 'P2' then 2 else 3 end, t.created_at desc
+      limit 200
+    args:
+      status: { type: enum, ref: tickets.status, optional: true }
+      search: { type: text, optional: true, max_length: 100 }
+    rate_limit: 120/min
+
+  - id: list_people
+    sql: select id, name from meadow_users order by name
+    rate_limit: 30/min
+
+  - id: list_customers
+    sql: select name from companies order by name
+    rate_limit: 30/min
+
+actions:
+  - id: create_ticket
+    kind: insert_data
+    table: tickets
+    args:
+      title:       {}
+      details:     { optional: true }
+      priority:    { optional: true }
+      assignee_id: { optional: true }
+      company:     { optional: true }
+    rate_limit: 30/min
+
+  - id: update_ticket
+    kind: merge_data
+    table: tickets
+    args:
+      id:          {}
+      title:       { optional: true }
+      details:     { optional: true }
+      priority:    { optional: true }
+      status:      { optional: true }
+      assignee_id: { optional: true }
+      company:     { optional: true }
+    rate_limit: 60/min
