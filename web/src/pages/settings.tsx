@@ -543,6 +543,188 @@ function Storage() {
   );
 }
 
+export type Connection = {
+  id: string;
+  name: string;
+  kind: string;
+  account: string;
+  oauth_client_id?: string;
+  has_secret: boolean;
+  default_role: string;
+  default_warehouse: string;
+  warehouses: string[];
+  updated_at: string;
+  updated_by?: string;
+  used_by: { slug: string; name: string }[];
+};
+
+type ConnForm = { id?: string; name: string; account: string; oauth_client_id: string; oauth_client_secret: string; default_role: string; default_warehouse: string; warehouses: string[]; has_secret?: boolean };
+
+const emptyConn: ConnForm = { name: '', account: '', oauth_client_id: '', oauth_client_secret: '', default_role: '', default_warehouse: '', warehouses: [] };
+
+function ConnectionsAdmin() {
+  const { ws } = useShell();
+  const toast = useToast();
+  const [list, setList] = useState<Connection[] | null>(null);
+  const [form, setForm] = useState<ConnForm | null>(null);
+  const [busy, setBusy] = useState(false);
+  const base = `/workspaces/${ws.slug}/connections`;
+  const load = useCallback(async () => setList(await get(base)), [base]);
+  useEffect(() => {
+    load();
+  }, [load]);
+  const save = async () => {
+    if (!form) return;
+    setBusy(true);
+    try {
+      const { id, has_secret, ...body } = form;
+      if (id) await put(`${base}/${id}`, body);
+      else await post(base, { ...body, kind: 'snowflake' });
+      toast(id ? 'Connection saved' : 'Connection added');
+      setForm(null);
+      load();
+    } catch (e: any) {
+      toast(e.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = (c: Connection) =>
+    Modal.confirm({
+      title: `Delete ${c.name}?`,
+      okText: 'Delete',
+      okButtonProps: { danger: true },
+      onOk: async () => {
+        try {
+          await del(`${base}/${c.id}`);
+          toast('Connection deleted');
+          load();
+        } catch (e: any) {
+          toast(e.message, 'error');
+        }
+      },
+    });
+  if (!list) return null;
+  const set = (patch: Partial<ConnForm>) => setForm({ ...form!, ...patch });
+  return (
+    <>
+      <div className="pg-h" style={{ marginBottom: 10 }}>
+        <div>
+          <p style={{ margin: 0 }}>Snowflake accounts that apps in {ws.name} can query.</p>
+        </div>
+        <button className="btn p" onClick={() => setForm({ ...emptyConn })}>
+          <I n="plus" />
+          Add connection
+        </button>
+      </div>
+      <table className="tbl">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Account</th>
+            <th>Default role</th>
+            <th>Warehouses</th>
+            <th>Used by</th>
+            <th>Updated</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {list.map((c) => (
+            <tr key={c.id}>
+              <td>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <I n="snow" style={{ color: '#29b5e8' }} />
+                  <b style={{ fontWeight: 550 }} className="mono">
+                    {c.name}
+                  </b>
+                </div>
+              </td>
+              <td className="mono">{c.account}</td>
+              <td className="mono">{c.default_role || <span className="sub">—</span>}</td>
+              <td className="mono" style={{ whiteSpace: 'normal', maxWidth: 240 }}>
+                {c.warehouses.length ? c.warehouses.map((w) => (w === c.default_warehouse ? `${w} (default)` : w)).join(', ') : c.default_warehouse ? `${c.default_warehouse} (default)` : <span className="sub">Any</span>}
+              </td>
+              <td style={{ whiteSpace: 'normal' }}>{c.used_by.length ? c.used_by.map((a) => a.name).join(', ') : <span className="sub">—</span>}</td>
+              <td className="sub">
+                {ago(c.updated_at)}
+                {c.updated_by ? ` · ${c.updated_by}` : ''}
+              </td>
+              <td>
+                <div className="acts">
+                  <button className="btn sm gh" onClick={() => setForm({ ...emptyConn, ...c, oauth_client_id: c.oauth_client_id || '', oauth_client_secret: '' })}>
+                    Edit
+                  </button>
+                  {c.used_by.length === 0 && (
+                    <button className="btn sm gh" style={{ color: 'var(--red)' }} onClick={() => remove(c)}>
+                      Delete
+                    </button>
+                  )}
+                </div>
+              </td>
+            </tr>
+          ))}
+          {list.length === 0 && (
+            <tr className="empty-row">
+              <td colSpan={7}>No connections</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+      <Modal
+        title={form?.id ? `Edit ${form.name}` : 'Add Snowflake connection'}
+        open={!!form}
+        onCancel={() => setForm(null)}
+        onOk={save}
+        okText={form?.id ? 'Save' : 'Add'}
+        confirmLoading={busy}
+        okButtonProps={{ disabled: !form?.name.trim() || !form?.account.trim() || !form?.oauth_client_id.trim() }}
+        destroyOnClose
+        width={560}
+      >
+        {form && (
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <div className="fld">
+              <label>Name</label>
+              <Input autoFocus={!form.id} disabled={!!form.id} placeholder="warehouse" value={form.name} onChange={(e) => set({ name: e.target.value })} className="mono" />
+            </div>
+            <div className="fld">
+              <label>Account</label>
+              <Input placeholder="myorg-myaccount" value={form.account} onChange={(e) => set({ account: e.target.value })} className="mono" />
+            </div>
+            <div className="fld">
+              <label>OAuth client ID</label>
+              <Input value={form.oauth_client_id} onChange={(e) => set({ oauth_client_id: e.target.value })} className="mono" />
+            </div>
+            <div className="fld">
+              <label>OAuth client secret</label>
+              <Input.Password
+                placeholder={form.has_secret ? '•••••••• · stored encrypted' : ''}
+                value={form.oauth_client_secret}
+                onChange={(e) => set({ oauth_client_secret: e.target.value })}
+                autoComplete="new-password"
+                visibilityToggle={false}
+              />
+            </div>
+            <div className="fld">
+              <label>Default role</label>
+              <Input placeholder="User's default" value={form.default_role} onChange={(e) => set({ default_role: e.target.value })} className="mono" />
+            </div>
+            <div className="fld">
+              <label>Default warehouse</label>
+              <Input value={form.default_warehouse} onChange={(e) => set({ default_warehouse: e.target.value })} className="mono" />
+            </div>
+            <div className="fld" style={{ gridColumn: '1 / -1' }}>
+              <label>Allowed warehouses</label>
+              <Select mode="tags" style={{ width: '100%' }} placeholder="Any" value={form.warehouses} onChange={(v) => set({ warehouses: v })} open={false} suffixIcon={null} tokenSeparators={[',', ' ']} />
+            </div>
+          </div>
+        )}
+      </Modal>
+    </>
+  );
+}
+
 export function Settings() {
   const { tab = 'profile' } = useParams();
   const { can, path, me } = useShell();
@@ -552,7 +734,7 @@ export function Settings() {
     ['appearance', 'Appearance'],
     ['tokens', 'API tokens'],
   ];
-  if (can('workspaces:update')) tabs.push(['sso', 'SSO & SCIM']);
+  if (can('workspaces:update')) tabs.push(['sso', 'SSO & SCIM'], ['connections', 'Connections']);
   if (me.instance_admin) tabs.push(['storage', 'Storage']);
   return (
     <div className="pg">
@@ -561,7 +743,7 @@ export function Settings() {
         {tabs.map(([k, l]) => (
           <button key={k} className={tab === k ? 'on' : ''} onClick={() => nav(path('settings/' + k))}>
             {l}
-            {(k === 'sso' || k === 'storage') && (
+            {(k === 'sso' || k === 'connections' || k === 'storage') && (
               <span className="tg" style={{ marginLeft: 4 }}>
                 Admin
               </span>
@@ -573,6 +755,7 @@ export function Settings() {
       {tab === 'appearance' && <Appearance />}
       {tab === 'tokens' && <Tokens />}
       {tab === 'sso' && can('workspaces:update') && <SSO />}
+      {tab === 'connections' && can('workspaces:update') && <ConnectionsAdmin />}
       {tab === 'storage' && me.instance_admin && <Storage />}
     </div>
   );
