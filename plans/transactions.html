@@ -16,6 +16,7 @@
         <a href="production-readiness.html">Production readiness</a>
         <a href="scalability.html">Scalability</a>
         <a href="agent-access.html">Agent access</a>
+        <a href="messaging.html">Messaging</a>
         <a href="transactions.html" aria-current="page">Transactions</a>
         <a href="dolibarr.html">Dolibarr</a>
       </nav>
@@ -268,6 +269,13 @@
           check covers v1; revisit when a real app needs finer grants.</li>
         <li><strong>Documents subsystem (file columns, virus scanning, retention):</strong> Dolibarr plan phase 2;
           this plan only defines the outbox/webhook contract.</li>
+        <li><strong>Later — reusable validations and computed defaults:</strong> named manifest validations compiled to
+          <code>CHECK</code> constraints or pre-write checks (field-level errors), plus computed defaults on update
+          when the client omits columns (<code>updated_by: $user_id</code>, derived fields). Status transitions are
+          covered by <a href="#state-machines">state machines</a>; this is the remainder of the old “rules layer”
+          without a second write path for derived read fields (prefer generated columns or queries).</li>
+        <li><strong>Sandboxed script runtimes:</strong> deferred with workflow runners; transaction actions use
+          declarative steps with an app-owned SQL-function escape hatch instead.</li>
       </ul>
     </div>
 

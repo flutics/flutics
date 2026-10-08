@@ -16,6 +16,7 @@
         <a href="production-readiness.html">Production readiness</a>
         <a href="scalability.html">Scalability</a>
         <a href="agent-access.html" aria-current="page">Agent access</a>
+        <a href="messaging.html">Messaging</a>
         <a href="dolibarr.html">Dolibarr</a>
         <a href="transactions.html">Transactions</a>
       </nav>
@@ -43,6 +44,7 @@
         <li><a href="#limits">Pagination, caps, rate limits</a></li>
         <li><a href="#audit">Audit</a></li>
         <li><a href="#injection">Prompt injection and secrets</a></li>
+        <li><a href="#ergonomics">MCP ergonomics (e2e gaps)</a></li>
         <li><a href="#phases">Phases and effort</a></li>
         <li><a href="#questions">Open questions</a></li>
       </ol>
@@ -55,7 +57,7 @@
         <li>Its tools are for building apps (<code>get_manifest_schema</code>, <code>scaffold_app</code>, <code>validate_manifest</code>, <code>publish_app</code>) plus generic <code>list_workspaces</code>, <code>list_apps</code>, <code>get_app</code>, <code>run_query</code> and <code>run_action</code>. An agent must read the manifest to learn argument names and types; nothing tells the client which calls write data.</li>
         <li>Runtime calls go through <code>/api/v1/workspaces/{ws}/apps/{slug}/queries|actions/{id}</code> with the PAT, so RBAC (token scopes ∩ user permissions), RLS and manifest <code>rate_limit</code> already apply. Calls are not marked as coming from an agent.</li>
         <li><strong>Shipped 2026-10-08:</strong> <code>meadow-server</code> serves the same tools over Streamable HTTP at <code>/mcp</code> on the main origin, on by default (<code>MCP_SERVER_ENABLED=false</code> disables it). Auth is the API’s: <code>Authorization: Bearer</code> PAT, or a browser session with CSRF header and same-origin <code>Origin</code>; <code>401</code> carries <code>WWW-Authenticate: Bearer</code>. Stateless mode (no <code>Mcp-Session-Id</code>, JSON responses): every request builds a server for the caller, so any instance answers (tested by initializing on one instance and calling tools on another). Tools call the API handlers in-process, so RBAC, RLS, rate limits (600/min per user on <code>/mcp</code>) and events are unchanged. <code>publish_app</code> takes <code>manifest</code> + <code>files</code> and bundles in memory (no filesystem; only relative imports and toolchain packages); <code>dir</code> is rejected over HTTP. Still on Go SDK v1.0.0 (protocol 2025-06-18).</li>
-        <li><strong>End-to-end test 2026-10-08</strong> (official Python SDK over the public demo’s <code>/mcp</code>, workspace-bound PATs): the Roadmap app was published with <code>validate_manifest</code> and <code>publish_app</code> (dry run, then apply) and its 57 cards loaded with <code>run_action</code>; a project-manager session (summary, moves, new cards, owners, activity) and member permission checks ran over MCP only. Fixed on the way: <code>list_workspaces</code> showed every workspace and the role’s full permissions to a bound, scoped token; HTTP tool schemas offered <code>dir</code> and CLI wording; RLS errors named no table. Gaps found: 429 results carry no retry hint and there are no bulk writes (57 calls, 20 retries at 30/min); <code>workspace</code> is required even when the token is bound to one; query filters are only what the manifest declares (no status filter on <code>list_cards</code>); multi-step writes (move plus activity log) are separate calls; <code>get_app</code> returns the raw manifest instead of a description of queries and actions (phase 1).</li>
+        <li><strong>End-to-end test 2026-10-08</strong> (official Python SDK over the public demo’s <code>/mcp</code>, workspace-bound PATs): the Roadmap app was published with <code>validate_manifest</code> and <code>publish_app</code> (dry run, then apply) and its 57 cards loaded with <code>run_action</code>; a project-manager session (summary, moves, new cards, owners, activity) and member permission checks ran over MCP only. Fixed on the way: <code>list_workspaces</code> showed every workspace and the role’s full permissions to a bound, scoped token; HTTP tool schemas offered <code>dir</code> and CLI wording; RLS errors on insert named no table (now include the table). Gaps found: see <a href="#ergonomics">MCP ergonomics</a>; multi-step writes (move plus activity log) need <a href="transactions.html#actions">transaction actions</a>; <code>get_app</code> returns the raw manifest instead of a description of queries and actions (phase 1 / <code>describe_app</code>). Arg <code>description</code> fields in the manifest are silently dropped by the parser today.</li>
         <li>Not yet: per-app generated tools (phase 1), OAuth (phase 3), tool-list change notifications, per-token budgets.</li>
       </ul>
     </div>
@@ -259,6 +261,21 @@ actions:
     </div>
 
     <div class="card">
+      <h2 id="ergonomics">MCP ergonomics (e2e gaps) <a class="anchor" href="#ergonomics">#</a></h2>
+      <p>Small fixes found while driving the public demo over MCP. Extend the existing remote-MCP and phase-1 cards rather than opening parallel ones.</p>
+      <ul>
+        <li><strong><code>Retry-After</code> on 429</strong> (and a retry hint in the tool error text). Rate limit is 30/min on the demo; without a hint agents busy-loop.</li>
+        <li><strong>Optional <code>workspace</code></strong> when the PAT is bound to one workspace; today every tool still requires the slug.</li>
+        <li><strong><code>describe_app</code></strong> (also in <a href="#generic">generic tools</a>): actions and queries with typed args and descriptions, no SQL or RLS text. Phase 1.</li>
+        <li><strong>Bulk create</strong>: <code>rows: [...]</code> on <code>insert_data</code>/<code>merge_data</code> (already a Dolibarr card) so seeding 57 cards is one call, not 57.</li>
+        <li><strong><code>publish_app</code> <code>can_manage</code></strong>: dry-run / apply response should report the caller’s manage bit correctly.</li>
+        <li><strong>Paging and trimmed dry-run output</strong>: large migration plans and list results blow the model context; page them and summarise dry-run steps.</li>
+        <li><strong>Arg and param <code>description</code></strong>: honour them on the Arg type and expose them in MCP tool schemas (silently ignored by <code>decodeArgs</code> today). Belongs with phase 1 schema generation.</li>
+        <li><strong>Consistent RLS refusal errors</strong>: inserts return 403 “not permitted by row-level security on &lt;table&gt;”; updates and deletes return 404 “no matching row…”. Same 403 shape for all three, so agents can tell “missing” from “forbidden”.</li>
+      </ul>
+    </div>
+
+    <div class="card">
       <h2 id="phases">Phases and effort <a class="anchor" href="#phases">#</a></h2>
       <div class="table-wrap">
         <table>
@@ -266,7 +283,7 @@ actions:
           <tbody>
             <tr>
               <td class="nowrap">1. Tool registry</td>
-              <td>Package <code>internal/agenttools</code>: naming, JSON Schema and output schema generation, filtering by permissions, scopes and <code>agent</code> flags, annotations. Manifest <code>agent</code> and arg <code>description</code> (schema, parser, validator warnings, SKILL.md, examples). <code>GET /api/v1/workspaces/{ws}/agent/tools</code> and <code>POST …/agent/call</code>. Per-app tools in <code>meadow mcp</code>. Audit with token id. Tests: member vs viewer tool lists, opt-out, schema golden files for the examples.</td>
+              <td>Package <code>internal/agenttools</code>: naming, JSON Schema and output schema generation, filtering by permissions, scopes and <code>agent</code> flags, annotations. Manifest <code>agent</code> and arg <code>description</code> (today the parser drops arg descriptions — store them and put them on tool schemas; JSON Schema, validator warnings, SKILL.md, examples). <code>describe_app</code>. <code>GET /api/v1/workspaces/{ws}/agent/tools</code> and <code>POST …/agent/call</code>. Per-app tools in <code>meadow mcp</code>. Audit with token id. Tests: member vs viewer tool lists, opt-out, schema golden files for the examples.</td>
               <td class="num">3–4 d</td>
             </tr>
             <tr>
