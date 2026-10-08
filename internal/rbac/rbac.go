@@ -1,0 +1,185 @@
+// Package rbac defines workspace-scoped permissions, the built-in roles and
+// effective-permission resolution (union of roles bound to a user and to their groups).
+package rbac
+
+import (
+	"context"
+	"sort"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+const (
+	AppsCreate       = "apps:create"
+	AppsRead         = "apps:read"
+	AppsUpdate       = "apps:update"
+	AppsDelete       = "apps:delete"
+	AppsExecute      = "apps:execute" // run actions (Viewers can only run read queries)
+	WorkspacesCreate = "workspaces:create"
+	WorkspacesRead   = "workspaces:read"
+	WorkspacesUpdate = "workspaces:update"
+	WorkspacesDelete = "workspaces:delete"
+	GroupsCreate     = "groups:create"
+	GroupsRead       = "groups:read"
+	GroupsUpdate     = "groups:update"
+	GroupsDelete     = "groups:delete"
+	UsersCreate      = "users:create"
+	UsersRead        = "users:read"
+	UsersUpdate      = "users:update"
+	UsersDelete      = "users:delete"
+)
+
+// PermGroup is a display group for the roles matrix.
+type PermGroup struct {
+	Group string   `json:"group"`
+	Perms []string `json:"permissions"`
+}
+
+// Catalog groups permissions for display.
+var Catalog = []PermGroup{
+	{"Apps", []string{AppsCreate, AppsRead, AppsUpdate, AppsDelete, AppsExecute}},
+	{"Workspaces", []string{WorkspacesCreate, WorkspacesRead, WorkspacesUpdate, WorkspacesDelete}},
+	{"Groups", []string{GroupsCreate, GroupsRead, GroupsUpdate, GroupsDelete}},
+	{"Users", []string{UsersCreate, UsersRead, UsersUpdate, UsersDelete}},
+}
+
+// All permissions.
+func All() []string {
+	out := []string{}
+	for _, g := range Catalog {
+		out = append(out, g.Perms...)
+	}
+	return out
+}
+
+// Valid reports whether p is a known permission.
+func Valid(p string) bool {
+	for _, x := range All() {
+		if x == p {
+			return true
+		}
+	}
+	return false
+}
+
+func except(skip ...string) []string {
+	out := []string{}
+	for _, p := range All() {
+		keep := true
+		for _, s := range skip {
+			if s == p {
+				keep = false
+			}
+		}
+		if keep {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// BuiltinRole describes a built-in role.
+type BuiltinRole struct {
+	Name        string
+	Description string
+	Perms       []string
+}
+
+// Builtin roles. Builders may delete only apps they own (enforced in the handler).
+var Builtin = []BuiltinRole{
+	{"Owner", "Full control of the workspace", All()},
+	{"Admin", "Manage apps, users, groups and settings", except(WorkspacesCreate, WorkspacesDelete)},
+	{"Builder", "Create and publish apps", []string{AppsCreate, AppsRead, AppsUpdate, AppsDelete, AppsExecute, WorkspacesRead, GroupsRead, UsersRead}},
+	{"Member", "Use apps", []string{AppsRead, AppsExecute, WorkspacesRead, GroupsRead, UsersRead}},
+	{"Viewer", "Read-only access to apps", []string{AppsRead, WorkspacesRead}},
+}
+
+// Set is a set of permissions.
+type Set map[string]bool
+
+func (s Set) Has(p string) bool { return s[p] }
+
+func (s Set) List() []string {
+	out := make([]string, 0, len(s))
+	for p := range s {
+		out = append(out, p)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Intersect restricts s to the given scopes ("*" keeps everything).
+func (s Set) Intersect(scopes []string) Set {
+	for _, sc := range scopes {
+		if sc == "*" {
+			return s
+		}
+	}
+	out := Set{}
+	for _, sc := range scopes {
+		if s[sc] {
+			out[sc] = true
+		}
+	}
+	return out
+}
+
+// Querier is satisfied by pgxpool.Pool, pgx.Conn and pgx.Tx.
+type Querier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
+// Effective returns the user's permissions in a workspace. Non-members and
+// suspended users get an empty set.
+func Effective(ctx context.Context, db Querier, userID, workspaceID string) (Set, error) {
+	rows, err := db.Query(ctx, `
+		select distinct rp.permission
+		from meadow.role_bindings rb
+		join meadow.role_permissions rp on rp.role_id = rb.role_id
+		join meadow.workspace_members wm on wm.workspace_id = rb.workspace_id and wm.user_id = $1
+		join meadow.users u on u.id = $1 and u.status = 'active'
+		where rb.workspace_id = $2 and (
+		  (rb.subject_type = 'user' and rb.subject_id = $1) or
+		  (rb.subject_type = 'group' and rb.subject_id in (
+		     select gm.group_id from meadow.group_members gm join meadow.groups g on g.id = gm.group_id
+		     where gm.user_id = $1 and g.workspace_id = $2)))`, userID, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	s := Set{}
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
+		s[p] = true
+	}
+	return s, rows.Err()
+}
+
+// EnsureBuiltins creates or refreshes the built-in roles (workspace_id null).
+func EnsureBuiltins(ctx context.Context, db Querier) error {
+	for i, r := range Builtin {
+		var id string
+		err := db.QueryRow(ctx, `select id from meadow.roles where workspace_id is null and lower(name) = lower($1)`, r.Name).Scan(&id)
+		if err == pgx.ErrNoRows {
+			err = db.QueryRow(ctx, `insert into meadow.roles(name, description, builtin, position) values ($1,$2,true,$3) returning id`, r.Name, r.Description, i).Scan(&id)
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := db.Exec(ctx, `delete from meadow.role_permissions where role_id = $1 and permission <> all($2)`, id, r.Perms); err != nil {
+			return err
+		}
+		for _, p := range r.Perms {
+			if _, err := db.Exec(ctx, `insert into meadow.role_permissions(role_id, permission) values ($1,$2) on conflict do nothing`, id, p); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}

@@ -1,0 +1,383 @@
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"time"
+
+	"github.com/flutics/meadow/internal/auth"
+	"github.com/flutics/meadow/internal/rbac"
+)
+
+// Session is an authenticated browser session.
+type Session struct {
+	UserID    string
+	CSRF      string
+	ExpiresAt time.Time
+}
+
+const SessionTTL = 7 * 24 * time.Hour
+
+// Login verifies local credentials. The error is deliberately generic.
+func (s *Service) Login(ctx context.Context, email, password string) (*User, error) {
+	bad := errf(401, "invalid email or password")
+	u, err := s.FindUserByEmail(ctx, email)
+	if err != nil {
+		auth.BurnTime(password)
+		return nil, bad
+	}
+	if u.PasswordHash == nil || !auth.VerifyPassword(*u.PasswordHash, password) {
+		if u.PasswordHash == nil {
+			auth.BurnTime(password)
+		}
+		return nil, bad
+	}
+	if u.Status != "active" {
+		return nil, errf(403, "this account is suspended")
+	}
+	// Workspaces that require SSO block password sign-in for everyone except their admins.
+	var blocked bool
+	s.DB.QueryRow(ctx, `select exists(select 1 from meadow.idp_configs c join meadow.workspace_members m on m.workspace_id = c.workspace_id
+		where m.user_id = $1 and c.enabled and c.require_sso)`, u.ID).Scan(&blocked)
+	if blocked {
+		ws, _ := s.ListUserWorkspaces(ctx, u.ID)
+		admin := false
+		for _, w := range ws {
+			for _, p := range w.Perms {
+				if p == rbac.WorkspacesUpdate {
+					admin = true
+				}
+			}
+		}
+		if !admin {
+			return nil, errf(403, "your workspace requires single sign-on")
+		}
+	}
+	return u, nil
+}
+
+// CreateSession stores a new session and returns the raw cookie value.
+func (s *Service) CreateSession(ctx context.Context, userID, ip, ua string) (string, *Session, error) {
+	tok := auth.NewToken("")
+	sess := &Session{UserID: userID, CSRF: auth.NewToken(""), ExpiresAt: time.Now().Add(SessionTTL)}
+	if _, err := s.DB.Exec(ctx, `insert into meadow.sessions(id_hash, user_id, csrf_token, expires_at, ip, user_agent) values ($1,$2,$3,$4,$5,$6)`,
+		auth.HashToken(tok), userID, sess.CSRF, sess.ExpiresAt, ip, truncate(ua, 300)); err != nil {
+		return "", nil, err
+	}
+	s.DB.Exec(ctx, `update meadow.users set last_active_at = now() where id = $1`, userID)
+	return tok, sess, nil
+}
+
+func truncate(s string, n int) string {
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
+}
+
+// SessionByToken resolves a session cookie.
+func (s *Service) SessionByToken(ctx context.Context, tok string) (*Session, error) {
+	sess := &Session{}
+	err := s.DB.QueryRow(ctx, `select s.user_id, s.csrf_token, s.expires_at from meadow.sessions s join meadow.users u on u.id = s.user_id
+		where s.id_hash = $1 and s.expires_at > now() and u.status = 'active'`, auth.HashToken(tok)).Scan(&sess.UserID, &sess.CSRF, &sess.ExpiresAt)
+	if err != nil {
+		return nil, ErrNotFound
+	}
+	return sess, nil
+}
+
+func (s *Service) DeleteSession(ctx context.Context, tok string) {
+	s.DB.Exec(ctx, `delete from meadow.sessions where id_hash = $1`, auth.HashToken(tok))
+}
+
+// APIToken is a personal access token (metadata only).
+type APIToken struct {
+	ID          string     `json:"id"`
+	Name        string     `json:"name"`
+	Prefix      string     `json:"prefix"`
+	WorkspaceID *string    `json:"workspace_id,omitempty"`
+	Workspace   *string    `json:"workspace,omitempty"`
+	Scopes      []string   `json:"scopes"`
+	CreatedAt   time.Time  `json:"created_at"`
+	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
+	LastUsedAt  *time.Time `json:"last_used_at,omitempty"`
+	UserID      string     `json:"-"`
+}
+
+// CreateAPIToken issues a hashed, scoped PAT. Scopes must be permissions or "*".
+func (s *Service) CreateAPIToken(ctx context.Context, userID, wsID, name string, scopes []string, days int) (string, *APIToken, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", nil, errf(400, "name is required")
+	}
+	if len(scopes) == 0 {
+		return "", nil, errf(400, "at least one scope is required")
+	}
+	for _, sc := range scopes {
+		if sc != "*" && !rbac.Valid(sc) {
+			return "", nil, errf(400, "unknown scope %q", sc)
+		}
+	}
+	raw := auth.NewToken("mdw_pat_")
+	var exp *time.Time
+	if days > 0 {
+		t := time.Now().Add(time.Duration(days) * 24 * time.Hour)
+		exp = &t
+	}
+	t := &APIToken{}
+	err := s.DB.QueryRow(ctx, `insert into meadow.api_tokens(user_id, workspace_id, name, prefix, token_hash, scopes, expires_at)
+		values ($1,$2,$3,$4,$5,$6,$7) returning id, name, prefix, workspace_id, scopes, created_at, expires_at`,
+		userID, nullable(wsID), name, raw[:12], auth.HashToken(raw), scopes, exp).Scan(&t.ID, &t.Name, &t.Prefix, &t.WorkspaceID, &t.Scopes, &t.CreatedAt, &t.ExpiresAt)
+	if err != nil {
+		return "", nil, err
+	}
+	s.Audit(ctx, wsID, userID, "", "token.create", name, map[string]any{"scopes": scopes})
+	return raw, t, nil
+}
+
+func (s *Service) ListAPITokens(ctx context.Context, userID string) ([]*APIToken, error) {
+	rows, err := s.DB.Query(ctx, `select t.id, t.name, t.prefix, t.workspace_id, w.slug, t.scopes, t.created_at, t.expires_at, t.last_used_at
+		from meadow.api_tokens t left join meadow.workspaces w on w.id = t.workspace_id
+		where t.user_id = $1 and t.revoked_at is null order by t.created_at desc`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []*APIToken{}
+	for rows.Next() {
+		t := &APIToken{}
+		if err := rows.Scan(&t.ID, &t.Name, &t.Prefix, &t.WorkspaceID, &t.Workspace, &t.Scopes, &t.CreatedAt, &t.ExpiresAt, &t.LastUsedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+func (s *Service) RevokeAPIToken(ctx context.Context, userID, id string) error {
+	tag, err := s.DB.Exec(ctx, `update meadow.api_tokens set revoked_at = now() where id = $1 and user_id = $2 and revoked_at is null`, id, userID)
+	if err == nil && tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return err
+}
+
+// APITokenByRaw resolves a bearer PAT.
+func (s *Service) APITokenByRaw(ctx context.Context, raw string) (*APIToken, error) {
+	t := &APIToken{}
+	err := s.DB.QueryRow(ctx, `select t.id, t.user_id, t.name, t.prefix, t.workspace_id, t.scopes, t.created_at, t.expires_at
+		from meadow.api_tokens t join meadow.users u on u.id = t.user_id
+		where t.token_hash = $1 and t.revoked_at is null and (t.expires_at is null or t.expires_at > now()) and u.status = 'active'`,
+		auth.HashToken(raw)).Scan(&t.ID, &t.UserID, &t.Name, &t.Prefix, &t.WorkspaceID, &t.Scopes, &t.CreatedAt, &t.ExpiresAt)
+	if err != nil {
+		return nil, ErrNotFound
+	}
+	s.DB.Exec(ctx, `update meadow.api_tokens set last_used_at = now() where id = $1`, t.ID)
+	return t, nil
+}
+
+// ---- SCIM tokens ----
+
+type SCIMToken struct {
+	ID         string     `json:"id"`
+	Prefix     string     `json:"prefix"`
+	CreatedAt  time.Time  `json:"created_at"`
+	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+}
+
+func (s *Service) CreateSCIMToken(ctx context.Context, wsID, by string) (string, error) {
+	raw := auth.NewToken("mdw_scim_")
+	_, err := s.DB.Exec(ctx, `insert into meadow.scim_tokens(workspace_id, prefix, token_hash, created_by) values ($1,$2,$3,$4)`, wsID, raw[:13], auth.HashToken(raw), nullable(by))
+	if err == nil {
+		s.Audit(ctx, wsID, by, "", "scim.token.create", "", nil)
+	}
+	return raw, err
+}
+
+func (s *Service) ListSCIMTokens(ctx context.Context, wsID string) ([]SCIMToken, error) {
+	rows, err := s.DB.Query(ctx, `select id, prefix, created_at, last_used_at from meadow.scim_tokens where workspace_id = $1 and revoked_at is null order by created_at desc`, wsID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []SCIMToken{}
+	for rows.Next() {
+		var t SCIMToken
+		rows.Scan(&t.ID, &t.Prefix, &t.CreatedAt, &t.LastUsedAt)
+		out = append(out, t)
+	}
+	return out, nil
+}
+
+func (s *Service) RevokeSCIMToken(ctx context.Context, wsID, id string) error {
+	_, err := s.DB.Exec(ctx, `update meadow.scim_tokens set revoked_at = now() where id = $1 and workspace_id = $2`, id, wsID)
+	return err
+}
+
+// SCIMWorkspace resolves a SCIM bearer token to its workspace.
+func (s *Service) SCIMWorkspace(ctx context.Context, raw string) (string, error) {
+	var ws string
+	err := s.DB.QueryRow(ctx, `update meadow.scim_tokens set last_used_at = now() where token_hash = $1 and revoked_at is null returning workspace_id`, auth.HashToken(raw)).Scan(&ws)
+	if err != nil {
+		return "", ErrNotFound
+	}
+	return ws, nil
+}
+
+// ---- IdP config ----
+
+type IdPConfig struct {
+	WorkspaceID  string `json:"-"`
+	Kind         string `json:"kind"`
+	Issuer       string `json:"issuer"`
+	ClientID     string `json:"client_id"`
+	ClientSecret string `json:"client_secret,omitempty"` // write-only
+	HasSecret    bool   `json:"has_secret"`
+	Enabled      bool   `json:"enabled"`
+	JIT          bool   `json:"jit"`
+	RequireSSO   bool   `json:"require_sso"`
+	Global       bool   `json:"global,omitempty"`
+}
+
+// GetIdP returns the workspace OIDC config, falling back to the global env config.
+func (s *Service) GetIdP(ctx context.Context, wsID string, withSecret bool) (*IdPConfig, error) {
+	c := &IdPConfig{WorkspaceID: wsID, Kind: "oidc"}
+	var enc []byte
+	err := s.DB.QueryRow(ctx, `select issuer, client_id, client_secret_enc, enabled, jit, require_sso from meadow.idp_configs where workspace_id = $1`, wsID).
+		Scan(&c.Issuer, &c.ClientID, &enc, &c.Enabled, &c.JIT, &c.RequireSSO)
+	if noRows(err) {
+		if s.Cfg.OIDCIssuer != "" {
+			return &IdPConfig{WorkspaceID: wsID, Kind: "oidc", Issuer: s.Cfg.OIDCIssuer, ClientID: s.Cfg.OIDCClientID, ClientSecret: secretIf(withSecret, s.Cfg.OIDCClientSecret),
+				HasSecret: s.Cfg.OIDCClientSecret != "", Enabled: true, Global: true}, nil
+		}
+		return c, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	c.HasSecret = len(enc) > 0
+	if withSecret && len(enc) > 0 {
+		p, err := auth.Decrypt(s.Cfg.Secret, enc)
+		if err != nil {
+			return nil, err
+		}
+		c.ClientSecret = string(p)
+	}
+	return c, nil
+}
+
+func secretIf(b bool, s string) string {
+	if b {
+		return s
+	}
+	return ""
+}
+
+func (s *Service) PutIdP(ctx context.Context, wsID string, c *IdPConfig) error {
+	if c.Enabled && (!strings.HasPrefix(c.Issuer, "https://") && !strings.HasPrefix(c.Issuer, "http://localhost")) {
+		return errf(400, "issuer must be an https URL")
+	}
+	var enc []byte
+	if c.ClientSecret != "" {
+		var err error
+		if enc, err = auth.Encrypt(s.Cfg.Secret, []byte(c.ClientSecret)); err != nil {
+			return err
+		}
+	}
+	_, err := s.DB.Exec(ctx, `insert into meadow.idp_configs(workspace_id, issuer, client_id, client_secret_enc, enabled, jit, require_sso)
+		values ($1,$2,$3,$4,$5,$6,$7)
+		on conflict (workspace_id) do update set issuer = excluded.issuer, client_id = excluded.client_id,
+		  client_secret_enc = coalesce(excluded.client_secret_enc, meadow.idp_configs.client_secret_enc),
+		  enabled = excluded.enabled, jit = excluded.jit, require_sso = excluded.require_sso, updated_at = now()`,
+		wsID, strings.TrimRight(c.Issuer, "/"), c.ClientID, enc, c.Enabled, c.JIT, c.RequireSSO)
+	return err
+}
+
+// ---- prefs & layout ----
+
+type Prefs struct {
+	Theme            string  `json:"theme"`
+	DefaultWorkspace *string `json:"default_workspace,omitempty"`
+}
+
+func (s *Service) GetPrefs(ctx context.Context, userID string) *Prefs {
+	p := &Prefs{Theme: "system"}
+	s.DB.QueryRow(ctx, `select p.theme, w.slug from meadow.user_prefs p left join meadow.workspaces w on w.id = p.default_workspace_id where p.user_id = $1`, userID).Scan(&p.Theme, &p.DefaultWorkspace)
+	return p
+}
+
+func (s *Service) PutPrefs(ctx context.Context, userID string, theme string, defaultWS *string) error {
+	if theme != "light" && theme != "dark" && theme != "system" {
+		return errf(400, "theme must be light, dark or system")
+	}
+	var wsID any
+	if defaultWS != nil && *defaultWS != "" {
+		w, err := s.GetWorkspace(ctx, *defaultWS)
+		if err != nil {
+			return errf(400, "unknown workspace")
+		}
+		wsID = w.ID
+	}
+	_, err := s.DB.Exec(ctx, `insert into meadow.user_prefs(user_id, theme, default_workspace_id) values ($1,$2,$3)
+		on conflict (user_id) do update set theme = excluded.theme, default_workspace_id = coalesce(excluded.default_workspace_id, meadow.user_prefs.default_workspace_id), updated_at = now()`, userID, theme, wsID)
+	return err
+}
+
+// SidebarItem is a favorite in the customizable sidebar.
+type SidebarItem struct {
+	Type  string `json:"type"` // app | page
+	Ref   string `json:"ref"`  // app slug or page key
+	Label string `json:"label,omitempty"`
+}
+
+// Layout is the per-user, per-workspace shell state.
+type Layout struct {
+	Sidebar []SidebarItem `json:"sidebar"`
+	Tabs    []string      `json:"tabs"`
+	Custom  bool          `json:"custom"`
+}
+
+func (s *Service) GetLayout(ctx context.Context, userID, wsID string) *Layout {
+	l := &Layout{Sidebar: []SidebarItem{}, Tabs: []string{}}
+	var sb, tabs []byte
+	err := s.DB.QueryRow(ctx, `select sidebar, tabs from meadow.user_layout where user_id = $1 and workspace_id = $2`, userID, wsID).Scan(&sb, &tabs)
+	if err == nil {
+		if sb != nil {
+			json.Unmarshal(sb, &l.Sidebar)
+			l.Custom = true
+		}
+		json.Unmarshal(tabs, &l.Tabs)
+	}
+	return l
+}
+
+var pageKeys = map[string]bool{"home": true, "catalog": true, "data": true, "connections": true, "users": true, "groups": true, "roles": true, "settings": true}
+
+func (s *Service) PutSidebar(ctx context.Context, userID, wsID string, items []SidebarItem) error {
+	if len(items) > 30 {
+		return errf(400, "too many sidebar items")
+	}
+	for _, it := range items {
+		if (it.Type != "app" && it.Type != "page") || it.Ref == "" || len(it.Ref) > 60 || len(it.Label) > 60 {
+			return errf(400, "invalid sidebar item")
+		}
+		if it.Type == "page" && !pageKeys[it.Ref] {
+			return errf(400, "unknown page %q", it.Ref)
+		}
+	}
+	b, _ := json.Marshal(items)
+	_, err := s.DB.Exec(ctx, `insert into meadow.user_layout(user_id, workspace_id, sidebar) values ($1,$2,$3)
+		on conflict (user_id, workspace_id) do update set sidebar = excluded.sidebar, updated_at = now()`, userID, wsID, b)
+	return err
+}
+
+func (s *Service) PutTabs(ctx context.Context, userID, wsID string, tabs []string) error {
+	if len(tabs) > 20 {
+		return errf(400, "too many tabs")
+	}
+	b, _ := json.Marshal(tabs)
+	_, err := s.DB.Exec(ctx, `insert into meadow.user_layout(user_id, workspace_id, tabs) values ($1,$2,$3)
+		on conflict (user_id, workspace_id) do update set tabs = excluded.tabs, updated_at = now()`, userID, wsID, b)
+	return err
+}
