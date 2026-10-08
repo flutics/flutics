@@ -38,7 +38,7 @@ func (s *Server) mountSCIM(mux *http.ServeMux) {
 	h := func(f func(*scimCtx) error) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-			if !s.Svc.Limiter.Allow("scim:"+clientIP(r), 1200, time.Minute) {
+			if !s.Svc.Limiter.Allow(r.Context(), "scim:"+s.clientIP(r), 1200, time.Minute) {
 				scimErr(w, 429, "too many requests")
 				return
 			}

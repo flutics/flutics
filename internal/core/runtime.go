@@ -154,12 +154,12 @@ func lowerAll(xs []string) []string {
 	return out
 }
 
-func (s *Service) rateLimit(key, spec string) error {
+func (s *Service) rateLimit(ctx context.Context, key, spec string) error {
 	n, per, err := manifest.ParseRate(spec)
 	if err != nil || n == 0 {
 		return nil
 	}
-	if !s.Limiter.Allow(key, n, time.Duration(per)*time.Second) {
+	if !s.Limiter.Allow(ctx, key, n, time.Duration(per)*time.Second) {
 		return errf(429, "rate limit exceeded (%s)", spec)
 	}
 	return nil
@@ -176,7 +176,7 @@ func (s *Service) RunQuery(ctx context.Context, appID, queryID string, args map[
 	if cq == nil {
 		return nil, errf(404, "query %q is not declared in %s's manifest", queryID, rt.Slug)
 	}
-	if err := s.rateLimit("q:"+appID+":"+queryID+":"+id.UserID, cq.Query.RateLimit); err != nil {
+	if err := s.rateLimit(ctx, "q:"+appID+":"+queryID+":"+id.UserID, cq.Query.RateLimit); err != nil {
 		return nil, err
 	}
 	for k := range args {
@@ -232,6 +232,7 @@ func (s *Service) RunQuery(ctx context.Context, appID, queryID string, args map[
 		return nil, s.importErr(ctx, rt, err)
 	}
 	res.Ms = float64(time.Since(start).Microseconds()) / 1000
+	s.Usage.Add("queries", 1)
 	return res, nil
 }
 
@@ -361,28 +362,47 @@ func (s *Service) RunAction(ctx context.Context, appID, actionID string, args ma
 	if a == nil {
 		return nil, errf(404, "action %q is not declared in %s's manifest", actionID, rt.Slug)
 	}
-	if err := s.rateLimit("a:"+appID+":"+actionID+":"+id.UserID, a.RateLimit); err != nil {
+	if err := s.rateLimit(ctx, "a:"+appID+":"+actionID+":"+id.UserID, a.RateLimit); err != nil {
 		return nil, err
 	}
-	res, err := s.execAction(ctx, rt, a, args, id)
+	res, err := s.execAction(ctx, rt, a, args, id, s.actionEvent(rt, rt, a, id))
 	if err != nil {
 		return nil, err
 	}
 	res.Ms = float64(time.Since(start).Microseconds()) / 1000
-	s.emitAction(ctx, rt, rt, a, res, id)
 	return res, nil
 }
 
-// emitAction logs action.executed (by the exporter app for imported actions).
-func (s *Service) emitAction(ctx context.Context, owner, caller *appRuntime, a *manifest.Action, res *Result, id *Identity) {
-	p := map[string]any{"action": a.ID, "kind": a.Kind, "rows": res.RowCount}
-	if res.Status != 0 {
-		p["status"] = res.Status
+// emitFn records an event for an action result: inside tx (outbox) for data
+// actions, or right away (tx nil) for webhooks. It returns a function to run
+// after the commit.
+type emitFn func(ctx context.Context, tx pgx.Tx, res *Result) (func(), error)
+
+// actionEvent builds action.executed (logged by the exporter app for imported actions).
+func (s *Service) actionEvent(owner, caller *appRuntime, a *manifest.Action, id *Identity) emitFn {
+	return func(ctx context.Context, tx pgx.Tx, res *Result) (func(), error) {
+		p := map[string]any{"action": a.ID, "kind": a.Kind, "rows": res.RowCount}
+		if res.Status != 0 {
+			p["status"] = res.Status
+		}
+		if caller.AppID != owner.AppID {
+			p["via"] = caller.Slug
+		}
+		actor := events.Actor{ID: id.UserID, Email: id.Email, Kind: "user"}
+		s.Usage.Add("actions", 1)
+		if tx != nil {
+			// The transaction runs as the app's role; leave it before writing
+			// the platform outbox. No app SQL runs after this point.
+			if _, err := tx.Exec(ctx, "reset role"); err != nil {
+				return func() {}, err
+			}
+		}
+		if tx == nil {
+			s.emitAs(ctx, owner.WorkspaceID, owner.AppID, owner.Slug, "action.executed", actor, p)
+			return func() {}, nil
+		}
+		return s.emitTx(ctx, tx, owner.WorkspaceID, owner.AppID, owner.Slug, "action.executed", actor, p)
 	}
-	if caller.AppID != owner.AppID {
-		p["via"] = caller.Slug
-	}
-	s.emitAs(ctx, owner.WorkspaceID, owner.AppID, owner.Slug, "action.executed", events.Actor{ID: id.UserID, Email: id.Email, Kind: "user"}, p)
 }
 
 func (s *Service) runImportedAction(ctx context.Context, rt *appRuntime, ref string, args map[string]any, id *Identity, start time.Time) (*Result, error) {
@@ -425,7 +445,7 @@ func (s *Service) runImportedAction(ctx context.Context, rt *appRuntime, ref str
 	if err != nil {
 		return nil, err
 	}
-	if err := s.rateLimit("a:"+ex.ID+":"+a.ID+":"+rt.AppID+":"+id.UserID, a.RateLimit); err != nil {
+	if err := s.rateLimit(ctx, "a:"+ex.ID+":"+a.ID+":"+rt.AppID+":"+id.UserID, a.RateLimit); err != nil {
 		return nil, err
 	}
 	// The exporter's action runs under the exporter's role; the end user's RLS applies.
@@ -435,16 +455,15 @@ func (s *Service) runImportedAction(ctx context.Context, rt *appRuntime, ref str
 			idInExporter = li
 		}
 	}
-	res, err := s.execAction(ctx, exrt, exrt.M.Action(a.ID), args, idInExporter)
+	res, err := s.execAction(ctx, exrt, exrt.M.Action(a.ID), args, idInExporter, s.actionEvent(exrt, rt, exrt.M.Action(a.ID), id))
 	if err != nil {
 		return nil, err
 	}
 	res.Ms = float64(time.Since(start).Microseconds()) / 1000
-	s.emitAction(ctx, exrt, rt, exrt.M.Action(a.ID), res, id)
 	return res, nil
 }
 
-func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Action, args map[string]any, id *Identity) (*Result, error) {
+func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Action, args map[string]any, id *Identity, emit emitFn) (*Result, error) {
 	argMap := map[string]*manifest.Arg{}
 	for _, ar := range a.Args {
 		argMap[ar.Name] = ar
@@ -455,7 +474,11 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 		}
 	}
 	if a.Kind == "call_webhook" {
-		return s.callWebhook(ctx, rt, a, args, id)
+		res, err := s.callWebhook(ctx, rt, a, args, id)
+		if err == nil {
+			emit(ctx, nil, res)
+		}
+		return res, err
 	}
 	t := rt.M.Table(a.Table)
 	if t == nil {
@@ -576,9 +599,14 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 	if res.RowCount == 0 && a.Kind != "insert_data" {
 		return nil, errf(404, "no matching row, or row-level security does not allow this change")
 	}
+	afterCommit, err := emit(ctx, tx, res)
+	if err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, mapPgErr(err)
 	}
+	afterCommit()
 	s.Audit(ctx, rt.WorkspaceID, id.UserID, id.Email, "action.run", rt.Slug+"."+a.ID, map[string]any{"rows": res.RowCount})
 	return res, nil
 }

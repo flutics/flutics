@@ -103,7 +103,7 @@ func (s *Server) oauthConfig(p *oidc.Provider, cfg *core.IdPConfig) *oauth2.Conf
 }
 
 func (s *Server) ssoLogin(w http.ResponseWriter, r *http.Request) {
-	if !s.Svc.Limiter.Allow("sso:"+clientIP(r), 30, time.Minute) {
+	if !s.Svc.Limiter.AllowStrict(r.Context(), "sso:"+s.clientIP(r), 30, time.Minute) {
 		http.Error(w, "too many requests", 429)
 		return
 	}
@@ -220,7 +220,7 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		dest = "/w/" + ws.Slug
 		s.Svc.Audit(ctx, ws.ID, u.ID, "", "auth.sso", email, nil)
 	}
-	rawSess, _, err := s.Svc.CreateSession(ctx, u.ID, clientIP(r), r.UserAgent())
+	rawSess, _, err := s.Svc.CreateSession(ctx, u.ID, s.clientIP(r), r.UserAgent())
 	if err != nil {
 		s.ssoFail(w, r, "Could not create a session")
 		return

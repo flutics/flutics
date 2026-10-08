@@ -418,14 +418,18 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	if err := syncExporterPrivileges(ctx, tx, appID); err != nil {
 		return nil, err
 	}
+	afterCommit, err := s.emitTx(ctx, tx, in.WorkspaceID, appID, m.Slug, "app.published", s.actorFor(ctx, in.ActorID), map[string]any{"app": m.Slug, "name": m.Name, "version": version,
+		"trigger": orDefault(in.Trigger, "api"), "created": !exists, "git_sha": in.GitSHA})
+	if err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
+	afterCommit()
 	res.Applied = true
 	res.Created = !exists
 	s.Audit(ctx, in.WorkspaceID, in.ActorID, "", "app.publish", m.Slug, map[string]any{"version": version, "trigger": in.Trigger, "destructive": plan.Destructive, "forced": in.Force})
-	s.Emit(ctx, in.WorkspaceID, appID, m.Slug, "app.published", in.ActorID, map[string]any{"app": m.Slug, "name": m.Name, "version": version,
-		"trigger": orDefault(in.Trigger, "api"), "created": !exists, "git_sha": in.GitSHA})
 	app, err := s.appBySlug(ctx, m.Slug)
 	if err != nil {
 		return nil, err

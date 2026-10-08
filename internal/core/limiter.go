@@ -1,48 +1,48 @@
 package core
 
 import (
-	"sync"
+	"context"
+	"log/slog"
 	"time"
 
-	"golang.org/x/time/rate"
+	"github.com/flutics/meadow/internal/ratelimit"
 )
 
-// Limiter is an in-memory keyed token-bucket limiter (Redis in production).
+// Limiter applies keyed rate limits on a shared backend (Postgres or Redis;
+// in-memory only for single-instance development).
 type Limiter struct {
-	mu       sync.Mutex
-	buckets  map[string]*entry
-	last     time.Time
+	Backend  ratelimit.Backend
 	Disabled bool
+	Log      *slog.Logger
 }
 
-type entry struct {
-	l    *rate.Limiter
-	seen time.Time
+// NewLimiter returns an in-memory limiter; the server swaps in a shared backend.
+func NewLimiter() *Limiter { return &Limiter{Backend: ratelimit.NewMemory(), Log: slog.Default()} }
+
+// Kind names the backend (memory | postgres | redis).
+func (l *Limiter) Kind() string { return l.Backend.Kind() }
+
+// Allow consumes one event for key with n events per period. If the backend
+// is unreachable the request is allowed and the error logged (app limits).
+func (l *Limiter) Allow(ctx context.Context, key string, n int, per time.Duration) bool {
+	return l.allow(ctx, key, n, per, true)
 }
 
-func NewLimiter() *Limiter { return &Limiter{buckets: map[string]*entry{}, last: time.Now()} }
+// AllowStrict is Allow that refuses when the backend is unreachable (sign-in).
+func (l *Limiter) AllowStrict(ctx context.Context, key string, n int, per time.Duration) bool {
+	return l.allow(ctx, key, n, per, false)
+}
 
-// Allow consumes one token for key with n events per period.
-func (l *Limiter) Allow(key string, n int, per time.Duration) bool {
+func (l *Limiter) allow(ctx context.Context, key string, n int, per time.Duration, failOpen bool) bool {
 	if l.Disabled || n <= 0 {
 		return true
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	now := time.Now()
-	if now.Sub(l.last) > time.Minute {
-		for k, e := range l.buckets {
-			if now.Sub(e.seen) > 10*time.Minute {
-				delete(l.buckets, k)
-			}
-		}
-		l.last = now
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second)
+	defer cancel()
+	ok, err := l.Backend.Allow(ctx, key, n, per)
+	if err != nil {
+		l.Log.Error("rate limit backend unavailable", "backend", l.Backend.Kind(), "fail_open", failOpen, "err", err)
+		return failOpen
 	}
-	e := l.buckets[key]
-	if e == nil {
-		e = &entry{l: rate.NewLimiter(rate.Limit(float64(n)/per.Seconds()), n)}
-		l.buckets[key] = e
-	}
-	e.seen = now
-	return e.l.Allow()
+	return ok
 }

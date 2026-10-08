@@ -1,43 +1,58 @@
 // Command meadow-server runs the Meadow platform: migrations, built-in roles,
 // optional seed data, the shell/API origin and the sandboxed content origin.
+// Any number of instances can share one Postgres database (and optionally
+// Redis); see README "Scaling".
 package main
 
 import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
+	"github.com/flutics/meadow/internal/cluster"
 	"github.com/flutics/meadow/internal/config"
 	"github.com/flutics/meadow/internal/core"
 	"github.com/flutics/meadow/internal/db"
 	"github.com/flutics/meadow/internal/events"
+	"github.com/flutics/meadow/internal/ratelimit"
 	"github.com/flutics/meadow/internal/rbac"
 	"github.com/flutics/meadow/internal/seed"
 	"github.com/flutics/meadow/internal/server"
 	"github.com/flutics/meadow/internal/storage"
+	"github.com/flutics/meadow/internal/telemetry"
+	"github.com/flutics/meadow/internal/version"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
 	migrateOnly := flag.Bool("migrate", false, "apply migrations (and seed if enabled) then exit")
+	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
-	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	if err := run(*migrateOnly, log); err != nil {
+	if *showVersion {
+		fmt.Println(version.Version)
+		return
+	}
+	cfg := config.Load()
+	level := slog.LevelInfo
+	level.UnmarshalText([]byte(cfg.LogLevel))
+	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
+	if err := run(cfg, *migrateOnly, log); err != nil {
 		log.Error("fatal", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(migrateOnly bool, log *slog.Logger) error {
-	cfg := config.Load()
+func run(cfg config.Config, migrateOnly bool, log *slog.Logger) error {
 	if cfg.Secret == config.DevSecret || len(cfg.Secret) < 32 {
 		if !strings.HasPrefix(cfg.PublicURL, "http://localhost") && !strings.HasPrefix(cfg.PublicURL, "http://127.0.0.1") {
 			return errors.New("MEADOW_SECRET must be set to a random value of at least 32 characters outside local development")
@@ -47,20 +62,21 @@ func run(migrateOnly bool, log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	p, err := openWithRetry(ctx, cfg.DatabaseURL, log)
+	p, err := openWithRetry(ctx, cfg, log)
 	if err != nil {
 		return err
 	}
 	defer p.Close()
+	// Instances that start together take turns on advisory locks: the first
+	// applies migrations and bootstrap data, the others find nothing to do.
 	if err := db.Migrate(ctx, p); err != nil {
-		return err
-	}
-	if err := rbac.EnsureBuiltins(ctx, p); err != nil {
 		return err
 	}
 	// Storage: Settings > Storage (stored, secrets sealed) overrides the environment.
 	store := storage.NewDynamic(&storage.Local{Dir: filepath.Join(cfg.DataDir, "bundles")})
 	svc := core.New(p, store, cfg)
+	svc.Limiter.Log = log
+	svc.Limiter.Disabled = cfg.DisableRateLimit
 	if sc, src, err := svc.StorageConfig(ctx); err != nil {
 		log.Error("storage settings unreadable; using local storage", "err", err)
 	} else if backend, err := storage.Open(sc); err != nil {
@@ -69,24 +85,88 @@ func run(migrateOnly bool, log *slog.Logger) error {
 		store.Swap(backend)
 		log.Info("storage", "backend", backend.Describe(), "source", src)
 	}
-	// Event log: in-process queue, persisted to meadow.events.
-	q := events.NewInProcess()
-	q.Log = log
+
+	node := cluster.New(p, cfg.InstanceID, version.Version, log)
+	limiter, closeLimiter, err := openLimiter(cfg, p)
+	if err != nil {
+		return err
+	}
+	defer closeLimiter()
+	svc.Limiter.Backend = limiter
+
+	// Events: transactional outbox in Postgres (default) or in-process.
+	var q events.Queue
+	var outbox *events.Outbox
+	if cfg.Events == "inprocess" {
+		ip := events.NewInProcess()
+		ip.Log = log
+		q = ip
+	} else {
+		outbox = events.NewOutbox(p, node.ID)
+		outbox.Log = log
+		q = outbox
+	}
 	bus := svc.InitEvents(q)
 	bus.Log = log
-	bus.Start(ctx)
-	defer bus.Stop()
-	if cfg.Seed {
-		if err := seed.Run(ctx, svc, cfg.ExamplesDir, cfg.SeedPassword); err != nil {
+	if err := db.WithLock(ctx, p, db.LockBootstrap, func(*pgxpool.Conn) error {
+		if err := rbac.EnsureBuiltins(ctx, p); err != nil {
 			return err
 		}
+		if cfg.Seed {
+			return seed.Run(ctx, svc, cfg.ExamplesDir, cfg.SeedPassword)
+		}
+		return nil
+	}); err != nil {
+		return err
 	}
 	if migrateOnly {
 		return nil
 	}
+	log.Info("cluster", "instance", node.ID, "version", version.Version, "rate_limit", limiter.Kind(), "events", q.Kind(), "db_max_conns", p.Config().MaxConns)
+
+	// Background work stops on bg cancel, after HTTP has drained.
+	bg, cancelBG := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancelBG()
+	var wg sync.WaitGroup
+	goBG := func(f func()) { wg.Add(1); go func() { defer wg.Done(); f() }() }
+	bus.Start(bg)
+	goBG(func() { node.RunHeartbeat(bg) })
+	goBG(func() { svc.RunUsageFlusher(bg) })
+	handlers := map[string]func(string){
+		cluster.ChanSettings: func(key string) { svc.OnSettingsChanged(bg, key, log) },
+	}
+	if outbox != nil {
+		handlers[cluster.ChanOutbox] = func(string) { outbox.Wake() }
+	}
+	goBG(func() { node.Listen(bg, p, handlers) })
+	goBG(func() { svc.PollSettings(bg, 30*time.Second, log) })
+
+	tel := telemetry.New(svc, node.ID, log)
+	jobs := []cluster.Job{{Name: "cleanup", Every: 10 * time.Minute, Delay: time.Minute, Run: svc.Cleanup}}
+	if cfg.Telemetry {
+		jobs = append(jobs, tel.Job())
+	}
+	sched := &cluster.Scheduler{Node: node, Jobs: jobs}
+	sched.Start(bg)
+	tel.Notice(ctx)
+	if n, _ := cluster.Active(ctx, p, 0); n > 1 {
+		if sc, _, err := svc.StorageConfig(ctx); err == nil && sc.Kind != storage.KindS3 {
+			log.Warn("several instances share this database but bundle storage is local; use S3-compatible storage (or a shared volume) so every instance can serve every bundle", "instances", n)
+		}
+	}
+
 	srv := server.New(svc)
-	api := &http.Server{Addr: cfg.Addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
-	content := &http.Server{Addr: cfg.ContentAddr, Handler: srv.ContentHandler(), ReadHeaderTimeout: 10 * time.Second}
+	srv.Tel, srv.Node = tel, node.ID
+	if pg, ok := limiter.(ratelimit.Pinger); ok && limiter.Kind() == "redis" {
+		srv.Ready = func(ctx context.Context) error {
+			if err := pg.Ping(ctx); err != nil {
+				return errors.New("redis unavailable")
+			}
+			return nil
+		}
+	}
+	api := &http.Server{Addr: cfg.Addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 120 * time.Second}
+	content := &http.Server{Addr: cfg.ContentAddr, Handler: srv.ContentHandler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 120 * time.Second}
 	errc := make(chan error, 2)
 	go func() { errc <- api.ListenAndServe() }()
 	go func() { errc <- content.ListenAndServe() }()
@@ -95,25 +175,63 @@ func run(migrateOnly bool, log *slog.Logger) error {
 	case <-ctx.Done():
 	case err := <-errc:
 		if !errors.Is(err, http.ErrServerClosed) {
+			cancelBG()
 			return err
 		}
 	}
-	sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+
+	// Graceful shutdown: fail readiness, give the load balancer time to stop
+	// routing here, finish in-flight requests, then stop background work.
+	log.Info("shutting down", "drain_delay", cfg.DrainDelay, "timeout", cfg.ShutdownTimeout)
+	srv.Draining.Store(true)
+	time.Sleep(cfg.DrainDelay)
+	sctx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 	defer cancel()
 	api.Shutdown(sctx)
 	content.Shutdown(sctx)
+	cancelBG()
+	sched.Wait()
+	bus.Stop()
+	wg.Wait()
+	log.Info("stopped")
 	return nil
 }
 
-func openWithRetry(ctx context.Context, url string, log *slog.Logger) (*pgxpool.Pool, error) {
+// openLimiter picks the shared rate-limit backend: Redis when REDIS_URL is
+// set, else Postgres. "memory" is for a single development instance.
+func openLimiter(cfg config.Config, p *pgxpool.Pool) (ratelimit.Backend, func(), error) {
+	kind := cfg.RateLimitBackend
+	if kind == "" || kind == "auto" {
+		kind = "postgres"
+		if cfg.RedisURL != "" {
+			kind = "redis"
+		}
+	}
+	switch kind {
+	case "memory":
+		return ratelimit.NewMemory(), func() {}, nil
+	case "postgres":
+		return ratelimit.NewPostgres(p), func() {}, nil
+	case "redis":
+		if cfg.RedisURL == "" {
+			return nil, nil, errors.New("MEADOW_RATE_LIMIT_BACKEND=redis needs REDIS_URL")
+		}
+		r, err := ratelimit.NewRedis(cfg.RedisURL)
+		if err != nil {
+			return nil, nil, fmt.Errorf("REDIS_URL: %w", err)
+		}
+		return r, func() { r.Close() }, nil
+	}
+	return nil, nil, fmt.Errorf("unknown MEADOW_RATE_LIMIT_BACKEND %q (auto, memory, postgres, redis)", kind)
+}
+
+func openWithRetry(ctx context.Context, cfg config.Config, log *slog.Logger) (*pgxpool.Pool, error) {
+	opts := db.Options{MaxConns: cfg.DBMaxConns, MinConns: cfg.DBMinConns, IAMAuth: cfg.DBIAMAuth, Region: cfg.DBRegion}
 	var last error
 	for i := 0; i < 30; i++ {
-		p, err := db.Open(ctx, url)
+		p, err := db.OpenWith(ctx, cfg.DatabaseURL, opts)
 		if err == nil {
-			if err = p.Ping(ctx); err == nil {
-				return p, nil
-			}
-			p.Close()
+			return p, nil
 		}
 		last = err
 		log.Info("waiting for database", "err", err)
