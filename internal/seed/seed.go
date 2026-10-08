@@ -123,6 +123,8 @@ func Run(ctx context.Context, s *core.Service, examplesDir, password string) err
 		return err
 	}
 	s.PutTabs(ctx, ids["admin"], sales.ID, []string{"sales-crm", "revenue-report", "ops-tickets"})
+	s.PutSidebar(ctx, ids["admin"], sales.ID, []core.SidebarItem{{Type: "page", Ref: "home"}, {Type: "page", Ref: "catalog"}, {Type: "page", Ref: "connections"},
+		{Type: "app", Ref: "sales-crm"}, {Type: "app", Ref: "revenue-report"}})
 	return nil
 }
 

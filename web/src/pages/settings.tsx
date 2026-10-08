@@ -1,0 +1,424 @@
+import { useCallback, useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { Input, Modal, Select } from 'antd';
+import { del, get, patch, post, put } from '../api';
+import { I } from '../icons';
+import { useShell } from '../shell';
+import { Cli, PageH, Switch, ago, copy, fmtDate, useToast } from '../util';
+
+function Profile() {
+  const { me, reloadMe } = useShell();
+  const toast = useToast();
+  const [name, setName] = useState(me.user.name);
+  const [defWs, setDefWs] = useState<string | undefined>(me.prefs.default_workspace);
+  const [pw, setPw] = useState({ current: '', next: '' });
+  const role = me.workspaces.find((w) => w.permissions?.includes('workspaces:delete')) ? 'Owner' : '';
+  const saveName = async () => {
+    if (name.trim() === me.user.name) return;
+    try {
+      await patch('/me', { name });
+      await reloadMe();
+      toast('Profile updated');
+    } catch (e: any) {
+      toast(e.message, 'error');
+    }
+  };
+  const changePw = async () => {
+    try {
+      await post('/me/password', { current: pw.current, new: pw.next });
+      setPw({ current: '', next: '' });
+      toast('Password changed');
+    } catch (e: any) {
+      toast(e.message, 'error');
+    }
+  };
+  return (
+    <div className="panel" style={{ maxWidth: 620 }}>
+      <div style={{ display: 'flex', gap: 14, alignItems: 'center', marginBottom: 16 }}>
+        <span className="av" style={{ width: 48, height: 48, fontSize: 16 }}>
+          {me.user.name.split(' ').map((x: string) => x[0]).join('').slice(0, 2).toUpperCase()}
+        </span>
+        <div>
+          <b>{me.user.name}</b>
+          <div style={{ color: 'var(--tx3)', fontSize: 12 }}>
+            {me.user.email}
+            {role ? ` · ${role}` : ''}
+          </div>
+        </div>
+      </div>
+      <div className="srow">
+        <div className="l">
+          <b>Display name</b>
+          <span>Shown to other members</span>
+        </div>
+        <input className="inp" style={{ width: 240 }} value={name} onChange={(e) => setName(e.target.value)} onBlur={saveName} onKeyDown={(e) => e.key === 'Enter' && saveName()} />
+      </div>
+      <div className="srow">
+        <div className="l">
+          <b>Email</b>
+          <span>{me.user.source === 'local' ? 'Contact an admin to change it' : 'Managed by your identity provider'}</span>
+        </div>
+        <input className="inp" style={{ width: 240, opacity: 0.6 }} value={me.user.email} disabled />
+      </div>
+      <div className="srow">
+        <div className="l">
+          <b>Default workspace</b>
+          <span>Opened after sign-in</span>
+        </div>
+        <Select
+          style={{ width: 240 }}
+          value={defWs || me.workspaces[0]?.id}
+          options={me.workspaces.map((w) => ({ value: w.id, label: w.name }))}
+          onChange={async (v) => {
+            setDefWs(v);
+            await put('/me/prefs', { theme: me.prefs.theme, default_workspace: v });
+            toast('Default workspace saved');
+          }}
+        />
+      </div>
+      {me.user.source === 'local' && (
+        <div className="srow" style={{ alignItems: 'flex-start' }}>
+          <div className="l">
+            <b>Password</b>
+            <span>At least 10 characters</span>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: 240 }}>
+            <Input.Password placeholder="Current password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} autoComplete="current-password" />
+            <Input.Password placeholder="New password" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} autoComplete="new-password" />
+            <button className="btn" disabled={!pw.current || pw.next.length < 10} onClick={changePw} style={{ alignSelf: 'flex-end' }}>
+              Change password
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Appearance() {
+  const { themePref, setThemePref } = useShell();
+  return (
+    <div className="panel" style={{ maxWidth: 620 }}>
+      <h3>Theme</h3>
+      <p className="ds">Applies to the shell and every app.</p>
+      <div className="themes">
+        {[
+          ['light', 'Light', ''],
+          ['dark', 'Dark', 'dk'],
+          ['system', 'System', 'sys'],
+        ].map(([v, l, c]) => (
+          <button key={v} className={`th ${c}${themePref === v ? ' on' : ''}`} onClick={() => setThemePref(v)}>
+            <div className="pv">
+              <i />
+              <i />
+            </div>
+            <div className="lb">{l}</div>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const SCOPES = ['apps:read', 'apps:create', 'apps:update', 'apps:delete', 'apps:execute', 'workspaces:read', 'users:read', 'groups:read'];
+
+function Tokens() {
+  const { ws, me } = useShell();
+  const toast = useToast();
+  const [tokens, setTokens] = useState<any[]>([]);
+  const [created, setCreated] = useState<string | null>(null);
+  const [form, setForm] = useState<{ name: string; workspace: string; scopes: string[]; days: number } | null>(null);
+  const load = useCallback(async () => setTokens(await get('/me/tokens')), []);
+  useEffect(() => {
+    load();
+  }, [load]);
+  const create = async () => {
+    try {
+      const r = await post('/me/tokens', { ...form, workspace: form!.workspace || '' });
+      setCreated(r.token);
+      setForm(null);
+      load();
+    } catch (e: any) {
+      toast(e.message, 'error');
+    }
+  };
+  const revoke = async (id: string) => {
+    await del('/me/tokens/' + id);
+    setCreated(null);
+    toast('Token revoked');
+    load();
+  };
+  return (
+    <>
+      {created && (
+        <div className="panel" style={{ marginBottom: 12, borderColor: 'var(--acbd)', background: 'var(--acs)' }}>
+          <h3>Token created</h3>
+          <p className="ds" style={{ marginBottom: 8 }}>
+            Copy it now. It will not be shown again.
+          </p>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input className="inp mono" readOnly value={created} />
+            <button className="btn" onClick={() => copy(created).then(() => toast('Copied to clipboard'))}>
+              <I n="copy" />
+              Copy
+            </button>
+          </div>
+        </div>
+      )}
+      <div className="pg-h" style={{ marginBottom: 10 }}>
+        <div>
+          <p style={{ margin: 0 }}>Personal tokens for the CLI, CI and MCP clients.</p>
+        </div>
+        <button className="btn p" onClick={() => setForm({ name: '', workspace: ws.slug, scopes: ['apps:read', 'apps:create', 'apps:update'], days: 90 })}>
+          <I n="key" />
+          Create token
+        </button>
+      </div>
+      <table className="tbl">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Scopes</th>
+            <th>Workspace</th>
+            <th>Created</th>
+            <th>Last used</th>
+            <th>Expires</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {tokens.map((t) => (
+            <tr key={t.id}>
+              <td>
+                <b style={{ fontWeight: 550 }}>{t.name}</b>
+                <div className="sub mono">{t.prefix}…</div>
+              </td>
+              <td className="mono" style={{ whiteSpace: 'normal', maxWidth: 260 }}>
+                {t.scopes.join(', ')}
+              </td>
+              <td className="sub">{t.workspace || 'All'}</td>
+              <td className="sub">{fmtDate(t.created_at)}</td>
+              <td className="sub">{t.last_used_at ? ago(t.last_used_at) : 'Never'}</td>
+              <td className="sub">{t.expires_at ? fmtDate(t.expires_at) : 'Never'}</td>
+              <td style={{ textAlign: 'right' }}>
+                <button className="btn sm gh" style={{ color: 'var(--red)' }} onClick={() => revoke(t.id)}>
+                  Revoke
+                </button>
+              </td>
+            </tr>
+          ))}
+          {tokens.length === 0 && (
+            <tr className="empty-row">
+              <td colSpan={7}>No tokens</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+      <Modal title="Create token" open={!!form} onCancel={() => setForm(null)} onOk={create} okText="Create" okButtonProps={{ disabled: !form?.name.trim() || !form?.scopes.length }} destroyOnClose>
+        {form && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="fld">
+              <label>Name</label>
+              <Input autoFocus placeholder="e.g. CI publish" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            </div>
+            <div className="fld">
+              <label>Workspace</label>
+              <Select style={{ width: '100%' }} value={form.workspace} onChange={(v) => setForm({ ...form, workspace: v })} options={[{ value: '', label: 'All my workspaces' }, ...me.workspaces.map((w) => ({ value: w.slug, label: w.name }))]} />
+            </div>
+            <div className="fld">
+              <label>Scopes</label>
+              <Select mode="multiple" style={{ width: '100%' }} value={form.scopes} onChange={(v) => setForm({ ...form, scopes: v })} options={SCOPES.map((s) => ({ value: s, label: s }))} />
+            </div>
+            <div className="fld">
+              <label>Expires</label>
+              <Select style={{ width: '100%' }} value={form.days} onChange={(v) => setForm({ ...form, days: v })} options={[30, 90, 180, 365].map((d) => ({ value: d, label: `${d} days` }))} />
+            </div>
+          </div>
+        )}
+      </Modal>
+    </>
+  );
+}
+
+function SSO() {
+  const { ws } = useShell();
+  const toast = useToast();
+  const [cfg, setCfg] = useState<any>(null);
+  const [oidc, setOidc] = useState<any>(null);
+  const [scimToken, setScimToken] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    const c = await get(`/workspaces/${ws.slug}/sso`);
+    setCfg(c);
+    setOidc({ ...c.oidc, client_secret: '' });
+  }, [ws.slug]);
+  useEffect(() => {
+    load();
+  }, [load]);
+  if (!cfg || !oidc) return null;
+  const save = async (next = oidc) => {
+    try {
+      const c = await put(`/workspaces/${ws.slug}/sso`, next);
+      setCfg(c);
+      setOidc({ ...c.oidc, client_secret: '' });
+      toast('Single sign-on saved');
+    } catch (e: any) {
+      toast(e.message, 'error');
+    }
+  };
+  const newScim = async () => {
+    const r = await post(`/workspaces/${ws.slug}/scim-tokens`);
+    setScimToken(r.token);
+    load();
+  };
+  const revokeScim = async (id: string) => {
+    await del(`/workspaces/${ws.slug}/scim-tokens/${id}`);
+    toast('SCIM token revoked');
+    load();
+  };
+  const active = cfg.oidc.enabled && cfg.oidc.issuer;
+  return (
+    <div className="split">
+      <div className="panel">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <h3>Single sign-on</h3>
+          <span className={'tg' + (active ? ' g' : '')}>{active ? 'Active' : 'Off'}</span>
+        </div>
+        <p className="ds">OpenID Connect{cfg.oidc.global ? ' · inherited from server configuration' : ''}</p>
+        <div className="fld" style={{ marginBottom: 10 }}>
+          <label>Issuer URL</label>
+          <Input placeholder="https://login.microsoftonline.com/<tenant>/v2.0" value={oidc.issuer} onChange={(e) => setOidc({ ...oidc, issuer: e.target.value })} />
+        </div>
+        <div className="fld" style={{ marginBottom: 10 }}>
+          <label>Client ID</label>
+          <Input value={oidc.client_id} onChange={(e) => setOidc({ ...oidc, client_id: e.target.value })} />
+        </div>
+        <div className="fld" style={{ marginBottom: 10 }}>
+          <label>Client secret</label>
+          <Input.Password placeholder={cfg.oidc.has_secret ? '•••••••• (stored encrypted)' : ''} value={oidc.client_secret} onChange={(e) => setOidc({ ...oidc, client_secret: e.target.value })} autoComplete="new-password" />
+        </div>
+        <dl className="kv" style={{ margin: '12px 0' }}>
+          <dt>Redirect URI</dt>
+          <dd className="mono">{cfg.redirect_uri}</dd>
+          <dt>Sign-in URL</dt>
+          <dd className="mono">{cfg.login_url}</dd>
+        </dl>
+        <div className="srow">
+          <div className="l">
+            <b>Enabled</b>
+            <span>Show single sign-on on the sign-in page</span>
+          </div>
+          <Switch on={oidc.enabled} onChange={(v) => setOidc({ ...oidc, enabled: v })} />
+        </div>
+        <div className="srow">
+          <div className="l">
+            <b>Just-in-time provisioning</b>
+            <span>Create members on first sign-in</span>
+          </div>
+          <Switch on={oidc.jit} onChange={(v) => setOidc({ ...oidc, jit: v })} />
+        </div>
+        <div className="srow">
+          <div className="l">
+            <b>Require SSO</b>
+            <span>Password sign-in disabled for members</span>
+          </div>
+          <Switch on={oidc.require_sso} onChange={(v) => setOidc({ ...oidc, require_sso: v })} />
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
+          <button className="btn p" onClick={() => save()}>
+            Save
+          </button>
+        </div>
+      </div>
+      <div className="panel">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <h3>SCIM provisioning</h3>
+          <span className={'tg' + (cfg.scim_tokens.length ? ' g' : '')}>{cfg.scim_tokens.length ? 'Configured' : 'Off'}</span>
+        </div>
+        <p className="ds">Users and groups from your directory (SCIM 2.0)</p>
+        <dl className="kv" style={{ marginBottom: 12 }}>
+          <dt>Endpoint</dt>
+          <dd className="mono">{cfg.scim_base_url}</dd>
+          <dt>Groups</dt>
+          <dd>Synced as Meadow groups; bind roles on the Groups page</dd>
+          <dt>Deprovisioning</dt>
+          <dd>Suspend user, revoke sessions and tokens</dd>
+        </dl>
+        {scimToken && (
+          <div style={{ marginBottom: 12 }}>
+            <div className="mini" style={{ marginBottom: 4 }}>
+              Copy this token now. It will not be shown again.
+            </div>
+            <Cli text={scimToken} />
+          </div>
+        )}
+        <table className="tbl" style={{ marginBottom: 12 }}>
+          <thead>
+            <tr>
+              <th>Token</th>
+              <th>Created</th>
+              <th>Last used</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {cfg.scim_tokens.map((t: any) => (
+              <tr key={t.id}>
+                <td className="mono">{t.prefix}…</td>
+                <td className="sub">{fmtDate(t.created_at)}</td>
+                <td className="sub">{t.last_used_at ? ago(t.last_used_at) : 'Never'}</td>
+                <td style={{ textAlign: 'right' }}>
+                  <button className="btn sm gh" style={{ color: 'var(--red)' }} onClick={() => revokeScim(t.id)}>
+                    Revoke
+                  </button>
+                </td>
+              </tr>
+            ))}
+            {cfg.scim_tokens.length === 0 && (
+              <tr className="empty-row">
+                <td colSpan={4}>No tokens</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+        <button className="btn sm" onClick={newScim}>
+          <I n="key" />
+          {cfg.scim_tokens.length ? 'Rotate token' : 'Generate token'}
+        </button>
+        <div style={{ marginTop: 14, fontSize: 12, color: 'var(--tx3)' }}>Works with Microsoft Entra ID, Okta, Google Workspace and any SCIM 2.0 directory</div>
+      </div>
+    </div>
+  );
+}
+
+export function Settings() {
+  const { tab = 'profile' } = useParams();
+  const { can, path } = useShell();
+  const nav = useNavigate();
+  const tabs: [string, string][] = [
+    ['profile', 'Profile'],
+    ['appearance', 'Appearance'],
+    ['tokens', 'API tokens'],
+  ];
+  if (can('workspaces:update')) tabs.push(['sso', 'SSO & SCIM']);
+  return (
+    <div className="pg">
+      <PageH title="Settings" />
+      <div className="stabs">
+        {tabs.map(([k, l]) => (
+          <button key={k} className={tab === k ? 'on' : ''} onClick={() => nav(path('settings/' + k))}>
+            {l}
+            {k === 'sso' && (
+              <span className="tg" style={{ marginLeft: 4 }}>
+                Admin
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+      {tab === 'profile' && <Profile />}
+      {tab === 'appearance' && <Appearance />}
+      {tab === 'tokens' && <Tokens />}
+      {tab === 'sso' && can('workspaces:update') && <SSO />}
+    </div>
+  );
+}

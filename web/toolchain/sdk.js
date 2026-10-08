@@ -1,0 +1,191 @@
+// @meadow/sdk: the only way an app talks to Meadow. Runs inside the sandboxed
+// iframe on the content origin; gets a short-lived per-app token from the shell
+// over postMessage and calls the declared queries/actions with it.
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+
+const cfgEl = typeof document !== 'undefined' ? document.getElementById('meadow-config') : null;
+const cfg = cfgEl ? JSON.parse(cfgEl.textContent) : { api: '', shell: '*', app: 'dev' };
+
+const state = { token: null, exp: 0, user: null, theme: 'light', workspace: null, ready: false };
+const subs = new Set();
+const waiting = [];
+let readyResolve;
+const readyPromise = new Promise((r) => (readyResolve = r));
+
+function emit() {
+  for (const fn of subs) fn();
+}
+function subscribe(fn) {
+  subs.add(fn);
+  return () => subs.delete(fn);
+}
+function post(msg) {
+  if (window.parent && window.parent !== window) window.parent.postMessage(msg, cfg.shell);
+}
+
+function applyToken(m) {
+  state.token = m.token;
+  state.exp = Date.parse(m.expires_at) || Date.now() + 4 * 60 * 1000;
+  while (waiting.length) waiting.shift()();
+}
+
+window.addEventListener('message', (ev) => {
+  if (ev.source !== window.parent || ev.origin !== cfg.shell) return;
+  const m = ev.data;
+  if (!m || typeof m.type !== 'string') return;
+  switch (m.type) {
+    case 'meadow:init':
+      state.user = m.user || null;
+      state.workspace = m.workspace || null;
+      state.theme = m.theme === 'dark' ? 'dark' : 'light';
+      applyToken(m);
+      state.ready = true;
+      readyResolve();
+      emit();
+      break;
+    case 'meadow:token':
+      applyToken(m);
+      break;
+    case 'meadow:theme':
+      state.theme = m.theme === 'dark' ? 'dark' : 'light';
+      emit();
+      break;
+  }
+});
+
+post({ type: 'meadow:ready', app: cfg.app, version: cfg.version });
+
+// Keep the shell's command palette reachable while focus is inside the app.
+window.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    post({ type: 'meadow:palette' });
+  }
+});
+
+async function token() {
+  await readyPromise;
+  if (state.token && Date.now() < state.exp - 30000) return state.token;
+  const p = new Promise((r) => waiting.push(r));
+  post({ type: 'meadow:token-request' });
+  await p;
+  return state.token;
+}
+
+export class MeadowError extends Error {
+  constructor(message, status, detail) {
+    super(message);
+    this.name = 'MeadowError';
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+async function call(kind, id, args) {
+  const t = await token();
+  const started = performance.now();
+  let res, body;
+  try {
+    res = await fetch(`${cfg.api}/${kind}/${encodeURIComponent(id)}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ args: args || {} }),
+      credentials: 'omit',
+    });
+    body = await res.json().catch(() => ({}));
+  } catch (e) {
+    post({ type: 'meadow:call', kind, id, status: 0, ms: Math.round(performance.now() - started) });
+    throw new MeadowError('Network error', 0);
+  }
+  post({ type: 'meadow:call', kind, id, status: res.status, ms: Math.round(performance.now() - started), rows: body.row_count });
+  if (!res.ok) throw new MeadowError(body.error || `Request failed (${res.status})`, res.status, body.detail);
+  return body;
+}
+
+/** Run a declared query. Resolves to { rows, columns, row_count, ms }. */
+export function query(id, args) {
+  return call('queries', id, args);
+}
+
+/** Run a declared action (insert_data, merge_data, call_webhook or an imported action like "sales-crm.create_deal"). */
+export function action(id, args) {
+  return call('actions', id, args);
+}
+
+/** Show a toast in the Meadow shell. */
+export function toast(text, kind = 'success') {
+  post({ type: 'meadow:toast', text: String(text), kind });
+}
+
+export function ready() {
+  return readyPromise;
+}
+
+export function getUser() {
+  return state.user;
+}
+
+export function getTheme() {
+  return state.theme;
+}
+
+export function useTheme() {
+  return useSyncExternalStore(subscribe, () => state.theme);
+}
+
+export function useUser() {
+  return useSyncExternalStore(subscribe, () => state.user);
+}
+
+/**
+ * useQuery(id, args?, { enabled? }) → { rows, data, loading, error, refetch }
+ * Re-runs whenever the JSON of args changes.
+ */
+export function useQuery(id, args, opts = {}) {
+  const key = JSON.stringify(args || {});
+  const enabled = opts.enabled !== false;
+  const [st, setSt] = useState({ data: null, loading: enabled, error: null });
+  const seq = useRef(0);
+  const run = useCallback(async () => {
+    const n = ++seq.current;
+    setSt((s) => ({ ...s, loading: true, error: null }));
+    try {
+      const data = await query(id, JSON.parse(key));
+      if (n === seq.current) setSt({ data, loading: false, error: null });
+      return data;
+    } catch (error) {
+      if (n === seq.current) setSt((s) => ({ ...s, loading: false, error }));
+      return null;
+    }
+  }, [id, key]);
+  useEffect(() => {
+    if (enabled) run();
+  }, [run, enabled]);
+  return { data: st.data, rows: st.data ? st.data.rows : [], loading: st.loading, error: st.error, refetch: run };
+}
+
+/** useAction(id) → { run(args), loading, error } */
+export function useAction(id) {
+  const [st, setSt] = useState({ loading: false, error: null });
+  const run = useCallback(
+    async (args) => {
+      setSt({ loading: true, error: null });
+      try {
+        const r = await action(id, args);
+        setSt({ loading: false, error: null });
+        return r;
+      } catch (error) {
+        setSt({ loading: false, error });
+        throw error;
+      }
+    },
+    [id],
+  );
+  return { run, loading: st.loading, error: st.error };
+}
+
+export const config = cfg;
+
+const meadow = { query, action, toast, ready, getUser, getTheme, onTheme: (fn) => subscribe(() => fn(state.theme)) };
+if (typeof window !== 'undefined') window.meadow = meadow;
+export default meadow;

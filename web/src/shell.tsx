@@ -1,0 +1,657 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Dropdown, Input, Modal } from 'antd';
+import { del, get, post, put, setCSRF } from './api';
+import { I } from './icons';
+import { AppIcon, ToastHost, isMac, useToast } from './util';
+import { AppView } from './appview';
+import { Palette } from './palette';
+
+export type Workspace = { id: string; slug: string; name: string; org: string; members: number; groups: number; apps: number; permissions?: string[] };
+export type Me = { user: any; workspaces: Workspace[]; prefs: { theme: string; default_workspace?: string }; can_create_workspace: boolean; content_url: string; toolchain: string; csrf_token?: string };
+export type SidebarItem = { type: 'app' | 'page'; ref: string; label?: string };
+
+export const PAGES: Record<string, { label: string; icon: string; perm?: string }> = {
+  home: { label: 'Home', icon: 'home' },
+  catalog: { label: 'Catalog', icon: 'grid', perm: 'apps:read' },
+  connections: { label: 'Connections', icon: 'db', perm: 'workspaces:read' },
+  data: { label: 'Data', icon: 'share', perm: 'apps:read' },
+  users: { label: 'Users', icon: 'user', perm: 'users:read' },
+  groups: { label: 'Groups', icon: 'users', perm: 'groups:read' },
+  roles: { label: 'Roles', icon: 'shield', perm: 'workspaces:read' },
+  settings: { label: 'Settings', icon: 'sliders' },
+};
+const DEFAULT_SIDEBAR: SidebarItem[] = [
+  { type: 'page', ref: 'home' },
+  { type: 'page', ref: 'catalog' },
+  { type: 'page', ref: 'connections' },
+];
+
+type ShellCtx = {
+  me: Me;
+  ws: Workspace;
+  apps: any[];
+  reloadApps: () => Promise<void>;
+  reloadMe: () => Promise<void>;
+  can: (p: string) => boolean;
+  sidebar: SidebarItem[];
+  setSidebar: (items: SidebarItem[]) => void;
+  isFavorite: (type: string, ref: string) => boolean;
+  toggleFavorite: (type: 'app' | 'page', ref: string) => void;
+  tabs: string[];
+  openApp: (slug: string) => void;
+  closeTab: (slug: string) => void;
+  theme: 'light' | 'dark';
+  themePref: string;
+  setThemePref: (t: string) => void;
+  go: (page: string) => void;
+  path: (p: string) => string;
+  openPalette: () => void;
+  newApp: () => void;
+};
+
+const Ctx = createContext<ShellCtx>(null as any);
+export const useShell = () => useContext(Ctx);
+
+const systemDark = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-color-scheme: dark)').matches;
+export const resolveTheme = (pref: string): 'light' | 'dark' => (pref === 'system' ? (systemDark() ? 'dark' : 'light') : pref === 'dark' ? 'dark' : 'light');
+
+export function useThemePref(initial?: string) {
+  const [pref, setPref] = useState<string>(initial || localStorage.getItem('meadow-theme') || 'light');
+  const [sys, setSys] = useState(systemDark());
+  useEffect(() => {
+    const m = matchMedia('(prefers-color-scheme: dark)');
+    const fn = () => setSys(m.matches);
+    m.addEventListener('change', fn);
+    return () => m.removeEventListener('change', fn);
+  }, []);
+  const theme = pref === 'system' ? (sys ? 'dark' : 'light') : (pref as 'light' | 'dark');
+  useEffect(() => {
+    localStorage.setItem('meadow-theme', pref);
+    document.body.classList.toggle('dark', theme === 'dark');
+  }, [pref, theme]);
+  return [pref, setPref, theme] as const;
+}
+
+export function Shell({ me: initialMe, onTheme }: { me: Me; onTheme: (t: 'light' | 'dark') => void }) {
+  const { ws: wsSlug = '' } = useParams();
+  const nav = useNavigate();
+  const loc = useLocation();
+  const [me, setMe] = useState(initialMe);
+  const [ws, setWs] = useState<Workspace | null>(null);
+  const [apps, setApps] = useState<any[]>([]);
+  const [sidebar, setSidebarState] = useState<SidebarItem[]>(DEFAULT_SIDEBAR);
+  const [tabs, setTabs] = useState<string[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [palOpen, setPalOpen] = useState(false);
+  const [newAppOpen, setNewAppOpen] = useState(false);
+  const [themePref, setPref, theme] = useThemePref(me.prefs?.theme);
+
+  useEffect(() => onTheme(theme), [theme, onTheme]);
+
+  const reloadApps = useCallback(async () => {
+    setApps(await get(`/workspaces/${wsSlug}/apps`));
+  }, [wsSlug]);
+  const reloadMe = useCallback(async () => {
+    const m = await get('/me');
+    setCSRF(m.csrf_token);
+    setMe(m);
+  }, []);
+
+  useEffect(() => {
+    let live = true;
+    setLoaded(false);
+    Promise.all([get(`/workspaces/${wsSlug}`), get(`/workspaces/${wsSlug}/apps`).catch(() => []), get(`/workspaces/${wsSlug}/layout`)])
+      .then(([w, a, l]) => {
+        if (!live) return;
+        setWs(w);
+        setApps(a);
+        setSidebarState(l.custom ? l.sidebar : DEFAULT_SIDEBAR);
+        setTabs(l.tabs || []);
+        setLoaded(true);
+      })
+      .catch(() => {
+        if (live) nav('/', { replace: true });
+      });
+    return () => {
+      live = false;
+    };
+  }, [wsSlug, nav]);
+
+  const perms = useMemo(() => new Set(ws?.permissions || []), [ws]);
+  const can = useCallback((p: string) => perms.has(p), [perms]);
+  const path = useCallback((p: string) => `/w/${wsSlug}/${p}`, [wsSlug]);
+  const go = useCallback((p: string) => nav(path(p)), [nav, path]);
+
+  const setSidebar = useCallback(
+    (items: SidebarItem[]) => {
+      setSidebarState(items);
+      put(`/workspaces/${wsSlug}/layout`, { sidebar: items }).catch(() => {});
+    },
+    [wsSlug],
+  );
+  const isFavorite = useCallback((type: string, ref: string) => sidebar.some((s) => s.type === type && s.ref === ref), [sidebar]);
+  const toggleFavorite = useCallback(
+    (type: 'app' | 'page', ref: string) => {
+      setSidebar(isFavorite(type, ref) ? sidebar.filter((s) => !(s.type === type && s.ref === ref)) : [...sidebar, { type, ref }]);
+    },
+    [sidebar, isFavorite, setSidebar],
+  );
+
+  const saveTabs = useCallback(
+    (t: string[]) => {
+      setTabs(t);
+      put(`/workspaces/${wsSlug}/layout`, { tabs: t }).catch(() => {});
+    },
+    [wsSlug],
+  );
+  const openApp = useCallback(
+    (slug: string) => {
+      if (!tabs.includes(slug)) saveTabs([...tabs, slug]);
+      nav(path('apps/' + slug));
+    },
+    [tabs, saveTabs, nav, path],
+  );
+  const activeApp = loc.pathname.startsWith(`/w/${wsSlug}/apps/`) ? decodeURIComponent(loc.pathname.split('/')[4] || '') : null;
+  const closeTab = useCallback(
+    (slug: string) => {
+      const i = tabs.indexOf(slug);
+      const next = tabs.filter((t) => t !== slug);
+      saveTabs(next);
+      if (activeApp === slug) {
+        const n = next[Math.min(i, next.length - 1)];
+        nav(n ? path('apps/' + n) : path('home'));
+      }
+    },
+    [tabs, saveTabs, activeApp, nav, path],
+  );
+  // Opening an app by URL adds it to the open tabs.
+  useEffect(() => {
+    if (loaded && activeApp && !tabs.includes(activeApp) && apps.some((a) => a.slug === activeApp && a.kind === 'app')) saveTabs([...tabs, activeApp]);
+  }, [loaded, activeApp, tabs, apps, saveTabs]);
+
+  const setThemePref = useCallback(
+    (t: string) => {
+      setPref(t);
+      put('/me/prefs', { theme: t }).catch(() => {});
+    },
+    [setPref],
+  );
+
+  useEffect(() => {
+    const fn = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPalOpen((o) => !o);
+      }
+    };
+    window.addEventListener('keydown', fn);
+    return () => window.removeEventListener('keydown', fn);
+  }, []);
+
+  if (!ws || !loaded) return <div className="mk" data-theme={theme} />;
+
+  const ctx: ShellCtx = {
+    me, ws, apps, reloadApps, reloadMe, can, sidebar, setSidebar, isFavorite, toggleFavorite, tabs, openApp, closeTab,
+    theme, themePref, setThemePref, go, path, openPalette: () => setPalOpen(true), newApp: () => setNewAppOpen(true),
+  };
+  const tabApps = tabs.map((s) => apps.find((a) => a.slug === s && a.kind === 'app')).filter(Boolean);
+
+  return (
+    <Ctx.Provider value={ctx}>
+      <div className="mk" data-theme={theme}>
+        <ToastHost>
+          <Sidebar />
+          <div className="mk-main">
+            <TopBar tabApps={tabApps} active={activeApp} />
+            <div className="content">
+              <div className="view" style={{ display: activeApp ? 'none' : undefined }}>
+                <Outlet />
+              </div>
+              {tabApps.map((a: any) => (
+                <div key={a.slug} style={{ display: activeApp === a.slug ? 'block' : 'none', height: '100%' }}>
+                  <AppView app={a} active={activeApp === a.slug} />
+                </div>
+              ))}
+              {activeApp && !tabApps.some((a: any) => a.slug === activeApp) && (
+                <div className="pg">
+                  <div className="empty">{apps.length ? 'App not found' : ''}</div>
+                </div>
+              )}
+            </div>
+          </div>
+          <Palette open={palOpen} onClose={() => setPalOpen(false)} />
+          <NewAppModal open={newAppOpen} onClose={() => setNewAppOpen(false)} />
+        </ToastHost>
+      </div>
+    </Ctx.Provider>
+  );
+}
+
+function NavItem({ item, on, onClick, edit, dragProps, onRemove }: any) {
+  return (
+    <div className={'nv' + (on ? ' on' : '')} onClick={onClick} {...dragProps} role="link" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && onClick()}>
+      {edit && (
+        <span className="grip">
+          <I n="grip" />
+        </span>
+      )}
+      {item.icon}
+      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.label}</span>
+      {edit ? (
+        <span
+          className="rm"
+          title="Remove"
+          onClick={(e) => {
+            e.stopPropagation();
+            onRemove();
+          }}
+        >
+          <I n="x" />
+        </span>
+      ) : item.cnt != null ? (
+        <span className="cnt">{item.cnt}</span>
+      ) : null}
+    </div>
+  );
+}
+
+function Sidebar() {
+  const { ws, me, apps, sidebar, setSidebar, can, go, path } = useShell();
+  const loc = useLocation();
+  const nav = useNavigate();
+  const toast = useToast();
+  const [menu, setMenu] = useState(false);
+  const [edit, setEdit] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [drag, setDrag] = useState<number | null>(null);
+  const [over, setOver] = useState<number | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [wsName, setWsName] = useState('');
+  const menuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const fn = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenu(false);
+        setAdding(false);
+      }
+    };
+    document.addEventListener('mousedown', fn);
+    return () => document.removeEventListener('mousedown', fn);
+  }, []);
+
+  const cur = loc.pathname.split('/').slice(3);
+  const isOn = (it: SidebarItem) => (it.type === 'page' ? cur[0] === it.ref : cur[0] === 'apps' && cur[1] === it.ref);
+  const counts: Record<string, number | undefined> = { catalog: apps.length, connections: 1, users: ws.members, groups: ws.groups };
+  const render = (it: SidebarItem) => {
+    if (it.type === 'page') {
+      const p = PAGES[it.ref];
+      if (!p || (p.perm && !can(p.perm))) return null;
+      return { label: p.label, icon: <I n={p.icon} />, cnt: counts[it.ref], onClick: () => go(it.ref) };
+    }
+    const a = apps.find((x) => x.slug === it.ref);
+    if (!a) return null;
+    return {
+      label: a.name,
+      icon: <AppIcon app={a} size={16} radius={5} font={9} />,
+      onClick: () => (a.kind === 'app' ? nav(path('apps/' + a.slug)) : nav(path('catalog/' + a.slug))),
+    };
+  };
+  const drop = (to: number) => {
+    if (drag == null || drag === to) return;
+    const next = [...sidebar];
+    const [m] = next.splice(drag, 1);
+    next.splice(to > drag ? to - 1 : to, 0, m);
+    setSidebar(next);
+  };
+  const candidates = [
+    ...Object.entries(PAGES)
+      .filter(([k, p]) => !sidebar.some((s) => s.type === 'page' && s.ref === k) && (!p.perm || can(p.perm)))
+      .map(([k, p]) => ({ type: 'page' as const, ref: k, label: p.label, icon: <I n={p.icon} /> })),
+    ...apps
+      .filter((a) => !sidebar.some((s) => s.type === 'app' && s.ref === a.slug))
+      .map((a) => ({ type: 'app' as const, ref: a.slug, label: a.name, icon: <AppIcon app={a} size={20} radius={6} font={9.5} /> })),
+  ];
+  const admin = (['users', 'groups', 'roles', 'data'] as const).filter((k) => !PAGES[k].perm || can(PAGES[k].perm!));
+  const logo = (name: string) => (name.split(' ').slice(-1)[0] || name)[0]?.toUpperCase();
+
+  const createWs = async () => {
+    try {
+      const w = await post('/workspaces', { name: wsName });
+      setCreating(false);
+      setWsName('');
+      location.href = `/w/${w.slug}/home`;
+    } catch (e: any) {
+      toast(e.message, 'error');
+    }
+  };
+
+  return (
+    <aside className="mk-side" ref={menuRef}>
+      <button className="ws" onClick={() => setMenu(!menu)}>
+        <span className="logo">{logo(ws.name)}</span>
+        <span>
+          <div className="nm">{ws.name}</div>
+          <div className="sb">
+            {ws.org} · {ws.members} members
+          </div>
+        </span>
+        <span className="chev">
+          <I n="updown" />
+        </span>
+      </button>
+      <div className={'ws-menu pop' + (menu ? ' open' : '')}>
+        <div className="h">Workspaces</div>
+        {me.workspaces.map((w) => (
+          <button
+            key={w.id}
+            className="mi"
+            onClick={() => {
+              setMenu(false);
+              if (w.slug !== ws.slug) nav(`/w/${w.slug}/home`);
+            }}
+          >
+            <span className="logo" style={{ width: 20, height: 20, borderRadius: 6, background: 'linear-gradient(135deg,#10b981,#047857)', color: '#fff', display: 'grid', placeItems: 'center', fontSize: 10, fontWeight: 700 }}>
+              {logo(w.name)}
+            </span>
+            {w.name}
+            {w.slug === ws.slug && (
+              <span className="ck">
+                <I n="check" />
+              </span>
+            )}
+          </button>
+        ))}
+        {me.can_create_workspace && (
+          <>
+            <div style={{ borderTop: '1px solid var(--bd)', margin: '5px 0' }} />
+            <button
+              className="mi"
+              onClick={() => {
+                setMenu(false);
+                setCreating(true);
+              }}
+            >
+              <I n="plus" />
+              Create workspace
+            </button>
+          </>
+        )}
+      </div>
+      <nav className="nav">
+        <div className="sec" style={{ paddingTop: 4 }}>
+          <span>Favorites</span>
+          <span style={{ display: 'flex', gap: 2 }}>
+            <button className={'ib' + (adding ? ' on' : '')} title="Add to sidebar" onClick={() => setAdding(!adding)}>
+              <I n="plus" />
+            </button>
+            <button className={'ib' + (edit ? ' on' : '')} title={edit ? 'Done' : 'Edit sidebar'} onClick={() => setEdit(!edit)}>
+              <I n={edit ? 'check' : 'edit'} />
+            </button>
+          </span>
+        </div>
+        <div style={{ position: 'relative' }}>
+          {sidebar.map((it, i) => {
+            const r = render(it);
+            if (!r) return null;
+            return (
+              <div key={it.type + it.ref} className={over === i && drag != null ? 'over-wrap' : ''}>
+                <NavItem
+                  item={r}
+                  on={!edit && isOn(it)}
+                  edit={edit}
+                  onClick={edit ? () => {} : r.onClick}
+                  onRemove={() => setSidebar(sidebar.filter((_, j) => j !== i))}
+                  dragProps={
+                    edit
+                      ? {
+                          draggable: true,
+                          onDragStart: (e: any) => {
+                            setDrag(i);
+                            e.dataTransfer.effectAllowed = 'move';
+                          },
+                          onDragOver: (e: any) => {
+                            e.preventDefault();
+                            setOver(i);
+                          },
+                          onDrop: (e: any) => {
+                            e.preventDefault();
+                            drop(i);
+                            setDrag(null);
+                            setOver(null);
+                          },
+                          onDragEnd: () => {
+                            setDrag(null);
+                            setOver(null);
+                          },
+                          className: undefined,
+                          style: { boxShadow: over === i && drag != null && drag !== i ? 'inset 0 2px 0 var(--ac)' : undefined, opacity: drag === i ? 0.4 : 1 },
+                        }
+                      : {}
+                  }
+                />
+              </div>
+            );
+          })}
+          {edit && (
+            <div
+              className="nv add"
+              onDragOver={(e) => {
+                e.preventDefault();
+                setOver(sidebar.length);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                drop(sidebar.length);
+                setDrag(null);
+                setOver(null);
+              }}
+              onClick={() => setAdding(true)}
+              style={{ boxShadow: over === sidebar.length && drag != null ? 'inset 0 2px 0 var(--ac)' : undefined }}
+            >
+              <I n="plus" />
+              <span>Add</span>
+            </div>
+          )}
+          <div className={'pop' + (adding ? ' open' : '')} style={{ left: 0, right: 0, top: '100%', marginTop: 4, maxHeight: 320, overflow: 'auto' }}>
+            {candidates.length ? (
+              candidates.map((c) => (
+                <button
+                  key={c.type + c.ref}
+                  className="mi"
+                  onClick={() => {
+                    setSidebar([...sidebar, { type: c.type, ref: c.ref }]);
+                    setAdding(false);
+                    toast(`${c.label} added to sidebar`);
+                  }}
+                >
+                  {c.icon}
+                  {c.label}
+                </button>
+              ))
+            ) : (
+              <div className="mi" style={{ cursor: 'default' }}>
+                Everything is in your sidebar
+              </div>
+            )}
+          </div>
+        </div>
+        {admin.length > 0 && <div className="sec">Admin</div>}
+        {admin.map((k) => (
+          <NavItem key={k} item={{ label: PAGES[k].label, icon: <I n={PAGES[k].icon} />, cnt: counts[k] }} on={cur[0] === k} onClick={() => go(k)} />
+        ))}
+        <div className="sec">Account</div>
+        <NavItem item={{ label: 'Settings', icon: <I n="sliders" /> }} on={cur[0] === 'settings'} onClick={() => go('settings')} />
+      </nav>
+      <div className="side-foot">
+        <span className="dot" />
+        All systems normal
+      </div>
+      <Modal title="Create workspace" open={creating} onCancel={() => setCreating(false)} onOk={createWs} okText="Create" okButtonProps={{ disabled: !wsName.trim() }}>
+        <Input autoFocus placeholder="e.g. Acme Marketing" value={wsName} onChange={(e) => setWsName(e.target.value)} onPressEnter={createWs} />
+      </Modal>
+    </aside>
+  );
+}
+
+function TopBar({ tabApps, active }: { tabApps: any[]; active: string | null }) {
+  const { me, apps, tabs, openApp, closeTab, theme, setThemePref, openPalette, go, path } = useShell();
+  const nav = useNavigate();
+  const [addOpen, setAddOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const fn = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setAddOpen(false);
+    };
+    document.addEventListener('mousedown', fn);
+    return () => document.removeEventListener('mousedown', fn);
+  }, []);
+  const avail = apps.filter((a) => a.kind === 'app' && !tabs.includes(a.slug));
+  const logout = async () => {
+    await post('/auth/logout').catch(() => {});
+    location.href = '/login';
+  };
+  return (
+    <div className="top" ref={ref}>
+      <div className="tabs" role="tablist">
+        {tabApps.map((a) => (
+          <div
+            key={a.slug}
+            className={'tab' + (active === a.slug ? ' on' : '')}
+            role="tab"
+            tabIndex={0}
+            onClick={() => nav(path('apps/' + a.slug))}
+            onKeyDown={(e) => e.key === 'Enter' && nav(path('apps/' + a.slug))}
+            onAuxClick={(e) => e.button === 1 && closeTab(a.slug)}
+          >
+            <span className="ai" style={{ background: a.color }}>
+              {a.name[0]}
+            </span>
+            <span className="lbl">{a.name}</span>
+            <span
+              className="x"
+              title="Close tab"
+              onClick={(e) => {
+                e.stopPropagation();
+                closeTab(a.slug);
+              }}
+            >
+              <I n="x" />
+            </span>
+          </div>
+        ))}
+        <button className="ib" title="Open app" onClick={() => setAddOpen(!addOpen)}>
+          <I n="plus" />
+        </button>
+      </div>
+      <div className={'pop' + (addOpen ? ' open' : '')} style={{ left: Math.min(8 + tabApps.length * 150, 600), top: 42 }}>
+        <div className="pal-g" style={{ padding: '6px 8px 4px' }}>
+          Open an app
+        </div>
+        {avail.length ? (
+          avail.map((a) => (
+            <button
+              key={a.slug}
+              className="mi"
+              onClick={() => {
+                setAddOpen(false);
+                openApp(a.slug);
+              }}
+            >
+              <AppIcon app={a} size={20} radius={6} font={9.5} />
+              {a.name}
+            </button>
+          ))
+        ) : (
+          <div className="mi" style={{ cursor: 'default' }}>
+            All apps are open
+          </div>
+        )}
+        <div style={{ borderTop: '1px solid var(--bd)', margin: '5px 0' }} />
+        <button
+          className="mi"
+          onClick={() => {
+            setAddOpen(false);
+            go('catalog');
+          }}
+        >
+          <I n="grid" />
+          Browse catalog
+        </button>
+      </div>
+      <button className="search" onClick={openPalette}>
+        <I n="search" />
+        <span>Search or jump to…</span>
+        <kbd>{isMac ? '⌘K' : 'Ctrl K'}</kbd>
+      </button>
+      <button className="ib" title="Toggle theme" onClick={() => setThemePref(theme === 'dark' ? 'light' : 'dark')}>
+        <I n={theme === 'dark' ? 'sun' : 'moon'} />
+      </button>
+      <Dropdown
+        trigger={['click']}
+        placement="bottomRight"
+        menu={{
+          items: [
+            { key: 'who', label: <div style={{ lineHeight: 1.3 }}><b>{me.user.name}</b><div style={{ fontSize: 12, opacity: 0.6 }}>{me.user.email}</div></div>, disabled: true },
+            { type: 'divider' },
+            { key: 'settings', label: 'Settings', onClick: () => go('settings') },
+            { key: 'logout', label: 'Sign out', onClick: logout },
+          ],
+        }}
+      >
+        <button className="av" title={me.user.name}>
+          {me.user.name
+            .split(' ')
+            .map((x: string) => x[0])
+            .join('')
+            .slice(0, 2)
+            .toUpperCase()}
+        </button>
+      </Dropdown>
+    </div>
+  );
+}
+
+function NewAppModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { ws } = useShell();
+  const origin = location.origin;
+  return (
+    <Modal title="New app" open={open} onCancel={onClose} footer={null} width={520}>
+      <p className="mini" style={{ marginTop: 0 }}>
+        Scaffold locally or with your coding agent, then publish from git or the CLI.
+      </p>
+      <div className="fld" style={{ marginBottom: 10 }}>
+        <label>CLI</label>
+        <CliLine text={`meadow init my-app && cd my-app && meadow publish --workspace ${ws.slug}`} />
+      </div>
+      <div className="fld" style={{ marginBottom: 10 }}>
+        <label>MCP server</label>
+        <CliLine text={`meadow mcp --url ${origin}`} />
+      </div>
+      <div className="fld">
+        <label>Git push-to-deploy</label>
+        <CliLine text={`${origin}/hooks/git`} />
+      </div>
+    </Modal>
+  );
+}
+
+function CliLine({ text }: { text: string }) {
+  const toast = useToast();
+  return (
+    <div className="cli">
+      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{text}</span>
+      <button
+        title="Copy"
+        onClick={() => {
+          navigator.clipboard?.writeText(text);
+          toast('Copied to clipboard');
+        }}
+      >
+        <I n="copy" />
+      </button>
+    </div>
+  );
+}
+
+export { del };
