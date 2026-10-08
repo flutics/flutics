@@ -8,7 +8,7 @@ import { AppView } from './appview';
 import { Palette } from './palette';
 
 export type Workspace = { id: string; slug: string; name: string; org: string; members: number; groups: number; apps: number; permissions?: string[] };
-export type Me = { user: any; workspaces: Workspace[]; prefs: { theme: string; default_workspace?: string }; can_create_workspace: boolean; content_url: string; toolchain: string; csrf_token?: string };
+export type Me = { user: any; workspaces: Workspace[]; prefs: { theme: string; default_workspace?: string }; can_create_workspace: boolean; instance_admin?: boolean; content_url: string; toolchain: string; csrf_token?: string };
 export type SidebarItem = { type: 'app' | 'page'; ref: string; label?: string };
 
 export const PAGES: Record<string, { label: string; icon: string; perm?: string }> = {
@@ -19,6 +19,7 @@ export const PAGES: Record<string, { label: string; icon: string; perm?: string 
   users: { label: 'Users', icon: 'user', perm: 'users:read' },
   groups: { label: 'Groups', icon: 'users', perm: 'groups:read' },
   roles: { label: 'Roles', icon: 'shield', perm: 'workspaces:read' },
+  events: { label: 'Events', icon: 'bolt', perm: 'workspaces:update' },
   settings: { label: 'Settings', icon: 'sliders' },
 };
 const DEFAULT_SIDEBAR: SidebarItem[] = [
@@ -318,7 +319,7 @@ function Sidebar() {
       .filter((a) => !sidebar.some((s) => s.type === 'app' && s.ref === a.slug))
       .map((a) => ({ type: 'app' as const, ref: a.slug, label: a.name, icon: <AppIcon app={a} size={20} radius={6} font={9.5} /> })),
   ];
-  const admin = (['users', 'groups', 'roles', 'data'] as const).filter((k) => !PAGES[k].perm || can(PAGES[k].perm!));
+  const admin = (['users', 'groups', 'roles', 'data', 'events'] as const).filter((k) => !PAGES[k].perm || can(PAGES[k].perm!));
   const logo = (name: string) => (name.split(' ').slice(-1)[0] || name)[0]?.toUpperCase();
 
   const createWs = async () => {

@@ -12,6 +12,7 @@ import { Connections } from './pages/connections';
 import { Users } from './pages/users';
 import { Groups } from './pages/groups';
 import { Roles } from './pages/roles';
+import { Events } from './pages/events';
 import { Data } from './pages/data';
 import { Settings } from './pages/settings';
 import './styles.css';
@@ -74,6 +75,7 @@ function Root() {
           <Route path="users" element={<Users />} />
           <Route path="groups" element={<Groups />} />
           <Route path="roles" element={<Roles />} />
+          <Route path="events" element={<Events />} />
           <Route path="settings" element={<Settings />} />
           <Route path="settings/:tab" element={<Settings />} />
         </Route>

@@ -4,7 +4,7 @@ import { Input, Modal, Select } from 'antd';
 import { del, get, patch, post, put } from '../api';
 import { I } from '../icons';
 import { useShell } from '../shell';
-import { Cli, PageH, Switch, ago, copy, fmtDate, useToast } from '../util';
+import { Cli, PageH, Seg, Switch, ago, copy, fmtDate, useToast } from '../util';
 
 function Profile() {
   const { me, reloadMe } = useShell();
@@ -390,9 +390,162 @@ function SSO() {
   );
 }
 
+type StorageView = {
+  config: { kind: string; path?: string; s3: { bucket: string; region: string; endpoint?: string; path_style?: boolean; prefix?: string } };
+  secrets: Record<string, { set: boolean; hint?: string }>;
+  source: 'env' | 'settings';
+  active: string;
+  updated_at?: string;
+  updated_by?: string;
+};
+
+function Storage() {
+  const toast = useToast();
+  const [view, setView] = useState<StorageView | null>(null);
+  const [cfg, setCfg] = useState<StorageView['config'] | null>(null);
+  const [keyId, setKeyId] = useState('');
+  const [secret, setSecret] = useState('');
+  const [test, setTest] = useState<{ ok: boolean; error?: string; ms: number; backend: string } | null>(null);
+  const [busy, setBusy] = useState('');
+  const apply = (v: StorageView) => {
+    setView(v);
+    setCfg({ ...v.config, s3: { bucket: '', region: 'us-east-1', ...v.config.s3 } });
+    setKeyId('');
+    setSecret('');
+  };
+  useEffect(() => {
+    get('/admin/settings/storage').then(apply);
+  }, []);
+  if (!view || !cfg) return null;
+  const s3 = cfg.s3;
+  const setS3 = (patch: Partial<StorageView['config']['s3']>) => setCfg({ ...cfg, s3: { ...s3, ...patch } });
+  const body = () => ({
+    config: cfg.kind === 's3' ? { kind: 's3', s3: { ...s3, access_key_id: keyId, secret_access_key: secret } } : { kind: 'local', path: cfg.path },
+  });
+  const run = async (what: string, fn: () => Promise<void>) => {
+    setBusy(what);
+    try {
+      await fn();
+    } catch (e: any) {
+      toast(e.message, 'error');
+    } finally {
+      setBusy('');
+    }
+  };
+  const doTest = () => run('test', async () => setTest(await post('/admin/settings/storage/test', body())));
+  const save = () =>
+    run('save', async () => {
+      apply(await put('/admin/settings/storage', body()));
+      setTest(null);
+      toast('Storage saved');
+    });
+  const reset = () =>
+    run('reset', async () => {
+      apply(await del('/admin/settings/storage'));
+      setTest(null);
+      toast('Using server configuration');
+    });
+  const secretPh = (k: string) => (view.secrets[k]?.set ? (view.secrets[k].hint ? `${view.secrets[k].hint} · stored encrypted` : '•••••••• · stored encrypted') : '');
+  return (
+    <div className="panel" style={{ maxWidth: 620 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <h3>Storage</h3>
+        <span className="tg">{view.source === 'env' ? 'Server configuration' : 'Saved setting'}</span>
+      </div>
+      <p className="ds">App bundles and assets</p>
+      <dl className="kv" style={{ margin: '12px 0' }}>
+        <dt>Active</dt>
+        <dd className="mono">{view.active}</dd>
+        {view.updated_at && (
+          <>
+            <dt>Updated</dt>
+            <dd>
+              {ago(view.updated_at)}
+              {view.updated_by ? ` by ${view.updated_by}` : ''}
+            </dd>
+          </>
+        )}
+      </dl>
+      <div className="srow">
+        <div className="l">
+          <b>Backend</b>
+        </div>
+        <Seg
+          value={cfg.kind === 's3' ? 's3' : 'local'}
+          options={[
+            ['local', 'Local filesystem'],
+            ['s3', 'S3-compatible'],
+          ]}
+          onChange={(k) => {
+            setCfg({ ...cfg, kind: k });
+            setTest(null);
+          }}
+        />
+      </div>
+      {cfg.kind !== 's3' ? (
+        <div className="fld" style={{ margin: '12px 0' }}>
+          <label>Path</label>
+          <Input value={cfg.path} onChange={(e) => setCfg({ ...cfg, path: e.target.value })} />
+        </div>
+      ) : (
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, margin: '12px 0' }}>
+          <div className="fld">
+            <label>Bucket</label>
+            <Input value={s3.bucket} onChange={(e) => setS3({ bucket: e.target.value })} />
+          </div>
+          <div className="fld">
+            <label>Region</label>
+            <Input value={s3.region} onChange={(e) => setS3({ region: e.target.value })} />
+          </div>
+          <div className="fld" style={{ gridColumn: '1 / -1' }}>
+            <label>Endpoint</label>
+            <Input placeholder="Amazon S3" value={s3.endpoint} onChange={(e) => setS3({ endpoint: e.target.value })} />
+          </div>
+          <div className="fld">
+            <label>Access key ID</label>
+            <Input.Password placeholder={secretPh('s3.access_key_id')} value={keyId} onChange={(e) => setKeyId(e.target.value)} autoComplete="new-password" visibilityToggle={false} />
+          </div>
+          <div className="fld">
+            <label>Secret access key</label>
+            <Input.Password placeholder={secretPh('s3.secret_access_key')} value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="new-password" visibilityToggle={false} />
+          </div>
+          <div className="fld">
+            <label>Key prefix</label>
+            <Input placeholder="None" value={s3.prefix} onChange={(e) => setS3({ prefix: e.target.value })} />
+          </div>
+          <div className="srow" style={{ border: 0, padding: '18px 0 0' }}>
+            <div className="l">
+              <b>Path-style URLs</b>
+            </div>
+            <Switch on={!!s3.path_style} onChange={(v) => setS3({ path_style: v })} />
+          </div>
+        </div>
+      )}
+      {test && (
+        <div className={'tg ' + (test.ok ? 'g' : 'r')} style={{ display: 'block', whiteSpace: 'normal', padding: '8px 10px', margin: '4px 0 12px', lineHeight: 1.45 }}>
+          {test.ok ? `Connected to ${test.backend} · ${Math.round(test.ms)} ms` : test.error}
+        </div>
+      )}
+      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
+        {view.source === 'settings' && (
+          <button className="btn gh" disabled={!!busy} onClick={reset} style={{ marginRight: 'auto' }}>
+            Use server configuration
+          </button>
+        )}
+        <button className="btn" disabled={!!busy} onClick={doTest}>
+          {busy === 'test' ? 'Testing…' : 'Test connection'}
+        </button>
+        <button className="btn p" disabled={!!busy} onClick={save}>
+          {busy === 'save' ? 'Saving…' : 'Save'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function Settings() {
   const { tab = 'profile' } = useParams();
-  const { can, path } = useShell();
+  const { can, path, me } = useShell();
   const nav = useNavigate();
   const tabs: [string, string][] = [
     ['profile', 'Profile'],
@@ -400,6 +553,7 @@ export function Settings() {
     ['tokens', 'API tokens'],
   ];
   if (can('workspaces:update')) tabs.push(['sso', 'SSO & SCIM']);
+  if (me.instance_admin) tabs.push(['storage', 'Storage']);
   return (
     <div className="pg">
       <PageH title="Settings" />
@@ -407,7 +561,7 @@ export function Settings() {
         {tabs.map(([k, l]) => (
           <button key={k} className={tab === k ? 'on' : ''} onClick={() => nav(path('settings/' + k))}>
             {l}
-            {k === 'sso' && (
+            {(k === 'sso' || k === 'storage') && (
               <span className="tg" style={{ marginLeft: 4 }}>
                 Admin
               </span>
@@ -419,6 +573,7 @@ export function Settings() {
       {tab === 'appearance' && <Appearance />}
       {tab === 'tokens' && <Tokens />}
       {tab === 'sso' && can('workspaces:update') && <SSO />}
+      {tab === 'storage' && me.instance_admin && <Storage />}
     </div>
   );
 }
