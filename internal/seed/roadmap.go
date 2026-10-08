@@ -47,8 +47,10 @@ var roadmapCards = []roadmapCard{
 
 	// Agent access
 	{"", "Remote MCP over HTTP at /mcp", "Streamable HTTP in meadow-server with PAT or session auth, stateless across instances, in-memory publish.", "done", "P1", "agents", "agent-access", "today", 0, "-"},
-	{"", "Per-app MCP tools from manifests", "Phase 1: tool registry that turns each app's queries and actions into typed tools per user, manifest agent flags and arg descriptions.", "next", "P1", "agents", "agent-access", "phases", 4, "-"},
+	{"", "Per-app MCP tools from manifests", "Phase 1: tool registry that turns each app's queries and actions into typed tools per user, manifest agent flags, and arg descriptions (parser drops arg description today; store and expose in MCP schemas). Includes describe_app.", "next", "P1", "agents", "agent-access", "phases", 4, "-"},
 	{"", "Remote MCP: tool modes, pagination and list-change notifications", "Phase 2 remainder: Go SDK upgrade, tool modes, pagination cursors and byte caps, tool-list change notifications over LISTEN/NOTIFY, per-token budgets.", "in_progress", "P1", "agents", "agent-access", "phases", 5, "-"},
+	{"", "Remote MCP ergonomics from the e2e test", "Retry-After on 429, optional workspace when the token is bound, publish_app can_manage, paging and trimmed dry-run output. Extends the remote MCP phase-2 work.", "next", "P1", "agents", "agent-access", "ergonomics", 2, "-"},
+	{"", "Consistent RLS refusal errors", "Inserts return 403 with the table name; updates and deletes return 404 no matching row. Use the same agent-friendly 403 for all three.", "next", "P1", "agents", "agent-access", "ergonomics", 0.5, "-"},
 	{"", "OAuth for remote MCP clients", "Phase 3: authorization server with Client ID Metadata Documents, DCR, PKCE, consent page, refresh rotation and Settings > Connected agents.", "next", "P1", "agents", "agent-access", "auth", 7, "-"},
 	{"", "Agent access hardening", "Phase 4: server-side confirmation for destructive actions, admin switches, description sanitizing, agent filters on the Audit page.", "backlog", "P1", "agents", "agent-access", "phases", 3, ""},
 	{"", "In-app agentic builder", "Build and change apps from a prompt inside the shell, on top of the existing scaffold, validate and publish tools.", "backlog", "P2", "agents", "roadmap", "deferred", 0, ""},
@@ -64,21 +66,24 @@ var roadmapCards = []roadmapCard{
 	{"", "Split the shell bundle", "The shell bundle is about 800 kB.", "next", "P2", "product", "roadmap", "next", 0, "-"},
 	{"", "Click-through test of grant approval", "Request, approve and revoke a protected export from the UI.", "next", "P2", "data", "roadmap", "next", 0, "-"},
 	{"", "Copy bundles when switching storage backends", "Today bundles need republishing after a backend move.", "next", "P2", "data", "roadmap", "next", 0, "-"},
+	{"", "Roadmap: record moves server-side", "Use one transaction action for move plus activity (transactions plan). Today move_card and log_move are separate calls; activity insert policy lets a member log a move on a card they cannot change.", "next", "P1", "product", "transactions", "actions", 1, "-"},
+	{"", "Sales CRM: delete company and empty-state text", "Add delete_company action and RLS delete rule (clearing over MCP left companies behind). Fix empty-state text No deals in this stage when All is selected.", "next", "P2", "product", "roadmap", "next", 0.25, "-"},
 
 	// Roadmap: deferred
 	{"", "Snowflake execution (connections part 2)", "Per-user OAuth against the registered security integration, gosnowflake driver with binds, session role, warehouse, database and schema from the query, statement timeout and max rows, Test connection, Connect Snowflake prompt.", "backlog", "P2", "data", "roadmap", "deferred", 0, ""},
 	{"", "Automations: declarative event subscribers", "on: deal.won → run action, inside Meadow. Until then, signed webhooks to external platforms.", "backlog", "P2", "product", "roadmap", "deferred", 0, ""},
 	{"", "Workflow runner interface and LastCron adapter", "Pluggable interface that hands complex flows to an external engine: start a run with event data, report status back, let the flow call Meadow actions with a scoped token. LastCron first.", "backlog", "P2", "integrations", "roadmap", "deferred", 0, ""},
 	{"", "Workflow runner adapters: Prefect, Airflow, Dagster", "Further adapters on the same interface; Temporal and Step Functions later.", "backlog", "P2", "integrations", "roadmap", "deferred", 0, ""},
-	{"", "Rules layer: validations, defaults, state machines", "Declarative rules compiled to Postgres constraints and triggers.", "backlog", "P2", "product", "roadmap", "deferred", 0, ""},
-	{"", "Composite transactional actions", "Several writes in one action and one transaction (validate invoice, convert proposal to order); sandboxed server functions later.", "backlog", "P2", "product", "dolibarr", "what-meadow-is-missing-to-do-this-well", 8, ""},
+	{"", "Sandboxed server functions / script runtimes", "Deferred; transaction actions use declarative steps with an SQL-function escape hatch instead.", "backlog", "P2", "product", "roadmap", "deferred", 0, ""},
+	{"MSG-01", "In-app messaging and notifications", "Record-level comments and @mentions, notifications inbox in the shell, action-triggered notifications, per-user preferences, fan-out to email and Slack/Teams via signed webhooks. Not a chat product.", "backlog", "P2", "product", "messaging", "messaging", 10, ""},
+	{"MSG-02", "Outgoing email via provider", "Admin setting for SMTP or provider API (SES, Postmark, Resend), send_email capability with templates, delivery log. Meadow does not run a mail server.", "backlog", "P2", "integrations", "messaging", "email", 4, ""},
 	{"", "Python SDK", "meadow.query, meadow.action and webhook verification.", "backlog", "P2", "integrations", "roadmap", "deferred", 0, ""},
 	{"", "Update check notice for admins", "Show instance admins when a newer release is available, from the meadow-cloud /v1/releases/latest feed.", "backlog", "P2", "product", "roadmap", "deferred", 0, ""},
 
 	// Dolibarr
 	{"", "Dolibarr importer and import runs app", "Importer with mysql and api sources, version-aware mapping and idempotent upserts keyed on dolibarr_id; erp-import app for runs, errors and user mapping.", "backlog", "P2", "integrations", "dolibarr", "erp-import-dolibarr-import-runs-app-importer-tool", 0, ""},
 	{"", "Dolibarr browse apps", "Dictionaries dataset, parties, catalog and projects (editable), sales, billing and purchasing history read-only with list and detail views.", "backlog", "P2", "data", "dolibarr", "meadow-apps", 0, ""},
-	{"", "Bulk actions", "rows: [...] (up to 500) on insert_data and merge_data in one transaction, same coercion and RLS.", "backlog", "P2", "data", "dolibarr", "what-meadow-is-missing-to-do-this-well", 3, ""},
+	{"", "Bulk actions", "rows: [...] (up to 500) on insert_data and merge_data in one transaction, same coercion and RLS. Also unblocks MCP seeding (57 create_card calls in the e2e test).", "backlog", "P2", "data", "dolibarr", "what-meadow-is-missing-to-do-this-well", 3, ""},
 	{"", "File attachments", "file column type, upload and download endpoints on storage with signed URLs, RLS by row, SDK upload().", "backlog", "P2", "data", "dolibarr", "what-meadow-is-missing-to-do-this-well", 6, ""},
 
 	// Roadmap: done
