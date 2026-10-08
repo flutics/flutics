@@ -33,6 +33,9 @@ type Config struct {
 	DisableRateLimit bool
 }
 
+// DevSecret is the built-in secret for local development only.
+const DevSecret = "dev-insecure-secret-change-me-0123456789"
+
 func env(k, def string) string {
 	if v := os.Getenv(k); v != "" {
 		return v
@@ -63,7 +66,7 @@ func Load() Config {
 		ContentAddr:      env("MEADOW_CONTENT_ADDR", ":8081"),
 		PublicURL:        strings.TrimRight(env("MEADOW_PUBLIC_URL", "http://localhost:8080"), "/"),
 		ContentURL:       strings.TrimRight(env("MEADOW_CONTENT_URL", "http://127.0.0.1:8081"), "/"),
-		Secret:           env("MEADOW_SECRET", "dev-insecure-secret-change-me-0123456789"),
+		Secret:           env("MEADOW_SECRET", DevSecret),
 		DataDir:          env("MEADOW_DATA_DIR", "./data"),
 		WebDir:           env("MEADOW_WEB_DIR", "./web/dist"),
 		ToolchainDir:     env("MEADOW_TOOLCHAIN_DIR", "./web/dist-toolchain"),

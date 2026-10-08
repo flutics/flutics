@@ -1,0 +1,42 @@
+# syntax=docker/dockerfile:1
+
+# 1. Shell SPA + app toolchain (React, antd, SDK served on the content origin)
+FROM node:20-alpine AS web
+WORKDIR /src/web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web/ ./
+RUN npm run build
+
+# 2. Go binaries (pg_query_go needs cgo)
+FROM golang:1.24-alpine AS go
+RUN apk add --no-cache build-base git
+WORKDIR /src
+ENV GOTOOLCHAIN=local CGO_ENABLED=1
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd/ cmd/
+COPY internal/ internal/
+RUN go build -trimpath -ldflags="-s -w" -o /out/meadow-server ./cmd/meadow-server \
+ && go build -trimpath -ldflags="-s -w" -o /out/meadow ./cmd/meadow
+
+# 3. Runtime
+FROM alpine:3.20
+RUN apk add --no-cache ca-certificates tzdata git \
+ && adduser -D -u 10001 meadow
+WORKDIR /app
+COPY --from=go /out/meadow-server /out/meadow /usr/local/bin/
+COPY --from=web /src/web/dist ./web/dist
+COPY --from=web /src/web/dist-toolchain ./web/dist-toolchain
+COPY examples/ ./examples/
+RUN mkdir -p /app/data && chown meadow /app/data
+USER meadow
+ENV MEADOW_ADDR=:8080 \
+    MEADOW_CONTENT_ADDR=:8081 \
+    MEADOW_DATA_DIR=/app/data \
+    MEADOW_WEB_DIR=/app/web/dist \
+    MEADOW_TOOLCHAIN_DIR=/app/web/dist-toolchain \
+    MEADOW_EXAMPLES_DIR=/app/examples
+EXPOSE 8080 8081
+HEALTHCHECK --interval=10s --timeout=3s --retries=6 CMD wget -qO- http://127.0.0.1:8080/healthz || exit 1
+ENTRYPOINT ["meadow-server"]
