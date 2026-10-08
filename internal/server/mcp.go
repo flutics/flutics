@@ -1,0 +1,98 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"time"
+
+	meadowclient "github.com/flutics/meadow/internal/client"
+	"github.com/flutics/meadow/internal/core"
+	"github.com/flutics/meadow/internal/mcpserver"
+	"github.com/flutics/meadow/internal/version"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+type mcpClientKey struct{}
+
+// mcpHTTP serves the MCP tools over Streamable HTTP at /mcp.
+//
+//   - Authentication is the API's: a personal access token (Authorization:
+//     Bearer mdw_pat_…) or a browser session (cookie + X-CSRF-Token + same
+//     origin on POST). Requests with a foreign Origin are rejected (DNS
+//     rebinding).
+//   - Stateless: no MCP session is kept in memory, so any instance behind the
+//     load balancer can answer any request.
+//   - Each tool call goes through the full API handler in-process with the
+//     caller's credentials, so route permissions, token scopes, workspace
+//     binding, rate limits and RLS are exactly those of the REST API.
+func (s *Server) mcpHTTP(root func() http.Handler) http.Handler {
+	sdk := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
+		c, _ := r.Context().Value(mcpClientKey{}).(*meadowclient.Client)
+		if c == nil {
+			return nil
+		}
+		return mcpserver.NewRemote(version.Version, c)
+	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.Svc.Cfg.MCPEnabled {
+			writeErr(w, &core.Error{Status: 404, Msg: "MCP server is disabled (MCP_SERVER_ENABLED=false)"})
+			return
+		}
+		if o := r.Header.Get("Origin"); o != "" && !s.originAllowed(r) {
+			writeErr(w, &core.Error{Status: 403, Msg: "cross-origin request rejected"})
+			return
+		}
+		p, err := s.authenticate(r, User)
+		if err != nil {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="meadow"`)
+			writeErr(w, err)
+			return
+		}
+		if !s.Svc.Limiter.Allow(r.Context(), "mcp:"+p.UserID, 600, time.Minute) {
+			writeErr(w, &core.Error{Status: 429, Msg: "rate limit exceeded"})
+			return
+		}
+		fwd := http.Header{}
+		for _, k := range []string{"Authorization", "Cookie", "X-Csrf-Token", "X-Forwarded-For"} {
+			if v := r.Header.Values(k); len(v) > 0 {
+				fwd[k] = v
+			}
+		}
+		if p.Kind == "session" {
+			fwd.Set("Origin", s.Svc.Cfg.PublicURL) // the outer request passed the origin + CSRF checks
+		}
+		c := &meadowclient.Client{URL: "http://meadow.internal", HTTP: &http.Client{Timeout: 2 * time.Minute,
+			Transport: loopback{h: root(), hdr: fwd, remote: r.RemoteAddr}}}
+		sdk.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), mcpClientKey{}, c)))
+	})
+}
+
+// loopback is an http.RoundTripper that serves requests with the server's own
+// handler, in-process.
+type loopback struct {
+	h      http.Handler
+	hdr    http.Header
+	remote string
+}
+
+func (l loopback) RoundTrip(req *http.Request) (*http.Response, error) {
+	r := req.Clone(req.Context())
+	r.RequestURI = req.URL.RequestURI()
+	r.RemoteAddr = l.remote
+	for k, v := range l.hdr {
+		r.Header[k] = v
+	}
+	if r.Body == nil {
+		r.Body = http.NoBody
+	}
+	rec := httptest.NewRecorder()
+	l.h.ServeHTTP(rec, r)
+	res := rec.Result()
+	b, _ := io.ReadAll(res.Body)
+	res.Body = io.NopCloser(bytes.NewReader(b))
+	res.Request = req
+	return res, nil
+}

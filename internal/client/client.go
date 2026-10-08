@@ -222,6 +222,11 @@ func (c *Client) Publish(w, dir string, o PublishOptions) (map[string]any, error
 	if o.GitSHA == "" {
 		o.GitSHA, o.GitRef, o.RepoURL = GitInfo(dir)
 	}
+	return c.PublishBytes(w, man, bundle, o)
+}
+
+// PublishBytes publishes a manifest and an already built bundle (nil for none).
+func (c *Client) PublishBytes(w string, man, bundle []byte, o PublishOptions) (map[string]any, error) {
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
 	fw, _ := mw.CreateFormFile("manifest", "meadow.yaml")

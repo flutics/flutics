@@ -195,9 +195,11 @@ func isTrusted(a netip.Addr, trusted []netip.Prefix) bool {
 	return false
 }
 
-// Handler returns the platform origin handler (shell + API + SCIM + SSO + hooks).
+// Handler returns the platform origin handler (shell + API + SCIM + SSO + hooks + MCP).
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
+	var root http.Handler
+	mux.Handle("/mcp", s.mcpHTTP(func() http.Handler { return root }))
 	for _, rt := range s.routes {
 		rt := rt
 		mux.HandleFunc(rt.Method+" "+rt.Path, func(w http.ResponseWriter, r *http.Request) { s.serveRoute(rt, w, r) })
@@ -212,7 +214,8 @@ func (s *Server) Handler() http.Handler {
 		writeErr(w, &core.Error{Status: 404, Msg: "no such endpoint"})
 	})
 	mux.HandleFunc("/", s.serveShell)
-	return s.middleware(mux)
+	root = s.middleware(mux)
+	return root
 }
 
 // healthz is liveness: the process is up and serving HTTP. It does not touch

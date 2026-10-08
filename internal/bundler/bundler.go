@@ -5,10 +5,8 @@ package bundler
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/evanw/esbuild/pkg/api"
 )
@@ -50,21 +48,5 @@ func Build(dir string, minify bool) ([]byte, error) {
 		Loader:            map[string]api.Loader{".svg": api.LoaderDataURL, ".png": api.LoaderDataURL, ".css": api.LoaderText},
 		Banner:            map[string]string{"js": "/* meadow app bundle */"},
 	})
-	if len(res.Errors) > 0 {
-		msgs := []string{}
-		for _, m := range res.Errors {
-			loc := ""
-			if m.Location != nil {
-				loc = fmt.Sprintf("%s:%d:%d: ", m.Location.File, m.Location.Line, m.Location.Column)
-			}
-			msgs = append(msgs, loc+m.Text)
-		}
-		return nil, errors.New("build failed:\n  " + strings.Join(msgs, "\n  "))
-	}
-	for _, f := range res.OutputFiles {
-		if strings.HasSuffix(f.Path, ".js") {
-			return f.Contents, nil
-		}
-	}
-	return nil, errors.New("build produced no output")
+	return output(res)
 }
