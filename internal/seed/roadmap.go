@@ -3,8 +3,6 @@ package seed
 import (
 	"context"
 	"time"
-
-	"github.com/allanbr/meadow/internal/core"
 )
 
 // roadmapCard is one card of the Roadmap example app, taken from plans/*.html.
@@ -95,8 +93,9 @@ var roadmapCards = []roadmapCard{
 	{"", "Roadmap app", "This board: plan items as cards, linked to the plans pages.", "done", "P2", "product", "roadmap", "done", 0, "-"},
 }
 
-func seedRoadmap(ctx context.Context, s *core.Service, ids map[string]string, now time.Time) error {
-	rm := schemaOf(ctx, s, "roadmap")
+func seedRoadmap(ctx context.Context, w *rowWriter, now time.Time) error {
+	ids := w.ids
+	rm := schemaOf(ctx, w.s, "roadmap")
 	pos := map[string]float64{}
 	for i, c := range roadmapCards {
 		pos[c.status] += 1000
@@ -113,7 +112,7 @@ func seedRoadmap(ctx context.Context, s *core.Service, ids map[string]string, no
 			days = c.days
 		}
 		ts := now.Add(-time.Duration(len(roadmapCards)-i) * time.Hour)
-		if _, err := s.DB.Exec(ctx, `insert into `+rm+`.cards(code, title, description, status, position, priority, area, plan, plan_section, estimate_days, owner_id, created_by, created_at, updated_at)
+		if err := w.exec("admin", `insert into `+rm+`.cards(code, title, description, status, position, priority, area, plan, plan_section, estimate_days, owner_id, created_by, created_at, updated_at)
 			values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13)`,
 			code, c.title, c.desc, c.status, pos[c.status], c.prio, c.area, c.plan, c.section, days, owner, ids["admin"], ts); err != nil {
 			return err
