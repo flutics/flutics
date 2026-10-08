@@ -3,7 +3,11 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -389,5 +393,43 @@ func TestLoginRateLimit(t *testing.T) {
 	}
 	if last != 429 {
 		t.Fatalf("want 429 after repeated failures, got %d", last)
+	}
+}
+
+func TestGitHook(t *testing.T) {
+	e := setup(t)
+	post := func(body, sig string) (int, map[string]any) {
+		req, _ := http.NewRequest("POST", e.srv.URL+"/hooks/git", strings.NewReader(body))
+		req.Header.Set("X-GitHub-Event", "push")
+		if sig != "" {
+			req.Header.Set("X-Hub-Signature-256", sig)
+		}
+		res, err := http.DefaultClient.Do(req)
+		must(t, err)
+		defer res.Body.Close()
+		var out map[string]any
+		json.NewDecoder(res.Body).Decode(&out)
+		return res.StatusCode, out
+	}
+	body := `{"ref":"refs/heads/main","after":"abc123","repository":{"full_name":"acme/crm","clone_url":"https://github.com/acme/crm.git"}}`
+	if st, _ := post(body, ""); st != 503 {
+		t.Fatalf("unconfigured hook must 503, got %d", st)
+	}
+	e.svc.Cfg.GitWebhookSecret = "s3cret"
+	if st, _ := post(body, "sha256=00"); st != 401 {
+		t.Fatalf("bad signature must 401, got %d", st)
+	}
+	_, err := e.svc.DB.Exec(ctx, `update meadow.apps set repo_url = 'https://github.com/acme/crm' where slug = 'sales-crm'`)
+	must(t, err)
+	m := hmac.New(sha256.New, []byte("s3cret"))
+	m.Write([]byte(body))
+	st, out := post(body, "sha256="+hex.EncodeToString(m.Sum(nil)))
+	if st != 202 || fmt.Sprint(out["queued"]) != "[sales-crm]" {
+		t.Fatalf("signed push must queue sales-crm, got %d %v", st, out)
+	}
+	var n int
+	e.svc.DB.QueryRow(ctx, `select count(*) from meadow.deploys where status = 'queued' and sha = 'abc123'`).Scan(&n)
+	if n != 1 {
+		t.Fatalf("expected one queued deploy, got %d", n)
 	}
 }
