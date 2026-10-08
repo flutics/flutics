@@ -7,14 +7,16 @@ runs every query as the signed-in user, and serves the app in a sandboxed iframe
 inside one shell with a catalog, tabs, a command palette and admin pages.
 
 Roadmap, decision log and plans: [`plans/index.html`](plans/index.html)
-(production readiness, agent access, Dolibarr).
+(production readiness, scalability, agent access, Dolibarr).
 
 ```
 examples/        Sales CRM, Ops Tickets, Revenue Report, FX Rates (dataset)
 cmd/meadow-server  API + shell origin (:8080) + app content origin (:8081)
-cmd/meadow       CLI and MCP server
+cmd/meadow       CLI and MCP server (stdio)
+cmd/meadow-cloud telemetry collector and release feed (separate deployable)
 internal/        manifest, core (publish, runtime, sharing), server (HTTP, SCIM, SSO), rbac, auth, …
 web/             shell SPA (React, antd, Vite) and the app toolchain (import map + SDK)
+site/            marketing site (static Vite + React; own README, deploys separately)
 skills/meadow-apps/SKILL.md   guide for coding agents
 AGENTS.md        rules for agents working on this repo (keep README.md and plans/ current)
 plans/           roadmap, decision log and design plans (HTML; open plans/index.html)
@@ -96,10 +98,34 @@ served at `GET /api/v1/manifest/schema`.
 
 ### MCP
 
-`meadow mcp` is an MCP server on stdio (official Go SDK) using the CLI's login.
 Tools: `get_manifest_schema`, `scaffold_app`, `validate_manifest`,
 `publish_app`, `list_workspaces`, `list_apps`, `get_app`, `run_query`,
-`run_action`.
+`run_action` (official Go SDK).
+
+**Over HTTP, built into the server.** `meadow-server` serves MCP (Streamable
+HTTP) at `/mcp` on the main origin, on by default (`MCP_SERVER_ENABLED=false`
+turns it off; the route then answers 404). It authenticates exactly like the
+API: `Authorization: Bearer <personal access token>` or a browser session (with
+the CSRF header). Each request builds a fresh MCP server bound to the caller, and
+tools call the same API handlers in-process, so RBAC, row-level security, rate
+limits (600/min per user for MCP) and audit events are identical to the CLI. It
+is stateless (no MCP session ids), so any instance behind a load balancer can
+answer any request. Browser requests from a foreign `Origin` are refused; a
+missing or bad token gets `401` with `WWW-Authenticate: Bearer`.
+
+```json
+{ "mcpServers": { "meadow": { "url": "https://app.allanbr.net/mcp",
+  "headers": { "Authorization": "Bearer mdw_pat_..." } } } }
+```
+
+Over HTTP the server has no filesystem access: `publish_app` takes
+`manifest` (YAML text) and `files` (`{"src/main.tsx": "...", ...}`) and bundles
+them in memory (relative imports and the toolchain packages only; at most 200
+files, 1 MB each, 4 MB total). `scaffold_app` returns the files instead of
+writing them, and `dir` arguments are rejected. `workspace` is required.
+
+**Local, over stdio.** `meadow mcp` runs the same tools on stdio with the CLI's
+login and can read and write a local app directory (`dir`).
 
 ```json
 { "mcpServers": { "meadow": { "command": "meadow", "args": ["mcp"] } } }
@@ -178,13 +204,18 @@ queries and actions (CORS: content origin only, no credentials).
 - Every route declares its permission in one table (`internal/server/routes.go`),
   enforced by middleware. A test fails if a workspace route has none.
   Admins cannot grant permissions they do not hold.
-- Rate limits (token buckets, burst = the limit, in memory per server
-  process): 10/min per client IP on `POST /api/v1/auth/*`, 1200/min per user on
-  the authenticated API, 600/min per user and app on the iframe runtime, and the
-  manifest's `rate_limit` per query or action, user and app (defaults 120/min and
-  60/min). Exceeding one returns 429. With several server tasks the effective
-  limit multiplies; use WAF limits at the edge until a shared store exists. CORS
-  is strict: same-origin plus explicit `MEADOW_CORS_ORIGINS`.
+- Rate limits (GCRA, burst = the limit), shared by all instances: 10/min per
+  client IP on `POST /api/v1/auth/*` and 30/min on SSO callbacks (both fail
+  closed if the store is down), 1200/min per user on the authenticated API,
+  600/min per user on `/mcp`, 600/min per user and app on the iframe runtime, and
+  the manifest's `rate_limit` per query or action, user and app (defaults
+  120/min and 60/min; these fail open). Exceeding one returns 429. The store is
+  Postgres (an unlogged table) by default, Redis/Valkey when `REDIS_URL` is set,
+  or process memory with `MEADOW_RATE_LIMIT_BACKEND=memory` (single instance
+  only). The client IP is the TCP peer unless the peer is in
+  `MEADOW_TRUSTED_PROXIES`; then the rightmost untrusted `X-Forwarded-For` hop
+  is used (see [Scaling out](#scaling-out)). CORS is strict: same-origin plus
+  explicit `MEADOW_CORS_ORIGINS`.
 
 **Data sharing.** Tables are private by default. A table or a versioned
 export (`deals_v1`, a view in `exports_app_{id}`) declares a visibility level:
@@ -242,11 +273,15 @@ the admin **Events** page (filter by type, app or text; click a row for the
 JSON payload) or with `GET /api/v1/workspaces/{ws}/events?type=&app=&q=&before=`.
 
 Events go through a small queue interface (`internal/events`: `Publish`,
-`Consume`, `Close`) to a persister that writes `meadow.events`. The only queue
-shipped is in-process: events are published after the action commits, the
-persister retries a failed write with backoff, and events still buffered when
-the process exits are lost. A durable transport (Redis Streams, SQS) fits behind
-the same interface.
+`Consume`, `Close`) to a persister that writes `meadow.events`. The default is a
+transactional outbox (`MEADOW_EVENTS=outbox`): the event row is inserted into
+`meadow.event_outbox` in the same transaction as the action or publish, so an
+event exists exactly when the change committed. Every instance runs a
+dispatcher that claims rows with `FOR UPDATE SKIP LOCKED` (woken by
+`NOTIFY meadow_outbox`, with a 2 s poll as fallback), delivers each event once,
+and records `processed_by` and `attempts`; failures retry with backoff up to 5
+times. Processed rows are deleted after 7 days. `MEADOW_EVENTS=inprocess` keeps
+the old in-memory queue (single instance; buffered events are lost on exit).
 
 ## Outbound webhooks
 
@@ -351,12 +386,153 @@ queries:
   workspace (Settings > Connections)`), when no warehouse can be resolved, or
   when the warehouse is not in the connection's allowlist.
 
+## Scaling out
+
+Any number of `meadow-server` instances can share one Postgres database. All
+shared state is in Postgres (or Redis for rate limits); nothing depends on
+sticky sessions.
+
+| Concern | How instances coordinate |
+|---|---|
+| Sessions, tokens, settings, apps | rows in Postgres (sessions and PATs are stored hashed) |
+| Rate limits | Postgres unlogged table (default) or Redis/Valkey (`REDIS_URL`); GCRA, one atomic statement per check |
+| Events | transactional outbox, claimed with `SKIP LOCKED`; each event is delivered once ([Events](#events)) |
+| Periodic jobs (telemetry, cleanup) | `meadow.jobs`: an instance claims a job with one conditional `UPDATE`, so each run happens once per period cluster-wide |
+| Settings (storage backend) | saved in Postgres, then `NOTIFY meadow_settings`; every instance reloads, with a 30 s poll as fallback |
+| Migrations, seed | `pg_advisory_lock` (727001 migrate, 727002 bootstrap): instances starting together wait for each other |
+| Instance list | heartbeats in `meadow.instances` every 15 s (`GET /api/v1/admin/cluster`, instance admins) |
+| Git push webhooks | deduplicated by `X-GitHub-Delivery` |
+| App bundles | must be shared storage (S3/R2/MinIO) with more than one instance; the server warns at startup otherwise |
+
+**Behind a load balancer.** Set `MEADOW_TRUSTED_PROXIES` to the load balancer's
+addresses (CIDRs, or `private` for RFC 1918 + loopback, which suits an ALB in a
+VPC). Without it, every request appears to come from the load balancer and all
+users share one sign-in rate limit.
+
+**Health.** `GET /healthz` is liveness (process up, no dependencies).
+`GET /readyz` is readiness: `503` while draining, when Postgres is unreachable,
+when migrations are pending, or when the Redis rate-limit store is unreachable.
+Point the ALB target group at `/readyz`.
+
+**Shutdown.** On SIGTERM the server marks itself not ready, waits
+`MEADOW_DRAIN_DELAY` (so the load balancer stops sending traffic), finishes
+in-flight requests within `MEADOW_SHUTDOWN_TIMEOUT`, then stops background work
+and removes its heartbeat. Set the ECS `stopTimeout` above the sum.
+
+**Database.** `DATABASE_URL` (or `MEADOW_DATABASE_URL`) with
+`sslmode=require` or `verify-full` for RDS. `MEADOW_DB_MAX_CONNS` (default 20)
+caps each instance's pool, so plan `instances × max_conns` below the RDS
+`max_connections`. `MEADOW_DB_IAM_AUTH=true` signs a short-lived RDS IAM token
+per new connection (needs TLS, `MEADOW_DB_REGION` or `AWS_REGION`, and
+`rds-db:connect` for the task role); the URL then carries no password.
+
+**ECS, N tasks behind an ALB.**
+
+```
+ALB (health check /readyz, deregistration delay 15s)
+ └─ ECS service, N Fargate tasks: meadow-server
+      env: DATABASE_URL=postgres://meadow@db.xxx.rds.amazonaws.com:5432/meadow?sslmode=verify-full
+           MEADOW_DB_IAM_AUTH=true  AWS_REGION=eu-central-1
+           REDIS_URL=rediss://master.meadow.xxx.cache.amazonaws.com:6379   (optional)
+           MEADOW_TRUSTED_PROXIES=private  MEADOW_DRAIN_DELAY=10s
+           MEADOW_STORAGE=s3  MEADOW_S3_BUCKET=...  MEADOW_SECRET=(Secrets Manager)
+      stopTimeout: 45
+ ├─ RDS for PostgreSQL (Multi-AZ)
+ └─ ElastiCache for Valkey (TLS, optional)
+```
+
+**Compose.** `docker compose -f docker-compose.yml -f compose.scale.yml up --scale api=3`
+runs three instances behind nginx on :8080 (`deploy/nginx-scale.conf`); add
+`--profile redis` and `REDIS_URL=redis://redis:6379` for the Redis store.
+
+**Check it locally.** `scripts/multi-instance-demo.sh` starts two instances on a
+fresh database plus a local collector and checks: migrations racing, the
+sign-in and app rate limits shared, events processed once, a settings change
+applied on both, telemetry sent once, MCP across instances and graceful
+shutdown. Run it again with `REDIS_URL=redis://127.0.0.1:6379/2`.
+
+## Telemetry
+
+Self-hosted servers send one anonymous usage report a day so we know which
+versions and deployment shapes are in use. It is **on by default**, and the
+startup log says so in one line.
+
+**Turn it off** with any of:
+
+| Where | Setting |
+|---|---|
+| Environment | `MEADOW_TELEMETRY=off` (also `false`, `0`, `no`) or `DO_NOT_TRACK=1` |
+| docker compose | `environment: { MEADOW_TELEMETRY: "off" }` in `docker-compose.yml`, or `MEADOW_TELEMETRY=off` in `.env` |
+| ECS task definition | `{"name": "MEADOW_TELEMETRY", "value": "off"}` in the container's `environment` |
+| UI | Settings > Telemetry > "Send usage report" (instance admins; audited) |
+
+The environment wins: when it turns telemetry off, the UI switch is disabled and
+says why. `MEADOW_TELEMETRY_URL` changes the endpoint (default
+`https://telemetry.allanbr.net/v1/telemetry/ping`).
+
+**What is sent.** Settings > Telemetry > "View payload" shows the exact JSON
+for the next report and the last one sent. Schema version 1, every field:
+
+| Field | Example | Meaning |
+|---|---|---|
+| `schema` | `1` | payload version |
+| `installation_id` | random UUID | generated in this installation's database; not derived from anything |
+| `version` | `0.4.0` | Meadow release |
+| `go_version`, `os`, `arch` | `go1.24.4`, `linux`, `amd64` | build platform |
+| `deployment.container` | `ecs` | `none`, `docker`, `kubernetes` or `ecs` |
+| `deployment.instances` | `3` | server instances with a heartbeat in the last 2 minutes |
+| `deployment.storage` | `s3` | `local` or `s3` |
+| `deployment.rate_limit` | `postgres` | `memory`, `postgres` or `redis` |
+| `deployment.events` | `postgres-outbox` | `postgres-outbox` or `inprocess` |
+| `deployment.postgres` | `17` | Postgres major version |
+| `counts.workspaces`, `counts.users`, `counts.apps`, `counts.published_apps` | `10-99` | bucketed: `0`, `1-9`, `10-99`, `100-999`, `1000-9999`, `10000-99999`, `100000+` |
+| `counts.queries_24h`, `counts.actions_24h` | `1000-9999` | bucketed runtime calls in the last 24 hours |
+| `features.sso`, `features.scim`, `features.snowflake` | `true` | whether any workspace uses them |
+
+Never sent: emails, names, hostnames, IP addresses (the collector does not store
+the sender's IP either), workspace or app names, SQL, data, tokens or secrets.
+The collector rejects payloads with unknown fields.
+
+**When.** One report `MEADOW_TELEMETRY_DELAY` (5 min) after startup, then every
+`MEADOW_TELEMETRY_INTERVAL` (24 h) with up to an hour of jitter. Only one
+instance per cluster sends (a `meadow.jobs` claim). Requests time out after 10 s
+and never block anything; failures are logged at debug level.
+
+## Telemetry collector (meadow-cloud)
+
+`cmd/meadow-cloud` receives reports and publishes the latest release. It is a
+separate service with its own database (schema `cloud`, embedded migrations).
+
+| Endpoint | |
+|---|---|
+| `POST /v1/telemetry/ping` | validates the v1 payload strictly; rate-limited per installation (4/h) and per IP (60/h); returns 202 |
+| `GET /v1/releases/latest` | `{version, published_at, changelog_url, notes}` |
+| `GET /v1/admin/stats` | `Authorization: Bearer $MEADOW_CLOUD_ADMIN_TOKEN`: installs, active over 7 and 30 days, version distribution |
+| `GET /healthz` | liveness |
+
+Configuration: `MEADOW_CLOUD_DATABASE_URL` (or `DATABASE_URL`),
+`MEADOW_CLOUD_ADDR` (`:8090`), `MEADOW_CLOUD_ADMIN_TOKEN`,
+`MEADOW_TRUSTED_PROXIES`, and `MEADOW_CLOUD_LATEST_VERSION`,
+`MEADOW_CLOUD_CHANGELOG_URL`, `MEADOW_CLOUD_RELEASE_NOTES` to set the release at
+startup. Build with `Dockerfile.cloud`; `docker compose --profile cloud up`
+runs it on :8090.
+
+## Marketing site
+
+`site/` is the public landing page (static Vite + React, light and dark,
+reduced-motion aware). It builds and deploys separately from the product; set
+`VITE_SITE_URL` (e.g. `https://meadow.allanbr.net`) and `VITE_APP_URL`
+(`https://app.allanbr.net`) at build time. Pricing, comparison and FAQ content
+live in `site/src/data/`. Photo credits: `site/CREDITS.md`. See
+[`site/README.md`](site/README.md).
+
 ## AWS target
 
 ```
 Route 53 ─► CloudFront ─┬─► S3 (OAC)        shell SPA, toolchain, app bundles (immutable, versioned paths)
-                        └─► ALB ─► ECS Fargate (meadow-server, ≥2 tasks, private subnets)
-                                     ├─► RDS for PostgreSQL (Multi-AZ, IAM auth, encrypted)
+                        └─► ALB ─► ECS Fargate (meadow-server, N tasks, private subnets)
+                                     ├─► RDS for PostgreSQL (Multi-AZ, TLS, IAM auth, encrypted)
+                                     ├─► ElastiCache for Valkey/Redis (optional: rate limits, TLS)
                                      ├─► S3 (bundle storage: MEADOW_STORAGE=s3 or Settings > Storage)
                                      └─► Secrets Manager (MEADOW_SECRET, OIDC/Snowflake client secrets, webhook secrets)
 ```
@@ -365,15 +541,31 @@ Route 53 ─► CloudFront ─┬─► S3 (OAC)        shell SPA, toolchain, ap
   domain for app content (e.g. `meadow-apps.example.net`), so the iframe is
   cross-site. CloudFront serves `/apps/*` and `/tc/*` from S3, with a response
   headers policy or a CloudFront Function setting the CSP.
-- ECS tasks run `meadow-server -migrate` as a one-off task before rolling deploys.
-- WAF on CloudFront/ALB for rate limiting at the edge. CloudWatch logs and
+- ECS tasks run `meadow-server -migrate` as a one-off task before rolling deploys
+  (tasks also migrate on start, serialized by an advisory lock).
+- ALB target group health check: `/readyz`; deregistration delay ≥
+  `MEADOW_DRAIN_DELAY`. Details in [Scaling out](#scaling-out).
+- WAF on CloudFront/ALB for coarse rate limiting at the edge. CloudWatch logs and
   metrics come from structured logs.
 
 ## Configuration
 
 | Variable | Default |
 |---|---|
-| `MEADOW_DATABASE_URL` | `postgres://meadow:meadow@localhost:5432/meadow?sslmode=disable` |
+| `MEADOW_DATABASE_URL` or `DATABASE_URL` | `postgres://meadow:meadow@localhost:5432/meadow?sslmode=disable` |
+| `MEADOW_DB_MAX_CONNS`, `MEADOW_DB_MIN_CONNS` | `20`, `0` (per instance; `pool_max_conns` in the URL also works) |
+| `MEADOW_DB_IAM_AUTH`, `MEADOW_DB_REGION` | `false`; region defaults to `AWS_REGION` (RDS IAM tokens, TLS required) |
+| `REDIS_URL` or `MEADOW_REDIS_URL` | unset; `redis://` or `rediss://` (TLS) for shared rate limits |
+| `MEADOW_RATE_LIMIT_BACKEND` | `auto` (redis if `REDIS_URL`, else postgres); `memory` for a single instance |
+| `MEADOW_EVENTS` | `outbox`; `inprocess` for the in-memory queue |
+| `MEADOW_TRUSTED_PROXIES` | unset; CIDRs or IPs of load balancers, or `private` |
+| `MEADOW_INSTANCE_ID` | random `i-…` per process |
+| `MEADOW_DRAIN_DELAY`, `MEADOW_SHUTDOWN_TIMEOUT` | `0s`, `25s` |
+| `MEADOW_LOG_LEVEL` | `info` (`debug`, `warn`, `error`) |
+| `MCP_SERVER_ENABLED` | `true`: MCP over HTTP at `/mcp` |
+| `MEADOW_TELEMETRY`, `DO_NOT_TRACK` | on; `MEADOW_TELEMETRY=off` or `DO_NOT_TRACK=1` turns telemetry off |
+| `MEADOW_TELEMETRY_URL` | `https://telemetry.allanbr.net/v1/telemetry/ping` |
+| `MEADOW_TELEMETRY_DELAY`, `MEADOW_TELEMETRY_INTERVAL` | `5m`, `24h` |
 | `MEADOW_ADDR` / `MEADOW_CONTENT_ADDR` | `:8080` / `:8081` |
 | `MEADOW_PUBLIC_URL` / `MEADOW_CONTENT_URL` | `http://localhost:8080` / `http://127.0.0.1:8081` |
 | `MEADOW_SECRET` | dev value; required (≥32 chars) when the public URL is not localhost |

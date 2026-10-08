@@ -34,6 +34,13 @@ With MCP (`meadow mcp` on stdio), the same loop is: `get_manifest_schema` →
 `scaffold_app` → edit → `validate_manifest` → `publish_app` (`dry_run` first) →
 `run_query` / `run_action` to check.
 
+The server also serves these tools over HTTP at `https://<meadow host>/mcp`
+(Bearer personal access token). There is no filesystem there: pass `workspace`
+explicitly, take the files `scaffold_app` returns, and call `publish_app` with
+`manifest` (the YAML text) and `files` (`{"src/main.tsx": "..."}`) instead of
+`dir`. Imports must be relative or toolchain packages (`react`, `antd`,
+`@ant-design/icons`, `dayjs`, `@meadow/sdk`).
+
 ## Manifest
 
 ```yaml
