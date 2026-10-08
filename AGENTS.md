@@ -18,7 +18,7 @@ cmd/meadow          CLI and MCP server
 internal/           manifest, core (publish, runtime, sharing), server (HTTP, SCIM, SSO),
                     rbac, auth, storage, events, db (migrations), seed, testdb
 web/                shell SPA (React + antd + Vite) and the app toolchain (import map + SDK)
-examples/           Sales CRM, Ops Tickets, Revenue Report, FX Rates (dataset)
+examples/           Sales CRM, Ops Tickets, Revenue Report, Roadmap, FX Rates (dataset)
 skills/meadow-apps/ SKILL.md for agents building apps on Meadow
 plans/              HTML plans: index, roadmap + decision log, production readiness, agent access, …
 ```

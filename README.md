@@ -10,7 +10,7 @@ Roadmap, decision log and plans: [`plans/index.html`](plans/index.html)
 (production readiness, scalability, agent access, Dolibarr).
 
 ```
-examples/        Sales CRM, Ops Tickets, Revenue Report, FX Rates (dataset)
+examples/        Sales CRM, Ops Tickets, Revenue Report, Roadmap, FX Rates (dataset)
 cmd/meadow-server  API + shell origin (:8080) + app content origin (:8081)
 cmd/meadow       CLI and MCP server (stdio)
 cmd/meadow-cloud telemetry collector and release feed (separate deployable)
@@ -95,6 +95,29 @@ meadow query vendor-reviews list_items --args '{"limit": 5}'
 The manifest format, SDK and sharing rules are in
 [`skills/meadow-apps/SKILL.md`](skills/meadow-apps/SKILL.md); the JSON Schema is
 served at `GET /api/v1/manifest/schema`.
+
+### Examples
+
+All of them are published to **Acme Sales** by the seed.
+
+| | |
+|---|---|
+| `examples/sales-crm` | Companies and deals. `companies` is a public table; `deals_v1` and `create_deal` are protected exports. |
+| `examples/ops-tickets` | Tickets with priority and assignee; imports `sales-crm.companies`. |
+| `examples/revenue-report` | Bookings by month and region; imports `sales-crm.deals_v1`. |
+| `examples/roadmap` | Meadow's own roadmap as a kanban board (Backlog, Next, In progress, Review, Done), seeded from `plans/`. |
+| `examples/fx-rates` | Admin-owned dataset (`kind: dataset`) with a public `rates` table. |
+
+**Roadmap.** Each card has an optional plan ID (`PR-11`), priority (P0–P2),
+area, estimate in days, owner and the plan page and section it came from.
+Dragging a card calls the typed `move_card` action (status and a fractional
+position); a status change also writes a row to `activity` with `log_move`,
+shown in the card drawer. Filters (area, priority, plan) and search are
+arguments of the `list_cards` query. Anyone can add cards; the owner, the author,
+IT and Platform Admins can edit or move them; only Platform Admins delete.
+Plan links need the address where `plans/` is served: set it with the gear
+button (stored in the app's `settings` table, Platform Admins only); without
+it the drawer shows the `plans/<page>.html#<section>` path.
 
 ### MCP
 

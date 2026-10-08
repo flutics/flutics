@@ -1,0 +1,123 @@
+package seed
+
+import (
+	"context"
+	"time"
+
+	"github.com/allanbr/meadow/internal/core"
+)
+
+// roadmapCard is one card of the Roadmap example app, taken from plans/*.html.
+// plan and section point at the plan page and its anchor (plans/<plan>.html#<section>).
+type roadmapCard struct {
+	code, title, desc, status, prio, area, plan, section string
+	days                                                 float64 // 0 = no estimate
+	owner                                                string  // person key; "" = unassigned
+}
+
+// Owners by area for seeded cards that have someone on them.
+var roadmapOwners = map[string]string{
+	"security": "alex", "scaling": "casey", "ops": "casey", "agents": "sam",
+	"data": "jordan", "integrations": "taylor", "product": "admin",
+}
+
+var roadmapCards = []roadmapCard{
+	// Production readiness, P0
+	{"PR-01", "Real IdP tests for OIDC SSO and SCIM (Entra ID, Okta)", "Developer tenants in Entra ID and Okta, manual provisioning and sign-in runs, and a Go test with an in-process OIDC issuer covering login, nonce/state mismatch, JIT users, require-SSO and group claims.", "next", "P0", "security", "production-readiness", "pr-01", 2, "-"},
+	{"PR-02", "Real AWS S3 and Cloudflare R2 tests", "Run the storage tests and Settings > Storage Test connection against an AWS bucket and an R2 bucket; document the minimal IAM policy.", "next", "P0", "ops", "production-readiness", "pr-02", 0.5, "-"},
+	{"PR-03", "Hardened production configuration", "MEADOW_ENV=production with strict startup validation, HSTS on both origins, read/write/idle timeouts, and no seed data in production templates. Trusted proxies shipped with the scalability work.", "next", "P0", "security", "production-readiness", "pr-03", 1.5, "-"},
+	{"PR-04", "Audit log with admin UI and export", "One audit entry shape (actor kind, token, IP, request id), coverage of sign-ins, permission changes, tokens and agent calls, an admin Audit page with filters and streamed CSV / JSON Lines export.", "next", "P0", "security", "production-readiness", "pr-04", 3, "-"},
+	{"PR-05", "Server-side token revocation on logout", "DELETE /api/v1/me/tokens/current authenticated by the token itself; meadow logout calls it. Sign out other sessions in Settings.", "next", "P0", "security", "production-readiness", "pr-05", 0.5, "-"},
+	{"PR-06", "Reject unknown manifest keys", "Strict decoding at every level with the YAML path and a suggestion; reject cache: until it is implemented. Same check in meadow validate, MCP and the publish API.", "next", "P0", "product", "production-readiness", "pr-06", 0.5, "-"},
+	{"PR-07", "Hide admin pages from members", "Show the Admin section only with an admin permission; read APIs return only name and id to non-admins; 403 page on direct navigation.", "next", "P0", "security", "production-readiness", "pr-07", 0.5, "-"},
+	{"PR-08", "Default-workspace membership check", "Reject non-member workspaces with the same 400 as unknown ones.", "next", "P0", "security", "production-readiness", "pr-08", 0.25, "-"},
+	{"PR-09", "Per-app query timeouts, row caps and result size limits", "Result byte cap with truncated: true, instance ceilings (MEADOW_MAX_QUERY_TIMEOUT, MEADOW_MAX_ROWS, MEADOW_MAX_RESULT_BYTES), lock_timeout and idle_in_transaction_session_timeout per app transaction.", "next", "P0", "scaling", "production-readiness", "pr-09", 1, "-"},
+	{"PR-10", "Backup, restore and DR guidance", "Runbook for RDS backups with PITR, S3 versioning and MEADOW_SECRET backup; meadow-server -repair recreates app roles and grants; restore drill with recorded timings.", "next", "P0", "ops", "production-readiness", "pr-10", 1, "-"},
+	{"PR-11", "Health, readiness, metrics and structured logs", "Shipped: /healthz, /readyz, graceful drain, MEADOW_LOG_LEVEL. Left: JSON logs with request ids, Prometheus metrics, dashboards and alarms.", "in_progress", "P0", "ops", "production-readiness", "pr-11", 1, "-"},
+	{"PR-12", "Dependency and container scanning, SBOM in CI", "GitHub Actions with build, vet, tests against Postgres, govulncheck, npm audit, Trivy and a Syft SBOM; base images pinned by digest.", "next", "P0", "security", "production-readiness", "pr-12", 1, "-"},
+	{"PR-13", "Deploy pipeline for the platform", "Infrastructure as code for the AWS target, CI deploys to staging with a migration task, smoke test and rollback; a short guide for single-container hosts.", "next", "P0", "ops", "production-readiness", "pr-13", 2, "-"},
+	// Production readiness, P1 and P2
+	{"PR-14", "Shared rate limiting and live rate_limit changes", "GCRA on Postgres (default) or Redis; the rate spec is part of the key, so a republished rate_limit applies on the next call.", "done", "P1", "scaling", "production-readiness", "pr-14", 2, "-"},
+	{"PR-15", "Durable events (transactional outbox)", "Outbox row written in the action or publish transaction; dispatchers on every instance claim with FOR UPDATE SKIP LOCKED.", "done", "P1", "scaling", "production-readiness", "pr-15", 2, "-"},
+	{"PR-16", "Connection pool limits per app", "Per-app concurrency limit and a reserved slice of the pool for platform requests; 503 with Retry-After on acquire timeout.", "backlog", "P1", "scaling", "production-readiness", "pr-16", 1.5, ""},
+	{"PR-17", "Secret rotation", "Key ring with MEADOW_SECRET_PREVIOUS and -reseal, optional SCIM token expiry, dual webhook signatures during rotation.", "backlog", "P1", "security", "production-readiness", "pr-17", 2, ""},
+	{"PR-18", "Distributed tracing", "OpenTelemetry for HTTP handlers and pgx, OTLP exporter off by default, trace id in logs.", "backlog", "P1", "ops", "production-readiness", "pr-18", 1, ""},
+	{"PR-19", "External penetration test and security review", "Threat model and scope, vendor test on the P0 build, fixes and retest of highs.", "backlog", "P1", "security", "production-readiness", "pr-19", 4, ""},
+	{"PR-20", "Data retention for events and logs", "Shipped: cluster cleanup job for sessions, outbox, heartbeats, usage and rate-limit rows. Left: retention settings and purge for meadow.events and logs.", "in_progress", "P1", "ops", "production-readiness", "pr-20", 1, "-"},
+	{"PR-21", "Git push-to-deploy build worker", "Worker claims queued deploys, builds in an isolated container with a short-lived workspace token, and reports status on the app page. Webhook redelivery dedup already shipped.", "next", "P2", "integrations", "production-readiness", "pr-21", 4, "-"},
+	{"PR-22", "GDPR-style user export and deletion", "ZIP export of a user's data across app tables; anonymizing deletion with pseudonymous audit actors.", "backlog", "P2", "security", "production-readiness", "pr-22", 4, ""},
+
+	// Agent access
+	{"", "Remote MCP over HTTP at /mcp", "Streamable HTTP in meadow-server with PAT or session auth, stateless across instances, in-memory publish.", "done", "P1", "agents", "agent-access", "today", 0, "-"},
+	{"", "Per-app MCP tools from manifests", "Phase 1: tool registry that turns each app's queries and actions into typed tools per user, manifest agent flags and arg descriptions.", "next", "P1", "agents", "agent-access", "phases", 4, "-"},
+	{"", "Remote MCP: tool modes, pagination and list-change notifications", "Phase 2 remainder: Go SDK upgrade, tool modes, pagination cursors and byte caps, tool-list change notifications over LISTEN/NOTIFY, per-token budgets.", "in_progress", "P1", "agents", "agent-access", "phases", 5, "-"},
+	{"", "OAuth for remote MCP clients", "Phase 3: authorization server with Client ID Metadata Documents, DCR, PKCE, consent page, refresh rotation and Settings > Connected agents.", "next", "P1", "agents", "agent-access", "auth", 7, "-"},
+	{"", "Agent access hardening", "Phase 4: server-side confirmation for destructive actions, admin switches, description sanitizing, agent filters on the Audit page.", "backlog", "P1", "agents", "agent-access", "phases", 3, ""},
+	{"", "In-app agentic builder", "Build and change apps from a prompt inside the shell, on top of the existing scaffold, validate and publish tools.", "backlog", "P2", "agents", "roadmap", "deferred", 0, ""},
+
+	// Scalability
+	{"", "Multi-instance: shared state in Postgres", "Cluster jobs, settings via LISTEN/NOTIFY, migration advisory locks, trusted proxies, /readyz and drain; verified live with two instances.", "done", "P1", "scaling", "scalability", "state", 0, "-"},
+	{"", "Test RDS IAM auth and ElastiCache TLS on AWS", "Implemented, not yet run against AWS.", "review", "P1", "scaling", "scalability", "next", 0, "-"},
+	{"", "Validate the compose scale setup with Docker", "Checked with docker compose config only; Docker was not available in the build environment.", "review", "P2", "scaling", "scalability", "next", 0, "-"},
+	{"", "Event queue backends", "Redis Streams / ElastiCache, SQS, GCP Pub/Sub and Azure Service Bus behind the existing queue interface.", "backlog", "P2", "scaling", "roadmap", "deferred", 0, ""},
+
+	// Roadmap: next
+	{"", "Deploy the telemetry collector and the marketing site", "Run meadow-cloud and the site on their own hosts; confirm the contact address on the site.", "next", "P1", "ops", "roadmap", "next", 0, "-"},
+	{"", "Split the shell bundle", "The shell bundle is about 800 kB.", "next", "P2", "product", "roadmap", "next", 0, "-"},
+	{"", "Click-through test of grant approval", "Request, approve and revoke a protected export from the UI.", "next", "P2", "data", "roadmap", "next", 0, "-"},
+	{"", "Copy bundles when switching storage backends", "Today bundles need republishing after a backend move.", "next", "P2", "data", "roadmap", "next", 0, "-"},
+
+	// Roadmap: deferred
+	{"", "Snowflake execution (connections part 2)", "Per-user OAuth against the registered security integration, gosnowflake driver with binds, session role, warehouse, database and schema from the query, statement timeout and max rows, Test connection, Connect Snowflake prompt.", "backlog", "P2", "data", "roadmap", "deferred", 0, ""},
+	{"", "Automations: declarative event subscribers", "on: deal.won → run action, inside Meadow. Until then, signed webhooks to external platforms.", "backlog", "P2", "product", "roadmap", "deferred", 0, ""},
+	{"", "Workflow runner interface and LastCron adapter", "Pluggable interface that hands complex flows to an external engine: start a run with event data, report status back, let the flow call Meadow actions with a scoped token. LastCron first.", "backlog", "P2", "integrations", "roadmap", "deferred", 0, ""},
+	{"", "Workflow runner adapters: Prefect, Airflow, Dagster", "Further adapters on the same interface; Temporal and Step Functions later.", "backlog", "P2", "integrations", "roadmap", "deferred", 0, ""},
+	{"", "Rules layer: validations, defaults, state machines", "Declarative rules compiled to Postgres constraints and triggers.", "backlog", "P2", "product", "roadmap", "deferred", 0, ""},
+	{"", "Composite transactional actions", "Several writes in one action and one transaction (validate invoice, convert proposal to order); sandboxed server functions later.", "backlog", "P2", "product", "dolibarr", "what-meadow-is-missing-to-do-this-well", 8, ""},
+	{"", "Python SDK", "meadow.query, meadow.action and webhook verification.", "backlog", "P2", "integrations", "roadmap", "deferred", 0, ""},
+	{"", "Update check notice for admins", "Show instance admins when a newer release is available, from the meadow-cloud /v1/releases/latest feed.", "backlog", "P2", "product", "roadmap", "deferred", 0, ""},
+
+	// Dolibarr
+	{"", "Dolibarr importer and import runs app", "Importer with mysql and api sources, version-aware mapping and idempotent upserts keyed on dolibarr_id; erp-import app for runs, errors and user mapping.", "backlog", "P2", "integrations", "dolibarr", "erp-import-dolibarr-import-runs-app-importer-tool", 0, ""},
+	{"", "Dolibarr browse apps", "Dictionaries dataset, parties, catalog and projects (editable), sales, billing and purchasing history read-only with list and detail views.", "backlog", "P2", "data", "dolibarr", "meadow-apps", 0, ""},
+	{"", "Bulk actions", "rows: [...] (up to 500) on insert_data and merge_data in one transaction, same coercion and RLS.", "backlog", "P2", "data", "dolibarr", "what-meadow-is-missing-to-do-this-well", 3, ""},
+	{"", "File attachments", "file column type, upload and download endpoints on storage with signed URLs, RLS by row, SDK upload().", "backlog", "P2", "data", "dolibarr", "what-meadow-is-missing-to-do-this-well", 6, ""},
+
+	// Roadmap: done
+	{"", "Manifest, per-app schemas and RLS runtime", "Tables with RLS, typechecked persisted queries, typed actions; one schema and restricted role per app with per-request identity.", "done", "P0", "product", "roadmap", "done", 0, "-"},
+	{"", "Auth: SSO, SCIM and personal access tokens", "argon2id passwords, cookie sessions with CSRF, OIDC SSO, SCIM 2.0, scoped personal access tokens, workspace RBAC.", "done", "P0", "security", "roadmap", "done", 0, "-"},
+	{"", "Data sharing: exports, grants and datasets", "private / protected / public exports with grants and admin-curated datasets.", "done", "P0", "data", "roadmap", "done", 0, "-"},
+	{"", "Storage: local, S3-compatible or Postgres", "Storage setting with encrypted write-only keys and Test connection; MEADOW_STORAGE=postgres for hosts without a shared disk.", "done", "P1", "data", "roadmap", "done", 0, "-"},
+	{"", "Signed outbound webhooks and event log", "Meadow-Signature HMAC-SHA256 on call_webhook; app.published, app.deleted and action.executed on the admin Events page.", "done", "P1", "integrations", "roadmap", "done", 0, "-"},
+	{"", "Snowflake connections, part 1", "Per-query connection, role, warehouse, database and schema in the manifest; read-only validation; workspace registry with write-only OAuth secret; publish-time checks.", "done", "P1", "data", "roadmap", "done", 0, "-"},
+	{"", "Telemetry and meadow-cloud collector", "Anonymous daily report with payload viewer and off switches; collector and release feed.", "done", "P2", "product", "roadmap", "done", 0, "-"},
+	{"", "Marketing site", "Static Vite + React site in site/, deployed separately.", "done", "P2", "product", "roadmap", "done", 0, "-"},
+	{"", "Roadmap app", "This board: plan items as cards, linked to the plans pages.", "done", "P2", "product", "roadmap", "done", 0, "-"},
+}
+
+func seedRoadmap(ctx context.Context, s *core.Service, ids map[string]string, now time.Time) error {
+	rm := schemaOf(ctx, s, "roadmap")
+	pos := map[string]float64{}
+	for i, c := range roadmapCards {
+		pos[c.status] += 1000
+		var owner, code, days any
+		if c.owner == "-" {
+			owner = ids[roadmapOwners[c.area]]
+		} else if c.owner != "" {
+			owner = ids[c.owner]
+		}
+		if c.code != "" {
+			code = c.code
+		}
+		if c.days > 0 {
+			days = c.days
+		}
+		ts := now.Add(-time.Duration(len(roadmapCards)-i) * time.Hour)
+		if _, err := s.DB.Exec(ctx, `insert into `+rm+`.cards(code, title, description, status, position, priority, area, plan, plan_section, estimate_days, owner_id, created_by, created_at, updated_at)
+			values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13)`,
+			code, c.title, c.desc, c.status, pos[c.status], c.prio, c.area, c.plan, c.section, days, owner, ids["admin"], ts); err != nil {
+			return err
+		}
+	}
+	return nil
+}
