@@ -6,6 +6,10 @@ import { Features } from './sections/Features';
 import { Agents } from './sections/Agents';
 import { Integrations } from './sections/Integrations';
 import { Security } from './sections/Security';
+import { Pricing } from './sections/Pricing';
+import { Compare } from './sections/Compare';
+import { Faq } from './sections/Faq';
+import { Cta, Footer } from './sections/Footer';
 
 export function App() {
   return (
@@ -22,7 +26,12 @@ export function App() {
         <Agents />
         <Integrations />
         <Security />
+        <Pricing />
+        <Compare />
+        <Faq />
+        <Cta />
       </main>
+      <Footer />
     </>
   );
 }
