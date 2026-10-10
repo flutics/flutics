@@ -17,6 +17,7 @@
         <a href="scalability.html">Scalability</a>
         <a href="agent-access.html">Agent access</a>
         <a href="dolibarr.html">Dolibarr</a>
+        <a href="transactions.html">Transactions</a>
       </nav>
     </div>
   </header>
@@ -68,6 +69,7 @@
       <h2 id="next">Next (MVP hardening) <a class="anchor" href="#next">#</a></h2>
       <p>Items tagged with an ID are specified, with acceptance criteria, in <a href="production-readiness.html">Production readiness</a>.</p>
       <ul class="checks">
+        <li>Transactional actions, state machines, sequences, idempotency and the app outbox (from the 2026-10-10 implementation brief; <a href="transactions.html">plan</a>) <a href="transactions.html#actions"><span class="tag p0">P0</span></a></li>
         <li>Test OIDC SSO and SCIM against a real IdP (Entra ID, Okta); OIDC SSO has no automated test (SCIM has one) <a href="production-readiness.html#pr-01"><span class="tag p0">PR-01</span></a></li>
         <li>Verify storage against real AWS S3 and Cloudflare R2 <a href="production-readiness.html#pr-02"><span class="tag p0">PR-02</span></a></li>
         <li><code>meadow logout</code> revokes the token server-side <a href="production-readiness.html#pr-05"><span class="tag p0">PR-05</span></a></li>
@@ -96,7 +98,7 @@
         <li><strong>Automations:</strong> declarative event subscribers (<code>on: deal.won</code> → run action) inside Meadow. Until then, people build automations on other platforms using signed webhooks.</li>
         <li><strong>Workflow runners:</strong> a pluggable interface that hands complex flows to an external engine (LastCron first, then Prefect, Airflow, Dagster, Temporal, Step Functions). Each adapter would start a run with event data, report status back, and let the flow call Meadow actions with a scoped token. No workflow engine is built into Meadow; if a native one is ever needed, build it on Temporal’s Go SDK.</li>
         <li><strong>Event queue backends:</strong> Redis Streams / ElastiCache, SQS, GCP Pub/Sub, Azure Service Bus behind the existing queue interface.</li>
-        <li><strong>Business-logic layers:</strong> declarative rules (validations, defaults, state machines compiled to Postgres constraints/triggers), composite transactional actions, sandboxed server functions.</li>
+        <li><strong>Business-logic layers (remainder):</strong> declarative validations and defaults, sandboxed server functions. Composite transactional actions and state machines moved to <a href="transactions.html">Transactions</a>.</li>
         <li>Python SDK (<code>meadow.query</code>, <code>meadow.action</code>, webhook verification).</li>
         <li><strong>Update check:</strong> notice for instance admins when <code>meadow-cloud</code>’s <code>/v1/releases/latest</code> reports a newer release.</li>
         <li><strong>In-app agentic builder:</strong> create and change apps from a prompt in the shell, on top of the scaffold, validate and publish tools.</li>
@@ -125,6 +127,8 @@
             <tr><td class="nowrap">2026-10-08</td><td>No personal names or personal domains in the product, seed data, site or code defaults: the seeded admin is a fictional user, the telemetry URL default is a placeholder (<code>telemetry.meadow.example</code>, set <code>MEADOW_TELEMETRY_URL</code>), site links default to <code>example.com</code> hosts, screenshot frames show <code>meadow.app</code>, and the site contact link is optional (hidden when <code>VITE_CONTACT_URL</code> is unset).</td></tr>
             <tr><td class="nowrap">2026-10-08</td><td>Agents use apps through Meadow’s own MCP server, which generates tools from each app’s manifest queries and actions per signed-in user; no per-app generated MCP servers. Agents act as the user (same RBAC, RLS and rate limits).</td></tr>
             <tr><td class="nowrap">2026-10-08</td><td>Plan items are also tracked as cards in the Roadmap example app (Backlog, Next, In progress, Review, Done). These HTML pages stay the readable docs; each card records its plan page and section. Card moves go through a typed <code>move_card</code> action; the activity log is a second <code>insert_data</code> call from the app, because actions cannot write two tables in one transaction.</td></tr>
+            <tr><td class="nowrap">2026-10-10</td><td>A product implementation brief asked for transactional business actions, state machines, atomic audit and reliable external effects as P0. Accepted with a trimmed DSL (<a href="transactions.html">Transactions plan</a>): Meadow Postgres only, default isolation with explicit <code>for update</code> locks, existing typed <code>:name</code> binds, authorization by workspace group (<code>require:</code>), audit rows written to the existing event outbox in the action transaction, ordered assertions-then-mutations only (no DAG branching, no <code>$steps</code> plumbing). Supersedes the "business-logic layers" deferral for composite actions and state machines.</td></tr>
+            <tr><td class="nowrap">2026-10-10</td><td>Marketplace (module packaging, signing, dependency resolution, licensing) and the documents/file subsystem stay deferred; external effects go through the existing transactional outbox to signed, allowlisted webhooks, with dead-lettering in the dispatcher. No workflow engine, no distributed transactions, per the brief and the existing roadmap decision.</td></tr>
           </tbody>
         </table>
       </div>
