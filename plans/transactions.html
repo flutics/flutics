@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Transactional actions · Meadow plans</title>
+  <link rel="stylesheet" href="plans.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="inner">
+      <a class="brand" href="index.html"><span class="logo">M</span> Meadow plans</a>
+      <nav>
+        <a href="index.html">Overview</a>
+        <a href="roadmap.html">Roadmap</a>
+        <a href="production-readiness.html">Production readiness</a>
+        <a href="scalability.html">Scalability</a>
+        <a href="agent-access.html">Agent access</a>
+        <a href="transactions.html" aria-current="page">Transactions</a>
+        <a href="dolibarr.html">Dolibarr</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <div class="card">
+      <div class="meta"><span class="tag next">Next</span><span>Plan only, nothing built</span><span>Written 2026-10-10</span></div>
+      <h1>Transactional actions, state machines and the outbox</h1>
+      <p class="lead">Implementation plan for the product &amp; platform brief (2026-10-10): transactional business
+      actions, declarative state machines, atomic audit, idempotency and reliable external effects — the server-side
+      rules layer that internal business systems need. Related: <a href="dolibarr.html">Dolibarr plan</a> (the gap
+      table there is the origin of several items here).</p>
+      <ol class="toc">
+        <li><a href="#fit">Does the brief fit the platform?</a></li>
+        <li><a href="#actions">Phase 1 — transaction actions</a></li>
+        <li><a href="#state-machines">Phase 2 — state machines</a></li>
+        <li><a href="#outbox">Phase 3 — app outbox and external effects</a></li>
+        <li><a href="#suite">Phase 4 — reference suite and importer</a></li>
+        <li><a href="#done">Definition of done</a></li>
+        <li><a href="#not-now">Explicitly not now</a></li>
+        <li><a href="#effort">Sequencing and effort</a></li>
+      </ol>
+    </div>
+
+    <div class="card">
+      <h2 id="fit">1. Does the brief fit the platform? <a class="anchor" href="#fit">#</a></h2>
+      <p>Largely yes — it asks for the enforcement layer Meadow deliberately deferred, and it already rules out the
+      two worst ideas (a DAG workflow engine as the default action format, and distributed transactions across
+      Postgres and external services). Much of it lands on machinery that exists:</p>
+      <ul>
+        <li><strong>Outbox:</strong> the transactional event outbox (<code>meadow.event_outbox</code>, SKIP LOCKED
+        dispatcher, retries, Events page) is already built for platform events; app-level effects extend it.</li>
+        <li><strong>Transaction per action:</strong> actions already run inside one transaction with
+        <code>set_config</code> claims and <code>SET LOCAL ROLE</code>, so RLS applies to every statement a composite
+        action makes — the security model carries over unchanged.</li>
+        <li><strong>SQL validation:</strong> queries are parsed and typechecked at publish; assertions reuse that
+        pipeline, so user SQL never runs unvalidated.</li>
+        <li><strong>Typed binds:</strong> <code>:name</code> binds with declared arg types already exist; the brief's
+        <code>ref:</code>/<code>{{ values }}</code> ideas reduce to what manifests do today.</li>
+        <li><strong>Webhooks:</strong> allowlisted, HMAC-signed, no-redirect <code>call_webhook</code> is the external
+        integration contract; the brief's "worker calls Prefect/email" fits it.</li>
+      </ul>
+      <p>Where the plan trims the brief:</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Brief asks</th><th>Plan does</th><th>Why</th></tr></thead>
+        <tbody>
+          <tr><td><code>datasource: primary_postgres</code>, <code>isolation: serializable</code></td>
+              <td>Dropped. Meadow Postgres only (actions never target connections, matching Snowflake rule); default isolation; explicit row locks.</td>
+              <td>One datasource means "the transaction" is unambiguous. Serializable can still deadlock; <code>SELECT … FOR UPDATE</code> under READ COMMITTED is easier to reason about and test. Upgrade path: per-action isolation later, if a workload proves it.</td></tr>
+          <tr><td><code>ref: invoices.id</code> input contracts</td>
+              <td>Existing typed args (<code>type: uuid</code>, required, defaults) bound as parameters.</td>
+              <td>Same safety, no new syntax to learn, validated by the existing pipeline.</td></tr>
+          <tr><td><code>$steps.x.value</code> plumbing between steps</td>
+              <td>Only <code>sequence.next</code> produces a value (<code>into:</code> a bind name). No general step-output graph.</td>
+              <td>Ordered SQL mutations rarely need to pass values; where they do, a later statement re-derives them. Keeps the executor and validator small.</td></tr>
+          <tr><td><code>authorization: { require: invoices:issue }</code></td>
+              <td><code>require: finance-approvers</code> — an existing workspace group, checked with the same <code>has_group()</code> primitive RLS uses.</td>
+              <td>Groups are already admin-managed, workspace-scoped and test-covered. A per-action permission matrix is a new RBAC surface; defer until a real need shows.</td></tr>
+          <tr><td><code>audit.record</code> mutation kind</td>
+              <td>An <code>audit:</code> block on the action inserts an event row into the existing outbox in the same transaction; it surfaces on the Events page.</td>
+              <td>Reuses the event log, retention and admin UI instead of a second audit store. Atomicity is identical (same transaction).</td></tr>
+          <tr><td>Marketplace (signing, SBOM, trust tiers, licensing)</td>
+              <td>Not in this plan. Stays deferred.</td>
+              <td>The brief itself says primitives first. See <a href="#not-now">§7</a>.</td></tr>
+          <tr><td>Documents/PDF subsystem</td>
+              <td>Contract only: outbox topic → signed webhook. Storage of files follows the <a href="dolibarr.html">Dolibarr plan</a> phase 2.</td>
+              <td>No worker/PDF runtime is needed to prove the safety story; Prefect (or any external service) receives the webhook.</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+
+    <div class="card">
+      <h2 id="actions">2. Phase 1 — transaction actions <a class="anchor" href="#actions">#</a></h2>
+      <p>A new action kind, <code>kind: transaction</code>: ordered assertions, then ordered mutations, in one
+      platform-owned transaction. No user <code>BEGIN</code>/<code>COMMIT</code>/<code>ROLLBACK</code>; any failure
+      rolls the whole action back.</p>
+<pre>actions:
+  - id: issue_invoice
+    kind: transaction
+    description: Issue a draft invoice with an approved line set
+    args:
+      invoice_id: { type: uuid, required: true }
+      expected_version: { type: int, required: true }
+    require: finance-approvers        # workspace group; optional
+    rate_limit: 60/min
+    assertions:                       # read-only, run in order, all must pass
+      - id: invoice_is_draft
+        sql: "select status = 'draft' and version = :expected_version from invoices where id = :invoice_id for update"
+        error: { code: INVOICE_NOT_DRAFT, message: "Invoice is no longer issuable." }
+      - id: all_lines_approved
+        sql: "select not exists (select 1 from invoice_lines where invoice_id = :invoice_id and status != 'approved')"
+        error: { code: LINES_UNAPPROVED, message: "Approve every line before issue." }
+    mutations:                        # write to this app's tables, in order
+      - kind: sequence.next           # gap-free per workspace+sequence (optional)
+        sequence: invoice_number
+        into: number
+      - kind: update
+        table: invoices
+        where: "id = :invoice_id"
+        set: { status: issued, number: ":number", issued_at: ":now" }
+      - kind: delete                  # delete_data reuses existing kinds
+        table: ...
+    audit:                            # one outbox event, inserted in the same transaction
+      event: invoice.issued
+      payload: { invoice_id: ":invoice_id" }</pre>
+      <h3>Manifest model and validation</h3>
+      <ul>
+        <li><strong>Assertions</strong>: each is exactly one <code>SELECT</code> (existing pg parser rules — no DDL,
+        no schema-qualified names, no unsafe functions), must return a boolean or single scalar, args declared or
+        previously bound. <code>for update</code> is allowed — that is the lock. Anything else read-only.</li>
+        <li><strong>Mutations</strong>: reuse the existing <code>insert_data</code>/<code>merge_data</code>/
+        <code>delete_data</code> semantics as <code>insert</code>/<code>merge</code>/<code>delete</code> steps
+        targeting manifest tables only (validated against the schema like the single-table actions are), plus
+        <code>sequence.next</code>. No free-SQL mutations: updates/inserts are built from typed column values, so
+        nothing user-authored is executed beyond the WHERE clauses, which are parsed and bound.</li>
+        <li><strong>Errors</strong>: stable JSON contract —
+        <code>{"error":{"code":"INVOICE_NOT_DRAFT","message":"…","assertion":"invoice_is_draft"}}</code> with HTTP
+        422 for failed assertions, 409 for version/lock conflicts, 403 for a missing group. Codes are manifest
+        constants, so UIs can branch on them.</li>
+        <li><strong>Validation of sequences</strong>: <code>sequence.next</code> requires a <code>sequences:</code>
+        declaration (name, mask like <code>FA{yy}{mm}-{0000}</code>, gap-free per workspace via
+        <code>meadow.sequences</code> rows updated inside the transaction).</li>
+      </ul>
+      <h3>Runtime</h3>
+      <ul>
+        <li>The existing per-action transaction is reused: set claims → <code>SET LOCAL ROLE</code> → run assertions
+        (prepared, like queries) → run mutations → insert audit outbox row → commit. RLS applies to every statement,
+        so an action cannot touch rows the caller cannot see. A group requirement is checked in Go before the
+        transaction opens (fail fast, 403).</li>
+        <li><strong>Idempotency</strong>: new <code>meadow.action_runs</code> table (app, action,
+        <code>idempotency_key unique</code>, request hash, status, result JSON). Callers send
+        <code>Idempotency-Key</code>; a replay returns the stored result with <code>"replayed": true</code> and never
+        re-executes. Keys are pruned by age (TTL, default 24 h) by the existing cluster-jobs mechanism.</li>
+        <li>Optimistic locking is an assertion pattern (<code>version = :expected_version</code> under
+        <code>for update</code>), not new platform machinery; the audit event records old/new state.</li>
+      </ul>
+      <h3>Tests (each a named failing test before the feature passes)</h3>
+      <ul>
+        <li>Two concurrent <code>issue_invoice</code> calls on the same invoice: exactly one commits, the other gets
+        <code>INVOICE_NOT_DRAFT</code> / 422, and the invoice has one number, one audit event.</li>
+        <li>A caller outside the required group gets 403 and nothing executes (no partial writes, no audit row).</li>
+        <li>Assertion SQL containing <code>insert</code>/<code>update</code>/<code>ddl</code> is rejected at publish.</li>
+        <li>A mutation targeting a non-manifest table or another app's schema is rejected at publish.</li>
+        <li>RLS still scopes the action: a caller who cannot see the invoice row gets the assertion's not-found
+        error, not the data.</li>
+        <li>Idempotent replay: same key twice → same result, one audit event, one sequence value consumed.</li>
+      </ul>
+      <p>Effort: <strong>5–8 d</strong> (matches the Dolibarr gap-table estimate for composite actions + sequences).</p>
+    </div>
+
+    <div class="card">
+      <h2 id="state-machines">3. Phase 2 — state machines <a class="anchor" href="#state-machines">#</a></h2>
+      <p>Declarative transitions compiled at publish, so the graph is enforced by the platform instead of ad hoc SQL
+      in every app:</p>
+<pre>state_machines:
+  invoice:
+    table: invoices
+    field: status          # must be a column with values: [...]
+    transitions:
+      draft:    { approve: approved, void: void }
+      approved: { issue: issued, void: void }
+      issued:   { record_payment: partial, settle: paid }</pre>
+      <ul>
+        <li><strong>Publish-time</strong>: the state machine validates against the column's <code>values:</code>
+        (every source/target is a legal value, the field has <code>values:</code>) and the manifest gains a
+        <code>transition</code> mutation kind usable inside transaction actions:
+        <code>{ kind: transition, state_machine: invoice, id: ":invoice_id", event: issue }</code>.</li>
+        <li><strong>Run-time</strong>: the transition locks the row (<code>select … for update</code>), verifies the
+        current state has that event, writes the new state, bumps <code>version</code> when the table has one, and
+        appends the audit event (<code>invoice.issue</code>) — all in the same action transaction, so a transition can
+        be combined with assertions (approvals) and other mutations (numbering, totals).</li>
+        <li>The compile step also emits a <code>CHECK</code> constraint so direct writes through other actions cannot
+        put the column in an unknown state.</li>
+      </ul>
+      <p>Effort: <strong>3–5 d</strong> on top of Phase 1 (most of it manifest model + compile-time checks).</p>
+    </div>
+
+    <div class="card">
+      <h2 id="outbox">4. Phase 3 — app outbox and external effects <a class="anchor" href="#outbox">#</a></h2>
+      <p>No distributed transactions. The action commits its business change plus the audit/outbox rows; delivery to
+      the outside world is a worker's job:</p>
+      <ol>
+        <li><code>after_commit: { webhook: … }</code> (and the Phase 1 <code>audit:</code> block) enqueue rows into
+        <code>meadow.event_outbox</code> inside the action transaction — the event exists exactly when the change
+        committed, which the existing outbox already guarantees.</li>
+        <li>The existing dispatcher gains app-event delivery: for rows carrying a webhook target, it sends via the
+        <code>call_webhook</code> machinery (host allowlist, HMAC signature, no redirects, 10 s timeout), retrying
+        with backoff up to the current 5 attempts.</li>
+        <li>Exhausted deliveries are marked dead-lettered (kept, not deleted) and visible on the Events page with
+        their error; re-driving a dead letter is an admin action.</li>
+        <li>Correlation: each delivery keeps the unique <code>Meadow-Delivery</code> id (already sent) plus the
+        action's run id, so receivers deduplicate and Meadow can trace event → run → rows.</li>
+      </ol>
+      <p>The PDF/Prefect story is then exactly the brief's: commit invoice → outbox row → worker webhooks the
+      renderer → the renderer calls back a scoped <code>record_pdf</code> transaction action that stores
+      <code>pdf_status</code>/<code>document_id</code>. No new runtime is needed to prove it; the
+      <code>file</code> column type and attachment endpoints remain Dolibarr-plan phase 2 work.</p>
+      <p>Effort: <strong>3–4 d</strong> (dispatcher extension, dead-letter state, Events-page rendering, tests).</p>
+    </div>
+
+    <div class="card">
+      <h2 id="suite">5. Phase 4 — reference suite and importer <a class="anchor" href="#suite">#</a></h2>
+      <p>Build the first slice of the <a href="dolibarr.html">Dolibarr app set</a> — <code>erp-parties</code>,
+      <code>erp-sales</code>, <code>erp-billing</code> — using nothing but the new primitives, so the suite is the
+      acceptance test for Phases 1–3:</p>
+      <ul>
+        <li><code>issue_invoice</code>: state machine (draft → approved → issued), approval assertion on every line,
+          sequence numbering, version check, audit event, outbox webhook to the PDF renderer.</li>
+        <li><code>record_payment</code>: assertion that allocation ≤ balance, partial payments loop through the
+          state machine, credit notes only against issued invoices.</li>
+        <li><code>convert_proposal_to_order</code>: copies header + lines in one transaction (the case that is
+          impossible with today's single-table actions).</li>
+        <li>Import/reconciliation: <code>erp-import</code> staging app + importer tool per the Dolibarr plan
+          (idempotent <code>dolibarr_id</code> upserts, run log, dry-run) — never direct writes to production tables.</li>
+      </ul>
+      <p>Effort: <strong>2–3 weeks</strong> for the three apps (app work, not platform work; see the Dolibarr plan
+      phases for the full scope).</p>
+    </div>
+
+    <div class="card">
+      <h2 id="done">6. Definition of done <a class="anchor" href="#done">#</a></h2>
+      <ul>
+        <li>A production <code>issue_invoice</code> transaction action can be retried safely (idempotency key
+        replay returns the first result).</li>
+        <li>It cannot bypass authorization (group check), state guards (transition validation), approval assertions,
+        gap-free numbering, optimistic version checks, or audit logging — each covered by a test that fails if the
+        guard is removed.</li>
+        <li>It reliably enqueues exactly one PDF webhook after commit; a crashed worker retries without double
+        issue; exhausted deliveries are visible and re-drivable.</li>
+        <li>Every statement runs under the app role with RLS; no test or code path executes app SQL as the server
+        role; all SQL is parsed and bound.</li>
+        <li>README documents the manifest format, error contract and idempotency header;
+        <code>skills/meadow-apps/SKILL.md</code> and the examples show the new action kinds.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2 id="not-now">7. Explicitly not now <a class="anchor" href="#not-now">#</a></h2>
+      <ul>
+        <li><strong>Marketplace:</strong> module packaging, signing, dependency resolution, dry-run upgrades, trust
+        tiers, billing. Private-org module distribution may follow the reference suite; it needs its own plan. The
+        brief's own footer agrees: primitives before marketplace.</li>
+        <li><strong>DAG branching:</strong> no <code>on_success</code>/<code>on_failure</code> graphs, temporary
+        views or explicit rollback branches — ordered assertions/mutations only, as the brief asks.</li>
+        <li><strong>Isolation levels and multi-datasource actions:</strong> dropped from the DSL (see §1).</li>
+        <li><strong>Workflow-engine adapters</strong> (Prefect/Temporal/etc.): stay deferred per the roadmap;
+          signed webhooks are the integration surface.</li>
+        <li><strong>Per-action permission matrix, field/document policies, service identities:</strong> the group
+          check covers v1; revisit when a real app needs finer grants.</li>
+        <li><strong>Documents subsystem (file columns, virus scanning, retention):</strong> Dolibarr plan phase 2;
+          this plan only defines the outbox/webhook contract.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2 id="effort">8. Sequencing and effort <a class="anchor" href="#effort">#</a></h2>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Phase</th><th>Scope</th><th>Priority</th><th>Effort (1 engineer)</th></tr></thead>
+        <tbody>
+          <tr><td>1. Transaction actions</td><td><code>kind: transaction</code>, assertions, mutations, sequences, audit-outbox block, error contract, idempotency</td><td><span class="tag p0">P0</span></td><td>5–8 d</td></tr>
+          <tr><td>2. State machines</td><td>manifest model, compile-time checks, <code>transition</code> mutation, CHECK constraints</td><td><span class="tag p0">P0</span></td><td>3–5 d</td></tr>
+          <tr><td>3. App outbox</td><td>after-commit webhook delivery, dead letters, Events page, correlation</td><td><span class="tag p0">P0</span></td><td>3–4 d</td></tr>
+          <tr><td>4. Reference suite</td><td>erp-parties / erp-sales / erp-billing + importer slice</td><td><span class="tag p1">P1</span></td><td>2–3 wk</td></tr>
+          <tr><td>5. Marketplace</td><td>packaging, signing, upgrades, distribution</td><td><span class="tag p2">P2</span></td><td>own plan, later</td></tr>
+        </tbody>
+      </table></div>
+      <p>Phases 1–3 are one continuous platform arc (~3 weeks); each is shippable alone — Phase 1 alone already
+      unblocks "validate invoice" and "convert proposal to order" from the Dolibarr gap table.</p>
+    </div>
+  </main>
+</body>
+</html>
