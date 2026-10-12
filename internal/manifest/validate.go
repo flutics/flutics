@@ -53,7 +53,8 @@ type CompiledQuery struct {
 type Compiled struct {
 	Queries      map[string]*CompiledQuery
 	Views        map[string]string
-	Transactions map[string]*CompiledTransaction
+	Transactions  map[string]*CompiledTransaction
+	StateMachines map[string]*CompiledStateMachine
 }
 
 var (
@@ -227,7 +228,7 @@ func Validate(m *Manifest) *Result {
 		}
 	}
 
-	comp := &Compiled{Queries: map[string]*CompiledQuery{}, Views: map[string]string{}, Transactions: map[string]*CompiledTransaction{}}
+	comp := &Compiled{Queries: map[string]*CompiledQuery{}, Views: map[string]string{}, Transactions: map[string]*CompiledTransaction{}, StateMachines: map[string]*CompiledStateMachine{}}
 	qids := map[string]bool{}
 	for i, q := range m.Queries {
 		p := fmt.Sprintf("queries[%d]", i)
@@ -327,6 +328,10 @@ func Validate(m *Manifest) *Result {
 			continue
 		}
 		comp.Queries[q.ID] = &CompiledQuery{Query: q, SQL: rw.SQL, Params: rw.Names, Args: args}
+	}
+
+	for i := range m.StateMachines {
+		validateStateMachine(r, m, tables, &m.StateMachines[i], comp)
 	}
 
 	seqNames := map[string]bool{}
@@ -819,8 +824,18 @@ func validateTransactionAction(r *Result, p string, a *Action, m *Manifest, tabl
 			} else if err := validateMutationWhere(r, mp+".where", mu.Table, mu.Where, allowed, argMap, stepVars); err != nil {
 				r.err(mp+".where", "%v", err)
 			}
+		case "transition":
+			if comp.StateMachines[mu.Machine] == nil {
+				r.err(mp+".machine", "unknown state machine %q", mu.Machine)
+			}
+			if !identRe.MatchString(mu.Event) {
+				r.err(mp+".event", "must be a lowercase identifier")
+			}
+			if mu.Row != "" && !identRe.MatchString(mu.Row) {
+				r.err(mp+".row", "must be a bind name like invoice_id")
+			}
 		default:
-			r.err(mp+".kind", "must be sequence.next, insert, merge, update or delete")
+			r.err(mp+".kind", "must be sequence.next, insert, merge, update, delete or transition")
 		}
 	}
 	if a.Audit != nil {
@@ -833,7 +848,59 @@ func validateTransactionAction(r *Result, p string, a *Action, m *Manifest, tabl
 			}
 		}
 	}
+	for i, step := range a.AfterCommit {
+		sp := fmt.Sprintf("%s.after_commit[%d]", p, i)
+		if step.Webhook == nil || step.Webhook.URL == "" {
+			r.err(sp+".webhook.url", "is required")
+			continue
+		}
+		if !strings.HasPrefix(step.Webhook.URL, "https://") && !strings.HasPrefix(step.Webhook.URL, "{{secret:") && !strings.HasPrefix(step.Webhook.URL, "http://") {
+			r.err(sp+".webhook.url", "must be an https URL or {{secret:name}}")
+		}
+	}
 	comp.Transactions[a.ID] = ct
+}
+
+func validateStateMachine(r *Result, m *Manifest, tables map[string]*Table, sm *StateMachine, comp *Compiled) {
+	p := "state_machines." + sm.ID
+	if !identRe.MatchString(sm.ID) {
+		r.err(p, "state machine ids must be lowercase identifiers")
+	}
+	t := tables[sm.Table]
+	if t == nil {
+		r.err(p+".table", "unknown table %q", sm.Table)
+		return
+	}
+	col := t.Column(sm.Field)
+	if col == nil {
+		r.err(p+".field", "unknown column %q", sm.Field)
+		return
+	}
+	if col.Type != "enum" || len(col.Values) == 0 {
+		r.err(p+".field", "must be an enum column with values")
+		return
+	}
+	allowed := map[string]bool{}
+	for _, v := range col.Values {
+		allowed[v] = true
+	}
+	if len(sm.Transitions) == 0 {
+		r.err(p+".transitions", "is required")
+	}
+	for from, evs := range sm.Transitions {
+		if !allowed[from] {
+			r.err(p+".transitions."+from, "unknown source state %q", from)
+		}
+		for ev, to := range evs {
+			if !identRe.MatchString(ev) {
+				r.err(p+".transitions."+from+"."+ev, "event must be a lowercase identifier")
+			}
+			if !allowed[to] {
+				r.err(p+".transitions."+from+"."+ev, "unknown target state %q", to)
+			}
+		}
+	}
+	comp.StateMachines[sm.ID] = &CompiledStateMachine{Machine: sm, States: allowed}
 }
 
 func validateMutationTable(r *Result, p string, mu *Mutation, tables map[string]*Table) {

@@ -34,6 +34,11 @@ func identityHasGroup(id *Identity, slug string) bool {
 	return false
 }
 
+func mustJSON(v any) []byte {
+	b, _ := json.Marshal(v)
+	return b
+}
+
 func hashActionArgs(args map[string]any) string {
 	b, _ := json.Marshal(args)
 	sum := sha256.Sum256(b)
@@ -125,19 +130,27 @@ func (s *Service) execTransaction(ctx context.Context, rt *appRuntime, a *manife
 	}
 	totalRows := 0
 	for _, mu := range a.Mutations {
-		n, err := s.runMutation(ctx, tx, rt, mu, argMap, binds, stepVars, seqDefs)
+		n, err := s.runMutation(ctx, tx, rt, mu, argMap, binds, stepVars, seqDefs, id)
 		if err != nil {
 			return nil, err
 		}
 		totalRows += n
 	}
 	res := &Result{RowCount: totalRows}
+	correlationID := events.NewID()
 	if a.Audit != nil {
 		payload := resolvePayloadMap(a.Audit.Payload, binds, stepVars)
 		actor := events.Actor{ID: id.UserID, Email: id.Email, Kind: "user"}
 		if err := s.withServerRole(ctx, tx, rt, func() error {
 			_, err := s.emitTx(ctx, tx, rt.WorkspaceID, rt.AppID, rt.Slug, a.Audit.Event, actor, payload)
 			return err
+		}); err != nil {
+			return nil, err
+		}
+	}
+	if len(a.AfterCommit) > 0 {
+		if err := s.withServerRole(ctx, tx, rt, func() error {
+			return s.enqueueAfterCommitWebhooks(ctx, tx, rt, a, binds, stepVars, id, correlationID)
 		}); err != nil {
 			return nil, err
 		}
@@ -249,7 +262,7 @@ func assertionFail(a *manifest.Assertion, extra string) error {
 	}
 }
 
-func (s *Service) runMutation(ctx context.Context, tx pgx.Tx, rt *appRuntime, mu *manifest.Mutation, argMap map[string]*manifest.Arg, binds, stepVars map[string]string, seqDefs map[string]manifest.Sequence) (int, error) {
+func (s *Service) runMutation(ctx context.Context, tx pgx.Tx, rt *appRuntime, mu *manifest.Mutation, argMap map[string]*manifest.Arg, binds, stepVars map[string]string, seqDefs map[string]manifest.Sequence, id *Identity) (int, error) {
 	switch mu.Kind {
 	case "sequence.next":
 		def, ok := seqDefs[mu.Sequence]
@@ -269,6 +282,8 @@ func (s *Service) runMutation(ctx context.Context, tx pgx.Tx, rt *appRuntime, mu
 		}
 		stepVars[mu.Into] = val
 		return 0, nil
+	case "transition":
+		return s.runTransition(ctx, tx, rt, mu, binds, id)
 	case "insert", "merge", "update", "delete":
 		return s.runTableMutation(ctx, tx, rt, mu, argMap, binds, stepVars)
 	default:

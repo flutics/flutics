@@ -159,8 +159,9 @@ actions:
 - Every successful action is recorded as an `action.executed` event (action id,
   kind and row count; arguments are not logged) on the admin Events page.
 - Transaction actions also support `sequences:` (mask like `RV-{0000}`),
-  `audit.event` (custom outbox type), and `Idempotency-Key` on the run
-  endpoint for safe retries.
+  `state_machines:` + `transition` mutations, `audit.event` (custom outbox type),
+  `after_commit` webhooks (delivered after commit via the outbox worker), and
+  `Idempotency-Key` on the run endpoint for safe retries.
 - In YAML flow maps (`{ ... }`), quote anything that looks like a number or contains `:`.
 
 ## Sharing data between apps

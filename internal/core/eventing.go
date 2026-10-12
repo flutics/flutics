@@ -15,8 +15,27 @@ import (
 func (s *Service) InitEvents(q events.Queue) *events.Bus {
 	b := events.NewBus(q)
 	b.Register("persister", s.persistEvent)
+	b.Register("webhook", s.deliverEventWebhook)
 	s.Bus = b
 	return b
+}
+
+// RedriveOutbox resets a dead-lettered outbox row for another delivery attempt.
+func (s *Service) RedriveOutbox(ctx context.Context, wsID string, seq int64) error {
+	tag, err := s.DB.Exec(ctx, `update meadow.event_outbox set dead_letter = false, processed_at = null, attempts = 0, last_error = null, available_at = now()
+		where seq = $1 and dead_letter = true and event->>'workspace_id' = $2`, seq, wsID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	if s.Bus != nil {
+		if ob, ok := s.Bus.Queue().(*events.Outbox); ok {
+			ob.Wake()
+		}
+	}
+	return nil
 }
 
 func nullUUID(s string) any {

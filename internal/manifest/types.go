@@ -19,7 +19,8 @@ type Manifest struct {
 	Toolchain   string        `json:"toolchain"`
 	Owners      []string      `json:"owners,omitempty"`
 	Connections []*Connection `json:"connections,omitempty"`
-	Sequences   []Sequence    `json:"sequences,omitempty" yaml:"sequences"`
+	Sequences      []Sequence      `json:"sequences,omitempty" yaml:"sequences"`
+	StateMachines  []StateMachine  `json:"state_machines,omitempty"`
 	Tables      []*Table      `json:"tables"`
 	Queries     []*Query      `json:"queries"`
 	Actions     []*Action     `json:"actions"`
@@ -131,7 +132,13 @@ type Action struct {
 	Require     string          `json:"require,omitempty" yaml:"require"` // workspace group slug
 	Assertions  []*Assertion    `json:"assertions,omitempty" yaml:"assertions"`
 	Mutations   []*Mutation     `json:"mutations,omitempty" yaml:"mutations"`
-	Audit       *ActionAudit    `json:"audit,omitempty" yaml:"audit"`
+	Audit       *ActionAudit      `json:"audit,omitempty" yaml:"audit"`
+	AfterCommit []*AfterCommitStep `json:"after_commit,omitempty" yaml:"after_commit"`
+}
+
+// AfterCommitStep runs after the transaction commits (via the outbox worker).
+type AfterCommitStep struct {
+	Webhook *WebhookRequest `json:"webhook,omitempty" yaml:"webhook"`
 }
 
 // Visibility levels for tables and exports.
