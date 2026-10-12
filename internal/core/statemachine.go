@@ -1,0 +1,76 @@
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/allanbr/meadow/internal/events"
+	"github.com/allanbr/meadow/internal/manifest"
+	"github.com/jackc/pgx/v5"
+)
+
+func (s *Service) runTransition(ctx context.Context, tx pgx.Tx, rt *appRuntime, mu *manifest.Mutation, binds map[string]string, id *Identity) (int, error) {
+	sm := rt.C.StateMachines[mu.Machine]
+	if sm == nil {
+		return 0, errf(500, "state machine %q is not compiled", mu.Machine)
+	}
+	rowKey := mu.Row
+	if rowKey == "" {
+		rowKey = "id"
+	}
+	rowID, ok := binds[rowKey]
+	if !ok {
+		return 0, errf(400, "bind :%s is required for transition", rowKey)
+	}
+	t := rt.M.Table(sm.Machine.Table)
+	if t == nil {
+		return 0, errf(500, "table %s missing", sm.Machine.Table)
+	}
+	T := manifest.QuoteIdent(rt.Schema) + "." + manifest.QuoteIdent(t.Name)
+	F := manifest.QuoteIdent(sm.Machine.Field)
+	hasVersion := t.Column("version") != nil
+	sql := fmt.Sprintf("select %s from %s where id = ($1::text)::uuid for update", F, T)
+	var from string
+	if err := tx.QueryRow(ctx, sql, rowID).Scan(&from); err != nil {
+		if noRows(err) {
+			return 0, errf(404, "no matching row, or row-level security does not allow this change")
+		}
+		return 0, mapPgErr(err)
+	}
+	evs := sm.Machine.Transitions[from]
+	if evs == nil {
+		return 0, &Error{Status: 422, Msg: fmt.Sprintf("state %q allows no transitions", from), Detail: map[string]any{"code": "INVALID_STATE", "state": from}}
+	}
+	to, ok := evs[mu.Event]
+	if !ok {
+		return 0, &Error{Status: 422, Msg: fmt.Sprintf("transition %q is not allowed from %q", mu.Event, from), Detail: map[string]any{"code": "INVALID_TRANSITION", "event": mu.Event, "state": from}}
+	}
+	set := fmt.Sprintf("%s = ($2::text)::%s", F, manifest.ArgPGType("enum"))
+	params := []any{rowID, to}
+	if hasVersion {
+		set += ", version = version + 1"
+	}
+	up := fmt.Sprintf("update %s set %s where id = ($1::text)::uuid returning id", T, set)
+	tag, err := tx.Exec(ctx, up, params...)
+	if err != nil {
+		return 0, mapPgErr(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return 0, errf(404, "no matching row, or row-level security does not allow this change")
+	}
+	// Transition audit event in the same transaction.
+	typ := sm.Machine.ID + "." + mu.Event
+	payload := map[string]any{"row_id": rowID, "from": from, "to": to}
+	actor := events.Actor{ID: id.UserID, Email: id.Email, Kind: "user"}
+	if err := s.withServerRole(ctx, tx, rt, func() error {
+		_, err := s.Bus.PublishTx(ctx, tx, events.Event{
+			WorkspaceID: rt.WorkspaceID, AppID: rt.AppID, App: rt.Slug, Type: typ, Actor: actor,
+			Payload: json.RawMessage(mustJSON(payload)),
+		})
+		return err
+	}); err != nil {
+		return 0, err
+	}
+	return int(tag.RowsAffected()), nil
+}

@@ -99,6 +99,7 @@ func (s *Server) buildRoutes() []Route {
 		{"GET", ws + "/events", User, rbac.WorkspacesUpdate, s.listEvents},
 		{"GET", ws + "/events/meta", User, rbac.WorkspacesUpdate, s.eventMeta},
 		{"GET", ws + "/events/{id}", User, rbac.WorkspacesUpdate, s.getEvent},
+		{"POST", ws + "/events/outbox/{seq}/retry", User, rbac.WorkspacesUpdate, s.redriveOutbox},
 
 		// instance settings (storage): instance admins only
 		{"GET", "/api/v1/admin/settings/{key}", Session, InstanceAdmin, s.getSetting},
