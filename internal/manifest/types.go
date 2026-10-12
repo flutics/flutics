@@ -19,6 +19,7 @@ type Manifest struct {
 	Toolchain   string        `json:"toolchain"`
 	Owners      []string      `json:"owners,omitempty"`
 	Connections []*Connection `json:"connections,omitempty"`
+	Sequences   []Sequence    `json:"sequences,omitempty" yaml:"sequences"`
 	Tables      []*Table      `json:"tables"`
 	Queries     []*Query      `json:"queries"`
 	Actions     []*Action     `json:"actions"`
@@ -71,6 +72,7 @@ type Column struct {
 type Arg struct {
 	Name      string   `json:"name"`
 	Type      string   `json:"type,omitempty" yaml:"type"`
+	Required  bool     `json:"required,omitempty" yaml:"required"`
 	Optional  bool     `json:"optional,omitempty" yaml:"optional"`
 	Default   any      `json:"default,omitempty" yaml:"default"`
 	Min       *float64 `json:"min,omitempty" yaml:"min"`
@@ -118,7 +120,7 @@ type WebhookRequest struct {
 type Action struct {
 	ID          string          `json:"id"`
 	Description string          `json:"description,omitempty"`
-	Kind        string          `json:"kind"`                 // insert_data | merge_data | delete_data | call_webhook
+	Kind        string          `json:"kind"`                 // insert_data | merge_data | delete_data | call_webhook | transaction
 	Connection  string          `json:"connection,omitempty"` // always rejected: connections are read-only
 	Table       string          `json:"table,omitempty"`
 	Key         []string        `json:"key,omitempty"`
@@ -126,6 +128,10 @@ type Action struct {
 	Args        []*Arg          `json:"args"`
 	RateLimit   string          `json:"rate_limit,omitempty"`
 	Request     *WebhookRequest `json:"request,omitempty"`
+	Require     string          `json:"require,omitempty" yaml:"require"` // workspace group slug
+	Assertions  []*Assertion    `json:"assertions,omitempty" yaml:"assertions"`
+	Mutations   []*Mutation     `json:"mutations,omitempty" yaml:"mutations"`
+	Audit       *ActionAudit    `json:"audit,omitempty" yaml:"audit"`
 }
 
 // Visibility levels for tables and exports.

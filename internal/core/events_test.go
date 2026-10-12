@@ -29,7 +29,7 @@ func TestEventLog(t *testing.T) {
 	must(t, err)
 	app, err := f.s.appBySlug(ctx, "notes")
 	must(t, err)
-	_, err = f.s.RunAction(ctx, app.ID, "create_note", map[string]any{"body": "hello"}, f.ident(t, f.alice, f.wsA))
+	_, err = f.s.RunAction(ctx, app.ID, "create_note", map[string]any{"body": "hello"}, f.ident(t, f.alice, f.wsA), nil)
 	must(t, err)
 	bus.Stop() // drains the in-process queue
 
@@ -109,7 +109,7 @@ actions:
 	must(t, err)
 	app, err := f.s.appBySlug(ctx, "hooks")
 	must(t, err)
-	res, err := f.s.RunAction(ctx, app.ID, "ping", map[string]any{"vendor": "Acme"}, f.ident(t, f.alice, f.wsA))
+	res, err := f.s.RunAction(ctx, app.ID, "ping", map[string]any{"vendor": "Acme"}, f.ident(t, f.alice, f.wsA), nil)
 	must(t, err)
 	if res.Status != 204 {
 		t.Fatalf("status %d", res.Status)
@@ -125,7 +125,7 @@ actions:
 
 	// Without request.sign the server-wide signing secret applies.
 	f.s.Cfg.WebhookSigning = "whsec_default"
-	_, err = f.s.RunAction(ctx, app.ID, "ping_default", nil, f.ident(t, f.alice, f.wsA))
+	_, err = f.s.RunAction(ctx, app.ID, "ping_default", nil, f.ident(t, f.alice, f.wsA), nil)
 	must(t, err)
 	mu.Lock()
 	if err := auth.VerifyWebhook("whsec_default", gotSig, []byte(gotBody), 0); err != nil {
@@ -135,7 +135,7 @@ actions:
 
 	// A missing named secret refuses to send unsigned.
 	os.Unsetenv("MEADOW_SECRET_HOOK")
-	if _, err := f.s.RunAction(ctx, app.ID, "ping", map[string]any{"vendor": "x"}, f.ident(t, f.alice, f.wsA)); status(err) != 500 {
+	if _, err := f.s.RunAction(ctx, app.ID, "ping", map[string]any{"vendor": "x"}, f.ident(t, f.alice, f.wsA), nil); status(err) != 500 {
 		t.Fatalf("want 500 without signing secret, got %v", err)
 	}
 }

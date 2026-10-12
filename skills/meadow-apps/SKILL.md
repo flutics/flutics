@@ -104,6 +104,27 @@ actions:
       score: { optional: true }
     rate_limit: 60/min
 
+  - id: issue_review
+    kind: transaction
+    require: compliance          # workspace group slug; optional
+    args:
+      id: { type: uuid, required: true }
+      expected_version: { type: int, required: true }
+    assertions:
+      - id: still_open
+        sql: "select status = 'open' and version = :expected_version from reviews where id = :id for update"
+        error: { code: NOT_OPEN, message: "Review is no longer open." }
+    mutations:
+      - kind: update
+        table: reviews
+        where: "id = :id"
+        set:
+          status: closed
+          version: { increment: 1 }
+    audit:
+      event: review.closed
+      payload: { review_id: ":id" }
+
   - id: notify_slack
     kind: call_webhook
     request:
@@ -137,6 +158,9 @@ actions:
   Receivers should verify it and deduplicate on `Meadow-Delivery`.
 - Every successful action is recorded as an `action.executed` event (action id,
   kind and row count; arguments are not logged) on the admin Events page.
+- Transaction actions also support `sequences:` (mask like `RV-{0000}`),
+  `audit.event` (custom outbox type), and `Idempotency-Key` on the run
+  endpoint for safe retries.
 - In YAML flow maps (`{ ... }`), quote anything that looks like a number or contains `:`.
 
 ## Sharing data between apps
