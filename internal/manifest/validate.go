@@ -51,8 +51,10 @@ type CompiledQuery struct {
 
 // Compiled holds executable artifacts produced by validation.
 type Compiled struct {
-	Queries map[string]*CompiledQuery
-	Views   map[string]string
+	Queries      map[string]*CompiledQuery
+	Views        map[string]string
+	Transactions  map[string]*CompiledTransaction
+	StateMachines map[string]*CompiledStateMachine
 }
 
 var (
@@ -226,7 +228,7 @@ func Validate(m *Manifest) *Result {
 		}
 	}
 
-	comp := &Compiled{Queries: map[string]*CompiledQuery{}, Views: map[string]string{}}
+	comp := &Compiled{Queries: map[string]*CompiledQuery{}, Views: map[string]string{}, Transactions: map[string]*CompiledTransaction{}, StateMachines: map[string]*CompiledStateMachine{}}
 	qids := map[string]bool{}
 	for i, q := range m.Queries {
 		p := fmt.Sprintf("queries[%d]", i)
@@ -328,6 +330,28 @@ func Validate(m *Manifest) *Result {
 		comp.Queries[q.ID] = &CompiledQuery{Query: q, SQL: rw.SQL, Params: rw.Names, Args: args}
 	}
 
+	for i := range m.StateMachines {
+		validateStateMachine(r, m, tables, &m.StateMachines[i], comp)
+	}
+
+	seqNames := map[string]bool{}
+	for i, seq := range m.Sequences {
+		p := fmt.Sprintf("sequences[%d]", i)
+		if seq.Name != "" {
+			p = "sequences." + seq.Name
+		}
+		if !identRe.MatchString(seq.Name) {
+			r.err(p+".name", "sequence names must be lowercase identifiers")
+		}
+		if seqNames[seq.Name] {
+			r.err(p, "duplicate sequence %q", seq.Name)
+		}
+		seqNames[seq.Name] = true
+		if strings.TrimSpace(seq.Mask) == "" {
+			r.err(p+".mask", "is required (e.g. FA{yy}{mm}-{0000})")
+		}
+	}
+
 	aids := map[string]bool{}
 	for i, a := range m.Actions {
 		p := fmt.Sprintf("actions[%d]", i)
@@ -354,7 +378,7 @@ func Validate(m *Manifest) *Result {
 				r.err(p+".connection", "connection %q is not declared in connections; actions can only change this app's tables", a.Connection)
 			}
 		}
-		validateAction(r, p, a, m, tables)
+		validateAction(r, p, a, m, tables, seqNames, allowed, comp)
 	}
 
 	exportNames := map[string]bool{}
@@ -515,8 +539,11 @@ func validateArg(r *Result, p string, a *Arg, m *Manifest) {
 
 var signNameRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
 
-func validateAction(r *Result, p string, a *Action, m *Manifest, tables map[string]*Table) {
+func validateAction(r *Result, p string, a *Action, m *Manifest, tables map[string]*Table, seqNames map[string]bool, allowed map[string]bool, comp *Compiled) {
 	switch a.Kind {
+	case "transaction":
+		validateTransactionAction(r, p, a, m, tables, seqNames, allowed, comp)
+		return
 	case "insert_data", "merge_data", "delete_data":
 	case "call_webhook":
 		if a.Request == nil || a.Request.URL == "" {
@@ -542,7 +569,7 @@ func validateAction(r *Result, p string, a *Action, m *Manifest, tables map[stri
 		}
 		return
 	default:
-		r.err(p+".kind", "must be insert_data, merge_data, delete_data or call_webhook")
+		r.err(p+".kind", "must be insert_data, merge_data, delete_data, call_webhook or transaction")
 		return
 	}
 	t := tables[a.Table]
@@ -692,4 +719,263 @@ func validateVisibility(r *Result, p, vis string, share []string, table bool) {
 		}
 	}
 	_ = table
+}
+
+func validateTransactionAction(r *Result, p string, a *Action, m *Manifest, tables map[string]*Table, seqNames map[string]bool, allowed map[string]bool, comp *Compiled) {
+	if a.Table != "" || a.Request != nil {
+		r.err(p, "transaction actions use assertions and mutations, not table or request")
+	}
+	if a.Require != "" && !slugRe.MatchString(a.Require) {
+		r.err(p+".require", "must be a workspace group slug like finance-approvers")
+	}
+	argMap := map[string]*Arg{}
+	for _, ar := range a.Args {
+		validateArg(r, p+".args."+ar.Name, ar, m)
+		argMap[ar.Name] = ar
+	}
+	if len(a.Assertions) == 0 && len(a.Mutations) == 0 {
+		r.err(p, "needs at least one assertion or mutation")
+	}
+	ct := &CompiledTransaction{Assertions: []*CompiledAssertion{}}
+	seenAssert := map[string]bool{}
+	for i, as := range a.Assertions {
+		ap := fmt.Sprintf("%s.assertions[%d]", p, i)
+		if as.ID != "" {
+			ap = p + ".assertions." + as.ID
+		}
+		if !identRe.MatchString(as.ID) {
+			r.err(ap+".id", "assertion ids must be lowercase identifiers")
+		}
+		if seenAssert[as.ID] {
+			r.err(ap, "duplicate assertion id")
+		}
+		seenAssert[as.ID] = true
+		if strings.TrimSpace(as.SQL) == "" {
+			r.err(ap+".sql", "is required")
+			continue
+		}
+		if as.Error == nil || as.Error.Code == "" || as.Error.Message == "" {
+			r.err(ap+".error", "needs code and message")
+		}
+		typeOf := func(name string) string {
+			if ar := argMap[name]; ar != nil {
+				return ArgPGType(ar.Type)
+			}
+			return ""
+		}
+		rw, err := RewritePlaceholders(as.SQL, typeOf)
+		if err != nil {
+			r.err(ap+".sql", "%v", err)
+			continue
+		}
+		for _, n := range rw.Names {
+			if argMap[n] == nil {
+				r.err(ap+".sql", "placeholder :%s is not declared in args", n)
+			}
+		}
+		if err := CheckAssertSelect(rw.SQL, allowed); err != nil {
+			r.err(ap+".sql", "%v", err)
+			continue
+		}
+		ct.Assertions = append(ct.Assertions, &CompiledAssertion{Assertion: as, SQL: rw.SQL, Params: rw.Names})
+	}
+	stepVars := map[string]bool{"now": true, "today": true}
+	for i, mu := range a.Mutations {
+		mp := fmt.Sprintf("%s.mutations[%d]", p, i)
+		switch mu.Kind {
+		case "sequence.next":
+			if !seqNames[mu.Sequence] {
+				r.err(mp+".sequence", "sequence %q is not declared in sequences:", mu.Sequence)
+			}
+			if !identRe.MatchString(mu.Into) {
+				r.err(mp+".into", "must be a lowercase identifier to bind the formatted value")
+			} else {
+				stepVars[mu.Into] = true
+			}
+		case "insert", "merge":
+			validateMutationTable(r, mp, mu, tables)
+			if mu.Kind == "merge" && len(mu.Key) == 0 {
+				mu.Key = []string{"id"}
+			}
+			for k, v := range mu.Args {
+				if err := validateMutationValue(r, mp+".args."+k, k, v, tables[mu.Table], argMap, stepVars); err != nil {
+					r.err(mp+".args."+k, "%v", err)
+				}
+			}
+		case "update":
+			validateMutationTable(r, mp, mu, tables)
+			if strings.TrimSpace(mu.Where) == "" {
+				r.err(mp+".where", "is required")
+			} else if err := validateMutationWhere(r, mp+".where", mu.Table, mu.Where, allowed, argMap, stepVars); err != nil {
+				r.err(mp+".where", "%v", err)
+			}
+			if len(mu.Set) == 0 {
+				r.err(mp+".set", "is required")
+			}
+			for k, v := range mu.Set {
+				if err := validateMutationValue(r, mp+".set."+k, k, v, tables[mu.Table], argMap, stepVars); err != nil {
+					r.err(mp+".set."+k, "%v", err)
+				}
+			}
+		case "delete":
+			validateMutationTable(r, mp, mu, tables)
+			if strings.TrimSpace(mu.Where) == "" {
+				r.err(mp+".where", "is required")
+			} else if err := validateMutationWhere(r, mp+".where", mu.Table, mu.Where, allowed, argMap, stepVars); err != nil {
+				r.err(mp+".where", "%v", err)
+			}
+		case "transition":
+			if comp.StateMachines[mu.Machine] == nil {
+				r.err(mp+".machine", "unknown state machine %q", mu.Machine)
+			}
+			if !identRe.MatchString(mu.Event) {
+				r.err(mp+".event", "must be a lowercase identifier")
+			}
+			if mu.Row != "" && !identRe.MatchString(mu.Row) {
+				r.err(mp+".row", "must be a bind name like invoice_id")
+			}
+		default:
+			r.err(mp+".kind", "must be sequence.next, insert, merge, update, delete or transition")
+		}
+	}
+	if a.Audit != nil {
+		if strings.TrimSpace(a.Audit.Event) == "" {
+			r.err(p+".audit.event", "is required")
+		}
+		for k, v := range a.Audit.Payload {
+			if err := validateMutationValue(r, p+".audit.payload."+k, k, v, nil, argMap, stepVars); err != nil {
+				r.err(p+".audit.payload."+k, "%v", err)
+			}
+		}
+	}
+	for i, step := range a.AfterCommit {
+		sp := fmt.Sprintf("%s.after_commit[%d]", p, i)
+		if step.Webhook == nil || step.Webhook.URL == "" {
+			r.err(sp+".webhook.url", "is required")
+			continue
+		}
+		if !strings.HasPrefix(step.Webhook.URL, "https://") && !strings.HasPrefix(step.Webhook.URL, "{{secret:") && !strings.HasPrefix(step.Webhook.URL, "http://") {
+			r.err(sp+".webhook.url", "must be an https URL or {{secret:name}}")
+		}
+	}
+	comp.Transactions[a.ID] = ct
+}
+
+func validateStateMachine(r *Result, m *Manifest, tables map[string]*Table, sm *StateMachine, comp *Compiled) {
+	p := "state_machines." + sm.ID
+	if !identRe.MatchString(sm.ID) {
+		r.err(p, "state machine ids must be lowercase identifiers")
+	}
+	t := tables[sm.Table]
+	if t == nil {
+		r.err(p+".table", "unknown table %q", sm.Table)
+		return
+	}
+	col := t.Column(sm.Field)
+	if col == nil {
+		r.err(p+".field", "unknown column %q", sm.Field)
+		return
+	}
+	if col.Type != "enum" || len(col.Values) == 0 {
+		r.err(p+".field", "must be an enum column with values")
+		return
+	}
+	allowed := map[string]bool{}
+	for _, v := range col.Values {
+		allowed[v] = true
+	}
+	if len(sm.Transitions) == 0 {
+		r.err(p+".transitions", "is required")
+	}
+	for from, evs := range sm.Transitions {
+		if !allowed[from] {
+			r.err(p+".transitions."+from, "unknown source state %q", from)
+		}
+		for ev, to := range evs {
+			if !identRe.MatchString(ev) {
+				r.err(p+".transitions."+from+"."+ev, "event must be a lowercase identifier")
+			}
+			if !allowed[to] {
+				r.err(p+".transitions."+from+"."+ev, "unknown target state %q", to)
+			}
+		}
+	}
+	comp.StateMachines[sm.ID] = &CompiledStateMachine{Machine: sm, States: allowed}
+}
+
+func validateMutationTable(r *Result, p string, mu *Mutation, tables map[string]*Table) {
+	if mu.Table == "" {
+		r.err(p+".table", "is required")
+		return
+	}
+	if tables[mu.Table] == nil {
+		r.err(p+".table", "unknown table %q", mu.Table)
+	}
+}
+
+func validateMutationWhere(r *Result, path, table, where string, allowed map[string]bool, argMap map[string]*Arg, stepVars map[string]bool) error {
+	typeOf := func(name string) string {
+		if stepVars[name] {
+			if name == "now" {
+				return "timestamptz"
+			}
+			if name == "today" {
+				return "date"
+			}
+			return "text"
+		}
+		if ar := argMap[name]; ar != nil {
+			return ArgPGType(ar.Type)
+		}
+		return ""
+	}
+	rw, err := RewritePlaceholders(where, typeOf)
+	if err != nil {
+		return err
+	}
+	for _, n := range rw.Names {
+		if argMap[n] == nil && !stepVars[n] {
+			return fmt.Errorf("placeholder :%s is not declared", n)
+		}
+	}
+	full := "select 1 from " + quoteIdent(table) + " where (" + rw.SQL + ")"
+	return CheckSelect(full, allowed)
+}
+
+func validateMutationValue(r *Result, path, colName string, v any, t *Table, argMap map[string]*Arg, stepVars map[string]bool) error {
+	switch x := v.(type) {
+	case string:
+		if strings.HasPrefix(x, ":") {
+			name := strings.TrimPrefix(x, ":")
+			if argMap[name] == nil && !stepVars[name] {
+				return fmt.Errorf("unknown bind :%s", name)
+			}
+			return nil
+		}
+		if t != nil {
+			c := t.Column(colName)
+			if c == nil && colName != "id" {
+				return fmt.Errorf("%q is not a column", colName)
+			}
+		}
+		return nil
+	case map[string]any:
+		if inc, ok := x["increment"]; ok {
+			if t == nil || t.Column(colName) == nil {
+				return fmt.Errorf("increment on unknown column")
+			}
+			switch inc.(type) {
+			case int, int64, float64:
+			default:
+				return fmt.Errorf("increment must be a number")
+			}
+			return nil
+		}
+		return fmt.Errorf("unsupported value shape")
+	default:
+		if t != nil && t.Column(colName) == nil && colName != "id" {
+			return fmt.Errorf("%q is not a column", colName)
+		}
+		return nil
+	}
 }

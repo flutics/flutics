@@ -64,10 +64,10 @@ func TestSharingVisibilityLevels(t *testing.T) {
 	must(t, err)
 	crm, _ := f.s.FindApp(ctx, "crm")
 	alice, bob := f.ident(t, f.alice, f.wsA), f.ident(t, f.bob, f.wsA)
-	if _, err := f.s.RunAction(ctx, crm.ID, "create_deal", map[string]any{"title": "Alice deal", "amount": 10.0}, alice); err != nil {
+	if _, err := f.s.RunAction(ctx, crm.ID, "create_deal", map[string]any{"title": "Alice deal", "amount": 10.0}, alice, nil); err != nil {
 		t.Fatal(err)
 	}
-	f.s.RunAction(ctx, crm.ID, "create_deal", map[string]any{"title": "Bob deal", "amount": 5.0}, bob)
+	f.s.RunAction(ctx, crm.ID, "create_deal", map[string]any{"title": "Bob deal", "amount": 5.0}, bob, nil)
 
 	// protected + share_with app:report -> approved by the exporter's manifest.
 	rep, err := f.publish(t, f.wsA, f.builder, importer("report", []string{"crm.deals_v1", "crm.create_deal"}, "select title from deals_v1 order by title"))
@@ -82,7 +82,7 @@ func TestSharingVisibilityLevels(t *testing.T) {
 		t.Fatalf("RLS must apply through export views, got %+v", r.Rows)
 	}
 	// Writes go through the exporter's action, as the end user.
-	w, err := f.s.RunAction(ctx, rep.App.ID, "crm.create_deal", map[string]any{"title": "Via report"}, bob)
+	w, err := f.s.RunAction(ctx, rep.App.ID, "crm.create_deal", map[string]any{"title": "Via report"}, bob, nil)
 	must(t, err)
 	if w.Rows[0]["owner_id"] != f.bob.ID {
 		t.Fatal("imported action must run as the caller")
@@ -106,7 +106,7 @@ func TestSharingVisibilityLevels(t *testing.T) {
 	if _, err := f.s.RunQuery(ctx, other.App.ID, "q", nil, alice); status(err) != 403 {
 		t.Fatalf("pending import must be denied by the database, got %v", err)
 	}
-	if _, err := f.s.RunAction(ctx, other.App.ID, "crm.create_deal", map[string]any{"title": "nope"}, alice); status(err) != 403 {
+	if _, err := f.s.RunAction(ctx, other.App.ID, "crm.create_deal", map[string]any{"title": "nope"}, alice, nil); status(err) != 403 {
 		t.Fatalf("pending action import must be denied, got %v", err)
 	}
 	gid := *find(other.Imports, "crm.deals_v1").GrantID

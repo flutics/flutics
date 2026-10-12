@@ -27,13 +27,13 @@ func TestEventsUseTransactionalOutbox(t *testing.T) {
 	app, err := f.s.appBySlug(ctx, "notes")
 	must(t, err)
 	// RLS refuses inserting a note owned by someone else: the transaction rolls back.
-	if _, err := f.s.RunAction(ctx, app.ID, "create_note", map[string]any{"body": "x", "owner_id": f.bob.ID}, f.ident(t, f.alice, f.wsA)); err == nil {
+	if _, err := f.s.RunAction(ctx, app.ID, "create_note", map[string]any{"body": "x", "owner_id": f.bob.ID}, f.ident(t, f.alice, f.wsA), nil); err == nil {
 		t.Fatal("RLS should refuse")
 	}
 	if count("action.executed") != 0 {
 		t.Fatal("rolled-back action wrote an event")
 	}
-	_, err = f.s.RunAction(ctx, app.ID, "create_note", map[string]any{"body": "hello"}, f.ident(t, f.alice, f.wsA))
+	_, err = f.s.RunAction(ctx, app.ID, "create_note", map[string]any{"body": "hello"}, f.ident(t, f.alice, f.wsA), nil)
 	must(t, err)
 	if count("action.executed") != 1 {
 		t.Fatal("action.executed not in outbox")

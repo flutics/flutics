@@ -22,7 +22,9 @@ type rawManifest struct {
 	Toolchain   string    `yaml:"toolchain"`
 	Owners      []string  `yaml:"owners"`
 	Connections yaml.Node `yaml:"connections"`
-	Tables      yaml.Node `yaml:"tables"`
+	Sequences      []Sequence `yaml:"sequences"`
+	StateMachines  yaml.Node  `yaml:"state_machines"`
+	Tables         yaml.Node  `yaml:"tables"`
 	Queries     []rawQuery
 	Actions     []rawAction
 	Exports     []rawExport `yaml:"exports"`
@@ -73,6 +75,11 @@ type rawAction struct {
 	Args        yaml.Node       `yaml:"args"`
 	RateLimit   string          `yaml:"rate_limit"`
 	Request     *WebhookRequest `yaml:"request"`
+	Require     string          `yaml:"require"`
+	Assertions  []*Assertion    `yaml:"assertions"`
+	Mutations   []*Mutation     `yaml:"mutations"`
+	Audit       *ActionAudit       `yaml:"audit"`
+	AfterCommit []*AfterCommitStep `yaml:"after_commit"`
 }
 
 // ParseError is returned for YAML that cannot be decoded at all.
@@ -121,6 +128,9 @@ func decodeArgs(n *yaml.Node, path string) ([]*Arg, error) {
 			return &ParseError{fmt.Sprintf("%s.%s: %v", path, k, err)}
 		}
 		a.Name = k
+		if a.Required {
+			a.Optional = false
+		}
 		args = append(args, a)
 		return nil
 	})
@@ -138,7 +148,7 @@ func Parse(src []byte) (*Manifest, error) {
 		Manifest: raw.Manifest, Kind: raw.Kind, Name: raw.Name, Slug: raw.Slug, Description: strings.TrimSpace(raw.Description),
 		Workspace: raw.Workspace, Category: raw.Category, Color: raw.Color, Version: raw.Version, Toolchain: raw.Toolchain,
 		Owners: raw.Owners, Connections: []*Connection{}, Imports: raw.Imports,
-		Tables: []*Table{}, Queries: []*Query{}, Actions: []*Action{},
+		Sequences: raw.Sequences, Tables: []*Table{}, Queries: []*Query{}, Actions: []*Action{},
 	}
 	if m.Kind == "" {
 		m.Kind = "app"
@@ -170,6 +180,11 @@ func Parse(src []byte) (*Manifest, error) {
 	if err != nil {
 		return nil, err
 	}
+	if sms, err := decodeStateMachines(&raw.StateMachines); err != nil {
+		return nil, err
+	} else {
+		m.StateMachines = sms
+	}
 	for i, rq := range raw.Queries {
 		args, err := decodeArgs(&rq.Args, fmt.Sprintf("queries[%d].args", i))
 		if err != nil {
@@ -185,7 +200,8 @@ func Parse(src []byte) (*Manifest, error) {
 			return nil, err
 		}
 		m.Actions = append(m.Actions, &Action{ID: ra.ID, Description: ra.Description, Kind: ra.Kind, Connection: ra.Connection, Table: ra.Table, Key: ra.Key,
-			Upsert: ra.Upsert, Args: args, RateLimit: ra.RateLimit, Request: ra.Request})
+			Upsert: ra.Upsert, Args: args, RateLimit: ra.RateLimit, Request: ra.Request, Require: ra.Require,
+			Assertions: ra.Assertions, Mutations: ra.Mutations, Audit: ra.Audit, AfterCommit: ra.AfterCommit})
 	}
 	m.Exports = []*Export{}
 	for i, re := range raw.Exports {
@@ -245,6 +261,20 @@ func decodeConnections(n *yaml.Node) ([]*Connection, error) {
 		out = append(out, c)
 	}
 	return out, nil
+}
+
+func decodeStateMachines(n *yaml.Node) ([]StateMachine, error) {
+	out := []StateMachine{}
+	err := eachMapping(n, "state_machines", func(name string, v *yaml.Node) error {
+		sm := StateMachine{ID: name}
+		if err := v.Decode(&sm); err != nil {
+			return &ParseError{fmt.Sprintf("state_machines.%s: %v", name, err)}
+		}
+		sm.ID = name
+		out = append(out, sm)
+		return nil
+	})
+	return out, err
 }
 
 // FromJSON loads a stored, normalized manifest.
