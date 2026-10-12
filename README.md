@@ -141,6 +141,7 @@ All of them are published to **Acme Sales** by the seed.
 | `examples/revenue-report` | Bookings by month and region; imports `sales-crm.deals_v1`. |
 | `examples/roadmap` | Meadow's own roadmap as a kanban board (Backlog, Next, In progress, Review, Done), seeded from `plans/`. |
 | `examples/fx-rates` | Admin-owned dataset (`kind: dataset`) with a public `rates` table. |
+| `examples/transaction-lab` | Purchase orders: `kind: transaction`, sequences (`PO-{0000}`), state machines, group-gated approve. Publish to demo with `scripts/publish_transaction_lab_mcp.go`. |
 
 **Roadmap.** Each card has an optional plan ID (`PR-11`), priority (P0–P2),
 area, estimate in days, owner and the plan page and section it came from.
