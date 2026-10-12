@@ -25,6 +25,23 @@ type Actor struct {
 	Kind  string `json:"kind,omitempty"` // user | token | system
 }
 
+// EventWebhook is an HTTP delivery to run after the outbox event commits.
+type EventWebhook struct {
+	Method        string            `json:"method"`
+	URL           string            `json:"url"`
+	Headers       map[string]string `json:"headers,omitempty"`
+	Body          []byte            `json:"body,omitempty"`
+	Sign          string            `json:"sign,omitempty"`
+	AppSlug       string            `json:"app_slug,omitempty"`
+	ActionID      string            `json:"action_id,omitempty"`
+	CorrelationID string            `json:"correlation_id,omitempty"`
+}
+
+// EventDelivery optional side effects for an outbox row (Phase 3).
+type EventDelivery struct {
+	Webhook *EventWebhook `json:"webhook,omitempty"`
+}
+
 // Event is the envelope carried by the queue.
 type Event struct {
 	ID          string          `json:"id"`
@@ -35,6 +52,7 @@ type Event struct {
 	Payload     json.RawMessage `json:"payload"`
 	Actor       Actor           `json:"actor"`
 	CreatedAt   time.Time       `json:"created_at"`
+	Delivery    *EventDelivery  `json:"delivery,omitempty"`
 }
 
 // Delivery is one attempt at handling an event.

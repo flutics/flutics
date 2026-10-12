@@ -99,6 +99,7 @@ func (s *Server) buildRoutes() []Route {
 		{"GET", ws + "/events", User, rbac.WorkspacesUpdate, s.listEvents},
 		{"GET", ws + "/events/meta", User, rbac.WorkspacesUpdate, s.eventMeta},
 		{"GET", ws + "/events/{id}", User, rbac.WorkspacesUpdate, s.getEvent},
+		{"POST", ws + "/events/outbox/{seq}/retry", User, rbac.WorkspacesUpdate, s.redriveOutbox},
 
 		// instance settings (storage): instance admins only
 		{"GET", "/api/v1/admin/settings/{key}", Session, InstanceAdmin, s.getSetting},
@@ -652,7 +653,8 @@ func (s *Server) call(c *Ctx, action bool) error {
 	}
 	var res *core.Result
 	if action {
-		res, err = s.Svc.RunAction(c.R.Context(), a.ID, c.Param("id"), args, id)
+		opts := &core.ActionRunOpts{IdempotencyKey: c.R.Header.Get("Idempotency-Key")}
+		res, err = s.Svc.RunAction(c.R.Context(), a.ID, c.Param("id"), args, id, opts)
 	} else {
 		res, err = s.Svc.RunQuery(c.R.Context(), a.ID, c.Param("id"), args, id)
 	}
@@ -705,7 +707,8 @@ func (s *Server) rtCall(c *Ctx, action bool) error {
 	}
 	var res *core.Result
 	if action {
-		res, err = s.Svc.RunAction(ctx, a.ID, c.Param("id"), args, id)
+		opts := &core.ActionRunOpts{IdempotencyKey: c.R.Header.Get("Idempotency-Key")}
+		res, err = s.Svc.RunAction(ctx, a.ID, c.Param("id"), args, id, opts)
 	} else {
 		res, err = s.Svc.RunQuery(ctx, a.ID, c.Param("id"), args, id)
 	}

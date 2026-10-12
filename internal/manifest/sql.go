@@ -125,6 +125,15 @@ var deniedFuncPrefixes = []string{"pg_", "lo_", "dblink", "set_config", "query_t
 // views and meadow_users). It rejects DDL, DML, multi-statements, locking clauses,
 // schema-qualified names and dangerous functions.
 func CheckSelect(sql string, allowed map[string]bool) error {
+	return checkSelect(sql, allowed, false)
+}
+
+// CheckAssertSelect is like CheckSelect but allows SELECT … FOR UPDATE/SHARE.
+func CheckAssertSelect(sql string, allowed map[string]bool) error {
+	return checkSelect(sql, allowed, true)
+}
+
+func checkSelect(sql string, allowed map[string]bool, allowLock bool) error {
 	res, err := pg_query.ParseToJSON(sql)
 	if err != nil {
 		return fmt.Errorf("SQL parse error: %v", err)
@@ -146,7 +155,7 @@ func CheckSelect(sql string, allowed map[string]bool) error {
 			return fmt.Errorf("only SELECT statements are allowed (found %s)", strings.TrimSuffix(k, "Stmt"))
 		}
 	}
-	return walkCheck(stmt, allowed, collectCTEs(stmt))
+	return walkCheck(stmt, allowed, collectCTEs(stmt), allowLock)
 }
 
 // CheckExpr validates an RLS policy expression in the context of a table.
@@ -154,7 +163,7 @@ func CheckExpr(expr string, table string, allowed map[string]bool) error {
 	if strings.Contains(expr, ";") {
 		return fmt.Errorf("semicolons are not allowed in expressions")
 	}
-	return CheckSelect(fmt.Sprintf("select 1 from %s where (%s)", quoteIdent(table), expr), allowed)
+	return checkSelect(fmt.Sprintf("select 1 from %s where (%s)", quoteIdent(table), expr), allowed, false)
 }
 
 func collectCTEs(n any) map[string]bool {
@@ -186,11 +195,14 @@ var deniedNodes = map[string]string{
 	"LockingClause": "FOR UPDATE/SHARE", "IntoClause": "SELECT INTO", "CopyStmt": "COPY",
 }
 
-func walkCheck(n any, allowed, ctes map[string]bool) error {
+func walkCheck(n any, allowed, ctes map[string]bool, allowLock bool) error {
 	switch v := n.(type) {
 	case map[string]any:
 		for k, child := range v {
 			if what, bad := deniedNodes[k]; bad {
+				if k == "LockingClause" && allowLock {
+					continue
+				}
 				return fmt.Errorf("%s is not allowed in queries", what)
 			}
 			switch k {
@@ -228,13 +240,13 @@ func walkCheck(n any, allowed, ctes map[string]bool) error {
 					}
 				}
 			}
-			if err := walkCheck(child, allowed, ctes); err != nil {
+			if err := walkCheck(child, allowed, ctes, allowLock); err != nil {
 				return err
 			}
 		}
 	case []any:
 		for _, c := range v {
-			if err := walkCheck(c, allowed, ctes); err != nil {
+			if err := walkCheck(c, allowed, ctes, allowLock); err != nil {
 				return err
 			}
 		}

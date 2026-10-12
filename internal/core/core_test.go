@@ -132,21 +132,21 @@ func TestQueryActionRLS(t *testing.T) {
 	app := res.App.ID
 	alice, bob, carol := f.ident(t, f.alice, f.wsA), f.ident(t, f.bob, f.wsA), f.ident(t, f.carol, f.wsA)
 
-	r, err := f.s.RunAction(ctx, app, "create_note", map[string]any{"body": "hello"}, alice)
+	r, err := f.s.RunAction(ctx, app, "create_note", map[string]any{"body": "hello"}, alice, nil)
 	must(t, err)
 	noteID := r.Rows[0]["id"].(string)
 	if r.Rows[0]["owner_id"] != f.alice.ID {
 		t.Fatalf("owner default not applied: %v", r.Rows[0])
 	}
 	// Inserting a row owned by someone else violates the insert policy.
-	if _, err := f.s.RunAction(ctx, app, "create_note", map[string]any{"body": "x", "owner_id": f.bob.ID}, alice); status(err) != 403 {
+	if _, err := f.s.RunAction(ctx, app, "create_note", map[string]any{"body": "x", "owner_id": f.bob.ID}, alice, nil); status(err) != 403 {
 		t.Fatalf("expected 403 from RLS insert policy, got %v", err)
 	}
 	// Bob cannot update Alice's note; Carol (sales-ops) can.
-	if _, err := f.s.RunAction(ctx, app, "update_note", map[string]any{"id": noteID, "body": "hacked"}, bob); status(err) != 404 {
+	if _, err := f.s.RunAction(ctx, app, "update_note", map[string]any{"id": noteID, "body": "hacked"}, bob, nil); status(err) != 404 {
 		t.Fatalf("expected RLS to hide the row from bob, got %v", err)
 	}
-	if _, err := f.s.RunAction(ctx, app, "update_note", map[string]any{"id": noteID, "body": "edited"}, carol); err != nil {
+	if _, err := f.s.RunAction(ctx, app, "update_note", map[string]any{"id": noteID, "body": "edited"}, carol, nil); err != nil {
 		t.Fatalf("sales-ops update: %v", err)
 	}
 	q, err := f.s.RunQuery(ctx, app, "list_notes", nil, bob)
@@ -166,13 +166,13 @@ func TestQueryActionRLS(t *testing.T) {
 	if _, err := f.s.RunQuery(ctx, app, "drop_everything", nil, bob); status(err) != 404 {
 		t.Fatal("undeclared queries must 404")
 	}
-	if _, err := f.s.RunAction(ctx, app, "create_note", map[string]any{"body": strings.Repeat("x", 501)}, alice); status(err) != 400 {
+	if _, err := f.s.RunAction(ctx, app, "create_note", map[string]any{"body": strings.Repeat("x", 501)}, alice, nil); status(err) != 400 {
 		t.Fatal("max_length must be enforced")
 	}
-	if _, err := f.s.RunAction(ctx, app, "delete_note", map[string]any{"id": noteID}, bob); status(err) != 404 {
+	if _, err := f.s.RunAction(ctx, app, "delete_note", map[string]any{"id": noteID}, bob, nil); status(err) != 404 {
 		t.Fatal("bob may not delete")
 	}
-	if _, err := f.s.RunAction(ctx, app, "delete_note", map[string]any{"id": noteID}, carol); err != nil {
+	if _, err := f.s.RunAction(ctx, app, "delete_note", map[string]any{"id": noteID}, carol, nil); err != nil {
 		t.Fatal(err)
 	}
 	// The per-app role cannot see the control plane.
