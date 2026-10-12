@@ -115,6 +115,17 @@ func TestValidationErrors(t *testing.T) {
 	expectErr(t, strings.Replace(base, `insert: "owner_id = current_user_id()"`, `insert: "pg_sleep(1) is null"`, 1), "not allowed")
 	expectErr(t, base+"actions:\n  - id: a\n    kind: insert_data\n    table: items\n    args:\n      status: {}\n", "required column \"title\"")
 	expectErr(t, base+"actions:\n  - id: a\n    kind: drop_table\n", "must be insert_data")
+	expectErr(t, base+`actions:
+  - id: tx
+    kind: transaction
+    args:
+      id: { type: uuid }
+    assertions:
+      - id: bad
+        sql: "update items set title = 'x' where id = :id"
+        error: { code: BAD, message: "bad" }
+    mutations: []
+`, "only SELECT")
 	expectErr(t, base+"queries:\n  - id: q\n    sql: select 1\n    args:\n      user_id: text\n", "injected from the session")
 	expectErr(t, base+"exports:\n  - name: items\n    sql: select id from items\n    columns: {id: uuid}\n", "versioned")
 	expectErr(t, base+"exports:\n  - name: items_v1\n    visibility: secret\n    sql: select id from items\n    columns: {id: uuid}\n", "visibility")

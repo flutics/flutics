@@ -239,7 +239,7 @@ func build(version string, remote bool, conn func(w string) (*client.Client, str
 		}
 	}
 	mcp.AddTool(s, &mcp.Tool{Name: "run_query", Description: "Run a declared query as the signed-in user (RLS applies). Returns columns and rows."}, call("queries"))
-	mcp.AddTool(s, &mcp.Tool{Name: "run_action", Description: "Run a declared action as the signed-in user (insert_data, merge_data, delete_data, call_webhook)."}, call("actions"))
+	mcp.AddTool(s, &mcp.Tool{Name: "run_action", Description: "Run a declared action as the signed-in user (insert_data, merge_data, delete_data, call_webhook, transaction)."}, call("actions"))
 	return s
 }
 
