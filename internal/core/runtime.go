@@ -37,6 +37,7 @@ type Result struct {
 	Truncated bool             `json:"truncated,omitempty"`
 	Ms        float64          `json:"ms"`
 	Status    int              `json:"status,omitempty"`
+	Replayed  bool             `json:"replayed,omitempty"`
 }
 
 // AppRef is minimal app identity used by HTTP handlers.
@@ -358,14 +359,14 @@ func pgMessage(err error) string {
 }
 
 // RunAction executes a declared action (or an imported, granted action of another app).
-func (s *Service) RunAction(ctx context.Context, appID, actionID string, args map[string]any, id *Identity) (*Result, error) {
+func (s *Service) RunAction(ctx context.Context, appID, actionID string, args map[string]any, id *Identity, opts *ActionRunOpts) (*Result, error) {
 	start := time.Now()
 	rt, err := s.runtimeFor(ctx, appID)
 	if err != nil {
 		return nil, err
 	}
 	if strings.Contains(actionID, ".") {
-		return s.runImportedAction(ctx, rt, actionID, args, id, start)
+		return s.runImportedAction(ctx, rt, actionID, args, id, start, opts)
 	}
 	a := rt.M.Action(actionID)
 	if a == nil {
@@ -374,7 +375,26 @@ func (s *Service) RunAction(ctx context.Context, appID, actionID string, args ma
 	if err := s.rateLimit(ctx, "a:"+appID+":"+actionID+":"+id.UserID, a.RateLimit); err != nil {
 		return nil, err
 	}
-	res, err := s.execAction(ctx, rt, a, args, id, s.actionEvent(rt, rt, a, id))
+	idemKey := ""
+	if opts != nil {
+		idemKey = strings.TrimSpace(opts.IdempotencyKey)
+	}
+	if idemKey != "" {
+		if res, done, err := s.checkIdempotency(ctx, appID, actionID, idemKey, hashActionArgs(args)); done || err != nil {
+			if res != nil {
+				res.Ms = float64(time.Since(start).Microseconds()) / 1000
+			}
+			return res, err
+		}
+	}
+	var res *Result
+	var err2 error
+	if a.Kind == "transaction" {
+		res, err2 = s.execTransaction(ctx, rt, a, args, id, s.actionEvent(rt, rt, a, id), idemKey)
+	} else {
+		res, err2 = s.execAction(ctx, rt, a, args, id, s.actionEvent(rt, rt, a, id))
+	}
+	err = err2
 	if err != nil {
 		return nil, err
 	}
@@ -414,7 +434,7 @@ func (s *Service) actionEvent(owner, caller *appRuntime, a *manifest.Action, id 
 	}
 }
 
-func (s *Service) runImportedAction(ctx context.Context, rt *appRuntime, ref string, args map[string]any, id *Identity, start time.Time) (*Result, error) {
+func (s *Service) runImportedAction(ctx context.Context, rt *appRuntime, ref string, args map[string]any, id *Identity, start time.Time, opts *ActionRunOpts) (*Result, error) {
 	declared := false
 	for _, im := range rt.M.Imports {
 		if im == ref {
@@ -464,7 +484,17 @@ func (s *Service) runImportedAction(ctx context.Context, rt *appRuntime, ref str
 			idInExporter = li
 		}
 	}
-	res, err := s.execAction(ctx, exrt, exrt.M.Action(a.ID), args, idInExporter, s.actionEvent(exrt, rt, exrt.M.Action(a.ID), id))
+	act := exrt.M.Action(a.ID)
+	idemKey := ""
+	if opts != nil {
+		idemKey = strings.TrimSpace(opts.IdempotencyKey)
+	}
+	var res *Result
+	if act.Kind == "transaction" {
+		res, err = s.execTransaction(ctx, exrt, act, args, idInExporter, s.actionEvent(exrt, rt, act, id), idemKey)
+	} else {
+		res, err = s.execAction(ctx, exrt, act, args, idInExporter, s.actionEvent(exrt, rt, act, id))
+	}
 	if err != nil {
 		return nil, err
 	}

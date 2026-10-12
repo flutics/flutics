@@ -22,6 +22,7 @@ type rawManifest struct {
 	Toolchain   string    `yaml:"toolchain"`
 	Owners      []string  `yaml:"owners"`
 	Connections yaml.Node `yaml:"connections"`
+	Sequences   []Sequence `yaml:"sequences"`
 	Tables      yaml.Node `yaml:"tables"`
 	Queries     []rawQuery
 	Actions     []rawAction
@@ -73,6 +74,10 @@ type rawAction struct {
 	Args        yaml.Node       `yaml:"args"`
 	RateLimit   string          `yaml:"rate_limit"`
 	Request     *WebhookRequest `yaml:"request"`
+	Require     string          `yaml:"require"`
+	Assertions  []*Assertion    `yaml:"assertions"`
+	Mutations   []*Mutation     `yaml:"mutations"`
+	Audit       *ActionAudit    `yaml:"audit"`
 }
 
 // ParseError is returned for YAML that cannot be decoded at all.
@@ -121,6 +126,9 @@ func decodeArgs(n *yaml.Node, path string) ([]*Arg, error) {
 			return &ParseError{fmt.Sprintf("%s.%s: %v", path, k, err)}
 		}
 		a.Name = k
+		if a.Required {
+			a.Optional = false
+		}
 		args = append(args, a)
 		return nil
 	})
@@ -138,7 +146,7 @@ func Parse(src []byte) (*Manifest, error) {
 		Manifest: raw.Manifest, Kind: raw.Kind, Name: raw.Name, Slug: raw.Slug, Description: strings.TrimSpace(raw.Description),
 		Workspace: raw.Workspace, Category: raw.Category, Color: raw.Color, Version: raw.Version, Toolchain: raw.Toolchain,
 		Owners: raw.Owners, Connections: []*Connection{}, Imports: raw.Imports,
-		Tables: []*Table{}, Queries: []*Query{}, Actions: []*Action{},
+		Sequences: raw.Sequences, Tables: []*Table{}, Queries: []*Query{}, Actions: []*Action{},
 	}
 	if m.Kind == "" {
 		m.Kind = "app"
@@ -185,7 +193,8 @@ func Parse(src []byte) (*Manifest, error) {
 			return nil, err
 		}
 		m.Actions = append(m.Actions, &Action{ID: ra.ID, Description: ra.Description, Kind: ra.Kind, Connection: ra.Connection, Table: ra.Table, Key: ra.Key,
-			Upsert: ra.Upsert, Args: args, RateLimit: ra.RateLimit, Request: ra.Request})
+			Upsert: ra.Upsert, Args: args, RateLimit: ra.RateLimit, Request: ra.Request, Require: ra.Require,
+			Assertions: ra.Assertions, Mutations: ra.Mutations, Audit: ra.Audit})
 	}
 	m.Exports = []*Export{}
 	for i, re := range raw.Exports {

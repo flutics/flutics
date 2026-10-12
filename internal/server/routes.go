@@ -652,7 +652,8 @@ func (s *Server) call(c *Ctx, action bool) error {
 	}
 	var res *core.Result
 	if action {
-		res, err = s.Svc.RunAction(c.R.Context(), a.ID, c.Param("id"), args, id)
+		opts := &core.ActionRunOpts{IdempotencyKey: c.R.Header.Get("Idempotency-Key")}
+		res, err = s.Svc.RunAction(c.R.Context(), a.ID, c.Param("id"), args, id, opts)
 	} else {
 		res, err = s.Svc.RunQuery(c.R.Context(), a.ID, c.Param("id"), args, id)
 	}
@@ -705,7 +706,8 @@ func (s *Server) rtCall(c *Ctx, action bool) error {
 	}
 	var res *core.Result
 	if action {
-		res, err = s.Svc.RunAction(ctx, a.ID, c.Param("id"), args, id)
+		opts := &core.ActionRunOpts{IdempotencyKey: c.R.Header.Get("Idempotency-Key")}
+		res, err = s.Svc.RunAction(ctx, a.ID, c.Param("id"), args, id, opts)
 	} else {
 		res, err = s.Svc.RunQuery(ctx, a.ID, c.Param("id"), args, id)
 	}
