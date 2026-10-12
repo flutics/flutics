@@ -1,5 +1,9 @@
 # Render Blueprint for the public Meadow demo (free tier). See README "Deploy on Render".
 #
+# Git: link the Blueprint to Cursor Origin (Account Settings → Git → Cursor Origin),
+# repo https://origin.cursor.com/git/brunstein/meadow — or set repo: on each service below.
+# Pushes to main auto-deploy when Origin is connected (GitHub mirrors do not auto-deploy).
+#
 # Two Docker web services built from ./Dockerfile share one Postgres database:
 #   meadow-demo          the shell/API origin   (MEADOW_ADDR on $PORT)
 #   meadow-demo-content  the sandboxed content origin for app iframes (MEADOW_CONTENT_ADDR on $PORT)
@@ -49,8 +53,10 @@ projects:
             runtime: docker
             plan: free
             region: frankfurt
+            repo: https://origin.cursor.com/git/brunstein/meadow
             branch: main
             dockerfilePath: ./Dockerfile
+            preDeployCommand: meadow-server -migrate
             dockerContext: .
             healthCheckPath: /readyz
             autoDeployTrigger: commit
@@ -73,8 +79,10 @@ projects:
             runtime: docker
             plan: free
             region: frankfurt
+            repo: https://origin.cursor.com/git/brunstein/meadow
             branch: main
             dockerfilePath: ./Dockerfile
+            preDeployCommand: meadow-server -migrate
             dockerContext: .
             healthCheckPath: /healthz
             autoDeployTrigger: commit
@@ -93,6 +101,7 @@ projects:
           - type: web
             name: meadow-site
             runtime: static
+            repo: https://origin.cursor.com/git/brunstein/meadow
             branch: main
             rootDir: site
             buildCommand: npm ci && npm run build

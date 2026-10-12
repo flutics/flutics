@@ -51,6 +51,40 @@ MEADOW_SEED=true ./bin/meadow-server         # http://localhost:8080
 server in the background. For shell development, `cd web && npm run dev` serves
 the SPA on :5173 with the API proxied to :8080.
 
+### Deploy on Render
+
+The [`render.yaml`](render.yaml) Blueprint runs the public demo (shell at
+`meadow-demo`, content origin at `meadow-demo-content`, marketing site at
+`meadow-site`) on Render’s free tier with bundles in Postgres
+(`MEADOW_STORAGE=postgres`).
+
+1. In [Render](https://render.com) → **Account Settings** → **Git Deployment
+   Credentials**, connect **Cursor Origin** (not a GitHub mirror if you want
+   auto-deploy on push).
+2. **New → Blueprint**, select repo `brunstein/meadow` from Origin
+   (`https://origin.cursor.com/git/brunstein/meadow`), branch `main`.
+3. Set **`MEADOW_SEED_PASSWORD`** on `meadow-demo` when prompted (`sync: false` in
+   the Blueprint).
+4. After the first deploy, sign in with the seeded admin email and that password
+   (defaults in the seed are for local dev only).
+
+**Migrations.** Embedded SQL migrations apply automatically: each Docker service
+runs `preDeployCommand: meadow-server -migrate` before going live, and
+`meadow-server` also migrates on startup (Postgres advisory lock `727001`, so
+only one instance applies a given migration). New platform tables such as
+`meadow.sequences`, `meadow.action_runs`, and `meadow.event_outbox.dead_letter`
+ship with the app image; no manual SQL is required.
+
+**Smoke test** after a deploy:
+
+```bash
+scripts/render-smoke.sh
+```
+
+Or trigger a deploy from the Render dashboard (**Manual Deploy → Deploy latest
+commit**) or the [Deploy API](https://render.com/docs/api) when auto-deploy did
+not run.
+
 ### Local dev sign-in
 
 The seed creates the workspace **Acme Sales** (plus Acme Finance and Acme Ops)
