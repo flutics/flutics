@@ -22,7 +22,10 @@ type Assertion struct {
 
 // Mutation is one write step inside a transaction action.
 type Mutation struct {
-	Kind     string         `json:"kind" yaml:"kind"` // sequence.next | insert | merge | update | delete
+	Kind     string         `json:"kind" yaml:"kind"` // sequence.next | insert | merge | update | delete | transition
+	Machine  string         `json:"machine,omitempty" yaml:"machine"`
+	Row      string         `json:"row,omitempty" yaml:"row"` // bind name holding the row uuid (default id)
+	Event    string         `json:"event,omitempty" yaml:"event"`
 	Sequence string         `json:"sequence,omitempty" yaml:"sequence"`
 	Into     string         `json:"into,omitempty" yaml:"into"`
 	Table    string         `json:"table,omitempty" yaml:"table"`

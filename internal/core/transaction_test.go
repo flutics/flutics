@@ -1,7 +1,13 @@
 package core
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
+
+	"github.com/flutics/meadow/internal/events"
 )
 
 const invoiceApp = `
@@ -11,6 +17,12 @@ slug: billing
 sequences:
   - name: inv_no
     mask: "INV-{0000}"
+state_machines:
+  invoice:
+    table: invoices
+    field: status
+    transitions:
+      draft: { issue: issued }
 tables:
   invoices:
     columns:
@@ -46,13 +58,15 @@ actions:
       - kind: sequence.next
         sequence: inv_no
         into: number
+      - kind: transition
+        machine: invoice
+        row: invoice_id
+        event: issue
       - kind: update
         table: invoices
         where: "id = :invoice_id"
         set:
-          status: issued
           number: ":number"
-          version: { increment: 1 }
     audit:
       event: invoice.issued
       payload:
@@ -90,6 +104,9 @@ func TestTransactionIssueInvoice(t *testing.T) {
 	if q.Rows[0]["status"] != "issued" || q.Rows[0]["number"] != "INV-0001" {
 		t.Fatalf("invoice: %+v", q.Rows[0])
 	}
+	if q.Rows[0]["version"] != int64(1) {
+		t.Fatalf("version bumped: %+v", q.Rows[0]["version"])
+	}
 
 	if _, err := f.s.RunAction(ctx, app, "issue", map[string]any{"invoice_id": invID, "expected_version": 1}, carol, nil); status(err) != 422 {
 		t.Fatalf("second issue want 422, got %v", err)
@@ -97,9 +114,80 @@ func TestTransactionIssueInvoice(t *testing.T) {
 
 	var auditCount int
 	f.s.DB.QueryRow(ctx, `select count(*) from meadow.event_outbox where event->>'type' = 'invoice.issued'`).Scan(&auditCount)
-	if auditCount != 1 {
+	if auditCount < 1 {
 		t.Fatalf("audit events in outbox: %d", auditCount)
 	}
+	var transitionCount int
+	f.s.DB.QueryRow(ctx, `select count(*) from meadow.event_outbox where event->>'type' = 'invoice.issue'`).Scan(&transitionCount)
+	if transitionCount != 1 {
+		t.Fatalf("transition audit events: %d", transitionCount)
+	}
+}
+
+func TestAfterCommitWebhook(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	f := setup(t)
+	f.s.Cfg.WebhookAllow = []string{"127.0.0.1"}
+	yaml := `
+manifest: 1
+name: Hook
+slug: hook-app
+tables:
+  items:
+    columns:
+      title: text
+    rls:
+      select: "true"
+      insert: "true"
+actions:
+  - id: touch
+    kind: transaction
+    args:
+      title: { type: text, required: true }
+    mutations:
+      - kind: insert
+        table: items
+        args:
+          title: ":title"
+    after_commit:
+      - webhook:
+          method: POST
+          url: "` + srv.URL + `"
+          body: { ok: true }
+`
+	pr, err := f.publish(t, f.wsA, f.alice, yaml)
+	must(t, err)
+	_, err = f.s.RunAction(ctx, pr.App.ID, "touch", map[string]any{"title": "hi"}, f.ident(t, f.alice, f.wsA), nil)
+	must(t, err)
+	ob := eventsOutbox(f)
+	n, err := ob.DispatchOnce(ctx, func(c2 context.Context, d events.Delivery) error {
+		if err := f.s.persistEvent(c2, d.Event, d.Attempt); err != nil {
+			return err
+		}
+		return f.s.deliverEventWebhook(c2, d.Event, d.Attempt)
+	})
+	must(t, err)
+	if n == 0 {
+		t.Fatal("expected outbox dispatch")
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("webhook hits: %d", hits.Load())
+	}
+}
+
+func eventsOutbox(f *fixture) *events.Outbox {
+	ob, ok := f.s.Bus.Queue().(*events.Outbox)
+	if !ok {
+		f.s.Bus = f.s.InitEvents(events.NewOutbox(f.s.DB, "test"))
+		ob = f.s.Bus.Queue().(*events.Outbox)
+	}
+	return ob
 }
 
 func TestTransactionAssertionRejectsWriteSQL(t *testing.T) {

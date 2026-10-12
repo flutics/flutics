@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -40,6 +41,23 @@ func (s *Server) getEvent(c *Ctx) error {
 		return err
 	}
 	return c.OK(e)
+}
+
+func (s *Server) redriveOutbox(c *Ctx) error {
+	seq, err := parseSeq(c.Param("seq"))
+	if err != nil {
+		return &core.Error{Status: 400, Msg: "invalid outbox seq"}
+	}
+	if err := s.Svc.RedriveOutbox(c.R.Context(), c.WS.ID, seq); err != nil {
+		return err
+	}
+	return c.OK(map[string]string{"status": "queued"})
+}
+
+func parseSeq(s string) (int64, error) {
+	var n int64
+	_, err := fmt.Sscanf(s, "%d", &n)
+	return n, err
 }
 
 // ---- instance settings ----

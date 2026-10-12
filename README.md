@@ -215,7 +215,12 @@ group (same slugs as `has_group()`). `sequences:` declares gap-free
 numbering masks (`INV-{0000}`). An optional `audit:` block writes a
 custom event type to the transactional outbox in the same commit. Pass
 `Idempotency-Key` on `POST …/actions/{id}` to replay a completed run
-without re-executing (24 h retention). See [`plans/transactions.html`](plans/transactions.html).
+without re-executing (24 h retention). **`state_machines:`** compile transition
+graphs; use a `transition` mutation (`machine`, `row`, `event`) to move enum
+state under lock. **`after_commit:`** enqueues signed webhooks on the same
+outbox (delivered after commit; dead-lettered after 5 failures; workspace admins
+can `POST …/events/outbox/{seq}/retry`). See [`plans/transactions.html`](plans/transactions.html).
+`scripts/test-transactions-docker.sh` runs compose and the transaction tests.
 
 **Apps in the browser.** The shell embeds each app in an iframe on a separate
 origin (`MEADOW_CONTENT_URL`, `127.0.0.1:8081` locally) with
