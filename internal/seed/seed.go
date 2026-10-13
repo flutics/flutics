@@ -6,6 +6,7 @@ package seed
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand"
 	"os"
@@ -34,7 +35,7 @@ var people = []person{
 }
 
 // seededApps are published into Acme Sales, in this order.
-var seededApps = []string{"fx-rates", "sales-crm", "revenue-report", "ops-tickets", "roadmap"}
+var seededApps = []string{"fx-rates", "sales-crm", "revenue-report", "ops-tickets", "roadmap", "transaction-lab"}
 
 // Run seeds the database if the Acme org does not exist yet. When the org
 // exists but the demo rows are missing (an earlier seed stopped after
@@ -45,6 +46,9 @@ func Run(ctx context.Context, s *core.Service, examplesDir, password string) err
 		return err
 	}
 	if exists {
+		if err := ensureMissingSeedApps(ctx, s, examplesDir); err != nil {
+			return err
+		}
 		return resumeRows(ctx, s)
 	}
 	if err := rbac.EnsureBuiltins(ctx, s.DB); err != nil {
@@ -147,6 +151,37 @@ func seedRowsAndPrefs(ctx context.Context, s *core.Service, salesID string, ids 
 var seededTables = []struct{ app, table string }{
 	{"sales-crm", "companies"}, {"sales-crm", "deals"}, {"revenue-report", "bookings"},
 	{"ops-tickets", "tickets"}, {"roadmap", "cards"}, {"fx-rates", "rates"},
+}
+
+// ensureMissingSeedApps publishes any seeded example app that is not on the
+// server yet (e.g. after adding a new demo app to seededApps on an existing
+// Acme database such as the public Render demo).
+func ensureMissingSeedApps(ctx context.Context, s *core.Service, examplesDir string) error {
+	var salesID string
+	if err := s.DB.QueryRow(ctx, `select w.id from meadow.workspaces w join meadow.orgs o on o.id = w.org_id where o.slug = 'acme' and w.slug = 'acme-sales'`).Scan(&salesID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		return err
+	}
+	var adminID string
+	if err := s.DB.QueryRow(ctx, `select id from meadow.users where email = $1`, AdminEmail).Scan(&adminID); err != nil {
+		return fmt.Errorf("seed ensure apps: admin user: %w", err)
+	}
+	perms, err := rbac.Effective(ctx, s.DB, adminID, salesID)
+	if err != nil {
+		return err
+	}
+	for _, slug := range seededApps {
+		if schemaOf(ctx, s, slug) != `""` {
+			continue
+		}
+		dir := filepath.Join(examplesDir, slug)
+		if err := PublishDir(ctx, s, dir, salesID, adminID, perms, "seed"); err != nil {
+			return fmt.Errorf("seed app %s: %w", slug, err)
+		}
+	}
+	return nil
 }
 
 // resumeRows completes a seed that stopped after the apps were published: if

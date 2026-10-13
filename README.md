@@ -10,7 +10,7 @@ Roadmap, decision log and plans: [`plans/index.html`](plans/index.html)
 (production readiness, scalability, agent access, Dolibarr).
 
 ```
-examples/        Sales CRM, Ops Tickets, Revenue Report, Roadmap, FX Rates (dataset)
+examples/        Sales CRM, Ops Tickets, Revenue Report, Roadmap, FX Rates, Transaction Lab
 cmd/meadow-server  API + shell origin (:8080) + app content origin (:8081)
 cmd/meadow       CLI and MCP server (stdio)
 cmd/meadow-cloud telemetry collector and release feed (separate deployable)
