@@ -9,6 +9,9 @@ inside one shell with a catalog, tabs, a command palette and admin pages.
 Roadmap, decision log and plans: [`plans/index.html`](plans/index.html)
 (production readiness, scalability, agent access, Dolibarr).
 
+Self-hosting (VPS, AWS, Render, Fly.io, Railway, Kubernetes):
+[`docs/hosting/`](docs/hosting/README.md).
+
 ```
 examples/        Sales CRM, Ops Tickets, Revenue Report, Roadmap, FX Rates, Transaction Lab
 cmd/meadow-server  API + shell origin (:8080) + app content origin (:8081)
@@ -95,8 +98,23 @@ with demo users, groups and the example apps. For local development only:
 | Email | `admin@acme.test` |
 | Password | `meadow-dev` (override with `MEADOW_SEED_PASSWORD`) |
 
-Other seeded users share the same password. Never enable `MEADOW_SEED` outside a
-local machine.
+Other seeded users share the same password. Outside local development, enable
+`MEADOW_SEED` only once, with a strong `MEADOW_SEED_PASSWORD`, to create the
+first admin (there is no setup page yet); see
+[First admin](docs/hosting/README.md#first-admin-bootstrap).
+
+### Self-hosting
+
+[`docs/hosting/`](docs/hosting/README.md) covers requirements, the two origins
+(each needs its own hostname and TLS), configuration, a production checklist,
+and step-by-step setups: one VPS with Docker Compose behind Caddy, nginx or
+CyberPanel/OpenLiteSpeed ([vps.md](docs/hosting/vps.md)), AWS ECS Fargate with
+an ALB and RDS ([aws.md](docs/hosting/aws.md)), Render
+([render.md](docs/hosting/render.md)), Fly.io, Railway and Kubernetes
+([other-platforms.md](docs/hosting/other-platforms.md)), and upgrades, backups
+and scaling ([operations.md](docs/hosting/operations.md)). Copy-paste configs
+are in `docs/hosting/files/`. Render-specific setup (Blueprint, trusted proxies,
+free-tier limits): [render.md](docs/hosting/render.md).
 
 ### Tests
 
@@ -180,7 +198,9 @@ Create the token in Settings > API tokens (or `POST /api/v1/me/tokens` from a
 signed-in session), ideally bound to one workspace with only the scopes the
 agent needs (e.g. `apps:read`, `apps:execute`, plus `apps:create`/`apps:update`
 to publish). `list_workspaces` then shows only that workspace, with the role's
-permissions narrowed to the token's scopes.
+permissions narrowed to the token's scopes. `meadow logout` calls
+`DELETE /api/v1/me/tokens/current` with that token so it is revoked server-side
+immediately (browser sign-out still deletes the session cookie).
 
 Over HTTP the server has no filesystem access: `publish_app` takes
 `manifest` (YAML text) and `files` (`{"src/main.tsx": "...", ...}`) and bundles
@@ -225,7 +245,8 @@ curl -X POST localhost:8080/hooks/git -H "X-Hub-Signature-256: sha256=$sig" -H '
 ```
 
 **Publishing.** `POST /api/v1/workspaces/{ws}/apps/publish` (multipart:
-manifest, bundle) validates the manifest (YAML → typed model; SQL parsed with
+manifest, bundle) validates the manifest (YAML → typed model with unknown keys
+rejected at every level, including a YAML path in the error; SQL parsed with
 the Postgres parser; one SELECT per query, no DDL, no schema-qualified names, no
 unsafe functions), diffs it against the live version, and applies the plan in
 one transaction: schema `app_{id}`, tables, RLS policies, export views and
@@ -367,6 +388,21 @@ dispatcher that claims rows with `FOR UPDATE SKIP LOCKED` (woken by
 and records `processed_by` and `attempts`; failures retry with backoff up to 5
 times. Processed rows are deleted after 7 days. `MEADOW_EVENTS=inprocess` keeps
 the old in-memory queue (single instance; buffered events are lost on exit).
+
+## Audit log
+
+Security-relevant actions are written to `meadow.audit_log` (actor, workspace,
+event type, target, client IP, `X-Request-Id` correlation id, metadata JSON, time).
+Examples: sign-in success and failure, logout, token create/revoke, membership
+and role changes, app publish/delete, grant decisions, SCIM changes, settings
+updates, `query.run` and `action.run` (row counts only, never arguments).
+
+Workspace admins (`workspaces:update`) list entries with
+`GET /api/v1/workspaces/{ws}/audit?event=&from=&to=&limit=&cursor=` (`from` /
+`to` are RFC3339; `event` is the stored action name such as `auth.login` or
+`query.run`). The response is `{"items":[…],"next_cursor":…}`; each item
+includes `ip` and `correlation_id` when present. Failed audit writes are logged
+at error level; they do not fail the request.
 
 ## Outbound webhooks
 
@@ -635,6 +671,9 @@ Route 53 ─► CloudFront ─┬─► S3 (OAC)        shell SPA, toolchain, ap
 - WAF on CloudFront/ALB for coarse rate limiting at the edge. CloudWatch logs and
   metrics come from structured logs.
 
+Step by step (ALB host rules, task definition, RDS roles, S3 policy, autoscaling):
+[`docs/hosting/aws.md`](docs/hosting/aws.md).
+
 ## Configuration
 
 | Variable | Default |
@@ -649,6 +688,8 @@ Route 53 ─► CloudFront ─┬─► S3 (OAC)        shell SPA, toolchain, ap
 | `MEADOW_INSTANCE_ID` | random `i-…` per process |
 | `MEADOW_DRAIN_DELAY`, `MEADOW_SHUTDOWN_TIMEOUT` | `0s`, `25s` |
 | `MEADOW_LOG_LEVEL` | `info` (`debug`, `warn`, `error`) |
+| `MEADOW_DEFAULT_QUERY_TIMEOUT`, `MEADOW_MAX_QUERY_TIMEOUT` | `5s`, `30s` (per-query `statement_timeout`; manifest `limits.timeout` cannot exceed the max) |
+| `MEADOW_DEFAULT_MAX_ROWS`, `MEADOW_MAX_ROWS` | `1000`, `10000` (manifest `limits.max_rows` is capped by the max; truncated results set `truncated: true`) |
 | `MCP_SERVER_ENABLED` | `true`: MCP over HTTP at `/mcp` |
 | `MEADOW_TELEMETRY`, `DO_NOT_TRACK` | on; `MEADOW_TELEMETRY=off` or `DO_NOT_TRACK=1` turns telemetry off |
 | `MEADOW_TELEMETRY_URL` | `https://telemetry.meadow.example/v1/telemetry/ping` |

@@ -1,0 +1,165 @@
+# Self-hosting Meadow
+
+Meadow is one Go binary (`meadow-server`, built by the repository `Dockerfile`)
+plus Postgres. This guide covers what every deployment needs, then one page per
+target:
+
+| Page | Target |
+|---|---|
+| [vps.md](vps.md) | One Linux VPS with Docker Compose: Caddy, nginx, or CyberPanel / OpenLiteSpeed in front |
+| [aws.md](aws.md) | ECS Fargate behind an ALB, RDS, optional ElastiCache, S3, Secrets Manager |
+| [render.md](render.md) | Render, based on the committed [`render.yaml`](../../render.yaml) (free tier) |
+| [other-platforms.md](other-platforms.md) | Fly.io, Railway, Kubernetes |
+| [operations.md](operations.md) | Upgrades, backups and restore, scaling out, zero-downtime deploys |
+
+Copy-paste files are in [`files/`](files/): `compose.yml`, `Caddyfile`,
+`env.example`, `nginx-meadow.conf`, `openlitespeed-*.vhost.conf`,
+`openlitespeed.htaccess`, `ecs-task-definition.json`, `Dockerfile.rds`,
+`kubernetes.yaml`, `fly.app.toml`, `fly.content.toml`.
+
+Each page marks what was **verified** (run locally on 2026-10-08) and what is
+**untested** (written from the code and the vendor's docs).
+
+## Architecture: two origins
+
+The server always opens two HTTP listeners. Both need their own public hostname
+and TLS certificate, and the browser must reach both.
+
+| Listener | Variable (default) | Public URL variable | Serves |
+|---|---|---|---|
+| App origin | `MEADOW_ADDR` (`:8080`) | `MEADOW_PUBLIC_URL` | shell SPA, `/api/v1`, `/mcp`, `/sso`, `/scim/v2`, `/hooks/git`, `/healthz`, `/readyz` |
+| Content origin | `MEADOW_CONTENT_ADDR` (`:8081`) | `MEADOW_CONTENT_URL` | app iframes `/apps/{slug}/`, bundles, toolchain `/tc/…`, `/healthz` |
+
+```mermaid
+flowchart LR
+  B[Browser] -->|https://meadow.example.com| P[Reverse proxy / load balancer<br/>TLS for both hostnames]
+  B -->|"https://apps.meadow-content.example.net<br/>(iframe)"| P
+  A[Agents / CLI<br/>PAT] -->|/mcp, /api/v1| P
+  P -->|:8080| S[meadow-server]
+  P -->|:8081| S
+  S --> PG[(Postgres 15+)]
+  S -.->|optional| R[(Redis / Valkey<br/>rate limits)]
+  S -.->|MEADOW_STORAGE=s3| O[(S3 / R2 / MinIO<br/>bundles)]
+```
+
+- The iframe page on the content origin calls the API on the app origin with a
+  short-lived app token. CORS, CSP `connect-src` and `frame-ancestors` are built
+  from the two URLs, so they must be exactly what the browser sees: scheme, host
+  and port, no trailing path.
+- **Put the content origin on a different registrable domain** (for example
+  `meadow.example.com` and `apps.meadow-content.example.net`), as the README's
+  AWS target recommends and the planned production checks in
+  `plans/production-readiness.html` (PR-03) require. Two subdomains of one
+  domain work, but are same-site: app code could then set cookies for the
+  parent domain. Platform hostnames on the Public Suffix List
+  (`*.onrender.com`, `*.fly.dev`, `*.up.railway.app`) are already separate sites.
+- Meadow uses no WebSockets and no SSE: MCP over HTTP answers with plain JSON
+  (`GET /mcp` returns 405). A proxy needs no upgrade or streaming settings.
+- The server reads only `X-Forwarded-For` (for the client IP) from the proxy.
+  It does not use `Host` or `X-Forwarded-Proto`; the public URLs come from the
+  environment.
+
+## Requirements and sizing
+
+| | Minimum | Notes |
+|---|---|---|
+| Postgres | 15+ (Compose uses 17) | The database user must own the database (or have `CREATE` on it) and have `CREATEROLE`: Meadow creates a schema and a `nologin` role per app. A superuser is not required; managed Postgres (RDS, Render) works. |
+| meadow-server | 0.25 vCPU, 512 MB | About 140 MB resident at idle with the demo data; the Render free tier (0.1 CPU, 512 MB) runs it slowly. Plan 0.5–1 vCPU and 1 GB per instance for real use. |
+| Database size | 1 GB+ | Platform tables, one schema per app, and bundles too with `MEADOW_STORAGE=postgres`. |
+| Connections | `instances × MEADOW_DB_MAX_CONNS + instances` | Pool default 20 per instance, plus one `LISTEN` connection each. |
+| Redis / Valkey | optional | Only for shared rate limits across many instances; Postgres is the default store. |
+| Disk | optional | Only for `MEADOW_STORAGE=local` (single instance). |
+
+## Configuration
+
+Full list: README, [Configuration](../../README.md#configuration). For a
+deployment:
+
+**Required**
+
+| Variable | Value |
+|---|---|
+| `DATABASE_URL` (or `MEADOW_DATABASE_URL`) | `postgres://user:pass@host:5432/meadow?sslmode=require` |
+| `MEADOW_PUBLIC_URL` | `https://meadow.example.com` |
+| `MEADOW_CONTENT_URL` | `https://apps.meadow-content.example.net` |
+| `MEADOW_SECRET` | ≥ 32 random characters (`openssl rand -hex 32`). The server refuses to start without it unless the public URL is `http://localhost…` or `http://127.0.0.1…`. It signs app tokens and SSO state and seals stored secrets (storage keys, IdP and connection secrets): keep it stable and backed up. |
+
+**Usually set**
+
+| Variable | Default | When |
+|---|---|---|
+| `MEADOW_TRUSTED_PROXIES` | unset | Always behind a proxy: CIDRs or IPs of the proxy/LB, or `private` (RFC 1918, loopback, ULA). Without it every request appears to come from the proxy and all users share one sign-in rate limit (10/min). |
+| `MEADOW_STORAGE` | `local` | `postgres` or `s3` as soon as there is more than one instance or no persistent disk. |
+| `MEADOW_S3_BUCKET`, `MEADOW_S3_REGION`, `MEADOW_S3_PREFIX`, `MEADOW_S3_ENDPOINT`, `MEADOW_S3_PATH_STYLE`, `MEADOW_S3_ACCESS_KEY_ID`, `MEADOW_S3_SECRET_ACCESS_KEY` | – | With `MEADOW_STORAGE=s3`. Without keys the AWS default credential chain applies (task role). Can also be set in Settings > Storage. |
+| `MEADOW_TELEMETRY` / `DO_NOT_TRACK` | on | `MEADOW_TELEMETRY=off` or `DO_NOT_TRACK=1` turns the daily anonymous report off ([what is sent](../../README.md#telemetry)). |
+| `MCP_SERVER_ENABLED` | `true` | `false` removes `/mcp` (404). |
+| `MEADOW_DB_MAX_CONNS` | `20` | Lower it on small databases. |
+| `MEADOW_DRAIN_DELAY` / `MEADOW_SHUTDOWN_TIMEOUT` | `0s` / `25s` | Behind a load balancer: drain delay ≥ the LB's deregistration time. |
+| `MEADOW_OIDC_ISSUER`, `MEADOW_OIDC_CLIENT_ID`, `MEADOW_OIDC_CLIENT_SECRET` | – | Global SSO; redirect URI `https://meadow.example.com/sso/callback`. Per-workspace SSO is set in Settings. |
+| `MEADOW_WEBHOOK_ALLOWLIST`, `MEADOW_WEBHOOK_SIGNING_SECRET`, `MEADOW_SECRET_<NAME>` | – | Apps with `call_webhook` actions. |
+| `MEADOW_GIT_WEBHOOK_SECRET` | – | Enables `/hooks/git`. |
+
+**Optional**: `REDIS_URL` (`redis://` or `rediss://` for TLS), `MEADOW_DB_IAM_AUTH`
+(RDS IAM tokens), `MEADOW_LOG_LEVEL`, `MEADOW_CORS_ORIGINS`,
+`MEADOW_TELEMETRY_URL`.
+
+**Do not set in production**: `MEADOW_INSECURE_COOKIES`,
+`MEADOW_DISABLE_RATE_LIMIT`, `MEADOW_RATE_LIMIT_BACKEND=memory` with several
+instances, and `MEADOW_SEED` except once for the bootstrap below.
+
+## Health checks and migrations
+
+- `GET /healthz` (both listeners): liveness, no dependencies. Use it for
+  container health checks.
+- `GET /readyz` (app listener only): `503` while draining, while Postgres is
+  unreachable, while migrations are pending, or while the Redis store (if
+  configured) is down. Use it for load balancer health checks.
+- Every instance applies migrations at start under a Postgres advisory lock
+  (727001), then built-in roles and seed data under 727002. Instances starting
+  together wait for each other, so concurrent starts are safe.
+  `meadow-server -migrate` runs them once and exits (for a deploy step).
+
+## First admin (bootstrap)
+
+There is no first-run setup page or create-admin command yet: an empty
+database has no users and no workspace, and global SSO does not create
+accounts. Until that exists, bootstrap with the seed once (verified):
+
+1. Start with `MEADOW_SEED=true` and a strong `MEADOW_SEED_PASSWORD`. This
+   creates the demo org (named "Acme"), three workspaces with the example apps,
+   and demo users (`admin@acme.test` and others) that all share that password.
+2. Sign in as `admin@acme.test`, create your workspace (you become its Owner),
+   then add your own account under Users with the Owner role (or set up SSO for
+   the workspace in Settings).
+3. Sign in as yourself. Delete the demo workspaces (Acme Sales, Acme Finance,
+   Acme Ops) as `admin@acme.test`, or keep them to explore.
+4. Suspend the demo users and turn the seed off:
+
+   ```bash
+   psql "$DATABASE_URL" -c "update meadow.users set status = 'suspended' where email like '%@acme.test'"
+   ```
+
+   Set `MEADOW_SEED=false` (or remove it) and restart. Suspension takes effect
+   immediately: existing sessions stop working and sign-in is refused.
+
+## Production checklist
+
+- [ ] HTTPS on both hostnames; content origin on a separate registrable domain.
+- [ ] `MEADOW_PUBLIC_URL` / `MEADOW_CONTENT_URL` match the public URLs exactly.
+- [ ] `MEADOW_SECRET` random, ≥ 32 characters, stored in a secret manager and
+      backed up separately from the database.
+- [ ] `DATABASE_URL` uses TLS (`sslmode=require`, or `verify-full` with the
+      provider's CA) unless Postgres is on the same host or private network.
+- [ ] `MEADOW_TRUSTED_PROXIES` lists the proxy or load balancer addresses.
+- [ ] Bundle storage is shared (`postgres` or `s3`) when running more than one
+      instance; `local` only with one instance and a persistent volume.
+- [ ] Backups: Postgres (including roles), bundle storage, `MEADOW_SECRET`
+      ([operations.md](operations.md#backups)); a restore has been tried.
+- [ ] `MEADOW_SEED` off after the bootstrap; demo users suspended.
+- [ ] Telemetry choice made (`MEADOW_TELEMETRY=off` or leave on).
+- [ ] SSO: global (`MEADOW_OIDC_*`) or per workspace in Settings, redirect URI
+      `https://<app host>/sso/callback`; SCIM base URL `https://<app host>/scim/v2`.
+- [ ] HSTS: Meadow does not send `Strict-Transport-Security`; add it at the
+      proxy (the example configs do).
+- [ ] Load balancer health check on `/readyz`; container health check on `/healthz`.
+- [ ] `MCP_SERVER_ENABLED` decided; agents use workspace-bound PATs with minimal scopes.

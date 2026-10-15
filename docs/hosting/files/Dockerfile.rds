@@ -1,0 +1,7 @@
+# syntax=docker/dockerfile:1
+# Adds the Amazon RDS CA bundle so DATABASE_URL can use sslmode=verify-full:
+#   docker build -f Dockerfile.rds --build-arg BASE=meadow-server:1.0.0 -t meadow-server:1.0.0-rds .
+#   DATABASE_URL=postgres://...?sslmode=verify-full&sslrootcert=/etc/ssl/rds-global-bundle.pem
+ARG BASE=meadow-server:latest
+FROM ${BASE}
+ADD --chmod=644 https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /etc/ssl/rds-global-bundle.pem

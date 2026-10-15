@@ -1,7 +1,7 @@
 manifest: 1
 name: Roadmap
 slug: roadmap
-version: 1.0.0
+version: 1.1.0
 description: Meadow's own roadmap, from backlog to done, linked to the plans.
 category: Product
 color: "#8b5cf6"
@@ -18,7 +18,7 @@ tables:
       position:      { type: number, default: 0 }            # order within a column
       priority:      { type: enum, values: [P0, P1, P2], default: P1 }
       area:          { type: enum, values: [security, scaling, ops, agents, data, integrations, product], required: true }
-      plan:          { type: enum, values: [roadmap, production-readiness, scalability, agent-access, dolibarr] }
+      plan:          { type: enum, values: [roadmap, production-readiness, scalability, agent-access, messaging, dolibarr, transactions] }
       plan_section:  { type: text, max_length: 80 }          # anchor in the plan page, e.g. pr-11
       estimate_days: { type: "numeric(5,2)", min: 0, max: 365 }
       owner_id:      { type: user }
