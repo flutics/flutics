@@ -33,6 +33,7 @@ func (s *Server) buildRoutes() []Route {
 		{"PUT", "/api/v1/me/prefs", User, "", s.putPrefs},
 		{"GET", "/api/v1/me/tokens", User, "", s.listTokens},
 		{"POST", "/api/v1/me/tokens", Session, "", s.createToken},
+		{"DELETE", "/api/v1/me/tokens/current", User, "", s.revokeCurrentToken},
 		{"DELETE", "/api/v1/me/tokens/{id}", Session, "", s.revokeToken},
 
 		// workspaces
@@ -315,6 +316,18 @@ func (s *Server) createToken(c *Ctx) error {
 
 func (s *Server) revokeToken(c *Ctx) error {
 	if err := s.Svc.RevokeAPIToken(c.R.Context(), c.P.UserID, c.Param("id")); err != nil {
+		return err
+	}
+	return c.OK(map[string]any{"ok": true})
+}
+
+func (s *Server) revokeCurrentToken(c *Ctx) error {
+	if c.P.Kind != "pat" {
+		return &core.Error{Status: 403, Msg: "this endpoint requires a personal access token"}
+	}
+	h := c.R.Header.Get("Authorization")
+	raw := strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))
+	if err := s.Svc.RevokeAPITokenByRaw(c.R.Context(), raw); err != nil {
 		return err
 	}
 	return c.OK(map[string]any{"ok": true})
