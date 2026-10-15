@@ -120,10 +120,13 @@ func (s *Server) login(c *Ctx) error {
 		return err
 	}
 	ctx := c.R.Context()
-	u, err := s.Svc.Login(ctx, strings.TrimSpace(in.Email), in.Password)
+	email := strings.TrimSpace(in.Email)
+	u, err := s.Svc.Login(ctx, email, in.Password)
 	if err != nil {
+		s.Svc.Audit(ctx, "", "", "", "auth.login.failed", email, nil)
 		return err
 	}
+	s.Svc.Audit(ctx, "", u.ID, "", "auth.login", email, nil)
 	raw, sess, err := s.Svc.CreateSession(ctx, u.ID, s.clientIP(c.R), c.R.UserAgent())
 	if err != nil {
 		return err
@@ -133,6 +136,7 @@ func (s *Server) login(c *Ctx) error {
 }
 
 func (s *Server) logout(c *Ctx) error {
+	s.Svc.Audit(c.R.Context(), "", c.P.UserID, "", "auth.logout", "", nil)
 	s.Svc.DeleteSession(c.R.Context(), c.P.rawCookie)
 	s.setSessionCookie(c.W, "", -1)
 	return c.OK(map[string]any{"ok": true})
@@ -418,21 +422,43 @@ func (s *Server) putLayout(c *Ctx) error {
 }
 
 func (s *Server) audit(c *Ctx) error {
-	rows, err := s.Svc.DB.Query(c.R.Context(), `select l.at, coalesce(nullif(l.actor,''), u.name, 'system'), l.action, l.target, coalesce(l.meta,'{}'::jsonb)
-		from meadow.audit_log l left join meadow.users u on u.id = l.actor_id where l.workspace_id = $1 order by l.at desc limit 200`, c.WS.ID)
+	q := c.R.URL.Query()
+	f := core.AuditFilter{WorkspaceID: c.WS.ID, Action: q.Get("event")}
+	if v := q.Get("limit"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			f.Limit = n
+		}
+	}
+	if v := q.Get("cursor"); v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil {
+			f.Cursor = n
+		}
+	}
+	if v := q.Get("from"); v != "" {
+		if t, err := time.Parse(time.RFC3339, v); err == nil {
+			f.From = &t
+		}
+	}
+	if v := q.Get("to"); v != "" {
+		if t, err := time.Parse(time.RFC3339, v); err == nil {
+			f.To = &t
+		}
+	}
+	items, next, err := s.Svc.ListAudit(c.R.Context(), f)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	out := []map[string]any{}
-	for rows.Next() {
-		var at time.Time
-		var actor, action, target string
-		var meta map[string]any
-		if err := rows.Scan(&at, &actor, &action, &target, &meta); err != nil {
-			return err
+	// Home activity feed expects at, actor, action, target on each row.
+	legacy := make([]map[string]any, len(items))
+	for i, e := range items {
+		legacy[i] = map[string]any{
+			"id": e.ID, "at": e.At, "actor": e.Actor, "action": e.Action, "target": e.Target,
+			"ip": e.IP, "correlation_id": e.CorrelationID, "meta": e.Meta,
 		}
-		out = append(out, map[string]any{"at": at, "actor": actor, "action": action, "target": target, "meta": meta})
+	}
+	out := map[string]any{"items": legacy, "next_cursor": next}
+	if next == 0 {
+		out["next_cursor"] = nil
 	}
 	return c.OK(out)
 }

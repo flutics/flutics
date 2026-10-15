@@ -69,6 +69,12 @@ type Config struct {
 
 	// MCPEnabled serves MCP over Streamable HTTP at /mcp (MCP_SERVER_ENABLED, default true).
 	MCPEnabled bool
+
+	// Per-query limits (defaults and instance ceilings; see README).
+	DefaultQueryTimeout time.Duration
+	DefaultMaxRows      int
+	MaxQueryTimeout     time.Duration
+	MaxRows             int
 }
 
 // DefaultTelemetryURL is a placeholder for the telemetry collector (cmd/meadow-cloud);
@@ -220,5 +226,10 @@ func Load() Config {
 		TelemetryDelay:    durEnv("MEADOW_TELEMETRY_DELAY", 5*time.Minute),
 		TelemetryInterval: durEnv("MEADOW_TELEMETRY_INTERVAL", 24*time.Hour),
 		MCPEnabled:        boolDefault("MCP_SERVER_ENABLED", true),
+
+		DefaultQueryTimeout: durEnv("MEADOW_DEFAULT_QUERY_TIMEOUT", 5*time.Second),
+		DefaultMaxRows:      intEnv("MEADOW_DEFAULT_MAX_ROWS", 1000),
+		MaxQueryTimeout:     durEnv("MEADOW_MAX_QUERY_TIMEOUT", 30*time.Second),
+		MaxRows:             intEnv("MEADOW_MAX_ROWS", 10000),
 	}
 }
