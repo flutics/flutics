@@ -457,8 +457,10 @@ func (s *Server) createSCIMToken(c *Ctx) error {
 }
 
 func (s *Server) revokeSCIMToken(c *Ctx) error {
-	if err := s.Svc.RevokeSCIMToken(c.R.Context(), c.WS.ID, c.Param("id")); err != nil {
+	id := c.Param("id")
+	if err := s.Svc.RevokeSCIMToken(c.R.Context(), c.WS.ID, id); err != nil {
 		return err
 	}
+	s.Svc.Audit(c.R.Context(), c.WS.ID, c.P.UserID, "", "scim.token.revoke", id, nil)
 	return c.OK(map[string]any{"ok": true})
 }

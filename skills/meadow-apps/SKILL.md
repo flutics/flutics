@@ -88,6 +88,9 @@ queries:
       risk:  { type: enum, ref: reviews.risk, optional: true }
       limit: { type: int, default: 50, min: 1, max: 200 }
     rate_limit: 120/min
+    limits:                       # optional; capped by server env (see README)
+      timeout: 10s                # statement_timeout, up to MEADOW_MAX_QUERY_TIMEOUT (30s default)
+      max_rows: 500               # stop collecting rows at this count (truncated: true in the response)
 
 actions:
   - id: create_review
