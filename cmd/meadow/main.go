@@ -216,11 +216,13 @@ func logout() error {
 		fmt.Println("Not logged in")
 		return nil
 	}
+	c := client.New(cfg)
+	_ = c.Do("DELETE", "/api/v1/me/tokens/current", nil, nil)
 	cfg.Token, cfg.TokenID = "", ""
 	if err := cfg.Save(); err != nil {
 		return err
 	}
-	fmt.Println("Logged out. Revoke the token in Settings → API tokens if it may have leaked.")
+	fmt.Println("Logged out")
 	return nil
 }
 
