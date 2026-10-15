@@ -156,7 +156,33 @@ func (s *Service) ListAPITokens(ctx context.Context, userID string) ([]*APIToken
 }
 
 func (s *Service) RevokeAPIToken(ctx context.Context, userID, id string) error {
+	var wsID *string
+	var name string
+	err := s.DB.QueryRow(ctx, `select workspace_id, name from meadow.api_tokens where id = $1 and user_id = $2 and revoked_at is null`, id, userID).
+		Scan(&wsID, &name)
+	if err != nil {
+		if noRows(err) {
+			return ErrNotFound
+		}
+		return err
+	}
 	tag, err := s.DB.Exec(ctx, `update meadow.api_tokens set revoked_at = now() where id = $1 and user_id = $2 and revoked_at is null`, id, userID)
+	if err == nil && tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	if err == nil {
+		ws := ""
+		if wsID != nil {
+			ws = *wsID
+		}
+		s.Audit(ctx, ws, userID, "", "token.revoke", name, nil)
+	}
+	return err
+}
+
+// RevokeAPITokenByRaw invalidates the bearer token used on this request (CLI logout).
+func (s *Service) RevokeAPITokenByRaw(ctx context.Context, raw string) error {
+	tag, err := s.DB.Exec(ctx, `update meadow.api_tokens set revoked_at = now() where token_hash = $1 and revoked_at is null`, auth.HashToken(raw))
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
@@ -314,7 +340,7 @@ func (s *Service) PutPrefs(ctx context.Context, userID string, theme string, def
 	var wsID any
 	if defaultWS != nil && *defaultWS != "" {
 		w, err := s.GetWorkspace(ctx, *defaultWS)
-		if err != nil {
+		if err != nil || !s.IsMember(ctx, w.ID, userID) {
 			return errf(400, "unknown workspace")
 		}
 		wsID = w.ID

@@ -7,7 +7,7 @@ import { useAction, useQuery, useTheme, useUser, toast } from '@meadow/sdk';
 type Status = 'backlog' | 'next' | 'in_progress' | 'review' | 'done';
 type Priority = 'P0' | 'P1' | 'P2';
 type Area = 'security' | 'scaling' | 'ops' | 'agents' | 'data' | 'integrations' | 'product';
-type Plan = 'roadmap' | 'production-readiness' | 'scalability' | 'agent-access' | 'dolibarr';
+type Plan = 'roadmap' | 'production-readiness' | 'scalability' | 'agent-access' | 'messaging' | 'dolibarr' | 'transactions';
 
 type Card = {
   id: string;
@@ -51,6 +51,8 @@ const PLAN_LABEL: Record<Plan, string> = {
   'production-readiness': 'Production readiness',
   scalability: 'Scalability',
   'agent-access': 'Agent access',
+  messaging: 'Messaging',
+  transactions: 'Transactions',
   dolibarr: 'Dolibarr',
 };
 const PALETTE = ['#6366f1', '#0ea5e9', '#f59e0b', '#10b981', '#ef4444', '#8b5cf6', '#64748b'];

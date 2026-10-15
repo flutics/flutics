@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Messaging and email · Meadow plans</title>
+  <link rel="stylesheet" href="plans.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="inner">
+      <a class="brand" href="index.html"><span class="logo">M</span> Meadow plans</a>
+      <nav>
+        <a href="index.html">Overview</a>
+        <a href="roadmap.html">Roadmap</a>
+        <a href="production-readiness.html">Production readiness</a>
+        <a href="scalability.html">Scalability</a>
+        <a href="agent-access.html">Agent access</a>
+        <a href="messaging.html" aria-current="page">Messaging</a>
+        <a href="dolibarr.html">Dolibarr</a>
+        <a href="transactions.html">Transactions</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <div class="card">
+      <div class="meta"><span class="tag deferred">Backlog</span><span>Design only</span><span>Updated 2026-10-08</span></div>
+      <h1>Messaging and notifications</h1>
+      <p class="lead">Record-level comments with @mentions, a notifications inbox in the shell, and delivery to email and outgoing Slack/Teams. Outgoing email goes through a provider API or SMTP the admin configures — Meadow does not run a mail server. Explicitly not a chat product.</p>
+      <div class="stats">
+        <div class="stat"><div class="label">In-app messaging</div><div class="value">8–12 d</div></div>
+        <div class="stat"><div class="label">Email provider</div><div class="value">3–5 d</div></div>
+        <div class="stat"><div class="label">Total</div><div class="value">11–17 d</div></div>
+      </div>
+      <ol class="toc" style="margin-top:16px">
+        <li><a href="#messaging">In-app messaging and notifications</a></li>
+        <li><a href="#email">Outgoing email via provider</a></li>
+        <li><a href="#decision">Decision: no built-in mail server</a></li>
+        <li><a href="#scope">Scope and estimates</a></li>
+        <li><a href="#out-of-scope">Out of scope</a></li>
+      </ol>
+    </div>
+
+    <div class="card">
+      <h2 id="messaging">In-app messaging and notifications <a class="anchor" href="#messaging">#</a></h2>
+      <ul>
+        <li><strong>Record-level comments</strong> on any app row (card, deal, ticket): text, optional attachments later, authored as the signed-in user under RLS.</li>
+        <li><strong>@mentions</strong> resolve to workspace members; mentioning someone creates a notification.</li>
+        <li><strong>Notifications inbox</strong> in the shell: unread count, list, mark read; deep link into the app and record.</li>
+        <li><strong>Action-triggered notifications:</strong> an app action can request a notification (e.g. “approval requested” for owners). Uses the same outbox path as events so delivery is durable.</li>
+        <li><strong>Per-user preferences:</strong> which events go to inbox only, email, or Slack/Teams; quiet hours later.</li>
+        <li><strong>Fan-out:</strong> email through the provider setting below; Slack/Teams through the existing signed-webhook layer (<code>call_webhook</code> / platform delivery), not a second integration stack.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2 id="email">Outgoing email via provider <a class="anchor" href="#email">#</a></h2>
+      <ul>
+        <li><strong>Admin setting:</strong> SMTP or a provider API (SES, Postmark, Resend). Write-only credentials, Test send, same secret handling as storage and webhooks.</li>
+        <li><strong><code>send_email</code> capability</strong> apps can call from actions (to, subject, template + vars, optional reply-to). Templates are instance- or app-scoped; HTML + text.</li>
+        <li><strong>Delivery log:</strong> who sent what, provider message id, status (queued, sent, bounced), visible to admins; retention with the rest of ops logs.</li>
+        <li>Rate limits and allowlisted from-addresses so a buggy app cannot spam.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2 id="decision">Decision: no built-in mail server <a class="anchor" href="#decision">#</a></h2>
+      <p>Meadow will <strong>not</strong> run an MTA or accept inbound SMTP. Outbound mail always goes through a provider the admin configures (API or authenticated SMTP relay).</p>
+      <p><strong>Reason — deliverability:</strong> IP reputation, SPF/DKIM/DMARC alignment, bounce and complaint handling, and blocklist recovery are a product of their own. Running a mail server would force every Meadow host to manage reverse DNS and warm-up, and failures would look like Meadow bugs. Providers already solve that; Meadow’s job is the capability, templates and log.</p>
+      <p>Recorded in the <a href="roadmap.html#decisions">roadmap decision log</a>.</p>
+    </div>
+
+    <div class="card">
+      <h2 id="scope">Scope and estimates <a class="anchor" href="#scope">#</a></h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>ID</th><th>Work</th><th class="num">Days</th></tr></thead>
+          <tbody>
+            <tr><td class="nowrap">MSG-01</td><td>Comments, @mentions, inbox, action-triggered notifications, preferences, webhook fan-out</td><td class="num">8–12</td></tr>
+            <tr><td class="nowrap">MSG-02</td><td>Email provider setting, <code>send_email</code> capability, templates, delivery log</td><td class="num">3–5</td></tr>
+          </tbody>
+          <tfoot>
+            <tr><td></td><td>Rough total for one engineer</td><td class="num">11–17</td></tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 id="out-of-scope">Out of scope <a class="anchor" href="#out-of-scope">#</a></h2>
+      <ul>
+        <li>A full chat product (channels, DMs, presence, threads as a primary UI).</li>
+        <li>Inbound email parsing or ticket-from-email.</li>
+        <li>Running Postfix, Mailpit or any MTA in the Meadow distribution.</li>
+      </ul>
+    </div>
+  </main>
+</body>
+</html>

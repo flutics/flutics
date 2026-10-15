@@ -16,6 +16,7 @@
         <a href="production-readiness.html">Production readiness</a>
         <a href="scalability.html">Scalability</a>
         <a href="agent-access.html">Agent access</a>
+        <a href="messaging.html">Messaging</a>
         <a href="dolibarr.html" aria-current="page">Dolibarr</a>
         <a href="transactions.html">Transactions</a>
       </nav>
@@ -462,7 +463,7 @@ have an implementation plan: <a href="transactions.html">Transactional actions</
 <tr>
 <td><strong>Multi-step transactional actions</strong></td>
 <td>"validate invoice" = assign number + freeze totals + set status; "convert proposal to order" copies header and lines</td>
-<td>composite actions (dropped from the MVP) or sandboxed server functions</td>
+<td><a href="transactions.html#actions">Transaction actions</a> (declarative steps + SQL-function escape hatch)</td>
 <td>5–8 d</td>
 </tr>
 <tr>

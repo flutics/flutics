@@ -60,7 +60,6 @@ type rawQuery struct {
 	Schema      string    `yaml:"schema"`
 	Args        yaml.Node `yaml:"args"`
 	RateLimit   string    `yaml:"rate_limit"`
-	Cache       string    `yaml:"cache"`
 	Limits      *Limits   `yaml:"limits"`
 }
 
@@ -87,7 +86,7 @@ type ParseError struct{ Msg string }
 
 func (e *ParseError) Error() string { return e.Msg }
 
-func eachMapping(n *yaml.Node, path string, fn func(key string, v *yaml.Node) error) error {
+func eachMapping(n *yaml.Node, path string, allowed map[string]bool, fn func(key string, v *yaml.Node) error) error {
 	if n == nil || n.Kind == 0 {
 		return nil
 	}
@@ -96,6 +95,11 @@ func eachMapping(n *yaml.Node, path string, fn func(key string, v *yaml.Node) er
 	}
 	if n.Kind != yaml.MappingNode {
 		return &ParseError{fmt.Sprintf("%s: expected a mapping (line %d)", path, n.Line)}
+	}
+	if allowed != nil {
+		if err := strictMappingKeys(n, path, allowed); err != nil {
+			return err
+		}
 	}
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		if err := fn(n.Content[i].Value, n.Content[i+1]); err != nil {
@@ -120,7 +124,7 @@ func decodeColumn(name string, v *yaml.Node, path string) (*Column, error) {
 
 func decodeArgs(n *yaml.Node, path string) ([]*Arg, error) {
 	args := []*Arg{}
-	err := eachMapping(n, path, func(k string, v *yaml.Node) error {
+	err := eachMapping(n, path, nil, func(k string, v *yaml.Node) error {
 		a := &Arg{Name: k}
 		if v.Kind == yaml.ScalarNode {
 			a.Type = v.Value
@@ -140,8 +144,19 @@ func decodeArgs(n *yaml.Node, path string) ([]*Arg, error) {
 // Parse decodes meadow.yaml into the normalized Manifest form. It performs no
 // semantic validation; call Validate for that.
 func Parse(src []byte) (*Manifest, error) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(src, &doc); err != nil {
+		return nil, &ParseError{"invalid YAML: " + strings.TrimPrefix(err.Error(), "yaml: ")}
+	}
+	if len(doc.Content) == 0 {
+		return nil, &ParseError{"empty manifest"}
+	}
+	root := doc.Content[0]
+	if err := strictParse(root); err != nil {
+		return nil, err
+	}
 	var raw rawManifest
-	if err := yaml.Unmarshal(src, &raw); err != nil {
+	if err := root.Decode(&raw); err != nil {
 		return nil, &ParseError{"invalid YAML: " + strings.TrimPrefix(err.Error(), "yaml: ")}
 	}
 	m := &Manifest{
@@ -158,13 +173,13 @@ func Parse(src []byte) (*Manifest, error) {
 	} else {
 		m.Connections = conns
 	}
-	err := eachMapping(&raw.Tables, "tables", func(name string, v *yaml.Node) error {
+	err := eachMapping(&raw.Tables, "tables", nil, func(name string, v *yaml.Node) error {
 		var rt rawTable
 		if err := v.Decode(&rt); err != nil {
 			return &ParseError{fmt.Sprintf("tables.%s: %v", name, err)}
 		}
 		t := &Table{Name: name, Visibility: rt.Visibility, ShareWith: rt.ShareWith, Indexes: rt.Indexes, RLS: rt.RLS, Columns: []*Column{}}
-		if err := eachMapping(&rt.Columns, "tables."+name+".columns", func(cn string, cv *yaml.Node) error {
+		if err := eachMapping(&rt.Columns, "tables."+name+".columns", nil, func(cn string, cv *yaml.Node) error {
 			c, err := decodeColumn(cn, cv, "tables."+name+".columns")
 			if err != nil {
 				return err
@@ -192,7 +207,7 @@ func Parse(src []byte) (*Manifest, error) {
 		}
 		m.Queries = append(m.Queries, &Query{ID: rq.ID, Description: rq.Description, SQL: strings.TrimSpace(rq.SQL), Connection: rq.Connection,
 			Role: rq.Role, Warehouse: rq.Warehouse, Database: rq.Database, Schema: rq.Schema,
-			Args: args, RateLimit: rq.RateLimit, Cache: rq.Cache, Limits: rq.Limits})
+			Args: args, RateLimit: rq.RateLimit, Limits: rq.Limits})
 	}
 	for i, ra := range raw.Actions {
 		args, err := decodeArgs(&ra.Args, fmt.Sprintf("actions[%d].args", i))
@@ -218,7 +233,7 @@ func Parse(src []byte) (*Manifest, error) {
 			e.Visibility = Protected
 		}
 		path := fmt.Sprintf("exports[%d].columns", i)
-		if err := eachMapping(&re.Columns, path, func(cn string, cv *yaml.Node) error {
+		if err := eachMapping(&re.Columns, path, nil, func(cn string, cv *yaml.Node) error {
 			c, err := decodeColumn(cn, cv, path)
 			if err != nil {
 				return err
@@ -265,7 +280,7 @@ func decodeConnections(n *yaml.Node) ([]*Connection, error) {
 
 func decodeStateMachines(n *yaml.Node) ([]StateMachine, error) {
 	out := []StateMachine{}
-	err := eachMapping(n, "state_machines", func(name string, v *yaml.Node) error {
+	err := eachMapping(n, "state_machines", nil, func(name string, v *yaml.Node) error {
 		sm := StateMachine{ID: name}
 		if err := v.Decode(&sm); err != nil {
 			return &ParseError{fmt.Sprintf("state_machines.%s: %v", name, err)}

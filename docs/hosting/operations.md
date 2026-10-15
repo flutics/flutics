@@ -1,0 +1,114 @@
+# Upgrades, backups, scaling out
+
+## Upgrades
+
+Meadow migrates its own schema (`meadow.*`) at start, under a Postgres advisory
+lock; app schemas only change when an app is published.
+
+- **One instance (VPS):**
+
+  ```bash
+  cd /opt/meadow
+  docker compose exec -T db pg_dump -U meadow -d meadow -Fc > backup-$(date +%F).dump
+  git -C src pull                      # or check out a release tag
+  docker compose up -d --build         # rebuilds, recreates meadow, migrates on start
+  docker compose ps && curl -fsS https://meadow.example.com/readyz
+  ```
+
+  Expect a few seconds of downtime while the container restarts
+  (`stop_grace_period: 30s` lets in-flight requests finish).
+- **Several instances (ECS, Kubernetes, Fly):** run `meadow-server -migrate`
+  once (ECS one-off task, Kubernetes Job), then roll the service. New instances
+  also migrate on start, so skipping the step is safe, just less predictable.
+- **Rollback:** roll back the image. Migrations are forward-only (there are no
+  down migrations), so restore the pre-upgrade backup if a release with a
+  migration has to be undone.
+- A release that changes the schema must keep the previous release working
+  until the rollout finishes (add columns and tables; drop in a later release),
+  because old and new instances share the database during a rolling deploy.
+
+## Zero-downtime deploys
+
+Needs at least two instances behind a load balancer that health-checks
+`/readyz`:
+
+1. The new instance starts, migrates (or waits for the lock), and opens its
+   listeners; `/readyz` turns `200` once Postgres (and Redis, if used) is
+   reachable and no migration is pending.
+2. The old instance gets SIGTERM: `/readyz` returns `503` (`draining`), it waits
+   `MEADOW_DRAIN_DELAY` while the load balancer stops routing to it, finishes
+   in-flight requests within `MEADOW_SHUTDOWN_TIMEOUT`, then stops background
+   work and removes its heartbeat.
+
+Settings: `MEADOW_DRAIN_DELAY` ≥ the load balancer's deregistration or
+endpoint-removal time (ALB: delay 15 s with `MEADOW_DRAIN_DELAY=10s`), and the
+platform's stop timeout above drain delay + shutdown timeout (ECS
+`stopTimeout: 45`, Kubernetes `terminationGracePeriodSeconds: 45`).
+Sessions, CSRF tokens, OIDC login state and app tokens work on any instance, so
+no sticky sessions are needed. MCP over HTTP is stateless as well.
+
+## Backups
+
+State lives in three places:
+
+| What | How |
+|---|---|
+| Postgres: platform tables, one schema per app, bundles with `MEADOW_STORAGE=postgres` | managed snapshots + point-in-time recovery, or `pg_dump` |
+| Postgres **roles**: each app has a cluster-wide `nologin` role (`app_<id>_rt`) | included in RDS/managed snapshots; **not** in `pg_dump` of one database |
+| Bundles with `local` or `s3` storage | the `appdata` volume, or S3 versioning / replication |
+| `MEADOW_SECRET` | secret manager plus an offline copy; without it stored storage keys and IdP/connection secrets cannot be decrypted |
+
+Logical backup on a VPS (verified: restoring both files into an empty Postgres
+17 and starting Meadow against it gave working sign-in, queries under RLS and
+cross-app export views):
+
+```bash
+cd /opt/meadow
+docker compose exec -T db pg_dumpall -U meadow --roles-only --no-role-passwords > roles-$(date +%F).sql
+docker compose exec -T db pg_dump -U meadow -d meadow -Fc > meadow-$(date +%F).dump
+docker run --rm -v meadow_appdata:/data -v "$PWD":/backup alpine \
+  tar czf /backup/appdata-$(date +%F).tgz -C /data .      # local storage only
+```
+
+Restore into a fresh database:
+
+```bash
+psql -U meadow -d postgres -f roles-YYYY-MM-DD.sql      # "role meadow already exists" is fine
+pg_restore -U meadow -d meadow --exit-on-error meadow-YYYY-MM-DD.dump
+```
+
+Then start Meadow with the **same** `MEADOW_SECRET` and restore the bundles
+(volume, bucket, or nothing with `postgres` storage). On managed Postgres where
+`pg_dumpall --roles-only` is not allowed, recreate the roles from the dump's
+`GRANT … TO app_…` statements, or rely on snapshots. A `-repair` command that
+recreates roles from the live manifests is planned (PR-10 in
+`plans/production-readiness.html`), not built.
+
+## Scaling out
+
+Any number of `meadow-server` instances can share one database
+([README, Scaling out](../../README.md#scaling-out)):
+
+| Requirement | Why |
+|---|---|
+| Shared bundle storage (`s3` or `postgres`) | each instance must serve every bundle; the server logs a warning when several instances use `local` |
+| Same `MEADOW_SECRET`, URLs and settings on every instance | app tokens, SSO state and sealed secrets |
+| `MEADOW_TRUSTED_PROXIES` set | correct client IPs for the shared sign-in limit |
+| Connection budget | `instances × (MEADOW_DB_MAX_CONNS + 1)` below `max_connections` |
+| Rate limits | shared automatically: Postgres unlogged table by default; `REDIS_URL` moves them to Redis/Valkey when that table becomes a hot spot. Never `MEADOW_RATE_LIMIT_BACKEND=memory` with more than one instance |
+
+Events (transactional outbox with `SKIP LOCKED`), periodic jobs (one claim per
+period), settings changes (`LISTEN/NOTIFY` plus a 30 s poll) and migrations
+(advisory locks) coordinate through Postgres; there is no leader to configure.
+`GET /api/v1/admin/cluster` (instance admins) lists live instances.
+
+### Redis / Valkey
+
+```bash
+REDIS_URL=redis://redis:6379/0            # Compose: docker compose --profile redis (repository compose file)
+REDIS_URL=rediss://:<token>@host:6379     # TLS (ElastiCache in-transit encryption)
+```
+
+With Redis configured, `/readyz` fails while Redis is down (instances leave the
+load balancer), sign-in and SSO limits fail closed, and API, MCP and app limits
+fail open.

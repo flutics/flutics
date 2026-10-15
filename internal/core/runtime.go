@@ -210,15 +210,8 @@ func (s *Service) RunQuery(ctx context.Context, appID, queryID string, args map[
 	if cq.Query.Connection != "" {
 		return nil, errf(501, "Snowflake execution not available yet")
 	}
-	maxRows, timeout := 1000, "5s"
-	if cq.Query.Limits != nil {
-		if cq.Query.Limits.MaxRows > 0 {
-			maxRows = cq.Query.Limits.MaxRows
-		}
-		if cq.Query.Limits.Timeout != "" {
-			timeout = cq.Query.Limits.Timeout
-		}
-	}
+	maxRows, timeoutDur := s.effectiveQueryLimits(cq.Query.Limits)
+	timeout := timeoutDur.String()
 	tx, err := s.beginSession(ctx, rt, id, true, timeout)
 	if err != nil {
 		return nil, err
@@ -226,15 +219,29 @@ func (s *Service) RunQuery(ctx context.Context, appID, queryID string, args map[
 	defer tx.Rollback(ctx)
 	rows, err := tx.Query(ctx, cq.SQL, params...)
 	if err != nil {
+		if pgTimeout(err) {
+			return nil, errf(504, "query exceeded statement timeout (%s)", timeout)
+		}
 		return nil, s.importErr(ctx, rt, err)
 	}
 	res, err := collect(rows, maxRows)
 	if err != nil {
+		if pgTimeout(err) {
+			return nil, errf(504, "query exceeded statement timeout (%s)", timeout)
+		}
 		return nil, s.importErr(ctx, rt, err)
 	}
 	res.Ms = float64(time.Since(start).Microseconds()) / 1000
 	s.Usage.Add("queries", 1)
+	s.Audit(ctx, rt.WorkspaceID, id.UserID, "", "query.run", rt.Slug+"."+queryID, map[string]any{
+		"rows": res.RowCount, "truncated": res.Truncated, "ms": res.Ms,
+	})
 	return res, nil
+}
+
+func pgTimeout(err error) bool {
+	var pe *pgconn.PgError
+	return errors.As(err, &pe) && pe.Code == "57014"
 }
 
 func collect(rows pgx.Rows, max int) (*Result, error) {
