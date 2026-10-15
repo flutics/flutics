@@ -33,7 +33,8 @@ export function Home() {
       return;
     }
     get(`/workspaces/${ws.slug}/audit`)
-      .then((rows: any[]) =>
+      .then((body: any) => {
+        const rows = Array.isArray(body) ? body : body.items ?? [];
         setActivity(
           rows.slice(0, 7).map((r) => ({
             icon: ACTION_ICON[r.action.split('.')[0]] || 'bolt',
@@ -41,8 +42,8 @@ export function Home() {
             who: r.actor,
             at: r.at,
           })),
-        ),
-      )
+        );
+      })
       .catch(() => setActivity(fromApps()));
   }, [ws.slug, apps, can]);
   const pinned = sidebar.filter((s) => s.type === 'app').map((s) => apps.find((a) => a.slug === s.ref)).filter(Boolean);

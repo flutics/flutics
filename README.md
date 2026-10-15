@@ -389,6 +389,21 @@ and records `processed_by` and `attempts`; failures retry with backoff up to 5
 times. Processed rows are deleted after 7 days. `MEADOW_EVENTS=inprocess` keeps
 the old in-memory queue (single instance; buffered events are lost on exit).
 
+## Audit log
+
+Security-relevant actions are written to `meadow.audit_log` (actor, workspace,
+event type, target, client IP, `X-Request-Id` correlation id, metadata JSON, time).
+Examples: sign-in success and failure, logout, token create/revoke, membership
+and role changes, app publish/delete, grant decisions, SCIM changes, settings
+updates, `query.run` and `action.run` (row counts only, never arguments).
+
+Workspace admins (`workspaces:update`) list entries with
+`GET /api/v1/workspaces/{ws}/audit?event=&from=&to=&limit=&cursor=` (`from` /
+`to` are RFC3339; `event` is the stored action name such as `auth.login` or
+`query.run`). The response is `{"items":[…],"next_cursor":…}`; each item
+includes `ip` and `correlation_id` when present. Failed audit writes are logged
+at error level; they do not fail the request.
+
 ## Outbound webhooks
 
 `call_webhook` actions send an HTTP request to an allowlisted host
@@ -673,6 +688,8 @@ Step by step (ALB host rules, task definition, RDS roles, S3 policy, autoscaling
 | `MEADOW_INSTANCE_ID` | random `i-…` per process |
 | `MEADOW_DRAIN_DELAY`, `MEADOW_SHUTDOWN_TIMEOUT` | `0s`, `25s` |
 | `MEADOW_LOG_LEVEL` | `info` (`debug`, `warn`, `error`) |
+| `MEADOW_DEFAULT_QUERY_TIMEOUT`, `MEADOW_MAX_QUERY_TIMEOUT` | `5s`, `30s` (per-query `statement_timeout`; manifest `limits.timeout` cannot exceed the max) |
+| `MEADOW_DEFAULT_MAX_ROWS`, `MEADOW_MAX_ROWS` | `1000`, `10000` (manifest `limits.max_rows` is capped by the max; truncated results set `truncated: true`) |
 | `MCP_SERVER_ENABLED` | `true`: MCP over HTTP at `/mcp` |
 | `MEADOW_TELEMETRY`, `DO_NOT_TRACK` | on; `MEADOW_TELEMETRY=off` or `DO_NOT_TRACK=1` turns telemetry off |
 | `MEADOW_TELEMETRY_URL` | `https://telemetry.meadow.example/v1/telemetry/ping` |
