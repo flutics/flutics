@@ -103,7 +103,6 @@ type Query struct {
 	Schema    string  `json:"schema,omitempty"`
 	Args      []*Arg  `json:"args"`
 	RateLimit string  `json:"rate_limit"`
-	Cache     string  `json:"cache,omitempty"`
 	Limits    *Limits `json:"limits,omitempty"`
 }
 

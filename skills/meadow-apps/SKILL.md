@@ -43,6 +43,10 @@ explicitly, take the files `scaffold_app` returns, and call `publish_app` with
 
 ## Manifest
 
+Unknown YAML keys are rejected at parse time (including `meadow validate` and
+publish), with an error path such as `queries.list_items.limts`. Typos in field
+names are not silently ignored.
+
 ```yaml
 manifest: 1
 name: Vendor Reviews
