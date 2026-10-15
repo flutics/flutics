@@ -41,7 +41,7 @@ slug: lim-timeout
 version: 1.0.0
 queries:
   - id: slow
-    sql: select pg_sleep(2)
+    sql: select sum(a.i * b.j) from generate_series(1, 4000000) a(i) cross join generate_series(1, 30) b(j)
     limits:
       timeout: 200ms
 `)
