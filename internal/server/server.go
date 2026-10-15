@@ -24,6 +24,7 @@ import (
 	"github.com/flutics/meadow/internal/auth"
 	"github.com/flutics/meadow/internal/core"
 	"github.com/flutics/meadow/internal/db"
+	"github.com/flutics/meadow/internal/events"
 	"github.com/flutics/meadow/internal/rbac"
 	"github.com/flutics/meadow/internal/telemetry"
 )
@@ -267,6 +268,16 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 			}
 		}()
 		h := w.Header()
+		reqID := r.Header.Get("X-Request-Id")
+		if reqID == "" {
+			reqID = events.NewID()
+		}
+		h.Set("X-Request-Id", reqID)
+		r = r.WithContext(core.WithRequestMeta(r.Context(), core.RequestMeta{
+			CorrelationID: reqID,
+			IP:            s.clientIP(r),
+			UserAgent:     r.UserAgent(),
+		}))
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		h.Set("X-Frame-Options", "DENY")
@@ -396,6 +407,16 @@ func (s *Server) authenticate(r *http.Request, mode AuthMode) (*Principal, error
 	return &Principal{Kind: "session", UserID: sess.UserID, Session: sess, rawCookie: ck.Value}, nil
 }
 
+func (s *Server) attachActor(ctx context.Context, p *Principal) context.Context {
+	rm := core.RequestMetaFrom(ctx)
+	rm.ActorKind = p.Kind
+	if p.Token != nil {
+		rm.TokenID = p.Token.ID
+		rm.TokenName = p.Token.Name
+	}
+	return core.WithRequestMeta(ctx, rm)
+}
+
 func (s *Server) serveRoute(rt Route, w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	c := &Ctx{W: w, R: r, s: s}
@@ -433,6 +454,8 @@ func (s *Server) serveRoute(rt Route, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.P = p
+	ctx = s.attachActor(ctx, p)
+	c.R = r.WithContext(ctx)
 	if wsKey := r.PathValue("ws"); wsKey != "" {
 		ws, err := s.Svc.GetWorkspace(ctx, wsKey)
 		if err != nil {

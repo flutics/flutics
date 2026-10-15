@@ -75,7 +75,8 @@ actions:
 
 func TestTransactionIssueInvoice(t *testing.T) {
 	f := setup(t)
-	pr, err := f.publish(t, f.wsA, f.alice, invoiceApp)
+	eventsOutbox(f)
+	pr, err := f.publish(t, f.wsA, f.builder, invoiceApp)
 	must(t, err)
 	app := pr.App.ID
 	create, err := f.s.RunAction(ctx, app, "create", map[string]any{}, f.ident(t, f.alice, f.wsA), nil)
@@ -104,8 +105,17 @@ func TestTransactionIssueInvoice(t *testing.T) {
 	if q.Rows[0]["status"] != "issued" || q.Rows[0]["number"] != "INV-0001" {
 		t.Fatalf("invoice: %+v", q.Rows[0])
 	}
-	if q.Rows[0]["version"] != int64(1) {
-		t.Fatalf("version bumped: %+v", q.Rows[0]["version"])
+	switch v := q.Rows[0]["version"].(type) {
+	case int32:
+		if v != 1 {
+			t.Fatalf("version bumped: %d", v)
+		}
+	case int64:
+		if v != 1 {
+			t.Fatalf("version bumped: %d", v)
+		}
+	default:
+		t.Fatalf("version bumped: %T %v", v, v)
 	}
 
 	if _, err := f.s.RunAction(ctx, app, "issue", map[string]any{"invoice_id": invID, "expected_version": 1}, carol, nil); status(err) != 422 {
@@ -133,6 +143,7 @@ func TestAfterCommitWebhook(t *testing.T) {
 	defer srv.Close()
 
 	f := setup(t)
+	eventsOutbox(f)
 	f.s.Cfg.WebhookAllow = []string{"127.0.0.1"}
 	yaml := `
 manifest: 1
@@ -161,11 +172,11 @@ actions:
           url: "` + srv.URL + `"
           body: { ok: true }
 `
-	pr, err := f.publish(t, f.wsA, f.alice, yaml)
+	pr, err := f.publish(t, f.wsA, f.builder, yaml)
 	must(t, err)
 	_, err = f.s.RunAction(ctx, pr.App.ID, "touch", map[string]any{"title": "hi"}, f.ident(t, f.alice, f.wsA), nil)
 	must(t, err)
-	ob := eventsOutbox(f)
+	ob := f.s.Bus.Queue().(*events.Outbox)
 	n, err := ob.DispatchOnce(ctx, func(c2 context.Context, d events.Delivery) error {
 		if err := f.s.persistEvent(c2, d.Event, d.Attempt); err != nil {
 			return err
@@ -182,6 +193,10 @@ actions:
 }
 
 func eventsOutbox(f *fixture) *events.Outbox {
+	if f.s.Bus == nil {
+		f.s.Bus = f.s.InitEvents(events.NewOutbox(f.s.DB, "test"))
+		return f.s.Bus.Queue().(*events.Outbox)
+	}
 	ob, ok := f.s.Bus.Queue().(*events.Outbox)
 	if !ok {
 		f.s.Bus = f.s.InitEvents(events.NewOutbox(f.s.DB, "test"))
@@ -213,7 +228,7 @@ actions:
     mutations: []
 `
 	f := setup(t)
-	_, err := f.publish(t, f.wsA, f.alice, yaml)
+	_, err := f.publish(t, f.wsA, f.builder, yaml)
 	if err == nil {
 		t.Fatal("publish should fail validation")
 	}

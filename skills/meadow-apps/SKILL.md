@@ -43,6 +43,10 @@ explicitly, take the files `scaffold_app` returns, and call `publish_app` with
 
 ## Manifest
 
+Unknown YAML keys are rejected at parse time (including `meadow validate` and
+publish), with an error path such as `queries.list_items.limts`. Typos in field
+names are not silently ignored.
+
 ```yaml
 manifest: 1
 name: Vendor Reviews
@@ -84,6 +88,9 @@ queries:
       risk:  { type: enum, ref: reviews.risk, optional: true }
       limit: { type: int, default: 50, min: 1, max: 200 }
     rate_limit: 120/min
+    limits:                       # optional; capped by server env (see README)
+      timeout: 10s                # statement_timeout, up to MEADOW_MAX_QUERY_TIMEOUT (30s default)
+      max_rows: 500               # stop collecting rows at this count (truncated: true in the response)
 
 actions:
   - id: create_review
