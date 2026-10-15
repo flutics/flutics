@@ -281,6 +281,45 @@ func TestCSRFAndOrigin(t *testing.T) {
 	}
 }
 
+func TestPATSelfRevoke(t *testing.T) {
+	e := setup(t)
+	c := e.login("admin")
+	var out struct{ Token string }
+	if st := c.do("POST", "/api/v1/me/tokens", map[string]any{"name": "cli", "workspace": "ws-a", "scopes": []string{"*"}}, &out); st != 201 {
+		t.Fatalf("create token: %d", st)
+	}
+	pat := e.anon()
+	pat.bearer = out.Token
+	if st := pat.do("DELETE", "/api/v1/me/tokens/current", nil, nil); st != 200 {
+		t.Fatalf("self revoke: %d", st)
+	}
+	if st := pat.do("GET", "/api/v1/me", nil, nil); st != 401 {
+		t.Fatalf("revoked pat: want 401, got %d", st)
+	}
+	if st := c.do("DELETE", "/api/v1/me/tokens/current", nil, nil); st != 403 {
+		t.Fatalf("session cannot self-revoke: want 403, got %d", st)
+	}
+	var listed []map[string]any
+	if st := c.do("POST", "/api/v1/me/tokens", map[string]any{"name": "victim", "scopes": []string{"*"}}, &out); st != 201 {
+		t.Fatalf("victim token: %d", st)
+	}
+	var meta struct {
+		ID string `json:"id"`
+	}
+	if st := c.do("GET", "/api/v1/me/tokens", nil, &listed); st != 200 {
+		t.Fatalf("list tokens: %d", st)
+	}
+	for _, row := range listed {
+		if row["name"] == "victim" {
+			meta.ID, _ = row["id"].(string)
+		}
+	}
+	member := e.login("member")
+	if st := member.do("DELETE", "/api/v1/me/tokens/"+meta.ID, nil, nil); st != 404 {
+		t.Fatalf("cross-user revoke: want 404, got %d", st)
+	}
+}
+
 func TestAPITokensAreScoped(t *testing.T) {
 	e := setup(t)
 	c := e.login("admin")
