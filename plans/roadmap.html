@@ -65,6 +65,9 @@
         <li class="checked">Roadmap example app (<code>examples/roadmap</code>): kanban of the items on these pages, seeded with the demo data</li>
         <li class="checked">Transactional actions (phases 1–3): <code>kind: transaction</code> actions, state machines, sequences, idempotency, audit in the outbox, after-commit webhooks with dead letters (<a href="transactions.html">Transactions</a>)</li>
         <li class="checked">Self-hosting guide in <code>docs/hosting/</code>: VPS with Compose (Caddy, nginx, CyberPanel/OpenLiteSpeed), AWS ECS Fargate + ALB + RDS, Render, Fly.io / Railway / Kubernetes, upgrades, backups and scaling; Compose + Caddy/nginx/OpenLiteSpeed and a backup restore verified locally</li>
+        <li class="checked"><code>meadow logout</code> revokes the CLI token server-side (<a href="production-readiness.html#pr-05">PR-05</a>)</li>
+        <li class="checked">Manifest parser rejects unknown YAML keys with a path (<a href="production-readiness.html#pr-06">PR-06</a>)</li>
+        <li class="checked">Default-workspace preference rejects non-member workspaces (<a href="production-readiness.html#pr-08">PR-08</a>)</li>
       </ul>
     </div>
 
@@ -75,11 +78,7 @@
         <li>Reference billing suite and importer slice (transactions phase 4; <a href="transactions.html#suite">plan</a>) <a href="transactions.html#suite"><span class="tag p1">P1</span></a></li>
         <li>Test OIDC SSO and SCIM against a real IdP (Entra ID, Okta); OIDC SSO has no automated test (SCIM has one) <a href="production-readiness.html#pr-01"><span class="tag p0">PR-01</span></a></li>
         <li>Verify storage against real AWS S3 and Cloudflare R2 <a href="production-readiness.html#pr-02"><span class="tag p0">PR-02</span></a></li>
-        <li><code>meadow logout</code> revokes the token server-side <a href="production-readiness.html#pr-05"><span class="tag p0">PR-05</span></a></li>
-        <li>Unknown YAML keys are silently ignored by the parser (the JSON Schema rejects them); make <code>meadow validate</code> strict <a href="production-readiness.html#pr-06"><span class="tag p0">PR-06</span></a></li>
-        <li><code>cache:</code> on queries is parsed but ignored; implement or reject it <a href="production-readiness.html#pr-06"><span class="tag p0">PR-06</span></a></li>
         <li>Hide read-only admin pages from members <a href="production-readiness.html#pr-07"><span class="tag p0">PR-07</span></a></li>
-        <li>Default-workspace setting must reject workspaces the user isn’t in <a href="production-readiness.html#pr-08"><span class="tag p0">PR-08</span></a></li>
         <li>Infrastructure as code and CI deploy for AWS (written guide in <code>docs/hosting/</code>) <a href="production-readiness.html#pr-13"><span class="tag p0">PR-13</span></a></li>
         <li>First-run setup: create the first admin without <code>MEADOW_SEED</code> (today a fresh install has no users unless the demo seed runs once; see <code>docs/hosting/README.md</code>)</li>
         <li>Ship the Amazon RDS CA bundle in the image (or an <code>-rds</code> variant) so <code>sslmode=verify-full</code> works on RDS without a derived image</li>

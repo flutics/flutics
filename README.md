@@ -198,7 +198,9 @@ Create the token in Settings > API tokens (or `POST /api/v1/me/tokens` from a
 signed-in session), ideally bound to one workspace with only the scopes the
 agent needs (e.g. `apps:read`, `apps:execute`, plus `apps:create`/`apps:update`
 to publish). `list_workspaces` then shows only that workspace, with the role's
-permissions narrowed to the token's scopes.
+permissions narrowed to the token's scopes. `meadow logout` calls
+`DELETE /api/v1/me/tokens/current` with that token so it is revoked server-side
+immediately (browser sign-out still deletes the session cookie).
 
 Over HTTP the server has no filesystem access: `publish_app` takes
 `manifest` (YAML text) and `files` (`{"src/main.tsx": "...", ...}`) and bundles
@@ -243,7 +245,8 @@ curl -X POST localhost:8080/hooks/git -H "X-Hub-Signature-256: sha256=$sig" -H '
 ```
 
 **Publishing.** `POST /api/v1/workspaces/{ws}/apps/publish` (multipart:
-manifest, bundle) validates the manifest (YAML → typed model; SQL parsed with
+manifest, bundle) validates the manifest (YAML → typed model with unknown keys
+rejected at every level, including a YAML path in the error; SQL parsed with
 the Postgres parser; one SELECT per query, no DDL, no schema-qualified names, no
 unsafe functions), diffs it against the live version, and applies the plan in
 one transaction: schema `app_{id}`, tables, RLS policies, export views and
