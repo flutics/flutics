@@ -4,7 +4,6 @@
 package core
 
 import (
-	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -88,19 +87,6 @@ func isUnique(err error) bool {
 }
 
 func noRows(err error) bool { return errors.Is(err, pgx.ErrNoRows) }
-
-// Audit appends to the audit log. Failures are ignored by design (logged by caller).
-func (s *Service) Audit(ctx context.Context, wsID, actorID, actor, action, target string, meta map[string]any) {
-	var ws, aid any
-	if wsID != "" {
-		ws = wsID
-	}
-	if actorID != "" {
-		aid = actorID
-	}
-	s.DB.Exec(ctx, `insert into meadow.audit_log(workspace_id, actor_id, actor, action, target, meta) values ($1,$2,$3,$4,$5,$6)`,
-		ws, aid, actor, action, target, meta)
-}
 
 var wsSlugRe = regexp.MustCompile(`^[a-z][a-z0-9-]{1,48}[a-z0-9]$`)
 
