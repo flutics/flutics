@@ -15,7 +15,7 @@ func TestUpdateWorkspaceBrandingAudit(t *testing.T) {
 		t.Fatalf("branding: %+v", b)
 	}
 	var n int
-	must(t, f.s.DB.QueryRow(ctx, `select count(*) from meadow.audit_log where workspace_id = $1 and action = 'workspace.branding.update'`, f.wsA.ID).Scan(&n))
+	must(t, f.s.DB.QueryRow(ctx, `select count(*) from meadow.audit_events where workspace_id = $1 and action = 'workspace.branding.update'`, f.wsA.ID).Scan(&n))
 	if n < 1 {
 		t.Fatal("expected audit row")
 	}

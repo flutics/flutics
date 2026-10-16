@@ -53,6 +53,7 @@ func (s *Server) buildRoutes() []Route {
 		{"GET", ws + "/layout", User, rbac.WorkspacesRead, s.getLayout},
 		{"PUT", ws + "/layout", User, rbac.WorkspacesRead, s.putLayout},
 		{"GET", ws + "/audit", User, rbac.WorkspacesUpdate, s.audit},
+		{"GET", ws + "/audit/{id}", User, rbac.WorkspacesUpdate, s.auditByID},
 		{"GET", ws + "/audit/meta", User, rbac.WorkspacesUpdate, s.auditMeta},
 		{"GET", ws + "/audit/export", User, rbac.WorkspacesUpdate, s.auditExport},
 
@@ -133,6 +134,8 @@ func (s *Server) buildRoutes() []Route {
 		{"PUT", "/api/v1/admin/telemetry", Session, InstanceAdmin, s.putTelemetry},
 		{"GET", "/api/v1/admin/cluster", Session, InstanceAdmin, s.getCluster},
 		{"GET", "/api/v1/admin/uploads/usage", Session, InstanceAdmin, s.getUploadUsage},
+		{"GET", "/api/v1/admin/audit", Session, InstanceAdmin, s.adminAudit},
+		{"GET", "/api/v1/admin/audit/{id}", Session, InstanceAdmin, s.adminAuditByID},
 	}
 }
 

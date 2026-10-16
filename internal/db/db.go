@@ -21,8 +21,10 @@ var migrationsFS embed.FS
 
 // Advisory lock keys (pg_advisory_lock). One namespace for every Meadow lock.
 const (
-	LockMigrate   int64 = 727001 // schema migrations
-	LockBootstrap int64 = 727002 // built-in roles and seed data
+	LockMigrate       int64 = 727001 // schema migrations
+	LockBootstrap     int64 = 727002 // built-in roles and seed data
+	LockAuditPrune    int64 = 727003 // audit_events retention
+	LockUploadCleanup int64 = 727004 // staged upload garbage collection
 )
 
 // Options tune the pool. Zero values keep defaults (MaxConns 20).

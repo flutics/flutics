@@ -479,22 +479,27 @@ the old in-memory queue (single instance; buffered events are lost on exit).
 
 ## Audit log
 
-Security-relevant actions are written to `meadow.audit_log` (actor, workspace,
-event type, target, client IP, `X-Request-Id` correlation id, metadata JSON, time).
-Examples: sign-in success and failure, logout, token create/revoke, membership
-and role changes, app publish/delete, grant decisions, SCIM changes, settings
-updates, `query.run` and `action.run` (row counts only, never arguments).
+Security-relevant actions are written asynchronously to `meadow.audit_events`
+(batched inserts with synchronous fallback when the queue is full; events are
+never dropped). Each row has actor kind (`user`, `external`, `anonymous`,
+`service`, `mcp`), client IP, user agent, action, target type/id, app slug,
+`X-Request-Id` as `request_id`, outcome (`ok`, `denied`, `error`), optional HTTP
+status, and a `details` JSON object (column names for mutations, never secret
+values). Examples: sign-in success and failure, logout, permission denials,
+token create/revoke, membership and role changes, app publish/delete, grants,
+SCIM changes, settings updates, uploads, MCP tool calls, `query.run` and
+`action.run`.
 
-Workspace admins (`workspaces:update`) list entries with
-`GET /api/v1/workspaces/{ws}/audit?event=&actor=&from=&to=&limit=&cursor=` (`from` /
-`to` are RFC3339; `event` is the stored action name such as `auth.login` or
-`query.run`; `actor` is a substring match on the actor name or email). The
-response is `{"items":[…],"next_cursor":…}`; each item includes `ip` and
-`correlation_id` when present. `GET …/audit/meta` returns distinct event types;
-`GET …/audit/export?format=csv|jsonl` streams the same filters (admin-only; write
-deadline extended per chunk for long exports). The shell **Audit** page (Admin
-nav) lists, filters, paginates and exports entries. Failed audit writes are logged
-at error level; they do not fail the request.
+Retention is controlled by `MEADOW_AUDIT_RETENTION_DAYS` (default **365**); a
+daily cluster job prunes older rows.
+
+Workspace admins (`workspaces:update`) use
+`GET /api/v1/workspaces/{ws}/audit` and `GET …/audit/{id}` with filters
+`event`, `actor`, `from`, `to`, `limit`, `cursor`. Instance admins also have
+`GET /api/v1/admin/audit` (optional `workspace=` slug filter) and
+`GET /api/v1/admin/audit/{id}`; `?format=csv` on the list endpoint streams CSV.
+`GET …/audit/export?format=csv|jsonl` keeps workspace-scoped export. The shell
+**Audit** page links each row to `/w/{ws}/audit/{id}`.
 
 ## Outbound webhooks
 
