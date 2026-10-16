@@ -1,0 +1,29 @@
+# Roadmap (issue tracker)
+
+Linear-style issue tracker for Meadow engineering work. Issues link to HTML plans when `plans_url` is set in settings.
+
+## Data model
+
+- **boards** — name, immutable `key_prefix` (e.g. `MDW`), description, optional `workflow` JSON, per-board `next_key` counter.
+- **issues** — immutable `issue_key` (`{prefix}-{n}`) and `key_num`; status workflow; sprints; comments and activity.
+- **sprints** — per board; start/complete moves unfinished work to backlog or the next sprint.
+
+Ticket keys are assigned once in `create_issue` (transaction: increment board `next_key`, insert `issue_key` + `key_num`). `update_issue` and RLS do not expose `issue_key`, `key_num`, or `board_id`; keys are never reused after delete.
+
+## Upgrade from v1.x (cards table)
+
+Publishing **2.1.0** on an existing Roadmap app:
+
+1. Renames `cards` → `issues`, `activity` → `issue_activity`.
+2. Maps statuses (`next` → `todo`, `review` → `in_review`) and priorities (`P0`/`P1`/`P2` → urgent/high/medium).
+3. After additive columns land, **post_migrate** SQL creates the default **Meadow** board (`MDW`), assigns every row to it, and issues keys `MDW-1` … `MDW-n` in creation order (gap-free per board).
+
+Fresh seeds use the same shape via `internal/seed/roadmap.go`.
+
+## Commands
+
+```bash
+meadow validate
+meadow publish --dry-run   # review migration plan on an existing install
+meadow publish
+```

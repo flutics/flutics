@@ -802,6 +802,9 @@ func validateTransactionAction(r *Result, p string, a *Action, m *Manifest, tabl
 					r.err(mp+".args."+k, "%v", err)
 				}
 			}
+			for varName := range mu.Capture {
+				stepVars[varName] = true
+			}
 		case "update":
 			validateMutationTable(r, mp, mu, tables)
 			if strings.TrimSpace(mu.Where) == "" {
@@ -816,6 +819,9 @@ func validateTransactionAction(r *Result, p string, a *Action, m *Manifest, tabl
 				if err := validateMutationValue(r, mp+".set."+k, k, v, tables[mu.Table], argMap, stepVars); err != nil {
 					r.err(mp+".set."+k, "%v", err)
 				}
+			}
+			for varName := range mu.Capture {
+				stepVars[varName] = true
 			}
 		case "delete":
 			validateMutationTable(r, mp, mu, tables)
@@ -968,6 +974,18 @@ func validateMutationValue(r *Result, path, colName string, v any, t *Table, arg
 			case int, int64, float64:
 			default:
 				return fmt.Errorf("increment must be a number")
+			}
+			return nil
+		}
+		if raw, ok := x["concat"]; ok {
+			list, ok := raw.([]any)
+			if !ok {
+				return fmt.Errorf("concat expects a list")
+			}
+			for _, p := range list {
+				if err := validateMutationValue(r, path, colName, p, t, argMap, stepVars); err != nil {
+					return err
+				}
 			}
 			return nil
 		}
