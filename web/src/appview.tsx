@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { post } from './api';
-import { buildAppShellPath, normalizeAppPath, normalizeAppSearch, splitAppShellLocation } from './approute';
+import {
+  buildAppShellPath,
+  normalizeAppPath,
+  normalizeAppSearch,
+  shouldPostAppRoute,
+  shouldSendAppNavigate,
+  splitAppShellLocation,
+} from './approute';
 import { I } from './icons';
 import { useShell } from './shell';
 import { AppIcon, useToast } from './util';
@@ -18,6 +25,8 @@ export function AppView({ app, active, focus }: { app: any; active: boolean; foc
   const nav = useNavigate();
   const frame = useRef<HTMLIFrameElement>(null);
   const routeRef = useRef({ path: '/', search: '' });
+  const lastIframeRoute = useRef<{ path: string; search: string } | null>(null);
+  const routeFromIframe = useRef(false);
   const [status, setStatus] = useState<'loading' | 'connected' | 'error'>('loading');
   const [last, setLast] = useState<string>('');
   const [exp, setExp] = useState<number>(0);
@@ -48,6 +57,8 @@ export function AppView({ app, active, focus }: { app: any; active: boolean; foc
 
   const pushShellRoute = useCallback(
     (appPath: string, search: string, replace: boolean) => {
+      if (!shouldPostAppRoute(appPath, search, loc.pathname, loc.search, ws.slug, app.slug, !!focus)) return;
+      routeFromIframe.current = true;
       const nextPath = buildAppShellPath(ws.slug, app.slug, normalizeAppPath(appPath), !!focus);
       const nextSearch = normalizeAppSearch(search);
       const next = nextPath + nextSearch;
@@ -58,8 +69,16 @@ export function AppView({ app, active, focus }: { app: any; active: boolean; foc
 
   useEffect(() => {
     if (!active || !ready.current) return;
+    if (routeFromIframe.current) {
+      routeFromIframe.current = false;
+      const r = splitAppShellLocation(loc.pathname, loc.search, ws.slug, app.slug);
+      if (r) lastIframeRoute.current = { path: r.path, search: normalizeAppSearch(r.search) };
+      return;
+    }
+    if (!shouldSendAppNavigate(lastIframeRoute.current, loc.pathname, loc.search, ws.slug, app.slug)) return;
     const r = splitAppShellLocation(loc.pathname, loc.search, ws.slug, app.slug);
     if (!r) return;
+    lastIframeRoute.current = { path: r.path, search: normalizeAppSearch(r.search) };
     send({ type: 'meadow:navigate', path: r.path, search: r.search });
   }, [loc.pathname, loc.search, active, ws.slug, app.slug, send]);
 
@@ -82,6 +101,7 @@ export function AppView({ app, active, focus }: { app: any; active: boolean; foc
               shell_app_path: shellAppPath,
               route: { path: r.path, search: r.search },
             });
+            lastIframeRoute.current = { path: r.path, search: normalizeAppSearch(r.search) };
             setStatus('connected');
             break;
           }
