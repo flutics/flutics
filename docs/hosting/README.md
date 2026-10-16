@@ -91,7 +91,7 @@ deployment:
 | `MEADOW_TRUSTED_PROXIES` | unset | Always behind a proxy: CIDRs or IPs of the proxy/LB, or `private` (RFC 1918, loopback, ULA). Without it every request appears to come from the proxy and all users share one sign-in rate limit (10/min). |
 | `MEADOW_STORAGE` | `local` | `postgres` or `s3` as soon as there is more than one instance or no persistent disk. |
 | `MEADOW_S3_BUCKET`, `MEADOW_S3_REGION`, `MEADOW_S3_PREFIX`, `MEADOW_S3_ENDPOINT`, `MEADOW_S3_PATH_STYLE`, `MEADOW_S3_ACCESS_KEY_ID`, `MEADOW_S3_SECRET_ACCESS_KEY` | – | With `MEADOW_STORAGE=s3`. Without keys the AWS default credential chain applies (task role). Can also be set in Settings > Storage. |
-| `MEADOW_TELEMETRY` / `DO_NOT_TRACK` | on | `MEADOW_TELEMETRY=off` or `DO_NOT_TRACK=1` turns the daily anonymous report off ([what is sent](../../README.md#telemetry)). |
+| `MEADOW_TELEMETRY` / `DO_NOT_TRACK` | on | `MEADOW_TELEMETRY=off` or `DO_NOT_TRACK=1` turns the daily anonymous report off ([what is sent](../../README.md#telemetry)). With `MEADOW_ENV=production`, telemetry on requires a real `MEADOW_TELEMETRY_URL` (not the example default). |
 | `MCP_SERVER_ENABLED` | `true` | `false` removes `/mcp` (404). |
 | `MEADOW_DB_MAX_CONNS` | `20` | Lower it on small databases. |
 | `MEADOW_DRAIN_DELAY` / `MEADOW_SHUTDOWN_TIMEOUT` | `0s` / `25s` | Behind a load balancer: drain delay ≥ the LB's deregistration time. |
@@ -162,7 +162,8 @@ accounts. Until that exists, bootstrap with the seed once (verified):
 - [ ] SSO: global (`MEADOW_OIDC_*`) or per workspace in Settings, redirect URI
       `https://<app host>/sso/callback`; SCIM base URL `https://<app host>/scim/v2`.
 - [ ] HSTS: with `MEADOW_ENV=production`, Meadow sends
-      `Strict-Transport-Security` on both listeners (override with
-      `MEADOW_HSTS_MAX_AGE`; `0` disables). You can still add it at the proxy.
+      `Strict-Transport-Security: max-age=…; includeSubDomains` on both listeners
+      (override with `MEADOW_HSTS_MAX_AGE`; `0` disables). You can still add it
+      at the proxy.
 - [ ] Load balancer health check on `/readyz`; container health check on `/healthz`.
 - [ ] `MCP_SERVER_ENABLED` decided; agents use workspace-bound PATs with minimal scopes.

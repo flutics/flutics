@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"golang.org/x/net/publicsuffix"
 )
 
@@ -42,8 +43,11 @@ func ValidateProduction(cfg Config) error {
 		}
 	}
 
-	if !dbSSLModeOK(cfg.DatabaseURL) {
-		add("DATABASE_URL (or MEADOW_DATABASE_URL) must use sslmode=require or sslmode=verify-full")
+	if !dbSSLModeOK(cfg) {
+		add("DATABASE_URL (or MEADOW_DATABASE_URL) must use TLS (sslmode=require, verify-ca, or verify-full) or set MEADOW_DB_IAM_AUTH=true")
+	}
+	if cfg.HSTSMaxAgeInvalid {
+		add("MEADOW_HSTS_MAX_AGE must be a non-negative integer")
 	}
 
 	if cfg.Seed {
@@ -85,11 +89,13 @@ func parseHTTPSURL(raw, name string) (*url.URL, error) {
 	return u, nil
 }
 
-func dbSSLModeOK(databaseURL string) bool {
-	u, err := url.Parse(databaseURL)
+func dbSSLModeOK(cfg Config) bool {
+	if cfg.DBIAMAuth {
+		return true
+	}
+	pc, err := pgx.ParseConfig(cfg.DatabaseURL)
 	if err != nil {
 		return false
 	}
-	mode := strings.ToLower(u.Query().Get("sslmode"))
-	return mode == "require" || mode == "verify-full"
+	return pc.TLSConfig != nil
 }
