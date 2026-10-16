@@ -12,6 +12,7 @@ import (
 
 	"github.com/allanbr/meadow/internal/auth"
 	"github.com/allanbr/meadow/internal/core"
+	"github.com/allanbr/meadow/internal/toolchain"
 )
 
 // The content origin (e.g. http://127.0.0.1:8081, in production a separate
@@ -92,10 +93,16 @@ func (s *Server) appHost(w http.ResponseWriter, r *http.Request) {
 		tc = s.Svc.Cfg.Toolchain
 	}
 	nonce := auth.NewToken("")
+	buildID := ""
+	if m, ok := toolchain.LoadManifest(s.Svc.Cfg.ToolchainDir, tc); ok {
+		buildID = m.BuildID
+	}
 	imports := map[string]string{}
 	for spec, file := range ToolchainModules {
-		imports[spec] = "/tc/" + tc + "/" + file
+		imports[spec] = toolchain.ItemURL(tc, file, buildID)
 	}
+	tcHostCSS := toolchain.ItemURL(tc, "host.css", buildID)
+	tcHostJS := toolchain.ItemURL(tc, "host.js", buildID)
 	im, _ := json.Marshal(map[string]any{"imports": imports})
 	cfg, _ := json.Marshal(hostConfig{App: a.Slug, AppID: a.ID, Name: a.Name, Version: a.Version, Toolchain: tc,
 		Bundle: "/apps/" + a.Slug + "/v/" + a.Version + "/app.js", API: s.Svc.Cfg.PublicURL + "/api/v1/rt/apps/" + a.ID, Shell: s.Svc.Cfg.PublicURL})
@@ -110,14 +117,14 @@ func (s *Server) appHost(w http.ResponseWriter, r *http.Request) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>%s</title>
-<link rel="stylesheet" href="/tc/%s/host.css">
+<link rel="stylesheet" href="%s">
 <script type="importmap" nonce="%s">%s</script>
 <script type="application/json" id="meadow-config">%s</script>
-<script type="module" nonce="%s" src="/tc/%s/host.js"></script>
+<script type="module" nonce="%s" src="%s"></script>
 </head>
 <body><div id="root"></div></body>
 </html>
-`, html.EscapeString(a.Name), tc, nonce, safe.Replace(string(im)), safe.Replace(string(cfg)), nonce, tc)
+`, html.EscapeString(a.Name), tcHostCSS, nonce, safe.Replace(string(im)), safe.Replace(string(cfg)), nonce, tcHostJS)
 }
 
 func (s *Server) appBundle(w http.ResponseWriter, r *http.Request) {
@@ -160,7 +167,11 @@ func (s *Server) toolchainFile(w http.ResponseWriter, r *http.Request) {
 	case ".css":
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
 	}
-	w.Header().Set("Cache-Control", "public, max-age=3600")
+	buildID := ""
+	if m, ok := toolchain.LoadManifest(s.Svc.Cfg.ToolchainDir, ver); ok {
+		buildID = m.BuildID
+	}
+	w.Header().Set("Cache-Control", toolchain.CacheControl(file, r.URL.Query().Get("v"), buildID))
 	http.ServeFile(w, r, p)
 }
 
