@@ -355,6 +355,21 @@ admin Data page. Workspace **datasets** (`kind: dataset`, admin-owned shared
 tables such as FX Rates) are managed on the Data page or with
 `POST /api/v1/workspaces/{ws}/datasets` and imported the same way.
 
+**External users and public apps.** Internal members use the catalog as today.
+**External** users (`kind: external`) are invited by email (magic link or
+password), have no workspace roles or admin panel, and open only apps shared
+with them at `/w/<workspace>/x/<app>`. **Public** apps are anonymous at
+`/p/<workspace>/<app>` when the manifest sets `access.public: true` and an
+admin enables public mode on the app. Per-app audience (`internal` /
+`external` with specific users or groups / `public`) is edited on the app
+detail page; changes are audited. Manifest `access.external` and
+`access.public` must be true before those modes can be enabled. Each table,
+query and action may set `allow_external` and `allow_anonymous` (default
+deny). App SQL may call `current_user_kind()` (`internal`, `external`, or
+`anonymous`). Anonymous traffic uses the runtime without login, is rate-limited
+by IP, and cannot use API tokens or MCP. See `examples/waitlist/` and
+`docs/external-access.md`.
+
 ## Storage
 
 App bundles are stored under `<app id>/<version>/app.js`, either on the local
