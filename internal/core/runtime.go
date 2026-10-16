@@ -469,7 +469,7 @@ func (s *Service) RunAction(ctx context.Context, appID, actionID string, args ma
 	if a.Kind == "transaction" {
 		res, err2 = s.execTransaction(ctx, rt, a, args, id, s.actionEvent(rt, rt, a, id), idemKey)
 	} else {
-		res, err2 = s.execAction(ctx, rt, a, args, id, s.actionEvent(rt, rt, a, id))
+		res, err2 = s.execAction(ctx, rt, a, args, id, s.actionEvent(rt, rt, a, id), rt.AppID)
 	}
 	err = err2
 	if err != nil {
@@ -570,7 +570,7 @@ func (s *Service) runImportedAction(ctx context.Context, rt *appRuntime, ref str
 	if act.Kind == "transaction" {
 		res, err = s.execTransaction(ctx, exrt, act, args, idInExporter, s.actionEvent(exrt, rt, act, id), idemKey)
 	} else {
-		res, err = s.execAction(ctx, exrt, act, args, idInExporter, s.actionEvent(exrt, rt, act, id))
+		res, err = s.execAction(ctx, exrt, act, args, idInExporter, s.actionEvent(exrt, rt, act, id), rt.AppID)
 	}
 	if err != nil {
 		return nil, err
@@ -579,7 +579,10 @@ func (s *Service) runImportedAction(ctx context.Context, rt *appRuntime, ref str
 	return res, nil
 }
 
-func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Action, args map[string]any, id *Identity, emit emitFn) (*Result, error) {
+func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Action, args map[string]any, id *Identity, emit emitFn, uploadAppID string) (*Result, error) {
+	if uploadAppID == "" {
+		uploadAppID = rt.AppID
+	}
 	argMap := map[string]*manifest.Arg{}
 	for _, ar := range a.Args {
 		argMap[ar.Name] = ar
@@ -638,7 +641,7 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 		}
 		var val any
 		if ar.Type == "file" {
-			sval, err := s.ResolveFileArg(ctx, rt.AppID, ar, fmt.Sprint(raw), id)
+			sval, err := s.ResolveFileArg(ctx, uploadAppID, ar, fmt.Sprint(raw), id)
 			if err != nil {
 				return nil, err
 			}
