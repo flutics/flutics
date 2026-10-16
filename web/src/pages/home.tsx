@@ -36,7 +36,7 @@ export function Home() {
       .then((body: any) => {
         const rows = Array.isArray(body) ? body : body.items ?? [];
         setActivity(
-          rows.slice(0, 7).map((r) => ({
+          rows.slice(0, 7).map((r: { action: string; target: string; actor: string; at: string }) => ({
             icon: ACTION_ICON[r.action.split('.')[0]] || 'bolt',
             text: `${ACTION_TEXT[r.action] || r.action} ${r.target}`.trim(),
             who: r.actor,

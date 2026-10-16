@@ -54,7 +54,7 @@ export function shouldPostAppRoute(
   shellSearch: string,
   wsSlug: string,
   appSlug: string,
-  focus: boolean,
+  _focus: boolean,
 ): boolean {
   const parsed = splitAppShellLocation(shellPathname, shellSearch, wsSlug, appSlug);
   if (!parsed) return true;
