@@ -14,30 +14,29 @@ import (
 
 	"github.com/flutics/meadow/internal/auth"
 	"github.com/flutics/meadow/internal/manifest"
+	"github.com/jackc/pgx/v5"
 )
 
-const defaultUploadMax = 8 << 20 // 8 MiB ceiling when manifest omits max_bytes
+const defaultUploadMax = 8 << 20 // global ceiling
+const uploadChunkSize = 1 << 20
 
 // DefaultUploadMax is the upload size ceiling when a manifest omits max_bytes.
 func DefaultUploadMax() int { return defaultUploadMax }
 
-// StageUpload stores a blob for a declared file argument on an allow_anonymous action.
-func (s *Service) StageUpload(ctx context.Context, appID string, field string, contentType string, body io.Reader, maxBytes int, allowedMIME []string, id *Identity) (string, error) {
+// StageUpload stores a staged file for a declared upload field.
+func (s *Service) StageUpload(ctx context.Context, appID, actionRef, field, filename, declaredCT string, body io.Reader, policy *manifest.FileUploadPolicy, id *Identity) (string, error) {
+	if policy == nil {
+		return "", errf(403, "upload not allowed")
+	}
+	if err := UploadAudienceOK(policy, id); err != nil {
+		return "", err
+	}
 	field = strings.TrimSpace(field)
 	if field == "" {
 		return "", errf(400, "field is required")
 	}
-	contentType = strings.TrimSpace(strings.Split(contentType, ";")[0])
-	if contentType == "" {
-		return "", errf(400, "content type is required")
-	}
-	if len(allowedMIME) > 0 && !mimeAllowed(contentType, allowedMIME) {
-		return "", errf(400, "content type %q is not allowed", contentType)
-	}
-	if maxBytes <= 0 {
-		maxBytes = defaultUploadMax
-	}
-	if maxBytes > defaultUploadMax {
+	maxBytes := policy.MaxBytes
+	if maxBytes <= 0 || maxBytes > defaultUploadMax {
 		maxBytes = defaultUploadMax
 	}
 	lim := io.LimitReader(body, int64(maxBytes)+1)
@@ -48,32 +47,95 @@ func (s *Service) StageUpload(ctx context.Context, appID string, field string, c
 	if len(data) > maxBytes {
 		return "", errf(400, "file exceeds maximum size (%d bytes)", maxBytes)
 	}
-	if len(data) == 0 {
-		return "", errf(400, "empty file")
-	}
-	rt, err := s.runtimeFor(ctx, appID)
+	ct, err := sniffMIME(data, filename, policy.MimeTypes, policy.Extensions)
 	if err != nil {
 		return "", err
 	}
-	_ = rt // reserved for future per-app upload prefixes
+	_ = declaredCT // sniffed type wins over client header
+	actor := uploadActorKey(id)
+	var n int
+	if err := s.DB.QueryRow(ctx, `select count(*) from meadow.app_uploads where app_id = $1 and actor_key = $2 and expires_at > now() and consumed_at is null`,
+		appID, actor).Scan(&n); err != nil {
+		return "", err
+	}
+	if n >= policy.MaxFilesPerActor {
+		return "", errf(429, "too many staged uploads")
+	}
 	var uploadID string
 	if err := s.DB.QueryRow(ctx, `select gen_random_uuid()::text`).Scan(&uploadID); err != nil {
 		return "", err
 	}
-	key := fmt.Sprintf("app-uploads/%s/%s", appID, uploadID)
-	if err := s.Store.Put(ctx, key, data, contentType); err != nil {
-		return "", err
-	}
+	exp := time.Now().Add(policy.Retention)
 	var linkHash []byte
 	if id != nil && id.LinkToken != "" {
 		linkHash = auth.HashToken(id.LinkToken)
 	}
-	_, err = s.DB.Exec(ctx, `insert into meadow.app_uploads(id, app_id, field_name, content_type, byte_size, storage_key, link_token_hash)
-		values ($1,$2,$3,$4,$5,$6,$7)`, uploadID, appID, field, contentType, len(data), key, linkHash)
+	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return "", err
 	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `insert into meadow.app_uploads(id, app_id, field_name, content_type, byte_size, actor_key, link_token_hash, expires_at)
+		values ($1,$2,$3,$4,$5,$6,$7,$8)`, uploadID, appID, field, ct, len(data), actor, linkHash, exp); err != nil {
+		return "", err
+	}
+	if err := writeUploadChunks(ctx, tx, uploadID, data); err != nil {
+		return "", err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return "", err
+	}
 	return uploadID, nil
+}
+
+func writeUploadChunks(ctx context.Context, tx pgx.Tx, uploadID string, data []byte) error {
+	for part, off := 0, 0; off < len(data); part++ {
+		end := off + uploadChunkSize
+		if end > len(data) {
+			end = len(data)
+		}
+		chunk := data[off:end]
+		if _, err := tx.Exec(ctx, `insert into meadow.app_upload_chunks(upload_id, part, data) values ($1,$2,$3)`, uploadID, part, chunk); err != nil {
+			return err
+		}
+		off = end
+	}
+	return nil
+}
+
+func readUploadChunks(ctx context.Context, db interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}, uploadID string) ([]byte, error) {
+	rows, err := db.Query(ctx, `select data from meadow.app_upload_chunks where upload_id = $1 order by part`, uploadID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []byte
+	for rows.Next() {
+		var part []byte
+		if err := rows.Scan(&part); err != nil {
+			return nil, err
+		}
+		out = append(out, part...)
+	}
+	return out, rows.Err()
+}
+
+func uploadActorKey(id *Identity) string {
+	if id == nil {
+		return "anon:"
+	}
+	if id.LinkToken != "" {
+		return "link:" + hex.EncodeToString(auth.HashToken(id.LinkToken))
+	}
+	if id.Kind == "anonymous" {
+		return "anon:"
+	}
+	if id.UserID != "" {
+		return "user:" + id.UserID
+	}
+	return "anon:"
 }
 
 func mimeAllowed(ct string, allowed []string) bool {
@@ -201,18 +263,64 @@ func (s *Service) OpenSignedUpload(ctx context.Context, uploadID, secret string,
 		return nil, "", errf(403, "invalid or expired file URL")
 	}
 	var key, ct string
-	err := s.DB.QueryRow(ctx, `select storage_key, content_type from meadow.app_uploads where id = $1 and expires_at > now()`, uploadID).Scan(&key, &ct)
+	err := s.DB.QueryRow(ctx, `select coalesce(storage_key,''), content_type from meadow.app_uploads where id = $1 and expires_at > now()`, uploadID).Scan(&key, &ct)
 	if noRows(err) {
 		return nil, "", ErrNotFound
 	}
 	if err != nil {
 		return nil, "", err
 	}
-	b, err := s.Store.Get(ctx, key)
+	if key != "" {
+		b, err := s.Store.Get(ctx, key)
+		if err != nil {
+			return nil, "", err
+		}
+		return b, ct, nil
+	}
+	b, err := readUploadChunks(ctx, s.DB, uploadID)
 	if err != nil {
 		return nil, "", err
 	}
+	if len(b) == 0 {
+		return nil, "", ErrNotFound
+	}
 	return b, ct, nil
+}
+
+// UploadUsageRow is per-app staged upload statistics for admins.
+type UploadUsageRow struct {
+	AppID  string `json:"app_id"`
+	Slug   string `json:"slug"`
+	Name   string `json:"name"`
+	Files  int64  `json:"files"`
+	Bytes  int64  `json:"bytes"`
+	Active int64  `json:"active"`
+}
+
+// UploadUsage returns aggregate upload usage per app.
+func (s *Service) UploadUsage(ctx context.Context) ([]UploadUsageRow, error) {
+	rows, err := s.DB.Query(ctx, `select a.id, a.slug, a.name,
+		count(u.id)::bigint,
+		coalesce(sum(u.byte_size),0)::bigint,
+		count(u.id) filter (where u.consumed_at is null and u.expires_at > now())::bigint
+		from meadow.apps a
+		left join meadow.app_uploads u on u.app_id = a.id
+		where a.kind = 'app'
+		group by a.id, a.slug, a.name
+		order by a.slug`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []UploadUsageRow{}
+	for rows.Next() {
+		var r UploadUsageRow
+		if err := rows.Scan(&r.AppID, &r.Slug, &r.Name, &r.Files, &r.Bytes, &r.Active); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 // FileArgSpec returns MIME allowlist and max bytes for a field name on a declared action.

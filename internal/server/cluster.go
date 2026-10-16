@@ -49,3 +49,11 @@ func (s *Server) getCluster(c *Ctx) error {
 	out["outbox_pending"] = pending
 	return c.OK(out)
 }
+
+func (s *Server) getUploadUsage(c *Ctx) error {
+	rows, err := s.Svc.UploadUsage(c.R.Context())
+	if err != nil {
+		return err
+	}
+	return c.OK(map[string]any{"apps": rows})
+}

@@ -22,6 +22,16 @@ access:
   public: true
   link_check: mine
 permissions: [microphone]
+uploads:
+  enabled: true
+  slots:
+    clip_id:
+      mime_types: [audio/webm, audio/ogg, audio/mp4]
+      extensions: [webm, ogg, mp4]
+      max_bytes: 65536
+      max_files_per_actor: 10
+      allow_anonymous: true
+      require_link_token: true
 tables:
   secrets:
     allow_anonymous: true
@@ -63,7 +73,10 @@ actions:
         type: file
         optional: true
         mime_types: [audio/webm, audio/ogg, audio/mp4]
-        max_bytes: 4096
+        extensions: [webm, ogg, mp4]
+        max_bytes: 65536
+        allow_anonymous: true
+        require_link_token: true
 `
 
 func publishLinkLab(t *testing.T, e *env) (string, string, string) {
@@ -166,17 +179,17 @@ func TestCapabilityLinkAndUploads(t *testing.T) {
 	if st := rtA.upload(t, appID, "upload_clip", "clip_id", "text/plain", big); st != 400 {
 		t.Fatalf("wrong mime: %d", st)
 	}
-	if st := rtA.upload(t, appID, "upload_clip", "clip_id", "audio/webm", big); st != 400 {
+	if st := rtA.upload(t, appID, "upload_clip", "clip_id", "audio/webm", make([]byte, 70000)); st != 400 {
 		t.Fatalf("oversize: %d", st)
 	}
-	if st := rtA.upload(t, appID, "upload_clip", "clip_id", "audio/webm", []byte{1, 2, 3}); st != 200 {
+	if st := rtA.upload(t, appID, "upload_clip", "clip_id", "audio/webm", minimalWebM); st != 200 {
 		t.Fatalf("ok upload: %d", st)
 	}
 	anonNoLink, _, err := auth.SignAppTokenWithLink(e.svc.Cfg.Secret, "", appID, e.wsA.ID, "")
 	must(t, err)
 	nc := e.anon()
 	nc.bearer = anonNoLink
-	if st := nc.upload(t, appID, "upload_clip", "clip_id", "audio/webm", []byte{1, 2, 3}); st != 403 {
+	if st := nc.upload(t, appID, "upload_clip", "clip_id", "audio/webm", minimalWebM); st != 403 {
 		t.Fatalf("anonymous upload without link token: want 403, got %d", st)
 	}
 	if st := e.anon().do("POST", "/api/v1/public/workspaces/ws-a/apps/link-lab/token", map[string]any{"link_token": "not-a-real-token"}, nil); st != 403 {

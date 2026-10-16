@@ -20,7 +20,7 @@ func TestAdminSettingsAndEventsOverHTTP(t *testing.T) {
 		Config  map[string]any            `json:"config"`
 		Secrets map[string]map[string]any `json:"secrets"`
 	}
-	if st := owner.do("GET", path, nil, &v); st != 200 || v.Source != "env" || v.Config["kind"] != "local" {
+	if st := owner.do("GET", path, nil, &v); st != 200 || v.Source != "env" || v.Config["kind"] != "postgres" {
 		t.Fatalf("owner get: %d %+v", st, v)
 	}
 	if _, ok := v.Secrets["s3.secret_access_key"]; !ok {

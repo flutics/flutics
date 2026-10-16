@@ -10,27 +10,28 @@ import (
 )
 
 type rawManifest struct {
-	Manifest    int       `yaml:"manifest"`
-	Kind        string    `yaml:"kind"`
-	Name        string    `yaml:"name"`
-	Slug        string    `yaml:"slug"`
-	Description string    `yaml:"description"`
-	Workspace   string    `yaml:"workspace"`
-	Category    string    `yaml:"category"`
-	Color       string    `yaml:"color"`
-	Version     string    `yaml:"version"`
-	Toolchain   string    `yaml:"toolchain"`
-	Owners      []string  `yaml:"owners"`
-	Connections yaml.Node `yaml:"connections"`
-	Sequences      []Sequence `yaml:"sequences"`
-	StateMachines  yaml.Node  `yaml:"state_machines"`
-	Tables         yaml.Node  `yaml:"tables"`
-	Queries     []rawQuery
-	Actions     []rawAction
-	Exports     []rawExport `yaml:"exports"`
-	Imports     []string    `yaml:"imports"`
-	Access      Access      `yaml:"access"`
-	Permissions []string    `yaml:"permissions"`
+	Manifest      int        `yaml:"manifest"`
+	Kind          string     `yaml:"kind"`
+	Name          string     `yaml:"name"`
+	Slug          string     `yaml:"slug"`
+	Description   string     `yaml:"description"`
+	Workspace     string     `yaml:"workspace"`
+	Category      string     `yaml:"category"`
+	Color         string     `yaml:"color"`
+	Version       string     `yaml:"version"`
+	Toolchain     string     `yaml:"toolchain"`
+	Owners        []string   `yaml:"owners"`
+	Connections   yaml.Node  `yaml:"connections"`
+	Sequences     []Sequence `yaml:"sequences"`
+	StateMachines yaml.Node  `yaml:"state_machines"`
+	Tables        yaml.Node  `yaml:"tables"`
+	Queries       []rawQuery
+	Actions       []rawAction
+	Exports       []rawExport `yaml:"exports"`
+	Imports       []string    `yaml:"imports"`
+	Uploads       *Uploads    `yaml:"uploads"`
+	Access        Access      `yaml:"access"`
+	Permissions   []string    `yaml:"permissions"`
 }
 
 type rawExport struct {
@@ -44,54 +45,54 @@ type rawExport struct {
 }
 
 type rawTable struct {
-	RenameFrom  string   `yaml:"rename_from"`
-	Migrate     []string `yaml:"migrate"`
-	PostMigrate []string `yaml:"post_migrate"`
-	Hooks       []string `yaml:"hooks"`
-	Visibility string     `yaml:"visibility"`
-	ShareWith  []string   `yaml:"share_with"`
-	Columns    yaml.Node  `yaml:"columns"`
-	Indexes    [][]string `yaml:"indexes"`
-	RLS            RLS  `yaml:"rls"`
-	AllowExternal  bool `yaml:"allow_external"`
-	AllowAnonymous bool `yaml:"allow_anonymous"`
+	RenameFrom     string     `yaml:"rename_from"`
+	Migrate        []string   `yaml:"migrate"`
+	PostMigrate    []string   `yaml:"post_migrate"`
+	Hooks          []string   `yaml:"hooks"`
+	Visibility     string     `yaml:"visibility"`
+	ShareWith      []string   `yaml:"share_with"`
+	Columns        yaml.Node  `yaml:"columns"`
+	Indexes        [][]string `yaml:"indexes"`
+	RLS            RLS        `yaml:"rls"`
+	AllowExternal  bool       `yaml:"allow_external"`
+	AllowAnonymous bool       `yaml:"allow_anonymous"`
 }
 
 type rawQuery struct {
-	ID          string    `yaml:"id"`
-	Description string    `yaml:"description"`
-	SQL         string    `yaml:"sql"`
-	Connection  string    `yaml:"connection"`
-	Role        string    `yaml:"role"`
-	Warehouse   string    `yaml:"warehouse"`
-	Database    string    `yaml:"database"`
-	Schema      string    `yaml:"schema"`
-	Args        yaml.Node `yaml:"args"`
-	RateLimit      string `yaml:"rate_limit"`
-	Limits         *Limits `yaml:"limits"`
-	AllowExternal  bool   `yaml:"allow_external"`
-	AllowAnonymous bool   `yaml:"allow_anonymous"`
+	ID             string    `yaml:"id"`
+	Description    string    `yaml:"description"`
+	SQL            string    `yaml:"sql"`
+	Connection     string    `yaml:"connection"`
+	Role           string    `yaml:"role"`
+	Warehouse      string    `yaml:"warehouse"`
+	Database       string    `yaml:"database"`
+	Schema         string    `yaml:"schema"`
+	Args           yaml.Node `yaml:"args"`
+	RateLimit      string    `yaml:"rate_limit"`
+	Limits         *Limits   `yaml:"limits"`
+	AllowExternal  bool      `yaml:"allow_external"`
+	AllowAnonymous bool      `yaml:"allow_anonymous"`
 }
 
 type rawAction struct {
-	ID          string          `yaml:"id"`
-	Description string          `yaml:"description"`
-	Kind        string          `yaml:"kind"`
-	Connection  string          `yaml:"connection"`
-	Table       string          `yaml:"table"`
-	Key         []string        `yaml:"key"`
-	Upsert      bool            `yaml:"upsert"`
-	Args        yaml.Node       `yaml:"args"`
-	RateLimit      string        `yaml:"rate_limit"`
-	Limits         *ActionLimits `yaml:"limits"`
-	AllowExternal  bool          `yaml:"allow_external"`
-	AllowAnonymous bool          `yaml:"allow_anonymous"`
-	Request     *WebhookRequest `yaml:"request"`
-	Require     string          `yaml:"require"`
-	Assertions  []*Assertion    `yaml:"assertions"`
-	Mutations   []*Mutation     `yaml:"mutations"`
-	Audit       *ActionAudit       `yaml:"audit"`
-	AfterCommit []*AfterCommitStep `yaml:"after_commit"`
+	ID             string             `yaml:"id"`
+	Description    string             `yaml:"description"`
+	Kind           string             `yaml:"kind"`
+	Connection     string             `yaml:"connection"`
+	Table          string             `yaml:"table"`
+	Key            []string           `yaml:"key"`
+	Upsert         bool               `yaml:"upsert"`
+	Args           yaml.Node          `yaml:"args"`
+	RateLimit      string             `yaml:"rate_limit"`
+	Limits         *ActionLimits      `yaml:"limits"`
+	AllowExternal  bool               `yaml:"allow_external"`
+	AllowAnonymous bool               `yaml:"allow_anonymous"`
+	Request        *WebhookRequest    `yaml:"request"`
+	Require        string             `yaml:"require"`
+	Assertions     []*Assertion       `yaml:"assertions"`
+	Mutations      []*Mutation        `yaml:"mutations"`
+	Audit          *ActionAudit       `yaml:"audit"`
+	AfterCommit    []*AfterCommitStep `yaml:"after_commit"`
 }
 
 // ParseError is returned for YAML that cannot be decoded at all.
@@ -175,7 +176,7 @@ func Parse(src []byte) (*Manifest, error) {
 	m := &Manifest{
 		Manifest: raw.Manifest, Kind: raw.Kind, Name: raw.Name, Slug: raw.Slug, Description: strings.TrimSpace(raw.Description),
 		Workspace: raw.Workspace, Category: raw.Category, Color: raw.Color, Version: raw.Version, Toolchain: raw.Toolchain,
-		Owners: raw.Owners, Connections: []*Connection{}, Imports: raw.Imports, Access: raw.Access, Permissions: raw.Permissions,
+		Owners: raw.Owners, Connections: []*Connection{}, Imports: raw.Imports, Uploads: raw.Uploads, Access: raw.Access, Permissions: raw.Permissions,
 		Sequences: raw.Sequences, Tables: []*Table{}, Queries: []*Query{}, Actions: []*Action{},
 	}
 	if m.Kind == "" {
