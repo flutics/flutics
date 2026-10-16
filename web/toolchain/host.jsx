@@ -4,7 +4,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { App as AntApp, ConfigProvider, theme as antTheme } from 'antd';
-import { config, ready, useTheme } from './sdk.js';
+import { config, ready, usePrimaryColor, useTheme } from './sdk.js';
 
 const FONT = 'ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif';
 
@@ -45,7 +45,11 @@ class Boundary extends React.Component {
 
 function Host({ Component }) {
   const mode = useTheme();
+  const primaryOverride = usePrimaryColor();
   const isDark = mode === 'dark';
+  const base = isDark ? dark : light;
+  const primary = primaryOverride || base.colorPrimary;
+  const tokens = { ...base, colorPrimary: primary, colorInfo: primary, colorLink: primary };
   React.useEffect(() => {
     document.documentElement.dataset.theme = mode;
     document.documentElement.style.colorScheme = mode;
@@ -54,7 +58,7 @@ function Host({ Component }) {
     <ConfigProvider
       theme={{
         algorithm: isDark ? antTheme.darkAlgorithm : antTheme.defaultAlgorithm,
-        token: { ...(isDark ? dark : light), fontFamily: FONT, fontSize: 13, borderRadius: 7, controlHeight: 30 },
+        token: { ...tokens, fontFamily: FONT, fontSize: 13, borderRadius: 7, controlHeight: 30 },
         components: {
           Table: { headerBg: isDark ? '#121418' : '#f7f8fa', headerColor: isDark ? '#6b7280' : '#8a94a3', cellPaddingBlock: 9, cellPaddingInline: 12, headerSplitColor: 'transparent', rowHoverBg: isDark ? '#1a1d22' : '#f3f4f6' },
           Segmented: { itemSelectedBg: isDark ? '#1f2329' : '#ffffff', trackBg: isDark ? '#121418' : '#f7f8fa' },
