@@ -45,6 +45,8 @@ func (s *Server) buildRoutes() []Route {
 		{"GET", ws + "/layout", User, rbac.WorkspacesRead, s.getLayout},
 		{"PUT", ws + "/layout", User, rbac.WorkspacesRead, s.putLayout},
 		{"GET", ws + "/audit", User, rbac.WorkspacesUpdate, s.audit},
+		{"GET", ws + "/audit/meta", User, rbac.WorkspacesUpdate, s.auditMeta},
+		{"GET", ws + "/audit/export", User, rbac.WorkspacesUpdate, s.auditExport},
 
 		// apps + datasets
 		{"GET", ws + "/apps", User, rbac.AppsRead, s.listApps},
@@ -435,28 +437,7 @@ func (s *Server) putLayout(c *Ctx) error {
 }
 
 func (s *Server) audit(c *Ctx) error {
-	q := c.R.URL.Query()
-	f := core.AuditFilter{WorkspaceID: c.WS.ID, Action: q.Get("event")}
-	if v := q.Get("limit"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil {
-			f.Limit = n
-		}
-	}
-	if v := q.Get("cursor"); v != "" {
-		if n, err := strconv.ParseInt(v, 10, 64); err == nil {
-			f.Cursor = n
-		}
-	}
-	if v := q.Get("from"); v != "" {
-		if t, err := time.Parse(time.RFC3339, v); err == nil {
-			f.From = &t
-		}
-	}
-	if v := q.Get("to"); v != "" {
-		if t, err := time.Parse(time.RFC3339, v); err == nil {
-			f.To = &t
-		}
-	}
+	f := parseAuditFilter(c)
 	items, next, err := s.Svc.ListAudit(c.R.Context(), f)
 	if err != nil {
 		return err
