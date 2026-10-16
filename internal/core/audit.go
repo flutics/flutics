@@ -90,6 +90,7 @@ type AuditEntry struct {
 type AuditFilter struct {
 	WorkspaceID string
 	Action      string
+	Actor       string // substring match on actor name or email
 	From        *time.Time
 	To          *time.Time
 	Limit       int
@@ -104,6 +105,14 @@ func (s *Service) ListAudit(ctx context.Context, f AuditFilter) ([]AuditEntry, i
 	if f.Limit > 200 {
 		f.Limit = 200
 	}
+	return s.listAuditRows(ctx, f)
+}
+
+func (s *Service) listAuditRows(ctx context.Context, f AuditFilter) ([]AuditEntry, int64, error) {
+	limit := f.Limit
+	if limit <= 0 {
+		limit = 50
+	}
 	q := `select l.id, l.at, l.actor_id::text, coalesce(nullif(l.actor,''), u.name, 'system'), l.action, l.target, l.ip, l.correlation_id, coalesce(l.meta,'{}'::jsonb)
 		from meadow.audit_log l left join meadow.users u on u.id = l.actor_id where l.workspace_id = $1`
 	args := []any{f.WorkspaceID}
@@ -111,6 +120,11 @@ func (s *Service) ListAudit(ctx context.Context, f AuditFilter) ([]AuditEntry, i
 	if f.Action != "" {
 		q += ` and l.action = $` + itoa(n)
 		args = append(args, f.Action)
+		n++
+	}
+	if f.Actor != "" {
+		q += ` and (coalesce(nullif(l.actor,''), u.name, '') ilike $` + itoa(n) + ` or coalesce(u.email,'') ilike $` + itoa(n) + `)`
+		args = append(args, "%"+f.Actor+"%")
 		n++
 	}
 	if f.From != nil {
@@ -129,7 +143,7 @@ func (s *Service) ListAudit(ctx context.Context, f AuditFilter) ([]AuditEntry, i
 		n++
 	}
 	q += ` order by l.id desc limit $` + itoa(n)
-	args = append(args, f.Limit+1)
+	args = append(args, limit+1)
 
 	rows, err := s.DB.Query(ctx, q, args...)
 	if err != nil {
@@ -156,11 +170,29 @@ func (s *Service) ListAudit(ctx context.Context, f AuditFilter) ([]AuditEntry, i
 		return nil, 0, err
 	}
 	next := int64(0)
-	if len(out) > f.Limit {
-		next = out[f.Limit].ID
-		out = out[:f.Limit]
+	if len(out) > limit {
+		next = out[limit].ID
+		out = out[:limit]
 	}
 	return out, next, nil
+}
+
+// ListAuditEventTypes returns distinct action names for a workspace (newest rows first).
+func (s *Service) ListAuditEventTypes(ctx context.Context, wsID string) ([]string, error) {
+	rows, err := s.DB.Query(ctx, `select distinct action from meadow.audit_log where workspace_id = $1 order by 1`, wsID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var a string
+		if err := rows.Scan(&a); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }
