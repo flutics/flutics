@@ -1,0 +1,30 @@
+manifest: 1
+name: Homework
+slug: homework
+version: 0.1.0
+description: Student homework experience via a personal link.
+category: Education
+color: "#6366f1"
+toolchain: "2026.10"
+access:
+  public: true
+  link_check: context
+permissions: [microphone]
+
+imports:
+  - homework-teacher.student_assignment_v1
+  - homework-teacher.student_questions_v1
+  - homework-teacher.student_ensure_submission
+  - homework-teacher.student_save_answer
+  - homework-teacher.student_submit
+
+queries:
+  - id: context
+    sql: select * from student_assignment_v1
+    allow_anonymous: true
+    rate_limit: 120/min
+
+  - id: questions
+    sql: select * from student_questions_v1 order by position
+    allow_anonymous: true
+    rate_limit: 120/min

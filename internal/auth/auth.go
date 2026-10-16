@@ -85,6 +85,7 @@ func HashToken(tok string) []byte {
 // AppClaims are carried by short-lived per-app tokens handed to sandboxed iframes.
 type AppClaims struct {
 	Workspace string `json:"ws"`
+	LinkToken string `json:"lnk,omitempty"` // capability link for anonymous public apps
 	jwt.RegisteredClaims
 }
 
@@ -93,11 +94,20 @@ const AppTokenTTL = 5 * time.Minute
 
 // SignAppToken creates a JWT scoped to one app (aud=app:{id}).
 func SignAppToken(secret, userID, appID, wsID string) (string, time.Time, error) {
+	return SignAppTokenWithLink(secret, userID, appID, wsID, "")
+}
+
+// SignAppTokenWithLink optionally embeds a capability link token for anonymous public apps.
+func SignAppTokenWithLink(secret, userID, appID, wsID, linkToken string) (string, time.Time, error) {
 	exp := time.Now().Add(AppTokenTTL)
-	c := AppClaims{Workspace: wsID, RegisteredClaims: jwt.RegisteredClaims{
-		Subject: userID, Audience: jwt.ClaimStrings{"app:" + appID}, ExpiresAt: jwt.NewNumericDate(exp),
-		IssuedAt: jwt.NewNumericDate(time.Now()), Issuer: "meadow", ID: NewToken(""),
-	}}
+	c := AppClaims{
+		Workspace: wsID,
+		LinkToken: strings.TrimSpace(linkToken),
+		RegisteredClaims: jwt.RegisteredClaims{
+			Subject: userID, Audience: jwt.ClaimStrings{"app:" + appID}, ExpiresAt: jwt.NewNumericDate(exp),
+			IssuedAt: jwt.NewNumericDate(time.Now()), Issuer: "meadow", ID: NewToken(""),
+		},
+	}
 	s, err := jwt.NewWithClaims(jwt.SigningMethodHS256, c).SignedString([]byte(secret))
 	return s, exp, err
 }

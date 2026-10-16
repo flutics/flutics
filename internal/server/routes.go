@@ -84,6 +84,9 @@ func (s *Server) buildRoutes() []Route {
 		// runtime (sandboxed iframe, bearer app token)
 		{"POST", "/api/v1/rt/apps/{app}/queries/{id}", AppRT, "", s.rtQuery},
 		{"POST", "/api/v1/rt/apps/{app}/actions/{id}", AppRT, "", s.rtAction},
+		{"POST", "/api/v1/rt/apps/{app}/uploads", AppRT, "", s.rtUpload},
+		{"POST", "/api/v1/rt/apps/{app}/files/{id}/url", AppRT, "", s.rtFileURL},
+		{"GET", "/api/v1/rt/files/{id}", Public, "", s.rtFileGet},
 
 		// directory
 		{"GET", ws + "/users", User, rbac.UsersRead, s.listUsers},
@@ -816,6 +819,9 @@ func (s *Server) rtCall(c *Ctx, action bool) error {
 		if err != nil {
 			return err
 		}
+	}
+	if id.Kind == "anonymous" && c.P.LinkToken != "" {
+		id.LinkToken = c.P.LinkToken
 	}
 	var res *core.Result
 	if action {

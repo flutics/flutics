@@ -80,6 +80,12 @@ tables:
       update: "reviewer_id = current_user_id() or has_group('it')"
       delete: "has_group('it')"
 
+access:                         # optional: external and/or public audience (see docs/external-access.md)
+  external: false
+  public: false
+  link_check: link_valid        # optional: query id; must return a row for the capability link
+permissions: []                 # e.g. [microphone] → iframe allow="microphone"
+
 queries:
   - id: list_reviews
     allow_external: false       # default deny for external and anonymous callers
