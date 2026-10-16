@@ -90,6 +90,7 @@ func (s *Server) buildRoutes() []Route {
 		{"POST", "/api/v1/rt/apps/{app}/queries/{id}", AppRT, "", s.rtQuery},
 		{"POST", "/api/v1/rt/apps/{app}/actions/{id}", AppRT, "", s.rtAction},
 		{"POST", "/api/v1/rt/apps/{app}/uploads", AppRT, "", s.rtUpload},
+		{"DELETE", "/api/v1/rt/apps/{app}/uploads/{id}", AppRT, "", s.rtDeleteUpload},
 		{"POST", "/api/v1/rt/apps/{app}/files/{id}/url", AppRT, "", s.rtFileURL},
 		{"GET", "/api/v1/rt/files/{id}", Public, "", s.rtFileGet},
 
