@@ -144,8 +144,8 @@ func TestQueryActionRLS(t *testing.T) {
 		t.Fatalf("expected 403 from RLS insert policy, got %v", err)
 	}
 	// Bob cannot update Alice's note; Carol (sales-ops) can.
-	if _, err := f.s.RunAction(ctx, app, "update_note", map[string]any{"id": noteID, "body": "hacked"}, bob, nil); status(err) != 404 {
-		t.Fatalf("expected RLS to hide the row from bob, got %v", err)
+	if _, err := f.s.RunAction(ctx, app, "update_note", map[string]any{"id": noteID, "body": "hacked"}, bob, nil); status(err) != 403 {
+		t.Fatalf("expected 403 when RLS blocks update, got %v", err)
 	}
 	if _, err := f.s.RunAction(ctx, app, "update_note", map[string]any{"id": noteID, "body": "edited"}, carol, nil); err != nil {
 		t.Fatalf("sales-ops update: %v", err)
@@ -170,7 +170,7 @@ func TestQueryActionRLS(t *testing.T) {
 	if _, err := f.s.RunAction(ctx, app, "create_note", map[string]any{"body": strings.Repeat("x", 501)}, alice, nil); status(err) != 400 {
 		t.Fatal("max_length must be enforced")
 	}
-	if _, err := f.s.RunAction(ctx, app, "delete_note", map[string]any{"id": noteID}, bob, nil); status(err) != 404 {
+	if _, err := f.s.RunAction(ctx, app, "delete_note", map[string]any{"id": noteID}, bob, nil); status(err) != 403 {
 		t.Fatal("bob may not delete")
 	}
 	if _, err := f.s.RunAction(ctx, app, "delete_note", map[string]any{"id": noteID}, carol, nil); err != nil {

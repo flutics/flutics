@@ -130,13 +130,10 @@ func (c *Ctx) Need(p string) error {
 }
 
 func writeErr(w http.ResponseWriter, err error) {
-	status, body := 500, map[string]any{"error": "internal error"}
+	status, body := 500, core.APIErrorBody(&core.Error{Status: 500, Code: "internal_error", Msg: "internal error"})
 	if e, ok := core.AsError(err); ok {
 		status = e.Status
-		body = map[string]any{"error": e.Msg}
-		if e.Detail != nil {
-			body["detail"] = e.Detail
-		}
+		body = core.APIErrorBody(e)
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)

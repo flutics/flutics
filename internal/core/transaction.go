@@ -257,6 +257,7 @@ func assertionFail(a *manifest.Assertion, extra string) error {
 	}
 	return &Error{
 		Status: 422,
+		Code:   "unprocessable_entity",
 		Msg:    msg,
 		Detail: map[string]any{"code": a.Error.Code, "message": a.Error.Message, "assertion": a.ID},
 	}
@@ -468,7 +469,9 @@ func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntim
 			return 0, mapPgErr(err)
 		}
 		if r.RowCount == 0 {
-			return 0, errf(404, "no matching row, or row-level security does not allow this change")
+			if err := s.refuseZeroRows(ctx, tx, rt, mu.Table, whereSQL, wparams); err != nil {
+				return 0, err
+			}
 		}
 		if len(r.Rows) > 0 {
 			applyMutationCapture(mu, r.Rows[0], stepVars)
@@ -490,7 +493,9 @@ func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntim
 			return 0, mapPgErr(err)
 		}
 		if r.RowCount == 0 {
-			return 0, errf(404, "no matching row, or row-level security does not allow this change")
+			if err := s.refuseZeroRows(ctx, tx, rt, mu.Table, whereSQL, wparams); err != nil {
+				return 0, err
+			}
 		}
 		return r.RowCount, nil
 	default:
