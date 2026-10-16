@@ -168,14 +168,16 @@ func (s *Service) PruneAuditEvents(ctx context.Context, retentionDays int) (int6
 func normalizeActorKind(ctx context.Context, actor, fallback string) string {
 	rm := RequestMetaFrom(ctx)
 	switch rm.ActorKind {
-	case "session":
-		return "user"
-	case "pat":
+	case "session", "pat":
 		return "user"
 	case "app":
 		return "external"
 	case "mcp":
 		return "mcp"
+	case "scim":
+		return "service"
+	case "anonymous":
+		return "anonymous"
 	}
 	if fallback != "" {
 		return fallback

@@ -73,6 +73,19 @@ func (s *Server) rtUpload(c *Ctx) error {
 	return c.OK(map[string]any{"id": uploadID})
 }
 
+func (s *Server) rtDeleteUpload(c *Ctx) error {
+	ctx := c.R.Context()
+	a, err := s.Svc.FindApp(ctx, c.Param("app"))
+	if err != nil || c.P.AppID != a.ID {
+		return &core.Error{Status: 403, Msg: "app token mismatch"}
+	}
+	id := s.rtIdentity(c, a.WorkspaceID)
+	if err := s.Svc.DeleteStagedUpload(ctx, a.ID, c.Param("id"), id); err != nil {
+		return err
+	}
+	return c.OK(map[string]any{"ok": true})
+}
+
 func (s *Server) rtFileURL(c *Ctx) error {
 	ctx := c.R.Context()
 	a, err := s.Svc.FindApp(ctx, c.Param("app"))

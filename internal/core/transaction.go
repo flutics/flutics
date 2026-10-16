@@ -171,7 +171,12 @@ func (s *Service) execTransaction(ctx context.Context, rt *appRuntime, a *manife
 		return nil, mapPgErr(err)
 	}
 	afterCommit()
-	s.Audit(ctx, rt.WorkspaceID, id.UserID, id.Email, "action.run", rt.Slug+"."+a.ID, map[string]any{"rows": res.RowCount})
+	for _, mu := range a.Mutations {
+		switch mu.Kind {
+		case "insert", "update", "delete", "merge":
+			s.AuditActionMutation(ctx, rt.WorkspaceID, id.UserID, rt.Slug, a.ID, mu.Table, "", columnNamesFromMutation(mu), "ok", 0)
+		}
+	}
 	return res, nil
 }
 
@@ -391,6 +396,9 @@ func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntim
 	}
 	switch mu.Kind {
 	case "insert":
+		if err := s.enforceRowsPerTable(ctx, rt, mu.Table); err != nil {
+			return 0, err
+		}
 		cols, vals := []string{}, []string{}
 		keys := make([]string, 0, len(mu.Args))
 		for k := range mu.Args {
@@ -433,6 +441,7 @@ func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntim
 			if tag.RowsAffected() == 0 {
 				return 0, errf(500, "insert did not affect any rows")
 			}
+			s.bumpCachedTableRows(rt.AppID, mu.Table, 1)
 			return 1, nil
 		}
 		rows, err := tx.Query(ctx, sql, params...)
@@ -446,6 +455,7 @@ func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntim
 		if len(r.Rows) > 0 {
 			applyMutationCapture(mu, r.Rows[0], stepVars)
 		}
+		s.bumpCachedTableRows(rt.AppID, mu.Table, int64(r.RowCount))
 		return r.RowCount, nil
 	case "merge":
 		// ponytail: merge mutation uses update-then-insert like single merge_data
