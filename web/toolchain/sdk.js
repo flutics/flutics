@@ -98,7 +98,11 @@ async function call(kind, id, args) {
     throw new MeadowError('Network error', 0);
   }
   post({ type: 'meadow:call', kind, id, status: res.status, ms: Math.round(performance.now() - started), rows: body.row_count });
-  if (!res.ok) throw new MeadowError(body.error || `Request failed (${res.status})`, res.status, body.detail);
+  if (!res.ok) {
+    const e = body.error;
+    const msg = typeof e === 'string' ? e : e && typeof e.message === 'string' ? e.message : `Request failed (${res.status})`;
+    throw new MeadowError(msg, res.status, body.detail);
+  }
   return body;
 }
 

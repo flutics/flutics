@@ -5,6 +5,13 @@ export function setCSRF(t: string | undefined) {
   if (t) csrf = t;
 }
 
+export function apiErrorMessage(data: any, status: number): string {
+  const e = data?.error;
+  if (typeof e === 'string') return e;
+  if (e && typeof e === 'object' && typeof e.message === 'string') return e.message;
+  return `Request failed (${status})`;
+}
+
 export class ApiError extends Error {
   status: number;
   detail: any;
@@ -43,7 +50,7 @@ export async function api<T = any>(method: string, path: string, body?: any, opt
     if (res.status === 401 && !path.startsWith('/auth/') && location.pathname !== '/login') {
       location.href = '/login';
     }
-    throw new ApiError(data?.error || `Request failed (${res.status})`, res.status, data);
+    throw new ApiError(apiErrorMessage(data, res.status), res.status, data);
   }
   return data as T;
 }

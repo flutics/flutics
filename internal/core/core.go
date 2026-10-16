@@ -39,14 +39,15 @@ func New(db *pgxpool.Pool, st storage.Storage, cfg config.Config) *Service {
 // Error carries an HTTP-ish status and a user-facing message.
 type Error struct {
 	Status int    `json:"-"`
-	Msg    string `json:"error"`
+	Code   string `json:"-"`
+	Msg    string `json:"-"`
 	Detail any    `json:"detail,omitempty"`
 }
 
 func (e *Error) Error() string { return e.Msg }
 
 func errf(status int, f string, a ...any) *Error {
-	return &Error{Status: status, Msg: fmt.Sprintf(f, a...)}
+	return &Error{Status: status, Code: codeForStatus(status), Msg: fmt.Sprintf(f, a...)}
 }
 
 // Common errors.
