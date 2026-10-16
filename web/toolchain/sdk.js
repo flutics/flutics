@@ -153,6 +153,42 @@ export function action(id, args) {
   return call('actions', id, args);
 }
 
+/** Upload a file for a declared file argument on an action (returns { id }). */
+export async function uploadFile(actionId, field, blob, contentType) {
+  const t = await token();
+  const fd = new FormData();
+  fd.append('action', actionId);
+  fd.append('field', field);
+  fd.append('file', blob, 'upload');
+  const res = await fetch(`${cfg.api}/uploads`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${t}` },
+    body: fd,
+    credentials: 'omit',
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const e = body.error;
+    const msg = typeof e === 'string' ? e : e?.message || `Upload failed (${res.status})`;
+    throw new MeadowError(msg, res.status, body.detail);
+  }
+  return body;
+}
+
+/** Short-lived signed URL to play back an uploaded file id. */
+export async function filePlayUrl(fileId) {
+  const t = await token();
+  const res = await fetch(`${cfg.api}/files/${encodeURIComponent(fileId)}/url`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' },
+    body: '{}',
+    credentials: 'omit',
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new MeadowError(body.error?.message || 'Could not get file URL', res.status);
+  return body.url;
+}
+
 /** Show a toast in the Meadow shell. */
 export function toast(text, kind = 'success') {
   post({ type: 'meadow:toast', text: String(text), kind });

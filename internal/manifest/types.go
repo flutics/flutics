@@ -27,6 +27,7 @@ type Manifest struct {
 	Exports     []*Export     `json:"exports"`
 	Imports     []string      `json:"imports,omitempty"`
 	Access      Access        `json:"access,omitempty"`
+	Permissions []string      `json:"permissions,omitempty" yaml:"permissions"`
 }
 
 // Access declares whether an app may be shared with external users or opened anonymously.
@@ -95,6 +96,8 @@ type Arg struct {
 	Values    []string `json:"values,omitempty" yaml:"values"`
 	Ref       string   `json:"ref,omitempty" yaml:"ref"`
 	Source    string   `json:"source,omitempty" yaml:"source"` // "session" for server-injected args
+	MimeTypes []string `json:"mime_types,omitempty" yaml:"mime_types"`
+	MaxBytes  int      `json:"max_bytes,omitempty" yaml:"max_bytes"`
 }
 
 type Limits struct {

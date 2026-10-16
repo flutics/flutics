@@ -153,6 +153,11 @@ func Validate(m *Manifest) *Result {
 			r.err(fmt.Sprintf("owners[%d]", i), "must be group:<slug> or user:<email>")
 		}
 	}
+	for i, perm := range m.Permissions {
+		if perm != "microphone" {
+			r.err(fmt.Sprintf("permissions[%d]", i), "unknown permission %q (supported: microphone)", perm)
+		}
+	}
 	conns := map[string]*Connection{}
 	for i, c := range m.Connections {
 		p := fmt.Sprintf("connections[%d]", i)
@@ -550,6 +555,14 @@ func validateArg(r *Result, p string, a *Arg, m *Manifest) {
 	}
 	if a.Source != "" && a.Source != "session" {
 		r.err(p+".source", "only 'session' is supported")
+	}
+	if a.Type == "file" {
+		if len(a.MimeTypes) == 0 {
+			r.err(p+".mime_types", "file args need at least one MIME type")
+		}
+		if a.MaxBytes <= 0 {
+			r.err(p+".max_bytes", "file args need max_bytes")
+		}
 	}
 	if a.Source == "session" {
 		if _, ok := ReservedArgs[a.Name]; !ok {

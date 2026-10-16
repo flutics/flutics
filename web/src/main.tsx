@@ -108,6 +108,7 @@ function Root() {
         </Route>
         <Route path="/w/:ws/x/:app" element={<RequireAuth me={me}>{me && <ExternalShell me={me} />}</RequireAuth>} />
         <Route path="/p/:ws/:app" element={<PublicShell />} />
+        <Route path="/p/:ws/:app/t/:token" element={<PublicShell />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </ConfigProvider>
