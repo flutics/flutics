@@ -1,5 +1,5 @@
--- Blob storage in the database (MEADOW_STORAGE=postgres): app bundles for
--- hosts without a persistent or shared disk.
+-- Blob storage in the database (default MEADOW_STORAGE=postgres): app bundles
+-- and staged uploads for hosts without a persistent or shared disk.
 create table meadow.blobs (
   key text primary key,
   data bytea not null,
