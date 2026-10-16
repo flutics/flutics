@@ -184,7 +184,7 @@ All of them are published to **Acme Sales** by the seed.
 | `examples/fx-rates` | Admin-owned dataset (`kind: dataset`) with a public `rates` table. |
 | `examples/transaction-lab` | Purchase orders: `kind: transaction`, sequences (`PO-{0000}`), state machines, group-gated approve. Publish to demo with `scripts/publish_transaction_lab_mcp.go`. |
 | `examples/homework-teacher` | Internal homework console: assignments, student links, grading. |
-| `examples/homework` | Public student app via capability links; audio uploads and `permissions: [microphone]`. See `docs/examples/homework.md`. |
+| `examples/homework` | Public student app via capability links; audio uploads and `permissions: [microphone]`. See `docs/examples/homework.md` and `docs/examples/homework-design.md`. |
 | `examples/waitlist` | Minimal public signup form (`access.public`). |
 
 **Roadmap.** Each card has an optional plan ID (`PR-11`), priority (P0–P2),
