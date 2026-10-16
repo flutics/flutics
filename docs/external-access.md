@@ -22,10 +22,18 @@ Per-table `allow_external` and `allow_anonymous` are required in addition to que
 
 1. In `meadow.yaml`: `access.public: true` and `allow_anonymous: true` on the queries/actions the landing page needs.
 2. Publish, then on the app detail page set audience to **public** and enable **Public access**.
-3. Link to `/p/<workspace>/<app>` (no login).
+3. Link to `/p/<workspace>/<app>` (no login), or `/p/<workspace>/<app>/t/<token>` / `?t=<token>` for per-user capability links.
 
-Anonymous requests hit `/api/v1/public/workspaces/…` and run as the `anonymous` kind with IP rate limits.
+Anonymous requests hit `/api/v1/public/workspaces/…` (or the sandbox runtime with a public app token) and run as the `anonymous` kind with IP rate limits.
 
-## Example
+### Capability links
 
-`examples/waitlist/` — public signup form with internal-only stats query.
+- Pass the raw link token in the public shell URL. The shell sends it when minting the app token (`link_token` in `POST …/token`).
+- RLS can call `meadow_rt.link_token()` (raw token in session) and `meadow_rt.link_token_hash()` (SHA-256). Store only the hash in app tables (see `encode(meadow_rt.link_token_hash(), 'hex')`).
+- Anonymous `file` uploads: declare `type: file` on action args with `mime_types` and `max_bytes`, use `POST /api/v1/rt/apps/{id}/uploads`, and play back via signed URLs (`POST …/files/{id}/url`).
+- `permissions: [microphone]` in the manifest adds `allow="microphone"` on the app iframe when the shell loads the app.
+
+## Examples
+
+- `examples/waitlist/` — public signup form with internal-only stats query.
+- `examples/homework/` + `examples/homework-teacher/` — full homework product; see [docs/examples/homework.md](examples/homework.md).

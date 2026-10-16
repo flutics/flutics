@@ -35,7 +35,7 @@ var people = []person{
 }
 
 // seededApps are published into Acme Sales, in this order.
-var seededApps = []string{"fx-rates", "sales-crm", "revenue-report", "ops-tickets", "roadmap", "transaction-lab"}
+var seededApps = []string{"fx-rates", "sales-crm", "revenue-report", "ops-tickets", "roadmap", "transaction-lab", "homework-teacher", "homework"}
 
 // Run seeds the database if the Acme org does not exist yet. When the org
 // exists but the demo rows are missing (an earlier seed stopped after
@@ -133,6 +133,9 @@ func Run(ctx context.Context, s *core.Service, examplesDir, password string) err
 			return fmt.Errorf("seed app %s: %w", slug, err)
 		}
 	}
+	if err := SeedHomeworkDemo(ctx, s, sales.ID, ids["admin"]); err != nil {
+		return fmt.Errorf("seed homework demo: %w", err)
+	}
 	return seedRowsAndPrefs(ctx, s, sales.ID, ids)
 }
 
@@ -181,7 +184,7 @@ func ensureMissingSeedApps(ctx context.Context, s *core.Service, examplesDir str
 			return fmt.Errorf("seed app %s: %w", slug, err)
 		}
 	}
-	return nil
+	return SeedHomeworkDemo(ctx, s, salesID, adminID)
 }
 
 // resumeRows completes a seed that stopped after the apps were published: if
