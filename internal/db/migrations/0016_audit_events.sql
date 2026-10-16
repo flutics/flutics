@@ -32,7 +32,13 @@ select
   l.at,
   l.workspace_id,
   l.actor_id,
-  coalesce(l.meta->>'actor_kind', case when l.actor_id is not null then 'user' else 'service' end),
+  case
+    when coalesce(l.meta->>'actor_kind', '') in ('user', 'external', 'anonymous', 'service', 'mcp')
+      then l.meta->>'actor_kind'
+    when coalesce(l.meta->>'actor_kind', '') = 'internal' then 'user'
+    when l.actor_id is not null then 'user'
+    else 'service'
+  end,
   l.ip,
   l.action,
   l.target,
