@@ -1,0 +1,480 @@
+{
+  "partidos": [
+    {
+      "sigla": "PSDT",
+      "numero": "03"
+    },
+    {
+      "sigla": "REPUBLICANOS",
+      "numero": "10"
+    },
+    {
+      "sigla": "PINGUINS",
+      "numero": "11"
+    },
+    {
+      "sigla": "PG",
+      "numero": "13"
+    },
+    {
+      "sigla": "PDMF",
+      "numero": "15"
+    },
+    {
+      "sigla": "PTRO",
+      "numero": "45"
+    },
+    {
+      "sigla": "PCdoMF",
+      "numero": "64"
+    },
+    {
+      "sigla": "PEU",
+      "numero": "69"
+    },
+    {
+      "sigla": "PDG",
+      "numero": "70"
+    },
+    {
+      "sigla": "PCF",
+      "numero": "99"
+    }
+  ],
+  "cargos": [
+    {
+      "nome": "Deputado",
+      "digitos": 4,
+      "possui_vice": false,
+      "voto_em_legenda": true,
+      "candidatos": [
+        {
+          "numero": "0301",
+          "nome": "Elmo Silva",
+          "partido": "PSDT",
+          "foto": "assets/elmo.png"
+        },
+        {
+          "numero": "0302",
+          "nome": "Bia flutics",
+          "partido": "PSDT",
+          "foto": "assets/elmo.png"
+        },
+        {
+          "numero": "0303",
+          "nome": "Carlos do PSDT",
+          "partido": "PSDT",
+          "foto": "assets/elmo.png"
+        },
+        {
+          "numero": "0304",
+          "nome": "Marina Sol",
+          "partido": "PSDT",
+          "foto": "assets/elmo.png"
+        },
+        {
+          "numero": "0305",
+          "nome": "Tico Verde",
+          "partido": "PSDT",
+          "foto": "assets/elmo.png"
+        },
+        {
+          "numero": "1001",
+          "nome": "Roberto Rocha",
+          "partido": "REPUBLICANOS",
+          "foto": "assets/elmo.png"
+        },
+        {
+          "numero": "1002",
+          "nome": "Ana Republicana",
+          "partido": "REPUBLICANOS",
+          "foto": "assets/pingu.png"
+        },
+        {
+          "numero": "1003",
+          "nome": "João do 10",
+          "partido": "REPUBLICANOS",
+          "foto": "assets/tromba.png"
+        },
+        {
+          "numero": "1004",
+          "nome": "Lia Campos",
+          "partido": "REPUBLICANOS",
+          "foto": "assets/gato-de-nariz.png"
+        },
+        {
+          "numero": "1005",
+          "nome": "Pedro Ramos",
+          "partido": "REPUBLICANOS",
+          "foto": "assets/turtle.png"
+        },
+        {
+          "numero": "1101",
+          "nome": "Pinguim Júnior",
+          "partido": "PINGUINS",
+          "foto": "assets/pingu.png"
+        },
+        {
+          "numero": "1102",
+          "nome": "Pinguim Real",
+          "partido": "PINGUINS",
+          "foto": "assets/pingu.png"
+        },
+        {
+          "numero": "1103",
+          "nome": "Bubiiy",
+          "partido": "PINGUINS",
+          "foto": "assets/pablo.png"
+        },
+        {
+          "numero": "1104",
+          "nome": "Pinguim Azul",
+          "partido": "PINGUINS",
+          "foto": "assets/pingu.png"
+        },
+        {
+          "numero": "1105",
+          "nome": "Pinguim Rei",
+          "partido": "PINGUINS",
+          "foto": "assets/pingu.png"
+        },
+        {
+          "numero": "1301",
+          "nome": "Panda",
+          "partido": "PG",
+          "foto": "assets/pato-de-gravata.png"
+        },
+        {
+          "numero": "1302",
+          "nome": "Pato do Bolho",
+          "partido": "PG",
+          "foto": "assets/pato-de-gravata.png"
+        },
+        {
+          "numero": "1303",
+          "nome": "Rafael PG",
+          "partido": "PG",
+          "foto": "assets/pato-de-gravata.png"
+        },
+        {
+          "numero": "1304",
+          "nome": "Duda Costa",
+          "partido": "PG",
+          "foto": "assets/pato-de-gravata.png"
+        },
+        {
+          "numero": "1305",
+          "nome": "Lulu PG",
+          "partido": "PG",
+          "foto": "assets/pato-de-gravata.png"
+        },
+        {
+          "numero": "1501",
+          "nome": "Amo Rafael",
+          "partido": "PDMF",
+          "foto": "assets/elmo.png"
+        },
+        {
+          "numero": "1502",
+          "nome": "Amo flutics",
+          "partido": "PDMF",
+          "foto": "assets/pingu.png"
+        },
+        {
+          "numero": "1503",
+          "nome": "Rafael flutics",
+          "partido": "PDMF",
+          "foto": "assets/elmo.png"
+        },
+        {
+          "numero": "1504",
+          "nome": "flutics Souza",
+          "partido": "PDMF",
+          "foto": "assets/pingu.png"
+        },
+        {
+          "numero": "1505",
+          "nome": "Marina PDMF",
+          "partido": "PDMF",
+          "foto": "assets/elmo.png"
+        },
+        {
+          "numero": "4501",
+          "nome": "Tromba Flack",
+          "partido": "PTRO",
+          "foto": "assets/tromba.png"
+        },
+        {
+          "numero": "4502",
+          "nome": "Komba",
+          "partido": "PTRO",
+          "foto": "assets/tromba.png"
+        },
+        {
+          "numero": "4503",
+          "nome": "Elefante Tromba",
+          "partido": "PTRO",
+          "foto": "assets/tromba.png"
+        },
+        {
+          "numero": "4504",
+          "nome": "Dumbo do PTRO",
+          "partido": "PTRO",
+          "foto": "assets/tromba.png"
+        },
+        {
+          "numero": "4505",
+          "nome": "Tromba Júnior",
+          "partido": "PTRO",
+          "foto": "assets/tromba.png"
+        },
+        {
+          "numero": "6401",
+          "nome": "Gato de Nariz",
+          "partido": "PCdoMF",
+          "foto": "assets/gato-de-nariz.png"
+        },
+        {
+          "numero": "6402",
+          "nome": "Gato Fofo",
+          "partido": "PCdoMF",
+          "foto": "assets/gato-de-nariz.png"
+        },
+        {
+          "numero": "6403",
+          "nome": "Gatinho Silva",
+          "partido": "PCdoMF",
+          "foto": "assets/gato-de-nariz.png"
+        },
+        {
+          "numero": "6404",
+          "nome": "Gata Mimi",
+          "partido": "PCdoMF",
+          "foto": "assets/gato-de-nariz.png"
+        },
+        {
+          "numero": "6405",
+          "nome": "Narizinho",
+          "partido": "PCdoMF",
+          "foto": "assets/gato-de-nariz.png"
+        },
+        {
+          "numero": "6901",
+          "nome": "Elefante Funkeiro",
+          "partido": "PEU",
+          "foto": "assets/tromba.png"
+        },
+        {
+          "numero": "6902",
+          "nome": "Porco",
+          "partido": "PEU",
+          "foto": "assets/gato-de-nariz.png"
+        },
+        {
+          "numero": "6903",
+          "nome": "Funkeiro 69",
+          "partido": "PEU",
+          "foto": "assets/tromba.png"
+        },
+        {
+          "numero": "6904",
+          "nome": "Elefanta Mel",
+          "partido": "PEU",
+          "foto": "assets/tromba.png"
+        },
+        {
+          "numero": "6905",
+          "nome": "DJ Elefante",
+          "partido": "PEU",
+          "foto": "assets/tromba.png"
+        },
+        {
+          "numero": "7001",
+          "nome": "Pato de Gravata",
+          "partido": "PDG",
+          "foto": "assets/pato-de-gravata.png"
+        },
+        {
+          "numero": "7002",
+          "nome": "Gayto",
+          "partido": "PDG",
+          "foto": "assets/gayto.png"
+        },
+        {
+          "numero": "7003",
+          "nome": "Pato do Bolho",
+          "partido": "PDG",
+          "foto": "assets/pato-de-gravata.png"
+        },
+        {
+          "numero": "7004",
+          "nome": "Pato Júnior",
+          "partido": "PDG",
+          "foto": "assets/pato-de-gravata.png"
+        },
+        {
+          "numero": "7005",
+          "nome": "Patolino PDG",
+          "partido": "PDG",
+          "foto": "assets/pato-de-gravata.png"
+        },
+        {
+          "numero": "9901",
+          "nome": "Pinguim Flick",
+          "partido": "PCF",
+          "foto": "assets/pingu.png"
+        },
+        {
+          "numero": "9902",
+          "nome": "Alfredo Pinguim",
+          "partido": "PCF",
+          "foto": "assets/pingu.png"
+        },
+        {
+          "numero": "9903",
+          "nome": "Bob Esponja",
+          "partido": "PCF",
+          "foto": "assets/pablo.png"
+        },
+        {
+          "numero": "9904",
+          "nome": "Turtle",
+          "partido": "PCF",
+          "foto": "assets/turtle.png"
+        },
+        {
+          "numero": "9905",
+          "nome": "Pablo",
+          "partido": "PCF",
+          "foto": "assets/pablo.png"
+        }
+      ]
+    },
+    {
+      "nome": "Presidente do País",
+      "digitos": 2,
+      "possui_vice": true,
+      "voto_em_legenda": false,
+      "candidatos": [
+        {
+          "numero": "03",
+          "nome": "Aviãozinho",
+          "partido": "PSDT",
+          "vice": {
+            "nome": "Pato do Bolho",
+            "partido": "PDG",
+            "foto": "assets/pato-de-gravata.png"
+          },
+          "foto": "assets/elmo.png"
+        },
+        {
+          "numero": "11",
+          "nome": "Bubiiy",
+          "partido": "PINGUINS",
+          "vice": {
+            "nome": "Komba",
+            "partido": "PTRO",
+            "foto": "assets/tromba.png"
+          },
+          "foto": "assets/pablo.png"
+        },
+        {
+          "numero": "13",
+          "nome": "Panda",
+          "partido": "PG",
+          "vice": {
+            "nome": "João Sorrisão",
+            "partido": "REPUBLICANOS",
+            "foto": "assets/elmo.png"
+          },
+          "foto": "assets/pato-de-gravata.png"
+        },
+        {
+          "numero": "15",
+          "nome": "Amo Rafael",
+          "partido": "PDMF",
+          "vice": {
+            "nome": "Amo flutics",
+            "partido": "PDMF",
+            "foto": "assets/pingu.png"
+          },
+          "foto": "assets/elmo.png"
+        },
+        {
+          "numero": "64",
+          "nome": "Gato de Nariz",
+          "partido": "PCdoMF",
+          "vice": {
+            "nome": "Gato Fofo",
+            "partido": "PCdoMF",
+            "foto": "assets/gato-de-nariz.png"
+          },
+          "foto": "assets/gato-de-nariz.png"
+        },
+        {
+          "numero": "69",
+          "nome": "Elefante Funkeiro",
+          "partido": "PEU",
+          "vice": {
+            "nome": "Porco",
+            "partido": "PCF",
+            "foto": "assets/gato-de-nariz.png"
+          },
+          "foto": "assets/tromba.png"
+        }
+      ]
+    },
+    {
+      "nome": "Presidente do Mundo Falso",
+      "digitos": 2,
+      "possui_vice": true,
+      "voto_em_legenda": false,
+      "candidatos": [
+        {
+          "numero": "03",
+          "nome": "Elmo",
+          "partido": "PSDT",
+          "vice": {
+            "nome": "Pingu",
+            "partido": "PG",
+            "foto": "assets/pingu.png"
+          },
+          "foto": "assets/elmo.png"
+        },
+        {
+          "numero": "45",
+          "nome": "Tromba",
+          "partido": "PTRO",
+          "vice": {
+            "nome": "Pablo",
+            "partido": "PING",
+            "foto": "assets/pablo.png"
+          },
+          "foto": "assets/tromba.png"
+        },
+        {
+          "numero": "64",
+          "nome": "Gato de Nariz",
+          "partido": "PCdoMF",
+          "vice": {
+            "nome": "Turtle",
+            "partido": "PCdoMF",
+            "foto": "assets/turtle.png"
+          },
+          "foto": "assets/gato-de-nariz.png"
+        },
+        {
+          "numero": "70",
+          "nome": "Pato de Gravata",
+          "partido": "PDG",
+          "vice": {
+            "nome": "Gayto",
+            "partido": "PDG",
+            "foto": "assets/gayto.png"
+          },
+          "foto": "assets/pato-de-gravata.png"
+        }
+      ]
+    }
+  ]
+}
