@@ -8,6 +8,7 @@ const cfg = cfgEl ? JSON.parse(cfgEl.textContent) : { api: '', shell: '*', app: 
 
 const state = { token: null, exp: 0, user: null, theme: 'light', primaryColor: null, workspace: null, ready: false };
 const routeState = { path: '/', search: '', shellOrigin: '', shellAppPath: '' };
+let routeSnapshot = { path: '/', search: '' };
 const subs = new Set();
 const routeSubs = new Set();
 const waiting = [];
@@ -39,11 +40,13 @@ function normalizeAppSearch(search) {
 }
 function applyAppRoute(path, search) {
   const p = normalizeAppPath(path);
-  const s = search && !String(search).startsWith('?') ? '?' + search : search || '';
-  if (routeState.path === p && routeState.search === s) return;
+  const s = normalizeAppSearch(search);
+  if (routeState.path === p && routeState.search === s) return false;
   routeState.path = p;
   routeState.search = s;
+  routeSnapshot = { path: p, search: s };
   emitRoute();
+  return true;
 }
 function post(msg) {
   if (window.parent && window.parent !== window) window.parent.postMessage(msg, cfg.shell);
@@ -190,16 +193,12 @@ export function shellHref(appPath = '/', search = '') {
 
 /** Sync in-app navigation with the shell URL bar. */
 export function navigateApp(appPath = '/', search = '', replace = false) {
-  applyAppRoute(appPath, search);
+  if (!applyAppRoute(appPath, search)) return;
   post({ type: 'meadow:route', path: routeState.path, search: routeState.search, replace: !!replace });
 }
 
 export function useAppRoute() {
-  return useSyncExternalStore(
-    subscribeRoute,
-    () => ({ path: routeState.path, search: routeState.search }),
-    () => ({ path: '/', search: '' }),
-  );
+  return useSyncExternalStore(subscribeRoute, () => routeSnapshot, () => routeSnapshot);
 }
 
 function openShellUrl(href) {

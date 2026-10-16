@@ -934,7 +934,8 @@ export default function Roadmap() {
   useEffect(() => {
     const vm = /^\/view\/([a-z_]+)$/.exec(route.path);
     if (vm && NAV.some((n) => n.key === vm[1])) {
-      setView(vm[1] as View);
+      const nextView = vm[1] as View;
+      if (view !== nextView) setView(nextView);
       if (editing && editing !== 'new') {
         setEditing(null);
         setLocalIssue(null);
@@ -952,7 +953,7 @@ export default function Roadmap() {
       return;
     }
     if (route.path === '/' && view !== 'board') setView('board');
-  }, [route.path, allIssues]);
+  }, [route.path, allIssues, view, editing]);
 
   const createNew = async () => {
     const v = await form.validateFields();

@@ -39,6 +39,45 @@ export function normalizeAppSearch(search: string): string {
   return search.startsWith('?') ? search : '?' + search;
 }
 
+export function sameAppRoute(
+  a: { path: string; search: string },
+  b: { path: string; search: string },
+): boolean {
+  return normalizeAppPath(a.path) === normalizeAppPath(b.path) && normalizeAppSearch(a.search) === normalizeAppSearch(b.search);
+}
+
+/** True when the iframe should post meadow:route to the shell. */
+export function shouldPostAppRoute(
+  appPath: string,
+  appSearch: string,
+  shellPathname: string,
+  shellSearch: string,
+  wsSlug: string,
+  appSlug: string,
+  focus: boolean,
+): boolean {
+  const parsed = splitAppShellLocation(shellPathname, shellSearch, wsSlug, appSlug);
+  if (!parsed) return true;
+  const next = { path: normalizeAppPath(appPath), search: normalizeAppSearch(appSearch) };
+  const cur = { path: parsed.path, search: normalizeAppSearch(parsed.search) };
+  return !sameAppRoute(next, cur);
+}
+
+/** True when the shell should post meadow:navigate to the iframe. */
+export function shouldSendAppNavigate(
+  last: { path: string; search: string } | null,
+  shellPathname: string,
+  shellSearch: string,
+  wsSlug: string,
+  appSlug: string,
+): boolean {
+  const parsed = splitAppShellLocation(shellPathname, shellSearch, wsSlug, appSlug);
+  if (!parsed) return false;
+  const next = { path: parsed.path, search: normalizeAppSearch(parsed.search) };
+  if (!last) return true;
+  return !sameAppRoute(last, next);
+}
+
 export function splitAppShellLocation(pathname: string, search: string, wsSlug: string, appSlug: string): ParsedAppRoute | null {
   const parsed = parseAppShellPath(pathname, wsSlug, appSlug);
   if (!parsed) return null;
