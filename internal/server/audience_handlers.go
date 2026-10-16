@@ -166,14 +166,22 @@ func (s *Server) publicAppToken(c *Ctx) error {
 	if err := s.Svc.CheckPublicAppAccess(ctx, detail.Manifest, aud); err != nil {
 		return err
 	}
-	tok, exp, err := auth.SignAppToken(s.Svc.Cfg.Secret, "", a.ID, ws.ID)
+	var in struct {
+		LinkToken string `json:"link_token"`
+	}
+	_ = c.Bind(&in)
+	tok, exp, err := auth.SignAppTokenWithLink(s.Svc.Cfg.Secret, "", a.ID, ws.ID, in.LinkToken)
 	if err != nil {
 		return err
 	}
-	return c.OK(map[string]any{
+	out := map[string]any{
 		"token": tok, "expires_at": exp, "app_id": a.ID, "version": detail.Version, "toolchain": detail.Toolchain,
 		"api_url": s.Svc.Cfg.PublicURL + "/api/v1/rt/apps/" + a.ID,
-	})
+	}
+	if len(detail.Manifest.Permissions) > 0 {
+		out["permissions"] = detail.Manifest.Permissions
+	}
+	return c.OK(out)
 }
 
 func (s *Server) publicQuery(c *Ctx) error  { return s.publicCall(c, false) }
