@@ -265,7 +265,8 @@ the Postgres parser; one SELECT per query, no DDL, no schema-qualified names, no
 unsafe functions), diffs it against the live version, and applies the plan in
 one transaction: schema `app_{id}`, tables, RLS policies, export views and
 grants. Destructive steps (drop/retype column, drop table) are refused with 409
-unless `force` is set. Every query is then prepared against the migrated schema
+unless `force` is set. `dry_run` (or `meadow publish --dry-run`) returns the plan
+without applying it, including when the plan is destructive. Every query is then prepared against the migrated schema
 so type errors fail the publish. The bundle goes to storage (see
 [Storage](#storage)) and the version is registered.
 

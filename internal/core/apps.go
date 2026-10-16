@@ -311,11 +311,11 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	plan := manifest.BuildPlan(old, m, n)
 	res.Plan = plan
 	res.Summary = plan.Summary()
-	if plan.Destructive && !in.Force {
-		return res, &Error{Status: 409, Msg: "the migration plan contains destructive changes; review it and publish with --force", Detail: res}
-	}
 	if in.DryRun {
 		return res, nil
+	}
+	if plan.Destructive && !in.Force {
+		return res, &Error{Status: 409, Msg: "the migration plan contains destructive changes; review it and publish with --force", Detail: res}
 	}
 
 	// Store the bundle first (immutable key); harmless if the transaction fails.
