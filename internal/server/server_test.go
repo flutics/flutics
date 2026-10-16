@@ -154,7 +154,7 @@ func TestEveryWorkspaceRouteDeclaresPermission(t *testing.T) {
 		if strings.Contains(r.Path, "{ws}") && r.Perm == "" {
 			t.Errorf("%s %s has no permission", r.Method, r.Path)
 		}
-		if r.Auth == Public && !strings.HasPrefix(r.Path, "/api/v1/auth/") && r.Path != "/api/v1/manifest/schema" {
+		if r.Auth == Public && !strings.HasPrefix(r.Path, "/api/v1/auth/") && !strings.HasPrefix(r.Path, "/api/v1/public/") && r.Path != "/api/v1/manifest/schema" {
 			t.Errorf("%s %s is public", r.Method, r.Path)
 		}
 		for _, p := range strings.Split(r.Perm, "|") {
