@@ -3,6 +3,7 @@ package core
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 const crmApp = `
@@ -89,7 +90,7 @@ func TestSharingVisibilityLevels(t *testing.T) {
 	}
 	// The importer's DB role has SELECT only on the view: no direct cross-app writes.
 	rt, _ := f.s.runtimeFor(ctx, rep.App.ID)
-	tx, err := f.s.beginSession(ctx, rt, alice, false, "5s")
+	tx, err := f.s.beginSession(ctx, rt, alice, false, 5*time.Second)
 	must(t, err)
 	_, err = tx.Exec(ctx, "insert into deals_v1(title) values ('direct')")
 	tx.Rollback(ctx)

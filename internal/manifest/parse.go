@@ -73,6 +73,7 @@ type rawAction struct {
 	Upsert      bool            `yaml:"upsert"`
 	Args        yaml.Node       `yaml:"args"`
 	RateLimit   string          `yaml:"rate_limit"`
+	Limits      *ActionLimits   `yaml:"limits"`
 	Request     *WebhookRequest `yaml:"request"`
 	Require     string          `yaml:"require"`
 	Assertions  []*Assertion    `yaml:"assertions"`
@@ -215,7 +216,7 @@ func Parse(src []byte) (*Manifest, error) {
 			return nil, err
 		}
 		m.Actions = append(m.Actions, &Action{ID: ra.ID, Description: ra.Description, Kind: ra.Kind, Connection: ra.Connection, Table: ra.Table, Key: ra.Key,
-			Upsert: ra.Upsert, Args: args, RateLimit: ra.RateLimit, Request: ra.Request, Require: ra.Require,
+			Upsert: ra.Upsert, Args: args, RateLimit: ra.RateLimit, Limits: ra.Limits, Request: ra.Request, Require: ra.Require,
 			Assertions: ra.Assertions, Mutations: ra.Mutations, Audit: ra.Audit, AfterCommit: ra.AfterCommit})
 	}
 	m.Exports = []*Export{}

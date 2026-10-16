@@ -187,7 +187,7 @@ const tsconfigTmpl = `{
 const SDKTypes = `declare module '@meadow/sdk' {
   export type Theme = 'light' | 'dark';
   export type User = { id: string; name: string; email: string };
-  export type Result<T> = { columns: { name: string; type: string }[]; rows: T[]; row_count: number; truncated?: boolean; ms: number };
+  export type Result<T> = { columns: { name: string; type: string }[]; rows: T[]; row_count: number; truncated?: boolean; reason?: 'rows' | 'bytes'; ms: number };
   export class MeadowError extends Error { status: number; detail?: unknown }
   export function query<T = any>(id: string, args?: Record<string, unknown>): Promise<Result<T>>;
   export function action<T = any>(id: string, args?: Record<string, unknown>): Promise<Result<T>>;

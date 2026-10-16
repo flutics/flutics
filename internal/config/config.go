@@ -76,6 +76,13 @@ type Config struct {
 	DefaultMaxRows      int
 	MaxQueryTimeout     time.Duration
 	MaxRows             int
+	MaxResultBytes      int
+
+	// Per-action transaction limits (statement, lock; see README).
+	DefaultActionTimeout      time.Duration
+	DefaultTransactionTimeout time.Duration
+	MaxActionTimeout          time.Duration
+	LockTimeout               time.Duration
 
 	// HTTP server timeouts (both listeners).
 	HTTPReadHeaderTimeout time.Duration
@@ -257,6 +264,12 @@ func Load() Config {
 		DefaultMaxRows:      intEnv("MEADOW_DEFAULT_MAX_ROWS", 1000),
 		MaxQueryTimeout:     durEnv("MEADOW_MAX_QUERY_TIMEOUT", 30*time.Second),
 		MaxRows:             intEnv("MEADOW_MAX_ROWS", 10000),
+		MaxResultBytes:      intEnv("MEADOW_MAX_RESULT_BYTES", 10<<20),
+
+		DefaultActionTimeout:      durEnv("MEADOW_DEFAULT_ACTION_TIMEOUT", 5*time.Second),
+		DefaultTransactionTimeout: durEnv("MEADOW_DEFAULT_TRANSACTION_TIMEOUT", 15*time.Second),
+		MaxActionTimeout:          durEnv("MEADOW_MAX_ACTION_TIMEOUT", 30*time.Second),
+		LockTimeout:               durEnv("MEADOW_LOCK_TIMEOUT", 2*time.Second),
 
 		HTTPReadHeaderTimeout: durEnv("MEADOW_HTTP_READ_HEADER_TIMEOUT", 10*time.Second),
 		HTTPReadTimeout:       durEnv("MEADOW_HTTP_READ_TIMEOUT", 60*time.Second),

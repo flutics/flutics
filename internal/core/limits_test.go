@@ -26,8 +26,59 @@ queries:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.Truncated || res.RowCount != 2 {
-		t.Fatalf("truncated=%v rows=%d", res.Truncated, res.RowCount)
+	if !res.Truncated || res.RowCount != 2 || res.Reason != "rows" {
+		t.Fatalf("truncated=%v reason=%q rows=%d", res.Truncated, res.Reason, res.RowCount)
+	}
+}
+
+func TestQueryMaxBytesTruncated(t *testing.T) {
+	f := setup(t)
+	f.s.Cfg.MaxResultBytes = 80
+	pr, err := f.publish(t, f.wsA, f.builder, `
+manifest: 1
+name: Lim
+slug: lim-bytes
+version: 1.0.0
+queries:
+  - id: wide
+    sql: select repeat('x', 40) as payload from generate_series(1, 10) as n
+    limits:
+      max_bytes: 80
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := f.s.RunQuery(ctx, pr.App.ID, "wide", nil, f.ident(t, f.alice, f.wsA))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Truncated || res.Reason != "bytes" || res.RowCount < 1 {
+		t.Fatalf("truncated=%v reason=%q rows=%d", res.Truncated, res.Reason, res.RowCount)
+	}
+}
+
+func TestQueryRowLargerThanByteCap(t *testing.T) {
+	f := setup(t)
+	pr, err := f.publish(t, f.wsA, f.builder, `
+manifest: 1
+name: Lim
+slug: lim-huge-row
+version: 1.0.0
+queries:
+  - id: wide
+    sql: select repeat('x', 200) as payload
+    limits:
+      max_bytes: 50
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := f.s.RunQuery(ctx, pr.App.ID, "wide", nil, f.ident(t, f.alice, f.wsA))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Truncated || res.Reason != "bytes" || res.RowCount != 0 {
+		t.Fatalf("truncated=%v reason=%q rows=%d", res.Truncated, res.Reason, res.RowCount)
 	}
 }
 
