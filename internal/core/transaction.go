@@ -117,7 +117,7 @@ func (s *Service) execTransaction(ctx context.Context, rt *appRuntime, a *manife
 		seqDefs[seq.Name] = seq
 	}
 
-	tx, err := s.beginSession(ctx, rt, id, false, "15s")
+	tx, err := s.beginSession(ctx, rt, id, false, s.effectiveActionLimits(a.Limits, true))
 	if err != nil {
 		return nil, err
 	}
@@ -406,7 +406,7 @@ func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntim
 		if err != nil {
 			return 0, mapPgErr(err)
 		}
-		r, err := collect(rows, 1000)
+		r, err := collect(rows, 1000, s.Cfg.MaxResultBytes, true)
 		return r.RowCount, mapPgErr(err)
 	case "merge":
 		// ponytail: merge mutation uses update-then-insert like single merge_data
@@ -436,7 +436,7 @@ func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntim
 		if err != nil {
 			return 0, mapPgErr(err)
 		}
-		r, err := collect(rows, 1000)
+		r, err := collect(rows, 1000, s.Cfg.MaxResultBytes, true)
 		if err != nil {
 			return 0, mapPgErr(err)
 		}
@@ -455,7 +455,7 @@ func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntim
 		if err != nil {
 			return 0, mapPgErr(err)
 		}
-		r, err := collect(rows, 1000)
+		r, err := collect(rows, 1000, s.Cfg.MaxResultBytes, true)
 		if err != nil {
 			return 0, mapPgErr(err)
 		}
