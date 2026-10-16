@@ -45,6 +45,7 @@ type Table struct {
 	RenameFrom  string   `json:"rename_from,omitempty" yaml:"rename_from"`
 	Migrate     []string `json:"migrate,omitempty" yaml:"migrate"`
 	PostMigrate []string `json:"post_migrate,omitempty" yaml:"post_migrate"`
+	Hooks       []string `json:"hooks,omitempty" yaml:"hooks"` // idempotent SQL run on every publish (functions, triggers)
 	Visibility string     `json:"visibility,omitempty"` // private (default) | protected | public
 	ShareWith  []string   `json:"share_with,omitempty"`
 	Columns    []*Column  `json:"columns"`

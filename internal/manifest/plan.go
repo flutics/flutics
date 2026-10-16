@@ -131,6 +131,7 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 			}
 			if old == nil || oldTables[t.RenameFrom] == nil {
 				p.add(Step{Op: "create_table", Target: t.Name, SQL: createTableSQL(t, n)})
+				addTableHooks(p, t, n)
 				continue
 			}
 			sqls := []string{fmt.Sprintf("alter table %s.%s rename to %s", S, q(t.RenameFrom), q(t.Name))}
@@ -187,6 +188,7 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 		ot := oldTables[t.Name]
 		if ot == nil {
 			p.add(Step{Op: "create_table", Target: t.Name, SQL: createTableSQL(t, n)})
+			addTableHooks(p, t, n)
 			continue
 		}
 		diffTable(p, ot, t, n)
@@ -409,10 +411,24 @@ func indexSQL(T, table string, cols []string) string {
 	return fmt.Sprintf("create index if not exists %s on %s (%s)", indexName(table, cols), T, strings.Join(qc, ", "))
 }
 
+func addTableHooks(p *Plan, t *Table, n Names) {
+	if len(t.Hooks) == 0 {
+		return
+	}
+	sqls := []string{}
+	for _, stmt := range t.Hooks {
+		sqls = append(sqls, strings.ReplaceAll(stmt, "{schema}", n.Schema))
+	}
+	p.add(Step{Op: "migrate_data", Target: t.Name + " hooks", SQL: sqls})
+}
+
 func diffTable(p *Plan, ot, t *Table, n Names) {
 	diffTableAddColumns(p, ot, t, n)
 	diffTableAlterColumns(p, ot, t, n)
 	diffTableDropRemoved(p, ot, t, n)
+	if ot != nil {
+		addTableHooks(p, t, n)
+	}
 }
 
 // tableAfterMigrateRenames returns a copy of ot with column names updated for migrate rename-column SQL.
