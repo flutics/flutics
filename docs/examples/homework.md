@@ -22,7 +22,7 @@ The public **homework** app imports protected exports and actions from **homewor
 ## Security
 
 - Students open `/p/<workspace>/homework/t/<token>` (or `?t=<token>`). The shell passes the token when minting the app JWT.
-- RLS uses `meadow_rt.link_token_hash()` (set from the token in the API layer). Only the **hash** is stored in `student_links.token_hash`.
+- RLS uses `meadow_rt.link_token_hash()` (set from the token in the API layer). Only the **hash** is stored in `student_links.token_hash`. Export views join `assignments`, so `assignments` select policy must allow rows for a valid link token (same pattern as `questions`).
 - Anonymous queries/actions require `allow_anonymous: true` on the operation and table.
 - Audio uploads use manifest `file` arguments (`mime_types`, `max_bytes`) and `POST /api/v1/rt/apps/{id}/uploads`. Playback uses short-lived signed URLs (`POST …/files/{id}/url`).
 - Wrong, expired, or revoked tokens see no assignment rows.
