@@ -359,6 +359,13 @@ func Validate(m *Manifest) *Result {
 		}
 		comp.Queries[q.ID] = &CompiledQuery{Query: q, SQL: rw.SQL, Params: rw.Names, Args: args}
 	}
+	if m.Access.LinkCheck != "" {
+		if cq := comp.Queries[m.Access.LinkCheck]; cq == nil {
+			r.err("access.link_check", "unknown query %q", m.Access.LinkCheck)
+		} else if !cq.Query.AllowAnonymous {
+			r.err("access.link_check", "query %q must set allow_anonymous: true", m.Access.LinkCheck)
+		}
+	}
 
 	for i := range m.StateMachines {
 		validateStateMachine(r, m, tables, &m.StateMachines[i], comp)

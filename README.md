@@ -400,7 +400,7 @@ detail page; changes are audited. Manifest `access.external` and
 `access.public` must be true before those modes can be enabled. Each table,
 query and action may set `allow_external` and `allow_anonymous` (default
 deny). App SQL may call `current_user_kind()` (`internal`, `external`, or
-`anonymous`) and `meadow_rt.link_token()` / `link_token_hash()` for per-link
+`anonymous`) and `meadow_rt.link_token_hash()` for per-link
 access. Anonymous traffic uses the runtime without login, is rate-limited by IP,
 and cannot use API tokens or MCP. Manifest `file` arguments support staged
 uploads with MIME and size limits; `permissions: [microphone]` grants the iframe

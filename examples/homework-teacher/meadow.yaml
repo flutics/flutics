@@ -83,8 +83,43 @@ tables:
     rls:
       select: "current_user_kind() = 'internal' or submission_id in (select s.id from submissions s join student_links l on l.id = s.link_id where l.token_hash = encode(meadow_rt.link_token_hash(), 'hex') and l.revoked_at is null)"
       insert: "current_user_kind() = 'internal' or (current_user_kind() = 'anonymous' and submission_id in (select s.id from submissions s join student_links l on l.id = s.link_id where l.token_hash = encode(meadow_rt.link_token_hash(), 'hex') and l.revoked_at is null))"
-      update: "current_user_kind() = 'internal' or (current_user_kind() = 'anonymous' and submission_id in (select s.id from submissions s join student_links l on l.id = s.link_id where l.token_hash = encode(meadow_rt.link_token_hash(), 'hex') and l.revoked_at is null))"
+      update: "current_user_kind() = 'internal' or (current_user_kind() = 'anonymous' and submission_id in (select s.id from submissions s join student_links l on l.id = s.link_id where l.token_hash = encode(meadow_rt.link_token_hash(), 'hex') and l.revoked_at is null and s.status not in ('submitted', 'graded')))"
       delete: "current_user_kind() = 'internal'"
+    hooks:
+      - |
+        create or replace function {schema}.guard_student_answer() returns trigger
+        language plpgsql set search_path = {schema}, meadow_rt, pg_catalog as $$
+        declare
+          st text;
+          max_a int;
+        begin
+          if meadow_rt.current_user_kind() = 'internal' then
+            return NEW;
+          end if;
+          select s.status into st from submissions s where s.id = NEW.submission_id;
+          if st in ('submitted', 'graded') then
+            raise exception 'submission is locked';
+          end if;
+          select q.max_attempts into max_a from questions q where q.id = NEW.question_id;
+          if TG_OP = 'INSERT' then
+            if NEW.audio_file_id is not null then
+              NEW.attempt_count := 1;
+            else
+              NEW.attempt_count := 0;
+            end if;
+          elsif NEW.audio_file_id is not null and (OLD.audio_file_id is distinct from NEW.audio_file_id) then
+            NEW.attempt_count := coalesce(OLD.attempt_count, 0) + 1;
+          else
+            NEW.attempt_count := OLD.attempt_count;
+          end if;
+          if NEW.audio_file_id is not null and NEW.attempt_count > max_a then
+            raise exception 'maximum recording attempts reached';
+          end if;
+          return NEW;
+        end $$;
+        drop trigger if exists meadow_guard_student_answer on {schema}.answers;
+        create trigger meadow_guard_student_answer before insert or update on {schema}.answers
+          for each row execute function {schema}.guard_student_answer();
 
 queries:
   - id: dashboard
@@ -239,7 +274,6 @@ actions:
         optional: true
         mime_types: [audio/webm, audio/ogg, audio/mp4]
         max_bytes: 5242880
-      attempt_count: { type: int, optional: true }
     rate_limit: 120/min
 
   - id: student_submit
@@ -287,7 +321,10 @@ exports:
     share_with: [app:homework]
     sql: |
       select q.id, q.position, q.kind, q.prompt_md, q.prompt_audio_id, q.text_mode, q.audio_limit_sec, q.max_attempts,
-             an.text_value, an.audio_file_id, an.score, an.feedback, an.attempt_count
+             an.text_value, an.audio_file_id,
+             case when a.grades_released then an.score else null end as score,
+             case when a.grades_released then an.feedback else null end as feedback,
+             an.attempt_count
       from questions q
       join assignments a on a.id = q.assignment_id
       join student_links l on l.assignment_id = a.id

@@ -8,6 +8,7 @@ color: "#6366f1"
 toolchain: "2026.10"
 access:
   public: true
+  link_check: context
 permissions: [microphone]
 
 imports:

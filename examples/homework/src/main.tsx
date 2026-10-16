@@ -81,7 +81,6 @@ function AudioAnswer({ q, submissionId, readOnly, onSaved }: any) {
         submission_id: submissionId,
         question_id: q.id,
         audio_file_id: up.id,
-        attempt_count: (q.attempt_count || 0) + 1,
       });
       onSaved();
       toast('Answer saved');

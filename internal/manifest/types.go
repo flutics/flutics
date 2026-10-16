@@ -32,8 +32,9 @@ type Manifest struct {
 
 // Access declares whether an app may be shared with external users or opened anonymously.
 type Access struct {
-	External bool `json:"external,omitempty" yaml:"external"`
-	Public   bool `json:"public,omitempty" yaml:"public"`
+	External  bool   `json:"external,omitempty" yaml:"external"`
+	Public    bool   `json:"public,omitempty" yaml:"public"`
+	LinkCheck string `json:"link_check,omitempty" yaml:"link_check"` // query id; must return a row for a valid capability link
 }
 
 // Connection declares an external data source the app's queries may use. The
