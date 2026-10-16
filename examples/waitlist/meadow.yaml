@@ -1,0 +1,28 @@
+manifest: 1
+name: Waitlist
+slug: waitlist
+description: Public landing page with an email signup form.
+access:
+  external: true
+  public: true
+tables:
+  signups:
+    columns:
+      email: { type: text, required: true, max_length: 200 }
+      created_at: { type: timestamp, default: $now }
+    rls:
+      select: "current_user_kind() = 'internal'"
+      insert: "current_user_kind() = 'anonymous'"
+queries:
+  - id: stats
+    sql: select count(*)::int as signups from signups
+    allow_external: false
+    allow_anonymous: false
+actions:
+  - id: join
+    kind: insert_data
+    table: signups
+    args:
+      email: { type: text, required: true, max_length: 200 }
+    allow_external: false
+    allow_anonymous: true

@@ -17,6 +17,7 @@ export const PAGES: Record<string, { label: string; icon: string; perm?: string 
   connections: { label: 'Connections', icon: 'db', perm: 'workspaces:read' },
   data: { label: 'Data', icon: 'share', perm: 'workspaces:update' },
   users: { label: 'Users', icon: 'user', perm: 'users:update' },
+  'external-users': { label: 'External users', icon: 'user', perm: 'users:update' },
   groups: { label: 'Groups', icon: 'users', perm: 'groups:update' },
   roles: { label: 'Roles', icon: 'shield', perm: 'workspaces:update' },
   events: { label: 'Events', icon: 'bolt', perm: 'workspaces:update' },
