@@ -13,6 +13,8 @@ covers platform behaviour operators tune in production.
   dropped.
 - Instance admin API: `GET /api/v1/admin/audit`, `GET /api/v1/admin/audit/{id}`,
   CSV via `?format=csv`.
+- Notable actions: `mcp.tool` (tool name in details), `upload.create` /
+  `upload.delete`, `action.mutation` (column names only, no arg values).
 
 ## Query limits
 
@@ -36,4 +38,11 @@ Platform defaults come from `MEADOW_QUOTA_*` env vars. Overrides live in
 limit is the most specific override, capped by its parent. Usage is tracked in
 `meadow.usage_counters`. Admin API: `GET /api/v1/admin/usage`,
 `GET|PUT /api/v1/admin/quotas`. Workspace admins manage limits on Settings →
-Quotas.
+Quotas (workspace, app, or user scope).
+
+Enforcement: `storage_bytes` and `upload_count` on staged upload;
+`rows_per_table` on `insert_data` and transaction `insert` mutations (cached
+`count(*)`, 5m TTL); `apps_per_workspace` when publishing a new app;
+`users_per_workspace` on `AddMember` (invite, SCIM, SSO); `mcp_calls_per_day`
+before each MCP tool call. Hard limits return **403**; rate-style metrics return
+**429**.

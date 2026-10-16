@@ -12,24 +12,47 @@ function QuotasAdmin() {
   const { ws } = useShell();
   const toast = useToast();
   const [usage, setUsage] = useState<{ metric: string; used: number; limit: number }[]>([]);
+  const [quotas, setQuotas] = useState<{ scope: string; scope_id: string; metric: string; limit: number }[]>([]);
+  const [apps, setApps] = useState<{ id: string; slug: string; name: string }[]>([]);
+  const [users, setUsers] = useState<{ id: string; email: string; name: string }[]>([]);
+  const [scope, setScope] = useState<'workspace' | 'app' | 'user'>('workspace');
+  const [scopeID, setScopeID] = useState('');
   const [metric, setMetric] = useState('queries_per_minute');
   const [limit, setLimit] = useState('');
+  const reload = () =>
+    get(`/workspaces/${ws.slug}/quotas`).then((r: any) => {
+      setUsage(r.usage || []);
+      setQuotas(r.quotas || []);
+      setApps(r.apps || []);
+      setUsers(r.users || []);
+    });
   useEffect(() => {
-    get(`/workspaces/${ws.slug}/quotas`).then((r: { usage?: { metric: string; used: number; limit: number }[] }) =>
-      setUsage(r.usage || []),
-    );
+    reload();
   }, [ws.slug]);
   const save = async () => {
     const n = parseInt(limit, 10);
     if (!metric || Number.isNaN(n)) return;
-    await put(`/workspaces/${ws.slug}/quotas`, { metric, limit: n });
+    const body: Record<string, unknown> = { metric, limit: n, scope };
+    if (scope !== 'workspace') body.scope_id = scopeID;
+    await put(`/workspaces/${ws.slug}/quotas`, body);
     toast('Quota saved');
-    const r = await get(`/workspaces/${ws.slug}/quotas`);
-    setUsage(r.usage || []);
+    reload();
   };
+  const metricOpts = [
+    'queries_per_minute',
+    'actions_per_minute',
+    'upload_count',
+    'storage_bytes',
+    'rows_per_table',
+    'mcp_calls_per_day',
+    'apps_per_workspace',
+    'users_per_workspace',
+  ].map((m) => ({ value: m, label: m }));
   return (
-    <div className="panel" style={{ maxWidth: 720 }}>
-      <p className="ds" style={{ marginBottom: 12 }}>Usage vs limits for this workspace. Instance platform caps apply as ceilings.</p>
+    <div className="panel" style={{ maxWidth: 820 }}>
+      <p className="ds" style={{ marginBottom: 12 }}>
+        Workspace usage and limits. Set caps at workspace, app, or user scope (most specific wins, capped by parent).
+      </p>
       {usage.map((u) => (
         <div key={u.metric} className="srow">
           <div className="l">
@@ -48,16 +71,62 @@ function QuotasAdmin() {
           </div>
         </div>
       ))}
-      <div className="srow" style={{ marginTop: 16 }}>
-        <div className="l"><b>Set workspace limit</b></div>
-        <Select style={{ width: 220 }} value={metric} onChange={setMetric} options={[
-          { value: 'queries_per_minute', label: 'queries_per_minute' },
-          { value: 'actions_per_minute', label: 'actions_per_minute' },
-          { value: 'upload_count', label: 'upload_count' },
-          { value: 'storage_bytes', label: 'storage_bytes' },
+      {quotas.length > 0 && (
+        <table className="tbl" style={{ marginTop: 16 }}>
+          <thead>
+            <tr>
+              <th>Scope</th>
+              <th>Target</th>
+              <th>Metric</th>
+              <th>Limit</th>
+            </tr>
+          </thead>
+          <tbody>
+            {quotas
+              .filter(
+                (q) =>
+                  (q.scope === 'workspace' && q.scope_id === ws.id) ||
+                  (q.scope === 'app' && apps.some((a) => a.id === q.scope_id)) ||
+                  (q.scope === 'user' && users.some((u) => u.id === q.scope_id)),
+              )
+              .map((q, i) => (
+                <tr key={i}>
+                  <td>{q.scope}</td>
+                  <td className="sub mono">{q.scope_id.slice(0, 8)}…</td>
+                  <td>{q.metric}</td>
+                  <td>{q.limit}</td>
+                </tr>
+              ))}
+          </tbody>
+        </table>
+      )}
+      <div className="srow" style={{ marginTop: 16, flexWrap: 'wrap', gap: 8 }}>
+        <Select style={{ width: 130 }} value={scope} onChange={(v) => { setScope(v); setScopeID(''); }} options={[
+          { value: 'workspace', label: 'Workspace' },
+          { value: 'app', label: 'App' },
+          { value: 'user', label: 'User' },
         ]} />
-        <input className="inp" style={{ width: 120 }} placeholder="Limit" value={limit} onChange={(e) => setLimit(e.target.value)} />
-        <button className="btn p" onClick={save}>Save</button>
+        {scope === 'app' && (
+          <Select
+            style={{ width: 200 }}
+            placeholder="App"
+            value={scopeID || undefined}
+            onChange={setScopeID}
+            options={apps.map((a) => ({ value: a.id, label: a.slug }))}
+          />
+        )}
+        {scope === 'user' && (
+          <Select
+            style={{ width: 220 }}
+            placeholder="User"
+            value={scopeID || undefined}
+            onChange={setScopeID}
+            options={users.map((u) => ({ value: u.id, label: u.email }))}
+          />
+        )}
+        <Select style={{ width: 200 }} value={metric} onChange={setMetric} options={metricOpts} />
+        <input className="inp" style={{ width: 100 }} placeholder="Limit" value={limit} onChange={(e) => setLimit(e.target.value)} />
+        <button type="button" className="btn p" onClick={save}>Save limit</button>
       </div>
     </div>
   );

@@ -239,6 +239,9 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 		return nil, errf(413, "bundle exceeds 10 MB")
 	}
 	if !exists {
+		if err := s.enforceWorkspaceAppsQuota(ctx, in.WorkspaceID); err != nil {
+			return nil, err
+		}
 		appID = newUUID()
 		schema = "app_" + strings.ReplaceAll(appID, "-", "")[:12]
 	}

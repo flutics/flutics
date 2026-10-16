@@ -487,8 +487,9 @@ never dropped). Each row has actor kind (`user`, `external`, `anonymous`,
 status, and a `details` JSON object (column names for mutations, never secret
 values). Examples: sign-in success and failure, logout, permission denials,
 token create/revoke, membership and role changes, app publish/delete, grants,
-SCIM changes, settings updates, uploads, MCP tool calls, `query.run` and
-`action.run`.
+SCIM changes, settings updates, `upload.create` / `upload.delete`, per-tool
+`mcp.tool` calls, `query.run`, and `action.mutation` (table, row id, changed
+column names only — never argument values).
 
 Retention is controlled by `MEADOW_AUDIT_RETENTION_DAYS` (default **365**); a
 daily cluster job prunes older rows.
