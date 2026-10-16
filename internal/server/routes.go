@@ -26,6 +26,7 @@ func (s *Server) buildRoutes() []Route {
 		{"POST", "/api/v1/auth/cli", Public, "", s.cliLogin},
 		{"GET", "/api/v1/auth/providers", Public, "", s.providers},
 		{"GET", "/api/v1/manifest/schema", Public, "", s.manifestSchema},
+		{"GET", "/api/v1/public/shell-config", Public, "", s.publicShellConfig},
 		{"GET", "/api/v1/public/workspaces/{slug}/branding", Public, "", s.publicWorkspaceBranding},
 		{"GET", "/api/v1/public/workspaces/{slug}/branding/{kind}", Public, "", s.publicBrandingAsset},
 		{"GET", "/api/v1/permissions", User, "", s.permissionCatalog},
