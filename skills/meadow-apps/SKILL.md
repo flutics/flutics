@@ -58,9 +58,11 @@ color: "#6366f1"
 toolchain: "2026.10"            # quote it, YAML would read 2026.10 as a number
 owners: [group:it]
 
-access:                         # optional; required before admin enables external/public sharing
+access:                         # optional; required before admin enables external/public sharing (see docs/external-access.md)
   external: true                # allow sharing with invited external users
   public: true                  # allow anonymous /p/<ws>/<app> when admin enables it
+  link_check: link_valid        # optional: query id; must return a row for the capability link
+permissions: []                 # e.g. [microphone] → iframe allow="microphone"
 
 imports:
   - sales-crm.companies         # public table: no approval needed
@@ -78,7 +80,7 @@ uploads:                        # required for runtime file uploads (off by defa
 
 tables:
   reviews:
-    columns:                    # id, created_at, created_by, updated_at are automatic
+    columns:                    # Meadow adds id, created_at, created_by, updated_at; omit them here
       vendor:      { type: text, required: true, max_length: 120 }
       risk:        { type: enum, values: [low, medium, high], default: medium }
       score:       { type: "numeric(5,2)", min: 0, max: 100 }
@@ -90,12 +92,6 @@ tables:
       insert: "reviewer_id = current_user_id()"
       update: "reviewer_id = current_user_id() or has_group('it')"
       delete: "has_group('it')"
-
-access:                         # optional: external and/or public audience (see docs/external-access.md)
-  external: false
-  public: false
-  link_check: link_valid        # optional: query id; must return a row for the capability link
-permissions: []                 # e.g. [microphone] → iframe allow="microphone"
 
 queries:
   - id: list_reviews
@@ -184,9 +180,10 @@ actions:
 - Publishing typechecks every query against the migrated schema.
 - Adding tables, columns and indexes is automatic. Dropping or retyping a column
   is destructive: publish refuses unless you pass `--force` (data is lost).
-- Tables may set `rename_from` (old table name) plus `migrate` / `post_migrate`
-  SQL, and `hooks` (idempotent SQL such as triggers, run on every publish).
-  SQL (`{schema}` placeholder) to rename in place without dropping rows; see
+- Tables may set `rename_from` to the previous table name so publish renames the
+  table in place instead of drop-and-recreate. Pair it with `migrate` /
+  `post_migrate` for one-time data fixes (`{schema}` is the app schema in SQL).
+  `hooks` holds idempotent SQL (e.g. triggers) reapplied on every publish. See
   `examples/roadmap/README.md`. Transaction `update`/`insert` mutations support
   `capture` (bind `returning` columns into later steps) and `concat` arg values.
 - Webhook hosts must be on the server's egress allowlist (`MEADOW_WEBHOOK_ALLOWLIST`).
