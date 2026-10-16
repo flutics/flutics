@@ -171,7 +171,7 @@ All of them are published to **Acme Sales** by the seed.
 | `examples/sales-crm` | Companies and deals. `companies` is a public table; `deals_v1` and `create_deal` are protected exports. |
 | `examples/ops-tickets` | Tickets with priority and assignee; imports `sales-crm.companies`. |
 | `examples/revenue-report` | Bookings by month and region; imports `sales-crm.deals_v1`. |
-| `examples/roadmap` | Meadow's own roadmap as a kanban board (Backlog, Next, In progress, Review, Done), seeded from `plans/`. |
+| `examples/roadmap` | Board-scoped issue tracker (backlog, sprints, kanban, immutable keys), seeded from `plans/`. See `examples/roadmap/README.md` for migration from the old cards schema. |
 | `examples/fx-rates` | Admin-owned dataset (`kind: dataset`) with a public `rates` table. |
 | `examples/transaction-lab` | Purchase orders: `kind: transaction`, sequences (`PO-{0000}`), state machines, group-gated approve. Publish to demo with `scripts/publish_transaction_lab_mcp.go`. |
 

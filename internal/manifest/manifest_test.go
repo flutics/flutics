@@ -199,6 +199,42 @@ func TestPlanDestructive(t *testing.T) {
 	}
 }
 
+func TestPlanRenameTable(t *testing.T) {
+	n := Names{Schema: "app_x", ExportSchema: "exports_app_x", Role: "app_x_rt", WorkspaceID: "00000000-0000-0000-0000-000000000000"}
+	old := mustParse(t, base)
+	next := mustParse(t, strings.Replace(base, "  items:\n", "  widgets:\n    rename_from: items\n    post_migrate:\n      - \"update {schema}.widgets set title = coalesce(title, '')\"\n", 1))
+	Validate(old)
+	Validate(next)
+	p := BuildPlan(old, next, n)
+	var rename, post, dropItems bool
+	for _, s := range p.Steps {
+		if s.Op == "rename_table" {
+			rename = true
+			if len(s.SQL) == 0 || !strings.Contains(s.SQL[0], "rename to") {
+				t.Fatalf("rename step SQL: %v", s.SQL)
+			}
+			if strings.Contains(strings.Join(s.SQL, " "), "drop table") {
+				t.Fatal("rename must not drop table")
+			}
+		}
+		if s.Op == "migrate_data" && s.Target == "widgets" {
+			post = true
+		}
+		if s.Op == "drop_table" && s.Target == "items" {
+			dropItems = true
+		}
+	}
+	if !rename {
+		t.Fatal("expected rename_table step")
+	}
+	if !post {
+		t.Fatal("expected post_migrate migrate_data step")
+	}
+	if dropItems {
+		t.Fatal("renamed table must not be dropped")
+	}
+}
+
 func TestTableVisibilityExport(t *testing.T) {
 	m := mustParse(t, strings.Replace(base, "  items:\n", "  items:\n    visibility: public\n", 1))
 	if r := Validate(m); !r.OK() {
