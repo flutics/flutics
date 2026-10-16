@@ -1,0 +1,117 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    name: Go
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: meadow
+          POSTGRES_PASSWORD: meadow
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U meadow -d postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630cea329d73b121230f83e0a # v4.2.2
+
+      - uses: actions/setup-go@0aaccfd2755727e2d173ca6c9be3e1cb4d1b3a48 # v5.4.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y build-essential
+
+      - name: Build
+        env:
+          CGO_ENABLED: "1"
+        run: go build ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        env:
+          CGO_ENABLED: "1"
+          MEADOW_TEST_DATABASE_URL: postgres://meadow:meadow@localhost:5432/postgres?sslmode=disable
+        run: |
+          set -o pipefail
+          go test -json -count=1 ./... | tee /tmp/test.json
+          if jq -e 'select(.Action=="skip")' /tmp/test.json >/dev/null; then
+            echo "::error::One or more tests were skipped"
+            exit 1
+          fi
+
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+
+  web:
+    name: Web
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630cea329d73b121230f83e0a # v4.2.2
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - run: npm ci
+      - run: npm run build
+      - run: npm audit --audit-level=high
+
+  container:
+    name: Container
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630cea329d73b121230f83e0a # v4.2.2
+
+      - name: Build image
+        run: docker build -t meadow:ci .
+
+      - name: Trivy vulnerability scan
+        uses: aquasecurity/trivy-action@915b19bbeb0d8c8239e0e45013ecfe217e9dbf81 # 0.28.0
+        with:
+          image-ref: meadow:ci
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          severity: CRITICAL,HIGH
+
+      - name: SBOM (CycloneDX)
+        uses: aquasecurity/trivy-action@915b19bbeb0d8c8239e0e45013ecfe217e9dbf81 # 0.28.0
+        with:
+          scan-type: image
+          image-ref: meadow:ci
+          format: cyclonedx
+          output: sbom.cyclonedx.json
+
+      - uses: actions/upload-artifact@26f96dfa697d77e81fd5607a11202079b4e1fe5e # v4.6.0
+        with:
+          name: sbom
+          path: sbom.cyclonedx.json
+          if-no-files-found: error
