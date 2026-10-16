@@ -344,6 +344,9 @@ func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntim
 				if b, ok := binds[name]; ok {
 					return b, true, nil
 				}
+				if ar := argMap[name]; ar != nil && ar.Optional {
+					return "", false, nil
+				}
 				return "", false, errf(400, "unknown bind :%s", name)
 			}
 			return x, true, nil
@@ -390,21 +393,24 @@ func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntim
 		}
 		sort.Strings(keys)
 		params := []any{}
-		phIns := func(col string, v any) (string, error) {
+		phIns := func(col string, v any) (string, bool, error) {
 			s, ok, err := resolve(v)
 			if err != nil {
-				return "", err
+				return "", false, err
 			}
 			if !ok {
-				return "", errf(400, "invalid value for column %s", col)
+				return "", false, nil
 			}
 			params = append(params, s)
-			return fmt.Sprintf("($%d::text)::%s", len(params), colType(col)), nil
+			return fmt.Sprintf("($%d::text)::%s", len(params), colType(col)), true, nil
 		}
 		for _, k := range keys {
-			expr, err := phIns(k, mu.Args[k])
+			expr, include, err := phIns(k, mu.Args[k])
 			if err != nil {
 				return 0, err
+			}
+			if !include {
+				continue
 			}
 			cols = append(cols, manifest.QuoteIdent(k))
 			vals = append(vals, expr)

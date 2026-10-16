@@ -292,10 +292,15 @@ actions:
         table: boards
         where: "id = :board_id"
         set:
-          next_key: { increment: 1 }
+          next_key: { increment: 0 }
         capture:
           key_prefix: key_prefix
           key_num: next_key
+      - kind: update
+        table: boards
+        where: "id = :board_id"
+        set:
+          next_key: { increment: 1 }
       - kind: insert
         table: issues
         args:
