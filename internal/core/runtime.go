@@ -35,6 +35,7 @@ type Result struct {
 	Rows      []map[string]any `json:"rows"`
 	RowCount  int              `json:"row_count"`
 	Truncated bool             `json:"truncated,omitempty"`
+	Reason    string           `json:"reason,omitempty"` // rows | bytes when truncated
 	Ms        float64          `json:"ms"`
 	Status    int              `json:"status,omitempty"`
 	Replayed  bool             `json:"replayed,omitempty"`
@@ -116,7 +117,7 @@ func cachedAt(rt *appRuntime) time.Time {
 	return time.Time{}
 }
 
-func (s *Service) beginSession(ctx context.Context, rt *appRuntime, id *Identity, readOnly bool, timeout string) (pgx.Tx, error) {
+func (s *Service) beginSession(ctx context.Context, rt *appRuntime, id *Identity, readOnly bool, statementTimeout time.Duration) (pgx.Tx, error) {
 	opts := pgx.TxOptions{}
 	if readOnly {
 		opts.AccessMode = pgx.ReadOnly
@@ -131,12 +132,19 @@ func (s *Service) beginSession(ctx context.Context, rt *appRuntime, id *Identity
 		path = append(path, manifest.QuoteIdent(x))
 	}
 	path = append(path, "meadow_rt")
-	if timeout == "" {
-		timeout = "5s"
+	if statementTimeout <= 0 {
+		statementTimeout = s.Cfg.DefaultActionTimeout
 	}
 	if _, err := tx.Exec(ctx, `select set_config('meadow.user_id', $1, true), set_config('meadow.user_email', $2, true),
 		set_config('meadow.groups', $3, true), set_config('search_path', $4, true), set_config('statement_timeout', $5, true)`,
-		id.UserID, id.Email, string(groups), strings.Join(path, ", "), timeout); err != nil {
+		id.UserID, id.Email, string(groups), strings.Join(path, ", "), statementTimeout.String()); err != nil {
+		tx.Rollback(ctx)
+		return nil, err
+	}
+	lock := s.Cfg.LockTimeout.String()
+	idle := s.Cfg.MaxActionTimeout.String()
+	if _, err := tx.Exec(ctx, `select set_config('lock_timeout', $1, true), set_config('idle_in_transaction_session_timeout', $2, true)`,
+		lock, idle); err != nil {
 		tx.Rollback(ctx)
 		return nil, err
 	}
@@ -210,9 +218,9 @@ func (s *Service) RunQuery(ctx context.Context, appID, queryID string, args map[
 	if cq.Query.Connection != "" {
 		return nil, errf(501, "Snowflake execution not available yet")
 	}
-	maxRows, timeoutDur := s.effectiveQueryLimits(cq.Query.Limits)
+	maxRows, maxBytes, timeoutDur := s.effectiveQueryLimits(cq.Query.Limits)
 	timeout := timeoutDur.String()
-	tx, err := s.beginSession(ctx, rt, id, true, timeout)
+	tx, err := s.beginSession(ctx, rt, id, true, timeoutDur)
 	if err != nil {
 		return nil, err
 	}
@@ -224,7 +232,7 @@ func (s *Service) RunQuery(ctx context.Context, appID, queryID string, args map[
 		}
 		return nil, s.importErr(ctx, rt, err)
 	}
-	res, err := collect(rows, maxRows)
+	res, err := collect(rows, maxRows, maxBytes)
 	if err != nil {
 		if pgTimeout(err) {
 			return nil, errf(504, "query exceeded statement timeout (%s)", timeout)
@@ -233,9 +241,11 @@ func (s *Service) RunQuery(ctx context.Context, appID, queryID string, args map[
 	}
 	res.Ms = float64(time.Since(start).Microseconds()) / 1000
 	s.Usage.Add("queries", 1)
-	s.Audit(ctx, rt.WorkspaceID, id.UserID, "", "query.run", rt.Slug+"."+queryID, map[string]any{
-		"rows": res.RowCount, "truncated": res.Truncated, "ms": res.Ms,
-	})
+	auditMeta := map[string]any{"rows": res.RowCount, "truncated": res.Truncated, "ms": res.Ms}
+	if res.Reason != "" {
+		auditMeta["reason"] = res.Reason
+	}
+	s.Audit(ctx, rt.WorkspaceID, id.UserID, "", "query.run", rt.Slug+"."+queryID, auditMeta)
 	return res, nil
 }
 
@@ -244,16 +254,18 @@ func pgTimeout(err error) bool {
 	return errors.As(err, &pe) && pe.Code == "57014"
 }
 
-func collect(rows pgx.Rows, max int) (*Result, error) {
+func collect(rows pgx.Rows, maxRows int, maxBytes int) (*Result, error) {
 	defer rows.Close()
 	fds := rows.FieldDescriptions()
 	res := &Result{Columns: make([]string, len(fds)), Rows: []map[string]any{}}
 	for i, f := range fds {
 		res.Columns[i] = f.Name
 	}
+	var bytesUsed int
 	for rows.Next() {
-		if len(res.Rows) >= max {
+		if len(res.Rows) >= maxRows {
 			res.Truncated = true
+			res.Reason = "rows"
 			break
 		}
 		vals, err := rows.Values()
@@ -263,6 +275,24 @@ func collect(rows pgx.Rows, max int) (*Result, error) {
 		row := make(map[string]any, len(vals))
 		for i, v := range vals {
 			row[res.Columns[i]] = jsonValue(v, fds[i].DataTypeOID)
+		}
+		if maxBytes > 0 {
+			encoded, err := json.Marshal(row)
+			if err != nil {
+				return nil, err
+			}
+			if len(res.Rows) > 0 && bytesUsed+len(encoded) > maxBytes {
+				res.Truncated = true
+				res.Reason = "bytes"
+				break
+			}
+			if len(encoded) > maxBytes {
+				res.Rows = append(res.Rows, row)
+				res.Truncated = true
+				res.Reason = "bytes"
+				break
+			}
+			bytesUsed += len(encoded)
 		}
 		res.Rows = append(res.Rows, row)
 	}
@@ -325,6 +355,10 @@ func mapPgErr(err error) error {
 			return errf(400, "invalid value: %s", pe.Message)
 		case "57014":
 			return errf(504, "statement timed out")
+		case "55P03":
+			return errf(503, "lock timeout exceeded")
+		case "25P03":
+			return errf(504, "idle-in-transaction timeout exceeded")
 		}
 		return errf(400, "%s", pe.Message)
 	}
@@ -618,7 +652,8 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 	default:
 		return nil, errf(400, "unsupported action kind %s", a.Kind)
 	}
-	tx, err := s.beginSession(ctx, rt, id, false, "5s")
+	actionTimeout := s.effectiveActionLimits(a.Limits)
+	tx, err := s.beginSession(ctx, rt, id, false, actionTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -627,7 +662,7 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 	if err != nil {
 		return nil, mapPgErr(err)
 	}
-	res, err := collect(rows, 1000)
+	res, err := collect(rows, 1000, s.Cfg.MaxResultBytes)
 	if err != nil {
 		return nil, mapPgErr(err)
 	}
@@ -638,7 +673,7 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 		if err != nil {
 			return nil, mapPgErr(err)
 		}
-		if res, err = collect(rows, 1000); err != nil {
+		if res, err = collect(rows, 1000, s.Cfg.MaxResultBytes); err != nil {
 			return nil, mapPgErr(err)
 		}
 	}

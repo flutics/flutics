@@ -75,6 +75,12 @@ type Config struct {
 	DefaultMaxRows      int
 	MaxQueryTimeout     time.Duration
 	MaxRows             int
+	MaxResultBytes      int
+
+	// Per-action transaction limits (statement, lock; see README).
+	DefaultActionTimeout time.Duration
+	MaxActionTimeout     time.Duration
+	LockTimeout          time.Duration
 }
 
 // DefaultTelemetryURL is a placeholder for the telemetry collector (cmd/meadow-cloud);
@@ -231,5 +237,10 @@ func Load() Config {
 		DefaultMaxRows:      intEnv("MEADOW_DEFAULT_MAX_ROWS", 1000),
 		MaxQueryTimeout:     durEnv("MEADOW_MAX_QUERY_TIMEOUT", 30*time.Second),
 		MaxRows:             intEnv("MEADOW_MAX_ROWS", 10000),
+		MaxResultBytes:      intEnv("MEADOW_MAX_RESULT_BYTES", 10<<20),
+
+		DefaultActionTimeout: durEnv("MEADOW_DEFAULT_ACTION_TIMEOUT", 5*time.Second),
+		MaxActionTimeout:     durEnv("MEADOW_MAX_ACTION_TIMEOUT", 30*time.Second),
+		LockTimeout:          durEnv("MEADOW_LOCK_TIMEOUT", 2*time.Second),
 	}
 }

@@ -85,8 +85,9 @@ type Arg struct {
 }
 
 type Limits struct {
-	MaxRows int    `json:"max_rows,omitempty" yaml:"max_rows"`
-	Timeout string `json:"timeout,omitempty" yaml:"timeout"`
+	MaxRows  int    `json:"max_rows,omitempty" yaml:"max_rows"`
+	MaxBytes int    `json:"max_bytes,omitempty" yaml:"max_bytes"`
+	Timeout  string `json:"timeout,omitempty" yaml:"timeout"`
 }
 
 type Query struct {
@@ -127,6 +128,7 @@ type Action struct {
 	Upsert      bool            `json:"upsert,omitempty"`
 	Args        []*Arg          `json:"args"`
 	RateLimit   string          `json:"rate_limit,omitempty"`
+	Limits      *Limits         `json:"limits,omitempty" yaml:"limits"`
 	Request     *WebhookRequest `json:"request,omitempty"`
 	Require     string          `json:"require,omitempty" yaml:"require"` // workspace group slug
 	Assertions  []*Assertion    `json:"assertions,omitempty" yaml:"assertions"`
