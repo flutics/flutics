@@ -19,7 +19,7 @@ import { AppDetailDrawer } from './pages/appdetail';
 // tabs or pages keeps the app's state. The bridge hands the iframe a short-lived
 // app token and keeps theme and telemetry in sync over postMessage.
 export function AppView({ app, active, focus }: { app: any; active: boolean; focus?: boolean }) {
-  const { ws, me, theme, brandPrimary, isFavorite, toggleFavorite, openPalette, path } = useShell();
+  const { ws, me, theme, brandPrimary, isFavorite, toggleFavorite, openPalette } = useShell();
   const toast = useToast();
   const loc = useLocation();
   const nav = useNavigate();
