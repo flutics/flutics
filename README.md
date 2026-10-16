@@ -254,7 +254,8 @@ curl -X POST localhost:8080/hooks/git -H "X-Hub-Signature-256: sha256=$sig" -H '
     │ iframe          └── Go server ── pgx ──► Postgres
     ▼                                          ├─ meadow.*            platform tables
  :8081 content origin ─ /apps/{slug}/           ├─ app_{id}           one schema per app
-   strict CSP, import map, /tc/{toolchain}/    ├─ exports_app_{id}   versioned export views
+   strict CSP, import map, /tc/{toolchain}/?v=   ├─ exports_app_{id}   versioned export views
+   (build id in manifest; immutable cache)     │
    app.js bundles                               └─ role app_{id}_rt   per-app runtime role
 ```
 

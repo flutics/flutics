@@ -3,7 +3,8 @@
 // origin shares one React instance through the import map.
 import { build } from 'esbuild';
 import { createRequire } from 'node:module';
-import { mkdirSync, rmSync, writeFileSync, copyFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, copyFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -61,4 +62,13 @@ await build({
   logLevel: 'info',
 });
 copyFileSync(join(root, 'toolchain', 'host.css'), join(out, 'host.css'));
-console.log(`toolchain ${version} → ${out}`);
+
+const hash = createHash('sha256');
+for (const name of readdirSync(out).sort()) {
+  if (name === 'manifest.json') continue;
+  hash.update(name);
+  hash.update(readFileSync(join(out, name)));
+}
+const build_id = hash.digest('hex').slice(0, 16);
+writeFileSync(join(out, 'manifest.json'), JSON.stringify({ build_id, version }, null, 0) + '\n');
+console.log(`toolchain ${version} → ${out} (build ${build_id})`);
