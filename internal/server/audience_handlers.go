@@ -1,0 +1,227 @@
+package server
+
+import (
+	"time"
+
+	"github.com/flutics/meadow/internal/auth"
+	"github.com/flutics/meadow/internal/core"
+	"github.com/flutics/meadow/internal/rbac"
+)
+
+const externalPerm = "external"
+
+func (s *Server) listExternalApps(c *Ctx) error {
+	if !c.External {
+		return &core.Error{Status: 403, Msg: "external users only"}
+	}
+	apps, err := s.Svc.ListExternalApps(c.R.Context(), c.WS.ID, c.P.UserID)
+	if err != nil {
+		return err
+	}
+	return c.OK(apps)
+}
+
+func (s *Server) listExternalUsers(c *Ctx) error {
+	if err := c.Need(rbac.UsersRead); err != nil {
+		return err
+	}
+	us, err := s.Svc.ListExternalUsers(c.R.Context(), c.WS.ID)
+	if err != nil {
+		return err
+	}
+	return c.OK(us)
+}
+
+func (s *Server) inviteExternalUser(c *Ctx) error {
+	if err := c.Need(rbac.UsersCreate); err != nil {
+		return err
+	}
+	var in struct {
+		Email    string   `json:"email"`
+		Name     string   `json:"name"`
+		Password string   `json:"password"`
+		Apps     []string `json:"apps"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return err
+	}
+	appIDs := []string{}
+	for _, slug := range in.Apps {
+		a, err := s.Svc.FindApp(c.R.Context(), slug)
+		if err != nil || a.WorkspaceID != c.WS.ID {
+			return &core.Error{Status: 400, Msg: "unknown app " + slug}
+		}
+		appIDs = append(appIDs, a.ID)
+	}
+	u, tok, err := s.Svc.CreateExternalUser(c.R.Context(), c.WS.OrgID, c.WS.ID, in.Email, in.Name, in.Password, c.P.UserID, appIDs)
+	if err != nil {
+		return err
+	}
+	return c.JSON(201, map[string]any{"user": u, "invite_token": tok})
+}
+
+func (s *Server) getAppAudience(c *Ctx) error {
+	if err := c.Need(rbac.AppsRead); err != nil {
+		return err
+	}
+	a, err := s.appInWS(c)
+	if err != nil {
+		return err
+	}
+	aud, err := s.Svc.GetAppAudience(c.R.Context(), a.ID)
+	if err != nil {
+		return err
+	}
+	return c.OK(aud)
+}
+
+func (s *Server) putAppAudience(c *Ctx) error {
+	if err := c.Need(rbac.AppsUpdate); err != nil {
+		return err
+	}
+	a, err := s.appInWS(c)
+	if err != nil {
+		return err
+	}
+	detail, err := s.Svc.GetApp(c.R.Context(), c.WS.ID, a.Slug)
+	if err != nil {
+		return err
+	}
+	if detail.Manifest == nil {
+		return &core.Error{Status: 500, Msg: "app manifest missing"}
+	}
+	var in core.SetAppAudienceInput
+	if err := c.Bind(&in); err != nil {
+		return err
+	}
+	aud, err := s.Svc.SetAppAudience(c.R.Context(), c.WS.ID, a.ID, c.P.UserID, detail.Manifest, in)
+	if err != nil {
+		return err
+	}
+	return c.OK(aud)
+}
+
+func (s *Server) acceptInvite(c *Ctx) error {
+	var in struct {
+		Token    string `json:"token"`
+		Password string `json:"password"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return err
+	}
+	u, err := s.Svc.AcceptExternalInvite(c.R.Context(), in.Token, in.Password)
+	if err != nil {
+		return err
+	}
+	tok, sess, err := s.Svc.CreateSession(c.R.Context(), u.ID, s.clientIP(c.R), c.R.UserAgent())
+	if err != nil {
+		return err
+	}
+	s.setSessionCookie(c.W, tok, int(time.Until(sess.ExpiresAt).Seconds()))
+	return c.OK(map[string]any{"user": u})
+}
+
+func (s *Server) publicAppToken(c *Ctx) error {
+	ctx := c.R.Context()
+	if !s.Svc.Limiter.Allow(ctx, "pub:tok:"+s.clientIP(c.R), 60, time.Minute) {
+		return &core.Error{Status: 429, Msg: "rate limit exceeded"}
+	}
+	ws, err := s.Svc.GetWorkspace(ctx, c.Param("ws"))
+	if err != nil {
+		return err
+	}
+	a, err := s.Svc.FindApp(ctx, c.Param("slug"))
+	if err != nil || a.WorkspaceID != ws.ID {
+		return &core.Error{Status: 404, Msg: "app not found"}
+	}
+	detail, err := s.Svc.GetApp(ctx, ws.ID, a.Slug)
+	if err != nil {
+		return err
+	}
+	if detail.Manifest == nil {
+		return &core.Error{Status: 500, Msg: "app manifest missing"}
+	}
+	aud, err := s.Svc.GetAppAudience(ctx, a.ID)
+	if err != nil {
+		return err
+	}
+	if err := s.Svc.CheckPublicAppAccess(ctx, detail.Manifest, aud); err != nil {
+		return err
+	}
+	tok, exp, err := auth.SignAppToken(s.Svc.Cfg.Secret, "", a.ID, ws.ID)
+	if err != nil {
+		return err
+	}
+	return c.OK(map[string]any{
+		"token": tok, "expires_at": exp, "app_id": a.ID, "version": detail.Version, "toolchain": detail.Toolchain,
+		"api_url": s.Svc.Cfg.PublicURL + "/api/v1/rt/apps/" + a.ID,
+	})
+}
+
+func (s *Server) publicQuery(c *Ctx) error  { return s.publicCall(c, false) }
+func (s *Server) publicAction(c *Ctx) error { return s.publicCall(c, true) }
+
+func (s *Server) publicCall(c *Ctx, action bool) error {
+	ctx := c.R.Context()
+	if !s.Svc.Limiter.Allow(ctx, "pub:rt:"+s.clientIP(c.R), 120, time.Minute) {
+		return &core.Error{Status: 429, Msg: "rate limit exceeded"}
+	}
+	ws, err := s.Svc.GetWorkspace(ctx, c.Param("ws"))
+	if err != nil {
+		return err
+	}
+	a, err := s.Svc.FindApp(ctx, c.Param("slug"))
+	if err != nil || a.WorkspaceID != ws.ID {
+		return &core.Error{Status: 404, Msg: "app not found"}
+	}
+	args, err := c.args()
+	if err != nil {
+		return err
+	}
+	id := core.AnonymousIdentity()
+	var res *core.Result
+	if action {
+		res, err = s.Svc.RunAction(ctx, a.ID, c.Param("id"), args, id, nil)
+	} else {
+		res, err = s.Svc.RunQuery(ctx, a.ID, c.Param("id"), args, id)
+	}
+	if err != nil {
+		return err
+	}
+	return c.OK(res)
+}
+
+func (s *Server) runtimeIdentity(c *Ctx, wsID string) (*core.Identity, error) {
+	if c.P.UserID == "" {
+		return core.AnonymousIdentity(), nil
+	}
+	u, err := s.Svc.GetUser(c.R.Context(), c.P.UserID)
+	if err != nil {
+		return nil, err
+	}
+	if u.Kind == "" {
+		u.Kind = "internal"
+	}
+	return s.Svc.LoadIdentityForUser(c.R.Context(), u, wsID)
+}
+
+func (s *Server) ensureAppRuntimeAccess(c *Ctx, a *core.AppRef, action bool) error {
+	if c.External {
+		return nil // RunQuery/RunAction enforce manifest + audience
+	}
+	u, err := s.Svc.GetUser(c.R.Context(), c.P.UserID)
+	if err != nil {
+		return err
+	}
+	if u.Kind == "external" {
+		return nil
+	}
+	need := rbac.AppsRead
+	if action {
+		need = rbac.AppsExecute
+	}
+	if !c.Perms.Has(need) {
+		return &core.Error{Status: 403, Msg: "missing permission " + need}
+	}
+	return nil
+}

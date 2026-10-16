@@ -29,6 +29,7 @@ type rawManifest struct {
 	Actions     []rawAction
 	Exports     []rawExport `yaml:"exports"`
 	Imports     []string    `yaml:"imports"`
+	Access      Access      `yaml:"access"`
 }
 
 type rawExport struct {
@@ -49,7 +50,9 @@ type rawTable struct {
 	ShareWith  []string   `yaml:"share_with"`
 	Columns    yaml.Node  `yaml:"columns"`
 	Indexes    [][]string `yaml:"indexes"`
-	RLS        RLS        `yaml:"rls"`
+	RLS            RLS  `yaml:"rls"`
+	AllowExternal  bool `yaml:"allow_external"`
+	AllowAnonymous bool `yaml:"allow_anonymous"`
 }
 
 type rawQuery struct {
@@ -62,8 +65,10 @@ type rawQuery struct {
 	Database    string    `yaml:"database"`
 	Schema      string    `yaml:"schema"`
 	Args        yaml.Node `yaml:"args"`
-	RateLimit   string    `yaml:"rate_limit"`
-	Limits      *Limits   `yaml:"limits"`
+	RateLimit      string `yaml:"rate_limit"`
+	Limits         *Limits `yaml:"limits"`
+	AllowExternal  bool   `yaml:"allow_external"`
+	AllowAnonymous bool   `yaml:"allow_anonymous"`
 }
 
 type rawAction struct {
@@ -75,8 +80,10 @@ type rawAction struct {
 	Key         []string        `yaml:"key"`
 	Upsert      bool            `yaml:"upsert"`
 	Args        yaml.Node       `yaml:"args"`
-	RateLimit   string          `yaml:"rate_limit"`
-	Limits      *ActionLimits   `yaml:"limits"`
+	RateLimit      string        `yaml:"rate_limit"`
+	Limits         *ActionLimits `yaml:"limits"`
+	AllowExternal  bool          `yaml:"allow_external"`
+	AllowAnonymous bool          `yaml:"allow_anonymous"`
 	Request     *WebhookRequest `yaml:"request"`
 	Require     string          `yaml:"require"`
 	Assertions  []*Assertion    `yaml:"assertions"`
@@ -166,7 +173,7 @@ func Parse(src []byte) (*Manifest, error) {
 	m := &Manifest{
 		Manifest: raw.Manifest, Kind: raw.Kind, Name: raw.Name, Slug: raw.Slug, Description: strings.TrimSpace(raw.Description),
 		Workspace: raw.Workspace, Category: raw.Category, Color: raw.Color, Version: raw.Version, Toolchain: raw.Toolchain,
-		Owners: raw.Owners, Connections: []*Connection{}, Imports: raw.Imports,
+		Owners: raw.Owners, Connections: []*Connection{}, Imports: raw.Imports, Access: raw.Access,
 		Sequences: raw.Sequences, Tables: []*Table{}, Queries: []*Query{}, Actions: []*Action{},
 	}
 	if m.Kind == "" {
@@ -182,7 +189,8 @@ func Parse(src []byte) (*Manifest, error) {
 		if err := v.Decode(&rt); err != nil {
 			return &ParseError{fmt.Sprintf("tables.%s: %v", name, err)}
 		}
-		t := &Table{Name: name, RenameFrom: rt.RenameFrom, Migrate: rt.Migrate, PostMigrate: rt.PostMigrate, Visibility: rt.Visibility, ShareWith: rt.ShareWith, Indexes: rt.Indexes, RLS: rt.RLS, Columns: []*Column{}}
+		t := &Table{Name: name, RenameFrom: rt.RenameFrom, Migrate: rt.Migrate, PostMigrate: rt.PostMigrate, Visibility: rt.Visibility, ShareWith: rt.ShareWith, Indexes: rt.Indexes, RLS: rt.RLS,
+			AllowExternal: rt.AllowExternal, AllowAnonymous: rt.AllowAnonymous, Columns: []*Column{}}
 		if err := eachMapping(&rt.Columns, "tables."+name+".columns", nil, func(cn string, cv *yaml.Node) error {
 			c, err := decodeColumn(cn, cv, "tables."+name+".columns")
 			if err != nil {
@@ -211,7 +219,7 @@ func Parse(src []byte) (*Manifest, error) {
 		}
 		m.Queries = append(m.Queries, &Query{ID: rq.ID, Description: rq.Description, SQL: strings.TrimSpace(rq.SQL), Connection: rq.Connection,
 			Role: rq.Role, Warehouse: rq.Warehouse, Database: rq.Database, Schema: rq.Schema,
-			Args: args, RateLimit: rq.RateLimit, Limits: rq.Limits})
+			Args: args, RateLimit: rq.RateLimit, Limits: rq.Limits, AllowExternal: rq.AllowExternal, AllowAnonymous: rq.AllowAnonymous})
 	}
 	for i, ra := range raw.Actions {
 		args, err := decodeArgs(&ra.Args, fmt.Sprintf("actions[%d].args", i))
@@ -220,6 +228,7 @@ func Parse(src []byte) (*Manifest, error) {
 		}
 		m.Actions = append(m.Actions, &Action{ID: ra.ID, Description: ra.Description, Kind: ra.Kind, Connection: ra.Connection, Table: ra.Table, Key: ra.Key,
 			Upsert: ra.Upsert, Args: args, RateLimit: ra.RateLimit, Limits: ra.Limits, Request: ra.Request, Require: ra.Require,
+			AllowExternal: ra.AllowExternal, AllowAnonymous: ra.AllowAnonymous,
 			Assertions: ra.Assertions, Mutations: ra.Mutations, Audit: ra.Audit, AfterCommit: ra.AfterCommit})
 	}
 	m.Exports = []*Export{}

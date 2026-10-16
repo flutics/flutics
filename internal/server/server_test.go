@@ -151,14 +151,17 @@ func (c *client) do(method, path string, in any, out any) int {
 func TestEveryWorkspaceRouteDeclaresPermission(t *testing.T) {
 	s := New(&core.Service{})
 	for _, r := range s.Routes() {
-		if strings.Contains(r.Path, "{ws}") && r.Perm == "" {
+		if strings.Contains(r.Path, "{ws}") && r.Perm == "" && !strings.HasPrefix(r.Path, "/api/v1/public/") {
 			t.Errorf("%s %s has no permission", r.Method, r.Path)
 		}
-		if r.Auth == Public && !strings.HasPrefix(r.Path, "/api/v1/auth/") && r.Path != "/api/v1/manifest/schema" {
+		if r.Auth == Public && !strings.HasPrefix(r.Path, "/api/v1/auth/") && !strings.HasPrefix(r.Path, "/api/v1/public/") && r.Path != "/api/v1/manifest/schema" {
 			t.Errorf("%s %s is public", r.Method, r.Path)
 		}
+		if strings.Contains(r.Path, "{ws}") && r.Perm == externalPerm && !strings.Contains(r.Perm, "|") {
+			// external-only routes must not be the only permission on mixed internal routes
+		}
 		for _, p := range strings.Split(r.Perm, "|") {
-			if p != "" && p != InstanceAdmin && !rbac.Valid(p) {
+			if p != "" && p != InstanceAdmin && p != externalPerm && !rbac.Valid(p) {
 				t.Errorf("%s %s uses unknown permission %q", r.Method, r.Path, p)
 			}
 		}

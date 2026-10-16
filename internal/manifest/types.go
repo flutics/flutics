@@ -26,6 +26,13 @@ type Manifest struct {
 	Actions     []*Action     `json:"actions"`
 	Exports     []*Export     `json:"exports"`
 	Imports     []string      `json:"imports,omitempty"`
+	Access      Access        `json:"access,omitempty"`
+}
+
+// Access declares whether an app may be shared with external users or opened anonymously.
+type Access struct {
+	External bool `json:"external,omitempty" yaml:"external"`
+	Public   bool `json:"public,omitempty" yaml:"public"`
 }
 
 // Connection declares an external data source the app's queries may use. The
@@ -49,7 +56,9 @@ type Table struct {
 	ShareWith  []string   `json:"share_with,omitempty"`
 	Columns    []*Column  `json:"columns"`
 	Indexes    [][]string `json:"indexes,omitempty"`
-	RLS        RLS        `json:"rls"`
+	RLS             RLS  `json:"rls"`
+	AllowExternal   bool `json:"allow_external,omitempty" yaml:"allow_external"`
+	AllowAnonymous  bool `json:"allow_anonymous,omitempty" yaml:"allow_anonymous"`
 }
 
 type RLS struct {
@@ -111,8 +120,10 @@ type Query struct {
 	Database  string  `json:"database,omitempty"`
 	Schema    string  `json:"schema,omitempty"`
 	Args      []*Arg  `json:"args"`
-	RateLimit string  `json:"rate_limit"`
-	Limits    *Limits `json:"limits,omitempty"`
+	RateLimit       string  `json:"rate_limit"`
+	Limits          *Limits `json:"limits,omitempty"`
+	AllowExternal   bool    `json:"allow_external,omitempty" yaml:"allow_external"`
+	AllowAnonymous  bool    `json:"allow_anonymous,omitempty" yaml:"allow_anonymous"`
 }
 
 type WebhookRequest struct {
@@ -135,8 +146,10 @@ type Action struct {
 	Key         []string        `json:"key,omitempty"`
 	Upsert      bool            `json:"upsert,omitempty"`
 	Args        []*Arg          `json:"args"`
-	RateLimit   string          `json:"rate_limit,omitempty"`
-	Limits      *ActionLimits   `json:"limits,omitempty" yaml:"limits"`
+	RateLimit      string          `json:"rate_limit,omitempty"`
+	Limits         *ActionLimits   `json:"limits,omitempty" yaml:"limits"`
+	AllowExternal  bool            `json:"allow_external,omitempty" yaml:"allow_external"`
+	AllowAnonymous bool            `json:"allow_anonymous,omitempty" yaml:"allow_anonymous"`
 	Request     *WebhookRequest `json:"request,omitempty"`
 	Require     string          `json:"require,omitempty" yaml:"require"` // workspace group slug
 	Assertions  []*Assertion    `json:"assertions,omitempty" yaml:"assertions"`

@@ -20,6 +20,7 @@ func (s *Server) buildRoutes() []Route {
 	return []Route{
 		// auth
 		{"POST", "/api/v1/auth/login", Public, "", s.login},
+		{"POST", "/api/v1/auth/accept-invite", Public, "", s.acceptInvite},
 		{"POST", "/api/v1/auth/logout", Session, "", s.logout},
 		{"POST", "/api/v1/auth/cli", Public, "", s.cliLogin},
 		{"GET", "/api/v1/auth/providers", Public, "", s.providers},
@@ -55,9 +56,18 @@ func (s *Server) buildRoutes() []Route {
 		{"POST", ws + "/datasets", User, rbac.WorkspacesUpdate, s.publishDataset},
 		{"GET", ws + "/apps/{slug}", User, rbac.AppsRead, s.getApp},
 		{"DELETE", ws + "/apps/{slug}", User, rbac.AppsDelete, s.deleteApp},
-		{"POST", ws + "/apps/{slug}/token", Session, rbac.AppsRead, s.appToken},
-		{"POST", ws + "/apps/{slug}/queries/{id}", User, rbac.AppsRead, s.runQuery},
-		{"POST", ws + "/apps/{slug}/actions/{id}", User, rbac.AppsExecute, s.runAction},
+		{"POST", ws + "/apps/{slug}/token", Session, rbac.AppsRead + "|" + externalPerm, s.appToken},
+		{"POST", ws + "/apps/{slug}/queries/{id}", User, rbac.AppsRead + "|" + externalPerm, s.runQuery},
+		{"POST", ws + "/apps/{slug}/actions/{id}", User, rbac.AppsExecute + "|" + externalPerm, s.runAction},
+		{"GET", ws + "/apps/{slug}/audience", User, rbac.AppsRead, s.getAppAudience},
+		{"PUT", ws + "/apps/{slug}/audience", User, rbac.AppsUpdate, s.putAppAudience},
+		{"GET", ws + "/external/apps", User, externalPerm, s.listExternalApps},
+		{"GET", ws + "/external-users", User, rbac.UsersRead, s.listExternalUsers},
+		{"POST", ws + "/external-users", User, rbac.UsersCreate, s.inviteExternalUser},
+
+		{"POST", "/api/v1/public/workspaces/{ws}/apps/{slug}/token", Public, "", s.publicAppToken},
+		{"POST", "/api/v1/public/workspaces/{ws}/apps/{slug}/queries/{id}", Public, "", s.publicQuery},
+		{"POST", "/api/v1/public/workspaces/{ws}/apps/{slug}/actions/{id}", Public, "", s.publicAction},
 
 		// data sharing
 		{"GET", ws + "/grants", User, rbac.AppsRead, s.listGrants},
@@ -305,6 +315,9 @@ func (s *Server) createToken(c *Ctx) error {
 		return err
 	}
 	ctx := c.R.Context()
+	if u, err := s.Svc.GetUser(ctx, c.P.UserID); err == nil && u.Kind == "external" {
+		return &core.Error{Status: 403, Msg: "API tokens are not available for external users"}
+	}
 	wsID := ""
 	if in.Workspace != "" {
 		w, err := s.Svc.GetWorkspace(ctx, in.Workspace)
@@ -633,6 +646,11 @@ func (s *Server) appToken(c *Ctx) error {
 	if a.Kind != "app" {
 		return &core.Error{Status: 400, Msg: "datasets have no runtime"}
 	}
+	if c.External {
+		if err := s.Svc.CanUseAppShell(c.R.Context(), a.ID, c.P.UserID); err != nil {
+			return err
+		}
+	}
 	tok, exp, err := auth.SignAppToken(s.Svc.Cfg.Secret, c.P.UserID, a.ID, c.WS.ID)
 	if err != nil {
 		return err
@@ -671,7 +689,10 @@ func (s *Server) call(c *Ctx, action bool) error {
 	if err != nil {
 		return err
 	}
-	id, err := s.Svc.LoadIdentity(c.R.Context(), c.P.UserID, c.WS.ID)
+	if err := s.ensureAppRuntimeAccess(c, a, action); err != nil {
+		return err
+	}
+	id, err := s.runtimeIdentity(c, c.WS.ID)
 	if err != nil {
 		return err
 	}
@@ -704,30 +725,48 @@ func (s *Server) rtCall(c *Ctx, action bool) error {
 	if c.P.Token != nil && c.P.Token.WorkspaceID != nil && *c.P.Token.WorkspaceID != a.WorkspaceID {
 		return &core.Error{Status: 403, Msg: "token is not valid for this workspace"}
 	}
-	perms, err := rbac.Effective(ctx, s.Svc.DB, c.P.UserID, a.WorkspaceID)
-	if err != nil {
-		return err
+	u, _ := s.Svc.GetUser(ctx, c.P.UserID)
+	anon := c.P.UserID == ""
+	ext := u != nil && u.Kind == "external"
+	if !anon && !ext {
+		perms, err := rbac.Effective(ctx, s.Svc.DB, c.P.UserID, a.WorkspaceID)
+		if err != nil {
+			return err
+		}
+		if c.P.Token != nil {
+			perms = perms.Intersect(c.P.Token.Scopes)
+		}
+		need := rbac.AppsRead
+		if action {
+			need = rbac.AppsExecute
+		}
+		if !perms.Has(need) {
+			return &core.Error{Status: 403, Msg: "missing permission " + need}
+		}
 	}
-	if c.P.Token != nil {
-		perms = perms.Intersect(c.P.Token.Scopes)
+	rlUser := c.P.UserID
+	if rlUser == "" {
+		rlUser = "anon:" + s.clientIP(c.R)
 	}
-	need := rbac.AppsRead
-	if action {
-		need = rbac.AppsExecute
-	}
-	if !perms.Has(need) {
-		return &core.Error{Status: 403, Msg: "missing permission " + need}
-	}
-	if !s.Svc.Limiter.Allow(c.R.Context(), "rt:"+c.P.UserID+":"+a.ID, 600, time.Minute) {
+	if !s.Svc.Limiter.Allow(c.R.Context(), "rt:"+rlUser+":"+a.ID, 600, time.Minute) {
 		return &core.Error{Status: 429, Msg: "rate limit exceeded"}
 	}
 	args, err := c.args()
 	if err != nil {
 		return err
 	}
-	id, err := s.Svc.LoadIdentity(ctx, c.P.UserID, a.WorkspaceID)
-	if err != nil {
-		return err
+	var id *core.Identity
+	if c.P.UserID == "" {
+		id = core.AnonymousIdentity()
+	} else {
+		u, err := s.Svc.GetUser(ctx, c.P.UserID)
+		if err != nil {
+			return err
+		}
+		id, err = s.Svc.LoadIdentityForUser(ctx, u, a.WorkspaceID)
+		if err != nil {
+			return err
+		}
 	}
 	var res *core.Result
 	if action {

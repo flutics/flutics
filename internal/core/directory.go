@@ -15,6 +15,7 @@ type User struct {
 	OrgID        string     `json:"-"`
 	Email        string     `json:"email"`
 	Name         string     `json:"name"`
+	Kind         string     `json:"kind"`
 	Status       string     `json:"status"`
 	Source       string     `json:"source"`
 	ExternalID   *string    `json:"external_id,omitempty"`
@@ -31,15 +32,16 @@ type Ref struct {
 }
 
 type Workspace struct {
-	ID      string   `json:"id"`
-	OrgID   string   `json:"-"`
-	OrgName string   `json:"org"`
-	Slug    string   `json:"slug"`
-	Name    string   `json:"name"`
-	Members int      `json:"members"`
-	Groups  int      `json:"groups"`
-	Apps    int      `json:"apps"`
-	Perms   []string `json:"permissions"`
+	ID       string   `json:"id"`
+	OrgID    string   `json:"-"`
+	OrgName  string   `json:"org"`
+	Slug     string   `json:"slug"`
+	Name     string   `json:"name"`
+	Members  int      `json:"members"`
+	Groups   int      `json:"groups"`
+	Apps     int      `json:"apps"`
+	Perms    []string `json:"permissions"`
+	External bool     `json:"external,omitempty"`
 }
 
 type Group struct {
@@ -70,14 +72,15 @@ type Identity struct {
 	UserID string
 	Email  string
 	Name   string
+	Kind   string // internal | external | anonymous
 	Groups []string // lowercase group names and slugs in the workspace
 }
 
-const userCols = `id, org_id, email, name, status, source, external_id, created_at, last_active_at, password_hash`
+const userCols = `id, org_id, email, name, kind, status, source, external_id, created_at, last_active_at, password_hash`
 
 func scanUser(row pgx.Row) (*User, error) {
 	u := &User{}
-	err := row.Scan(&u.ID, &u.OrgID, &u.Email, &u.Name, &u.Status, &u.Source, &u.ExternalID, &u.CreatedAt, &u.LastActiveAt, &u.PasswordHash)
+	err := row.Scan(&u.ID, &u.OrgID, &u.Email, &u.Name, &u.Kind, &u.Status, &u.Source, &u.ExternalID, &u.CreatedAt, &u.LastActiveAt, &u.PasswordHash)
 	if noRows(err) {
 		return nil, ErrNotFound
 	}
@@ -257,9 +260,19 @@ func (s *Service) GetWorkspace(ctx context.Context, slugOrID string) (*Workspace
 
 func uuidLike(s string) bool { return len(s) == 36 && strings.Count(s, "-") == 4 }
 
-// ListUserWorkspaces returns workspaces the user is a member of, with effective permissions.
+// ListUserWorkspaces returns workspaces the user belongs to (internal or external), with permissions.
 func (s *Service) ListUserWorkspaces(ctx context.Context, userID string) ([]*Workspace, error) {
-	rows, err := s.DB.Query(ctx, wsSelect+` where w.id in (select workspace_id from meadow.workspace_members where user_id = $1) order by w.name`, userID)
+	u, err := s.GetUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	var q string
+	if u.Kind == "external" {
+		q = wsSelect + ` where w.id in (select workspace_id from meadow.workspace_external_members where user_id = $1) order by w.name`
+	} else {
+		q = wsSelect + ` where w.id in (select workspace_id from meadow.workspace_members where user_id = $1) order by w.name`
+	}
+	rows, err := s.DB.Query(ctx, q, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -270,10 +283,17 @@ func (s *Service) ListUserWorkspaces(ctx context.Context, userID string) ([]*Wor
 			rows.Close()
 			return nil, err
 		}
+		if u.Kind == "external" {
+			w.External = true
+		}
 		out = append(out, w)
 	}
 	rows.Close()
 	for _, w := range out {
+		if w.External {
+			w.Perms = []string{}
+			continue
+		}
 		p, err := rbac.Effective(ctx, s.DB, userID, w.ID)
 		if err != nil {
 			return nil, err
@@ -489,6 +509,12 @@ func (s *Service) DeleteRole(ctx context.Context, wsID, roleID string) error {
 
 // SetSubjectRoles replaces the roles bound to a user or group in a workspace.
 func (s *Service) SetSubjectRoles(ctx context.Context, wsID, subjectType, subjectID string, roleIDs []string) error {
+	if subjectType == "user" {
+		u, err := s.GetUser(ctx, subjectID)
+		if err == nil && u.Kind == "external" {
+			return errf(400, "external users cannot have workspace roles")
+		}
+	}
 	for _, r := range roleIDs {
 		if _, err := s.roleInWorkspace(ctx, wsID, r); err != nil {
 			return errf(400, "unknown role %s", r)
@@ -659,18 +685,7 @@ func (s *Service) LoadIdentity(ctx context.Context, userID, wsID string) (*Ident
 	if err != nil {
 		return nil, err
 	}
-	id := &Identity{UserID: u.ID, Email: u.Email, Name: u.Name, Groups: []string{}}
-	rows, err := s.DB.Query(ctx, `select g.name, g.slug from meadow.group_members gm join meadow.groups g on g.id = gm.group_id where gm.user_id = $1 and g.workspace_id = $2`, userID, wsID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var n, sl string
-		rows.Scan(&n, &sl)
-		id.Groups = append(id.Groups, strings.ToLower(n), sl)
-	}
-	return id, nil
+	return s.LoadIdentityForUser(ctx, u, wsID)
 }
 
 // DefaultOrgID returns the deployment's organization.
