@@ -20,6 +20,7 @@ name: Link Lab
 slug: link-lab
 access:
   public: true
+  link_check: mine
 permissions: [microphone]
 tables:
   secrets:
@@ -109,7 +110,8 @@ func (c *client) upload(t *testing.T, appID, action, field string, contentType s
 	part, _ := w.CreatePart(h)
 	part.Write(body)
 	w.Close()
-	req, _ := http.NewRequest("POST", c.e.srv.URL+"/api/v1/rt/apps/"+appID+"/uploads", &buf)
+	u := c.e.srv.URL + "/api/v1/rt/apps/" + appID + "/uploads?action=" + action + "&field=" + field
+	req, _ := http.NewRequest("POST", u, &buf)
 	req.Header.Set("Authorization", "Bearer "+c.bearer)
 	req.Header.Set("Content-Type", w.FormDataContentType())
 	res, _ := http.DefaultClient.Do(req)
@@ -169,5 +171,15 @@ func TestCapabilityLinkAndUploads(t *testing.T) {
 	}
 	if st := rtA.upload(t, appID, "upload_clip", "clip_id", "audio/webm", []byte{1, 2, 3}); st != 200 {
 		t.Fatalf("ok upload: %d", st)
+	}
+	anonNoLink, _, err := auth.SignAppTokenWithLink(e.svc.Cfg.Secret, "", appID, e.wsA.ID, "")
+	must(t, err)
+	nc := e.anon()
+	nc.bearer = anonNoLink
+	if st := nc.upload(t, appID, "upload_clip", "clip_id", "audio/webm", []byte{1, 2, 3}); st != 403 {
+		t.Fatalf("anonymous upload without link token: want 403, got %d", st)
+	}
+	if st := e.anon().do("POST", "/api/v1/public/workspaces/ws-a/apps/link-lab/token", map[string]any{"link_token": "not-a-real-token"}, nil); st != 403 {
+		t.Fatalf("bad link token on public mint: want 403, got %d", st)
 	}
 }

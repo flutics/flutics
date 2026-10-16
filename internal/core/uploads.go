@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
@@ -16,6 +17,9 @@ import (
 )
 
 const defaultUploadMax = 8 << 20 // 8 MiB ceiling when manifest omits max_bytes
+
+// DefaultUploadMax is the upload size ceiling when a manifest omits max_bytes.
+func DefaultUploadMax() int { return defaultUploadMax }
 
 // StageUpload stores a blob for a declared file argument on an allow_anonymous action.
 func (s *Service) StageUpload(ctx context.Context, appID string, field string, contentType string, body io.Reader, maxBytes int, allowedMIME []string, id *Identity) (string, error) {
@@ -158,7 +162,15 @@ func verifyFileToken(secret, uploadID string, expUnix int64, sig string) bool {
 		return false
 	}
 	want := signFileToken(secret, uploadID, time.Unix(expUnix, 0))
-	return sig == want
+	got, err := base64.RawURLEncoding.DecodeString(sig)
+	if err != nil {
+		return false
+	}
+	wantB, err := base64.RawURLEncoding.DecodeString(want)
+	if err != nil {
+		return false
+	}
+	return len(got) == len(wantB) && subtle.ConstantTimeCompare(got, wantB) == 1
 }
 
 func (s *Service) assertFileAccess(ctx context.Context, appID, uploadID string, id *Identity) error {
