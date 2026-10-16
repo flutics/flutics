@@ -199,6 +199,30 @@ func TestPlanDestructive(t *testing.T) {
 	}
 }
 
+func TestPlanRoadmapRenameCardsDropsChecksBeforeRemap(t *testing.T) {
+	n := Names{Schema: "app_x", ExportSchema: "exports_app_x", Role: "app_x_rt", WorkspaceID: "00000000-0000-0000-0000-000000000001"}
+	oldBytes, _ := os.ReadFile("testdata/roadmap-v1.1.0.yaml")
+	nextBytes, _ := os.ReadFile("../../examples/roadmap/meadow.yaml")
+	old, _ := Parse(oldBytes)
+	next, _ := Parse(nextBytes)
+	p := BuildPlan(old, next, n)
+	for _, s := range p.Steps {
+		if s.Op != "rename_table" || s.Target != "cards -> issues" {
+			continue
+		}
+		sawUpdate := false
+		for _, sql := range s.SQL {
+			low := strings.ToLower(sql)
+			if strings.Contains(low, "drop constraint") && strings.Contains(low, "cards_status_chk") && sawUpdate {
+				t.Fatal("status check must be dropped before value-mapping updates")
+			}
+			if strings.HasPrefix(strings.TrimSpace(low), "update ") {
+				sawUpdate = true
+			}
+		}
+	}
+}
+
 func TestPlanRoadmapV110ToV220(t *testing.T) {
 	n := Names{Schema: "app_roadmap", ExportSchema: "exports_app_roadmap", Role: "app_roadmap_rt", WorkspaceID: "00000000-0000-0000-0000-000000000001"}
 	oldBytes, err := os.ReadFile("testdata/roadmap-v1.1.0.yaml")
