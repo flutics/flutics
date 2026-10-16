@@ -1,0 +1,326 @@
+manifest: 1
+name: Homework (Teacher)
+slug: homework-teacher
+version: 0.1.0
+description: Create assignments, share student links, and grade submissions.
+category: Education
+color: "#6366f1"
+toolchain: "2026.10"
+owners: [group:sales-ops]
+
+tables:
+  assignments:
+    columns:
+      title:           { type: text, required: true, max_length: 200 }
+      instructions_md: { type: text, max_length: 20000 }
+      teacher_name:    { type: text, required: true, max_length: 80 }
+      due_at:          { type: timestamp, required: true }
+      grades_released: { type: boolean, default: false }
+      owner_id:        { type: user, default: $user_id }
+    rls:
+      select: "current_user_kind() = 'internal'"
+      insert: "current_user_kind() = 'internal'"
+      update: "current_user_kind() = 'internal'"
+      delete: "current_user_kind() = 'internal'"
+
+  questions:
+    columns:
+      assignment_id:     { type: ref, table: assignments, on_delete: cascade, required: true }
+      position:          { type: int, required: true, min: 0 }
+      kind:              { type: enum, values: [text, audio], required: true }
+      prompt_md:         { type: text, max_length: 8000 }
+      prompt_audio_id:   { type: file }
+      text_mode:         { type: enum, values: [short, long], default: short }
+      audio_limit_sec:   { type: int, default: 30, min: 5, max: 300 }
+      max_attempts:      { type: int, default: 3, min: 1, max: 10 }
+    indexes: [[assignment_id, position]]
+    rls:
+      select: "current_user_kind() = 'internal' or assignment_id in (select assignment_id from student_links where token_hash = encode(meadow_rt.link_token_hash(), 'hex') and revoked_at is null and (expires_at is null or expires_at > now()))"
+      insert: "current_user_kind() = 'internal'"
+      update: "current_user_kind() = 'internal'"
+      delete: "current_user_kind() = 'internal'"
+
+  student_links:
+    columns:
+      assignment_id: { type: ref, table: assignments, on_delete: cascade, required: true }
+      student_name:  { type: text, required: true, max_length: 120 }
+      email:         { type: text, max_length: 200 }
+      token_hash:    { type: text, required: true, max_length: 64 }
+      revoked_at:    { type: timestamp }
+      expires_at:    { type: timestamp }
+    indexes: [[assignment_id], [token_hash]]
+    rls:
+      select: "current_user_kind() = 'internal' or token_hash = encode(meadow_rt.link_token_hash(), 'hex')"
+      insert: "current_user_kind() = 'internal'"
+      update: "current_user_kind() = 'internal'"
+      delete: "current_user_kind() = 'internal'"
+
+  submissions:
+    allow_anonymous: true
+    columns:
+      link_id:       { type: ref, table: student_links, on_delete: cascade, required: true, unique: true }
+      assignment_id: { type: ref, table: assignments, on_delete: cascade, required: true }
+      status:        { type: enum, values: [not_started, in_progress, submitted, graded], default: not_started }
+      submitted_at:  { type: timestamp }
+      total_score:   { type: int, min: 0, max: 1000 }
+    rls:
+      select: "current_user_kind() = 'internal' or link_id in (select id from student_links where token_hash = encode(meadow_rt.link_token_hash(), 'hex') and revoked_at is null)"
+      insert: "current_user_kind() = 'internal' or (current_user_kind() = 'anonymous' and link_id in (select id from student_links where token_hash = encode(meadow_rt.link_token_hash(), 'hex') and revoked_at is null))"
+      update: "current_user_kind() = 'internal' or (current_user_kind() = 'anonymous' and link_id in (select id from student_links where token_hash = encode(meadow_rt.link_token_hash(), 'hex') and revoked_at is null) and status <> 'submitted')"
+      delete: "current_user_kind() = 'internal'"
+
+  answers:
+    allow_anonymous: true
+    columns:
+      submission_id: { type: ref, table: submissions, on_delete: cascade, required: true }
+      question_id:   { type: ref, table: questions, on_delete: cascade, required: true }
+      text_value:    { type: text, max_length: 8000 }
+      audio_file_id: { type: file }
+      score:         { type: int, min: 0, max: 100 }
+      feedback:      { type: text, max_length: 2000 }
+      attempt_count: { type: int, default: 0, min: 0 }
+    indexes: [[submission_id, question_id]]
+    rls:
+      select: "current_user_kind() = 'internal' or submission_id in (select s.id from submissions s join student_links l on l.id = s.link_id where l.token_hash = encode(meadow_rt.link_token_hash(), 'hex') and l.revoked_at is null)"
+      insert: "current_user_kind() = 'internal' or (current_user_kind() = 'anonymous' and submission_id in (select s.id from submissions s join student_links l on l.id = s.link_id where l.token_hash = encode(meadow_rt.link_token_hash(), 'hex') and l.revoked_at is null))"
+      update: "current_user_kind() = 'internal' or (current_user_kind() = 'anonymous' and submission_id in (select s.id from submissions s join student_links l on l.id = s.link_id where l.token_hash = encode(meadow_rt.link_token_hash(), 'hex') and l.revoked_at is null))"
+      delete: "current_user_kind() = 'internal'"
+
+queries:
+  - id: dashboard
+    sql: |
+      select a.id, a.title, a.due_at, a.grades_released,
+             count(distinct l.id) as students,
+             count(distinct s.id) filter (where s.status in ('submitted','graded')) as submitted,
+             round(avg(s.total_score) filter (where s.total_score is not null))::int as avg_score
+      from assignments a
+      left join student_links l on l.assignment_id = a.id and l.revoked_at is null
+      left join submissions s on s.assignment_id = a.id
+      group by a.id order by a.due_at desc
+    rate_limit: 60/min
+
+  - id: assignment_detail
+    sql: |
+      select a.*, coalesce(json_agg(q order by q.position) filter (where q.id is not null), '[]') as questions
+      from assignments a
+      left join questions q on q.assignment_id = a.id
+      where a.id = :assignment_id
+      group by a.id
+    args:
+      assignment_id: { type: uuid, required: true }
+    rate_limit: 60/min
+
+  - id: inbox
+    sql: |
+      select l.id as link_id, l.student_name, l.email, l.revoked_at, l.expires_at,
+             coalesce(s.status, 'not_started') as status, s.submitted_at, s.total_score, s.id as submission_id
+      from student_links l
+      left join submissions s on s.link_id = l.id
+      where l.assignment_id = :assignment_id
+      order by l.student_name
+    args:
+      assignment_id: { type: uuid, required: true }
+    rate_limit: 60/min
+
+  - id: grade_view
+    sql: |
+      select s.id as submission_id, l.student_name, s.status, s.total_score,
+             coalesce(json_agg(json_build_object('question_id', q.id, 'position', q.position, 'kind', q.kind, 'prompt_md', q.prompt_md,
+               'audio_limit_sec', q.audio_limit_sec, 'text_value', an.text_value, 'audio_file_id', an.audio_file_id,
+               'score', an.score, 'feedback', an.feedback) order by q.position), '[]') as answers
+      from submissions s
+      join student_links l on l.id = s.link_id
+      join questions q on q.assignment_id = s.assignment_id
+      left join answers an on an.submission_id = s.id and an.question_id = q.id
+      where s.assignment_id = :assignment_id and s.id = :submission_id
+      group by s.id, l.student_name, s.status, s.total_score
+    args:
+      assignment_id: { type: uuid, required: true }
+      submission_id: { type: uuid, required: true }
+    rate_limit: 60/min
+
+actions:
+  - id: create_assignment
+    kind: insert_data
+    table: assignments
+    args:
+      title:           { type: text, required: true, max_length: 200 }
+      instructions_md: { type: text, optional: true, max_length: 20000 }
+      teacher_name:    { type: text, required: true, max_length: 80 }
+      due_at:          { type: timestamp, required: true }
+    rate_limit: 30/min
+
+  - id: add_question
+    kind: insert_data
+    table: questions
+    args:
+      assignment_id:   { type: uuid, required: true }
+      position:        { type: int, required: true }
+      kind:            { type: enum, values: [text, audio], required: true }
+      prompt_md:       { type: text, optional: true, max_length: 8000 }
+      text_mode:       { type: enum, values: [short, long], optional: true }
+      audio_limit_sec: { type: int, optional: true, min: 5, max: 300 }
+      max_attempts:    { type: int, optional: true, min: 1, max: 10 }
+    rate_limit: 60/min
+
+  - id: add_student_link
+    kind: insert_data
+    table: student_links
+    args:
+      assignment_id: { type: uuid, required: true }
+      student_name:  { type: text, required: true, max_length: 120 }
+      email:         { type: text, optional: true, max_length: 200 }
+      token_hash:    { type: text, required: true, max_length: 64 }
+      expires_at:    { type: timestamp, optional: true }
+    rate_limit: 60/min
+
+  - id: revoke_link
+    kind: merge_data
+    table: student_links
+    key: [id]
+    args:
+      id:         { type: uuid, required: true }
+      revoked_at: { type: timestamp, required: true }
+    rate_limit: 60/min
+
+  - id: save_grade
+    kind: merge_data
+    table: answers
+    key: [submission_id, question_id]
+    upsert: true
+    args:
+      submission_id: { type: uuid, required: true }
+      question_id:   { type: uuid, required: true }
+      score:         { type: int, optional: true, min: 0, max: 100 }
+      feedback:      { type: text, optional: true, max_length: 2000 }
+    rate_limit: 120/min
+
+  - id: mark_graded
+    kind: merge_data
+    table: submissions
+    key: [id]
+    args:
+      id:          { type: uuid, required: true }
+      status:      { type: enum, values: [graded], required: true }
+      total_score: { type: int, required: true, min: 0, max: 1000 }
+    rate_limit: 60/min
+
+  - id: release_grades
+    kind: merge_data
+    table: assignments
+    key: [id]
+    args:
+      id:              { type: uuid, required: true }
+      grades_released: { type: boolean, required: true }
+    rate_limit: 30/min
+
+  - id: student_ensure_submission
+    kind: insert_data
+    table: submissions
+    allow_anonymous: true
+    args:
+      link_id:       { type: uuid, required: true }
+      assignment_id: { type: uuid, required: true }
+      status:        { type: enum, values: [in_progress], required: true }
+    rate_limit: 120/min
+
+  - id: student_save_answer
+    kind: merge_data
+    table: answers
+    key: [submission_id, question_id]
+    upsert: true
+    allow_anonymous: true
+    args:
+      submission_id: { type: uuid, required: true }
+      question_id:   { type: uuid, required: true }
+      text_value:    { type: text, optional: true, max_length: 8000 }
+      audio_file_id:
+        type: file
+        optional: true
+        mime_types: [audio/webm, audio/ogg, audio/mp4]
+        max_bytes: 5242880
+      attempt_count: { type: int, optional: true }
+    rate_limit: 120/min
+
+  - id: student_submit
+    kind: merge_data
+    table: submissions
+    key: [id]
+    allow_anonymous: true
+    args:
+      id:           { type: uuid, required: true }
+      status:       { type: enum, values: [submitted], required: true }
+      submitted_at: { type: timestamp, required: true }
+    rate_limit: 30/min
+
+exports:
+  - name: student_assignment_v1
+    visibility: protected
+    share_with: [app:homework]
+    sql: |
+      select a.id as assignment_id, a.title, a.instructions_md, a.teacher_name, a.due_at, a.grades_released,
+             l.id as link_id, l.student_name,
+             s.id as submission_id, s.status, s.submitted_at, s.total_score
+      from student_links l
+      join assignments a on a.id = l.assignment_id
+      left join submissions s on s.link_id = l.id
+      where l.token_hash = encode(meadow_rt.link_token_hash(), 'hex')
+        and l.revoked_at is null
+        and (l.expires_at is null or l.expires_at > now())
+      limit 1
+    columns:
+      assignment_id: uuid
+      title: text
+      instructions_md: text
+      teacher_name: text
+      due_at: timestamp
+      grades_released: boolean
+      link_id: uuid
+      student_name: text
+      submission_id: uuid
+      status: text
+      submitted_at: timestamp
+      total_score: int
+
+  - name: student_questions_v1
+    visibility: protected
+    share_with: [app:homework]
+    sql: |
+      select q.id, q.position, q.kind, q.prompt_md, q.prompt_audio_id, q.text_mode, q.audio_limit_sec, q.max_attempts,
+             an.text_value, an.audio_file_id, an.score, an.feedback, an.attempt_count
+      from questions q
+      join assignments a on a.id = q.assignment_id
+      join student_links l on l.assignment_id = a.id
+      left join submissions s on s.link_id = l.id
+      left join answers an on an.submission_id = s.id and an.question_id = q.id
+      where l.token_hash = encode(meadow_rt.link_token_hash(), 'hex') and l.revoked_at is null
+      order by q.position
+    columns:
+      id: uuid
+      position: int
+      kind: text
+      prompt_md: text
+      prompt_audio_id: uuid
+      text_mode: text
+      audio_limit_sec: int
+      max_attempts: int
+      text_value: text
+      audio_file_id: uuid
+      score: int
+      feedback: text
+      attempt_count: int
+
+  - name: student_ensure_submission
+    kind: action
+    visibility: protected
+    share_with: [app:homework]
+
+  - name: student_save_answer
+    kind: action
+    visibility: protected
+    share_with: [app:homework]
+
+  - name: student_submit
+    kind: action
+    visibility: protected
+    share_with: [app:homework]
