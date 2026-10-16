@@ -10,6 +10,7 @@ import (
 )
 
 type Config struct {
+	Env              string // MEADOW_ENV: production enables strict startup checks
 	DatabaseURL      string
 	Addr             string // platform shell + API
 	ContentAddr      string // sandboxed app content origin
@@ -75,6 +76,15 @@ type Config struct {
 	DefaultMaxRows      int
 	MaxQueryTimeout     time.Duration
 	MaxRows             int
+
+	// HTTP server timeouts (both listeners).
+	HTTPReadHeaderTimeout time.Duration
+	HTTPReadTimeout       time.Duration
+	HTTPWriteTimeout      time.Duration
+	HTTPIdleTimeout       time.Duration
+
+	// HSTS max-age in seconds; 0 disables the header. Production defaults to one year.
+	HSTSMaxAge int
 }
 
 // DefaultTelemetryURL is a placeholder for the telemetry collector (cmd/meadow-cloud);
@@ -175,7 +185,17 @@ func boolEnv(k string) bool {
 func Load() Config {
 	proxies, _ := ParseCIDRs(os.Getenv("MEADOW_TRUSTED_PROXIES"))
 	tel, telOff := telemetry()
+	meadowEnv := strings.ToLower(strings.TrimSpace(env("MEADOW_ENV", "")))
+	hsts := 0
+	if v := strings.TrimSpace(os.Getenv("MEADOW_HSTS_MAX_AGE")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+			hsts = n
+		}
+	} else if IsProduction(meadowEnv) {
+		hsts = 31536000
+	}
 	return Config{
+		Env:              meadowEnv,
 		DatabaseURL:      env("MEADOW_DATABASE_URL", env("DATABASE_URL", "postgres://meadow:meadow@localhost:5432/meadow?sslmode=disable")),
 		Addr:             env("MEADOW_ADDR", ":8080"),
 		ContentAddr:      env("MEADOW_CONTENT_ADDR", ":8081"),
@@ -231,5 +251,11 @@ func Load() Config {
 		DefaultMaxRows:      intEnv("MEADOW_DEFAULT_MAX_ROWS", 1000),
 		MaxQueryTimeout:     durEnv("MEADOW_MAX_QUERY_TIMEOUT", 30*time.Second),
 		MaxRows:             intEnv("MEADOW_MAX_ROWS", 10000),
+
+		HTTPReadHeaderTimeout: durEnv("MEADOW_HTTP_READ_HEADER_TIMEOUT", 10*time.Second),
+		HTTPReadTimeout:       durEnv("MEADOW_HTTP_READ_TIMEOUT", 60*time.Second),
+		HTTPWriteTimeout:      durEnv("MEADOW_HTTP_WRITE_TIMEOUT", 10*time.Minute),
+		HTTPIdleTimeout:       durEnv("MEADOW_HTTP_IDLE_TIMEOUT", 120*time.Second),
+		HSTSMaxAge:            hsts,
 	}
 }

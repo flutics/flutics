@@ -678,6 +678,7 @@ Step by step (ALB host rules, task definition, RDS roles, S3 policy, autoscaling
 
 | Variable | Default |
 |---|---|
+| `MEADOW_ENV` | unset; `production` enables strict startup checks (HTTPS URLs on different registrable domains, TLS to Postgres, no seed or debug flags) and HSTS on both listeners |
 | `MEADOW_DATABASE_URL` or `DATABASE_URL` | `postgres://meadow:meadow@localhost:5432/meadow?sslmode=disable` |
 | `MEADOW_DB_MAX_CONNS`, `MEADOW_DB_MIN_CONNS` | `20`, `0` (per instance; `pool_max_conns` in the URL also works) |
 | `MEADOW_DB_IAM_AUTH`, `MEADOW_DB_REGION` | `false`; region defaults to `AWS_REGION` (RDS IAM tokens, TLS required) |
@@ -687,7 +688,9 @@ Step by step (ALB host rules, task definition, RDS roles, S3 policy, autoscaling
 | `MEADOW_TRUSTED_PROXIES` | unset; CIDRs or IPs of load balancers, or `private` |
 | `MEADOW_INSTANCE_ID` | random `i-…` per process |
 | `MEADOW_DRAIN_DELAY`, `MEADOW_SHUTDOWN_TIMEOUT` | `0s`, `25s` |
-| `MEADOW_LOG_LEVEL` | `info` (`debug`, `warn`, `error`) |
+| `MEADOW_HTTP_READ_HEADER_TIMEOUT`, `MEADOW_HTTP_READ_TIMEOUT`, `MEADOW_HTTP_WRITE_TIMEOUT`, `MEADOW_HTTP_IDLE_TIMEOUT` | `10s`, `60s`, `10m`, `120s` (both HTTP listeners) |
+| `MEADOW_HSTS_MAX_AGE` | `31536000` when `MEADOW_ENV=production`; unset otherwise (`0` disables HSTS) |
+| `MEADOW_LOG_LEVEL` | `info` (`debug`, `warn`, `error`; `debug` refused in production) |
 | `MEADOW_DEFAULT_QUERY_TIMEOUT`, `MEADOW_MAX_QUERY_TIMEOUT` | `5s`, `30s` (per-query `statement_timeout`; manifest `limits.timeout` cannot exceed the max) |
 | `MEADOW_DEFAULT_MAX_ROWS`, `MEADOW_MAX_ROWS` | `1000`, `10000` (manifest `limits.max_rows` is capped by the max; truncated results set `truncated: true`) |
 | `MCP_SERVER_ENABLED` | `true`: MCP over HTTP at `/mcp` |
