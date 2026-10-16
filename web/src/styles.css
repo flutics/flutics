@@ -299,6 +299,39 @@ textarea.code-edit:focus{border-color:var(--ac)}
 .drawer-sec{margin-bottom:18px}
 .drawer-sec h4{margin:0 0 8px;font-size:12px;color:var(--tx3);font-weight:550}
 .kv dd .tg{margin-right:4px}
-@media (max-width:900px){.mk{grid-template-columns:200px minmax(0,1fr)}.search{width:auto}.search span{display:none}}
+.mk-mob-bar{display:none}
+.mk-nav-backdrop{display:none}
+.mob-tabs{display:none}
+.mk.focus{grid-template-columns:1fr}
+.mk.focus .mk-side,.mk.focus .top,.mk.focus .mk-mob-bar{display:none!important}
+.mk.focus .content{height:100vh}
+.mk.focus .appview .frame{margin:0;border-radius:0;border-left:0;border-right:0}
+.mk.focus .appbar{padding-left:12px;padding-right:12px}
+@media (max-width:768px){
+  .mk{display:flex;flex-direction:column;height:100vh;height:100dvh}
+  .mk-mob-bar{display:flex;align-items:center;gap:6px;height:48px;padding:0 10px;border-bottom:1px solid var(--bd);background:var(--bg);grid-column:1;position:relative;z-index:35}
+  .mk-mob-title{flex:1;min-width:0;border:0;background:transparent;text-align:left;font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:4px 6px;border-radius:6px}
+  .mk-mob-title:hover{background:var(--hover)}
+  .mk-side{position:fixed;top:0;left:0;bottom:0;width:min(280px,88vw);z-index:50;transform:translateX(-105%);transition:transform .2s ease;border-right:1px solid var(--bd);box-shadow:var(--shadow)}
+  .mk-side.nav-open{transform:translateX(0)}
+  .mk-nav-backdrop{display:block;position:fixed;inset:0;z-index:45;border:0;background:rgba(15,17,21,.35);cursor:pointer}
+  .mk[data-theme="dark"] .mk-nav-backdrop{background:rgba(0,0,0,.5)}
+  .mk-main{grid-column:1;min-height:0}
+  .top .top-tabs,.top .search{display:none}
+  .mob-tabs{display:block;border-bottom:1px solid var(--bd);margin:0 -10px 8px;padding:0 10px 10px}
+  .mob-tab-list{flex-wrap:nowrap;overflow-x:auto;max-width:100%}
+  .pg{padding:16px 14px 24px;max-width:none;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .view{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .tbl{display:block;overflow-x:auto;max-width:100%;-webkit-overflow-scrolling:touch}
+  .stabs{flex-wrap:wrap;overflow-x:auto;max-width:100%}
+  .login-card{width:min(360px,calc(100vw - 32px))}
+  .login{padding:16px}
+  .appview .frame{margin:8px 0 0;border-radius:0;border-left:0;border-right:0}
+  .frame{margin:10px 0;overflow-x:auto}
+  .split{grid-template-columns:1fr}
+  .kpis{grid-template-columns:repeat(2,1fr)}
+}
+.mk.ext-shell,.mk.pub-shell{grid-template-columns:1fr;overflow:hidden}
+.mk.ext-shell iframe,.mk.pub-shell iframe{width:100%;max-width:100vw}
 .ant-drawer button:not(.ant-btn),.ant-modal button:not(.ant-btn){font:inherit;cursor:pointer}
 .ant-drawer .ant-drawer-body{color:var(--tx)}

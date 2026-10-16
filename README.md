@@ -317,11 +317,16 @@ cookies or DOM. The host page sets a nonce CSP (`connect-src` = API only,
 icons, dayjs and `@meadow/sdk` at one shared toolchain build. The shell hands
 the app a 5-minute HS256 app token over `postMessage` (`aud=app:{id}`), the SDK
 refreshes it before expiry, and the runtime API accepts it only for that app's
-queries and actions (CORS: content origin only, no credentials).
+queries and actions (CORS: content origin only, no credentials). **Open in new tab**
+uses the shell route `/w/{workspace}/apps/{slug}/focus` so the iframe gets the
+same `postMessage` handshake as an in-tab app.
 
 **Identity and access.**
 - Local accounts: argon2id; sessions in an httpOnly, Secure, SameSite=Lax cookie,
   plus a CSRF token header and an Origin check on unsafe methods.
+- Unauthenticated visits to workspace routes redirect to `/login?next=<path>`;
+  password and SSO sign-in return to `next` when it is a safe same-origin path
+  (SSO stores `next` in signed OIDC state). Open redirects are rejected.
 - OIDC SSO per workspace or global (PKCE, state, nonce); JIT provisioning;
   optional "require SSO". Per-workspace **SSO email domains** drive
   `POST /api/v1/auth/discover` on the sign-in page (domain-only; rate-limited

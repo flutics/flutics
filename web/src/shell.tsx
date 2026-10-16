@@ -91,6 +91,7 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
   const [loaded, setLoaded] = useState(false);
   const [palOpen, setPalOpen] = useState(false);
   const [newAppOpen, setNewAppOpen] = useState(false);
+  const [navOpen, setNavOpen] = useState(false);
   const [themePref, setPref, theme] = useThemePref(me.prefs?.theme);
 
   useEffect(() => onTheme(theme), [theme, onTheme]);
@@ -164,7 +165,13 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
     },
     [tabs, saveTabs, nav, path],
   );
-  const activeApp = loc.pathname.startsWith(`/w/${wsSlug}/apps/`) ? decodeURIComponent(loc.pathname.split('/')[4] || '') : null;
+  const pathParts = loc.pathname.split('/');
+  const appsIdx = pathParts.indexOf('apps');
+  const activeApp = appsIdx >= 0 && pathParts[appsIdx + 1] ? decodeURIComponent(pathParts[appsIdx + 1]) : null;
+  const focusMode = appsIdx >= 0 && pathParts[appsIdx + 2] === 'focus';
+  useEffect(() => {
+    setNavOpen(false);
+  }, [loc.pathname]);
   const closeTab = useCallback(
     (slug: string) => {
       const i = tabs.indexOf(slug);
@@ -177,10 +184,11 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
     },
     [tabs, saveTabs, activeApp, nav, path],
   );
-  // Opening an app by URL adds it to the open tabs.
+  // Opening an app by URL adds it to the open tabs (not in focus-only mode).
   useEffect(() => {
+    if (focusMode) return;
     if (loaded && activeApp && !tabs.includes(activeApp) && apps.some((a) => a.slug === activeApp && a.kind === 'app')) saveTabs([...tabs, activeApp]);
-  }, [loaded, activeApp, tabs, apps, saveTabs]);
+  }, [loaded, activeApp, tabs, apps, saveTabs, focusMode]);
 
   const setThemePref = useCallback(
     (t: string) => {
@@ -209,29 +217,49 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
 
   if (!ws || !loaded) return <div className="mk" data-theme={theme} />;
 
+  const focusApp = focusMode && activeApp ? apps.find((a) => a.slug === activeApp && a.kind === 'app') : null;
+
   const ctx: ShellCtx = {
     me, ws, apps, reloadApps, reloadMe, can, sidebar, setSidebar, isFavorite, toggleFavorite, tabs, openApp, closeTab,
     theme, themePref, setThemePref, branding, brandPrimary, go, path, openPalette: () => setPalOpen(true), newApp: () => setNewAppOpen(true),
   };
   const tabApps = tabs.map((s) => apps.find((a) => a.slug === s && a.kind === 'app')).filter(Boolean);
 
+  if (focusMode) {
+    return (
+      <Ctx.Provider value={ctx}>
+        <div className="mk focus" data-theme={theme}>
+          <ToastHost>
+            <div className="mk-main">
+              <div className="content">
+                {focusApp ? <AppView app={focusApp} active /> : <div className="pg"><div className="empty">App not found</div></div>}
+              </div>
+            </div>
+          </ToastHost>
+        </div>
+      </Ctx.Provider>
+    );
+  }
+
   return (
     <Ctx.Provider value={ctx}>
       <div className="mk" data-theme={theme}>
         <ToastHost>
-          <Sidebar />
+          {navOpen && <button type="button" className="mk-nav-backdrop" aria-label="Close menu" onClick={() => setNavOpen(false)} />}
+          <MobileBar onMenu={() => setNavOpen(true)} />
+          <Sidebar navOpen={navOpen} onNavClose={() => setNavOpen(false)} tabApps={tabApps} activeApp={activeApp} />
           <div className="mk-main">
             <TopBar tabApps={tabApps} active={activeApp} />
             <div className="content">
-              <div className="view" style={{ display: activeApp ? 'none' : undefined }}>
+              <div className="view" style={{ display: activeApp && !focusMode ? 'none' : undefined }}>
                 <Outlet />
               </div>
               {tabApps.filter((a: any) => visited.has(a.slug) || activeApp === a.slug).map((a: any) => (
-                <div key={a.slug} style={{ display: activeApp === a.slug ? 'block' : 'none', height: '100%' }}>
+                <div key={a.slug} style={{ display: activeApp === a.slug && !focusMode ? 'block' : 'none', height: '100%' }}>
                   <AppView app={a} active={activeApp === a.slug} />
                 </div>
               ))}
-              {activeApp && !tabApps.some((a: any) => a.slug === activeApp) && (
+              {activeApp && !focusMode && !tabApps.some((a: any) => a.slug === activeApp) && (
                 <div className="pg">
                   <div className="empty">{apps.length ? 'App not found' : ''}</div>
                 </div>
@@ -243,6 +271,112 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
         </ToastHost>
       </div>
     </Ctx.Provider>
+  );
+}
+
+function MobileBar({ onMenu }: { onMenu: () => void }) {
+  const { ws, openPalette, theme, setThemePref, me, go } = useShell();
+  const brandLabel = displayBrandName(ws.branding, ws.name);
+  return (
+    <header className="mk-mob-bar">
+      <button type="button" className="ib" title="Menu" onClick={onMenu}>
+        <I n="menu" />
+      </button>
+      <button type="button" className="mk-mob-title" onClick={() => go('home')}>
+        {brandLabel}
+      </button>
+      <button type="button" className="ib" title="Search" onClick={openPalette}>
+        <I n="search" />
+      </button>
+      <button type="button" className="ib" title="Toggle theme" onClick={() => setThemePref(theme === 'dark' ? 'light' : 'dark')}>
+        <I n={theme === 'dark' ? 'sun' : 'moon'} />
+      </button>
+      <span className="av" title={me.user.name}>
+        {me.user.name
+          .split(' ')
+          .map((x: string) => x[0])
+          .join('')
+          .slice(0, 2)
+          .toUpperCase()}
+      </span>
+    </header>
+  );
+}
+
+function AppTabList({ tabApps, active, onPick, className }: { tabApps: any[]; active: string | null; onPick?: () => void; className?: string }) {
+  const { tabs, openApp, closeTab, path, apps, go } = useShell();
+  const nav = useNavigate();
+  const [addOpen, setAddOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const fn = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setAddOpen(false);
+    };
+    document.addEventListener('mousedown', fn);
+    return () => document.removeEventListener('mousedown', fn);
+  }, []);
+  const avail = apps.filter((a) => a.kind === 'app' && !tabs.includes(a.slug));
+  return (
+    <div className={className || 'tabs'} ref={ref} role="tablist">
+      {tabApps.map((a) => (
+        <div
+          key={a.slug}
+          className={'tab' + (active === a.slug ? ' on' : '')}
+          role="tab"
+          tabIndex={0}
+          onClick={() => {
+            nav(path('apps/' + a.slug));
+            onPick?.();
+          }}
+          onKeyDown={(e) => e.key === 'Enter' && nav(path('apps/' + a.slug))}
+          onAuxClick={(e) => e.button === 1 && closeTab(a.slug)}
+        >
+          <span className="ai" style={{ background: a.color }}>
+            {a.name[0]}
+          </span>
+          <span className="lbl">{a.name}</span>
+          <span
+            className="x"
+            title="Close tab"
+            onClick={(e) => {
+              e.stopPropagation();
+              closeTab(a.slug);
+            }}
+          >
+            <I n="x" />
+          </span>
+        </div>
+      ))}
+      <button className="ib" title="Open app" onClick={() => setAddOpen(!addOpen)}>
+        <I n="plus" />
+      </button>
+      <div className={'pop' + (addOpen ? ' open' : '')} style={{ left: 8, top: '100%', marginTop: 4 }}>
+        <div className="pal-g" style={{ padding: '6px 8px 4px' }}>Open an app</div>
+        {avail.length ? (
+          avail.map((a) => (
+            <button
+              key={a.slug}
+              className="mi"
+              onClick={() => {
+                setAddOpen(false);
+                openApp(a.slug);
+                onPick?.();
+              }}
+            >
+              <AppIcon app={a} size={20} radius={6} font={9.5} />
+              {a.name}
+            </button>
+          ))
+        ) : (
+          <div className="mi" style={{ cursor: 'default' }}>All apps are open</div>
+        )}
+        <div style={{ borderTop: '1px solid var(--bd)', margin: '5px 0' }} />
+        <button className="mi" onClick={() => { setAddOpen(false); go('catalog'); onPick?.(); }}>
+          <I n="grid" />
+          Browse catalog
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -274,7 +408,7 @@ function NavItem({ item, on, onClick, edit, dragProps, onRemove }: any) {
   );
 }
 
-function Sidebar() {
+function Sidebar({ navOpen, onNavClose, tabApps, activeApp }: { navOpen?: boolean; onNavClose?: () => void; tabApps?: any[]; activeApp?: string | null }) {
   const { ws, me, apps, sidebar, setSidebar, can, go, path } = useShell();
   const loc = useLocation();
   const nav = useNavigate();
@@ -305,14 +439,18 @@ function Sidebar() {
     if (it.type === 'page') {
       const p = PAGES[it.ref];
       if (!p || (p.perm && !can(p.perm))) return null;
-      return { label: p.label, icon: <I n={p.icon} />, cnt: counts[it.ref], onClick: () => go(it.ref) };
+      return { label: p.label, icon: <I n={p.icon} />, cnt: counts[it.ref], onClick: () => { go(it.ref); closeNav(); } };
     }
     const a = apps.find((x) => x.slug === it.ref);
     if (!a) return null;
     return {
       label: a.name,
       icon: <AppIcon app={a} size={16} radius={5} font={9} />,
-      onClick: () => (a.kind === 'app' ? nav(path('apps/' + a.slug)) : nav(path('catalog/' + a.slug))),
+      onClick: () => {
+        if (a.kind === 'app') nav(path('apps/' + a.slug));
+        else nav(path('catalog/' + a.slug));
+        closeNav();
+      },
     };
   };
   const drop = (to: number) => {
@@ -346,8 +484,16 @@ function Sidebar() {
     }
   };
 
+  const closeNav = () => onNavClose?.();
+
   return (
-    <aside className="mk-side" ref={menuRef}>
+    <aside className={'mk-side' + (navOpen ? ' nav-open' : '')} ref={menuRef}>
+      {tabApps != null && (
+        <div className="mob-tabs">
+          <div className="sec" style={{ paddingTop: 0 }}>Open apps</div>
+          <AppTabList tabApps={tabApps} active={activeApp || null} onPick={closeNav} className="tabs mob-tab-list" />
+        </div>
+      )}
       <button className="ws" onClick={() => setMenu(!menu)}>
         <span className="logo">{logoUrl ? <img src={logoUrl} alt="" width={22} height={22} style={{ borderRadius: 5, objectFit: 'cover' }} /> : logo(ws.name)}</span>
         <span>
@@ -497,10 +643,10 @@ function Sidebar() {
         </div>
         {admin.length > 0 && <div className="sec">Admin</div>}
         {admin.map((k) => (
-          <NavItem key={k} item={{ label: PAGES[k].label, icon: <I n={PAGES[k].icon} />, cnt: counts[k] }} on={cur[0] === k} onClick={() => go(k)} />
+          <NavItem key={k} item={{ label: PAGES[k].label, icon: <I n={PAGES[k].icon} />, cnt: counts[k] }} on={cur[0] === k} onClick={() => { go(k); closeNav(); }} />
         ))}
         <div className="sec">Account</div>
-        <NavItem item={{ label: 'Settings', icon: <I n="sliders" /> }} on={cur[0] === 'settings'} onClick={() => go('settings')} />
+        <NavItem item={{ label: 'Settings', icon: <I n="sliders" /> }} on={cur[0] === 'settings'} onClick={() => { go('settings'); closeNav(); }} />
       </nav>
       <div className="side-foot">
         <span className="dot" />
@@ -514,90 +660,14 @@ function Sidebar() {
 }
 
 function TopBar({ tabApps, active }: { tabApps: any[]; active: string | null }) {
-  const { me, apps, tabs, openApp, closeTab, theme, setThemePref, openPalette, go, path } = useShell();
-  const nav = useNavigate();
-  const [addOpen, setAddOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const fn = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setAddOpen(false);
-    };
-    document.addEventListener('mousedown', fn);
-    return () => document.removeEventListener('mousedown', fn);
-  }, []);
-  const avail = apps.filter((a) => a.kind === 'app' && !tabs.includes(a.slug));
+  const { me, theme, setThemePref, openPalette, go } = useShell();
   const logout = async () => {
     await post('/auth/logout').catch(() => {});
     location.href = '/login';
   };
   return (
-    <div className="top" ref={ref}>
-      <div className="tabs" role="tablist">
-        {tabApps.map((a) => (
-          <div
-            key={a.slug}
-            className={'tab' + (active === a.slug ? ' on' : '')}
-            role="tab"
-            tabIndex={0}
-            onClick={() => nav(path('apps/' + a.slug))}
-            onKeyDown={(e) => e.key === 'Enter' && nav(path('apps/' + a.slug))}
-            onAuxClick={(e) => e.button === 1 && closeTab(a.slug)}
-          >
-            <span className="ai" style={{ background: a.color }}>
-              {a.name[0]}
-            </span>
-            <span className="lbl">{a.name}</span>
-            <span
-              className="x"
-              title="Close tab"
-              onClick={(e) => {
-                e.stopPropagation();
-                closeTab(a.slug);
-              }}
-            >
-              <I n="x" />
-            </span>
-          </div>
-        ))}
-        <button className="ib" title="Open app" onClick={() => setAddOpen(!addOpen)}>
-          <I n="plus" />
-        </button>
-      </div>
-      <div className={'pop' + (addOpen ? ' open' : '')} style={{ left: Math.min(8 + tabApps.length * 150, 600), top: 42 }}>
-        <div className="pal-g" style={{ padding: '6px 8px 4px' }}>
-          Open an app
-        </div>
-        {avail.length ? (
-          avail.map((a) => (
-            <button
-              key={a.slug}
-              className="mi"
-              onClick={() => {
-                setAddOpen(false);
-                openApp(a.slug);
-              }}
-            >
-              <AppIcon app={a} size={20} radius={6} font={9.5} />
-              {a.name}
-            </button>
-          ))
-        ) : (
-          <div className="mi" style={{ cursor: 'default' }}>
-            All apps are open
-          </div>
-        )}
-        <div style={{ borderTop: '1px solid var(--bd)', margin: '5px 0' }} />
-        <button
-          className="mi"
-          onClick={() => {
-            setAddOpen(false);
-            go('catalog');
-          }}
-        >
-          <I n="grid" />
-          Browse catalog
-        </button>
-      </div>
+    <div className="top">
+      <AppTabList tabApps={tabApps} active={active} className="tabs top-tabs" />
       <button className="search" onClick={openPalette}>
         <I n="search" />
         <span>Search or jump to…</span>

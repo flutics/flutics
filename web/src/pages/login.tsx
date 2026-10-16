@@ -1,9 +1,15 @@
 import { useEffect, useState } from 'react';
 import { get, post, setCSRF } from '../api';
+import { postLoginDestination, safeRedirectPath } from '../redirect';
 import { Logo } from '../icons';
 import { applyDocumentBranding, displayBrandName, type Branding } from '../branding';
 
 type Discover = { method: 'password' } | { method: 'sso'; redirect: string; require_password?: boolean };
+
+function ssoLoginHref(base: string): string {
+  const next = safeRedirectPath(new URLSearchParams(location.search).get('next'));
+  return next ? `${base}?next=${encodeURIComponent(next)}` : base;
+}
 
 export function Login({ mode }: { mode: 'light' | 'dark' }) {
   const [email, setEmail] = useState('');
@@ -53,14 +59,14 @@ export function Login({ mode }: { mode: 'light' | 'dark' }) {
     try {
       const r = await post('/auth/login', { email, password });
       setCSRF(r.csrf_token);
-      location.href = '/';
+      location.href = postLoginDestination(location.search);
     } catch (e: any) {
       setErr(e.message);
       setBusy(false);
     }
   };
   const showPassword = !discover || discover.method !== 'sso' || discover.require_password !== false;
-  const ssoHref = discover?.method === 'sso' ? discover.redirect : sso[0]?.url;
+  const ssoHref = discover?.method === 'sso' ? ssoLoginHref(discover.redirect) : sso[0]?.url ? ssoLoginHref(sso[0].url) : undefined;
   return (
     <div className="mk login" data-theme={mode} style={{ display: 'grid', gridTemplateColumns: '1fr' }}>
       {step === 'email' ? (
@@ -79,7 +85,7 @@ export function Login({ mode }: { mode: 'light' | 'dark' }) {
             {busy ? 'Continuing…' : 'Continue'}
           </button>
           {sso.length > 0 && (
-            <a className="btn" href={sso[0].url} style={{ marginTop: 10 }}>
+            <a className="btn" href={ssoLoginHref(sso[0].url)} style={{ marginTop: 10 }}>
               Sign in with SSO
             </a>
           )}
@@ -94,7 +100,7 @@ export function Login({ mode }: { mode: 'light' | 'dark' }) {
           <p className="ds" style={{ marginBottom: 12 }}>{email}</p>
           {err && <div className="err">{err}</div>}
           {discover?.method === 'sso' && (
-            <a className="btn p" href={discover.redirect} style={{ marginBottom: 10 }}>
+            <a className="btn p" href={ssoLoginHref(discover.redirect)} style={{ marginBottom: 10 }}>
               Continue with SSO
             </a>
           )}
