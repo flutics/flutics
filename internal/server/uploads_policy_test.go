@@ -9,6 +9,7 @@ import (
 
 	"github.com/flutics/meadow/internal/core"
 	"github.com/flutics/meadow/internal/rbac"
+	"github.com/flutics/meadow/internal/seed"
 )
 
 const noUploadYAML = `
@@ -61,8 +62,8 @@ func TestAdminUploadUsage(t *testing.T) {
 func TestUploadRejectedBadMIME(t *testing.T) {
 	e := setup(t)
 	publishHomeworkExamples(t, e)
-	c, appID := homeworkRT(t, e)
-	st := rtUploadStatus(t, c, appID, "homework-teacher.student_save_answer", "audio_file_id", "text/plain", []byte("not audio"))
+	c, appID := homeworkRT(t, e, seed.HomeworkDemoToken)
+	st := rtUploadStatus(t, c, appID, "homework-teacher.save_answer", "file_id", "text/plain", []byte("not audio"))
 	if st != 400 {
 		t.Fatalf("want 400 for bad mime, got %d", st)
 	}
