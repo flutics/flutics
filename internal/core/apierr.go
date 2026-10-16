@@ -16,6 +16,10 @@ func codeForStatus(status int) string {
 		return "forbidden"
 	case 409:
 		return "conflict"
+	case 408:
+		return "query_timeout"
+	case 413:
+		return "result_too_large"
 	case 422:
 		return "unprocessable_entity"
 	case 429:

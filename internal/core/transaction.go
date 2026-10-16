@@ -117,7 +117,7 @@ func (s *Service) execTransaction(ctx context.Context, rt *appRuntime, a *manife
 		seqDefs[seq.Name] = seq
 	}
 
-	tx, err := s.beginSession(ctx, rt, id, false, s.effectiveActionLimits(a.Limits, true))
+	tx, err := s.beginSession(ctx, rt, id, false, s.effectiveActionLimits(ctx, rt.WorkspaceID, a.Limits, true))
 	if err != nil {
 		return nil, err
 	}

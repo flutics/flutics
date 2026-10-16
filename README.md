@@ -788,8 +788,8 @@ Step by step (ALB host rules, task definition, RDS roles, S3 policy, autoscaling
 | `MEADOW_HTTP_READ_HEADER_TIMEOUT`, `MEADOW_HTTP_READ_TIMEOUT`, `MEADOW_HTTP_WRITE_TIMEOUT`, `MEADOW_HTTP_IDLE_TIMEOUT` | `10s`, `60s`, `10m`, `120s` (both HTTP listeners). Publish uploads extend the request read deadline to `MEADOW_HTTP_WRITE_TIMEOUT` for the multipart body. |
 | `MEADOW_HSTS_MAX_AGE` | `31536000` when `MEADOW_ENV=production`; unset otherwise (`0` disables HSTS). Sends `Strict-Transport-Security: max-age=…; includeSubDomains` on both listeners. Invalid values fail startup in production. |
 | `MEADOW_LOG_LEVEL` | `info` (`debug`, `warn`, `error`; `debug` refused in production) |
-| `MEADOW_DEFAULT_QUERY_TIMEOUT`, `MEADOW_MAX_QUERY_TIMEOUT` | `5s`, `30s` (per-query `statement_timeout`; manifest `limits.timeout` cannot exceed the max) |
-| `MEADOW_DEFAULT_MAX_ROWS`, `MEADOW_MAX_ROWS` | `1000`, `10000` (manifest `limits.max_rows` is capped by the max; truncated results set `truncated: true` and `reason`: `rows` or `bytes`) |
+| `MEADOW_DEFAULT_QUERY_TIMEOUT`, `MEADOW_MAX_QUERY_TIMEOUT` | `10s`, `30s` (per-query `statement_timeout`; manifest `limits.timeout` cannot exceed the max; workspace `query_limits` JSON tightens further) |
+| `MEADOW_DEFAULT_MAX_ROWS`, `MEADOW_MAX_ROWS` | `5000`, `10000` (manifest `limits.max_rows` is capped by the max; truncated results set `truncated: true` and `reason`: `rows` or `bytes`) |
 | `MEADOW_MAX_RESULT_BYTES` | `10485760` (10 MiB; manifest `limits.max_bytes` may be lower) |
 | `MEADOW_DEFAULT_ACTION_TIMEOUT`, `MEADOW_DEFAULT_TRANSACTION_TIMEOUT`, `MEADOW_MAX_ACTION_TIMEOUT` | `5s`, `15s`, `30s` (manifest action `limits.timeout` on data actions and `transaction`; capped by the max) |
 | `MEADOW_LOCK_TIMEOUT` | `2s` (`lock_timeout` on every app transaction; row-lock waits return **409** with a clear message; `idle_in_transaction_session_timeout` uses `MEADOW_MAX_ACTION_TIMEOUT`) |

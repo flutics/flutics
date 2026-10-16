@@ -13,3 +13,11 @@ covers platform behaviour operators tune in production.
   dropped.
 - Instance admin API: `GET /api/v1/admin/audit`, `GET /api/v1/admin/audit/{id}`,
   CSV via `?format=csv`.
+
+## Query limits
+
+Instance defaults: `MEADOW_DEFAULT_QUERY_TIMEOUT` (10s), `MEADOW_DEFAULT_MAX_ROWS`
+(5000), `MEADOW_MAX_RESULT_BYTES` (10 MiB). Workspaces may tighten caps in
+`meadow.workspaces.query_limits` (`max_rows`, `max_bytes`, `timeout`). Manifest
+`limits` are capped by the workspace and instance ceilings. Timeouts return HTTP
+**408** (`query_timeout`); oversized results return **413** (`result_too_large`).

@@ -56,6 +56,8 @@ func (s *Server) buildRoutes() []Route {
 		{"GET", ws + "/audit/{id}", User, rbac.WorkspacesUpdate, s.auditByID},
 		{"GET", ws + "/audit/meta", User, rbac.WorkspacesUpdate, s.auditMeta},
 		{"GET", ws + "/audit/export", User, rbac.WorkspacesUpdate, s.auditExport},
+		{"GET", ws + "/query-limits", User, rbac.WorkspacesUpdate, s.getWorkspaceQueryLimits},
+		{"PUT", ws + "/query-limits", Session, rbac.WorkspacesUpdate, s.putWorkspaceQueryLimits},
 
 		// apps + datasets
 		{"GET", ws + "/apps", User, rbac.AppsRead, s.listApps},

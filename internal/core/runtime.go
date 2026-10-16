@@ -236,7 +236,7 @@ func (s *Service) RunQuery(ctx context.Context, appID, queryID string, args map[
 	if cq.Query.Connection != "" {
 		return nil, errf(501, "Snowflake execution not available yet")
 	}
-	maxRows, maxBytes, timeoutDur := s.effectiveQueryLimits(cq.Query.Limits)
+	maxRows, maxBytes, timeoutDur := s.effectiveQueryLimits(ctx, rt.WorkspaceID, cq.Query.Limits)
 	timeout := timeoutDur.String()
 	tx, err := s.beginSession(ctx, rt, id, true, timeoutDur)
 	if err != nil {
@@ -246,14 +246,14 @@ func (s *Service) RunQuery(ctx context.Context, appID, queryID string, args map[
 	rows, err := tx.Query(ctx, cq.SQL, params...)
 	if err != nil {
 		if pgTimeout(err) {
-			return nil, errf(504, "query exceeded statement timeout (%s)", timeout)
+			return nil, codedErr(408, "query_timeout", "query exceeded statement timeout (%s)", timeout)
 		}
 		return nil, s.importErr(ctx, rt, err)
 	}
 	res, err := collect(rows, maxRows, maxBytes, false)
 	if err != nil {
 		if pgTimeout(err) {
-			return nil, errf(504, "query exceeded statement timeout (%s)", timeout)
+			return nil, codedErr(408, "query_timeout", "query exceeded statement timeout (%s)", timeout)
 		}
 		return nil, s.importErr(ctx, rt, err)
 	}
@@ -283,7 +283,7 @@ func collect(rows pgx.Rows, maxRows int, maxBytes int, strict bool) (*Result, er
 	for rows.Next() {
 		if len(res.Rows) >= maxRows {
 			if strict {
-				return nil, errf(413, "result exceeds the configured size limit")
+				return nil, codedErr(413, "result_too_large", "result exceeds the configured size limit")
 			}
 			res.Truncated = true
 			res.Reason = "rows"
@@ -306,7 +306,7 @@ func collect(rows pgx.Rows, maxRows int, maxBytes int, strict bool) (*Result, er
 			rowBytes = len(encoded)
 			if rowBytes > maxBytes {
 				if strict {
-					return nil, errf(413, "result exceeds the configured size limit")
+					return nil, codedErr(413, "result_too_large", "result exceeds the configured size limit")
 				}
 				res.Truncated = true
 				res.Reason = "bytes"
@@ -314,7 +314,7 @@ func collect(rows pgx.Rows, maxRows int, maxBytes int, strict bool) (*Result, er
 			}
 			if bytesUsed+rowBytes > maxBytes {
 				if strict {
-					return nil, errf(413, "result exceeds the configured size limit")
+					return nil, codedErr(413, "result_too_large", "result exceeds the configured size limit")
 				}
 				res.Truncated = true
 				res.Reason = "bytes"
@@ -382,11 +382,11 @@ func mapPgErr(err error) error {
 		case "22P02", "22007", "22008", "22003":
 			return errf(400, "invalid value: %s", pe.Message)
 		case "57014":
-			return errf(504, "statement timed out")
+			return codedErr(408, "query_timeout", "statement timed out")
 		case "55P03":
 			return errf(409, "could not acquire row lock within lock_timeout")
 		case "25P03":
-			return errf(504, "idle-in-transaction timeout exceeded")
+			return codedErr(408, "query_timeout", "idle-in-transaction timeout exceeded")
 		}
 		return errf(400, "%s", pe.Message)
 	}
@@ -723,7 +723,7 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 	default:
 		return nil, errf(400, "unsupported action kind %s", a.Kind)
 	}
-	actionTimeout := s.effectiveActionLimits(a.Limits, false)
+	actionTimeout := s.effectiveActionLimits(ctx, rt.WorkspaceID, a.Limits, false)
 	tx, err := s.beginSession(ctx, rt, id, false, actionTimeout)
 	if err != nil {
 		return nil, err
