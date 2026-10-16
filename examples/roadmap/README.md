@@ -16,7 +16,7 @@ Each board stores a `workflow` JSON object: `edges` maps a status to allowed nex
 
 ## Upgrade from v1.x (cards table)
 
-Publishing **2.1.0** on an existing Roadmap app:
+Publishing **2.2.1** (or any **2.x** with `rename_from`) on an existing Roadmap app:
 
 1. Renames `cards` → `issues`, `activity` → `issue_activity`.
 2. Maps statuses (`next` → `todo`, `review` → `in_review`) and priorities (`P0`/`P1`/`P2` → urgent/high/medium).

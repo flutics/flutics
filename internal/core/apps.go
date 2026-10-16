@@ -576,7 +576,23 @@ func typecheckQueries(ctx context.Context, tx pgx.Tx, schema string, c *manifest
 
 func execPlanStep(ctx context.Context, tx pgx.Tx, st manifest.Step, n manifest.Names, tables []*manifest.Table) error {
 	if st.Op == "migrate_data" {
-		return execMigrateDataBypassRLS(ctx, tx, n, tables, st.SQL)
+		return execMigrationBypassRLS(ctx, tx, n, tables, nil, st.SQL)
+	}
+	if st.Op == "rename_table" {
+		ddl, dml := splitMigrationDDL(st.SQL)
+		for _, sql := range ddl {
+			if _, err := tx.Exec(ctx, sql); err != nil {
+				return err
+			}
+		}
+		if len(dml) == 0 {
+			return nil
+		}
+		extra := []string{}
+		if i := strings.Index(st.Target, " -> "); i > 0 {
+			extra = append(extra, strings.TrimSpace(st.Target[i+3:]))
+		}
+		return execMigrationBypassRLS(ctx, tx, n, tables, extra, dml)
 	}
 	for _, sql := range st.SQL {
 		if _, err := tx.Exec(ctx, sql); err != nil {
@@ -586,15 +602,39 @@ func execPlanStep(ctx context.Context, tx pgx.Tx, st manifest.Step, n manifest.N
 	return nil
 }
 
-// migrate_data / post_migrate: RESET ROLE (table owner), briefly NO FORCE ROW LEVEL SECURITY, then restore FORCE.
-func execMigrateDataBypassRLS(ctx context.Context, tx pgx.Tx, n manifest.Names, tables []*manifest.Table, sqls []string) error {
+func splitMigrationDDL(sqls []string) (ddl, dml []string) {
+	for _, sql := range sqls {
+		if migrationDML(sql) {
+			dml = append(dml, sql)
+		} else {
+			ddl = append(ddl, sql)
+		}
+	}
+	return ddl, dml
+}
+
+func migrationDML(sql string) bool {
+	s := strings.TrimSpace(strings.ToLower(sql))
+	return strings.HasPrefix(s, "update ") || strings.HasPrefix(s, "insert ") ||
+		strings.HasPrefix(s, "delete ") || strings.HasPrefix(s, "with ")
+}
+
+// Migration DML (rename_table migrate SQL, migrate_data, post_migrate): RESET ROLE, NO FORCE RLS on existing tables, restore FORCE.
+func execMigrationBypassRLS(ctx context.Context, tx pgx.Tx, n manifest.Names, tables []*manifest.Table, extraTableNames []string, sqls []string) error {
 	if _, err := tx.Exec(ctx, "reset role"); err != nil {
 		return err
 	}
 	S := manifest.QuoteIdent(n.Schema)
-	restore := []string{}
+	names := map[string]bool{}
 	for _, t := range tables {
-		rel := n.Schema + "." + t.Name
+		names[t.Name] = true
+	}
+	for _, name := range extraTableNames {
+		names[name] = true
+	}
+	restore := []string{}
+	for name := range names {
+		rel := n.Schema + "." + name
 		var exists bool
 		if err := tx.QueryRow(ctx, `select to_regclass($1::text) is not null`, rel).Scan(&exists); err != nil {
 			return err
@@ -602,7 +642,7 @@ func execMigrateDataBypassRLS(ctx context.Context, tx pgx.Tx, n manifest.Names, 
 		if !exists {
 			continue
 		}
-		T := S + "." + manifest.QuoteIdent(t.Name)
+		T := S + "." + manifest.QuoteIdent(name)
 		restore = append(restore, fmt.Sprintf("alter table %s force row level security", T))
 		if _, err := tx.Exec(ctx, fmt.Sprintf("alter table %s no force row level security", T)); err != nil {
 			return err
