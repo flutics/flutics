@@ -133,7 +133,7 @@
         "limits": {
           "type": "object",
           "additionalProperties": false,
-          "properties": { "max_rows": { "type": "integer", "maximum": 10000 }, "timeout": { "type": "string" } }
+          "properties": { "max_rows": { "type": "integer", "maximum": 10000 }, "max_bytes": { "type": "integer", "maximum": 10485760 }, "timeout": { "type": "string" } }
         }
       }
     },
@@ -150,6 +150,11 @@
         "upsert": { "type": "boolean" },
         "args": { "type": "object", "additionalProperties": { "$ref": "#/$defs/arg" } },
         "rate_limit": { "$ref": "#/$defs/rate" },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": { "timeout": { "type": "string" } }
+        },
         "request": {
           "type": "object",
           "required": ["url"],

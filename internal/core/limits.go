@@ -7,12 +7,16 @@ import (
 )
 
 // effectiveQueryLimits applies manifest limits capped by instance configuration.
-func (s *Service) effectiveQueryLimits(l *manifest.Limits) (maxRows int, timeout time.Duration) {
+func (s *Service) effectiveQueryLimits(l *manifest.Limits) (maxRows int, maxBytes int, timeout time.Duration) {
 	maxRows = s.Cfg.DefaultMaxRows
 	timeout = s.Cfg.DefaultQueryTimeout
+	maxBytes = s.Cfg.MaxResultBytes
 	if l != nil {
 		if l.MaxRows > 0 {
 			maxRows = l.MaxRows
+		}
+		if l.MaxBytes > 0 {
+			maxBytes = l.MaxBytes
 		}
 		if l.Timeout != "" {
 			if d, err := time.ParseDuration(l.Timeout); err == nil && d > 0 {
@@ -23,14 +27,37 @@ func (s *Service) effectiveQueryLimits(l *manifest.Limits) (maxRows int, timeout
 	if maxRows > s.Cfg.MaxRows {
 		maxRows = s.Cfg.MaxRows
 	}
+	if maxBytes > s.Cfg.MaxResultBytes {
+		maxBytes = s.Cfg.MaxResultBytes
+	}
 	if timeout > s.Cfg.MaxQueryTimeout {
 		timeout = s.Cfg.MaxQueryTimeout
 	}
 	if maxRows <= 0 {
 		maxRows = 1000
 	}
+	if maxBytes <= 0 {
+		maxBytes = s.Cfg.MaxResultBytes
+	}
 	if timeout <= 0 {
 		timeout = 5 * time.Second
 	}
-	return maxRows, timeout
+	return maxRows, maxBytes, timeout
+}
+
+// effectiveActionLimits applies manifest action limits capped by instance configuration.
+func (s *Service) effectiveActionLimits(l *manifest.Limits) time.Duration {
+	timeout := s.Cfg.DefaultActionTimeout
+	if l != nil && l.Timeout != "" {
+		if d, err := time.ParseDuration(l.Timeout); err == nil && d > 0 {
+			timeout = d
+		}
+	}
+	if timeout > s.Cfg.MaxActionTimeout {
+		timeout = s.Cfg.MaxActionTimeout
+	}
+	if timeout <= 0 {
+		timeout = 5 * time.Second
+	}
+	return timeout
 }

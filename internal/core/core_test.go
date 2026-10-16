@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/allanbr/meadow/internal/rbac"
 	"github.com/allanbr/meadow/internal/testdb"
@@ -178,7 +179,7 @@ func TestQueryActionRLS(t *testing.T) {
 	// The per-app role cannot see the control plane.
 	rt, err := f.s.runtimeFor(ctx, app)
 	must(t, err)
-	tx, err := f.s.beginSession(ctx, rt, alice, true, "5s")
+	tx, err := f.s.beginSession(ctx, rt, alice, true, 5*time.Second)
 	must(t, err)
 	_, err = tx.Exec(ctx, "select * from meadow.users")
 	tx.Rollback(ctx)

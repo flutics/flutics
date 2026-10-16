@@ -247,6 +247,12 @@ func walkActions(n *yaml.Node) error {
 		if err := walkAfterCommit(yamlMappingChild(it, "after_commit"), path+".after_commit"); err != nil {
 			return err
 		}
+		lim := yamlMappingChild(it, "limits")
+		if lim != nil && lim.Kind != yaml.ScalarNode {
+			if err := strictMappingKeys(lim, path+".limits", limitsKeys); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
