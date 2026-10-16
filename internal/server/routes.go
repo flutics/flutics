@@ -570,7 +570,9 @@ func publishResponse(c *Ctx, res *core.PublishResult, err error) error {
 	if err != nil {
 		e, ok := core.AsError(err)
 		if ok && res != nil {
-			return c.JSON(e.Status, map[string]any{"error": e.Msg, "result": res})
+			body := core.APIErrorBody(e)
+			body["result"] = res
+			return c.JSON(e.Status, body)
 		}
 		return err
 	}
