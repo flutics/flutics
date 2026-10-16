@@ -46,6 +46,12 @@ tables:
     rls:
       select: "true"
       insert: "false"
+  later:
+    columns:
+      note: { type: text }
+    rls:
+      select: "true"
+      insert: "false"
 queries:
   - id: secure_count
     sql: select count(*)::int as n from secure
