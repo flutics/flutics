@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
+import { useThemePref } from './shell';
 
 function iframeAllow(perms?: string[]) {
   const base = ['clipboard-write'];
@@ -24,6 +25,9 @@ export function PublicShell() {
   const [err, setErr] = useState('');
   const [allow, setAllow] = useState('clipboard-write');
   const contentOrigin = useRef('');
+  const [, , theme] = useThemePref();
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
   const tokenBody = useMemo(() => (linkToken ? { link_token: linkToken } : {}), [linkToken]);
 
   const send = useCallback((msg: unknown) => {
@@ -84,7 +88,7 @@ export function PublicShell() {
             token: t.token,
             expires_at: t.expires_at,
             api_url: t.api_url,
-            theme: 'light',
+            theme: themeRef.current,
             workspace: { slug: ws },
             shell_origin: window.location.origin,
             shell_app_path: linkToken ? `/p/${ws}/${appSlug}/t/${linkToken}` : `/p/${ws}/${appSlug}`,
@@ -103,8 +107,12 @@ export function PublicShell() {
     return () => window.removeEventListener('message', onMsg);
   }, [ws, appSlug, send, fetchToken, linkToken]);
 
+  useEffect(() => {
+    send({ type: 'meadow:theme', theme });
+  }, [theme, send]);
+
   return (
-    <div className="mk pub-shell" data-theme="light">
+    <div className="mk pub-shell" data-theme={theme}>
       {err && <div className="err" style={{ padding: 16 }}>{err}</div>}
       {src && (
         <iframe
