@@ -90,7 +90,8 @@ queries:
     rate_limit: 120/min
     limits:                       # optional; capped by server env (see README)
       timeout: 10s                # statement_timeout, up to MEADOW_MAX_QUERY_TIMEOUT (30s default)
-      max_rows: 500               # stop collecting rows at this count (truncated: true in the response)
+      max_rows: 500               # stop collecting rows at this count (truncated: true, reason: rows)
+      max_bytes: 65536            # stop when JSON row payload exceeds this (truncated: true, reason: bytes)
 
 actions:
   - id: create_review
@@ -101,6 +102,8 @@ actions:
       risk:   { optional: true }
       due:    { optional: true }
     rate_limit: 30/min
+    limits:
+      timeout: 5s                 # action statement_timeout, up to MEADOW_MAX_ACTION_TIMEOUT
 
   - id: update_review
     kind: merge_data            # update by key (default [id])
