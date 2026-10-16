@@ -57,7 +57,6 @@ func (s *Service) Cleanup(ctx context.Context) error {
 		`delete from meadow.event_outbox where processed_at < now() - interval '7 days'`,
 		`delete from meadow.instances where last_seen < now() - interval '1 hour'`,
 		`delete from meadow.usage_hourly where hour < now() - interval '35 days'`,
-		`delete from meadow.app_uploads where expires_at < now() - interval '1 day'`,
 	} {
 		if _, err := s.DB.Exec(ctx, q); err != nil {
 			return err

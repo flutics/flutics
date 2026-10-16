@@ -162,6 +162,7 @@ func run(cfg config.Config, migrateOnly bool, log *slog.Logger) error {
 	jobs := []cluster.Job{
 		{Name: "cleanup", Every: 10 * time.Minute, Delay: time.Minute, Run: svc.Cleanup},
 		{Name: "audit_prune", Every: 24 * time.Hour, Delay: 2 * time.Minute, Run: svc.PruneAuditJob},
+		{Name: "upload_cleanup", Every: 15 * time.Minute, Delay: 90 * time.Second, Run: svc.UploadCleanupJob},
 	}
 	if cfg.Telemetry {
 		jobs = append(jobs, tel.Job())
