@@ -22,9 +22,11 @@ Each board stores a `workflow` JSON object: `edges` maps a status to allowed nex
 
 Publishing **2.2.1** (or any **2.x** with `rename_from`) on an existing Roadmap app:
 
-1. Renames `cards` → `issues`, `activity` → `issue_activity`.
+1. Renames `cards` → `issues`, `activity` → `issue_activity` (only when the old table name still exists and the new one does not).
 2. Maps statuses (`next` → `todo`, `review` → `in_review`) and priorities (`P0`/`P1`/`P2` → urgent/high/medium).
 3. After additive columns land, **post_migrate** SQL creates the default **Meadow** board (`MDW`), assigns every row to it, and issues keys `MDW-1` … `MDW-n` in creation order (gap-free per board).
+
+Re-publishing the same manifest after that upgrade ignores `rename_from` and diffs against `issues` / `issue_activity` (ALTER-only; no `post_migrate` replay).
 
 Fresh seeds use the same shape via `internal/seed/roadmap.go`.
 

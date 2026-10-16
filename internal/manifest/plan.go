@@ -117,14 +117,18 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 		p.add(Step{Op: "drop_export_views", Target: n.ExportSchema, SQL: drops, Note: "recreated below"})
 	}
 
-	renamedFrom := map[string]string{} // old table name -> new table name
+	renamedFrom := map[string]string{} // old table name -> new table name (pending renames only)
 	for _, t := range next.Tables {
-		if t.RenameFrom != "" {
+		if t.RenameFrom != "" && oldTables[t.Name] == nil && oldTables[t.RenameFrom] != nil {
 			renamedFrom[t.RenameFrom] = t.Name
 		}
 	}
 	for _, t := range topoTables(next.Tables) {
 		if t.RenameFrom != "" {
+			if oldTables[t.Name] != nil {
+				diffTable(p, oldTables[t.Name], t, n)
+				continue
+			}
 			if old == nil || oldTables[t.RenameFrom] == nil {
 				p.add(Step{Op: "create_table", Target: t.Name, SQL: createTableSQL(t, n)})
 				continue

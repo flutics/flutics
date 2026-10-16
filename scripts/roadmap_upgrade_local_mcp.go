@@ -69,21 +69,33 @@ func main() {
 	fmt.Printf("imported %d cards, 14 activity rows, settings\n", len(cardIDs))
 
 	roadmapDir := filepath.Join("examples", "roadmap")
-	manStr := strings.Replace(readFile(filepath.Join(roadmapDir, "meadow.yaml")), "slug: roadmap", "slug: "+appSlug, 1)
+	roadmapBase := strings.Replace(readFile(filepath.Join(roadmapDir, "meadow.yaml")), "slug: roadmap", "slug: "+appSlug, 1)
+	man221 := strings.Replace(roadmapBase, "version: 2.2.2", "version: 2.2.1", 1)
 	files, err := appSourceFiles(roadmapDir)
 	if err != nil {
 		panic(err)
 	}
 
 	callTool(admin, "publish_app", map[string]any{
-		"workspace": ws, "manifest": manStr, "files": files, "dry_run": true,
+		"workspace": ws, "manifest": man221, "files": files, "dry_run": true,
 	})
-	fmt.Println("dry_run ok")
+	fmt.Println("dry_run 2.2.1 ok")
 
 	callTool(admin, "publish_app", map[string]any{
-		"workspace": ws, "manifest": manStr, "files": files, "force": true,
+		"workspace": ws, "manifest": man221, "files": files, "force": true,
 	})
 	fmt.Println("published v2.2.1")
+
+	planText := callTool(admin, "publish_app", map[string]any{
+		"workspace": ws, "manifest": roadmapBase, "files": files, "dry_run": true,
+	})
+	assertNoCreateOrRename(planText)
+	fmt.Println("dry_run 2.2.2 ok")
+
+	callTool(admin, "publish_app", map[string]any{
+		"workspace": ws, "manifest": roadmapBase, "files": files,
+	})
+	fmt.Println("published v2.2.2")
 
 	verify(member, ws, cardIDs)
 	fmt.Println("local MCP upgrade flow: OK")
@@ -379,6 +391,21 @@ func failTool(name string, r *mcp.CallToolResult) {
 		}
 	}
 	panic(b.String())
+}
+
+func assertNoCreateOrRename(planJSON string) {
+	var parsed map[string]any
+	if err := json.Unmarshal([]byte(planJSON), &parsed); err != nil {
+		panic(err)
+	}
+	summary, _ := parsed["summary"].([]any)
+	for _, line := range summary {
+		s, _ := line.(string)
+		if strings.HasPrefix(s, "create_table ") || strings.HasPrefix(s, "rename_table ") ||
+			strings.HasPrefix(s, "DESTRUCTIVE create_table ") || strings.HasPrefix(s, "DESTRUCTIVE rename_table ") {
+			panic("2.2.2 republish plan must not create or rename tables: " + s)
+		}
+	}
 }
 
 func bumpRateLimits(s string) string {
