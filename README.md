@@ -116,6 +116,20 @@ and scaling ([operations.md](docs/hosting/operations.md)). Copy-paste configs
 are in `docs/hosting/files/`. Render-specific setup (Blueprint, trusted proxies,
 free-tier limits): [render.md](docs/hosting/render.md).
 
+### CI
+
+GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on
+every push and pull request to `main` with three parallel jobs:
+
+| Job | Checks |
+| --- | --- |
+| **Go** | `go build`, `go vet`, `go test ./...` against a Postgres 17 service (`MEADOW_TEST_DATABASE_URL`; fails if any test skips), `govulncheck` |
+| **Web** | `npm ci`, `npm run build`, `npm audit --audit-level=high` |
+| **Container** | `docker build`, Trivy image scan (fail on fixable HIGH/CRITICAL), CycloneDX SBOM uploaded as a workflow artifact |
+
+Go and npm dependencies are cached; newer runs on the same branch cancel in-flight
+workflows.
+
 ### Tests
 
 ```bash

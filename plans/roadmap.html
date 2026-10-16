@@ -24,7 +24,7 @@
   </header>
   <main>
     <div class="card">
-      <div class="meta"><span class="tag progress">In progress</span><span>Updated 2026-10-15</span></div>
+      <div class="meta"><span class="tag progress">In progress</span><span>Updated 2026-10-16</span></div>
       <h1>Roadmap</h1>
       <p class="lead">What is built, what comes next, what is deliberately out of scope, and why. Live board: the <strong>Roadmap</strong> app in Meadow (<code>examples/roadmap</code>).</p>
       <ol class="toc">
@@ -68,6 +68,7 @@
         <li class="checked"><code>meadow logout</code> revokes the CLI token server-side (<a href="production-readiness.html#pr-05">PR-05</a>)</li>
         <li class="checked">Manifest parser rejects unknown YAML keys with a path (<a href="production-readiness.html#pr-06">PR-06</a>)</li>
         <li class="checked">Default-workspace preference rejects non-member workspaces (<a href="production-readiness.html#pr-08">PR-08</a>)</li>
+        <li class="checked">GitHub Actions CI: Go build/vet/tests with Postgres, <code>govulncheck</code>, web build and <code>npm audit</code>, Docker build with Trivy and SBOM artifact (<a href="production-readiness.html#pr-12">PR-12</a>, partly done)</li>
       </ul>
     </div>
 
@@ -141,6 +142,7 @@
             <tr><td class="nowrap">2026-10-10</td><td>Marketplace (module packaging, signing, dependency resolution, licensing) and the documents/file subsystem stay deferred; external effects go through the existing transactional outbox to signed, allowlisted webhooks, with dead-lettering in the dispatcher. No workflow engine, no distributed transactions, per the brief and the existing roadmap decision.</td></tr>
             <tr><td class="nowrap">2026-10-08</td><td>Hosting guides are Markdown in <code>docs/hosting/</code> with copy-paste files in <code>docs/hosting/files/</code> (plans stay HTML). Each guide marks what was run and what is untested. The content origin goes on a separate registrable domain in every example.</td></tr>
             <tr><td class="nowrap">2026-10-08</td><td>Outgoing email goes through a provider the admin configures (SES, Postmark, Resend, or authenticated SMTP). Meadow does not run a mail server: deliverability (IP reputation, SPF/DKIM/DMARC, bounces, blocklists) is the provider’s job. See <a href="messaging.html#decision">Messaging</a>.</td></tr>
+            <tr><td class="nowrap">2026-10-16</td><td>CI on GitHub Actions (<code>.github/workflows/ci.yml</code>): three parallel jobs (Go with Postgres service and fail-on-skip tests, web audit/build, container Trivy + CycloneDX SBOM artifact). Dependabot and digest-pinned base images deferred within <a href="production-readiness.html#pr-12">PR-12</a>.</td></tr>
           </tbody>
         </table>
       </div>
