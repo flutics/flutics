@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
+import { ShellLink } from '../shelllink';
 import { Input, Modal, Select } from 'antd';
 import { api, del, get, patch, post, put } from '../api';
 import type { Branding } from '../branding';
@@ -929,7 +930,6 @@ function WorkspaceBrandingAdmin() {
 export function Settings() {
   const { tab = 'profile' } = useParams();
   const { can, path, me } = useShell();
-  const nav = useNavigate();
   const tabs: [string, string][] = [
     ['profile', 'Profile'],
     ['appearance', 'Appearance'],
@@ -942,14 +942,14 @@ export function Settings() {
       <PageH title="Settings" />
       <div className="stabs">
         {tabs.map(([k, l]) => (
-          <button key={k} className={tab === k ? 'on' : ''} onClick={() => nav(path('settings/' + k))}>
+          <ShellLink key={k} to={path('settings/' + k)} className={tab === k ? 'on' : ''}>
             {l}
             {(k === 'branding' || k === 'sso' || k === 'connections' || k === 'storage' || k === 'telemetry') && (
               <span className="tg" style={{ marginLeft: 4 }}>
                 Admin
               </span>
             )}
-          </button>
+          </ShellLink>
         ))}
       </div>
       {tab === 'profile' && <Profile />}

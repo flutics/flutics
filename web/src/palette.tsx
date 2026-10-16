@@ -4,11 +4,12 @@ import { post } from './api';
 import { I } from './icons';
 import { PAGES, useShell } from './shell';
 import { AppIcon } from './util';
+import { isModifiedClick } from './navclick';
 
-type Item = { g: string; l: string; h: string; ico: any; run: () => void };
+type Item = { g: string; l: string; h: string; ico: any; to?: string; run?: () => void };
 
 export function Palette({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { apps, me, ws, can, go, openApp, theme, setThemePref, path, isFavorite, toggleFavorite, newApp } = useShell();
+  const { apps, me, ws, can, theme, setThemePref, path, isFavorite, toggleFavorite, newApp } = useShell();
   const nav = useNavigate();
   const [q, setQ] = useState('');
   const [sel, setSel] = useState(0);
@@ -29,15 +30,17 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
     const it: Item[] = [];
     apps.forEach((a) =>
       it.push({
-        g: 'Apps', l: a.name, h: a.kind === 'dataset' ? 'Dataset' : a.category || a.owner_name,
+        g: 'Apps',
+        l: a.name,
+        h: a.kind === 'dataset' ? 'Dataset' : a.category || a.owner_name,
         ico: <AppIcon app={a} size={20} radius={6} font={9.5} />,
-        run: () => (a.kind === 'app' ? openApp(a.slug) : nav(path('catalog/' + a.slug))),
+        to: a.kind === 'app' ? path('apps/' + a.slug) : path('catalog/' + a.slug),
       }),
     );
     const pages: [string, string][] = [['home', 'Home'], ['catalog', 'Catalog'], ['data', 'Data'], ['connections', 'Connections'], ['users', 'Users'], ['groups', 'Groups'], ['roles', 'Roles & permissions'], ['settings', 'Settings']];
     pages.forEach(([k, l]) => {
       const p = PAGES[k];
-      if (!p.perm || can(p.perm)) it.push({ g: 'Pages', l, h: 'Go to', ico: <I n={p.icon} />, run: () => go(k) });
+      if (!p.perm || can(p.perm)) it.push({ g: 'Pages', l, h: 'Go to', ico: <I n={p.icon} />, to: path(k) });
     });
     it.push({ g: 'Actions', l: theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode', h: 'Theme', ico: <I n={theme === 'dark' ? 'sun' : 'moon'} />, run: () => setThemePref(theme === 'dark' ? 'light' : 'dark') });
     if (currentApp)
@@ -46,11 +49,11 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
         run: () => toggleFavorite('app', currentApp.slug),
       });
     if (can('apps:create')) it.push({ g: 'Actions', l: 'New app', h: 'Create', ico: <I n="plus" />, run: newApp });
-    it.push({ g: 'Actions', l: 'Create API token', h: 'Settings', ico: <I n="key" />, run: () => go('settings/tokens') });
-    if (can('workspaces:update')) it.push({ g: 'Actions', l: 'Configure SSO & SCIM', h: 'Settings', ico: <I n="shield" />, run: () => go('settings/sso') });
+    it.push({ g: 'Actions', l: 'Create API token', h: 'Settings', ico: <I n="key" />, to: path('settings/tokens') });
+    if (can('workspaces:update')) it.push({ g: 'Actions', l: 'Configure SSO & SCIM', h: 'Settings', ico: <I n="shield" />, to: path('settings/sso') });
     me.workspaces
       .filter((w) => w.slug !== ws.slug)
-      .forEach((w) => it.push({ g: 'Actions', l: 'Switch to ' + w.name, h: 'Workspace', ico: <I n="updown" />, run: () => nav(`/w/${w.slug}/home`) }));
+      .forEach((w) => it.push({ g: 'Actions', l: 'Switch to ' + w.name, h: 'Workspace', ico: <I n="updown" />, to: `/w/${w.slug}/home` }));
     it.push({
       g: 'Actions', l: 'Sign out', h: 'Account', ico: <I n="logout" />,
       run: async () => {
@@ -59,7 +62,7 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
       },
     });
     return it;
-  }, [apps, me, ws, can, go, openApp, theme, setThemePref, path, nav, currentApp, isFavorite, toggleFavorite, newApp]);
+  }, [apps, me, ws, can, theme, setThemePref, path, currentApp, isFavorite, toggleFavorite, newApp]);
 
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const shown = items.filter((x) => words.every((w) => (x.l + ' ' + x.g + ' ' + x.h).toLowerCase().includes(w)));
@@ -69,10 +72,28 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
     list.current?.querySelector('.pal-it.on')?.scrollIntoView({ block: 'nearest' });
   }, [s, q]);
 
-  const run = (x?: Item) => {
+  const activate = (x?: Item, newTab = false) => {
     if (!x) return;
     onClose();
-    x.run();
+    if (x.to) {
+      if (newTab) window.open(x.to, '_blank', 'noopener');
+      else nav(x.to);
+    } else x.run?.();
+  };
+
+  const openSelected = (newTab: boolean) => {
+    const x = shown[s];
+    if (!x) return;
+    if (newTab && x.to) {
+      onClose();
+      window.open(x.to, '_blank', 'noopener');
+      return;
+    }
+    if (x.to && !newTab) {
+      activate(x, false);
+      return;
+    }
+    activate(x, false);
   };
 
   let g = '';
@@ -97,9 +118,12 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
               } else if (e.key === 'ArrowUp') {
                 e.preventDefault();
                 setSel(Math.max(s - 1, 0));
+              } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                e.preventDefault();
+                openSelected(true);
               } else if (e.key === 'Enter') {
                 e.preventDefault();
-                run(shown[s]);
+                openSelected(false);
               } else if (e.key === 'Escape') {
                 onClose();
               }
@@ -113,14 +137,34 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
           ) : (
             shown.map((x, i) => {
               const head = x.g !== g ? (g = x.g) : null;
+              const inner = (
+                <>
+                  {x.ico}
+                  <span>{x.l}</span>
+                  <span className="hint">{x.h}</span>
+                </>
+              );
               return (
                 <div key={x.g + x.l}>
                   {head && <div className="pal-g">{head}</div>}
-                  <div className={'pal-it' + (i === s ? ' on' : '')} onMouseMove={() => i !== s && setSel(i)} onClick={() => run(x)}>
-                    {x.ico}
-                    <span>{x.l}</span>
-                    <span className="hint">{x.h}</span>
-                  </div>
+                  {x.to ? (
+                    <a
+                      href={x.to}
+                      className={'pal-it' + (i === s ? ' on' : '')}
+                      onMouseMove={() => i !== s && setSel(i)}
+                      onClick={(e) => {
+                        if (isModifiedClick(e)) return;
+                        e.preventDefault();
+                        activate(x, false);
+                      }}
+                    >
+                      {inner}
+                    </a>
+                  ) : (
+                    <div className={'pal-it' + (i === s ? ' on' : '')} onMouseMove={() => i !== s && setSel(i)} onClick={() => activate(x, false)}>
+                      {inner}
+                    </div>
+                  )}
                 </div>
               );
             })
@@ -132,6 +176,9 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
           </span>
           <span>
             <kbd>↵</kbd> open
+          </span>
+          <span>
+            <kbd>{navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'}</kbd> <kbd>↵</kbd> new tab
           </span>
           <span>
             <kbd>Esc</kbd> close
