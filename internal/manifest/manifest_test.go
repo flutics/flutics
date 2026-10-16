@@ -246,6 +246,11 @@ func TestPlanRoadmapV110ToV220(t *testing.T) {
 	if issuePost >= firstStatusCheck {
 		t.Fatalf("post_migrate must run before status check constraints (post=%d check=%d)", issuePost, firstStatusCheck)
 	}
+	for _, s := range p.Steps {
+		if s.Op == "alter_check" && strings.HasPrefix(s.Target, "issues.plan") && s.Destructive {
+			t.Fatalf("widening issues.plan enum must not be destructive: %v", s)
+		}
+	}
 }
 
 func TestPlanRoadmapV110StepList(t *testing.T) {
