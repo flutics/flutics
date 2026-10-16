@@ -174,6 +174,9 @@ All of them are published to **Acme Sales** by the seed.
 | `examples/roadmap` | Board-scoped issue tracker (backlog, sprints, kanban, immutable keys), seeded from `plans/`. See `examples/roadmap/README.md` for migration from the old cards schema. |
 | `examples/fx-rates` | Admin-owned dataset (`kind: dataset`) with a public `rates` table. |
 | `examples/transaction-lab` | Purchase orders: `kind: transaction`, sequences (`PO-{0000}`), state machines, group-gated approve. Publish to demo with `scripts/publish_transaction_lab_mcp.go`. |
+| `examples/homework-teacher` | Internal homework console: assignments, student links, grading. |
+| `examples/homework` | Public student app via capability links; audio uploads and `permissions: [microphone]`. See `docs/examples/homework.md`. |
+| `examples/waitlist` | Minimal public signup form (`access.public`). |
 
 **Roadmap.** Each card has an optional plan ID (`PR-11`), priority (P0–P2),
 area, estimate in days, owner and the plan page and section it came from.
@@ -397,8 +400,11 @@ detail page; changes are audited. Manifest `access.external` and
 `access.public` must be true before those modes can be enabled. Each table,
 query and action may set `allow_external` and `allow_anonymous` (default
 deny). App SQL may call `current_user_kind()` (`internal`, `external`, or
-`anonymous`). Anonymous traffic uses the runtime without login, is rate-limited
-by IP, and cannot use API tokens or MCP. See `examples/waitlist/` and
+`anonymous`) and `meadow_rt.link_token()` / `link_token_hash()` for per-link
+access. Anonymous traffic uses the runtime without login, is rate-limited by IP,
+and cannot use API tokens or MCP. Manifest `file` arguments support staged
+uploads with MIME and size limits; `permissions: [microphone]` grants the iframe
+microphone capability. See `examples/waitlist/`, `examples/homework/`, and
 `docs/external-access.md`.
 
 ## Storage
