@@ -280,7 +280,10 @@ and limited (rows, statement timeout, per-user rate limits).
 **Transaction actions** (`kind: transaction`) run ordered read-only
 **assertions** (single `SELECT` each, `FOR UPDATE` allowed), then ordered
 **mutations** (`sequence.next`, `insert`, `update`, `delete`) in one
-transaction. Failed assertions return HTTP 422 with a stable
+transaction. In `update` mutations, `:arg` placeholders for optional action
+arguments that were omitted (including JSON `null`) are left out of the `SET`
+clause so the column is unchanged—e.g. `move_issue` without `sprint_id` for
+backlog issues. Failed assertions return HTTP 422 with a stable
 `detail.code` / `detail.assertion`. Optional `require:` names a workspace
 group (same slugs as `has_group()`). `sequences:` declares gap-free
 numbering masks (`INV-{0000}`). An optional `audit:` block writes a

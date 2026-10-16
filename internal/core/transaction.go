@@ -366,23 +366,24 @@ func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntim
 		return strings.Trim(string(b), `"`), true, nil
 	}
 	setParams := []any{}
-	phSet := func(col string, v any) (string, error) {
+	phSet := func(col string, v any) (string, bool, error) {
 		if m, ok := v.(map[string]any); ok {
 			if inc, ok := m["increment"]; ok {
 				setParams = append(setParams, inc)
 				q := manifest.QuoteIdent(col)
-				return fmt.Sprintf("%s = %s + ($%d::bigint)", q, q, len(setParams)), nil
+				return fmt.Sprintf("%s = %s + ($%d::bigint)", q, q, len(setParams)), true, nil
 			}
 		}
 		s, ok, err := resolve(v)
 		if err != nil {
-			return "", err
+			return "", false, err
 		}
 		if !ok {
-			return "", errf(400, "invalid value for column %s", col)
+			// Optional action arg omitted (e.g. null sprint_id): leave column unchanged.
+			return "", false, nil
 		}
 		setParams = append(setParams, s)
-		return fmt.Sprintf("%s = ($%d::text)::%s", manifest.QuoteIdent(col), len(setParams), colType(col)), nil
+		return fmt.Sprintf("%s = ($%d::text)::%s", manifest.QuoteIdent(col), len(setParams), colType(col)), true, nil
 	}
 	switch mu.Kind {
 	case "insert":
@@ -439,11 +440,17 @@ func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntim
 		}
 		sort.Strings(setKeys)
 		for _, k := range setKeys {
-			expr, err := phSet(k, mu.Set[k])
+			expr, include, err := phSet(k, mu.Set[k])
 			if err != nil {
 				return 0, err
 			}
+			if !include {
+				continue
+			}
 			set = append(set, expr)
+		}
+		if len(set) == 0 {
+			return 0, errf(400, "nothing to update")
 		}
 		whereSQL, wparams, err := rewriteWhere(mu.Where, argMap, binds, stepVars)
 		if err != nil {

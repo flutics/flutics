@@ -134,6 +134,95 @@ func TestTransactionIssueInvoice(t *testing.T) {
 	}
 }
 
+const moveIssueApp = `
+manifest: 1
+name: Move
+slug: move-opt-sprint
+state_machines:
+  issue:
+    table: issues
+    field: status
+    transitions:
+      backlog: { to_todo: todo }
+      todo: { to_backlog: backlog }
+tables:
+  issues:
+    columns:
+      title: { type: text }
+      status: { type: enum, values: [backlog, todo], default: backlog }
+      position: { type: number, default: 0 }
+      sprint_id: { type: uuid }
+    rls:
+      select: "true"
+      insert: "true"
+      update: "true"
+queries:
+  - id: one
+    sql: "select id, status, position, sprint_id from issues where id = :id"
+    args:
+      id: { type: uuid }
+actions:
+  - id: create
+    kind: insert_data
+    table: issues
+    args:
+      title: { type: text, required: true }
+  - id: move
+    kind: transaction
+    args:
+      id: { type: uuid, required: true }
+      from_status: { type: enum, values: [backlog, todo], required: true }
+      status: { type: enum, values: [backlog, todo], required: true }
+      position: { type: number, required: true }
+      sprint_id: { type: uuid, optional: true }
+      transition_event: { type: text, required: true, max_length: 40 }
+    assertions:
+      - id: row
+        sql: "select status = :from_status from issues where id = :id for update"
+        error: { code: STALE, message: "stale" }
+    mutations:
+      - kind: transition
+        machine: issue
+        row: id
+        event: ":transition_event"
+      - kind: update
+        table: issues
+        where: "id = :id"
+        set:
+          position: ":position"
+          sprint_id: ":sprint_id"
+`
+
+func TestTransactionMoveIssueWithoutSprint(t *testing.T) {
+	f := setup(t)
+	eventsOutbox(f)
+	pr, err := f.publish(t, f.wsA, f.builder, moveIssueApp)
+	must(t, err)
+	app := pr.App.ID
+	who := f.ident(t, f.alice, f.wsA)
+
+	create, err := f.s.RunAction(ctx, app, "create", map[string]any{"title": "backlog item"}, who, nil)
+	must(t, err)
+	id := create.Rows[0]["id"].(string)
+
+	_, err = f.s.RunAction(ctx, app, "move", map[string]any{
+		"id": id, "from_status": "backlog", "status": "todo", "position": 2000, "transition_event": "to_todo",
+	}, who, nil)
+	must(t, err)
+
+	q, err := f.s.RunQuery(ctx, app, "one", map[string]any{"id": id}, who)
+	must(t, err)
+	if q.Rows[0]["status"] != "todo" {
+		t.Fatalf("status: %+v", q.Rows[0])
+	}
+	if pos, _ := q.Rows[0]["position"].(float64); pos != 2000 {
+		t.Fatalf("position: %+v", q.Rows[0]["position"])
+	}
+	if q.Rows[0]["sprint_id"] != nil {
+		t.Fatalf("sprint_id should stay null: %+v", q.Rows[0]["sprint_id"])
+	}
+}
+
 func TestAfterCommitWebhook(t *testing.T) {
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
