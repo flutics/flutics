@@ -100,7 +100,7 @@ queries:
 		t.Fatal(err)
 	}
 	_, err = f.s.RunQuery(ctx, pr.App.ID, "slow", nil, f.ident(t, f.alice, f.wsA))
-	if status(err) != 504 {
+	if status(err) != 408 {
 		t.Fatalf("status %d err=%v", status(err), err)
 	}
 	if !strings.Contains(err.Error(), "200ms") {

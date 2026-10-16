@@ -263,8 +263,8 @@ func Load() Config {
 		TelemetryInterval: durEnv("MEADOW_TELEMETRY_INTERVAL", 24*time.Hour),
 		MCPEnabled:        boolDefault("MCP_SERVER_ENABLED", true),
 
-		DefaultQueryTimeout: durEnv("MEADOW_DEFAULT_QUERY_TIMEOUT", 5*time.Second),
-		DefaultMaxRows:      intEnv("MEADOW_DEFAULT_MAX_ROWS", 1000),
+		DefaultQueryTimeout: durEnv("MEADOW_DEFAULT_QUERY_TIMEOUT", 10*time.Second),
+		DefaultMaxRows:      intEnv("MEADOW_DEFAULT_MAX_ROWS", 5000),
 		MaxQueryTimeout:     durEnv("MEADOW_MAX_QUERY_TIMEOUT", 30*time.Second),
 		MaxRows:             intEnv("MEADOW_MAX_ROWS", 10000),
 		MaxResultBytes:      intEnv("MEADOW_MAX_RESULT_BYTES", 10<<20),
