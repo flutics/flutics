@@ -58,6 +58,8 @@ func (s *Server) buildRoutes() []Route {
 		{"GET", ws + "/audit/export", User, rbac.WorkspacesUpdate, s.auditExport},
 		{"GET", ws + "/query-limits", User, rbac.WorkspacesUpdate, s.getWorkspaceQueryLimits},
 		{"PUT", ws + "/query-limits", Session, rbac.WorkspacesUpdate, s.putWorkspaceQueryLimits},
+		{"GET", ws + "/quotas", User, rbac.WorkspacesUpdate, s.listWorkspaceQuotas},
+		{"PUT", ws + "/quotas", Session, rbac.WorkspacesUpdate, s.putWorkspaceQuota},
 
 		// apps + datasets
 		{"GET", ws + "/apps", User, rbac.AppsRead, s.listApps},
@@ -138,6 +140,9 @@ func (s *Server) buildRoutes() []Route {
 		{"GET", "/api/v1/admin/uploads/usage", Session, InstanceAdmin, s.getUploadUsage},
 		{"GET", "/api/v1/admin/audit", Session, InstanceAdmin, s.adminAudit},
 		{"GET", "/api/v1/admin/audit/{id}", Session, InstanceAdmin, s.adminAuditByID},
+		{"GET", "/api/v1/admin/usage", Session, InstanceAdmin, s.getAdminUsage},
+		{"GET", "/api/v1/admin/quotas", Session, InstanceAdmin, s.listAdminQuotas},
+		{"PUT", "/api/v1/admin/quotas", Session, InstanceAdmin, s.putAdminQuota},
 	}
 }
 

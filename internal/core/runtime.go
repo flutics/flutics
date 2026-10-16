@@ -206,6 +206,9 @@ func (s *Service) RunQuery(ctx context.Context, appID, queryID string, args map[
 	if err := s.rateLimit(ctx, rlKey, cq.Query.RateLimit); err != nil {
 		return nil, err
 	}
+	if err := s.enforceQueryQuota(ctx, rt, id.UserID); err != nil {
+		return nil, err
+	}
 	for k := range args {
 		if a := cq.Args[k]; a == nil || a.Source == "session" {
 			return nil, errf(400, "unknown argument %q", k)
@@ -450,6 +453,9 @@ func (s *Service) RunAction(ctx context.Context, appID, actionID string, args ma
 	}
 	rlKey := "a:" + runtimeRateKey(ctx, id, appID, actionID)
 	if err := s.rateLimit(ctx, rlKey, a.RateLimit); err != nil {
+		return nil, err
+	}
+	if err := s.enforceActionQuota(ctx, rt, id.UserID); err != nil {
 		return nil, err
 	}
 	idemKey := ""

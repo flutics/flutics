@@ -779,8 +779,12 @@ Step by step (ALB host rules, task definition, RDS roles, S3 policy, autoscaling
 | `MEADOW_DATABASE_URL` or `DATABASE_URL` | `postgres://meadow:meadow@localhost:5432/meadow?sslmode=disable` |
 | `MEADOW_DB_MAX_CONNS`, `MEADOW_DB_MIN_CONNS` | `20`, `0` (per instance; `pool_max_conns` in the URL also works) |
 | `MEADOW_DB_IAM_AUTH`, `MEADOW_DB_REGION` | `false`; region defaults to `AWS_REGION` (RDS IAM tokens, TLS required) |
-| `REDIS_URL` or `MEADOW_REDIS_URL` | unset; `redis://` or `rediss://` (TLS) for shared rate limits |
-| `MEADOW_RATE_LIMIT_BACKEND` | `auto` (redis if `REDIS_URL`, else postgres); `memory` for a single instance |
+| `REDIS_URL` or `MEADOW_REDIS_URL` | unset; `redis://` or `rediss://` (TLS) for shared rate limits and quota counters |
+| `MEADOW_RATE_LIMIT_BACKEND` | `auto` (Redis when `MEADOW_REDIS_URL` is set, else in-memory); `redis` or `memory` |
+| `MEADOW_AUDIT_RETENTION_DAYS` | `365` (daily prune of `meadow.audit_events`) |
+| `MEADOW_QUOTA_STORAGE_BYTES`, `MEADOW_QUOTA_UPLOAD_COUNT`, `MEADOW_QUOTA_ROWS_PER_TABLE` | `0` = unlimited platform defaults; override per scope in `meadow.quotas` |
+| `MEADOW_QUOTA_ACTIONS_PER_MINUTE`, `MEADOW_QUOTA_QUERIES_PER_MINUTE`, `MEADOW_QUOTA_MCP_CALLS_PER_DAY` | `0` = unlimited; rate-style metrics return **429** when exceeded |
+| `MEADOW_QUOTA_APPS_PER_WORKSPACE`, `MEADOW_QUOTA_USERS_PER_WORKSPACE` | `0` = unlimited; hard limits return **403** `quota_exceeded` |
 | `MEADOW_EVENTS` | `outbox`; `inprocess` for the in-memory queue |
 | `MEADOW_TRUSTED_PROXIES` | unset; CIDRs or IPs of load balancers, or `private` |
 | `MEADOW_INSTANCE_ID` | random `i-…` per process |

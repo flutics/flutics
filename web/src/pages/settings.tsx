@@ -8,6 +8,61 @@ import { I } from '../icons';
 import { useShell } from '../shell';
 import { Cli, PageH, Seg, Switch, ago, copy, fmtDate, useToast } from '../util';
 
+function QuotasAdmin() {
+  const { ws } = useShell();
+  const toast = useToast();
+  const [usage, setUsage] = useState<{ metric: string; used: number; limit: number }[]>([]);
+  const [metric, setMetric] = useState('queries_per_minute');
+  const [limit, setLimit] = useState('');
+  useEffect(() => {
+    get(`/workspaces/${ws.slug}/quotas`).then((r: { usage?: { metric: string; used: number; limit: number }[] }) =>
+      setUsage(r.usage || []),
+    );
+  }, [ws.slug]);
+  const save = async () => {
+    const n = parseInt(limit, 10);
+    if (!metric || Number.isNaN(n)) return;
+    await put(`/workspaces/${ws.slug}/quotas`, { metric, limit: n });
+    toast('Quota saved');
+    const r = await get(`/workspaces/${ws.slug}/quotas`);
+    setUsage(r.usage || []);
+  };
+  return (
+    <div className="panel" style={{ maxWidth: 720 }}>
+      <p className="ds" style={{ marginBottom: 12 }}>Usage vs limits for this workspace. Instance platform caps apply as ceilings.</p>
+      {usage.map((u) => (
+        <div key={u.metric} className="srow">
+          <div className="l">
+            <b>{u.metric}</b>
+            <span>{u.limit ? `${u.used} / ${u.limit}` : `${u.used} (no cap)`}</span>
+          </div>
+          <div style={{ flex: 1, maxWidth: 280, height: 8, background: 'var(--bd)', borderRadius: 4 }}>
+            <div
+              style={{
+                width: u.limit ? `${Math.min(100, (100 * u.used) / u.limit)}%` : '0%',
+                height: '100%',
+                background: 'var(--pri)',
+                borderRadius: 4,
+              }}
+            />
+          </div>
+        </div>
+      ))}
+      <div className="srow" style={{ marginTop: 16 }}>
+        <div className="l"><b>Set workspace limit</b></div>
+        <Select style={{ width: 220 }} value={metric} onChange={setMetric} options={[
+          { value: 'queries_per_minute', label: 'queries_per_minute' },
+          { value: 'actions_per_minute', label: 'actions_per_minute' },
+          { value: 'upload_count', label: 'upload_count' },
+          { value: 'storage_bytes', label: 'storage_bytes' },
+        ]} />
+        <input className="inp" style={{ width: 120 }} placeholder="Limit" value={limit} onChange={(e) => setLimit(e.target.value)} />
+        <button className="btn p" onClick={save}>Save</button>
+      </div>
+    </div>
+  );
+}
+
 function Profile() {
   const { me, reloadMe } = useShell();
   const toast = useToast();
@@ -939,7 +994,7 @@ export function Settings() {
     ['appearance', 'Appearance'],
     ['tokens', 'API tokens'],
   ];
-  if (can('workspaces:update')) tabs.push(['branding', 'Branding'], ['sso', 'SSO & SCIM'], ['connections', 'Connections']);
+  if (can('workspaces:update')) tabs.push(['branding', 'Branding'], ['sso', 'SSO & SCIM'], ['connections', 'Connections'], ['quotas', 'Quotas']);
   if (me.instance_admin) tabs.push(['storage', 'Storage'], ['telemetry', 'Telemetry']);
   return (
     <div className="pg">
@@ -948,7 +1003,7 @@ export function Settings() {
         {tabs.map(([k, l]) => (
           <ShellLink key={k} to={path('settings/' + k)} className={tab === k ? 'on' : ''}>
             {l}
-            {(k === 'branding' || k === 'sso' || k === 'connections' || k === 'storage' || k === 'telemetry') && (
+            {(k === 'branding' || k === 'sso' || k === 'connections' || k === 'quotas' || k === 'storage' || k === 'telemetry') && (
               <span className="tg" style={{ marginLeft: 4 }}>
                 Admin
               </span>
@@ -962,6 +1017,7 @@ export function Settings() {
       {tab === 'branding' && can('workspaces:update') && <WorkspaceBrandingAdmin />}
       {tab === 'sso' && can('workspaces:update') && <SSO />}
       {tab === 'connections' && can('workspaces:update') && <ConnectionsAdmin />}
+      {tab === 'quotas' && can('workspaces:update') && <QuotasAdmin />}
       {tab === 'storage' && me.instance_admin && <Storage />}
       {tab === 'telemetry' && me.instance_admin && <Telemetry />}
     </div>
