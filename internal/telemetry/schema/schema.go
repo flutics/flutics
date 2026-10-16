@@ -117,7 +117,7 @@ func (p *Ping) Validate() error {
 	if d.Instances < 0 || d.Instances > 10000 {
 		return errors.New("deployment.instances: out of range")
 	}
-	if err := oneOf("deployment.storage", d.Storage, "local", "s3"); err != nil {
+	if err := oneOf("deployment.storage", d.Storage, "local", "s3", "postgres"); err != nil {
 		return err
 	}
 	if err := oneOf("deployment.rate_limit", d.RateLimit, "memory", "postgres", "redis"); err != nil {
