@@ -140,16 +140,14 @@ func (s *Service) beginSession(ctx context.Context, rt *appRuntime, id *Identity
 	if kind == "" {
 		kind = "internal"
 	}
-	linkTok := id.LinkToken
 	linkHash := ""
-	if linkTok != "" {
-		linkHash = hex.EncodeToString(auth.HashToken(linkTok))
+	if id.LinkToken != "" {
+		linkHash = hex.EncodeToString(auth.HashToken(id.LinkToken))
 	}
 	if _, err := tx.Exec(ctx, `select set_config('meadow.user_id', $1, true), set_config('meadow.user_email', $2, true),
 		set_config('meadow.groups', $3, true), set_config('meadow.user_kind', $4, true),
-		set_config('meadow.link_token', $5, true), set_config('meadow.link_token_hash', $6, true),
-		set_config('search_path', $7, true), set_config('statement_timeout', $8, true)`,
-		id.UserID, id.Email, string(groups), kind, linkTok, linkHash, strings.Join(path, ", "), statementTimeout.String()); err != nil {
+		set_config('meadow.link_token_hash', $5, true), set_config('search_path', $6, true), set_config('statement_timeout', $7, true)`,
+		id.UserID, id.Email, string(groups), kind, linkHash, strings.Join(path, ", "), statementTimeout.String()); err != nil {
 		tx.Rollback(ctx)
 		return nil, err
 	}

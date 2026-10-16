@@ -170,6 +170,11 @@ func (s *Server) publicAppToken(c *Ctx) error {
 		LinkToken string `json:"link_token"`
 	}
 	_ = c.Bind(&in)
+	if detail.Manifest.Access.LinkCheck != "" {
+		if err := s.Svc.CheckCapabilityLink(ctx, a.ID, detail.Manifest.Access.LinkCheck, in.LinkToken); err != nil {
+			return err
+		}
+	}
 	tok, exp, err := auth.SignAppTokenWithLink(s.Svc.Cfg.Secret, "", a.ID, ws.ID, in.LinkToken)
 	if err != nil {
 		return err

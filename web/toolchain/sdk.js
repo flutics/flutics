@@ -160,7 +160,8 @@ export async function uploadFile(actionId, field, blob, contentType) {
   fd.append('action', actionId);
   fd.append('field', field);
   fd.append('file', blob, 'upload');
-  const res = await fetch(`${cfg.api}/uploads`, {
+  const q = `?action=${encodeURIComponent(actionId)}&field=${encodeURIComponent(field)}`;
+  const res = await fetch(`${cfg.api}/uploads${q}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${t}` },
     body: fd,

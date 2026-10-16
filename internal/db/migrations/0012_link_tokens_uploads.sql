@@ -1,8 +1,5 @@
 -- Capability link tokens (anonymous public apps) and staged file uploads.
 
-create or replace function meadow_rt.link_token() returns text
-  language sql stable as $$ select nullif(current_setting('meadow.link_token', true), '') $$;
-
 -- Hash is computed in the API layer (SHA-256) and passed as a hex session setting.
 create or replace function meadow_rt.link_token_hash() returns bytea
   language sql stable as $$

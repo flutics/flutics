@@ -2,11 +2,17 @@ package server
 
 import (
 	"context"
+	"encoding/hex"
+	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/flutics/meadow/internal/auth"
 	"github.com/flutics/meadow/internal/core"
 )
+
+const uploadMultipartSlack = 256 << 10 // multipart boundaries and fields
 
 func (s *Server) rtUpload(c *Ctx) error {
 	ctx := c.R.Context()
@@ -17,13 +23,24 @@ func (s *Server) rtUpload(c *Ctx) error {
 	if err := s.ensureRTApp(ctx, a); err != nil {
 		return err
 	}
-	if err := c.R.ParseMultipartForm(16 << 20); err != nil {
-		return &core.Error{Status: 400, Msg: "invalid multipart form"}
+	id := s.rtIdentity(c, a.WorkspaceID)
+	if id.Kind == "anonymous" && id.LinkToken == "" {
+		return &core.Error{Status: 403, Msg: "capability link required"}
 	}
-	field := c.R.FormValue("field")
-	actionID := c.R.FormValue("action")
-	if field == "" || actionID == "" {
-		return &core.Error{Status: 400, Msg: "field and action are required"}
+	ip := s.clientIP(c.R)
+	if !s.Svc.Limiter.Allow(ctx, "upload:ip:"+ip, 30, time.Minute) {
+		return &core.Error{Status: 429, Code: "rate_limited", Msg: "rate limit exceeded"}
+	}
+	if id.LinkToken != "" {
+		lk := hex.EncodeToString(auth.HashToken(id.LinkToken))
+		if !s.Svc.Limiter.Allow(ctx, "upload:link:"+lk, 60, time.Minute) {
+			return &core.Error{Status: 429, Code: "rate_limited", Msg: "rate limit exceeded"}
+		}
+	}
+	actionID := strings.TrimSpace(c.R.URL.Query().Get("action"))
+	field := strings.TrimSpace(c.R.URL.Query().Get("field"))
+	if actionID == "" || field == "" {
+		return &core.Error{Status: 400, Msg: "action and field query parameters are required"}
 	}
 	detail, err := s.Svc.GetApp(ctx, a.WorkspaceID, a.Slug)
 	if err != nil || detail.Manifest == nil {
@@ -38,12 +55,19 @@ func (s *Server) rtUpload(c *Ctx) error {
 	if act == nil {
 		return &core.Error{Status: 400, Msg: "unknown action"}
 	}
-	id := s.rtIdentity(c, a.WorkspaceID)
 	if id.Kind == "anonymous" && !act.AllowAnonymous {
 		return &core.Error{Status: 403, Msg: "anonymous uploads not allowed for this action"}
 	}
 	if err := core.CheckTableAccess(id, m.Table(act.Table), true); err != nil {
 		return err
+	}
+	maxBody := int64(ar.MaxBytes) + uploadMultipartSlack
+	if maxBody <= uploadMultipartSlack {
+		maxBody = int64(core.DefaultUploadMax()) + uploadMultipartSlack
+	}
+	c.R.Body = http.MaxBytesReader(c.W, c.R.Body, maxBody)
+	if err := c.R.ParseMultipartForm(maxBody); err != nil {
+		return &core.Error{Status: 400, Msg: "invalid or too large upload"}
 	}
 	fh, hdr, err := c.R.FormFile("file")
 	if err != nil {

@@ -34,11 +34,16 @@ export function PublicShell() {
     const onMsg = async (ev: MessageEvent) => {
       if (ev.source !== frame.current?.contentWindow || ev.origin !== contentOrigin.current) return;
       if (ev.data?.type === 'meadow:ready' || ev.data?.type === 'meadow:token-request') {
-        const t = await fetch(`/api/v1/public/workspaces/${ws}/apps/${appSlug}/token`, {
+        const res = await fetch(`/api/v1/public/workspaces/${ws}/apps/${appSlug}/token`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(tokenBody),
-        }).then((r) => r.json());
+        });
+        const t = await res.json();
+        if (!res.ok) {
+          send({ type: ev.data.type === 'meadow:ready' ? 'meadow:init' : 'meadow:token', error: t.error?.message || 'Link not found' });
+          return;
+        }
         if (t.permissions) setAllow(iframeAllow(t.permissions));
         send({
           type: ev.data.type === 'meadow:ready' ? 'meadow:init' : 'meadow:token',
