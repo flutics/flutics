@@ -323,9 +323,12 @@ queries and actions (CORS: content origin only, no credentials).
 - Local accounts: argon2id; sessions in an httpOnly, Secure, SameSite=Lax cookie,
   plus a CSRF token header and an Origin check on unsafe methods.
 - OIDC SSO per workspace or global (PKCE, state, nonce); JIT provisioning;
-  optional "require SSO".
+  optional "require SSO". Per-workspace **SSO email domains** drive
+  `POST /api/v1/auth/discover` on the sign-in page (domain-only; rate-limited
+  with other `POST /api/v1/auth/*` routes). See [docs/sso.md](docs/sso.md).
 - SCIM 2.0 `/scim/v2/Users` and `/Groups` with a per-workspace bearer token
-  (Entra/Okta-style PATCH).
+  (Microsoft Entra ID, Okta, or any SCIM 2.0 directory — not Google Workspace;
+  use OIDC + JIT for Google — see [docs/sso.md](docs/sso.md)).
 - Personal access tokens: hashed, scoped, optionally bound to a workspace,
   revocable.
 - RBAC is workspace-scoped: permissions `apps|workspaces|groups|users × create/read/update/delete`

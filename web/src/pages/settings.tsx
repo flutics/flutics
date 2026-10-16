@@ -324,6 +324,24 @@ function SSO() {
           </div>
           <Switch on={oidc.require_sso} onChange={(v) => setOidc({ ...oidc, require_sso: v })} />
         </div>
+        <div className="fld" style={{ marginTop: 12 }}>
+          <label>SSO email domains</label>
+          <Input.TextArea
+            rows={3}
+            placeholder="example.com&#10;subsidiary.example.com"
+            value={(oidc.sso_email_domains || []).join('\n')}
+            onChange={(e) =>
+              setOidc({
+                ...oidc,
+                sso_email_domains: e.target.value
+                  .split(/[\n,]+/)
+                  .map((s) => s.trim())
+                  .filter(Boolean),
+              })
+            }
+          />
+          <div className="mini" style={{ marginTop: 4 }}>One domain per line. Used on the sign-in page to suggest SSO. Domains must be unique across workspaces.</div>
+        </div>
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
           <button className="btn p" onClick={() => save()}>
             Save
@@ -385,7 +403,9 @@ function SSO() {
           <I n="key" />
           {cfg.scim_tokens.length ? 'Rotate token' : 'Generate token'}
         </button>
-        <div style={{ marginTop: 14, fontSize: 12, color: 'var(--tx3)' }}>Works with Microsoft Entra ID, Okta, Google Workspace and any SCIM 2.0 directory</div>
+        <div style={{ marginTop: 14, fontSize: 12, color: 'var(--tx3)' }}>
+          Works with Microsoft Entra ID, Okta and any SCIM 2.0 directory. Google Workspace does not support SCIM for custom apps — use OIDC SSO with JIT provisioning (issuer https://accounts.google.com, Internal consent screen).
+        </div>
       </div>
     </div>
   );

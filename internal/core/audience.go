@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -69,9 +70,25 @@ func (s *Service) GetAppAudience(ctx context.Context, appID string) (*AppAudienc
 }
 
 type SetAppAudienceInput struct {
-	Mode          string
-	PublicEnabled bool
-	Members       []AudienceMember
+	Mode          string           `json:"mode"`
+	PublicEnabled bool             `json:"public_enabled"`
+	Members       []AudienceMember `json:"members"`
+}
+
+func (in *SetAppAudienceInput) UnmarshalJSON(b []byte) error {
+	var raw struct {
+		Mode                string           `json:"mode"`
+		PublicEnabled       bool             `json:"public_enabled"`
+		PublicEnabledLegacy bool             `json:"PublicEnabled"`
+		Members             []AudienceMember `json:"members"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	in.Mode = raw.Mode
+	in.PublicEnabled = raw.PublicEnabled || raw.PublicEnabledLegacy
+	in.Members = raw.Members
+	return nil
 }
 
 func (s *Service) validateAudienceMember(ctx context.Context, q pgx.Tx, wsID string, mem AudienceMember) error {
