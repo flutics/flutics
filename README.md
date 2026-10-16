@@ -287,20 +287,15 @@ and limited (rows, statement timeout, per-user rate limits).
 transaction. In `update` mutations, `:arg` placeholders for optional action
 arguments that were omitted (including JSON `null`) are left out of the `SET`
 clause so the column is unchanged—e.g. `move_issue` without `sprint_id` for
-<<<<<<< HEAD
-backlog issues. Failed assertions return HTTP 422 with a stable
+backlog issues. An `update` or `delete` mutation may set `optional: true` so
+zero matching rows are OK (e.g. completing no active sprint before starting the
+next). Table `hooks:` runs idempotent SQL on every publish (functions,
+triggers). Failed assertions return HTTP 422 with a stable
 `detail.code` / `detail.assertion`. API errors use
 `{"error":{"code","message"}}` (for example `403 forbidden` when RLS blocks an
 update but the row exists, `404 not_found` when it does not; constraint
 violations are `409 conflict` or `422 unprocessable_entity`). Optional
 `require:` names a workspace
-=======
-backlog issues. An `update` or `delete` mutation may set `optional: true` so
-zero matching rows are OK (e.g. completing no active sprint before starting the
-next). Table `hooks:` runs idempotent SQL on every publish (functions,
-triggers). Failed assertions return HTTP 422 with a stable
-`detail.code` / `detail.assertion`. Optional `require:` names a workspace
->>>>>>> b852260 (feat(roadmap): v2.3.0 history tab, GFM, and sprint start fix)
 group (same slugs as `has_group()`). `sequences:` declares gap-free
 numbering masks (`INV-{0000}`). An optional `audit:` block writes a
 custom event type to the transactional outbox in the same commit. Pass
