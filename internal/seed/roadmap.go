@@ -130,8 +130,9 @@ func seedRoadmap(ctx context.Context, w *rowWriter, now time.Time) error {
 		return err
 	}
 	var boardID string
-	if err := w.tx.QueryRow(w.ctx, `insert into `+rm+`.boards(name, key_prefix, description, next_key, created_by) values ('Meadow','MDW','Meadow platform engineering',$1,$2) returning id`,
-		len(roadmapCards)+1, ids["admin"]).Scan(&boardID); err != nil {
+	wf := `{"edges":{"backlog":["todo"],"todo":["backlog","in_progress"],"in_progress":["todo","in_review"],"in_review":["in_progress","done"],"done":["todo"]},"from_any":["canceled","duplicate"]}`
+	if err := w.tx.QueryRow(w.ctx, `insert into `+rm+`.boards(name, key_prefix, description, workflow, next_key, created_by) values ('Meadow','MDW','Meadow platform engineering',$1::json,$2,$3) returning id`,
+		wf, len(roadmapCards)+1, ids["admin"]).Scan(&boardID); err != nil {
 		return err
 	}
 	pos := map[string]float64{}

@@ -10,6 +10,10 @@ Linear-style issue tracker for Meadow engineering work. Issues link to HTML plan
 
 Ticket keys are assigned once in `create_issue` (transaction: increment board `next_key`, insert `issue_key` + `key_num`). `update_issue` and RLS do not expose `issue_key`, `key_num`, or `board_id`; keys are never reused after delete.
 
+## Workflow
+
+Each board stores a `workflow` JSON object: `edges` maps a status to allowed next statuses; `from_any` lists statuses reachable from any state (typically `canceled` and `duplicate`). Status changes use the `issue` state machine plus a board workflow assertion in `move_issue`. Edit workflow under **Board settings** in the app sidebar (platform admins / IT).
+
 ## Upgrade from v1.x (cards table)
 
 Publishing **2.1.0** on an existing Roadmap app:

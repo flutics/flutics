@@ -1,24 +1,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import type React from 'react';
 import {
   App,
   Avatar,
   Button,
   Drawer,
+  Dropdown,
   Flex,
   Form,
   Input,
   InputNumber,
   Menu,
   Modal,
-  Popconfirm,
+  Popover,
   Progress,
   Select,
   Space,
+  Switch,
   Tag,
   Tooltip,
   Typography,
 } from 'antd';
-import { AppstoreOutlined, CalendarOutlined, InboxOutlined, PlusOutlined, ProjectOutlined, UnorderedListOutlined, UserOutlined } from '@ant-design/icons';
+import { AppstoreOutlined, CalendarOutlined, InboxOutlined, MoreOutlined, PlusOutlined, ProjectOutlined, SettingOutlined, UnorderedListOutlined, UserOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { useAction, useQuery, useTheme, useUser, toast } from '@meadow/sdk';
 
@@ -92,6 +95,42 @@ const NAV: { key: View; label: string; icon: ReactNode }[] = [
 ];
 const PRIORITIES: Priority[] = ['urgent', 'high', 'medium', 'low', 'none'];
 
+type Workflow = { edges: Record<string, string[]>; from_any: string[] };
+const DEFAULT_WORKFLOW: Workflow = {
+  edges: { backlog: ['todo'], todo: ['backlog', 'in_progress'], in_progress: ['todo', 'in_review'], in_review: ['in_progress', 'done'], done: ['todo'] },
+  from_any: ['canceled', 'duplicate'],
+};
+const parseWorkflow = (raw: unknown): Workflow => {
+  if (!raw || typeof raw !== 'object') return DEFAULT_WORKFLOW;
+  const o = raw as Workflow;
+  return { edges: { ...DEFAULT_WORKFLOW.edges, ...o.edges }, from_any: o.from_any?.length ? o.from_any : DEFAULT_WORKFLOW.from_any };
+};
+const allowedStatuses = (wf: Workflow, from: Status): Status[] => {
+  const s = new Set<Status>();
+  for (const x of wf.from_any as Status[]) s.add(x);
+  for (const x of (wf.edges[from] || []) as Status[]) s.add(x);
+  return [...s];
+};
+const transitionEvent = (to: Status) => `to_${to}`;
+const relTime = (t: string) => {
+  const d = dayjs(t);
+  const mins = dayjs().diff(d, 'minute');
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = dayjs().diff(d, 'hour');
+  if (hrs < 48) return `${hrs}h ago`;
+  return d.format('MMM D');
+};
+
+const renderMd = (text: string) => {
+  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  let h = esc(text);
+  h = h.replace(/`([^`]+)`/g, '<code>$1</code>');
+  h = h.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  h = h.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>');
+  h = h.replace(/\n/g, '<br/>');
+  return <div style={{ lineHeight: 1.55, fontSize: 14 }} dangerouslySetInnerHTML={{ __html: h }} />;
+};
+
 const initials = (n: string) => n.split(/\s+/).map((x) => x[0]).join('').slice(0, 2).toUpperCase();
 const colorFor = (n: string) => PALETTE[n.charCodeAt(0) % PALETTE.length];
 const pos = (i: Issue) => Number(i.position) || 0;
@@ -112,6 +151,159 @@ const byCol = (issues: Issue[]) => {
   for (const k of Object.keys(m) as ColStatus[]) m[k].sort((a, b) => pos(a) - pos(b));
   return m;
 };
+
+function PropRow({ label, value, children }: { label: string; value: React.ReactNode; children: React.ReactNode | null }) {
+  const [open, setOpen] = useState(false);
+  if (!children) {
+    return (
+      <Flex gap={16} align="center" style={{ fontSize: 13 }}>
+        <Typography.Text type="secondary" style={{ width: 88, flexShrink: 0 }}>{label}</Typography.Text>
+        <div>{value}</div>
+      </Flex>
+    );
+  }
+  return (
+    <Popover open={open} onOpenChange={setOpen} trigger="click" content={<div style={{ width: 220 }} onClick={() => setOpen(false)}>{children}</div>}>
+      <Flex gap={16} align="center" style={{ fontSize: 13, cursor: 'pointer' }} onClick={() => setOpen(true)}>
+        <Typography.Text type="secondary" style={{ width: 88, flexShrink: 0 }}>{label}</Typography.Text>
+        <div>{value}</div>
+      </Flex>
+    </Popover>
+  );
+}
+
+function TitleEdit({ issue, onSave }: { issue: Issue; onSave: (t: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [val, setVal] = useState(issue.title);
+  useEffect(() => setVal(issue.title), [issue.title]);
+  if (editing) {
+    return (
+      <Input
+        autoFocus
+        variant="borderless"
+        value={val}
+        onChange={(e) => setVal(e.target.value)}
+        onBlur={() => {
+          setEditing(false);
+          if (val.trim() && val !== issue.title) onSave(val.trim());
+        }}
+        style={{ fontSize: 26, fontWeight: 600, padding: 0, lineHeight: 1.25 }}
+      />
+    );
+  }
+  return (
+    <div onClick={() => setEditing(true)} style={{ fontSize: 26, fontWeight: 600, lineHeight: 1.25, cursor: 'text', marginBottom: 8 }}>
+      {issue.title}
+    </div>
+  );
+}
+
+function DescEdit({ issue, onSave }: { issue: Issue; onSave: (d: string | null) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [val, setVal] = useState(issue.description || '');
+  useEffect(() => setVal(issue.description || ''), [issue.description]);
+  if (editing) {
+    return (
+      <Input.TextArea
+        autoFocus
+        variant="borderless"
+        value={val}
+        onChange={(e) => setVal(e.target.value)}
+        onBlur={() => {
+          setEditing(false);
+          const t = val.trim() || null;
+          if (t !== (issue.description || null)) onSave(t);
+        }}
+        autoSize={{ minRows: 3, maxRows: 16 }}
+        style={{ padding: 0, fontSize: 14 }}
+      />
+    );
+  }
+  return (
+    <div onClick={() => setEditing(true)} style={{ cursor: 'text', minHeight: 48, color: issue.description ? undefined : '#888' }}>
+      {issue.description ? renderMd(issue.description) : 'Add description…'}
+    </div>
+  );
+}
+
+function TimelineBlock({
+  comments,
+  activity,
+  commentsOnly,
+  line,
+  userId,
+  onEditComment,
+  onDeleteComment,
+}: {
+  comments: { id: string; body: string; author: string | null; created_at: string; created_by: string }[];
+  activity: { id: string; kind: string; from_status: Status | null; to_status: Status | null; detail: string | null; actor: string | null; created_at: string }[];
+  commentsOnly: boolean;
+  line: string;
+  userId?: string;
+  onEditComment: (id: string, body: string) => Promise<void>;
+  onDeleteComment: (id: string) => Promise<void>;
+}) {
+  type Row = { kind: 'comment' | 'activity'; at: string; id: string; body?: string; author?: string | null; created_by?: string; text?: string };
+  const rows: Row[] = [];
+  for (const c of comments) rows.push({ kind: 'comment', at: c.created_at, id: c.id, body: c.body, author: c.author, created_by: c.created_by });
+  if (!commentsOnly) {
+    for (const a of activity) {
+      if (a.kind === 'comment') continue;
+      const text = a.from_status ? `${STATUS_LABEL[a.from_status]} → ${STATUS_LABEL[a.to_status!]}` : STATUS_LABEL[a.to_status!];
+      rows.push({ kind: 'activity', at: a.created_at, id: a.id, text: `${text} · ${a.actor ?? ''}` });
+    }
+  }
+  rows.sort((a, b) => a.at.localeCompare(b.at));
+  return (
+    <div>
+      {rows.map((r) => (
+        <div key={r.kind + r.id} style={{ padding: '10px 0', borderBottom: `1px solid ${line}` }}>
+          {r.kind === 'comment' ? (
+            <>
+              <Flex justify="space-between">
+                <Typography.Text strong style={{ fontSize: 13 }}>{r.author}</Typography.Text>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>{relTime(r.at)}</Typography.Text>
+              </Flex>
+              <CommentBody id={r.id} body={r.body!} own={r.created_by === userId} onEdit={onEditComment} onDelete={onDeleteComment} />
+            </>
+          ) : (
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>{r.text} · {relTime(r.at)}</Typography.Text>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function CommentBody({ id, body, own, onEdit, onDelete }: { id: string; body: string; own: boolean; onEdit: (id: string, body: string) => Promise<void>; onDelete: (id: string) => Promise<void> }) {
+  const [editing, setEditing] = useState(false);
+  const [val, setVal] = useState(body);
+  if (editing) {
+    return (
+      <Input.TextArea
+        autoFocus
+        value={val}
+        onChange={(e) => setVal(e.target.value)}
+        onBlur={async () => {
+          setEditing(false);
+          if (val.trim() !== body) await onEdit(id, val.trim());
+        }}
+        autoSize
+        style={{ marginTop: 6 }}
+      />
+    );
+  }
+  return (
+    <Flex justify="space-between" gap={8} style={{ marginTop: 4 }}>
+      <div style={{ flex: 1 }}>{renderMd(body)}</div>
+      {own ? (
+        <Dropdown menu={{ items: [{ key: 'e', label: 'Edit', onClick: () => setEditing(true) }, { key: 'd', label: 'Delete', onClick: () => onDelete(id) }] }}>
+          <Button type="text" size="small" icon={<MoreOutlined />} />
+        </Dropdown>
+      ) : null}
+    </Flex>
+  );
+}
 
 export default function Roadmap() {
   const { message } = App.useApp();
@@ -138,7 +330,13 @@ export default function Roadmap() {
   const [sprintForm] = Form.useForm();
 
   const boardsQ = useQuery('list_boards');
-  const boards = boardsQ.rows as { id: string; name: string }[];
+  const boards = boardsQ.rows as { id: string; name: string; key_prefix: string; workflow: unknown }[];
+  const board = boards.find((b) => b.id === boardId);
+  const workflow = useMemo(() => parseWorkflow(board?.workflow), [board?.workflow]);
+  const [boardSettingsOpen, setBoardSettingsOpen] = useState(false);
+  const [workflowDraft, setWorkflowDraft] = useState('');
+  const [timelineCommentsOnly, setTimelineCommentsOnly] = useState(false);
+  const [localIssue, setLocalIssue] = useState<Issue | null>(null);
   useEffect(() => {
     if (!boardId && boards.length) setBoardId(boards[0].id);
   }, [boards, boardId]);
@@ -165,8 +363,12 @@ export default function Roadmap() {
   const createIssue = useAction('create_issue');
   const updateIssue = useAction('update_issue');
   const moveIssue = useAction('move_issue');
+  const reorderIssue = useAction('reorder_issue');
   const addComment = useAction('add_comment');
+  const updateComment = useAction('update_comment');
+  const deleteComment = useAction('delete_comment');
   const removeIssue = useAction('delete_issue');
+  const updateBoard = useAction('update_board');
   const createSprint = useAction('create_sprint');
   const startSprint = useAction('start_sprint');
   const completeSprint = useAction('complete_sprint');
@@ -230,18 +432,42 @@ export default function Roadmap() {
     activeQ.refetch();
   };
 
-  const moveCard = async (issue: Issue, to: ColStatus, position: number, sprint_id?: string | null) => {
+  const moveCard = async (issue: Issue, to: Status, position: number, sprint_id?: string | null) => {
+    const sid = sprint_id === undefined ? issue.sprint_id : sprint_id;
     try {
-      await moveIssue.run({ id: issue.id, from_status: issue.status, status: to, position, sprint_id: sprint_id === undefined ? issue.sprint_id : sprint_id });
+      if (issue.status === to) {
+        await reorderIssue.run({ id: issue.id, position, sprint_id: sid });
+      } else {
+        await moveIssue.run({
+          id: issue.id,
+          from_status: issue.status,
+          status: to,
+          position,
+          sprint_id: sid,
+          transition_event: transitionEvent(to),
+        });
+      }
     } catch (e: any) {
       deny(e);
     }
     refetchAll();
   };
 
+  const patchIssue = async (fields: Record<string, unknown>, rollback: Issue) => {
+    if (!localIssue) return;
+    setLocalIssue({ ...localIssue, ...fields } as Issue);
+    try {
+      await updateIssue.run({ id: localIssue.id, ...fields });
+      list.refetch();
+    } catch (e: any) {
+      setLocalIssue(rollback);
+      message.error(e.message || 'Update failed');
+    }
+  };
+
   const planToSprint = async (issue: Issue, sprintId: string | null, at: number, group: Issue[]) => {
     try {
-      await moveIssue.run({ id: issue.id, from_status: issue.status, status: issue.status, position: positionAt(group.filter((x) => x.id !== issue.id), at), sprint_id: sprintId });
+      await reorderIssue.run({ id: issue.id, position: positionAt(group.filter((x) => x.id !== issue.id), at), sprint_id: sprintId });
     } catch (e: any) {
       deny(e);
     }
@@ -251,39 +477,27 @@ export default function Roadmap() {
   const openIssue = useCallback(
     (i: Issue | 'new') => {
       setEditing(i);
+      setLocalIssue(i === 'new' ? null : i);
       form.resetFields();
-      if (i === 'new') form.setFieldsValue({ priority: 'medium', area: 'product', status: 'backlog', owner_id: user?.id, labels: [] });
-      else form.setFieldsValue({ ...i, status: i.status, estimate: i.estimate == null ? null : Number(i.estimate), labels: parseLabels(i.labels) });
+      if (i === 'new') form.setFieldsValue({ title: '', area: 'product', owner_id: user?.id });
     },
     [form, user?.id],
   );
 
-  const saveIssue = async () => {
+  const createNew = async () => {
     const v = await form.validateFields();
-    const fields = {
-      title: v.title,
-      description: v.description?.trim() || null,
-      area: v.area,
-      code: v.code?.trim() || null,
-      priority: v.priority,
-      plan: v.plan ?? null,
-      plan_section: v.plan_section?.trim() || null,
-      estimate: v.estimate ?? null,
-      labels: v.labels?.length ? v.labels : null,
-      owner_id: v.owner_id ?? null,
-      sprint_id: v.sprint_id ?? null,
-    };
+    if (!boardId) return;
+    const col = backlogIssues;
     try {
-      if (editing === 'new') {
-        if (!boardId) return;
-        const col = backlogIssues;
-        await createIssue.run({ board_id: boardId, status: 'backlog', position: positionAt(col, col.length), ...fields });
-        toast('Issue created');
-      } else if (current) {
-        await updateIssue.run({ id: current.id, ...fields });
-        if (v.status !== current.status) await moveIssue.run({ id: current.id, from_status: current.status, status: v.status, position: positionAt(columns[v.status as ColStatus] || [], 0), sprint_id: fields.sprint_id });
-        toast('Issue updated');
-      }
+      await createIssue.run({
+        board_id: boardId,
+        title: v.title,
+        area: v.area,
+        status: 'backlog',
+        position: positionAt(col, col.length),
+        owner_id: v.owner_id ?? null,
+      });
+      toast('Issue created');
       setEditing(null);
       refetchAll();
     } catch (e: any) {
@@ -366,11 +580,22 @@ export default function Roadmap() {
     setDrop(null);
     setDragId(null);
     if (!issue) return;
+    if (issue.status !== col && !allowedStatuses(workflow, issue.status).includes(col)) return;
     const rest = items.filter((c) => c.id !== issue.id);
     const before = items.slice(0, at).filter((c) => c.id !== issue.id).length;
     if (issue.status === col && items.indexOf(issue) === before) return;
-    moveCard(issue, col, positionAt(rest, before));
+    moveCard(issue, col, positionAt(rest, before), view === 'board' && activeSprint ? activeSprint.id : issue.sprint_id);
   };
+
+  const dragIssue = dragId ? allIssues.find((i) => i.id === dragId) : null;
+
+  useEffect(() => {
+    if (!current) {
+      setLocalIssue(null);
+      return;
+    }
+    setLocalIssue(allIssues.find((i) => i.id === current.id) ?? current);
+  }, [current?.id, allIssues, current]);
 
   const totalPts = boardIssues.reduce((s, i) => s + (Number(i.estimate) || 0), 0);
   const donePts = boardIssues.filter((i) => i.status === 'done').reduce((s, i) => s + (Number(i.estimate) || 0), 0);
@@ -385,6 +610,9 @@ export default function Roadmap() {
         </Flex>
         <Select value={boardId} onChange={setBoardId} loading={boardsQ.loading} options={boards.map((b) => ({ value: b.id, label: b.name }))} />
         <Menu mode="inline" selectedKeys={[view]} items={NAV.map((n) => ({ key: n.key, icon: n.icon, label: n.label }))} onClick={({ key }) => setView(key as View)} style={{ border: 'none', background: 'transparent', flex: 1 }} />
+        <Button type="text" icon={<SettingOutlined />} onClick={() => { setWorkflowDraft(JSON.stringify(workflow, null, 2)); setBoardSettingsOpen(true); }} style={{ justifyContent: 'flex-start' }}>
+          Board settings
+        </Button>
       </aside>
 
       <main style={{ flex: 1, display: 'flex', flexDirection: 'column', padding: 16, minWidth: 0, gap: 12 }}>
@@ -440,15 +668,17 @@ export default function Roadmap() {
                   {COLS.map((col) => {
                     const items = byCol(lane.issues)[col.id];
                     const target = drop?.col === col.id && drop.lane === lane.key;
+                    const canDrop = !dragIssue || dragIssue.status === col.id || allowedStatuses(workflow, dragIssue.status).includes(col.id);
                     return (
                       <div
                         key={col.id}
                         onDragOver={(e) => {
                           e.preventDefault();
+                          if (!canDrop) return;
                           if (!target) setDrop({ col: col.id, lane: lane.key, at: items.length });
                         }}
                         onDrop={onDropCol(col.id, lane.key, items)}
-                        style={{ background: colBg, border: `1px solid ${target ? accent : line}`, borderRadius: 10, minHeight: 100 }}
+                        style={{ background: colBg, border: `1px solid ${target ? accent : line}`, borderRadius: 10, minHeight: 100, opacity: canDrop ? 1 : 0.38 }}
                       >
                         <Flex justify="space-between" style={{ padding: '8px 10px 4px' }}>
                           <Typography.Text strong style={{ fontSize: 12 }}>{col.label}</Typography.Text>
@@ -564,82 +794,157 @@ export default function Roadmap() {
         </Form>
       </Modal>
 
-      <Drawer
-        title={editing === 'new' ? 'New issue' : current ? `${current.issue_key} · ${current.title}` : ''}
-        open={!!editing}
-        width={460}
-        onClose={() => setEditing(null)}
-        destroyOnClose
-        footer={
-          <Flex justify="space-between">
-            {current ? (
-              <Popconfirm title="Delete?" onConfirm={async () => { await removeIssue.run({ id: current.id }); setEditing(null); refetchAll(); }}>
-                <Button danger type="text">Delete</Button>
-              </Popconfirm>
-            ) : <span />}
-            <Space>
-              <Button onClick={() => setEditing(null)}>Cancel</Button>
-              <Button type="primary" loading={createIssue.loading || updateIssue.loading} onClick={saveIssue}>{editing === 'new' ? 'Create' : 'Save'}</Button>
-            </Space>
-          </Flex>
-        }
+      <Modal
+        title="Board workflow"
+        open={boardSettingsOpen}
+        onCancel={() => setBoardSettingsOpen(false)}
+        onOk={async () => {
+          if (!boardId) return;
+          try {
+            const wf = JSON.parse(workflowDraft);
+            await updateBoard.run({ id: boardId, workflow: wf });
+            setBoardSettingsOpen(false);
+            boardsQ.refetch();
+            toast('Workflow updated');
+          } catch (e: any) {
+            message.error(e.message || 'Invalid workflow JSON');
+          }
+        }}
       >
-        <Form form={form} layout="vertical">
-          <Form.Item name="title" label="Title" rules={[{ required: true }]}><Input /></Form.Item>
-          <Form.Item name="description" label="Description"><Input.TextArea autoSize={{ minRows: 4, maxRows: 14 }} /></Form.Item>
-          {current ? (
-            <Form.Item name="status" label="Status">
-              <Select options={[...COLS.map((c) => ({ value: c.id, label: c.label })), { value: 'canceled', label: 'Canceled' }, { value: 'duplicate', label: 'Duplicate' }]} />
-            </Form.Item>
-          ) : null}
-          <Flex gap={12}>
-            <Form.Item name="priority" label="Priority" style={{ flex: 1 }}><Select options={PRIORITIES.map((p) => ({ value: p, label: p }))} /></Form.Item>
-            <Form.Item name="estimate" label="Estimate" style={{ flex: 1 }}><InputNumber min={0} max={100} style={{ width: '100%' }} /></Form.Item>
-          </Flex>
-          <Flex gap={12}>
-            <Form.Item name="area" label="Area" style={{ flex: 1 }} rules={[{ required: true }]}><Select options={opts(AREA_LABEL)} /></Form.Item>
-            <Form.Item name="code" label="Code" style={{ flex: 1 }}><Input /></Form.Item>
-          </Flex>
-          <Form.Item name="labels" label="Labels"><Select mode="tags" tokenSeparators={[',']} /></Form.Item>
-          <Flex gap={12}>
-            <Form.Item name="plan" label="Plan" style={{ flex: 1 }}><Select allowClear options={opts(PLAN_LABEL)} /></Form.Item>
-            <Form.Item name="plan_section" label="Section" style={{ flex: 1 }}><Input /></Form.Item>
-          </Flex>
-          <Flex gap={12}>
-            <Form.Item name="owner_id" label="Assignee" style={{ flex: 1 }}><Select allowClear options={peopleOpts} /></Form.Item>
-            <Form.Item name="sprint_id" label="Sprint" style={{ flex: 1 }}><Select allowClear options={sprints.map((s) => ({ value: s.id, label: s.name }))} /></Form.Item>
-          </Flex>
-        </Form>
-        {current?.plan ? (
-          <div style={{ marginBottom: 12 }}>
-            {href ? <Typography.Link href={href} target="_blank" rel="noreferrer">{PLAN_LABEL[current.plan]}{current.plan_section ? ` #${current.plan_section}` : ''}</Typography.Link> : null}
+        <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
+          JSON with <code>edges</code> (from status → allowed targets) and <code>from_any</code> (e.g. canceled, duplicate).
+        </Typography.Paragraph>
+        <Input.TextArea rows={12} value={workflowDraft} onChange={(e) => setWorkflowDraft(e.target.value)} style={{ fontFamily: 'monospace', fontSize: 12 }} />
+      </Modal>
+
+      <Drawer open={!!editing} width={520} onClose={() => setEditing(null)} destroyOnClose closable styles={{ body: { paddingTop: 8 } }} title={null}>
+        {editing === 'new' ? (
+          <div style={{ padding: '8px 4px' }}>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>New issue</Typography.Text>
+            <Form form={form} layout="vertical" requiredMark={false} style={{ marginTop: 16 }}>
+              <Form.Item name="title" rules={[{ required: true }]}><Input placeholder="Title" variant="borderless" style={{ fontSize: 22, fontWeight: 600, padding: 0 }} /></Form.Item>
+              <Form.Item name="area" rules={[{ required: true }]}><Select placeholder="Area" options={opts(AREA_LABEL)} /></Form.Item>
+              <Form.Item name="owner_id"><Select allowClear placeholder="Assignee" options={peopleOpts} /></Form.Item>
+              <Button type="primary" onClick={createNew} loading={createIssue.loading}>Create</Button>
+            </Form>
           </div>
-        ) : null}
-        {current ? (
-          <>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>Sub-issues</Typography.Text>
-            {(childrenQ.rows as Issue[]).map((c) => (
-              <Flex key={c.id} style={{ fontSize: 12, padding: '3px 0' }}><Typography.Text code>{c.issue_key}</Typography.Text><span style={{ flex: 1, marginLeft: 8 }}>{c.title}</span></Flex>
-            ))}
-            <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 12 }}>Comments</Typography.Text>
-            {(commentsQ.rows as { id: string; body: string; author: string | null; created_at: string }[]).map((c) => (
-              <div key={c.id} style={{ fontSize: 12, borderBottom: `1px solid ${line}`, padding: '6px 0' }}>
-                <strong>{c.author ?? '—'}</strong> <Typography.Text type="secondary">{dayjs(c.created_at).format('MMM D HH:mm')}</Typography.Text>
-                <div style={{ whiteSpace: 'pre-wrap' }}>{c.body}</div>
+        ) : localIssue ? (
+          <div style={{ padding: '4px 8px 24px' }}>
+            <Flex justify="space-between" align="flex-start" style={{ marginBottom: 20 }}>
+              <Typography.Text type="secondary" style={{ fontFamily: 'monospace', fontSize: 13 }}>{localIssue.issue_key}</Typography.Text>
+              <Dropdown
+                menu={{
+                  items: [
+                    {
+                      key: 'del',
+                      danger: true,
+                      label: 'Delete issue',
+                      onClick: async () => {
+                        await removeIssue.run({ id: localIssue.id });
+                        setEditing(null);
+                        refetchAll();
+                      },
+                    },
+                  ],
+                }}
+              >
+                <Button type="text" icon={<MoreOutlined />} aria-label="More" />
+              </Dropdown>
+            </Flex>
+            <TitleEdit issue={localIssue} onSave={(title) => patchIssue({ title }, localIssue)} />
+            <DescEdit issue={localIssue} onSave={(description) => patchIssue({ description }, localIssue)} />
+            <div style={{ marginTop: 28, display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <PropRow label="Status" value={<Tag>{STATUS_LABEL[localIssue.status]}</Tag>}>
+                <Select
+                  autoFocus
+                  style={{ width: '100%' }}
+                  value={localIssue.status}
+                  options={[...Object.entries(STATUS_LABEL).map(([value, label]) => ({ value, label, disabled: value !== localIssue.status && !allowedStatuses(workflow, localIssue.status).includes(value as Status) }))]}
+                  onChange={async (st) => {
+                    const prev = localIssue;
+                    setLocalIssue({ ...localIssue, status: st });
+                    try {
+                      await moveIssue.run({ id: localIssue.id, from_status: prev.status, status: st, position: localIssue.position, sprint_id: localIssue.sprint_id, transition_event: transitionEvent(st) });
+                      list.refetch();
+                    } catch (e: any) {
+                      setLocalIssue(prev);
+                      message.error(e.message || 'Transition not allowed');
+                    }
+                  }}
+                />
+              </PropRow>
+              <PropRow label="Priority" value={<Tag color={PRIORITY_COLOR[localIssue.priority]}>{localIssue.priority}</Tag>}>
+                <Select style={{ width: '100%' }} value={localIssue.priority} options={PRIORITIES.map((p) => ({ value: p, label: p }))} onChange={(v) => patchIssue({ priority: v }, localIssue)} />
+              </PropRow>
+              <PropRow label="Assignee" value={localIssue.assignee || '—'}>
+                <Select allowClear style={{ width: '100%' }} value={localIssue.owner_id} options={peopleOpts} onChange={(v) => patchIssue({ owner_id: v ?? null }, localIssue)} />
+              </PropRow>
+              <PropRow label="Estimate" value={localIssue.estimate != null ? `${Number(localIssue.estimate)} pts` : '—'}>
+                <InputNumber min={0} max={100} style={{ width: '100%' }} value={localIssue.estimate == null ? undefined : Number(localIssue.estimate)} onChange={(v) => patchIssue({ estimate: v ?? null }, localIssue)} />
+              </PropRow>
+              <PropRow label="Labels" value={(parseLabels(localIssue.labels).join(', ') || '—')}>
+                <Select mode="tags" style={{ width: '100%' }} value={parseLabels(localIssue.labels)} onChange={(v) => patchIssue({ labels: v.length ? v : null }, localIssue)} />
+              </PropRow>
+              <PropRow label="Board" value={board?.name || '—'}>{null}</PropRow>
+              <PropRow label="Sprint" value={sprints.find((s) => s.id === localIssue.sprint_id)?.name || '—'}>
+                <Select allowClear style={{ width: '100%' }} value={localIssue.sprint_id} options={sprints.map((s) => ({ value: s.id, label: s.name }))} onChange={(v) => patchIssue({ sprint_id: v ?? null }, localIssue)} />
+              </PropRow>
+              <PropRow label="Area" value={AREA_LABEL[localIssue.area]}>
+                <Select style={{ width: '100%' }} value={localIssue.area} options={opts(AREA_LABEL)} onChange={(v) => patchIssue({ area: v }, localIssue)} />
+              </PropRow>
+              <PropRow label="Plan" value={localIssue.plan ? PLAN_LABEL[localIssue.plan] : '—'}>
+                <Select allowClear style={{ width: '100%' }} value={localIssue.plan} options={opts(PLAN_LABEL)} onChange={(v) => patchIssue({ plan: v ?? null }, localIssue)} />
+              </PropRow>
+              {localIssue.plan ? (
+                <PropRow label="Section" value={localIssue.plan_section || '—'}>
+                  <Input value={localIssue.plan_section || ''} onBlur={(e) => patchIssue({ plan_section: e.target.value.trim() || null }, localIssue)} />
+                </PropRow>
+              ) : null}
+            </div>
+            {href ? (
+              <Typography.Link href={href} target="_blank" rel="noreferrer" style={{ display: 'inline-block', marginTop: 16, fontSize: 13 }}>
+                {PLAN_LABEL[localIssue.plan!]}{localIssue.plan_section ? `#${localIssue.plan_section}` : ''}
+              </Typography.Link>
+            ) : null}
+            {(childrenQ.rows as Issue[]).length ? (
+              <div style={{ marginTop: 24 }}>
+                {(childrenQ.rows as Issue[]).map((c) => (
+                  <Typography.Link key={c.id} onClick={() => openIssue(c as Issue)} style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
+                    {c.issue_key} {c.title}
+                  </Typography.Link>
+                ))}
               </div>
-            ))}
-            <Space.Compact style={{ width: '100%', margin: '8px 0 12px' }}>
-              <Input.TextArea value={comment} onChange={(e) => setComment(e.target.value)} autoSize={{ minRows: 1, maxRows: 3 }} />
-              <Button type="primary" onClick={async () => { if (!current || !comment.trim()) return; await addComment.run({ issue_id: current.id, body: comment.trim() }); setComment(''); commentsQ.refetch(); activityQ.refetch(); }}>Post</Button>
-            </Space.Compact>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>Activity</Typography.Text>
-            {(activityQ.rows as { id: string; kind: string; from_status: Status | null; to_status: Status | null; detail: string | null; actor: string | null; created_at: string }[]).map((a) => (
-              <Flex key={a.id} justify="space-between" style={{ fontSize: 12, marginTop: 4 }}>
-                <span>{a.kind === 'comment' ? 'Comment' : a.from_status ? `${STATUS_LABEL[a.from_status]} → ${STATUS_LABEL[a.to_status!]}` : STATUS_LABEL[a.to_status!]} · {a.actor}</span>
-                <Typography.Text type="secondary">{dayjs(a.created_at).format('MMM D HH:mm')}</Typography.Text>
-              </Flex>
-            ))}
-          </>
+            ) : null}
+            <Flex justify="space-between" align="center" style={{ marginTop: 32, marginBottom: 12 }}>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>Timeline</Typography.Text>
+              <Space size={8}>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>Comments only</Typography.Text>
+                <Switch size="small" checked={timelineCommentsOnly} onChange={setTimelineCommentsOnly} />
+              </Space>
+            </Flex>
+            <TimelineBlock
+              comments={commentsQ.rows as { id: string; body: string; author: string | null; created_at: string; created_by: string }[]}
+              activity={activityQ.rows as { id: string; kind: string; from_status: Status | null; to_status: Status | null; detail: string | null; actor: string | null; created_at: string }[]}
+              commentsOnly={timelineCommentsOnly}
+              line={line}
+              userId={user?.id}
+              onEditComment={async (id, body) => { await updateComment.run({ id, body }); commentsQ.refetch(); }}
+              onDeleteComment={async (id) => { await deleteComment.run({ id }); commentsQ.refetch(); }}
+            />
+            <Input.TextArea
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+              placeholder="Leave a comment…"
+              autoSize={{ minRows: 2, maxRows: 6 }}
+              style={{ marginTop: 12, border: 'none', background: dark ? '#181b20' : '#f4f5f7', borderRadius: 8 }}
+              onPressEnter={(e) => {
+                if (!e.shiftKey && comment.trim()) {
+                  e.preventDefault();
+                  addComment.run({ issue_id: localIssue.id, body: comment.trim() }).then(() => { setComment(''); commentsQ.refetch(); activityQ.refetch(); });
+                }
+              }}
+            />
+          </div>
         ) : null}
       </Drawer>
     </div>
