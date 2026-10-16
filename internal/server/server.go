@@ -281,6 +281,7 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		h.Set("X-Frame-Options", "DENY")
+		s.setHSTS(h)
 		h.Set("Content-Security-Policy", fmt.Sprintf("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src %s; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'", s.Svc.Cfg.ContentURL))
 		if !s.cors(sw, r) {
 			return
@@ -296,6 +297,12 @@ type statusWriter struct {
 }
 
 func (w *statusWriter) WriteHeader(s int) { w.status = s; w.ResponseWriter.WriteHeader(s) }
+
+func (s *Server) setHSTS(h http.Header) {
+	if age := s.Svc.Cfg.HSTSMaxAge; age > 0 {
+		h.Set("Strict-Transport-Security", fmt.Sprintf("max-age=%d; includeSubDomains", age))
+	}
+}
 
 // cors implements strict CORS: same-origin by default; the content origin may call
 // the runtime endpoints with bearer app tokens (no cookies); an explicit allowlist

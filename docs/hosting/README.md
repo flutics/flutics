@@ -28,7 +28,7 @@ and TLS certificate, and the browser must reach both.
 | Listener | Variable (default) | Public URL variable | Serves |
 |---|---|---|---|
 | App origin | `MEADOW_ADDR` (`:8080`) | `MEADOW_PUBLIC_URL` | shell SPA, `/api/v1`, `/mcp`, `/sso`, `/scim/v2`, `/hooks/git`, `/healthz`, `/readyz` |
-| Content origin | `MEADOW_CONTENT_ADDR` (`:8081`) | `MEADOW_CONTENT_URL` | app iframes `/apps/{slug}/`, bundles, toolchain `/tc/…`, `/healthz` |
+| Content origin | `MEADOW_CONTENT_ADDR` (`:8081`) | `MEADOW_CONTENT_URL` | app iframes `/apps/{slug}/`, bundles, toolchain `/tc/…`, `/healthz`, `/readyz` |
 
 ```mermaid
 flowchart LR
@@ -91,7 +91,7 @@ deployment:
 | `MEADOW_TRUSTED_PROXIES` | unset | Always behind a proxy: CIDRs or IPs of the proxy/LB, or `private` (RFC 1918, loopback, ULA). Without it every request appears to come from the proxy and all users share one sign-in rate limit (10/min). |
 | `MEADOW_STORAGE` | `local` | `postgres` or `s3` as soon as there is more than one instance or no persistent disk. |
 | `MEADOW_S3_BUCKET`, `MEADOW_S3_REGION`, `MEADOW_S3_PREFIX`, `MEADOW_S3_ENDPOINT`, `MEADOW_S3_PATH_STYLE`, `MEADOW_S3_ACCESS_KEY_ID`, `MEADOW_S3_SECRET_ACCESS_KEY` | – | With `MEADOW_STORAGE=s3`. Without keys the AWS default credential chain applies (task role). Can also be set in Settings > Storage. |
-| `MEADOW_TELEMETRY` / `DO_NOT_TRACK` | on | `MEADOW_TELEMETRY=off` or `DO_NOT_TRACK=1` turns the daily anonymous report off ([what is sent](../../README.md#telemetry)). |
+| `MEADOW_TELEMETRY` / `DO_NOT_TRACK` | on | `MEADOW_TELEMETRY=off` or `DO_NOT_TRACK=1` turns the daily anonymous report off ([what is sent](../../README.md#telemetry)). With `MEADOW_ENV=production`, telemetry on requires a real `MEADOW_TELEMETRY_URL` (not the example default). |
 | `MCP_SERVER_ENABLED` | `true` | `false` removes `/mcp` (404). |
 | `MEADOW_DB_MAX_CONNS` | `20` | Lower it on small databases. |
 | `MEADOW_DRAIN_DELAY` / `MEADOW_SHUTDOWN_TIMEOUT` | `0s` / `25s` | Behind a load balancer: drain delay ≥ the LB's deregistration time. |
@@ -103,17 +103,19 @@ deployment:
 (RDS IAM tokens), `MEADOW_LOG_LEVEL`, `MEADOW_CORS_ORIGINS`,
 `MEADOW_TELEMETRY_URL`.
 
-**Do not set in production**: `MEADOW_INSECURE_COOKIES`,
-`MEADOW_DISABLE_RATE_LIMIT`, `MEADOW_RATE_LIMIT_BACKEND=memory` with several
-instances, and `MEADOW_SEED` except once for the bootstrap below.
+**Production**: set `MEADOW_ENV=production` so the server refuses to start with
+weak configuration (aggregated error listing every problem). **Do not set**:
+`MEADOW_INSECURE_COOKIES`, `MEADOW_DISABLE_RATE_LIMIT`,
+`MEADOW_RATE_LIMIT_BACKEND=memory`, `MEADOW_EVENTS=inprocess`,
+`MEADOW_LOG_LEVEL=debug`, or `MEADOW_SEED` except once for the bootstrap below.
 
 ## Health checks and migrations
 
 - `GET /healthz` (both listeners): liveness, no dependencies. Use it for
   container health checks.
-- `GET /readyz` (app listener only): `503` while draining, while Postgres is
+- `GET /readyz` (both listeners): `503` while draining, while Postgres is
   unreachable, while migrations are pending, or while the Redis store (if
-  configured) is down. Use it for load balancer health checks.
+  configured) is down. Use it for load balancer health checks on each origin.
 - Every instance applies migrations at start under a Postgres advisory lock
   (727001), then built-in roles and seed data under 727002. Instances starting
   together wait for each other, so concurrent starts are safe.
@@ -159,7 +161,9 @@ accounts. Until that exists, bootstrap with the seed once (verified):
 - [ ] Telemetry choice made (`MEADOW_TELEMETRY=off` or leave on).
 - [ ] SSO: global (`MEADOW_OIDC_*`) or per workspace in Settings, redirect URI
       `https://<app host>/sso/callback`; SCIM base URL `https://<app host>/scim/v2`.
-- [ ] HSTS: Meadow does not send `Strict-Transport-Security`; add it at the
-      proxy (the example configs do).
+- [ ] HSTS: with `MEADOW_ENV=production`, Meadow sends
+      `Strict-Transport-Security: max-age=…; includeSubDomains` on both listeners
+      (override with `MEADOW_HSTS_MAX_AGE`; `0` disables). You can still add it
+      at the proxy.
 - [ ] Load balancer health check on `/readyz`; container health check on `/healthz`.
 - [ ] `MCP_SERVER_ENABLED` decided; agents use workspace-bound PATs with minimal scopes.

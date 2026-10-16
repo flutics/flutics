@@ -1,0 +1,108 @@
+package config
+
+import (
+	"strings"
+	"testing"
+)
+
+func prodCfg() Config {
+	c := Load()
+	c.Env = "production"
+	c.Secret = strings.Repeat("x", 32)
+	c.PublicURL = "https://meadow.example.com"
+	c.ContentURL = "https://apps.meadow-content.example.net"
+	c.DatabaseURL = "postgres://u:p@db.example.com:5432/meadow?sslmode=require"
+	c.Seed = false
+	c.InsecureCookies = false
+	c.DisableRateLimit = false
+	c.LogLevel = "info"
+	c.RateLimitBackend = "postgres"
+	c.Events = "outbox"
+	c.Telemetry = false
+	return c
+}
+
+func TestValidateProduction_ok(t *testing.T) {
+	if err := ValidateProduction(prodCfg()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestValidateProduction_dbTLS(t *testing.T) {
+	cfg := prodCfg()
+	cfg.DatabaseURL = "postgres://u:p@db.example.com:5432/meadow?sslmode=verify-ca"
+	if err := ValidateProduction(cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg.DatabaseURL = "host=db.example.com user=u password=p dbname=meadow sslmode=require"
+	if err := ValidateProduction(cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg.DatabaseURL = "postgres://u:p@db.example.com:5432/meadow"
+	cfg.DBIAMAuth = true
+	if err := ValidateProduction(cfg); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestValidateProduction_invalid(t *testing.T) {
+	cases := []struct {
+		name string
+		mut  func(*Config)
+		want string
+	}{
+		{"dev secret", func(c *Config) { c.Secret = DevSecret }, "MEADOW_SECRET"},
+		{"short secret", func(c *Config) { c.Secret = "short" }, "MEADOW_SECRET"},
+		{"http public url", func(c *Config) { c.PublicURL = "http://meadow.example.com" }, "MEADOW_PUBLIC_URL"},
+		{"missing content url", func(c *Config) { c.ContentURL = "" }, "MEADOW_CONTENT_URL"},
+		{"same host", func(c *Config) { c.ContentURL = "https://meadow.example.com" }, "same host"},
+		{"same registrable domain", func(c *Config) {
+			c.PublicURL = "https://app.example.com"
+			c.ContentURL = "https://apps.example.com"
+		}, "different registrable domain"},
+		{"sslmode disable", func(c *Config) { c.DatabaseURL = "postgres://u:p@h/db?sslmode=disable" }, "TLS"},
+		{"invalid hsts max age", func(c *Config) { c.HSTSMaxAgeInvalid = true }, "MEADOW_HSTS_MAX_AGE"},
+		{"seed", func(c *Config) { c.Seed = true }, "MEADOW_SEED"},
+		{"insecure cookies", func(c *Config) { c.InsecureCookies = true }, "MEADOW_INSECURE_COOKIES"},
+		{"disable rate limit", func(c *Config) { c.DisableRateLimit = true }, "MEADOW_DISABLE_RATE_LIMIT"},
+		{"debug log", func(c *Config) { c.LogLevel = "debug" }, "MEADOW_LOG_LEVEL"},
+		{"memory limiter", func(c *Config) { c.RateLimitBackend = "memory" }, "MEADOW_RATE_LIMIT_BACKEND"},
+		{"inprocess events", func(c *Config) { c.Events = "inprocess" }, "MEADOW_EVENTS"},
+		{"default telemetry url", func(c *Config) {
+			c.Telemetry = true
+			c.TelemetryURL = DefaultTelemetryURL
+		}, "MEADOW_TELEMETRY_URL"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := prodCfg()
+			tc.mut(&cfg)
+			err := ValidateProduction(cfg)
+			if err == nil {
+				t.Fatal("expected error")
+			}
+			msg := err.Error()
+			if !strings.Contains(msg, "production configuration invalid") {
+				t.Fatalf("message: %q", msg)
+			}
+			if !strings.Contains(msg, tc.want) {
+				t.Fatalf("want substring %q in:\n%s", tc.want, msg)
+			}
+		})
+	}
+}
+
+func TestValidateProduction_aggregates(t *testing.T) {
+	cfg := prodCfg()
+	cfg.Secret = DevSecret
+	cfg.Seed = true
+	cfg.LogLevel = "debug"
+	err := ValidateProduction(cfg)
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	n := strings.Count(err.Error(), "\n- ")
+	if n < 2 {
+		t.Fatalf("expected multiple problems, got:\n%s", err)
+	}
+}

@@ -53,7 +53,11 @@ func main() {
 }
 
 func run(cfg config.Config, migrateOnly bool, log *slog.Logger) error {
-	if cfg.Secret == config.DevSecret || len(cfg.Secret) < 32 {
+	if config.IsProduction(cfg.Env) {
+		if err := config.ValidateProduction(cfg); err != nil {
+			return err
+		}
+	} else if cfg.Secret == config.DevSecret || len(cfg.Secret) < 32 {
 		if !strings.HasPrefix(cfg.PublicURL, "http://localhost") && !strings.HasPrefix(cfg.PublicURL, "http://127.0.0.1") {
 			return errors.New("MEADOW_SECRET must be set to a random value of at least 32 characters outside local development")
 		}
@@ -177,8 +181,18 @@ func run(cfg config.Config, migrateOnly bool, log *slog.Logger) error {
 			return nil
 		}
 	}
-	api := &http.Server{Addr: cfg.Addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 120 * time.Second}
-	content := &http.Server{Addr: cfg.ContentAddr, Handler: srv.ContentHandler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 120 * time.Second}
+	httpSrv := func(addr string, h http.Handler) *http.Server {
+		return &http.Server{
+			Addr:              addr,
+			Handler:           h,
+			ReadHeaderTimeout: cfg.HTTPReadHeaderTimeout,
+			ReadTimeout:       cfg.HTTPReadTimeout,
+			WriteTimeout:      cfg.HTTPWriteTimeout,
+			IdleTimeout:       cfg.HTTPIdleTimeout,
+		}
+	}
+	api := httpSrv(cfg.Addr, srv.Handler())
+	content := httpSrv(cfg.ContentAddr, srv.ContentHandler())
 	errc := make(chan error, 2)
 	go func() { errc <- api.ListenAndServe() }()
 	go func() { errc <- content.ListenAndServe() }()
