@@ -554,6 +554,10 @@ func formBool(r *http.Request, k string) bool {
 // force, dry_run, git_sha, git_ref, repo_url.
 func (s *Server) publish(c *Ctx) error {
 	r := c.R
+	// ponytail: Server.ReadTimeout is short; uploads can be large — match write budget.
+	if dl := s.Svc.Cfg.HTTPWriteTimeout; dl > 0 {
+		_ = http.NewResponseController(c.W).SetReadDeadline(time.Now().Add(dl))
+	}
 	if err := r.ParseMultipartForm(maxBody); err != nil {
 		return &core.Error{Status: 400, Msg: "expected multipart/form-data with manifest and bundle"}
 	}

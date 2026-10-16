@@ -85,6 +85,8 @@ type Config struct {
 
 	// HSTS max-age in seconds; 0 disables the header. Production defaults to one year.
 	HSTSMaxAge int
+	// HSTSMaxAgeInvalid is set when MEADOW_HSTS_MAX_AGE is non-empty but not a valid integer.
+	HSTSMaxAgeInvalid bool
 }
 
 // DefaultTelemetryURL is a placeholder for the telemetry collector (cmd/meadow-cloud);
@@ -187,8 +189,12 @@ func Load() Config {
 	tel, telOff := telemetry()
 	meadowEnv := strings.ToLower(strings.TrimSpace(env("MEADOW_ENV", "")))
 	hsts := 0
+	hstsInvalid := false
 	if v := strings.TrimSpace(os.Getenv("MEADOW_HSTS_MAX_AGE")); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			hstsInvalid = true
+		} else {
 			hsts = n
 		}
 	} else if IsProduction(meadowEnv) {
@@ -257,5 +263,6 @@ func Load() Config {
 		HTTPWriteTimeout:      durEnv("MEADOW_HTTP_WRITE_TIMEOUT", 10*time.Minute),
 		HTTPIdleTimeout:       durEnv("MEADOW_HTTP_IDLE_TIMEOUT", 120*time.Second),
 		HSTSMaxAge:            hsts,
+		HSTSMaxAgeInvalid:     hstsInvalid,
 	}
 }
