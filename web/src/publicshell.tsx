@@ -1,15 +1,26 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useParams, useSearchParams } from 'react-router-dom';
+
+function iframeAllow(perms?: string[]) {
+  const base = ['clipboard-write'];
+  if (perms?.includes('microphone')) base.push('microphone');
+  return base.join('; ');
+}
 
 export function PublicShell() {
-  const { ws = '', app: appSlug = '' } = useParams();
+  const { ws = '', app: appSlug = '', token: pathToken } = useParams();
+  const [search] = useSearchParams();
+  const linkToken = pathToken || search.get('t') || '';
   const frame = useRef<HTMLIFrameElement>(null);
   const [src, setSrc] = useState('');
+  const [allow, setAllow] = useState('clipboard-write');
   const contentOrigin = useRef('');
 
   const send = useCallback((msg: any) => {
     frame.current?.contentWindow?.postMessage(msg, contentOrigin.current);
   }, []);
+
+  const tokenBody = useMemo(() => (linkToken ? { link_token: linkToken } : {}), [linkToken]);
 
   useEffect(() => {
     fetch('/api/v1/me').then((r) => r.json()).then((m) => {
@@ -23,17 +34,38 @@ export function PublicShell() {
     const onMsg = async (ev: MessageEvent) => {
       if (ev.source !== frame.current?.contentWindow || ev.origin !== contentOrigin.current) return;
       if (ev.data?.type === 'meadow:ready' || ev.data?.type === 'meadow:token-request') {
-        const t = await fetch(`/api/v1/public/workspaces/${ws}/apps/${appSlug}/token`, { method: 'POST' }).then((r) => r.json());
-        send({ type: ev.data.type === 'meadow:ready' ? 'meadow:init' : 'meadow:token', token: t.token, expires_at: t.expires_at, theme: 'light', workspace: { slug: ws } });
+        const t = await fetch(`/api/v1/public/workspaces/${ws}/apps/${appSlug}/token`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(tokenBody),
+        }).then((r) => r.json());
+        if (t.permissions) setAllow(iframeAllow(t.permissions));
+        send({
+          type: ev.data.type === 'meadow:ready' ? 'meadow:init' : 'meadow:token',
+          token: t.token,
+          expires_at: t.expires_at,
+          theme: 'light',
+          workspace: { slug: ws },
+          link_token: linkToken || undefined,
+        });
       }
     };
     window.addEventListener('message', onMsg);
     return () => window.removeEventListener('message', onMsg);
-  }, [ws, appSlug, send]);
+  }, [ws, appSlug, send, tokenBody, linkToken]);
 
   return (
     <div className="mk pub-shell" data-theme="light">
-      {src && <iframe ref={frame} title={appSlug} src={src} style={{ border: 0, width: '100%', height: '100vh', maxWidth: '100vw' }} sandbox="allow-scripts allow-same-origin" />}
+      {src && (
+        <iframe
+          ref={frame}
+          title={appSlug}
+          src={src}
+          style={{ border: 0, width: '100%', height: '100vh', maxWidth: '100vw' }}
+          sandbox="allow-scripts allow-same-origin allow-forms"
+          allow={allow}
+        />
+      )}
     </div>
   );
 }

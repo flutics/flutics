@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -139,9 +140,16 @@ func (s *Service) beginSession(ctx context.Context, rt *appRuntime, id *Identity
 	if kind == "" {
 		kind = "internal"
 	}
+	linkTok := id.LinkToken
+	linkHash := ""
+	if linkTok != "" {
+		linkHash = hex.EncodeToString(auth.HashToken(linkTok))
+	}
 	if _, err := tx.Exec(ctx, `select set_config('meadow.user_id', $1, true), set_config('meadow.user_email', $2, true),
-		set_config('meadow.groups', $3, true), set_config('meadow.user_kind', $4, true), set_config('search_path', $5, true), set_config('statement_timeout', $6, true)`,
-		id.UserID, id.Email, string(groups), kind, strings.Join(path, ", "), statementTimeout.String()); err != nil {
+		set_config('meadow.groups', $3, true), set_config('meadow.user_kind', $4, true),
+		set_config('meadow.link_token', $5, true), set_config('meadow.link_token_hash', $6, true),
+		set_config('search_path', $7, true), set_config('statement_timeout', $8, true)`,
+		id.UserID, id.Email, string(groups), kind, linkTok, linkHash, strings.Join(path, ", "), statementTimeout.String()); err != nil {
 		tx.Rollback(ctx)
 		return nil, err
 	}
@@ -602,6 +610,9 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 			return "uuid"
 		}
 		if c := t.Column(name); c != nil {
+			if c.Type == "file" {
+				return "uuid"
+			}
 			pt, _ := manifest.PGType(c.Type)
 			return pt
 		}
@@ -616,6 +627,7 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 		val any
 	}
 	sets, keys := []kv{}, []kv{}
+	var consumedFiles []string
 	for _, ar := range a.Args {
 		raw, present := args[ar.Name]
 		if !present && !isKey[ar.Name] {
@@ -626,13 +638,24 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 		if !present && ar.Default == nil && !ar.Optional {
 			return nil, errf(400, "argument %q is required", ar.Name)
 		}
-		v, err := ar.Coerce(raw)
-		if err != nil {
-			return nil, &Error{Status: 400, Msg: err.Error()}
-		}
 		var val any
-		if v != nil {
-			val = *v
+		if ar.Type == "file" {
+			sval, err := s.ResolveFileArg(ctx, rt.AppID, ar, fmt.Sprint(raw), id)
+			if err != nil {
+				return nil, err
+			}
+			if sval != "" {
+				val = sval
+				consumedFiles = append(consumedFiles, sval)
+			}
+		} else {
+			v, err := ar.Coerce(raw)
+			if err != nil {
+				return nil, &Error{Status: 400, Msg: err.Error()}
+			}
+			if v != nil {
+				val = *v
+			}
 		}
 		if isKey[ar.Name] {
 			if val == nil {
@@ -763,6 +786,9 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 		return nil, mapPgErr(err)
 	}
 	afterCommit()
+	for _, fid := range consumedFiles {
+		s.MarkUploadConsumed(ctx, fid)
+	}
 	s.Audit(ctx, rt.WorkspaceID, id.UserID, id.Email, "action.run", rt.Slug+"."+a.ID, map[string]any{"rows": res.RowCount})
 	return res, nil
 }
