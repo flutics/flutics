@@ -413,9 +413,14 @@ query and action may set `allow_external` and `allow_anonymous` (default
 deny). App SQL may call `current_user_kind()` (`internal`, `external`, or
 `anonymous`) and `meadow_rt.link_token_hash()` for per-link
 access. Anonymous traffic uses the runtime without login, is rate-limited by IP,
-and cannot use API tokens or MCP. Manifest `file` arguments support staged
-uploads with MIME and size limits; `permissions: [microphone]` grants the iframe
-microphone capability. See `examples/waitlist/`, `examples/homework/`, and
+and cannot use API tokens or MCP. Staged file uploads are **off by default**:
+set `uploads.enabled: true` and declare `uploads.slots` (or `file` action
+arguments with MIME types, extensions, `max_bytes`, `max_files_per_actor`,
+`retention`, and who may upload). Bytes are stored in Postgres
+(`meadow.app_upload_chunks`) unless legacy bundle storage keys are present.
+Instance admins can read per-app usage at `GET /api/v1/admin/uploads/usage`.
+`permissions: [microphone]` grants the iframe microphone capability. See
+`examples/waitlist/`, `examples/homework/`, and
 `docs/external-access.md`.
 
 ## Storage

@@ -83,8 +83,8 @@ type CompiledQuery struct {
 
 // Compiled holds executable artifacts produced by validation.
 type Compiled struct {
-	Queries      map[string]*CompiledQuery
-	Views        map[string]string
+	Queries       map[string]*CompiledQuery
+	Views         map[string]string
 	Transactions  map[string]*CompiledTransaction
 	StateMachines map[string]*CompiledStateMachine
 }
@@ -420,6 +420,7 @@ func Validate(m *Manifest) *Result {
 		}
 		validateAction(r, p, a, m, tables, seqNames, allowed, comp)
 	}
+	validateUploads(r, m)
 
 	exportNames := map[string]bool{}
 	for _, t := range m.Tables {
@@ -532,6 +533,43 @@ func validateColumn(r *Result, p string, c *Column, tables map[string]*Table) {
 	}
 }
 
+func validateUploads(r *Result, m *Manifest) {
+	hasFile := false
+	for _, a := range m.Actions {
+		for _, ar := range a.Args {
+			if ar.Type == "file" {
+				hasFile = true
+			}
+		}
+	}
+	if m.Uploads != nil && m.Uploads.Enabled {
+		defRet := m.Uploads.Retention
+		for name, slot := range m.Uploads.Slots {
+			p := "uploads.slots." + name
+			if slot == nil {
+				r.err(p, "is required")
+				continue
+			}
+			if _, err := MergeUploadPolicy(slot, &Arg{Type: "file", MimeTypes: slot.MimeTypes, Extensions: slot.Extensions, MaxBytes: slot.MaxBytes,
+				MaxFilesPerActor: slot.MaxFilesPerActor, Retention: slot.Retention, AllowInternal: slot.AllowInternal, AllowExternal: slot.AllowExternal,
+				AllowAnonymous: slot.AllowAnonymous, RequireLinkToken: slot.RequireLinkToken}, defRet); err != nil {
+				r.err(p, "%v", err)
+			}
+			if _, err := parseRetention(slot.Retention); slot.Retention != "" && err != nil {
+				r.err(p+".retention", "invalid duration")
+			}
+		}
+		if defRet != "" {
+			if _, err := parseRetention(defRet); err != nil {
+				r.err("uploads.retention", "invalid duration")
+			}
+		}
+	}
+	if hasFile && (m.Uploads == nil || !m.Uploads.Enabled) {
+		r.err("uploads.enabled", "must be true when actions declare file arguments")
+	}
+}
+
 func validateArg(r *Result, p string, a *Arg, m *Manifest) {
 	if a.Ref != "" && a.Type == "" {
 		a.Type = "enum"
@@ -569,6 +607,11 @@ func validateArg(r *Result, p string, a *Arg, m *Manifest) {
 		}
 		if a.MaxBytes <= 0 {
 			r.err(p+".max_bytes", "file args need max_bytes")
+		}
+		if a.Retention != "" {
+			if _, err := parseRetention(a.Retention); err != nil {
+				r.err(p+".retention", "invalid duration")
+			}
 		}
 	}
 	if a.Source == "session" {

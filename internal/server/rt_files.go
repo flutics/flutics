@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -24,8 +25,21 @@ func (s *Server) rtUpload(c *Ctx) error {
 		return err
 	}
 	id := s.rtIdentity(c, a.WorkspaceID)
-	if id.Kind == "anonymous" && id.LinkToken == "" {
-		return &core.Error{Status: 403, Msg: "capability link required"}
+	actionID := strings.TrimSpace(c.R.URL.Query().Get("action"))
+	field := strings.TrimSpace(c.R.URL.Query().Get("field"))
+	if actionID == "" || field == "" {
+		return &core.Error{Status: 400, Msg: "action and field query parameters are required"}
+	}
+	policy, err := s.Svc.UploadPolicyFor(ctx, a.ID, actionID, field)
+	if err != nil {
+		return err
+	}
+	_, act, err := s.Svc.FileArgForApp(ctx, a.ID, actionID, field)
+	if err != nil {
+		return err
+	}
+	if id.Kind == "anonymous" && !act.AllowAnonymous {
+		return &core.Error{Status: 403, Msg: "anonymous uploads not allowed for this action"}
 	}
 	ip := s.clientIP(c.R)
 	if !s.Svc.Limiter.Allow(ctx, "upload:ip:"+ip, 30, time.Minute) {
@@ -37,29 +51,7 @@ func (s *Server) rtUpload(c *Ctx) error {
 			return &core.Error{Status: 429, Code: "rate_limited", Msg: "rate limit exceeded"}
 		}
 	}
-	actionID := strings.TrimSpace(c.R.URL.Query().Get("action"))
-	field := strings.TrimSpace(c.R.URL.Query().Get("field"))
-	if actionID == "" || field == "" {
-		return &core.Error{Status: 400, Msg: "action and field query parameters are required"}
-	}
-	ar, act, err := s.Svc.FileArgForApp(ctx, a.ID, actionID, field)
-	if err != nil {
-		return err
-	}
-	detail, err := s.Svc.GetApp(ctx, a.WorkspaceID, a.Slug)
-	if err != nil || detail.Manifest == nil {
-		return &core.Error{Status: 500, Msg: "app manifest missing"}
-	}
-	m := detail.Manifest
-	if id.Kind == "anonymous" && !act.AllowAnonymous {
-		return &core.Error{Status: 403, Msg: "anonymous uploads not allowed for this action"}
-	}
-	if !strings.Contains(actionID, ".") {
-		if err := core.CheckTableAccess(id, m.Table(act.Table), true); err != nil {
-			return err
-		}
-	}
-	maxBody := int64(ar.MaxBytes) + uploadMultipartSlack
+	maxBody := int64(policy.MaxBytes) + uploadMultipartSlack
 	if maxBody <= uploadMultipartSlack {
 		maxBody = int64(core.DefaultUploadMax()) + uploadMultipartSlack
 	}
@@ -73,7 +65,8 @@ func (s *Server) rtUpload(c *Ctx) error {
 	}
 	defer fh.Close()
 	ct := hdr.Header.Get("Content-Type")
-	uploadID, err := s.Svc.StageUpload(ctx, a.ID, field, ct, fh, ar.MaxBytes, ar.MimeTypes, id)
+	filename := hdr.Filename
+	uploadID, err := s.Svc.StageUpload(ctx, a.ID, actionID, field, filename, ct, fh, policy, id)
 	if err != nil {
 		return err
 	}
@@ -108,6 +101,8 @@ func (s *Server) rtFileGet(c *Ctx) error {
 		return err
 	}
 	c.W.Header().Set("Content-Type", ct)
+	c.W.Header().Set("X-Content-Type-Options", "nosniff")
+	c.W.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=\"%s\"", uploadID))
 	c.W.Header().Set("Cache-Control", "private, max-age=60")
 	c.W.Write(data)
 	return nil

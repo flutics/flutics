@@ -7,27 +7,28 @@ import "strings"
 
 // Manifest is the normalized form of meadow.yaml. It is stored as JSON per app version.
 type Manifest struct {
-	Manifest    int           `json:"manifest"`
-	Kind        string        `json:"kind"` // app | dataset
-	Name        string        `json:"name"`
-	Slug        string        `json:"slug"`
-	Description string        `json:"description,omitempty"`
-	Workspace   string        `json:"workspace,omitempty"`
-	Category    string        `json:"category,omitempty"`
-	Color       string        `json:"color,omitempty"`
-	Version     string        `json:"version,omitempty"`
-	Toolchain   string        `json:"toolchain"`
-	Owners      []string      `json:"owners,omitempty"`
-	Connections []*Connection `json:"connections,omitempty"`
-	Sequences      []Sequence      `json:"sequences,omitempty" yaml:"sequences"`
-	StateMachines  []StateMachine  `json:"state_machines,omitempty"`
-	Tables      []*Table      `json:"tables"`
-	Queries     []*Query      `json:"queries"`
-	Actions     []*Action     `json:"actions"`
-	Exports     []*Export     `json:"exports"`
-	Imports     []string      `json:"imports,omitempty"`
-	Access      Access        `json:"access,omitempty"`
-	Permissions []string      `json:"permissions,omitempty" yaml:"permissions"`
+	Manifest      int            `json:"manifest"`
+	Kind          string         `json:"kind"` // app | dataset
+	Name          string         `json:"name"`
+	Slug          string         `json:"slug"`
+	Description   string         `json:"description,omitempty"`
+	Workspace     string         `json:"workspace,omitempty"`
+	Category      string         `json:"category,omitempty"`
+	Color         string         `json:"color,omitempty"`
+	Version       string         `json:"version,omitempty"`
+	Toolchain     string         `json:"toolchain"`
+	Owners        []string       `json:"owners,omitempty"`
+	Connections   []*Connection  `json:"connections,omitempty"`
+	Sequences     []Sequence     `json:"sequences,omitempty" yaml:"sequences"`
+	StateMachines []StateMachine `json:"state_machines,omitempty"`
+	Tables        []*Table       `json:"tables"`
+	Queries       []*Query       `json:"queries"`
+	Actions       []*Action      `json:"actions"`
+	Exports       []*Export      `json:"exports"`
+	Imports       []string       `json:"imports,omitempty"`
+	Uploads       *Uploads       `json:"uploads,omitempty" yaml:"uploads"`
+	Access        Access         `json:"access,omitempty"`
+	Permissions   []string       `json:"permissions,omitempty" yaml:"permissions"`
 }
 
 // Access declares whether an app may be shared with external users or opened anonymously.
@@ -50,18 +51,18 @@ type Connection struct {
 var ConnectionKinds = []string{"snowflake"}
 
 type Table struct {
-	Name       string     `json:"name"`
-	RenameFrom  string   `json:"rename_from,omitempty" yaml:"rename_from"`
-	Migrate     []string `json:"migrate,omitempty" yaml:"migrate"`
-	PostMigrate []string `json:"post_migrate,omitempty" yaml:"post_migrate"`
-	Hooks       []string `json:"hooks,omitempty" yaml:"hooks"` // idempotent SQL run on every publish (functions, triggers)
-	Visibility string     `json:"visibility,omitempty"` // private (default) | protected | public
-	ShareWith  []string   `json:"share_with,omitempty"`
-	Columns    []*Column  `json:"columns"`
-	Indexes    [][]string `json:"indexes,omitempty"`
-	RLS             RLS  `json:"rls"`
-	AllowExternal   bool `json:"allow_external,omitempty" yaml:"allow_external"`
-	AllowAnonymous  bool `json:"allow_anonymous,omitempty" yaml:"allow_anonymous"`
+	Name           string     `json:"name"`
+	RenameFrom     string     `json:"rename_from,omitempty" yaml:"rename_from"`
+	Migrate        []string   `json:"migrate,omitempty" yaml:"migrate"`
+	PostMigrate    []string   `json:"post_migrate,omitempty" yaml:"post_migrate"`
+	Hooks          []string   `json:"hooks,omitempty" yaml:"hooks"` // idempotent SQL run on every publish (functions, triggers)
+	Visibility     string     `json:"visibility,omitempty"`         // private (default) | protected | public
+	ShareWith      []string   `json:"share_with,omitempty"`
+	Columns        []*Column  `json:"columns"`
+	Indexes        [][]string `json:"indexes,omitempty"`
+	RLS            RLS        `json:"rls"`
+	AllowExternal  bool       `json:"allow_external,omitempty" yaml:"allow_external"`
+	AllowAnonymous bool       `json:"allow_anonymous,omitempty" yaml:"allow_anonymous"`
 }
 
 type RLS struct {
@@ -86,19 +87,26 @@ type Column struct {
 }
 
 type Arg struct {
-	Name      string   `json:"name"`
-	Type      string   `json:"type,omitempty" yaml:"type"`
-	Required  bool     `json:"required,omitempty" yaml:"required"`
-	Optional  bool     `json:"optional,omitempty" yaml:"optional"`
-	Default   any      `json:"default,omitempty" yaml:"default"`
-	Min       *float64 `json:"min,omitempty" yaml:"min"`
-	Max       *float64 `json:"max,omitempty" yaml:"max"`
-	MaxLength int      `json:"max_length,omitempty" yaml:"max_length"`
-	Values    []string `json:"values,omitempty" yaml:"values"`
-	Ref       string   `json:"ref,omitempty" yaml:"ref"`
-	Source    string   `json:"source,omitempty" yaml:"source"` // "session" for server-injected args
-	MimeTypes []string `json:"mime_types,omitempty" yaml:"mime_types"`
-	MaxBytes  int      `json:"max_bytes,omitempty" yaml:"max_bytes"`
+	Name             string   `json:"name"`
+	Type             string   `json:"type,omitempty" yaml:"type"`
+	Required         bool     `json:"required,omitempty" yaml:"required"`
+	Optional         bool     `json:"optional,omitempty" yaml:"optional"`
+	Default          any      `json:"default,omitempty" yaml:"default"`
+	Min              *float64 `json:"min,omitempty" yaml:"min"`
+	Max              *float64 `json:"max,omitempty" yaml:"max"`
+	MaxLength        int      `json:"max_length,omitempty" yaml:"max_length"`
+	Values           []string `json:"values,omitempty" yaml:"values"`
+	Ref              string   `json:"ref,omitempty" yaml:"ref"`
+	Source           string   `json:"source,omitempty" yaml:"source"` // "session" for server-injected args
+	MimeTypes        []string `json:"mime_types,omitempty" yaml:"mime_types"`
+	Extensions       []string `json:"extensions,omitempty" yaml:"extensions"`
+	MaxBytes         int      `json:"max_bytes,omitempty" yaml:"max_bytes"`
+	MaxFilesPerActor int      `json:"max_files_per_actor,omitempty" yaml:"max_files_per_actor"`
+	Retention        string   `json:"retention,omitempty" yaml:"retention"`
+	AllowInternal    bool     `json:"allow_internal,omitempty" yaml:"allow_internal"`
+	AllowExternal    bool     `json:"allow_external,omitempty" yaml:"allow_external"`
+	AllowAnonymous   bool     `json:"allow_anonymous,omitempty" yaml:"allow_anonymous"`
+	RequireLinkToken bool     `json:"require_link_token,omitempty" yaml:"require_link_token"`
 }
 
 type Limits struct {
@@ -120,15 +128,15 @@ type Query struct {
 	// Snowflake session settings (only with a Snowflake connection). The
 	// connection's OAuth scope is session:role-any, so the query picks the role
 	// and Snowflake checks that the signed-in user holds it.
-	Role      string  `json:"role,omitempty"`
-	Warehouse string  `json:"warehouse,omitempty"`
-	Database  string  `json:"database,omitempty"`
-	Schema    string  `json:"schema,omitempty"`
-	Args      []*Arg  `json:"args"`
-	RateLimit       string  `json:"rate_limit"`
-	Limits          *Limits `json:"limits,omitempty"`
-	AllowExternal   bool    `json:"allow_external,omitempty" yaml:"allow_external"`
-	AllowAnonymous  bool    `json:"allow_anonymous,omitempty" yaml:"allow_anonymous"`
+	Role           string  `json:"role,omitempty"`
+	Warehouse      string  `json:"warehouse,omitempty"`
+	Database       string  `json:"database,omitempty"`
+	Schema         string  `json:"schema,omitempty"`
+	Args           []*Arg  `json:"args"`
+	RateLimit      string  `json:"rate_limit"`
+	Limits         *Limits `json:"limits,omitempty"`
+	AllowExternal  bool    `json:"allow_external,omitempty" yaml:"allow_external"`
+	AllowAnonymous bool    `json:"allow_anonymous,omitempty" yaml:"allow_anonymous"`
 }
 
 type WebhookRequest struct {
@@ -143,24 +151,24 @@ type WebhookRequest struct {
 }
 
 type Action struct {
-	ID          string          `json:"id"`
-	Description string          `json:"description,omitempty"`
-	Kind        string          `json:"kind"`                 // insert_data | merge_data | delete_data | call_webhook | transaction
-	Connection  string          `json:"connection,omitempty"` // always rejected: connections are read-only
-	Table       string          `json:"table,omitempty"`
-	Key         []string        `json:"key,omitempty"`
-	Upsert      bool            `json:"upsert,omitempty"`
-	Args        []*Arg          `json:"args"`
-	RateLimit      string          `json:"rate_limit,omitempty"`
-	Limits         *ActionLimits   `json:"limits,omitempty" yaml:"limits"`
-	AllowExternal  bool            `json:"allow_external,omitempty" yaml:"allow_external"`
-	AllowAnonymous bool            `json:"allow_anonymous,omitempty" yaml:"allow_anonymous"`
-	Request     *WebhookRequest `json:"request,omitempty"`
-	Require     string          `json:"require,omitempty" yaml:"require"` // workspace group slug
-	Assertions  []*Assertion    `json:"assertions,omitempty" yaml:"assertions"`
-	Mutations   []*Mutation     `json:"mutations,omitempty" yaml:"mutations"`
-	Audit       *ActionAudit      `json:"audit,omitempty" yaml:"audit"`
-	AfterCommit []*AfterCommitStep `json:"after_commit,omitempty" yaml:"after_commit"`
+	ID             string             `json:"id"`
+	Description    string             `json:"description,omitempty"`
+	Kind           string             `json:"kind"`                 // insert_data | merge_data | delete_data | call_webhook | transaction
+	Connection     string             `json:"connection,omitempty"` // always rejected: connections are read-only
+	Table          string             `json:"table,omitempty"`
+	Key            []string           `json:"key,omitempty"`
+	Upsert         bool               `json:"upsert,omitempty"`
+	Args           []*Arg             `json:"args"`
+	RateLimit      string             `json:"rate_limit,omitempty"`
+	Limits         *ActionLimits      `json:"limits,omitempty" yaml:"limits"`
+	AllowExternal  bool               `json:"allow_external,omitempty" yaml:"allow_external"`
+	AllowAnonymous bool               `json:"allow_anonymous,omitempty" yaml:"allow_anonymous"`
+	Request        *WebhookRequest    `json:"request,omitempty"`
+	Require        string             `json:"require,omitempty" yaml:"require"` // workspace group slug
+	Assertions     []*Assertion       `json:"assertions,omitempty" yaml:"assertions"`
+	Mutations      []*Mutation        `json:"mutations,omitempty" yaml:"mutations"`
+	Audit          *ActionAudit       `json:"audit,omitempty" yaml:"audit"`
+	AfterCommit    []*AfterCommitStep `json:"after_commit,omitempty" yaml:"after_commit"`
 }
 
 // AfterCommitStep runs after the transaction commits (via the outbox worker).

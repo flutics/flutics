@@ -30,25 +30,27 @@ func yamlAllowedKeys(sample interface{}) map[string]bool {
 }
 
 var (
-	topLevelKeys   = yamlAllowedKeys(rawManifest{})
-	rawTableKeys   = yamlAllowedKeys(rawTable{})
-	columnKeys     = yamlAllowedKeys(Column{})
-	rawQueryKeys   = without(yamlAllowedKeys(rawQuery{}), "cache")
-	rawActionKeys  = yamlAllowedKeys(rawAction{})
-	rawExportKeys  = yamlAllowedKeys(rawExport{})
-	connectionKeys = yamlAllowedKeys(Connection{})
-	argKeys        = yamlAllowedKeys(Arg{})
+	topLevelKeys     = yamlAllowedKeys(rawManifest{})
+	uploadKeys       = yamlAllowedKeys(Uploads{})
+	uploadSlotKeys   = yamlAllowedKeys(UploadSlot{})
+	rawTableKeys     = yamlAllowedKeys(rawTable{})
+	columnKeys       = yamlAllowedKeys(Column{})
+	rawQueryKeys     = without(yamlAllowedKeys(rawQuery{}), "cache")
+	rawActionKeys    = yamlAllowedKeys(rawAction{})
+	rawExportKeys    = yamlAllowedKeys(rawExport{})
+	connectionKeys   = yamlAllowedKeys(Connection{})
+	argKeys          = yamlAllowedKeys(Arg{})
 	limitsKeys       = yamlAllowedKeys(Limits{})
 	actionLimitsKeys = yamlAllowedKeys(ActionLimits{})
-	rlsKeys        = yamlAllowedKeys(RLS{})
-	smKeys         = yamlAllowedKeys(StateMachine{})
-	sequenceKeys   = yamlAllowedKeys(Sequence{})
-	webhookKeys    = yamlAllowedKeys(WebhookRequest{})
-	assertionKeys  = yamlAllowedKeys(Assertion{})
-	assertErrKeys  = yamlAllowedKeys(AssertionError{})
-	mutationKeys   = yamlAllowedKeys(Mutation{})
-	auditKeys      = yamlAllowedKeys(ActionAudit{})
-	afterCommitKeys = yamlAllowedKeys(AfterCommitStep{})
+	rlsKeys          = yamlAllowedKeys(RLS{})
+	smKeys           = yamlAllowedKeys(StateMachine{})
+	sequenceKeys     = yamlAllowedKeys(Sequence{})
+	webhookKeys      = yamlAllowedKeys(WebhookRequest{})
+	assertionKeys    = yamlAllowedKeys(Assertion{})
+	assertErrKeys    = yamlAllowedKeys(AssertionError{})
+	mutationKeys     = yamlAllowedKeys(Mutation{})
+	auditKeys        = yamlAllowedKeys(ActionAudit{})
+	afterCommitKeys  = yamlAllowedKeys(AfterCommitStep{})
 )
 
 func without(m map[string]bool, drop string) map[string]bool {
@@ -89,7 +91,22 @@ func strictParse(root *yaml.Node) error {
 	if err := walkExports(yamlMappingChild(root, "exports")); err != nil {
 		return err
 	}
+	if err := walkUploads(yamlMappingChild(root, "uploads")); err != nil {
+		return err
+	}
 	return nil
+}
+
+func walkUploads(n *yaml.Node) error {
+	if n == nil || n.Kind == 0 {
+		return nil
+	}
+	if err := strictMappingKeys(n, "uploads", uploadKeys); err != nil {
+		return err
+	}
+	return eachMapping(yamlMappingChild(n, "slots"), "uploads.slots", nil, func(_ string, v *yaml.Node) error {
+		return strictMappingKeys(v, "uploads.slots.*", uploadSlotKeys)
+	})
 }
 
 func yamlMappingChild(m *yaml.Node, key string) *yaml.Node {

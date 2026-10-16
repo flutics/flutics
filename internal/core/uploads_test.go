@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/allanbr/meadow/internal/manifest"
 	"github.com/allanbr/meadow/internal/rbac"
-	"github.com/allanbr/meadow/internal/storage"
 	"github.com/allanbr/meadow/internal/testdb"
 )
 
@@ -27,14 +27,20 @@ func TestVerifyFileToken(t *testing.T) {
 	}
 }
 
-func TestStageUploadRoundTripPostgresStorage(t *testing.T) {
-	pool, cfg, _ := testdb.Open(t, "upload_pg")
-	store, err := storage.OpenWith(storage.Config{Kind: storage.KindPostgres}, pool)
-	if err != nil {
-		t.Fatal(err)
+func TestSniffMIMEAudioWebM(t *testing.T) {
+	data := []byte{0x1a, 0x45, 0xdf, 0xa3, 0x9f}
+	ct, err := sniffMIME(data, "x.webm", []string{"audio/webm"}, []string{"webm"})
+	if err != nil || ct != "audio/webm" {
+		t.Fatalf("sniff: %q %v", ct, err)
 	}
-	cfg.Storage = storage.KindPostgres
-	s := New(pool, store, cfg)
+	if _, err := sniffMIME(data, "x.txt", []string{"audio/webm"}, []string{"webm"}); err == nil {
+		t.Fatal("expected extension rejection")
+	}
+}
+
+func TestStageUploadRoundTripPostgresChunks(t *testing.T) {
+	pool, cfg, st := testdb.Open(t, "upload_pg")
+	s := New(pool, st, cfg)
 	org, err := s.DefaultOrgID(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -72,8 +78,19 @@ func TestStageUploadRoundTripPostgresStorage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	policy, err := manifest.MergeUploadPolicy(nil, &manifest.Arg{
+		Type: "file", MimeTypes: []string{"audio/webm"}, Extensions: []string{"webm"},
+		MaxBytes: 8388608, MaxFilesPerActor: 10, AllowInternal: true,
+	}, "24h")
+	if err != nil {
+		t.Fatal(err)
+	}
 	payload := []byte{0x1a, 0x45, 0xdf, 0xa3}
-	uploadID, err := s.StageUpload(ctx, pr.App.ID, "audio_file_id", "audio/webm", bytes.NewReader(payload), 0, []string{"audio/webm"}, nil)
+	id, err := s.LoadIdentity(ctx, owner.ID, ws.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uploadID, err := s.StageUpload(ctx, pr.App.ID, "student_save_answer", "audio_file_id", "a.webm", "application/octet-stream", bytes.NewReader(payload), policy, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +104,7 @@ func TestStageUploadRoundTripPostgresStorage(t *testing.T) {
 		t.Fatalf("round trip: ct=%q body=%q", ct, got)
 	}
 	var n int
-	if err := pool.QueryRow(ctx, `select 1 from meadow.blobs where key like 'app-uploads/%'`).Scan(&n); err != nil {
-		t.Fatalf("blob not in postgres storage: %v", err)
+	if err := pool.QueryRow(ctx, `select count(*) from meadow.app_upload_chunks where upload_id = $1`, uploadID).Scan(&n); err != nil || n == 0 {
+		t.Fatalf("chunks: %d %v", n, err)
 	}
 }
