@@ -171,7 +171,7 @@ All of them are published to **Acme Sales** by the seed.
 | `examples/sales-crm` | Companies and deals. `companies` is a public table; `deals_v1` and `create_deal` are protected exports. |
 | `examples/ops-tickets` | Tickets with priority and assignee; imports `sales-crm.companies`. |
 | `examples/revenue-report` | Bookings by month and region; imports `sales-crm.deals_v1`. |
-| `examples/roadmap` | Board-scoped issue tracker (backlog, sprints, kanban, immutable keys), seeded from `plans/`. See `examples/roadmap/README.md` for migration from the old cards schema. |
+| `examples/roadmap` | Board-scoped issue tracker (backlog, sprints, kanban, sprint planning groups, hash deep links, immutable keys), seeded from `plans/`. See `examples/roadmap/README.md` for migration from the old cards schema. |
 | `examples/fx-rates` | Admin-owned dataset (`kind: dataset`) with a public `rates` table. |
 | `examples/transaction-lab` | Purchase orders: `kind: transaction`, sequences (`PO-{0000}`), state machines, group-gated approve. Publish to demo with `scripts/publish_transaction_lab_mcp.go`. |
 | `examples/homework-teacher` | Internal homework console: assignments, student links, grading. |
@@ -295,8 +295,12 @@ triggers). Failed assertions return HTTP 422 with a stable
 `{"error":{"code","message"}}` (for example `403 forbidden` when RLS blocks an
 update but the row exists, `404 not_found` when it does not; constraint
 violations are `409 conflict` or `422 unprocessable_entity`). Optional
+<<<<<<< HEAD
 `require:` names a workspace
 group (same slugs as `has_group()`). `sequences:` declares gap-free
+=======
+`require:` names a workspace group (same slugs as `has_group()`). `sequences:` declares gap-free
+>>>>>>> 174b946 (feat(roadmap): v2.3.1 sprint planning UI and deep links)
 numbering masks (`INV-{0000}`). An optional `audit:` block writes a
 custom event type to the transactional outbox in the same commit. Pass
 `Idempotency-Key` on `POST …/actions/{id}` to replay a completed run
