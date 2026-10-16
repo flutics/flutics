@@ -70,12 +70,13 @@ type Principal struct {
 
 // Ctx is passed to handlers.
 type Ctx struct {
-	W     http.ResponseWriter
-	R     *http.Request
-	P     *Principal
-	WS    *core.Workspace
-	Perms rbac.Set
-	s     *Server
+	W        http.ResponseWriter
+	R        *http.Request
+	P        *Principal
+	WS       *core.Workspace
+	Perms    rbac.Set
+	External bool // workspace external member (no RBAC roles)
+	s        *Server
 }
 
 // Server holds the HTTP handlers.
@@ -479,13 +480,18 @@ func (s *Server) serveRoute(rt Route, w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if len(perms) == 0 {
-			writeErr(w, &core.Error{Status: 404, Msg: "workspace not found"})
-			return
+			ext, _ := s.Svc.IsExternalMember(ctx, ws.ID, p.UserID)
+			if !ext {
+				writeErr(w, &core.Error{Status: 404, Msg: "workspace not found"})
+				return
+			}
+			c.WS, c.External, c.Perms = ws, true, rbac.Set{}
+		} else {
+			if p.Token != nil {
+				perms = perms.Intersect(p.Token.Scopes)
+			}
+			c.WS, c.Perms = ws, perms
 		}
-		if p.Token != nil {
-			perms = perms.Intersect(p.Token.Scopes)
-		}
-		c.WS, c.Perms = ws, perms
 	}
 	if rt.Perm == InstanceAdmin {
 		if !s.Svc.IsInstanceAdmin(ctx, p.UserID) {
@@ -499,7 +505,14 @@ func (s *Server) serveRoute(rt Route, w http.ResponseWriter, r *http.Request) {
 		}
 		ok := false
 		for _, need := range strings.Split(rt.Perm, "|") {
-			if c.Perms.Has(need) {
+			if need == externalPerm && c.External {
+				ok = true
+				continue
+			}
+			if c.External {
+				continue
+			}
+			if c.Perms != nil && c.Perms.Has(need) {
 				ok = true
 			}
 		}
