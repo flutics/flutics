@@ -830,6 +830,9 @@ func validateTransactionAction(r *Result, p string, a *Action, m *Manifest, tabl
 					r.err(mp+".args."+k, "%v", err)
 				}
 			}
+			for varName := range mu.Capture {
+				stepVars[varName] = true
+			}
 		case "update":
 			validateMutationTable(r, mp, mu, tables)
 			if strings.TrimSpace(mu.Where) == "" {
@@ -845,6 +848,9 @@ func validateTransactionAction(r *Result, p string, a *Action, m *Manifest, tabl
 					r.err(mp+".set."+k, "%v", err)
 				}
 			}
+			for varName := range mu.Capture {
+				stepVars[varName] = true
+			}
 		case "delete":
 			validateMutationTable(r, mp, mu, tables)
 			if strings.TrimSpace(mu.Where) == "" {
@@ -856,8 +862,13 @@ func validateTransactionAction(r *Result, p string, a *Action, m *Manifest, tabl
 			if comp.StateMachines[mu.Machine] == nil {
 				r.err(mp+".machine", "unknown state machine %q", mu.Machine)
 			}
-			if !identRe.MatchString(mu.Event) {
-				r.err(mp+".event", "must be a lowercase identifier")
+			if strings.HasPrefix(mu.Event, ":") {
+				name := strings.TrimPrefix(mu.Event, ":")
+				if argMap[name] == nil && !stepVars[name] {
+					r.err(mp+".event", "unknown bind :%s", name)
+				}
+			} else if !identRe.MatchString(mu.Event) {
+				r.err(mp+".event", "must be a lowercase identifier or :bind")
 			}
 			if mu.Row != "" && !identRe.MatchString(mu.Row) {
 				r.err(mp+".row", "must be a bind name like invoice_id")
@@ -996,6 +1007,18 @@ func validateMutationValue(r *Result, path, colName string, v any, t *Table, arg
 			case int, int64, float64:
 			default:
 				return fmt.Errorf("increment must be a number")
+			}
+			return nil
+		}
+		if raw, ok := x["concat"]; ok {
+			list, ok := raw.([]any)
+			if !ok {
+				return fmt.Errorf("concat expects a list")
+			}
+			for _, p := range list {
+				if err := validateMutationValue(r, path, colName, p, t, argMap, stepVars); err != nil {
+					return err
+				}
 			}
 			return nil
 		}

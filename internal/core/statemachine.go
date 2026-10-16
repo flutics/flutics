@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/flutics/meadow/internal/events"
 	"github.com/flutics/meadow/internal/manifest"
@@ -42,9 +43,18 @@ func (s *Service) runTransition(ctx context.Context, tx pgx.Tx, rt *appRuntime, 
 	if evs == nil {
 		return 0, &Error{Status: 422, Msg: fmt.Sprintf("state %q allows no transitions", from), Detail: map[string]any{"code": "INVALID_STATE", "state": from}}
 	}
-	to, ok := evs[mu.Event]
+	event := mu.Event
+	if strings.HasPrefix(event, ":") {
+		name := strings.TrimPrefix(event, ":")
+		if b, ok := binds[name]; ok {
+			event = b
+		} else {
+			return 0, errf(400, "unknown transition event bind :%s", name)
+		}
+	}
+	to, ok := evs[event]
 	if !ok {
-		return 0, &Error{Status: 422, Msg: fmt.Sprintf("transition %q is not allowed from %q", mu.Event, from), Detail: map[string]any{"code": "INVALID_TRANSITION", "event": mu.Event, "state": from}}
+		return 0, &Error{Status: 422, Msg: fmt.Sprintf("transition %q is not allowed from %q", event, from), Detail: map[string]any{"code": "INVALID_TRANSITION", "event": event, "state": from}}
 	}
 	set := fmt.Sprintf("%s = ($2::text)::%s", F, manifest.ArgPGType("enum"))
 	params := []any{rowID, to}
@@ -60,7 +70,7 @@ func (s *Service) runTransition(ctx context.Context, tx pgx.Tx, rt *appRuntime, 
 		return 0, errf(404, "no matching row, or row-level security does not allow this change")
 	}
 	// Transition audit event in the same transaction.
-	typ := sm.Machine.ID + "." + mu.Event
+	typ := sm.Machine.ID + "." + event
 	payload := map[string]any{"row_id": rowID, "from": from, "to": to}
 	actor := events.Actor{ID: id.UserID, Email: id.Email, Kind: "user"}
 	if err := s.withServerRole(ctx, tx, rt, func() error {
