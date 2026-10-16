@@ -232,7 +232,7 @@ func run(cfg config.Config, migrateOnly bool, log *slog.Logger) error {
 func openLimiter(cfg config.Config, p *pgxpool.Pool) (ratelimit.Backend, func(), error) {
 	kind := cfg.RateLimitBackend
 	if kind == "" || kind == "auto" {
-		kind = "postgres"
+		kind = "memory"
 		if cfg.RedisURL != "" {
 			kind = "redis"
 		}

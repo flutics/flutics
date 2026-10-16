@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/flutics/meadow/internal/testdb"
 )
 
@@ -90,4 +91,20 @@ func TestRedisShared(t *testing.T) {
 func TestMemory(t *testing.T) {
 	m := NewMemory()
 	exercise(t, m, m)
+}
+
+func TestRedisMiniredis(t *testing.T) {
+	s, err := miniredis.Run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	a, err := NewRedis("redis://" + s.Addr() + "/0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	b, _ := NewRedis("redis://" + s.Addr() + "/0")
+	defer b.Close()
+	exercise(t, a, b)
 }
