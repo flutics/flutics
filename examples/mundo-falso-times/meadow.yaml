@@ -1,0 +1,10 @@
+manifest: 1
+name: The Mundo Falso Times
+slug: mundo-falso-times
+version: 1.0.0
+description: Election night simulation for Mundo Falso.
+category: Demo
+color: "#8a1c1c"
+toolchain: "2026.10"
+access:
+  public: true

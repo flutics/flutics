@@ -312,7 +312,7 @@ export default function App() {
 - `query(id, args)` / `action(id, args)` return `{ columns, rows, row_count, ms }`
   and throw `MeadowError` (`status`, `message`).
 - No direct network access: the iframe's CSP only allows the Meadow API.
-- Layout: the app fills the tab; use 16px padding and antd components, no custom fonts.
+- Layout: the app fills the tab; see [Design guidelines](#design-guidelines).
 
 ### Deep links and in-app routing
 
@@ -341,3 +341,115 @@ navigateApp('/view/board', '', true);
   Modifier clicks post `meadow:open` so the shell opens the full shell URL in a new tab.
 - Call `navigateApp` when your UI changes views so the address bar stays in sync.
 - Pick stable path segments (`/issue/:key`, `/view/:name`); see `examples/roadmap`.
+
+## Design guidelines
+
+Build apps that look designed, not generated. Start from antd, then add only what
+the content needs.
+
+### Layout patterns
+
+Pick one per screen; give every screen its own route (`/`, `/items/:id`, `/step/2`).
+
+| Pattern | Use for | Structure |
+|---|---|---|
+| Dashboard | KPIs + trends | `Row`/`Col` grid of `Card`s: KPI strip (`Statistic`) on top, charts/tables below; 1 col on mobile, 2–4 on desktop |
+| List / detail | records | `Table` or `List` with filters in a toolbar; detail at `/item/:id` (page on mobile, side `Drawer` or split pane ≥ 992px) |
+| Step flow | forms, wizards, voting | `Steps` + one question per screen, primary action bottom-right (full width on mobile), `/step/:n` routes |
+| Board | status pipelines | horizontal columns of compact cards, scroll-snap on mobile, counts in column headers |
+| Landing / public page | `access.public` apps | hero (title, one line, one primary action), then content sections, max width 1120–1280px centered |
+
+- Content max width: 1280px for data, 720px for reading/forms. Page padding 16px
+  mobile, 24px ≥ 768px, 32px ≥ 1200px.
+- One primary button per view. Destructive actions use `danger` + `Popconfirm` or
+  `modal.confirm` from `App.useApp()`.
+
+### Type and spacing
+
+- Base font 13px (the host theme). Scale: 12 caption · 13 body · 14 emphasized ·
+  16 section title · 20 page title · 28–40 hero (use `clamp()` for heroes:
+  `font-size: clamp(28px, 5vw, 44px)`). Line height 1.5 body, 1.15 headings.
+- Spacing on a 4px grid: 4 · 8 · 12 · 16 · 24 · 32 · 48. Use `Flex gap` / `Space`
+  instead of margins on children.
+- Numbers in tables and stats: `font-variant-numeric: tabular-nums`, right-aligned.
+
+### Colour and theme
+
+- Read colours from antd tokens, never hard-code greys: `const { token } = theme.useToken()`
+  (`token.colorText`, `colorTextSecondary`, `colorBorder`, `colorBgContainer`,
+  `colorFillAlter`, `colorPrimary`). The workspace may override `colorPrimary`.
+- For custom CSS, map tokens to CSS variables once at the root and style with
+  `var(--…)`. The host sets `<html data-theme="light|dark">`, so brand palettes can
+  switch with `[data-theme=dark] .app { --paper: #111; }`:
+
+```tsx
+const { token } = theme.useToken();
+const vars = { '--ink': token.colorText, '--muted': token.colorTextSecondary,
+  '--rule': token.colorBorder, '--paper': token.colorBgContainer } as React.CSSProperties;
+return <div className="app" style={vars}>…</div>;
+```
+
+- Nested theming: wrap a section in `<ConfigProvider theme={{ token: { colorPrimary: '#f97316' } }}>`
+  (inherit the host algorithm; do not replace it).
+- Both modes are required. Check contrast: body text ≥ 4.5:1, large text and
+  icons ≥ 3:1 against their background, in light and dark. Status colours carry
+  a label or icon too, never colour alone.
+- Inject app CSS with `<style>{css}</style>` (or `import css from './app.css'`,
+  which loads as text). Scope every selector under one root class.
+
+### Responsive
+
+- Mobile first. Breakpoints match antd `Grid`: `sm 576 · md 768 · lg 992 · xl 1200`.
+  Use `Grid.useBreakpoint()` for structure changes and CSS `@media (min-width: …)`
+  for styling.
+- Test at 375px and 1280px. No horizontal page scroll; wide tables get
+  `scroll={{ x: true }}`; touch targets ≥ 40px; keyboard-only features need an
+  on-screen control on touch devices.
+
+### States
+
+- Loading: `Skeleton` in the shape of the content (not a page spinner); buttons
+  use `loading`.
+- Empty: antd `Empty` with one action that fixes it ("New review"); no prose.
+- Error: `Alert type="error"` with `MeadowError.message` and a retry button;
+  handle 401/403/429/501 explicitly. Successful writes: `toast()` or inline state.
+
+### Motion
+
+- 150–250ms ease-out transitions on hover, expand and view changes; nothing
+  bounces or loops. Wrap motion in `@media (prefers-reduced-motion: no-preference)`.
+
+### Navigation and copy
+
+- Navigation is real links: `Link` / `shellHref` / `useAppRoute` / `navigateApp`
+  from `@meadow/sdk` (see Deep links). Tabs and menus render `<a href>` so
+  Cmd/Ctrl-click opens a new tab; sync the selected tab from `useAppRoute().path`.
+- No `window.prompt`, `alert` or `confirm` (blocked in the sandbox and jarring):
+  use `Modal`, `Popconfirm`, `Form`, `message`.
+- No filler copy: no "Welcome to…", no restating the title, no instructions the
+  UI already makes obvious, no lorem ipsum. Labels are short nouns; buttons are
+  verbs ("Save", "Vote").
+- Demo content uses neutral fictional names and `example.com` addresses.
+
+### Beyond default antd
+
+Go custom when the app is public, branded, or has one hero interaction (a game,
+a ballot, a report cover): custom cards, hero sections, illustrations, a brand
+palette. Keep antd for forms, tables, overlays and feedback so behaviour stays
+accessible.
+
+- Assets: the content origin serves only the JS bundle, so ship assets inside
+  it. `import img from './assets/x.png'` (and `.svg`) becomes a `data:` URL;
+  `.json` imports as data; `.css` as text. CSP allows `img-src 'self' data: blob:`
+  and `font-src 'self' data:`; external URLs (CDNs, Google Fonts) are blocked.
+  Resize/compress images first (≤ 50 KB each, ~1 MB bundle total).
+  HTTP MCP `publish_app` `files` are text only, so for MCP publishes put images
+  in a `.ts` module as `data:image/png;base64,…` strings instead of `.png` files.
+- Brand fonts: prefer system stacks (`Georgia, 'Times New Roman', serif`). For a
+  real brand font, embed a subset WOFF2 as a base64 string in a `.ts` module and
+  declare `@font-face { src: url(data:font/woff2;base64,…) }` in your style tag.
+- Public pages (`access.public`, served at `/p/<workspace>/<slug>`): anonymous
+  writes need `allow_anonymous` on the table and the action, a `rate_limit`
+  (e.g. `10/min`), length/range limits on every arg, and RLS that keeps reads
+  internal unless the data is meant to be public. Examples: `examples/waitlist`,
+  `examples/mundo-falso-times`, `examples/urna-mundo-falsense`.
