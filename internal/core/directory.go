@@ -70,12 +70,12 @@ type Role struct {
 
 // Identity is the caller identity passed into app runtime sessions.
 type Identity struct {
-	UserID string
-	Email  string
-	Name   string
-	Kind   string // internal | external | anonymous
-	Groups []string // lowercase group names and slugs in the workspace
-	LinkToken string // raw capability link from the public shell URL (anonymous only)
+	UserID    string
+	Email     string
+	Name      string
+	Kind      string   // internal | external | anonymous
+	Groups    []string // lowercase group names and slugs in the workspace
+	LinkToken string   // raw capability link from the public shell URL (anonymous only)
 }
 
 const userCols = `id, org_id, email, name, kind, status, source, external_id, created_at, last_active_at, password_hash`
@@ -147,7 +147,13 @@ func (s *Service) SetUserStatus(ctx context.Context, userID, status string) erro
 }
 
 func (s *Service) AddMember(ctx context.Context, wsID, userID, source string) error {
-	_, err := s.DB.Exec(ctx, `insert into meadow.workspace_members(workspace_id, user_id, source) values ($1,$2,$3) on conflict do nothing`, wsID, userID, source)
+	if s.IsMember(ctx, wsID, userID) {
+		return nil
+	}
+	if err := s.enforceWorkspaceUsersQuota(ctx, wsID); err != nil {
+		return err
+	}
+	_, err := s.DB.Exec(ctx, `insert into meadow.workspace_members(workspace_id, user_id, source) values ($1,$2,$3)`, wsID, userID, source)
 	return err
 }
 

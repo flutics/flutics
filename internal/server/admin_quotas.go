@@ -56,12 +56,21 @@ func (s *Server) listWorkspaceQuotas(c *Ctx) error {
 	if err := c.Need("workspaces:update"); err != nil {
 		return err
 	}
-	items, err := s.Svc.ListQuotas(c.R.Context(), "workspace", c.WS.ID)
+	items, err := s.Svc.ListQuotas(c.R.Context(), "", "")
+	if err != nil {
+		return err
+	}
+	apps, err := s.Svc.ListApps(c.R.Context(), c.WS.ID)
+	if err != nil {
+		return err
+	}
+	users, err := s.Svc.ListMembers(c.R.Context(), c.WS.ID)
 	if err != nil {
 		return err
 	}
 	metrics := []string{
 		core.QuotaStorageBytes, core.QuotaUploadCount, core.QuotaQueriesPerMinute, core.QuotaActionsPerMinute,
+		core.QuotaAppsPerWorkspace, core.QuotaUsersPerWorkspace,
 	}
 	bars := []map[string]any{}
 	sc := core.QuotaScope{WorkspaceID: c.WS.ID}
@@ -72,7 +81,17 @@ func (s *Server) listWorkspaceQuotas(c *Ctx) error {
 		}
 		bars = append(bars, sum)
 	}
-	return c.OK(map[string]any{"quotas": items, "usage": bars})
+	appOpts := []map[string]string{}
+	for _, a := range apps {
+		if a.Kind == "app" {
+			appOpts = append(appOpts, map[string]string{"id": a.ID, "slug": a.Slug, "name": a.Name})
+		}
+	}
+	userOpts := []map[string]string{}
+	for _, u := range users {
+		userOpts = append(userOpts, map[string]string{"id": u.ID, "email": u.Email, "name": u.Name})
+	}
+	return c.OK(map[string]any{"quotas": items, "usage": bars, "apps": appOpts, "users": userOpts})
 }
 
 func (s *Server) putWorkspaceQuota(c *Ctx) error {
@@ -80,15 +99,43 @@ func (s *Server) putWorkspaceQuota(c *Ctx) error {
 		return err
 	}
 	var in struct {
-		Metric string `json:"metric"`
-		Limit  int64  `json:"limit"`
+		Scope   string `json:"scope"`
+		ScopeID string `json:"scope_id"`
+		Metric  string `json:"metric"`
+		Limit   int64  `json:"limit"`
 	}
 	if err := c.Bind(&in); err != nil {
 		return err
 	}
-	if err := s.Svc.SetQuota(c.R.Context(), "workspace", c.WS.ID, in.Metric, in.Limit); err != nil {
+	scope, scopeID := in.Scope, in.ScopeID
+	if scope == "" || scope == "workspace" {
+		scope, scopeID = "workspace", c.WS.ID
+	}
+	if scope == "app" {
+		apps, err := s.Svc.ListApps(c.R.Context(), c.WS.ID)
+		if err != nil {
+			return err
+		}
+		found := ""
+		for _, a := range apps {
+			if a.ID == scopeID || a.Slug == scopeID {
+				found = a.ID
+				break
+			}
+		}
+		if found == "" {
+			return &core.Error{Status: 404, Msg: "app not found in workspace"}
+		}
+		scopeID = found
+	}
+	if scope == "user" {
+		if !s.Svc.IsMember(c.R.Context(), c.WS.ID, scopeID) {
+			return &core.Error{Status: 400, Msg: "user is not in this workspace"}
+		}
+	}
+	if err := s.Svc.SetQuota(c.R.Context(), scope, scopeID, in.Metric, in.Limit); err != nil {
 		return err
 	}
-	s.Svc.Audit(c.R.Context(), c.WS.ID, c.P.UserID, "", "quota.update", c.WS.Slug, map[string]any{"metric": in.Metric, "limit": in.Limit})
+	s.Svc.Audit(c.R.Context(), c.WS.ID, c.P.UserID, "", "quota.update", scope+":"+scopeID, map[string]any{"metric": in.Metric, "limit": in.Limit})
 	return c.OK(map[string]any{"ok": true})
 }
