@@ -20,6 +20,7 @@ export const PAGES: Record<string, { label: string; icon: string; perm?: string 
   groups: { label: 'Groups', icon: 'users', perm: 'groups:update' },
   roles: { label: 'Roles', icon: 'shield', perm: 'workspaces:update' },
   events: { label: 'Events', icon: 'bolt', perm: 'workspaces:update' },
+  audit: { label: 'Audit', icon: 'doc', perm: 'workspaces:update' },
   settings: { label: 'Settings', icon: 'sliders' },
 };
 const DEFAULT_SIDEBAR: SidebarItem[] = [
@@ -319,7 +320,7 @@ function Sidebar() {
       .filter((a) => !sidebar.some((s) => s.type === 'app' && s.ref === a.slug))
       .map((a) => ({ type: 'app' as const, ref: a.slug, label: a.name, icon: <AppIcon app={a} size={20} radius={6} font={9.5} /> })),
   ];
-  const admin = (['users', 'groups', 'roles', 'data', 'events'] as const).filter((k) => !PAGES[k].perm || can(PAGES[k].perm!));
+  const admin = (['users', 'groups', 'roles', 'data', 'events', 'audit'] as const).filter((k) => !PAGES[k].perm || can(PAGES[k].perm!));
   const logo = (name: string) => (name.split(' ').slice(-1)[0] || name)[0]?.toUpperCase();
 
   const createWs = async () => {

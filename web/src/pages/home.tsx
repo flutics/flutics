@@ -8,7 +8,7 @@ import { AppCard } from './catalog';
 const ACTION_ICON: Record<string, string> = { app: 'bolt', grant: 'share', scim: 'sync', user: 'user', group: 'users', role: 'shield', sso: 'shield', auth: 'key' };
 const ACTION_TEXT: Record<string, string> = {
   'app.publish': 'published', 'app.create': 'created', 'app.delete': 'deleted', 'grant.approved': 'approved a data grant', 'grant.revoked': 'revoked a data grant',
-  'group.create': 'created group', 'group.members': 'updated members of', 'group.roles': 'changed roles of', 'role.create': 'created role', 'role.update': 'updated a role',
+  'group.create': 'created group', 'group.member.add': 'added', 'group.member.remove': 'removed from', 'group.members': 'updated members of', 'group.roles': 'changed roles of', 'role.create': 'created role', 'role.update': 'updated a role',
   'user.add': 'added', 'user.remove': 'removed', 'user.suspended': 'suspended', 'user.active': 'reactivated', 'user.roles': 'changed roles of',
   'scim.user.create': 'provisioned', 'scim.group.create': 'provisioned group', 'scim.group.patch': 'synced group', 'sso.update': 'updated SSO', 'auth.sso': 'signed in with SSO',
 };
