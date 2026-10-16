@@ -13,6 +13,7 @@ import { Users } from './pages/users';
 import { Groups } from './pages/groups';
 import { Roles } from './pages/roles';
 import { Events } from './pages/events';
+import { Audit } from './pages/audit';
 import { Data } from './pages/data';
 import { Settings } from './pages/settings';
 import { Forbidden } from './forbidden';
@@ -84,6 +85,7 @@ function Root() {
           <Route path="groups" element={<Guard perm="groups:update"><Groups /></Guard>} />
           <Route path="roles" element={<Guard perm="workspaces:update"><Roles /></Guard>} />
           <Route path="events" element={<Guard perm="workspaces:update"><Events /></Guard>} />
+          <Route path="audit" element={<Guard perm="workspaces:update"><Audit /></Guard>} />
           <Route path="settings" element={<Settings />} />
           <Route path="settings/:tab" element={<Settings />} />
         </Route>
