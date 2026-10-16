@@ -304,7 +304,9 @@ queries and actions (CORS: content origin only, no credentials).
   matrix. Roles bind to users or groups.
 - Every route declares its permission in one table (`internal/server/routes.go`),
   enforced by middleware. A test fails if a workspace route has none.
-  Admins cannot grant permissions they do not hold.
+  Admins cannot grant permissions they do not hold. Shell admin pages (Users,
+  Groups, Roles, Data, Events) require the matching update permission; members
+  with read access still get minimal `id` and name from directory list APIs.
 - Rate limits (GCRA, burst = the limit), shared by all instances: 10/min per
   client IP on `POST /api/v1/auth/*` and 30/min on SSO callbacks (both fail
   closed if the store is down), 1200/min per user on the authenticated API,
@@ -461,7 +463,7 @@ integration, optional default role and default warehouse, and an optional
 warehouse allowlist (empty = any). The client secret is write-only: sealed with
 AES-256-GCM under `MEADOW_SECRET` in `meadow.connections`, never returned (the API
 reports `has_secret`); a blank secret on save keeps the stored one. Members see
-the connections, without the client ID, on the **Connections** page. A
+connection names on the **Connections** page; full connection detail is admin-only. A
 connection that a published app uses cannot be deleted.
 
 API: `GET|POST /api/v1/workspaces/{ws}/connections`,
