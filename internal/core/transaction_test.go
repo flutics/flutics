@@ -193,6 +193,71 @@ actions:
           sprint_id: ":sprint_id"
 `
 
+const startSprintApp = `
+manifest: 1
+name: Sprint
+slug: sprint-opt
+tables:
+  sprints:
+    columns:
+      board_id: { type: uuid, required: true }
+      name:     { type: text, required: true }
+      state:    { type: enum, values: [planned, active, completed], default: planned }
+    rls:
+      select: "true"
+      insert: "true"
+      update: "true"
+actions:
+  - id: create
+    kind: insert_data
+    table: sprints
+    args:
+      board_id: { type: uuid, required: true }
+      name:     { type: text, required: true }
+  - id: start
+    kind: transaction
+    args:
+      board_id:  { type: uuid, required: true }
+      sprint_id: { type: uuid, required: true }
+    mutations:
+      - kind: update
+        optional: true
+        table: sprints
+        where: "board_id = :board_id and state = 'active'"
+        set:
+          state: completed
+      - kind: update
+        table: sprints
+        where: "id = :sprint_id and board_id = :board_id"
+        set:
+          state: active
+queries:
+  - id: one
+    sql: "select state from sprints where id = :id"
+    args:
+      id: { type: uuid }
+`
+
+func TestTransactionOptionalUpdateMutation(t *testing.T) {
+	f := setup(t)
+	eventsOutbox(f)
+	pr, err := f.publish(t, f.wsA, f.builder, startSprintApp)
+	must(t, err)
+	app := pr.App.ID
+	board := "00000000-0000-4000-8000-000000000001"
+	who := f.ident(t, f.alice, f.wsA)
+	create, err := f.s.RunAction(ctx, app, "create", map[string]any{"board_id": board, "name": "S1"}, who, nil)
+	must(t, err)
+	sid := create.Rows[0]["id"].(string)
+	_, err = f.s.RunAction(ctx, app, "start", map[string]any{"board_id": board, "sprint_id": sid}, who, nil)
+	must(t, err)
+	q, err := f.s.RunQuery(ctx, app, "one", map[string]any{"id": sid}, who)
+	must(t, err)
+	if q.Rows[0]["state"] != "active" {
+		t.Fatalf("state: %+v", q.Rows[0])
+	}
+}
+
 func TestTransactionMoveIssueWithoutSprint(t *testing.T) {
 	f := setup(t)
 	eventsOutbox(f)
