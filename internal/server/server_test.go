@@ -14,6 +14,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -41,6 +42,9 @@ func setup(t *testing.T) *env {
 	t.Helper()
 	pool, cfg, st := testdb.Open(t, "server")
 	cfg.DisableRateLimit = true
+	if dir := resolveToolchainDir(); dir != "" {
+		cfg.ToolchainDir = dir
+	}
 	e := &env{t: t, users: map[string]*core.User{}}
 	// Public URL is only known once the test server is up; build the service lazily.
 	mux := http.NewServeMux()
@@ -79,6 +83,19 @@ func setup(t *testing.T) *env {
 		ActorID: e.users["owner"].ID, Perms: perms, Trigger: "test"})
 	must(t, err)
 	return e
+}
+
+func resolveToolchainDir() string {
+	for _, rel := range []string{"../../web/dist-toolchain", "../web/dist-toolchain", "web/dist-toolchain"} {
+		abs, err := filepath.Abs(rel)
+		if err != nil {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(abs, "2026.10", "manifest.json")); err == nil {
+			return abs
+		}
+	}
+	return ""
 }
 
 func must(t *testing.T, err error) {
@@ -406,8 +423,30 @@ func TestContentOrigin(t *testing.T) {
 	if resp.StatusCode != 200 || !strings.Contains(csp, "'nonce-") || !strings.Contains(csp, "frame-ancestors "+e.srv.URL) || !strings.Contains(csp, "default-src 'none'") {
 		t.Fatalf("host page: %d %s", resp.StatusCode, csp)
 	}
-	if !strings.Contains(string(b), `"@meadow/sdk"`) || !strings.Contains(string(b), "/apps/sales-crm/v/1.4.2/app.js") {
-		t.Fatalf("host page missing import map or bundle: %s", b)
+	body := string(b)
+	if !strings.Contains(body, `"@meadow/sdk"`) || !strings.Contains(body, "/apps/sales-crm/v/1.4.2/app.js") {
+		t.Fatalf("host page missing import map or bundle: %s", body)
+	}
+	if !strings.Contains(body, "/tc/2026.10/sdk.js?v=") {
+		t.Fatalf("import map should version toolchain URLs: %s", body)
+	}
+	if resp.Header.Get("Cache-Control") != "no-cache" {
+		t.Fatalf("app host html cache: %s", resp.Header.Get("Cache-Control"))
+	}
+	v := body[strings.Index(body, "sdk.js?v=")+len("sdk.js?v=") :]
+	if i := strings.IndexAny(v, "\"&<"); i > 0 {
+		v = v[:i]
+	}
+	if v == "" {
+		t.Fatal("could not parse toolchain build id from host page")
+	}
+	resp, _ = http.Get(e.content.URL + "/tc/2026.10/sdk.js?v=" + v)
+	if resp.StatusCode != 200 || resp.Header.Get("Cache-Control") != "public, max-age=31536000, immutable" {
+		t.Fatalf("versioned sdk.js: %d cache=%s", resp.StatusCode, resp.Header.Get("Cache-Control"))
+	}
+	resp, _ = http.Get(e.content.URL + "/tc/2026.10/sdk.js")
+	if resp.StatusCode != 200 || resp.Header.Get("Cache-Control") != "no-cache" {
+		t.Fatalf("unversioned sdk.js: %d cache=%s", resp.StatusCode, resp.Header.Get("Cache-Control"))
 	}
 	resp, _ = http.Get(e.content.URL + "/apps/sales-crm/v/1.4.2/app.js")
 	b, _ = io.ReadAll(resp.Body)
