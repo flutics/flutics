@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
+import { ShellLink } from '../shelllink';
 import { Drawer, Modal, Popconfirm, Select } from 'antd';
 import { del, get, post } from '../api';
 import { I } from '../icons';
@@ -356,9 +357,8 @@ export function AppDetailBody({ app, grants, reload, initialTab = 'overview' }: 
 
 export function AppDetailPage() {
   const { slug } = useParams();
-  const { ws, can, openApp, isFavorite, toggleFavorite, reloadApps, go, me } = useShell();
+  const { ws, can, isFavorite, toggleFavorite, reloadApps, go, me } = useShell();
   const toast = useToast();
-  const nav = useNavigate();
   const { app, grants, err, reload } = useAppDetail(slug);
   if (err) return <div className="pg"><div className="empty">{err}</div></div>;
   if (!app) return null;
@@ -400,15 +400,15 @@ export function AppDetailPage() {
             {fav ? 'Pinned' : 'Pin'}
           </button>
           {app.kind === 'app' ? (
-            <button className="btn p" onClick={() => openApp(app.slug)}>
+            <ShellLink className="btn p" to={`/w/${ws.slug}/apps/${app.slug}`}>
               Open
-            </button>
+            </ShellLink>
           ) : (
             can('workspaces:update') && (
-              <button className="btn p" onClick={() => nav(`/w/${ws.slug}/data?edit=${app.slug}`)}>
+              <ShellLink className="btn p" to={`/w/${ws.slug}/data?edit=${app.slug}`}>
                 <I n="edit" />
                 Edit
-              </button>
+              </ShellLink>
             )
           )}
         </div>

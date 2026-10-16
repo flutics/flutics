@@ -1,14 +1,13 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { get } from '../api';
 import { I } from '../icons';
 import { useShell } from '../shell';
+import { ShellLink } from '../shelllink';
 import { PageH } from '../util';
 import type { Connection } from './settings';
 
 export function Connections() {
   const { ws, apps, can, path } = useShell();
-  const nav = useNavigate();
   const [list, setList] = useState<Connection[]>([]);
   useEffect(() => {
     get(`/workspaces/${ws.slug}/connections`).then(setList, () => setList([]));
@@ -21,10 +20,10 @@ export function Connections() {
         sub={`Data sources available to apps in ${ws.name}`}
         right={
           admin && (
-            <button className="btn" onClick={() => nav(path('settings/connections'))}>
+            <ShellLink className="btn" to={path('settings/connections')}>
               <I n="sliders" />
               Manage
-            </button>
+            </ShellLink>
           )
         }
       />
