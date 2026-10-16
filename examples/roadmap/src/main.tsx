@@ -13,8 +13,8 @@ import {
   Menu,
   Modal,
   Progress,
+  Segmented,
   Space,
-  Switch,
   Tag,
   Tooltip,
   Typography,
@@ -120,14 +120,98 @@ const relTime = (t: string) => {
   return d.format('MMM D');
 };
 
-const renderMd = (text: string) => {
-  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  let h = esc(text);
-  h = h.replace(/`([^`]+)`/g, '<code>$1</code>');
-  h = h.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-  h = h.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>');
-  h = h.replace(/\n/g, '<br/>');
-  return <div style={{ lineHeight: 1.55, fontSize: 14 }} dangerouslySetInnerHTML={{ __html: h }} />;
+const escHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const safeUrl = (u: string) => (/^https?:\/\//i.test(u.trim()) ? u.trim() : '#');
+
+function renderMd(text: string) {
+  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  const out: ReactNode[] = [];
+  let i = 0;
+  const para: string[] = [];
+  const flushPara = () => {
+    if (!para.length) return;
+    const inline = escHtml(para.join(' '))
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, t, u) => `<a href="${safeUrl(u)}" target="_blank" rel="noreferrer noopener">${t}</a>`);
+    out.push(<p key={`p-${out.length}`} style={{ margin: '0 0 8px' }} dangerouslySetInnerHTML={{ __html: inline }} />);
+    para.length = 0;
+  };
+  while (i < lines.length) {
+    const line = lines[i];
+    if (line.startsWith('```')) {
+      flushPara();
+      const lang = line.slice(3).trim();
+      const buf: string[] = [];
+      i++;
+      while (i < lines.length && !lines[i].startsWith('```')) {
+        buf.push(lines[i]);
+        i++;
+      }
+      out.push(
+        <pre key={`c-${out.length}`} style={{ margin: '0 0 10px', padding: '10px 12px', borderRadius: 8, fontSize: 13, overflow: 'auto', background: 'rgba(127,127,127,.12)' }}>
+          <code>{buf.join('\n')}</code>
+        </pre>,
+      );
+      if (i < lines.length && lines[i].startsWith('```')) i++;
+      continue;
+    }
+    const ul = /^[-*]\s+/.test(line);
+    const ol = /^\d+\.\s+/.test(line);
+    const task = /^\s*-\s+\[([ xX])\]\s+/.exec(line);
+    if (ul || ol || task) {
+      flushPara();
+      const items: ReactNode[] = [];
+      const ordered = ol;
+      while (i < lines.length) {
+        const l = lines[i];
+        const m = /^\s*-\s+\[([ xX])\]\s+(.*)$/.exec(l);
+        if (m) {
+          items.push(
+            <li key={items.length} style={{ listStyle: 'none', marginLeft: -16 }}>
+              <span style={{ marginRight: 6 }}>{m[1].toLowerCase() === 'x' ? '☑' : '☐'}</span>
+              <span dangerouslySetInnerHTML={{ __html: escHtml(m[2]).replace(/`([^`]+)`/g, '<code>$1</code>') }} />
+            </li>,
+          );
+          i++;
+          continue;
+        }
+        if (/^[-*]\s+/.test(l)) {
+          items.push(<li key={items.length} dangerouslySetInnerHTML={{ __html: escHtml(l.replace(/^[-*]\s+/, '')).replace(/`([^`]+)`/g, '<code>$1</code>') }} />);
+          i++;
+          continue;
+        }
+        if (/^\d+\.\s+/.test(l)) {
+          items.push(<li key={items.length} dangerouslySetInnerHTML={{ __html: escHtml(l.replace(/^\d+\.\s+/, '')).replace(/`([^`]+)`/g, '<code>$1</code>') }} />);
+          i++;
+          continue;
+        }
+        break;
+      }
+      out.push(ordered ? <ol key={`o-${out.length}`} style={{ margin: '0 0 10px 18px', padding: 0 }}>{items}</ol> : <ul key={`u-${out.length}`} style={{ margin: '0 0 10px 18px', padding: 0 }}>{items}</ul>);
+      continue;
+    }
+    if (line.trim() === '') {
+      flushPara();
+      i++;
+      continue;
+    }
+    para.push(line);
+    i++;
+  }
+  flushPara();
+  return <div style={{ lineHeight: 1.55, fontSize: 14 }}>{out}</div>;
+}
+
+const FIELD_HISTORY_LABEL: Record<string, string> = {
+  title: 'Title',
+  description: 'Description',
+  priority: 'Priority',
+  assignee: 'Assignee',
+  sprint: 'Sprint',
+  board: 'Board',
+  estimate: 'Estimate',
+  status: 'Status',
 };
 
 const initials = (n: string) => n.split(/\s+/).map((x) => x[0]).join('').slice(0, 2).toUpperCase();
@@ -514,31 +598,93 @@ function DescEdit({ issue, onSave }: { issue: Issue; onSave: (d: string | null) 
   );
 }
 
+type CommentRow = { id: string; body: string; author: string | null; created_at: string; created_by: string; edited?: boolean };
+type ActivityRow = {
+  id: string;
+  kind: string;
+  from_status: Status | null;
+  to_status: Status | null;
+  field_name: string | null;
+  old_value: string | null;
+  new_value: string | null;
+  detail: string | null;
+  actor: string | null;
+  created_at: string;
+};
+
+function UserChip({ name, size = 24 }: { name: string | null | undefined; size?: number }) {
+  const label = name || '?';
+  return (
+    <Avatar size={size} style={{ background: colorFor(label), fontSize: size < 26 ? 10 : 11, flexShrink: 0 }}>
+      {initials(label)}
+    </Avatar>
+  );
+}
+
+function HistoryBlock({ activity, line }: { activity: ActivityRow[]; line: string }) {
+  const rows = activity.filter((a) => a.kind === 'field_change' || a.kind === 'status_change');
+  return (
+    <div>
+      {rows.map((a) => {
+        let change: string;
+        if (a.kind === 'status_change') {
+          const from = a.from_status ? STATUS_LABEL[a.from_status] : '—';
+          const to = a.to_status ? STATUS_LABEL[a.to_status] : '—';
+          change = `${from} → ${to}`;
+        } else {
+          const label = FIELD_HISTORY_LABEL[a.field_name || ''] || a.field_name || 'Field';
+          const oldV = a.old_value?.trim() ? a.old_value : '—';
+          const newV = a.new_value?.trim() ? a.new_value : '—';
+          change = `${label}: ${oldV} → ${newV}`;
+        }
+        return (
+          <Flex key={a.id} gap={10} align="flex-start" style={{ padding: '10px 0', borderBottom: `1px solid ${line}` }}>
+            <UserChip name={a.actor} />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <Typography.Text style={{ fontSize: 13 }}>{change}</Typography.Text>
+              <div style={{ fontSize: 12, color: '#888' }}>{a.actor || 'Someone'} · {relTime(a.created_at)}</div>
+            </div>
+          </Flex>
+        );
+      })}
+      {!rows.length ? <Typography.Text type="secondary" style={{ fontSize: 13 }}>No history yet.</Typography.Text> : null}
+    </div>
+  );
+}
+
 function TimelineBlock({
+  mode,
   comments,
   activity,
-  commentsOnly,
   line,
   userId,
   onEditComment,
   onDeleteComment,
 }: {
-  comments: { id: string; body: string; author: string | null; created_at: string; created_by: string }[];
-  activity: { id: string; kind: string; from_status: Status | null; to_status: Status | null; detail: string | null; actor: string | null; created_at: string }[];
-  commentsOnly: boolean;
+  mode: 'comments' | 'all' | 'history';
+  comments: CommentRow[];
+  activity: ActivityRow[];
   line: string;
   userId?: string;
   onEditComment: (id: string, body: string) => Promise<void>;
   onDeleteComment: (id: string) => Promise<void>;
 }) {
-  type Row = { kind: 'comment' | 'activity'; at: string; id: string; body?: string; author?: string | null; created_by?: string; text?: string };
+  if (mode === 'history') return <HistoryBlock activity={activity} line={line} />;
+  type Row = { kind: 'comment' | 'activity'; at: string; id: string; body?: string; author?: string | null; created_by?: string; edited?: boolean; text?: string };
   const rows: Row[] = [];
-  for (const c of comments) rows.push({ kind: 'comment', at: c.created_at, id: c.id, body: c.body, author: c.author, created_by: c.created_by });
-  if (!commentsOnly) {
+  if (mode === 'comments' || mode === 'all') {
+    for (const c of comments) rows.push({ kind: 'comment', at: c.created_at, id: c.id, body: c.body, author: c.author, created_by: c.created_by, edited: c.edited });
+  }
+  if (mode === 'all') {
     for (const a of activity) {
       if (a.kind === 'comment') continue;
-      const text = a.from_status ? `${STATUS_LABEL[a.from_status]} → ${STATUS_LABEL[a.to_status!]}` : STATUS_LABEL[a.to_status!];
-      rows.push({ kind: 'activity', at: a.created_at, id: a.id, text: `${text} · ${a.actor ?? ''}` });
+      if (a.kind === 'field_change') {
+        const label = FIELD_HISTORY_LABEL[a.field_name || ''] || a.field_name;
+        rows.push({ kind: 'activity', at: a.created_at, id: a.id, text: `${label}: ${a.old_value || '—'} → ${a.new_value || '—'} · ${a.actor ?? ''}` });
+      } else if (a.kind === 'status_change') {
+        const text = a.from_status ? `${STATUS_LABEL[a.from_status]} → ${STATUS_LABEL[a.to_status!]}` : STATUS_LABEL[a.to_status!];
+        rows.push({ kind: 'activity', at: a.created_at, id: a.id, text: `${text} · ${a.actor ?? ''}` });
+      }
     }
   }
   rows.sort((a, b) => a.at.localeCompare(b.at));
@@ -547,18 +693,24 @@ function TimelineBlock({
       {rows.map((r) => (
         <div key={r.kind + r.id} style={{ padding: '10px 0', borderBottom: `1px solid ${line}` }}>
           {r.kind === 'comment' ? (
-            <>
-              <Flex justify="space-between">
-                <Typography.Text strong style={{ fontSize: 13 }}>{r.author}</Typography.Text>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>{relTime(r.at)}</Typography.Text>
-              </Flex>
-              <CommentBody id={r.id} body={r.body!} own={r.created_by === userId} onEdit={onEditComment} onDelete={onDeleteComment} />
-            </>
+            <Flex gap={10} align="flex-start">
+              <UserChip name={r.author} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <Flex justify="space-between" gap={8}>
+                  <Typography.Text strong style={{ fontSize: 13 }}>{r.author}</Typography.Text>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    {relTime(r.at)}{r.edited ? ' (edited)' : ''}
+                  </Typography.Text>
+                </Flex>
+                <CommentBody id={r.id} body={r.body!} own={r.created_by === userId} onEdit={onEditComment} onDelete={onDeleteComment} />
+              </div>
+            </Flex>
           ) : (
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>{r.text} · {relTime(r.at)}</Typography.Text>
           )}
         </div>
       ))}
+      {!rows.length ? <Typography.Text type="secondary" style={{ fontSize: 13 }}>Nothing here yet.</Typography.Text> : null}
     </div>
   );
 }
@@ -623,7 +775,7 @@ export default function Roadmap() {
   const workflow = useMemo(() => parseWorkflow(board?.workflow), [board?.workflow]);
   const [boardSettingsOpen, setBoardSettingsOpen] = useState(false);
   const [workflowDraft, setWorkflowDraft] = useState('');
-  const [timelineCommentsOnly, setTimelineCommentsOnly] = useState(false);
+  const [drawerFeed, setDrawerFeed] = useState<'comments' | 'all' | 'history'>('comments');
   const [localIssue, setLocalIssue] = useState<Issue | null>(null);
   useEffect(() => {
     if (!boardId && boards.length) setBoardId(boards[0].id);
@@ -747,6 +899,7 @@ export default function Roadmap() {
     try {
       await updateIssue.run({ id: localIssue.id, ...fields });
       list.refetch();
+      activityQ.refetch();
     } catch (e: any) {
       setLocalIssue(rollback);
       message.error(e.message || 'Update failed');
@@ -1263,16 +1416,22 @@ export default function Roadmap() {
               </div>
             ) : null}
             <Flex justify="space-between" align="center" style={{ marginTop: 32, marginBottom: 12 }}>
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>Timeline</Typography.Text>
-              <Space size={8}>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>Comments only</Typography.Text>
-                <Switch size="small" checked={timelineCommentsOnly} onChange={setTimelineCommentsOnly} />
-              </Space>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>Activity</Typography.Text>
+              <Segmented
+                size="small"
+                value={drawerFeed}
+                onChange={(v) => setDrawerFeed(v as 'comments' | 'all' | 'history')}
+                options={[
+                  { label: 'Comments', value: 'comments' },
+                  { label: 'All', value: 'all' },
+                  { label: 'History', value: 'history' },
+                ]}
+              />
             </Flex>
             <TimelineBlock
-              comments={commentsQ.rows as { id: string; body: string; author: string | null; created_at: string; created_by: string }[]}
-              activity={activityQ.rows as { id: string; kind: string; from_status: Status | null; to_status: Status | null; detail: string | null; actor: string | null; created_at: string }[]}
-              commentsOnly={timelineCommentsOnly}
+              mode={drawerFeed}
+              comments={commentsQ.rows as CommentRow[]}
+              activity={activityQ.rows as ActivityRow[]}
               line={line}
               userId={user?.id}
               onEditComment={async (id, body) => { await updateComment.run({ id, body }); commentsQ.refetch(); }}

@@ -32,6 +32,7 @@ type Mutation struct {
 	Key      []string       `json:"key,omitempty" yaml:"key"`
 	Upsert   bool           `json:"upsert,omitempty" yaml:"upsert"`
 	Where    string         `json:"where,omitempty" yaml:"where"`
+	Optional bool           `json:"optional,omitempty" yaml:"optional"` // update/delete: zero rows matched is OK
 	Set      map[string]any `json:"set,omitempty" yaml:"set"`
 	Args     map[string]any `json:"args,omitempty" yaml:"args"`
 	Capture  map[string]string `json:"capture,omitempty" yaml:"capture"` // bind returned column -> stepVar name

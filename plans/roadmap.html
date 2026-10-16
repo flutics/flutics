@@ -62,7 +62,7 @@
         <li class="checked">Telemetry: anonymous daily report, on by default, off via <code>MEADOW_TELEMETRY=off</code>, <code>DO_NOT_TRACK=1</code> or Settings; payload viewer; one sender per cluster. <code>meadow-cloud</code> collector and release feed</li>
         <li class="checked">MCP over Streamable HTTP at <code>/mcp</code> in <code>meadow-server</code> (PAT or session auth, stateless, <code>MCP_SERVER_ENABLED</code>)</li>
         <li class="checked">Marketing site in <code>site/</code> (static, deploys separately)</li>
-        <li class="checked">Roadmap example app (<code>examples/roadmap</code>): kanban of the items on these pages, seeded with the demo data</li>
+        <li class="checked">Roadmap example app (<code>examples/roadmap</code>): Linear-style issue tracker (boards, sprints, history, GFM comments; <code>examples/roadmap</code> 2.3.x)</li>
         <li class="checked">Transactional actions (phases 1–3): <code>kind: transaction</code> actions, state machines, sequences, idempotency, audit in the outbox, after-commit webhooks with dead letters (<a href="transactions.html">Transactions</a>)</li>
         <li class="checked">Self-hosting guide in <code>docs/hosting/</code>: VPS with Compose (Caddy, nginx, CyberPanel/OpenLiteSpeed), AWS ECS Fargate + ALB + RDS, Render, Fly.io / Railway / Kubernetes, upgrades, backups and scaling; Compose + Caddy/nginx/OpenLiteSpeed and a backup restore verified locally</li>
         <li class="checked"><code>meadow logout</code> revokes the CLI token server-side (<a href="production-readiness.html#pr-05">PR-05</a>)</li>

@@ -468,7 +468,7 @@ func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntim
 		if err != nil {
 			return 0, mapPgErr(err)
 		}
-		if r.RowCount == 0 {
+		if r.RowCount == 0 && !mu.Optional {
 			if err := s.refuseZeroRows(ctx, tx, rt, mu.Table, whereSQL, wparams); err != nil {
 				return 0, err
 			}
@@ -492,7 +492,7 @@ func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntim
 		if err != nil {
 			return 0, mapPgErr(err)
 		}
-		if r.RowCount == 0 {
+		if r.RowCount == 0 && !mu.Optional {
 			if err := s.refuseZeroRows(ctx, tx, rt, mu.Table, whereSQL, wparams); err != nil {
 				return 0, err
 			}

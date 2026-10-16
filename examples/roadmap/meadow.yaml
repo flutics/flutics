@@ -1,7 +1,7 @@
 manifest: 1
 name: Roadmap
 slug: roadmap
-version: 2.2.2
+version: 2.3.0
 description: Linear-style issue tracker for Meadow engineering work, linked to plans.
 category: Product
 color: "#8b5cf6"
@@ -90,8 +90,8 @@ tables:
     rls:
       select: "true"
       insert: "has_group('platform-admins') or has_group('it')"
-      update: "has_group('platform-admins') or has_group('it')"
-      delete: "has_group('platform-admins')"
+      update: "true"
+      delete: "has_group('platform-admins') or has_group('it')"
 
   comments:
     columns:
@@ -119,8 +119,54 @@ tables:
       from_status: { type: enum, values: [backlog, todo, in_progress, in_review, done, canceled, duplicate] }
       to_status:   { type: enum, values: [backlog, todo, in_progress, in_review, done, canceled, duplicate] }
       detail:      { type: text, max_length: 500 }
+      field_name:  { type: text, max_length: 40 }
+      old_value:   { type: text, max_length: 2000 }
+      new_value:   { type: text, max_length: 2000 }
       actor_id:    { type: user, default: $user_id }
     indexes: [[issue_id]]
+    hooks:
+      - |
+        create or replace function {schema}.log_issue_field_changes() returns trigger language plpgsql security definer set search_path = {schema}, meadow_rt, public as $$
+        begin
+          if new.title is distinct from old.title then
+            insert into {schema}.issue_activity (issue_id, kind, field_name, old_value, new_value, actor_id)
+            values (new.id, 'field_change', 'title', left(old.title, 2000), left(new.title, 2000), meadow_rt.current_user_id());
+          end if;
+          if new.description is distinct from old.description then
+            insert into {schema}.issue_activity (issue_id, kind, field_name, old_value, new_value, actor_id)
+            values (new.id, 'field_change', 'description', left(old.description, 2000), left(new.description, 2000), meadow_rt.current_user_id());
+          end if;
+          if new.priority is distinct from old.priority then
+            insert into {schema}.issue_activity (issue_id, kind, field_name, old_value, new_value, actor_id)
+            values (new.id, 'field_change', 'priority', old.priority::text, new.priority::text, meadow_rt.current_user_id());
+          end if;
+          if new.estimate is distinct from old.estimate then
+            insert into {schema}.issue_activity (issue_id, kind, field_name, old_value, new_value, actor_id)
+            values (new.id, 'field_change', 'estimate', old.estimate::text, new.estimate::text, meadow_rt.current_user_id());
+          end if;
+          if new.owner_id is distinct from old.owner_id then
+            insert into {schema}.issue_activity (issue_id, kind, field_name, old_value, new_value, actor_id)
+            values (new.id, 'field_change', 'assignee',
+              (select name from meadow_users where id = old.owner_id),
+              (select name from meadow_users where id = new.owner_id), meadow_rt.current_user_id());
+          end if;
+          if new.sprint_id is distinct from old.sprint_id then
+            insert into {schema}.issue_activity (issue_id, kind, field_name, old_value, new_value, actor_id)
+            values (new.id, 'field_change', 'sprint',
+              (select name from {schema}.sprints where id = old.sprint_id),
+              (select name from {schema}.sprints where id = new.sprint_id), meadow_rt.current_user_id());
+          end if;
+          if new.board_id is distinct from old.board_id then
+            insert into {schema}.issue_activity (issue_id, kind, field_name, old_value, new_value, actor_id)
+            values (new.id, 'field_change', 'board',
+              (select name from {schema}.boards where id = old.board_id),
+              (select name from {schema}.boards where id = new.board_id), meadow_rt.current_user_id());
+          end if;
+          return new;
+        end;
+        $$;
+      - "drop trigger if exists trg_issue_field_activity on {schema}.issues"
+      - "create trigger trg_issue_field_activity after update on {schema}.issues for each row execute function {schema}.log_issue_field_changes()"
     rls:
       select: "true"
       insert: "actor_id = current_user_id()"
@@ -219,7 +265,8 @@ queries:
 
   - id: issue_comments
     sql: |
-      select c.id, c.body, c.created_at, c.updated_at, c.created_by, u.name as author
+      select c.id, c.body, c.created_at, c.updated_at, c.created_by, u.name as author,
+             (c.updated_at > c.created_at + interval '2 seconds') as edited
       from comments c
       left join meadow_users u on u.id = c.created_by
       where c.issue_id = :issue_id
@@ -231,12 +278,13 @@ queries:
 
   - id: issue_activity
     sql: |
-      select a.id, a.kind, a.from_status, a.to_status, a.detail, a.created_at, u.name as actor
+      select a.id, a.kind, a.from_status, a.to_status, a.field_name, a.old_value, a.new_value,
+             a.detail, a.created_at, u.name as actor
       from issue_activity a
       left join meadow_users u on u.id = a.actor_id
       where a.issue_id = :issue_id
       order by a.created_at desc
-      limit 80
+      limit 120
     args:
       issue_id: { type: uuid }
     rate_limit: 120/min
@@ -466,8 +514,13 @@ actions:
     args:
       board_id:  { type: uuid, required: true }
       sprint_id: { type: uuid, required: true }
+    assertions:
+      - id: planned
+        sql: "select state = 'planned' from sprints where id = :sprint_id and board_id = :board_id for update"
+        error: { code: NOT_PLANNED, message: "Only a planned sprint can be started." }
     mutations:
       - kind: update
+        optional: true
         table: sprints
         where: "board_id = :board_id and state = 'active'"
         set:
@@ -477,6 +530,7 @@ actions:
         where: "id = :sprint_id and board_id = :board_id"
         set:
           state: active
+          start_date: ":today"
     rate_limit: 10/min
 
   - id: complete_sprint
