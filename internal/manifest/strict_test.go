@@ -35,6 +35,7 @@ tables:
 		{base + "queries:\n  - id: q\n    rate_limit: 10/min\n    sql: \"select 1\"\n    limts: { max_rows: 10 }\n", "queries.q.limts: unknown key"},
 		{base + "queries:\n  - id: q\n    rate_limit: 10/min\n    sql: \"select 1\"\n    args:\n      n: { typ: int }\n", "queries.q.args.n.typ: unknown key"},
 		{base + "actions:\n  - id: create_x\n    kind: insert_data\n    table: items\n    argz: {}\n", "actions.create_x.argz: unknown key"},
+		{base + "actions:\n  - id: create_x\n    kind: insert_data\n    table: items\n    limits: { max_rows: 10 }\n", "actions.create_x.limits.max_rows: unknown key"},
 		{base + "exports:\n  - name: e\n    kind: view\n    sql: \"select 1\"\n    colums: {}\n", "exports.e.colums: unknown key"},
 		{base + "connections:\n  - name: sf\n    kid: snowflake\n", "connections[0].kid: unknown key"},
 	}

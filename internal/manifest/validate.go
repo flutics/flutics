@@ -28,6 +28,38 @@ func (r *Result) OK() bool { return len(r.Errors) == 0 }
 func (r *Result) err(path, f string, a ...any) {
 	r.Errors = append(r.Errors, Issue{path, fmt.Sprintf(f, a...)})
 }
+
+const (
+	maxManifestResultBytes   = 10 << 20
+	maxManifestQueryTimeout  = 30 * time.Second
+	maxManifestActionTimeout = 30 * time.Second
+)
+
+func validateQueryLimits(r *Result, p string, lim *Limits) {
+	if lim.MaxRows != 0 && (lim.MaxRows < 1 || lim.MaxRows > 10000) {
+		r.err(p+".max_rows", "must be from 1 to 10000, or omit for the server default")
+	}
+	if lim.MaxBytes != 0 && (lim.MaxBytes < 1 || lim.MaxBytes > maxManifestResultBytes) {
+		r.err(p+".max_bytes", "must be from 1 to %d bytes, or omit for the server default", maxManifestResultBytes)
+	}
+	if lim.Timeout != "" {
+		if d, err := time.ParseDuration(lim.Timeout); err != nil || d <= 0 {
+			r.err(p+".timeout", "must be a positive duration")
+		} else if d > maxManifestQueryTimeout {
+			r.err(p+".timeout", "must not exceed %s (default MEADOW_MAX_QUERY_TIMEOUT)", maxManifestQueryTimeout)
+		}
+	}
+}
+
+func validateActionLimits(r *Result, p string, lim *ActionLimits) {
+	if lim.Timeout != "" {
+		if d, err := time.ParseDuration(lim.Timeout); err != nil || d <= 0 {
+			r.err(p+".timeout", "must be a positive duration")
+		} else if d > maxManifestActionTimeout {
+			r.err(p+".timeout", "must not exceed %s (default MEADOW_MAX_ACTION_TIMEOUT)", maxManifestActionTimeout)
+		}
+	}
+}
 func (r *Result) warn(path, f string, a ...any) {
 	r.Warnings = append(r.Warnings, Issue{path, fmt.Sprintf(f, a...)})
 }
@@ -263,14 +295,7 @@ func Validate(m *Manifest) *Result {
 			r.err(p+".rate_limit", "%v", err)
 		}
 		if q.Limits != nil {
-			if q.Limits.MaxRows < 0 || q.Limits.MaxRows > 10000 {
-				r.err(p+".limits.max_rows", "must be between 1 and 10000")
-			}
-			if q.Limits.Timeout != "" {
-				if d, err := time.ParseDuration(q.Limits.Timeout); err != nil || d <= 0 || d > 30*time.Second {
-					r.err(p+".limits.timeout", "must be a duration up to 30s")
-				}
-			}
+			validateQueryLimits(r, p+".limits", q.Limits)
 		}
 		args := map[string]*Arg{}
 		for _, a := range q.Args {
@@ -377,6 +402,9 @@ func Validate(m *Manifest) *Result {
 			} else {
 				r.err(p+".connection", "connection %q is not declared in connections; actions can only change this app's tables", a.Connection)
 			}
+		}
+		if a.Limits != nil {
+			validateActionLimits(r, p+".limits", a.Limits)
 		}
 		validateAction(r, p, a, m, tables, seqNames, allowed, comp)
 	}
