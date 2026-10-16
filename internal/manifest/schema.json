@@ -82,6 +82,7 @@
         "share_with": { "type": "array", "items": { "$ref": "#/$defs/shareTarget" } },
         "columns": { "type": "object", "additionalProperties": { "$ref": "#/$defs/column" } },
         "indexes": { "type": "array", "items": { "type": "array", "items": { "type": "string" } } },
+        "hooks": { "type": "array", "items": { "type": "string" }, "description": "Idempotent SQL (functions, triggers) run on every publish." },
         "rls": {
           "type": "object",
           "additionalProperties": false,

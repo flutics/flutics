@@ -51,8 +51,12 @@ func (s *Server) mcpHTTP(root func() http.Handler) http.Handler {
 			writeErr(w, err)
 			return
 		}
+		if s.Svc.ExternalUserID(r.Context(), p.UserID) {
+			writeErr(w, &core.Error{Status: 403, Code: "forbidden", Msg: "external users cannot use MCP"})
+			return
+		}
 		if !s.Svc.Limiter.Allow(r.Context(), "mcp:"+p.UserID, 600, time.Minute) {
-			writeErr(w, &core.Error{Status: 429, Msg: "rate limit exceeded"})
+			writeErr(w, &core.Error{Status: 429, Code: "rate_limited", Msg: "rate limit exceeded"})
 			return
 		}
 		fwd := http.Header{}

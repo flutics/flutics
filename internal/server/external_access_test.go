@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/flutics/meadow/internal/auth"
 	"github.com/flutics/meadow/internal/core"
 	"github.com/flutics/meadow/internal/manifest"
 	"github.com/flutics/meadow/internal/rbac"
@@ -18,6 +19,7 @@ access:
   public: true
 tables:
   signups:
+    allow_anonymous: true
     columns:
       email: { type: text, required: true, max_length: 200 }
     rls:
@@ -120,3 +122,97 @@ func TestExternalAndPublicAccess(t *testing.T) {
 		t.Fatalf("anonymous allowed action: want 200, got %d", st)
 	}
 }
+
+func TestInviteSingleUse(t *testing.T) {
+	e := setup(t)
+	publishWaitlist(t, e, waitlistYAML)
+	app, _ := e.svc.FindApp(ctx, "waitlist")
+	_, raw, err := e.svc.CreateExternalUser(ctx, e.org, e.wsA.ID, "once@t.test", "Once", "", e.users["admin"].ID, []string{app.ID})
+	must(t, err)
+	if st := e.anon().do("POST", "/api/v1/auth/accept-invite", map[string]string{"token": raw, "password": "pw-123-abc"}, nil); st != 200 {
+		t.Fatalf("first accept: %d", st)
+	}
+	if st := e.anon().do("POST", "/api/v1/auth/accept-invite", map[string]string{"token": raw}, nil); st != 400 {
+		t.Fatalf("second accept: want 400, got %d", st)
+	}
+}
+
+func TestExternalOnPublicWithoutEnable(t *testing.T) {
+	e := setup(t)
+	yamlOpen := strings.Replace(waitlistYAML, "sql: select 1 as ok", "sql: select 1 as ok\n    allow_external: true", 1)
+	publishWaitlist(t, e, yamlOpen)
+	app, _ := e.svc.FindApp(ctx, "waitlist")
+	_, _, err := e.svc.CreateExternalUser(ctx, e.org, e.wsA.ID, "pubext@t.test", "X", "password-123", e.users["admin"].ID, nil)
+	must(t, err)
+	_, err = e.svc.SetAppAudience(ctx, e.wsA.ID, app.ID, e.users["admin"].ID, mustManifest(t, yamlOpen), core.SetAppAudienceInput{
+		Mode: core.AudiencePublic, PublicEnabled: false,
+	})
+	must(t, err)
+	ext := e.anon()
+	var loginOut struct{ CSRF string `json:"csrf_token"` }
+	ext.do("POST", "/api/v1/auth/login", map[string]string{"email": "pubext@t.test", "password": "password-123"}, &loginOut)
+	ext.csrf = loginOut.CSRF
+	if st := ext.do("POST", "/api/v1/workspaces/ws-a/apps/waitlist/queries/ping", map[string]any{}, nil); st != 403 {
+		t.Fatalf("external on public without enable: want 403, got %d", st)
+	}
+}
+
+func TestAnonymousRTRateLimit(t *testing.T) {
+	e := setup(t)
+	yamlOpen := strings.Replace(waitlistYAML, "  - id: ping\n    sql: select 1 as ok\n    allow_anonymous: true", "  - id: ping\n    sql: select 1 as ok\n    allow_external: true\n    allow_anonymous: true", 1)
+	publishWaitlist(t, e, yamlOpen)
+	app, _ := e.svc.FindApp(ctx, "waitlist")
+	_, err := e.svc.SetAppAudience(ctx, e.wsA.ID, app.ID, e.users["admin"].ID, mustManifest(t, yamlOpen), core.SetAppAudienceInput{
+		Mode: core.AudiencePublic, PublicEnabled: true,
+	})
+	must(t, err)
+	e.svc.Cfg.DisableRateLimit = false
+	e.svc.Limiter.Disabled = false
+	tok, _, _ := auth.SignAppToken(e.svc.Cfg.Secret, "", app.ID, e.wsA.ID)
+	c := e.anon()
+	c.bearer = tok
+	path := "/api/v1/rt/apps/" + app.ID + "/queries/ping"
+	var last int
+	for i := 0; i < 130; i++ {
+		last = c.do("POST", path, map[string]any{}, nil)
+		if last == 429 {
+			break
+		}
+	}
+	if last != 429 {
+		t.Fatalf("want 429 from anonymous rt rate limit, last=%d", last)
+	}
+}
+
+func TestExternalBlockedFromMCP(t *testing.T) {
+	e := setup(t)
+	publishWaitlist(t, e, waitlistYAML)
+	app, _ := e.svc.FindApp(ctx, "waitlist")
+	_, _, err := e.svc.CreateExternalUser(ctx, e.org, e.wsA.ID, "nomcp@t.test", "N", "password-123", e.users["admin"].ID, []string{app.ID})
+	must(t, err)
+	ext := e.anon()
+	var loginOut struct{ CSRF string `json:"csrf_token"` }
+	ext.do("POST", "/api/v1/auth/login", map[string]string{"email": "nomcp@t.test", "password": "password-123"}, &loginOut)
+	ext.csrf = loginOut.CSRF
+	resp := ext.req("POST", "/mcp", strings.NewReader("{}"), "application/json")
+	if resp.StatusCode != 403 {
+		t.Fatalf("external MCP: want 403, got %d", resp.StatusCode)
+	}
+}
+
+func TestAnonymousWriteRequiresTableFlag(t *testing.T) {
+	e := setup(t)
+	yamlNoTable := strings.Replace(waitlistYAML, "  signups:\n    allow_anonymous: true\n    columns:", "  signups:\n    columns:", 1)
+	yamlOpen := yamlNoTable
+	publishWaitlist(t, e, yamlOpen)
+	app, _ := e.svc.FindApp(ctx, "waitlist")
+	_, err := e.svc.SetAppAudience(ctx, e.wsA.ID, app.ID, e.users["admin"].ID, mustManifest(t, yamlOpen), core.SetAppAudienceInput{
+		Mode: core.AudiencePublic, PublicEnabled: true,
+	})
+	must(t, err)
+	pub := "/api/v1/public/workspaces/ws-a/apps/waitlist"
+	if st := e.anon().do("POST", pub+"/actions/join", map[string]any{"args": map[string]any{"email": "z@z.test"}}, nil); st != 403 {
+		t.Fatalf("anonymous write without table allow_anonymous: want 403, got %d", st)
+	}
+}
+

@@ -121,20 +121,20 @@ func TestConnectionsOverHTTP(t *testing.T) {
 
 	// Running a Snowflake query: argument checks first, then 501.
 	q := "/api/v1/workspaces/ws-a/apps/warehouse-report/queries/revenue"
-	var res struct{ Error string }
+	var res map[string]any
 	if st := owner.do("POST", q, map[string]any{"args": map[string]any{"since": "not a date"}}, &res); st != 400 {
-		t.Fatalf("bad arg: want 400, got %d %s", st, res.Error)
+		t.Fatalf("bad arg: want 400, got %d %s", st, ErrorMessageFromJSON(res))
 	}
-	if st := owner.do("POST", q, map[string]any{"args": map[string]any{"since": "2026-01-01"}}, &res); st != 501 || res.Error != "Snowflake execution not available yet" {
-		t.Fatalf("snowflake query: want 501, got %d %q", st, res.Error)
+	if st := owner.do("POST", q, map[string]any{"args": map[string]any{"since": "2026-01-01"}}, &res); st != 501 || ErrorMessageFromJSON(res) != "Snowflake execution not available yet" {
+		t.Fatalf("snowflake query: want 501, got %d %q", st, ErrorMessageFromJSON(res))
 	}
 
 	// In use: cannot be deleted; listed with its app.
 	if st := admin.do("GET", base, nil, &list); st != 200 || len(list[0].UsedBy) != 1 || list[0].UsedBy[0].Slug != "warehouse-report" {
 		t.Fatalf("used_by: %+v", list)
 	}
-	if st := admin.do("DELETE", base+"/"+created.ID, nil, &res); st != 409 || !strings.Contains(res.Error, "Warehouse Report") {
-		t.Fatalf("delete in use: %d %q", st, res.Error)
+	if st := admin.do("DELETE", base+"/"+created.ID, nil, &res); st != 409 || !strings.Contains(ErrorMessageFromJSON(res), "Warehouse Report") {
+		t.Fatalf("delete in use: %d %q", st, ErrorMessageFromJSON(res))
 	}
 	must(t, e.svc.DeleteApp(ctx, appID(t, e, "warehouse-report")))
 	if st := admin.do("DELETE", base+"/"+created.ID, nil, nil); st != 200 {

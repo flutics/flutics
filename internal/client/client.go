@@ -102,8 +102,15 @@ func (c *Client) do(req *http.Request, out any) error {
 	if res.StatusCode >= 300 {
 		e := &APIError{Status: res.StatusCode, Msg: http.StatusText(res.StatusCode)}
 		if json.Unmarshal(b, &e.Body) == nil {
-			if m, ok := e.Body["error"].(string); ok && m != "" {
-				e.Msg = m
+			switch v := e.Body["error"].(type) {
+			case string:
+				if v != "" {
+					e.Msg = v
+				}
+			case map[string]any:
+				if m, ok := v["message"].(string); ok && m != "" {
+					e.Msg = m
+				}
 			}
 		}
 		if res.StatusCode == 401 {

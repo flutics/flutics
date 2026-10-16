@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 const cfgEl = typeof document !== 'undefined' ? document.getElementById('meadow-config') : null;
 const cfg = cfgEl ? JSON.parse(cfgEl.textContent) : { api: '', shell: '*', app: 'dev' };
 
-const state = { token: null, exp: 0, user: null, theme: 'light', workspace: null, ready: false };
+const state = { token: null, exp: 0, user: null, theme: 'light', primaryColor: null, workspace: null, ready: false };
 const subs = new Set();
 const waiting = [];
 let readyResolve;
@@ -38,6 +38,7 @@ window.addEventListener('message', (ev) => {
       state.user = m.user || null;
       state.workspace = m.workspace || null;
       state.theme = m.theme === 'dark' ? 'dark' : 'light';
+      state.primaryColor = m.primary_color || null;
       applyToken(m);
       state.ready = true;
       readyResolve();
@@ -48,6 +49,7 @@ window.addEventListener('message', (ev) => {
       break;
     case 'meadow:theme':
       state.theme = m.theme === 'dark' ? 'dark' : 'light';
+      if (m.primary_color) state.primaryColor = m.primary_color;
       emit();
       break;
   }
@@ -98,7 +100,11 @@ async function call(kind, id, args) {
     throw new MeadowError('Network error', 0);
   }
   post({ type: 'meadow:call', kind, id, status: res.status, ms: Math.round(performance.now() - started), rows: body.row_count });
-  if (!res.ok) throw new MeadowError(body.error || `Request failed (${res.status})`, res.status, body.detail);
+  if (!res.ok) {
+    const e = body.error;
+    const msg = typeof e === 'string' ? e : e && typeof e.message === 'string' ? e.message : `Request failed (${res.status})`;
+    throw new MeadowError(msg, res.status, body.detail);
+  }
   return body;
 }
 
@@ -131,6 +137,10 @@ export function getTheme() {
 
 export function useTheme() {
   return useSyncExternalStore(subscribe, () => state.theme);
+}
+
+export function usePrimaryColor() {
+  return useSyncExternalStore(subscribe, () => state.primaryColor);
 }
 
 export function useUser() {

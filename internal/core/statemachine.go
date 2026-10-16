@@ -35,7 +35,7 @@ func (s *Service) runTransition(ctx context.Context, tx pgx.Tx, rt *appRuntime, 
 	var from string
 	if err := tx.QueryRow(ctx, sql, rowID).Scan(&from); err != nil {
 		if noRows(err) {
-			return 0, errf(404, "no matching row, or row-level security does not allow this change")
+			return 0, s.refuseMissingRowID(ctx, tx, rt, sm.Machine.Table, rowID)
 		}
 		return 0, mapPgErr(err)
 	}
@@ -67,7 +67,7 @@ func (s *Service) runTransition(ctx context.Context, tx pgx.Tx, rt *appRuntime, 
 		return 0, mapPgErr(err)
 	}
 	if tag.RowsAffected() == 0 {
-		return 0, errf(404, "no matching row, or row-level security does not allow this change")
+		return 0, s.refuseMissingRowID(ctx, tx, rt, sm.Machine.Table, rowID)
 	}
 	// Transition audit event in the same transaction.
 	typ := sm.Machine.ID + "." + event

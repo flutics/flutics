@@ -25,6 +25,8 @@ func (s *Server) buildRoutes() []Route {
 		{"POST", "/api/v1/auth/cli", Public, "", s.cliLogin},
 		{"GET", "/api/v1/auth/providers", Public, "", s.providers},
 		{"GET", "/api/v1/manifest/schema", Public, "", s.manifestSchema},
+		{"GET", "/api/v1/public/workspaces/{slug}/branding", Public, "", s.publicWorkspaceBranding},
+		{"GET", "/api/v1/public/workspaces/{slug}/branding/{kind}", Public, "", s.publicBrandingAsset},
 		{"GET", "/api/v1/permissions", User, "", s.permissionCatalog},
 
 		// current user
@@ -43,6 +45,9 @@ func (s *Server) buildRoutes() []Route {
 		{"GET", ws, User, rbac.WorkspacesRead, s.getWorkspace},
 		{"PATCH", ws, Session, rbac.WorkspacesUpdate, s.renameWorkspace},
 		{"DELETE", ws, Session, rbac.WorkspacesDelete, s.deleteWorkspace},
+		{"GET", ws + "/branding", User, rbac.WorkspacesRead, s.getWorkspaceBranding},
+		{"PUT", ws + "/branding", Session, rbac.WorkspacesUpdate, s.putWorkspaceBranding},
+		{"POST", ws + "/branding/{kind}", Session, rbac.WorkspacesUpdate, s.uploadBrandingAsset},
 		{"GET", ws + "/layout", User, rbac.WorkspacesRead, s.getLayout},
 		{"PUT", ws + "/layout", User, rbac.WorkspacesRead, s.putLayout},
 		{"GET", ws + "/audit", User, rbac.WorkspacesUpdate, s.audit},
@@ -402,6 +407,11 @@ func (s *Server) createWorkspace(c *Ctx) error {
 func (s *Server) getWorkspace(c *Ctx) error {
 	w := *c.WS
 	w.Perms = c.Perms.List()
+	b, err := s.Svc.GetWorkspaceBranding(c.R.Context(), w.ID)
+	if err != nil {
+		return err
+	}
+	w.Branding = b
 	return c.OK(w)
 }
 
@@ -583,7 +593,9 @@ func publishResponse(c *Ctx, res *core.PublishResult, err error) error {
 	if err != nil {
 		e, ok := core.AsError(err)
 		if ok && res != nil {
-			return c.JSON(e.Status, map[string]any{"error": e.Msg, "result": res})
+			body := core.APIErrorBody(e)
+			body["result"] = res
+			return c.JSON(e.Status, body)
 		}
 		return err
 	}
@@ -647,7 +659,14 @@ func (s *Server) appToken(c *Ctx) error {
 		return &core.Error{Status: 400, Msg: "datasets have no runtime"}
 	}
 	if c.External {
-		if err := s.Svc.CanUseAppShell(c.R.Context(), a.ID, c.P.UserID); err != nil {
+		detail, err := s.Svc.GetApp(c.R.Context(), c.WS.ID, a.Slug)
+		if err != nil {
+			return err
+		}
+		if detail.Manifest == nil {
+			return &core.Error{Status: 500, Code: "internal_error", Msg: "app manifest missing"}
+		}
+		if err := s.Svc.CanUseAppShell(c.R.Context(), a.ID, c.P.UserID, detail.Manifest); err != nil {
 			return err
 		}
 	}
@@ -746,10 +765,13 @@ func (s *Server) rtCall(c *Ctx, action bool) error {
 	}
 	rlUser := c.P.UserID
 	if rlUser == "" {
+		if !s.Svc.Limiter.Allow(c.R.Context(), "pub:rt:"+s.clientIP(c.R), 120, time.Minute) {
+			return &core.Error{Status: 429, Code: "rate_limited", Msg: "rate limit exceeded"}
+		}
 		rlUser = "anon:" + s.clientIP(c.R)
 	}
 	if !s.Svc.Limiter.Allow(c.R.Context(), "rt:"+rlUser+":"+a.ID, 600, time.Minute) {
-		return &core.Error{Status: 429, Msg: "rate limit exceeded"}
+		return &core.Error{Status: 429, Code: "rate_limited", Msg: "rate limit exceeded"}
 	}
 	args, err := c.args()
 	if err != nil {

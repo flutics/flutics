@@ -168,6 +168,7 @@ actions:
 - Adding tables, columns and indexes is automatic. Dropping or retyping a column
   is destructive: publish refuses unless you pass `--force` (data is lost).
 - Tables may set `rename_from` (old table name) plus `migrate` / `post_migrate`
+  SQL, and `hooks` (idempotent SQL such as triggers, run on every publish).
   SQL (`{schema}` placeholder) to rename in place without dropping rows; see
   `examples/roadmap/README.md`. Transaction `update`/`insert` mutations support
   `capture` (bind `returning` columns into later steps) and `concat` arg values.

@@ -46,6 +46,7 @@ type rawTable struct {
 	RenameFrom  string   `yaml:"rename_from"`
 	Migrate     []string `yaml:"migrate"`
 	PostMigrate []string `yaml:"post_migrate"`
+	Hooks       []string `yaml:"hooks"`
 	Visibility string     `yaml:"visibility"`
 	ShareWith  []string   `yaml:"share_with"`
 	Columns    yaml.Node  `yaml:"columns"`
@@ -189,7 +190,7 @@ func Parse(src []byte) (*Manifest, error) {
 		if err := v.Decode(&rt); err != nil {
 			return &ParseError{fmt.Sprintf("tables.%s: %v", name, err)}
 		}
-		t := &Table{Name: name, RenameFrom: rt.RenameFrom, Migrate: rt.Migrate, PostMigrate: rt.PostMigrate, Visibility: rt.Visibility, ShareWith: rt.ShareWith, Indexes: rt.Indexes, RLS: rt.RLS,
+		t := &Table{Name: name, RenameFrom: rt.RenameFrom, Migrate: rt.Migrate, PostMigrate: rt.PostMigrate, Hooks: rt.Hooks, Visibility: rt.Visibility, ShareWith: rt.ShareWith, Indexes: rt.Indexes, RLS: rt.RLS,
 			AllowExternal: rt.AllowExternal, AllowAnonymous: rt.AllowAnonymous, Columns: []*Column{}}
 		if err := eachMapping(&rt.Columns, "tables."+name+".columns", nil, func(cn string, cv *yaml.Node) error {
 			c, err := decodeColumn(cn, cv, "tables."+name+".columns")
