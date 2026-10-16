@@ -26,6 +26,7 @@ func TestAuditPersistsIPAndCorrelation(t *testing.T) {
 
 func TestListAuditFilterByEvent(t *testing.T) {
 	f := setup(t)
+	ctx := context.Background()
 	f.s.Audit(ctx, f.wsA.ID, f.alice.ID, "", "token.create", "cli", nil)
 	f.s.Audit(ctx, f.wsA.ID, f.alice.ID, "", "auth.logout", "", nil)
 

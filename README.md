@@ -414,10 +414,14 @@ and role changes, app publish/delete, grant decisions, SCIM changes, settings
 updates, `query.run` and `action.run` (row counts only, never arguments).
 
 Workspace admins (`workspaces:update`) list entries with
-`GET /api/v1/workspaces/{ws}/audit?event=&from=&to=&limit=&cursor=` (`from` /
+`GET /api/v1/workspaces/{ws}/audit?event=&actor=&from=&to=&limit=&cursor=` (`from` /
 `to` are RFC3339; `event` is the stored action name such as `auth.login` or
-`query.run`). The response is `{"items":[…],"next_cursor":…}`; each item
-includes `ip` and `correlation_id` when present. Failed audit writes are logged
+`query.run`; `actor` is a substring match on the actor name or email). The
+response is `{"items":[…],"next_cursor":…}`; each item includes `ip` and
+`correlation_id` when present. `GET …/audit/meta` returns distinct event types;
+`GET …/audit/export?format=csv|jsonl` streams the same filters (admin-only; write
+deadline extended per chunk for long exports). The shell **Audit** page (Admin
+nav) lists, filters, paginates and exports entries. Failed audit writes are logged
 at error level; they do not fail the request.
 
 ## Outbound webhooks
