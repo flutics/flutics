@@ -12,9 +12,7 @@ import {
   InputNumber,
   Menu,
   Modal,
-  Popover,
   Progress,
-  Select,
   Space,
   Switch,
   Tag,
@@ -153,23 +151,312 @@ const byCol = (issues: Issue[]) => {
   return m;
 };
 
-function PropRow({ label, value, children }: { label: string; value: React.ReactNode; children: React.ReactNode | null }) {
+type PickOption = { value: string; label: string; disabled?: boolean };
+
+function PickMenu({
+  value,
+  options,
+  onChange,
+  allowClear,
+  clearLabel = 'None',
+  placeholder = '—',
+  width,
+  compact,
+  dark,
+  line,
+  trigger,
+}: {
+  value?: string | null;
+  options: PickOption[];
+  onChange?: (v: string | null) => void;
+  allowClear?: boolean;
+  clearLabel?: string;
+  placeholder?: string;
+  width?: number | string;
+  compact?: boolean;
+  dark?: boolean;
+  line?: string;
+  trigger?: ReactNode;
+}) {
   const [open, setOpen] = useState(false);
-  if (!children) {
+  const [focus, setFocus] = useState(0);
+  const root = useRef<HTMLDivElement>(null);
+  const menuBg = dark ? '#181b20' : '#fff';
+  const hoverBg = dark ? '#252830' : '#f4f5f7';
+  const currentBg = dark ? '#1e3a2f' : '#ecfdf5';
+
+  const items = useMemo(() => options.filter((o) => o.value !== ''), [options]);
+
+  useEffect(() => {
+    if (!open) return;
+    const i = items.findIndex((o) => o.value === value);
+    setFocus(i >= 0 ? i : 0);
+  }, [open, value, items]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (e: MouseEvent) => {
+      if (root.current && !root.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+        e.preventDefault();
+        return;
+      }
+      if (!open) return;
+      const max = items.length - 1 + (allowClear ? 1 : 0);
+      if (e.key === 'ArrowDown') {
+        setFocus((f) => Math.min(f + 1, max));
+        e.preventDefault();
+      }
+      if (e.key === 'ArrowUp') {
+        setFocus((f) => Math.max(f - 1, 0));
+        e.preventDefault();
+      }
+      if (e.key === 'Enter') {
+        if (allowClear && focus === 0) {
+          onChange?.(null);
+          setOpen(false);
+        } else {
+          const o = items[allowClear ? focus - 1 : focus];
+          if (o && !o.disabled) {
+            onChange?.(o.value);
+            setOpen(false);
+          }
+        }
+        e.preventDefault();
+      }
+    };
+    document.addEventListener('mousedown', onDoc);
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('mousedown', onDoc);
+      document.removeEventListener('keydown', onKey, true);
+    };
+  }, [open, focus, items, allowClear, onChange]);
+
+  const label = items.find((o) => o.value === value)?.label ?? placeholder;
+  const pad = compact ? '4px 8px' : '6px 10px';
+  const fontSize = compact ? 12 : 13;
+
+  return (
+    <div ref={root} style={{ position: 'relative', width: width ?? 'auto', minWidth: compact ? 88 : 120 }}>
+      <div
+        role="combobox"
+        aria-expanded={open}
+        tabIndex={0}
+        onClick={() => setOpen((o) => !o)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            setOpen((o) => !o);
+            e.preventDefault();
+          }
+        }}
+        style={{
+          cursor: 'pointer',
+          fontSize,
+          padding: trigger ? 0 : pad,
+          borderRadius: 6,
+          border: trigger ? 'none' : `1px solid ${line ?? '#e6e8eb'}`,
+          background: trigger ? 'transparent' : menuBg,
+        }}
+      >
+        {trigger ?? label}
+      </div>
+      {open ? (
+        <div
+          role="listbox"
+          onMouseDown={(e) => e.preventDefault()}
+          style={{
+            position: 'absolute',
+            zIndex: 1050,
+            top: '100%',
+            left: 0,
+            marginTop: 4,
+            minWidth: '100%',
+            width: Math.max(typeof width === 'number' ? width : 200, 200),
+            background: menuBg,
+            border: `1px solid ${line ?? '#e6e8eb'}`,
+            borderRadius: 8,
+            boxShadow: '0 8px 24px rgba(0,0,0,.12)',
+            padding: 4,
+            maxHeight: 280,
+            overflowY: 'auto',
+          }}
+        >
+          {allowClear ? (
+            <div
+              role="option"
+              aria-selected={value == null}
+              onMouseEnter={() => setFocus(0)}
+              onClick={() => {
+                onChange?.(null);
+                setOpen(false);
+              }}
+              style={{
+                padding: '8px 10px',
+                fontSize: 13,
+                borderRadius: 6,
+                cursor: 'pointer',
+                background: focus === 0 ? hoverBg : value == null ? currentBg : undefined,
+              }}
+            >
+              {clearLabel}
+            </div>
+          ) : null}
+          {items.map((o, i) => {
+            const fi = i + (allowClear ? 1 : 0);
+            const selected = value === o.value;
+            return (
+              <div
+                key={o.value}
+                role="option"
+                aria-selected={selected}
+                aria-disabled={o.disabled}
+                onMouseEnter={() => setFocus(fi)}
+                onClick={() => {
+                  if (!o.disabled) {
+                    onChange?.(o.value);
+                    setOpen(false);
+                  }
+                }}
+                style={{
+                  padding: '8px 10px',
+                  fontSize: 13,
+                  borderRadius: 6,
+                  cursor: o.disabled ? 'not-allowed' : 'pointer',
+                  opacity: o.disabled ? 0.45 : 1,
+                  background: fi === focus ? hoverBg : selected ? currentBg : undefined,
+                }}
+              >
+                {o.label}
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function PropPickRow({
+  label,
+  value,
+  display,
+  options,
+  onChange,
+  allowClear,
+  dark,
+  line,
+}: {
+  label: string;
+  value: string | null | undefined;
+  display: ReactNode;
+  options: PickOption[];
+  onChange?: (v: string | null) => void;
+  allowClear?: boolean;
+  dark: boolean;
+  line: string;
+}) {
+  return (
+    <Flex gap={16} align="center" style={{ fontSize: 13 }}>
+      <Typography.Text type="secondary" style={{ width: 88, flexShrink: 0 }}>{label}</Typography.Text>
+      <PickMenu value={value} options={options} onChange={onChange} allowClear={allowClear} dark={dark} line={line} trigger={display} />
+    </Flex>
+  );
+}
+
+function PropStaticRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <Flex gap={16} align="center" style={{ fontSize: 13 }}>
+      <Typography.Text type="secondary" style={{ width: 88, flexShrink: 0 }}>{label}</Typography.Text>
+      <div>{children}</div>
+    </Flex>
+  );
+}
+
+function SectionEdit({ section, onSave }: { section: string | null; onSave: (v: string | null) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [val, setVal] = useState(section || '');
+  useEffect(() => setVal(section || ''), [section]);
+  if (editing) {
     return (
-      <Flex gap={16} align="center" style={{ fontSize: 13 }}>
-        <Typography.Text type="secondary" style={{ width: 88, flexShrink: 0 }}>{label}</Typography.Text>
-        <div>{value}</div>
-      </Flex>
+      <Input
+        autoFocus
+        variant="borderless"
+        value={val}
+        onChange={(e) => setVal(e.target.value)}
+        onBlur={() => {
+          setEditing(false);
+          const t = val.trim() || null;
+          if (t !== (section || null)) onSave(t);
+        }}
+        style={{ fontSize: 13, padding: 0 }}
+      />
     );
   }
   return (
-    <Popover open={open} onOpenChange={setOpen} trigger="click" content={<div style={{ width: 220 }} onClick={() => setOpen(false)}>{children}</div>}>
-      <Flex gap={16} align="center" style={{ fontSize: 13, cursor: 'pointer' }} onClick={() => setOpen(true)}>
-        <Typography.Text type="secondary" style={{ width: 88, flexShrink: 0 }}>{label}</Typography.Text>
-        <div>{value}</div>
-      </Flex>
-    </Popover>
+    <span onClick={() => setEditing(true)} style={{ cursor: 'text', fontSize: 13 }}>
+      {section || '—'}
+    </span>
+  );
+}
+
+function EstimateEdit({ estimate, onSave }: { estimate: number | string | null; onSave: (v: number | null) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [val, setVal] = useState(estimate == null ? '' : String(Number(estimate)));
+  useEffect(() => setVal(estimate == null ? '' : String(Number(estimate))), [estimate]);
+  if (editing) {
+    return (
+      <InputNumber
+        autoFocus
+        min={0}
+        max={100}
+        size="small"
+        value={val === '' ? undefined : Number(val)}
+        onChange={(n) => setVal(n == null ? '' : String(n))}
+        onBlur={() => {
+          setEditing(false);
+          const n = val === '' ? null : Number(val);
+          const prev = estimate == null ? null : Number(estimate);
+          if (n !== prev) onSave(n);
+        }}
+        style={{ width: 72 }}
+      />
+    );
+  }
+  return (
+    <span onClick={() => setEditing(true)} style={{ cursor: 'text', fontSize: 13 }}>
+      {estimate != null ? `${Number(estimate)} pts` : '—'}
+    </span>
+  );
+}
+
+function LabelsEdit({ labels, onSave, dark, line }: { labels: string[]; onSave: (v: string[] | null) => void; dark: boolean; line: string }) {
+  const [editing, setEditing] = useState(false);
+  const [val, setVal] = useState(labels.join(', '));
+  useEffect(() => setVal(labels.join(', ')), [labels]);
+  if (editing) {
+    return (
+      <Input
+        autoFocus
+        variant="borderless"
+        value={val}
+        onChange={(e) => setVal(e.target.value)}
+        onBlur={() => {
+          setEditing(false);
+          const arr = val.split(/,\s*/).map((s) => s.trim()).filter(Boolean);
+          onSave(arr.length ? arr : null);
+        }}
+        style={{ fontSize: 13, padding: 0 }}
+      />
+    );
+  }
+  return (
+    <span onClick={() => setEditing(true)} style={{ cursor: 'text', fontSize: 13 }}>
+      {labels.length ? labels.join(', ') : '—'}
+    </span>
   );
 }
 
@@ -480,7 +767,7 @@ export default function Roadmap() {
       setEditing(i);
       setLocalIssue(i === 'new' ? null : i);
       form.resetFields();
-      if (i === 'new') form.setFieldsValue({ title: '', area: 'product', owner_id: user?.id });
+      if (i === 'new') form.setFieldsValue({ title: '', description: '', area: 'product', owner_id: user?.id });
     },
     [form, user?.id],
   );
@@ -493,6 +780,7 @@ export default function Roadmap() {
       await createIssue.run({
         board_id: boardId,
         title: v.title,
+        description: v.description?.trim() || null,
         area: v.area,
         status: 'backlog',
         position: positionAt(col, col.length),
@@ -609,7 +897,15 @@ export default function Roadmap() {
           <ProjectOutlined style={{ color: accent }} />
           <Typography.Title level={5} style={{ margin: 0, fontSize: 15 }}>Issues</Typography.Title>
         </Flex>
-        <Select value={boardId} onChange={setBoardId} loading={boardsQ.loading} options={boards.map((b) => ({ value: b.id, label: b.name }))} />
+        <PickMenu
+          value={boardId}
+          options={boards.map((b) => ({ value: b.id, label: b.name }))}
+          onChange={(v) => v && setBoardId(v)}
+          placeholder={boardsQ.loading ? 'Loading…' : 'Board'}
+          width="100%"
+          dark={dark}
+          line={line}
+        />
         <Menu mode="inline" selectedKeys={[view]} items={NAV.map((n) => ({ key: n.key, icon: n.icon, label: n.label }))} onClick={({ key }) => setView(key as View)} style={{ border: 'none', background: 'transparent', flex: 1 }} />
         <Button type="text" icon={<SettingOutlined />} onClick={() => { setWorkflowDraft(JSON.stringify(workflow, null, 2)); setBoardSettingsOpen(true); }} style={{ justifyContent: 'flex-start' }}>
           Board settings
@@ -621,15 +917,15 @@ export default function Roadmap() {
           <Typography.Text strong>{boards.find((b) => b.id === boardId)?.name} · {NAV.find((n) => n.key === view)?.label}</Typography.Text>
           <Flex gap={8} wrap>
             <Input.Search ref={searchRef} allowClear placeholder="Search (/)" style={{ width: 190 }} value={search} onChange={(e) => setSearch(e.target.value)} onSearch={setSearch} />
-            <Select value={area} onChange={setArea} style={{ width: 120 }} options={[{ value: 'all', label: 'All areas' }, ...opts(AREA_LABEL)]} />
-            <Select value={priority} onChange={setPriority} style={{ width: 120 }} options={[{ value: 'all', label: 'All priorities' }, ...PRIORITIES.map((p) => ({ value: p, label: p }))]} />
-            <Select value={ownerFilter} onChange={setOwnerFilter} style={{ width: 140 }} options={[{ value: 'all', label: 'All assignees' }, ...peopleOpts]} />
-            <Select value={labelFilter} onChange={setLabelFilter} style={{ width: 120 }} options={[{ value: 'all', label: 'All labels' }, ...labelOptions]} />
+            <PickMenu value={area} options={[{ value: 'all', label: 'All areas' }, ...opts(AREA_LABEL)]} onChange={(v) => setArea(v ?? 'all')} width={120} compact dark={dark} line={line} />
+            <PickMenu value={priority} options={[{ value: 'all', label: 'All priorities' }, ...PRIORITIES.map((p) => ({ value: p, label: p }))]} onChange={(v) => setPriority(v ?? 'all')} width={120} compact dark={dark} line={line} />
+            <PickMenu value={ownerFilter} options={[{ value: 'all', label: 'All assignees' }, ...peopleOpts]} onChange={(v) => setOwnerFilter(v ?? 'all')} width={140} compact dark={dark} line={line} />
+            <PickMenu value={labelFilter} options={[{ value: 'all', label: 'All labels' }, ...labelOptions]} onChange={(v) => setLabelFilter(v ?? 'all')} width={120} compact dark={dark} line={line} />
             {(view === 'all' || view === 'mine') && (
-              <Select value={statusFilter} onChange={setStatusFilter} style={{ width: 130 }} options={[{ value: 'all', label: 'All statuses' }, ...Object.entries(STATUS_LABEL).map(([value, label]) => ({ value, label }))]} />
+              <PickMenu value={statusFilter} options={[{ value: 'all', label: 'All statuses' }, ...Object.entries(STATUS_LABEL).map(([value, label]) => ({ value, label }))]} onChange={(v) => setStatusFilter(v ?? 'all')} width={130} compact dark={dark} line={line} />
             )}
             {view === 'board' && (
-              <Select value={swim} onChange={setSwim} style={{ width: 140 }} options={[{ value: 'off', label: 'Swimlanes off' }, { value: 'assignee', label: 'By assignee' }, { value: 'priority', label: 'By priority' }]} />
+              <PickMenu value={swim} options={[{ value: 'off', label: 'Swimlanes off' }, { value: 'assignee', label: 'By assignee' }, { value: 'priority', label: 'By priority' }]} onChange={(v) => setSwim((v ?? 'off') as Swim)} width={140} compact dark={dark} line={line} />
             )}
             <Button type="primary" icon={<PlusOutlined />} onClick={() => openIssue('new')}>New issue</Button>
           </Flex>
@@ -738,9 +1034,9 @@ export default function Roadmap() {
                   {items.map((issue) => (
                     <Flex key={issue.id} gap={8} align="center" style={{ marginBottom: 6 }}>
                       <div style={{ flex: 1 }}>{renderCard(issue, true)}</div>
-                      <Select size="small" value={issue.priority} style={{ width: 96 }} options={PRIORITIES.map((p) => ({ value: p, label: p }))} onChange={(v) => updateIssue.run({ id: issue.id, priority: v }).then(refetchAll)} />
+                      <PickMenu compact width={96} dark={dark} line={line} value={issue.priority} options={PRIORITIES.map((p) => ({ value: p, label: p }))} onChange={(v) => v && updateIssue.run({ id: issue.id, priority: v }).then(refetchAll)} />
                       <InputNumber size="small" min={0} max={100} value={issue.estimate == null ? undefined : Number(issue.estimate)} onChange={(v) => updateIssue.run({ id: issue.id, estimate: v ?? null }).then(refetchAll)} />
-                      <Select size="small" allowClear style={{ width: 120 }} value={issue.owner_id} options={peopleOpts} onChange={(v) => updateIssue.run({ id: issue.id, owner_id: v ?? null }).then(refetchAll)} />
+                      <PickMenu compact width={120} dark={dark} line={line} allowClear value={issue.owner_id} options={peopleOpts} onChange={(v) => updateIssue.run({ id: issue.id, owner_id: v }).then(refetchAll)} />
                     </Flex>
                   ))}
                 </div>
@@ -824,8 +1120,13 @@ export default function Roadmap() {
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>New issue</Typography.Text>
             <Form form={form} layout="vertical" requiredMark={false} style={{ marginTop: 16 }}>
               <Form.Item name="title" rules={[{ required: true }]}><Input placeholder="Title" variant="borderless" style={{ fontSize: 22, fontWeight: 600, padding: 0 }} /></Form.Item>
-              <Form.Item name="area" rules={[{ required: true }]}><Select placeholder="Area" options={opts(AREA_LABEL)} /></Form.Item>
-              <Form.Item name="owner_id"><Select allowClear placeholder="Assignee" options={peopleOpts} /></Form.Item>
+              <Form.Item name="description"><Input.TextArea placeholder="Description (markdown)" autoSize={{ minRows: 3, maxRows: 12 }} variant="borderless" style={{ padding: 0, fontSize: 14 }} /></Form.Item>
+              <Form.Item name="area" rules={[{ required: true }]}>
+                <PickMenu dark={dark} line={line} width="100%" placeholder="Area" options={opts(AREA_LABEL)} />
+              </Form.Item>
+              <Form.Item name="owner_id">
+                <PickMenu dark={dark} line={line} width="100%" allowClear placeholder="Assignee" options={peopleOpts} />
+              </Form.Item>
               <Button type="primary" onClick={createNew} loading={createIssue.loading}>Create</Button>
             </Form>
           </div>
@@ -855,51 +1156,96 @@ export default function Roadmap() {
             <TitleEdit issue={localIssue} onSave={(title) => patchIssue({ title }, localIssue)} />
             <DescEdit issue={localIssue} onSave={(description) => patchIssue({ description }, localIssue)} />
             <div style={{ marginTop: 28, display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <PropRow label="Status" value={<Tag>{STATUS_LABEL[localIssue.status]}</Tag>}>
-                <Select
-                  autoFocus
-                  style={{ width: '100%' }}
-                  value={localIssue.status}
-                  options={[...Object.entries(STATUS_LABEL).map(([value, label]) => ({ value, label, disabled: value !== localIssue.status && !allowedStatuses(workflow, localIssue.status).includes(value as Status) }))]}
-                  onChange={async (st) => {
-                    const prev = localIssue;
-                    setLocalIssue({ ...localIssue, status: st });
-                    try {
-                      await moveIssue.run({ id: localIssue.id, from_status: prev.status, status: st, position: localIssue.position, sprint_id: localIssue.sprint_id, transition_event: transitionEvent(st) });
-                      list.refetch();
-                    } catch (e: any) {
-                      setLocalIssue(prev);
-                      message.error(e.message || 'Transition not allowed');
-                    }
-                  }}
-                />
-              </PropRow>
-              <PropRow label="Priority" value={<Tag color={PRIORITY_COLOR[localIssue.priority]}>{localIssue.priority}</Tag>}>
-                <Select style={{ width: '100%' }} value={localIssue.priority} options={PRIORITIES.map((p) => ({ value: p, label: p }))} onChange={(v) => patchIssue({ priority: v }, localIssue)} />
-              </PropRow>
-              <PropRow label="Assignee" value={localIssue.assignee || '—'}>
-                <Select allowClear style={{ width: '100%' }} value={localIssue.owner_id} options={peopleOpts} onChange={(v) => patchIssue({ owner_id: v ?? null }, localIssue)} />
-              </PropRow>
-              <PropRow label="Estimate" value={localIssue.estimate != null ? `${Number(localIssue.estimate)} pts` : '—'}>
-                <InputNumber min={0} max={100} style={{ width: '100%' }} value={localIssue.estimate == null ? undefined : Number(localIssue.estimate)} onChange={(v) => patchIssue({ estimate: v ?? null }, localIssue)} />
-              </PropRow>
-              <PropRow label="Labels" value={(parseLabels(localIssue.labels).join(', ') || '—')}>
-                <Select mode="tags" style={{ width: '100%' }} value={parseLabels(localIssue.labels)} onChange={(v) => patchIssue({ labels: v.length ? v : null }, localIssue)} />
-              </PropRow>
-              <PropRow label="Board" value={board?.name || '—'}>{null}</PropRow>
-              <PropRow label="Sprint" value={sprints.find((s) => s.id === localIssue.sprint_id)?.name || '—'}>
-                <Select allowClear style={{ width: '100%' }} value={localIssue.sprint_id} options={sprints.map((s) => ({ value: s.id, label: s.name }))} onChange={(v) => patchIssue({ sprint_id: v ?? null }, localIssue)} />
-              </PropRow>
-              <PropRow label="Area" value={AREA_LABEL[localIssue.area]}>
-                <Select style={{ width: '100%' }} value={localIssue.area} options={opts(AREA_LABEL)} onChange={(v) => patchIssue({ area: v }, localIssue)} />
-              </PropRow>
-              <PropRow label="Plan" value={localIssue.plan ? PLAN_LABEL[localIssue.plan] : '—'}>
-                <Select allowClear style={{ width: '100%' }} value={localIssue.plan} options={opts(PLAN_LABEL)} onChange={(v) => patchIssue({ plan: v ?? null }, localIssue)} />
-              </PropRow>
+              <PropPickRow
+                label="Status"
+                dark={dark}
+                line={line}
+                value={localIssue.status}
+                display={<Tag bordered={false}>{STATUS_LABEL[localIssue.status]}</Tag>}
+                options={Object.entries(STATUS_LABEL).map(([value, label]) => ({
+                  value,
+                  label,
+                  disabled: value !== localIssue.status && !allowedStatuses(workflow, localIssue.status).includes(value as Status),
+                }))}
+                onChange={async (st) => {
+                  if (!st) return;
+                  const prev = localIssue;
+                  setLocalIssue({ ...localIssue, status: st as Status });
+                  try {
+                    await moveIssue.run({
+                      id: localIssue.id,
+                      from_status: prev.status,
+                      status: st,
+                      position: localIssue.position,
+                      sprint_id: localIssue.sprint_id,
+                      transition_event: transitionEvent(st as Status),
+                    });
+                    list.refetch();
+                  } catch (e: any) {
+                    setLocalIssue(prev);
+                    message.error(e.message || 'Transition not allowed');
+                  }
+                }}
+              />
+              <PropPickRow
+                label="Priority"
+                dark={dark}
+                line={line}
+                value={localIssue.priority}
+                display={<Tag bordered={false} color={PRIORITY_COLOR[localIssue.priority]}>{localIssue.priority}</Tag>}
+                options={PRIORITIES.map((p) => ({ value: p, label: p }))}
+                onChange={(v) => v && patchIssue({ priority: v as Priority }, localIssue)}
+              />
+              <PropPickRow
+                label="Assignee"
+                dark={dark}
+                line={line}
+                allowClear
+                value={localIssue.owner_id}
+                display={<span style={{ fontSize: 13 }}>{localIssue.assignee || '—'}</span>}
+                options={peopleOpts}
+                onChange={(v) => patchIssue({ owner_id: v }, localIssue)}
+              />
+              <PropStaticRow label="Estimate">
+                <EstimateEdit estimate={localIssue.estimate} onSave={(estimate) => patchIssue({ estimate }, localIssue)} />
+              </PropStaticRow>
+              <PropStaticRow label="Labels">
+                <LabelsEdit labels={parseLabels(localIssue.labels)} dark={dark} line={line} onSave={(labels) => patchIssue({ labels }, localIssue)} />
+              </PropStaticRow>
+              <PropStaticRow label="Board">{board?.name || '—'}</PropStaticRow>
+              <PropPickRow
+                label="Sprint"
+                dark={dark}
+                line={line}
+                allowClear
+                value={localIssue.sprint_id}
+                display={<span style={{ fontSize: 13 }}>{sprints.find((s) => s.id === localIssue.sprint_id)?.name || '—'}</span>}
+                options={sprints.map((s) => ({ value: s.id, label: s.name }))}
+                onChange={(v) => patchIssue({ sprint_id: v }, localIssue)}
+              />
+              <PropPickRow
+                label="Area"
+                dark={dark}
+                line={line}
+                value={localIssue.area}
+                display={<span style={{ fontSize: 13 }}>{AREA_LABEL[localIssue.area]}</span>}
+                options={opts(AREA_LABEL)}
+                onChange={(v) => v && patchIssue({ area: v as Area }, localIssue)}
+              />
+              <PropPickRow
+                label="Plan"
+                dark={dark}
+                line={line}
+                allowClear
+                value={localIssue.plan}
+                display={<span style={{ fontSize: 13 }}>{localIssue.plan ? PLAN_LABEL[localIssue.plan] : '—'}</span>}
+                options={opts(PLAN_LABEL)}
+                onChange={(v) => patchIssue({ plan: v as Plan | null }, localIssue)}
+              />
               {localIssue.plan ? (
-                <PropRow label="Section" value={localIssue.plan_section || '—'}>
-                  <Input value={localIssue.plan_section || ''} onBlur={(e) => patchIssue({ plan_section: e.target.value.trim() || null }, localIssue)} />
-                </PropRow>
+                <PropStaticRow label="Section">
+                  <SectionEdit section={localIssue.plan_section} onSave={(plan_section) => patchIssue({ plan_section }, localIssue)} />
+                </PropStaticRow>
               ) : null}
             </div>
             {href ? (

@@ -1,7 +1,7 @@
 manifest: 1
 name: Roadmap
 slug: roadmap
-version: 2.2.1
+version: 2.2.2
 description: Linear-style issue tracker for Meadow engineering work, linked to plans.
 category: Product
 color: "#8b5cf6"
