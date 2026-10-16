@@ -89,7 +89,7 @@ deployment:
 | Variable | Default | When |
 |---|---|---|
 | `MEADOW_TRUSTED_PROXIES` | unset | Always behind a proxy: CIDRs or IPs of the proxy/LB, or `private` (RFC 1918, loopback, ULA). Without it every request appears to come from the proxy and all users share one sign-in rate limit (10/min). |
-| `MEADOW_STORAGE` | `local` | `postgres` or `s3` as soon as there is more than one instance or no persistent disk. |
+| `MEADOW_STORAGE` | `postgres` | `local` for single-node dev with disk; `s3` for object storage at scale. |
 | `MEADOW_S3_BUCKET`, `MEADOW_S3_REGION`, `MEADOW_S3_PREFIX`, `MEADOW_S3_ENDPOINT`, `MEADOW_S3_PATH_STYLE`, `MEADOW_S3_ACCESS_KEY_ID`, `MEADOW_S3_SECRET_ACCESS_KEY` | – | With `MEADOW_STORAGE=s3`. Without keys the AWS default credential chain applies (task role). Can also be set in Settings > Storage. |
 | `MEADOW_TELEMETRY` / `DO_NOT_TRACK` | on | `MEADOW_TELEMETRY=off` or `DO_NOT_TRACK=1` turns the daily anonymous report off ([what is sent](../../README.md#telemetry)). With `MEADOW_ENV=production`, telemetry on requires a real `MEADOW_TELEMETRY_URL` (not the example default). |
 | `MCP_SERVER_ENABLED` | `true` | `false` removes `/mcp` (404). |

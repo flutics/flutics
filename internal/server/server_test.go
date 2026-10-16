@@ -171,7 +171,8 @@ func TestEveryWorkspaceRouteDeclaresPermission(t *testing.T) {
 		if strings.Contains(r.Path, "{ws}") && r.Perm == "" && !strings.HasPrefix(r.Path, "/api/v1/public/") {
 			t.Errorf("%s %s has no permission", r.Method, r.Path)
 		}
-		if r.Auth == Public && !strings.HasPrefix(r.Path, "/api/v1/auth/") && !strings.HasPrefix(r.Path, "/api/v1/public/") && r.Path != "/api/v1/manifest/schema" {
+		if r.Auth == Public && !strings.HasPrefix(r.Path, "/api/v1/auth/") && !strings.HasPrefix(r.Path, "/api/v1/public/") &&
+			r.Path != "/api/v1/manifest/schema" && !strings.HasPrefix(r.Path, "/api/v1/rt/files/") {
 			t.Errorf("%s %s is public", r.Method, r.Path)
 		}
 		if strings.Contains(r.Path, "{ws}") && r.Perm == externalPerm && !strings.Contains(r.Perm, "|") {
@@ -423,6 +424,9 @@ func TestContentOrigin(t *testing.T) {
 	if resp.StatusCode != 200 || !strings.Contains(csp, "'nonce-") || !strings.Contains(csp, "frame-ancestors "+e.srv.URL) || !strings.Contains(csp, "default-src 'none'") {
 		t.Fatalf("host page: %d %s", resp.StatusCode, csp)
 	}
+	if !strings.Contains(csp, "media-src 'self' blob: "+e.srv.URL) {
+		t.Fatalf("host page CSP missing media-src for signed playback: %s", csp)
+	}
 	body := string(b)
 	if !strings.Contains(body, `"@meadow/sdk"`) || !strings.Contains(body, "/apps/sales-crm/v/1.4.2/app.js") {
 		t.Fatalf("host page missing import map or bundle: %s", body)
@@ -433,7 +437,7 @@ func TestContentOrigin(t *testing.T) {
 	if resp.Header.Get("Cache-Control") != "no-cache" {
 		t.Fatalf("app host html cache: %s", resp.Header.Get("Cache-Control"))
 	}
-	v := body[strings.Index(body, "sdk.js?v=")+len("sdk.js?v=") :]
+	v := body[strings.Index(body, "sdk.js?v=")+len("sdk.js?v="):]
 	if i := strings.IndexAny(v, "\"&<"); i > 0 {
 		v = v[:i]
 	}

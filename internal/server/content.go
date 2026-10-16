@@ -62,8 +62,9 @@ func (s *Server) contentCSP(nonce string) string {
 	if nonce != "" {
 		script += " 'nonce-" + nonce + "'"
 	}
-	return fmt.Sprintf("default-src 'none'; script-src %s; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src %s; frame-ancestors %s; base-uri 'none'; form-action 'none'; object-src 'none'",
-		script, s.Svc.Cfg.PublicURL, s.Svc.Cfg.PublicURL)
+	api := s.Svc.Cfg.PublicURL
+	return fmt.Sprintf("default-src 'none'; script-src %s; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src %s; media-src 'self' blob: %s; frame-ancestors %s; base-uri 'none'; form-action 'none'; object-src 'none'",
+		script, api, api, api)
 }
 
 type hostConfig struct {

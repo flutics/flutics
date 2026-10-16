@@ -98,7 +98,7 @@ func (s *Service) envStorage() storage.Config {
 	if path == "" {
 		path = filepath.Join(c.DataDir, "bundles")
 	}
-	return storage.Config{Kind: orDefault(c.Storage, storage.KindLocal), Path: path, S3: storage.S3Config{Bucket: c.S3Bucket, Region: c.S3Region,
+	return storage.Config{Kind: orDefault(c.Storage, storage.KindPostgres), Path: path, S3: storage.S3Config{Bucket: c.S3Bucket, Region: c.S3Region,
 		Endpoint: c.S3Endpoint, AccessKeyID: c.S3AccessKeyID, SecretAccessKey: c.S3SecretKey, PathStyle: c.S3PathStyle, Prefix: c.S3Prefix}}
 }
 
