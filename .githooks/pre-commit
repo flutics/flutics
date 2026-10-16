@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
 set -euo pipefail
 repo="$(git rev-parse --show-toplevel)"
-exec "$repo/scripts/pre-commit-frontend.sh"
+exec "$repo/scripts/pre-commit.sh"

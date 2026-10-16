@@ -54,17 +54,14 @@ MEADOW_SEED=true ./bin/meadow-server         # http://localhost:8080
 server in the background. For shell development, `cd web && npm run dev` serves
 the SPA on :5173 with the API proxied to :8080.
 
-Frontend checks (TypeScript + ESLint on `web/` and `examples/`):
+Install git hooks before committing (fast checks on changed files: `tsc`, ESLint
+`no-undef`, `gofmt`/`go vet`, and `web` build when `web/` changes):
 
 ```bash
-cd web && npm run check:frontend   # tsc --noEmit (strict) + example apps + eslint
+make hooks
 ```
 
-Optional pre-commit hook (runs the same checks on staged `web/` and `examples/` `.ts`/`.tsx` files):
-
-```bash
-git config core.hooksPath .githooks
-```
+Do not bypass hooks with `git commit --no-verify`.
 
 ### Deploy on Render
 

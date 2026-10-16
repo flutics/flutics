@@ -23,6 +23,14 @@ skills/meadow-apps/ SKILL.md for agents building apps on Meadow
 plans/              HTML plans: index, roadmap + decision log, production readiness, agent access, …
 ```
 
+## Git hooks
+
+Run **`make hooks`** once per clone (`git config core.hooksPath .githooks`). The
+pre-commit hook typechecks/lints only **staged** paths under `web/` and
+`examples/`, runs `gofmt` and `go vet` on changed Go packages, and runs
+`npm run build` in `web/` when anything under `web/` is staged. **Never use
+`git commit --no-verify`.**
+
 ## Build and test
 
 ```bash
