@@ -592,8 +592,16 @@ func execMigrateDataBypassRLS(ctx context.Context, tx pgx.Tx, n manifest.Names, 
 		return err
 	}
 	S := manifest.QuoteIdent(n.Schema)
-	restore := make([]string, 0, len(tables))
+	restore := []string{}
 	for _, t := range tables {
+		rel := n.Schema + "." + t.Name
+		var exists bool
+		if err := tx.QueryRow(ctx, `select to_regclass($1::text) is not null`, rel).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			continue
+		}
 		T := S + "." + manifest.QuoteIdent(t.Name)
 		restore = append(restore, fmt.Sprintf("alter table %s force row level security", T))
 		if _, err := tx.Exec(ctx, fmt.Sprintf("alter table %s no force row level security", T)); err != nil {
