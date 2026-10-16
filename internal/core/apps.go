@@ -343,6 +343,9 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 			}
 			return nil, err
 		}
+		if err := s.ensureAppAudienceTx(ctx, tx, appID); err != nil {
+			return nil, err
+		}
 	}
 	if _, err := tx.Exec(ctx, fmt.Sprintf(`set local search_path = %s, meadow_rt, pg_catalog`, manifest.QuoteIdent(schema))); err != nil {
 		return nil, err

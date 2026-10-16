@@ -135,9 +135,13 @@ func (s *Service) beginSession(ctx context.Context, rt *appRuntime, id *Identity
 	if statementTimeout <= 0 {
 		statementTimeout = s.Cfg.DefaultActionTimeout
 	}
+	kind := id.Kind
+	if kind == "" {
+		kind = "internal"
+	}
 	if _, err := tx.Exec(ctx, `select set_config('meadow.user_id', $1, true), set_config('meadow.user_email', $2, true),
-		set_config('meadow.groups', $3, true), set_config('search_path', $4, true), set_config('statement_timeout', $5, true)`,
-		id.UserID, id.Email, string(groups), strings.Join(path, ", "), statementTimeout.String()); err != nil {
+		set_config('meadow.groups', $3, true), set_config('meadow.user_kind', $4, true), set_config('search_path', $5, true), set_config('statement_timeout', $6, true)`,
+		id.UserID, id.Email, string(groups), kind, strings.Join(path, ", "), statementTimeout.String()); err != nil {
 		tx.Rollback(ctx)
 		return nil, err
 	}
@@ -185,7 +189,15 @@ func (s *Service) RunQuery(ctx context.Context, appID, queryID string, args map[
 	if cq == nil {
 		return nil, errf(404, "query %q is not declared in %s's manifest", queryID, rt.Slug)
 	}
-	if err := s.rateLimit(ctx, "q:"+appID+":"+queryID+":"+id.UserID, cq.Query.RateLimit); err != nil {
+	aud, err := s.audienceForApp(ctx, appID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.CheckRuntimeAccess(ctx, appID, id.UserID, rt.M, aud, id, queryID, ""); err != nil {
+		return nil, err
+	}
+	rlKey := "q:" + runtimeRateKey(ctx, id, appID, queryID)
+	if err := s.rateLimit(ctx, rlKey, cq.Query.RateLimit); err != nil {
 		return nil, err
 	}
 	for k := range args {
@@ -423,7 +435,15 @@ func (s *Service) RunAction(ctx context.Context, appID, actionID string, args ma
 	if a == nil {
 		return nil, errf(404, "action %q is not declared in %s's manifest", actionID, rt.Slug)
 	}
-	if err := s.rateLimit(ctx, "a:"+appID+":"+actionID+":"+id.UserID, a.RateLimit); err != nil {
+	aud, err := s.audienceForApp(ctx, appID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.CheckRuntimeAccess(ctx, appID, id.UserID, rt.M, aud, id, "", actionID); err != nil {
+		return nil, err
+	}
+	rlKey := "a:" + runtimeRateKey(ctx, id, appID, actionID)
+	if err := s.rateLimit(ctx, rlKey, a.RateLimit); err != nil {
 		return nil, err
 	}
 	idemKey := ""
