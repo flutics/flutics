@@ -8,27 +8,33 @@ import (
 	"github.com/allanbr/meadow/internal/ratelimit"
 )
 
-// Limiter applies keyed rate limits on a shared backend (Postgres or Redis;
-// in-memory only for single-instance development).
+// Limiter applies keyed rate limits on a shared backend (Redis when configured;
+// in-memory for single-instance development). Auth endpoints fall back to the
+// in-memory backend when the shared backend is unreachable.
 type Limiter struct {
 	Backend  ratelimit.Backend
+	Fallback ratelimit.Backend
 	Disabled bool
 	Log      *slog.Logger
 }
 
-// NewLimiter returns an in-memory limiter; the server swaps in a shared backend.
-func NewLimiter() *Limiter { return &Limiter{Backend: ratelimit.NewMemory(), Log: slog.Default()} }
+// NewLimiter returns an in-memory limiter; the server swaps in Redis when configured.
+func NewLimiter() *Limiter {
+	m := ratelimit.NewMemory()
+	return &Limiter{Backend: m, Fallback: m, Log: slog.Default()}
+}
 
-// Kind names the backend (memory | postgres | redis).
+// Kind names the primary backend (memory | redis | postgres).
 func (l *Limiter) Kind() string { return l.Backend.Kind() }
 
-// Allow consumes one event for key with n events per period. If the backend
-// is unreachable the request is allowed and the error logged (app limits).
+// Allow consumes one event for key with n events per period. If the shared
+// backend is unreachable the request is allowed and the error is logged.
 func (l *Limiter) Allow(ctx context.Context, key string, n int, per time.Duration) bool {
 	return l.allow(ctx, key, n, per, true)
 }
 
-// AllowStrict is Allow that refuses when the backend is unreachable (sign-in).
+// AllowStrict is used for sign-in: when the shared backend is down, enforce
+// limits on the in-memory fallback instead of failing open.
 func (l *Limiter) AllowStrict(ctx context.Context, key string, n int, per time.Duration) bool {
 	return l.allow(ctx, key, n, per, false)
 }
@@ -41,8 +47,15 @@ func (l *Limiter) allow(ctx context.Context, key string, n int, per time.Duratio
 	defer cancel()
 	ok, err := l.Backend.Allow(ctx, key, n, per)
 	if err != nil {
-		l.Log.Error("rate limit backend unavailable", "backend", l.Backend.Kind(), "fail_open", failOpen, "err", err)
-		return failOpen
+		l.Log.Warn("rate limit backend unavailable", "backend", l.Backend.Kind(), "fail_open", failOpen, "err", err)
+		if failOpen {
+			return true
+		}
+		ok, err = l.Fallback.Allow(ctx, key, n, per)
+		if err != nil {
+			l.Log.Error("rate limit fallback unavailable", "err", err)
+			return false
+		}
 	}
 	return ok
 }

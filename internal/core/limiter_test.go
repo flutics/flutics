@@ -1,0 +1,42 @@
+package core
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/allanbr/meadow/internal/ratelimit"
+)
+
+type brokenBackend struct{}
+
+func (brokenBackend) Allow(context.Context, string, int, time.Duration) (bool, error) {
+	return false, context.DeadlineExceeded
+}
+func (brokenBackend) Kind() string { return "broken" }
+
+func TestLimiterAuthFallsBackToMemory(t *testing.T) {
+	l := NewLimiter()
+	l.Backend = brokenBackend{}
+	ctx := context.Background()
+	key := "auth:test"
+	if !l.AllowStrict(ctx, key, 5, time.Minute) {
+		t.Fatal("first auth request should pass via memory fallback")
+	}
+	if !l.Allow(ctx, key, 5, time.Minute) {
+		t.Fatal("fail-open should allow when backend is down")
+	}
+}
+
+func TestLimiterSharedMemory(t *testing.T) {
+	l := NewLimiter()
+	l.Backend = ratelimit.NewMemory()
+	ctx := context.Background()
+	key := "k"
+	if !l.Allow(ctx, key, 2, time.Hour) || !l.Allow(ctx, key, 2, time.Hour) {
+		t.Fatal("first two should pass")
+	}
+	if l.Allow(ctx, key, 2, time.Hour) {
+		t.Fatal("third within window should be refused")
+	}
+}
