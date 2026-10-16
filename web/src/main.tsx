@@ -1,4 +1,4 @@
-import { StrictMode, useCallback, useEffect, useState } from 'react';
+import { StrictMode, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { ConfigProvider, theme as antTheme } from 'antd';
@@ -15,7 +15,15 @@ import { Roles } from './pages/roles';
 import { Events } from './pages/events';
 import { Data } from './pages/data';
 import { Settings } from './pages/settings';
+import { Forbidden } from './forbidden';
+import { useShell } from './shell';
 import './styles.css';
+
+function Guard({ perm, children }: { perm: string; children: ReactNode }) {
+  const { can } = useShell();
+  if (!can(perm)) return <Forbidden />;
+  return <>{children}</>;
+}
 
 const FONT = 'ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif';
 
@@ -71,11 +79,11 @@ function Root() {
           <Route path="catalog/:slug" element={<AppDetailPage />} />
           <Route path="apps/:slug" element={null} />
           <Route path="connections" element={<Connections />} />
-          <Route path="data" element={<Data />} />
-          <Route path="users" element={<Users />} />
-          <Route path="groups" element={<Groups />} />
-          <Route path="roles" element={<Roles />} />
-          <Route path="events" element={<Events />} />
+          <Route path="data" element={<Guard perm="workspaces:update"><Data /></Guard>} />
+          <Route path="users" element={<Guard perm="users:update"><Users /></Guard>} />
+          <Route path="groups" element={<Guard perm="groups:update"><Groups /></Guard>} />
+          <Route path="roles" element={<Guard perm="workspaces:update"><Roles /></Guard>} />
+          <Route path="events" element={<Guard perm="workspaces:update"><Events /></Guard>} />
           <Route path="settings" element={<Settings />} />
           <Route path="settings/:tab" element={<Settings />} />
         </Route>
