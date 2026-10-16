@@ -77,9 +77,9 @@ func TestConnectionsOverHTTP(t *testing.T) {
 	if st := admin.do("POST", base, bad, nil); st != 400 {
 		t.Fatalf("invalid name: want 400, got %d", st)
 	}
-	// Members see the list without the client id.
+	// Members see id and name only.
 	var list []core.ConnectionInfo
-	if st := member.do("GET", base, nil, &list); st != 200 || len(list) != 1 || list[0].OAuthClientID != "" || list[0].Account != "acme-analytics" {
+	if st := member.do("GET", base, nil, &list); st != 200 || len(list) != 1 || list[0].Name != "warehouse" || list[0].Account != "" || list[0].OAuthClientID != "" {
 		t.Fatalf("member list: %d %+v", st, list)
 	}
 	if st := admin.do("GET", base, nil, &list); st != 200 || list[0].OAuthClientID != "client-123" {

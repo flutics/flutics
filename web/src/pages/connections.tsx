@@ -69,18 +69,20 @@ export function Connections() {
                 Execution pending
               </span>
             </div>
-            <dl className="kv">
-              <dt>Account</dt>
-              <dd className="mono">{c.account}</dd>
-              <dt>Identity</dt>
-              <dd>Signed-in user · OAuth</dd>
-              <dt>Default role</dt>
-              <dd className="mono">{c.default_role || 'User default'}</dd>
-              <dt>Warehouses</dt>
-              <dd className="mono">{c.warehouses.length ? c.warehouses.join(', ') : c.default_warehouse || 'Any'}</dd>
-              <dt>Used by</dt>
-              <dd>{c.used_by.length ? c.used_by.map((a) => a.name).join(', ') : '—'}</dd>
-            </dl>
+            {admin ? (
+              <dl className="kv">
+                <dt>Account</dt>
+                <dd className="mono">{c.account}</dd>
+                <dt>Identity</dt>
+                <dd>Signed-in user · OAuth</dd>
+                <dt>Default role</dt>
+                <dd className="mono">{c.default_role || 'User default'}</dd>
+                <dt>Warehouses</dt>
+                <dd className="mono">{c.warehouses?.length ? c.warehouses.join(', ') : c.default_warehouse || 'Any'}</dd>
+                <dt>Used by</dt>
+                <dd>{c.used_by?.length ? c.used_by.map((a) => a.name).join(', ') : '—'}</dd>
+              </dl>
+            ) : null}
           </div>
         ))}
       </div>
