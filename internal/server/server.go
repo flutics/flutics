@@ -519,6 +519,15 @@ func (s *Server) serveRoute(rt Route, w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if !ok {
+			wsID := ""
+			if c.WS != nil {
+				wsID = c.WS.ID
+			}
+			actor := ""
+			if p != nil {
+				actor = p.UserID
+			}
+			s.Svc.AuditDenied(ctx, wsID, actor, "permission.denied", rt.Path, 403, map[string]any{"permission": rt.Perm})
 			writeErr(w, &core.Error{Status: 403, Msg: "missing permission " + rt.Perm})
 			return
 		}

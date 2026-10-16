@@ -3,7 +3,6 @@ package core
 import (
 	"context"
 	"encoding/json"
-	"log/slog"
 	"strconv"
 	"time"
 )
@@ -15,7 +14,7 @@ type RequestMeta struct {
 	CorrelationID string
 	IP            string
 	UserAgent     string
-	ActorKind     string // session | pat | app
+	ActorKind     string // session | pat | app | mcp
 	TokenID       string
 	TokenName     string
 }
@@ -33,68 +32,87 @@ func RequestMetaFrom(ctx context.Context) RequestMeta {
 	return RequestMeta{}
 }
 
-// Audit appends a security-relevant row to meadow.audit_log. Failures are logged;
-// callers are not blocked on persistence errors.
+// Audit appends a security-relevant row to meadow.audit_events.
 func (s *Service) Audit(ctx context.Context, wsID, actorID, actor, action, target string, meta map[string]any) {
+	s.recordAudit(ctx, wsID, actorID, actor, action, target, "ok", 0, meta)
+}
+
+// AuditDenied records a permission or policy denial.
+func (s *Service) AuditDenied(ctx context.Context, wsID, actorID, action, target string, httpStatus int, meta map[string]any) {
+	s.recordAudit(ctx, wsID, actorID, "", action, target, "denied", httpStatus, meta)
+}
+
+func (s *Service) recordAudit(ctx context.Context, wsID, actorID, actor, action, target, outcome string, httpStatus int, meta map[string]any) {
 	rm := RequestMetaFrom(ctx)
-	var ws, aid any
+	var ws, aid *string
 	if wsID != "" {
-		ws = wsID
+		ws = &wsID
 	}
 	if actorID != "" {
-		aid = actorID
+		aid = &actorID
 	}
 	if meta == nil {
 		meta = map[string]any{}
 	}
-	if rm.ActorKind != "" {
-		meta["actor_kind"] = rm.ActorKind
-	}
+	kind := normalizeActorKind(ctx, actor, "user")
 	if rm.TokenID != "" {
 		meta["token_id"] = rm.TokenID
 	}
 	if rm.TokenName != "" {
 		meta["token_name"] = rm.TokenName
 	}
-	if rm.UserAgent != "" {
-		meta["user_agent"] = rm.UserAgent
+	if actor != "" {
+		meta["actor_name"] = actor
 	}
-	var ip, corr any
-	if rm.IP != "" {
-		ip = rm.IP
+	tt, tid, app := splitTarget(action, target)
+	row := auditEventRow{
+		WorkspaceID: ws,
+		ActorID:     aid,
+		ActorKind:   kind,
+		IP:          rm.IP,
+		UserAgent:   rm.UserAgent,
+		Action:      action,
+		TargetType:  tt,
+		TargetID:    tid,
+		AppSlug:     app,
+		RequestID:   rm.CorrelationID,
+		Outcome:     outcome,
+		HTTPStatus:  httpStatus,
+		Details:     meta,
 	}
-	if rm.CorrelationID != "" {
-		corr = rm.CorrelationID
-	}
-	_, err := s.DB.Exec(ctx, `insert into meadow.audit_log(workspace_id, actor_id, actor, action, target, ip, correlation_id, meta)
-		values ($1,$2,$3,$4,$5,$6,$7,$8)`, ws, aid, actor, action, target, ip, corr, meta)
-	if err != nil {
-		slog.ErrorContext(ctx, "audit log write failed", "action", action, "err", err)
-	}
+	s.enqueueAudit(row)
 }
 
-// AuditEntry is one row from meadow.audit_log.
+// AuditEntry is one row from meadow.audit_events (API shape).
 type AuditEntry struct {
 	ID            int64          `json:"id"`
 	At            time.Time      `json:"at"`
 	ActorID       *string        `json:"actor_id,omitempty"`
 	Actor         string         `json:"actor"`
+	ActorKind     string         `json:"actor_kind,omitempty"`
 	Action        string         `json:"action"`
 	Target        string         `json:"target"`
+	TargetType    string         `json:"target_type,omitempty"`
+	TargetID      string         `json:"target_id,omitempty"`
+	AppSlug       string         `json:"app_slug,omitempty"`
 	IP            *string        `json:"ip,omitempty"`
 	CorrelationID *string        `json:"correlation_id,omitempty"`
+	Outcome       string         `json:"outcome,omitempty"`
+	HTTPStatus    *int           `json:"http_status,omitempty"`
 	Meta          map[string]any `json:"meta,omitempty"`
 }
 
-// AuditFilter lists workspace audit rows (newest first).
+// AuditFilter lists audit rows (newest first).
 type AuditFilter struct {
 	WorkspaceID string
 	Action      string
-	Actor       string // substring match on actor name or email
+	Actor       string
+	AppSlug     string
+	Outcome     string
 	From        *time.Time
 	To          *time.Time
 	Limit       int
-	Cursor      int64 // rows with id < Cursor
+	Cursor      int64
 }
 
 // ListAudit returns audit rows matching f and a next cursor (0 when done).
@@ -108,41 +126,107 @@ func (s *Service) ListAudit(ctx context.Context, f AuditFilter) ([]AuditEntry, i
 	return s.listAuditRows(ctx, f)
 }
 
+// GetAuditEvent returns one audit row by id (workspace optional filter).
+func (s *Service) GetAuditEvent(ctx context.Context, id int64, workspaceID string) (*AuditEntry, error) {
+	q := `select e.id, e.ts, e.actor_id::text, coalesce(e.details->>'actor_name', u.name, 'system'),
+		e.actor_kind, e.action,
+		case when e.target_type <> '' then e.app_slug || '.' || e.target_type || ':' || e.target_id
+		     when e.app_slug <> '' then e.app_slug || '.' || e.target_id
+		     else e.target_id end,
+		e.target_type, e.target_id, coalesce(e.app_slug,''), e.ip, e.request_id, e.outcome, e.http_status,
+		coalesce(e.details,'{}'::jsonb)
+		from meadow.audit_events e
+		left join meadow.users u on u.id = e.actor_id
+		where e.id = $1`
+	args := []any{id}
+	if workspaceID != "" {
+		q += ` and e.workspace_id = $2`
+		args = append(args, workspaceID)
+	}
+	var e AuditEntry
+	var aid, ip, corr *string
+	var appSlug string
+	var httpSt *int32
+	var meta []byte
+	err := s.DB.QueryRow(ctx, q, args...).Scan(&e.ID, &e.At, &aid, &e.Actor, &e.ActorKind, &e.Action, &e.Target,
+		&e.TargetType, &e.TargetID, &appSlug, &ip, &corr, &e.Outcome, &httpSt, &meta)
+	if err != nil {
+		if noRows(err) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	e.ActorID = aid
+	e.IP = ip
+	e.CorrelationID = corr
+	e.AppSlug = appSlug
+	if httpSt != nil {
+		n := int(*httpSt)
+		e.HTTPStatus = &n
+	}
+	if len(meta) > 0 {
+		json.Unmarshal(meta, &e.Meta)
+	}
+	return &e, nil
+}
+
 func (s *Service) listAuditRows(ctx context.Context, f AuditFilter) ([]AuditEntry, int64, error) {
 	limit := f.Limit
 	if limit <= 0 {
 		limit = 50
 	}
-	q := `select l.id, l.at, l.actor_id::text, coalesce(nullif(l.actor,''), u.name, 'system'), l.action, l.target, l.ip, l.correlation_id, coalesce(l.meta,'{}'::jsonb)
-		from meadow.audit_log l left join meadow.users u on u.id = l.actor_id where l.workspace_id = $1`
-	args := []any{f.WorkspaceID}
-	n := 2
+	q := `select e.id, e.ts, e.actor_id::text, coalesce(e.details->>'actor_name', u.name, 'system'),
+		e.actor_kind, e.action,
+		case when e.target_type <> '' then coalesce(e.app_slug,'') || case when e.app_slug <> '' then '.' else '' end || e.target_type || ':' || e.target_id
+		     when e.app_slug <> '' then e.app_slug || '.' || e.target_id
+		     else e.target_id end,
+		e.target_type, e.target_id, coalesce(e.app_slug,''), e.ip, e.request_id, e.outcome, e.http_status,
+		coalesce(e.details,'{}'::jsonb)
+		from meadow.audit_events e
+		left join meadow.users u on u.id = e.actor_id where true`
+	args := []any{}
+	n := 1
+	if f.WorkspaceID != "" {
+		q += ` and e.workspace_id = $` + itoa(n)
+		args = append(args, f.WorkspaceID)
+		n++
+	}
 	if f.Action != "" {
-		q += ` and l.action = $` + itoa(n)
+		q += ` and e.action = $` + itoa(n)
 		args = append(args, f.Action)
 		n++
 	}
+	if f.AppSlug != "" {
+		q += ` and e.app_slug = $` + itoa(n)
+		args = append(args, f.AppSlug)
+		n++
+	}
+	if f.Outcome != "" {
+		q += ` and e.outcome = $` + itoa(n)
+		args = append(args, f.Outcome)
+		n++
+	}
 	if f.Actor != "" {
-		q += ` and (coalesce(nullif(l.actor,''), u.name, '') ilike $` + itoa(n) + ` or coalesce(u.email,'') ilike $` + itoa(n) + `)`
+		q += ` and (coalesce(e.details->>'actor_name', u.name, '') ilike $` + itoa(n) + ` or coalesce(u.email,'') ilike $` + itoa(n) + `)`
 		args = append(args, "%"+f.Actor+"%")
 		n++
 	}
 	if f.From != nil {
-		q += ` and l.at >= $` + itoa(n)
+		q += ` and e.ts >= $` + itoa(n)
 		args = append(args, *f.From)
 		n++
 	}
 	if f.To != nil {
-		q += ` and l.at < $` + itoa(n)
+		q += ` and e.ts < $` + itoa(n)
 		args = append(args, *f.To)
 		n++
 	}
 	if f.Cursor > 0 {
-		q += ` and l.id < $` + itoa(n)
+		q += ` and e.id < $` + itoa(n)
 		args = append(args, f.Cursor)
 		n++
 	}
-	q += ` order by l.id desc limit $` + itoa(n)
+	q += ` order by e.id desc limit $` + itoa(n)
 	args = append(args, limit+1)
 
 	rows, err := s.DB.Query(ctx, q, args...)
@@ -154,13 +238,21 @@ func (s *Service) listAuditRows(ctx context.Context, f AuditFilter) ([]AuditEntr
 	for rows.Next() {
 		var e AuditEntry
 		var aid, ip, corr *string
+		var appSlug string
+		var httpSt *int32
 		var meta []byte
-		if err := rows.Scan(&e.ID, &e.At, &aid, &e.Actor, &e.Action, &e.Target, &ip, &corr, &meta); err != nil {
+		if err := rows.Scan(&e.ID, &e.At, &aid, &e.Actor, &e.ActorKind, &e.Action, &e.Target,
+			&e.TargetType, &e.TargetID, &appSlug, &ip, &corr, &e.Outcome, &httpSt, &meta); err != nil {
 			return nil, 0, err
 		}
 		e.ActorID = aid
 		e.IP = ip
 		e.CorrelationID = corr
+		e.AppSlug = appSlug
+		if httpSt != nil {
+			v := int(*httpSt)
+			e.HTTPStatus = &v
+		}
 		if len(meta) > 0 {
 			json.Unmarshal(meta, &e.Meta)
 		}
@@ -177,9 +269,9 @@ func (s *Service) listAuditRows(ctx context.Context, f AuditFilter) ([]AuditEntr
 	return out, next, nil
 }
 
-// ListAuditEventTypes returns distinct action names for a workspace (newest rows first).
+// ListAuditEventTypes returns distinct action names for a workspace.
 func (s *Service) ListAuditEventTypes(ctx context.Context, wsID string) ([]string, error) {
-	rows, err := s.DB.Query(ctx, `select distinct action from meadow.audit_log where workspace_id = $1 order by 1`, wsID)
+	rows, err := s.DB.Query(ctx, `select distinct action from meadow.audit_events where workspace_id = $1 order by 1`, wsID)
 	if err != nil {
 		return nil, err
 	}

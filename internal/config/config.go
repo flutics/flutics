@@ -90,6 +90,9 @@ type Config struct {
 	HTTPWriteTimeout      time.Duration
 	HTTPIdleTimeout       time.Duration
 
+	// Audit log retention (days); pruned daily by the cluster scheduler.
+	AuditRetentionDays int
+
 	// HSTS max-age in seconds; 0 disables the header. Production defaults to one year.
 	HSTSMaxAge int
 	// HSTSMaxAgeInvalid is set when MEADOW_HSTS_MAX_AGE is non-empty but not a valid integer.
@@ -275,7 +278,9 @@ func Load() Config {
 		HTTPReadTimeout:       durEnv("MEADOW_HTTP_READ_TIMEOUT", 60*time.Second),
 		HTTPWriteTimeout:      durEnv("MEADOW_HTTP_WRITE_TIMEOUT", 10*time.Minute),
 		HTTPIdleTimeout:       durEnv("MEADOW_HTTP_IDLE_TIMEOUT", 120*time.Second),
-		HSTSMaxAge:            hsts,
-		HSTSMaxAgeInvalid:     hstsInvalid,
+		AuditRetentionDays:    intEnv("MEADOW_AUDIT_RETENTION_DAYS", 365),
+
+		HSTSMaxAge:        hsts,
+		HSTSMaxAgeInvalid: hstsInvalid,
 	}
 }

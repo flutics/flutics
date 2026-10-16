@@ -16,7 +16,7 @@ func (s *Service) ExportAudit(ctx context.Context, f AuditFilter, format string,
 	f.Cursor = 0
 	if format == "csv" {
 		cw := csv.NewWriter(w)
-		if err := cw.Write([]string{"at", "actor", "action", "target", "ip", "correlation_id", "meta"}); err != nil {
+		if err := cw.Write([]string{"at", "actor", "actor_kind", "action", "target", "outcome", "ip", "correlation_id", "meta"}); err != nil {
 			return err
 		}
 		for {
@@ -37,11 +37,17 @@ func (s *Service) ExportAudit(ctx context.Context, f AuditFilter, format string,
 					b, _ := json.Marshal(e.Meta)
 					meta = string(b)
 				}
+				outcome := e.Outcome
+				if outcome == "" {
+					outcome = "ok"
+				}
 				row := []string{
 					e.At.Format(time.RFC3339Nano),
 					e.Actor,
+					e.ActorKind,
 					e.Action,
 					e.Target,
+					outcome,
 					ptrStr(e.IP),
 					ptrStr(e.CorrelationID),
 					meta,

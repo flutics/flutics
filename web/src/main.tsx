@@ -104,6 +104,7 @@ function Root() {
           <Route path="roles" element={<Guard perm="workspaces:update"><Roles /></Guard>} />
           <Route path="events" element={<Guard perm="workspaces:update"><Events /></Guard>} />
           <Route path="audit" element={<Guard perm="workspaces:update"><Audit /></Guard>} />
+          <Route path="audit/:id" element={<Guard perm="workspaces:update"><Audit /></Guard>} />
           <Route path="settings" element={<Settings />} />
           <Route path="settings/:tab" element={<Settings />} />
         </Route>
