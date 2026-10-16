@@ -3,6 +3,7 @@ package server
 import (
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -17,6 +18,23 @@ func TestPublicShellConfigAnonymous(t *testing.T) {
 	}
 	if out["content_url"] != e.svc.Cfg.ContentURL {
 		t.Fatalf("content_url: %v want %s", out["content_url"], e.svc.Cfg.ContentURL)
+	}
+	if out["shell_url"] != e.svc.Cfg.PublicURL {
+		t.Fatalf("shell_url: %v want %s", out["shell_url"], e.svc.Cfg.PublicURL)
+	}
+}
+
+func TestContentOriginPublicRedirect(t *testing.T) {
+	e := setup(t)
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/p/acme-sales/homework/t/demo-token", nil)
+	New(e.svc).ContentHandler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusFound {
+		t.Fatalf("redirect status: %d", rec.Code)
+	}
+	loc := rec.Header().Get("Location")
+	if !strings.Contains(loc, e.srv.URL) || !strings.Contains(loc, "/p/acme-sales/homework/t/demo-token") {
+		t.Fatalf("location: %s", loc)
 	}
 }
 

@@ -45,6 +45,7 @@ func (s *Server) ContentHandler() http.Handler {
 	mux.HandleFunc("GET /tc/{ver}/{file}", s.toolchainFile)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 	mux.HandleFunc("GET /readyz", s.readyz)
+	mux.HandleFunc("GET /p/{path...}", s.contentPublicRedirect)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) })
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -174,6 +175,15 @@ func (s *Server) toolchainFile(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", toolchain.CacheControl(file, r.URL.Query().Get("v"), buildID))
 	http.ServeFile(w, r, p)
+}
+
+func (s *Server) contentPublicRedirect(w http.ResponseWriter, r *http.Request) {
+	shell := strings.TrimRight(s.Svc.Cfg.PublicURL, "/")
+	if shell == "" {
+		http.NotFound(w, r)
+		return
+	}
+	http.Redirect(w, r, shell+r.URL.Path, http.StatusFound)
 }
 
 var _ = core.ErrNotFound

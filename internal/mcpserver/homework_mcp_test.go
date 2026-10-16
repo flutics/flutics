@@ -74,7 +74,7 @@ func TestHomeworkMCP(t *testing.T) {
 		return txt
 	}
 	out := call("run_query", map[string]any{
-		"workspace": "ws-a", "app": "homework-teacher", "id": "dashboard",
+		"workspace": "ws-a", "app": "homework-teacher", "id": "home",
 	})
 	if !strings.Contains(out, "Photosynthesis check-in") {
 		t.Fatalf("MCP dashboard: %s", out)

@@ -1,121 +1,114 @@
-# Homework sample — design & rebuild plan
+# Meadow Homework: Design Doc and Build Plan
 
-This document is the step-by-step plan for the **homework-teacher** (internal) and **homework** (public capability-link) example apps. Overview and security notes live in [homework.md](homework.md).
+## Goal
+A complete homework product made of two Meadow apps:
+- `homework-teacher` is internal and needs sign-in.
+- `homework` is public and needs no login.
 
-## Product goals
+It must beat Google Forms and Moodle on clarity and polish, and be mobile-first. The current version is broken end to end, so treat this as a rebuild of both app UIs. Keep the platform pieces that already work:
+- capability links, using a hash-only `link_check`
+- manifest-gated Postgres uploads
+- the CSP `media-src` rule
+- the `guard_student_answer` trigger
 
-- Teachers create assignments, ordered text/audio questions, per-student links, and grade submissions.
-- Students open a personal URL (`/p/<workspace>/homework/t/<token>`), answer on mobile or desktop, record short audio answers, review, and submit once.
-- Platform features exercised: capability links (`meadow_rt.link_token_hash()`), anonymous RLS, manifest-gated file uploads, iframe `permissions: [microphone]`, protected exports/actions shared from teacher → student app.
+## Bugs reported by the owner (all must be fixed and verified in a browser)
+1. The teacher can't see student answers to grade them.
+2. The student page doesn't show existing questions, and answering doesn't work.
+3. Dark mode is broken: colours are unreadable and the shell theme isn't applied.
+4. Links built outside the current session have no Regenerate button.
+5. Generated links 404. Example: `https://meadow-demo-content.onrender.com/p/acme-sales/homework/t/<64-hex>`. Two bugs here:
+   - (a) The link uses the CONTENT origin. It must use the main app origin, from the public base URL in the shell config, e.g. `https://meadow-demo.onrender.com/p/acme-sales/homework/t/<token>`.
+   - (b) The path holds a 64-hex value, which looks like the token HASH, not the raw token. Only the raw token goes into the URL; only the hash is stored.
+6. Teacher actions must never prompt for the teacher's name; use the signed-in user.
 
-## Data model (homework-teacher)
+## Data model (homework-teacher owns it; `homework` imports exports)
+- **classes**: id, name, owner_id (current user), created_at.
+- **students**: id, class_id, name, email (optional), created_at.
+- **assignments**: id, class_id, title, instructions (markdown), due_at, status (draft, published, closed), grades_released bool, owner_id, created_at.
+- **questions**: id, assignment_id, position, kind (text, long_text, audio, single_choice, multi_choice), prompt (markdown), options jsonb, points, audio_time_limit_s (default 60, range 5–600), required bool.
+- **student_links**: id, assignment_id, student_id, token_hash, created_at, revoked_at, last_opened_at. There is one active link per (assignment, student).
+  - Regenerate revokes the old link and creates a new one.
+  - The raw token is returned ONCE by the create or regenerate action. Store it nowhere, and show the full URL to copy.
+  - Because of that, the UI can't re-show old links. Instead it shows a "Copy new link" button, which regenerates the link after a confirmation in the app's own UI.
+- **submissions**: id, assignment_id, student_id, status (not_started, in_progress, submitted, graded), started_at, submitted_at, total_score, feedback.
+- **answers**: id, submission_id, question_id, text_value, choice_value jsonb, file_id, score, feedback, updated_at.
 
-| Table | Purpose |
-|-------|---------|
-| `assignments` | Title, `instructions_md`, `due_at`, `grades_released`, `owner_id` → teacher name via `meadow_users` |
-| `questions` | `position`, `kind` (`text` \| `audio`), `prompt_md`, `text_mode`, `audio_limit_sec`, `max_attempts`, optional `prompt_audio_id` |
-| `student_links` | `student_name`, optional `email`, `token_hash` (SHA-256 hex of URL token), `revoked_at`, `expires_at` |
-| `submissions` | One per link; `status` `not_started` → `in_progress` → `submitted` → `graded` |
-| `answers` | `text_value` and/or `audio_file_id`; grading `score` / `feedback`; trigger enforces max audio attempts while draft |
+Use the existing guard trigger approach: answers lock once submitted, and attempts are enforced on the server.
 
-Student app imports **protected** exports: `student_assignment_v2`, `student_questions_v1`, and actions `student_ensure_submission`, `student_save_answer`, `student_submit`.
+### Exports used by the student app (bump to v3 if the shape changes)
+- `student_context_v3`: assignment title, instructions, due date, teacher display name, question count, submission status, and a `grades_released` flag. Scope it with the link token hash.
+- `student_questions_v3`: questions in order, plus the student's own answers, with scores and feedback only after grades are released.
+- Actions: `start_submission`, `save_answer` (upsert), `submit`.
 
-## UI flows
+### Teacher queries
+- Assignments with counts: assigned, started, submitted, graded.
+- The submissions inbox per assignment, with each student's status.
+- Submission detail: every question with the student's answer, including an audio player, plus score and feedback inputs.
 
-### Teacher (`examples/homework-teacher`)
+## RLS rules
+- Internal users who own the class have full access.
+- Anonymous visitors only see rows joined through a non-revoked student link whose `token_hash` equals `encode(meadow_rt.link_token_hash(),'hex')`. That covers the assignment, its questions, their own submission and their own answers. Every table in the export view's joins needs this rule; this was the earlier assignments bug.
+- Anonymous visitors can create and update only their own submission and answers, and only while the submission is not submitted.
 
-1. **Dashboard** — cards per assignment (due date, submission counts, avg score).
-2. **Assignment** — tabs: **Builder** (drag-reorder questions, text/audio, limits), **Students** (add student → mint token, copy link, regenerate), **Submissions** (inbox → grade).
-3. **Grading** — per-question text/audio playback, score + feedback, mark graded + total; **Release grades** toggles `grades_released` on the assignment.
+## Teacher UX (desktop-first but fully responsive)
+Use the app's own custom design system, not antd defaults: clean typography (Inter or system fonts), a soft accent colour, 12px radius cards, generous spacing and subtle shadows. Full light AND dark theme driven by the shell's theme from the init message, using CSS variables, and checked for contrast in both. Never use prompt, alert or confirm; use in-app modals and drawers.
 
-### Student (`examples/homework`)
+1. **Home:** assignment cards showing title, class, due date and a progress bar of submitted out of assigned, with a "New assignment" button. Filter tabs: Drafts, Active, Closed.
+2. **Classes and Students:** create a class, add students inline (name and email) with paste of several lines to bulk add, and remove a student.
+3. **Assignment builder, at `/assignment/:id/edit`:**
+   - a title and markdown instructions
+   - a due date
+   - a list of questions with inline editing, type switching, drag to reorder, duplicate and delete
+   - for audio questions, a time limit slider
+   - points per question
+   - a live preview toggle that shows the student view
+   - publishing that assigns the assignment to a class
+4. **Students tab, per assignment:** each student's status chip and last opened time, with "Copy new link" (copies the URL with the app origin) and "Revoke" actions. "Copy all links" exports a CSV of names and URLs, which regenerates all links after confirmation.
+5. **Grading, at `/assignment/:id/grade/:studentId`:**
+   - a split view: the student list on the left, the answers on the right
+   - an audio player with its duration
+   - a score per question that sums to a total, and feedback per question plus overall
+   - keyboard shortcuts J/K to move between students
+   - "Release grades" for the whole assignment
+   - every page has its own URL and uses real links, per Meadow's deep-link rules (`Link`, `useAppRoute`)
 
-1. **Welcome** — title, teacher, due, instructions, question count → **Start**.
-2. **Questions** — progress bar; text (autosave on blur) or ring audio recorder (manifest upload slot `audio_file_id`); back/next.
-3. **Review** — summary → **Submit** (locks submission).
-4. **Done** — submitted state; when grades are released, show total score and per-question feedback.
+## Student UX (mobile-first, 360px and up)
+1. **Welcome card:** assignment title, teacher, due date, the number of questions and an estimated time, with a big "Start" button.
+2. **One question per screen,** with a progress bar at the top and Back/Next buttons. Answers autosave and show a "Saved" tick.
+   - **Text:** an auto-growing textarea.
+   - **Choice:** large tappable option cards.
+   - **Audio:**
+     - a big round record button with ONE circular countdown ring that stops automatically at the limit
+     - playback, re-record and delete afterwards
+     - clear handling of microphone permission errors
+     - MediaRecorder with format fallback (webm/opus, then mp4 for iOS Safari)
+     - the upload starts automatically when recording stops, with a progress indicator
+3. **Review screen:** a list of answers, with missing required ones flagged, and a Submit button with an in-app confirmation.
+4. **Success screen.**
+5. **Re-opening a submitted link** shows "Already submitted on <date>", read-only, plus grades and feedback once released.
+6. **Error states:**
+   - an invalid or revoked link gets a friendly full-page message, never a blank 404
+   - expired or closed assignments get their own message
+7. Light and dark themes both follow `prefers-color-scheme`.
 
-Both apps use shell `useTheme()` so light and dark mode follow Meadow chrome.
+## Step-by-step implementation
+1. Reproduce every reported bug locally: run a local Meadow with Postgres, publish both apps through the local MCP, and use the browser. Write down the root causes.
+2. Fix link generation, both the origin and raw token vs hash, and the content-origin `/p/` route. Return 404 only when nothing exists; otherwise the public shell should redirect to or render the main origin.
+3. Make the schema and export changes above, with a non-destructive migration. The demo's data is disposable, so a v3 export is fine.
+4. Fix RLS so anonymous link holders can read the questions and save and submit answers, and teachers can read all answers. Add Go end-to-end tests covering:
+   - create class, student and assignment, add questions, and generate a link
+   - the student opens the link, loads the questions (non-empty), saves text and audio answers, and submits
+   - the teacher sees the answers and the audio URL, grades, and releases grades
+   - the student sees their grade
+   - a regenerated link makes the old link return 403
+5. Build the teacher UI as above.
+6. Build the student UI as above.
+7. Wire light and dark theme through CSS variables, driven by the shell's theme.
+8. Browser QA (this task is allowed to use a browser). Walk through the whole flow at 390px and 1280px wide, in light and dark mode. Take a few screenshots of key screens into /opt/cursor/artifacts for the owner. Keep screenshots to the minimum needed, and record no videos.
+9. Run the pre-commit hook (`make hooks`), never `--no-verify`. Run the targeted tests, then push to main.
+10. Report the commit, the screenshots, and any known gaps.
 
-## Rebuild steps (in order)
-
-### Step 1 — Hooks and toolchain
-
-```bash
-make hooks   # once per clone; never git commit --no-verify
-(cd web && npm ci && npm run build)
-go build ./... && go vet ./...
-```
-
-### Step 2 — Teacher manifest
-
-Edit `examples/homework-teacher/meadow.yaml`:
-
-- Tables, RLS (internal + link-token paths for student reads), hooks on `answers` for attempt limits.
-- Queries: `dashboard`, `assignment_detail`, `inbox`, `grade_view`.
-- Actions: CRUD for assignments/questions/links, grading, and shared student actions with `allow_anonymous` where needed.
-- `uploads.enabled` for teacher prompt audio (future); file args on `student_save_answer.audio_file_id`.
-- Exports: `student_assignment_v2`, `student_questions_v1`, and action exports shared with `app:homework`.
-
-Validate: `go run ./cmd/meadow validate examples/homework-teacher`
-
-### Step 3 — Student manifest
-
-Edit `examples/homework/meadow.yaml`:
-
-- `access.public: true`, `link_check: context`, `permissions: [microphone]`.
-- `uploads` slot `audio_file_id` (MIME sniff, size, anonymous + `require_link_token`).
-- Imports from homework-teacher exports; queries `context` / `questions` with `allow_anonymous: true`.
-
-Validate: `go run ./cmd/meadow validate examples/homework`
-
-### Step 4 — Teacher UI
-
-Implement `examples/homework-teacher/src/main.tsx`: dashboard, builder, students, inbox, grading. Hash tokens client-side; never store raw tokens server-side.
-
-### Step 5 — Student UI
-
-Implement `examples/homework/src/main.tsx`: welcome → questions → review → done; `MediaRecorder` + `uploadFile` for audio; respect `max_attempts` errors from the server.
-
-### Step 6 — Seed
-
-`internal/seed/homework.go`: demo assignment **Photosynthesis check-in**, text + audio questions, link token `demo-seed-student-link-token-0001`, enable public audience on `homework`.
-
-Reset locally:
-
-```bash
-scripts/dev-reset.sh   # Postgres + seed (use Go 1.24+; avoid GOTOOLCHAIN=local if toolchain is older)
-```
-
-Publish examples (after login): `go run ./cmd/meadow publish examples/homework-teacher` and `examples/homework`.
-
-### Step 7 — Automated tests (local Postgres + MCP)
-
-```bash
-go test ./internal/server/ -run 'Homework|CapabilityLink'
-go test ./internal/mcpserver/ -run Homework
-```
-
-MCP (server on `http://localhost:8080/mcp`, session or PAT):
-
-- `run_query` on `homework-teacher` / `dashboard` → contains `Photosynthesis check-in`.
-
-Student anonymous HTTP flow is covered by `TestHomeworkStudentSubmitE2E`.
-
-### Step 8 — Browser QA (local only)
-
-Use **http://localhost:8080** (not remote demo).
-
-| Check | URL / action |
-|-------|----------------|
-| Teacher login | `admin@meadow.local` / seed password from dev docs |
-| Teacher app | Workspace **Acme Sales** → **Homework (Teacher)** |
-| Student link | `http://localhost:8080/p/acme-sales/homework/t/demo-seed-student-link-token-0001` |
-| Themes | Shell light + dark; public `/p/…` pages read `localStorage.meadow-theme` (`light`, `dark`, or `system`) |
-| Viewports | ~375px mobile and desktop width |
-
-Verify: start assignment, answer text, record/upload audio, submit; teacher grades and releases; student sees scores. Screenshots only when useful.
-
-## Deferred (not in this rebuild)
-
-- Teacher prompt-audio upload UI, waveform on grading playback, Playwright e2e in CI.
+## Constraints
+- No real personal names in seeds; use "Ms. Rivera" and "Student A/B/C".
+- No filler copy in the UI.
+- Keep platform changes minimal and secure.
