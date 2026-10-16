@@ -1,13 +1,15 @@
 // @meadow/sdk: the only way an app talks to Meadow. Runs inside the sandboxed
 // iframe on the content origin; gets a short-lived per-app token from the shell
 // over postMessage and calls the declared queries/actions with it.
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createElement, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 const cfgEl = typeof document !== 'undefined' ? document.getElementById('meadow-config') : null;
 const cfg = cfgEl ? JSON.parse(cfgEl.textContent) : { api: '', shell: '*', app: 'dev' };
 
 const state = { token: null, exp: 0, user: null, theme: 'light', primaryColor: null, workspace: null, ready: false };
+const routeState = { path: '/', search: '', shellOrigin: '', shellAppPath: '' };
 const subs = new Set();
+const routeSubs = new Set();
 const waiting = [];
 let readyResolve;
 const readyPromise = new Promise((r) => (readyResolve = r));
@@ -18,6 +20,30 @@ function emit() {
 function subscribe(fn) {
   subs.add(fn);
   return () => subs.delete(fn);
+}
+function subscribeRoute(fn) {
+  routeSubs.add(fn);
+  return () => routeSubs.delete(fn);
+}
+function emitRoute() {
+  for (const fn of routeSubs) fn();
+}
+function normalizeAppPath(path) {
+  if (!path || path === '/') return '/';
+  const p = path.startsWith('/') ? path : '/' + path;
+  return p.replace(/\/+/g, '/');
+}
+function normalizeAppSearch(search) {
+  if (!search) return '';
+  return search.startsWith('?') ? search : '?' + search;
+}
+function applyAppRoute(path, search) {
+  const p = normalizeAppPath(path);
+  const s = search && !String(search).startsWith('?') ? '?' + search : search || '';
+  if (routeState.path === p && routeState.search === s) return;
+  routeState.path = p;
+  routeState.search = s;
+  emitRoute();
 }
 function post(msg) {
   if (window.parent && window.parent !== window) window.parent.postMessage(msg, cfg.shell);
@@ -39,10 +65,16 @@ window.addEventListener('message', (ev) => {
       state.workspace = m.workspace || null;
       state.theme = m.theme === 'dark' ? 'dark' : 'light';
       state.primaryColor = m.primary_color || null;
+      routeState.shellOrigin = m.shell_origin || '';
+      routeState.shellAppPath = m.shell_app_path || '';
+      applyAppRoute(m.route?.path || '/', m.route?.search || '');
       applyToken(m);
       state.ready = true;
       readyResolve();
       emit();
+      break;
+    case 'meadow:navigate':
+      applyAppRoute(m.path || '/', m.search || '');
       break;
     case 'meadow:token':
       applyToken(m);
@@ -145,6 +177,52 @@ export function usePrimaryColor() {
 
 export function useUser() {
   return useSyncExternalStore(subscribe, () => state.user);
+}
+
+/** Full shell URL for an in-app path (for href and new tabs). */
+export function shellHref(appPath = '/', search = '') {
+  const p = normalizeAppPath(appPath);
+  const s = normalizeAppSearch(search);
+  const base = (routeState.shellOrigin || '') + (routeState.shellAppPath || '');
+  if (!base) return p + s;
+  return (p === '/' ? base : base + p) + s;
+}
+
+/** Sync in-app navigation with the shell URL bar. */
+export function navigateApp(appPath = '/', search = '', replace = false) {
+  applyAppRoute(appPath, search);
+  post({ type: 'meadow:route', path: routeState.path, search: routeState.search, replace: !!replace });
+}
+
+export function useAppRoute() {
+  return useSyncExternalStore(
+    subscribeRoute,
+    () => ({ path: routeState.path, search: routeState.search }),
+    () => ({ path: '/', search: '' }),
+  );
+}
+
+function openShellUrl(href) {
+  if (href) post({ type: 'meadow:open', url: href });
+}
+
+/** In-app link with a real shell href; modifier or middle-click opens a new tab. */
+export function Link({ to = '/', search = '', replace = false, children, className, style, onClick, ...rest }) {
+  const href = shellHref(to, search);
+  const go = (e) => {
+    onClick?.(e);
+    if (e.defaultPrevented) return;
+    const mod = e.metaKey || e.ctrlKey || e.shiftKey || e.altKey;
+    if (e.button === 1 || mod) {
+      e.preventDefault();
+      openShellUrl(href);
+      return;
+    }
+    if (e.button !== 0) return;
+    e.preventDefault();
+    navigateApp(to, search, replace);
+  };
+  return createElement('a', { href, className, style, onClick: go, onAuxClick: go, ...rest }, children);
 }
 
 /**

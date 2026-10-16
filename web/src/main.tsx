@@ -94,8 +94,7 @@ function Root() {
           <Route path="home" element={<Home />} />
           <Route path="catalog" element={<Catalog />} />
           <Route path="catalog/:slug" element={<AppDetailPage />} />
-          <Route path="apps/:slug" element={null} />
-          <Route path="apps/:slug/focus" element={null} />
+          <Route path="apps/:slug/*" element={null} />
           <Route path="connections" element={<Connections />} />
           <Route path="data" element={<Guard perm="workspaces:update"><Data /></Guard>} />
           <Route path="users" element={<Guard perm="users:update"><Users /></Guard>} />

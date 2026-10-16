@@ -21,7 +21,7 @@ import {
 } from 'antd';
 import { AppstoreOutlined, CalendarOutlined, InboxOutlined, MoreOutlined, PlusOutlined, ProjectOutlined, SettingOutlined, UnorderedListOutlined, UserOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
-import { useAction, useQuery, useTheme, useUser, toast } from '@meadow/sdk';
+import { Link, navigateApp, useAction, useAppRoute, useQuery, useTheme, useUser, toast } from '@meadow/sdk';
 
 type Status = 'backlog' | 'todo' | 'in_progress' | 'in_review' | 'done' | 'canceled' | 'duplicate';
 type ColStatus = 'backlog' | 'todo' | 'in_progress' | 'in_review' | 'done';
@@ -748,6 +748,7 @@ function CommentBody({ id, body, own, onEdit, onDelete }: { id: string; body: st
 export default function Roadmap() {
   const { message } = App.useApp();
   const user = useUser();
+  const route = useAppRoute();
   const dark = useTheme() === 'dark';
   const searchRef = useRef<any>(null);
   const [view, setView] = useState<View>('board');
@@ -920,10 +921,38 @@ export default function Roadmap() {
       setEditing(i);
       setLocalIssue(i === 'new' ? null : i);
       form.resetFields();
-      if (i === 'new') form.setFieldsValue({ title: '', description: '', area: 'product', owner_id: user?.id });
+      if (i === 'new') {
+        form.setFieldsValue({ title: '', description: '', area: 'product', owner_id: user?.id });
+        navigateApp(`/view/${view}`, '', true);
+      } else {
+        navigateApp(`/issue/${i.issue_key}`);
+      }
     },
-    [form, user?.id],
+    [form, user?.id, view],
   );
+
+  useEffect(() => {
+    const vm = /^\/view\/([a-z_]+)$/.exec(route.path);
+    if (vm && NAV.some((n) => n.key === vm[1])) {
+      setView(vm[1] as View);
+      if (editing && editing !== 'new') {
+        setEditing(null);
+        setLocalIssue(null);
+      }
+      return;
+    }
+    const im = /^\/issue\/([^/]+)$/.exec(route.path);
+    if (im) {
+      const key = decodeURIComponent(im[1]);
+      const issue = allIssues.find((x) => x.issue_key === key);
+      if (issue && (editing === null || editing === 'new' || (editing as Issue).id !== issue.id)) {
+        setEditing(issue);
+        setLocalIssue(issue);
+      }
+      return;
+    }
+    if (route.path === '/' && view !== 'board') setView('board');
+  }, [route.path, allIssues]);
 
   const createNew = async () => {
     const v = await form.validateFields();
@@ -995,9 +1024,9 @@ export default function Roadmap() {
       }}
     >
       <Flex gap={6} align="center" wrap style={{ marginBottom: 4 }}>
-        <Typography.Text type="secondary" style={{ fontFamily: 'monospace', fontSize: 11 }}>
+        <Link to={`/issue/${issue.issue_key}`} style={{ fontFamily: 'monospace', fontSize: 11, color: 'inherit' }}>
           {issue.issue_key}
-        </Typography.Text>
+        </Link>
         <Tag color={PRIORITY_COLOR[issue.priority]} bordered={false} style={{ margin: 0, fontSize: 10 }}>
           {issue.priority}
         </Tag>
@@ -1059,7 +1088,16 @@ export default function Roadmap() {
           dark={dark}
           line={line}
         />
-        <Menu mode="inline" selectedKeys={[view]} items={NAV.map((n) => ({ key: n.key, icon: n.icon, label: n.label }))} onClick={({ key }) => setView(key as View)} style={{ border: 'none', background: 'transparent', flex: 1 }} />
+        <Menu
+          mode="inline"
+          selectedKeys={[view]}
+          items={NAV.map((n) => ({ key: n.key, icon: n.icon, label: n.label }))}
+          onClick={({ key }) => {
+            setView(key as View);
+            navigateApp(`/view/${key}`, '', true);
+          }}
+          style={{ border: 'none', background: 'transparent', flex: 1 }}
+        />
         <Button type="text" icon={<SettingOutlined />} onClick={() => { setWorkflowDraft(JSON.stringify(workflow, null, 2)); setBoardSettingsOpen(true); }} style={{ justifyContent: 'flex-start' }}>
           Board settings
         </Button>
@@ -1222,7 +1260,11 @@ export default function Roadmap() {
           <div style={{ flex: 1, overflow: 'auto' }}>
             {listIssues.map((issue, idx) => (
               <div key={issue.id} onClick={() => { setListFocus(idx); openIssue(issue); }} style={{ padding: 8, marginBottom: 4, borderRadius: 8, border: `1px solid ${listFocus === idx ? accent : line}`, background: cardBg, cursor: 'pointer' }}>
-                <Flex gap={8}><Typography.Text code>{issue.issue_key}</Typography.Text><span style={{ flex: 1, fontWeight: 500 }}>{issue.title}</span><Tag>{issue.status}</Tag></Flex>
+                <Flex gap={8}>
+                  <Link to={`/issue/${issue.issue_key}`}><Typography.Text code>{issue.issue_key}</Typography.Text></Link>
+                  <span style={{ flex: 1, fontWeight: 500 }}>{issue.title}</span>
+                  <Tag>{issue.status}</Tag>
+                </Flex>
               </div>
             ))}
           </div>
@@ -1267,7 +1309,18 @@ export default function Roadmap() {
         <Input.TextArea rows={12} value={workflowDraft} onChange={(e) => setWorkflowDraft(e.target.value)} style={{ fontFamily: 'monospace', fontSize: 12 }} />
       </Modal>
 
-      <Drawer open={!!editing} width={520} onClose={() => setEditing(null)} destroyOnClose closable styles={{ body: { paddingTop: 8 } }} title={null}>
+      <Drawer
+        open={!!editing}
+        width={520}
+        onClose={() => {
+          setEditing(null);
+          navigateApp(`/view/${view}`, '', true);
+        }}
+        destroyOnClose
+        closable
+        styles={{ body: { paddingTop: 8 } }}
+        title={null}
+      >
         {editing === 'new' ? (
           <div style={{ padding: '8px 4px' }}>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>New issue</Typography.Text>
@@ -1409,9 +1462,9 @@ export default function Roadmap() {
             {(childrenQ.rows as Issue[]).length ? (
               <div style={{ marginTop: 24 }}>
                 {(childrenQ.rows as Issue[]).map((c) => (
-                  <Typography.Link key={c.id} onClick={() => openIssue(c as Issue)} style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
+                  <Link key={c.id} to={`/issue/${c.issue_key}`} style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>
                     {c.issue_key} {c.title}
-                  </Typography.Link>
+                  </Link>
                 ))}
               </div>
             ) : null}

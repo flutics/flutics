@@ -1,0 +1,66 @@
+// Package approute parses and builds Meadow shell URLs for embedded apps.
+package approute
+
+import (
+	"strings"
+)
+
+// Parsed is the in-app route segment of a workspace app shell URL.
+type Parsed struct {
+	Focus  bool
+	Path   string // always starts with /; "/" when empty
+	Search string // includes leading ? when non-empty
+}
+
+// Parse extracts the app sub-path from a shell pathname like
+// /w/{ws}/apps/{slug}/issue/MDW-42 or .../focus/issue/MDW-42.
+func Parse(pathname, wsSlug, appSlug string) (Parsed, bool) {
+	prefix := "/w/" + wsSlug + "/apps/" + appSlug
+	if !strings.HasPrefix(pathname, prefix) {
+		return Parsed{}, false
+	}
+	rest := strings.TrimPrefix(pathname, prefix)
+	if rest == "" {
+		return Parsed{Path: "/"}, true
+	}
+	if !strings.HasPrefix(rest, "/") {
+		return Parsed{}, false
+	}
+	focus := false
+	if rest == "/focus" {
+		return Parsed{Focus: true, Path: "/"}, true
+	}
+	if strings.HasPrefix(rest, "/focus/") {
+		focus = true
+		rest = rest[len("/focus"):]
+		if rest == "" {
+			rest = "/"
+		}
+	}
+	path := rest
+	if path == "" {
+		path = "/"
+	}
+	if !strings.HasPrefix(path, "/") {
+		return Parsed{}, false
+	}
+	return Parsed{Focus: focus, Path: path}, true
+}
+
+// Build returns a shell pathname (no origin, no query) for an app sub-path.
+func Build(wsSlug, appSlug, appPath string, focus bool) string {
+	if appPath == "" {
+		appPath = "/"
+	}
+	if !strings.HasPrefix(appPath, "/") {
+		appPath = "/" + appPath
+	}
+	base := "/w/" + wsSlug + "/apps/" + appSlug
+	if focus {
+		base += "/focus"
+	}
+	if appPath == "/" {
+		return base
+	}
+	return base + appPath
+}

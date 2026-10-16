@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { post } from './api';
+import { buildAppShellPath, normalizeAppPath, normalizeAppSearch, splitAppShellLocation } from './approute';
 import { I } from './icons';
 import { useShell } from './shell';
 import { AppIcon, useToast } from './util';
@@ -9,10 +11,13 @@ import { AppDetailDrawer } from './pages/appdetail';
 // on the content origin. It stays mounted while its tab is open, so switching
 // tabs or pages keeps the app's state. The bridge hands the iframe a short-lived
 // app token and keeps theme and telemetry in sync over postMessage.
-export function AppView({ app, active }: { app: any; active: boolean }) {
+export function AppView({ app, active, focus }: { app: any; active: boolean; focus?: boolean }) {
   const { ws, me, theme, brandPrimary, isFavorite, toggleFavorite, openPalette, path } = useShell();
   const toast = useToast();
+  const loc = useLocation();
+  const nav = useNavigate();
   const frame = useRef<HTMLIFrameElement>(null);
+  const routeRef = useRef({ path: '/', search: '' });
   const [status, setStatus] = useState<'loading' | 'connected' | 'error'>('loading');
   const [last, setLast] = useState<string>('');
   const [exp, setExp] = useState<number>(0);
@@ -37,6 +42,27 @@ export function AppView({ app, active }: { app: any; active: boolean }) {
     return t;
   }, [ws.slug, app.slug]);
 
+  const shellAppPath = buildAppShellPath(ws.slug, app.slug, '/', !!focus);
+  const appRoute = splitAppShellLocation(loc.pathname, loc.search, ws.slug, app.slug);
+  if (appRoute) routeRef.current = { path: appRoute.path, search: appRoute.search };
+
+  const pushShellRoute = useCallback(
+    (appPath: string, search: string, replace: boolean) => {
+      const nextPath = buildAppShellPath(ws.slug, app.slug, normalizeAppPath(appPath), !!focus);
+      const nextSearch = normalizeAppSearch(search);
+      const next = nextPath + nextSearch;
+      if (loc.pathname + loc.search !== next) nav(next, { replace });
+    },
+    [ws.slug, app.slug, focus, loc.pathname, loc.search, nav],
+  );
+
+  useEffect(() => {
+    if (!active || !ready.current) return;
+    const r = splitAppShellLocation(loc.pathname, loc.search, ws.slug, app.slug);
+    if (!r) return;
+    send({ type: 'meadow:navigate', path: r.path, search: r.search });
+  }, [loc.pathname, loc.search, active, ws.slug, app.slug, send]);
+
   useEffect(() => {
     const onMsg = async (ev: MessageEvent) => {
       if (ev.source !== frame.current?.contentWindow || ev.origin !== contentOrigin) return;
@@ -47,10 +73,14 @@ export function AppView({ app, active }: { app: any; active: boolean }) {
           case 'meadow:ready': {
             ready.current = true;
             const t = await fetchToken();
+            const r = routeRef.current;
             send({
               type: 'meadow:init', token: t.token, expires_at: t.expires_at, theme: themeRef.current,
               primary_color: brandPrimary,
               user: { id: me.user.id, name: me.user.name, email: me.user.email }, workspace: { slug: ws.slug, name: ws.name },
+              shell_origin: window.location.origin,
+              shell_app_path: shellAppPath,
+              route: { path: r.path, search: r.search },
             });
             setStatus('connected');
             break;
@@ -69,6 +99,15 @@ export function AppView({ app, active }: { app: any; active: boolean }) {
           case 'meadow:palette':
             openPalette();
             break;
+          case 'meadow:route':
+            pushShellRoute(String(m.path || '/'), String(m.search || ''), !!m.replace);
+            break;
+          case 'meadow:open': {
+            const url = String(m.url || '');
+            if (url.startsWith('http://') || url.startsWith('https://')) window.open(url, '_blank', 'noopener,noreferrer');
+            else if (url.startsWith('/') && !url.startsWith('//')) window.open(window.location.origin + url, '_blank', 'noopener,noreferrer');
+            break;
+          }
           case 'meadow:error':
             setStatus('error');
             setLast(String(m.message || 'error').slice(0, 120));
@@ -81,7 +120,7 @@ export function AppView({ app, active }: { app: any; active: boolean }) {
     };
     window.addEventListener('message', onMsg);
     return () => window.removeEventListener('message', onMsg);
-  }, [contentOrigin, fetchToken, send, me.user, ws.slug, ws.name, toast, openPalette]);
+  }, [contentOrigin, fetchToken, send, me.user, ws.slug, ws.name, toast, openPalette, pushShellRoute, shellAppPath, brandPrimary]);
 
   const primaryRef = useRef(brandPrimary);
   primaryRef.current = brandPrimary;
@@ -128,7 +167,14 @@ export function AppView({ app, active }: { app: any; active: boolean }) {
           >
             <I n="sync" />
           </button>
-          <a className="btn sm" href={path(`apps/${app.slug}/focus`)} target="_blank" rel="noopener noreferrer">
+          <a
+            className="btn sm"
+            href={
+              buildAppShellPath(ws.slug, app.slug, appRoute?.path || '/', true) + (appRoute?.search || '')
+            }
+            target="_blank"
+            rel="noopener noreferrer"
+          >
             <I n="ext" />
             Open
           </a>
