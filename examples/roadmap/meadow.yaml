@@ -108,6 +108,11 @@ tables:
     rename_from: activity
     migrate:
       - "alter table {schema}.issue_activity rename column card_id to issue_id"
+    post_migrate:
+      - "update {schema}.issue_activity set from_status = 'todo' where from_status = 'next'"
+      - "update {schema}.issue_activity set from_status = 'in_review' where from_status = 'review'"
+      - "update {schema}.issue_activity set to_status = 'todo' where to_status = 'next'"
+      - "update {schema}.issue_activity set to_status = 'in_review' where to_status = 'review'"
     columns:
       issue_id:    { type: ref, table: issues, on_delete: cascade, required: true }
       kind:        { type: enum, values: [status_change, field_change, comment], default: status_change }
