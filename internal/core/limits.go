@@ -46,8 +46,11 @@ func (s *Service) effectiveQueryLimits(l *manifest.Limits) (maxRows int, maxByte
 }
 
 // effectiveActionLimits applies manifest action limits capped by instance configuration.
-func (s *Service) effectiveActionLimits(l *manifest.Limits) time.Duration {
+func (s *Service) effectiveActionLimits(l *manifest.ActionLimits, transaction bool) time.Duration {
 	timeout := s.Cfg.DefaultActionTimeout
+	if transaction {
+		timeout = s.Cfg.DefaultTransactionTimeout
+	}
 	if l != nil && l.Timeout != "" {
 		if d, err := time.ParseDuration(l.Timeout); err == nil && d > 0 {
 			timeout = d
@@ -57,7 +60,11 @@ func (s *Service) effectiveActionLimits(l *manifest.Limits) time.Duration {
 		timeout = s.Cfg.MaxActionTimeout
 	}
 	if timeout <= 0 {
-		timeout = 5 * time.Second
+		if transaction {
+			timeout = 15 * time.Second
+		} else {
+			timeout = 5 * time.Second
+		}
 	}
 	return timeout
 }

@@ -90,6 +90,11 @@ type Limits struct {
 	Timeout  string `json:"timeout,omitempty" yaml:"timeout"`
 }
 
+// ActionLimits is optional per-action statement_timeout (insert/merge/delete/transaction).
+type ActionLimits struct {
+	Timeout string `json:"timeout,omitempty" yaml:"timeout"`
+}
+
 type Query struct {
 	ID          string `json:"id"`
 	Description string `json:"description,omitempty"`
@@ -128,7 +133,7 @@ type Action struct {
 	Upsert      bool            `json:"upsert,omitempty"`
 	Args        []*Arg          `json:"args"`
 	RateLimit   string          `json:"rate_limit,omitempty"`
-	Limits      *Limits         `json:"limits,omitempty" yaml:"limits"`
+	Limits      *ActionLimits   `json:"limits,omitempty" yaml:"limits"`
 	Request     *WebhookRequest `json:"request,omitempty"`
 	Require     string          `json:"require,omitempty" yaml:"require"` // workspace group slug
 	Assertions  []*Assertion    `json:"assertions,omitempty" yaml:"assertions"`

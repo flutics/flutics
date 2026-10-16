@@ -103,7 +103,7 @@ actions:
       due:    { optional: true }
     rate_limit: 30/min
     limits:
-      timeout: 5s                 # action statement_timeout, up to MEADOW_MAX_ACTION_TIMEOUT
+      timeout: 5s                 # action statement_timeout only; up to MEADOW_MAX_ACTION_TIMEOUT (transaction actions default 15s when omitted)
 
   - id: update_review
     kind: merge_data            # update by key (default [id])
