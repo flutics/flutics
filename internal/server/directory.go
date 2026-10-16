@@ -14,7 +14,7 @@ func (s *Server) listUsers(c *Ctx) error {
 	if err != nil {
 		return err
 	}
-	return c.OK(us)
+	return c.OK(usersForCaller(c, us))
 }
 
 // addUser adds an existing org user to the workspace, or creates a local user.
@@ -212,7 +212,7 @@ func (s *Server) listGroups(c *Ctx) error {
 	if err != nil {
 		return err
 	}
-	return c.OK(gs)
+	return c.OK(groupsForCaller(c, gs))
 }
 
 func (s *Server) createGroup(c *Ctx) error {
@@ -350,7 +350,7 @@ func (s *Server) listRoles(c *Ctx) error {
 	if err != nil {
 		return err
 	}
-	return c.OK(rs)
+	return c.OK(rolesForCaller(c, rs))
 }
 
 func (s *Server) permsWithin(c *Ctx, perms []string) error {

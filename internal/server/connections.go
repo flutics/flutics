@@ -2,21 +2,15 @@ package server
 
 import (
 	"github.com/allanbr/meadow/internal/core"
-	"github.com/allanbr/meadow/internal/rbac"
 )
 
-// listConnections is readable by members; the OAuth client id is shown to admins only.
+// listConnections is readable by members; full detail is for workspace admins only.
 func (s *Server) listConnections(c *Ctx) error {
 	cs, err := s.Svc.ListConnections(c.R.Context(), c.WS.ID)
 	if err != nil {
 		return err
 	}
-	if !c.Perms.Has(rbac.WorkspacesUpdate) {
-		for _, x := range cs {
-			x.OAuthClientID = ""
-		}
-	}
-	return c.OK(cs)
+	return c.OK(connectionsForCaller(c, cs))
 }
 
 func (s *Server) createConnection(c *Ctx) error {
