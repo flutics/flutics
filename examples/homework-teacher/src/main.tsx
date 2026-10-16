@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import dayjs from 'dayjs';
-import { filePlayUrl, toast, useAction, useQuery } from '@meadow/sdk';
+import { filePlayUrl, toast, useAction, useQuery, useTheme } from '@meadow/sdk';
 
 const css = `
 .hw-root { --ink:#0f172a; --muted:#64748b; --line:#e2e8f0; --card:#fff; --bg:#f1f5f9; --brand:#4f46e5; --brand2:#6366f1;
   font-family: "DM Sans", ui-sans-serif, system-ui, sans-serif; color:var(--ink); background:var(--bg); min-height:100vh; }
+.hw-root.dark { --ink:#f1f5f9; --muted:#94a3b8; --line:#334155; --card:#1e293b; --bg:#0f1115; }
+.hw-root.dark .hw-input, .hw-root.dark .hw-textarea, .hw-root.dark .hw-select { background:#0f172a; color:var(--ink); }
+.hw-root.dark .hw-tab { background:#1e293b; color:var(--ink); border-color:var(--line); }
+.hw-root.dark .hw-tab.on { background:var(--brand); color:#fff; }
+.hw-root.dark .hw-q { background:#0f172a; }
+.hw-root.dark .hw-btn.s { background:#1e293b; color:var(--ink); border-color:var(--line); }
 .hw-wrap { max-width:1080px; margin:0 auto; padding:20px 16px 48px; }
 .hw-top { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:20px; }
 .hw-h1 { font-size:1.5rem; font-weight:700; margin:0; letter-spacing:-.02em; }
@@ -48,6 +54,8 @@ function homeworkUrl(raw: string) {
 }
 
 export default function TeacherApp() {
+  const dark = useTheme() === 'dark';
+  const rootCls = dark ? 'hw-root dark' : 'hw-root';
   const { rows, refetch } = useQuery('dashboard', {});
   const [assignmentId, setAssignmentId] = useState<string | null>(null);
   const [tab, setTab] = useState<'questions' | 'students' | 'inbox'>('questions');
@@ -144,7 +152,7 @@ export default function TeacherApp() {
 
   if (!assignmentId) {
     return (
-      <div className="hw-root">
+      <div className={rootCls}>
         <style>{css}</style>
         <div className="hw-wrap">
           <div className="hw-top">
@@ -181,7 +189,7 @@ export default function TeacherApp() {
   }
 
   return (
-    <div className="hw-root">
+    <div className={rootCls}>
       <style>{css}</style>
       <div className="hw-wrap">
         <button type="button" className="hw-btn ghost" onClick={() => { setAssignmentId(null); setGradeId(null); }}>← Assignments</button>

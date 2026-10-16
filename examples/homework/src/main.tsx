@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dayjs from 'dayjs';
-import { action, filePlayUrl, toast, uploadFile, useQuery } from '@meadow/sdk';
+import { action, filePlayUrl, toast, uploadFile, useQuery, useTheme } from '@meadow/sdk';
 
 const SAVE = 'homework-teacher.student_save_answer';
 const SUBMIT = 'homework-teacher.student_submit';
@@ -9,6 +9,12 @@ const ENSURE = 'homework-teacher.student_ensure_submission';
 const css = `
 .hw-st { --ink:#0f172a; --muted:#64748b; --line:#e2e8f0; --card:#fff; --bg:linear-gradient(165deg,#eef2ff 0%,#f8fafc 45%,#fff 100%);
   --brand:#4f46e5; font-family:"DM Sans",ui-sans-serif,system-ui,sans-serif; color:var(--ink); min-height:100vh; background:var(--bg); }
+.hw-st.dark { --ink:#f1f5f9; --muted:#94a3b8; --line:#334155; --card:#1e293b;
+  --bg:linear-gradient(165deg,#1e1b4b 0%,#0f172a 50%,#0b0f14 100%); }
+.hw-st.dark .hw-btn.s { background:#1e293b; color:var(--ink); border-color:var(--line); }
+.hw-st.dark .hw-textarea { background:#0f172a; color:var(--ink); }
+.hw-st.dark .hw-bar { background:#334155; }
+.hw-st.dark .hw-rec svg circle:first-child { stroke:#334155; }
 .hw-in { max-width:520px; margin:0 auto; padding:20px 16px 56px; }
 .hw-card { background:var(--card); border-radius:20px; padding:22px; border:1px solid var(--line); box-shadow:0 12px 40px rgba(79,70,229,.08); }
 .hw-h { font-size:1.6rem; font-weight:800; margin:0 0 6px; letter-spacing:-.03em; }
@@ -129,6 +135,8 @@ function RingRecorder({ limitSec, onRecorded, uploading }: { limitSec: number; o
 type Screen = 'welcome' | 'question' | 'review' | 'done';
 
 export default function HomeworkApp() {
+  const dark = useTheme() === 'dark';
+  const rootCls = dark ? 'hw-st dark' : 'hw-st';
   const { rows: ctxRows, loading: ctxLoading, refetch: refetchCtx } = useQuery('context', {});
   const { rows: qRows, refetch: refetchQ } = useQuery('questions', {});
   const ctx = ctxRows[0];
@@ -208,10 +216,10 @@ export default function HomeworkApp() {
 
   const due = ctx?.due_at ? dayjs(ctx.due_at).format('D MMM YYYY, HH:mm') : '';
 
-  if (ctxLoading) return <div className="hw-st"><style>{css}</style><div className="hw-in">Loading…</div></div>;
+  if (ctxLoading) return <div className={rootCls}><style>{css}</style><div className="hw-in">Loading…</div></div>;
   if (!ctx?.assignment_id) {
     return (
-      <div className="hw-st"><style>{css}</style>
+      <div className={rootCls}><style>{css}</style>
         <div className="hw-in"><div className="hw-card"><h1 className="hw-h">Link not found</h1><p className="hw-sub">This link may be expired or revoked.</p></div></div>
       </div>
     );
@@ -219,7 +227,7 @@ export default function HomeworkApp() {
 
   if (screen === 'done' || submitted) {
     return (
-      <div className="hw-st"><style>{css}</style>
+      <div className={rootCls}><style>{css}</style>
         <div className="hw-in">
           <div className="hw-card hw-success">
             <div className="hw-success">✓</div>
@@ -241,7 +249,7 @@ export default function HomeworkApp() {
   }
 
   return (
-    <div className="hw-st"><style>{css}</style>
+    <div className={rootCls}><style>{css}</style>
       <div className="hw-in">
         {screen !== 'welcome' && (
           <div className="hw-bar"><i style={{ width: `${progressPct}%` }} /></div>
