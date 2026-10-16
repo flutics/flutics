@@ -420,7 +420,21 @@ func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntim
 			cols = append(cols, manifest.QuoteIdent(k))
 			vals = append(vals, expr)
 		}
-		sql := fmt.Sprintf("insert into %s (%s) values (%s) returning *", T, strings.Join(cols, ", "), strings.Join(vals, ", "))
+		ret := ""
+		if identityMaySelectInsertedRows(id, t) {
+			ret = " returning *"
+		}
+		sql := fmt.Sprintf("insert into %s (%s) values (%s)%s", T, strings.Join(cols, ", "), strings.Join(vals, ", "), ret)
+		if ret == "" {
+			tag, err := tx.Exec(ctx, sql, params...)
+			if err != nil {
+				return 0, mapPgErr(err)
+			}
+			if tag.RowsAffected() == 0 {
+				return 0, errf(500, "insert did not affect any rows")
+			}
+			return 1, nil
+		}
 		rows, err := tx.Query(ctx, sql, params...)
 		if err != nil {
 			return 0, mapPgErr(err)

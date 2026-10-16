@@ -8,6 +8,7 @@ import (
 
 	"github.com/allanbr/meadow/internal/auth"
 	"github.com/allanbr/meadow/internal/rbac"
+	"github.com/jackc/pgx/v5"
 )
 
 // Session is an authenticated browser session.
@@ -254,16 +255,17 @@ func (s *Service) SCIMWorkspace(ctx context.Context, raw string) (string, error)
 // ---- IdP config ----
 
 type IdPConfig struct {
-	WorkspaceID  string `json:"-"`
-	Kind         string `json:"kind"`
-	Issuer       string `json:"issuer"`
-	ClientID     string `json:"client_id"`
-	ClientSecret string `json:"client_secret,omitempty"` // write-only
-	HasSecret    bool   `json:"has_secret"`
-	Enabled      bool   `json:"enabled"`
-	JIT          bool   `json:"jit"`
-	RequireSSO   bool   `json:"require_sso"`
-	Global       bool   `json:"global,omitempty"`
+	WorkspaceID     string   `json:"-"`
+	Kind            string   `json:"kind"`
+	Issuer          string   `json:"issuer"`
+	ClientID        string   `json:"client_id"`
+	ClientSecret    string   `json:"client_secret,omitempty"` // write-only
+	HasSecret       bool     `json:"has_secret"`
+	Enabled         bool     `json:"enabled"`
+	JIT             bool     `json:"jit"`
+	RequireSSO      bool     `json:"require_sso"`
+	SSOEmailDomains []string `json:"sso_email_domains"`
+	Global          bool     `json:"global,omitempty"`
 }
 
 // GetIdP returns the workspace OIDC config, falling back to the global env config.
@@ -279,6 +281,10 @@ func (s *Service) GetIdP(ctx context.Context, wsID string, withSecret bool) (*Id
 		}
 		return c, nil
 	}
+	if err != nil {
+		return nil, err
+	}
+	c.SSOEmailDomains, err = s.listSSOEmailDomains(ctx, wsID)
 	if err != nil {
 		return nil, err
 	}
@@ -304,20 +310,113 @@ func (s *Service) PutIdP(ctx context.Context, wsID string, c *IdPConfig) error {
 	if c.Enabled && (!strings.HasPrefix(c.Issuer, "https://") && !strings.HasPrefix(c.Issuer, "http://localhost")) {
 		return errf(400, "issuer must be an https URL")
 	}
+	domains, err := normalizeSSOEmailDomains(c.SSOEmailDomains)
+	if err != nil {
+		return err
+	}
 	var enc []byte
 	if c.ClientSecret != "" {
-		var err error
 		if enc, err = auth.Encrypt(s.Cfg.Secret, []byte(c.ClientSecret)); err != nil {
 			return err
 		}
 	}
-	_, err := s.DB.Exec(ctx, `insert into meadow.idp_configs(workspace_id, issuer, client_id, client_secret_enc, enabled, jit, require_sso)
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	_, err = tx.Exec(ctx, `insert into meadow.idp_configs(workspace_id, issuer, client_id, client_secret_enc, enabled, jit, require_sso)
 		values ($1,$2,$3,$4,$5,$6,$7)
 		on conflict (workspace_id) do update set issuer = excluded.issuer, client_id = excluded.client_id,
 		  client_secret_enc = coalesce(excluded.client_secret_enc, meadow.idp_configs.client_secret_enc),
 		  enabled = excluded.enabled, jit = excluded.jit, require_sso = excluded.require_sso, updated_at = now()`,
 		wsID, strings.TrimRight(c.Issuer, "/"), c.ClientID, enc, c.Enabled, c.JIT, c.RequireSSO)
-	return err
+	if err != nil {
+		return err
+	}
+	if err := s.replaceSSOEmailDomains(ctx, tx, wsID, domains); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func normalizeSSOEmailDomains(in []string) ([]string, error) {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, raw := range in {
+		d := strings.TrimSpace(strings.ToLower(raw))
+		if d == "" {
+			continue
+		}
+		if strings.Contains(d, "@") || strings.ContainsAny(d, " \t/") {
+			return nil, errf(400, "invalid SSO email domain %q", raw)
+		}
+		if seen[d] {
+			continue
+		}
+		seen[d] = true
+		out = append(out, d)
+	}
+	return out, nil
+}
+
+func (s *Service) listSSOEmailDomains(ctx context.Context, wsID string) ([]string, error) {
+	rows, err := s.DB.Query(ctx, `select domain from meadow.workspace_sso_domains where workspace_id = $1 order by domain`, wsID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var d string
+		if err := rows.Scan(&d); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+func (s *Service) replaceSSOEmailDomains(ctx context.Context, tx pgx.Tx, wsID string, domains []string) error {
+	for _, d := range domains {
+		var other string
+		err := tx.QueryRow(ctx, `select workspace_id::text from meadow.workspace_sso_domains where domain = $1`, d).Scan(&other)
+		if err == nil && other != wsID {
+			return errf(400, "domain %q is already used by another workspace", d)
+		}
+		if err != nil && !noRows(err) {
+			return err
+		}
+	}
+	if _, err := tx.Exec(ctx, `delete from meadow.workspace_sso_domains where workspace_id = $1`, wsID); err != nil {
+		return err
+	}
+	for _, d := range domains {
+		if _, err := tx.Exec(ctx, `insert into meadow.workspace_sso_domains(domain, workspace_id) values ($1,$2)`, d, wsID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// DiscoverSSOByDomain returns workspace slug and whether password sign-in is allowed when SSO is configured for domain.
+func (s *Service) DiscoverSSOByDomain(ctx context.Context, domain string) (slug string, passwordOK bool, found bool, err error) {
+	domain = strings.TrimSpace(strings.ToLower(domain))
+	if domain == "" {
+		return "", true, false, nil
+	}
+	var requireSSO bool
+	err = s.DB.QueryRow(ctx, `select w.slug, c.require_sso from meadow.workspace_sso_domains d
+		join meadow.workspaces w on w.id = d.workspace_id
+		join meadow.idp_configs c on c.workspace_id = w.id
+		where d.domain = $1 and c.enabled`, domain).Scan(&slug, &requireSSO)
+	if noRows(err) {
+		return "", true, false, nil
+	}
+	if err != nil {
+		return "", true, false, err
+	}
+	return slug, !requireSSO, true, nil
 }
 
 // ---- prefs & layout ----

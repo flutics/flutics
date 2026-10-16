@@ -20,6 +20,7 @@ func (s *Server) buildRoutes() []Route {
 	return []Route{
 		// auth
 		{"POST", "/api/v1/auth/login", Public, "", s.login},
+		{"POST", "/api/v1/auth/discover", Public, "", s.authDiscover},
 		{"POST", "/api/v1/auth/accept-invite", Public, "", s.acceptInvite},
 		{"POST", "/api/v1/auth/logout", Session, "", s.logout},
 		{"POST", "/api/v1/auth/cli", Public, "", s.cliLogin},
@@ -131,6 +132,31 @@ func (s *Server) buildRoutes() []Route {
 }
 
 // ---- auth ----
+
+func (s *Server) authDiscover(c *Ctx) error {
+	var in struct {
+		Email string `json:"email"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return err
+	}
+	domain := ""
+	if at := strings.LastIndex(strings.TrimSpace(in.Email), "@"); at >= 0 && at < len(in.Email)-1 {
+		domain = strings.ToLower(strings.TrimSpace(in.Email[at+1:]))
+	}
+	slug, passwordOK, found, err := s.Svc.DiscoverSSOByDomain(c.R.Context(), domain)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return c.OK(map[string]any{"method": "password"})
+	}
+	return c.OK(map[string]any{
+		"method":           "sso",
+		"redirect":         "/sso/" + slug + "/login",
+		"require_password": passwordOK,
+	})
+}
 
 func (s *Server) login(c *Ctx) error {
 	var in struct{ Email, Password string }

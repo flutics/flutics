@@ -3,11 +3,15 @@ import { get, post, setCSRF } from '../api';
 import { Logo } from '../icons';
 import { applyDocumentBranding, displayBrandName, type Branding } from '../branding';
 
+type Discover = { method: 'password' } | { method: 'sso'; redirect: string; require_password?: boolean };
+
 export function Login({ mode }: { mode: 'light' | 'dark' }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [err, setErr] = useState(new URLSearchParams(location.search).get('error') || '');
   const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState<'email' | 'signin'>('email');
+  const [discover, setDiscover] = useState<Discover | null>(null);
   const [sso, setSso] = useState<{ workspace: string; name: string; url: string }[]>([]);
   const [branding, setBranding] = useState<Branding | undefined>();
   const wsSlug = new URLSearchParams(location.search).get('workspace') || '';
@@ -28,6 +32,20 @@ export function Login({ mode }: { mode: 'light' | 'dark' }) {
       })
       .catch(() => applyDocumentBranding(undefined, '', mode === 'dark'));
   }, [wsSlug, sso, mode]);
+  const continueEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setErr('');
+    try {
+      const d: Discover = await post('/auth/discover', { email });
+      setDiscover(d);
+      setStep('signin');
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
@@ -41,33 +59,66 @@ export function Login({ mode }: { mode: 'light' | 'dark' }) {
       setBusy(false);
     }
   };
+  const showPassword = !discover || discover.method !== 'sso' || discover.require_password !== false;
+  const ssoHref = discover?.method === 'sso' ? discover.redirect : sso[0]?.url;
   return (
     <div className="mk login" data-theme={mode} style={{ display: 'grid', gridTemplateColumns: '1fr' }}>
-      <form className="login-card" onSubmit={submit}>
-        <div className="brand">
-          {branding?.logo_url ? <img src={branding.logo_url} alt="" width={22} height={22} style={{ borderRadius: 5, objectFit: 'cover' }} /> : <Logo size={22} />}
-          {displayBrandName(branding)}
-        </div>
-        <h1>Sign in</h1>
-        {err && <div className="err">{err}</div>}
-        <div className="fld">
-          <label htmlFor="email">Email</label>
-          <input id="email" className="inp" type="email" autoComplete="username" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} required />
-        </div>
-        <div className="fld">
-          <label htmlFor="password">Password</label>
-          <input id="password" className="inp" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-        </div>
-        <button className="btn p" type="submit" disabled={busy} style={{ marginTop: 6 }}>
-          {busy ? 'Signing in…' : 'Sign in'}
-        </button>
-        {sso.length > 0 && <div className="or">or</div>}
-        {sso.map((s) => (
-          <a key={s.url} className="btn" href={s.url} style={{ marginBottom: 8 }}>
-            Continue with SSO{s.workspace ? ` · ${s.name}` : ''}
-          </a>
-        ))}
-      </form>
+      {step === 'email' ? (
+        <form className="login-card" onSubmit={continueEmail}>
+          <div className="brand">
+            {branding?.logo_url ? <img src={branding.logo_url} alt="" width={22} height={22} style={{ borderRadius: 5, objectFit: 'cover' }} /> : <Logo size={22} />}
+            {displayBrandName(branding)}
+          </div>
+          <h1>Sign in</h1>
+          {err && <div className="err">{err}</div>}
+          <div className="fld">
+            <label htmlFor="email">Email</label>
+            <input id="email" className="inp" type="email" autoComplete="username" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} required />
+          </div>
+          <button className="btn p" type="submit" disabled={busy} style={{ marginTop: 6 }}>
+            {busy ? 'Continuing…' : 'Continue'}
+          </button>
+          {sso.length > 0 && (
+            <a className="btn" href={sso[0].url} style={{ marginTop: 10 }}>
+              Sign in with SSO
+            </a>
+          )}
+        </form>
+      ) : (
+        <form className="login-card" onSubmit={submit}>
+          <div className="brand">
+            {branding?.logo_url ? <img src={branding.logo_url} alt="" width={22} height={22} style={{ borderRadius: 5, objectFit: 'cover' }} /> : <Logo size={22} />}
+            {displayBrandName(branding)}
+          </div>
+          <h1>Sign in</h1>
+          <p className="ds" style={{ marginBottom: 12 }}>{email}</p>
+          {err && <div className="err">{err}</div>}
+          {discover?.method === 'sso' && (
+            <a className="btn p" href={discover.redirect} style={{ marginBottom: 10 }}>
+              Continue with SSO
+            </a>
+          )}
+          {showPassword && (
+            <>
+              <div className="fld">
+                <label htmlFor="password">Password</label>
+                <input id="password" className="inp" type="password" autoComplete="current-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} required />
+              </div>
+              <button className="btn p" type="submit" disabled={busy} style={{ marginTop: 6 }}>
+                {busy ? 'Signing in…' : 'Sign in with password'}
+              </button>
+            </>
+          )}
+          {ssoHref && showPassword && (
+            <a className="btn" href={ssoHref} style={{ marginTop: 10, fontSize: 13 }}>
+              Sign in with SSO
+            </a>
+          )}
+          <button type="button" className="btn" style={{ marginTop: 10, fontSize: 13 }} onClick={() => { setStep('email'); setDiscover(null); setPassword(''); }}>
+            Use a different email
+          </button>
+        </form>
+      )}
     </div>
   );
 }

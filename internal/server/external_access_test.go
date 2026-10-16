@@ -23,8 +23,8 @@ tables:
     columns:
       email: { type: text, required: true, max_length: 200 }
     rls:
-      select: "true"
-      insert: "true"
+      select: "current_user_kind() = 'internal'"
+      insert: "current_user_kind() = 'anonymous'"
 queries:
   - id: ping
     sql: select 1 as ok
@@ -197,6 +197,46 @@ func TestExternalBlockedFromMCP(t *testing.T) {
 	resp := ext.req("POST", "/mcp", strings.NewReader("{}"), "application/json")
 	if resp.StatusCode != 403 {
 		t.Fatalf("external MCP: want 403, got %d", resp.StatusCode)
+	}
+}
+
+func TestAnonymousInsertWithoutSelectRLS(t *testing.T) {
+	e := setup(t)
+	publishWaitlist(t, e, waitlistYAML)
+	app, _ := e.svc.FindApp(ctx, "waitlist")
+	_, err := e.svc.SetAppAudience(ctx, e.wsA.ID, app.ID, e.users["admin"].ID, mustManifest(t, waitlistYAML), core.SetAppAudienceInput{
+		Mode: core.AudiencePublic, PublicEnabled: true,
+	})
+	must(t, err)
+	pub := "/api/v1/public/workspaces/ws-a/apps/waitlist"
+	var out map[string]any
+	if st := e.anon().do("POST", pub+"/actions/join", map[string]any{"args": map[string]any{"email": "anon@example.com"}}, &out); st != 200 {
+		t.Fatalf("anonymous join: want 200, got %d", st)
+	}
+	rows, _ := out["rows"].([]any)
+	if len(rows) != 1 {
+		t.Fatalf("rows: %v", out)
+	}
+	row, _ := rows[0].(map[string]any)
+	if row["ok"] != true {
+		t.Fatalf("want ok:true, got %v", row)
+	}
+}
+
+func TestSetAppAudienceJSONSnakeCase(t *testing.T) {
+	e := setup(t)
+	publishWaitlist(t, e, waitlistYAML)
+	app, _ := e.svc.FindApp(ctx, "waitlist")
+	admin := e.login("admin")
+	body := `{"mode":"public","public_enabled":true,"members":[]}`
+	st := admin.req("PUT", "/api/v1/workspaces/ws-a/apps/"+app.ID+"/audience", strings.NewReader(body), "application/json").StatusCode
+	if st != 200 {
+		t.Fatalf("audience put: want 200, got %d", st)
+	}
+	aud, err := e.svc.GetAppAudience(ctx, app.ID)
+	must(t, err)
+	if aud.Mode != core.AudiencePublic || !aud.PublicEnabled {
+		t.Fatalf("audience: %+v", aud)
 	}
 }
 
