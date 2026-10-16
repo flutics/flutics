@@ -178,7 +178,22 @@ func (s *Service) ListQuotas(ctx context.Context, scope, scopeID string) ([]map[
 
 // UsageSummary returns usage vs limit for admin dashboards.
 func (s *Service) UsageSummary(ctx context.Context, scope, scopeID string, metric string, sc QuotaScope) (map[string]any, error) {
-	used, err := s.QuotaUsage(ctx, scope, scopeID, metric)
+	var used int64
+	var err error
+	switch metric {
+	case QuotaStorageBytes, QuotaUploadCount:
+		used, err = s.quotaUsageTotal(ctx, scope, scopeID, metric)
+	case QuotaAppsPerWorkspace:
+		if scope == "workspace" && scopeID != "" {
+			err = s.DB.QueryRow(ctx, `select count(*) from meadow.apps where workspace_id = $1 and kind = 'app'`, scopeID).Scan(&used)
+		}
+	case QuotaUsersPerWorkspace:
+		if scope == "workspace" && scopeID != "" {
+			err = s.DB.QueryRow(ctx, `select count(*) from meadow.workspace_members where workspace_id = $1`, scopeID).Scan(&used)
+		}
+	default:
+		used, err = s.QuotaUsage(ctx, scope, scopeID, metric)
+	}
 	if err != nil {
 		return nil, err
 	}
