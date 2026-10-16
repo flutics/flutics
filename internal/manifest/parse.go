@@ -30,6 +30,7 @@ type rawManifest struct {
 	Exports     []rawExport `yaml:"exports"`
 	Imports     []string    `yaml:"imports"`
 	Access      Access      `yaml:"access"`
+	Permissions []string    `yaml:"permissions"`
 }
 
 type rawExport struct {
@@ -174,7 +175,7 @@ func Parse(src []byte) (*Manifest, error) {
 	m := &Manifest{
 		Manifest: raw.Manifest, Kind: raw.Kind, Name: raw.Name, Slug: raw.Slug, Description: strings.TrimSpace(raw.Description),
 		Workspace: raw.Workspace, Category: raw.Category, Color: raw.Color, Version: raw.Version, Toolchain: raw.Toolchain,
-		Owners: raw.Owners, Connections: []*Connection{}, Imports: raw.Imports, Access: raw.Access,
+		Owners: raw.Owners, Connections: []*Connection{}, Imports: raw.Imports, Access: raw.Access, Permissions: raw.Permissions,
 		Sequences: raw.Sequences, Tables: []*Table{}, Queries: []*Query{}, Actions: []*Action{},
 	}
 	if m.Kind == "" {

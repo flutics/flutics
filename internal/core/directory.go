@@ -75,6 +75,7 @@ type Identity struct {
 	Name   string
 	Kind   string // internal | external | anonymous
 	Groups []string // lowercase group names and slugs in the workspace
+	LinkToken string // raw capability link from the public shell URL (anonymous only)
 }
 
 const userCols = `id, org_id, email, name, kind, status, source, external_id, created_at, last_active_at, password_hash`

@@ -13,10 +13,10 @@ import (
 var numericRe = regexp.MustCompile(`^numeric\((\d{1,2}),\s*(\d{1,2})\)$`)
 
 // ColumnTypes lists the manifest column types.
-var ColumnTypes = []string{"text", "int", "bigint", "number", "numeric(p,s)", "boolean", "date", "timestamp", "uuid", "json", "enum", "user", "ref"}
+var ColumnTypes = []string{"text", "int", "bigint", "number", "numeric(p,s)", "boolean", "date", "timestamp", "uuid", "json", "enum", "user", "ref", "file"}
 
 // ArgTypes lists the argument types for queries and actions.
-var ArgTypes = []string{"text", "int", "bigint", "number", "boolean", "date", "timestamp", "uuid", "json", "enum", "user"}
+var ArgTypes = []string{"text", "int", "bigint", "number", "boolean", "date", "timestamp", "uuid", "json", "enum", "user", "file"}
 
 // PGType maps a manifest type to a Postgres type.
 func PGType(t string) (string, bool) {
@@ -35,7 +35,7 @@ func PGType(t string) (string, bool) {
 		return "date", true
 	case "timestamp":
 		return "timestamptz", true
-	case "uuid", "user", "ref":
+	case "uuid", "user", "ref", "file":
 		return "uuid", true
 	case "json":
 		return "jsonb", true
