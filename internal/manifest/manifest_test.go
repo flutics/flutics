@@ -316,6 +316,32 @@ func TestPlanRoadmapV110StepList(t *testing.T) {
 	t.Log("destructive:", p.Destructive)
 }
 
+func TestPlanRoadmapRepublishAfterRenameIgnoresRenameFrom(t *testing.T) {
+	n := Names{Schema: "app_roadmap", ExportSchema: "exports_app_roadmap", Role: "app_roadmap_rt", WorkspaceID: "00000000-0000-0000-0000-000000000001"}
+	nextBytes, err := os.ReadFile("../../examples/roadmap/meadow.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := Parse(nextBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old.Version = "2.2.1"
+	next, err := Parse(nextBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := BuildPlan(old, next, n)
+	for _, s := range p.Steps {
+		if s.Op == "create_table" || s.Op == "rename_table" {
+			t.Fatalf("republish after rename must not create or rename tables, got %s %s in %v", s.Op, s.Target, p.Summary())
+		}
+		if s.Op == "migrate_data" && (s.Target == "issues" || s.Target == "issue_activity") {
+			t.Fatalf("republish must skip post_migrate on renamed tables, got migrate_data %s", s.Target)
+		}
+	}
+}
+
 func TestPlanRenameTable(t *testing.T) {
 	n := Names{Schema: "app_x", ExportSchema: "exports_app_x", Role: "app_x_rt", WorkspaceID: "00000000-0000-0000-0000-000000000000"}
 	old := mustParse(t, base)

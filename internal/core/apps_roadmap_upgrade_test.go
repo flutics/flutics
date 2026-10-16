@@ -82,12 +82,29 @@ func TestPublishRoadmapV110ToV221RealPostgres(t *testing.T) {
 	}, id, nil)
 	must(t, err)
 
-	v221, err := os.ReadFile("../../examples/roadmap/meadow.yaml")
+	roadmapYAML, err := os.ReadFile("../../examples/roadmap/meadow.yaml")
 	must(t, err)
-	v221 = []byte(strings.Replace(string(v221), "slug: roadmap", "slug: "+slug, 1))
+	roadmapYAML = []byte(strings.Replace(string(roadmapYAML), "slug: roadmap", "slug: "+slug, 1))
+	v221 := []byte(strings.Replace(string(roadmapYAML), "version: 2.2.2", "version: 2.2.1", 1))
 	_, err = f.s.Publish(ctx, PublishInput{
 		WorkspaceID: f.wsA.ID, ManifestYAML: v221, Bundle: []byte("export default function App(){return null}"),
 		ActorID: f.owner.ID, Perms: f.perms(t, f.owner, f.wsA), Trigger: "test", Force: true,
+	})
+	must(t, err)
+
+	dry, err := f.s.Publish(ctx, PublishInput{
+		WorkspaceID: f.wsA.ID, ManifestYAML: roadmapYAML, Bundle: []byte("export default function App(){return null}"),
+		ActorID: f.owner.ID, Perms: f.perms(t, f.owner, f.wsA), Trigger: "test", DryRun: true,
+	})
+	must(t, err)
+	for _, s := range dry.Plan.Steps {
+		if s.Op == "create_table" || s.Op == "rename_table" {
+			t.Fatalf("2.2.2 republish plan must not create or rename tables, got %s %s", s.Op, s.Target)
+		}
+	}
+	_, err = f.s.Publish(ctx, PublishInput{
+		WorkspaceID: f.wsA.ID, ManifestYAML: roadmapYAML, Bundle: []byte("export default function App(){return null}"),
+		ActorID: f.owner.ID, Perms: f.perms(t, f.owner, f.wsA), Trigger: "test",
 	})
 	must(t, err)
 
