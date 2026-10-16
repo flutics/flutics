@@ -65,6 +65,17 @@ access:                         # optional; required before admin enables extern
 imports:
   - sales-crm.companies         # public table: no approval needed
 
+uploads:                        # required for runtime file uploads (off by default)
+  enabled: true
+  retention: 24h
+  slots:
+    attachment_id:
+      mime_types: [application/pdf]
+      extensions: [pdf]
+      max_bytes: 8388608
+      max_files_per_actor: 20
+      allow_internal: true
+
 tables:
   reviews:
     columns:                    # id, created_at, created_by, updated_at are automatic

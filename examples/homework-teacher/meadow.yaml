@@ -8,10 +8,15 @@ color: "#6366f1"
 toolchain: "2026.10"
 owners: [group:sales-ops]
 
+uploads:
+  enabled: true
+  retention: 24h
+
 tables:
   assignments:
     columns:
       title:           { type: text, required: true, max_length: 200 }
+      teacher_name:    { type: text, max_length: 120 }
       instructions_md: { type: text, max_length: 20000 }
       due_at:          { type: timestamp, required: true }
       grades_released: { type: boolean, default: false }
@@ -297,8 +302,12 @@ actions:
       audio_file_id:
         type: file
         optional: true
-        mime_types: [audio/webm, audio/ogg, audio/mp4]
-        max_bytes: 5242880
+        mime_types: [audio/webm, audio/ogg, audio/mp4, audio/mpeg]
+        extensions: [webm, ogg, mp4, mpe, mpeg, mp3, m4a]
+        max_bytes: 8388608
+        max_files_per_actor: 64
+        allow_anonymous: true
+        require_link_token: true
     rate_limit: 120/min
 
   - id: student_submit
@@ -313,7 +322,7 @@ actions:
     rate_limit: 30/min
 
 exports:
-  - name: student_assignment_v1
+  - name: student_assignment_v2
     visibility: protected
     share_with: [app:homework]
     sql: |

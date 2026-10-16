@@ -132,6 +132,7 @@ func (s *Server) buildRoutes() []Route {
 		{"GET", "/api/v1/admin/telemetry", Session, InstanceAdmin, s.getTelemetry},
 		{"PUT", "/api/v1/admin/telemetry", Session, InstanceAdmin, s.putTelemetry},
 		{"GET", "/api/v1/admin/cluster", Session, InstanceAdmin, s.getCluster},
+		{"GET", "/api/v1/admin/uploads/usage", Session, InstanceAdmin, s.getUploadUsage},
 	}
 }
 
