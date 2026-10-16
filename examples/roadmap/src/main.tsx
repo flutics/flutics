@@ -12,8 +12,8 @@ import {
   InputNumber,
   Menu,
   Modal,
-  Progress,
   Segmented,
+  Collapse,
   Space,
   Tag,
   Tooltip,
@@ -234,6 +234,98 @@ const byCol = (issues: Issue[]) => {
   for (const k of Object.keys(m) as ColStatus[]) m[k].sort((a, b) => pos(a) - pos(b));
   return m;
 };
+
+type SprintBucket = 'done' | 'in_progress' | 'todo';
+type SprintProgress = {
+  counts: Record<SprintBucket, number>;
+  points: Record<SprintBucket, number>;
+  total: number;
+  totalPts: number;
+};
+
+const sprintBucket = (status: Status): SprintBucket => {
+  if (status === 'done') return 'done';
+  if (status === 'in_progress' || status === 'in_review') return 'in_progress';
+  return 'todo';
+};
+
+const sprintProgress = (issues: Issue[]): SprintProgress => {
+  const counts: Record<SprintBucket, number> = { done: 0, in_progress: 0, todo: 0 };
+  const points: Record<SprintBucket, number> = { done: 0, in_progress: 0, todo: 0 };
+  for (const i of issues) {
+    if (['canceled', 'duplicate'].includes(i.status)) continue;
+    const b = sprintBucket(i.status);
+    counts[b] += 1;
+    points[b] += Number(i.estimate) || 0;
+  }
+  const total = counts.done + counts.in_progress + counts.todo;
+  const totalPts = points.done + points.in_progress + points.todo;
+  return { counts, points, total, totalPts };
+};
+
+const daysLeft = (end: string | null) => {
+  if (!end) return null;
+  const d = dayjs(end).endOf('day').diff(dayjs().startOf('day'), 'day');
+  return d < 0 ? 0 : d;
+};
+
+const sprintDateRange = (s: Sprint) => {
+  const a = s.start_date ? dayjs(s.start_date).format('MMM D') : '—';
+  const b = s.end_date ? dayjs(s.end_date).format('MMM D, YYYY') : '—';
+  return `${a} – ${b}`;
+};
+
+const parseAppHash = () => {
+  const raw = window.location.hash.replace(/^#/, '');
+  if (!raw) return { view: null as View | null, issue: null as string | null };
+  const p = new URLSearchParams(raw);
+  const v = p.get('view') as View | null;
+  return { view: v && NAV.some((n) => n.key === v) ? v : null, issue: p.get('issue') };
+};
+
+const writeAppHash = (view: View, issueKey: string | null) => {
+  const p = new URLSearchParams();
+  p.set('view', view);
+  if (issueKey) p.set('issue', issueKey);
+  const next = `#${p.toString()}`;
+  if (window.location.hash !== next) {
+    const path = window.location.pathname + window.location.search;
+    window.history.replaceState(null, '', `${path}${next}`);
+  }
+};
+
+function SprintProgressBar({ stats, dark, accent }: { stats: SprintProgress; dark: boolean; accent: string }) {
+  const pct = (n: number) => (stats.total ? (n / stats.total) * 100 : 0);
+  const segments: { key: SprintBucket; label: string; color: string }[] = [
+    { key: 'done', label: 'Done', color: accent },
+    { key: 'in_progress', label: 'In progress', color: '#3b82f6' },
+    { key: 'todo', label: 'Todo', color: dark ? '#4b5563' : '#d1d5db' },
+  ];
+  return (
+    <div>
+      <div style={{ display: 'flex', height: 10, borderRadius: 6, overflow: 'hidden', background: dark ? '#1f2937' : '#e5e7eb' }}>
+        {segments.map((s) =>
+          stats.counts[s.key] > 0 ? (
+            <div
+              key={s.key}
+              style={{ width: `${pct(stats.counts[s.key])}%`, background: s.color, minWidth: stats.counts[s.key] ? 3 : 0 }}
+              title={`${s.label}: ${stats.counts[s.key]} issues, ${stats.points[s.key]} pt`}
+            />
+          ) : null,
+        )}
+      </div>
+      <Flex gap={14} wrap style={{ marginTop: 8, fontSize: 12, color: '#888' }}>
+        {segments.map((s) => (
+          <span key={s.key}>
+            <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: s.color, marginRight: 6, verticalAlign: 'middle' }} />
+            {s.label} {stats.counts[s.key]} ({stats.points[s.key]} pt)
+          </span>
+        ))}
+        <span>Total {stats.total} issues ({stats.totalPts} pt)</span>
+      </Flex>
+    </div>
+  );
+}
 
 type PickOption = { value: string; label: string; disabled?: boolean };
 
@@ -715,6 +807,96 @@ function TimelineBlock({
   );
 }
 
+type SprintPlanSection = {
+  key: string;
+  title: string;
+  sprint: Sprint | null;
+  meta?: ReactNode;
+  actions?: ReactNode;
+  stats: SprintProgress;
+};
+
+function SprintPlanningSections({
+  sections,
+  issuesFor,
+  backlogDrop,
+  setBacklogDrop,
+  onPlanDrop,
+  findIssue,
+  renderRow,
+  dark,
+  line,
+  accent,
+  colBg,
+  defaultActiveKeys,
+}: {
+  sections: SprintPlanSection[];
+  issuesFor: (sprintId: string | null) => Issue[];
+  backlogDrop: string | null;
+  setBacklogDrop: (k: string | null) => void;
+  onPlanDrop: (issue: Issue, sprintId: string | null, at: number, group: Issue[]) => void;
+  findIssue: (id: string) => Issue | undefined;
+  renderRow: (issue: Issue) => ReactNode;
+  dark: boolean;
+  line: string;
+  accent: string;
+  colBg: string;
+  defaultActiveKeys: string[];
+}) {
+  const items = sections.map((sec) => {
+    const items = issuesFor(sec.sprint?.id ?? null).sort((a, b) => pos(a) - pos(b));
+    const key = sec.key;
+    return {
+      key,
+      label: (
+        <Flex justify="space-between" align="flex-start" wrap gap={8} style={{ width: '100%', paddingRight: 8 }}>
+          <div style={{ flex: 1, minWidth: 200 }}>
+            <Typography.Text strong>{sec.title}</Typography.Text>
+            {sec.meta ? <div style={{ fontSize: 12, color: '#888', marginTop: 2 }}>{sec.meta}</div> : null}
+            <div style={{ marginTop: 8, maxWidth: 560 }}>
+              <SprintProgressBar stats={sec.stats} dark={dark} accent={accent} />
+            </div>
+          </div>
+          {sec.actions}
+        </Flex>
+      ),
+      children: (
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setBacklogDrop(key);
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            const issue = findIssue(e.dataTransfer.getData('text/plain'));
+            setBacklogDrop(null);
+            if (issue) onPlanDrop(issue, sec.sprint?.id ?? null, items.length, items);
+          }}
+          style={{
+            border: `1px dashed ${backlogDrop === key ? accent : 'transparent'}`,
+            borderRadius: 8,
+            padding: backlogDrop === key ? 8 : 0,
+            minHeight: items.length ? undefined : 48,
+          }}
+        >
+          {items.length ? items.map((issue) => <div key={issue.id} style={{ marginBottom: 6 }}>{renderRow(issue)}</div>) : (
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>Drop issues here or use Sprint on each row.</Typography.Text>
+          )}
+        </div>
+      ),
+    };
+  });
+  return (
+    <Collapse
+      bordered={false}
+      defaultActiveKey={defaultActiveKeys}
+      items={items}
+      style={{ background: 'transparent' }}
+      className={dark ? 'roadmap-sprint-collapse-dark' : 'roadmap-sprint-collapse'}
+    />
+  );
+}
+
 function CommentBody({ id, body, own, onEdit, onDelete }: { id: string; body: string; own: boolean; onEdit: (id: string, body: string) => Promise<void>; onDelete: (id: string) => Promise<void> }) {
   const [editing, setEditing] = useState(false);
   const [val, setVal] = useState(body);
@@ -751,6 +933,7 @@ export default function Roadmap() {
   const route = useAppRoute();
   const dark = useTheme() === 'dark';
   const searchRef = useRef<any>(null);
+  const hashSynced = useRef(false);
   const [view, setView] = useState<View>('board');
   const [boardId, setBoardId] = useState<string | null>(null);
   const [area, setArea] = useState('all');
@@ -781,6 +964,15 @@ export default function Roadmap() {
   useEffect(() => {
     if (!boardId && boards.length) setBoardId(boards[0].id);
   }, [boards, boardId]);
+
+  useEffect(() => {
+    const { view: v } = parseAppHash();
+    if (v) setView(v);
+  }, []);
+
+  useEffect(() => {
+    writeAppHash(view, editing && editing !== 'new' ? editing.issue_key : null);
+  }, [view, editing]);
 
   const issueArgs = useMemo(
     () => ({
@@ -819,7 +1011,6 @@ export default function Roadmap() {
   const activityQ = useQuery('issue_activity', { issue_id: current?.id ?? null }, { enabled: !!current });
   const childrenQ = useQuery('issue_children', { issue_id: current?.id ?? null }, { enabled: !!current });
   const activeSprint = activeQ.rows[0] as Sprint | undefined;
-  const burndownQ = useQuery('sprint_burndown', { sprint_id: activeSprint?.id ?? null }, { enabled: !!activeSprint?.id && view === 'board' });
   const plansUrl = (settings.rows as { name: string; value: string | null }[]).find((s) => s.name === 'plans_url')?.value || '';
   const peopleOpts = (people.rows as { id: string; name: string }[]).map((p) => ({ value: p.id, label: p.name }));
 
@@ -828,6 +1019,19 @@ export default function Roadmap() {
     if (labelFilter !== 'all') rows = rows.filter((i) => (i.labels as string[]).includes(labelFilter));
     return rows;
   }, [list.rows, labelFilter]);
+
+  useEffect(() => {
+    if (hashSynced.current || !allIssues.length) return;
+    const { issue: key } = parseAppHash();
+    if (key) {
+      const found = allIssues.find((i) => i.issue_key.toLowerCase() === key.toLowerCase());
+      if (found) {
+        setEditing(found);
+        setLocalIssue(found);
+      }
+    }
+    hashSynced.current = true;
+  }, [allIssues]);
 
   const labelOptions = useMemo(() => {
     const s = new Set<string>();
@@ -841,9 +1045,85 @@ export default function Roadmap() {
   }, [allIssues, activeSprint]);
 
   const backlogIssues = useMemo(() => allIssues.filter((i) => i.status === 'backlog'), [allIssues]);
+  const planningIssues = useMemo(() => allIssues.filter((i) => !['canceled', 'duplicate'].includes(i.status)), [allIssues]);
+  const issuesInSprint = useCallback(
+    (sprintId: string | null) => planningIssues.filter((i) => (sprintId ? i.sprint_id === sprintId : !i.sprint_id)),
+    [planningIssues],
+  );
   const listIssues = useMemo(() => (view === 'mine' ? allIssues.filter((i) => i.owner_id === user?.id) : allIssues), [allIssues, view, user?.id]);
   const columns = useMemo(() => byCol(boardIssues), [boardIssues]);
   const sprints = sprintsQ.rows as Sprint[];
+
+  const sprintMoveOpts = useMemo(
+    () =>
+      sprints
+        .filter((s) => s.state !== 'completed')
+        .map((s) => ({ value: s.id, label: s.state === 'active' ? `${s.name} (active)` : s.name })),
+    [sprints],
+  );
+
+  const buildPlanSections = useCallback(
+    (includeCompleted: boolean): SprintPlanSection[] => {
+      const active = sprints.filter((s) => s.state === 'active');
+      const planned = sprints
+        .filter((s) => s.state === 'planned')
+        .sort((a, b) => (a.start_date || a.end_date || '').localeCompare(b.start_date || b.end_date || '') || a.name.localeCompare(b.name));
+      const completed = includeCompleted
+        ? sprints.filter((s) => s.state === 'completed').sort((a, b) => (b.end_date || '').localeCompare(a.end_date || ''))
+        : [];
+      const mk = (s: Sprint | null, title: string, key: string, actions?: ReactNode): SprintPlanSection => {
+        const sid = s?.id ?? null;
+        const left = s?.state === 'active' && s.end_date ? daysLeft(s.end_date) : null;
+        return {
+          key,
+          title,
+          sprint: s,
+          meta: s ? (
+            <span>
+              {sprintDateRange(s)}
+              {left != null ? ` · ${left} day${left === 1 ? '' : 's'} left` : ''}
+              {s.goal ? ` · ${s.goal}` : ''}
+            </span>
+          ) : (
+            'Issues not assigned to a sprint'
+          ),
+          actions,
+          stats: sprintProgress(issuesInSprint(sid)),
+        };
+      };
+      const out: SprintPlanSection[] = [];
+      for (const s of active) {
+        out.push(
+          mk(
+            s,
+            s.name,
+            s.id,
+            <Button size="small" loading={completeSprint.loading} onClick={() => completeSprint.run({ board_id: boardId!, sprint_id: s.id }).then(refetchAll)}>
+              Complete
+            </Button>,
+          ),
+        );
+      }
+      for (const s of planned) {
+        out.push(
+          mk(
+            s,
+            s.name,
+            s.id,
+            <Button size="small" loading={startSprint.loading} onClick={() => startSprint.run({ board_id: boardId!, sprint_id: s.id }).then(refetchAll)}>
+              Start
+            </Button>,
+          ),
+        );
+      }
+      out.push(mk(null, 'Backlog', 'backlog'));
+      for (const s of completed) {
+        out.push(mk(s, s.name, `completed-${s.id}`));
+      }
+      return out;
+    },
+    [sprints, issuesInSprint, boardId, completeSprint.loading, startSprint.loading],
+  );
 
   const swimLanes = useMemo(() => {
     if (swim === 'off') return [{ key: '_', label: '', issues: boardIssues }];
@@ -1069,9 +1349,55 @@ export default function Roadmap() {
     setLocalIssue(allIssues.find((i) => i.id === current.id) ?? current);
   }, [current?.id, allIssues, current]);
 
-  const totalPts = boardIssues.reduce((s, i) => s + (Number(i.estimate) || 0), 0);
-  const donePts = boardIssues.filter((i) => i.status === 'done').reduce((s, i) => s + (Number(i.estimate) || 0), 0);
+  const boardSprintStats = useMemo(() => sprintProgress(boardIssues), [boardIssues]);
+  const backlogPlanSections = useMemo(() => buildPlanSections(false), [buildPlanSections]);
+  const sprintsPlanSections = useMemo(() => buildPlanSections(true), [buildPlanSections]);
+  const planOpenKeys = useMemo(
+    () => backlogPlanSections.filter((s) => s.key === 'backlog' || s.sprint?.state !== 'completed').map((s) => s.key),
+    [backlogPlanSections],
+  );
   const href = current ? planHref(plansUrl, current.plan, current.plan_section) : null;
+
+  const renderPlanningRow = (issue: Issue) => (
+    <Flex gap={8} align="center" wrap="wrap">
+      <div style={{ flex: 1, minWidth: 180 }}>{renderCard(issue, true)}</div>
+      <PickMenu
+        compact
+        width={132}
+        dark={dark}
+        line={line}
+        allowClear
+        clearLabel="Backlog"
+        value={issue.sprint_id}
+        options={sprintMoveOpts}
+        placeholder="Sprint"
+        onChange={(v) => {
+          const group = issuesInSprint(v);
+          planToSprint(issue, v, group.length, group);
+        }}
+      />
+      <PickMenu compact width={96} dark={dark} line={line} value={issue.priority} options={PRIORITIES.map((p) => ({ value: p, label: p }))} onChange={(v) => v && updateIssue.run({ id: issue.id, priority: v }).then(refetchAll)} />
+      <InputNumber size="small" min={0} max={100} value={issue.estimate == null ? undefined : Number(issue.estimate)} onChange={(v) => updateIssue.run({ id: issue.id, estimate: v ?? null }).then(refetchAll)} />
+      <PickMenu compact width={120} dark={dark} line={line} allowClear value={issue.owner_id} options={peopleOpts} onChange={(v) => updateIssue.run({ id: issue.id, owner_id: v }).then(refetchAll)} />
+    </Flex>
+  );
+
+  const planningPanel = (sections: SprintPlanSection[], defaultActiveKeys: string[]) => (
+    <SprintPlanningSections
+      sections={sections}
+      issuesFor={issuesInSprint}
+      backlogDrop={backlogDrop}
+      setBacklogDrop={setBacklogDrop}
+      onPlanDrop={planToSprint}
+      findIssue={(id) => planningIssues.find((i) => i.id === id)}
+      renderRow={renderPlanningRow}
+      dark={dark}
+      line={line}
+      accent={accent}
+      colBg={colBg}
+      defaultActiveKeys={defaultActiveKeys}
+    />
+  );
 
   return (
     <div style={{ display: 'flex', height: 'calc(100vh - 32px)', background: dark ? '#0d0f12' : '#fff' }}>
@@ -1127,24 +1453,20 @@ export default function Roadmap() {
         {view === 'board' && (
           <div style={{ flex: 1, minHeight: 0, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 10 }}>
             {activeSprint ? (
-              <div style={{ border: `1px solid ${line}`, borderRadius: 10, padding: 12, background: colBg }}>
-                <Flex justify="space-between" wrap gap={8}>
-                  <div>
-                    <Typography.Text strong>{activeSprint.name}</Typography.Text>
-                    {activeSprint.goal ? <div style={{ color: '#888', fontSize: 12 }}>{activeSprint.goal}</div> : null}
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                      {activeSprint.start_date ? dayjs(activeSprint.start_date).format('MMM D') : '—'} – {activeSprint.end_date ? dayjs(activeSprint.end_date).format('MMM D') : '—'} · {donePts}/{totalPts} pts
+              <div style={{ border: `1px solid ${line}`, borderRadius: 10, padding: 14, background: colBg }}>
+                <Flex justify="space-between" align="flex-start" wrap gap={8}>
+                  <div style={{ flex: 1, minWidth: 240 }}>
+                    <Typography.Text strong style={{ fontSize: 15 }}>{activeSprint.name}</Typography.Text>
+                    {activeSprint.goal ? <div style={{ color: '#888', fontSize: 12, marginTop: 4 }}>{activeSprint.goal}</div> : null}
+                    <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 6 }}>
+                      {sprintDateRange(activeSprint)}
+                      {activeSprint.end_date ? ` · ${daysLeft(activeSprint.end_date)} day${daysLeft(activeSprint.end_date) === 1 ? '' : 's'} left` : ''}
                     </Typography.Text>
+                    <div style={{ marginTop: 12, maxWidth: 640 }}>
+                      <SprintProgressBar stats={boardSprintStats} dark={dark} accent={accent} />
+                    </div>
                   </div>
-                  <Space>
-                    <Progress type="circle" percent={totalPts ? Math.round((donePts / totalPts) * 100) : 0} size={40} strokeColor={accent} />
-                    <Button size="small" loading={completeSprint.loading} onClick={() => completeSprint.run({ board_id: boardId!, sprint_id: activeSprint.id }).then(refetchAll)}>Complete</Button>
-                  </Space>
-                </Flex>
-                <Flex gap={3} style={{ marginTop: 8, height: 28, alignItems: 'flex-end' }}>
-                  {(burndownQ.rows as { day: string; done_that_day: number | string }[]).map((d) => (
-                    <div key={d.day} title={dayjs(d.day).format('MMM D')} style={{ flex: 1, height: 6 + Number(d.done_that_day) * 4, background: accent, opacity: 0.5, borderRadius: 2 }} />
-                  ))}
+                  <Button size="small" loading={completeSprint.loading} onClick={() => completeSprint.run({ board_id: boardId!, sprint_id: activeSprint.id }).then(refetchAll)}>Complete sprint</Button>
                 </Flex>
               </div>
             ) : (
@@ -1199,61 +1521,15 @@ export default function Roadmap() {
         )}
 
         {view === 'backlog' && (
-          <div style={{ flex: 1, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {[...sprints.filter((s) => s.state !== 'completed'), { id: null, name: 'Unscheduled backlog', capacity: null, points: null } as any].map((s) => {
-              const sid = s.id as string | null;
-              const items = backlogIssues.filter((i) => (sid ? i.sprint_id === sid : !i.sprint_id)).sort((a, b) => pos(a) - pos(b));
-              const key = sid ?? 'none';
-              return (
-                <div
-                  key={key}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setBacklogDrop(key);
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    const issue = backlogIssues.find((i) => i.id === e.dataTransfer.getData('text/plain'));
-                    setBacklogDrop(null);
-                    if (issue) planToSprint(issue, sid, items.length, items);
-                  }}
-                  style={{ border: `1px solid ${backlogDrop === key ? accent : line}`, borderRadius: 10, padding: 12, background: colBg }}
-                >
-                  <Flex justify="space-between" style={{ marginBottom: 8 }}>
-                    <Typography.Text strong>{s.name}{s.state === 'active' ? ' (active)' : ''}</Typography.Text>
-                    {s.capacity != null ? <Typography.Text type="secondary" style={{ fontSize: 12 }}>{Number(s.points)} / {Number(s.capacity)} pts</Typography.Text> : null}
-                  </Flex>
-                  {items.map((issue) => (
-                    <Flex key={issue.id} gap={8} align="center" style={{ marginBottom: 6 }}>
-                      <div style={{ flex: 1 }}>{renderCard(issue, true)}</div>
-                      <PickMenu compact width={96} dark={dark} line={line} value={issue.priority} options={PRIORITIES.map((p) => ({ value: p, label: p }))} onChange={(v) => v && updateIssue.run({ id: issue.id, priority: v }).then(refetchAll)} />
-                      <InputNumber size="small" min={0} max={100} value={issue.estimate == null ? undefined : Number(issue.estimate)} onChange={(v) => updateIssue.run({ id: issue.id, estimate: v ?? null }).then(refetchAll)} />
-                      <PickMenu compact width={120} dark={dark} line={line} allowClear value={issue.owner_id} options={peopleOpts} onChange={(v) => updateIssue.run({ id: issue.id, owner_id: v }).then(refetchAll)} />
-                    </Flex>
-                  ))}
-                </div>
-              );
-            })}
+          <div style={{ flex: 1, overflow: 'auto' }}>
+            {planningPanel(backlogPlanSections, planOpenKeys)}
           </div>
         )}
 
         {view === 'sprints' && (
-          <div style={{ flex: 1, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ flex: 1, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 10 }}>
             <Button icon={<PlusOutlined />} onClick={() => setSprintOpen(true)} style={{ alignSelf: 'flex-start' }}>New sprint</Button>
-            {sprints.map((s) => (
-              <div key={s.id} style={{ border: `1px solid ${line}`, borderRadius: 10, padding: 12, background: colBg }}>
-                <Flex justify="space-between">
-                  <div>
-                    <Typography.Text strong>{s.name}</Typography.Text> <Tag bordered={false}>{s.state}</Tag>
-                    <div style={{ fontSize: 12, color: '#888' }}>{Number(s.points)}/{Number(s.capacity)} pts · {s.done_count}/{s.issue_count} done</div>
-                  </div>
-                  <Space>
-                    {s.state === 'planned' ? <Button size="small" onClick={() => startSprint.run({ board_id: boardId!, sprint_id: s.id }).then(refetchAll)}>Start</Button> : null}
-                    {s.state === 'active' ? <Button size="small" onClick={() => completeSprint.run({ board_id: boardId!, sprint_id: s.id }).then(refetchAll)}>Complete</Button> : null}
-                  </Space>
-                </Flex>
-              </div>
-            ))}
+            {planningPanel(sprintsPlanSections, planOpenKeys)}
           </div>
         )}
 
@@ -1340,7 +1616,9 @@ export default function Roadmap() {
         ) : localIssue ? (
           <div style={{ padding: '4px 8px 24px' }}>
             <Flex justify="space-between" align="flex-start" style={{ marginBottom: 20 }}>
-              <Typography.Text type="secondary" style={{ fontFamily: 'monospace', fontSize: 13 }}>{localIssue.issue_key}</Typography.Text>
+              <Typography.Link href={`#view=${view}&issue=${encodeURIComponent(localIssue.issue_key)}`} style={{ fontFamily: 'monospace', fontSize: 13 }}>
+                {localIssue.issue_key}
+              </Typography.Link>
               <Dropdown
                 menu={{
                   items: [

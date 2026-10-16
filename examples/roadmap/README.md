@@ -10,9 +10,11 @@ Linear-style issue tracker for Meadow engineering work. Issues link to HTML plan
 
 Ticket keys are assigned once in `create_issue` (transaction: increment board `next_key`, insert `issue_key` + `key_num`). `update_issue` and RLS do not expose `issue_key`, `key_num`, or `board_id`; keys are never reused after delete.
 
-## UI (2.3.0)
+## UI (2.3.1)
 
 Property fields use a shared **PickMenu** dropdown. Descriptions and comments render **GFM** markdown (sanitized); click to edit raw text. Comments show avatar initials, relative time, and **(edited)** when updated. Drawer tabs: **Comments**, **All**, and **History** (field-level audit from `issue_activity`). Any workspace member can **start** a planned sprint (`start_sprint`); creating sprints still requires platform-admins or IT.
+
+**Sprint planning.** The active sprint board shows a segmented progress bar (done / in progress / todo) with issue counts, points, dates, and days remaining. **Backlog** and **Sprints** group the active sprint, each upcoming sprint, and the unscheduled backlog in collapsible sections with the same stats; drag issues between groups or use the **Sprint** pick menu on each row. Plan deep links use `plans_url` plus `plan.html#section`; in-app deep links use the URL hash, e.g. `#view=sprints&issue=MDW-42` (view + issue key).
 
 Field history is recorded server-side (Postgres trigger on `issues` plus status rows from `move_issue`).
 
