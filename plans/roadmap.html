@@ -92,7 +92,6 @@
         <li>Split the shell bundle (~800 kB)</li>
         <li>Click-through test of grant approval in the UI</li>
         <li>Copy bundles when switching storage backends (today they need republishing)</li>
-        <li>Roadmap app: record moves server-side with one <a href="transactions.html#actions">transaction action</a>; today a move is two calls (<code>move_card</code>, <code>log_move</code>) and the activity insert policy lets a member log a move on a card they cannot change</li>
         <li>Remote MCP ergonomics from the e2e test: <code>Retry-After</code> on 429, optional <code>workspace</code> when the token is bound, <code>describe_app</code>, bulk create, <code>publish_app</code> <code>can_manage</code>, paging and trimmed dry-run output (<a href="agent-access.html#ergonomics">agent access</a>)</li>
         <li>Honour <code>description</code> on action args and query params in MCP tool schemas (silently ignored today; part of phase 1 tools) (<a href="agent-access.html#ergonomics">agent access</a>)</li>
         <li>Consistent RLS refusal errors: inserts already return 403 with the table name; updates and deletes return 404 “no matching row…” — make them the same agent-friendly 403</li>
