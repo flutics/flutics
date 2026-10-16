@@ -283,8 +283,20 @@ and limited (rows, statement timeout, per-user rate limits).
 transaction. In `update` mutations, `:arg` placeholders for optional action
 arguments that were omitted (including JSON `null`) are left out of the `SET`
 clause so the column is unchanged—e.g. `move_issue` without `sprint_id` for
+<<<<<<< HEAD
 backlog issues. Failed assertions return HTTP 422 with a stable
+`detail.code` / `detail.assertion`. API errors use
+`{"error":{"code","message"}}` (for example `403 forbidden` when RLS blocks an
+update but the row exists, `404 not_found` when it does not; constraint
+violations are `409 conflict` or `422 unprocessable_entity`). Optional
+`require:` names a workspace
+=======
+backlog issues. An `update` or `delete` mutation may set `optional: true` so
+zero matching rows are OK (e.g. completing no active sprint before starting the
+next). Table `hooks:` runs idempotent SQL on every publish (functions,
+triggers). Failed assertions return HTTP 422 with a stable
 `detail.code` / `detail.assertion`. Optional `require:` names a workspace
+>>>>>>> b852260 (feat(roadmap): v2.3.0 history tab, GFM, and sprint start fix)
 group (same slugs as `has_group()`). `sequences:` declares gap-free
 numbering masks (`INV-{0000}`). An optional `audit:` block writes a
 custom event type to the transactional outbox in the same commit. Pass
@@ -325,6 +337,12 @@ queries and actions (CORS: content origin only, no credentials).
   Admins cannot grant permissions they do not hold. Shell admin pages (Users,
   Groups, Roles, Data, Events) require the matching update permission; members
   with read access still get minimal `id` and name from directory list APIs.
+- **Workspace branding** (Settings → Branding, `workspaces:update`): brand name,
+  logo URL or uploaded asset, primary color and favicon. Stored in
+  `meadow.workspaces.branding`, audit-logged as `workspace.branding.update`.
+  Public read: `GET /api/v1/public/workspaces/{slug}/branding` (login page and
+  assets). The shell and app iframes apply the primary color to the antd theme
+  (defaults remain Meadow).
 - Rate limits (GCRA, burst = the limit), shared by all instances: 10/min per
   client IP on `POST /api/v1/auth/*` and 30/min on SSO callbacks (both fail
   closed if the store is down), 1200/min per user on the authenticated API,

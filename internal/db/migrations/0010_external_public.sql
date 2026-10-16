@@ -29,6 +29,24 @@ create table meadow.app_audience_members (
   primary key (app_id, subject_type, subject_id)
 );
 
+create or replace function meadow.app_audience_member_fk() returns trigger
+  language plpgsql as $$
+begin
+  if new.subject_type = 'user' then
+    if not exists (select 1 from meadow.users where id = new.subject_id) then
+      raise exception 'audience user % does not exist', new.subject_id;
+    end if;
+  elsif new.subject_type = 'group' then
+    if not exists (select 1 from meadow.groups where id = new.subject_id) then
+      raise exception 'audience group % does not exist', new.subject_id;
+    end if;
+  end if;
+  return new;
+end $$;
+create trigger app_audience_member_fk_trg
+  before insert or update on meadow.app_audience_members
+  for each row execute function meadow.app_audience_member_fk();
+
 create table meadow.external_invites (
   id uuid primary key default gen_random_uuid(),
   workspace_id uuid not null references meadow.workspaces(id) on delete cascade,

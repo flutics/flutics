@@ -10,7 +10,7 @@ import { AppDetailDrawer } from './pages/appdetail';
 // tabs or pages keeps the app's state. The bridge hands the iframe a short-lived
 // app token and keeps theme and telemetry in sync over postMessage.
 export function AppView({ app, active }: { app: any; active: boolean }) {
-  const { ws, me, theme, isFavorite, toggleFavorite, openPalette } = useShell();
+  const { ws, me, theme, brandPrimary, isFavorite, toggleFavorite, openPalette } = useShell();
   const toast = useToast();
   const frame = useRef<HTMLIFrameElement>(null);
   const [status, setStatus] = useState<'loading' | 'connected' | 'error'>('loading');
@@ -49,6 +49,7 @@ export function AppView({ app, active }: { app: any; active: boolean }) {
             const t = await fetchToken();
             send({
               type: 'meadow:init', token: t.token, expires_at: t.expires_at, theme: themeRef.current,
+              primary_color: brandPrimary,
               user: { id: me.user.id, name: me.user.name, email: me.user.email }, workspace: { slug: ws.slug, name: ws.name },
             });
             setStatus('connected');
@@ -82,9 +83,11 @@ export function AppView({ app, active }: { app: any; active: boolean }) {
     return () => window.removeEventListener('message', onMsg);
   }, [contentOrigin, fetchToken, send, me.user, ws.slug, ws.name, toast, openPalette]);
 
+  const primaryRef = useRef(brandPrimary);
+  primaryRef.current = brandPrimary;
   useEffect(() => {
-    send({ type: 'meadow:theme', theme });
-  }, [theme, send]);
+    send({ type: 'meadow:theme', theme, primary_color: primaryRef.current });
+  }, [theme, brandPrimary, send]);
 
   useEffect(() => {
     if (!active) return;

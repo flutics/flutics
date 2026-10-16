@@ -32,16 +32,17 @@ type Ref struct {
 }
 
 type Workspace struct {
-	ID       string   `json:"id"`
-	OrgID    string   `json:"-"`
-	OrgName  string   `json:"org"`
-	Slug     string   `json:"slug"`
-	Name     string   `json:"name"`
-	Members  int      `json:"members"`
-	Groups   int      `json:"groups"`
-	Apps     int      `json:"apps"`
-	Perms    []string `json:"permissions"`
-	External bool     `json:"external,omitempty"`
+	ID       string            `json:"id"`
+	OrgID    string            `json:"-"`
+	OrgName  string            `json:"org"`
+	Slug     string            `json:"slug"`
+	Name     string            `json:"name"`
+	Members  int               `json:"members"`
+	Groups   int               `json:"groups"`
+	Apps     int               `json:"apps"`
+	Perms    []string          `json:"permissions"`
+	Branding WorkspaceBranding `json:"branding"`
+	External bool              `json:"external,omitempty"`
 }
 
 type Group struct {
@@ -237,17 +238,23 @@ func prefixCols(p, cols string) string {
 
 func (s *Service) scanWorkspace(row pgx.Row) (*Workspace, error) {
 	w := &Workspace{}
-	err := row.Scan(&w.ID, &w.OrgID, &w.OrgName, &w.Slug, &w.Name, &w.Members, &w.Groups, &w.Apps)
+	var branding []byte
+	err := row.Scan(&w.ID, &w.OrgID, &w.OrgName, &w.Slug, &w.Name, &w.Members, &w.Groups, &w.Apps, &branding)
 	if noRows(err) {
 		return nil, ErrNotFound
 	}
-	return w, err
+	if err != nil {
+		return nil, err
+	}
+	w.Branding = brandingFromJSON(branding)
+	return w, nil
 }
 
 const wsSelect = `select w.id, w.org_id, o.name, w.slug, w.name,
 	(select count(*) from meadow.workspace_members m where m.workspace_id = w.id)::int,
 	(select count(*) from meadow.groups g where g.workspace_id = w.id)::int,
-	(select count(*) from meadow.apps a where a.workspace_id = w.id and a.current_version_id is not null)::int
+	(select count(*) from meadow.apps a where a.workspace_id = w.id and a.current_version_id is not null)::int,
+	w.branding
 	from meadow.workspaces w join meadow.orgs o on o.id = w.org_id`
 
 // GetWorkspace looks up a workspace by slug or id.

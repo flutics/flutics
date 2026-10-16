@@ -21,6 +21,7 @@ import { Data } from './pages/data';
 import { Settings } from './pages/settings';
 import { Forbidden } from './forbidden';
 import { useShell } from './shell';
+import { type Branding, resolvedPrimary } from './branding';
 import './styles.css';
 
 function Guard({ perm, children }: { perm: string; children: ReactNode }) {
@@ -31,13 +32,15 @@ function Guard({ perm, children }: { perm: string; children: ReactNode }) {
 
 const FONT = 'ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif';
 
-function antdTheme(mode: 'light' | 'dark') {
+function antdTheme(mode: 'light' | 'dark', branding?: Branding) {
   const dark = mode === 'dark';
+  const primary = resolvedPrimary(branding, dark);
   return {
     algorithm: dark ? antTheme.darkAlgorithm : antTheme.defaultAlgorithm,
     token: {
-      colorPrimary: dark ? '#34d399' : '#059669',
-      colorLink: dark ? '#34d399' : '#059669',
+      colorPrimary: primary,
+      colorInfo: primary,
+      colorLink: primary,
       colorBgContainer: dark ? '#14171b' : '#ffffff',
       colorBgElevated: dark ? '#14171b' : '#ffffff',
       colorBorder: dark ? '#23272e' : '#e6e8eb',
@@ -57,6 +60,7 @@ function antdTheme(mode: 'light' | 'dark') {
 function Root() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [mode, setMode] = useState<'light' | 'dark'>(resolveTheme(localStorage.getItem('meadow-theme') || 'light'));
+  const [branding, setBranding] = useState<Branding | undefined>();
   useEffect(() => {
     get('/me')
       .then((m) => {
@@ -67,16 +71,17 @@ function Root() {
       .catch(() => setMe(null));
   }, []);
   const onTheme = useCallback((t: 'light' | 'dark') => setMode(t), []);
+  const onBranding = useCallback((b: Branding | undefined) => setBranding(b), []);
   useEffect(() => {
     document.body.classList.toggle('dark', mode === 'dark');
   }, [mode]);
   if (me === undefined) return null;
   return (
-    <ConfigProvider theme={antdTheme(mode)}>
+    <ConfigProvider theme={antdTheme(mode, branding)}>
       <Routes>
         <Route path="/login" element={me ? <Navigate to="/" replace /> : <Login mode={mode} />} />
         <Route path="/" element={me ? <DefaultWorkspace me={me} /> : <Navigate to="/login" replace />} />
-        <Route path="/w/:ws" element={me ? <Shell me={me} onTheme={onTheme} /> : <Navigate to="/login" replace />}>
+        <Route path="/w/:ws" element={me ? <Shell me={me} onTheme={onTheme} onBranding={onBranding} /> : <Navigate to="/login" replace />}>
           <Route index element={<Navigate to="home" replace />} />
           <Route path="home" element={<Home />} />
           <Route path="catalog" element={<Catalog />} />

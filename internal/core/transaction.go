@@ -257,6 +257,7 @@ func assertionFail(a *manifest.Assertion, extra string) error {
 	}
 	return &Error{
 		Status: 422,
+		Code:   "unprocessable_entity",
 		Msg:    msg,
 		Detail: map[string]any{"code": a.Error.Code, "message": a.Error.Message, "assertion": a.ID},
 	}
@@ -285,7 +286,7 @@ func (s *Service) runMutation(ctx context.Context, tx pgx.Tx, rt *appRuntime, mu
 	case "transition":
 		return s.runTransition(ctx, tx, rt, mu, binds, id)
 	case "insert", "merge", "update", "delete":
-		return s.runTableMutation(ctx, tx, rt, mu, argMap, binds, stepVars)
+		return s.runTableMutation(ctx, tx, rt, mu, argMap, binds, stepVars, id)
 	default:
 		return 0, errf(500, "unknown mutation kind %q", mu.Kind)
 	}
@@ -316,10 +317,13 @@ func formatSequenceMask(mask string, n int64) string {
 	return out
 }
 
-func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntime, mu *manifest.Mutation, argMap map[string]*manifest.Arg, binds, stepVars map[string]string) (int, error) {
+func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntime, mu *manifest.Mutation, argMap map[string]*manifest.Arg, binds, stepVars map[string]string, id *Identity) (int, error) {
 	t := rt.M.Table(mu.Table)
 	if t == nil {
 		return 0, errf(500, "table %s missing", mu.Table)
+	}
+	if err := CheckTableAccess(id, t, true); err != nil {
+		return 0, err
 	}
 	T := manifest.QuoteIdent(rt.Schema) + "." + manifest.QuoteIdent(t.Name)
 	colType := func(name string) string {
@@ -467,8 +471,10 @@ func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntim
 		if err != nil {
 			return 0, mapPgErr(err)
 		}
-		if r.RowCount == 0 {
-			return 0, errf(404, "no matching row, or row-level security does not allow this change")
+		if r.RowCount == 0 && !mu.Optional {
+			if err := s.refuseZeroRows(ctx, tx, rt, mu.Table, whereSQL, wparams); err != nil {
+				return 0, err
+			}
 		}
 		if len(r.Rows) > 0 {
 			applyMutationCapture(mu, r.Rows[0], stepVars)
@@ -489,8 +495,10 @@ func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntim
 		if err != nil {
 			return 0, mapPgErr(err)
 		}
-		if r.RowCount == 0 {
-			return 0, errf(404, "no matching row, or row-level security does not allow this change")
+		if r.RowCount == 0 && !mu.Optional {
+			if err := s.refuseZeroRows(ctx, tx, rt, mu.Table, whereSQL, wparams); err != nil {
+				return 0, err
+			}
 		}
 		return r.RowCount, nil
 	default:

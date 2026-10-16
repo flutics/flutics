@@ -9,11 +9,14 @@
 
 Share an app by setting audience mode to **external** and adding users or groups. The manifest must include `access.external: true`. Mark queries and actions with `allow_external: true`.
 
-RLS example:
+RLS should use `current_user_kind()` (`internal`, `external`, `anonymous`) so each kind only sees its own rows.
 
 ```sql
 select: "current_user_kind() = 'internal' or owner_id = current_user_id()"
+insert: "current_user_kind() = 'anonymous'"
 ```
+
+Per-table `allow_external` and `allow_anonymous` are required in addition to query/action flags for writes (insert/update/delete and transaction mutations). Default is deny.
 
 ## Public apps
 
