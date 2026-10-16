@@ -1,0 +1,25 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "lib": ["ES2020", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "strict": false,
+    "noImplicitAny": false,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "baseUrl": "../web",
+    "typeRoots": ["../web/node_modules/@types"],
+    "paths": {
+      "@meadow/sdk": ["toolchain/sdk.js"],
+      "react": ["node_modules/react"],
+      "react-dom": ["node_modules/react-dom"],
+      "antd": ["node_modules/antd"],
+      "dayjs": ["node_modules/dayjs"],
+      "@ant-design/icons": ["node_modules/@ant-design/icons"]
+    }
+  },
+  "include": ["**/src/**/*.tsx", "**/src/**/*.ts"],
+  "exclude": ["revenue-report/src/**"]
+}

@@ -431,7 +431,11 @@ function Storage() {
   const [busy, setBusy] = useState('');
   const apply = (v: StorageView) => {
     setView(v);
-    setCfg({ ...v.config, s3: { bucket: '', region: 'us-east-1', ...v.config.s3 } });
+    const s3 = v.config.s3;
+    setCfg({
+      ...v.config,
+      s3: { ...s3, bucket: s3?.bucket ?? '', region: s3?.region ?? 'us-east-1' },
+    });
     setKeyId('');
     setSecret('');
   };

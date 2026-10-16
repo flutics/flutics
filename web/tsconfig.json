@@ -5,10 +5,14 @@
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "jsx": "react-jsx",
-    "strict": false,
+    "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "allowJs": true
+    "allowJs": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "toolchain"]
+  "include": ["src/**/*.tsx", "src/**/*.ts", "toolchain/**/*.ts", "toolchain/**/*.js"],
+  "exclude": ["src/**/*.test.ts"]
 }

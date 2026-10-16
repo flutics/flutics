@@ -90,7 +90,7 @@ function Root() {
       <Routes>
         <Route path="/login" element={me ? <Navigate to={postLoginDestination(loc.search)} replace /> : <Login mode={mode} />} />
         <Route path="/" element={me ? <DefaultWorkspace me={me} /> : <Navigate to={loginHref('/')} replace />} />
-        <Route path="/w/:ws" element={<RequireAuth me={me}>{me && <Shell me={me} onTheme={onTheme} onBranding={onBranding} />}</RequireAuth>}>
+        <Route path="/w/:ws" element={<RequireAuth me={me ?? null}>{me && <Shell me={me} onTheme={onTheme} onBranding={onBranding} />}</RequireAuth>}>
           <Route index element={<Navigate to="home" replace />} />
           <Route path="home" element={<Home />} />
           <Route path="catalog" element={<Catalog />} />
@@ -107,7 +107,7 @@ function Root() {
           <Route path="settings" element={<Settings />} />
           <Route path="settings/:tab" element={<Settings />} />
         </Route>
-        <Route path="/w/:ws/x/:app" element={<RequireAuth me={me}>{me && <ExternalShell me={me} />}</RequireAuth>} />
+        <Route path="/w/:ws/x/:app" element={<RequireAuth me={me ?? null}>{me && <ExternalShell me={me} />}</RequireAuth>} />
         <Route path="/p/:ws/:app" element={<PublicShell />} />
         <Route path="/p/:ws/:app/t/:token" element={<PublicShell />} />
         <Route path="*" element={<Navigate to="/" replace />} />

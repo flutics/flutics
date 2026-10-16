@@ -48,7 +48,8 @@ export function Roles() {
   const toggle = (p: string) => {
     if (!edit) return;
     const s = new Set(edit.permissions || []);
-    s.has(p) ? s.delete(p) : s.add(p);
+    if (s.has(p)) s.delete(p);
+    else s.add(p);
     setEdit({ ...edit, permissions: [...s] });
   };
 
