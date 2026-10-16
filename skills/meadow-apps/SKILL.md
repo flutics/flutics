@@ -296,3 +296,31 @@ export default function App() {
   and throw `MeadowError` (`status`, `message`).
 - No direct network access: the iframe's CSP only allows the Meadow API.
 - Layout: the app fills the tab; use 16px padding and antd components, no custom fonts.
+
+### Deep links and in-app routing
+
+The shell mirrors your app's client route in the browser URL:
+`/w/{workspace}/apps/{slug}/…` (optional `/focus` for a standalone tab). On load the
+shell passes `route: { path, search }` in `meadow:init`; when the user uses the
+back button the iframe receives `meadow:navigate`.
+
+```tsx
+import { Link, navigateApp, useAppRoute } from '@meadow/sdk';
+
+export default function App() {
+  const route = useAppRoute();
+  // route.path is e.g. /issue/MDW-42; route.search is the query string
+
+  return (
+    <Link to="/issue/MDW-42">MDW-42</Link>  // real <a href>; plain click stays in-tab
+  );
+}
+
+// Imperative navigation (replaceState when replace is true):
+navigateApp('/view/board', '', true);
+```
+
+- Use `Link` for anything users might open in a new tab (Ctrl/Cmd+click, middle-click).
+  Modifier clicks post `meadow:open` so the shell opens the full shell URL in a new tab.
+- Call `navigateApp` when your UI changes views so the address bar stays in sync.
+- Pick stable path segments (`/issue/:key`, `/view/:name`); see `examples/roadmap`.
