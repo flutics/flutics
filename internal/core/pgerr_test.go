@@ -24,3 +24,11 @@ func TestMapPgErrRLSNamesTable(t *testing.T) {
 		}
 	}
 }
+
+func TestMapPgErrLockTimeout(t *testing.T) {
+	var e *Error
+	err := mapPgErr(&pgconn.PgError{Code: "55P03", Message: "canceling statement due to lock timeout"})
+	if !errors.As(err, &e) || e.Status != 409 {
+		t.Fatalf("got %v", err)
+	}
+}

@@ -232,7 +232,7 @@ func (s *Service) RunQuery(ctx context.Context, appID, queryID string, args map[
 		}
 		return nil, s.importErr(ctx, rt, err)
 	}
-	res, err := collect(rows, maxRows, maxBytes)
+	res, err := collect(rows, maxRows, maxBytes, false)
 	if err != nil {
 		if pgTimeout(err) {
 			return nil, errf(504, "query exceeded statement timeout (%s)", timeout)
@@ -254,7 +254,7 @@ func pgTimeout(err error) bool {
 	return errors.As(err, &pe) && pe.Code == "57014"
 }
 
-func collect(rows pgx.Rows, maxRows int, maxBytes int) (*Result, error) {
+func collect(rows pgx.Rows, maxRows int, maxBytes int, strict bool) (*Result, error) {
 	defer rows.Close()
 	fds := rows.FieldDescriptions()
 	res := &Result{Columns: make([]string, len(fds)), Rows: []map[string]any{}}
@@ -264,6 +264,9 @@ func collect(rows pgx.Rows, maxRows int, maxBytes int) (*Result, error) {
 	var bytesUsed int
 	for rows.Next() {
 		if len(res.Rows) >= maxRows {
+			if strict {
+				return nil, errf(413, "result exceeds the configured size limit")
+			}
 			res.Truncated = true
 			res.Reason = "rows"
 			break
@@ -276,23 +279,30 @@ func collect(rows pgx.Rows, maxRows int, maxBytes int) (*Result, error) {
 		for i, v := range vals {
 			row[res.Columns[i]] = jsonValue(v, fds[i].DataTypeOID)
 		}
+		rowBytes := 0
 		if maxBytes > 0 {
 			encoded, err := json.Marshal(row)
 			if err != nil {
 				return nil, err
 			}
-			if len(res.Rows) > 0 && bytesUsed+len(encoded) > maxBytes {
+			rowBytes = len(encoded)
+			if rowBytes > maxBytes {
+				if strict {
+					return nil, errf(413, "result exceeds the configured size limit")
+				}
 				res.Truncated = true
 				res.Reason = "bytes"
 				break
 			}
-			if len(encoded) > maxBytes {
-				res.Rows = append(res.Rows, row)
+			if bytesUsed+rowBytes > maxBytes {
+				if strict {
+					return nil, errf(413, "result exceeds the configured size limit")
+				}
 				res.Truncated = true
 				res.Reason = "bytes"
 				break
 			}
-			bytesUsed += len(encoded)
+			bytesUsed += rowBytes
 		}
 		res.Rows = append(res.Rows, row)
 	}
@@ -356,7 +366,7 @@ func mapPgErr(err error) error {
 		case "57014":
 			return errf(504, "statement timed out")
 		case "55P03":
-			return errf(503, "lock timeout exceeded")
+			return errf(409, "could not acquire row lock within lock_timeout")
 		case "25P03":
 			return errf(504, "idle-in-transaction timeout exceeded")
 		}
@@ -652,7 +662,7 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 	default:
 		return nil, errf(400, "unsupported action kind %s", a.Kind)
 	}
-	actionTimeout := s.effectiveActionLimits(a.Limits)
+	actionTimeout := s.effectiveActionLimits(a.Limits, false)
 	tx, err := s.beginSession(ctx, rt, id, false, actionTimeout)
 	if err != nil {
 		return nil, err
@@ -662,7 +672,7 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 	if err != nil {
 		return nil, mapPgErr(err)
 	}
-	res, err := collect(rows, 1000, s.Cfg.MaxResultBytes)
+	res, err := collect(rows, 1000, s.Cfg.MaxResultBytes, true)
 	if err != nil {
 		return nil, mapPgErr(err)
 	}
@@ -673,7 +683,7 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 		if err != nil {
 			return nil, mapPgErr(err)
 		}
-		if res, err = collect(rows, 1000, s.Cfg.MaxResultBytes); err != nil {
+		if res, err = collect(rows, 1000, s.Cfg.MaxResultBytes, true); err != nil {
 			return nil, mapPgErr(err)
 		}
 	}

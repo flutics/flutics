@@ -57,6 +57,31 @@ queries:
 	}
 }
 
+func TestQueryRowLargerThanByteCap(t *testing.T) {
+	f := setup(t)
+	pr, err := f.publish(t, f.wsA, f.builder, `
+manifest: 1
+name: Lim
+slug: lim-huge-row
+version: 1.0.0
+queries:
+  - id: wide
+    sql: select repeat('x', 200) as payload
+    limits:
+      max_bytes: 50
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := f.s.RunQuery(ctx, pr.App.ID, "wide", nil, f.ident(t, f.alice, f.wsA))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Truncated || res.Reason != "bytes" || res.RowCount != 0 {
+		t.Fatalf("truncated=%v reason=%q rows=%d", res.Truncated, res.Reason, res.RowCount)
+	}
+}
+
 func TestQueryTimeoutErrorNamesLimit(t *testing.T) {
 	f := setup(t)
 	f.s.Cfg.MaxQueryTimeout = 30 * time.Second

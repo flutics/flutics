@@ -38,7 +38,8 @@ var (
 	rawExportKeys  = yamlAllowedKeys(rawExport{})
 	connectionKeys = yamlAllowedKeys(Connection{})
 	argKeys        = yamlAllowedKeys(Arg{})
-	limitsKeys     = yamlAllowedKeys(Limits{})
+	limitsKeys       = yamlAllowedKeys(Limits{})
+	actionLimitsKeys = yamlAllowedKeys(ActionLimits{})
 	rlsKeys        = yamlAllowedKeys(RLS{})
 	smKeys         = yamlAllowedKeys(StateMachine{})
 	sequenceKeys   = yamlAllowedKeys(Sequence{})
@@ -249,7 +250,7 @@ func walkActions(n *yaml.Node) error {
 		}
 		lim := yamlMappingChild(it, "limits")
 		if lim != nil && lim.Kind != yaml.ScalarNode {
-			if err := strictMappingKeys(lim, path+".limits", limitsKeys); err != nil {
+			if err := strictMappingKeys(lim, path+".limits", actionLimitsKeys); err != nil {
 				return err
 			}
 		}

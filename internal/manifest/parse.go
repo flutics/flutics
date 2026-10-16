@@ -73,7 +73,7 @@ type rawAction struct {
 	Upsert      bool            `yaml:"upsert"`
 	Args        yaml.Node       `yaml:"args"`
 	RateLimit   string          `yaml:"rate_limit"`
-	Limits      *Limits         `yaml:"limits"`
+	Limits      *ActionLimits   `yaml:"limits"`
 	Request     *WebhookRequest `yaml:"request"`
 	Require     string          `yaml:"require"`
 	Assertions  []*Assertion    `yaml:"assertions"`
