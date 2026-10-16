@@ -48,8 +48,8 @@ func SeedHomeworkDemo(ctx context.Context, s *core.Service, salesID, adminID str
 	}
 	due := time.Now().Add(7 * 24 * time.Hour)
 	var asgID string
-	err = s.DB.QueryRow(ctx, `insert into `+schema+`.assignments(title, instructions_md, teacher_name, due_at)
-		values ('Photosynthesis check-in', 'Answer in your own words.', 'Ms. Rivera', $1) returning id`, due).Scan(&asgID)
+	err = s.DB.QueryRow(ctx, `insert into `+schema+`.assignments(title, instructions_md, due_at, owner_id)
+		values ('Photosynthesis check-in', 'Answer in your own words.', $1, $2) returning id`, due, adminID).Scan(&asgID)
 	if err != nil {
 		return err
 	}
