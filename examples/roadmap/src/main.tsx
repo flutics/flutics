@@ -1,51 +1,78 @@
-import { useMemo, useState } from 'react';
-import { App, Avatar, Button, Drawer, Flex, Form, Input, InputNumber, Popconfirm, Popover, Select, Space, Tag, Tooltip, Typography } from 'antd';
-import { PlusOutlined, SettingOutlined } from '@ant-design/icons';
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import {
+  App,
+  Avatar,
+  Button,
+  Drawer,
+  Flex,
+  Form,
+  Input,
+  InputNumber,
+  Menu,
+  Modal,
+  Popconfirm,
+  Progress,
+  Select,
+  Space,
+  Tag,
+  Tooltip,
+  Typography,
+} from 'antd';
+import { AppstoreOutlined, CalendarOutlined, InboxOutlined, PlusOutlined, ProjectOutlined, UnorderedListOutlined, UserOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { useAction, useQuery, useTheme, useUser, toast } from '@meadow/sdk';
 
-type Status = 'backlog' | 'next' | 'in_progress' | 'review' | 'done';
-type Priority = 'P0' | 'P1' | 'P2';
+type Status = 'backlog' | 'todo' | 'in_progress' | 'in_review' | 'done' | 'canceled' | 'duplicate';
+type ColStatus = 'backlog' | 'todo' | 'in_progress' | 'in_review' | 'done';
+type Priority = 'urgent' | 'high' | 'medium' | 'low' | 'none';
 type Area = 'security' | 'scaling' | 'ops' | 'agents' | 'data' | 'integrations' | 'product';
 type Plan = 'roadmap' | 'production-readiness' | 'scalability' | 'agent-access' | 'messaging' | 'dolibarr' | 'transactions';
-
-type Card = {
+type View = 'backlog' | 'board' | 'sprints' | 'all' | 'mine';
+type Swim = 'off' | 'assignee' | 'priority';
+type Issue = {
   id: string;
+  board_id: string;
+  issue_key: string;
   code: string | null;
   title: string;
   description: string | null;
   status: Status;
   position: number | string;
   priority: Priority;
+  estimate: number | string | null;
+  labels: unknown;
   area: Area;
   plan: Plan | null;
   plan_section: string | null;
-  estimate_days: number | string | null;
+  sprint_id: string | null;
   owner_id: string | null;
-  owner: string | null;
+  assignee: string | null;
   created_at: string;
 };
+type Sprint = {
+  id: string;
+  name: string;
+  goal: string | null;
+  start_date: string | null;
+  end_date: string | null;
+  state: 'planned' | 'active' | 'completed';
+  capacity: number | string;
+  points: number | string;
+  done_count: number | string;
+  issue_count: number | string;
+};
 
-type Activity = { id: string; from_status: Status | null; to_status: Status; created_at: string; actor: string | null };
-
-const COLUMNS: { id: Status; label: string }[] = [
+const COLS: { id: ColStatus; label: string }[] = [
   { id: 'backlog', label: 'Backlog' },
-  { id: 'next', label: 'Next' },
+  { id: 'todo', label: 'Todo' },
   { id: 'in_progress', label: 'In progress' },
-  { id: 'review', label: 'Review' },
+  { id: 'in_review', label: 'In review' },
   { id: 'done', label: 'Done' },
 ];
-const COLUMN_LABEL = Object.fromEntries(COLUMNS.map((c) => [c.id, c.label])) as Record<Status, string>;
-const PRIORITY_COLOR: Record<Priority, string> = { P0: 'red', P1: 'gold', P2: 'blue' };
-const AREA_LABEL: Record<Area, string> = {
-  security: 'Security',
-  scaling: 'Scaling',
-  ops: 'Ops',
-  agents: 'Agents',
-  data: 'Data',
-  integrations: 'Integrations',
-  product: 'Product',
-};
+const COL_LABEL = Object.fromEntries(COLS.map((c) => [c.id, c.label])) as Record<ColStatus, string>;
+const STATUS_LABEL: Record<Status, string> = { ...COL_LABEL, canceled: 'Canceled', duplicate: 'Duplicate' };
+const PRIORITY_COLOR: Record<Priority, string> = { urgent: 'red', high: 'orange', medium: 'blue', low: 'default', none: 'default' };
+const AREA_LABEL: Record<Area, string> = { security: 'Security', scaling: 'Scaling', ops: 'Ops', agents: 'Agents', data: 'Data', integrations: 'Integrations', product: 'Product' };
 const PLAN_LABEL: Record<Plan, string> = {
   roadmap: 'Roadmap',
   'production-readiness': 'Production readiness',
@@ -56,424 +83,563 @@ const PLAN_LABEL: Record<Plan, string> = {
   dolibarr: 'Dolibarr',
 };
 const PALETTE = ['#6366f1', '#0ea5e9', '#f59e0b', '#10b981', '#ef4444', '#8b5cf6', '#64748b'];
+const NAV: { key: View; label: string; icon: ReactNode }[] = [
+  { key: 'backlog', label: 'Backlog', icon: <InboxOutlined /> },
+  { key: 'board', label: 'Active sprint board', icon: <AppstoreOutlined /> },
+  { key: 'sprints', label: 'Sprints', icon: <CalendarOutlined /> },
+  { key: 'all', label: 'All issues', icon: <UnorderedListOutlined /> },
+  { key: 'mine', label: 'My issues', icon: <UserOutlined /> },
+];
+const PRIORITIES: Priority[] = ['urgent', 'high', 'medium', 'low', 'none'];
+
 const initials = (n: string) => n.split(/\s+/).map((x) => x[0]).join('').slice(0, 2).toUpperCase();
 const colorFor = (n: string) => PALETTE[n.charCodeAt(0) % PALETTE.length];
-const pos = (c: Card) => Number(c.position) || 0;
-const options = (m: Record<string, string>) => Object.entries(m).map(([value, label]) => ({ value, label }));
-
-function planHref(base: string, plan: Plan | null, section: string | null) {
-  if (!base || !plan) return null;
-  return `${base.replace(/\/+$/, '')}/${plan}.html${section ? '#' + section : ''}`;
-}
-
-// Position for a card dropped at index `at` of `col` (which excludes the card itself).
-function positionAt(col: Card[], at: number) {
+const pos = (i: Issue) => Number(i.position) || 0;
+const opts = (m: Record<string, string>) => Object.entries(m).map(([value, label]) => ({ value, label }));
+const parseLabels = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : typeof v === 'string' ? (() => { try { const j = JSON.parse(v); return Array.isArray(j) ? j.map(String) : []; } catch { return []; } })() : []);
+const planHref = (base: string, plan: Plan | null, section: string | null) => (!base || !plan ? null : `${base.replace(/\/+$/, '')}/${plan}.html${section ? '#' + section : ''}`);
+const positionAt = (col: Issue[], at: number) => {
   const before = col[at - 1];
   const after = col[at];
   if (!before && !after) return 1000;
   if (!before) return pos(after) - 1000;
   if (!after) return pos(before) + 1000;
   return (pos(before) + pos(after)) / 2;
-}
+};
+const byCol = (issues: Issue[]) => {
+  const m: Record<ColStatus, Issue[]> = { backlog: [], todo: [], in_progress: [], in_review: [], done: [] };
+  for (const i of issues) if (i.status in m) m[i.status as ColStatus].push(i);
+  for (const k of Object.keys(m) as ColStatus[]) m[k].sort((a, b) => pos(a) - pos(b));
+  return m;
+};
 
 export default function Roadmap() {
   const { message } = App.useApp();
   const user = useUser();
   const dark = useTheme() === 'dark';
-
+  const searchRef = useRef<any>(null);
+  const [view, setView] = useState<View>('board');
+  const [boardId, setBoardId] = useState<string | null>(null);
   const [area, setArea] = useState('all');
   const [priority, setPriority] = useState('all');
-  const [plan, setPlan] = useState('all');
+  const [ownerFilter, setOwnerFilter] = useState('all');
+  const [labelFilter, setLabelFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
   const [search, setSearch] = useState('');
-  const [editing, setEditing] = useState<Card | 'new' | null>(null);
+  const [swim, setSwim] = useState<Swim>('off');
+  const [editing, setEditing] = useState<Issue | 'new' | null>(null);
+  const [listFocus, setListFocus] = useState(0);
   const [dragId, setDragId] = useState<string | null>(null);
-  const [drop, setDrop] = useState<{ col: Status; at: number } | null>(null);
+  const [drop, setDrop] = useState<{ col: ColStatus; lane: string; at: number } | null>(null);
+  const [backlogDrop, setBacklogDrop] = useState<string | null>(null);
+  const [sprintOpen, setSprintOpen] = useState(false);
+  const [comment, setComment] = useState('');
   const [form] = Form.useForm();
+  const [sprintForm] = Form.useForm();
 
-  const args = useMemo(
+  const boardsQ = useQuery('list_boards');
+  const boards = boardsQ.rows as { id: string; name: string }[];
+  useEffect(() => {
+    if (!boardId && boards.length) setBoardId(boards[0].id);
+  }, [boards, boardId]);
+
+  const issueArgs = useMemo(
     () => ({
+      board_id: boardId,
       area: area === 'all' ? null : area,
       priority: priority === 'all' ? null : priority,
-      plan: plan === 'all' ? null : plan,
+      plan: null,
+      owner_id: view === 'mine' ? user?.id ?? null : ownerFilter === 'all' ? null : ownerFilter,
+      sprint_id: null,
+      status: statusFilter === 'all' ? null : statusFilter,
       search: search.trim() || null,
     }),
-    [area, priority, plan, search],
+    [boardId, area, priority, ownerFilter, statusFilter, search, view, user?.id],
   );
-  const list = useQuery('list_cards', args);
+
+  const list = useQuery('list_issues', issueArgs, { enabled: !!boardId });
+  const sprintsQ = useQuery('list_sprints', { board_id: boardId }, { enabled: !!boardId });
+  const activeQ = useQuery('active_sprint', { board_id: boardId }, { enabled: !!boardId });
   const people = useQuery('list_people');
   const settings = useQuery('get_settings');
-  const create = useAction('create_card');
-  const update = useAction('update_card');
-  const move = useAction('move_card');
-  const logMove = useAction('log_move');
-  const remove = useAction('delete_card');
-  const setSetting = useAction('set_setting');
+  const createIssue = useAction('create_issue');
+  const updateIssue = useAction('update_issue');
+  const moveIssue = useAction('move_issue');
+  const addComment = useAction('add_comment');
+  const removeIssue = useAction('delete_issue');
+  const createSprint = useAction('create_sprint');
+  const startSprint = useAction('start_sprint');
+  const completeSprint = useAction('complete_sprint');
 
   const current = editing && editing !== 'new' ? editing : null;
-  const activity = useQuery('card_activity', { card_id: current?.id ?? null }, { enabled: !!current });
+  const commentsQ = useQuery('issue_comments', { issue_id: current?.id ?? null }, { enabled: !!current });
+  const activityQ = useQuery('issue_activity', { issue_id: current?.id ?? null }, { enabled: !!current });
+  const childrenQ = useQuery('issue_children', { issue_id: current?.id ?? null }, { enabled: !!current });
+  const activeSprint = activeQ.rows[0] as Sprint | undefined;
+  const burndownQ = useQuery('sprint_burndown', { sprint_id: activeSprint?.id ?? null }, { enabled: !!activeSprint?.id && view === 'board' });
+  const plansUrl = (settings.rows as { name: string; value: string | null }[]).find((s) => s.name === 'plans_url')?.value || '';
+  const peopleOpts = (people.rows as { id: string; name: string }[]).map((p) => ({ value: p.id, label: p.name }));
 
-  const plansUrl: string = (settings.rows as any[]).find((s) => s.name === 'plans_url')?.value || '';
-  const [plansDraft, setPlansDraft] = useState<string | null>(null);
+  const allIssues = useMemo(() => {
+    let rows = (list.rows as Issue[]).map((i) => ({ ...i, labels: parseLabels(i.labels) }));
+    if (labelFilter !== 'all') rows = rows.filter((i) => (i.labels as string[]).includes(labelFilter));
+    return rows;
+  }, [list.rows, labelFilter]);
 
-  const cards = list.rows as Card[];
-  const columns = useMemo(() => {
-    const m: Record<Status, Card[]> = { backlog: [], next: [], in_progress: [], review: [], done: [] };
-    for (const c of cards) m[c.status]?.push(c);
-    for (const k of Object.keys(m) as Status[]) m[k].sort((a, b) => pos(a) - pos(b));
-    return m;
-  }, [cards]);
+  const labelOptions = useMemo(() => {
+    const s = new Set<string>();
+    for (const i of list.rows as Issue[]) parseLabels(i.labels).forEach((l) => s.add(l));
+    return [...s].sort().map((l) => ({ value: l, label: l }));
+  }, [list.rows]);
 
-  const deny = (e: any) =>
-    message.error(e.status === 404 ? 'Only the owner, the author, IT or Platform Admins can change this card' : e.message);
+  const boardIssues = useMemo(() => {
+    const base = allIssues.filter((i) => !['canceled', 'duplicate'].includes(i.status));
+    return activeSprint ? base.filter((i) => i.sprint_id === activeSprint.id) : base;
+  }, [allIssues, activeSprint]);
 
-  const moveCard = async (card: Card, to: Status, position: number) => {
-    try {
-      await move.run({ id: card.id, status: to, position });
-      if (card.status !== to) await logMove.run({ card_id: card.id, from_status: card.status, to_status: to });
-    } catch (e: any) {
-      deny(e);
+  const backlogIssues = useMemo(() => allIssues.filter((i) => i.status === 'backlog'), [allIssues]);
+  const listIssues = useMemo(() => (view === 'mine' ? allIssues.filter((i) => i.owner_id === user?.id) : allIssues), [allIssues, view, user?.id]);
+  const columns = useMemo(() => byCol(boardIssues), [boardIssues]);
+  const sprints = sprintsQ.rows as Sprint[];
+
+  const swimLanes = useMemo(() => {
+    if (swim === 'off') return [{ key: '_', label: '', issues: boardIssues }];
+    const map = new Map<string, Issue[]>();
+    for (const i of boardIssues) {
+      const key = swim === 'assignee' ? i.owner_id || '_none' : i.priority;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(i);
     }
-    list.refetch();
-  };
-
-  const onDrop = (col: Status) => (e: React.DragEvent) => {
-    e.preventDefault();
-    const id = e.dataTransfer.getData('text/plain');
-    const card = cards.find((c) => c.id === id);
-    const at = drop?.col === col ? drop.at : columns[col].length;
-    setDrop(null);
-    setDragId(null);
-    if (!card) return;
-    const rest = columns[col].filter((c) => c.id !== id);
-    const before = columns[col].slice(0, at).filter((c) => c.id !== id).length;
-    if (card.status === col && columns[col].indexOf(card) === before) return;
-    moveCard(card, col, positionAt(rest, before));
-  };
-
-  const onDragOverCard = (col: Status, i: number) => (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const at = e.clientY < r.top + r.height / 2 ? i : i + 1;
-    if (drop?.col !== col || drop.at !== at) setDrop({ col, at });
-  };
-
-  const open = (c: Card | 'new') => {
-    setEditing(c);
-    form.resetFields();
-    if (c === 'new') form.setFieldsValue({ priority: 'P1', area: 'product', status: 'backlog', owner_id: user?.id });
-    else form.setFieldsValue({ ...c, estimate_days: c.estimate_days == null ? null : Number(c.estimate_days) });
-  };
-
-  const save = async () => {
-    const v = await form.validateFields();
-    const fields = { ...v, code: v.code?.trim() || null, plan: v.plan ?? null, plan_section: v.plan_section?.trim() || null, estimate_days: v.estimate_days ?? null, owner_id: v.owner_id ?? null };
-    try {
-      if (editing === 'new') {
-        const col = columns[v.status as Status] || [];
-        const r = await create.run({ ...fields, position: positionAt(col, col.length) });
-        const id = r.rows?.[0]?.id;
-        if (id) await logMove.run({ card_id: id, from_status: null, to_status: v.status });
-        toast('Card created');
-      } else if (current) {
-        const { status, ...rest } = fields;
-        await update.run({ id: current.id, ...rest });
-        if (status !== current.status) {
-          const col = columns[status as Status];
-          await move.run({ id: current.id, status, position: positionAt(col, col.length) });
-          await logMove.run({ card_id: current.id, from_status: current.status, to_status: status });
-        }
-        toast('Card updated');
-      }
-      setEditing(null);
-      list.refetch();
-    } catch (e: any) {
-      deny(e);
-    }
-  };
-
-  const del = async () => {
-    if (!current) return;
-    try {
-      await remove.run({ id: current.id });
-      toast('Card deleted');
-      setEditing(null);
-      list.refetch();
-    } catch (e: any) {
-      message.error(e.status === 404 ? 'Only Platform Admins can delete cards' : e.message);
-    }
-  };
-
-  const savePlansUrl = async () => {
-    try {
-      await setSetting.run({ name: 'plans_url', value: (plansDraft ?? '').trim() || null });
-      setPlansDraft(null);
-      settings.refetch();
-    } catch (e: any) {
-      message.error(e.status === 404 || e.status === 403 ? 'Only Platform Admins can change this' : e.message);
-    }
-  };
+    const names = Object.fromEntries(peopleOpts.map((p) => [p.value, p.label]));
+    return [...map.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, issues]) => ({
+      key,
+      label: swim === 'assignee' ? (key === '_none' ? 'Unassigned' : names[key] || '?') : key,
+      issues,
+    }));
+  }, [boardIssues, swim, peopleOpts]);
 
   const line = dark ? '#23272e' : '#e6e8eb';
   const colBg = dark ? '#121418' : '#f7f8fa';
   const cardBg = dark ? '#181b20' : '#ffffff';
   const accent = dark ? '#34d399' : '#059669';
+
+  const deny = (e: { status?: number; message?: string }) => message.error(e.status === 404 ? 'Not allowed to change this issue' : e.message || 'Request failed');
+  const refetchAll = () => {
+    list.refetch();
+    sprintsQ.refetch();
+    activeQ.refetch();
+  };
+
+  const moveCard = async (issue: Issue, to: ColStatus, position: number, sprint_id?: string | null) => {
+    try {
+      await moveIssue.run({ id: issue.id, from_status: issue.status, status: to, position, sprint_id: sprint_id === undefined ? issue.sprint_id : sprint_id });
+    } catch (e: any) {
+      deny(e);
+    }
+    refetchAll();
+  };
+
+  const planToSprint = async (issue: Issue, sprintId: string | null, at: number, group: Issue[]) => {
+    try {
+      await moveIssue.run({ id: issue.id, from_status: issue.status, status: issue.status, position: positionAt(group.filter((x) => x.id !== issue.id), at), sprint_id: sprintId });
+    } catch (e: any) {
+      deny(e);
+    }
+    refetchAll();
+  };
+
+  const openIssue = useCallback(
+    (i: Issue | 'new') => {
+      setEditing(i);
+      form.resetFields();
+      if (i === 'new') form.setFieldsValue({ priority: 'medium', area: 'product', status: 'backlog', owner_id: user?.id, labels: [] });
+      else form.setFieldsValue({ ...i, status: i.status, estimate: i.estimate == null ? null : Number(i.estimate), labels: parseLabels(i.labels) });
+    },
+    [form, user?.id],
+  );
+
+  const saveIssue = async () => {
+    const v = await form.validateFields();
+    const fields = {
+      title: v.title,
+      description: v.description?.trim() || null,
+      area: v.area,
+      code: v.code?.trim() || null,
+      priority: v.priority,
+      plan: v.plan ?? null,
+      plan_section: v.plan_section?.trim() || null,
+      estimate: v.estimate ?? null,
+      labels: v.labels?.length ? v.labels : null,
+      owner_id: v.owner_id ?? null,
+      sprint_id: v.sprint_id ?? null,
+    };
+    try {
+      if (editing === 'new') {
+        if (!boardId) return;
+        const col = backlogIssues;
+        await createIssue.run({ board_id: boardId, status: 'backlog', position: positionAt(col, col.length), ...fields });
+        toast('Issue created');
+      } else if (current) {
+        await updateIssue.run({ id: current.id, ...fields });
+        if (v.status !== current.status) await moveIssue.run({ id: current.id, from_status: current.status, status: v.status, position: positionAt(columns[v.status as ColStatus] || [], 0), sprint_id: fields.sprint_id });
+        toast('Issue updated');
+      }
+      setEditing(null);
+      refetchAll();
+    } catch (e: any) {
+      deny(e);
+    }
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable) return;
+      if (e.key === 'c' && !e.metaKey && !e.ctrlKey) {
+        openIssue('new');
+        e.preventDefault();
+      }
+      if (e.key === '/') {
+        searchRef.current?.focus?.();
+        e.preventDefault();
+      }
+      if ((view === 'all' || view === 'mine') && (e.key === 'j' || e.key === 'k')) {
+        if (!listIssues.length) return;
+        setListFocus((i) => {
+          const next = e.key === 'j' ? Math.min(i + 1, listIssues.length - 1) : Math.max(i - 1, 0);
+          openIssue(listIssues[next]);
+          return next;
+        });
+        e.preventDefault();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [view, listIssues, openIssue]);
+
+  const renderCard = (issue: Issue, compact?: boolean) => (
+    <div
+      draggable
+      onDragStart={(e) => {
+        e.dataTransfer.setData('text/plain', issue.id);
+        setDragId(issue.id);
+      }}
+      onDragEnd={() => {
+        setDragId(null);
+        setDrop(null);
+      }}
+      onClick={() => openIssue(issue)}
+      style={{
+        background: cardBg,
+        border: `1px solid ${line}`,
+        borderRadius: 8,
+        padding: compact ? '7px 9px' : '9px 11px',
+        cursor: 'grab',
+        opacity: dragId === issue.id ? 0.45 : 1,
+      }}
+    >
+      <Flex gap={6} align="center" wrap style={{ marginBottom: 4 }}>
+        <Typography.Text type="secondary" style={{ fontFamily: 'monospace', fontSize: 11 }}>
+          {issue.issue_key}
+        </Typography.Text>
+        <Tag color={PRIORITY_COLOR[issue.priority]} bordered={false} style={{ margin: 0, fontSize: 10 }}>
+          {issue.priority}
+        </Tag>
+      </Flex>
+      <div style={{ fontWeight: 500, fontSize: compact ? 12.5 : 13 }}>{issue.title}</div>
+      <Flex gap={6} align="center" style={{ marginTop: 6 }}>
+        <span style={{ flex: 1 }} />
+        {issue.estimate != null ? <Typography.Text type="secondary" style={{ fontSize: 11 }}>{Number(issue.estimate)} pt</Typography.Text> : null}
+        {issue.assignee ? (
+          <Tooltip title={issue.assignee}>
+            <Avatar size={20} style={{ background: colorFor(issue.assignee), fontSize: 9 }}>{initials(issue.assignee)}</Avatar>
+          </Tooltip>
+        ) : null}
+      </Flex>
+    </div>
+  );
+
+  const onDropCol = (col: ColStatus, laneKey: string, items: Issue[]) => (e: DragEvent) => {
+    e.preventDefault();
+    const issue = allIssues.find((i) => i.id === e.dataTransfer.getData('text/plain'));
+    const at = drop?.col === col && drop.lane === laneKey ? drop.at : items.length;
+    setDrop(null);
+    setDragId(null);
+    if (!issue) return;
+    const rest = items.filter((c) => c.id !== issue.id);
+    const before = items.slice(0, at).filter((c) => c.id !== issue.id).length;
+    if (issue.status === col && items.indexOf(issue) === before) return;
+    moveCard(issue, col, positionAt(rest, before));
+  };
+
+  const totalPts = boardIssues.reduce((s, i) => s + (Number(i.estimate) || 0), 0);
+  const donePts = boardIssues.filter((i) => i.status === 'done').reduce((s, i) => s + (Number(i.estimate) || 0), 0);
   const href = current ? planHref(plansUrl, current.plan, current.plan_section) : null;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - 32px)', gap: 12 }}>
-      <Flex align="center" justify="space-between" wrap gap={8}>
-        <Typography.Title level={5} style={{ margin: 0, fontSize: 16 }}>
-          Roadmap
-        </Typography.Title>
-        <Space size={8} wrap>
-          <Input.Search allowClear placeholder="Search cards" style={{ width: 190 }} onSearch={setSearch} />
-          <Select value={area} onChange={setArea} style={{ width: 128 }} options={[{ value: 'all', label: 'All areas' }, ...options(AREA_LABEL)]} />
-          <Select
-            value={priority}
-            onChange={setPriority}
-            style={{ width: 118 }}
-            options={[{ value: 'all', label: 'All priorities' }, ...['P0', 'P1', 'P2'].map((p) => ({ value: p, label: p }))]}
-          />
-          <Select value={plan} onChange={setPlan} style={{ width: 172 }} options={[{ value: 'all', label: 'All plans' }, ...options(PLAN_LABEL)]} />
-          <Popover
-            trigger="click"
-            placement="bottomRight"
-            open={plansDraft !== null}
-            onOpenChange={(o) => setPlansDraft(o ? plansUrl : null)}
-            content={
-              <Space.Compact style={{ width: 340 }}>
-                <Input
-                  value={plansDraft ?? ''}
-                  onChange={(e) => setPlansDraft(e.target.value)}
-                  onPressEnter={savePlansUrl}
-                  placeholder="https://docs.example.com/meadow/plans"
-                />
-                <Button type="primary" loading={setSetting.loading} onClick={savePlansUrl}>
-                  Save
-                </Button>
-              </Space.Compact>
-            }
-            title="Plans URL"
-          >
-            <Tooltip title="Plans URL">
-              <Button icon={<SettingOutlined />} aria-label="Plans URL" />
-            </Tooltip>
-          </Popover>
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => open('new')}>
-            New card
-          </Button>
-        </Space>
-      </Flex>
-      {list.error ? <Typography.Text type="danger">{list.error.message}</Typography.Text> : null}
+    <div style={{ display: 'flex', height: 'calc(100vh - 32px)', background: dark ? '#0d0f12' : '#fff' }}>
+      <aside style={{ width: 220, flexShrink: 0, borderRight: `1px solid ${line}`, padding: 16, display: 'flex', flexDirection: 'column', gap: 12, background: dark ? '#101216' : '#fafbfc' }}>
+        <Flex align="center" gap={8}>
+          <ProjectOutlined style={{ color: accent }} />
+          <Typography.Title level={5} style={{ margin: 0, fontSize: 15 }}>Issues</Typography.Title>
+        </Flex>
+        <Select value={boardId} onChange={setBoardId} loading={boardsQ.loading} options={boards.map((b) => ({ value: b.id, label: b.name }))} />
+        <Menu mode="inline" selectedKeys={[view]} items={NAV.map((n) => ({ key: n.key, icon: n.icon, label: n.label }))} onClick={({ key }) => setView(key as View)} style={{ border: 'none', background: 'transparent', flex: 1 }} />
+      </aside>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(210px, 1fr))', gap: 10, flex: 1, minHeight: 0, overflowX: 'auto' }}>
-        {COLUMNS.map((col) => {
-          const items = columns[col.id];
-          const target = drop?.col === col.id;
-          return (
-            <div
-              key={col.id}
-              data-column={col.id}
-              onDragOver={(e) => {
-                e.preventDefault();
-                if (!target) setDrop({ col: col.id, at: items.length });
-              }}
-              onDrop={onDrop(col.id)}
-              style={{
-                background: colBg,
-                border: `1px solid ${target ? accent : line}`,
-                borderRadius: 10,
-                display: 'flex',
-                flexDirection: 'column',
-                minHeight: 0,
-              }}
-            >
-              <Flex align="center" justify="space-between" style={{ padding: '10px 12px 6px' }}>
-                <Typography.Text strong style={{ fontSize: 12.5 }}>
-                  {col.label}
-                </Typography.Text>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  {items.length}
-                </Typography.Text>
-              </Flex>
-              <div style={{ padding: '2px 8px 10px', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {items.map((c, i) => (
-                  <div key={c.id}>
-                    {target && drop.at === i && dragId !== c.id ? <div style={{ height: 2, background: accent, borderRadius: 1, margin: '-5px 0 3px' }} /> : null}
-                    <div
-                      draggable
-                      data-card={c.id}
-                      onDragStart={(e) => {
-                        e.dataTransfer.setData('text/plain', c.id);
-                        e.dataTransfer.effectAllowed = 'move';
-                        setDragId(c.id);
-                      }}
-                      onDragEnd={() => {
-                        setDragId(null);
-                        setDrop(null);
-                      }}
-                      onDragOver={onDragOverCard(col.id, i)}
-                      onClick={() => open(c)}
-                      style={{
-                        background: cardBg,
-                        border: `1px solid ${line}`,
-                        borderRadius: 8,
-                        padding: '9px 11px 10px',
-                        cursor: 'grab',
-                        opacity: dragId === c.id ? 0.4 : 1,
-                        boxShadow: dark ? 'none' : '0 1px 2px rgba(16,24,40,.04)',
-                      }}
-                    >
-                      <Flex align="center" gap={6} style={{ marginBottom: 5 }}>
-                        {c.code ? (
-                          <Typography.Text type="secondary" style={{ fontFamily: 'ui-monospace, monospace', fontSize: 11 }}>
-                            {c.code}
-                          </Typography.Text>
-                        ) : null}
-                        <Tag color={PRIORITY_COLOR[c.priority]} bordered={false} style={{ margin: 0, fontSize: 11, lineHeight: '17px', paddingInline: 5 }}>
-                          {c.priority}
-                        </Tag>
-                        <Typography.Text type="secondary" style={{ fontSize: 11.5 }}>
-                          {AREA_LABEL[c.area]}
-                        </Typography.Text>
-                      </Flex>
-                      <div style={{ fontWeight: 500, lineHeight: 1.4 }}>{c.title}</div>
-                      <Flex align="center" gap={8} style={{ marginTop: 8, minHeight: 20 }}>
-                        <Typography.Text type="secondary" ellipsis style={{ fontSize: 11.5, flex: 1, minWidth: 0 }}>
-                          {c.plan ? PLAN_LABEL[c.plan] : ''}
-                        </Typography.Text>
-                        {c.estimate_days != null ? (
-                          <Typography.Text type="secondary" style={{ fontSize: 11.5, whiteSpace: 'nowrap' }}>
-                            {Number(c.estimate_days)} d
-                          </Typography.Text>
-                        ) : null}
-                        {c.owner ? (
-                          <Tooltip title={c.owner}>
-                            <Avatar size={20} style={{ background: colorFor(c.owner), fontSize: 9, fontWeight: 700, flex: 'none' }}>
-                              {initials(c.owner)}
-                            </Avatar>
-                          </Tooltip>
-                        ) : null}
-                      </Flex>
-                    </div>
+      <main style={{ flex: 1, display: 'flex', flexDirection: 'column', padding: 16, minWidth: 0, gap: 12 }}>
+        <Flex justify="space-between" align="center" wrap gap={8}>
+          <Typography.Text strong>{boards.find((b) => b.id === boardId)?.name} · {NAV.find((n) => n.key === view)?.label}</Typography.Text>
+          <Flex gap={8} wrap>
+            <Input.Search ref={searchRef} allowClear placeholder="Search (/)" style={{ width: 190 }} value={search} onChange={(e) => setSearch(e.target.value)} onSearch={setSearch} />
+            <Select value={area} onChange={setArea} style={{ width: 120 }} options={[{ value: 'all', label: 'All areas' }, ...opts(AREA_LABEL)]} />
+            <Select value={priority} onChange={setPriority} style={{ width: 120 }} options={[{ value: 'all', label: 'All priorities' }, ...PRIORITIES.map((p) => ({ value: p, label: p }))]} />
+            <Select value={ownerFilter} onChange={setOwnerFilter} style={{ width: 140 }} options={[{ value: 'all', label: 'All assignees' }, ...peopleOpts]} />
+            <Select value={labelFilter} onChange={setLabelFilter} style={{ width: 120 }} options={[{ value: 'all', label: 'All labels' }, ...labelOptions]} />
+            {(view === 'all' || view === 'mine') && (
+              <Select value={statusFilter} onChange={setStatusFilter} style={{ width: 130 }} options={[{ value: 'all', label: 'All statuses' }, ...Object.entries(STATUS_LABEL).map(([value, label]) => ({ value, label }))]} />
+            )}
+            {view === 'board' && (
+              <Select value={swim} onChange={setSwim} style={{ width: 140 }} options={[{ value: 'off', label: 'Swimlanes off' }, { value: 'assignee', label: 'By assignee' }, { value: 'priority', label: 'By priority' }]} />
+            )}
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => openIssue('new')}>New issue</Button>
+          </Flex>
+        </Flex>
+        {list.error ? <Typography.Text type="danger">{list.error.message}</Typography.Text> : null}
+
+        {view === 'board' && (
+          <div style={{ flex: 1, minHeight: 0, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {activeSprint ? (
+              <div style={{ border: `1px solid ${line}`, borderRadius: 10, padding: 12, background: colBg }}>
+                <Flex justify="space-between" wrap gap={8}>
+                  <div>
+                    <Typography.Text strong>{activeSprint.name}</Typography.Text>
+                    {activeSprint.goal ? <div style={{ color: '#888', fontSize: 12 }}>{activeSprint.goal}</div> : null}
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      {activeSprint.start_date ? dayjs(activeSprint.start_date).format('MMM D') : '—'} – {activeSprint.end_date ? dayjs(activeSprint.end_date).format('MMM D') : '—'} · {donePts}/{totalPts} pts
+                    </Typography.Text>
                   </div>
-                ))}
-                {target && drop.at >= items.length ? <div style={{ height: 2, background: accent, borderRadius: 1 }} /> : null}
+                  <Space>
+                    <Progress type="circle" percent={totalPts ? Math.round((donePts / totalPts) * 100) : 0} size={40} strokeColor={accent} />
+                    <Button size="small" loading={completeSprint.loading} onClick={() => completeSprint.run({ board_id: boardId!, sprint_id: activeSprint.id }).then(refetchAll)}>Complete</Button>
+                  </Space>
+                </Flex>
+                <Flex gap={3} style={{ marginTop: 8, height: 28, alignItems: 'flex-end' }}>
+                  {(burndownQ.rows as { day: string; done_that_day: number | string }[]).map((d) => (
+                    <div key={d.day} title={dayjs(d.day).format('MMM D')} style={{ flex: 1, height: 6 + Number(d.done_that_day) * 4, background: accent, opacity: 0.5, borderRadius: 2 }} />
+                  ))}
+                </Flex>
               </div>
-            </div>
-          );
-        })}
-      </div>
+            ) : (
+              <Typography.Text type="secondary">No active sprint.</Typography.Text>
+            )}
+            {swimLanes.map((lane) => (
+              <div key={lane.key}>
+                {swim !== 'off' ? <Typography.Text strong style={{ fontSize: 12 }}>{lane.label}</Typography.Text> : null}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5,minmax(170px,1fr))', gap: 8, marginTop: 6 }}>
+                  {COLS.map((col) => {
+                    const items = byCol(lane.issues)[col.id];
+                    const target = drop?.col === col.id && drop.lane === lane.key;
+                    return (
+                      <div
+                        key={col.id}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          if (!target) setDrop({ col: col.id, lane: lane.key, at: items.length });
+                        }}
+                        onDrop={onDropCol(col.id, lane.key, items)}
+                        style={{ background: colBg, border: `1px solid ${target ? accent : line}`, borderRadius: 10, minHeight: 100 }}
+                      >
+                        <Flex justify="space-between" style={{ padding: '8px 10px 4px' }}>
+                          <Typography.Text strong style={{ fontSize: 12 }}>{col.label}</Typography.Text>
+                          <Typography.Text type="secondary" style={{ fontSize: 11 }}>{items.length}</Typography.Text>
+                        </Flex>
+                        <div style={{ padding: '0 8px 8px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          {items.map((c, i) => (
+                            <div
+                              key={c.id}
+                              onDragOver={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                                const at = e.clientY < r.top + r.height / 2 ? i : i + 1;
+                                if (drop?.col !== col.id || drop.lane !== lane.key || drop.at !== at) setDrop({ col: col.id, lane: lane.key, at });
+                              }}
+                            >
+                              {renderCard(c)}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {view === 'backlog' && (
+          <div style={{ flex: 1, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {[...sprints.filter((s) => s.state !== 'completed'), { id: null, name: 'Unscheduled backlog', capacity: null, points: null } as any].map((s) => {
+              const sid = s.id as string | null;
+              const items = backlogIssues.filter((i) => (sid ? i.sprint_id === sid : !i.sprint_id)).sort((a, b) => pos(a) - pos(b));
+              const key = sid ?? 'none';
+              return (
+                <div
+                  key={key}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setBacklogDrop(key);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const issue = backlogIssues.find((i) => i.id === e.dataTransfer.getData('text/plain'));
+                    setBacklogDrop(null);
+                    if (issue) planToSprint(issue, sid, items.length, items);
+                  }}
+                  style={{ border: `1px solid ${backlogDrop === key ? accent : line}`, borderRadius: 10, padding: 12, background: colBg }}
+                >
+                  <Flex justify="space-between" style={{ marginBottom: 8 }}>
+                    <Typography.Text strong>{s.name}{s.state === 'active' ? ' (active)' : ''}</Typography.Text>
+                    {s.capacity != null ? <Typography.Text type="secondary" style={{ fontSize: 12 }}>{Number(s.points)} / {Number(s.capacity)} pts</Typography.Text> : null}
+                  </Flex>
+                  {items.map((issue) => (
+                    <Flex key={issue.id} gap={8} align="center" style={{ marginBottom: 6 }}>
+                      <div style={{ flex: 1 }}>{renderCard(issue, true)}</div>
+                      <Select size="small" value={issue.priority} style={{ width: 96 }} options={PRIORITIES.map((p) => ({ value: p, label: p }))} onChange={(v) => updateIssue.run({ id: issue.id, priority: v }).then(refetchAll)} />
+                      <InputNumber size="small" min={0} max={100} value={issue.estimate == null ? undefined : Number(issue.estimate)} onChange={(v) => updateIssue.run({ id: issue.id, estimate: v ?? null }).then(refetchAll)} />
+                      <Select size="small" allowClear style={{ width: 120 }} value={issue.owner_id} options={peopleOpts} onChange={(v) => updateIssue.run({ id: issue.id, owner_id: v ?? null }).then(refetchAll)} />
+                    </Flex>
+                  ))}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {view === 'sprints' && (
+          <div style={{ flex: 1, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <Button icon={<PlusOutlined />} onClick={() => setSprintOpen(true)} style={{ alignSelf: 'flex-start' }}>New sprint</Button>
+            {sprints.map((s) => (
+              <div key={s.id} style={{ border: `1px solid ${line}`, borderRadius: 10, padding: 12, background: colBg }}>
+                <Flex justify="space-between">
+                  <div>
+                    <Typography.Text strong>{s.name}</Typography.Text> <Tag bordered={false}>{s.state}</Tag>
+                    <div style={{ fontSize: 12, color: '#888' }}>{Number(s.points)}/{Number(s.capacity)} pts · {s.done_count}/{s.issue_count} done</div>
+                  </div>
+                  <Space>
+                    {s.state === 'planned' ? <Button size="small" onClick={() => startSprint.run({ board_id: boardId!, sprint_id: s.id }).then(refetchAll)}>Start</Button> : null}
+                    {s.state === 'active' ? <Button size="small" onClick={() => completeSprint.run({ board_id: boardId!, sprint_id: s.id }).then(refetchAll)}>Complete</Button> : null}
+                  </Space>
+                </Flex>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {(view === 'all' || view === 'mine') && (
+          <div style={{ flex: 1, overflow: 'auto' }}>
+            {listIssues.map((issue, idx) => (
+              <div key={issue.id} onClick={() => { setListFocus(idx); openIssue(issue); }} style={{ padding: 8, marginBottom: 4, borderRadius: 8, border: `1px solid ${listFocus === idx ? accent : line}`, background: cardBg, cursor: 'pointer' }}>
+                <Flex gap={8}><Typography.Text code>{issue.issue_key}</Typography.Text><span style={{ flex: 1, fontWeight: 500 }}>{issue.title}</span><Tag>{issue.status}</Tag></Flex>
+              </div>
+            ))}
+          </div>
+        )}
+      </main>
+
+      <Modal title="New sprint" open={sprintOpen} onCancel={() => setSprintOpen(false)} onOk={async () => {
+        const v = await sprintForm.validateFields();
+        if (!boardId) return;
+        await createSprint.run({ board_id: boardId, name: v.name, goal: v.goal || null, capacity: v.capacity ?? 40 });
+        setSprintOpen(false);
+        sprintForm.resetFields();
+        sprintsQ.refetch();
+      }} destroyOnClose>
+        <Form form={sprintForm} layout="vertical" initialValues={{ capacity: 40 }}>
+          <Form.Item name="name" label="Name" rules={[{ required: true }]}><Input /></Form.Item>
+          <Form.Item name="goal" label="Goal"><Input.TextArea rows={2} /></Form.Item>
+          <Form.Item name="capacity" label="Capacity"><InputNumber min={0} max={500} style={{ width: '100%' }} /></Form.Item>
+        </Form>
+      </Modal>
 
       <Drawer
-        title={editing === 'new' ? 'New card' : current?.code ? `${current.code} · ${current.title}` : 'Edit card'}
+        title={editing === 'new' ? 'New issue' : current ? `${current.issue_key} · ${current.title}` : ''}
         open={!!editing}
-        width={420}
+        width={460}
         onClose={() => setEditing(null)}
         destroyOnClose
         footer={
           <Flex justify="space-between">
-            <div>
-              {current && (
-                <Popconfirm title="Delete this card?" okText="Delete" okButtonProps={{ danger: true }} onConfirm={del}>
-                  <Button danger type="text">
-                    Delete
-                  </Button>
-                </Popconfirm>
-              )}
-            </div>
+            {current ? (
+              <Popconfirm title="Delete?" onConfirm={async () => { await removeIssue.run({ id: current.id }); setEditing(null); refetchAll(); }}>
+                <Button danger type="text">Delete</Button>
+              </Popconfirm>
+            ) : <span />}
             <Space>
               <Button onClick={() => setEditing(null)}>Cancel</Button>
-              <Button type="primary" loading={create.loading || update.loading || move.loading} onClick={save}>
-                {editing === 'new' ? 'Create card' : 'Save changes'}
-              </Button>
+              <Button type="primary" loading={createIssue.loading || updateIssue.loading} onClick={saveIssue}>{editing === 'new' ? 'Create' : 'Save'}</Button>
             </Space>
           </Flex>
         }
       >
-        <Form form={form} layout="vertical" requiredMark>
-          <Form.Item name="title" label="Title" rules={[{ required: true, message: 'Title is required' }, { max: 200 }]}>
-            <Input autoFocus />
-          </Form.Item>
-          <Form.Item name="description" label="Description" rules={[{ max: 4000 }]}>
-            <Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} />
-          </Form.Item>
+        <Form form={form} layout="vertical">
+          <Form.Item name="title" label="Title" rules={[{ required: true }]}><Input /></Form.Item>
+          <Form.Item name="description" label="Description"><Input.TextArea autoSize={{ minRows: 4, maxRows: 14 }} /></Form.Item>
+          {current ? (
+            <Form.Item name="status" label="Status">
+              <Select options={[...COLS.map((c) => ({ value: c.id, label: c.label })), { value: 'canceled', label: 'Canceled' }, { value: 'duplicate', label: 'Duplicate' }]} />
+            </Form.Item>
+          ) : null}
           <Flex gap={12}>
-            <Form.Item name="status" label="Column" style={{ flex: 1 }}>
-              <Select options={COLUMNS.map((c) => ({ value: c.id, label: c.label }))} />
-            </Form.Item>
-            <Form.Item name="priority" label="Priority" style={{ flex: 1 }}>
-              <Select options={['P0', 'P1', 'P2'].map((p) => ({ value: p, label: p }))} />
-            </Form.Item>
+            <Form.Item name="priority" label="Priority" style={{ flex: 1 }}><Select options={PRIORITIES.map((p) => ({ value: p, label: p }))} /></Form.Item>
+            <Form.Item name="estimate" label="Estimate" style={{ flex: 1 }}><InputNumber min={0} max={100} style={{ width: '100%' }} /></Form.Item>
           </Flex>
           <Flex gap={12}>
-            <Form.Item name="area" label="Area" style={{ flex: 1 }} rules={[{ required: true, message: 'Pick an area' }]}>
-              <Select options={options(AREA_LABEL)} />
-            </Form.Item>
-            <Form.Item name="code" label="ID" style={{ flex: 1 }} rules={[{ max: 20 }]}>
-              <Input placeholder="PR-23" />
-            </Form.Item>
+            <Form.Item name="area" label="Area" style={{ flex: 1 }} rules={[{ required: true }]}><Select options={opts(AREA_LABEL)} /></Form.Item>
+            <Form.Item name="code" label="Code" style={{ flex: 1 }}><Input /></Form.Item>
+          </Flex>
+          <Form.Item name="labels" label="Labels"><Select mode="tags" tokenSeparators={[',']} /></Form.Item>
+          <Flex gap={12}>
+            <Form.Item name="plan" label="Plan" style={{ flex: 1 }}><Select allowClear options={opts(PLAN_LABEL)} /></Form.Item>
+            <Form.Item name="plan_section" label="Section" style={{ flex: 1 }}><Input /></Form.Item>
           </Flex>
           <Flex gap={12}>
-            <Form.Item name="plan" label="Plan" style={{ flex: 1 }}>
-              <Select allowClear options={options(PLAN_LABEL)} />
-            </Form.Item>
-            <Form.Item name="plan_section" label="Section" style={{ flex: 1 }} rules={[{ max: 80 }]}>
-              <Input placeholder="pr-23" />
-            </Form.Item>
-          </Flex>
-          <Flex gap={12}>
-            <Form.Item name="estimate_days" label="Estimate (days)" style={{ flex: 1 }}>
-              <InputNumber min={0} max={365} step={0.5} style={{ width: '100%' }} />
-            </Form.Item>
-            <Form.Item name="owner_id" label="Owner" style={{ flex: 1 }}>
-              <Select allowClear showSearch optionFilterProp="label" options={people.rows.map((p: any) => ({ value: p.id, label: p.name }))} />
-            </Form.Item>
+            <Form.Item name="owner_id" label="Assignee" style={{ flex: 1 }}><Select allowClear options={peopleOpts} /></Form.Item>
+            <Form.Item name="sprint_id" label="Sprint" style={{ flex: 1 }}><Select allowClear options={sprints.map((s) => ({ value: s.id, label: s.name }))} /></Form.Item>
           </Flex>
         </Form>
         {current?.plan ? (
-          <div style={{ marginBottom: 20 }}>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              Plan
-            </Typography.Text>
-            <div>
-              {href ? (
-                <Typography.Link href={href} target="_blank" rel="noreferrer">
-                  {PLAN_LABEL[current.plan]}
-                  {current.plan_section ? ` #${current.plan_section}` : ''}
-                </Typography.Link>
-              ) : (
-                <Typography.Text>
-                  plans/{current.plan}.html{current.plan_section ? `#${current.plan_section}` : ''}
-                </Typography.Text>
-              )}
-            </div>
+          <div style={{ marginBottom: 12 }}>
+            {href ? <Typography.Link href={href} target="_blank" rel="noreferrer">{PLAN_LABEL[current.plan]}{current.plan_section ? ` #${current.plan_section}` : ''}</Typography.Link> : null}
           </div>
         ) : null}
         {current ? (
-          <div>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              Activity
-            </Typography.Text>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 6 }}>
-              {(activity.rows as Activity[]).map((a) => (
-                <Flex key={a.id} justify="space-between" gap={8} style={{ fontSize: 12.5 }}>
-                  <span>
-                    {a.from_status ? `${COLUMN_LABEL[a.from_status]} → ${COLUMN_LABEL[a.to_status]}` : `Created in ${COLUMN_LABEL[a.to_status]}`}
-                    <Typography.Text type="secondary"> · {a.actor ?? '—'}</Typography.Text>
-                  </span>
-                  <Typography.Text type="secondary" style={{ whiteSpace: 'nowrap' }}>
-                    {dayjs(a.created_at).format('MMM D, HH:mm')}
-                  </Typography.Text>
-                </Flex>
-              ))}
-              <Flex justify="space-between" gap={8} style={{ fontSize: 12.5 }}>
-                <Typography.Text type="secondary">Added</Typography.Text>
-                <Typography.Text type="secondary">{dayjs(current.created_at).format('MMM D, YYYY')}</Typography.Text>
+          <>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>Sub-issues</Typography.Text>
+            {(childrenQ.rows as Issue[]).map((c) => (
+              <Flex key={c.id} style={{ fontSize: 12, padding: '3px 0' }}><Typography.Text code>{c.issue_key}</Typography.Text><span style={{ flex: 1, marginLeft: 8 }}>{c.title}</span></Flex>
+            ))}
+            <Typography.Text type="secondary" style={{ fontSize: 12, display: 'block', marginTop: 12 }}>Comments</Typography.Text>
+            {(commentsQ.rows as { id: string; body: string; author: string | null; created_at: string }[]).map((c) => (
+              <div key={c.id} style={{ fontSize: 12, borderBottom: `1px solid ${line}`, padding: '6px 0' }}>
+                <strong>{c.author ?? '—'}</strong> <Typography.Text type="secondary">{dayjs(c.created_at).format('MMM D HH:mm')}</Typography.Text>
+                <div style={{ whiteSpace: 'pre-wrap' }}>{c.body}</div>
+              </div>
+            ))}
+            <Space.Compact style={{ width: '100%', margin: '8px 0 12px' }}>
+              <Input.TextArea value={comment} onChange={(e) => setComment(e.target.value)} autoSize={{ minRows: 1, maxRows: 3 }} />
+              <Button type="primary" onClick={async () => { if (!current || !comment.trim()) return; await addComment.run({ issue_id: current.id, body: comment.trim() }); setComment(''); commentsQ.refetch(); activityQ.refetch(); }}>Post</Button>
+            </Space.Compact>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>Activity</Typography.Text>
+            {(activityQ.rows as { id: string; kind: string; from_status: Status | null; to_status: Status | null; detail: string | null; actor: string | null; created_at: string }[]).map((a) => (
+              <Flex key={a.id} justify="space-between" style={{ fontSize: 12, marginTop: 4 }}>
+                <span>{a.kind === 'comment' ? 'Comment' : a.from_status ? `${STATUS_LABEL[a.from_status]} → ${STATUS_LABEL[a.to_status!]}` : STATUS_LABEL[a.to_status!]} · {a.actor}</span>
+                <Typography.Text type="secondary">{dayjs(a.created_at).format('MMM D HH:mm')}</Typography.Text>
               </Flex>
-            </div>
-          </div>
+            ))}
+          </>
         ) : null}
       </Drawer>
     </div>
