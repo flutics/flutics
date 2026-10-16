@@ -8,6 +8,6 @@ Example app for anonymous signups. Publish it, then in the admin UI set **Audien
 Manifest flags:
 
 - `access.public: true` — required before an admin can enable public mode.
-- `actions.join.allow_anonymous: true` — allows the signup form to post.
+- `tables.signups.allow_anonymous: true` and `actions.join.allow_anonymous: true` — allows the signup form to post (SELECT stays internal-only; the runtime returns `{ok:true}` without RETURNING).
 
 External-only apps set `access.external: true`, mark queries/actions with `allow_external: true`, share the app with specific users or groups, and invite external users from **External users** in the admin panel.

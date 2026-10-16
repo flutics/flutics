@@ -2,14 +2,15 @@ manifest: 1
 name: Waitlist
 slug: waitlist
 description: Public landing page with an email signup form.
+toolchain: "2026.10"
 access:
   external: true
   public: true
 tables:
   signups:
+    allow_anonymous: true
     columns:
       email: { type: text, required: true, max_length: 200 }
-      created_at: { type: timestamp, default: $now }
     rls:
       select: "current_user_kind() = 'internal'"
       insert: "current_user_kind() = 'anonymous'"
@@ -22,6 +23,7 @@ actions:
   - id: join
     kind: insert_data
     table: signups
+    rate_limit: 20/min
     args:
       email: { type: text, required: true, max_length: 200 }
     allow_external: false

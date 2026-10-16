@@ -1,4 +1,7 @@
+import { useAction } from '@meadow/sdk';
+
 export default function App() {
+  const join = useAction('join');
   return (
     <div style={{ fontFamily: 'system-ui', maxWidth: 420, margin: '4rem auto', padding: 24 }}>
       <h1>Join the waitlist</h1>
@@ -7,7 +10,7 @@ export default function App() {
         onSubmit={async (e) => {
           e.preventDefault();
           const email = (e.currentTarget.elements.namedItem('email') as HTMLInputElement).value;
-          await meadow.runAction('join', { email });
+          await join({ email });
           alert('Thanks — you are on the list.');
         }}
       >

@@ -649,16 +649,21 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 		params = append(params, v)
 		return fmt.Sprintf("($%d::text)::%s", len(params), colType(col))
 	}
+	returning := identityMaySelectInsertedRows(id, t)
 	insertSQL := func() string {
 		cols, vals := []string{}, []string{}
 		for _, x := range append(append([]kv{}, keys...), sets...) {
 			cols = append(cols, manifest.QuoteIdent(x.col))
 			vals = append(vals, ph(x.col, x.val))
 		}
-		if len(cols) == 0 {
-			return "insert into " + T + " default values returning *"
+		ret := ""
+		if returning {
+			ret = " returning *"
 		}
-		return fmt.Sprintf("insert into %s (%s) values (%s) returning *", T, strings.Join(cols, ", "), strings.Join(vals, ", "))
+		if len(cols) == 0 {
+			return "insert into " + T + " default values" + ret
+		}
+		return fmt.Sprintf("insert into %s (%s) values (%s)%s", T, strings.Join(cols, ", "), strings.Join(vals, ", "), ret)
 	}
 	existWhere, existParams := "", []any{}
 	if len(keys) > 0 {
@@ -700,23 +705,46 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	rows, err := tx.Query(ctx, sql, params...)
-	if err != nil {
-		return nil, mapPgErr(err)
-	}
-	res, err := collect(rows, 1000, s.Cfg.MaxResultBytes, true)
-	if err != nil {
-		return nil, mapPgErr(err)
+	var res *Result
+	if a.Kind == "insert_data" && !returning {
+		tag, err := tx.Exec(ctx, sql, params...)
+		if err != nil {
+			return nil, mapPgErr(err)
+		}
+		if tag.RowsAffected() == 0 {
+			return nil, errf(500, "insert did not affect any rows")
+		}
+		res = insertResultOK()
+	} else {
+		rows, err := tx.Query(ctx, sql, params...)
+		if err != nil {
+			return nil, mapPgErr(err)
+		}
+		res, err = collect(rows, 1000, s.Cfg.MaxResultBytes, true)
+		if err != nil {
+			return nil, mapPgErr(err)
+		}
 	}
 	if res.RowCount == 0 && a.Kind == "merge_data" && a.Upsert {
 		params = params[:0]
 		isql := insertSQL()
-		rows, err := tx.Query(ctx, isql, params...)
-		if err != nil {
-			return nil, mapPgErr(err)
-		}
-		if res, err = collect(rows, 1000, s.Cfg.MaxResultBytes, true); err != nil {
-			return nil, mapPgErr(err)
+		if !returning {
+			tag, err := tx.Exec(ctx, isql, params...)
+			if err != nil {
+				return nil, mapPgErr(err)
+			}
+			if tag.RowsAffected() == 0 {
+				return nil, errf(500, "insert did not affect any rows")
+			}
+			res = insertResultOK()
+		} else {
+			rows, err := tx.Query(ctx, isql, params...)
+			if err != nil {
+				return nil, mapPgErr(err)
+			}
+			if res, err = collect(rows, 1000, s.Cfg.MaxResultBytes, true); err != nil {
+				return nil, mapPgErr(err)
+			}
 		}
 	}
 	if res.RowCount == 0 && a.Kind != "insert_data" {
