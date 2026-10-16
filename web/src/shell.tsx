@@ -307,7 +307,7 @@ function MobileBar({ onMenu }: { onMenu: () => void }) {
 }
 
 function AppTabList({ tabApps, active, onPick, className }: { tabApps: any[]; active: string | null; onPick?: () => void; className?: string }) {
-  const { closeTab, path, apps } = useShell();
+  const { closeTab, path, apps, tabs } = useShell();
   const [addOpen, setAddOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
