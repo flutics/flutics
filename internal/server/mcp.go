@@ -16,6 +16,7 @@ import (
 )
 
 type mcpClientKey struct{}
+type mcpPrincipalKey struct{}
 
 // mcpHTTP serves the MCP tools over Streamable HTTP at /mcp.
 //
@@ -34,7 +35,29 @@ func (s *Server) mcpHTTP(root func() http.Handler) http.Handler {
 		if c == nil {
 			return nil
 		}
-		return mcpserver.NewRemote(version.Version, c)
+		hook := &mcpserver.ToolHook{
+			Before: func(ctx context.Context, tool string) error {
+				p, _ := ctx.Value(mcpPrincipalKey{}).(*Principal)
+				if p == nil {
+					return nil
+				}
+				return s.Svc.EnforceMCPQuota(ctx, p.UserID)
+			},
+			After: func(ctx context.Context, tool string, err error) {
+				p, _ := ctx.Value(mcpPrincipalKey{}).(*Principal)
+				if p == nil {
+					return
+				}
+				meta := map[string]any{"tool": tool}
+				if err != nil {
+					meta["error"] = err.Error()
+					s.Svc.AuditDenied(ctx, "", p.UserID, "mcp.tool", tool, 500, meta)
+					return
+				}
+				s.Svc.Audit(ctx, "", p.UserID, "", "mcp.tool", tool, meta)
+			},
+		}
+		return mcpserver.NewRemote(version.Version, c, hook)
 	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s.Svc.Cfg.MCPEnabled {
@@ -70,7 +93,14 @@ func (s *Server) mcpHTTP(root func() http.Handler) http.Handler {
 		}
 		c := &meadowclient.Client{URL: "http://meadow.internal", HTTP: &http.Client{Timeout: 2 * time.Minute,
 			Transport: loopback{h: root(), hdr: fwd, remote: r.RemoteAddr}}}
-		sdk.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), mcpClientKey{}, c)))
+		ctx := context.WithValue(r.Context(), mcpClientKey{}, c)
+		ctx = context.WithValue(ctx, mcpPrincipalKey{}, p)
+		rm := core.RequestMetaFrom(ctx)
+		rm.ActorKind = "mcp"
+		rm.IP = s.clientIP(r)
+		rm.UserAgent = r.UserAgent()
+		ctx = core.WithRequestMeta(ctx, rm)
+		sdk.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 

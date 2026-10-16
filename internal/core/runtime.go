@@ -629,11 +629,7 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 	for _, k := range a.Key {
 		isKey[k] = true
 	}
-	type kv struct {
-		col string
-		val any
-	}
-	sets, keys := []kv{}, []kv{}
+	sets, keys := []actionCol{}, []actionCol{}
 	var consumedFiles []string
 	for _, ar := range a.Args {
 		raw, present := args[ar.Name]
@@ -668,9 +664,9 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 			if val == nil {
 				return nil, errf(400, "key %q is required", ar.Name)
 			}
-			keys = append(keys, kv{ar.Name, val})
+			keys = append(keys, actionCol{ar.Name, val})
 		} else {
-			sets = append(sets, kv{ar.Name, val})
+			sets = append(sets, actionCol{ar.Name, val})
 		}
 	}
 	T := manifest.QuoteIdent(rt.Schema) + "." + manifest.QuoteIdent(t.Name)
@@ -682,7 +678,7 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 	returning := identityMaySelectInsertedRows(id, t)
 	insertSQL := func() string {
 		cols, vals := []string{}, []string{}
-		for _, x := range append(append([]kv{}, keys...), sets...) {
+		for _, x := range append(append([]actionCol{}, keys...), sets...) {
 			cols = append(cols, manifest.QuoteIdent(x.col))
 			vals = append(vals, ph(x.col, x.val))
 		}
@@ -714,6 +710,9 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 	var sql string
 	switch a.Kind {
 	case "insert_data":
+		if err := s.enforceRowsPerTable(ctx, rt, t.Name); err != nil {
+			return nil, err
+		}
 		sql = insertSQL()
 	case "merge_data":
 		if len(sets) == 0 {
@@ -796,7 +795,12 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 	for _, fid := range consumedFiles {
 		s.MarkUploadConsumed(ctx, fid)
 	}
-	s.Audit(ctx, rt.WorkspaceID, id.UserID, id.Email, "action.run", rt.Slug+"."+a.ID, map[string]any{"rows": res.RowCount})
+	if a.Kind == "insert_data" {
+		s.bumpCachedTableRows(rt.AppID, t.Name, 1)
+	}
+	cols := columnNamesFromSets(keys, sets)
+	rowID := rowIDFromResult(res)
+	s.AuditActionMutation(ctx, rt.WorkspaceID, id.UserID, rt.Slug, a.ID, t.Name, rowID, cols, "ok", 0)
 	return res, nil
 }
 

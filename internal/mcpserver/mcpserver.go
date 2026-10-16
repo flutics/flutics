@@ -71,19 +71,25 @@ func New(version string) *mcp.Server {
 			w = cfg.Workspace
 		}
 		return client.New(cfg), w, nil
-	})
+	}, nil)
+}
+
+// ToolHook runs before each tool (return error to abort) and after (err is the tool result).
+type ToolHook struct {
+	Before func(ctx context.Context, tool string) error
+	After  func(ctx context.Context, tool string, err error)
 }
 
 // NewRemote builds the MCP server for one HTTP request: every tool calls the
 // Meadow API through c (authenticated as the caller, so RBAC and RLS apply
 // exactly as for the API), and no tool reads or writes the server's files.
-func NewRemote(version string, c *client.Client) *mcp.Server {
-	return build(version, true, func(w string) (*client.Client, string, error) { return c, w, nil })
+func NewRemote(version string, c *client.Client, hook *ToolHook) *mcp.Server {
+	return build(version, true, func(w string) (*client.Client, string, error) { return c, w, nil }, hook)
 }
 
 var errNoFS = errors.New("dir is not available over HTTP: pass the file contents instead")
 
-func build(version string, remote bool, conn func(w string) (*client.Client, string, error)) *mcp.Server {
+func build(version string, remote bool, conn func(w string) (*client.Client, string, error), hook *ToolHook) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{Name: "meadow", Version: version}, &mcp.ServerOptions{Instructions: instructions})
 	needWS := func(w string) error {
 		if w == "" {
@@ -96,13 +102,13 @@ func build(version string, remote bool, conn func(w string) (*client.Client, str
 	}
 
 	mcp.AddTool(s, &mcp.Tool{Name: "get_manifest_schema", Description: "JSON Schema of meadow.yaml plus authoring rules. Read this before writing or changing a manifest."},
-		func(ctx context.Context, _ *mcp.CallToolRequest, _ empty) (*mcp.CallToolResult, any, error) {
+		withHook(hook, "get_manifest_schema", func(ctx context.Context, _ *mcp.CallToolRequest, _ empty) (*mcp.CallToolResult, any, error) {
 			return text(rules + "\n\nJSON Schema:\n" + string(manifest.JSONSchema)), nil, nil
-		})
+		}))
 
 	mcp.AddTool(s, &mcp.Tool{Name: "scaffold_app", Description: pick(remote, "Create a starter app (meadow.yaml, src/main.tsx, editor types). Writes to dir when given, otherwise returns the files.",
 		"Create a starter app (meadow.yaml, src/main.tsx, editor types) and return the files."), InputSchema: inputSchema[scaffoldIn](remote)},
-		func(ctx context.Context, _ *mcp.CallToolRequest, in scaffoldIn) (*mcp.CallToolResult, any, error) {
+		withHook(hook, "scaffold_app", func(ctx context.Context, _ *mcp.CallToolRequest, in scaffoldIn) (*mcp.CallToolResult, any, error) {
 			if in.Dir != "" && remote {
 				return nil, nil, errNoFS
 			}
@@ -118,10 +124,10 @@ func build(version string, remote bool, conn func(w string) (*client.Client, str
 				return nil, nil, err
 			}
 			return jsonResult(files)
-		})
+		}))
 
 	mcp.AddTool(s, &mcp.Tool{Name: "validate_manifest", Description: "Validate a meadow.yaml locally (schema, types, SQL, RLS expressions, exports). Returns errors and warnings.", InputSchema: inputSchema[validateIn](remote)},
-		func(ctx context.Context, _ *mcp.CallToolRequest, in validateIn) (*mcp.CallToolResult, any, error) {
+		withHook(hook, "validate_manifest", func(ctx context.Context, _ *mcp.CallToolRequest, in validateIn) (*mcp.CallToolResult, any, error) {
 			src := []byte(in.Manifest)
 			if len(src) == 0 {
 				if in.Dir == "" {
@@ -137,11 +143,11 @@ func build(version string, remote bool, conn func(w string) (*client.Client, str
 				src = b
 			}
 			return jsonResult(Validate(src))
-		})
+		}))
 
 	mcp.AddTool(s, &mcp.Tool{Name: "publish_app", Description: pick(remote, "Build and publish an app: either dir or manifest plus files (src/main.tsx and its relative imports). Applies additive schema migrations; destructive changes need force. Use dry_run to preview the plan.",
 		"Build and publish an app from manifest plus files (src/main.tsx and its relative imports; bundled on the server). Applies additive schema migrations; destructive changes need force. Use dry_run to preview the plan."), InputSchema: inputSchema[publishIn](remote)},
-		func(ctx context.Context, _ *mcp.CallToolRequest, in publishIn) (*mcp.CallToolResult, any, error) {
+		withHook(hook, "publish_app", func(ctx context.Context, _ *mcp.CallToolRequest, in publishIn) (*mcp.CallToolResult, any, error) {
 			c, w, err := conn(in.Workspace)
 			if err != nil {
 				return nil, nil, err
@@ -175,10 +181,10 @@ func build(version string, remote bool, conn func(w string) (*client.Client, str
 				return nil, nil, err
 			}
 			return jsonResult(res)
-		})
+		}))
 
 	mcp.AddTool(s, &mcp.Tool{Name: "list_workspaces", Description: "Workspaces the signed-in user belongs to, with their permissions."},
-		func(ctx context.Context, _ *mcp.CallToolRequest, _ empty) (*mcp.CallToolResult, any, error) {
+		withHook(hook, "list_workspaces", func(ctx context.Context, _ *mcp.CallToolRequest, _ empty) (*mcp.CallToolResult, any, error) {
 			c, _, err := conn("")
 			if err != nil {
 				return nil, nil, err
@@ -188,10 +194,10 @@ func build(version string, remote bool, conn func(w string) (*client.Client, str
 				return nil, nil, err
 			}
 			return jsonResult(out)
-		})
+		}))
 
 	mcp.AddTool(s, &mcp.Tool{Name: "list_apps", Description: "Apps and datasets in a workspace, with versions, imports and exports.", InputSchema: inputSchema[wsArg](remote)},
-		func(ctx context.Context, _ *mcp.CallToolRequest, in wsArg) (*mcp.CallToolResult, any, error) {
+		withHook(hook, "list_apps", func(ctx context.Context, _ *mcp.CallToolRequest, in wsArg) (*mcp.CallToolResult, any, error) {
 			c, w, err := conn(in.Workspace)
 			if err != nil {
 				return nil, nil, err
@@ -204,10 +210,10 @@ func build(version string, remote bool, conn func(w string) (*client.Client, str
 				return nil, nil, err
 			}
 			return jsonResult(out)
-		})
+		}))
 
 	mcp.AddTool(s, &mcp.Tool{Name: "get_app", Description: "An app's live manifest, tables, endpoints, data sharing grants and versions."},
-		func(ctx context.Context, _ *mcp.CallToolRequest, in appIn) (*mcp.CallToolResult, any, error) {
+		withHook(hook, "get_app", func(ctx context.Context, _ *mcp.CallToolRequest, in appIn) (*mcp.CallToolResult, any, error) {
 			c, w, err := conn(in.Workspace)
 			if err != nil {
 				return nil, nil, err
@@ -220,10 +226,10 @@ func build(version string, remote bool, conn func(w string) (*client.Client, str
 				return nil, nil, err
 			}
 			return jsonResult(out)
-		})
+		}))
 
-	call := func(kind string) func(context.Context, *mcp.CallToolRequest, callIn) (*mcp.CallToolResult, any, error) {
-		return func(ctx context.Context, _ *mcp.CallToolRequest, in callIn) (*mcp.CallToolResult, any, error) {
+	call := func(kind, tool string) func(context.Context, *mcp.CallToolRequest, callIn) (*mcp.CallToolResult, any, error) {
+		return withHook(hook, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in callIn) (*mcp.CallToolResult, any, error) {
 			c, w, err := conn(in.Workspace)
 			if err != nil {
 				return nil, nil, err
@@ -236,11 +242,26 @@ func build(version string, remote bool, conn func(w string) (*client.Client, str
 				return nil, nil, err
 			}
 			return jsonResult(out)
-		}
+		})
 	}
-	mcp.AddTool(s, &mcp.Tool{Name: "run_query", Description: "Run a declared query as the signed-in user (RLS applies). Returns columns and rows."}, call("queries"))
-	mcp.AddTool(s, &mcp.Tool{Name: "run_action", Description: "Run a declared action as the signed-in user (insert_data, merge_data, delete_data, call_webhook, transaction)."}, call("actions"))
+	mcp.AddTool(s, &mcp.Tool{Name: "run_query", Description: "Run a declared query as the signed-in user (RLS applies). Returns columns and rows."}, call("queries", "run_query"))
+	mcp.AddTool(s, &mcp.Tool{Name: "run_action", Description: "Run a declared action as the signed-in user (insert_data, merge_data, delete_data, call_webhook, transaction)."}, call("actions", "run_action"))
 	return s
+}
+
+func withHook[H any](hook *ToolHook, name string, fn func(context.Context, *mcp.CallToolRequest, H) (*mcp.CallToolResult, any, error)) func(context.Context, *mcp.CallToolRequest, H) (*mcp.CallToolResult, any, error) {
+	return func(ctx context.Context, req *mcp.CallToolRequest, in H) (*mcp.CallToolResult, any, error) {
+		if hook != nil && hook.Before != nil {
+			if err := hook.Before(ctx, name); err != nil {
+				return nil, nil, err
+			}
+		}
+		res, out, err := fn(ctx, req, in)
+		if hook != nil && hook.After != nil {
+			hook.After(ctx, name, err)
+		}
+		return res, out, err
+	}
 }
 
 // Validate parses and validates a manifest, returning a JSON-friendly report.

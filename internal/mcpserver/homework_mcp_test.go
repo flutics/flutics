@@ -56,7 +56,7 @@ func TestHomeworkMCP(t *testing.T) {
 	tok, _, _, err := client.New(&client.Config{URL: srv.URL}).Login("teacher@t.test", "correct-horse-1", "")
 	must(t, err)
 	api := client.New(&client.Config{URL: srv.URL, Token: tok, Workspace: "ws-a"})
-	s := mcpserver.NewRemote("test", api)
+	s := mcpserver.NewRemote("test", api, nil)
 	t1, t2 := mcp.NewInMemoryTransports()
 	_, err = s.Connect(context.Background(), t1, nil)
 	must(t, err)

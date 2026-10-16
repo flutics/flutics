@@ -61,6 +61,13 @@ func (s *Service) StageUpload(ctx context.Context, appID, actionRef, field, file
 	if n >= policy.MaxFilesPerActor {
 		return "", errf(429, "too many staged uploads")
 	}
+	var wsID string
+	if err := s.DB.QueryRow(ctx, `select workspace_id from meadow.apps where id = $1`, appID).Scan(&wsID); err != nil {
+		return "", err
+	}
+	if err := s.enforceUploadQuotas(ctx, appID, wsID, len(data)); err != nil {
+		return "", err
+	}
 	var uploadID string
 	if err := s.DB.QueryRow(ctx, `select gen_random_uuid()::text`).Scan(&uploadID); err != nil {
 		return "", err
@@ -85,7 +92,50 @@ func (s *Service) StageUpload(ctx context.Context, appID, actionRef, field, file
 	if err := tx.Commit(ctx); err != nil {
 		return "", err
 	}
+	actorID := ""
+	if id != nil {
+		actorID = id.UserID
+	}
+	s.Audit(ctx, wsID, actorID, "", "upload.create", uploadID, map[string]any{
+		"app_id": appID, "field": field, "bytes": len(data), "content_type": ct,
+	})
 	return uploadID, nil
+}
+
+// DeleteStagedUpload removes an unconsumed staged upload owned by the actor.
+func (s *Service) DeleteStagedUpload(ctx context.Context, appID, uploadID string, id *Identity) error {
+	actor := uploadActorKey(id)
+	var wsID string
+	var size int
+	var consumed *time.Time
+	err := s.DB.QueryRow(ctx, `select u.byte_size, a.workspace_id, u.consumed_at from meadow.app_uploads u
+		join meadow.apps a on a.id = u.app_id
+		where u.id = $1 and u.app_id = $2 and u.actor_key = $3 and u.expires_at > now()`,
+		uploadID, appID, actor).Scan(&size, &wsID, &consumed)
+	if noRows(err) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if consumed != nil {
+		return errf(400, "upload already used")
+	}
+	tag, err := s.DB.Exec(ctx, `delete from meadow.app_uploads where id = $1`, uploadID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	_ = s.addQuotaUsage(ctx, "app", appID, QuotaUploadCount, -1)
+	_ = s.addQuotaUsage(ctx, "app", appID, QuotaStorageBytes, int64(-size))
+	actorID := ""
+	if id != nil {
+		actorID = id.UserID
+	}
+	s.Audit(ctx, wsID, actorID, "", "upload.delete", uploadID, map[string]any{"app_id": appID, "bytes": size})
+	return nil
 }
 
 func writeUploadChunks(ctx context.Context, tx pgx.Tx, uploadID string, data []byte) error {
