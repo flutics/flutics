@@ -199,6 +199,94 @@ func TestPlanDestructive(t *testing.T) {
 	}
 }
 
+func TestPlanRoadmapV110ToV220(t *testing.T) {
+	n := Names{Schema: "app_roadmap", ExportSchema: "exports_app_roadmap", Role: "app_roadmap_rt", WorkspaceID: "00000000-0000-0000-0000-000000000001"}
+	oldBytes, err := os.ReadFile("testdata/roadmap-v1.1.0.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nextBytes, err := os.ReadFile("../../examples/roadmap/meadow.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := Parse(oldBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := Parse(nextBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := Validate(next); !r.OK() {
+		t.Fatal(r.Error())
+	}
+	p := BuildPlan(old, next, n)
+	for _, s := range p.Steps {
+		if s.Op == "add_column" && s.Target == "issue_activity.issue_id" {
+			t.Fatalf("issue_id must come from rename column card_id, not add_column: %v", p.Summary())
+		}
+	}
+	var issuePost, firstStatusCheck int
+	for i, s := range p.Steps {
+		if s.Op == "migrate_data" && s.Target == "issue_activity" {
+			issuePost = i
+		}
+		if s.Op == "alter_check" && (strings.HasPrefix(s.Target, "issue_activity.from_status") || strings.HasPrefix(s.Target, "issue_activity.to_status")) {
+			if firstStatusCheck == 0 {
+				firstStatusCheck = i
+			}
+		}
+	}
+	if issuePost == 0 {
+		t.Fatal("expected issue_activity post_migrate migrate_data step")
+	}
+	if firstStatusCheck == 0 {
+		t.Fatal("expected alter_check on issue_activity status columns")
+	}
+	if issuePost >= firstStatusCheck {
+		t.Fatalf("post_migrate must run before status check constraints (post=%d check=%d)", issuePost, firstStatusCheck)
+	}
+}
+
+func TestPlanRoadmapV110StepList(t *testing.T) {
+	if os.Getenv("MEADOW_PLAN_LIST") == "" {
+		t.Skip("set MEADOW_PLAN_LIST=1 to print the v1.1→v2.2 plan")
+	}
+	n := Names{Schema: "app_roadmap", ExportSchema: "exports_app_roadmap", Role: "app_roadmap_rt", WorkspaceID: "00000000-0000-0000-0000-000000000001"}
+	oldBytes, err := os.ReadFile("testdata/roadmap-v1.1.0.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nextBytes, err := os.ReadFile("../../examples/roadmap/meadow.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := Parse(oldBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := Parse(nextBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := BuildPlan(old, next, n)
+	skip := map[string]bool{"setup": true, "policies": true, "grants": true, "drop_export_views": true}
+	for _, s := range p.Steps {
+		if skip[s.Op] {
+			continue
+		}
+		line := s.Op + " " + s.Target
+		if s.Destructive {
+			line = "DESTRUCTIVE " + line
+		}
+		if s.Note != "" {
+			line += " (" + s.Note + ")"
+		}
+		t.Log(line)
+	}
+	t.Log("destructive:", p.Destructive)
+}
+
 func TestPlanRenameTable(t *testing.T) {
 	n := Names{Schema: "app_x", ExportSchema: "exports_app_x", Role: "app_x_rt", WorkspaceID: "00000000-0000-0000-0000-000000000000"}
 	old := mustParse(t, base)

@@ -3,9 +3,12 @@ package manifest
 import (
 	"fmt"
 	"reflect"
+	"regexp"
 	"sort"
 	"strings"
 )
+
+var renameColumnRE = regexp.MustCompile(`(?i)rename\s+column\s+([a-z_][a-z0-9_]*)\s+to\s+([a-z_][a-z0-9_]*)`)
 
 // Step is one migration step. Destructive steps need --force.
 type Step struct {
@@ -131,9 +134,9 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 				sqls = append(sqls, strings.ReplaceAll(stmt, "{schema}", S))
 			}
 			p.add(Step{Op: "rename_table", Target: t.RenameFrom + " -> " + t.Name, SQL: sqls})
-			ot := oldTables[t.RenameFrom]
+			ot := tableAfterMigrateRenames(oldTables[t.RenameFrom], t.Migrate)
 			oldTables[t.Name] = ot
-			diffTableBeforePostMigrate(p, ot, t, n)
+			diffTableAddColumns(p, ot, t, n)
 			if len(t.PostMigrate) > 0 {
 				post := []string{}
 				for _, stmt := range t.PostMigrate {
@@ -141,6 +144,7 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 				}
 				p.add(Step{Op: "migrate_data", Target: t.Name, SQL: post})
 			}
+			diffTableAlterColumns(p, ot, t, n)
 			diffTableDropRemoved(p, ot, t, n)
 			continue
 		}
@@ -370,12 +374,40 @@ func indexSQL(T, table string, cols []string) string {
 }
 
 func diffTable(p *Plan, ot, t *Table, n Names) {
-	diffTableBeforePostMigrate(p, ot, t, n)
+	diffTableAddColumns(p, ot, t, n)
+	diffTableAlterColumns(p, ot, t, n)
 	diffTableDropRemoved(p, ot, t, n)
 }
 
-// ponytail: post_migrate runs after new columns exist but before dropped columns are removed.
-func diffTableBeforePostMigrate(p *Plan, ot, t *Table, n Names) {
+// tableAfterMigrateRenames returns a copy of ot with column names updated for migrate rename-column SQL.
+func tableAfterMigrateRenames(ot *Table, migrate []string) *Table {
+	if ot == nil {
+		return nil
+	}
+	renames := map[string]string{}
+	for _, stmt := range migrate {
+		if m := renameColumnRE.FindStringSubmatch(stmt); len(m) == 3 {
+			renames[m[1]] = m[2]
+		}
+	}
+	if len(renames) == 0 {
+		return ot
+	}
+	nt := &Table{
+		Name: ot.Name, Visibility: ot.Visibility, ShareWith: ot.ShareWith,
+		Indexes: ot.Indexes, RLS: ot.RLS, Columns: make([]*Column, 0, len(ot.Columns)),
+	}
+	for _, c := range ot.Columns {
+		cp := *c
+		if to, ok := renames[c.Name]; ok {
+			cp.Name = to
+		}
+		nt.Columns = append(nt.Columns, &cp)
+	}
+	return nt
+}
+
+func diffTableAddColumns(p *Plan, ot, t *Table, n Names) {
 	T := q(n.Schema) + "." + q(t.Name)
 	for _, c := range t.Columns {
 		oc := ot.Column(c.Name)
@@ -392,6 +424,15 @@ func diffTableBeforePostMigrate(p *Plan, ot, t *Table, n Names) {
 				st.SQL = append(st.SQL, fmt.Sprintf("alter table %s add constraint %s unique (%s)", T, uniqueName(t.Name, c.Name), q(c.Name)))
 			}
 			p.add(st)
+		}
+	}
+}
+
+func diffTableAlterColumns(p *Plan, ot, t *Table, n Names) {
+	T := q(n.Schema) + "." + q(t.Name)
+	for _, c := range t.Columns {
+		oc := ot.Column(c.Name)
+		if oc == nil {
 			continue
 		}
 		target := t.Name + "." + c.Name
