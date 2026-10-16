@@ -150,7 +150,7 @@ func seedRowsAndPrefs(ctx context.Context, s *core.Service, salesID string, ids 
 // seededTables hold the demo rows; seedRows fills them in one transaction.
 var seededTables = []struct{ app, table string }{
 	{"sales-crm", "companies"}, {"sales-crm", "deals"}, {"revenue-report", "bookings"},
-	{"ops-tickets", "tickets"}, {"roadmap", "cards"}, {"fx-rates", "rates"},
+	{"ops-tickets", "tickets"}, {"roadmap", "issues"}, {"fx-rates", "rates"},
 }
 
 // ensureMissingSeedApps publishes any seeded example app that is not on the
