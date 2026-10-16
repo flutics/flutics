@@ -124,7 +124,7 @@ every push and pull request to `main` with three parallel jobs:
 | Job | Checks |
 | --- | --- |
 | **Go** | `go build`, `go vet`, `go test ./...` against a Postgres 17 service (`MEADOW_TEST_DATABASE_URL`; fails if any test skips), `govulncheck` |
-| **Web** | `npm ci`, `npm run build`, `npm audit --audit-level=high` |
+| **Web** | `npm ci`, `npm run build`, `npm audit --omit=dev --audit-level=high` |
 | **Container** | `docker build`, Trivy image scan (fail on fixable HIGH/CRITICAL), CycloneDX SBOM uploaded as a workflow artifact |
 
 Go and npm dependencies are cached; newer runs on the same branch cancel in-flight
