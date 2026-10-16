@@ -1,5 +1,7 @@
 # Homework sample product
 
+Rebuild plan and UI spec: [homework-design.md](homework-design.md).
+
 Two apps demonstrate capability links, anonymous audio uploads, and a mobile-first student experience.
 
 | App | Slug | Audience |
@@ -17,7 +19,7 @@ All tables live in **homework-teacher**:
 - `submissions` — status (`not_started` → `submitted` → `graded`), total score
 - `answers` — text and/or `file` audio id, per-question score and feedback
 
-The public **homework** app imports protected exports and actions from **homework-teacher** (`student_assignment_v1`, `student_questions_v1`, `student_*` actions).
+The public **homework** app imports protected exports and actions from **homework-teacher** (`student_assignment_v2`, `student_questions_v1`, `student_*` actions).
 
 ## Security
 
