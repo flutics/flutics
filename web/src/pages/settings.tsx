@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Input, Modal, Select } from 'antd';
-import { del, get, patch, post, put } from '../api';
+import { api, del, get, patch, post, put } from '../api';
+import type { Branding } from '../branding';
 import { I } from '../icons';
 import { useShell } from '../shell';
 import { Cli, PageH, Seg, Switch, ago, copy, fmtDate, useToast } from '../util';
@@ -828,6 +829,83 @@ function Telemetry() {
   );
 }
 
+function WorkspaceBrandingAdmin() {
+  const { ws } = useShell();
+  const toast = useToast();
+  const [form, setForm] = useState({ brand_name: '', logo_url: '', primary_color: '', favicon_url: '' });
+  const [preview, setPreview] = useState<Branding | undefined>();
+  useEffect(() => {
+    get(`/workspaces/${ws.slug}/branding`).then((b: Branding) => {
+      setPreview(b);
+      setForm({
+        brand_name: b.brand_name && b.brand_name !== ws.name ? b.brand_name : '',
+        logo_url: b.logo_url?.startsWith('/api/') ? '' : b.logo_url || '',
+        primary_color: b.primary_color || '',
+        favicon_url: b.favicon_url?.startsWith('/api/') ? '' : b.favicon_url || '',
+      });
+    });
+  }, [ws.slug, ws.name]);
+  const save = async () => {
+    try {
+      const b = await put(`/workspaces/${ws.slug}/branding`, {
+        brand_name: form.brand_name,
+        logo_url: form.logo_url,
+        primary_color: form.primary_color,
+        favicon_url: form.favicon_url,
+      });
+      setPreview(b);
+      toast('Workspace branding saved');
+    } catch (e: any) {
+      toast(e.message, 'error');
+    }
+  };
+  const upload = async (kind: 'logo' | 'favicon', file: File | null) => {
+    if (!file) return;
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const b = await api('POST', `/workspaces/${ws.slug}/branding/${kind}`, fd);
+      setPreview(b);
+      toast(kind === 'logo' ? 'Logo uploaded' : 'Favicon uploaded');
+    } catch (e: any) {
+      toast(e.message, 'error');
+    }
+  };
+  return (
+    <div className="panel" style={{ maxWidth: 620 }}>
+      <p style={{ color: 'var(--tx3)', fontSize: 12.5, marginTop: 0 }}>
+        Customize the panel header, sign-in page, browser tab title and favicon. Apps inherit the primary color in the sandbox.
+      </p>
+      <div className="srow">
+        <div className="l"><b>Brand name</b><span>Leave empty to use the workspace name</span></div>
+        <input className="inp" style={{ width: 240 }} value={form.brand_name} onChange={(e) => setForm({ ...form, brand_name: e.target.value })} placeholder={ws.name} />
+      </div>
+      <div className="srow">
+        <div className="l"><b>Primary color</b><span>antd theme token (hex)</span></div>
+        <input className="inp" style={{ width: 120 }} value={form.primary_color} onChange={(e) => setForm({ ...form, primary_color: e.target.value })} placeholder="#059669" />
+      </div>
+      <div className="srow">
+        <div className="l"><b>Logo URL</b><span>Or upload below</span></div>
+        <input className="inp" style={{ width: 240 }} value={form.logo_url} onChange={(e) => setForm({ ...form, logo_url: e.target.value })} placeholder="https://…" />
+      </div>
+      <div className="srow">
+        <div className="l"><b>Logo file</b><span>PNG, SVG or JPEG, max 2 MiB</span></div>
+        <input type="file" accept="image/*" onChange={(e) => upload('logo', e.target.files?.[0] || null)} />
+        {preview?.logo_url && <span style={{ fontSize: 12, color: 'var(--tx3)' }}>Current: {preview.logo_url}</span>}
+      </div>
+      <div className="srow">
+        <div className="l"><b>Favicon URL</b></div>
+        <input className="inp" style={{ width: 240 }} value={form.favicon_url} onChange={(e) => setForm({ ...form, favicon_url: e.target.value })} />
+      </div>
+      <div className="srow">
+        <div className="l"><b>Favicon file</b></div>
+        <input type="file" accept="image/*,.ico" onChange={(e) => upload('favicon', e.target.files?.[0] || null)} />
+      </div>
+      <button className="btn p" onClick={save} style={{ marginTop: 8 }}>Save branding</button>
+    </div>
+  );
+}
+
 export function Settings() {
   const { tab = 'profile' } = useParams();
   const { can, path, me } = useShell();
@@ -837,7 +915,7 @@ export function Settings() {
     ['appearance', 'Appearance'],
     ['tokens', 'API tokens'],
   ];
-  if (can('workspaces:update')) tabs.push(['sso', 'SSO & SCIM'], ['connections', 'Connections']);
+  if (can('workspaces:update')) tabs.push(['branding', 'Branding'], ['sso', 'SSO & SCIM'], ['connections', 'Connections']);
   if (me.instance_admin) tabs.push(['storage', 'Storage'], ['telemetry', 'Telemetry']);
   return (
     <div className="pg">
@@ -846,7 +924,7 @@ export function Settings() {
         {tabs.map(([k, l]) => (
           <button key={k} className={tab === k ? 'on' : ''} onClick={() => nav(path('settings/' + k))}>
             {l}
-            {(k === 'sso' || k === 'connections' || k === 'storage' || k === 'telemetry') && (
+            {(k === 'branding' || k === 'sso' || k === 'connections' || k === 'storage' || k === 'telemetry') && (
               <span className="tg" style={{ marginLeft: 4 }}>
                 Admin
               </span>
@@ -857,6 +935,7 @@ export function Settings() {
       {tab === 'profile' && <Profile />}
       {tab === 'appearance' && <Appearance />}
       {tab === 'tokens' && <Tokens />}
+      {tab === 'branding' && can('workspaces:update') && <WorkspaceBrandingAdmin />}
       {tab === 'sso' && can('workspaces:update') && <SSO />}
       {tab === 'connections' && can('workspaces:update') && <ConnectionsAdmin />}
       {tab === 'storage' && me.instance_admin && <Storage />}

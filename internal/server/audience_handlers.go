@@ -1,6 +1,8 @@
 package server
 
 import (
+	"context"
+	"strings"
 	"time"
 
 	"github.com/allanbr/meadow/internal/auth"
@@ -9,6 +11,22 @@ import (
 )
 
 const externalPerm = "external"
+
+func (s *Server) rejectExternalPrincipal(ctx context.Context, p *Principal, rt Route) error {
+	if p == nil || p.UserID == "" || !s.Svc.ExternalUserID(ctx, p.UserID) {
+		return nil
+	}
+	if strings.Contains(rt.Path, "/mcp") {
+		return &core.Error{Status: 403, Code: "forbidden", Msg: "external users cannot use MCP"}
+	}
+	if !strings.Contains(rt.Path, "{ws}") {
+		return &core.Error{Status: 403, Code: "forbidden", Msg: "external users cannot use this endpoint"}
+	}
+	if rt.Perm != "" && !strings.Contains(rt.Perm, externalPerm) {
+		return &core.Error{Status: 403, Code: "forbidden", Msg: "external users cannot use this endpoint"}
+	}
+	return nil
+}
 
 func (s *Server) listExternalApps(c *Ctx) error {
 	if !c.External {
@@ -124,7 +142,7 @@ func (s *Server) acceptInvite(c *Ctx) error {
 func (s *Server) publicAppToken(c *Ctx) error {
 	ctx := c.R.Context()
 	if !s.Svc.Limiter.Allow(ctx, "pub:tok:"+s.clientIP(c.R), 60, time.Minute) {
-		return &core.Error{Status: 429, Msg: "rate limit exceeded"}
+		return &core.Error{Status: 429, Code: "rate_limited", Msg: "rate limit exceeded"}
 	}
 	ws, err := s.Svc.GetWorkspace(ctx, c.Param("ws"))
 	if err != nil {
@@ -164,7 +182,7 @@ func (s *Server) publicAction(c *Ctx) error { return s.publicCall(c, true) }
 func (s *Server) publicCall(c *Ctx, action bool) error {
 	ctx := c.R.Context()
 	if !s.Svc.Limiter.Allow(ctx, "pub:rt:"+s.clientIP(c.R), 120, time.Minute) {
-		return &core.Error{Status: 429, Msg: "rate limit exceeded"}
+		return &core.Error{Status: 429, Code: "rate_limited", Msg: "rate limit exceeded"}
 	}
 	ws, err := s.Svc.GetWorkspace(ctx, c.Param("ws"))
 	if err != nil {

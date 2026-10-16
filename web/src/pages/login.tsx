@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { get, post, setCSRF } from '../api';
 import { Logo } from '../icons';
+import { applyDocumentBranding, displayBrandName, type Branding } from '../branding';
 
 export function Login({ mode }: { mode: 'light' | 'dark' }) {
   const [email, setEmail] = useState('');
@@ -8,9 +9,25 @@ export function Login({ mode }: { mode: 'light' | 'dark' }) {
   const [err, setErr] = useState(new URLSearchParams(location.search).get('error') || '');
   const [busy, setBusy] = useState(false);
   const [sso, setSso] = useState<{ workspace: string; name: string; url: string }[]>([]);
+  const [branding, setBranding] = useState<Branding | undefined>();
+  const wsSlug = new URLSearchParams(location.search).get('workspace') || '';
   useEffect(() => {
     get('/auth/providers').then((p) => setSso(p.sso || [])).catch(() => {});
   }, []);
+  useEffect(() => {
+    const slug = wsSlug || sso[0]?.workspace;
+    if (!slug) {
+      applyDocumentBranding(undefined, '', mode === 'dark');
+      setBranding(undefined);
+      return;
+    }
+    get(`/public/workspaces/${slug}/branding`)
+      .then((b: Branding) => {
+        setBranding(b);
+        applyDocumentBranding(b, b.brand_name || '', mode === 'dark');
+      })
+      .catch(() => applyDocumentBranding(undefined, '', mode === 'dark'));
+  }, [wsSlug, sso, mode]);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
@@ -28,8 +45,8 @@ export function Login({ mode }: { mode: 'light' | 'dark' }) {
     <div className="mk login" data-theme={mode} style={{ display: 'grid', gridTemplateColumns: '1fr' }}>
       <form className="login-card" onSubmit={submit}>
         <div className="brand">
-          <Logo size={22} />
-          Meadow
+          {branding?.logo_url ? <img src={branding.logo_url} alt="" width={22} height={22} style={{ borderRadius: 5, objectFit: 'cover' }} /> : <Logo size={22} />}
+          {displayBrandName(branding)}
         </div>
         <h1>Sign in</h1>
         {err && <div className="err">{err}</div>}

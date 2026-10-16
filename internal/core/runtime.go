@@ -173,7 +173,7 @@ func (s *Service) rateLimit(ctx context.Context, key, spec string) error {
 		return nil
 	}
 	if !s.Limiter.Allow(ctx, key, n, time.Duration(per)*time.Second) {
-		return errf(429, "rate limit exceeded (%s)", spec)
+		return codedErr(429, "rate_limited", "rate limit exceeded (%s)", spec)
 	}
 	return nil
 }
@@ -370,7 +370,7 @@ func mapPgErr(err error) error {
 		case "23503":
 			return errf(400, "referenced row does not exist")
 		case "23514":
-			return errf(400, "value violates constraint %s", pe.ConstraintName)
+			return codedErr(422, "unprocessable_entity", "value violates constraint %s", pe.ConstraintName)
 		case "23502":
 			return errf(400, "%s is required", pe.ColumnName)
 		case "22P02", "22007", "22008", "22003":
@@ -594,6 +594,9 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 	if t == nil {
 		return nil, errf(500, "table %s missing", a.Table)
 	}
+	if err := CheckTableAccess(id, t, a.Kind != "call_webhook"); err != nil {
+		return nil, err
+	}
 	colType := func(name string) string {
 		if name == "id" {
 			return "uuid"
@@ -657,6 +660,15 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 		}
 		return fmt.Sprintf("insert into %s (%s) values (%s) returning *", T, strings.Join(cols, ", "), strings.Join(vals, ", "))
 	}
+	existWhere, existParams := "", []any{}
+	if len(keys) > 0 {
+		w := []string{}
+		for i, k := range keys {
+			existParams = append(existParams, k.val)
+			w = append(w, fmt.Sprintf("%s = ($%d::text)::%s", manifest.QuoteIdent(k.col), i+1, colType(k.col)))
+		}
+		existWhere = strings.Join(w, " and ")
+	}
 	where := func() string {
 		w := []string{}
 		for _, k := range keys {
@@ -708,7 +720,12 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 		}
 	}
 	if res.RowCount == 0 && a.Kind != "insert_data" {
-		return nil, errf(404, "no matching row, or row-level security does not allow this change")
+		if existWhere == "" {
+			return nil, errNotFoundRow()
+		}
+		if err := s.refuseZeroRows(ctx, tx, rt, t.Name, existWhere, existParams); err != nil {
+			return nil, err
+		}
 	}
 	afterCommit, err := emit(ctx, tx, res)
 	if err != nil {

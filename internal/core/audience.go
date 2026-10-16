@@ -32,8 +32,8 @@ type AudienceMember struct {
 
 // ExternalUser is an external user in a workspace.
 type ExternalUser struct {
-	User      *User    `json:"user"`
-	AppSlugs  []string `json:"apps,omitempty"`
+	User      *User      `json:"user"`
+	AppSlugs  []string   `json:"apps,omitempty"`
 	InvitedAt *time.Time `json:"invited_at,omitempty"`
 }
 
@@ -74,6 +74,35 @@ type SetAppAudienceInput struct {
 	Members       []AudienceMember
 }
 
+func (s *Service) validateAudienceMember(ctx context.Context, q pgx.Tx, wsID string, mem AudienceMember) error {
+	if mem.Type != "user" && mem.Type != "group" {
+		return errf(400, "member type must be user or group")
+	}
+	if mem.Type == "group" {
+		var ok bool
+		err := q.QueryRow(ctx, `select exists(select 1 from meadow.groups where id = $1 and workspace_id = $2)`, mem.ID, wsID).Scan(&ok)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errf(400, "group %s is not in this workspace", mem.ID)
+		}
+		return nil
+	}
+	var ok bool
+	err := q.QueryRow(ctx, `select exists(
+		select 1 from meadow.workspace_members where workspace_id = $1 and user_id = $2
+		union all
+		select 1 from meadow.workspace_external_members where workspace_id = $1 and user_id = $2)`, wsID, mem.ID).Scan(&ok)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errf(400, "user %s is not a member of this workspace", mem.ID)
+	}
+	return nil
+}
+
 // SetAppAudience updates sharing; manifest access flags must allow external/public modes.
 func (s *Service) SetAppAudience(ctx context.Context, wsID, appID, actorID string, m *manifest.Manifest, in SetAppAudienceInput) (*AppAudience, error) {
 	mode := in.Mode
@@ -89,9 +118,6 @@ func (s *Service) SetAppAudience(ctx context.Context, wsID, appID, actorID strin
 	if mode == AudienceExternal && !m.Access.External {
 		return nil, errf(400, "manifest access.external must be true before sharing with external users")
 	}
-	if mode == AudiencePublic && !in.PublicEnabled {
-		in.PublicEnabled = false
-	}
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -99,6 +125,11 @@ func (s *Service) SetAppAudience(ctx context.Context, wsID, appID, actorID strin
 	defer tx.Rollback(ctx)
 	if err := s.ensureAppAudienceTx(ctx, tx, appID); err != nil {
 		return nil, err
+	}
+	for _, mem := range in.Members {
+		if err := s.validateAudienceMember(ctx, tx, wsID, mem); err != nil {
+			return nil, err
+		}
 	}
 	if _, err := tx.Exec(ctx, `update meadow.app_audience set mode = $2, public_enabled = $3, updated_at = now(), updated_by = $4 where app_id = $1`,
 		appID, mode, in.PublicEnabled, nullable(actorID)); err != nil {
@@ -108,9 +139,6 @@ func (s *Service) SetAppAudience(ctx context.Context, wsID, appID, actorID strin
 		return nil, err
 	}
 	for _, mem := range in.Members {
-		if mem.Type != "user" && mem.Type != "group" {
-			return nil, errf(400, "member type must be user or group")
-		}
 		if _, err := tx.Exec(ctx, `insert into meadow.app_audience_members(app_id, subject_type, subject_id) values ($1,$2,$3)`,
 			appID, mem.Type, mem.ID); err != nil {
 			return nil, err
@@ -136,79 +164,121 @@ func (s *Service) IsExternalMember(ctx context.Context, wsID, userID string) (bo
 	return ok, err
 }
 
-func (s *Service) IsInternalMember(ctx context.Context, wsID, userID string) bool {
-	return s.IsMember(ctx, wsID, userID)
-}
-
 func (s *Service) AddExternalMember(ctx context.Context, wsID, userID string) error {
 	_, err := s.DB.Exec(ctx, `insert into meadow.workspace_external_members(workspace_id, user_id) values ($1,$2) on conflict do nothing`, wsID, userID)
 	return err
 }
 
-// CreateExternalUser creates an external user and optional invite token hash (caller emails the link).
+func (s *Service) appManifest(ctx context.Context, appID string) (*manifest.Manifest, error) {
+	var mj []byte
+	err := s.DB.QueryRow(ctx, `select v.manifest from meadow.apps a join meadow.app_versions v on v.id = a.current_version_id where a.id = $1`, appID).Scan(&mj)
+	if err != nil {
+		return nil, err
+	}
+	return manifest.FromJSON(mj)
+}
+
+// CreateExternalUser creates an external user, invite, and app grants in one transaction.
 func (s *Service) CreateExternalUser(ctx context.Context, orgID, wsID, email, name, password, actorID string, appIDs []string) (*User, string, error) {
+	if appIDs == nil {
+		appIDs = []string{}
+	}
 	email = strings.TrimSpace(strings.ToLower(email))
-	u, err := s.CreateUser(ctx, orgID, email, name, password, "invite", nil)
+	if !strings.Contains(email, "@") || len(email) > 254 {
+		return nil, "", errf(400, "a valid email is required")
+	}
+	var hash *string
+	if password != "" {
+		h, err := auth.HashPassword(password)
+		if err != nil {
+			return nil, "", errf(400, "%v", err)
+		}
+		hash = &h
+	}
+	if name == "" {
+		name = strings.Split(email, "@")[0]
+	}
+	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return nil, "", err
 	}
-	if _, err := s.DB.Exec(ctx, `update meadow.users set kind = 'external' where id = $1`, u.ID); err != nil {
+	defer tx.Rollback(ctx)
+	u := &User{}
+	err = tx.QueryRow(ctx, `insert into meadow.users(org_id, email, name, password_hash, source, kind)
+		values ($1,$2,$3,$4,'invite','external') returning `+userCols, orgID, email, name, hash).Scan(
+		&u.ID, &u.OrgID, &u.Email, &u.Name, &u.Kind, &u.Status, &u.Source, &u.ExternalID, &u.CreatedAt, &u.LastActiveAt, &u.PasswordHash)
+	if isUnique(err) {
+		return nil, "", errf(409, "a user with this email already exists")
+	}
+	if err != nil {
 		return nil, "", err
 	}
-	u.Kind = "external"
-	if err := s.AddExternalMember(ctx, wsID, u.ID); err != nil {
+	if _, err := tx.Exec(ctx, `insert into meadow.workspace_external_members(workspace_id, user_id) values ($1,$2)`, wsID, u.ID); err != nil {
 		return nil, "", err
 	}
 	raw := auth.NewToken("inv")
-	hash := sha256.Sum256([]byte(raw))
+	sum := sha256.Sum256([]byte(raw))
 	exp := time.Now().Add(7 * 24 * time.Hour)
-	if _, err := s.DB.Exec(ctx, `insert into meadow.external_invites(workspace_id, email, user_id, token_hash, expires_at, invited_by, app_ids)
-		values ($1,$2,$3,$4,$5,$6,$7)`, wsID, email, u.ID, hash[:], exp, nullable(actorID), appIDs); err != nil {
+	if _, err := tx.Exec(ctx, `insert into meadow.external_invites(workspace_id, email, user_id, token_hash, expires_at, invited_by, app_ids)
+		values ($1,$2,$3,$4,$5,$6,$7)`, wsID, email, u.ID, sum[:], exp, nullable(actorID), appIDs); err != nil {
 		return nil, "", err
 	}
 	for _, appID := range appIDs {
-		if err := s.grantExternalUserApp(ctx, appID, u.ID); err != nil {
+		if err := s.grantExternalUserAppTx(ctx, tx, appID, u.ID); err != nil {
 			return nil, "", err
 		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, "", err
 	}
 	s.Audit(ctx, wsID, actorID, "", "external.invite", email, map[string]any{"user_id": u.ID, "apps": appIDs})
 	return u, raw, nil
 }
 
-func (s *Service) grantExternalUserApp(ctx context.Context, appID, userID string) error {
-	if err := s.ensureAppAudience(ctx, appID); err != nil {
-		return err
-	}
-	_, err := s.DB.Exec(ctx, `update meadow.app_audience set mode = 'external', updated_at = now() where app_id = $1 and mode = 'internal'`, appID)
+func (s *Service) grantExternalUserAppTx(ctx context.Context, tx pgx.Tx, appID, userID string) error {
+	m, err := s.appManifestTx(ctx, tx, appID)
 	if err != nil {
 		return err
 	}
-	_, err = s.DB.Exec(ctx, `insert into meadow.app_audience_members(app_id, subject_type, subject_id) values ($1,'user',$2) on conflict do nothing`, appID, userID)
+	if !m.Access.External {
+		return errf(400, "app does not allow external sharing (access.external is false)")
+	}
+	if err := s.ensureAppAudienceTx(ctx, tx, appID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `update meadow.app_audience set mode = 'external', updated_at = now() where app_id = $1 and mode = 'internal'`, appID); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `insert into meadow.app_audience_members(app_id, subject_type, subject_id) values ($1,'user',$2) on conflict do nothing`, appID, userID)
 	return err
 }
 
-// AcceptExternalInvite validates a magic link and optionally sets a password.
-func (s *Service) AcceptExternalInvite(ctx context.Context, rawToken, password string) (*User, error) {
-	hash := sha256.Sum256([]byte(strings.TrimSpace(rawToken)))
-	var userID, wsID string
-	var accepted *time.Time
-	err := s.DB.QueryRow(ctx, `select user_id, workspace_id, accepted_at from meadow.external_invites
-		where token_hash = $1 and expires_at > now()`, hash[:]).Scan(&userID, &wsID, &accepted)
-	if noRows(err) {
-		return nil, errf(400, "invite is invalid or expired")
-	}
+func (s *Service) appManifestTx(ctx context.Context, tx pgx.Tx, appID string) (*manifest.Manifest, error) {
+	var mj []byte
+	err := tx.QueryRow(ctx, `select v.manifest from meadow.apps a join meadow.app_versions v on v.id = a.current_version_id where a.id = $1`, appID).Scan(&mj)
 	if err != nil {
 		return nil, err
 	}
-	if accepted != nil {
-		return s.GetUser(ctx, userID)
+	return manifest.FromJSON(mj)
+}
+
+// AcceptExternalInvite validates a magic link (single-use) and optionally sets a password.
+func (s *Service) AcceptExternalInvite(ctx context.Context, rawToken, password string) (*User, error) {
+	hash := sha256.Sum256([]byte(strings.TrimSpace(rawToken)))
+	var userID string
+	err := s.DB.QueryRow(ctx, `update meadow.external_invites set accepted_at = now()
+		where token_hash = $1 and accepted_at is null and expires_at > now() returning user_id`, hash[:]).Scan(&userID)
+	if noRows(err) {
+		return nil, errf(400, "invite is invalid, expired or already used")
+	}
+	if err != nil {
+		return nil, err
 	}
 	if password != "" {
 		if err := s.SetPassword(ctx, userID, password); err != nil {
 			return nil, err
 		}
 	}
-	s.DB.Exec(ctx, `update meadow.external_invites set accepted_at = now() where token_hash = $1`, hash[:])
 	return s.GetUser(ctx, userID)
 }
 
@@ -232,7 +302,6 @@ func (s *Service) ListExternalUsers(ctx context.Context, wsID string) ([]*Extern
 		if err != nil {
 			return nil, err
 		}
-		u.Kind = "external"
 		eu := &ExternalUser{User: u}
 		slugs, _ := s.externalUserAppSlugs(ctx, wsID, id)
 		eu.AppSlugs = slugs
@@ -250,9 +319,9 @@ func (s *Service) externalUserAppSlugs(ctx context.Context, wsID, userID string)
 	}
 	var slugs []string
 	for rows.Next() {
-		var s string
-		rows.Scan(&s)
-		slugs = append(slugs, s)
+		var sl string
+		rows.Scan(&sl)
+		slugs = append(slugs, sl)
 	}
 	return slugs, rows.Err()
 }
@@ -271,17 +340,45 @@ func (s *Service) ListExternalApps(ctx context.Context, wsID, userID string) ([]
 	if err != nil {
 		return nil, err
 	}
-	return s.scanApps(ctx, rows)
+	defer rows.Close()
+	out := []*AppInfo{}
+	for rows.Next() {
+		a := &AppInfo{}
+		var mj []byte
+		if err := rows.Scan(&a.ID, &a.WorkspaceID, &a.WorkspaceSlug, &a.Kind, &a.Slug, &a.Name, &a.Description, &a.Category, &a.Color,
+			&a.Version, &a.VersionID, &a.Toolchain, &a.PublishedAt, &a.CreatedBy, &a.OwnerName, &a.RepoURL, &mj); err != nil {
+			return nil, err
+		}
+		m, err := manifest.FromJSON(mj)
+		if err != nil {
+			continue
+		}
+		aud, err := s.GetAppAudience(ctx, a.ID)
+		if err != nil {
+			return nil, err
+		}
+		if !s.externalMayAccessApp(ctx, a.ID, userID, m, aud) {
+			continue
+		}
+		a.Tables, a.Queries, a.Actions = len(m.Tables), len(m.Queries), len(m.Actions)
+		if a.Kind == "app" {
+			a.ContentURL = s.Cfg.ContentURL + "/apps/" + a.Slug + "/"
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
 }
 
-// RuntimeAccess describes who is calling app runtime.
-type RuntimeAccess struct {
-	Anonymous bool
-	External  bool
-	Internal  bool
+func (s *Service) externalMayAccessApp(ctx context.Context, appID, userID string, m *manifest.Manifest, aud *AppAudience) bool {
+	if !m.Access.External && !(m.Access.Public && aud.Mode == AudiencePublic && aud.PublicEnabled) {
+		return false
+	}
+	if s.userInAudience(ctx, appID, userID) {
+		return true
+	}
+	return aud.Mode == AudiencePublic && aud.PublicEnabled && m.Access.Public
 }
 
-// CheckRuntimeAccess returns nil when the caller may run the given query or action.
 // CheckPublicAppAccess verifies anonymous visitors may open the app shell.
 func (s *Service) CheckPublicAppAccess(_ context.Context, m *manifest.Manifest, aud *AppAudience) error {
 	if aud.Mode != AudiencePublic || !aud.PublicEnabled || !m.Access.Public {
@@ -305,7 +402,6 @@ func (s *Service) CheckRuntimeAccess(ctx context.Context, appID, userID string, 
 			return errf(404, "action %q not found", actionID)
 		}
 		allowExt, allowAnon = a.AllowExternal, a.AllowAnonymous
-		opID = actionID
 	} else {
 		q := m.Query(queryID)
 		if q == nil {
@@ -318,45 +414,57 @@ func (s *Service) CheckRuntimeAccess(ctx context.Context, appID, userID string, 
 		if aud.Mode != AudiencePublic || !aud.PublicEnabled || !m.Access.Public {
 			return errf(403, "this app is not public")
 		}
-		if isAction && !allowAnon {
-			return errf(403, "action %q does not allow anonymous access", opID)
-		}
-		if !isAction && !allowAnon {
+		if !allowAnon {
+			if isAction {
+				return errf(403, "action %q does not allow anonymous access", opID)
+			}
 			return errf(403, "query %q does not allow anonymous access", opID)
 		}
 		return nil
 	}
 	if ext {
-		if !m.Access.External {
+		if !m.Access.External && !(aud.Mode == AudiencePublic && aud.PublicEnabled && m.Access.Public) {
 			return errf(403, "this app does not allow external users")
 		}
 		if aud.Mode == AudienceInternal {
 			return errf(403, "this app is internal only")
 		}
-		if !allowExt && !isAction {
-			return errf(403, "query %q does not allow external users", opID)
-		}
-		if !allowExt && isAction {
-			return errf(403, "action %q does not allow external users", opID)
-		}
-		if !s.userInAudience(ctx, appID, userID) && aud.Mode != AudiencePublic {
+		if !s.externalMayAccessApp(ctx, appID, userID, m, aud) {
 			return errf(403, "you do not have access to this app")
 		}
-		if aud.Mode == AudiencePublic && !aud.PublicEnabled {
-			// external user on public app still needs audience membership unless public mode
+		if !allowExt {
+			if isAction {
+				return errf(403, "action %q does not allow external users", opID)
+			}
+			return errf(403, "query %q does not allow external users", opID)
 		}
 		return nil
 	}
-	// internal workspace member
-	if aud.Mode == AudienceInternal || aud.Mode == AudienceExternal {
+	return nil
+}
+
+// CheckTableAccess enforces per-table allow_external / allow_anonymous for non-internal callers.
+func CheckTableAccess(id *Identity, t *manifest.Table, write bool) error {
+	if id.Kind == "" || id.Kind == "internal" {
 		return nil
 	}
-	// public mode: internal members keep full access
+	if id.Kind == "anonymous" {
+		if write && !t.AllowAnonymous {
+			return errf(403, "table %q does not allow anonymous access", t.Name)
+		}
+		return nil
+	}
+	if id.Kind == "external" && write && !t.AllowExternal {
+		return errf(403, "table %q does not allow external access", t.Name)
+	}
 	return nil
 }
 
 // CanUseAppShell checks an external user may open an app iframe.
-func (s *Service) CanUseAppShell(ctx context.Context, appID, userID string) error {
+func (s *Service) CanUseAppShell(ctx context.Context, appID, userID string, m *manifest.Manifest) error {
+	if !m.Access.External && !m.Access.Public {
+		return errf(403, "this app does not allow external users")
+	}
 	aud, err := s.GetAppAudience(ctx, appID)
 	if err != nil {
 		return err
@@ -364,7 +472,7 @@ func (s *Service) CanUseAppShell(ctx context.Context, appID, userID string) erro
 	if aud.Mode == AudienceInternal {
 		return errf(403, "this app is internal only")
 	}
-	if !s.userInAudience(ctx, appID, userID) {
+	if !s.externalMayAccessApp(ctx, appID, userID, m, aud) {
 		return errf(403, "you do not have access to this app")
 	}
 	return nil
@@ -416,4 +524,10 @@ func runtimeRateKey(ctx context.Context, id *Identity, appID, opID string) strin
 		actor = "anon:" + RequestMetaFrom(ctx).IP
 	}
 	return appID + ":" + opID + ":" + actor
+}
+
+// ExternalUserID returns whether the user is an external user.
+func (s *Service) ExternalUserID(ctx context.Context, userID string) bool {
+	u, err := s.GetUser(ctx, userID)
+	return err == nil && u.Kind == "external"
 }

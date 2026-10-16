@@ -131,13 +131,10 @@ func (c *Ctx) Need(p string) error {
 }
 
 func writeErr(w http.ResponseWriter, err error) {
-	status, body := 500, map[string]any{"error": "internal error"}
+	status, body := 500, core.APIErrorBody(&core.Error{Status: 500, Code: "internal_error", Msg: "internal error"})
 	if e, ok := core.AsError(err); ok {
 		status = e.Status
-		body = map[string]any{"error": e.Msg}
-		if e.Detail != nil {
-			body["detail"] = e.Detail
-		}
+		body = core.APIErrorBody(e)
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
@@ -435,7 +432,7 @@ func (s *Server) serveRoute(rt Route, w http.ResponseWriter, r *http.Request) {
 	if rt.Auth == Public {
 		if strings.HasPrefix(rt.Path, "/api/v1/auth/") && unsafeMethod(r.Method) {
 			if !limiter.AllowStrict(ctx, "auth:"+s.clientIP(r), 10, time.Minute) {
-				writeErr(w, &core.Error{Status: 429, Msg: "too many attempts; try again in a minute"})
+				writeErr(w, &core.Error{Status: 429, Code: "rate_limited", Msg: "too many attempts; try again in a minute"})
 				return
 			}
 			if !s.originAllowed(r) {
@@ -453,12 +450,16 @@ func (s *Server) serveRoute(rt Route, w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	if err := s.rejectExternalPrincipal(ctx, p, rt); err != nil {
+		writeErr(w, err)
+		return
+	}
 	if p.Kind == "app" && rt.Auth != AppRT {
 		writeErr(w, &core.Error{Status: 403, Msg: "app tokens cannot call this endpoint"})
 		return
 	}
 	if !limiter.Allow(ctx, "api:"+p.UserID, 1200, time.Minute) {
-		writeErr(w, &core.Error{Status: 429, Msg: "rate limit exceeded"})
+		writeErr(w, &core.Error{Status: 429, Code: "rate_limited", Msg: "rate limit exceeded"})
 		return
 	}
 	c.P = p

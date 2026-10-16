@@ -10,9 +10,11 @@ Linear-style issue tracker for Meadow engineering work. Issues link to HTML plan
 
 Ticket keys are assigned once in `create_issue` (transaction: increment board `next_key`, insert `issue_key` + `key_num`). `update_issue` and RLS do not expose `issue_key`, `key_num`, or `board_id`; keys are never reused after delete.
 
-## UI (2.2.2)
+## UI (2.3.0)
 
-Property fields use a shared **PickMenu** dropdown (keyboard navigation, stays open while moving into the list). New issues and quick-create (`C`) accept an optional markdown **description**; the issue drawer edits description inline on blur.
+Property fields use a shared **PickMenu** dropdown. Descriptions and comments render **GFM** markdown (sanitized); click to edit raw text. Comments show avatar initials, relative time, and **(edited)** when updated. Drawer tabs: **Comments**, **All**, and **History** (field-level audit from `issue_activity`). Any workspace member can **start** a planned sprint (`start_sprint`); creating sprints still requires platform-admins or IT.
+
+Field history is recorded server-side (Postgres trigger on `issues` plus status rows from `move_issue`).
 
 ## Workflow
 
