@@ -29,7 +29,7 @@ type Status = 'backlog' | 'todo' | 'in_progress' | 'in_review' | 'done' | 'cance
 type ColStatus = 'backlog' | 'todo' | 'in_progress' | 'in_review' | 'done';
 type Priority = 'urgent' | 'high' | 'medium' | 'low' | 'none';
 type Area = 'security' | 'scaling' | 'ops' | 'agents' | 'data' | 'integrations' | 'product';
-type Plan = 'roadmap' | 'production-readiness' | 'scalability' | 'agent-access' | 'messaging' | 'dolibarr' | 'transactions';
+type Plan = 'roadmap' | 'production-readiness' | 'scalability' | 'agent-access' | 'messaging' | 'dolibarr' | 'transactions' | 'business-logic';
 type View = 'backlog' | 'board' | 'sprints' | 'all' | 'mine';
 type Swim = 'off' | 'assignee' | 'priority';
 type Issue = {
@@ -84,6 +84,7 @@ const PLAN_LABEL: Record<Plan, string> = {
   messaging: 'Messaging',
   transactions: 'Transactions',
   dolibarr: 'Dolibarr',
+  'business-logic': 'Business logic',
 };
 const PALETTE = ['#6366f1', '#0ea5e9', '#f59e0b', '#10b981', '#ef4444', '#8b5cf6', '#64748b'];
 const NAV: { key: View; label: string; icon: ReactNode }[] = [

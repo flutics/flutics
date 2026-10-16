@@ -1,7 +1,7 @@
 manifest: 1
 name: Roadmap
 slug: roadmap
-version: 2.2.0
+version: 2.2.1
 description: Linear-style issue tracker for Meadow engineering work, linked to plans.
 category: Product
 color: "#8b5cf6"
@@ -64,7 +64,7 @@ tables:
       estimate:      { type: int, min: 0, max: 100 }
       labels:        { type: json }
       area:          { type: enum, values: [security, scaling, ops, agents, data, integrations, product], required: true }
-      plan:          { type: enum, values: [roadmap, production-readiness, scalability, agent-access, messaging, dolibarr, transactions] }
+      plan:          { type: enum, values: [roadmap, production-readiness, scalability, agent-access, messaging, dolibarr, transactions, business-logic] }
       plan_section:  { type: text, max_length: 80 }
       sprint_id:     { type: ref, table: sprints, on_delete: set null }
       parent_id:     { type: ref, table: issues, on_delete: cascade }
