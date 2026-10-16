@@ -130,8 +130,40 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 				continue
 			}
 			sqls := []string{fmt.Sprintf("alter table %s.%s rename to %s", S, q(t.RenameFrom), q(t.Name))}
+			otRen := oldTables[t.RenameFrom]
+			if otRen != nil {
+				for _, c := range otRen.Columns {
+					if t.Column(c.Name) == nil {
+						continue
+					}
+					nc := t.Column(c.Name)
+					if checkExpr(c) != checkExpr(nc) {
+						sqls = append(sqls, fmt.Sprintf("alter table %s.%s drop constraint if exists %s", S, q(t.Name), checkName(t.RenameFrom, c.Name)))
+					}
+				}
+			}
 			for _, stmt := range t.Migrate {
 				sqls = append(sqls, strings.ReplaceAll(stmt, "{schema}", S))
+			}
+			if otRen != nil {
+				for _, c := range otRen.Columns {
+					if t.Column(c.Name) == nil {
+						continue
+					}
+					nc := t.Column(c.Name)
+					if oce, nce := checkExpr(c), checkExpr(nc); oce != "" && nce != "" && oce == nce {
+						oldChk, newChk := checkName(t.RenameFrom, c.Name), checkName(t.Name, c.Name)
+						if oldChk != newChk {
+							sqls = append(sqls, fmt.Sprintf("alter table %s.%s rename constraint %s to %s", S, q(t.Name), oldChk, newChk))
+						}
+					}
+					if c.Unique || nc.Unique {
+						oldU, newU := uniqueName(t.RenameFrom, c.Name), uniqueName(t.Name, c.Name)
+						if oldU != newU {
+							sqls = append(sqls, fmt.Sprintf("alter table %s.%s rename constraint %s to %s", S, q(t.Name), oldU, newU))
+						}
+					}
+				}
 			}
 			p.add(Step{Op: "rename_table", Target: t.RenameFrom + " -> " + t.Name, SQL: sqls})
 			ot := tableAfterMigrateRenames(oldTables[t.RenameFrom], t.Migrate)
@@ -476,6 +508,9 @@ func diffTableAlterColumns(p *Plan, ot, t *Table, n Names) {
 		}
 		if nce, oce := checkExpr(c), checkExpr(oc); nce != oce {
 			sqls := []string{fmt.Sprintf("alter table %s drop constraint if exists %s", T, checkName(t.Name, c.Name))}
+			if ot.Name != t.Name {
+				sqls = append(sqls, fmt.Sprintf("alter table %s drop constraint if exists %s", T, checkName(ot.Name, c.Name)))
+			}
 			if nce != "" {
 				sqls = append(sqls, fmt.Sprintf("alter table %s add constraint %s check (%s)", T, checkName(t.Name, c.Name), nce))
 			}
