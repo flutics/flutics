@@ -1,25 +1,41 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useParams, useSearchParams } from 'react-router-dom';
+
+function iframeAllow(perms?: string[]) {
+  const base = ['clipboard-write'];
+  if (perms?.includes('microphone')) base.push('microphone');
+  return base.join('; ');
+}
 
 type PublicToken = {
   token: string;
   expires_at: string;
   version?: string;
   api_url?: string;
+  permissions?: string[];
 };
 
 export function PublicShell() {
-  const { ws = '', app: appSlug = '' } = useParams();
+  const { ws = '', app: appSlug = '', token: pathToken } = useParams();
+  const [search] = useSearchParams();
+  const linkToken = pathToken || search.get('t') || '';
   const frame = useRef<HTMLIFrameElement>(null);
   const [src, setSrc] = useState('');
   const [err, setErr] = useState('');
+  const [allow, setAllow] = useState('clipboard-write');
   const contentOrigin = useRef('');
+  const tokenBody = useMemo(() => (linkToken ? { link_token: linkToken } : {}), [linkToken]);
+
   const send = useCallback((msg: unknown) => {
     frame.current?.contentWindow?.postMessage(msg, contentOrigin.current);
   }, []);
 
   const fetchToken = useCallback(async (): Promise<PublicToken> => {
-    const r = await fetch(`/api/v1/public/workspaces/${ws}/apps/${appSlug}/token`, { method: 'POST' });
+    const r = await fetch(`/api/v1/public/workspaces/${ws}/apps/${appSlug}/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(tokenBody),
+    });
     const body = await r.json().catch(() => ({}));
     if (!r.ok) {
       const e = body?.error;
@@ -27,7 +43,7 @@ export function PublicShell() {
       throw new Error(msg);
     }
     return body as PublicToken;
-  }, [ws, appSlug]);
+  }, [ws, appSlug, tokenBody]);
 
   useEffect(() => {
     let cancelled = false;
@@ -42,6 +58,7 @@ export function PublicShell() {
         contentOrigin.current = new URL(base).origin;
         const t = await fetchToken();
         if (cancelled) return;
+        if (t.permissions) setAllow(iframeAllow(t.permissions));
         const ver = t.version ? `?v=${encodeURIComponent(t.version)}` : '';
         setSrc(`${base}/apps/${appSlug}/${ver}`);
       } catch (e: any) {
@@ -61,6 +78,7 @@ export function PublicShell() {
       try {
         if (m.type === 'meadow:ready') {
           const t = await fetchToken();
+          if (t.permissions) setAllow(iframeAllow(t.permissions));
           send({
             type: 'meadow:init',
             token: t.token,
@@ -69,7 +87,7 @@ export function PublicShell() {
             theme: 'light',
             workspace: { slug: ws },
             shell_origin: window.location.origin,
-            shell_app_path: `/p/${ws}/${appSlug}`,
+            shell_app_path: linkToken ? `/p/${ws}/${appSlug}/t/${linkToken}` : `/p/${ws}/${appSlug}`,
             route: { path: '/', search: '' },
           });
         }
@@ -83,7 +101,7 @@ export function PublicShell() {
     };
     window.addEventListener('message', onMsg);
     return () => window.removeEventListener('message', onMsg);
-  }, [ws, appSlug, send, fetchToken]);
+  }, [ws, appSlug, send, fetchToken, linkToken]);
 
   return (
     <div className="mk pub-shell" data-theme="light">
@@ -96,6 +114,7 @@ export function PublicShell() {
           style={{ border: 0, width: '100%', height: '100vh', maxWidth: '100vw' }}
           sandbox="allow-scripts allow-same-origin allow-forms allow-downloads allow-popups"
           referrerPolicy="no-referrer"
+          allow={allow}
         />
       )}
     </div>

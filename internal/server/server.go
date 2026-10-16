@@ -65,6 +65,7 @@ type Principal struct {
 	Token     *core.APIToken
 	AppID     string
 	AppWS     string
+	LinkToken string // capability link embedded in app JWT (anonymous public apps)
 	rawCookie string
 }
 
@@ -391,7 +392,7 @@ func (s *Server) authenticate(r *http.Request, mode AuthMode) (*Principal, error
 		if err != nil {
 			return nil, &core.Error{Status: 401, Msg: "invalid or expired app token"}
 		}
-		return &Principal{Kind: "app", UserID: c.Subject, AppID: strings.TrimPrefix(c.Audience[0], "app:"), AppWS: c.Workspace}, nil
+		return &Principal{Kind: "app", UserID: c.Subject, AppID: strings.TrimPrefix(c.Audience[0], "app:"), AppWS: c.Workspace, LinkToken: c.LinkToken}, nil
 	}
 	ck, err := r.Cookie(sessionCookie)
 	if err != nil || ck.Value == "" {
