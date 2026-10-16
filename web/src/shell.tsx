@@ -10,7 +10,7 @@ import { type Branding, applyDocumentBranding, displayBrandName, resolvedPrimary
 import { parseAppShellPath } from './approute';
 import { ShellLink } from './shelllink';
 
-export type Workspace = { id: string; slug: string; name: string; org: string; members: number; groups: number; apps: number; permissions?: string[]; branding?: Branding };
+export type Workspace = { id: string; slug: string; name: string; org: string; members: number; groups: number; apps: number; permissions?: string[]; branding?: Branding; external?: boolean };
 export type Me = { user: any; workspaces: Workspace[]; prefs: { theme: string; default_workspace?: string }; can_create_workspace: boolean; instance_admin?: boolean; content_url: string; toolchain: string; csrf_token?: string };
 export type SidebarItem = { type: 'app' | 'page'; ref: string; label?: string };
 
