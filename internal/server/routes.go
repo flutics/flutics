@@ -24,6 +24,8 @@ func (s *Server) buildRoutes() []Route {
 		{"POST", "/api/v1/auth/cli", Public, "", s.cliLogin},
 		{"GET", "/api/v1/auth/providers", Public, "", s.providers},
 		{"GET", "/api/v1/manifest/schema", Public, "", s.manifestSchema},
+		{"GET", "/api/v1/public/workspaces/{slug}/branding", Public, "", s.publicWorkspaceBranding},
+		{"GET", "/api/v1/public/workspaces/{slug}/branding/{kind}", Public, "", s.publicBrandingAsset},
 		{"GET", "/api/v1/permissions", User, "", s.permissionCatalog},
 
 		// current user
@@ -42,6 +44,9 @@ func (s *Server) buildRoutes() []Route {
 		{"GET", ws, User, rbac.WorkspacesRead, s.getWorkspace},
 		{"PATCH", ws, Session, rbac.WorkspacesUpdate, s.renameWorkspace},
 		{"DELETE", ws, Session, rbac.WorkspacesDelete, s.deleteWorkspace},
+		{"GET", ws + "/branding", User, rbac.WorkspacesRead, s.getWorkspaceBranding},
+		{"PUT", ws + "/branding", Session, rbac.WorkspacesUpdate, s.putWorkspaceBranding},
+		{"POST", ws + "/branding/{kind}", Session, rbac.WorkspacesUpdate, s.uploadBrandingAsset},
 		{"GET", ws + "/layout", User, rbac.WorkspacesRead, s.getLayout},
 		{"PUT", ws + "/layout", User, rbac.WorkspacesRead, s.putLayout},
 		{"GET", ws + "/audit", User, rbac.WorkspacesUpdate, s.audit},
@@ -389,6 +394,11 @@ func (s *Server) createWorkspace(c *Ctx) error {
 func (s *Server) getWorkspace(c *Ctx) error {
 	w := *c.WS
 	w.Perms = c.Perms.List()
+	b, err := s.Svc.GetWorkspaceBranding(c.R.Context(), w.ID)
+	if err != nil {
+		return err
+	}
+	w.Branding = b
 	return c.OK(w)
 }
 

@@ -337,6 +337,12 @@ queries and actions (CORS: content origin only, no credentials).
   Admins cannot grant permissions they do not hold. Shell admin pages (Users,
   Groups, Roles, Data, Events) require the matching update permission; members
   with read access still get minimal `id` and name from directory list APIs.
+- **Workspace branding** (Settings → Branding, `workspaces:update`): brand name,
+  logo URL or uploaded asset, primary color and favicon. Stored in
+  `meadow.workspaces.branding`, audit-logged as `workspace.branding.update`.
+  Public read: `GET /api/v1/public/workspaces/{slug}/branding` (login page and
+  assets). The shell and app iframes apply the primary color to the antd theme
+  (defaults remain Meadow).
 - Rate limits (GCRA, burst = the limit), shared by all instances: 10/min per
   client IP on `POST /api/v1/auth/*` and 30/min on SSO callbacks (both fail
   closed if the store is down), 1200/min per user on the authenticated API,
