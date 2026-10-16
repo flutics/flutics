@@ -1,6 +1,7 @@
 import { StrictMode, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { loginHref, postLoginDestination } from './redirect';
 import { ConfigProvider, theme as antTheme } from 'antd';
 import { get, setCSRF } from './api';
 import { Shell, resolveTheme, type Me } from './shell';
@@ -57,7 +58,14 @@ function antdTheme(mode: 'light' | 'dark', branding?: Branding) {
   };
 }
 
+function RequireAuth({ me, children }: { me: Me | null; children: ReactNode }) {
+  const loc = useLocation();
+  if (!me) return <Navigate to={loginHref(loc.pathname + loc.search)} replace />;
+  return <>{children}</>;
+}
+
 function Root() {
+  const loc = useLocation();
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [mode, setMode] = useState<'light' | 'dark'>(resolveTheme(localStorage.getItem('meadow-theme') || 'light'));
   const [branding, setBranding] = useState<Branding | undefined>();
@@ -79,14 +87,15 @@ function Root() {
   return (
     <ConfigProvider theme={antdTheme(mode, branding)}>
       <Routes>
-        <Route path="/login" element={me ? <Navigate to="/" replace /> : <Login mode={mode} />} />
-        <Route path="/" element={me ? <DefaultWorkspace me={me} /> : <Navigate to="/login" replace />} />
-        <Route path="/w/:ws" element={me ? <Shell me={me} onTheme={onTheme} onBranding={onBranding} /> : <Navigate to="/login" replace />}>
+        <Route path="/login" element={me ? <Navigate to={postLoginDestination(loc.search)} replace /> : <Login mode={mode} />} />
+        <Route path="/" element={me ? <DefaultWorkspace me={me} /> : <Navigate to={loginHref('/')} replace />} />
+        <Route path="/w/:ws" element={<RequireAuth me={me}>{me && <Shell me={me} onTheme={onTheme} onBranding={onBranding} />}</RequireAuth>}>
           <Route index element={<Navigate to="home" replace />} />
           <Route path="home" element={<Home />} />
           <Route path="catalog" element={<Catalog />} />
           <Route path="catalog/:slug" element={<AppDetailPage />} />
           <Route path="apps/:slug" element={null} />
+          <Route path="apps/:slug/focus" element={null} />
           <Route path="connections" element={<Connections />} />
           <Route path="data" element={<Guard perm="workspaces:update"><Data /></Guard>} />
           <Route path="users" element={<Guard perm="users:update"><Users /></Guard>} />
@@ -98,7 +107,7 @@ function Root() {
           <Route path="settings" element={<Settings />} />
           <Route path="settings/:tab" element={<Settings />} />
         </Route>
-        <Route path="/w/:ws/x/:app" element={me ? <ExternalShell me={me} /> : <Navigate to="/login" replace />} />
+        <Route path="/w/:ws/x/:app" element={<RequireAuth me={me}>{me && <ExternalShell me={me} />}</RequireAuth>} />
         <Route path="/p/:ws/:app" element={<PublicShell />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

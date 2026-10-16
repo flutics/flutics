@@ -51,9 +51,9 @@ export function ExternalShell({ me }: { me: Me }) {
   if (!app) return <div className="mk" />;
   const src = `${me.content_url}/apps/${app.slug}/?v=${encodeURIComponent(app.version)}`;
   return (
-    <div className="mk" data-theme="light">
-      <header style={{ padding: '12px 20px', borderBottom: '1px solid var(--border)' }}>{ws?.name || wsSlug}</header>
-      <iframe ref={frame} title={app.slug} src={src} style={{ border: 0, width: '100%', height: 'calc(100vh - 49px)' }} sandbox="allow-scripts allow-same-origin" />
+    <div className="mk ext-shell" data-theme="light">
+      <header style={{ padding: '12px 20px', borderBottom: '1px solid var(--bd)' }}>{ws?.name || wsSlug}</header>
+      <iframe ref={frame} title={app.slug} src={src} style={{ border: 0, width: '100%', height: 'calc(100vh - 49px)', maxWidth: '100vw' }} sandbox="allow-scripts allow-same-origin" />
     </div>
   );
 }
