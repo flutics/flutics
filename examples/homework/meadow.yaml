@@ -1,8 +1,8 @@
 manifest: 1
 name: Homework
 slug: homework
-version: 0.1.0
-description: Student homework experience via a personal link.
+version: 0.2.0
+description: Student homework via personal link.
 category: Education
 color: "#6366f1"
 toolchain: "2026.10"
@@ -15,7 +15,7 @@ uploads:
   enabled: true
   retention: 24h
   slots:
-    audio_file_id:
+    file_id:
       mime_types: [audio/webm, audio/ogg, audio/mp4, audio/mpeg]
       extensions: [webm, ogg, mp4, mpe, mpeg, mp3, m4a]
       max_bytes: 8388608
@@ -24,19 +24,20 @@ uploads:
       require_link_token: true
 
 imports:
-  - homework-teacher.student_assignment_v2
-  - homework-teacher.student_questions_v1
-  - homework-teacher.student_ensure_submission
-  - homework-teacher.student_save_answer
-  - homework-teacher.student_submit
+  - homework-teacher.student_context_v3
+  - homework-teacher.student_questions_v3
+  - homework-teacher.start_submission
+  - homework-teacher.save_answer
+  - homework-teacher.submit
+  - homework-teacher.touch_link
 
 queries:
   - id: context
-    sql: select * from student_assignment_v2
+    sql: select * from student_context_v3
     allow_anonymous: true
     rate_limit: 120/min
 
   - id: questions
-    sql: select * from student_questions_v1 order by position
+    sql: select * from student_questions_v3 order by position
     allow_anonymous: true
     rate_limit: 120/min

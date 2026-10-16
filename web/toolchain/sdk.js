@@ -209,6 +209,14 @@ export function getTheme() {
   return state.theme;
 }
 
+export function getShellOrigin() {
+  return routeState.shellOrigin || '';
+}
+
+export function getWorkspaceSlug() {
+  return state.workspace?.slug || '';
+}
+
 export function useTheme() {
   return useSyncExternalStore(subscribe, () => state.theme);
 }

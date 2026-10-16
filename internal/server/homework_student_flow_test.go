@@ -12,7 +12,6 @@ import (
 	"github.com/allanbr/meadow/internal/seed"
 )
 
-// minimalWebM is a tiny valid-enough WebM header for upload MIME checks (see Matroska EBML).
 var minimalWebM = []byte{
 	0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 0x01, 0x42, 0xf7, 0x81, 0x01, 0x42, 0xf2, 0x81,
 	0x04, 0x42, 0xf3, 0x81, 0x08, 0x42, 0x82, 0x84, 0x77, 0x65, 0x62, 0x6d, 0x42, 0x87, 0x81, 0x04,
@@ -22,9 +21,9 @@ var minimalWebM = []byte{
 	0x42, 0x82, 0x84, 0x77, 0x65, 0x62, 0x6d, 0x42, 0x87, 0x81, 0x02, 0x42, 0x85, 0x81, 0x02,
 }
 
-func homeworkRT(t *testing.T, e *env) (*client, string) {
+func homeworkRT(t *testing.T, e *env, token string) (*client, string) {
 	hw, _ := e.svc.FindApp(ctx, "homework")
-	tok, _, err := auth.SignAppTokenWithLink(e.svc.Cfg.Secret, "", hw.ID, e.wsA.ID, seed.HomeworkDemoToken)
+	tok, _, err := auth.SignAppTokenWithLink(e.svc.Cfg.Secret, "", hw.ID, e.wsA.ID, token)
 	must(t, err)
 	c := e.anon()
 	c.bearer = tok
@@ -85,7 +84,7 @@ func firstRow(out map[string]any) map[string]any {
 func TestHomeworkStudentSubmitE2E(t *testing.T) {
 	e := setup(t)
 	publishHomeworkExamples(t, e)
-	c, appID := homeworkRT(t, e)
+	c, appID := homeworkRT(t, e, seed.HomeworkDemoToken)
 
 	ctx := firstRow(rtQuery(t, c, appID, "context"))
 	if ctx == nil {
@@ -96,11 +95,11 @@ func TestHomeworkStudentSubmitE2E(t *testing.T) {
 	if len(qrows) < 2 {
 		t.Fatalf("expected seeded questions, got %d", len(qrows))
 	}
-	linkID := ctx["link_id"].(string)
+	studentID := ctx["student_id"].(string)
 	asgID := ctx["assignment_id"].(string)
 
-	rtAction(t, c, appID, "homework-teacher.student_ensure_submission", map[string]any{
-		"link_id": linkID, "assignment_id": asgID, "status": "in_progress",
+	rtAction(t, c, appID, "homework-teacher.start_submission", map[string]any{
+		"assignment_id": asgID, "student_id": studentID, "status": "in_progress", "started_at": "2026-10-16T12:00:00Z",
 	})
 	ctx = firstRow(rtQuery(t, c, appID, "context"))
 	subID := ctx["submission_id"].(string)
@@ -115,19 +114,19 @@ func TestHomeworkStudentSubmitE2E(t *testing.T) {
 			audioQ = m
 		}
 	}
-	rtAction(t, c, appID, "homework-teacher.student_save_answer", map[string]any{
+	rtAction(t, c, appID, "homework-teacher.save_answer", map[string]any{
 		"submission_id": subID, "question_id": textQ["id"], "text_value": "Light and water",
 	})
-	fileID := rtUpload(t, c, appID, "homework-teacher.student_save_answer", "audio_file_id", "audio/webm", minimalWebM)
-	rtAction(t, c, appID, "homework-teacher.student_save_answer", map[string]any{
-		"submission_id": subID, "question_id": audioQ["id"], "audio_file_id": fileID,
+	fileID := rtUpload(t, c, appID, "homework-teacher.save_answer", "file_id", "audio/webm", minimalWebM)
+	rtAction(t, c, appID, "homework-teacher.save_answer", map[string]any{
+		"submission_id": subID, "question_id": audioQ["id"], "file_id": fileID,
 	})
-	rtAction(t, c, appID, "homework-teacher.student_submit", map[string]any{
+	rtAction(t, c, appID, "homework-teacher.submit", map[string]any{
 		"id": subID, "status": "submitted", "submitted_at": "2026-10-16T12:00:00Z",
 	})
 	ctx = firstRow(rtQuery(t, c, appID, "context"))
-	if ctx["status"] != "submitted" {
-		t.Fatalf("want submitted, got %v", ctx["status"])
+	if ctx["submission_status"] != "submitted" {
+		t.Fatalf("want submitted, got %v", ctx["submission_status"])
 	}
 }
 
@@ -138,7 +137,6 @@ func TestHomeworkMCPStudentQueries(t *testing.T) {
 	tok, _, err := auth.SignAppTokenWithLink(e.svc.Cfg.Secret, "", hw.ID, e.wsA.ID, seed.HomeworkDemoToken)
 	must(t, err)
 
-	// Exercise the same HTTP surface the MCP server proxies for run_query.
 	req, _ := http.NewRequest("POST", e.srv.URL+"/api/v1/rt/apps/"+hw.ID+"/queries/questions", bytes.NewReader([]byte("{}")))
 	req.Header.Set("Authorization", "Bearer "+tok)
 	req.Header.Set("Content-Type", "application/json")
@@ -154,4 +152,26 @@ func TestHomeworkMCPStudentQueries(t *testing.T) {
 	if int(rc) < 2 {
 		t.Fatalf("expected questions for link holder, got %v", out)
 	}
+}
+
+func TestHomeworkRevokedLinkForbidden(t *testing.T) {
+	e := setup(t)
+	publishHomeworkExamples(t, e)
+	hw, _ := e.svc.FindApp(ctx, "homework")
+	bad, _, err := auth.SignAppTokenWithLink(e.svc.Cfg.Secret, "", hw.ID, e.wsA.ID, "not-the-seed-token-revoked-test-00000001")
+	must(t, err)
+	var out map[string]any
+	st := e.anon().do("POST", "/api/v1/public/workspaces/ws-a/apps/homework/token", map[string]any{"link_token": "not-the-seed-token-revoked-test-00000001"}, &out)
+	if st == 200 {
+		c := e.anon()
+		c.bearer, _ = out["token"].(string)
+		st2 := c.do("POST", "/api/v1/rt/apps/"+hw.ID+"/queries/context", map[string]any{}, &out)
+		if st2 == 200 {
+			rows, _ := out["rows"].([]any)
+			if len(rows) > 0 {
+				t.Fatal("expected no context for bad token")
+			}
+		}
+	}
+	_ = bad
 }

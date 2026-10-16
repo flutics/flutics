@@ -1,49 +1,28 @@
 # Homework sample product
 
-Rebuild plan and UI spec: [homework-design.md](homework-design.md).
+Design and rebuild plan: [homework-design.md](homework-design.md).
 
-Two apps demonstrate capability links, anonymous audio uploads, and a mobile-first student experience.
+Two apps demonstrate capability links, classes, manifest-gated audio uploads, and mobile-first student UX.
 
 | App | Slug | Audience |
 |-----|------|----------|
 | Teacher console | `homework-teacher` | Internal (Acme Sales) |
 | Student form | `homework` | Public (`access.public: true`) |
 
-## Data model
+## Data model (homework-teacher)
 
-All tables live in **homework-teacher**:
+- `classes`, `students`, `assignments` (draft / published / closed), `questions`, `student_links` (hash only), `submissions`, `answers`
+- Student app imports `student_context_v3`, `student_questions_v3`, and actions `start_submission`, `save_answer`, `submit`
 
-- `assignments` — title, instructions (markdown), due date, `grades_released`, `owner_id` (signed-in teacher)
-- `questions` — ordered `text` or `audio` prompts, optional audio prompt file, `audio_limit_sec`, `max_attempts`
-- `student_links` — per-student `token_hash` (SHA-256 hex of the URL token), optional expiry, revoke
-- `submissions` — status (`not_started` → `submitted` → `graded`), total score
-- `answers` — text and/or `file` audio id, per-question score and feedback
+## Student links
 
-The public **homework** app imports protected exports and actions from **homework-teacher** (`student_assignment_v2`, `student_questions_v1`, `student_*` actions).
-
-## Security
-
-- Students open `/p/<workspace>/homework/t/<token>` (or `?t=<token>`). The shell passes the token when minting the app JWT.
-- RLS uses `meadow_rt.link_token_hash()` (set from the token in the API layer). Only the **hash** is stored in `student_links.token_hash`. Export views join `assignments`, so `assignments` select policy must allow rows for a valid link token (same pattern as `questions`).
-- Anonymous queries/actions require `allow_anonymous: true` on the operation and table.
-- Audio uploads use manifest `file` arguments (`mime_types`, `max_bytes`) and `POST /api/v1/rt/apps/{id}/uploads`. Playback uses short-lived signed URLs (`POST …/files/{id}/url`).
-- Wrong, expired, or revoked tokens see no assignment rows.
-
-## Publish and enable public access
-
-```bash
-meadow publish examples/homework-teacher
-meadow publish examples/homework
-```
-
-In the shell: open **homework** → Audience → **Public** and enable **Public access**.
-
-Teacher app: create an assignment, add questions, add students (generates links). Share `/p/acme-sales/homework/t/<token>`.
+- URL path uses the **raw** token: `/p/<workspace>/homework/t/<token>` on the **shell** origin (`shell_url` from `GET /api/v1/public/shell-config`).
+- Only `token_hash` is stored. Teachers use **Copy new link** to regenerate and copy the full URL.
 
 ## Local seed
 
-After `scripts/dev-reset.sh`, Acme Sales includes a demo assignment **Photosynthesis check-in** for **Student A**. Student link token (path segment):
+After `scripts/dev-reset.sh`, **Photosynthesis check-in** is published for **Student A** in class **Biology 101** (teacher **Ms. Rivera**).
 
-`demo-seed-student-link-token-0001`
+Token: `demo-seed-student-link-token-0001`
 
-Full URL (local): `http://localhost:8080/p/acme-sales/homework/t/demo-seed-student-link-token-0001`
+`http://localhost:8080/p/acme-sales/homework/t/demo-seed-student-link-token-0001`
