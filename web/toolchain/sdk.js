@@ -68,6 +68,7 @@ window.addEventListener('message', (ev) => {
       state.workspace = m.workspace || null;
       state.theme = m.theme === 'dark' ? 'dark' : 'light';
       state.primaryColor = m.primary_color || null;
+      if (m.api_url) cfg.api = String(m.api_url).replace(/\/$/, '');
       routeState.shellOrigin = m.shell_origin || '';
       routeState.shellAppPath = m.shell_app_path || '';
       applyAppRoute(m.route?.path || '/', m.route?.search || '');
@@ -80,6 +81,7 @@ window.addEventListener('message', (ev) => {
       applyAppRoute(m.path || '/', m.search || '');
       break;
     case 'meadow:token':
+      if (m.api_url) cfg.api = String(m.api_url).replace(/\/$/, '');
       applyToken(m);
       break;
     case 'meadow:theme':

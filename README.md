@@ -336,6 +336,9 @@ React Router links so modifier-clicks and “open in new tab” work natively.
   optional "require SSO". Per-workspace **SSO email domains** drive
   `POST /api/v1/auth/discover` on the sign-in page (domain-only; rate-limited
   with other `POST /api/v1/auth/*` routes). See [docs/sso.md](docs/sso.md).
+- Public apps at `/p/<workspace>/<app>` load the content-origin iframe via
+  `GET /api/v1/public/shell-config` (no login) and mint an anonymous app token
+  over `postMessage` (`meadow:init` with `api_url`).
 - SCIM 2.0 `/scim/v2/Users` and `/Groups` with a per-workspace bearer token
   (Microsoft Entra ID, Okta, or any SCIM 2.0 directory — not Google Workspace;
   use OIDC + JIT for Google — see [docs/sso.md](docs/sso.md)).

@@ -83,7 +83,8 @@ function Root() {
   useEffect(() => {
     document.body.classList.toggle('dark', mode === 'dark');
   }, [mode]);
-  if (me === undefined) return null;
+  const isPublicApp = loc.pathname.startsWith('/p/');
+  if (me === undefined && !isPublicApp) return null;
   return (
     <ConfigProvider theme={antdTheme(mode, branding)}>
       <Routes>
