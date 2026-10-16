@@ -215,19 +215,59 @@ func (s *Service) OpenSignedUpload(ctx context.Context, uploadID, secret string,
 	return b, ct, nil
 }
 
-// FileArgSpec returns MIME allowlist and max bytes for a field name on an action.
+// FileArgSpec returns MIME allowlist and max bytes for a field name on a declared action.
 func FileArgSpec(m *manifest.Manifest, actionID, field string) (*manifest.Arg, error) {
-	for _, a := range m.Actions {
-		if a.ID != actionID {
-			continue
-		}
-		for _, ar := range a.Args {
-			if ar.Name == field && ar.Type == "file" {
-				return ar, nil
-			}
+	a := m.Action(actionID)
+	if a == nil {
+		return nil, errf(400, "unknown action %q", actionID)
+	}
+	for _, ar := range a.Args {
+		if ar.Name == field && ar.Type == "file" {
+			return ar, nil
 		}
 	}
 	return nil, errf(400, "unknown file field %q", field)
+}
+
+// FileArgForApp resolves a file argument on a local or imported action (app.action).
+func (s *Service) FileArgForApp(ctx context.Context, appID, actionRef, field string) (*manifest.Arg, *manifest.Action, error) {
+	rt, err := s.runtimeFor(ctx, appID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !strings.Contains(actionRef, ".") {
+		ar, err := FileArgSpec(rt.M, actionRef, field)
+		return ar, rt.M.Action(actionRef), err
+	}
+	declared := false
+	for _, im := range rt.M.Imports {
+		if im == actionRef {
+			declared = true
+			break
+		}
+	}
+	if !declared {
+		return nil, nil, errf(404, "%s does not import %s", rt.Slug, actionRef)
+	}
+	ir, _ := manifest.ParseImport(actionRef)
+	ex, err := s.appBySlug(ctx, ir.App)
+	if err != nil {
+		return nil, nil, err
+	}
+	e, em, err := exportOf(ctx, s.DB, ex.ID, ir.Export)
+	if err != nil || e == nil || e.Kind != "action" {
+		return nil, nil, errf(404, "unknown imported action %q", actionRef)
+	}
+	a := em.Action(ir.Export)
+	if a == nil {
+		return nil, nil, errf(404, "unknown imported action %q", actionRef)
+	}
+	for _, ar := range a.Args {
+		if ar.Name == field && ar.Type == "file" {
+			return ar, a, nil
+		}
+	}
+	return nil, nil, errf(400, "unknown file field %q", field)
 }
 
 // LinkTokenHashHex returns the SHA-256 hash of a link token as hex (for tests).

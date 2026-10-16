@@ -42,24 +42,22 @@ func (s *Server) rtUpload(c *Ctx) error {
 	if actionID == "" || field == "" {
 		return &core.Error{Status: 400, Msg: "action and field query parameters are required"}
 	}
+	ar, act, err := s.Svc.FileArgForApp(ctx, a.ID, actionID, field)
+	if err != nil {
+		return err
+	}
 	detail, err := s.Svc.GetApp(ctx, a.WorkspaceID, a.Slug)
 	if err != nil || detail.Manifest == nil {
 		return &core.Error{Status: 500, Msg: "app manifest missing"}
 	}
 	m := detail.Manifest
-	ar, err := core.FileArgSpec(m, actionID, field)
-	if err != nil {
-		return err
-	}
-	act := m.Action(actionID)
-	if act == nil {
-		return &core.Error{Status: 400, Msg: "unknown action"}
-	}
 	if id.Kind == "anonymous" && !act.AllowAnonymous {
 		return &core.Error{Status: 403, Msg: "anonymous uploads not allowed for this action"}
 	}
-	if err := core.CheckTableAccess(id, m.Table(act.Table), true); err != nil {
-		return err
+	if !strings.Contains(actionID, ".") {
+		if err := core.CheckTableAccess(id, m.Table(act.Table), true); err != nil {
+			return err
+		}
 	}
 	maxBody := int64(ar.MaxBytes) + uploadMultipartSlack
 	if maxBody <= uploadMultipartSlack {

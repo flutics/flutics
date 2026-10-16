@@ -11,7 +11,7 @@ Two apps demonstrate capability links, anonymous audio uploads, and a mobile-fir
 
 All tables live in **homework-teacher**:
 
-- `assignments` — title, instructions (markdown), teacher name, due date, `grades_released`
+- `assignments` — title, instructions (markdown), due date, `grades_released`, `owner_id` (signed-in teacher)
 - `questions` — ordered `text` or `audio` prompts, optional audio prompt file, `audio_limit_sec`, `max_attempts`
 - `student_links` — per-student `token_hash` (SHA-256 hex of the URL token), optional expiry, revoke
 - `submissions` — status (`not_started` → `submitted` → `graded`), total score

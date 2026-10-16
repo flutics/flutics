@@ -13,7 +13,6 @@ tables:
     columns:
       title:           { type: text, required: true, max_length: 200 }
       instructions_md: { type: text, max_length: 20000 }
-      teacher_name:    { type: text, required: true, max_length: 80 }
       due_at:          { type: timestamp, required: true }
       grades_released: { type: boolean, default: false }
       owner_id:        { type: user, default: $user_id }
@@ -66,7 +65,7 @@ tables:
     rls:
       select: "current_user_kind() = 'internal' or link_id in (select id from student_links where token_hash = encode(meadow_rt.link_token_hash(), 'hex') and revoked_at is null)"
       insert: "current_user_kind() = 'internal' or (current_user_kind() = 'anonymous' and link_id in (select id from student_links where token_hash = encode(meadow_rt.link_token_hash(), 'hex') and revoked_at is null))"
-      update: "current_user_kind() = 'internal' or (current_user_kind() = 'anonymous' and link_id in (select id from student_links where token_hash = encode(meadow_rt.link_token_hash(), 'hex') and revoked_at is null) and status <> 'submitted')"
+      update: "current_user_kind() = 'internal' or (current_user_kind() = 'anonymous' and link_id in (select id from student_links where token_hash = encode(meadow_rt.link_token_hash(), 'hex') and revoked_at is null) and status in ('in_progress', 'submitted'))"
       delete: "current_user_kind() = 'internal'"
 
   answers:
@@ -124,23 +123,26 @@ tables:
 queries:
   - id: dashboard
     sql: |
-      select a.id, a.title, a.due_at, a.grades_released,
+      select a.id, a.title, a.due_at, a.grades_released, u.name as teacher_name,
              count(distinct l.id) as students,
              count(distinct s.id) filter (where s.status in ('submitted','graded')) as submitted,
              round(avg(s.total_score) filter (where s.total_score is not null))::int as avg_score
       from assignments a
+      join meadow_users u on u.id = a.owner_id
       left join student_links l on l.assignment_id = a.id and l.revoked_at is null
       left join submissions s on s.assignment_id = a.id
-      group by a.id order by a.due_at desc
+      group by a.id, u.name order by a.due_at desc
     rate_limit: 60/min
 
   - id: assignment_detail
     sql: |
-      select a.*, coalesce(json_agg(q order by q.position) filter (where q.id is not null), '[]') as questions
+      select a.id, a.title, a.instructions_md, a.due_at, a.grades_released, a.owner_id, u.name as teacher_name,
+             coalesce(json_agg(q order by q.position) filter (where q.id is not null), '[]') as questions
       from assignments a
+      join meadow_users u on u.id = a.owner_id
       left join questions q on q.assignment_id = a.id
       where a.id = :assignment_id
-      group by a.id
+      group by a.id, u.name
     args:
       assignment_id: { type: uuid, required: true }
     rate_limit: 60/min
@@ -181,7 +183,6 @@ actions:
     args:
       title:           { type: text, required: true, max_length: 200 }
       instructions_md: { type: text, optional: true, max_length: 20000 }
-      teacher_name:    { type: text, required: true, max_length: 80 }
       due_at:          { type: timestamp, required: true }
     rate_limit: 30/min
 
@@ -192,6 +193,20 @@ actions:
       assignment_id:   { type: uuid, required: true }
       position:        { type: int, required: true }
       kind:            { type: enum, values: [text, audio], required: true }
+      prompt_md:       { type: text, optional: true, max_length: 8000 }
+      text_mode:       { type: enum, values: [short, long], optional: true }
+      audio_limit_sec: { type: int, optional: true, min: 5, max: 300 }
+      max_attempts:    { type: int, optional: true, min: 1, max: 10 }
+    rate_limit: 60/min
+
+  - id: update_question
+    kind: merge_data
+    table: questions
+    key: [id]
+    args:
+      id:              { type: uuid, required: true }
+      position:        { type: int, optional: true, min: 0 }
+      kind:            { type: enum, values: [text, audio], optional: true }
       prompt_md:       { type: text, optional: true, max_length: 8000 }
       text_mode:       { type: enum, values: [short, long], optional: true }
       audio_limit_sec: { type: int, optional: true, min: 5, max: 300 }
@@ -216,6 +231,16 @@ actions:
     args:
       id:         { type: uuid, required: true }
       revoked_at: { type: timestamp, required: true }
+    rate_limit: 60/min
+
+  - id: rotate_student_link
+    kind: merge_data
+    table: student_links
+    key: [id]
+    args:
+      id:          { type: uuid, required: true }
+      token_hash:  { type: text, required: true, max_length: 64 }
+      revoked_at:  { type: timestamp, optional: true }
     rate_limit: 60/min
 
   - id: save_grade
@@ -292,11 +317,13 @@ exports:
     visibility: protected
     share_with: [app:homework]
     sql: |
-      select a.id as assignment_id, a.title, a.instructions_md, a.teacher_name, a.due_at, a.grades_released,
+      select a.id as assignment_id, a.title, a.instructions_md, u.name as teacher_name, a.due_at, a.grades_released,
              l.id as link_id, l.student_name,
-             s.id as submission_id, s.status, s.submitted_at, s.total_score
+             s.id as submission_id, s.status, s.submitted_at, s.total_score,
+             (select count(*)::int from questions q where q.assignment_id = a.id) as question_count
       from student_links l
       join assignments a on a.id = l.assignment_id
+      join meadow_users u on u.id = a.owner_id
       left join submissions s on s.link_id = l.id
       where l.token_hash = encode(meadow_rt.link_token_hash(), 'hex')
         and l.revoked_at is null
@@ -315,6 +342,7 @@ exports:
       status: text
       submitted_at: timestamp
       total_score: int
+      question_count: int
 
   - name: student_questions_v1
     visibility: protected
@@ -328,9 +356,12 @@ exports:
       from questions q
       join assignments a on a.id = q.assignment_id
       join student_links l on l.assignment_id = a.id
+        and l.token_hash = encode(meadow_rt.link_token_hash(), 'hex')
+        and l.revoked_at is null
+        and (l.expires_at is null or l.expires_at > now())
       left join submissions s on s.link_id = l.id
       left join answers an on an.submission_id = s.id and an.question_id = q.id
-      where l.token_hash = encode(meadow_rt.link_token_hash(), 'hex') and l.revoked_at is null
+      where true
       order by q.position
     columns:
       id: uuid
