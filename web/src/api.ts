@@ -48,7 +48,7 @@ export async function api<T = any>(method: string, path: string, body?: any, opt
     data = text;
   }
   if (!res.ok) {
-    if (res.status === 401 && !path.startsWith('/auth/') && location.pathname !== '/login') {
+    if (res.status === 401 && !path.startsWith('/auth/') && location.pathname !== '/login' && !location.pathname.startsWith('/p/')) {
       location.href = loginHref(location.pathname + location.search);
     }
     throw new ApiError(apiErrorMessage(data, res.status), res.status, data);
