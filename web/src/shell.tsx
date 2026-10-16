@@ -7,6 +7,7 @@ import { AppIcon, ToastHost, isMac, useToast } from './util';
 import { AppView } from './appview';
 import { Palette } from './palette';
 import { type Branding, applyDocumentBranding, displayBrandName, resolvedPrimary } from './branding';
+import { parseAppShellPath } from './approute';
 
 export type Workspace = { id: string; slug: string; name: string; org: string; members: number; groups: number; apps: number; permissions?: string[]; branding?: Branding };
 export type Me = { user: any; workspaces: Workspace[]; prefs: { theme: string; default_workspace?: string }; can_create_workspace: boolean; instance_admin?: boolean; content_url: string; toolchain: string; csrf_token?: string };
@@ -168,7 +169,8 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
   const pathParts = loc.pathname.split('/');
   const appsIdx = pathParts.indexOf('apps');
   const activeApp = appsIdx >= 0 && pathParts[appsIdx + 1] ? decodeURIComponent(pathParts[appsIdx + 1]) : null;
-  const focusMode = appsIdx >= 0 && pathParts[appsIdx + 2] === 'focus';
+  const appRoute = activeApp ? parseAppShellPath(loc.pathname, wsSlug, activeApp) : null;
+  const focusMode = appRoute?.focus ?? false;
   useEffect(() => {
     setNavOpen(false);
   }, [loc.pathname]);
@@ -232,7 +234,7 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
           <ToastHost>
             <div className="mk-main">
               <div className="content">
-                {focusApp ? <AppView app={focusApp} active /> : <div className="pg"><div className="empty">App not found</div></div>}
+                {focusApp ? <AppView app={focusApp} active focus /> : <div className="pg"><div className="empty">App not found</div></div>}
               </div>
             </div>
           </ToastHost>
