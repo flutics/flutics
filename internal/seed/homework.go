@@ -9,8 +9,8 @@ import (
 	"github.com/allanbr/meadow/internal/core"
 )
 
-// homeworkDemoToken is the student link seeded for local dev (path segment under /p/.../homework/t/).
-const homeworkDemoToken = "demo-seed-student-link-token-0001"
+// HomeworkDemoToken is the student link seeded for local dev (path segment under /p/.../homework/t/).
+const HomeworkDemoToken = "demo-seed-student-link-token-0001"
 
 // SeedHomeworkDemo creates one assignment with a student link for the public homework app.
 func SeedHomeworkDemo(ctx context.Context, s *core.Service, salesID, adminID string) error {
@@ -59,7 +59,7 @@ func SeedHomeworkDemo(ctx context.Context, s *core.Service, salesID, adminID str
 	if err != nil {
 		return err
 	}
-	hash := hex.EncodeToString(auth.HashToken(homeworkDemoToken))
+	hash := hex.EncodeToString(auth.HashToken(HomeworkDemoToken))
 	_, err = s.DB.Exec(ctx, `insert into `+schema+`.student_links(assignment_id, student_name, token_hash, expires_at)
 		values ($1, 'Student A', $2, $3)`, asgID, hash, due)
 	return err

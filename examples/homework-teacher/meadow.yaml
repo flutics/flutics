@@ -18,7 +18,7 @@ tables:
       grades_released: { type: boolean, default: false }
       owner_id:        { type: user, default: $user_id }
     rls:
-      select: "current_user_kind() = 'internal'"
+      select: "current_user_kind() = 'internal' or id in (select assignment_id from student_links where token_hash = encode(meadow_rt.link_token_hash(), 'hex') and revoked_at is null and (expires_at is null or expires_at > now()))"
       insert: "current_user_kind() = 'internal'"
       update: "current_user_kind() = 'internal'"
       delete: "current_user_kind() = 'internal'"
