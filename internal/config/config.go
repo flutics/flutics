@@ -93,6 +93,16 @@ type Config struct {
 	// Audit log retention (days); pruned daily by the cluster scheduler.
 	AuditRetentionDays int
 
+	// Platform quota defaults (0 = unlimited). See README and meadow.quotas.
+	QuotaStorageBytes      int64
+	QuotaUploadCount       int64
+	QuotaRowsPerTable      int64
+	QuotaActionsPerMinute  int64
+	QuotaQueriesPerMinute  int64
+	QuotaAppsPerWorkspace  int64
+	QuotaUsersPerWorkspace int64
+	QuotaMCPCallsPerDay    int64
+
 	// HSTS max-age in seconds; 0 disables the header. Production defaults to one year.
 	HSTSMaxAge int
 	// HSTSMaxAgeInvalid is set when MEADOW_HSTS_MAX_AGE is non-empty but not a valid integer.
@@ -133,6 +143,15 @@ func durEnv(k string, def time.Duration) time.Duration {
 func intEnv(k string, def int) int {
 	if n, err := strconv.Atoi(os.Getenv(k)); err == nil && n > 0 {
 		return n
+	}
+	return def
+}
+
+func int64Env(k string, def int64) int64 {
+	if v := os.Getenv(k); v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n >= 0 {
+			return n
+		}
 	}
 	return def
 }
@@ -279,6 +298,15 @@ func Load() Config {
 		HTTPWriteTimeout:      durEnv("MEADOW_HTTP_WRITE_TIMEOUT", 10*time.Minute),
 		HTTPIdleTimeout:       durEnv("MEADOW_HTTP_IDLE_TIMEOUT", 120*time.Second),
 		AuditRetentionDays:    intEnv("MEADOW_AUDIT_RETENTION_DAYS", 365),
+
+		QuotaStorageBytes:      int64Env("MEADOW_QUOTA_STORAGE_BYTES", 0),
+		QuotaUploadCount:       int64Env("MEADOW_QUOTA_UPLOAD_COUNT", 0),
+		QuotaRowsPerTable:      int64Env("MEADOW_QUOTA_ROWS_PER_TABLE", 0),
+		QuotaActionsPerMinute:  int64Env("MEADOW_QUOTA_ACTIONS_PER_MINUTE", 0),
+		QuotaQueriesPerMinute:  int64Env("MEADOW_QUOTA_QUERIES_PER_MINUTE", 0),
+		QuotaAppsPerWorkspace:  int64Env("MEADOW_QUOTA_APPS_PER_WORKSPACE", 0),
+		QuotaUsersPerWorkspace: int64Env("MEADOW_QUOTA_USERS_PER_WORKSPACE", 0),
+		QuotaMCPCallsPerDay:    int64Env("MEADOW_QUOTA_MCP_CALLS_PER_DAY", 0),
 
 		HSTSMaxAge:        hsts,
 		HSTSMaxAgeInvalid: hstsInvalid,

@@ -21,3 +21,19 @@ Instance defaults: `MEADOW_DEFAULT_QUERY_TIMEOUT` (10s), `MEADOW_DEFAULT_MAX_ROW
 `meadow.workspaces.query_limits` (`max_rows`, `max_bytes`, `timeout`). Manifest
 `limits` are capped by the workspace and instance ceilings. Timeouts return HTTP
 **408** (`query_timeout`); oversized results return **413** (`result_too_large`).
+
+## Rate limiting
+
+Shared limits use Redis (`MEADOW_REDIS_URL`) with GCRA when configured; otherwise
+each instance uses an in-memory bucket. When Redis is unreachable, non-auth
+endpoints fail open (logged); sign-in and SSO use the in-memory fallback (fail
+closed to local limits).
+
+## Quotas
+
+Platform defaults come from `MEADOW_QUOTA_*` env vars. Overrides live in
+`meadow.quotas` (scope `platform`, `workspace`, `app`, or `user`). Effective
+limit is the most specific override, capped by its parent. Usage is tracked in
+`meadow.usage_counters`. Admin API: `GET /api/v1/admin/usage`,
+`GET|PUT /api/v1/admin/quotas`. Workspace admins manage limits on Settings →
+Quotas.
