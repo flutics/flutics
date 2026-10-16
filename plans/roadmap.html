@@ -70,6 +70,7 @@
         <li class="checked">Default-workspace preference rejects non-member workspaces (<a href="production-readiness.html#pr-08">PR-08</a>)</li>
         <li class="checked">Per-app query row/byte caps, action timeouts, and transaction lock limits (<a href="production-readiness.html#pr-09">PR-09</a>)</li>
         <li class="checked">Admin pages and directory list APIs hidden from members (<a href="production-readiness.html#pr-07">PR-07</a>)</li>
+        <li class="checked">GitHub Actions CI: Go build/vet/tests with Postgres, <code>govulncheck</code>, web build and <code>npm audit</code>, Docker build with Trivy and SBOM artifact (<a href="production-readiness.html#pr-12">PR-12</a>, partly done)</li>
       </ul>
     </div>
 
@@ -144,6 +145,7 @@
             <tr><td class="nowrap">2026-10-08</td><td>Outgoing email goes through a provider the admin configures (SES, Postmark, Resend, or authenticated SMTP). Meadow does not run a mail server: deliverability (IP reputation, SPF/DKIM/DMARC, bounces, blocklists) is the provider’s job. See <a href="messaging.html#decision">Messaging</a>.</td></tr>
             <tr><td class="nowrap">2026-10-16</td><td><code>MEADOW_ENV=production</code> turns on strict startup validation (aggregated errors), HSTS on both HTTP listeners, full server timeouts, and <code>/readyz</code> on the content origin (<a href="production-readiness.html#pr-03">PR-03</a>). Trusted-proxy client IP was already shipped.</td></tr>
             <tr><td class="nowrap">2026-10-16</td><td>Query result size is capped by JSON-encoded row bytes (<code>MEADOW_MAX_RESULT_BYTES</code>, default 10 MiB) with <code>truncated</code> and <code>reason</code> (<code>rows</code> or <code>bytes</code>; oversize single row → zero rows). Data actions default to 5s statement timeout; <code>transaction</code> actions default to 15s (<code>MEADOW_DEFAULT_TRANSACTION_TIMEOUT</code>). Manifest action <code>limits</code> allows only <code>timeout</code>. Row-lock waits fail with 409 at <code>lock_timeout</code> (<a href="production-readiness.html#pr-09">PR-09</a>).</td></tr>
+            <tr><td class="nowrap">2026-10-16</td><td>CI on GitHub Actions (<code>.github/workflows/ci.yml</code>): three parallel jobs (Go with Postgres service and fail-on-skip tests, web audit/build, container Trivy + CycloneDX SBOM artifact). Dependabot and digest-pinned base images deferred within <a href="production-readiness.html#pr-12">PR-12</a>.</td></tr>
           </tbody>
         </table>
       </div>
