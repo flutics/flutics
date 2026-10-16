@@ -59,11 +59,16 @@ func (s *Server) provider(r *http.Request, key, issuer string) (*oidc.Provider, 
 
 type ssoState struct {
 	WS       string `json:"ws"`
+	Next     string `json:"next,omitempty"`
 	State    string `json:"state"`
 	Nonce    string `json:"nonce"`
 	Verifier string `json:"verifier"`
 	Exp      int64  `json:"exp"`
 }
+
+func marshalSSOState(st ssoState) ([]byte, error) { return json.Marshal(st) }
+
+func unmarshalSSOState(b []byte, st *ssoState) error { return json.Unmarshal(b, st) }
 
 func (s *Server) sign(b []byte) string {
 	m := hmac.New(sha256.New, []byte("sso-state:"+s.Svc.Cfg.Secret))
@@ -72,7 +77,11 @@ func (s *Server) sign(b []byte) string {
 }
 
 func (s *Server) ssoFail(w http.ResponseWriter, r *http.Request, msg string) {
-	http.Redirect(w, r, "/login?error="+url.QueryEscape(msg), http.StatusFound)
+	q := "error=" + url.QueryEscape(msg)
+	if n := SafeRedirectPath(r.URL.Query().Get("next")); n != "" {
+		q += "&next=" + url.QueryEscape(n)
+	}
+	http.Redirect(w, r, "/login?"+q, http.StatusFound)
 }
 
 // idpFor resolves the IdP for a workspace slug ("_" = global configuration).
@@ -119,8 +128,8 @@ func (s *Server) ssoLogin(w http.ResponseWriter, r *http.Request) {
 		s.ssoFail(w, r, "Could not reach the identity provider")
 		return
 	}
-	st := ssoState{WS: slug, State: auth.NewToken(""), Nonce: auth.NewToken(""), Verifier: oauth2.GenerateVerifier(), Exp: time.Now().Add(10 * time.Minute).Unix()}
-	b, _ := json.Marshal(st)
+	st := ssoState{WS: slug, Next: SafeRedirectPath(r.URL.Query().Get("next")), State: auth.NewToken(""), Nonce: auth.NewToken(""), Verifier: oauth2.GenerateVerifier(), Exp: time.Now().Add(10 * time.Minute).Unix()}
+	b, _ := marshalSSOState(st)
 	val := base64.RawURLEncoding.EncodeToString(b) + "." + s.sign(b)
 	http.SetCookie(w, &http.Cookie{Name: "meadow_sso", Value: val, Path: "/sso", HttpOnly: true, Secure: !s.Svc.Cfg.InsecureCookies, SameSite: http.SameSiteLaxMode, MaxAge: 600})
 	u := s.oauthConfig(p, cfg).AuthCodeURL(st.State, oidc.Nonce(st.Nonce), oauth2.S256ChallengeOption(st.Verifier))
@@ -142,7 +151,7 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var st ssoState
-	if json.Unmarshal(b, &st) != nil || time.Now().Unix() > st.Exp || r.URL.Query().Get("state") != st.State {
+	if unmarshalSSOState(b, &st) != nil || time.Now().Unix() > st.Exp || r.URL.Query().Get("state") != st.State {
 		s.ssoFail(w, r, "Invalid sign-in state")
 		return
 	}
@@ -207,7 +216,10 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		s.ssoFail(w, r, "This account is suspended")
 		return
 	}
-	dest := "/"
+	dest := SafeRedirectPath(st.Next)
+	if dest == "" {
+		dest = "/"
+	}
 	if ws != nil {
 		if !s.Svc.IsMember(ctx, ws.ID, u.ID) {
 			if !cfg.JIT {
@@ -217,7 +229,9 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 			s.Svc.AddMember(ctx, ws.ID, u.ID, "sso")
 			s.Svc.SetSubjectRoles(ctx, ws.ID, "user", u.ID, []string{s.Svc.BuiltinRoleID(ctx, "Member")})
 		}
-		dest = "/w/" + ws.Slug
+		if dest == "/" {
+			dest = "/w/" + ws.Slug
+		}
 		s.Svc.Audit(ctx, ws.ID, u.ID, "", "auth.sso", email, nil)
 	}
 	rawSess, _, err := s.Svc.CreateSession(ctx, u.ID, s.clientIP(r), r.UserAgent())

@@ -32,8 +32,8 @@ export function PublicShell() {
   }, [ws, appSlug, send]);
 
   return (
-    <div className="mk" data-theme="light">
-      {src && <iframe ref={frame} title={appSlug} src={src} style={{ border: 0, width: '100%', height: '100vh' }} sandbox="allow-scripts allow-same-origin" />}
+    <div className="mk pub-shell" data-theme="light">
+      {src && <iframe ref={frame} title={appSlug} src={src} style={{ border: 0, width: '100%', height: '100vh', maxWidth: '100vw' }} sandbox="allow-scripts allow-same-origin" />}
     </div>
   );
 }
