@@ -322,7 +322,9 @@ queries and actions (CORS: content origin only, no credentials). **Open in new t
 uses the shell route `/w/{workspace}/apps/{slug}/focus` so the iframe gets the
 same `postMessage` handshake as an in-tab app. Apps can sync client routes with
 the shell URL (`/w/{workspace}/apps/{slug}/…`) via `@meadow/sdk` (`navigateApp`,
-`Link`, `useAppRoute`); see `skills/meadow-apps/SKILL.md`.
+`Link`, `useAppRoute`); see `skills/meadow-apps/SKILL.md`. Shell chrome (sidebar,
+tabs, catalog, settings, command palette, and similar) uses real `<a href>` /
+React Router links so modifier-clicks and “open in new tab” work natively.
 
 **Identity and access.**
 - Local accounts: argon2id; sessions in an httpOnly, Secure, SameSite=Lax cookie,

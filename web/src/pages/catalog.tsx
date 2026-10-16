@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { I } from '../icons';
 import { useShell } from '../shell';
+import { ShellLink } from '../shelllink';
 import { AppIcon, PageH, Seg, STATUS_TAG, VIS_TAG } from '../util';
 
 export function SharingTags({ app, max = 3 }: { app: any; max?: number }) {
@@ -30,19 +30,19 @@ export function SharingTags({ app, max = 3 }: { app: any; max?: number }) {
 }
 
 export function AppCard({ app }: { app: any }) {
-  const { isFavorite, toggleFavorite, openApp, path } = useShell();
-  const nav = useNavigate();
+  const { isFavorite, toggleFavorite, path } = useShell();
   const fav = isFavorite('app', app.slug);
-  const detail = () => nav(path('catalog/' + app.slug));
+  const detailTo = path('catalog/' + app.slug);
+  const openTo = path('apps/' + app.slug);
   return (
     <div className="ac">
       <div className="row1">
         <AppIcon app={app} />
         <div style={{ minWidth: 0 }}>
           <div className="t">
-            <a onClick={detail} style={{ cursor: 'pointer' }}>
+            <ShellLink to={detailTo}>
               {app.name}
-            </a>
+            </ShellLink>
           </div>
           <div className="o">
             {app.category || app.owner_name} · {app.kind === 'dataset' ? 'Dataset' : 'Postgres'}
@@ -58,13 +58,13 @@ export function AppCard({ app }: { app: any }) {
           {fav ? 'Pinned' : 'Pin'}
         </button>
         {app.kind === 'app' ? (
-          <button className="btn sm" onClick={() => openApp(app.slug)}>
+          <ShellLink className="btn sm" to={openTo}>
             Open
-          </button>
+          </ShellLink>
         ) : (
-          <button className="btn sm" onClick={detail}>
+          <ShellLink className="btn sm" to={detailTo}>
             View
-          </button>
+          </ShellLink>
         )}
       </div>
     </div>

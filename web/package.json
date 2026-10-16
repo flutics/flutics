@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build && node scripts/build-toolchain.mjs",
     "build:shell": "vite build",
-    "build:toolchain": "node scripts/build-toolchain.mjs"
+    "build:toolchain": "node scripts/build-toolchain.mjs",
+    "test:navclick": "node --test --experimental-strip-types src/navclick.test.ts"
   },
   "dependencies": {
     "@ant-design/icons": "^5.6.1",

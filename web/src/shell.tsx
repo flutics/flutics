@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Dropdown, Input, Modal } from 'antd';
 import { del, get, post, put, setCSRF } from './api';
 import { I } from './icons';
@@ -8,6 +8,7 @@ import { AppView } from './appview';
 import { Palette } from './palette';
 import { type Branding, applyDocumentBranding, displayBrandName, resolvedPrimary } from './branding';
 import { parseAppShellPath } from './approute';
+import { ShellLink } from './shelllink';
 
 export type Workspace = { id: string; slug: string; name: string; org: string; members: number; groups: number; apps: number; permissions?: string[]; branding?: Branding };
 export type Me = { user: any; workspaces: Workspace[]; prefs: { theme: string; default_workspace?: string }; can_create_workspace: boolean; instance_admin?: boolean; content_url: string; toolchain: string; csrf_token?: string };
@@ -277,16 +278,16 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
 }
 
 function MobileBar({ onMenu }: { onMenu: () => void }) {
-  const { ws, openPalette, theme, setThemePref, me, go } = useShell();
+  const { ws, openPalette, theme, setThemePref, me, path } = useShell();
   const brandLabel = displayBrandName(ws.branding, ws.name);
   return (
     <header className="mk-mob-bar">
       <button type="button" className="ib" title="Menu" onClick={onMenu}>
         <I n="menu" />
       </button>
-      <button type="button" className="mk-mob-title" onClick={() => go('home')}>
+      <Link className="mk-mob-title" to={path('home')}>
         {brandLabel}
-      </button>
+      </Link>
       <button type="button" className="ib" title="Search" onClick={openPalette}>
         <I n="search" />
       </button>
@@ -306,8 +307,7 @@ function MobileBar({ onMenu }: { onMenu: () => void }) {
 }
 
 function AppTabList({ tabApps, active, onPick, className }: { tabApps: any[]; active: string | null; onPick?: () => void; className?: string }) {
-  const { tabs, openApp, closeTab, path, apps, go } = useShell();
-  const nav = useNavigate();
+  const { closeTab, path, apps } = useShell();
   const [addOpen, setAddOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -321,16 +321,12 @@ function AppTabList({ tabApps, active, onPick, className }: { tabApps: any[]; ac
   return (
     <div className={className || 'tabs'} ref={ref} role="tablist">
       {tabApps.map((a) => (
-        <div
+        <ShellLink
           key={a.slug}
+          to={path('apps/' + a.slug)}
           className={'tab' + (active === a.slug ? ' on' : '')}
           role="tab"
-          tabIndex={0}
-          onClick={() => {
-            nav(path('apps/' + a.slug));
-            onPick?.();
-          }}
-          onKeyDown={(e) => e.key === 'Enter' && nav(path('apps/' + a.slug))}
+          onPlainClick={() => onPick?.()}
           onAuxClick={(e) => e.button === 1 && closeTab(a.slug)}
         >
           <span className="ai" style={{ background: a.color }}>
@@ -347,7 +343,7 @@ function AppTabList({ tabApps, active, onPick, className }: { tabApps: any[]; ac
           >
             <I n="x" />
           </span>
-        </div>
+        </ShellLink>
       ))}
       <button className="ib" title="Open app" onClick={() => setAddOpen(!addOpen)}>
         <I n="plus" />
@@ -356,35 +352,35 @@ function AppTabList({ tabApps, active, onPick, className }: { tabApps: any[]; ac
         <div className="pal-g" style={{ padding: '6px 8px 4px' }}>Open an app</div>
         {avail.length ? (
           avail.map((a) => (
-            <button
+            <ShellLink
               key={a.slug}
+              to={path('apps/' + a.slug)}
               className="mi"
-              onClick={() => {
+              onPlainClick={() => {
                 setAddOpen(false);
-                openApp(a.slug);
                 onPick?.();
               }}
             >
               <AppIcon app={a} size={20} radius={6} font={9.5} />
               {a.name}
-            </button>
+            </ShellLink>
           ))
         ) : (
           <div className="mi" style={{ cursor: 'default' }}>All apps are open</div>
         )}
         <div style={{ borderTop: '1px solid var(--bd)', margin: '5px 0' }} />
-        <button className="mi" onClick={() => { setAddOpen(false); go('catalog'); onPick?.(); }}>
+        <ShellLink className="mi" to={path('catalog')} onPlainClick={() => { setAddOpen(false); onPick?.(); }}>
           <I n="grid" />
           Browse catalog
-        </button>
+        </ShellLink>
       </div>
     </div>
   );
 }
 
-function NavItem({ item, on, onClick, edit, dragProps, onRemove }: any) {
-  return (
-    <div className={'nv' + (on ? ' on' : '')} onClick={onClick} {...dragProps} role="link" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && onClick()}>
+function NavItem({ item, on, to, edit, dragProps, onRemove, onPlainClick }: { item: any; on: boolean; to?: string; edit?: boolean; dragProps?: any; onRemove?: () => void; onPlainClick?: () => void }) {
+  const body = (
+    <>
       {edit && (
         <span className="grip">
           <I n="grip" />
@@ -398,7 +394,7 @@ function NavItem({ item, on, onClick, edit, dragProps, onRemove }: any) {
           title="Remove"
           onClick={(e) => {
             e.stopPropagation();
-            onRemove();
+            onRemove?.();
           }}
         >
           <I n="x" />
@@ -406,14 +402,25 @@ function NavItem({ item, on, onClick, edit, dragProps, onRemove }: any) {
       ) : item.cnt != null ? (
         <span className="cnt">{item.cnt}</span>
       ) : null}
-    </div>
+    </>
+  );
+  if (edit || !to) {
+    return (
+      <div className={'nv' + (on ? ' on' : '')} {...dragProps}>
+        {body}
+      </div>
+    );
+  }
+  return (
+    <ShellLink className={'nv' + (on ? ' on' : '')} to={to} onPlainClick={onPlainClick} {...dragProps}>
+      {body}
+    </ShellLink>
   );
 }
 
 function Sidebar({ navOpen, onNavClose, tabApps, activeApp }: { navOpen?: boolean; onNavClose?: () => void; tabApps?: any[]; activeApp?: string | null }) {
-  const { ws, me, apps, sidebar, setSidebar, can, go, path } = useShell();
+  const { ws, me, apps, sidebar, setSidebar, can, path } = useShell();
   const loc = useLocation();
-  const nav = useNavigate();
   const toast = useToast();
   const [menu, setMenu] = useState(false);
   const [edit, setEdit] = useState(false);
@@ -441,18 +448,14 @@ function Sidebar({ navOpen, onNavClose, tabApps, activeApp }: { navOpen?: boolea
     if (it.type === 'page') {
       const p = PAGES[it.ref];
       if (!p || (p.perm && !can(p.perm))) return null;
-      return { label: p.label, icon: <I n={p.icon} />, cnt: counts[it.ref], onClick: () => { go(it.ref); closeNav(); } };
+      return { label: p.label, icon: <I n={p.icon} />, cnt: counts[it.ref], to: path(it.ref) };
     }
     const a = apps.find((x) => x.slug === it.ref);
     if (!a) return null;
     return {
       label: a.name,
       icon: <AppIcon app={a} size={16} radius={5} font={9} />,
-      onClick: () => {
-        if (a.kind === 'app') nav(path('apps/' + a.slug));
-        else nav(path('catalog/' + a.slug));
-        closeNav();
-      },
+      to: a.kind === 'app' ? path('apps/' + a.slug) : path('catalog/' + a.slug),
     };
   };
   const drop = (to: number) => {
@@ -510,26 +513,31 @@ function Sidebar({ navOpen, onNavClose, tabApps, activeApp }: { navOpen?: boolea
       </button>
       <div className={'ws-menu pop' + (menu ? ' open' : '')}>
         <div className="h">Workspaces</div>
-        {me.workspaces.map((w) => (
-          <button
-            key={w.id}
-            className="mi"
-            onClick={() => {
-              setMenu(false);
-              if (w.slug !== ws.slug) nav(`/w/${w.slug}/home`);
-            }}
-          >
-            <span className="logo" style={{ width: 20, height: 20, borderRadius: 6, background: 'linear-gradient(135deg,#10b981,#047857)', color: '#fff', display: 'grid', placeItems: 'center', fontSize: 10, fontWeight: 700 }}>
-              {logo(w.name)}
-            </span>
-            {w.name}
-            {w.slug === ws.slug && (
+        {me.workspaces.map((w) =>
+          w.slug === ws.slug ? (
+            <button key={w.id} type="button" className="mi" onClick={() => setMenu(false)}>
+              <span className="logo" style={{ width: 20, height: 20, borderRadius: 6, background: 'linear-gradient(135deg,#10b981,#047857)', color: '#fff', display: 'grid', placeItems: 'center', fontSize: 10, fontWeight: 700 }}>
+                {logo(w.name)}
+              </span>
+              {w.name}
               <span className="ck">
                 <I n="check" />
               </span>
-            )}
-          </button>
-        ))}
+            </button>
+          ) : (
+            <a
+              key={w.id}
+              className="mi"
+              href={`/w/${w.slug}/home`}
+              onClick={() => setMenu(false)}
+            >
+              <span className="logo" style={{ width: 20, height: 20, borderRadius: 6, background: 'linear-gradient(135deg,#10b981,#047857)', color: '#fff', display: 'grid', placeItems: 'center', fontSize: 10, fontWeight: 700 }}>
+                {logo(w.name)}
+              </span>
+              {w.name}
+            </a>
+          ),
+        )}
         {me.can_create_workspace && (
           <>
             <div style={{ borderTop: '1px solid var(--bd)', margin: '5px 0' }} />
@@ -568,7 +576,8 @@ function Sidebar({ navOpen, onNavClose, tabApps, activeApp }: { navOpen?: boolea
                   item={r}
                   on={!edit && isOn(it)}
                   edit={edit}
-                  onClick={edit ? () => {} : r.onClick}
+                  to={edit ? undefined : r.to}
+                  onPlainClick={edit ? undefined : closeNav}
                   onRemove={() => setSidebar(sidebar.filter((_, j) => j !== i))}
                   dragProps={
                     edit
@@ -645,10 +654,10 @@ function Sidebar({ navOpen, onNavClose, tabApps, activeApp }: { navOpen?: boolea
         </div>
         {admin.length > 0 && <div className="sec">Admin</div>}
         {admin.map((k) => (
-          <NavItem key={k} item={{ label: PAGES[k].label, icon: <I n={PAGES[k].icon} />, cnt: counts[k] }} on={cur[0] === k} onClick={() => { go(k); closeNav(); }} />
+          <NavItem key={k} item={{ label: PAGES[k].label, icon: <I n={PAGES[k].icon} />, cnt: counts[k] }} on={cur[0] === k} to={path(k)} onPlainClick={closeNav} />
         ))}
         <div className="sec">Account</div>
-        <NavItem item={{ label: 'Settings', icon: <I n="sliders" /> }} on={cur[0] === 'settings'} onClick={() => { go('settings'); closeNav(); }} />
+        <NavItem item={{ label: 'Settings', icon: <I n="sliders" /> }} on={cur[0] === 'settings'} to={path('settings')} onPlainClick={closeNav} />
       </nav>
       <div className="side-foot">
         <span className="dot" />
@@ -662,7 +671,7 @@ function Sidebar({ navOpen, onNavClose, tabApps, activeApp }: { navOpen?: boolea
 }
 
 function TopBar({ tabApps, active }: { tabApps: any[]; active: string | null }) {
-  const { me, theme, setThemePref, openPalette, go } = useShell();
+  const { me, theme, setThemePref, openPalette, path } = useShell();
   const logout = async () => {
     await post('/auth/logout').catch(() => {});
     location.href = '/login';
@@ -685,7 +694,7 @@ function TopBar({ tabApps, active }: { tabApps: any[]; active: string | null }) 
           items: [
             { key: 'who', label: <div style={{ lineHeight: 1.3 }}><b>{me.user.name}</b><div style={{ fontSize: 12, opacity: 0.6 }}>{me.user.email}</div></div>, disabled: true },
             { type: 'divider' },
-            { key: 'settings', label: 'Settings', onClick: () => go('settings') },
+            { key: 'settings', label: <Link to={path('settings')}>Settings</Link> },
             { key: 'logout', label: 'Sign out', onClick: logout },
           ],
         }}

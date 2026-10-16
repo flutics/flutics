@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
+import { ShellLink } from '../shelllink';
 import { Modal } from 'antd';
 import { api, get, post } from '../api';
 import { I } from '../icons';
@@ -115,7 +116,6 @@ function DatasetEditor({ slug, onClose, onSaved }: { slug: string | 'new'; onClo
 
 export function Data() {
   const { ws, apps, can, reloadApps, path } = useShell();
-  const nav = useNavigate();
   const [params, setParams] = useSearchParams();
   const [grants, setGrants] = useState<any[]>([]);
   const [seg, setSeg] = useState<'all' | 'pending'>('all');
@@ -164,12 +164,14 @@ export function Data() {
         </thead>
         <tbody>
           {datasets.map((d) => (
-            <tr key={d.slug} onClick={() => nav(path('catalog/' + d.slug))}>
+            <tr key={d.slug} className="click">
               <td>
-                <div className="person">
-                  <AppIcon app={d} size={22} radius={6} font={9.5} />
-                  <b style={{ fontWeight: 550 }}>{d.name}</b>
-                </div>
+                <ShellLink to={path('catalog/' + d.slug)} className="tbl-row-link">
+                  <div className="person">
+                    <AppIcon app={d} size={22} radius={6} font={9.5} />
+                    <b style={{ fontWeight: 550 }}>{d.name}</b>
+                  </div>
+                </ShellLink>
               </td>
               <td>{d.tables}</td>
               <td>
