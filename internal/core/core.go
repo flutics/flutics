@@ -29,6 +29,8 @@ type Service struct {
 	Bus     *events.Bus // nil disables events (some tests)
 	Usage   *Usage      // query/action counters for telemetry
 	rtCache sync.Map    // version id -> *appRuntime
+
+	auditCh chan auditEventRow // async audit writer (nil in some tests)
 }
 
 // New creates a service.

@@ -148,6 +148,7 @@ func run(cfg config.Config, migrateOnly bool, log *slog.Logger) error {
 	bus.Start(bg)
 	goBG(func() { node.RunHeartbeat(bg) })
 	goBG(func() { svc.RunUsageFlusher(bg) })
+	svc.StartAuditWriter(bg)
 	handlers := map[string]func(string){
 		cluster.ChanSettings: func(key string) { svc.OnSettingsChanged(bg, key, log) },
 	}
@@ -158,7 +159,10 @@ func run(cfg config.Config, migrateOnly bool, log *slog.Logger) error {
 	goBG(func() { svc.PollSettings(bg, 30*time.Second, log) })
 
 	tel := telemetry.New(svc, node.ID, log)
-	jobs := []cluster.Job{{Name: "cleanup", Every: 10 * time.Minute, Delay: time.Minute, Run: svc.Cleanup}}
+	jobs := []cluster.Job{
+		{Name: "cleanup", Every: 10 * time.Minute, Delay: time.Minute, Run: svc.Cleanup},
+		{Name: "audit_prune", Every: 24 * time.Hour, Delay: 2 * time.Minute, Run: svc.PruneAuditJob},
+	}
 	if cfg.Telemetry {
 		jobs = append(jobs, tel.Job())
 	}

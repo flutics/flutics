@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useParams } from 'react-router-dom';
 import { DatePicker, Drawer, Dropdown, Input, Select } from 'antd';
+import { ShellLink } from '../shelllink';
 import type { Dayjs } from 'dayjs';
 import dayjs from 'dayjs';
 import { get } from '../api';
@@ -19,6 +21,7 @@ type Row = {
 
 export function Audit() {
   const { ws } = useShell();
+  const { id: routeId } = useParams();
   const [rows, setRows] = useState<Row[] | null>(null);
   const [cursor, setCursor] = useState<number | null>(null);
   const [events, setEvents] = useState<string[]>([]);
@@ -60,6 +63,11 @@ export function Audit() {
     }, 200);
     return () => clearTimeout(t);
   }, [load]);
+
+  useEffect(() => {
+    if (!routeId) return;
+    get(`${base}/${routeId}`).then((row: Row) => setOpen(row)).catch(() => setOpen(null));
+  }, [base, routeId]);
 
   const loadMore = () => {
     if (!cursor) return;
@@ -111,11 +119,11 @@ export function Audit() {
           </thead>
           <tbody>
             {rows?.map((r) => (
-              <tr key={r.id} onClick={() => setOpen(r)} style={{ cursor: 'pointer' }} className={open?.id === r.id ? 'on' : ''}>
+              <tr key={r.id} className={open?.id === r.id ? 'on' : ''}>
                 <td className="sub" title={fmtDate(r.at)}>{ago(r.at)}</td>
                 <td>{r.actor}</td>
-                <td><span className="tg mono">{r.action}</span></td>
-                <td className="sub">{r.target || '—'}</td>
+                <td><ShellLink to={`audit/${r.id}`} className="tg mono">{r.action}</ShellLink></td>
+                <td className="sub"><ShellLink to={`audit/${r.id}`}>{r.target || '—'}</ShellLink></td>
                 <td className="sub mono">{r.ip || '—'}</td>
                 <td className="sub mono" title={r.correlation_id || ''}>{r.correlation_id ? r.correlation_id.slice(0, 8) + '…' : '—'}</td>
               </tr>
