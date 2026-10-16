@@ -19,3 +19,15 @@ func TestAuditEndpointRequiresAdmin(t *testing.T) {
 		t.Fatalf("expected items in response: %v", out)
 	}
 }
+
+func TestAuditExportRequiresAdmin(t *testing.T) {
+	e := setup(t)
+	member := e.login("member")
+	if st := member.do("GET", "/api/v1/workspaces/ws-a/audit/export?format=csv", nil, nil); st != 403 {
+		t.Fatalf("member export: want 403, got %d", st)
+	}
+	admin := e.login("admin")
+	if st := admin.do("GET", "/api/v1/workspaces/ws-a/audit/export?format=csv", nil, nil); st != 200 {
+		t.Fatalf("admin export: want 200, got %d", st)
+	}
+}

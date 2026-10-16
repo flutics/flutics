@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"strings"
 
 	"github.com/flutics/meadow/internal/core"
@@ -245,6 +246,7 @@ func (s *Server) createGroup(c *Ctx) error {
 		if err := s.Svc.SetGroupMembers(ctx, c.WS.ID, g.ID, in.Members); err != nil {
 			return err
 		}
+		s.auditGroupMemberChanges(ctx, c.WS.ID, c.P.UserID, g, in.Members)
 	}
 	if len(in.Roles) > 0 {
 		if err := s.Svc.SetSubjectRoles(ctx, c.WS.ID, "group", g.ID, in.Roles); err != nil {
@@ -301,7 +303,7 @@ func (s *Server) setGroupMembers(c *Ctx) error {
 	if err := s.Svc.SetGroupMembers(c.R.Context(), c.WS.ID, g.ID, in.Members); err != nil {
 		return err
 	}
-	s.Svc.Audit(c.R.Context(), c.WS.ID, c.P.UserID, "", "group.members", g.Name, map[string]any{"count": len(in.Members)})
+	s.auditGroupMemberChanges(c.R.Context(), c.WS.ID, c.P.UserID, g, in.Members)
 	g, _ = s.Svc.GetGroup(c.R.Context(), c.WS.ID, g.ID)
 	return c.OK(g)
 }
@@ -463,4 +465,35 @@ func (s *Server) revokeSCIMToken(c *Ctx) error {
 	}
 	s.Svc.Audit(c.R.Context(), c.WS.ID, c.P.UserID, "", "scim.token.revoke", id, nil)
 	return c.OK(map[string]any{"ok": true})
+}
+
+func (s *Server) auditGroupMemberChanges(ctx context.Context, wsID, actorID string, g *core.Group, want []string) {
+	before := map[string]bool{}
+	for _, m := range g.Members {
+		before[m.ID] = true
+	}
+	after := map[string]bool{}
+	for _, id := range want {
+		after[id] = true
+	}
+	for id := range after {
+		if before[id] {
+			continue
+		}
+		target := id
+		if u, err := s.Svc.GetUser(ctx, id); err == nil {
+			target = u.Email
+		}
+		s.Svc.Audit(ctx, wsID, actorID, "", "group.member.add", target, map[string]any{"group": g.Name})
+	}
+	for id := range before {
+		if after[id] {
+			continue
+		}
+		target := id
+		if u, err := s.Svc.GetUser(ctx, id); err == nil {
+			target = u.Email
+		}
+		s.Svc.Audit(ctx, wsID, actorID, "", "group.member.remove", target, map[string]any{"group": g.Name})
+	}
 }
