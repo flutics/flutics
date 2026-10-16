@@ -34,6 +34,7 @@ type Mutation struct {
 	Where    string         `json:"where,omitempty" yaml:"where"`
 	Set      map[string]any `json:"set,omitempty" yaml:"set"`
 	Args     map[string]any `json:"args,omitempty" yaml:"args"`
+	Capture  map[string]string `json:"capture,omitempty" yaml:"capture"` // bind returned column -> stepVar name
 }
 
 // ActionAudit records one domain event in the outbox when the transaction commits.

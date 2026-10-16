@@ -1,41 +1,107 @@
 manifest: 1
 name: Roadmap
 slug: roadmap
-version: 1.1.0
-description: Meadow's own roadmap, from backlog to done, linked to the plans.
+version: 2.1.0
+description: Linear-style issue tracker for Meadow engineering work, linked to plans.
 category: Product
 color: "#8b5cf6"
 toolchain: "2026.10"
 owners: [group:platform-admins]
 
 tables:
-  cards:
+  boards:
     columns:
-      code:          { type: text, max_length: 20 }          # plan id such as PR-11
+      name:        { type: text, required: true, max_length: 120 }
+      key_prefix:  { type: text, required: true, unique: true, max_length: 12 }
+      description: { type: text, max_length: 2000 }
+      workflow:    { type: json }
+      next_key:    { type: int, default: 1, min: 1 }
+    indexes: [[key_prefix]]
+    rls:
+      select: "true"
+      insert: "has_group('platform-admins') or has_group('it')"
+      update: "has_group('platform-admins') or has_group('it')"
+      delete: "has_group('platform-admins')"
+
+  issues:
+    rename_from: cards
+    migrate:
+      - "update {schema}.issues set status = 'todo' where status = 'next'"
+      - "update {schema}.issues set status = 'in_review' where status = 'review'"
+      - "update {schema}.issues set priority = 'urgent' where priority = 'P0'"
+      - "update {schema}.issues set priority = 'high' where priority = 'P1'"
+      - "update {schema}.issues set priority = 'medium' where priority = 'P2'"
+    post_migrate:
+      - "update {schema}.issues set estimate = greatest(1, round(estimate_days))::int where estimate_days is not null"
+      - "insert into {schema}.boards (name, key_prefix, description, next_key) select 'Meadow', 'MDW', 'Meadow platform engineering', 1 where not exists (select 1 from {schema}.boards where key_prefix = 'MDW')"
+      - "update {schema}.issues i set board_id = b.id from {schema}.boards b where b.key_prefix = 'MDW' and i.board_id is null"
+      - "with numbered as (select id, row_number() over (order by position, created_at) as n from {schema}.issues) update {schema}.issues i set key_num = numbered.n, issue_key = 'MDW-' || numbered.n::text from numbered where i.id = numbered.id and i.key_num is null"
+      - "update {schema}.boards b set next_key = greatest(coalesce((select max(key_num) + 1 from {schema}.issues where board_id = b.id), 1), 1)"
+    columns:
+      board_id:      { type: ref, table: boards, on_delete: restrict }
+      issue_key:     { type: text, unique: true, max_length: 24 }
+      key_num:       { type: int, min: 1 }
+      code:          { type: text, max_length: 20 }
       title:         { type: text, required: true, max_length: 200 }
-      description:   { type: text, max_length: 4000 }
-      status:        { type: enum, values: [backlog, next, in_progress, review, done], default: backlog }
-      position:      { type: number, default: 0 }            # order within a column
-      priority:      { type: enum, values: [P0, P1, P2], default: P1 }
+      description:   { type: text, max_length: 16000 }
+      status:        { type: enum, values: [backlog, todo, in_progress, in_review, done, canceled, duplicate], default: backlog }
+      position:      { type: number, default: 0 }
+      priority:      { type: enum, values: [urgent, high, medium, low, none], default: medium }
+      estimate:      { type: int, min: 0, max: 100 }
+      labels:        { type: json }
       area:          { type: enum, values: [security, scaling, ops, agents, data, integrations, product], required: true }
       plan:          { type: enum, values: [roadmap, production-readiness, scalability, agent-access, messaging, dolibarr, transactions] }
-      plan_section:  { type: text, max_length: 80 }          # anchor in the plan page, e.g. pr-11
-      estimate_days: { type: "numeric(5,2)", min: 0, max: 365 }
+      plan_section:  { type: text, max_length: 80 }
+      sprint_id:     { type: ref, table: sprints, on_delete: set null }
+      parent_id:     { type: ref, table: issues, on_delete: cascade }
+      duplicate_of:  { type: ref, table: issues, on_delete: set null }
       owner_id:      { type: user }
-    indexes: [[status, position], [owner_id]]
+    indexes: [[board_id, status, position], [board_id, key_num], [sprint_id, position], [owner_id], [parent_id]]
     rls:
       select: "true"
       insert: "created_by = current_user_id()"
       update: "owner_id = current_user_id() or created_by = current_user_id() or has_group('platform-admins') or has_group('it')"
       delete: "has_group('platform-admins')"
 
-  activity:
+  sprints:
     columns:
-      card_id:     { type: ref, table: cards, on_delete: cascade, required: true }
-      from_status: { type: enum, values: [backlog, next, in_progress, review, done] }
-      to_status:   { type: enum, values: [backlog, next, in_progress, review, done], required: true }
+      board_id:   { type: ref, table: boards, on_delete: cascade, required: true }
+      name:       { type: text, required: true, max_length: 120 }
+      goal:       { type: text, max_length: 2000 }
+      start_date: { type: date }
+      end_date:   { type: date }
+      state:      { type: enum, values: [planned, active, completed], default: planned }
+      capacity:   { type: int, min: 0, max: 500, default: 40 }
+    indexes: [[board_id, state], [board_id, start_date]]
+    rls:
+      select: "true"
+      insert: "has_group('platform-admins') or has_group('it')"
+      update: "has_group('platform-admins') or has_group('it')"
+      delete: "has_group('platform-admins')"
+
+  comments:
+    columns:
+      issue_id: { type: ref, table: issues, on_delete: cascade, required: true }
+      body:     { type: text, required: true, max_length: 8000 }
+    indexes: [[issue_id]]
+    rls:
+      select: "true"
+      insert: "created_by = current_user_id()"
+      update: "created_by = current_user_id() or has_group('platform-admins')"
+      delete: "created_by = current_user_id() or has_group('platform-admins')"
+
+  issue_activity:
+    rename_from: activity
+    migrate:
+      - "alter table {schema}.issue_activity rename column card_id to issue_id"
+    columns:
+      issue_id:    { type: ref, table: issues, on_delete: cascade, required: true }
+      kind:        { type: enum, values: [status_change, field_change, comment], default: status_change }
+      from_status: { type: enum, values: [backlog, todo, in_progress, in_review, done, canceled, duplicate] }
+      to_status:   { type: enum, values: [backlog, todo, in_progress, in_review, done, canceled, duplicate] }
+      detail:      { type: text, max_length: 500 }
       actor_id:    { type: user, default: $user_id }
-    indexes: [[card_id]]
+    indexes: [[issue_id]]
     rls:
       select: "true"
       insert: "actor_id = current_user_id()"
@@ -50,42 +116,120 @@ tables:
       update: "has_group('platform-admins')"
 
 queries:
-  - id: list_cards
+  - id: list_boards
     sql: |
-      select c.id, c.code, c.title, c.description, c.status, c.position, c.priority, c.area,
-             c.plan, c.plan_section, c.estimate_days, c.owner_id, u.name as owner,
-             c.created_at, c.updated_at
-      from cards c
-      left join meadow_users u on u.id = c.owner_id
-      where (:area is null or c.area = :area)
-        and (:priority is null or c.priority = :priority)
-        and (:plan is null or c.plan = :plan)
-        and (:owner_id is null or c.owner_id = :owner_id)
+      select id, name, key_prefix, description, workflow
+      from boards
+      order by name
+      limit 50
+    rate_limit: 60/min
+
+  - id: list_issues
+    sql: |
+      select i.id, i.board_id, i.issue_key, i.key_num, i.code, i.title, i.description, i.status, i.position, i.priority, i.estimate,
+             i.labels, i.area, i.plan, i.plan_section, i.sprint_id, i.parent_id, i.duplicate_of,
+             i.owner_id, u.name as assignee, i.created_at, i.updated_at,
+             s.name as sprint_name, s.state as sprint_state
+      from issues i
+      left join meadow_users u on u.id = i.owner_id
+      left join sprints s on s.id = i.sprint_id
+      where i.board_id = :board_id
+        and (:area is null or i.area = :area)
+        and (:priority is null or i.priority = :priority)
+        and (:plan is null or i.plan = :plan)
+        and (:owner_id is null or i.owner_id = :owner_id)
+        and (:sprint_id is null or i.sprint_id = :sprint_id)
+        and (:status is null or i.status = :status)
         and (:search is null
-             or c.title ilike '%' || :search || '%'
-             or c.description ilike '%' || :search || '%'
-             or c.code ilike '%' || :search || '%')
-      order by c.position, c.created_at
+             or i.title ilike '%' || :search || '%'
+             or i.description ilike '%' || :search || '%'
+             or i.code ilike '%' || :search || '%'
+             or i.issue_key ilike '%' || :search || '%')
+      order by i.position, i.created_at
       limit 500
     args:
-      area:     { type: enum, ref: cards.area, optional: true }
-      priority: { type: enum, ref: cards.priority, optional: true }
-      plan:     { type: enum, ref: cards.plan, optional: true }
-      owner_id: { type: user, optional: true }
-      search:   { type: text, optional: true, max_length: 100 }
+      board_id:  { type: uuid, required: true }
+      area:      { type: enum, ref: issues.area, optional: true }
+      priority:  { type: enum, ref: issues.priority, optional: true }
+      plan:      { type: enum, ref: issues.plan, optional: true }
+      owner_id:  { type: user, optional: true }
+      sprint_id: { type: uuid, optional: true }
+      status:    { type: enum, ref: issues.status, optional: true }
+      search:    { type: text, optional: true, max_length: 100 }
     rate_limit: 120/min
 
-  - id: card_activity
+  - id: list_sprints
     sql: |
-      select a.id, a.from_status, a.to_status, a.created_at, u.name as actor
-      from activity a
-      left join meadow_users u on u.id = a.actor_id
-      where a.card_id = :card_id
-      order by a.created_at desc
-      limit 50
+      select s.id, s.name, s.goal, s.start_date, s.end_date, s.state, s.capacity,
+             coalesce(sum(i.estimate), 0) as points,
+             count(i.id) filter (where i.status = 'done') as done_count,
+             count(i.id) as issue_count
+      from sprints s
+      left join issues i on i.sprint_id = s.id
+      where s.board_id = :board_id
+      group by s.id
+      order by case s.state when 'active' then 0 when 'planned' then 1 else 2 end, s.start_date nulls last, s.created_at
+      limit 100
     args:
-      card_id: { type: uuid }
+      board_id: { type: uuid, required: true }
     rate_limit: 120/min
+
+  - id: active_sprint
+    sql: |
+      select id, name, goal, start_date, end_date, state, capacity
+      from sprints
+      where board_id = :board_id and state = 'active'
+      order by start_date desc nulls last
+      limit 1
+    args:
+      board_id: { type: uuid, required: true }
+    rate_limit: 120/min
+
+  - id: sprint_burndown
+    sql: |
+      select date_trunc('day', a.created_at)::date as day,
+             count(*) filter (where a.to_status = 'done') as done_that_day
+      from issue_activity a
+      join issues i on i.id = a.issue_id
+      where i.sprint_id = :sprint_id and a.kind = 'status_change'
+      group by 1
+      order by 1
+    args:
+      sprint_id: { type: uuid }
+    rate_limit: 60/min
+
+  - id: issue_comments
+    sql: |
+      select c.id, c.body, c.created_at, u.name as author
+      from comments c
+      left join meadow_users u on u.id = c.created_by
+      where c.issue_id = :issue_id
+      order by c.created_at
+      limit 100
+    args:
+      issue_id: { type: uuid }
+    rate_limit: 120/min
+
+  - id: issue_activity
+    sql: |
+      select a.id, a.kind, a.from_status, a.to_status, a.detail, a.created_at, u.name as actor
+      from issue_activity a
+      left join meadow_users u on u.id = a.actor_id
+      where a.issue_id = :issue_id
+      order by a.created_at desc
+      limit 80
+    args:
+      issue_id: { type: uuid }
+    rate_limit: 120/min
+
+  - id: issue_children
+    sql: |
+      select id, issue_key, code, title, status, priority, estimate
+      from issues where parent_id = :issue_id
+      order by position, created_at
+    args:
+      issue_id: { type: uuid }
+    rate_limit: 60/min
 
   - id: list_people
     sql: select id, name from meadow_users order by name
@@ -96,26 +240,76 @@ queries:
     rate_limit: 30/min
 
 actions:
-  - id: create_card
+  - id: create_board
     kind: insert_data
-    table: cards
+    table: boards
     args:
-      title:         {}
-      area:          {}
-      code:          { optional: true }
-      description:   { optional: true }
-      status:        { optional: true }
-      position:      { optional: true }
-      priority:      { optional: true }
-      plan:          { optional: true }
-      plan_section:  { optional: true }
-      estimate_days: { optional: true }
-      owner_id:      { optional: true }
+      name:        {}
+      key_prefix:  {}
+      description: { optional: true }
+      workflow:    { optional: true }
+    rate_limit: 10/min
+
+  - id: create_issue
+    kind: transaction
+    args:
+      board_id:    { type: uuid, required: true }
+      title:       { type: text, required: true, max_length: 200 }
+      area:        { type: enum, ref: issues.area, required: true }
+      code:        { type: text, optional: true, max_length: 20 }
+      description: { type: text, optional: true, max_length: 16000 }
+      status:      { type: enum, ref: issues.status, optional: true, default: backlog }
+      position:    { type: number, optional: true }
+      priority:    { type: enum, ref: issues.priority, optional: true }
+      plan:        { type: enum, ref: issues.plan, optional: true }
+      plan_section: { type: text, optional: true, max_length: 80 }
+      estimate:    { type: int, optional: true, min: 0, max: 100 }
+      labels:      { type: json, optional: true }
+      owner_id:    { type: user, optional: true }
+      sprint_id:   { type: uuid, optional: true }
+      parent_id:   { type: uuid, optional: true }
+    mutations:
+      - kind: update
+        table: boards
+        where: "id = :board_id"
+        set:
+          next_key: { increment: 1 }
+        capture:
+          key_prefix: key_prefix
+          key_num: next_key
+      - kind: insert
+        table: issues
+        args:
+          board_id: ":board_id"
+          issue_key: { concat: [":key_prefix", "-", ":key_num"] }
+          key_num: ":key_num"
+          title: ":title"
+          area: ":area"
+          code: ":code"
+          description: ":description"
+          status: ":status"
+          position: ":position"
+          priority: ":priority"
+          plan: ":plan"
+          plan_section: ":plan_section"
+          estimate: ":estimate"
+          labels: ":labels"
+          owner_id: ":owner_id"
+          sprint_id: ":sprint_id"
+          parent_id: ":parent_id"
+        capture:
+          issue_id: id
+      - kind: insert
+        table: issue_activity
+        args:
+          issue_id: ":issue_id"
+          kind: status_change
+          to_status: ":status"
     rate_limit: 30/min
 
-  - id: update_card
+  - id: update_issue
     kind: merge_data
-    table: cards
+    table: issues
     args:
       id:            {}
       title:         { optional: true }
@@ -125,31 +319,119 @@ actions:
       priority:      { optional: true }
       plan:          { optional: true }
       plan_section:  { optional: true }
-      estimate_days: { optional: true }
+      estimate:      { optional: true }
+      labels:        { optional: true }
       owner_id:      { optional: true }
+      sprint_id:     { optional: true }
+      parent_id:     { optional: true }
+      duplicate_of:  { optional: true }
     rate_limit: 60/min
 
-  - id: move_card
-    kind: merge_data
-    table: cards
+  - id: move_issue
+    kind: transaction
     args:
-      id:       {}
-      status:   {}
-      position: {}
+      id:          { type: uuid, required: true }
+      from_status: { type: enum, ref: issues.status, required: true }
+      status:      { type: enum, ref: issues.status, required: true }
+      position:    { type: number, required: true }
+      sprint_id:   { type: uuid, optional: true }
+    assertions:
+      - id: row
+        sql: "select status = :from_status from issues where id = :id for update"
+        error: { code: STALE, message: "Issue status changed; refresh and try again." }
+    mutations:
+      - kind: update
+        table: issues
+        where: "id = :id"
+        set:
+          status: ":status"
+          position: ":position"
+          sprint_id: ":sprint_id"
+      - kind: insert
+        table: issue_activity
+        args:
+          issue_id: ":id"
+          kind: status_change
+          from_status: ":from_status"
+          to_status: ":status"
     rate_limit: 120/min
 
-  - id: log_move
+  - id: add_comment
+    kind: transaction
+    args:
+      issue_id: { type: uuid, required: true }
+      body:     { type: text, required: true, max_length: 8000 }
+    mutations:
+      - kind: insert
+        table: comments
+        args:
+          issue_id: ":issue_id"
+          body: ":body"
+      - kind: insert
+        table: issue_activity
+        args:
+          issue_id: ":issue_id"
+          kind: comment
+          detail: ":body"
+    rate_limit: 60/min
+
+  - id: create_sprint
     kind: insert_data
-    table: activity
+    table: sprints
     args:
-      card_id:     {}
-      from_status: { optional: true }
-      to_status:   {}
-    rate_limit: 120/min
+      board_id:   {}
+      name:       {}
+      goal:       { optional: true }
+      start_date: { optional: true }
+      end_date:   { optional: true }
+      capacity:   { optional: true }
+    rate_limit: 20/min
 
-  - id: delete_card
+  - id: start_sprint
+    kind: transaction
+    args:
+      board_id:  { type: uuid, required: true }
+      sprint_id: { type: uuid, required: true }
+    mutations:
+      - kind: update
+        table: sprints
+        where: "board_id = :board_id and state = 'active'"
+        set:
+          state: completed
+      - kind: update
+        table: sprints
+        where: "id = :sprint_id and board_id = :board_id"
+        set:
+          state: active
+    rate_limit: 10/min
+
+  - id: complete_sprint
+    kind: transaction
+    args:
+      board_id:       { type: uuid, required: true }
+      sprint_id:      { type: uuid, required: true }
+      next_sprint_id: { type: uuid, optional: true }
+    assertions:
+      - id: sprint
+        sql: "select state = 'active' from sprints where id = :sprint_id and board_id = :board_id for update"
+        error: { code: NOT_ACTIVE, message: "Sprint is not active." }
+    mutations:
+      - kind: update
+        table: issues
+        where: "sprint_id = :sprint_id and status not in ('done', 'canceled', 'duplicate')"
+        set:
+          sprint_id: ":next_sprint_id"
+          status: backlog
+      - kind: update
+        table: sprints
+        where: "id = :sprint_id"
+        set:
+          state: completed
+    rate_limit: 10/min
+
+  - id: delete_issue
     kind: delete_data
-    table: cards
+    table: issues
     args:
       id: {}
     rate_limit: 20/min

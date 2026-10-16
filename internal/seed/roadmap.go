@@ -2,6 +2,7 @@ package seed
 
 import (
 	"context"
+	"fmt"
 	"time"
 )
 
@@ -98,13 +99,46 @@ var roadmapCards = []roadmapCard{
 	{"", "Roadmap app", "This board: plan items as cards, linked to the plans pages.", "done", "P2", "product", "roadmap", "done", 0, "-"},
 }
 
+func roadmapIssueStatus(s string) string {
+	switch s {
+	case "next":
+		return "todo"
+	case "review":
+		return "in_review"
+	default:
+		return s
+	}
+}
+
+func roadmapIssuePriority(p string) string {
+	switch p {
+	case "P0":
+		return "urgent"
+	case "P1":
+		return "high"
+	case "P2":
+		return "medium"
+	default:
+		return "medium"
+	}
+}
+
 func seedRoadmap(ctx context.Context, w *rowWriter, now time.Time) error {
 	ids := w.ids
 	rm := schemaOf(ctx, w.s, "roadmap")
+	if err := w.as("admin"); err != nil {
+		return err
+	}
+	var boardID string
+	if err := w.tx.QueryRow(w.ctx, `insert into `+rm+`.boards(name, key_prefix, description, next_key, created_by) values ('Meadow','MDW','Meadow platform engineering',$1,$2) returning id`,
+		len(roadmapCards)+1, ids["admin"]).Scan(&boardID); err != nil {
+		return err
+	}
 	pos := map[string]float64{}
 	for i, c := range roadmapCards {
-		pos[c.status] += 1000
-		var owner, code, days any
+		st := roadmapIssueStatus(c.status)
+		pos[st] += 1000
+		var owner, code, est any
 		if c.owner == "-" {
 			owner = ids[roadmapOwners[c.area]]
 		} else if c.owner != "" {
@@ -114,12 +148,14 @@ func seedRoadmap(ctx context.Context, w *rowWriter, now time.Time) error {
 			code = c.code
 		}
 		if c.days > 0 {
-			days = c.days
+			est = int(c.days + 0.49)
 		}
+		keyNum := i + 1
+		issueKey := fmt.Sprintf("MDW-%d", keyNum)
 		ts := now.Add(-time.Duration(len(roadmapCards)-i) * time.Hour)
-		if err := w.exec("admin", `insert into `+rm+`.cards(code, title, description, status, position, priority, area, plan, plan_section, estimate_days, owner_id, created_by, created_at, updated_at)
-			values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13)`,
-			code, c.title, c.desc, c.status, pos[c.status], c.prio, c.area, c.plan, c.section, days, owner, ids["admin"], ts); err != nil {
+		if err := w.exec("admin", `insert into `+rm+`.issues(board_id, issue_key, key_num, code, title, description, status, position, priority, area, plan, plan_section, estimate, owner_id, created_by, created_at, updated_at)
+			values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$16)`,
+			boardID, issueKey, keyNum, code, c.title, c.desc, st, pos[st], roadmapIssuePriority(c.prio), c.area, c.plan, c.section, est, owner, ids["admin"], ts); err != nil {
 			return err
 		}
 	}

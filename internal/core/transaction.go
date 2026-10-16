@@ -332,7 +332,8 @@ func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntim
 		}
 		return "text"
 	}
-	resolve := func(v any) (string, bool, error) {
+	var resolve func(v any) (string, bool, error)
+	resolve = func(v any) (string, bool, error) {
 		switch x := v.(type) {
 		case string:
 			if strings.HasPrefix(x, ":") {
@@ -349,6 +350,13 @@ func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntim
 		case map[string]any:
 			if _, ok := x["increment"]; ok {
 				return "", false, nil
+			}
+			if raw, ok := x["concat"]; ok {
+				parts, err := concatParts(raw, resolve)
+				if err != nil {
+					return "", false, err
+				}
+				return parts, true, nil
 			}
 		}
 		b, _ := json.Marshal(v)
@@ -407,7 +415,13 @@ func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntim
 			return 0, mapPgErr(err)
 		}
 		r, err := collect(rows, 1000)
-		return r.RowCount, mapPgErr(err)
+		if err != nil {
+			return 0, mapPgErr(err)
+		}
+		if len(r.Rows) > 0 {
+			applyMutationCapture(mu, r.Rows[0], stepVars)
+		}
+		return r.RowCount, nil
 	case "merge":
 		// ponytail: merge mutation uses update-then-insert like single merge_data
 		return 0, errf(501, "transaction merge mutation not implemented yet; use update + insert")
@@ -443,6 +457,9 @@ func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntim
 		if r.RowCount == 0 {
 			return 0, errf(404, "no matching row, or row-level security does not allow this change")
 		}
+		if len(r.Rows) > 0 {
+			applyMutationCapture(mu, r.Rows[0], stepVars)
+		}
 		return r.RowCount, nil
 	case "delete":
 		whereSQL, wparams, err := rewriteWhere(mu.Where, argMap, binds, stepVars)
@@ -465,6 +482,33 @@ func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntim
 		return r.RowCount, nil
 	default:
 		return 0, errf(500, "unsupported mutation")
+	}
+}
+
+func concatParts(raw any, resolve func(v any) (string, bool, error)) (string, error) {
+	list, ok := raw.([]any)
+	if !ok {
+		return "", errf(400, "concat expects a list")
+	}
+	var b strings.Builder
+	for _, p := range list {
+		s, ok, err := resolve(p)
+		if err != nil {
+			return "", err
+		}
+		if !ok {
+			return "", errf(400, "invalid concat segment")
+		}
+		b.WriteString(s)
+	}
+	return b.String(), nil
+}
+
+func applyMutationCapture(mu *manifest.Mutation, row map[string]any, stepVars map[string]string) {
+	for varName, col := range mu.Capture {
+		if v, ok := row[col]; ok && v != nil {
+			stepVars[varName] = fmt.Sprint(v)
+		}
 	}
 }
 

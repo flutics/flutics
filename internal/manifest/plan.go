@@ -114,7 +114,35 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 		p.add(Step{Op: "drop_export_views", Target: n.ExportSchema, SQL: drops, Note: "recreated below"})
 	}
 
+	renamedFrom := map[string]string{} // old table name -> new table name
+	for _, t := range next.Tables {
+		if t.RenameFrom != "" {
+			renamedFrom[t.RenameFrom] = t.Name
+		}
+	}
 	for _, t := range topoTables(next.Tables) {
+		if t.RenameFrom != "" {
+			if old == nil || oldTables[t.RenameFrom] == nil {
+				p.add(Step{Op: "create_table", Target: t.Name, SQL: createTableSQL(t, n)})
+				continue
+			}
+			sqls := []string{fmt.Sprintf("alter table %s.%s rename to %s", S, q(t.RenameFrom), q(t.Name))}
+			for _, stmt := range t.Migrate {
+				sqls = append(sqls, strings.ReplaceAll(stmt, "{schema}", S))
+			}
+			p.add(Step{Op: "rename_table", Target: t.RenameFrom + " -> " + t.Name, SQL: sqls})
+			ot := oldTables[t.RenameFrom]
+			oldTables[t.Name] = ot
+			diffTable(p, ot, t, n)
+			if len(t.PostMigrate) > 0 {
+				post := []string{}
+				for _, stmt := range t.PostMigrate {
+					post = append(post, strings.ReplaceAll(stmt, "{schema}", S))
+				}
+				p.add(Step{Op: "migrate_data", Target: t.Name, SQL: post})
+			}
+			continue
+		}
 		ot := oldTables[t.Name]
 		if ot == nil {
 			p.add(Step{Op: "create_table", Target: t.Name, SQL: createTableSQL(t, n)})
@@ -124,7 +152,7 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 	}
 	if old != nil {
 		for _, ot := range old.Tables {
-			if next.Table(ot.Name) == nil {
+			if next.Table(ot.Name) == nil && renamedFrom[ot.Name] == "" {
 				p.add(Step{Op: "drop_table", Target: ot.Name, Destructive: true, Note: "all rows are deleted",
 					SQL: []string{fmt.Sprintf("drop table if exists %s.%s cascade", S, q(ot.Name))}})
 			}
