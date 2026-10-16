@@ -58,6 +58,10 @@ color: "#6366f1"
 toolchain: "2026.10"            # quote it, YAML would read 2026.10 as a number
 owners: [group:it]
 
+access:                         # optional; required before admin enables external/public sharing
+  external: true                # allow sharing with invited external users
+  public: true                  # allow anonymous /p/<ws>/<app> when admin enables it
+
 imports:
   - sales-crm.companies         # public table: no approval needed
 
@@ -78,6 +82,8 @@ tables:
 
 queries:
   - id: list_reviews
+    allow_external: false       # default deny for external and anonymous callers
+    allow_anonymous: false
     sql: |
       select r.id, r.vendor, r.risk, r.score, r.due, u.name as reviewer
       from reviews r left join meadow_users u on u.id = r.reviewer_id

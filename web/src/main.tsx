@@ -10,6 +10,9 @@ import { Catalog } from './pages/catalog';
 import { AppDetailPage } from './pages/appdetail';
 import { Connections } from './pages/connections';
 import { Users } from './pages/users';
+import { ExternalUsers } from './pages/externalusers';
+import { ExternalShell } from './externalshell';
+import { PublicShell } from './publicshell';
 import { Groups } from './pages/groups';
 import { Roles } from './pages/roles';
 import { Events } from './pages/events';
@@ -82,6 +85,7 @@ function Root() {
           <Route path="connections" element={<Connections />} />
           <Route path="data" element={<Guard perm="workspaces:update"><Data /></Guard>} />
           <Route path="users" element={<Guard perm="users:update"><Users /></Guard>} />
+          <Route path="external-users" element={<Guard perm="users:update"><ExternalUsers /></Guard>} />
           <Route path="groups" element={<Guard perm="groups:update"><Groups /></Guard>} />
           <Route path="roles" element={<Guard perm="workspaces:update"><Roles /></Guard>} />
           <Route path="events" element={<Guard perm="workspaces:update"><Events /></Guard>} />
@@ -89,6 +93,8 @@ function Root() {
           <Route path="settings" element={<Settings />} />
           <Route path="settings/:tab" element={<Settings />} />
         </Route>
+        <Route path="/w/:ws/x/:app" element={me ? <ExternalShell me={me} /> : <Navigate to="/login" replace />} />
+        <Route path="/p/:ws/:app" element={<PublicShell />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </ConfigProvider>
@@ -99,6 +105,13 @@ function DefaultWorkspace({ me }: { me: Me }) {
   const nav = useNavigate();
   useEffect(() => {
     const def = me.workspaces.find((w) => w.slug === me.prefs?.default_workspace) || me.workspaces[0];
+    if (def?.external) {
+      get(`/workspaces/${def.slug}/external/apps`).then((apps) => {
+        if (apps[0]) nav(`/w/${def.slug}/x/${apps[0].slug}`, { replace: true });
+        else nav(`/w/${def.slug}/x`, { replace: true });
+      }).catch(() => nav('/login', { replace: true }));
+      return;
+    }
     if (def) nav(`/w/${def.slug}/home`, { replace: true });
   }, [me, nav]);
   if (!me.workspaces.length)
