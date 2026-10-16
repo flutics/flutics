@@ -349,10 +349,8 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	}
 	tx.Exec(ctx, `set local lock_timeout = '10s'`)
 	for _, st := range plan.Steps {
-		for _, sql := range st.SQL {
-			if _, err := tx.Exec(ctx, sql); err != nil {
-				return res, &Error{Status: 422, Msg: fmt.Sprintf("migration step %s %s failed: %v", st.Op, st.Target, pgMessage(err)), Detail: res}
-			}
+		if err := execPlanStep(ctx, tx, st, n, m.Tables); err != nil {
+			return res, &Error{Status: 422, Msg: fmt.Sprintf("migration step %s %s failed: %v", st.Op, st.Target, pgMessage(err)), Detail: res}
 		}
 	}
 	mj, _ := json.Marshal(m)
@@ -571,6 +569,48 @@ func typecheckQueries(ctx context.Context, tx pgx.Tx, schema string, c *manifest
 				continue // pending imports and privileges are checked at runtime
 			}
 			return &Error{Status: 422, Msg: fmt.Sprintf("query %s: %s", id, pgMessage(err))}
+		}
+	}
+	return nil
+}
+
+func execPlanStep(ctx context.Context, tx pgx.Tx, st manifest.Step, n manifest.Names, tables []*manifest.Table) error {
+	if st.Op == "migrate_data" {
+		return execMigrateDataBypassRLS(ctx, tx, n, tables, st.SQL)
+	}
+	for _, sql := range st.SQL {
+		if _, err := tx.Exec(ctx, sql); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// migrate_data / post_migrate: RESET ROLE (table owner), briefly NO FORCE ROW LEVEL SECURITY, then restore FORCE.
+func execMigrateDataBypassRLS(ctx context.Context, tx pgx.Tx, n manifest.Names, tables []*manifest.Table, sqls []string) error {
+	if _, err := tx.Exec(ctx, "reset role"); err != nil {
+		return err
+	}
+	S := manifest.QuoteIdent(n.Schema)
+	restore := make([]string, 0, len(tables))
+	for _, t := range tables {
+		T := S + "." + manifest.QuoteIdent(t.Name)
+		restore = append(restore, fmt.Sprintf("alter table %s force row level security", T))
+		if _, err := tx.Exec(ctx, fmt.Sprintf("alter table %s no force row level security", T)); err != nil {
+			return err
+		}
+	}
+	for _, sql := range sqls {
+		if _, err := tx.Exec(ctx, sql); err != nil {
+			for _, q := range restore {
+				tx.Exec(ctx, q)
+			}
+			return err
+		}
+	}
+	for _, q := range restore {
+		if _, err := tx.Exec(ctx, q); err != nil {
+			return err
 		}
 	}
 	return nil
