@@ -834,8 +834,13 @@ func validateTransactionAction(r *Result, p string, a *Action, m *Manifest, tabl
 			if comp.StateMachines[mu.Machine] == nil {
 				r.err(mp+".machine", "unknown state machine %q", mu.Machine)
 			}
-			if !identRe.MatchString(mu.Event) {
-				r.err(mp+".event", "must be a lowercase identifier")
+			if strings.HasPrefix(mu.Event, ":") {
+				name := strings.TrimPrefix(mu.Event, ":")
+				if argMap[name] == nil && !stepVars[name] {
+					r.err(mp+".event", "unknown bind :%s", name)
+				}
+			} else if !identRe.MatchString(mu.Event) {
+				r.err(mp+".event", "must be a lowercase identifier or :bind")
 			}
 			if mu.Row != "" && !identRe.MatchString(mu.Row) {
 				r.err(mp+".row", "must be a bind name like invoice_id")
