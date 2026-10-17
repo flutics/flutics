@@ -1,7 +1,7 @@
 manifest: 1
 name: Roadmap
 slug: roadmap
-version: 2.3.1
+version: 2.3.4
 description: Linear-style issue tracker for Meadow engineering work, linked to plans.
 category: Product
 color: "#8b5cf6"
@@ -169,7 +169,14 @@ tables:
       - "create trigger trg_issue_field_activity after update on {schema}.issues for each row execute function {schema}.log_issue_field_changes()"
     rls:
       select: "true"
-      insert: "actor_id = current_user_id()"
+      insert: |
+        actor_id = current_user_id()
+        and exists (
+          select 1 from issues i
+          where i.id = issue_id
+            and (i.owner_id = current_user_id() or i.created_by = current_user_id()
+                 or has_group('platform-admins') or has_group('it'))
+        )
 
   settings:
     columns:
@@ -399,13 +406,26 @@ actions:
       duplicate_of:  { optional: true }
     rate_limit: 60/min
 
-  - id: reorder_issue
-    kind: merge_data
-    table: issues
+  - id: reposition_issue
+    kind: transaction
     args:
-      id:        {}
-      position:  {}
-      sprint_id: { optional: true }
+      id:        { type: uuid, required: true }
+      position:  { type: number, required: true }
+      sprint_id: { type: uuid, optional: true }
+    assertions:
+      - id: can_move
+        sql: |
+          select (owner_id = current_user_id() or created_by = current_user_id()
+                  or has_group('platform-admins') or has_group('it'))
+          from issues where id = :id for update
+        error: { code: NOT_ALLOWED, message: "You cannot move this issue." }
+    mutations:
+      - kind: update
+        table: issues
+        where: "id = :id"
+        set:
+          position: ":position"
+          sprint_id: ":sprint_id"
     rate_limit: 120/min
 
   - id: move_issue
@@ -418,8 +438,14 @@ actions:
       sprint_id:        { type: uuid, optional: true }
       transition_event: { type: text, required: true, max_length: 40 }
     assertions:
+      - id: can_move
+        sql: |
+          select (owner_id = current_user_id() or created_by = current_user_id()
+                  or has_group('platform-admins') or has_group('it'))
+          from issues where id = :id for update
+        error: { code: NOT_ALLOWED, message: "You cannot move this issue." }
       - id: row
-        sql: "select status = :from_status from issues where id = :id for update"
+        sql: "select status = :from_status from issues where id = :id"
         error: { code: STALE, message: "Issue status changed; refresh and try again." }
       - id: workflow
         sql: |
