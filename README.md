@@ -167,6 +167,12 @@ meadow apps list
 meadow query vendor-reviews list_items --args '{"limit": 5}'
 ```
 
+The CLI keeps one session in `~/.config/meadow/config.json` (`MEADOW_CONFIG_DIR` to
+use a different file). There is no named `profile` command: run `meadow login --url …`
+to switch servers, `meadow use WORKSPACE` for the default workspace, or set
+`MEADOW_URL`, `MEADOW_TOKEN`, and `MEADOW_WORKSPACE` for a single shell without
+writing the config file.
+
 The manifest format, SDK and sharing rules are in
 [`skills/meadow-apps/SKILL.md`](skills/meadow-apps/SKILL.md); the JSON Schema is
 served at `GET /api/v1/manifest/schema`.
