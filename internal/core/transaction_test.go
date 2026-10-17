@@ -359,6 +359,72 @@ func eventsOutbox(f *fixture) *events.Outbox {
 	return ob
 }
 
+const insertIntoApp = `
+manifest: 1
+name: Links
+slug: links
+tables:
+  parents:
+    columns:
+      title: { type: text, required: true }
+    rls:
+      select: "true"
+      insert: "true"
+  children:
+    columns:
+      parent_id: { type: ref, table: parents, required: true }
+      label: { type: text, required: true }
+    rls:
+      select: "true"
+      insert: "true"
+queries:
+  - id: child_by_label
+    sql: "select id, parent_id, label from children where label = :label"
+    args:
+      label: { type: text }
+actions:
+  - id: create_child
+    kind: transaction
+    args:
+      title: { type: text, required: true }
+      label: { type: text, required: true }
+    mutations:
+      - kind: insert
+        table: parents
+        into: parent_id
+        args:
+          title: ":title"
+      - kind: insert
+        table: children
+        args:
+          parent_id: ":parent_id"
+          label: ":label"
+`
+
+func TestTransactionInsertIntoStepVar(t *testing.T) {
+	f := setup(t)
+	pr, err := f.publish(t, f.wsA, f.alice, insertIntoApp)
+	must(t, err)
+	app := pr.App.ID
+	alice := f.ident(t, f.alice, f.wsA)
+	res, err := f.s.RunAction(ctx, app, "create_child", map[string]any{"title": "p", "label": "c"}, alice, nil)
+	must(t, err)
+	if res.RowCount != 2 {
+		t.Fatalf("rows: %d", res.RowCount)
+	}
+	q, err := f.s.RunQuery(ctx, app, "child_by_label", map[string]any{"label": "c"}, alice)
+	must(t, err)
+	if len(q.Rows) != 1 {
+		t.Fatalf("child rows: %d", len(q.Rows))
+	}
+	if q.Rows[0]["label"] != "c" {
+		t.Fatalf("child: %+v", q.Rows[0])
+	}
+	if q.Rows[0]["parent_id"] == nil || q.Rows[0]["parent_id"] == "" {
+		t.Fatalf("parent_id not set: %+v", q.Rows[0])
+	}
+}
+
 func TestTransactionAssertionRejectsWriteSQL(t *testing.T) {
 	yaml := `
 manifest: 1

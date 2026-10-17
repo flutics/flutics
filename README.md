@@ -187,16 +187,12 @@ All of them are published to **Acme Sales** by the seed.
 | `examples/homework` | Public student homework (capability links, v3 exports, audio uploads). See `docs/examples/homework-design.md`. |
 | `examples/waitlist` | Minimal public signup form (`access.public`). |
 
-**Roadmap.** Each card has an optional plan ID (`PR-11`), priority (P0–P2),
-area, estimate in days, owner and the plan page and section it came from.
-Dragging a card calls the typed `move_card` action (status and a fractional
-position); a status change also writes a row to `activity` with `log_move`,
-shown in the card drawer. Filters (area, priority, plan) and search are
-arguments of the `list_cards` query. Anyone can add cards; the owner, the author,
-IT and Platform Admins can edit or move them; only Platform Admins delete.
-Plan links need the address where `plans/` is served: set it with the gear
-button (stored in the app's `settings` table, Platform Admins only); without
-it the drawer shows the `plans/<page>.html#<section>` path.
+**Roadmap.** Board-scoped issues with immutable keys (`MDW-42`), sprints, and
+kanban workflow. `create_issue` and `move_issue` are transactions (issue row plus
+`issue_activity` in one commit). Same-column drag and sprint reassignment use
+`reposition_issue`. Status changes go through the `issue` state machine and board
+`workflow` JSON. Plan links use `plans_url` in settings; in-app links use the hash
+(`#view=sprints&issue=MDW-42`). Details: `examples/roadmap/README.md`.
 
 ### MCP
 
@@ -292,8 +288,10 @@ and limited (rows, statement timeout, per-user rate limits).
 
 **Transaction actions** (`kind: transaction`) run ordered read-only
 **assertions** (single `SELECT` each, `FOR UPDATE` allowed), then ordered
-**mutations** (`sequence.next`, `insert`, `update`, `delete`) in one
-transaction. In `update` mutations, `:arg` placeholders for optional action
+**mutations** (`sequence.next`, `insert` with optional `into` to capture the new
+row `id`, `update`, `delete`) in one transaction. In `insert` mutations,
+optional action args bound to omitted `:name` placeholders are left out of the
+column list. In `update` mutations, `:arg` placeholders for optional action
 arguments that were omitted (including JSON `null`) are left out of the `SET`
 clause so the column is unchanged—e.g. `move_issue` without `sprint_id` for
 backlog issues. An `update` or `delete` mutation may set `optional: true` so
@@ -304,12 +302,7 @@ triggers). Failed assertions return HTTP 422 with a stable
 `{"error":{"code","message"}}` (for example `403 forbidden` when RLS blocks an
 update but the row exists, `404 not_found` when it does not; constraint
 violations are `409 conflict` or `422 unprocessable_entity`). Optional
-<<<<<<< HEAD
-`require:` names a workspace
-group (same slugs as `has_group()`). `sequences:` declares gap-free
-=======
 `require:` names a workspace group (same slugs as `has_group()`). `sequences:` declares gap-free
->>>>>>> 174b946 (feat(roadmap): v2.3.1 sprint planning UI and deep links)
 numbering masks (`INV-{0000}`). An optional `audit:` block writes a
 custom event type to the transactional outbox in the same commit. Pass
 `Idempotency-Key` on `POST …/actions/{id}` to replay a completed run

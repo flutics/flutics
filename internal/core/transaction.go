@@ -418,7 +418,18 @@ func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntim
 			return fmt.Sprintf("($%d::text)::%s", len(params), colType(col)), true, nil
 		}
 		for _, k := range keys {
-			expr, include, err := phIns(k, mu.Args[k])
+			v := mu.Args[k]
+			if s, ok := v.(string); ok && strings.HasPrefix(s, ":") {
+				name := strings.TrimPrefix(s, ":")
+				if _, inBinds := binds[name]; !inBinds {
+					if _, inStep := stepVars[name]; !inStep {
+						if ar := argMap[name]; ar != nil && ar.Optional {
+							continue
+						}
+					}
+				}
+			}
+			expr, include, err := phIns(k, v)
 			if err != nil {
 				return 0, err
 			}
@@ -429,7 +440,7 @@ func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntim
 			vals = append(vals, expr)
 		}
 		ret := ""
-		if identityMaySelectInsertedRows(id, t) {
+		if identityMaySelectInsertedRows(id, t) || mu.Into != "" {
 			ret = " returning *"
 		}
 		sql := fmt.Sprintf("insert into %s (%s) values (%s)%s", T, strings.Join(cols, ", "), strings.Join(vals, ", "), ret)
@@ -454,6 +465,17 @@ func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntim
 		}
 		if len(r.Rows) > 0 {
 			applyMutationCapture(mu, r.Rows[0], stepVars)
+		}
+		if mu.Into != "" {
+			if r.RowCount != 1 {
+				return 0, errf(500, "insert mutation with into expected exactly one row, got %d", r.RowCount)
+			}
+			idVal := r.Rows[0]["id"]
+			idStr, ok := idVal.(string)
+			if !ok || idStr == "" {
+				return 0, errf(500, "insert mutation with into requires returning id")
+			}
+			stepVars[mu.Into] = idStr
 		}
 		s.bumpCachedTableRows(rt.AppID, mu.Table, int64(r.RowCount))
 		return r.RowCount, nil
