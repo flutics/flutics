@@ -884,6 +884,15 @@ func validateTransactionAction(r *Result, p string, a *Action, m *Manifest, tabl
 				stepVars[mu.Into] = true
 			}
 		case "insert", "merge":
+			if mu.Into != "" {
+				if mu.Kind != "insert" {
+					r.err(mp+".into", "only insert and sequence.next mutations support into")
+				} else if !identRe.MatchString(mu.Into) {
+					r.err(mp+".into", "must be a lowercase identifier to bind the inserted row id")
+				} else {
+					stepVars[mu.Into] = true
+				}
+			}
 			validateMutationTable(r, mp, mu, tables)
 			if mu.Kind == "merge" && len(mu.Key) == 0 {
 				mu.Key = []string{"id"}
@@ -897,6 +906,9 @@ func validateTransactionAction(r *Result, p string, a *Action, m *Manifest, tabl
 				stepVars[varName] = true
 			}
 		case "update":
+			if mu.Into != "" {
+				r.err(mp+".into", "only insert and sequence.next mutations support into")
+			}
 			validateMutationTable(r, mp, mu, tables)
 			if strings.TrimSpace(mu.Where) == "" {
 				r.err(mp+".where", "is required")
@@ -915,6 +927,9 @@ func validateTransactionAction(r *Result, p string, a *Action, m *Manifest, tabl
 				stepVars[varName] = true
 			}
 		case "delete":
+			if mu.Into != "" {
+				r.err(mp+".into", "only insert and sequence.next mutations support into")
+			}
 			validateMutationTable(r, mp, mu, tables)
 			if strings.TrimSpace(mu.Where) == "" {
 				r.err(mp+".where", "is required")
@@ -922,6 +937,9 @@ func validateTransactionAction(r *Result, p string, a *Action, m *Manifest, tabl
 				r.err(mp+".where", "%v", err)
 			}
 		case "transition":
+			if mu.Into != "" {
+				r.err(mp+".into", "only insert and sequence.next mutations support into")
+			}
 			if comp.StateMachines[mu.Machine] == nil {
 				r.err(mp+".machine", "unknown state machine %q", mu.Machine)
 			}

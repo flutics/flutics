@@ -132,6 +132,19 @@ func TestValidationErrors(t *testing.T) {
 	expectErr(t, base+"exports:\n  - name: items_v1\n    visibility: public\n    share_with: [app:x-y]\n    sql: select id from items\n    columns: {id: uuid}\n", "share_with only applies")
 	expectErr(t, base+"imports: [test-app.items_v1]\n", "itself")
 	expectErr(t, base+"imports: [not valid]\n", "must be <app-slug>")
+	expectErr(t, base+`actions:
+  - id: tx
+    kind: transaction
+    args:
+      id: { type: uuid }
+    mutations:
+      - kind: update
+        table: items
+        into: bad
+        where: "id = :id"
+        set:
+          title: "x"
+`, "only insert and sequence.next mutations support into")
 }
 
 func TestCoerce(t *testing.T) {

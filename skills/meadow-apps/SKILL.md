@@ -196,7 +196,9 @@ actions:
 - Transaction actions also support `sequences:` (mask like `RV-{0000}`),
   `state_machines:` + `transition` mutations, `audit.event` (custom outbox type),
   `after_commit` webhooks (delivered after commit via the outbox worker), and
-  `Idempotency-Key` on the run endpoint for safe retries.
+  `Idempotency-Key` on the run endpoint for safe retries. On `insert` mutations,
+  optional `into: step_name` stores the new row's `id` in a step variable for
+  later `:step_name` binds (same pattern as `sequence.next` → `into`).
 - In YAML flow maps (`{ ... }`), quote anything that looks like a number or contains `:`.
 
 ## Sharing data between apps

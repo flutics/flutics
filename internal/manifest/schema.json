@@ -166,7 +166,46 @@
             "body": {},
             "sign": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$", "description": "Secret name (MEADOW_SECRET_<NAME>) used to HMAC-sign the request in the Meadow-Signature header." }
           }
+        },
+        "require": { "type": "string", "description": "Workspace group slug required to run this transaction." },
+        "assertions": { "type": "array", "items": { "$ref": "#/$defs/assertion" } },
+        "mutations": { "type": "array", "items": { "$ref": "#/$defs/mutation" } }
+      }
+    },
+    "assertion": {
+      "type": "object",
+      "required": ["id", "sql", "error"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
+        "sql": { "type": "string" },
+        "error": {
+          "type": "object",
+          "required": ["code", "message"],
+          "additionalProperties": false,
+          "properties": { "code": { "type": "string" }, "message": { "type": "string" } }
         }
+      }
+    },
+    "mutation": {
+      "type": "object",
+      "required": ["kind"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["sequence.next", "insert", "merge", "update", "delete", "transition"] },
+        "into": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,62}$",
+          "description": "Binds a step variable: sequence.next stores the formatted number; insert stores the new row id (from RETURNING)."
+        },
+        "sequence": { "type": "string" },
+        "table": { "type": "string" },
+        "where": { "type": "string" },
+        "set": { "type": "object" },
+        "args": { "type": "object" },
+        "machine": { "type": "string" },
+        "row": { "type": "string" },
+        "event": { "type": "string" }
       }
     },
     "export": {

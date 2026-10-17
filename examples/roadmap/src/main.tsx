@@ -996,7 +996,7 @@ export default function Roadmap() {
   const createIssue = useAction('create_issue');
   const updateIssue = useAction('update_issue');
   const moveIssue = useAction('move_issue');
-  const reorderIssue = useAction('reorder_issue');
+  const repositionIssue = useAction('reposition_issue');
   const addComment = useAction('add_comment');
   const updateComment = useAction('update_comment');
   const deleteComment = useAction('delete_comment');
@@ -1157,7 +1157,7 @@ export default function Roadmap() {
     const sid = sprint_id === undefined ? issue.sprint_id : sprint_id;
     try {
       if (issue.status === to) {
-        await reorderIssue.run({ id: issue.id, position, sprint_id: sid });
+        await repositionIssue.run({ id: issue.id, position, sprint_id: sid });
       } else {
         await moveIssue.run({
           id: issue.id,
@@ -1189,7 +1189,7 @@ export default function Roadmap() {
 
   const planToSprint = async (issue: Issue, sprintId: string | null, at: number, group: Issue[]) => {
     try {
-      await reorderIssue.run({ id: issue.id, position: positionAt(group.filter((x) => x.id !== issue.id), at), sprint_id: sprintId });
+      await repositionIssue.run({ id: issue.id, position: positionAt(group.filter((x) => x.id !== issue.id), at), sprint_id: sprintId });
     } catch (e: any) {
       deny(e);
     }
