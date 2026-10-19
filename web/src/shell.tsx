@@ -283,7 +283,7 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
 }
 
 function MobileBar({ onMenu }: { onMenu: () => void }) {
-  const { ws, openPalette, theme, setThemePref, me, path } = useShell();
+  const { ws, openPalette, theme, setThemePref, path } = useShell();
   const brandLabel = displayBrandName(ws.branding, ws.name);
   return (
     <header className="mk-mob-bar">
@@ -299,14 +299,7 @@ function MobileBar({ onMenu }: { onMenu: () => void }) {
       <button type="button" className="ib" title="Toggle theme" onClick={() => setThemePref(theme === 'dark' ? 'light' : 'dark')}>
         <I n={theme === 'dark' ? 'sun' : 'moon'} />
       </button>
-      <span className="av" title={me.user.name}>
-        {me.user.name
-          .split(' ')
-          .map((x: string) => x[0])
-          .join('')
-          .slice(0, 2)
-          .toUpperCase()}
-      </span>
+      <AccountMenu />
     </header>
   );
 }
@@ -684,12 +677,10 @@ function Sidebar({ navOpen, onNavClose, tabApps, activeApp }: { navOpen?: boolea
   );
 }
 
+// TopBar is the desktop header. At 768px and below it is hidden and MobileBar
+// carries the same search, theme toggle and account menu, so each shows once.
 function TopBar({ tabApps, active }: { tabApps: any[]; active: string | null }) {
-  const { me, theme, setThemePref, openPalette, path } = useShell();
-  const logout = async () => {
-    await post('/auth/logout').catch(() => {});
-    location.href = '/login';
-  };
+  const { theme, setThemePref, openPalette } = useShell();
   return (
     <div className="top">
       <AppTabList tabApps={tabApps} active={active} className="tabs top-tabs" />
@@ -701,28 +692,39 @@ function TopBar({ tabApps, active }: { tabApps: any[]; active: string | null }) 
       <button className="ib" title="Toggle theme" onClick={() => setThemePref(theme === 'dark' ? 'light' : 'dark')}>
         <I n={theme === 'dark' ? 'sun' : 'moon'} />
       </button>
-      <Dropdown
-        trigger={['click']}
-        placement="bottomRight"
-        menu={{
-          items: [
-            { key: 'who', label: <div style={{ lineHeight: 1.3 }}><b>{me.user.name}</b><div style={{ fontSize: 12, opacity: 0.6 }}>{me.user.email}</div></div>, disabled: true },
-            { type: 'divider' },
-            { key: 'settings', label: <Link to={path('settings')}>Settings</Link> },
-            { key: 'logout', label: 'Sign out', onClick: logout },
-          ],
-        }}
-      >
-        <button className="av" title={me.user.name}>
-          {me.user.name
-            .split(' ')
-            .map((x: string) => x[0])
-            .join('')
-            .slice(0, 2)
-            .toUpperCase()}
-        </button>
-      </Dropdown>
+      <AccountMenu />
     </div>
+  );
+}
+
+function AccountMenu() {
+  const { me, path } = useShell();
+  const logout = async () => {
+    await post('/auth/logout').catch(() => {});
+    location.href = '/login';
+  };
+  return (
+    <Dropdown
+      trigger={['click']}
+      placement="bottomRight"
+      menu={{
+        items: [
+          { key: 'who', label: <div style={{ lineHeight: 1.3 }}><b>{me.user.name}</b><div style={{ fontSize: 12, opacity: 0.6 }}>{me.user.email}</div></div>, disabled: true },
+          { type: 'divider' },
+          { key: 'settings', label: <Link to={path('settings')}>Settings</Link> },
+          { key: 'logout', label: 'Sign out', onClick: logout },
+        ],
+      }}
+    >
+      <button className="av" title={me.user.name}>
+        {me.user.name
+          .split(' ')
+          .map((x: string) => x[0])
+          .join('')
+          .slice(0, 2)
+          .toUpperCase()}
+      </button>
+    </Dropdown>
   );
 }
 
