@@ -6,6 +6,7 @@ import { api, del, get, patch, post, put } from '../api';
 import type { Branding } from '../branding';
 import { I } from '../icons';
 import { useShell } from '../shell';
+import { useDebug } from '../debug';
 import { Cli, PageH, Seg, Switch, ago, copy, fmtDate, useToast } from '../util';
 
 function QuotasAdmin() {
@@ -223,26 +224,40 @@ function Profile() {
 
 function Appearance() {
   const { themePref, setThemePref } = useShell();
+  const [debug, setDebug] = useDebug();
   return (
-    <div className="panel" style={{ maxWidth: 620 }}>
-      <h3>Theme</h3>
-      <p className="ds">Applies to the shell and every app.</p>
-      <div className="themes">
-        {[
-          ['light', 'Light', ''],
-          ['dark', 'Dark', 'dk'],
-          ['system', 'System', 'sys'],
-        ].map(([v, l, c]) => (
-          <button key={v} className={`th ${c}${themePref === v ? ' on' : ''}`} onClick={() => setThemePref(v)}>
-            <div className="pv">
-              <i />
-              <i />
-            </div>
-            <div className="lb">{l}</div>
-          </button>
-        ))}
+    <>
+      <div className="panel" style={{ maxWidth: 620 }}>
+        <h3>Theme</h3>
+        <p className="ds">Applies to the shell and every app.</p>
+        <div className="themes">
+          {[
+            ['light', 'Light', ''],
+            ['dark', 'Dark', 'dk'],
+            ['system', 'System', 'sys'],
+          ].map(([v, l, c]) => (
+            <button key={v} className={`th ${c}${themePref === v ? ' on' : ''}`} onClick={() => setThemePref(v)}>
+              <div className="pv">
+                <i />
+                <i />
+              </div>
+              <div className="lb">{l}</div>
+            </button>
+          ))}
+        </div>
       </div>
-    </div>
+      <div className="panel" style={{ maxWidth: 620, marginTop: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div style={{ flex: 1 }}>
+            <h3>Debug mode</h3>
+            <p className="ds" style={{ margin: 0 }}>
+              Show the frame's URL bar and bridge status around every app. Applies to this browser only. <span className="mono" style={{ whiteSpace: 'nowrap' }}>?debug=1</span> on any URL also turns it on.
+            </p>
+          </div>
+          <button type="button" role="switch" aria-checked={debug} aria-label="Debug mode" className={`sw${debug ? ' on' : ''}`} onClick={() => setDebug(!debug)} />
+        </div>
+      </div>
+    </>
   );
 }
 
