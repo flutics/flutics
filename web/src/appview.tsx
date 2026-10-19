@@ -9,13 +9,16 @@ import {
   shouldSendAppNavigate,
   splitAppShellLocation,
 } from './approute';
+import { Dropdown } from 'antd';
+import { useDebug } from './debug';
 import { I } from './icons';
 import { useShell } from './shell';
 import { AppIcon, useToast } from './util';
 import { AppDetailDrawer } from './pages/appdetail';
 
-// AppView hosts one app: the app bar, the frame chrome and the sandboxed iframe
-// on the content origin. It stays mounted while its tab is open, so switching
+// AppView hosts one app: the app bar, the frame and the sandboxed iframe on the
+// content origin. The frame chrome (URL bar, status footer, inset border) only
+// shows in debug mode (see debug.ts); otherwise the iframe fills the content area. It stays mounted while its tab is open, so switching
 // tabs or pages keeps the app's state. The bridge hands the iframe a short-lived
 // app token and keeps theme and telemetry in sync over postMessage.
 export function AppView({ app, active, focus }: { app: any; active: boolean; focus?: boolean }) {
@@ -27,6 +30,7 @@ export function AppView({ app, active, focus }: { app: any; active: boolean; foc
   const routeRef = useRef({ path: '/', search: '' });
   const lastIframeRoute = useRef<{ path: string; search: string } | null>(null);
   const routeFromIframe = useRef(false);
+  const [debug] = useDebug();
   const [status, setStatus] = useState<'loading' | 'connected' | 'error'>('loading');
   const [last, setLast] = useState<string>('');
   const [exp, setExp] = useState<number>(0);
@@ -157,17 +161,23 @@ export function AppView({ app, active, focus }: { app: any; active: boolean; foc
   const left = Math.max(0, Math.round((exp - now) / 1000));
   const fav = isFavorite('app', app.slug);
   const host = contentOrigin.replace(/^https?:\/\//, '');
+  const openHref = buildAppShellPath(ws.slug, app.slug, appRoute?.path || '/', true) + (appRoute?.search || '');
+  const reload = () => {
+    ready.current = false;
+    setStatus('loading');
+    setNonce((n) => n + 1);
+  };
 
   return (
     <div className="appview">
       <div className="appbar">
         <AppIcon app={app} size={26} radius={7} font={10.5} />
-        <div>
+        <div className="appbar-name">
           <div className="t">{app.name}</div>
         </div>
         <span className="tg">v{app.version}</span>
         <span className="s">{app.category || app.owner_name}</span>
-        <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+        <div className="appbar-acts">
           <button className="btn sm gh" onClick={() => toggleFavorite('app', app.slug)}>
             <I n="pin" />
             {fav ? 'Unpin' : 'Pin'}
@@ -176,41 +186,52 @@ export function AppView({ app, active, focus }: { app: any; active: boolean; foc
             <I n="code" />
             Manifest
           </button>
-          <button
-            className="btn sm gh"
-            title="Reload"
-            onClick={() => {
-              ready.current = false;
-              setStatus('loading');
-              setNonce((n) => n + 1);
-            }}
-          >
+          <button className="btn sm gh" title="Reload" onClick={reload}>
             <I n="sync" />
           </button>
-          <a
-            className="btn sm"
-            href={
-              buildAppShellPath(ws.slug, app.slug, appRoute?.path || '/', true) + (appRoute?.search || '')
-            }
-            target="_blank"
-            rel="noopener noreferrer"
-          >
+          <a className="btn sm" href={openHref} target="_blank" rel="noopener noreferrer">
             <I n="ext" />
             Open
           </a>
         </div>
+        <Dropdown
+          trigger={['click']}
+          placement="bottomRight"
+          menu={{
+            items: [
+              { key: 'pin', icon: <I n="pin" />, label: fav ? 'Unpin' : 'Pin', onClick: () => toggleFavorite('app', app.slug) },
+              { key: 'manifest', icon: <I n="code" />, label: 'Manifest', onClick: () => setDetail(true) },
+              { key: 'reload', icon: <I n="sync" />, label: 'Reload', onClick: reload },
+              {
+                key: 'open',
+                icon: <I n="ext" />,
+                label: (
+                  <a href={openHref} target="_blank" rel="noopener noreferrer">
+                    Open in new tab
+                  </a>
+                ),
+              },
+            ],
+          }}
+        >
+          <button type="button" className="ib appbar-more" title="More" aria-label="More actions">
+            <I n="more" />
+          </button>
+        </Dropdown>
       </div>
-      <div className="frame">
-        <div className="frame-bar">
-          <span className="lock">
-            <I n="lock" />
-            {host}/apps/{app.slug}/
-          </span>
-          <span className="r">
-            <span>sandboxed</span>
-            <span>toolchain {app.toolchain || me.toolchain}</span>
-          </span>
-        </div>
+      <div className={debug ? 'frame debug' : 'frame bare'}>
+        {debug && (
+          <div className="frame-bar">
+            <span className="lock">
+              <I n="lock" />
+              {host}/apps/{app.slug}/
+            </span>
+            <span className="r">
+              <span>sandboxed</span>
+              <span>toolchain {app.toolchain || me.toolchain}</span>
+            </span>
+          </div>
+        )}
         <iframe
           key={nonce}
           ref={frame}
@@ -220,15 +241,26 @@ export function AppView({ app, active, focus }: { app: any; active: boolean; foc
           referrerPolicy="no-referrer"
           allow="clipboard-write"
         />
-        <div className="frame-ft">
-          <span className={status === 'error' ? 'bad' : status === 'connected' ? 'ok' : ''}>● {status}</span>
-          {last && <span>{last}</span>}
-          {exp > 0 && (
-            <span>
-              session token · {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')} left
-            </span>
-          )}
-        </div>
+        {debug ? (
+          <div className="frame-ft">
+            <span className={status === 'error' ? 'bad' : status === 'connected' ? 'ok' : ''}>● {status}</span>
+            {last && <span>{last}</span>}
+            {exp > 0 && (
+              <span>
+                session token · {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')} left
+              </span>
+            )}
+          </div>
+        ) : (
+          status === 'error' && (
+            <div className="frame-err" role="alert">
+              <span>{last || 'The app reported an error.'}</span>
+              <button type="button" className="btn sm gh" onClick={reload}>
+                Reload
+              </button>
+            </div>
+          )
+        )}
       </div>
       <AppDetailDrawer slug={app.slug} open={detail} onClose={() => setDetail(false)} />
     </div>

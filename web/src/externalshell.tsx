@@ -53,7 +53,7 @@ export function ExternalShell({ me }: { me: Me }) {
   return (
     <div className="mk ext-shell" data-theme="light">
       <header style={{ padding: '12px 20px', borderBottom: '1px solid var(--bd)' }}>{ws?.name || wsSlug}</header>
-      <iframe ref={frame} title={app.slug} src={src} style={{ border: 0, width: '100%', height: 'calc(100vh - 49px)', maxWidth: '100vw' }} sandbox="allow-scripts allow-same-origin" />
+      <iframe ref={frame} title={app.slug} src={src} style={{ border: 0, width: '100%', maxWidth: '100vw' }} sandbox="allow-scripts allow-same-origin" />
     </div>
   );
 }
