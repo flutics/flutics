@@ -56,6 +56,7 @@
         <li class="checked">Signed outbound webhooks (<code>Meadow-Signature</code> HMAC-SHA256)</li>
         <li class="checked">Minimal event log (<code>app.published</code>, <code>app.deleted</code>, <code>action.executed</code>) and admin Events page</li>
         <li class="checked">Docker Compose (Postgres 17 + server)</li>
+        <li class="checked">All-in-one Docker image (<code>Dockerfile.aio</code>): bundled Postgres 17, <code>/data</code> volume, CyberPanel Docker Manager docs (<code>docs/hosting/all-in-one.md</code>)</li>
         <li class="checked">Snowflake connections, part 1: manifest fields (<code>connections:</code>, query <code>connection</code>/<code>role</code>/<code>warehouse</code>/<code>database</code>/<code>schema</code>), read-only validation, workspace connection registry with write-only OAuth secret (Settings &gt; Connections), publish-time registry and warehouse-allowlist checks, <code>501</code> at run time</li>
         <li class="checked">Plans as HTML under <code>plans/</code> (this site)</li>
         <li class="checked">Multi-instance: shared rate limits (Postgres or Redis), transactional event outbox, cluster jobs, settings via LISTEN/NOTIFY, migration advisory locks, trusted proxies, <code>/readyz</code> and drain, RDS IAM auth (<a href="scalability.html">Scalability</a>)</li>

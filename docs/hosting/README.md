@@ -6,6 +6,7 @@ target:
 
 | Page | Target |
 |---|---|
+| [all-in-one.md](all-in-one.md) | Single Docker image (Postgres + Meadow) for CyberPanel Docker Manager and similar UIs |
 | [vps.md](vps.md) | One Linux VPS with Docker Compose: Caddy, nginx, or CyberPanel / OpenLiteSpeed in front |
 | [aws.md](aws.md) | ECS Fargate behind an ALB, RDS, optional ElastiCache, S3, Secrets Manager |
 | [render.md](render.md) | Render, based on the committed [`render.yaml`](../../render.yaml) (free tier) |
