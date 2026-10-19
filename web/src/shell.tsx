@@ -113,6 +113,11 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
     setMe(m);
   }, []);
 
+  // react-router's navigate changes identity on every location change; keep it
+  // out of the workspace-load deps so in-workspace navigation doesn't reset
+  // `loaded` (which unmounted the whole shell and every app iframe per click).
+  const navRef = useRef(nav);
+  navRef.current = nav;
   useEffect(() => {
     let live = true;
     setLoaded(false);
@@ -126,12 +131,12 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
         setLoaded(true);
       })
       .catch(() => {
-        if (live) nav('/', { replace: true });
+        if (live) navRef.current('/', { replace: true });
       });
     return () => {
       live = false;
     };
-  }, [wsSlug, nav]);
+  }, [wsSlug]);
 
   const perms = useMemo(() => new Set(ws?.permissions || []), [ws]);
   const can = useCallback((p: string) => perms.has(p), [perms]);
@@ -525,17 +530,17 @@ function Sidebar({ navOpen, onNavClose, tabApps, activeApp }: { navOpen?: boolea
               </span>
             </button>
           ) : (
-            <a
+            <ShellLink
               key={w.id}
               className="mi"
-              href={`/w/${w.slug}/home`}
-              onClick={() => setMenu(false)}
+              to={`/w/${w.slug}/home`}
+              onPlainClick={() => setMenu(false)}
             >
               <span className="logo" style={{ width: 20, height: 20, borderRadius: 6, background: 'linear-gradient(135deg,#10b981,#047857)', color: '#fff', display: 'grid', placeItems: 'center', fontSize: 10, fontWeight: 700 }}>
                 {logo(w.name)}
               </span>
               {w.name}
-            </a>
+            </ShellLink>
           ),
         )}
         {me.can_create_workspace && (
