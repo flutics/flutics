@@ -258,6 +258,8 @@ export function Link({ to = '/', search = '', replace = false, children, classNa
   const go = (e) => {
     onClick?.(e);
     if (e.defaultPrevented) return;
+    // An explicit target (other than _self) is a deliberate new-window link.
+    if (rest.target && rest.target !== '_self') return;
     const mod = e.metaKey || e.ctrlKey || e.shiftKey || e.altKey;
     if (e.button === 1 || mod) {
       e.preventDefault();
