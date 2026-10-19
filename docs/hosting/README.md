@@ -12,7 +12,8 @@ target:
 | [other-platforms.md](other-platforms.md) | Fly.io, Railway, Kubernetes |
 | [operations.md](operations.md) | Upgrades, backups and restore, scaling out, zero-downtime deploys |
 
-Copy-paste files are in [`files/`](files/): `compose.yml`, `Caddyfile`,
+Copy-paste files are in [`files/`](files/): `compose.yml`, `compose.image.yml` (GHCR),
+`Caddyfile`,
 `env.example`, `nginx-meadow.conf`, `openlitespeed-*.vhost.conf`,
 `openlitespeed.htaccess`, `ecs-task-definition.json`, `Dockerfile.rds`,
 `kubernetes.yaml`, `fly.app.toml`, `fly.content.toml`.
@@ -123,26 +124,15 @@ weak configuration (aggregated error listing every problem). **Do not set**:
 
 ## First admin (bootstrap)
 
-There is no first-run setup page or create-admin command yet: an empty
-database has no users and no workspace, and global SSO does not create
-accounts. Until that exists, bootstrap with the seed once (verified):
+**Production VPS / GHCR:** set `MEADOW_BOOTSTRAP_ADMIN_EMAIL` and
+`MEADOW_BOOTSTRAP_ADMIN_PASSWORD` (optional `MEADOW_BOOTSTRAP_ORG`,
+`MEADOW_BOOTSTRAP_WORKSPACE`). On first start, when the database has no users,
+Meadow creates one org, one workspace and an Owner user with no demo apps. The
+step is idempotent. Unset the bootstrap password after sign-in.
 
-1. Start with `MEADOW_SEED=true` and a strong `MEADOW_SEED_PASSWORD`. This
-   creates the demo org (named "Acme"), three workspaces with the example apps,
-   and demo users (`admin@acme.test` and others) that all share that password.
-2. Sign in as `admin@acme.test`, create your workspace (you become its Owner),
-   then add your own account under Users with the Owner role (or set up SSO for
-   the workspace in Settings).
-3. Sign in as yourself. Delete the demo workspaces (Acme Sales, Acme Finance,
-   Acme Ops) as `admin@acme.test`, or keep them to explore.
-4. Suspend the demo users and turn the seed off:
-
-   ```bash
-   psql "$DATABASE_URL" -c "update meadow.users set status = 'suspended' where email like '%@acme.test'"
-   ```
-
-   Set `MEADOW_SEED=false` (or remove it) and restart. Suspension takes effect
-   immediately: existing sessions stop working and sign-in is refused.
+**Demo / Render:** start once with `MEADOW_SEED=true` and `MEADOW_SEED_PASSWORD`
+(creates the Acme org, example apps and `admin@acme.test`). Not allowed when
+`MEADOW_ENV=production`.
 
 ## Production checklist
 
@@ -151,7 +141,8 @@ accounts. Until that exists, bootstrap with the seed once (verified):
 - [ ] `MEADOW_SECRET` random, ≥ 32 characters, stored in a secret manager and
       backed up separately from the database.
 - [ ] `DATABASE_URL` uses TLS (`sslmode=require`, or `verify-full` with the
-      provider's CA) unless Postgres is on the same host or private network.
+      provider's CA), or `MEADOW_DB_ALLOW_INSECURE=true` with `sslmode=disable`
+      only on a private Docker/LAN network.
 - [ ] `MEADOW_TRUSTED_PROXIES` lists the proxy or load balancer addresses.
 - [ ] Bundle storage is shared (`postgres` or `s3`) when running more than one
       instance; `local` only with one instance and a persistent volume.

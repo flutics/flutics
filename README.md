@@ -375,9 +375,10 @@ React Router links so modifier-clicks and “open in new tab” work natively.
   600/min per user on `/mcp`, 600/min per user and app on the iframe runtime, and
   the manifest's `rate_limit` per query or action, user and app (defaults
   120/min and 60/min; these fail open). Exceeding one returns 429. The store is
-  Postgres (an unlogged table) by default, Redis/Valkey when `REDIS_URL` is set,
+  Postgres (an unlogged table) by default when `MEADOW_ENV=production` or
+  `MEADOW_RATE_LIMIT_BACKEND=postgres`, Redis/Valkey when `REDIS_URL` is set,
   or process memory with `MEADOW_RATE_LIMIT_BACKEND=memory` (single instance
-  only). The client IP is the TCP peer unless the peer is in
+  only, not in production). The client IP is the TCP peer unless the peer is in
   `MEADOW_TRUSTED_PROXIES`; then the rightmost untrusted `X-Forwarded-For` hop
   is used (see [Scaling out](#scaling-out)). CORS is strict: same-origin plus
   explicit `MEADOW_CORS_ORIGINS`.
@@ -775,12 +776,14 @@ Step by step (ALB host rules, task definition, RDS roles, S3 policy, autoscaling
 
 | Variable | Default |
 |---|---|
-| `MEADOW_ENV` | unset; `production` enables strict startup checks (HTTPS URLs on different registrable domains, TLS to Postgres, no seed or debug flags, telemetry URL not the example default when telemetry is on) and HSTS (`includeSubDomains`) on both listeners |
+| `MEADOW_ENV` | unset; `production` enables strict startup checks (HTTPS URLs on different registrable domains, TLS to Postgres unless `MEADOW_DB_ALLOW_INSECURE`, no seed or debug flags, telemetry URL not the example default when telemetry is on) and HSTS (`includeSubDomains`) on both listeners |
 | `MEADOW_DATABASE_URL` or `DATABASE_URL` | `postgres://meadow:meadow@localhost:5432/meadow?sslmode=disable` |
 | `MEADOW_DB_MAX_CONNS`, `MEADOW_DB_MIN_CONNS` | `20`, `0` (per instance; `pool_max_conns` in the URL also works) |
 | `MEADOW_DB_IAM_AUTH`, `MEADOW_DB_REGION` | `false`; region defaults to `AWS_REGION` (RDS IAM tokens, TLS required) |
+| `MEADOW_DB_ALLOW_INSECURE` | `false`; with `MEADOW_ENV=production`, allows `sslmode=disable` on a private network (logs a warning) |
+| `MEADOW_BOOTSTRAP_ADMIN_EMAIL`, `MEADOW_BOOTSTRAP_ADMIN_PASSWORD` | unset; first start on an empty DB creates org, workspace and Owner (no demo data). Optional `MEADOW_BOOTSTRAP_ORG`, `MEADOW_BOOTSTRAP_WORKSPACE`. Also `meadow-server -bootstrap-admin`. |
 | `REDIS_URL` or `MEADOW_REDIS_URL` | unset; `redis://` or `rediss://` (TLS) for shared rate limits and quota counters |
-| `MEADOW_RATE_LIMIT_BACKEND` | `auto` (Redis when `MEADOW_REDIS_URL` is set, else in-memory); `redis` or `memory` |
+| `MEADOW_RATE_LIMIT_BACKEND` | `auto` (Redis when `REDIS_URL` is set; Postgres when `MEADOW_ENV=production`; else in-memory); `postgres`, `redis`, or `memory` |
 | `MEADOW_AUDIT_RETENTION_DAYS` | `365` (daily prune of `meadow.audit_events`) |
 | `MEADOW_QUOTA_STORAGE_BYTES`, `MEADOW_QUOTA_UPLOAD_COUNT`, `MEADOW_QUOTA_ROWS_PER_TABLE` | `0` = unlimited platform defaults; override per scope in `meadow.quotas` |
 | `MEADOW_QUOTA_ACTIONS_PER_MINUTE`, `MEADOW_QUOTA_QUERIES_PER_MINUTE`, `MEADOW_QUOTA_MCP_CALLS_PER_DAY` | `0` = unlimited; rate-style metrics return **429** when exceeded |
