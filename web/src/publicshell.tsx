@@ -119,7 +119,7 @@ export function PublicShell() {
           ref={frame}
           title={appSlug}
           src={src}
-          style={{ border: 0, width: '100%', height: '100vh', maxWidth: '100vw' }}
+          style={{ border: 0, width: '100%', maxWidth: '100vw' }}
           sandbox="allow-scripts allow-same-origin allow-forms allow-downloads allow-popups"
           referrerPolicy="no-referrer"
           allow={allow}
