@@ -1,6 +1,6 @@
 manifest: 1
-name: Homework
-slug: homework
+name: Fixture Link Student
+slug: fixture-link-student
 version: 0.2.0
 description: Student homework via personal link.
 category: Education
@@ -24,12 +24,12 @@ uploads:
       require_link_token: true
 
 imports:
-  - homework-teacher.student_context_v3
-  - homework-teacher.student_questions_v3
-  - homework-teacher.start_submission
-  - homework-teacher.save_answer
-  - homework-teacher.submit
-  - homework-teacher.touch_link
+  - fixture-link-teacher.student_context_v3
+  - fixture-link-teacher.student_questions_v3
+  - fixture-link-teacher.start_submission
+  - fixture-link-teacher.save_answer
+  - fixture-link-teacher.submit
+  - fixture-link-teacher.touch_link
 
 queries:
   - id: context

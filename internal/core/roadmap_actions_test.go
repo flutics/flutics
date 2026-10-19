@@ -13,7 +13,7 @@ func TestRoadmapStartSprintAsMember(t *testing.T) {
 	if len(slug) > 40 {
 		slug = slug[:40]
 	}
-	yaml, err := os.ReadFile("../../examples/roadmap/meadow.yaml")
+	yaml, err := os.ReadFile("testdata/fixture-issues.yaml")
 	must(t, err)
 	yaml = []byte(strings.Replace(string(yaml), "slug: roadmap", "slug: "+slug, 1))
 	yaml = []byte(strings.ReplaceAll(string(yaml), "rate_limit: 30/min", "rate_limit: 10000/min"))
@@ -62,7 +62,7 @@ func TestRoadmapIssueFieldHistory(t *testing.T) {
 	if len(slug) > 40 {
 		slug = slug[:40]
 	}
-	yaml, err := os.ReadFile("../../examples/roadmap/meadow.yaml")
+	yaml, err := os.ReadFile("testdata/fixture-issues.yaml")
 	must(t, err)
 	yaml = []byte(strings.Replace(string(yaml), "slug: roadmap", "slug: "+slug, 1))
 	yaml = []byte(strings.ReplaceAll(string(yaml), "rate_limit: 30/min", "rate_limit: 10000/min"))

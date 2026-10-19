@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/meadow-platform/meadow/internal/auth"
-	"github.com/meadow-platform/meadow/internal/seed"
 )
 
 var minimalWebM = []byte{
@@ -22,7 +21,7 @@ var minimalWebM = []byte{
 }
 
 func homeworkRT(t *testing.T, e *env, token string) (*client, string) {
-	hw, _ := e.svc.FindApp(ctx, "homework")
+	hw, _ := e.svc.FindApp(ctx, fixtureLinkStudentSlug)
 	tok, _, err := auth.SignAppTokenWithLink(e.svc.Cfg.Secret, "", hw.ID, e.wsA.ID, token)
 	must(t, err)
 	c := e.anon()
@@ -83,8 +82,8 @@ func firstRow(out map[string]any) map[string]any {
 
 func TestHomeworkStudentSubmitE2E(t *testing.T) {
 	e := setup(t)
-	publishHomeworkExamples(t, e)
-	c, appID := homeworkRT(t, e, seed.HomeworkDemoToken)
+	publishLinkFixtures(t, e)
+	c, appID := homeworkRT(t, e, demoLinkToken)
 
 	ctx := firstRow(rtQuery(t, c, appID, "context"))
 	if ctx == nil {
@@ -98,7 +97,7 @@ func TestHomeworkStudentSubmitE2E(t *testing.T) {
 	studentID := ctx["student_id"].(string)
 	asgID := ctx["assignment_id"].(string)
 
-	rtAction(t, c, appID, "homework-teacher.start_submission", map[string]any{
+	rtAction(t, c, appID, fixtureLinkTeacherSlug+".start_submission", map[string]any{
 		"assignment_id": asgID, "student_id": studentID, "status": "in_progress", "started_at": "2026-10-16T12:00:00Z",
 	})
 	ctx = firstRow(rtQuery(t, c, appID, "context"))
@@ -114,14 +113,14 @@ func TestHomeworkStudentSubmitE2E(t *testing.T) {
 			audioQ = m
 		}
 	}
-	rtAction(t, c, appID, "homework-teacher.save_answer", map[string]any{
+	rtAction(t, c, appID, fixtureLinkTeacherSlug+".save_answer", map[string]any{
 		"submission_id": subID, "question_id": textQ["id"], "text_value": "Light and water",
 	})
-	fileID := rtUpload(t, c, appID, "homework-teacher.save_answer", "file_id", "audio/webm", minimalWebM)
-	rtAction(t, c, appID, "homework-teacher.save_answer", map[string]any{
+	fileID := rtUpload(t, c, appID, fixtureLinkTeacherSlug+".save_answer", "file_id", "audio/webm", minimalWebM)
+	rtAction(t, c, appID, fixtureLinkTeacherSlug+".save_answer", map[string]any{
 		"submission_id": subID, "question_id": audioQ["id"], "file_id": fileID,
 	})
-	rtAction(t, c, appID, "homework-teacher.submit", map[string]any{
+	rtAction(t, c, appID, fixtureLinkTeacherSlug+".submit", map[string]any{
 		"id": subID, "status": "submitted", "submitted_at": "2026-10-16T12:00:00Z",
 	})
 	ctx = firstRow(rtQuery(t, c, appID, "context"))
@@ -132,9 +131,9 @@ func TestHomeworkStudentSubmitE2E(t *testing.T) {
 
 func TestHomeworkMCPStudentQueries(t *testing.T) {
 	e := setup(t)
-	publishHomeworkExamples(t, e)
-	hw, _ := e.svc.FindApp(ctx, "homework")
-	tok, _, err := auth.SignAppTokenWithLink(e.svc.Cfg.Secret, "", hw.ID, e.wsA.ID, seed.HomeworkDemoToken)
+	publishLinkFixtures(t, e)
+	hw, _ := e.svc.FindApp(ctx, fixtureLinkStudentSlug)
+	tok, _, err := auth.SignAppTokenWithLink(e.svc.Cfg.Secret, "", hw.ID, e.wsA.ID, demoLinkToken)
 	must(t, err)
 
 	req, _ := http.NewRequest("POST", e.srv.URL+"/api/v1/rt/apps/"+hw.ID+"/queries/questions", bytes.NewReader([]byte("{}")))
@@ -156,12 +155,12 @@ func TestHomeworkMCPStudentQueries(t *testing.T) {
 
 func TestHomeworkRevokedLinkForbidden(t *testing.T) {
 	e := setup(t)
-	publishHomeworkExamples(t, e)
-	hw, _ := e.svc.FindApp(ctx, "homework")
+	publishLinkFixtures(t, e)
+	hw, _ := e.svc.FindApp(ctx, fixtureLinkStudentSlug)
 	bad, _, err := auth.SignAppTokenWithLink(e.svc.Cfg.Secret, "", hw.ID, e.wsA.ID, "not-the-seed-token-revoked-test-00000001")
 	must(t, err)
 	var out map[string]any
-	st := e.anon().do("POST", "/api/v1/public/workspaces/ws-a/apps/homework/token", map[string]any{"link_token": "not-the-seed-token-revoked-test-00000001"}, &out)
+	st := e.anon().do("POST", "/api/v1/public/workspaces/ws-a/apps/"+fixtureLinkStudentSlug+"/token", map[string]any{"link_token": "not-the-seed-token-revoked-test-00000001"}, &out)
 	if st == 200 {
 		c := e.anon()
 		c.bearer, _ = out["token"].(string)
