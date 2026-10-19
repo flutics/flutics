@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/meadow-platform/meadow/internal/core"
 	"github.com/meadow-platform/meadow/internal/rbac"
@@ -17,10 +18,9 @@ func (s *Server) mountOAuth(mux *http.ServeMux) {
 	mux.HandleFunc("GET /.well-known/oauth-protected-resource", s.oauthProtectedResource)
 	mux.HandleFunc("GET /.well-known/oauth-protected-resource/mcp", s.oauthProtectedResource)
 	mux.HandleFunc("GET /.well-known/oauth-authorization-server", s.oauthAuthorizationServer)
-	mux.HandleFunc("GET /.well-known/openid-configuration", s.oauthAuthorizationServer)
+	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) })
 	mux.HandleFunc("POST /oauth/register", s.oauthRegister)
 	mux.HandleFunc("GET /oauth/authorize", s.oauthAuthorizeGET)
-	mux.HandleFunc("POST /oauth/authorize", s.oauthAuthorizePOSTForm)
 	mux.HandleFunc("POST /oauth/token", s.oauthToken)
 	mux.HandleFunc("POST /oauth/revoke", s.oauthRevoke)
 }
@@ -34,7 +34,7 @@ func (s *Server) mcpResourceURL() string {
 }
 
 func (s *Server) oauthResourceMetadataURL() string {
-	return s.publicBaseURL() + "/.well-known/oauth-protected-resource"
+	return s.publicBaseURL() + "/.well-known/oauth-protected-resource/mcp"
 }
 
 func (s *Server) setMCPWWWAuthenticate(w http.ResponseWriter, errCode, desc string) {
@@ -51,17 +51,7 @@ func (s *Server) setMCPWWWAuthenticate(w http.ResponseWriter, errCode, desc stri
 	w.Header().Set("WWW-Authenticate", strings.Join(parts, ", "))
 }
 
-func (s *Server) oauthCORS(w http.ResponseWriter, r *http.Request) {
-	if o := r.Header.Get("Origin"); o != "" {
-		w.Header().Set("Access-Control-Allow-Origin", o)
-		w.Header().Add("Vary", "Origin")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
-	}
-}
-
 func (s *Server) oauthProtectedResource(w http.ResponseWriter, r *http.Request) {
-	s.oauthCORS(w, r)
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(204)
 		return
@@ -77,7 +67,6 @@ func (s *Server) oauthProtectedResource(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) oauthAuthorizationServer(w http.ResponseWriter, r *http.Request) {
-	s.oauthCORS(w, r)
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(204)
 		return
@@ -99,12 +88,11 @@ func (s *Server) oauthAuthorizationServer(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) oauthRegister(w http.ResponseWriter, r *http.Request) {
-	s.oauthCORS(w, r)
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(204)
 		return
 	}
-	if !s.Svc.Limiter.AllowStrict(r.Context(), "oauth-register:"+s.clientIP(r), 30, 60) {
+	if !s.Svc.Limiter.AllowStrict(r.Context(), "oauth-register:"+s.clientIP(r), 30, time.Minute) {
 		writeErr(w, &core.Error{Status: 429, Code: "rate_limited", Msg: "too many registration attempts"})
 		return
 	}
@@ -167,8 +155,11 @@ func (s *Server) parseOAuthAuthParams(r *http.Request) (oauthAuthParams, error) 
 	if p.ClientID == "" || p.RedirectURI == "" || p.CodeChallenge == "" {
 		return p, &core.Error{Status: 400, Msg: "missing required parameter"}
 	}
-	if p.CodeChallengeMethod != "" && p.CodeChallengeMethod != "S256" {
+	if p.CodeChallengeMethod != "S256" {
 		return p, &core.Error{Status: 400, Msg: "code_challenge_method must be S256"}
+	}
+	if !core.ValidatePKCEChallenge(p.CodeChallenge) {
+		return p, &core.Error{Status: 400, Msg: "invalid code_challenge"}
 	}
 	if p.Resource == "" {
 		p.Resource = s.mcpResourceURL()
@@ -193,17 +184,24 @@ func oauthScopesFromParam(scope string) []string {
 	return strings.Fields(scope)
 }
 
+func (s *Server) resolveOAuthScopes(scopeParam string) ([]string, error) {
+	return core.NormalizeOAuthScopes(oauthScopesFromParam(scopeParam))
+}
+
 func (s *Server) oauthAuthorizeGET(w http.ResponseWriter, r *http.Request) {
-	s.oauthCORS(w, r)
 	p, err := s.parseOAuthAuthParams(r)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
-	scopes := oauthScopesFromParam(p.Scope)
+	want, err := s.resolveOAuthScopes(p.Scope)
+	if err != nil {
+		http.Redirect(w, r, redirectWithError(p.RedirectURI, "invalid_scope", p.State), http.StatusFound)
+		return
+	}
 	principal, authErr := s.authenticate(r, Session)
 	if authErr != nil {
-		next := r.URL.RequestURI()
+		next := "/oauth/authorize?" + r.URL.Query().Encode()
 		http.Redirect(w, r, "/login?next="+url.QueryEscape(next), http.StatusFound)
 		return
 	}
@@ -211,7 +209,6 @@ func (s *Server) oauthAuthorizeGET(w http.ResponseWriter, r *http.Request) {
 	wsID := ""
 	if grantErr == nil {
 		wsID = deref(grant.WorkspaceID)
-		want, _ := core.NormalizeOAuthScopes(scopesOrDefault(scopes))
 		if scopesSubset(grant.Scopes, want) {
 			code, err := s.issueAuthCode(r.Context(), grant.ID, principal.UserID, p, want, wsID)
 			if err != nil {
@@ -226,17 +223,6 @@ func (s *Server) oauthAuthorizeGET(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	q.Set("oauth", "1")
 	http.Redirect(w, r, "/oauth/consent?"+q.Encode(), http.StatusFound)
-}
-
-func scopesOrDefault(scopes []string) []string {
-	if len(scopes) == 0 {
-		return core.DefaultMCPOAuthScopes
-	}
-	out, err := core.NormalizeOAuthScopes(scopes)
-	if err != nil {
-		return core.DefaultMCPOAuthScopes
-	}
-	return out
 }
 
 func scopesSubset(have, want []string) bool {
@@ -257,38 +243,6 @@ func deref(s *string) string {
 		return ""
 	}
 	return *s
-}
-
-// oauthAuthorizePOSTForm supports response_mode=form_post style clients (fields in body).
-func (s *Server) oauthAuthorizePOSTForm(w http.ResponseWriter, r *http.Request) {
-	s.oauthCORS(w, r)
-	b, _ := io.ReadAll(io.LimitReader(r.Body, 1<<16))
-	vals, _ := url.ParseQuery(string(b))
-	r2 := r.Clone(r.Context())
-	u := *r.URL
-	q := u.Query()
-	for k, v := range vals {
-		if len(v) > 0 {
-			q.Set(k, v[0])
-		}
-	}
-	u.RawQuery = q.Encode()
-	r2.URL = &u
-	p, err := s.parseOAuthAuthParams(r2)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	action := vals.Get("action")
-	if action == "" {
-		action = "allow"
-	}
-	loc, err := s.completeOAuthConsent(r, p, action, vals.Get("workspace_id"))
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	http.Redirect(w, r, loc, http.StatusFound)
 }
 
 func (s *Server) oauthConsent(c *Ctx) error {
@@ -315,12 +269,19 @@ func (s *Server) completeOAuthConsent(r *http.Request, p oauthAuthParams, action
 	if authErr != nil {
 		return "", authErr
 	}
+	if action != "allow" && action != "deny" {
+		return "", &core.Error{Status: 400, Msg: "action must be allow or deny"}
+	}
 	if action == "deny" {
 		return redirectWithError(p.RedirectURI, "access_denied", p.State), nil
 	}
-	norm, err := core.NormalizeOAuthScopes(scopesOrDefault(oauthScopesFromParam(p.Scope)))
+	norm, err := s.resolveOAuthScopes(p.Scope)
 	if err != nil {
 		return "", err
+	}
+	wss, _ := s.Svc.ListUserWorkspaces(r.Context(), principal.UserID)
+	if len(wss) == 0 {
+		return "", &core.Error{Status: 400, Msg: "no workspace membership"}
 	}
 	wsID := strings.TrimSpace(workspaceID)
 	if wsID != "" {
@@ -329,11 +290,10 @@ func (s *Server) completeOAuthConsent(r *http.Request, p oauthAuthParams, action
 			return "", &core.Error{Status: 400, Msg: "invalid workspace"}
 		}
 		wsID = ws.ID
+	} else if len(wss) == 1 {
+		wsID = wss[0].ID
 	} else {
-		wss, _ := s.Svc.ListUserWorkspaces(r.Context(), principal.UserID)
-		if len(wss) == 1 {
-			wsID = wss[0].ID
-		}
+		return "", &core.Error{Status: 400, Msg: "workspace is required"}
 	}
 	grantID, err := s.Svc.UpsertOAuthGrant(r.Context(), principal.UserID, p.ClientID, wsID, norm)
 	if err != nil {
@@ -376,12 +336,20 @@ func redirectWithError(redirectURI, errCode, state string) string {
 }
 
 func (s *Server) oauthToken(w http.ResponseWriter, r *http.Request) {
-	s.oauthCORS(w, r)
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(204)
 		return
 	}
+	ip := s.clientIP(r)
+	if !s.Svc.Limiter.AllowStrict(r.Context(), "oauth-token:"+ip, 60, time.Minute) {
+		writeOAuthTokenError(w, 429, "invalid_request", "rate limit exceeded", false)
+		return
+	}
 	clientID, clientSecret, body := s.parseOAuthTokenAuth(r)
+	if clientID != "" && !s.Svc.Limiter.AllowStrict(r.Context(), "oauth-token-client:"+clientID, 120, time.Minute) {
+		writeOAuthTokenError(w, 429, "invalid_request", "rate limit exceeded", false)
+		return
+	}
 	grantType := body.Get("grant_type")
 	switch grantType {
 	case "authorization_code":
@@ -389,7 +357,7 @@ func (s *Server) oauthToken(w http.ResponseWriter, r *http.Request) {
 	case "refresh_token":
 		s.oauthTokenRefresh(w, r, clientID, clientSecret, body)
 	default:
-		writeErr(w, &core.Error{Status: 400, Msg: "unsupported grant_type"})
+		writeOAuthTokenError(w, 400, "unsupported_grant_type", "unsupported grant_type", false)
 	}
 }
 
@@ -428,23 +396,27 @@ func (s *Server) oauthClientAuthOK(ctx context.Context, clientID, secret string)
 
 func (s *Server) oauthTokenAuthCode(w http.ResponseWriter, r *http.Request, clientID, secret string, body url.Values) {
 	if !s.oauthClientAuthOK(r.Context(), clientID, secret) {
-		writeErr(w, &core.Error{Status: 401, Msg: "invalid client"})
+		writeOAuthTokenError(w, 401, "invalid_client", "invalid client", true)
 		return
 	}
 	red, err := s.Svc.RedeemOAuthAuthCode(r.Context(), body.Get("code"), clientID, body.Get("redirect_uri"), body.Get("code_verifier"))
 	if err != nil {
-		writeErr(w, err)
+		st, code, desc, basic := oauthErrFromCore(err)
+		writeOAuthTokenError(w, st, code, desc, basic)
 		return
 	}
 	if body.Get("resource") != "" && body.Get("resource") != red.Resource {
-		writeErr(w, &core.Error{Status: 400, Msg: "resource mismatch"})
+		writeOAuthTokenError(w, 400, "invalid_grant", "resource mismatch", false)
 		return
 	}
 	pair, err := s.Svc.IssueOAuthTokensFromCode(r.Context(), red)
 	if err != nil {
-		writeErr(w, err)
+		st, code, desc, basic := oauthErrFromCore(err)
+		writeOAuthTokenError(w, st, code, desc, basic)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{
 		"access_token":  pair.AccessToken,
@@ -457,14 +429,17 @@ func (s *Server) oauthTokenAuthCode(w http.ResponseWriter, r *http.Request, clie
 
 func (s *Server) oauthTokenRefresh(w http.ResponseWriter, r *http.Request, clientID, secret string, body url.Values) {
 	if !s.oauthClientAuthOK(r.Context(), clientID, secret) {
-		writeErr(w, &core.Error{Status: 401, Msg: "invalid client"})
+		writeOAuthTokenError(w, 401, "invalid_client", "invalid client", true)
 		return
 	}
 	pair, err := s.Svc.IssueOAuthTokensFromRefresh(r.Context(), body.Get("refresh_token"), clientID)
 	if err != nil {
-		writeErr(w, err)
+		st, code, desc, basic := oauthErrFromCore(err)
+		writeOAuthTokenError(w, st, code, desc, basic)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{
 		"access_token":  pair.AccessToken,
@@ -476,7 +451,6 @@ func (s *Server) oauthTokenRefresh(w http.ResponseWriter, r *http.Request, clien
 }
 
 func (s *Server) oauthRevoke(w http.ResponseWriter, r *http.Request) {
-	s.oauthCORS(w, r)
 	clientID, secret, body := s.parseOAuthTokenAuth(r)
 	if !s.oauthClientAuthOK(r.Context(), clientID, secret) {
 		writeErr(w, &core.Error{Status: 401, Msg: "invalid client"})
@@ -497,7 +471,7 @@ func (s *Server) oauthConsentInfo(c *Ctx) error {
 	if err != nil {
 		return err
 	}
-	norm, err := core.NormalizeOAuthScopes(scopesOrDefault(oauthScopesFromParam(p.Scope)))
+	norm, err := s.resolveOAuthScopes(p.Scope)
 	if err != nil {
 		return err
 	}
@@ -587,7 +561,7 @@ func (s *Server) patchAdminOAuthClient(c *Ctx) error {
 		return err
 	}
 	if in.Disabled != nil {
-		if err := s.Svc.SetOAuthClientDisabled(c.R.Context(), c.Param("id"), *in.Disabled); err != nil {
+		if err := s.Svc.SetOAuthClientDisabled(c.R.Context(), c.Param("id"), *in.Disabled, c.P.UserID); err != nil {
 			return err
 		}
 	}
@@ -606,7 +580,7 @@ func (s *Server) putAdminOAuthSettings(c *Ctx) error {
 }
 
 func (s *Server) deleteAdminOAuthClient(c *Ctx) error {
-	if err := s.Svc.DeleteOAuthClient(c.R.Context(), c.Param("id")); err != nil {
+	if err := s.Svc.DeleteOAuthClient(c.R.Context(), c.Param("id"), c.P.UserID); err != nil {
 		return err
 	}
 	return c.OK(map[string]bool{"ok": true})

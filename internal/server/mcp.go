@@ -18,13 +18,19 @@ import (
 
 type mcpClientKey struct{}
 type mcpPrincipalKey struct{}
+type mcpLoopbackKey struct{}
+
+func mcpLoopbackFrom(ctx context.Context) bool {
+	v, _ := ctx.Value(mcpLoopbackKey{}).(bool)
+	return v
+}
 
 // mcpHTTP serves the MCP tools over Streamable HTTP at /mcp.
 //
 //   - Authentication is the API's: a personal access token (Authorization:
 //     Bearer mdw_pat_…) or a browser session (cookie + X-CSRF-Token + same
-//     origin on POST). Requests with a foreign Origin are rejected (DNS
-//     rebinding).
+//     origin on POST). Cross-origin requests with a bearer token are allowed
+//     (remote MCP clients); session cookies still require same-origin.
 //   - Stateless: no MCP session is kept in memory, so any instance behind the
 //     load balancer can answer any request.
 //   - Each tool call goes through the full API handler in-process with the
@@ -77,9 +83,11 @@ func (s *Server) mcpHTTP(root func() http.Handler) http.Handler {
 		p, err := s.authenticateMCP(r)
 		if err != nil {
 			code, desc := "", ""
-			if e, ok := core.AsError(err); ok && e.Status == 401 {
-				code = "invalid_token"
-				desc = e.Msg
+			if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+				if e, ok := core.AsError(err); ok && e.Status == 401 {
+					code = "invalid_token"
+					desc = e.Msg
+				}
 			}
 			s.setMCPWWWAuthenticate(w, code, desc)
 			writeErr(w, err)
@@ -101,9 +109,6 @@ func (s *Server) mcpHTTP(root func() http.Handler) http.Handler {
 		}
 		if p.Kind == "session" {
 			fwd.Set("Origin", s.Svc.Cfg.PublicURL) // the outer request passed the origin + CSRF checks
-		}
-		if p.Kind == "oauth" || p.Kind == "pat" {
-			fwd.Set("Authorization", r.Header.Get("Authorization"))
 		}
 		c := &meadowclient.Client{URL: "http://meadow.internal", HTTP: &http.Client{Timeout: 2 * time.Minute,
 			Transport: loopback{h: root(), hdr: fwd, remote: r.RemoteAddr}}}
@@ -127,7 +132,8 @@ type loopback struct {
 }
 
 func (l loopback) RoundTrip(req *http.Request) (*http.Response, error) {
-	r := req.Clone(req.Context())
+	ctx := context.WithValue(req.Context(), mcpLoopbackKey{}, true)
+	r := req.Clone(ctx)
 	r.RequestURI = req.URL.RequestURI()
 	r.RemoteAddr = l.remote
 	for k, v := range l.hdr {

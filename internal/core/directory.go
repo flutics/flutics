@@ -142,6 +142,7 @@ func (s *Service) SetUserStatus(ctx context.Context, userID, status string) erro
 	if status == "suspended" {
 		s.DB.Exec(ctx, `delete from meadow.sessions where user_id = $1`, userID)
 		s.DB.Exec(ctx, `update meadow.api_tokens set revoked_at = now() where user_id = $1 and revoked_at is null`, userID)
+		s.RevokeOAuthForUser(ctx, userID)
 	}
 	return nil
 }
