@@ -1,6 +1,6 @@
 manifest: 1
-name: Fixture Link Teacher
-slug: fixture-link-teacher
+name: Linkfixture Publisher
+slug: linkfixture-publisher
 version: 0.2.0
 description: Classes, assignments, student links, and grading.
 category: Education
@@ -415,7 +415,7 @@ actions:
 exports:
   - name: student_context_v3
     visibility: protected
-    share_with: [app:fixture-link-student]
+    share_with: [app:linkfixture]
     sql: |
       select a.id as assignment_id, a.title, a.instructions_md, a.due_at, a.status as assignment_status,
              a.grades_released, u.name as teacher_name,
@@ -450,7 +450,7 @@ exports:
 
   - name: student_questions_v3
     visibility: protected
-    share_with: [app:fixture-link-student]
+    share_with: [app:linkfixture]
     sql: |
       select q.id, q.position, q.kind, q.prompt_md, q.options, q.points, q.audio_time_limit_s, q.required,
              an.text_value, an.choice_value, an.file_id,
@@ -483,19 +483,19 @@ exports:
   - name: start_submission
     kind: action
     visibility: protected
-    share_with: [app:fixture-link-student]
+    share_with: [app:linkfixture]
 
   - name: save_answer
     kind: action
     visibility: protected
-    share_with: [app:fixture-link-student]
+    share_with: [app:linkfixture]
 
   - name: submit
     kind: action
     visibility: protected
-    share_with: [app:fixture-link-student]
+    share_with: [app:linkfixture]
 
   - name: touch_link
     kind: action
     visibility: protected
-    share_with: [app:fixture-link-student]
+    share_with: [app:linkfixture]

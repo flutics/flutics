@@ -1,8 +1,8 @@
 manifest: 1
-name: Fixture Link Student
-slug: fixture-link-student
+name: Linkfixture Visitor
+slug: linkfixture
 version: 0.2.0
-description: Student homework via personal link.
+description: Capability-link visitor via personal link.
 category: Education
 color: "#6366f1"
 toolchain: "2026.10"
@@ -24,12 +24,12 @@ uploads:
       require_link_token: true
 
 imports:
-  - fixture-link-teacher.student_context_v3
-  - fixture-link-teacher.student_questions_v3
-  - fixture-link-teacher.start_submission
-  - fixture-link-teacher.save_answer
-  - fixture-link-teacher.submit
-  - fixture-link-teacher.touch_link
+  - linkfixture-publisher.student_context_v3
+  - linkfixture-publisher.student_questions_v3
+  - linkfixture-publisher.start_submission
+  - linkfixture-publisher.save_answer
+  - linkfixture-publisher.submit
+  - linkfixture-publisher.touch_link
 
 queries:
   - id: context
