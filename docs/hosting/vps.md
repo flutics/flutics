@@ -134,23 +134,38 @@ Docker bridge gateway (`172.17–31.x`), so `MEADOW_TRUSTED_PROXIES=private`
 applies. nginx appends to `X-Forwarded-For`, and Meadow takes the rightmost
 untrusted address, so a client-supplied prefix is ignored.
 
-## C. CyberPanel / OpenLiteSpeed (GHCR image)
+## C. CyberPanel / OpenLiteSpeed
 
-Prerequisites: two domains with DNS pointing at the VPS, Docker Engine with the
-Compose plugin, and a GitHub PAT with `read:packages` for the private image
-`ghcr.io/flutics/meadow`.
+Prerequisites: two domains with DNS pointing at the VPS, and Docker Engine with
+the Compose plugin.
 
 ```bash
 sudo mkdir -p /opt/meadow && sudo chown "$USER" /opt/meadow && cd /opt/meadow
-curl -fsSLO https://raw.githubusercontent.com/flutics/meadow/main/docs/hosting/files/compose.image.yml
-curl -fsSLO https://raw.githubusercontent.com/flutics/meadow/main/docs/hosting/files/env.example
-cp env.example .env
+```
+
+Get the code onto the VPS. **Option a** (tarball from your Mac, no deploy key):
+
+```bash
+# On the Mac, in the meadow repository:
+git archive --format=tar.gz -o meadow-src.tgz main
+scp meadow-src.tgz user@vps:/opt/meadow/
+# On the VPS:
+mkdir -p /opt/meadow/src && tar -xzf meadow-src.tgz -C /opt/meadow/src
+```
+
+**Option b:** `git clone` from Origin on the VPS after you add a deploy key there.
+
+```bash
+cp src/docs/hosting/files/compose.yml .
+cp src/docs/hosting/files/env.example .env
 sed -i "s/^MEADOW_SECRET=.*/MEADOW_SECRET=$(openssl rand -hex 32)/; s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" .env
 chmod 600 .env
-$EDITOR .env   # MEADOW_PUBLIC_URL, MEADOW_CONTENT_URL, bootstrap admin email/password
-docker login ghcr.io   # GitHub username + PAT (read:packages)
-docker compose -f compose.image.yml up -d
+$EDITOR .env   # hostnames, URLs, bootstrap admin email/password
+docker compose up -d --build
 ```
+
+The first image build needs about 2 GB RAM; on a small VPS, add swap before
+`docker compose up -d --build`.
 
 Leave `COMPOSE_PROFILES` empty so CyberPanel's OpenLiteSpeed keeps 80/443.
 Confirm Meadow is on loopback: `curl -fsS http://127.0.0.1:8080/readyz`.
@@ -172,9 +187,15 @@ Confirm Meadow is on loopback: `curl -fsS http://127.0.0.1:8080/readyz`.
 
 4. **Verify.** `curl -fsS https://<app>/readyz` and `curl -fsS https://<content>/healthz`.
    Sign in as `MEADOW_BOOTSTRAP_ADMIN_EMAIL`, then remove
-   `MEADOW_BOOTSTRAP_ADMIN_PASSWORD` from `.env` and `docker compose -f compose.image.yml up -d`.
+   `MEADOW_BOOTSTRAP_ADMIN_PASSWORD` from `.env` and `docker compose up -d`.
 
-**Upgrade:** set `MEADOW_VERSION` in `.env`, `docker compose -f compose.image.yml pull && docker compose -f compose.image.yml up -d`.
+**Upgrade:** unpack a new `meadow-src.tgz` into `src/` (or `git -C src pull`), then
+`docker compose up -d --build`.
+
+**Optional (GHCR):** if you mirror this repository on GitHub and publish images to
+GHCR, use [`files/compose.image.yml`](files/compose.image.yml) instead:
+`docker login ghcr.io`, set `MEADOW_VERSION` in `.env`, then
+`docker compose -f compose.image.yml pull && docker compose -f compose.image.yml up -d`.
 
 **Backups:** `pg_dump` (and roles) plus a copy of `MEADOW_SECRET` from `.env`
 ([operations.md](operations.md#backups)).
@@ -188,7 +209,7 @@ cd /opt/meadow && git -C src pull && docker compose up -d --build
 ```
 
 With the GHCR image (`compose.image.yml`): bump `MEADOW_VERSION`, `pull`, `up -d`
-(as in [section C](#c-cyberpanel--openlitespeed-ghcr-image)).
+(as in [section C](#c-cyberpanel--openlitespeed)).
 
 The restart is brief (one instance). Back up with `pg_dumpall --roles-only` +
 `pg_dump`, plus the `appdata` volume when `MEADOW_STORAGE=local`.
