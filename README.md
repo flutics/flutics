@@ -193,19 +193,25 @@ Tools: `get_manifest_schema`, `scaffold_app`, `validate_manifest`,
 
 **Over HTTP, built into the server.** `meadow-server` serves MCP (Streamable
 HTTP) at `/mcp` on the main origin, on by default (`MCP_SERVER_ENABLED=false`
-turns it off; the route then answers 404). It authenticates exactly like the
-API: `Authorization: Bearer <personal access token>` or a browser session (with
-the CSRF header). Each request builds a fresh MCP server bound to the caller, and
-tools call the same API handlers in-process, so RBAC, row-level security, rate
-limits (600/min per user for MCP) and audit events are identical to the CLI. It
-is stateless (no MCP session ids), so any instance behind a load balancer can
-answer any request. Browser requests from a foreign `Origin` are refused; a
-missing or bad token gets `401` with `WWW-Authenticate: Bearer`.
+turns it off; the route then answers 404). It authenticates like the API:
+`Authorization: Bearer <personal access token>`, **OAuth access tokens** issued
+for `/mcp` (remote clients such as ChatGPT and Grok), or a browser session (with
+the CSRF header). Meadow is its own OAuth 2.1 authorization server: RFC 9728/8414
+metadata, dynamic client registration, authorization code + PKCE, and refresh
+token rotation. See [`docs/connect-remote-mcp.md`](docs/connect-remote-mcp.md).
+Each request builds a fresh MCP server bound to the caller, and tools call the
+same API handlers in-process, so RBAC, row-level security, rate limits (600/min
+per user for MCP) and audit events are identical to the CLI. It is stateless (no
+MCP session ids), so any instance behind a load balancer can answer any request.
+Cross-origin browser clients use bearer tokens only; a missing or bad token gets
+`401` with `WWW-Authenticate` including `resource_metadata` for OAuth discovery.
 
 ```json
 { "mcpServers": { "meadow": { "url": "https://meadow.example.com/mcp",
   "headers": { "Authorization": "Bearer mdw_pat_..." } } } }
 ```
+
+Remote MCP clients that support OAuth only need the URL `https://meadow.example.com/mcp`.
 
 Create the token in Settings > API tokens (or `POST /api/v1/me/tokens` from a
 signed-in session), ideally bound to one workspace with only the scopes the

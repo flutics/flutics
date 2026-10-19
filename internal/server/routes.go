@@ -40,6 +40,10 @@ func (s *Server) buildRoutes() []Route {
 		{"POST", "/api/v1/me/tokens", Session, "", s.createToken},
 		{"DELETE", "/api/v1/me/tokens/current", User, "", s.revokeCurrentToken},
 		{"DELETE", "/api/v1/me/tokens/{id}", Session, "", s.revokeToken},
+		{"GET", "/api/v1/me/oauth/grants", User, "", s.listOAuthGrants},
+		{"DELETE", "/api/v1/me/oauth/grants/{id}", Session, "", s.revokeOAuthGrant},
+		{"GET", "/api/v1/oauth/consent-info", Session, "", s.oauthConsentInfo},
+		{"POST", "/api/v1/oauth/consent", Session, "", s.oauthConsent},
 
 		// workspaces
 		{"GET", "/api/v1/workspaces", User, "", s.listWorkspaces},
@@ -144,6 +148,11 @@ func (s *Server) buildRoutes() []Route {
 		{"GET", "/api/v1/admin/usage", Session, InstanceAdmin, s.getAdminUsage},
 		{"GET", "/api/v1/admin/quotas", Session, InstanceAdmin, s.listAdminQuotas},
 		{"PUT", "/api/v1/admin/quotas", Session, InstanceAdmin, s.putAdminQuota},
+		{"GET", "/api/v1/admin/oauth/clients", Session, InstanceAdmin, s.listAdminOAuthClients},
+		{"POST", "/api/v1/admin/oauth/clients", Session, InstanceAdmin, s.createAdminOAuthClient},
+		{"PATCH", "/api/v1/admin/oauth/clients/{id}", Session, InstanceAdmin, s.patchAdminOAuthClient},
+		{"DELETE", "/api/v1/admin/oauth/clients/{id}", Session, InstanceAdmin, s.deleteAdminOAuthClient},
+		{"PUT", "/api/v1/admin/oauth/settings", Session, InstanceAdmin, s.putAdminOAuthSettings},
 	}
 }
 

@@ -63,6 +63,7 @@ type Principal struct {
 	UserID    string
 	Session   *core.Session
 	Token     *core.APIToken
+	OAuth     *core.OAuthAccessToken
 	AppID     string
 	AppWS     string
 	LinkToken string // capability link embedded in app JWT (anonymous public apps)
@@ -200,6 +201,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	var root http.Handler
 	mux.Handle("/mcp", s.mcpHTTP(func() http.Handler { return root }))
+	s.mountOAuth(mux)
 	for _, rt := range s.routes {
 		rt := rt
 		mux.HandleFunc(rt.Method+" "+rt.Path, func(w http.ResponseWriter, r *http.Request) { s.serveRoute(rt, w, r) })
@@ -313,7 +315,13 @@ func (s *Server) cors(w http.ResponseWriter, r *http.Request) bool {
 	}
 	h := w.Header()
 	allowed := false
-	if strings.HasPrefix(r.URL.Path, "/api/v1/rt/") && origin == s.Svc.Cfg.ContentURL {
+	if s.publicOAuthPath(r.URL.Path) {
+		h.Set("Access-Control-Allow-Origin", origin)
+		h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+		h.Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+		h.Add("Vary", "Origin")
+		allowed = true
+	} else if strings.HasPrefix(r.URL.Path, "/api/v1/rt/") && origin == s.Svc.Cfg.ContentURL {
 		h.Set("Access-Control-Allow-Origin", origin)
 		h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
 		h.Set("Access-Control-Allow-Methods", "POST, OPTIONS")
@@ -341,6 +349,10 @@ func (s *Server) cors(w http.ResponseWriter, r *http.Request) bool {
 		return false
 	}
 	return true
+}
+
+func (s *Server) publicOAuthPath(path string) bool {
+	return strings.HasPrefix(path, "/.well-known/") || strings.HasPrefix(path, "/oauth/") || path == "/mcp"
 }
 
 func (s *Server) originAllowed(r *http.Request) bool {
@@ -385,6 +397,16 @@ func (s *Server) authenticate(r *http.Request, mode AuthMode) (*Principal, error
 			}
 			return &Principal{Kind: "pat", UserID: t.UserID, Token: t}, nil
 		}
+		if strings.HasPrefix(tok, "mdw_oat_") {
+			if mode == Session {
+				return nil, &core.Error{Status: 403, Msg: "this endpoint requires a browser session"}
+			}
+			t, err := s.Svc.OAuthAccessTokenByRaw(ctx, tok, s.mcpResourceURL())
+			if err != nil {
+				return nil, &core.Error{Status: 401, Msg: "invalid or expired token"}
+			}
+			return &Principal{Kind: "oauth", UserID: t.UserID, OAuth: t}, nil
+		}
 		if mode != AppRT {
 			return nil, &core.Error{Status: 401, Msg: "invalid token"}
 		}
@@ -419,6 +441,10 @@ func (s *Server) attachActor(ctx context.Context, p *Principal) context.Context 
 	if p.Token != nil {
 		rm.TokenID = p.Token.ID
 		rm.TokenName = p.Token.Name
+	}
+	if p.OAuth != nil {
+		rm.TokenID = p.OAuth.ID
+		rm.TokenName = "oauth:" + p.OAuth.ClientID
 	}
 	return core.WithRequestMeta(ctx, rm)
 }
@@ -476,6 +502,10 @@ func (s *Server) serveRoute(rt Route, w http.ResponseWriter, r *http.Request) {
 			writeErr(w, &core.Error{Status: 403, Msg: "token is not valid for this workspace"})
 			return
 		}
+		if p.OAuth != nil && p.OAuth.WorkspaceID != nil && *p.OAuth.WorkspaceID != ws.ID {
+			writeErr(w, &core.Error{Status: 403, Msg: "token is not valid for this workspace"})
+			return
+		}
 		perms, err := rbac.Effective(ctx, s.Svc.DB, p.UserID, ws.ID)
 		if err != nil {
 			writeErr(w, err)
@@ -491,6 +521,9 @@ func (s *Server) serveRoute(rt Route, w http.ResponseWriter, r *http.Request) {
 		} else {
 			if p.Token != nil {
 				perms = perms.Intersect(p.Token.Scopes)
+			}
+			if p.OAuth != nil {
+				perms = perms.Intersect(p.OAuth.Scopes)
 			}
 			c.WS, c.Perms = ws, perms
 		}
