@@ -92,8 +92,8 @@ func (s *Server) oauthRegister(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(204)
 		return
 	}
-	if !s.Svc.Limiter.AllowStrict(r.Context(), "oauth-register:"+s.clientIP(r), 30, time.Minute) {
-		writeErr(w, &core.Error{Status: 429, Code: "rate_limited", Msg: "too many registration attempts"})
+	if !s.Svc.Limiter.AllowStrict(r.Context(), "oauth-register:"+s.clientIP(r), 120, time.Minute) {
+		writeOAuthTokenError(w, 429, "invalid_request", "too many registration attempts", false)
 		return
 	}
 	var in struct {
@@ -103,12 +103,12 @@ func (s *Server) oauthRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
 	if err := dec.Decode(&in); err != nil {
-		writeErr(w, &core.Error{Status: 400, Msg: "invalid JSON"})
+		writeOAuthTokenError(w, 400, "invalid_request", "invalid JSON", false)
 		return
 	}
 	c, secret, err := s.Svc.RegisterOAuthClient(r.Context(), in.ClientName, in.RedirectURIs, in.TokenEndpointAuthMethod)
 	if err != nil {
-		writeErr(w, err)
+		writeOAuthErr(w, err)
 		return
 	}
 	out := map[string]any{
@@ -341,7 +341,7 @@ func (s *Server) oauthToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ip := s.clientIP(r)
-	if !s.Svc.Limiter.AllowStrict(r.Context(), "oauth-token:"+ip, 60, time.Minute) {
+	if !s.Svc.Limiter.AllowStrict(r.Context(), "oauth-token:"+ip, 600, time.Minute) {
 		writeOAuthTokenError(w, 429, "invalid_request", "rate limit exceeded", false)
 		return
 	}
@@ -453,7 +453,7 @@ func (s *Server) oauthTokenRefresh(w http.ResponseWriter, r *http.Request, clien
 func (s *Server) oauthRevoke(w http.ResponseWriter, r *http.Request) {
 	clientID, secret, body := s.parseOAuthTokenAuth(r)
 	if !s.oauthClientAuthOK(r.Context(), clientID, secret) {
-		writeErr(w, &core.Error{Status: 401, Msg: "invalid client"})
+		writeOAuthTokenError(w, 401, "invalid_client", "invalid client", true)
 		return
 	}
 	_ = s.Svc.RevokeOAuthToken(r.Context(), body.Get("token"), clientID)
@@ -542,7 +542,7 @@ func (s *Server) createAdminOAuthClient(c *Ctx) error {
 	if err := c.Bind(&in); err != nil {
 		return err
 	}
-	client, secret, err := s.Svc.CreateOAuthClientManual(c.R.Context(), in.ID, in.Name, in.RedirectURIs, in.TokenEndpointAuthMethod, in.ClientSecret)
+	client, secret, err := s.Svc.CreateOAuthClientManual(c.R.Context(), in.ID, in.Name, in.RedirectURIs, in.TokenEndpointAuthMethod, in.ClientSecret, c.P.UserID)
 	if err != nil {
 		return err
 	}

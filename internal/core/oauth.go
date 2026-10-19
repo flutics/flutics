@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"fmt"
+	"log/slog"
 	"net/url"
 	"sort"
 	"strings"
@@ -18,6 +20,15 @@ import (
 )
 
 const SettingOAuth = "oauth"
+
+func oauthErrf(status int, oauthCode string, f string, a ...any) *Error {
+	return &Error{
+		Status:    status,
+		Code:      codeForStatus(status),
+		OAuthCode: oauthCode,
+		Msg:       fmt.Sprintf(f, a...),
+	}
+}
 
 // MCPOAuthScopes are the OAuth scopes exposed for remote MCP clients.
 var MCPOAuthScopes = []string{
@@ -123,7 +134,7 @@ func NormalizeOAuthScopes(in []string) ([]string, error) {
 				continue
 			}
 			if !rbac.Valid(p) || !mcpOAuthScope(p) {
-				return nil, errf(400, "unsupported scope %q", p)
+				return nil, oauthErrf(400, "invalid_scope", "unsupported scope %q", p)
 			}
 			if !seen[p] {
 				seen[p] = true
@@ -133,7 +144,7 @@ func NormalizeOAuthScopes(in []string) ([]string, error) {
 	}
 	sort.Strings(out)
 	if len(out) == 0 {
-		return nil, errf(400, "no valid scopes")
+		return nil, oauthErrf(400, "invalid_scope", "no valid scopes")
 	}
 	return out, nil
 }
@@ -202,21 +213,21 @@ func validateDCRInput(name string, redirectURIs []string, authMethod string) (st
 		name = "MCP client"
 	}
 	if len(redirectURIs) == 0 {
-		return "", errf(400, "redirect_uris is required")
+		return "", oauthErrf(400, "invalid_client_metadata", "redirect_uris is required")
 	}
 	if len(redirectURIs) > maxOAuthRedirectURIs {
-		return "", errf(400, "too many redirect_uris")
+		return "", oauthErrf(400, "invalid_client_metadata", "too many redirect_uris")
 	}
 	for _, u := range redirectURIs {
 		if !ValidRedirectURI(u) {
-			return "", errf(400, "invalid redirect_uri %q", u)
+			return "", oauthErrf(400, "invalid_redirect_uri", "invalid redirect_uri %q", u)
 		}
 	}
 	if authMethod == "" {
 		authMethod = "none"
 	}
 	if authMethod != "none" && authMethod != "client_secret_post" && authMethod != "client_secret_basic" {
-		return "", errf(400, "invalid token_endpoint_auth_method")
+		return "", oauthErrf(400, "invalid_client_metadata", "invalid token_endpoint_auth_method")
 	}
 	return name, nil
 }
@@ -240,24 +251,24 @@ func IntersectScopes(a, b []string) []string {
 // RegisterOAuthClient dynamic client registration (RFC 7591).
 func (s *Service) RegisterOAuthClient(ctx context.Context, name string, redirectURIs []string, authMethod string) (*OAuthClient, string, error) {
 	if !s.oauthConfig(ctx).DCREnabled {
-		return nil, "", errf(403, "dynamic client registration is disabled")
+		return nil, "", oauthErrf(403, "invalid_request", "dynamic client registration is disabled")
 	}
-	return s.createOAuthClient(ctx, "", name, redirectURIs, authMethod, false, "")
+	return s.createOAuthClient(ctx, "", name, redirectURIs, authMethod, false, "", "")
 }
 
 // CreateOAuthClientManual registers a client from the admin UI.
-func (s *Service) CreateOAuthClientManual(ctx context.Context, id, name string, redirectURIs []string, authMethod string, secret string) (*OAuthClient, string, error) {
+func (s *Service) CreateOAuthClientManual(ctx context.Context, id, name string, redirectURIs []string, authMethod string, secret string, actorUserID string) (*OAuthClient, string, error) {
 	id = strings.TrimSpace(id)
 	if id == "" {
 		id = events.NewID()
 	}
 	if len(id) > 120 {
-		return nil, "", errf(400, "client id too long")
+		return nil, "", oauthErrf(400, "invalid_client_metadata", "client id too long")
 	}
-	return s.createOAuthClient(ctx, id, name, redirectURIs, authMethod, true, secret)
+	return s.createOAuthClient(ctx, id, name, redirectURIs, authMethod, true, secret, actorUserID)
 }
 
-func (s *Service) createOAuthClient(ctx context.Context, id, name string, redirectURIs []string, authMethod string, manual bool, secret string) (*OAuthClient, string, error) {
+func (s *Service) createOAuthClient(ctx context.Context, id, name string, redirectURIs []string, authMethod string, manual bool, secret string, actorUserID string) (*OAuthClient, string, error) {
 	name, err := validateDCRInput(name, redirectURIs, authMethod)
 	if err != nil {
 		return nil, "", err
@@ -287,10 +298,7 @@ func (s *Service) createOAuthClient(ctx context.Context, id, name string, redire
 		return nil, "", err
 	}
 	meta := map[string]any{"manual": manual, "name": name, "ip": RequestMetaFrom(ctx).IP}
-	if manual {
-		meta["admin"] = RequestMetaFrom(ctx).ActorKind
-	}
-	s.Audit(ctx, "", "", "", "oauth.client.register", c.ID, meta)
+	s.Audit(ctx, "", actorUserID, "", "oauth.client.register", c.ID, meta)
 	return c, rawSecret, nil
 }
 
@@ -329,14 +337,20 @@ func (s *Service) SetOAuthClientDisabled(ctx context.Context, id string, disable
 		return ErrNotFound
 	}
 	if err == nil && disabled {
-		s.revokeOAuthClientTokens(ctx, id)
+		if revErr := s.revokeOAuthClientTokens(ctx, id); revErr != nil {
+			slog.ErrorContext(ctx, "oauth revoke client tokens on disable", "client_id", id, "err", revErr)
+			return revErr
+		}
 		s.Audit(ctx, "", by, "", "oauth.client.disable", id, nil)
 	}
 	return err
 }
 
 func (s *Service) DeleteOAuthClient(ctx context.Context, id string, by string) error {
-	s.revokeOAuthClientTokens(ctx, id)
+	if err := s.revokeOAuthClientTokens(ctx, id); err != nil {
+		slog.ErrorContext(ctx, "oauth revoke client tokens on delete", "client_id", id, "err", err)
+		return err
+	}
 	tag, err := s.DB.Exec(ctx, `delete from meadow.oauth_clients where id = $1`, id)
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
@@ -347,24 +361,38 @@ func (s *Service) DeleteOAuthClient(ctx context.Context, id string, by string) e
 	return err
 }
 
-func (s *Service) revokeOAuthClientTokens(ctx context.Context, clientID string) {
-	s.DB.Exec(ctx, `update meadow.oauth_access_tokens set revoked_at = now() where client_id = $1 and revoked_at is null`, clientID)
-	s.DB.Exec(ctx, `update meadow.oauth_refresh_tokens set revoked_at = now() where client_id = $1 and revoked_at is null`, clientID)
+func (s *Service) revokeOAuthClientTokens(ctx context.Context, clientID string) error {
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err = tx.Exec(ctx, `update meadow.oauth_access_tokens set revoked_at = now() where client_id = $1 and revoked_at is null`, clientID); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `update meadow.oauth_refresh_tokens set revoked_at = now() where client_id = $1 and revoked_at is null`, clientID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // RevokeOAuthForUser revokes grants and tokens when a user is suspended.
-func (s *Service) RevokeOAuthForUser(ctx context.Context, userID string) {
-	rows, _ := s.DB.Query(ctx, `select id::text from meadow.oauth_grants where user_id = $1 and revoked_at is null`, userID)
-	for rows != nil && rows.Next() {
-		var id string
-		rows.Scan(&id)
-		s.DB.Exec(ctx, `update meadow.oauth_grants set revoked_at = now() where id = $1::uuid`, id)
-		s.DB.Exec(ctx, `update meadow.oauth_access_tokens set revoked_at = now() where grant_id = $1::uuid and revoked_at is null`, id)
-		s.DB.Exec(ctx, `update meadow.oauth_refresh_tokens set revoked_at = now() where grant_id = $1::uuid and revoked_at is null`, id)
+func (s *Service) RevokeOAuthForUser(ctx context.Context, userID string) error {
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return err
 	}
-	if rows != nil {
-		rows.Close()
+	defer tx.Rollback(ctx)
+	if _, err = tx.Exec(ctx, `update meadow.oauth_grants set revoked_at = now() where user_id = $1 and revoked_at is null`, userID); err != nil {
+		return err
 	}
+	if _, err = tx.Exec(ctx, `update meadow.oauth_access_tokens set revoked_at = now() where user_id = $1 and revoked_at is null`, userID); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `update meadow.oauth_refresh_tokens set revoked_at = now() where user_id = $1 and revoked_at is null`, userID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func (s *Service) OAuthClientSecretOK(ctx context.Context, id, secret string) bool {
@@ -492,7 +520,7 @@ func (s *Service) IssueOAuthAuthCode(ctx context.Context, grantID string, in OAu
 		return "", err
 	}
 	if !s.OAuthRedirectOK(ctx, in.ClientID, in.RedirectURI) {
-		return "", errf(400, "invalid redirect_uri")
+		return "", oauthErrf(400, "invalid_grant", "invalid redirect_uri")
 	}
 	raw := auth.NewToken("mdw_oac_")
 	familyID := events.NewID()
@@ -534,23 +562,23 @@ func (s *Service) RedeemOAuthAuthCode(ctx context.Context, code, clientID, redir
 		from meadow.oauth_authorization_codes where code_hash = $1`, h).Scan(
 		&red.GrantID, &red.UserID, &red.ClientID, &red.RedirectURI, &red.Scopes, &red.Resource, &challenge, &used, &exp, &ws, &familyID)
 	if err != nil {
-		return nil, errf(400, "invalid authorization code")
+		return nil, oauthErrf(400, "invalid_grant", "invalid authorization code")
 	}
 	if used != nil {
 		if familyID != nil && *familyID != "" {
 			s.revokeOAuthTokenFamily(ctx, *familyID)
 			s.Audit(ctx, "", red.UserID, "", "oauth.code.reuse", red.ClientID, map[string]any{"family_id": *familyID})
 		}
-		return nil, errf(400, "authorization code already used")
+		return nil, oauthErrf(400, "invalid_grant", "authorization code already used")
 	}
 	if time.Now().After(exp) {
-		return nil, errf(400, "authorization code expired")
+		return nil, oauthErrf(400, "invalid_grant", "authorization code expired")
 	}
 	if red.ClientID != clientID || red.RedirectURI != redirectURI {
-		return nil, errf(400, "authorization code mismatch")
+		return nil, oauthErrf(400, "invalid_grant", "authorization code mismatch")
 	}
 	if !verifyPKCE(verifier, challenge) {
-		return nil, errf(400, "invalid code_verifier")
+		return nil, oauthErrf(400, "invalid_grant", "invalid code_verifier")
 	}
 	tag, err := s.DB.Exec(ctx, `update meadow.oauth_authorization_codes set used_at = now() where code_hash = $1 and used_at is null`, h)
 	if err != nil || tag.RowsAffected() == 0 {
@@ -558,7 +586,7 @@ func (s *Service) RedeemOAuthAuthCode(ctx context.Context, code, clientID, redir
 			s.revokeOAuthTokenFamily(ctx, *familyID)
 			s.Audit(ctx, "", red.UserID, "", "oauth.code.reuse", red.ClientID, map[string]any{"family_id": *familyID})
 		}
-		return nil, errf(400, "authorization code already used")
+		return nil, oauthErrf(400, "invalid_grant", "authorization code already used")
 	}
 	red.WorkspaceID = ws
 	if familyID != nil {
@@ -643,31 +671,31 @@ func (s *Service) IssueOAuthTokensFromRefresh(ctx context.Context, rawRefresh, c
 		where r.token_hash = $1 and r.client_id = $2 and u.status = 'active' and g.revoked_at is null and not c.disabled`, h, clientID).Scan(
 		&grantID, &userID, &familyID, &scopes, &resource, &ws, &revoked, &exp, &grantScopes, &grantWS, &grantRevoked)
 	if err != nil {
-		return nil, errf(400, "invalid refresh token")
+		return nil, oauthErrf(400, "invalid_grant", "invalid refresh token")
 	}
 	if revoked != nil {
 		s.revokeOAuthTokenFamily(ctx, familyID)
 		s.Audit(ctx, "", userID, "", "oauth.refresh.reuse", clientID, map[string]any{"family_id": familyID})
-		return nil, errf(400, "refresh token reuse detected")
+		return nil, oauthErrf(400, "invalid_grant", "refresh token reuse detected")
 	}
 	if grantRevoked != nil {
-		return nil, errf(400, "invalid refresh token")
+		return nil, oauthErrf(400, "invalid_grant", "invalid refresh token")
 	}
 	scopes = IntersectScopes(scopes, grantScopes)
 	if len(scopes) == 0 {
-		return nil, errf(400, "invalid refresh token")
+		return nil, oauthErrf(400, "invalid_grant", "invalid refresh token")
 	}
 	if grantWS != nil {
 		ws = grantWS
 	}
 	if time.Now().After(exp) {
-		return nil, errf(400, "refresh token expired")
+		return nil, oauthErrf(400, "invalid_grant", "refresh token expired")
 	}
 	tag, err := s.DB.Exec(ctx, `update meadow.oauth_refresh_tokens set revoked_at = now() where token_hash = $1 and revoked_at is null`, h)
 	if err != nil || tag.RowsAffected() == 0 {
 		s.revokeOAuthTokenFamily(ctx, familyID)
 		s.Audit(ctx, "", userID, "", "oauth.refresh.reuse", clientID, map[string]any{"family_id": familyID})
-		return nil, errf(400, "refresh token reuse detected")
+		return nil, oauthErrf(400, "invalid_grant", "refresh token reuse detected")
 	}
 	return s.mintOAuthTokens(ctx, grantID, userID, clientID, scopes, resource, ws, familyID)
 }

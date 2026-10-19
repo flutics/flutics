@@ -33,6 +33,7 @@ create table meadow.oauth_authorization_codes (
   resource text not null,
   workspace_id uuid references meadow.workspaces(id) on delete set null,
   code_challenge text not null,
+  family_id uuid,
   expires_at timestamptz not null,
   used_at timestamptz
 );
