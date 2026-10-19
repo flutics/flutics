@@ -3,8 +3,8 @@ package approute
 import "testing"
 
 func TestRouteSyncNoEcho(t *testing.T) {
-	ws, slug := "acme", "roadmap"
-	shell := "/w/acme/apps/roadmap/view/board"
+	ws, slug := "acme", "tracker"
+	shell := "/w/acme/apps/tracker/view/board"
 	if ShouldPostAppRoute("/view/board", "", shell, "", ws, slug, false) {
 		t.Fatal("should not post route when shell already matches")
 	}

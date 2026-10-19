@@ -6,21 +6,18 @@ import (
 	"testing"
 )
 
-func TestRoadmapStartSprintAsMember(t *testing.T) {
+func TestTrackerStartSprintAsMember(t *testing.T) {
 	f := setup(t)
 	eventsOutbox(f)
-	slug := "rd-spr-" + strings.ToLower(strings.ReplaceAll(t.Name(), "/", "-"))
+	slug := "trk-spr-" + strings.ToLower(strings.ReplaceAll(t.Name(), "/", "-"))
 	if len(slug) > 40 {
 		slug = slug[:40]
 	}
-	yaml, err := os.ReadFile("testdata/fixture-issues.yaml")
+	yaml, err := os.ReadFile("testdata/fixture-tracker.yaml")
 	must(t, err)
-	yaml = []byte(strings.Replace(string(yaml), "slug: roadmap", "slug: "+slug, 1))
-	yaml = []byte(strings.ReplaceAll(string(yaml), "rate_limit: 30/min", "rate_limit: 10000/min"))
+	yaml = []byte(strings.Replace(string(yaml), "slug: fixture-tracker", "slug: "+slug, 1))
 	yaml = []byte(strings.ReplaceAll(string(yaml), "rate_limit: 60/min", "rate_limit: 10000/min"))
 	yaml = []byte(strings.ReplaceAll(string(yaml), "rate_limit: 120/min", "rate_limit: 10000/min"))
-	yaml = []byte(strings.ReplaceAll(string(yaml), "rate_limit: 20/min", "rate_limit: 10000/min"))
-	yaml = []byte(strings.ReplaceAll(string(yaml), "rate_limit: 10/min", "rate_limit: 10000/min"))
 
 	pr, err := f.publish(t, f.wsA, f.owner, string(yaml))
 	must(t, err)
@@ -55,21 +52,18 @@ func TestRoadmapStartSprintAsMember(t *testing.T) {
 	}
 }
 
-func TestRoadmapIssueFieldHistory(t *testing.T) {
+func TestTrackerIssueFieldHistory(t *testing.T) {
 	f := setup(t)
 	eventsOutbox(f)
-	slug := "rd-hist-" + strings.ToLower(strings.ReplaceAll(t.Name(), "/", "-"))
+	slug := "trk-hist-" + strings.ToLower(strings.ReplaceAll(t.Name(), "/", "-"))
 	if len(slug) > 40 {
 		slug = slug[:40]
 	}
-	yaml, err := os.ReadFile("testdata/fixture-issues.yaml")
+	yaml, err := os.ReadFile("testdata/fixture-tracker.yaml")
 	must(t, err)
-	yaml = []byte(strings.Replace(string(yaml), "slug: roadmap", "slug: "+slug, 1))
-	yaml = []byte(strings.ReplaceAll(string(yaml), "rate_limit: 30/min", "rate_limit: 10000/min"))
+	yaml = []byte(strings.Replace(string(yaml), "slug: fixture-tracker", "slug: "+slug, 1))
 	yaml = []byte(strings.ReplaceAll(string(yaml), "rate_limit: 60/min", "rate_limit: 10000/min"))
 	yaml = []byte(strings.ReplaceAll(string(yaml), "rate_limit: 120/min", "rate_limit: 10000/min"))
-	yaml = []byte(strings.ReplaceAll(string(yaml), "rate_limit: 20/min", "rate_limit: 10000/min"))
-	yaml = []byte(strings.ReplaceAll(string(yaml), "rate_limit: 10/min", "rate_limit: 10000/min"))
 	pr, err := f.publish(t, f.wsA, f.owner, string(yaml))
 	must(t, err)
 	app := pr.App.ID
@@ -94,7 +88,7 @@ func TestRoadmapIssueFieldHistory(t *testing.T) {
 	must(t, err)
 	boardID := br.Rows[0]["id"].(string)
 	_, err = f.s.RunAction(ctx, app, "create_issue", map[string]any{
-		"board_id": boardID, "title": "Before", "area": "product", "status": "backlog", "position": 1000,
+		"board_id": boardID, "title": "Before", "area": "alpha", "status": "backlog", "position": 1000,
 	}, admin, nil)
 	must(t, err)
 	list, err := f.s.RunQuery(ctx, app, "list_issues", map[string]any{"board_id": boardID}, admin)

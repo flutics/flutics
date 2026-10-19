@@ -150,7 +150,7 @@ export function query(id, args) {
   return call('queries', id, args);
 }
 
-/** Run a declared action (insert_data, merge_data, call_webhook or an imported action like "sales-crm.create_deal"). */
+/** Run a declared action (insert_data, merge_data, call_webhook or an imported action like "crm.create_deal"). */
 export function action(id, args) {
   return call('actions', id, args);
 }

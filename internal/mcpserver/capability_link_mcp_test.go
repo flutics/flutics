@@ -17,8 +17,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func TestLinkFixtureMCP(t *testing.T) {
-	pool, cfg, st := testdb.Open(t, "mcp_hw")
+func TestCapabilityLinkFixtureMCP(t *testing.T) {
+	pool, cfg, st := testdb.Open(t, "mcp_link")
 	cfg.DisableRateLimit = true
 	mux := http.NewServeMux()
 	srv := httptest.NewServer(mux)
@@ -34,7 +34,7 @@ func TestLinkFixtureMCP(t *testing.T) {
 	ws, err := svc.CreateWorkspace(ctx, org, "WS", "ws-a", u.ID)
 	must(t, err)
 	perms, _ := rbac.Effective(ctx, pool, u.ID, ws.ID)
-	for _, slug := range []string{"fixture-link-teacher", "fixture-link-student"} {
+	for _, slug := range []string{"linkfixture-publisher", "linkfixture"} {
 		yaml, err := os.ReadFile("../server/testdata/" + slug + "/meadow.yaml")
 		must(t, err)
 		_, err = svc.Publish(ctx, core.PublishInput{
@@ -65,7 +65,7 @@ func TestLinkFixtureMCP(t *testing.T) {
 		return txt
 	}
 	out := call("run_query", map[string]any{
-		"workspace": "ws-a", "app": "fixture-link-teacher", "id": "home",
+		"workspace": "ws-a", "app": "linkfixture-publisher", "id": "home",
 	})
 	if !strings.Contains(out, `"rows"`) {
 		t.Fatalf("MCP home query: %s", out)
