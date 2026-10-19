@@ -4,8 +4,8 @@ import (
 	"context"
 	"log/slog"
 
-	"github.com/flutics/meadow/internal/db"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/meadow-platform/meadow/internal/db"
 )
 
 // PruneAuditJob runs under a cluster advisory lock (one instance per day).

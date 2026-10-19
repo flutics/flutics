@@ -9,13 +9,13 @@ import (
 	"os"
 	"testing"
 
-	"github.com/flutics/meadow/internal/config"
-	"github.com/flutics/meadow/internal/core"
-	"github.com/flutics/meadow/internal/db"
-	"github.com/flutics/meadow/internal/rbac"
-	"github.com/flutics/meadow/internal/storage"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/meadow-platform/meadow/internal/config"
+	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/db"
+	"github.com/meadow-platform/meadow/internal/rbac"
+	"github.com/meadow-platform/meadow/internal/storage"
 )
 
 const nosuRole, nosuDB = "meadow_test_seed_nosu", "meadow_test_seed_nosu"

@@ -12,11 +12,11 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/flutics/meadow/internal/bundler"
-	"github.com/flutics/meadow/internal/client"
-	"github.com/flutics/meadow/internal/manifest"
-	"github.com/flutics/meadow/internal/scaffold"
 	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/meadow-platform/meadow/internal/bundler"
+	"github.com/meadow-platform/meadow/internal/client"
+	"github.com/meadow-platform/meadow/internal/manifest"
+	"github.com/meadow-platform/meadow/internal/scaffold"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 

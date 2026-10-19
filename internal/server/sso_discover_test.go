@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/flutics/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/core"
 )
 
 func TestAuthDiscoverByDomain(t *testing.T) {

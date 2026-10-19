@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/flutics/meadow/internal/config"
-	"github.com/flutics/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/config"
+	"github.com/meadow-platform/meadow/internal/core"
 )
 
 func TestContentCSPAllowsMediaPlayback(t *testing.T) {

@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/flutics/meadow/internal/auth"
-	"github.com/flutics/meadow/internal/cluster"
-	"github.com/flutics/meadow/internal/storage"
+	"github.com/meadow-platform/meadow/internal/auth"
+	"github.com/meadow-platform/meadow/internal/cluster"
+	"github.com/meadow-platform/meadow/internal/storage"
 )
 
 // SettingStorage is the instance storage setting (the only instance setting today).

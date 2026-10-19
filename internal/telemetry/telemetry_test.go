@@ -13,13 +13,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/flutics/meadow/internal/cluster"
-	"github.com/flutics/meadow/internal/config"
-	"github.com/flutics/meadow/internal/core"
-	"github.com/flutics/meadow/internal/events"
-	"github.com/flutics/meadow/internal/seed"
-	"github.com/flutics/meadow/internal/telemetry/schema"
-	"github.com/flutics/meadow/internal/testdb"
+	"github.com/meadow-platform/meadow/internal/cluster"
+	"github.com/meadow-platform/meadow/internal/config"
+	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/events"
+	"github.com/meadow-platform/meadow/internal/seed"
+	"github.com/meadow-platform/meadow/internal/telemetry/schema"
+	"github.com/meadow-platform/meadow/internal/testdb"
 )
 
 var ctx = context.Background()

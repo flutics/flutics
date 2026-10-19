@@ -20,10 +20,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/flutics/meadow/internal/cluster"
-	"github.com/flutics/meadow/internal/core"
-	"github.com/flutics/meadow/internal/telemetry/schema"
-	"github.com/flutics/meadow/internal/version"
+	"github.com/meadow-platform/meadow/internal/cluster"
+	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/telemetry/schema"
+	"github.com/meadow-platform/meadow/internal/version"
 )
 
 // Telemetry collects and sends the report.

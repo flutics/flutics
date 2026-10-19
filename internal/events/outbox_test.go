@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/flutics/meadow/internal/events"
-	"github.com/flutics/meadow/internal/testdb"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/meadow-platform/meadow/internal/events"
+	"github.com/meadow-platform/meadow/internal/testdb"
 )
 
 var ctx = context.Background()

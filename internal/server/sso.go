@@ -11,9 +11,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/flutics/meadow/internal/auth"
-	"github.com/flutics/meadow/internal/core"
 	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/meadow-platform/meadow/internal/auth"
+	"github.com/meadow-platform/meadow/internal/core"
 	"golang.org/x/oauth2"
 )
 

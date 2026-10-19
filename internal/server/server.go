@@ -21,12 +21,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/flutics/meadow/internal/auth"
-	"github.com/flutics/meadow/internal/core"
-	"github.com/flutics/meadow/internal/db"
-	"github.com/flutics/meadow/internal/events"
-	"github.com/flutics/meadow/internal/rbac"
-	"github.com/flutics/meadow/internal/telemetry"
+	"github.com/meadow-platform/meadow/internal/auth"
+	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/db"
+	"github.com/meadow-platform/meadow/internal/events"
+	"github.com/meadow-platform/meadow/internal/rbac"
+	"github.com/meadow-platform/meadow/internal/telemetry"
 )
 
 const (

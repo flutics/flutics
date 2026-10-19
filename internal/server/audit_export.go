@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/flutics/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/core"
 )
 
 func parseAuditFilter(c *Ctx) core.AuditFilter {

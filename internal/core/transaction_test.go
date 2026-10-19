@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/flutics/meadow/internal/events"
+	"github.com/meadow-platform/meadow/internal/events"
 )
 
 const invoiceApp = `

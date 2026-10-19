@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/flutics/meadow/internal/auth"
-	"github.com/flutics/meadow/internal/rbac"
 	"github.com/jackc/pgx/v5"
+	"github.com/meadow-platform/meadow/internal/auth"
+	"github.com/meadow-platform/meadow/internal/rbac"
 )
 
 // Session is an authenticated browser session.

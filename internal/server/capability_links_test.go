@@ -8,10 +8,10 @@ import (
 	"net/textproto"
 	"testing"
 
-	"github.com/flutics/meadow/internal/auth"
-	"github.com/flutics/meadow/internal/core"
-	"github.com/flutics/meadow/internal/manifest"
-	"github.com/flutics/meadow/internal/rbac"
+	"github.com/meadow-platform/meadow/internal/auth"
+	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/manifest"
+	"github.com/meadow-platform/meadow/internal/rbac"
 )
 
 const linkAppYAML = `

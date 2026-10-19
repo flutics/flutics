@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/flutics/meadow/internal/core"
-	"github.com/flutics/meadow/internal/testdb"
+	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/testdb"
 )
 
 func TestBootstrapAdmin_idempotent(t *testing.T) {

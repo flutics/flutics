@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/flutics/meadow/internal/events"
-	"github.com/flutics/meadow/internal/manifest"
 	"github.com/jackc/pgx/v5"
+	"github.com/meadow-platform/meadow/internal/events"
+	"github.com/meadow-platform/meadow/internal/manifest"
 )
 
 // ActionRunOpts optional settings for RunAction (idempotency).

@@ -1,7 +1,7 @@
 package server
 
 import (
-	"github.com/flutics/meadow/internal/manifest"
+	"github.com/meadow-platform/meadow/internal/manifest"
 )
 
 func (s *Server) getWorkspaceQueryLimits(c *Ctx) error {

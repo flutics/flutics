@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/flutics/meadow/internal/ratelimit"
+	"github.com/meadow-platform/meadow/internal/ratelimit"
 )
 
 // settingsFingerprint changes whenever a stored instance setting changes.

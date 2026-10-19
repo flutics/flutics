@@ -4,7 +4,7 @@ import "testing"
 
 func TestSafeRedirectPath(t *testing.T) {
 	ok := map[string]string{
-		"/w/acme/home": "/w/acme/home",
+		"/w/acme/home":          "/w/acme/home",
 		"/w/x/apps/sales?tab=1": "/w/x/apps/sales?tab=1",
 		"/w/x/apps/sales/focus": "/w/x/apps/sales/focus",
 	}

@@ -1,7 +1,7 @@
 package server
 
 import (
-	"github.com/flutics/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/core"
 )
 
 // listConnections is readable by members; full detail is for workspace admins only.

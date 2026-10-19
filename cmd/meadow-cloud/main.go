@@ -24,13 +24,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/flutics/meadow/internal/config"
-	"github.com/flutics/meadow/internal/db"
-	"github.com/flutics/meadow/internal/ratelimit"
-	"github.com/flutics/meadow/internal/telemetry/schema"
-	"github.com/flutics/meadow/internal/version"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/meadow-platform/meadow/internal/config"
+	"github.com/meadow-platform/meadow/internal/db"
+	"github.com/meadow-platform/meadow/internal/ratelimit"
+	"github.com/meadow-platform/meadow/internal/telemetry/schema"
+	"github.com/meadow-platform/meadow/internal/version"
 )
 
 //go:embed migrations/*.sql
@@ -220,7 +220,7 @@ func (c *cloud) latest(w http.ResponseWriter, r *http.Request) {
 	var at time.Time
 	err := c.db.QueryRow(r.Context(), `select version, changelog_url, notes, published_at from cloud.releases where latest order by published_at desc limit 1`).Scan(&v, &url, &notes, &at)
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeJSON(w, 200, map[string]any{"version": version.Version, "changelog_url": "https://github.com/flutics/meadow/releases", "notes": ""})
+		writeJSON(w, 200, map[string]any{"version": version.Version, "changelog_url": "https://github.com/meadow-platform/meadow/releases", "notes": ""})
 		return
 	}
 	if err != nil {

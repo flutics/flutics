@@ -7,9 +7,9 @@ import (
 	"net/textproto"
 	"testing"
 
-	"github.com/flutics/meadow/internal/core"
-	"github.com/flutics/meadow/internal/rbac"
-	"github.com/flutics/meadow/internal/seed"
+	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/rbac"
+	"github.com/meadow-platform/meadow/internal/seed"
 )
 
 const noUploadYAML = `

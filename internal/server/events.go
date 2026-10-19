@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/flutics/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/core"
 )
 
 func (s *Server) listEvents(c *Ctx) error {

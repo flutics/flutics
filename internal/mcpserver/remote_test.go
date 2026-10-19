@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/flutics/meadow/internal/client"
-	"github.com/flutics/meadow/internal/core"
-	"github.com/flutics/meadow/internal/scaffold"
-	"github.com/flutics/meadow/internal/server"
-	"github.com/flutics/meadow/internal/testdb"
+	"github.com/meadow-platform/meadow/internal/client"
+	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/scaffold"
+	"github.com/meadow-platform/meadow/internal/server"
+	"github.com/meadow-platform/meadow/internal/testdb"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 

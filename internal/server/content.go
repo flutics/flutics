@@ -10,9 +10,9 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/flutics/meadow/internal/auth"
-	"github.com/flutics/meadow/internal/core"
-	"github.com/flutics/meadow/internal/toolchain"
+	"github.com/meadow-platform/meadow/internal/auth"
+	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/toolchain"
 )
 
 // The content origin (e.g. http://127.0.0.1:8081, in production a separate

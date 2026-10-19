@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/flutics/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/core"
 )
 
 func brandingView(ws *core.Workspace, b core.WorkspaceBranding) map[string]any {

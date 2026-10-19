@@ -18,9 +18,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/flutics/meadow/internal/core"
-	"github.com/flutics/meadow/internal/rbac"
-	"github.com/flutics/meadow/internal/testdb"
+	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/rbac"
+	"github.com/meadow-platform/meadow/internal/testdb"
 )
 
 var ctx = context.Background()

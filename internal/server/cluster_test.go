@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/flutics/meadow/internal/cluster"
-	"github.com/flutics/meadow/internal/config"
-	"github.com/flutics/meadow/internal/core"
-	"github.com/flutics/meadow/internal/ratelimit"
-	"github.com/flutics/meadow/internal/storage"
+	"github.com/meadow-platform/meadow/internal/cluster"
+	"github.com/meadow-platform/meadow/internal/config"
+	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/ratelimit"
+	"github.com/meadow-platform/meadow/internal/storage"
 )
 
 func TestClientIPTrustedProxies(t *testing.T) {

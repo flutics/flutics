@@ -1,7 +1,7 @@
 package server
 
 import (
-	"github.com/flutics/meadow/internal/cluster"
+	"github.com/meadow-platform/meadow/internal/cluster"
 )
 
 func (s *Server) getTelemetry(c *Ctx) error {

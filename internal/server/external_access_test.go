@@ -4,10 +4,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/flutics/meadow/internal/auth"
-	"github.com/flutics/meadow/internal/core"
-	"github.com/flutics/meadow/internal/manifest"
-	"github.com/flutics/meadow/internal/rbac"
+	"github.com/meadow-platform/meadow/internal/auth"
+	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/manifest"
+	"github.com/meadow-platform/meadow/internal/rbac"
 )
 
 const waitlistYAML = `
@@ -149,7 +149,9 @@ func TestExternalOnPublicWithoutEnable(t *testing.T) {
 	})
 	must(t, err)
 	ext := e.anon()
-	var loginOut struct{ CSRF string `json:"csrf_token"` }
+	var loginOut struct {
+		CSRF string `json:"csrf_token"`
+	}
 	ext.do("POST", "/api/v1/auth/login", map[string]string{"email": "pubext@t.test", "password": "password-123"}, &loginOut)
 	ext.csrf = loginOut.CSRF
 	if st := ext.do("POST", "/api/v1/workspaces/ws-a/apps/waitlist/queries/ping", map[string]any{}, nil); st != 403 {
@@ -191,7 +193,9 @@ func TestExternalBlockedFromMCP(t *testing.T) {
 	_, _, err := e.svc.CreateExternalUser(ctx, e.org, e.wsA.ID, "nomcp@t.test", "N", "password-123", e.users["admin"].ID, []string{app.ID})
 	must(t, err)
 	ext := e.anon()
-	var loginOut struct{ CSRF string `json:"csrf_token"` }
+	var loginOut struct {
+		CSRF string `json:"csrf_token"`
+	}
 	ext.do("POST", "/api/v1/auth/login", map[string]string{"email": "nomcp@t.test", "password": "password-123"}, &loginOut)
 	ext.csrf = loginOut.CSRF
 	resp := ext.req("POST", "/mcp", strings.NewReader("{}"), "application/json")
@@ -255,4 +259,3 @@ func TestAnonymousWriteRequiresTableFlag(t *testing.T) {
 		t.Fatalf("anonymous write without table allow_anonymous: want 403, got %d", st)
 	}
 }
-

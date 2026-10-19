@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/flutics/meadow/internal/manifest"
-	"github.com/flutics/meadow/internal/rbac"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/meadow-platform/meadow/internal/manifest"
+	"github.com/meadow-platform/meadow/internal/rbac"
 )
 
 // AppInfo is catalog metadata for an app or dataset.

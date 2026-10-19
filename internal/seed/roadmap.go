@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/flutics/meadow/internal/roadmapseed"
 	"github.com/jackc/pgx/v5"
+	"github.com/meadow-platform/meadow/internal/roadmapseed"
 )
 
 func roadmapIssueStatus(s string) string {

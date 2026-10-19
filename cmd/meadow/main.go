@@ -20,10 +20,10 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/flutics/meadow/internal/bundler"
-	"github.com/flutics/meadow/internal/client"
-	"github.com/flutics/meadow/internal/mcpserver"
-	"github.com/flutics/meadow/internal/scaffold"
+	"github.com/meadow-platform/meadow/internal/bundler"
+	"github.com/meadow-platform/meadow/internal/client"
+	"github.com/meadow-platform/meadow/internal/mcpserver"
+	"github.com/meadow-platform/meadow/internal/scaffold"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/term"
 )

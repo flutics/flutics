@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/flutics/meadow/internal/ratelimit"
-	"github.com/flutics/meadow/internal/telemetry/schema"
-	"github.com/flutics/meadow/internal/testdb"
+	"github.com/meadow-platform/meadow/internal/ratelimit"
+	"github.com/meadow-platform/meadow/internal/telemetry/schema"
+	"github.com/meadow-platform/meadow/internal/testdb"
 )
 
 func newCloud(t *testing.T) (*cloud, *httptest.Server) {

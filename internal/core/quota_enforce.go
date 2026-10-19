@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/flutics/meadow/internal/manifest"
+	"github.com/meadow-platform/meadow/internal/manifest"
 )
 
 type rowCountEntry struct {

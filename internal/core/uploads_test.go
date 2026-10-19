@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/flutics/meadow/internal/manifest"
-	"github.com/flutics/meadow/internal/rbac"
-	"github.com/flutics/meadow/internal/testdb"
+	"github.com/meadow-platform/meadow/internal/manifest"
+	"github.com/meadow-platform/meadow/internal/rbac"
+	"github.com/meadow-platform/meadow/internal/testdb"
 )
 
 func TestVerifyFileToken(t *testing.T) {

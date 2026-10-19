@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/flutics/meadow/internal/manifest"
-	"github.com/flutics/meadow/internal/rbac"
+	"github.com/meadow-platform/meadow/internal/manifest"
+	"github.com/meadow-platform/meadow/internal/rbac"
 )
 
 // ExportInfo describes an export (view or action) of an app or dataset.
