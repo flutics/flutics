@@ -65,7 +65,7 @@ access:                         # optional; required before admin enables extern
 permissions: []                 # e.g. [microphone] → iframe allow="microphone"
 
 imports:
-  - sales-crm.companies         # public table: no approval needed
+  - crm.companies               # public table: no approval needed
 
 uploads:                        # required for runtime file uploads (off by default)
   enabled: true
@@ -208,7 +208,7 @@ actions:
 Tables are private to their app. To share:
 
 ```yaml
-# exporter: sales-crm
+# exporter: crm
 tables:
   companies:
     visibility: public           # whole table, read-only, for any app in the workspace
@@ -229,8 +229,8 @@ exports:
 ```yaml
 # importer: revenue-report
 imports:
-  - sales-crm.deals_v1           # then: select ... from deals_v1
-  - sales-crm.create_deal        # then: action('sales-crm.create_deal', {...})
+  - crm.deals_v1                 # then: select ... from deals_v1
+  - crm.create_deal              # then: action('crm.create_deal', {...})
 ```
 
 - `public`: any app in the same workspace can import without approval.

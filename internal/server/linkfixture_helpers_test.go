@@ -13,14 +13,14 @@ import (
 )
 
 const (
-	fixtureLinkTeacherSlug = "fixture-link-teacher"
-	fixtureLinkStudentSlug = "fixture-link-student"
-	demoLinkToken          = "demo-seed-student-link-token-0001"
+	linkfixturePublisherSlug = "linkfixture-publisher"
+	linkfixtureSlug          = "linkfixture"
+	linkFixtureToken         = "demo-capability-link-token-00000001"
 )
 
 func publishLinkFixtures(t *testing.T, e *env) {
 	perms, _ := rbac.Effective(ctx, e.svc.DB, e.users["admin"].ID, e.wsA.ID)
-	for _, slug := range []string{fixtureLinkTeacherSlug, fixtureLinkStudentSlug} {
+	for _, slug := range []string{linkfixturePublisherSlug, linkfixtureSlug} {
 		yaml, err := os.ReadFile("testdata/" + slug + "/meadow.yaml")
 		must(t, err)
 		_, err = e.svc.Publish(ctx, core.PublishInput{
@@ -29,22 +29,22 @@ func publishLinkFixtures(t *testing.T, e *env) {
 		})
 		must(t, err)
 	}
-	hw, _ := e.svc.FindApp(ctx, fixtureLinkStudentSlug)
+	hw, _ := e.svc.FindApp(ctx, linkfixtureSlug)
 	detail, err := e.svc.GetApp(ctx, e.wsA.ID, hw.Slug)
 	must(t, err)
 	_, err = e.svc.SetAppAudience(ctx, e.wsA.ID, hw.ID, e.users["admin"].ID, detail.Manifest, core.SetAppAudienceInput{
 		Mode: core.AudiencePublic, PublicEnabled: true,
 	})
 	must(t, err)
-	must(t, seedLinkDemo(ctx, e.svc, e.wsA.ID, e.users["admin"].ID))
+	must(t, seedLinkFixtureDemo(ctx, e.svc, e.wsA.ID, e.users["admin"].ID))
 }
 
-func seedLinkDemo(ctx context.Context, s *core.Service, wsID, adminID string) error {
-	teacher, err := s.FindApp(ctx, fixtureLinkTeacherSlug)
+func seedLinkFixtureDemo(ctx context.Context, s *core.Service, wsID, adminID string) error {
+	teacher, err := s.FindApp(ctx, linkfixturePublisherSlug)
 	if err != nil {
 		return nil
 	}
-	hw, err := s.FindApp(ctx, fixtureLinkStudentSlug)
+	hw, err := s.FindApp(ctx, linkfixtureSlug)
 	if err != nil {
 		return nil
 	}
@@ -82,8 +82,17 @@ func seedLinkDemo(ctx context.Context, s *core.Service, wsID, adminID string) er
 		       ($1, 1, 'audio', 'In one sentence, explain why leaves are green.', true, 5)`, asgID); err != nil {
 		return err
 	}
-	hash := hex.EncodeToString(auth.HashToken(demoLinkToken))
+	hash := hex.EncodeToString(auth.HashToken(linkFixtureToken))
 	_, err = s.DB.Exec(ctx, `insert into `+schema+`.student_links(assignment_id, student_id, token_hash)
 		values ($1, $2, $3)`, asgID, studentAID, hash)
 	return err
+}
+
+func linkFixtureRT(t *testing.T, e *env, token string) (*client, string) {
+	hw, _ := e.svc.FindApp(ctx, linkfixtureSlug)
+	tok, _, err := auth.SignAppTokenWithLink(e.svc.Cfg.Secret, "", hw.ID, e.wsA.ID, token)
+	must(t, err)
+	c := e.anon()
+	c.bearer = tok
+	return c, hw.ID
 }
