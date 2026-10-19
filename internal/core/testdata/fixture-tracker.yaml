@@ -1,0 +1,180 @@
+manifest: 1
+name: Tracker Fixture
+slug: fixture-tracker
+version: 1.0.0
+toolchain: "2026.10"
+owners: [group:platform-admins]
+
+tables:
+  boards:
+    columns:
+      name:       { type: text, required: true, max_length: 120 }
+      key_prefix: { type: text, required: true, unique: true, max_length: 12 }
+      next_key:   { type: int, default: 1, min: 1 }
+    rls:
+      select: "true"
+      insert: "has_group('platform-admins') or has_group('it')"
+      update: "has_group('platform-admins') or has_group('it')"
+
+  sprints:
+    columns:
+      board_id: { type: ref, table: boards, on_delete: cascade, required: true }
+      name:     { type: text, required: true, max_length: 120 }
+      state:    { type: enum, values: [planned, active, completed], default: planned }
+      capacity: { type: int, min: 0, max: 500, default: 40 }
+    rls:
+      select: "true"
+      insert: "has_group('platform-admins') or has_group('it')"
+      update: "true"
+
+  issues:
+    columns:
+      board_id:  { type: ref, table: boards, on_delete: restrict, required: true }
+      issue_key: { type: text, unique: true, max_length: 24 }
+      key_num:   { type: int, min: 1 }
+      title:     { type: text, required: true, max_length: 200 }
+      status:    { type: enum, values: [backlog, todo, in_progress, in_review, done], default: backlog }
+      position:  { type: number, default: 0 }
+      area:      { type: enum, values: [alpha, beta], required: true }
+      owner_id:  { type: user }
+    hooks:
+      - |
+        create or replace function {schema}.log_issue_field_changes() returns trigger language plpgsql security definer set search_path = {schema}, meadow_rt, public as $$
+        begin
+          if new.title is distinct from old.title then
+            insert into {schema}.issue_activity (issue_id, kind, field_name, old_value, new_value, actor_id)
+            values (new.id, 'field_change', 'title', left(old.title, 2000), left(new.title, 2000), meadow_rt.current_user_id());
+          end if;
+          return new;
+        end;
+        $$;
+      - "drop trigger if exists trg_issue_field_activity on {schema}.issues"
+      - "create trigger trg_issue_field_activity after update on {schema}.issues for each row execute function {schema}.log_issue_field_changes()"
+    rls:
+      select: "true"
+      insert: "created_by = current_user_id()"
+      update: "owner_id = current_user_id() or created_by = current_user_id() or has_group('platform-admins') or has_group('it')"
+
+  issue_activity:
+    columns:
+      issue_id:   { type: ref, table: issues, on_delete: cascade, required: true }
+      kind:       { type: enum, values: [status_change, field_change], default: status_change }
+      field_name: { type: text, max_length: 40 }
+      old_value:  { type: text, max_length: 2000 }
+      new_value:  { type: text, max_length: 2000 }
+      actor_id:   { type: user, default: $user_id }
+    rls:
+      select: "true"
+      insert: "actor_id = current_user_id()"
+
+queries:
+  - id: list_issues
+    sql: |
+      select id, board_id, issue_key, title, status, position, area
+      from issues
+      where board_id = :board_id
+        and (:search is null or title ilike '%' || :search || '%')
+      order by position
+    args:
+      board_id: { type: uuid, required: true }
+      search:   { type: text, optional: true, max_length: 100 }
+    rate_limit: 120/min
+
+  - id: active_sprint
+    sql: |
+      select id, name, state, capacity from sprints
+      where board_id = :board_id and state = 'active' limit 1
+    args:
+      board_id: { type: uuid, required: true }
+    rate_limit: 120/min
+
+  - id: issue_activity
+    sql: |
+      select kind, field_name, old_value, new_value, created_at
+      from issue_activity where issue_id = :issue_id order by created_at desc
+    args:
+      issue_id: { type: uuid }
+    rate_limit: 120/min
+
+actions:
+  - id: create_board
+    kind: insert_data
+    table: boards
+    args:
+      name:       {}
+      key_prefix: {}
+    rate_limit: 60/min
+
+  - id: create_sprint
+    kind: insert_data
+    table: sprints
+    args:
+      board_id: {}
+      name:     {}
+      capacity: { optional: true }
+    rate_limit: 60/min
+
+  - id: start_sprint
+    kind: transaction
+    args:
+      board_id:  { type: uuid, required: true }
+      sprint_id: { type: uuid, required: true }
+    assertions:
+      - id: planned
+        sql: "select state = 'planned' from sprints where id = :sprint_id and board_id = :board_id for update"
+        error: { code: NOT_PLANNED, message: "Only a planned sprint can be started." }
+    mutations:
+      - kind: update
+        optional: true
+        table: sprints
+        where: "board_id = :board_id and state = 'active'"
+        set:
+          state: completed
+      - kind: update
+        table: sprints
+        where: "id = :sprint_id and board_id = :board_id"
+        set:
+          state: active
+    rate_limit: 60/min
+
+  - id: create_issue
+    kind: transaction
+    args:
+      board_id: { type: uuid, required: true }
+      title:    { type: text, required: true, max_length: 200 }
+      area:     { type: enum, ref: issues.area, required: true }
+      status:   { type: enum, ref: issues.status, optional: true, default: backlog }
+      position: { type: number, optional: true }
+    mutations:
+      - kind: update
+        table: boards
+        where: "id = :board_id"
+        set:
+          next_key: { increment: 0 }
+        capture:
+          key_prefix: key_prefix
+          key_num: next_key
+      - kind: update
+        table: boards
+        where: "id = :board_id"
+        set:
+          next_key: { increment: 1 }
+      - kind: insert
+        table: issues
+        args:
+          board_id: ":board_id"
+          issue_key: { concat: [":key_prefix", "-", ":key_num"] }
+          key_num: ":key_num"
+          title: ":title"
+          area: ":area"
+          status: ":status"
+          position: ":position"
+    rate_limit: 60/min
+
+  - id: update_issue
+    kind: merge_data
+    table: issues
+    args:
+      id:    {}
+      title: { optional: true }
+    rate_limit: 60/min

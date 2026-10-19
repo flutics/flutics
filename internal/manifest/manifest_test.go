@@ -16,10 +16,10 @@ func mustParse(t *testing.T, src string) *Manifest {
 	return m
 }
 
-func TestExamplesValidate(t *testing.T) {
-	files, _ := filepath.Glob("../../examples/*/meadow.yaml")
-	if len(files) < 3 {
-		t.Fatalf("expected example manifests, found %d", len(files))
+func TestFixtureManifestsValidate(t *testing.T) {
+	files, _ := filepath.Glob("../server/testdata/*/meadow.yaml")
+	if len(files) < 2 {
+		t.Fatalf("expected fixture manifests, found %d", len(files))
 	}
 	for _, f := range files {
 		b, _ := os.ReadFile(f)
@@ -212,10 +212,10 @@ func TestPlanDestructive(t *testing.T) {
 	}
 }
 
-func TestPlanRoadmapRenameCardsDropsChecksBeforeRemap(t *testing.T) {
+func TestPlanBoardRenameCardsDropsChecksBeforeRemap(t *testing.T) {
 	n := Names{Schema: "app_x", ExportSchema: "exports_app_x", Role: "app_x_rt", WorkspaceID: "00000000-0000-0000-0000-000000000001"}
-	oldBytes, _ := os.ReadFile("testdata/roadmap-v1.1.0.yaml")
-	nextBytes, _ := os.ReadFile("../../examples/roadmap/meadow.yaml")
+	oldBytes, _ := os.ReadFile("testdata/fixture-board-v1.yaml")
+	nextBytes, _ := os.ReadFile("testdata/fixture-board-v2.yaml")
 	old, _ := Parse(oldBytes)
 	next, _ := Parse(nextBytes)
 	p := BuildPlan(old, next, n)
@@ -236,13 +236,13 @@ func TestPlanRoadmapRenameCardsDropsChecksBeforeRemap(t *testing.T) {
 	}
 }
 
-func TestPlanRoadmapV110ToV220(t *testing.T) {
-	n := Names{Schema: "app_roadmap", ExportSchema: "exports_app_roadmap", Role: "app_roadmap_rt", WorkspaceID: "00000000-0000-0000-0000-000000000001"}
-	oldBytes, err := os.ReadFile("testdata/roadmap-v1.1.0.yaml")
+func TestPlanBoardV1ToV2(t *testing.T) {
+	n := Names{Schema: "app_board", ExportSchema: "exports_app_board", Role: "app_board_rt", WorkspaceID: "00000000-0000-0000-0000-000000000001"}
+	oldBytes, err := os.ReadFile("testdata/fixture-board-v1.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	nextBytes, err := os.ReadFile("../../examples/roadmap/meadow.yaml")
+	nextBytes, err := os.ReadFile("testdata/fixture-board-v2.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,16 +290,16 @@ func TestPlanRoadmapV110ToV220(t *testing.T) {
 	}
 }
 
-func TestPlanRoadmapV110StepList(t *testing.T) {
+func TestPlanBoardV1StepList(t *testing.T) {
 	if os.Getenv("MEADOW_PLAN_LIST") == "" {
 		t.Skip("set MEADOW_PLAN_LIST=1 to print the v1.1→v2.2 plan")
 	}
-	n := Names{Schema: "app_roadmap", ExportSchema: "exports_app_roadmap", Role: "app_roadmap_rt", WorkspaceID: "00000000-0000-0000-0000-000000000001"}
-	oldBytes, err := os.ReadFile("testdata/roadmap-v1.1.0.yaml")
+	n := Names{Schema: "app_board", ExportSchema: "exports_app_board", Role: "app_board_rt", WorkspaceID: "00000000-0000-0000-0000-000000000001"}
+	oldBytes, err := os.ReadFile("testdata/fixture-board-v1.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	nextBytes, err := os.ReadFile("../../examples/roadmap/meadow.yaml")
+	nextBytes, err := os.ReadFile("testdata/fixture-board-v2.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -329,9 +329,9 @@ func TestPlanRoadmapV110StepList(t *testing.T) {
 	t.Log("destructive:", p.Destructive)
 }
 
-func TestPlanRoadmapRepublishAfterRenameIgnoresRenameFrom(t *testing.T) {
-	n := Names{Schema: "app_roadmap", ExportSchema: "exports_app_roadmap", Role: "app_roadmap_rt", WorkspaceID: "00000000-0000-0000-0000-000000000001"}
-	nextBytes, err := os.ReadFile("../../examples/roadmap/meadow.yaml")
+func TestPlanBoardRepublishAfterRenameIgnoresRenameFrom(t *testing.T) {
+	n := Names{Schema: "app_board", ExportSchema: "exports_app_board", Role: "app_board_rt", WorkspaceID: "00000000-0000-0000-0000-000000000001"}
+	nextBytes, err := os.ReadFile("testdata/fixture-board-v2.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -339,7 +339,7 @@ func TestPlanRoadmapRepublishAfterRenameIgnoresRenameFrom(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	old.Version = "2.2.1"
+	old.Version = "1.9.9"
 	next, err := Parse(nextBytes)
 	if err != nil {
 		t.Fatal(err)

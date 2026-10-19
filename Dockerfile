@@ -29,15 +29,13 @@ WORKDIR /app
 COPY --from=go /out/meadow-server /out/meadow /usr/local/bin/
 COPY --from=web /src/web/dist ./web/dist
 COPY --from=web /src/web/dist-toolchain ./web/dist-toolchain
-COPY examples/ ./examples/
 RUN mkdir -p /app/data && chown meadow /app/data
 USER meadow
 ENV MEADOW_ADDR=:8080 \
     MEADOW_CONTENT_ADDR=:8081 \
     MEADOW_DATA_DIR=/app/data \
     MEADOW_WEB_DIR=/app/web/dist \
-    MEADOW_TOOLCHAIN_DIR=/app/web/dist-toolchain \
-    MEADOW_EXAMPLES_DIR=/app/examples
+    MEADOW_TOOLCHAIN_DIR=/app/web/dist-toolchain
 EXPOSE 8080 8081
 # Liveness only; load balancers should use /readyz.
 HEALTHCHECK --interval=10s --timeout=3s --retries=6 CMD wget -qO- http://127.0.0.1:8080/healthz || exit 1
