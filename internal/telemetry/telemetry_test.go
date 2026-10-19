@@ -29,7 +29,7 @@ func setup(t *testing.T) *core.Service {
 	t.Helper()
 	pool, cfg, st := testdb.Open(t, "telemetry")
 	s := core.New(pool, st, cfg)
-	if err := seed.Run(ctx, s, "../../examples", "pw-1234567890"); err != nil {
+	if err := seed.Run(ctx, s, "pw-1234567890"); err != nil {
 		t.Fatal(err)
 	}
 	s.InitEvents(events.NewOutbox(pool, "test"))
@@ -159,7 +159,7 @@ func TestPayloadHasNoPII(t *testing.T) {
 	if err := p.Validate(); err != nil {
 		t.Fatalf("payload does not validate: %v (%s)", err, text)
 	}
-	if p.Counts.Apps == "0" || p.Counts.Users == "0" {
+	if p.Counts.Users == "0" {
 		t.Fatalf("counts not collected: %s", text)
 	}
 	// The status endpoint shows the payload that was sent.

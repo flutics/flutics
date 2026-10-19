@@ -9,6 +9,5 @@ site
 web/node_modules
 web/dist
 web/dist-toolchain
-examples/*/dist
 docs/screenshots
 *.log

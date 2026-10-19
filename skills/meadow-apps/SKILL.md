@@ -183,8 +183,10 @@ actions:
 - Tables may set `rename_from` to the previous table name so publish renames the
   table in place instead of drop-and-recreate. Pair it with `migrate` /
   `post_migrate` for one-time data fixes (`{schema}` is the app schema in SQL).
-  `hooks` holds idempotent SQL (e.g. triggers) reapplied on every publish. See
-  `examples/roadmap/README.md`. Transaction `update`/`insert` mutations support
+  `hooks` holds idempotent SQL (e.g. triggers) reapplied on every publish. Pair
+  `rename_from` with `post_migrate` when renaming tables (e.g. `cards` →
+  `issues`) so enum/check constraints are dropped before value remaps. Transaction
+  `update`/`insert` mutations support
   `capture` (bind `returning` columns into later steps) and `concat` arg values.
 - Webhook hosts must be on the server's egress allowlist (`MEADOW_WEBHOOK_ALLOWLIST`).
   Requests carry `Meadow-Delivery`, `Meadow-App`, `Meadow-Action` and, when a
@@ -339,7 +341,8 @@ navigateApp('/view/board', '', true);
 - Use `Link` for anything users might open in a new tab (Ctrl/Cmd+click, middle-click).
   Modifier clicks post `meadow:open` so the shell opens the full shell URL in a new tab.
 - Call `navigateApp` when your UI changes views so the address bar stays in sync.
-- Pick stable path segments (`/issue/:key`, `/view/:name`); see `examples/roadmap`.
+- Pick stable path segments (`/issue/:key`, `/view/:name`) and sync them with
+  `navigateApp` so deep links and the back button work.
 
 ## Design guidelines
 
@@ -450,5 +453,5 @@ accessible.
 - Public pages (`access.public`, served at `/p/<workspace>/<slug>`): anonymous
   writes need `allow_anonymous` on the table and the action, a `rate_limit`
   (e.g. `10/min`), length/range limits on every arg, and RLS that keeps reads
-  internal unless the data is meant to be public. Examples: `examples/waitlist`,
-  `examples/mundo-falso-times`, `examples/urna-mundo-falsense`.
+  internal unless the data is meant to be public. A minimal pattern is one
+  `signups` table with anonymous insert RLS and an internal-only stats query.

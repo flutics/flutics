@@ -1,4 +1,4 @@
-// Package roadmapseed holds Roadmap board rows shared by dev seed and upgrade tests.
+// Package roadmapseed holds Roadmap board rows used by manifest upgrade tests.
 package roadmapseed
 
 import "fmt"
