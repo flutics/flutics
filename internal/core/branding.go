@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
-
 )
 
 // WorkspaceBranding is public-facing workspace chrome (defaults to Meadow in the UI).

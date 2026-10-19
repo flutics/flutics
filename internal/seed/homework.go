@@ -5,8 +5,8 @@ import (
 	"encoding/hex"
 	"time"
 
-	"github.com/allanbr/meadow/internal/auth"
-	"github.com/allanbr/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/auth"
+	"github.com/meadow-platform/meadow/internal/core"
 )
 
 // HomeworkDemoToken is the raw student link token (path segment under /p/.../homework/t/).

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/allanbr/meadow/internal/manifest"
+	"github.com/meadow-platform/meadow/internal/manifest"
 )
 
 func TestAuditActionMutationColumnsOnly(t *testing.T) {

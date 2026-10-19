@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/allanbr/meadow/internal/client"
-	"github.com/allanbr/meadow/internal/core"
-	"github.com/allanbr/meadow/internal/scaffold"
-	"github.com/allanbr/meadow/internal/server"
-	"github.com/allanbr/meadow/internal/testdb"
+	"github.com/meadow-platform/meadow/internal/client"
+	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/scaffold"
+	"github.com/meadow-platform/meadow/internal/server"
+	"github.com/meadow-platform/meadow/internal/testdb"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 

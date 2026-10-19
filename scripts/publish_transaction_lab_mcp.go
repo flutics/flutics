@@ -18,6 +18,7 @@ import (
 )
 
 type bearer struct{ tok string }
+
 func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
 	if b.tok != "" {

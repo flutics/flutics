@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/allanbr/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/core"
 )
 
 func TestPublicShellConfigAnonymous(t *testing.T) {

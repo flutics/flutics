@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/allanbr/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/core"
 )
 
 // SCIM 2.0 (RFC 7643/7644) for Users and Groups, authenticated with a per-workspace

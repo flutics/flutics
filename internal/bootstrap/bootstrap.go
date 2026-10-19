@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/allanbr/meadow/internal/core"
-	"github.com/allanbr/meadow/internal/rbac"
+	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/rbac"
 )
 
 // Options configure the one-time admin bootstrap (no demo apps or seed data).

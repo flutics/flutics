@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/allanbr/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/core"
 )
 
 func parseAdminAuditFilter(c *Ctx) core.AuditFilter {

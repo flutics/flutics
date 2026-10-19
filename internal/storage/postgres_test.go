@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/allanbr/meadow/internal/storage"
-	"github.com/allanbr/meadow/internal/testdb"
+	"github.com/meadow-platform/meadow/internal/storage"
+	"github.com/meadow-platform/meadow/internal/testdb"
 )
 
 func TestPostgres(t *testing.T) {

@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/allanbr/meadow/internal/bundler"
+	"github.com/meadow-platform/meadow/internal/bundler"
 )
 
 // Config is persisted at ~/.config/meadow/config.json (mode 0600).

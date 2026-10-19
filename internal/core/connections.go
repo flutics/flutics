@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/allanbr/meadow/internal/auth"
-	"github.com/allanbr/meadow/internal/manifest"
+	"github.com/meadow-platform/meadow/internal/auth"
+	"github.com/meadow-platform/meadow/internal/manifest"
 )
 
 // ConnectionInfo is a registered external connection. The OAuth client secret

@@ -5,9 +5,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/allanbr/meadow/internal/auth"
-	"github.com/allanbr/meadow/internal/core"
-	"github.com/allanbr/meadow/internal/rbac"
+	"github.com/meadow-platform/meadow/internal/auth"
+	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/rbac"
 )
 
 const externalPerm = "external"

@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/allanbr/meadow/internal/auth"
-	"github.com/allanbr/meadow/internal/events"
-	"github.com/allanbr/meadow/internal/manifest"
 	"github.com/jackc/pgx/v5"
+	"github.com/meadow-platform/meadow/internal/auth"
+	"github.com/meadow-platform/meadow/internal/events"
+	"github.com/meadow-platform/meadow/internal/manifest"
 )
 
 func (s *Service) deliverEventWebhook(ctx context.Context, ev events.Event, _ int) error {

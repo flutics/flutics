@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/allanbr/meadow/internal/cluster"
-	"github.com/allanbr/meadow/internal/testdb"
+	"github.com/meadow-platform/meadow/internal/cluster"
+	"github.com/meadow-platform/meadow/internal/testdb"
 )
 
 var ctx = context.Background()

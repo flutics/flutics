@@ -4,9 +4,9 @@ import (
 	"os"
 	"testing"
 
-	"github.com/allanbr/meadow/internal/core"
-	"github.com/allanbr/meadow/internal/rbac"
-	"github.com/allanbr/meadow/internal/seed"
+	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/rbac"
+	"github.com/meadow-platform/meadow/internal/seed"
 )
 
 func publishHomeworkExamples(t *testing.T, e *env) {

@@ -13,10 +13,10 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/allanbr/meadow/internal/bundler"
-	"github.com/allanbr/meadow/internal/core"
-	"github.com/allanbr/meadow/internal/rbac"
 	"github.com/jackc/pgx/v5"
+	"github.com/meadow-platform/meadow/internal/bundler"
+	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/rbac"
 )
 
 // AdminEmail is the seeded development administrator.

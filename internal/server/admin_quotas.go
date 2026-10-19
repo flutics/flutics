@@ -1,7 +1,7 @@
 package server
 
 import (
-	"github.com/allanbr/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/core"
 )
 
 func (s *Server) getAdminUsage(c *Ctx) error {

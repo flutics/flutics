@@ -18,8 +18,8 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd/ cmd/
 COPY internal/ internal/
-RUN go build -trimpath -ldflags="-s -w -X github.com/allanbr/meadow/internal/version.Version=${VERSION}" -o /out/meadow-server ./cmd/meadow-server \
- && go build -trimpath -ldflags="-s -w -X github.com/allanbr/meadow/internal/version.Version=${VERSION}" -o /out/meadow ./cmd/meadow
+RUN go build -trimpath -ldflags="-s -w -X github.com/meadow-platform/meadow/internal/version.Version=${VERSION}" -o /out/meadow-server ./cmd/meadow-server \
+ && go build -trimpath -ldflags="-s -w -X github.com/meadow-platform/meadow/internal/version.Version=${VERSION}" -o /out/meadow ./cmd/meadow
 
 # 3. Runtime
 FROM alpine:3.20

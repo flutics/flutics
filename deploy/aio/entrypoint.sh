@@ -114,7 +114,7 @@ shutdown() {
   fi
 }
 
-trap shutdown TERM INT
+trap 'shutdown; exit 0' TERM INT
 
 su-exec meadow meadow-server &
 MEADOW_PID=$!

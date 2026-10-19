@@ -8,10 +8,10 @@ import (
 	"net/http/httptest"
 	"time"
 
-	meadowclient "github.com/allanbr/meadow/internal/client"
-	"github.com/allanbr/meadow/internal/core"
-	"github.com/allanbr/meadow/internal/mcpserver"
-	"github.com/allanbr/meadow/internal/version"
+	meadowclient "github.com/meadow-platform/meadow/internal/client"
+	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/mcpserver"
+	"github.com/meadow-platform/meadow/internal/version"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
