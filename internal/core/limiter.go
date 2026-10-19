@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/allanbr/meadow/internal/ratelimit"
+	"github.com/meadow-platform/meadow/internal/ratelimit"
 )
 
 // Limiter applies keyed rate limits on a shared backend (Redis when configured;

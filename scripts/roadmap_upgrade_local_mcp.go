@@ -19,8 +19,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/allanbr/meadow/internal/bundler"
-	"github.com/allanbr/meadow/internal/roadmapseed"
+	"github.com/meadow-platform/meadow/internal/bundler"
+	"github.com/meadow-platform/meadow/internal/roadmapseed"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -32,6 +32,7 @@ const (
 )
 
 type bearer struct{ tok string }
+
 func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
 	if b.tok != "" {

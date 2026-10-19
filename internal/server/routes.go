@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/allanbr/meadow/internal/auth"
-	"github.com/allanbr/meadow/internal/core"
-	"github.com/allanbr/meadow/internal/manifest"
-	"github.com/allanbr/meadow/internal/rbac"
+	"github.com/meadow-platform/meadow/internal/auth"
+	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/manifest"
+	"github.com/meadow-platform/meadow/internal/rbac"
 )
 
 const ws = "/api/v1/workspaces/{ws}"

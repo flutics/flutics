@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/allanbr/meadow/internal/auth"
-	"github.com/allanbr/meadow/internal/cluster"
-	"github.com/allanbr/meadow/internal/storage"
+	"github.com/meadow-platform/meadow/internal/auth"
+	"github.com/meadow-platform/meadow/internal/cluster"
+	"github.com/meadow-platform/meadow/internal/storage"
 )
 
 // SettingStorage is the instance storage setting (the only instance setting today).

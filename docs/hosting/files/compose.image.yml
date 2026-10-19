@@ -32,7 +32,7 @@ services:
     command: ["valkey-server", "--save", ""]
 
   meadow:
-    image: ghcr.io/allanbru/meadow:${MEADOW_VERSION:-latest}
+    image: ghcr.io/meadow-platform/meadow:${MEADOW_VERSION:-latest}
     restart: unless-stopped
     depends_on:
       db:

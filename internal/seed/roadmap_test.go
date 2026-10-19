@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/allanbr/meadow/internal/roadmapseed"
+	"github.com/meadow-platform/meadow/internal/roadmapseed"
 )
 
 // Every seeded Roadmap card must point at a real plan page and anchor.

@@ -7,8 +7,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/allanbr/meadow/internal/db"
 	"github.com/jackc/pgx/v5"
+	"github.com/meadow-platform/meadow/internal/db"
 )
 
 // N instances start at once against an empty database: migrations apply once

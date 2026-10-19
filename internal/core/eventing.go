@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/allanbr/meadow/internal/events"
 	"github.com/jackc/pgx/v5"
+	"github.com/meadow-platform/meadow/internal/events"
 )
 
 // InitEvents creates the bus on q and registers the event persister.

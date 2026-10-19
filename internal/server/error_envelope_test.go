@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/allanbr/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/core"
 )
 
 func TestWriteErrStructuredEnvelope(t *testing.T) {

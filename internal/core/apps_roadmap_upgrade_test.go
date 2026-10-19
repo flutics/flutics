@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/allanbr/meadow/internal/roadmapseed"
+	"github.com/meadow-platform/meadow/internal/roadmapseed"
 )
 
 func TestPublishRoadmapV110ToV221RealPostgres(t *testing.T) {

@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/allanbr/meadow/internal/events"
+	"github.com/meadow-platform/meadow/internal/events"
 )
 
 // With the Postgres outbox, publish and action events are written in the same

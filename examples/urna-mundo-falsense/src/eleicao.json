@@ -56,7 +56,7 @@
         },
         {
           "numero": "0302",
-          "nome": "Bia Brunstein",
+          "nome": "Bia Vilar",
           "partido": "PSDT",
           "foto": "assets/elmo.png"
         },
@@ -176,19 +176,19 @@
         },
         {
           "numero": "1502",
-          "nome": "Amo Allan",
+          "nome": "Amo André",
           "partido": "PDMF",
           "foto": "assets/pingu.png"
         },
         {
           "numero": "1503",
-          "nome": "Rafael Brunstein",
+          "nome": "Rafael Mendes",
           "partido": "PDMF",
           "foto": "assets/elmo.png"
         },
         {
           "numero": "1504",
-          "nome": "Allan Souza",
+          "nome": "André Souza",
           "partido": "PDMF",
           "foto": "assets/pingu.png"
         },
@@ -394,7 +394,7 @@
           "nome": "Amo Rafael",
           "partido": "PDMF",
           "vice": {
-            "nome": "Amo Allan",
+            "nome": "Amo André",
             "partido": "PDMF",
             "foto": "assets/pingu.png"
           },

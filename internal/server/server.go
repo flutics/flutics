@@ -21,12 +21,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/allanbr/meadow/internal/auth"
-	"github.com/allanbr/meadow/internal/core"
-	"github.com/allanbr/meadow/internal/db"
-	"github.com/allanbr/meadow/internal/events"
-	"github.com/allanbr/meadow/internal/rbac"
-	"github.com/allanbr/meadow/internal/telemetry"
+	"github.com/meadow-platform/meadow/internal/auth"
+	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/db"
+	"github.com/meadow-platform/meadow/internal/events"
+	"github.com/meadow-platform/meadow/internal/rbac"
+	"github.com/meadow-platform/meadow/internal/telemetry"
 )
 
 const (

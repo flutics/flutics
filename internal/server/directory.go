@@ -4,8 +4,8 @@ import (
 	"context"
 	"strings"
 
-	"github.com/allanbr/meadow/internal/core"
-	"github.com/allanbr/meadow/internal/rbac"
+	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/rbac"
 )
 
 // ---- users ----

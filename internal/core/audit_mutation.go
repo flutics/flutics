@@ -3,7 +3,7 @@ package core
 import (
 	"context"
 
-	"github.com/allanbr/meadow/internal/manifest"
+	"github.com/meadow-platform/meadow/internal/manifest"
 )
 
 type actionCol struct {

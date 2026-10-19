@@ -12,12 +12,12 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/allanbr/meadow/internal/config"
-	"github.com/allanbr/meadow/internal/events"
-	"github.com/allanbr/meadow/internal/storage"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/meadow-platform/meadow/internal/config"
+	"github.com/meadow-platform/meadow/internal/events"
+	"github.com/meadow-platform/meadow/internal/storage"
 )
 
 // Service bundles dependencies for domain operations.

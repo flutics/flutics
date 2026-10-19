@@ -1,4 +1,4 @@
-module github.com/allanbr/meadow
+module github.com/meadow-platform/meadow
 
 go 1.24.4
 
