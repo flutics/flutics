@@ -13,7 +13,6 @@ Self-hosting (VPS, AWS, Render, Fly.io, Railway, Kubernetes):
 [`docs/hosting/`](docs/hosting/README.md).
 
 ```
-examples/        Sales CRM, Ops Tickets, Revenue Report, Roadmap, FX Rates, Transaction Lab
 cmd/meadow-server  API + shell origin (:8080) + app content origin (:8081)
 cmd/meadow       CLI and MCP server (stdio)
 cmd/meadow-cloud telemetry collector and release feed (separate deployable)
@@ -179,28 +178,12 @@ The manifest format, SDK and sharing rules are in
 [`skills/meadow-apps/SKILL.md`](skills/meadow-apps/SKILL.md); the JSON Schema is
 served at `GET /api/v1/manifest/schema`.
 
-### Examples
+### Building apps
 
-All of them are published to **Acme Sales** by the seed.
-
-| | |
-|---|---|
-| `examples/sales-crm` | Companies and deals. `companies` is a public table; `deals_v1` and `create_deal` are protected exports. |
-| `examples/ops-tickets` | Tickets with priority and assignee; imports `sales-crm.companies`. |
-| `examples/revenue-report` | Bookings by month and region; imports `sales-crm.deals_v1`. |
-| `examples/roadmap` | Board-scoped issue tracker (backlog, sprints, kanban, sprint planning groups, hash deep links, immutable keys), seeded from `plans/`. See `examples/roadmap/README.md` for migration from the old cards schema. |
-| `examples/fx-rates` | Admin-owned dataset (`kind: dataset`) with a public `rates` table. |
-| `examples/transaction-lab` | Purchase orders: `kind: transaction`, sequences (`PO-{0000}`), state machines, group-gated approve. Publish to demo with `scripts/publish_transaction_lab_mcp.go`. |
-| `examples/homework-teacher` | Internal homework console: assignments, student links, grading. |
-| `examples/homework` | Public student homework (capability links, v3 exports, audio uploads). See `docs/examples/homework-design.md`. |
-| `examples/waitlist` | Minimal public signup form (`access.public`). |
-
-**Roadmap.** Board-scoped issues with immutable keys (`MDW-42`), sprints, and
-kanban workflow. `create_issue` and `move_issue` are transactions (issue row plus
-`issue_activity` in one commit). Same-column drag and sprint reassignment use
-`reposition_issue`. Status changes go through the `issue` state machine and board
-`workflow` JSON. Plan links use `plans_url` in settings; in-app links use the hash
-(`#view=sprints&issue=MDW-42`). Details: `examples/roadmap/README.md`.
+Use [`skills/meadow-apps/SKILL.md`](skills/meadow-apps/SKILL.md) to scaffold,
+validate and publish apps (CLI or MCP). With `MEADOW_SEED=true`, the dev seed
+creates the Acme org, workspaces, users and groups only; publish your own apps
+into **Acme Sales** to try them in the shell.
 
 ### MCP
 
@@ -422,7 +405,6 @@ arguments with MIME types, extensions, `max_bytes`, `max_files_per_actor`,
 (`meadow.app_upload_chunks`) unless legacy bundle storage keys are present.
 Instance admins can read per-app usage at `GET /api/v1/admin/uploads/usage`.
 `permissions: [microphone]` grants the iframe microphone capability. See
-`examples/waitlist/`, `examples/homework/`, and
 `docs/external-access.md`.
 
 ## Storage

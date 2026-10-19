@@ -9,7 +9,6 @@ import (
 
 	"github.com/meadow-platform/meadow/internal/core"
 	"github.com/meadow-platform/meadow/internal/rbac"
-	"github.com/meadow-platform/meadow/internal/seed"
 )
 
 const noUploadYAML = `
@@ -51,7 +50,7 @@ func TestUploadForbiddenWithoutManifestOptIn(t *testing.T) {
 
 func TestAdminUploadUsage(t *testing.T) {
 	e := setup(t)
-	publishHomeworkExamples(t, e)
+	publishLinkFixtures(t, e)
 	owner := e.login("owner")
 	var out map[string]any
 	if st := owner.do("GET", "/api/v1/admin/uploads/usage", nil, &out); st != 200 {
@@ -61,9 +60,9 @@ func TestAdminUploadUsage(t *testing.T) {
 
 func TestUploadRejectedBadMIME(t *testing.T) {
 	e := setup(t)
-	publishHomeworkExamples(t, e)
-	c, appID := homeworkRT(t, e, seed.HomeworkDemoToken)
-	st := rtUploadStatus(t, c, appID, "homework-teacher.save_answer", "file_id", "text/plain", []byte("not audio"))
+	publishLinkFixtures(t, e)
+	c, appID := linkFixtureRT(t, e, linkFixtureToken)
+	st := rtUploadStatus(t, c, appID, linkfixturePublisherSlug+".save_answer", "file_id", "text/plain", []byte("not audio"))
 	if st != 400 {
 		t.Fatalf("want 400 for bad mime, got %d", st)
 	}

@@ -63,7 +63,7 @@ func TestStageUploadRoundTripPostgresChunks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	yaml, err := os.ReadFile("../../examples/homework-teacher/meadow.yaml")
+	yaml, err := os.ReadFile("../server/testdata/linkfixture-publisher/meadow.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestStageUploadRoundTripPostgresChunks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	uploadID, err := s.StageUpload(ctx, pr.App.ID, "student_save_answer", "audio_file_id", "a.webm", "application/octet-stream", bytes.NewReader(payload), policy, id)
+	uploadID, err := s.StageUpload(ctx, pr.App.ID, "save_answer", "file_id", "a.webm", "application/octet-stream", bytes.NewReader(payload), policy, id)
 	if err != nil {
 		t.Fatal(err)
 	}

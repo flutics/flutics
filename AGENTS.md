@@ -7,7 +7,7 @@ Instructions for coding agents (Cursor, Claude Code, Codex, etc.) working in thi
 - **Every change that affects behavior, setup, configuration, the manifest format, the CLI, the API, or the architecture must update `README.md` in the same commit.** If a README (`README.md` or `README.html`) exists in a subdirectory you touch, keep it current too. Stale docs are a bug.
 - **Keep the plans in `plans/` current.** When you finish, update `plans/roadmap.html` (move completed items to Done, add anything you found but did not do to Next or Deferred, record notable design decisions in the decision log) and any plan your change touches (`plans/production-readiness.html`, `plans/agent-access.html`, …), including its status in `plans/index.html`.
 - **New plans are HTML in `plans/`**, not Markdown: one self-contained file per plan using the shared `plans/plans.css` (no external CDNs, scripts or fonts), linked from `plans/index.html` with a status (Done / In progress / Next / Deferred). Copy the header/nav from an existing plan and add the new page to every plan's nav.
-- If you change the manifest format, actions, queries, sharing, or the CLI, also update `skills/meadow-apps/SKILL.md` (the guide other agents use to build Meadow apps) and the examples under `examples/` that it references.
+- If you change the manifest format, actions, queries, sharing, or the CLI, also update `skills/meadow-apps/SKILL.md` (the guide other agents use to build Meadow apps).
 - Add a screenshot to `docs/screenshots/` when you add or substantially change a page.
 
 ## Project map
@@ -18,7 +18,6 @@ cmd/meadow          CLI and MCP server
 internal/           manifest, core (publish, runtime, sharing), server (HTTP, SCIM, SSO),
                     rbac, auth, storage, events, db (migrations), seed, testdb
 web/                shell SPA (React + antd + Vite) and the app toolchain (import map + SDK)
-examples/           Sales CRM, Ops Tickets, Revenue Report, Roadmap, FX Rates (dataset)
 skills/meadow-apps/ SKILL.md for agents building apps on Meadow
 plans/              HTML plans: index, roadmap + decision log, production readiness, agent access, …
 ```
@@ -26,10 +25,10 @@ plans/              HTML plans: index, roadmap + decision log, production readin
 ## Git hooks
 
 Run **`make hooks`** once per clone (`git config core.hooksPath .githooks`). The
-pre-commit hook typechecks/lints only **staged** paths under `web/` and
-`examples/`, runs `gofmt` and `go vet` on changed Go packages, and runs
-`npm run build` in `web/` when anything under `web/` is staged. **Never use
-`git commit --no-verify`.**
+pre-commit hook typechecks/lints only **staged** paths under `web/`, runs
+`gofmt` and `go vet` on changed Go packages, and runs `npm run build` in
+`web/` when anything under `web/` is staged. **Never use `git commit
+--no-verify`.**
 
 ## Build and test
 

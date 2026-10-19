@@ -34,7 +34,31 @@ Anonymous requests hit `/api/v1/public/workspaces/…` (or the sandbox runtime w
 - Anonymous `file` uploads: declare `type: file` on action args with `mime_types` and `max_bytes`, use `POST /api/v1/rt/apps/{id}/uploads`, and play back via signed URLs (`POST …/files/{id}/url`).
 - `permissions: [microphone]` in the manifest adds `allow="microphone"` on the app iframe when the shell loads the app.
 
-## Examples
+## Minimal public signup (manifest sketch)
 
-- `examples/waitlist/` — public signup form with internal-only stats query.
-- `examples/homework/` + `examples/homework-teacher/` — full homework product; see [docs/examples/homework.md](examples/homework.md).
+```yaml
+access:
+  public: true
+tables:
+  signups:
+    allow_anonymous: true
+    columns:
+      email: { type: text, required: true, max_length: 200 }
+    rls:
+      select: "current_user_kind() = 'internal'"
+      insert: "current_user_kind() = 'anonymous'"
+actions:
+  - id: join
+    kind: insert_data
+    table: signups
+    allow_anonymous: true
+    rate_limit: 10/min
+    args:
+      email: { type: text, required: true, max_length: 200 }
+```
+
+Capability-link apps pair a signed-in **publisher** app (tables + exports) with a
+`access.public: true` **visitor** app that imports protected exports/actions and
+sets `access.link_check` to a query that returns a row only for valid tokens.
+Store `encode(meadow_rt.link_token_hash(), 'hex')` in your link table; never
+store plaintext tokens in the database.

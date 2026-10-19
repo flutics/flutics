@@ -1,0 +1,66 @@
+manifest: 1
+name: Board Fixture
+slug: fixture-board
+version: 2.0.0
+toolchain: "2026.10"
+
+state_machines:
+  issue:
+    table: issues
+    field: status
+    transitions:
+      backlog:     { to_todo: todo }
+      todo:        { to_in_progress: in_progress }
+      in_progress: { to_in_review: in_review }
+      in_review:   { to_done: done }
+      done:        { to_todo: todo }
+
+tables:
+  issues:
+    rename_from: cards
+    migrate:
+      - "update {schema}.issues set status = 'todo' where status = 'next'"
+      - "update {schema}.issues set status = 'in_review' where status = 'review'"
+    post_migrate:
+      - "update {schema}.issues set estimate = greatest(1, round(estimate_days))::int where estimate_days is not null"
+    columns:
+      title:         { type: text, required: true, max_length: 200 }
+      status:        { type: enum, values: [backlog, todo, in_progress, in_review, done, canceled, duplicate], default: backlog }
+      area:          { type: enum, values: [alpha, beta], required: true }
+      plan:          { type: enum, values: [track_a, track_b, track_c] }
+      estimate:      { type: int, min: 0, max: 100 }
+      estimate_days: { type: "numeric(5,2)", min: 0, max: 365 }
+    rls:
+      select: "true"
+      insert: "true"
+
+  issue_activity:
+    rename_from: activity
+    migrate:
+      - "alter table {schema}.issue_activity rename column card_id to issue_id"
+    post_migrate:
+      - "update {schema}.issue_activity set from_status = 'todo' where from_status = 'next'"
+      - "update {schema}.issue_activity set from_status = 'in_review' where from_status = 'review'"
+      - "update {schema}.issue_activity set to_status = 'todo' where to_status = 'next'"
+      - "update {schema}.issue_activity set to_status = 'in_review' where to_status = 'review'"
+    columns:
+      issue_id:    { type: ref, table: issues, on_delete: cascade, required: true }
+      from_status: { type: enum, values: [backlog, todo, in_progress, in_review, done, canceled, duplicate] }
+      to_status:   { type: enum, values: [backlog, todo, in_progress, in_review, done, canceled, duplicate] }
+    rls:
+      select: "true"
+      insert: "true"
+
+queries:
+  - id: list_issues
+    sql: select id, title, status from issues order by title
+    rate_limit: 60/min
+
+actions:
+  - id: create_issue
+    kind: insert_data
+    table: issues
+    args:
+      title: {}
+      area:  {}
+    rate_limit: 60/min

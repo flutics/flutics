@@ -202,7 +202,7 @@ func Validate(m *Manifest) *Result {
 		p := fmt.Sprintf("imports[%d]", i)
 		ref, ok := ParseImport(s)
 		if !ok {
-			r.err(p, "must be <app-slug>.<export_id>, e.g. sales-crm.deals_v1")
+			r.err(p, "must be <app-slug>.<export_id>, e.g. crm.deals_v1")
 			continue
 		}
 		if ref.App == m.Slug {

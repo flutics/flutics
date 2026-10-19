@@ -27,27 +27,27 @@ func TestPublicShellConfigAnonymous(t *testing.T) {
 func TestContentOriginPublicRedirect(t *testing.T) {
 	e := setup(t)
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest("GET", "/p/acme-sales/homework/t/demo-token", nil)
+	req := httptest.NewRequest("GET", "/p/acme-sales/"+linkfixtureSlug+"/t/demo-token", nil)
 	New(e.svc).ContentHandler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusFound {
 		t.Fatalf("redirect status: %d", rec.Code)
 	}
 	loc := rec.Header().Get("Location")
-	if !strings.Contains(loc, e.srv.URL) || !strings.Contains(loc, "/p/acme-sales/homework/t/demo-token") {
+	if !strings.Contains(loc, e.srv.URL) || !strings.Contains(loc, "/p/acme-sales/"+linkfixtureSlug+"/t/demo-token") {
 		t.Fatalf("location: %s", loc)
 	}
 }
 
 func TestPublicAppHostPageAndToken(t *testing.T) {
 	e := setup(t)
-	publishWaitlist(t, e, waitlistYAML)
-	app, _ := e.svc.FindApp(ctx, "waitlist")
-	_, err := e.svc.SetAppAudience(ctx, e.wsA.ID, app.ID, e.users["admin"].ID, mustManifest(t, waitlistYAML), core.SetAppAudienceInput{
+	publishPublicForm(t, e, fixturePublicFormYAML)
+	app, _ := e.svc.FindApp(ctx, "fixture-public-form")
+	_, err := e.svc.SetAppAudience(ctx, e.wsA.ID, app.ID, e.users["admin"].ID, mustManifest(t, fixturePublicFormYAML), core.SetAppAudienceInput{
 		Mode: core.AudiencePublic, PublicEnabled: true,
 	})
 	must(t, err)
 
-	resp, err := http.Get(e.content.URL + "/apps/waitlist/")
+	resp, err := http.Get(e.content.URL + "/apps/fixture-public-form/")
 	must(t, err)
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
@@ -69,7 +69,7 @@ func TestPublicAppHostPageAndToken(t *testing.T) {
 	}
 
 	var tok map[string]any
-	if st := e.anon().do("POST", "/api/v1/public/workspaces/ws-a/apps/waitlist/token", nil, &tok); st != 200 {
+	if st := e.anon().do("POST", "/api/v1/public/workspaces/ws-a/apps/fixture-public-form/token", nil, &tok); st != 200 {
 		t.Fatalf("public token: %d", st)
 	}
 	if tok["token"] == nil || tok["api_url"] == nil || !strings.Contains(tok["api_url"].(string), "/api/v1/rt/apps/") {

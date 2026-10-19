@@ -10,10 +10,10 @@ import (
 	"github.com/meadow-platform/meadow/internal/rbac"
 )
 
-const waitlistYAML = `
+const fixturePublicFormYAML = `
 manifest: 1
-name: Waitlist
-slug: waitlist
+name: Public Form Fixture
+slug: fixture-public-form
 access:
   external: true
   public: true
@@ -44,7 +44,7 @@ actions:
     allow_external: true
 `
 
-func publishWaitlist(t *testing.T, e *env, yaml string) {
+func publishPublicForm(t *testing.T, e *env, yaml string) {
 	perms, _ := rbac.Effective(ctx, e.svc.DB, e.users["admin"].ID, e.wsA.ID)
 	_, err := e.svc.Publish(ctx, core.PublishInput{WorkspaceID: e.wsA.ID, ManifestYAML: []byte(yaml), Bundle: []byte("export default function App(){return null}"),
 		ActorID: e.users["admin"].ID, Perms: perms, Trigger: "test"})
@@ -63,11 +63,11 @@ func mustManifest(t *testing.T, yaml string) *manifest.Manifest {
 
 func TestExternalAndPublicAccess(t *testing.T) {
 	e := setup(t)
-	publishWaitlist(t, e, waitlistYAML)
-	app, err := e.svc.FindApp(ctx, "waitlist")
+	publishPublicForm(t, e, fixturePublicFormYAML)
+	app, err := e.svc.FindApp(ctx, "fixture-public-form")
 	must(t, err)
 
-	_, err = e.svc.SetAppAudience(ctx, e.wsA.ID, app.ID, e.users["admin"].ID, mustManifest(t, waitlistYAML), core.SetAppAudienceInput{
+	_, err = e.svc.SetAppAudience(ctx, e.wsA.ID, app.ID, e.users["admin"].ID, mustManifest(t, fixturePublicFormYAML), core.SetAppAudienceInput{
 		Mode: core.AudienceExternal,
 	})
 	must(t, err)
@@ -90,22 +90,22 @@ func TestExternalAndPublicAccess(t *testing.T) {
 	if st := ext.do("GET", base+"/users", nil, nil); st != 403 {
 		t.Fatalf("external users page: want 403, got %d", st)
 	}
-	if st := ext.do("POST", base+"/apps/sales-crm/queries/list_companies", map[string]any{}, nil); st != 403 {
+	if st := ext.do("POST", base+"/apps/fixture-crm/queries/list_companies", map[string]any{}, nil); st != 403 {
 		t.Fatalf("external unshared app: want 403, got %d", st)
 	}
-	if st := ext.do("POST", base+"/apps/waitlist/queries/ping", map[string]any{}, nil); st != 403 {
+	if st := ext.do("POST", base+"/apps/fixture-public-form/queries/ping", map[string]any{}, nil); st != 403 {
 		t.Fatalf("external query without allow_external: want 403, got %d", st)
 	}
 
-	yamlOpen := strings.Replace(waitlistYAML, "sql: select 1 as ok", "sql: select 1 as ok\n    allow_external: true", 1)
-	publishWaitlist(t, e, yamlOpen)
-	if st := ext.do("POST", base+"/apps/waitlist/queries/ping", map[string]any{}, nil); st != 200 {
+	yamlOpen := strings.Replace(fixturePublicFormYAML, "sql: select 1 as ok", "sql: select 1 as ok\n    allow_external: true", 1)
+	publishPublicForm(t, e, yamlOpen)
+	if st := ext.do("POST", base+"/apps/fixture-public-form/queries/ping", map[string]any{}, nil); st != 200 {
 		t.Fatalf("external shared app query: want 200, got %d", st)
 	}
 
 	_, err = e.svc.SetAppAudience(ctx, e.wsA.ID, app.ID, e.users["admin"].ID, mustManifest(t, yamlOpen), core.SetAppAudienceInput{Mode: core.AudiencePublic, PublicEnabled: false})
 	must(t, err)
-	pub := "/api/v1/public/workspaces/ws-a/apps/waitlist"
+	pub := "/api/v1/public/workspaces/ws-a/apps/fixture-public-form"
 	if st := e.anon().do("POST", pub+"/queries/ping", map[string]any{}, nil); st != 403 {
 		t.Fatalf("anonymous without admin flag: want 403, got %d", st)
 	}
@@ -125,8 +125,8 @@ func TestExternalAndPublicAccess(t *testing.T) {
 
 func TestInviteSingleUse(t *testing.T) {
 	e := setup(t)
-	publishWaitlist(t, e, waitlistYAML)
-	app, _ := e.svc.FindApp(ctx, "waitlist")
+	publishPublicForm(t, e, fixturePublicFormYAML)
+	app, _ := e.svc.FindApp(ctx, "fixture-public-form")
 	_, raw, err := e.svc.CreateExternalUser(ctx, e.org, e.wsA.ID, "once@t.test", "Once", "", e.users["admin"].ID, []string{app.ID})
 	must(t, err)
 	if st := e.anon().do("POST", "/api/v1/auth/accept-invite", map[string]string{"token": raw, "password": "pw-123-abc"}, nil); st != 200 {
@@ -139,9 +139,9 @@ func TestInviteSingleUse(t *testing.T) {
 
 func TestExternalOnPublicWithoutEnable(t *testing.T) {
 	e := setup(t)
-	yamlOpen := strings.Replace(waitlistYAML, "sql: select 1 as ok", "sql: select 1 as ok\n    allow_external: true", 1)
-	publishWaitlist(t, e, yamlOpen)
-	app, _ := e.svc.FindApp(ctx, "waitlist")
+	yamlOpen := strings.Replace(fixturePublicFormYAML, "sql: select 1 as ok", "sql: select 1 as ok\n    allow_external: true", 1)
+	publishPublicForm(t, e, yamlOpen)
+	app, _ := e.svc.FindApp(ctx, "fixture-public-form")
 	_, _, err := e.svc.CreateExternalUser(ctx, e.org, e.wsA.ID, "pubext@t.test", "X", "password-123", e.users["admin"].ID, nil)
 	must(t, err)
 	_, err = e.svc.SetAppAudience(ctx, e.wsA.ID, app.ID, e.users["admin"].ID, mustManifest(t, yamlOpen), core.SetAppAudienceInput{
@@ -154,16 +154,16 @@ func TestExternalOnPublicWithoutEnable(t *testing.T) {
 	}
 	ext.do("POST", "/api/v1/auth/login", map[string]string{"email": "pubext@t.test", "password": "password-123"}, &loginOut)
 	ext.csrf = loginOut.CSRF
-	if st := ext.do("POST", "/api/v1/workspaces/ws-a/apps/waitlist/queries/ping", map[string]any{}, nil); st != 403 {
+	if st := ext.do("POST", "/api/v1/workspaces/ws-a/apps/fixture-public-form/queries/ping", map[string]any{}, nil); st != 403 {
 		t.Fatalf("external on public without enable: want 403, got %d", st)
 	}
 }
 
 func TestAnonymousRTRateLimit(t *testing.T) {
 	e := setup(t)
-	yamlOpen := strings.Replace(waitlistYAML, "  - id: ping\n    sql: select 1 as ok\n    allow_anonymous: true", "  - id: ping\n    sql: select 1 as ok\n    allow_external: true\n    allow_anonymous: true", 1)
-	publishWaitlist(t, e, yamlOpen)
-	app, _ := e.svc.FindApp(ctx, "waitlist")
+	yamlOpen := strings.Replace(fixturePublicFormYAML, "  - id: ping\n    sql: select 1 as ok\n    allow_anonymous: true", "  - id: ping\n    sql: select 1 as ok\n    allow_external: true\n    allow_anonymous: true", 1)
+	publishPublicForm(t, e, yamlOpen)
+	app, _ := e.svc.FindApp(ctx, "fixture-public-form")
 	_, err := e.svc.SetAppAudience(ctx, e.wsA.ID, app.ID, e.users["admin"].ID, mustManifest(t, yamlOpen), core.SetAppAudienceInput{
 		Mode: core.AudiencePublic, PublicEnabled: true,
 	})
@@ -188,8 +188,8 @@ func TestAnonymousRTRateLimit(t *testing.T) {
 
 func TestExternalBlockedFromMCP(t *testing.T) {
 	e := setup(t)
-	publishWaitlist(t, e, waitlistYAML)
-	app, _ := e.svc.FindApp(ctx, "waitlist")
+	publishPublicForm(t, e, fixturePublicFormYAML)
+	app, _ := e.svc.FindApp(ctx, "fixture-public-form")
 	_, _, err := e.svc.CreateExternalUser(ctx, e.org, e.wsA.ID, "nomcp@t.test", "N", "password-123", e.users["admin"].ID, []string{app.ID})
 	must(t, err)
 	ext := e.anon()
@@ -206,13 +206,13 @@ func TestExternalBlockedFromMCP(t *testing.T) {
 
 func TestAnonymousInsertWithoutSelectRLS(t *testing.T) {
 	e := setup(t)
-	publishWaitlist(t, e, waitlistYAML)
-	app, _ := e.svc.FindApp(ctx, "waitlist")
-	_, err := e.svc.SetAppAudience(ctx, e.wsA.ID, app.ID, e.users["admin"].ID, mustManifest(t, waitlistYAML), core.SetAppAudienceInput{
+	publishPublicForm(t, e, fixturePublicFormYAML)
+	app, _ := e.svc.FindApp(ctx, "fixture-public-form")
+	_, err := e.svc.SetAppAudience(ctx, e.wsA.ID, app.ID, e.users["admin"].ID, mustManifest(t, fixturePublicFormYAML), core.SetAppAudienceInput{
 		Mode: core.AudiencePublic, PublicEnabled: true,
 	})
 	must(t, err)
-	pub := "/api/v1/public/workspaces/ws-a/apps/waitlist"
+	pub := "/api/v1/public/workspaces/ws-a/apps/fixture-public-form"
 	var out map[string]any
 	if st := e.anon().do("POST", pub+"/actions/join", map[string]any{"args": map[string]any{"email": "anon@example.com"}}, &out); st != 200 {
 		t.Fatalf("anonymous join: want 200, got %d", st)
@@ -229,8 +229,8 @@ func TestAnonymousInsertWithoutSelectRLS(t *testing.T) {
 
 func TestSetAppAudienceJSONSnakeCase(t *testing.T) {
 	e := setup(t)
-	publishWaitlist(t, e, waitlistYAML)
-	app, _ := e.svc.FindApp(ctx, "waitlist")
+	publishPublicForm(t, e, fixturePublicFormYAML)
+	app, _ := e.svc.FindApp(ctx, "fixture-public-form")
 	admin := e.login("admin")
 	body := `{"mode":"public","public_enabled":true,"members":[]}`
 	st := admin.req("PUT", "/api/v1/workspaces/ws-a/apps/"+app.ID+"/audience", strings.NewReader(body), "application/json").StatusCode
@@ -246,15 +246,15 @@ func TestSetAppAudienceJSONSnakeCase(t *testing.T) {
 
 func TestAnonymousWriteRequiresTableFlag(t *testing.T) {
 	e := setup(t)
-	yamlNoTable := strings.Replace(waitlistYAML, "  signups:\n    allow_anonymous: true\n    columns:", "  signups:\n    columns:", 1)
+	yamlNoTable := strings.Replace(fixturePublicFormYAML, "  signups:\n    allow_anonymous: true\n    columns:", "  signups:\n    columns:", 1)
 	yamlOpen := yamlNoTable
-	publishWaitlist(t, e, yamlOpen)
-	app, _ := e.svc.FindApp(ctx, "waitlist")
+	publishPublicForm(t, e, yamlOpen)
+	app, _ := e.svc.FindApp(ctx, "fixture-public-form")
 	_, err := e.svc.SetAppAudience(ctx, e.wsA.ID, app.ID, e.users["admin"].ID, mustManifest(t, yamlOpen), core.SetAppAudienceInput{
 		Mode: core.AudiencePublic, PublicEnabled: true,
 	})
 	must(t, err)
-	pub := "/api/v1/public/workspaces/ws-a/apps/waitlist"
+	pub := "/api/v1/public/workspaces/ws-a/apps/fixture-public-form"
 	if st := e.anon().do("POST", pub+"/actions/join", map[string]any{"args": map[string]any{"email": "z@z.test"}}, nil); st != 403 {
 		t.Fatalf("anonymous write without table allow_anonymous: want 403, got %d", st)
 	}

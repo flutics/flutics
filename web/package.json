@@ -10,9 +10,8 @@
     "build:toolchain": "node scripts/build-toolchain.mjs",
     "test:navclick": "node --test --experimental-strip-types src/navclick.test.ts",
     "typecheck": "tsc --noEmit",
-    "typecheck:examples": "tsc -p ../examples/tsconfig.json --noEmit",
-    "lint": "cd .. && npx eslint --config web/eslint.config.js web/src examples",
-    "check:frontend": "npm run typecheck && npm run typecheck:examples && npm run lint"
+    "lint": "cd .. && npx eslint --config web/eslint.config.js web/src",
+    "check:frontend": "npm run typecheck && npm run lint"
   },
   "dependencies": {
     "@ant-design/icons": "^5.6.1",
