@@ -28,6 +28,20 @@ func TestValidateProduction_ok(t *testing.T) {
 	}
 }
 
+func TestValidateProduction_dbAllowInsecure(t *testing.T) {
+	cfg := prodCfg()
+	cfg.DBAllowInsecure = true
+	cfg.DatabaseURL = "postgres://u:p@db:5432/meadow?sslmode=disable"
+	if err := ValidateProduction(cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg.DBAllowInsecure = true
+	cfg.DatabaseURL = "postgres://u:p@db.example.com:5432/meadow?sslmode=require"
+	if err := ValidateProduction(cfg); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestValidateProduction_dbTLS(t *testing.T) {
 	cfg := prodCfg()
 	cfg.DatabaseURL = "postgres://u:p@db.example.com:5432/meadow?sslmode=verify-ca"
