@@ -765,7 +765,7 @@ Step by step (ALB host rules, task definition, RDS roles, S3 policy, autoscaling
 | `MEADOW_DB_MAX_CONNS`, `MEADOW_DB_MIN_CONNS` | `20`, `0` (per instance; `pool_max_conns` in the URL also works) |
 | `MEADOW_DB_IAM_AUTH`, `MEADOW_DB_REGION` | `false`; region defaults to `AWS_REGION` (RDS IAM tokens, TLS required) |
 | `MEADOW_DB_ALLOW_INSECURE` | `false`; with `MEADOW_ENV=production`, allows `sslmode=disable` on a private network (logs a warning) |
-| `MEADOW_BOOTSTRAP_ADMIN_EMAIL`, `MEADOW_BOOTSTRAP_ADMIN_PASSWORD` | unset; first start on an empty DB creates org, workspace and Owner (no demo data). Optional `MEADOW_BOOTSTRAP_ORG`, `MEADOW_BOOTSTRAP_WORKSPACE`. Also `meadow-server -bootstrap-admin`. |
+| `MEADOW_BOOTSTRAP_ADMIN_EMAIL`, `MEADOW_BOOTSTRAP_ADMIN_PASSWORD` | unset; first start on an empty DB creates org, workspace and Owner (no demo data). Credentials are validated before any writes; bootstrap runs in one transaction and reuses an existing org/workspace slug left by a failed attempt. Optional `MEADOW_BOOTSTRAP_ORG`, `MEADOW_BOOTSTRAP_WORKSPACE`. Also `meadow-server -bootstrap-admin`. |
 | `REDIS_URL` or `MEADOW_REDIS_URL` | unset; `redis://` or `rediss://` (TLS) for shared rate limits and quota counters |
 | `MEADOW_RATE_LIMIT_BACKEND` | `auto` (Redis when `REDIS_URL` is set; Postgres when `MEADOW_ENV=production`; else in-memory); `postgres`, `redis`, or `memory` |
 | `MEADOW_AUDIT_RETENTION_DAYS` | `365` (daily prune of `meadow.audit_events`) |
