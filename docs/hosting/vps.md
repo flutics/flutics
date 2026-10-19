@@ -134,118 +134,61 @@ Docker bridge gateway (`172.17–31.x`), so `MEADOW_TRUSTED_PROXIES=private`
 applies. nginx appends to `X-Forwarded-For`, and Meadow takes the rightmost
 untrusted address, so a client-supplied prefix is ignored.
 
-## C. CyberPanel / OpenLiteSpeed
+## C. CyberPanel / OpenLiteSpeed (GHCR image)
 
-CyberPanel runs OpenLiteSpeed (OLS) on 80/443 (plus its panel on 8090 and the
-OLS WebAdmin on 7080), so OLS is the reverse proxy and Caddy stays off
-(`COMPOSE_PROFILES=` empty). The vhost snippets below were run on
-OpenLiteSpeed 1.9.3 in Docker; the CyberPanel steps were **not** verified on a
-CyberPanel server.
+Prerequisites: two domains with DNS pointing at the VPS, Docker Engine with the
+Compose plugin, and a GitHub PAT with `read:packages` for the private image
+`ghcr.io/allanbru/meadow`.
 
-**1. Docker next to CyberPanel.** Install Docker Engine from Docker's
-repository and run the Compose stack as above with `COMPOSE_PROFILES=`.
-Check that the loopback ports are free first (`ss -ltnp | grep -E ':808[01]\b'`)
-or pick others with `MEADOW_APP_PORT` / `MEADOW_CONTENT_PORT` and use them in
-the `address` lines below.
-
-**2. Two websites.** Create one website per hostname in CyberPanel:
-`meadow.example.com` and `apps.meadow-content.example.net`. Their document
-roots stay empty except for certificate challenges. No PHP is needed.
-
-**3. Certificates.** Issue Let's Encrypt certificates for both websites with
-CyberPanel's SSL function. CyberPanel validates through files under the
-site's `/.well-known/acme-challenge/` (HTTP-01; assumed, not verified), so the
-proxy config below keeps that path on disk; renewals keep working.
-
-**4. Reverse proxy.** In OLS terms each site gets an *external app* of type
-*Web Server* (`extprocessor … type proxy`) pointing at the local port, and a
-*proxy context* `/` that hands every request to it. Add this to each site's
-vhost configuration (CyberPanel lets you edit it per website; the file is
-`/usr/local/lsws/conf/vhosts/<domain>/vhost.conf`), keeping the lines
-CyberPanel generated (`docRoot`, logs, `vhssl` …). If the file already has a
-`rewrite { … }` block, merge the rules into it instead of adding a second one;
-if it already has a `/.well-known/acme-challenge` context, keep that one and
-drop ours.
-
-App site ([`files/openlitespeed-app.vhost.conf`](files/openlitespeed-app.vhost.conf)):
-
-```
-extprocessor meadow_app {
-  type                    proxy
-  address                 127.0.0.1:8080
-  maxConns                100
-  pcKeepAliveTimeout      60
-  initTimeout             60
-  retryTimeout            0
-  respBuffer              0
-}
-
-rewrite {
-  enable                  1
-  rules                   <<<END_rules
-RewriteCond %{HTTPS} !=on
-RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
-RewriteRule ^(.*)$ https://%{HTTP_HOST}$1 [R=301,L]
-  END_rules
-}
-
-context /.well-known/acme-challenge/ {
-  location                $DOC_ROOT/.well-known/acme-challenge/
-  allowBrowse             1
-}
-
-context / {
-  type                    proxy
-  handler                 meadow_app
-  addDefaultCharset       off
-}
+```bash
+sudo mkdir -p /opt/meadow && sudo chown "$USER" /opt/meadow && cd /opt/meadow
+curl -fsSLO https://raw.githubusercontent.com/allanbru/meadow/main/docs/hosting/files/compose.image.yml
+curl -fsSLO https://raw.githubusercontent.com/allanbru/meadow/main/docs/hosting/files/env.example
+cp env.example .env
+sed -i "s/^MEADOW_SECRET=.*/MEADOW_SECRET=$(openssl rand -hex 32)/; s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" .env
+chmod 600 .env
+$EDITOR .env   # MEADOW_PUBLIC_URL, MEADOW_CONTENT_URL, bootstrap admin email/password
+docker login ghcr.io   # GitHub username + PAT (read:packages)
+docker compose -f compose.image.yml up -d
 ```
 
-Content site ([`files/openlitespeed-content.vhost.conf`](files/openlitespeed-content.vhost.conf)):
-the same with `meadow_content` and `address 127.0.0.1:8081`.
+Leave `COMPOSE_PROFILES` empty so CyberPanel's OpenLiteSpeed keeps 80/443.
+Confirm Meadow is on loopback: `curl -fsS http://127.0.0.1:8080/readyz`.
 
-Restart OLS after editing: `sudo /usr/local/lsws/bin/lswsctrl restart`.
+1. **Websites.** In CyberPanel, create one site per hostname (`MEADOW_APP_HOST`
+   and `MEADOW_CONTENT_HOST`). Empty document roots are fine.
+2. **SSL.** Issue Let's Encrypt for both sites in CyberPanel (HTTP-01 under
+   `/.well-known/acme-challenge/`).
+3. **Reverse proxy.** Edit each site's vhost (`/usr/local/lsws/conf/vhosts/<domain>/vhost.conf`).
+   Merge into CyberPanel's file; do not duplicate `rewrite` or acme contexts.
 
-**Alternative: rewrite rules instead of a proxy context.** Keep the
-`extprocessor` block in the vhost config, enable rewrites (`rewrite { enable 1
-autoLoadHtaccess 1 }`), and put these rules in the site's rewrite rules / the
-document root's `.htaccess` (verified in OLS with an `.htaccess`;
-[`files/openlitespeed.htaccess`](files/openlitespeed.htaccess)):
+   App host: paste [`files/openlitespeed-app.vhost.conf`](files/openlitespeed-app.vhost.conf)
+   (`address 127.0.0.1:8080` or your `MEADOW_APP_PORT`).
 
-```apache
-RewriteEngine On
-RewriteCond %{HTTPS} !=on
-RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
-RewriteRule ^(.*)$ https://%{HTTP_HOST}/$1 [R=301,L]
-RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
-RewriteRule ^(.*)$ HTTP://meadow_app/$1 [P,L]
-```
+   Content host: paste [`files/openlitespeed-content.vhost.conf`](files/openlitespeed-content.vhost.conf)
+   (`address 127.0.0.1:8081`).
 
-Use `meadow_content` on the content site.
+   Then `sudo /usr/local/lsws/bin/lswsctrl restart`.
 
-**5. WebSocket / SSE.** Not needed: Meadow uses neither.
+4. **Verify.** `curl -fsS https://<app>/readyz` and `curl -fsS https://<content>/healthz`.
+   Sign in as `MEADOW_BOOTSTRAP_ADMIN_EMAIL`, then remove
+   `MEADOW_BOOTSTRAP_ADMIN_PASSWORD` from `.env` and `docker compose -f compose.image.yml up -d`.
 
-**6. Trusted proxies.** OLS appends the client address to `X-Forwarded-For`
-(verified) and connects to the published port, so inside the container the peer
-is the Docker bridge gateway: `MEADOW_TRUSTED_PROXIES=private` is correct. If
-Cloudflare's proxy sits in front of OLS, also add Cloudflare's ranges
-([cloudflare.com/ips](https://www.cloudflare.com/ips/), as in
-[render.md](render.md#trusted-proxies)), otherwise every client appears as a
-Cloudflare edge address.
+**Upgrade:** set `MEADOW_VERSION` in `.env`, `docker compose -f compose.image.yml pull && docker compose -f compose.image.yml up -d`.
 
-**7. Check.** `curl -fsS https://meadow.example.com/readyz` and
-`curl -fsS https://apps.meadow-content.example.net/healthz`, then sign in and
-open an app (the iframe loads from the content host). Re-check the vhost
-config after changing the site in CyberPanel (for example re-issuing SSL);
-whether CyberPanel rewrites these files was not verified.
+**Backups:** `pg_dump` (and roles) plus a copy of `MEADOW_SECRET` from `.env`
+([operations.md](operations.md#backups)).
 
 ## Upgrades and backups
 
-See [operations.md](operations.md). In short:
+See [operations.md](operations.md). With a local build (`compose.yml`):
 
 ```bash
 cd /opt/meadow && git -C src pull && docker compose up -d --build
 ```
+
+With the GHCR image (`compose.image.yml`): bump `MEADOW_VERSION`, `pull`, `up -d`
+(as in [section C](#c-cyberpanel--openlitespeed-ghcr-image)).
 
 The restart is brief (one instance). Back up with `pg_dumpall --roles-only` +
 `pg_dump`, plus the `appdata` volume when `MEADOW_STORAGE=local`.

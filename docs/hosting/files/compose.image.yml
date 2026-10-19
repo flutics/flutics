@@ -1,0 +1,116 @@
+# Meadow on one host using the GHCR image (no local build).
+# Copy with env.example → .env on the VPS:
+#
+#   docker login ghcr.io
+#   docker compose -f compose.image.yml up -d
+#
+# COMPOSE_PROFILES=caddy runs Caddy on :80/:443. Use an empty profile when
+# OpenLiteSpeed/CyberPanel or nginx on the host proxies to 127.0.0.1:8080/8081.
+# COMPOSE_PROFILES=valkey adds Valkey; set REDIS_URL=redis://valkey:6379/0 in .env.
+name: meadow
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: meadow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: meadow
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U meadow -d meadow"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    profiles: ["valkey"]
+    restart: unless-stopped
+    command: ["valkey-server", "--save", ""]
+
+  meadow:
+    image: ghcr.io/allanbru/meadow:${MEADOW_VERSION:-latest}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      MEADOW_ENV: ${MEADOW_ENV:-}
+      DATABASE_URL: postgres://meadow:${POSTGRES_PASSWORD}@db:5432/meadow?sslmode=disable
+      MEADOW_DB_ALLOW_INSECURE: ${MEADOW_DB_ALLOW_INSECURE:-}
+      MEADOW_PUBLIC_URL: ${MEADOW_PUBLIC_URL:?set MEADOW_PUBLIC_URL in .env}
+      MEADOW_CONTENT_URL: ${MEADOW_CONTENT_URL:?set MEADOW_CONTENT_URL in .env}
+      MEADOW_SECRET: ${MEADOW_SECRET:?set MEADOW_SECRET in .env (openssl rand -hex 32)}
+      MEADOW_STORAGE: ${MEADOW_STORAGE:-local}
+      MEADOW_TRUSTED_PROXIES: ${MEADOW_TRUSTED_PROXIES:-private}
+      MEADOW_SEED: ${MEADOW_SEED:-false}
+      MEADOW_SEED_PASSWORD: ${MEADOW_SEED_PASSWORD:-}
+      MEADOW_BOOTSTRAP_ADMIN_EMAIL: ${MEADOW_BOOTSTRAP_ADMIN_EMAIL:-}
+      MEADOW_BOOTSTRAP_ADMIN_PASSWORD: ${MEADOW_BOOTSTRAP_ADMIN_PASSWORD:-}
+      MEADOW_BOOTSTRAP_ORG: ${MEADOW_BOOTSTRAP_ORG:-}
+      MEADOW_BOOTSTRAP_WORKSPACE: ${MEADOW_BOOTSTRAP_WORKSPACE:-}
+      MEADOW_TELEMETRY: ${MEADOW_TELEMETRY:-off}
+      MEADOW_TELEMETRY_URL: ${MEADOW_TELEMETRY_URL:-}
+      MEADOW_RATE_LIMIT_BACKEND: ${MEADOW_RATE_LIMIT_BACKEND:-auto}
+      MEADOW_EVENTS: ${MEADOW_EVENTS:-outbox}
+      MCP_SERVER_ENABLED: ${MCP_SERVER_ENABLED:-true}
+      MEADOW_OIDC_ISSUER: ${MEADOW_OIDC_ISSUER:-}
+      MEADOW_OIDC_CLIENT_ID: ${MEADOW_OIDC_CLIENT_ID:-}
+      MEADOW_OIDC_CLIENT_SECRET: ${MEADOW_OIDC_CLIENT_SECRET:-}
+      MEADOW_WEBHOOK_ALLOWLIST: ${MEADOW_WEBHOOK_ALLOWLIST:-}
+      MEADOW_WEBHOOK_SIGNING_SECRET: ${MEADOW_WEBHOOK_SIGNING_SECRET:-}
+      MEADOW_GIT_WEBHOOK_SECRET: ${MEADOW_GIT_WEBHOOK_SECRET:-}
+      REDIS_URL: ${REDIS_URL:-}
+      MEADOW_DB_MAX_CONNS: ${MEADOW_DB_MAX_CONNS:-}
+      MEADOW_DB_MIN_CONNS: ${MEADOW_DB_MIN_CONNS:-}
+      MEADOW_S3_BUCKET: ${MEADOW_S3_BUCKET:-}
+      MEADOW_S3_REGION: ${MEADOW_S3_REGION:-}
+      MEADOW_S3_PREFIX: ${MEADOW_S3_PREFIX:-}
+      MEADOW_S3_ENDPOINT: ${MEADOW_S3_ENDPOINT:-}
+      MEADOW_S3_PATH_STYLE: ${MEADOW_S3_PATH_STYLE:-}
+      MEADOW_S3_ACCESS_KEY_ID: ${MEADOW_S3_ACCESS_KEY_ID:-}
+      MEADOW_S3_SECRET_ACCESS_KEY: ${MEADOW_S3_SECRET_ACCESS_KEY:-}
+      MEADOW_CORS_ORIGINS: ${MEADOW_CORS_ORIGINS:-}
+      MEADOW_LOG_LEVEL: ${MEADOW_LOG_LEVEL:-}
+      MEADOW_DRAIN_DELAY: ${MEADOW_DRAIN_DELAY:-}
+      MEADOW_SHUTDOWN_TIMEOUT: ${MEADOW_SHUTDOWN_TIMEOUT:-}
+    ports:
+      - "127.0.0.1:${MEADOW_APP_PORT:-8080}:8080"
+      - "127.0.0.1:${MEADOW_CONTENT_PORT:-8081}:8081"
+    volumes:
+      - appdata:/app/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/readyz || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+    stop_grace_period: 30s
+
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["caddy"]
+    restart: unless-stopped
+    depends_on:
+      meadow:
+        condition: service_healthy
+    environment:
+      MEADOW_APP_HOST: ${MEADOW_APP_HOST:?set MEADOW_APP_HOST in .env}
+      MEADOW_CONTENT_HOST: ${MEADOW_CONTENT_HOST:?set MEADOW_CONTENT_HOST in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  appdata:
+  caddy_data:
+  caddy_config:
