@@ -136,8 +136,14 @@ untrusted address, so a client-supplied prefix is ignored.
 
 ## C. CyberPanel / OpenLiteSpeed
 
+**No Compose / no terminal:** use the all-in-one image
+([all-in-one.md](all-in-one.md)) — pull `<dockerhub-user>/meadow:<version>`, map
+ports `8080`/`8081`, mount a host path on `/data`, set the four required env
+vars, then configure the two CyberPanel websites below.
+
 Prerequisites: two domains with DNS pointing at the VPS, and Docker Engine with
-the Compose plugin.
+the Compose plugin (for the Compose path) or Docker Manager (for the
+all-in-one image).
 
 ```bash
 sudo mkdir -p /opt/meadow && sudo chown "$USER" /opt/meadow && cd /opt/meadow

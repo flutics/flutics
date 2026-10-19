@@ -1,6 +1,11 @@
 .git
 bin
 data
+.env
+.env.*
+**/.env
+**/.env.*
+site
 web/node_modules
 web/dist
 web/dist-toolchain
