@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/flutics/meadow/internal/bootstrap"
 	"github.com/flutics/meadow/internal/cluster"
 	"github.com/flutics/meadow/internal/config"
 	"github.com/flutics/meadow/internal/core"
@@ -36,6 +37,7 @@ import (
 
 func main() {
 	migrateOnly := flag.Bool("migrate", false, "apply migrations (and seed if enabled) then exit")
+	bootstrapAdmin := flag.Bool("bootstrap-admin", false, "create the first org, workspace and Owner when no users exist (uses MEADOW_BOOTSTRAP_ADMIN_* env)")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
 	if *showVersion {
@@ -46,18 +48,22 @@ func main() {
 	level := slog.LevelInfo
 	level.UnmarshalText([]byte(cfg.LogLevel))
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
-	if err := run(cfg, *migrateOnly, log); err != nil {
+	if err := run(cfg, *migrateOnly, *bootstrapAdmin, log); err != nil {
 		log.Error("fatal", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(cfg config.Config, migrateOnly bool, log *slog.Logger) error {
+func run(cfg config.Config, migrateOnly, bootstrapFlag bool, log *slog.Logger) error {
 	if config.IsProduction(cfg.Env) {
 		if err := config.ValidateProduction(cfg); err != nil {
 			return err
 		}
-	} else if cfg.Secret == config.DevSecret || len(cfg.Secret) < 32 {
+	}
+	if cfg.DBAllowInsecure {
+		log.Warn("MEADOW_DB_ALLOW_INSECURE is enabled: database connections may use sslmode=disable; use only on a private network")
+	}
+	if !config.IsProduction(cfg.Env) && (cfg.Secret == config.DevSecret || len(cfg.Secret) < 32) {
 		if !strings.HasPrefix(cfg.PublicURL, "http://localhost") && !strings.HasPrefix(cfg.PublicURL, "http://127.0.0.1") {
 			return errors.New("MEADOW_SECRET must be set to a random value of at least 32 characters outside local development")
 		}
@@ -119,6 +125,11 @@ func run(cfg config.Config, migrateOnly bool, log *slog.Logger) error {
 		}
 		if cfg.Seed {
 			seedErr = seed.Run(ctx, svc, cfg.ExamplesDir, cfg.SeedPassword)
+		}
+		if bootstrapFlag || cfg.BootstrapEmail != "" || cfg.BootstrapPassword != "" {
+			if err := bootstrap.Run(ctx, svc, bootstrapOpts(cfg)); err != nil {
+				return err
+			}
 		}
 		return nil
 	}); err != nil {
@@ -230,14 +241,21 @@ func run(cfg config.Config, migrateOnly bool, log *slog.Logger) error {
 
 // openLimiter picks the shared rate-limit backend: Redis when REDIS_URL is
 // set, else Postgres. "memory" is for a single development instance.
-func openLimiter(cfg config.Config, p *pgxpool.Pool) (ratelimit.Backend, func(), error) {
-	kind := cfg.RateLimitBackend
-	if kind == "" || kind == "auto" {
-		kind = "memory"
-		if cfg.RedisURL != "" {
-			kind = "redis"
-		}
+func bootstrapOpts(cfg config.Config) bootstrap.Options {
+	org := strings.TrimSpace(cfg.BootstrapOrg)
+	ws := strings.TrimSpace(cfg.BootstrapWorkspace)
+	return bootstrap.Options{
+		Email:     cfg.BootstrapEmail,
+		Password:  cfg.BootstrapPassword,
+		OrgName:   org,
+		OrgSlug:   core.Slugify(org),
+		Workspace: ws,
+		WsSlug:    core.Slugify(ws),
 	}
+}
+
+func openLimiter(cfg config.Config, p *pgxpool.Pool) (ratelimit.Backend, func(), error) {
+	kind := config.ResolveRateLimitBackend(cfg)
 	switch kind {
 	case "memory":
 		return ratelimit.NewMemory(), func() {}, nil
