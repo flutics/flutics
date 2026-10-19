@@ -93,15 +93,23 @@ func TestRemoteMCPOverHTTP(t *testing.T) {
 			t.Fatalf("token %q: %d", tok, resp.StatusCode)
 		}
 	}
-	// A foreign Origin is rejected even with a valid token.
+	// A foreign Origin without a bearer token is rejected; bearer-only cross-origin is allowed for remote MCP clients.
 	r, _ := http.NewRequest("POST", instances[0].URL+"/mcp", strings.NewReader(`{}`))
-	r.Header.Set("Authorization", "Bearer "+devTok)
 	r.Header.Set("Origin", "https://evil.example")
 	resp, err := http.DefaultClient.Do(r)
 	must(t, err)
 	resp.Body.Close()
 	if resp.StatusCode != 403 {
-		t.Fatalf("foreign origin: %d", resp.StatusCode)
+		t.Fatalf("foreign origin without token: %d", resp.StatusCode)
+	}
+	r2, _ := http.NewRequest("POST", instances[0].URL+"/mcp", strings.NewReader(`{}`))
+	r2.Header.Set("Authorization", "Bearer "+devTok)
+	r2.Header.Set("Origin", "https://evil.example")
+	resp, err = http.DefaultClient.Do(r2)
+	must(t, err)
+	resp.Body.Close()
+	if resp.StatusCode == 403 {
+		t.Fatalf("foreign origin with bearer should not be forbidden")
 	}
 
 	// Initialize on instance A, then use instance B for the same conversation:
