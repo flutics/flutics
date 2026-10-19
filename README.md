@@ -116,8 +116,10 @@ first admin (there is no setup page yet); see
 
 [`docs/hosting/`](docs/hosting/README.md) covers requirements, the two origins
 (each needs its own hostname and TLS), configuration, a production checklist,
-and step-by-step setups: one VPS with Docker Compose behind Caddy, nginx or
-CyberPanel/OpenLiteSpeed ([vps.md](docs/hosting/vps.md)), AWS ECS Fargate with
+and step-by-step setups: a single all-in-one Docker image for CyberPanel Docker
+Manager ([all-in-one.md](docs/hosting/all-in-one.md)), one VPS with Docker
+Compose behind Caddy, nginx or CyberPanel/OpenLiteSpeed
+([vps.md](docs/hosting/vps.md)), AWS ECS Fargate with
 an ALB and RDS ([aws.md](docs/hosting/aws.md)), Render
 ([render.md](docs/hosting/render.md)), Fly.io, Railway and Kubernetes
 ([other-platforms.md](docs/hosting/other-platforms.md)), and upgrades, backups
