@@ -332,7 +332,12 @@ function AppTabList({ tabApps, active, onPick, className }: { tabApps: any[]; ac
           className={'tab' + (active === a.slug ? ' on' : '')}
           role="tab"
           onPlainClick={() => onPick?.()}
-          onAuxClick={(e) => e.button === 1 && closeTab(a.slug)}
+          onAuxClick={(e) => {
+            // Middle-click closes the tab; stop the browser opening the closed app in a new tab.
+            if (e.button !== 1) return;
+            e.preventDefault();
+            closeTab(a.slug);
+          }}
         >
           <span className="ai" style={{ background: a.color }}>
             {a.name[0]}
@@ -342,6 +347,10 @@ function AppTabList({ tabApps, active, onPick, className }: { tabApps: any[]; ac
             className="x"
             title="Close tab"
             onClick={(e) => {
+              // The x sits inside the tab's <a href>: stopPropagation alone skips the
+              // router but lets the browser follow the href, reloading the page on the
+              // closed app, which the open-by-URL effect then re-adds to the tabs.
+              e.preventDefault();
               e.stopPropagation();
               closeTab(a.slug);
             }}
