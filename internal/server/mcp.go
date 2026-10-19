@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"time"
 
 	meadowclient "github.com/meadow-platform/meadow/internal/client"
@@ -17,18 +18,28 @@ import (
 
 type mcpClientKey struct{}
 type mcpPrincipalKey struct{}
+type mcpLoopbackKey struct{}
+
+func mcpLoopbackFrom(ctx context.Context) bool {
+	v, _ := ctx.Value(mcpLoopbackKey{}).(bool)
+	return v
+}
 
 // mcpHTTP serves the MCP tools over Streamable HTTP at /mcp.
 //
 //   - Authentication is the API's: a personal access token (Authorization:
 //     Bearer mdw_pat_…) or a browser session (cookie + X-CSRF-Token + same
-//     origin on POST). Requests with a foreign Origin are rejected (DNS
-//     rebinding).
+//     origin on POST). Cross-origin requests with a bearer token are allowed
+//     (remote MCP clients); session cookies still require same-origin.
 //   - Stateless: no MCP session is kept in memory, so any instance behind the
 //     load balancer can answer any request.
 //   - Each tool call goes through the full API handler in-process with the
 //     caller's credentials, so route permissions, token scopes, workspace
 //     binding, rate limits and RLS are exactly those of the REST API.
+func (s *Server) authenticateMCP(r *http.Request) (*Principal, error) {
+	return s.authenticate(r, User)
+}
+
 func (s *Server) mcpHTTP(root func() http.Handler) http.Handler {
 	sdk := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
 		c, _ := r.Context().Value(mcpClientKey{}).(*meadowclient.Client)
@@ -64,13 +75,21 @@ func (s *Server) mcpHTTP(root func() http.Handler) http.Handler {
 			writeErr(w, &core.Error{Status: 404, Msg: "MCP server is disabled (MCP_SERVER_ENABLED=false)"})
 			return
 		}
-		if o := r.Header.Get("Origin"); o != "" && !s.originAllowed(r) {
+		// Cross-origin browser MCP clients use bearer tokens only (no session cookies).
+		if o := r.Header.Get("Origin"); o != "" && !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") && !s.originAllowed(r) {
 			writeErr(w, &core.Error{Status: 403, Msg: "cross-origin request rejected"})
 			return
 		}
-		p, err := s.authenticate(r, User)
+		p, err := s.authenticateMCP(r)
 		if err != nil {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="meadow"`)
+			code, desc := "", ""
+			if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+				if e, ok := core.AsError(err); ok && e.Status == 401 {
+					code = "invalid_token"
+					desc = e.Msg
+				}
+			}
+			s.setMCPWWWAuthenticate(w, code, desc)
 			writeErr(w, err)
 			return
 		}
@@ -113,7 +132,8 @@ type loopback struct {
 }
 
 func (l loopback) RoundTrip(req *http.Request) (*http.Response, error) {
-	r := req.Clone(req.Context())
+	ctx := context.WithValue(req.Context(), mcpLoopbackKey{}, true)
+	r := req.Clone(ctx)
 	r.RequestURI = req.URL.RequestURI()
 	r.RemoteAddr = l.remote
 	for k, v := range l.hdr {
