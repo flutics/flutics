@@ -20,9 +20,6 @@ import (
 
 const nosuRole, nosuDB = "meadow_test_seed_nosu", "meadow_test_seed_nosu"
 
-// nonSuperuserPool returns a pool on a fresh database owned by a role like the
-// one managed Postgres hands out (Render, RDS, Cloud SQL): LOGIN CREATEROLE,
-// but NOSUPERUSER and NOBYPASSRLS, so FORCE ROW LEVEL SECURITY applies to it.
 func nonSuperuserPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	ctx := context.Background()
@@ -42,7 +39,6 @@ func nonSuperuserPool(t *testing.T) *pgxpool.Pool {
 	}
 	cleanup := func() {
 		conn.Exec(ctx, `drop database if exists `+nosuDB+` with (force)`)
-		// App roles the seed created (granted to the role that created them).
 		rows, _ := conn.Query(ctx, `select r.rolname from pg_auth_members m join pg_roles r on r.oid = m.roleid
 			join pg_roles u on u.oid = m.member where u.rolname = $1`, nosuRole)
 		names, _ := pgx.CollectRows(rows, pgx.RowTo[string])
@@ -79,21 +75,6 @@ func nonSuperuserPool(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
-func seededCounts(t *testing.T, s *core.Service) map[string]int {
-	t.Helper()
-	out := map[string]int{}
-	for _, tb := range seededTables {
-		var n int
-		if err := s.DB.QueryRow(context.Background(), `select count(*) from `+schemaOf(context.Background(), s, tb.app)+`.`+tb.table).Scan(&n); err != nil {
-			t.Fatalf("%s.%s: %v", tb.app, tb.table, err)
-		}
-		out[tb.app+"."+tb.table] = n
-	}
-	return out
-}
-
-// The seed must work on managed Postgres, where the database user is neither
-// superuser nor BYPASSRLS and the apps' FORCE ROW LEVEL SECURITY policies apply.
 func TestSeedAsNonSuperuser(t *testing.T) {
 	ctx := context.Background()
 	pool := nonSuperuserPool(t)
@@ -114,46 +95,24 @@ func TestSeedAsNonSuperuser(t *testing.T) {
 	cfg.DataDir = t.TempDir()
 	st, _ := storage.New("local", cfg.DataDir, "")
 	s := core.New(pool, st, cfg)
-	if err := Run(ctx, s, "../../examples", "pw-1234567890"); err != nil {
+	if err := Run(ctx, s, "pw-1234567890"); err != nil {
 		t.Fatalf("seed as a non-superuser: %v", err)
 	}
-	first := seededCounts(t, s)
-	for k, n := range first {
-		if n == 0 {
-			t.Errorf("%s: no seeded rows", k)
-		}
+	var orgCount int
+	if err := pool.QueryRow(ctx, `select count(*) from meadow.orgs where slug = 'acme'`).Scan(&orgCount); err != nil || orgCount != 1 {
+		t.Fatalf("acme org: count=%d err=%v", orgCount, err)
+	}
+	var wsCount int
+	if err := pool.QueryRow(ctx, `select count(*) from meadow.workspaces w join meadow.orgs o on o.id = w.org_id where o.slug = 'acme'`).Scan(&wsCount); err != nil || wsCount < 3 {
+		t.Fatalf("workspaces: count=%d err=%v", wsCount, err)
 	}
 
-	// RLS really applies to this role: an insert without the request claims fails.
-	if _, err := pool.Exec(ctx, `insert into `+schemaOf(ctx, s, "sales-crm")+`.companies(name) values ('No claims')`); err == nil {
-		t.Fatal("insert without claims passed; the test role bypasses RLS")
-	}
-
-	// Seeded rows carry the user they are attributed to.
-	var owner string
-	pool.QueryRow(ctx, `select u.email from `+schemaOf(ctx, s, "sales-crm")+`.companies c join meadow.users u on u.id = c.created_by where c.name = 'Northwind Traders'`).Scan(&owner)
-	if owner != "sam@acme.test" {
-		t.Fatalf("Northwind Traders created_by = %q, want sam@acme.test", owner)
-	}
-
-	// Running again changes nothing.
-	if err := Run(ctx, s, "../../examples", "pw-1234567890"); err != nil {
+	if err := Run(ctx, s, "pw-1234567890"); err != nil {
 		t.Fatal(err)
 	}
-	if again := seededCounts(t, s); fmt.Sprint(again) != fmt.Sprint(first) {
-		t.Fatalf("second run changed rows: %v -> %v", first, again)
-	}
-
-	// A seed that stopped after publishing the apps (rows missing) is completed.
-	for _, tb := range seededTables {
-		if _, err := pool.Exec(ctx, `truncate `+schemaOf(ctx, s, tb.app)+`.`+tb.table+` cascade`); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := Run(ctx, s, "../../examples", "pw-1234567890"); err != nil {
-		t.Fatalf("resume: %v", err)
-	}
-	if resumed := seededCounts(t, s); fmt.Sprint(resumed) != fmt.Sprint(first) {
-		t.Fatalf("resume: rows %v, want %v", resumed, first)
+	var again int
+	pool.QueryRow(ctx, `select count(*) from meadow.users where email = $1`, AdminEmail).Scan(&again)
+	if again != 1 {
+		t.Fatalf("second seed run created duplicate users: %d", again)
 	}
 }

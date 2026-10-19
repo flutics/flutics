@@ -26,7 +26,7 @@
     <div class="card">
       <div class="meta"><span class="tag deferred">Deferred</span><span>Plan only, nothing built</span><span>Written 2026-10-08</span></div>
       <h1>Dolibarr on Meadow: example apps and importer</h1>
-<p>Goal: example apps under <code>examples/</code> that cover what a small company uses
+<p>Goal: companion apps (maintained outside this repo) that cover what a small company uses
 Dolibarr ERP/CRM for (third parties, contacts, products/services, proposals,
 orders, invoices, payments, supplier side, projects/tasks), plus one importer
 that brings an existing (old) Dolibarr instance's data into them.</p>
@@ -411,11 +411,11 @@ finished_at, status, <code>counts json</code>, dry_run), <code>run_errors</code>
 dolibarr_id, message), <code>user_map</code> (Dolibarr login/email → Meadow user, editable
 before a run), <code>settings</code> (which objects to import, entity, default currency).
 UI: runs list with per-object counts, error drill-down, user mapping table.</p>
-<p>Importer tool: <code>examples/dolibarr/importer</code> (Go, same module, uses
+<p>Importer tool: a standalone Go module (uses
 <code>internal/client</code> with a personal access token), run as</p>
 <pre><code>meadow login --url https://meadow.example.com --workspace acme-erp
-go run ./examples/dolibarr/importer --source mysql --dsn 'ro:pw@tcp(127.0.0.1:3306)/dolibarr' --entity 1 --dry-run
-go run ./examples/dolibarr/importer --source api --url https://erp.example.com --api-key $DOLAPIKEY
+go run ./cmd/dolibarr-importer --source mysql --dsn 'ro:pw@tcp(127.0.0.1:3306)/dolibarr' --entity 1 --dry-run
+go run ./cmd/dolibarr-importer --source api --url https://erp.example.com --api-key $DOLAPIKEY
 </code></pre>
 <p>Steps:</p>
 <ol>

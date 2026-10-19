@@ -124,7 +124,7 @@ func run(cfg config.Config, migrateOnly, bootstrapFlag bool, log *slog.Logger) e
 			return err
 		}
 		if cfg.Seed {
-			seedErr = seed.Run(ctx, svc, cfg.ExamplesDir, cfg.SeedPassword)
+			seedErr = seed.Run(ctx, svc, cfg.SeedPassword)
 		}
 		if bootstrapFlag || cfg.BootstrapEmail != "" || cfg.BootstrapPassword != "" {
 			if err := bootstrap.Run(ctx, svc, bootstrapOpts(cfg)); err != nil {

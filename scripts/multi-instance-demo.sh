@@ -63,12 +63,12 @@ echo "== 3. app rate limit (update_deal 60/min) shared, events processed exactly
 TOK=$(curl -s -X POST localhost:$A/api/v1/auth/cli -H 'Content-Type: application/json' -H 'X-Forwarded-For: 192.0.2.10' \
   -d '{"email":"admin@acme.test","password":"meadow-dev","name":"demo"}' | jq -r .token)
 WS=acme-sales
-DEAL=$(curl -s -X POST localhost:$B/api/v1/workspaces/$WS/apps/sales-crm/queries/list_deals -H "Authorization: Bearer $TOK" \
+DEAL=$(curl -s -X POST localhost:$B/api/v1/workspaces/$WS/apps/fixture-crm/queries/list_deals -H "Authorization: Bearer $TOK" \
   -H 'Content-Type: application/json' -d '{"args":{}}' | jq -r '.rows[0].id')
 before=$(psql -At "$PG/$DB" -c "select count(*) from meadow.event_outbox")
 ok=0; limited=0
 for i in $(seq 1 80); do p=$([ $((i%2)) = 1 ] && echo $A || echo $B)
-  c=$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:$p/api/v1/workspaces/$WS/apps/sales-crm/actions/update_deal \
+  c=$(curl -s -o /dev/null -w '%{http_code}' -X POST localhost:$p/api/v1/workspaces/$WS/apps/fixture-crm/actions/update_deal \
     -H "Authorization: Bearer $TOK" -H 'Content-Type: application/json' -d "{\"args\":{\"id\":\"$DEAL\",\"title\":\"Demo $i\"}}")
   [ "$c" = 200 ] && ok=$((ok+1)); [ "$c" = 429 ] && limited=$((limited+1)); done
 echo "80 calls alternating A/B: $ok succeeded, $limited got 429"

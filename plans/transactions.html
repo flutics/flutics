@@ -243,7 +243,7 @@
       (including <code>sequence.next</code>, <code>insert</code> with optional <code>into</code> for the new row
       <code>id</code>, <code>update</code>, <code>delete</code>, <code>transition</code>), state machines,
       idempotency, audit outbox and <code>after_commit</code> webhooks — covered by
-      <code>examples/transaction-lab</code>, <code>internal/core/transaction_test.go</code> and
+      <code>internal/core/transaction_test.go</code> and
       <code>scripts/test-transactions-docker.sh</code>. The Roadmap example dogfoods multi-table transactions
       (<code>move_issue</code>, <code>create_issue</code>) but is not the phase-4 acceptance target.</p>
       <p><strong>Phase 4 validation</strong> (Dolibarr slice, not Roadmap):</p>
@@ -258,7 +258,7 @@
         <li>Every statement runs under the app role with RLS; no test or code path executes app SQL as the server
         role; all SQL is parsed and bound.</li>
         <li>README documents the manifest format, error contract and idempotency header;
-        <code>skills/meadow-apps/SKILL.md</code> and the examples show the new action kinds.</li>
+        <code>skills/meadow-apps/SKILL.md</code> documents the new action kinds.</li>
       </ul>
     </div>
 

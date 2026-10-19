@@ -76,7 +76,7 @@ func setup(t *testing.T) *env {
 		must(t, e.svc.AddMember(ctx, e.wsA.ID, e.users[n].ID, "local"))
 		must(t, e.svc.SetSubjectRoles(ctx, e.wsA.ID, "user", e.users[n].ID, []string{e.svc.BuiltinRoleID(ctx, role)}))
 	}
-	yaml, err := os.ReadFile("../../examples/sales-crm/meadow.yaml")
+	yaml, err := os.ReadFile("testdata/fixture-crm/meadow.yaml")
 	must(t, err)
 	perms, _ := rbac.Effective(ctx, pool, e.users["owner"].ID, e.wsA.ID)
 	_, err = e.svc.Publish(ctx, core.PublishInput{WorkspaceID: e.wsA.ID, ManifestYAML: yaml, Bundle: []byte("export default function App(){return null}"),
@@ -199,14 +199,14 @@ func TestRBACOverHTTP(t *testing.T) {
 		t.Fatalf("viewer list apps: %d %v", st, apps)
 	}
 	// Viewers can read but not run actions; members can.
-	if st := viewer.do("POST", base+"/apps/sales-crm/queries/list_companies", map[string]any{}, nil); st != 200 {
+	if st := viewer.do("POST", base+"/apps/fixture-crm/queries/list_companies", map[string]any{}, nil); st != 200 {
 		t.Fatalf("viewer query: %d", st)
 	}
 	createCo := map[string]any{"args": map[string]any{"name": "Initech", "domain": "initech.test"}}
-	if st := viewer.do("POST", base+"/apps/sales-crm/actions/create_company", createCo, nil); st != 403 {
+	if st := viewer.do("POST", base+"/apps/fixture-crm/actions/create_company", createCo, nil); st != 403 {
 		t.Fatalf("viewer action: want 403, got %d", st)
 	}
-	if st := member.do("POST", base+"/apps/sales-crm/actions/create_company", createCo, nil); st != 200 {
+	if st := member.do("POST", base+"/apps/fixture-crm/actions/create_company", createCo, nil); st != 200 {
 		t.Fatalf("member action: %d", st)
 	}
 	// Directory administration.
@@ -242,14 +242,14 @@ func TestRBACOverHTTP(t *testing.T) {
 		t.Fatalf("admin create role: %d", st)
 	}
 	// Publishing.
-	if st := viewer.publish(base, "../../examples/sales-crm/meadow.yaml"); st != 403 {
+	if st := viewer.publish(base, "testdata/fixture-crm/meadow.yaml"); st != 403 {
 		t.Fatalf("viewer publish: want 403, got %d", st)
 	}
-	if st := admin.publish(base, "../../examples/sales-crm/meadow.yaml"); st != 200 {
+	if st := admin.publish(base, "testdata/fixture-crm/meadow.yaml"); st != 200 {
 		t.Fatalf("admin republish: %d", st)
 	}
 	// Builders can delete only their own apps.
-	if st := builder.do("DELETE", base+"/apps/sales-crm", nil, nil); st != 403 {
+	if st := builder.do("DELETE", base+"/apps/fixture-crm", nil, nil); st != 403 {
 		t.Fatalf("builder delete other's app: want 403, got %d", st)
 	}
 	// Non-members don't see the workspace at all.
@@ -375,7 +375,7 @@ func TestAppRuntimeTokens(t *testing.T) {
 		Token string `json:"token"`
 		AppID string `json:"app_id"`
 	}
-	if st := c.do("POST", "/api/v1/workspaces/ws-a/apps/sales-crm/token", nil, &tok); st != 200 {
+	if st := c.do("POST", "/api/v1/workspaces/ws-a/apps/fixture-crm/token", nil, &tok); st != 200 {
 		t.Fatalf("token: %d", st)
 	}
 	rt := e.anon()
@@ -416,7 +416,7 @@ func TestAppRuntimeTokens(t *testing.T) {
 
 func TestContentOrigin(t *testing.T) {
 	e := setup(t)
-	resp, err := http.Get(e.content.URL + "/apps/sales-crm/")
+	resp, err := http.Get(e.content.URL + "/apps/fixture-crm/")
 	must(t, err)
 	b, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
@@ -428,7 +428,7 @@ func TestContentOrigin(t *testing.T) {
 		t.Fatalf("host page CSP missing media-src for signed playback: %s", csp)
 	}
 	body := string(b)
-	if !strings.Contains(body, `"@meadow/sdk"`) || !strings.Contains(body, "/apps/sales-crm/v/1.4.2/app.js") {
+	if !strings.Contains(body, `"@meadow/sdk"`) || !strings.Contains(body, "/apps/fixture-crm/v/1.4.2/app.js") {
 		t.Fatalf("host page missing import map or bundle: %s", body)
 	}
 	if !strings.Contains(body, "/tc/2026.10/sdk.js?v=") {
@@ -452,7 +452,7 @@ func TestContentOrigin(t *testing.T) {
 	if resp.StatusCode != 200 || resp.Header.Get("Cache-Control") != "no-cache" {
 		t.Fatalf("unversioned sdk.js: %d cache=%s", resp.StatusCode, resp.Header.Get("Cache-Control"))
 	}
-	resp, _ = http.Get(e.content.URL + "/apps/sales-crm/v/1.4.2/app.js")
+	resp, _ = http.Get(e.content.URL + "/apps/fixture-crm/v/1.4.2/app.js")
 	b, _ = io.ReadAll(resp.Body)
 	resp.Body.Close()
 	if resp.StatusCode != 200 || !strings.Contains(string(b), "export default") {
@@ -504,13 +504,13 @@ func TestGitHook(t *testing.T) {
 	if st, _ := post(body, "sha256=00"); st != 401 {
 		t.Fatalf("bad signature must 401, got %d", st)
 	}
-	_, err := e.svc.DB.Exec(ctx, `update meadow.apps set repo_url = 'https://github.com/acme/crm' where slug = 'sales-crm'`)
+	_, err := e.svc.DB.Exec(ctx, `update meadow.apps set repo_url = 'https://github.com/acme/crm' where slug = 'fixture-crm'`)
 	must(t, err)
 	m := hmac.New(sha256.New, []byte("s3cret"))
 	m.Write([]byte(body))
 	st, out := post(body, "sha256="+hex.EncodeToString(m.Sum(nil)))
-	if st != 202 || fmt.Sprint(out["queued"]) != "[sales-crm]" {
-		t.Fatalf("signed push must queue sales-crm, got %d %v", st, out)
+	if st != 202 || fmt.Sprint(out["queued"]) != "[fixture-crm]" {
+		t.Fatalf("signed push must queue fixture-crm, got %d %v", st, out)
 	}
 	var n int
 	e.svc.DB.QueryRow(ctx, `select count(*) from meadow.deploys where status = 'queued' and sha = 'abc123'`).Scan(&n)

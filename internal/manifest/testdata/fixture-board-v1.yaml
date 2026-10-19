@@ -1,0 +1,40 @@
+manifest: 1
+name: Board Fixture
+slug: fixture-board
+version: 1.0.0
+toolchain: "2026.10"
+
+tables:
+  cards:
+    columns:
+      title:         { type: text, required: true, max_length: 200 }
+      status:        { type: enum, values: [backlog, next, in_progress, review, done], default: backlog }
+      area:          { type: enum, values: [alpha, beta], required: true }
+      plan:          { type: enum, values: [track_a, track_b] }
+      estimate_days: { type: "numeric(5,2)", min: 0, max: 365 }
+    rls:
+      select: "true"
+      insert: "true"
+
+  activity:
+    columns:
+      card_id:     { type: ref, table: cards, on_delete: cascade, required: true }
+      from_status: { type: enum, values: [backlog, next, in_progress, review, done] }
+      to_status:   { type: enum, values: [backlog, next, in_progress, review, done], required: true }
+    rls:
+      select: "true"
+      insert: "true"
+
+queries:
+  - id: list_cards
+    sql: select id, title, status from cards order by title
+    rate_limit: 60/min
+
+actions:
+  - id: create_card
+    kind: insert_data
+    table: cards
+    args:
+      title: {}
+      area:  {}
+    rate_limit: 60/min
