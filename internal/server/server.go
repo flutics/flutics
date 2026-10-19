@@ -315,30 +315,30 @@ func (s *Server) cors(w http.ResponseWriter, r *http.Request) bool {
 	}
 	h := w.Header()
 	allowed := false
-	if s.publicOAuthPath(r.URL.Path) {
+	for _, o := range s.Svc.Cfg.CORSOrigins {
+		if o == origin {
+			h.Set("Access-Control-Allow-Origin", origin)
+			h.Set("Access-Control-Allow-Credentials", "true")
+			h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-CSRF-Token")
+			h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+			h.Add("Vary", "Origin")
+			allowed = true
+			break
+		}
+	}
+	if !allowed && s.publicOAuthPath(r.URL.Path) {
 		h.Set("Access-Control-Allow-Origin", origin)
 		h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
 		h.Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 		h.Add("Vary", "Origin")
 		allowed = true
-	} else if strings.HasPrefix(r.URL.Path, "/api/v1/rt/") && origin == s.Svc.Cfg.ContentURL {
+	} else if !allowed && strings.HasPrefix(r.URL.Path, "/api/v1/rt/") && origin == s.Svc.Cfg.ContentURL {
 		h.Set("Access-Control-Allow-Origin", origin)
 		h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
 		h.Set("Access-Control-Allow-Methods", "POST, OPTIONS")
 		h.Set("Access-Control-Max-Age", "600")
 		h.Add("Vary", "Origin")
 		allowed = true
-	} else {
-		for _, o := range s.Svc.Cfg.CORSOrigins {
-			if o == origin {
-				h.Set("Access-Control-Allow-Origin", origin)
-				h.Set("Access-Control-Allow-Credentials", "true")
-				h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-CSRF-Token")
-				h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-				h.Add("Vary", "Origin")
-				allowed = true
-			}
-		}
 	}
 	if r.Method == http.MethodOptions {
 		if allowed {
@@ -352,7 +352,12 @@ func (s *Server) cors(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func (s *Server) publicOAuthPath(path string) bool {
-	return strings.HasPrefix(path, "/.well-known/") || strings.HasPrefix(path, "/oauth/") || path == "/mcp"
+	if strings.HasPrefix(path, "/oauth/") || path == "/mcp" {
+		return true
+	}
+	return path == "/.well-known/oauth-protected-resource" ||
+		path == "/.well-known/oauth-protected-resource/mcp" ||
+		path == "/.well-known/oauth-authorization-server"
 }
 
 func (s *Server) originAllowed(r *http.Request) bool {
@@ -483,6 +488,10 @@ func (s *Server) serveRoute(rt Route, w http.ResponseWriter, r *http.Request) {
 	}
 	if p.Kind == "app" && rt.Auth != AppRT {
 		writeErr(w, &core.Error{Status: 403, Msg: "app tokens cannot call this endpoint"})
+		return
+	}
+	if p.Kind == "oauth" && !mcpLoopbackFrom(ctx) {
+		writeErr(w, &core.Error{Status: 403, Msg: "oauth tokens are only valid for MCP"})
 		return
 	}
 	if !limiter.Allow(ctx, "api:"+p.UserID, 1200, time.Minute) {

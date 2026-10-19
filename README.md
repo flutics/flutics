@@ -203,8 +203,11 @@ Each request builds a fresh MCP server bound to the caller, and tools call the
 same API handlers in-process, so RBAC, row-level security, rate limits (600/min
 per user for MCP) and audit events are identical to the CLI. It is stateless (no
 MCP session ids), so any instance behind a load balancer can answer any request.
-Cross-origin browser clients use bearer tokens only; a missing or bad token gets
-`401` with `WWW-Authenticate` including `resource_metadata` for OAuth discovery.
+Cross-origin `/mcp` requests that include a `Bearer` token are authenticated
+(cookie-less remote MCP clients); without a bearer, foreign origins are rejected.
+A missing token gets `401` with `WWW-Authenticate` and `resource_metadata` pointing
+at `/.well-known/oauth-protected-resource/mcp`; `invalid_token` is set only when
+a bearer was sent but rejected.
 
 ```json
 { "mcpServers": { "meadow": { "url": "https://meadow.example.com/mcp",

@@ -53,7 +53,7 @@ func TestOAuthCodePKCEAndMCP(t *testing.T) {
 	e := setup(t)
 	owner := e.login("owner")
 	clientID := registerTestClient(t, e)
-	verifier := "correct-horse-battery-staple-ok-123456"
+	verifier := testPKCEVerifier
 	challenge := pkceChallenge(verifier)
 	authURL := "/oauth/authorize?" + url.Values{
 		"response_type":         {"code"},
@@ -178,7 +178,7 @@ func TestOAuthScopeRBACIntersection(t *testing.T) {
 	e := setup(t)
 	viewer := e.login("viewer")
 	clientID := registerTestClient(t, e)
-	verifier := "v-" + strings.Repeat("x", 40)
+	verifier := testPKCEVerifier
 	challenge := pkceChallenge(verifier)
 	authURL := "/oauth/authorize?" + url.Values{
 		"response_type": {"code"}, "client_id": {clientID}, "redirect_uri": {"http://localhost:9999/cb"},
