@@ -1,0 +1,51 @@
+# Connect ChatGPT, Grok or Claude to Meadow
+
+Meadow exposes a **remote MCP server** at:
+
+```text
+https://<your-meadow-domain>/mcp
+```
+
+Modern MCP clients discover OAuth automatically. You should only need to paste that URL and sign in.
+
+## Quick setup
+
+1. In ChatGPT, Grok, Claude Desktop, or another MCP client that supports remote servers, add a server URL: `https://<your-meadow-domain>/mcp`.
+2. The client opens Meadow’s sign-in page (password or workspace SSO).
+3. Review the consent screen: app name, redirect host, requested permissions, and workspace (if you belong to more than one).
+4. After you allow access, the client receives OAuth tokens and connects.
+
+No Client ID or token endpoint URLs are required when the client supports [OAuth 2.1 for MCP](https://spec.modelcontextprotocol.io/) discovery and dynamic registration.
+
+## Manual client configuration
+
+If a client asks for OAuth fields manually:
+
+| Field | Value |
+|--------|--------|
+| Resource / MCP URL | `https://<domain>/mcp` |
+| Authorization server metadata | `https://<domain>/.well-known/oauth-authorization-server` |
+| Client ID | Register via dynamic registration, or ask an instance admin to pre-register a client |
+| Scopes | `apps:read apps:create apps:update apps:execute` (defaults if omitted) |
+
+Instance admins can register a fixed client under **Settings → OAuth clients** and share the **Client ID** for clients that do not perform dynamic registration.
+
+## Security notes
+
+- **Permissions** are the intersection of the OAuth scopes you approve and your Meadow RBAC roles. Approving `apps:create` does not grant it if your role is Viewer.
+- **Access tokens** are short-lived, opaque, hashed at rest, and bound to the `/mcp` resource (RFC 8707).
+- **Refresh tokens** rotate on use; reuse revokes the whole token family.
+- **Revoke** access under **Settings → Connected apps**, or ask an admin to disable/delete the OAuth client.
+- **Dynamic registration** can be turned off by instance admins; use pre-registered clients instead.
+- Meadow’s public URLs in metadata come from `MEADOW_PUBLIC_URL` (not untrusted `Host` headers).
+
+## Discovery endpoints
+
+- `GET /.well-known/oauth-protected-resource` (and `/mcp` variant)
+- `GET /.well-known/oauth-authorization-server` (same JSON at `/.well-known/openid-configuration`)
+- `POST /oauth/register` (RFC 7591, when enabled)
+- `GET /oauth/authorize` — authorization code + PKCE (S256)
+- `POST /oauth/token` — `authorization_code` and `refresh_token`
+- `POST /oauth/revoke` — RFC 7009
+
+Personal access tokens (`mdw_pat_…`) continue to work for MCP and are unchanged.
