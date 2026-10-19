@@ -3,11 +3,14 @@ package bootstrap
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
+	"github.com/meadow-platform/meadow/internal/auth"
 	"github.com/meadow-platform/meadow/internal/core"
 	"github.com/meadow-platform/meadow/internal/rbac"
+	"github.com/jackc/pgx/v5"
 )
 
 // Options configure the one-time admin bootstrap (no demo apps or seed data).
@@ -35,38 +38,140 @@ func Run(ctx context.Context, s *core.Service, opt Options) error {
 	if hasUsers {
 		return nil
 	}
-	if err := rbac.EnsureBuiltins(ctx, s.DB); err != nil {
+
+	orgName, orgSlug, wsName, wsSlug, err := resolveNames(opt)
+	if err != nil {
 		return err
 	}
-	orgName := strings.TrimSpace(opt.OrgName)
+	if err := validateBootstrap(email, password, wsName, wsSlug); err != nil {
+		return err
+	}
+
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	if err := rbac.EnsureBuiltins(ctx, tx); err != nil {
+		return err
+	}
+	orgID, err := ensureOrg(ctx, tx, orgSlug, orgName)
+	if err != nil {
+		return fmt.Errorf("bootstrap org: %w", err)
+	}
+	userID, err := ensureBootstrapUser(ctx, tx, orgID, email, password)
+	if err != nil {
+		return fmt.Errorf("bootstrap user: %w", err)
+	}
+	wsID, err := ensureWorkspace(ctx, tx, orgID, wsName, wsSlug, userID)
+	if err != nil {
+		return fmt.Errorf("bootstrap workspace: %w", err)
+	}
+	if err := ensureMember(ctx, tx, wsID, userID); err != nil {
+		return err
+	}
+	var ownerRoleID string
+	if err := tx.QueryRow(ctx, `select id from meadow.roles where workspace_id is null and lower(name) = 'owner'`).Scan(&ownerRoleID); err != nil {
+		return err
+	}
+	if err := bindRole(ctx, tx, wsID, ownerRoleID, userID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func resolveNames(opt Options) (orgName, orgSlug, wsName, wsSlug string, err error) {
+	orgName = strings.TrimSpace(opt.OrgName)
 	if orgName == "" {
 		orgName = "Organization"
 	}
-	orgSlug := strings.TrimSpace(opt.OrgSlug)
+	orgSlug = strings.TrimSpace(opt.OrgSlug)
 	if orgSlug == "" {
 		orgSlug = core.Slugify(orgName)
 	}
 	if orgSlug == "" {
-		return fmt.Errorf("bootstrap org slug is required")
+		return "", "", "", "", fmt.Errorf("bootstrap org slug is required")
 	}
-	var orgID string
-	if err := s.DB.QueryRow(ctx, `insert into meadow.orgs(slug, name) values ($1,$2) returning id`, orgSlug, orgName).Scan(&orgID); err != nil {
-		return fmt.Errorf("bootstrap org: %w", err)
-	}
-	u, err := s.CreateUser(ctx, orgID, email, email, password, "local", nil)
-	if err != nil {
-		return fmt.Errorf("bootstrap user: %w", err)
-	}
-	wsName := strings.TrimSpace(opt.Workspace)
+	wsName = strings.TrimSpace(opt.Workspace)
 	if wsName == "" {
 		wsName = "Main"
 	}
-	wsSlug := strings.TrimSpace(opt.WsSlug)
+	wsSlug = strings.TrimSpace(opt.WsSlug)
 	if wsSlug == "" {
 		wsSlug = core.Slugify(wsName)
 	}
-	if _, err := s.CreateWorkspace(ctx, orgID, wsName, wsSlug, u.ID); err != nil {
-		return fmt.Errorf("bootstrap workspace: %w", err)
+	return orgName, orgSlug, wsName, wsSlug, nil
+}
+
+func validateBootstrap(email, password, wsName, wsSlug string) error {
+	email = strings.TrimSpace(strings.ToLower(email))
+	if !strings.Contains(email, "@") || len(email) > 254 {
+		return fmt.Errorf("MEADOW_BOOTSTRAP_ADMIN_EMAIL must be a valid email address")
+	}
+	if len(strings.TrimSpace(password)) < 8 {
+		return fmt.Errorf("MEADOW_BOOTSTRAP_ADMIN_PASSWORD must be at least 8 characters")
+	}
+	if strings.TrimSpace(wsName) == "" || !core.ValidWorkspaceSlug(wsSlug) {
+		return fmt.Errorf("MEADOW_BOOTSTRAP_WORKSPACE must produce a valid workspace slug (got %q)", wsSlug)
 	}
 	return nil
+}
+
+func ensureOrg(ctx context.Context, tx pgx.Tx, slug, name string) (string, error) {
+	if _, err := tx.Exec(ctx, `insert into meadow.orgs(slug, name) values ($1,$2) on conflict (slug) do nothing`, slug, name); err != nil {
+		return "", err
+	}
+	var id string
+	if err := tx.QueryRow(ctx, `select id from meadow.orgs where slug = $1`, slug).Scan(&id); err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
+func ensureBootstrapUser(ctx context.Context, tx pgx.Tx, orgID, email, password string) (string, error) {
+	email = strings.TrimSpace(strings.ToLower(email))
+	var id string
+	err := tx.QueryRow(ctx, `select id from meadow.users where lower(email) = lower($1)`, email).Scan(&id)
+	if err == nil {
+		return id, nil
+	}
+	if !errorsIsNoRows(err) {
+		return "", err
+	}
+	hash, err := auth.HashPassword(password)
+	if err != nil {
+		return "", err
+	}
+	name := strings.Split(email, "@")[0]
+	err = tx.QueryRow(ctx, `insert into meadow.users(org_id, email, name, password_hash, source)
+		values ($1,$2,$3,$4,'local') returning id`, orgID, email, name, hash).Scan(&id)
+	return id, err
+}
+
+func ensureWorkspace(ctx context.Context, tx pgx.Tx, orgID, name, slug, creatorID string) (string, error) {
+	if _, err := tx.Exec(ctx, `insert into meadow.workspaces(org_id, slug, name, created_by) values ($1,$2,$3,$4) on conflict (slug) do nothing`,
+		orgID, slug, name, creatorID); err != nil {
+		return "", err
+	}
+	var id string
+	if err := tx.QueryRow(ctx, `select id from meadow.workspaces where slug = $1`, slug).Scan(&id); err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
+func ensureMember(ctx context.Context, tx pgx.Tx, wsID, userID string) error {
+	_, err := tx.Exec(ctx, `insert into meadow.workspace_members(workspace_id, user_id, source) values ($1,$2,'local') on conflict do nothing`, wsID, userID)
+	return err
+}
+
+func bindRole(ctx context.Context, tx pgx.Tx, wsID, roleID, userID string) error {
+	_, err := tx.Exec(ctx, `insert into meadow.role_bindings(workspace_id, role_id, subject_type, subject_id) values ($1,$2,'user',$3) on conflict do nothing`,
+		wsID, roleID, userID)
+	return err
+}
+
+func errorsIsNoRows(err error) bool {
+	return errors.Is(err, pgx.ErrNoRows)
 }
