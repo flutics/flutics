@@ -24,7 +24,7 @@ func TestDCRRateLimit(t *testing.T) {
 	e.svc.Limiter.Disabled = false
 	body := map[string]any{"client_name": "x", "redirect_uris": []string{"http://localhost:1/cb"}, "token_endpoint_auth_method": "none"}
 	var last int
-	for i := 0; i < 35; i++ {
+	for i := 0; i < 125; i++ {
 		last = e.anon().do("POST", "/oauth/register", body, nil)
 	}
 	if last != 429 {

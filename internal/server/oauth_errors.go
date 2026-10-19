@@ -21,25 +21,18 @@ func writeOAuthTokenError(w http.ResponseWriter, status int, code, desc string, 
 func oauthErrFromCore(err error) (status int, code, desc string, wwwBasic bool) {
 	if e, ok := core.AsError(err); ok {
 		desc = e.Msg
-		switch e.Msg {
-		case "invalid client":
-			return 401, "invalid_client", desc, true
-		case "unsupported grant_type":
-			return 400, "unsupported_grant_type", desc, false
-		case "invalid authorization code", "authorization code mismatch", "authorization code expired", "authorization code already used", "invalid code_verifier":
-			return 400, "invalid_grant", desc, false
-		case "refresh token reuse detected", "refresh token expired", "invalid refresh token":
-			return 400, "invalid_grant", desc, false
-		default:
-			if stringsHasPrefix(desc, "unsupported scope") {
-				return 400, "invalid_scope", desc, false
-			}
-			return e.Status, "invalid_request", desc, false
+		if e.OAuthCode != "" {
+			return e.Status, e.OAuthCode, desc, e.OAuthCode == "invalid_client"
 		}
+		if e.Status >= 500 {
+			return e.Status, "server_error", desc, false
+		}
+		return e.Status, "invalid_request", desc, false
 	}
-	return 400, "invalid_request", "request failed", false
+	return 500, "server_error", "internal server error", false
 }
 
-func stringsHasPrefix(s, p string) bool {
-	return len(s) >= len(p) && s[:len(p)] == p
+func writeOAuthErr(w http.ResponseWriter, err error) {
+	st, code, desc, basic := oauthErrFromCore(err)
+	writeOAuthTokenError(w, st, code, desc, basic)
 }
