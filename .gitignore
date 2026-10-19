@@ -3,6 +3,5 @@
 web/node_modules/
 web/dist/
 web/dist-toolchain/
-examples/*/dist/
 *.log
 .env

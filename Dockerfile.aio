@@ -30,7 +30,6 @@ WORKDIR /app
 COPY --from=go /out/meadow-server /out/meadow /usr/local/bin/
 COPY --from=web /src/web/dist ./web/dist
 COPY --from=web /src/web/dist-toolchain ./web/dist-toolchain
-COPY examples/ ./examples/
 COPY deploy/aio/entrypoint.sh /deploy/aio/entrypoint.sh
 RUN chmod 755 /deploy/aio/entrypoint.sh \
  && mkdir -p /data/postgres /data/meadow /data/secret \
@@ -39,8 +38,7 @@ ENV MEADOW_ADDR=:8080 \
     MEADOW_CONTENT_ADDR=:8081 \
     MEADOW_DATA_DIR=/data/meadow \
     MEADOW_WEB_DIR=/app/web/dist \
-    MEADOW_TOOLCHAIN_DIR=/app/web/dist-toolchain \
-    MEADOW_EXAMPLES_DIR=/app/examples
+    MEADOW_TOOLCHAIN_DIR=/app/web/dist-toolchain
 EXPOSE 8080 8081
 VOLUME /data
 HEALTHCHECK --interval=10s --timeout=5s --retries=6 --start-period=60s \

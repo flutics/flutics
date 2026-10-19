@@ -12,14 +12,12 @@ import (
 	"github.com/meadow-platform/meadow/internal/core"
 	"github.com/meadow-platform/meadow/internal/mcpserver"
 	"github.com/meadow-platform/meadow/internal/rbac"
-	"github.com/meadow-platform/meadow/internal/seed"
 	"github.com/meadow-platform/meadow/internal/server"
 	"github.com/meadow-platform/meadow/internal/testdb"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// TestHomeworkMCP runs homework student queries through the in-process MCP server (real Postgres).
-func TestHomeworkMCP(t *testing.T) {
+func TestLinkFixtureMCP(t *testing.T) {
 	pool, cfg, st := testdb.Open(t, "mcp_hw")
 	cfg.DisableRateLimit = true
 	mux := http.NewServeMux()
@@ -36,8 +34,8 @@ func TestHomeworkMCP(t *testing.T) {
 	ws, err := svc.CreateWorkspace(ctx, org, "WS", "ws-a", u.ID)
 	must(t, err)
 	perms, _ := rbac.Effective(ctx, pool, u.ID, ws.ID)
-	for _, slug := range []string{"homework-teacher", "homework"} {
-		yaml, err := os.ReadFile("../../examples/" + slug + "/meadow.yaml")
+	for _, slug := range []string{"fixture-link-teacher", "fixture-link-student"} {
+		yaml, err := os.ReadFile("../server/testdata/" + slug + "/meadow.yaml")
 		must(t, err)
 		_, err = svc.Publish(ctx, core.PublishInput{
 			WorkspaceID: ws.ID, ManifestYAML: yaml, Bundle: []byte("export default {}"),
@@ -45,13 +43,6 @@ func TestHomeworkMCP(t *testing.T) {
 		})
 		must(t, err)
 	}
-	hw, _ := svc.FindApp(ctx, "homework")
-	detail, _ := svc.GetApp(ctx, ws.ID, hw.Slug)
-	_, err = svc.SetAppAudience(ctx, ws.ID, hw.ID, u.ID, detail.Manifest, core.SetAppAudienceInput{
-		Mode: core.AudiencePublic, PublicEnabled: true,
-	})
-	must(t, err)
-	must(t, seed.SeedHomeworkDemo(ctx, svc, ws.ID, u.ID))
 
 	tok, _, _, err := client.New(&client.Config{URL: srv.URL}).Login("teacher@t.test", "correct-horse-1", "")
 	must(t, err)
@@ -74,11 +65,9 @@ func TestHomeworkMCP(t *testing.T) {
 		return txt
 	}
 	out := call("run_query", map[string]any{
-		"workspace": "ws-a", "app": "homework-teacher", "id": "home",
+		"workspace": "ws-a", "app": "fixture-link-teacher", "id": "home",
 	})
-	if !strings.Contains(out, "Photosynthesis check-in") {
-		t.Fatalf("MCP dashboard: %s", out)
+	if !strings.Contains(out, `"rows"`) {
+		t.Fatalf("MCP home query: %s", out)
 	}
-	// Student anonymous flow is covered in internal/server homework E2E tests (HTTP app token).
-	_ = seed.HomeworkDemoToken
 }

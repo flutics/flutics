@@ -1,6 +1,6 @@
 manifest: 1
-name: Sales CRM
-slug: sales-crm
+name: Fixture CRM
+slug: fixture-crm
 version: 1.4.2
 description: Companies, deals and pipeline stages for the sales team.
 category: Sales Ops

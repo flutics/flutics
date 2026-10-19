@@ -8,7 +8,6 @@ mapfile -t staged < <(git diff --cached --name-only --diff-filter=ACM || true)
 ((${#staged[@]} == 0)) && exit 0
 
 need_web_tsc=false
-need_examples_tsc=false
 need_web_build=false
 ts_eslint=()
 js_eslint=()
@@ -20,12 +19,6 @@ for f in "${staged[@]}"; do
       need_web_build=true
       case "$f" in
         *.ts|*.tsx) need_web_tsc=true; ts_eslint+=("$f") ;;
-        *.js) js_eslint+=("$f") ;;
-      esac
-      ;;
-    examples/*)
-      case "$f" in
-        *.ts|*.tsx) need_examples_tsc=true; ts_eslint+=("$f") ;;
         *.js) js_eslint+=("$f") ;;
       esac
       ;;
@@ -56,7 +49,7 @@ if ((${#go_fmt[@]} > 0)); then
   fi
 fi
 
-if $need_web_tsc || $need_examples_tsc || ((${#ts_eslint[@]} + ${#js_eslint[@]} > 0)); then
+if $need_web_tsc || ((${#ts_eslint[@]} + ${#js_eslint[@]} > 0)); then
   if [[ ! -d web/node_modules ]]; then
     echo "pre-commit: run (cd web && npm ci) first" >&2
     exit 1
@@ -65,9 +58,6 @@ fi
 
 if $need_web_tsc; then
   (cd web && npm run typecheck)
-fi
-if $need_examples_tsc; then
-  (cd web && npm run typecheck:examples)
 fi
 
 if ((${#js_eslint[@]} > 0)); then

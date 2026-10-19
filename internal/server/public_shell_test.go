@@ -27,13 +27,13 @@ func TestPublicShellConfigAnonymous(t *testing.T) {
 func TestContentOriginPublicRedirect(t *testing.T) {
 	e := setup(t)
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest("GET", "/p/acme-sales/homework/t/demo-token", nil)
+	req := httptest.NewRequest("GET", "/p/acme-sales/"+fixtureLinkStudentSlug+"/t/demo-token", nil)
 	New(e.svc).ContentHandler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusFound {
 		t.Fatalf("redirect status: %d", rec.Code)
 	}
 	loc := rec.Header().Get("Location")
-	if !strings.Contains(loc, e.srv.URL) || !strings.Contains(loc, "/p/acme-sales/homework/t/demo-token") {
+	if !strings.Contains(loc, e.srv.URL) || !strings.Contains(loc, "/p/acme-sales/"+fixtureLinkStudentSlug+"/t/demo-token") {
 		t.Fatalf("location: %s", loc)
 	}
 }

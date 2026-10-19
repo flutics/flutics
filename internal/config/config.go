@@ -20,7 +20,6 @@ type Config struct {
 	DataDir          string
 	WebDir           string // built shell (Vite dist)
 	ToolchainDir     string // built toolchain (dist-toolchain)
-	ExamplesDir      string
 	Storage          string // local | s3 | postgres (default postgres)
 	StoragePath      string // local storage root (default DataDir/bundles)
 	S3Bucket         string
@@ -245,7 +244,6 @@ func Load() Config {
 		DataDir:          env("MEADOW_DATA_DIR", "./data"),
 		WebDir:           env("MEADOW_WEB_DIR", "./web/dist"),
 		ToolchainDir:     env("MEADOW_TOOLCHAIN_DIR", "./web/dist-toolchain"),
-		ExamplesDir:      env("MEADOW_EXAMPLES_DIR", "./examples"),
 		Storage:          env("MEADOW_STORAGE", "postgres"),
 		StoragePath:      env("MEADOW_STORAGE_PATH", ""),
 		S3Bucket:         env("MEADOW_S3_BUCKET", ""),

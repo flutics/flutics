@@ -16,10 +16,10 @@ func mustParse(t *testing.T, src string) *Manifest {
 	return m
 }
 
-func TestExamplesValidate(t *testing.T) {
-	files, _ := filepath.Glob("../../examples/*/meadow.yaml")
-	if len(files) < 3 {
-		t.Fatalf("expected example manifests, found %d", len(files))
+func TestFixtureManifestsValidate(t *testing.T) {
+	files, _ := filepath.Glob("../server/testdata/*/meadow.yaml")
+	if len(files) < 2 {
+		t.Fatalf("expected fixture manifests, found %d", len(files))
 	}
 	for _, f := range files {
 		b, _ := os.ReadFile(f)
@@ -215,7 +215,7 @@ func TestPlanDestructive(t *testing.T) {
 func TestPlanRoadmapRenameCardsDropsChecksBeforeRemap(t *testing.T) {
 	n := Names{Schema: "app_x", ExportSchema: "exports_app_x", Role: "app_x_rt", WorkspaceID: "00000000-0000-0000-0000-000000000001"}
 	oldBytes, _ := os.ReadFile("testdata/roadmap-v1.1.0.yaml")
-	nextBytes, _ := os.ReadFile("../../examples/roadmap/meadow.yaml")
+	nextBytes, _ := os.ReadFile("testdata/roadmap-v2.2.2.yaml")
 	old, _ := Parse(oldBytes)
 	next, _ := Parse(nextBytes)
 	p := BuildPlan(old, next, n)
@@ -242,7 +242,7 @@ func TestPlanRoadmapV110ToV220(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nextBytes, err := os.ReadFile("../../examples/roadmap/meadow.yaml")
+	nextBytes, err := os.ReadFile("testdata/roadmap-v2.2.2.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -299,7 +299,7 @@ func TestPlanRoadmapV110StepList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nextBytes, err := os.ReadFile("../../examples/roadmap/meadow.yaml")
+	nextBytes, err := os.ReadFile("testdata/roadmap-v2.2.2.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -331,7 +331,7 @@ func TestPlanRoadmapV110StepList(t *testing.T) {
 
 func TestPlanRoadmapRepublishAfterRenameIgnoresRenameFrom(t *testing.T) {
 	n := Names{Schema: "app_roadmap", ExportSchema: "exports_app_roadmap", Role: "app_roadmap_rt", WorkspaceID: "00000000-0000-0000-0000-000000000001"}
-	nextBytes, err := os.ReadFile("../../examples/roadmap/meadow.yaml")
+	nextBytes, err := os.ReadFile("testdata/roadmap-v2.2.2.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

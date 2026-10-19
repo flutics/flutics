@@ -108,7 +108,7 @@
   <div class="facts"><span class="tag p0">P0</span><span>Effort 0.5 d</span><span class="tag done">Done 2026-10-15</span></div>
   <dl>
     <dt>Shipped</dt><dd><ul><li><code>internal/manifest/strict.go</code> rejects unknown YAML keys at every level with a path (e.g. <code>actions.create_x.argz</code>) and a “did you mean” hint; <code>cache:</code> on queries is rejected until implemented.</li><li>Shared <code>manifest.Parse</code> is used by <code>meadow validate</code>, publish, and MCP <code>validate_manifest</code>.</li></ul></dd>
-    <dt>Acceptance criteria</dt><dd><ul class="checks"><li>All manifests under <code>examples/</code> still validate.</li><li>Tests with a misspelled key at the top level, in a table, column, query, arg, action, export and connection each fail with the right path.</li></ul></dd>
+    <dt>Acceptance criteria</dt><dd><ul class="checks"><li>Fixture manifests under <code>internal/**/testdata/</code> used in tests still validate.</li><li>Tests with a misspelled key at the top level, in a table, column, query, arg, action, export and connection each fail with the right path.</li></ul></dd>
   </dl>
 </section>
 <section class="item" id="pr-07">

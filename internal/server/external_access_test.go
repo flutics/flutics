@@ -90,7 +90,7 @@ func TestExternalAndPublicAccess(t *testing.T) {
 	if st := ext.do("GET", base+"/users", nil, nil); st != 403 {
 		t.Fatalf("external users page: want 403, got %d", st)
 	}
-	if st := ext.do("POST", base+"/apps/sales-crm/queries/list_companies", map[string]any{}, nil); st != 403 {
+	if st := ext.do("POST", base+"/apps/fixture-crm/queries/list_companies", map[string]any{}, nil); st != 403 {
 		t.Fatalf("external unshared app: want 403, got %d", st)
 	}
 	if st := ext.do("POST", base+"/apps/waitlist/queries/ping", map[string]any{}, nil); st != 403 {

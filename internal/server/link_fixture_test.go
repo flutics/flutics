@@ -1,0 +1,89 @@
+package server
+
+import (
+	"context"
+	"encoding/hex"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/meadow-platform/meadow/internal/auth"
+	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/rbac"
+)
+
+const (
+	fixtureLinkTeacherSlug = "fixture-link-teacher"
+	fixtureLinkStudentSlug = "fixture-link-student"
+	demoLinkToken          = "demo-seed-student-link-token-0001"
+)
+
+func publishLinkFixtures(t *testing.T, e *env) {
+	perms, _ := rbac.Effective(ctx, e.svc.DB, e.users["admin"].ID, e.wsA.ID)
+	for _, slug := range []string{fixtureLinkTeacherSlug, fixtureLinkStudentSlug} {
+		yaml, err := os.ReadFile("testdata/" + slug + "/meadow.yaml")
+		must(t, err)
+		_, err = e.svc.Publish(ctx, core.PublishInput{
+			WorkspaceID: e.wsA.ID, ManifestYAML: yaml, Bundle: []byte("export default function App(){return null}"),
+			ActorID: e.users["admin"].ID, Perms: perms, Trigger: "test",
+		})
+		must(t, err)
+	}
+	hw, _ := e.svc.FindApp(ctx, fixtureLinkStudentSlug)
+	detail, err := e.svc.GetApp(ctx, e.wsA.ID, hw.Slug)
+	must(t, err)
+	_, err = e.svc.SetAppAudience(ctx, e.wsA.ID, hw.ID, e.users["admin"].ID, detail.Manifest, core.SetAppAudienceInput{
+		Mode: core.AudiencePublic, PublicEnabled: true,
+	})
+	must(t, err)
+	must(t, seedLinkDemo(ctx, e.svc, e.wsA.ID, e.users["admin"].ID))
+}
+
+func seedLinkDemo(ctx context.Context, s *core.Service, wsID, adminID string) error {
+	teacher, err := s.FindApp(ctx, fixtureLinkTeacherSlug)
+	if err != nil {
+		return nil
+	}
+	hw, err := s.FindApp(ctx, fixtureLinkStudentSlug)
+	if err != nil {
+		return nil
+	}
+	detail, err := s.GetApp(ctx, wsID, hw.Slug)
+	if err != nil || detail.Manifest == nil {
+		return err
+	}
+	var schema string
+	if err := s.DB.QueryRow(ctx, `select schema_name from meadow.apps where id = $1`, teacher.ID).Scan(&schema); err != nil {
+		return err
+	}
+	var exists bool
+	if err := s.DB.QueryRow(ctx, `select exists(select 1 from `+schema+`.assignments where title = 'Photosynthesis check-in')`).Scan(&exists); err != nil {
+		return err
+	}
+	if exists {
+		return nil
+	}
+	var classID string
+	if err := s.DB.QueryRow(ctx, `insert into `+schema+`.classes(name, owner_id) values ('Biology 101', $1) returning id`, adminID).Scan(&classID); err != nil {
+		return err
+	}
+	var studentAID string
+	if err := s.DB.QueryRow(ctx, `insert into `+schema+`.students(class_id, name) values ($1, 'Student A') returning id`, classID).Scan(&studentAID); err != nil {
+		return err
+	}
+	due := time.Now().Add(7 * 24 * time.Hour)
+	var asgID string
+	if err := s.DB.QueryRow(ctx, `insert into `+schema+`.assignments(class_id, title, instructions_md, due_at, status, owner_id)
+		values ($1, 'Photosynthesis check-in', 'Answer in your own words.', $2, 'published', $3) returning id`, classID, due, adminID).Scan(&asgID); err != nil {
+		return err
+	}
+	if _, err := s.DB.Exec(ctx, `insert into `+schema+`.questions(assignment_id, position, kind, prompt_md, required, points)
+		values ($1, 0, 'text', 'What do plants need for photosynthesis?', true, 5),
+		       ($1, 1, 'audio', 'In one sentence, explain why leaves are green.', true, 5)`, asgID); err != nil {
+		return err
+	}
+	hash := hex.EncodeToString(auth.HashToken(demoLinkToken))
+	_, err = s.DB.Exec(ctx, `insert into `+schema+`.student_links(assignment_id, student_id, token_hash)
+		values ($1, $2, $3)`, asgID, studentAID, hash)
+	return err
+}
