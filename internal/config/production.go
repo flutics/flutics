@@ -44,7 +44,11 @@ func ValidateProduction(cfg Config) error {
 	}
 
 	if !dbSSLModeOK(cfg) {
-		add("DATABASE_URL (or MEADOW_DATABASE_URL) must use TLS (sslmode=require, verify-ca, or verify-full) or set MEADOW_DB_IAM_AUTH=true")
+		if cfg.DBAllowInsecure {
+			add("MEADOW_DB_ALLOW_INSECURE is set but DATABASE_URL does not use sslmode=disable")
+		} else {
+			add("DATABASE_URL (or MEADOW_DATABASE_URL) must use TLS (sslmode=require, verify-ca, or verify-full), set MEADOW_DB_IAM_AUTH=true, or set MEADOW_DB_ALLOW_INSECURE=true with sslmode=disable for a private network")
+		}
 	}
 	if cfg.HSTSMaxAgeInvalid {
 		add("MEADOW_HSTS_MAX_AGE must be a non-negative integer")
@@ -62,7 +66,7 @@ func ValidateProduction(cfg Config) error {
 	if cfg.LogLevel == "debug" {
 		add("MEADOW_LOG_LEVEL=debug is not allowed in production")
 	}
-	if cfg.RateLimitBackend == "memory" {
+	if cfg.RateLimitBackend == "memory" || (cfg.RateLimitBackend == "auto" && ResolveRateLimitBackend(cfg) == "memory") {
 		add("MEADOW_RATE_LIMIT_BACKEND=memory is not allowed in production (use postgres or redis)")
 	}
 	if cfg.Events == "inprocess" {
@@ -97,5 +101,18 @@ func dbSSLModeOK(cfg Config) bool {
 	if err != nil {
 		return false
 	}
-	return pc.TLSConfig != nil
+	if pc.TLSConfig != nil {
+		return true
+	}
+	if cfg.DBAllowInsecure {
+		if u, err := url.Parse(cfg.DatabaseURL); err == nil {
+			if mode := u.Query().Get("sslmode"); mode != "" {
+				return strings.EqualFold(mode, "disable")
+			}
+		}
+		if strings.EqualFold(pc.Config.RuntimeParams["sslmode"], "disable") {
+			return true
+		}
+	}
+	return false
 }
