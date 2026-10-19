@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/meadow-platform/meadow/internal/auth"
 	"github.com/meadow-platform/meadow/internal/events"
@@ -26,11 +28,15 @@ var MCPOAuthScopes = []string{
 var DefaultMCPOAuthScopes = MCPOAuthScopes
 
 const (
-	oauthAccessPrefix  = "mdw_oat_"
-	oauthRefreshPrefix = "mdw_ort_"
-	oauthAccessTTL     = time.Hour
-	oauthRefreshTTL    = 30 * 24 * time.Hour
-	oauthCodeTTL       = 5 * time.Minute
+	oauthAccessPrefix       = "mdw_oat_"
+	oauthRefreshPrefix      = "mdw_ort_"
+	oauthAccessTTL          = time.Hour
+	oauthRefreshTTL         = 30 * 24 * time.Hour
+	oauthCodeTTL            = 5 * time.Minute
+	oauthDCRClientMaxAge    = 30 * 24 * time.Hour
+	maxOAuthClientNameRunes = 100
+	maxOAuthRedirectURIs    = 10
+	maxOAuthRedirectURILen  = 2000
 )
 
 // OAuthClient is a registered OAuth client (RFC 7591 / manual).
@@ -97,6 +103,9 @@ func (s *Service) PutOAuthConfig(ctx context.Context, by string, c OAuthConfig) 
 		values ($1,$2,'', $3, now())
 		on conflict (key) do update set config = excluded.config, updated_by = excluded.updated_by, updated_at = now()`,
 		SettingOAuth, cfg, nullable(by))
+	if err == nil {
+		s.Audit(ctx, "", by, "", "oauth.settings.update", SettingOAuth, map[string]any{"dcr_enabled": c.DCREnabled})
+	}
 	return err
 }
 
@@ -153,8 +162,11 @@ func scopesSubset(have, want []string) bool {
 
 // ValidRedirectURI checks redirect URIs for OAuth clients.
 func ValidRedirectURI(uri string) bool {
+	if len(uri) > maxOAuthRedirectURILen {
+		return false
+	}
 	u, err := url.Parse(uri)
-	if err != nil || u.Fragment != "" {
+	if err != nil || u.Fragment != "" || u.User != nil {
 		return false
 	}
 	if u.Scheme == "https" && u.Host != "" {
@@ -162,9 +174,67 @@ func ValidRedirectURI(uri string) bool {
 	}
 	if u.Scheme == "http" {
 		h := strings.ToLower(u.Hostname())
-		return h == "localhost" || h == "127.0.0.1"
+		return h == "localhost" || h == "127.0.0.1" || h == "::1"
 	}
 	return false
+}
+
+func sanitizeOAuthClientName(name string) string {
+	name = strings.TrimSpace(name)
+	var b strings.Builder
+	for _, r := range name {
+		if r == unicode.ReplacementChar || r < 0x20 || r == 0x7f {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	out := b.String()
+	if utf8.RuneCountInString(out) > maxOAuthClientNameRunes {
+		runes := []rune(out)
+		out = string(runes[:maxOAuthClientNameRunes])
+	}
+	return out
+}
+
+func validateDCRInput(name string, redirectURIs []string, authMethod string) (string, error) {
+	name = sanitizeOAuthClientName(name)
+	if name == "" {
+		name = "MCP client"
+	}
+	if len(redirectURIs) == 0 {
+		return "", errf(400, "redirect_uris is required")
+	}
+	if len(redirectURIs) > maxOAuthRedirectURIs {
+		return "", errf(400, "too many redirect_uris")
+	}
+	for _, u := range redirectURIs {
+		if !ValidRedirectURI(u) {
+			return "", errf(400, "invalid redirect_uri %q", u)
+		}
+	}
+	if authMethod == "" {
+		authMethod = "none"
+	}
+	if authMethod != "none" && authMethod != "client_secret_post" && authMethod != "client_secret_basic" {
+		return "", errf(400, "invalid token_endpoint_auth_method")
+	}
+	return name, nil
+}
+
+// IntersectScopes returns scopes present in both lists.
+func IntersectScopes(a, b []string) []string {
+	set := map[string]bool{}
+	for _, x := range a {
+		set[x] = true
+	}
+	out := []string{}
+	for _, x := range b {
+		if set[x] {
+			out = append(out, x)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // RegisterOAuthClient dynamic client registration (RFC 7591).
@@ -188,23 +258,12 @@ func (s *Service) CreateOAuthClientManual(ctx context.Context, id, name string, 
 }
 
 func (s *Service) createOAuthClient(ctx context.Context, id, name string, redirectURIs []string, authMethod string, manual bool, secret string) (*OAuthClient, string, error) {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		name = "MCP client"
+	name, err := validateDCRInput(name, redirectURIs, authMethod)
+	if err != nil {
+		return nil, "", err
 	}
 	if authMethod == "" {
 		authMethod = "none"
-	}
-	if authMethod != "none" && authMethod != "client_secret_post" && authMethod != "client_secret_basic" {
-		return nil, "", errf(400, "invalid token_endpoint_auth_method")
-	}
-	if len(redirectURIs) == 0 {
-		return nil, "", errf(400, "redirect_uris is required")
-	}
-	for _, u := range redirectURIs {
-		if !ValidRedirectURI(u) {
-			return nil, "", errf(400, "invalid redirect_uri %q", u)
-		}
 	}
 	var secretHash []byte
 	rawSecret := ""
@@ -220,14 +279,18 @@ func (s *Service) createOAuthClient(ctx context.Context, id, name string, redire
 		id = events.NewID()
 	}
 	c := &OAuthClient{}
-	err := s.DB.QueryRow(ctx, `insert into meadow.oauth_clients(id, name, redirect_uris, token_endpoint_auth_method, secret_hash, manual)
+	err = s.DB.QueryRow(ctx, `insert into meadow.oauth_clients(id, name, redirect_uris, token_endpoint_auth_method, secret_hash, manual)
 		values ($1,$2,$3,$4,$5,$6) returning id, name, redirect_uris, token_endpoint_auth_method, disabled, manual, secret_hash is not null, created_at`,
 		id, name, redirectURIs, authMethod, secretHash, manual).Scan(
 		&c.ID, &c.Name, &c.RedirectURIs, &c.TokenEndpointAuthMethod, &c.Disabled, &c.Manual, &c.HasSecret, &c.CreatedAt)
 	if err != nil {
 		return nil, "", err
 	}
-	s.Audit(ctx, "", "", "", "oauth.client.register", c.ID, map[string]any{"manual": manual, "name": name})
+	meta := map[string]any{"manual": manual, "name": name, "ip": RequestMetaFrom(ctx).IP}
+	if manual {
+		meta["admin"] = RequestMetaFrom(ctx).ActorKind
+	}
+	s.Audit(ctx, "", "", "", "oauth.client.register", c.ID, meta)
 	return c, rawSecret, nil
 }
 
@@ -260,20 +323,48 @@ func (s *Service) GetOAuthClient(ctx context.Context, id string) (*OAuthClient, 
 	return c, nil
 }
 
-func (s *Service) SetOAuthClientDisabled(ctx context.Context, id string, disabled bool) error {
+func (s *Service) SetOAuthClientDisabled(ctx context.Context, id string, disabled bool, by string) error {
 	tag, err := s.DB.Exec(ctx, `update meadow.oauth_clients set disabled = $2 where id = $1`, id, disabled)
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
+	if err == nil && disabled {
+		s.revokeOAuthClientTokens(ctx, id)
+		s.Audit(ctx, "", by, "", "oauth.client.disable", id, nil)
+	}
 	return err
 }
 
-func (s *Service) DeleteOAuthClient(ctx context.Context, id string) error {
+func (s *Service) DeleteOAuthClient(ctx context.Context, id string, by string) error {
+	s.revokeOAuthClientTokens(ctx, id)
 	tag, err := s.DB.Exec(ctx, `delete from meadow.oauth_clients where id = $1`, id)
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
+	if err == nil {
+		s.Audit(ctx, "", by, "", "oauth.client.delete", id, nil)
+	}
 	return err
+}
+
+func (s *Service) revokeOAuthClientTokens(ctx context.Context, clientID string) {
+	s.DB.Exec(ctx, `update meadow.oauth_access_tokens set revoked_at = now() where client_id = $1 and revoked_at is null`, clientID)
+	s.DB.Exec(ctx, `update meadow.oauth_refresh_tokens set revoked_at = now() where client_id = $1 and revoked_at is null`, clientID)
+}
+
+// RevokeOAuthForUser revokes grants and tokens when a user is suspended.
+func (s *Service) RevokeOAuthForUser(ctx context.Context, userID string) {
+	rows, _ := s.DB.Query(ctx, `select id::text from meadow.oauth_grants where user_id = $1 and revoked_at is null`, userID)
+	for rows != nil && rows.Next() {
+		var id string
+		rows.Scan(&id)
+		s.DB.Exec(ctx, `update meadow.oauth_grants set revoked_at = now() where id = $1::uuid`, id)
+		s.DB.Exec(ctx, `update meadow.oauth_access_tokens set revoked_at = now() where grant_id = $1::uuid and revoked_at is null`, id)
+		s.DB.Exec(ctx, `update meadow.oauth_refresh_tokens set revoked_at = now() where grant_id = $1::uuid and revoked_at is null`, id)
+	}
+	if rows != nil {
+		rows.Close()
+	}
 }
 
 func (s *Service) OAuthClientSecretOK(ctx context.Context, id, secret string) bool {
@@ -348,6 +439,8 @@ func (s *Service) UpsertOAuthGrant(ctx context.Context, userID, clientID, worksp
 	if err != nil {
 		return "", err
 	}
+	s.DB.Exec(ctx, `update meadow.oauth_access_tokens set revoked_at = now() where grant_id = $1::uuid and revoked_at is null`, id)
+	s.DB.Exec(ctx, `update meadow.oauth_refresh_tokens set revoked_at = now() where grant_id = $1::uuid and revoked_at is null`, id)
 	s.Audit(ctx, workspaceID, userID, "", "oauth.consent", clientID, map[string]any{"scopes": scopes})
 	return id, nil
 }
@@ -402,14 +495,15 @@ func (s *Service) IssueOAuthAuthCode(ctx context.Context, grantID string, in OAu
 		return "", errf(400, "invalid redirect_uri")
 	}
 	raw := auth.NewToken("mdw_oac_")
+	familyID := events.NewID()
 	exp := time.Now().Add(oauthCodeTTL)
 	var ws any
 	if in.WorkspaceID != "" {
 		ws = in.WorkspaceID
 	}
-	_, err = s.DB.Exec(ctx, `insert into meadow.oauth_authorization_codes(code_hash, client_id, grant_id, user_id, redirect_uri, scopes, resource, workspace_id, code_challenge, expires_at)
-		values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-		auth.HashToken(raw), in.ClientID, grantID, in.UserID, in.RedirectURI, scopes, in.Resource, ws, in.CodeChallenge, exp)
+	_, err = s.DB.Exec(ctx, `insert into meadow.oauth_authorization_codes(code_hash, client_id, grant_id, user_id, redirect_uri, scopes, resource, workspace_id, code_challenge, expires_at, family_id)
+		values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+		auth.HashToken(raw), in.ClientID, grantID, in.UserID, in.RedirectURI, scopes, in.Resource, ws, in.CodeChallenge, exp, familyID)
 	if err != nil {
 		return "", err
 	}
@@ -424,6 +518,7 @@ type OAuthCodeRedemption struct {
 	Scopes      []string
 	Resource    string
 	WorkspaceID *string
+	FamilyID    string
 }
 
 // RedeemOAuthAuthCode validates PKCE and marks the code used.
@@ -434,14 +529,22 @@ func (s *Service) RedeemOAuthAuthCode(ctx context.Context, code, clientID, redir
 	var used *time.Time
 	var exp time.Time
 	var ws *string
-	err := s.DB.QueryRow(ctx, `select grant_id, user_id, client_id, redirect_uri, scopes, resource, code_challenge, used_at, expires_at, workspace_id
+	var familyID *string
+	err := s.DB.QueryRow(ctx, `select grant_id, user_id, client_id, redirect_uri, scopes, resource, code_challenge, used_at, expires_at, workspace_id, family_id::text
 		from meadow.oauth_authorization_codes where code_hash = $1`, h).Scan(
-		&red.GrantID, &red.UserID, &red.ClientID, &red.RedirectURI, &red.Scopes, &red.Resource, &challenge, &used, &exp, &ws)
+		&red.GrantID, &red.UserID, &red.ClientID, &red.RedirectURI, &red.Scopes, &red.Resource, &challenge, &used, &exp, &ws, &familyID)
 	if err != nil {
 		return nil, errf(400, "invalid authorization code")
 	}
-	if used != nil || time.Now().After(exp) {
-		return nil, errf(400, "authorization code expired or already used")
+	if used != nil {
+		if familyID != nil && *familyID != "" {
+			s.revokeOAuthTokenFamily(ctx, *familyID)
+			s.Audit(ctx, "", red.UserID, "", "oauth.code.reuse", red.ClientID, map[string]any{"family_id": *familyID})
+		}
+		return nil, errf(400, "authorization code already used")
+	}
+	if time.Now().After(exp) {
+		return nil, errf(400, "authorization code expired")
 	}
 	if red.ClientID != clientID || red.RedirectURI != redirectURI {
 		return nil, errf(400, "authorization code mismatch")
@@ -451,20 +554,57 @@ func (s *Service) RedeemOAuthAuthCode(ctx context.Context, code, clientID, redir
 	}
 	tag, err := s.DB.Exec(ctx, `update meadow.oauth_authorization_codes set used_at = now() where code_hash = $1 and used_at is null`, h)
 	if err != nil || tag.RowsAffected() == 0 {
+		if familyID != nil && *familyID != "" {
+			s.revokeOAuthTokenFamily(ctx, *familyID)
+			s.Audit(ctx, "", red.UserID, "", "oauth.code.reuse", red.ClientID, map[string]any{"family_id": *familyID})
+		}
 		return nil, errf(400, "authorization code already used")
 	}
 	red.WorkspaceID = ws
+	if familyID != nil {
+		red.FamilyID = *familyID
+	}
 	s.Audit(ctx, "", red.UserID, "", "oauth.code.redeem", clientID, map[string]any{"grant_id": red.GrantID})
 	return &red, nil
 }
 
+// ValidatePKCEChallenge checks S256 challenge form (43 base64url chars).
+func ValidatePKCEChallenge(challenge string) bool {
+	if len(challenge) != 43 {
+		return false
+	}
+	for i := 0; i < len(challenge); i++ {
+		c := challenge[i]
+		if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// ValidatePKCEVerifier checks RFC 7636 verifier length and charset.
+func ValidatePKCEVerifier(verifier string) bool {
+	if len(verifier) < 43 || len(verifier) > 128 {
+		return false
+	}
+	for i := 0; i < len(verifier); i++ {
+		c := verifier[i]
+		if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '_' || c == '~' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
 func verifyPKCE(verifier, challenge string) bool {
-	if verifier == "" || challenge == "" {
+	if !ValidatePKCEVerifier(verifier) || !ValidatePKCEChallenge(challenge) {
 		return false
 	}
 	sum := sha256.Sum256([]byte(verifier))
 	got := base64.RawURLEncoding.EncodeToString(sum[:])
-	return got == challenge
+	return subtle.ConstantTimeCompare([]byte(got), []byte(challenge)) == 1
 }
 
 type OAuthTokenPair struct {
@@ -476,7 +616,11 @@ type OAuthTokenPair struct {
 
 // IssueOAuthTokensFromCode mints access + refresh tokens after code exchange.
 func (s *Service) IssueOAuthTokensFromCode(ctx context.Context, red *OAuthCodeRedemption) (*OAuthTokenPair, error) {
-	return s.mintOAuthTokens(ctx, red.GrantID, red.UserID, red.ClientID, red.Scopes, red.Resource, red.WorkspaceID, events.NewID())
+	fid := red.FamilyID
+	if fid == "" {
+		fid = events.NewID()
+	}
+	return s.mintOAuthTokens(ctx, red.GrantID, red.UserID, red.ClientID, red.Scopes, red.Resource, red.WorkspaceID, fid)
 }
 
 // IssueOAuthTokensFromRefresh rotates refresh tokens.
@@ -488,15 +632,33 @@ func (s *Service) IssueOAuthTokensFromRefresh(ctx context.Context, rawRefresh, c
 	var ws *string
 	var revoked *time.Time
 	var exp time.Time
-	err := s.DB.QueryRow(ctx, `select grant_id, user_id, family_id, scopes, resource, workspace_id, revoked_at, expires_at
-		from meadow.oauth_refresh_tokens where token_hash = $1 and client_id = $2`, h, clientID).Scan(
-		&grantID, &userID, &familyID, &scopes, &resource, &ws, &revoked, &exp)
+	var grantScopes []string
+	var grantWS *string
+	var grantRevoked *time.Time
+	err := s.DB.QueryRow(ctx, `select r.grant_id, r.user_id, r.family_id::text, r.scopes, r.resource, r.workspace_id, r.revoked_at, r.expires_at, g.scopes, g.workspace_id, g.revoked_at
+		from meadow.oauth_refresh_tokens r
+		join meadow.oauth_grants g on g.id = r.grant_id
+		join meadow.oauth_clients c on c.id = r.client_id
+		join meadow.users u on u.id = r.user_id
+		where r.token_hash = $1 and r.client_id = $2 and u.status = 'active' and g.revoked_at is null and not c.disabled`, h, clientID).Scan(
+		&grantID, &userID, &familyID, &scopes, &resource, &ws, &revoked, &exp, &grantScopes, &grantWS, &grantRevoked)
 	if err != nil {
 		return nil, errf(400, "invalid refresh token")
 	}
 	if revoked != nil {
 		s.revokeOAuthTokenFamily(ctx, familyID)
+		s.Audit(ctx, "", userID, "", "oauth.refresh.reuse", clientID, map[string]any{"family_id": familyID})
 		return nil, errf(400, "refresh token reuse detected")
+	}
+	if grantRevoked != nil {
+		return nil, errf(400, "invalid refresh token")
+	}
+	scopes = IntersectScopes(scopes, grantScopes)
+	if len(scopes) == 0 {
+		return nil, errf(400, "invalid refresh token")
+	}
+	if grantWS != nil {
+		ws = grantWS
 	}
 	if time.Now().After(exp) {
 		return nil, errf(400, "refresh token expired")
@@ -504,6 +666,7 @@ func (s *Service) IssueOAuthTokensFromRefresh(ctx context.Context, rawRefresh, c
 	tag, err := s.DB.Exec(ctx, `update meadow.oauth_refresh_tokens set revoked_at = now() where token_hash = $1 and revoked_at is null`, h)
 	if err != nil || tag.RowsAffected() == 0 {
 		s.revokeOAuthTokenFamily(ctx, familyID)
+		s.Audit(ctx, "", userID, "", "oauth.refresh.reuse", clientID, map[string]any{"family_id": familyID})
 		return nil, errf(400, "refresh token reuse detected")
 	}
 	return s.mintOAuthTokens(ctx, grantID, userID, clientID, scopes, resource, ws, familyID)
@@ -573,8 +736,11 @@ func (s *Service) OAuthAccessTokenByRaw(ctx context.Context, raw string, expectR
 	var revoked *time.Time
 	var wsID *string
 	err := s.DB.QueryRow(ctx, `select t.id::text, t.user_id::text, t.client_id, t.grant_id::text, t.workspace_id::text, t.scopes, t.resource, t.prefix, t.expires_at, t.revoked_at
-		from meadow.oauth_access_tokens t join meadow.users u on u.id = t.user_id
-		where t.token_hash = $1 and u.status = 'active'`, auth.HashToken(raw)).Scan(
+		from meadow.oauth_access_tokens t
+		join meadow.users u on u.id = t.user_id
+		join meadow.oauth_grants g on g.id = t.grant_id
+		join meadow.oauth_clients c on c.id = t.client_id
+		where t.token_hash = $1 and u.status = 'active' and g.revoked_at is null and not c.disabled`, auth.HashToken(raw)).Scan(
 		&t.ID, &t.UserID, &t.ClientID, &t.GrantID, &wsID, &t.Scopes, &t.Resource, &t.Prefix, &exp, &revoked)
 	if wsID != nil && *wsID != "" {
 		t.WorkspaceID = wsID
@@ -614,4 +780,16 @@ func (s *Service) RevokeOAuthToken(ctx context.Context, raw, clientID string) er
 		return nil
 	}
 	return nil
+}
+
+// OAuthDCRClientsCleanupJob deletes stale dynamically registered clients with no grants.
+func (s *Service) OAuthDCRClientsCleanupJob(ctx context.Context) error {
+	cutoff := time.Now().Add(-oauthDCRClientMaxAge)
+	tag, err := s.DB.Exec(ctx, `delete from meadow.oauth_clients c
+		where not c.manual and c.created_at < $1
+		and not exists (select 1 from meadow.oauth_grants g where g.client_id = c.id)`, cutoff)
+	if err == nil && tag.RowsAffected() > 0 {
+		s.Audit(ctx, "", "", "", "oauth.client.cleanup", "", map[string]any{"removed": tag.RowsAffected()})
+	}
+	return err
 }
