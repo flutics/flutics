@@ -20,6 +20,7 @@ import { Events } from './pages/events';
 import { Audit } from './pages/audit';
 import { Data } from './pages/data';
 import { Settings } from './pages/settings';
+import { OAuthConsent } from './pages/oauthconsent';
 import { Forbidden } from './forbidden';
 import { useShell } from './shell';
 import { type Branding, resolvedPrimary } from './branding';
@@ -89,6 +90,7 @@ function Root() {
     <ConfigProvider theme={antdTheme(mode, branding)}>
       <Routes>
         <Route path="/login" element={me ? <Navigate to={postLoginDestination(loc.search)} replace /> : <Login mode={mode} />} />
+        <Route path="/oauth/consent" element={<RequireAuth me={me ?? null}>{me && <OAuthConsent me={me} />}</RequireAuth>} />
         <Route path="/" element={me ? <DefaultWorkspace me={me} /> : <Navigate to={loginHref('/')} replace />} />
         <Route path="/w/:ws" element={<RequireAuth me={me ?? null}>{me && <Shell me={me} onTheme={onTheme} onBranding={onBranding} />}</RequireAuth>}>
           <Route index element={<Navigate to="home" replace />} />

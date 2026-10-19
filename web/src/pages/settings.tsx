@@ -263,6 +263,117 @@ function Appearance() {
 
 const SCOPES = ['apps:read', 'apps:create', 'apps:update', 'apps:delete', 'apps:execute', 'workspaces:read', 'users:read', 'groups:read'];
 
+function ConnectedApps() {
+  const toast = useToast();
+  const [grants, setGrants] = useState<any[]>([]);
+  const load = useCallback(async () => setGrants(await get('/me/oauth/grants')), []);
+  useEffect(() => {
+    load();
+  }, [load]);
+  const revoke = async (id: string) => {
+    await del('/me/oauth/grants/' + id);
+    toast('Disconnected');
+    load();
+  };
+  return (
+    <>
+      <p className="ds" style={{ marginBottom: 12 }}>Apps that can access Meadow on your behalf via OAuth (ChatGPT, Grok, Claude, …).</p>
+      <table className="tbl">
+        <thead>
+          <tr>
+            <th>App</th>
+            <th>Scopes</th>
+            <th>Workspace</th>
+            <th>Connected</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {grants.map((g) => (
+            <tr key={g.id}>
+              <td><b>{g.client_name || g.client_id}</b></td>
+              <td className="mono" style={{ whiteSpace: 'normal' }}>{g.scopes?.join(', ')}</td>
+              <td className="sub">{g.workspace || '—'}</td>
+              <td className="sub">{fmtDate(g.created_at)}</td>
+              <td style={{ textAlign: 'right' }}>
+                <button type="button" className="btn sm gh" style={{ color: 'var(--red)' }} onClick={() => revoke(g.id)}>Revoke</button>
+              </td>
+            </tr>
+          ))}
+          {grants.length === 0 && (
+            <tr className="empty-row"><td colSpan={5}>No connected apps</td></tr>
+          )}
+        </tbody>
+      </table>
+    </>
+  );
+}
+
+function OAuthAdmin() {
+  const toast = useToast();
+  const [data, setData] = useState<{ clients: any[]; dcr_enabled: boolean }>({ clients: [], dcr_enabled: true });
+  const [form, setForm] = useState<{ id: string; name: string; redirect_uris: string } | null>(null);
+  const [secret, setSecret] = useState<string | null>(null);
+  const reload = () => get('/admin/oauth/clients').then(setData);
+  useEffect(() => {
+    reload();
+  }, []);
+  const saveDcr = async (on: boolean) => {
+    await put('/admin/oauth/settings', { dcr_enabled: on });
+    toast('Saved');
+    reload();
+  };
+  const create = async () => {
+    const uris = form!.redirect_uris.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
+    const r = await post('/admin/oauth/clients', { id: form!.id || undefined, name: form!.name, redirect_uris: uris, token_endpoint_auth_method: 'none' });
+    setSecret(r.client_secret || null);
+    setForm(null);
+    reload();
+  };
+  return (
+    <div className="panel" style={{ maxWidth: 900 }}>
+      <div className="srow">
+        <div className="l"><b>Open dynamic registration</b><span>Let remote clients register via RFC 7591</span></div>
+        <button type="button" role="switch" aria-checked={data.dcr_enabled} className={`sw${data.dcr_enabled ? ' on' : ''}`} onClick={() => saveDcr(!data.dcr_enabled)} />
+      </div>
+      {secret && (
+        <div className="panel" style={{ marginTop: 12, borderColor: 'var(--acbd)' }}>
+          <p className="ds">Client secret (copy now):</p>
+          <input className="inp mono" readOnly value={secret} />
+        </div>
+      )}
+      <div className="pg-h" style={{ marginTop: 16 }}>
+        <span>Registered clients</span>
+        <button type="button" className="btn p" onClick={() => setForm({ id: '', name: '', redirect_uris: 'http://localhost:9999/cb' })}>Register client</button>
+      </div>
+      <table className="tbl">
+        <thead><tr><th>Name</th><th>Client ID</th><th>Redirects</th><th></th></tr></thead>
+        <tbody>
+          {data.clients.map((c) => (
+            <tr key={c.id}>
+              <td>{c.name}</td>
+              <td className="mono">{c.id}</td>
+              <td className="sub mono" style={{ maxWidth: 280, whiteSpace: 'normal' }}>{c.redirect_uris?.join(', ')}</td>
+              <td style={{ textAlign: 'right' }}>
+                <button type="button" className="btn sm gh" onClick={async () => { await del('/admin/oauth/clients/' + c.id); reload(); }}>Delete</button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <Modal title="Register OAuth client" open={!!form} onCancel={() => setForm(null)} onOk={create} okText="Create">
+        {form && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="fld"><label>Client ID (optional)</label><Input value={form.id} onChange={(e) => setForm({ ...form, id: e.target.value })} placeholder="Auto-generated if empty" /></div>
+            <div className="fld"><label>Name</label><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
+            <div className="fld"><label>Redirect URIs (one per line)</label><Input.TextArea rows={3} value={form.redirect_uris} onChange={(e) => setForm({ ...form, redirect_uris: e.target.value })} /></div>
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+}
+
 function Tokens() {
   const { ws, me } = useShell();
   const toast = useToast();
@@ -1077,9 +1188,10 @@ export function Settings() {
     ['profile', 'Profile'],
     ['appearance', 'Appearance'],
     ['tokens', 'API tokens'],
+    ['connected', 'Connected apps'],
   ];
   if (can('workspaces:update')) tabs.push(['branding', 'Branding'], ['sso', 'SSO & SCIM'], ['connections', 'Connections'], ['quotas', 'Quotas']);
-  if (me.instance_admin) tabs.push(['storage', 'Storage'], ['telemetry', 'Telemetry']);
+  if (me.instance_admin) tabs.push(['storage', 'Storage'], ['telemetry', 'Telemetry'], ['oauth', 'OAuth clients']);
   return (
     <div className="pg">
       <PageH title="Settings" />
@@ -1098,12 +1210,14 @@ export function Settings() {
       {tab === 'profile' && <Profile />}
       {tab === 'appearance' && <Appearance />}
       {tab === 'tokens' && <Tokens />}
+      {tab === 'connected' && <ConnectedApps />}
       {tab === 'branding' && can('workspaces:update') && <WorkspaceBrandingAdmin />}
       {tab === 'sso' && can('workspaces:update') && <SSO />}
       {tab === 'connections' && can('workspaces:update') && <ConnectionsAdmin />}
       {tab === 'quotas' && can('workspaces:update') && <QuotasAdmin />}
       {tab === 'storage' && me.instance_admin && <Storage />}
       {tab === 'telemetry' && me.instance_admin && <Telemetry />}
+      {tab === 'oauth' && me.instance_admin && <OAuthAdmin />}
     </div>
   );
 }

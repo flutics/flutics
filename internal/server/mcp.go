@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"time"
 
 	meadowclient "github.com/meadow-platform/meadow/internal/client"
@@ -29,6 +30,10 @@ type mcpPrincipalKey struct{}
 //   - Each tool call goes through the full API handler in-process with the
 //     caller's credentials, so route permissions, token scopes, workspace
 //     binding, rate limits and RLS are exactly those of the REST API.
+func (s *Server) authenticateMCP(r *http.Request) (*Principal, error) {
+	return s.authenticate(r, User)
+}
+
 func (s *Server) mcpHTTP(root func() http.Handler) http.Handler {
 	sdk := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
 		c, _ := r.Context().Value(mcpClientKey{}).(*meadowclient.Client)
@@ -64,13 +69,19 @@ func (s *Server) mcpHTTP(root func() http.Handler) http.Handler {
 			writeErr(w, &core.Error{Status: 404, Msg: "MCP server is disabled (MCP_SERVER_ENABLED=false)"})
 			return
 		}
-		if o := r.Header.Get("Origin"); o != "" && !s.originAllowed(r) {
+		// Cross-origin browser MCP clients use bearer tokens only (no session cookies).
+		if o := r.Header.Get("Origin"); o != "" && !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") && !s.originAllowed(r) {
 			writeErr(w, &core.Error{Status: 403, Msg: "cross-origin request rejected"})
 			return
 		}
-		p, err := s.authenticate(r, User)
+		p, err := s.authenticateMCP(r)
 		if err != nil {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="meadow"`)
+			code, desc := "", ""
+			if e, ok := core.AsError(err); ok && e.Status == 401 {
+				code = "invalid_token"
+				desc = e.Msg
+			}
+			s.setMCPWWWAuthenticate(w, code, desc)
 			writeErr(w, err)
 			return
 		}
@@ -90,6 +101,9 @@ func (s *Server) mcpHTTP(root func() http.Handler) http.Handler {
 		}
 		if p.Kind == "session" {
 			fwd.Set("Origin", s.Svc.Cfg.PublicURL) // the outer request passed the origin + CSRF checks
+		}
+		if p.Kind == "oauth" || p.Kind == "pat" {
+			fwd.Set("Authorization", r.Header.Get("Authorization"))
 		}
 		c := &meadowclient.Client{URL: "http://meadow.internal", HTTP: &http.Client{Timeout: 2 * time.Minute,
 			Transport: loopback{h: root(), hdr: fwd, remote: r.RemoteAddr}}}
