@@ -174,6 +174,7 @@ func run(cfg config.Config, migrateOnly, bootstrapFlag bool, log *slog.Logger) e
 		{Name: "cleanup", Every: 10 * time.Minute, Delay: time.Minute, Run: svc.Cleanup},
 		{Name: "audit_prune", Every: 24 * time.Hour, Delay: 2 * time.Minute, Run: svc.PruneAuditJob},
 		{Name: "upload_cleanup", Every: 15 * time.Minute, Delay: 90 * time.Second, Run: svc.UploadCleanupJob},
+		{Name: "oauth_dcr_cleanup", Every: 24 * time.Hour, Delay: 3 * time.Minute, Run: svc.OAuthDCRClientsCleanupJob},
 	}
 	if cfg.Telemetry {
 		jobs = append(jobs, tel.Job())
