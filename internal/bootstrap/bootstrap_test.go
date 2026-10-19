@@ -43,6 +43,54 @@ func TestBootstrapAdmin_idempotent(t *testing.T) {
 	}
 }
 
+func TestBootstrapAdmin_shortPasswordLeavesNoRows(t *testing.T) {
+	pool, cfg, store := testdb.Open(t, "bootstrap_short_pw")
+	ctx := context.Background()
+	svc := core.New(pool, store, cfg)
+	opt := Options{
+		Email:    "owner@example.com",
+		Password: "short",
+	}
+	err := Run(ctx, svc, opt)
+	if err == nil || err.Error() != "MEADOW_BOOTSTRAP_ADMIN_PASSWORD must be at least 8 characters" {
+		t.Fatalf("Run: %v", err)
+	}
+	var orgs, users int
+	pool.QueryRow(ctx, `select count(*) from meadow.orgs`).Scan(&orgs)
+	pool.QueryRow(ctx, `select count(*) from meadow.users`).Scan(&users)
+	if orgs != 0 || users != 0 {
+		t.Fatalf("bootstrap must leave no rows on validation failure: orgs=%d users=%d", orgs, users)
+	}
+}
+
+func TestBootstrapAdmin_reusesExistingOrg(t *testing.T) {
+	pool, cfg, store := testdb.Open(t, "bootstrap_reuse_org")
+	ctx := context.Background()
+	svc := core.New(pool, store, cfg)
+	var orgID string
+	if err := pool.QueryRow(ctx, `insert into meadow.orgs(slug, name) values ('organization', 'Organization') returning id`).Scan(&orgID); err != nil {
+		t.Fatal(err)
+	}
+	opt := Options{
+		Email:     "owner@example.com",
+		Password:  "long-bootstrap-password-1",
+		OrgName:   "Organization",
+		Workspace: "Main",
+	}
+	if err := Run(ctx, svc, opt); err != nil {
+		t.Fatal(err)
+	}
+	var orgs, users, workspaces int
+	var reusedID string
+	pool.QueryRow(ctx, `select count(*) from meadow.orgs`).Scan(&orgs)
+	pool.QueryRow(ctx, `select id from meadow.orgs where slug = 'organization'`).Scan(&reusedID)
+	pool.QueryRow(ctx, `select count(*) from meadow.users`).Scan(&users)
+	pool.QueryRow(ctx, `select count(*) from meadow.workspaces`).Scan(&workspaces)
+	if orgs != 1 || reusedID != orgID || users != 1 || workspaces != 1 {
+		t.Fatalf("orgs=%d reused=%s want %s users=%d workspaces=%d", orgs, reusedID, orgID, users, workspaces)
+	}
+}
+
 func TestBootstrapAdmin_skipsWithoutCredentials(t *testing.T) {
 	pool, cfg, store := testdb.Open(t, "bootstrap_skip")
 	ctx := context.Background()
