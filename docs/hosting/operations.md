@@ -27,6 +27,35 @@ lock; app schemas only change when an app is published.
   until the rollout finishes (add columns and tables; drop in a later release),
   because old and new instances share the database during a rolling deploy.
 
+### In-app update check (optional)
+
+Instance admins see **Settings > Telemetry > Software updates** when a newer
+`X.Y.Z` tag exists on the configured image within the running major version.
+The server checks about every six hours (`MEADOW_UPDATE_INTERVAL`, default
+`6h`). Disable with `MEADOW_UPDATE_CHECK=off` or `DO_NOT_TRACK=1`.
+
+Release images publish `X.Y.Z`, `X.Y`, `X`, and `latest`. Pin the major tag
+(for example `ghcr.io/meadow-platform/meadow:1`) so Watchtower or a manual pull
+stays on one major line.
+
+**Watchtower sidecar (admin-triggered only):** set `MEADOW_UPDATER_URL` (for
+example `http://watchtower:8080`) and `MEADOW_UPDATER_TOKEN` to match
+`WATCHTOWER_HTTP_API_TOKEN`. **Update now** writes a `pg_dump` under
+`MEADOW_DATA_DIR/backups/` (keeps the last three), calls
+`POST {MEADOW_UPDATER_URL}/v1/update`, and records an audit entry. The
+maintained fork [`nickfedor/watchtower`](https://github.com/nicholas-fedor/watchtower)
+replaces archived `containrrr/watchtower` with the same HTTP API. Example:
+[`examples/docker-compose-watchtower.yml`](examples/docker-compose-watchtower.yml).
+
+**CyberPanel / plain Docker:** run the Watchtower container on the same host
+with the Docker socket mounted; label only the Meadow container with
+`com.centurylinklabs.watchtower.enable=true`. Watchtower has full Docker socket
+access — treat the API token like a root password.
+
+**Rollback:** pin the previous image tag and restore the latest
+`pre-update-*.dump` from `MEADOW_DATA_DIR/backups/`. Meadow does not
+auto-rollback in this release.
+
 ## Zero-downtime deploys
 
 Needs at least two instances behind a load balancer that health-checks
