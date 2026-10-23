@@ -13,6 +13,17 @@ aio_as_postgres() {
   fi
 }
 
+aio_psql_admin() {
+  _args=""
+  if [ -n "${AIO_PG_ADMIN_SOCKET:-}" ]; then
+    _args="-h ${AIO_PG_ADMIN_SOCKET} -p ${PGPORT:-5432}"
+  elif [ -n "${AIO_PG_USE_HOST:-}" ]; then
+    _args="-h 127.0.0.1 -p ${PGPORT:-5432}"
+  fi
+  # shellcheck disable=SC2086
+  aio_as_postgres psql $_args -v ON_ERROR_STOP=1 postgres "$@"
+}
+
 aio_secret_write() {
   _file="$1"
   _value="$2"
@@ -63,8 +74,9 @@ aio_pg_ensure_auth() {
   _backup_pw="$(aio_secret_read "$_backup_pw_file")"
   _postgres_pw="$(aio_secret_read "$_postgres_pw_file")"
 
-  aio_as_postgres psql -v ON_ERROR_STOP=1 postgres <<EOSQL
-ALTER ROLE postgres PASSWORD '${_postgres_pw}';
+  _super="$(aio_psql_admin -Atqc "SELECT current_user")"
+  aio_psql_admin <<EOSQL
+ALTER ROLE ${_super} PASSWORD '${_postgres_pw}';
 ALTER ROLE meadow PASSWORD '${_meadow_pw}';
 DO \$\$
 BEGIN
