@@ -6,11 +6,15 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
 	"path"
+	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const deliveryField = "$delivery"
@@ -26,6 +30,78 @@ var DeliveryMIMEs = []string{
 	"text/csv",
 	"image/png",
 	"application/json",
+}
+
+var deliveryTextByExt = map[string]string{
+	".csv":  "text/csv",
+	".json": "application/json",
+}
+
+// sniffDeliveryMIME validates SDK delivery bytes. Binary types must match sniffing;
+// text/csv and application/json may be declared when bytes sniff as generic text.
+func sniffDeliveryMIME(data []byte, filename, declaredCT string) (string, error) {
+	if len(data) == 0 {
+		return "", errf(400, "empty file")
+	}
+	detected := strings.ToLower(strings.TrimSpace(strings.Split(http.DetectContentType(data), ";")[0]))
+	switch detected {
+	case "application/pdf", "image/png":
+		if !mimeAllowed(detected, DeliveryMIMEs) {
+			return "", errf(400, "content type %q is not allowed", detected)
+		}
+		return detected, nil
+	}
+	if deliveryTextSniff(detected) {
+		return deliveryDeclaredTextMIME(data, filename, declaredCT)
+	}
+	if mimeAllowed(detected, DeliveryMIMEs) {
+		return detected, nil
+	}
+	return "", errf(400, "content type %q is not allowed", detected)
+}
+
+func deliveryTextSniff(detected string) bool {
+	if detected == "text/plain" {
+		return true
+	}
+	return strings.HasPrefix(detected, "text/") && detected != "text/csv"
+}
+
+func deliveryDeclaredTextMIME(data []byte, filename, declaredCT string) (string, error) {
+	declared := strings.ToLower(strings.TrimSpace(strings.Split(declaredCT, ";")[0]))
+	if !mimeAllowed(declared, DeliveryMIMEs) || (declared != "text/csv" && declared != "application/json") {
+		return "", errf(400, "content type %q is not allowed", declared)
+	}
+	ext := strings.ToLower(filepath.Ext(filename))
+	wantExt := ""
+	for e, mime := range deliveryTextByExt {
+		if mime == declared {
+			wantExt = e
+			break
+		}
+	}
+	if ext != wantExt {
+		return "", errf(400, "file extension is not allowed")
+	}
+	if bytesContainsNUL(data) || !utf8.Valid(data) {
+		return "", errf(400, "text content must be valid UTF-8")
+	}
+	if declared == "application/json" && !json.Valid(data) {
+		return "", errf(400, "invalid JSON")
+	}
+	if declared == "text/csv" {
+		return "text/csv; charset=utf-8", nil
+	}
+	return "application/json", nil
+}
+
+func bytesContainsNUL(b []byte) bool {
+	for _, c := range b {
+		if c == 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // StageSDKDelivery stores bytes for a short-lived signed download/open URL.
@@ -45,11 +121,10 @@ func (s *Service) StageSDKDelivery(ctx context.Context, appID, filename, declare
 	if len(data) > DeliveryMaxBytes {
 		return "", errf(400, "file exceeds maximum size (%d bytes)", DeliveryMaxBytes)
 	}
-	ct, err := sniffMIME(data, filename, DeliveryMIMEs, nil)
+	ct, err := sniffDeliveryMIME(data, filename, declaredCT)
 	if err != nil {
 		return "", err
 	}
-	_ = declaredCT
 	actor := uploadActorKey(id)
 	var n int
 	if err := s.DB.QueryRow(ctx, `select count(*) from meadow.app_uploads where app_id = $1 and actor_key = $2 and field_name = $3 and expires_at > now()`,
