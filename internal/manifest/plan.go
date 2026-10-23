@@ -42,6 +42,36 @@ func (p *Plan) add(s Step) {
 }
 
 // Summary returns human-readable lines for CLI output.
+// RepairSteps returns idempotent migration steps that restore per-app Postgres
+// roles, RLS policies, table grants, and export-view ownership from the live
+// manifest (for example after pg_restore into a fresh cluster).
+func RepairSteps(m *Manifest, n Names) []Step {
+	p := BuildPlan(m, m, n)
+	var out []Step
+	for _, s := range p.Steps {
+		switch s.Op {
+		case "setup", "policies", "grants":
+			out = append(out, s)
+		}
+	}
+	X, R := q(n.ExportSchema), q(n.Role)
+	for _, e := range m.AllExports() {
+		if e.Kind != "view" {
+			continue
+		}
+		V := X + "." + q(e.Name)
+		out = append(out, Step{
+			Op:     "repair_export_view",
+			Target: e.Name,
+			SQL: []string{
+				fmt.Sprintf("grant usage on schema %s to %s", X, R),
+				fmt.Sprintf("alter view %s owner to %s", V, R),
+			},
+		})
+	}
+	return out
+}
+
 func (p *Plan) Summary() []string {
 	out := []string{}
 	for _, s := range p.Steps {

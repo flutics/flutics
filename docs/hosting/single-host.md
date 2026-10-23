@@ -154,7 +154,7 @@ line. See [operations.md § Upgrades](operations.md#upgrades).
    full `./data` backup taken before the upgrade).
 3. `docker compose up -d` and confirm `/readyz`.
 
-Meadow does not auto-rollback; see [operations.md](operations.md#in-app-update-check-optional).
+Meadow does not auto-rollback; see [backup-restore.md](backup-restore.md#roll-back-a-failed-update) and [operations.md](operations.md#in-app-update-check-optional).
 
 ## When not to use this layout
 

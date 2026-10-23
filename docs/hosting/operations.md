@@ -86,6 +86,10 @@ no sticky sessions are needed. MCP over HTTP is stateless as well.
 
 ## Backups
 
+For self-hosted single-box and Compose layouts (what to back up, cron examples,
+restore steps, rollback, and quarterly drills), see
+[backup-restore.md](backup-restore.md).
+
 State lives in three places:
 
 | What | How |
@@ -116,10 +120,10 @@ pg_restore -U meadow -d meadow --exit-on-error meadow-YYYY-MM-DD.dump
 
 Then start Meadow with the **same** `MEADOW_SECRET` and restore the bundles
 (volume, bucket, or nothing with `postgres` storage). On managed Postgres where
-`pg_dumpall --roles-only` is not allowed, recreate the roles from the dump's
-`GRANT … TO app_…` statements, or rely on snapshots. A `-repair` command that
-recreates roles from the live manifests is planned (PR-10 in
-`plans/production-readiness.html`), not built.
+`pg_dumpall --roles-only` is not allowed, run `meadow-server -repair` to
+recreate per-app roles, RLS, and grants from the live manifests (see
+[backup-restore.md](backup-restore.md)). AWS RDS restore is covered in
+[aws.md](aws.md).
 
 ## Scaling out
 

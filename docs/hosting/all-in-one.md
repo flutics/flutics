@@ -66,7 +66,7 @@ Compose-based layout.
   separately. Store
   `/data/secret/meadow_secret` with the dump.
 
-Restore and upgrades: [operations.md](operations.md#backups).
+Restore and upgrades: [backup-restore.md](backup-restore.md).
 
 ## Upgrades
 
