@@ -69,6 +69,9 @@ func (u *Updater) runningVersion() string {
 }
 
 func (u *Updater) enabled() (bool, string) {
+	if strings.TrimSpace(u.Svc.Cfg.UpdateImage) == "" {
+		return false, "MEADOW_UPDATE_IMAGE"
+	}
 	if !u.Svc.Cfg.UpdateCheck {
 		if u.Svc.Cfg.UpdateCheckOffBy != "" {
 			return false, u.Svc.Cfg.UpdateCheckOffBy

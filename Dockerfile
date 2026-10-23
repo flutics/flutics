@@ -23,6 +23,7 @@ RUN go build -trimpath -ldflags="-s -w -X github.com/meadow-platform/meadow/inte
 
 # 3. Runtime
 FROM alpine:3.20
+ARG UPDATE_IMAGE=
 RUN apk add --no-cache ca-certificates tzdata git postgresql17-client \
  && adduser -D -u 10001 meadow
 WORKDIR /app
@@ -35,7 +36,8 @@ ENV MEADOW_ADDR=:8080 \
     MEADOW_CONTENT_ADDR=:8081 \
     MEADOW_DATA_DIR=/app/data \
     MEADOW_WEB_DIR=/app/web/dist \
-    MEADOW_TOOLCHAIN_DIR=/app/web/dist-toolchain
+    MEADOW_TOOLCHAIN_DIR=/app/web/dist-toolchain \
+    MEADOW_UPDATE_IMAGE=${UPDATE_IMAGE}
 EXPOSE 8080 8081
 # Liveness only; load balancers should use /readyz.
 HEALTHCHECK --interval=10s --timeout=3s --retries=6 CMD wget -qO- http://127.0.0.1:8080/healthz || exit 1

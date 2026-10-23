@@ -8,6 +8,7 @@ REST="${VERSION#*.}"
 MINOR="${MAJOR}.${REST%%.*}"
 exec docker build -f "$ROOT/Dockerfile.aio" \
   --build-arg "VERSION=${VERSION}" \
+  --build-arg "UPDATE_IMAGE=${IMAGE}" \
   -t "${IMAGE}:${VERSION}" \
   -t "${IMAGE}:${MINOR}" \
   -t "${IMAGE}:${MAJOR}" \
