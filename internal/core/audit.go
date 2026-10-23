@@ -17,6 +17,8 @@ type RequestMeta struct {
 	ActorKind     string // session | pat | app | mcp
 	TokenID       string
 	TokenName     string
+	UserID        string // set after authentication (access logs)
+	AppSlug       string // when known from route or principal
 }
 
 // WithRequestMeta returns a child context carrying request metadata for audits.

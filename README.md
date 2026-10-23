@@ -649,6 +649,10 @@ users share one sign-in rate limit.
 when migrations are pending, or when the Redis rate-limit store is unreachable.
 Point the ALB target group at `/readyz`.
 
+**Observability.** Structured logs (`MEADOW_LOG_FORMAT`, `MEADOW_LOG_LEVEL`) and
+optional Prometheus metrics (`MEADOW_METRICS=on`) are documented in
+[`docs/hosting/observability/README.md`](docs/hosting/observability/README.md).
+
 **Shutdown.** On SIGTERM the server marks itself not ready, waits
 `MEADOW_DRAIN_DELAY` (so the load balancer stops sending traffic), finishes
 in-flight requests within `MEADOW_SHUTDOWN_TIMEOUT`, then stops background work
@@ -830,6 +834,9 @@ Step by step (ALB host rules, task definition, RDS roles, S3 policy, autoscaling
 | `MEADOW_HTTP_READ_HEADER_TIMEOUT`, `MEADOW_HTTP_READ_TIMEOUT`, `MEADOW_HTTP_WRITE_TIMEOUT`, `MEADOW_HTTP_IDLE_TIMEOUT` | `10s`, `60s`, `10m`, `120s` (both HTTP listeners). Publish uploads extend the request read deadline to `MEADOW_HTTP_WRITE_TIMEOUT` for the multipart body. |
 | `MEADOW_HSTS_MAX_AGE` | `31536000` when `MEADOW_ENV=production`; unset otherwise (`0` disables HSTS). Sends `Strict-Transport-Security: max-age=…; includeSubDomains` on both listeners. Invalid values fail startup in production. |
 | `MEADOW_LOG_LEVEL` | `info` (`debug`, `warn`, `error`; `debug` refused in production) |
+| `MEADOW_LOG_FORMAT` | `text` locally; published images set `json` |
+| `MEADOW_METRICS` | off; set `on` to expose `GET /metrics` on the shell listener |
+| `MEADOW_METRICS_TOKEN` | when metrics are on, optional bearer token for scrapes (required in production) |
 | `MEADOW_DEFAULT_QUERY_TIMEOUT`, `MEADOW_MAX_QUERY_TIMEOUT` | `10s`, `30s` (per-query `statement_timeout`; manifest `limits.timeout` cannot exceed the max; workspace `query_limits` JSON tightens further) |
 | `MEADOW_DEFAULT_MAX_ROWS`, `MEADOW_MAX_ROWS` | `5000`, `10000` (manifest `limits.max_rows` is capped by the max; truncated results set `truncated: true` and `reason`: `rows` or `bytes`) |
 | `MEADOW_MAX_RESULT_BYTES` | `10485760` (10 MiB; manifest `limits.max_bytes` may be lower) |

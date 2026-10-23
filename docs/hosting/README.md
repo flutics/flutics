@@ -104,8 +104,9 @@ deployment:
 | `MEADOW_GIT_WEBHOOK_SECRET` | – | Enables `/hooks/git`. |
 
 **Optional**: `REDIS_URL` (`redis://` or `rediss://` for TLS), `MEADOW_DB_IAM_AUTH`
-(RDS IAM tokens), `MEADOW_LOG_LEVEL`, `MEADOW_CORS_ORIGINS`,
-`MEADOW_TELEMETRY_URL`.
+(RDS IAM tokens), `MEADOW_LOG_LEVEL`, `MEADOW_LOG_FORMAT`, `MEADOW_METRICS`,
+`MEADOW_METRICS_TOKEN`, `MEADOW_CORS_ORIGINS`, `MEADOW_TELEMETRY_URL`. See
+[observability](observability/README.md) for logs, Prometheus, Grafana, and alerts.
 
 **Production**: set `MEADOW_ENV=production` so the server refuses to start with
 weak configuration (aggregated error listing every problem). **Do not set**:

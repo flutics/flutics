@@ -8,10 +8,15 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"strings"
+	"time"
 
 	"github.com/meadow-platform/meadow/internal/auth"
 	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/events"
+	"github.com/meadow-platform/meadow/internal/logx"
+	"github.com/meadow-platform/meadow/internal/metrics"
 	"github.com/meadow-platform/meadow/internal/toolchain"
 )
 
@@ -47,14 +52,56 @@ func (s *Server) ContentHandler() http.Handler {
 	mux.HandleFunc("GET /readyz", s.readyz)
 	mux.HandleFunc("GET /p/{path...}", s.contentPublicRedirect)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) })
+	return s.contentMiddleware(mux)
+}
+
+func (s *Server) contentMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		sw := &statusWriter{ResponseWriter: w, status: 200}
+		defer func() {
+			if rec := recover(); rec != nil {
+				s.log.ErrorContext(r.Context(), "panic", "err", rec, "stack", string(debug.Stack()))
+				http.Error(sw, "internal error", http.StatusInternalServerError)
+			}
+			route := routeTemplate(r)
+			d := time.Since(start)
+			metrics.ObserveHTTP(route, r.Method, sw.status, d)
+			if strings.HasPrefix(r.URL.Path, "/assets/") {
+				return
+			}
+			rm := core.RequestMetaFrom(r.Context())
+			attrs := []any{
+				"method", r.Method,
+				"path", r.URL.Path,
+				"route", route,
+				"status", sw.status,
+				"duration_ms", d.Milliseconds(),
+				"listener", "content",
+			}
+			if rm.AppSlug != "" {
+				attrs = append(attrs, "app_slug", rm.AppSlug)
+			}
+			s.log.InfoContext(r.Context(), "http.access", attrs...)
+		}()
+		reqID := logx.RequestID(r.Header.Get("X-Request-Id"), events.NewID)
+		w.Header().Set("X-Request-Id", reqID)
+		meta := core.RequestMeta{
+			CorrelationID: reqID,
+			IP:            s.clientIP(r),
+			UserAgent:     r.UserAgent(),
+		}
+		if slug := strings.TrimSpace(r.PathValue("slug")); slug != "" {
+			meta.AppSlug = slug
+		}
+		r = r.WithContext(core.WithRequestMeta(r.Context(), meta))
 		h := w.Header()
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Cross-Origin-Resource-Policy", "same-site")
 		s.setHSTS(h)
 		h.Set("Content-Security-Policy", s.contentCSP(""))
-		mux.ServeHTTP(w, r)
+		next.ServeHTTP(sw, r)
 	})
 }
 
