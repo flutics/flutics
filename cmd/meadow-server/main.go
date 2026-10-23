@@ -40,6 +40,7 @@ import (
 
 func main() {
 	migrateOnly := flag.Bool("migrate", false, "apply migrations (and seed if enabled) then exit")
+	repairOnly := flag.Bool("repair", false, "recreate per-app Postgres roles, grants and RLS policies from live manifests then exit")
 	bootstrapAdmin := flag.Bool("bootstrap-admin", false, "create the first org, workspace and Owner when no users exist (uses MEADOW_BOOTSTRAP_ADMIN_* env)")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
@@ -52,13 +53,13 @@ func main() {
 	level.UnmarshalText([]byte(cfg.LogLevel))
 	log := logx.New(level, cfg.LogFormat)
 	slog.SetDefault(log)
-	if err := run(cfg, *migrateOnly, *bootstrapAdmin, log); err != nil {
+	if err := run(cfg, *migrateOnly, *repairOnly, *bootstrapAdmin, log); err != nil {
 		log.Error("fatal", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(cfg config.Config, migrateOnly, bootstrapFlag bool, log *slog.Logger) error {
+func run(cfg config.Config, migrateOnly, repairOnly, bootstrapFlag bool, log *slog.Logger) error {
 	if config.IsProduction(cfg.Env) {
 		if err := config.ValidateProduction(cfg); err != nil {
 			return err
@@ -85,6 +86,20 @@ func run(cfg config.Config, migrateOnly, bootstrapFlag bool, log *slog.Logger) e
 	// applies migrations and bootstrap data, the others find nothing to do.
 	if err := db.Migrate(ctx, p); err != nil {
 		return err
+	}
+	if repairOnly {
+		if err := db.WithLock(ctx, p, db.LockBootstrap, func(*pgxpool.Conn) error {
+			return rbac.EnsureBuiltins(ctx, p)
+		}); err != nil {
+			return err
+		}
+		svc := core.New(p, storage.NewDynamic(&storage.Local{Dir: filepath.Join(cfg.DataDir, "bundles")}), cfg)
+		n, err := svc.RepairDatabase(ctx, log)
+		if err != nil {
+			return err
+		}
+		log.Info("repair complete", "apps", n)
+		return nil
 	}
 	// Storage: Settings > Storage (stored, secrets sealed) overrides the environment.
 	store := storage.NewDynamic(&storage.Local{Dir: filepath.Join(cfg.DataDir, "bundles")})
