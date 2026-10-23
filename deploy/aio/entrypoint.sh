@@ -13,7 +13,10 @@ rand_hex() {
 
 PGDATA=/data/postgres
 PW_FILE="$PGDATA/.meadow_pw"
+BACKUP_PW_FILE="$PGDATA/.backup_pw"
 SECRET_FILE=/data/secret/meadow_secret
+
+. /deploy/aio/pg_auth.sh
 
 mkdir -p "$PGDATA" /data/meadow /data/secret
 chown postgres:postgres "$PGDATA"
@@ -22,17 +25,13 @@ chmod 700 /data/secret
 
 if [ ! -f "$PGDATA/PG_VERSION" ]; then
   echo "meadow-aio: initializing Postgres in $PGDATA"
-  su-exec postgres initdb -D "$PGDATA" --encoding=UTF8 --locale=C
+  su-exec postgres initdb -D "$PGDATA" --encoding=UTF8 --locale=C \
+    --auth-local=peer --auth-host=scram-sha-256
   {
     echo "listen_addresses = '127.0.0.1'"
     echo "unix_socket_directories = '$PGDATA'"
+    echo "password_encryption = 'scram-sha-256'"
   } >> "$PGDATA/postgresql.conf"
-  if ! grep -q 'meadow-aio-postgres-backup' "$PGDATA/pg_hba.conf" 2>/dev/null; then
-    {
-      echo '# meadow-aio-postgres-backup: local superuser for pg_dump'
-      echo 'host all postgres 127.0.0.1/32 trust'
-    } >> "$PGDATA/pg_hba.conf"
-  fi
   su-exec postgres postgres -D "$PGDATA" &
   pg_pid=$!
   for _ in $(seq 1 60); do
@@ -47,15 +46,23 @@ if [ ! -f "$PGDATA/PG_VERSION" ]; then
   su-exec postgres pg_isready -h 127.0.0.1 -p 5432 -q || die "Postgres did not become ready during init"
 
   db_pw=$(rand_hex 16)
-  umask 077
-  printf '%s' "$db_pw" > "$PW_FILE"
-  chown postgres:postgres "$PW_FILE"
-  chmod 600 "$PW_FILE"
+  aio_secret_write "$PW_FILE" "$db_pw"
+  backup_pw=$(rand_hex 16)
+  aio_secret_write "$BACKUP_PW_FILE" "$backup_pw"
+  postgres_pw=$(rand_hex 16)
+  aio_secret_write "$PGDATA/.postgres_pw" "$postgres_pw"
 
-  su-exec postgres psql -v ON_ERROR_STOP=1 -h 127.0.0.1 postgres <<EOSQL
+  su-exec postgres psql -v ON_ERROR_STOP=1 postgres <<EOSQL
+ALTER ROLE postgres PASSWORD '${postgres_pw}';
 CREATE ROLE meadow WITH LOGIN PASSWORD '${db_pw}' CREATEROLE;
 CREATE DATABASE meadow OWNER meadow;
+CREATE ROLE ${AIO_BACKUP_ROLE} LOGIN BYPASSRLS PASSWORD '${backup_pw}';
+GRANT pg_read_all_data TO ${AIO_BACKUP_ROLE};
+GRANT CONNECT ON DATABASE meadow TO ${AIO_BACKUP_ROLE};
 EOSQL
+
+  aio_pg_hba_harden || true
+  su-exec postgres pg_ctl -D "$PGDATA" reload 2>/dev/null || true
 
   kill -TERM "$pg_pid" 2>/dev/null || true
   wait "$pg_pid" 2>/dev/null || true
@@ -67,13 +74,6 @@ EOSQL
 fi
 
 [ -f "$PW_FILE" ] || die "missing $PW_FILE (corrupt /data/postgres?)"
-
-if [ -f "$PGDATA/pg_hba.conf" ] && ! grep -q 'meadow-aio-postgres-backup' "$PGDATA/pg_hba.conf" 2>/dev/null; then
-  {
-    echo '# meadow-aio-postgres-backup: local superuser for pg_dump'
-    echo 'host all postgres 127.0.0.1/32 trust'
-  } >> "$PGDATA/pg_hba.conf"
-fi
 
 if [ -z "${MEADOW_SECRET:-}" ]; then
   if [ -f "$SECRET_FILE" ]; then
@@ -93,16 +93,6 @@ export MEADOW_SECRET
 [ -n "${MEADOW_BOOTSTRAP_ADMIN_EMAIL:-}" ] || die "MEADOW_BOOTSTRAP_ADMIN_EMAIL is required"
 [ -n "${MEADOW_BOOTSTRAP_ADMIN_PASSWORD:-}" ] || die "MEADOW_BOOTSTRAP_ADMIN_PASSWORD is required"
 
-db_pw=$(tr -d '\n' < "$PW_FILE")
-export MEADOW_ENV="${MEADOW_ENV:-production}"
-export MEADOW_DB_ALLOW_INSECURE="${MEADOW_DB_ALLOW_INSECURE:-true}"
-export MEADOW_TELEMETRY="${MEADOW_TELEMETRY:-off}"
-export MEADOW_TRUSTED_PROXIES="${MEADOW_TRUSTED_PROXIES:-private}"
-export MEADOW_STORAGE="${MEADOW_STORAGE:-postgres}"
-export MEADOW_RATE_LIMIT_BACKEND="${MEADOW_RATE_LIMIT_BACKEND:-postgres}"
-export DATABASE_URL="${DATABASE_URL:-postgres://meadow:${db_pw}@127.0.0.1:5432/meadow?sslmode=disable}"
-export MEADOW_BACKUP_DATABASE_URL="${MEADOW_BACKUP_DATABASE_URL:-postgres://postgres@127.0.0.1:5432/meadow?sslmode=disable}"
-
 su-exec postgres postgres -D "$PGDATA" &
 PG_PID=$!
 
@@ -116,6 +106,19 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 su-exec postgres pg_isready -h 127.0.0.1 -p 5432 -q || die "Postgres not ready"
+
+db_pw=$(aio_secret_read "$PW_FILE")
+aio_pg_ensure_auth "$db_pw"
+
+backup_pw=$(aio_secret_read "$BACKUP_PW_FILE")
+export MEADOW_ENV="${MEADOW_ENV:-production}"
+export MEADOW_DB_ALLOW_INSECURE="${MEADOW_DB_ALLOW_INSECURE:-true}"
+export MEADOW_TELEMETRY="${MEADOW_TELEMETRY:-off}"
+export MEADOW_TRUSTED_PROXIES="${MEADOW_TRUSTED_PROXIES:-private}"
+export MEADOW_STORAGE="${MEADOW_STORAGE:-postgres}"
+export MEADOW_RATE_LIMIT_BACKEND="${MEADOW_RATE_LIMIT_BACKEND:-postgres}"
+export DATABASE_URL="${DATABASE_URL:-postgres://meadow:${db_pw}@127.0.0.1:5432/meadow?sslmode=disable}"
+export MEADOW_BACKUP_DATABASE_URL="${MEADOW_BACKUP_DATABASE_URL:-postgres://${AIO_BACKUP_ROLE}:${backup_pw}@127.0.0.1:5432/meadow?sslmode=disable}"
 
 shutdown() {
   if [ -n "${MEADOW_PID:-}" ] && kill -0 "$MEADOW_PID" 2>/dev/null; then

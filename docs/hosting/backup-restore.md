@@ -9,7 +9,7 @@ Meadow state splits into four buckets:
 | **Postgres** | All-in-one: `data/postgres/` under the `/data` mount. Compose split: the `db` volume or external Postgres. | Users, workspaces, manifests, app schemas, audit log, settings, bundles when `MEADOW_STORAGE=postgres`. |
 | **Uploaded / bundle files** | `data/meadow/bundles/` when `MEADOW_STORAGE=local`; otherwise object storage you configured in Settings. | App frontends and large uploads not stored in Postgres. |
 | **`MEADOW_SECRET`** | `.env`, and/or `data/secret/meadow_secret` in the all-in-one image when not set in env. | Encrypts stored storage keys, connection secrets, webhook signing material, and sealed settings. **Without the same secret after restore, those values are lost permanently.** |
-| **Generated DB credentials** | All-in-one: `data/postgres/.meadow_pw` (database user password). | Needed for cold copies of `data/postgres`; usually re-derived from `.env` when you set `DATABASE_URL` explicitly. |
+| **Generated DB credentials** | All-in-one (mode `0600`, owned by the `postgres` OS user): `data/postgres/.meadow_pw` (`meadow` / `DATABASE_URL`), `data/postgres/.backup_pw` (`meadow_backup` / `MEADOW_BACKUP_DATABASE_URL`), `data/postgres/.postgres_pw` (local `postgres` superuser for emergency `psql` only). | Back up with cold copies of `data/postgres/`. If you set `DATABASE_URL` or `MEADOW_BACKUP_DATABASE_URL` in `.env`, keep those in sync with the files or rely on the files after restore. |
 
 Also keep a copy of **TLS certificates** (if not fully automated), **reverse-proxy config**, and **`MEADOW_UPDATER_TOKEN`** when you use Watchtower.
 
@@ -34,14 +34,16 @@ Includes Postgres files, generated `MEADOW_SECRET`, local bundles, and automatic
 
 Works for all-in-one (while running) and for [vps.md](vps.md) Compose with a separate `db` service. Use a URL that can read all rows (app tables often use `FORCE ROW LEVEL SECURITY`):
 
-- All-in-one: `MEADOW_BACKUP_DATABASE_URL` (default local `postgres` superuser on `127.0.0.1`).
+- All-in-one: `MEADOW_BACKUP_DATABASE_URL` (default local `meadow_backup` on `127.0.0.1`; password in `data/postgres/.backup_pw`).
 - Compose: `MEADOW_ADMIN_DATABASE_URL` or an admin role; see [operations.md](operations.md#backups).
 
 ```bash
 cd /opt/meadow
 # All-in-one example (inside the container or from host with URL from .env):
+# Build URL from .backup_pw when MEADOW_BACKUP_DATABASE_URL is not in .env:
+# postgres://meadow_backup:$(cat data/postgres/.backup_pw)@127.0.0.1:5432/meadow?sslmode=disable
 docker compose exec -T meadow pg_dump \
-  --dbname="${MEADOW_BACKUP_DATABASE_URL:-postgres://postgres@127.0.0.1:5432/meadow?sslmode=disable}" \
+  --dbname="${MEADOW_BACKUP_DATABASE_URL}" \
   -Fc -f /data/meadow/backups/manual-$(date -u +%Y%m%d).dump
 
 # Split Postgres + roles (host paths):
@@ -96,13 +98,13 @@ Example: all-in-one on `/opt/meadow` (see [single-host.md](single-host.md)).
      ```
 
 3. **Start Meadow once** so platform migrations run: `docker compose up -d`.
-4. **Repair app roles** (required after logical restore without roles, and safe after any restore):
+4. **Repair app roles** {#repair-after-logical-restore} (required after logical restore without roles, and safe after any restore):
 
    ```bash
    docker compose exec meadow meadow-server -repair
    ```
 
-   This recreates each app's `app_*_rt` role, RLS policies, table grants, export-view ownership, and cross-app import `SELECT` grants from live manifests.
+   This recreates each app's `app_*_rt` role, RLS policies, table grants, export-view ownership, and cross-app import `SELECT` grants from live manifests. It uses **`DATABASE_URL`** (the `meadow` role, password in `data/postgres/.meadow_pw`), not the backup role — `meadow_backup` is for read-only dumps only.
 
 5. **Restore local bundles** if you use `MEADOW_STORAGE=local`: extract `bundles-local.tgz` into `data/meadow/` (or your `appdata` volume).
 6. **Verify**

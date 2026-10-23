@@ -48,8 +48,8 @@ example `http://watchtower:8080`) and `MEADOW_UPDATER_TOKEN` to match
 `MEADOW_DATA_DIR/backups/` (keeps the last three) using
 `MEADOW_BACKUP_DATABASE_URL` or `MEADOW_ADMIN_DATABASE_URL` when set (required
 when app schemas use `FORCE ROW LEVEL SECURITY`; the runtime `DATABASE_URL` role
-cannot dump all rows). The all-in-one image exports a local Postgres superuser
-URL by default. Calls
+cannot dump all rows). The all-in-one image exports a local `meadow_backup` URL
+by default (see [backup-restore.md](backup-restore.md)). Calls
 `POST {MEADOW_UPDATER_URL}/v1/update`, and records an audit entry. The
 maintained fork [`nickfedor/watchtower`](https://github.com/nicholas-fedor/watchtower)
 replaces archived `containrrr/watchtower` with the same HTTP API. Example:
