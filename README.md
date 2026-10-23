@@ -759,9 +759,9 @@ Optional **Update now** (`MEADOW_UPDATER_URL`, `MEADOW_UPDATER_TOKEN`) runs
 `pg_dump` into `MEADOW_DATA_DIR/backups/`, calls the Watchtower HTTP API, and
 writes an audit entry. The dump uses `MEADOW_BACKUP_DATABASE_URL` when set,
 otherwise `MEADOW_ADMIN_DATABASE_URL`, otherwise `DATABASE_URL` — the role must
-bypass `FORCE ROW LEVEL SECURITY` (the runtime app role cannot). The all-in-one
-image sets `MEADOW_BACKUP_DATABASE_URL` to the embedded Postgres superuser by
-default. See [`docs/hosting/operations.md`](docs/hosting/operations.md)
+bypass `FORCE ROW LEVEL SECURITY` (the runtime app role cannot). The all-in-one image sets `MEADOW_BACKUP_DATABASE_URL` to a dedicated
+`meadow_backup` role (password in `/data/postgres/.backup_pw`). See
+[`docs/hosting/operations.md`](docs/hosting/operations.md)
 and [`docs/hosting/examples/docker-compose-watchtower.yml`](docs/hosting/examples/docker-compose-watchtower.yml).
 
 ## Telemetry collector (meadow-cloud)

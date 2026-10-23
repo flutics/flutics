@@ -16,10 +16,21 @@ func aioDir() string {
 	return "deploy/aio"
 }
 
+func ensurePgToolsInPath() {
+	for _, ver := range []string{"17", "16", "15"} {
+		dir := filepath.Join("/usr/lib/postgresql", ver, "bin")
+		if _, err := os.Stat(filepath.Join(dir, "initdb")); err == nil {
+			os.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			return
+		}
+	}
+}
+
 func requireInitdb(t *testing.T) {
 	if os.Getenv("MEADOW_AIO_PG_AUTH_TEST") == "0" {
 		t.Skip("MEADOW_AIO_PG_AUTH_TEST=0")
 	}
+	ensurePgToolsInPath()
 	if _, err := exec.LookPath("initdb"); err != nil {
 		t.Skip("initdb not installed")
 	}
@@ -59,14 +70,13 @@ func TestPgHbaHardenIdempotent(t *testing.T) {
 	cmd := exec.Command("sh", "-c", `
 		set -eu
 		. ./pg_auth.sh
-		PGDATA="$1"
-		export PGDATA
 		aio_pg_hba_harden && echo changed || echo unchanged
 		aio_pg_hba_harden && echo changed2 || echo unchanged2
 		grep -q meadow-aio-pg-auth-v1 "$PGDATA/pg_hba.conf"
 		! grep -E '[[:space:]]trust[[:space:]]*$' "$PGDATA/pg_hba.conf"
-	`, pgdata)
+	`)
 	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "PGDATA="+pgdata)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
