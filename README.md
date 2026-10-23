@@ -222,6 +222,9 @@ for `/mcp` (remote clients such as ChatGPT and Grok), or a browser session (with
 the CSRF header). Meadow is its own OAuth 2.1 authorization server: RFC 9728/8414
 metadata, dynamic client registration, authorization code + PKCE, and refresh
 token rotation. See [`docs/connect-remote-mcp.md`](docs/connect-remote-mcp.md).
+OAuth tokens are not tied to one workspace: the client chooses the workspace per
+tool call (same as PATs without a workspace binding). Re-consent updates scopes
+and revokes older tokens for that OAuth client.
 Each request builds a fresh MCP server bound to the caller, and tools call the
 same API handlers in-process, so RBAC, row-level security, rate limits (600/min
 per user for MCP) and audit events are identical to the CLI. It is stateless (no

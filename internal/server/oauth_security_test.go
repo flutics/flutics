@@ -209,7 +209,7 @@ func oauthAuthCode(t *testing.T, e *env, c *client, cid string, scope ...string)
 	qs := url.Values{"response_type": {"code"}, "client_id": {cid}, "redirect_uri": {"http://localhost:9999/cb"},
 		"code_challenge": {ch}, "code_challenge_method": {"S256"}, "scope": {sc}}.Encode()
 	var redir map[string]string
-	if st := c.do("POST", "/api/v1/oauth/consent?"+qs, map[string]any{"action": "allow", "workspace_id": e.wsA.ID}, &redir); st != 200 {
+	if st := c.do("POST", "/api/v1/oauth/consent?"+qs, map[string]any{"action": "allow"}, &redir); st != 200 {
 		t.Fatalf("consent: %d", st)
 	}
 	u, _ := url.Parse(redir["redirect"])

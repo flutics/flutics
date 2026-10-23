@@ -455,21 +455,18 @@ func (s *Service) UpsertOAuthGrant(ctx context.Context, userID, clientID, worksp
 	if err != nil {
 		return "", err
 	}
-	var ws any
-	if workspaceID != "" {
-		ws = workspaceID
-	}
+	_ = workspaceID // legacy consent param; grants are not workspace-scoped
 	var id string
 	err = s.DB.QueryRow(ctx, `insert into meadow.oauth_grants(user_id, client_id, workspace_id, scopes)
-		values ($1,$2,$3,$4)
-		on conflict (user_id, client_id) do update set workspace_id = excluded.workspace_id, scopes = excluded.scopes, revoked_at = null
-		returning id`, userID, clientID, ws, scopes).Scan(&id)
+		values ($1,$2,null,$3)
+		on conflict (user_id, client_id) do update set workspace_id = null, scopes = excluded.scopes, revoked_at = null
+		returning id`, userID, clientID, scopes).Scan(&id)
 	if err != nil {
 		return "", err
 	}
 	s.DB.Exec(ctx, `update meadow.oauth_access_tokens set revoked_at = now() where grant_id = $1::uuid and revoked_at is null`, id)
 	s.DB.Exec(ctx, `update meadow.oauth_refresh_tokens set revoked_at = now() where grant_id = $1::uuid and revoked_at is null`, id)
-	s.Audit(ctx, workspaceID, userID, "", "oauth.consent", clientID, map[string]any{"scopes": scopes})
+	s.Audit(ctx, "", userID, "", "oauth.consent", clientID, map[string]any{"scopes": scopes})
 	return id, nil
 }
 
@@ -525,13 +522,9 @@ func (s *Service) IssueOAuthAuthCode(ctx context.Context, grantID string, in OAu
 	raw := auth.NewToken("mdw_oac_")
 	familyID := events.NewID()
 	exp := time.Now().Add(oauthCodeTTL)
-	var ws any
-	if in.WorkspaceID != "" {
-		ws = in.WorkspaceID
-	}
 	_, err = s.DB.Exec(ctx, `insert into meadow.oauth_authorization_codes(code_hash, client_id, grant_id, user_id, redirect_uri, scopes, resource, workspace_id, code_challenge, expires_at, family_id)
-		values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-		auth.HashToken(raw), in.ClientID, grantID, in.UserID, in.RedirectURI, scopes, in.Resource, ws, in.CodeChallenge, exp, familyID)
+		values ($1,$2,$3,$4,$5,$6,$7,null,$8,$9,$10)`,
+		auth.HashToken(raw), in.ClientID, grantID, in.UserID, in.RedirectURI, scopes, in.Resource, in.CodeChallenge, exp, familyID)
 	if err != nil {
 		return "", err
 	}
@@ -648,7 +641,7 @@ func (s *Service) IssueOAuthTokensFromCode(ctx context.Context, red *OAuthCodeRe
 	if fid == "" {
 		fid = events.NewID()
 	}
-	return s.mintOAuthTokens(ctx, red.GrantID, red.UserID, red.ClientID, red.Scopes, red.Resource, red.WorkspaceID, fid)
+	return s.mintOAuthTokens(ctx, red.GrantID, red.UserID, red.ClientID, red.Scopes, red.Resource, nil, fid)
 }
 
 // IssueOAuthTokensFromRefresh rotates refresh tokens.
@@ -657,19 +650,17 @@ func (s *Service) IssueOAuthTokensFromRefresh(ctx context.Context, rawRefresh, c
 	var grantID, userID, familyID string
 	var scopes []string
 	var resource string
-	var ws *string
 	var revoked *time.Time
 	var exp time.Time
 	var grantScopes []string
-	var grantWS *string
 	var grantRevoked *time.Time
-	err := s.DB.QueryRow(ctx, `select r.grant_id, r.user_id, r.family_id::text, r.scopes, r.resource, r.workspace_id, r.revoked_at, r.expires_at, g.scopes, g.workspace_id, g.revoked_at
+	err := s.DB.QueryRow(ctx, `select r.grant_id, r.user_id, r.family_id::text, r.scopes, r.resource, r.revoked_at, r.expires_at, g.scopes, g.revoked_at
 		from meadow.oauth_refresh_tokens r
 		join meadow.oauth_grants g on g.id = r.grant_id
 		join meadow.oauth_clients c on c.id = r.client_id
 		join meadow.users u on u.id = r.user_id
 		where r.token_hash = $1 and r.client_id = $2 and u.status = 'active' and g.revoked_at is null and not c.disabled`, h, clientID).Scan(
-		&grantID, &userID, &familyID, &scopes, &resource, &ws, &revoked, &exp, &grantScopes, &grantWS, &grantRevoked)
+		&grantID, &userID, &familyID, &scopes, &resource, &revoked, &exp, &grantScopes, &grantRevoked)
 	if err != nil {
 		return nil, oauthErrf(400, "invalid_grant", "invalid refresh token")
 	}
@@ -685,9 +676,6 @@ func (s *Service) IssueOAuthTokensFromRefresh(ctx context.Context, rawRefresh, c
 	if len(scopes) == 0 {
 		return nil, oauthErrf(400, "invalid_grant", "invalid refresh token")
 	}
-	if grantWS != nil {
-		ws = grantWS
-	}
 	if time.Now().After(exp) {
 		return nil, oauthErrf(400, "invalid_grant", "refresh token expired")
 	}
@@ -697,7 +685,7 @@ func (s *Service) IssueOAuthTokensFromRefresh(ctx context.Context, rawRefresh, c
 		s.Audit(ctx, "", userID, "", "oauth.refresh.reuse", clientID, map[string]any{"family_id": familyID})
 		return nil, oauthErrf(400, "invalid_grant", "refresh token reuse detected")
 	}
-	return s.mintOAuthTokens(ctx, grantID, userID, clientID, scopes, resource, ws, familyID)
+	return s.mintOAuthTokens(ctx, grantID, userID, clientID, scopes, resource, nil, familyID)
 }
 
 func (s *Service) revokeOAuthTokenFamily(ctx context.Context, familyID string) {
@@ -717,7 +705,7 @@ func (s *Service) revokeOAuthTokenFamily(ctx context.Context, familyID string) {
 	}
 }
 
-func (s *Service) mintOAuthTokens(ctx context.Context, grantID, userID, clientID string, scopes []string, resource string, ws *string, familyID string) (*OAuthTokenPair, error) {
+func (s *Service) mintOAuthTokens(ctx context.Context, grantID, userID, clientID string, scopes []string, resource string, _ *string, familyID string) (*OAuthTokenPair, error) {
 	if familyID == "" {
 		familyID = events.NewID()
 	}
@@ -731,14 +719,14 @@ func (s *Service) mintOAuthTokens(ctx context.Context, grantID, userID, clientID
 	}
 	defer tx.Rollback(ctx)
 	_, err = tx.Exec(ctx, `insert into meadow.oauth_access_tokens(token_hash, prefix, grant_id, client_id, user_id, scopes, resource, workspace_id, expires_at)
-		values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-		auth.HashToken(accessRaw), accessRaw[:12], grantID, clientID, userID, scopes, resource, ws, accessExp)
+		values ($1,$2,$3,$4,$5,$6,$7,null,$8)`,
+		auth.HashToken(accessRaw), accessRaw[:12], grantID, clientID, userID, scopes, resource, accessExp)
 	if err != nil {
 		return nil, err
 	}
 	_, err = tx.Exec(ctx, `insert into meadow.oauth_refresh_tokens(token_hash, family_id, grant_id, client_id, user_id, scopes, resource, workspace_id, expires_at)
-		values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-		auth.HashToken(refreshRaw), familyID, grantID, clientID, userID, scopes, resource, ws, refreshExp)
+		values ($1,$2,$3,$4,$5,$6,$7,null,$8)`,
+		auth.HashToken(refreshRaw), familyID, grantID, clientID, userID, scopes, resource, refreshExp)
 	if err != nil {
 		return nil, err
 	}
