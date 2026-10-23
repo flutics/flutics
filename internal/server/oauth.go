@@ -206,11 +206,9 @@ func (s *Server) oauthAuthorizeGET(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	grant, grantErr := s.Svc.GetOAuthGrant(r.Context(), principal.UserID, p.ClientID)
-	wsID := ""
 	if grantErr == nil {
-		wsID = deref(grant.WorkspaceID)
 		if scopesSubset(grant.Scopes, want) {
-			code, err := s.issueAuthCode(r.Context(), grant.ID, principal.UserID, p, want, wsID)
+			code, err := s.issueAuthCode(r.Context(), grant.ID, principal.UserID, p, want, "")
 			if err != nil {
 				writeErr(w, err)
 				return
@@ -236,13 +234,6 @@ func scopesSubset(have, want []string) bool {
 		}
 	}
 	return true
-}
-
-func deref(s *string) string {
-	if s == nil {
-		return ""
-	}
-	return *s
 }
 
 func (s *Server) oauthConsent(c *Ctx) error {
@@ -283,23 +274,12 @@ func (s *Server) completeOAuthConsent(r *http.Request, p oauthAuthParams, action
 	if len(wss) == 0 {
 		return "", &core.Error{Status: 400, Msg: "no workspace membership"}
 	}
-	wsID := strings.TrimSpace(workspaceID)
-	if wsID != "" {
-		ws, err := s.Svc.GetWorkspace(r.Context(), wsID)
-		if err != nil || !s.Svc.IsMember(r.Context(), ws.ID, principal.UserID) {
-			return "", &core.Error{Status: 400, Msg: "invalid workspace"}
-		}
-		wsID = ws.ID
-	} else if len(wss) == 1 {
-		wsID = wss[0].ID
-	} else {
-		return "", &core.Error{Status: 400, Msg: "workspace is required"}
-	}
-	grantID, err := s.Svc.UpsertOAuthGrant(r.Context(), principal.UserID, p.ClientID, wsID, norm)
+	_ = workspaceID // legacy; OAuth tokens are not workspace-bound
+	grantID, err := s.Svc.UpsertOAuthGrant(r.Context(), principal.UserID, p.ClientID, "", norm)
 	if err != nil {
 		return "", err
 	}
-	code, err := s.issueAuthCode(r.Context(), grantID, principal.UserID, p, norm, wsID)
+	code, err := s.issueAuthCode(r.Context(), grantID, principal.UserID, p, norm, "")
 	if err != nil {
 		return "", err
 	}
@@ -475,11 +455,6 @@ func (s *Server) oauthConsentInfo(c *Ctx) error {
 	if err != nil {
 		return err
 	}
-	wss, _ := s.Svc.ListUserWorkspaces(c.R.Context(), c.P.UserID)
-	workspaces := []map[string]string{}
-	for _, w := range wss {
-		workspaces = append(workspaces, map[string]string{"id": w.ID, "slug": w.Slug, "name": w.Name})
-	}
 	host := ""
 	if u, err := url.Parse(p.RedirectURI); err == nil {
 		host = u.Host
@@ -488,7 +463,6 @@ func (s *Server) oauthConsentInfo(c *Ctx) error {
 		"client":        map[string]any{"id": client.ID, "name": client.Name},
 		"redirect_host": host,
 		"scopes":        scopeLabels(norm),
-		"workspaces":    workspaces,
 		"params":        p,
 	})
 }

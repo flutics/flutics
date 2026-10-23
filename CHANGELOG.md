@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.4.1
+
+- **Fix:** MCP OAuth access tokens are no longer bound to a single workspace chosen at consent. Tokens follow the signed-in user's RBAC in whichever workspace the client targets (for example the MCP `workspace` argument). Re-consent still revokes prior tokens for that client and updates granted scopes. Personal access tokens keep optional per-workspace binding.
+
 ## 1.4.0
 
 - **App slugs per workspace:** the same manifest slug (e.g. `crm`) can be published into multiple workspaces. Imports resolve only within the importer's workspace. Each app's content path is stored at first publish (`/apps/{slug}/` for the first app with that slug, `/apps/{workspace}/{slug}/` for later ones) and never changes. Migrations `0022`, `0023`.

@@ -3,13 +3,10 @@ import { useSearchParams } from 'react-router-dom';
 import { get, post } from '../api';
 import type { Me } from '../shell';
 import { PageH, useToast } from '../util';
-import { Select } from 'antd';
-
 type Info = {
   client: { id: string; name: string };
   redirect_host: string;
   scopes: { scope: string; label: string }[];
-  workspaces: { id: string; slug: string; name: string }[];
 };
 
 export function OAuthConsent({ me }: { me: Me }) {
@@ -17,16 +14,14 @@ export function OAuthConsent({ me }: { me: Me }) {
   const qs = params.toString();
   const toast = useToast();
   const [info, setInfo] = useState<Info | null>(null);
-  const [ws, setWs] = useState('');
   useEffect(() => {
     get('/oauth/consent-info?' + qs).then((r: Info) => {
       setInfo(r);
-      if (r.workspaces?.length === 1) setWs(r.workspaces[0].id);
     });
   }, [qs]);
   const act = async (action: 'allow' | 'deny') => {
     try {
-      const r = await post('/oauth/consent?' + qs, { action, workspace_id: ws });
+      const r = await post('/oauth/consent?' + qs, { action });
       location.href = r.redirect;
     } catch (e: any) {
       toast(e.message, 'error');
@@ -44,21 +39,10 @@ export function OAuthConsent({ me }: { me: Me }) {
             <li key={s.scope}>{s.label}</li>
           ))}
         </ul>
-        {info.workspaces.length > 1 && (
-          <div className="fld">
-            <label>Workspace</label>
-            <Select
-              style={{ width: '100%' }}
-              placeholder="Choose workspace"
-              value={ws || undefined}
-              onChange={setWs}
-              options={info.workspaces.map((w) => ({ value: w.id, label: w.name }))}
-            />
-          </div>
-        )}
+        <p className="ds">Access applies to every workspace you belong to. The client chooses the workspace per request (for example the <span className="mono">workspace</span> argument on MCP tools).</p>
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 16 }}>
           <button type="button" className="btn" onClick={() => act('deny')}>Deny</button>
-          <button type="button" className="btn p" disabled={info.workspaces.length > 1 && !ws} onClick={() => act('allow')}>
+          <button type="button" className="btn p" onClick={() => act('allow')}>
             Allow
           </button>
         </div>
