@@ -4,6 +4,7 @@
 
 AIO_PG_AUTH_MARKER='meadow-aio-pg-auth-v1'
 AIO_BACKUP_ROLE='meadow_backup'
+AIO_PG_PORT="${AIO_PG_PORT:-5432}"
 
 aio_as_postgres() {
   if command -v su-exec >/dev/null 2>&1 && id postgres >/dev/null 2>&1; then
@@ -14,14 +15,22 @@ aio_as_postgres() {
 }
 
 aio_psql_admin() {
+  _port="${PGPORT:-$AIO_PG_PORT}"
   _args=""
   if [ -n "${AIO_PG_ADMIN_SOCKET:-}" ]; then
-    _args="-h ${AIO_PG_ADMIN_SOCKET} -p ${PGPORT:-5432}"
+    _args="-h ${AIO_PG_ADMIN_SOCKET} -p ${_port}"
   elif [ -n "${AIO_PG_USE_HOST:-}" ]; then
-    _args="-h 127.0.0.1 -p ${PGPORT:-5432}"
+    _args="-h 127.0.0.1 -p ${_port}"
+  elif [ -n "${PGDATA:-}" ]; then
+    _args="-h ${PGDATA} -p ${_port}"
   fi
   # shellcheck disable=SC2086
   aio_as_postgres psql $_args -v ON_ERROR_STOP=1 postgres "$@"
+}
+
+aio_pg_isready() {
+  _port="${PGPORT:-$AIO_PG_PORT}"
+  aio_as_postgres pg_isready -h 127.0.0.1 -p "$_port" -q
 }
 
 aio_secret_write() {

@@ -79,6 +79,7 @@ jobs:
           CGO_ENABLED: "1"
           MEADOW_TEST_DATABASE_URL: postgres://meadow:meadow@localhost:5432/postgres?sslmode=disable
           MEADOW_AIO_PG_AUTH_TEST: "1"
+          MEADOW_AIO_ENTRYPOINT_TEST: "1"
           MEADOW_TEST_REDIS_URL: redis://127.0.0.1:6379/15
           MEADOW_TEST_S3_ENDPOINT: http://127.0.0.1:9000
           MEADOW_TEST_S3_ACCESS_KEY_ID: minioadmin
@@ -87,7 +88,9 @@ jobs:
           CI_ALLOWED_TEST_SKIPS: TestEntraOIDCIntegration,TestOktaOIDCIntegration,TestEntraSCIMLive,TestOktaSCIMLive
         run: |
           set -o pipefail
+          export PATH="/usr/lib/postgresql/16/bin:/usr/lib/postgresql/17/bin:$PATH"
           go test -json -count=1 ./... | tee /tmp/test.json
+          sudo -E env PATH="$PATH" MEADOW_AIO_ENTRYPOINT_TEST=1 go test -count=1 ./deploy/aio/ -run TestEntrypoint -timeout 15m
           mapfile -t bad < <(jq -r --arg allow "${CI_ALLOWED_TEST_SKIPS}" '
             select(.Action=="skip" and (.Test|type=="string") and (.Test|length>0)) |
             select(
