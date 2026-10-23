@@ -138,10 +138,10 @@
 </section>
 <section class="item" id="pr-10">
   <h3><span class="id">PR-10</span> Backup, restore and DR guidance</h3>
-  <div class="facts"><span class="tag p0">P0</span><span>Effort 1 d</span></div>
+  <div class="facts"><span class="tag p0">P0</span><span>Effort 1 d</span><span class="tag progress">Partly done 2026-10-23</span></div>
   <dl>
-    <dt>Current state</dt><dd><ul><li>Nothing documented. State is Postgres (control plane, one schema per app), bundle storage, and <code>MEADOW_SECRET</code> (required to unseal stored secrets).</li><li>App roles are cluster-wide (<code>create role … nologin</code> in <code>internal/manifest/plan.go</code>), so a <code>pg_dump</code> of the Meadow database restores without them; RDS snapshots and PITR include them.</li></ul></dd>
-    <dt>Work</dt><dd><ul><li>Runbook: RDS automated backups with PITR (35 days), Multi-AZ, S3 versioning and lifecycle on the bundle bucket, <code>MEADOW_SECRET</code> in Secrets Manager with a separate backup.</li><li><code>meadow-server -repair</code>: recreate missing app roles and grants from the live manifests (for logical restores and cross-cluster moves).</li><li>Targets: RPO ≤ 5 min, RTO ≤ 1 h.</li></ul></dd>
+    <dt>Shipped (self-hosted)</dt><dd><ul><li><a href="../docs/hosting/backup-restore.md"><code>docs/hosting/backup-restore.md</code></a>: single-container and Compose backups, off-host copies, restore + drill checklist, rollback, <code>MEADOW_SECRET</code> loss.</li><li><code>meadow-server -repair</code> and optional <code>scripts/backup.sh</code>.</li></ul></dd>
+    <dt>Remaining (AWS)</dt><dd><ul><li>Runbook: RDS automated backups with PITR (35 days), Multi-AZ, S3 versioning and lifecycle on the bundle bucket, <code>MEADOW_SECRET</code> in Secrets Manager with a separate backup.</li><li>Targets: RPO ≤ 5 min, RTO ≤ 1 h on the ECS target.</li></ul></dd>
     <dt>Acceptance criteria</dt><dd><ul class="checks"><li>A restore drill into an empty environment from snapshot and from <code>pg_dump</code> + <code>-repair</code>: apps load, queries run under RLS, stored storage and connection secrets unseal.</li><li>Drill steps and timings recorded in the README; repeat quarterly.</li></ul></dd>
   </dl>
 </section>
