@@ -194,9 +194,10 @@ func (u *Updater) snapshotDB(ctx context.Context) (string, error) {
 	}
 	name := fmt.Sprintf("pre-update-%s.dump", time.Now().UTC().Format("20060102T%H%M%SZ"))
 	path := filepath.Join(dir, name)
-	cmd := exec.CommandContext(ctx, u.pgDump(), "--dbname="+u.Svc.Cfg.DatabaseURL, "-Fc", "-f", path)
+	dbURL := u.Svc.Cfg.PgDumpDatabaseURL()
+	cmd := exec.CommandContext(ctx, u.pgDump(), "--dbname="+dbURL, "-Fc", "-f", path)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("pg_dump: %w: %s", err, strings.TrimSpace(string(out)))
+		return "", pgDumpFailure(out)
 	}
 	u.pruneBackups(dir, 3)
 	return path, nil
