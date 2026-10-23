@@ -54,7 +54,9 @@ jobs:
           file: Dockerfile
           platforms: linux/amd64
           push: true
-          build-args: VERSION=${{ steps.ver.outputs.version }}
+          build-args: |
+            VERSION=${{ steps.ver.outputs.version }}
+            UPDATE_IMAGE=ghcr.io/${{ github.repository_owner }}/meadow
           tags: |
             ghcr.io/${{ github.repository_owner }}/meadow:${{ steps.ver.outputs.version }}
             ghcr.io/${{ github.repository_owner }}/meadow:${{ steps.tags.outputs.minor }}

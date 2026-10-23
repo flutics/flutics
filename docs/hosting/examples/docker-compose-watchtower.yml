@@ -1,13 +1,16 @@
 # Meadow + Watchtower (HTTP-triggered updates only).
 # Watchtower needs access to the Docker socket; keep MEADOW_UPDATER_TOKEN secret.
 #
-# Pin Meadow to a major tag (e.g. ghcr.io/meadow-platform/meadow:1) so updates
-# stay on the same major version. Restore: pin the previous tag and restore the
-# pg_dump under MEADOW_DATA_DIR/backups/.
+# Pin Meadow to a major tag (e.g. example/meadow:1) so updates stay on the same
+# major version. Restore: pin the previous tag and restore the pg_dump under
+# MEADOW_DATA_DIR/backups/.
+#
+# Use a published image built with IMAGE=… so MEADOW_UPDATE_IMAGE is set, or set
+# MEADOW_UPDATE_IMAGE explicitly to the repository you pull (without tag).
 
 services:
   meadow:
-    image: ghcr.io/meadow-platform/meadow:1
+    image: example/meadow:1
     labels:
       - com.centurylinklabs.watchtower.enable=true
     environment:

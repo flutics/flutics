@@ -47,6 +47,17 @@ func TestApplySnapshotAndWatchtower(t *testing.T) {
 	}
 }
 
+func TestGetStatusDisabledWithoutImage(t *testing.T) {
+	cfg := config.Load()
+	cfg.UpdateImage = ""
+	cfg.UpdateCheck = false
+	cfg.UpdateCheckOffBy = "MEADOW_UPDATE_IMAGE"
+	st, err := New(&core.Service{Cfg: cfg}, nil).GetStatus(context.Background())
+	if err != nil || st.Enabled || st.DisabledBy != "MEADOW_UPDATE_IMAGE" {
+		t.Fatalf("%+v %v", st, err)
+	}
+}
+
 func TestApplyNotConfigured(t *testing.T) {
 	u := New(&core.Service{Cfg: config.Load()}, nil)
 	if _, err := u.Apply(context.Background(), "u"); err != ErrNotConfigured {
@@ -68,10 +79,10 @@ func TestPruneBackups(t *testing.T) {
 }
 
 func TestSplitImage(t *testing.T) {
-	if reg, repo := splitImage("ghcr.io/meadow-platform/meadow"); reg != "ghcr.io" || repo != "meadow-platform/meadow" {
+	if reg, repo := splitImage("ghcr.io/org/meadow"); reg != "ghcr.io" || repo != "org/meadow" {
 		t.Fatalf("%s %s", reg, repo)
 	}
-	if reg, repo := splitImage("acme/meadow"); reg != "docker.io" || repo != "acme/meadow" {
+	if reg, repo := splitImage("example/meadow"); reg != "docker.io" || repo != "example/meadow" {
 		t.Fatalf("%s %s", reg, repo)
 	}
 }
