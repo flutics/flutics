@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Self-hosted backup and restore runbook: [`docs/hosting/backup-restore.md`](docs/hosting/backup-restore.md) (what to copy, cron example, restore steps, rollback, quarterly drill, `MEADOW_SECRET` loss). Optional [`scripts/backup.sh`](scripts/backup.sh) helper.
+- `meadow-server -repair` recreates per-app Postgres roles, RLS policies, grants, and import privileges from live manifests (for logical restores).
+
 ## 1.3.2
 
 - **SSO email domains:** admins can configure multiple domains per workspace (newline-, comma-, or whitespace-separated in the settings textarea). Values are normalized (trimmed, lowercased, leading `@` stripped, deduped) with a clear error per invalid domain. Legacy rows that stored several domains in one database value are split on upgrade (migration `0021`).
