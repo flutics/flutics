@@ -27,8 +27,9 @@ to the next major version.
 | `MEADOW_BOOTSTRAP_ADMIN_PASSWORD` | Bootstrap password (safe to leave set; rotate after sign-in) |
 
 `MEADOW_SECRET` is optional: on first start the entrypoint generates one at
-`/data/secret/meadow_secret` and reuses it on later starts. Back up the whole
-`/data` volume.
+`/data/secret/meadow_secret` and reuses it on later starts. Postgres passwords
+are generated under `/data/postgres/` (`.meadow_pw`, `.backup_pw`, `.postgres_pw`,
+mode `0600`). Back up the whole `/data` volume.
 
 Defaults (override if needed): `MEADOW_ENV=production`,
 `MEADOW_DB_ALLOW_INSECURE=true`, `MEADOW_TELEMETRY=off`,
@@ -60,11 +61,11 @@ Compose-based layout.
 ## Backups
 
 - **Full:** stop the container, copy the host directory mounted at `/data`.
-- **SQL:** while running, `docker exec <container> su-exec postgres pg_dump -U postgres meadow`
-  (or rely on `MEADOW_BACKUP_DATABASE_URL`, set by the entrypoint for in-app
-  **Update now** dumps). Use `pg_dumpall --roles-only` if you manage roles
-  separately. Store
-  `/data/secret/meadow_secret` with the dump.
+- **SQL:** while running, use `MEADOW_BACKUP_DATABASE_URL` inside the container
+  (`meadow_backup` role; password in `/data/postgres/.backup_pw`) for in-app
+  **Update now** dumps and manual `pg_dump`. `meadow-server -repair` uses
+  `DATABASE_URL` (`meadow`; `/data/postgres/.meadow_pw`). See
+  [backup-restore.md](backup-restore.md).
 
 Restore and upgrades: [backup-restore.md](backup-restore.md).
 
