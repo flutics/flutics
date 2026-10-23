@@ -7,6 +7,7 @@ import type { Branding } from '../branding';
 import { I } from '../icons';
 import { useShell } from '../shell';
 import { useDebug } from '../debug';
+import { parseSSOEmailDomains } from '../ssoDomains';
 import { Cli, PageH, Seg, Switch, ago, copy, fmtDate, useToast } from '../util';
 
 function QuotasAdmin() {
@@ -584,10 +585,7 @@ function SSO() {
             onChange={(e) =>
               setOidc({
                 ...oidc,
-                sso_email_domains: e.target.value
-                  .split(/[\n,]+/)
-                  .map((s) => s.trim())
-                  .filter(Boolean),
+                sso_email_domains: parseSSOEmailDomains(e.target.value),
               })
             }
           />

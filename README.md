@@ -360,9 +360,10 @@ React Router links so modifier-clicks and “open in new tab” work natively.
   password and SSO sign-in return to `next` when it is a safe same-origin path
   (SSO stores `next` in signed OIDC state). Open redirects are rejected.
 - OIDC SSO per workspace or global (PKCE, state, nonce); JIT provisioning;
-  optional "require SSO". Per-workspace **SSO email domains** drive
-  `POST /api/v1/auth/discover` on the sign-in page (domain-only; rate-limited
-  with other `POST /api/v1/auth/*` routes). See [docs/sso.md](docs/sso.md).
+  optional "require SSO". Per-workspace **SSO email domains** (several per
+  workspace, one per line in settings) drive `POST /api/v1/auth/discover` on the
+  sign-in page (domain-only; rate-limited with other `POST /api/v1/auth/*`
+  routes). See [docs/sso.md](docs/sso.md).
 - Public apps at `/p/<workspace>/<app>` load the content-origin iframe via
   `GET /api/v1/public/shell-config` (no login) and mint an anonymous app token
   over `postMessage` (`meadow:init` with `api_url`).

@@ -9,6 +9,7 @@
     "build:shell": "vite build",
     "build:toolchain": "node scripts/build-toolchain.mjs",
     "test:navclick": "node --test --experimental-strip-types src/navclick.test.ts",
+    "test:sso-domains": "node --test --experimental-strip-types src/ssoDomains.test.ts",
     "typecheck": "tsc --noEmit",
     "lint": "cd .. && npx eslint --config web/eslint.config.js web/src",
     "check:frontend": "npm run typecheck && npm run lint"
