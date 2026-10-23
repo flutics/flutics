@@ -160,6 +160,7 @@
             <tr><td class="nowrap">2026-10-19</td><td>Production VPS images ship to <code>ghcr.io/meadow-platform/meadow</code> (GitHub Actions on version tags and <code>VERSION</code> on main). First admin without demo seed uses <code>MEADOW_BOOTSTRAP_ADMIN_*</code>; private-network Postgres may set <code>MEADOW_DB_ALLOW_INSECURE=true</code> with <code>sslmode=disable</code>. <code>MEADOW_RATE_LIMIT_BACKEND=auto</code> uses Postgres when <code>MEADOW_ENV=production</code> and Redis is unset.</td></tr>
             <tr><td class="nowrap">2026-10-23</td><td>Auto-updater (MDW-3): registry tag check (not <code>meadow-cloud</code> releases), moving major/minor/patch image tags, admin-triggered apply via maintained <code>nickfedor/watchtower</code> HTTP API; no automatic rollback.</td></tr>
             <tr><td class="nowrap">2026-10-23</td><td>Release pipeline (MDW-51): canonical <code>scripts/release.sh</code> on version tags (Origin); GitHub Actions release workflow kept for forks. Self-host single-VPS guide: <code>docs/hosting/single-host.md</code> (all-in-one Compose, bind-mounted <code>data/</code>, Watchtower).</td></tr>
+            <tr><td class="nowrap">2026-10-23</td><td>Pre-update <code>pg_dump</code> uses <code>MEADOW_BACKUP_DATABASE_URL</code> (or <code>MEADOW_ADMIN_DATABASE_URL</code>) so <code>FORCE ROW LEVEL SECURITY</code> app tables dump completely; AIO exports a local Postgres superuser URL; failures surface a redacted message in the admin UI.</td></tr>
           </tbody>
         </table>
       </div>

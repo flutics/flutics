@@ -754,7 +754,11 @@ to the next major line.
 
 Optional **Update now** (`MEADOW_UPDATER_URL`, `MEADOW_UPDATER_TOKEN`) runs
 `pg_dump` into `MEADOW_DATA_DIR/backups/`, calls the Watchtower HTTP API, and
-writes an audit entry. See [`docs/hosting/operations.md`](docs/hosting/operations.md)
+writes an audit entry. The dump uses `MEADOW_BACKUP_DATABASE_URL` when set,
+otherwise `MEADOW_ADMIN_DATABASE_URL`, otherwise `DATABASE_URL` — the role must
+bypass `FORCE ROW LEVEL SECURITY` (the runtime app role cannot). The all-in-one
+image sets `MEADOW_BACKUP_DATABASE_URL` to the embedded Postgres superuser by
+default. See [`docs/hosting/operations.md`](docs/hosting/operations.md)
 and [`docs/hosting/examples/docker-compose-watchtower.yml`](docs/hosting/examples/docker-compose-watchtower.yml).
 
 ## Telemetry collector (meadow-cloud)
@@ -817,6 +821,7 @@ Step by step (ALB host rules, task definition, RDS roles, S3 policy, autoscaling
 |---|---|
 | `MEADOW_ENV` | unset; `production` enables strict startup checks (HTTPS URLs on different registrable domains, TLS to Postgres unless `MEADOW_DB_ALLOW_INSECURE`, no seed or debug flags, telemetry URL not the example default when telemetry is on) and HSTS (`includeSubDomains`) on both listeners |
 | `MEADOW_DATABASE_URL` or `DATABASE_URL` | `postgres://meadow:meadow@localhost:5432/meadow?sslmode=disable` |
+| `MEADOW_BACKUP_DATABASE_URL`, `MEADOW_ADMIN_DATABASE_URL` | unset; `pg_dump` for **Update now** uses backup URL, then admin URL, then `DATABASE_URL` |
 | `MEADOW_DB_MAX_CONNS`, `MEADOW_DB_MIN_CONNS` | `20`, `0` (per instance; `pool_max_conns` in the URL also works) |
 | `MEADOW_DB_IAM_AUTH`, `MEADOW_DB_REGION` | `false`; region defaults to `AWS_REGION` (RDS IAM tokens, TLS required) |
 | `MEADOW_DB_ALLOW_INSECURE` | `false`; with `MEADOW_ENV=production`, allows `sslmode=disable` on a private network (logs a warning) |
