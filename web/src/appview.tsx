@@ -37,8 +37,9 @@ export function AppView({ app, active, focus }: { app: any; active: boolean; foc
   const [now, setNow] = useState(Date.now());
   const [detail, setDetail] = useState(false);
   const [nonce, setNonce] = useState(0);
-  const contentOrigin = new URL(me.content_url).origin;
-  const src = `${me.content_url}/apps/${app.slug}/?v=${encodeURIComponent(app.version)}`;
+  const contentBase = (app.content_url || `${me.content_url}/apps/${app.slug}/`).replace(/\/?$/, '/');
+  const contentOrigin = new URL(contentBase).origin;
+  const src = `${contentBase}?v=${encodeURIComponent(app.version)}`;
   const themeRef = useRef(theme);
   themeRef.current = theme;
 

@@ -27,7 +27,7 @@ func TestEventLog(t *testing.T) {
 	bus.Start(ctx)
 	_, err := f.publish(t, f.wsA, f.owner, notesApp)
 	must(t, err)
-	app, err := f.s.appBySlug(ctx, "notes")
+	app, err := f.s.appBySlugInWorkspace(ctx, f.wsA.ID, "notes")
 	must(t, err)
 	_, err = f.s.RunAction(ctx, app.ID, "create_note", map[string]any{"body": "hello"}, f.ident(t, f.alice, f.wsA), nil)
 	must(t, err)
@@ -107,7 +107,7 @@ actions:
     rate_limit: 100/min
 `)
 	must(t, err)
-	app, err := f.s.appBySlug(ctx, "hooks")
+	app, err := f.s.appBySlugInWorkspace(ctx, f.wsA.ID, "hooks")
 	must(t, err)
 	res, err := f.s.RunAction(ctx, app.ID, "ping", map[string]any{"vendor": "Acme"}, f.ident(t, f.alice, f.wsA), nil)
 	must(t, err)
