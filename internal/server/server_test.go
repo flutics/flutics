@@ -198,6 +198,10 @@ func TestRBACOverHTTP(t *testing.T) {
 	if st := viewer.do("GET", base+"/apps", nil, &apps); st != 200 || len(apps) != 1 {
 		t.Fatalf("viewer list apps: %d %v", st, apps)
 	}
+	url, _ := apps[0]["url"].(string)
+	if !strings.HasPrefix(url, e.srv.URL+"/w/ws-a/apps/") {
+		t.Fatalf("app url: %q", url)
+	}
 	// Viewers can read but not run actions; members can.
 	if st := viewer.do("POST", base+"/apps/fixture-crm/queries/list_companies", map[string]any{}, nil); st != 200 {
 		t.Fatalf("viewer query: %d", st)
