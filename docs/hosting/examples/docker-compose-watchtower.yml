@@ -1,0 +1,39 @@
+# Meadow + Watchtower (HTTP-triggered updates only).
+# Watchtower needs access to the Docker socket; keep MEADOW_UPDATER_TOKEN secret.
+#
+# Pin Meadow to a major tag (e.g. ghcr.io/meadow-platform/meadow:1) so updates
+# stay on the same major version. Restore: pin the previous tag and restore the
+# pg_dump under MEADOW_DATA_DIR/backups/.
+
+services:
+  meadow:
+    image: ghcr.io/meadow-platform/meadow:1
+    labels:
+      - com.centurylinklabs.watchtower.enable=true
+    environment:
+      MEADOW_PUBLIC_URL: https://meadow.example
+      MEADOW_SECRET: ${MEADOW_SECRET:?}
+      DATABASE_URL: ${DATABASE_URL:?}
+      MEADOW_UPDATER_URL: http://watchtower:8080
+      MEADOW_UPDATER_TOKEN: ${MEADOW_UPDATER_TOKEN:?}
+    ports:
+      - "8080:8080"
+      - "8081:8081"
+    volumes:
+      - meadow-data:/app/data
+
+  watchtower:
+    image: nickfedor/watchtower:1.23.2
+    command:
+      - --interval=0
+      - --http-api-update
+      - --label-enable
+    environment:
+      WATCHTOWER_HTTP_API_TOKEN: ${MEADOW_UPDATER_TOKEN:?}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    labels:
+      - com.centurylinklabs.watchtower.enable=false
+
+volumes:
+  meadow-data:
