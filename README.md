@@ -62,6 +62,27 @@ make hooks
 
 Do not bypass hooks with `git commit --no-verify`.
 
+### Release (maintainers)
+
+Origin is the source of truth; maintainers cut releases locally (forks may use
+[`.github/workflows/release.yml`](.github/workflows/release.yml)).
+
+1. Bump [`VERSION`](VERSION) and [`CHANGELOG.md`](CHANGELOG.md) on `main`, merge.
+2. Tag the release commit: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+3. Check out the tag and run:
+
+   ```bash
+   IMAGE=example/meadow PUSH=1 make release
+   ```
+
+   `scripts/release.sh` requires a clean tree, runs `go vet` and `go test`,
+   builds via [`scripts/build-aio.sh`](scripts/build-aio.sh), smoke-tests the
+   image (`/healthz` and `meadow-server -version`), then pushes tags `X.Y.Z`,
+   `X.Y`, `X`, and `latest` when `PUSH=1`. Omit `PUSH` for a dry run. Set
+   `DOCKER='sudo docker'` if your user needs it.
+
+Self-hosters on one VPS: [`docs/hosting/single-host.md`](docs/hosting/single-host.md).
+
 ### Deploy on Render
 
 The [`render.yaml`](render.yaml) Blueprint runs the public demo (shell at
@@ -719,8 +740,8 @@ Instance admins see **Settings > Telemetry > Software updates** when a newer
 `X.Y.Z` release exists on the configured image within the running major
 version. The server polls registry tags about every six hours (and once at
 start-up). Published images set `MEADOW_UPDATE_IMAGE` at build time
-(`IMAGE=example/meadow ./scripts/build-aio.sh` or the release workflow’s
-`UPDATE_IMAGE` build arg). Source builds leave it unset and skip checks. Disable
+(`IMAGE=example/meadow ./scripts/build-aio.sh` or `make release` / the release
+workflow’s `UPDATE_IMAGE` build arg). Source builds leave it unset and skip checks. Disable
 with `MEADOW_UPDATE_CHECK=off` or `DO_NOT_TRACK=1`.
 
 Release images publish `X.Y.Z`, `X.Y`, `X`, and `latest`. Pin the **major** tag

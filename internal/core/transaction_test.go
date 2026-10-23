@@ -403,7 +403,7 @@ actions:
 
 func TestTransactionInsertIntoStepVar(t *testing.T) {
 	f := setup(t)
-	pr, err := f.publish(t, f.wsA, f.alice, insertIntoApp)
+	pr, err := f.publish(t, f.wsA, f.builder, insertIntoApp)
 	must(t, err)
 	app := pr.App.ID
 	alice := f.ident(t, f.alice, f.wsA)
