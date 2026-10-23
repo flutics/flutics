@@ -13,6 +13,43 @@ import (
 	"github.com/meadow-platform/meadow/internal/core"
 )
 
+func TestDeliveryCSVContentType(t *testing.T) {
+	e := setup(t)
+	owner := e.login("owner")
+	var tok struct {
+		Token string `json:"token"`
+		AppID string `json:"app_id"`
+	}
+	if st := owner.do("POST", "/api/v1/workspaces/ws-a/apps/fixture-crm/token", nil, &tok); st != 200 {
+		t.Fatalf("token: %d", st)
+	}
+	csv := []byte("a,b\n1,2\n")
+	u := e.srv.URL + "/api/v1/rt/apps/" + tok.AppID + "/deliveries?disp=attachment"
+	req, _ := http.NewRequest("POST", u, bytes.NewReader(csv))
+	req.Header.Set("Authorization", "Bearer "+tok.Token)
+	req.Header.Set("Content-Type", "text/csv")
+	req.Header.Set("X-Meadow-Filename", "out.csv")
+	res, err := http.DefaultClient.Do(req)
+	must(t, err)
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		t.Fatalf("upload: %d", res.StatusCode)
+	}
+	var out map[string]any
+	json.NewDecoder(res.Body).Decode(&out)
+	fileURL, _ := out["url"].(string)
+	getRes, err := http.Get(fileURL)
+	must(t, err)
+	defer getRes.Body.Close()
+	if getRes.StatusCode != 200 {
+		t.Fatalf("get: %d", getRes.StatusCode)
+	}
+	ct := getRes.Header.Get("Content-Type")
+	if !strings.HasPrefix(ct, "text/csv") {
+		t.Fatalf("content-type %q", ct)
+	}
+}
+
 func TestDeliveryHTTP(t *testing.T) {
 	e := setup(t)
 	owner := e.login("owner")

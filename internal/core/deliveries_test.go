@@ -25,14 +25,43 @@ func TestSignDeliveryToken(t *testing.T) {
 	}
 }
 
+func TestSniffDeliveryMIME(t *testing.T) {
+	csv := []byte("name,score\nalice,1\n")
+	ct, err := sniffDeliveryMIME(csv, "report.csv", "text/csv")
+	if err != nil || ct != "text/csv; charset=utf-8" {
+		t.Fatalf("csv: %q %v", ct, err)
+	}
+	jsonBody := []byte(`{"ok":true}`)
+	ct, err = sniffDeliveryMIME(jsonBody, "data.json", "application/json")
+	if err != nil || ct != "application/json" {
+		t.Fatalf("json: %q %v", ct, err)
+	}
+	if _, err := sniffDeliveryMIME([]byte("plain text"), "x.pdf", "application/pdf"); err == nil {
+		t.Fatal("text declared as pdf")
+	}
+	pdf := []byte("%PDF-1.4\n")
+	if _, err := sniffDeliveryMIME(pdf, "x.csv", "text/csv"); err != nil {
+		t.Fatalf("binary pdf should win: %v", err)
+	}
+	ct, err = sniffDeliveryMIME(pdf, "a.pdf", "application/pdf")
+	if err != nil || ct != "application/pdf" {
+		t.Fatalf("pdf: %s %v", ct, err)
+	}
+	if _, err := sniffDeliveryMIME(csv, "report.txt", "text/csv"); err == nil {
+		t.Fatal("csv wrong extension")
+	}
+	if _, err := sniffDeliveryMIME([]byte("a\x00b"), "a.csv", "text/csv"); err == nil {
+		t.Fatal("nul in text")
+	}
+	if _, err := sniffDeliveryMIME([]byte("{not json"), "a.json", "application/json"); err == nil {
+		t.Fatal("invalid json")
+	}
+}
+
 func TestDeliveryMIMEsReject(t *testing.T) {
-	_, err := sniffMIME([]byte("hello"), "x.txt", DeliveryMIMEs, nil)
+	_, err := sniffDeliveryMIME([]byte("hello"), "x.txt", "text/plain")
 	if err == nil {
 		t.Fatal("expected reject")
-	}
-	ct, err := sniffMIME([]byte("%PDF-1.4\n"), "a.pdf", DeliveryMIMEs, nil)
-	if err != nil || ct != "application/pdf" {
-		t.Fatalf("%s %v", ct, err)
 	}
 }
 
