@@ -2,11 +2,14 @@
 
 ## Unreleased
 
-- Release scripts: `build-aio.sh` honours `DOCKER` (same as `release.sh`); smoke-test temp data dir is world-executable so container Postgres can use `/data`, with root-owned cleanup via `alpine` when needed.
+## 1.3.2
+
+- **SSO email domains:** admins can configure multiple domains per workspace (newline-, comma-, or whitespace-separated in the settings textarea). Values are normalized (trimmed, lowercased, leading `@` stripped, deduped) with a clear error per invalid domain. Legacy rows that stored several domains in one database value are split on upgrade (migration `0021`).
 
 ## 1.3.1
 
 - Fix **Update now** pre-update `pg_dump` when app tables use `FORCE ROW LEVEL SECURITY`: backups use `MEADOW_BACKUP_DATABASE_URL` (or `MEADOW_ADMIN_DATABASE_URL`) instead of the runtime database URL.
+- Release scripts: `build-aio.sh` honours `DOCKER` (same as `release.sh`); smoke-test temp data dir is world-executable so container Postgres can use `/data`, with root-owned cleanup via `alpine` when needed.
 - All-in-one image exports a local Postgres superuser URL for backups by default.
 - `pg_dump` failures return a clear JSON error message to the admin UI (secrets redacted).
 
