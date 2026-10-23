@@ -4,6 +4,12 @@
 
 - Release scripts: `build-aio.sh` honours `DOCKER` (same as `release.sh`); smoke-test temp data dir is world-executable so container Postgres can use `/data`, with root-owned cleanup via `alpine` when needed.
 
+## 1.3.1
+
+- Fix **Update now** pre-update `pg_dump` when app tables use `FORCE ROW LEVEL SECURITY`: backups use `MEADOW_BACKUP_DATABASE_URL` (or `MEADOW_ADMIN_DATABASE_URL`) instead of the runtime database URL.
+- All-in-one image exports a local Postgres superuser URL for backups by default.
+- `pg_dump` failures return a clear JSON error message to the admin UI (secrets redacted).
+
 ## 1.3.0
 
 - Structured JSON or text logs (`MEADOW_LOG_FORMAT`) with per-request `request_id` (`X-Request-Id`), access lines (method, path, route template, status, duration, user and app when known), and redaction of secrets in log helpers.
