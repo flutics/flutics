@@ -316,9 +316,16 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 		if !s.cors(sw, r) {
 			return
 		}
-		r.Body = http.MaxBytesReader(sw, r.Body, maxBody)
+		r.Body = http.MaxBytesReader(sw, r.Body, requestBodyLimit(r))
 		next.ServeHTTP(sw, r)
 	})
+}
+
+func requestBodyLimit(r *http.Request) int64 {
+	if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/deliveries") && strings.Contains(r.URL.Path, "/api/v1/rt/apps/") {
+		return int64(core.DeliveryMaxBytes) + 1024
+	}
+	return maxBody
 }
 
 type statusWriter struct {

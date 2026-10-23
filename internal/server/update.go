@@ -22,6 +22,26 @@ func (s *Server) getUpdate(c *Ctx) error {
 	return c.OK(st)
 }
 
+func (s *Server) postUpdateCheck(c *Ctx) error {
+	u := s.updater()
+	err := u.ForceCheck(c.R.Context())
+	if err != nil {
+		switch {
+		case errors.Is(err, updater.ErrForceThrottled), errors.Is(err, updater.ErrForceBusy):
+			return &core.Error{Status: 429, Msg: err.Error()}
+		case errors.Is(err, updater.ErrNoUpdateImage):
+			return &core.Error{Status: 400, Msg: err.Error()}
+		default:
+			return err
+		}
+	}
+	st, err := u.GetStatus(c.R.Context())
+	if err != nil {
+		return err
+	}
+	return c.OK(st)
+}
+
 func (s *Server) postUpdateApply(c *Ctx) error {
 	u := s.updater()
 	st, err := u.GetStatus(c.R.Context())

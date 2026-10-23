@@ -1013,15 +1013,20 @@ type UpdateView = {
   latest_version: string;
   update_available: boolean;
   checked_at?: string;
+  last_error?: string;
   apply_available: boolean;
+  manual_check_available: boolean;
+  lookup_note?: string;
 };
 
 function SoftwareUpdates() {
   const toast = useToast();
   const [view, setView] = useState<UpdateView | null>(null);
   const [busy, setBusy] = useState(false);
+  const [checkBusy, setCheckBusy] = useState(false);
+  const reload = () => get('/admin/update').then(setView);
   useEffect(() => {
-    get('/admin/update').then(setView);
+    reload();
   }, []);
   if (!view) return null;
   const apply = async () => {
@@ -1035,10 +1040,29 @@ function SoftwareUpdates() {
       setBusy(false);
     }
   };
-  const envOff =
+  const checkNow = async () => {
+    setCheckBusy(true);
+    try {
+      const st = await post('/admin/update/check', {});
+      setView(st);
+      if (st.last_error) {
+        toast(st.last_error, 'error');
+      } else if (st.update_available) {
+        toast(`Update available: v${st.latest_version}`);
+      } else {
+        toast('Up to date');
+      }
+    } catch (e: any) {
+      toast(e.message, 'error');
+    } finally {
+      setCheckBusy(false);
+    }
+  };
+  const autoOff =
     view.disabled_by === 'MEADOW_UPDATE_CHECK' ||
     view.disabled_by === 'DO_NOT_TRACK' ||
     view.disabled_by === 'MEADOW_UPDATE_IMAGE';
+  const noImage = view.disabled_by === 'MEADOW_UPDATE_IMAGE' || !view.manual_check_available;
   return (
     <div className="panel" style={{ maxWidth: 620, marginBottom: 16 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -1048,7 +1072,7 @@ function SoftwareUpdates() {
       <p className="ds">Compares the running version with registry release tags in the same major version</p>
       <dl className="kv" style={{ margin: '12px 0' }}>
         <dt>Image</dt>
-        <dd className="mono">{view.image}</dd>
+        <dd className="mono">{view.image || '—'}</dd>
         <dt>Running</dt>
         <dd className="mono">v{view.current_version}</dd>
         {view.latest_version && (
@@ -1063,13 +1087,27 @@ function SoftwareUpdates() {
             <dd>{ago(view.checked_at)}</dd>
           </>
         )}
+        {view.last_error && (
+          <>
+            <dt>Last error</dt>
+            <dd className="bad">{view.last_error}</dd>
+          </>
+        )}
       </dl>
-      {envOff && <p className="sub">Update checks disabled by the server environment ({view.disabled_by})</p>}
-      {view.apply_available && view.update_available && (
-        <button className="btn p" disabled={busy || envOff} onClick={apply}>
-          Update now
-        </button>
+      {autoOff && view.enabled === false && (
+        <p className="sub">Automatic update checks disabled by the server environment ({view.disabled_by})</p>
       )}
+      {view.lookup_note && <p className="sub">{view.lookup_note}</p>}
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <button className="btn" disabled={checkBusy || noImage} onClick={checkNow}>
+          {checkBusy ? 'Checking…' : 'Check for updates'}
+        </button>
+        {view.apply_available && view.update_available && (
+          <button className="btn p" disabled={busy} onClick={apply}>
+            Update now
+          </button>
+        )}
+      </div>
     </div>
   );
 }

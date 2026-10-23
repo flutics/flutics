@@ -312,6 +312,19 @@ export default function App() {
   shell) and `App`; use `App.useApp()` for modals/messages, or `toast()`.
 - `query(id, args)` / `action(id, args)` return `{ columns, rows, row_count, ms }`
   and throw `MeadowError` (`status`, `message`).
+- **File export:** do not trigger downloads with `<a download>` inside the app
+  iframe (sandboxed cross-origin frames block them). Upload bytes through Meadow
+  and let the shell download or open them:
+
+```ts
+import { files } from '@meadow/sdk';
+
+await files.save(pdfBytes, { filename: 'carne.pdf', contentType: 'application/pdf' });
+await files.open(csvBytes, { filename: 'export.csv', contentType: 'text/csv' });
+```
+
+  Also exported as `saveFile` / `openFile`. Allowed types include PDF, CSV, PNG,
+  and JSON (up to 20 MB).
 - No direct network access: the iframe's CSP only allows the Meadow API.
 - Layout: the app fills the tab; see [Design guidelines](#design-guidelines).
 

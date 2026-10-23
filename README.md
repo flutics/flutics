@@ -356,7 +356,11 @@ full-screen with the same `postMessage` handshake as an in-tab app; pin,
 manifest, reload, and focus links are in the top-bar app menu, tab context menu,
 and command palette (Esc exits focus). Apps can sync client routes with
 the shell URL (`/w/{workspace}/apps/{slug}/…`) via `@meadow/sdk` (`navigateApp`,
-`Link`, `useAppRoute`); see `skills/meadow-apps/SKILL.md`. Shell chrome (sidebar,
+`Link`, `useAppRoute`); see `skills/meadow-apps/SKILL.md`. **Exports and downloads**
+use `files.save` / `files.open` in `@meadow/sdk`: the app uploads bytes to the
+runtime API, Meadow returns a short-lived signed URL on the shell origin, and the
+shell performs the download or `window.open` (sandboxed iframes cannot reliably
+save files themselves). Shell chrome (sidebar,
 tabs, catalog, settings, command palette, and similar) uses real `<a href>` /
 React Router links so modifier-clicks and “open in new tab” work natively.
 
@@ -751,7 +755,10 @@ and never block anything; failures are logged at debug level.
 Instance admins see **Settings > Telemetry > Software updates** when a newer
 `X.Y.Z` release exists on the configured image within the running major
 version. The server polls registry tags about every six hours (and once at
-start-up). Published images set `MEADOW_UPDATE_IMAGE` at build time
+start-up), or admins can click **Check for updates** for an immediate lookup
+(`POST /api/v1/admin/update/check`, throttled to once per 10 seconds). Manual
+checks still work when automatic polling is disabled; with `DO_NOT_TRACK=1` only
+the registry tag lookup runs (no Meadow telemetry). Published images set `MEADOW_UPDATE_IMAGE` at build time
 (`IMAGE=example/meadow ./scripts/build-aio.sh` or `make release` / the release
 workflow’s `UPDATE_IMAGE` build arg). Source builds leave it unset and skip checks. Disable
 with `MEADOW_UPDATE_CHECK=off` or `DO_NOT_TRACK=1`.
