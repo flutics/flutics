@@ -1,0 +1,180 @@
+package core
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"fmt"
+	"io"
+	"path"
+	"strings"
+	"time"
+)
+
+const deliveryField = "$delivery"
+
+// DeliveryMaxBytes is the size limit for SDK file save/open uploads.
+const DeliveryMaxBytes = 20 << 20
+
+const deliveryTTL = 10 * time.Minute
+
+// DeliveryMIMEs are allowed content types for SDK deliveries.
+var DeliveryMIMEs = []string{
+	"application/pdf",
+	"text/csv",
+	"image/png",
+	"application/json",
+}
+
+// StageSDKDelivery stores bytes for a short-lived signed download/open URL.
+func (s *Service) StageSDKDelivery(ctx context.Context, appID, filename, declaredCT string, body io.Reader, id *Identity) (string, error) {
+	filename = sanitizeDownloadName(filename)
+	if filename == "" {
+		return "", errf(400, "filename is required")
+	}
+	lim := io.LimitReader(body, int64(DeliveryMaxBytes)+1)
+	data, err := io.ReadAll(lim)
+	if err != nil {
+		return "", err
+	}
+	if len(data) == 0 {
+		return "", errf(400, "empty body")
+	}
+	if len(data) > DeliveryMaxBytes {
+		return "", errf(400, "file exceeds maximum size (%d bytes)", DeliveryMaxBytes)
+	}
+	ct, err := sniffMIME(data, filename, DeliveryMIMEs, nil)
+	if err != nil {
+		return "", err
+	}
+	_ = declaredCT
+	actor := uploadActorKey(id)
+	var n int
+	if err := s.DB.QueryRow(ctx, `select count(*) from meadow.app_uploads where app_id = $1 and actor_key = $2 and field_name = $3 and expires_at > now()`,
+		appID, actor, deliveryField).Scan(&n); err != nil {
+		return "", err
+	}
+	if n >= 20 {
+		return "", errf(429, "too many pending file deliveries")
+	}
+	var wsID string
+	if err := s.DB.QueryRow(ctx, `select workspace_id from meadow.apps where id = $1`, appID).Scan(&wsID); err != nil {
+		return "", err
+	}
+	if err := s.enforceUploadQuotas(ctx, appID, wsID, len(data)); err != nil {
+		return "", err
+	}
+	var uploadID string
+	if err := s.DB.QueryRow(ctx, `select gen_random_uuid()::text`).Scan(&uploadID); err != nil {
+		return "", err
+	}
+	exp := time.Now().Add(deliveryTTL)
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `insert into meadow.app_uploads(id, app_id, field_name, content_type, byte_size, actor_key, expires_at, download_name)
+		values ($1,$2,$3,$4,$5,$6,$7,$8)`, uploadID, appID, deliveryField, ct, len(data), actor, exp, filename); err != nil {
+		return "", err
+	}
+	if err := writeUploadChunks(ctx, tx, uploadID, data); err != nil {
+		return "", err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return "", err
+	}
+	return uploadID, nil
+}
+
+// SignedDeliveryURL returns a short-lived URL to download or open a staged delivery.
+func (s *Service) SignedDeliveryURL(ctx context.Context, appID, uploadID, secret, disposition string) (string, time.Time, string, error) {
+	disposition = strings.ToLower(strings.TrimSpace(disposition))
+	if disposition != "attachment" && disposition != "inline" {
+		return "", time.Time{}, "", errf(400, "invalid disposition")
+	}
+	var ct, name string
+	err := s.DB.QueryRow(ctx, `select content_type, download_name from meadow.app_uploads
+		where id = $1 and app_id = $2 and field_name = $3 and expires_at > now()`, uploadID, appID, deliveryField).Scan(&ct, &name)
+	if noRows(err) {
+		return "", time.Time{}, "", ErrNotFound
+	}
+	if err != nil {
+		return "", time.Time{}, "", err
+	}
+	exp := time.Now().Add(deliveryTTL)
+	sig := signDeliveryToken(secret, uploadID, exp, disposition)
+	url := fmt.Sprintf("/api/v1/rt/deliveries/%s?exp=%d&disp=%s&sig=%s", uploadID, exp.Unix(), disposition, sig)
+	return url, exp, name, nil
+}
+
+// OpenSignedDelivery streams a delivery validated by a signed URL.
+func (s *Service) OpenSignedDelivery(ctx context.Context, uploadID, secret string, expUnix int64, disposition, sig string) ([]byte, string, string, error) {
+	if !verifyDeliveryToken(secret, uploadID, expUnix, disposition, sig) {
+		return nil, "", "", errf(403, "invalid or expired file URL")
+	}
+	var key, ct, name string
+	err := s.DB.QueryRow(ctx, `select coalesce(storage_key,''), content_type, coalesce(download_name,'') from meadow.app_uploads
+		where id = $1 and field_name = $2 and expires_at > now()`, uploadID, deliveryField).Scan(&key, &ct, &name)
+	if noRows(err) {
+		return nil, "", "", ErrNotFound
+	}
+	if err != nil {
+		return nil, "", "", err
+	}
+	var data []byte
+	if key != "" {
+		data, err = s.Store.Get(ctx, key)
+	} else {
+		data, err = readUploadChunks(ctx, s.DB, uploadID)
+	}
+	if err != nil {
+		return nil, "", "", err
+	}
+	if len(data) == 0 {
+		return nil, "", "", ErrNotFound
+	}
+	if name == "" {
+		name = uploadID
+	}
+	return data, ct, name, nil
+}
+
+func signDeliveryToken(secret, uploadID string, exp time.Time, disposition string) string {
+	mac := hmac.New(sha256.New, []byte("meadow-delivery:"+secret))
+	mac.Write([]byte(uploadID))
+	mac.Write([]byte(fmt.Sprintf(":%d:%s", exp.Unix(), disposition)))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+func verifyDeliveryToken(secret, uploadID string, expUnix int64, disposition, sig string) bool {
+	if time.Now().Unix() > expUnix {
+		return false
+	}
+	want := signDeliveryToken(secret, uploadID, time.Unix(expUnix, 0), disposition)
+	got, err := base64.RawURLEncoding.DecodeString(sig)
+	if err != nil {
+		return false
+	}
+	wantB, err := base64.RawURLEncoding.DecodeString(want)
+	if err != nil {
+		return false
+	}
+	return len(got) == len(wantB) && subtle.ConstantTimeCompare(got, wantB) == 1
+}
+
+func sanitizeDownloadName(name string) string {
+	name = strings.TrimSpace(name)
+	name = strings.ReplaceAll(name, "\\", "_")
+	name = strings.ReplaceAll(name, "/", "_")
+	name = path.Base(name)
+	if name == "." || name == ".." {
+		return ""
+	}
+	if len(name) > 200 {
+		name = name[:200]
+	}
+	return name
+}

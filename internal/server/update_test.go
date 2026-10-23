@@ -21,8 +21,37 @@ func TestUpdateAdminOnly(t *testing.T) {
 	if st := member.do("GET", "/api/v1/admin/update", nil, nil); st != 403 {
 		t.Fatalf("member get update: %d", st)
 	}
+	if st := member.do("POST", "/api/v1/admin/update/check", nil, nil); st != 403 {
+		t.Fatalf("member check: %d", st)
+	}
 	if st := member.do("POST", "/api/v1/admin/update/apply", nil, nil); st != 403 {
 		t.Fatalf("member apply: %d", st)
+	}
+}
+
+func TestUpdateForceCheckHTTP(t *testing.T) {
+	e := setup(t)
+	owner := e.login("owner")
+	e.svc.Cfg.UpdateImage = "example/meadow"
+	e.svc.Cfg.UpdateCheck = false
+	e.svc.Cfg.UpdateCheckOffBy = "MEADOW_UPDATE_CHECK"
+	version.Version = "v1.0.0"
+	u := updater.New(e.svc, nil)
+	u.SetTagFetcher(func(ctx context.Context, client *http.Client, image string) ([]string, error) {
+		return []string{"1.0.0", "1.2.0"}, nil
+	})
+	api := New(e.svc)
+	api.Upd = u
+	e.srv.Config.Handler = api.Handler()
+	var st map[string]any
+	if code := owner.do("POST", "/api/v1/admin/update/check", nil, &st); code != 200 {
+		t.Fatalf("check %d", code)
+	}
+	if st["update_available"] != true || st["latest_version"] != "1.2.0" {
+		t.Fatalf("%v", st)
+	}
+	if code := owner.do("POST", "/api/v1/admin/update/check", nil, nil); code != 429 {
+		t.Fatalf("throttle %d", code)
 	}
 }
 

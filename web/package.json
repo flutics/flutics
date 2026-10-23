@@ -9,6 +9,7 @@
     "build:shell": "vite build",
     "build:toolchain": "node scripts/build-toolchain.mjs",
     "test:navclick": "node --test --experimental-strip-types src/navclick.test.ts",
+    "test:shellfile": "node --test --experimental-strip-types src/shellfile.test.ts",
     "test:sso-domains": "node --test --experimental-strip-types src/ssoDomains.test.ts",
     "test:appchrome": "node --test --experimental-strip-types src/appchrome.test.ts",
     "typecheck": "tsc --noEmit",
