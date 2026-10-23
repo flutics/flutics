@@ -2,10 +2,13 @@ package server
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/meadow-platform/meadow/internal/updater"
@@ -80,5 +83,39 @@ func TestUpdateApplyHTTP(t *testing.T) {
 	}
 	if out["snapshot"] == nil {
 		t.Fatalf("%v", out)
+	}
+}
+
+func TestUpdateApplyPgDumpError(t *testing.T) {
+	e := setup(t)
+	owner := e.login("owner")
+	script := filepath.Join(t.TempDir(), "pg_dump")
+	os.WriteFile(script, []byte("#!/bin/sh\necho 'pg_dump: error: query would be affected by row-level security' >&2\nexit 1\n"), 0o755)
+	e.svc.Cfg.UpdateImage = "example/meadow"
+	e.svc.Cfg.UpdateCheck = true
+	e.svc.Cfg.UpdateCheckOffBy = ""
+	e.svc.Cfg.UpdaterURL = "http://127.0.0.1:1"
+	e.svc.Cfg.UpdaterToken = "secret"
+	e.svc.Cfg.DataDir = t.TempDir()
+	version.Version = "v1.0.0"
+	u := updater.New(e.svc, nil)
+	u.PGDumpPath = script
+	u.SetTagFetcher(func(ctx context.Context, client *http.Client, image string) ([]string, error) {
+		return []string{"1.2.0"}, nil
+	})
+	u.Check(context.Background())
+	api := New(e.svc)
+	api.Upd = u
+	e.srv.Config.Handler = api.Handler()
+	resp := owner.req("POST", "/api/v1/admin/update/apply", nil, "application/json")
+	defer resp.Body.Close()
+	if resp.StatusCode != 500 {
+		t.Fatalf("status %d", resp.StatusCode)
+	}
+	var body map[string]any
+	json.NewDecoder(resp.Body).Decode(&body)
+	errObj, _ := body["error"].(map[string]any)
+	if errObj == nil || !strings.Contains(strings.ToLower(fmt.Sprint(errObj["message"])), "row-level security") {
+		t.Fatalf("body %v", body)
 	}
 }

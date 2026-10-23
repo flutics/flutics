@@ -60,8 +60,10 @@ Compose-based layout.
 ## Backups
 
 - **Full:** stop the container, copy the host directory mounted at `/data`.
-- **SQL:** while running, `docker exec <container> su-exec postgres pg_dump -U meadow meadow`
-  (and `pg_dumpall --roles-only` if you manage roles separately). Store
+- **SQL:** while running, `docker exec <container> su-exec postgres pg_dump -U postgres meadow`
+  (or rely on `MEADOW_BACKUP_DATABASE_URL`, set by the entrypoint for in-app
+  **Update now** dumps). Use `pg_dumpall --roles-only` if you manage roles
+  separately. Store
   `/data/secret/meadow_secret` with the dump.
 
 Restore and upgrades: [operations.md](operations.md#backups).

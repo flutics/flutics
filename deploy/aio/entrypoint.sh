@@ -27,6 +27,12 @@ if [ ! -f "$PGDATA/PG_VERSION" ]; then
     echo "listen_addresses = '127.0.0.1'"
     echo "unix_socket_directories = '$PGDATA'"
   } >> "$PGDATA/postgresql.conf"
+  if ! grep -q 'meadow-aio-postgres-backup' "$PGDATA/pg_hba.conf" 2>/dev/null; then
+    {
+      echo '# meadow-aio-postgres-backup: local superuser for pg_dump'
+      echo 'host all postgres 127.0.0.1/32 trust'
+    } >> "$PGDATA/pg_hba.conf"
+  fi
   su-exec postgres postgres -D "$PGDATA" &
   pg_pid=$!
   for _ in $(seq 1 60); do
@@ -62,6 +68,13 @@ fi
 
 [ -f "$PW_FILE" ] || die "missing $PW_FILE (corrupt /data/postgres?)"
 
+if [ -f "$PGDATA/pg_hba.conf" ] && ! grep -q 'meadow-aio-postgres-backup' "$PGDATA/pg_hba.conf" 2>/dev/null; then
+  {
+    echo '# meadow-aio-postgres-backup: local superuser for pg_dump'
+    echo 'host all postgres 127.0.0.1/32 trust'
+  } >> "$PGDATA/pg_hba.conf"
+fi
+
 if [ -z "${MEADOW_SECRET:-}" ]; then
   if [ -f "$SECRET_FILE" ]; then
     MEADOW_SECRET=$(tr -d '\n' < "$SECRET_FILE")
@@ -88,6 +101,7 @@ export MEADOW_TRUSTED_PROXIES="${MEADOW_TRUSTED_PROXIES:-private}"
 export MEADOW_STORAGE="${MEADOW_STORAGE:-postgres}"
 export MEADOW_RATE_LIMIT_BACKEND="${MEADOW_RATE_LIMIT_BACKEND:-postgres}"
 export DATABASE_URL="${DATABASE_URL:-postgres://meadow:${db_pw}@127.0.0.1:5432/meadow?sslmode=disable}"
+export MEADOW_BACKUP_DATABASE_URL="${MEADOW_BACKUP_DATABASE_URL:-postgres://postgres@127.0.0.1:5432/meadow?sslmode=disable}"
 
 su-exec postgres postgres -D "$PGDATA" &
 PG_PID=$!
