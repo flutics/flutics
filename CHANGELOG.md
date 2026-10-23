@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Canonical release pipeline: `scripts/release.sh` and `make release` (vet, test,
+  aio build, container smoke test, optional `PUSH=1` for all image tags).
+- Single-host guide: [`docs/hosting/single-host.md`](docs/hosting/single-host.md)
+  (all-in-one Compose, bind-mounted `data/`, Watchtower, migration from
+  `docker run`).
+
 ## 1.2.0
 
 - Instance admins see when a newer release exists on the configured container image (registry tag check every six hours).

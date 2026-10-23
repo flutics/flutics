@@ -24,7 +24,7 @@
   </header>
   <main>
     <div class="card">
-      <div class="meta"><span class="tag progress">In progress</span><span>Updated 2026-10-19</span></div>
+      <div class="meta"><span class="tag progress">In progress</span><span>Updated 2026-10-23</span></div>
       <h1>Roadmap</h1>
       <p class="lead">What is built, what comes next, what is deliberately out of scope, and why.</p>
       <ol class="toc">
@@ -77,6 +77,7 @@
         <li class="checked">Audit hardening: <code>meadow.audit_events</code>, async writer, admin/workspace UI, <code>mcp.tool</code>, upload create/delete, <code>action.mutation</code> without arg values (<a href="production-readiness.html#pr-04">PR-04</a>)</li>
         <li class="checked">Workspace query limits (408/413), shared Redis/in-memory rate limits, upload cleanup job, quotas with enforcement and Settings → Quotas (workspace/app/user scopes)</li>
         <li class="checked">Auto-updater (MDW-3): registry tag check, moving image tags (<code>X.Y.Z</code> / <code>X.Y</code> / <code>X</code> / <code>latest</code>), optional Watchtower sidecar apply, Settings notice for instance admins</li>
+        <li class="checked">Release pipeline (MDW-51): <code>scripts/release.sh</code> / <code>make release</code>; single-host Compose guide (<code>docs/hosting/single-host.md</code>)</li>
       </ul>
     </div>
 
@@ -158,6 +159,7 @@
             <tr><td class="nowrap">2026-10-19</td><td>Remote MCP clients (ChatGPT, Grok, Claude) use Meadow as its own OAuth 2.1 AS: RFC 9728/8414 discovery, RFC 7591 DCR (toggle + rate limit), authorization code + PKCE S256, refresh rotation with reuse detection, opaque access tokens bound to <code>/mcp</code>. PAT auth unchanged. Guide: <code>docs/connect-remote-mcp.md</code>.</td></tr>
             <tr><td class="nowrap">2026-10-19</td><td>Production VPS images ship to <code>ghcr.io/meadow-platform/meadow</code> (GitHub Actions on version tags and <code>VERSION</code> on main). First admin without demo seed uses <code>MEADOW_BOOTSTRAP_ADMIN_*</code>; private-network Postgres may set <code>MEADOW_DB_ALLOW_INSECURE=true</code> with <code>sslmode=disable</code>. <code>MEADOW_RATE_LIMIT_BACKEND=auto</code> uses Postgres when <code>MEADOW_ENV=production</code> and Redis is unset.</td></tr>
             <tr><td class="nowrap">2026-10-23</td><td>Auto-updater (MDW-3): registry tag check (not <code>meadow-cloud</code> releases), moving major/minor/patch image tags, admin-triggered apply via maintained <code>nickfedor/watchtower</code> HTTP API; no automatic rollback.</td></tr>
+            <tr><td class="nowrap">2026-10-23</td><td>Release pipeline (MDW-51): canonical <code>scripts/release.sh</code> on version tags (Origin); GitHub Actions release workflow kept for forks. Self-host single-VPS guide: <code>docs/hosting/single-host.md</code> (all-in-one Compose, bind-mounted <code>data/</code>, Watchtower).</td></tr>
           </tbody>
         </table>
       </div>
