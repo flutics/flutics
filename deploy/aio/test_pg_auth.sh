@@ -5,6 +5,9 @@ set -eu
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 . "$ROOT/pg_auth.sh"
 
+PGPORT="${MEADOW_AIO_PG_PORT:-55432}"
+export PGPORT
+
 rand_hex() {
   od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'
 }
@@ -12,7 +15,7 @@ rand_hex() {
 pg_wait() {
   _pid="$1"
   for _ in $(seq 1 60); do
-    if pg_isready -h 127.0.0.1 -p 5432 -q 2>/dev/null; then
+    if pg_isready -h 127.0.0.1 -p "$PGPORT" -q 2>/dev/null; then
       return 0
     fi
     kill -0 "$_pid" 2>/dev/null || return 1
@@ -39,7 +42,7 @@ hba_no_trust() {
 run_backup_dump() {
   _backup_pw="$(aio_secret_read "$PGDATA/.backup_pw")"
   pg_dump \
-    "postgres://${AIO_BACKUP_ROLE}:${_backup_pw}@127.0.0.1:5432/meadow?sslmode=disable" \
+    "postgres://${AIO_BACKUP_ROLE}:${_backup_pw}@127.0.0.1:${PGPORT}/meadow?sslmode=disable" \
     -Fc -f "$1"
 }
 
@@ -52,6 +55,7 @@ case "${1:-}" in
       echo "listen_addresses = '127.0.0.1'"
       echo "unix_socket_directories = '$PGDATA'"
       echo "password_encryption = 'scram-sha-256'"
+      echo "port = $PGPORT"
     } >> "$PGDATA/postgresql.conf"
     pg_start
     _meadow_pw="$(rand_hex 16)"
@@ -66,6 +70,8 @@ EOSQL
     _dump="$PGDATA/test.dump"
     run_backup_dump "$_dump"
     [ -s "$_dump" ] || exit 3
+    _meadow_pw="$(aio_secret_read "$PW_FILE")"
+    psql "postgres://meadow:${_meadow_pw}@127.0.0.1:${PGPORT}/meadow?sslmode=disable" -c 'select 1' >/dev/null
     _hba_hash="$(sha256sum "$PGDATA/pg_hba.conf" | awk '{print $1}')"
     aio_pg_ensure_auth "$_meadow_pw"
     [ "$(sha256sum "$PGDATA/pg_hba.conf" | awk '{print $1}')" = "$_hba_hash" ] || exit 4
@@ -78,6 +84,7 @@ EOSQL
     {
       echo "listen_addresses = '127.0.0.1'"
       echo "unix_socket_directories = '$PGDATA'"
+      echo "port = $PGPORT"
     } >> "$PGDATA/postgresql.conf"
     {
       echo '# meadow-aio-postgres-backup: local superuser for pg_dump'
@@ -87,7 +94,7 @@ EOSQL
     _meadow_pw="$(rand_hex 16)"
     printf '%s' "$_meadow_pw" > "$PW_FILE"
     chmod 600 "$PW_FILE"
-    psql -v ON_ERROR_STOP=1 -h 127.0.0.1 postgres <<EOSQL
+    psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "$PGPORT" postgres <<EOSQL
 CREATE ROLE meadow WITH LOGIN PASSWORD '${_meadow_pw}' CREATEROLE;
 CREATE DATABASE meadow OWNER meadow;
 EOSQL
@@ -98,6 +105,8 @@ EOSQL
     _dump="$PGDATA/test.dump"
     run_backup_dump "$_dump"
     [ -s "$_dump" ] || exit 3
+    _meadow_pw="$(aio_secret_read "$PW_FILE")"
+    psql "postgres://meadow:${_meadow_pw}@127.0.0.1:${PGPORT}/meadow?sslmode=disable" -c 'select 1' >/dev/null
     _hba_hash="$(sha256sum "$PGDATA/pg_hba.conf" | awk '{print $1}')"
     aio_pg_ensure_auth "$_meadow_pw"
     [ "$(sha256sum "$PGDATA/pg_hba.conf" | awk '{print $1}')" = "$_hba_hash" ] || exit 4
