@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## 1.4.2 (Unreleased)
+## 1.4.2 — 2026-10-23
 
 - **Shell:** Removed the per-app toolbar above running apps (in-tab and focus mode). The iframe uses the full content area. App actions (pin, manifest, reload, open in focus mode) live in the top bar ⋮ menu when an app tab is active, the tab context menu, the command palette (⌘K), and a hover control in focus mode (Esc exits focus).
 
