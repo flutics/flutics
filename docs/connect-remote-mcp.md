@@ -49,3 +49,9 @@ Instance admins can register a fixed client under **Settings → OAuth clients**
 - `POST /oauth/revoke` — RFC 7009
 
 Personal access tokens (`mdw_pat_…`) continue to work for MCP and are unchanged.
+
+## App links from MCP tools
+
+`list_apps`, `get_app`, and `publish_app` return each app’s **`url`** — the shell link users open in a browser (`https://<domain>/w/<workspace>/apps/<slug>`). Public apps may also include **`public_url`** (`https://<domain>/p/<workspace>/<slug>`).
+
+Give end users **`url`** or **`public_url`**, not **`content_url`**. `content_url` is the internal iframe content origin (`MEADOW_CONTENT_URL`); it is not a shareable app link.
