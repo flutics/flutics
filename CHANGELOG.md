@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 1.4.3
+
+- **App SDK file export:** `files.save` and `files.open` (and `saveFile` / `openFile`) upload bytes through the runtime API and hand a signed shell-origin URL to the parent for download or inline viewing — reliable PDF/CSV export from sandboxed app iframes.
+- **Admin updates:** **Check for updates** on Settings → Telemetry runs an immediate registry version check (`POST /api/v1/admin/update/check`), even when automatic checks are disabled; throttled to one forced check per 10 seconds.
+
 ## 1.4.1
 
 - **Fix:** MCP OAuth access tokens are no longer bound to a single workspace chosen at consent. Tokens follow the signed-in user's RBAC in whichever workspace the client targets (for example the MCP `workspace` argument). Re-consent still revokes prior tokens for that client and updates granted scopes. Personal access tokens keep optional per-workspace binding.
@@ -38,11 +43,3 @@
 - Single-host guide: [`docs/hosting/single-host.md`](docs/hosting/single-host.md) (all-in-one Compose, bind-mounted `data/`, Watchtower, migration from `docker run`).
 
 ## 1.2.0
-
-- Instance admins see when a newer release exists on the configured container image (registry tag check every six hours).
-- Optional Watchtower sidecar: **Update now** runs `pg_dump`, triggers the HTTP API, and records an audit entry.
-- Release images publish `X.Y.Z`, `X.Y`, `X`, and `latest` tags and bake `MEADOW_UPDATE_IMAGE` at build time; self-hosters can pin the major tag (for example `example/meadow:1`) for in-major updates.
-
-## 1.1.1
-
-Prior release.

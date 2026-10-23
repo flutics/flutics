@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { useThemePref } from './shell';
+import { handleAppFileMessage } from './shellfile';
 
 function iframeAllow(perms?: string[]) {
   const base = ['clipboard-write'];
@@ -100,6 +101,9 @@ export function PublicShell() {
         if (m.type === 'meadow:token-request') {
           const t = await fetchToken();
           send({ type: 'meadow:token', token: t.token, expires_at: t.expires_at, api_url: t.api_url });
+        }
+        if (m.type === 'meadow:file-save' || m.type === 'meadow:file-open') {
+          handleAppFileMessage(m, window.location.origin);
         }
       } catch (e: any) {
         setErr(e.message || 'Session error');

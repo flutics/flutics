@@ -15,6 +15,7 @@ import { I } from './icons';
 import { useShell } from './shell';
 import { AppIcon, useToast } from './util';
 import { AppDetailDrawer } from './pages/appdetail';
+import { handleAppFileMessage } from './shellfile';
 
 // AppView hosts one app: the app bar, the frame and the sandboxed iframe on the
 // content origin. The frame chrome (URL bar, status footer, inset border) only
@@ -133,6 +134,10 @@ export function AppView({ app, active, focus }: { app: any; active: boolean; foc
             else if (url.startsWith('/') && !url.startsWith('//')) window.open(window.location.origin + url, '_blank', 'noopener,noreferrer');
             break;
           }
+          case 'meadow:file-save':
+          case 'meadow:file-open':
+            handleAppFileMessage(m, window.location.origin);
+            break;
           case 'meadow:error':
             setStatus('error');
             setLast(String(m.message || 'error').slice(0, 120));

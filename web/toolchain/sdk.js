@@ -178,6 +178,66 @@ export async function uploadFile(actionId, field, blob, contentType) {
   return body;
 }
 
+async function toBytes(blobOrBytes) {
+  if (blobOrBytes instanceof ArrayBuffer) return new Uint8Array(blobOrBytes);
+  if (ArrayBuffer.isView(blobOrBytes)) return new Uint8Array(blobOrBytes.buffer, blobOrBytes.byteOffset, blobOrBytes.byteLength);
+  if (blobOrBytes instanceof Blob) return new Uint8Array(await blobOrBytes.arrayBuffer());
+  throw new MeadowError('Expected Blob or byte array', 400);
+}
+
+async function uploadDelivery(blobOrBytes, { filename, contentType }, disposition) {
+  const t = await token();
+  const body = await toBytes(blobOrBytes);
+  const ct = contentType || 'application/octet-stream';
+  const res = await fetch(`${cfg.api}/deliveries?disp=${encodeURIComponent(disposition)}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${t}`,
+      'Content-Type': ct,
+      'X-Meadow-Filename': String(filename || 'download'),
+    },
+    body,
+    credentials: 'omit',
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const e = json.error;
+    const msg = typeof e === 'string' ? e : e?.message || `File upload failed (${res.status})`;
+    throw new MeadowError(msg, res.status, json.detail);
+  }
+  return json.url;
+}
+
+function shellFileAction(type, url) {
+  if (window.parent && window.parent !== window) {
+    post({ type, url });
+    return;
+  }
+  if (type === 'meadow:file-save') {
+    const a = document.createElement('a');
+    a.href = url;
+    a.rel = 'noopener';
+    a.download = '';
+    a.click();
+  } else {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+}
+
+/** Save a file via the shell (PDF export, CSV download, …). */
+export async function saveFile(blobOrBytes, opts) {
+  const url = await uploadDelivery(blobOrBytes, opts || {}, 'attachment');
+  shellFileAction('meadow:file-save', url);
+}
+
+/** Open a file inline in a new tab (shell origin, signed URL). */
+export async function openFile(blobOrBytes, opts) {
+  const url = await uploadDelivery(blobOrBytes, opts || {}, 'inline');
+  shellFileAction('meadow:file-open', url);
+}
+
+export const files = { save: saveFile, open: openFile };
+
 /** Short-lived signed URL to play back an uploaded file id. */
 export async function filePlayUrl(fileId) {
   const t = await token();
@@ -322,6 +382,6 @@ export function useAction(id) {
 
 export const config = cfg;
 
-const meadow = { query, action, toast, ready, getUser, getTheme, onTheme: (fn) => subscribe(() => fn(state.theme)) };
+const meadow = { query, action, toast, ready, getUser, getTheme, files, onTheme: (fn) => subscribe(() => fn(state.theme)) };
 if (typeof window !== 'undefined') window.meadow = meadow;
 export default meadow;
