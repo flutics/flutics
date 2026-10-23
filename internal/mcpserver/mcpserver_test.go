@@ -116,7 +116,15 @@ func TestCLIAndMCPPublish(t *testing.T) {
 	if !strings.Contains(callTool("run_query", map[string]any{"app": "agent-notes", "id": "list_items"}), "from mcp") {
 		t.Fatal("query did not return the row created over MCP")
 	}
-	if !strings.Contains(callTool("list_apps", nil), "agent-notes") {
+	listOut := callTool("list_apps", nil)
+	if !strings.Contains(listOut, "agent-notes") {
 		t.Fatal("list_apps misses the published app")
+	}
+	if !strings.Contains(listOut, "\"url\": \""+srv.URL+"/w/team/apps/") {
+		t.Fatalf("list_apps missing shell url: %s", listOut)
+	}
+	pubOut := callTool("publish_app", map[string]any{"dir": dir2, "dry_run": true})
+	if !strings.Contains(pubOut, "\"url\": \""+srv.URL) {
+		t.Fatalf("publish_app dry_run missing url: %s", pubOut)
 	}
 }
