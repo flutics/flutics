@@ -125,9 +125,6 @@ type Config struct {
 // set MEADOW_TELEMETRY_URL to the deployed collector.
 const DefaultTelemetryURL = "https://telemetry.meadow.example/v1/telemetry/ping"
 
-// DefaultUpdateImage is checked for newer releases within the running major version.
-const DefaultUpdateImage = "ghcr.io/meadow-platform/meadow"
-
 // DevSecret is the built-in secret for local development only.
 const DevSecret = "dev-insecure-secret-change-me-0123456789"
 
@@ -244,6 +241,13 @@ func Load() Config {
 	proxies, _ := ParseCIDRs(os.Getenv("MEADOW_TRUSTED_PROXIES"))
 	tel, telOff := telemetry()
 	upd, updOff := updateCheck()
+	updateImage := strings.TrimSpace(os.Getenv("MEADOW_UPDATE_IMAGE"))
+	if updateImage == "" {
+		upd = false
+		if updOff == "" {
+			updOff = "MEADOW_UPDATE_IMAGE"
+		}
+	}
 	meadowEnv := strings.ToLower(strings.TrimSpace(env("MEADOW_ENV", "")))
 	hsts := 0
 	hstsInvalid := false
@@ -314,7 +318,7 @@ func Load() Config {
 		TelemetryInterval:  durEnv("MEADOW_TELEMETRY_INTERVAL", 24*time.Hour),
 		UpdateCheck:        upd,
 		UpdateCheckOffBy:   updOff,
-		UpdateImage:        env("MEADOW_UPDATE_IMAGE", DefaultUpdateImage),
+		UpdateImage:        updateImage,
 		UpdateInterval:     durEnv("MEADOW_UPDATE_INTERVAL", 6*time.Hour),
 		UpdaterURL:         strings.TrimRight(strings.TrimSpace(os.Getenv("MEADOW_UPDATER_URL")), "/"),
 		UpdaterToken:       strings.TrimSpace(os.Getenv("MEADOW_UPDATER_TOKEN")),

@@ -31,11 +31,15 @@ lock; app schemas only change when an app is published.
 
 Instance admins see **Settings > Telemetry > Software updates** when a newer
 `X.Y.Z` tag exists on the configured image within the running major version.
-The server checks about every six hours (`MEADOW_UPDATE_INTERVAL`, default
-`6h`). Disable with `MEADOW_UPDATE_CHECK=off` or `DO_NOT_TRACK=1`.
+`MEADOW_UPDATE_IMAGE` is baked into published images (`UPDATE_IMAGE` build arg;
+`IMAGE=example/meadow ./scripts/build-aio.sh`). When unset (typical source
+builds), update checks are off. The server checks about every six hours
+(`MEADOW_UPDATE_INTERVAL`, default `6h`). Disable with `MEADOW_UPDATE_CHECK=off`
+or `DO_NOT_TRACK=1`. Bare `user/repo` uses the Docker Hub tags API;
+`registry-1.docker.io/…` and `ghcr.io/…` are supported.
 
 Release images publish `X.Y.Z`, `X.Y`, `X`, and `latest`. Pin the major tag
-(for example `ghcr.io/meadow-platform/meadow:1`) so Watchtower or a manual pull
+(for example `example/meadow:1`) so Watchtower or a manual pull
 stays on one major line.
 
 **Watchtower sidecar (admin-triggered only):** set `MEADOW_UPDATER_URL` (for

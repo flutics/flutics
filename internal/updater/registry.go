@@ -11,11 +11,14 @@ import (
 	"time"
 )
 
-// splitImage splits a container image reference into registry host and repository path.
+// splitImage splits a container image reference into registry host and repository path (no tag).
 func splitImage(ref string) (registry, repo string) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
 		return "docker.io", ""
+	}
+	if i := strings.LastIndex(ref, ":"); i > 0 && !strings.Contains(ref[i+1:], "/") {
+		ref = ref[:i]
 	}
 	parts := strings.Split(ref, "/")
 	if len(parts) == 1 {
@@ -25,6 +28,14 @@ func splitImage(ref string) (registry, repo string) {
 		return parts[0], strings.Join(parts[1:], "/")
 	}
 	return "docker.io", strings.Join(parts, "/")
+}
+
+func normalizeRegistry(reg string) string {
+	switch strings.ToLower(strings.TrimSpace(reg)) {
+	case "docker.io", "registry-1.docker.io", "index.docker.io":
+		return "docker.io"
+	}
+	return reg
 }
 
 type tagLister func(ctx context.Context, client *http.Client, image string) ([]string, error)
@@ -133,7 +144,7 @@ func fetchTags(ctx context.Context, client *http.Client, image string) ([]string
 		client = &http.Client{Timeout: 15 * time.Second}
 	}
 	reg, repo := splitImage(image)
-	switch reg {
+	switch normalizeRegistry(reg) {
 	case "docker.io":
 		return listDockerHub(ctx, client, reg, repo)
 	default:

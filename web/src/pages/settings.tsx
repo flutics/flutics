@@ -1037,7 +1037,10 @@ function SoftwareUpdates() {
       setBusy(false);
     }
   };
-  const envOff = view.disabled_by === 'MEADOW_UPDATE_CHECK' || view.disabled_by === 'DO_NOT_TRACK';
+  const envOff =
+    view.disabled_by === 'MEADOW_UPDATE_CHECK' ||
+    view.disabled_by === 'DO_NOT_TRACK' ||
+    view.disabled_by === 'MEADOW_UPDATE_IMAGE';
   return (
     <div className="panel" style={{ maxWidth: 620, marginBottom: 16 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

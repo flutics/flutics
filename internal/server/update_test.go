@@ -26,6 +26,9 @@ func TestUpdateAdminOnly(t *testing.T) {
 func TestUpdateCheckHTTP(t *testing.T) {
 	e := setup(t)
 	owner := e.login("owner")
+	e.svc.Cfg.UpdateImage = "example/meadow"
+	e.svc.Cfg.UpdateCheck = true
+	e.svc.Cfg.UpdateCheckOffBy = ""
 	version.Version = "v1.0.0"
 	u := updater.New(e.svc, nil)
 	u.SetTagFetcher(func(ctx context.Context, client *http.Client, image string) ([]string, error) {
@@ -55,6 +58,9 @@ func TestUpdateApplyHTTP(t *testing.T) {
 	defer wt.Close()
 	script := filepath.Join(t.TempDir(), "pg_dump")
 	os.WriteFile(script, []byte("#!/bin/sh\nexit 0\n"), 0o755)
+	e.svc.Cfg.UpdateImage = "example/meadow"
+	e.svc.Cfg.UpdateCheck = true
+	e.svc.Cfg.UpdateCheckOffBy = ""
 	e.svc.Cfg.UpdaterURL = wt.URL
 	e.svc.Cfg.UpdaterToken = "secret"
 	e.svc.Cfg.DataDir = t.TempDir()
