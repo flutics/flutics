@@ -1,0 +1,110 @@
+#!/bin/sh
+# Integration checks for meadow-aio Postgres auth (no Docker). Used from Go tests and CI.
+set -eu
+
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+. "$ROOT/pg_auth.sh"
+
+rand_hex() {
+  od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'
+}
+
+pg_wait() {
+  _pid="$1"
+  for _ in $(seq 1 60); do
+    if pg_isready -h 127.0.0.1 -p 5432 -q 2>/dev/null; then
+      return 0
+    fi
+    kill -0 "$_pid" 2>/dev/null || return 1
+    sleep 1
+  done
+  return 1
+}
+
+pg_start() {
+  postgres -D "$PGDATA" &
+  PG_PID=$!
+  pg_wait "$PG_PID"
+}
+
+pg_stop() {
+  kill -TERM "$PG_PID" 2>/dev/null || true
+  wait "$PG_PID" 2>/dev/null || true
+}
+
+hba_no_trust() {
+  ! grep -E '[[:space:]]trust[[:space:]]*$' "$PGDATA/pg_hba.conf" 2>/dev/null
+}
+
+run_backup_dump() {
+  _backup_pw="$(aio_secret_read "$PGDATA/.backup_pw")"
+  pg_dump \
+    "postgres://${AIO_BACKUP_ROLE}:${_backup_pw}@127.0.0.1:5432/meadow?sslmode=disable" \
+    -Fc -f "$1"
+}
+
+case "${1:-}" in
+  fresh)
+    PGDATA="$2"
+    PW_FILE="$PGDATA/.meadow_pw"
+    initdb -D "$PGDATA" --encoding=UTF8 --locale=C --auth-local=peer --auth-host=scram-sha-256
+    {
+      echo "listen_addresses = '127.0.0.1'"
+      echo "unix_socket_directories = '$PGDATA'"
+      echo "password_encryption = 'scram-sha-256'"
+    } >> "$PGDATA/postgresql.conf"
+    pg_start
+    _meadow_pw="$(rand_hex 16)"
+    printf '%s' "$_meadow_pw" > "$PW_FILE"
+    chmod 600 "$PW_FILE"
+    psql -v ON_ERROR_STOP=1 postgres <<EOSQL
+CREATE ROLE meadow WITH LOGIN PASSWORD '${_meadow_pw}' CREATEROLE;
+CREATE DATABASE meadow OWNER meadow;
+EOSQL
+    aio_pg_ensure_auth "$_meadow_pw"
+    hba_no_trust || exit 2
+    _dump="$PGDATA/test.dump"
+    run_backup_dump "$_dump"
+    [ -s "$_dump" ] || exit 3
+    _hba_hash="$(sha256sum "$PGDATA/pg_hba.conf" | awk '{print $1}')"
+    aio_pg_ensure_auth "$_meadow_pw"
+    [ "$(sha256sum "$PGDATA/pg_hba.conf" | awk '{print $1}')" = "$_hba_hash" ] || exit 4
+    pg_stop
+    ;;
+  legacy)
+    PGDATA="$2"
+    PW_FILE="$PGDATA/.meadow_pw"
+    initdb -D "$PGDATA" --encoding=UTF8 --locale=C
+    {
+      echo "listen_addresses = '127.0.0.1'"
+      echo "unix_socket_directories = '$PGDATA'"
+    } >> "$PGDATA/postgresql.conf"
+    {
+      echo '# meadow-aio-postgres-backup: local superuser for pg_dump'
+      echo 'host all postgres 127.0.0.1/32 trust'
+    } >> "$PGDATA/pg_hba.conf"
+    pg_start
+    _meadow_pw="$(rand_hex 16)"
+    printf '%s' "$_meadow_pw" > "$PW_FILE"
+    chmod 600 "$PW_FILE"
+    psql -v ON_ERROR_STOP=1 -h 127.0.0.1 postgres <<EOSQL
+CREATE ROLE meadow WITH LOGIN PASSWORD '${_meadow_pw}' CREATEROLE;
+CREATE DATABASE meadow OWNER meadow;
+EOSQL
+    pg_stop
+    pg_start
+    aio_pg_ensure_auth "$_meadow_pw"
+    hba_no_trust || exit 2
+    _dump="$PGDATA/test.dump"
+    run_backup_dump "$_dump"
+    [ -s "$_dump" ] || exit 3
+    _hba_hash="$(sha256sum "$PGDATA/pg_hba.conf" | awk '{print $1}')"
+    aio_pg_ensure_auth "$_meadow_pw"
+    [ "$(sha256sum "$PGDATA/pg_hba.conf" | awk '{print $1}')" = "$_hba_hash" ] || exit 4
+    pg_stop
+    ;;
+  *)
+    echo "usage: $0 fresh|legacy <pgdata-dir>" >&2
+    exit 1
+    ;;
+esac
