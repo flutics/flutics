@@ -9,20 +9,19 @@ import {
   shouldSendAppNavigate,
   splitAppShellLocation,
 } from './approute';
-import { Dropdown } from 'antd';
 import { useDebug } from './debug';
 import { I } from './icons';
 import { useShell } from './shell';
-import { AppIcon, useToast } from './util';
+import { useToast } from './util';
 import { AppDetailDrawer } from './pages/appdetail';
 
-// AppView hosts one app: the app bar, the frame and the sandboxed iframe on the
+// AppView hosts one app: the frame and the sandboxed iframe on the
 // content origin. The frame chrome (URL bar, status footer, inset border) only
 // shows in debug mode (see debug.ts); otherwise the iframe fills the content area. It stays mounted while its tab is open, so switching
 // tabs or pages keeps the app's state. The bridge hands the iframe a short-lived
 // app token and keeps theme and telemetry in sync over postMessage.
 export function AppView({ app, active, focus }: { app: any; active: boolean; focus?: boolean }) {
-  const { ws, me, theme, brandPrimary, isFavorite, toggleFavorite, openPalette } = useShell();
+  const { ws, me, theme, brandPrimary, openPalette, registerAppChrome } = useShell();
   const toast = useToast();
   const loc = useLocation();
   const nav = useNavigate();
@@ -160,66 +159,36 @@ export function AppView({ app, active, focus }: { app: any; active: boolean; foc
   }, [active]);
 
   const left = Math.max(0, Math.round((exp - now) / 1000));
-  const fav = isFavorite('app', app.slug);
   const host = contentOrigin.replace(/^https?:\/\//, '');
-  const openHref = buildAppShellPath(ws.slug, app.slug, appRoute?.path || '/', true) + (appRoute?.search || '');
-  const reload = () => {
+  const routePath = appRoute?.path || '/';
+  const routeSearch = appRoute?.search || '';
+  const focusHref = buildAppShellPath(ws.slug, app.slug, routePath, true) + routeSearch;
+  const shellHref = buildAppShellPath(ws.slug, app.slug, routePath, false) + routeSearch;
+  const reload = useCallback(() => {
     ready.current = false;
     setStatus('loading');
     setNonce((n) => n + 1);
-  };
+  }, []);
+
+  useEffect(() => {
+    if (!active) {
+      registerAppChrome(app.slug, null);
+      return;
+    }
+    registerAppChrome(app.slug, {
+      slug: app.slug,
+      name: app.name,
+      version: app.version,
+      focusHref,
+      shellHref,
+      reload,
+      openManifest: () => setDetail(true),
+    });
+    return () => registerAppChrome(app.slug, null);
+  }, [active, app.slug, app.name, app.version, focusHref, shellHref, reload, registerAppChrome]);
 
   return (
     <div className="appview">
-      <div className="appbar">
-        <AppIcon app={app} size={26} radius={7} font={10.5} />
-        <div className="appbar-name">
-          <div className="t">{app.name}</div>
-        </div>
-        <span className="tg">v{app.version}</span>
-        <span className="s">{app.category || app.owner_name}</span>
-        <div className="appbar-acts">
-          <button className="btn sm gh" onClick={() => toggleFavorite('app', app.slug)}>
-            <I n="pin" />
-            {fav ? 'Unpin' : 'Pin'}
-          </button>
-          <button className="btn sm gh" onClick={() => setDetail(true)}>
-            <I n="code" />
-            Manifest
-          </button>
-          <button className="btn sm gh" title="Reload" onClick={reload}>
-            <I n="sync" />
-          </button>
-          <a className="btn sm" href={openHref} target="_blank" rel="noopener noreferrer">
-            <I n="ext" />
-            Open
-          </a>
-        </div>
-        <Dropdown
-          trigger={['click']}
-          placement="bottomRight"
-          menu={{
-            items: [
-              { key: 'pin', icon: <I n="pin" />, label: fav ? 'Unpin' : 'Pin', onClick: () => toggleFavorite('app', app.slug) },
-              { key: 'manifest', icon: <I n="code" />, label: 'Manifest', onClick: () => setDetail(true) },
-              { key: 'reload', icon: <I n="sync" />, label: 'Reload', onClick: reload },
-              {
-                key: 'open',
-                icon: <I n="ext" />,
-                label: (
-                  <a href={openHref} target="_blank" rel="noopener noreferrer">
-                    Open in new tab
-                  </a>
-                ),
-              },
-            ],
-          }}
-        >
-          <button type="button" className="ib appbar-more" title="More" aria-label="More actions">
-            <I n="more" />
-          </button>
-        </Dropdown>
-      </div>
       <div className={debug ? 'frame debug' : 'frame bare'}>
         {debug && (
           <div className="frame-bar">
