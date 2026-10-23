@@ -250,7 +250,7 @@ func TestPublishTypechecksQueries(t *testing.T) {
 	if status(err) != 422 || !strings.Contains(err.Error(), "no_such_column") {
 		t.Fatalf("publish with a broken query must 422, got %v", err)
 	}
-	if _, err := f.s.appBySlug(ctx, "notes"); err == nil {
+	if _, err := f.s.appBySlugInWorkspace(ctx, f.wsA.ID, "notes"); err == nil {
 		t.Fatal("failed publish must not create the app")
 	}
 }

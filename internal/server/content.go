@@ -45,8 +45,10 @@ var ToolchainModules = map[string]string{
 // ContentHandler serves the content origin.
 func (s *Server) ContentHandler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /apps/{slug}/{$}", s.appHost)
+	mux.HandleFunc("GET /apps/{ws}/{slug}/v/{version}/app.js", s.appBundleQualified)
+	mux.HandleFunc("GET /apps/{ws}/{slug}/{$}", s.appHostQualified)
 	mux.HandleFunc("GET /apps/{slug}/v/{version}/app.js", s.appBundle)
+	mux.HandleFunc("GET /apps/{slug}/{$}", s.appHost)
 	mux.HandleFunc("GET /tc/{ver}/{file}", s.toolchainFile)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 	mux.HandleFunc("GET /readyz", s.readyz)
@@ -132,11 +134,29 @@ func (s *Server) appHost(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	a, err := s.Svc.FindApp(r.Context(), slug)
+	a, err := s.Svc.FindAppOnContentOrigin(r.Context(), "", slug)
 	if err != nil || a.Kind != "app" || a.BundleKey == "" {
 		http.NotFound(w, r)
 		return
 	}
+	s.renderAppHost(w, r, a)
+}
+
+func (s *Server) appHostQualified(w http.ResponseWriter, r *http.Request) {
+	ws, slug := r.PathValue("ws"), r.PathValue("slug")
+	if !slugRe.MatchString(ws) || !slugRe.MatchString(slug) {
+		http.NotFound(w, r)
+		return
+	}
+	a, err := s.Svc.FindAppOnContentOrigin(r.Context(), ws, slug)
+	if err != nil || a.Kind != "app" || a.BundleKey == "" {
+		http.NotFound(w, r)
+		return
+	}
+	s.renderAppHost(w, r, a)
+}
+
+func (s *Server) renderAppHost(w http.ResponseWriter, r *http.Request, a *core.AppRef) {
 	tc := a.Toolchain
 	if tc == "" {
 		tc = s.Svc.Cfg.Toolchain
@@ -153,8 +173,9 @@ func (s *Server) appHost(w http.ResponseWriter, r *http.Request) {
 	tcHostCSS := toolchain.ItemURL(tc, "host.css", buildID)
 	tcHostJS := toolchain.ItemURL(tc, "host.js", buildID)
 	im, _ := json.Marshal(map[string]any{"imports": imports})
+	bundlePath := a.ContentPath + "/v/" + a.Version + "/app.js"
 	cfg, _ := json.Marshal(hostConfig{App: a.Slug, AppID: a.ID, Name: a.Name, Version: a.Version, Toolchain: tc,
-		Bundle: "/apps/" + a.Slug + "/v/" + a.Version + "/app.js", API: s.Svc.Cfg.PublicURL + "/api/v1/rt/apps/" + a.ID, Shell: s.Svc.Cfg.PublicURL})
+		Bundle: bundlePath, API: s.Svc.Cfg.PublicURL + "/api/v1/rt/apps/" + a.ID, Shell: s.Svc.Cfg.PublicURL})
 	// JSON inside <script> must not be able to close the tag.
 	safe := strings.NewReplacer("<", `\u003c`, ">", `\u003e`, "&", `\u0026`)
 	w.Header().Set("Content-Security-Policy", s.contentCSP(nonce))
@@ -182,9 +203,32 @@ func (s *Server) appBundle(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	a, err := s.Svc.FindAppOnContentOrigin(r.Context(), "", slug)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	s.serveAppBundle(w, r, a.ID, ver)
+}
+
+func (s *Server) appBundleQualified(w http.ResponseWriter, r *http.Request) {
+	ws, slug, ver := r.PathValue("ws"), r.PathValue("slug"), r.PathValue("version")
+	if !slugRe.MatchString(ws) || !slugRe.MatchString(slug) || !versionRe.MatchString(ver) {
+		http.NotFound(w, r)
+		return
+	}
+	a, err := s.Svc.FindAppOnContentOrigin(r.Context(), ws, slug)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	s.serveAppBundle(w, r, a.ID, ver)
+}
+
+func (s *Server) serveAppBundle(w http.ResponseWriter, r *http.Request, appID, ver string) {
 	var key *string
-	err := s.Svc.DB.QueryRow(r.Context(), `select v.bundle_key from meadow.app_versions v join meadow.apps a on a.id = v.app_id
-		where a.slug = $1 and v.version = $2 order by v.published_at desc limit 1`, slug, ver).Scan(&key)
+	err := s.Svc.DB.QueryRow(r.Context(), `select v.bundle_key from meadow.app_versions v
+		where v.app_id = $1 and v.version = $2 order by v.published_at desc limit 1`, appID, ver).Scan(&key)
 	if err != nil || key == nil {
 		http.NotFound(w, r)
 		return
