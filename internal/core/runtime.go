@@ -21,6 +21,7 @@ import (
 	"github.com/meadow-platform/meadow/internal/auth"
 	"github.com/meadow-platform/meadow/internal/events"
 	"github.com/meadow-platform/meadow/internal/manifest"
+	"github.com/meadow-platform/meadow/internal/metrics"
 )
 
 type appRuntime struct {
@@ -185,8 +186,9 @@ func (s *Service) rateLimit(ctx context.Context, key, spec string) error {
 }
 
 // RunQuery executes a declared query as the caller. Client SQL is never accepted.
-func (s *Service) RunQuery(ctx context.Context, appID, queryID string, args map[string]any, id *Identity) (*Result, error) {
+func (s *Service) RunQuery(ctx context.Context, appID, queryID string, args map[string]any, id *Identity) (res *Result, err error) {
 	start := time.Now()
+	defer func() { metrics.ObserveQuery(appID, queryID, start, err) }()
 	rt, err := s.runtimeFor(ctx, appID)
 	if err != nil {
 		return nil, err
@@ -253,7 +255,7 @@ func (s *Service) RunQuery(ctx context.Context, appID, queryID string, args map[
 		}
 		return nil, s.importErr(ctx, rt, err)
 	}
-	res, err := collect(rows, maxRows, maxBytes, false)
+	res, err = collect(rows, maxRows, maxBytes, false)
 	if err != nil {
 		if pgTimeout(err) {
 			return nil, codedErr(408, "query_timeout", "query exceeded statement timeout (%s)", timeout)
@@ -431,8 +433,9 @@ func pgMessage(err error) string {
 }
 
 // RunAction executes a declared action (or an imported, granted action of another app).
-func (s *Service) RunAction(ctx context.Context, appID, actionID string, args map[string]any, id *Identity, opts *ActionRunOpts) (*Result, error) {
+func (s *Service) RunAction(ctx context.Context, appID, actionID string, args map[string]any, id *Identity, opts *ActionRunOpts) (res *Result, err error) {
 	start := time.Now()
+	defer func() { metrics.ObserveAction(appID, actionID, start, err) }()
 	rt, err := s.runtimeFor(ctx, appID)
 	if err != nil {
 		return nil, err
@@ -463,21 +466,20 @@ func (s *Service) RunAction(ctx context.Context, appID, actionID string, args ma
 		idemKey = strings.TrimSpace(opts.IdempotencyKey)
 	}
 	if idemKey != "" {
-		if res, done, err := s.checkIdempotency(ctx, appID, actionID, idemKey, hashActionArgs(args)); done || err != nil {
+		var done bool
+		res, done, err = s.checkIdempotency(ctx, appID, actionID, idemKey, hashActionArgs(args))
+		if done || err != nil {
 			if res != nil {
 				res.Ms = float64(time.Since(start).Microseconds()) / 1000
 			}
 			return res, err
 		}
 	}
-	var res *Result
-	var err2 error
 	if a.Kind == "transaction" {
-		res, err2 = s.execTransaction(ctx, rt, a, args, id, s.actionEvent(rt, rt, a, id), idemKey)
+		res, err = s.execTransaction(ctx, rt, a, args, id, s.actionEvent(rt, rt, a, id), idemKey)
 	} else {
-		res, err2 = s.execAction(ctx, rt, a, args, id, s.actionEvent(rt, rt, a, id), rt.AppID)
+		res, err = s.execAction(ctx, rt, a, args, id, s.actionEvent(rt, rt, a, id), rt.AppID)
 	}
-	err = err2
 	if err != nil {
 		return nil, err
 	}

@@ -26,6 +26,8 @@ import (
 	"github.com/meadow-platform/meadow/internal/core"
 	"github.com/meadow-platform/meadow/internal/db"
 	"github.com/meadow-platform/meadow/internal/events"
+	"github.com/meadow-platform/meadow/internal/logx"
+	"github.com/meadow-platform/meadow/internal/metrics"
 	"github.com/meadow-platform/meadow/internal/ratelimit"
 	"github.com/meadow-platform/meadow/internal/rbac"
 	"github.com/meadow-platform/meadow/internal/seed"
@@ -48,7 +50,8 @@ func main() {
 	cfg := config.Load()
 	level := slog.LevelInfo
 	level.UnmarshalText([]byte(cfg.LogLevel))
-	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
+	log := logx.New(level, cfg.LogFormat)
+	slog.SetDefault(log)
 	if err := run(cfg, *migrateOnly, *bootstrapAdmin, log); err != nil {
 		log.Error("fatal", "err", err)
 		os.Exit(1)
@@ -169,6 +172,19 @@ func run(cfg config.Config, migrateOnly, bootstrapFlag bool, log *slog.Logger) e
 	}
 	goBG(func() { node.Listen(bg, p, handlers) })
 	goBG(func() { svc.PollSettings(bg, 30*time.Second, log) })
+	goBG(func() {
+		tick := time.NewTicker(15 * time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-bg.Done():
+				return
+			case <-tick.C:
+				st := p.Stat()
+				metrics.UpdateDBPool(st.AcquiredConns(), st.IdleConns(), st.TotalConns(), st.MaxConns())
+			}
+		}
+	})
 
 	tel := telemetry.New(svc, node.ID, log)
 	upd := updater.New(svc, log)
