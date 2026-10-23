@@ -12,7 +12,7 @@ Modern MCP clients discover OAuth automatically. You should only need to paste t
 
 1. In ChatGPT, Grok, Claude Desktop, or another MCP client that supports remote servers, add a server URL: `https://<your-meadow-domain>/mcp`.
 2. The client opens Meadow’s sign-in page (password or workspace SSO).
-3. Review the consent screen: app name, redirect host, requested permissions, and workspace (if you belong to more than one).
+3. Review the consent screen: app name, redirect host, and requested permissions. Access applies to every workspace you belong to; the client passes the workspace on each MCP tool call (see `list_workspaces`).
 4. After you allow access, the client receives OAuth tokens and connects.
 
 No Client ID or token endpoint URLs are required when the client supports [OAuth 2.1 for MCP](https://spec.modelcontextprotocol.io/) discovery and dynamic registration.
