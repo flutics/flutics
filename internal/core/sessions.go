@@ -255,17 +255,17 @@ func (s *Service) SCIMWorkspace(ctx context.Context, raw string) (string, error)
 // ---- IdP config ----
 
 type IdPConfig struct {
-	WorkspaceID     string   `json:"-"`
-	Kind            string   `json:"kind"`
-	Issuer          string   `json:"issuer"`
-	ClientID        string   `json:"client_id"`
-	ClientSecret    string   `json:"client_secret,omitempty"` // write-only
-	HasSecret       bool     `json:"has_secret"`
-	Enabled         bool     `json:"enabled"`
-	JIT             bool     `json:"jit"`
-	RequireSSO      bool     `json:"require_sso"`
-	SSOEmailDomains []string `json:"sso_email_domains"`
-	Global          bool     `json:"global,omitempty"`
+	WorkspaceID     string             `json:"-"`
+	Kind            string             `json:"kind"`
+	Issuer          string             `json:"issuer"`
+	ClientID        string             `json:"client_id"`
+	ClientSecret    string             `json:"client_secret,omitempty"` // write-only
+	HasSecret       bool               `json:"has_secret"`
+	Enabled         bool               `json:"enabled"`
+	JIT             bool               `json:"jit"`
+	RequireSSO      bool               `json:"require_sso"`
+	SSOEmailDomains SSOEmailDomainList `json:"sso_email_domains"`
+	Global          bool               `json:"global,omitempty"`
 }
 
 // GetIdP returns the workspace OIDC config, falling back to the global env config.
@@ -310,7 +310,7 @@ func (s *Service) PutIdP(ctx context.Context, wsID string, c *IdPConfig) error {
 	if c.Enabled && (!strings.HasPrefix(c.Issuer, "https://") && !strings.HasPrefix(c.Issuer, "http://localhost")) {
 		return errf(400, "issuer must be an https URL")
 	}
-	domains, err := normalizeSSOEmailDomains(c.SSOEmailDomains)
+	domains, err := ParseSSOEmailDomains(c.SSOEmailDomains)
 	if err != nil {
 		return err
 	}
@@ -338,26 +338,6 @@ func (s *Service) PutIdP(ctx context.Context, wsID string, c *IdPConfig) error {
 		return err
 	}
 	return tx.Commit(ctx)
-}
-
-func normalizeSSOEmailDomains(in []string) ([]string, error) {
-	seen := map[string]bool{}
-	out := []string{}
-	for _, raw := range in {
-		d := strings.TrimSpace(strings.ToLower(raw))
-		if d == "" {
-			continue
-		}
-		if strings.Contains(d, "@") || strings.ContainsAny(d, " \t/") {
-			return nil, errf(400, "invalid SSO email domain %q", raw)
-		}
-		if seen[d] {
-			continue
-		}
-		seen[d] = true
-		out = append(out, d)
-	}
-	return out, nil
 }
 
 func (s *Service) listSSOEmailDomains(ctx context.Context, wsID string) ([]string, error) {
