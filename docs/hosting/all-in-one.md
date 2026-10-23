@@ -11,7 +11,11 @@ Image (replace with your Docker Hub user and tag):
 <dockerhub-user>/meadow:<version>
 ```
 
-Build from this repository: `IMAGE=you/meadow ./scripts/build-aio.sh`.
+Build from this repository: `IMAGE=example/meadow ./scripts/build-aio.sh` (sets
+`MEADOW_UPDATE_IMAGE` inside the image to the same repository). Each release
+publishes tags `X.Y.Z`, `X.Y`, `X`, and `latest`. Pin the **major** tag (for
+example `example/meadow:1`) to receive fixes and minor releases without jumping
+to the next major version.
 
 ## Required environment variables
 

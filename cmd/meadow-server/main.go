@@ -32,6 +32,7 @@ import (
 	"github.com/meadow-platform/meadow/internal/server"
 	"github.com/meadow-platform/meadow/internal/storage"
 	"github.com/meadow-platform/meadow/internal/telemetry"
+	"github.com/meadow-platform/meadow/internal/updater"
 	"github.com/meadow-platform/meadow/internal/version"
 )
 
@@ -170,6 +171,7 @@ func run(cfg config.Config, migrateOnly, bootstrapFlag bool, log *slog.Logger) e
 	goBG(func() { svc.PollSettings(bg, 30*time.Second, log) })
 
 	tel := telemetry.New(svc, node.ID, log)
+	upd := updater.New(svc, log)
 	jobs := []cluster.Job{
 		{Name: "cleanup", Every: 10 * time.Minute, Delay: time.Minute, Run: svc.Cleanup},
 		{Name: "audit_prune", Every: 24 * time.Hour, Delay: 2 * time.Minute, Run: svc.PruneAuditJob},
@@ -179,9 +181,15 @@ func run(cfg config.Config, migrateOnly, bootstrapFlag bool, log *slog.Logger) e
 	if cfg.Telemetry {
 		jobs = append(jobs, tel.Job())
 	}
+	if cfg.UpdateCheck {
+		jobs = append(jobs, upd.Job())
+	}
 	sched := &cluster.Scheduler{Node: node, Jobs: jobs}
 	sched.Start(bg)
 	tel.Notice(ctx)
+	if cfg.UpdateCheck {
+		goBG(func() { _ = upd.Check(bg) })
+	}
 	if n, _ := cluster.Active(ctx, p, 0); n > 1 {
 		if sc, _, err := svc.StorageConfig(ctx); err == nil && sc.Kind != storage.KindS3 && sc.Kind != storage.KindPostgres {
 			log.Warn("several instances share this database but bundle storage is local; use S3-compatible or postgres storage (or a shared volume) so every instance can serve every bundle", "instances", n)
@@ -189,7 +197,7 @@ func run(cfg config.Config, migrateOnly, bootstrapFlag bool, log *slog.Logger) e
 	}
 
 	srv := server.New(svc)
-	srv.Tel, srv.Node = tel, node.ID
+	srv.Tel, srv.Upd, srv.Node = tel, upd, node.ID
 	if pg, ok := limiter.(ratelimit.Pinger); ok && limiter.Kind() == "redis" {
 		srv.Ready = func(ctx context.Context) error {
 			if err := pg.Ping(ctx); err != nil {
