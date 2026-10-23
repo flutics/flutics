@@ -1,0 +1,44 @@
+package server
+
+import (
+	"errors"
+
+	"github.com/meadow-platform/meadow/internal/updater"
+)
+
+func (s *Server) updater() *updater.Updater {
+	if s.Upd != nil {
+		return s.Upd
+	}
+	return updater.New(s.Svc, s.log)
+}
+
+func (s *Server) getUpdate(c *Ctx) error {
+	st, err := s.updater().GetStatus(c.R.Context())
+	if err != nil {
+		return err
+	}
+	return c.OK(st)
+}
+
+func (s *Server) postUpdateApply(c *Ctx) error {
+	u := s.updater()
+	st, err := u.GetStatus(c.R.Context())
+	if err != nil {
+		return err
+	}
+	if !st.ApplyAvailable {
+		return c.JSON(503, map[string]any{"error": "update apply is not configured"})
+	}
+	if !st.UpdateAvailable {
+		return c.JSON(409, map[string]any{"error": "no update available"})
+	}
+	path, err := u.Apply(c.R.Context(), c.P.UserID)
+	if err != nil {
+		if errors.Is(err, updater.ErrNotConfigured) {
+			return c.JSON(503, map[string]any{"error": "update apply is not configured"})
+		}
+		return err
+	}
+	return c.OK(map[string]any{"snapshot": path})
+}

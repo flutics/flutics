@@ -1,0 +1,84 @@
+package server
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/meadow-platform/meadow/internal/updater"
+	"github.com/meadow-platform/meadow/internal/version"
+)
+
+func TestUpdateAdminOnly(t *testing.T) {
+	e := setup(t)
+	member := e.login("member")
+	if st := member.do("GET", "/api/v1/admin/update", nil, nil); st != 403 {
+		t.Fatalf("member get update: %d", st)
+	}
+	if st := member.do("POST", "/api/v1/admin/update/apply", nil, nil); st != 403 {
+		t.Fatalf("member apply: %d", st)
+	}
+}
+
+func TestUpdateCheckHTTP(t *testing.T) {
+	e := setup(t)
+	owner := e.login("owner")
+	e.svc.Cfg.UpdateImage = "example/meadow"
+	e.svc.Cfg.UpdateCheck = true
+	e.svc.Cfg.UpdateCheckOffBy = ""
+	version.Version = "v1.0.0"
+	u := updater.New(e.svc, nil)
+	u.SetTagFetcher(func(ctx context.Context, client *http.Client, image string) ([]string, error) {
+		return []string{"1.0.0", "1.2.0"}, nil
+	})
+	if err := u.Check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	api := New(e.svc)
+	api.Upd = u
+	e.srv.Config.Handler = api.Handler()
+	var st map[string]any
+	if code := owner.do("GET", "/api/v1/admin/update", nil, &st); code != 200 {
+		t.Fatalf("get %d", code)
+	}
+	if st["update_available"] != true || st["latest_version"] != "1.2.0" {
+		t.Fatalf("%v", st)
+	}
+}
+
+func TestUpdateApplyHTTP(t *testing.T) {
+	e := setup(t)
+	owner := e.login("owner")
+	wt := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(204)
+	}))
+	defer wt.Close()
+	script := filepath.Join(t.TempDir(), "pg_dump")
+	os.WriteFile(script, []byte("#!/bin/sh\nexit 0\n"), 0o755)
+	e.svc.Cfg.UpdateImage = "example/meadow"
+	e.svc.Cfg.UpdateCheck = true
+	e.svc.Cfg.UpdateCheckOffBy = ""
+	e.svc.Cfg.UpdaterURL = wt.URL
+	e.svc.Cfg.UpdaterToken = "secret"
+	e.svc.Cfg.DataDir = t.TempDir()
+	version.Version = "v1.0.0"
+	u := updater.New(e.svc, nil)
+	u.PGDumpPath = script
+	u.SetTagFetcher(func(ctx context.Context, client *http.Client, image string) ([]string, error) {
+		return []string{"1.2.0"}, nil
+	})
+	u.Check(context.Background())
+	api := New(e.svc)
+	api.Upd = u
+	e.srv.Config.Handler = api.Handler()
+	var out map[string]any
+	if code := owner.do("POST", "/api/v1/admin/update/apply", nil, &out); code != 200 {
+		t.Fatalf("apply %d", code)
+	}
+	if out["snapshot"] == nil {
+		t.Fatalf("%v", out)
+	}
+}

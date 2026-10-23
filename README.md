@@ -713,6 +713,25 @@ The collector rejects payloads with unknown fields.
 instance per cluster sends (a `meadow.jobs` claim). Requests time out after 10 s
 and never block anything; failures are logged at debug level.
 
+## Software updates (self-hosted)
+
+Instance admins see **Settings > Telemetry > Software updates** when a newer
+`X.Y.Z` release exists on the configured image within the running major
+version. The server polls registry tags about every six hours (and once at
+start-up). Published images set `MEADOW_UPDATE_IMAGE` at build time
+(`IMAGE=example/meadow ./scripts/build-aio.sh` or the release workflow’s
+`UPDATE_IMAGE` build arg). Source builds leave it unset and skip checks. Disable
+with `MEADOW_UPDATE_CHECK=off` or `DO_NOT_TRACK=1`.
+
+Release images publish `X.Y.Z`, `X.Y`, `X`, and `latest`. Pin the **major** tag
+(for example `example/meadow:1`) so in-major updates do not jump
+to the next major line.
+
+Optional **Update now** (`MEADOW_UPDATER_URL`, `MEADOW_UPDATER_TOKEN`) runs
+`pg_dump` into `MEADOW_DATA_DIR/backups/`, calls the Watchtower HTTP API, and
+writes an audit entry. See [`docs/hosting/operations.md`](docs/hosting/operations.md)
+and [`docs/hosting/examples/docker-compose-watchtower.yml`](docs/hosting/examples/docker-compose-watchtower.yml).
+
 ## Telemetry collector (meadow-cloud)
 
 `cmd/meadow-cloud` receives reports and publishes the latest release. It is a
@@ -799,6 +818,10 @@ Step by step (ALB host rules, task definition, RDS roles, S3 policy, autoscaling
 | `MEADOW_TELEMETRY`, `DO_NOT_TRACK` | on; `MEADOW_TELEMETRY=off` or `DO_NOT_TRACK=1` turns telemetry off |
 | `MEADOW_TELEMETRY_URL` | `https://telemetry.meadow.example/v1/telemetry/ping` |
 | `MEADOW_TELEMETRY_DELAY`, `MEADOW_TELEMETRY_INTERVAL` | `5m`, `24h` |
+| `MEADOW_UPDATE_CHECK`, `DO_NOT_TRACK` | on; `MEADOW_UPDATE_CHECK=off` or `DO_NOT_TRACK=1` turns registry update checks off |
+| `MEADOW_UPDATE_IMAGE` | unset (disables update checks); baked into release images at build time (`UPDATE_IMAGE` / `IMAGE=…`); override to point at another repository. Bare `user/repo` uses Docker Hub; `ghcr.io/…` uses GHCR |
+| `MEADOW_UPDATE_INTERVAL` | `6h` |
+| `MEADOW_UPDATER_URL`, `MEADOW_UPDATER_TOKEN` | unset; when both are set, instance admins can run **Update now** (Watchtower HTTP API) |
 | `MEADOW_ADDR` / `MEADOW_CONTENT_ADDR` | `:8080` / `:8081` |
 | `MEADOW_PUBLIC_URL` / `MEADOW_CONTENT_URL` | `http://localhost:8080` / `http://127.0.0.1:8081` |
 | `MEADOW_SECRET` | dev value; required (≥32 chars) when the public URL is not localhost |
