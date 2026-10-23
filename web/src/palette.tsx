@@ -9,7 +9,7 @@ import { isModifiedClick } from './navclick';
 type Item = { g: string; l: string; h: string; ico: any; to?: string; run?: () => void };
 
 export function Palette({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { apps, me, ws, can, theme, setThemePref, path, isFavorite, toggleFavorite, newApp } = useShell();
+  const { apps, me, ws, can, theme, setThemePref, path, isFavorite, toggleFavorite, newApp, appChrome } = useShell();
   const nav = useNavigate();
   const [q, setQ] = useState('');
   const [sel, setSel] = useState(0);
@@ -17,6 +17,8 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
   const list = useRef<HTMLDivElement>(null);
   const cur = location.pathname.split('/');
   const currentApp = cur[3] === 'apps' ? apps.find((a) => a.slug === cur[4]) : null;
+  const inFocus = cur.includes('focus');
+  const chrome = currentApp && appChrome?.slug === currentApp.slug ? appChrome : null;
 
   useEffect(() => {
     if (open) {
@@ -48,6 +50,14 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
         g: 'Actions', l: (isFavorite('app', currentApp.slug) ? 'Unpin ' : 'Pin ') + currentApp.name, h: 'Sidebar', ico: <I n="pin" />,
         run: () => toggleFavorite('app', currentApp.slug),
       });
+    if (chrome) {
+      it.push({ g: 'Actions', l: 'Reload ' + chrome.name, h: `v${chrome.version}`, ico: <I n="sync" />, run: () => chrome.reload() });
+      it.push({ g: 'Actions', l: 'Manifest · ' + chrome.name, h: 'App', ico: <I n="code" />, run: () => chrome.openManifest() });
+      if (inFocus)
+        it.push({ g: 'Actions', l: 'Exit focus mode', h: chrome.name, ico: <I n="arrow" />, to: chrome.shellHref });
+      else
+        it.push({ g: 'Actions', l: 'Open ' + chrome.name + ' in focus mode', h: 'New tab', ico: <I n="ext" />, to: chrome.focusHref });
+    }
     if (can('apps:create')) it.push({ g: 'Actions', l: 'New app', h: 'Create', ico: <I n="plus" />, run: newApp });
     it.push({ g: 'Actions', l: 'Create API token', h: 'Settings', ico: <I n="key" />, to: path('settings/tokens') });
     if (can('workspaces:update')) it.push({ g: 'Actions', l: 'Configure SSO & SCIM', h: 'Settings', ico: <I n="shield" />, to: path('settings/sso') });
@@ -62,7 +72,7 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
       },
     });
     return it;
-  }, [apps, me, ws, can, theme, setThemePref, path, currentApp, isFavorite, toggleFavorite, newApp]);
+  }, [apps, me, ws, can, theme, setThemePref, path, currentApp, inFocus, chrome, isFavorite, toggleFavorite, newApp]);
 
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const shown = items.filter((x) => words.every((w) => (x.l + ' ' + x.g + ' ' + x.h).toLowerCase().includes(w)));

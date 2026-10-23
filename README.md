@@ -350,9 +350,11 @@ cookies or DOM. The host page sets a nonce CSP (`connect-src` = API only,
 icons, dayjs and `@meadow/sdk` at one shared toolchain build. The shell hands
 the app a 5-minute HS256 app token over `postMessage` (`aud=app:{id}`), the SDK
 refreshes it before expiry, and the runtime API accepts it only for that app's
-queries and actions (CORS: content origin only, no credentials). **Open in new tab**
-uses the shell route `/w/{workspace}/apps/{slug}/focus` so the iframe gets the
-same `postMessage` handshake as an in-tab app. Apps can sync client routes with
+queries and actions (CORS: content origin only, no credentials). **Focus mode**
+(`/w/{workspace}/apps/{slug}/focus`, including “open in new tab”) runs the app
+full-screen with the same `postMessage` handshake as an in-tab app; pin,
+manifest, reload, and focus links are in the top-bar app menu, tab context menu,
+and command palette (Esc exits focus). Apps can sync client routes with
 the shell URL (`/w/{workspace}/apps/{slug}/…`) via `@meadow/sdk` (`navigateApp`,
 `Link`, `useAppRoute`); see `skills/meadow-apps/SKILL.md`. Shell chrome (sidebar,
 tabs, catalog, settings, command palette, and similar) uses real `<a href>` /
