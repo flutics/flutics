@@ -541,10 +541,6 @@ func (s *Server) serveRoute(rt Route, w http.ResponseWriter, r *http.Request) {
 			writeErr(w, &core.Error{Status: 403, Msg: "token is not valid for this workspace"})
 			return
 		}
-		if p.OAuth != nil && p.OAuth.WorkspaceID != nil && *p.OAuth.WorkspaceID != ws.ID {
-			writeErr(w, &core.Error{Status: 403, Msg: "token is not valid for this workspace"})
-			return
-		}
 		perms, err := rbac.Effective(ctx, s.Svc.DB, p.UserID, ws.ID)
 		if err != nil {
 			writeErr(w, err)
