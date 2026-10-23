@@ -253,7 +253,7 @@ func syncExporterPrivileges(ctx context.Context, q querier, exporterID string) e
 }
 
 const grantSelect = `select g.id, a.id, a.slug, a.name, w.slug, g.export_name, g.target_type, g.target_slug,
-	coalesce(case g.target_type when 'app' then (select name from meadow.apps where slug = g.target_slug) else (select name from meadow.workspaces where slug = g.target_slug) end, g.target_slug),
+	coalesce(case g.target_type when 'app' then (select name from meadow.apps where slug = g.target_slug and workspace_id = a.workspace_id) else (select name from meadow.workspaces where slug = g.target_slug) end, g.target_slug),
 	g.status, g.source, coalesce(ru.name, ''), g.requested_at, coalesce(du.name, ''), g.decided_at
 	from meadow.data_grants g
 	join meadow.apps a on a.id = g.exporter_app_id
@@ -359,7 +359,7 @@ func (s *Service) ListGrants(ctx context.Context, wsID, wsSlug, userID string) (
 		}
 		ok, seen := cache[g.ExporterID]
 		if !seen {
-			if ex, err := s.appBySlug(ctx, g.ExporterSlug); err == nil {
+			if ex, err := s.appInfoByID(ctx, g.ExporterID); err == nil {
 				ok = s.canApproveFor(ctx, s.DB, ex, userID)
 			}
 			cache[g.ExporterID] = ok
@@ -375,14 +375,14 @@ func (s *Service) DecideGrant(ctx context.Context, grantID, userID, status strin
 	if status != "approved" && status != "revoked" {
 		return errf(400, "status must be approved or revoked")
 	}
-	var exporterSlug string
-	err := s.DB.QueryRow(ctx, `select a.slug from meadow.data_grants g join meadow.apps a on a.id = g.exporter_app_id where g.id = $1`, grantID).Scan(&exporterSlug)
+	var exporterID string
+	err := s.DB.QueryRow(ctx, `select g.exporter_app_id from meadow.data_grants g where g.id = $1`, grantID).Scan(&exporterID)
 	if noRows(err) {
 		return ErrNotFound
 	} else if err != nil {
 		return err
 	}
-	ex, err := s.appBySlug(ctx, exporterSlug)
+	ex, err := s.appInfoByID(ctx, exporterID)
 	if err != nil {
 		return err
 	}
@@ -408,8 +408,8 @@ func (s *Service) DecideGrant(ctx context.Context, grantID, userID, status strin
 }
 
 // ShareExport creates an approved grant from an export to an app or workspace.
-func (s *Service) ShareExport(ctx context.Context, exporterSlug, exportName, target, userID string) (string, error) {
-	ex, err := s.appBySlug(ctx, exporterSlug)
+func (s *Service) ShareExport(ctx context.Context, exporterID, exportName, target, userID string) (string, error) {
+	ex, err := s.appInfoByID(ctx, exporterID)
 	if err != nil {
 		return "", err
 	}
@@ -432,7 +432,7 @@ func (s *Service) ShareExport(ctx context.Context, exporterSlug, exportName, tar
 	}
 	var exists bool
 	if typ == "app" {
-		s.DB.QueryRow(ctx, `select exists(select 1 from meadow.apps where slug = $1)`, slug).Scan(&exists)
+		s.DB.QueryRow(ctx, `select exists(select 1 from meadow.apps where slug = $1 and workspace_id = $2)`, slug, ex.WorkspaceID).Scan(&exists)
 	} else {
 		s.DB.QueryRow(ctx, `select exists(select 1 from meadow.workspaces where slug = $1)`, slug).Scan(&exists)
 	}

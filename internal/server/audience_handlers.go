@@ -65,8 +65,8 @@ func (s *Server) inviteExternalUser(c *Ctx) error {
 	}
 	appIDs := []string{}
 	for _, slug := range in.Apps {
-		a, err := s.Svc.FindApp(c.R.Context(), slug)
-		if err != nil || a.WorkspaceID != c.WS.ID {
+		a, err := s.Svc.FindAppInWorkspace(c.R.Context(), c.WS.ID, slug)
+		if err != nil {
 			return &core.Error{Status: 400, Msg: "unknown app " + slug}
 		}
 		appIDs = append(appIDs, a.ID)
@@ -148,8 +148,8 @@ func (s *Server) publicAppToken(c *Ctx) error {
 	if err != nil {
 		return err
 	}
-	a, err := s.Svc.FindApp(ctx, c.Param("slug"))
-	if err != nil || a.WorkspaceID != ws.ID {
+	a, err := s.Svc.FindAppInWorkspace(ctx, ws.ID, c.Param("slug"))
+	if err != nil {
 		return &core.Error{Status: 404, Msg: "app not found"}
 	}
 	detail, err := s.Svc.GetApp(ctx, ws.ID, a.Slug)
@@ -183,6 +183,9 @@ func (s *Server) publicAppToken(c *Ctx) error {
 		"token": tok, "expires_at": exp, "app_id": a.ID, "version": detail.Version, "toolchain": detail.Toolchain,
 		"api_url": s.Svc.Cfg.PublicURL + "/api/v1/rt/apps/" + a.ID,
 	}
+	if detail.ContentURL != "" {
+		out["content_url"] = detail.ContentURL
+	}
 	if len(detail.Manifest.Permissions) > 0 {
 		out["permissions"] = detail.Manifest.Permissions
 	}
@@ -201,8 +204,8 @@ func (s *Server) publicCall(c *Ctx, action bool) error {
 	if err != nil {
 		return err
 	}
-	a, err := s.Svc.FindApp(ctx, c.Param("slug"))
-	if err != nil || a.WorkspaceID != ws.ID {
+	a, err := s.Svc.FindAppInWorkspace(ctx, ws.ID, c.Param("slug"))
+	if err != nil {
 		return &core.Error{Status: 404, Msg: "app not found"}
 	}
 	args, err := c.args()
