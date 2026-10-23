@@ -12,7 +12,8 @@ target:
 | [aws.md](aws.md) | ECS Fargate behind an ALB, RDS, optional ElastiCache, S3, Secrets Manager |
 | [render.md](render.md) | Render, based on the committed [`render.yaml`](../../render.yaml) (free tier) |
 | [other-platforms.md](other-platforms.md) | Fly.io, Railway, Kubernetes |
-| [operations.md](operations.md) | Upgrades, backups and restore, scaling out, zero-downtime deploys |
+| [operations.md](operations.md) | Upgrades, scaling out, zero-downtime deploys |
+| [backup-restore.md](backup-restore.md) | Backups, restore, DR drills, `meadow-server -repair` (single-host / Compose) |
 | [examples/docker-compose-watchtower.yml](examples/docker-compose-watchtower.yml) | Optional Watchtower sidecar for admin-triggered in-place updates |
 
 Copy-paste files are in [`files/`](files/): `compose.yml`, `compose.image.yml` (GHCR),
@@ -151,7 +152,7 @@ step is idempotent. Unset the bootstrap password after sign-in.
 - [ ] Bundle storage is shared (`postgres` or `s3`) when running more than one
       instance; `local` only with one instance and a persistent volume.
 - [ ] Backups: Postgres (including roles), bundle storage, `MEADOW_SECRET`
-      ([operations.md](operations.md#backups)); a restore has been tried.
+      ([backup-restore.md](backup-restore.md)); a restore drill has been tried.
 - [ ] `MEADOW_SEED` off after the bootstrap; demo users suspended.
 - [ ] Telemetry choice made (`MEADOW_TELEMETRY=off` or leave on).
 - [ ] SSO: global (`MEADOW_OIDC_*`) or per workspace in Settings, redirect URI
