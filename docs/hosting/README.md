@@ -12,6 +12,7 @@ target:
 | [render.md](render.md) | Render, based on the committed [`render.yaml`](../../render.yaml) (free tier) |
 | [other-platforms.md](other-platforms.md) | Fly.io, Railway, Kubernetes |
 | [operations.md](operations.md) | Upgrades, backups and restore, scaling out, zero-downtime deploys |
+| [examples/docker-compose-watchtower.yml](examples/docker-compose-watchtower.yml) | Optional Watchtower sidecar for admin-triggered in-place updates |
 
 Copy-paste files are in [`files/`](files/): `compose.yml`, `compose.image.yml` (GHCR),
 `Caddyfile`,

@@ -23,7 +23,7 @@ RUN go build -trimpath -ldflags="-s -w -X github.com/meadow-platform/meadow/inte
 
 # 3. Runtime
 FROM alpine:3.20
-RUN apk add --no-cache ca-certificates tzdata git \
+RUN apk add --no-cache ca-certificates tzdata git postgresql17-client \
  && adduser -D -u 10001 meadow
 WORKDIR /app
 COPY --from=go /out/meadow-server /out/meadow /usr/local/bin/

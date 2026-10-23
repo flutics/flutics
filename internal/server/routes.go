@@ -141,6 +141,8 @@ func (s *Server) buildRoutes() []Route {
 		{"POST", "/api/v1/admin/settings/{key}/test", Session, InstanceAdmin, s.testSetting},
 		{"GET", "/api/v1/admin/telemetry", Session, InstanceAdmin, s.getTelemetry},
 		{"PUT", "/api/v1/admin/telemetry", Session, InstanceAdmin, s.putTelemetry},
+		{"GET", "/api/v1/admin/update", Session, InstanceAdmin, s.getUpdate},
+		{"POST", "/api/v1/admin/update/apply", Session, InstanceAdmin, s.postUpdateApply},
 		{"GET", "/api/v1/admin/cluster", Session, InstanceAdmin, s.getCluster},
 		{"GET", "/api/v1/admin/uploads/usage", Session, InstanceAdmin, s.getUploadUsage},
 		{"GET", "/api/v1/admin/audit", Session, InstanceAdmin, s.adminAudit},

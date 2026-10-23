@@ -37,6 +37,16 @@ jobs:
 
       - uses: docker/setup-buildx-action@b5ca514318bd6eac0b2c0498d733b6bf775ce05d # v3.10.0
 
+      - name: Parse semver tags
+        id: tags
+        run: |
+          v="${{ steps.ver.outputs.version }}"
+          major="${v%%.*}"
+          rest="${v#*.}"
+          minor="${major}.${rest%%.*}"
+          echo "major=${major}" >> "$GITHUB_OUTPUT"
+          echo "minor=${minor}" >> "$GITHUB_OUTPUT"
+
       - name: Build and push
         uses: docker/build-push-action@4717985bcb5420dc9faebcb9098a2e9ebbfbf0bc # v6.15.0
         with:
@@ -47,4 +57,6 @@ jobs:
           build-args: VERSION=${{ steps.ver.outputs.version }}
           tags: |
             ghcr.io/${{ github.repository_owner }}/meadow:${{ steps.ver.outputs.version }}
+            ghcr.io/${{ github.repository_owner }}/meadow:${{ steps.tags.outputs.minor }}
+            ghcr.io/${{ github.repository_owner }}/meadow:${{ steps.tags.outputs.major }}
             ghcr.io/${{ github.repository_owner }}/meadow:latest

@@ -72,6 +72,14 @@ type Config struct {
 	TelemetryDelay    time.Duration // first send after start-up
 	TelemetryInterval time.Duration
 
+	// Container image update check (registry tags) and optional Watchtower apply.
+	UpdateCheck      bool
+	UpdateCheckOffBy string
+	UpdateImage      string
+	UpdateInterval   time.Duration
+	UpdaterURL       string
+	UpdaterToken     string
+
 	// MCPEnabled serves MCP over Streamable HTTP at /mcp (MCP_SERVER_ENABLED, default true).
 	MCPEnabled bool
 
@@ -116,6 +124,9 @@ type Config struct {
 // DefaultTelemetryURL is a placeholder for the telemetry collector (cmd/meadow-cloud);
 // set MEADOW_TELEMETRY_URL to the deployed collector.
 const DefaultTelemetryURL = "https://telemetry.meadow.example/v1/telemetry/ping"
+
+// DefaultUpdateImage is checked for newer releases within the running major version.
+const DefaultUpdateImage = "ghcr.io/meadow-platform/meadow"
 
 // DevSecret is the built-in secret for local development only.
 const DevSecret = "dev-insecure-secret-change-me-0123456789"
@@ -204,6 +215,18 @@ func telemetry() (bool, string) {
 	return true, ""
 }
 
+func updateCheck() (bool, string) {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("MEADOW_UPDATE_CHECK"))) {
+	case "off", "false", "0", "no", "disabled":
+		return false, "MEADOW_UPDATE_CHECK"
+	}
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("DO_NOT_TRACK"))) {
+	case "1", "true", "yes":
+		return false, "DO_NOT_TRACK"
+	}
+	return true, ""
+}
+
 func boolDefault(k string, def bool) bool {
 	if b, err := strconv.ParseBool(strings.TrimSpace(os.Getenv(k))); err == nil {
 		return b
@@ -220,6 +243,7 @@ func boolEnv(k string) bool {
 func Load() Config {
 	proxies, _ := ParseCIDRs(os.Getenv("MEADOW_TRUSTED_PROXIES"))
 	tel, telOff := telemetry()
+	upd, updOff := updateCheck()
 	meadowEnv := strings.ToLower(strings.TrimSpace(env("MEADOW_ENV", "")))
 	hsts := 0
 	hstsInvalid := false
@@ -288,6 +312,12 @@ func Load() Config {
 		TelemetryURL:       env("MEADOW_TELEMETRY_URL", DefaultTelemetryURL),
 		TelemetryDelay:     durEnv("MEADOW_TELEMETRY_DELAY", 5*time.Minute),
 		TelemetryInterval:  durEnv("MEADOW_TELEMETRY_INTERVAL", 24*time.Hour),
+		UpdateCheck:        upd,
+		UpdateCheckOffBy:   updOff,
+		UpdateImage:        env("MEADOW_UPDATE_IMAGE", DefaultUpdateImage),
+		UpdateInterval:     durEnv("MEADOW_UPDATE_INTERVAL", 6*time.Hour),
+		UpdaterURL:         strings.TrimRight(strings.TrimSpace(os.Getenv("MEADOW_UPDATER_URL")), "/"),
+		UpdaterToken:       strings.TrimSpace(os.Getenv("MEADOW_UPDATER_TOKEN")),
 		MCPEnabled:         boolDefault("MCP_SERVER_ENABLED", true),
 
 		DefaultQueryTimeout: durEnv("MEADOW_DEFAULT_QUERY_TIMEOUT", 10*time.Second),
