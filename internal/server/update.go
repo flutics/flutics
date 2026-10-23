@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 
+	"github.com/meadow-platform/meadow/internal/core"
 	"github.com/meadow-platform/meadow/internal/updater"
 )
 
@@ -37,6 +38,9 @@ func (s *Server) postUpdateApply(c *Ctx) error {
 	if err != nil {
 		if errors.Is(err, updater.ErrNotConfigured) {
 			return c.JSON(503, map[string]any{"error": "update apply is not configured"})
+		}
+		if e, ok := core.AsError(err); ok {
+			return c.JSON(e.Status, core.APIErrorBody(e))
 		}
 		return err
 	}
