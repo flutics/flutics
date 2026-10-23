@@ -50,7 +50,7 @@ names are not silently ignored.
 ```yaml
 manifest: 1
 name: Vendor Reviews
-slug: vendor-reviews            # lowercase, dashes; becomes the URL and import prefix
+slug: vendor-reviews            # lowercase, dashes; unique per workspace (URL + import prefix)
 version: 0.1.0                  # semver; bump on every publish
 description: Security reviews of third-party vendors.
 category: IT

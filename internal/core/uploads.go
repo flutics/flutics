@@ -408,7 +408,7 @@ func (s *Service) FileArgForApp(ctx context.Context, appID, actionRef, field str
 		return nil, nil, errf(404, "%s does not import %s", rt.Slug, actionRef)
 	}
 	ir, _ := manifest.ParseImport(actionRef)
-	ex, err := s.appBySlug(ctx, ir.App)
+	ex, err := s.appBySlugInWorkspace(ctx, rt.WorkspaceID, ir.App)
 	if err != nil {
 		return nil, nil, err
 	}
