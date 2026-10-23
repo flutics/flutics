@@ -22,7 +22,7 @@ RUN go build -trimpath -ldflags="-s -w -X github.com/meadow-platform/meadow/inte
  && go build -trimpath -ldflags="-s -w -X github.com/meadow-platform/meadow/internal/version.Version=${VERSION}" -o /out/meadow ./cmd/meadow
 
 # 3. Runtime
-FROM alpine:3.20
+FROM alpine:3.21
 ARG UPDATE_IMAGE=
 RUN apk add --no-cache ca-certificates tzdata git postgresql17-client \
  && adduser -D -u 10001 meadow
