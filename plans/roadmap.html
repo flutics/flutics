@@ -19,6 +19,7 @@
         <a href="messaging.html">Messaging</a>
         <a href="dolibarr.html">Dolibarr</a>
         <a href="transactions.html">Transactions</a>
+        <a href="workspace-app-slugs.html">Workspace app slugs</a>
       </nav>
     </div>
   </header>
@@ -64,7 +65,8 @@
         <li class="checked">MCP over Streamable HTTP at <code>/mcp</code> in <code>meadow-server</code> (PAT, OAuth 2.1 for remote clients, or session auth, stateless, <code>MCP_SERVER_ENABLED</code>)</li>
         <li class="checked">Marketing site in <code>site/</code> (static, deploys separately)</li>
         <li class="checked">Issue-tracker app pattern: Linear-style boards, sprints, history, GFM comments (manifest upgrade tests in <code>internal/manifest</code>)</li>
-        <li class="checked">Transactional actions (phases 1–3): <code>kind: transaction</code> actions, state machines, sequences, idempotency, audit in the outbox, after-commit webhooks with dead letters (<a href="transactions.html">Transactions</a>)</li>
+        <li class="checked">Transactional actions (phases 1–3): <code>kind: transaction</code> actions, state machines, sequences, idempotency, audit in the outbox, after-commit webhooks with dead letters (<a href="transactions.html">Transactions</a>
+        <a href="workspace-app-slugs.html">Workspace app slugs</a>)</li>
         <li class="checked">Self-hosting guide in <code>docs/hosting/</code>: VPS with Compose (Caddy, nginx, CyberPanel/OpenLiteSpeed), AWS ECS Fargate + ALB + RDS, Render, Fly.io / Railway / Kubernetes, upgrades, backups and scaling; Compose + Caddy/nginx/OpenLiteSpeed and a backup restore verified locally</li>
         <li class="checked"><code>meadow logout</code> revokes the CLI token server-side (<a href="production-readiness.html#pr-05">PR-05</a>)</li>
         <li class="checked">Manifest parser rejects unknown YAML keys with a path (<a href="production-readiness.html#pr-06">PR-06</a>)</li>
@@ -114,7 +116,8 @@
         <li><strong>Automations:</strong> declarative event subscribers (<code>on: deal.won</code> → run action) inside Meadow. Until then, people build automations on other platforms using signed webhooks.</li>
         <li><strong>Workflow runners:</strong> a pluggable interface that hands complex flows to an external engine (LastCron first, then Prefect, Airflow, Dagster, Temporal, Step Functions). Each adapter would start a run with event data, report status back, and let the flow call Meadow actions with a scoped token. No workflow engine is built into Meadow; if a native one is ever needed, build it on Temporal’s Go SDK.</li>
         <li><strong>Event queue backends:</strong> Redis Streams / ElastiCache, SQS, GCP Pub/Sub, Azure Service Bus behind the existing queue interface.</li>
-        <li><strong>Business-logic layers (remainder):</strong> declarative validations and defaults, sandboxed server functions. Composite transactional actions and state machines moved to <a href="transactions.html">Transactions</a>.</li>
+        <li><strong>Business-logic layers (remainder):</strong> declarative validations and defaults, sandboxed server functions. Composite transactional actions and state machines moved to <a href="transactions.html">Transactions</a>
+        <a href="workspace-app-slugs.html">Workspace app slugs</a>.</li>
         <li><strong>In-app messaging and notifications:</strong> comments, @mentions, inbox, action-triggered notify; fan-out to email and Slack/Teams. Not a chat product (<a href="messaging.html">Messaging</a>).</li>
         <li><strong>Outgoing email via provider:</strong> admin SMTP/API setting (SES, Postmark, Resend), <code>send_email</code> capability, delivery log. Meadow does not run a mail server (<a href="messaging.html#decision">decision</a>).</li>
         <li>Python SDK (<code>meadow.query</code>, <code>meadow.action</code>, webhook verification).</li>
@@ -128,6 +131,7 @@
         <table>
           <thead><tr><th>Date</th><th>Decision</th></tr></thead>
           <tbody>
+            <tr><td class="nowrap">2026-10-23</td><td>App slugs are unique per workspace (<code>unique (workspace_id, slug)</code>). Postgres <code>schema_name</code> stays globally unique from the app id; content URLs add <code>/apps/{workspace}/{slug}/</code> only when the slug collides instance-wide. Manifest imports resolve within the importer's workspace only.</td></tr>
             <tr><td class="nowrap">2026-10-08</td><td>Go backend, containerized; Postgres-only MVP.</td></tr>
             <tr><td class="nowrap">2026-10-08</td><td>Users are not Postgres roles. One restricted role per app plus per-transaction <code>set_config</code> claims (the Supabase pattern) so RLS applies per person and pooling still works with SCIM churn.</td></tr>
             <tr><td class="nowrap">2026-10-08</td><td>Hybrid data model: central datasets plus app-owned tables shareable with workspaces or apps at private / protected / public levels.</td></tr>

@@ -676,8 +676,8 @@ func (s *Server) publishDataset(c *Ctx) error {
 }
 
 func (s *Server) appInWS(c *Ctx) (*core.AppRef, error) {
-	a, err := s.Svc.FindApp(c.R.Context(), c.Param("slug"))
-	if err != nil || a.WorkspaceID != c.WS.ID {
+	a, err := s.Svc.FindAppInWorkspace(c.R.Context(), c.WS.ID, c.Param("slug"))
+	if err != nil {
 		return nil, core.ErrNotFound
 	}
 	return a, nil
@@ -882,11 +882,11 @@ func (s *Server) shareExport(c *Ctx) error {
 	if err := c.Bind(&in); err != nil {
 		return err
 	}
-	a, err := s.Svc.FindApp(c.R.Context(), in.App)
-	if err != nil || a.WorkspaceID != c.WS.ID {
+	a, err := s.Svc.FindAppInWorkspace(c.R.Context(), c.WS.ID, in.App)
+	if err != nil {
 		return core.ErrNotFound
 	}
-	id, err := s.Svc.ShareExport(c.R.Context(), a.Slug, in.Export, in.Target, c.P.UserID)
+	id, err := s.Svc.ShareExport(c.R.Context(), a.ID, in.Export, in.Target, c.P.UserID)
 	if err != nil {
 		return err
 	}
