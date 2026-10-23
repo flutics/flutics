@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { get, post } from './api';
 import type { Me } from './shell';
+import { handleAppFileMessage } from './shellfile';
 
 export function ExternalShell({ me }: { me: Me }) {
   const { ws: wsSlug = '', app: appSlug = '' } = useParams();
@@ -42,6 +43,9 @@ export function ExternalShell({ me }: { me: Me }) {
         const t = await fetchToken();
         send({ type: 'meadow:token', token: t.token, expires_at: t.expires_at });
       }
+      if (m?.type === 'meadow:file-save' || m?.type === 'meadow:file-open') {
+        handleAppFileMessage(m, window.location.origin);
+      }
     };
     window.addEventListener('message', onMsg);
     return () => window.removeEventListener('message', onMsg);
@@ -54,7 +58,7 @@ export function ExternalShell({ me }: { me: Me }) {
   return (
     <div className="mk ext-shell" data-theme="light">
       <header style={{ padding: '12px 20px', borderBottom: '1px solid var(--bd)' }}>{ws?.name || wsSlug}</header>
-      <iframe ref={frame} title={app.slug} src={src} style={{ border: 0, width: '100%', maxWidth: '100vw' }} sandbox="allow-scripts allow-same-origin" />
+      <iframe ref={frame} title={app.slug} src={src} style={{ border: 0, width: '100%', maxWidth: '100vw' }} sandbox="allow-scripts allow-same-origin allow-forms allow-downloads allow-popups" />
     </div>
   );
 }
