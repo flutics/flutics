@@ -360,7 +360,9 @@ the shell URL (`/w/{workspace}/apps/{slug}/…`) via `@meadow/sdk` (`navigateApp
 use `files.save` / `files.open` in `@meadow/sdk`: the app uploads bytes to the
 runtime API, Meadow returns a short-lived signed URL on the shell origin, and the
 shell performs the download or `window.open` (sandboxed iframes cannot reliably
-save files themselves). Shell chrome (sidebar,
+save files themselves). Allowed types are PDF, PNG, CSV (`text/csv; charset=utf-8`),
+and JSON; CSV and JSON are matched from the declared `Content-Type` and filename
+when bytes sniff as plain text. Shell chrome (sidebar,
 tabs, catalog, settings, command palette, and similar) uses real `<a href>` /
 React Router links so modifier-clicks and “open in new tab” work natively.
 

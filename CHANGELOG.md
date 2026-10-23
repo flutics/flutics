@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.4.4 — 2026-10-24
+
+- **Fix:** SDK file delivery (`files.save` / `files.open`) accepts CSV and JSON when the declared `Content-Type` and filename extension match, even though byte sniffing reports generic `text/plain`. Binary types (PDF, PNG) still require a matching sniff. CSV is stored and served as `text/csv; charset=utf-8`.
+
 ## 1.4.3 — 2026-10-24
 
 - **App SDK file export:** `files.save` and `files.open` (and `saveFile` / `openFile`) upload bytes through the runtime API and hand a signed shell-origin URL to the parent for download or inline viewing — reliable PDF/CSV export from sandboxed app iframes.
