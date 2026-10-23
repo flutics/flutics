@@ -279,6 +279,8 @@ without applying it, including when the plan is destructive. Every query is then
 so type errors fail the publish. The bundle goes to storage (see
 [Storage](#storage)) and the version is registered.
 
+**App links.** Catalog responses (`GET /api/v1/workspaces/{ws}/apps`, `GET …/apps/{slug}`, publish results) include **`url`**: the shell link users open (`https://<shell>/w/<workspace>/apps/<slug>`). Apps with anonymous public access also include **`public_url`** (`https://<shell>/p/<workspace>/<slug>`). **`content_url`** is the iframe content origin (`MEADOW_CONTENT_URL`); keep it for the shell, but do not give it to users as an app link (MCP clients should share `url` or `public_url` only).
+
 **Runtime.** Queries and actions run in a transaction that sets
 `meadow.user_id`, `meadow.user_email` and `meadow.groups` with `set_config`,
 then `SET LOCAL ROLE app_{id}_rt`. That role owns nothing, can only reach its own

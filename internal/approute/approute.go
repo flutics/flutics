@@ -64,3 +64,13 @@ func Build(wsSlug, appSlug, appPath string, focus bool) string {
 	}
 	return base + appPath
 }
+
+// ShellURL is the signed-in shell link for an app (MEADOW_PUBLIC_URL + /w/{ws}/apps/{slug}).
+func ShellURL(publicOrigin, wsSlug, appSlug string) string {
+	return strings.TrimRight(publicOrigin, "/") + Build(wsSlug, appSlug, "/", false)
+}
+
+// PublicShellURL is the anonymous public shell link (/p/{ws}/{slug} on MEADOW_PUBLIC_URL).
+func PublicShellURL(publicOrigin, wsSlug, appSlug string) string {
+	return strings.TrimRight(publicOrigin, "/") + "/p/" + wsSlug + "/" + appSlug
+}
