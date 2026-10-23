@@ -7,7 +7,9 @@ import { AppIcon, ToastHost, isMac, useToast } from './util';
 import { AppView } from './appview';
 import { Palette } from './palette';
 import { type Branding, applyDocumentBranding, displayBrandName, resolvedPrimary } from './branding';
-import { parseAppShellPath } from './approute';
+import { buildAppShellPath, parseAppShellPath } from './approute';
+import type { AppChrome } from './appchrome';
+import { AppMenuButton, appMenuItems } from './appmenu';
 import { ShellLink } from './shelllink';
 
 export type Workspace = { id: string; slug: string; name: string; org: string; members: number; groups: number; apps: number; permissions?: string[]; branding?: Branding; external?: boolean };
@@ -56,6 +58,8 @@ type ShellCtx = {
   path: (p: string) => string;
   openPalette: () => void;
   newApp: () => void;
+  appChrome: AppChrome | null;
+  registerAppChrome: (slug: string, chrome: AppChrome | null) => void;
 };
 
 const Ctx = createContext<ShellCtx>(null as any);
@@ -92,6 +96,7 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
   const [tabs, setTabs] = useState<string[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [palOpen, setPalOpen] = useState(false);
+  const [chromeBySlug, setChromeBySlug] = useState<Record<string, AppChrome>>({});
   const [newAppOpen, setNewAppOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [themePref, setPref, theme] = useThemePref(me.prefs?.theme);
@@ -177,6 +182,17 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
   const activeApp = appsIdx >= 0 && pathParts[appsIdx + 1] ? decodeURIComponent(pathParts[appsIdx + 1]) : null;
   const appRoute = activeApp ? parseAppShellPath(loc.pathname, wsSlug, activeApp) : null;
   const focusMode = appRoute?.focus ?? false;
+  const registerAppChrome = useCallback((slug: string, chrome: AppChrome | null) => {
+    setChromeBySlug((prev) => {
+      if (!chrome) {
+        if (!(slug in prev)) return prev;
+        const { [slug]: _, ...rest } = prev;
+        return rest;
+      }
+      return { ...prev, [slug]: chrome };
+    });
+  }, []);
+  const appChrome = activeApp ? chromeBySlug[activeApp] ?? null : null;
   useEffect(() => {
     setNavOpen(false);
   }, [loc.pathname]);
@@ -230,6 +246,7 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
   const ctx: ShellCtx = {
     me, ws, apps, reloadApps, reloadMe, can, sidebar, setSidebar, isFavorite, toggleFavorite, tabs, openApp, closeTab,
     theme, themePref, setThemePref, branding, brandPrimary, go, path, openPalette: () => setPalOpen(true), newApp: () => setNewAppOpen(true),
+    appChrome, registerAppChrome,
   };
   const tabApps = tabs.map((s) => apps.find((a) => a.slug === s && a.kind === 'app')).filter(Boolean);
 
@@ -238,11 +255,13 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
       <Ctx.Provider value={ctx}>
         <div className="mk focus" data-theme={theme}>
           <ToastHost>
+            <FocusChrome app={focusApp} chrome={appChrome} />
             <div className="mk-main">
               <div className="content">
                 {focusApp ? <AppView app={focusApp} active focus /> : <div className="pg"><div className="empty">App not found</div></div>}
               </div>
             </div>
+            <Palette open={palOpen} onClose={() => setPalOpen(false)} />
           </ToastHost>
         </div>
       </Ctx.Provider>
@@ -257,7 +276,7 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
           <MobileBar onMenu={() => setNavOpen(true)} />
           <Sidebar navOpen={navOpen} onNavClose={() => setNavOpen(false)} tabApps={tabApps} activeApp={activeApp} />
           <div className="mk-main">
-            <TopBar tabApps={tabApps} active={activeApp} />
+            <TopBar tabApps={tabApps} active={activeApp} chrome={appChrome} />
             <div className="content">
               <div className="view" style={{ display: activeApp && !focusMode ? 'none' : undefined }}>
                 <Outlet />
@@ -305,7 +324,7 @@ function MobileBar({ onMenu }: { onMenu: () => void }) {
 }
 
 function AppTabList({ tabApps, active, onPick, className }: { tabApps: any[]; active: string | null; onPick?: () => void; className?: string }) {
-  const { closeTab, path, apps, tabs } = useShell();
+  const { closeTab, path, apps, tabs, appChrome, isFavorite, toggleFavorite } = useShell();
   const [addOpen, setAddOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -318,40 +337,50 @@ function AppTabList({ tabApps, active, onPick, className }: { tabApps: any[]; ac
   const avail = apps.filter((a) => a.kind === 'app' && !tabs.includes(a.slug));
   return (
     <div className={className || 'tabs'} ref={ref} role="tablist">
-      {tabApps.map((a) => (
-        <ShellLink
-          key={a.slug}
-          to={path('apps/' + a.slug)}
-          className={'tab' + (active === a.slug ? ' on' : '')}
-          role="tab"
-          onPlainClick={() => onPick?.()}
-          onAuxClick={(e) => {
-            // Middle-click closes the tab; stop the browser opening the closed app in a new tab.
-            if (e.button !== 1) return;
-            e.preventDefault();
-            closeTab(a.slug);
-          }}
-        >
-          <span className="ai" style={{ background: a.color }}>
-            {a.name[0]}
-          </span>
-          <span className="lbl">{a.name}</span>
-          <span
-            className="x"
-            title="Close tab"
-            onClick={(e) => {
-              // The x sits inside the tab's <a href>: stopPropagation alone skips the
-              // router but lets the browser follow the href, reloading the page on the
-              // closed app, which the open-by-URL effect then re-adds to the tabs.
+      {tabApps.map((a) => {
+        const chrome = active === a.slug && appChrome?.slug === a.slug ? appChrome : null;
+        const tab = (
+          <ShellLink
+            key={a.slug}
+            to={path('apps/' + a.slug)}
+            className={'tab' + (active === a.slug ? ' on' : '')}
+            role="tab"
+            onPlainClick={() => onPick?.()}
+            onAuxClick={(e) => {
+              if (e.button !== 1) return;
               e.preventDefault();
-              e.stopPropagation();
               closeTab(a.slug);
             }}
           >
-            <I n="x" />
-          </span>
-        </ShellLink>
-      ))}
+            <span className="ai" style={{ background: a.color }}>
+              {a.name[0]}
+            </span>
+            <span className="lbl">{a.name}</span>
+            <span
+              className="x"
+              title="Close tab"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                closeTab(a.slug);
+              }}
+            >
+              <I n="x" />
+            </span>
+          </ShellLink>
+        );
+        if (!chrome) return tab;
+        const fav = isFavorite('app', a.slug);
+        return (
+          <Dropdown
+            key={a.slug}
+            trigger={['contextMenu']}
+            menu={{ items: appMenuItems(chrome, { fav, onPin: () => toggleFavorite('app', a.slug), inFocus: false }) }}
+          >
+            {tab}
+          </Dropdown>
+        );
+      })}
       <button className="ib" title="Open app" onClick={() => setAddOpen(!addOpen)}>
         <I n="plus" />
       </button>
@@ -679,11 +708,22 @@ function Sidebar({ navOpen, onNavClose, tabApps, activeApp }: { navOpen?: boolea
 
 // TopBar is the desktop header. At 768px and below it is hidden and MobileBar
 // carries the same search, theme toggle and account menu, so each shows once.
-function TopBar({ tabApps, active }: { tabApps: any[]; active: string | null }) {
-  const { theme, setThemePref, openPalette } = useShell();
+function TopBar({ tabApps, active, chrome }: { tabApps: any[]; active: string | null; chrome: AppChrome | null }) {
+  const { theme, setThemePref, openPalette, isFavorite, toggleFavorite } = useShell();
+  const activeApp = active && chrome?.slug === active ? chrome : null;
+  const fav = activeApp ? isFavorite('app', activeApp.slug) : false;
   return (
     <div className="top">
       <AppTabList tabApps={tabApps} active={active} className="tabs top-tabs" />
+      {activeApp && (
+        <AppMenuButton
+          chrome={activeApp}
+          fav={fav}
+          onPin={() => toggleFavorite('app', activeApp.slug)}
+          inFocus={false}
+          title={`${activeApp.name} actions`}
+        />
+      )}
       <button className="search" onClick={openPalette}>
         <I n="search" />
         <span>Search or jump to…</span>
@@ -693,6 +733,42 @@ function TopBar({ tabApps, active }: { tabApps: any[]; active: string | null }) 
         <I n={theme === 'dark' ? 'sun' : 'moon'} />
       </button>
       <AccountMenu />
+    </div>
+  );
+}
+
+function FocusChrome({ app, chrome }: { app: any | null | undefined; chrome: AppChrome | null }) {
+  const { ws, path, isFavorite, toggleFavorite } = useShell();
+  const nav = useNavigate();
+  const exitHref = app && chrome ? chrome.shellHref : app ? buildAppShellPath(ws.slug, app.slug, '/', false) : path('home');
+  useEffect(() => {
+    const fn = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (document.querySelector('.ov.open')) return;
+      if (e.target instanceof HTMLElement && (e.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName))) return;
+      nav(exitHref);
+    };
+    window.addEventListener('keydown', fn);
+    return () => window.removeEventListener('keydown', fn);
+  }, [exitHref, nav]);
+  if (!app) return null;
+  const fav = isFavorite('app', app.slug);
+  return (
+    <div className="focus-chrome">
+      <a className="focus-exit" href={exitHref} title="Exit focus (Esc)">
+        <I n="x" />
+        <span>Exit focus</span>
+      </a>
+      {chrome && (
+        <AppMenuButton
+          chrome={chrome}
+          fav={fav}
+          onPin={() => toggleFavorite('app', app.slug)}
+          inFocus
+          className="ib focus-more"
+          title={`${chrome.name} actions`}
+        />
+      )}
     </div>
   );
 }
