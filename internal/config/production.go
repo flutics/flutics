@@ -66,6 +66,12 @@ func ValidateProduction(cfg Config) error {
 	if cfg.LogLevel == "debug" {
 		add("MEADOW_LOG_LEVEL=debug is not allowed in production")
 	}
+	if cfg.Metrics && cfg.MetricsToken == "" {
+		add("MEADOW_METRICS_TOKEN must be set when MEADOW_METRICS=on in production")
+	}
+	if cfg.LogFormat != "json" && cfg.LogFormat != "text" {
+		add("MEADOW_LOG_FORMAT must be json or text")
+	}
 	if cfg.RateLimitBackend == "memory" || (cfg.RateLimitBackend == "auto" && ResolveRateLimitBackend(cfg) == "memory") {
 		add("MEADOW_RATE_LIMIT_BACKEND=memory is not allowed in production (use postgres or redis)")
 	}

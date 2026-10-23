@@ -25,6 +25,8 @@ import (
 	"github.com/meadow-platform/meadow/internal/core"
 	"github.com/meadow-platform/meadow/internal/db"
 	"github.com/meadow-platform/meadow/internal/events"
+	"github.com/meadow-platform/meadow/internal/logx"
+	"github.com/meadow-platform/meadow/internal/metrics"
 	"github.com/meadow-platform/meadow/internal/rbac"
 	"github.com/meadow-platform/meadow/internal/telemetry"
 	"github.com/meadow-platform/meadow/internal/updater"
@@ -100,7 +102,7 @@ type Server struct {
 
 // New builds the server and its route table.
 func New(svc *core.Service) *Server {
-	s := &Server{Svc: svc, log: slog.New(slog.NewTextHandler(os.Stderr, nil)), oidc: newOIDCCache()}
+	s := &Server{Svc: svc, log: slog.Default(), oidc: newOIDCCache()}
 	s.routes = s.buildRoutes()
 	return s
 }
@@ -214,6 +216,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /hooks/git", s.gitHook)
 	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.HandleFunc("GET /readyz", s.readyz)
+	mux.HandleFunc("GET /metrics", s.metrics)
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, &core.Error{Status: 404, Msg: "no such endpoint"})
 	})
@@ -233,28 +236,33 @@ func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
 // shared backends (Redis) reachable. Load balancer health checks use it.
 func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	fail := func(msg string) { http.Error(w, msg, http.StatusServiceUnavailable) }
-	if s.Draining.Load() {
-		fail("draining")
+	msg, ok := s.readyState(r.Context())
+	metrics.SetReady(ok)
+	if !ok {
+		http.Error(w, msg, http.StatusServiceUnavailable)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	w.Write([]byte("ready"))
+}
+
+func (s *Server) readyState(ctx context.Context) (string, bool) {
+	if s.Draining.Load() {
+		return "draining", false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	if err := s.Svc.DB.Ping(ctx); err != nil {
-		fail("database unavailable")
-		return
+		return "database unavailable", false
 	}
 	if p, err := db.Pending(ctx, s.Svc.DB); err != nil || len(p) > 0 {
-		fail("migrations pending")
-		return
+		return "migrations pending", false
 	}
 	if s.Ready != nil {
 		if err := s.Ready(ctx); err != nil {
-			fail(err.Error())
-			return
+			return err.Error(), false
 		}
 	}
-	w.Write([]byte("ready"))
+	return "", true
 }
 
 func (s *Server) middleware(next http.Handler) http.Handler {
@@ -263,24 +271,43 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 		sw := &statusWriter{ResponseWriter: w, status: 200}
 		defer func() {
 			if rec := recover(); rec != nil {
-				s.log.Error("panic", "err", rec, "stack", string(debug.Stack()))
+				s.log.ErrorContext(r.Context(), "panic", "err", rec, "stack", string(debug.Stack()))
 				writeErr(sw, errors.New("panic"))
 			}
-			if !strings.HasPrefix(r.URL.Path, "/assets/") && r.URL.Path != "/healthz" && r.URL.Path != "/readyz" {
-				s.log.Info("http", "method", r.Method, "path", r.URL.Path, "status", sw.status, "ms", time.Since(start).Milliseconds())
+			route := routeTemplate(r)
+			d := time.Since(start)
+			metrics.ObserveHTTP(route, r.Method, sw.status, d)
+			if strings.HasPrefix(r.URL.Path, "/assets/") {
+				return
 			}
+			rm := core.RequestMetaFrom(r.Context())
+			attrs := []any{
+				"method", r.Method,
+				"path", r.URL.Path,
+				"route", route,
+				"status", sw.status,
+				"duration_ms", d.Milliseconds(),
+			}
+			if rm.UserID != "" {
+				attrs = append(attrs, "user_id", rm.UserID)
+			}
+			if rm.AppSlug != "" {
+				attrs = append(attrs, "app_slug", rm.AppSlug)
+			}
+			s.log.InfoContext(r.Context(), "http.access", attrs...)
 		}()
 		h := w.Header()
-		reqID := r.Header.Get("X-Request-Id")
-		if reqID == "" {
-			reqID = events.NewID()
-		}
+		reqID := logx.RequestID(r.Header.Get("X-Request-Id"), events.NewID)
 		h.Set("X-Request-Id", reqID)
-		r = r.WithContext(core.WithRequestMeta(r.Context(), core.RequestMeta{
+		meta := core.RequestMeta{
 			CorrelationID: reqID,
 			IP:            s.clientIP(r),
 			UserAgent:     r.UserAgent(),
-		}))
+		}
+		if slug := strings.TrimSpace(r.PathValue("slug")); slug != "" {
+			meta.AppSlug = slug
+		}
+		r = r.WithContext(core.WithRequestMeta(r.Context(), meta))
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		h.Set("X-Frame-Options", "DENY")
@@ -445,6 +472,7 @@ func (s *Server) authenticate(r *http.Request, mode AuthMode) (*Principal, error
 func (s *Server) attachActor(ctx context.Context, p *Principal) context.Context {
 	rm := core.RequestMetaFrom(ctx)
 	rm.ActorKind = p.Kind
+	rm.UserID = p.UserID
 	if p.Token != nil {
 		rm.TokenID = p.Token.ID
 		rm.TokenName = p.Token.Name

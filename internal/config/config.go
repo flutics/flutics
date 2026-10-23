@@ -64,6 +64,9 @@ type Config struct {
 	DrainDelay      time.Duration
 	ShutdownTimeout time.Duration
 	LogLevel        string
+	LogFormat       string // text | json (Docker images default json via env)
+	Metrics         bool   // MEADOW_METRICS=on
+	MetricsToken    string // optional bearer for /metrics
 
 	// Anonymous telemetry (see README "Telemetry").
 	Telemetry         bool   // false when MEADOW_TELEMETRY=off or DO_NOT_TRACK=1
@@ -212,6 +215,17 @@ func telemetry() (bool, string) {
 	return true, ""
 }
 
+func logFormat() string {
+	if v := strings.TrimSpace(os.Getenv("MEADOW_LOG_FORMAT")); v != "" {
+		return strings.ToLower(v)
+	}
+	return "text"
+}
+
+func metricsOn() bool {
+	return strings.EqualFold(strings.TrimSpace(os.Getenv("MEADOW_METRICS")), "on")
+}
+
 func updateCheck() (bool, string) {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("MEADOW_UPDATE_CHECK"))) {
 	case "off", "false", "0", "no", "disabled":
@@ -311,6 +325,9 @@ func Load() Config {
 		DrainDelay:         durEnv("MEADOW_DRAIN_DELAY", 0),
 		ShutdownTimeout:    durEnv("MEADOW_SHUTDOWN_TIMEOUT", 25*time.Second),
 		LogLevel:           strings.ToLower(env("MEADOW_LOG_LEVEL", "info")),
+		LogFormat:          logFormat(),
+		Metrics:            metricsOn(),
+		MetricsToken:       strings.TrimSpace(os.Getenv("MEADOW_METRICS_TOKEN")),
 		Telemetry:          tel,
 		TelemetryOffBy:     telOff,
 		TelemetryURL:       env("MEADOW_TELEMETRY_URL", DefaultTelemetryURL),
