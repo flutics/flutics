@@ -113,29 +113,11 @@ func (s *Service) ListApps(ctx context.Context, wsID string) ([]*AppInfo, error)
 	return apps, nil
 }
 
-func (s *Service) appBySlug(ctx context.Context, slug string) (*AppInfo, error) {
-	rows, err := s.DB.Query(ctx, appSelect+` where a.slug = $1`, slug)
-	if err != nil {
-		return nil, err
-	}
-	apps, err := s.scanApps(ctx, rows)
-	if err != nil {
-		return nil, err
-	}
-	if len(apps) == 0 {
-		return nil, ErrNotFound
-	}
-	return apps[0], nil
-}
-
 // GetApp returns an app in a workspace by slug, with manifest and versions.
 func (s *Service) GetApp(ctx context.Context, wsID, slug string) (*AppDetail, error) {
-	a, err := s.appBySlug(ctx, slug)
+	a, err := s.appBySlugInWorkspace(ctx, wsID, slug)
 	if err != nil {
 		return nil, err
-	}
-	if a.WorkspaceID != wsID {
-		return nil, ErrNotFound
 	}
 	if err := s.fillSharing(ctx, a); err != nil {
 		return nil, err
@@ -205,16 +187,13 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	}
 
 	// Existing app?
-	var appID, appWS, schema, kind string
+	var appID, schema, kind string
 	var curVersion *string
-	err = s.DB.QueryRow(ctx, `select a.id, a.workspace_id, a.schema_name, a.kind, a.current_version_id from meadow.apps a where a.slug = $1`, m.Slug).
-		Scan(&appID, &appWS, &schema, &kind, &curVersion)
+	err = s.DB.QueryRow(ctx, `select a.id, a.schema_name, a.kind, a.current_version_id from meadow.apps a where a.workspace_id = $1 and a.slug = $2`, in.WorkspaceID, m.Slug).
+		Scan(&appID, &schema, &kind, &curVersion)
 	exists := err == nil
 	if err != nil && !noRows(err) {
 		return nil, err
-	}
-	if exists && appWS != in.WorkspaceID {
-		return nil, errf(409, "the slug %q is already used by an app in another workspace", m.Slug)
 	}
 	if exists && kind != m.Kind {
 		return nil, errf(409, "%q is a %s; kind cannot change", m.Slug, kind)
@@ -263,8 +242,15 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	}
 	imports := []resolved{}
 	for _, ref := range m.ParsedImports() {
-		ex, err := s.appBySlug(ctx, ref.App)
+		ex, err := s.appBySlugInWorkspace(ctx, in.WorkspaceID, ref.App)
 		if err == ErrNotFound {
+			other, oerr := s.slugUsedInOtherWorkspace(ctx, in.WorkspaceID, ref.App)
+			if oerr != nil {
+				return nil, oerr
+			}
+			if other {
+				return res, errf(422, "import %s.%s: cannot import from an app in another workspace", ref.App, ref.Export)
+			}
 			return res, errf(422, "import %s.%s: no app named %q", ref.App, ref.Export, ref.App)
 		} else if err != nil {
 			return nil, err
@@ -316,7 +302,7 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	res.Summary = plan.Summary()
 	if in.DryRun {
 		if exists {
-			app, err := s.appBySlug(ctx, m.Slug)
+			app, err := s.appBySlugInWorkspace(ctx, in.WorkspaceID, m.Slug)
 			if err != nil {
 				return nil, err
 			}
@@ -348,9 +334,17 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	var wsSlug string
+	if err := tx.QueryRow(ctx, `select slug from meadow.workspaces where id = $1`, in.WorkspaceID).Scan(&wsSlug); err != nil {
+		return nil, err
+	}
 	if !exists {
-		if _, err := tx.Exec(ctx, `insert into meadow.apps(id, workspace_id, kind, slug, name, schema_name, created_by) values ($1,$2,$3,$4,$5,$6,$7)`,
-			appID, in.WorkspaceID, m.Kind, m.Slug, m.Name, schema, nullable(in.ActorID)); err != nil {
+		contentPath, err := AllocContentPath(ctx, tx, wsSlug, m.Slug)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := tx.Exec(ctx, `insert into meadow.apps(id, workspace_id, kind, slug, name, schema_name, content_path, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
+			appID, in.WorkspaceID, m.Kind, m.Slug, m.Name, schema, contentPath, nullable(in.ActorID)); err != nil {
 			if isUnique(err) {
 				return nil, errf(409, "slug %q is taken", m.Slug)
 			}
@@ -393,8 +387,6 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	if _, err := tx.Exec(ctx, `delete from meadow.app_imports where importer_app_id = $1`, appID); err != nil {
 		return nil, err
 	}
-	var wsSlug string
-	tx.QueryRow(ctx, `select slug from meadow.workspaces where id = $1`, in.WorkspaceID).Scan(&wsSlug)
 	for _, im := range imports {
 		if _, err := tx.Exec(ctx, `insert into meadow.app_imports(importer_app_id, exporter_app_id, export_name, kind) values ($1,$2,$3,$4)`,
 			appID, im.exporter.ID, im.ref.Export, im.export.Kind); err != nil {
@@ -444,7 +436,7 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	res.Applied = true
 	res.Created = !exists
 	s.Audit(ctx, in.WorkspaceID, in.ActorID, "", "app.publish", m.Slug, map[string]any{"version": version, "trigger": in.Trigger, "destructive": plan.Destructive, "forced": in.Force})
-	app, err := s.appBySlug(ctx, m.Slug)
+	app, err := s.appBySlugInWorkspace(ctx, in.WorkspaceID, m.Slug)
 	if err != nil {
 		return nil, err
 	}

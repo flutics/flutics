@@ -49,7 +49,8 @@ export function ExternalShell({ me }: { me: Me }) {
 
   const ws = me.workspaces.find((w) => w.slug === wsSlug);
   if (!app) return <div className="mk" />;
-  const src = `${me.content_url}/apps/${app.slug}/?v=${encodeURIComponent(app.version)}`;
+  const contentBase = (app.content_url || `${me.content_url}/apps/${app.slug}/`).replace(/\/?$/, '/');
+  const src = `${contentBase}?v=${encodeURIComponent(app.version)}`;
   return (
     <div className="mk ext-shell" data-theme="light">
       <header style={{ padding: '12px 20px', borderBottom: '1px solid var(--bd)' }}>{ws?.name || wsSlug}</header>

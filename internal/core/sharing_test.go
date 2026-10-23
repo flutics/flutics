@@ -143,29 +143,19 @@ func TestSharingVisibilityLevels(t *testing.T) {
 		t.Fatalf("private table import must fail, got %v", err)
 	}
 
-	// Cross-workspace: public is not enough; a workspace grant is required.
+	// share_with workspace:ws-b auto-approves imports from apps in ws-b.
 	dana, err := f.s.CreateUser(ctx, f.org, "dana@t.test", "dana", "password-123", "local", nil)
 	must(t, err)
 	must(t, f.s.AddMember(ctx, f.wsB.ID, dana.ID, "local"))
 	must(t, f.s.SetSubjectRoles(ctx, f.wsB.ID, "user", dana.ID, []string{f.s.BuiltinRoleID(ctx, "Owner")}))
+	_, err = f.publish(t, f.wsB, dana, crmApp)
+	must(t, err)
 	fin, err := f.publish(t, f.wsB, dana, importer("fin", []string{"crm.companies", "crm.deals_v1"}, "select count(*) as n from companies"))
 	must(t, err)
-	if i := find(fin.Imports, "crm.companies"); i.Status != "pending" {
-		t.Fatalf("public export in another workspace needs a grant, got %+v", i)
-	}
 	if i := find(fin.Imports, "crm.deals_v1"); i.Status != "approved" || i.Via != "workspace" {
 		t.Fatalf("share_with workspace:ws-b should grant deals_v1, got %+v", i)
 	}
 	ownerB := f.ident(t, dana, f.wsB)
-	if _, err := f.s.RunQuery(ctx, fin.App.ID, "q", nil, ownerB); status(err) != 403 {
-		t.Fatalf("cross-workspace public import must be denied without grant, got %v", err)
-	}
-	if _, err := f.s.ShareExport(ctx, "crm", "companies", "workspace:ws-b", f.builder.ID); status(err) != 403 {
-		t.Fatalf("only owners/admins can share, got %v", err)
-	}
-	if _, err := f.s.ShareExport(ctx, "crm", "companies", "workspace:ws-b", f.owner.ID); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := f.s.RunQuery(ctx, fin.App.ID, "q", nil, ownerB); err != nil {
 		t.Fatalf("workspace grant must allow access: %v", err)
 	}

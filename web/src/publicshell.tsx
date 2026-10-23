@@ -13,6 +13,7 @@ type PublicToken = {
   expires_at: string;
   version?: string;
   api_url?: string;
+  content_url?: string;
   permissions?: string[];
 };
 
@@ -59,12 +60,13 @@ export function PublicShell() {
         });
         const base = String(cfg.content_url || '').replace(/\/$/, '');
         if (!base) throw new Error('content URL is not configured');
-        contentOrigin.current = new URL(base).origin;
         const t = await fetchToken();
         if (cancelled) return;
         if (t.permissions) setAllow(iframeAllow(t.permissions));
+        const contentBase = String(t.content_url || `${base}/apps/${appSlug}/`).replace(/\/?$/, '/');
+        contentOrigin.current = new URL(contentBase).origin;
         const ver = t.version ? `?v=${encodeURIComponent(t.version)}` : '';
-        setSrc(`${base}/apps/${appSlug}/${ver}`);
+        setSrc(`${contentBase}${ver}`);
       } catch (e: any) {
         if (!cancelled) setErr(e.message || 'Could not load app');
       }

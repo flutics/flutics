@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Workspace-scoped app slugs · Meadow plans</title>
+  <link rel="stylesheet" href="plans.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="inner">
+      <a class="brand" href="index.html"><span class="logo">M</span> Meadow plans</a>
+      <nav>
+        <a href="index.html">Overview</a>
+        <a href="roadmap.html">Roadmap</a>
+        <a href="production-readiness.html">Production readiness</a>
+        <a href="scalability.html">Scalability</a>
+        <a href="agent-access.html">Agent access</a>
+        <a href="messaging.html">Messaging</a>
+        <a href="dolibarr.html">Dolibarr</a>
+        <a href="transactions.html">Transactions</a>
+        <a href="workspace-app-slugs.html" aria-current="page">Workspace app slugs</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <div class="card">
+      <div class="meta"><span class="tag done">Done</span><span>Migration <code>0022</code></span><span>Updated 2026-10-23</span></div>
+      <h1>Workspace-scoped app slugs</h1>
+      <p class="lead">App <code>slug</code> values are unique per workspace, not per instance. The same repo (e.g. <code>crm</code>, <code>billing</code>) can be published into a test workspace and later into production workspaces. Postgres <code>schema_name</code> and role names stay globally unique via the stable app id.</p>
+    </div>
+
+    <div class="card">
+      <h2>Audit: where slug uniqueness mattered</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Area</th><th>Before</th><th>After</th></tr></thead>
+          <tbody>
+            <tr><td>DB</td><td><code>apps.slug unique</code></td><td><code>unique (workspace_id, slug)</code>; <code>schema_name</code> still unique</td></tr>
+            <tr><td>Publish / lookup</td><td>Global slug, 409 across workspaces</td><td>Scoped to <code>workspace_id</code></td></tr>
+            <tr><td>Imports</td><td>Resolved exporter by global slug</td><td>Exporter in importer's workspace only; explicit 422 if slug exists elsewhere</td></tr>
+            <tr><td>Shell URLs</td><td>Already <code>/w/{ws}/apps/{slug}</code></td><td>Unchanged</td></tr>
+            <tr><td>Content origin</td><td><code>/apps/{slug}/</code></td><td><code>content_path</code> stored at first publish; first app keeps <code>/apps/{slug}</code>, later apps get <code>/apps/{ws}/{slug}</code> (never retroactive)</td></tr>
+            <tr><td>Runtime API</td><td><code>/api/v1/rt/apps/{app_id}</code></td><td>Unchanged (id is canonical)</td></tr>
+            <tr><td>MCP / REST catalog</td><td><code>workspace</code> + slug</td><td>Unchanged; <code>content_url</code> on app metadata reflects qualified path</td></tr>
+            <tr><td>Grants / RBAC</td><td>Some slug-only lookups</td><td>Exporter by id; app targets scoped to exporter workspace</td></tr>
+            <tr><td>Outbox, webhooks, audit, events</td><td>Keyed by app id</td><td>Unchanged</td></tr>
+            <tr><td><code>meadow-server -repair</code></td><td>Per app id + <code>schema_name</code></td><td>Unchanged</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Schema and role names (backward compatible)</h2>
+      <ul>
+        <li>Existing apps keep their stored <code>schema_name</code> (e.g. <code>app_abc123def456</code>) and runtime role <code>{schema_name}_rt</code>. No user-table migration.</li>
+        <li>New apps still allocate <code>schema_name = app_</code> + first 12 hex chars of a new uuid (instance-wide unique).</li>
+        <li>Bundle storage keys remain <code>{app_id}/{version}/app.js</code>.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2>Content URL disambiguation</h2>
+      <p><code>meadow.apps.content_path</code> is set once when the app row is created and never updated. The first publisher of a slug gets <code>/apps/{slug}</code>; any later app with that slug gets <code>/apps/{workspace_slug}/{slug}</code>. Existing apps never move. The content origin serves the short path only for the app that owns it; qualified paths address the others.</p>
+    </div>
+  </main>
+</body>
+</html>
