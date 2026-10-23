@@ -6,6 +6,8 @@ import (
 	"math/rand/v2"
 	"sync"
 	"time"
+
+	"github.com/meadow-platform/meadow/internal/metrics"
 )
 
 // Job is a cluster-wide periodic task.
@@ -71,6 +73,7 @@ func (s *Scheduler) runOnce(ctx context.Context, j Job) {
 		}()
 		return j.Run(ctx)
 	}()
+	metrics.ObserveJob(j.Name, err)
 	msg := ""
 	if err != nil {
 		msg = err.Error()
