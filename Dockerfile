@@ -37,7 +37,8 @@ ENV MEADOW_ADDR=:8080 \
     MEADOW_DATA_DIR=/app/data \
     MEADOW_WEB_DIR=/app/web/dist \
     MEADOW_TOOLCHAIN_DIR=/app/web/dist-toolchain \
-    MEADOW_UPDATE_IMAGE=${UPDATE_IMAGE}
+    MEADOW_UPDATE_IMAGE=${UPDATE_IMAGE} \
+    MEADOW_LOG_FORMAT=json
 EXPOSE 8080 8081
 # Liveness only; load balancers should use /readyz.
 HEALTHCHECK --interval=10s --timeout=3s --retries=6 CMD wget -qO- http://127.0.0.1:8080/healthz || exit 1

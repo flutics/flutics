@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0
+
+- Structured JSON or text logs (`MEADOW_LOG_FORMAT`) with per-request `request_id` (`X-Request-Id`), access lines (method, path, route template, status, duration, user and app when known), and redaction of secrets in log helpers.
+- Prometheus metrics at `GET /metrics` when `MEADOW_METRICS=on`, optionally protected with `MEADOW_METRICS_TOKEN`; HTTP, app query/action, DB pool, job, readiness, and build-info series.
+- Grafana dashboard and Prometheus alert rules under `docs/hosting/observability/`.
+
 ## 1.2.0
 
 - Instance admins see when a newer release exists on the configured container image (registry tag check every six hours).
