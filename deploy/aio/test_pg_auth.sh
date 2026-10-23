@@ -13,26 +13,21 @@ rand_hex() {
 }
 
 pg_wait() {
-  _pid="$1"
   for _ in $(seq 1 60); do
-    if pg_isready -h 127.0.0.1 -p "$PGPORT" -q 2>/dev/null; then
+    if pg_isready -h "$PGDATA" -p "$PGPORT" -q 2>/dev/null; then
       return 0
     fi
-    kill -0 "$_pid" 2>/dev/null || return 1
     sleep 1
   done
   return 1
 }
 
 pg_start() {
-  postgres -D "$PGDATA" &
-  PG_PID=$!
-  pg_wait "$PG_PID"
+  pg_ctl -D "$PGDATA" -w -l "$PGDATA/server.log" start
 }
 
 pg_stop() {
-  kill -TERM "$PG_PID" 2>/dev/null || true
-  wait "$PG_PID" 2>/dev/null || true
+  pg_ctl -D "$PGDATA" -m fast -w stop 2>/dev/null || true
 }
 
 hba_no_trust() {
@@ -50,6 +45,7 @@ case "${1:-}" in
   fresh)
     PGDATA="$2"
     PW_FILE="$PGDATA/.meadow_pw"
+    export AIO_PG_ADMIN_SOCKET="$PGDATA"
     initdb -D "$PGDATA" --encoding=UTF8 --locale=C --auth-local=peer --auth-host=scram-sha-256
     {
       echo "listen_addresses = '127.0.0.1'"
@@ -61,7 +57,7 @@ case "${1:-}" in
     _meadow_pw="$(rand_hex 16)"
     printf '%s' "$_meadow_pw" > "$PW_FILE"
     chmod 600 "$PW_FILE"
-    psql -v ON_ERROR_STOP=1 postgres <<EOSQL
+    psql -h "$PGDATA" -p "$PGPORT" -v ON_ERROR_STOP=1 postgres <<EOSQL
 CREATE ROLE meadow WITH LOGIN PASSWORD '${_meadow_pw}' CREATEROLE;
 CREATE DATABASE meadow OWNER meadow;
 EOSQL
@@ -80,6 +76,7 @@ EOSQL
   legacy)
     PGDATA="$2"
     PW_FILE="$PGDATA/.meadow_pw"
+    export AIO_PG_ADMIN_SOCKET="$PGDATA"
     initdb -D "$PGDATA" --encoding=UTF8 --locale=C
     {
       echo "listen_addresses = '127.0.0.1'"
@@ -94,7 +91,7 @@ EOSQL
     _meadow_pw="$(rand_hex 16)"
     printf '%s' "$_meadow_pw" > "$PW_FILE"
     chmod 600 "$PW_FILE"
-    psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "$PGPORT" postgres <<EOSQL
+    psql -h "$PGDATA" -p "$PGPORT" -v ON_ERROR_STOP=1 postgres <<EOSQL
 CREATE ROLE meadow WITH LOGIN PASSWORD '${_meadow_pw}' CREATEROLE;
 CREATE DATABASE meadow OWNER meadow;
 EOSQL

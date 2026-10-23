@@ -1,11 +1,13 @@
 package aio_test
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 )
 
 func aioDir() string {
@@ -46,8 +48,10 @@ func runAuthTestScript(t *testing.T, mode string) {
 	root := aioDir()
 	script := filepath.Join(root, "test_pg_auth.sh")
 	pgdata := t.TempDir()
+	port := 55000 + int(time.Now().UnixNano()%4000)
 	cmd := exec.Command("sh", script, mode, pgdata)
 	cmd.Dir = root
+	cmd.Env = append(os.Environ(), fmt.Sprintf("MEADOW_AIO_PG_PORT=%d", port))
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%s: %v\n%s", mode, err, out)
