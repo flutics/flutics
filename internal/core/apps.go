@@ -41,6 +41,8 @@ type AppInfo struct {
 	Actions       int          `json:"actions"`
 	Exports       []ExportInfo `json:"exports"`
 	Imports       []ImportInfo `json:"imports"`
+	URL           string       `json:"url,omitempty"`
+	PublicLink    string       `json:"public_url,omitempty"`
 	ContentURL    string       `json:"content_url,omitempty"`
 	CanManage     bool         `json:"can_manage"`
 }
@@ -87,9 +89,7 @@ func (s *Service) scanApps(ctx context.Context, rows pgx.Rows) ([]*AppInfo, erro
 					Columns: e.Columns, ShareWith: e.ShareWith, Grants: []GrantInfo{}})
 			}
 		}
-		if a.Kind == "app" {
-			a.ContentURL = s.Cfg.ContentURL + "/apps/" + a.Slug + "/"
-		}
+		s.fillAppLinks(ctx, a)
 		out = append(out, a)
 	}
 	return out, rows.Err()
@@ -315,6 +315,16 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	res.Plan = plan
 	res.Summary = plan.Summary()
 	if in.DryRun {
+		if exists {
+			app, err := s.appBySlug(ctx, m.Slug)
+			if err != nil {
+				return nil, err
+			}
+			if err := s.fillSharing(ctx, app); err != nil {
+				return nil, err
+			}
+			res.App = app
+		}
 		return res, nil
 	}
 	if plan.Destructive && !in.Force {

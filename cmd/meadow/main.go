@@ -438,7 +438,11 @@ func doPublish(c *client.Client, cfg *client.Config, w, dir string, opts client.
 	}
 	fmt.Printf("✓ Published %s v%v to %s in %s\n", slug, res["version"], w, time.Since(start).Round(time.Millisecond))
 	if app != nil && app["kind"] == "app" {
-		fmt.Printf("  %s/w/%s/apps/%s\n", cfg.URL, w, slug)
+		link, _ := app["url"].(string)
+		if link == "" {
+			link = strings.TrimRight(cfg.URL, "/") + "/w/" + w + "/apps/" + slug
+		}
+		fmt.Printf("  %s\n", link)
 	}
 	return nil
 }

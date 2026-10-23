@@ -20,7 +20,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const instructions = `Meadow hosts internal apps: a meadow.yaml manifest (tables with RLS, typed parameterized queries, actions, exports/imports) plus a React + antd bundle in src/main.tsx that talks to the backend only through @meadow/sdk (useQuery, useAction, toast). Typical loop: scaffold_app → edit files → validate_manifest → publish_app (dry_run first when changing existing tables) → run_query to check data. Read get_manifest_schema before writing a manifest.`
+const instructions = `Meadow hosts internal apps: a meadow.yaml manifest (tables with RLS, typed parameterized queries, actions, exports/imports) plus a React + antd bundle in src/main.tsx that talks to the backend only through @meadow/sdk (useQuery, useAction, toast). Typical loop: scaffold_app → edit files → validate_manifest → publish_app (dry_run first when changing existing tables) → run_query to check data. Read get_manifest_schema before writing a manifest.
+
+When sharing an app link with a user, give them the app's url field (or public_url for anonymous public apps). Never share content_url — that is the internal iframe content origin, not a browser link.`
 
 type empty struct{}
 
@@ -145,8 +147,8 @@ func build(version string, remote bool, conn func(w string) (*client.Client, str
 			return jsonResult(Validate(src))
 		}))
 
-	mcp.AddTool(s, &mcp.Tool{Name: "publish_app", Description: pick(remote, "Build and publish an app: either dir or manifest plus files (src/main.tsx and its relative imports). Applies additive schema migrations; destructive changes need force. Use dry_run to preview the plan.",
-		"Build and publish an app from manifest plus files (src/main.tsx and its relative imports; bundled on the server). Applies additive schema migrations; destructive changes need force. Use dry_run to preview the plan."), InputSchema: inputSchema[publishIn](remote)},
+	mcp.AddTool(s, &mcp.Tool{Name: "publish_app", Description: pick(remote, "Build and publish an app: either dir or manifest plus files (src/main.tsx and its relative imports). Applies additive schema migrations; destructive changes need force. Use dry_run to preview the plan. The result app object includes url to share with users (not content_url).",
+		"Build and publish an app from manifest plus files (src/main.tsx and its relative imports; bundled on the server). Applies additive schema migrations; destructive changes need force. Use dry_run to preview the plan. The result app object includes url to share with users (not content_url)."), InputSchema: inputSchema[publishIn](remote)},
 		withHook(hook, "publish_app", func(ctx context.Context, _ *mcp.CallToolRequest, in publishIn) (*mcp.CallToolResult, any, error) {
 			c, w, err := conn(in.Workspace)
 			if err != nil {
@@ -196,7 +198,7 @@ func build(version string, remote bool, conn func(w string) (*client.Client, str
 			return jsonResult(out)
 		}))
 
-	mcp.AddTool(s, &mcp.Tool{Name: "list_apps", Description: "Apps and datasets in a workspace, with versions, imports and exports.", InputSchema: inputSchema[wsArg](remote)},
+	mcp.AddTool(s, &mcp.Tool{Name: "list_apps", Description: "Apps and datasets in a workspace, with versions, imports and exports. Each app includes url (shell link to share with users); use public_url when the app is anonymously public. Do not share content_url.", InputSchema: inputSchema[wsArg](remote)},
 		withHook(hook, "list_apps", func(ctx context.Context, _ *mcp.CallToolRequest, in wsArg) (*mcp.CallToolResult, any, error) {
 			c, w, err := conn(in.Workspace)
 			if err != nil {
@@ -212,7 +214,7 @@ func build(version string, remote bool, conn func(w string) (*client.Client, str
 			return jsonResult(out)
 		}))
 
-	mcp.AddTool(s, &mcp.Tool{Name: "get_app", Description: "An app's live manifest, tables, endpoints, data sharing grants and versions."},
+	mcp.AddTool(s, &mcp.Tool{Name: "get_app", Description: "An app's live manifest, tables, endpoints, data sharing grants and versions. Includes url (shell link); public_url when anonymously public. Never share content_url with end users."},
 		withHook(hook, "get_app", func(ctx context.Context, _ *mcp.CallToolRequest, in appIn) (*mcp.CallToolResult, any, error) {
 			c, w, err := conn(in.Workspace)
 			if err != nil {

@@ -378,9 +378,7 @@ func (s *Service) ListExternalApps(ctx context.Context, wsID, userID string) ([]
 			continue
 		}
 		a.Tables, a.Queries, a.Actions = len(m.Tables), len(m.Queries), len(m.Actions)
-		if a.Kind == "app" {
-			a.ContentURL = s.Cfg.ContentURL + "/apps/" + a.Slug + "/"
-		}
+		s.fillAppLinks(ctx, a)
 		out = append(out, a)
 	}
 	return out, rows.Err()
