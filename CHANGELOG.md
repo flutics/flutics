@@ -2,11 +2,10 @@
 
 ## Unreleased
 
-- Self-hosted backup and restore runbook: [`docs/hosting/backup-restore.md`](docs/hosting/backup-restore.md) (what to copy, cron example, restore steps, rollback, quarterly drill, `MEADOW_SECRET` loss). Optional [`scripts/backup.sh`](scripts/backup.sh) helper.
-- `meadow-server -repair` recreates per-app Postgres roles, RLS policies, grants, and import privileges from live manifests (for logical restores).
-
 ## 1.3.3
 
+- Self-hosted backup and restore runbook: [`docs/hosting/backup-restore.md`](docs/hosting/backup-restore.md) (what to copy, cron example, restore steps, rollback, quarterly drill, `MEADOW_SECRET` loss). Optional [`scripts/backup.sh`](scripts/backup.sh) helper.
+- `meadow-server -repair` recreates per-app Postgres roles, RLS policies, grants, and import privileges from live manifests (for logical restores).
 - **Security (all-in-one image):** embedded Postgres no longer uses default `trust` in `pg_hba.conf`. Fresh installs use `initdb --auth-local=peer --auth-host=scram-sha-256` with `password_encryption=scram-sha-256`. Role passwords are stored under `/data/postgres/` (`.meadow_pw`, `.backup_pw`, `.postgres_pw`, mode `0600`). **Update now** backups use a dedicated `meadow_backup` role (`BYPASSRLS`, `pg_read_all_data`) via `MEADOW_BACKUP_DATABASE_URL` instead of the Postgres superuser. Existing `/data` volumes are migrated idempotently on start.
 
 ## 1.3.2
