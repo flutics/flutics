@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/meadow-platform/meadow/internal/cluster"
@@ -21,19 +22,33 @@ import (
 
 const JobName = "update_check"
 
+const minForceInterval = 10 * time.Second
+
 // ErrNotConfigured means MEADOW_UPDATER_URL or MEADOW_UPDATER_TOKEN is unset.
 var ErrNotConfigured = errors.New("update apply is not configured")
 
+// ErrForceThrottled is returned when manual checks are requested too often.
+var ErrForceThrottled = errors.New("update check was run recently; try again in a few seconds")
+
+// ErrForceBusy is returned when a manual check is already running.
+var ErrForceBusy = errors.New("update check already in progress")
+
+// ErrNoUpdateImage means MEADOW_UPDATE_IMAGE is unset.
+var ErrNoUpdateImage = errors.New("MEADOW_UPDATE_IMAGE is not set")
+
 // Status is exposed to instance admins.
 type Status struct {
-	Enabled         bool       `json:"enabled"`
-	DisabledBy      string     `json:"disabled_by"`
-	Image           string     `json:"image"`
-	CurrentVersion  string     `json:"current_version"`
-	LatestVersion   string     `json:"latest_version"`
-	UpdateAvailable bool       `json:"update_available"`
-	CheckedAt       *time.Time `json:"checked_at,omitempty"`
-	ApplyAvailable  bool       `json:"apply_available"`
+	Enabled              bool       `json:"enabled"`
+	DisabledBy           string     `json:"disabled_by"`
+	Image                string     `json:"image"`
+	CurrentVersion       string     `json:"current_version"`
+	LatestVersion        string     `json:"latest_version"`
+	UpdateAvailable      bool       `json:"update_available"`
+	CheckedAt            *time.Time `json:"checked_at,omitempty"`
+	LastError            string     `json:"last_error,omitempty"`
+	ApplyAvailable       bool       `json:"apply_available"`
+	ManualCheckAvailable bool       `json:"manual_check_available"`
+	LookupNote           string     `json:"lookup_note,omitempty"`
 }
 
 // Updater checks the configured container registry for newer releases.
@@ -43,6 +58,10 @@ type Updater struct {
 	Log        *slog.Logger
 	PGDumpPath string // override for tests
 	listTags   tagLister
+
+	forceMu     sync.Mutex
+	forceBusy   bool
+	lastForceAt time.Time
 }
 
 // SetTagFetcher overrides registry tag listing (tests).
@@ -89,27 +108,31 @@ func (u *Updater) applyConfigured() bool {
 func (u *Updater) GetStatus(ctx context.Context) (*Status, error) {
 	on, by := u.enabled()
 	st := &Status{
-		Enabled:        on,
-		DisabledBy:     by,
-		Image:          u.Svc.Cfg.UpdateImage,
-		CurrentVersion: u.runningVersion(),
-		ApplyAvailable: u.applyConfigured(),
+		Enabled:              on,
+		DisabledBy:           by,
+		Image:                u.Svc.Cfg.UpdateImage,
+		CurrentVersion:       u.runningVersion(),
+		ApplyAvailable:       u.applyConfigured(),
+		ManualCheckAvailable: strings.TrimSpace(u.Svc.Cfg.UpdateImage) != "",
 	}
-	if !on {
-		return st, nil
+	if !on && by == "DO_NOT_TRACK" {
+		st.LookupNote = "Manual check only queries the container registry for release tags; no Meadow telemetry is sent."
 	}
-	var latest string
-	var at time.Time
-	err := u.Svc.DB.QueryRow(ctx, `select coalesce(latest_version, ''), checked_at from meadow.update_check where id = 1`).Scan(&latest, &at)
-	if err != nil {
-		return st, err
-	}
-	if latest != "" {
-		st.LatestVersion = latest
-		st.UpdateAvailable = compareSemver(st.LatestVersion, st.CurrentVersion) > 0
-	}
-	if !at.IsZero() {
-		st.CheckedAt = &at
+	if u.Svc.DB != nil {
+		var latest, lastErr string
+		var at time.Time
+		err := u.Svc.DB.QueryRow(ctx, `select coalesce(latest_version, ''), checked_at, coalesce(last_error, '') from meadow.update_check where id = 1`).Scan(&latest, &at, &lastErr)
+		if err != nil {
+			return st, err
+		}
+		if latest != "" {
+			st.LatestVersion = latest
+			st.UpdateAvailable = compareSemver(st.LatestVersion, st.CurrentVersion) > 0
+		}
+		if !at.IsZero() {
+			st.CheckedAt = &at
+		}
+		st.LastError = lastErr
 	}
 	return st, nil
 }
@@ -120,15 +143,46 @@ func (u *Updater) Check(ctx context.Context) error {
 	if !on {
 		return nil
 	}
+	return u.checkRegistry(ctx)
+}
+
+// ForceCheck runs a registry lookup immediately (admin manual check).
+func (u *Updater) ForceCheck(ctx context.Context) error {
+	if strings.TrimSpace(u.Svc.Cfg.UpdateImage) == "" {
+		return ErrNoUpdateImage
+	}
+	u.forceMu.Lock()
+	if u.forceBusy {
+		u.forceMu.Unlock()
+		return ErrForceBusy
+	}
+	if !u.lastForceAt.IsZero() && time.Since(u.lastForceAt) < minForceInterval {
+		u.forceMu.Unlock()
+		return ErrForceThrottled
+	}
+	u.forceBusy = true
+	u.forceMu.Unlock()
+	defer func() {
+		u.forceMu.Lock()
+		u.forceBusy = false
+		u.lastForceAt = time.Now()
+		u.forceMu.Unlock()
+	}()
+	return u.checkRegistry(ctx)
+}
+
+func (u *Updater) checkRegistry(ctx context.Context) error {
 	current := u.runningVersion()
 	image := u.Svc.Cfg.UpdateImage
 	tags, err := u.listTags(ctx, u.Client, image)
 	if err != nil {
 		u.Log.Debug("update check failed", "image", image, "err", err)
-		return nil
+		_, dbErr := u.Svc.DB.Exec(ctx, `update meadow.update_check set checked_at = now(), image = $1, current_version = $2, last_error = $3 where id = 1`,
+			image, current, err.Error())
+		return dbErr
 	}
 	latest := newestInMajor(tags, current)
-	_, err = u.Svc.DB.Exec(ctx, `update meadow.update_check set checked_at = now(), image = $1, current_version = $2, latest_version = nullif($3, '') where id = 1`,
+	_, err = u.Svc.DB.Exec(ctx, `update meadow.update_check set checked_at = now(), image = $1, current_version = $2, latest_version = nullif($3, ''), last_error = '' where id = 1`,
 		image, current, latest)
 	return err
 }

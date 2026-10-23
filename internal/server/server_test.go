@@ -172,7 +172,7 @@ func TestEveryWorkspaceRouteDeclaresPermission(t *testing.T) {
 			t.Errorf("%s %s has no permission", r.Method, r.Path)
 		}
 		if r.Auth == Public && !strings.HasPrefix(r.Path, "/api/v1/auth/") && !strings.HasPrefix(r.Path, "/api/v1/public/") &&
-			r.Path != "/api/v1/manifest/schema" && !strings.HasPrefix(r.Path, "/api/v1/rt/files/") {
+			r.Path != "/api/v1/manifest/schema" && !strings.HasPrefix(r.Path, "/api/v1/rt/files/") && !strings.HasPrefix(r.Path, "/api/v1/rt/deliveries/") {
 			t.Errorf("%s %s is public", r.Method, r.Path)
 		}
 		if strings.Contains(r.Path, "{ws}") && r.Perm == externalPerm && !strings.Contains(r.Perm, "|") {

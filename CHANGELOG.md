@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 1.4.3 — 2026-10-24
+
+- **App SDK file export:** `files.save` and `files.open` (and `saveFile` / `openFile`) upload bytes through the runtime API and hand a signed shell-origin URL to the parent for download or inline viewing — reliable PDF/CSV export from sandboxed app iframes.
+- **Admin updates:** **Check for updates** on Settings → Telemetry runs an immediate registry version check (`POST /api/v1/admin/update/check`), even when automatic checks are disabled; throttled to one forced check per 10 seconds.
+
 ## 1.4.2 — 2026-10-23
 
 - **Shell:** Removed the per-app toolbar above running apps (in-tab and focus mode). The iframe uses the full content area. App actions (pin, manifest, reload, open in focus mode) live in the top bar ⋮ menu when an app tab is active, the tab context menu, the command palette (⌘K), and a hover control in focus mode (Esc exits focus).
@@ -42,11 +47,3 @@
 - Single-host guide: [`docs/hosting/single-host.md`](docs/hosting/single-host.md) (all-in-one Compose, bind-mounted `data/`, Watchtower, migration from `docker run`).
 
 ## 1.2.0
-
-- Instance admins see when a newer release exists on the configured container image (registry tag check every six hours).
-- Optional Watchtower sidecar: **Update now** runs `pg_dump`, triggers the HTTP API, and records an audit entry.
-- Release images publish `X.Y.Z`, `X.Y`, `X`, and `latest` tags and bake `MEADOW_UPDATE_IMAGE` at build time; self-hosters can pin the major tag (for example `example/meadow:1`) for in-major updates.
-
-## 1.1.1
-
-Prior release.

@@ -11,6 +11,7 @@ import (
 
 	"github.com/meadow-platform/meadow/internal/config"
 	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/testdb"
 )
 
 func TestApplySnapshotAndWatchtower(t *testing.T) {
@@ -53,8 +54,25 @@ func TestGetStatusDisabledWithoutImage(t *testing.T) {
 	cfg.UpdateCheck = false
 	cfg.UpdateCheckOffBy = "MEADOW_UPDATE_IMAGE"
 	st, err := New(&core.Service{Cfg: cfg}, nil).GetStatus(context.Background())
-	if err != nil || st.Enabled || st.DisabledBy != "MEADOW_UPDATE_IMAGE" {
+	if err != nil || st.Enabled || st.DisabledBy != "MEADOW_UPDATE_IMAGE" || st.ManualCheckAvailable {
 		t.Fatalf("%+v %v", st, err)
+	}
+}
+
+func TestForceCheckStoresError(t *testing.T) {
+	pool, cfg, st := testdb.Open(t, "updater")
+	cfg.UpdateImage = "example/meadow"
+	svc := core.New(pool, st, cfg)
+	u := New(svc, nil)
+	u.SetTagFetcher(func(ctx context.Context, client *http.Client, image string) ([]string, error) {
+		return nil, fmt.Errorf("registry down")
+	})
+	if err := u.ForceCheck(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	view, err := u.GetStatus(context.Background())
+	if err != nil || view.LastError == "" {
+		t.Fatalf("%+v %v", view, err)
 	}
 }
 

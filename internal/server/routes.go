@@ -97,6 +97,8 @@ func (s *Server) buildRoutes() []Route {
 		{"DELETE", "/api/v1/rt/apps/{app}/uploads/{id}", AppRT, "", s.rtDeleteUpload},
 		{"POST", "/api/v1/rt/apps/{app}/files/{id}/url", AppRT, "", s.rtFileURL},
 		{"GET", "/api/v1/rt/files/{id}", Public, "", s.rtFileGet},
+		{"POST", "/api/v1/rt/apps/{app}/deliveries", AppRT, "", s.rtCreateDelivery},
+		{"GET", "/api/v1/rt/deliveries/{id}", Public, "", s.rtDeliveryGet},
 
 		// directory
 		{"GET", ws + "/users", User, rbac.UsersRead, s.listUsers},
@@ -142,6 +144,7 @@ func (s *Server) buildRoutes() []Route {
 		{"GET", "/api/v1/admin/telemetry", Session, InstanceAdmin, s.getTelemetry},
 		{"PUT", "/api/v1/admin/telemetry", Session, InstanceAdmin, s.putTelemetry},
 		{"GET", "/api/v1/admin/update", Session, InstanceAdmin, s.getUpdate},
+		{"POST", "/api/v1/admin/update/check", Session, InstanceAdmin, s.postUpdateCheck},
 		{"POST", "/api/v1/admin/update/apply", Session, InstanceAdmin, s.postUpdateApply},
 		{"GET", "/api/v1/admin/cluster", Session, InstanceAdmin, s.getCluster},
 		{"GET", "/api/v1/admin/uploads/usage", Session, InstanceAdmin, s.getUploadUsage},
