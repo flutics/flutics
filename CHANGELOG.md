@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.4.1
+
+- **Fix:** MCP OAuth access tokens are no longer bound to a single workspace chosen at consent. Tokens follow the signed-in user's RBAC in whichever workspace the client targets (for example the MCP `workspace` argument). Re-consent still revokes prior tokens for that client and updates granted scopes. Personal access tokens keep optional per-workspace binding.
+
 ## 1.3.3
 
 - Self-hosted backup and restore runbook: [`docs/hosting/backup-restore.md`](docs/hosting/backup-restore.md) (what to copy, cron example, restore steps, rollback, quarterly drill, `MEADOW_SECRET` loss). Optional [`scripts/backup.sh`](scripts/backup.sh) helper.
