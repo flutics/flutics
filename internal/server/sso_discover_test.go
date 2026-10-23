@@ -47,6 +47,67 @@ func TestAuthDiscoverByDomain(t *testing.T) {
 	}
 }
 
+func TestSSOEmailDomainsRoundTrip(t *testing.T) {
+	e := setup(t)
+	admin := e.login("admin")
+	cfg := map[string]any{
+		"issuer":            "https://login.example.com",
+		"client_id":         "cid",
+		"client_secret":     "secret",
+		"enabled":           true,
+		"sso_email_domains": []string{"one.sso.test", "two.sso.test"},
+	}
+	if st := admin.do("PUT", "/api/v1/workspaces/ws-a/sso", cfg, nil); st != 200 {
+		t.Fatalf("put sso: %d", st)
+	}
+	var got map[string]any
+	if st := admin.do("GET", "/api/v1/workspaces/ws-a/sso", nil, &got); st != 200 {
+		t.Fatalf("get sso: %d", st)
+	}
+	oidc, _ := got["oidc"].(map[string]any)
+	doms, _ := oidc["sso_email_domains"].([]any)
+	if len(doms) != 2 {
+		t.Fatalf("domains: %v", doms)
+	}
+	// Legacy single string body (one textarea value) still parses to multiple domains.
+	cfg["sso_email_domains"] = "one.sso.test\n@two.sso.test"
+	if st := admin.do("PUT", "/api/v1/workspaces/ws-a/sso", cfg, nil); st != 200 {
+		t.Fatalf("put sso string: %d", st)
+	}
+	if st := admin.do("GET", "/api/v1/workspaces/ws-a/sso", nil, &got); st != 200 {
+		t.Fatalf("get sso: %d", st)
+	}
+	oidc, _ = got["oidc"].(map[string]any)
+	doms, _ = oidc["sso_email_domains"].([]any)
+	if len(doms) != 2 {
+		t.Fatalf("after string put: %v", doms)
+	}
+}
+
+func TestAuthDiscoverMultipleDomains(t *testing.T) {
+	e := setup(t)
+	admin := e.login("admin")
+	cfg := map[string]any{
+		"issuer":            "https://login.example.com",
+		"client_id":         "cid",
+		"client_secret":     "secret",
+		"enabled":           true,
+		"sso_email_domains": "alpha.multi.test beta.multi.test",
+	}
+	if st := admin.do("PUT", "/api/v1/workspaces/ws-a/sso", cfg, nil); st != 200 {
+		t.Fatalf("put sso: %d", st)
+	}
+	for _, email := range []string{"u@alpha.multi.test", "v@beta.multi.test"} {
+		var out map[string]any
+		if st := e.anon().do("POST", "/api/v1/auth/discover", map[string]string{"email": email}, &out); st != 200 {
+			t.Fatalf("discover %s: %d", email, st)
+		}
+		if out["method"] != "sso" {
+			t.Fatalf("%s: %v", email, out)
+		}
+	}
+}
+
 func TestSSOEmailDomainUniqueAcrossWorkspaces(t *testing.T) {
 	e := setup(t)
 	adminA := e.login("admin")
@@ -62,7 +123,7 @@ func TestSSOEmailDomainUniqueAcrossWorkspaces(t *testing.T) {
 	// login as admin on ws-b - env may only have ws-a admin; configure via service
 	err := e.svc.PutIdP(ctx, wsB.ID, &core.IdPConfig{
 		Issuer: "https://idp2.test", ClientID: "c2", ClientSecret: "s2", Enabled: true,
-		SSOEmailDomains: []string{"shared.test"},
+		SSOEmailDomains: core.SSOEmailDomainList{"shared.test"},
 	})
 	if err == nil {
 		t.Fatal("expected domain conflict")

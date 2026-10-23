@@ -2,7 +2,7 @@
 
 ## SSO email domains
 
-Configure **SSO email domains** under **Settings → SSO & SCIM** so the sign-in page can route users to the right workspace IdP from their email address (`POST /api/v1/auth/discover`). Domains are unique across the whole Meadow instance.
+Configure **SSO email domains** under **Settings → SSO & SCIM** so the sign-in page can route users to the right workspace IdP from their email address (`POST /api/v1/auth/discover`). Enter one domain per line (commas and spaces also work). Domains are unique across the whole Meadow instance.
 
 ## SCIM vs Google Workspace
 
