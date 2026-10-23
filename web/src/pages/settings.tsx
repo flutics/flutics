@@ -1007,6 +1007,75 @@ function ConnectionsAdmin() {
   );
 }
 
+type UpdateView = {
+  enabled: boolean;
+  disabled_by: string;
+  image: string;
+  current_version: string;
+  latest_version: string;
+  update_available: boolean;
+  checked_at?: string;
+  apply_available: boolean;
+};
+
+function SoftwareUpdates() {
+  const toast = useToast();
+  const [view, setView] = useState<UpdateView | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    get('/admin/update').then(setView);
+  }, []);
+  if (!view) return null;
+  const apply = async () => {
+    setBusy(true);
+    try {
+      await post('/admin/update/apply', {});
+      toast('Update started — the container will restart shortly');
+    } catch (e: any) {
+      toast(e.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const envOff =
+    view.disabled_by === 'MEADOW_UPDATE_CHECK' ||
+    view.disabled_by === 'DO_NOT_TRACK' ||
+    view.disabled_by === 'MEADOW_UPDATE_IMAGE';
+  return (
+    <div className="panel" style={{ maxWidth: 620, marginBottom: 16 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <h3>Software updates</h3>
+        {view.update_available ? <span className="tg g">Update available: v{view.latest_version}</span> : null}
+      </div>
+      <p className="ds">Compares the running version with registry release tags in the same major version</p>
+      <dl className="kv" style={{ margin: '12px 0' }}>
+        <dt>Image</dt>
+        <dd className="mono">{view.image}</dd>
+        <dt>Running</dt>
+        <dd className="mono">v{view.current_version}</dd>
+        {view.latest_version && (
+          <>
+            <dt>Latest</dt>
+            <dd className="mono">v{view.latest_version}</dd>
+          </>
+        )}
+        {view.checked_at && (
+          <>
+            <dt>Last checked</dt>
+            <dd>{ago(view.checked_at)}</dd>
+          </>
+        )}
+      </dl>
+      {envOff && <p className="sub">Update checks disabled by the server environment ({view.disabled_by})</p>}
+      {view.apply_available && view.update_available && (
+        <button className="btn p" disabled={busy || envOff} onClick={apply}>
+          Update now
+        </button>
+      )}
+    </div>
+  );
+}
+
 type TelemetryView = {
   enabled: boolean;
   admin_enabled: boolean;
@@ -1216,7 +1285,12 @@ export function Settings() {
       {tab === 'connections' && can('workspaces:update') && <ConnectionsAdmin />}
       {tab === 'quotas' && can('workspaces:update') && <QuotasAdmin />}
       {tab === 'storage' && me.instance_admin && <Storage />}
-      {tab === 'telemetry' && me.instance_admin && <Telemetry />}
+      {tab === 'telemetry' && me.instance_admin && (
+        <>
+          <SoftwareUpdates />
+          <Telemetry />
+        </>
+      )}
       {tab === 'oauth' && me.instance_admin && <OAuthAdmin />}
     </div>
   );

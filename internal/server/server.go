@@ -27,6 +27,7 @@ import (
 	"github.com/meadow-platform/meadow/internal/events"
 	"github.com/meadow-platform/meadow/internal/rbac"
 	"github.com/meadow-platform/meadow/internal/telemetry"
+	"github.com/meadow-platform/meadow/internal/updater"
 )
 
 const (
@@ -85,6 +86,7 @@ type Ctx struct {
 type Server struct {
 	Svc    *core.Service
 	Tel    *telemetry.Telemetry // nil: created on demand (tests)
+	Upd    *updater.Updater     // nil: created on demand (tests)
 	Node   string               // instance id
 	routes []Route
 	log    *slog.Logger
