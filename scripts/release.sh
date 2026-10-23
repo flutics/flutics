@@ -46,7 +46,7 @@ echo "==> go test"
 ( cd "$ROOT" && go test ./... )
 
 echo "==> build aio image ${IMAGE}"
-IMAGE="$IMAGE" "$ROOT/scripts/build-aio.sh"
+IMAGE="$IMAGE" DOCKER="$DOCKER" "$ROOT/scripts/build-aio.sh"
 
 container=""
 data_dir=""
@@ -55,13 +55,17 @@ cleanup() {
     dck rm -f "$container" >/dev/null 2>&1 || true
   fi
   if [[ -n "$data_dir" && -d "$data_dir" ]]; then
-    rm -rf "$data_dir"
+    if ! rm -rf "$data_dir" 2>/dev/null; then
+      dck run --rm -v "${data_dir}:/data" alpine sh -c 'rm -rf /data/* /data/.[!.]* /data/..?*' >/dev/null 2>&1 || true
+      rmdir "$data_dir" 2>/dev/null || true
+    fi
   fi
 }
 trap cleanup EXIT
 
 container="meadow-release-smoke-$$"
 data_dir="$(mktemp -d)"
+chmod 755 "$data_dir"
 image_ref="${IMAGE}:${VERSION}"
 
 echo "==> smoke test ${image_ref}"
