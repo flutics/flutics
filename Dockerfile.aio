@@ -31,8 +31,8 @@ WORKDIR /app
 COPY --from=go /out/meadow-server /out/meadow /usr/local/bin/
 COPY --from=web /src/web/dist ./web/dist
 COPY --from=web /src/web/dist-toolchain ./web/dist-toolchain
-COPY deploy/aio/entrypoint.sh /deploy/aio/entrypoint.sh
-RUN chmod 755 /deploy/aio/entrypoint.sh \
+COPY deploy/aio/entrypoint.sh deploy/aio/pg_auth.sh /deploy/aio/
+RUN chmod 755 /deploy/aio/entrypoint.sh /deploy/aio/pg_auth.sh \
  && mkdir -p /data/postgres /data/meadow /data/secret \
  && chown meadow /data/meadow
 ENV MEADOW_ADDR=:8080 \
