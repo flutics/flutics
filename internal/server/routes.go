@@ -545,9 +545,6 @@ func (s *Server) listApps(c *Ctx) error {
 }
 
 func (s *Server) decorate(c *Ctx, a *core.AppInfo) {
-	if a.Kind == "app" {
-		a.ContentURL = s.Svc.Cfg.ContentURL + "/apps/" + a.Slug + "/"
-	}
 	mine := a.CreatedBy != nil && *a.CreatedBy == c.P.UserID
 	a.CanManage = c.Perms.Has(rbac.WorkspacesUpdate) || (mine && c.Perms.Has(rbac.AppsUpdate))
 }

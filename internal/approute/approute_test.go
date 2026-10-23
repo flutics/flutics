@@ -30,3 +30,13 @@ func TestParseBuildAppRoute(t *testing.T) {
 		t.Fatal("expected no match for home")
 	}
 }
+
+func TestShellURLPublicOrigin(t *testing.T) {
+	const want = "https://meadow.example.com/w/acme-sales/apps/my-app"
+	if got := ShellURL("https://meadow.example.com/", "acme-sales", "my-app"); got != want {
+		t.Fatalf("ShellURL: %q want %q", got, want)
+	}
+	if got := PublicShellURL("https://meadow.example.com/", "acme-sales", "my-app"); got != "https://meadow.example.com/p/acme-sales/my-app" {
+		t.Fatalf("PublicShellURL: %q", got)
+	}
+}
