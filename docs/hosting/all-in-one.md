@@ -73,6 +73,11 @@ Restore and upgrades: [operations.md](operations.md#backups).
    env vars.
 3. Migrations run automatically on start.
 
+## Compose on the same host
+
+For a bind-mounted data directory, localhost-only ports, and optional Watchtower,
+use [single-host.md](single-host.md) instead of a panel-only `docker run`.
+
 ## When to use Compose instead
 
 Move to [`files/compose.yml`](files/compose.yml) or
