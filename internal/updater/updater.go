@@ -36,6 +36,9 @@ var ErrForceBusy = errors.New("update check already in progress")
 // ErrNoUpdateImage means MEADOW_UPDATE_IMAGE is unset.
 var ErrNoUpdateImage = errors.New("MEADOW_UPDATE_IMAGE is not set")
 
+// ErrApplyInProgress is returned when an update apply is already running.
+var ErrApplyInProgress = errors.New("update already in progress")
+
 // Status is exposed to instance admins.
 type Status struct {
 	Enabled              bool       `json:"enabled"`
@@ -62,6 +65,9 @@ type Updater struct {
 	forceMu     sync.Mutex
 	forceBusy   bool
 	lastForceAt time.Time
+
+	applyMu   sync.Mutex
+	applyBusy bool
 }
 
 // SetTagFetcher overrides registry tag listing (tests).
@@ -201,35 +207,76 @@ func (u *Updater) Job() cluster.Job {
 	}
 }
 
-// Apply snapshots Postgres, triggers Watchtower, and writes an audit row.
-func (u *Updater) Apply(ctx context.Context, actorID string) (string, error) {
+// BeginApply snapshots Postgres, writes an audit row, and marks apply in flight.
+func (u *Updater) BeginApply(ctx context.Context, actorID string) (string, error) {
 	if !u.applyConfigured() {
 		return "", ErrNotConfigured
 	}
+	u.applyMu.Lock()
+	if u.applyBusy {
+		u.applyMu.Unlock()
+		return "", ErrApplyInProgress
+	}
+	u.applyBusy = true
+	u.applyMu.Unlock()
+
 	path, err := u.snapshotDB(ctx)
 	if err != nil {
+		u.clearApplyBusy()
 		return "", err
-	}
-	url := strings.TrimRight(u.Svc.Cfg.UpdaterURL, "/") + "/v1/update"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, nil)
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Authorization", "Bearer "+u.Svc.Cfg.UpdaterToken)
-	resp, err := u.Client.Do(req)
-	if err != nil {
-		return path, err
-	}
-	io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-	resp.Body.Close()
-	if resp.StatusCode/100 != 2 && resp.StatusCode != 204 {
-		return path, fmt.Errorf("updater HTTP %d", resp.StatusCode)
 	}
 	if u.Svc.DB != nil {
 		u.Svc.Audit(ctx, "", actorID, "", "instance.update.apply", u.runningVersion(), map[string]any{
 			"snapshot": path,
 			"image":    u.Svc.Cfg.UpdateImage,
 		})
+	}
+	return path, nil
+}
+
+func (u *Updater) clearApplyBusy() {
+	u.applyMu.Lock()
+	u.applyBusy = false
+	u.applyMu.Unlock()
+}
+
+// FinishApply calls Watchtower and clears the in-flight apply lock.
+func (u *Updater) FinishApply(ctx context.Context) error {
+	defer u.clearApplyBusy()
+	err := u.callWatchtower(ctx)
+	if err != nil && u.Svc.DB != nil {
+		_, _ = u.Svc.DB.Exec(ctx, `update meadow.update_check set last_error = $1 where id = 1`, err.Error())
+	}
+	return err
+}
+
+func (u *Updater) callWatchtower(ctx context.Context) error {
+	url := strings.TrimRight(u.Svc.Cfg.UpdaterURL, "/") + "/v1/update"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+u.Svc.Cfg.UpdaterToken)
+	resp, err := u.Client.Do(req)
+	if err != nil {
+		return err
+	}
+	io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	resp.Body.Close()
+	if resp.StatusCode/100 != 2 && resp.StatusCode != 204 {
+		return fmt.Errorf("updater HTTP %d", resp.StatusCode)
+	}
+	return nil
+}
+
+// Apply snapshots Postgres, triggers Watchtower, and writes an audit row (synchronous).
+func (u *Updater) Apply(ctx context.Context, actorID string) (string, error) {
+	path, err := u.BeginApply(ctx, actorID)
+	if err != nil {
+		return "", err
+	}
+	if err := u.FinishApply(ctx); err != nil {
+		return path, err
 	}
 	return path, nil
 }

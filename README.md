@@ -770,8 +770,9 @@ Release images publish `X.Y.Z`, `X.Y`, `X`, and `latest`. Pin the **major** tag
 to the next major line.
 
 Optional **Update now** (`MEADOW_UPDATER_URL`, `MEADOW_UPDATER_TOKEN`) runs
-`pg_dump` into `MEADOW_DATA_DIR/backups/`, calls the Watchtower HTTP API, and
-writes an audit entry. The dump uses `MEADOW_BACKUP_DATABASE_URL` when set,
+`pg_dump` into `MEADOW_DATA_DIR/backups/`, writes an audit entry, then calls
+the Watchtower HTTP API in the background (the admin API returns `202` once the
+backup finishes). The dump uses `MEADOW_BACKUP_DATABASE_URL` when set,
 otherwise `MEADOW_ADMIN_DATABASE_URL`, otherwise `DATABASE_URL` — the role must
 bypass `FORCE ROW LEVEL SECURITY` (the runtime app role cannot). The all-in-one image sets `MEADOW_BACKUP_DATABASE_URL` to a dedicated
 `meadow_backup` role (password in `/data/postgres/.backup_pw`). See
