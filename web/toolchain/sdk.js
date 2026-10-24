@@ -189,12 +189,12 @@ async function uploadDelivery(blobOrBytes, { filename, contentType }, dispositio
   const t = await token();
   const body = await toBytes(blobOrBytes);
   const ct = contentType || 'application/octet-stream';
-  const res = await fetch(`${cfg.api}/deliveries?disp=${encodeURIComponent(disposition)}`, {
+  const fn = encodeURIComponent(String(filename || 'download'));
+  const res = await fetch(`${cfg.api}/deliveries?disp=${encodeURIComponent(disposition)}&filename=${fn}`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${t}`,
       'Content-Type': ct,
-      'X-Meadow-Filename': String(filename || 'download'),
     },
     body,
     credentials: 'omit',
