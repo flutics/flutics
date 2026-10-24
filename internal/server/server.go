@@ -355,7 +355,7 @@ func (s *Server) cors(w http.ResponseWriter, r *http.Request) bool {
 		if o == origin {
 			h.Set("Access-Control-Allow-Origin", origin)
 			h.Set("Access-Control-Allow-Credentials", "true")
-			h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-CSRF-Token")
+			h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-CSRF-Token, X-Meadow-Filename")
 			h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 			h.Add("Vary", "Origin")
 			allowed = true
@@ -370,7 +370,7 @@ func (s *Server) cors(w http.ResponseWriter, r *http.Request) bool {
 		allowed = true
 	} else if !allowed && strings.HasPrefix(r.URL.Path, "/api/v1/rt/") && origin == s.Svc.Cfg.ContentURL {
 		h.Set("Access-Control-Allow-Origin", origin)
-		h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+		h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Meadow-Filename")
 		h.Set("Access-Control-Allow-Methods", "POST, OPTIONS")
 		h.Set("Access-Control-Max-Age", "600")
 		h.Add("Vary", "Origin")
