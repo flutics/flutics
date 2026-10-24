@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 1.4.5 — 2026-10-24
+
+- **Fix:** SDK `files.save` / `files.open` no longer send a custom upload header that failed CORS preflight from the content origin; the filename is passed as a `filename` query parameter (the runtime API still accepts the legacy header).
+- **Fix:** Settings → Telemetry **Update now** returns immediately after the pre-update backup, triggers Watchtower in the background, and shows in-panel progress while polling for the restart.
+
 ## 1.4.4 — 2026-10-24
 
 - **Fix:** SDK file delivery (`files.save` / `files.open`) accepts CSV and JSON when the declared `Content-Type` and filename extension match, even though byte sniffing reports generic `text/plain`. Binary types (PDF, PNG) still require a matching sniff. CSV is stored and served as `text/csv; charset=utf-8`.

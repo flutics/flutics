@@ -9,7 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/meadow-platform/meadow/internal/updater"
 	"github.com/meadow-platform/meadow/internal/version"
@@ -84,7 +86,12 @@ func TestUpdateCheckHTTP(t *testing.T) {
 func TestUpdateApplyHTTP(t *testing.T) {
 	e := setup(t)
 	owner := e.login("owner")
+	var called sync.WaitGroup
+	called.Add(1)
 	wt := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/update" {
+			called.Done()
+		}
 		w.WriteHeader(204)
 	}))
 	defer wt.Close()
@@ -107,12 +114,61 @@ func TestUpdateApplyHTTP(t *testing.T) {
 	api.Upd = u
 	e.srv.Config.Handler = api.Handler()
 	var out map[string]any
-	if code := owner.do("POST", "/api/v1/admin/update/apply", nil, &out); code != 200 {
+	if code := owner.do("POST", "/api/v1/admin/update/apply", nil, &out); code != 202 {
 		t.Fatalf("apply %d", code)
 	}
-	if out["snapshot"] == nil {
+	if out["snapshot"] == nil || out["status"] != "started" {
 		t.Fatalf("%v", out)
 	}
+	done := make(chan struct{})
+	go func() {
+		called.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("watchtower not called")
+	}
+}
+
+func TestUpdateApplyInProgress(t *testing.T) {
+	e := setup(t)
+	owner := e.login("owner")
+	block := make(chan struct{})
+	wt := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/update" {
+			<-block
+		}
+		w.WriteHeader(204)
+	}))
+	defer wt.Close()
+	script := filepath.Join(t.TempDir(), "pg_dump")
+	os.WriteFile(script, []byte("#!/bin/sh\nexit 0\n"), 0o755)
+	e.svc.Cfg.UpdateImage = "example/meadow"
+	e.svc.Cfg.UpdateCheck = true
+	e.svc.Cfg.UpdateCheckOffBy = ""
+	e.svc.Cfg.UpdaterURL = wt.URL
+	e.svc.Cfg.UpdaterToken = "secret"
+	e.svc.Cfg.DataDir = t.TempDir()
+	version.Version = "v1.0.0"
+	u := updater.New(e.svc, nil)
+	u.PGDumpPath = script
+	u.SetTagFetcher(func(ctx context.Context, client *http.Client, image string) ([]string, error) {
+		return []string{"1.2.0"}, nil
+	})
+	u.Check(context.Background())
+	api := New(e.svc)
+	api.Upd = u
+	e.srv.Config.Handler = api.Handler()
+	go func() {
+		owner.do("POST", "/api/v1/admin/update/apply", nil, nil)
+	}()
+	time.Sleep(50 * time.Millisecond)
+	if code := owner.do("POST", "/api/v1/admin/update/apply", nil, nil); code != 409 {
+		t.Fatalf("second apply %d", code)
+	}
+	close(block)
 }
 
 func TestUpdateApplyPgDumpError(t *testing.T) {

@@ -1022,24 +1022,66 @@ type UpdateView = {
 function SoftwareUpdates() {
   const toast = useToast();
   const [view, setView] = useState<UpdateView | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [applyBusy, setApplyBusy] = useState(false);
+  const [applyStatus, setApplyStatus] = useState<string | null>(null);
+  const [applyErr, setApplyErr] = useState<string | null>(null);
   const [checkBusy, setCheckBusy] = useState(false);
   const reload = () => get('/admin/update').then(setView);
   useEffect(() => {
     reload();
   }, []);
-  if (!view) return null;
-  const apply = async () => {
-    setBusy(true);
-    try {
-      await post('/admin/update/apply', {});
-      toast('Update started — the container will restart shortly');
-    } catch (e: any) {
-      toast(e.message, 'error');
-    } finally {
-      setBusy(false);
-    }
+  const pollAfterApply = (target: string, fromVersion: string) => {
+    setApplyStatus(`Updating to v${target} — Meadow will restart. This page reloads when it's back.`);
+    const deadline = Date.now() + 5 * 60 * 1000;
+    const tick = async () => {
+      if (Date.now() > deadline) {
+        setApplyErr('Update is taking longer than expected. Check the server logs.');
+        setApplyStatus(null);
+        setApplyBusy(false);
+        return;
+      }
+      try {
+        const st = await get<UpdateView>('/admin/update');
+        setView(st);
+        if (st.current_version === target || st.current_version !== fromVersion) {
+          toast(`Updated to v${st.current_version}`);
+          location.reload();
+          return;
+        }
+      } catch {
+        try {
+          await fetch('/healthz', { credentials: 'same-origin' });
+        } catch {
+          /* restart in progress */
+        }
+      }
+      window.setTimeout(tick, 3000);
+    };
+    window.setTimeout(tick, 3000);
   };
+  const apply = () => {
+    if (!view?.latest_version) return;
+    const target = view.latest_version;
+    Modal.confirm({
+      title: 'Apply software update?',
+      content: `Back up the database and restart Meadow on v${target}?`,
+      okText: 'Update now',
+      onOk: async () => {
+        setApplyBusy(true);
+        setApplyErr(null);
+        const fromVersion = view.current_version;
+        try {
+          await post('/admin/update/apply', {});
+          pollAfterApply(target, fromVersion);
+        } catch (e: any) {
+          toast(e.message, 'error');
+          setApplyErr(e.message);
+          setApplyBusy(false);
+        }
+      },
+    });
+  };
+  if (!view) return null;
   const checkNow = async () => {
     setCheckBusy(true);
     try {
@@ -1098,13 +1140,15 @@ function SoftwareUpdates() {
         <p className="sub">Automatic update checks disabled by the server environment ({view.disabled_by})</p>
       )}
       {view.lookup_note && <p className="sub">{view.lookup_note}</p>}
+      {applyStatus && <p className="sub">{applyStatus}</p>}
+      {applyErr && <p className="bad">{applyErr}</p>}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <button className="btn" disabled={checkBusy || noImage} onClick={checkNow}>
           {checkBusy ? 'Checking…' : 'Check for updates'}
         </button>
         {view.apply_available && view.update_available && (
-          <button className="btn p" disabled={busy} onClick={apply}>
-            Update now
+          <button className="btn p" disabled={applyBusy || !!applyStatus} onClick={apply}>
+            {applyBusy && !applyStatus ? 'Backing up…' : 'Update now'}
           </button>
         )}
       </div>

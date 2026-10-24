@@ -150,6 +150,64 @@ func TestDeliverySizeAndType(t *testing.T) {
 	}
 }
 
+func TestDeliveryFilenameQueryParam(t *testing.T) {
+	e := setup(t)
+	owner := e.login("owner")
+	var tok struct {
+		Token string `json:"token"`
+		AppID string `json:"app_id"`
+	}
+	if st := owner.do("POST", "/api/v1/workspaces/ws-a/apps/fixture-crm/token", nil, &tok); st != 200 {
+		t.Fatalf("token: %d", st)
+	}
+	pdf := []byte("%PDF-1.4\n")
+	u := e.srv.URL + "/api/v1/rt/apps/" + tok.AppID + "/deliveries?disp=attachment&filename=" + url.QueryEscape("report.pdf")
+	req, _ := http.NewRequest("POST", u, bytes.NewReader(pdf))
+	req.Header.Set("Authorization", "Bearer "+tok.Token)
+	req.Header.Set("Content-Type", "application/pdf")
+	res, err := http.DefaultClient.Do(req)
+	must(t, err)
+	defer res.Body.Close()
+	if res.StatusCode != 200 {
+		t.Fatalf("upload: %d", res.StatusCode)
+	}
+	var out map[string]any
+	json.NewDecoder(res.Body).Decode(&out)
+	fileURL, _ := out["url"].(string)
+	getRes, err := http.Get(fileURL)
+	must(t, err)
+	defer getRes.Body.Close()
+	if getRes.Header.Get("Content-Disposition") != `attachment; filename="report.pdf"` {
+		t.Fatalf("disp %q", getRes.Header.Get("Content-Disposition"))
+	}
+}
+
+func TestDeliveryCORSPreflight(t *testing.T) {
+	e := setup(t)
+	owner := e.login("owner")
+	var tok struct {
+		AppID string `json:"app_id"`
+	}
+	if st := owner.do("POST", "/api/v1/workspaces/ws-a/apps/fixture-crm/token", nil, &tok); st != 200 {
+		t.Fatalf("token: %d", st)
+	}
+	u := e.srv.URL + "/api/v1/rt/apps/" + tok.AppID + "/deliveries?disp=attachment"
+	req, _ := http.NewRequest("OPTIONS", u, nil)
+	req.Header.Set("Origin", e.svc.Cfg.ContentURL)
+	req.Header.Set("Access-Control-Request-Method", "POST")
+	req.Header.Set("Access-Control-Request-Headers", "authorization,content-type,x-meadow-filename")
+	res, err := http.DefaultClient.Do(req)
+	must(t, err)
+	defer res.Body.Close()
+	if res.StatusCode != 204 {
+		t.Fatalf("status %d", res.StatusCode)
+	}
+	allow := res.Header.Get("Access-Control-Allow-Headers")
+	if !strings.Contains(strings.ToLower(allow), "x-meadow-filename") {
+		t.Fatalf("allow-headers %q", allow)
+	}
+}
+
 func TestDeliveryExpiredURL(t *testing.T) {
 	e := setup(t)
 	owner := e.login("owner")
