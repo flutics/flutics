@@ -1,18 +1,13 @@
 package core
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"io"
-	"net/http"
 	"net/url"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/meadow-platform/meadow/internal/auth"
 	"github.com/meadow-platform/meadow/internal/events"
 	"github.com/meadow-platform/meadow/internal/manifest"
 )
@@ -22,7 +17,7 @@ func (s *Service) deliverEventWebhook(ctx context.Context, ev events.Event, _ in
 		return nil
 	}
 	w := ev.Delivery.Webhook
-	status, err := s.sendWebhookHTTP(ctx, w.Method, w.URL, w.Headers, w.Body, w.Sign, w.AppSlug, w.ActionID, w.CorrelationID)
+	status, err := s.sendWebhookHTTP(ctx, ev.WorkspaceID, w.Method, w.URL, w.Headers, w.Body, w.Sign, w.AppSlug, w.ActionID, w.CorrelationID)
 	if err != nil {
 		return err
 	}
@@ -32,23 +27,10 @@ func (s *Service) deliverEventWebhook(ctx context.Context, ev events.Event, _ in
 	return nil
 }
 
-func (s *Service) sendWebhookHTTP(ctx context.Context, method, target string, headers map[string]string, payload []byte, signName, appSlug, actionID, correlationID string) (int, error) {
+func (s *Service) sendWebhookHTTP(ctx context.Context, wsID, method, target string, headers map[string]string, payload []byte, signName, appSlug, actionID, correlationID string) (int, error) {
 	u, err := url.Parse(target)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") {
+	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil {
 		return 0, errf(400, "invalid webhook URL")
-	}
-	allowed := false
-	for _, h := range s.Cfg.WebhookAllow {
-		if strings.EqualFold(h, u.Hostname()) {
-			allowed = true
-		}
-	}
-	if !allowed {
-		return 0, errf(403, "webhook host %s is not in the egress allowlist", u.Hostname())
-	}
-	var body io.Reader
-	if len(payload) > 0 {
-		body = bytes.NewReader(payload)
 	}
 	signing := s.Cfg.WebhookSigning
 	if signName != "" {
@@ -57,37 +39,11 @@ func (s *Service) sendWebhookHTTP(ctx context.Context, method, target string, he
 			return 0, errf(500, "webhook signing secret %q is not configured", signName)
 		}
 	}
-	method = strings.ToUpper(orDefault(method, "POST"))
-	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
+	got, err := s.doWebhook(ctx, wsID, method, u, headers, payload, signing, appSlug, actionID, correlationID, defaultWebhookTimeout, false)
 	if err != nil {
 		return 0, err
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "Meadow-Webhooks/1")
-	deliveryID := events.NewID()
-	req.Header.Set("Meadow-Delivery", deliveryID)
-	if appSlug != "" {
-		req.Header.Set("Meadow-App", appSlug)
-	}
-	if actionID != "" {
-		req.Header.Set("Meadow-Action", actionID)
-	}
-	if correlationID != "" {
-		req.Header.Set("Meadow-Correlation", correlationID)
-	}
-	for k, v := range headers {
-		req.Header.Set(k, v)
-	}
-	if signing != "" {
-		req.Header.Set(auth.SignatureHeader, auth.SignWebhook(signing, time.Now().Unix(), payload))
-	}
-	client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	resp, err := client.Do(req)
-	if err != nil {
-		return 0, err
-	}
-	defer resp.Body.Close()
-	return resp.StatusCode, nil
+	return got.Status, nil
 }
 
 func (s *Service) enqueueAfterCommitWebhooks(ctx context.Context, tx pgx.Tx, rt *appRuntime, a *manifest.Action, binds, stepVars map[string]string, id *Identity, correlationID string) error {
@@ -159,7 +115,7 @@ func renderWebhookRequest(req *manifest.WebhookRequest, vals map[string]string) 
 		})
 		return out, rerr
 	}
-	target, err := render(req.URL)
+	target, err := renderWebhookURL(req.URL, vals)
 	if err != nil {
 		return "", nil, nil, "", err
 	}

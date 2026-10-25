@@ -1330,6 +1330,129 @@ function WorkspaceBrandingAdmin() {
   );
 }
 
+type AllowItem = { pattern: string; source: string };
+type AllowKind = { env: AllowItem[]; instance: AllowItem[]; org: AllowItem[]; workspace: AllowItem[] };
+type AllowPage = { org_slug: string; org_name: string; webhook: AllowKind; egress: AllowKind };
+
+function AllowRows({
+  items,
+  onChange,
+  placeholder,
+}: {
+  items: string[];
+  onChange: (next: string[]) => void;
+  placeholder: string;
+}) {
+  const [draft, setDraft] = useState('');
+  const add = () => {
+    const p = draft.trim();
+    if (!p || items.includes(p)) return;
+    onChange([...items, p]);
+    setDraft('');
+  };
+  return (
+    <>
+      {items.map((p) => (
+        <div key={p} className="srow">
+          <span className="mono" style={{ flex: 1 }}>{p}</span>
+          <button className="btn" onClick={() => onChange(items.filter((x) => x !== p))}>Remove</button>
+        </div>
+      ))}
+      <div className="srow" style={{ gap: 8 }}>
+        <input className="inp" style={{ flex: 1 }} value={draft} placeholder={placeholder} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} />
+        <button className="btn" onClick={add}>Add</button>
+      </div>
+    </>
+  );
+}
+
+function ReadOnlyPatterns({ label, items }: { label: string; items: AllowItem[] }) {
+  return (
+    <div className="srow">
+      <div className="l"><b>{label}</b><span>Read-only</span></div>
+      <div>
+        {items.length === 0 && <span style={{ color: 'var(--tx3)' }}>None</span>}
+        {items.map((i) => (
+          <span key={i.pattern} className="tg" style={{ marginRight: 6 }}>{i.pattern}</span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function AllowlistEditor({
+  title,
+  kind,
+  view,
+  orgSlug,
+  instanceAdmin,
+  onSaved,
+}: {
+  title: string;
+  kind: 'webhook' | 'egress';
+  view: AllowKind;
+  orgSlug: string;
+  instanceAdmin: boolean;
+  onSaved: () => void;
+}) {
+  const { ws } = useShell();
+  const toast = useToast();
+  const [rows, setRows] = useState<string[]>(() => (view.workspace || []).map((i) => i.pattern));
+  const [inst, setInst] = useState<string[]>(() => (view.instance || []).map((i) => i.pattern));
+  const [orgRows, setOrgRows] = useState<string[]>(() => (view.org || []).map((i) => i.pattern));
+  useEffect(() => {
+    setRows((view.workspace || []).map((i) => i.pattern));
+    setInst((view.instance || []).map((i) => i.pattern));
+    setOrgRows((view.org || []).map((i) => i.pattern));
+  }, [view]);
+  const save = async (run: () => Promise<unknown>, ok: string) => {
+    try {
+      await run();
+      toast(ok);
+      onSaved();
+    } catch (e: any) {
+      toast(e.message, 'error');
+    }
+  };
+  return (
+    <div className="panel" style={{ maxWidth: 720, marginBottom: 16 }}>
+      <h3 style={{ marginTop: 0 }}>{title}</h3>
+      <ReadOnlyPatterns label="Environment" items={view.env || []} />
+      {!instanceAdmin && <ReadOnlyPatterns label="Organization" items={view.org || []} />}
+      {!instanceAdmin && <ReadOnlyPatterns label="Instance" items={view.instance || []} />}
+      <div className="srow"><div className="l"><b>Workspace</b></div></div>
+      <AllowRows items={rows} onChange={setRows} placeholder="resultados.tse.jus.br" />
+      <button className="btn p" style={{ marginTop: 8 }} onClick={() => save(() => put(`/workspaces/${ws.slug}/allowlists/${kind}`, { entries: rows }), 'Saved')}>Save</button>
+      {instanceAdmin && (
+        <>
+          <div className="srow" style={{ marginTop: 16 }}><div className="l"><b>Organization</b><span>{orgSlug}</span></div></div>
+          <AllowRows items={orgRows} onChange={setOrgRows} placeholder="*.example.com" />
+          <button className="btn" style={{ marginTop: 8 }} onClick={() => save(() => put(`/admin/allowlists/${kind}`, { scope: 'org', org: orgSlug, entries: orgRows }), 'Saved')}>Save organization</button>
+          <div className="srow" style={{ marginTop: 16 }}><div className="l"><b>Instance</b></div></div>
+          <AllowRows items={inst} onChange={setInst} placeholder="example.com" />
+          <button className="btn" style={{ marginTop: 8 }} onClick={() => save(() => put(`/admin/allowlists/${kind}`, { scope: 'instance', entries: inst }), 'Saved')}>Save instance</button>
+        </>
+      )}
+    </div>
+  );
+}
+
+function AllowlistsAdmin() {
+  const { ws, me } = useShell();
+  const [page, setPage] = useState<AllowPage | null>(null);
+  const load = () => get(`/workspaces/${ws.slug}/allowlists`).then(setPage);
+  useEffect(() => {
+    get(`/workspaces/${ws.slug}/allowlists`).then(setPage);
+  }, [ws.slug]);
+  if (!page) return null;
+  return (
+    <>
+      <AllowlistEditor title="Webhook allowlist" kind="webhook" view={page.webhook} orgSlug={page.org_slug} instanceAdmin={!!me.instance_admin} onSaved={load} />
+      <AllowlistEditor title="Egress allowlist" kind="egress" view={page.egress} orgSlug={page.org_slug} instanceAdmin={!!me.instance_admin} onSaved={load} />
+    </>
+  );
+}
+
 export function Settings() {
   const { tab = 'profile' } = useParams();
   const { can, path, me } = useShell();
@@ -1339,7 +1462,7 @@ export function Settings() {
     ['tokens', 'API tokens'],
     ['connected', 'Connected apps'],
   ];
-  if (can('workspaces:update')) tabs.push(['branding', 'Branding'], ['sso', 'SSO & SCIM'], ['connections', 'Connections'], ['quotas', 'Quotas']);
+  if (can('workspaces:update')) tabs.push(['branding', 'Branding'], ['sso', 'SSO & SCIM'], ['connections', 'Connections'], ['quotas', 'Quotas'], ['allowlists', 'Allowlists']);
   if (me.instance_admin) tabs.push(['storage', 'Storage'], ['telemetry', 'Telemetry'], ['oauth', 'OAuth clients']);
   return (
     <div className="pg">
@@ -1348,7 +1471,7 @@ export function Settings() {
         {tabs.map(([k, l]) => (
           <ShellLink key={k} to={path('settings/' + k)} className={tab === k ? 'on' : ''}>
             {l}
-            {(k === 'branding' || k === 'sso' || k === 'connections' || k === 'quotas' || k === 'storage' || k === 'telemetry') && (
+            {(k === 'branding' || k === 'sso' || k === 'connections' || k === 'quotas' || k === 'allowlists' || k === 'storage' || k === 'telemetry') && (
               <span className="tg" style={{ marginLeft: 4 }}>
                 Admin
               </span>
@@ -1364,6 +1487,7 @@ export function Settings() {
       {tab === 'sso' && can('workspaces:update') && <SSO />}
       {tab === 'connections' && can('workspaces:update') && <ConnectionsAdmin />}
       {tab === 'quotas' && can('workspaces:update') && <QuotasAdmin />}
+      {tab === 'allowlists' && can('workspaces:update') && <AllowlistsAdmin />}
       {tab === 'storage' && me.instance_admin && <Storage />}
       {tab === 'telemetry' && me.instance_admin && (
         <>

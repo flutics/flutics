@@ -517,7 +517,7 @@ never dropped). Each row has actor kind (`user`, `external`, `anonymous`,
 status, and a `details` JSON object (column names for mutations, never secret
 values). Examples: sign-in success and failure, logout, permission denials,
 token create/revoke, membership and role changes, app publish/delete, grants,
-SCIM changes, settings updates, `upload.create` / `upload.delete`, per-tool
+SCIM changes, settings updates, `allowlist.update` (before/after patterns), `upload.create` / `upload.delete`, per-tool
 `mcp.tool` calls, `query.run`, and `action.mutation` (table, row id, changed
 column names only — never argument values).
 
@@ -534,8 +534,46 @@ Workspace admins (`workspaces:update`) use
 
 ## Outbound webhooks
 
-`call_webhook` actions send an HTTP request to an allowlisted host
-(`MEADOW_WEBHOOK_ALLOWLIST`). No redirects are followed and the timeout is 10s.
+`call_webhook` actions send an HTTP request to a host on the webhook allowlist.
+The effective list is the union of `MEADOW_WEBHOOK_ALLOWLIST` (read-only
+bootstrap, shown as such in Settings) and entries saved under Settings →
+Allowlists. Workspace admins (`workspaces:update`) edit the workspace list.
+Instance admins edit the organization list (every workspace in the org) and
+the instance list. Patterns are a host (`resultados.tse.jus.br`), an optional
+scheme and path prefix (`https://example.com/hooks/`), or a wildcard subdomain
+(`*.example.com`, one or more labels, not the apex). When
+`MEADOW_EGRESS_ALLOWLIST` or Settings egress entries are non-empty, the target
+must be on that list too. An empty egress list does not add a constraint.
+Egress does not yet gate telemetry, registry checks, or object storage.
+
+Redirects are followed (at most 5) and every hop is checked against the same
+lists. After DNS resolution the connection is pinned to one address. Private,
+loopback, link-local, and carrier-grade NAT addresses are blocked unless that
+IP (or `localhost`) is itself an allowlist entry. The client timeout is 10s,
+or the action's `limits.timeout` when set (capped by
+`MEADOW_MAX_ACTION_TIMEOUT`).
+
+The action result row is `status`, `content_type`, and `body`. JSON responses
+(`application/json` or `*+json`) are parsed (numbers stay exact); other bodies
+are UTF-8 text. Bodies larger than `MEADOW_WEBHOOK_MAX_BODY_BYTES` (default
+5 MiB, max 32 MiB) fail the action. `Set-Cookie` and other response headers
+are not returned.
+
+URL templates use `{{args.name}}` (also `{{user.id}}`, `{{user.email}}`,
+`{{user.name}}`, `{{app.slug}}`). Each slash-separated segment is URL-escaped;
+empty, `.`, and `..` segments are rejected. `{{secret:name}}` is inserted raw
+from `MEADOW_SECRET_<NAME>`.
+
+```yaml
+- id: tse_fetch
+  kind: call_webhook
+  request:
+    method: GET
+    url: "https://resultados.tse.jus.br/oficial/{{args.path}}"
+  args:
+    path: text
+```
+
 Each request carries:
 
 | Header | |
@@ -884,7 +922,9 @@ Step by step (ALB host rules, task definition, RDS roles, S3 policy, autoscaling
 | `MEADOW_S3_ACCESS_KEY_ID`, `MEADOW_S3_SECRET_ACCESS_KEY` | static keys; default AWS credential chain when unset |
 | `MEADOW_CORS_ORIGINS` | extra allowed origins (comma-separated) |
 | `MEADOW_OIDC_ISSUER`, `MEADOW_OIDC_CLIENT_ID`, `MEADOW_OIDC_CLIENT_SECRET` | global SSO (per-workspace SSO is configured in Settings) |
-| `MEADOW_WEBHOOK_ALLOWLIST` | hosts `call_webhook` may reach |
+| `MEADOW_WEBHOOK_ALLOWLIST` | bootstrap hosts `call_webhook` may reach (unioned with Settings → Allowlists; read-only in the UI) |
+| `MEADOW_EGRESS_ALLOWLIST` | bootstrap outbound hosts; when the effective egress list is non-empty, `call_webhook` must match it too |
+| `MEADOW_WEBHOOK_MAX_BODY_BYTES` | `5242880` (5 MiB; max 32 MiB) response body returned by `call_webhook` |
 | `MEADOW_SECRET_<NAME>` | values for `{{secret:name}}` and `request.sign` in webhook actions |
 | `MEADOW_WEBHOOK_SIGNING_SECRET` | default HMAC secret for `call_webhook` requests |
 | `MEADOW_GIT_WEBHOOK_SECRET` | enables `/hooks/git` |
