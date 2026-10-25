@@ -1386,6 +1386,7 @@ function AllowlistEditor({
   view,
   orgSlug,
   instanceAdmin,
+  instanceOnly,
   onSaved,
 }: {
   title: string;
@@ -1393,6 +1394,7 @@ function AllowlistEditor({
   view: AllowKind;
   orgSlug: string;
   instanceAdmin: boolean;
+  instanceOnly: boolean;
   onSaved: () => void;
 }) {
   const { ws } = useShell();
@@ -1418,19 +1420,28 @@ function AllowlistEditor({
     <div className="panel" style={{ maxWidth: 720, marginBottom: 16 }}>
       <h3 style={{ marginTop: 0 }}>{title}</h3>
       <ReadOnlyPatterns label="Environment" items={view.env || []} />
-      {!instanceAdmin && <ReadOnlyPatterns label="Organization" items={view.org || []} />}
-      {!instanceAdmin && <ReadOnlyPatterns label="Instance" items={view.instance || []} />}
-      <div className="srow"><div className="l"><b>Workspace</b></div></div>
-      <AllowRows items={rows} onChange={setRows} placeholder="resultados.tse.jus.br" />
-      <button className="btn p" style={{ marginTop: 8 }} onClick={() => save(() => put(`/workspaces/${ws.slug}/allowlists/${kind}`, { entries: rows }), 'Saved')}>Save</button>
-      {instanceAdmin && (
+      {instanceOnly && !instanceAdmin && <ReadOnlyPatterns label="Instance" items={view.instance || []} />}
+      {!instanceOnly && !instanceAdmin && <ReadOnlyPatterns label="Organization" items={view.org || []} />}
+      {!instanceOnly && !instanceAdmin && <ReadOnlyPatterns label="Instance" items={view.instance || []} />}
+      {!instanceOnly && (
+        <>
+          <div className="srow"><div className="l"><b>Workspace</b></div></div>
+          <AllowRows items={rows} onChange={setRows} placeholder="resultados.tse.jus.br" />
+          <button className="btn p" style={{ marginTop: 8 }} onClick={() => save(() => put(`/workspaces/${ws.slug}/allowlists/${kind}`, { entries: rows }), 'Saved')}>Save</button>
+        </>
+      )}
+      {!instanceOnly && instanceAdmin && (
         <>
           <div className="srow" style={{ marginTop: 16 }}><div className="l"><b>Organization</b><span>{orgSlug}</span></div></div>
           <AllowRows items={orgRows} onChange={setOrgRows} placeholder="*.example.com" />
           <button className="btn" style={{ marginTop: 8 }} onClick={() => save(() => put(`/admin/allowlists/${kind}`, { scope: 'org', org: orgSlug, entries: orgRows }), 'Saved')}>Save organization</button>
+        </>
+      )}
+      {instanceAdmin && (
+        <>
           <div className="srow" style={{ marginTop: 16 }}><div className="l"><b>Instance</b></div></div>
           <AllowRows items={inst} onChange={setInst} placeholder="example.com" />
-          <button className="btn" style={{ marginTop: 8 }} onClick={() => save(() => put(`/admin/allowlists/${kind}`, { scope: 'instance', entries: inst }), 'Saved')}>Save instance</button>
+          <button className={instanceOnly ? 'btn p' : 'btn'} style={{ marginTop: 8 }} onClick={() => save(() => put(`/admin/allowlists/${kind}`, { scope: 'instance', entries: inst }), 'Saved')}>Save instance</button>
         </>
       )}
     </div>
@@ -1447,8 +1458,8 @@ function AllowlistsAdmin() {
   if (!page) return null;
   return (
     <>
-      <AllowlistEditor title="Webhook allowlist" kind="webhook" view={page.webhook} orgSlug={page.org_slug} instanceAdmin={!!me.instance_admin} onSaved={load} />
-      <AllowlistEditor title="Egress allowlist" kind="egress" view={page.egress} orgSlug={page.org_slug} instanceAdmin={!!me.instance_admin} onSaved={load} />
+      <AllowlistEditor title="Webhook allowlist" kind="webhook" view={page.webhook} orgSlug={page.org_slug} instanceAdmin={!!me.instance_admin} instanceOnly={false} onSaved={load} />
+      <AllowlistEditor title="Egress allowlist" kind="egress" view={page.egress} orgSlug={page.org_slug} instanceAdmin={!!me.instance_admin} instanceOnly onSaved={load} />
     </>
   );
 }

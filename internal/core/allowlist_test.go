@@ -26,6 +26,8 @@ func TestAllowlistMatch(t *testing.T) {
 		{"*.example.com", "https://a.b.example.com/x", true},
 		{"*.example.com", "https://example.com/x", false},
 		{"*.example.com", "https://notexample.com/x", false},
+		{"*.example.co.uk", "https://a.example.co.uk/x", true},
+		{"*.example.co.uk", "https://example.co.uk/x", false},
 		{"https://example.com/oficial", "https://example.com/oficial/ele2026", true},
 		{"https://example.com/oficial", "https://example.com/oficial", true},
 		{"https://example.com/oficial", "https://example.com/oficial-evil", false},
@@ -51,6 +53,8 @@ func TestAllowlistRejectsBadPatterns(t *testing.T) {
 		"",
 		"*",
 		"*.com",
+		"*.co.uk",
+		"*.com.au",
 		"http://user:pass@example.com",
 		"https://",
 		"example.com/../secret",
@@ -104,6 +108,14 @@ func TestChooseDialIPBlocksPrivateUnlessExplicit(t *testing.T) {
 	}
 	if _, err := chooseDialIP([]net.IP{v6}, []string{"example.com"}); err == nil {
 		t.Fatal("::1 should be blocked")
+	}
+	for _, raw := range []string{"0.1.2.3", "192.0.0.8", "198.18.0.1", "198.19.255.1"} {
+		if _, err := chooseDialIP([]net.IP{net.ParseIP(raw)}, []string{"example.com"}); err == nil {
+			t.Fatalf("%s should be blocked", raw)
+		}
+	}
+	if ip, err := chooseDialIP([]net.IP{net.ParseIP("192.0.2.1")}, []string{"example.com"}); err != nil || !ip.Equal(net.ParseIP("192.0.2.1").To4()) {
+		t.Fatalf("documentation range: %v %v", ip, err)
 	}
 	if ip, err := chooseDialIP([]net.IP{loop}, []string{"127.0.0.1"}); err != nil || !ip.Equal(loop.To4()) {
 		t.Fatalf("explicit loopback: %v %v", ip, err)

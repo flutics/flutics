@@ -55,6 +55,10 @@ func (s *Service) webhookPermit(ctx context.Context, wsID string) (func(*url.URL
 	if err != nil {
 		return nil, nil, err
 	}
+	dial, err := s.dialPermitPatterns(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
 	permit := func(u *url.URL) error {
 		if u == nil || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
 			return errf(400, "invalid webhook URL")
@@ -67,10 +71,10 @@ func (s *Service) webhookPermit(ctx context.Context, wsID string) (func(*url.URL
 		}
 		return nil
 	}
-	return permit, append(append([]string{}, wh...), eg...), nil
+	return permit, dial, nil
 }
 
-func newWebhookHTTPClient(timeout time.Duration, permit func(*url.URL) error, patterns []string) *http.Client {
+func newWebhookHTTPClient(timeout time.Duration, permit func(*url.URL) error, patterns []string, manifestHeaders map[string]string) *http.Client {
 	dialer := &net.Dialer{Timeout: 10 * time.Second}
 	transport := &http.Transport{
 		Proxy: nil, // env proxies would skip the IP check
@@ -104,15 +108,24 @@ func newWebhookHTTPClient(timeout time.Duration, permit func(*url.URL) error, pa
 				return err
 			}
 			if len(via) > 0 && !strings.EqualFold(via[0].URL.Hostname(), req.URL.Hostname()) {
-				req.Header.Del(auth.SignatureHeader)
-				req.Header.Del("Meadow-Delivery")
-				req.Header.Del("Meadow-App")
-				req.Header.Del("Meadow-Action")
-				req.Header.Del("Meadow-Correlation")
+				stripCrossHostHeaders(req, manifestHeaders)
 			}
 			return nil
 		},
 	}
+}
+
+// stripCrossHostHeaders drops manifest headers and Meadow signing headers
+// when a redirect leaves the original host.
+func stripCrossHostHeaders(req *http.Request, manifest map[string]string) {
+	for k := range manifest {
+		req.Header.Del(k)
+	}
+	req.Header.Del(auth.SignatureHeader)
+	req.Header.Del("Meadow-Delivery")
+	req.Header.Del("Meadow-App")
+	req.Header.Del("Meadow-Action")
+	req.Header.Del("Meadow-Correlation")
 }
 
 func lookupWebhookIPs(ctx context.Context, host string) ([]net.IP, error) {
@@ -177,7 +190,7 @@ func (s *Service) doWebhook(ctx context.Context, wsID, method string, u *url.URL
 	if signing != "" {
 		req.Header.Set(auth.SignatureHeader, auth.SignWebhook(signing, time.Now().Unix(), payload))
 	}
-	client := newWebhookHTTPClient(timeout, permit, patterns)
+	client := newWebhookHTTPClient(timeout, permit, patterns, headers)
 	resp, err := client.Do(req)
 	if err != nil {
 		if e, ok := AsError(err); ok {
