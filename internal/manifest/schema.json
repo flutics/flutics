@@ -154,14 +154,14 @@
         "limits": {
           "type": "object",
           "additionalProperties": false,
-          "properties": { "timeout": { "type": "string" } }
+          "properties": { "timeout": { "type": "string", "description": "Statement timeout for data and transaction actions. For call_webhook, the HTTP client timeout (default 10s when omitted), capped by MEADOW_MAX_ACTION_TIMEOUT." } }
         },
         "request": {
           "type": "object",
           "required": ["url"],
           "properties": {
             "method": { "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"] },
-            "url": { "type": "string" },
+            "url": { "type": "string", "description": "http(s) URL. {{args.name}}, {{user.id}}, {{user.email}}, {{user.name}} and {{app.slug}} are substituted and URL-escaped per path segment (slashes stay; \".\" and \"..\" segments are rejected). {{secret:name}} is inserted raw from MEADOW_SECRET_<NAME>." },
             "headers": { "type": "object", "additionalProperties": { "type": "string" } },
             "body": {},
             "sign": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$", "description": "Secret name (MEADOW_SECRET_<NAME>) used to HMAC-sign the request in the Meadow-Signature header." }

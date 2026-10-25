@@ -37,7 +37,9 @@ type Config struct {
 	Seed              bool
 	SeedPassword      string
 	WebhookAllow      []string
-	WebhookSigning    string // default HMAC secret for call_webhook requests
+	EgressAllow       []string // MEADOW_EGRESS_ALLOWLIST; empty does not constrain call_webhook
+	WebhookMaxBody    int      // MEADOW_WEBHOOK_MAX_BODY_BYTES, default 5 MiB
+	WebhookSigning    string   // default HMAC secret for call_webhook requests
 	GitWebhookSecret  string
 	OIDCIssuer        string
 	OIDCClientID      string
@@ -139,6 +141,16 @@ func env(k, def string) string {
 		return v
 	}
 	return def
+}
+
+func capBody(n int) int {
+	if n <= 0 {
+		return 5 << 20
+	}
+	if n > 32<<20 {
+		return 32 << 20
+	}
+	return n
 }
 
 func list(k string) []string {
@@ -305,6 +317,8 @@ func Load() Config {
 		Seed:              boolEnv("MEADOW_SEED"),
 		SeedPassword:      env("MEADOW_SEED_PASSWORD", "meadow-dev"),
 		WebhookAllow:      list("MEADOW_WEBHOOK_ALLOWLIST"),
+		EgressAllow:       list("MEADOW_EGRESS_ALLOWLIST"),
+		WebhookMaxBody:    capBody(intEnv("MEADOW_WEBHOOK_MAX_BODY_BYTES", 5<<20)),
 		WebhookSigning:    env("MEADOW_WEBHOOK_SIGNING_SECRET", ""),
 		GitWebhookSecret:  env("MEADOW_GIT_WEBHOOK_SECRET", ""),
 		OIDCIssuer:        env("MEADOW_OIDC_ISSUER", ""),
