@@ -188,10 +188,21 @@ actions:
   `issues`) so enum/check constraints are dropped before value remaps. Transaction
   `update`/`insert` mutations support
   `capture` (bind `returning` columns into later steps) and `concat` arg values.
-- Webhook hosts must be on the server's egress allowlist (`MEADOW_WEBHOOK_ALLOWLIST`).
-  Requests carry `Meadow-Delivery`, `Meadow-App`, `Meadow-Action` and, when a
-  signing secret is configured (`request.sign` or the server default),
-  `Meadow-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, "<t>.<body>")>`.
+- Webhook hosts must be on the webhook allowlist (`MEADOW_WEBHOOK_ALLOWLIST`
+  and Settings → Allowlists). Egress, when set, is the env list union the
+  instance list (instance admins only). Private addresses and `localhost`
+  can be allowlisted only there; a name that resolves to one is refused.
+  `request.url` may use `{{args.name}}` (URL-escaped
+  per path segment; slashes stay; `.` and `..` segments are rejected),
+  `{{user.id}}`, `{{user.email}}`, `{{user.name}}`, `{{app.slug}}`, and
+  `{{secret:name}}`. Example: `https://resultados.tse.jus.br/oficial/{{args.path}}`
+  with `path: text`. `call_webhook` returns `status`, `content_type`, and
+  `body` (parsed JSON when the response is JSON, otherwise text), capped by
+  `MEADOW_WEBHOOK_MAX_BODY_BYTES` (default 5 MiB). `limits.timeout` is the HTTP
+  timeout (default 10s). Redirects are followed only when every hop is still
+  allowlisted. Requests carry `Meadow-Delivery`, `Meadow-App`, `Meadow-Action`
+  and, when a signing secret is configured (`request.sign` or the server
+  default), `Meadow-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, "<t>.<body>")>`.
   Receivers should verify it and deduplicate on `Meadow-Delivery`.
 - Every successful action is recorded as an `action.executed` event (action id,
   kind and row count; arguments are not logged) on the admin Events page.

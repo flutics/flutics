@@ -64,6 +64,8 @@ func (s *Server) buildRoutes() []Route {
 		{"PUT", ws + "/query-limits", Session, rbac.WorkspacesUpdate, s.putWorkspaceQueryLimits},
 		{"GET", ws + "/quotas", User, rbac.WorkspacesUpdate, s.listWorkspaceQuotas},
 		{"PUT", ws + "/quotas", Session, rbac.WorkspacesUpdate, s.putWorkspaceQuota},
+		{"GET", ws + "/allowlists", User, rbac.WorkspacesUpdate, s.getAllowlists},
+		{"PUT", ws + "/allowlists/{kind}", Session, rbac.WorkspacesUpdate, s.putWorkspaceAllowlist},
 
 		// apps + datasets
 		{"GET", ws + "/apps", User, rbac.AppsRead, s.listApps},
@@ -158,6 +160,7 @@ func (s *Server) buildRoutes() []Route {
 		{"PATCH", "/api/v1/admin/oauth/clients/{id}", Session, InstanceAdmin, s.patchAdminOAuthClient},
 		{"DELETE", "/api/v1/admin/oauth/clients/{id}", Session, InstanceAdmin, s.deleteAdminOAuthClient},
 		{"PUT", "/api/v1/admin/oauth/settings", Session, InstanceAdmin, s.putAdminOAuthSettings},
+		{"PUT", "/api/v1/admin/allowlists/{kind}", Session, InstanceAdmin, s.putAdminAllowlist},
 	}
 }
 
