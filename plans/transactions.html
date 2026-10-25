@@ -57,8 +57,8 @@
         pipeline, so user SQL never runs unvalidated.</li>
         <li><strong>Typed binds:</strong> <code>:name</code> binds with declared arg types already exist; the brief's
         <code>ref:</code>/<code>{{ values }}</code> ideas reduce to what manifests do today.</li>
-        <li><strong>Webhooks:</strong> allowlisted, HMAC-signed, no-redirect <code>call_webhook</code> is the external
-        integration contract; the brief's "worker calls Prefect/email" fits it.</li>
+        <li><strong>Webhooks:</strong> allowlisted, HMAC-signed <code>call_webhook</code> (redirects only when every hop stays allowlisted) is the external
+        integration contract; the brief's "worker calls Prefect/email" fits it. The action returns the response body.</li>
       </ul>
       <p>Where the plan trims the brief:</p>
       <div class="table-wrap"><table>

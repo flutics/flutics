@@ -25,7 +25,7 @@
   </header>
   <main>
     <div class="card">
-      <div class="meta"><span class="tag progress">In progress</span><span>Updated 2026-10-23</span></div>
+      <div class="meta"><span class="tag progress">In progress</span><span>Updated 2026-10-25</span></div>
       <h1>Roadmap</h1>
       <p class="lead">What is built, what comes next, what is deliberately out of scope, and why.</p>
       <ol class="toc">
@@ -54,7 +54,7 @@
         <li class="checked">Shell: catalog, pinned tabs, customizable sidebar, Cmd+K, dark mode, settings, admin pages</li>
         <li class="checked">CLI (<code>login</code>, <code>init</code>, <code>validate</code>, <code>build</code>, <code>dev</code>, <code>publish</code>, <code>apps</code>, <code>query</code>, <code>action</code>), MCP server, <code>skills/meadow-apps/SKILL.md</code></li>
         <li class="checked">Storage setting: local, S3-compatible (AWS, R2, MinIO) or Postgres, encrypted write-only keys, Test connection</li>
-        <li class="checked">Signed outbound webhooks (<code>Meadow-Signature</code> HMAC-SHA256)</li>
+        <li class="checked">Signed outbound webhooks (<code>Meadow-Signature</code> HMAC-SHA256). <code>call_webhook</code> returns <code>status</code>, <code>content_type</code> and <code>body</code>. Webhook allowlists are editable in Settings (workspace, organization, instance). Egress is env plus instance only. Both union with <code>MEADOW_WEBHOOK_ALLOWLIST</code> / <code>MEADOW_EGRESS_ALLOWLIST</code></li>
         <li class="checked">Minimal event log (<code>app.published</code>, <code>app.deleted</code>, <code>action.executed</code>) and admin Events page</li>
         <li class="checked">Docker Compose (Postgres 17 + server)</li>
         <li class="checked">All-in-one Docker image (<code>Dockerfile.aio</code>): bundled Postgres 17, <code>/data</code> volume, CyberPanel Docker Manager docs (<code>docs/hosting/all-in-one.md</code>)</li>
@@ -166,6 +166,7 @@
             <tr><td class="nowrap">2026-10-23</td><td>Auto-updater (MDW-3): registry tag check (not <code>meadow-cloud</code> releases), moving major/minor/patch image tags, admin-triggered apply via maintained <code>nickfedor/watchtower</code> HTTP API; no automatic rollback.</td></tr>
             <tr><td class="nowrap">2026-10-23</td><td>Release pipeline (MDW-51): canonical <code>scripts/release.sh</code> on version tags (Origin); GitHub Actions release workflow kept for forks. Self-host single-VPS guide: <code>docs/hosting/single-host.md</code> (all-in-one Compose, bind-mounted <code>data/</code>, Watchtower).</td></tr>
             <tr><td class="nowrap">2026-10-23</td><td>Pre-update <code>pg_dump</code> uses <code>MEADOW_BACKUP_DATABASE_URL</code> (or <code>MEADOW_ADMIN_DATABASE_URL</code>) so <code>FORCE ROW LEVEL SECURITY</code> app tables dump completely; failures surface a redacted message in the admin UI.</td></tr>
+            <tr><td class="nowrap">2026-10-25</td><td>Webhook allowlists are stored per workspace, organization, and instance and edited in Settings. Egress is env plus the instance list only, so a workspace or org admin cannot widen an operator restriction. Env lists stay a read-only bootstrap and are unioned in. <code>call_webhook</code> follows redirects only when every hop is allowlisted (manifest headers are dropped on a cross-host hop), blocks private, link-local, and other non-routable addresses after DNS resolution unless that IP is on the env or instance list, and returns the response body (JSON when the content type is JSON) up to <code>MEADOW_WEBHOOK_MAX_BODY_BYTES</code> (default 5 MiB). URL templates use <code>{{args.name}}</code> with per-segment escaping. Organization webhook entries are edited by instance admins because orgs have no separate role. Egress, when non-empty, also constrains <code>call_webhook</code>; telemetry, registry checks, and object storage are not gated by it yet.</td></tr>
             <tr><td class="nowrap">2026-10-23</td><td>All-in-one Postgres auth (MDW-92): <code>initdb</code> with peer/scram, passwords in <code>/data/postgres/.meadow_pw</code>, <code>.backup_pw</code>, <code>.postgres_pw</code>; <code>meadow_backup</code> for dumps; idempotent <code>pg_hba</code> migration on upgrade. <code>meadow-server -repair</code> still uses <code>DATABASE_URL</code> (<code>meadow</code>).</td></tr>
           </tbody>
         </table>

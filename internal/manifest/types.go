@@ -140,7 +140,11 @@ type Query struct {
 }
 
 type WebhookRequest struct {
-	Method  string            `json:"method" yaml:"method"`
+	Method string `json:"method" yaml:"method"`
+	// URL is an http(s) URL. {{args.name}}, {{user.id}}, {{user.email}},
+	// {{user.name}} and {{app.slug}} are substituted and URL-escaped per path
+	// segment (slashes separate segments; "." and ".." are rejected).
+	// {{secret:name}} is inserted raw from MEADOW_SECRET_<NAME>.
 	URL     string            `json:"url" yaml:"url"`
 	Headers map[string]string `json:"headers,omitempty" yaml:"headers"`
 	Body    any               `json:"body,omitempty" yaml:"body"`

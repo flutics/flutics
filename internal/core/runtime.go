@@ -1,14 +1,11 @@
 package core
 
 import (
-	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"net/url"
 	"os"
 	"regexp"
@@ -46,7 +43,7 @@ type Result struct {
 // AppRef is minimal app identity used by HTTP handlers.
 type AppRef struct {
 	ID, WorkspaceID, Slug, Name, Kind, Version, Toolchain, BundleKey, ContentPath string
-	CreatedBy                                                                        *string
+	CreatedBy                                                                     *string
 }
 
 // FindApp resolves an app by id (current version). Slug lookups are ambiguous when
@@ -869,25 +866,15 @@ func (s *Service) callWebhook(ctx context.Context, rt *appRuntime, a *manifest.A
 		})
 		return out, rerr
 	}
-	target, err := render(a.Request.URL)
+	target, err := renderWebhookURL(a.Request.URL, vals)
 	if err != nil {
 		return nil, err
 	}
 	u, err := url.Parse(target)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") {
+	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil {
 		return nil, errf(400, "invalid webhook URL")
 	}
-	allowed := false
-	for _, h := range s.Cfg.WebhookAllow {
-		if strings.EqualFold(h, u.Hostname()) {
-			allowed = true
-		}
-	}
-	if !allowed {
-		return nil, errf(403, "webhook host %s is not in the egress allowlist", u.Hostname())
-	}
 	var payload []byte
-	var body io.Reader
 	if a.Request.Body != nil {
 		b, _ := json.Marshal(a.Request.Body)
 		rendered, err := render(string(b))
@@ -895,7 +882,6 @@ func (s *Service) callWebhook(ctx context.Context, rt *appRuntime, a *manifest.A
 			return nil, err
 		}
 		payload = []byte(rendered)
-		body = bytes.NewReader(payload)
 	}
 	signing := s.Cfg.WebhookSigning
 	if a.Request.Sign != "" {
@@ -904,43 +890,38 @@ func (s *Service) callWebhook(ctx context.Context, rt *appRuntime, a *manifest.A
 			return nil, errf(500, "webhook signing secret %q is not configured", a.Request.Sign)
 		}
 	}
-	method := strings.ToUpper(orDefault(a.Request.Method, "POST"))
-	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "Meadow-Webhooks/1")
-	req.Header.Set("Meadow-Delivery", events.NewID())
-	req.Header.Set("Meadow-App", rt.Slug)
-	req.Header.Set("Meadow-Action", a.ID)
+	hdrs := map[string]string{}
 	for k, v := range a.Request.Headers {
 		rv, err := render(v)
 		if err != nil {
 			return nil, err
 		}
-		req.Header.Set(k, rv)
+		hdrs[k] = rv
 	}
-	// Set last so manifest headers cannot replace the signature.
-	if signing != "" {
-		req.Header.Set(auth.SignatureHeader, auth.SignWebhook(signing, time.Now().Unix(), payload))
+	timeout := defaultWebhookTimeout
+	if a.Limits != nil && strings.TrimSpace(a.Limits.Timeout) != "" {
+		timeout = s.effectiveActionLimits(ctx, rt.WorkspaceID, a.Limits, false)
 	}
-	client := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	method := strings.ToUpper(orDefault(a.Request.Method, "POST"))
 	t0 := time.Now()
-	resp, err := client.Do(req)
+	got, err := s.doWebhook(ctx, rt.WorkspaceID, method, u, hdrs, payload, signing, rt.Slug, a.ID, "", timeout, true)
 	status := 0
 	var errMsg *string
 	if err != nil {
 		m := err.Error()
 		errMsg = &m
 	} else {
-		status = resp.StatusCode
-		resp.Body.Close()
+		status = got.Status
 	}
 	s.DB.Exec(ctx, `insert into meadow.webhook_deliveries(app_id, action_id, status, error, duration_ms) values ($1,$2,$3,$4,$5)`,
 		rt.AppID, a.ID, status, errMsg, time.Since(t0).Milliseconds())
 	if err != nil {
-		return nil, errf(502, "webhook failed: %v", err)
+		return nil, err
 	}
-	return &Result{Columns: []string{"status"}, Rows: []map[string]any{{"status": status}}, RowCount: 1, Status: status}, nil
+	return &Result{
+		Columns:  []string{"status", "content_type", "body"},
+		Rows:     []map[string]any{{"status": status, "content_type": got.ContentType, "body": got.Body}},
+		RowCount: 1,
+		Status:   status,
+	}, nil
 }
