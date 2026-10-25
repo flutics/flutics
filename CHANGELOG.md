@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.5.0 — 2026-10-25
+
 - **Security:** Workspace and organization allowlists cannot name private, link-local, loopback, CGNAT, or other non-routable addresses, or `localhost`. Only the env bootstrap and the instance list may. A hostname that resolves to one of those addresses (a Docker service name, a LAN host) is refused unless that IP is listed there.
 - **Upgrade:** `MEADOW_EGRESS_ALLOWLIST`, when set, still constrains `call_webhook`. Hosts that are not on that list or the instance egress list fail. Egress is no longer editable per workspace or organization. Saved workspace or organization egress rows are ignored.
 
