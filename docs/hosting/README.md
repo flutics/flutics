@@ -101,7 +101,7 @@ deployment:
 | `MEADOW_DB_MAX_CONNS` | `20` | Lower it on small databases. |
 | `MEADOW_DRAIN_DELAY` / `MEADOW_SHUTDOWN_TIMEOUT` | `0s` / `25s` | Behind a load balancer: drain delay ≥ the LB's deregistration time. |
 | `MEADOW_OIDC_ISSUER`, `MEADOW_OIDC_CLIENT_ID`, `MEADOW_OIDC_CLIENT_SECRET` | – | Global SSO; redirect URI `https://meadow.example.com/sso/callback`. Per-workspace SSO is set in Settings. |
-| `MEADOW_WEBHOOK_ALLOWLIST`, `MEADOW_EGRESS_ALLOWLIST`, `MEADOW_WEBHOOK_MAX_BODY_BYTES`, `MEADOW_WEBHOOK_SIGNING_SECRET`, `MEADOW_SECRET_<NAME>` | – | Apps with `call_webhook` actions. Allowlists are also editable in Settings; env entries are the read-only bootstrap. |
+| `MEADOW_WEBHOOK_ALLOWLIST`, `MEADOW_EGRESS_ALLOWLIST`, `MEADOW_WEBHOOK_MAX_BODY_BYTES`, `MEADOW_WEBHOOK_SIGNING_SECRET`, `MEADOW_SECRET_<NAME>` | – | Apps with `call_webhook` actions. Webhook allowlists are also editable in Settings; egress is instance-scoped plus this env list. Env entries are the read-only bootstrap. Private addresses resolve only when the IP is listed in the env or instance list. |
 | `MEADOW_GIT_WEBHOOK_SECRET` | – | Enables `/hooks/git`. |
 
 **Optional**: `REDIS_URL` (`redis://` or `rediss://` for TLS), `MEADOW_DB_IAM_AUTH`

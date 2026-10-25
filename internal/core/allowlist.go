@@ -90,7 +90,7 @@ func ParseAllowPattern(raw string) (AllowEntry, error) {
 	}
 	if strings.HasPrefix(host, "*.") {
 		suffix := strings.ToLower(host[2:])
-		if net.ParseIP(suffix) != nil || !validHostname(suffix) || !strings.Contains(suffix, ".") {
+		if net.ParseIP(suffix) != nil || !validHostname(suffix) || !strings.Contains(suffix, ".") || publicSuffix(suffix) {
 			return AllowEntry{}, errf(400, "invalid allowlist entry %q", raw)
 		}
 		e.Wildcard = true
@@ -305,12 +305,33 @@ func (s *Service) envAllowPatterns(kind string) []string {
 	return append([]string{}, s.Cfg.WebhookAllow...)
 }
 
-// effectiveAllowPatterns is env ∪ instance ∪ org ∪ workspace for kind.
+// dialPermitPatterns is the env and instance webhook and egress entries.
+// Only these may exempt a blocked IP. Workspace and org rows never do.
+func (s *Service) dialPermitPatterns(ctx context.Context) ([]string, error) {
+	out := append(append([]string{}, s.Cfg.WebhookAllow...), s.Cfg.EgressAllow...)
+	rows, err := s.DB.Query(ctx, `select pattern from meadow.allowlist_entries
+		where scope = 'instance' and kind in ('webhook', 'egress') order by pattern`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// effectiveAllowPatterns is env ∪ instance ∪ org ∪ workspace for webhook.
+// Egress is env ∪ instance only, so a workspace or org list cannot widen it.
 func (s *Service) effectiveAllowPatterns(ctx context.Context, wsID, kind string) ([]string, error) {
 	out := s.envAllowPatterns(kind)
 	q := `select pattern from meadow.allowlist_entries where kind = $1 and scope = 'instance' order by pattern`
 	args := []any{kind}
-	if wsID != "" {
+	if wsID != "" && kind != allowEgress {
 		q = `select pattern from meadow.allowlist_entries
 			where kind = $1 and (
 				scope = 'instance'
@@ -357,12 +378,19 @@ func (s *Service) allowlistKind(ctx context.Context, wsID, kind string) (Allowli
 		Org:       []AllowItem{},
 		Workspace: []AllowItem{},
 	}
-	rows, err := s.DB.Query(ctx, `select scope, pattern from meadow.allowlist_entries
+	q := `select scope, pattern from meadow.allowlist_entries
 		where kind = $1 and (
 			scope = 'instance'
 			or (scope = 'org' and org_id = (select org_id from meadow.workspaces where id = $2))
 			or (scope = 'workspace' and workspace_id = $2)
-		) order by pattern`, kind, wsID)
+		) order by pattern`
+	args := []any{kind, wsID}
+	if kind == allowEgress {
+		q = `select scope, pattern from meadow.allowlist_entries
+			where kind = $1 and scope = 'instance' order by pattern`
+		args = []any{kind}
+	}
+	rows, err := s.DB.Query(ctx, q, args...)
 	if err != nil {
 		return k, err
 	}
@@ -416,9 +444,23 @@ func (s *Service) ReplaceAllowlist(ctx context.Context, kind, scope, orgID, wsID
 	default:
 		return errf(400, "scope must be instance, org, or workspace")
 	}
+	if kind == allowEgress && scope != "instance" {
+		return errf(400, "egress allowlist is instance scope only")
+	}
 	patterns, err := normalizeAllowPatterns(entries)
 	if err != nil {
 		return err
+	}
+	if scope != "instance" {
+		for _, p := range patterns {
+			e, err := ParseAllowPattern(p)
+			if err != nil {
+				return err
+			}
+			if privilegedAllowHost(e) {
+				return errf(400, "private addresses and localhost can only be allowlisted at instance scope")
+			}
+		}
 	}
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
@@ -511,7 +553,12 @@ func canonicalIP(ip net.IP) net.IP {
 	return ip
 }
 
-var cgnatPrefix = netip.MustParsePrefix("100.64.0.0/10")
+var blockedPrefixes = []netip.Prefix{
+	netip.MustParsePrefix("100.64.0.0/10"), // CGNAT
+	netip.MustParsePrefix("0.0.0.0/8"),     // this network
+	netip.MustParsePrefix("192.0.0.0/24"),  // IETF protocol assignments
+	netip.MustParsePrefix("198.18.0.0/15"), // benchmarking
+}
 
 func isBlockedIP(ip net.IP) bool {
 	ip = canonicalIP(ip)
@@ -522,14 +569,49 @@ func isBlockedIP(ip net.IP) bool {
 		ip.IsMulticast() || ip.IsUnspecified() || ip.IsInterfaceLocalMulticast() {
 		return true
 	}
-	if a, ok := netip.AddrFromSlice(ip); ok && cgnatPrefix.Contains(a.Unmap()) {
+	a, ok := netip.AddrFromSlice(ip)
+	if !ok {
 		return true
+	}
+	a = a.Unmap()
+	for _, p := range blockedPrefixes {
+		if p.Contains(a) {
+			return true
+		}
 	}
 	return false
 }
 
+// privilegedAllowHost is an address only env and instance lists may name.
+func privilegedAllowHost(e AllowEntry) bool {
+	if e.Host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(e.Host)
+	return ip != nil && isBlockedIP(ip)
+}
+
+// publicSuffix is a small set of multi-label registry suffixes. A wildcard
+// of the suffix itself (*.co.uk) would match every name under that registry.
+func publicSuffix(host string) bool {
+	switch host {
+	case "co.uk", "org.uk", "ac.uk", "gov.uk", "me.uk", "net.uk",
+		"com.au", "net.au", "org.au", "edu.au",
+		"co.nz", "org.nz", "net.nz",
+		"co.jp", "or.jp", "ne.jp", "ac.jp",
+		"co.za", "co.in", "co.kr", "co.id",
+		"com.br", "com.mx", "com.ar", "com.tr",
+		"com.sg", "com.hk", "com.tw", "com.cn",
+		"com.pl", "com.pt":
+		return true
+	default:
+		return false
+	}
+}
+
 // ipExplicitlyAllowed is true when the IP itself (or localhost, for loopback)
-// is an allowlist entry. A hostname that merely resolves there is not enough.
+// is an env or instance allowlist entry. patterns must be dialPermitPatterns;
+// a hostname that merely resolves there is not enough.
 func ipExplicitlyAllowed(patterns []string, ip net.IP) bool {
 	ip = canonicalIP(ip)
 	if ip == nil {
@@ -550,8 +632,8 @@ func ipExplicitlyAllowed(patterns []string, ip net.IP) bool {
 	return false
 }
 
-// chooseDialIP picks a connectable address. Private, loopback, and link-local
-// addresses are skipped unless that IP is an allowlist entry.
+// chooseDialIP picks a connectable address. Blocked addresses are skipped
+// unless patterns (env and instance entries only) name that IP or localhost.
 func chooseDialIP(ips []net.IP, patterns []string) (net.IP, error) {
 	for _, ip := range ips {
 		c := canonicalIP(ip)
