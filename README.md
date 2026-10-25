@@ -541,15 +541,21 @@ Allowlists. Workspace admins (`workspaces:update`) edit the workspace list.
 Instance admins edit the organization list (every workspace in the org) and
 the instance list. Patterns are a host (`resultados.tse.jus.br`), an optional
 scheme and path prefix (`https://example.com/hooks/`), or a wildcard subdomain
-(`*.example.com`, one or more labels, not the apex). When
-`MEADOW_EGRESS_ALLOWLIST` or Settings egress entries are non-empty, the target
-must be on that list too. An empty egress list does not add a constraint.
-Egress does not yet gate telemetry, registry checks, or object storage.
+(`*.example.com`, one or more labels, not the apex, and not a public suffix
+such as `*.co.uk`). The egress list is `MEADOW_EGRESS_ALLOWLIST` union the
+instance list only. Instance admins edit it. Workspace and organization rows
+cannot widen it. When that list is non-empty, the target must be on it too.
+An empty egress list does not add a constraint. Egress does not yet gate
+telemetry, registry checks, or object storage.
 
 Redirects are followed (at most 5) and every hop is checked against the same
-lists. After DNS resolution the connection is pinned to one address. Private,
-loopback, link-local, and carrier-grade NAT addresses are blocked unless that
-IP (or `localhost`) is itself an allowlist entry. The client timeout is 10s,
+lists. A hop to a different host drops manifest headers and the Meadow signing
+headers. After DNS resolution the connection is pinned to one address. Private,
+loopback, link-local, carrier-grade NAT, this-network (`0.0.0.0/8`), IETF
+protocol (`192.0.0.0/24`), and benchmark (`198.18.0.0/15`) addresses are
+blocked unless that IP (or `localhost`, for loopback) is listed in the env
+bootstrap or the instance allowlist. Workspace and organization entries cannot
+name those addresses or `localhost`. The client timeout is 10s,
 or the action's `limits.timeout` when set (capped by
 `MEADOW_MAX_ACTION_TIMEOUT`).
 

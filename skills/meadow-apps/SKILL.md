@@ -189,7 +189,10 @@ actions:
   `update`/`insert` mutations support
   `capture` (bind `returning` columns into later steps) and `concat` arg values.
 - Webhook hosts must be on the webhook allowlist (`MEADOW_WEBHOOK_ALLOWLIST`
-  and Settings → Allowlists). `request.url` may use `{{args.name}}` (URL-escaped
+  and Settings → Allowlists). Egress, when set, is the env list union the
+  instance list (instance admins only). Private addresses and `localhost`
+  can be allowlisted only there; a name that resolves to one is refused.
+  `request.url` may use `{{args.name}}` (URL-escaped
   per path segment; slashes stay; `.` and `..` segments are rejected),
   `{{user.id}}`, `{{user.email}}`, `{{user.name}}`, `{{app.slug}}`, and
   `{{secret:name}}`. Example: `https://resultados.tse.jus.br/oficial/{{args.path}}`

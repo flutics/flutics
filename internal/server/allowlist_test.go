@@ -43,19 +43,36 @@ func TestAllowlistAPIRejectsMembers(t *testing.T) {
 		t.Fatalf("env dropped: %+v", page.Webhook.Env)
 	}
 
-	if st := owner.do("PUT", "/api/v1/admin/allowlists/egress", map[string]any{"scope": "org", "org": page.OrgSlug, "entries": []string{"*.example.com"}}, nil); st != 200 {
-		t.Fatalf("org put: %d", st)
+	if st := owner.do("PUT", "/api/v1/admin/allowlists/webhook", map[string]any{"scope": "org", "org": page.OrgSlug, "entries": []string{"*.example.com"}}, nil); st != 200 {
+		t.Fatalf("org webhook put: %d", st)
 	}
-	if st := admin.do("GET", path, nil, &page); st != 200 || len(page.Webhook.Org) != 0 {
+	if st := admin.do("GET", path, nil, &page); st != 200 || len(page.Webhook.Org) != 1 || page.Webhook.Org[0]["pattern"] != "*.example.com" {
 		t.Fatalf("org webhook: %+v", page.Webhook)
+	}
+	if st := owner.do("PUT", "/api/v1/admin/allowlists/webhook", map[string]any{"scope": "org", "org": page.OrgSlug, "entries": []string{"localhost"}}, nil); st != 400 {
+		t.Fatalf("org localhost: %d", st)
+	}
+	if st := admin.do("PUT", path+"/webhook", map[string]any{"entries": []string{"10.1.2.3"}}, nil); st != 400 {
+		t.Fatalf("workspace private ip: %d", st)
+	}
+	if st := admin.do("PUT", path+"/egress", map[string]any{"entries": []string{"example.com"}}, nil); st != 400 {
+		t.Fatalf("workspace egress: %d", st)
+	}
+	if st := owner.do("PUT", "/api/v1/admin/allowlists/egress", map[string]any{"scope": "org", "org": page.OrgSlug, "entries": []string{"example.com"}}, nil); st != 400 {
+		t.Fatalf("org egress: %d", st)
+	}
+	if st := owner.do("PUT", "/api/v1/admin/allowlists/egress", map[string]any{"scope": "instance", "entries": []string{"example.com"}}, nil); st != 200 {
+		t.Fatalf("instance egress: %d", st)
 	}
 	var again struct {
 		Egress struct {
-			Org []map[string]any `json:"org"`
+			Org       []map[string]any `json:"org"`
+			Workspace []map[string]any `json:"workspace"`
+			Instance  []map[string]any `json:"instance"`
 		} `json:"egress"`
 	}
-	if st := admin.do("GET", path, nil, &again); st != 200 || len(again.Egress.Org) != 1 || again.Egress.Org[0]["pattern"] != "*.example.com" || again.Egress.Org[0]["source"] != "org" {
-		t.Fatalf("org egress: %+v", again.Egress.Org)
+	if st := admin.do("GET", path, nil, &again); st != 200 || len(again.Egress.Org) != 0 || len(again.Egress.Workspace) != 0 || len(again.Egress.Instance) != 1 || again.Egress.Instance[0]["pattern"] != "example.com" {
+		t.Fatalf("instance egress page: %+v", again.Egress)
 	}
 	if st := member.do("PUT", "/api/v1/admin/allowlists/egress", map[string]any{"scope": "instance", "entries": []string{"example.com"}}, nil); st != 403 {
 		t.Fatalf("member instance put: %d", st)
