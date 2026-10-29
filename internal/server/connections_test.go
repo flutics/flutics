@@ -119,14 +119,14 @@ func TestConnectionsOverHTTP(t *testing.T) {
 		t.Fatalf("publish: %v", err)
 	}
 
-	// Running a Snowflake query: argument checks first, then 501.
+	// Running a Snowflake query: argument checks first, then auth required (OAuth).
 	q := "/api/v1/workspaces/ws-a/apps/warehouse-report/queries/revenue"
 	var res map[string]any
 	if st := owner.do("POST", q, map[string]any{"args": map[string]any{"since": "not a date"}}, &res); st != 400 {
 		t.Fatalf("bad arg: want 400, got %d %s", st, ErrorMessageFromJSON(res))
 	}
-	if st := owner.do("POST", q, map[string]any{"args": map[string]any{"since": "2026-01-01"}}, &res); st != 501 || ErrorMessageFromJSON(res) != "Snowflake execution not available yet" {
-		t.Fatalf("snowflake query: want 501, got %d %q", st, ErrorMessageFromJSON(res))
+	if st := owner.do("POST", q, map[string]any{"args": map[string]any{"since": "2026-01-01"}}, &res); st != 401 || !strings.Contains(ErrorMessageFromJSON(res), "connect Snowflake") {
+		t.Fatalf("snowflake query: want 401 auth, got %d %q", st, ErrorMessageFromJSON(res))
 	}
 
 	// In use: cannot be deleted; listed with its app.
