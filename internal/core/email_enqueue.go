@@ -34,21 +34,29 @@ func (s *Service) enqueueAfterCommitEmails(ctx context.Context, tx pgx.Tx, rt *a
 			continue
 		}
 		em := step.Email
-		subj, text, htmlBody, err := resolveEmailContent(em, templates, vals, rt.M)
-		if err != nil {
-			return err
-		}
 		recipients, err := s.resolveEmailRecipients(ctx, tx, rt, a, em, argMap, binds, vals)
 		if err != nil {
 			return err
 		}
 		for _, batch := range recipients {
+			batchVals := batch.vals
+			if batchVals == nil {
+				batchVals = vals
+			}
+			subj, text, htmlBody, err := resolveEmailContent(em, templates, batchVals, rt.M)
+			if err != nil {
+				return err
+			}
 			idem := em.IdempotencyKey
 			if idem == "" {
 				h := sha256.Sum256([]byte(strings.Join(batch.To, ",") + fmt.Sprint(batch.rowIndex)))
 				idem = fmt.Sprintf("%s:%s:%d:%d:%s", rt.Slug, a.ID, i, batch.rowIndex, hex.EncodeToString(h[:8]))
 			} else {
-				idem = renderEmailTemplate(idem, batch.vals, false)
+				rendered, err := renderEmailTemplate(idem, batchVals, false)
+				if err != nil {
+					return err
+				}
+				idem = rt.Slug + ":" + a.ID + ":" + rendered
 			}
 			from := strings.TrimSpace(em.From)
 			if from == "" {
@@ -68,7 +76,10 @@ func (s *Service) enqueueAfterCommitEmails(ctx context.Context, tx pgx.Tx, rt *a
 			if err != nil {
 				return err
 			}
-			replyTo := renderEmailTemplate(em.ReplyTo, batch.vals, false)
+			replyTo, err := renderEmailTemplate(em.ReplyTo, batchVals, false)
+			if err != nil {
+				return err
+			}
 			var outID string
 			err = tx.QueryRow(ctx, `insert into meadow.email_outbox(
 				workspace_id, app_id, app_slug, action_id, step, correlation_id, idempotency_key,
@@ -110,7 +121,7 @@ func forbiddenEmailRecipientField(anon bool, raw string) error {
 	if !anon {
 		return nil
 	}
-	if strings.Contains(raw, "{{args.") || strings.Contains(raw, "{{user.") {
+	if manifest.EmailRecipientUsesForbiddenTemplateKey(raw) {
 		return errf(400, "anonymous or external actions cannot use dynamic email recipients")
 	}
 	return nil
@@ -126,26 +137,45 @@ func resolveEmailContent(em *manifest.EmailStep, templates map[string]*manifest.
 	} else {
 		subj, text, htmlBody = em.Subject, em.Text, em.HTML
 	}
-	subj = renderEmailTemplate(subj, vals, false)
-	text = renderEmailTemplate(text, vals, false)
-	htmlBody = renderEmailTemplate(htmlBody, vals, true)
+	subj, err = renderEmailTemplate(subj, vals, false)
+	if err != nil {
+		return "", "", "", err
+	}
+	text, err = renderEmailTemplate(text, vals, false)
+	if err != nil {
+		return "", "", "", err
+	}
+	htmlBody, err = renderEmailTemplate(htmlBody, vals, true)
+	if err != nil {
+		return "", "", "", err
+	}
+	if err := emailTemplateMissingRowKey(subj, vals); err != nil {
+		return "", "", "", err
+	}
+	if err := emailTemplateMissingRowKey(text, vals); err != nil {
+		return "", "", "", err
+	}
+	if err := emailTemplateMissingRowKey(htmlBody, vals); err != nil {
+		return "", "", "", err
+	}
 	if strings.TrimSpace(subj) == "" || (text == "" && htmlBody == "") {
 		return "", "", "", errf(500, "email step needs subject and body")
 	}
 	return subj, text, htmlBody, nil
 }
 
-func renderEmailTemplate(s string, vals map[string]string, escapeHTML bool) string {
-	return tmplRe.ReplaceAllStringFunc(s, func(m string) string {
+func renderEmailTemplate(s string, vals map[string]string, escapeHTML bool) (string, error) {
+	var rerr error
+	out := tmplRe.ReplaceAllStringFunc(s, func(m string) string {
 		k := tmplRe.FindStringSubmatch(m)[1]
 		if strings.HasPrefix(k, "secret:") {
 			return m
 		}
 		v, ok := vals[k]
-		if strings.HasPrefix(k, "row.") {
-			ok = true
-		}
 		if !ok {
+			if strings.HasPrefix(k, "row.") {
+				rerr = errf(500, "unknown template key %q", k)
+			}
 			return m
 		}
 		if escapeHTML {
@@ -153,6 +183,24 @@ func renderEmailTemplate(s string, vals map[string]string, escapeHTML bool) stri
 		}
 		return v
 	})
+	return out, rerr
+}
+
+func emailTemplateMissingRowKey(rendered string, vals map[string]string) error {
+	var missing string
+	tmplRe.ReplaceAllStringFunc(rendered, func(m string) string {
+		k := tmplRe.FindStringSubmatch(m)[1]
+		if strings.HasPrefix(k, "row.") {
+			if _, ok := vals[k]; !ok {
+				missing = k
+			}
+		}
+		return m
+	})
+	if missing != "" {
+		return errf(500, "unknown template key %q", missing)
+	}
+	return nil
 }
 
 func (s *Service) resolveEmailRecipients(ctx context.Context, tx pgx.Tx, rt *appRuntime, a *manifest.Action, em *manifest.EmailStep, argMap map[string]*manifest.Arg, binds, vals map[string]string) ([]emailRecipientBatch, error) {
@@ -167,13 +215,16 @@ func (s *Service) resolveEmailRecipients(ctx context.Context, tx pgx.Tx, rt *app
 		out := []string{}
 		seen := map[string]bool{}
 		for _, raw := range list {
-			rendered := renderEmailTemplate(raw, vmap, false)
+			rendered, err := renderEmailTemplate(raw, vmap, false)
+			if err != nil {
+				return nil, err
+			}
 			for _, part := range strings.Split(rendered, ",") {
 				part = strings.TrimSpace(part)
 				if part == "" {
 					continue
 				}
-				if anon && (strings.Contains(raw, "{{args.") || strings.Contains(raw, "{{user.") || strings.Contains(part, "{{")) {
+				if anon && (manifest.EmailRecipientUsesForbiddenTemplateKey(raw) || strings.Contains(part, "{{")) {
 					return nil, errf(400, "anonymous or external actions cannot use dynamic email recipients")
 				}
 				addr, err := mail.ParseAddress(part)
@@ -325,7 +376,7 @@ func (s *Service) checkEmailDailyQuota(ctx context.Context, tx pgx.Tx, wsID stri
 	maxDay := 2000
 	var n int
 	_ = s.DB.QueryRow(ctx, `select max_per_day from meadow.workspace_email_settings where workspace_id = $1`, wsID).Scan(&maxDay)
-	err := tx.QueryRow(ctx, `select count(*) from meadow.email_outbox where workspace_id = $1 and created_at >= date_trunc('day', now())`, wsID).Scan(&n)
+	err := tx.QueryRow(ctx, `select coalesce(sum(cardinality(to_addrs)+cardinality(cc_addrs)+cardinality(bcc_addrs)),0)::int from meadow.email_outbox where workspace_id = $1 and created_at >= date_trunc('day', now())`, wsID).Scan(&n)
 	if err != nil {
 		return err
 	}
@@ -418,7 +469,10 @@ func (s *Service) buildEmailAttachments(ctx context.Context, tx pgx.Tx, rt *appR
 		if upID == "" {
 			continue
 		}
-		fn := renderEmailTemplate(orDefault(a.Filename, a.File), vals, false)
+		fn, err := renderEmailTemplate(orDefault(a.Filename, a.File), vals, false)
+		if err != nil {
+			return nil, err
+		}
 		var ct string
 		var size int64
 		if err := tx.QueryRow(ctx, `select content_type, byte_size from meadow.app_uploads where id = $1`, upID).Scan(&ct, &size); err != nil {
@@ -429,13 +483,8 @@ func (s *Service) buildEmailAttachments(ctx context.Context, tx pgx.Tx, rt *appR
 			return nil, errf(400, "attachments exceed 10 MiB")
 		}
 		metas = append(metas, attMeta{UploadID: upID, Filename: fn, ContentType: ct, ByteSize: size})
-		_, err = tx.Exec(ctx, `update meadow.app_uploads set expires_at = greatest(expires_at, now() + interval '7 days') where id = $1`, upID)
+		_, err = tx.Exec(ctx, `update meadow.app_uploads set expires_at = greatest(expires_at, now() + interval '7 days'), consumed_at = now() where id = $1`, upID)
 		if err != nil {
-			return nil, err
-		}
-	}
-	for _, m := range metas {
-		if err := s.MarkUploadConsumed(ctx, m.UploadID); err != nil {
 			return nil, err
 		}
 	}

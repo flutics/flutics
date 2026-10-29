@@ -976,7 +976,7 @@ func validateTransactionAction(r *Result, p string, a *Action, m *Manifest, tabl
 			}
 			if a.AllowAnonymous || a.AllowExternal || m.Access.Public || m.Access.External {
 				for _, raw := range append(append(step.Email.To, step.Email.Cc...), step.Email.Bcc...) {
-					if strings.Contains(raw, "{{args.") || strings.Contains(raw, "{{user.") {
+					if EmailRecipientUsesForbiddenTemplateKey(raw) {
 						r.err(sp+".to", "anonymous or external actions cannot use dynamic email recipients")
 					}
 				}

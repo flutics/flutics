@@ -16,7 +16,7 @@ func TestWebhookOutboxNoPlaintextSecrets(t *testing.T) {
 		URL: "https://example.com/{{secret:hook}}", Headers: map[string]string{"Authorization": "Bearer {{secret:hook}}"},
 	}}}}
 	vals := webhookVals(rt, a.ID, &Identity{UserID: f.owner.ID, Email: f.owner.Email}, nil, nil)
-	target, body, headers, _, err := renderWebhookRequest(a.AfterCommit[0].Webhook, vals)
+	target, body, headers, _, secretSlots, err := renderWebhookRequest(a.AfterCommit[0].Webhook, vals)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,14 +27,17 @@ func TestWebhookOutboxNoPlaintextSecrets(t *testing.T) {
 		WorkspaceID: rt.WorkspaceID,
 		Type:        "test.after_commit",
 		Delivery: &events.EventDelivery{Webhook: &events.EventWebhook{
-			URL: target, Headers: headers, Body: body,
+			URL: target, Headers: headers, Body: body, SecretSlots: secretSlots,
 		}},
 	}
 	raw, _ := json.Marshal(ev)
 	if strings.Contains(string(raw), "super-secret-token") {
 		t.Fatal("plaintext secret in outbox JSON")
 	}
-	if !strings.Contains(string(raw), "{{secret:hook}}") {
-		t.Fatal("placeholder missing")
+	if strings.Contains(string(raw), "{{secret:hook}}") {
+		t.Fatal("manifest secret placeholder must be replaced with marker at enqueue")
+	}
+	if len(secretSlots) != 2 {
+		t.Fatalf("secret slots=%v", secretSlots)
 	}
 }
