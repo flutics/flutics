@@ -7,28 +7,30 @@ import "strings"
 
 // Manifest is the normalized form of meadow.yaml. It is stored as JSON per app version.
 type Manifest struct {
-	Manifest      int            `json:"manifest"`
-	Kind          string         `json:"kind"` // app | dataset
-	Name          string         `json:"name"`
-	Slug          string         `json:"slug"`
-	Description   string         `json:"description,omitempty"`
-	Workspace     string         `json:"workspace,omitempty"`
-	Category      string         `json:"category,omitempty"`
-	Color         string         `json:"color,omitempty"`
-	Version       string         `json:"version,omitempty"`
-	Toolchain     string         `json:"toolchain"`
-	Owners        []string       `json:"owners,omitempty"`
-	Connections   []*Connection  `json:"connections,omitempty"`
-	Sequences     []Sequence     `json:"sequences,omitempty" yaml:"sequences"`
-	StateMachines []StateMachine `json:"state_machines,omitempty"`
-	Tables        []*Table       `json:"tables"`
-	Queries       []*Query       `json:"queries"`
-	Actions       []*Action      `json:"actions"`
-	Exports       []*Export      `json:"exports"`
-	Imports       []string       `json:"imports,omitempty"`
-	Uploads       *Uploads       `json:"uploads,omitempty" yaml:"uploads"`
-	Access        Access         `json:"access,omitempty"`
-	Permissions   []string       `json:"permissions,omitempty" yaml:"permissions"`
+	Manifest       int              `json:"manifest"`
+	Kind           string           `json:"kind"` // app | dataset
+	Name           string           `json:"name"`
+	Slug           string           `json:"slug"`
+	Description    string           `json:"description,omitempty"`
+	Workspace      string           `json:"workspace,omitempty"`
+	Category       string           `json:"category,omitempty"`
+	Color          string           `json:"color,omitempty"`
+	Version        string           `json:"version,omitempty"`
+	Toolchain      string           `json:"toolchain"`
+	Owners         []string         `json:"owners,omitempty"`
+	Connections    []*Connection    `json:"connections,omitempty"`
+	Secrets        []*SecretRef     `json:"secrets,omitempty" yaml:"secrets"`
+	Sequences      []Sequence       `json:"sequences,omitempty" yaml:"sequences"`
+	StateMachines  []StateMachine   `json:"state_machines,omitempty"`
+	Tables         []*Table         `json:"tables"`
+	Queries        []*Query         `json:"queries"`
+	Actions        []*Action        `json:"actions"`
+	Exports        []*Export        `json:"exports"`
+	Imports        []string         `json:"imports,omitempty"`
+	Uploads        *Uploads         `json:"uploads,omitempty" yaml:"uploads"`
+	EmailTemplates []*EmailTemplate `json:"email_templates,omitempty" yaml:"email_templates"`
+	Access         Access           `json:"access,omitempty"`
+	Permissions    []string         `json:"permissions,omitempty" yaml:"permissions"`
 }
 
 // Access declares whether an app may be shared with external users or opened anonymously.
@@ -45,6 +47,12 @@ type Access struct {
 type Connection struct {
 	Name string `json:"name" yaml:"name"`
 	Kind string `json:"kind" yaml:"kind"` // snowflake
+}
+
+// SecretRef declares a workspace or shared instance secret an app may use.
+type SecretRef struct {
+	Name        string `json:"name" yaml:"name"`
+	Description string `json:"description,omitempty" yaml:"description"`
 }
 
 // ConnectionKinds are the supported external connection kinds.
@@ -178,6 +186,37 @@ type Action struct {
 // AfterCommitStep runs after the transaction commits (via the outbox worker).
 type AfterCommitStep struct {
 	Webhook *WebhookRequest `json:"webhook,omitempty" yaml:"webhook"`
+	Email   *EmailStep      `json:"email,omitempty" yaml:"email"`
+}
+
+// EmailStep sends transactional email after commit.
+type EmailStep struct {
+	To             []string          `json:"to,omitempty" yaml:"to"`
+	Cc             []string          `json:"cc,omitempty" yaml:"cc"`
+	Bcc            []string          `json:"bcc,omitempty" yaml:"bcc"`
+	ToQuery        string            `json:"to_query,omitempty" yaml:"to_query"`
+	PerRow         bool              `json:"per_row,omitempty" yaml:"per_row"`
+	From           string            `json:"from,omitempty" yaml:"from"`
+	ReplyTo        string            `json:"reply_to,omitempty" yaml:"reply_to"`
+	Subject        string            `json:"subject,omitempty" yaml:"subject"`
+	Text           string            `json:"text,omitempty" yaml:"text"`
+	HTML           string            `json:"html,omitempty" yaml:"html"`
+	Template       string            `json:"template,omitempty" yaml:"template"`
+	Attachments    []EmailAttachment `json:"attachments,omitempty" yaml:"attachments"`
+	IdempotencyKey string            `json:"idempotency_key,omitempty" yaml:"idempotency_key"`
+}
+
+type EmailAttachment struct {
+	File     string `json:"file" yaml:"file"`
+	Filename string `json:"filename,omitempty" yaml:"filename"`
+}
+
+// EmailTemplate is a reusable message layout.
+type EmailTemplate struct {
+	ID      string `json:"id" yaml:"id"`
+	Subject string `json:"subject,omitempty" yaml:"subject"`
+	Text    string `json:"text,omitempty" yaml:"text"`
+	HTML    string `json:"html,omitempty" yaml:"html"`
 }
 
 // Visibility levels for tables and exports.
