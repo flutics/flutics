@@ -199,6 +199,25 @@ func TestResealRotatesBlob(t *testing.T) {
 	if next[0] != 0x01 {
 		t.Fatal("expected prefixed blob after reseal")
 	}
+
+	dirPlain := []byte(`{"client_email":"svc@test","private_key":"x"}`)
+	dirEnc, err := f.s.Ring().Seal(dirPlain)
+	must(t, err)
+	_, err = f.s.DB.Exec(ctx, `insert into meadow.directory_syncs(workspace_id, provider, admin_email, credentials_enc, enabled, sync_every_seconds)
+		values ($1, 'google', 'admin@test', $2, false, 1800) on conflict (workspace_id) do update set credentials_enc = excluded.credentials_enc`, f.wsA.ID, dirEnc)
+	must(t, err)
+	rep, err = f.s.Reseal(ctx)
+	must(t, err)
+	if rep.DirectorySyncs != 1 {
+		t.Fatalf("directory reseal count %d", rep.DirectorySyncs)
+	}
+	var dirNext []byte
+	must(t, f.s.DB.QueryRow(ctx, `select credentials_enc from meadow.directory_syncs where workspace_id = $1`, f.wsA.ID).Scan(&dirNext))
+	gotDir, err := f.s.Ring().Open(dirNext)
+	must(t, err)
+	if string(gotDir) != string(dirPlain) {
+		t.Fatal("directory credentials after reseal")
+	}
 }
 
 func TestSCIMTokenExpiry(t *testing.T) {

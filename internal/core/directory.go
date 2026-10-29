@@ -133,13 +133,32 @@ func (s *Service) SetPassword(ctx context.Context, userID, password string) erro
 }
 
 // SetUserStatus suspends or reactivates a user. Suspension revokes sessions and tokens immediately.
+// Non-directory status changes clear directory_suspended so admin actions are not undone by sync.
 func (s *Service) SetUserStatus(ctx context.Context, userID, status string) error {
 	if status != "active" && status != "suspended" {
 		return errf(400, "status must be active or suspended")
 	}
-	if _, err := s.DB.Exec(ctx, `update meadow.users set status = $2 where id = $1`, userID, status); err != nil {
+	if isDirectoryStatusChange(ctx) {
+		if _, err := s.DB.Exec(ctx, `update meadow.users set status = $2 where id = $1`, userID, status); err != nil {
+			return err
+		}
+	} else if _, err := s.DB.Exec(ctx, `update meadow.users set status = $2, directory_suspended = false where id = $1`, userID, status); err != nil {
 		return err
 	}
+	return s.afterUserStatusChange(ctx, userID, status)
+}
+
+type directoryStatusCtxKey struct{}
+
+func ctxDirectoryStatusChange(ctx context.Context) context.Context {
+	return context.WithValue(ctx, directoryStatusCtxKey{}, true)
+}
+
+func isDirectoryStatusChange(ctx context.Context) bool {
+	return ctx.Value(directoryStatusCtxKey{}) != nil
+}
+
+func (s *Service) afterUserStatusChange(ctx context.Context, userID, status string) error {
 	if status == "suspended" {
 		s.DB.Exec(ctx, `delete from meadow.sessions where user_id = $1`, userID)
 		s.DB.Exec(ctx, `update meadow.api_tokens set revoked_at = now() where user_id = $1 and revoked_at is null`, userID)
@@ -663,8 +682,13 @@ func (s *Service) DeleteGroup(ctx context.Context, wsID, groupID string) error {
 	return err
 }
 
-// SetGroupMembers replaces a group's members; new members join the workspace.
-func (s *Service) SetGroupMembers(ctx context.Context, wsID, groupID string, userIDs []string) error {
+// SetGroupMembers replaces a group's members; new members join the workspace unless skipWorkspaceJoin is true.
+func (s *Service) SetGroupMembers(ctx context.Context, wsID, groupID string, userIDs []string, skipWorkspaceJoin ...bool) error {
+	noJoin := len(skipWorkspaceJoin) > 0 && skipWorkspaceJoin[0]
+	return s.setGroupMembers(ctx, wsID, groupID, userIDs, noJoin)
+}
+
+func (s *Service) setGroupMembers(ctx context.Context, wsID, groupID string, userIDs []string, skipWorkspaceJoin bool) error {
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return err
@@ -674,7 +698,15 @@ func (s *Service) SetGroupMembers(ctx context.Context, wsID, groupID string, use
 		return err
 	}
 	for _, u := range userIDs {
-		if _, err := tx.Exec(ctx, `insert into meadow.workspace_members(workspace_id, user_id) values ($1,$2) on conflict do nothing`, wsID, u); err != nil {
+		if skipWorkspaceJoin {
+			var inWS bool
+			if err := tx.QueryRow(ctx, `select exists(select 1 from meadow.workspace_members where workspace_id = $1 and user_id = $2)`, wsID, u).Scan(&inWS); err != nil {
+				return err
+			}
+			if !inWS {
+				continue
+			}
+		} else if _, err := tx.Exec(ctx, `insert into meadow.workspace_members(workspace_id, user_id) values ($1,$2) on conflict do nothing`, wsID, u); err != nil {
 			return errf(400, "unknown user %s", u)
 		}
 		if _, err := tx.Exec(ctx, `insert into meadow.group_members(group_id, user_id) values ($1,$2) on conflict do nothing`, groupID, u); err != nil {

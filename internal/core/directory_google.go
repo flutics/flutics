@@ -30,7 +30,6 @@ const (
 	googleDirectoryMaxPages    = 200
 	googleDirectoryReadLimit   = 1 << 20
 	googleDirectoryErrLimit    = 512
-	googleDirectorySweepMaxPct = 0.20
 )
 
 var googleDirectoryScopes = []string{
@@ -75,7 +74,8 @@ func GoogleDirectoryRunTimeout() time.Duration {
 }
 
 // RunGoogleDirectorySync pulls users and groups for one workspace.
-func (s *Service) RunGoogleDirectorySync(ctx context.Context, wsID string) error {
+// When forceSweep is true, the large-removal safety guard is bypassed once (manual run-now only).
+func (s *Service) RunGoogleDirectorySync(ctx context.Context, wsID string, forceSweep bool) error {
 	ctx, cancel := context.WithTimeout(ctx, googleDirectoryRunTimeout)
 	defer cancel()
 
@@ -118,7 +118,7 @@ func (s *Service) RunGoogleDirectorySync(ctx context.Context, wsID string) error
 		s.recordDirectorySyncRun(ctx, wsID, nil, err)
 		return err
 	}
-	stats, err := s.applyGoogleDirectory(ctx, w, users, groups, hc)
+	stats, err := s.applyGoogleDirectory(ctx, w, users, groups, hc, forceSweep)
 	s.recordDirectorySyncRun(ctx, wsID, stats, err)
 	return err
 }
@@ -253,28 +253,43 @@ func (s *Service) isWorkspaceOwner(ctx context.Context, wsID, userID string) boo
 	return ok
 }
 
-func (s *Service) countWorkspaceOwners(ctx context.Context, wsID string) int {
-	ownerRole := s.BuiltinRoleID(ctx, "Owner")
-	if ownerRole == "" {
-		return 0
-	}
-	var n int
-	s.DB.QueryRow(ctx, `select count(*) from meadow.role_bindings where workspace_id = $1 and subject_type = 'user' and role_id = $2`, wsID, ownerRole).Scan(&n)
-	return n
-}
-
 func (s *Service) countUserWorkspaces(ctx context.Context, userID string) int {
 	var n int
 	s.DB.QueryRow(ctx, `select count(*) from meadow.workspace_members where user_id = $1`, userID).Scan(&n)
 	return n
 }
 
+func (s *Service) hasGoogleWorkspaceMembership(ctx context.Context, wsID, userID string) bool {
+	var ok bool
+	s.DB.QueryRow(ctx, `select exists(select 1 from meadow.workspace_members where workspace_id = $1 and user_id = $2 and source = 'google')`, wsID, userID).Scan(&ok)
+	return ok
+}
+
+func googleSweepWouldAbort(memberCount, wouldChange int) bool {
+	if wouldChange == 0 {
+		return false
+	}
+	pct := (memberCount*20 + 99) / 100
+	threshold := pct
+	if threshold < 5 {
+		threshold = 5
+	}
+	return wouldChange > threshold
+}
+
 func (s *Service) suspendForDirectory(ctx context.Context, userID string) error {
-	if err := s.SetUserStatus(ctx, userID, "suspended"); err != nil {
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
 		return err
 	}
-	_, err := s.DB.Exec(ctx, `update meadow.users set directory_suspended = true where id = $1`, userID)
-	return err
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `update meadow.users set status = 'suspended', directory_suspended = true where id = $1`, userID); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	return s.afterUserStatusChange(ctx, userID, "suspended")
 }
 
 func (s *Service) reactivateFromDirectory(ctx context.Context, userID string) error {
@@ -285,14 +300,36 @@ func (s *Service) reactivateFromDirectory(ctx context.Context, userID string) er
 	if !dirSusp {
 		return nil
 	}
-	if err := s.SetUserStatus(ctx, userID, "active"); err != nil {
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
 		return err
 	}
-	_, err := s.DB.Exec(ctx, `update meadow.users set directory_suspended = false where id = $1`, userID)
-	return err
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `update meadow.users set status = 'active', directory_suspended = false where id = $1`, userID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
-func (s *Service) applyGoogleDirectory(ctx context.Context, w *Workspace, users []googleUser, groups []googleGroup, hc *http.Client) (map[string]any, error) {
+func reloadWorkspaceMembers(ctx context.Context, s *Service, wsID string) (map[string]bool, error) {
+	out := map[string]bool{}
+	mrows, err := s.DB.Query(ctx, `select user_id from meadow.workspace_members where workspace_id = $1`, wsID)
+	if err != nil {
+		return nil, err
+	}
+	for mrows.Next() {
+		var uid string
+		if err := mrows.Scan(&uid); err != nil {
+			mrows.Close()
+			return nil, err
+		}
+		out[uid] = true
+	}
+	mrows.Close()
+	return out, nil
+}
+
+func (s *Service) applyGoogleDirectory(ctx context.Context, w *Workspace, users []googleUser, groups []googleGroup, hc *http.Client, forceSweep bool) (map[string]any, error) {
 	if len(users) == 0 {
 		return nil, errors.New("google directory returned no users; sync aborted")
 	}
@@ -356,7 +393,7 @@ func (s *Service) applyGoogleDirectory(ctx context.Context, w *Workspace, users 
 		}
 
 		if gu.Suspended {
-			if u.Status == "active" {
+			if u.Status == "active" && s.hasGoogleWorkspaceMembership(ctx, w.ID, u.ID) {
 				if err := s.suspendForDirectory(ctx, u.ID); err != nil {
 					return nil, err
 				}
@@ -365,7 +402,7 @@ func (s *Service) applyGoogleDirectory(ctx context.Context, w *Workspace, users 
 			continue
 		}
 		activeGoogle[u.ID] = true
-		if u.Status == "suspended" {
+		if u.Status == "suspended" && s.hasGoogleWorkspaceMembership(ctx, w.ID, u.ID) {
 			if err := s.reactivateFromDirectory(ctx, u.ID); err != nil {
 				return nil, err
 			}
@@ -407,30 +444,18 @@ func (s *Service) applyGoogleDirectory(ctx context.Context, w *Workspace, users 
 		if s.IsInstanceAdmin(ctx, r.id) || s.isWorkspaceOwner(ctx, w.ID, r.id) {
 			continue
 		}
-		if s.isWorkspaceOwner(ctx, w.ID, r.id) && s.countWorkspaceOwners(ctx, w.ID) <= 1 {
-			continue
-		}
 		wouldChange++
 	}
-	if len(googleMembers) > 0 && float64(wouldChange)/float64(len(googleMembers)) > googleDirectorySweepMaxPct {
-		return nil, fmt.Errorf("directory sync would remove or suspend %.0f%% of google-sourced members; sync aborted", 100*float64(wouldChange)/float64(len(googleMembers)))
+	if !forceSweep && googleSweepWouldAbort(len(googleMembers), wouldChange) {
+		return nil, fmt.Errorf("directory sync would remove or suspend %d of %d google-sourced members; sync aborted", wouldChange, len(googleMembers))
 	}
 
-	ownerRole := s.BuiltinRoleID(ctx, "Owner")
 	for _, r := range googleMembers {
 		if activeGoogle[r.id] || r.status != "active" {
 			continue
 		}
-		if s.IsInstanceAdmin(ctx, r.id) {
+		if s.IsInstanceAdmin(ctx, r.id) || s.isWorkspaceOwner(ctx, w.ID, r.id) {
 			continue
-		}
-		if ownerRole != "" {
-			var isOwner bool
-			s.DB.QueryRow(ctx, `select exists(select 1 from meadow.role_bindings where workspace_id = $1 and subject_type = 'user' and subject_id = $2 and role_id = $3)`,
-				w.ID, r.id, ownerRole).Scan(&isOwner)
-			if isOwner && s.countWorkspaceOwners(ctx, w.ID) <= 1 {
-				continue
-			}
 		}
 		if s.countUserWorkspaces(ctx, r.id) <= 1 {
 			if err := s.suspendForDirectory(ctx, r.id); err != nil {
@@ -445,6 +470,10 @@ func (s *Service) applyGoogleDirectory(ctx context.Context, w *Workspace, users 
 		}
 	}
 
+	wsMembers, err = reloadWorkspaceMembers(ctx, s, w.ID)
+	if err != nil {
+		return nil, err
+	}
 	groupStats := struct{ groups, members int }{}
 	gs, err := s.ListGroups(ctx, w.ID)
 	if err != nil {
@@ -494,7 +523,7 @@ func (s *Service) applyGoogleDirectory(ctx context.Context, w *Workspace, users 
 			}
 			want = append(want, u.ID)
 		}
-		if err := s.SetGroupMembers(ctx, w.ID, g.ID, want); err != nil {
+		if err := s.SetGroupMembers(ctx, w.ID, g.ID, want, true); err != nil {
 			return nil, err
 		}
 		groupStats.members += len(want)
@@ -525,7 +554,7 @@ func (s *Service) DirectorySyncJob(ctx context.Context) error {
 				continue
 			}
 			runCtx, cancel := context.WithTimeout(ctx, googleDirectoryRunTimeout)
-			err := s.RunGoogleDirectorySync(runCtx, wsID)
+			err := s.RunGoogleDirectorySync(runCtx, wsID, false)
 			cancel()
 			if err != nil {
 				slog.WarnContext(ctx, "directory sync failed", "workspace_id", wsID, "err", err)
