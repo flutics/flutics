@@ -16,7 +16,7 @@ func TestWebhookOutboxNoPlaintextSecrets(t *testing.T) {
 		URL: "https://example.com/{{secret:hook}}", Headers: map[string]string{"Authorization": "Bearer {{secret:hook}}"},
 	}}}}
 	vals := webhookVals(rt, a.ID, &Identity{UserID: f.owner.ID, Email: f.owner.Email}, nil, nil)
-	target, body, headers, _, secretSlots, err := renderWebhookRequest(a.AfterCommit[0].Webhook, vals)
+	target, body, headers, _, secretSlots, _, err := renderWebhookRequest(a.AfterCommit[0].Webhook, vals)
 	if err != nil {
 		t.Fatal(err)
 	}
