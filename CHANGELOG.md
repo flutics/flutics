@@ -8,9 +8,10 @@
 
 ### Security
 - Webhook signing secrets and URL `{{secret:}}` values are no longer persisted in plaintext in `meadow.event_outbox`.
+- **Review fixes:** workspace email test send uses stored workspace SMTP only (no client `config`); webhook `{{secret:}}` only on manifest placeholders with user-value template injection blocked; stricter anonymous email recipient validation; SMTP egress allowlist on dial; vault `-reseal` with existing secrets; disabled workspace email no longer falls back to instance SMTP; email outbox claims one message per batch with lease checks on completion; sync `call_webhook` resolves `{{secret:}}` via the vault like async delivery.
 
 ### Deprecated
-- Undeclared `MEADOW_SECRET_<NAME>` env fallback for webhooks (still works with a publish warning).
+- Undeclared `MEADOW_SECRET_<NAME>` env fallback for webhooks is removed; secrets must be declared in the manifest and stored in the vault.
 
 Screenshots under `docs/screenshots/` were not updated in this PR (agent constraint).
 

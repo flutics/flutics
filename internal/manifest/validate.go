@@ -974,6 +974,13 @@ func validateTransactionAction(r *Result, p string, a *Action, m *Manifest, tabl
 			if len(step.Email.To) == 0 && step.Email.ToQuery == "" {
 				r.err(sp+".to", "to or to_query is required")
 			}
+			if a.AllowAnonymous || a.AllowExternal || m.Access.Public || m.Access.External {
+				for _, raw := range append(append(step.Email.To, step.Email.Cc...), step.Email.Bcc...) {
+					if strings.Contains(raw, "{{args.") || strings.Contains(raw, "{{user.") {
+						r.err(sp+".to", "anonymous or external actions cannot use dynamic email recipients")
+					}
+				}
+			}
 			continue
 		}
 		if step.Webhook == nil || step.Webhook.URL == "" {

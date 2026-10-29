@@ -3,7 +3,6 @@ package core
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -347,11 +346,7 @@ func (s *Service) resolveAppSecret(ctx context.Context, rt *appRuntime, name, co
 		}
 	}
 	if !decl {
-		v := os.Getenv("MEADOW_SECRET_" + strings.ToUpper(name))
-		if v == "" {
-			return "", errf(500, "webhook secret %q is not configured", name)
-		}
-		return v, nil
+		return "", errf(500, "secret %q is not declared in the app manifest", name)
 	}
 	plain, meta, err := s.Vault.Get(ctx, vault.Scope{Kind: "workspace", WorkspaceID: rt.WorkspaceID}, name)
 	if err == nil {

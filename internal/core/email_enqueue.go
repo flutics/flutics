@@ -45,10 +45,10 @@ func (s *Service) enqueueAfterCommitEmails(ctx context.Context, tx pgx.Tx, rt *a
 		for _, batch := range recipients {
 			idem := em.IdempotencyKey
 			if idem == "" {
-				h := sha256.Sum256([]byte(strings.Join(batch.To, ",")))
-				idem = fmt.Sprintf("%s:%d:%s", correlationID, i, hex.EncodeToString(h[:8]))
+				h := sha256.Sum256([]byte(strings.Join(batch.To, ",") + fmt.Sprint(batch.rowIndex)))
+				idem = fmt.Sprintf("%s:%s:%d:%d:%s", rt.Slug, a.ID, i, batch.rowIndex, hex.EncodeToString(h[:8]))
 			} else {
-				idem = renderEmailTemplate(idem, vals, false)
+				idem = renderEmailTemplate(idem, batch.vals, false)
 			}
 			from := strings.TrimSpace(em.From)
 			if from == "" {
@@ -60,15 +60,15 @@ func (s *Service) enqueueAfterCommitEmails(ctx context.Context, tx pgx.Tx, rt *a
 			if err := s.checkEmailFrom(ctx, rt.WorkspaceID, from); err != nil {
 				return err
 			}
-			if err := s.checkEmailDailyQuota(ctx, tx, rt.WorkspaceID); err != nil {
+			if err := s.checkEmailDailyQuota(ctx, tx, rt.WorkspaceID, len(batch.To)+len(batch.Cc)+len(batch.Bcc)); err != nil {
 				return err
 			}
 			msgID := fmt.Sprintf("<%s@meadow>", events.NewID())
-			attJSON, err := s.buildEmailAttachments(ctx, tx, rt, em, argMap, args, vals, id)
+			attJSON, err := s.buildEmailAttachments(ctx, tx, rt, em, argMap, args, batch.vals, id)
 			if err != nil {
 				return err
 			}
-			replyTo := renderEmailTemplate(em.ReplyTo, vals, false)
+			replyTo := renderEmailTemplate(em.ReplyTo, batch.vals, false)
 			var outID string
 			err = tx.QueryRow(ctx, `insert into meadow.email_outbox(
 				workspace_id, app_id, app_slug, action_id, step, correlation_id, idempotency_key,
@@ -95,6 +95,8 @@ func (s *Service) enqueueAfterCommitEmails(ctx context.Context, tx pgx.Tx, rt *a
 
 type emailRecipientBatch struct {
 	To, Cc, Bcc []string
+	vals        map[string]string
+	rowIndex    int
 }
 
 func emailVals(rt *appRuntime, id *Identity, binds, stepVars map[string]string) map[string]string {
@@ -102,6 +104,16 @@ func emailVals(rt *appRuntime, id *Identity, binds, stepVars map[string]string) 
 	vals["now"] = time.Now().UTC().Format(time.RFC3339)
 	vals["today"] = time.Now().UTC().Format("2006-01-02")
 	return vals
+}
+
+func forbiddenEmailRecipientField(anon bool, raw string) error {
+	if !anon {
+		return nil
+	}
+	if strings.Contains(raw, "{{args.") || strings.Contains(raw, "{{user.") {
+		return errf(400, "anonymous or external actions cannot use dynamic email recipients")
+	}
+	return nil
 }
 
 func resolveEmailContent(em *manifest.EmailStep, templates map[string]*manifest.EmailTemplate, vals map[string]string, m *manifest.Manifest) (subj, text, htmlBody string, err error) {
@@ -145,19 +157,24 @@ func renderEmailTemplate(s string, vals map[string]string, escapeHTML bool) stri
 
 func (s *Service) resolveEmailRecipients(ctx context.Context, tx pgx.Tx, rt *appRuntime, a *manifest.Action, em *manifest.EmailStep, argMap map[string]*manifest.Arg, binds, vals map[string]string) ([]emailRecipientBatch, error) {
 	anon := a.AllowAnonymous || a.AllowExternal || rt.M.Access.Public || rt.M.Access.External
+	for _, raw := range append(append([]string{}, em.To...), append(em.Cc, em.Bcc...)...) {
+		if err := forbiddenEmailRecipientField(anon, raw); err != nil {
+			return nil, err
+		}
+	}
 	var batches []emailRecipientBatch
-	addrs := func(list []string) ([]string, error) {
+	addrs := func(list []string, vmap map[string]string) ([]string, error) {
 		out := []string{}
 		seen := map[string]bool{}
 		for _, raw := range list {
-			rendered := renderEmailTemplate(raw, vals, false)
+			rendered := renderEmailTemplate(raw, vmap, false)
 			for _, part := range strings.Split(rendered, ",") {
 				part = strings.TrimSpace(part)
 				if part == "" {
 					continue
 				}
-				if anon && strings.HasPrefix(raw, "{{args.") {
-					return nil, errf(400, "anonymous or external actions cannot use args for email recipients")
+				if anon && (strings.Contains(raw, "{{args.") || strings.Contains(raw, "{{user.") || strings.Contains(part, "{{")) {
+					return nil, errf(400, "anonymous or external actions cannot use dynamic email recipients")
 				}
 				addr, err := mail.ParseAddress(part)
 				if err != nil {
@@ -175,12 +192,18 @@ func (s *Service) resolveEmailRecipients(ctx context.Context, tx pgx.Tx, rt *app
 		}
 		return out, nil
 	}
-	to, err := addrs(em.To)
+	to, err := addrs(em.To, vals)
 	if err != nil {
 		return nil, err
 	}
-	cc, _ := addrs(em.Cc)
-	bcc, _ := addrs(em.Bcc)
+	cc, err := addrs(em.Cc, vals)
+	if err != nil {
+		return nil, err
+	}
+	bcc, err := addrs(em.Bcc, vals)
+	if err != nil {
+		return nil, err
+	}
 	if em.ToQuery != "" {
 		q := findQuery(rt.M, em.ToQuery)
 		if q == nil || q.Connection != "" {
@@ -193,11 +216,7 @@ func (s *Service) resolveEmailRecipients(ctx context.Context, tx pgx.Tx, rt *app
 		if len(rows) > 500 {
 			return nil, errf(400, "to_query returned too many rows")
 		}
-		for _, row := range rows {
-			emailCol, ok := row["email"]
-			if !ok {
-				return nil, errf(400, "to_query must return an email column")
-			}
+		for ri, row := range rows {
 			rowVals := map[string]string{}
 			for k, v := range vals {
 				rowVals[k] = v
@@ -205,10 +224,18 @@ func (s *Service) resolveEmailRecipients(ctx context.Context, tx pgx.Tx, rt *app
 			for k, v := range row {
 				rowVals["row."+k] = v
 			}
+			emailRaw, ok := row["email"]
+			if !ok {
+				return nil, errf(400, "to_query must return an email column")
+			}
+			parsed, err := mail.ParseAddress(strings.TrimSpace(emailRaw))
+			if err != nil {
+				return nil, errf(400, "invalid email address %q", emailRaw)
+			}
 			if em.PerRow {
-				batches = append(batches, emailRecipientBatch{To: []string{emailCol}, Cc: cc, Bcc: bcc})
+				batches = append(batches, emailRecipientBatch{To: []string{parsed.Address}, Cc: cc, Bcc: bcc, vals: rowVals, rowIndex: ri})
 			} else {
-				to = append(to, emailCol)
+				to = append(to, parsed.Address)
 			}
 		}
 	}
@@ -216,7 +243,7 @@ func (s *Service) resolveEmailRecipients(ctx context.Context, tx pgx.Tx, rt *app
 		return nil, errf(400, "email step needs recipients")
 	}
 	if len(batches) == 0 {
-		batches = append(batches, emailRecipientBatch{To: to, Cc: cc, Bcc: bcc})
+		batches = append(batches, emailRecipientBatch{To: to, Cc: cc, Bcc: bcc, vals: vals, rowIndex: 0})
 	}
 	return batches, nil
 }
@@ -231,22 +258,41 @@ func findQuery(m *manifest.Manifest, id string) *manifest.Query {
 }
 
 func (s *Service) runEmailQuery(ctx context.Context, tx pgx.Tx, rt *appRuntime, q *manifest.Query, binds map[string]string) ([]map[string]string, error) {
+	cq := rt.C.Queries[q.ID]
+	if cq == nil {
+		return nil, errf(404, "query %q not compiled", q.ID)
+	}
 	if err := s.setSessionRole(ctx, tx, rt); err != nil {
 		return nil, err
 	}
-	defer tx.Exec(ctx, "reset role")
-	// ponytail: minimal row scan for email column only
-	sql := q.SQL
-	rows, err := tx.Query(ctx, sql)
+	params := make([]any, len(cq.Params))
+	for i, name := range cq.Params {
+		a := cq.Args[name]
+		if a != nil && a.Source == "session" {
+			switch name {
+			case "user_id":
+				params[i] = binds["user_id"]
+			case "user_email":
+				params[i] = binds["user_email"]
+			}
+			continue
+		}
+		if v, ok := binds[name]; ok {
+			params[i] = v
+		}
+	}
+	rows, err := tx.Query(ctx, cq.SQL, params...)
 	if err != nil {
+		_, _ = tx.Exec(ctx, "reset role")
 		return nil, err
 	}
-	defer rows.Close()
 	desc := rows.FieldDescriptions()
 	out := []map[string]string{}
 	for rows.Next() {
 		vals, err := rows.Values()
 		if err != nil {
+			rows.Close()
+			_, _ = tx.Exec(ctx, "reset role")
 			return nil, err
 		}
 		row := map[string]string{}
@@ -256,11 +302,26 @@ func (s *Service) runEmailQuery(ctx context.Context, tx pgx.Tx, rt *appRuntime, 
 			}
 		}
 		out = append(out, row)
+		if len(out) >= 500 {
+			break
+		}
 	}
-	return out, rows.Err()
+	err = rows.Err()
+	rows.Close()
+	_, _ = tx.Exec(ctx, "reset role")
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
-func (s *Service) checkEmailDailyQuota(ctx context.Context, tx pgx.Tx, wsID string) error {
+func (s *Service) checkEmailDailyQuota(ctx context.Context, tx pgx.Tx, wsID string, recipientCount int) error {
+	if recipientCount <= 0 {
+		recipientCount = 1
+	}
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtext('email_quota:' || $1::text))`, wsID); err != nil {
+		return err
+	}
 	maxDay := 2000
 	var n int
 	_ = s.DB.QueryRow(ctx, `select max_per_day from meadow.workspace_email_settings where workspace_id = $1`, wsID).Scan(&maxDay)
@@ -268,7 +329,7 @@ func (s *Service) checkEmailDailyQuota(ctx context.Context, tx pgx.Tx, wsID stri
 	if err != nil {
 		return err
 	}
-	if n >= maxDay {
+	if n+recipientCount > maxDay {
 		return errf(429, "email_quota_exceeded")
 	}
 	return nil
@@ -297,9 +358,11 @@ func (s *Service) checkEmailFrom(ctx context.Context, wsID, from string) error {
 		return errf(400, "invalid from address")
 	}
 	from = strings.ToLower(addr.Address)
-	var allowed []string
 	var configured string
-	_ = s.DB.QueryRow(ctx, `select from_address, allowed_from from meadow.workspace_email_settings where workspace_id = $1`, wsID).Scan(&configured, &allowed)
+	var allowed []string
+	var useInst bool
+	_ = s.DB.QueryRow(ctx, `select from_address, allowed_from, use_instance_smtp from meadow.workspace_email_settings where workspace_id = $1`, wsID).
+		Scan(&configured, &allowed, &useInst)
 	if strings.EqualFold(configured, from) {
 		return nil
 	}
@@ -312,6 +375,12 @@ func (s *Service) checkEmailFrom(ctx context.Context, wsID, from string) error {
 			return nil
 		}
 		if strings.EqualFold(a, from) {
+			return nil
+		}
+	}
+	if useInst {
+		inst, _, _, _ := s.loadInstanceEmailConfig(ctx)
+		if v, _ := inst["from_address"].(string); v != "" && strings.EqualFold(v, from) {
 			return nil
 		}
 	}
@@ -349,22 +418,26 @@ func (s *Service) buildEmailAttachments(ctx context.Context, tx pgx.Tx, rt *appR
 		if upID == "" {
 			continue
 		}
-		if err := s.MarkUploadConsumed(ctx, upID); err != nil {
-			return nil, err
-		}
-		_, err = tx.Exec(ctx, `update meadow.app_uploads set expires_at = greatest(expires_at, now() + interval '7 days') where id = $1`, upID)
-		if err != nil {
-			return nil, err
-		}
 		fn := renderEmailTemplate(orDefault(a.Filename, a.File), vals, false)
 		var ct string
 		var size int64
-		_ = tx.QueryRow(ctx, `select content_type, byte_size from meadow.app_uploads where id = $1`, upID).Scan(&ct, &size)
+		if err := tx.QueryRow(ctx, `select content_type, byte_size from meadow.app_uploads where id = $1`, upID).Scan(&ct, &size); err != nil {
+			return nil, err
+		}
 		total += size
 		if total > 10*1024*1024 {
 			return nil, errf(400, "attachments exceed 10 MiB")
 		}
 		metas = append(metas, attMeta{UploadID: upID, Filename: fn, ContentType: ct, ByteSize: size})
+		_, err = tx.Exec(ctx, `update meadow.app_uploads set expires_at = greatest(expires_at, now() + interval '7 days') where id = $1`, upID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	for _, m := range metas {
+		if err := s.MarkUploadConsumed(ctx, m.UploadID); err != nil {
+			return nil, err
+		}
 	}
 	b, _ := json.Marshal(metas)
 	return b, nil
