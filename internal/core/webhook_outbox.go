@@ -12,6 +12,32 @@ import (
 	"github.com/meadow-platform/meadow/internal/manifest"
 )
 
+func (s *Service) renderSyncWebhookRequest(ctx context.Context, rt *appRuntime, req *manifest.WebhookRequest, vals map[string]string) (target string, payload []byte, headers map[string]string, sign string, err error) {
+	urlS, body, hdrs, sign, slots, slotCtx, err := renderWebhookRequest(req, vals)
+	if err != nil {
+		return "", nil, nil, "", err
+	}
+	urlS, err = s.applySecretMarkers(ctx, rt, urlS, slots, slotCtx, "webhook")
+	if err != nil {
+		return "", nil, nil, "", err
+	}
+	if len(body) > 0 {
+		rendered, err := s.applySecretMarkers(ctx, rt, string(body), slots, slotCtx, "webhook")
+		if err != nil {
+			return "", nil, nil, "", err
+		}
+		body = []byte(rendered)
+	}
+	for k, v := range hdrs {
+		rv, err := s.applySecretMarkers(ctx, rt, v, slots, slotCtx, "webhook")
+		if err != nil {
+			return "", nil, nil, "", err
+		}
+		hdrs[k] = rv
+	}
+	return urlS, body, hdrs, sign, nil
+}
+
 func (s *Service) deliverEventWebhook(ctx context.Context, ev events.Event, _ int) error {
 	if ev.Delivery == nil || ev.Delivery.Webhook == nil {
 		return nil
