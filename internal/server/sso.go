@@ -81,7 +81,7 @@ func (s *Server) signWith(secret string, b []byte) string {
 }
 
 func (s *Server) verifySSOSig(b []byte, sig string) bool {
-	for _, sec := range s.Svc.Ring().HMACSecrets() {
+	for _, sec := range s.Svc.Ring().HMACVerifySecrets() {
 		if hmac.Equal([]byte(sig), []byte(s.signWith(sec, b))) {
 			return true
 		}

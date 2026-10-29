@@ -21,6 +21,7 @@ type Config struct {
 	ContentURL             string // e.g. http://127.0.0.1:8081
 	Secret                 string // signs app tokens, encrypts IdP secrets
 	PreviousSecret         string // MEADOW_PREVIOUS_SECRET during MEADOW_SECRET rotation
+	PreviousSecretTTL      time.Duration
 	DataDir                string
 	WebDir                 string // built shell (Vite dist)
 	ToolchainDir           string // built toolchain (dist-toolchain)
@@ -303,6 +304,7 @@ func Load() Config {
 		ContentURL:             strings.TrimRight(env("MEADOW_CONTENT_URL", "http://127.0.0.1:8081"), "/"),
 		Secret:                 env("MEADOW_SECRET", DevSecret),
 		PreviousSecret:         strings.TrimSpace(os.Getenv("MEADOW_PREVIOUS_SECRET")),
+		PreviousSecretTTL:      durEnv("MEADOW_PREVIOUS_SECRET_TTL", 15*time.Minute),
 		DataDir:                env("MEADOW_DATA_DIR", "./data"),
 		WebDir:                 env("MEADOW_WEB_DIR", "./web/dist"),
 		ToolchainDir:           env("MEADOW_TOOLCHAIN_DIR", "./web/dist-toolchain"),

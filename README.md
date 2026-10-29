@@ -916,6 +916,11 @@ optional `expires_in_days` on create limits long-lived tokens.
 
 Details: [`docs/hosting/operations.md`](docs/hosting/operations.md#secret-rotation).
 
+During overlap, new sealed values use a versioned blob prefix; `-reseal` writes
+that format for all stored secrets. **Do not roll back** to Meadow ≤1.5.x after
+`-reseal` unless you restore the old `MEADOW_SECRET` and re-enter secrets in
+Settings. Upgrade every instance before rotating.
+
 ## Configuration
 
 | Variable | Default |
@@ -960,6 +965,7 @@ Details: [`docs/hosting/operations.md`](docs/hosting/operations.md#secret-rotati
 | `MEADOW_PUBLIC_URL` / `MEADOW_CONTENT_URL` | `http://localhost:8080` / `http://127.0.0.1:8081` |
 | `MEADOW_SECRET` | dev value; required (≥32 chars) when the public URL is not localhost |
 | `MEADOW_PREVIOUS_SECRET` | unset; previous platform key during rotation (see [Secret rotation](#secret-rotation)) |
+| `MEADOW_PREVIOUS_SECRET_TTL` | `15m`; after process start, JWT, SSO state, and signed file URLs accept the previous key only within this window |
 | `MEADOW_STORAGE`, `MEADOW_DATA_DIR`, `MEADOW_STORAGE_PATH` | `postgres` (or `local`, `s3`), `./data`, `$MEADOW_DATA_DIR/bundles` |
 | `MEADOW_S3_BUCKET`, `MEADOW_S3_REGION`, `MEADOW_S3_PREFIX` | –, `AWS_REGION` or `us-east-1`, – |
 | `MEADOW_S3_ENDPOINT`, `MEADOW_S3_PATH_STYLE` | for R2/MinIO, e.g. `http://127.0.0.1:9000`, `true` |

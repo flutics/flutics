@@ -69,6 +69,9 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 	if cfg.DBAllowInsecure {
 		log.Warn("MEADOW_DB_ALLOW_INSECURE is enabled: database connections may use sslmode=disable; use only on a private network")
 	}
+	if cfg.PreviousSecret != "" {
+		log.Warn("MEADOW_PREVIOUS_SECRET is set; complete rotation with meadow-server -reseal and remove the previous key when done")
+	}
 	if !config.IsProduction(cfg.Env) && (cfg.Secret == config.DevSecret || len(cfg.Secret) < 32) {
 		if !strings.HasPrefix(cfg.PublicURL, "http://localhost") && !strings.HasPrefix(cfg.PublicURL, "http://127.0.0.1") {
 			return errors.New("MEADOW_SECRET must be set to a random value of at least 32 characters outside local development")

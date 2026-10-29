@@ -160,6 +160,12 @@ every instance during overlap:
 If `MEADOW_SECRET` is lost with no backup, sealed values are unrecoverable — see
 [backup-restore.md](backup-restore.md#if-meadow_secret-is-lost).
 
+**Rollback:** Sealed blobs may use a versioned prefix after overlap or `-reseal`.
+Meadow **≤1.5.x** cannot read that format. After a successful rotation and
+`-reseal`, do not roll the server binary back without also restoring the
+pre-rotation `MEADOW_SECRET` and re-entering storage, IdP, and connection secrets
+in Settings. Run rotation only when **all** instances share the new version.
+
 ### Redis / Valkey
 
 ```bash
