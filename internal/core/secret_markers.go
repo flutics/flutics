@@ -4,10 +4,18 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
+	"net/url"
 	"strings"
 )
 
 const secretMarkerPrefix = "_mdwS_"
+
+const (
+	secretSlotURL    = "url"
+	secretSlotJSON   = "json"
+	secretSlotHeader = "header"
+)
 
 func newSecretMarker(secretName string, slots map[string]string) string {
 	b := make([]byte, 16)
@@ -18,17 +26,42 @@ func newSecretMarker(secretName string, slots map[string]string) string {
 }
 
 // reserveManifestSecretPlaceholders replaces manifest {{secret:name}} with unforgeable markers before user args are rendered.
-func reserveManifestSecretPlaceholders(s string, slots map[string]string) string {
+func reserveManifestSecretPlaceholders(s string, slots map[string]string, slotCtx map[string]string, kind string) string {
 	return tmplRe.ReplaceAllStringFunc(s, func(m string) string {
 		k := tmplRe.FindStringSubmatch(m)[1]
 		if name, ok := strings.CutPrefix(k, "secret:"); ok {
-			return newSecretMarker(name, slots)
+			marker := newSecretMarker(name, slots)
+			if slotCtx != nil && kind != "" {
+				slotCtx[marker] = kind
+			}
+			return marker
 		}
 		return m
 	})
 }
 
-func (s *Service) applySecretMarkers(ctx context.Context, rt *appRuntime, in string, slots map[string]string, consumer string) (string, error) {
+func escapeSecretForSlot(secret, kind string) string {
+	switch kind {
+	case secretSlotJSON:
+		b, err := json.Marshal(secret)
+		if err != nil {
+			return secret
+		}
+		s := string(b)
+		if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
+			return s[1 : len(s)-1]
+		}
+		return s
+	case secretSlotURL:
+		return url.PathEscape(secret)
+	case secretSlotHeader:
+		return strings.NewReplacer("\r", "", "\n", "").Replace(secret)
+	default:
+		return secret
+	}
+}
+
+func (s *Service) applySecretMarkers(ctx context.Context, rt *appRuntime, in string, slots, slotCtx map[string]string, consumer string) (string, error) {
 	if in == "" || len(slots) == 0 {
 		return in, nil
 	}
@@ -43,6 +76,13 @@ func (s *Service) applySecretMarkers(ctx context.Context, rt *appRuntime, in str
 			rerr = err
 			break
 		}
+		kind := secretSlotHeader
+		if slotCtx != nil {
+			if k, ok := slotCtx[marker]; ok && k != "" {
+				kind = k
+			}
+		}
+		v = escapeSecretForSlot(v, kind)
 		out = strings.ReplaceAll(out, marker, v)
 	}
 	return out, rerr

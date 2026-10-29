@@ -149,15 +149,6 @@ func resolveEmailContent(em *manifest.EmailStep, templates map[string]*manifest.
 	if err != nil {
 		return "", "", "", err
 	}
-	if err := emailTemplateMissingRowKey(subj, vals); err != nil {
-		return "", "", "", err
-	}
-	if err := emailTemplateMissingRowKey(text, vals); err != nil {
-		return "", "", "", err
-	}
-	if err := emailTemplateMissingRowKey(htmlBody, vals); err != nil {
-		return "", "", "", err
-	}
 	if strings.TrimSpace(subj) == "" || (text == "" && htmlBody == "") {
 		return "", "", "", errf(500, "email step needs subject and body")
 	}
@@ -184,23 +175,6 @@ func renderEmailTemplate(s string, vals map[string]string, escapeHTML bool) (str
 		return v
 	})
 	return out, rerr
-}
-
-func emailTemplateMissingRowKey(rendered string, vals map[string]string) error {
-	var missing string
-	tmplRe.ReplaceAllStringFunc(rendered, func(m string) string {
-		k := tmplRe.FindStringSubmatch(m)[1]
-		if strings.HasPrefix(k, "row.") {
-			if _, ok := vals[k]; !ok {
-				missing = k
-			}
-		}
-		return m
-	})
-	if missing != "" {
-		return errf(500, "unknown template key %q", missing)
-	}
-	return nil
 }
 
 func (s *Service) resolveEmailRecipients(ctx context.Context, tx pgx.Tx, rt *appRuntime, a *manifest.Action, em *manifest.EmailStep, argMap map[string]*manifest.Arg, binds, vals map[string]string) ([]emailRecipientBatch, error) {
@@ -483,9 +457,12 @@ func (s *Service) buildEmailAttachments(ctx context.Context, tx pgx.Tx, rt *appR
 			return nil, errf(400, "attachments exceed 10 MiB")
 		}
 		metas = append(metas, attMeta{UploadID: upID, Filename: fn, ContentType: ct, ByteSize: size})
-		_, err = tx.Exec(ctx, `update meadow.app_uploads set expires_at = greatest(expires_at, now() + interval '7 days'), consumed_at = now() where id = $1`, upID)
+		tag, err := tx.Exec(ctx, `update meadow.app_uploads set expires_at = greatest(expires_at, now() + interval '7 days'), consumed_at = now() where id = $1 and consumed_at is null`, upID)
 		if err != nil {
 			return nil, err
+		}
+		if tag.RowsAffected() == 0 {
+			return nil, errf(400, "upload already used")
 		}
 	}
 	b, _ := json.Marshal(metas)

@@ -27,15 +27,16 @@ type Actor struct {
 
 // EventWebhook is an HTTP delivery to run after the outbox event commits.
 type EventWebhook struct {
-	Method        string            `json:"method"`
-	URL           string            `json:"url"`
-	Headers       map[string]string `json:"headers,omitempty"`
-	Body          []byte            `json:"body,omitempty"`
-	Sign          string            `json:"sign,omitempty"`
-	SecretSlots   map[string]string `json:"secret_slots,omitempty"` // marker -> secret name
-	AppSlug       string            `json:"app_slug,omitempty"`
-	ActionID      string            `json:"action_id,omitempty"`
-	CorrelationID string            `json:"correlation_id,omitempty"`
+	Method            string            `json:"method"`
+	URL               string            `json:"url"`
+	Headers           map[string]string `json:"headers,omitempty"`
+	Body              []byte            `json:"body,omitempty"`
+	Sign              string            `json:"sign,omitempty"`
+	SecretSlots       map[string]string `json:"secret_slots,omitempty"`        // marker -> secret name
+	SecretSlotContext map[string]string `json:"secret_slot_context,omitempty"` // marker -> url|json|header
+	AppSlug           string            `json:"app_slug,omitempty"`
+	ActionID          string            `json:"action_id,omitempty"`
+	CorrelationID     string            `json:"correlation_id,omitempty"`
 }
 
 // EventDelivery optional side effects for an outbox row (Phase 3).
