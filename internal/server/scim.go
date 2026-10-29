@@ -411,6 +411,22 @@ type patchReq struct {
 	Operations []patchOp `json:"Operations"`
 }
 
+func (p *patchReq) UnmarshalJSON(b []byte) error {
+	type raw patchReq
+	var r struct {
+		raw
+		Ops []patchOp `json:"operations"`
+	}
+	if err := json.Unmarshal(b, &r); err != nil {
+		return err
+	}
+	p.Operations = r.Operations
+	if len(p.Operations) == 0 {
+		p.Operations = r.Ops
+	}
+	return nil
+}
+
 func rawString(v json.RawMessage) (string, bool) {
 	var s string
 	if json.Unmarshal(v, &s) == nil {
@@ -623,7 +639,7 @@ func (c *scimCtx) memberIDs(ms []scimMember) ([]string, error) {
 }
 
 func (c *scimCtx) markSynced(groupID string) {
-	c.s.Svc.DB.Exec(c.r.Context(), `update meadow.groups set synced_at = now(), source = 'scim' where id = $1`, groupID)
+	c.s.Svc.DB.Exec(c.r.Context(), `update meadow.groups set synced_at = now(), source = 'scim' where id = $1 and source in ('local','scim')`, groupID)
 }
 
 func scimCreateGroup(c *scimCtx) error {

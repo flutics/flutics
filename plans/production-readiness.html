@@ -58,9 +58,10 @@
 <div class="card"><h2 id="p0">P0: before first real users <a class="anchor" href="#p0">#</a></h2><p class="muted">12–15 engineer-days, about 2½–3 weeks for one engineer (2 weeks with two in parallel).</p>
 <section class="item" id="pr-01">
   <h3><span class="id">PR-01</span> Real IdP tests for OIDC SSO and SCIM (Entra ID, Okta)</h3>
-  <div class="facts"><span class="tag p0">P0</span><span>Effort 1.5–2 d</span></div>
+  <div class="facts"><span class="tag p0">P0</span><span>Effort 1.5–2 d</span><span class="tag progress">Partly done</span></div>
   <dl>
-    <dt>Current state</dt><dd><ul><li>OIDC SSO (<code>internal/server/sso.go</code>: PKCE, state, nonce, JIT provisioning, “require SSO”) has no automated test.</li><li>SCIM 2.0 has one test (<code>internal/server/scim_test.go</code>) using hand-written Entra/Okta-style PATCH bodies; it has never run against a real tenant.</li></ul></dd>
+    <dt>Shipped (automated)</dt><dd><ul><li>In-process OIDC issuer tests in <code>internal/server/sso_test.go</code> (PKCE, state/nonce, JIT, require SSO, groups claim, suspended user).</li><li>OIDC **groups claim** syncs <code>source=oidc</code> memberships; SCIM/local/Google groups unchanged.</li><li>SCIM PATCH accepts Entra <code>Operations</code> and lowercase <code>operations</code>; group rename and <code>externalId</code> covered in tests.</li><li>Runbooks in <code>docs/sso.md</code> and README for Entra, Okta, and Google Workspace.</li></ul></dd>
+    <dt>Current state</dt><dd><ul><li>OIDC SSO (<code>internal/server/sso.go</code>: PKCE, state, nonce, JIT provisioning, “require SSO”, groups claim) has automated tests; still no run against a live Entra/Okta tenant.</li><li>SCIM 2.0 has integration tests using hand-written Entra/Okta-style bodies; not yet validated with Entra’s SCIM validator or Okta’s test suite on a real tenant.</li></ul></dd>
     <dt>Work</dt><dd><ul><li>Developer tenants in Entra ID and Okta; an enterprise app per IdP pointing at a staging Meadow.</li><li>Manual run of the provisioning and sign-in flows; fix mapping gaps (Entra’s <code>Operations</code> casing, Okta’s <code>active=false</code> PATCH, group renames, <code>externalId</code>).</li><li>A Go test with an in-process OIDC issuer (<code>httptest</code>, signed ID tokens) covering login, nonce/state mismatch, JIT user creation, require-SSO and group claims.</li><li>Short setup runbook per IdP in the README.</li></ul></dd>
     <dt>Acceptance criteria</dt><dd><ul class="checks"><li>Sign-in through Entra ID and Okta creates the user on first login and lands in the right workspace.</li><li>SCIM create, update, deactivate and group membership changes from both IdPs show up in Meadow within one provisioning cycle; a deactivated user’s sessions and tokens stop working immediately.</li><li>Okta’s SCIM test suite and Entra’s SCIM validator pass for Users and Groups.</li><li><code>go test ./internal/server</code> includes the OIDC flow and runs in CI.</li></ul></dd>
   </dl>
@@ -139,9 +140,9 @@
 </section>
 <section class="item" id="pr-10">
   <h3><span class="id">PR-10</span> Backup, restore and DR guidance</h3>
-  <div class="facts"><span class="tag p0">P0</span><span>Effort 1 d</span><span class="tag progress">Partly done 2026-10-23</span></div>
+  <div class="facts"><span class="tag p0">P0</span><span>Effort 1 d</span><span class="tag done">Done 2026-10-29</span></div>
   <dl>
-    <dt>Shipped (self-hosted)</dt><dd><ul><li><a href="../docs/hosting/backup-restore.md"><code>docs/hosting/backup-restore.md</code></a>: single-container and Compose backups, off-host copies, restore + drill checklist, rollback, <code>MEADOW_SECRET</code> loss.</li><li><code>meadow-server -repair</code> and optional <code>scripts/backup.sh</code>.</li></ul></dd>
+    <dt>Shipped (self-hosted)</dt><dd><ul><li><a href="../docs/hosting/backup-restore.md"><code>docs/hosting/backup-restore.md</code></a>: single-container and Compose backups, off-host copies, restore + drill checklist, rollback, <code>MEADOW_SECRET</code> loss.</li><li><code>meadow-server -repair</code> and optional <code>scripts/backup.sh</code>.</li><li>Quarterly restore drill steps documented in README and backup-restore runbook.</li></ul></dd>
     <dt>Remaining (AWS)</dt><dd><ul><li>Runbook: RDS automated backups with PITR (35 days), Multi-AZ, S3 versioning and lifecycle on the bundle bucket, <code>MEADOW_SECRET</code> in Secrets Manager with a separate backup.</li><li>Targets: RPO ≤ 5 min, RTO ≤ 1 h on the ECS target.</li></ul></dd>
     <dt>Acceptance criteria</dt><dd><ul class="checks"><li>A restore drill into an empty environment from snapshot and from <code>pg_dump</code> + <code>-repair</code>: apps load, queries run under RLS, stored storage and connection secrets unseal.</li><li>Drill steps and timings recorded in the README; repeat quarterly.</li></ul></dd>
   </dl>

@@ -185,6 +185,7 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 	oc := s.oauthConfig(p, cfg)
 	tok, err := oc.Exchange(ctx, r.URL.Query().Get("code"), oauth2.VerifierOption(st.Verifier))
 	if err != nil {
+		s.log.Error("oidc exchange", "err", err)
 		s.ssoFail(w, r, "Could not complete sign-in")
 		return
 	}
@@ -246,6 +247,26 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 			dest = "/w/" + ws.Slug
 		}
 		s.Svc.Audit(ctx, ws.ID, u.ID, "", "auth.sso", email, nil)
+		idpCfg, err := s.Svc.GetIdP(ctx, ws.ID, false)
+		if err != nil {
+			s.log.Error("oidc config reload", "err", err)
+		} else if claim := strings.TrimSpace(idpCfg.GroupsClaim); claim != "" {
+			groups := jwtClaimStrings(rawID, claim)
+			if len(groups) == 0 {
+				var anyClaims map[string]any
+				if err := idt.Claims(&anyClaims); err != nil {
+					s.log.Error("oidc claims", "err", err)
+				}
+				groups = ssoGroupsClaim(anyClaims, claim)
+			}
+			added, removed, err := s.Svc.SyncOIDCGroups(ctx, ws.ID, u.ID, groups)
+			if err != nil {
+				s.ssoFail(w, r, "Could not sync group membership from your identity provider")
+				return
+			} else if added > 0 || removed > 0 {
+				s.Svc.Audit(ctx, ws.ID, u.ID, "", "auth.sso.groups", email, map[string]any{"added": added, "removed": removed})
+			}
+		}
 	}
 	rawSess, _, err := s.Svc.CreateSession(ctx, u.ID, s.clientIP(r), r.UserAgent())
 	if err != nil {
@@ -254,4 +275,52 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	s.setSessionCookie(w, rawSess, int(core.SessionTTL.Seconds()))
 	http.Redirect(w, r, dest, http.StatusFound)
+}
+
+func jwtClaimStrings(rawID, claim string) []string {
+	parts := strings.Split(rawID, ".")
+	if len(parts) < 2 {
+		return nil
+	}
+	b, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return nil
+	}
+	var m map[string]json.RawMessage
+	if json.Unmarshal(b, &m) != nil {
+		return nil
+	}
+	rb, ok := m[claim]
+	if !ok {
+		return nil
+	}
+	var ss []string
+	if json.Unmarshal(rb, &ss) == nil && len(ss) > 0 {
+		return ss
+	}
+	var one string
+	if json.Unmarshal(rb, &one) == nil && one != "" {
+		return []string{one}
+	}
+	return nil
+}
+
+func ssoGroupsClaim(extra map[string]any, claim string) []string {
+	v, ok := extra[claim]
+	if !ok {
+		return nil
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil
+	}
+	var ss []string
+	if json.Unmarshal(b, &ss) == nil && len(ss) > 0 {
+		return ss
+	}
+	var one string
+	if json.Unmarshal(b, &one) == nil && one != "" {
+		return []string{one}
+	}
+	return nil
 }
