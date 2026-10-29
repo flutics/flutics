@@ -53,6 +53,7 @@ func escapeSecretForSlot(secret, kind string) string {
 		}
 		return s
 	case secretSlotURL:
+		// Default when position unknown; applySecretMarkers uses replaceMarkerWithSecret for URLs.
 		return url.PathEscape(secret)
 	case secretSlotHeader:
 		return strings.NewReplacer("\r", "", "\n", "").Replace(secret)
@@ -82,8 +83,22 @@ func (s *Service) applySecretMarkers(ctx context.Context, rt *appRuntime, in str
 				kind = k
 			}
 		}
-		v = escapeSecretForSlot(v, kind)
-		out = strings.ReplaceAll(out, marker, v)
+		out = replaceMarkerWithSecret(out, marker, v, kind)
 	}
 	return out, rerr
+}
+
+func replaceMarkerWithSecret(in, marker, secret, kind string) string {
+	if kind == secretSlotURL {
+		pos := strings.Index(in, marker)
+		if pos < 0 {
+			return in
+		}
+		escaped := url.PathEscape(secret)
+		if q := strings.Index(in, "?"); q >= 0 && pos > q {
+			escaped = url.QueryEscape(secret)
+		}
+		return strings.ReplaceAll(in, marker, escaped)
+	}
+	return strings.ReplaceAll(in, marker, escapeSecretForSlot(secret, kind))
 }
