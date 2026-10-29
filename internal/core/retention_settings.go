@@ -27,6 +27,7 @@ type RetentionConfig struct {
 	EventsDays            int `json:"events_days"`
 	WebhookDeliveriesDays int `json:"webhook_deliveries_days"`
 	AuditDays             int `json:"audit_days"`
+	EmailDays             int `json:"email_days"`
 }
 
 func (s *Service) envRetention() RetentionConfig {
@@ -34,7 +35,7 @@ func (s *Service) envRetention() RetentionConfig {
 	if d <= 0 {
 		d = 365
 	}
-	return RetentionConfig{EventsDays: 90, WebhookDeliveriesDays: 30, AuditDays: d}
+	return RetentionConfig{EventsDays: 90, WebhookDeliveriesDays: 30, AuditDays: d, EmailDays: 90}
 }
 
 func retentionInt(v any) (int, error) {
@@ -94,6 +95,13 @@ func applyRetentionPatch(cur RetentionConfig, m map[string]any) (RetentionConfig
 		}
 		next.AuditDays = n
 	}
+	if v, ok := m["email_days"]; ok {
+		n, err := retentionInt(v)
+		if err != nil {
+			return RetentionConfig{}, errf(400, "email_days must be an integer")
+		}
+		next.EmailDays = n
+	}
 	return next, nil
 }
 
@@ -105,6 +113,9 @@ func validateRetentionConfig(c RetentionConfig) error {
 		return err
 	}
 	if err := validateAuditRetentionDays(c.AuditDays); err != nil {
+		return err
+	}
+	if err := validateRetentionDays("email_days", c.EmailDays, true); err != nil {
 		return err
 	}
 	return nil
@@ -255,6 +266,16 @@ func (s *Service) RetentionJob(ctx context.Context) error {
 				pruneErrs = append(pruneErrs, fmt.Errorf("audit_events: %w", err))
 			} else {
 				total += n2
+			}
+		}
+		if cfg.EmailDays > 0 {
+			n, err := s.batchDelete(ctx, `delete from meadow.email_outbox where ctid in (
+				select ctid from meadow.email_outbox where created_at < now() - ($1::int * interval '1 day') limit $2)`, cfg.EmailDays)
+			if err != nil {
+				slog.ErrorContext(ctx, "retention prune email_outbox failed", "err", err)
+				pruneErrs = append(pruneErrs, fmt.Errorf("email_outbox: %w", err))
+			} else {
+				total += n
 			}
 		}
 		if total > 0 {

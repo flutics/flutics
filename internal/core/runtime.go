@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -852,22 +851,7 @@ func (s *Service) callWebhook(ctx context.Context, rt *appRuntime, a *manifest.A
 			vals["args."+ar.Name] = *v
 		}
 	}
-	render := func(s string) (string, error) {
-		var rerr error
-		out := tmplRe.ReplaceAllStringFunc(s, func(m string) string {
-			k := tmplRe.FindStringSubmatch(m)[1]
-			if name, ok := strings.CutPrefix(k, "secret:"); ok {
-				v := os.Getenv("MEADOW_SECRET_" + strings.ToUpper(name))
-				if v == "" {
-					rerr = errf(500, "webhook secret %q is not configured", name)
-				}
-				return v
-			}
-			return vals[k]
-		})
-		return out, rerr
-	}
-	target, err := renderWebhookURL(a.Request.URL, vals)
+	target, payload, hdrs, signName, err := s.renderSyncWebhookRequest(ctx, rt, a.Request, vals)
 	if err != nil {
 		return nil, err
 	}
@@ -875,26 +859,8 @@ func (s *Service) callWebhook(ctx context.Context, rt *appRuntime, a *manifest.A
 	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil {
 		return nil, errf(400, "invalid webhook URL")
 	}
-	var payload []byte
-	if a.Request.Body != nil {
-		b, _ := json.Marshal(a.Request.Body)
-		rendered, err := render(string(b))
-		if err != nil {
-			return nil, err
-		}
-		payload = []byte(rendered)
-	}
-	signName := a.Request.Sign
 	if signName != "" && len(config.WebhookSigningSecrets(signName, s.Cfg)) == 0 {
 		return nil, errf(500, "webhook signing secret %q is not configured", signName)
-	}
-	hdrs := map[string]string{}
-	for k, v := range a.Request.Headers {
-		rv, err := render(v)
-		if err != nil {
-			return nil, err
-		}
-		hdrs[k] = rv
 	}
 	timeout := defaultWebhookTimeout
 	if a.Limits != nil && strings.TrimSpace(a.Limits.Timeout) != "" {
@@ -902,7 +868,7 @@ func (s *Service) callWebhook(ctx context.Context, rt *appRuntime, a *manifest.A
 	}
 	method := strings.ToUpper(orDefault(a.Request.Method, "POST"))
 	t0 := time.Now()
-	got, err := s.doWebhook(ctx, rt.WorkspaceID, method, u, hdrs, payload, signName, rt.Slug, a.ID, "", timeout, true)
+	got, err := s.doWebhook(ctx, rt.WorkspaceID, method, u, hdrs, payload, signName, "", rt.Slug, a.ID, "", timeout, true)
 	status := 0
 	var errMsg *string
 	if err != nil {

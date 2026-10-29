@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Added
+- **Secrets vault (MDW-98):** Workspace and instance secrets (`0030_vault.sql`); admin API; manifest `secrets:`; webhook `{{secret:}}` resolved at delivery time (not stored in the event outbox).
+- **Transactional email (MDW-70):** `after_commit` email steps, `email_outbox`, SMTP dispatcher wired in `meadow-server` (`LISTEN meadow_email`, `email_maintenance` job), workspace/instance admin APIs, Settings → Email, `email_days` retention, `internal/email/smtptest` tests.
+
+### Security
+- Webhook signing secrets and URL `{{secret:}}` values are no longer persisted in plaintext in `meadow.event_outbox`.
+- **Review fixes:** workspace email test send uses stored workspace SMTP only (no client `config`); webhook `{{secret:}}` only on manifest placeholders with user-value template injection blocked; stricter anonymous email recipient validation; SMTP egress allowlist on dial; vault `-reseal` with existing secrets; disabled workspace email no longer falls back to instance SMTP; email outbox claims one message per batch with lease checks on completion; sync `call_webhook` resolves `{{secret:}}` via the vault like async delivery.
+
+### Deprecated
+- Undeclared `MEADOW_SECRET_<NAME>` env fallback for webhooks is removed; secrets must be declared in the manifest and stored in the vault.
+
+Screenshots under `docs/screenshots/` were not updated in this PR (agent constraint).
+
 ## 1.6.0 — 2026-10-29
 
 - **Data retention (MDW-26):** Instance setting `retention` (Settings → Data retention) for platform events, webhook delivery log, and audit history. Defaults: events 90 days, webhook deliveries 30 days, audit from `MEADOW_AUDIT_RETENTION_DAYS` (365). Daily batch purge under the cluster retention job; migration `0028` adds prune indexes and optional SCIM token expiry.

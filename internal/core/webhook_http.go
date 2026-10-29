@@ -4,12 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime"
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -149,7 +149,7 @@ func lookupWebhookIPs(ctx context.Context, host string) ([]net.IP, error) {
 	return out, nil
 }
 
-func (s *Service) doWebhook(ctx context.Context, wsID, method string, u *url.URL, headers map[string]string, payload []byte, signName, appSlug, actionID, correlationID string, timeout time.Duration, readBody bool) (*webhookResult, error) {
+func (s *Service) doWebhook(ctx context.Context, wsID, method string, u *url.URL, headers map[string]string, payload []byte, signName, signPlain, appSlug, actionID, correlationID string, timeout time.Duration, readBody bool) (*webhookResult, error) {
 	if timeout <= 0 {
 		timeout = defaultWebhookTimeout
 	}
@@ -188,7 +188,9 @@ func (s *Service) doWebhook(ctx context.Context, wsID, method string, u *url.URL
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	if secs := config.WebhookSigningSecrets(signName, s.Cfg); len(secs) > 0 {
+	if signPlain != "" {
+		req.Header.Set(auth.SignatureHeader, auth.SignWebhookOverlap([]string{signPlain}, time.Now().Unix(), payload))
+	} else if secs := config.WebhookSigningSecrets(signName, s.Cfg); len(secs) > 0 {
 		req.Header.Set(auth.SignatureHeader, auth.SignWebhookOverlap(secs, time.Now().Unix(), payload))
 	}
 	client := newWebhookHTTPClient(timeout, permit, patterns, headers)
@@ -197,7 +199,7 @@ func (s *Service) doWebhook(ctx context.Context, wsID, method string, u *url.URL
 		if e, ok := AsError(err); ok {
 			return nil, e
 		}
-		return nil, errf(502, "webhook failed: %v", err)
+		return nil, webhookTransportErr(err)
 	}
 	defer resp.Body.Close()
 	if !readBody {
@@ -263,11 +265,8 @@ func renderWebhookURL(raw string, vals map[string]string) (string, error) {
 		}
 		k := tmplRe.FindStringSubmatch(m)[1]
 		if name, ok := strings.CutPrefix(k, "secret:"); ok {
-			v := os.Getenv("MEADOW_SECRET_" + strings.ToUpper(name))
-			if v == "" {
-				rerr = errf(500, "webhook secret %q is not configured", name)
-			}
-			return v
+			_ = name
+			return m // resolved at delivery time
 		}
 		v, ok := vals[k]
 		if !ok || v == "" {
@@ -320,4 +319,21 @@ func escapeWebhookSegment(p string) string {
 		}
 	}
 	return b.String()
+}
+
+func webhookTransportErr(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		cause := ue.Err
+		if cause == nil {
+			cause = err
+		}
+		if ue.URL != "" {
+			if u, e := url.Parse(ue.URL); e == nil && u.Scheme != "" && u.Host != "" {
+				return errf(502, "webhook failed (%s://%s): %v", u.Scheme, u.Host, cause)
+			}
+		}
+		return errf(502, "webhook failed: %v", cause)
+	}
+	return errf(502, "webhook failed: %v", err)
 }

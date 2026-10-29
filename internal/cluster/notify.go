@@ -12,6 +12,7 @@ import (
 const (
 	ChanSettings = "meadow_settings" // payload: setting key
 	ChanOutbox   = "meadow_outbox"   // new events to dispatch
+	ChanEmail    = "meadow_email"    // new email outbox rows
 )
 
 // Notify sends a notification; inside a transaction it is delivered at commit.

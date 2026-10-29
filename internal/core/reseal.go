@@ -10,6 +10,7 @@ type ResealReport struct {
 	IdPConfigs       int `json:"idp_configs"`
 	Connections      int `json:"connections"`
 	DirectorySyncs   int `json:"directory_syncs"`
+	Secrets          int `json:"secrets"`
 }
 
 type sealedRow struct {
@@ -171,6 +172,14 @@ func (s *Service) Reseal(ctx context.Context) (ResealReport, error) {
 			return rep, err
 		}
 		rep.DirectorySyncs++
+	}
+
+	if s.Vault != nil {
+		n, err := s.Vault.Reseal(ctx, tx, ring)
+		if err != nil {
+			return rep, err
+		}
+		rep.Secrets = n
 	}
 
 	if err := tx.Commit(ctx); err != nil {

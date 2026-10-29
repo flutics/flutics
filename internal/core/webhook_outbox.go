@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/url"
-	"os"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -13,12 +12,71 @@ import (
 	"github.com/meadow-platform/meadow/internal/manifest"
 )
 
+func (s *Service) renderSyncWebhookRequest(ctx context.Context, rt *appRuntime, req *manifest.WebhookRequest, vals map[string]string) (target string, payload []byte, headers map[string]string, sign string, err error) {
+	urlS, body, hdrs, sign, slots, slotCtx, err := renderWebhookRequest(req, vals)
+	if err != nil {
+		return "", nil, nil, "", err
+	}
+	urlS, err = s.applySecretMarkers(ctx, rt, urlS, slots, slotCtx, "webhook")
+	if err != nil {
+		return "", nil, nil, "", err
+	}
+	if len(body) > 0 {
+		rendered, err := s.applySecretMarkers(ctx, rt, string(body), slots, slotCtx, "webhook")
+		if err != nil {
+			return "", nil, nil, "", err
+		}
+		body = []byte(rendered)
+	}
+	for k, v := range hdrs {
+		rv, err := s.applySecretMarkers(ctx, rt, v, slots, slotCtx, "webhook")
+		if err != nil {
+			return "", nil, nil, "", err
+		}
+		hdrs[k] = rv
+	}
+	return urlS, body, hdrs, sign, nil
+}
+
 func (s *Service) deliverEventWebhook(ctx context.Context, ev events.Event, _ int) error {
 	if ev.Delivery == nil || ev.Delivery.Webhook == nil {
 		return nil
 	}
 	w := ev.Delivery.Webhook
-	status, err := s.sendWebhookHTTP(ctx, ev.WorkspaceID, w.Method, w.URL, w.Headers, w.Body, w.Sign, w.AppSlug, w.ActionID, w.CorrelationID)
+	rt, err := s.runtimeFor(ctx, ev.AppID)
+	if err != nil {
+		return err
+	}
+	target, err := s.applySecretMarkers(ctx, rt, w.URL, w.SecretSlots, w.SecretSlotContext, "webhook")
+	if err != nil {
+		return err
+	}
+	body := w.Body
+	if len(body) > 0 {
+		rendered, err := s.applySecretMarkers(ctx, rt, string(body), w.SecretSlots, w.SecretSlotContext, "webhook")
+		if err != nil {
+			return err
+		}
+		body = []byte(rendered)
+	}
+	headers := map[string]string{}
+	for k, v := range w.Headers {
+		rv, err := s.applySecretMarkers(ctx, rt, v, w.SecretSlots, w.SecretSlotContext, "webhook")
+		if err != nil {
+			return err
+		}
+		headers[k] = rv
+	}
+	signName := w.Sign
+	signPlain := ""
+	if signName != "" {
+		var err error
+		signPlain, err = s.resolveWebhookSigningSecret(ctx, rt, signName)
+		if err != nil {
+			return err
+		}
+	}
+	status, err := s.sendWebhookHTTP(ctx, ev.WorkspaceID, w.Method, target, headers, body, signName, signPlain, w.AppSlug, w.ActionID, w.CorrelationID)
 	if err != nil {
 		return err
 	}
@@ -28,15 +86,15 @@ func (s *Service) deliverEventWebhook(ctx context.Context, ev events.Event, _ in
 	return nil
 }
 
-func (s *Service) sendWebhookHTTP(ctx context.Context, wsID, method, target string, headers map[string]string, payload []byte, signName, appSlug, actionID, correlationID string) (int, error) {
+func (s *Service) sendWebhookHTTP(ctx context.Context, wsID, method, target string, headers map[string]string, payload []byte, signName, signPlain, appSlug, actionID, correlationID string) (int, error) {
 	u, err := url.Parse(target)
 	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil {
 		return 0, errf(400, "invalid webhook URL")
 	}
-	if signName != "" && len(config.WebhookSigningSecrets(signName, s.Cfg)) == 0 {
+	if signName != "" && signPlain == "" && len(config.WebhookSigningSecrets(signName, s.Cfg)) == 0 {
 		return 0, errf(500, "webhook signing secret %q is not configured", signName)
 	}
-	got, err := s.doWebhook(ctx, wsID, method, u, headers, payload, signName, appSlug, actionID, correlationID, defaultWebhookTimeout, false)
+	got, err := s.doWebhook(ctx, wsID, method, u, headers, payload, signName, signPlain, appSlug, actionID, correlationID, defaultWebhookTimeout, false)
 	if err != nil {
 		return 0, err
 	}
@@ -53,7 +111,7 @@ func (s *Service) enqueueAfterCommitWebhooks(ctx context.Context, tx pgx.Tx, rt 
 		if step.Webhook == nil {
 			continue
 		}
-		target, body, headers, _, err := renderWebhookRequest(step.Webhook, vals)
+		target, body, headers, _, secretSlots, slotCtx, err := renderWebhookRequest(step.Webhook, vals)
 		if err != nil {
 			return err
 		}
@@ -67,14 +125,16 @@ func (s *Service) enqueueAfterCommitWebhooks(ctx context.Context, tx pgx.Tx, rt 
 			Actor:       actor,
 			Delivery: &events.EventDelivery{
 				Webhook: &events.EventWebhook{
-					Method:        orDefault(step.Webhook.Method, "POST"),
-					URL:           target,
-					Headers:       headers,
-					Body:          body,
-					Sign:          step.Webhook.Sign,
-					AppSlug:       rt.Slug,
-					ActionID:      a.ID,
-					CorrelationID: correlationID,
+					Method:            orDefault(step.Webhook.Method, "POST"),
+					URL:               target,
+					Headers:           headers,
+					Body:              body,
+					Sign:              step.Webhook.Sign,
+					SecretSlots:       secretSlots,
+					SecretSlotContext: slotCtx,
+					AppSlug:           rt.Slug,
+					ActionID:          a.ID,
+					CorrelationID:     correlationID,
 				},
 			},
 		}
@@ -96,41 +156,46 @@ func webhookVals(rt *appRuntime, actionID string, id *Identity, binds, stepVars 
 	return vals
 }
 
-func renderWebhookRequest(req *manifest.WebhookRequest, vals map[string]string) (url string, body []byte, headers map[string]string, sign string, err error) {
-	render := func(s string) (string, error) {
+func renderWebhookRequest(req *manifest.WebhookRequest, vals map[string]string) (url string, body []byte, headers map[string]string, sign string, secretSlots, slotCtx map[string]string, err error) {
+	secretSlots = map[string]string{}
+	slotCtx = map[string]string{}
+	render := func(s, slotKind string) (string, error) {
+		s = reserveManifestSecretPlaceholders(s, secretSlots, slotCtx, slotKind)
 		var rerr error
 		out := tmplRe.ReplaceAllStringFunc(s, func(m string) string {
 			k := tmplRe.FindStringSubmatch(m)[1]
-			if name, ok := strings.CutPrefix(k, "secret:"); ok {
-				v := os.Getenv("MEADOW_SECRET_" + strings.ToUpper(name))
-				if v == "" {
-					rerr = errf(500, "webhook secret %q is not configured", name)
-				}
+			if strings.HasPrefix(k, "secret:") {
+				rerr = errf(500, "secret placeholder must be declared in manifest")
+				return m
+			}
+			if v, ok := vals[k]; ok {
 				return v
 			}
-			return vals[k]
+			rerr = errf(500, "unknown template key %q", k)
+			return m
 		})
 		return out, rerr
 	}
-	target, err := renderWebhookURL(req.URL, vals)
+	urlTmpl := reserveManifestSecretPlaceholders(req.URL, secretSlots, slotCtx, secretSlotURL)
+	target, err := renderWebhookURL(urlTmpl, vals)
 	if err != nil {
-		return "", nil, nil, "", err
+		return "", nil, nil, "", nil, nil, err
 	}
 	if req.Body != nil {
 		b, _ := json.Marshal(req.Body)
-		rendered, err := render(string(b))
+		rendered, err := render(string(b), secretSlotJSON)
 		if err != nil {
-			return "", nil, nil, "", err
+			return "", nil, nil, "", nil, nil, err
 		}
 		body = []byte(rendered)
 	}
 	headers = map[string]string{}
 	for k, v := range req.Headers {
-		rv, err := render(v)
+		rv, err := render(v, secretSlotHeader)
 		if err != nil {
-			return "", nil, nil, "", err
+			return "", nil, nil, "", nil, nil, err
 		}
 		headers[k] = rv
 	}
-	return target, body, headers, req.Sign, nil
+	return target, body, headers, req.Sign, secretSlots, slotCtx, nil
 }
