@@ -145,6 +145,7 @@ type Query struct {
 	Limits         *Limits `json:"limits,omitempty"`
 	AllowExternal  bool    `json:"allow_external,omitempty" yaml:"allow_external"`
 	AllowAnonymous bool    `json:"allow_anonymous,omitempty" yaml:"allow_anonymous"`
+	Require        string  `json:"require,omitempty" yaml:"require"`
 }
 
 type WebhookRequest struct {
