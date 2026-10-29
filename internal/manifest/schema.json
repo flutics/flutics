@@ -40,7 +40,24 @@
     "queries": { "type": "array", "items": { "$ref": "#/$defs/query" } },
     "actions": { "type": "array", "items": { "$ref": "#/$defs/action" } },
     "exports": { "type": "array", "items": { "$ref": "#/$defs/export" } },
-    "imports": { "type": "array", "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,48}[a-z0-9]\\.[a-z][a-z0-9_]{0,62}$" } }
+    "imports": { "type": "array", "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,48}[a-z0-9]\\.[a-z][a-z0-9_]{0,62}$" } },
+    "secrets": {
+      "type": "array",
+      "description": "Secret names this app may resolve via {{secret:name}} in webhooks and email templates. Values live in the workspace or instance vault (Settings → Secrets), not in the manifest.",
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
+          "description": { "type": "string", "maxLength": 200 }
+        }
+      }
+    },
+    "email_templates": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/emailTemplate" }
+    }
   },
   "$defs": {
     "visibility": { "enum": ["private", "protected", "public"] },
@@ -95,12 +112,12 @@
     },
     "arg": {
       "anyOf": [
-        { "enum": ["text", "int", "bigint", "number", "boolean", "date", "timestamp", "uuid", "json", "enum", "user"] },
+        { "enum": ["text", "int", "bigint", "number", "boolean", "date", "timestamp", "uuid", "json", "enum", "user", "file"] },
         {
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "type": { "enum": ["text", "int", "bigint", "number", "boolean", "date", "timestamp", "uuid", "json", "enum", "user"] },
+            "type": { "enum": ["text", "int", "bigint", "number", "boolean", "date", "timestamp", "uuid", "json", "enum", "user", "file"] },
             "optional": { "type": "boolean" },
             "default": {},
             "min": { "type": "number" },
@@ -161,7 +178,7 @@
           "required": ["url"],
           "properties": {
             "method": { "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"] },
-            "url": { "type": "string", "description": "http(s) URL. {{args.name}}, {{user.id}}, {{user.email}}, {{user.name}} and {{app.slug}} are substituted and URL-escaped per path segment (slashes stay; \".\" and \"..\" segments are rejected). {{secret:name}} is inserted raw from MEADOW_SECRET_<NAME>." },
+            "url": { "type": "string", "description": "http(s) URL. {{args.name}}, {{user.id}}, {{user.email}}, {{user.name}} and {{app.slug}} are substituted and URL-escaped per path segment. {{secret:name}} is left as a placeholder in the outbox and resolved from the vault at delivery time." },
             "headers": { "type": "object", "additionalProperties": { "type": "string" } },
             "body": {},
             "sign": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$", "description": "Secret name (MEADOW_SECRET_<NAME>) used to HMAC-sign the request in the Meadow-Signature header." }
@@ -169,7 +186,72 @@
         },
         "require": { "type": "string", "description": "Workspace group slug required to run this transaction." },
         "assertions": { "type": "array", "items": { "$ref": "#/$defs/assertion" } },
-        "mutations": { "type": "array", "items": { "$ref": "#/$defs/mutation" } }
+        "mutations": { "type": "array", "items": { "$ref": "#/$defs/mutation" } },
+        "after_commit": {
+          "type": "array",
+          "description": "Side effects after the transaction commits (email outbox or event outbox webhooks).",
+          "items": { "$ref": "#/$defs/afterCommitStep" }
+        }
+      }
+    },
+    "afterCommitStep": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "webhook": {
+          "type": "object",
+          "required": ["url"],
+          "properties": {
+            "method": { "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"] },
+            "url": { "type": "string" },
+            "headers": { "type": "object", "additionalProperties": { "type": "string" } },
+            "body": {},
+            "sign": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" }
+          }
+        },
+        "email": { "$ref": "#/$defs/emailStep" }
+      }
+    },
+    "emailStep": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "to": { "type": "array", "items": { "type": "string" } },
+        "cc": { "type": "array", "items": { "type": "string" } },
+        "bcc": { "type": "array", "items": { "type": "string" } },
+        "to_query": { "type": "string", "description": "Postgres query id returning an email column (same workspace app DB)." },
+        "per_row": { "type": "boolean" },
+        "from": { "type": "string" },
+        "reply_to": { "type": "string" },
+        "subject": { "type": "string" },
+        "text": { "type": "string" },
+        "html": { "type": "string" },
+        "template": { "type": "string", "description": "Id from email_templates." },
+        "idempotency_key": { "type": "string" },
+        "attachments": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "required": ["file"],
+            "additionalProperties": false,
+            "properties": {
+              "file": { "type": "string", "description": "Action file arg name." },
+              "filename": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "emailTemplate": {
+      "type": "object",
+      "required": ["id"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
+        "subject": { "type": "string" },
+        "text": { "type": "string" },
+        "html": { "type": "string" }
       }
     },
     "assertion": {

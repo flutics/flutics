@@ -111,7 +111,7 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 		if err != nil {
 			return err
 		}
-		log.Info("reseal complete", "instance_settings", rep.InstanceSettings, "idp_configs", rep.IdPConfigs, "connections", rep.Connections, "directory_syncs", rep.DirectorySyncs)
+		log.Info("reseal complete", "instance_settings", rep.InstanceSettings, "idp_configs", rep.IdPConfigs, "connections", rep.Connections, "directory_syncs", rep.DirectorySyncs, "secrets", rep.Secrets)
 		return nil
 	}
 	// Storage: Settings > Storage (stored, secrets sealed) overrides the environment.
@@ -198,7 +198,14 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 	if outbox != nil {
 		handlers[cluster.ChanOutbox] = func(string) { outbox.Wake() }
 	}
+	handlers[cluster.ChanEmail] = func(string) {
+		select {
+		case svc.EmailWake() <- struct{}{}:
+		default:
+		}
+	}
 	goBG(func() { node.Listen(bg, p, handlers) })
+	goBG(func() { svc.StartEmailDispatcher(bg, node.ID, svc.EmailWake()) })
 	goBG(func() { svc.PollSettings(bg, 30*time.Second, log) })
 	goBG(func() {
 		tick := time.NewTicker(15 * time.Second)
@@ -222,6 +229,7 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 		{Name: "upload_cleanup", Every: 15 * time.Minute, Delay: 90 * time.Second, Run: svc.UploadCleanupJob},
 		{Name: "oauth_dcr_cleanup", Every: 24 * time.Hour, Delay: 3 * time.Minute, Run: svc.OAuthDCRClientsCleanupJob},
 		{Name: "directory_sync", Every: 30 * time.Minute, Delay: 2 * time.Minute, Run: svc.DirectorySyncJob},
+		{Name: "email_maintenance", Every: 2 * time.Minute, Delay: 45 * time.Second, Run: svc.EmailMaintenanceJob},
 	}
 	if cfg.Telemetry {
 		jobs = append(jobs, tel.Job())

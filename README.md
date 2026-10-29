@@ -534,8 +534,9 @@ column names only — never argument values).
 Retention defaults come from the environment: `MEADOW_AUDIT_RETENTION_DAYS`
 (default **365** for audit). Instance admins override all three windows under
 **Settings → Data retention** (`events_days`, `webhook_deliveries_days`,
-`audit_days`; `0` keeps that category forever). The daily cluster **retention**
-job batch-deletes `meadow.events`, `meadow.webhook_deliveries`, legacy
+`audit_days`, `email_days`; `0` keeps that category forever). The daily cluster **retention**
+job batch-deletes `meadow.events`, `meadow.webhook_deliveries`, `meadow.email_outbox`,
+legacy
 `meadow.audit_log`, and `meadow.audit_events` older than the configured days
 (sessions still expire on their own TTL).
 
@@ -633,6 +634,29 @@ printf '1700000000.{}' | openssl dgst -sha256 -hmac secret
 
 Go code can use `auth.VerifyWebhook(secret, header, body, 0)` from
 `internal/auth`.
+
+## Secrets vault
+
+Workspace and instance admins manage named secrets under **Settings → Secrets**
+(or `GET|PUT|DELETE /api/v1/workspaces/{ws}/secrets/{name}` and
+`/api/v1/admin/secrets/{name}`). Values are encrypted in Postgres and never
+returned by the API (only metadata and `used_by` references). Apps declare
+`secrets:` in `meadow.yaml` and reference `{{secret:name}}` in webhook URLs,
+headers, and email templates. For `after_commit` webhooks, enqueue replaces
+each manifest `{{secret:name}}` with an opaque per-delivery marker stored in the
+outbox row; delivery resolves only those markers (user args cannot forge
+`{{secret:…}}` at send time). Sync `call_webhook` actions still resolve secrets
+when the action runs. Reseal with `meadow-server -reseal` after rotating
+`MEADOW_SECRET`.
+
+## Transactional email
+
+Transaction actions may include `after_commit: [{email: …}]` steps and optional
+`email_templates:`. Mail is queued in `meadow.email_outbox` after commit and sent
+by the platform SMTP worker (instance SMTP defaults with optional workspace
+override). Configure **Settings → Email** (SMTP host, TLS, vault-backed
+password secret, from address, test send, delivery log with retry/cancel). See
+[`docs/email.md`](docs/email.md).
 
 ## Connections
 
