@@ -122,6 +122,9 @@ func (s *Server) buildRoutes() []Route {
 		// identity provider + provisioning
 		{"GET", ws + "/sso", Session, rbac.WorkspacesUpdate, s.getSSO},
 		{"PUT", ws + "/sso", Session, rbac.WorkspacesUpdate, s.putSSO},
+		{"GET", ws + "/directory-sync", Session, rbac.WorkspacesUpdate, s.getDirectorySync},
+		{"PUT", ws + "/directory-sync", Session, rbac.WorkspacesUpdate, s.putDirectorySync},
+		{"POST", ws + "/directory-sync/run", Session, rbac.WorkspacesUpdate, s.runDirectorySync},
 		{"GET", ws + "/scim-tokens", Session, rbac.WorkspacesUpdate, s.listSCIMTokens},
 		{"POST", ws + "/scim-tokens", Session, rbac.WorkspacesUpdate, s.createSCIMToken},
 		{"DELETE", ws + "/scim-tokens/{id}", Session, rbac.WorkspacesUpdate, s.revokeSCIMToken},
