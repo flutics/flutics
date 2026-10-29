@@ -5,8 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -14,8 +14,10 @@ import (
 
 // Client calls the Snowflake SQL API v2.
 type Client struct {
-	HTTP    *http.Client
-	BaseURL func(account string) string
+	HTTP             *http.Client
+	BaseURL          func(account string) string
+	UserAgent        string
+	MaxResponseBytes int
 }
 
 type stmtBody struct {
@@ -54,7 +56,37 @@ type stmtResp struct {
 	Data [][]*string `json:"data"`
 }
 
+var statementHandleRe = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+func (c *Client) readBody(resp *http.Response) ([]byte, error) {
+	max := c.MaxResponseBytes
+	if max <= 0 {
+		max = DefaultMaxResponseBytes
+	}
+	return ReadResponseBody(resp.Body, max)
+}
+
+func (c *Client) setStmtHeaders(req *http.Request, token, typ string) {
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-Snowflake-Authorization-Token-Type", typ)
+	if c.UserAgent != "" {
+		req.Header.Set("User-Agent", c.UserAgent)
+	}
+}
+
+func validateStatementHandle(h string) error {
+	h = strings.TrimSpace(h)
+	if h == "" || !statementHandleRe.MatchString(h) {
+		return fmt.Errorf("invalid statement handle")
+	}
+	return nil
+}
+
 func (c *Client) Execute(ctx context.Context, account string, a Auth, st Statement) (*Result, error) {
+	return c.executeOnce(ctx, account, a, st, "", false)
+}
+
+func (c *Client) executeOnce(ctx context.Context, account string, a Auth, st Statement, requestID string, isRetry bool) (*Result, error) {
 	base := c.BaseURL(account)
 	token, typ, err := a.Header(ctx)
 	if err != nil {
@@ -82,15 +114,26 @@ func (c *Client) Execute(ctx context.Context, account string, a Auth, st Stateme
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("X-Snowflake-Authorization-Token-Type", typ)
+	c.setStmtHeaders(req, token, typ)
 	req.Header.Set("Content-Type", "application/json")
+	if requestID == "" {
+		requestID = fmt.Sprintf("%d", time.Now().UnixNano())
+	}
+	req.Header.Set("X-Snowflake-Request-Id", requestID)
+	if isRetry {
+		q := req.URL.Query()
+		q.Set("retry", "true")
+		req.URL.RawQuery = q.Encode()
+	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
+	b, err := c.readBody(resp)
+	if err != nil {
+		return nil, err
+	}
 	if resp.StatusCode == http.StatusAccepted {
 		var async stmtResp
 		if err := json.Unmarshal(b, &async); err != nil {
@@ -100,10 +143,10 @@ func (c *Client) Execute(ctx context.Context, account string, a Auth, st Stateme
 		if handle == "" && async.StatementStatusURL != "" {
 			handle = lastPathSegment(async.StatementStatusURL)
 		}
-		if handle == "" {
-			return nil, fmt.Errorf("snowflake async response missing handle")
+		if err := validateStatementHandle(handle); err != nil {
+			return nil, err
 		}
-		return c.pollStatement(ctx, base, token, typ, handle, st)
+		return c.pollStatement(ctx, base, token, typ, handle, st, requestID)
 	}
 	if resp.StatusCode >= 400 {
 		return nil, parseHTTPError(resp.StatusCode, b)
@@ -113,34 +156,46 @@ func (c *Client) Execute(ctx context.Context, account string, a Auth, st Stateme
 		return nil, err
 	}
 	if sr.Code != "" && sr.Code != "090001" {
-		return nil, MapAPIError(resp.StatusCode, sr.Code, sr.Message)
+		return nil, MapAPIError(resp.StatusCode, sr.Code, sr.Message).WithQueryID(sr.StatementHandle)
 	}
 	res, err := c.buildResult(&sr, st)
 	if err != nil {
 		return nil, err
 	}
-	return c.fetchRemainingPartitions(ctx, base, token, typ, sr.StatementHandle, &sr, res, st)
+	if err := validateStatementHandle(sr.StatementHandle); err != nil {
+		return nil, err
+	}
+	return c.fetchRemainingPartitions(ctx, base, token, typ, sr.StatementHandle, &sr, res, st, requestID)
 }
 
-func (c *Client) fetchRemainingPartitions(ctx context.Context, base, token, typ, handle string, sr *stmtResp, res *Result, st Statement) (*Result, error) {
+func (c *Client) fetchRemainingPartitions(ctx context.Context, base, token, typ, handle string, sr *stmtResp, res *Result, st Statement, requestID string) (*Result, error) {
 	parts := len(sr.ResultSetMetaData.PartitionInfo)
 	cols := res.Columns
+	curBytes := 0
+	for _, row := range res.Rows {
+		curBytes += rowBytes(row)
+	}
 	for p := 1; p < parts; p++ {
-		more, err := c.fetchPartitionData(ctx, base, token, typ, handle, p, st, cols)
+		more, err := c.fetchPartitionData(ctx, base, token, typ, handle, p, st, cols, requestID)
 		if err != nil {
 			return nil, err
 		}
-		res.Rows = append(res.Rows, more...)
-		if st.MaxRows > 0 && len(res.Rows) >= st.MaxRows {
-			res.Truncated = true
-			res.Rows = res.Rows[:st.MaxRows]
-			break
+		for _, row := range more {
+			var trunc bool
+			res.Rows, curBytes, trunc, _ = appendRowWithinLimit(res.Rows, row, st.MaxRows, st.MaxBytes, curBytes)
+			if trunc {
+				res.Truncated = true
+				if st.MaxRows > 0 && len(res.Rows) > st.MaxRows {
+					res.Rows = res.Rows[:st.MaxRows]
+				}
+				return res, nil
+			}
 		}
 	}
 	return res, nil
 }
 
-func (c *Client) pollStatement(ctx context.Context, base, token, typ, handle string, st Statement) (*Result, error) {
+func (c *Client) pollStatement(ctx context.Context, base, token, typ, handle string, st Statement, requestID string) (*Result, error) {
 	deadline := time.Now().Add(2 * time.Minute)
 	if st.Timeout > 0 {
 		deadline = time.Now().Add(st.Timeout + 15*time.Second)
@@ -157,7 +212,7 @@ func (c *Client) pollStatement(ctx context.Context, base, token, typ, handle str
 				_ = c.cancelStatement(context.Background(), base, token, typ, handle)
 				return nil, MapAPIError(408, "000603", "statement timed out")
 			}
-			res, done, err := c.fetchPartition(ctx, base, token, typ, handle, 0, st)
+			res, done, err := c.fetchPartition(ctx, base, token, typ, handle, 0, st, requestID)
 			if err != nil {
 				return nil, err
 			}
@@ -168,20 +223,25 @@ func (c *Client) pollStatement(ctx context.Context, base, token, typ, handle str
 	}
 }
 
-func (c *Client) fetchPartition(ctx context.Context, base, token, typ, handle string, part int, st Statement) (*Result, bool, error) {
+func (c *Client) fetchPartition(ctx context.Context, base, token, typ, handle string, part int, st Statement, requestID string) (*Result, bool, error) {
+	if err := validateStatementHandle(handle); err != nil {
+		return nil, false, err
+	}
 	url := fmt.Sprintf("%s/api/v2/statements/%s?partition=%d", base, handle, part)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, false, err
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("X-Snowflake-Authorization-Token-Type", typ)
+	c.setStmtHeaders(req, token, typ)
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		return nil, false, err
 	}
 	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
+	b, err := c.readBody(resp)
+	if err != nil {
+		return nil, false, err
+	}
 	if resp.StatusCode == http.StatusAccepted {
 		return nil, false, nil
 	}
@@ -193,7 +253,7 @@ func (c *Client) fetchPartition(ctx context.Context, base, token, typ, handle st
 		return nil, false, err
 	}
 	if sr.Code != "" && sr.Code != "090001" && len(sr.Data) == 0 && len(sr.ResultSetMetaData.RowType) == 0 {
-		return nil, false, MapAPIError(resp.StatusCode, sr.Code, sr.Message)
+		return nil, false, MapAPIError(resp.StatusCode, sr.Code, sr.Message).WithQueryID(handle)
 	}
 	res, err := c.buildResult(&sr, st)
 	if err != nil {
@@ -203,24 +263,29 @@ func (c *Client) fetchPartition(ctx context.Context, base, token, typ, handle st
 	if parts <= 1 {
 		return res, true, nil
 	}
-	res, err = c.fetchRemainingPartitions(ctx, base, token, typ, handle, &sr, res, st)
+	res, err = c.fetchRemainingPartitions(ctx, base, token, typ, handle, &sr, res, st, requestID)
 	return res, true, err
 }
 
-func (c *Client) fetchPartitionData(ctx context.Context, base, token, typ, handle string, part int, st Statement, cols []Column) ([][]any, error) {
+func (c *Client) fetchPartitionData(ctx context.Context, base, token, typ, handle string, part int, st Statement, cols []Column, requestID string) ([][]any, error) {
+	if err := validateStatementHandle(handle); err != nil {
+		return nil, err
+	}
 	url := fmt.Sprintf("%s/api/v2/statements/%s?partition=%d", base, handle, part)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("X-Snowflake-Authorization-Token-Type", typ)
+	c.setStmtHeaders(req, token, typ)
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
+	b, err := c.readBody(resp)
+	if err != nil {
+		return nil, err
+	}
 	if resp.StatusCode >= 400 {
 		return nil, parseHTTPError(resp.StatusCode, b)
 	}
@@ -236,31 +301,36 @@ func (c *Client) fetchPartitionData(ctx context.Context, base, token, typ, handl
 				out = append(out, nil)
 				continue
 			}
-			typ := "TEXT"
+			typName := "TEXT"
 			scale := 0
 			if i < len(cols) {
-				typ = cols[i].Type
+				typName = cols[i].Type
 				scale = cols[i].Scale
 			}
-			out = append(out, decodeCell(typ, scale, *cell))
+			out = append(out, decodeCell(typName, scale, *cell))
 		}
 		rows = append(rows, out)
 	}
 	return rows, nil
 }
 
-func (c *Client) cancelStatement(ctx context.Context, base, token, typ, handle string) error {
+func (c *Client) cancelStatement(parent context.Context, base, token, typ, handle string) error {
+	if err := validateStatementHandle(handle); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/api/v2/statements/"+handle+"/cancel", nil)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("X-Snowflake-Authorization-Token-Type", typ)
+	c.setStmtHeaders(req, token, typ)
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		return err
 	}
-	resp.Body.Close()
+	defer resp.Body.Close()
+	_, _ = c.readBody(resp)
 	return nil
 }
 
@@ -269,6 +339,7 @@ func (c *Client) buildResult(sr *stmtResp, st Statement) (*Result, error) {
 	for _, col := range sr.ResultSetMetaData.RowType {
 		res.Columns = append(res.Columns, Column{Name: col.Name, Type: col.Type, Scale: col.Scale, Precision: col.Precision, Nullable: col.Nullable})
 	}
+	curBytes := 0
 	for _, row := range sr.Data {
 		var out []any
 		for i, cell := range row {
@@ -276,11 +347,21 @@ func (c *Client) buildResult(sr *stmtResp, st Statement) (*Result, error) {
 				out = append(out, nil)
 				continue
 			}
-			out = append(out, decodeCell(res.Columns[i].Type, res.Columns[i].Scale, *cell))
+			colType := "TEXT"
+			scale := 0
+			if i < len(res.Columns) {
+				colType = res.Columns[i].Type
+				scale = res.Columns[i].Scale
+			}
+			out = append(out, decodeCell(colType, scale, *cell))
 		}
-		res.Rows = append(res.Rows, out)
-		if st.MaxRows > 0 && len(res.Rows) >= st.MaxRows {
+		var trunc bool
+		res.Rows, curBytes, trunc, _ = appendRowWithinLimit(res.Rows, out, st.MaxRows, st.MaxBytes, curBytes)
+		if trunc {
 			res.Truncated = true
+			if st.MaxRows > 0 && len(res.Rows) > st.MaxRows {
+				res.Rows = res.Rows[:st.MaxRows]
+			}
 			break
 		}
 	}
@@ -288,11 +369,20 @@ func (c *Client) buildResult(sr *stmtResp, st Statement) (*Result, error) {
 }
 
 func parseHTTPError(status int, b []byte) error {
+	b = trimBOM(b)
 	var sr stmtResp
 	if json.Unmarshal(b, &sr) == nil && (sr.Code != "" || sr.Message != "") {
-		return MapAPIError(status, sr.Code, sr.Message)
+		return MapAPIError(status, sr.Code, sr.Message).WithQueryID(sr.StatementHandle)
 	}
-	return MapAPIError(status, "", string(b))
+	var oauth struct {
+		Error   string `json:"error"`
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(b, &oauth) == nil && oauth.Error != "" {
+		return MapOAuthTokenError(status, oauth.Error, oauth.Message)
+	}
+	msg := safeHTTPMessage(status, b)
+	return MapAPIError(status, "", msg)
 }
 
 func lastPathSegment(u string) string {
@@ -301,31 +391,6 @@ func lastPathSegment(u string) string {
 		return u[i+1:]
 	}
 	return u
-}
-
-func decodeCell(typ string, scale int, s string) any {
-	switch strings.ToUpper(typ) {
-	case "BOOLEAN":
-		return s == "true"
-	case "REAL":
-		if f, err := strconv.ParseFloat(s, 64); err == nil {
-			return f
-		}
-		return s
-	case "FIXED":
-		if scale > 0 {
-			if f, err := strconv.ParseFloat(s, 64); err == nil {
-				return f
-			}
-			return s
-		}
-		if n, err := strconv.ParseInt(s, 10, 64); err == nil {
-			return n
-		}
-		return s
-	default:
-		return s
-	}
 }
 
 // ParsePartition is exported for tests.

@@ -98,6 +98,9 @@ func TestConnectionsOverHTTP(t *testing.T) {
 	if st := admin.do("GET", wsBase, nil, &list); st != 200 || len(list[0].UsedBy) != 1 {
 		t.Fatalf("used_by: %+v", list)
 	}
+	if st := admin.do("PUT", adminBase+"/"+created.ID, body, nil); st != 403 {
+		t.Fatalf("workspace admin PUT admin connection: want 403, got %d", st)
+	}
 	if st := admin.do("DELETE", wsBase+"/"+created.ID, nil, &res); st != 409 {
 		t.Fatalf("disable in use: %d", st)
 	}

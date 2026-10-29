@@ -1,3 +1,4 @@
+import { Modal } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { post } from './api';
@@ -117,6 +118,20 @@ export function AppView({ app, active, focus }: { app: any; active: boolean; foc
           }
           case 'meadow:call':
             setLast(`${m.id} · ${m.status >= 400 || m.status === 0 ? m.status || 'network error' : m.ms + ' ms'}`);
+            if (m.status === 401 && m.error === 'snowflake_auth_required') {
+              const url = m.detail?.connect_url;
+              if (url) {
+                Modal.confirm({
+                  title: 'Connect Snowflake',
+                  content: 'This query needs your Snowflake sign-in. Connect, then run the query again.',
+                  okText: 'Connect',
+                  onOk: () => {
+                    const abs = url.startsWith('http') ? url : window.location.origin + url;
+                    window.open(abs, '_blank', 'noopener,noreferrer');
+                  },
+                });
+              }
+            }
             break;
           case 'meadow:toast':
             toast(String(m.text).slice(0, 200), m.kind === 'error' ? 'error' : 'success');
