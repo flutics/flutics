@@ -24,6 +24,14 @@ func (e *env) scim(tok, method, path string, body any, out any) int {
 	return resp.StatusCode
 }
 
+func TestCreateSCIMTokenInvalidBody(t *testing.T) {
+	e := setup(t)
+	admin := e.login("owner")
+	if st := admin.do("POST", "/api/v1/workspaces/ws-a/scim-tokens", map[string]any{"expires_in_days": "ninety"}, nil); st != 400 {
+		t.Fatalf("non-integer expires_in_days: want 400, got %d", st)
+	}
+}
+
 func TestSCIMBasics(t *testing.T) {
 	e := setup(t)
 	admin := e.login("owner")
