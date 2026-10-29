@@ -464,11 +464,15 @@ func (s *Server) putDirectorySync(c *Ctx) error {
 }
 
 func (s *Server) runDirectorySync(c *Ctx) error {
+	var in struct {
+		Force bool `json:"force"`
+	}
+	_ = c.Bind(&in)
 	var runErr error
 	ok, err := db.TryWithLock(c.R.Context(), s.Svc.DB, db.LockDirectorySync, func(*pgxpool.Conn) error {
 		runCtx, cancel := context.WithTimeout(context.WithoutCancel(c.R.Context()), core.GoogleDirectoryRunTimeout())
 		defer cancel()
-		runErr = s.Svc.RunGoogleDirectorySync(runCtx, c.WS.ID)
+		runErr = s.Svc.RunGoogleDirectorySync(runCtx, c.WS.ID, in.Force)
 		return runErr
 	})
 	if err != nil {
@@ -480,7 +484,7 @@ func (s *Server) runDirectorySync(c *Ctx) error {
 	if runErr != nil {
 		return runErr
 	}
-	s.Svc.Audit(c.R.Context(), c.WS.ID, c.P.UserID, "", "directory_sync.run", c.WS.Slug, nil)
+	s.Svc.Audit(c.R.Context(), c.WS.ID, c.P.UserID, "", "directory_sync.run", c.WS.Slug, map[string]any{"force": in.Force})
 	return s.getDirectorySync(c)
 }
 
