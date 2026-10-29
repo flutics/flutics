@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 1.7.1 — 2026-10-29
+
+### Fixed
+- **Snowflake:** Streaming decode of large first partitions no longer stops inside the `data` array, so `statementHandle` and other fields after `data` are parsed correctly under MaxRows/MaxBytes limits (fixes spurious `invalid statement handle` on common sync queries). Rows are buffered when `data` arrives before `resultSetMetaData`; response bodies on the streaming path are size-limited like the buffered path.
+
+### Upgrade notes
+- **1.7.0** was tagged but never published as a container image. Upgrade straight to **1.7.1**. If you skipped 1.7.0, follow the [1.7.0 upgrade notes](#170--2026-10-29) (migrations **0030**–**0035**, vault, email, Snowflake connections).
+
 ## 1.7.0 — 2026-10-29
 
 ### Added
