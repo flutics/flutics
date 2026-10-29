@@ -3,6 +3,9 @@ package core
 import (
 	"context"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"sync"
@@ -33,7 +36,7 @@ func TestWebhookSecretEscapeJSONAndURL(t *testing.T) {
 	must(t, err)
 	rt := &appRuntime{WorkspaceID: f.wsA.ID, Slug: "app", M: &manifest.Manifest{Secrets: []*manifest.SecretRef{{Name: "hook"}}}}
 	req := &manifest.WebhookRequest{
-		URL:     "https://example.com/{{secret:hook}}/tail",
+		URL:     "https://example.com/{{secret:hook}}/tail?q={{secret:hook}}",
 		Headers: map[string]string{"Authorization": "Bearer {{secret:hook}}"},
 		Body:    map[string]any{"k": "{{secret:hook}}"},
 	}
@@ -41,8 +44,11 @@ func TestWebhookSecretEscapeJSONAndURL(t *testing.T) {
 	must(t, err)
 	target, err = f.s.applySecretMarkers(ctx, rt, target, slots, slotCtx, "webhook")
 	must(t, err)
-	if strings.Contains(target, "?") && strings.Contains(target, "hello") {
-		t.Fatalf("unescaped url secret: %q", target)
+	if !strings.Contains(target, "%3F") && !strings.Contains(target, "q=") {
+		t.Fatalf("query secret should be query-escaped: %q", target)
+	}
+	if strings.Contains(target, "&") || strings.Contains(target, "+") {
+		t.Fatalf("raw query chars in url: %q", target)
 	}
 	bodyStr, err := f.s.applySecretMarkers(ctx, rt, string(body), slots, slotCtx, "webhook")
 	must(t, err)
@@ -53,6 +59,46 @@ func TestWebhookSecretEscapeJSONAndURL(t *testing.T) {
 	must(t, err)
 	if strings.Contains(h, "\n") {
 		t.Fatal("header must not contain newlines")
+	}
+}
+
+func TestCallWebhookSyncEscapesJSONSecrets(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	secret := `token"with\slashes`
+	_, err := f.s.Vault.Put(ctx, vault.Scope{Kind: "workspace", WorkspaceID: f.wsA.ID}, "hook", vault.PutInput{
+		Value: []byte(secret), Kind: "generic", AppsMayUse: boolPtr(true),
+	})
+	must(t, err)
+	var gotBody string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		gotBody = string(b)
+		w.WriteHeader(204)
+	}))
+	t.Cleanup(srv.Close)
+	rt := &appRuntime{
+		WorkspaceID: f.wsA.ID,
+		Slug:        "hook-app",
+		AppID:       f.wsA.ID,
+		M: &manifest.Manifest{
+			Secrets: []*manifest.SecretRef{{Name: "hook"}},
+			Actions: []*manifest.Action{{
+				ID:   "ping",
+				Kind: "call_webhook",
+				Request: &manifest.WebhookRequest{
+					URL:    srv.URL,
+					Method: "POST",
+					Body:   map[string]any{"token": "{{secret:hook}}"},
+				},
+			}},
+		},
+	}
+	a := rt.M.Actions[0]
+	_, err = f.s.callWebhook(ctx, rt, a, map[string]any{}, f.ident(t, f.owner, f.wsA))
+	must(t, err)
+	if !strings.Contains(gotBody, `\"`) || strings.Contains(gotBody, secret) {
+		t.Fatalf("body must json-escape secret, got %q", gotBody)
 	}
 }
 
