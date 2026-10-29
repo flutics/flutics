@@ -37,7 +37,7 @@ type Service struct {
 	sfExec           snowflake.Executor
 	SnowflakeBaseURL func(account string) string
 	sfLim            *sfConnLimiter
-	sfOAuthFlight    snowflake.OAuthTokenFlight
+	sfOAuthTokens    snowflake.AccessTokenCache
 
 	auditCh chan auditEventRow // async audit writer (nil in some tests)
 
@@ -49,6 +49,7 @@ type Service struct {
 // New creates a service.
 func New(db *pgxpool.Pool, st storage.Storage, cfg config.Config) *Service {
 	s := &Service{DB: db, Store: st, Cfg: cfg, Limiter: NewLimiter(), Usage: &Usage{}, startedAt: time.Now()}
+	s.sfLim = &sfConnLimiter{m: make(map[string]*sfSem)}
 	s.Vault = &vault.PG{DB: db, Ring: func() auth.KeyRing { return s.Ring() }}
 	return s
 }

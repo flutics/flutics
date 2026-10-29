@@ -10,18 +10,17 @@ func rowBytes(row []any) int {
 	return len(b)
 }
 
-func appendRowWithinLimit(rows [][]any, row []any, maxRows, maxBytes, curBytes int) ([][]any, int, bool, bool) {
-	truncated := false
+func appendRowWithinLimit(rows [][]any, row []any, maxRows, maxBytes, curBytes int) ([][]any, int, bool) {
 	if maxRows > 0 && len(rows) >= maxRows {
-		return rows, curBytes, true, true
+		return rows, curBytes, true
 	}
 	rb := rowBytes(row)
-	if maxBytes > 0 && curBytes+rb > maxBytes && len(rows) > 0 {
-		return rows, curBytes, true, true
-	}
-	if maxBytes > 0 && curBytes+rb > maxBytes && len(rows) == 0 {
-		truncated = true
+	if maxBytes > 0 && curBytes+rb > maxBytes {
+		if len(rows) == 0 {
+			return rows, curBytes, true
+		}
+		return rows, curBytes, true
 	}
 	rows = append(rows, row)
-	return rows, curBytes + rb, truncated, truncated
+	return rows, curBytes + rb, false
 }

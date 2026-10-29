@@ -20,7 +20,7 @@ func (s *Service) snowflakeBaseURL(account string) string {
 }
 
 func (s *Service) snowflakeHTTPClient(ctx context.Context, wsID string) *http.Client {
-	eg, err := s.effectiveSMTPEgressPatterns(ctx, wsID)
+	eg, err := s.effectiveOutboundEgressPatterns(ctx, wsID)
 	if err != nil {
 		eg = nil
 	}
@@ -71,17 +71,17 @@ type sfSem struct {
 }
 
 func (s *Service) snowflakeLimiter() *sfConnLimiter {
-	if s.sfLim == nil {
-		s.sfLim = &sfConnLimiter{m: map[string]*sfSem{}}
-	}
 	return s.sfLim
 }
 
-func (l *sfConnLimiter) acquire(ctx context.Context, connID string, max int) error {
+func (l *sfConnLimiter) acquire(ctx context.Context, connID string, max int) (*sfSem, error) {
 	if max <= 0 {
 		max = 8
 	}
 	l.mu.Lock()
+	if l.m == nil {
+		l.m = make(map[string]*sfSem)
+	}
 	sem, ok := l.m[connID]
 	if !ok || sem.max != max {
 		sem = &sfSem{ch: make(chan struct{}, max), max: max}
@@ -93,18 +93,15 @@ func (l *sfConnLimiter) acquire(ctx context.Context, connID string, max int) err
 	defer timer.Stop()
 	select {
 	case sem.ch <- struct{}{}:
-		return nil
+		return sem, nil
 	case <-timer.C:
-		return codedErr(429, "snowflake_busy", "Snowflake connection is at capacity")
+		return nil, codedErr(429, "snowflake_busy", "Snowflake connection is at capacity")
 	case <-ctx.Done():
-		return ctx.Err()
+		return nil, ctx.Err()
 	}
 }
 
-func (l *sfConnLimiter) release(connID string) {
-	l.mu.Lock()
-	sem := l.m[connID]
-	l.mu.Unlock()
+func (l *sfConnLimiter) release(sem *sfSem) {
 	if sem == nil {
 		return
 	}

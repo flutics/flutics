@@ -2,8 +2,10 @@ package sftest
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,8 +26,11 @@ type Server struct {
 		Role, Warehouse, SQL, QueryTag string
 		Binds                          map[string]any
 	}
-	CancelCount atomic.Int32
-	asyncFirst  atomic.Bool
+	CancelCount      atomic.Int32
+	asyncFirst       atomic.Bool
+	TokenRefreshHits atomic.Int32
+	LastTokenForm    url.Values
+	LastPostBody     []byte
 }
 
 func New() *Server {
@@ -60,8 +65,12 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	rawBody, _ := io.ReadAll(r.Body)
+	s.mu.Lock()
+	s.LastPostBody = append([]byte(nil), rawBody...)
+	s.mu.Unlock()
 	var body map[string]any
-	json.NewDecoder(r.Body).Decode(&body)
+	json.Unmarshal(rawBody, &body)
 	s.mu.Lock()
 	s.Last.SQL, _ = body["statement"].(string)
 	s.Last.Role, _ = body["role"].(string)
@@ -164,6 +173,18 @@ func (s *Server) partition(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
+	s.LastTokenForm = r.Form
+	if r.Form.Get("grant_type") == "refresh_token" {
+		s.TokenRefreshHits.Add(1)
+	}
+	if r.Form.Get("grant_type") == "authorization_code" {
+		ver := strings.TrimSpace(r.Form.Get("code_verifier"))
+		if ver == "" || ver == "wrong" {
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(map[string]string{"error": "invalid_grant", "message": "PKCE verification failed"})
+			return
+		}
+	}
 	if r.Form.Get("refresh_token") == "bad-grant" {
 		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(map[string]string{"error": "invalid_grant", "message": "refresh revoked"})
