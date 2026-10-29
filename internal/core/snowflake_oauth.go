@@ -2,6 +2,10 @@ package core
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"net/url"
 	"strings"
@@ -14,7 +18,27 @@ type snowflakeOAuthState struct {
 	UserID       string `json:"u"`
 	ConnectionID string `json:"c"`
 	ReturnTo     string `json:"r"`
+	Nonce        string `json:"n"`
 	Exp          int64  `json:"exp"`
+}
+
+func snowflakePKCEVerifier() (verifier, challenge string, err error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", "", err
+	}
+	verifier = base64.RawURLEncoding.EncodeToString(b)
+	sum := sha256.Sum256([]byte(verifier))
+	challenge = base64.RawURLEncoding.EncodeToString(sum[:])
+	return verifier, challenge, nil
+}
+
+func snowflakeOAuthNonce() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
 }
 
 // SnowflakeOAuthStartURL builds the Snowflake authorize URL for a user connection.
@@ -42,7 +66,21 @@ func (s *Service) SnowflakeOAuthStartURL(ctx context.Context, userID, connID, re
 	if !ok {
 		return "", errf(403, "connection is not enabled in your workspaces")
 	}
-	st := snowflakeOAuthState{UserID: userID, ConnectionID: connID, ReturnTo: strings.TrimSpace(returnTo), Exp: time.Now().Add(15 * time.Minute).Unix()}
+	st := snowflakeOAuthState{UserID: userID, ConnectionID: connID, ReturnTo: SafeRedirectPath(returnTo), Exp: time.Now().Add(10 * time.Minute).Unix()}
+	verifier, challenge, err := snowflakePKCEVerifier()
+	if err != nil {
+		return "", err
+	}
+	nonce, err := snowflakeOAuthNonce()
+	if err != nil {
+		return "", err
+	}
+	st.Nonce = nonce
+	_, _ = s.DB.Exec(ctx, `delete from meadow.snowflake_oauth_pending where exp < now()`)
+	if _, err := s.DB.Exec(ctx, `insert into meadow.snowflake_oauth_pending(nonce, user_id, connection_id, code_verifier, return_to, exp)
+		values ($1,$2,$3,$4,$5, now() + interval '10 minutes')`, nonce, userID, connID, verifier, st.ReturnTo); err != nil {
+		return "", err
+	}
 	raw, _ := json.Marshal(st)
 	sealed, err := s.Ring().Seal(raw)
 	if err != nil {
@@ -55,6 +93,8 @@ func (s *Service) SnowflakeOAuthStartURL(ctx context.Context, userID, connID, re
 	q.Set("redirect_uri", redirect)
 	q.Set("scope", "refresh_token session:role-any")
 	q.Set("state", string(sealed))
+	q.Set("code_challenge", challenge)
+	q.Set("code_challenge_method", "S256")
 	return s.snowflakeBaseURL(account) + "/oauth/authorize?" + q.Encode(), nil
 }
 
@@ -64,21 +104,38 @@ func snowflakeOAuthRedirectURI(cfg config.Config) string {
 }
 
 // CompleteSnowflakeOAuthCallback exchanges the code and stores the refresh token.
-func (s *Service) CompleteSnowflakeOAuthCallback(ctx context.Context, code, stateRaw string) (returnTo string, err error) {
+// sessionUserID must match the user who started the flow.
+func (s *Service) CompleteSnowflakeOAuthCallback(ctx context.Context, sessionUserID, code, stateRaw string) (returnTo string, err error) {
+	if sessionUserID == "" {
+		return "", errf(401, "sign in required")
+	}
 	plain, err := s.Ring().Open([]byte(stateRaw))
 	if err != nil {
 		return "", errf(400, "invalid OAuth state")
 	}
 	var st snowflakeOAuthState
-	if json.Unmarshal(plain, &st) != nil || st.Exp < time.Now().Unix() {
+	if json.Unmarshal(plain, &st) != nil || st.Exp < time.Now().Unix() || st.Nonce == "" {
 		return "", errf(400, "OAuth state expired")
 	}
+	if st.UserID != sessionUserID {
+		return "", errf(403, "OAuth state user mismatch")
+	}
+	var verifier, returnPath string
+	var connID string
+	err = s.DB.QueryRow(ctx, `delete from meadow.snowflake_oauth_pending where nonce = $1 and user_id = $2 and connection_id = $3 and exp >= now()
+		returning code_verifier, return_to, connection_id`, st.Nonce, sessionUserID, st.ConnectionID).Scan(&verifier, &returnPath, &connID)
+	if noRows(err) {
+		return "", errf(400, "OAuth state already used or expired")
+	}
+	if err != nil {
+		return "", err
+	}
 	var account, clientID, secretName string
-	if err := s.DB.QueryRow(ctx, `select account, oauth_client_id, oauth_client_secret_secret from meadow.connections where id = $1`, st.ConnectionID).
+	if err := s.DB.QueryRow(ctx, `select account, oauth_client_id, oauth_client_secret_secret from meadow.connections where id = $1`, connID).
 		Scan(&account, &clientID, &secretName); err != nil {
 		return "", err
 	}
-	secret, err := s.loadConnectionOAuthSecret(ctx, st.ConnectionID, secretName)
+	secret, err := s.loadConnectionOAuthSecret(ctx, connID, secretName)
 	if err != nil {
 		return "", err
 	}
@@ -86,18 +143,18 @@ func (s *Service) CompleteSnowflakeOAuthCallback(ctx context.Context, code, stat
 	_ = s.DB.QueryRow(ctx, `select wc.workspace_id from meadow.workspace_connections wc
 		join meadow.group_members gm on gm.user_id = $1
 		join meadow.groups g on g.id = gm.group_id and g.workspace_id = wc.workspace_id
-		where wc.connection_id = $2 limit 1`, st.UserID, st.ConnectionID).Scan(&wsID)
+		where wc.connection_id = $2 limit 1`, sessionUserID, connID).Scan(&wsID)
 	client := s.snowflakeOAuthClient(wsID)
-	tr, err := client.ExchangeCode(ctx, account, clientID, secret, code, snowflakeOAuthRedirectURI(s.Cfg))
+	tr, err := client.ExchangeCode(ctx, account, clientID, secret, code, snowflakeOAuthRedirectURI(s.Cfg), verifier)
 	if err != nil {
 		return "", mapSnowflakeExecErr(err)
 	}
-	if err := s.putUserRefreshToken(ctx, st.UserID, st.ConnectionID, tr.RefreshToken, st.UserID); err != nil {
+	if err := s.putUserRefreshToken(ctx, sessionUserID, connID, tr.RefreshToken, sessionUserID); err != nil {
 		return "", err
 	}
-	s.Audit(ctx, wsID, st.UserID, "", "snowflake.oauth.connect", st.ConnectionID, nil)
-	if st.ReturnTo != "" && strings.HasPrefix(st.ReturnTo, "/") {
-		return st.ReturnTo, nil
+	s.Audit(ctx, wsID, sessionUserID, "", "snowflake.oauth.connect", connID, nil)
+	if p := SafeRedirectPath(returnPath); p != "" {
+		return p, nil
 	}
 	return "/settings/profile", nil
 }
@@ -217,19 +274,27 @@ func (s *Service) CreateAdminConnection(ctx context.Context, userID string, in A
 	if auth == "" {
 		auth = "oauth_user"
 	}
-	if auth != "oauth_user" && auth != "keypair" {
+	if auth == "keypair" {
+		if err := s.validateKeypairConnection(ctx, in.ServiceUser, in.PrivateKeySecret, in.AllowedRoles); err != nil {
+			return nil, err
+		}
+	} else if auth != "oauth_user" {
 		return nil, errf(400, "auth_method must be oauth_user or keypair")
 	}
 	avail := strings.TrimSpace(in.Availability)
 	if avail == "" {
 		avail = "selected"
 	}
+	allowedRoles := in.AllowedRoles
+	if allowedRoles == nil {
+		allowedRoles = []string{}
+	}
 	var id string
 	err := s.DB.QueryRow(ctx, `insert into meadow.connections(name, kind, account, oauth_client_id, default_role, default_warehouse, warehouses,
 		auth_method, service_user, private_key_secret, allowed_roles, availability, created_by, updated_by)
 		values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13) returning id`,
 		in.Name, in.Kind, in.Account, in.OAuthClientID, in.DefaultRole, in.DefaultWarehouse, in.Warehouses,
-		auth, in.ServiceUser, in.PrivateKeySecret, in.AllowedRoles, avail, nullable(userID)).Scan(&id)
+		auth, in.ServiceUser, in.PrivateKeySecret, allowedRoles, avail, nullable(userID)).Scan(&id)
 	if err != nil {
 		if isUnique(err) {
 			return nil, errf(409, "connection name already exists")
@@ -299,6 +364,9 @@ func (s *Service) EnableWorkspaceConnection(ctx context.Context, wsID, userID, c
 			return errf(403, "connection is not available to this workspace")
 		}
 	}
+	if allowedRoles == nil {
+		allowedRoles = []string{}
+	}
 	_, err := s.DB.Exec(ctx, `insert into meadow.workspace_connections(workspace_id, connection_id, alias, require_group, allowed_roles, enabled_by)
 		values ($1,$2,$3,$4,$5,$6) on conflict (workspace_id, connection_id) do update set alias = excluded.alias, require_group = excluded.require_group, allowed_roles = excluded.allowed_roles`,
 		wsID, connID, alias, requireGroup, allowedRoles, nullable(userID))
@@ -310,7 +378,7 @@ func (s *Service) ListAvailableConnections(ctx context.Context, wsID string) ([]
 		(c.oauth_client_secret_secret <> '' or c.oauth_client_secret_enc is not null), c.service_user, c.private_key_secret,
 		c.default_role, c.default_warehouse, c.warehouses, c.allowed_roles, c.availability, c.updated_at
 		from meadow.connections c
-		where c.availability = 'all' or exists(select 1 from meadow.connection_availability a where a.connection_id = c.id and a.workspace_id = $1)
+		where (c.availability = 'all' or exists(select 1 from meadow.connection_availability a where a.connection_id = c.id and a.workspace_id = $1))
 		and not exists(select 1 from meadow.workspace_connections wc where wc.connection_id = c.id and wc.workspace_id = $1)
 		order by c.name`, wsID)
 	if err != nil {

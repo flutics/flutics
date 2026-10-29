@@ -15,8 +15,6 @@ alter table meadow.connections
 alter table meadow.connections drop constraint if exists connections_workspace_id_name_key;
 drop index if exists meadow.connections_workspace_id_name_key;
 
-create unique index if not exists connections_name on meadow.connections (name);
-
 create table if not exists meadow.connection_availability (
   connection_id uuid not null references meadow.connections(id) on delete cascade,
   workspace_id uuid not null references meadow.workspaces(id) on delete cascade,
@@ -51,3 +49,5 @@ where c.id in (
   select c2.id from meadow.connections c2
   join meadow.connections c3 on c3.name = c2.name and c3.id <> c2.id
 );
+
+create unique index if not exists connections_name on meadow.connections (name);
