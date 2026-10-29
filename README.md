@@ -373,16 +373,23 @@ React Router links so modifier-clicks and “open in new tab” work natively.
   password and SSO sign-in return to `next` when it is a safe same-origin path
   (SSO stores `next` in signed OIDC state). Open redirects are rejected.
 - OIDC SSO per workspace or global (PKCE, state, nonce); JIT provisioning;
-  optional "require SSO". Per-workspace **SSO email domains** (several per
-  workspace, one per line in settings) drive `POST /api/v1/auth/discover` on the
-  sign-in page (domain-only; rate-limited with other `POST /api/v1/auth/*`
+  optional "require SSO". Optional **groups claim** (ID token array claim, usually
+  `groups`) syncs `source=oidc` group memberships on sign-in; local, SCIM, and
+  Google directory groups are never modified. Per-workspace **SSO email domains**
+  (several per workspace, one per line in settings) drive `POST /api/v1/auth/discover`
+  on the sign-in page (domain-only; rate-limited with other `POST /api/v1/auth/*`
   routes). See [docs/sso.md](docs/sso.md).
+- **Google Workspace directory sync** (Settings → SSO & SCIM): service-account JSON
+  with domain-wide delegation syncs users (Member role) and groups (`source=google`);
+  removed or suspended Google users are suspended in Meadow with sessions and tokens
+  revoked. API: `GET/PUT /api/v1/workspaces/{ws}/directory-sync`, `POST …/directory-sync/run`.
 - Public apps at `/p/<workspace>/<app>` load the content-origin iframe via
   `GET /api/v1/public/shell-config` (no login) and mint an anonymous app token
   over `postMessage` (`meadow:init` with `api_url`).
 - SCIM 2.0 `/scim/v2/Users` and `/Groups` with a per-workspace bearer token
-  (Microsoft Entra ID, Okta, or any SCIM 2.0 directory — not Google Workspace;
-  use OIDC + JIT for Google — see [docs/sso.md](docs/sso.md)).
+  (Microsoft Entra ID, Okta, or any SCIM 2.0 directory). Google Workspace has no
+  SCIM for custom apps — use **OIDC groups claim** and/or **Google directory sync**
+  ([docs/sso.md](docs/sso.md)).
 - Personal access tokens: hashed, scoped, optionally bound to a workspace,
   revocable.
 - RBAC is workspace-scoped: permissions `apps|workspaces|groups|users × create/read/update/delete`

@@ -4,7 +4,9 @@ import (
 	"context"
 	"strings"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/db"
 	"github.com/meadow-platform/meadow/internal/rbac"
 )
 
@@ -437,8 +439,49 @@ func (s *Server) putSSO(c *Ctx) error {
 		return err
 	}
 	s.oidc.forget(c.WS.ID)
-	s.Svc.Audit(c.R.Context(), c.WS.ID, c.P.UserID, "", "sso.update", in.Issuer, map[string]any{"enabled": in.Enabled})
+	s.Svc.Audit(c.R.Context(), c.WS.ID, c.P.UserID, "", "sso.update", in.Issuer, map[string]any{"enabled": in.Enabled, "groups_claim": in.GroupsClaim})
 	return s.getSSO(c)
+}
+
+func (s *Server) getDirectorySync(c *Ctx) error {
+	cfg, err := s.Svc.GetDirectorySync(c.R.Context(), c.WS.ID, false)
+	if err != nil {
+		return err
+	}
+	return c.OK(cfg)
+}
+
+func (s *Server) putDirectorySync(c *Ctx) error {
+	var in core.DirectorySyncConfig
+	if err := c.Bind(&in); err != nil {
+		return err
+	}
+	if err := s.Svc.PutDirectorySync(c.R.Context(), c.WS.ID, &in); err != nil {
+		return err
+	}
+	s.Svc.Audit(c.R.Context(), c.WS.ID, c.P.UserID, "", "directory_sync.update", in.Customer, map[string]any{"enabled": in.Enabled})
+	return s.getDirectorySync(c)
+}
+
+func (s *Server) runDirectorySync(c *Ctx) error {
+	var runErr error
+	ok, err := db.TryWithLock(c.R.Context(), s.Svc.DB, db.LockDirectorySync, func(*pgxpool.Conn) error {
+		runCtx, cancel := context.WithTimeout(context.WithoutCancel(c.R.Context()), core.GoogleDirectoryRunTimeout())
+		defer cancel()
+		runErr = s.Svc.RunGoogleDirectorySync(runCtx, c.WS.ID)
+		return runErr
+	})
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return &core.Error{Status: 409, Msg: "directory sync is already running"}
+	}
+	if runErr != nil {
+		return runErr
+	}
+	s.Svc.Audit(c.R.Context(), c.WS.ID, c.P.UserID, "", "directory_sync.run", c.WS.Slug, nil)
+	return s.getDirectorySync(c)
 }
 
 func (s *Server) listSCIMTokens(c *Ctx) error {

@@ -581,6 +581,11 @@ function SSO() {
           <Switch on={oidc.require_sso} onChange={(v) => setOidc({ ...oidc, require_sso: v })} />
         </div>
         <div className="fld" style={{ marginTop: 12 }}>
+          <label>Groups claim</label>
+          <Input placeholder="groups" value={oidc.groups_claim || ''} onChange={(e) => setOidc({ ...oidc, groups_claim: e.target.value })} />
+          <div className="mini" style={{ marginTop: 4 }}>Optional ID token claim (array of group names or object IDs). Syncs source=oidc groups on sign-in; SCIM and local groups are unchanged.</div>
+        </div>
+        <div className="fld" style={{ marginTop: 12 }}>
           <label>SSO email domains</label>
           <Input.TextArea
             rows={3}
@@ -663,8 +668,84 @@ function SSO() {
           {cfg.scim_tokens.length ? 'Rotate token' : 'Generate token'}
         </button>
         <div style={{ marginTop: 14, fontSize: 12, color: 'var(--tx3)' }}>
-          Works with Microsoft Entra ID, Okta and any SCIM 2.0 directory. Google Workspace does not support SCIM for custom apps — use OIDC SSO with JIT provisioning (issuer https://accounts.google.com, Internal consent screen).
+          Works with Microsoft Entra ID, Okta and any SCIM 2.0 directory. For Google Workspace without SCIM, use OIDC groups above and/or directory sync below.
         </div>
+      </div>
+      <GoogleDirectorySync />
+    </div>
+  );
+}
+
+function GoogleDirectorySync() {
+  const { ws } = useShell();
+  const toast = useToast();
+  const [cfg, setCfg] = useState<any>(null);
+  const [draft, setDraft] = useState<any>(null);
+  const load = useCallback(async () => {
+    const c = await get(`/workspaces/${ws.slug}/directory-sync`);
+    setCfg(c);
+    setDraft({ ...c, credentials: '' });
+  }, [ws.slug]);
+  useEffect(() => {
+    load();
+  }, [load]);
+  if (!cfg || !draft) return null;
+  const save = async () => {
+    try {
+      const c = await put(`/workspaces/${ws.slug}/directory-sync`, draft);
+      setCfg(c);
+      setDraft({ ...c, credentials: '' });
+      toast('Directory sync saved');
+    } catch (e: any) {
+      toast(e.message, 'error');
+    }
+  };
+  const runNow = async () => {
+    try {
+      const c = await post(`/workspaces/${ws.slug}/directory-sync/run`);
+      setCfg(c);
+      setDraft({ ...c, credentials: '' });
+      toast('Sync finished');
+    } catch (e: any) {
+      toast(e.message, 'error');
+    }
+  };
+  const active = cfg.enabled && cfg.has_credentials && cfg.admin_email;
+  return (
+    <div className="panel">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <h3>Google Workspace directory</h3>
+        <span className={'tg' + (active ? ' g' : '')}>{active ? 'Active' : 'Off'}</span>
+      </div>
+      <p className="ds">Users and groups via Admin SDK (domain-wide delegation)</p>
+      <div className="fld" style={{ marginBottom: 10 }}>
+        <label>Customer ID or domain</label>
+        <Input placeholder="my_customer or example.com" value={draft.customer} onChange={(e) => setDraft({ ...draft, customer: e.target.value })} />
+      </div>
+      <div className="fld" style={{ marginBottom: 10 }}>
+        <label>Admin email to impersonate</label>
+        <Input placeholder="admin@example.com" value={draft.admin_email} onChange={(e) => setDraft({ ...draft, admin_email: e.target.value })} />
+      </div>
+      <div className="fld" style={{ marginBottom: 10 }}>
+        <label>Service account JSON</label>
+        <Input.TextArea rows={4} placeholder={cfg.has_credentials ? '•••• (stored encrypted)' : '{ "client_email": … }'} value={draft.credentials} onChange={(e) => setDraft({ ...draft, credentials: e.target.value })} />
+      </div>
+      <div className="srow">
+        <div className="l">
+          <b>Enabled</b>
+          <span>Sync on schedule and when you click Sync now</span>
+        </div>
+        <Switch on={draft.enabled} onChange={(v) => setDraft({ ...draft, enabled: v })} />
+      </div>
+      {cfg.last_error && <div className="mini" style={{ color: 'var(--red)', marginTop: 8 }}>{cfg.last_error}</div>}
+      {cfg.last_stats && <div className="mini" style={{ marginTop: 8 }}>Last run: {JSON.stringify(cfg.last_stats)}</div>}
+      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>
+        <button className="btn sm" onClick={runNow} disabled={!draft.enabled}>
+          Sync now
+        </button>
+        <button className="btn p" onClick={save}>
+          Save
+        </button>
       </div>
     </div>
   );
