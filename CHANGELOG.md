@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 1.7.2 — 2026-10-29
+
+### Fixed
+- **Snowflake:** Large truncated partition-0 responses no longer fail after row limits are reached: discard-phase reading skips the rest of `data` under a separate byte budget so trailing fields (including `statementHandle`) can still be parsed. Pending rows when `data` precedes `resultSetMetaData` now honor MaxRows/MaxBytes on flush. Malformed or truncated JSON is reported as an unreadable response instead of `result_too_large`.
+
+### Upgrade notes
+- **1.7.0** and **1.7.1** were tagged but never published as container images. Upgrade straight to **1.7.2**. If you skipped those releases, follow the [1.7.0 upgrade notes](#170--2026-10-29) (migrations **0030**–**0035**, vault, email, Snowflake connections).
+
 ## 1.7.1 — 2026-10-29
 
 ### Fixed
