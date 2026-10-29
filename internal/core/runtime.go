@@ -902,7 +902,7 @@ func (s *Service) callWebhook(ctx context.Context, rt *appRuntime, a *manifest.A
 	}
 	method := strings.ToUpper(orDefault(a.Request.Method, "POST"))
 	t0 := time.Now()
-	got, err := s.doWebhook(ctx, rt.WorkspaceID, method, u, hdrs, payload, signName, rt.Slug, a.ID, "", timeout, true)
+	got, err := s.doWebhook(ctx, rt.WorkspaceID, method, u, hdrs, payload, signName, "", rt.Slug, a.ID, "", timeout, true)
 	status := 0
 	var errMsg *string
 	if err != nil {

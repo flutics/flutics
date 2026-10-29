@@ -16,9 +16,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/meadow-platform/meadow/internal/auth"
 	"github.com/meadow-platform/meadow/internal/config"
 	"github.com/meadow-platform/meadow/internal/events"
 	"github.com/meadow-platform/meadow/internal/storage"
+	"github.com/meadow-platform/meadow/internal/vault"
 )
 
 // Service bundles dependencies for domain operations.
@@ -33,12 +35,16 @@ type Service struct {
 
 	auditCh chan auditEventRow // async audit writer (nil in some tests)
 
+	Vault *vault.PG
+
 	startedAt time.Time
 }
 
 // New creates a service.
 func New(db *pgxpool.Pool, st storage.Storage, cfg config.Config) *Service {
-	return &Service{DB: db, Store: st, Cfg: cfg, Limiter: NewLimiter(), Usage: &Usage{}, startedAt: time.Now()}
+	s := &Service{DB: db, Store: st, Cfg: cfg, Limiter: NewLimiter(), Usage: &Usage{}, startedAt: time.Now()}
+	s.Vault = &vault.PG{DB: db, Ring: func() auth.KeyRing { return s.Ring() }}
+	return s
 }
 
 // Error carries an HTTP-ish status and a user-facing message.

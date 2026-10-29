@@ -149,7 +149,7 @@ func lookupWebhookIPs(ctx context.Context, host string) ([]net.IP, error) {
 	return out, nil
 }
 
-func (s *Service) doWebhook(ctx context.Context, wsID, method string, u *url.URL, headers map[string]string, payload []byte, signName, appSlug, actionID, correlationID string, timeout time.Duration, readBody bool) (*webhookResult, error) {
+func (s *Service) doWebhook(ctx context.Context, wsID, method string, u *url.URL, headers map[string]string, payload []byte, signName, signPlain, appSlug, actionID, correlationID string, timeout time.Duration, readBody bool) (*webhookResult, error) {
 	if timeout <= 0 {
 		timeout = defaultWebhookTimeout
 	}
@@ -188,7 +188,9 @@ func (s *Service) doWebhook(ctx context.Context, wsID, method string, u *url.URL
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	if secs := config.WebhookSigningSecrets(signName, s.Cfg); len(secs) > 0 {
+	if signPlain != "" {
+		req.Header.Set(auth.SignatureHeader, auth.SignWebhookOverlap([]string{signPlain}, time.Now().Unix(), payload))
+	} else if secs := config.WebhookSigningSecrets(signName, s.Cfg); len(secs) > 0 {
 		req.Header.Set(auth.SignatureHeader, auth.SignWebhookOverlap(secs, time.Now().Unix(), payload))
 	}
 	client := newWebhookHTTPClient(timeout, permit, patterns, headers)
