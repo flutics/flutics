@@ -24,6 +24,9 @@ func mapSnowflakeExecErr(err error) error {
 	if errors.Is(err, snowflake.ErrResponseTooLarge) {
 		return codedErr(413, "result_too_large", "Snowflake response exceeds size limit")
 	}
+	if errors.Is(err, snowflake.ErrResponseDecode) {
+		return codedErr(502, "snowflake_unavailable", "Snowflake returned an unreadable response")
+	}
 	var tok *snowflake.OAuthTokenError
 	if errors.As(err, &tok) {
 		if tok.Code == "invalid_grant" {
