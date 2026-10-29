@@ -1,3 +1,4 @@
+import { Modal } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { post } from './api';
@@ -117,6 +118,28 @@ export function AppView({ app, active, focus }: { app: any; active: boolean; foc
           }
           case 'meadow:call':
             setLast(`${m.id} · ${m.status >= 400 || m.status === 0 ? m.status || 'network error' : m.ms + ' ms'}`);
+            if (m.status === 401 && m.error === 'snowflake_auth_required') {
+              const connId = typeof m.detail?.connection_id === 'string' ? m.detail.connection_id : '';
+              const rel = typeof m.detail?.connect_url === 'string' ? m.detail.connect_url : '';
+              const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+              const relRe = /^\/api\/v1\/me\/snowflake\/connections\/[0-9a-f-]{36}\/oauth\/start$/;
+              let path: string | null = null;
+              if (uuidRe.test(connId)) {
+                path = `/api/v1/me/snowflake/connections/${connId}/oauth/start`;
+              } else if (relRe.test(rel)) {
+                path = rel;
+              }
+              if (path) {
+                Modal.confirm({
+                  title: 'Connect Snowflake',
+                  content: 'This query needs your Snowflake sign-in. Connect, then run the query again.',
+                  okText: 'Connect',
+                  onOk: () => {
+                    window.open(window.location.origin + path, '_blank', 'noopener,noreferrer');
+                  },
+                });
+              }
+            }
             break;
           case 'meadow:toast':
             toast(String(m.text).slice(0, 200), m.kind === 'error' ? 'error' : 'success');
