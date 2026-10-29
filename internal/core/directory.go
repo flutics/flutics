@@ -625,7 +625,7 @@ func (s *Service) CreateGroup(ctx context.Context, wsID, name, desc, source stri
 	}
 	var id string
 	err := s.DB.QueryRow(ctx, `insert into meadow.groups(workspace_id, name, slug, description, source, external_id, synced_at)
-		values ($1,$2,$3,$4,$5,$6, case when $5 = 'scim' then now() end) returning id`, wsID, name, Slugify(name), desc, source, externalID).Scan(&id)
+		values ($1,$2,$3,$4,$5,$6, case when $5 in ('scim','oidc','google') then now() end) returning id`, wsID, name, Slugify(name), desc, source, externalID).Scan(&id)
 	if isUnique(err) {
 		return nil, errf(409, "a group with this name already exists")
 	}

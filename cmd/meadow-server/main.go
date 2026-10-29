@@ -111,7 +111,7 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 		if err != nil {
 			return err
 		}
-		log.Info("reseal complete", "instance_settings", rep.InstanceSettings, "idp_configs", rep.IdPConfigs, "connections", rep.Connections)
+		log.Info("reseal complete", "instance_settings", rep.InstanceSettings, "idp_configs", rep.IdPConfigs, "connections", rep.Connections, "directory_syncs", rep.DirectorySyncs)
 		return nil
 	}
 	// Storage: Settings > Storage (stored, secrets sealed) overrides the environment.
@@ -221,6 +221,7 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 		{Name: "retention", Every: 24 * time.Hour, Delay: 2 * time.Minute, Run: svc.RetentionJob},
 		{Name: "upload_cleanup", Every: 15 * time.Minute, Delay: 90 * time.Second, Run: svc.UploadCleanupJob},
 		{Name: "oauth_dcr_cleanup", Every: 24 * time.Hour, Delay: 3 * time.Minute, Run: svc.OAuthDCRClientsCleanupJob},
+		{Name: "directory_sync", Every: 30 * time.Minute, Delay: 2 * time.Minute, Run: svc.DirectorySyncJob},
 	}
 	if cfg.Telemetry {
 		jobs = append(jobs, tel.Job())

@@ -9,6 +9,7 @@ type ResealReport struct {
 	InstanceSettings int `json:"instance_settings"`
 	IdPConfigs       int `json:"idp_configs"`
 	Connections      int `json:"connections"`
+	DirectorySyncs   int `json:"directory_syncs"`
 }
 
 type sealedRow struct {
@@ -136,6 +137,40 @@ func (s *Service) Reseal(ctx context.Context) (ResealReport, error) {
 			return rep, err
 		}
 		rep.Connections++
+	}
+
+	dirRows := []sealedWS{}
+	rows, err = tx.Query(ctx, `select workspace_id, credentials_enc from meadow.directory_syncs
+		where credentials_enc is not null and length(credentials_enc) > 0 for update`)
+	if err != nil {
+		return rep, err
+	}
+	for rows.Next() {
+		var r sealedWS
+		if err := rows.Scan(&r.ws, &r.enc); err != nil {
+			rows.Close()
+			return rep, err
+		}
+		dirRows = append(dirRows, r)
+	}
+	rows.Close()
+
+	for _, r := range dirRows {
+		if !ring.NeedsReseal(r.enc) {
+			continue
+		}
+		plain, err := ring.Open(r.enc)
+		if err != nil {
+			return rep, err
+		}
+		next, err := ring.Seal(plain)
+		if err != nil {
+			return rep, err
+		}
+		if _, err := tx.Exec(ctx, `update meadow.directory_syncs set credentials_enc = $2 where workspace_id = $1`, r.ws, next); err != nil {
+			return rep, err
+		}
+		rep.DirectorySyncs++
 	}
 
 	if err := tx.Commit(ctx); err != nil {

@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/meadow-platform/meadow/internal/core"
@@ -38,8 +39,12 @@ type env struct {
 
 const pw = "correct-horse-1"
 
+var serverDBMu sync.Mutex
+
 func setup(t *testing.T) *env {
 	t.Helper()
+	serverDBMu.Lock()
+	t.Cleanup(func() { serverDBMu.Unlock() })
 	pool, cfg, st := testdb.Open(t, "server")
 	cfg.DisableRateLimit = true
 	if dir := resolveToolchainDir(); dir != "" {
