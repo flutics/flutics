@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Data retention (MDW-26):** Instance setting `retention` (Settings → Data retention) for platform events, webhook delivery log, and audit history. Defaults: events 90 days, webhook deliveries 30 days, audit from `MEADOW_AUDIT_RETENTION_DAYS` (365). Daily batch purge under the cluster retention job; migration `0028` adds prune indexes and optional SCIM token expiry.
+- **Secret rotation (MDW-5):** `MEADOW_PREVIOUS_SECRET` (not `MEADOW_SECRET_PREVIOUS`, which collides with per-action webhook env names) keeps app tokens, SSO state, and sealed blobs readable during `MEADOW_SECRET` rotation; JWT `kid` header and versioned sealed blobs; `meadow-server -reseal` re-encrypts stored secrets under the current key. Webhook overlap via `MEADOW_WEBHOOK_SIGNING_SECRET_PREVIOUS` and `MEADOW_SECRET_<NAME>_PREVIOUS`. Optional SCIM bearer token expiry. Rotation runbook in the README and [`docs/hosting/operations.md`](docs/hosting/operations.md).
+
 ## 1.5.0 — 2026-10-25
 
 - **Security:** Workspace and organization allowlists cannot name private, link-local, loopback, CGNAT, or other non-routable addresses, or `localhost`. Only the env bootstrap and the instance list may. A hostname that resolves to one of those addresses (a Docker service name, a LAN host) is refused unless that IP is listed there.

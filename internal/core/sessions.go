@@ -211,11 +211,18 @@ type SCIMToken struct {
 	Prefix     string     `json:"prefix"`
 	CreatedAt  time.Time  `json:"created_at"`
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
 }
 
-func (s *Service) CreateSCIMToken(ctx context.Context, wsID, by string) (string, error) {
+func (s *Service) CreateSCIMToken(ctx context.Context, wsID, by string, expiresInDays int) (string, error) {
 	raw := auth.NewToken("mdw_scim_")
-	_, err := s.DB.Exec(ctx, `insert into meadow.scim_tokens(workspace_id, prefix, token_hash, created_by) values ($1,$2,$3,$4)`, wsID, raw[:13], auth.HashToken(raw), nullable(by))
+	var exp *time.Time
+	if expiresInDays > 0 {
+		t := time.Now().Add(time.Duration(expiresInDays) * 24 * time.Hour)
+		exp = &t
+	}
+	_, err := s.DB.Exec(ctx, `insert into meadow.scim_tokens(workspace_id, prefix, token_hash, created_by, expires_at) values ($1,$2,$3,$4,$5)`,
+		wsID, raw[:13], auth.HashToken(raw), nullable(by), exp)
 	if err == nil {
 		s.Audit(ctx, wsID, by, "", "scim.token.create", "", nil)
 	}
@@ -223,7 +230,7 @@ func (s *Service) CreateSCIMToken(ctx context.Context, wsID, by string) (string,
 }
 
 func (s *Service) ListSCIMTokens(ctx context.Context, wsID string) ([]SCIMToken, error) {
-	rows, err := s.DB.Query(ctx, `select id, prefix, created_at, last_used_at from meadow.scim_tokens where workspace_id = $1 and revoked_at is null order by created_at desc`, wsID)
+	rows, err := s.DB.Query(ctx, `select id, prefix, created_at, last_used_at, expires_at from meadow.scim_tokens where workspace_id = $1 and revoked_at is null order by created_at desc`, wsID)
 	if err != nil {
 		return nil, err
 	}
@@ -231,7 +238,7 @@ func (s *Service) ListSCIMTokens(ctx context.Context, wsID string) ([]SCIMToken,
 	out := []SCIMToken{}
 	for rows.Next() {
 		var t SCIMToken
-		rows.Scan(&t.ID, &t.Prefix, &t.CreatedAt, &t.LastUsedAt)
+		rows.Scan(&t.ID, &t.Prefix, &t.CreatedAt, &t.LastUsedAt, &t.ExpiresAt)
 		out = append(out, t)
 	}
 	return out, nil
@@ -245,7 +252,8 @@ func (s *Service) RevokeSCIMToken(ctx context.Context, wsID, id string) error {
 // SCIMWorkspace resolves a SCIM bearer token to its workspace.
 func (s *Service) SCIMWorkspace(ctx context.Context, raw string) (string, error) {
 	var ws string
-	err := s.DB.QueryRow(ctx, `update meadow.scim_tokens set last_used_at = now() where token_hash = $1 and revoked_at is null returning workspace_id`, auth.HashToken(raw)).Scan(&ws)
+	err := s.DB.QueryRow(ctx, `update meadow.scim_tokens set last_used_at = now() where token_hash = $1 and revoked_at is null
+		and (expires_at is null or expires_at > now()) returning workspace_id`, auth.HashToken(raw)).Scan(&ws)
 	if err != nil {
 		return "", ErrNotFound
 	}
@@ -290,7 +298,7 @@ func (s *Service) GetIdP(ctx context.Context, wsID string, withSecret bool) (*Id
 	}
 	c.HasSecret = len(enc) > 0
 	if withSecret && len(enc) > 0 {
-		p, err := auth.Decrypt(s.Cfg.Secret, enc)
+		p, err := s.Ring().Open(enc)
 		if err != nil {
 			return nil, err
 		}
@@ -316,7 +324,7 @@ func (s *Service) PutIdP(ctx context.Context, wsID string, c *IdPConfig) error {
 	}
 	var enc []byte
 	if c.ClientSecret != "" {
-		if enc, err = auth.Encrypt(s.Cfg.Secret, []byte(c.ClientSecret)); err != nil {
+		if enc, err = s.Ring().Seal([]byte(c.ClientSecret)); err != nil {
 			return err
 		}
 	}

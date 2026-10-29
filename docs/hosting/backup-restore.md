@@ -141,7 +141,7 @@ Run at least quarterly; record date, duration, and issues.
 
 - **Still available:** user accounts, workspace membership, app manifests, Postgres data, local bundle **files** on disk.
 - **Lost permanently:** decrypted values for S3/storage credentials saved in Settings, external connection passwords, webhook HMAC secrets stored in the DB, and similar sealed fields. You must re-enter them in the admin UI.
-- **Rotating** `MEADOW_SECRET` on purpose has the same effect on existing ciphertext; plan rotation with re-sealing secrets.
+- **Rotating** `MEADOW_SECRET` on purpose: follow the [secret rotation runbook](operations.md#secret-rotation) (`MEADOW_PREVIOUS_SECRET`, then `meadow-server -reseal`). Without overlap, existing ciphertext is unreadable until secrets are re-entered in Settings.
 
 Always store `MEADOW_SECRET` in a password manager or secret store **in addition** to `.env`.
 

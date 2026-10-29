@@ -143,6 +143,23 @@ period), settings changes (`LISTEN/NOTIFY` plus a 30 s poll) and migrations
 (advisory locks) coordinate through Postgres; there is no leader to configure.
 `GET /api/v1/admin/cluster` (instance admins) lists live instances.
 
+## Secret rotation
+
+See the [README secret rotation runbook](../../README.md#secret-rotation). On
+every instance during overlap:
+
+| Step | Action |
+|---|---|
+| 1 | Set `MEADOW_PREVIOUS_SECRET` to the current `MEADOW_SECRET`, deploy the new secret |
+| 2 | Confirm sign-in, app iframes, and sealed settings still work |
+| 3 | Run `meadow-server -reseal` against the shared database |
+| 4 | Remove `MEADOW_PREVIOUS_SECRET` |
+| Webhooks | Set `MEADOW_WEBHOOK_SIGNING_SECRET_PREVIOUS` or `MEADOW_SECRET_<NAME>_PREVIOUS` until receivers accept the new key |
+| SCIM | Revoke old bearer tokens; use optional expiry on new tokens |
+
+If `MEADOW_SECRET` is lost with no backup, sealed values are unrecoverable — see
+[backup-restore.md](backup-restore.md#if-meadow_secret-is-lost).
+
 ### Redis / Valkey
 
 ```bash
