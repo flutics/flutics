@@ -1,7 +1,9 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +15,52 @@ func retentionFromMap(m map[string]any) RetentionConfig {
 	var c RetentionConfig
 	json.Unmarshal(b, &c)
 	return c
+}
+
+func TestRetentionJobJoinsErrors(t *testing.T) {
+	f := setup(t)
+	old := time.Now().Add(-100 * 24 * time.Hour)
+	newer := time.Now().Add(-2 * 24 * time.Hour)
+	var appID *string
+	_, err := f.s.DB.Exec(ctx, `insert into meadow.webhook_deliveries(app_id, action_id, status, at) values
+		($1, 'ret-old', 200, $2), ($1, 'ret-new', 200, $3)`, appID, old, newer)
+	must(t, err)
+	_, err = f.s.SaveRetentionSetting(ctx, SettingInput{Config: toMap(RetentionConfig{
+		EventsDays: 90, WebhookDeliveriesDays: 30, AuditDays: 0,
+	})}, f.owner.ID)
+	must(t, err)
+	_, err = f.s.DB.Exec(ctx, `alter table meadow.events rename to events_retention_err_test`)
+	if err != nil {
+		t.Fatalf("rename events: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = f.s.DB.Exec(context.Background(), `alter table meadow.events_retention_err_test rename to events`)
+	})
+	err = f.s.RetentionJob(ctx)
+	if err == nil {
+		t.Fatal("expected combined prune error")
+	}
+	if err.Error() == "" || !containsAll(err.Error(), "events") {
+		t.Fatalf("error should mention events: %v", err)
+	}
+	var n int
+	must(t, f.s.DB.QueryRow(ctx, `select count(*) from meadow.webhook_deliveries where action_id = 'ret-old'`).Scan(&n))
+	if n != 0 {
+		t.Fatalf("webhook prune should continue after events failure, old row count %d", n)
+	}
+	must(t, f.s.DB.QueryRow(ctx, `select count(*) from meadow.webhook_deliveries where action_id = 'ret-new'`).Scan(&n))
+	if n != 1 {
+		t.Fatalf("webhook prune removed too much: %d", n)
+	}
+}
+
+func containsAll(s string, subs ...string) bool {
+	for _, sub := range subs {
+		if !strings.Contains(s, sub) {
+			return false
+		}
+	}
+	return true
 }
 
 func TestRetentionPruneTables(t *testing.T) {

@@ -453,7 +453,9 @@ func (s *Server) createSCIMToken(c *Ctx) error {
 	var in struct {
 		ExpiresInDays int `json:"expires_in_days"`
 	}
-	_ = c.Bind(&in)
+	if err := c.Bind(&in); err != nil {
+		return err
+	}
 	raw, err := s.Svc.CreateSCIMToken(c.R.Context(), c.WS.ID, c.P.UserID, in.ExpiresInDays)
 	if err != nil {
 		return err

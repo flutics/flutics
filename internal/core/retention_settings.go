@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -217,11 +218,13 @@ func (s *Service) RetentionJob(ctx context.Context) error {
 			return err
 		}
 		var total int64
+		var pruneErrs []error
 		if cfg.EventsDays > 0 {
 			n, err := s.batchDelete(ctx, `delete from meadow.events where ctid in (
 				select ctid from meadow.events where created_at < now() - ($1::int * interval '1 day') limit $2)`, cfg.EventsDays)
 			if err != nil {
 				slog.ErrorContext(ctx, "retention prune events failed", "err", err)
+				pruneErrs = append(pruneErrs, fmt.Errorf("events: %w", err))
 			} else {
 				total += n
 			}
@@ -231,6 +234,7 @@ func (s *Service) RetentionJob(ctx context.Context) error {
 				select ctid from meadow.webhook_deliveries where at < now() - ($1::int * interval '1 day') limit $2)`, cfg.WebhookDeliveriesDays)
 			if err != nil {
 				slog.ErrorContext(ctx, "retention prune webhook_deliveries failed", "err", err)
+				pruneErrs = append(pruneErrs, fmt.Errorf("webhook_deliveries: %w", err))
 			} else {
 				total += n
 			}
@@ -240,6 +244,7 @@ func (s *Service) RetentionJob(ctx context.Context) error {
 				select ctid from meadow.audit_log where at < now() - ($1::int * interval '1 day') limit $2)`, cfg.AuditDays)
 			if err != nil {
 				slog.ErrorContext(ctx, "retention prune audit_log failed", "err", err)
+				pruneErrs = append(pruneErrs, fmt.Errorf("audit_log: %w", err))
 			} else {
 				total += n
 			}
@@ -247,6 +252,7 @@ func (s *Service) RetentionJob(ctx context.Context) error {
 				select ctid from meadow.audit_events where ts < now() - ($1::int * interval '1 day') limit $2)`, cfg.AuditDays)
 			if err != nil {
 				slog.ErrorContext(ctx, "retention prune audit_events failed", "err", err)
+				pruneErrs = append(pruneErrs, fmt.Errorf("audit_events: %w", err))
 			} else {
 				total += n2
 			}
@@ -254,7 +260,7 @@ func (s *Service) RetentionJob(ctx context.Context) error {
 		if total > 0 {
 			slogInfoRetention(ctx, total, cfg)
 		}
-		return nil
+		return errors.Join(pruneErrs...)
 	})
 }
 
