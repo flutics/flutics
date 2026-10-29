@@ -355,8 +355,8 @@ func (s *Service) effectiveAllowPatterns(ctx context.Context, wsID, kind string)
 	return out, rows.Err()
 }
 
-// effectiveSMTPEgressPatterns is env ∪ instance ∪ workspace egress patterns for outbound SMTP.
-func (s *Service) effectiveSMTPEgressPatterns(ctx context.Context, wsID string) ([]string, error) {
+// effectiveOutboundEgressPatterns is env ∪ instance ∪ workspace egress patterns for outbound HTTPS/SMTP.
+func (s *Service) effectiveOutboundEgressPatterns(ctx context.Context, wsID string) ([]string, error) {
 	out := s.envAllowPatterns(allowEgress)
 	q := `select pattern from meadow.allowlist_entries where kind = $1 and scope = 'instance' order by pattern`
 	args := []any{allowEgress}

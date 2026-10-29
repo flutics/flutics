@@ -22,9 +22,9 @@ Screenshots under `docs/screenshots/` were not updated in this PR (agent constra
 - Connections are instance-level; workspace POST/PUT connection routes removed. Webhook undeclared `MEADOW_SECRET_*` env fallback removed (use vault + manifest `secrets:`). Vault landed in `0030_vault.sql`.
 
 ### Upgrade notes
-- Apply migrations **0030** (vault), **0031** (email), **0032**–**0034** (Snowflake) on startup.
+- Apply migrations **0030** (vault), **0031** (email), **0032**–**0035** (Snowflake) on startup.
 - Migrate OAuth client secrets with the server migration job (`MigrateConnectionOAuthSecrets`).
-- Re-register Snowflake connections under **Settings → Instance connections** and re-enable per workspace.
+- Existing workspace connections are upgraded automatically by **0032** (global connection row plus workspace grant with the same alias). Review **Settings → Instance connections** for renamed globals when two workspaces had the same connection name; re-enable only if a workspace grant is missing.
 
 ## 1.6.0 — 2026-10-29
 

@@ -3,14 +3,12 @@ package snowflake
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
-
-	"golang.org/x/sync/singleflight"
 )
 
 // OAuthClient exchanges refresh tokens for access tokens.
@@ -29,58 +27,58 @@ type oauthTokenResp struct {
 
 // OAuthUserAuth uses a stored refresh token (per user) and OAuth client credentials.
 type OAuthUserAuth struct {
-	Account      string
-	ClientID     string
-	ClientSecret string
-	Client       *OAuthClient
-	LoadRefresh  func(ctx context.Context) (string, error)
-	StoreRefresh func(ctx context.Context, refresh string) error
-	Flight       *OAuthTokenFlight
-
-	mu      sync.Mutex
-	access  string
-	accessT time.Time
+	Account        string
+	ClientID       string
+	ClientSecret   string
+	Client         *OAuthClient
+	LoadRefresh    func(ctx context.Context) (string, error)
+	StoreRefresh   func(ctx context.Context, refresh string) error
+	OnInvalidGrant func(ctx context.Context) error
+	Cache          *AccessTokenCache
+	CacheKey       string
 }
-
-// OAuthTokenFlight deduplicates concurrent refresh for the same user+connection.
-type OAuthTokenFlight struct {
-	g singleflight.Group
-}
-
-func (f *OAuthTokenFlight) key(userKey string) string { return userKey }
 
 func (o *OAuthUserAuth) Header(ctx context.Context) (string, string, error) {
-	o.mu.Lock()
-	if o.access != "" && time.Now().Before(o.accessT) {
-		t := o.access
-		o.mu.Unlock()
-		return t, "OAUTH", nil
+	cache := o.Cache
+	if cache == nil {
+		cache = &AccessTokenCache{}
 	}
-	o.mu.Unlock()
-	flight := o.Flight
-	if flight == nil {
-		flight = &OAuthTokenFlight{}
+	key := o.CacheKey
+	if key == "" {
+		key = oauthUserKey(ctx)
 	}
-	userKey := oauthUserKey(ctx)
-	_, err, _ := flight.g.Do(flight.key(userKey), func() (any, error) {
-		return o.refreshLocked(ctx)
+	tok, err := cache.Token(ctx, key, func(ctx context.Context) (string, time.Time, error) {
+		refresh, err := o.LoadRefresh(ctx)
+		if err != nil || refresh == "" {
+			return "", time.Time{}, fmt.Errorf("no refresh token")
+		}
+		tr, err := o.Client.refresh(ctx, o.Account, o.ClientID, o.ClientSecret, refresh)
+		if err != nil {
+			var tok *OAuthTokenError
+			if errors.As(err, &tok) && tok.Code == "invalid_grant" && o.OnInvalidGrant != nil {
+				_ = o.OnInvalidGrant(ctx)
+			}
+			return "", time.Time{}, err
+		}
+		if tr.RefreshToken != "" && tr.RefreshToken != refresh && o.StoreRefresh != nil {
+			if err := o.StoreRefresh(ctx, tr.RefreshToken); err != nil {
+				return "", time.Time{}, fmt.Errorf("store refresh token: %w", err)
+			}
+		}
+		exp := time.Now().Add(time.Duration(max(tr.ExpiresIn-60, 60)) * time.Second)
+		return tr.AccessToken, exp, nil
 	})
 	if err != nil {
 		return "", "", err
 	}
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	if o.access == "" {
-		return "", "", fmt.Errorf("empty access token")
-	}
-	return o.access, "OAUTH", nil
+	return tok, "OAUTH", nil
 }
 
 type oauthCtxKey struct{}
 
-// WithOAuthUserKey tags ctx for OAuth token singleflight (userID|connectionID).
+// WithOAuthUserKey tags ctx for OAuth cache key fallback (userID|connectionID).
 func WithOAuthUserKey(ctx context.Context, userID, connectionID string) context.Context {
-	return context.WithValue(ctx, oauthCtxKey{}, userID+"|"+connectionID)
+	return context.WithValue(ctx, oauthCtxKey{}, OAuthCacheKey(userID, connectionID))
 }
 
 func oauthUserKey(ctx context.Context) string {
@@ -88,33 +86,6 @@ func oauthUserKey(ctx context.Context) string {
 		return v
 	}
 	return "anon"
-}
-
-func (o *OAuthUserAuth) refreshLocked(ctx context.Context) (struct{}, error) {
-	o.mu.Lock()
-	if o.access != "" && time.Now().Before(o.accessT) {
-		o.mu.Unlock()
-		return struct{}{}, nil
-	}
-	o.mu.Unlock()
-	refresh, err := o.LoadRefresh(ctx)
-	if err != nil || refresh == "" {
-		return struct{}{}, fmt.Errorf("no refresh token")
-	}
-	tr, err := o.Client.refresh(ctx, o.Account, o.ClientID, o.ClientSecret, refresh)
-	if err != nil {
-		return struct{}{}, err
-	}
-	if tr.RefreshToken != "" && tr.RefreshToken != refresh && o.StoreRefresh != nil {
-		if err := o.StoreRefresh(ctx, tr.RefreshToken); err != nil {
-			return struct{}{}, fmt.Errorf("store refresh token: %w", err)
-		}
-	}
-	o.mu.Lock()
-	o.access = tr.AccessToken
-	o.accessT = time.Now().Add(time.Duration(max(tr.ExpiresIn-60, 60)) * time.Second)
-	o.mu.Unlock()
-	return struct{}{}, nil
 }
 
 func (c *OAuthClient) readBody(resp *http.Response) ([]byte, error) {

@@ -19,31 +19,30 @@ func TestSnowflakeOAuthTokenSingleflight(t *testing.T) {
 	ctx := context.Background()
 	f.s.SnowflakeBaseURL = func(string) string { return mock.HTTP.URL }
 	c := f.s.snowflakeOAuthClient(f.wsA.ID)
-	var loads int
-	var mu sync.Mutex
-	oauth := &snowflake.OAuthUserAuth{
-		Account: "acct", ClientID: "c", ClientSecret: "s", Client: c, Flight: &snowflake.OAuthTokenFlight{},
-		LoadRefresh: func(ctx context.Context) (string, error) {
-			mu.Lock()
-			loads++
-			mu.Unlock()
-			return "refresh-mock", nil
-		},
-	}
-	ctx = snowflake.WithOAuthUserKey(ctx, "u1", "c1")
+	cache := &snowflake.AccessTokenCache{}
+	key := snowflake.OAuthCacheKey("u1", "c1")
+	loadRefresh := func(ctx context.Context) (string, error) { return "refresh-mock", nil }
 	var wg sync.WaitGroup
+	errs := make([]error, 5)
 	for i := 0; i < 5; i++ {
 		wg.Add(1)
-		go func() {
+		go func(i int) {
 			defer wg.Done()
-			_, _, _ = oauth.Header(ctx)
-		}()
+			oauth := &snowflake.OAuthUserAuth{
+				Account: "acct", ClientID: "c", ClientSecret: "s", Client: c,
+				Cache: cache, CacheKey: key, LoadRefresh: loadRefresh,
+			}
+			_, _, errs[i] = oauth.Header(ctx)
+		}(i)
 	}
 	wg.Wait()
-	mu.Lock()
-	defer mu.Unlock()
-	if loads != 1 {
-		t.Fatalf("loads=%d", loads)
+	if mock.TokenRefreshHits.Load() != 1 {
+		t.Fatalf("token calls=%d want 1", mock.TokenRefreshHits.Load())
+	}
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("goroutine %d: %v", i, err)
+		}
 	}
 }
 
@@ -61,10 +60,20 @@ func TestSnowflakeOAuthInvalidGrantDeletesToken(t *testing.T) {
 	var secretName string
 	must(t, f.s.DB.QueryRow(ctx, `select oauth_client_secret_secret from meadow.connections where id=$1`, c.ID).Scan(&secretName))
 	g := &sfGrant{ConnectionID: c.ID, Account: "acct", AuthMethod: "oauth_user", OAuthClientID: "c", OAuthSecretName: secretName, DefaultRole: "R", DefaultWarehouse: "WH"}
-	_, err = f.s.snowflakeAuth(ctx, f.wsA.ID, g, &Identity{UserID: f.owner.ID, Kind: "internal"})
+	auth, err := f.s.snowflakeAuth(ctx, f.wsA.ID, g, &Identity{UserID: f.owner.ID, Kind: "internal"})
+	must(t, err)
+	oauth, ok := auth.(*snowflake.OAuthUserAuth)
+	if !ok {
+		t.Fatal("expected OAuthUserAuth")
+	}
+	_, _, err = oauth.Header(ctx)
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	e := mapSnowflakeExecErr(err)
 	var apiErr *Error
-	if err == nil || !errors.As(err, &apiErr) || apiErr.Code != "snowflake_auth_required" {
-		t.Fatalf("got %v", err)
+	if !errors.As(e, &apiErr) || apiErr.Code != "snowflake_auth_required" {
+		t.Fatalf("got %v", e)
 	}
 	var n int
 	must(t, f.s.DB.QueryRow(ctx, `select count(*) from meadow.snowflake_user_oauth where user_id=$1 and connection_id=$2`, f.owner.ID, c.ID).Scan(&n))
@@ -87,10 +96,20 @@ func TestSnowflakeOAuthUnavailable(t *testing.T) {
 	var secretName string
 	must(t, f.s.DB.QueryRow(ctx, `select oauth_client_secret_secret from meadow.connections where id=$1`, c.ID).Scan(&secretName))
 	g := &sfGrant{ConnectionID: c.ID, Account: "acct", AuthMethod: "oauth_user", OAuthClientID: "c", OAuthSecretName: secretName, DefaultRole: "R", DefaultWarehouse: "WH"}
-	_, err = f.s.snowflakeAuth(ctx, f.wsA.ID, g, &Identity{UserID: f.owner.ID, Kind: "internal"})
+	auth, err := f.s.snowflakeAuth(ctx, f.wsA.ID, g, &Identity{UserID: f.owner.ID, Kind: "internal"})
+	must(t, err)
+	oauth, ok := auth.(*snowflake.OAuthUserAuth)
+	if !ok {
+		t.Fatal("expected OAuthUserAuth")
+	}
+	_, _, err = oauth.Header(ctx)
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	e := mapSnowflakeExecErr(err)
 	var apiErr *Error
-	if err == nil || !errors.As(err, &apiErr) || apiErr.Code != "snowflake_unavailable" {
-		t.Fatalf("got %v", err)
+	if !errors.As(e, &apiErr) || apiErr.Code != "snowflake_unavailable" {
+		t.Fatalf("got %v", e)
 	}
 }
 
@@ -99,11 +118,12 @@ func TestSnowflakeBusySemaphore(t *testing.T) {
 	ctx := context.Background()
 	lim := f.s.snowflakeLimiter()
 	conn := "conn-1"
-	if err := lim.acquire(ctx, conn, 1); err != nil {
+	sem, err := lim.acquire(ctx, conn, 1)
+	if err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
-	go func() { done <- lim.acquire(ctx, conn, 1) }()
+	go func() { _, err := lim.acquire(ctx, conn, 1); done <- err }()
 	select {
 	case err := <-done:
 		t.Fatalf("unexpected: %v", err)
@@ -121,7 +141,26 @@ func TestSnowflakeBusySemaphore(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("timeout")
 	}
-	lim.release(conn)
+	lim.release(sem)
+}
+
+func TestSnowflakeLimiterConcurrent(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	lim := f.s.snowflakeLimiter()
+	var wg sync.WaitGroup
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem, err := lim.acquire(ctx, "race-conn", 4)
+			if err != nil {
+				return
+			}
+			lim.release(sem)
+		}()
+	}
+	wg.Wait()
 }
 
 func TestSnowflakeTypedBinds(t *testing.T) {

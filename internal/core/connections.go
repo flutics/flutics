@@ -287,6 +287,7 @@ func (s *Service) checkConnections(ctx context.Context, wsID string, m *manifest
 	}
 	reg := map[string]*ConnectionInfo{}
 	authMethod := map[string]string{}
+	connAllowedRoles := map[string][]string{}
 	rows, err := s.DB.Query(ctx, connSelect+` where wc.workspace_id = $1`, wsID)
 	if err != nil {
 		return err
@@ -301,17 +302,19 @@ func (s *Service) checkConnections(ctx context.Context, wsID string, m *manifest
 		reg[c.Name] = c
 	}
 	rows.Close()
-	arows, err := s.DB.Query(ctx, `select wc.alias, c.auth_method from meadow.workspace_connections wc join meadow.connections c on c.id = wc.connection_id where wc.workspace_id = $1`, wsID)
+	arows, err := s.DB.Query(ctx, `select wc.alias, c.auth_method, c.allowed_roles from meadow.workspace_connections wc join meadow.connections c on c.id = wc.connection_id where wc.workspace_id = $1`, wsID)
 	if err != nil {
 		return err
 	}
 	for arows.Next() {
 		var alias, method string
-		if err := arows.Scan(&alias, &method); err != nil {
+		var roles []string
+		if err := arows.Scan(&alias, &method, &roles); err != nil {
 			arows.Close()
 			return err
 		}
 		authMethod[alias] = method
+		connAllowedRoles[alias] = roles
 	}
 	arows.Close()
 	problems := []string{}
@@ -341,6 +344,8 @@ func (s *Service) checkConnections(ctx context.Context, wsID string, m *manifest
 			}
 			if role == "" {
 				problems = append(problems, "query "+q.ID+": role is required for keypair Snowflake connections")
+			} else if allowed := connAllowedRoles[q.Connection]; len(allowed) > 0 && !containsFold(allowed, role) {
+				problems = append(problems, "query "+q.ID+": role "+role+" is not in the connection allowed_roles")
 			}
 		}
 		wh := q.Warehouse

@@ -3,7 +3,9 @@ package snowflake
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -32,8 +34,8 @@ type stmtBody struct {
 }
 
 type bindKV struct {
-	Type  string `json:"type"`
-	Value string `json:"value"`
+	Type  string  `json:"type"`
+	Value *string `json:"value"`
 }
 
 type stmtResp struct {
@@ -83,7 +85,34 @@ func validateStatementHandle(h string) error {
 }
 
 func (c *Client) Execute(ctx context.Context, account string, a Auth, st Statement) (*Result, error) {
-	return c.executeOnce(ctx, account, a, st, "", false)
+	requestID := newStatementRequestID()
+	res, err := c.executeOnce(ctx, account, a, st, requestID, false)
+	if err == nil {
+		return res, nil
+	}
+	if c.shouldRetryStatement(err) {
+		return c.executeOnce(ctx, account, a, st, requestID, true)
+	}
+	return nil, err
+}
+
+func (c *Client) shouldRetryStatement(err error) bool {
+	if err == nil {
+		return false
+	}
+	var api *APIError
+	if errors.As(err, &api) && api.HTTPStatus >= 500 {
+		return true
+	}
+	return false
+}
+
+func newStatementRequestID() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
 func (c *Client) executeOnce(ctx context.Context, account string, a Auth, st Statement, requestID string, isRetry bool) (*Result, error) {
@@ -94,11 +123,7 @@ func (c *Client) executeOnce(ctx context.Context, account string, a Auth, st Sta
 	}
 	binds := map[string]bindKV{}
 	for i, b := range st.Binds {
-		val := ""
-		if b.Value != nil {
-			val = *b.Value
-		}
-		binds[fmt.Sprintf("%d", i+1)] = bindKV{Type: b.Type, Value: val}
+		binds[fmt.Sprintf("%d", i+1)] = bindKV{Type: b.Type, Value: b.Value}
 	}
 	body := stmtBody{
 		Statement: st.SQL,
@@ -117,16 +142,19 @@ func (c *Client) executeOnce(ctx context.Context, account string, a Auth, st Sta
 	c.setStmtHeaders(req, token, typ)
 	req.Header.Set("Content-Type", "application/json")
 	if requestID == "" {
-		requestID = fmt.Sprintf("%d", time.Now().UnixNano())
+		requestID = newStatementRequestID()
 	}
-	req.Header.Set("X-Snowflake-Request-Id", requestID)
+	q := req.URL.Query()
+	q.Set("requestId", requestID)
 	if isRetry {
-		q := req.URL.Query()
 		q.Set("retry", "true")
-		req.URL.RawQuery = q.Encode()
 	}
+	req.URL.RawQuery = q.Encode()
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
+		if !isRetry {
+			return c.executeOnce(ctx, account, a, st, requestID, true)
+		}
 		return nil, err
 	}
 	defer resp.Body.Close()
@@ -182,7 +210,7 @@ func (c *Client) fetchRemainingPartitions(ctx context.Context, base, token, typ,
 		}
 		for _, row := range more {
 			var trunc bool
-			res.Rows, curBytes, trunc, _ = appendRowWithinLimit(res.Rows, row, st.MaxRows, st.MaxBytes, curBytes)
+			res.Rows, curBytes, trunc = appendRowWithinLimit(res.Rows, row, st.MaxRows, st.MaxBytes, curBytes)
 			if trunc {
 				res.Truncated = true
 				if st.MaxRows > 0 && len(res.Rows) > st.MaxRows {
@@ -356,7 +384,7 @@ func (c *Client) buildResult(sr *stmtResp, st Statement) (*Result, error) {
 			out = append(out, decodeCell(colType, scale, *cell))
 		}
 		var trunc bool
-		res.Rows, curBytes, trunc, _ = appendRowWithinLimit(res.Rows, out, st.MaxRows, st.MaxBytes, curBytes)
+		res.Rows, curBytes, trunc = appendRowWithinLimit(res.Rows, out, st.MaxRows, st.MaxBytes, curBytes)
 		if trunc {
 			res.Truncated = true
 			if st.MaxRows > 0 && len(res.Rows) > st.MaxRows {

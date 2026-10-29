@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/meadow-platform/meadow/internal/manifest"
 	"github.com/meadow-platform/meadow/internal/snowflake"
 	"github.com/meadow-platform/meadow/internal/vault"
 )
@@ -77,6 +78,10 @@ func (s *Service) DeleteAdminConnection(ctx context.Context, id, userID string) 
 	if err != nil {
 		return err
 	}
+	vaultRefs, err := s.loadConnectionVaultRefs(ctx, id)
+	if err != nil {
+		return err
+	}
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return err
@@ -100,6 +105,10 @@ func (s *Service) DeleteAdminConnection(ctx context.Context, id, userID string) 
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
+	if err := s.purgeConnectionVaultSecrets(ctx, vaultRefs); err != nil {
+		return err
+	}
+	s.sfOAuthTokens.InvalidateConnection(id)
 	s.Audit(ctx, "", userID, "", "connection.admin.delete", cur.Name, nil)
 	return nil
 }
@@ -136,11 +145,19 @@ func (s *Service) validateKeypairConnection(ctx context.Context, serviceUser, se
 	if strings.TrimSpace(serviceUser) == "" {
 		return errf(400, "service_user is required for keypair auth")
 	}
+	if !manifest.ValidSnowflakeIdent(serviceUser) {
+		return errf(400, "service_user must be an unquoted Snowflake identifier")
+	}
 	if strings.TrimSpace(secretName) == "" {
 		return errf(400, "private_key_secret is required for keypair auth")
 	}
 	if len(allowedRoles) == 0 {
 		return errf(400, "allowed_roles is required for keypair auth")
+	}
+	for _, r := range allowedRoles {
+		if !manifest.ValidSnowflakeIdent(strings.TrimSpace(r)) {
+			return errf(400, "allowed_roles entries must be unquoted Snowflake identifiers")
+		}
 	}
 	pemBytes, _, err := s.Vault.Get(ctx, vault.Scope{Kind: "instance"}, secretName)
 	if err != nil {
@@ -203,7 +220,9 @@ func (s *Service) testSnowflakeConnection(ctx context.Context, connID, userID, w
 		}
 		oauth := &snowflake.OAuthUserAuth{
 			Account: account, ClientID: clientID, ClientSecret: secret,
-			Client: s.snowflakeOAuthClient(ws),
+			Client:   s.snowflakeOAuthClient(ws),
+			Cache:    &s.sfOAuthTokens,
+			CacheKey: snowflake.OAuthCacheKey(userID, connID),
 			LoadRefresh: func(ctx context.Context) (string, error) {
 				if userID == "" {
 					return "", fmt.Errorf("no refresh token")
@@ -213,7 +232,6 @@ func (s *Service) testSnowflakeConnection(ctx context.Context, connID, userID, w
 			StoreRefresh: func(ctx context.Context, refresh string) error {
 				return s.putUserRefreshToken(ctx, userID, connID, refresh, userID)
 			},
-			Flight: &s.sfOAuthFlight,
 		}
 		oauthCtx := snowflake.WithOAuthUserKey(ctx, userID, connID)
 		if _, _, err := oauth.Header(oauthCtx); err != nil {

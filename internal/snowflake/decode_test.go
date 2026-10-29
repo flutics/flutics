@@ -21,7 +21,7 @@ func TestDecodeCellTable(t *testing.T) {
 		{"date", "20089", 0, dateWant},
 		{"time", "12:34:56", 0, "12:34:56"},
 		{"timestamp_ntz", "1700000000.123", 0, nil},
-		{"binary", "AQID", 0, []byte{1, 2, 3}},
+		{"binary", "DEADBEEF", 0, []byte{0xde, 0xad, 0xbe, 0xef}},
 	}
 	for _, tc := range cases {
 		got := DecodeCell(tc.typ, tc.scale, tc.in)

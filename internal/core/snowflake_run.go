@@ -114,13 +114,38 @@ func (s *Service) runSnowflakeQuery(ctx context.Context, rt *appRuntime, cq *man
 	if err != nil {
 		return nil, err
 	}
-	if err := s.snowflakeLimiter().acquire(ctx, g.ConnectionID, g.MaxConcurrent); err != nil {
+	sem, err := s.snowflakeLimiter().acquire(ctx, g.ConnectionID, g.MaxConcurrent)
+	if err != nil {
 		return nil, err
 	}
-	defer s.snowflakeLimiter().release(g.ConnectionID)
-	out, err := s.snowflakeExecutor(rt.WorkspaceID).Execute(ctx, g.Account, auth, st)
+	defer s.snowflakeLimiter().release(sem)
+	exec := s.snowflakeExecutor(rt.WorkspaceID)
+	out, err := exec.Execute(ctx, g.Account, auth, st)
+	if err != nil && g.AuthMethod == "oauth_user" && snowflakeStatementUnauthorized(err) {
+		s.sfOAuthTokens.Invalidate(snowflake.OAuthCacheKey(id.UserID, g.ConnectionID))
+		auth, err = s.snowflakeAuth(ctx, rt.WorkspaceID, g, id)
+		if err != nil {
+			return nil, err
+		}
+		out, err = exec.Execute(ctx, g.Account, auth, st)
+	}
 	if err != nil {
-		return nil, mapSnowflakeExecErr(err)
+		if g.AuthMethod == "oauth_user" {
+			var tok *snowflake.OAuthTokenError
+			if errors.As(err, &tok) && tok.Code == "invalid_grant" {
+				_ = s.deleteUserRefreshToken(ctx, id.UserID, g.ConnectionID)
+				s.sfOAuthTokens.Invalidate(snowflake.OAuthCacheKey(id.UserID, g.ConnectionID))
+			}
+		}
+		e := mapSnowflakeExecErr(err)
+		if apiErr, ok := AsError(e); ok {
+			if g.AuthMethod == "oauth_user" && (apiErr.Code == "snowflake_auth_required" || apiErr.Code == "snowflake_auth_failed") {
+				apiErr.Code = "snowflake_auth_required"
+				apiErr.Status = 401
+				apiErr.Detail = snowflakeAuthRequiredDetail(g.ConnectionID, "")
+			}
+		}
+		return nil, e
 	}
 	res := &Result{Columns: []string{}, Rows: []map[string]any{}}
 	for _, c := range out.Columns {
@@ -146,6 +171,14 @@ func (s *Service) runSnowflakeQuery(ctx context.Context, rt *appRuntime, cq *man
 	return res, nil
 }
 
+func snowflakeStatementUnauthorized(err error) bool {
+	var api *snowflake.APIError
+	if errors.As(err, &api) {
+		return api.HTTPStatus == 401 && (api.MeadowCode == "snowflake_auth_failed" || api.SnowflakeCode == "390318" || api.SnowflakeCode == "390422")
+	}
+	return false
+}
+
 func (s *Service) snowflakeAuth(ctx context.Context, wsID string, g *sfGrant, id *Identity) (snowflake.Auth, error) {
 	if g.AuthMethod == "keypair" {
 		key, ver, err := s.loadKeypairKey(ctx, g.PrivateKeySecret)
@@ -159,31 +192,22 @@ func (s *Service) snowflakeAuth(ctx context.Context, wsID string, g *sfGrant, id
 		return nil, codedErr(502, "snowflake_auth_failed", "OAuth client secret unavailable")
 	}
 	uid := id.UserID
-	oauthCtx := snowflake.WithOAuthUserKey(ctx, uid, g.ConnectionID)
-	oauth := &snowflake.OAuthUserAuth{
+	return &snowflake.OAuthUserAuth{
 		Account: g.Account, ClientID: g.OAuthClientID, ClientSecret: secret,
-		Client: s.snowflakeOAuthClient(wsID),
-		Flight: &s.sfOAuthFlight,
+		Client:   s.snowflakeOAuthClient(wsID),
+		Cache:    &s.sfOAuthTokens,
+		CacheKey: snowflake.OAuthCacheKey(uid, g.ConnectionID),
 		LoadRefresh: func(ctx context.Context) (string, error) {
 			return s.loadUserRefreshToken(ctx, uid, g.ConnectionID)
 		},
 		StoreRefresh: func(ctx context.Context, refresh string) error {
 			return s.putUserRefreshToken(ctx, uid, g.ConnectionID, refresh, uid)
 		},
-	}
-	if _, _, err := oauth.Header(oauthCtx); err != nil {
-		var tok *snowflake.OAuthTokenError
-		if errors.As(err, &tok) && tok.Code == "invalid_grant" {
-			_ = s.deleteUserRefreshToken(ctx, uid, g.ConnectionID)
-		}
-		e := mapSnowflakeExecErr(err)
-		var apiErr *Error
-		if errors.As(e, &apiErr) && apiErr.Code == "snowflake_auth_required" {
-			apiErr.Detail = snowflakeAuthRequiredDetail(g.ConnectionID, "")
-		}
-		return nil, e
-	}
-	return oauth, nil
+		OnInvalidGrant: func(ctx context.Context) error {
+			s.sfOAuthTokens.Invalidate(snowflake.OAuthCacheKey(uid, g.ConnectionID))
+			return s.deleteUserRefreshToken(ctx, uid, g.ConnectionID)
+		},
+	}, nil
 }
 
 func (s *Service) loadKeypairKey(ctx context.Context, secretName string) (*rsa.PrivateKey, int, error) {

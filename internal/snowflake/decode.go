@@ -1,7 +1,6 @@
 package snowflake
 
 import (
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"strconv"
@@ -51,9 +50,7 @@ func DecodeCell(typ string, scale int, s string) any {
 		}
 		return s
 	case "BINARY":
-		if b, err := base64.StdEncoding.DecodeString(s); err == nil {
-			return b
-		}
+		// Snowflake SQL API v2 returns BINARY as hex; decoded values are raw []byte.
 		if b, err := hex.DecodeString(strings.NewReplacer(" ", "", "\n", "").Replace(s)); err == nil {
 			return b
 		}
