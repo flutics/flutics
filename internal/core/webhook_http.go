@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime"
 	"net"
@@ -198,7 +199,7 @@ func (s *Service) doWebhook(ctx context.Context, wsID, method string, u *url.URL
 		if e, ok := AsError(err); ok {
 			return nil, e
 		}
-		return nil, errf(502, "webhook failed: %v", err)
+		return nil, webhookTransportErr(err)
 	}
 	defer resp.Body.Close()
 	if !readBody {
@@ -318,4 +319,21 @@ func escapeWebhookSegment(p string) string {
 		}
 	}
 	return b.String()
+}
+
+func webhookTransportErr(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		cause := ue.Err
+		if cause == nil {
+			cause = err
+		}
+		if ue.URL != "" {
+			if u, e := url.Parse(ue.URL); e == nil && u.Scheme != "" && u.Host != "" {
+				return errf(502, "webhook failed (%s://%s): %v", u.Scheme, u.Host, cause)
+			}
+		}
+		return errf(502, "webhook failed: %v", cause)
+	}
+	return errf(502, "webhook failed: %v", err)
 }
