@@ -55,6 +55,11 @@
     </div>
 
     <div class="card">
+      <h2 id="transactional">Transactional action email (MDW-70) <a class="anchor" href="#transactional">#</a></h2>
+      <p><span class="tag done">Done</span> Platform SMTP outbox for <code>after_commit</code> email steps on transaction actions: instance/workspace settings, vault-backed SMTP password, delivery log, quotas, TLS-only send, egress allowlist on SMTP dial. Not the same as in-app @mention notifications below.</p>
+    </div>
+
+    <div class="card">
       <h2 id="email">Outgoing email via provider <a class="anchor" href="#email">#</a></h2>
       <ul>
         <li><strong>Admin setting:</strong> SMTP or a provider API (SES, Postmark, Resend). Write-only credentials, Test send, same secret handling as storage and webhooks.</li>

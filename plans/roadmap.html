@@ -58,6 +58,8 @@
         <li class="checked">Minimal event log (<code>app.published</code>, <code>app.deleted</code>, <code>action.executed</code>) and admin Events page</li>
         <li class="checked">Docker Compose (Postgres 17 + server)</li>
         <li class="checked">All-in-one Docker image (<code>Dockerfile.aio</code>): bundled Postgres 17, <code>/data</code> volume, CyberPanel Docker Manager docs (<code>docs/hosting/all-in-one.md</code>)</li>
+        <li class="checked">Secrets vault (MDW-98): workspace/instance secrets API, manifest <code>secrets:</code>, webhook and email <code>{{secret:name}}</code> resolved at delivery time (not stored in the event outbox)</li>
+        <li class="checked">Transactional email (MDW-70): <code>after_commit</code> email steps, SMTP outbox worker, Settings → Email, <code>email_days</code> retention (<a href="messaging.html#transactional">Messaging</a>)</li>
         <li class="checked">Snowflake connections, part 1: manifest fields (<code>connections:</code>, query <code>connection</code>/<code>role</code>/<code>warehouse</code>/<code>database</code>/<code>schema</code>), read-only validation, workspace connection registry with write-only OAuth secret (Settings &gt; Connections), publish-time registry and warehouse-allowlist checks, <code>501</code> at run time</li>
         <li class="checked">Plans as HTML under <code>plans/</code> (this site)</li>
         <li class="checked">Multi-instance: shared rate limits (Postgres or Redis), transactional event outbox, cluster jobs, settings via LISTEN/NOTIFY, migration advisory locks, trusted proxies, <code>/readyz</code> and drain, RDS IAM auth (<a href="scalability.html">Scalability</a>)</li>
@@ -120,7 +122,7 @@
         <li><strong>Business-logic layers (remainder):</strong> declarative validations and defaults, sandboxed server functions. Composite transactional actions and state machines moved to <a href="transactions.html">Transactions</a>
         <a href="workspace-app-slugs.html">Workspace app slugs</a>.</li>
         <li><strong>In-app messaging and notifications:</strong> comments, @mentions, inbox, action-triggered notify; fan-out to email and Slack/Teams. Not a chat product (<a href="messaging.html">Messaging</a>).</li>
-        <li><strong>Outgoing email via provider:</strong> admin SMTP/API setting (SES, Postmark, Resend), <code>send_email</code> capability, delivery log. Meadow does not run a mail server (<a href="messaging.html#decision">decision</a>).</li>
+        <li><strong>Outgoing email via provider (in-app notify):</strong> comments, @mentions, inbox fan-out — transactional action email is shipped (MDW-70); see <a href="messaging.html#transactional">Messaging</a>.</li>
         <li>Python SDK (<code>meadow.query</code>, <code>meadow.action</code>, webhook verification).</li>
         <li><strong>In-app agentic builder:</strong> create and change apps from a prompt in the shell, on top of the scaffold, validate and publish tools.</li>
       </ul>

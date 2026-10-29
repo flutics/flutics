@@ -130,3 +130,52 @@ func TestSmtpFromConfigRejectsPlainTLS(t *testing.T) {
 		t.Fatal("expected tls error")
 	}
 }
+
+func TestEmailAttachmentLimits(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	rt := &appRuntime{WorkspaceID: f.wsA.ID, Slug: "app", M: &manifest.Manifest{}}
+	em := &manifest.EmailStep{}
+	for i := 0; i < 6; i++ {
+		em.Attachments = append(em.Attachments, manifest.EmailAttachment{File: "f"})
+	}
+	_, err := f.s.buildEmailAttachments(ctx, nil, rt, em, map[string]*manifest.Arg{"f": {Type: "file"}}, map[string]any{}, map[string]string{}, f.ident(t, f.owner, f.wsA))
+	if err == nil || !strings.Contains(err.Error(), "too many") {
+		t.Fatalf("expected attachment limit error, got %v", err)
+	}
+}
+
+type failSender struct {
+	n   int
+	err error
+}
+
+func (f *failSender) Send(ctx context.Context, env email.Envelope, raw []byte) (string, error) {
+	f.n++
+	return "", f.err
+}
+
+func TestEmailDispatchRetryBackoff(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	f.s.Limiter.Disabled = true
+	_, err := f.s.SaveInstanceEmailSetting(ctx, map[string]any{
+		"from_address": "notify@example.com",
+		"smtp":         map[string]any{"host": "localhost", "port": float64(587), "tls": "starttls"},
+	}, f.owner.ID)
+	must(t, err)
+	_, err = f.s.DB.Exec(ctx, `insert into meadow.email_outbox(workspace_id, app_slug, idempotency_key, from_addr, to_addrs, subject, text_body, message_id, attempts)
+		values ($1,'app','rb','notify@example.com', ARRAY['u@example.com'], 's','b','<m@x>', 1)`, f.wsA.ID)
+	must(t, err)
+	var id string
+	must(t, f.s.DB.QueryRow(ctx, `select id from meadow.email_outbox where workspace_id=$1`, f.wsA.ID).Scan(&id))
+	sender := &failSender{err: &email.TemporaryError{Msg: "451 try again"}}
+	f.s.deliverEmail(ctx, id, sender)
+	var st, last string
+	var next time.Time
+	must(t, f.s.DB.QueryRow(ctx, `select status, coalesce(last_error,''), next_attempt_at from meadow.email_outbox where id=$1`, id).
+		Scan(&st, &last, &next))
+	if st != "queued" || last == "" || !next.After(time.Now()) {
+		t.Fatalf("retry state st=%s err=%q next=%v", st, last, next)
+	}
+}

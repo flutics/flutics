@@ -195,7 +195,9 @@ actions:
   `request.url` may use `{{args.name}}` (URL-escaped
   per path segment; slashes stay; `.` and `..` segments are rejected),
   `{{user.id}}`, `{{user.email}}`, `{{user.name}}`, `{{app.slug}}`, and
-  `{{secret:name}}`. Example: `https://resultados.tse.jus.br/oficial/{{args.path}}`
+  `{{secret:name}}`. Values come from the **secrets vault** (Settings → Secrets)
+  when declared under top-level `secrets:`; legacy `MEADOW_SECRET_<NAME>` env
+  still works for webhooks with a publish warning. Example:
   with `path: text`. `call_webhook` returns `status`, `content_type`, and
   `body` (parsed JSON when the response is JSON, otherwise text), capped by
   `MEADOW_WEBHOOK_MAX_BODY_BYTES` (default 5 MiB). `limits.timeout` is the HTTP
@@ -209,6 +211,8 @@ actions:
 - Transaction actions also support `sequences:` (mask like `RV-{0000}`),
   `state_machines:` + `transition` mutations, `audit.event` (custom outbox type),
   `after_commit` webhooks (delivered after commit via the outbox worker), and
+  `after_commit` email steps (SMTP outbox worker; templates, attachments, quotas).
+  Declare `secrets:` for `{{secret:name}}` placeholders; store values in Settings → Secrets (vault).
   `Idempotency-Key` on the run endpoint for safe retries. On `insert` mutations,
   optional `into: step_name` stores the new row's `id` in a step variable for
   later `:step_name` binds (same pattern as `sequence.next` → `into`).

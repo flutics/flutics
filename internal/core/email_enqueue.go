@@ -327,6 +327,9 @@ func (s *Service) buildEmailAttachments(ctx context.Context, tx pgx.Tx, rt *appR
 	}
 	var metas []attMeta
 	var total int64
+	if len(em.Attachments) > 5 {
+		return nil, errf(400, "too many attachments")
+	}
 	for _, a := range em.Attachments {
 		if len(metas) >= 5 {
 			return nil, errf(400, "too many attachments")
