@@ -17,14 +17,16 @@ import (
 
 // KeypairAuth implements Snowflake key-pair JWT auth.
 type KeypairAuth struct {
-	Account string
-	User    string
-	Key     *rsa.PrivateKey
-	Now     func() time.Time
+	Account       string
+	User          string
+	Key           *rsa.PrivateKey
+	SecretVersion int
+	Now           func() time.Time
 
 	mu     sync.Mutex
 	cached string
 	exp    time.Time
+	ver    int
 }
 
 func ParsePKCS8PrivateKey(pemBytes []byte) (*rsa.PrivateKey, error) {
@@ -43,6 +45,16 @@ func ParsePKCS8PrivateKey(pemBytes []byte) (*rsa.PrivateKey, error) {
 	return rk, nil
 }
 
+// NormalizeAccount uppercases and strips region/cloud suffixes for JWT iss/sub.
+func NormalizeAccount(account string) string {
+	a := strings.ToUpper(strings.TrimSpace(account))
+	a = strings.TrimSuffix(a, ".GLOBAL")
+	if i := strings.Index(a, "."); i > 0 {
+		a = a[:i]
+	}
+	return a
+}
+
 func (k *KeypairAuth) Header(ctx context.Context) (string, string, error) {
 	_ = ctx
 	k.mu.Lock()
@@ -51,7 +63,7 @@ func (k *KeypairAuth) Header(ctx context.Context) (string, string, error) {
 	if k.Now != nil {
 		now = k.Now()
 	}
-	if k.cached != "" && now.Before(k.exp) {
+	if k.cached != "" && now.Before(k.exp) && k.ver == k.SecretVersion {
 		return k.cached, "KEYPAIR_JWT", nil
 	}
 	pubDER, err := x509.MarshalPKIXPublicKey(&k.Key.PublicKey)
@@ -60,11 +72,14 @@ func (k *KeypairAuth) Header(ctx context.Context) (string, string, error) {
 	}
 	sum := sha256.Sum256(pubDER)
 	fp := base64.StdEncoding.EncodeToString(sum[:])
-	iss := strings.ToUpper(k.Account) + "." + strings.ToUpper(k.User) + ".SHA256:" + fp
-	exp := now.Add(50 * time.Minute)
+	acct := NormalizeAccount(k.Account)
+	user := strings.ToUpper(strings.TrimSpace(k.User))
+	iss := acct + "." + user + ".SHA256:" + fp
+	sub := acct + "." + user
+	exp := now.Add(59 * time.Minute)
 	tok := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
 		"iss": iss,
-		"sub": strings.ToUpper(k.Account) + "." + strings.ToUpper(k.User),
+		"sub": sub,
 		"iat": now.Unix(),
 		"exp": exp.Unix(),
 	})
@@ -73,7 +88,8 @@ func (k *KeypairAuth) Header(ctx context.Context) (string, string, error) {
 		return "", "", err
 	}
 	k.cached = s
-	k.exp = exp
+	k.exp = now.Add(50 * time.Minute)
+	k.ver = k.SecretVersion
 	return s, "KEYPAIR_JWT", nil
 }
 

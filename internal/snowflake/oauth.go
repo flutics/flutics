@@ -4,18 +4,20 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/sync/singleflight"
 )
 
 // OAuthClient exchanges refresh tokens for access tokens.
 type OAuthClient struct {
-	HTTP    *http.Client
-	BaseURL func(account string) string
+	HTTP             *http.Client
+	BaseURL          func(account string) string
+	MaxResponseBytes int
 }
 
 type oauthTokenResp struct {
@@ -33,32 +35,94 @@ type OAuthUserAuth struct {
 	Client       *OAuthClient
 	LoadRefresh  func(ctx context.Context) (string, error)
 	StoreRefresh func(ctx context.Context, refresh string) error
+	Flight       *OAuthTokenFlight
 
 	mu      sync.Mutex
 	access  string
 	accessT time.Time
 }
 
+// OAuthTokenFlight deduplicates concurrent refresh for the same user+connection.
+type OAuthTokenFlight struct {
+	g singleflight.Group
+}
+
+func (f *OAuthTokenFlight) key(userKey string) string { return userKey }
+
 func (o *OAuthUserAuth) Header(ctx context.Context) (string, string, error) {
 	o.mu.Lock()
-	defer o.mu.Unlock()
 	if o.access != "" && time.Now().Before(o.accessT) {
-		return o.access, "OAUTH", nil
+		t := o.access
+		o.mu.Unlock()
+		return t, "OAUTH", nil
 	}
-	refresh, err := o.LoadRefresh(ctx)
-	if err != nil || refresh == "" {
-		return "", "", fmt.Errorf("no refresh token")
+	o.mu.Unlock()
+	flight := o.Flight
+	if flight == nil {
+		flight = &OAuthTokenFlight{}
 	}
-	tr, err := o.Client.refresh(ctx, o.Account, o.ClientID, o.ClientSecret, refresh)
+	userKey := oauthUserKey(ctx)
+	_, err, _ := flight.g.Do(flight.key(userKey), func() (any, error) {
+		return o.refreshLocked(ctx)
+	})
 	if err != nil {
 		return "", "", err
 	}
-	if tr.RefreshToken != "" && tr.RefreshToken != refresh && o.StoreRefresh != nil {
-		_ = o.StoreRefresh(ctx, tr.RefreshToken)
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.access == "" {
+		return "", "", fmt.Errorf("empty access token")
 	}
+	return o.access, "OAUTH", nil
+}
+
+type oauthCtxKey struct{}
+
+// WithOAuthUserKey tags ctx for OAuth token singleflight (userID|connectionID).
+func WithOAuthUserKey(ctx context.Context, userID, connectionID string) context.Context {
+	return context.WithValue(ctx, oauthCtxKey{}, userID+"|"+connectionID)
+}
+
+func oauthUserKey(ctx context.Context) string {
+	if v, ok := ctx.Value(oauthCtxKey{}).(string); ok && v != "" {
+		return v
+	}
+	return "anon"
+}
+
+func (o *OAuthUserAuth) refreshLocked(ctx context.Context) (struct{}, error) {
+	o.mu.Lock()
+	if o.access != "" && time.Now().Before(o.accessT) {
+		o.mu.Unlock()
+		return struct{}{}, nil
+	}
+	o.mu.Unlock()
+	refresh, err := o.LoadRefresh(ctx)
+	if err != nil || refresh == "" {
+		return struct{}{}, fmt.Errorf("no refresh token")
+	}
+	tr, err := o.Client.refresh(ctx, o.Account, o.ClientID, o.ClientSecret, refresh)
+	if err != nil {
+		return struct{}{}, err
+	}
+	if tr.RefreshToken != "" && tr.RefreshToken != refresh && o.StoreRefresh != nil {
+		if err := o.StoreRefresh(ctx, tr.RefreshToken); err != nil {
+			return struct{}{}, fmt.Errorf("store refresh token: %w", err)
+		}
+	}
+	o.mu.Lock()
 	o.access = tr.AccessToken
 	o.accessT = time.Now().Add(time.Duration(max(tr.ExpiresIn-60, 60)) * time.Second)
-	return o.access, "OAUTH", nil
+	o.mu.Unlock()
+	return struct{}{}, nil
+}
+
+func (c *OAuthClient) readBody(resp *http.Response) ([]byte, error) {
+	max := c.MaxResponseBytes
+	if max <= 0 {
+		max = DefaultMaxResponseBytes
+	}
+	return ReadResponseBody(resp.Body, max)
 }
 
 func (c *OAuthClient) refresh(ctx context.Context, account, clientID, clientSecret, refresh string) (*oauthTokenResp, error) {
@@ -78,9 +142,12 @@ func (c *OAuthClient) refresh(ctx context.Context, account, clientID, clientSecr
 		return nil, err
 	}
 	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
+	b, err := c.readBody(resp)
+	if err != nil {
+		return nil, err
+	}
 	if resp.StatusCode >= 400 {
-		return nil, parseHTTPError(resp.StatusCode, b)
+		return nil, parseOAuthHTTPError(resp.StatusCode, b)
 	}
 	var tr oauthTokenResp
 	if err := json.Unmarshal(b, &tr); err != nil {
@@ -114,9 +181,12 @@ func (c *OAuthClient) ExchangeCode(ctx context.Context, account, clientID, clien
 		return nil, err
 	}
 	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
+	b, err := c.readBody(resp)
+	if err != nil {
+		return nil, err
+	}
 	if resp.StatusCode >= 400 {
-		return nil, parseHTTPError(resp.StatusCode, b)
+		return nil, parseOAuthHTTPError(resp.StatusCode, b)
 	}
 	var tr oauthTokenResp
 	if err := json.Unmarshal(b, &tr); err != nil {
@@ -126,6 +196,19 @@ func (c *OAuthClient) ExchangeCode(ctx context.Context, account, clientID, clien
 		return nil, fmt.Errorf("missing refresh token")
 	}
 	return &tr, nil
+}
+
+func parseOAuthHTTPError(status int, b []byte) error {
+	b = trimBOM(b)
+	var oauth struct {
+		Error   string `json:"error"`
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(b, &oauth) == nil && oauth.Error != "" {
+		return MapOAuthTokenError(status, oauth.Error, oauth.Message)
+	}
+	msg := safeHTTPMessage(status, b)
+	return MapOAuthTokenError(status, "", msg)
 }
 
 func max(a, b int) int {

@@ -36,6 +36,8 @@ type Service struct {
 
 	sfExec           snowflake.Executor
 	SnowflakeBaseURL func(account string) string
+	sfLim            *sfConnLimiter
+	sfOAuthFlight    snowflake.OAuthTokenFlight
 
 	auditCh chan auditEventRow // async audit writer (nil in some tests)
 

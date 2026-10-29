@@ -64,8 +64,8 @@ export function Connections() {
                 </h3>
                 <div style={{ fontSize: 12, color: 'var(--tx3)' }}>Snowflake · read-only</div>
               </div>
-              <span className="tg a" style={{ marginLeft: 'auto' }}>
-                Execution pending
+              <span className="tg g" style={{ marginLeft: 'auto' }}>
+                Registered
               </span>
             </div>
             {admin ? (
