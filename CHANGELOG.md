@@ -15,6 +15,12 @@
 
 Screenshots under `docs/screenshots/` were not updated in this PR (agent constraint).
 
+### Added (Snowflake — MDW-44 / MDW-96 mock)
+- Global connections migration `0032_global_connections.sql`, SQL API v2 client, key-pair execution, mock end-to-end test. Live account check pending — see `docs/snowflake.md`.
+
+### Changed
+- Snowflake connections are instance-level with workspace enablement grants.
+
 ## 1.6.0 — 2026-10-29
 
 - **Data retention (MDW-26):** Instance setting `retention` (Settings → Data retention) for platform events, webhook delivery log, and audit history. Defaults: events 90 days, webhook deliveries 30 days, audit from `MEADOW_AUDIT_RETENTION_DAYS` (365). Daily batch purge under the cluster retention job; migration `0028` adds prune indexes and optional SCIM token expiry.

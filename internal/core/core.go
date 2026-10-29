@@ -19,6 +19,7 @@ import (
 	"github.com/meadow-platform/meadow/internal/auth"
 	"github.com/meadow-platform/meadow/internal/config"
 	"github.com/meadow-platform/meadow/internal/events"
+	"github.com/meadow-platform/meadow/internal/snowflake"
 	"github.com/meadow-platform/meadow/internal/storage"
 	"github.com/meadow-platform/meadow/internal/vault"
 )
@@ -32,6 +33,9 @@ type Service struct {
 	Bus     *events.Bus // nil disables events (some tests)
 	Usage   *Usage      // query/action counters for telemetry
 	rtCache sync.Map    // version id -> *appRuntime
+
+	sfExec           snowflake.Executor
+	SnowflakeBaseURL func(account string) string
 
 	auditCh chan auditEventRow // async audit writer (nil in some tests)
 
