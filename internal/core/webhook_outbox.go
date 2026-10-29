@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/url"
-	"os"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -18,7 +17,40 @@ func (s *Service) deliverEventWebhook(ctx context.Context, ev events.Event, _ in
 		return nil
 	}
 	w := ev.Delivery.Webhook
-	status, err := s.sendWebhookHTTP(ctx, ev.WorkspaceID, w.Method, w.URL, w.Headers, w.Body, w.Sign, w.AppSlug, w.ActionID, w.CorrelationID)
+	rt, err := s.runtimeFor(ctx, ev.AppID)
+	if err != nil {
+		return err
+	}
+	target, err := s.substituteSecretPlaceholders(ctx, rt, w.URL, "webhook")
+	if err != nil {
+		return err
+	}
+	body := w.Body
+	if len(body) > 0 {
+		rendered, err := s.substituteSecretPlaceholders(ctx, rt, string(body), "webhook")
+		if err != nil {
+			return err
+		}
+		body = []byte(rendered)
+	}
+	headers := map[string]string{}
+	for k, v := range w.Headers {
+		rv, err := s.substituteSecretPlaceholders(ctx, rt, v, "webhook")
+		if err != nil {
+			return err
+		}
+		headers[k] = rv
+	}
+	signName := w.Sign
+	signPlain := ""
+	if signName != "" {
+		var err error
+		signPlain, err = s.resolveWebhookSigningSecret(ctx, rt, signName)
+		if err != nil {
+			return err
+		}
+	}
+	status, err := s.sendWebhookHTTP(ctx, ev.WorkspaceID, w.Method, target, headers, body, signName, signPlain, w.AppSlug, w.ActionID, w.CorrelationID)
 	if err != nil {
 		return err
 	}
@@ -28,15 +60,15 @@ func (s *Service) deliverEventWebhook(ctx context.Context, ev events.Event, _ in
 	return nil
 }
 
-func (s *Service) sendWebhookHTTP(ctx context.Context, wsID, method, target string, headers map[string]string, payload []byte, signName, appSlug, actionID, correlationID string) (int, error) {
+func (s *Service) sendWebhookHTTP(ctx context.Context, wsID, method, target string, headers map[string]string, payload []byte, signName, signPlain, appSlug, actionID, correlationID string) (int, error) {
 	u, err := url.Parse(target)
 	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil {
 		return 0, errf(400, "invalid webhook URL")
 	}
-	if signName != "" && len(config.WebhookSigningSecrets(signName, s.Cfg)) == 0 {
+	if signName != "" && signPlain == "" && len(config.WebhookSigningSecrets(signName, s.Cfg)) == 0 {
 		return 0, errf(500, "webhook signing secret %q is not configured", signName)
 	}
-	got, err := s.doWebhook(ctx, wsID, method, u, headers, payload, signName, appSlug, actionID, correlationID, defaultWebhookTimeout, false)
+	got, err := s.doWebhook(ctx, wsID, method, u, headers, payload, signName, signPlain, appSlug, actionID, correlationID, defaultWebhookTimeout, false)
 	if err != nil {
 		return 0, err
 	}
@@ -101,14 +133,14 @@ func renderWebhookRequest(req *manifest.WebhookRequest, vals map[string]string) 
 		var rerr error
 		out := tmplRe.ReplaceAllStringFunc(s, func(m string) string {
 			k := tmplRe.FindStringSubmatch(m)[1]
-			if name, ok := strings.CutPrefix(k, "secret:"); ok {
-				v := os.Getenv("MEADOW_SECRET_" + strings.ToUpper(name))
-				if v == "" {
-					rerr = errf(500, "webhook secret %q is not configured", name)
-				}
+			if strings.HasPrefix(k, "secret:") {
+				return m // resolved at delivery time
+			}
+			if v, ok := vals[k]; ok {
 				return v
 			}
-			return vals[k]
+			rerr = errf(500, "unknown template key %q", k)
+			return m
 		})
 		return out, rerr
 	}

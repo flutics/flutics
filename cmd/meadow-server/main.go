@@ -111,7 +111,7 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 		if err != nil {
 			return err
 		}
-		log.Info("reseal complete", "instance_settings", rep.InstanceSettings, "idp_configs", rep.IdPConfigs, "connections", rep.Connections, "directory_syncs", rep.DirectorySyncs)
+		log.Info("reseal complete", "instance_settings", rep.InstanceSettings, "idp_configs", rep.IdPConfigs, "connections", rep.Connections, "directory_syncs", rep.DirectorySyncs, "secrets", rep.Secrets)
 		return nil
 	}
 	// Storage: Settings > Storage (stored, secrets sealed) overrides the environment.

@@ -970,6 +970,12 @@ func validateTransactionAction(r *Result, p string, a *Action, m *Manifest, tabl
 	}
 	for i, step := range a.AfterCommit {
 		sp := fmt.Sprintf("%s.after_commit[%d]", p, i)
+		if step.Email != nil {
+			if len(step.Email.To) == 0 && step.Email.ToQuery == "" {
+				r.err(sp+".to", "to or to_query is required")
+			}
+			continue
+		}
 		if step.Webhook == nil || step.Webhook.URL == "" {
 			r.err(sp+".webhook.url", "is required")
 			continue

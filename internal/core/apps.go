@@ -276,6 +276,9 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	if err := s.checkConnections(ctx, in.WorkspaceID, m); err != nil {
 		return res, err
 	}
+	if err := s.checkSecrets(ctx, in.WorkspaceID, m); err != nil {
+		return res, err
+	}
 
 	// Version.
 	version := m.Version
