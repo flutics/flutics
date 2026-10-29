@@ -215,6 +215,9 @@ type SCIMToken struct {
 }
 
 func (s *Service) CreateSCIMToken(ctx context.Context, wsID, by string, expiresInDays int) (string, error) {
+	if err := validateSCIMExpiresInDays(expiresInDays); err != nil {
+		return "", err
+	}
 	raw := auth.NewToken("mdw_scim_")
 	var exp *time.Time
 	if expiresInDays > 0 {
@@ -258,6 +261,19 @@ func (s *Service) SCIMWorkspace(ctx context.Context, raw string) (string, error)
 		return "", ErrNotFound
 	}
 	return ws, nil
+}
+
+func validateSCIMExpiresInDays(days int) error {
+	if days == 0 {
+		return nil
+	}
+	if days < 0 {
+		return errf(400, "expires_in_days must be zero or positive")
+	}
+	if days > 3650 {
+		return errf(400, "expires_in_days must be at most 3650")
+	}
+	return nil
 }
 
 // ---- IdP config ----

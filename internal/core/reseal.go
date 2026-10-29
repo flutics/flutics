@@ -29,7 +29,7 @@ type sealedID struct {
 // Reseal re-encrypts every sealed column under the current MEADOW_SECRET (idempotent).
 func (s *Service) Reseal(ctx context.Context) (ResealReport, error) {
 	var rep ResealReport
-	ring := s.Ring()
+	ring := s.RingReseal()
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return rep, err
@@ -37,7 +37,8 @@ func (s *Service) Reseal(ctx context.Context) (ResealReport, error) {
 	defer tx.Rollback(ctx)
 
 	settings := []sealedRow{}
-	rows, err := tx.Query(ctx, `select key, secrets_enc from meadow.instance_settings where secrets_enc is not null and length(secrets_enc) > 0`)
+	rows, err := tx.Query(ctx, `select key, secrets_enc from meadow.instance_settings
+		where secrets_enc is not null and length(secrets_enc) > 0 for update`)
 	if err != nil {
 		return rep, err
 	}
@@ -70,7 +71,8 @@ func (s *Service) Reseal(ctx context.Context) (ResealReport, error) {
 	}
 
 	idps := []sealedWS{}
-	rows, err = tx.Query(ctx, `select workspace_id, client_secret_enc from meadow.idp_configs where client_secret_enc is not null and length(client_secret_enc) > 0`)
+	rows, err = tx.Query(ctx, `select workspace_id, client_secret_enc from meadow.idp_configs
+		where client_secret_enc is not null and length(client_secret_enc) > 0 for update`)
 	if err != nil {
 		return rep, err
 	}
@@ -103,7 +105,8 @@ func (s *Service) Reseal(ctx context.Context) (ResealReport, error) {
 	}
 
 	conns := []sealedID{}
-	rows, err = tx.Query(ctx, `select id, oauth_client_secret_enc from meadow.connections where oauth_client_secret_enc is not null and length(oauth_client_secret_enc) > 0`)
+	rows, err = tx.Query(ctx, `select id, oauth_client_secret_enc from meadow.connections
+		where oauth_client_secret_enc is not null and length(oauth_client_secret_enc) > 0 for update`)
 	if err != nil {
 		return rep, err
 	}

@@ -23,6 +23,11 @@ func ValidateProduction(cfg Config) error {
 	if cfg.Secret == DevSecret || len(cfg.Secret) < 32 {
 		add("MEADOW_SECRET must be a random value of at least 32 characters (not the development default)")
 	}
+	if cfg.PreviousSecret != "" {
+		if cfg.PreviousSecret == DevSecret || len(cfg.PreviousSecret) < 32 {
+			add("MEADOW_PREVIOUS_SECRET must be a random value of at least 32 characters (not the development default)")
+		}
+	}
 
 	pub, err := parseHTTPSURL(cfg.PublicURL, "MEADOW_PUBLIC_URL")
 	if err != nil {

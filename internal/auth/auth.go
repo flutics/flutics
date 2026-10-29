@@ -122,37 +122,49 @@ func ParseAppToken(secret, tok string) (*AppClaims, error) {
 	return NewKeyRing(secret, "").ParseAppToken(tok)
 }
 
-// ParseAppToken validates a token signed with the current or previous key.
+// ParseAppToken validates a token signed with the current or previous key (previous only within TTL).
 func (k KeyRing) ParseAppToken(tok string) (*AppClaims, error) {
-	c := &AppClaims{}
-	parser := jwt.NewParser(jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer("meadow"), jwt.WithExpirationRequired())
-	t, err := parser.ParseWithClaims(tok, c, func(t *jwt.Token) (any, error) {
-		kid, _ := t.Header["kid"].(string)
-		for _, sec := range k.JWTSecrets() {
-			if sec == "" {
-				continue
-			}
-			if kid == "" || kid == fmt.Sprintf("%08x", KeyID(sec)) {
-				return []byte(sec), nil
-			}
+	kid := ParseJWTKeyID(tok)
+	curID := FormatKeyID(k.Current)
+	prevID := FormatKeyID(k.Previous)
+	if kid != "" {
+		if kid == prevID && !k.acceptPreviousVerify() {
+			return nil, errors.New("previous signing key expired")
 		}
-		return nil, errors.New("unknown signing key")
-	})
-	if err != nil {
-		return nil, err
+		if kid != curID && kid != prevID {
+			return nil, errors.New("unknown signing key")
+		}
 	}
-	if !t.Valid {
-		return nil, errors.New("invalid token")
+	parser := jwt.NewParser(jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer("meadow"), jwt.WithExpirationRequired())
+	var last error
+	for _, sec := range k.JWTVerifySecrets() {
+		if sec == "" {
+			continue
+		}
+		c := &AppClaims{}
+		t, err := parser.ParseWithClaims(tok, c, func(*jwt.Token) (any, error) { return []byte(sec), nil })
+		if err != nil {
+			last = err
+			continue
+		}
+		if !t.Valid {
+			last = errors.New("invalid token")
+			continue
+		}
+		if len(c.Audience) != 1 || !strings.HasPrefix(c.Audience[0], "app:") {
+			return nil, errors.New("invalid audience")
+		}
+		return c, nil
 	}
-	if len(c.Audience) != 1 || !strings.HasPrefix(c.Audience[0], "app:") {
-		return nil, errors.New("invalid audience")
+	if last != nil {
+		return nil, last
 	}
-	return c, nil
+	return nil, errors.New("invalid token")
 }
 
 // Encrypt seals plaintext with AES-256-GCM under secret (legacy layout, no key id).
 func Encrypt(secret string, plain []byte) ([]byte, error) {
-	return NewKeyRing(secret, "").Seal(plain)
+	return sealLegacy(secret, plain)
 }
 
 // Decrypt opens a value sealed by Encrypt or KeyRing.Seal.
