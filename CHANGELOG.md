@@ -14,6 +14,7 @@
 
 Screenshots under `docs/screenshots/` were not updated in this PR (agent constraint).
 
+## 1.6.0 — 2026-10-29
 
 - **Data retention (MDW-26):** Instance setting `retention` (Settings → Data retention) for platform events, webhook delivery log, and audit history. Defaults: events 90 days, webhook deliveries 30 days, audit from `MEADOW_AUDIT_RETENTION_DAYS` (365). Daily batch purge under the cluster retention job; migration `0028` adds prune indexes and optional SCIM token expiry.
 - **Secret rotation (MDW-5):** `MEADOW_PREVIOUS_SECRET` (not `MEADOW_SECRET_PREVIOUS`, which collides with per-action webhook env names) keeps sealed blobs decryptable until `-reseal`; JWT/SSO/signed file URLs accept the previous key only for `MEADOW_PREVIOUS_SECRET_TTL` (default 15m) after each process start (`0` disables previous-key verify). Versioned sealed blobs are written only during overlap or `-reseal` (legacy format otherwise). `meadow-server -reseal` re-encrypts IdP secrets, connections, instance settings, and Google directory credentials under the current key. Webhook overlap via `*_PREVIOUS` env vars. Optional SCIM token expiry. Runbook in README and [`docs/hosting/operations.md`](docs/hosting/operations.md).
