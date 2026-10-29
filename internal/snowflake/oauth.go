@@ -93,7 +93,7 @@ func (c *OAuthClient) refresh(ctx context.Context, account, clientID, clientSecr
 }
 
 // ExchangeCode completes the authorization_code grant (OAuth callback).
-func (c *OAuthClient) ExchangeCode(ctx context.Context, account, clientID, clientSecret, code, redirectURI string) (*oauthTokenResp, error) {
+func (c *OAuthClient) ExchangeCode(ctx context.Context, account, clientID, clientSecret, code, redirectURI, codeVerifier string) (*oauthTokenResp, error) {
 	base := c.BaseURL(account)
 	form := url.Values{}
 	form.Set("grant_type", "authorization_code")
@@ -101,6 +101,9 @@ func (c *OAuthClient) ExchangeCode(ctx context.Context, account, clientID, clien
 	form.Set("redirect_uri", redirectURI)
 	form.Set("client_id", clientID)
 	form.Set("client_secret", clientSecret)
+	if codeVerifier != "" {
+		form.Set("code_verifier", codeVerifier)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/oauth/token-request", strings.NewReader(form.Encode()))
 	if err != nil {
 		return nil, err
