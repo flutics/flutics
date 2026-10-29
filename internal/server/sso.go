@@ -71,9 +71,22 @@ func marshalSSOState(st ssoState) ([]byte, error) { return json.Marshal(st) }
 func unmarshalSSOState(b []byte, st *ssoState) error { return json.Unmarshal(b, st) }
 
 func (s *Server) sign(b []byte) string {
-	m := hmac.New(sha256.New, []byte("sso-state:"+s.Svc.Cfg.Secret))
+	return s.signWith(s.Svc.Cfg.Secret, b)
+}
+
+func (s *Server) signWith(secret string, b []byte) string {
+	m := hmac.New(sha256.New, []byte("sso-state:"+secret))
 	m.Write(b)
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
+}
+
+func (s *Server) verifySSOSig(b []byte, sig string) bool {
+	for _, sec := range s.Svc.Ring().HMACVerifySecrets() {
+		if hmac.Equal([]byte(sig), []byte(s.signWith(sec, b))) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) ssoFail(w http.ResponseWriter, r *http.Request, msg string) {
@@ -146,7 +159,7 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{Name: "meadow_sso", Value: "", Path: "/sso", MaxAge: -1, HttpOnly: true, Secure: !s.Svc.Cfg.InsecureCookies})
 	raw, sig, _ := strings.Cut(ck.Value, ".")
 	b, err := base64.RawURLEncoding.DecodeString(raw)
-	if err != nil || !hmac.Equal([]byte(sig), []byte(s.sign(b))) {
+	if err != nil || !s.verifySSOSig(b, sig) {
 		s.ssoFail(w, r, "Invalid sign-in state")
 		return
 	}

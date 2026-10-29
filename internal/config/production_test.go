@@ -28,6 +28,18 @@ func TestValidateProduction_ok(t *testing.T) {
 	}
 }
 
+func TestValidateProduction_previousSecret(t *testing.T) {
+	cfg := prodCfg()
+	cfg.PreviousSecret = DevSecret
+	if err := ValidateProduction(cfg); err == nil {
+		t.Fatal("expected invalid previous secret")
+	}
+	cfg.PreviousSecret = strings.Repeat("y", 32)
+	if err := ValidateProduction(cfg); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestValidateProduction_dbAllowInsecure(t *testing.T) {
 	cfg := prodCfg()
 	cfg.DBAllowInsecure = true

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Data retention (MDW-26):** Instance setting `retention` (Settings → Data retention) for platform events, webhook delivery log, and audit history. Defaults: events 90 days, webhook deliveries 30 days, audit from `MEADOW_AUDIT_RETENTION_DAYS` (365). Daily batch purge under the cluster retention job; migration `0028` adds prune indexes and optional SCIM token expiry. **Upgrade:** `0028` builds `events(created_at)` without `CONCURRENTLY`, which can briefly block writes on very large `meadow.events` tables during migration.
+- **Secret rotation (MDW-5):** `MEADOW_PREVIOUS_SECRET` (not `MEADOW_SECRET_PREVIOUS`, which collides with per-action webhook env names) keeps sealed blobs decryptable until `-reseal`; JWT/SSO/signed file URLs accept the previous key only for `MEADOW_PREVIOUS_SECRET_TTL` (default 15m) after each process start (`0` disables previous-key verify). Versioned sealed blobs are written only during overlap or `-reseal` (legacy format otherwise). Versioned sealed blobs are written only during overlap or `-reseal` (legacy format otherwise). `meadow-server -reseal` re-encrypts under the current key. Webhook overlap via `*_PREVIOUS` env vars. Optional SCIM token expiry. Runbook in README and [`docs/hosting/operations.md`](docs/hosting/operations.md). **Rollback:** after `-reseal`, do not downgrade to ≤1.5.x without restoring the old secret and re-entering stored secrets; rotate only when all instances are upgraded.
+
 ## 1.5.0 — 2026-10-25
 
 - **Security:** Workspace and organization allowlists cannot name private, link-local, loopback, CGNAT, or other non-routable addresses, or `localhost`. Only the env bootstrap and the instance list may. A hostname that resolves to one of those addresses (a Docker service name, a LAN host) is refused unless that IP is listed there.

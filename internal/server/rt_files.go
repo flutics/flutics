@@ -93,7 +93,7 @@ func (s *Server) rtFileURL(c *Ctx) error {
 		return &core.Error{Status: 403, Msg: "app token mismatch"}
 	}
 	id := s.rtIdentity(c, a.WorkspaceID)
-	url, exp, err := s.Svc.SignedFileURL(ctx, a.ID, c.Param("id"), s.Svc.Cfg.Secret, id)
+	url, exp, err := s.Svc.SignedFileURL(ctx, a.ID, c.Param("id"), id)
 	if err != nil {
 		return err
 	}
@@ -109,7 +109,7 @@ func (s *Server) rtFileGet(c *Ctx) error {
 	if err != nil || sig == "" {
 		return &core.Error{Status: 400, Msg: "invalid file URL"}
 	}
-	data, ct, err := s.Svc.OpenSignedUpload(c.R.Context(), uploadID, s.Svc.Cfg.Secret, expUnix, sig)
+	data, ct, err := s.Svc.OpenSignedUpload(c.R.Context(), uploadID, expUnix, sig)
 	if err != nil {
 		return err
 	}

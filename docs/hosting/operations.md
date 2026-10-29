@@ -143,6 +143,35 @@ period), settings changes (`LISTEN/NOTIFY` plus a 30 s poll) and migrations
 (advisory locks) coordinate through Postgres; there is no leader to configure.
 `GET /api/v1/admin/cluster` (instance admins) lists live instances.
 
+## Secret rotation
+
+See the [README secret rotation runbook](../../README.md#secret-rotation). On
+every instance during overlap:
+
+| Step | Action |
+|---|---|
+| 1 | Set `MEADOW_PREVIOUS_SECRET` to the current `MEADOW_SECRET`, deploy the new secret |
+| 2 | Confirm sign-in, app iframes, and sealed settings still work |
+| 3 | Run `meadow-server -reseal` against the shared database |
+| 4 | Remove `MEADOW_PREVIOUS_SECRET` |
+
+`MEADOW_PREVIOUS_SECRET_TTL` (default `15m`) limits JWT, SSO, and signed URL
+overlap to that duration after **each process start**; set `0` to reject the
+previous key for those verifiers while overlap is still configured (sealed
+settings and `-reseal` still use `MEADOW_PREVIOUS_SECRET`).
+
+| Webhooks | Set `MEADOW_WEBHOOK_SIGNING_SECRET_PREVIOUS` or `MEADOW_SECRET_<NAME>_PREVIOUS` until receivers accept the new key |
+| SCIM | Revoke old bearer tokens; use optional expiry on new tokens |
+
+If `MEADOW_SECRET` is lost with no backup, sealed values are unrecoverable — see
+[backup-restore.md](backup-restore.md#if-meadow_secret-is-lost).
+
+**Rollback:** Sealed blobs may use a versioned prefix after overlap or `-reseal`.
+Meadow **≤1.5.x** cannot read that format. After a successful rotation and
+`-reseal`, do not roll the server binary back without also restoring the
+pre-rotation `MEADOW_SECRET` and re-entering storage, IdP, and connection secrets
+in Settings. Run rotation only when **all** instances share the new version.
+
 ### Redis / Valkey
 
 ```bash
