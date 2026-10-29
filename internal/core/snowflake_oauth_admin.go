@@ -2,7 +2,9 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"strings"
+	"time"
 
 	"github.com/meadow-platform/meadow/internal/snowflake"
 	"github.com/meadow-platform/meadow/internal/vault"
@@ -75,12 +77,27 @@ func (s *Service) DeleteAdminConnection(ctx context.Context, id, userID string) 
 	if err != nil {
 		return err
 	}
-	var n int
-	_ = s.DB.QueryRow(ctx, `select count(*) from meadow.workspace_connections where connection_id = $1`, id).Scan(&n)
-	if n > 0 {
-		return errf(409, "connection is enabled in %d workspace(s)", n)
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return err
 	}
-	if _, err := s.DB.Exec(ctx, `delete from meadow.connections where id = $1`, id); err != nil {
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `delete from meadow.snowflake_user_oauth where connection_id = $1`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `delete from meadow.snowflake_oauth_pending where connection_id = $1`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `delete from meadow.workspace_connections where connection_id = $1`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `delete from meadow.connection_availability where connection_id = $1`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `delete from meadow.connections where id = $1`, id); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
 	s.Audit(ctx, "", userID, "", "connection.admin.delete", cur.Name, nil)
@@ -144,8 +161,10 @@ func (s *Service) TestWorkspaceSnowflakeConnection(ctx context.Context, wsID, co
 }
 
 func (s *Service) testSnowflakeConnection(ctx context.Context, connID, userID, wsID string) (map[string]any, error) {
-	var account, authMethod string
-	if err := s.DB.QueryRow(ctx, `select account, auth_method from meadow.connections where id = $1`, connID).Scan(&account, &authMethod); err != nil {
+	var account, authMethod, defaultRole, defaultWh, svcUser, pkSecret string
+	var warehouses []string
+	if err := s.DB.QueryRow(ctx, `select account, auth_method, default_role, default_warehouse, warehouses, service_user, private_key_secret from meadow.connections where id = $1`, connID).
+		Scan(&account, &authMethod, &defaultRole, &defaultWh, &warehouses, &svcUser, &pkSecret); err != nil {
 		return nil, err
 	}
 	if wsID != "" {
@@ -155,6 +174,59 @@ func (s *Service) testSnowflakeConnection(ctx context.Context, connID, userID, w
 			return nil, errf(403, "connection not enabled in workspace")
 		}
 	}
-	_ = userID
-	return map[string]any{"ok": true, "account": account, "auth_method": authMethod}, nil
+	st := snowflake.Statement{SQL: "select 1 as ok", Role: defaultRole, Warehouse: defaultWh, Timeout: 30 * time.Second}
+	if st.Role == "" && authMethod == "keypair" {
+		return nil, codedErr(422, "snowflake_role_required", "default_role is required to test keypair connections")
+	}
+	var auth snowflake.Auth
+	switch authMethod {
+	case "keypair":
+		key, ver, err := s.loadKeypairKey(ctx, pkSecret)
+		if err != nil {
+			return nil, mapSnowflakeExecErr(err)
+		}
+		auth = &snowflake.KeypairAuth{Account: account, User: svcUser, Key: key, SecretVersion: ver}
+	case "oauth_user":
+		var clientID, secretName string
+		if err := s.DB.QueryRow(ctx, `select oauth_client_id, oauth_client_secret_secret from meadow.connections where id=$1`, connID).Scan(&clientID, &secretName); err != nil {
+			return nil, err
+		}
+		secret, err := s.loadConnectionOAuthSecret(ctx, connID, secretName)
+		if err != nil {
+			return nil, mapSnowflakeExecErr(err)
+		}
+		var ws string
+		if wsID != "" {
+			ws = wsID
+		} else {
+			_ = s.DB.QueryRow(ctx, `select workspace_id from meadow.workspace_connections where connection_id = $1 limit 1`, connID).Scan(&ws)
+		}
+		oauth := &snowflake.OAuthUserAuth{
+			Account: account, ClientID: clientID, ClientSecret: secret,
+			Client: s.snowflakeOAuthClient(ws),
+			LoadRefresh: func(ctx context.Context) (string, error) {
+				if userID == "" {
+					return "", fmt.Errorf("no refresh token")
+				}
+				return s.loadUserRefreshToken(ctx, userID, connID)
+			},
+			StoreRefresh: func(ctx context.Context, refresh string) error {
+				return s.putUserRefreshToken(ctx, userID, connID, refresh, userID)
+			},
+			Flight: &s.sfOAuthFlight,
+		}
+		oauthCtx := snowflake.WithOAuthUserKey(ctx, userID, connID)
+		if _, _, err := oauth.Header(oauthCtx); err != nil {
+			return nil, mapSnowflakeExecErr(err)
+		}
+		auth = oauth
+	default:
+		return nil, errf(400, "unsupported auth_method %s", authMethod)
+	}
+	_ = warehouses
+	out, err := s.snowflakeExecutor(wsID).Execute(ctx, account, auth, st)
+	if err != nil {
+		return nil, mapSnowflakeExecErr(err)
+	}
+	return map[string]any{"ok": true, "account": account, "auth_method": authMethod, "rows": len(out.Rows), "snowflake_query_id": out.QueryID}, nil
 }

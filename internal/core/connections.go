@@ -286,6 +286,7 @@ func (s *Service) checkConnections(ctx context.Context, wsID string, m *manifest
 		return nil
 	}
 	reg := map[string]*ConnectionInfo{}
+	authMethod := map[string]string{}
 	rows, err := s.DB.Query(ctx, connSelect+` where wc.workspace_id = $1`, wsID)
 	if err != nil {
 		return err
@@ -300,6 +301,19 @@ func (s *Service) checkConnections(ctx context.Context, wsID string, m *manifest
 		reg[c.Name] = c
 	}
 	rows.Close()
+	arows, err := s.DB.Query(ctx, `select wc.alias, c.auth_method from meadow.workspace_connections wc join meadow.connections c on c.id = wc.connection_id where wc.workspace_id = $1`, wsID)
+	if err != nil {
+		return err
+	}
+	for arows.Next() {
+		var alias, method string
+		if err := arows.Scan(&alias, &method); err != nil {
+			arows.Close()
+			return err
+		}
+		authMethod[alias] = method
+	}
+	arows.Close()
 	problems := []string{}
 	for _, d := range m.Connections {
 		c := reg[d.Name]
@@ -313,6 +327,21 @@ func (s *Service) checkConnections(ctx context.Context, wsID string, m *manifest
 		c := reg[q.Connection]
 		if q.Connection == "" || c == nil {
 			continue
+		}
+		if authMethod[q.Connection] == "keypair" {
+			if q.AllowExternal {
+				problems = append(problems, "query "+q.ID+": allow_external is not allowed with keypair Snowflake connections")
+			}
+			if q.AllowAnonymous {
+				problems = append(problems, "query "+q.ID+": allow_anonymous is not allowed with keypair Snowflake connections")
+			}
+			role := strings.TrimSpace(q.Role)
+			if role == "" {
+				role = strings.TrimSpace(c.DefaultRole)
+			}
+			if role == "" {
+				problems = append(problems, "query "+q.ID+": role is required for keypair Snowflake connections")
+			}
 		}
 		wh := q.Warehouse
 		if wh == "" {

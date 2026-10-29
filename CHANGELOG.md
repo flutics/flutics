@@ -15,11 +15,16 @@
 
 Screenshots under `docs/screenshots/` were not updated in this PR (agent constraint).
 
-### Added (Snowflake — MDW-44 / MDW-96 mock)
-- Global connections migration `0032_global_connections.sql`, SQL API v2 client, key-pair execution, mock end-to-end test. Live account check pending — see `docs/snowflake.md`.
+### Added (Snowflake — MDW-44 / MDW-96)
+- Global connections (`0032`–`0034`), SQL API v2 client (sync/async partitions, typed binds, OAuth PKCE, keypair JWT), instance admin connection API, workspace opt-in, Profile OAuth linking, and mapped runtime errors. See [`docs/snowflake.md`](docs/snowflake.md).
 
-### Changed
-- Snowflake connections are instance-level with workspace enablement grants.
+### Changed (Snowflake)
+- Connections are instance-level; workspace POST/PUT connection routes removed. Webhook undeclared `MEADOW_SECRET_*` env fallback removed (use vault + manifest `secrets:`). Vault landed in `0030_vault.sql`.
+
+### Upgrade notes
+- Apply migrations **0030** (vault), **0031** (email), **0032**–**0034** (Snowflake) on startup.
+- Migrate OAuth client secrets with the server migration job (`MigrateConnectionOAuthSecrets`).
+- Re-register Snowflake connections under **Settings → Instance connections** and re-enable per workspace.
 
 ## 1.6.0 — 2026-10-29
 

@@ -5,7 +5,7 @@ import (
 	"crypto/rsa"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"strings"
 	"time"
 
 	"github.com/meadow-platform/meadow/internal/manifest"
@@ -67,6 +67,9 @@ func (s *Service) runSnowflakeQuery(ctx context.Context, rt *appRuntime, cq *man
 	if role == "" {
 		role = g.DefaultRole
 	}
+	if strings.TrimSpace(role) == "" {
+		return nil, codedErr(422, "snowflake_role_required", "Snowflake query requires a role")
+	}
 	wh := cq.Query.Warehouse
 	if wh == "" {
 		wh = g.DefaultWarehouse
@@ -81,11 +84,26 @@ func (s *Service) runSnowflakeQuery(ctx context.Context, rt *appRuntime, cq *man
 		return nil, codedErr(503, "snowflake_warehouse_unavailable", "warehouse %q is not allowed", wh)
 	}
 	var sfBinds []snowflake.Bind
-	for i := range cq.Params {
-		val := fmt.Sprint(params[i])
-		sfBinds = append(sfBinds, snowflake.Bind{Type: "TEXT", Value: &val})
+	for i, name := range cq.Params {
+		arg := cq.Args[name]
+		if arg == nil {
+			arg = &manifest.Arg{Type: "text"}
+		}
+		var raw any
+		if i < len(params) {
+			raw = params[i]
+		}
+		b, err := snowflakeBindArg(arg, raw)
+		if err != nil {
+			return nil, err
+		}
+		sfBinds = append(sfBinds, b)
 	}
-	tag, _ := json.Marshal(map[string]string{"meadow": "query", "ws": rt.WorkspaceSlug, "app": rt.Slug, "query": cq.Query.ID, "user": id.UserID})
+	rm := RequestMetaFrom(ctx)
+	tag, _ := json.Marshal(map[string]string{
+		"meadow": "query", "ws": rt.WorkspaceSlug, "app": rt.Slug, "query": cq.Query.ID, "user": id.UserID,
+		"instance": s.Cfg.InstanceID, "correlation_id": rm.CorrelationID,
+	})
 	maxRows, maxBytes, timeout := s.effectiveQueryLimits(ctx, rt.WorkspaceID, cq.Query.Limits)
 	st := snowflake.Statement{
 		SQL: cq.SQL, Binds: sfBinds, Role: role, Warehouse: wh,
@@ -96,6 +114,10 @@ func (s *Service) runSnowflakeQuery(ctx context.Context, rt *appRuntime, cq *man
 	if err != nil {
 		return nil, err
 	}
+	if err := s.snowflakeLimiter().acquire(ctx, g.ConnectionID, g.MaxConcurrent); err != nil {
+		return nil, err
+	}
+	defer s.snowflakeLimiter().release(g.ConnectionID)
 	out, err := s.snowflakeExecutor(rt.WorkspaceID).Execute(ctx, g.Account, auth, st)
 	if err != nil {
 		return nil, mapSnowflakeExecErr(err)
@@ -124,33 +146,24 @@ func (s *Service) runSnowflakeQuery(ctx context.Context, rt *appRuntime, cq *man
 	return res, nil
 }
 
-func mapSnowflakeExecErr(err error) error {
-	if err == nil {
-		return nil
-	}
-	var api *snowflake.APIError
-	if errors.As(err, &api) {
-		return codedErr(api.HTTPStatus, api.Code, "%s", api.Message)
-	}
-	return codedErr(502, "snowflake_unavailable", "%v", err)
-}
-
 func (s *Service) snowflakeAuth(ctx context.Context, wsID string, g *sfGrant, id *Identity) (snowflake.Auth, error) {
 	if g.AuthMethod == "keypair" {
-		key, err := s.loadKeypairKey(ctx, g.PrivateKeySecret)
+		key, ver, err := s.loadKeypairKey(ctx, g.PrivateKeySecret)
 		if err != nil {
 			return nil, err
 		}
-		return &snowflake.KeypairAuth{Account: g.Account, User: g.ServiceUser, Key: key}, nil
+		return &snowflake.KeypairAuth{Account: g.Account, User: g.ServiceUser, Key: key, SecretVersion: ver}, nil
 	}
 	secret, err := s.loadConnectionOAuthSecret(ctx, g.ConnectionID, g.OAuthSecretName)
 	if err != nil {
 		return nil, codedErr(502, "snowflake_auth_failed", "OAuth client secret unavailable")
 	}
 	uid := id.UserID
+	oauthCtx := snowflake.WithOAuthUserKey(ctx, uid, g.ConnectionID)
 	oauth := &snowflake.OAuthUserAuth{
 		Account: g.Account, ClientID: g.OAuthClientID, ClientSecret: secret,
 		Client: s.snowflakeOAuthClient(wsID),
+		Flight: &s.sfOAuthFlight,
 		LoadRefresh: func(ctx context.Context) (string, error) {
 			return s.loadUserRefreshToken(ctx, uid, g.ConnectionID)
 		},
@@ -158,29 +171,32 @@ func (s *Service) snowflakeAuth(ctx context.Context, wsID string, g *sfGrant, id
 			return s.putUserRefreshToken(ctx, uid, g.ConnectionID, refresh, uid)
 		},
 	}
-	if _, _, err := oauth.Header(ctx); err != nil {
-		return nil, codedErr(401, "snowflake_auth_required", "connect Snowflake OAuth first")
+	if _, _, err := oauth.Header(oauthCtx); err != nil {
+		var tok *snowflake.OAuthTokenError
+		if errors.As(err, &tok) && tok.Code == "invalid_grant" {
+			_ = s.deleteUserRefreshToken(ctx, uid, g.ConnectionID)
+		}
+		e := mapSnowflakeExecErr(err)
+		var apiErr *Error
+		if errors.As(e, &apiErr) && apiErr.Code == "snowflake_auth_required" {
+			apiErr.Detail = snowflakeAuthRequiredDetail(g.ConnectionID, "")
+		}
+		return nil, e
 	}
 	return oauth, nil
 }
 
-func (s *Service) loadKeypairKey(ctx context.Context, secretName string) (*rsa.PrivateKey, error) {
+func (s *Service) loadKeypairKey(ctx context.Context, secretName string) (*rsa.PrivateKey, int, error) {
 	if secretName == "" {
-		return nil, errf(502, "snowflake_auth_failed")
+		return nil, 0, errf(502, "snowflake_auth_failed")
 	}
-	pemBytes, _, err := s.Vault.Get(ctx, vault.Scope{Kind: "instance"}, secretName)
+	pemBytes, meta, err := s.Vault.Get(ctx, vault.Scope{Kind: "instance"}, secretName)
 	if err != nil {
-		return nil, codedErr(502, "snowflake_auth_failed", "private key unavailable")
+		return nil, 0, codedErr(502, "snowflake_auth_failed", "private key unavailable")
 	}
-	return snowflake.ParsePKCS8PrivateKey(pemBytes)
-}
-
-func (s *Service) snowflakeExecutor(wsID string) snowflake.Executor {
-	if s.sfExec != nil {
-		return s.sfExec
+	key, err := snowflake.ParsePKCS8PrivateKey(pemBytes)
+	if err != nil {
+		return nil, 0, codedErr(502, "snowflake_auth_failed", "invalid private key")
 	}
-	return &snowflake.Client{
-		HTTP:    s.snowflakeHTTPClient(context.Background(), wsID),
-		BaseURL: func(account string) string { return s.snowflakeBaseURL(account) },
-	}
+	return key, meta.Version, nil
 }
