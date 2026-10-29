@@ -355,6 +355,32 @@ func (s *Service) effectiveAllowPatterns(ctx context.Context, wsID, kind string)
 	return out, rows.Err()
 }
 
+// effectiveSMTPEgressPatterns is env ∪ instance ∪ workspace egress patterns for outbound SMTP.
+func (s *Service) effectiveSMTPEgressPatterns(ctx context.Context, wsID string) ([]string, error) {
+	out := s.envAllowPatterns(allowEgress)
+	q := `select pattern from meadow.allowlist_entries where kind = $1 and scope = 'instance' order by pattern`
+	args := []any{allowEgress}
+	if wsID != "" {
+		q = `select pattern from meadow.allowlist_entries
+			where kind = $1 and (scope = 'instance' or (scope = 'workspace' and workspace_id = $2))
+			order by pattern`
+		args = append(args, wsID)
+	}
+	rows, err := s.DB.Query(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
 func (s *Service) AllowlistPage(ctx context.Context, wsID string) (*AllowlistPage, error) {
 	page := &AllowlistPage{}
 	if err := s.DB.QueryRow(ctx, `select o.slug, o.name from meadow.orgs o

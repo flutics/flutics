@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"strings"
 	"testing"
@@ -76,6 +77,54 @@ func TestEmailDailyQuota(t *testing.T) {
 	must(t, err)
 	if err := f.s.checkEmailDailyQuota(ctx, tx, f.wsA.ID, 1); err == nil {
 		t.Fatal("expected quota")
+	}
+	must(t, tx.Rollback(ctx))
+}
+
+func TestEmailDispatchFiveInOneWake(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	f.s.Limiter.Disabled = true
+	srv := &smtptest.Server{TLSMode: "starttls"}
+	must(t, srv.Start())
+	defer srv.Close()
+	_, port := smtptest.HostPort(srv.Addr)
+	_, err := f.s.SaveInstanceEmailSetting(ctx, map[string]any{
+		"from_address": "notify@example.com",
+		"smtp":         map[string]any{"host": "localhost", "port": float64(port), "tls": "starttls"},
+	}, f.owner.ID)
+	must(t, err)
+	for i := 0; i < 5; i++ {
+		_, err = f.s.DB.Exec(ctx, `insert into meadow.email_outbox(workspace_id, app_slug, idempotency_key, from_addr, to_addrs, subject, text_body, message_id)
+			values ($1,'app',$2,'notify@example.com', ARRAY['user@example.com'], 'subj','body',$3)`, f.wsA.ID, fmt.Sprintf("k%d", i), fmt.Sprintf("<m%d@x>", i))
+		must(t, err)
+	}
+	sender := &email.SMTP{Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
+		return net.Dial(network, address)
+	}, InsecureSkipVerify: true}
+	f.s.runEmailBatch(ctx, "batch-node", sender)
+	if srv.MessageCount() != 5 {
+		t.Fatalf("messages=%d", srv.MessageCount())
+	}
+	var sent int
+	must(t, f.s.DB.QueryRow(ctx, `select count(*) from meadow.email_outbox where workspace_id=$1 and status='sent'`, f.wsA.ID).Scan(&sent))
+	if sent != 5 {
+		t.Fatalf("sent rows=%d", sent)
+	}
+}
+
+func TestEmailDailyQuotaRecipientCardinality(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	_, err := f.s.DB.Exec(ctx, `insert into meadow.workspace_email_settings(workspace_id, max_per_day) values ($1,3)`, f.wsA.ID)
+	must(t, err)
+	tx, err := f.s.DB.Begin(ctx)
+	must(t, err)
+	_, err = tx.Exec(ctx, `insert into meadow.email_outbox(workspace_id, app_slug, idempotency_key, from_addr, to_addrs, cc_addrs, subject, text_body, message_id)
+		values ($1,'a','one','f@x','{a@x,b@x}','{c@x}','s','b','<1>')`, f.wsA.ID)
+	must(t, err)
+	if err := f.s.checkEmailDailyQuota(ctx, tx, f.wsA.ID, 2); err == nil {
+		t.Fatal("expected quota: 3 existing + 2 new > 3")
 	}
 	must(t, tx.Rollback(ctx))
 }

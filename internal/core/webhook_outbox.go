@@ -21,13 +21,13 @@ func (s *Service) deliverEventWebhook(ctx context.Context, ev events.Event, _ in
 	if err != nil {
 		return err
 	}
-	target, err := s.substituteSecretPlaceholders(ctx, rt, w.URL, "webhook")
+	target, err := s.applySecretMarkers(ctx, rt, w.URL, w.SecretSlots, "webhook")
 	if err != nil {
 		return err
 	}
 	body := w.Body
 	if len(body) > 0 {
-		rendered, err := s.substituteSecretPlaceholders(ctx, rt, string(body), "webhook")
+		rendered, err := s.applySecretMarkers(ctx, rt, string(body), w.SecretSlots, "webhook")
 		if err != nil {
 			return err
 		}
@@ -35,7 +35,7 @@ func (s *Service) deliverEventWebhook(ctx context.Context, ev events.Event, _ in
 	}
 	headers := map[string]string{}
 	for k, v := range w.Headers {
-		rv, err := s.substituteSecretPlaceholders(ctx, rt, v, "webhook")
+		rv, err := s.applySecretMarkers(ctx, rt, v, w.SecretSlots, "webhook")
 		if err != nil {
 			return err
 		}
@@ -85,7 +85,7 @@ func (s *Service) enqueueAfterCommitWebhooks(ctx context.Context, tx pgx.Tx, rt 
 		if step.Webhook == nil {
 			continue
 		}
-		target, body, headers, _, err := renderWebhookRequest(step.Webhook, vals)
+		target, body, headers, _, secretSlots, err := renderWebhookRequest(step.Webhook, vals)
 		if err != nil {
 			return err
 		}
@@ -104,6 +104,7 @@ func (s *Service) enqueueAfterCommitWebhooks(ctx context.Context, tx pgx.Tx, rt 
 					Headers:       headers,
 					Body:          body,
 					Sign:          step.Webhook.Sign,
+					SecretSlots:   secretSlots,
 					AppSlug:       rt.Slug,
 					ActionID:      a.ID,
 					CorrelationID: correlationID,
@@ -125,16 +126,19 @@ func webhookVals(rt *appRuntime, actionID string, id *Identity, binds, stepVars 
 	for k, v := range stepVars {
 		vals["args."+k] = v
 	}
-	return sanitizeTemplateMap(vals)
+	return vals
 }
 
-func renderWebhookRequest(req *manifest.WebhookRequest, vals map[string]string) (url string, body []byte, headers map[string]string, sign string, err error) {
+func renderWebhookRequest(req *manifest.WebhookRequest, vals map[string]string) (url string, body []byte, headers map[string]string, sign string, secretSlots map[string]string, err error) {
+	secretSlots = map[string]string{}
 	render := func(s string) (string, error) {
+		s = reserveManifestSecretPlaceholders(s, secretSlots)
 		var rerr error
 		out := tmplRe.ReplaceAllStringFunc(s, func(m string) string {
 			k := tmplRe.FindStringSubmatch(m)[1]
 			if strings.HasPrefix(k, "secret:") {
-				return m // resolved at delivery time
+				rerr = errf(500, "secret placeholder must be declared in manifest")
+				return m
 			}
 			if v, ok := vals[k]; ok {
 				return v
@@ -144,15 +148,16 @@ func renderWebhookRequest(req *manifest.WebhookRequest, vals map[string]string) 
 		})
 		return out, rerr
 	}
-	target, err := renderWebhookURL(req.URL, vals)
+	urlTmpl := reserveManifestSecretPlaceholders(req.URL, secretSlots)
+	target, err := renderWebhookURL(urlTmpl, vals)
 	if err != nil {
-		return "", nil, nil, "", err
+		return "", nil, nil, "", nil, err
 	}
 	if req.Body != nil {
 		b, _ := json.Marshal(req.Body)
 		rendered, err := render(string(b))
 		if err != nil {
-			return "", nil, nil, "", err
+			return "", nil, nil, "", nil, err
 		}
 		body = []byte(rendered)
 	}
@@ -160,9 +165,9 @@ func renderWebhookRequest(req *manifest.WebhookRequest, vals map[string]string) 
 	for k, v := range req.Headers {
 		rv, err := render(v)
 		if err != nil {
-			return "", nil, nil, "", err
+			return "", nil, nil, "", nil, err
 		}
 		headers[k] = rv
 	}
-	return target, body, headers, req.Sign, nil
+	return target, body, headers, req.Sign, secretSlots, nil
 }

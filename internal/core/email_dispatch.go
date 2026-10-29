@@ -33,9 +33,24 @@ func (s *Service) StartEmailDispatcher(ctx context.Context, nodeID string, wake 
 }
 
 func (s *Service) runEmailBatch(ctx context.Context, nodeID string, sender email.Sender) {
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+		ids := s.claimEmailOutbox(ctx, nodeID)
+		if len(ids) == 0 {
+			return
+		}
+		for _, id := range ids {
+			s.deliverEmail(ctx, id, nodeID, sender)
+		}
+	}
+}
+
+func (s *Service) claimEmailOutbox(ctx context.Context, nodeID string) []string {
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
-		return
+		return nil
 	}
 	rows, err := tx.Query(ctx, `update meadow.email_outbox o set status = 'sending', locked_until = now() + interval '5 minutes',
 		locked_by = $1, attempts = attempts + 1, next_attempt_at = now() + interval '5 minutes'
@@ -49,7 +64,7 @@ func (s *Service) runEmailBatch(ctx context.Context, nodeID string, sender email
 		) returning o.id`, nodeID)
 	if err != nil {
 		tx.Rollback(ctx)
-		return
+		return nil
 	}
 	var ids []string
 	for rows.Next() {
@@ -59,11 +74,9 @@ func (s *Service) runEmailBatch(ctx context.Context, nodeID string, sender email
 	}
 	rows.Close()
 	if err := tx.Commit(ctx); err != nil {
-		return
+		return nil
 	}
-	for _, id := range ids {
-		s.deliverEmail(ctx, id, nodeID, sender)
-	}
+	return ids
 }
 
 func (s *Service) deliverEmail(ctx context.Context, outboxID, nodeID string, sender email.Sender) {
@@ -101,7 +114,7 @@ func (s *Service) deliverEmail(ctx context.Context, outboxID, nodeID string, sen
 		s.failEmail(ctx, outboxID, nodeID, wsID, appSlug, err.Error())
 		return
 	}
-	resp, err := sender.Send(ctx, env, raw)
+	resp, err := sender.Send(emailDialContext(ctx, wsID), env, raw)
 	if err != nil {
 		permanent := false
 		switch err.(type) {
@@ -126,9 +139,11 @@ func (s *Service) deliverEmail(ctx context.Context, outboxID, nodeID string, sen
 }
 
 func (s *Service) failEmail(ctx context.Context, id, nodeID, wsID, appSlug, msg string) {
-	_, _ = s.DB.Exec(ctx, `update meadow.email_outbox set status='failed', last_error=$2, locked_until=null
+	tag, _ := s.DB.Exec(ctx, `update meadow.email_outbox set status='failed', last_error=$2, locked_until=null
 		where id=$1 and status='sending' and locked_by=$3`, id, msg, nodeID)
-	s.Audit(ctx, wsID, "", "system", "email.failed", id, map[string]any{"app": appSlug})
+	if tag.RowsAffected() > 0 {
+		s.Audit(ctx, wsID, "", "system", "email.failed", id, map[string]any{"app": appSlug})
+	}
 }
 
 func (s *Service) emailMaxPerMinute(ctx context.Context, wsID string) int {
@@ -197,6 +212,12 @@ func (s *Service) EmailMaintenanceJob(ctx context.Context) error {
 var emailWakeMu sync.Mutex
 var emailWakeCh chan struct{}
 
+type emailDialWorkspaceKey struct{}
+
+func emailDialContext(ctx context.Context, wsID string) context.Context {
+	return context.WithValue(ctx, emailDialWorkspaceKey{}, wsID)
+}
+
 // EmailWake returns a channel notified on new email outbox rows.
 func (s *Service) EmailWake() chan struct{} {
 	emailWakeMu.Lock()
@@ -208,7 +229,8 @@ func (s *Service) EmailWake() chan struct{} {
 }
 
 func (s *Service) emailDialer(ctx context.Context, network, address string) (net.Conn, error) {
-	patterns, err := s.effectiveAllowPatterns(ctx, "", allowEgress)
+	wsID, _ := ctx.Value(emailDialWorkspaceKey{}).(string)
+	patterns, err := s.effectiveSMTPEgressPatterns(ctx, wsID)
 	if err != nil {
 		return nil, err
 	}
