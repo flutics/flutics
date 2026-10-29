@@ -22,39 +22,39 @@ type pendingRow struct {
 // data rows into res until MaxRows/MaxBytes limits truncate. Parses the full
 // top-level object even after truncation so fields after "data" (e.g.
 // statementHandle) are captured.
-func streamStatementResponse(r io.Reader, st Statement, res *Result, curBytes int) (stmtStreamMeta, int, error) {
+func streamStatementResponse(r io.Reader, st Statement, res *Result, curBytes int, budget *phasedLimitReader) (stmtStreamMeta, int, error) {
 	meta := stmtStreamMeta{}
 	var pending []pendingRow
 	dec := json.NewDecoder(r)
 	tok, err := dec.Token()
 	if err != nil {
-		return meta, curBytes, streamReadErr(err)
+		return meta, curBytes, mapStreamReadErr(err, res, budget)
 	}
 	if d, ok := tok.(json.Delim); !ok || d != '{' {
-		return meta, curBytes, io.ErrUnexpectedEOF
+		return meta, curBytes, ErrResponseDecode
 	}
 	for dec.More() {
 		keyTok, err := dec.Token()
 		if err != nil {
-			return meta, curBytes, streamReadErr(err)
+			return meta, curBytes, finishStreamErr(err, res, budget)
 		}
 		key, _ := keyTok.(string)
 		switch key {
 		case "statementHandle":
 			if err := dec.Decode(&meta.Handle); err != nil {
-				return meta, curBytes, err
+				return meta, curBytes, finishStreamErr(err, res, budget)
 			}
 		case "code":
 			if err := dec.Decode(&meta.Code); err != nil {
-				return meta, curBytes, err
+				return meta, curBytes, finishStreamErr(err, res, budget)
 			}
 		case "message":
 			if err := dec.Decode(&meta.Message); err != nil {
-				return meta, curBytes, err
+				return meta, curBytes, finishStreamErr(err, res, budget)
 			}
 		case "resultSetMetaData":
 			if err := decodeStreamMetaData(dec, &meta, res); err != nil {
-				return meta, curBytes, err
+				return meta, curBytes, finishStreamErr(err, res, budget)
 			}
 			if len(pending) > 0 {
 				var err error
@@ -66,19 +66,19 @@ func streamStatementResponse(r io.Reader, st Statement, res *Result, curBytes in
 			}
 		case "data":
 			var err error
-			curBytes, err = readDataArray(dec, st, res, &meta, &pending, curBytes)
+			curBytes, err = readDataArray(dec, st, res, &meta, &pending, curBytes, budget)
 			if err != nil {
-				return meta, curBytes, streamReadErr(err)
+				return meta, curBytes, finishStreamErr(err, res, budget)
 			}
 		default:
 			var skip json.RawMessage
 			if err := dec.Decode(&skip); err != nil {
-				return meta, curBytes, streamReadErr(err)
+				return meta, curBytes, finishStreamErr(err, res, budget)
 			}
 		}
 	}
 	if _, err := dec.Token(); err != nil { // closing }
-		return meta, curBytes, streamReadErr(err)
+		return meta, curBytes, finishStreamErr(err, res, budget)
 	}
 	if len(pending) > 0 {
 		if len(res.Columns) == 0 && len(meta.Columns) > 0 {
@@ -124,27 +124,25 @@ func decodeStreamMetaData(dec *json.Decoder, meta *stmtStreamMeta, res *Result) 
 	return nil
 }
 
-func readDataArray(dec *json.Decoder, st Statement, res *Result, meta *stmtStreamMeta, pending *[]pendingRow, curBytes int) (int, error) {
+func readDataArray(dec *json.Decoder, st Statement, res *Result, meta *stmtStreamMeta, pending *[]pendingRow, curBytes int, budget *phasedLimitReader) (int, error) {
 	arrTok, err := dec.Token()
 	if err != nil {
-		return curBytes, streamReadErr(err)
+		return curBytes, mapStreamReadErr(err, res, budget)
 	}
 	if d, ok := arrTok.(json.Delim); !ok || d != '[' {
-		return curBytes, io.ErrUnexpectedEOF
+		return curBytes, ErrResponseDecode
 	}
 	colsKnown := len(res.Columns) > 0 || len(meta.Columns) > 0
 	for dec.More() {
 		var cells []*string
 		if err := dec.Decode(&cells); err != nil {
-			return curBytes, streamReadErr(err)
+			return curBytes, mapStreamReadErr(err, res, budget)
 		}
 		if !colsKnown {
 			*pending = append(*pending, pendingRow{cells: cells})
 			if st.MaxRows > 0 && len(*pending) > st.MaxRows {
-				res.Truncated = true
-				if err := skipRemainingJSONArray(dec); err != nil {
-					return curBytes, err
-				}
+				enableStreamDiscard(budget)
+				_ = skipRemainingJSONArray(dec)
 				return curBytes, nil
 			}
 			continue
@@ -158,14 +156,13 @@ func readDataArray(dec *json.Decoder, st Statement, res *Result, meta *stmtStrea
 			return curBytes, err
 		}
 		if res.Truncated {
-			if err := skipRemainingJSONArray(dec); err != nil {
-				return curBytes, err
-			}
+			enableStreamDiscard(budget)
+			_ = skipRemainingJSONArray(dec)
 			return curBytes, nil
 		}
 	}
 	if _, err := dec.Token(); err != nil { // closing ]
-		return curBytes, streamReadErr(err)
+		return curBytes, mapStreamReadErr(err, res, budget)
 	}
 	return curBytes, nil
 }
@@ -213,6 +210,42 @@ func skipRemainingJSONArray(dec *json.Decoder) error {
 	return err
 }
 
+func enableStreamDiscard(budget *phasedLimitReader) {
+	if budget != nil {
+		budget.EnableDiscard()
+	}
+}
+
+func finishStreamErr(err error, res *Result, budget *phasedLimitReader) error {
+	if err == nil {
+		return nil
+	}
+	if res.Truncated && len(res.Rows) > 0 {
+		return nil
+	}
+	return mapStreamReadErr(err, res, budget)
+}
+
+func mapStreamReadErr(err error, res *Result, budget *phasedLimitReader) error {
+	if err == nil {
+		return nil
+	}
+	if res.Truncated && len(res.Rows) > 0 {
+		return nil
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		if budget != nil && budget.AtCollectLimit() {
+			return ErrResponseTooLarge
+		}
+		return ErrResponseDecode
+	}
+	var syntax *json.SyntaxError
+	if errors.As(err, &syntax) {
+		return ErrResponseDecode
+	}
+	return err
+}
+
 func decodeRowCells(cols []Column, cells []*string) []any {
 	out := make([]any, 0, len(cells))
 	for i, cell := range cells {
@@ -252,28 +285,12 @@ func (c *Client) shouldStreamStatement(st Statement) bool {
 	return st.MaxBytes > 0 || st.MaxRows > 0
 }
 
-func (c *Client) limitedResponseReader(r io.Reader) io.Reader {
+func (c *Client) streamStatementResponse(body io.Reader, st Statement, res *Result, curBytes int) (stmtStreamMeta, int, error) {
 	max := c.MaxResponseBytes
 	if max <= 0 {
 		max = DefaultMaxResponseBytes
 	}
-	return io.LimitReader(r, int64(max)+ResponseReadSlack)
-}
-
-func (c *Client) streamStatementResponse(body io.Reader, st Statement, res *Result, curBytes int) (stmtStreamMeta, int, error) {
-	return streamStatementResponse(c.limitedResponseReader(body), st, res, curBytes)
-}
-
-func streamReadErr(err error) error {
-	if err == nil {
-		return nil
-	}
-	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-		return ErrResponseTooLarge
-	}
-	var syntax *json.SyntaxError
-	if errors.As(err, &syntax) {
-		return ErrResponseTooLarge
-	}
-	return err
+	collect := int64(max) + ResponseReadSlack
+	budget := newPhasedLimitReader(body, collect, StreamDiscardMaxBytes)
+	return streamStatementResponse(budget, st, res, curBytes, budget)
 }
