@@ -85,6 +85,7 @@ Automated mock tests live in `internal/core/snowflake_e2e_test.go` and `internal
 - `0032_global_connections.sql` — global connections, workspace grants, availability
 - `0033` — (see repo migration file for incremental changes on same branch)
 - `0034_snowflake_oauth_pending.sql` — OAuth PKCE pending state
+- `0035_connection_origin_workspace_set_null.sql` — deleting an origin workspace clears `origin_workspace_id` instead of cascading away global connections
 
 ## Live account check
 

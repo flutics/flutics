@@ -58,6 +58,9 @@ func MapAPIError(httpStatus int, snowflakeCode, message string) *APIError {
 		st = 401
 		meadow = "snowflake_auth_failed"
 	}
+	if st == 429 && meadow == "snowflake_unavailable" {
+		meadow = "snowflake_busy"
+	}
 	return &APIError{HTTPStatus: st, SnowflakeCode: snowflakeCode, MeadowCode: meadow, Message: message}
 }
 

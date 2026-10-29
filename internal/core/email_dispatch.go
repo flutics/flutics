@@ -230,7 +230,7 @@ func (s *Service) EmailWake() chan struct{} {
 
 func (s *Service) emailDialer(ctx context.Context, network, address string) (net.Conn, error) {
 	wsID, _ := ctx.Value(emailDialWorkspaceKey{}).(string)
-	patterns, err := s.effectiveSMTPEgressPatterns(ctx, wsID)
+	patterns, err := s.effectiveOutboundEgressPatterns(ctx, wsID)
 	if err != nil {
 		return nil, err
 	}

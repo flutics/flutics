@@ -121,3 +121,56 @@ func (s *Service) deleteUserRefreshToken(ctx context.Context, userID, connID str
 	}
 	return nil
 }
+
+// purgeConnectionVaultSecrets removes OAuth client secret, keypair private key, and all user refresh tokens for a connection.
+func (s *Service) purgeConnectionVaultSecrets(ctx context.Context, refs connectionVaultRefs) error {
+	scope := vault.Scope{Kind: "instance"}
+	if refs.OAuthSecret != "" {
+		_ = s.Vault.Delete(ctx, scope, refs.OAuthSecret)
+	}
+	if refs.PrivateKey != "" {
+		_ = s.Vault.Delete(ctx, scope, refs.PrivateKey)
+	}
+	for _, ur := range refs.UserRefresh {
+		if ur.Name != "" {
+			_ = s.Vault.Delete(ctx, vault.Scope{Kind: "user", UserID: ur.UserID}, ur.Name)
+		}
+	}
+	return nil
+}
+
+type connectionVaultRefs struct {
+	OAuthSecret string
+	PrivateKey  string
+	UserRefresh []userRefreshVaultRef
+}
+
+type userRefreshVaultRef struct {
+	UserID string
+	Name   string
+}
+
+func (s *Service) loadConnectionVaultRefs(ctx context.Context, connID string) (connectionVaultRefs, error) {
+	var refs connectionVaultRefs
+	err := s.DB.QueryRow(ctx, `select oauth_client_secret_secret, private_key_secret from meadow.connections where id = $1`, connID).
+		Scan(&refs.OAuthSecret, &refs.PrivateKey)
+	if noRows(err) {
+		return refs, ErrNotFound
+	}
+	if err != nil {
+		return refs, err
+	}
+	rows, err := s.DB.Query(ctx, `select user_id, refresh_secret from meadow.snowflake_user_oauth where connection_id = $1`, connID)
+	if err != nil {
+		return refs, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var ur userRefreshVaultRef
+		if err := rows.Scan(&ur.UserID, &ur.Name); err != nil {
+			return refs, err
+		}
+		refs.UserRefresh = append(refs.UserRefresh, ur)
+	}
+	return refs, rows.Err()
+}

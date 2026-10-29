@@ -49,6 +49,19 @@ func TestClientPartitionTruncatedMidPartition(t *testing.T) {
 	}
 }
 
+func TestClientPartitionByteCapTruncates(t *testing.T) {
+	mock := sftest.New()
+	t.Cleanup(mock.Close)
+	c := &snowflake.Client{HTTP: mock.HTTP.Client(), BaseURL: func(string) string { return mock.HTTP.URL }}
+	out, err := c.Execute(context.Background(), "acct", snowflake.StaticTokenAuth{Token: "t", Type: "OAUTH"}, snowflake.Statement{SQL: "SF_SYNC_PART", MaxRows: 0, MaxBytes: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !out.Truncated || len(out.Rows) < 1 {
+		t.Fatalf("trunc=%v rows=%d", out.Truncated, len(out.Rows))
+	}
+}
+
 func TestReadResponseBodyLimit(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v2/statements" {

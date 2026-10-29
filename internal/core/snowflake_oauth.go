@@ -348,8 +348,16 @@ func (s *Service) getAdminConnection(ctx context.Context, id string) (*AdminConn
 
 // EnableWorkspaceConnection opts a workspace into a global connection under alias.
 func (s *Service) EnableWorkspaceConnection(ctx context.Context, wsID, userID, connID, alias, requireGroup string, allowedRoles []string) error {
+	alias = strings.TrimSpace(alias)
 	if alias == "" {
 		return errf(400, "alias is required")
+	}
+	if !connNameRe.MatchString(alias) {
+		return errf(400, "alias must be a lowercase identifier (letters, digits, underscores)")
+	}
+	requireGroup = strings.TrimSpace(requireGroup)
+	if requireGroup != "" && !wsSlugRe.MatchString(requireGroup) {
+		return errf(400, "require_group must be a workspace group slug")
 	}
 	var avail string
 	if err := s.DB.QueryRow(ctx, `select availability from meadow.connections where id = $1`, connID).Scan(&avail); noRows(err) {

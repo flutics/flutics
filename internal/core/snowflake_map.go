@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/url"
@@ -13,6 +14,12 @@ import (
 func mapSnowflakeExecErr(err error) error {
 	if err == nil {
 		return nil
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return codedErr(408, "query_timeout", "query timed out")
+	}
+	if errors.Is(err, context.Canceled) {
+		return codedErr(408, "query_timeout", "query canceled")
 	}
 	if errors.Is(err, snowflake.ErrResponseTooLarge) {
 		return codedErr(413, "result_too_large", "Snowflake response exceeds size limit")
@@ -42,7 +49,7 @@ func mapSnowflakeExecErr(err error) error {
 	if strings.Contains(err.Error(), "no refresh token") {
 		return codedErr(401, "snowflake_auth_required", "connect Snowflake OAuth first")
 	}
-	return codedErr(502, "snowflake_unavailable", "%v", err)
+	return codedErr(502, "snowflake_unavailable", "%s", err.Error())
 }
 
 func snowflakeAuthRequiredDetail(connID, returnPath string) map[string]any {
@@ -54,7 +61,10 @@ func snowflakeAuthRequiredDetail(connID, returnPath string) map[string]any {
 	if enc := q.Encode(); enc != "" {
 		connect += "?" + enc
 	}
-	return map[string]any{"connect_url": connect}
+	return map[string]any{
+		"connection_id": connID,
+		"connect_url":   connect,
+	}
 }
 
 func snowflakeBindArg(arg *manifest.Arg, v any) (snowflake.Bind, error) {
