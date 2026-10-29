@@ -271,7 +271,7 @@ func (s *Service) RunQuery(ctx context.Context, appID, queryID string, args map[
 		}
 	}
 	if cq.Query.Connection != "" {
-		return nil, errf(501, "Snowflake execution not available yet")
+		return s.runSnowflakeQuery(ctx, rt, cq, params, id, start)
 	}
 	maxRows, maxBytes, timeoutDur := s.effectiveQueryLimits(ctx, rt.WorkspaceID, cq.Query.Limits)
 	timeout := timeoutDur.String()
