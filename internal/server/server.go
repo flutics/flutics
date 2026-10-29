@@ -21,7 +21,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/auth"
 	"github.com/meadow-platform/meadow/internal/core"
 	"github.com/meadow-platform/meadow/internal/db"
 	"github.com/meadow-platform/meadow/internal/events"
@@ -451,7 +450,7 @@ func (s *Server) authenticate(r *http.Request, mode AuthMode) (*Principal, error
 		if mode != AppRT {
 			return nil, &core.Error{Status: 401, Msg: "invalid token"}
 		}
-		c, err := auth.ParseAppToken(s.Svc.Cfg.Secret, tok)
+		c, err := s.Svc.Ring().ParseAppToken(tok)
 		if err != nil {
 			return nil, &core.Error{Status: 401, Msg: "invalid or expired app token"}
 		}

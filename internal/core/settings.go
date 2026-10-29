@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/auth"
 	"github.com/meadow-platform/meadow/internal/cluster"
 	"github.com/meadow-platform/meadow/internal/storage"
 )
@@ -117,7 +116,7 @@ func (s *Service) loadSetting(ctx context.Context, key string) (map[string]any, 
 		return nil, "", nil, "", err
 	}
 	if len(enc) > 0 {
-		plain, err := auth.Decrypt(s.Cfg.Secret, enc)
+		plain, err := s.Ring().Open(enc)
 		if err != nil {
 			return nil, "", nil, "", errf(500, "stored %s secrets cannot be decrypted (MEADOW_SECRET changed?)", key)
 		}
@@ -142,6 +141,9 @@ func (s *Service) StorageConfig(ctx context.Context) (storage.Config, string, er
 }
 
 func validKey(key string) error {
+	if key == SettingRetention {
+		return nil
+	}
 	if _, ok := secretPaths[key]; !ok {
 		return ErrNotFound
 	}
@@ -150,6 +152,9 @@ func validKey(key string) error {
 
 // GetSetting returns a setting with secrets redacted.
 func (s *Service) GetSetting(ctx context.Context, key string) (*SettingView, error) {
+	if key == SettingRetention {
+		return s.GetRetentionSetting(ctx)
+	}
 	if err := validKey(key); err != nil {
 		return nil, err
 	}
@@ -221,6 +226,9 @@ func (s *Service) openStorage(m map[string]any) (storage.Storage, error) {
 
 // TestSetting opens the configured backend and checks connectivity without saving.
 func (s *Service) TestSetting(ctx context.Context, key string, in SettingInput) (*TestResult, error) {
+	if key == SettingRetention {
+		return nil, ErrNotFound
+	}
 	m, err := s.merge(ctx, key, in)
 	if err != nil {
 		return nil, err
@@ -242,6 +250,9 @@ func (s *Service) TestSetting(ctx context.Context, key string, in SettingInput) 
 
 // SaveSetting validates, checks connectivity, stores (secrets sealed) and applies a setting.
 func (s *Service) SaveSetting(ctx context.Context, key string, in SettingInput, userID string) (*SettingView, error) {
+	if key == SettingRetention {
+		return s.SaveRetentionSetting(ctx, in, userID)
+	}
 	m, err := s.merge(ctx, key, in)
 	if err != nil {
 		return nil, err
@@ -266,7 +277,7 @@ func (s *Service) SaveSetting(ctx context.Context, key string, in SettingInput, 
 	var enc []byte
 	if len(sec) > 0 {
 		b, _ := json.Marshal(sec)
-		if enc, err = auth.Encrypt(s.Cfg.Secret, b); err != nil {
+		if enc, err = s.Ring().Seal(b); err != nil {
 			return nil, err
 		}
 	}
@@ -285,6 +296,9 @@ func (s *Service) SaveSetting(ctx context.Context, key string, in SettingInput, 
 
 // ResetSetting removes the stored setting so the environment applies again.
 func (s *Service) ResetSetting(ctx context.Context, key string, userID string) (*SettingView, error) {
+	if key == SettingRetention {
+		return s.ResetRetentionSetting(ctx, userID)
+	}
 	if err := validKey(key); err != nil {
 		return nil, err
 	}

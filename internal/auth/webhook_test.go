@@ -26,3 +26,15 @@ func TestWebhookSignature(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestWebhookOverlap(t *testing.T) {
+	body := []byte(`{"ok":true}`)
+	now := time.Now().Unix()
+	h := SignWebhookOverlap([]string{"new", "old"}, now, body)
+	if err := VerifyWebhook("new", h, body, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyWebhook("old", h, body, 0); err != nil {
+		t.Fatal(err)
+	}
+}

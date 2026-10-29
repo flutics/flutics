@@ -41,6 +41,22 @@ func TestAdminSettingsAndEventsOverHTTP(t *testing.T) {
 	if st := owner.do("PUT", path, body, nil); st != 422 {
 		t.Fatalf("saving an unreachable backend: %d", st)
 	}
+	if st := member.do("PUT", "/api/v1/admin/settings/retention", map[string]any{"config": map[string]any{"events_days": 90}}, nil); st != 403 {
+		t.Fatalf("member writing retention: %d", st)
+	}
+	if st := owner.do("PUT", "/api/v1/admin/settings/retention", map[string]any{"config": map[string]any{
+		"events_days": 100, "webhook_deliveries_days": 40, "audit_days": 200,
+	}}, nil); st != 200 {
+		t.Fatalf("owner save retention: %d", st)
+	}
+	var ret struct {
+		Source string         `json:"source"`
+		Config map[string]any `json:"config"`
+	}
+	if st := owner.do("GET", "/api/v1/admin/settings/retention", nil, &ret); st != 200 || ret.Source != "settings" {
+		t.Fatalf("get retention: %d %+v", st, ret)
+	}
+
 	if st := owner.do("GET", "/api/v1/admin/settings/nope", nil, nil); st != 404 {
 		t.Fatalf("unknown key: %d", st)
 	}

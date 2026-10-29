@@ -3,8 +3,6 @@
 package auth
 
 import (
-	"crypto/aes"
-	"crypto/cipher"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -99,6 +97,11 @@ func SignAppToken(secret, userID, appID, wsID string) (string, time.Time, error)
 
 // SignAppTokenWithLink optionally embeds a capability link token for anonymous public apps.
 func SignAppTokenWithLink(secret, userID, appID, wsID, linkToken string) (string, time.Time, error) {
+	return NewKeyRing(secret, "").SignAppTokenWithLink(userID, appID, wsID, linkToken)
+}
+
+// SignAppTokenRing signs with the current key and a kid header.
+func (k KeyRing) SignAppTokenWithLink(userID, appID, wsID, linkToken string) (string, time.Time, error) {
 	exp := time.Now().Add(AppTokenTTL)
 	c := AppClaims{
 		Workspace: wsID,
@@ -108,17 +111,38 @@ func SignAppTokenWithLink(secret, userID, appID, wsID, linkToken string) (string
 			IssuedAt: jwt.NewNumericDate(time.Now()), Issuer: "meadow", ID: NewToken(""),
 		},
 	}
-	s, err := jwt.NewWithClaims(jwt.SigningMethodHS256, c).SignedString([]byte(secret))
+	t := jwt.NewWithClaims(jwt.SigningMethodHS256, c)
+	t.Header["kid"] = fmt.Sprintf("%08x", KeyID(k.Current))
+	s, err := t.SignedString([]byte(k.Current))
 	return s, exp, err
 }
 
 // ParseAppToken validates an app token and returns its claims.
 func ParseAppToken(secret, tok string) (*AppClaims, error) {
+	return NewKeyRing(secret, "").ParseAppToken(tok)
+}
+
+// ParseAppToken validates a token signed with the current or previous key.
+func (k KeyRing) ParseAppToken(tok string) (*AppClaims, error) {
 	c := &AppClaims{}
-	_, err := jwt.ParseWithClaims(tok, c, func(t *jwt.Token) (any, error) { return []byte(secret), nil },
-		jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer("meadow"), jwt.WithExpirationRequired())
+	parser := jwt.NewParser(jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer("meadow"), jwt.WithExpirationRequired())
+	t, err := parser.ParseWithClaims(tok, c, func(t *jwt.Token) (any, error) {
+		kid, _ := t.Header["kid"].(string)
+		for _, sec := range k.JWTSecrets() {
+			if sec == "" {
+				continue
+			}
+			if kid == "" || kid == fmt.Sprintf("%08x", KeyID(sec)) {
+				return []byte(sec), nil
+			}
+		}
+		return nil, errors.New("unknown signing key")
+	})
 	if err != nil {
 		return nil, err
+	}
+	if !t.Valid {
+		return nil, errors.New("invalid token")
 	}
 	if len(c.Audience) != 1 || !strings.HasPrefix(c.Audience[0], "app:") {
 		return nil, errors.New("invalid audience")
@@ -126,38 +150,26 @@ func ParseAppToken(secret, tok string) (*AppClaims, error) {
 	return c, nil
 }
 
-func key(secret string) []byte {
-	h := sha256.Sum256([]byte("meadow-enc:" + secret))
-	return h[:]
-}
-
-// Encrypt seals plaintext with AES-256-GCM.
+// Encrypt seals plaintext with AES-256-GCM under secret (legacy layout, no key id).
 func Encrypt(secret string, plain []byte) ([]byte, error) {
-	block, err := aes.NewCipher(key(secret))
-	if err != nil {
-		return nil, err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, err
-	}
-	nonce := make([]byte, gcm.NonceSize())
-	rand.Read(nonce)
-	return gcm.Seal(nonce, nonce, plain, nil), nil
+	return NewKeyRing(secret, "").Seal(plain)
 }
 
-// Decrypt opens a value sealed by Encrypt.
+// Decrypt opens a value sealed by Encrypt or KeyRing.Seal.
 func Decrypt(secret string, sealed []byte) ([]byte, error) {
-	block, err := aes.NewCipher(key(secret))
-	if err != nil {
-		return nil, err
-	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, err
-	}
-	if len(sealed) < gcm.NonceSize() {
-		return nil, errors.New("ciphertext too short")
-	}
-	return gcm.Open(nil, sealed[:gcm.NonceSize()], sealed[gcm.NonceSize():], nil)
+	return NewKeyRing(secret, "").Open(sealed)
 }
+
+// ParseJWTKeyID reads the kid header without validating the token.
+func ParseJWTKeyID(tok string) string {
+	p := jwt.NewParser()
+	t, _, err := p.ParseUnverified(tok, jwt.MapClaims{})
+	if err != nil {
+		return ""
+	}
+	kid, _ := t.Header["kid"].(string)
+	return kid
+}
+
+// FormatKeyID returns the kid string for a secret.
+func FormatKeyID(secret string) string { return fmt.Sprintf("%08x", KeyID(secret)) }
