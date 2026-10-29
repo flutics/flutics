@@ -62,12 +62,19 @@ func (s *Service) UpdateAdminConnection(ctx context.Context, id, userID string, 
 			return nil, err
 		}
 	}
+	invalidateTokens := auth != cur.AuthMethod ||
+		(in.Account != "" && !strings.EqualFold(in.Account, cur.Account)) ||
+		(in.OAuthClientID != "" && in.OAuthClientID != cur.OAuthClientID) ||
+		in.OAuthClientSecret != ""
 	_, err = s.DB.Exec(ctx, `update meadow.connections set account=$2, oauth_client_id=$3, default_role=$4, default_warehouse=$5, warehouses=$6,
 		auth_method=$7, service_user=$8, private_key_secret=$9, allowed_roles=$10, updated_by=$11, updated_at=now() where id=$1`,
 		id, in.Account, in.OAuthClientID, in.DefaultRole, in.DefaultWarehouse, in.Warehouses,
 		auth, svcUser, pkSecret, roles, nullable(userID))
 	if err != nil {
 		return nil, err
+	}
+	if invalidateTokens {
+		s.sfOAuthTokens.InvalidateConnection(id)
 	}
 	s.Audit(ctx, "", userID, "", "connection.admin.update", cur.Name, nil)
 	return s.getAdminConnection(ctx, id)
@@ -105,7 +112,7 @@ func (s *Service) DeleteAdminConnection(ctx context.Context, id, userID string) 
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
-	if err := s.purgeConnectionVaultSecrets(ctx, vaultRefs); err != nil {
+	if err := s.purgeConnectionVaultSecrets(ctx, id, vaultRefs); err != nil {
 		return err
 	}
 	s.sfOAuthTokens.InvalidateConnection(id)

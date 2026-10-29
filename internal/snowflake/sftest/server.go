@@ -1,6 +1,8 @@
 package sftest
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -26,11 +28,13 @@ type Server struct {
 		Role, Warehouse, SQL, QueryTag string
 		Binds                          map[string]any
 	}
-	CancelCount      atomic.Int32
-	asyncFirst       atomic.Bool
-	TokenRefreshHits atomic.Int32
-	LastTokenForm    url.Values
-	LastPostBody     []byte
+	CancelCount       atomic.Int32
+	asyncFirst        atomic.Bool
+	TokenRefreshHits  atomic.Int32
+	LastTokenForm     url.Values
+	LastPostBody      []byte
+	lastCodeChallenge string
+	hugePartition0    string
 }
 
 func New() *Server {
@@ -43,12 +47,27 @@ func (s *Server) Close() { s.HTTP.Close() }
 
 func (s *Server) ResetAsync() { s.asyncFirst.Store(false) }
 
+func (s *Server) SetHugePartition0(cell string) {
+	s.mu.Lock()
+	s.hugePartition0 = cell
+	s.mu.Unlock()
+}
+
+func (s *Server) ClearHugePartition0() {
+	s.mu.Lock()
+	s.hugePartition0 = ""
+	s.mu.Unlock()
+}
+
 func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.URL.Path == "/oauth/token-request":
 		s.token(w, r)
 		return
 	case r.URL.Path == "/oauth/authorize":
+		s.mu.Lock()
+		s.lastCodeChallenge = r.URL.Query().Get("code_challenge")
+		s.mu.Unlock()
 		w.WriteHeader(http.StatusOK)
 		return
 	}
@@ -87,6 +106,33 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]string{"code": "100001", "message": "compile error"})
 		return
 	}
+	if sql == "SF_HUGE_PART0" {
+		s.mu.Lock()
+		cell := s.hugePartition0
+		s.mu.Unlock()
+		resp := map[string]any{
+			"statementHandle": handlePart,
+			"resultSetMetaData": map[string]any{
+				"rowType":       []map[string]any{{"name": "N", "type": "TEXT", "scale": 0, "nullable": false}},
+				"partitionInfo": []map[string]any{{"rowCount": 1}},
+			},
+			"data": [][]*string{{strPtr(cell)}},
+		}
+		json.NewEncoder(w).Encode(resp)
+		return
+	}
+	if sql == "SF_HUGE_PART" {
+		resp := map[string]any{
+			"statementHandle": handlePart,
+			"resultSetMetaData": map[string]any{
+				"rowType":       []map[string]any{{"name": "N", "type": "TEXT", "scale": 0, "nullable": false}},
+				"partitionInfo": []map[string]any{{"rowCount": 1}, {"rowCount": 1}},
+			},
+			"data": [][]*string{{strPtr("small")}},
+		}
+		json.NewEncoder(w).Encode(resp)
+		return
+	}
 	if sql == "SF_SYNC_PART" {
 		resp := map[string]any{
 			"statementHandle": handlePart,
@@ -122,7 +168,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 func (s *Server) partition(w http.ResponseWriter, r *http.Request) {
 	part := r.URL.Query().Get("partition")
 	sql := s.Last.SQL
-	if sql == "SF_SYNC_PART" || sql == "SF_ASYNC_PART" {
+	if sql == "SF_SYNC_PART" || sql == "SF_ASYNC_PART" || sql == "SF_HUGE_PART" {
 		if part == "0" && sql == "SF_ASYNC_PART" {
 			resp := map[string]any{
 				"statementHandle": handlePart,
@@ -140,10 +186,18 @@ func (s *Server) partition(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		n, _ := strconv.Atoi(part)
-		if n >= 1 && n <= 2 {
+		if n >= 1 && n <= 2 && (sql == "SF_SYNC_PART" || sql == "SF_ASYNC_PART") {
 			val := strconv.Itoa(n + 1)
 			resp := map[string]any{
 				"data": [][]*string{{strPtr(val)}},
+			}
+			json.NewEncoder(w).Encode(resp)
+			return
+		}
+		if n == 1 && sql == "SF_HUGE_PART" {
+			big := strings.Repeat("x", 2<<20)
+			resp := map[string]any{
+				"data": [][]*string{{strPtr(big)}},
 			}
 			json.NewEncoder(w).Encode(resp)
 			return
@@ -179,7 +233,21 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Form.Get("grant_type") == "authorization_code" {
 		ver := strings.TrimSpace(r.Form.Get("code_verifier"))
-		if ver == "" || ver == "wrong" {
+		if ver == "" {
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(map[string]string{"error": "invalid_grant", "message": "PKCE verification failed"})
+			return
+		}
+		s.mu.Lock()
+		want := s.lastCodeChallenge
+		s.mu.Unlock()
+		if want != "" {
+			if pkceChallenge(ver) != want {
+				w.WriteHeader(http.StatusBadRequest)
+				json.NewEncoder(w).Encode(map[string]string{"error": "invalid_grant", "message": "PKCE verification failed"})
+				return
+			}
+		} else if ver == "wrong" {
 			w.WriteHeader(http.StatusBadRequest)
 			json.NewEncoder(w).Encode(map[string]string{"error": "invalid_grant", "message": "PKCE verification failed"})
 			return
@@ -204,3 +272,8 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 }
 
 func strPtr(s string) *string { return &s }
+
+func pkceChallenge(verifier string) string {
+	sum := sha256.Sum256([]byte(verifier))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
