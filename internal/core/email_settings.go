@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"net/mail"
 	"strings"
 	"time"
 
@@ -99,6 +100,16 @@ func (s *Service) SaveInstanceEmailSetting(ctx context.Context, cfg map[string]a
 	if cfg == nil {
 		cfg = map[string]any{}
 	}
+	if v, ok := cfg["from_address"].(string); ok && strings.TrimSpace(v) != "" {
+		if _, err := mail.ParseAddress(v); err != nil {
+			return nil, errf(400, "invalid from_address")
+		}
+	}
+	if smtp, ok := cfg["smtp"].(map[string]any); ok {
+		if m, ok := smtp["max_per_minute"].(float64); ok && (m <= 0 || m > 500) {
+			return nil, errf(400, "invalid smtp max_per_minute")
+		}
+	}
 	cur, _, _, _ := s.loadInstanceEmailConfig(ctx)
 	if smtp, ok := cfg["smtp"].(map[string]any); ok {
 		if curSMTP, _ := cur["smtp"].(map[string]any); curSMTP != nil {
@@ -150,7 +161,64 @@ func (s *Service) TestInstanceEmail(ctx context.Context, cfg map[string]any, to,
 		res.Error = err.Error()
 	}
 	if res.OK {
-		s.Audit(ctx, "", userID, "", "email.test", to, nil)
+		s.Audit(ctx, "", userID, "", "email.test", SettingEmail, map[string]any{"scope": "instance"})
+	}
+	return res, nil
+}
+
+// TestWorkspaceEmail sends a test using stored workspace SMTP (workspace-scoped secrets only).
+func (s *Service) TestWorkspaceEmail(ctx context.Context, wsID, to, userID string) (*TestResult, error) {
+	to = strings.TrimSpace(to)
+	if to == "" {
+		return nil, errf(400, "to is required")
+	}
+	ws, err := s.GetWorkspaceEmailSettings(ctx, wsID)
+	if err != nil {
+		return nil, err
+	}
+	if !ws.Enabled {
+		return &TestResult{OK: false, Error: "workspace email is disabled"}, nil
+	}
+	cfg := map[string]any{"from_address": ws.FromAddress}
+	if ws.UseInstanceSMTP {
+		inst, _, _, err := s.loadInstanceEmailConfig(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if sm, ok := inst["smtp"].(map[string]any); ok {
+			cfg["smtp"] = sm
+		}
+		if ws.FromAddress == "" {
+			if v, _ := inst["from_address"].(string); v != "" {
+				cfg["from_address"] = v
+			}
+		}
+	} else {
+		cfg["smtp"] = ws.SMTP
+	}
+	env, err := s.resolveSMTPEnvelope(ctx, wsID)
+	if err != nil {
+		return &TestResult{OK: false, Error: err.Error()}, nil
+	}
+	if env.From == "" {
+		if v, _ := cfg["from_address"].(string); v != "" {
+			env.From = v
+		}
+	}
+	msg := email.Message{From: env.From, To: []string{to}, Subject: "Meadow email test", Text: "This is a test message from Meadow.", MessageID: "<meadow-test@meadow>"}
+	raw, err := email.Build(msg)
+	if err != nil {
+		return &TestResult{OK: false, Error: err.Error()}, nil
+	}
+	sender := &email.SMTP{Dial: s.emailDialer}
+	t0 := time.Now()
+	_, err = sender.Send(ctx, env, raw)
+	res := &TestResult{OK: err == nil, Ms: float64(time.Since(t0).Microseconds()) / 1000, Backend: env.Host}
+	if err != nil {
+		res.Error = err.Error()
+	}
+	if res.OK {
+		s.Audit(ctx, wsID, userID, "", "email.test", wsID, map[string]any{"scope": "workspace"})
 	}
 	return res, nil
 }
@@ -179,6 +247,17 @@ func (s *Service) GetWorkspaceEmailSettings(ctx context.Context, wsID string) (*
 }
 
 func (s *Service) SaveWorkspaceEmailSettings(ctx context.Context, wsID string, in WorkspaceEmailView, userID string) (*WorkspaceEmailView, error) {
+	if in.MaxPerMinute <= 0 || in.MaxPerMinute > 500 {
+		return nil, errf(400, "max_per_minute must be between 1 and 500")
+	}
+	if in.MaxPerDay <= 0 || in.MaxPerDay > 50000 {
+		return nil, errf(400, "max_per_day must be between 1 and 50000")
+	}
+	if in.FromAddress != "" {
+		if _, err := mail.ParseAddress(in.FromAddress); err != nil {
+			return nil, errf(400, "invalid from_address")
+		}
+	}
 	cur, _ := s.GetWorkspaceEmailSettings(ctx, wsID)
 	smtp := in.SMTP
 	if smtp == nil {

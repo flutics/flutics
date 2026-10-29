@@ -125,7 +125,7 @@ func webhookVals(rt *appRuntime, actionID string, id *Identity, binds, stepVars 
 	for k, v := range stepVars {
 		vals["args."+k] = v
 	}
-	return vals
+	return sanitizeTemplateMap(vals)
 }
 
 func renderWebhookRequest(req *manifest.WebhookRequest, vals map[string]string) (url string, body []byte, headers map[string]string, sign string, err error) {

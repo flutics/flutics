@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -852,18 +851,23 @@ func (s *Service) callWebhook(ctx context.Context, rt *appRuntime, a *manifest.A
 			vals["args."+ar.Name] = *v
 		}
 	}
-	render := func(s string) (string, error) {
+	render := func(tpl string) (string, error) {
 		var rerr error
-		out := tmplRe.ReplaceAllStringFunc(s, func(m string) string {
+		out := tmplRe.ReplaceAllStringFunc(tpl, func(m string) string {
 			k := tmplRe.FindStringSubmatch(m)[1]
 			if name, ok := strings.CutPrefix(k, "secret:"); ok {
-				v := os.Getenv("MEADOW_SECRET_" + strings.ToUpper(name))
-				if v == "" {
-					rerr = errf(500, "webhook secret %q is not configured", name)
+				v, err := s.resolveAppSecret(ctx, rt, name, "webhook")
+				if err != nil {
+					rerr = err
+					return ""
 				}
 				return v
 			}
-			return vals[k]
+			if v, ok := vals[k]; ok {
+				return v
+			}
+			rerr = errf(500, "unknown template key %q", k)
+			return m
 		})
 		return out, rerr
 	}

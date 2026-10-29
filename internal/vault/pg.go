@@ -143,11 +143,13 @@ func (p *PG) Put(ctx context.Context, s Scope, name string, in PutInput) (Meta, 
 			values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10)
 			on conflict (scope, (coalesce(workspace_id,'00000000-0000-0000-0000-000000000000'::uuid)),
 				(coalesce(user_id,'00000000-0000-0000-0000-000000000000'::uuid)), name)
-			do update set kind = excluded.kind, description = excluded.description,
+			do update set kind = case when excluded.kind != '' then excluded.kind else meadow.secrets.kind end,
+				description = case when excluded.description != '' then excluded.description else meadow.secrets.description end,
 				value_enc = excluded.value_enc, byte_len = excluded.byte_len, version = meadow.secrets.version + 1,
-				apps_may_use = excluded.apps_may_use, updated_by = excluded.updated_by, updated_at = now()
+				apps_may_use = case when $11 then excluded.apps_may_use else meadow.secrets.apps_may_use end,
+				updated_by = excluded.updated_by, updated_at = now()
 			returning %s`, strings.TrimPrefix(metaSelect, "select "))
-		row := p.DB.QueryRow(ctx, q, scope, ws, uid, name, kind, in.Description, enc, byteLen, apps, nullActor(in.ActorID))
+		row := p.DB.QueryRow(ctx, q, scope, ws, uid, name, kind, in.Description, enc, byteLen, apps, nullActor(in.ActorID), in.AppsMayUse != nil)
 		return scanMeta(row)
 	}
 
@@ -272,37 +274,48 @@ func (p *PG) Reseal(ctx context.Context, tx pgx.Tx, ring auth.KeyRing) (int, err
 	if err != nil {
 		return 0, err
 	}
-	defer rows.Close()
-	n := 0
+	type row struct {
+		id, scope, name string
+		ws, uid         *string
+		enc             []byte
+	}
+	var pending []row
 	for rows.Next() {
-		var id, scope, name string
-		var ws, uid *string
-		var enc []byte
-		if err := rows.Scan(&id, &scope, &ws, &uid, &name, &enc); err != nil {
-			return n, err
+		var r row
+		if err := rows.Scan(&r.id, &r.scope, &r.ws, &r.uid, &r.name, &r.enc); err != nil {
+			rows.Close()
+			return 0, err
 		}
-		if !ring.NeedsReseal(enc) {
+		pending = append(pending, r)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, r := range pending {
+		if !ring.NeedsReseal(r.enc) {
 			continue
 		}
-		sc := Scope{Kind: scope}
-		if ws != nil {
-			sc.WorkspaceID = *ws
+		sc := Scope{Kind: r.scope}
+		if r.ws != nil {
+			sc.WorkspaceID = *r.ws
 		}
-		if uid != nil {
-			sc.UserID = *uid
+		if r.uid != nil {
+			sc.UserID = *r.uid
 		}
-		plain, err := p.openValue(ring, sc, name, enc)
+		plain, err := p.openValue(ring, sc, r.name, r.enc)
 		if err != nil {
 			return n, err
 		}
-		next, _, err := p.sealValue(ring.WithSealPrefixed(true), sc, name, plain)
+		next, _, err := p.sealValue(ring.WithSealPrefixed(true), sc, r.name, plain)
 		if err != nil {
 			return n, err
 		}
-		if _, err := tx.Exec(ctx, `update meadow.secrets set value_enc = $2 where id = $1`, id, next); err != nil {
+		if _, err := tx.Exec(ctx, `update meadow.secrets set value_enc = $2 where id = $1`, r.id, next); err != nil {
 			return n, err
 		}
 		n++
 	}
-	return n, rows.Err()
+	return n, nil
 }
