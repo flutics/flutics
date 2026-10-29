@@ -150,7 +150,10 @@ func (s *Service) execTransaction(ctx context.Context, rt *appRuntime, a *manife
 	}
 	if len(a.AfterCommit) > 0 {
 		if err := s.withServerRole(ctx, tx, rt, func() error {
-			return s.enqueueAfterCommitWebhooks(ctx, tx, rt, a, binds, stepVars, id, correlationID)
+			if err := s.enqueueAfterCommitWebhooks(ctx, tx, rt, a, binds, stepVars, id, correlationID); err != nil {
+				return err
+			}
+			return s.enqueueAfterCommitEmails(ctx, tx, rt, a, argMap, args, binds, stepVars, id, correlationID)
 		}); err != nil {
 			return nil, err
 		}

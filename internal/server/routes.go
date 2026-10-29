@@ -135,6 +135,10 @@ func (s *Server) buildRoutes() []Route {
 		{"PUT", ws + "/connections/{id}", Session, rbac.WorkspacesUpdate, s.updateConnection},
 		{"DELETE", ws + "/connections/{id}", Session, rbac.WorkspacesUpdate, s.deleteConnection},
 
+		{"GET", ws + "/secrets", Session, rbac.WorkspacesUpdate + "|" + rbac.AppsCreate, s.listWorkspaceSecrets},
+		{"PUT", ws + "/secrets/{name}", Session, rbac.WorkspacesUpdate, s.putWorkspaceSecret},
+		{"DELETE", ws + "/secrets/{name}", Session, rbac.WorkspacesUpdate, s.deleteWorkspaceSecret},
+
 		// event log
 		{"GET", ws + "/events", User, rbac.WorkspacesUpdate, s.listEvents},
 		{"GET", ws + "/events/meta", User, rbac.WorkspacesUpdate, s.eventMeta},
@@ -164,6 +168,9 @@ func (s *Server) buildRoutes() []Route {
 		{"DELETE", "/api/v1/admin/oauth/clients/{id}", Session, InstanceAdmin, s.deleteAdminOAuthClient},
 		{"PUT", "/api/v1/admin/oauth/settings", Session, InstanceAdmin, s.putAdminOAuthSettings},
 		{"PUT", "/api/v1/admin/allowlists/{kind}", Session, InstanceAdmin, s.putAdminAllowlist},
+		{"GET", "/api/v1/admin/secrets", Session, InstanceAdmin, s.listInstanceSecrets},
+		{"PUT", "/api/v1/admin/secrets/{name}", Session, InstanceAdmin, s.putInstanceSecret},
+		{"DELETE", "/api/v1/admin/secrets/{name}", Session, InstanceAdmin, s.deleteInstanceSecret},
 	}
 }
 

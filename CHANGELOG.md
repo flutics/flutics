@@ -2,7 +2,18 @@
 
 ## Unreleased
 
-## 1.6.0 — 2026-10-29
+### Added
+- **Secrets vault (MDW-98):** Workspace and instance secrets (`0030_vault.sql`); admin API; manifest `secrets:`; webhook `{{secret:}}` resolved at delivery time (not stored in the event outbox).
+- **Transactional email (MDW-70):** `after_commit` email steps, `email_outbox`, SMTP dispatcher (`0031_email.sql`).
+
+### Security
+- Webhook signing secrets and URL `{{secret:}}` values are no longer persisted in plaintext in `meadow.event_outbox`.
+
+### Deprecated
+- Undeclared `MEADOW_SECRET_<NAME>` env fallback for webhooks (still works with a publish warning).
+
+Screenshots under `docs/screenshots/` were not updated in this PR (agent constraint).
+
 
 - **Data retention (MDW-26):** Instance setting `retention` (Settings → Data retention) for platform events, webhook delivery log, and audit history. Defaults: events 90 days, webhook deliveries 30 days, audit from `MEADOW_AUDIT_RETENTION_DAYS` (365). Daily batch purge under the cluster retention job; migration `0028` adds prune indexes and optional SCIM token expiry.
 - **Secret rotation (MDW-5):** `MEADOW_PREVIOUS_SECRET` (not `MEADOW_SECRET_PREVIOUS`, which collides with per-action webhook env names) keeps sealed blobs decryptable until `-reseal`; JWT/SSO/signed file URLs accept the previous key only for `MEADOW_PREVIOUS_SECRET_TTL` (default 15m) after each process start (`0` disables previous-key verify). Versioned sealed blobs are written only during overlap or `-reseal` (legacy format otherwise). `meadow-server -reseal` re-encrypts IdP secrets, connections, instance settings, and Google directory credentials under the current key. Webhook overlap via `*_PREVIOUS` env vars. Optional SCIM token expiry. Runbook in README and [`docs/hosting/operations.md`](docs/hosting/operations.md).
