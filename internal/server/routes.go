@@ -726,7 +726,7 @@ func (s *Server) appToken(c *Ctx) error {
 			return err
 		}
 	}
-	tok, exp, err := auth.SignAppToken(s.Svc.Cfg.Secret, c.P.UserID, a.ID, c.WS.ID)
+	tok, exp, err := s.Svc.Ring().SignAppTokenWithLink(c.P.UserID, a.ID, c.WS.ID, "")
 	if err != nil {
 		return err
 	}

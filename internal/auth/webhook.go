@@ -17,7 +17,26 @@ const SignatureHeader = "Meadow-Signature"
 
 // SignWebhook returns the Meadow-Signature header value for body at time ts.
 func SignWebhook(secret string, ts int64, body []byte) string {
-	return "t=" + strconv.FormatInt(ts, 10) + ",v1=" + mac(secret, ts, body)
+	return SignWebhookOverlap([]string{secret}, ts, body)
+}
+
+// SignWebhookOverlap signs with every non-empty secret (rotation overlap).
+func SignWebhookOverlap(secrets []string, ts int64, body []byte) string {
+	if len(secrets) == 0 {
+		return ""
+	}
+	parts := []string{"t=" + strconv.FormatInt(ts, 10)}
+	for _, sec := range secrets {
+		sec = strings.TrimSpace(sec)
+		if sec == "" {
+			continue
+		}
+		parts = append(parts, "v1="+mac(sec, ts, body))
+	}
+	if len(parts) == 1 {
+		return ""
+	}
+	return strings.Join(parts, ",")
 }
 
 func mac(secret string, ts int64, body []byte) string {

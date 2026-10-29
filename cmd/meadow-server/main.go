@@ -41,6 +41,7 @@ import (
 func main() {
 	migrateOnly := flag.Bool("migrate", false, "apply migrations (and seed if enabled) then exit")
 	repairOnly := flag.Bool("repair", false, "recreate per-app Postgres roles, grants and RLS policies from live manifests then exit")
+	resealOnly := flag.Bool("reseal", false, "re-encrypt stored secrets under the current MEADOW_SECRET then exit")
 	bootstrapAdmin := flag.Bool("bootstrap-admin", false, "create the first org, workspace and Owner when no users exist (uses MEADOW_BOOTSTRAP_ADMIN_* env)")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
@@ -53,13 +54,13 @@ func main() {
 	level.UnmarshalText([]byte(cfg.LogLevel))
 	log := logx.New(level, cfg.LogFormat)
 	slog.SetDefault(log)
-	if err := run(cfg, *migrateOnly, *repairOnly, *bootstrapAdmin, log); err != nil {
+	if err := run(cfg, *migrateOnly, *repairOnly, *resealOnly, *bootstrapAdmin, log); err != nil {
 		log.Error("fatal", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(cfg config.Config, migrateOnly, repairOnly, bootstrapFlag bool, log *slog.Logger) error {
+func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag bool, log *slog.Logger) error {
 	if config.IsProduction(cfg.Env) {
 		if err := config.ValidateProduction(cfg); err != nil {
 			return err
@@ -67,6 +68,9 @@ func run(cfg config.Config, migrateOnly, repairOnly, bootstrapFlag bool, log *sl
 	}
 	if cfg.DBAllowInsecure {
 		log.Warn("MEADOW_DB_ALLOW_INSECURE is enabled: database connections may use sslmode=disable; use only on a private network")
+	}
+	if cfg.PreviousSecret != "" {
+		log.Warn("MEADOW_PREVIOUS_SECRET is set; complete rotation with meadow-server -reseal and remove the previous key when done")
 	}
 	if !config.IsProduction(cfg.Env) && (cfg.Secret == config.DevSecret || len(cfg.Secret) < 32) {
 		if !strings.HasPrefix(cfg.PublicURL, "http://localhost") && !strings.HasPrefix(cfg.PublicURL, "http://127.0.0.1") {
@@ -99,6 +103,15 @@ func run(cfg config.Config, migrateOnly, repairOnly, bootstrapFlag bool, log *sl
 			return err
 		}
 		log.Info("repair complete", "apps", n)
+		return nil
+	}
+	if resealOnly {
+		svc := core.New(p, storage.NewDynamic(&storage.Local{Dir: filepath.Join(cfg.DataDir, "bundles")}), cfg)
+		rep, err := svc.Reseal(ctx)
+		if err != nil {
+			return err
+		}
+		log.Info("reseal complete", "instance_settings", rep.InstanceSettings, "idp_configs", rep.IdPConfigs, "connections", rep.Connections)
 		return nil
 	}
 	// Storage: Settings > Storage (stored, secrets sealed) overrides the environment.
@@ -205,7 +218,7 @@ func run(cfg config.Config, migrateOnly, repairOnly, bootstrapFlag bool, log *sl
 	upd := updater.New(svc, log)
 	jobs := []cluster.Job{
 		{Name: "cleanup", Every: 10 * time.Minute, Delay: time.Minute, Run: svc.Cleanup},
-		{Name: "audit_prune", Every: 24 * time.Hour, Delay: 2 * time.Minute, Run: svc.PruneAuditJob},
+		{Name: "retention", Every: 24 * time.Hour, Delay: 2 * time.Minute, Run: svc.RetentionJob},
 		{Name: "upload_cleanup", Every: 15 * time.Minute, Delay: 90 * time.Second, Run: svc.UploadCleanupJob},
 		{Name: "oauth_dcr_cleanup", Every: 24 * time.Hour, Delay: 3 * time.Minute, Run: svc.OAuthDCRClientsCleanupJob},
 	}

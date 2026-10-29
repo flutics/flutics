@@ -475,8 +475,9 @@ prefer S3 for large volumes of assets.
   `meadow.instance_settings.secrets_enc`, sealed with AES-256-GCM under a key
   derived from `MEADOW_SECRET`, and the API returns only whether they are set
   (plus the last four characters of the key ID). A blank field on save keeps
-  the stored value. Rotating `MEADOW_SECRET` makes stored secrets unreadable:
-  save them again.
+  the stored value. To rotate `MEADOW_SECRET`, set `MEADOW_PREVIOUS_SECRET` to
+  the old value, deploy the new secret, run `meadow-server -reseal`, then remove
+  the previous key (see [Secret rotation](#secret-rotation)).
 - Switching backends does not copy data. Bundles published earlier stay
   readable: the previous backend is kept as a read fallback while the process
   runs, and at startup the server always falls back to the local
@@ -486,7 +487,9 @@ prefer S3 for large volumes of assets.
 API: `GET|PUT|DELETE /api/v1/admin/settings/storage`,
 `POST /api/v1/admin/settings/storage/test` with
 `{"config": {"kind": "s3", "s3": {"bucket", "region", "endpoint", "path_style", "prefix", "access_key_id", "secret_access_key"}}}`
-(or `{"config": {"kind": "postgres"}}`).
+(or `{"config": {"kind": "postgres"}}`). Data retention:
+`GET|PUT|DELETE /api/v1/admin/settings/retention` with
+`{"config": {"events_days", "webhook_deliveries_days", "audit_days"}}`.
 
 ## Events
 
@@ -521,8 +524,13 @@ SCIM changes, settings updates, `allowlist.update` (before/after patterns), `upl
 `mcp.tool` calls, `query.run`, and `action.mutation` (table, row id, changed
 column names only — never argument values).
 
-Retention is controlled by `MEADOW_AUDIT_RETENTION_DAYS` (default **365**); a
-daily cluster job prunes older rows.
+Retention defaults come from the environment: `MEADOW_AUDIT_RETENTION_DAYS`
+(default **365** for audit). Instance admins override all three windows under
+**Settings → Data retention** (`events_days`, `webhook_deliveries_days`,
+`audit_days`; `0` keeps that category forever). The daily cluster **retention**
+job batch-deletes `meadow.events`, `meadow.webhook_deliveries`, legacy
+`meadow.audit_log`, and `meadow.audit_events` older than the configured days
+(sessions still expire on their own TTL).
 
 Workspace admins (`workspaces:update`) use
 `GET /api/v1/workspaces/{ws}/audit` and `GET …/audit/{id}` with filters
@@ -586,11 +594,13 @@ Each request carries:
 |---|---|
 | `Meadow-Delivery` | unique id per request (use it to deduplicate) |
 | `Meadow-App`, `Meadow-Action` | the app slug and action id |
-| `Meadow-Signature` | `t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>` |
+| `Meadow-Signature` | `t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>` (during secret rotation Meadow may send several `v1=` values; accept if any matches) |
 
 The signing secret is the server secret named by the action's `request.sign`
 (`sign: crm_hook` reads `MEADOW_SECRET_CRM_HOOK`), or else
-`MEADOW_WEBHOOK_SIGNING_SECRET`. If `sign` names a secret that is not set, the
+`MEADOW_WEBHOOK_SIGNING_SECRET`. During rotation set
+`MEADOW_WEBHOOK_SIGNING_SECRET_PREVIOUS` or `MEADOW_SECRET_<NAME>_PREVIOUS` so
+outbound requests include signatures for both keys. If `sign` names a secret that is not set, the
 action fails instead of sending an unsigned request. Manifest `headers` cannot
 override the signature.
 
@@ -879,6 +889,38 @@ Route 53 ─► CloudFront ─┬─► S3 (OAC)        shell SPA, toolchain, ap
 Step by step (ALB host rules, task definition, RDS roles, S3 policy, autoscaling):
 [`docs/hosting/aws.md`](docs/hosting/aws.md).
 
+## Secret rotation
+
+`MEADOW_SECRET` signs short-lived app tokens, SSO state cookies, and seals
+storage keys, IdP client secrets, and connection passwords in Postgres. Rotating
+it without overlap breaks existing ciphertext until secrets are re-entered.
+
+**Platform key (`MEADOW_SECRET`):**
+
+1. Generate a new secret (≥ 32 random characters).
+2. Set `MEADOW_PREVIOUS_SECRET` to the **current** value (deliberately not
+   `MEADOW_SECRET_PREVIOUS`, which would collide with `MEADOW_SECRET_<NAME>`
+   webhook env vars).
+3. Deploy with the new `MEADOW_SECRET`. App tokens, SSO, and sealed fields keep
+   working (JWT `kid` header and optional previous key for legacy blobs).
+4. Run `meadow-server -reseal` once (same database URL as the server) to
+   re-encrypt every sealed column under the new key.
+5. Remove `MEADOW_PREVIOUS_SECRET` after reseal succeeds.
+
+**Webhook HMAC:** overlap with `MEADOW_WEBHOOK_SIGNING_SECRET_PREVIOUS` or
+`MEADOW_SECRET_<SIGN>_PREVIOUS`; receivers should accept any `v1=` in
+`Meadow-Signature`.
+
+**SCIM bearer tokens:** rotate by revoking old tokens in Settings → SSO & SCIM;
+optional `expires_in_days` on create limits long-lived tokens.
+
+Details: [`docs/hosting/operations.md`](docs/hosting/operations.md#secret-rotation).
+
+During overlap, new sealed values use a versioned blob prefix; `-reseal` writes
+that format for all stored secrets. **Do not roll back** to Meadow ≤1.5.x after
+`-reseal` unless you restore the old `MEADOW_SECRET` and re-enter secrets in
+Settings. Upgrade every instance before rotating.
+
 ## Configuration
 
 | Variable | Default |
@@ -892,7 +934,7 @@ Step by step (ALB host rules, task definition, RDS roles, S3 policy, autoscaling
 | `MEADOW_BOOTSTRAP_ADMIN_EMAIL`, `MEADOW_BOOTSTRAP_ADMIN_PASSWORD` | unset; first start on an empty DB creates org, workspace and Owner (no demo data). Credentials are validated before any writes; bootstrap runs in one transaction and reuses an existing org/workspace slug left by a failed attempt. Optional `MEADOW_BOOTSTRAP_ORG`, `MEADOW_BOOTSTRAP_WORKSPACE`. Also `meadow-server -bootstrap-admin`. |
 | `REDIS_URL` or `MEADOW_REDIS_URL` | unset; `redis://` or `rediss://` (TLS) for shared rate limits and quota counters |
 | `MEADOW_RATE_LIMIT_BACKEND` | `auto` (Redis when `REDIS_URL` is set; Postgres when `MEADOW_ENV=production`; else in-memory); `postgres`, `redis`, or `memory` |
-| `MEADOW_AUDIT_RETENTION_DAYS` | `365` (daily prune of `meadow.audit_events`) |
+| `MEADOW_AUDIT_RETENTION_DAYS` | `365` (default audit window when no Settings → Data retention override) |
 | `MEADOW_QUOTA_STORAGE_BYTES`, `MEADOW_QUOTA_UPLOAD_COUNT`, `MEADOW_QUOTA_ROWS_PER_TABLE` | `0` = unlimited platform defaults; override per scope in `meadow.quotas` |
 | `MEADOW_QUOTA_ACTIONS_PER_MINUTE`, `MEADOW_QUOTA_QUERIES_PER_MINUTE`, `MEADOW_QUOTA_MCP_CALLS_PER_DAY` | `0` = unlimited; rate-style metrics return **429** when exceeded |
 | `MEADOW_QUOTA_APPS_PER_WORKSPACE`, `MEADOW_QUOTA_USERS_PER_WORKSPACE` | `0` = unlimited; hard limits return **403** `quota_exceeded` |
@@ -922,6 +964,8 @@ Step by step (ALB host rules, task definition, RDS roles, S3 policy, autoscaling
 | `MEADOW_ADDR` / `MEADOW_CONTENT_ADDR` | `:8080` / `:8081` |
 | `MEADOW_PUBLIC_URL` / `MEADOW_CONTENT_URL` | `http://localhost:8080` / `http://127.0.0.1:8081` |
 | `MEADOW_SECRET` | dev value; required (≥32 chars) when the public URL is not localhost |
+| `MEADOW_PREVIOUS_SECRET` | unset; previous platform key during rotation (see [Secret rotation](#secret-rotation)) |
+| `MEADOW_PREVIOUS_SECRET_TTL` | `15m`; after each process start, JWT, SSO state, and signed file URLs accept the previous key only within this window (`0` disables previous-key verify; sealed blobs still decrypt with `MEADOW_PREVIOUS_SECRET`) |
 | `MEADOW_STORAGE`, `MEADOW_DATA_DIR`, `MEADOW_STORAGE_PATH` | `postgres` (or `local`, `s3`), `./data`, `$MEADOW_DATA_DIR/bundles` |
 | `MEADOW_S3_BUCKET`, `MEADOW_S3_REGION`, `MEADOW_S3_PREFIX` | –, `AWS_REGION` or `us-east-1`, – |
 | `MEADOW_S3_ENDPOINT`, `MEADOW_S3_PATH_STYLE` | for R2/MinIO, e.g. `http://127.0.0.1:9000`, `true` |
@@ -933,6 +977,7 @@ Step by step (ALB host rules, task definition, RDS roles, S3 policy, autoscaling
 | `MEADOW_WEBHOOK_MAX_BODY_BYTES` | `5242880` (5 MiB; max 32 MiB) response body returned by `call_webhook` |
 | `MEADOW_SECRET_<NAME>` | values for `{{secret:name}}` and `request.sign` in webhook actions |
 | `MEADOW_WEBHOOK_SIGNING_SECRET` | default HMAC secret for `call_webhook` requests |
+| `MEADOW_WEBHOOK_SIGNING_SECRET_PREVIOUS` | unset; second `v1=` signature during webhook secret rotation |
 | `MEADOW_GIT_WEBHOOK_SECRET` | enables `/hooks/git` |
 | `MEADOW_DISABLE_RATE_LIMIT` | turns off all rate limits (tests only) |
 | `MEADOW_SEED`, `MEADOW_SEED_PASSWORD` | local seed data |

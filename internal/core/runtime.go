@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/meadow-platform/meadow/internal/auth"
+	"github.com/meadow-platform/meadow/internal/config"
 	"github.com/meadow-platform/meadow/internal/events"
 	"github.com/meadow-platform/meadow/internal/manifest"
 	"github.com/meadow-platform/meadow/internal/metrics"
@@ -883,12 +884,9 @@ func (s *Service) callWebhook(ctx context.Context, rt *appRuntime, a *manifest.A
 		}
 		payload = []byte(rendered)
 	}
-	signing := s.Cfg.WebhookSigning
-	if a.Request.Sign != "" {
-		signing = os.Getenv("MEADOW_SECRET_" + strings.ToUpper(a.Request.Sign))
-		if signing == "" {
-			return nil, errf(500, "webhook signing secret %q is not configured", a.Request.Sign)
-		}
+	signName := a.Request.Sign
+	if signName != "" && len(config.WebhookSigningSecrets(signName, s.Cfg)) == 0 {
+		return nil, errf(500, "webhook signing secret %q is not configured", signName)
 	}
 	hdrs := map[string]string{}
 	for k, v := range a.Request.Headers {
@@ -904,7 +902,7 @@ func (s *Service) callWebhook(ctx context.Context, rt *appRuntime, a *manifest.A
 	}
 	method := strings.ToUpper(orDefault(a.Request.Method, "POST"))
 	t0 := time.Now()
-	got, err := s.doWebhook(ctx, rt.WorkspaceID, method, u, hdrs, payload, signing, rt.Slug, a.ID, "", timeout, true)
+	got, err := s.doWebhook(ctx, rt.WorkspaceID, method, u, hdrs, payload, signName, rt.Slug, a.ID, "", timeout, true)
 	status := 0
 	var errMsg *string
 	if err != nil {
