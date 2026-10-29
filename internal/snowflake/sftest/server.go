@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -106,43 +107,34 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]string{"code": "100001", "message": "compile error"})
 		return
 	}
+	switch sql {
+	case "SF_STREAM_TRUNC_ROWS":
+		s.writeStreamTruncRows(w)
+		return
+	case "SF_STREAM_TRUNC_BYTES":
+		s.writeStreamTruncBytes(w)
+		return
+	case "SF_STREAM_DATA_FIRST":
+		s.writeStreamDataFirst(w)
+		return
+	case "SF_STREAM_HUGE_TAIL":
+		s.writeStreamHugeTail(w)
+		return
+	}
 	if sql == "SF_HUGE_PART0" {
 		s.mu.Lock()
 		cell := s.hugePartition0
 		s.mu.Unlock()
-		resp := map[string]any{
-			"statementHandle": handlePart,
-			"resultSetMetaData": map[string]any{
-				"rowType":       []map[string]any{{"name": "N", "type": "TEXT", "scale": 0, "nullable": false}},
-				"partitionInfo": []map[string]any{{"rowCount": 1}},
-			},
-			"data": [][]*string{{strPtr(cell)}},
-		}
-		json.NewEncoder(w).Encode(resp)
+		dataBytes, _ := json.Marshal([][]*string{{strPtr(cell)}})
+		writeOrderedStatement(w, textMeta(1), string(dataBytes), handlePart, "", "")
 		return
 	}
 	if sql == "SF_HUGE_PART" {
-		resp := map[string]any{
-			"statementHandle": handlePart,
-			"resultSetMetaData": map[string]any{
-				"rowType":       []map[string]any{{"name": "N", "type": "TEXT", "scale": 0, "nullable": false}},
-				"partitionInfo": []map[string]any{{"rowCount": 1}, {"rowCount": 1}},
-			},
-			"data": [][]*string{{strPtr("small")}},
-		}
-		json.NewEncoder(w).Encode(resp)
+		writeOrderedStatement(w, textMeta(2), dataRows("small"), handlePart, "", "")
 		return
 	}
 	if sql == "SF_SYNC_PART" {
-		resp := map[string]any{
-			"statementHandle": handlePart,
-			"resultSetMetaData": map[string]any{
-				"rowType":       []map[string]any{{"name": "N", "type": "FIXED", "scale": 0, "nullable": false}},
-				"partitionInfo": []map[string]any{{"rowCount": 1}, {"rowCount": 1}, {"rowCount": 1}},
-			},
-			"data": [][]*string{{strPtr("1")}},
-		}
-		json.NewEncoder(w).Encode(resp)
+		writeOrderedStatement(w, fixedMeta(3), dataRows("1"), handlePart, "", "")
 		return
 	}
 	if s.asyncFirst.CompareAndSwap(false, true) && sql == "SF_ASYNC" {
@@ -155,14 +147,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]string{"statementHandle": handlePart})
 		return
 	}
-	resp := map[string]any{
-		"statementHandle": handleSync,
-		"resultSetMetaData": map[string]any{
-			"rowType": []map[string]any{{"name": "N", "type": "FIXED", "scale": 0, "nullable": false}},
-		},
-		"data": [][]*string{{strPtr("42")}},
-	}
-	json.NewEncoder(w).Encode(resp)
+	writeOrderedStatement(w, fixedMeta(1), dataRows("42"), handleSync, "", "")
 }
 
 func (s *Server) partition(w http.ResponseWriter, r *http.Request) {
@@ -170,15 +155,7 @@ func (s *Server) partition(w http.ResponseWriter, r *http.Request) {
 	sql := s.Last.SQL
 	if sql == "SF_SYNC_PART" || sql == "SF_ASYNC_PART" || sql == "SF_HUGE_PART" {
 		if part == "0" && sql == "SF_ASYNC_PART" {
-			resp := map[string]any{
-				"statementHandle": handlePart,
-				"resultSetMetaData": map[string]any{
-					"rowType":       []map[string]any{{"name": "N", "type": "FIXED", "scale": 0, "nullable": false}},
-					"partitionInfo": []map[string]any{{"rowCount": 1}, {"rowCount": 1}, {"rowCount": 1}},
-				},
-				"data": [][]*string{{strPtr("1")}},
-			}
-			json.NewEncoder(w).Encode(resp)
+			writeOrderedStatement(w, fixedMeta(3), dataRows("1"), handlePart, "", "")
 			return
 		}
 		if part == "0" && sql == "SF_SYNC_PART" {
@@ -196,10 +173,8 @@ func (s *Server) partition(w http.ResponseWriter, r *http.Request) {
 		}
 		if n == 1 && sql == "SF_HUGE_PART" {
 			big := strings.Repeat("x", 2<<20)
-			resp := map[string]any{
-				"data": [][]*string{{strPtr(big)}},
-			}
-			json.NewEncoder(w).Encode(resp)
+			dataBytes, _ := json.Marshal([][]*string{{strPtr(big)}})
+			fmt.Fprintf(w, `{"data":%s}`, string(dataBytes))
 			return
 		}
 	}
