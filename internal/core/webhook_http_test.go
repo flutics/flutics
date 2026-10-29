@@ -49,10 +49,9 @@ func TestRenderWebhookURLEscapesSegments(t *testing.T) {
 }
 
 func TestRenderWebhookURLSecretIsRaw(t *testing.T) {
-	t.Setenv("MEADOW_SECRET_SLACK", "https://hooks.example.com/a/b?x=1")
-	got, err := renderWebhookURL("{{secret:slack}}", nil)
-	if err != nil || got != "https://hooks.example.com/a/b?x=1" {
-		t.Fatalf("secret url: %s %v", got, err)
+	got, err := renderWebhookURL("https://hooks.example.com/{{secret:slack}}/path", map[string]string{"args.id": "1"})
+	if err != nil || got != "https://hooks.example.com/{{secret:slack}}/path" {
+		t.Fatalf("secret placeholder preserved: %s %v", got, err)
 	}
 }
 

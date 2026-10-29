@@ -4,7 +4,7 @@
 
 ### Added
 - **Secrets vault (MDW-98):** Workspace and instance secrets (`0030_vault.sql`); admin API; manifest `secrets:`; webhook `{{secret:}}` resolved at delivery time (not stored in the event outbox).
-- **Transactional email (MDW-70):** `after_commit` email steps, `email_outbox`, SMTP dispatcher (`0031_email.sql`).
+- **Transactional email (MDW-70):** `after_commit` email steps, `email_outbox`, SMTP dispatcher wired in `meadow-server` (`LISTEN meadow_email`, `email_maintenance` job), workspace/instance admin APIs, Settings → Email, `email_days` retention, `internal/email/smtptest` tests.
 
 ### Security
 - Webhook signing secrets and URL `{{secret:}}` values are no longer persisted in plaintext in `meadow.event_outbox`.

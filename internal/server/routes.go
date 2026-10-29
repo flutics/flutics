@@ -139,6 +139,13 @@ func (s *Server) buildRoutes() []Route {
 		{"PUT", ws + "/secrets/{name}", Session, rbac.WorkspacesUpdate, s.putWorkspaceSecret},
 		{"DELETE", ws + "/secrets/{name}", Session, rbac.WorkspacesUpdate, s.deleteWorkspaceSecret},
 
+		{"GET", ws + "/email", Session, rbac.WorkspacesUpdate, s.getWorkspaceEmail},
+		{"PUT", ws + "/email", Session, rbac.WorkspacesUpdate, s.putWorkspaceEmail},
+		{"GET", ws + "/email/outbox", Session, rbac.WorkspacesUpdate, s.listEmailOutbox},
+		{"POST", ws + "/email/outbox/{id}/retry", Session, rbac.WorkspacesUpdate, s.retryEmailOutbox},
+		{"POST", ws + "/email/outbox/{id}/cancel", Session, rbac.WorkspacesUpdate, s.cancelEmailOutbox},
+		{"POST", ws + "/email/test", Session, rbac.WorkspacesUpdate, s.testWorkspaceEmail},
+
 		// event log
 		{"GET", ws + "/events", User, rbac.WorkspacesUpdate, s.listEvents},
 		{"GET", ws + "/events/meta", User, rbac.WorkspacesUpdate, s.eventMeta},

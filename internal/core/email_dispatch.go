@@ -9,7 +9,6 @@ import (
 
 	"github.com/meadow-platform/meadow/internal/cluster"
 	"github.com/meadow-platform/meadow/internal/email"
-	"github.com/meadow-platform/meadow/internal/vault"
 )
 
 var emailBackoff = []time.Duration{
@@ -70,13 +69,14 @@ func (s *Service) deliverEmail(ctx context.Context, outboxID string, sender emai
 	var wsID, appSlug, subj, textBody, htmlBody, from, replyTo, messageID string
 	var to, cc, bcc []string
 	var attempts int
-	err := s.DB.QueryRow(ctx, `select workspace_id, app_slug, subject, text_body, html_body, from_addr, reply_to,
+	err := s.DB.QueryRow(ctx, `select workspace_id, app_slug, subject, coalesce(text_body,''), coalesce(html_body,''), from_addr, coalesce(reply_to,''),
 		to_addrs, cc_addrs, bcc_addrs, message_id, attempts from meadow.email_outbox where id = $1`, outboxID).
 		Scan(&wsID, &appSlug, &subj, &textBody, &htmlBody, &from, &replyTo, &to, &cc, &bcc, &messageID, &attempts)
 	if err != nil {
 		return
 	}
-	if !s.Limiter.Allow(ctx, "email:"+wsID, 60, time.Minute) {
+	perMin := s.emailMaxPerMinute(ctx, wsID)
+	if !s.Limiter.Allow(ctx, "email:"+wsID, perMin, time.Minute) {
 		_, _ = s.DB.Exec(ctx, `update meadow.email_outbox set status='queued', next_attempt_at=now()+interval '20 seconds',
 			attempts = greatest(attempts-1,0), locked_until=null where id=$1`, outboxID)
 		return
@@ -119,33 +119,48 @@ func (s *Service) failEmail(ctx context.Context, id, wsID, appSlug, msg string) 
 	s.Audit(ctx, wsID, "", "system", "email.failed", id, map[string]any{"app": appSlug})
 }
 
+func (s *Service) emailMaxPerMinute(ctx context.Context, wsID string) int {
+	n := 60
+	_ = s.DB.QueryRow(ctx, `select max_per_minute from meadow.workspace_email_settings where workspace_id = $1`, wsID).Scan(&n)
+	if n <= 0 {
+		n = 60
+	}
+	return n
+}
+
 func (s *Service) resolveSMTPEnvelope(ctx context.Context, wsID string) (email.Envelope, error) {
-	var env email.Envelope
-	var cfg []byte
-	_ = s.DB.QueryRow(ctx, `select config from meadow.instance_settings where key = 'email'`).Scan(&cfg)
-	var m map[string]any
-	if json.Unmarshal(cfg, &m) != nil {
-		return env, errf(500, "email_not_configured")
+	useInst := true
+	var wsSMTP []byte
+	var wsFrom string
+	err := s.DB.QueryRow(ctx, `select use_instance_smtp, smtp, from_address from meadow.workspace_email_settings where workspace_id = $1 and enabled`,
+		wsID).Scan(&useInst, &wsSMTP, &wsFrom)
+	if err != nil && !noRows(err) {
+		return email.Envelope{}, err
 	}
-	smtp, _ := m["smtp"].(map[string]any)
-	if smtp == nil {
-		return env, errf(500, "email_not_configured")
+	cfg, _, _, err := s.loadInstanceEmailConfig(ctx)
+	if err != nil {
+		return email.Envelope{}, err
 	}
-	env.Host, _ = smtp["host"].(string)
-	if p, ok := smtp["port"].(float64); ok {
-		env.Port = int(p)
-	}
-	env.TLSMode, _ = smtp["tls"].(string)
-	env.Username, _ = smtp["username"].(string)
-	if ps, _ := smtp["password_secret"].(string); ps != "" {
-		pw, err := s.resolvePlatformSecret(ctx, vault.Scope{Kind: "instance"}, ps, "email", wsID)
-		if err != nil {
-			return env, errf(500, "smtp password unavailable")
+	instanceSMTP := !useInst && len(wsSMTP) > 0
+	if instanceSMTP {
+		var sm map[string]any
+		if json.Unmarshal(wsSMTP, &sm) == nil {
+			cfg = map[string]any{"smtp": sm}
+			if wsFrom != "" {
+				cfg["from_address"] = wsFrom
+			}
 		}
-		env.Password = string(pw)
 	}
-	if env.Host == "" || env.Port == 0 {
-		return env, errf(500, "email_not_configured")
+	env, err := s.smtpFromConfig(ctx, wsID, cfg, !instanceSMTP)
+	if err != nil {
+		return env, err
+	}
+	if env.From == "" {
+		if wsFrom != "" {
+			env.From = wsFrom
+		} else if v, _ := cfg["from_address"].(string); v != "" {
+			env.From = v
+		}
 	}
 	return env, nil
 }
