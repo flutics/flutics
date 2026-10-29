@@ -3,11 +3,19 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"log/slog"
+	"math"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/meadow-platform/meadow/internal/cluster"
 	"github.com/meadow-platform/meadow/internal/db"
+)
+
+const (
+	retentionMaxDays      = 3650
+	retentionAuditMinDays = 30
 )
 
 // SettingRetention is the instance data-retention policy (days per table).
@@ -28,11 +36,97 @@ func (s *Service) envRetention() RetentionConfig {
 	return RetentionConfig{EventsDays: 90, WebhookDeliveriesDays: 30, AuditDays: d}
 }
 
-func retentionFromMap(m map[string]any) RetentionConfig {
-	b, _ := json.Marshal(m)
-	var c RetentionConfig
-	json.Unmarshal(b, &c)
-	return c
+func retentionInt(v any) (int, error) {
+	switch x := v.(type) {
+	case json.Number:
+		i, err := x.Int64()
+		if err != nil {
+			return 0, fmt.Errorf("not an integer")
+		}
+		if i < math.MinInt32 || i > math.MaxInt32 {
+			return 0, fmt.Errorf("out of range")
+		}
+		return int(i), nil
+	case float64:
+		if x != math.Trunc(x) {
+			return 0, fmt.Errorf("not an integer")
+		}
+		if x < math.MinInt32 || x > math.MaxInt32 {
+			return 0, fmt.Errorf("out of range")
+		}
+		return int(x), nil
+	case int:
+		return x, nil
+	case int64:
+		if x < math.MinInt32 || x > math.MaxInt32 {
+			return 0, fmt.Errorf("out of range")
+		}
+		return int(x), nil
+	default:
+		return 0, fmt.Errorf("not an integer")
+	}
+}
+
+func applyRetentionPatch(cur RetentionConfig, m map[string]any) (RetentionConfig, error) {
+	if m == nil {
+		return cur, nil
+	}
+	next := cur
+	if v, ok := m["events_days"]; ok {
+		n, err := retentionInt(v)
+		if err != nil {
+			return RetentionConfig{}, errf(400, "events_days must be an integer")
+		}
+		next.EventsDays = n
+	}
+	if v, ok := m["webhook_deliveries_days"]; ok {
+		n, err := retentionInt(v)
+		if err != nil {
+			return RetentionConfig{}, errf(400, "webhook_deliveries_days must be an integer")
+		}
+		next.WebhookDeliveriesDays = n
+	}
+	if v, ok := m["audit_days"]; ok {
+		n, err := retentionInt(v)
+		if err != nil {
+			return RetentionConfig{}, errf(400, "audit_days must be an integer")
+		}
+		next.AuditDays = n
+	}
+	return next, nil
+}
+
+func validateRetentionConfig(c RetentionConfig) error {
+	if err := validateRetentionDays("events_days", c.EventsDays, true); err != nil {
+		return err
+	}
+	if err := validateRetentionDays("webhook_deliveries_days", c.WebhookDeliveriesDays, true); err != nil {
+		return err
+	}
+	if err := validateAuditRetentionDays(c.AuditDays); err != nil {
+		return err
+	}
+	return nil
+}
+
+func validateRetentionDays(field string, days int, allowZero bool) error {
+	if days == 0 && allowZero {
+		return nil
+	}
+	if days < 1 || days > retentionMaxDays {
+		return errf(400, "%s must be 0 (keep forever) or between 1 and %d days", field, retentionMaxDays)
+	}
+	return nil
+}
+
+func validateAuditRetentionDays(days int) error {
+	if days == 0 {
+		return nil
+	}
+	if days < retentionAuditMinDays || days > retentionMaxDays {
+		return errf(400, "audit_days must be 0 (keep forever) or between %d and %d days", retentionAuditMinDays, retentionMaxDays)
+	}
+	return nil
 }
 
 // EffectiveRetention returns the retention policy used by the daily prune job.
@@ -46,7 +140,15 @@ func (s *Service) EffectiveRetention(ctx context.Context) (RetentionConfig, stri
 	if err != nil {
 		return def, "", err
 	}
-	return retentionFromMap(cfg), "settings", nil
+	b, err := json.Marshal(cfg)
+	if err != nil {
+		return def, "", err
+	}
+	var stored RetentionConfig
+	if err := json.Unmarshal(b, &stored); err != nil {
+		return def, "", err
+	}
+	return stored, "settings", nil
 }
 
 // GetRetentionSetting returns the retention policy for the admin API.
@@ -73,11 +175,18 @@ func (s *Service) GetRetentionSetting(ctx context.Context) (*SettingView, error)
 
 // SaveRetentionSetting stores retention days and writes an audit event.
 func (s *Service) SaveRetentionSetting(ctx context.Context, in SettingInput, userID string) (*SettingView, error) {
-	next := retentionFromMap(in.Config)
-	if next.EventsDays < 0 || next.WebhookDeliveriesDays < 0 || next.AuditDays < 0 {
-		return nil, errf(400, "retention days must be zero or positive")
+	cur, _, err := s.EffectiveRetention(ctx)
+	if err != nil {
+		return nil, err
 	}
-	old, _, _ := s.EffectiveRetention(ctx)
+	next, err := applyRetentionPatch(cur, in.Config)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateRetentionConfig(next); err != nil {
+		return nil, err
+	}
+	old := cur
 	if _, err := s.DB.Exec(ctx, `insert into meadow.instance_settings(key, config, updated_by, updated_at) values ($1,$2,$3,now())
 		on conflict (key) do update set config = excluded.config, updated_by = excluded.updated_by, updated_at = now()`,
 		SettingRetention, toMap(next), nullable(userID)); err != nil {
@@ -112,30 +221,35 @@ func (s *Service) RetentionJob(ctx context.Context) error {
 			n, err := s.batchDelete(ctx, `delete from meadow.events where ctid in (
 				select ctid from meadow.events where created_at < now() - ($1::int * interval '1 day') limit $2)`, cfg.EventsDays)
 			if err != nil {
-				return err
+				slog.ErrorContext(ctx, "retention prune events failed", "err", err)
+			} else {
+				total += n
 			}
-			total += n
 		}
 		if cfg.WebhookDeliveriesDays > 0 {
 			n, err := s.batchDelete(ctx, `delete from meadow.webhook_deliveries where ctid in (
 				select ctid from meadow.webhook_deliveries where at < now() - ($1::int * interval '1 day') limit $2)`, cfg.WebhookDeliveriesDays)
 			if err != nil {
-				return err
+				slog.ErrorContext(ctx, "retention prune webhook_deliveries failed", "err", err)
+			} else {
+				total += n
 			}
-			total += n
 		}
 		if cfg.AuditDays > 0 {
 			n, err := s.batchDelete(ctx, `delete from meadow.audit_log where ctid in (
 				select ctid from meadow.audit_log where at < now() - ($1::int * interval '1 day') limit $2)`, cfg.AuditDays)
 			if err != nil {
-				return err
+				slog.ErrorContext(ctx, "retention prune audit_log failed", "err", err)
+			} else {
+				total += n
 			}
-			total += n
-			n2, err := s.PruneAuditEvents(ctx, cfg.AuditDays)
+			n2, err := s.batchDelete(ctx, `delete from meadow.audit_events where ctid in (
+				select ctid from meadow.audit_events where ts < now() - ($1::int * interval '1 day') limit $2)`, cfg.AuditDays)
 			if err != nil {
-				return err
+				slog.ErrorContext(ctx, "retention prune audit_events failed", "err", err)
+			} else {
+				total += n2
 			}
-			total += n2
 		}
 		if total > 0 {
 			slogInfoRetention(ctx, total, cfg)

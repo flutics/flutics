@@ -1,11 +1,19 @@
 package core
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
 	"github.com/meadow-platform/meadow/internal/auth"
 )
+
+func retentionFromMap(m map[string]any) RetentionConfig {
+	b, _ := json.Marshal(m)
+	var c RetentionConfig
+	json.Unmarshal(b, &c)
+	return c
+}
 
 func TestRetentionPruneTables(t *testing.T) {
 	f := setup(t)
@@ -80,12 +88,42 @@ func TestRetentionSettingsRoundTrip(t *testing.T) {
 	}
 }
 
+func TestRetentionPartialPut(t *testing.T) {
+	f := setup(t)
+	_, err := f.s.SaveRetentionSetting(ctx, SettingInput{Config: toMap(RetentionConfig{
+		EventsDays: 100, WebhookDeliveriesDays: 40, AuditDays: 200,
+	})}, f.owner.ID)
+	must(t, err)
+	saved, err := f.s.SaveRetentionSetting(ctx, SettingInput{Config: map[string]any{"events_days": 110}}, f.owner.ID)
+	must(t, err)
+	cfg := retentionFromMap(saved.Config)
+	if cfg.EventsDays != 110 || cfg.WebhookDeliveriesDays != 40 || cfg.AuditDays != 200 {
+		t.Fatalf("merge failed: %+v", cfg)
+	}
+}
+
+func TestRetentionValidation(t *testing.T) {
+	f := setup(t)
+	_, err := f.s.SaveRetentionSetting(ctx, SettingInput{Config: map[string]any{"events_days": "ninety"}}, f.owner.ID)
+	if status(err) != 400 {
+		t.Fatalf("string events_days: %v", err)
+	}
+	_, err = f.s.SaveRetentionSetting(ctx, SettingInput{Config: map[string]any{"audit_days": 29}}, f.owner.ID)
+	if status(err) != 400 {
+		t.Fatalf("audit_days below min: %v", err)
+	}
+	_, err = f.s.SaveRetentionSetting(ctx, SettingInput{Config: map[string]any{"events_days": 4000}}, f.owner.ID)
+	if status(err) != 400 {
+		t.Fatalf("events_days above max: %v", err)
+	}
+}
+
 func TestResealRotatesBlob(t *testing.T) {
 	f := setup(t)
 	a, b := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	f.s.Cfg.Secret = a
 	plain := []byte(`{"s3.secret_access_key":"sekret"}`)
-	enc, err := f.s.Ring().Seal(plain)
+	enc, err := auth.Encrypt(a, plain)
 	must(t, err)
 	_, err = f.s.DB.Exec(ctx, `insert into meadow.instance_settings(key, config, secrets_enc) values ('storage', '{}', $1)
 		on conflict (key) do update set secrets_enc = excluded.secrets_enc`, enc)
@@ -110,10 +148,19 @@ func TestResealRotatesBlob(t *testing.T) {
 	if string(got) != string(plain) {
 		t.Fatal("decrypt after reseal without previous")
 	}
+	if next[0] != 0x01 {
+		t.Fatal("expected prefixed blob after reseal")
+	}
 }
 
 func TestSCIMTokenExpiry(t *testing.T) {
 	f := setup(t)
+	if _, err := f.s.CreateSCIMToken(ctx, f.wsA.ID, f.owner.ID, -1); status(err) != 400 {
+		t.Fatalf("negative expiry: %v", err)
+	}
+	if _, err := f.s.CreateSCIMToken(ctx, f.wsA.ID, f.owner.ID, 4000); status(err) != 400 {
+		t.Fatalf("overflow expiry: %v", err)
+	}
 	raw, err := f.s.CreateSCIMToken(ctx, f.wsA.ID, f.owner.ID, 1)
 	must(t, err)
 	_, err = f.s.SCIMWorkspace(ctx, raw)

@@ -36,7 +36,7 @@ func (s *Server) rtCreateDelivery(c *Ctx) error {
 	if err != nil {
 		return err
 	}
-	path, exp, _, err := s.Svc.SignedDeliveryURL(ctx, a.ID, uploadID, s.Svc.Cfg.Secret, disp)
+	path, exp, _, err := s.Svc.SignedDeliveryURL(ctx, a.ID, uploadID, disp)
 	if err != nil {
 		return err
 	}
@@ -53,7 +53,7 @@ func (s *Server) rtDeliveryGet(c *Ctx) error {
 	if err != nil || sig == "" || (disp != "attachment" && disp != "inline") {
 		return &core.Error{Status: 400, Msg: "invalid file URL"}
 	}
-	data, ct, name, err := s.Svc.OpenSignedDelivery(c.R.Context(), uploadID, s.Svc.Cfg.Secret, expUnix, disp, sig)
+	data, ct, name, err := s.Svc.OpenSignedDelivery(c.R.Context(), uploadID, expUnix, disp, sig)
 	if err != nil {
 		return err
 	}
