@@ -450,7 +450,11 @@ func (s *Server) listSCIMTokens(c *Ctx) error {
 }
 
 func (s *Server) createSCIMToken(c *Ctx) error {
-	raw, err := s.Svc.CreateSCIMToken(c.R.Context(), c.WS.ID, c.P.UserID)
+	var in struct {
+		ExpiresInDays int `json:"expires_in_days"`
+	}
+	_ = c.Bind(&in)
+	raw, err := s.Svc.CreateSCIMToken(c.R.Context(), c.WS.ID, c.P.UserID, in.ExpiresInDays)
 	if err != nil {
 		return err
 	}

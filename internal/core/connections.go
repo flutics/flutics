@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/auth"
 	"github.com/meadow-platform/meadow/internal/manifest"
 )
 
@@ -191,7 +190,7 @@ func (s *Service) sealSecret(v string) ([]byte, error) {
 	if v == "" {
 		return nil, nil
 	}
-	return auth.Encrypt(s.Cfg.Secret, []byte(v))
+	return s.Ring().Seal([]byte(v))
 }
 
 // CreateConnection registers a connection in a workspace.

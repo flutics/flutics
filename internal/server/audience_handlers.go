@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/auth"
 	"github.com/meadow-platform/meadow/internal/core"
 	"github.com/meadow-platform/meadow/internal/rbac"
 )
@@ -175,7 +174,7 @@ func (s *Server) publicAppToken(c *Ctx) error {
 			return err
 		}
 	}
-	tok, exp, err := auth.SignAppTokenWithLink(s.Svc.Cfg.Secret, "", a.ID, ws.ID, in.LinkToken)
+	tok, exp, err := s.Svc.Ring().SignAppTokenWithLink("", a.ID, ws.ID, in.LinkToken)
 	if err != nil {
 		return err
 	}

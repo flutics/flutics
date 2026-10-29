@@ -13,39 +13,41 @@ type Config struct {
 	Env         string // MEADOW_ENV: production enables strict startup checks
 	DatabaseURL string
 	// BackupDatabaseURL is used for pg_dump (must bypass FORCE RLS). Falls back to AdminDatabaseURL, then DatabaseURL.
-	BackupDatabaseURL string
-	AdminDatabaseURL  string
-	Addr              string // platform shell + API
-	ContentAddr       string // sandboxed app content origin
-	PublicURL         string // e.g. http://localhost:8080
-	ContentURL        string // e.g. http://127.0.0.1:8081
-	Secret            string // signs app tokens, encrypts IdP secrets
-	DataDir           string
-	WebDir            string // built shell (Vite dist)
-	ToolchainDir      string // built toolchain (dist-toolchain)
-	Storage           string // local | s3 | postgres (default postgres)
-	StoragePath       string // local storage root (default DataDir/bundles)
-	S3Bucket          string
-	S3Region          string
-	S3Endpoint        string
-	S3AccessKeyID     string
-	S3SecretKey       string
-	S3PathStyle       bool
-	S3Prefix          string
-	CORSOrigins       []string
-	InsecureCookies   bool
-	Seed              bool
-	SeedPassword      string
-	WebhookAllow      []string
-	EgressAllow       []string // MEADOW_EGRESS_ALLOWLIST; empty does not constrain call_webhook
-	WebhookMaxBody    int      // MEADOW_WEBHOOK_MAX_BODY_BYTES, default 5 MiB
-	WebhookSigning    string   // default HMAC secret for call_webhook requests
-	GitWebhookSecret  string
-	OIDCIssuer        string
-	OIDCClientID      string
-	OIDCClientSecret  string
-	Toolchain         string
-	DisableRateLimit  bool
+	BackupDatabaseURL      string
+	AdminDatabaseURL       string
+	Addr                   string // platform shell + API
+	ContentAddr            string // sandboxed app content origin
+	PublicURL              string // e.g. http://localhost:8080
+	ContentURL             string // e.g. http://127.0.0.1:8081
+	Secret                 string // signs app tokens, encrypts IdP secrets
+	PreviousSecret         string // MEADOW_PREVIOUS_SECRET during MEADOW_SECRET rotation
+	DataDir                string
+	WebDir                 string // built shell (Vite dist)
+	ToolchainDir           string // built toolchain (dist-toolchain)
+	Storage                string // local | s3 | postgres (default postgres)
+	StoragePath            string // local storage root (default DataDir/bundles)
+	S3Bucket               string
+	S3Region               string
+	S3Endpoint             string
+	S3AccessKeyID          string
+	S3SecretKey            string
+	S3PathStyle            bool
+	S3Prefix               string
+	CORSOrigins            []string
+	InsecureCookies        bool
+	Seed                   bool
+	SeedPassword           string
+	WebhookAllow           []string
+	EgressAllow            []string // MEADOW_EGRESS_ALLOWLIST; empty does not constrain call_webhook
+	WebhookMaxBody         int      // MEADOW_WEBHOOK_MAX_BODY_BYTES, default 5 MiB
+	WebhookSigning         string   // default HMAC secret for call_webhook requests
+	WebhookSigningPrevious string   // MEADOW_WEBHOOK_SIGNING_SECRET_PREVIOUS overlap
+	GitWebhookSecret       string
+	OIDCIssuer             string
+	OIDCClientID           string
+	OIDCClientSecret       string
+	Toolchain              string
+	DisableRateLimit       bool
 
 	// Database pool and RDS IAM authentication.
 	DBMaxConns         int32
@@ -291,41 +293,43 @@ func Load() Config {
 		hsts = 31536000
 	}
 	return Config{
-		Env:               meadowEnv,
-		DatabaseURL:       env("MEADOW_DATABASE_URL", env("DATABASE_URL", "postgres://meadow:meadow@localhost:5432/meadow?sslmode=disable")),
-		BackupDatabaseURL: strings.TrimSpace(os.Getenv("MEADOW_BACKUP_DATABASE_URL")),
-		AdminDatabaseURL:  strings.TrimSpace(os.Getenv("MEADOW_ADMIN_DATABASE_URL")),
-		Addr:              env("MEADOW_ADDR", ":8080"),
-		ContentAddr:       env("MEADOW_CONTENT_ADDR", ":8081"),
-		PublicURL:         strings.TrimRight(env("MEADOW_PUBLIC_URL", "http://localhost:8080"), "/"),
-		ContentURL:        strings.TrimRight(env("MEADOW_CONTENT_URL", "http://127.0.0.1:8081"), "/"),
-		Secret:            env("MEADOW_SECRET", DevSecret),
-		DataDir:           env("MEADOW_DATA_DIR", "./data"),
-		WebDir:            env("MEADOW_WEB_DIR", "./web/dist"),
-		ToolchainDir:      env("MEADOW_TOOLCHAIN_DIR", "./web/dist-toolchain"),
-		Storage:           env("MEADOW_STORAGE", "postgres"),
-		StoragePath:       env("MEADOW_STORAGE_PATH", ""),
-		S3Bucket:          env("MEADOW_S3_BUCKET", ""),
-		S3Region:          env("MEADOW_S3_REGION", env("AWS_REGION", "us-east-1")),
-		S3Endpoint:        env("MEADOW_S3_ENDPOINT", ""),
-		S3AccessKeyID:     env("MEADOW_S3_ACCESS_KEY_ID", ""),
-		S3SecretKey:       env("MEADOW_S3_SECRET_ACCESS_KEY", ""),
-		S3PathStyle:       boolEnv("MEADOW_S3_PATH_STYLE"),
-		S3Prefix:          env("MEADOW_S3_PREFIX", ""),
-		CORSOrigins:       list("MEADOW_CORS_ORIGINS"),
-		InsecureCookies:   boolEnv("MEADOW_INSECURE_COOKIES"),
-		Seed:              boolEnv("MEADOW_SEED"),
-		SeedPassword:      env("MEADOW_SEED_PASSWORD", "meadow-dev"),
-		WebhookAllow:      list("MEADOW_WEBHOOK_ALLOWLIST"),
-		EgressAllow:       list("MEADOW_EGRESS_ALLOWLIST"),
-		WebhookMaxBody:    capBody(intEnv("MEADOW_WEBHOOK_MAX_BODY_BYTES", 5<<20)),
-		WebhookSigning:    env("MEADOW_WEBHOOK_SIGNING_SECRET", ""),
-		GitWebhookSecret:  env("MEADOW_GIT_WEBHOOK_SECRET", ""),
-		OIDCIssuer:        env("MEADOW_OIDC_ISSUER", ""),
-		OIDCClientID:      env("MEADOW_OIDC_CLIENT_ID", ""),
-		OIDCClientSecret:  env("MEADOW_OIDC_CLIENT_SECRET", ""),
-		Toolchain:         env("MEADOW_TOOLCHAIN", "2026.10"),
-		DisableRateLimit:  boolEnv("MEADOW_DISABLE_RATE_LIMIT"),
+		Env:                    meadowEnv,
+		DatabaseURL:            env("MEADOW_DATABASE_URL", env("DATABASE_URL", "postgres://meadow:meadow@localhost:5432/meadow?sslmode=disable")),
+		BackupDatabaseURL:      strings.TrimSpace(os.Getenv("MEADOW_BACKUP_DATABASE_URL")),
+		AdminDatabaseURL:       strings.TrimSpace(os.Getenv("MEADOW_ADMIN_DATABASE_URL")),
+		Addr:                   env("MEADOW_ADDR", ":8080"),
+		ContentAddr:            env("MEADOW_CONTENT_ADDR", ":8081"),
+		PublicURL:              strings.TrimRight(env("MEADOW_PUBLIC_URL", "http://localhost:8080"), "/"),
+		ContentURL:             strings.TrimRight(env("MEADOW_CONTENT_URL", "http://127.0.0.1:8081"), "/"),
+		Secret:                 env("MEADOW_SECRET", DevSecret),
+		PreviousSecret:         strings.TrimSpace(os.Getenv("MEADOW_PREVIOUS_SECRET")),
+		DataDir:                env("MEADOW_DATA_DIR", "./data"),
+		WebDir:                 env("MEADOW_WEB_DIR", "./web/dist"),
+		ToolchainDir:           env("MEADOW_TOOLCHAIN_DIR", "./web/dist-toolchain"),
+		Storage:                env("MEADOW_STORAGE", "postgres"),
+		StoragePath:            env("MEADOW_STORAGE_PATH", ""),
+		S3Bucket:               env("MEADOW_S3_BUCKET", ""),
+		S3Region:               env("MEADOW_S3_REGION", env("AWS_REGION", "us-east-1")),
+		S3Endpoint:             env("MEADOW_S3_ENDPOINT", ""),
+		S3AccessKeyID:          env("MEADOW_S3_ACCESS_KEY_ID", ""),
+		S3SecretKey:            env("MEADOW_S3_SECRET_ACCESS_KEY", ""),
+		S3PathStyle:            boolEnv("MEADOW_S3_PATH_STYLE"),
+		S3Prefix:               env("MEADOW_S3_PREFIX", ""),
+		CORSOrigins:            list("MEADOW_CORS_ORIGINS"),
+		InsecureCookies:        boolEnv("MEADOW_INSECURE_COOKIES"),
+		Seed:                   boolEnv("MEADOW_SEED"),
+		SeedPassword:           env("MEADOW_SEED_PASSWORD", "meadow-dev"),
+		WebhookAllow:           list("MEADOW_WEBHOOK_ALLOWLIST"),
+		EgressAllow:            list("MEADOW_EGRESS_ALLOWLIST"),
+		WebhookMaxBody:         capBody(intEnv("MEADOW_WEBHOOK_MAX_BODY_BYTES", 5<<20)),
+		WebhookSigning:         env("MEADOW_WEBHOOK_SIGNING_SECRET", ""),
+		WebhookSigningPrevious: strings.TrimSpace(os.Getenv("MEADOW_WEBHOOK_SIGNING_SECRET_PREVIOUS")),
+		GitWebhookSecret:       env("MEADOW_GIT_WEBHOOK_SECRET", ""),
+		OIDCIssuer:             env("MEADOW_OIDC_ISSUER", ""),
+		OIDCClientID:           env("MEADOW_OIDC_CLIENT_ID", ""),
+		OIDCClientSecret:       env("MEADOW_OIDC_CLIENT_SECRET", ""),
+		Toolchain:              env("MEADOW_TOOLCHAIN", "2026.10"),
+		DisableRateLimit:       boolEnv("MEADOW_DISABLE_RATE_LIMIT"),
 
 		DBMaxConns:         int32(intEnv("MEADOW_DB_MAX_CONNS", 20)),
 		DBMinConns:         int32(intEnv("MEADOW_DB_MIN_CONNS", 0)),

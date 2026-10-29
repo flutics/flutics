@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/meadow-platform/meadow/internal/auth"
+	"github.com/meadow-platform/meadow/internal/config"
 	"github.com/meadow-platform/meadow/internal/events"
 )
 
@@ -148,7 +149,7 @@ func lookupWebhookIPs(ctx context.Context, host string) ([]net.IP, error) {
 	return out, nil
 }
 
-func (s *Service) doWebhook(ctx context.Context, wsID, method string, u *url.URL, headers map[string]string, payload []byte, signing, appSlug, actionID, correlationID string, timeout time.Duration, readBody bool) (*webhookResult, error) {
+func (s *Service) doWebhook(ctx context.Context, wsID, method string, u *url.URL, headers map[string]string, payload []byte, signName, appSlug, actionID, correlationID string, timeout time.Duration, readBody bool) (*webhookResult, error) {
 	if timeout <= 0 {
 		timeout = defaultWebhookTimeout
 	}
@@ -187,8 +188,8 @@ func (s *Service) doWebhook(ctx context.Context, wsID, method string, u *url.URL
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	if signing != "" {
-		req.Header.Set(auth.SignatureHeader, auth.SignWebhook(signing, time.Now().Unix(), payload))
+	if secs := config.WebhookSigningSecrets(signName, s.Cfg); len(secs) > 0 {
+		req.Header.Set(auth.SignatureHeader, auth.SignWebhookOverlap(secs, time.Now().Unix(), payload))
 	}
 	client := newWebhookHTTPClient(timeout, permit, patterns, headers)
 	resp, err := client.Do(req)
