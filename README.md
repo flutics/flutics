@@ -661,21 +661,19 @@ password secret, from address, test send, delivery log with retry/cancel). See
 ## Connections
 
 Queries run on **Meadow Postgres** (the platform database, one schema per app)
-unless they name a connection. **Snowflake** connections are registered per
-workspace and referenced by name from `meadow.yaml`; the manifest format,
-validation and registry are in place, **execution is not**: running a Snowflake
-query returns `501 Snowflake execution not available yet` until the driver and
-OAuth sign-in exist.
+unless they name a connection. **Snowflake** connections are registered by an
+**instance admin** (Settings → Instance connections) and **enabled per workspace**
+with an alias (Settings → Connections). Apps declare those aliases in
+`meadow.yaml`. Queries run through the **Snowflake SQL API v2** (HTTPS), not the
+`gosnowflake` driver. **`oauth_user`** connections require each user to connect
+via Profile → Connected data sources; **`keypair`** connections use a service
+user and a PKCS#8 private key in the instance secrets vault. See
+[`docs/snowflake.md`](docs/snowflake.md).
 
-**Registry.** Workspace admins (`workspaces:update`) manage connections under
-**Settings > Connections**: name (fixed once created), account identifier
-(`myorg-myaccount`), OAuth client ID and secret of the Snowflake security
-integration, optional default role and default warehouse, and an optional
-warehouse allowlist (empty = any). The client secret is write-only: sealed with
-AES-256-GCM under `MEADOW_SECRET` in `meadow.connections`, never returned (the API
-reports `has_secret`); a blank secret on save keeps the stored one. Members see
-connection names on the **Connections** page; full connection detail is admin-only. A
-connection that a published app uses cannot be deleted.
+**Registry.** Instance admins create global Snowflake connections; workspace admins
+enable them with an alias, optional group gate, and role allowlist. OAuth client
+secrets are write-only in the **instance vault** (legacy sealed blobs migrate on
+startup). Members see enabled connections on the **Connections** page.
 
 API: `GET|POST /api/v1/workspaces/{ws}/connections`,
 `PUT|DELETE /api/v1/workspaces/{ws}/connections/{id}` with

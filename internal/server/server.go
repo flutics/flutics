@@ -392,7 +392,8 @@ func (s *Server) publicOAuthPath(path string) bool {
 	}
 	return path == "/.well-known/oauth-protected-resource" ||
 		path == "/.well-known/oauth-protected-resource/mcp" ||
-		path == "/.well-known/oauth-authorization-server"
+		path == "/.well-known/oauth-authorization-server" ||
+		path == "/api/v1/auth/snowflake/callback"
 }
 
 func (s *Server) originAllowed(r *http.Request) bool {
