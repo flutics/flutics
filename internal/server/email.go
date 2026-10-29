@@ -48,21 +48,12 @@ func (s *Server) cancelEmailOutbox(c *Ctx) error {
 
 func (s *Server) testWorkspaceEmail(c *Ctx) error {
 	var body struct {
-		To     string         `json:"to"`
-		Config map[string]any `json:"config"`
+		To string `json:"to"`
 	}
 	if err := c.Bind(&body); err != nil {
 		return err
 	}
-	cfg := body.Config
-	if cfg == nil {
-		ws, err := s.Svc.GetWorkspaceEmailSettings(c.R.Context(), c.WS.ID)
-		if err != nil {
-			return err
-		}
-		cfg = map[string]any{"smtp": ws.SMTP, "from_address": ws.FromAddress}
-	}
-	res, err := s.Svc.TestInstanceEmail(c.R.Context(), cfg, body.To, c.P.UserID)
+	res, err := s.Svc.TestWorkspaceEmail(c.R.Context(), c.WS.ID, body.To, c.P.UserID)
 	if err != nil {
 		return err
 	}

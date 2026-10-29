@@ -74,7 +74,7 @@ func TestEmailDailyQuota(t *testing.T) {
 	_, err = tx.Exec(ctx, `insert into meadow.email_outbox(workspace_id, app_slug, idempotency_key, from_addr, to_addrs, subject, text_body, message_id, created_at)
 		values ($1,'a','x','f@x','{t@x}','s','b','<1>', now())`, f.wsA.ID)
 	must(t, err)
-	if err := f.s.checkEmailDailyQuota(ctx, tx, f.wsA.ID); err == nil {
+	if err := f.s.checkEmailDailyQuota(ctx, tx, f.wsA.ID, 1); err == nil {
 		t.Fatal("expected quota")
 	}
 	must(t, tx.Rollback(ctx))
@@ -87,7 +87,7 @@ func TestEmailAntiSpamArgs(t *testing.T) {
 	a := &manifest.Action{AllowAnonymous: true}
 	em := &manifest.EmailStep{To: []string{"{{args.email}}"}}
 	_, err := f.s.resolveEmailRecipients(ctx, nil, rt, a, em, map[string]*manifest.Arg{"email": {Type: "text"}}, nil, map[string]string{"args.email": "x@y.test"})
-	if err == nil || !strings.Contains(err.Error(), "anonymous") {
+	if err == nil || !strings.Contains(err.Error(), "dynamic") {
 		t.Fatalf("expected anti-spam error, got %v", err)
 	}
 }
@@ -169,8 +169,10 @@ func TestEmailDispatchRetryBackoff(t *testing.T) {
 	must(t, err)
 	var id string
 	must(t, f.s.DB.QueryRow(ctx, `select id from meadow.email_outbox where workspace_id=$1`, f.wsA.ID).Scan(&id))
+	_, err = f.s.DB.Exec(ctx, `update meadow.email_outbox set status='sending', locked_by='test-node', attempts=1 where id=$1`, id)
+	must(t, err)
 	sender := &failSender{err: &email.TemporaryError{Msg: "451 try again"}}
-	f.s.deliverEmail(ctx, id, sender)
+	f.s.deliverEmail(ctx, id, "test-node", sender)
 	var st, last string
 	var next time.Time
 	must(t, f.s.DB.QueryRow(ctx, `select status, coalesce(last_error,''), next_attempt_at from meadow.email_outbox where id=$1`, id).

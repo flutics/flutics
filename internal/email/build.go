@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"mime"
 	"mime/multipart"
+	"mime/quotedprintable"
+	"net/mail"
 	"net/textproto"
 	"strings"
 	"time"
@@ -33,6 +35,18 @@ type Message struct {
 	App           string
 }
 
+func formatHeaderAddress(raw string) (string, error) {
+	raw = stripCRLF(raw)
+	if raw == "" {
+		return "", nil
+	}
+	addr, err := mail.ParseAddress(raw)
+	if err != nil {
+		return "", err
+	}
+	return addr.String(), nil
+}
+
 // Build produces RFC 5322 bytes for SMTP DATA.
 func Build(msg Message) ([]byte, error) {
 	if msg.MessageID == "" {
@@ -40,9 +54,13 @@ func Build(msg Message) ([]byte, error) {
 		rand.Read(id)
 		msg.MessageID = fmt.Sprintf("<%s@meadow.local>", hex.EncodeToString(id))
 	}
+	from, err := formatHeaderAddress(msg.From)
+	if err != nil {
+		return nil, err
+	}
 	subject := mime.QEncoding.Encode("utf-8", stripCRLF(msg.Subject))
 	var head bytes.Buffer
-	head.WriteString(fmt.Sprintf("From: %s\r\n", msg.From))
+	head.WriteString(fmt.Sprintf("From: %s\r\n", from))
 	head.WriteString(fmt.Sprintf("Date: %s\r\n", time.Now().UTC().Format(time.RFC1123Z)))
 	head.WriteString(fmt.Sprintf("Message-ID: %s\r\n", msg.MessageID))
 	head.WriteString(fmt.Sprintf("Subject: %s\r\n", subject))
@@ -55,7 +73,11 @@ func Build(msg Message) ([]byte, error) {
 		head.WriteString("Cc: " + strings.Join(msg.Cc, ", ") + "\r\n")
 	}
 	if msg.ReplyTo != "" {
-		head.WriteString("Reply-To: " + stripCRLF(msg.ReplyTo) + "\r\n")
+		reply, err := formatHeaderAddress(msg.ReplyTo)
+		if err != nil {
+			return nil, err
+		}
+		head.WriteString("Reply-To: " + reply + "\r\n")
 	}
 	if msg.Workspace != "" {
 		head.WriteString("X-Meadow-Workspace: " + stripCRLF(msg.Workspace) + "\r\n")
@@ -75,8 +97,13 @@ func Build(msg Message) ([]byte, error) {
 			ct = "text/html; charset=utf-8"
 			payload = msg.HTML
 		}
-		head.WriteString("Content-Type: " + ct + "\r\n\r\n")
-		head.WriteString(payload)
+		head.WriteString("Content-Type: " + ct + "\r\n")
+		head.WriteString("Content-Transfer-Encoding: quoted-printable\r\n\r\n")
+		var qp bytes.Buffer
+		w := quotedprintable.NewWriter(&qp)
+		w.Write([]byte(payload))
+		w.Close()
+		head.Write(qp.Bytes())
 		return head.Bytes(), nil
 	}
 
@@ -90,12 +117,22 @@ func Build(msg Message) ([]byte, error) {
 	altW := multipart.NewWriter(mixPart)
 	altW.SetBoundary(altBoundary)
 	if msg.Text != "" {
-		p, _ := altW.CreatePart(textproto.MIMEHeader{"Content-Type": {"text/plain; charset=utf-8"}})
-		p.Write([]byte(msg.Text))
+		p, _ := altW.CreatePart(textproto.MIMEHeader{
+			"Content-Type":              {"text/plain; charset=utf-8"},
+			"Content-Transfer-Encoding": {"quoted-printable"},
+		})
+		w := quotedprintable.NewWriter(p)
+		w.Write([]byte(msg.Text))
+		w.Close()
 	}
 	if msg.HTML != "" {
-		p, _ := altW.CreatePart(textproto.MIMEHeader{"Content-Type": {"text/html; charset=utf-8"}})
-		p.Write([]byte(msg.HTML))
+		p, _ := altW.CreatePart(textproto.MIMEHeader{
+			"Content-Type":              {"text/html; charset=utf-8"},
+			"Content-Transfer-Encoding": {"quoted-printable"},
+		})
+		w := quotedprintable.NewWriter(p)
+		w.Write([]byte(msg.HTML))
+		w.Close()
 	}
 	altW.Close()
 	for _, att := range msg.Attachments {
@@ -103,10 +140,16 @@ func Build(msg Message) ([]byte, error) {
 		if ct == "" {
 			ct = "application/octet-stream"
 		}
+		fn := stripCRLF(att.Filename)
+		if fn == "" {
+			fn = "attachment"
+		}
+		disp := mime.FormatMediaType("attachment", map[string]string{"filename": fn})
+		typeHdr := mime.FormatMediaType(ct, map[string]string{"name": fn})
 		p, _ := mix.CreatePart(textproto.MIMEHeader{
-			"Content-Type":              {ct + `; name="` + att.Filename + `"`},
+			"Content-Type":              {typeHdr},
 			"Content-Transfer-Encoding": {"base64"},
-			"Content-Disposition":       {`attachment; filename="` + att.Filename + `"`},
+			"Content-Disposition":       {disp},
 		})
 		enc := base64.StdEncoding.EncodeToString(att.Data)
 		p.Write([]byte(enc))
