@@ -185,14 +185,14 @@ func (c *Client) executeOnce(ctx context.Context, account string, a Auth, st Sta
 	}
 	if c.shouldStreamStatement(st) {
 		res := &Result{}
-		meta, _, err := streamStatementResponse(resp.Body, st, res, 0)
+		meta, _, err := c.streamStatementResponse(resp.Body, st, res, 0)
 		if err != nil {
 			return nil, err
 		}
 		if meta.Code != "" && meta.Code != "090001" {
 			return nil, MapAPIError(resp.StatusCode, meta.Code, meta.Message).WithQueryID(meta.Handle)
 		}
-		if err := validateStatementHandle(meta.Handle); err != nil {
+		if err := validateStatementHandleAfterStream(meta, res); err != nil {
 			return nil, err
 		}
 		res.QueryID = meta.Handle
@@ -271,8 +271,15 @@ func (c *Client) appendPartition(ctx context.Context, base, token, typ, handle s
 		return curBytes, parseHTTPError(resp.StatusCode, b)
 	}
 	if c.shouldStreamStatement(st) {
-		_, curBytes, err := streamStatementResponse(resp.Body, st, res, curBytes)
-		return curBytes, err
+		_, curBytes, err := c.streamStatementResponse(resp.Body, st, res, curBytes)
+		if err != nil {
+			if errors.Is(err, ErrResponseTooLarge) && len(res.Rows) > 0 {
+				res.Truncated = true
+				return curBytes, nil
+			}
+			return curBytes, err
+		}
+		return curBytes, nil
 	}
 	b, err := c.readBody(resp)
 	if err != nil {
@@ -366,12 +373,15 @@ func (c *Client) fetchPartition(ctx context.Context, base, token, typ, handle st
 	}
 	if c.shouldStreamStatement(st) {
 		res := &Result{}
-		meta, _, err := streamStatementResponse(resp.Body, st, res, 0)
+		meta, _, err := c.streamStatementResponse(resp.Body, st, res, 0)
 		if err != nil {
 			return nil, false, err
 		}
 		if meta.Code != "" && meta.Code != "090001" && len(res.Rows) == 0 && len(res.Columns) == 0 {
 			return nil, false, MapAPIError(resp.StatusCode, meta.Code, meta.Message).WithQueryID(handle)
+		}
+		if err := validateStatementHandleAfterStream(meta, res); err != nil {
+			return nil, false, err
 		}
 		res.QueryID = meta.Handle
 		if meta.PartitionCount <= 1 || res.Truncated {
