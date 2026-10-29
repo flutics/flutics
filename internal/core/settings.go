@@ -141,7 +141,7 @@ func (s *Service) StorageConfig(ctx context.Context) (storage.Config, string, er
 }
 
 func validKey(key string) error {
-	if key == SettingRetention {
+	if key == SettingRetention || key == SettingEmail {
 		return nil
 	}
 	if _, ok := secretPaths[key]; !ok {
@@ -154,6 +154,9 @@ func validKey(key string) error {
 func (s *Service) GetSetting(ctx context.Context, key string) (*SettingView, error) {
 	if key == SettingRetention {
 		return s.GetRetentionSetting(ctx)
+	}
+	if key == SettingEmail {
+		return s.GetInstanceEmailSetting(ctx)
 	}
 	if err := validKey(key); err != nil {
 		return nil, err
@@ -229,6 +232,10 @@ func (s *Service) TestSetting(ctx context.Context, key string, in SettingInput) 
 	if key == SettingRetention {
 		return nil, ErrNotFound
 	}
+	if key == SettingEmail {
+		to, _ := in.Config["test_to"].(string)
+		return s.TestInstanceEmail(ctx, in.Config, to, "")
+	}
 	m, err := s.merge(ctx, key, in)
 	if err != nil {
 		return nil, err
@@ -252,6 +259,9 @@ func (s *Service) TestSetting(ctx context.Context, key string, in SettingInput) 
 func (s *Service) SaveSetting(ctx context.Context, key string, in SettingInput, userID string) (*SettingView, error) {
 	if key == SettingRetention {
 		return s.SaveRetentionSetting(ctx, in, userID)
+	}
+	if key == SettingEmail {
+		return s.SaveInstanceEmailSetting(ctx, in.Config, userID)
 	}
 	m, err := s.merge(ctx, key, in)
 	if err != nil {
@@ -298,6 +308,14 @@ func (s *Service) SaveSetting(ctx context.Context, key string, in SettingInput, 
 func (s *Service) ResetSetting(ctx context.Context, key string, userID string) (*SettingView, error) {
 	if key == SettingRetention {
 		return s.ResetRetentionSetting(ctx, userID)
+	}
+	if key == SettingEmail {
+		if _, err := s.DB.Exec(ctx, `delete from meadow.instance_settings where key = $1`, SettingEmail); err != nil {
+			return nil, err
+		}
+		cluster.Notify(ctx, s.DB, cluster.ChanSettings, SettingEmail)
+		s.Audit(ctx, "", userID, "", "settings.reset", SettingEmail, nil)
+		return s.GetInstanceEmailSetting(ctx)
 	}
 	if err := validKey(key); err != nil {
 		return nil, err

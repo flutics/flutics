@@ -762,8 +762,8 @@ type StorageView = {
 
 function DataRetention() {
   const toast = useToast();
-  const [view, setView] = useState<{ source: string; config: { events_days: number; webhook_deliveries_days: number; audit_days: number }; updated_at?: string; updated_by?: string } | null>(null);
-  const [cfg, setCfg] = useState<{ events_days: number; webhook_deliveries_days: number; audit_days: number } | null>(null);
+  const [view, setView] = useState<{ source: string; config: { events_days: number; webhook_deliveries_days: number; audit_days: number; email_days?: number }; updated_at?: string; updated_by?: string } | null>(null);
+  const [cfg, setCfg] = useState<{ events_days: number; webhook_deliveries_days: number; audit_days: number; email_days: number } | null>(null);
   const [busy, setBusy] = useState('');
   useEffect(() => {
     get('/admin/settings/retention').then((v: any) => {
@@ -772,6 +772,7 @@ function DataRetention() {
         events_days: v.config.events_days ?? 90,
         webhook_deliveries_days: v.config.webhook_deliveries_days ?? 30,
         audit_days: v.config.audit_days ?? 365,
+        email_days: v.config.email_days ?? 90,
       });
     });
   }, []);
@@ -825,6 +826,10 @@ function DataRetention() {
       <div className="fld">
         <label>Webhook deliveries (days)</label>
         <Input type="number" min={0} value={cfg.webhook_deliveries_days} onChange={(e) => setCfg({ ...cfg, webhook_deliveries_days: parseInt(e.target.value, 10) || 0 })} />
+      </div>
+      <div className="fld">
+        <label>Email outbox (days)</label>
+        <Input type="number" min={0} value={cfg.email_days} onChange={(e) => setCfg({ ...cfg, email_days: parseInt(e.target.value, 10) || 0 })} />
       </div>
       <div className="fld">
         <label>Audit log (days)</label>
@@ -1642,6 +1647,191 @@ function AllowlistsAdmin() {
   );
 }
 
+function SecretsAdmin() {
+  const { ws, me } = useShell();
+  const toast = useToast();
+  const [items, setItems] = useState<{ name: string; kind: string; description?: string; used_by?: { kind: string; name: string }[] }[]>([]);
+  const [name, setName] = useState('');
+  const [value, setValue] = useState('');
+  const inst = me.instance_admin;
+  const load = () =>
+    (inst ? get('/admin/secrets') : get(`/workspaces/${ws.slug}/secrets`)).then((r: any) => setItems(r || []));
+  useEffect(() => {
+    load();
+  }, [ws.slug, inst]);
+  const save = async () => {
+    if (!name.trim()) return;
+    const path = inst ? `/admin/secrets/${encodeURIComponent(name.trim())}` : `/workspaces/${ws.slug}/secrets/${encodeURIComponent(name.trim())}`;
+    await put(path, { value, kind: 'generic', description: '' });
+    setValue('');
+    toast('Secret saved');
+    load();
+  };
+  const remove = async (n: string) => {
+    const path = inst ? `/admin/secrets/${encodeURIComponent(n)}` : `/workspaces/${ws.slug}/secrets/${encodeURIComponent(n)}`;
+    await del(path);
+    toast('Secret deleted');
+    load();
+  };
+  return (
+    <div className="panel" style={{ maxWidth: 720 }}>
+      <h3 style={{ marginTop: 0 }}>Secrets</h3>
+      <p className="ds">Write-only values for webhooks, SMTP, and manifest references. Names and usage are shown; values are never returned.</p>
+      <table className="tbl">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Kind</th>
+            <th>Used by</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((s) => (
+            <tr key={s.name}>
+              <td className="mono">{s.name}</td>
+              <td>{s.kind}</td>
+              <td className="mini">{(s.used_by || []).map((u) => `${u.kind}:${u.name}`).join(', ') || '—'}</td>
+              <td>
+                <button className="btn sm gh" onClick={() => remove(s.name)}>
+                  Delete
+                </button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="fld" style={{ marginTop: 16 }}>
+        <label>Name</label>
+        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="smtp_password" />
+      </div>
+      <div className="fld">
+        <label>Value</label>
+        <Input.Password value={value} onChange={(e) => setValue(e.target.value)} placeholder="Stored encrypted; leave empty to keep" />
+      </div>
+      <button className="btn p" onClick={save}>
+        Save secret
+      </button>
+    </div>
+  );
+}
+
+function EmailAdmin() {
+  const { ws, me } = useShell();
+  const toast = useToast();
+  const [wsCfg, setWsCfg] = useState<any>(null);
+  const [instCfg, setInstCfg] = useState<any>(null);
+  const [outbox, setOutbox] = useState<any[]>([]);
+  const [testTo, setTestTo] = useState('');
+  useEffect(() => {
+    get(`/workspaces/${ws.slug}/email`).then(setWsCfg);
+    get(`/workspaces/${ws.slug}/email/outbox`).then((r: any) => setOutbox(r.items || []));
+    if (me.instance_admin) get('/admin/settings/email').then(setInstCfg);
+  }, [ws.slug, me.instance_admin]);
+  if (!wsCfg) return null;
+  const saveWs = async () => {
+    await put(`/workspaces/${ws.slug}/email`, wsCfg);
+    toast('Email settings saved');
+  };
+  const saveInst = async () => {
+    if (!instCfg) return;
+    await put('/admin/settings/email', { config: instCfg.config });
+    toast('Instance email saved');
+  };
+  const testSend = async () => {
+    const r = await post(`/workspaces/${ws.slug}/email/test`, { to: testTo });
+    toast(r.ok ? 'Test sent' : r.error || 'Test failed', r.ok ? 'success' : 'error');
+  };
+  return (
+    <>
+      {me.instance_admin && instCfg && (
+        <div className="panel" style={{ maxWidth: 720, marginBottom: 16 }}>
+          <h3 style={{ marginTop: 0 }}>Instance SMTP</h3>
+          <div className="fld">
+            <label>From address</label>
+            <Input value={instCfg.config?.from_address || ''} onChange={(e) => setInstCfg({ ...instCfg, config: { ...instCfg.config, from_address: e.target.value } })} />
+          </div>
+          <div className="fld">
+            <label>SMTP host</label>
+            <Input value={instCfg.config?.smtp?.host || ''} onChange={(e) => setInstCfg({ ...instCfg, config: { ...instCfg.config, smtp: { ...(instCfg.config?.smtp || {}), host: e.target.value } } })} />
+          </div>
+          <div className="fld">
+            <label>Port / TLS</label>
+            <Input style={{ width: 100, marginRight: 8 }} type="number" value={instCfg.config?.smtp?.port || 587} onChange={(e) => setInstCfg({ ...instCfg, config: { ...instCfg.config, smtp: { ...(instCfg.config?.smtp || {}), port: parseInt(e.target.value, 10) } } })} />
+            <Select style={{ width: 140 }} value={instCfg.config?.smtp?.tls || 'starttls'} onChange={(v) => setInstCfg({ ...instCfg, config: { ...instCfg.config, smtp: { ...(instCfg.config?.smtp || {}), tls: v } } })} options={[{ value: 'starttls', label: 'STARTTLS' }, { value: 'implicit', label: 'Implicit TLS' }]} />
+          </div>
+          <div className="fld">
+            <label>Password secret (vault name)</label>
+            <Input placeholder={instCfg.config?.smtp?.password_secret_set ? '•••• (set)' : 'smtp_password'} onChange={(e) => setInstCfg({ ...instCfg, config: { ...instCfg.config, smtp: { ...(instCfg.config?.smtp || {}), password_secret: e.target.value } } })} />
+          </div>
+          <button className="btn p" onClick={saveInst}>
+            Save instance email
+          </button>
+        </div>
+      )}
+      <div className="panel" style={{ maxWidth: 720, marginBottom: 16 }}>
+        <h3 style={{ marginTop: 0 }}>Workspace email</h3>
+        <div className="srow">
+          <div className="l">
+            <b>Enabled</b>
+          </div>
+          <Switch on={wsCfg.enabled !== false} onChange={(v) => setWsCfg({ ...wsCfg, enabled: v })} />
+        </div>
+        <div className="fld">
+          <label>From address</label>
+          <Input value={wsCfg.from_address || ''} onChange={(e) => setWsCfg({ ...wsCfg, from_address: e.target.value })} />
+        </div>
+        <div className="fld">
+          <label>Test send to</label>
+          <Input value={testTo} onChange={(e) => setTestTo(e.target.value)} placeholder="you@example.com" />
+          <button className="btn sm" style={{ marginTop: 8 }} onClick={testSend}>
+            Send test
+          </button>
+        </div>
+        <button className="btn p" onClick={saveWs}>
+          Save workspace email
+        </button>
+      </div>
+      <div className="panel" style={{ maxWidth: 920 }}>
+        <h3 style={{ marginTop: 0 }}>Delivery log</h3>
+        <table className="tbl">
+          <thead>
+            <tr>
+              <th>Status</th>
+              <th>Subject</th>
+              <th>To</th>
+              <th>App</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {outbox.map((r) => (
+              <tr key={r.id}>
+                <td>{r.status}</td>
+                <td>{r.subject}</td>
+                <td className="mono mini">{(r.to_addrs || []).join(', ')}</td>
+                <td>{r.app_slug}</td>
+                <td>
+                  {r.status === 'failed' && (
+                    <button className="btn sm" onClick={() => post(`/workspaces/${ws.slug}/email/outbox/${r.id}/retry`).then(() => get(`/workspaces/${ws.slug}/email/outbox`).then((x: any) => setOutbox(x.items || [])))}>
+                      Retry
+                    </button>
+                  )}
+                  {(r.status === 'queued' || r.status === 'failed') && (
+                    <button className="btn sm gh" onClick={() => post(`/workspaces/${ws.slug}/email/outbox/${r.id}/cancel`).then(() => get(`/workspaces/${ws.slug}/email/outbox`).then((x: any) => setOutbox(x.items || [])))}>
+                      Cancel
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
 export function Settings() {
   const { tab = 'profile' } = useParams();
   const { can, path, me } = useShell();
@@ -1651,7 +1841,7 @@ export function Settings() {
     ['tokens', 'API tokens'],
     ['connected', 'Connected apps'],
   ];
-  if (can('workspaces:update')) tabs.push(['branding', 'Branding'], ['sso', 'SSO & SCIM'], ['connections', 'Connections'], ['quotas', 'Quotas'], ['allowlists', 'Allowlists']);
+  if (can('workspaces:update')) tabs.push(['branding', 'Branding'], ['sso', 'SSO & SCIM'], ['connections', 'Connections'], ['secrets', 'Secrets'], ['email', 'Email'], ['quotas', 'Quotas'], ['allowlists', 'Allowlists']);
   if (me.instance_admin) tabs.push(['storage', 'Storage'], ['retention', 'Data retention'], ['telemetry', 'Telemetry'], ['oauth', 'OAuth clients']);
   return (
     <div className="pg">
@@ -1660,7 +1850,7 @@ export function Settings() {
         {tabs.map(([k, l]) => (
           <ShellLink key={k} to={path('settings/' + k)} className={tab === k ? 'on' : ''}>
             {l}
-            {(k === 'branding' || k === 'sso' || k === 'connections' || k === 'quotas' || k === 'allowlists' || k === 'storage' || k === 'retention' || k === 'telemetry') && (
+            {(k === 'branding' || k === 'sso' || k === 'connections' || k === 'secrets' || k === 'email' || k === 'quotas' || k === 'allowlists' || k === 'storage' || k === 'retention' || k === 'telemetry') && (
               <span className="tg" style={{ marginLeft: 4 }}>
                 Admin
               </span>
@@ -1675,6 +1865,8 @@ export function Settings() {
       {tab === 'branding' && can('workspaces:update') && <WorkspaceBrandingAdmin />}
       {tab === 'sso' && can('workspaces:update') && <SSO />}
       {tab === 'connections' && can('workspaces:update') && <ConnectionsAdmin />}
+      {tab === 'secrets' && can('workspaces:update') && <SecretsAdmin />}
+      {tab === 'email' && can('workspaces:update') && <EmailAdmin />}
       {tab === 'quotas' && can('workspaces:update') && <QuotasAdmin />}
       {tab === 'allowlists' && can('workspaces:update') && <AllowlistsAdmin />}
       {tab === 'storage' && me.instance_admin && <Storage />}
