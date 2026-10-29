@@ -1,0 +1,145 @@
+package core
+
+import (
+	"context"
+)
+
+// ResealReport counts re-encrypted sealed columns.
+type ResealReport struct {
+	InstanceSettings int `json:"instance_settings"`
+	IdPConfigs       int `json:"idp_configs"`
+	Connections      int `json:"connections"`
+}
+
+type sealedRow struct {
+	key string
+	enc []byte
+}
+
+type sealedWS struct {
+	ws  string
+	enc []byte
+}
+
+type sealedID struct {
+	id  string
+	enc []byte
+}
+
+// Reseal re-encrypts every sealed column under the current MEADOW_SECRET (idempotent).
+func (s *Service) Reseal(ctx context.Context) (ResealReport, error) {
+	var rep ResealReport
+	ring := s.RingReseal()
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return rep, err
+	}
+	defer tx.Rollback(ctx)
+
+	settings := []sealedRow{}
+	rows, err := tx.Query(ctx, `select key, secrets_enc from meadow.instance_settings
+		where secrets_enc is not null and length(secrets_enc) > 0 for update`)
+	if err != nil {
+		return rep, err
+	}
+	for rows.Next() {
+		var r sealedRow
+		if err := rows.Scan(&r.key, &r.enc); err != nil {
+			rows.Close()
+			return rep, err
+		}
+		settings = append(settings, r)
+	}
+	rows.Close()
+
+	for _, r := range settings {
+		if !ring.NeedsReseal(r.enc) {
+			continue
+		}
+		plain, err := ring.Open(r.enc)
+		if err != nil {
+			return rep, errf(500, "decrypt %s secrets: %v", r.key, err)
+		}
+		next, err := ring.Seal(plain)
+		if err != nil {
+			return rep, err
+		}
+		if _, err := tx.Exec(ctx, `update meadow.instance_settings set secrets_enc = $2 where key = $1`, r.key, next); err != nil {
+			return rep, err
+		}
+		rep.InstanceSettings++
+	}
+
+	idps := []sealedWS{}
+	rows, err = tx.Query(ctx, `select workspace_id, client_secret_enc from meadow.idp_configs
+		where client_secret_enc is not null and length(client_secret_enc) > 0 for update`)
+	if err != nil {
+		return rep, err
+	}
+	for rows.Next() {
+		var r sealedWS
+		if err := rows.Scan(&r.ws, &r.enc); err != nil {
+			rows.Close()
+			return rep, err
+		}
+		idps = append(idps, r)
+	}
+	rows.Close()
+
+	for _, r := range idps {
+		if !ring.NeedsReseal(r.enc) {
+			continue
+		}
+		plain, err := ring.Open(r.enc)
+		if err != nil {
+			return rep, err
+		}
+		next, err := ring.Seal(plain)
+		if err != nil {
+			return rep, err
+		}
+		if _, err := tx.Exec(ctx, `update meadow.idp_configs set client_secret_enc = $2 where workspace_id = $1`, r.ws, next); err != nil {
+			return rep, err
+		}
+		rep.IdPConfigs++
+	}
+
+	conns := []sealedID{}
+	rows, err = tx.Query(ctx, `select id, oauth_client_secret_enc from meadow.connections
+		where oauth_client_secret_enc is not null and length(oauth_client_secret_enc) > 0 for update`)
+	if err != nil {
+		return rep, err
+	}
+	for rows.Next() {
+		var r sealedID
+		if err := rows.Scan(&r.id, &r.enc); err != nil {
+			rows.Close()
+			return rep, err
+		}
+		conns = append(conns, r)
+	}
+	rows.Close()
+
+	for _, r := range conns {
+		if !ring.NeedsReseal(r.enc) {
+			continue
+		}
+		plain, err := ring.Open(r.enc)
+		if err != nil {
+			return rep, err
+		}
+		next, err := ring.Seal(plain)
+		if err != nil {
+			return rep, err
+		}
+		if _, err := tx.Exec(ctx, `update meadow.connections set oauth_client_secret_enc = $2 where id = $1`, r.id, next); err != nil {
+			return rep, err
+		}
+		rep.Connections++
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return rep, err
+	}
+	return rep, nil
+}

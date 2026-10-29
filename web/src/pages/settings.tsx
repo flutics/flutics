@@ -499,6 +499,7 @@ function SSO() {
   const [cfg, setCfg] = useState<any>(null);
   const [oidc, setOidc] = useState<any>(null);
   const [scimToken, setScimToken] = useState<string | null>(null);
+  const [scimDays, setScimDays] = useState('');
   const load = useCallback(async () => {
     const c = await get(`/workspaces/${ws.slug}/sso`);
     setCfg(c);
@@ -519,8 +520,11 @@ function SSO() {
     }
   };
   const newScim = async () => {
-    const r = await post(`/workspaces/${ws.slug}/scim-tokens`);
+    const body: Record<string, unknown> = {};
+    if (scimDays.trim()) body.expires_in_days = parseInt(scimDays, 10);
+    const r = await post(`/workspaces/${ws.slug}/scim-tokens`, body);
     setScimToken(r.token);
+    setScimDays('');
     load();
   };
   const revokeScim = async (id: string) => {
@@ -625,6 +629,7 @@ function SSO() {
               <th>Token</th>
               <th>Created</th>
               <th>Last used</th>
+              <th>Expires</th>
               <th></th>
             </tr>
           </thead>
@@ -634,6 +639,7 @@ function SSO() {
                 <td className="mono">{t.prefix}…</td>
                 <td className="sub">{fmtDate(t.created_at)}</td>
                 <td className="sub">{t.last_used_at ? ago(t.last_used_at) : 'Never'}</td>
+                <td className="sub">{t.expires_at ? fmtDate(t.expires_at) : 'Never'}</td>
                 <td style={{ textAlign: 'right' }}>
                   <button className="btn sm gh" style={{ color: 'var(--red)' }} onClick={() => revokeScim(t.id)}>
                     Revoke
@@ -648,6 +654,10 @@ function SSO() {
             )}
           </tbody>
         </table>
+        <div className="fld" style={{ marginBottom: 12, maxWidth: 200 }}>
+          <label>Optional expiry (days)</label>
+          <Input placeholder="Never" value={scimDays} onChange={(e) => setScimDays(e.target.value)} />
+        </div>
         <button className="btn sm" onClick={newScim}>
           <I n="key" />
           {cfg.scim_tokens.length ? 'Rotate token' : 'Generate token'}
@@ -668,6 +678,93 @@ type StorageView = {
   updated_at?: string;
   updated_by?: string;
 };
+
+function DataRetention() {
+  const toast = useToast();
+  const [view, setView] = useState<{ source: string; config: { events_days: number; webhook_deliveries_days: number; audit_days: number }; updated_at?: string; updated_by?: string } | null>(null);
+  const [cfg, setCfg] = useState<{ events_days: number; webhook_deliveries_days: number; audit_days: number } | null>(null);
+  const [busy, setBusy] = useState('');
+  useEffect(() => {
+    get('/admin/settings/retention').then((v: any) => {
+      setView(v);
+      setCfg({
+        events_days: v.config.events_days ?? 90,
+        webhook_deliveries_days: v.config.webhook_deliveries_days ?? 30,
+        audit_days: v.config.audit_days ?? 365,
+      });
+    });
+  }, []);
+  if (!view || !cfg) return null;
+  const save = async () => {
+    setBusy('save');
+    try {
+      const v = await put('/admin/settings/retention', { config: cfg });
+      setView(v);
+      setCfg(v.config);
+      toast('Retention saved');
+    } catch (e: any) {
+      toast(e.message, 'error');
+    } finally {
+      setBusy('');
+    }
+  };
+  const reset = async () => {
+    setBusy('reset');
+    try {
+      const v = await del('/admin/settings/retention');
+      setView(v);
+      setCfg(v.config);
+      toast('Using server defaults');
+    } catch (e: any) {
+      toast(e.message, 'error');
+    } finally {
+      setBusy('');
+    }
+  };
+  return (
+    <div className="panel" style={{ maxWidth: 620 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <h3>Data retention</h3>
+        <span className="tg">{view.source === 'env' ? 'Server defaults' : 'Saved setting'}</span>
+      </div>
+      <p className="ds">Daily purge of platform events, webhook delivery log, and audit history. Sessions expire on their own TTL.</p>
+      {view.updated_at && (
+        <dl className="kv" style={{ margin: '12px 0' }}>
+          <dt>Updated</dt>
+          <dd>
+            {ago(view.updated_at)}
+            {view.updated_by ? ` by ${view.updated_by}` : ''}
+          </dd>
+        </dl>
+      )}
+      <div className="fld">
+        <label>Events (days)</label>
+        <Input type="number" min={0} value={cfg.events_days} onChange={(e) => setCfg({ ...cfg, events_days: parseInt(e.target.value, 10) || 0 })} />
+      </div>
+      <div className="fld">
+        <label>Webhook deliveries (days)</label>
+        <Input type="number" min={0} value={cfg.webhook_deliveries_days} onChange={(e) => setCfg({ ...cfg, webhook_deliveries_days: parseInt(e.target.value, 10) || 0 })} />
+      </div>
+      <div className="fld">
+        <label>Audit log (days)</label>
+        <Input type="number" min={0} value={cfg.audit_days} onChange={(e) => setCfg({ ...cfg, audit_days: parseInt(e.target.value, 10) || 0 })} />
+      </div>
+      <p className="mini" style={{ marginTop: 8 }}>
+        Audit default follows <span className="mono">MEADOW_AUDIT_RETENTION_DAYS</span> until you save here. Use 0 to keep a category forever.
+      </p>
+      <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
+        <button className="btn p" disabled={!!busy} onClick={save}>
+          Save
+        </button>
+        {view.source === 'settings' && (
+          <button className="btn gh" disabled={!!busy} onClick={reset}>
+            Reset to defaults
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
 
 function Storage() {
   const toast = useToast();
@@ -1474,7 +1571,7 @@ export function Settings() {
     ['connected', 'Connected apps'],
   ];
   if (can('workspaces:update')) tabs.push(['branding', 'Branding'], ['sso', 'SSO & SCIM'], ['connections', 'Connections'], ['quotas', 'Quotas'], ['allowlists', 'Allowlists']);
-  if (me.instance_admin) tabs.push(['storage', 'Storage'], ['telemetry', 'Telemetry'], ['oauth', 'OAuth clients']);
+  if (me.instance_admin) tabs.push(['storage', 'Storage'], ['retention', 'Data retention'], ['telemetry', 'Telemetry'], ['oauth', 'OAuth clients']);
   return (
     <div className="pg">
       <PageH title="Settings" />
@@ -1482,7 +1579,7 @@ export function Settings() {
         {tabs.map(([k, l]) => (
           <ShellLink key={k} to={path('settings/' + k)} className={tab === k ? 'on' : ''}>
             {l}
-            {(k === 'branding' || k === 'sso' || k === 'connections' || k === 'quotas' || k === 'allowlists' || k === 'storage' || k === 'telemetry') && (
+            {(k === 'branding' || k === 'sso' || k === 'connections' || k === 'quotas' || k === 'allowlists' || k === 'storage' || k === 'retention' || k === 'telemetry') && (
               <span className="tg" style={{ marginLeft: 4 }}>
                 Admin
               </span>
@@ -1500,6 +1597,7 @@ export function Settings() {
       {tab === 'quotas' && can('workspaces:update') && <QuotasAdmin />}
       {tab === 'allowlists' && can('workspaces:update') && <AllowlistsAdmin />}
       {tab === 'storage' && me.instance_admin && <Storage />}
+      {tab === 'retention' && me.instance_admin && <DataRetention />}
       {tab === 'telemetry' && me.instance_admin && (
         <>
           <SoftwareUpdates />

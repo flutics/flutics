@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -31,11 +32,13 @@ type Service struct {
 	rtCache sync.Map    // version id -> *appRuntime
 
 	auditCh chan auditEventRow // async audit writer (nil in some tests)
+
+	startedAt time.Time
 }
 
 // New creates a service.
 func New(db *pgxpool.Pool, st storage.Storage, cfg config.Config) *Service {
-	return &Service{DB: db, Store: st, Cfg: cfg, Limiter: NewLimiter(), Usage: &Usage{}}
+	return &Service{DB: db, Store: st, Cfg: cfg, Limiter: NewLimiter(), Usage: &Usage{}, startedAt: time.Now()}
 }
 
 // Error carries an HTTP-ish status and a user-facing message.

@@ -252,12 +252,12 @@ func (s *Service) MarkUploadConsumed(ctx context.Context, uploadID string) error
 }
 
 // SignedFileURL returns a short-lived URL to stream an upload after access checks.
-func (s *Service) SignedFileURL(ctx context.Context, appID, uploadID, secret string, id *Identity) (string, time.Time, error) {
+func (s *Service) SignedFileURL(ctx context.Context, appID, uploadID string, id *Identity) (string, time.Time, error) {
 	if err := s.assertFileAccess(ctx, appID, uploadID, id); err != nil {
 		return "", time.Time{}, err
 	}
 	exp := time.Now().Add(10 * time.Minute)
-	sig := signFileToken(secret, uploadID, exp)
+	sig := signFileToken(s.Cfg.Secret, uploadID, exp)
 	url := fmt.Sprintf("/api/v1/rt/files/%s?exp=%d&sig=%s", uploadID, exp.Unix(), sig)
 	return url, exp, nil
 }
@@ -267,6 +267,15 @@ func signFileToken(secret, uploadID string, exp time.Time) string {
 	mac.Write([]byte(uploadID))
 	mac.Write([]byte(fmt.Sprintf(":%d", exp.Unix())))
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+func (s *Service) verifySignedFileToken(uploadID string, expUnix int64, sig string) bool {
+	for _, sec := range s.Ring().HMACVerifySecrets() {
+		if verifyFileToken(sec, uploadID, expUnix, sig) {
+			return true
+		}
+	}
+	return false
 }
 
 func verifyFileToken(secret, uploadID string, expUnix int64, sig string) bool {
@@ -308,8 +317,8 @@ func (s *Service) assertFileAccess(ctx context.Context, appID, uploadID string, 
 }
 
 // OpenSignedUpload streams an upload validated by a signed URL (no bearer token).
-func (s *Service) OpenSignedUpload(ctx context.Context, uploadID, secret string, expUnix int64, sig string) ([]byte, string, error) {
-	if !verifyFileToken(secret, uploadID, expUnix, sig) {
+func (s *Service) OpenSignedUpload(ctx context.Context, uploadID string, expUnix int64, sig string) ([]byte, string, error) {
+	if !s.verifySignedFileToken(uploadID, expUnix, sig) {
 		return nil, "", errf(403, "invalid or expired file URL")
 	}
 	var key, ct string

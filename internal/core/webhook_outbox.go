@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/meadow-platform/meadow/internal/config"
 	"github.com/meadow-platform/meadow/internal/events"
 	"github.com/meadow-platform/meadow/internal/manifest"
 )
@@ -32,14 +33,10 @@ func (s *Service) sendWebhookHTTP(ctx context.Context, wsID, method, target stri
 	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil {
 		return 0, errf(400, "invalid webhook URL")
 	}
-	signing := s.Cfg.WebhookSigning
-	if signName != "" {
-		signing = os.Getenv("MEADOW_SECRET_" + strings.ToUpper(signName))
-		if signing == "" {
-			return 0, errf(500, "webhook signing secret %q is not configured", signName)
-		}
+	if signName != "" && len(config.WebhookSigningSecrets(signName, s.Cfg)) == 0 {
+		return 0, errf(500, "webhook signing secret %q is not configured", signName)
 	}
-	got, err := s.doWebhook(ctx, wsID, method, u, headers, payload, signing, appSlug, actionID, correlationID, defaultWebhookTimeout, false)
+	got, err := s.doWebhook(ctx, wsID, method, u, headers, payload, signName, appSlug, actionID, correlationID, defaultWebhookTimeout, false)
 	if err != nil {
 		return 0, err
 	}

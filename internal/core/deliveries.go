@@ -165,7 +165,7 @@ func (s *Service) StageSDKDelivery(ctx context.Context, appID, filename, declare
 }
 
 // SignedDeliveryURL returns a short-lived URL to download or open a staged delivery.
-func (s *Service) SignedDeliveryURL(ctx context.Context, appID, uploadID, secret, disposition string) (string, time.Time, string, error) {
+func (s *Service) SignedDeliveryURL(ctx context.Context, appID, uploadID, disposition string) (string, time.Time, string, error) {
 	disposition = strings.ToLower(strings.TrimSpace(disposition))
 	if disposition != "attachment" && disposition != "inline" {
 		return "", time.Time{}, "", errf(400, "invalid disposition")
@@ -180,14 +180,14 @@ func (s *Service) SignedDeliveryURL(ctx context.Context, appID, uploadID, secret
 		return "", time.Time{}, "", err
 	}
 	exp := time.Now().Add(deliveryTTL)
-	sig := signDeliveryToken(secret, uploadID, exp, disposition)
+	sig := signDeliveryToken(s.Cfg.Secret, uploadID, exp, disposition)
 	url := fmt.Sprintf("/api/v1/rt/deliveries/%s?exp=%d&disp=%s&sig=%s", uploadID, exp.Unix(), disposition, sig)
 	return url, exp, name, nil
 }
 
 // OpenSignedDelivery streams a delivery validated by a signed URL.
-func (s *Service) OpenSignedDelivery(ctx context.Context, uploadID, secret string, expUnix int64, disposition, sig string) ([]byte, string, string, error) {
-	if !verifyDeliveryToken(secret, uploadID, expUnix, disposition, sig) {
+func (s *Service) OpenSignedDelivery(ctx context.Context, uploadID string, expUnix int64, disposition, sig string) ([]byte, string, string, error) {
+	if !s.verifySignedDeliveryToken(uploadID, expUnix, disposition, sig) {
 		return nil, "", "", errf(403, "invalid or expired file URL")
 	}
 	var key, ct, name string
@@ -238,6 +238,15 @@ func verifyDeliveryToken(secret, uploadID string, expUnix int64, disposition, si
 		return false
 	}
 	return len(got) == len(wantB) && subtle.ConstantTimeCompare(got, wantB) == 1
+}
+
+func (s *Service) verifySignedDeliveryToken(uploadID string, expUnix int64, disposition, sig string) bool {
+	for _, sec := range s.Ring().HMACVerifySecrets() {
+		if verifyDeliveryToken(sec, uploadID, expUnix, disposition, sig) {
+			return true
+		}
+	}
+	return false
 }
 
 func sanitizeDownloadName(name string) string {
