@@ -3,11 +3,13 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/meadow-platform/meadow/internal/auth"
+	"github.com/meadow-platform/meadow/internal/config"
 	"github.com/meadow-platform/meadow/internal/rbac"
 )
 
@@ -288,6 +290,7 @@ type IdPConfig struct {
 	Enabled         bool               `json:"enabled"`
 	JIT             bool               `json:"jit"`
 	RequireSSO      bool               `json:"require_sso"`
+	GroupsClaim     string             `json:"groups_claim"`
 	SSOEmailDomains SSOEmailDomainList `json:"sso_email_domains"`
 	Global          bool               `json:"global,omitempty"`
 }
@@ -296,8 +299,8 @@ type IdPConfig struct {
 func (s *Service) GetIdP(ctx context.Context, wsID string, withSecret bool) (*IdPConfig, error) {
 	c := &IdPConfig{WorkspaceID: wsID, Kind: "oidc"}
 	var enc []byte
-	err := s.DB.QueryRow(ctx, `select issuer, client_id, client_secret_enc, enabled, jit, require_sso from meadow.idp_configs where workspace_id = $1`, wsID).
-		Scan(&c.Issuer, &c.ClientID, &enc, &c.Enabled, &c.JIT, &c.RequireSSO)
+	err := s.DB.QueryRow(ctx, `select issuer, client_id, client_secret_enc, enabled, jit, require_sso, groups_claim from meadow.idp_configs where workspace_id = $1`, wsID).
+		Scan(&c.Issuer, &c.ClientID, &enc, &c.Enabled, &c.JIT, &c.RequireSSO, &c.GroupsClaim)
 	if noRows(err) {
 		if s.Cfg.OIDCIssuer != "" {
 			return &IdPConfig{WorkspaceID: wsID, Kind: "oidc", Issuer: s.Cfg.OIDCIssuer, ClientID: s.Cfg.OIDCClientID, ClientSecret: secretIf(withSecret, s.Cfg.OIDCClientSecret),
@@ -331,7 +334,7 @@ func secretIf(b bool, s string) string {
 }
 
 func (s *Service) PutIdP(ctx context.Context, wsID string, c *IdPConfig) error {
-	if c.Enabled && (!strings.HasPrefix(c.Issuer, "https://") && !strings.HasPrefix(c.Issuer, "http://localhost")) {
+	if c.Enabled && !idpIssuerAllowed(s.Cfg.Env, c.Issuer) {
 		return errf(400, "issuer must be an https URL")
 	}
 	domains, err := ParseSSOEmailDomains(c.SSOEmailDomains)
@@ -349,12 +352,13 @@ func (s *Service) PutIdP(ctx context.Context, wsID string, c *IdPConfig) error {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	_, err = tx.Exec(ctx, `insert into meadow.idp_configs(workspace_id, issuer, client_id, client_secret_enc, enabled, jit, require_sso)
-		values ($1,$2,$3,$4,$5,$6,$7)
+	_, err = tx.Exec(ctx, `insert into meadow.idp_configs(workspace_id, issuer, client_id, client_secret_enc, enabled, jit, require_sso, groups_claim)
+		values ($1,$2,$3,$4,$5,$6,$7,$8)
 		on conflict (workspace_id) do update set issuer = excluded.issuer, client_id = excluded.client_id,
 		  client_secret_enc = coalesce(excluded.client_secret_enc, meadow.idp_configs.client_secret_enc),
-		  enabled = excluded.enabled, jit = excluded.jit, require_sso = excluded.require_sso, updated_at = now()`,
-		wsID, strings.TrimRight(c.Issuer, "/"), c.ClientID, enc, c.Enabled, c.JIT, c.RequireSSO)
+		  enabled = excluded.enabled, jit = excluded.jit, require_sso = excluded.require_sso,
+		  groups_claim = excluded.groups_claim, updated_at = now()`,
+		wsID, strings.TrimRight(c.Issuer, "/"), c.ClientID, enc, c.Enabled, c.JIT, c.RequireSSO, strings.TrimSpace(c.GroupsClaim))
 	if err != nil {
 		return err
 	}
@@ -362,6 +366,21 @@ func (s *Service) PutIdP(ctx context.Context, wsID string, c *IdPConfig) error {
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+func idpIssuerAllowed(env, iss string) bool {
+	u, err := url.Parse(strings.TrimSpace(iss))
+	if err != nil || u.Host == "" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	if u.Scheme == "https" {
+		return true
+	}
+	if u.Scheme == "http" && !config.IsProduction(env) {
+		return host == "localhost" || host == "127.0.0.1" || host == "::1"
+	}
+	return false
 }
 
 func (s *Service) listSSOEmailDomains(ctx context.Context, wsID string) ([]string, error) {

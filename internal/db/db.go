@@ -25,6 +25,7 @@ const (
 	LockBootstrap     int64 = 727002 // built-in roles and seed data
 	LockAuditPrune    int64 = 727003 // audit_events retention
 	LockUploadCleanup int64 = 727004 // staged upload garbage collection
+	LockDirectorySync int64 = 727005 // Google Workspace directory sync
 )
 
 // Options tune the pool. Zero values keep defaults (MaxConns 20).
@@ -103,6 +104,24 @@ func WithLock(ctx context.Context, pool *pgxpool.Pool, key int64, fn func(conn *
 	}
 	defer conn.Exec(context.WithoutCancel(ctx), `select pg_advisory_unlock($1)`, key)
 	return fn(conn)
+}
+
+// TryWithLock runs fn when pg_try_advisory_lock succeeds; otherwise returns (false, nil).
+func TryWithLock(ctx context.Context, pool *pgxpool.Pool, key int64, fn func(conn *pgxpool.Conn) error) (bool, error) {
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer conn.Release()
+	var ok bool
+	if err := conn.QueryRow(ctx, `select pg_try_advisory_lock($1)`, key).Scan(&ok); err != nil {
+		return false, err
+	}
+	if !ok {
+		return false, nil
+	}
+	defer conn.Exec(context.WithoutCancel(ctx), `select pg_advisory_unlock($1)`, key)
+	return true, fn(conn)
 }
 
 func migrationNames() ([]string, error) {
