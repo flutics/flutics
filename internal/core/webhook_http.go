@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -265,11 +264,8 @@ func renderWebhookURL(raw string, vals map[string]string) (string, error) {
 		}
 		k := tmplRe.FindStringSubmatch(m)[1]
 		if name, ok := strings.CutPrefix(k, "secret:"); ok {
-			v := os.Getenv("MEADOW_SECRET_" + strings.ToUpper(name))
-			if v == "" {
-				rerr = errf(500, "webhook secret %q is not configured", name)
-			}
-			return v
+			_ = name
+			return m // resolved at delivery time
 		}
 		v, ok := vals[k]
 		if !ok || v == "" {

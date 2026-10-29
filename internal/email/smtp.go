@@ -37,11 +37,15 @@ type DialFunc func(ctx context.Context, network, address string) (net.Conn, erro
 
 // SMTP sends raw messages via net/smtp.
 type SMTP struct {
-	Dial DialFunc
+	Dial               DialFunc
+	InsecureSkipVerify bool // ponytail: set only in tests against smtptest
 }
 
 // Send transmits raw RFC 5322 bytes.
 func (s *SMTP) Send(ctx context.Context, env Envelope, raw []byte) (string, error) {
+	if env.TLSMode != "starttls" && env.TLSMode != "implicit" {
+		return "", &PermanentError{Msg: "TLS is required (starttls or implicit)"}
+	}
 	addr := fmt.Sprintf("%s:%d", env.Host, env.Port)
 	var conn net.Conn
 	var err error
@@ -62,7 +66,7 @@ func (s *SMTP) Send(ctx context.Context, env Envelope, raw []byte) (string, erro
 	conn.SetDeadline(deadline)
 
 	if env.TLSMode == "implicit" {
-		conn = tls.Client(conn, &tls.Config{ServerName: env.Host, MinVersion: tls.VersionTLS12})
+		conn = tls.Client(conn, &tls.Config{ServerName: env.Host, MinVersion: tls.VersionTLS12, InsecureSkipVerify: s.InsecureSkipVerify})
 	}
 	client, err := smtp.NewClient(conn, env.Host)
 	if err != nil {
@@ -73,7 +77,7 @@ func (s *SMTP) Send(ctx context.Context, env Envelope, raw []byte) (string, erro
 		if ok, _ := client.Extension("STARTTLS"); !ok {
 			return "", &PermanentError{Msg: "STARTTLS unavailable"}
 		}
-		if err := client.StartTLS(&tls.Config{ServerName: env.Host, MinVersion: tls.VersionTLS12}); err != nil {
+		if err := client.StartTLS(&tls.Config{ServerName: env.Host, MinVersion: tls.VersionTLS12, InsecureSkipVerify: s.InsecureSkipVerify}); err != nil {
 			return "", classifySMTPErr(err)
 		}
 	}
