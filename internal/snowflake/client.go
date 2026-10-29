@@ -7,6 +7,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
+	"strings"
+	"time"
 )
 
 // Client calls the Snowflake SQL API v2.
@@ -32,8 +35,11 @@ type bindKV struct {
 }
 
 type stmtResp struct {
-	StatementHandle   string `json:"statementHandle"`
-	ResultSetMetaData struct {
+	StatementHandle    string `json:"statementHandle"`
+	StatementStatusURL string `json:"statementStatusUrl"`
+	Message            string `json:"message"`
+	Code               string `json:"code"`
+	ResultSetMetaData  struct {
 		RowType []struct {
 			Name      string `json:"name"`
 			Type      string `json:"type"`
@@ -41,10 +47,11 @@ type stmtResp struct {
 			Precision int    `json:"precision"`
 			Nullable  bool   `json:"nullable"`
 		} `json:"rowType"`
+		PartitionInfo []struct {
+			RowCount int `json:"rowCount"`
+		} `json:"partitionInfo"`
 	} `json:"resultSetMetaData"`
-	Data    [][]*string `json:"data"`
-	Code    string      `json:"code"`
-	Message string      `json:"message"`
+	Data [][]*string `json:"data"`
 }
 
 func (c *Client) Execute(ctx context.Context, account string, a Auth, st Statement) (*Result, error) {
@@ -84,13 +91,127 @@ func (c *Client) Execute(ctx context.Context, account string, a Auth, st Stateme
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode == http.StatusAccepted {
+		var async stmtResp
+		if err := json.Unmarshal(b, &async); err != nil {
+			return nil, err
+		}
+		handle := async.StatementHandle
+		if handle == "" && async.StatementStatusURL != "" {
+			handle = lastPathSegment(async.StatementStatusURL)
+		}
+		if handle == "" {
+			return nil, fmt.Errorf("snowflake async response missing handle")
+		}
+		return c.pollStatement(ctx, base, token, typ, handle, st)
+	}
 	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("snowflake HTTP %d: %s", resp.StatusCode, redactAuth(string(b)))
+		return nil, parseHTTPError(resp.StatusCode, b)
 	}
 	var sr stmtResp
 	if err := json.Unmarshal(b, &sr); err != nil {
 		return nil, err
 	}
+	if sr.Code != "" && sr.Code != "090001" {
+		return nil, MapAPIError(resp.StatusCode, sr.Code, sr.Message)
+	}
+	return c.buildResult(&sr, st)
+}
+
+func (c *Client) pollStatement(ctx context.Context, base, token, typ, handle string, st Statement) (*Result, error) {
+	deadline := time.Now().Add(2 * time.Minute)
+	if st.Timeout > 0 {
+		deadline = time.Now().Add(st.Timeout + 15*time.Second)
+	}
+	tick := time.NewTicker(400 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			_ = c.cancelStatement(context.Background(), base, token, typ, handle)
+			return nil, ctx.Err()
+		case <-tick.C:
+			if time.Now().After(deadline) {
+				_ = c.cancelStatement(context.Background(), base, token, typ, handle)
+				return nil, MapAPIError(408, "000603", "statement timed out")
+			}
+			res, done, err := c.fetchPartition(ctx, base, token, typ, handle, 0, st)
+			if err != nil {
+				return nil, err
+			}
+			if done {
+				return res, nil
+			}
+		}
+	}
+}
+
+func (c *Client) fetchPartition(ctx context.Context, base, token, typ, handle string, part int, st Statement) (*Result, bool, error) {
+	url := fmt.Sprintf("%s/api/v2/statements/%s?partition=%d", base, handle, part)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, false, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-Snowflake-Authorization-Token-Type", typ)
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, false, err
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode == http.StatusAccepted {
+		return nil, false, nil
+	}
+	if resp.StatusCode >= 400 {
+		return nil, false, parseHTTPError(resp.StatusCode, b)
+	}
+	var sr stmtResp
+	if err := json.Unmarshal(b, &sr); err != nil {
+		return nil, false, err
+	}
+	if sr.Code != "" && sr.Code != "090001" && len(sr.Data) == 0 && len(sr.ResultSetMetaData.RowType) == 0 {
+		return nil, false, MapAPIError(resp.StatusCode, sr.Code, sr.Message)
+	}
+	res, err := c.buildResult(&sr, st)
+	if err != nil {
+		return nil, false, err
+	}
+	parts := len(sr.ResultSetMetaData.PartitionInfo)
+	if parts <= 1 {
+		return res, true, nil
+	}
+	for p := 1; p < parts; p++ {
+		more, _, err := c.fetchPartition(ctx, base, token, typ, handle, p, st)
+		if err != nil {
+			return nil, false, err
+		}
+		res.Rows = append(res.Rows, more.Rows...)
+		if st.MaxRows > 0 && len(res.Rows) >= st.MaxRows {
+			res.Truncated = true
+			res.Rows = res.Rows[:st.MaxRows]
+			break
+		}
+	}
+	return res, true, nil
+}
+
+func (c *Client) cancelStatement(ctx context.Context, base, token, typ, handle string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/api/v2/statements/"+handle+"/cancel", nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-Snowflake-Authorization-Token-Type", typ)
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	resp.Body.Close()
+	return nil
+}
+
+func (c *Client) buildResult(sr *stmtResp, st Statement) (*Result, error) {
 	res := &Result{QueryID: sr.StatementHandle}
 	for _, col := range sr.ResultSetMetaData.RowType {
 		res.Columns = append(res.Columns, Column{Name: col.Name, Type: col.Type, Scale: col.Scale, Precision: col.Precision, Nullable: col.Nullable})
@@ -111,6 +232,22 @@ func (c *Client) Execute(ctx context.Context, account string, a Auth, st Stateme
 		}
 	}
 	return res, nil
+}
+
+func parseHTTPError(status int, b []byte) error {
+	var sr stmtResp
+	if json.Unmarshal(b, &sr) == nil && (sr.Code != "" || sr.Message != "") {
+		return MapAPIError(status, sr.Code, sr.Message)
+	}
+	return MapAPIError(status, "", string(b))
+}
+
+func lastPathSegment(u string) string {
+	u = strings.TrimSuffix(u, "/")
+	if i := strings.LastIndex(u, "/"); i >= 0 {
+		return u[i+1:]
+	}
+	return u
 }
 
 func decodeCell(typ string, scale int, s string) any {
@@ -135,6 +272,8 @@ func decodeCell(typ string, scale int, s string) any {
 	}
 }
 
-func redactAuth(s string) string {
-	return s // ponytail: tests only; production errors mapped in core
+// ParsePartition is exported for tests.
+func ParsePartition(q string) int {
+	p, _ := strconv.Atoi(q)
+	return p
 }

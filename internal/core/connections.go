@@ -201,14 +201,13 @@ func (s *Service) CreateConnection(ctx context.Context, wsID, userID string, in 
 	if err := in.normalize(true); err != nil {
 		return nil, err
 	}
-	enc, err := s.sealSecret(in.OAuthClientSecret)
-	if err != nil {
-		return nil, err
-	}
 	var id string
-	err = s.DB.QueryRow(ctx, `insert into meadow.connections(origin_workspace_id, name, kind, account, oauth_client_id, oauth_client_secret_enc,
-		default_role, default_warehouse, warehouses, auth_method, created_by, updated_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,'oauth_user',$10,$10) returning id`,
-		wsID, in.Name, in.Kind, in.Account, in.OAuthClientID, enc, in.DefaultRole, in.DefaultWarehouse, in.Warehouses, nullable(userID)).Scan(&id)
+	err := s.DB.QueryRow(ctx, `insert into meadow.connections(origin_workspace_id, name, kind, account, oauth_client_id,
+		default_role, default_warehouse, warehouses, auth_method, created_by, updated_by) values ($1,$2,$3,$4,$5,$6,$7,$8,'oauth_user',$9,$9) returning id`,
+		wsID, in.Name, in.Kind, in.Account, in.OAuthClientID, in.DefaultRole, in.DefaultWarehouse, in.Warehouses, nullable(userID)).Scan(&id)
+	if err == nil && in.OAuthClientSecret != "" {
+		_, err = s.storeConnectionOAuthSecret(ctx, id, userID, in.OAuthClientSecret)
+	}
 	if err == nil {
 		_, err = s.DB.Exec(ctx, `insert into meadow.connection_availability(connection_id, workspace_id) values ($1,$2) on conflict do nothing`, id, wsID)
 	}
@@ -239,18 +238,21 @@ func (s *Service) UpdateConnection(ctx context.Context, wsID, id, userID string,
 	if err := in.normalize(false); err != nil {
 		return nil, err
 	}
-	enc, err := s.sealSecret(in.OAuthClientSecret)
-	if err != nil {
-		return nil, err
+	secretChanged := false
+	if in.OAuthClientSecret != "" {
+		if _, err := s.storeConnectionOAuthSecret(ctx, id, userID, in.OAuthClientSecret); err != nil {
+			return nil, err
+		}
+		secretChanged = true
 	}
 	if _, err := s.DB.Exec(ctx, `update meadow.connections set account = $3, oauth_client_id = $4,
-		oauth_client_secret_enc = coalesce($5, oauth_client_secret_enc), default_role = $6, default_warehouse = $7, warehouses = $8,
-		updated_by = $9, updated_at = now()
+		default_role = $5, default_warehouse = $6, warehouses = $7,
+		updated_by = $8, updated_at = now()
 		where id = $2 and exists(select 1 from meadow.workspace_connections where workspace_id = $1 and connection_id = $2)`,
-		wsID, id, in.Account, in.OAuthClientID, enc, in.DefaultRole, in.DefaultWarehouse, in.Warehouses, nullable(userID)); err != nil {
+		wsID, id, in.Account, in.OAuthClientID, in.DefaultRole, in.DefaultWarehouse, in.Warehouses, nullable(userID)); err != nil {
 		return nil, err
 	}
-	s.Audit(ctx, wsID, userID, "", "connection.update", cur.Name, map[string]any{"secret_changed": enc != nil})
+	s.Audit(ctx, wsID, userID, "", "connection.update", cur.Name, map[string]any{"secret_changed": secretChanged})
 	return s.getConnection(ctx, wsID, id)
 }
 

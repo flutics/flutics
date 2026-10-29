@@ -65,10 +65,10 @@ func TestConnectionsOverHTTP(t *testing.T) {
 	if !created.HasSecret || created.Kind != "snowflake" || len(created.Warehouses) != 2 {
 		t.Fatalf("created: %+v", created)
 	}
-	var enc []byte
-	must(t, e.svc.DB.QueryRow(ctx, `select oauth_client_secret_enc from meadow.connections where id = $1`, created.ID).Scan(&enc))
-	if len(enc) == 0 || strings.Contains(string(enc), "super-secret-value") {
-		t.Fatal("secret not sealed at rest")
+	var secretName string
+	must(t, e.svc.DB.QueryRow(ctx, `select oauth_client_secret_secret from meadow.connections where id = $1`, created.ID).Scan(&secretName))
+	if secretName == "" {
+		t.Fatal("oauth client secret not stored in vault")
 	}
 	if st := admin.do("POST", base, body, nil); st != 409 {
 		t.Fatalf("duplicate name: want 409, got %d", st)

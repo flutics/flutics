@@ -17,7 +17,7 @@ Create a Snowflake security integration with Meadow's callback URL:
 CREATE SECURITY INTEGRATION meadow_oauth
   TYPE = OAUTH
   OAUTH_CLIENT = CUSTOM
-  OAUTH_REDIRECT_URI = 'https://<meadow-host>/api/v1/connections/oauth/callback'
+  OAUTH_REDIRECT_URI = 'https://<meadow-host>/api/v1/auth/snowflake/callback'
   OAUTH_ISSUE_REFRESH_TOKENS = TRUE;
 ```
 

@@ -119,6 +119,9 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 	svc := core.New(p, store, cfg)
 	svc.Limiter.Log = log
 	svc.Limiter.Disabled = cfg.DisableRateLimit
+	if err := svc.MigrateConnectionOAuthSecrets(ctx); err != nil {
+		return fmt.Errorf("migrate connection oauth secrets: %w", err)
+	}
 	if sc, src, err := svc.StorageConfig(ctx); err != nil {
 		log.Error("storage settings unreadable; using local storage", "err", err)
 	} else if backend, err := storage.OpenWith(sc, p); err != nil {
