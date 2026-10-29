@@ -154,6 +154,12 @@ every instance during overlap:
 | 2 | Confirm sign-in, app iframes, and sealed settings still work |
 | 3 | Run `meadow-server -reseal` against the shared database |
 | 4 | Remove `MEADOW_PREVIOUS_SECRET` |
+
+`MEADOW_PREVIOUS_SECRET_TTL` (default `15m`) limits JWT, SSO, and signed URL
+overlap to that duration after **each process start**; set `0` to reject the
+previous key for those verifiers while overlap is still configured (sealed
+settings and `-reseal` still use `MEADOW_PREVIOUS_SECRET`).
+
 | Webhooks | Set `MEADOW_WEBHOOK_SIGNING_SECRET_PREVIOUS` or `MEADOW_SECRET_<NAME>_PREVIOUS` until receivers accept the new key |
 | SCIM | Revoke old bearer tokens; use optional expiry on new tokens |
 
