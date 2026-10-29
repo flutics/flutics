@@ -136,7 +136,7 @@ async function call(kind, id, args) {
     post({ type: 'meadow:call', kind, id, status: 0, ms: Math.round(performance.now() - started) });
     throw new MeadowError('Network error', 0);
   }
-  post({ type: 'meadow:call', kind, id, status: res.status, ms: Math.round(performance.now() - started), rows: body.row_count });
+  post({ type: 'meadow:call', kind, id, status: res.status, ms: Math.round(performance.now() - started), rows: body.row_count, error: body.error?.code, detail: body.detail });
   if (!res.ok) {
     const e = body.error;
     const msg = typeof e === 'string' ? e : e && typeof e.message === 'string' ? e.message : `Request failed (${res.status})`;

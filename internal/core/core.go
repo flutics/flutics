@@ -19,6 +19,7 @@ import (
 	"github.com/meadow-platform/meadow/internal/auth"
 	"github.com/meadow-platform/meadow/internal/config"
 	"github.com/meadow-platform/meadow/internal/events"
+	"github.com/meadow-platform/meadow/internal/snowflake"
 	"github.com/meadow-platform/meadow/internal/storage"
 	"github.com/meadow-platform/meadow/internal/vault"
 )
@@ -33,6 +34,11 @@ type Service struct {
 	Usage   *Usage      // query/action counters for telemetry
 	rtCache sync.Map    // version id -> *appRuntime
 
+	sfExec           snowflake.Executor
+	SnowflakeBaseURL func(account string) string
+	sfLim            *sfConnLimiter
+	sfOAuthTokens    snowflake.AccessTokenCache
+
 	auditCh chan auditEventRow // async audit writer (nil in some tests)
 
 	Vault *vault.PG
@@ -43,6 +49,7 @@ type Service struct {
 // New creates a service.
 func New(db *pgxpool.Pool, st storage.Storage, cfg config.Config) *Service {
 	s := &Service{DB: db, Store: st, Cfg: cfg, Limiter: NewLimiter(), Usage: &Usage{}, startedAt: time.Now()}
+	s.sfLim = &sfConnLimiter{m: make(map[string]*sfSem)}
 	s.Vault = &vault.PG{DB: db, Ring: func() auth.KeyRing { return s.Ring() }}
 	return s
 }

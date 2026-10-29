@@ -294,9 +294,13 @@ queries:
   with `connection`. Actions cannot target a connection; write to Meadow tables.
 - Publishing fails if the connection is not registered in the workspace, no
   warehouse can be resolved, or the warehouse is outside the connection's
-  allowlist. Meadow does not typecheck Snowflake SQL.
-- Execution is not available yet: calling these queries returns
-  `501 Snowflake execution not available yet`. Handle the error in the UI.
+  allowlist. Keypair connections reject `allow_external` / `allow_anonymous` on
+  queries and require an explicit `role`. Meadow does not typecheck Snowflake SQL.
+- Optional `require:` on a query names a workspace group slug; callers must be
+  members to run it.
+- OAuth users connect under Profile → Connect Snowflake. Apps should handle
+  `snowflake_auth_required` (401 with `detail.connect_url`) by opening the URL
+  and retrying the query.
 
 ## Frontend
 

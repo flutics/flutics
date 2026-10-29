@@ -15,6 +15,17 @@
 
 Screenshots under `docs/screenshots/` were not updated in this PR (agent constraint).
 
+### Added (Snowflake — MDW-44 / MDW-96)
+- Global connections (`0032`–`0034`), SQL API v2 client (sync/async partitions, typed binds, OAuth PKCE, keypair JWT), instance admin connection API, workspace opt-in, Profile OAuth linking, and mapped runtime errors. See [`docs/snowflake.md`](docs/snowflake.md).
+
+### Changed (Snowflake)
+- Connections are instance-level; workspace POST/PUT connection routes removed. Webhook undeclared `MEADOW_SECRET_*` env fallback removed (use vault + manifest `secrets:`). Vault landed in `0030_vault.sql`.
+
+### Upgrade notes
+- Apply migrations **0030** (vault), **0031** (email), **0032**–**0035** (Snowflake) on startup.
+- Migrate OAuth client secrets with the server migration job (`MigrateConnectionOAuthSecrets`).
+- Existing workspace connections are upgraded automatically by **0032** (global connection row plus workspace grant with the same alias). Review **Settings → Instance connections** for renamed globals when two workspaces had the same connection name; re-enable only if a workspace grant is missing.
+
 ## 1.6.0 — 2026-10-29
 
 - **Data retention (MDW-26):** Instance setting `retention` (Settings → Data retention) for platform events, webhook delivery log, and audit history. Defaults: events 90 days, webhook deliveries 30 days, audit from `MEADOW_AUDIT_RETENTION_DAYS` (365). Daily batch purge under the cluster retention job; migration `0028` adds prune indexes and optional SCIM token expiry.

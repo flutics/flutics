@@ -99,13 +99,16 @@ func (in *ConnectionInput) normalize(creating bool) error {
 	return nil
 }
 
-const connSelect = `select c.id, c.name, c.kind, c.account, c.oauth_client_id, c.oauth_client_secret_enc is not null, c.default_role,
+const connSelect = `select c.id, wc.alias, c.kind, c.account, c.oauth_client_id,
+	(c.oauth_client_secret_enc is not null or c.oauth_client_secret_secret <> ''), c.default_role,
 	c.default_warehouse, c.warehouses, c.updated_at, coalesce(u.name, '')
-	from meadow.connections c left join meadow.users u on u.id = c.updated_by`
+	from meadow.workspace_connections wc
+	join meadow.connections c on c.id = wc.connection_id
+	left join meadow.users u on u.id = c.updated_by`
 
 // ListConnections returns a workspace's connections with the apps that use them.
 func (s *Service) ListConnections(ctx context.Context, wsID string) ([]*ConnectionInfo, error) {
-	rows, err := s.DB.Query(ctx, connSelect+` where c.workspace_id = $1 order by c.name`, wsID)
+	rows, err := s.DB.Query(ctx, connSelect+` where wc.workspace_id = $1 order by wc.alias`, wsID)
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +171,7 @@ func (s *Service) getConnection(ctx context.Context, wsID, id string) (*Connecti
 		return nil, ErrNotFound
 	}
 	c := &ConnectionInfo{UsedBy: []AppName{}}
-	err := s.DB.QueryRow(ctx, connSelect+` where c.workspace_id = $1 and c.id = $2`, wsID, id).Scan(&c.ID, &c.Name, &c.Kind, &c.Account,
+	err := s.DB.QueryRow(ctx, connSelect+` where wc.workspace_id = $1 and c.id = $2`, wsID, id).Scan(&c.ID, &c.Name, &c.Kind, &c.Account,
 		&c.OAuthClientID, &c.HasSecret, &c.DefaultRole, &c.DefaultWarehouse, &c.Warehouses, &c.UpdatedAt, &c.UpdatedBy)
 	if noRows(err) {
 		return nil, ErrNotFound
@@ -198,14 +201,20 @@ func (s *Service) CreateConnection(ctx context.Context, wsID, userID string, in 
 	if err := in.normalize(true); err != nil {
 		return nil, err
 	}
-	enc, err := s.sealSecret(in.OAuthClientSecret)
-	if err != nil {
-		return nil, err
-	}
 	var id string
-	err = s.DB.QueryRow(ctx, `insert into meadow.connections(workspace_id, name, kind, account, oauth_client_id, oauth_client_secret_enc,
-		default_role, default_warehouse, warehouses, created_by, updated_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10) returning id`,
-		wsID, in.Name, in.Kind, in.Account, in.OAuthClientID, enc, in.DefaultRole, in.DefaultWarehouse, in.Warehouses, nullable(userID)).Scan(&id)
+	err := s.DB.QueryRow(ctx, `insert into meadow.connections(origin_workspace_id, name, kind, account, oauth_client_id,
+		default_role, default_warehouse, warehouses, auth_method, created_by, updated_by) values ($1,$2,$3,$4,$5,$6,$7,$8,'oauth_user',$9,$9) returning id`,
+		wsID, in.Name, in.Kind, in.Account, in.OAuthClientID, in.DefaultRole, in.DefaultWarehouse, in.Warehouses, nullable(userID)).Scan(&id)
+	if err == nil && in.OAuthClientSecret != "" {
+		_, err = s.storeConnectionOAuthSecret(ctx, id, userID, in.OAuthClientSecret)
+	}
+	if err == nil {
+		_, err = s.DB.Exec(ctx, `insert into meadow.connection_availability(connection_id, workspace_id) values ($1,$2) on conflict do nothing`, id, wsID)
+	}
+	if err == nil {
+		_, err = s.DB.Exec(ctx, `insert into meadow.workspace_connections(workspace_id, connection_id, alias, enabled_by) values ($1,$2,$3,$4)
+			on conflict (workspace_id, connection_id) do update set alias = excluded.alias`, wsID, id, in.Name, nullable(userID))
+	}
 	if isUnique(err) {
 		return nil, errf(409, "a connection named %q already exists", in.Name)
 	}
@@ -229,17 +238,21 @@ func (s *Service) UpdateConnection(ctx context.Context, wsID, id, userID string,
 	if err := in.normalize(false); err != nil {
 		return nil, err
 	}
-	enc, err := s.sealSecret(in.OAuthClientSecret)
-	if err != nil {
-		return nil, err
+	secretChanged := false
+	if in.OAuthClientSecret != "" {
+		if _, err := s.storeConnectionOAuthSecret(ctx, id, userID, in.OAuthClientSecret); err != nil {
+			return nil, err
+		}
+		secretChanged = true
 	}
 	if _, err := s.DB.Exec(ctx, `update meadow.connections set account = $3, oauth_client_id = $4,
-		oauth_client_secret_enc = coalesce($5, oauth_client_secret_enc), default_role = $6, default_warehouse = $7, warehouses = $8,
-		updated_by = $9, updated_at = now() where workspace_id = $1 and id = $2`,
-		wsID, id, in.Account, in.OAuthClientID, enc, in.DefaultRole, in.DefaultWarehouse, in.Warehouses, nullable(userID)); err != nil {
+		default_role = $5, default_warehouse = $6, warehouses = $7,
+		updated_by = $8, updated_at = now()
+		where id = $2 and exists(select 1 from meadow.workspace_connections where workspace_id = $1 and connection_id = $2)`,
+		wsID, id, in.Account, in.OAuthClientID, in.DefaultRole, in.DefaultWarehouse, in.Warehouses, nullable(userID)); err != nil {
 		return nil, err
 	}
-	s.Audit(ctx, wsID, userID, "", "connection.update", cur.Name, map[string]any{"secret_changed": enc != nil})
+	s.Audit(ctx, wsID, userID, "", "connection.update", cur.Name, map[string]any{"secret_changed": secretChanged})
 	return s.getConnection(ctx, wsID, id)
 }
 
@@ -256,7 +269,10 @@ func (s *Service) DeleteConnection(ctx context.Context, wsID, id, userID string)
 		}
 		return errf(409, "%s is used by %s", cur.Name, strings.Join(names, ", "))
 	}
-	if _, err := s.DB.Exec(ctx, `delete from meadow.connections where workspace_id = $1 and id = $2`, wsID, id); err != nil {
+	if _, err := s.DB.Exec(ctx, `delete from meadow.workspace_connections where workspace_id = $1 and connection_id = $2`, wsID, id); err != nil {
+		return err
+	}
+	if _, err := s.DB.Exec(ctx, `delete from meadow.connections where id = $1 and not exists(select 1 from meadow.workspace_connections where connection_id = $1)`, id); err != nil {
 		return err
 	}
 	s.Audit(ctx, wsID, userID, "", "connection.delete", cur.Name, nil)
@@ -270,7 +286,9 @@ func (s *Service) checkConnections(ctx context.Context, wsID string, m *manifest
 		return nil
 	}
 	reg := map[string]*ConnectionInfo{}
-	rows, err := s.DB.Query(ctx, connSelect+` where c.workspace_id = $1`, wsID)
+	authMethod := map[string]string{}
+	connAllowedRoles := map[string][]string{}
+	rows, err := s.DB.Query(ctx, connSelect+` where wc.workspace_id = $1`, wsID)
 	if err != nil {
 		return err
 	}
@@ -284,6 +302,21 @@ func (s *Service) checkConnections(ctx context.Context, wsID string, m *manifest
 		reg[c.Name] = c
 	}
 	rows.Close()
+	arows, err := s.DB.Query(ctx, `select wc.alias, c.auth_method, c.allowed_roles from meadow.workspace_connections wc join meadow.connections c on c.id = wc.connection_id where wc.workspace_id = $1`, wsID)
+	if err != nil {
+		return err
+	}
+	for arows.Next() {
+		var alias, method string
+		var roles []string
+		if err := arows.Scan(&alias, &method, &roles); err != nil {
+			arows.Close()
+			return err
+		}
+		authMethod[alias] = method
+		connAllowedRoles[alias] = roles
+	}
+	arows.Close()
 	problems := []string{}
 	for _, d := range m.Connections {
 		c := reg[d.Name]
@@ -297,6 +330,23 @@ func (s *Service) checkConnections(ctx context.Context, wsID string, m *manifest
 		c := reg[q.Connection]
 		if q.Connection == "" || c == nil {
 			continue
+		}
+		if authMethod[q.Connection] == "keypair" {
+			if q.AllowExternal {
+				problems = append(problems, "query "+q.ID+": allow_external is not allowed with keypair Snowflake connections")
+			}
+			if q.AllowAnonymous {
+				problems = append(problems, "query "+q.ID+": allow_anonymous is not allowed with keypair Snowflake connections")
+			}
+			role := strings.TrimSpace(q.Role)
+			if role == "" {
+				role = strings.TrimSpace(c.DefaultRole)
+			}
+			if role == "" {
+				problems = append(problems, "query "+q.ID+": role is required for keypair Snowflake connections")
+			} else if allowed := connAllowedRoles[q.Connection]; len(allowed) > 0 && !containsFold(allowed, role) {
+				problems = append(problems, "query "+q.ID+": role "+role+" is not in the connection allowed_roles")
+			}
 		}
 		wh := q.Warehouse
 		if wh == "" {

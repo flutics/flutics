@@ -145,6 +145,7 @@
         "warehouse": { "$ref": "#/$defs/snowflakeIdent", "description": "Snowflake warehouse; defaults to the connection's default warehouse and must be in its allowlist when one is set." },
         "database": { "$ref": "#/$defs/snowflakeIdent" },
         "schema": { "$ref": "#/$defs/snowflakeIdent" },
+        "require": { "type": "string", "description": "Workspace group slug required to run this query (in addition to RBAC)." },
         "args": { "type": "object", "additionalProperties": { "$ref": "#/$defs/arg" } },
         "rate_limit": { "$ref": "#/$defs/rate" },
         "cache": { "type": "string" },
