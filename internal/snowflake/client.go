@@ -158,11 +158,11 @@ func (c *Client) executeOnce(ctx context.Context, account string, a Auth, st Sta
 		return nil, err
 	}
 	defer resp.Body.Close()
-	b, err := c.readBody(resp)
-	if err != nil {
-		return nil, err
-	}
 	if resp.StatusCode == http.StatusAccepted {
+		b, err := c.readBody(resp)
+		if err != nil {
+			return nil, err
+		}
 		var async stmtResp
 		if err := json.Unmarshal(b, &async); err != nil {
 			return nil, err
@@ -177,7 +177,37 @@ func (c *Client) executeOnce(ctx context.Context, account string, a Auth, st Sta
 		return c.pollStatement(ctx, base, token, typ, handle, st, requestID)
 	}
 	if resp.StatusCode >= 400 {
+		b, err := c.readBody(resp)
+		if err != nil {
+			return nil, err
+		}
 		return nil, parseHTTPError(resp.StatusCode, b)
+	}
+	if c.shouldStreamStatement(st) {
+		res := &Result{}
+		meta, _, err := streamStatementResponse(resp.Body, st, res, 0)
+		if err != nil {
+			return nil, err
+		}
+		if meta.Code != "" && meta.Code != "090001" {
+			return nil, MapAPIError(resp.StatusCode, meta.Code, meta.Message).WithQueryID(meta.Handle)
+		}
+		if err := validateStatementHandle(meta.Handle); err != nil {
+			return nil, err
+		}
+		res.QueryID = meta.Handle
+		if meta.PartitionCount <= 1 || res.Truncated {
+			return res, nil
+		}
+		sr := &stmtResp{StatementHandle: meta.Handle}
+		sr.ResultSetMetaData.PartitionInfo = make([]struct {
+			RowCount int `json:"rowCount"`
+		}, meta.PartitionCount)
+		return c.fetchRemainingPartitions(ctx, base, token, typ, meta.Handle, sr, res, st, requestID)
+	}
+	b, err := c.readBody(resp)
+	if err != nil {
+		return nil, err
 	}
 	var sr stmtResp
 	if err := json.Unmarshal(b, &sr); err != nil {
@@ -198,29 +228,87 @@ func (c *Client) executeOnce(ctx context.Context, account string, a Auth, st Sta
 
 func (c *Client) fetchRemainingPartitions(ctx context.Context, base, token, typ, handle string, sr *stmtResp, res *Result, st Statement, requestID string) (*Result, error) {
 	parts := len(sr.ResultSetMetaData.PartitionInfo)
-	cols := res.Columns
 	curBytes := 0
 	for _, row := range res.Rows {
 		curBytes += rowBytes(row)
 	}
 	for p := 1; p < parts; p++ {
-		more, err := c.fetchPartitionData(ctx, base, token, typ, handle, p, st, cols, requestID)
+		var err error
+		curBytes, err = c.appendPartition(ctx, base, token, typ, handle, p, st, res, curBytes)
 		if err != nil {
 			return nil, err
 		}
-		for _, row := range more {
-			var trunc bool
-			res.Rows, curBytes, trunc = appendRowWithinLimit(res.Rows, row, st.MaxRows, st.MaxBytes, curBytes)
-			if trunc {
-				res.Truncated = true
-				if st.MaxRows > 0 && len(res.Rows) > st.MaxRows {
-					res.Rows = res.Rows[:st.MaxRows]
-				}
-				return res, nil
+		if res.Truncated {
+			if st.MaxRows > 0 && len(res.Rows) > st.MaxRows {
+				res.Rows = res.Rows[:st.MaxRows]
 			}
+			return res, nil
 		}
 	}
 	return res, nil
+}
+
+func (c *Client) appendPartition(ctx context.Context, base, token, typ, handle string, part int, st Statement, res *Result, curBytes int) (int, error) {
+	if err := validateStatementHandle(handle); err != nil {
+		return curBytes, err
+	}
+	url := fmt.Sprintf("%s/api/v2/statements/%s?partition=%d", base, handle, part)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return curBytes, err
+	}
+	c.setStmtHeaders(req, token, typ)
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return curBytes, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		b, err := c.readBody(resp)
+		if err != nil {
+			return curBytes, err
+		}
+		return curBytes, parseHTTPError(resp.StatusCode, b)
+	}
+	if c.shouldStreamStatement(st) {
+		_, curBytes, err := streamStatementResponse(resp.Body, st, res, curBytes)
+		return curBytes, err
+	}
+	b, err := c.readBody(resp)
+	if err != nil {
+		return curBytes, err
+	}
+	var sr stmtResp
+	if err := json.Unmarshal(b, &sr); err != nil {
+		return curBytes, err
+	}
+	cols := res.Columns
+	for _, row := range sr.Data {
+		var out []any
+		for i, cell := range row {
+			if cell == nil {
+				out = append(out, nil)
+				continue
+			}
+			typName := "TEXT"
+			scale := 0
+			if i < len(cols) {
+				typName = cols[i].Type
+				scale = cols[i].Scale
+			}
+			out = append(out, decodeCell(typName, scale, *cell))
+		}
+		var trunc bool
+		res.Rows, curBytes, trunc = appendRowWithinLimit(res.Rows, out, st.MaxRows, st.MaxBytes, curBytes)
+		if trunc {
+			res.Truncated = true
+			if len(res.Rows) == 0 {
+				return curBytes, ErrResponseTooLarge
+			}
+			break
+		}
+	}
+	return curBytes, nil
 }
 
 func (c *Client) pollStatement(ctx context.Context, base, token, typ, handle string, st Statement, requestID string) (*Result, error) {
@@ -266,15 +354,39 @@ func (c *Client) fetchPartition(ctx context.Context, base, token, typ, handle st
 		return nil, false, err
 	}
 	defer resp.Body.Close()
-	b, err := c.readBody(resp)
-	if err != nil {
-		return nil, false, err
-	}
 	if resp.StatusCode == http.StatusAccepted {
 		return nil, false, nil
 	}
 	if resp.StatusCode >= 400 {
+		b, err := c.readBody(resp)
+		if err != nil {
+			return nil, false, err
+		}
 		return nil, false, parseHTTPError(resp.StatusCode, b)
+	}
+	if c.shouldStreamStatement(st) {
+		res := &Result{}
+		meta, _, err := streamStatementResponse(resp.Body, st, res, 0)
+		if err != nil {
+			return nil, false, err
+		}
+		if meta.Code != "" && meta.Code != "090001" && len(res.Rows) == 0 && len(res.Columns) == 0 {
+			return nil, false, MapAPIError(resp.StatusCode, meta.Code, meta.Message).WithQueryID(handle)
+		}
+		res.QueryID = meta.Handle
+		if meta.PartitionCount <= 1 || res.Truncated {
+			return res, true, nil
+		}
+		sr := &stmtResp{StatementHandle: meta.Handle}
+		sr.ResultSetMetaData.PartitionInfo = make([]struct {
+			RowCount int `json:"rowCount"`
+		}, meta.PartitionCount)
+		res, err = c.fetchRemainingPartitions(ctx, base, token, typ, handle, sr, res, st, requestID)
+		return res, true, err
+	}
+	b, err := c.readBody(resp)
+	if err != nil {
+		return nil, false, err
 	}
 	var sr stmtResp
 	if err := json.Unmarshal(b, &sr); err != nil {
@@ -293,53 +405,6 @@ func (c *Client) fetchPartition(ctx context.Context, base, token, typ, handle st
 	}
 	res, err = c.fetchRemainingPartitions(ctx, base, token, typ, handle, &sr, res, st, requestID)
 	return res, true, err
-}
-
-func (c *Client) fetchPartitionData(ctx context.Context, base, token, typ, handle string, part int, st Statement, cols []Column, requestID string) ([][]any, error) {
-	if err := validateStatementHandle(handle); err != nil {
-		return nil, err
-	}
-	url := fmt.Sprintf("%s/api/v2/statements/%s?partition=%d", base, handle, part)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-	c.setStmtHeaders(req, token, typ)
-	resp, err := c.HTTP.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	b, err := c.readBody(resp)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode >= 400 {
-		return nil, parseHTTPError(resp.StatusCode, b)
-	}
-	var sr stmtResp
-	if err := json.Unmarshal(b, &sr); err != nil {
-		return nil, err
-	}
-	var rows [][]any
-	for _, row := range sr.Data {
-		var out []any
-		for i, cell := range row {
-			if cell == nil {
-				out = append(out, nil)
-				continue
-			}
-			typName := "TEXT"
-			scale := 0
-			if i < len(cols) {
-				typName = cols[i].Type
-				scale = cols[i].Scale
-			}
-			out = append(out, decodeCell(typName, scale, *cell))
-		}
-		rows = append(rows, out)
-	}
-	return rows, nil
 }
 
 func (c *Client) cancelStatement(parent context.Context, base, token, typ, handle string) error {

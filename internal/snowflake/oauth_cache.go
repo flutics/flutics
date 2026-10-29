@@ -56,7 +56,9 @@ func (c *AccessTokenCache) Token(ctx context.Context, key string, refresh func(c
 			return tok, nil
 		}
 		c.mu.Unlock()
-		access, exp, err := refresh(ctx)
+		refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+		defer cancel()
+		access, exp, err := refresh(refreshCtx)
 		if err != nil {
 			return nil, err
 		}

@@ -122,14 +122,10 @@ func (s *Service) deleteUserRefreshToken(ctx context.Context, userID, connID str
 	return nil
 }
 
-// purgeConnectionVaultSecrets removes OAuth client secret, keypair private key, and all user refresh tokens for a connection.
-func (s *Service) purgeConnectionVaultSecrets(ctx context.Context, refs connectionVaultRefs) error {
-	scope := vault.Scope{Kind: "instance"}
-	if refs.OAuthSecret != "" {
-		_ = s.Vault.Delete(ctx, scope, refs.OAuthSecret)
-	}
-	if refs.PrivateKey != "" {
-		_ = s.Vault.Delete(ctx, scope, refs.PrivateKey)
+// purgeConnectionVaultSecrets removes Meadow-managed OAuth client secrets and user refresh tokens.
+func (s *Service) purgeConnectionVaultSecrets(ctx context.Context, connID string, refs connectionVaultRefs) error {
+	if refs.OAuthSecret != "" && refs.OAuthSecret == connectionOAuthVaultName(connID) {
+		_ = s.Vault.Delete(ctx, vault.Scope{Kind: "instance"}, refs.OAuthSecret)
 	}
 	for _, ur := range refs.UserRefresh {
 		if ur.Name != "" {
@@ -141,7 +137,6 @@ func (s *Service) purgeConnectionVaultSecrets(ctx context.Context, refs connecti
 
 type connectionVaultRefs struct {
 	OAuthSecret string
-	PrivateKey  string
 	UserRefresh []userRefreshVaultRef
 }
 
@@ -152,8 +147,8 @@ type userRefreshVaultRef struct {
 
 func (s *Service) loadConnectionVaultRefs(ctx context.Context, connID string) (connectionVaultRefs, error) {
 	var refs connectionVaultRefs
-	err := s.DB.QueryRow(ctx, `select oauth_client_secret_secret, private_key_secret from meadow.connections where id = $1`, connID).
-		Scan(&refs.OAuthSecret, &refs.PrivateKey)
+	err := s.DB.QueryRow(ctx, `select oauth_client_secret_secret from meadow.connections where id = $1`, connID).
+		Scan(&refs.OAuthSecret)
 	if noRows(err) {
 		return refs, ErrNotFound
 	}
