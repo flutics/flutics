@@ -4,7 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/meadow-platform/meadow/internal/vault"
@@ -57,6 +57,7 @@ func (s *Service) MigrateConnectionOAuthSecrets(ctx context.Context) error {
 	}
 	defer rows.Close()
 	ring := s.Ring()
+	var migrated, skipped int
 	for rows.Next() {
 		var id string
 		var enc []byte
@@ -65,19 +66,26 @@ func (s *Service) MigrateConnectionOAuthSecrets(ctx context.Context) error {
 		}
 		plain, err := ring.Open(enc)
 		if err != nil {
-			return fmt.Errorf("connection %s oauth secret: %w", id, err)
+			slog.WarnContext(ctx, "skip connection oauth secret migration", "connection_id", id, "err", err)
+			skipped++
+			continue
 		}
 		if _, err := s.storeConnectionOAuthSecret(ctx, id, "", string(plain)); err != nil {
 			return err
 		}
+		migrated++
 	}
-	return rows.Err()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	slog.InfoContext(ctx, "connection oauth secret migration", "migrated", migrated, "skipped", skipped)
+	return nil
 }
 
 func (s *Service) putUserRefreshToken(ctx context.Context, userID, connID, refresh, actorID string) error {
 	name := userSnowflakeRefreshVaultName(userID, connID)
-	_, err := s.Vault.Put(ctx, vault.Scope{Kind: "instance"}, name, vault.PutInput{
-		Value: []byte(refresh), Kind: "generic",
+	_, err := s.Vault.Put(ctx, vault.Scope{Kind: "user", UserID: userID}, name, vault.PutInput{
+		Value: []byte(refresh), Kind: "oauth_refresh_token",
 	})
 	if err != nil {
 		return err
@@ -97,7 +105,7 @@ func (s *Service) loadUserRefreshToken(ctx context.Context, userID, connID strin
 	if err != nil {
 		return "", err
 	}
-	plain, _, err := s.Vault.Get(ctx, vault.Scope{Kind: "instance"}, name)
+	plain, _, err := s.Vault.Get(ctx, vault.Scope{Kind: "user", UserID: userID}, name)
 	if err != nil {
 		return "", err
 	}
@@ -109,7 +117,7 @@ func (s *Service) deleteUserRefreshToken(ctx context.Context, userID, connID str
 	_ = s.DB.QueryRow(ctx, `select refresh_secret from meadow.snowflake_user_oauth where user_id = $1 and connection_id = $2`, userID, connID).Scan(&name)
 	_, _ = s.DB.Exec(ctx, `delete from meadow.snowflake_user_oauth where user_id = $1 and connection_id = $2`, userID, connID)
 	if name != "" {
-		_ = s.Vault.Delete(ctx, vault.Scope{Kind: "instance"}, name)
+		_ = s.Vault.Delete(ctx, vault.Scope{Kind: "user", UserID: userID}, name)
 	}
 	return nil
 }

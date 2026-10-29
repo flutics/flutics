@@ -51,7 +51,7 @@ func (s *Server) enableWorkspaceConnection(c *Ctx) error {
 }
 
 func (s *Server) snowflakeOAuthStart(c *Ctx) error {
-	connID := c.R.URL.Query().Get("connection_id")
+	connID := c.Param("id")
 	returnTo := c.R.URL.Query().Get("return_to")
 	u, err := s.Svc.SnowflakeOAuthStartURL(c.R.Context(), c.P.UserID, connID, returnTo)
 	if err != nil {
@@ -64,12 +64,53 @@ func (s *Server) snowflakeOAuthStart(c *Ctx) error {
 func (s *Server) snowflakeOAuthCallback(c *Ctx) error {
 	code := c.R.URL.Query().Get("code")
 	state := c.R.URL.Query().Get("state")
-	ret, err := s.Svc.CompleteSnowflakeOAuthCallback(c.R.Context(), code, state)
+	ret, err := s.Svc.CompleteSnowflakeOAuthCallback(c.R.Context(), c.P.UserID, code, state)
 	if err != nil {
 		return err
 	}
 	http.Redirect(c.W, c.R, ret, http.StatusFound)
 	return nil
+}
+
+func (s *Server) updateAdminConnection(c *Ctx) error {
+	var in core.AdminConnectionInput
+	if err := c.Bind(&in); err != nil {
+		return err
+	}
+	out, err := s.Svc.UpdateAdminConnection(c.R.Context(), c.Param("id"), c.P.UserID, in)
+	if err != nil {
+		return err
+	}
+	return c.OK(out)
+}
+
+func (s *Server) deleteAdminConnection(c *Ctx) error {
+	if err := s.Svc.DeleteAdminConnection(c.R.Context(), c.Param("id"), c.P.UserID); err != nil {
+		return err
+	}
+	return c.OK(map[string]any{"ok": true})
+}
+
+func (s *Server) putAdminConnectionAvailability(c *Ctx) error {
+	var body struct {
+		Availability string   `json:"availability"`
+		WorkspaceIDs []string `json:"workspace_ids"`
+	}
+	if err := c.Bind(&body); err != nil {
+		return err
+	}
+	if err := s.Svc.SetAdminConnectionAvailability(c.R.Context(), c.Param("id"), c.P.UserID, body.Availability, body.WorkspaceIDs); err != nil {
+		return err
+	}
+	return c.OK(map[string]any{"ok": true})
+}
+
+func (s *Server) testAdminConnection(c *Ctx) error {
+	out, err := s.Svc.TestAdminSnowflakeConnection(c.R.Context(), c.Param("id"), c.P.UserID)
+	if err != nil {
+		return err
+	}
+	return c.OK(out)
 }
 
 func (s *Server) snowflakeOAuthStatus(c *Ctx) error {

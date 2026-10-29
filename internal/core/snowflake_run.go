@@ -36,7 +36,8 @@ func (s *Service) loadSnowflakeGrant(ctx context.Context, wsID, alias string) (*
 	err := s.DB.QueryRow(ctx, `select c.id, wc.alias, c.account, c.auth_method, c.service_user, c.private_key_secret,
 		c.oauth_client_id, c.oauth_client_secret_secret, c.default_role, c.default_warehouse, c.warehouses, c.allowed_roles, wc.allowed_roles, wc.require_group, c.max_concurrent
 		from meadow.workspace_connections wc join meadow.connections c on c.id = wc.connection_id
-		where wc.workspace_id = $1 and wc.alias = $2`, wsID, alias).Scan(
+		where wc.workspace_id = $1 and wc.alias = $2
+		and (c.availability = 'all' or exists(select 1 from meadow.connection_availability a where a.connection_id = c.id and a.workspace_id = wc.workspace_id))`, wsID, alias).Scan(
 		&g.ConnectionID, &g.Alias, &g.Account, &g.AuthMethod, &g.ServiceUser, &g.PrivateKeySecret,
 		&g.OAuthClientID, &g.OAuthSecretName, &g.DefaultRole, &g.DefaultWarehouse, &g.Warehouses, &g.AllowedRoles, &g.GrantRoles, &g.RequireGroup, &g.MaxConcurrent)
 	if noRows(err) {

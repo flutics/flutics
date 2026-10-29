@@ -32,8 +32,8 @@ func (s *Service) snowflakeHTTPClient(ctx context.Context, wsID string) *http.Cl
 				return nil, err
 			}
 			if len(eg) > 0 {
-				u := &url.URL{Host: host}
-				if !allowMatch(eg, u) && !isSnowflakeHost(host) {
+				u := &url.URL{Scheme: "https", Host: net.JoinHostPort(host, port)}
+				if !allowMatch(eg, u) {
 					return nil, errf(403, "snowflake host %s is not in the egress allowlist", host)
 				}
 			}
