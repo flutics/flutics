@@ -43,14 +43,25 @@ func TestWebhookArgCannotInjectSecretPlaceholder(t *testing.T) {
 	})
 	must(t, err)
 	rt := &appRuntime{WorkspaceID: f.wsA.ID, Slug: "app", M: &manifest.Manifest{Secrets: []*manifest.SecretRef{{Name: "hook"}}}}
-	vals := webhookVals(rt, "a1", &Identity{}, map[string]string{"payload": "{{secret:hook}}"}, nil)
-	body := []byte(`{"x":"` + vals["args.payload"] + `"}`)
-	rendered, err := f.s.substituteSecretPlaceholders(ctx, rt, string(body), "webhook")
-	if err != nil {
-		t.Fatal(err)
+	vals := webhookVals(rt, "a1", &Identity{}, map[string]string{
+		"first": "{{", "middle": "secret:hook", "last": "}}",
+	}, nil)
+	req := &manifest.WebhookRequest{
+		URL:     "https://example.com/hook",
+		Headers: map[string]string{"X-Auth": "{{args.first}}{{args.middle}}{{args.last}}"},
 	}
-	if strings.Contains(rendered, "leaked") {
-		t.Fatalf("user arg must not trigger secret substitution: %q", rendered)
+	_, _, headers, _, slots, err := renderWebhookRequest(req, vals)
+	must(t, err)
+	if len(slots) != 0 {
+		t.Fatalf("user-forged secret must not create slots: %v", slots)
+	}
+	got, err := f.s.applySecretMarkers(ctx, rt, headers["X-Auth"], slots, "webhook")
+	must(t, err)
+	if strings.Contains(got, "leaked") {
+		t.Fatalf("forged placeholder leaked secret: %q", got)
+	}
+	if got != "{{secret:hook}}" {
+		t.Fatalf("got %q", got)
 	}
 }
 
@@ -80,7 +91,9 @@ func TestWebhookOutboxDeliveryResolvesDeclaredSecret(t *testing.T) {
 	})
 	must(t, err)
 	rt := &appRuntime{WorkspaceID: f.wsA.ID, Slug: "app", M: &manifest.Manifest{Secrets: []*manifest.SecretRef{{Name: "hook"}}}}
-	target, err := f.s.substituteSecretPlaceholders(ctx, rt, "https://example.com/{{secret:hook}}", "webhook")
+	slots := map[string]string{}
+	marker := newSecretMarker("hook", slots)
+	target, err := f.s.applySecretMarkers(ctx, rt, "https://example.com/"+marker, slots, "webhook")
 	must(t, err)
 	if !strings.Contains(target, "tok") {
 		t.Fatalf("target=%q", target)

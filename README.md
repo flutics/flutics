@@ -642,8 +642,12 @@ Workspace and instance admins manage named secrets under **Settings → Secrets*
 `/api/v1/admin/secrets/{name}`). Values are encrypted in Postgres and never
 returned by the API (only metadata and `used_by` references). Apps declare
 `secrets:` in `meadow.yaml` and reference `{{secret:name}}` in webhook URLs,
-headers, and email templates; resolution happens at delivery/send time. Reseal
-with `meadow-server -reseal` after rotating `MEADOW_SECRET`.
+headers, and email templates. For `after_commit` webhooks, enqueue replaces
+each manifest `{{secret:name}}` with an opaque per-delivery marker stored in the
+outbox row; delivery resolves only those markers (user args cannot forge
+`{{secret:…}}` at send time). Sync `call_webhook` actions still resolve secrets
+when the action runs. Reseal with `meadow-server -reseal` after rotating
+`MEADOW_SECRET`.
 
 ## Transactional email
 

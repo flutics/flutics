@@ -32,6 +32,7 @@ type EventWebhook struct {
 	Headers       map[string]string `json:"headers,omitempty"`
 	Body          []byte            `json:"body,omitempty"`
 	Sign          string            `json:"sign,omitempty"`
+	SecretSlots   map[string]string `json:"secret_slots,omitempty"` // marker -> secret name
 	AppSlug       string            `json:"app_slug,omitempty"`
 	ActionID      string            `json:"action_id,omitempty"`
 	CorrelationID string            `json:"correlation_id,omitempty"`
