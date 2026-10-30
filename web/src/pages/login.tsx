@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { get, post, setCSRF } from '../api';
 import { postLoginDestination, safeRedirectPath } from '../redirect';
 import { Logo } from '../icons';
-import { applyDocumentBranding, displayBrandName, type Branding } from '../branding';
+import { applyInstanceBranding, displayCompanyName, type InstanceBranding } from '../branding';
 
 type Discover = { method: 'password' } | { method: 'sso'; redirect: string; require_password?: boolean };
 
@@ -19,25 +19,29 @@ export function Login({ mode }: { mode: 'light' | 'dark' }) {
   const [step, setStep] = useState<'email' | 'signin'>('email');
   const [discover, setDiscover] = useState<Discover | null>(null);
   const [sso, setSso] = useState<{ workspace: string; name: string; url: string }[]>([]);
-  const [branding, setBranding] = useState<Branding | undefined>();
+  const [branding, setBranding] = useState<InstanceBranding | undefined>();
   const wsSlug = new URLSearchParams(location.search).get('workspace') || '';
   useEffect(() => {
     get('/auth/providers').then((p) => setSso(p.sso || [])).catch(() => {});
   }, []);
   useEffect(() => {
-    const slug = wsSlug || sso[0]?.workspace;
-    if (!slug) {
-      applyDocumentBranding(undefined, '', mode === 'dark');
-      setBranding(undefined);
-      return;
-    }
-    get(`/public/workspaces/${slug}/branding`)
-      .then((b: Branding) => {
+    get('/public/branding')
+      .then((b: InstanceBranding) => {
         setBranding(b);
-        applyDocumentBranding(b, b.brand_name || '', mode === 'dark');
+        applyInstanceBranding(b, undefined, mode === 'dark');
       })
-      .catch(() => applyDocumentBranding(undefined, '', mode === 'dark'));
-  }, [wsSlug, sso, mode]);
+      .catch(() => applyInstanceBranding(undefined, undefined, mode === 'dark'));
+  }, [mode]);
+  useEffect(() => {
+    if (wsSlug) {
+      get(`/public/workspaces/${wsSlug}/branding`)
+        .then((b: InstanceBranding) => {
+          setBranding(b);
+          applyInstanceBranding(b, undefined, mode === 'dark');
+        })
+        .catch(() => {});
+    }
+  }, [wsSlug, mode]);
   const continueEmail = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
@@ -73,7 +77,7 @@ export function Login({ mode }: { mode: 'light' | 'dark' }) {
         <form className="login-card" onSubmit={continueEmail}>
           <div className="brand">
             {branding?.logo_url ? <img src={branding.logo_url} alt="" width={22} height={22} style={{ borderRadius: 5, objectFit: 'cover' }} /> : <Logo size={22} />}
-            {displayBrandName(branding)}
+            {displayCompanyName(branding)}
           </div>
           <h1>Sign in</h1>
           {err && <div className="err">{err}</div>}
@@ -94,7 +98,7 @@ export function Login({ mode }: { mode: 'light' | 'dark' }) {
         <form className="login-card" onSubmit={submit}>
           <div className="brand">
             {branding?.logo_url ? <img src={branding.logo_url} alt="" width={22} height={22} style={{ borderRadius: 5, objectFit: 'cover' }} /> : <Logo size={22} />}
-            {displayBrandName(branding)}
+            {displayCompanyName(branding)}
           </div>
           <h1>Sign in</h1>
           <p className="ds" style={{ marginBottom: 12 }}>{email}</p>

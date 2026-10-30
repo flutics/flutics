@@ -9,8 +9,12 @@ import (
 	"strings"
 )
 
-// WorkspaceBranding is public-facing workspace chrome (defaults to Meadow in the UI).
+// WorkspaceBranding is per-workspace chrome (icon + accent). Company branding lives on the instance.
 type WorkspaceBranding struct {
+	IconURL     string `json:"icon_url,omitempty"`
+	IconKey     string `json:"icon_key,omitempty"`
+	AccentColor string `json:"accent_color,omitempty"`
+	// Legacy fields (read/migrate only; stripped on write).
 	BrandName    string `json:"brand_name,omitempty"`
 	LogoURL      string `json:"logo_url,omitempty"`
 	LogoKey      string `json:"logo_key,omitempty"`
@@ -28,20 +32,27 @@ const (
 var hexColor = regexp.MustCompile(`^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$`)
 
 func normalizeBranding(b WorkspaceBranding) WorkspaceBranding {
-	b.BrandName = strings.TrimSpace(b.BrandName)
-	b.LogoURL = strings.TrimSpace(b.LogoURL)
-	b.PrimaryColor = strings.TrimSpace(b.PrimaryColor)
-	b.FaviconURL = strings.TrimSpace(b.FaviconURL)
-	if b.PrimaryColor != "" && !hexColor.MatchString(b.PrimaryColor) {
-		b.PrimaryColor = ""
+	b.IconURL = strings.TrimSpace(b.IconURL)
+	b.AccentColor = strings.TrimSpace(b.AccentColor)
+	if b.AccentColor == "" {
+		b.AccentColor = strings.TrimSpace(b.PrimaryColor)
 	}
-	if b.LogoURL != "" && !isHTTPURL(b.LogoURL) {
-		b.LogoURL = ""
+	if b.IconURL == "" {
+		b.IconURL = strings.TrimSpace(b.LogoURL)
 	}
-	if b.FaviconURL != "" && !isHTTPURL(b.FaviconURL) {
-		b.FaviconURL = ""
+	if b.IconKey == "" {
+		b.IconKey = strings.TrimSpace(b.LogoKey)
 	}
-	return b
+	if b.AccentColor != "" {
+		b.AccentColor = expandHexColor(b.AccentColor)
+		if !hexColor.MatchString(b.AccentColor) {
+			b.AccentColor = ""
+		}
+	}
+	if b.IconURL != "" && !isHTTPURL(b.IconURL) {
+		b.IconURL = ""
+	}
+	return WorkspaceBranding{IconURL: b.IconURL, IconKey: b.IconKey, AccentColor: b.AccentColor}
 }
 
 func isHTTPURL(s string) bool {
@@ -58,19 +69,9 @@ func brandingFromJSON(raw []byte) WorkspaceBranding {
 	return normalizeBranding(b)
 }
 
-func (b WorkspaceBranding) DisplayName(fallback string) string {
-	if b.BrandName != "" {
-		return b.BrandName
-	}
-	if fallback != "" {
-		return fallback
-	}
-	return defaultBrandName
-}
-
-func (b WorkspaceBranding) ResolvedPrimary(dark bool) string {
-	if b.PrimaryColor != "" {
-		return b.PrimaryColor
+func (b WorkspaceBranding) ResolvedAccent(dark bool) string {
+	if b.AccentColor != "" {
+		return b.AccentColor
 	}
 	if dark {
 		return defaultPrimaryDark
@@ -111,29 +112,30 @@ func (s *Service) GetPublicWorkspaceBranding(ctx context.Context, slug string) (
 	return w, brandingFromJSON(raw), nil
 }
 
-// UpdateWorkspaceBranding replaces branding fields (empty strings clear optional URLs).
+// UpdateWorkspaceBranding replaces workspace icon/accent fields.
 func (s *Service) UpdateWorkspaceBranding(ctx context.Context, wsID, actorID, actorEmail string, in WorkspaceBranding) (WorkspaceBranding, error) {
+	if err := validateWorkspaceAccent(in.AccentColor); err != nil {
+		return WorkspaceBranding{}, err
+	}
+	if u := strings.TrimSpace(in.IconURL); u != "" && !isHTTPURL(u) {
+		return WorkspaceBranding{}, errf(400, "icon_url must be an http(s) URL")
+	}
 	cur, err := s.GetWorkspaceBranding(ctx, wsID)
 	if err != nil {
 		return WorkspaceBranding{}, err
 	}
-	next := normalizeBranding(in)
-	if in.LogoURL != "" {
-		next.LogoKey = ""
-	} else if in.LogoKey != "" {
-		next.LogoKey = in.LogoKey
-		next.LogoURL = ""
-	} else {
-		next.LogoKey = cur.LogoKey
+	next := WorkspaceBranding{
+		AccentColor: strings.TrimSpace(in.AccentColor),
+		IconURL:     strings.TrimSpace(in.IconURL),
+		IconKey:     cur.IconKey,
 	}
-	if in.FaviconURL != "" {
-		next.FaviconKey = ""
-	} else if in.FaviconKey != "" {
-		next.FaviconKey = in.FaviconKey
-		next.FaviconURL = ""
-	} else {
-		next.FaviconKey = cur.FaviconKey
+	if in.IconURL != "" {
+		next.IconKey = ""
+	} else if in.IconKey != "" {
+		next.IconKey = in.IconKey
+		next.IconURL = ""
 	}
+	next = normalizeBranding(next)
 	raw, _ := json.Marshal(next)
 	tag, err := s.DB.Exec(ctx, `update meadow.workspaces set branding = $2::jsonb where id = $1`, wsID, raw)
 	if err != nil {
@@ -143,16 +145,15 @@ func (s *Service) UpdateWorkspaceBranding(ctx context.Context, wsID, actorID, ac
 		return WorkspaceBranding{}, ErrNotFound
 	}
 	s.Audit(ctx, wsID, actorID, actorEmail, "workspace.branding.update", wsID, map[string]any{
-		"brand_name": next.BrandName, "primary_color": next.PrimaryColor,
-		"has_logo_url": next.LogoURL != "" || next.LogoKey != "", "has_favicon": next.FaviconURL != "" || next.FaviconKey != "",
+		"accent_color": next.AccentColor, "has_icon": next.IconURL != "" || next.IconKey != "",
 	})
 	return next, nil
 }
 
-// PutBrandingAsset stores logo or favicon bytes and updates branding keys.
+// PutBrandingAsset stores a workspace icon.
 func (s *Service) PutBrandingAsset(ctx context.Context, wsID, actorID, actorEmail, kind string, data []byte, contentType string) (WorkspaceBranding, error) {
-	if kind != "logo" && kind != "favicon" {
-		return WorkspaceBranding{}, errf(400, "kind must be logo or favicon")
+	if kind != "icon" && kind != "logo" {
+		return WorkspaceBranding{}, errf(400, "kind must be icon")
 	}
 	if len(data) == 0 || len(data) > 2<<20 {
 		return WorkspaceBranding{}, errf(400, "file must be between 1 byte and 2 MiB")
@@ -160,34 +161,35 @@ func (s *Service) PutBrandingAsset(ctx context.Context, wsID, actorID, actorEmai
 	if contentType == "" {
 		contentType = "application/octet-stream"
 	}
-	key := brandingAssetKey(wsID, kind)
+	key := brandingAssetKey(wsID, "icon")
 	if err := s.Store.Put(ctx, key, data, contentType); err != nil {
-		return WorkspaceBranding{}, errf(500, "could not store %s: %v", kind, err)
+		return WorkspaceBranding{}, errf(500, "could not store icon: %v", err)
 	}
 	cur, err := s.GetWorkspaceBranding(ctx, wsID)
 	if err != nil {
 		return WorkspaceBranding{}, err
 	}
-	if kind == "logo" {
-		cur.LogoKey = key
-		cur.LogoURL = ""
-	} else {
-		cur.FaviconKey = key
-		cur.FaviconURL = ""
-	}
+	cur.IconKey = key
+	cur.IconURL = ""
 	return s.UpdateWorkspaceBranding(ctx, wsID, actorID, actorEmail, cur)
 }
 
-// GetBrandingAsset loads a stored logo or favicon.
+// GetBrandingAsset loads a stored workspace icon (legacy logo path redirects here).
 func (s *Service) GetBrandingAsset(ctx context.Context, wsID, kind string) ([]byte, string, error) {
+	if kind == "logo" {
+		kind = "icon"
+	}
+	if kind != "icon" && kind != "favicon" {
+		return nil, "", errf(400, "kind must be icon")
+	}
+	if kind == "favicon" {
+		return s.GetInstanceBrandingAsset(ctx, "favicon")
+	}
 	b, err := s.GetWorkspaceBranding(ctx, wsID)
 	if err != nil {
 		return nil, "", err
 	}
-	key := b.LogoKey
-	if kind == "favicon" {
-		key = b.FaviconKey
-	}
+	key := b.IconKey
 	if key == "" {
 		return nil, "", ErrNotFound
 	}
@@ -196,9 +198,7 @@ func (s *Service) GetBrandingAsset(ctx context.Context, wsID, kind string) ([]by
 		return nil, "", ErrNotFound
 	}
 	ct := "image/png"
-	if strings.HasSuffix(key, ".ico") {
-		ct = "image/x-icon"
-	} else if strings.HasSuffix(key, ".svg") {
+	if strings.HasSuffix(key, ".svg") {
 		ct = "image/svg+xml"
 	} else if strings.HasSuffix(key, ".jpg") || strings.HasSuffix(key, ".jpeg") {
 		ct = "image/jpeg"

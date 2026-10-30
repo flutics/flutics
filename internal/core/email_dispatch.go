@@ -3,8 +3,10 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"html"
 	"net"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -109,6 +111,8 @@ func (s *Service) deliverEmail(ctx context.Context, outboxID, nodeID string, sen
 		return
 	}
 	msg := email.Message{From: from, ReplyTo: replyTo, To: to, Cc: cc, Bcc: bcc, Subject: subj, Text: textBody, HTML: htmlBody, MessageID: messageID, App: appSlug, Attachments: attachments}
+	inst, _ := s.GetInstanceBranding(ctx)
+	msg.Text, msg.HTML = wrapEmailBranding(inst, msg.Text, msg.HTML)
 	raw, err := email.Build(msg)
 	if err != nil {
 		s.failEmail(ctx, outboxID, nodeID, wsID, appSlug, err.Error())
@@ -305,4 +309,25 @@ func (s *Service) readUploadBytes(ctx context.Context, uploadID string) ([]byte,
 	}
 	b, err := readUploadChunks(ctx, s.DB, uploadID)
 	return b, ct, err
+}
+
+func wrapEmailBranding(inst InstanceBranding, text, htmlBody string) (string, string) {
+	company := html.EscapeString(inst.DisplayCompany())
+	if strings.TrimSpace(text) != "" && !strings.Contains(text, "— "+inst.DisplayCompany()) {
+		text = strings.TrimSpace(text) + "\n\n— " + inst.DisplayCompany()
+	}
+	if strings.TrimSpace(htmlBody) == "" {
+		return text, htmlBody
+	}
+	lower := strings.ToLower(htmlBody)
+	if strings.Contains(lower, "<html") || strings.Contains(lower, "<body") {
+		return text, htmlBody
+	}
+	logo := strings.TrimSpace(inst.LogoURL)
+	header := ""
+	if logo != "" {
+		header = `<p style="margin:0 0 12px"><img src="` + html.EscapeString(logo) + `" alt="" height="32" style="max-height:32px"></p>`
+	}
+	footer := `<p style="margin:16px 0 0;color:#666;font-size:12px">` + company + `</p>`
+	return text, header + htmlBody + footer
 }

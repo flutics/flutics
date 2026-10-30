@@ -29,6 +29,9 @@ func (s *Server) buildRoutes() []Route {
 		{"GET", "/api/v1/public/shell-config", Public, "", s.publicShellConfig},
 		{"GET", "/api/v1/public/workspaces/{slug}/branding", Public, "", s.publicWorkspaceBranding},
 		{"GET", "/api/v1/public/workspaces/{slug}/branding/{kind}", Public, "", s.publicBrandingAsset},
+		// --- Sprint 3 / Track A: instance branding ---
+		{"GET", "/api/v1/public/branding", Public, "", s.publicInstanceBranding},
+		{"GET", "/api/v1/public/branding/{kind}", Public, "", s.publicInstanceBrandingAsset},
 		{"GET", "/api/v1/permissions", User, "", s.permissionCatalog},
 
 		// current user
@@ -147,6 +150,7 @@ func (s *Server) buildRoutes() []Route {
 
 		{"GET", ws + "/secrets", Session, rbac.WorkspacesUpdate + "|" + rbac.AppsCreate, s.listWorkspaceSecrets},
 		{"PUT", ws + "/secrets/{name}", Session, rbac.WorkspacesUpdate, s.putWorkspaceSecret},
+		{"PATCH", ws + "/secrets/{name}", Session, rbac.WorkspacesUpdate, s.patchWorkspaceSecret},
 		{"DELETE", ws + "/secrets/{name}", Session, rbac.WorkspacesUpdate, s.deleteWorkspaceSecret},
 
 		{"GET", ws + "/email", Session, rbac.WorkspacesUpdate, s.getWorkspaceEmail},
@@ -187,7 +191,17 @@ func (s *Server) buildRoutes() []Route {
 		{"PUT", "/api/v1/admin/allowlists/{kind}", Session, InstanceAdmin, s.putAdminAllowlist},
 		{"GET", "/api/v1/admin/secrets", Session, InstanceAdmin, s.listInstanceSecrets},
 		{"PUT", "/api/v1/admin/secrets/{name}", Session, InstanceAdmin, s.putInstanceSecret},
+		{"PATCH", "/api/v1/admin/secrets/{name}", Session, InstanceAdmin, s.patchInstanceSecret},
 		{"DELETE", "/api/v1/admin/secrets/{name}", Session, InstanceAdmin, s.deleteInstanceSecret},
+		// --- Sprint 3 / Track A: branding admin, workspace secrets for instance admins ---
+		{"GET", "/api/v1/admin/branding", Session, InstanceAdmin, s.getInstanceBranding},
+		{"PUT", "/api/v1/admin/branding", Session, InstanceAdmin, s.putInstanceBranding},
+		{"POST", "/api/v1/admin/branding/{kind}", Session, InstanceAdmin, s.uploadInstanceBrandingAsset},
+		{"GET", "/api/v1/admin/workspaces", Session, InstanceAdmin, s.listAdminWorkspaces},
+		{"GET", "/api/v1/admin/workspaces/{ws_id}/secrets", Session, InstanceAdmin, s.listAdminWorkspaceSecrets},
+		{"PUT", "/api/v1/admin/workspaces/{ws_id}/secrets/{name}", Session, InstanceAdmin, s.putAdminWorkspaceSecret},
+		{"PATCH", "/api/v1/admin/workspaces/{ws_id}/secrets/{name}", Session, InstanceAdmin, s.patchAdminWorkspaceSecret},
+		{"DELETE", "/api/v1/admin/workspaces/{ws_id}/secrets/{name}", Session, InstanceAdmin, s.deleteAdminWorkspaceSecret},
 	}
 }
 
@@ -328,6 +342,9 @@ func (s *Server) me(c *Ctx) error {
 		"can_create_workspace": s.Svc.CanCreateWorkspace(ctx, u.ID),
 		"content_url":          s.Svc.Cfg.ContentURL, "toolchain": s.Svc.Cfg.Toolchain,
 		"instance_admin": s.Svc.IsInstanceAdmin(ctx, u.ID),
+	}
+	if ib, err := s.Svc.GetInstanceBranding(ctx); err == nil {
+		out["branding"] = instanceBrandingView(ib)
 	}
 	if c.P.Session != nil {
 		out["csrf_token"] = c.P.Session.CSRF

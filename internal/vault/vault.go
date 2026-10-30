@@ -48,6 +48,7 @@ type PutInput struct {
 // Backend stores sealed secrets.
 type Backend interface {
 	Put(ctx context.Context, s Scope, name string, in PutInput) (Meta, error)
+	UpdateMeta(ctx context.Context, s Scope, name string, in PutInput) (Meta, error)
 	Get(ctx context.Context, s Scope, name string) ([]byte, Meta, error)
 	Delete(ctx context.Context, s Scope, name string) error
 	List(ctx context.Context, s Scope) ([]Meta, error)
