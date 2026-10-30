@@ -2,16 +2,30 @@
 
 ## Unreleased
 
-### A — Admin UI
+## 1.7.3 — 2026-10-30
 
-- **Settings:** secondary sidebar (Account / Workspace / Instance), deep links, legacy tab redirects, page registry under `web/src/settings/`.
-- **Branding:** company branding in `instance_settings`; workspace icon/accent only; public `/api/v1/public/branding`; ColorPicker in UI; invalid colors return 400.
-- **Secrets UI:** kind, description, apps_may_use (instance), replace value, edit details (PATCH), instance-admin workspace scope routes.
+### Added
+- **Settings (MDW-100):** Settings uses a secondary sidebar grouped **Account**, **Workspace**, and **Instance** (permission-driven), with deep links `settings/{section}/{page}` and redirects from legacy `settings/{tab}` links. Pages register themselves under `web/src/settings/pages/` (see `web/src/settings/registry.ts`).
+- **Company branding (MDW-101):** Company name, logo, favicon, and light/dark primary colors are instance settings (`instance_settings` key `branding`, **Settings → Instance → Company & branding**, color picker). They apply to sign-in, the shell logo/favicon/title, transactional emails (logo header and company footer), and the default app theme. Public read: `GET /api/v1/public/branding`. Workspaces keep only an icon and accent color (**Settings → Workspace → General**). Invalid colors return 400.
+- **Instance administrators:** Explicit `users.is_instance_admin` flag. Grant and revoke under **Settings → Instance → Administrators** (`GET|POST /api/v1/admin/instance-admins`, `DELETE /api/v1/admin/instance-admins/{user_id}`; revoking the last instance admin returns 409; grants and revokes are audit-logged). New env var **`MEADOW_INSTANCE_ADMINS`**.
+- **Secrets UI (MDW-104d):** Secrets carry a kind and description, instance secrets an optional `apps_may_use`; replace a value or edit details in place. Metadata-only updates use `PATCH` on the existing secret paths. Instance admins can manage any workspace's secrets (`/api/v1/admin/workspaces/{ws_id}/secrets[/{name}]`).
 
-#### Upgrade notes
+### Changed
+- **Instance admin routes** (`/api/v1/admin/*`: instance settings, branding, secrets, connections, audit, quotas, OAuth clients, telemetry, updates) now require `is_instance_admin`. Being Owner of a workspace no longer implies instance admin.
+- Workspace branding JSON no longer carries `brand_name`, logo, favicon, or primary color; the public workspace branding route keeps back-compat fields.
 
-- Migration **0036** moves a single consistent workspace `brand_name` (and logo/favicon/colors) to instance `branding`; otherwise defaults apply. Workspace JSON drops `brand_name` and keeps accent/icon migrated from prior logo/primary fields. Re-run is safe. On startup, legacy workspace-scoped logo/favicon objects are copied to `branding/instance/*`.
-- Migration **0037** adds `users.is_instance_admin`. On first boot after upgrade, Owners of the **oldest** workspace (by `created_at`) are granted instance admin; set **`MEADOW_INSTANCE_ADMINS`** (comma-separated emails) to grant additional admins on every boot. Workspace Owner role alone no longer implies instance admin. Manage admins under **Settings → Instance → Administrators**.
+### Fixed
+- **Secrets:** Replacing a secret value keeps its kind and description; `PATCH` with an empty description clears it; `PATCH` with no metadata fields returns 400.
+- **Branding:** Public branding omits logo/favicon URLs when the asset is missing.
+
+### Security
+- Branding `PUT`/`PATCH` ignore client-supplied storage `*_key` fields (keys are set only by upload handlers), and public branding asset routes refuse keys outside the `branding/` prefix, including cross-workspace icon reads.
+
+### Upgrade notes
+- Migrations **0036** (instance branding) and **0037** (`users.is_instance_admin`) apply on startup; both are safe to re-run.
+- **Branding (0036):** Instance branding is created only if none exists. The company name is taken from workspace `brand_name` only when every workspace that sets one uses the same name; otherwise the default applies. Logo, favicon, and primary color come from the **oldest** workspace (by `created_at`). Workspace branding is reduced to `icon_*` and `accent_color` (from the former logo and primary color).
+- **Logos uploaded on 1.7.2 and earlier:** On every startup, legacy workspace-scoped logo/favicon objects referenced by instance branding are copied to `branding/instance/*` and the keys are rewritten (idempotent), so existing uploads keep working.
+- **Instance admins (0037):** On the first start after upgrade, Owners of the **oldest** workspace (by `created_at`) become instance admins. If no admin can be granted yet, the backfill retries on the next start. Owners of other workspaces lose instance-level access unless granted under **Settings → Instance → Administrators** or listed in **`MEADOW_INSTANCE_ADMINS`** (comma-separated emails of existing users, applied on every start; it never revokes). On fresh installs the bootstrap admin is an instance admin.
 
 ## 1.7.2 — 2026-10-29
 
