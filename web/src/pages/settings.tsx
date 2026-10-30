@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
-import { ShellLink } from '../shelllink';
-import { Input, Modal, Select } from 'antd';
+import { ColorPicker, Input, Modal, Select } from 'antd';
 import { api, del, get, patch, post, put } from '../api';
 import type { Branding } from '../branding';
 import { I } from '../icons';
 import { useShell } from '../shell';
 import { useDebug } from '../debug';
 import { parseSSOEmailDomains } from '../ssoDomains';
-import { Cli, PageH, Seg, Switch, ago, copy, fmtDate, useToast } from '../util';
-import { InstanceConnectionsAdmin, ProfileSnowflake, WorkspaceConnectionsAdmin } from './snowflake-connections';
+import { Cli, Seg, Switch, ago, copy, fmtDate, useToast } from '../util';
+import { SettingsLayout } from '../settings/layout';
+import '../settings/pages/account';
+import '../settings/pages/connections';
+import '../settings/pages/workspace';
+import '../settings/pages/instance';
 
 function QuotasAdmin() {
   const { ws } = useShell();
@@ -220,7 +222,6 @@ function Profile() {
           </div>
         </div>
       )}
-      <ProfileSnowflake />
     </div>
   );
 }
@@ -1271,44 +1272,51 @@ function Telemetry() {
   );
 }
 
-function WorkspaceBrandingAdmin() {
-  const { ws } = useShell();
+function WorkspaceGeneralAdmin() {
+  const { ws, reloadMe } = useShell();
   const toast = useToast();
-  const [form, setForm] = useState({ brand_name: '', logo_url: '', primary_color: '', favicon_url: '' });
+  const [displayName, setDisplayName] = useState(ws.name);
+  const [form, setForm] = useState({ icon_url: '', accent_color: '' });
   const [preview, setPreview] = useState<Branding | undefined>();
   useEffect(() => {
+    setDisplayName(ws.name);
     get(`/workspaces/${ws.slug}/branding`).then((b: Branding) => {
       setPreview(b);
       setForm({
-        brand_name: b.brand_name && b.brand_name !== ws.name ? b.brand_name : '',
-        logo_url: b.logo_url?.startsWith('/api/') ? '' : b.logo_url || '',
-        primary_color: b.primary_color || '',
-        favicon_url: b.favicon_url?.startsWith('/api/') ? '' : b.favicon_url || '',
+        icon_url: b.icon_url?.startsWith('/api/') ? '' : b.icon_url || '',
+        accent_color: b.accent_color || '',
       });
     });
   }, [ws.slug, ws.name]);
-  const save = async () => {
+  const saveName = async () => {
     try {
-      const b = await put(`/workspaces/${ws.slug}/branding`, {
-        brand_name: form.brand_name,
-        logo_url: form.logo_url,
-        primary_color: form.primary_color,
-        favicon_url: form.favicon_url,
-      });
-      setPreview(b);
-      toast('Workspace branding saved');
+      await patch(`/workspaces/${ws.slug}`, { name: displayName.trim() });
+      await reloadMe();
+      toast('Workspace name saved');
     } catch (e: any) {
       toast(e.message, 'error');
     }
   };
-  const upload = async (kind: 'logo' | 'favicon', file: File | null) => {
+  const saveBranding = async () => {
+    try {
+      const b = await put(`/workspaces/${ws.slug}/branding`, {
+        icon_url: form.icon_url,
+        accent_color: form.accent_color,
+      });
+      setPreview(b);
+      toast('Workspace appearance saved');
+    } catch (e: any) {
+      toast(e.message, 'error');
+    }
+  };
+  const upload = async (file: File | null) => {
     if (!file) return;
     try {
       const fd = new FormData();
       fd.append('file', file);
-      const b = await api('POST', `/workspaces/${ws.slug}/branding/${kind}`, fd);
+      const b = await api('POST', `/workspaces/${ws.slug}/branding/icon`, fd);
       setPreview(b);
-      toast(kind === 'logo' ? 'Logo uploaded' : 'Favicon uploaded');
+      toast('Icon uploaded');
     } catch (e: any) {
       toast(e.message, 'error');
     }
@@ -1316,34 +1324,46 @@ function WorkspaceBrandingAdmin() {
   return (
     <div className="panel" style={{ maxWidth: 620 }}>
       <p style={{ color: 'var(--tx3)', fontSize: 12.5, marginTop: 0 }}>
-        Customize the panel header, sign-in page, browser tab title and favicon. Apps inherit the primary color in the sandbox.
+        Workspace display name and optional icon or accent color in the shell switcher. Company branding is configured under Instance → Company &amp; branding.
       </p>
       <div className="srow">
-        <div className="l"><b>Brand name</b><span>Leave empty to use the workspace name</span></div>
-        <input className="inp" style={{ width: 240 }} value={form.brand_name} onChange={(e) => setForm({ ...form, brand_name: e.target.value })} placeholder={ws.name} />
+        <div className="l">
+          <b>Display name</b>
+        </div>
+        <input className="inp" style={{ width: 280 }} value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
+        <button type="button" className="btn sm" onClick={saveName}>
+          Save name
+        </button>
       </div>
       <div className="srow">
-        <div className="l"><b>Primary color</b><span>antd theme token (hex)</span></div>
-        <input className="inp" style={{ width: 120 }} value={form.primary_color} onChange={(e) => setForm({ ...form, primary_color: e.target.value })} placeholder="#059669" />
+        <div className="l">
+          <b>Accent color</b>
+          <span>Optional; defaults to company primary</span>
+        </div>
+        <ColorPicker
+          format="hex"
+          disabledAlpha
+          value={form.accent_color || undefined}
+          onChange={(_, hex) => setForm({ ...form, accent_color: hex })}
+        />
       </div>
       <div className="srow">
-        <div className="l"><b>Logo URL</b><span>Or upload below</span></div>
-        <input className="inp" style={{ width: 240 }} value={form.logo_url} onChange={(e) => setForm({ ...form, logo_url: e.target.value })} placeholder="https://…" />
+        <div className="l">
+          <b>Icon URL</b>
+          <span>Or upload below</span>
+        </div>
+        <input className="inp" style={{ width: 280 }} value={form.icon_url} onChange={(e) => setForm({ ...form, icon_url: e.target.value })} placeholder="https://…" />
       </div>
       <div className="srow">
-        <div className="l"><b>Logo file</b><span>PNG, SVG or JPEG, max 2 MiB</span></div>
-        <input type="file" accept="image/*" onChange={(e) => upload('logo', e.target.files?.[0] || null)} />
-        {preview?.logo_url && <span style={{ fontSize: 12, color: 'var(--tx3)' }}>Current: {preview.logo_url}</span>}
+        <div className="l">
+          <b>Icon file</b>
+        </div>
+        <input type="file" accept="image/*" onChange={(e) => upload(e.target.files?.[0] || null)} />
+        {preview?.icon_url && <span style={{ fontSize: 12, color: 'var(--tx3)' }}>Current icon set</span>}
       </div>
-      <div className="srow">
-        <div className="l"><b>Favicon URL</b></div>
-        <input className="inp" style={{ width: 240 }} value={form.favicon_url} onChange={(e) => setForm({ ...form, favicon_url: e.target.value })} />
-      </div>
-      <div className="srow">
-        <div className="l"><b>Favicon file</b></div>
-        <input type="file" accept="image/*,.ico" onChange={(e) => upload('favicon', e.target.files?.[0] || null)} />
-      </div>
-      <button className="btn p" onClick={save} style={{ marginTop: 8 }}>Save branding</button>
+      <button type="button" className="btn p" onClick={saveBranding} style={{ marginTop: 8 }}>
+        Save appearance
+      </button>
     </div>
   );
 }
@@ -1482,75 +1502,6 @@ function AllowlistsAdmin() {
   );
 }
 
-function SecretsAdmin() {
-  const { ws, me } = useShell();
-  const toast = useToast();
-  const [items, setItems] = useState<{ name: string; kind: string; description?: string; used_by?: { kind: string; name: string }[] }[]>([]);
-  const [name, setName] = useState('');
-  const [value, setValue] = useState('');
-  const inst = me.instance_admin;
-  const load = () =>
-    (inst ? get('/admin/secrets') : get(`/workspaces/${ws.slug}/secrets`)).then((r: any) => setItems(r || []));
-  useEffect(() => {
-    load();
-  }, [ws.slug, inst]);
-  const save = async () => {
-    if (!name.trim()) return;
-    const path = inst ? `/admin/secrets/${encodeURIComponent(name.trim())}` : `/workspaces/${ws.slug}/secrets/${encodeURIComponent(name.trim())}`;
-    await put(path, { value, kind: 'generic', description: '' });
-    setValue('');
-    toast('Secret saved');
-    load();
-  };
-  const remove = async (n: string) => {
-    const path = inst ? `/admin/secrets/${encodeURIComponent(n)}` : `/workspaces/${ws.slug}/secrets/${encodeURIComponent(n)}`;
-    await del(path);
-    toast('Secret deleted');
-    load();
-  };
-  return (
-    <div className="panel" style={{ maxWidth: 720 }}>
-      <h3 style={{ marginTop: 0 }}>Secrets</h3>
-      <p className="ds">Write-only values for webhooks, SMTP, and manifest references. Names and usage are shown; values are never returned.</p>
-      <table className="tbl">
-        <thead>
-          <tr>
-            <th>Name</th>
-            <th>Kind</th>
-            <th>Used by</th>
-            <th />
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((s) => (
-            <tr key={s.name}>
-              <td className="mono">{s.name}</td>
-              <td>{s.kind}</td>
-              <td className="mini">{(s.used_by || []).map((u) => `${u.kind}:${u.name}`).join(', ') || '—'}</td>
-              <td>
-                <button className="btn sm gh" onClick={() => remove(s.name)}>
-                  Delete
-                </button>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <div className="fld" style={{ marginTop: 16 }}>
-        <label>Name</label>
-        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="smtp_password" />
-      </div>
-      <div className="fld">
-        <label>Value</label>
-        <Input.Password value={value} onChange={(e) => setValue(e.target.value)} placeholder="Stored encrypted; leave empty to keep" />
-      </div>
-      <button className="btn p" onClick={save}>
-        Save secret
-      </button>
-    </div>
-  );
-}
-
 function EmailAdmin() {
   const { ws, me } = useShell();
   const toast = useToast();
@@ -1668,52 +1619,22 @@ function EmailAdmin() {
 }
 
 export function Settings() {
-  const { tab = 'profile' } = useParams();
-  const { can, path, me } = useShell();
-  const tabs: [string, string][] = [
-    ['profile', 'Profile'],
-    ['appearance', 'Appearance'],
-    ['tokens', 'API tokens'],
-    ['connected', 'Connected apps'],
-  ];
-  if (can('workspaces:update')) tabs.push(['branding', 'Branding'], ['sso', 'SSO & SCIM'], ['connections', 'Connections'], ['secrets', 'Secrets'], ['email', 'Email'], ['quotas', 'Quotas'], ['allowlists', 'Allowlists']);
-  if (me.instance_admin) tabs.push(['instance-connections', 'Instance connections'], ['storage', 'Storage'], ['retention', 'Data retention'], ['telemetry', 'Telemetry'], ['oauth', 'OAuth clients']);
-  return (
-    <div className="pg">
-      <PageH title="Settings" />
-      <div className="stabs">
-        {tabs.map(([k, l]) => (
-          <ShellLink key={k} to={path('settings/' + k)} className={tab === k ? 'on' : ''}>
-            {l}
-            {(k === 'branding' || k === 'sso' || k === 'connections' || k === 'secrets' || k === 'email' || k === 'quotas' || k === 'allowlists' || k === 'storage' || k === 'retention' || k === 'telemetry') && (
-              <span className="tg" style={{ marginLeft: 4 }}>
-                Admin
-              </span>
-            )}
-          </ShellLink>
-        ))}
-      </div>
-      {tab === 'profile' && <Profile />}
-      {tab === 'appearance' && <Appearance />}
-      {tab === 'tokens' && <Tokens />}
-      {tab === 'connected' && <ConnectedApps />}
-      {tab === 'branding' && can('workspaces:update') && <WorkspaceBrandingAdmin />}
-      {tab === 'sso' && can('workspaces:update') && <SSO />}
-      {tab === 'connections' && can('workspaces:update') && <WorkspaceConnectionsAdmin />}
-      {tab === 'secrets' && can('workspaces:update') && <SecretsAdmin />}
-      {tab === 'email' && can('workspaces:update') && <EmailAdmin />}
-      {tab === 'quotas' && can('workspaces:update') && <QuotasAdmin />}
-      {tab === 'allowlists' && can('workspaces:update') && <AllowlistsAdmin />}
-      {tab === 'instance-connections' && me.instance_admin && <InstanceConnectionsAdmin />}
-      {tab === 'storage' && me.instance_admin && <Storage />}
-      {tab === 'retention' && me.instance_admin && <DataRetention />}
-      {tab === 'telemetry' && me.instance_admin && (
-        <>
-          <SoftwareUpdates />
-          <Telemetry />
-        </>
-      )}
-      {tab === 'oauth' && me.instance_admin && <OAuthAdmin />}
-    </div>
-  );
+  return <SettingsLayout />;
 }
+
+export {
+  Profile,
+  Appearance,
+  ConnectedApps,
+  Tokens,
+  SSO,
+  EmailAdmin,
+  QuotasAdmin,
+  AllowlistsAdmin,
+  DataRetention,
+  Storage,
+  SoftwareUpdates,
+  Telemetry,
+  OAuthAdmin,
+  WorkspaceGeneralAdmin,
+};
