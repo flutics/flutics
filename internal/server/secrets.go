@@ -17,7 +17,6 @@ func secretPutInput(body struct {
 	return core.SecretPutInput{Value: val, Kind: body.Kind, Description: body.Description, AppsMayUse: body.AppsMayUse}
 }
 
-// ponytail: instance_admin today means Owner on any workspace (see MDW-106); these routes trust that gate only.
 func (s *Server) resolveAdminWorkspaceID(c *Ctx) (string, error) {
 	raw := c.Param("ws_id")
 	if !core.ValidUUID(raw) {

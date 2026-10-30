@@ -75,6 +75,18 @@ func TestSecretReplaceValueKeepsKind(t *testing.T) {
 	}
 }
 
+func TestSecretPatchEmptyMetadata400(t *testing.T) {
+	e := setup(t)
+	admin := e.login("admin")
+	base := "/api/v1/workspaces/ws-a/secrets"
+	if st := admin.do("PUT", base+"/empty_patch", map[string]any{"value": "x", "kind": "generic"}, nil); st != 200 {
+		t.Fatalf("put: %d", st)
+	}
+	if st := admin.do("PATCH", base+"/empty_patch", map[string]any{}, nil); st != 400 {
+		t.Fatalf("empty patch: %d", st)
+	}
+}
+
 func TestSecretPatchKeepsVersion(t *testing.T) {
 	e := setup(t)
 	admin := e.login("admin")

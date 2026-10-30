@@ -179,6 +179,9 @@ func (s *Service) PatchWorkspaceSecret(ctx context.Context, wsID, name string, i
 		if err == vault.ErrNotFound {
 			return SecretInfo{}, ErrNotFound
 		}
+		if err == vault.ErrNoMetaUpdate {
+			return SecretInfo{}, errf(400, "no metadata fields to update")
+		}
 		return SecretInfo{}, err
 	}
 	meta := map[string]any{"scope": "workspace", "kind": m.Kind}
@@ -202,6 +205,9 @@ func (s *Service) PatchInstanceSecret(ctx context.Context, name string, in Secre
 	if err != nil {
 		if err == vault.ErrNotFound {
 			return SecretInfo{}, ErrNotFound
+		}
+		if err == vault.ErrNoMetaUpdate {
+			return SecretInfo{}, errf(400, "no metadata fields to update")
 		}
 		return SecretInfo{}, err
 	}
