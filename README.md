@@ -401,12 +401,21 @@ React Router links so modifier-clicks and “open in new tab” work natively.
   Admins cannot grant permissions they do not hold. Shell admin pages (Users,
   Groups, Roles, Data, Events) require the matching update permission; members
   with read access still get minimal `id` and name from directory list APIs.
-- **Workspace branding** (Settings → Branding, `workspaces:update`): brand name,
-  logo URL or uploaded asset, primary color and favicon. Stored in
-  `meadow.workspaces.branding`, audit-logged as `workspace.branding.update`.
-  Public read: `GET /api/v1/public/workspaces/{slug}/branding` (login page and
-  assets). The shell and app iframes apply the primary color to the antd theme
-  (defaults remain Meadow).
+- **Settings layout:** Settings uses a secondary sidebar grouped **Account**,
+  **Workspace**, and **Instance** (permission-driven; deep links
+  `settings/{section}/{page}`; legacy `settings/{tab}` redirects). Instance
+  admins manage company branding under **Instance → Company & branding**;
+  workspace admins set display name, icon, and accent under **Workspace →
+  General**. See [Extending Settings](#extending-settings).
+- **Company & workspace branding:** Company name, logo, favicon, and primary
+  colors (light + dark) live in `instance_settings` key `branding` and apply to
+  sign-in, the shell logo/favicon/title, emails, and the default app theme.
+  Workspace JSON keeps optional `icon_*` and `accent_color` for the switcher.
+  Public read: `GET /api/v1/public/branding` and workspace branding routes
+  (back-compat fields). Uploaded logos/icons are stored under `branding/…` keys
+  set only by upload handlers; PATCH/PUT branding ignores client `*_key` fields,
+  and public asset routes refuse keys outside that prefix. Workspace updates require `workspaces:update`; instance
+  updates require an instance admin (`users.is_instance_admin`, granted at upgrade to oldest-workspace Owners and via `MEADOW_INSTANCE_ADMINS`; manage under Instance → Administrators).
 - Rate limits (GCRA, burst = the limit), shared by all instances: 10/min per
   client IP on `POST /api/v1/auth/*` and 30/min on SSO callbacks (both fail
   closed if the store is down), 1200/min per user on the authenticated API,
@@ -638,16 +647,24 @@ Go code can use `auth.VerifyWebhook(secret, header, body, 0)` from
 ## Secrets vault
 
 Workspace and instance admins manage named secrets under **Settings → Secrets**
-(or `GET|PUT|DELETE /api/v1/workspaces/{ws}/secrets/{name}` and
-`/api/v1/admin/secrets/{name}`). Values are encrypted in Postgres and never
-returned by the API (only metadata and `used_by` references). Apps declare
-`secrets:` in `meadow.yaml` and reference `{{secret:name}}` in webhook URLs,
-headers, and email templates. For `after_commit` webhooks, enqueue replaces
-each manifest `{{secret:name}}` with an opaque per-delivery marker stored in the
-outbox row; delivery resolves only those markers (user args cannot forge
-`{{secret:…}}` at send time). Sync `call_webhook` actions still resolve secrets
-when the action runs. Reseal with `meadow-server -reseal` after rotating
-`MEADOW_SECRET`.
+(instance admins can pick any workspace scope). Values are encrypted in Postgres
+and never returned by the API (metadata, `kind`, `description`, optional
+`apps_may_use` on instance secrets, and `used_by` references). Metadata-only
+updates use `PATCH` on the same paths. Instance admins may also use
+`/api/v1/admin/workspaces/{ws_id}/secrets/{name}`. Apps declare `secrets:` in
+`meadow.yaml` and reference `{{secret:name}}` in webhook URLs, headers, and
+email templates. For `after_commit` webhooks, enqueue replaces each manifest
+`{{secret:name}}` with an opaque per-delivery marker stored in the outbox row;
+delivery resolves only those markers (user args cannot forge `{{secret:…}}` at
+send time). Sync `call_webhook` actions still resolve secrets when the action
+runs. Reseal with `meadow-server -reseal` after rotating `MEADOW_SECRET`.
+
+### Extending Settings
+
+Other features register pages by adding a file under `web/src/settings/pages/`
+(see `web/src/settings/registry.ts`). Each file calls `registerSettingsPage` with
+section, key, label, order, visibility, and the React panel. Routes and sidebar
+groups are built automatically; no shared list edit is required.
 
 ## Transactional email
 
@@ -970,6 +987,7 @@ Settings. Upgrade every instance before rotating.
 | `MEADOW_EVENTS` | `outbox`; `inprocess` for the in-memory queue |
 | `MEADOW_TRUSTED_PROXIES` | unset; CIDRs or IPs of load balancers, or `private` |
 | `MEADOW_INSTANCE_ID` | random `i-…` per process |
+| `MEADOW_INSTANCE_ADMINS` | unset; comma-separated user emails granted `is_instance_admin` on every server start (in addition to explicit grants in the UI) |
 | `MEADOW_DRAIN_DELAY`, `MEADOW_SHUTDOWN_TIMEOUT` | `0s`, `25s` |
 | `MEADOW_HTTP_READ_HEADER_TIMEOUT`, `MEADOW_HTTP_READ_TIMEOUT`, `MEADOW_HTTP_WRITE_TIMEOUT`, `MEADOW_HTTP_IDLE_TIMEOUT` | `10s`, `60s`, `10m`, `120s` (both HTTP listeners). Publish uploads extend the request read deadline to `MEADOW_HTTP_WRITE_TIMEOUT` for the multipart body. |
 | `MEADOW_HSTS_MAX_AGE` | `31536000` when `MEADOW_ENV=production`; unset otherwise (`0` disables HSTS). Sends `Strict-Transport-Security: max-age=…; includeSubDomains` on both listeners. Invalid values fail startup in production. |

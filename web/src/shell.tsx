@@ -6,14 +6,14 @@ import { I } from './icons';
 import { AppIcon, ToastHost, isMac, useToast } from './util';
 import { AppView } from './appview';
 import { Palette } from './palette';
-import { type Branding, applyDocumentBranding, displayBrandName, resolvedPrimary } from './branding';
+import { type Branding, type InstanceBranding, applyInstanceBranding, resolvedPrimary } from './branding';
 import { buildAppShellPath, parseAppShellPath } from './approute';
 import type { AppChrome } from './appchrome';
 import { AppMenuButton, appMenuItems } from './appmenu';
 import { ShellLink } from './shelllink';
 
 export type Workspace = { id: string; slug: string; name: string; org: string; members: number; groups: number; apps: number; permissions?: string[]; branding?: Branding; external?: boolean };
-export type Me = { user: any; workspaces: Workspace[]; prefs: { theme: string; default_workspace?: string }; can_create_workspace: boolean; instance_admin?: boolean; content_url: string; toolchain: string; csrf_token?: string };
+export type Me = { user: any; workspaces: Workspace[]; prefs: { theme: string; default_workspace?: string }; can_create_workspace: boolean; instance_admin?: boolean; content_url: string; toolchain: string; csrf_token?: string; branding?: InstanceBranding };
 export type SidebarItem = { type: 'app' | 'page'; ref: string; label?: string };
 
 export const PAGES: Record<string, { label: string; icon: string; perm?: string }> = {
@@ -102,12 +102,22 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
   const [themePref, setPref, theme] = useThemePref(me.prefs?.theme);
 
   useEffect(() => onTheme(theme), [theme, onTheme]);
-  const branding = ws?.branding;
-  const brandPrimary = resolvedPrimary(branding, theme === 'dark');
+  const instanceBranding = me.branding;
+  const themeBranding = useMemo((): Branding | undefined => {
+    if (!instanceBranding && !ws?.branding) return undefined;
+    return { ...(instanceBranding || {}), ...(ws?.branding || {}) };
+  }, [instanceBranding, ws?.branding]);
+  const brandPrimary = resolvedPrimary(themeBranding, theme === 'dark');
+  const pageTitle = useMemo(() => {
+    const seg = loc.pathname.split('/').filter(Boolean);
+    const page = seg[2] || 'home';
+    if (page === 'settings') return 'Settings';
+    return PAGES[page]?.label;
+  }, [loc.pathname]);
   useEffect(() => {
-    onBranding?.(branding);
-    if (ws) applyDocumentBranding(branding, ws.name, theme === 'dark');
-  }, [branding, ws, theme, onBranding]);
+    onBranding?.(themeBranding);
+    if (ws) applyInstanceBranding(instanceBranding, pageTitle, theme === 'dark');
+  }, [instanceBranding, themeBranding, ws, theme, onBranding, pageTitle]);
 
   const reloadApps = useCallback(async () => {
     setApps(await get(`/workspaces/${wsSlug}/apps`));
@@ -245,7 +255,7 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
 
   const ctx: ShellCtx = {
     me, ws, apps, reloadApps, reloadMe, can, sidebar, setSidebar, isFavorite, toggleFavorite, tabs, openApp, closeTab,
-    theme, themePref, setThemePref, branding, brandPrimary, go, path, openPalette: () => setPalOpen(true), newApp: () => setNewAppOpen(true),
+    theme, themePref, setThemePref, branding: themeBranding, brandPrimary, go, path, openPalette: () => setPalOpen(true), newApp: () => setNewAppOpen(true),
     appChrome, registerAppChrome,
   };
   const tabApps = tabs.map((s) => apps.find((a) => a.slug === s && a.kind === 'app')).filter(Boolean);
@@ -303,14 +313,13 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
 
 function MobileBar({ onMenu }: { onMenu: () => void }) {
   const { ws, openPalette, theme, setThemePref, path } = useShell();
-  const brandLabel = displayBrandName(ws.branding, ws.name);
   return (
     <header className="mk-mob-bar">
       <button type="button" className="ib" title="Menu" onClick={onMenu}>
         <I n="menu" />
       </button>
       <Link className="mk-mob-title" to={path('home')}>
-        {brandLabel}
+        {ws.name}
       </Link>
       <button type="button" className="ib" title="Search" onClick={openPalette}>
         <I n="search" />
@@ -511,8 +520,9 @@ function Sidebar({ navOpen, onNavClose, tabApps, activeApp }: { navOpen?: boolea
   ];
   const admin = (['users', 'groups', 'roles', 'data', 'events', 'audit'] as const).filter((k) => !PAGES[k].perm || can(PAGES[k].perm!));
   const logo = (name: string) => (name.split(' ').slice(-1)[0] || name)[0]?.toUpperCase();
-  const brandLabel = displayBrandName(ws.branding, ws.name);
-  const logoUrl = (ws.branding?.logo_url || '').trim();
+  const instLogo = (me.branding?.logo_url || '').trim();
+  const wsIcon = (ws.branding?.icon_url || '').trim();
+  const switchLogo = wsIcon || instLogo;
 
   const createWs = async () => {
     try {
@@ -536,9 +546,9 @@ function Sidebar({ navOpen, onNavClose, tabApps, activeApp }: { navOpen?: boolea
         </div>
       )}
       <button className="ws" onClick={() => setMenu(!menu)}>
-        <span className="logo">{logoUrl ? <img src={logoUrl} alt="" width={22} height={22} style={{ borderRadius: 5, objectFit: 'cover' }} /> : logo(ws.name)}</span>
+        <span className="logo">{switchLogo ? <img src={switchLogo} alt="" width={22} height={22} style={{ borderRadius: 5, objectFit: 'cover' }} /> : logo(ws.name)}</span>
         <span>
-          <div className="nm">{brandLabel}</div>
+          <div className="nm">{ws.name}</div>
           <div className="sb">
             {ws.org} · {ws.members} members
           </div>

@@ -28,6 +28,7 @@ body.dark{
 .ant-modal .kv,.ant-drawer .kv{display:grid;grid-template-columns:130px 1fr;gap:8px 12px;font-size:12.5px}
 .ant-modal .kv dt,.ant-drawer .kv dt{color:var(--tx3)}
 .ant-modal .kv dd,.ant-drawer .kv dd{margin:0}
+.ant-drawer .ant-drawer-body{color:var(--tx)}
 .ant-drawer .tbl{width:100%;border-collapse:separate;border-spacing:0;border:1px solid var(--bd);border-radius:10px;overflow:hidden;background:var(--panel);font-size:12.5px}
 .ant-drawer .tbl th{font-size:11.5px;font-weight:550;color:var(--tx3);text-align:left;padding:7px 10px;background:var(--bg2);border-bottom:1px solid var(--bd)}
 .ant-drawer .tbl td{padding:7px 10px;border-bottom:1px solid var(--bd2)}
@@ -349,4 +350,12 @@ textarea.code-edit:focus{border-color:var(--ac)}
 .mk.pub-shell iframe{display:block;height:100vh;height:100dvh}
 .mk.ext-shell iframe{display:block;height:calc(100vh - 49px);height:calc(100dvh - 49px)}
 .ant-drawer button:not(.ant-btn),.ant-modal button:not(.ant-btn){font:inherit;cursor:pointer}
-.ant-drawer .ant-drawer-body{color:var(--tx)}
+.settings-layout .settings-shell{background:transparent;min-height:320px}
+.settings-sider{background:var(--bg2)!important;border-right:1px solid var(--bd);padding:8px 0}
+.settings-content{padding:0 0 0 20px;min-width:0}
+.settings-menu-btn{margin-bottom:12px}
+.branding-preview-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}
+.branding-preview{border:1px solid var(--bd);border-radius:8px;padding:12px}
+.branding-preview.light{background:#fff;color:#111}
+.branding-preview.dark{background:#14171b;color:#e7e9ec}
+.branding-preview-bar{padding:8px 10px;border-radius:6px;background:var(--brand-primary);color:#fff;margin-bottom:10px;font-weight:600;font-size:13px}

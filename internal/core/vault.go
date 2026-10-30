@@ -40,6 +40,49 @@ type SecretPutInput struct {
 	AppsMayUse  *bool
 }
 
+// SecretPatchInput updates metadata only; nil pointer = omit field, non-nil description clears when "".
+type SecretPatchInput struct {
+	Kind        *string
+	Description *string
+	AppsMayUse  *bool
+}
+
+func (in SecretPatchInput) toMetaPatch(actorID string) (vault.MetaPatchInput, error) {
+	if in.Kind != nil {
+		if err := validateSecretKind(*in.Kind); err != nil {
+			return vault.MetaPatchInput{}, err
+		}
+	}
+	return vault.MetaPatchInput{
+		Kind: in.Kind, Description: in.Description, AppsMayUse: in.AppsMayUse, ActorID: actorID,
+	}, nil
+}
+
+var validSecretKinds = map[string]bool{
+	"generic": true, "api_key": true, "password": true, "private_key": true,
+	"oauth_client_secret": true, "webhook_signing": true, "token": true,
+}
+
+func validateSecretKind(kind string) error {
+	if kind == "" {
+		return nil
+	}
+	if !validSecretKinds[kind] {
+		return errf(400, "kind must be one of generic, api_key, password, private_key, oauth_client_secret, webhook_signing, token")
+	}
+	return nil
+}
+
+func secretInUseErr(used []SecretRefUse) error {
+	users := make([]string, len(used))
+	for i, u := range used {
+		users[i] = u.Kind + ":" + u.Name
+	}
+	e := errf(409, "secret is in use")
+	e.Detail = map[string]any{"users": users}
+	return e
+}
+
 var secretNameRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
 
 func metaToInfo(m vault.Meta, used []SecretRefUse) SecretInfo {
@@ -83,6 +126,9 @@ func (s *Service) PutWorkspaceSecret(ctx context.Context, wsID, name string, in 
 	if !secretNameRe.MatchString(name) {
 		return SecretInfo{}, errf(400, "invalid secret name")
 	}
+	if err := validateSecretKind(in.Kind); err != nil {
+		return SecretInfo{}, err
+	}
 	m, err := s.Vault.Put(ctx, vault.Scope{Kind: "workspace", WorkspaceID: wsID}, name, vault.PutInput{
 		Kind: in.Kind, Description: in.Description, Value: in.Value, ActorID: actorID,
 	})
@@ -102,6 +148,9 @@ func (s *Service) PutInstanceSecret(ctx context.Context, name string, in SecretP
 	if !secretNameRe.MatchString(name) {
 		return SecretInfo{}, errf(400, "invalid secret name")
 	}
+	if err := validateSecretKind(in.Kind); err != nil {
+		return SecretInfo{}, err
+	}
 	m, err := s.Vault.Put(ctx, vault.Scope{Kind: "instance"}, name, vault.PutInput{
 		Kind: in.Kind, Description: in.Description, Value: in.Value, AppsMayUse: in.AppsMayUse, ActorID: actorID,
 	})
@@ -117,9 +166,95 @@ func (s *Service) PutInstanceSecret(ctx context.Context, name string, in SecretP
 	return metaToInfo(m, used), nil
 }
 
+func (s *Service) PatchWorkspaceSecret(ctx context.Context, wsID, name string, in SecretPatchInput, actorID string, viaInstanceAdmin bool) (SecretInfo, error) {
+	if !secretNameRe.MatchString(name) {
+		return SecretInfo{}, errf(400, "invalid secret name")
+	}
+	mp, err := in.toMetaPatch(actorID)
+	if err != nil {
+		return SecretInfo{}, err
+	}
+	m, err := s.Vault.UpdateMeta(ctx, vault.Scope{Kind: "workspace", WorkspaceID: wsID}, name, mp)
+	if err != nil {
+		if err == vault.ErrNotFound {
+			return SecretInfo{}, ErrNotFound
+		}
+		if err == vault.ErrNoMetaUpdate {
+			return SecretInfo{}, errf(400, "no metadata fields to update")
+		}
+		return SecretInfo{}, err
+	}
+	meta := map[string]any{"scope": "workspace", "kind": m.Kind}
+	if viaInstanceAdmin {
+		meta["via"] = "instance_admin"
+	}
+	s.Audit(ctx, wsID, actorID, "user", "secret.update", "secret:"+name, meta)
+	used, _ := s.secretUsers(ctx, vault.Scope{Kind: "workspace", WorkspaceID: wsID}, name)
+	return metaToInfo(m, used), nil
+}
+
+func (s *Service) PatchInstanceSecret(ctx context.Context, name string, in SecretPatchInput, actorID string) (SecretInfo, error) {
+	if !secretNameRe.MatchString(name) {
+		return SecretInfo{}, errf(400, "invalid secret name")
+	}
+	mp, err := in.toMetaPatch(actorID)
+	if err != nil {
+		return SecretInfo{}, err
+	}
+	m, err := s.Vault.UpdateMeta(ctx, vault.Scope{Kind: "instance"}, name, mp)
+	if err != nil {
+		if err == vault.ErrNotFound {
+			return SecretInfo{}, ErrNotFound
+		}
+		if err == vault.ErrNoMetaUpdate {
+			return SecretInfo{}, errf(400, "no metadata fields to update")
+		}
+		return SecretInfo{}, err
+	}
+	s.Audit(ctx, "", actorID, "user", "secret.update", "secret:"+name, map[string]any{"scope": "instance", "kind": m.Kind})
+	used, _ := s.secretUsers(ctx, vault.Scope{Kind: "instance"}, name)
+	return metaToInfo(m, used), nil
+}
+
+func (s *Service) PutWorkspaceSecretAsInstanceAdmin(ctx context.Context, wsID, name string, in SecretPutInput, actorID string) (SecretInfo, error) {
+	if !secretNameRe.MatchString(name) {
+		return SecretInfo{}, errf(400, "invalid secret name")
+	}
+	if err := validateSecretKind(in.Kind); err != nil {
+		return SecretInfo{}, err
+	}
+	m, err := s.Vault.Put(ctx, vault.Scope{Kind: "workspace", WorkspaceID: wsID}, name, vault.PutInput{
+		Kind: in.Kind, Description: in.Description, Value: in.Value, ActorID: actorID,
+	})
+	if err != nil {
+		return SecretInfo{}, err
+	}
+	action := "secret.create"
+	if m.Version > 1 {
+		action = "secret.update"
+	}
+	s.Audit(ctx, wsID, actorID, "user", action, "secret:"+name, map[string]any{"scope": "workspace", "kind": m.Kind, "via": "instance_admin"})
+	used, _ := s.secretUsers(ctx, vault.Scope{Kind: "workspace", WorkspaceID: wsID}, name)
+	return metaToInfo(m, used), nil
+}
+
+func (s *Service) DeleteWorkspaceSecretAsInstanceAdmin(ctx context.Context, wsID, name, actorID string) error {
+	if used, _ := s.secretUsers(ctx, vault.Scope{Kind: "workspace", WorkspaceID: wsID}, name); len(used) > 0 {
+		return secretInUseErr(used)
+	}
+	if err := s.Vault.Delete(ctx, vault.Scope{Kind: "workspace", WorkspaceID: wsID}, name); err != nil {
+		if err == vault.ErrNotFound {
+			return ErrNotFound
+		}
+		return err
+	}
+	s.Audit(ctx, wsID, actorID, "user", "secret.delete", "secret:"+name, map[string]any{"scope": "workspace", "via": "instance_admin"})
+	return nil
+}
+
 func (s *Service) DeleteWorkspaceSecret(ctx context.Context, wsID, name, actorID string) error {
 	if used, _ := s.secretUsers(ctx, vault.Scope{Kind: "workspace", WorkspaceID: wsID}, name); len(used) > 0 {
-		return errf(409, "secret is in use")
+		return secretInUseErr(used)
 	}
 	if err := s.Vault.Delete(ctx, vault.Scope{Kind: "workspace", WorkspaceID: wsID}, name); err != nil {
 		if err == vault.ErrNotFound {
@@ -133,7 +268,7 @@ func (s *Service) DeleteWorkspaceSecret(ctx context.Context, wsID, name, actorID
 
 func (s *Service) DeleteInstanceSecret(ctx context.Context, name, actorID string) error {
 	if used, _ := s.secretUsers(ctx, vault.Scope{Kind: "instance"}, name); len(used) > 0 {
-		return errf(409, "secret is in use")
+		return secretInUseErr(used)
 	}
 	if err := s.Vault.Delete(ctx, vault.Scope{Kind: "instance"}, name); err != nil {
 		if err == vault.ErrNotFound {

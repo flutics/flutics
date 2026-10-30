@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"testing"
 )
 
@@ -8,10 +9,10 @@ func TestUpdateWorkspaceBrandingAudit(t *testing.T) {
 	f := setup(t)
 	ctx := ctx
 	b, err := f.s.UpdateWorkspaceBranding(ctx, f.wsA.ID, f.owner.ID, f.owner.Email, WorkspaceBranding{
-		BrandName: "Acme Panel", PrimaryColor: "#2563eb",
+		AccentColor: "#2563eb",
 	})
 	must(t, err)
-	if b.BrandName != "Acme Panel" || b.PrimaryColor != "#2563eb" {
+	if b.AccentColor != "#2563eb" {
 		t.Fatalf("branding: %+v", b)
 	}
 	var n int
@@ -21,30 +22,59 @@ func TestUpdateWorkspaceBrandingAudit(t *testing.T) {
 	}
 	got, err := f.s.GetWorkspaceBranding(ctx, f.wsA.ID)
 	must(t, err)
-	if got.BrandName != "Acme Panel" {
+	if got.AccentColor != "#2563eb" {
 		t.Fatalf("reload: %+v", got)
 	}
 }
 
 func TestBrandingRejectsBadColor(t *testing.T) {
 	f := setup(t)
-	b, err := f.s.UpdateWorkspaceBranding(ctx, f.wsA.ID, f.owner.ID, "", WorkspaceBranding{PrimaryColor: "not-a-color", BrandName: "X"})
-	must(t, err)
-	if b.PrimaryColor != "" {
-		t.Fatalf("invalid color stripped: %q", b.PrimaryColor)
+	_, err := f.s.UpdateWorkspaceBranding(ctx, f.wsA.ID, f.owner.ID, "", WorkspaceBranding{AccentColor: "not-a-color"})
+	if err == nil {
+		t.Fatal("expected error")
 	}
 }
 
 func TestPutBrandingLogoAsset(t *testing.T) {
 	f := setup(t)
-	b, err := f.s.PutBrandingAsset(ctx, f.wsA.ID, f.owner.ID, "", "logo", []byte("fake-png"), "image/png")
+	b, err := f.s.PutBrandingAsset(ctx, f.wsA.ID, f.owner.ID, "", "icon", []byte("fake-png"), "image/png")
 	must(t, err)
-	if b.LogoKey == "" {
-		t.Fatal("expected logo key")
+	if b.IconKey == "" {
+		t.Fatal("expected icon key")
 	}
-	data, _, err := f.s.GetBrandingAsset(ctx, f.wsA.ID, "logo")
+	data, _, err := f.s.GetBrandingAsset(ctx, f.wsA.ID, "icon")
 	must(t, err)
 	if string(data) != "fake-png" {
 		t.Fatalf("got %q", data)
+	}
+}
+
+func TestUpdateWorkspaceBrandingIgnoresClientIconKey(t *testing.T) {
+	f := setup(t)
+	ctx := ctx
+	_, err := f.s.PutBrandingAsset(ctx, f.wsA.ID, f.owner.ID, "", "icon", []byte("mine"), "image/png")
+	must(t, err)
+	evil := brandingAssetKey(f.wsB.ID, "icon")
+	must(t, f.s.Store.Put(ctx, evil, []byte("stolen"), "image/png"))
+	b, err := f.s.UpdateWorkspaceBranding(ctx, f.wsA.ID, f.owner.ID, "", WorkspaceBranding{IconKey: evil})
+	must(t, err)
+	if b.IconKey == evil {
+		t.Fatalf("client icon_key must be ignored, got %q", b.IconKey)
+	}
+	_, _, err = f.s.GetBrandingAsset(ctx, f.wsA.ID, "icon")
+	must(t, err)
+}
+
+func TestBrandingBlocksCrossWorkspaceStorageKey(t *testing.T) {
+	f := setup(t)
+	ctx := ctx
+	evil := brandingAssetKey(f.wsB.ID, "icon")
+	must(t, f.s.Store.Put(ctx, evil, []byte("secret-bytes"), "image/png"))
+	raw, _ := json.Marshal(WorkspaceBranding{IconKey: evil})
+	_, err := f.s.DB.Exec(ctx, `update meadow.workspaces set branding = $2::jsonb where id = $1`, f.wsA.ID, raw)
+	must(t, err)
+	_, _, err = f.s.GetBrandingAsset(ctx, f.wsA.ID, "icon")
+	if err != ErrNotFound {
+		t.Fatalf("expected not found for foreign key, got %v", err)
 	}
 }

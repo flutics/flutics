@@ -130,6 +130,9 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 		store.Swap(backend)
 		log.Info("storage", "backend", backend.Describe(), "source", src)
 	}
+	if err := svc.MigrateInstanceBrandingAssets(ctx); err != nil {
+		return fmt.Errorf("migrate instance branding assets: %w", err)
+	}
 
 	node := cluster.New(p, cfg.InstanceID, version.Version, log)
 	limiter, closeLimiter, err := openLimiter(cfg, p)
@@ -169,6 +172,9 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 		return nil
 	}); err != nil {
 		return err
+	}
+	if err := svc.EnsureInstanceAdmins(ctx); err != nil {
+		return fmt.Errorf("ensure instance admins: %w", err)
 	}
 	if migrateOnly {
 		// A migrate job reports a failed seed with a non-zero exit.
