@@ -8,10 +8,10 @@ func TestUpdateWorkspaceBrandingAudit(t *testing.T) {
 	f := setup(t)
 	ctx := ctx
 	b, err := f.s.UpdateWorkspaceBranding(ctx, f.wsA.ID, f.owner.ID, f.owner.Email, WorkspaceBranding{
-		BrandName: "Acme Panel", PrimaryColor: "#2563eb",
+		AccentColor: "#2563eb",
 	})
 	must(t, err)
-	if b.BrandName != "Acme Panel" || b.PrimaryColor != "#2563eb" {
+	if b.AccentColor != "#2563eb" {
 		t.Fatalf("branding: %+v", b)
 	}
 	var n int
@@ -21,28 +21,27 @@ func TestUpdateWorkspaceBrandingAudit(t *testing.T) {
 	}
 	got, err := f.s.GetWorkspaceBranding(ctx, f.wsA.ID)
 	must(t, err)
-	if got.BrandName != "Acme Panel" {
+	if got.AccentColor != "#2563eb" {
 		t.Fatalf("reload: %+v", got)
 	}
 }
 
 func TestBrandingRejectsBadColor(t *testing.T) {
 	f := setup(t)
-	b, err := f.s.UpdateWorkspaceBranding(ctx, f.wsA.ID, f.owner.ID, "", WorkspaceBranding{PrimaryColor: "not-a-color", BrandName: "X"})
-	must(t, err)
-	if b.PrimaryColor != "" {
-		t.Fatalf("invalid color stripped: %q", b.PrimaryColor)
+	_, err := f.s.UpdateWorkspaceBranding(ctx, f.wsA.ID, f.owner.ID, "", WorkspaceBranding{AccentColor: "not-a-color"})
+	if err == nil {
+		t.Fatal("expected error")
 	}
 }
 
 func TestPutBrandingLogoAsset(t *testing.T) {
 	f := setup(t)
-	b, err := f.s.PutBrandingAsset(ctx, f.wsA.ID, f.owner.ID, "", "logo", []byte("fake-png"), "image/png")
+	b, err := f.s.PutBrandingAsset(ctx, f.wsA.ID, f.owner.ID, "", "icon", []byte("fake-png"), "image/png")
 	must(t, err)
-	if b.LogoKey == "" {
-		t.Fatal("expected logo key")
+	if b.IconKey == "" {
+		t.Fatal("expected icon key")
 	}
-	data, _, err := f.s.GetBrandingAsset(ctx, f.wsA.ID, "logo")
+	data, _, err := f.s.GetBrandingAsset(ctx, f.wsA.ID, "icon")
 	must(t, err)
 	if string(data) != "fake-png" {
 		t.Fatalf("got %q", data)

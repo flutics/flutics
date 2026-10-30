@@ -170,6 +170,29 @@ func (p *PG) Put(ctx context.Context, s Scope, name string, in PutInput) (Meta, 
 	return m, err
 }
 
+// UpdateMeta changes description, kind, or apps_may_use without touching the encrypted value or version.
+func (p *PG) UpdateMeta(ctx context.Context, s Scope, name string, in PutInput) (Meta, error) {
+	if name == "" {
+		return Meta{}, fmt.Errorf("name required")
+	}
+	scope, ws, uid := scopeCols(s)
+	wclause, wargs := whereScope(scope, ws, uid)
+	q := fmt.Sprintf(`update meadow.secrets set
+			kind = case when $5 != '' then $5 else kind end,
+			description = case when $6 != '' then $6 else description end,
+			apps_may_use = coalesce($7, apps_may_use),
+			updated_by = $8, updated_at = now()
+		where %s and name = $4
+		returning %s`, wclause, strings.TrimPrefix(metaSelect, "select "))
+	args := append(append(wargs, name), in.Kind, in.Description, in.AppsMayUse, nullActor(in.ActorID))
+	row := p.DB.QueryRow(ctx, q, args...)
+	m, err := scanMeta(row)
+	if err == pgx.ErrNoRows {
+		return Meta{}, ErrNotFound
+	}
+	return m, err
+}
+
 // Get returns the plaintext value (server-side only).
 func (p *PG) Get(ctx context.Context, s Scope, name string) ([]byte, Meta, error) {
 	scope, ws, uid := scopeCols(s)
