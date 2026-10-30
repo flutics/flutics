@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### A — Admin UI
+
+- **Settings:** secondary sidebar (Account / Workspace / Instance), deep links, legacy tab redirects, page registry under `web/src/settings/`.
+- **Branding:** company branding in `instance_settings`; workspace icon/accent only; public `/api/v1/public/branding`; ColorPicker in UI; invalid colors return 400.
+- **Secrets UI:** kind, description, apps_may_use (instance), replace value, edit details (PATCH), instance-admin workspace scope routes.
+
+#### Upgrade notes
+
+- Migration **0036** moves a single consistent workspace `brand_name` (and logo/favicon/colors) to instance `branding`; otherwise defaults apply. Workspace JSON drops `brand_name` and keeps accent/icon migrated from prior logo/primary fields. Re-run is safe.
+
 ## 1.7.2 — 2026-10-29
 
 ### Fixed
