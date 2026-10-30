@@ -412,7 +412,9 @@ React Router links so modifier-clicks and “open in new tab” work natively.
   sign-in, the shell logo/favicon/title, emails, and the default app theme.
   Workspace JSON keeps optional `icon_*` and `accent_color` for the switcher.
   Public read: `GET /api/v1/public/branding` and workspace branding routes
-  (back-compat fields). Workspace updates require `workspaces:update`; instance
+  (back-compat fields). Uploaded logos/icons are stored under `branding/…` keys
+  set only by upload handlers; PATCH/PUT branding ignores client `*_key` fields,
+  and public asset routes refuse keys outside that prefix. Workspace updates require `workspaces:update`; instance
   updates require an instance admin.
 - Rate limits (GCRA, burst = the limit), shared by all instances: 10/min per
   client IP on `POST /api/v1/auth/*` and 30/min on SSO callbacks (both fail

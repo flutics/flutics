@@ -95,6 +95,12 @@ func TestMigration0036ConflictingBrands(t *testing.T) {
 	if cn, _ := m["company_name"].(string); cn != "" {
 		t.Fatalf("expected empty company, got %q", cn)
 	}
+	var accentA, accentB string
+	pool.QueryRow(ctx, `select branding->>'accent_color' from meadow.workspaces where slug = 'a'`).Scan(&accentA)
+	pool.QueryRow(ctx, `select branding->>'accent_color' from meadow.workspaces where slug = 'b'`).Scan(&accentB)
+	if accentA != "#111111" || accentB != "#222222" {
+		t.Fatalf("accent colors not preserved per workspace: a=%q b=%q", accentA, accentB)
+	}
 }
 
 func TestMigration0036RerunNoop(t *testing.T) {

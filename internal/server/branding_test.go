@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"encoding/json"
 	"mime/multipart"
 	"testing"
 )
@@ -34,6 +35,43 @@ func TestWorkspaceBrandingHTTP(t *testing.T) {
 	if st := member.do("PUT", base+"/branding", map[string]any{"accent_color": "#ffffff"}, nil); st != 403 {
 		t.Fatalf("member put: %d", st)
 	}
+	if st := admin.do("PUT", base+"/branding", map[string]any{"icon_url": "ftp://bad"}, nil); st != 400 {
+		t.Fatalf("bad icon url: %d", st)
+	}
+}
+
+func TestListAdminWorkspacesJSON(t *testing.T) {
+	e := setup(t)
+	owner := e.login("owner")
+	var resp map[string]any
+	if st := owner.do("GET", "/api/v1/admin/workspaces", nil, &resp); st != 200 {
+		t.Fatalf("list: %d", st)
+	}
+	items, _ := resp["items"].([]any)
+	if len(items) == 0 {
+		t.Fatal("expected workspaces")
+	}
+	row, _ := items[0].(map[string]any)
+	if row["id"] == nil || row["slug"] == nil || row["name"] == nil {
+		t.Fatalf("expected lowercase json keys: %+v", row)
+	}
+}
+
+func TestPublicBrandingBlocksCrossWorkspaceIcon(t *testing.T) {
+	e := setup(t)
+	ctx := ctx
+	admin := e.login("admin")
+	evil := "branding/" + e.wsB.ID + "/icon"
+	must(t, e.svc.Store.Put(ctx, evil, []byte("leaked"), "image/png"))
+	raw, _ := json.Marshal(map[string]string{"icon_key": evil})
+	_, err := e.svc.DB.Exec(ctx, `update meadow.workspaces set branding = $2::jsonb where id = $1`, e.wsA.ID, raw)
+	must(t, err)
+	resp := e.anon().req("GET", "/api/v1/public/workspaces/ws-a/branding/icon", nil, "")
+	resp.Body.Close()
+	if resp.StatusCode != 404 {
+		t.Fatalf("cross-workspace icon: %d", resp.StatusCode)
+	}
+	_ = admin
 }
 
 func TestInstanceBrandingHTTP(t *testing.T) {
@@ -46,6 +84,22 @@ func TestInstanceBrandingHTTP(t *testing.T) {
 	}
 	if st := admin.do("GET", "/api/v1/admin/branding", nil, nil); st != 403 {
 		t.Fatalf("workspace admin get instance branding: %d", st)
+	}
+	if st := member.do("PUT", "/api/v1/admin/branding", map[string]any{"company_name": "Nope"}, nil); st != 403 {
+		t.Fatalf("member put instance branding: %d", st)
+	}
+	if st := admin.do("PUT", "/api/v1/admin/branding", map[string]any{"company_name": "Nope"}, nil); st != 403 {
+		t.Fatalf("workspace admin put instance branding: %d", st)
+	}
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	fw, _ := mw.CreateFormFile("file", "logo.png")
+	fw.Write([]byte{0x89, 0x50, 0x4e, 0x47})
+	mw.Close()
+	resp := admin.req("POST", "/api/v1/admin/branding/logo", bytes.NewReader(buf.Bytes()), mw.FormDataContentType())
+	resp.Body.Close()
+	if resp.StatusCode != 403 {
+		t.Fatalf("workspace admin upload instance logo: %d", resp.StatusCode)
 	}
 	var view map[string]any
 	if st := owner.do("PUT", "/api/v1/admin/branding", map[string]any{"company_name": "Acme Corp", "primary_color": "#112233"}, &view); st != 200 {

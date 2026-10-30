@@ -45,10 +45,18 @@ type PutInput struct {
 	ActorID     string
 }
 
+// MetaPatchInput updates metadata only (pointer = field present; nil *string clears description).
+type MetaPatchInput struct {
+	Kind        *string
+	Description *string
+	AppsMayUse  *bool
+	ActorID     string
+}
+
 // Backend stores sealed secrets.
 type Backend interface {
 	Put(ctx context.Context, s Scope, name string, in PutInput) (Meta, error)
-	UpdateMeta(ctx context.Context, s Scope, name string, in PutInput) (Meta, error)
+	UpdateMeta(ctx context.Context, s Scope, name string, in MetaPatchInput) (Meta, error)
 	Get(ctx context.Context, s Scope, name string) ([]byte, Meta, error)
 	Delete(ctx context.Context, s Scope, name string) error
 	List(ctx context.Context, s Scope) ([]Meta, error)
