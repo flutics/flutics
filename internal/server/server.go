@@ -46,7 +46,7 @@ const (
 	AppRT                   // short-lived app token, session or API token (runtime calls)
 )
 
-// InstanceAdmin marks routes for instance-level settings (users who may create workspaces).
+// InstanceAdmin marks routes for users with users.is_instance_admin.
 const InstanceAdmin = "instance:admin"
 
 // Route is one API endpoint. Every route under /api/v1/workspaces/{ws} must
