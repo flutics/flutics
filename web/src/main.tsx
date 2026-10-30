@@ -20,6 +20,7 @@ import { Events } from './pages/events';
 import { Audit } from './pages/audit';
 import { Data } from './pages/data';
 import { Settings } from './pages/settings';
+import { SettingsIndex, SettingsLegacyTab } from './settings/layout';
 import { OAuthConsent } from './pages/oauthconsent';
 import { Forbidden } from './forbidden';
 import { useShell } from './shell';
@@ -107,8 +108,9 @@ function Root() {
           <Route path="events" element={<Guard perm="workspaces:update"><Events /></Guard>} />
           <Route path="audit" element={<Guard perm="workspaces:update"><Audit /></Guard>} />
           <Route path="audit/:id" element={<Guard perm="workspaces:update"><Audit /></Guard>} />
-          <Route path="settings" element={<Settings />} />
-          <Route path="settings/:tab" element={<Settings />} />
+          <Route path="settings" element={<SettingsIndex />} />
+          <Route path="settings/:section/:page" element={<Settings />} />
+          <Route path="settings/:tab" element={<SettingsLegacyTab />} />
         </Route>
         <Route path="/w/:ws/x/:app" element={<RequireAuth me={me ?? null}>{me && <ExternalShell me={me} />}</RequireAuth>} />
         <Route path="/p/:ws/:app" element={<PublicShell />} />
