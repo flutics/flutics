@@ -1,9 +1,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { settingsLegacyTabRedirect, settingsPagePath, settingsUnknownPageRedirect } from './paths.ts';
+import { settingsPagePath } from './paths.ts';
 import {
   _resetSettingsRegistryForTest,
   registerSettingsPage,
+  settingsLegacyTabRedirect,
+  settingsUnknownPageRedirect,
   type SettingsCtx,
 } from './registry.ts';
 
