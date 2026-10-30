@@ -112,16 +112,20 @@ func (s *Service) ResolveInstanceBrandingPublicURLs(ctx context.Context, b Insta
 
 func (s *Service) instanceBrandingAssetAvailable(ctx context.Context, kind, key string) bool {
 	key = strings.TrimSpace(key)
-	if key == "" {
+	if key == "" || !allowedInstanceBrandingStorageKey(key) {
 		return false
 	}
-	if allowedInstanceBrandingStorageKey(key) {
-		_, err := s.Store.Get(ctx, key)
-		return err == nil
+	b, err := s.GetInstanceBranding(ctx)
+	if err != nil {
+		return false
 	}
-	if lk, ok := legacyWorkspaceBrandingStorageKey(key); ok && (lk == kind || (lk == "icon" && kind == "logo")) {
-		_, err := s.Store.Get(ctx, key)
-		return err == nil
+	stored := b.LogoKey
+	if kind == "favicon" {
+		stored = b.FaviconKey
 	}
-	return false
+	if stored != key {
+		return false
+	}
+	_, _, err = s.GetInstanceBrandingAsset(ctx, kind)
+	return err == nil
 }

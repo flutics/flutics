@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/meadow-platform/meadow/internal/auth"
 	"github.com/meadow-platform/meadow/internal/core"
 	"github.com/meadow-platform/meadow/internal/rbac"
-	"github.com/jackc/pgx/v5"
 )
 
 // Options configure the one-time admin bootstrap (no demo apps or seed data).
@@ -76,6 +76,9 @@ func Run(ctx context.Context, s *core.Service, opt Options) error {
 		return err
 	}
 	if err := bindRole(ctx, tx, wsID, ownerRoleID, userID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `update meadow.users set is_instance_admin = true where id = $1`, userID); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -144,8 +147,8 @@ func ensureBootstrapUser(ctx context.Context, tx pgx.Tx, orgID, email, password 
 		return "", err
 	}
 	name := strings.Split(email, "@")[0]
-	err = tx.QueryRow(ctx, `insert into meadow.users(org_id, email, name, password_hash, source)
-		values ($1,$2,$3,$4,'local') returning id`, orgID, email, name, hash).Scan(&id)
+	err = tx.QueryRow(ctx, `insert into meadow.users(org_id, email, name, password_hash, source, is_instance_admin)
+		values ($1,$2,$3,$4,'local',true) returning id`, orgID, email, name, hash).Scan(&id)
 	return id, err
 }
 

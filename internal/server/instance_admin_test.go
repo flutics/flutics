@@ -41,10 +41,27 @@ func TestInstanceAdminGrantRevoke(t *testing.T) {
 	if st := owner.do("DELETE", "/api/v1/admin/instance-admins/"+e.users["owner"].ID, nil, nil); st != 409 {
 		t.Fatalf("revoke last admin: %d", st)
 	}
+	if st := owner.do("POST", "/api/v1/admin/instance-admins", map[string]any{"user_id": "not-a-uuid"}, nil); st != 400 {
+		t.Fatalf("grant bad uuid: %d", st)
+	}
+	if st := owner.do("DELETE", "/api/v1/admin/instance-admins/not-a-uuid", nil, nil); st != 400 {
+		t.Fatalf("revoke bad uuid: %d", st)
+	}
+	if st := owner.do("POST", "/api/v1/admin/instance-admins", map[string]any{"user_id": "00000000-0000-0000-0000-000000000099"}, nil); st != 404 {
+		t.Fatalf("grant unknown user: %d", st)
+	}
 	if st := owner.do("POST", "/api/v1/admin/instance-admins", map[string]any{"user_id": e.users["admin"].ID}, nil); st != 200 {
 		t.Fatalf("grant: %d", st)
 	}
 	if st := owner.do("DELETE", "/api/v1/admin/instance-admins/"+e.users["admin"].ID, nil, nil); st != 200 {
 		t.Fatalf("revoke non-last: %d", st)
+	}
+	var grantAudit int
+	if err := e.svc.DB.QueryRow(ctx, `select count(*) from meadow.audit_events where action = 'instance_admin.grant' and target_id = $1`, e.users["admin"].ID).Scan(&grantAudit); err != nil || grantAudit < 1 {
+		t.Fatalf("grant audit: err=%v n=%d", err, grantAudit)
+	}
+	var revokeAudit int
+	if err := e.svc.DB.QueryRow(ctx, `select count(*) from meadow.audit_events where action = 'instance_admin.revoke' and target_id = $1`, e.users["admin"].ID).Scan(&revokeAudit); err != nil || revokeAudit < 1 {
+		t.Fatalf("revoke audit: err=%v n=%d", err, revokeAudit)
 	}
 }

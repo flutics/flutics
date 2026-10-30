@@ -26,6 +26,13 @@ func (s *Service) EnsureInstanceAdmins(ctx context.Context) error {
 }
 
 func (s *Service) backfillInstanceAdminsIfNeeded(ctx context.Context) error {
+	var adminCount int
+	if err := s.DB.QueryRow(ctx, `select count(*) from meadow.users where is_instance_admin`).Scan(&adminCount); err != nil {
+		return err
+	}
+	if adminCount > 0 {
+		return s.markInstanceAdminBackfillDone(ctx)
+	}
 	var done bool
 	_ = s.DB.QueryRow(ctx, `select exists(select 1 from meadow.instance_settings where key = $1)`, settingInstanceAdminBackfill).Scan(&done)
 	if done {
@@ -39,7 +46,7 @@ func (s *Service) backfillInstanceAdminsIfNeeded(ctx context.Context) error {
 	if wsID != "" {
 		ownerRole := s.BuiltinRoleID(ctx, "Owner")
 		if ownerRole != "" {
-			_, err = s.DB.Exec(ctx, `update meadow.users u set is_instance_admin = true
+			tag, err := s.DB.Exec(ctx, `update meadow.users u set is_instance_admin = true
 				where exists(
 					select 1 from meadow.role_bindings rb
 					where rb.workspace_id = $1::uuid and rb.subject_type = 'user' and rb.subject_id = u.id and rb.role_id = $2::uuid
@@ -47,9 +54,16 @@ func (s *Service) backfillInstanceAdminsIfNeeded(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
+			if tag.RowsAffected() > 0 {
+				return s.markInstanceAdminBackfillDone(ctx)
+			}
 		}
 	}
-	_, err = s.DB.Exec(ctx, `insert into meadow.instance_settings(key, config, updated_at) values ($1,'{}'::jsonb,now())
+	return nil
+}
+
+func (s *Service) markInstanceAdminBackfillDone(ctx context.Context) error {
+	_, err := s.DB.Exec(ctx, `insert into meadow.instance_settings(key, config, updated_at) values ($1,'{}'::jsonb,now())
 		on conflict (key) do nothing`, settingInstanceAdminBackfill)
 	return err
 }
@@ -89,9 +103,12 @@ func (s *Service) ListInstanceAdmins(ctx context.Context) ([]InstanceAdminUser, 
 	return out, rows.Err()
 }
 
-func (s *Service) GrantInstanceAdmin(ctx context.Context, userID string) error {
+func (s *Service) GrantInstanceAdmin(ctx context.Context, userID, actorID string) error {
 	if userID == "" {
 		return errf(400, "user id required")
+	}
+	if !ValidUUID(userID) {
+		return errf(400, "invalid user id")
 	}
 	tag, err := s.DB.Exec(ctx, `update meadow.users set is_instance_admin = true where id = $1`, userID)
 	if err != nil {
@@ -100,30 +117,58 @@ func (s *Service) GrantInstanceAdmin(ctx context.Context, userID string) error {
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
+	s.Audit(ctx, "", actorID, "user", "instance_admin.grant", userID, nil)
 	return nil
 }
 
-func (s *Service) RevokeInstanceAdmin(ctx context.Context, userID string) error {
+func (s *Service) RevokeInstanceAdmin(ctx context.Context, userID, actorID string) error {
 	if userID == "" {
 		return errf(400, "user id required")
 	}
-	var n int
-	if err := s.DB.QueryRow(ctx, `select count(*) from meadow.users where is_instance_admin`).Scan(&n); err != nil {
+	if !ValidUUID(userID) {
+		return errf(400, "invalid user id")
+	}
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	rows, err := tx.Query(ctx, `select id::text from meadow.users where is_instance_admin for update`)
+	if err != nil {
+		return err
+	}
+	var adminIDs []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		adminIDs = append(adminIDs, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
 		return err
 	}
 	var targetAdmin bool
-	if err := s.DB.QueryRow(ctx, `select is_instance_admin from meadow.users where id = $1`, userID).Scan(&targetAdmin); err != nil {
+	if err := tx.QueryRow(ctx, `select is_instance_admin from meadow.users where id = $1`, userID).Scan(&targetAdmin); err != nil {
 		if noRows(err) {
 			return ErrNotFound
 		}
 		return err
 	}
 	if !targetAdmin {
-		return nil
+		return tx.Commit(ctx)
 	}
-	if n <= 1 {
+	if len(adminIDs) <= 1 {
 		return errf(409, "cannot remove the last instance admin")
 	}
-	_, err := s.DB.Exec(ctx, `update meadow.users set is_instance_admin = false where id = $1`, userID)
-	return err
+	if _, err := tx.Exec(ctx, `update meadow.users set is_instance_admin = false where id = $1`, userID); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	s.Audit(ctx, "", actorID, "user", "instance_admin.revoke", userID, nil)
+	return nil
 }
