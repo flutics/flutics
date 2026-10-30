@@ -10,8 +10,8 @@
 
 #### Upgrade notes
 
-- Migration **0036** moves a single consistent workspace `brand_name` (and logo/favicon/colors) to instance `branding`; otherwise defaults apply. Workspace JSON drops `brand_name` and keeps accent/icon migrated from prior logo/primary fields. Re-run is safe.
-- **Instance admin (secrets):** `GET/PUT/PATCH/DELETE /api/v1/admin/workspaces/{ws_id}/secrets/…` is gated on **instance admin**, which today means the **Owner** of any workspace—not a dedicated org operator role. Any such Owner can read and change secrets in **every** workspace until [MDW-106](plans/agent-access.html) revisits admin scoping. Plan cross-workspace access accordingly.
+- Migration **0036** moves a single consistent workspace `brand_name` (and logo/favicon/colors) to instance `branding`; otherwise defaults apply. Workspace JSON drops `brand_name` and keeps accent/icon migrated from prior logo/primary fields. Re-run is safe. On startup, legacy workspace-scoped logo/favicon objects are copied to `branding/instance/*`.
+- Migration **0037** adds `users.is_instance_admin`. On first boot after upgrade, Owners of the **oldest** workspace (by `created_at`) are granted instance admin; set **`MEADOW_INSTANCE_ADMINS`** (comma-separated emails) to grant additional admins on every boot. Workspace Owner role alone no longer implies instance admin. Manage admins under **Settings → Instance → Administrators**.
 
 ## 1.7.2 — 2026-10-29
 

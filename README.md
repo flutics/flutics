@@ -415,7 +415,7 @@ React Router links so modifier-clicks and “open in new tab” work natively.
   (back-compat fields). Uploaded logos/icons are stored under `branding/…` keys
   set only by upload handlers; PATCH/PUT branding ignores client `*_key` fields,
   and public asset routes refuse keys outside that prefix. Workspace updates require `workspaces:update`; instance
-  updates require an instance admin.
+  updates require an instance admin (`users.is_instance_admin`, granted at upgrade to oldest-workspace Owners and via `MEADOW_INSTANCE_ADMINS`; manage under Instance → Administrators).
 - Rate limits (GCRA, burst = the limit), shared by all instances: 10/min per
   client IP on `POST /api/v1/auth/*` and 30/min on SSO callbacks (both fail
   closed if the store is down), 1200/min per user on the authenticated API,

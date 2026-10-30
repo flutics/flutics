@@ -8,19 +8,13 @@ import (
 	"github.com/meadow-platform/meadow/internal/core"
 )
 
-func workspaceBrandingView(ws *core.Workspace, b core.WorkspaceBranding, inst core.InstanceBranding) map[string]any {
+func (s *Server) workspaceBrandingView(c *Ctx, ws *core.Workspace, b core.WorkspaceBranding, inst core.InstanceBranding) map[string]any {
+	ctx := c.R.Context()
 	icon := b.IconURL
-	if icon == "" && b.IconKey != "" {
+	if icon == "" && b.IconKey != "" && s.Svc.WorkspaceBrandingIconAvailable(ctx, ws.ID, b.IconKey) {
 		icon = "/api/v1/public/workspaces/" + ws.Slug + "/branding/icon"
 	}
-	logo := inst.LogoURL
-	if logo == "" && inst.LogoKey != "" {
-		logo = "/api/v1/public/branding/logo"
-	}
-	favicon := inst.FaviconURL
-	if favicon == "" && inst.FaviconKey != "" {
-		favicon = "/api/v1/public/branding/favicon"
-	}
+	logo, favicon := s.Svc.ResolveInstanceBrandingPublicURLs(ctx, inst)
 	return map[string]any{
 		"icon_url":           icon,
 		"accent_color":       b.AccentColor,
@@ -29,20 +23,12 @@ func workspaceBrandingView(ws *core.Workspace, b core.WorkspaceBranding, inst co
 		"primary_color":      inst.ResolvedPrimary(false),
 		"primary_color_dark": inst.PrimaryColorDark,
 		"favicon_url":        favicon,
-		// back-compat for older clients
-		"brand_name": inst.DisplayCompany(),
+		"brand_name":         inst.DisplayCompany(),
 	}
 }
 
-func instanceBrandingView(b core.InstanceBranding) map[string]any {
-	logo := b.LogoURL
-	if logo == "" && b.LogoKey != "" {
-		logo = "/api/v1/public/branding/logo"
-	}
-	favicon := b.FaviconURL
-	if favicon == "" && b.FaviconKey != "" {
-		favicon = "/api/v1/public/branding/favicon"
-	}
+func (s *Server) instanceBrandingView(c *Ctx, b core.InstanceBranding) map[string]any {
+	logo, favicon := s.Svc.ResolveInstanceBrandingPublicURLs(c.R.Context(), b)
 	return map[string]any{
 		"company_name":       b.DisplayCompany(),
 		"logo_url":           logo,
@@ -61,7 +47,7 @@ func (s *Server) getWorkspaceBranding(c *Ctx) error {
 	if err != nil {
 		return err
 	}
-	return c.OK(workspaceBrandingView(c.WS, b, inst))
+	return c.OK(s.workspaceBrandingView(c, c.WS, b, inst))
 }
 
 func (s *Server) putWorkspaceBranding(c *Ctx) error {
@@ -74,7 +60,7 @@ func (s *Server) putWorkspaceBranding(c *Ctx) error {
 		return err
 	}
 	inst, _ := s.Svc.GetInstanceBranding(c.R.Context())
-	return c.OK(workspaceBrandingView(c.WS, b, inst))
+	return c.OK(s.workspaceBrandingView(c, c.WS, b, inst))
 }
 
 func (s *Server) uploadBrandingAsset(c *Ctx) error {
@@ -104,7 +90,7 @@ func (s *Server) uploadBrandingAsset(c *Ctx) error {
 		return err
 	}
 	inst, _ := s.Svc.GetInstanceBranding(c.R.Context())
-	return c.OK(workspaceBrandingView(c.WS, b, inst))
+	return c.OK(s.workspaceBrandingView(c, c.WS, b, inst))
 }
 
 func (s *Server) publicWorkspaceBranding(c *Ctx) error {
@@ -117,7 +103,7 @@ func (s *Server) publicWorkspaceBranding(c *Ctx) error {
 	if err != nil {
 		return err
 	}
-	return c.OK(workspaceBrandingView(w, b, inst))
+	return c.OK(s.workspaceBrandingView(c, w, b, inst))
 }
 
 func (s *Server) publicBrandingAsset(c *Ctx) error {
@@ -149,7 +135,7 @@ func (s *Server) publicInstanceBranding(c *Ctx) error {
 	if err != nil {
 		return err
 	}
-	return c.OK(instanceBrandingView(b))
+	return c.OK(s.instanceBrandingView(c, b))
 }
 
 func (s *Server) publicInstanceBrandingAsset(c *Ctx) error {
@@ -173,7 +159,7 @@ func (s *Server) getInstanceBranding(c *Ctx) error {
 	if err != nil {
 		return err
 	}
-	return c.OK(instanceBrandingView(b))
+	return c.OK(s.instanceBrandingView(c, b))
 }
 
 func (s *Server) putInstanceBranding(c *Ctx) error {
@@ -185,7 +171,7 @@ func (s *Server) putInstanceBranding(c *Ctx) error {
 	if err != nil {
 		return err
 	}
-	return c.OK(instanceBrandingView(b))
+	return c.OK(s.instanceBrandingView(c, b))
 }
 
 func (s *Server) uploadInstanceBrandingAsset(c *Ctx) error {
@@ -214,7 +200,7 @@ func (s *Server) uploadInstanceBrandingAsset(c *Ctx) error {
 	if err != nil {
 		return err
 	}
-	return c.OK(instanceBrandingView(b))
+	return c.OK(s.instanceBrandingView(c, b))
 }
 
 func (s *Server) listAdminWorkspaces(c *Ctx) error {

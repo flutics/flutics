@@ -12,6 +12,9 @@ import (
 // ErrNotFound is returned when a secret does not exist in the given scope.
 var ErrNotFound = errors.New("secret not found")
 
+// ErrNoMetaUpdate is returned when PATCH has no metadata fields.
+var ErrNoMetaUpdate = errors.New("no metadata fields to update")
+
 // Scope identifies where a secret lives.
 type Scope struct {
 	Kind        string // instance | workspace | user

@@ -189,6 +189,18 @@ func (s *Service) PutBrandingAsset(ctx context.Context, wsID, actorID, actorEmai
 	return s.UpdateWorkspaceBranding(ctx, wsID, actorID, actorEmail, cur)
 }
 
+func (s *Service) WorkspaceBrandingIconAvailable(ctx context.Context, wsID, key string) bool {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return false
+	}
+	if !allowedWorkspaceBrandingStorageKey(wsID, key) {
+		return false
+	}
+	_, err := s.Store.Get(ctx, key)
+	return err == nil
+}
+
 // GetBrandingAsset loads a stored workspace icon (legacy logo path redirects here).
 func (s *Service) GetBrandingAsset(ctx context.Context, wsID, kind string) ([]byte, string, error) {
 	if kind == "logo" {

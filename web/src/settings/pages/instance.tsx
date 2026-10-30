@@ -1,7 +1,17 @@
 import { registerSettingsPage } from '../registry';
 import { DataRetention, OAuthAdmin, SoftwareUpdates, Storage, Telemetry } from '../../pages/settings';
 import { InstanceBrandingAdmin } from '../branding-admin';
+import { InstanceAdminsAdmin } from '../instance-admins';
 import { SecretsAdmin } from '../secrets';
+
+registerSettingsPage({
+  section: 'instance',
+  key: 'admins',
+  label: 'Administrators',
+  order: 15,
+  visible: () => true,
+  element: () => <InstanceAdminsAdmin />,
+});
 
 registerSettingsPage({
   section: 'instance',

@@ -127,6 +127,30 @@ func TestInstanceBrandingHTTP(t *testing.T) {
 	}
 }
 
+func TestPublicBrandingLogoAfter172Upgrade(t *testing.T) {
+	e := setup(t)
+	ctx := ctx
+	legacyKey := "branding/" + e.wsA.ID + "/logo"
+	must(t, e.svc.Store.Put(ctx, legacyKey, []byte("logo-bytes"), "image/png"))
+	raw := `{"logo_key":"` + legacyKey + `","company_name":"Co"}`
+	_, err := e.svc.DB.Exec(ctx, `insert into meadow.instance_settings(key, config, updated_at) values ('branding',$1::jsonb,now())
+		on conflict (key) do update set config = excluded.config`, raw)
+	must(t, err)
+	must(t, e.svc.MigrateInstanceBrandingAssets(ctx))
+	var pub map[string]any
+	if st := e.anon().do("GET", "/api/v1/public/branding", nil, &pub); st != 200 {
+		t.Fatalf("public branding: %d", st)
+	}
+	if pub["logo_url"] == nil || pub["logo_url"] == "" {
+		t.Fatalf("expected logo_url advertised: %+v", pub)
+	}
+	resp := e.anon().req("GET", "/api/v1/public/branding/logo", nil, "")
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("public logo asset: %d", resp.StatusCode)
+	}
+}
+
 func TestBrandingLogoUpload(t *testing.T) {
 	e := setup(t)
 	admin := e.login("admin")
