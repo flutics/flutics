@@ -987,6 +987,7 @@ Settings. Upgrade every instance before rotating.
 | `MEADOW_EVENTS` | `outbox`; `inprocess` for the in-memory queue |
 | `MEADOW_TRUSTED_PROXIES` | unset; CIDRs or IPs of load balancers, or `private` |
 | `MEADOW_INSTANCE_ID` | random `i-…` per process |
+| `MEADOW_INSTANCE_ADMINS` | unset; comma-separated user emails granted `is_instance_admin` on every server start (in addition to explicit grants in the UI) |
 | `MEADOW_DRAIN_DELAY`, `MEADOW_SHUTDOWN_TIMEOUT` | `0s`, `25s` |
 | `MEADOW_HTTP_READ_HEADER_TIMEOUT`, `MEADOW_HTTP_READ_TIMEOUT`, `MEADOW_HTTP_WRITE_TIMEOUT`, `MEADOW_HTTP_IDLE_TIMEOUT` | `10s`, `60s`, `10m`, `120s` (both HTTP listeners). Publish uploads extend the request read deadline to `MEADOW_HTTP_WRITE_TIMEOUT` for the multipart body. |
 | `MEADOW_HSTS_MAX_AGE` | `31536000` when `MEADOW_ENV=production`; unset otherwise (`0` disables HSTS). Sends `Strict-Transport-Security: max-age=…; includeSubDomains` on both listeners. Invalid values fail startup in production. |

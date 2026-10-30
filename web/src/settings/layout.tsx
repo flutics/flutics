@@ -4,8 +4,8 @@ import { Drawer, Grid, Layout, Menu, type MenuProps } from 'antd';
 import { MenuOutlined } from '@ant-design/icons';
 import { useShell } from '../shell';
 import { PageH } from '../util';
-import { findSettingsPage, firstSettingsPath, settingsPages, type SettingsSection } from './registry';
-import { settingsLegacyTabRedirect, settingsPagePath, settingsUnknownPageRedirect } from './paths';
+import { findSettingsPage, firstSettingsPath, settingsLegacyTabRedirect, settingsPages, settingsUnknownPageRedirect, type SettingsSection } from './registry';
+import { settingsPagePath } from './paths';
 
 const { useBreakpoint } = Grid;
 
