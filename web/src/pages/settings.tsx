@@ -8,10 +8,7 @@ import { useDebug } from '../debug';
 import { parseSSOEmailDomains } from '../ssoDomains';
 import { Cli, Seg, Switch, ago, copy, fmtDate, useToast } from '../util';
 import { SettingsLayout } from '../settings/layout';
-import '../settings/pages/account';
-import '../settings/pages/connections';
-import '../settings/pages/workspace';
-import '../settings/pages/instance';
+import '../settings/index';
 
 function QuotasAdmin() {
   const { ws } = useShell();
@@ -1343,8 +1340,9 @@ function WorkspaceGeneralAdmin() {
         <ColorPicker
           format="hex"
           disabledAlpha
+          allowClear
           value={form.accent_color || undefined}
-          onChange={(_, hex) => setForm({ ...form, accent_color: hex })}
+          onChange={(color, hex) => setForm({ ...form, accent_color: color ? hex : '' })}
         />
       </div>
       <div className="srow">

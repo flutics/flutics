@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/meadow-platform/meadow/internal/cluster"
 )
@@ -88,7 +89,7 @@ func normalizeInstanceBranding(b InstanceBranding) InstanceBranding {
 
 func validateInstanceBranding(in InstanceBranding) error {
 	in.CompanyName = strings.TrimSpace(in.CompanyName)
-	if len(in.CompanyName) > 80 {
+	if utf8.RuneCountInString(in.CompanyName) > 80 {
 		return errf(400, "company_name must be at most 80 characters")
 	}
 	if c := strings.TrimSpace(in.PrimaryColor); c != "" {
@@ -164,23 +165,19 @@ func (s *Service) UpdateInstanceBranding(ctx context.Context, actorID string, in
 		return InstanceBranding{}, err
 	}
 	next := normalizeInstanceBranding(in)
+	next.LogoKey = cur.LogoKey
+	next.FaviconKey = cur.FaviconKey
 	if in.LogoURL != "" {
 		next.LogoKey = ""
-	} else {
-		next.LogoKey = cur.LogoKey
-		if in.LogoKey != "" {
-			next.LogoKey = in.LogoKey
-			next.LogoURL = ""
-		}
+	} else if allowedInstanceBrandingStorageKey(strings.TrimSpace(in.LogoKey)) {
+		next.LogoKey = strings.TrimSpace(in.LogoKey)
+		next.LogoURL = ""
 	}
 	if in.FaviconURL != "" {
 		next.FaviconKey = ""
-	} else {
-		next.FaviconKey = cur.FaviconKey
-		if in.FaviconKey != "" {
-			next.FaviconKey = in.FaviconKey
-			next.FaviconURL = ""
-		}
+	} else if allowedInstanceBrandingStorageKey(strings.TrimSpace(in.FaviconKey)) {
+		next.FaviconKey = strings.TrimSpace(in.FaviconKey)
+		next.FaviconURL = ""
 	}
 	raw, _ := json.Marshal(next)
 	if _, err := s.DB.Exec(ctx, `insert into meadow.instance_settings(key, config, updated_by, updated_at) values ($1,$2,$3,now())
@@ -238,7 +235,7 @@ func (s *Service) GetInstanceBrandingAsset(ctx context.Context, kind string) ([]
 	if kind == "favicon" {
 		key = b.FaviconKey
 	}
-	if key == "" {
+	if key == "" || !allowedInstanceBrandingStorageKey(key) {
 		return nil, "", ErrNotFound
 	}
 	data, err := s.Store.Get(ctx, key)

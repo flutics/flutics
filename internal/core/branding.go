@@ -83,6 +83,21 @@ func brandingAssetKey(wsID, kind string) string {
 	return fmt.Sprintf("branding/%s/%s", wsID, kind)
 }
 
+func allowedWorkspaceBrandingStorageKey(wsID, key string) bool {
+	if key == "" || strings.Contains(key, "..") {
+		return false
+	}
+	prefix := "branding/" + wsID + "/"
+	return strings.HasPrefix(key, prefix) && !strings.Contains(strings.TrimPrefix(key, prefix), "/")
+}
+
+func allowedInstanceBrandingStorageKey(key string) bool {
+	if key == "" || strings.Contains(key, "..") {
+		return false
+	}
+	return strings.HasPrefix(key, "branding/instance/") && !strings.Contains(strings.TrimPrefix(key, "branding/instance/"), "/")
+}
+
 // GetWorkspaceBranding returns branding for a workspace the caller can access.
 func (s *Service) GetWorkspaceBranding(ctx context.Context, wsID string) (WorkspaceBranding, error) {
 	var raw []byte
@@ -131,8 +146,8 @@ func (s *Service) UpdateWorkspaceBranding(ctx context.Context, wsID, actorID, ac
 	}
 	if in.IconURL != "" {
 		next.IconKey = ""
-	} else if in.IconKey != "" {
-		next.IconKey = in.IconKey
+	} else if allowedWorkspaceBrandingStorageKey(wsID, strings.TrimSpace(in.IconKey)) {
+		next.IconKey = strings.TrimSpace(in.IconKey)
 		next.IconURL = ""
 	}
 	next = normalizeBranding(next)
@@ -190,7 +205,7 @@ func (s *Service) GetBrandingAsset(ctx context.Context, wsID, kind string) ([]by
 		return nil, "", err
 	}
 	key := b.IconKey
-	if key == "" {
+	if key == "" || !allowedWorkspaceBrandingStorageKey(wsID, key) {
 		return nil, "", ErrNotFound
 	}
 	data, err := s.Store.Get(ctx, key)

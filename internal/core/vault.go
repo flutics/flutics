@@ -40,6 +40,24 @@ type SecretPutInput struct {
 	AppsMayUse  *bool
 }
 
+// SecretPatchInput updates metadata only; nil pointer = omit field, non-nil description clears when "".
+type SecretPatchInput struct {
+	Kind        *string
+	Description *string
+	AppsMayUse  *bool
+}
+
+func (in SecretPatchInput) toMetaPatch(actorID string) (vault.MetaPatchInput, error) {
+	if in.Kind != nil {
+		if err := validateSecretKind(*in.Kind); err != nil {
+			return vault.MetaPatchInput{}, err
+		}
+	}
+	return vault.MetaPatchInput{
+		Kind: in.Kind, Description: in.Description, AppsMayUse: in.AppsMayUse, ActorID: actorID,
+	}, nil
+}
+
 var validSecretKinds = map[string]bool{
 	"generic": true, "api_key": true, "password": true, "private_key": true,
 	"oauth_client_secret": true, "webhook_signing": true, "token": true,
@@ -148,16 +166,15 @@ func (s *Service) PutInstanceSecret(ctx context.Context, name string, in SecretP
 	return metaToInfo(m, used), nil
 }
 
-func (s *Service) PatchWorkspaceSecret(ctx context.Context, wsID, name string, in SecretPutInput, actorID string, viaInstanceAdmin bool) (SecretInfo, error) {
+func (s *Service) PatchWorkspaceSecret(ctx context.Context, wsID, name string, in SecretPatchInput, actorID string, viaInstanceAdmin bool) (SecretInfo, error) {
 	if !secretNameRe.MatchString(name) {
 		return SecretInfo{}, errf(400, "invalid secret name")
 	}
-	if err := validateSecretKind(in.Kind); err != nil {
+	mp, err := in.toMetaPatch(actorID)
+	if err != nil {
 		return SecretInfo{}, err
 	}
-	m, err := s.Vault.UpdateMeta(ctx, vault.Scope{Kind: "workspace", WorkspaceID: wsID}, name, vault.PutInput{
-		Kind: in.Kind, Description: in.Description, AppsMayUse: in.AppsMayUse, ActorID: actorID,
-	})
+	m, err := s.Vault.UpdateMeta(ctx, vault.Scope{Kind: "workspace", WorkspaceID: wsID}, name, mp)
 	if err != nil {
 		if err == vault.ErrNotFound {
 			return SecretInfo{}, ErrNotFound
@@ -173,16 +190,15 @@ func (s *Service) PatchWorkspaceSecret(ctx context.Context, wsID, name string, i
 	return metaToInfo(m, used), nil
 }
 
-func (s *Service) PatchInstanceSecret(ctx context.Context, name string, in SecretPutInput, actorID string) (SecretInfo, error) {
+func (s *Service) PatchInstanceSecret(ctx context.Context, name string, in SecretPatchInput, actorID string) (SecretInfo, error) {
 	if !secretNameRe.MatchString(name) {
 		return SecretInfo{}, errf(400, "invalid secret name")
 	}
-	if err := validateSecretKind(in.Kind); err != nil {
+	mp, err := in.toMetaPatch(actorID)
+	if err != nil {
 		return SecretInfo{}, err
 	}
-	m, err := s.Vault.UpdateMeta(ctx, vault.Scope{Kind: "instance"}, name, vault.PutInput{
-		Kind: in.Kind, Description: in.Description, AppsMayUse: in.AppsMayUse, ActorID: actorID,
-	})
+	m, err := s.Vault.UpdateMeta(ctx, vault.Scope{Kind: "instance"}, name, mp)
 	if err != nil {
 		if err == vault.ErrNotFound {
 			return SecretInfo{}, ErrNotFound

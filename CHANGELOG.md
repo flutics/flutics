@@ -11,6 +11,7 @@
 #### Upgrade notes
 
 - Migration **0036** moves a single consistent workspace `brand_name` (and logo/favicon/colors) to instance `branding`; otherwise defaults apply. Workspace JSON drops `brand_name` and keeps accent/icon migrated from prior logo/primary fields. Re-run is safe.
+- **Instance admin (secrets):** `GET/PUT/PATCH/DELETE /api/v1/admin/workspaces/{ws_id}/secrets/…` is gated on **instance admin**, which today means the **Owner** of any workspace—not a dedicated org operator role. Any such Owner can read and change secrets in **every** workspace until [MDW-106](plans/agent-access.html) revisits admin scoping. Plan cross-workspace access accordingly.
 
 ## 1.7.2 — 2026-10-29
 

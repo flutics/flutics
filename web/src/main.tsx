@@ -20,7 +20,7 @@ import { Events } from './pages/events';
 import { Audit } from './pages/audit';
 import { Data } from './pages/data';
 import { Settings } from './pages/settings';
-import { SettingsIndex, SettingsLegacyTab } from './settings/layout';
+import { SettingsIndex, SettingsLegacyTab } from './settings';
 import { OAuthConsent } from './pages/oauthconsent';
 import { Forbidden } from './forbidden';
 import { useShell } from './shell';

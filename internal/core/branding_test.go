@@ -1,6 +1,7 @@
 package core
 
 import (
+	"encoding/json"
 	"testing"
 )
 
@@ -45,5 +46,35 @@ func TestPutBrandingLogoAsset(t *testing.T) {
 	must(t, err)
 	if string(data) != "fake-png" {
 		t.Fatalf("got %q", data)
+	}
+}
+
+func TestUpdateWorkspaceBrandingIgnoresClientIconKey(t *testing.T) {
+	f := setup(t)
+	ctx := ctx
+	_, err := f.s.PutBrandingAsset(ctx, f.wsA.ID, f.owner.ID, "", "icon", []byte("mine"), "image/png")
+	must(t, err)
+	evil := brandingAssetKey(f.wsB.ID, "icon")
+	must(t, f.s.Store.Put(ctx, evil, []byte("stolen"), "image/png"))
+	b, err := f.s.UpdateWorkspaceBranding(ctx, f.wsA.ID, f.owner.ID, "", WorkspaceBranding{IconKey: evil})
+	must(t, err)
+	if b.IconKey == evil {
+		t.Fatalf("client icon_key must be ignored, got %q", b.IconKey)
+	}
+	_, _, err = f.s.GetBrandingAsset(ctx, f.wsA.ID, "icon")
+	must(t, err)
+}
+
+func TestBrandingBlocksCrossWorkspaceStorageKey(t *testing.T) {
+	f := setup(t)
+	ctx := ctx
+	evil := brandingAssetKey(f.wsB.ID, "icon")
+	must(t, f.s.Store.Put(ctx, evil, []byte("secret-bytes"), "image/png"))
+	raw, _ := json.Marshal(WorkspaceBranding{IconKey: evil})
+	_, err := f.s.DB.Exec(ctx, `update meadow.workspaces set branding = $2::jsonb where id = $1`, f.wsA.ID, raw)
+	must(t, err)
+	_, _, err = f.s.GetBrandingAsset(ctx, f.wsA.ID, "icon")
+	if err != ErrNotFound {
+		t.Fatalf("expected not found for foreign key, got %v", err)
 	}
 }
