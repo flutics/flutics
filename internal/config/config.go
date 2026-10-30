@@ -62,11 +62,12 @@ type Config struct {
 	BootstrapWorkspace string
 
 	// Shared state across instances.
-	RedisURL         string         // REDIS_URL / MEADOW_REDIS_URL: redis://, rediss:// (TLS)
-	RateLimitBackend string         // auto | memory | postgres | redis
-	Events           string         // outbox (default) | inprocess
-	TrustedProxies   []netip.Prefix // MEADOW_TRUSTED_PROXIES: CIDRs whose X-Forwarded-For is trusted
-	InstanceID       string         // MEADOW_INSTANCE_ID; random when empty
+	RedisURL            string         // REDIS_URL / MEADOW_REDIS_URL: redis://, rediss:// (TLS)
+	RateLimitBackend    string         // auto | memory | postgres | redis
+	Events              string         // outbox (default) | inprocess
+	TrustedProxies      []netip.Prefix // MEADOW_TRUSTED_PROXIES: CIDRs whose X-Forwarded-For is trusted
+	InstanceID          string         // MEADOW_INSTANCE_ID; random when empty
+	InstanceAdminEmails []string       // MEADOW_INSTANCE_ADMINS comma-separated emails
 
 	// Shutdown: readiness turns 503 for DrainDelay, then in-flight requests get ShutdownTimeout.
 	DrainDelay      time.Duration
@@ -333,38 +334,39 @@ func Load() Config {
 		Toolchain:              env("MEADOW_TOOLCHAIN", "2026.10"),
 		DisableRateLimit:       boolEnv("MEADOW_DISABLE_RATE_LIMIT"),
 
-		DBMaxConns:         int32(intEnv("MEADOW_DB_MAX_CONNS", 20)),
-		DBMinConns:         int32(intEnv("MEADOW_DB_MIN_CONNS", 0)),
-		DBIAMAuth:          boolEnv("MEADOW_DB_IAM_AUTH"),
-		DBRegion:           env("MEADOW_DB_REGION", env("AWS_REGION", env("AWS_DEFAULT_REGION", ""))),
-		DBAllowInsecure:    boolEnv("MEADOW_DB_ALLOW_INSECURE"),
-		BootstrapEmail:     env("MEADOW_BOOTSTRAP_ADMIN_EMAIL", ""),
-		BootstrapPassword:  env("MEADOW_BOOTSTRAP_ADMIN_PASSWORD", ""),
-		BootstrapOrg:       env("MEADOW_BOOTSTRAP_ORG", ""),
-		BootstrapWorkspace: env("MEADOW_BOOTSTRAP_WORKSPACE", ""),
-		RedisURL:           env("MEADOW_REDIS_URL", env("REDIS_URL", "")),
-		RateLimitBackend:   strings.ToLower(env("MEADOW_RATE_LIMIT_BACKEND", "auto")),
-		Events:             strings.ToLower(env("MEADOW_EVENTS", "outbox")),
-		TrustedProxies:     proxies,
-		InstanceID:         env("MEADOW_INSTANCE_ID", ""),
-		DrainDelay:         durEnv("MEADOW_DRAIN_DELAY", 0),
-		ShutdownTimeout:    durEnv("MEADOW_SHUTDOWN_TIMEOUT", 25*time.Second),
-		LogLevel:           strings.ToLower(env("MEADOW_LOG_LEVEL", "info")),
-		LogFormat:          logFormat(),
-		Metrics:            metricsOn(),
-		MetricsToken:       strings.TrimSpace(os.Getenv("MEADOW_METRICS_TOKEN")),
-		Telemetry:          tel,
-		TelemetryOffBy:     telOff,
-		TelemetryURL:       env("MEADOW_TELEMETRY_URL", DefaultTelemetryURL),
-		TelemetryDelay:     durEnv("MEADOW_TELEMETRY_DELAY", 5*time.Minute),
-		TelemetryInterval:  durEnv("MEADOW_TELEMETRY_INTERVAL", 24*time.Hour),
-		UpdateCheck:        upd,
-		UpdateCheckOffBy:   updOff,
-		UpdateImage:        updateImage,
-		UpdateInterval:     durEnv("MEADOW_UPDATE_INTERVAL", 6*time.Hour),
-		UpdaterURL:         strings.TrimRight(strings.TrimSpace(os.Getenv("MEADOW_UPDATER_URL")), "/"),
-		UpdaterToken:       strings.TrimSpace(os.Getenv("MEADOW_UPDATER_TOKEN")),
-		MCPEnabled:         boolDefault("MCP_SERVER_ENABLED", true),
+		DBMaxConns:          int32(intEnv("MEADOW_DB_MAX_CONNS", 20)),
+		DBMinConns:          int32(intEnv("MEADOW_DB_MIN_CONNS", 0)),
+		DBIAMAuth:           boolEnv("MEADOW_DB_IAM_AUTH"),
+		DBRegion:            env("MEADOW_DB_REGION", env("AWS_REGION", env("AWS_DEFAULT_REGION", ""))),
+		DBAllowInsecure:     boolEnv("MEADOW_DB_ALLOW_INSECURE"),
+		BootstrapEmail:      env("MEADOW_BOOTSTRAP_ADMIN_EMAIL", ""),
+		BootstrapPassword:   env("MEADOW_BOOTSTRAP_ADMIN_PASSWORD", ""),
+		BootstrapOrg:        env("MEADOW_BOOTSTRAP_ORG", ""),
+		BootstrapWorkspace:  env("MEADOW_BOOTSTRAP_WORKSPACE", ""),
+		RedisURL:            env("MEADOW_REDIS_URL", env("REDIS_URL", "")),
+		RateLimitBackend:    strings.ToLower(env("MEADOW_RATE_LIMIT_BACKEND", "auto")),
+		Events:              strings.ToLower(env("MEADOW_EVENTS", "outbox")),
+		TrustedProxies:      proxies,
+		InstanceID:          env("MEADOW_INSTANCE_ID", ""),
+		InstanceAdminEmails: list("MEADOW_INSTANCE_ADMINS"),
+		DrainDelay:          durEnv("MEADOW_DRAIN_DELAY", 0),
+		ShutdownTimeout:     durEnv("MEADOW_SHUTDOWN_TIMEOUT", 25*time.Second),
+		LogLevel:            strings.ToLower(env("MEADOW_LOG_LEVEL", "info")),
+		LogFormat:           logFormat(),
+		Metrics:             metricsOn(),
+		MetricsToken:        strings.TrimSpace(os.Getenv("MEADOW_METRICS_TOKEN")),
+		Telemetry:           tel,
+		TelemetryOffBy:      telOff,
+		TelemetryURL:        env("MEADOW_TELEMETRY_URL", DefaultTelemetryURL),
+		TelemetryDelay:      durEnv("MEADOW_TELEMETRY_DELAY", 5*time.Minute),
+		TelemetryInterval:   durEnv("MEADOW_TELEMETRY_INTERVAL", 24*time.Hour),
+		UpdateCheck:         upd,
+		UpdateCheckOffBy:    updOff,
+		UpdateImage:         updateImage,
+		UpdateInterval:      durEnv("MEADOW_UPDATE_INTERVAL", 6*time.Hour),
+		UpdaterURL:          strings.TrimRight(strings.TrimSpace(os.Getenv("MEADOW_UPDATER_URL")), "/"),
+		UpdaterToken:        strings.TrimSpace(os.Getenv("MEADOW_UPDATER_TOKEN")),
+		MCPEnabled:          boolDefault("MCP_SERVER_ENABLED", true),
 
 		DefaultQueryTimeout: durEnv("MEADOW_DEFAULT_QUERY_TIMEOUT", 10*time.Second),
 		DefaultMaxRows:      intEnv("MEADOW_DEFAULT_MAX_ROWS", 5000),

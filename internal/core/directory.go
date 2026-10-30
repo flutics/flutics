@@ -297,6 +297,9 @@ func (s *Service) GetWorkspace(ctx context.Context, slugOrID string) (*Workspace
 
 func uuidLike(s string) bool { return len(s) == 36 && strings.Count(s, "-") == 4 }
 
+// ValidUUID reports whether s looks like a UUID (syntax only).
+func ValidUUID(s string) bool { return uuidLike(s) }
+
 // ListUserWorkspaces returns workspaces the user belongs to (internal or external), with permissions.
 func (s *Service) ListUserWorkspaces(ctx context.Context, userID string) ([]*Workspace, error) {
 	u, err := s.GetUser(ctx, userID)

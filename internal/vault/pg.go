@@ -120,16 +120,23 @@ func (p *PG) Put(ctx context.Context, s Scope, name string, in PutInput) (Meta, 
 	if name == "" {
 		return Meta{}, fmt.Errorf("name required")
 	}
-	kind := in.Kind
-	if kind == "" {
-		kind = "generic"
-	}
 	scope, ws, uid := scopeCols(s)
 	wclause, wargs := whereScope(scope, ws, uid)
 
 	if in.Value != nil {
 		if len(in.Value) > 64*1024 {
 			return Meta{}, fmt.Errorf("secret value exceeds 64 KiB")
+		}
+		kind := in.Kind
+		if kind == "" {
+			q := fmt.Sprintf(`select kind from meadow.secrets where %s and name = $4`, wclause)
+			args := append(wargs, name)
+			err := p.DB.QueryRow(ctx, q, args...).Scan(&kind)
+			if err == pgx.ErrNoRows {
+				kind = "generic"
+			} else if err != nil {
+				return Meta{}, err
+			}
 		}
 		enc, byteLen, err := p.sealValue(p.Ring(), s, name, in.Value)
 		if err != nil {
@@ -154,6 +161,10 @@ func (p *PG) Put(ctx context.Context, s Scope, name string, in PutInput) (Meta, 
 	}
 
 	desc := in.Description
+	kind := in.Kind
+	if kind == "" {
+		kind = "generic"
+	}
 	q := fmt.Sprintf(`update meadow.secrets set
 			kind = case when $5 != '' then $5 else kind end,
 			description = case when $6 != '' then $6 else description end,
@@ -162,6 +173,49 @@ func (p *PG) Put(ctx context.Context, s Scope, name string, in PutInput) (Meta, 
 		where %s and name = $4
 		returning %s`, wclause, strings.TrimPrefix(metaSelect, "select "))
 	args := append(append(wargs, name), kind, desc, in.AppsMayUse, nullActor(in.ActorID))
+	row := p.DB.QueryRow(ctx, q, args...)
+	m, err := scanMeta(row)
+	if err == pgx.ErrNoRows {
+		return Meta{}, ErrNotFound
+	}
+	return m, err
+}
+
+// UpdateMeta changes description, kind, or apps_may_use without touching the encrypted value or version.
+func (p *PG) UpdateMeta(ctx context.Context, s Scope, name string, in MetaPatchInput) (Meta, error) {
+	if name == "" {
+		return Meta{}, fmt.Errorf("name required")
+	}
+	if in.Kind == nil && in.Description == nil && in.AppsMayUse == nil {
+		return Meta{}, ErrNoMetaUpdate
+	}
+	scope, ws, uid := scopeCols(s)
+	wclause, wargs := whereScope(scope, ws, uid)
+	var sets []string
+	args := append([]any{}, wargs...)
+	args = append(args, name)
+	n := len(args) + 1
+	if in.Kind != nil {
+		sets = append(sets, fmt.Sprintf("kind = $%d", n))
+		args = append(args, *in.Kind)
+		n++
+	}
+	if in.Description != nil {
+		sets = append(sets, fmt.Sprintf("description = $%d", n))
+		args = append(args, *in.Description)
+		n++
+	}
+	if in.AppsMayUse != nil {
+		sets = append(sets, fmt.Sprintf("apps_may_use = $%d", n))
+		args = append(args, *in.AppsMayUse)
+		n++
+	}
+	sets = append(sets, fmt.Sprintf("updated_by = $%d", n))
+	args = append(args, nullActor(in.ActorID))
+	sets = append(sets, "updated_at = now()")
+	nameIdx := len(wargs) + 1
+	q := fmt.Sprintf(`update meadow.secrets set %s where %s and name = $%d returning %s`,
+		strings.Join(sets, ", "), wclause, nameIdx, strings.TrimPrefix(metaSelect, "select "))
 	row := p.DB.QueryRow(ctx, q, args...)
 	m, err := scanMeta(row)
 	if err == pgx.ErrNoRows {
