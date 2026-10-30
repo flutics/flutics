@@ -347,7 +347,4 @@ func (s *Service) ApplySettings(ctx context.Context, key string) error {
 	return nil
 }
 
-// IsInstanceAdmin: instance settings belong to users who may create workspaces (Owners).
-func (s *Service) IsInstanceAdmin(ctx context.Context, userID string) bool {
-	return s.CanCreateWorkspace(ctx, userID)
-}
+// IsInstanceAdmin is defined in instance_admin.go (explicit users.is_instance_admin flag).

@@ -82,7 +82,7 @@ func TestMigration0036ConflictingBrands(t *testing.T) {
 	pool, ctx := openMigrationTestDB(t, "conflict")
 	var orgID string
 	pool.QueryRow(ctx, `insert into meadow.orgs(slug, name) values ('c','c') returning id::text`).Scan(&orgID)
-	if _, err := pool.Exec(ctx, `insert into meadow.workspaces(org_id, slug, name, branding) values ($1,'a','A','{"brand_name":"A","primary_color":"#111111"}'::jsonb), ($1,'b','B','{"brand_name":"B","primary_color":"#222222"}'::jsonb)`, orgID); err != nil {
+	if _, err := pool.Exec(ctx, `insert into meadow.workspaces(org_id, slug, name, branding) values ($1,'a','A','{"brand_name":"A","primary_color":"#111111","logo_key":"branding/a/logo"}'::jsonb), ($1,'b','B','{"brand_name":"B","primary_color":"#222222","logo_key":"branding/b/logo"}'::jsonb)`, orgID); err != nil {
 		t.Fatal(err)
 	}
 	if err := applyOneMigration(ctx, pool, "0036_instance_branding.sql"); err != nil {
@@ -94,6 +94,11 @@ func TestMigration0036ConflictingBrands(t *testing.T) {
 	json.Unmarshal(cfg, &m)
 	if cn, _ := m["company_name"].(string); cn != "" {
 		t.Fatalf("expected empty company, got %q", cn)
+	}
+	var logoKey string
+	pool.QueryRow(ctx, `select config->>'logo_key' from meadow.instance_settings where key = 'branding'`).Scan(&logoKey)
+	if logoKey == "" {
+		t.Fatal("expected instance logo_key from oldest workspace")
 	}
 	var accentA, accentB string
 	pool.QueryRow(ctx, `select branding->>'accent_color' from meadow.workspaces where slug = 'a'`).Scan(&accentA)

@@ -49,6 +49,7 @@ func setup(t *testing.T) *fixture {
 	must(t, err)
 	must(t, s.SetGroupMembers(ctx, f.wsA.ID, g.ID, []string{f.carol.ID}))
 	must(t, s.SetSubjectRoles(ctx, f.wsA.ID, "group", g.ID, []string{s.BuiltinRoleID(ctx, "Member")}))
+	must(t, s.EnsureInstanceAdmins(ctx))
 	return f
 }
 

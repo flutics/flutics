@@ -187,7 +187,7 @@ func (p *PG) UpdateMeta(ctx context.Context, s Scope, name string, in MetaPatchI
 		return Meta{}, fmt.Errorf("name required")
 	}
 	if in.Kind == nil && in.Description == nil && in.AppsMayUse == nil {
-		return Meta{}, fmt.Errorf("no metadata fields to update")
+		return Meta{}, ErrNoMetaUpdate
 	}
 	scope, ws, uid := scopeCols(s)
 	wclause, wargs := whereScope(scope, ws, uid)

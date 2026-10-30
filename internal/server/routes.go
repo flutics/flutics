@@ -202,6 +202,9 @@ func (s *Server) buildRoutes() []Route {
 		{"PUT", "/api/v1/admin/workspaces/{ws_id}/secrets/{name}", Session, InstanceAdmin, s.putAdminWorkspaceSecret},
 		{"PATCH", "/api/v1/admin/workspaces/{ws_id}/secrets/{name}", Session, InstanceAdmin, s.patchAdminWorkspaceSecret},
 		{"DELETE", "/api/v1/admin/workspaces/{ws_id}/secrets/{name}", Session, InstanceAdmin, s.deleteAdminWorkspaceSecret},
+		{"GET", "/api/v1/admin/instance-admins", Session, InstanceAdmin, s.listInstanceAdmins},
+		{"POST", "/api/v1/admin/instance-admins", Session, InstanceAdmin, s.grantInstanceAdmin},
+		{"DELETE", "/api/v1/admin/instance-admins/{user_id}", Session, InstanceAdmin, s.revokeInstanceAdmin},
 	}
 }
 
@@ -344,7 +347,7 @@ func (s *Server) me(c *Ctx) error {
 		"instance_admin": s.Svc.IsInstanceAdmin(ctx, u.ID),
 	}
 	if ib, err := s.Svc.GetInstanceBranding(ctx); err == nil {
-		out["branding"] = instanceBrandingView(ib)
+		out["branding"] = s.instanceBrandingView(c, ib)
 	}
 	if c.P.Session != nil {
 		out["csrf_token"] = c.P.Session.CSRF
