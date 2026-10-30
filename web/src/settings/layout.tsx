@@ -5,6 +5,7 @@ import { MenuOutlined } from '@ant-design/icons';
 import { useShell } from '../shell';
 import { PageH } from '../util';
 import { findSettingsPage, firstSettingsPath, resolveLegacyTab, settingsPages, type SettingsSection } from './registry';
+import { settingsPagePath } from './paths';
 
 const { useBreakpoint } = Grid;
 
@@ -21,31 +22,34 @@ function useSettingsCtx() {
 
 export function SettingsIndex() {
   const ctx = useSettingsCtx();
+  const { path } = useShell();
   const dest = firstSettingsPath(ctx);
   if (!dest) return null;
-  return <Navigate to={dest} replace />;
+  return <Navigate to={settingsPagePath(path, dest)} replace />;
 }
 
 export function SettingsLegacyTab() {
   const { tab = '' } = useParams();
   const ctx = useSettingsCtx();
+  const { path } = useShell();
   const mapped = resolveLegacyTab(tab);
   if (mapped) {
-    return <Navigate to={`${mapped.section}/${mapped.key}`} replace />;
+    return <Navigate to={settingsPagePath(path, `${mapped.section}/${mapped.key}`)} replace />;
   }
   const dest = firstSettingsPath(ctx);
   if (!dest) return null;
-  return <Navigate to={dest} replace />;
+  return <Navigate to={settingsPagePath(path, dest)} replace />;
 }
 
 export function SettingsPageRoute() {
   const { section = '', page = '' } = useParams();
   const ctx = useSettingsCtx();
+  const { path } = useShell();
   const found = findSettingsPage(ctx, section, page);
   const dest = firstSettingsPath(ctx);
   if (!found) {
     if (!dest) return null;
-    return <Navigate to={dest} replace />;
+    return <Navigate to={settingsPagePath(path, dest)} replace />;
   }
   return found.element();
 }

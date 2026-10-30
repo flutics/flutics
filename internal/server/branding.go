@@ -224,7 +224,9 @@ func (s *Server) listAdminWorkspaces(c *Ctx) error {
 	}
 	defer rows.Close()
 	type item struct {
-		ID, Slug, Name string
+		ID   string `json:"id"`
+		Slug string `json:"slug"`
+		Name string `json:"name"`
 	}
 	var items []item
 	for rows.Next() {

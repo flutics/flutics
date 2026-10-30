@@ -1,10 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   _resetSettingsRegistryForTest,
   findSettingsPage,
   registerSettingsPage,
-  resolveLegacyTab,
   settingsPages,
   type SettingsCtx,
 } from './registry.ts';
@@ -60,20 +62,6 @@ describe('settings registry', () => {
     assert.equal(settingsPages(instCtx).instance.length, 1);
   });
 
-  it('legacy tab mapping', () => {
-    _resetSettingsRegistryForTest();
-    registerSettingsPage({
-      section: 'workspace',
-      key: 'general',
-      label: 'General',
-      order: 10,
-      visible: () => true,
-      element: () => null as any,
-      legacy: ['branding'],
-    });
-    assert.deepEqual(resolveLegacyTab('branding'), { section: 'workspace', key: 'general' });
-  });
-
   it('page visible cannot widen section', () => {
     _resetSettingsRegistryForTest();
     registerSettingsPage({
@@ -93,5 +81,16 @@ describe('settings registry', () => {
       element: () => null as any,
     });
     assert.equal(findSettingsPage(wsAdminCtx, 'instance', 'sneak'), undefined);
+  });
+
+  it('page modules self-register via settings index glob contract', () => {
+    const dir = dirname(fileURLToPath(import.meta.url));
+    const indexSrc = readFileSync(join(dir, 'index.ts'), 'utf8');
+    assert.match(indexSrc, /import\.meta\.glob\('\.\/pages\/\*\.tsx'/);
+    const pages = readdirSync(join(dir, 'pages')).filter((f) => f.endsWith('.tsx'));
+    assert.ok(pages.length >= 4, 'expected settings page modules');
+    const connectionsSrc = readFileSync(join(dir, 'pages', 'connections.tsx'), 'utf8');
+    assert.match(connectionsSrc, /legacy:\s*\['connections'\]/);
+    assert.match(connectionsSrc, /registerSettingsPage\(/);
   });
 });

@@ -112,7 +112,7 @@ func (s *Service) deliverEmail(ctx context.Context, outboxID, nodeID string, sen
 	}
 	msg := email.Message{From: from, ReplyTo: replyTo, To: to, Cc: cc, Bcc: bcc, Subject: subj, Text: textBody, HTML: htmlBody, MessageID: messageID, App: appSlug, Attachments: attachments}
 	inst, _ := s.GetInstanceBranding(ctx)
-	msg.Text, msg.HTML = wrapEmailBranding(inst, msg.Text, msg.HTML)
+	msg.Text, msg.HTML = wrapEmailBranding(s.Cfg.PublicURL, inst, msg.Text, msg.HTML)
 	raw, err := email.Build(msg)
 	if err != nil {
 		s.failEmail(ctx, outboxID, nodeID, wsID, appSlug, err.Error())
@@ -311,7 +311,21 @@ func (s *Service) readUploadBytes(ctx context.Context, uploadID string) ([]byte,
 	return b, ct, err
 }
 
-func wrapEmailBranding(inst InstanceBranding, text, htmlBody string) (string, string) {
+func emailBrandingLogoURL(publicURL string, inst InstanceBranding) string {
+	if u := strings.TrimSpace(inst.LogoURL); u != "" {
+		return u
+	}
+	if inst.LogoKey == "" {
+		return ""
+	}
+	base := strings.TrimRight(publicURL, "/")
+	if base == "" {
+		return ""
+	}
+	return base + "/api/v1/public/branding/logo"
+}
+
+func wrapEmailBranding(publicURL string, inst InstanceBranding, text, htmlBody string) (string, string) {
 	company := html.EscapeString(inst.DisplayCompany())
 	if strings.TrimSpace(text) != "" && !strings.Contains(text, "— "+inst.DisplayCompany()) {
 		text = strings.TrimSpace(text) + "\n\n— " + inst.DisplayCompany()
@@ -323,7 +337,7 @@ func wrapEmailBranding(inst InstanceBranding, text, htmlBody string) (string, st
 	if strings.Contains(lower, "<html") || strings.Contains(lower, "<body") {
 		return text, htmlBody
 	}
-	logo := strings.TrimSpace(inst.LogoURL)
+	logo := emailBrandingLogoURL(publicURL, inst)
 	header := ""
 	if logo != "" {
 		header = `<p style="margin:0 0 12px"><img src="` + html.EscapeString(logo) + `" alt="" height="32" style="max-height:32px"></p>`

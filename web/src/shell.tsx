@@ -6,7 +6,7 @@ import { I } from './icons';
 import { AppIcon, ToastHost, isMac, useToast } from './util';
 import { AppView } from './appview';
 import { Palette } from './palette';
-import { type Branding, type InstanceBranding, applyInstanceBranding, resolvedInstancePrimary } from './branding';
+import { type Branding, type InstanceBranding, applyInstanceBranding, resolvedPrimary } from './branding';
 import { buildAppShellPath, parseAppShellPath } from './approute';
 import type { AppChrome } from './appchrome';
 import { AppMenuButton, appMenuItems } from './appmenu';
@@ -103,7 +103,11 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
 
   useEffect(() => onTheme(theme), [theme, onTheme]);
   const instanceBranding = me.branding;
-  const brandPrimary = resolvedInstancePrimary(instanceBranding, theme === 'dark');
+  const themeBranding = useMemo((): Branding | undefined => {
+    if (!instanceBranding && !ws?.branding) return undefined;
+    return { ...(instanceBranding || {}), ...(ws?.branding || {}) };
+  }, [instanceBranding, ws?.branding]);
+  const brandPrimary = resolvedPrimary(themeBranding, theme === 'dark');
   const pageTitle = useMemo(() => {
     const seg = loc.pathname.split('/').filter(Boolean);
     const page = seg[2] || 'home';
@@ -111,9 +115,9 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
     return PAGES[page]?.label;
   }, [loc.pathname]);
   useEffect(() => {
-    onBranding?.(instanceBranding as Branding);
+    onBranding?.(themeBranding);
     if (ws) applyInstanceBranding(instanceBranding, pageTitle, theme === 'dark');
-  }, [instanceBranding, ws, theme, onBranding, pageTitle]);
+  }, [instanceBranding, themeBranding, ws, theme, onBranding, pageTitle]);
 
   const reloadApps = useCallback(async () => {
     setApps(await get(`/workspaces/${wsSlug}/apps`));
@@ -251,7 +255,7 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
 
   const ctx: ShellCtx = {
     me, ws, apps, reloadApps, reloadMe, can, sidebar, setSidebar, isFavorite, toggleFavorite, tabs, openApp, closeTab,
-    theme, themePref, setThemePref, branding: instanceBranding as Branding | undefined, brandPrimary, go, path, openPalette: () => setPalOpen(true), newApp: () => setNewAppOpen(true),
+    theme, themePref, setThemePref, branding: themeBranding, brandPrimary, go, path, openPalette: () => setPalOpen(true), newApp: () => setNewAppOpen(true),
     appChrome, registerAppChrome,
   };
   const tabApps = tabs.map((s) => apps.find((a) => a.slug === s && a.kind === 'app')).filter(Boolean);
