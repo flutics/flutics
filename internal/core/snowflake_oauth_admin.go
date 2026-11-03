@@ -76,6 +76,19 @@ func (s *Service) UpdateAdminConnection(ctx context.Context, id, userID string, 
 	if invalidateTokens {
 		s.sfOAuthTokens.InvalidateConnection(id)
 	}
+	// The edit form sends availability with the rest of the fields; apply it here
+	// instead of silently dropping it (older clients omit it and keep the current value).
+	if avail := strings.TrimSpace(in.Availability); avail != "" {
+		if avail != "all" && avail != "selected" {
+			return nil, errf(400, "availability must be all or selected")
+		}
+		if _, err := s.DB.Exec(ctx, `update meadow.connections set availability = $2 where id = $1`, id, avail); err != nil {
+			return nil, err
+		}
+		if err := s.setConnectionAvailability(ctx, id, avail, in.WorkspaceIDs); err != nil {
+			return nil, err
+		}
+	}
 	s.Audit(ctx, "", userID, "", "connection.admin.update", cur.Name, nil)
 	return s.getAdminConnection(ctx, id)
 }
@@ -185,39 +198,82 @@ func (s *Service) TestWorkspaceSnowflakeConnection(ctx context.Context, wsID, co
 }
 
 func (s *Service) testSnowflakeConnection(ctx context.Context, connID, userID, wsID string) (map[string]any, error) {
+	out, account, authMethod, err := s.runAdminSnowflakeSQL(ctx, connID, userID, wsID, "select 1 as ok")
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true, "account": account, "auth_method": authMethod, "rows": len(out.Rows), "snowflake_query_id": out.QueryID}, nil
+}
+
+// ListAdminConnectionWarehouses runs SHOW WAREHOUSES with the caller's credentials
+// (their own OAuth token for user-OAuth connections) and returns the names.
+func (s *Service) ListAdminConnectionWarehouses(ctx context.Context, connID, userID string) ([]string, error) {
+	out, _, _, err := s.runAdminSnowflakeSQL(ctx, connID, userID, "", "show warehouses")
+	if err != nil {
+		return nil, err
+	}
+	return resultColumnStrings(out, "name"), nil
+}
+
+func resultColumnStrings(out *snowflake.Result, col string) []string {
+	names := []string{}
+	if out == nil {
+		return names
+	}
+	idx := -1
+	for i, c := range out.Columns {
+		if strings.EqualFold(c.Name, col) {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return names
+	}
+	for _, r := range out.Rows {
+		if idx < len(r) && r[idx] != nil {
+			if v := strings.TrimSpace(fmt.Sprint(r[idx])); v != "" {
+				names = append(names, v)
+			}
+		}
+	}
+	return names
+}
+
+func (s *Service) runAdminSnowflakeSQL(ctx context.Context, connID, userID, wsID, sql string) (*snowflake.Result, string, string, error) {
 	var account, authMethod, defaultRole, defaultWh, svcUser, pkSecret string
 	var warehouses []string
 	if err := s.DB.QueryRow(ctx, `select account, auth_method, default_role, default_warehouse, warehouses, service_user, private_key_secret from meadow.connections where id = $1`, connID).
 		Scan(&account, &authMethod, &defaultRole, &defaultWh, &warehouses, &svcUser, &pkSecret); err != nil {
-		return nil, err
+		return nil, "", "", err
 	}
 	if wsID != "" {
 		var ok bool
 		_ = s.DB.QueryRow(ctx, `select true from meadow.workspace_connections where workspace_id = $1 and connection_id = $2`, wsID, connID).Scan(&ok)
 		if !ok {
-			return nil, errf(403, "connection not enabled in workspace")
+			return nil, "", "", errf(403, "connection not enabled in workspace")
 		}
 	}
-	st := snowflake.Statement{SQL: "select 1 as ok", Role: defaultRole, Warehouse: defaultWh, Timeout: 30 * time.Second}
+	st := snowflake.Statement{SQL: sql, Role: defaultRole, Warehouse: defaultWh, Timeout: 30 * time.Second}
 	if st.Role == "" && authMethod == "keypair" {
-		return nil, codedErr(422, "snowflake_role_required", "default_role is required to test keypair connections")
+		return nil, "", "", codedErr(422, "snowflake_role_required", "default_role is required to test keypair connections")
 	}
 	var auth snowflake.Auth
 	switch authMethod {
 	case "keypair":
 		key, ver, err := s.loadKeypairKey(ctx, pkSecret)
 		if err != nil {
-			return nil, mapSnowflakeExecErr(err)
+			return nil, "", "", mapSnowflakeExecErr(err)
 		}
 		auth = &snowflake.KeypairAuth{Account: account, User: svcUser, Key: key, SecretVersion: ver}
 	case "oauth_user":
 		var clientID, secretName string
 		if err := s.DB.QueryRow(ctx, `select oauth_client_id, oauth_client_secret_secret from meadow.connections where id=$1`, connID).Scan(&clientID, &secretName); err != nil {
-			return nil, err
+			return nil, "", "", err
 		}
 		secret, err := s.loadConnectionOAuthSecret(ctx, connID, secretName)
 		if err != nil {
-			return nil, mapSnowflakeExecErr(err)
+			return nil, "", "", mapSnowflakeExecErr(err)
 		}
 		var ws string
 		if wsID != "" {
@@ -242,16 +298,21 @@ func (s *Service) testSnowflakeConnection(ctx context.Context, connID, userID, w
 		}
 		oauthCtx := snowflake.WithOAuthUserKey(ctx, userID, connID)
 		if _, _, err := oauth.Header(oauthCtx); err != nil {
-			return nil, mapSnowflakeExecErr(err)
+			e := mapSnowflakeExecErr(err)
+			if ae, ok := AsError(e); ok && ae.Code == "snowflake_auth_required" {
+				ae.Msg = "User OAuth tests run as you: connect your own Snowflake account first (Settings → My connections), then test again"
+				ae.Detail = snowflakeAuthRequiredDetail(connID, "/settings/account/my-connections")
+			}
+			return nil, "", "", e
 		}
 		auth = oauth
 	default:
-		return nil, errf(400, "unsupported auth_method %s", authMethod)
+		return nil, "", "", errf(400, "unsupported auth_method %s", authMethod)
 	}
 	_ = warehouses
 	out, err := s.snowflakeExecutor(wsID).Execute(ctx, account, auth, st)
 	if err != nil {
-		return nil, mapSnowflakeExecErr(err)
+		return nil, "", "", mapSnowflakeExecErr(err)
 	}
-	return map[string]any{"ok": true, "account": account, "auth_method": authMethod, "rows": len(out.Rows), "snowflake_query_id": out.QueryID}, nil
+	return out, account, authMethod, nil
 }
