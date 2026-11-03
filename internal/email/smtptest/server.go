@@ -28,6 +28,7 @@ type Server struct {
 
 	mu       sync.Mutex
 	Messages [][]byte
+	Rcpts    [][]string // envelope recipients per accepted message
 	ln       net.Listener
 	cert     tls.Certificate
 }
@@ -79,6 +80,7 @@ func (s *Server) handle(c net.Conn) {
 	write := func(msg string) { _, _ = io.WriteString(c, msg) }
 	write("220 smtptest\r\n")
 	var data []byte
+	var rcpts []string
 	inData := false
 	authed := !s.RequireAuth
 	tlsActive := false
@@ -94,7 +96,9 @@ func (s *Server) handle(c net.Conn) {
 				inData = false
 				s.mu.Lock()
 				s.Messages = append(s.Messages, data)
+				s.Rcpts = append(s.Rcpts, rcpts)
 				s.mu.Unlock()
+				rcpts = nil
 				write("250 ok\r\n")
 				continue
 			}
@@ -151,10 +155,15 @@ func (s *Server) handle(c net.Conn) {
 			}
 			write("250 ok\r\n")
 		case strings.HasPrefix(upper, "RCPT TO"):
+			rcpts = append(rcpts, strings.Trim(strings.TrimSpace(line[len("RCPT TO:"):]), "<>"))
 			write("250 ok\r\n")
 		case upper == "DATA":
 			if !authed {
 				write("530 auth required\r\n")
+				continue
+			}
+			if len(rcpts) == 0 { // like Postfix
+				write("554 5.5.1 Error: no valid recipients\r\n")
 				continue
 			}
 			data = nil

@@ -99,5 +99,10 @@ func (s *Server) testSetting(c *Ctx) error {
 	if err != nil {
 		return err
 	}
+	if c.Param("key") == core.SettingEmail {
+		if e := emailTestFailure(r); e != nil {
+			return e
+		}
+	}
 	return c.OK(r)
 }

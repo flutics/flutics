@@ -46,6 +46,9 @@ func (s *SMTP) Send(ctx context.Context, env Envelope, raw []byte) (string, erro
 	if env.TLSMode != "starttls" && env.TLSMode != "implicit" {
 		return "", &PermanentError{Msg: "TLS is required (starttls or implicit)"}
 	}
+	if len(env.To) == 0 {
+		return "", &PermanentError{Msg: "no envelope recipients"}
+	}
 	addr := fmt.Sprintf("%s:%d", env.Host, env.Port)
 	var conn net.Conn
 	var err error
