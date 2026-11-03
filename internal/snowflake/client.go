@@ -71,6 +71,7 @@ func (c *Client) readBody(resp *http.Response) ([]byte, error) {
 func (c *Client) setStmtHeaders(req *http.Request, token, typ string) {
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("X-Snowflake-Authorization-Token-Type", typ)
+	req.Header.Set("Accept", "application/json")
 	if c.UserAgent != "" {
 		req.Header.Set("User-Agent", c.UserAgent)
 	}
