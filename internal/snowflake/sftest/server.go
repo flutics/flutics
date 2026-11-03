@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"unicode/utf8"
 )
 
 const (
@@ -66,6 +67,11 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		s.token(w, r)
 		return
 	case r.URL.Path == "/oauth/authorize":
+		// Like real Snowflake: a non-UTF-8 state gets an empty, untyped 400.
+		if !utf8.ValidString(r.URL.Query().Get("state")) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
 		s.mu.Lock()
 		s.lastCodeChallenge = r.URL.Query().Get("code_challenge")
 		s.mu.Unlock()

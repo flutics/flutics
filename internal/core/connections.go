@@ -51,9 +51,25 @@ type ConnectionInput struct {
 var sfAccountRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{1,254}$`)
 var connNameRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
 
+// normalizeSnowflakeAccount accepts a pasted account URL or host
+// (https://myorg-myacct.snowflakecomputing.com/) and keeps the identifier.
+func normalizeSnowflakeAccount(a string) string {
+	a = strings.TrimSpace(a)
+	if i := strings.Index(a, "://"); i >= 0 {
+		a = a[i+3:]
+	}
+	if i := strings.IndexAny(a, "/?#"); i >= 0 {
+		a = a[:i]
+	}
+	if l := strings.ToLower(a); strings.HasSuffix(l, ".snowflakecomputing.com") {
+		a = a[:len(a)-len(".snowflakecomputing.com")]
+	}
+	return a
+}
+
 func (in *ConnectionInput) normalize(creating bool) error {
 	in.Name = strings.TrimSpace(in.Name)
-	in.Account = strings.TrimSpace(in.Account)
+	in.Account = normalizeSnowflakeAccount(in.Account)
 	in.OAuthClientID = strings.TrimSpace(in.OAuthClientID)
 	in.DefaultRole = strings.TrimSpace(in.DefaultRole)
 	in.DefaultWarehouse = strings.TrimSpace(in.DefaultWarehouse)

@@ -20,6 +20,23 @@ type snowflakeOAuthState struct {
 	ReturnTo     string `json:"r"`
 	Nonce        string `json:"n"`
 	Exp          int64  `json:"exp"`
+	// Admin marks an instance-admin "Connect & test" flow: no workspace
+	// eligibility is required, but the callback re-checks instance admin.
+	Admin bool `json:"a,omitempty"`
+}
+
+// encodeSnowflakeOAuthState makes the sealed (binary) state URL-safe ASCII.
+// Snowflake answers a non-UTF-8 state with an empty, untyped 400, which
+// browsers save as a file named "authorize".
+func encodeSnowflakeOAuthState(sealed []byte) string {
+	return base64.RawURLEncoding.EncodeToString(sealed)
+}
+
+func decodeSnowflakeOAuthState(raw string) []byte {
+	if b, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(raw, "=")); err == nil {
+		return b
+	}
+	return []byte(raw) // states issued by 1.7.3 and earlier
 }
 
 func snowflakePKCEVerifier() (verifier, challenge string, err error) {
@@ -43,6 +60,20 @@ func snowflakeOAuthNonce() (string, error) {
 
 // SnowflakeOAuthStartURL builds the Snowflake authorize URL for a user connection.
 func (s *Service) SnowflakeOAuthStartURL(ctx context.Context, userID, connID, returnTo string) (string, error) {
+	return s.snowflakeOAuthStart(ctx, userID, connID, returnTo, false)
+}
+
+// SnowflakeAdminOAuthStartURL starts user OAuth for an instance admin testing
+// a connection: it needs no workspace or group membership. The route is
+// InstanceAdmin-only and the callback re-checks admin status.
+func (s *Service) SnowflakeAdminOAuthStartURL(ctx context.Context, userID, connID, returnTo string) (string, error) {
+	if p := SafeRedirectPath(returnTo); p == "" {
+		returnTo = "/settings/instance/connections"
+	}
+	return s.snowflakeOAuthStart(ctx, userID, connID, returnTo, true)
+}
+
+func (s *Service) snowflakeOAuthStart(ctx context.Context, userID, connID, returnTo string, admin bool) (string, error) {
 	var account, clientID, secretName, authMethod string
 	err := s.DB.QueryRow(ctx, `select account, oauth_client_id, oauth_client_secret_secret, auth_method from meadow.connections where id = $1`, connID).
 		Scan(&account, &clientID, &secretName, &authMethod)
@@ -58,17 +89,23 @@ func (s *Service) SnowflakeOAuthStartURL(ctx context.Context, userID, connID, re
 	if _, err := s.loadConnectionOAuthSecret(ctx, connID, secretName); err != nil {
 		return "", errf(500, "OAuth client secret is not configured")
 	}
-	var ok bool
-	_ = s.DB.QueryRow(ctx, `select true from meadow.workspace_connections wc
+	if admin {
+		if !s.IsInstanceAdmin(ctx, userID) {
+			return "", errf(403, "instance admin required")
+		}
+	} else {
+		var ok bool
+		_ = s.DB.QueryRow(ctx, `select true from meadow.workspace_connections wc
 		where wc.connection_id = $2 and (
 			exists(select 1 from meadow.workspace_members m where m.workspace_id = wc.workspace_id and m.user_id = $1)
 			or exists(select 1 from meadow.group_members gm join meadow.groups g on g.id = gm.group_id
 				where gm.user_id = $1 and g.workspace_id = wc.workspace_id))
 		limit 1`, userID, connID).Scan(&ok)
-	if !ok {
-		return "", errf(403, "connection is not enabled in your workspaces")
+		if !ok {
+			return "", errf(403, "connection is not enabled in your workspaces")
+		}
 	}
-	st := snowflakeOAuthState{UserID: userID, ConnectionID: connID, ReturnTo: SafeRedirectPath(returnTo), Exp: time.Now().Add(10 * time.Minute).Unix()}
+	st := snowflakeOAuthState{UserID: userID, ConnectionID: connID, ReturnTo: SafeRedirectPath(returnTo), Exp: time.Now().Add(10 * time.Minute).Unix(), Admin: admin}
 	verifier, challenge, err := snowflakePKCEVerifier()
 	if err != nil {
 		return "", err
@@ -94,7 +131,7 @@ func (s *Service) SnowflakeOAuthStartURL(ctx context.Context, userID, connID, re
 	q.Set("client_id", clientID)
 	q.Set("redirect_uri", redirect)
 	q.Set("scope", "refresh_token session:role-any")
-	q.Set("state", string(sealed))
+	q.Set("state", encodeSnowflakeOAuthState(sealed))
 	q.Set("code_challenge", challenge)
 	q.Set("code_challenge_method", "S256")
 	return s.snowflakeBaseURL(account) + "/oauth/authorize?" + q.Encode(), nil
@@ -111,7 +148,7 @@ func (s *Service) CompleteSnowflakeOAuthCallback(ctx context.Context, sessionUse
 	if sessionUserID == "" {
 		return "", errf(401, "sign in required")
 	}
-	plain, err := s.Ring().Open([]byte(stateRaw))
+	plain, err := s.Ring().Open(decodeSnowflakeOAuthState(stateRaw))
 	if err != nil {
 		return "", errf(400, "invalid OAuth state")
 	}
@@ -121,6 +158,9 @@ func (s *Service) CompleteSnowflakeOAuthCallback(ctx context.Context, sessionUse
 	}
 	if st.UserID != sessionUserID {
 		return "", errf(403, "OAuth state user mismatch")
+	}
+	if st.Admin && !s.IsInstanceAdmin(ctx, sessionUserID) {
+		return "", errf(403, "instance admin required")
 	}
 	var verifier, returnPath string
 	var connID string
@@ -151,7 +191,15 @@ func (s *Service) CompleteSnowflakeOAuthCallback(ctx context.Context, sessionUse
 	client := s.snowflakeOAuthClient(wsID)
 	tr, err := client.ExchangeCode(ctx, account, clientID, secret, code, snowflakeOAuthRedirectURI(s.Cfg), verifier)
 	if err != nil {
-		return "", mapSnowflakeExecErr(err)
+		e := mapSnowflakeExecErr(err)
+		if ae, ok := AsError(e); ok {
+			detail := strings.TrimSpace(ae.Msg)
+			if detail == "" {
+				detail = ae.Code
+			}
+			return "", codedErr(502, "snowflake_oauth_failed", "Snowflake did not accept the sign-in (%s). Check the connection's OAuth client ID and secret, and that the security integration's OAUTH_REDIRECT_URI is %s", detail, snowflakeOAuthRedirectURI(s.Cfg))
+		}
+		return "", e
 	}
 	if err := s.putUserRefreshToken(ctx, sessionUserID, connID, tr.RefreshToken, sessionUserID); err != nil {
 		return "", err
