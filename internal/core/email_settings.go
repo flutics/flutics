@@ -148,22 +148,11 @@ func (s *Service) TestInstanceEmail(ctx context.Context, cfg map[string]any, to,
 	if err != nil {
 		return &TestResult{OK: false, Error: err.Error()}, nil
 	}
-	msg := email.Message{From: env.From, To: []string{to}, Subject: "Meadow email test", Text: "This is a test message from Meadow.", MessageID: "<meadow-test@meadow>"}
-	raw, err := email.Build(msg)
-	if err != nil {
-		return &TestResult{OK: false, Error: err.Error()}, nil
-	}
-	sender := &email.SMTP{Dial: s.emailDialer}
-	t0 := time.Now()
-	_, err = sender.Send(ctx, env, raw)
-	res := &TestResult{OK: err == nil, Ms: float64(time.Since(t0).Microseconds()) / 1000, Backend: env.Host}
-	if err != nil {
-		res.Error = err.Error()
-	}
-	if res.OK {
+	res, err := s.sendTestEmail(ctx, env, to)
+	if err == nil && res.OK {
 		s.Audit(ctx, "", userID, "", "email.test", SettingEmail, map[string]any{"scope": "instance"})
 	}
-	return res, nil
+	return res, err
 }
 
 // TestWorkspaceEmail sends a test using stored workspace SMTP (workspace-scoped secrets only).
@@ -205,20 +194,35 @@ func (s *Service) TestWorkspaceEmail(ctx context.Context, wsID, to, userID strin
 			env.From = v
 		}
 	}
-	msg := email.Message{From: env.From, To: []string{to}, Subject: "Meadow email test", Text: "This is a test message from Meadow.", MessageID: "<meadow-test@meadow>"}
+	res, err := s.sendTestEmail(ctx, env, to)
+	if err == nil && res.OK {
+		s.Audit(ctx, wsID, userID, "", "email.test", wsID, map[string]any{"scope": "workspace"})
+	}
+	return res, err
+}
+
+func (s *Service) sendTestEmail(ctx context.Context, env email.Envelope, to string) (*TestResult, error) {
+	addr, err := mail.ParseAddress(to)
+	if err != nil {
+		return nil, errf(400, "invalid test recipient %q", to)
+	}
+	// The SMTP envelope (RCPT TO) is separate from the To: header; without it the
+	// relay sees no recipients and rejects DATA ("554 5.5.1 no valid recipients").
+	env.To = []string{addr.Address}
+	msg := email.Message{From: env.From, To: []string{addr.Address}, Subject: "Meadow email test", Text: "This is a test message from Meadow.", MessageID: "<meadow-test@meadow>"}
 	raw, err := email.Build(msg)
 	if err != nil {
 		return &TestResult{OK: false, Error: err.Error()}, nil
 	}
-	sender := &email.SMTP{Dial: s.emailDialer}
+	var sender email.Sender = &email.SMTP{Dial: s.emailDialer}
+	if s.emailTestSender != nil {
+		sender = s.emailTestSender
+	}
 	t0 := time.Now()
 	_, err = sender.Send(ctx, env, raw)
 	res := &TestResult{OK: err == nil, Ms: float64(time.Since(t0).Microseconds()) / 1000, Backend: env.Host}
 	if err != nil {
 		res.Error = err.Error()
-	}
-	if res.OK {
-		s.Audit(ctx, wsID, userID, "", "email.test", wsID, map[string]any{"scope": "workspace"})
 	}
 	return res, nil
 }
