@@ -113,6 +113,14 @@ func (s *Server) testAdminConnection(c *Ctx) error {
 	return c.OK(out)
 }
 
+func (s *Server) listAdminConnectionWarehouses(c *Ctx) error {
+	names, err := s.Svc.ListAdminConnectionWarehouses(c.R.Context(), c.Param("id"), c.P.UserID)
+	if err != nil {
+		return err
+	}
+	return c.OK(map[string]any{"items": names})
+}
+
 func (s *Server) snowflakeOAuthStatus(c *Ctx) error {
 	st, err := s.Svc.SnowflakeOAuthStatus(c.R.Context(), c.P.UserID)
 	if err != nil {

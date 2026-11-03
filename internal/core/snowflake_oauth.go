@@ -60,9 +60,11 @@ func (s *Service) SnowflakeOAuthStartURL(ctx context.Context, userID, connID, re
 	}
 	var ok bool
 	_ = s.DB.QueryRow(ctx, `select true from meadow.workspace_connections wc
-		join meadow.group_members gm on gm.user_id = $1
-		join meadow.groups g on g.id = gm.group_id and g.workspace_id = wc.workspace_id
-		where wc.connection_id = $2 limit 1`, userID, connID).Scan(&ok)
+		where wc.connection_id = $2 and (
+			exists(select 1 from meadow.workspace_members m where m.workspace_id = wc.workspace_id and m.user_id = $1)
+			or exists(select 1 from meadow.group_members gm join meadow.groups g on g.id = gm.group_id
+				where gm.user_id = $1 and g.workspace_id = wc.workspace_id))
+		limit 1`, userID, connID).Scan(&ok)
 	if !ok {
 		return "", errf(403, "connection is not enabled in your workspaces")
 	}
@@ -141,9 +143,11 @@ func (s *Service) CompleteSnowflakeOAuthCallback(ctx context.Context, sessionUse
 	}
 	var wsID string
 	_ = s.DB.QueryRow(ctx, `select wc.workspace_id from meadow.workspace_connections wc
-		join meadow.group_members gm on gm.user_id = $1
-		join meadow.groups g on g.id = gm.group_id and g.workspace_id = wc.workspace_id
-		where wc.connection_id = $2 limit 1`, sessionUserID, connID).Scan(&wsID)
+		where wc.connection_id = $2 and (
+			exists(select 1 from meadow.workspace_members m where m.workspace_id = wc.workspace_id and m.user_id = $1)
+			or exists(select 1 from meadow.group_members gm join meadow.groups g on g.id = gm.group_id
+				where gm.user_id = $1 and g.workspace_id = wc.workspace_id))
+		limit 1`, sessionUserID, connID).Scan(&wsID)
 	client := s.snowflakeOAuthClient(wsID)
 	tr, err := client.ExchangeCode(ctx, account, clientID, secret, code, snowflakeOAuthRedirectURI(s.Cfg), verifier)
 	if err != nil {
@@ -156,7 +160,7 @@ func (s *Service) CompleteSnowflakeOAuthCallback(ctx context.Context, sessionUse
 	if p := SafeRedirectPath(returnPath); p != "" {
 		return p, nil
 	}
-	return "/settings/profile", nil
+	return "/settings/account/my-connections", nil
 }
 
 // SnowflakeOAuthStatus lists connections the user may connect to and whether they have a token.
@@ -165,9 +169,10 @@ func (s *Service) SnowflakeOAuthStatus(ctx context.Context, userID string) ([]ma
 		exists(select 1 from meadow.snowflake_user_oauth t where t.user_id = $1 and t.connection_id = c.id) as connected
 		from meadow.connections c
 		join meadow.workspace_connections wc on wc.connection_id = c.id
-		join meadow.groups g on g.workspace_id = wc.workspace_id
-		join meadow.group_members gm on gm.group_id = g.id and gm.user_id = $1
-		where c.auth_method = 'oauth_user'
+		where c.auth_method = 'oauth_user' and (
+			exists(select 1 from meadow.workspace_members m where m.workspace_id = wc.workspace_id and m.user_id = $1)
+			or exists(select 1 from meadow.group_members gm join meadow.groups g on g.id = gm.group_id
+				where gm.user_id = $1 and g.workspace_id = wc.workspace_id))
 		order by wc.alias`, userID)
 	if err != nil {
 		return nil, err
@@ -210,6 +215,8 @@ type AdminConnectionInfo struct {
 	AllowedRoles     []string  `json:"allowed_roles"`
 	Availability     string    `json:"availability"`
 	Workspaces       []string  `json:"workspaces,omitempty"`
+	WorkspaceIDs     []string  `json:"workspace_ids"`
+	OAuthRedirectURL string    `json:"oauth_redirect_url"`
 	UpdatedAt        time.Time `json:"updated_at"`
 }
 
@@ -234,7 +241,7 @@ func (s *Service) ListAdminConnections(ctx context.Context) ([]*AdminConnectionI
 	defer rows.Close()
 	out := []*AdminConnectionInfo{}
 	for rows.Next() {
-		c := &AdminConnectionInfo{Workspaces: []string{}}
+		c := &AdminConnectionInfo{Workspaces: []string{}, WorkspaceIDs: []string{}, OAuthRedirectURL: snowflakeOAuthRedirectURI(s.Cfg)}
 		if err := rows.Scan(&c.ID, &c.Name, &c.Kind, &c.Account, &c.AuthMethod, &c.OAuthClientID, &c.HasSecret,
 			&c.ServiceUser, &c.PrivateKeySecret, &c.DefaultRole, &c.DefaultWarehouse, &c.Warehouses, &c.AllowedRoles, &c.Availability, &c.UpdatedAt); err != nil {
 			return nil, err
@@ -247,8 +254,29 @@ func (s *Service) ListAdminConnections(ctx context.Context) ([]*AdminConnectionI
 	for _, c := range out {
 		ws, _ := s.connectionWorkspaceSlugs(ctx, c.ID)
 		c.Workspaces = ws
+		if ids, err := s.connectionAvailabilityIDs(ctx, c.ID); err == nil {
+			c.WorkspaceIDs = ids
+		}
 	}
 	return out, nil
+}
+
+// connectionAvailabilityIDs lists the workspaces a "selected" connection is offered to.
+func (s *Service) connectionAvailabilityIDs(ctx context.Context, connID string) ([]string, error) {
+	rows, err := s.DB.Query(ctx, `select workspace_id::text from meadow.connection_availability where connection_id = $1 order by workspace_id`, connID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 func (s *Service) connectionWorkspaceSlugs(ctx context.Context, connID string) ([]string, error) {

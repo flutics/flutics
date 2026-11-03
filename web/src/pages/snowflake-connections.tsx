@@ -1,9 +1,10 @@
-import { Input, Modal, Select } from 'antd';
+import { AutoComplete, Input, Modal, Select } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import { del, get, post, put } from '../api';
 import { I } from '../icons';
 import { useShell } from '../shell';
-import { useToast } from '../util';
+import { snowflakeConnectURL, snowflakeRedirectURL, warehouseOptions, workspaceOptions, type WorkspaceLite } from '../snowflakeConn';
+import { copy, useToast } from '../util';
 
 type AdminConn = {
   id: string;
@@ -21,7 +22,32 @@ type AdminConn = {
   allowed_roles: string[];
   availability: string;
   workspaces?: string[];
+  workspace_ids?: string[];
+  oauth_redirect_url?: string;
 };
+
+function RedirectURL({ url }: { url: string }) {
+  const toast = useToast();
+  return (
+    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+      <Input readOnly value={url} className="mono" />
+      <button type="button" className="btn sm gh" onClick={() => copy(url).then(() => toast('Copied to clipboard'))}>
+        Copy
+      </button>
+    </div>
+  );
+}
+
+function promptConnect(message: string, url: string) {
+  Modal.confirm({
+    title: 'Connect your Snowflake account',
+    content: message,
+    okText: 'Connect Snowflake',
+    onOk: () => {
+      window.location.href = url;
+    },
+  });
+}
 
 const emptyAdmin = (): Partial<AdminConn> & { oauth_client_secret?: string; workspace_ids?: string[] } => ({
   name: '',
@@ -39,14 +65,38 @@ const emptyAdmin = (): Partial<AdminConn> & { oauth_client_secret?: string; work
 
 export function InstanceConnectionsAdmin() {
   const toast = useToast();
-  const { ws } = useShell();
   const [list, setList] = useState<AdminConn[] | null>(null);
-  const [form, setForm] = useState<(ReturnType<typeof emptyAdmin> & { id?: string }) | null>(null);
+  const [form, setForm] = useState<(ReturnType<typeof emptyAdmin> & { id?: string; has_secret?: boolean }) | null>(null);
   const [busy, setBusy] = useState(false);
+  const [workspaces, setWorkspaces] = useState<WorkspaceLite[]>([]);
+  const [whFetched, setWhFetched] = useState<string[]>([]);
+  const [whNote, setWhNote] = useState('');
   const load = useCallback(async () => setList(await get('/admin/connections')), []);
   useEffect(() => {
     load();
+    get('/admin/workspaces')
+      .then((r: { items?: WorkspaceLite[] }) => setWorkspaces(r.items || []))
+      .catch(() => {});
   }, [load]);
+  const formId = form?.id;
+  const formOpen = !!form;
+  useEffect(() => {
+    setWhFetched([]);
+    if (!formId) {
+      setWhNote(formOpen ? 'Save the connection first; warehouses load from Snowflake once it exists.' : '');
+      return;
+    }
+    setWhNote('Loading warehouses from Snowflake…');
+    get(`/admin/connections/${formId}/warehouses`)
+      .then((r: { items?: string[] }) => {
+        setWhFetched(r.items || []);
+        setWhNote(r.items?.length ? '' : 'Snowflake returned no warehouses for this role.');
+      })
+      .catch((e: any) =>
+        setWhNote(snowflakeConnectURL(e) ? 'Connect your own Snowflake account (Settings → My connections) to load warehouses. You can still type names.' : `Could not load warehouses: ${e.message}`),
+      );
+  }, [formId, formOpen]);
+  const redirectURL = snowflakeRedirectURL(list, window.location.origin);
   const save = async () => {
     if (!form?.name?.trim() || !form.account?.trim()) return;
     setBusy(true);
@@ -68,7 +118,9 @@ export function InstanceConnectionsAdmin() {
       const r = await post(`/admin/connections/${id}/test`, {});
       toast(r.ok ? 'Snowflake test OK' : 'Test failed', r.ok ? 'success' : 'error');
     } catch (e: any) {
-      toast(e.message, 'error');
+      const url = snowflakeConnectURL(e);
+      if (url) promptConnect(e.message, url);
+      else toast(e.message, 'error');
     }
   };
   if (!list) return null;
@@ -80,6 +132,10 @@ export function InstanceConnectionsAdmin() {
         <button className="btn p" onClick={() => setForm(emptyAdmin())}>
           <I n="plus" /> Add connection
         </button>
+      </div>
+      <div className="fld" style={{ marginBottom: 12 }}>
+        <label>OAuth redirect URL (use as OAUTH_REDIRECT_URI in the Snowflake security integration)</label>
+        <RedirectURL url={redirectURL} />
       </div>
       <table className="tbl">
         <thead>
@@ -105,7 +161,7 @@ export function InstanceConnectionsAdmin() {
                   <button className="btn sm gh" onClick={() => test(c.id)}>
                     Test
                   </button>
-                  <button className="btn sm gh" onClick={() => setForm({ ...emptyAdmin(), ...c, oauth_client_secret: '' })}>
+                  <button className="btn sm gh" onClick={() => setForm({ ...emptyAdmin(), ...c, workspace_ids: c.workspace_ids || [], oauth_client_secret: '' })}>
                     Edit
                   </button>
                 </div>
@@ -164,17 +220,33 @@ export function InstanceConnectionsAdmin() {
                 </div>
                 <div className="fld">
                   <label>OAuth client secret</label>
-                  <Input.Password value={form.oauth_client_secret} onChange={(e) => set({ oauth_client_secret: e.target.value })} visibilityToggle={false} />
+                  <Input.Password
+                    value={form.oauth_client_secret}
+                    onChange={(e) => set({ oauth_client_secret: e.target.value })}
+                    visibilityToggle={false}
+                    placeholder={form.has_secret ? 'Stored — leave blank to keep' : ''}
+                  />
+                </div>
+                <div className="fld" style={{ gridColumn: '1 / -1' }}>
+                  <label>OAuth redirect URL</label>
+                  <RedirectURL url={redirectURL} />
                 </div>
               </>
             )}
             <div className="fld">
               <label>Default warehouse</label>
-              <Input value={form.default_warehouse} onChange={(e) => set({ default_warehouse: e.target.value })} className="mono" />
+              <AutoComplete
+                value={form.default_warehouse}
+                options={warehouseOptions(form.warehouses, whFetched)}
+                onChange={(v) => set({ default_warehouse: v })}
+                className="mono"
+                filterOption={(input, o) => String(o?.value ?? '').toUpperCase().includes(input.toUpperCase())}
+              />
             </div>
             <div className="fld" style={{ gridColumn: '1 / -1' }}>
               <label>Allowed warehouses</label>
-              <Select mode="tags" value={form.warehouses} onChange={(v) => set({ warehouses: v })} style={{ width: '100%' }} />
+              <Select mode="tags" value={form.warehouses} options={warehouseOptions(whFetched)} onChange={(v) => set({ warehouses: v })} style={{ width: '100%' }} />
+              {whNote && <div className="ds">{whNote}</div>}
             </div>
             <div className="fld">
               <label>Availability</label>
@@ -189,8 +261,16 @@ export function InstanceConnectionsAdmin() {
             </div>
             {form.availability === 'selected' && (
               <div className="fld">
-                <label>Workspace IDs</label>
-                <Select mode="tags" value={form.workspace_ids} onChange={(v) => set({ workspace_ids: v })} style={{ width: '100%' }} placeholder={ws.id} />
+                <label>Workspaces</label>
+                <Select
+                  mode="multiple"
+                  value={form.workspace_ids}
+                  options={workspaceOptions(workspaces, form.workspace_ids)}
+                  optionFilterProp="label"
+                  onChange={(v) => set({ workspace_ids: v })}
+                  style={{ width: '100%' }}
+                  placeholder="Select workspaces"
+                />
               </div>
             )}
           </div>
@@ -299,7 +379,16 @@ export function ProfileSnowflake() {
       toast(e.message, 'error');
     }
   };
-  if (!rows.length) return null;
+  if (!rows.length)
+    return (
+      <div className="panel" style={{ marginTop: 16 }}>
+        <h3 style={{ marginTop: 0 }}>Connect Snowflake</h3>
+        <p className="ds">
+          No Snowflake OAuth connections are enabled in your workspaces yet. An instance admin makes a connection available to a workspace (Settings → Instance → Connections), then a workspace
+          admin enables it with an alias (Settings → Workspace → Connections). It then shows up here to connect.
+        </p>
+      </div>
+    );
   return (
     <div className="panel" style={{ marginTop: 16 }}>
       <h3 style={{ marginTop: 0 }}>Connect Snowflake</h3>

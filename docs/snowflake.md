@@ -53,10 +53,10 @@ Meadow enforces warehouse allowlists and optional workspace grant roles; it does
 
 ## Step-by-step test (mock or real)
 
-1. Instance admin: create connection (`POST /api/v1/admin/connections`), set availability, **Test** (`POST …/test` runs `SELECT 1`).
+1. Instance admin: create connection (`POST /api/v1/admin/connections`), set availability, **Test** (`POST …/test` runs `SELECT 1`). The settings page shows the OAuth redirect URL (`MEADOW_PUBLIC_URL` + `/api/v1/auth/snowflake/callback`, also returned as `oauth_redirect_url`) to paste into the security integration. For user-OAuth connections, Test and the warehouse list (`GET …/warehouses`, runs `SHOW WAREHOUSES`) run as the calling admin, so connect your own account first (step 4); until then Test returns `snowflake_auth_required` with `detail.connect_url`.
 2. Workspace admin: enable connection with alias `warehouse`.
 3. Publish an app whose manifest declares `connections: [{ name: warehouse, kind: snowflake }]` and a query with `connection: warehouse`, `role`, and `warehouse`.
-4. OAuth path: user connects via Profile → Connect Snowflake (or open `detail.connect_url` from a `snowflake_auth_required` error).
+4. OAuth path: any member of a workspace that enabled the connection connects via Settings → My connections (or open `detail.connect_url` from a `snowflake_auth_required` error).
 5. Run the query from the app or `POST …/queries/{id}`.
 6. Expect HTTP 200, rows in JSON, audit `query.run` with `snowflake_query_id`.
 
