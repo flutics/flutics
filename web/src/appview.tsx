@@ -135,7 +135,9 @@ export function AppView({ app, active, focus }: { app: any; active: boolean; foc
                   content: 'This query needs your Snowflake sign-in. Connect, then run the query again.',
                   okText: 'Connect',
                   onOk: () => {
-                    window.open(window.location.origin + path, '_blank', 'noopener,noreferrer');
+                    // Top-level start URL (never fetched) that comes back to this app page.
+                    const back = window.location.pathname + window.location.search;
+                    window.open(`${window.location.origin}${path}?return_to=${encodeURIComponent(back)}`, '_blank', 'noopener,noreferrer');
                   },
                 });
               }

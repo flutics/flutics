@@ -2,11 +2,14 @@ package core
 
 import (
 	"context"
+	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/meadow-platform/meadow/internal/snowflake"
+	"github.com/meadow-platform/meadow/internal/snowflake/sftest"
 )
 
 func mkOAuthAdminConn(t *testing.T, f *fixture, name string) *AdminConnectionInfo {
@@ -42,11 +45,11 @@ func TestAdminTestOAuthUserWithoutTokenExplainsConnect(t *testing.T) {
 	if !ok || e.Status != 401 || e.Code != "snowflake_auth_required" {
 		t.Fatalf("err=%v", err)
 	}
-	if !strings.Contains(e.Msg, "My connections") {
+	if !strings.Contains(e.Msg, "Connect & test") {
 		t.Fatalf("msg=%q", e.Msg)
 	}
 	d, _ := e.Detail.(map[string]any)
-	if u, _ := d["connect_url"].(string); !strings.HasPrefix(u, "/api/v1/me/snowflake/connections/"+c.ID+"/oauth/start") {
+	if u, _ := d["connect_url"].(string); u != "/api/v1/admin/connections/"+c.ID+"/oauth/start" {
 		t.Fatalf("detail=%v", e.Detail)
 	}
 }
@@ -173,5 +176,132 @@ func TestAdminConnectionSecretReadBackAfterRotation(t *testing.T) {
 	must(t, err)
 	if ref2 != ref || got != "sec2" {
 		t.Fatal("rotated secret not read back from the same vault name")
+	}
+}
+
+func TestSnowflakeOAuthStateIsURLSafeASCII(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	c := mkOAuthAdminConn(t, f, "state_ascii")
+	must(t, f.s.EnableWorkspaceConnection(ctx, f.wsA.ID, f.owner.ID, c.ID, "sa", "", nil))
+	mock := sftest.New()
+	t.Cleanup(mock.Close)
+	f.s.SnowflakeBaseURL = func(string) string { return mock.HTTP.URL }
+	u, err := f.s.SnowflakeOAuthStartURL(ctx, f.alice.ID, c.ID, "/back")
+	must(t, err)
+	pu, err := url.Parse(u)
+	must(t, err)
+	st := pu.Query().Get("state")
+	if st == "" || strings.Trim(st, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") != "" {
+		t.Fatalf("state is not base64url: %q", st)
+	}
+	resp, err := http.Get(u)
+	must(t, err)
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("authorize status %d", resp.StatusCode)
+	}
+	ret, err := f.s.CompleteSnowflakeOAuthCallback(ctx, f.alice.ID, "code", st)
+	must(t, err)
+	if ret != "/back" {
+		t.Fatalf("return=%q", ret)
+	}
+}
+
+func TestAdminConnectAndTestNeedsNoWorkspace(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	c := mkOAuthAdminConn(t, f, "admin_ct") // not enabled in any workspace
+	outsider, err := f.s.CreateUser(ctx, f.org, "admin2@t.test", "admin2", "password-123", "local", nil)
+	must(t, err)
+	_, err = f.s.DB.Exec(ctx, `update meadow.users set is_instance_admin = (id = $1) where id in ($1,$2)`, outsider.ID, f.alice.ID)
+	must(t, err)
+	// Without a token the instance test points at the admin connect route.
+	_, err = f.s.TestAdminSnowflakeConnection(ctx, c.ID, outsider.ID)
+	e, ok := AsError(err)
+	if !ok || e.Code != "snowflake_auth_required" {
+		t.Fatalf("err=%v", err)
+	}
+	if d, _ := e.Detail.(map[string]any); d["connect_url"] != "/api/v1/admin/connections/"+c.ID+"/oauth/start" {
+		t.Fatalf("detail=%v", e.Detail)
+	}
+	if _, err := f.s.SnowflakeOAuthStartURL(ctx, outsider.ID, c.ID, "/"); err == nil {
+		t.Fatal("user start should still require workspace access")
+	}
+	if _, err := f.s.SnowflakeAdminOAuthStartURL(ctx, f.alice.ID, c.ID, ""); err == nil {
+		t.Fatal("non-admin admin start accepted")
+	}
+	mock := sftest.New()
+	t.Cleanup(mock.Close)
+	f.s.SnowflakeBaseURL = func(string) string { return mock.HTTP.URL }
+	u, err := f.s.SnowflakeAdminOAuthStartURL(ctx, outsider.ID, c.ID, "/w/a/settings/instance/connections?sf_connected="+c.ID)
+	must(t, err)
+	pu, _ := url.Parse(u)
+	q := pu.Query()
+	if pu.Path != "/oauth/authorize" || q.Get("response_type") != "code" || q.Get("client_id") != "cid" ||
+		q.Get("redirect_uri") != snowflakeOAuthRedirectURI(f.s.Cfg) || q.Get("code_challenge_method") != "S256" {
+		t.Fatalf("authorize url=%s", u)
+	}
+	resp, err := http.Get(u)
+	must(t, err)
+	resp.Body.Close()
+	ret, err := f.s.CompleteSnowflakeOAuthCallback(ctx, outsider.ID, "code", q.Get("state"))
+	must(t, err)
+	if ret != "/w/a/settings/instance/connections?sf_connected="+c.ID {
+		t.Fatalf("return=%q", ret)
+	}
+	out, err := f.s.TestAdminSnowflakeConnection(ctx, c.ID, outsider.ID)
+	must(t, err)
+	if out["ok"] != true || out["current_user"] != "42" || !strings.Contains(mock.Last.SQL, "CURRENT_USER()") {
+		t.Fatalf("out=%v sql=%q", out, mock.Last.SQL)
+	}
+	// Admin status is re-checked at the callback.
+	u, err = f.s.SnowflakeAdminOAuthStartURL(ctx, outsider.ID, c.ID, "")
+	must(t, err)
+	pu, _ = url.Parse(u)
+	_, err = f.s.DB.Exec(ctx, `update meadow.users set is_instance_admin = false where id = $1`, outsider.ID)
+	must(t, err)
+	if _, err := f.s.CompleteSnowflakeOAuthCallback(ctx, outsider.ID, "code", pu.Query().Get("state")); err == nil {
+		t.Fatal("demoted admin completed admin connect")
+	}
+}
+
+func TestNormalizeSnowflakeAccountAndHost(t *testing.T) {
+	for in, want := range map[string]string{
+		"myorg-myacct": "myorg-myacct", " https://MyOrg-MyAcct.snowflakecomputing.com/ ": "MyOrg-MyAcct",
+		"xy12345.eu-central-1.snowflakecomputing.com": "xy12345.eu-central-1", "myorg-my_acct": "myorg-my_acct",
+	} {
+		if got := normalizeSnowflakeAccount(in); got != want {
+			t.Fatalf("%q -> %q want %q", in, got, want)
+		}
+	}
+	s := &Service{}
+	if got := s.snowflakeBaseURL("MyOrg-My_Acct"); got != "https://myorg-my-acct.snowflakecomputing.com" {
+		t.Fatal(got)
+	}
+}
+
+func TestSnowflakeOAuthCallbackExchangeFailureExplains(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	c := mkOAuthAdminConn(t, f, "bad_exchange")
+	_, err := f.s.DB.Exec(ctx, `update meadow.users set is_instance_admin = true where id = $1`, f.owner.ID)
+	must(t, err)
+	mock := sftest.New()
+	t.Cleanup(mock.Close)
+	f.s.SnowflakeBaseURL = func(string) string { return mock.HTTP.URL }
+	u, err := f.s.SnowflakeAdminOAuthStartURL(ctx, f.owner.ID, c.ID, "")
+	must(t, err)
+	pu, _ := url.Parse(u)
+	resp, err := http.Get(u) // records the code challenge
+	must(t, err)
+	resp.Body.Close()
+	// Tamper with the stored verifier so PKCE fails at the token endpoint.
+	_, err = f.s.DB.Exec(ctx, `update meadow.snowflake_oauth_pending set code_verifier = 'wrong' where connection_id = $1`, c.ID)
+	must(t, err)
+	_, err = f.s.CompleteSnowflakeOAuthCallback(ctx, f.owner.ID, "code", pu.Query().Get("state"))
+	e, ok := AsError(err)
+	if !ok || e.Status != 502 || e.Code != "snowflake_oauth_failed" || !strings.Contains(e.Msg, "OAUTH_REDIRECT_URI") || !strings.Contains(e.Msg, "PKCE") {
+		t.Fatalf("err=%v", err)
 	}
 }
