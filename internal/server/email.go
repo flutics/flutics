@@ -57,5 +57,21 @@ func (s *Server) testWorkspaceEmail(c *Ctx) error {
 	if err != nil {
 		return err
 	}
+	if e := emailTestFailure(res); e != nil {
+		return e
+	}
 	return c.OK(res)
+}
+
+// emailTestFailure turns a failed test send into a non-2xx error (502 when the
+// relay was contacted, 422 for local config problems) carrying the result as detail.
+func emailTestFailure(res *core.TestResult) error {
+	if res == nil || res.OK {
+		return nil
+	}
+	status := 422
+	if res.Backend != "" {
+		status = 502
+	}
+	return &core.Error{Status: status, Code: "email_test_failed", Msg: res.Error, Detail: res}
 }

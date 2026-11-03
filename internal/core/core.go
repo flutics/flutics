@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/meadow-platform/meadow/internal/auth"
 	"github.com/meadow-platform/meadow/internal/config"
+	"github.com/meadow-platform/meadow/internal/email"
 	"github.com/meadow-platform/meadow/internal/events"
 	"github.com/meadow-platform/meadow/internal/snowflake"
 	"github.com/meadow-platform/meadow/internal/storage"
@@ -35,6 +36,7 @@ type Service struct {
 	rtCache sync.Map    // version id -> *appRuntime
 
 	sfExec           snowflake.Executor
+	emailTestSender  email.Sender // test seam; nil uses SMTP with the egress dialer
 	SnowflakeBaseURL func(account string) string
 	sfLim            *sfConnLimiter
 	sfOAuthTokens    snowflake.AccessTokenCache

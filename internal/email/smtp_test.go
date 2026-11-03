@@ -59,3 +59,12 @@ func TestSMTPPermanentError(t *testing.T) {
 		t.Fatalf("want permanent, got %T %v", err, err)
 	}
 }
+
+func TestSMTPRejectsEmptyEnvelope(t *testing.T) {
+	s := &email.SMTP{InsecureSkipVerify: true}
+	_, err := s.Send(context.Background(), email.Envelope{Host: "h", Port: 25, TLSMode: "starttls", From: "a@b.test"}, []byte("raw"))
+	var pe *email.PermanentError
+	if !errors.As(err, &pe) {
+		t.Fatalf("want permanent error, got %v", err)
+	}
+}

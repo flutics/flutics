@@ -1523,8 +1523,12 @@ function EmailAdmin() {
     toast('Instance email saved');
   };
   const testSend = async () => {
-    const r = await post(`/workspaces/${ws.slug}/email/test`, { to: testTo });
-    toast(r.ok ? 'Test sent' : r.error || 'Test failed', r.ok ? 'success' : 'error');
+    try {
+      const r = await post(`/workspaces/${ws.slug}/email/test`, { to: testTo });
+      toast(r.ok ? 'Test sent' : r.error || 'Test failed', r.ok ? 'success' : 'error');
+    } catch (e: any) {
+      toast(e.message || 'Test failed', 'error');
+    }
   };
   return (
     <>
