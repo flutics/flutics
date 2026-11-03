@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { del, get, post, put } from '../api';
 import { I } from '../icons';
 import { useShell } from '../shell';
-import { snowflakeConnectURL, snowflakeRedirectURL, warehouseOptions, workspaceOptions, type WorkspaceLite } from '../snowflakeConn';
+import { adminConnectAndTestURL, connectedParam, snowflakeConnectURL, snowflakeRedirectURL, SF_CONNECTED_PARAM, warehouseOptions, workspaceOptions, type WorkspaceLite } from '../snowflakeConn';
 import { copy, useToast } from '../util';
 
 type AdminConn = {
@@ -38,11 +38,24 @@ function RedirectURL({ url }: { url: string }) {
   );
 }
 
-function promptConnect(message: string, url: string) {
+type TestResult = { ok: boolean; current_user?: string; current_role?: string; current_warehouse?: string; error?: string; busy?: boolean };
+
+function TestResultLine({ r }: { r?: TestResult }) {
+  if (!r) return null;
+  if (r.busy) return <div className="muted">Testing…</div>;
+  if (!r.ok) return <div style={{ color: 'var(--err, #c0392b)' }}>Test failed: {r.error}</div>;
+  return (
+    <div className="mono" style={{ color: 'var(--ok, #2e7d32)' }}>
+      OK · user {r.current_user || '—'} · role {r.current_role || '—'} · warehouse {r.current_warehouse || '—'}
+    </div>
+  );
+}
+
+function promptConnect(message: string, url: string, okText = 'Connect Snowflake') {
   Modal.confirm({
     title: 'Connect your Snowflake account',
     content: message,
-    okText: 'Connect Snowflake',
+    okText,
     onOk: () => {
       window.location.href = url;
     },
@@ -93,7 +106,7 @@ export function InstanceConnectionsAdmin() {
         setWhNote(r.items?.length ? '' : 'Snowflake returned no warehouses for this role.');
       })
       .catch((e: any) =>
-        setWhNote(snowflakeConnectURL(e) ? 'Connect your own Snowflake account (Settings → My connections) to load warehouses. You can still type names.' : `Could not load warehouses: ${e.message}`),
+        setWhNote(snowflakeConnectURL(e) ? 'Use Connect & test on this connection to sign in to Snowflake and load warehouses. You can still type names.' : `Could not load warehouses: ${e.message}`),
       );
   }, [formId, formOpen]);
   const redirectURL = snowflakeRedirectURL(list, window.location.origin);
@@ -113,16 +126,29 @@ export function InstanceConnectionsAdmin() {
       setBusy(false);
     }
   };
-  const test = async (id: string) => {
+  const [results, setResults] = useState<Record<string, TestResult>>({});
+  const connectAndTest = (id: string) => {
+    window.location.href = adminConnectAndTestURL(id, window.location.pathname);
+  };
+  const test = useCallback(async (id: string) => {
+    setResults((m) => ({ ...m, [id]: { ok: false, busy: true } }));
     try {
       const r = await post(`/admin/connections/${id}/test`, {});
-      toast(r.ok ? 'Snowflake test OK' : 'Test failed', r.ok ? 'success' : 'error');
+      setResults((m) => ({ ...m, [id]: r }));
     } catch (e: any) {
-      const url = snowflakeConnectURL(e);
-      if (url) promptConnect(e.message, url);
-      else toast(e.message, 'error');
+      setResults((m) => ({ ...m, [id]: { ok: false, error: e.message } }));
+      if (snowflakeConnectURL(e)) promptConnect(e.message, adminConnectAndTestURL(id, window.location.pathname), 'Connect & test');
     }
-  };
+  }, []);
+  // Back from "Connect & test": run the test once and drop the marker from the URL.
+  useEffect(() => {
+    const id = connectedParam(window.location.search);
+    if (!id) return;
+    const u = new URL(window.location.href);
+    u.searchParams.delete(SF_CONNECTED_PARAM);
+    window.history.replaceState(window.history.state, '', u.pathname + u.search + u.hash);
+    test(id);
+  }, [test]);
   if (!list) return null;
   const set = (p: Partial<typeof form>) => setForm({ ...form!, ...p });
   return (
@@ -157,7 +183,13 @@ export function InstanceConnectionsAdmin() {
               <td className="mono">{c.account}</td>
               <td>{c.availability}</td>
               <td>
+                <TestResultLine r={results[c.id]} />
                 <div className="acts">
+                  {c.auth_method === 'oauth_user' && (
+                    <button className="btn sm gh" title="Sign in to Snowflake as yourself, then run the test" onClick={() => connectAndTest(c.id)}>
+                      Connect &amp; test
+                    </button>
+                  )}
                   <button className="btn sm gh" onClick={() => test(c.id)}>
                     Test
                   </button>

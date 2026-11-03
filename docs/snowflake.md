@@ -53,7 +53,7 @@ Meadow enforces warehouse allowlists and optional workspace grant roles; it does
 
 ## Step-by-step test (mock or real)
 
-1. Instance admin: create connection (`POST /api/v1/admin/connections`), set availability, **Test** (`POST …/test` runs `SELECT 1`). The settings page shows the OAuth redirect URL (`MEADOW_PUBLIC_URL` + `/api/v1/auth/snowflake/callback`, also returned as `oauth_redirect_url`) to paste into the security integration. For user-OAuth connections, Test and the warehouse list (`GET …/warehouses`, runs `SHOW WAREHOUSES`) run as the calling admin, so connect your own account first (step 4); until then Test returns `snowflake_auth_required` with `detail.connect_url`.
+1. Instance admin: create connection (`POST /api/v1/admin/connections`), set availability, then test. **Test** (`POST …/test`) runs `SELECT CURRENT_USER(), CURRENT_ROLE(), CURRENT_WAREHOUSE()` and the page shows the result inline. Key-pair connections test directly. For user-OAuth connections the test runs as the calling admin: **Connect & test** (`GET /api/v1/admin/connections/{id}/oauth/start`, instance admin only, no workspace or group membership needed) signs you in to Snowflake, returns to the page and runs the test. The page shows the OAuth redirect URL (`MEADOW_PUBLIC_URL` + `/api/v1/auth/snowflake/callback`, also returned as `oauth_redirect_url`) to paste into the security integration. The warehouse list (`GET …/warehouses`, `SHOW WAREHOUSES`) also uses the admin's token. The account field accepts an identifier (`myorg-myacct`, `xy12345.eu-central-1`) or a pasted account URL; underscores become hyphens in the hostname.
 2. Workspace admin: enable connection with alias `warehouse`.
 3. Publish an app whose manifest declares `connections: [{ name: warehouse, kind: snowflake }]` and a query with `connection: warehouse`, `role`, and `warehouse`.
 4. OAuth path: any member of a workspace that enabled the connection connects via Settings → My connections (or open `detail.connect_url` from a `snowflake_auth_required` error).
@@ -76,6 +76,7 @@ Automated mock tests live in `internal/core/snowflake_e2e_test.go` and `internal
 | `snowflake_auth_required` | User has not completed OAuth; refresh token missing or `invalid_grant` |
 | `snowflake_role_denied` | Query role not in connection or workspace grant allowlists |
 | `snowflake_warehouse_unavailable` | Warehouse not in connection allowlist |
+| Connect downloads an empty file named `authorize` | Fixed in 1.7.4: OAuth `state` was raw binary and Snowflake answers a non-UTF-8 state with an empty, untyped `400`. State is now base64url |
 | `403` on admin connection APIs | Route requires instance admin, not workspace admin |
 | Egress failures | Allow `https://*.snowflakecomputing.com` on instance egress allowlist |
 | Keypair JWT rejected | Account id normalized to locator; public key fingerprint must match Snowflake user |

@@ -138,6 +138,7 @@ func (s *Server) buildRoutes() []Route {
 		{"DELETE", "/api/v1/admin/connections/{id}", Session, InstanceAdmin, s.deleteAdminConnection},
 		{"PUT", "/api/v1/admin/connections/{id}/availability", Session, InstanceAdmin, s.putAdminConnectionAvailability},
 		{"POST", "/api/v1/admin/connections/{id}/test", Session, InstanceAdmin, s.testAdminConnection},
+		{"GET", "/api/v1/admin/connections/{id}/oauth/start", Session, InstanceAdmin, s.adminSnowflakeOAuthStart},
 		{"GET", "/api/v1/admin/connections/{id}/warehouses", Session, InstanceAdmin, s.listAdminConnectionWarehouses},
 		{"GET", ws + "/connections/available", Session, rbac.WorkspacesUpdate, s.listAvailableConnections},
 		{"POST", ws + "/connections/enable", Session, rbac.WorkspacesUpdate, s.enableWorkspaceConnection},

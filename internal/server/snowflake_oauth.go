@@ -61,6 +61,17 @@ func (s *Server) snowflakeOAuthStart(c *Ctx) error {
 	return nil
 }
 
+// adminSnowflakeOAuthStart is "Connect & test" on the instance Connections
+// page: the admin signs in to Snowflake as themself, with no workspace needed.
+func (s *Server) adminSnowflakeOAuthStart(c *Ctx) error {
+	u, err := s.Svc.SnowflakeAdminOAuthStartURL(c.R.Context(), c.P.UserID, c.Param("id"), c.R.URL.Query().Get("return_to"))
+	if err != nil {
+		return err
+	}
+	http.Redirect(c.W, c.R, u, http.StatusFound)
+	return nil
+}
+
 func (s *Server) snowflakeOAuthCallback(c *Ctx) error {
 	code := c.R.URL.Query().Get("code")
 	state := c.R.URL.Query().Get("state")

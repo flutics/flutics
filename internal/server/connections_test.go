@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -124,4 +125,35 @@ func jsonBody(v any) io.Reader {
 func mustJSON(t *testing.T, b []byte, v any) {
 	t.Helper()
 	must(t, json.Unmarshal(b, v))
+}
+
+func TestSnowflakeConnectRedirectsToAuthorize(t *testing.T) {
+	e := setup(t)
+	owner, member := e.login("owner"), e.login("member")
+	body := map[string]any{"name": "sfconnect", "account": "https://MyOrg-My_Acct.snowflakecomputing.com/", "oauth_client_id": "client-123",
+		"oauth_client_secret": "super-secret-value", "auth_method": "oauth_user", "availability": "all", "allowed_roles": []string{}}
+	var created core.AdminConnectionInfo
+	if st := owner.do("POST", "/api/v1/admin/connections", body, &created); st != 201 || created.Account != "MyOrg-My_Acct" {
+		t.Fatalf("create: %d %+v", st, created)
+	}
+	start := "/api/v1/admin/connections/" + created.ID + "/oauth/start?return_to=" + url.QueryEscape("/w/ws-a/settings/instance/connections?sf_connected="+created.ID)
+	if st := member.do("GET", start, nil, nil); st != 403 {
+		t.Fatalf("member admin start: want 403, got %d", st)
+	}
+	resp := owner.req("GET", start, nil, "")
+	resp.Body.Close()
+	if resp.StatusCode != 302 || strings.Contains(resp.Header.Get("Content-Disposition"), "attachment") {
+		t.Fatalf("start: %d %v", resp.StatusCode, resp.Header)
+	}
+	loc, err := url.Parse(resp.Header.Get("Location"))
+	must(t, err)
+	q := loc.Query()
+	if loc.Scheme != "https" || loc.Host != "myorg-my-acct.snowflakecomputing.com" || loc.Path != "/oauth/authorize" ||
+		q.Get("client_id") != "client-123" || q.Get("response_type") != "code" || q.Get("code_challenge_method") != "S256" ||
+		!strings.HasSuffix(q.Get("redirect_uri"), "/api/v1/auth/snowflake/callback") {
+		t.Fatalf("location: %s", loc)
+	}
+	if st := q.Get("state"); st == "" || strings.Trim(st, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") != "" {
+		t.Fatalf("state not URL-safe: %q", st)
+	}
 }

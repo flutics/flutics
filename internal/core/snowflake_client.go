@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,7 +17,9 @@ func (s *Service) snowflakeBaseURL(account string) string {
 	if s.SnowflakeBaseURL != nil {
 		return s.SnowflakeBaseURL(account)
 	}
-	return "https://" + account + ".snowflakecomputing.com"
+	// Hostnames use hyphens: myorg-my_acct is reached at myorg-my-acct.
+	// The stored identifier (used in key-pair JWTs) keeps its underscores.
+	return "https://" + strings.ToLower(strings.ReplaceAll(account, "_", "-")) + ".snowflakecomputing.com"
 }
 
 func (s *Service) snowflakeHTTPClient(ctx context.Context, wsID string) *http.Client {

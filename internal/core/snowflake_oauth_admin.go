@@ -197,12 +197,24 @@ func (s *Service) TestWorkspaceSnowflakeConnection(ctx context.Context, wsID, co
 	return s.testSnowflakeConnection(ctx, connID, userID, wsID)
 }
 
+// snowflakeTestSQL shows who the connection runs as.
+const snowflakeTestSQL = "SELECT CURRENT_USER(), CURRENT_ROLE(), CURRENT_WAREHOUSE()"
+
 func (s *Service) testSnowflakeConnection(ctx context.Context, connID, userID, wsID string) (map[string]any, error) {
-	out, account, authMethod, err := s.runAdminSnowflakeSQL(ctx, connID, userID, wsID, "select 1 as ok")
+	out, account, authMethod, err := s.runAdminSnowflakeSQL(ctx, connID, userID, wsID, snowflakeTestSQL)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"ok": true, "account": account, "auth_method": authMethod, "rows": len(out.Rows), "snowflake_query_id": out.QueryID}, nil
+	res := map[string]any{"ok": true, "account": account, "auth_method": authMethod, "rows": len(out.Rows), "snowflake_query_id": out.QueryID,
+		"current_user": "", "current_role": "", "current_warehouse": ""}
+	if len(out.Rows) > 0 {
+		for i, k := range []string{"current_user", "current_role", "current_warehouse"} {
+			if i < len(out.Rows[0]) && out.Rows[0][i] != nil {
+				res[k] = fmt.Sprint(out.Rows[0][i])
+			}
+		}
+	}
+	return res, nil
 }
 
 // ListAdminConnectionWarehouses runs SHOW WAREHOUSES with the caller's credentials
@@ -300,8 +312,13 @@ func (s *Service) runAdminSnowflakeSQL(ctx context.Context, connID, userID, wsID
 		if _, _, err := oauth.Header(oauthCtx); err != nil {
 			e := mapSnowflakeExecErr(err)
 			if ae, ok := AsError(e); ok && ae.Code == "snowflake_auth_required" {
-				ae.Msg = "User OAuth tests run as you: connect your own Snowflake account first (Settings → My connections), then test again"
-				ae.Detail = snowflakeAuthRequiredDetail(connID, "/settings/account/my-connections")
+				if wsID == "" {
+					ae.Msg = "User OAuth tests run as you: use Connect & test to sign in to Snowflake, then the test runs automatically"
+					ae.Detail = map[string]any{"connection_id": connID, "connect_url": "/api/v1/admin/connections/" + connID + "/oauth/start"}
+				} else {
+					ae.Msg = "User OAuth tests run as you: connect your own Snowflake account first (Settings → My connections), then test again"
+					ae.Detail = snowflakeAuthRequiredDetail(connID, "/settings/account/my-connections")
+				}
 			}
 			return nil, "", "", e
 		}
