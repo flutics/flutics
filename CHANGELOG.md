@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+## 1.7.4 — 2026-11-03
+
+### Added
+- **Snowflake: Connect & test (instance Connections):** For user-OAuth connections, **Connect & test** signs the instance admin in to Snowflake (`GET /api/v1/admin/connections/{id}/oauth/start`, instance admin only, no workspace or group membership needed; the callback re-checks admin status), returns to the page and runs the test. **Test** now runs `SELECT CURRENT_USER(), CURRENT_ROLE(), CURRENT_WAREHOUSE()` and shows the result inline (`current_user`, `current_role`, `current_warehouse` in the response). Key-pair connections test directly.
+- **Snowflake connection setup:** The OAuth redirect URL is shown with a copy button (also `oauth_redirect_url` on admin connection responses). Workspaces are picked by name. The default warehouse offers the account's warehouses (`GET /api/v1/admin/connections/{id}/warehouses`, `SHOW WAREHOUSES` as the admin).
+
+### Changed
+- **Snowflake:** Any member of a workspace that enabled a user-OAuth connection can connect their account; group membership is no longer required.
+- **Snowflake:** The account field accepts a pasted account URL (`https://myorg-myacct.snowflakecomputing.com/`); underscores in the account name become hyphens in the hostname.
+- **Email test:** A failed test send returns `502` (`email_test_failed`, relay rejected) or `422` (configuration error) instead of `200` with `ok: false`.
+
+### Fixed
+- **Snowflake:** Connect (from **My connections** or from an app) downloaded an empty file named `authorize` instead of opening the Snowflake sign-in. The OAuth `state` was sent as raw binary and Snowflake answers a non-UTF-8 state with an empty `400`. The state is now base64url.
+- **Snowflake:** If Snowflake rejects the sign-in at the token step, the callback returns `502` `snowflake_oauth_failed` with the reason and the redirect URI to check, instead of an empty `401`.
+- **Snowflake:** Editing a connection's availability now saves; in-app Connect returns to the app after sign-in.
+- **Email test:** Test emails set the SMTP envelope recipient, so relays no longer reject them with `554 5.5.1 no valid recipients`.
+
+### Upgrade notes
+- No migrations. Connect flows started on 1.7.3 and not finished before the upgrade still complete.
+- If you created the Snowflake security integration with a different redirect URI, copy the one shown on **Settings → Instance → Connections**.
+
 ## 1.7.3 — 2026-10-30
 
 ### Added
