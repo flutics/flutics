@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.7.5 — 2026-11-03
+
+- Fix: Snowflake SQL API requests now send `Accept: application/json`, so queries and the warehouse list no longer fail with "Unsupported Accept header null".
+
 ## 1.7.4 — 2026-11-03
 
 ### Added
