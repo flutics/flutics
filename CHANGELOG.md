@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Changed
+- **Build:** the web stage of both images builds on the build platform, so cross-building (for example `linux/amd64` on Apple Silicon) no longer crashes esbuild under QEMU. Release images are published for `linux/amd64` and `linux/arm64`.
+
 ## 1.7.6 — 2026-11-05
 
 ### Changed

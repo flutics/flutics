@@ -1,7 +1,9 @@
 # syntax=docker/dockerfile:1
 
 # 1. Shell SPA + app toolchain (React, antd, SDK served on the content origin)
-FROM node:20-alpine AS web
+# Built on the build platform: the bundle is static, and esbuild crashes under
+# QEMU when cross-building linux/amd64 on Apple Silicon.
+FROM --platform=$BUILDPLATFORM node:20-alpine AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
