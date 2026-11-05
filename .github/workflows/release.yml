@@ -1,5 +1,12 @@
 name: Release
 
+# Build the all-in-one image (the one users run) for linux/amd64 and linux/arm64,
+# push it to GHCR, smoke-test the pushed image, and create a GitHub Release from
+# CHANGELOG.md when the ref is a vX.Y.Z tag.
+#
+# Docker Hub (allanbru/meadow) is published from a maintainer machine with
+# scripts/release.sh; set DOCKERHUB_USERNAME / DOCKERHUB_TOKEN to publish here.
+
 on:
   push:
     tags:
@@ -10,12 +17,21 @@ on:
       - VERSION
 
 permissions:
-  contents: read
+  contents: write
   packages: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   image:
+    name: Build and push
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      image: ${{ steps.ver.outputs.image }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
@@ -23,19 +39,12 @@ jobs:
         id: ver
         run: |
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            echo "version=${GITHUB_REF#refs/tags/v}" >> "$GITHUB_OUTPUT"
+            version="${GITHUB_REF#refs/tags/v}"
           else
-            echo "version=$(tr -d '[:space:]' < VERSION)" >> "$GITHUB_OUTPUT"
+            version="$(tr -d '[:space:]' < VERSION)"
           fi
-
-      - name: Log in to GHCR
-        uses: docker/login-action@9780b0c442bbcbb7bdeda2ec8e06b9df69e68f9e # v3.3.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - uses: docker/setup-buildx-action@b5ca514318bd6eac0b2c0498d733b6bf775ce05d # v3.10.0
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${GITHUB_REPOSITORY}" >> "$GITHUB_OUTPUT"
 
       - name: Parse semver tags
         id: tags
@@ -46,6 +55,71 @@ jobs:
           minor="${major}.${rest%%.*}"
           echo "major=${major}" >> "$GITHUB_OUTPUT"
           echo "minor=${minor}" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@9780b0c442fbb1117ed29e0efdff1e18412f7567 # v3.3.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/setup-qemu-action@53851d14592bedcffcf25ea515637cff71ef929a # v3.3.0
+
+      - uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2 # v3.10.0
+
+      - name: Build and push the all-in-one image
+        uses: docker/build-push-action@471d1dc4e07e5cdedd4c2171150001c434f0b7a4 # v6.15.0
+        with:
+          context: .
+          file: Dockerfile.aio
+          platforms: linux/amd64,linux/arm64
+          push: true
+          build-args: |
+            VERSION=${{ steps.ver.outputs.version }}
+            UPDATE_IMAGE=${{ steps.ver.outputs.image }}
+          tags: |
+            ${{ steps.ver.outputs.image }}:${{ steps.ver.outputs.version }}
+            ${{ steps.ver.outputs.image }}:${{ steps.tags.outputs.minor }}
+            ${{ steps.ver.outputs.image }}:${{ steps.tags.outputs.major }}
+            ${{ steps.ver.outputs.image }}:latest
+
+      - name: Check Docker Hub credentials
+        id: hub
+        env:
+          USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -n "$USERNAME" ] && [ -n "$TOKEN" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::DOCKERHUB_USERNAME / DOCKERHUB_TOKEN are not set; pushed to GHCR only."
+          fi
+
+      - name: Log in to Docker Hub
+        if: steps.hub.outputs.ready == 'true'
+        uses: docker/login-action@9780b0c442fbb1117ed29e0efdff1e18412f7567 # v3.3.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Mirror the image to Docker Hub
+        if: steps.hub.outputs.ready == 'true'
+        env:
+          SOURCE: ${{ steps.ver.outputs.image }}
+          TARGET: ${{ vars.DOCKERHUB_IMAGE || 'allanbru/meadow' }}
+        run: |
+          for tag in "${{ steps.ver.outputs.version }}" "${{ steps.tags.outputs.minor }}" "${{ steps.tags.outputs.major }}" latest; do
+            docker buildx imagetools create --tag "${TARGET}:${tag}" "${SOURCE}:${tag}"
+          done
+
+  smoke:
+    name: Smoke test the pushed image
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -59,26 +133,58 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium
 
-      - name: Smoke test the all-in-one image
+      - name: Log in to GHCR
+        uses: docker/login-action@9780b0c442fbb1117ed29e0efdff1e18412f7567 # v3.3.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull and smoke test
         env:
           MEADOW_E2E_AIO: "1"
-          MEADOW_E2E_IMAGE: meadow:aio
+          MEADOW_E2E_IMAGE: ${{ needs.image.outputs.image }}:${{ needs.image.outputs.version }}
         run: |
-          docker build -f Dockerfile.aio --build-arg VERSION=${{ steps.ver.outputs.version }} -t "$MEADOW_E2E_IMAGE" .
+          docker pull "$MEADOW_E2E_IMAGE"
           ./scripts/e2e-docker.sh
 
-      - name: Build and push
-        uses: docker/build-push-action@4717985bcb5420dc9faebcb9098a2e9ebbfbf0bc # v6.15.0
+      - name: Upload Playwright results
+        if: failure()
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
         with:
-          context: .
-          file: Dockerfile
-          platforms: linux/amd64
-          push: true
-          build-args: |
-            VERSION=${{ steps.ver.outputs.version }}
-            UPDATE_IMAGE=ghcr.io/${{ github.repository_owner }}/meadow
-          tags: |
-            ghcr.io/${{ github.repository_owner }}/meadow:${{ steps.ver.outputs.version }}
-            ghcr.io/${{ github.repository_owner }}/meadow:${{ steps.tags.outputs.minor }}
-            ghcr.io/${{ github.repository_owner }}/meadow:${{ steps.tags.outputs.major }}
-            ghcr.io/${{ github.repository_owner }}/meadow:latest
+          name: playwright-results
+          path: web/test-results/
+          if-no-files-found: ignore
+
+  release:
+    name: GitHub Release
+    needs: [image, smoke]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Extract release notes
+        env:
+          VERSION: ${{ needs.image.outputs.version }}
+        run: |
+          awk -v ver="$VERSION" '
+            index($0, "## " ver) == 1 { flag = 1; next }
+            flag && /^## / { exit }
+            flag { print }
+          ' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then
+            echo "No CHANGELOG.md section for ${VERSION}; using the commit range." >&2
+            echo "See CHANGELOG.md." > notes.md
+          fi
+          cat notes.md
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.image.outputs.version }}
+        run: |
+          gh release create "v${VERSION}" \
+            --title "Meadow ${VERSION}" \
+            --notes-file notes.md \
+            --verify-tag

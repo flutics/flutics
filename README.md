@@ -10,6 +10,9 @@ Roadmap, decision log and plans: [`plans/index.html`](plans/index.html)
 (production readiness, scalability, managed hosting, dashboard and sharing,
 agent access, Dolibarr).
 
+Release notes: [`CHANGELOG.md`](CHANGELOG.md) (every tag gets a GitHub Release
+with its section).
+
 Self-hosting (VPS, AWS, Render, Fly.io, Railway, Kubernetes):
 [`docs/hosting/`](docs/hosting/README.md).
 
@@ -71,7 +74,17 @@ Origin is the source of truth; maintainers cut releases locally (forks may use
 
 1. Bump [`VERSION`](VERSION) and [`CHANGELOG.md`](CHANGELOG.md) on `main`, merge.
 2. Tag the release commit: `git tag vX.Y.Z && git push origin vX.Y.Z`.
-3. Check out the tag and run:
+
+   The tag triggers [`.github/workflows/release.yml`](.github/workflows/release.yml):
+   it builds the all-in-one image for `linux/amd64` and `linux/arm64`, pushes
+   `X.Y.Z`, `X.Y`, `X` and `latest` to `ghcr.io/<owner>/meadow`, pulls the pushed
+   image back and runs the Playwright smoke test, then creates the GitHub Release
+   with the matching `CHANGELOG.md` section. Pushing `VERSION` to `main` runs the
+   same image job without the release.
+3. Docker Hub (`allanbru/meadow`, or the `DOCKERHUB_IMAGE` repository variable)
+   mirrors the same manifest list when `DOCKERHUB_USERNAME` and
+   `DOCKERHUB_TOKEN` are set. Without them, or to publish from your machine,
+   check out the tag and run:
 
    ```bash
    IMAGE=example/meadow PUSH=1 make release
@@ -108,6 +121,13 @@ runs `preDeployCommand: meadow-server -migrate` before going live, and
 only one instance applies a given migration). New platform tables such as
 `meadow.sequences`, `meadow.action_runs`, and `meadow.event_outbox.dead_letter`
 ship with the app image; no manual SQL is required.
+
+**Preview environments.** `previews.generation: automatic` gives every pull
+request a copy of the environment — both web services, the database and the
+static site — at its own `*.onrender.com` URLs, and deprovisions it after 14
+days without an update. Previews follow the repository connected in Render, so
+connect the GitHub repo (not only the Origin mirror) if you want them on GitHub
+PRs. The same commit is also published as a Docker image (below) for local QA.
 
 **Smoke test** after a deploy:
 
@@ -165,9 +185,13 @@ dispatch-only and runs three parallel jobs:
 Go and npm dependencies are cached; newer runs on the same branch cancel in-flight
 workflows.
 
-[`.github/workflows/pr-image.yml`](.github/workflows/pr-image.yml) runs on every
-pull request: it builds the image and runs `scripts/e2e-docker.sh`, which signs
-in to the built image and fails on page or console errors. Set
+| Workflow | Trigger | What it does |
+| --- | --- | --- |
+| [`pr-image.yml`](.github/workflows/pr-image.yml) | pull request | Builds both images (`Dockerfile` and `Dockerfile.aio`), smoke-tests each with `scripts/e2e-docker.sh`, and for same-repo PRs pushes the all-in-one image to `ghcr.io/<owner>/meadow:pr-<number>` with the pull command in a PR comment |
+| [`release.yml`](.github/workflows/release.yml) | `v*` tag, or `VERSION` on `main` | Multi-arch all-in-one image to GHCR (mirrored to Docker Hub when its secrets exist), smoke-tested after the push; GitHub Release from `CHANGELOG.md` on tags |
+| [`site.yml`](.github/workflows/site.yml) | `site/**` on `main` or a PR | Builds the marketing site and deploys it to Cloudflare Pages: production on `main`, a preview URL on PRs (skipped when the Cloudflare secrets are absent) |
+
+The smoke test signs in to the image and fails on page or console errors. Set
 `MEADOW_E2E_KEEP=1` locally to keep the containers running after the test.
 
 ### Tests
@@ -943,6 +967,15 @@ reduced-motion aware). It builds and deploys separately from the product; set
 (contact links are hidden when it is unset). Pricing, comparison and FAQ content
 live in `site/src/data/`. Photo credits: `site/CREDITS.md`. See
 [`site/README.md`](site/README.md).
+
+**Deploy.** [`.github/workflows/site.yml`](.github/workflows/site.yml) builds
+`site/` on every change and deploys it to Cloudflare Pages: `main` goes to
+production, a pull request gets a preview at `pr-<number>.<project>.pages.dev`
+(linked in a PR comment). Set the repository secrets `CLOUDFLARE_API_TOKEN`
+(Pages: Edit) and `CLOUDFLARE_ACCOUNT_ID`; without them the workflow still
+builds and skips the deploy. `CLOUDFLARE_PAGES_PROJECT` (repository variable)
+defaults to `meadow-site`. The Render static site in `render.yaml` is an
+alternative host, not a second production target.
 
 ## AWS target
 

@@ -4,6 +4,15 @@
 # repo https://origin.cursor.com/git/brunstein/meadow — or set repo: on each service below.
 # Pushes to main auto-deploy when Origin is connected (GitHub mirrors do not auto-deploy).
 #
+# Preview environments: every pull request on the connected repository gets a
+# full copy of the environment (both web services, the database and the static
+# site) at its own onrender.com URLs. Point Render at the GitHub repository if
+# you want previews for GitHub pull requests. Previews expire after 14 days
+# without an update.
+previews:
+  generation: automatic
+  expireAfterDays: 14
+#
 # Two Docker web services built from ./Dockerfile share one Postgres database:
 #   meadow-demo          the shell/API origin   (MEADOW_ADDR on $PORT)
 #   meadow-demo-content  the sandboxed content origin for app iframes (MEADOW_CONTENT_ADDR on $PORT)
