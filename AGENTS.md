@@ -108,7 +108,7 @@ status, notes, blockers and who holds an item are in the app. Over the remote
 MCP (`meadow mcp`, or the hosted `/mcp` endpoint) query the `plans` app in the
 `main` workspace before you start:
 
-- `get_app` — the app, its `url` and current version.
+- `get_app` with `{"workspace":"main","slug":"plans"}` — the app, its `url` and current version.
 - `run_query` with `list_status` — every item's live status, owner and note
   (`{"workspace":"main","app":"plans","id":"list_status"}`).
 - `run_query` with `list_claims` — who holds what, and until when.
