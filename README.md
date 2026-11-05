@@ -185,6 +185,12 @@ test always runs.
 Each package creates its own `meadow_test_*` database. Tests skip (not fail) if
 Postgres is unreachable, so check the output says `ok`, not `skipped`.
 
+On macOS, set `MEADOW_AIO_PG_AUTH_TEST=0` to skip the all-in-one entrypoint
+tests: they start a Postgres with `pg_ctl` and only pass with Linux Postgres
+tooling. The S3 test only checks that something listens on the endpoint, so
+point `MEADOW_TEST_S3_ENDPOINT` at a free port (or a real MinIO) if another
+service owns `:9000`.
+
 ### Docker smoke test
 
 After `docker build`, run the Playwright smoke test against the image:
