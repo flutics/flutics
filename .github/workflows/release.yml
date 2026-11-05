@@ -83,6 +83,36 @@ jobs:
             ${{ steps.ver.outputs.image }}:${{ steps.tags.outputs.major }}
             ${{ steps.ver.outputs.image }}:latest
 
+      - name: Check Docker Hub credentials
+        id: hub
+        env:
+          USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -n "$USERNAME" ] && [ -n "$TOKEN" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::DOCKERHUB_USERNAME / DOCKERHUB_TOKEN are not set; pushed to GHCR only."
+          fi
+
+      - name: Log in to Docker Hub
+        if: steps.hub.outputs.ready == 'true'
+        uses: docker/login-action@9780b0c442fbb1117ed29e0efdff1e18412f7567 # v3.3.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Mirror the image to Docker Hub
+        if: steps.hub.outputs.ready == 'true'
+        env:
+          SOURCE: ${{ steps.ver.outputs.image }}
+          TARGET: ${{ vars.DOCKERHUB_IMAGE || 'allanbru/meadow' }}
+        run: |
+          for tag in "${{ steps.ver.outputs.version }}" "${{ steps.tags.outputs.minor }}" "${{ steps.tags.outputs.major }}" latest; do
+            docker buildx imagetools create --tag "${TARGET}:${tag}" "${SOURCE}:${tag}"
+          done
+
   smoke:
     name: Smoke test the pushed image
     needs: image

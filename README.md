@@ -81,7 +81,10 @@ Origin is the source of truth; maintainers cut releases locally (forks may use
    image back and runs the Playwright smoke test, then creates the GitHub Release
    with the matching `CHANGELOG.md` section. Pushing `VERSION` to `main` runs the
    same image job without the release.
-3. For Docker Hub (`allanbru/meadow`), check out the tag and run:
+3. Docker Hub (`allanbru/meadow`, or the `DOCKERHUB_IMAGE` repository variable)
+   mirrors the same manifest list when `DOCKERHUB_USERNAME` and
+   `DOCKERHUB_TOKEN` are set. Without them, or to publish from your machine,
+   check out the tag and run:
 
    ```bash
    IMAGE=example/meadow PUSH=1 make release
@@ -185,7 +188,7 @@ workflows.
 | Workflow | Trigger | What it does |
 | --- | --- | --- |
 | [`pr-image.yml`](.github/workflows/pr-image.yml) | pull request | Builds both images (`Dockerfile` and `Dockerfile.aio`), smoke-tests each with `scripts/e2e-docker.sh`, and for same-repo PRs pushes the all-in-one image to `ghcr.io/<owner>/meadow:pr-<number>` with the pull command in a PR comment |
-| [`release.yml`](.github/workflows/release.yml) | `v*` tag, or `VERSION` on `main` | Multi-arch all-in-one image to GHCR, smoke-tested after the push; GitHub Release from `CHANGELOG.md` on tags |
+| [`release.yml`](.github/workflows/release.yml) | `v*` tag, or `VERSION` on `main` | Multi-arch all-in-one image to GHCR (mirrored to Docker Hub when its secrets exist), smoke-tested after the push; GitHub Release from `CHANGELOG.md` on tags |
 | [`site.yml`](.github/workflows/site.yml) | `site/**` on `main` or a PR | Builds the marketing site and deploys it to Cloudflare Pages: production on `main`, a preview URL on PRs (skipped when the Cloudflare secrets are absent) |
 
 The smoke test signs in to the image and fails on page or console errors. Set
