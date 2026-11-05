@@ -107,7 +107,7 @@ type Server struct {
 
 type agentToolsCacheEntry struct {
 	tools []*agenttools.Tool
-	apps  []agenttools.AppsSummary
+	apps  []agenttools.App
 	at    time.Time
 }
 

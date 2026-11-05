@@ -5,6 +5,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/meadow-platform/meadow/internal/manifest"
@@ -56,7 +57,13 @@ actions:
 
 func fixture(t *testing.T) App {
 	t.Helper()
-	m, err := manifest.Parse([]byte(fixtureYAML))
+	return appFromYAML(t, fixtureYAML)
+}
+
+// appFromYAML parses and validates a manifest for a tool-registry fixture.
+func appFromYAML(t *testing.T, src string) App {
+	t.Helper()
+	m, err := manifest.Parse([]byte(src))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,6 +73,49 @@ func fixture(t *testing.T) App {
 	}
 	return App{Slug: m.Slug, Name: m.Name, Description: m.Description, Owner: "Robin", Manifest: m}
 }
+
+const billingYAML = `
+manifest: 1
+name: Billing
+slug: billing
+description: Charges and invoices.
+toolchain: "2026.10"
+agent: all
+tables:
+  charges:
+    columns: { label: { type: text, required: true } }
+    rls: { select: "true", insert: "true" }
+actions:
+  - id: charge
+    description: Charge a customer
+    kind: insert_data
+    table: charges
+    agent: { enabled: true, confirm: true }
+    args: { label: { description: Charge label } }
+exports:
+  - name: charge
+    kind: action
+    visibility: protected
+    share_with: [app:crm]
+`
+
+const crmImporterYAML = `
+manifest: 1
+name: CRM
+slug: crm
+description: Deals and charges.
+toolchain: "2026.10"
+agent: all
+imports: [billing.charge]
+tables:
+  deals:
+    columns: { title: { type: text, required: true } }
+    rls: { select: "true" }
+queries:
+  - id: deals
+    description: Deals
+    sql: "select id, title from deals order by title"
+`
 
 func member() rbac.Set {
 	return rbac.Set{rbac.AppsRead: true, rbac.AppsExecute: true, rbac.WorkspacesRead: true}
@@ -157,6 +207,99 @@ func TestGroupRequirement(t *testing.T) {
 	}
 	if got := Build(BuildInput{Perms: member(), Groups: []string{"Finance"}, Settings: DefaultSettings(), Apps: []App{app}}); Find(got, "sales-crm", Query, "my_open_deals") == nil {
 		t.Fatal("group-gated query hidden with the group")
+	}
+}
+
+func TestImportedActionsUseRegistryPolicy(t *testing.T) {
+	apps := func() []App { return []App{appFromYAML(t, crmImporterYAML), appFromYAML(t, billingYAML)} }
+	tools := Build(BuildInput{Perms: member(), Settings: DefaultSettings(), Apps: apps()})
+	imported := Find(tools, "crm", Action, "billing.charge")
+	if imported == nil {
+		t.Fatalf("imported action missing: %v", names(tools))
+	}
+	if imported.Name != "crm__billing__charge" || imported.ID != "billing.charge" || imported.App != "crm" {
+		t.Fatalf("imported tool: %+v", imported)
+	}
+	if !imported.Confirm || imported.ActionKind != "insert_data" {
+		t.Fatalf("imported confirmation/kind: %+v", imported)
+	}
+	if imported.InputSchema.Properties["label"].Description != "Charge label" {
+		t.Fatalf("imported args: %+v", imported.InputSchema.Properties)
+	}
+	if !strings.Contains(imported.Description, "imported from Billing") {
+		t.Fatalf("imported description: %q", imported.Description)
+	}
+
+	// The importing app still has to opt into actions (agent: all).
+	crm := appFromYAML(t, crmImporterYAML)
+	crm.Manifest.Agent = manifest.AgentRead
+	if got := Build(BuildInput{Perms: member(), Settings: DefaultSettings(), Apps: []App{crm, appFromYAML(t, billingYAML)}}); Find(got, "crm", Action, "billing.charge") != nil {
+		t.Fatal("imported action exposed under agent: read")
+	}
+	crm.Manifest.Agent = manifest.AgentNone
+	if got := Build(BuildInput{Perms: member(), Settings: DefaultSettings(), Apps: []App{crm, appFromYAML(t, billingYAML)}}); Find(got, "crm", Action, "billing.charge") != nil {
+		t.Fatalf("agent: none importer exposed imports: %v", names(got))
+	}
+
+	// The exporter's manifest policy applies too: agent: none hides it, and a
+	// per-action agent: false is not overridden by the import.
+	billing := appFromYAML(t, billingYAML)
+	billing.Manifest.Agent = manifest.AgentNone
+	if got := Build(BuildInput{Perms: member(), Settings: DefaultSettings(), Apps: []App{appFromYAML(t, crmImporterYAML), billing}}); Find(got, "crm", Action, "billing.charge") != nil {
+		t.Fatal("imported action exposed with exporter agent: none")
+	}
+	billing = appFromYAML(t, billingYAML)
+	off := false
+	billing.Manifest.Action("charge").Agent = &off
+	if got := Build(BuildInput{Perms: member(), Settings: DefaultSettings(), Apps: []App{appFromYAML(t, crmImporterYAML), billing}}); Find(got, "crm", Action, "billing.charge") != nil {
+		t.Fatal("imported action exposed with exporter agent: false")
+	}
+
+	// Workspace app switches apply to both apps.
+	settings := DefaultSettings()
+	settings.Apps = map[string]bool{"crm": false}
+	if got := Build(BuildInput{Perms: member(), Settings: settings, Apps: apps()}); Find(got, "crm", Action, "billing.charge") != nil {
+		t.Fatal("imported action exposed with importer switched off")
+	}
+	settings.Apps = map[string]bool{"billing": false}
+	if got := Build(BuildInput{Perms: member(), Settings: settings, Apps: apps()}); Find(got, "crm", Action, "billing.charge") != nil {
+		t.Fatal("imported action exposed with exporter switched off")
+	}
+
+	// App-restricted tokens must allow both the importing and exporting app.
+	other := Build(BuildInput{Perms: member(), Scopes: []string{"agent:read", "agent:write", "agent:app:other"}, Settings: DefaultSettings(), Apps: apps()})
+	if Find(other, "crm", Action, "billing.charge") != nil {
+		t.Fatal("imported action exposed to agent:app:other")
+	}
+	importerOnly := Build(BuildInput{Perms: member(), Scopes: []string{"agent:read", "agent:write", "agent:app:crm"}, Settings: DefaultSettings(), Apps: apps()})
+	if Find(importerOnly, "crm", Action, "billing.charge") != nil {
+		t.Fatal("imported action exposed without the exporter app scope")
+	}
+	both := Build(BuildInput{Perms: member(), Scopes: []string{"agent:read", "agent:write", "agent:app:crm", "agent:app:billing"}, Settings: DefaultSettings(), Apps: apps()})
+	if Find(both, "crm", Action, "billing.charge") == nil {
+		t.Fatalf("imported action hidden with both app scopes: %v", names(both))
+	}
+
+	// Group requirements on the exporter's action apply.
+	billing = appFromYAML(t, billingYAML)
+	billing.Manifest.Action("charge").Require = "finance"
+	if got := Build(BuildInput{Perms: member(), Settings: DefaultSettings(), Apps: []App{appFromYAML(t, crmImporterYAML), billing}}); Find(got, "crm", Action, "billing.charge") != nil {
+		t.Fatal("group-gated imported action exposed without the group")
+	}
+	if got := Build(BuildInput{Perms: member(), Groups: []string{"Finance"}, Settings: DefaultSettings(), Apps: []App{appFromYAML(t, crmImporterYAML), billing}}); Find(got, "crm", Action, "billing.charge") == nil {
+		t.Fatal("group-gated imported action hidden with the group")
+	}
+
+	// Confirm destructive actions covers imported actions too.
+	billing = appFromYAML(t, billingYAML)
+	billing.Manifest.Action("charge").AgentConfirm = false
+	billing.Manifest.Action("charge").Kind = "delete_data"
+	billing.Manifest.Action("charge").Table = "charges"
+	guarded := DefaultSettings()
+	guarded.ConfirmDestructive = true
+	got := Build(BuildInput{Perms: member(), Settings: guarded, Apps: []App{appFromYAML(t, crmImporterYAML), billing}})
+	if a := Find(got, "crm", Action, "billing.charge"); a == nil || !a.Confirm {
+		t.Fatalf("destructive imported action not confirmed: %+v", a)
 	}
 }
 
