@@ -15,6 +15,7 @@
         <a href="roadmap.html">Roadmap</a>
         <a href="production-readiness.html">Production readiness</a>
         <a href="scalability.html">Scalability</a>
+        <a href="managed-hosting.html">Managed hosting</a>
         <a href="agent-access.html">Agent access</a>
         <a href="messaging.html">Messaging</a>
         <a href="dolibarr.html">Dolibarr</a>
@@ -56,6 +57,11 @@
               <td class="nowrap"><a href="scalability.html">Scalability</a></td>
               <td><span class="tag done">Done</span></td>
               <td>N instances on one Postgres: shared rate limits (Postgres or Redis), transactional outbox, cluster jobs, settings via LISTEN/NOTIFY, migration locks, trusted proxies, readiness and drain. ECS reference.</td>
+            </tr>
+            <tr>
+              <td class="nowrap"><a href="managed-hosting.html">Managed hosting</a></td>
+              <td><span class="tag next">Next</span></td>
+              <td>Hosted Meadow: one dedicated server and RDS instance per tenant, a <code>meadow-control</code> plane for provisioning, upgrades with rollback, backups and metering. $100/month for up to 50 users; support and consulting sold separately. First release is concierge.</td>
             </tr>
             <tr>
               <td class="nowrap"><a href="agent-access.html">Agent access</a></td>
