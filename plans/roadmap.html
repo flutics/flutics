@@ -65,7 +65,7 @@
         <li class="checked">Snowflake connections and execution (MDW-44): SQL API v2, instance registry + workspace enablement, per-user OAuth and keypair auth, manifest validation and query execution (<a href="../docs/snowflake.md">docs/snowflake.md</a>)</li>
         <li class="checked">Snowflake connections, part 1 (manifest/registry/validation; superseded by MDW-44 item above)</li>
         <li class="checked">Plans as HTML under <code>plans/</code> (this site)</li>
-        <li class="checked">Plans as a Meadow app: <code>plans</code> v0.1.3 in <code>main</code> (<a href="../apps/plans/README.md"><code>apps/plans</code></a>), generated from these pages, with item status overrides and notes (<a href="dashboard-folders-sharing.html#plans-app">design</a>)</li>
+        <li class="checked">Plans as a Meadow app in <code>main</code> (<a href="../apps/plans/README.md"><code>apps/plans</code></a>), generated from these pages, with item status overrides and notes (<a href="dashboard-folders-sharing.html#plans-app">design</a>)</li>
         <li class="checked">Multi-instance: shared rate limits (Postgres or Redis), transactional event outbox, cluster jobs, settings via LISTEN/NOTIFY, migration advisory locks, trusted proxies, <code>/readyz</code> and drain, RDS IAM auth (<a href="scalability.html">Scalability</a>)</li>
         <li class="checked">Telemetry: anonymous daily report, on by default, off via <code>MEADOW_TELEMETRY=off</code>, <code>DO_NOT_TRACK=1</code> or Settings; payload viewer; one sender per cluster. <code>meadow-cloud</code> collector and release feed</li>
         <li class="checked">MCP over Streamable HTTP at <code>/mcp</code> in <code>meadow-server</code> (PAT, OAuth 2.1 for remote clients, or session auth, stateless, <code>MCP_SERVER_ENABLED</code>)</li>
@@ -140,7 +140,7 @@
         <table>
           <thead><tr><th>Date</th><th>Decision</th></tr></thead>
           <tbody>
-            <tr><td class="nowrap">2026-11-05</td><td>Plans ship as a Meadow app (<code>apps/plans</code>, <code>plans</code> v0.1.3 in <code>main</code>). The HTML under <code>plans/</code> stays the source of truth for prose and is generated into <code>src/content.ts</code>; only item status overrides and notes live in Postgres (<code>item_status</code>, <code>plan_notes</code>). Moving sections and decisions into rows is the next step.</td></tr>
+            <tr><td class="nowrap">2026-11-05</td><td>Plans ship as a Meadow app (<code>apps/plans</code>, <code>main</code> workspace). The HTML under <code>plans/</code> stays the source of truth for prose and is generated into <code>src/content.ts</code>; only item status overrides and notes live in Postgres (<code>item_status</code>, <code>plan_notes</code>). Moving sections and decisions into rows is the next step.</td></tr>
             <tr><td class="nowrap">2026-10-23</td><td>App slugs are unique per workspace (<code>unique (workspace_id, slug)</code>). Postgres <code>schema_name</code> stays globally unique from the app id; content URLs add <code>/apps/{workspace}/{slug}/</code> only when the slug collides instance-wide. Manifest imports resolve within the importer's workspace only.</td></tr>
             <tr><td class="nowrap">2026-10-08</td><td>Go backend, containerized; Postgres-only MVP.</td></tr>
             <tr><td class="nowrap">2026-10-08</td><td>Users are not Postgres roles. One restricted role per app plus per-transaction <code>set_config</code> claims (the Supabase pattern) so RLS applies per person and pooling still works with SCIM churn.</td></tr>
