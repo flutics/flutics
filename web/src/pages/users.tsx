@@ -59,10 +59,11 @@ export function Users() {
     }
   };
   const scim = users.filter((u) => u.source === 'scim').length;
+  const instanceAdmin = !!me.instance_admin;
   const canReset = (u: any) => u.source === 'local' || u.source === 'invite';
   const resetPassword = async (u: any) => {
     try {
-      const r = await post(`/workspaces/${ws.slug}/users/${u.id}/password-reset`);
+      const r = await post(`/admin/users/${u.id}/password-reset`);
       setResetLink({ user: u, url: r.url, expiresAt: r.expires_at });
     } catch (e: any) {
       toast(e.message, 'error');
@@ -119,13 +120,13 @@ export function Users() {
               <td>{sourceTag(u.source)}</td>
               <td className="sub">{u.id === me.user.id ? 'Now' : ago(u.last_active_at)}</td>
               <td style={{ textAlign: 'right' }}>
-                {(can('users:update') || can('users:delete')) && u.id !== me.user.id && (
+                {(can('users:update') || can('users:delete') || instanceAdmin) && u.id !== me.user.id && (
                   <Dropdown
                     trigger={['click']}
                     menu={{
                       items: [
                         can('users:update') && { key: 'roles', label: 'Change role', onClick: () => setEditRoles(u) },
-                        can('users:update') && {
+                        instanceAdmin && {
                           key: 'reset',
                           disabled: !canReset(u),
                           label: canReset(u) ? 'Reset password' : (
