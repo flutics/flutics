@@ -39,7 +39,7 @@ toolchain). Seed data is loaded on first start (`MEADOW_SEED=true`).
 
 ### Native
 
-Requirements: Go 1.24, Node 20, Postgres 15+ (a superuser role for the server,
+Requirements: Go 1.27, Node 20, Postgres 15+ (a superuser role for the server,
 because each app gets its own schema and database role).
 
 ```bash

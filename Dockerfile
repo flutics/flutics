@@ -9,7 +9,7 @@ COPY web/ ./
 RUN npm run build
 
 # 2. Go binaries (pg_query_go needs cgo)
-FROM golang:1.24-alpine AS go
+FROM golang:1.27-alpine AS go
 RUN apk add --no-cache build-base git
 WORKDIR /src
 ENV GOTOOLCHAIN=local CGO_ENABLED=1
