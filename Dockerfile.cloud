@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # meadow-cloud: telemetry collector + release API (no cgo, no web assets).
-FROM golang:1.24-alpine AS go
+FROM golang:1.27-alpine AS go
 WORKDIR /src
 ENV GOTOOLCHAIN=local CGO_ENABLED=0
 ARG VERSION=0.0.0-dev

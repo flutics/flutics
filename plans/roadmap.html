@@ -15,6 +15,8 @@
         <a href="roadmap.html" aria-current="page">Roadmap</a>
         <a href="production-readiness.html">Production readiness</a>
         <a href="scalability.html">Scalability</a>
+        <a href="managed-hosting.html">Managed hosting</a>
+        <a href="dashboard-folders-sharing.html">Dashboard &amp; sharing</a>
         <a href="agent-access.html">Agent access</a>
         <a href="messaging.html">Messaging</a>
         <a href="dolibarr.html">Dolibarr</a>
@@ -25,7 +27,7 @@
   </header>
   <main>
     <div class="card">
-      <div class="meta"><span class="tag progress">In progress</span><span>Updated 2026-10-25</span></div>
+      <div class="meta"><span class="tag progress">In progress</span><span>Updated 2026-11-05</span></div>
       <h1>Roadmap</h1>
       <p class="lead">What is built, what comes next, what is deliberately out of scope, and why.</p>
       <ol class="toc">
@@ -63,6 +65,7 @@
         <li class="checked">Snowflake connections and execution (MDW-44): SQL API v2, instance registry + workspace enablement, per-user OAuth and keypair auth, manifest validation and query execution (<a href="../docs/snowflake.md">docs/snowflake.md</a>)</li>
         <li class="checked">Snowflake connections, part 1 (manifest/registry/validation; superseded by MDW-44 item above)</li>
         <li class="checked">Plans as HTML under <code>plans/</code> (this site)</li>
+        <li class="checked">Plans as a Meadow app in <code>main</code> (<a href="../apps/plans/README.md"><code>apps/plans</code></a>), generated from these pages, with item status overrides and notes (<a href="dashboard-folders-sharing.html#plans-app">design</a>)</li>
         <li class="checked">Multi-instance: shared rate limits (Postgres or Redis), transactional event outbox, cluster jobs, settings via LISTEN/NOTIFY, migration advisory locks, trusted proxies, <code>/readyz</code> and drain, RDS IAM auth (<a href="scalability.html">Scalability</a>)</li>
         <li class="checked">Telemetry: anonymous daily report, on by default, off via <code>MEADOW_TELEMETRY=off</code>, <code>DO_NOT_TRACK=1</code> or Settings; payload viewer; one sender per cluster. <code>meadow-cloud</code> collector and release feed</li>
         <li class="checked">MCP over Streamable HTTP at <code>/mcp</code> in <code>meadow-server</code> (PAT, OAuth 2.1 for remote clients, or session auth, stateless, <code>MCP_SERVER_ENABLED</code>)</li>
@@ -92,6 +95,8 @@
       <p>Items tagged with an ID are specified, with acceptance criteria, in <a href="production-readiness.html">Production readiness</a>.</p>
       <ul class="checks">
         <li>Reference billing suite and importer slice (transactions phase 4; <a href="transactions.html#suite">plan</a>) <a href="transactions.html#suite"><span class="tag p1">P1</span></a></li>
+        <li>Managed hosting: <code>meadow-control</code> plane, one dedicated RDS instance per tenant, upgrades with rollback, backups and concierge onboarding at $100/month for up to 50 users (<a href="managed-hosting.html">plan</a>) <a href="managed-hosting.html"><span class="tag p1">P1</span></a></li>
+        <li>Business dashboard, app folders and Viewer-first cross-workspace sharing (<a href="dashboard-folders-sharing.html">plan</a>) <a href="dashboard-folders-sharing.html"><span class="tag p1">P1</span></a></li>
         <li>Run OIDC SSO and SCIM against a real IdP tenant (Entra ID, Okta); automated in-process OIDC and SCIM tests ship in CI <a href="production-readiness.html#pr-01"><span class="tag p0">PR-01</span></a></li>
         <li>Verify storage against real AWS S3 and Cloudflare R2 <a href="production-readiness.html#pr-02"><span class="tag p0">PR-02</span></a></li>
         <li>Infrastructure as code and CI deploy for AWS (written guide in <code>docs/hosting/</code>) <a href="production-readiness.html#pr-13"><span class="tag p0">PR-13</span></a></li>
@@ -135,6 +140,7 @@
         <table>
           <thead><tr><th>Date</th><th>Decision</th></tr></thead>
           <tbody>
+            <tr><td class="nowrap">2026-11-05</td><td>Plans ship as a Meadow app (<code>apps/plans</code>, <code>main</code> workspace). The HTML under <code>plans/</code> stays the source of truth for prose and is generated into <code>src/content.ts</code>; only item status overrides and notes live in Postgres (<code>item_status</code>, <code>plan_notes</code>). Moving sections and decisions into rows is the next step.</td></tr>
             <tr><td class="nowrap">2026-10-23</td><td>App slugs are unique per workspace (<code>unique (workspace_id, slug)</code>). Postgres <code>schema_name</code> stays globally unique from the app id; content URLs add <code>/apps/{workspace}/{slug}/</code> only when the slug collides instance-wide. Manifest imports resolve within the importer's workspace only.</td></tr>
             <tr><td class="nowrap">2026-10-08</td><td>Go backend, containerized; Postgres-only MVP.</td></tr>
             <tr><td class="nowrap">2026-10-08</td><td>Users are not Postgres roles. One restricted role per app plus per-transaction <code>set_config</code> claims (the Supabase pattern) so RLS applies per person and pooling still works with SCIM churn.</td></tr>
@@ -176,6 +182,8 @@
             <tr><td class="nowrap">2026-10-30</td><td>Sprint 3 Track A (in PR): Settings secondary sidebar and page registry; instance company branding (migration 0036); Secrets UI with PATCH metadata and instance-admin workspace routes.</td></tr>
             <tr><td class="nowrap">2026-10-29</td><td>Data retention (MDW-26 / <a href="production-readiness.html#pr-20">PR-20</a>): instance <code>retention</code> setting, daily batch purge for events, webhook deliveries, and audit tables; Settings → Data retention.</td></tr>
             <tr><td class="nowrap">2026-10-29</td><td>Secret rotation (MDW-5 / <a href="production-readiness.html#pr-17">PR-17</a>): <code>MEADOW_PREVIOUS_SECRET</code>, JWT <code>kid</code>, versioned sealed blobs, <code>meadow-server -reseal</code>, webhook and SCIM overlap; runbook in README and <code>docs/hosting/operations.md</code>.</td></tr>
+            <tr><td class="nowrap">2026-11-05</td><td>Managed hosting (<a href="managed-hosting.html">plan</a>): one dedicated <code>meadow-server</code> and <strong>one dedicated RDS instance</strong> per tenant on shared cells, driven by a separate <code>meadow-control</code> plane; <code>meadow-cloud</code> stays telemetry and releases only. Managed Cloud is <strong>$100/month per tenant for up to 50 users</strong>, with support and implementation consulting sold separately. A shared RDS instance with a database per tenant is deferred: org-prefixed roles are a prerequisite, not a fix for the shared failure domain, instance-level PITR or lockstep maintenance.</td></tr>
+            <tr><td class="nowrap">2026-11-05</td><td>Business dashboard and sharing (<a href="dashboard-folders-sharing.html">plan</a>): the home page defaults to a business view (app-provided KPIs, what changed, folders, shared with me) with a separate build view; folders are workspace-internal with additive inheritance; cross-workspace sharing is same-org only and ships <strong>Viewer first</strong> because a User share can pass workspace-keyed RLS policies for a non-member. Teams stay workspace-scoped until org-wide teams ship, and plans move into a Meadow app with a generated static export.</td></tr>
           </tbody>
         </table>
       </div>

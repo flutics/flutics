@@ -30,4 +30,13 @@ export default tseslint.config(
       '@typescript-eslint/no-unused-vars': ['warn', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
     },
   },
+  {
+    files: ['web/e2e/**/*.ts', 'web/e2e-site/**/*.ts', 'web/playwright.config.ts', 'web/playwright.site.config.ts'],
+    languageOptions: {
+      globals: globals.node,
+    },
+    rules: {
+      'no-undef': 'off',
+    },
+  },
 );
