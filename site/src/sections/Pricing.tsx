@@ -11,8 +11,8 @@ export function Pricing() {
         <SectionHead
           center
           eyebrow="Pricing"
-          title={<span id="price-title">Free to self-host. Pay when you need more.</span>}
-          lead="Viewers and members never count as paid seats."
+          title={<span id="price-title">One edition. Pay us to run it.</span>}
+          lead="Every feature ships in the self-hosted build. Managed Cloud, support and consulting are how we make money."
         />
         {pricing.placeholder && (
           <p className="price-note" role="note">
@@ -43,6 +43,39 @@ export function Pricing() {
               </ul>
             </Reveal>
           ))}
+        </div>
+        <div className="services">
+          <SectionHead
+            center
+            eyebrow="Services"
+            title="Support and consulting, sold separately"
+            lead="Managed Cloud covers running the platform. A dedicated person and a named support contact are quoted after a short call."
+          />
+          <div className="grid g2 plans stagger">
+            {pricing.services.map((s) => (
+              <Reveal key={s.id} className="card plan">
+                <h3>{s.name}</h3>
+                <p className="blurb">{s.blurb}</p>
+                <div className="price">
+                  <span className="amt">{s.price}</span>
+                  <span className="unit">{s.unit}</span>
+                </div>
+                {CONTACT_URL && (
+                  <a className="btn ghost" href={CONTACT_URL}>
+                    Talk to us
+                  </a>
+                )}
+                <ul>
+                  {s.features.map((f) => (
+                    <li key={f}>
+                      <Icon name="check" size={16} />
+                      {f}
+                    </li>
+                  ))}
+                </ul>
+              </Reveal>
+            ))}
+          </div>
         </div>
       </div>
     </section>
