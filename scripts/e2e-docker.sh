@@ -19,7 +19,9 @@ net=meadow-e2e
 keep="${MEADOW_E2E_KEEP:-0}"
 cleanup() {
   if [ "$keep" = "1" ]; then
-    echo "kept $api and $db on http://localhost:$port (MEADOW_E2E_KEEP=1)" >&2
+    if docker inspect -f '{{.State.Running}}' "$api" >/dev/null 2>&1; then
+      echo "kept $api and $db on http://localhost:$port (MEADOW_E2E_KEEP=1)" >&2
+    fi
     return
   fi
   docker rm -f "$api" "$db" >/dev/null 2>&1 || true
