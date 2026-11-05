@@ -1,7 +1,7 @@
 manifest: 1
 name: Plans
 slug: plans
-version: 0.3.6
+version: 0.3.7
 description: Roadmap, production readiness, managed hosting and the decision log, in one place.
 category: Product
 color: "#2563eb"
