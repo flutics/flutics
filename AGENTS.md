@@ -19,6 +19,7 @@ internal/           manifest, core (publish, runtime, sharing), server (HTTP, SC
                     rbac, auth, storage, events, db (migrations), seed, testdb
 web/                shell SPA (React + antd + Vite) and the app toolchain (import map + SDK)
 skills/meadow-apps/ SKILL.md for agents building apps on Meadow
+apps/plans/         the plans as a Meadow app (manifest, frontend, generated content)
 plans/              HTML plans: index, roadmap + decision log, production readiness, agent access, …
 ```
 
@@ -39,7 +40,32 @@ go test ./...            # needs Postgres; tests SKIP (not fail) without it, so 
 scripts/dev-reset.sh     # re-seed local DB and restart the dev server
 ```
 
-Go 1.24 is the local toolchain; `go mod tidy` currently needs 1.25 because of a test dependency, so edit `go.mod` by hand and run `go mod verify`.
+Go 1.27 is the local toolchain. Run `go mod tidy` normally and commit the result; then run `go mod verify`.
+
+## Docker and Playwright
+
+After building the Docker image, validate it with the Playwright smoke test
+before calling the build done:
+
+```bash
+docker build -t meadow:pr2 .
+scripts/e2e-docker.sh          # or: make e2e-docker
+```
+
+The script starts a throwaway Postgres and the image on `:18080`, signs in as the
+seeded admin, loads the shell and fails on uncaught page errors or console
+errors. Run `cd web && npx playwright install chromium` once per machine.
+Override the image, ports or password with `MEADOW_E2E_IMAGE`,
+`MEADOW_E2E_PORT`, `MEADOW_E2E_CONTENT_PORT` and `MEADOW_E2E_PASSWORD`. Set
+`MEADOW_E2E_KEEP=1` to leave the containers and network running (they are
+removed on exit otherwise, which is why nothing shows up in Docker Desktop).
+
+Pull requests get the same check automatically in
+`.github/workflows/pr-image.yml` (build the image, then run the smoke test).
+
+The public marketing site has its own Playwright capture: `cd web && npm run
+test:site` builds `site/`, serves `dist/`, and writes the hero, product and
+full-page screenshots to `docs/screenshots/23-25`.
 
 ## Ground rules
 

@@ -30,6 +30,18 @@ export const faq = [
   },
   {
     q: 'Are the prices final?',
-    a: 'No. They are indicative and will be confirmed at general availability. The Community edition stays free to self-host.',
+    a: 'No. Managed Cloud is indicative at $100 a month for up to 50 users, and final pricing is published at general availability. Support and implementation consulting are separate services, quoted after a short call. The self-hosted edition stays free.',
+  },
+  {
+    q: 'What counts as a user?',
+    a: 'An active person with an account in your Meadow instance. Viewers and members are included up to the plan limit, and agents act as the person who connected them, so they do not use a separate seat. Public and anonymous app visitors do not count.',
+  },
+  {
+    q: 'Is support included?',
+    a: 'Self-hosted includes community support. Managed Cloud includes upgrades, backups and monitoring. A named support retainer and implementation consulting (20 hours across 10 weeks) are sold separately.',
+  },
+  {
+    q: 'Can I move between self-hosted and Managed Cloud?',
+    a: 'Yes. Your data is a Postgres database plus your app bundles and manifests, and you can export it at any time. Moving in either direction is a guided migration, not a rewrite.',
   },
 ];
