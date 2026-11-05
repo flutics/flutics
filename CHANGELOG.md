@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## 1.7.6 — 2026-11-05
+
+### Changed
+- **Build:** Go 1.27 (1.24 is out of support). No runtime behavior change.
+- **Plans:** the plans are also a Meadow app (`apps/plans`); the roadmap and production-readiness checklists now reflect shipped work (remote MCP OAuth, retention, secret rotation, settings, branding, instance admins, secrets UI, Snowflake connect/test, Playwright).
+- **Public site:** `npm run test:site` captures the hero, product section and full page with Playwright.
+
+### Added
+- **CI:** a Playwright smoke test for the built image, and a PR image workflow that builds every pull request and runs the browser check.
+
+### Upgrade notes
+- No migrations.
+
 ## 1.7.5 — 2026-11-03
 
 - Fix: Snowflake SQL API requests now send `Accept: application/json`, so queries and the warehouse list no longer fail with "Unsupported Accept header null".
