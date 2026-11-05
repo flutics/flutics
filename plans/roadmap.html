@@ -116,7 +116,7 @@
         <li>Run OIDC SSO and SCIM against a real IdP tenant (Entra ID, Okta); automated in-process OIDC and SCIM tests ship in CI <a href="production-readiness.html#pr-01"><span class="tag p0">PR-01</span></a></li>
         <li>Verify storage against real AWS S3 and Cloudflare R2 <a href="production-readiness.html#pr-02"><span class="tag p0">PR-02</span></a></li>
         <li>Finish hardened production configuration: Mozilla Observatory grade A on staging, production compose template that never seeds (PR-03 remainder) <a href="production-readiness.html#pr-03"><span class="tag p0">PR-03</span></a></li>
-        <li>Finish the CI security gates: fail the build on fixable HIGH/CRITICAL image findings and keep the SBOM fresh (PR-12 remainder) <a href="production-readiness.html#pr-12"><span class="tag p0">PR-12</span></a></li>
+        <li>Finish the supply-chain gates: Dependabot for Go, npm, Docker and Actions, base images pinned by digest, SBOM and scan reports attached to release images (PR-12 remainder) <a href="production-readiness.html#pr-12"><span class="tag p0">PR-12</span></a></li>
         <li>Connection pool limits per app (PR-16) <a href="production-readiness.html#pr-16"><span class="tag p1">PR-16</span></a></li>
         <li>Distributed tracing across the API, jobs and the outbox (PR-18) <a href="production-readiness.html#pr-18"><span class="tag p1">PR-18</span></a></li>
         <li>External penetration test and security review, then the fixes it finds (PR-19) <a href="production-readiness.html#pr-19"><span class="tag p1">PR-19</span></a></li>
