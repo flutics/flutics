@@ -6,6 +6,7 @@ plans, their sections, the roadmap items, the item sections (PR-01, DS-1, ...)
 and the decision log into a typed module the app renders.
 
     python3 apps/plans/scripts/build-content.py
+    python3 apps/plans/scripts/build-content.py --check   # exit 1 if stale
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from __future__ import annotations
 import html
 import json
 import re
+import sys
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -423,8 +425,7 @@ def main() -> None:
     content = {"plans": plans, "decisions": decisions()}
 
     body = json.dumps(content, ensure_ascii=False, separators=(",", ":"))
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(
+    text = (
         "// Generated from plans/*.html by scripts/build-content.py. Do not edit by hand.\n"
         "/* eslint-disable */\n"
         "export type Seg = string;\n"
@@ -449,6 +450,17 @@ def main() -> None:
         f"export const PLANS: Plan[] = {body_plans(plans)};\n"
         f"export const DECISIONS = {json.dumps(content['decisions'], ensure_ascii=False, separators=(',', ':'))} as const;\n"
     )
+
+    if "--check" in sys.argv[1:]:
+        current = OUT.read_text() if OUT.exists() else ""
+        if current == text:
+            print(f"{OUT} is up to date ({len(plans)} plans, {len(content['decisions'])} decisions)")
+            return
+        print(f"{OUT} is stale: run python3 apps/plans/scripts/build-content.py", file=sys.stderr)
+        raise SystemExit(1)
+
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    OUT.write_text(text)
     print(f"wrote {OUT} ({OUT.stat().st_size} bytes), {len(plans)} plans, {len(content['decisions'])} decisions")
 
 

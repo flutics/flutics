@@ -18,7 +18,8 @@ apps/plans/
 - **`plans/*.html` is the source of truth** for prose, sections, roadmap items
   and the decision log. The app does not edit those files.
 - `src/content.ts` is generated: `python3 apps/plans/scripts/build-content.py`.
-  Regenerate and commit it whenever a plan page changes.
+  Regenerate and commit it whenever a plan page changes. CI runs
+  `build-content.py --check` and fails when the generated file is stale.
 - **Status overrides, notes and claims live in Meadow** (`item_status`,
   `plan_notes`, `item_claim`). They survive republishes and are editable from
   the app and through MCP.
