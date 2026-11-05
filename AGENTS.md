@@ -77,11 +77,12 @@ full-page screenshots to `docs/screenshots/23-25`.
 
 ## Releases and deploys
 
-- **Images.** `scripts/release.sh` is the Docker Hub path (`allanbru/meadow`).
-  Pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`, which publishes
-  the multi-arch all-in-one image to GHCR, smoke-tests the pushed image and
-  creates the GitHub Release from `CHANGELOG.md`. Every user-visible change needs
-  a `CHANGELOG.md` entry under `Unreleased`.
+- **Images.** `scripts/release.sh` publishes to Docker Hub from a maintainer
+  machine. Pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`, which
+  publishes the multi-arch all-in-one image to GHCR, mirrors it to Docker Hub
+  when the Docker Hub secrets exist, smoke-tests the pushed image and creates the
+  GitHub Release from `CHANGELOG.md`. Every user-visible change needs a
+  `CHANGELOG.md` entry under `Unreleased`.
 - **PR images.** Same-repo PRs get `ghcr.io/<owner>/meadow:pr-<number>` with the
   `docker run` command in a comment, and Render preview environments build the
   PR branch (see `render.yaml`).
