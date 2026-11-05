@@ -106,6 +106,10 @@ func Build(in BuildInput) []*Tool {
 
 	apps := append([]App(nil), in.Apps...)
 	sort.SliceStable(apps, func(i, j int) bool { return apps[i].Slug < apps[j].Slug })
+	bySlug := map[string]*App{}
+	for i := range apps {
+		bySlug[apps[i].Slug] = &apps[i]
+	}
 	out := []*Tool{}
 	for _, app := range apps {
 		m := app.Manifest
@@ -143,8 +147,65 @@ func Build(in BuildInput) []*Tool {
 			}
 			out = append(out, actionTool(app, appName, a, in.Settings.ConfirmDestructive))
 		}
+		// Imported actions are tools of the importing app (`<app-slug>__<id>`
+		// with the dotted import ref as id) so they pass through exactly the
+		// same scope, admin-switch, manifest and confirmation checks as local
+		// actions. Both apps must opt in: the importer must expose actions
+		// (agent: all) and the exporter must expose the action (its own agent
+		// mode, per-action flag, admin switch and token app scope).
+		if m.AgentMode() != manifest.AgentAll {
+			continue
+		}
+		for _, ref := range m.Imports {
+			ex, a := resolveImportedAction(bySlug, ref)
+			if a == nil {
+				continue
+			}
+			if ex.Manifest.AgentMode() == manifest.AgentNone || !ex.Manifest.ActionExposed(a) {
+				continue
+			}
+			if v, ok := in.Settings.Apps[ex.Slug]; ok && !v {
+				continue
+			}
+			if allowedApps != nil && !allowedApps[ex.Slug] {
+				continue
+			}
+			if a.Require != "" && !groups[strings.ToLower(a.Require)] {
+				continue
+			}
+			out = append(out, importedActionTool(app, appName, ex, a, ref, in.Settings.ConfirmDestructive))
+		}
 	}
 	return out
+}
+
+// resolveImportedAction resolves an app's "<exporter>.<action>" import to the
+// exporter app in the same workspace and its declared action. It returns a nil
+// action when the import is not present in this tool list, is not an action
+// export, or the exporter does not declare it.
+func resolveImportedAction(bySlug map[string]*App, ref string) (*App, *manifest.Action) {
+	ir, ok := manifest.ParseImport(ref)
+	if !ok {
+		return nil, nil
+	}
+	ex, ok := bySlug[ir.App]
+	if !ok || ex.Manifest == nil {
+		return nil, nil
+	}
+	exported := false
+	for _, e := range ex.Manifest.Exports {
+		if e != nil && e.Kind == "action" && e.Name == ir.Export {
+			exported = true
+			break
+		}
+	}
+	if !exported {
+		return nil, nil
+	}
+	if a := ex.Manifest.Action(ir.Export); a != nil {
+		return ex, a
+	}
+	return nil, nil
 }
 
 // ToolMode decides which tools a connection exposes. With more than
@@ -204,17 +265,34 @@ func queryTool(app App, appName string, q *manifest.Query) *Tool {
 }
 
 func actionTool(app App, appName string, a *manifest.Action, confirmDestructive bool) *Tool {
-	full := app.Slug + "__" + a.ID
+	return newActionTool(app.Slug, appName, a.ID, manifest.AgentToolName(app.Slug, a.ID), app.Slug+"__"+a.ID, a, confirmDestructive)
+}
+
+// importedActionTool describes an imported action as a tool of the importing
+// app. The tool id stays the dotted import ref (what RunAction expects); the
+// MCP tool name replaces the dot because MCP names only allow [A-Za-z0-9_-].
+func importedActionTool(app App, appName string, ex *App, a *manifest.Action, ref string, confirmDestructive bool) *Tool {
+	nameID := strings.ReplaceAll(ref, ".", "__")
+	full := app.Slug + "__" + ref
+	exName := ex.Name
+	if exName == "" {
+		exName = ex.Slug
+	}
+	return newActionTool(app.Slug, appName+" (imported from "+exName+")", ref,
+		manifest.AgentToolName(app.Slug, nameID), full, a, confirmDestructive)
+}
+
+func newActionTool(appSlug, appName, id, name, fullName string, a *manifest.Action, confirmDestructive bool) *Tool {
 	t := &Tool{
-		Name:          manifest.AgentToolName(app.Slug, a.ID),
-		Title:         full,
-		FullName:      full,
-		Description:   describe(appName, "Action", a.ID, a.Description),
-		App:           app.Slug,
+		Name:          name,
+		Title:         fullName,
+		FullName:      fullName,
+		Description:   describe(appName, "Action", id, a.Description),
+		App:           appSlug,
 		AppName:       appName,
 		Kind:          Action,
 		ActionKind:    a.Kind,
-		ID:            a.ID,
+		ID:            id,
 		InputSchema:   inputSchema(a.Args),
 		OutputSchema:  actionOutputSchema(),
 		Confirm:       a.AgentConfirm || (confirmDestructive && isDestructive(a.Kind)),
@@ -439,7 +517,7 @@ func queryOutputSchema() *jsonschema.Schema {
 			"rows":        {Type: "array", Items: &jsonschema.Schema{Type: "object"}},
 			"row_count":   {Type: "integer"},
 			"truncated":   {Type: "boolean"},
-			"next_cursor": {Type: "string", Description: "Pass as cursor to fetch the next page."},
+			"next_cursor": {Type: "string", Description: "Pass as cursor to fetch the next page (queries with an order by are paged; unordered queries return one truncated page)."},
 		},
 		Required: []string{"columns", "rows", "row_count"},
 	}

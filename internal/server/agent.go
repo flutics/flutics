@@ -7,7 +7,6 @@ import (
 
 	"github.com/meadow-platform/meadow/internal/agenttools"
 	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/rbac"
 )
 
 const agentToolsTTL = 15 * time.Second
@@ -85,7 +84,7 @@ func (s *Server) agentRegistry(c *Ctx, useCache bool) ([]*agenttools.Tool, []age
 		s.agentToolsMu.Lock()
 		if e, ok := s.agentToolsCache[key]; ok && time.Since(e.at) < agentToolsTTL {
 			s.agentToolsMu.Unlock()
-			return e.tools, nil, settings, key, nil
+			return e.tools, e.apps, settings, key, nil
 		}
 		s.agentToolsMu.Unlock()
 	}
@@ -114,7 +113,7 @@ func (s *Server) agentRegistry(c *Ctx, useCache bool) ([]*agenttools.Tool, []age
 	if s.agentToolsCache == nil {
 		s.agentToolsCache = map[string]agentToolsCacheEntry{}
 	}
-	s.agentToolsCache[key] = agentToolsCacheEntry{tools: tools, apps: agenttools.Summary(tools, apps), at: time.Now()}
+	s.agentToolsCache[key] = agentToolsCacheEntry{tools: tools, apps: apps, at: time.Now()}
 	s.agentToolsMu.Unlock()
 	return tools, apps, settings, key, nil
 }
@@ -181,41 +180,21 @@ func (s *Server) agentCall(c *Ctx) error {
 	if err != nil {
 		return core.ErrNotFound
 	}
-	tools, apps, settings, _, err := s.agentRegistry(c, false)
+	tools, _, settings, _, err := s.agentRegistry(c, false)
 	if err != nil {
 		return err
 	}
-	importedAction := kind == agenttools.Action && strings.Contains(in.ID, ".")
-	if importedAction {
-		// Imported actions keep working through the generic tool, but only when
-		// the app declares the import, writes are enabled and the caller can
-		// execute actions.
-		if !settings.Enabled || !settings.Writes || !c.Perms.Has(rbac.AppsExecute) || !agenttools.ScopeAllows(agentScopes(c.P), "agent:write") {
-			return &core.Error{Status: 403, Msg: "agent actions are disabled for this workspace"}
-		}
-		ok := false
-		for _, a := range apps {
-			if a.Slug == app.Slug && a.Manifest != nil {
-				for _, im := range a.Manifest.Imports {
-					if im == in.ID {
-						ok = true
-					}
-				}
-			}
-		}
-		if !ok {
-			return &core.Error{Status: 404, Msg: "action is not exposed to agents"}
-		}
-	} else {
-		t := agenttools.Find(tools, app.Slug, kind, in.ID)
-		if t == nil {
-			return &core.Error{Status: 404, Code: "not_exposed", Msg: "this " + kind + " is not exposed to agents"}
-		}
-		if t.Confirm && !in.Confirmed {
-			return &core.Error{Status: 409, Code: "confirmation_required",
-				Msg:    "this action needs explicit confirmation",
-				Detail: map[string]any{"app": app.Slug, "action": in.ID, "description": t.Description}}
-		}
+	// Imported actions are registry tools of the importing app (id = the
+	// "<exporter>.<action>" import ref), so Find applies the same policy,
+	// scopes and confirmation as for local actions.
+	t := agenttools.Find(tools, app.Slug, kind, in.ID)
+	if t == nil {
+		return &core.Error{Status: 404, Code: "not_exposed", Msg: "this " + kind + " is not exposed to agents"}
+	}
+	if t.Confirm && !in.Confirmed {
+		return &core.Error{Status: 409, Code: "confirmation_required",
+			Msg:    "this action needs explicit confirmation",
+			Detail: map[string]any{"app": app.Slug, "action": in.ID, "description": t.Description}}
 	}
 	budget := settings.BudgetPerHour
 	if budget <= 0 {
@@ -231,12 +210,12 @@ func (s *Server) agentCall(c *Ctx) error {
 	}
 	start := time.Now()
 	var res *core.Result
+	offset := 0
 	if kind == agenttools.Query {
 		page := s.Svc.Cfg.AgentPageRows
 		if page <= 0 {
 			page = 100
 		}
-		offset := 0
 		if in.Cursor != "" {
 			if offset, err = s.Svc.AgentCursorOffset(in.Cursor, app.ID, in.ID, in.Args); err != nil {
 				return err
@@ -249,7 +228,13 @@ func (s *Server) agentCall(c *Ctx) error {
 	if err != nil {
 		return err
 	}
-	trimAgentResult(res, s.Svc.Cfg.AgentResultBytes)
+	removed := trimAgentResult(res, s.Svc.Cfg.AgentResultBytes)
+	if kind == agenttools.Query && res.Paged && removed > 0 && len(res.Rows) > 0 {
+		// The kept rows are a prefix of the page, so continue at the original
+		// offset plus the rows actually returned; nothing is skipped.
+		res.HasMore = true
+		res.NextCursor = s.Svc.AgentCursor(app.ID, in.ID, in.Args, offset+len(res.Rows))
+	}
 	out := map[string]any{"app": app.Slug, "kind": kind, "id": in.ID}
 	b, _ := json.Marshal(res)
 	var fields map[string]any
@@ -266,28 +251,31 @@ func (s *Server) agentCall(c *Ctx) error {
 	return c.OK(out)
 }
 
-// trimAgentResult keeps one tool result under the configured byte cap.
-// Truncation is explicit and clears the cursor so pages are never skipped.
-func trimAgentResult(res *core.Result, max int) {
+// trimAgentResult keeps one tool result under the configured byte cap and
+// returns how many rows it removed (from the end). It keeps at least one row so
+// a paged query always advances: the caller rebuilds the continuation cursor
+// from the rows actually returned instead of dropping it.
+func trimAgentResult(res *core.Result, max int) int {
 	if res == nil || max <= 0 || len(res.Rows) == 0 {
-		return
+		return 0
 	}
 	b, _ := json.Marshal(res)
 	if len(b) <= max {
-		return
+		return 0
 	}
+	before := len(res.Rows)
 	res.Truncated = true
 	res.Reason = "bytes"
-	res.NextCursor = ""
-	res.HasMore = false
-	for len(res.Rows) > 0 {
+	for len(res.Rows) > 1 {
 		res.Rows = res.Rows[:len(res.Rows)/2]
 		res.RowCount = len(res.Rows)
 		b, _ = json.Marshal(res)
 		if len(b) <= max {
-			return
+			break
 		}
 	}
+	res.RowCount = len(res.Rows)
+	return before - len(res.Rows)
 }
 
 // agentSettingsGet is GET /api/v1/workspaces/{ws}/agent/settings.
