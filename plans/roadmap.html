@@ -95,6 +95,7 @@
         <li class="checked">Data retention (MDW-26 / <a href="production-readiness.html#pr-20">PR-20</a>): retention setting and a daily purge for events, webhook deliveries and audit</li>
         <li class="checked">Secret rotation (MDW-5 / <a href="production-readiness.html#pr-17">PR-17</a>): key ring, JWT <code>kid</code>, <code>-reseal</code>, webhook and SCIM overlap</li>
         <li class="checked">Playwright: shell smoke test on the built image and the all-in-one release image (<code>MEADOW_E2E_AIO=1</code>), a PR image workflow, and public-site screenshots (<code>npm run test:site</code>)</li>
+        <li class="checked">Release image published for <code>linux/amd64</code> and <code>linux/arm64</code> (1.7.6); the web stage builds on the build platform so cross-builds do not crash esbuild</li>
       </ul>
     </div>
 
