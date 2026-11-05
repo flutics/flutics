@@ -516,8 +516,8 @@ func validateAgentMetadata(r *Result, m *Manifest) {
 		} else if len([]rune(q.Description)) > MaxDescription {
 			r.warn(p+".description", "agent descriptions are truncated to %d characters", MaxDescription)
 		}
-		if q.Connection == "" && !hasOrderBy(q.SQL) {
-			r.warn(p+".sql", "agent-exposed query has no order by; paged results would be unstable")
+		if q.Connection == "" && !HasOrderBy(q.SQL) {
+			r.warn(p+".sql", "agent-exposed query has no order by; agents page only ordered queries (unordered results come back as one truncated page)")
 		}
 		validateAgentArgDescriptions(r, p, q.Args)
 	}
@@ -546,7 +546,10 @@ func validateAgentArgDescriptions(r *Result, p string, args []*Arg) {
 	}
 }
 
-func hasOrderBy(sql string) bool {
+// HasOrderBy reports whether SQL declares an ordering clause. Agent paging is
+// only enabled for ordered queries: LIMIT/OFFSET alone cannot promise stable
+// pages, so an unordered query is returned as one truncated page instead.
+func HasOrderBy(sql string) bool {
 	return strings.Contains(strings.ToLower(sql), "order by")
 }
 
