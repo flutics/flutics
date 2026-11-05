@@ -18,7 +18,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "cd .. && npx eslint --config web/eslint.config.js web/src",
     "check:frontend": "npm run typecheck && npm run lint",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:site": "playwright test -c playwright.site.config.ts"
   },
   "dependencies": {
     "@ant-design/icons": "^5.6.1",

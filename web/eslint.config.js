@@ -31,7 +31,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['web/e2e/**/*.ts', 'web/playwright.config.ts'],
+    files: ['web/e2e/**/*.ts', 'web/e2e-site/**/*.ts', 'web/playwright.config.ts', 'web/playwright.site.config.ts'],
     languageOptions: {
       globals: globals.node,
     },

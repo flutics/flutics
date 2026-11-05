@@ -50,6 +50,17 @@ and permission.
   site (never hotlinked). Sources and photographer credits: [`CREDITS.md`](CREDITS.md).
   Add new photos the same way and record them there.
 
+Refresh the public-page screenshots (hero, product section and the full page)
+after a design change:
+
+```bash
+cd ../web && npm run test:site
+```
+
+It builds this site, serves `dist/` with `vite preview` on `:5181`, and writes
+`../docs/screenshots/23-public-site.png`, `24-public-site-product.png` and
+`25-public-site-hero.png`.
+
 ## Behaviour
 
 - Theme follows the OS on first visit; the toggle stores `meadow-site-theme` in
