@@ -255,10 +255,16 @@ actions:
 
 - Write descriptions on the query/action and its args: agents see them in the
   generated JSON Schema. `meadow validate` warns when an exposed item has no
-  description or an exposed query has no `order by` (paged results need one).
+  description. Only queries with an `order by` are paged: an unordered query
+  returns one bounded page marked `truncated` instead of an unreliable cursor.
 - `agent: {confirm: true}` on an action (or **Settings → Workspace → Agent
   access → Confirm destructive actions**) makes the server ask the MCP client
   to confirm before running it.
+- Imported actions are tools of the importing app (for example
+  `<app>__crm__create_deal`). Both apps must opt in: the importer needs
+  `agent: all`, and the exporter must expose the action (`agent: all` or
+  `agent: true`). Workspace switches, `agent:app:<slug>` scopes (both apps),
+  group requirements and confirmation rules apply just like local actions.
 - Workspace admins can turn agent access off, turn writes off, or hide one app
   under **Settings → Workspace → Agent access**. Tokens can be limited with
   `agent:read`, `agent:write` and `agent:app:<slug>` scopes; each token has an
