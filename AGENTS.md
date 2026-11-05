@@ -41,6 +41,22 @@ scripts/dev-reset.sh     # re-seed local DB and restart the dev server
 
 Go 1.27 is the local toolchain. Run `go mod tidy` normally and commit the result; then run `go mod verify`.
 
+## Docker and Playwright
+
+After building the Docker image, validate it with the Playwright smoke test
+before calling the build done:
+
+```bash
+docker build -t meadow:pr2 .
+scripts/e2e-docker.sh          # or: make e2e-docker
+```
+
+The script starts a throwaway Postgres and the image on `:18080`, signs in as the
+seeded admin, loads the shell and fails on uncaught page errors or console
+errors. Run `cd web && npx playwright install chromium` once per machine.
+Override the image, ports or password with `MEADOW_E2E_IMAGE`,
+`MEADOW_E2E_PORT`, `MEADOW_E2E_CONTENT_PORT` and `MEADOW_E2E_PASSWORD`.
+
 ## Ground rules
 
 - **Security model is non-negotiable.** Every app query runs under the app's own restricted Postgres role (`SET LOCAL ROLE app_<id>`) with the user's identity set via `set_config('meadow.*', …)` so RLS applies. Never run app SQL as the server role, never build SQL from user input, never weaken CSP/iframe sandboxing or the separate content origin.
