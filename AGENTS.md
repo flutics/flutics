@@ -39,7 +39,7 @@ go test ./...            # needs Postgres; tests SKIP (not fail) without it, so 
 scripts/dev-reset.sh     # re-seed local DB and restart the dev server
 ```
 
-Go 1.24 is the local toolchain; `go mod tidy` currently needs 1.25 because of a test dependency, so edit `go.mod` by hand and run `go mod verify`.
+Go 1.27 is the local toolchain. Run `go mod tidy` normally and commit the result; then run `go mod verify`.
 
 ## Ground rules
 
