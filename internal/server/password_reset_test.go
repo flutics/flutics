@@ -7,7 +7,12 @@ import (
 	"time"
 
 	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/rbac"
 )
+
+func adminResetPath(userID string) string {
+	return "/api/v1/admin/users/" + userID + "/password-reset"
+}
 
 func resetTokenFromURL(t *testing.T, link string) string {
 	t.Helper()
@@ -22,9 +27,9 @@ func resetTokenFromURL(t *testing.T, link string) string {
 
 func TestAdminPasswordResetFlow(t *testing.T) {
 	e := setup(t)
-	admin := e.login("admin")
+	admin := e.login("owner")
 	target := e.users["member"]
-	base := "/api/v1/workspaces/ws-a"
+	base := adminResetPath(target.ID)
 	victim := e.login("member")
 	var pat struct{ Token string }
 	if st := victim.do("POST", "/api/v1/me/tokens", map[string]any{"name": "cli", "scopes": []string{"*"}}, &pat); st != 201 {
@@ -38,7 +43,7 @@ func TestAdminPasswordResetFlow(t *testing.T) {
 	}
 
 	var issued core.PasswordReset
-	if st := admin.do("POST", base+"/users/"+target.ID+"/password-reset", nil, &issued); st != 200 {
+	if st := admin.do("POST", base, nil, &issued); st != 200 {
 		t.Fatalf("issue reset: %d", st)
 	}
 	if !strings.HasPrefix(issued.URL, e.srv.URL+"/reset-password?token=") {
@@ -124,33 +129,123 @@ func TestAdminPasswordResetFlow(t *testing.T) {
 	}
 }
 
-func TestPasswordResetRequiresUsersUpdate(t *testing.T) {
+func TestPasswordResetRequiresInstanceAdmin(t *testing.T) {
 	e := setup(t)
+	owner := e.users["owner"]   // Owner of ws-a (instance administrator)
+	target := e.users["member"] // workspace-local target
+	workspaceAdmin := e.login("admin")
 	member := e.login("member")
-	target := e.users["viewer"]
-	if st := member.do("POST", "/api/v1/workspaces/ws-a/users/"+target.ID+"/password-reset", nil, nil); st != 403 {
-		t.Fatalf("non-admin reset: want 403, got %d", st)
+	outsider := e.login("outsider") // Owner of ws-b only, a workspace admin there
+
+	if !e.svc.IsInstanceAdmin(ctx, owner.ID) {
+		t.Fatal("fixture: ws-a owner should be an instance administrator")
+	}
+	if e.svc.IsInstanceAdmin(ctx, e.users["outsider"].ID) {
+		t.Fatal("fixture: ws-b owner must not be an instance administrator")
+	}
+	wsBPerms, err := rbac.Effective(ctx, e.svc.DB, e.users["outsider"].ID, e.wsB.ID)
+	must(t, err)
+	if !wsBPerms.Has(rbac.UsersUpdate) {
+		t.Fatalf("fixture: ws-b owner should be able to manage users in ws-b: %v", wsBPerms)
+	}
+
+	// A workspace administrator cannot issue a reset, even for a target they
+	// can see, because the resulting login is instance-wide.
+	if st := workspaceAdmin.do("POST", adminResetPath(target.ID), nil, nil); st != 403 {
+		t.Fatalf("workspace admin reset: want 403, got %d", st)
+	}
+	if st := member.do("POST", adminResetPath(target.ID), nil, nil); st != 403 {
+		t.Fatalf("member reset: want 403, got %d", st)
+	}
+
+	// Regression: a workspace admin in another workspace cannot reset a target
+	// who holds Owner authority in ws-a, even though the caller is a workspace
+	// Owner (of ws-b) with users:update there.
+	if st := outsider.do("POST", adminResetPath(owner.ID), nil, nil); st != 403 {
+		t.Fatalf("cross-workspace admin reset of an owner: want 403, got %d", st)
+	}
+	var issued int
+	if err := e.svc.DB.QueryRow(ctx, `select count(*) from meadow.password_resets where user_id = $1`, owner.ID).Scan(&issued); err != nil {
+		t.Fatal(err)
+	}
+	if issued != 0 {
+		t.Fatalf("denied reset still created %d token(s)", issued)
+	}
+
+	// The old workspace-scoped path is gone: no second route with weaker
+	// authorization may reach the capability.
+	if st := workspaceAdmin.do("POST", "/api/v1/workspaces/ws-a/users/"+target.ID+"/password-reset", nil, nil); st != 404 {
+		t.Fatalf("legacy workspace reset route: want 404, got %d", st)
+	}
+}
+
+func TestInstanceAdminPasswordResetAcrossWorkspaces(t *testing.T) {
+	e := setup(t)
+	issuer := e.users["owner"]    // instance administrator, member of ws-a only
+	target := e.users["outsider"] // local account and Owner of ws-b
+	admin := e.login("owner")
+
+	if e.svc.IsMember(ctx, e.wsB.ID, issuer.ID) {
+		t.Fatal("fixture: instance admin must not be a member of the target's workspace")
+	}
+	wsBPerms, err := rbac.Effective(ctx, e.svc.DB, target.ID, e.wsB.ID)
+	must(t, err)
+	if !wsBPerms.Has(rbac.UsersUpdate) || !wsBPerms.Has(rbac.WorkspacesUpdate) {
+		t.Fatalf("fixture: target should hold workspace-admin authority in ws-b: %v", wsBPerms)
+	}
+
+	var issued core.PasswordReset
+	if st := admin.do("POST", adminResetPath(target.ID), nil, &issued); st != 200 {
+		t.Fatalf("instance admin reset across workspaces: %d", st)
+	}
+	tok := resetTokenFromURL(t, issued.URL)
+	if st := e.anon().do("POST", "/api/v1/auth/password-reset/verify", map[string]string{"token": tok}, nil); st != 200 {
+		t.Fatalf("verify cross-workspace reset token: %d", st)
+	}
+	var createdBy string
+	if err := e.svc.DB.QueryRow(ctx, `select created_by from meadow.password_resets where user_id = $1 and used_at is null`, target.ID).Scan(&createdBy); err != nil {
+		t.Fatal(err)
+	}
+	if createdBy != issuer.ID {
+		t.Fatalf("reset created_by = %q, want instance admin %q", createdBy, issuer.ID)
+	}
+	// The audit row is instance-scoped and never carries the raw token.
+	var n int
+	var details string
+	if err := e.svc.DB.QueryRow(ctx, `select count(*), coalesce(max(details::text), '') from meadow.audit_events
+		where action = 'user.password_reset' and target_id = $1`, target.Email).Scan(&n, &details); err != nil {
+		t.Fatal(err)
+	}
+	if n == 0 {
+		t.Fatal("missing user.password_reset audit row")
+	}
+	if strings.Contains(details, tok) {
+		t.Fatal("audit row contains the raw token")
 	}
 }
 
 func TestPasswordResetRejectsIdentityProviderUsers(t *testing.T) {
 	e := setup(t)
-	admin := e.login("admin")
+	admin := e.login("owner")
 	for _, source := range []string{"sso", "scim", "google"} {
 		u, err := e.svc.CreateUser(ctx, e.org, source+"-user@t.test", source+" user", "", source, nil)
 		must(t, err)
 		must(t, e.svc.AddMember(ctx, e.wsA.ID, u.ID, source))
-		if st := admin.do("POST", "/api/v1/workspaces/ws-a/users/"+u.ID+"/password-reset", nil, nil); st != 409 {
+		if st := admin.do("POST", adminResetPath(u.ID), nil, nil); st != 409 {
 			t.Fatalf("%s user reset: want 409, got %d", source, st)
 		}
+	}
+	// Unknown targets are a 404, not a link.
+	if st := admin.do("POST", adminResetPath("00000000-0000-0000-0000-000000000099"), nil, nil); st != 404 {
+		t.Fatalf("unknown target: want 404, got %d", st)
 	}
 }
 
 func TestPasswordResetTokenExpiryAndInvalidation(t *testing.T) {
 	e := setup(t)
-	admin := e.login("admin")
+	admin := e.login("owner")
 	target := e.users["member"]
-	base := "/api/v1/workspaces/ws-a/users/" + target.ID + "/password-reset"
+	base := adminResetPath(target.ID)
 
 	var first core.PasswordReset
 	if st := admin.do("POST", base, nil, &first); st != 200 {
@@ -193,10 +288,10 @@ func TestPasswordResetGenericErrorsAndValidation(t *testing.T) {
 		}
 	}
 
-	admin := e.login("admin")
+	admin := e.login("owner")
 	target := e.users["member"]
 	var issued core.PasswordReset
-	if st := admin.do("POST", "/api/v1/workspaces/ws-a/users/"+target.ID+"/password-reset", nil, &issued); st != 200 {
+	if st := admin.do("POST", adminResetPath(target.ID), nil, &issued); st != 200 {
 		t.Fatalf("issue: %d", st)
 	}
 	tok := resetTokenFromURL(t, issued.URL)

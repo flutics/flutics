@@ -4,10 +4,14 @@ import (
 	"github.com/meadow-platform/meadow/internal/core"
 )
 
-// createPasswordReset issues a one-time reset link for a local workspace member.
-// The raw token appears only in this response and is never stored or logged.
-func (s *Server) createPasswordReset(c *Ctx) error {
-	u, err := s.memberParam(c)
+// adminCreatePasswordReset issues a one-time reset link for a local user.
+// Password reset is an instance-wide operation: the password unlocks a login
+// identity that may hold Owner/Admin authority in any workspace, so only an
+// instance administrator may issue one. The target is looked up by id and does
+// not have to be a member of the caller's current workspace. The raw token
+// appears only in this response and is never stored or logged.
+func (s *Server) adminCreatePasswordReset(c *Ctx) error {
+	u, err := s.Svc.GetUser(c.R.Context(), c.Param("id"))
 	if err != nil {
 		return err
 	}
@@ -18,7 +22,7 @@ func (s *Server) createPasswordReset(c *Ctx) error {
 	if err != nil {
 		return err
 	}
-	s.Svc.Audit(c.R.Context(), c.WS.ID, c.P.UserID, "", "user.password_reset", u.Email, map[string]any{"expires_at": res.ExpiresAt})
+	s.Svc.Audit(c.R.Context(), "", c.P.UserID, "", "user.password_reset", u.Email, map[string]any{"expires_at": res.ExpiresAt, "via": "instance_admin"})
 	return c.OK(res)
 }
 
