@@ -109,6 +109,13 @@ func (s *Service) ResetPassword(ctx context.Context, raw, password string) (*Use
 	if err != nil {
 		return nil, err
 	}
+	var source string
+	if err := tx.QueryRow(ctx, `select source from meadow.users where id = $1 for update`, userID).Scan(&source); err != nil {
+		return nil, errInvalidReset
+	}
+	if source != "local" && source != "invite" {
+		return nil, errInvalidReset
+	}
 	if _, err := tx.Exec(ctx, `update meadow.users set password_hash = $2 where id = $1`, userID, hash); err != nil {
 		return nil, err
 	}
