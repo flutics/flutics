@@ -111,7 +111,6 @@ func (s *Server) buildRoutes() []Route {
 		{"GET", ws + "/users", User, rbac.UsersRead, s.listUsers},
 		{"POST", ws + "/users", User, rbac.UsersCreate, s.addUser},
 		{"PATCH", ws + "/users/{id}", User, rbac.UsersUpdate, s.updateUser},
-		{"POST", ws + "/users/{id}/password-reset", Session, rbac.UsersUpdate, s.createPasswordReset},
 		{"PUT", ws + "/users/{id}/roles", User, rbac.UsersUpdate, s.setUserRoles},
 		{"DELETE", ws + "/users/{id}", User, rbac.UsersDelete, s.removeUser},
 		{"GET", ws + "/groups", User, rbac.GroupsRead, s.listGroups},
@@ -210,6 +209,9 @@ func (s *Server) buildRoutes() []Route {
 		{"GET", "/api/v1/admin/instance-admins", Session, InstanceAdmin, s.listInstanceAdmins},
 		{"POST", "/api/v1/admin/instance-admins", Session, InstanceAdmin, s.grantInstanceAdmin},
 		{"DELETE", "/api/v1/admin/instance-admins/{user_id}", Session, InstanceAdmin, s.revokeInstanceAdmin},
+		// A password and the login identity it unlocks are instance-wide, so
+		// only instance administrators may issue a reset for any local user.
+		{"POST", "/api/v1/admin/users/{id}/password-reset", Session, InstanceAdmin, s.adminCreatePasswordReset},
 	}
 }
 
