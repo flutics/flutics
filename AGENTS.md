@@ -97,6 +97,45 @@ full-page screenshots to `docs/screenshots/23-25`.
   runtime: no `git`, no CLI binary, no build tooling. Check the size with
   `docker save <image> | wc -c` before and after a change.
 
+## Roadmap items and agent locks
+
+Several agents work this repository at once. The roadmap and the plan
+checklists live in the plans app (`main` workspace,
+https://app.flutics.net/w/main/apps/plans); the HTML under `plans/` is the prose.
+
+**Before starting an item, claim it.** The claim is the lock:
+
+```bash
+meadow action plans claim_item --workspace main --args '{
+  "item_ref": "roadmap:PR-16",
+  "plan_slug": "roadmap",
+  "item_key": "PR-16",
+  "assignee": "claude-code/worktree-3",
+  "lease_minutes": 120
+}'
+```
+
+- Over MCP: `run_action` with `{"workspace":"main","app":"plans","id":"claim_item","args":{…}}`.
+- `ITEM_LOCKED` (HTTP 422) means another agent holds the item: pick a different
+  one or wait for the lease to expire. Re-claiming with the same `assignee`
+  renews the lease. Leases expire on their own after `lease_minutes` (default
+  120).
+- The item reference is the plan slug plus the item key (`roadmap:PR-16`,
+  `production-readiness:PR-13`); items without a key use a slug of the title.
+- **Publish progress** with `set_item_status` and `add_note` as usual, and set
+  the status to `in_progress` when you start.
+- **Release when you finish** (or hand off):
+
+```bash
+meadow action plans release_item --workspace main --args '{
+  "item_ref": "roadmap:PR-16",
+  "assignee": "claude-code/worktree-3"
+}'
+```
+
+Never start work on an item whose lease is live for someone else, and never
+release a claim you do not hold.
+
 ## Ground rules
 
 - **Security model is non-negotiable.** Every app query runs under the app's own restricted Postgres role (`SET LOCAL ROLE app_<id>`) with the user's identity set via `set_config('meadow.*', …)` so RLS applies. Never run app SQL as the server role, never build SQL from user input, never weaken CSP/iframe sandboxing or the separate content origin.

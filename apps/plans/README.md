@@ -19,8 +19,9 @@ apps/plans/
   and the decision log. The app does not edit those files.
 - `src/content.ts` is generated: `python3 apps/plans/scripts/build-content.py`.
   Regenerate and commit it whenever a plan page changes.
-- **Status overrides and notes live in Meadow** (`item_status`, `plan_notes`).
-  They survive republishes and are editable from the app and through MCP.
+- **Status overrides, notes and claims live in Meadow** (`item_status`,
+  `plan_notes`, `item_claim`). They survive republishes and are editable from
+  the app and through MCP.
 
 ## Publish
 
@@ -51,7 +52,19 @@ markdown subset.
 | --- | --- |
 | `item_status` | One row per item, keyed by `item_ref` (`plan:anchor:index`); status, owner, note. |
 | `plan_notes` | Notes attached to a plan or a section, with the author. |
+| `item_claim` | The agent lock: one row per claimed item, with the assignee and a lease. |
 
-`item_ref` uses the item's position in the generated content. Reordering items
-in a plan page resets overrides for that plan; regenerate and republish after
-reordering.
+`item_ref` in `item_status` uses the item's position in the generated content.
+Reordering items in a plan page resets status overrides for that plan; regenerate
+and republish after reordering. Claims use a stable key instead
+(`<plan>:<item key>`, or a slug of the title when there is no key), so they
+survive reordering.
+
+## Agent claims
+
+`claim_item` is a transaction action: it fails with `ITEM_LOCKED` while another
+assignee's lease is live, the same assignee can renew, and an expired lease is
+reclaimed by the next claim. `release_item` deletes the claim (omit `assignee`
+to clear any claim on the item). The roadmap board and plan pages show the
+holder and the remaining lease, and the overview has an **Agent locks** panel.
+The protocol is in [`AGENTS.md`](../../AGENTS.md#roadmap-items-and-agent-locks).
