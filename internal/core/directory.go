@@ -160,10 +160,8 @@ func isDirectoryStatusChange(ctx context.Context) bool {
 
 func (s *Service) afterUserStatusChange(ctx context.Context, userID, status string) error {
 	if status == "suspended" {
-		s.DB.Exec(ctx, `delete from meadow.sessions where user_id = $1`, userID)
-		s.DB.Exec(ctx, `update meadow.api_tokens set revoked_at = now() where user_id = $1 and revoked_at is null`, userID)
-		if err := s.RevokeOAuthForUser(ctx, userID); err != nil {
-			slog.ErrorContext(ctx, "revoke oauth on user suspend", "user_id", userID, "err", err)
+		if err := s.RevokeUserAccess(ctx, userID); err != nil {
+			slog.ErrorContext(ctx, "revoke user access on suspend", "user_id", userID, "err", err)
 		}
 	}
 	return nil
