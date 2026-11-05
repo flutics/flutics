@@ -42,6 +42,9 @@ type Result struct {
 	NextCursor string `json:"next_cursor,omitempty"`
 	// HasMore reports that another page exists (internal; exposed as NextCursor).
 	HasMore bool `json:"-"`
+	// Paged reports that the query was wrapped for agent paging. Unordered
+	// queries are never paged, so they return one truncated page.
+	Paged bool `json:"-"`
 }
 
 // AppRef is minimal app identity used by HTTP handlers.
@@ -286,7 +289,10 @@ func (s *Service) RunQueryPage(ctx context.Context, appID, queryID string, args 
 		return s.runSnowflakeQuery(ctx, rt, cq, params, id, start)
 	}
 	pageSize := 0
-	if opts != nil && opts.PageSize > 0 && !hasLimitArg(cq.Args) {
+	// LIMIT/OFFSET alone cannot promise stable pages, so only ordered queries
+	// are paged. An unordered query returns one bounds-limited page with
+	// truncated: true and no cursor instead of silently repeating/skipping rows.
+	if opts != nil && opts.PageSize > 0 && !hasLimitArg(cq.Args) && manifest.HasOrderBy(cq.SQL) {
 		pageSize = opts.PageSize
 		if l := cq.Query.Limits; l != nil && l.MaxRows > 0 && l.MaxRows < pageSize {
 			pageSize = l.MaxRows
@@ -322,14 +328,22 @@ func (s *Service) RunQueryPage(ctx context.Context, appID, queryID string, args 
 		}
 		return nil, s.importErr(ctx, rt, err)
 	}
-	if pageSize > 0 && len(res.Rows) > pageSize && res.Reason != "bytes" {
-		res.Rows = res.Rows[:pageSize]
-		res.RowCount = pageSize
-		res.HasMore = true
-		res.NextCursor = s.AgentCursor(appID, queryID, args, opts.Offset+pageSize)
-		// A full page plus a cursor is not a truncated result.
-		res.Truncated = false
-		res.Reason = ""
+	if pageSize > 0 {
+		res.Paged = true
+		if len(res.Rows) > pageSize && res.Reason != "bytes" {
+			res.Rows = res.Rows[:pageSize]
+			res.RowCount = pageSize
+			res.HasMore = true
+			res.NextCursor = s.AgentCursor(appID, queryID, args, opts.Offset+pageSize)
+			// A full page plus a cursor is not a truncated result.
+			res.Truncated = false
+			res.Reason = ""
+		} else if res.Truncated && res.Reason == "bytes" && len(res.Rows) > 0 {
+			// The byte budget stopped the page early. The returned rows are a
+			// prefix of the result, so continue right after them.
+			res.HasMore = true
+			res.NextCursor = s.AgentCursor(appID, queryID, args, opts.Offset+len(res.Rows))
+		}
 	}
 	res.Ms = float64(time.Since(start).Microseconds()) / 1000
 	s.Usage.Add("queries", 1)
