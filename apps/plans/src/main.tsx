@@ -17,9 +17,11 @@ import {
   ArrowRightOutlined,
   CompassOutlined,
   HistoryOutlined,
+  LockOutlined,
   MessageOutlined,
   PlusOutlined,
   SearchOutlined,
+  UnlockOutlined,
 } from '@ant-design/icons';
 import { navigateApp, toast, useAction, useAppRoute, useQuery, useUser } from '@meadow/sdk';
 import { DECISIONS, PLANS, type Block, type Plan, type PlanItem, type PlanStatus } from './content';
@@ -57,6 +59,16 @@ type Note = {
 };
 
 type Count = { plan_slug: string; notes: number };
+
+type Claim = {
+  item_ref: string;
+  plan_slug: string;
+  item_key: string;
+  assignee: string;
+  claimed_at: string;
+  lease_until: string;
+  expired: boolean;
+};
 
 const INLINE = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\([^)]+\)|\*[^*]+\*)/g;
 
@@ -243,6 +255,52 @@ function progress(plan: Plan, overrides: Record<string, StatusRow>) {
   return { done, total: plan.items.length, pct: plan.items.length ? Math.round((done / plan.items.length) * 100) : 0 };
 }
 
+function slugKey(value: string) {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 70);
+}
+
+// item.key is the roadmap priority (P1, P2) on list items, so only treat
+// IDs like PR-16 or DS-1 as keys; everything else uses the title.
+function itemKey(item: PlanItem) {
+  return item.key && /^[A-Z][A-Z0-9]*-\d+$/.test(item.key) ? item.key : slugKey(item.title);
+}
+
+function claimRef(plan: Plan, item: PlanItem) {
+  return `${plan.slug}:${itemKey(item)}`;
+}
+
+function expiresIn(iso: string) {
+  const minutes = Math.max(0, Math.round((new Date(iso).getTime() - Date.now()) / 60000));
+  return minutes >= 120 ? `${Math.round(minutes / 60)}h` : `${minutes}m`;
+}
+
+function ClaimControl({ claim, me, onToggle }: { claim?: Claim; me: string; onToggle: () => void }) {
+  if (claim && claim.assignee !== me) {
+    return (
+      <span className="claim" title={`Lease until ${new Date(claim.lease_until).toLocaleString()}`}>
+        <LockOutlined /> {claim.assignee} · {expiresIn(claim.lease_until)}
+      </span>
+    );
+  }
+  return (
+    <a className="link small claim-btn" onClick={onToggle}>
+      {claim ? (
+        <>
+          <UnlockOutlined /> Release
+        </>
+      ) : (
+        <>
+          <LockOutlined /> Claim
+        </>
+      )}
+    </a>
+  );
+}
+
 function PageHead({
   eyebrow,
   title,
@@ -291,10 +349,12 @@ function Overview({
   overrides,
   notes,
   recent,
+  claims,
 }: {
   overrides: Record<string, StatusRow>;
   notes: Record<string, number>;
   recent: StatusRow[];
+  claims: Claim[];
 }) {
   const counts = useMemo(() => {
     const map: Record<string, number> = { done: 0, in_progress: 0, next: 0, deferred: 0 };
@@ -408,6 +468,31 @@ function Overview({
           ) : null}
         </section>
       </div>
+
+      <section className="panel">
+        <div className="section-head">
+          <h2>Agent locks</h2>
+          <span className="muted small">{claims.length ? `${claims.length} held` : 'None held'}</span>
+        </div>
+        {claims.length === 0 ? (
+          <p className="muted small">No item is claimed. Agents claim an item before working on it; leases expire on their own.</p>
+        ) : (
+          <div className="recent-list">
+            {claims.map((claim) => (
+              <a
+                className="recent-row"
+                key={claim.item_ref}
+                onClick={() => navigateApp(`/plan/${claim.plan_slug}`)}
+              >
+                <LockOutlined />
+                <span className="recent-title">{claim.item_key}</span>
+                <span className="muted small">{claim.assignee}</span>
+                <span className="muted small">{expiresIn(claim.lease_until)} left</span>
+              </a>
+            ))}
+          </div>
+        )}
+      </section>
     </Flex>
   );
 }
@@ -417,14 +502,20 @@ function ItemCard({
   item,
   index,
   override,
+  claim,
+  me,
   onStatus,
+  onClaim,
   onAnchor,
 }: {
   plan: Plan;
   item: PlanItem;
   index: number;
   override?: StatusRow;
+  claim?: Claim;
+  me: string;
   onStatus: (ref: string, status: Status) => void;
+  onClaim: () => void;
   onAnchor?: (anchor: string) => void;
 }) {
   const status = override?.status ?? item.status;
@@ -436,6 +527,7 @@ function ItemCard({
           {item.priority && item.priority !== item.key ? <span className="prio">{item.priority}</span> : null}
           {item.effort ? <span className="muted small">{item.effort}</span> : null}
           {override?.owner ? <span className="muted small">{override.owner}</span> : null}
+          <ClaimControl claim={claim} me={me} onToggle={onClaim} />
         </div>
         <Select
           size="small"
@@ -588,13 +680,19 @@ function NotesCard({
 function PlanPage({
   plan,
   overrides,
+  claims,
+  me,
   onStatus,
+  onClaim,
   noteCount,
   onNotesChanged,
 }: {
   plan: Plan;
   overrides: Record<string, StatusRow>;
+  claims: Record<string, Claim>;
+  me: string;
   onStatus: (ref: string, status: Status) => void;
+  onClaim: (item: PlanItem) => void;
   noteCount: number;
   onNotesChanged: () => void;
 }) {
@@ -646,7 +744,10 @@ function PlanPage({
                   item={item}
                   index={index}
                   override={overrides[`${plan.slug}:${item.anchor}:${index}`]}
+                  claim={claims[claimRef(plan, item)]}
+                  me={me}
                   onStatus={onStatus}
+                  onClaim={() => onClaim(item)}
                   onAnchor={scrollToAnchor}
                 />
               ))}
@@ -684,11 +785,17 @@ function PlanPage({
 function RoadmapPage({
   plan,
   overrides,
+  claims,
+  me,
   onStatus,
+  onClaim,
 }: {
   plan: Plan;
   overrides: Record<string, StatusRow>;
+  claims: Record<string, Claim>;
+  me: string;
   onStatus: (ref: string, status: Status) => void;
+  onClaim: (item: PlanItem) => void;
 }) {
   const columns = STATUS_ORDER.map((status) => ({
     status,
@@ -721,6 +828,7 @@ function RoadmapPage({
                     <div className="board-card-top">
                       {item.key ? <span className="key">{item.key}</span> : null}
                       {item.priority && item.priority !== item.key ? <span className="prio">{item.priority}</span> : null}
+                      <ClaimControl claim={claims[claimRef(plan, item)]} me={me} onToggle={() => onClaim(item)} />
                     </div>
                     <p>
                       <Inline md={item.title} />
@@ -965,6 +1073,11 @@ const CSS = `
 .plans .dot { width: 7px; height: 7px; border-radius: 99px; display: inline-block; }
 .plans .link { color: #2563eb; cursor: pointer; font-size: 13px; display: inline-flex; align-items: center; gap: 4px; }
 .plans .link.small { font-size: 12px; }
+.plans .claim { display: inline-flex; align-items: center; gap: 5px; padding: 1px 7px; border-radius: 99px;
+  font-size: 11px; color: var(--ink); background: var(--fill); white-space: nowrap;
+  border: 1px solid color-mix(in srgb, #f59e0b 50%, var(--rule)); }
+.plans .claim-btn { white-space: nowrap; }
+.plans .board-card-top .claim, .plans .board-card-top .claim-btn { margin-left: auto; }
 .plans .back { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12.5px; cursor: pointer; margin-bottom: 18px; }
 .plans .plan-head { padding-bottom: 18px; border-bottom: 1px solid var(--rule); }
 .plans .plan-meta { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 12px; }
@@ -1058,7 +1171,12 @@ export default function App() {
   const statusQuery = useQuery<StatusRow>('list_status', {});
   const notesQuery = useQuery<Count>('note_counts', {});
   const recentQuery = useQuery<StatusRow>('recent_changes', { limit: 8 });
+  const claimsQuery = useQuery<Claim>('list_claims', {});
   const setStatus = useAction('set_item_status');
+  const claimAction = useAction('claim_item');
+  const releaseAction = useAction('release_item');
+  const user = useUser();
+  const me = user?.name || user?.email || 'agent';
   const [query, setQuery] = useState(search.get('q') ?? '');
 
   const overrides = useMemo(() => {
@@ -1072,6 +1190,14 @@ export default function App() {
     for (const row of notesQuery.rows) map[row.plan_slug] = row.notes;
     return map;
   }, [notesQuery.rows]);
+
+  const activeClaims = useMemo(() => claimsQuery.rows.filter((row) => !row.expired), [claimsQuery.rows]);
+
+  const claims = useMemo(() => {
+    const map: Record<string, Claim> = {};
+    for (const row of activeClaims) map[row.item_ref] = row;
+    return map;
+  }, [activeClaims]);
 
   const vars = {
     '--ink': token.colorText,
@@ -1089,7 +1215,10 @@ export default function App() {
       <PlanPage
         plan={plan}
         overrides={overrides}
+        claims={claims}
+        me={me}
         onStatus={changeStatus}
+        onClaim={(item) => toggleClaim(plan, item)}
         noteCount={notes[plan.slug] ?? 0}
         onNotesChanged={() => notesQuery.refetch()}
       />
@@ -1097,13 +1226,44 @@ export default function App() {
       <Empty description="Plan not found" />
     );
   } else if (parts[0] === 'roadmap') {
-    page = <RoadmapPage plan={PLANS.find((p) => p.slug === 'roadmap')!} overrides={overrides} onStatus={changeStatus} />;
+    page = (
+      <RoadmapPage
+        plan={PLANS.find((p) => p.slug === 'roadmap')!}
+        overrides={overrides}
+        claims={claims}
+        me={me}
+        onStatus={changeStatus}
+        onClaim={(item) => toggleClaim(PLANS.find((p) => p.slug === 'roadmap')!, item)}
+      />
+    );
   } else if (parts[0] === 'decisions') {
     page = <DecisionsPage />;
   } else if (parts[0] === 'search') {
     page = <SearchPage query={search.get('q') ?? ''} />;
   } else {
-    page = <Overview overrides={overrides} notes={notes} recent={recentQuery.rows} />;
+    page = <Overview overrides={overrides} notes={notes} recent={recentQuery.rows} claims={activeClaims} />;
+  }
+
+  async function toggleClaim(plan: Plan, item: PlanItem) {
+    const ref = claimRef(plan, item);
+    const held = claims[ref];
+    try {
+      if (held) {
+        await releaseAction.run({ item_ref: ref, assignee: held.assignee });
+        toast('Released');
+      } else {
+        await claimAction.run({
+          item_ref: ref,
+          plan_slug: plan.slug,
+          item_key: itemKey(item),
+          assignee: me,
+        });
+        toast(`Claimed for ${me}`);
+      }
+      claimsQuery.refetch();
+    } catch (error) {
+      toast(error instanceof Error ? error.message : 'Could not update the claim', 'error');
+    }
   }
 
   async function changeStatus(ref: string, status: Status) {
