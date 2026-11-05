@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Playwright smoke test against an already-built Meadow image.
+# Starts a throwaway Postgres and the image, signs in, loads the shell and
+# fails on uncaught page errors or console errors.
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+image="${MEADOW_E2E_IMAGE:-meadow:pr2}"
+port="${MEADOW_E2E_PORT:-18080}"
+content_port="${MEADOW_E2E_CONTENT_PORT:-18081}"
+password="${MEADOW_E2E_PASSWORD:-meadow-e2e-pass-123}"
+db=meadow-e2e-db
+api=meadow-e2e-api
+net=meadow-e2e
+
+cleanup() {
+  docker rm -f "$api" "$db" >/dev/null 2>&1 || true
+  docker network rm "$net" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+cleanup
+
+docker network create "$net" >/dev/null
+docker run -d --name "$db" --network "$net" \
+  -e POSTGRES_USER=meadow -e POSTGRES_PASSWORD=meadow -e POSTGRES_DB=meadow \
+  postgres:17-alpine >/dev/null
+for _ in $(seq 1 40); do
+  docker exec "$db" pg_isready -U meadow -d meadow >/dev/null 2>&1 && break
+  sleep 1
+done
+
+docker run -d --name "$api" --network "$net" \
+  -p "$port:8080" -p "$content_port:8081" \
+  -e DATABASE_URL='postgres://meadow:meadow@meadow-e2e-db:5432/meadow?sslmode=disable' \
+  -e MEADOW_PUBLIC_URL="http://localhost:$port" \
+  -e MEADOW_CONTENT_URL="http://localhost:$content_port" \
+  -e MEADOW_SECRET='dev-insecure-secret-change-me-0123456789' \
+  -e MEADOW_SEED=true -e MEADOW_SEED_PASSWORD="$password" \
+  "$image" >/dev/null
+
+ready=0
+for _ in $(seq 1 60); do
+  if [ "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:$port/readyz" || true)" = "200" ]; then
+    ready=1
+    break
+  fi
+  sleep 1
+done
+if [ "$ready" != "1" ]; then
+  echo "meadow did not become ready; logs:" >&2
+  docker logs "$api" 2>&1 | tail -40 >&2
+  exit 1
+fi
+
+cd "$root/web"
+npx playwright install chromium >/dev/null
+MEADOW_E2E_URL="http://localhost:$port" MEADOW_E2E_PASSWORD="$password" npx playwright test "$@"

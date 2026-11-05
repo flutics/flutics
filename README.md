@@ -179,6 +179,19 @@ test always runs.
 Each package creates its own `meadow_test_*` database. Tests skip (not fail) if
 Postgres is unreachable, so check the output says `ok`, not `skipped`.
 
+### Docker smoke test
+
+After `docker build`, run the Playwright smoke test against the image:
+
+```bash
+docker build -t meadow:pr2 .
+scripts/e2e-docker.sh          # or: make e2e-docker
+```
+
+It starts a throwaway Postgres and the image on `:18080`, signs in as
+`admin@acme.test`, loads the shell and fails on uncaught page errors or console
+errors. Run `cd web && npx playwright install chromium` once per machine.
+
 ## Build an app
 
 ```bash
