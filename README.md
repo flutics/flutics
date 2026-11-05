@@ -429,6 +429,21 @@ React Router links so modifier-clicks and “open in new tab” work natively.
 **Identity and access.**
 - Local accounts: argon2id; sessions in an httpOnly, Secure, SameSite=Lax cookie,
   plus a CSRF token header and an Origin check on unsafe methods.
+- **Admin-issued password reset:** a workspace admin (`users:update`) can create a
+  one-time reset link for a local account from **Users → ⋯ → Reset password**
+  (`POST /api/v1/workspaces/{ws}/users/{id}/password-reset`). The response is
+  `{"url": "<shell>/reset-password?token=…", "expires_at": …}`; the raw token is
+  never stored and never returned again. Links expire after 60 minutes, work
+  once, and issuing a new link invalidates the previous unused one. The user
+  opens `/reset-password?token=…`, sets a new password, and is sent to sign-in.
+  Redeeming the link (`POST /api/v1/auth/password-reset`, checked first with
+  `POST /api/v1/auth/password-reset/verify`) sets the password and revokes every
+  session, personal API token and OAuth grant for that user. SCIM, SSO and Google
+  directory users are managed by the identity provider and return 409. Both
+  public endpoints share the `POST /api/v1/auth/*` rate limit, and invalid or
+  expired tokens return a generic 400 that does not reveal whether an account
+  exists. Issuing and redeeming are audit-logged (`user.password_reset`,
+  `user.password_set`) without the token.
 - Unauthenticated visits to workspace routes redirect to `/login?next=<path>`;
   password and SSO sign-in return to `next` when it is a safe same-origin path
   (SSO stores `next` in signed OIDC state). Open redirects are rejected.
