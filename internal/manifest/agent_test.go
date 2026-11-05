@@ -123,6 +123,40 @@ actions:
 	}
 }
 
+func TestHasOrderBy(t *testing.T) {
+	cases := []struct {
+		name string
+		sql  string
+		want bool
+	}{
+		{"top level", "select id from items order by id", true},
+		{"newline between keywords", "select id from items order\n  by id", true},
+		{"mixed case", "SELECT id FROM items ORDER BY id", true},
+		{"after parenthesized expression", "select q.id from (select id from items) q order by q.id", true},
+		{"trailing line comment", "select id from items order by id -- newest first", true},
+		{"comment between keywords", "select id from items order /* keep stable */ by id", true},
+		{"window function only", "select row_number() over (order by created_at) from items", false},
+		{"subquery only", "select id from (select id from items order by id) t", false},
+		{"cte only", "with x as (select id from items order by id) select id from x", false},
+		{"line comment", "select id from items -- order by id", false},
+		{"block comment", "select id /* order by id */ from items", false},
+		{"string literal", "select 'order by' as note from items", false},
+		{"dollar quoted", "select $$order by$$ as note from items", false},
+		{"tagged dollar quoted", "select $tag$order by$tag$ as note from items", false},
+		{"quoted identifier", `select "order by" from items`, false},
+		{"identifier containing words", "select orderby from items", false},
+		{"no ordering", "select id from items", false},
+		{"unterminated string", "select 'order by", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := HasOrderBy(tc.sql); got != tc.want {
+				t.Fatalf("HasOrderBy(%q) = %v, want %v", tc.sql, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestSanitizeDescription(t *testing.T) {
 	got := SanitizeDescription("<b>Hello</b>  `world`\n\tagain", 20)
 	if got != "Hello world again" {

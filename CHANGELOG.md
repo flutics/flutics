@@ -4,7 +4,7 @@
 
 ### Fixed
 - **Agent access:** imported actions now take the same checked path as local ones (registry tools of the importing app), so the per-app admin switch, manifest `agent` flags on both apps, `agent:app:<slug>` scopes, group requirements and confirmation rules can no longer be bypassed by calling `<app>.<action>` directly.
-- **Agent paging:** a page trimmed to the byte cap keeps a `next_cursor` at the rows actually returned instead of dropping the continuation (no rows are skipped). Paging is only enabled for queries with an `order by`; unordered queries return one truncated page instead of unstable pages.
+- **Agent paging:** a page trimmed to the byte cap keeps a `next_cursor` at the rows actually returned instead of dropping the continuation (no rows are skipped). Paging is only enabled for queries with a top-level `order by` (one inside a window function, subquery or CTE does not count); unordered queries return one truncated page instead of unstable pages, and ordered queries need a unique tiebreaker such as `order by created_at, id`.
 - **Agent tools:** cached `/agent/tools` responses keep the app list (descriptions and owners) on cache hits.
 - Stored SQL ending in a `-- comment` no longer swallows the paging wrapper's `) … limit …` clause.
 

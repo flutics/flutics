@@ -255,8 +255,11 @@ actions:
 
 - Write descriptions on the query/action and its args: agents see them in the
   generated JSON Schema. `meadow validate` warns when an exposed item has no
-  description. Only queries with an `order by` are paged: an unordered query
-  returns one bounded page marked `truncated` instead of an unreliable cursor.
+  description. Only queries with a top-level `order by` are paged: an unordered
+  query returns one bounded page marked `truncated` instead of an unreliable
+  cursor. An `order by` inside a window function, subquery or CTE does not
+  count, and the ordering needs a unique tiebreaker (`order by created_at, id`)
+  because ties on a non-unique key can repeat or skip rows across pages.
 - `agent: {confirm: true}` on an action (or **Settings → Workspace → Agent
   access → Confirm destructive actions**) makes the server ask the MCP client
   to confirm before running it.

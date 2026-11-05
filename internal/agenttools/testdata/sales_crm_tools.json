@@ -31,7 +31,7 @@
         },
         "next_cursor": {
           "type": "string",
-          "description": "Pass as cursor to fetch the next page (queries with an order by are paged; unordered queries return one truncated page)."
+          "description": "Pass as cursor to fetch the next page (queries with a top-level order by and a unique tiebreaker are paged; unordered queries return one truncated page)."
         },
         "row_count": {
           "type": "integer"

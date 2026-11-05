@@ -517,7 +517,7 @@ func queryOutputSchema() *jsonschema.Schema {
 			"rows":        {Type: "array", Items: &jsonschema.Schema{Type: "object"}},
 			"row_count":   {Type: "integer"},
 			"truncated":   {Type: "boolean"},
-			"next_cursor": {Type: "string", Description: "Pass as cursor to fetch the next page (queries with an order by are paged; unordered queries return one truncated page)."},
+			"next_cursor": {Type: "string", Description: "Pass as cursor to fetch the next page (queries with a top-level order by and a unique tiebreaker are paged; unordered queries return one truncated page)."},
 		},
 		Required: []string{"columns", "rows", "row_count"},
 	}
