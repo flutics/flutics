@@ -95,6 +95,10 @@
         <li class="checked">Data retention (MDW-26 / <a href="production-readiness.html#pr-20">PR-20</a>): retention setting and a daily purge for events, webhook deliveries and audit</li>
         <li class="checked">Secret rotation (MDW-5 / <a href="production-readiness.html#pr-17">PR-17</a>): key ring, JWT <code>kid</code>, <code>-reseal</code>, webhook and SCIM overlap</li>
         <li class="checked">Playwright: shell smoke test on the built image and the all-in-one release image (<code>MEADOW_E2E_AIO=1</code>), a PR image workflow, and public-site screenshots (<code>npm run test:site</code>)</li>
+        <li class="checked">CI releases: multi-arch all-in-one image to GHCR on a tag, smoke-tested after the push, with a GitHub Release generated from <code>CHANGELOG.md</code></li>
+        <li class="checked">PR images at <code>ghcr.io/…:pr-N</code> with the <code>docker run</code> command in a comment, plus Render preview environments per pull request</li>
+        <li class="checked">Marketing site deploys to Cloudflare Pages on <code>main</code>, with a preview URL on PRs that change <code>site/</code></li>
+        <li class="checked">Slim runtime images: the CLI and <code>git</code> are no longer bundled (all-in-one 46.2 → 32.8 MB compressed, two-process 32.7 → 21.2 MB)</li>
         <li class="checked">Release image published for <code>linux/amd64</code> and <code>linux/arm64</code> (1.7.6); the web stage builds on the build platform so cross-builds do not crash esbuild</li>
       </ul>
     </div>
@@ -112,7 +116,7 @@
         <li>Run the hosting guide’s untested paths: Fly.io, Railway, Kubernetes on a cluster, CyberPanel’s UI, custom domains on Render</li>
         <li>Git push-to-deploy: build worker for queued deploys <a href="production-readiness.html#pr-21"><span class="tag p2">PR-21</span></a></li>
         <li>Agent access: per-app MCP tools; remote MCP OAuth shipped 2026-10-19 (<a href="agent-access.html">design</a>)</li>
-        <li>Deploy the telemetry collector and public marketing site; confirm the contact address on the site</li>
+        <li>Deploy the telemetry collector; confirm the contact address on the public site</li>
         <li>Test RDS IAM auth and ElastiCache TLS on AWS (<a href="scalability.html#next">Scalability</a>)</li>
         <li>Split the shell bundle (~800 kB)</li>
         <li>Click-through test of grant approval in the UI</li>

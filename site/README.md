@@ -75,3 +75,15 @@ It builds this site, serves `dist/` with `vite preview` on `:5181`, and writes
 `dist/` is plain static files. Any static host works (Cloudflare Pages, S3 +
 CloudFront, Netlify, nginx). Build command `npm run build`, output directory
 `dist`. Long-cache `dist/assets/*` (hashed names); keep `index.html` short-cached.
+
+Production is Cloudflare Pages, driven by
+[`.github/workflows/site.yml`](../.github/workflows/site.yml):
+
+- `main` deploys to the project's production branch.
+- A pull request that touches `site/` deploys to a `pr-<number>` branch and the
+  preview URL is commented on the PR.
+- Set `CLOUDFLARE_API_TOKEN` (Pages: Edit) and `CLOUDFLARE_ACCOUNT_ID` as
+  repository secrets. `CLOUDFLARE_PAGES_PROJECT` (repository variable) defaults
+  to `meadow-site`. Without the secrets the workflow builds and skips the deploy.
+
+To deploy by hand: `npx wrangler pages deploy dist --project-name meadow-site`.
