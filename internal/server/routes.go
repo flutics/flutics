@@ -22,6 +22,8 @@ func (s *Server) buildRoutes() []Route {
 		{"POST", "/api/v1/auth/login", Public, "", s.login},
 		{"POST", "/api/v1/auth/discover", Public, "", s.authDiscover},
 		{"POST", "/api/v1/auth/accept-invite", Public, "", s.acceptInvite},
+		{"POST", "/api/v1/auth/password-reset/verify", Public, "", s.verifyPasswordReset},
+		{"POST", "/api/v1/auth/password-reset", Public, "", s.resetPassword},
 		{"POST", "/api/v1/auth/logout", Session, "", s.logout},
 		{"POST", "/api/v1/auth/cli", Public, "", s.cliLogin},
 		{"GET", "/api/v1/auth/providers", Public, "", s.providers},
@@ -207,6 +209,9 @@ func (s *Server) buildRoutes() []Route {
 		{"GET", "/api/v1/admin/instance-admins", Session, InstanceAdmin, s.listInstanceAdmins},
 		{"POST", "/api/v1/admin/instance-admins", Session, InstanceAdmin, s.grantInstanceAdmin},
 		{"DELETE", "/api/v1/admin/instance-admins/{user_id}", Session, InstanceAdmin, s.revokeInstanceAdmin},
+		// A password and the login identity it unlocks are instance-wide, so
+		// only instance administrators may issue a reset for any local user.
+		{"POST", "/api/v1/admin/users/{id}/password-reset", Session, InstanceAdmin, s.adminCreatePasswordReset},
 	}
 }
 
