@@ -362,7 +362,7 @@ Exports: <code>orders_v1</code> (protected → <code>app:erp-billing</code>) and
 <p>Queries: <code>list_proposals(status, party, from, to)</code>, <code>proposal(id)</code> with lines,
 <code>pipeline_by_status</code>, <code>orders_to_bill</code>, <code>sales_by_month</code>, <code>top_customers</code>.
 Actions: create/update header, add/update/delete line, <code>validate_proposal</code>,
-<code>mark_signed</code>, <code>convert_to_order</code> (needs several writes, see gaps).</p>
+<code>mark_signed</code>, <code>convert_to_order</code> (one transaction action that copies the header and lines).</p>
 <h3 id="erp-billing-customer-invoices-credit-notes-payments">2.5 <code>erp-billing</code> — Customer invoices, credit notes, payments <a class="anchor" href="#erp-billing-customer-invoices-credit-notes-payments">#</a></h3>
 <ul>
 <li><code>invoices</code>: <code>ref</code>, <code>type</code> enum (standard, replacement, credit_note,
@@ -408,7 +408,9 @@ RLS: private projects visible to members only (<code>exists (select 1 from
 project_members m where m.project_id = id and m.user_id = current_user_id())</code>).</p>
 <h3 id="erp-import-dolibarr-import-runs-app-importer-tool">2.8 <code>erp-import</code> — Dolibarr import runs (app) + importer (tool) <a class="anchor" href="#erp-import-dolibarr-import-runs-app-importer-tool">#</a></h3>
 <p>The Meadow app is the control panel; the importer itself runs outside Meadow
-(Meadow has no background jobs. <code>call_webhook</code> can return a capped response body, but there is still no scheduler to run an import).</p>
+(Meadow has no user-scheduled jobs — its cluster jobs are internal: outbox,
+cleanup and telemetry. <code>call_webhook</code> can return a capped response body,
+but nothing schedules an import).</p>
 <p>App tables: <code>runs</code> (source kind, Dolibarr version, entity, started_at,
 finished_at, status, <code>counts json</code>, dry_run), <code>run_errors</code> (run, object type,
 dolibarr_id, message), <code>user_map</code> (Dolibarr login/email → Meadow user, editable
@@ -437,16 +439,25 @@ go run ./cmd/dolibarr-importer --source api --url https://erp.example.com --api-
    documents keep their numbers and totals exactly; nothing is recomputed).</li>
 <li>Record counts and errors in <code>erp-import</code>; re-runs only touch rows whose
    <code>tms</code> changed (incremental sync) when the source is <code>mysql</code> or <code>api</code>.</li>
-<li>Optional: upload documents from a <code>documents/</code> tarball once attachments
-   exist (gap below).</li>
+<li>Optional: upload documents from a <code>documents/</code> tarball into file
+   uploads.</li>
 </ol>
 <p>Status codes become enums in the importer (table in section 1), so apps never
 see Dolibarr's magic numbers.</p>
 </div>
 <div class="card">
 <h2 id="what-meadow-is-missing-to-do-this-well">3. What Meadow is missing to do this well <a class="anchor" href="#what-meadow-is-missing-to-do-this-well">#</a></h2>
-<p>The two biggest gaps for the invoice workflow — composite transactional actions and numbering sequences — now
-have an implementation plan: <a href="transactions.html">Transactional actions</a>. The rest of this table stands.</p>
+<p>The two biggest gaps for the invoice workflow — composite transactional actions and numbering sequences —
+have shipped, along with strict manifest parsing and file uploads. The rest of this table stands.</p>
+<ul>
+<li><strong>Multi-step transactional actions</strong> (shipped): <a href="transactions.html#actions">transaction actions</a>
+  with declarative steps, assertions and SQL-function escape hatch.</li>
+<li><strong>Numbering sequences</strong> (shipped): <code>sequences:</code> with a mask such as <code>FA{yy}{mm}-{0000}</code>,
+  gap-free per app, assigned by a <code>sequence.next</code> mutation inside a transaction.</li>
+<li><strong>File attachments</strong> (shipped): <code>uploads:</code> slots with MIME/extension/size policy, staged uploads
+  and per-file download URLs; store the file id on the row and gate access with RLS.</li>
+<li><strong>Strict manifest parsing</strong> (shipped, PR-06): unknown keys are a validation error.</li>
+</ul>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -464,28 +475,10 @@ have an implementation plan: <a href="transactions.html">Transactional actions</
 <td>2–3 d</td>
 </tr>
 <tr>
-<td><strong>Multi-step transactional actions</strong></td>
-<td>"validate invoice" = assign number + freeze totals + set status; "convert proposal to order" copies header and lines</td>
-<td><a href="transactions.html#actions">Transaction actions</a> (declarative steps + SQL-function escape hatch)</td>
-<td>5–8 d</td>
-</tr>
-<tr>
-<td><strong>Numbering sequences</strong></td>
-<td>Dolibarr masks like <code>FA{yy}{mm}-{0000}</code>, drafts <code>(PROV12)</code></td>
-<td><code>sequence</code> default/column type with a mask, assigned on a status transition, gap-free per workspace</td>
-<td>2–3 d</td>
-</tr>
-<tr>
 <td><strong>Computed columns / totals</strong></td>
 <td>line totals (qty × price × (1 − discount), VAT) and header totals; rounding rules</td>
 <td>generated columns for lines (Postgres <code>generated always as</code>), header totals in queries or a recompute step inside the composite action</td>
 <td>2–4 d</td>
-</tr>
-<tr>
-<td><strong>File attachments</strong></td>
-<td>invoice PDFs, signed proposals, product images, the old <code>documents/</code> tree</td>
-<td><code>file</code> column type, upload/download endpoints on storage (local/S3) with signed URLs, RLS by row, SDK <code>upload()</code></td>
-<td>4–6 d</td>
 </tr>
 <tr>
 <td><strong>PDF generation</strong></td>
@@ -510,12 +503,6 @@ have an implementation plan: <a href="transactions.html">Transactional actions</
 <td><code>multicurrency_code</code>/<code>_tx</code>/<code>_total_*</code></td>
 <td>works today with <code>numeric(24,8)</code> + <code>currency</code> text + FX Rates dataset; no money type needed</td>
 <td>0</td>
-</tr>
-<tr>
-<td><strong>Strict manifest parsing</strong></td>
-<td>typos in YAML keys are silently ignored</td>
-<td>make unknown keys an error in <code>meadow validate</code></td>
-<td>0.5 d</td>
 </tr>
 <tr>
 <td><strong>Read-only MySQL connection</strong></td>
@@ -550,7 +537,7 @@ have an implementation plan: <a href="transactions.html">Transactional actions</
 </tr>
 <tr>
 <td>2. Day-to-day use</td>
-<td>new proposals/orders/invoices with line editors, numbering, validation, payment allocation, print-to-PDF, attachments; importer <code>api</code> source and document upload</td>
+<td>new proposals/orders/invoices with line editors, validation, payment allocation, print-to-PDF (numbering and attachments already ship); importer <code>api</code> source and document upload</td>
 <td><strong>+4–6 weeks</strong> (about half of it platform work)</td>
 </tr>
 <tr>
@@ -565,8 +552,10 @@ reportable is a solid but ordinary job: the Dolibarr schema is well known,
 the mapping is mechanical, and Meadow's tables, RLS, typed queries, exports and
 imports cover it. The hard 20% is everything Dolibarr does on "Validate":
 gap-free numbering, frozen totals with its rounding rules, PDFs, and linking
-payments to invoices atomically. Meadow has none of that server-side today, by
-design, so Phase 2 is mostly Meadow platform work rather than app work. If the
+payments to invoices atomically. Gap-free numbering ships
+(<code>sequences:</code>); Dolibarr's exact rounding rules, PDFs and atomic payment
+allocation do not, so Phase 2 is still mostly Meadow platform work rather than
+app work. If the
 goal is to retire the old instance, do Phase 1 first and keep Dolibarr (or an
 invoicing SaaS) for issuing invoices until Phase 2 lands.</p>
 <h2 id="open-questions-for-the-user">5. Open questions for the user <a class="anchor" href="#open-questions-for-the-user">#</a></h2>
