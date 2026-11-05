@@ -274,7 +274,7 @@ actions:
         <li><strong><code>publish_app</code> <code>can_manage</code></strong>: dry-run / apply response should report the caller’s manage bit correctly.</li>
         <li><strong>Paging and trimmed dry-run output</strong>: large migration plans and list results blow the model context; page them and summarise dry-run steps.</li>
         <li><strong>Arg and param <code>description</code></strong>: honour them on the Arg type and expose them in MCP tool schemas (silently ignored by <code>decodeArgs</code> today). Belongs with phase 1 schema generation.</li>
-        <li><strong>Consistent RLS refusal errors</strong>: inserts return 403 “not permitted by row-level security on &lt;table&gt;”; updates and deletes return 404 “no matching row…”. Same 403 shape for all three, so agents can tell “missing” from “forbidden”.</li>
+        <li><strong>Consistent RLS refusal errors</strong> (shipped 2026-10-16, <code>1df84bf</code>): inserts, updates and deletes that an existing row's RLS blocks return 403 <code>forbidden</code> “not permitted by row-level security on &lt;table&gt;”; a missing row returns 404 <code>not_found</code>; conflicts are 409/422 (MDW-71, MDW-83).</li>
       </ul>
     </div>
 
@@ -291,7 +291,7 @@ actions:
             </tr>
             <tr>
               <td class="nowrap">2. Remote MCP <span class="tag progress">Partly done</span></td>
-              <td><strong>Done:</strong> <code>/mcp</code> Streamable HTTP (stateless) with PAT and session auth, existing generic tools, in-memory publish, works across instances, shared rate limit. <strong>Left:</strong> Go SDK upgrade; tool modes; pagination cursors and byte caps; tool-list change notifications with <code>LISTEN/NOTIFY</code>; per-token budgets. Tested with Cursor, Claude Code and VS Code using a PAT.</td>
+              <td><strong>Done:</strong> <code>/mcp</code> Streamable HTTP (stateless) with PAT and session auth, existing generic tools, in-memory publish, works across instances, shared rate limit; app payloads return shareable <code>url</code>/<code>public_url</code> (MDW-2); RLS refusals and missing rows are distinct 403/404 (MDW-71, MDW-83). <strong>Left:</strong> Go SDK upgrade; tool modes; pagination cursors and byte caps; tool-list change notifications with <code>LISTEN/NOTIFY</code>; per-token budgets. Tested with Cursor, Claude Code and VS Code using a PAT.</td>
               <td class="num">4–5 d</td>
             </tr>
             <tr>
