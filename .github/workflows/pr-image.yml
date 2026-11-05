@@ -1,8 +1,10 @@
 name: PR image
 
-# Build the pull request's container image and run the Playwright smoke test
-# against it. The full CI workflow (ci.yml) is dispatch-only; this one gives
-# every pull request a working image and a browser check.
+# Build the pull request's images and run the Playwright smoke tests:
+#   server  the two-process image (Dockerfile), what Render builds
+#   aio     the all-in-one image (Dockerfile.aio), what users run
+# Same-repo pull requests also get the aio image at
+# ghcr.io/<owner>/<repo>:pr-<number> for QA, with the pull command in a comment.
 
 on:
   pull_request:
@@ -14,10 +16,12 @@ concurrency:
 
 permissions:
   contents: read
+  packages: write
+  pull-requests: write
 
 jobs:
-  image:
-    name: Build and smoke test
+  server:
+    name: Build and smoke test (server)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -48,6 +52,117 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
         with:
-          name: playwright-results
+          name: playwright-results-server
           path: web/test-results/
           if-no-files-found: ignore
+
+  aio:
+    name: Build and smoke test (all-in-one)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install Playwright dependencies
+        working-directory: web
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Build image
+        run: docker build -f Dockerfile.aio --build-arg VERSION=0.0.0-pr -t meadow:pr-aio .
+
+      - name: Smoke test the image
+        env:
+          MEADOW_E2E_AIO: "1"
+          MEADOW_E2E_IMAGE: meadow:pr-aio
+        run: ./scripts/e2e-docker.sh
+
+      - name: Upload Playwright results
+        if: failure()
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        with:
+          name: playwright-results-aio
+          path: web/test-results/
+          if-no-files-found: ignore
+
+      - name: Log in to GHCR
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: docker/login-action@9780b0c442fbb1117ed29e0efdff1e18412f7567 # v3.3.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish the image for QA
+        id: publish
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}:pr-${{ github.event.pull_request.number }}
+        run: |
+          docker tag meadow:pr-aio "$IMAGE"
+          docker push "$IMAGE"
+          echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
+          echo "digest=$(docker inspect -f '{{index .RepoDigests 0}}' "$IMAGE" | cut -d@ -f2)" >> "$GITHUB_OUTPUT"
+
+      - name: Comment the pull command on the PR
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
+        env:
+          IMAGE: ${{ steps.publish.outputs.image }}
+          DIGEST: ${{ steps.publish.outputs.digest }}
+        with:
+          script: |
+            const marker = '<!-- meadow-pr-image -->';
+            const image = process.env.IMAGE;
+            const digest = process.env.DIGEST;
+            const sha = context.payload.pull_request.head.sha.slice(0, 7);
+            const body = [
+              marker,
+              '### Docker image for this PR',
+              '',
+              `\`${image}\``,
+              digest ? `\nDigest: \`${digest}\`` : '',
+              `\nBuilt from ${sha} and smoke-tested in this run. The package is private, so sign in first:`,
+              '',
+              '```bash',
+              'echo "$GITHUB_TOKEN" | docker login ghcr.io -u <your-user> --password-stdin',
+              `docker run --rm -p 8080:8080 -p 8081:8081 \\`,
+              '  -e MEADOW_ENV=development \\',
+              '  -e MEADOW_PUBLIC_URL=http://localhost:8080 \\',
+              '  -e MEADOW_CONTENT_URL=http://localhost:8081 \\',
+              '  -e MEADOW_BOOTSTRAP_ADMIN_EMAIL=admin@example.com \\',
+              '  -e MEADOW_BOOTSTRAP_ADMIN_PASSWORD=meadow-dev-pass \\',
+              `  ${image}`,
+              '```',
+              '',
+              'Then open http://localhost:8080 and sign in as `admin@example.com`.',
+            ].filter(Boolean).join('\n');
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              per_page: 100,
+            });
+            const existing = comments.find((comment) => comment.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body,
+              });
+            }
