@@ -140,7 +140,7 @@
       <h2 id="deferred">Deferred (future work) <a class="anchor" href="#deferred">#</a></h2>
       <ul>
         <li><strong>Snowflake polish:</strong> live MDW-96 check against a real account, richer admin test-connection UX, async/partition edge cases. Core execution shipped in MDW-44.</li>
-        <li><strong>Dolibarr example apps and importer:</strong> see <a href="dolibarr.html">Dolibarr on Meadow</a> (needs bulk import, numbering sequences, line items with computed totals, file attachments, PDF output).</li>
+        <li><strong>Dolibarr example apps and importer:</strong> see <a href="dolibarr.html">Dolibarr on Meadow</a> (needs bulk import, computed line totals, PDF output and cross-app references; numbering sequences and file attachments ship).</li>
         <li><strong>Automations:</strong> declarative event subscribers (<code>on: deal.won</code> → run action) inside Meadow. Until then, people build automations on other platforms using signed webhooks.</li>
         <li><strong>Workflow runners:</strong> a pluggable interface that hands complex flows to an external engine (LastCron first, then Prefect, Airflow, Dagster, Temporal, Step Functions). Each adapter would start a run with event data, report status back, and let the flow call Meadow actions with a scoped token. No workflow engine is built into Meadow; if a native one is ever needed, build it on Temporal’s Go SDK.</li>
         <li><strong>Event queue backends:</strong> Redis Streams / ElastiCache, SQS, GCP Pub/Sub, Azure Service Bus behind the existing queue interface.</li>

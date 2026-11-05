@@ -40,6 +40,9 @@ jobs:
           npx playwright install --with-deps chromium
           npx tsc -p ../apps/plans/tsconfig.json
 
+      - name: Check generated plans content
+        run: python3 apps/plans/scripts/build-content.py --check
+
       - name: Build image
         run: docker build -t meadow:pr .
 

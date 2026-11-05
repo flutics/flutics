@@ -127,6 +127,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npx tsc -p ../apps/plans/tsconfig.json
+      - run: python3 ../apps/plans/scripts/build-content.py --check
       - run: npm audit --omit=dev --audit-level=high
 
   container:
