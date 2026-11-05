@@ -185,12 +185,21 @@
 
     <div class="card">
       <h2 id="license">Licensing <a class="anchor" href="#license">#</a></h2>
-      <p>The site says "open-source edition" and the comparison table says "Not yet", and the repository has <strong>no LICENSE file</strong>. That contradiction has to be resolved before the landing page makes the claim.</p>
-      <ul>
-        <li><strong>AGPL-3.0</strong> keeps the hosted-service loophole closed: a competitor running a modified Meadow as a service must publish its changes. It fits a business that sells managed hosting and support.</li>
-        <li><strong>Apache-2.0</strong> maximises adoption and contributions, and relies on the managed service and consulting for revenue.</li>
-        <li>Whichever is chosen, update <code>README.md</code>, the FAQ, the comparison table and the site footer, and add the license header policy for new files.</li>
-      </ul>
+      <p>The goal is: free for personal and internal enterprise use, and a commercial licence required to resell or host Meadow for others. That is a <strong>source-available</strong> model, not OSI open source: the Open Source Definition forbids discriminating against fields of use, so no OSI licence can require approval for resale.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Option</th><th>Free internal use</th><th>Resale / hosted service</th><th>Becomes open source</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Functional Source License 1.1</strong> (FSL-1.1-Apache-2.0)</td><td>Yes, including enterprises</td><td>Competing use prohibited; a commercial licence grants it</td><td>Yes, Apache-2.0 after 2 years</td></tr>
+            <tr><td><strong>Business Source License 1.1</strong> with an Additional Use Grant</td><td>Yes, if the grant says so</td><td>Excluded by the grant; a commercial licence grants it</td><td>Yes, at the Change Date (at most 4 years)</td></tr>
+            <tr><td><strong>Elastic License 2.0</strong></td><td>Yes</td><td>Prohibited outright: no managed service, no resale</td><td>No</td></tr>
+            <tr><td><strong>AGPL-3.0</strong></td><td>Yes</td><td>Allowed, but the source must be published</td><td>Already open source</td></tr>
+            <tr><td><strong>Dual licence</strong> (AGPL + commercial)</td><td>Yes, under AGPL</td><td>Commercial licence for closed resale</td><td>Already open source</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><strong>Recommendation: FSL-1.1-Apache-2.0.</strong> It matches the ask most closely: free for personal and internal enterprise use, no competing hosted service without a commercial agreement, and it converts to Apache-2.0 after two years. Add a short commercial licence agreement for approved resellers and a trademark policy for the Meadow name. If the company wants a flat "no resale" rather than an approval process, ELv2 is simpler but never becomes open source.</p>
+      <p>Whatever is chosen: add the <code>LICENSE</code> file, update <code>README.md</code>, the FAQ, the comparison table (currently "Not yet") and the site footer, and stop using "open source" in the hero until the licence is in place. For FSL, BSL or ELv2 the correct label is <strong>source-available</strong>.</p>
     </div>
 
     <div class="card">
