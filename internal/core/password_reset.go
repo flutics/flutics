@@ -49,6 +49,12 @@ func (s *Service) CreatePasswordReset(ctx context.Context, userID, actorID strin
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	// Serialize issuance per user so two admins cannot race the one-live-token
+	// index into a unique violation.
+	var locked string
+	if err := tx.QueryRow(ctx, `select id from meadow.users where id = $1 for update`, userID).Scan(&locked); err != nil {
+		return nil, err
+	}
 	if _, err := tx.Exec(ctx, `update meadow.password_resets set used_at = now() where user_id = $1 and used_at is null`, userID); err != nil {
 		return nil, err
 	}
