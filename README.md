@@ -7,7 +7,8 @@ runs every query as the signed-in user, and serves the app in a sandboxed iframe
 inside one shell with a catalog, tabs, a command palette and admin pages.
 
 Roadmap, decision log and plans: [`plans/index.html`](plans/index.html)
-(production readiness, scalability, managed hosting, agent access, Dolibarr).
+(production readiness, scalability, managed hosting, dashboard and sharing,
+agent access, Dolibarr).
 
 Self-hosting (VPS, AWS, Render, Fly.io, Railway, Kubernetes):
 [`docs/hosting/`](docs/hosting/README.md).

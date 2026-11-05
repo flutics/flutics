@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Dashboard, folders and sharing · Meadow plans</title>
+  <link rel="stylesheet" href="plans.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="inner">
+      <a class="brand" href="index.html"><span class="logo">M</span> Meadow plans</a>
+      <nav>
+        <a href="index.html">Overview</a>
+        <a href="roadmap.html">Roadmap</a>
+        <a href="production-readiness.html">Production readiness</a>
+        <a href="scalability.html">Scalability</a>
+        <a href="managed-hosting.html">Managed hosting</a>
+        <a href="dashboard-folders-sharing.html" aria-current="page">Dashboard &amp; sharing</a>
+        <a href="agent-access.html">Agent access</a>
+        <a href="messaging.html">Messaging</a>
+        <a href="dolibarr.html">Dolibarr</a>
+        <a href="transactions.html">Transactions</a>
+        <a href="workspace-app-slugs.html">Workspace app slugs</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <div class="card">
+      <div class="meta"><span class="tag next">Next</span><span>Design, nothing built</span><span>Updated 2026-11-05</span></div>
+      <h1>Dashboard, folders and cross-workspace sharing</h1>
+      <p class="lead">A home page that speaks to the people who run the company, folders that organise apps the way a shared drive does, and sharing that lets one team open another team's app without joining its workspace. The workspace stays the security boundary; the new share is an additive grant, not a second permission system.</p>
+      <div class="stats">
+        <div class="stat"><div class="label">Default audience</div><div class="value">Business</div></div>
+        <div class="stat"><div class="label">Builders</div><div class="value">Build view</div></div>
+        <div class="stat"><div class="label">Sharing scope</div><div class="value">Same org</div></div>
+        <div class="stat"><div class="label">Phase 1 level</div><div class="value">Viewer</div></div>
+      </div>
+      <ol class="toc" style="margin-top:16px">
+        <li><a href="#fit">What fits today</a></li>
+        <li><a href="#dashboard">A dashboard for business leaders</a></li>
+        <li><a href="#folders">App folders</a></li>
+        <li><a href="#sharing">Cross-workspace sharing</a></li>
+        <li><a href="#security">Security review</a></li>
+        <li><a href="#landing">Landing page and demo form</a></li>
+        <li><a href="#go">Go upgrade</a></li>
+        <li><a href="#license">Licensing</a></li>
+        <li><a href="#plans-app">Plans as a Meadow app</a></li>
+        <li><a href="#phases">Phases and acceptance criteria</a></li>
+        <li><a href="#open">Open questions</a></li>
+      </ol>
+    </div>
+
+    <div class="card">
+      <h2 id="fit">What fits today <a class="anchor" href="#fit">#</a></h2>
+      <p>The design reuses the existing model instead of replacing it. The workspace remains the admin and security boundary: roles, teams, SSO, secrets, connections and quotas live there. Folders and shares sit on top.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Piece</th><th>Already there</th><th>Change</th></tr></thead>
+          <tbody>
+            <tr><td>Company and workspaces</td><td><code>meadow.users.org_id</code>, <code>meadow.workspaces.org_id</code>; a person belongs to one org and joins workspaces</td><td>Enforce same-org on every share</td></tr>
+            <tr><td>Roles</td><td>Owner, Admin, Builder, Member, Viewer; permission sets in <code>internal/rbac</code></td><td>No change; folder roles sit below them</td></tr>
+            <tr><td>App access</td><td><code>rtAppAccess</code> asks <code>rbac.Effective</code> for <code>apps:read</code> or <code>apps:execute</code></td><td>Add a share check beside it, not inside it</td></tr>
+            <tr><td>App listing</td><td><code>ListApps(wsID)</code> for the catalog</td><td>New <code>ListSharedApps(userID)</code> for "Shared with me"</td></tr>
+            <tr><td>External and public</td><td>Audience modes, <code>/w/&lt;ws&gt;/x/&lt;app&gt;</code>, <code>/p/&lt;ws&gt;/&lt;app&gt;</code>, anonymous signup</td><td>Keep as-is; shares are internal-only</td></tr>
+            <tr><td>Agents</td><td><code>/mcp</code> with PAT or OAuth; tools act as the signed-in user</td><td>List shared apps; refuse actions for Viewer</td></tr>
+            <tr><td>Audit</td><td><code>meadow.audit_events</code> with nullable <code>workspace_id</code></td><td>Write one row in each workspace on share and unshare</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="alert"><strong>Not a permission rewrite.</strong> Workspace roles stay exactly as they are. Access to an app becomes "workspace role <em>or</em> an active share"; effective permission inside a folder is the lower of the workspace role and the folder role. Nothing about publishing, editing or managing the app is granted by a share.</div>
+    </div>
+
+    <div class="card">
+      <h2 id="dashboard">A dashboard for business leaders <a class="anchor" href="#dashboard">#</a></h2>
+      <p>The home page is the product's front door, and most people who open it are not builders. They are the CEO, the head of operations, the finance lead or a sales manager who wants to know what is happening and open the right app. The default view should answer three questions in plain language: <strong>how is the business doing, what changed, and where do I go next?</strong></p>
+      <h3>Default: the business view</h3>
+      <ul>
+        <li><strong>KPI strip.</strong> A small number of business metrics, each owned by an app: revenue this quarter, open deals, days to close, cash position, headcount. The mock shows ARR, open deals and days to close above the folder grid.</li>
+        <li><strong>What changed.</strong> Recent business activity in sentences, not audit codes: "Q3 close published by Finance", "12 deals moved to Won", "New inventory app shared with Ops".</li>
+        <li><strong>Folders.</strong> The same folder grid a person would see in a shared drive, with a "From Finance" badge when the folder or app comes from another workspace.</li>
+        <li><strong>Shared with me.</strong> Apps and folders another team has shared, with the level (Viewer or User) shown on the card.</li>
+        <li><strong>Recent and pinned.</strong> Recently opened apps and the person's own pins, not a system log.</li>
+      </ul>
+      <p>Copy avoids platform jargon. "Revenue this quarter" rather than "query result"; "shared by Finance" rather than "grant subject"; "needs attention" rather than "failed action". Technical detail stays one click away.</p>
+      <h3>Second lens: the build view</h3>
+      <p>A switch in the header (or a "Build" section in the sidebar) turns the same page into the builder's home: apps with draft and published versions, publish status, recent agent sessions, failed actions, storage and quota warnings, and links to manifests. This is also the view for a technical session or a demo with an engineering audience.</p>
+      <div class="alert warn"><strong>Where do the KPIs come from?</strong> The mock's ARR, open deals and days to close are app data, not platform metrics. Phase 1 needs a manifest convention: an app can declare a small <code>home</code> block (a query returning label, value, delta and optional link) and the shell renders the cards for the apps the person can see. Without that, the home page can only show platform counts, which is exactly the technical view we are trying to avoid.</div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Surface</th><th>Business view</th><th>Build view</th></tr></thead>
+          <tbody>
+            <tr><td>Top of page</td><td>KPI strip from app <code>home</code> queries</td><td>Draft, published and failed counts</td></tr>
+            <tr><td>Main grid</td><td>Folders, shared with me, recent, pinned</td><td>All apps with version, owner and last publish</td></tr>
+            <tr><td>Activity</td><td>Business sentences from events</td><td>Audit events, agent tool calls, errors</td></tr>
+            <tr><td>Search</td><td>Name, folder, owner, workspace, last updated</td><td>Same, plus manifest and version filters</td></tr>
+            <tr><td>Empty states</td><td>"Ask your team for access" / "No reports yet"</td><td>"Publish your first app" with CLI and agent hints</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Grid and list views, breadcrumbs that follow the folder path, denser cards, skeleton loading and both themes. The reference design (green accent, serif display, forest hero) is already the direction in <code>site/</code>; the product shell keeps antd and its own tokens.</p>
+    </div>
+
+    <div class="card">
+      <h2 id="folders">App folders <a class="anchor" href="#folders">#</a></h2>
+      <p>Folders live inside a workspace and organise its apps. They are the shared-drive metaphor, not a second workspace.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Table</th><th>Columns</th><th>Notes</th></tr></thead>
+          <tbody>
+            <tr><td><code>meadow.folders</code></td><td>id, workspace_id, parent_id, name, created_by, created_at</td><td>Nesting by <code>parent_id</code>; unique name per parent</td></tr>
+            <tr><td><code>meadow.apps</code></td><td>add <code>folder_id</code> nullable</td><td>One folder per app, or the workspace root</td></tr>
+            <tr><td><code>meadow.folder_shares</code></td><td>folder_id, subject_type, subject_id, level, created_by</td><td>Person or workspace; teams in phase 2</td></tr>
+            <tr><td><code>meadow.app_shares</code></td><td>app_id, subject_type, subject_id, level, created_by</td><td>Direct share on one app</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <ul>
+        <li><strong>Roles.</strong> Viewer sees the folder and opens its apps; Editor also adds, moves and renames items; Owner also manages sharing and deletes empty folders. Workspace Owners and Admins always see everything.</li>
+        <li><strong>Effective permission.</strong> <code>min(workspace role, folder role)</code>. A workspace Viewer with folder Editor still cannot edit; a folder role can grant visibility to someone who would otherwise not see the app, never more than their workspace role allows.</li>
+        <li><strong>Inheritance.</strong> Additive in phase 1. A subfolder can add people; it cannot remove someone who inherited access. "Fully override" is deferred: removing access is surprising, hard to explain and easy to get wrong.</li>
+        <li><strong>Moving.</strong> Drag and drop or "Move to…"; a move changes <code>folder_id</code> and never changes the app's data, grants or URL.</li>
+        <li><strong>Deleting.</strong> Only empty folders; the UI offers "move contents to…" first.</li>
+        <li><strong>UI.</strong> Breadcrumbs, an "Inherited from …" or "Shared" badge, and a share dialog that lists people and workspaces with the source of their access.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2 id="sharing">Cross-workspace sharing <a class="anchor" href="#sharing">#</a></h2>
+      <p>An app or a folder can be shared with a person or a whole workspace elsewhere in the same company. The app, its data and its admins stay in the home workspace.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Level</th><th>Can</th><th>Cannot</th></tr></thead>
+          <tbody>
+            <tr><td>Viewer</td><td>Open the app, run read-only queries, see the app's own screens</td><td>Run actions, edit, publish, delete, manage shares, see the home workspace's other apps or members</td></tr>
+            <tr><td>User</td><td>Everything a Viewer can, plus the app's actions</td><td>Edit the app, publish, delete, manage shares</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <ul>
+        <li><strong>Subjects.</strong> A person, or a whole workspace. Teams are <strong>phase 2</strong>: <code>meadow.groups</code> is workspace-scoped today, so a Finance app cannot reference a Sales team without promoting groups to org scope first.</li>
+        <li><strong>Same company only.</strong> Enforce <code>home_ws.org_id = target.org_id</code>; never share across orgs. External users and public links keep working as they do today.</li>
+        <li><strong>Folder shares cover the apps inside</strong>, including apps added later. A direct app share is for one app.</li>
+        <li><strong>Who can share.</strong> Owners of the app or folder, and workspace Admins. A workspace setting lets Admins turn outside sharing off; default on, with audit.</li>
+        <li><strong>Access check.</strong> A new <code>appAccess(user, app)</code> returns allow when <code>rbac.Effective</code> has <code>apps:read</code>, or when an active share exists on the app or any ancestor folder. Do not add shares to <code>rbac.Effective</code>: it is workspace-wide and used by settings, members and admin routes.</li>
+        <li><strong>Listing.</strong> <code>ListSharedApps(userID)</code> joins shares, folder ancestors and workspace membership; the catalog gains a "Shared with me" segment. The home workspace's catalog stays hidden.</li>
+        <li><strong>Opening.</strong> The app keeps its normal URL (<code>/w/&lt;home-ws&gt;/x/&lt;app&gt;</code>). The shell must render it without exposing the home workspace's catalog, settings or member list.</li>
+        <li><strong>Revocation.</strong> Delete the share row; the next request is refused. App tokens are short-lived and PATs carry the user, so agents lose access on the same check.</li>
+        <li><strong>Audit.</strong> One <code>share.created</code> / <code>share.revoked</code> row in the home workspace and one in the recipient workspace, with the actor and level.</li>
+        <li><strong>Data grants unchanged.</strong> App sharing is about opening an app; data grants are about one app reading another app's data. They stay separate.</li>
+      </ul>
+      <p>Agents see shared apps through the same scoped access. <code>list_apps</code> stays workspace-scoped; a new <code>list_shared_apps</code> returns the shared set with <code>can_execute</code>. A Viewer share refuses <code>run_action</code> with the same 403 the UI shows.</p>
+    </div>
+
+    <div class="card">
+      <h2 id="security">Security review <a class="anchor" href="#security">#</a></h2>
+      <p>This is the part that decides whether the feature is safe to ship. The plan's "the app's own row-level rules still apply" is true but incomplete: those rules were written assuming only workspace members open the app.</p>
+      <ol>
+        <li><strong>RLS identity.</strong> The app runtime sets the workspace to the home workspace and the user to the shared person. A policy written as "anyone in this workspace can update" passes for a non-member, because the workspace id matches. A <strong>User</strong> share can therefore grant broad writes to Finance data. <strong>Phase 1 ships Viewer only.</strong> User shares need either an explicit manifest opt-in (for example <code>sharing: { actions: true }</code>) with a publish-time warning, or a distinct <code>current_user_kind() = 'shared'</code> that policies can check.</li>
+        <li><strong><code>meadow_users</code>.</strong> The per-app view joins <code>workspace_members</code>, so a shared user is not in it. Owner names, user pickers and joins break or show blanks. Extend the view to include the current user when they hold a share, or all users with access to the workspace; decide which and test it.</li>
+        <li><strong><code>rbac.Effective</code>.</strong> Keep it workspace-only. Add a separate share-aware check used by <code>rtAppAccess</code>, listing and MCP. A share must never leak into settings, members or admin routes.</li>
+        <li><strong>Shell routing.</strong> A shared user opening an app in another workspace must not see that workspace's catalog, settings or members. This is a routing and UI change, not just an access check.</li>
+        <li><strong>Folder inheritance.</strong> Additive only in phase 1; no "restrict" that silently removes access. Effective permission is the lower of the two roles.</li>
+        <li><strong>Tests.</strong> A user in workspace B cannot read or write workspace A's apps without a share; a Viewer share cannot execute actions; revocation is immediate for the UI, API and MCP; a share across orgs is refused; an agent acting for a Viewer gets 403.</li>
+      </ol>
+      <div class="alert warn"><strong>Do not ship User shares first.</strong> Viewer is a read-only grant that is easy to reason about. User shares mutate the home workspace's data through app actions, and the RLS surface is much larger. Ship Viewer, learn from real folders, then add actions behind an opt-in.</div>
+    </div>
+
+    <div class="card">
+      <h2 id="landing">Landing page and demo form <a class="anchor" href="#landing">#</a></h2>
+      <p>The landing page stays the static Vite app in <code>site/</code> and deploys separately. The reference design (hero, agent transcript, declarative manifest, pricing) is already close to the current code; the work is copy, the demo form and the pricing story.</p>
+      <ul>
+        <li><strong>Hero and sections.</strong> "One platform to run your company", Book a demo as the primary action, View on GitHub as the secondary. Sections for declarative apps, agents, shared data, warehouse dashboards, use cases and security.</li>
+        <li><strong>Demo form.</strong> Name, work email, company, team size and a message. The site is static, so "stored by Meadow itself" needs a backend. Two options: a public Meadow app on a vendor instance using the existing anonymous/public app support (<code>/p/&lt;ws&gt;/&lt;app&gt;</code>, <code>allow_anonymous</code>), which dogfoods the product and needs no new service; or a <code>demo_requests</code> table and <code>POST /v1/demo</code> in <code>meadow-cloud</code>. Recommend the public app, with rate limiting and a honeypot.</li>
+        <li><strong>Pricing.</strong> Self-hosted free, Managed Cloud $100/month up to 50 users, Enterprise custom, support and consulting separate. The site already carries that copy; keep the prices marked indicative until the first cell bill exists.</li>
+        <li><strong>Comparison table.</strong> Keep it dated and factual. It currently says Meadow's open-source edition is "Not yet", which must be reconciled with the license decision below.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2 id="go">Go upgrade <a class="anchor" href="#go">#</a></h2>
+      <p>The repository is on <strong>Go 1.24.4</strong>. Go 1.24 stopped receiving security patches when 1.26 shipped. The upgrade is mechanical: <code>go 1.27.0</code> in <code>go.mod</code>, <code>golang:1.27-alpine</code> in the three Dockerfiles, README and AGENTS.md, then <code>go mod tidy</code> and a cgo rebuild of <code>pg_query_go</code>. 1.26 is also supported if the existing pull request is already written for it, but 1.27 is current and is what the local toolchain runs.</p>
+      <p>Also fix the stale AGENTS.md note about <code>go mod tidy</code> needing 1.25, and tidy the two dependencies (<code>go-jose/v4</code>, <code>x/sync</code>) that are imported directly but listed as indirect.</p>
+    </div>
+
+    <div class="card">
+      <h2 id="license">Licensing <a class="anchor" href="#license">#</a></h2>
+      <p>The site says "open-source edition" and the comparison table says "Not yet", and the repository has <strong>no LICENSE file</strong>. That contradiction has to be resolved before the landing page makes the claim.</p>
+      <ul>
+        <li><strong>AGPL-3.0</strong> keeps the hosted-service loophole closed: a competitor running a modified Meadow as a service must publish its changes. It fits a business that sells managed hosting and support.</li>
+        <li><strong>Apache-2.0</strong> maximises adoption and contributions, and relies on the managed service and consulting for revenue.</li>
+        <li>Whichever is chosen, update <code>README.md</code>, the FAQ, the comparison table and the site footer, and add the license header policy for new files.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2 id="plans-app">Plans as a Meadow app <a class="anchor" href="#plans-app">#</a></h2>
+      <p>The plans are already structured data in HTML: a roadmap, sections, items, decisions and links. That is a Meadow app waiting to happen, and it would let the team edit plans in the product, comment on items and let agents update them through MCP.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Table</th><th>Purpose</th></tr></thead>
+          <tbody>
+            <tr><td><code>plans</code></td><td>id, slug, title, status, summary, updated_at</td></tr>
+            <tr><td><code>plan_sections</code></td><td>plan_id, anchor, heading, position, body</td></tr>
+            <tr><td><code>plan_items</code></td><td>plan_id, section_id, key, title, status, owner, effort, body, links</td></tr>
+            <tr><td><code>decisions</code></td><td>date, title, body, supersedes</td></tr>
+            <tr><td><code>plan_links</code></td><td>from_plan, to_plan, anchor, label</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <ul>
+        <li><strong>Queries:</strong> roadmap by status, plan detail with sections and items, decision log, cross-links, "what changed this week".</li>
+        <li><strong>Actions:</strong> <code>create_plan</code>, <code>add_item</code>, <code>move_item</code>, <code>record_decision</code>, <code>link_plan</code>; all audited and versioned like any app action.</li>
+        <li><strong>MCP:</strong> <code>list_plans</code>, <code>get_plan</code>, <code>update_item</code>, <code>record_decision</code>, scoped to the signed-in person. Agents can propose changes; a human still merges them.</li>
+        <li><strong>Static export.</strong> Keep <code>plans/*.html</code> as a generated artifact: <code>meadow plan export --out plans/</code> renders the same pages with the shared stylesheet, so the repo stays readable offline, on GitHub and to agents without a running instance.</li>
+        <li><strong>Migration.</strong> Import the current HTML into rows, preserve anchors and URLs, and keep the export in CI so the two never drift.</li>
+      </ul>
+      <p>This is a follow-on, not part of the first release. It is also the natural test of the product: if Meadow cannot host its own plans, the story is weaker. The MCP endpoint at <code>https://app.flutics.net/mcp</code> is the first step; it answers but requires a PAT or OAuth, so a token is needed before the app can be created from an agent session.</p>
+    </div>
+
+    <div class="card">
+      <h2 id="phases">Phases and acceptance criteria <a class="anchor" href="#phases">#</a></h2>
+      <section class="item">
+        <h3><span class="id">DS-1</span> Go, license and landing <span class="tag p0">P0</span></h3>
+        <p class="muted">About 8–12 engineer-days, plus the license decision.</p>
+        <ul class="checks">
+          <li>Go 1.27 in <code>go.mod</code>, Dockerfiles, README and AGENTS.md; build, vet and cgo rebuild pass.</li>
+          <li>LICENSE added and the site, FAQ, comparison and README agree.</li>
+          <li>Landing copy updated; demo form posts to a public Meadow app or <code>meadow-cloud</code>, with spam protection.</li>
+          <li>Acceptance: a demo request is stored, visible to an admin, and the site builds.</li>
+        </ul>
+      </section>
+      <section class="item">
+        <h3><span class="id">DS-2</span> Business dashboard <span class="tag p0">P0</span></h3>
+        <p class="muted">About 8–10 engineer-days.</p>
+        <ul class="checks">
+          <li>Home defaults to the business view: KPI strip, what changed, folders, shared with me, recent and pinned.</li>
+          <li>Build view for builders: versions, publish state, agent activity, errors, quota warnings.</li>
+          <li>Grid/list, filters, breadcrumbs, skeletons, empty states, light and dark mode.</li>
+          <li>Manifest <code>home</code> block (or an agreed alternative) feeds the KPI strip.</li>
+          <li>Acceptance: a non-technical user can answer "how are we doing" and open the right app without seeing manifest or query language.</li>
+        </ul>
+      </section>
+      <section class="item">
+        <h3><span class="id">DS-3</span> Folders inside a workspace <span class="tag p0">P0</span></h3>
+        <p class="muted">About 12–16 engineer-days.</p>
+        <ul class="checks">
+          <li>Create, rename, nest, move and delete empty folders; one folder per app; drag and drop.</li>
+          <li>Viewer/Editor/Owner folder roles; effective permission is the lower of workspace and folder role.</li>
+          <li>Additive inheritance with an "Inherited from" badge.</li>
+          <li>Acceptance: a Finance builder creates "Reports" with "Close process" nested, and a workspace Viewer cannot edit either.</li>
+        </ul>
+      </section>
+      <section class="item">
+        <h3><span class="id">DS-4</span> Cross-workspace sharing, Viewer <span class="tag p0">P0</span></h3>
+        <p class="muted">About 12–16 engineer-days, including the security tests.</p>
+        <ul class="checks">
+          <li>Share an app or folder with a person or a whole workspace in the same org; folder shares cover future apps.</li>
+          <li>Share-aware access check beside <code>rbac.Effective</code>; listing, shell routing and MCP all use it.</li>
+          <li>"Shared with me" in the catalog and home; "From Finance" badges; revocation is immediate.</li>
+          <li>Audit rows in both workspaces; same-org enforcement; cross-org attempts refused.</li>
+          <li>Acceptance: a Sales member opens a Finance report, sees only that app, and cannot execute an action from the UI or MCP.</li>
+        </ul>
+      </section>
+      <section class="item">
+        <h3><span class="id">DS-5</span> User shares and org-wide teams <span class="tag p1">P1</span></h3>
+        <p class="muted">About 10–15 engineer-days.</p>
+        <ul class="checks">
+          <li>Manifest opt-in for actions from a share, or a distinct <code>shared</code> identity in <code>current_user_kind()</code>.</li>
+          <li>Publish-time warning when an app allows actions to shared users.</li>
+          <li>Org-wide teams, so a folder can be shared with "Finance / Controllers" across workspaces.</li>
+          <li>Acceptance: a shared user can run an opted-in action, RLS denies rows outside their scope, and the audit shows the shared identity.</li>
+        </ul>
+      </section>
+      <p class="muted">Estimates assume one full-stack engineer and reuse of the existing shell. They exclude the plans app (a separate plan) and the managed-hosting work in <a href="managed-hosting.html">Managed hosting</a>.</p>
+    </div>
+
+    <div class="card">
+      <h2 id="open">Open questions <a class="anchor" href="#open">#</a></h2>
+      <ul>
+        <li><strong>Dashboard KPIs.</strong> Manifest <code>home</code> block, a dedicated "home app", or platform-provided counts only? The mock needs app data.</li>
+        <li><strong>Folder override.</strong> Additive only, or a real "restrict" mode? Additive is the recommendation for phase 1.</li>
+        <li><strong>User shares.</strong> Manifest opt-in, a distinct shared identity, or never? This is the largest security decision.</li>
+        <li><strong>Demo form.</strong> Public Meadow app (dogfood) or a <code>meadow-cloud</code> endpoint?</li>
+        <li><strong>License.</strong> AGPL-3.0 or Apache-2.0? The site cannot claim open source until this is chosen.</li>
+        <li><strong>Plans app.</strong> Does it live on the vendor instance, and does the static export stay in the repo as the source of truth or a generated artifact?</li>
+        <li><strong>Teams.</strong> Are org-wide teams part of phase 1 (needed for cross-workspace team shares) or phase 2?</li>
+      </ul>
+    </div>
+  </main>
+</body>
+</html>
