@@ -4,7 +4,8 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
-mapfile -t staged < <(git diff --cached --name-only --diff-filter=ACM || true)
+staged=()
+while IFS= read -r f; do staged+=("$f"); done < <(git diff --cached --name-only --diff-filter=ACM || true)
 ((${#staged[@]} == 0)) && exit 0
 
 need_web_tsc=false
@@ -33,13 +34,13 @@ if ((${#go_fmt[@]} > 0)); then
     echo "$unformatted" >&2
     exit 1
   fi
-  declare -A seen=()
+  seen_keys=" "
   pkgs=()
   for f in "${go_fmt[@]}"; do
     dir="$(dirname "$f")"
     pkg="./${dir#./}"
-    [[ -n "${seen[$pkg]:-}" ]] && continue
-    seen[$pkg]=1
+    case "$seen_keys" in *" $pkg "*) continue ;; esac
+    seen_keys="$seen_keys$pkg "
     if go list "$pkg" &>/dev/null; then
       pkgs+=("$pkg")
     fi
