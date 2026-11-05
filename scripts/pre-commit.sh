@@ -5,7 +5,9 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 
 staged=()
-while IFS= read -r f; do staged+=("$f"); done < <(git diff --cached --name-only --diff-filter=ACM || true)
+while IFS= read -r f; do
+  [[ -n "$f" ]] && staged+=("$f")
+done < <(git diff --cached --name-only --diff-filter=ACM || true)
 ((${#staged[@]} == 0)) && exit 0
 
 need_web_tsc=false
@@ -34,13 +36,13 @@ if ((${#go_fmt[@]} > 0)); then
     echo "$unformatted" >&2
     exit 1
   fi
-  seen_keys=" "
+  seen=" "
   pkgs=()
   for f in "${go_fmt[@]}"; do
     dir="$(dirname "$f")"
     pkg="./${dir#./}"
-    case "$seen_keys" in *" $pkg "*) continue ;; esac
-    seen_keys="$seen_keys$pkg "
+    [[ "$seen" == *" $pkg "* ]] && continue
+    seen="$seen$pkg "
     if go list "$pkg" &>/dev/null; then
       pkgs+=("$pkg")
     fi
