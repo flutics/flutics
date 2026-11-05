@@ -1,7 +1,7 @@
 manifest: 1
 name: Plans
 slug: plans
-version: 0.1.12
+version: 0.3.0
 description: Roadmap, production readiness, managed hosting and the decision log, in one place.
 category: Product
 color: "#2563eb"
@@ -36,6 +36,19 @@ tables:
       insert: "true"
       update: "author_id = current_user_id()"
       delete: "author_id = current_user_id() or has_group('platform-admins') or has_group('it')"
+
+  item_claim:
+    columns:
+      item_ref: { type: text, required: true, unique: true, max_length: 160 }
+      plan_slug: { type: text, required: true, max_length: 60 }
+      item_key: { type: text, required: true, max_length: 80 }
+      assignee: { type: text, required: true, max_length: 120 }
+      lease_minutes: { type: int, default: 120, min: 5, max: 1440 }
+    indexes: [[plan_slug]]
+    rls:
+      select: "true"
+      insert: "true"
+      delete: "true"
 
 queries:
   - id: list_status
@@ -76,6 +89,16 @@ queries:
       limit: { type: int, default: 10, min: 1, max: 50 }
     rate_limit: 60/min
 
+  - id: list_claims
+    sql: |
+      select item_ref, plan_slug, item_key, assignee,
+             updated_at as claimed_at,
+             updated_at + make_interval(mins => lease_minutes) as lease_until,
+             (updated_at + make_interval(mins => lease_minutes)) < now() as expired
+      from item_claim
+      order by updated_at desc
+    rate_limit: 120/min
+
 actions:
   - id: set_item_status
     kind: merge_data
@@ -106,3 +129,54 @@ actions:
     args:
       id: {}
     rate_limit: 30/min
+
+  - id: claim_item
+    kind: transaction
+    args:
+      item_ref: { type: text, max_length: 160 }
+      plan_slug: { type: text, max_length: 60 }
+      item_key: { type: text, max_length: 80 }
+      assignee: { type: text, max_length: 120 }
+      lease_minutes: { type: int, default: 120, min: 5, max: 1440 }
+    assertions:
+      - id: free
+        sql: |
+          select coalesce(
+            (select updated_at + make_interval(mins => lease_minutes) < now() or assignee = :assignee
+             from item_claim where item_ref = :item_ref),
+            true)
+        error:
+          code: ITEM_LOCKED
+          message: "Another agent holds this item; wait for the lease to expire or pick another item."
+    mutations:
+      - kind: delete
+        table: item_claim
+        where: "item_ref = :item_ref"
+        optional: true
+      - kind: insert
+        table: item_claim
+        args:
+          item_ref: ":item_ref"
+          plan_slug: ":plan_slug"
+          item_key: ":item_key"
+          assignee: ":assignee"
+          lease_minutes: ":lease_minutes"
+    audit:
+      event: plans.item_claimed
+      payload: { item_ref: ":item_ref", assignee: ":assignee" }
+    rate_limit: 60/min
+
+  - id: release_item
+    kind: transaction
+    args:
+      item_ref: { type: text, max_length: 160 }
+      assignee: { type: text, max_length: 120, default: "" }
+    mutations:
+      - kind: delete
+        table: item_claim
+        where: "item_ref = :item_ref and (:assignee = '' or assignee = :assignee)"
+        optional: true
+    audit:
+      event: plans.item_released
+      payload: { item_ref: ":item_ref" }
+    rate_limit: 60/min
