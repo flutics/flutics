@@ -33,6 +33,7 @@ func oauthErrf(status int, oauthCode string, f string, a ...any) *Error {
 // MCPOAuthScopes are the OAuth scopes exposed for remote MCP clients.
 var MCPOAuthScopes = []string{
 	rbac.AppsRead, rbac.AppsCreate, rbac.AppsUpdate, rbac.AppsExecute,
+	AgentReadScope, AgentWriteScope,
 }
 
 // DefaultMCPOAuthScopes is used when the client omits the scope parameter.
@@ -133,7 +134,7 @@ func NormalizeOAuthScopes(in []string) ([]string, error) {
 			if p == "" {
 				continue
 			}
-			if !rbac.Valid(p) || !mcpOAuthScope(p) {
+			if (!rbac.Valid(p) && !ValidAgentScope(p)) || !mcpOAuthScope(p) {
 				return nil, oauthErrf(400, "invalid_scope", "unsupported scope %q", p)
 			}
 			if !seen[p] {

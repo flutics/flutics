@@ -58,11 +58,12 @@ func New(db *pgxpool.Pool, st storage.Storage, cfg config.Config) *Service {
 
 // Error carries an HTTP-ish status and a user-facing message.
 type Error struct {
-	Status    int    `json:"-"`
-	Code      string `json:"-"`
-	OAuthCode string `json:"-"` // RFC 6749/7591 error code for OAuth endpoints
-	Msg       string `json:"-"`
-	Detail    any    `json:"detail,omitempty"`
+	Status     int    `json:"-"`
+	Code       string `json:"-"`
+	OAuthCode  string `json:"-"` // RFC 6749/7591 error code for OAuth endpoints
+	Msg        string `json:"-"`
+	Detail     any    `json:"detail,omitempty"`
+	RetryAfter int    `json:"-"` // seconds; sent as Retry-After on 429
 }
 
 func (e *Error) Error() string { return e.Msg }

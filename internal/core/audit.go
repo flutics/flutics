@@ -8,6 +8,20 @@ import (
 )
 
 type requestMetaKey struct{}
+type agentCallKey struct{}
+
+// WithAgentCall marks a context as an MCP/agent tool call. The MCP loopback
+// sets it on the in-process API request so audits and action.executed events
+// say "via agent" even though the API sees an ordinary PAT.
+func WithAgentCall(ctx context.Context) context.Context {
+	return context.WithValue(ctx, agentCallKey{}, true)
+}
+
+// IsAgentCall reports whether ctx belongs to an agent tool call.
+func IsAgentCall(ctx context.Context) bool {
+	v, _ := ctx.Value(agentCallKey{}).(bool)
+	return v
+}
 
 // RequestMeta is attached to HTTP (and derived) contexts for audit rows.
 type RequestMeta struct {
@@ -109,6 +123,9 @@ type AuditFilter struct {
 	WorkspaceID string
 	Action      string
 	Actor       string
+	ActorKind   string // user | mcp | service | external | anonymous
+	Agent       bool   // mcp calls and agent.call/mcp.tool actions
+	Client      string // OAuth client or MCP client name/id
 	AppSlug     string
 	Outcome     string
 	From        *time.Time
@@ -206,6 +223,19 @@ func (s *Service) listAuditRows(ctx context.Context, f AuditFilter) ([]AuditEntr
 	if f.Outcome != "" {
 		q += ` and e.outcome = $` + itoa(n)
 		args = append(args, f.Outcome)
+		n++
+	}
+	if f.ActorKind != "" {
+		q += ` and e.actor_kind = $` + itoa(n)
+		args = append(args, f.ActorKind)
+		n++
+	}
+	if f.Agent {
+		q += ` and (e.actor_kind = 'mcp' or e.action in ('agent.call', 'mcp.tool'))`
+	}
+	if f.Client != "" {
+		q += ` and (coalesce(e.details->>'client_name','') ilike $` + itoa(n) + ` or coalesce(e.details->>'client_id','') ilike $` + itoa(n) + `)`
+		args = append(args, "%"+f.Client+"%")
 		n++
 	}
 	if f.Actor != "" {

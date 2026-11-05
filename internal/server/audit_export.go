@@ -11,7 +11,12 @@ import (
 
 func parseAuditFilter(c *Ctx) core.AuditFilter {
 	q := c.R.URL.Query()
-	f := core.AuditFilter{WorkspaceID: c.WS.ID, Action: q.Get("event"), Actor: q.Get("actor")}
+	f := core.AuditFilter{WorkspaceID: c.WS.ID, Action: q.Get("event"), Actor: q.Get("actor"),
+		ActorKind: q.Get("actor_kind"), Client: q.Get("client")}
+	switch q.Get("agent") {
+	case "1", "true", "yes":
+		f.Agent = true
+	}
 	if v := q.Get("limit"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
 			f.Limit = n

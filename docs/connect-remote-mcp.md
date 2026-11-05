@@ -26,7 +26,7 @@ If a client asks for OAuth fields manually:
 | Resource / MCP URL | `https://<domain>/mcp` |
 | Authorization server metadata | `https://<domain>/.well-known/oauth-authorization-server` |
 | Client ID | Register via dynamic registration, or ask an instance admin to pre-register a client |
-| Scopes | `apps:read apps:create apps:update apps:execute` (defaults if omitted) |
+| Scopes | `agent:read agent:write apps:read apps:create apps:update apps:execute` (defaults if omitted) |
 
 Instance admins can register a fixed client under **Settings → OAuth clients** and share the **Client ID** for clients that do not perform dynamic registration.
 
@@ -48,7 +48,21 @@ Instance admins can register a fixed client under **Settings → OAuth clients**
 - `POST /oauth/token` — `authorization_code` and `refresh_token`
 - `POST /oauth/revoke` — RFC 7009
 
-Personal access tokens (`mdw_pat_…`) continue to work for MCP and are unchanged.
+Personal access tokens (`mdw_pat_…`) continue to work for MCP. Add
+`agent:read` (queries) and `agent:write` (actions), or `agent:app:<slug>` to
+limit a token to named apps. Tokens without `agent:` scopes keep their existing
+access through `apps:read`/`apps:execute`.
+
+## Per-app tools and tool modes
+
+Published apps expose typed tools named `<app>__<id>`. A connection can choose
+`?tools=apps`, `?tools=generic` or `?tools=both` (default: both while the
+workspace exposes at most 60 per-app tools, otherwise generic tools plus your
+pinned apps). `/mcp?workspace=<slug>` binds the connection to one workspace;
+a PAT bound to one workspace makes the `workspace` argument optional.
+`describe_app` lists one app's exposed queries and actions with schemas and
+hints. Workspace admins control agent access, writes, confirmation and the
+per-token hourly budget under **Settings → Workspace → Agent access**.
 
 ## App links from MCP tools
 
