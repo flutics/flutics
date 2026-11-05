@@ -17,10 +17,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/meadow-platform/meadow/internal/agenttools"
 	"github.com/meadow-platform/meadow/internal/core"
 	"github.com/meadow-platform/meadow/internal/db"
 	"github.com/meadow-platform/meadow/internal/events"
@@ -97,6 +100,23 @@ type Server struct {
 	Draining atomic.Bool
 	// Ready, when set, adds checks to /readyz (e.g. Redis).
 	Ready func(ctx context.Context) error
+
+	agentToolsMu    sync.Mutex
+	agentToolsCache map[string]agentToolsCacheEntry
+}
+
+type agentToolsCacheEntry struct {
+	tools []*agenttools.Tool
+	apps  []agenttools.App
+	at    time.Time
+}
+
+// InvalidateAgentTools drops the per-user tool cache (publish, delete, settings
+// change). Other instances call it from the meadow_apps_changed LISTEN handler.
+func (s *Server) InvalidateAgentTools() {
+	s.agentToolsMu.Lock()
+	s.agentToolsCache = nil
+	s.agentToolsMu.Unlock()
 }
 
 // New builds the server and its route table.
@@ -140,6 +160,9 @@ func writeErr(w http.ResponseWriter, err error) {
 	if e, ok := core.AsError(err); ok {
 		status = e.Status
 		body = core.APIErrorBody(e)
+		if e.RetryAfter > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(e.RetryAfter))
+		}
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
