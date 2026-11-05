@@ -187,10 +187,12 @@ func (s *Service) AgentCursorOffset(cursor, appID, queryID string, args map[stri
 }
 
 // agentPageSQL wraps a declared query for stable paging. SQL is still the
-// stored, validated query; the wrapper only adds LIMIT/OFFSET parameters.
+// stored, validated query; the wrapper only adds LIMIT/OFFSET parameters. The
+// newlines keep a trailing `-- comment` from swallowing the closing
+// parenthesis and the LIMIT clause.
 func agentPageSQL(sql string, params int, pageSize, offset int) (string, []int) {
 	sql = strings.TrimRight(strings.TrimSpace(sql), ";")
-	wrapped := fmt.Sprintf("select * from (%s) q limit $%d offset $%d", sql, params+1, params+2)
+	wrapped := fmt.Sprintf("select * from (\n%s\n) q limit $%d offset $%d", sql, params+1, params+2)
 	return wrapped, []int{pageSize + 1, offset}
 }
 
