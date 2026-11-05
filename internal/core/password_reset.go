@@ -1,0 +1,146 @@
+package core
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/meadow-platform/meadow/internal/auth"
+)
+
+// PasswordResetTTL is how long an admin-issued reset link stays valid.
+const PasswordResetTTL = 60 * time.Minute
+
+// PasswordReset is the one-time result of issuing a reset link. URL carries the
+// raw token and is returned to the administrator only once.
+type PasswordReset struct {
+	URL       string    `json:"url"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// errInvalidReset is deliberately generic: it never reveals whether the token,
+// the user, or the account exists.
+var errInvalidReset = errf(400, "invalid or expired link")
+
+// canResetPassword reports whether a user signs in with a Meadow-managed
+// password. SCIM, SSO and Google directory users are managed by the IdP.
+func canResetPassword(u *User) bool {
+	return u.Source == "local" || u.Source == "invite"
+}
+
+// CreatePasswordReset issues a single-use reset token, invalidating any earlier
+// unused token for the same user. Only the token hash is stored.
+func (s *Service) CreatePasswordReset(ctx context.Context, userID, actorID string) (*PasswordReset, error) {
+	u, err := s.GetUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if !canResetPassword(u) {
+		return nil, errf(409, "this user is managed by your identity provider")
+	}
+	raw, err := auth.NewURLToken(32)
+	if err != nil {
+		return nil, err
+	}
+	expires := time.Now().Add(PasswordResetTTL)
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `update meadow.password_resets set used_at = now() where user_id = $1 and used_at is null`, userID); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `insert into meadow.password_resets(user_id, token_hash, expires_at, created_by) values ($1,$2,$3,$4)`,
+		userID, auth.HashToken(raw), expires, nullable(actorID)); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return &PasswordReset{URL: strings.TrimRight(s.Cfg.PublicURL, "/") + "/reset-password?token=" + raw, ExpiresAt: expires}, nil
+}
+
+// PasswordResetUser resolves a live reset token to its user. The error is
+// generic so callers cannot probe for accounts.
+func (s *Service) PasswordResetUser(ctx context.Context, raw string) (*User, error) {
+	var userID string
+	err := s.DB.QueryRow(ctx, `select user_id from meadow.password_resets
+		where token_hash = $1 and used_at is null and expires_at > now()`, auth.HashToken(strings.TrimSpace(raw))).Scan(&userID)
+	if noRows(err) {
+		return nil, errInvalidReset
+	}
+	if err != nil {
+		return nil, err
+	}
+	u, err := s.GetUser(ctx, userID)
+	if err != nil {
+		return nil, errInvalidReset
+	}
+	return u, nil
+}
+
+// ResetPassword consumes a reset token, sets the new password and revokes every
+// existing session, API token and OAuth grant for the user in one transaction.
+func (s *Service) ResetPassword(ctx context.Context, raw, password string) (*User, error) {
+	hash, err := auth.HashPassword(password)
+	if err != nil {
+		return nil, errf(400, "%v", err)
+	}
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	var userID string
+	err = tx.QueryRow(ctx, `update meadow.password_resets set used_at = now()
+		where token_hash = $1 and used_at is null and expires_at > now() returning user_id`,
+		auth.HashToken(strings.TrimSpace(raw))).Scan(&userID)
+	if noRows(err) {
+		return nil, errInvalidReset
+	}
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `update meadow.users set password_hash = $2 where id = $1`, userID, hash); err != nil {
+		return nil, err
+	}
+	if err := s.revokeUserAccessTx(ctx, tx, userID); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return s.GetUser(ctx, userID)
+}
+
+// RevokeUserAccess deletes sessions and revokes API tokens and OAuth grants.
+func (s *Service) RevokeUserAccess(ctx context.Context, userID string) error {
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if err := s.revokeUserAccessTx(ctx, tx, userID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (s *Service) revokeUserAccessTx(ctx context.Context, tx pgx.Tx, userID string) error {
+	if _, err := tx.Exec(ctx, `delete from meadow.sessions where user_id = $1`, userID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `update meadow.api_tokens set revoked_at = now() where user_id = $1 and revoked_at is null`, userID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `update meadow.oauth_grants set revoked_at = now() where user_id = $1 and revoked_at is null`, userID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `update meadow.oauth_access_tokens set revoked_at = now() where user_id = $1 and revoked_at is null`, userID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `update meadow.oauth_refresh_tokens set revoked_at = now() where user_id = $1 and revoked_at is null`, userID)
+	return err
+}
