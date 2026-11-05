@@ -204,7 +204,7 @@
 
     <div class="card">
       <h2 id="plans-app">Plans as a Meadow app <a class="anchor" href="#plans-app">#</a></h2>
-      <p><strong>Shipped</strong> as <code>plans</code> v0.1.3 in the <code>main</code> workspace: <a href="https://app.allanbr.net/w/main/apps/plans">app.allanbr.net/w/main/apps/plans</a>. The source is versioned in <a href="../apps/plans/README.md"><code>apps/plans/</code></a>; the pages under <code>plans/</code> stay the source of truth for prose.</p>
+      <p><strong>Shipped</strong> in the <code>main</code> workspace: <a href="https://app.allanbr.net/w/main/apps/plans">app.allanbr.net/w/main/apps/plans</a>. The source is versioned in <a href="../apps/plans/README.md"><code>apps/plans/</code></a>; the pages under <code>plans/</code> stay the source of truth for prose.</p>
       <p>The first version deliberately keeps prose out of Postgres. <code>scripts/build-content.py</code> extracts the index, sections, roadmap items, item sections (<code>PR-01</code>, <code>DS-1</code>, …) and the decision log into <code>src/content.ts</code>, so the app renders the same content offline and a republish never rewrites the HTML. Status changes and notes are the parts that need a database.</p>
       <div class="table-wrap">
         <table>
