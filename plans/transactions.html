@@ -134,7 +134,8 @@
         <li><strong>Mutations</strong>: reuse the existing <code>insert_data</code>/<code>merge_data</code>/
         <code>delete_data</code> semantics as <code>insert</code>/<code>merge</code>/<code>delete</code> steps
         targeting manifest tables only (validated against the schema like the single-table actions are), plus
-        <code>sequence.next</code>. No free-SQL mutations: updates/inserts are built from typed column values, so
+        <code>sequence.next</code>. The <code>merge</code> step validates but the executor returns 501 today
+        (use <code>update</code> + <code>insert</code>); it is the one platform piece left from this phase. No free-SQL mutations: updates/inserts are built from typed column values, so
         nothing user-authored is executed beyond the WHERE clauses, which are parsed and bound.</li>
         <li><strong>Errors</strong>: stable JSON contract —
         <code>{"error":{"code":"INVOICE_NOT_DRAFT","message":"…","assertion":"invoice_is_draft"}}</code> with HTTP
@@ -250,6 +251,9 @@
       <code>internal/core/transaction_test.go</code> and
       <code>scripts/test-transactions-docker.sh</code>. The Roadmap example dogfoods multi-table transactions
       (<code>move_issue</code>, <code>create_issue</code>) but is not the phase-4 acceptance target.</p>
+      <p><strong>Left:</strong> Phase 4 — the reference <code>erp-parties</code>/<code>erp-sales</code>/
+      <code>erp-billing</code> suite and the Dolibarr importer slice — plus the transaction <code>merge</code>
+      mutation (validated, executor returns 501; use <code>update</code> + <code>insert</code>).</p>
       <p><strong>Phase 4 validation</strong> (Dolibarr slice, not Roadmap):</p>
       <ul>
         <li>A production <code>issue_invoice</code> transaction action can be retried safely (idempotency key
