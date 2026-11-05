@@ -71,7 +71,7 @@
         <li class="checked">MCP over Streamable HTTP at <code>/mcp</code> in <code>meadow-server</code> (PAT, OAuth 2.1 for remote clients, or session auth, stateless, <code>MCP_SERVER_ENABLED</code>)</li>
         <li class="checked">Marketing site in <code>site/</code> (static, deploys separately)</li>
         <li class="checked">Issue-tracker app pattern: Linear-style boards, sprints, history, GFM comments, markdown descriptions, avatars and the sprint-start RLS fix (manifest upgrade tests in <code>internal/manifest</code>)</li>
-        <li class="checked">Transactional actions (phases 1–3): <code>kind: transaction</code> actions, state machines, sequences, idempotency, audit in the outbox, after-commit webhooks with dead letters (<a href="transactions.html">Transactions</a>
+        <li class="checked">Transactional actions (phases 1–3): <code>kind: transaction</code> actions, state machines, sequences, idempotency, audit in the outbox, after-commit webhooks with dead letters; the reference suite is app work in the <a href="dolibarr.html">Dolibarr plan</a> (<a href="transactions.html">Transactions</a>
         <a href="workspace-app-slugs.html">Workspace app slugs</a>)</li>
         <li class="checked">Self-hosting guide in <code>docs/hosting/</code>: VPS with Compose (Caddy, nginx, CyberPanel/OpenLiteSpeed), AWS ECS Fargate + ALB + RDS, Render, Fly.io / Railway / Kubernetes, upgrades, backups and scaling; Compose + Caddy/nginx/OpenLiteSpeed and a backup restore verified locally</li>
         <li class="checked"><code>meadow logout</code> revokes the CLI token server-side (<a href="production-readiness.html#pr-05">PR-05</a>)</li>
@@ -111,7 +111,6 @@
       <h2 id="next">Next (MVP hardening) <a class="anchor" href="#next">#</a></h2>
       <p>Items tagged with an ID are specified, with acceptance criteria, in <a href="production-readiness.html">Production readiness</a>.</p>
       <ul class="checks">
-        <li>Reference billing suite and importer slice, plus the <code>merge</code> transaction mutation (transactions phase 4; <a href="transactions.html#suite">plan</a>) <a href="transactions.html#suite"><span class="tag p1">P1</span></a></li>
         <li>Managed hosting: <code>meadow-control</code> plane, one dedicated RDS instance per tenant, upgrades with rollback, backups and concierge onboarding at $100/month for up to 50 users (<a href="managed-hosting.html">plan</a>) <a href="managed-hosting.html"><span class="tag p1">P1</span></a></li>
         <li>Business dashboard, app folders and Viewer-first cross-workspace sharing (<a href="dashboard-folders-sharing.html">plan</a>); includes the Go/licence/landing slice (DS-1) and user shares plus org-wide teams (DS-5) <a href="dashboard-folders-sharing.html"><span class="tag p1">P1</span></a></li>
         <li>Managed hosting, self-serve and scale (MH-4): metering, plan changes and the second cell after the concierge launch (<a href="managed-hosting.html">plan</a>) <a href="managed-hosting.html"><span class="tag p2">P2</span></a></li>
@@ -140,6 +139,7 @@
       <h2 id="deferred">Deferred (future work) <a class="anchor" href="#deferred">#</a></h2>
       <ul>
         <li><strong>Snowflake polish:</strong> live MDW-96 check against a real account, richer admin test-connection UX, async/partition edge cases. Core execution shipped in MDW-44.</li>
+        <li><strong>Transaction <code>merge</code> mutation:</strong> the validator accepts it, but the executor returns 501 (MDW-23); use <code>update</code> + <code>insert</code>.</li>
         <li><strong>Dolibarr example apps and importer:</strong> see <a href="dolibarr.html">Dolibarr on Meadow</a> (needs bulk import, computed line totals, PDF output and cross-app references; numbering sequences and file attachments ship).</li>
         <li><strong>Automations:</strong> declarative event subscribers (<code>on: deal.won</code> → run action) inside Meadow. Until then, people build automations on other platforms using signed webhooks.</li>
         <li><strong>Workflow runners:</strong> a pluggable interface that hands complex flows to an external engine (LastCron first, then Prefect, Airflow, Dagster, Temporal, Step Functions). Each adapter would start a run with event data, report status back, and let the flow call Meadow actions with a scoped token. No workflow engine is built into Meadow; if a native one is ever needed, build it on Temporal’s Go SDK.</li>
