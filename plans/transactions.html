@@ -86,7 +86,7 @@
               <td>Not in this plan. Stays deferred.</td>
               <td>The brief itself says primitives first. See <a href="#not-now">§7</a>.</td></tr>
           <tr><td>Documents/PDF subsystem</td>
-              <td>Contract only: outbox topic → signed webhook. Storage of files follows the <a href="dolibarr.html">Dolibarr plan</a> phase 2.</td>
+              <td>Contract only: outbox topic → signed webhook. File uploads ship (<code>uploads:</code> slots); only PDF rendering is left.</td>
               <td>No worker/PDF runtime is needed to prove the safety story; Prefect (or any external service) receives the webhook.</td></tr>
         </tbody>
       </table></div>
@@ -216,8 +216,9 @@
       </ol>
       <p>The PDF/Prefect story is then exactly the brief's: commit invoice → outbox row → worker webhooks the
       renderer → the renderer calls back a scoped <code>record_pdf</code> transaction action that stores
-      <code>pdf_status</code>/<code>document_id</code>. No new runtime is needed to prove it; the
-      <code>file</code> column type and attachment endpoints remain Dolibarr-plan phase 2 work.</p>
+      <code>pdf_status</code>/<code>document_id</code>. No new runtime is needed to prove it; file
+      uploads (<code>uploads:</code> slots, staged uploads, download URLs) ship today, so only the PDF
+      renderer is missing.</p>
       <p>Effort: <strong>3–4 d</strong> (dispatcher extension, dead-letter state, Events-page rendering, tests).</p>
     </div>
 
@@ -278,8 +279,9 @@
           signed webhooks are the integration surface.</li>
         <li><strong>Per-action permission matrix, field/document policies, service identities:</strong> the group
           check covers v1; revisit when a real app needs finer grants.</li>
-        <li><strong>Documents subsystem (file columns, virus scanning, retention):</strong> Dolibarr plan phase 2;
-          this plan only defines the outbox/webhook contract.</li>
+        <li><strong>Documents subsystem (virus scanning, retention, PDF rendering):</strong> file columns and
+          uploads ship; scanning, retention policy and PDF rendering are open; this plan only defines the
+          outbox/webhook contract.</li>
         <li><strong>Later — reusable validations and computed defaults:</strong> named manifest validations compiled to
           <code>CHECK</code> constraints or pre-write checks (field-level errors), plus computed defaults on update
           when the client omits columns (<code>updated_by: $user_id</code>, derived fields). Status transitions are

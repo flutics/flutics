@@ -103,6 +103,22 @@ Several agents work this repository at once. The roadmap and the plan
 checklists live in the plans app (`main` workspace,
 https://app.allanbr.net/w/main/apps/plans); the HTML under `plans/` is the prose.
 
+**Read the item in the Plans app first.** The HTML gives the plan, but live
+status, notes, blockers and who holds an item are in the app. Over the remote
+MCP (`meadow mcp`, or the hosted `/mcp` endpoint) query the `plans` app in the
+`main` workspace before you start:
+
+- `get_app` — the app, its `url` and current version.
+- `run_query` with `list_status` — every item's live status, owner and note
+  (`{"workspace":"main","app":"plans","id":"list_status"}`).
+- `run_query` with `list_claims` — who holds what, and until when.
+- `run_query` with `list_notes` and `plan_slug` — decisions, blockers and
+  hand-off notes for that plan.
+- `run_query` with `recent_changes` — what other agents changed most recently.
+
+Treat the app as the source of truth when it disagrees with the HTML: the HTML
+is regenerated from git, the app has the newest status and notes.
+
 **Before starting an item, claim it.** The claim is the lock:
 
 ```bash
