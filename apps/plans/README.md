@@ -24,6 +24,14 @@ apps/plans/
   `plan_notes`, `item_claim`). They survive republishes and are editable from
   the app and through MCP.
 
+## Relationship to the Roadmap app
+
+`roadmap` (same `main` workspace) is the Linear-style engineering issue tracker
+(MDW-### tickets, sprints, comments, history). `plans` is the plan prose and
+item status. An item can have both: keep the ticket and the Plans status in
+step when you start and finish, and treat a disagreement as a signal to check
+the code before assuming the work is open.
+
 ## Publish
 
 ```bash
