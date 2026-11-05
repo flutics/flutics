@@ -19,6 +19,7 @@ internal/           manifest, core (publish, runtime, sharing), server (HTTP, SC
                     rbac, auth, storage, events, db (migrations), seed, testdb
 web/                shell SPA (React + antd + Vite) and the app toolchain (import map + SDK)
 skills/meadow-apps/ SKILL.md for agents building apps on Meadow
+apps/plans/         the plans as a Meadow app (manifest, frontend, generated content)
 plans/              HTML plans: index, roadmap + decision log, production readiness, agent access, …
 ```
 
@@ -55,7 +56,12 @@ The script starts a throwaway Postgres and the image on `:18080`, signs in as th
 seeded admin, loads the shell and fails on uncaught page errors or console
 errors. Run `cd web && npx playwright install chromium` once per machine.
 Override the image, ports or password with `MEADOW_E2E_IMAGE`,
-`MEADOW_E2E_PORT`, `MEADOW_E2E_CONTENT_PORT` and `MEADOW_E2E_PASSWORD`.
+`MEADOW_E2E_PORT`, `MEADOW_E2E_CONTENT_PORT` and `MEADOW_E2E_PASSWORD`. Set
+`MEADOW_E2E_KEEP=1` to leave the containers and network running (they are
+removed on exit otherwise, which is why nothing shows up in Docker Desktop).
+
+Pull requests get the same check automatically in
+`.github/workflows/pr-image.yml` (build the image, then run the smoke test).
 
 ## Ground rules
 

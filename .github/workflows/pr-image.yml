@@ -1,0 +1,52 @@
+name: PR image
+
+# Build the pull request's container image and run the Playwright smoke test
+# against it. The full CI workflow (ci.yml) is dispatch-only; this one gives
+# every pull request a working image and a browser check.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+concurrency:
+  group: pr-image-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    name: Build and smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install Playwright dependencies
+        working-directory: web
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Build image
+        run: docker build -t meadow:pr .
+
+      - name: Smoke test the image
+        env:
+          MEADOW_E2E_IMAGE: meadow:pr
+        run: ./scripts/e2e-docker.sh
+
+      - name: Upload Playwright results
+        if: failure()
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
+        with:
+          name: playwright-results
+          path: web/test-results/
+          if-no-files-found: ignore

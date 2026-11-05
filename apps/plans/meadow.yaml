@@ -1,0 +1,108 @@
+manifest: 1
+name: Plans
+slug: plans
+version: 0.1.4
+description: Roadmap, production readiness, managed hosting and the decision log, in one place.
+category: Product
+color: "#2563eb"
+toolchain: "2026.10"
+owners: [group:platform-admins]
+
+tables:
+  item_status:
+    columns:
+      item_ref: { type: text, required: true, unique: true, max_length: 160 }
+      plan_slug: { type: text, required: true, max_length: 60 }
+      item_key: { type: text, required: true, max_length: 60 }
+      status: { type: enum, values: [done, in_progress, next, deferred, blocked], default: next }
+      owner: { type: text, max_length: 120 }
+      note: { type: text, max_length: 2000 }
+    indexes: [[plan_slug]]
+    rls:
+      select: "true"
+      insert: "true"
+      update: "true"
+      delete: "has_group('platform-admins') or has_group('it')"
+
+  plan_notes:
+    columns:
+      plan_slug: { type: text, required: true, max_length: 60 }
+      section_anchor: { type: text, max_length: 80 }
+      body: { type: text, required: true, max_length: 4000 }
+      author_id: { type: user, default: $user_id }
+    indexes: [[plan_slug]]
+    rls:
+      select: "true"
+      insert: "true"
+      update: "author_id = current_user_id()"
+      delete: "author_id = current_user_id() or has_group('platform-admins') or has_group('it')"
+
+queries:
+  - id: list_status
+    sql: |
+      select item_ref, plan_slug, item_key, status, owner, note, updated_at
+      from item_status
+      order by updated_at desc
+    rate_limit: 120/min
+
+  - id: list_notes
+    sql: |
+      select n.id, n.plan_slug, n.section_anchor, n.body, n.created_at,
+             n.author_id, u.name as author
+      from plan_notes n
+      left join meadow_users u on u.id = n.author_id
+      where n.plan_slug = :plan_slug
+      order by n.created_at desc
+      limit :limit
+    args:
+      plan_slug: { type: text, max_length: 60 }
+      limit: { type: int, default: 50, min: 1, max: 200 }
+    rate_limit: 120/min
+
+  - id: note_counts
+    sql: |
+      select plan_slug, count(*)::int as notes
+      from plan_notes
+      group by plan_slug
+    rate_limit: 60/min
+
+  - id: recent_changes
+    sql: |
+      select item_ref, plan_slug, item_key, status, owner, updated_at
+      from item_status
+      order by updated_at desc
+      limit :limit
+    args:
+      limit: { type: int, default: 10, min: 1, max: 50 }
+    rate_limit: 60/min
+
+actions:
+  - id: set_item_status
+    kind: merge_data
+    table: item_status
+    key: [item_ref]
+    upsert: true
+    args:
+      item_ref: {}
+      plan_slug: {}
+      item_key: {}
+      status: { optional: true }
+      owner: { optional: true }
+      note: { optional: true }
+    rate_limit: 60/min
+
+  - id: add_note
+    kind: insert_data
+    table: plan_notes
+    args:
+      plan_slug: {}
+      section_anchor: { optional: true }
+      body: {}
+    rate_limit: 30/min
+
+  - id: delete_note
+    kind: delete_data
+    table: plan_notes
+    args:
+      id: {}
+    rate_limit: 30/min

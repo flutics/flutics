@@ -21,6 +21,7 @@ internal/        manifest, core (publish, runtime, sharing), server (HTTP, SCIM,
 web/             shell SPA (React, antd, Vite) and the app toolchain (import map + SDK)
 site/            marketing site (static Vite + React; own README, deploys separately)
 skills/meadow-apps/SKILL.md   guide for coding agents
+apps/plans/      the plans as a Meadow app (see apps/plans/README.md)
 AGENTS.md        rules for agents working on this repo (keep README.md and plans/ current)
 plans/           roadmap, decision log and design plans (HTML; open plans/index.html)
 ```
@@ -152,8 +153,8 @@ free-tier limits): [render.md](docs/hosting/render.md).
 
 ### CI
 
-GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on
-every push and pull request to `main` with three parallel jobs:
+GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) is
+dispatch-only and runs three parallel jobs:
 
 | Job | Checks |
 | --- | --- |
@@ -163,6 +164,11 @@ every push and pull request to `main` with three parallel jobs:
 
 Go and npm dependencies are cached; newer runs on the same branch cancel in-flight
 workflows.
+
+[`.github/workflows/pr-image.yml`](.github/workflows/pr-image.yml) runs on every
+pull request: it builds the image and runs `scripts/e2e-docker.sh`, which signs
+in to the built image and fails on page or console errors. Set
+`MEADOW_E2E_KEEP=1` locally to keep the containers running after the test.
 
 ### Tests
 
