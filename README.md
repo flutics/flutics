@@ -429,9 +429,13 @@ React Router links so modifier-clicks and “open in new tab” work natively.
 **Identity and access.**
 - Local accounts: argon2id; sessions in an httpOnly, Secure, SameSite=Lax cookie,
   plus a CSRF token header and an Origin check on unsafe methods.
-- **Admin-issued password reset:** a workspace admin (`users:update`) can create a
-  one-time reset link for a local account from **Users → ⋯ → Reset password**
-  (`POST /api/v1/workspaces/{ws}/users/{id}/password-reset`). The response is
+- **Admin-issued password reset:** an instance administrator can create a
+  one-time reset link for any local account from **Users → ⋯ → Reset password**
+  (`POST /api/v1/admin/users/{id}/password-reset`, instance administrators
+  only). The target does not have to belong to the current workspace: the
+  password unlocks a login identity that may hold Owner or Admin authority in
+  another workspace, so workspace administrators cannot issue resets. The
+  response is
   `{"url": "<shell>/reset-password?token=…", "expires_at": …}`; the raw token is
   never stored and never returned again. Links expire after 60 minutes, work
   once, and issuing a new link invalidates the previous unused one. The user
