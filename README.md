@@ -303,11 +303,15 @@ workspace switches, `agent:app:<slug>` scopes (both apps), group requirements
 and confirmation rules apply before anything runs. Imports still need an
 approved grant; the runtime enforces that separately.
 
-Agent query paging is only enabled for queries with an `order by`: LIMIT/OFFSET
-alone cannot promise stable pages, so an unordered query comes back as one
-bounded page with `truncated: true` and no cursor. When a page is trimmed to fit
-the byte budget, the response keeps a signed `next_cursor` for the rows actually
-returned, so a client can always walk to the end without skipping rows.
+Agent query paging is only enabled for queries with a top-level `order by`:
+LIMIT/OFFSET alone cannot promise stable pages, so an unordered query comes back
+as one bounded page with `truncated: true` and no cursor. An `order by` inside a
+window function, subquery or CTE does not count, because it does not order the
+rows the query returns. The ordering must be unique — add a tiebreaker such as
+`order by created_at, id` — since ties on a non-unique key are not stable across
+pages. When a page is trimmed to fit the byte budget, the response keeps a
+signed `next_cursor` for the rows actually returned, so a client can always walk
+to the end without skipping rows.
 
 Connections choose a tool mode with `?tools=apps`, `generic` or `both`
 (default: both while the workspace exposes at most 60 per-app tools, otherwise
