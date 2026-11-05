@@ -44,6 +44,7 @@ type AppInfo struct {
 	URL           string       `json:"url,omitempty"`
 	PublicLink    string       `json:"public_url,omitempty"`
 	ContentURL    string       `json:"content_url,omitempty"`
+	FolderID      *string      `json:"folder_id,omitempty"`
 	CanManage     bool         `json:"can_manage"`
 }
 
@@ -65,7 +66,7 @@ type VersionInfo struct {
 }
 
 const appSelect = `select a.id, a.workspace_id, w.slug, a.kind, a.slug, a.name, a.description, a.category, a.color,
-	v.version, v.id, v.toolchain, v.published_at, a.created_by, coalesce(u.name, ''), a.repo_url, v.manifest
+	v.version, v.id, v.toolchain, v.published_at, a.created_by, coalesce(u.name, ''), a.repo_url, a.folder_id, v.manifest
 	from meadow.apps a
 	join meadow.workspaces w on w.id = a.workspace_id
 	join meadow.app_versions v on v.id = a.current_version_id
@@ -78,7 +79,7 @@ func (s *Service) scanApps(ctx context.Context, rows pgx.Rows) ([]*AppInfo, erro
 		a := &AppInfo{}
 		var mj []byte
 		if err := rows.Scan(&a.ID, &a.WorkspaceID, &a.WorkspaceSlug, &a.Kind, &a.Slug, &a.Name, &a.Description, &a.Category, &a.Color,
-			&a.Version, &a.VersionID, &a.Toolchain, &a.PublishedAt, &a.CreatedBy, &a.OwnerName, &a.RepoURL, &mj); err != nil {
+			&a.Version, &a.VersionID, &a.Toolchain, &a.PublishedAt, &a.CreatedBy, &a.OwnerName, &a.RepoURL, &a.FolderID, &mj); err != nil {
 			return nil, err
 		}
 		if m, err := manifest.FromJSON(mj); err == nil {
