@@ -166,6 +166,9 @@ func (s *Service) PruneAuditEvents(ctx context.Context, retentionDays int) (int6
 }
 
 func normalizeActorKind(ctx context.Context, actor, fallback string) string {
+	if IsAgentCall(ctx) {
+		return "mcp"
+	}
 	rm := RequestMetaFrom(ctx)
 	switch rm.ActorKind {
 	case "session", "pat":

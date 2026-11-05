@@ -201,8 +201,14 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 	goBG(func() { node.RunHeartbeat(bg) })
 	goBG(func() { svc.RunUsageFlusher(bg) })
 	svc.StartAuditWriter(bg)
+	var srv *server.Server
 	handlers := map[string]func(string){
 		cluster.ChanSettings: func(key string) { svc.OnSettingsChanged(bg, key, log) },
+		cluster.ChanApps: func(string) {
+			if srv != nil {
+				srv.InvalidateAgentTools()
+			}
+		},
 	}
 	if outbox != nil {
 		handlers[cluster.ChanOutbox] = func(string) { outbox.Wake() }
@@ -258,7 +264,7 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 		}
 	}
 
-	srv := server.New(svc)
+	srv = server.New(svc)
 	srv.Tel, srv.Upd, srv.Node = tel, upd, node.ID
 	if pg, ok := limiter.(ratelimit.Pinger); ok && limiter.Kind() == "redis" {
 		srv.Ready = func(ctx context.Context) error {

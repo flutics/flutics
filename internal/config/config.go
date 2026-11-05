@@ -94,6 +94,10 @@ type Config struct {
 
 	// MCPEnabled serves MCP over Streamable HTTP at /mcp (MCP_SERVER_ENABLED, default true).
 	MCPEnabled bool
+	// AgentResultBytes caps one agent tool result (MEADOW_AGENT_RESULT_BYTES,
+	// default 256 KB). AgentPageRows is the default agent page size.
+	AgentResultBytes int
+	AgentPageRows    int
 
 	// Per-query limits (defaults and instance ceilings; see README).
 	DefaultQueryTimeout time.Duration
@@ -367,6 +371,8 @@ func Load() Config {
 		UpdaterURL:          strings.TrimRight(strings.TrimSpace(os.Getenv("MEADOW_UPDATER_URL")), "/"),
 		UpdaterToken:        strings.TrimSpace(os.Getenv("MEADOW_UPDATER_TOKEN")),
 		MCPEnabled:          boolDefault("MCP_SERVER_ENABLED", true),
+		AgentResultBytes:    intEnv("MEADOW_AGENT_RESULT_BYTES", 256<<10),
+		AgentPageRows:       intEnv("MEADOW_AGENT_PAGE_ROWS", 100),
 
 		DefaultQueryTimeout: durEnv("MEADOW_DEFAULT_QUERY_TIMEOUT", 10*time.Second),
 		DefaultMaxRows:      intEnv("MEADOW_DEFAULT_MAX_ROWS", 5000),

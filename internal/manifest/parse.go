@@ -20,6 +20,7 @@ type rawManifest struct {
 	Color         string     `yaml:"color"`
 	Version       string     `yaml:"version"`
 	Toolchain     string     `yaml:"toolchain"`
+	Agent         string     `yaml:"agent"`
 	Owners        []string   `yaml:"owners"`
 	Connections   yaml.Node  `yaml:"connections"`
 	Sequences     []Sequence `yaml:"sequences"`
@@ -61,6 +62,7 @@ type rawTable struct {
 type rawQuery struct {
 	ID             string    `yaml:"id"`
 	Description    string    `yaml:"description"`
+	Agent          yaml.Node `yaml:"agent"`
 	SQL            string    `yaml:"sql"`
 	Connection     string    `yaml:"connection"`
 	Role           string    `yaml:"role"`
@@ -77,6 +79,7 @@ type rawQuery struct {
 type rawAction struct {
 	ID             string             `yaml:"id"`
 	Description    string             `yaml:"description"`
+	Agent          yaml.Node          `yaml:"agent"`
 	Kind           string             `yaml:"kind"`
 	Connection     string             `yaml:"connection"`
 	Table          string             `yaml:"table"`
@@ -155,6 +158,36 @@ func decodeArgs(n *yaml.Node, path string) ([]*Arg, error) {
 	return args, err
 }
 
+// decodeAgent accepts agent: true|false or agent: {enabled: true, confirm: true}.
+// The second result is the confirmation flag (actions only).
+func decodeAgent(n *yaml.Node, path string) (*bool, bool, error) {
+	if n == nil || n.Kind == 0 || (n.Kind == yaml.ScalarNode && (n.Tag == "!!null" || n.Value == "")) {
+		return nil, false, nil
+	}
+	switch n.Kind {
+	case yaml.ScalarNode:
+		var v bool
+		if err := n.Decode(&v); err != nil {
+			return nil, false, &ParseError{fmt.Sprintf("%s: must be true or false", path)}
+		}
+		return &v, false, nil
+	case yaml.MappingNode:
+		var spec struct {
+			Enabled *bool `yaml:"enabled"`
+			Confirm bool  `yaml:"confirm"`
+		}
+		if err := strictMappingKeys(n, path, map[string]bool{"enabled": true, "confirm": true}); err != nil {
+			return nil, false, err
+		}
+		if err := n.Decode(&spec); err != nil {
+			return nil, false, &ParseError{fmt.Sprintf("%s: %v", path, err)}
+		}
+		return spec.Enabled, spec.Confirm, nil
+	default:
+		return nil, false, &ParseError{fmt.Sprintf("%s: must be true, false or {enabled, confirm} (line %d)", path, n.Line)}
+	}
+}
+
 // Parse decodes meadow.yaml into the normalized Manifest form. It performs no
 // semantic validation; call Validate for that.
 func Parse(src []byte) (*Manifest, error) {
@@ -175,7 +208,7 @@ func Parse(src []byte) (*Manifest, error) {
 	}
 	m := &Manifest{
 		Manifest: raw.Manifest, Kind: raw.Kind, Name: raw.Name, Slug: raw.Slug, Description: strings.TrimSpace(raw.Description),
-		Workspace: raw.Workspace, Category: raw.Category, Color: raw.Color, Version: raw.Version, Toolchain: raw.Toolchain,
+		Workspace: raw.Workspace, Category: raw.Category, Color: raw.Color, Version: raw.Version, Toolchain: raw.Toolchain, Agent: raw.Agent,
 		Owners: raw.Owners, Connections: []*Connection{}, Imports: raw.Imports, Uploads: raw.Uploads, Access: raw.Access, Permissions: raw.Permissions,
 		Sequences: raw.Sequences, Tables: []*Table{}, Queries: []*Query{}, Actions: []*Action{},
 	}
@@ -220,7 +253,11 @@ func Parse(src []byte) (*Manifest, error) {
 		if err != nil {
 			return nil, err
 		}
-		m.Queries = append(m.Queries, &Query{ID: rq.ID, Description: rq.Description, SQL: strings.TrimSpace(rq.SQL), Connection: rq.Connection,
+		agent, _, err := decodeAgent(&rq.Agent, fmt.Sprintf("queries[%d].agent", i))
+		if err != nil {
+			return nil, err
+		}
+		m.Queries = append(m.Queries, &Query{ID: rq.ID, Description: rq.Description, Agent: agent, SQL: strings.TrimSpace(rq.SQL), Connection: rq.Connection,
 			Role: rq.Role, Warehouse: rq.Warehouse, Database: rq.Database, Schema: rq.Schema,
 			Args: args, RateLimit: rq.RateLimit, Limits: rq.Limits, AllowExternal: rq.AllowExternal, AllowAnonymous: rq.AllowAnonymous})
 	}
@@ -229,7 +266,11 @@ func Parse(src []byte) (*Manifest, error) {
 		if err != nil {
 			return nil, err
 		}
-		m.Actions = append(m.Actions, &Action{ID: ra.ID, Description: ra.Description, Kind: ra.Kind, Connection: ra.Connection, Table: ra.Table, Key: ra.Key,
+		agent, confirm, err := decodeAgent(&ra.Agent, fmt.Sprintf("actions[%d].agent", i))
+		if err != nil {
+			return nil, err
+		}
+		m.Actions = append(m.Actions, &Action{ID: ra.ID, Description: ra.Description, Agent: agent, AgentConfirm: confirm, Kind: ra.Kind, Connection: ra.Connection, Table: ra.Table, Key: ra.Key,
 			Upsert: ra.Upsert, Args: args, RateLimit: ra.RateLimit, Limits: ra.Limits, Request: ra.Request, Require: ra.Require,
 			AllowExternal: ra.AllowExternal, AllowAnonymous: ra.AllowAnonymous,
 			Assertions: ra.Assertions, Mutations: ra.Mutations, Audit: ra.Audit, AfterCommit: ra.AfterCommit})
