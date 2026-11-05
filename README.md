@@ -198,6 +198,16 @@ It starts a throwaway Postgres and the image on `:18080`, signs in as
 `admin@acme.test`, loads the shell and fails on uncaught page errors or console
 errors. Run `cd web && npx playwright install chromium` once per machine.
 
+The all-in-one image (`scripts/build-aio.sh`, the one released to Docker Hub)
+runs its own Postgres, so test it with `MEADOW_E2E_AIO=1`:
+
+```bash
+MEADOW_E2E_AIO=1 MEADOW_E2E_IMAGE=allanbru/meadow:1.7.6 scripts/e2e-docker.sh
+```
+
+It creates the first admin from `MEADOW_E2E_EMAIL` and `MEADOW_E2E_PASSWORD`
+instead of seeding a demo workspace, and does not start a database container.
+
 ## Build an app
 
 ```bash
