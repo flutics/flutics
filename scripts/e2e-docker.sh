@@ -2,6 +2,9 @@
 # Playwright smoke test against an already-built Meadow image.
 # Starts a throwaway Postgres and the image, signs in, loads the shell and
 # fails on uncaught page errors or console errors.
+#
+# MEADOW_E2E_KEEP=1 leaves the containers and network running (and prints their
+# names) so you can open them in Docker Desktop or keep clicking around.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -13,12 +16,19 @@ db=meadow-e2e-db
 api=meadow-e2e-api
 net=meadow-e2e
 
+keep="${MEADOW_E2E_KEEP:-0}"
 cleanup() {
+  if [ "$keep" = "1" ]; then
+    echo "kept $api and $db on http://localhost:$port (MEADOW_E2E_KEEP=1)" >&2
+    return
+  fi
   docker rm -f "$api" "$db" >/dev/null 2>&1 || true
   docker network rm "$net" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
-cleanup
+# Always start clean; keep only changes whether we tear down at the end.
+docker rm -f "$api" "$db" >/dev/null 2>&1 || true
+docker network rm "$net" >/dev/null 2>&1 || true
 
 docker network create "$net" >/dev/null
 docker run -d --name "$db" --network "$net" \
