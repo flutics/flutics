@@ -119,6 +119,14 @@ MCP (`meadow mcp`, or the hosted `/mcp` endpoint) query the `plans` app in the
 Treat the app as the source of truth when it disagrees with the HTML: the HTML
 is regenerated from git, the app has the newest status and notes.
 
+**The Roadmap app is the ticket tracker.** `roadmap` (same workspace) holds the
+MDW-### engineering tickets, sprints and history; `plans` holds the plan prose,
+item status and notes. When an item has a ticket, keep both current: move the
+ticket to `in_progress` when you start and `done` when the work lands, and set
+the Plans status in the same pass. A ticket that is `done` while Plans says
+`next` (or the reverse) means one of the two was not updated — check the code
+and comments before treating the item as open.
+
 **Before starting an item, claim it.** The claim is the lock:
 
 ```bash
