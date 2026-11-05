@@ -34,6 +34,7 @@ jobs:
         run: |
           npm ci
           npx playwright install --with-deps chromium
+          npx tsc -p ../apps/plans/tsconfig.json
 
       - name: Build image
         run: docker build -t meadow:pr .
