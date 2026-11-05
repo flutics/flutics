@@ -20,16 +20,15 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd/ cmd/
 COPY internal/ internal/
-RUN go build -trimpath -ldflags="-s -w -X github.com/meadow-platform/meadow/internal/version.Version=${VERSION}" -o /out/meadow-server ./cmd/meadow-server \
- && go build -trimpath -ldflags="-s -w -X github.com/meadow-platform/meadow/internal/version.Version=${VERSION}" -o /out/meadow ./cmd/meadow
+RUN go build -trimpath -ldflags="-s -w -X github.com/meadow-platform/meadow/internal/version.Version=${VERSION}" -o /out/meadow-server ./cmd/meadow-server
 
 # 3. Runtime
 FROM alpine:3.21
 ARG UPDATE_IMAGE=
-RUN apk add --no-cache ca-certificates tzdata git postgresql17-client \
+RUN apk add --no-cache ca-certificates tzdata postgresql17-client \
  && adduser -D -u 10001 meadow
 WORKDIR /app
-COPY --from=go /out/meadow-server /out/meadow /usr/local/bin/
+COPY --from=go /out/meadow-server /usr/local/bin/
 COPY --from=web /src/web/dist ./web/dist
 COPY --from=web /src/web/dist-toolchain ./web/dist-toolchain
 RUN mkdir -p /app/data && chown meadow /app/data

@@ -3,7 +3,14 @@
 ## Unreleased
 
 ### Changed
+- **Smaller images.** The runtime stages carry only what the server needs: the all-in-one image is 32.8 MB compressed (was 46.2 MB) and the two-process image is 21.2 MB (was 32.7 MB). The `meadow` CLI and `git` are no longer bundled; install the CLI with `go install github.com/meadow-platform/meadow/cmd/meadow@latest` and run it on your machine, not inside the container.
 - **Build:** the web stage of both images builds on the build platform, so cross-building (for example `linux/amd64` on Apple Silicon) no longer crashes esbuild under QEMU. Release images are published for `linux/amd64` and `linux/arm64`.
+
+### Added
+- **CI:** `release.yml` publishes the multi-arch all-in-one image to GHCR on a `v*` tag (and on `VERSION` changes), pulls it back and smoke-tests it, then creates the GitHub Release from this changelog.
+- **CI:** `pr-image.yml` builds and smoke-tests both images, publishes same-repo PRs at `ghcr.io/<owner>/meadow:pr-<number>` and comments the `docker run` command.
+- **CI:** `site.yml` deploys the marketing site to Cloudflare Pages — production on `main`, a preview URL on PRs that touch `site/`.
+- **Render:** `previews.generation: automatic` gives every pull request a full copy of the demo environment (services, database, site) that expires after 14 days.
 
 ## 1.7.6 — 2026-11-05
 
