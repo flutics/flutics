@@ -80,6 +80,12 @@ func (s *Server) buildRoutes() []Route {
 		{"POST", ws + "/apps/{slug}/token", Session, rbac.AppsRead + "|" + externalPerm, s.appToken},
 		{"POST", ws + "/apps/{slug}/queries/{id}", User, rbac.AppsRead + "|" + externalPerm, s.runQuery},
 		{"POST", ws + "/apps/{slug}/actions/{id}", User, rbac.AppsExecute + "|" + externalPerm, s.runAction},
+		// agent access (per-app tools, calls and admin switches)
+		{"GET", ws + "/agent/tools", User, rbac.AppsRead, s.agentTools},
+		{"POST", ws + "/agent/call", User, rbac.AppsRead + "|" + rbac.AppsExecute, s.agentCall},
+		{"GET", ws + "/agent/settings", User, rbac.WorkspacesUpdate, s.agentSettingsGet},
+		{"PUT", ws + "/agent/settings", Session, rbac.WorkspacesUpdate, s.agentSettingsPut},
+
 		{"GET", ws + "/apps/{slug}/audience", User, rbac.AppsRead, s.getAppAudience},
 		{"PUT", ws + "/apps/{slug}/audience", User, rbac.AppsUpdate, s.putAppAudience},
 		{"GET", ws + "/external/apps", User, externalPerm, s.listExternalApps},
@@ -691,6 +697,9 @@ func (s *Server) publish(c *Ctx) error {
 		WorkspaceID: c.WS.ID, ManifestYAML: man, Bundle: bundle, Force: formBool(r, "force"), DryRun: formBool(r, "dry_run"),
 		ActorID: c.P.UserID, Perms: c.Perms, Trigger: trigger, GitSHA: r.FormValue("git_sha"), GitRef: r.FormValue("git_ref"), RepoURL: r.FormValue("repo_url"),
 	})
+	if err == nil {
+		s.InvalidateAgentTools()
+	}
 	return publishResponse(c, res, err)
 }
 
@@ -727,6 +736,9 @@ func (s *Server) publishDataset(c *Ctx) error {
 	dry := c.R.URL.Query().Get("dry_run") == "true"
 	res, err := s.Svc.Publish(c.R.Context(), core.PublishInput{WorkspaceID: c.WS.ID, ManifestYAML: body, Force: force, DryRun: dry,
 		ActorID: c.P.UserID, Perms: c.Perms, Trigger: "api"})
+	if err == nil {
+		s.InvalidateAgentTools()
+	}
 	return publishResponse(c, res, err)
 }
 
@@ -750,6 +762,7 @@ func (s *Server) deleteApp(c *Ctx) error {
 	if err := s.Svc.DeleteApp(c.R.Context(), a.ID); err != nil {
 		return err
 	}
+	s.InvalidateAgentTools()
 	s.Svc.Audit(c.R.Context(), c.WS.ID, c.P.UserID, "", "app.delete", a.Slug, nil)
 	s.Svc.Emit(c.R.Context(), c.WS.ID, a.ID, a.Slug, "app.deleted", c.P.UserID, map[string]any{"app": a.Slug, "name": a.Name})
 	return c.OK(map[string]any{"ok": true})

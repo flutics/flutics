@@ -118,7 +118,7 @@ func (s *Service) CreateAPIToken(ctx context.Context, userID, wsID, name string,
 		return "", nil, errf(400, "at least one scope is required")
 	}
 	for _, sc := range scopes {
-		if sc != "*" && !rbac.Valid(sc) {
+		if sc != "*" && !rbac.Valid(sc) && !ValidAgentScope(sc) {
 			return "", nil, errf(400, "unknown scope %q", sc)
 		}
 	}

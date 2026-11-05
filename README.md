@@ -270,9 +270,51 @@ into **Acme Sales** to try them in the shell.
 
 ### MCP
 
-Tools: `get_manifest_schema`, `scaffold_app`, `validate_manifest`,
-`publish_app`, `list_workspaces`, `list_apps`, `get_app`, `run_query`,
-`run_action` (official Go SDK).
+Builder tools: `get_manifest_schema`, `scaffold_app`, `validate_manifest`,
+`publish_app`, `list_workspaces`, `list_apps`, `get_app`, `describe_app`,
+`run_query`, `run_action` (official Go SDK v1.8).
+
+**Per-app tools.** Every app's manifest queries and actions also become typed
+tools named `<app-slug>__<query-or-action>` (for example
+`sales-crm__my_open_deals`). Names over 64 characters are shortened with a
+stable hash; the full name stays in the tool title. `describe_app` returns one
+app's exposed queries and actions with generated input/output schemas,
+annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`,
+`openWorldHint`) and descriptions, without SQL or RLS text. `list_apps` reports
+how many queries and actions each app exposes.
+
+Exposure is the intersection of the user's permissions (`apps:read`,
+`apps:execute`), the token's scopes, the manifest `agent` flags and the
+workspace admin switches. `agent: read` (the default) exposes queries,
+`agent: all` also exposes actions, `agent: none` hides the app; per-item
+`agent: true|false` overrides, and actions are opt-in. `agent: {confirm: true}`
+(or **Confirm destructive actions** in settings) makes the server ask the MCP
+client to confirm before a write; clients without elicitation get an error that
+points at the shell. Add `description` to queries, actions and their args: they
+become the tool and argument descriptions, sanitized (markup and control
+characters removed, 500/300 characters max). `meadow validate` warns when an
+agent-exposed item has no description or an exposed query has no `order by`.
+
+Connections choose a tool mode with `?tools=apps`, `generic` or `both`
+(default: both while the workspace exposes at most 60 per-app tools, otherwise
+generic tools plus the user's pinned apps). A PAT bound to one workspace makes
+the `workspace` argument optional, and `/mcp?workspace=<slug>` binds the
+connection.
+
+**Agent scopes and budgets.** Tokens can carry `agent:read`, `agent:write` and
+`agent:app:<slug>` in addition to the usual permissions. A token with any
+`agent:` scope only lists and calls tools those scopes allow; tokens created
+before these scopes keep working through their app permissions. Each token gets
+an hourly tool-call budget (default 600, configurable per workspace under
+**Settings → Workspace → Agent access**); over-budget calls return `429` with
+`Retry-After` and a retry hint in the tool error. Agent calls are audited as
+`agent.call`/`mcp.tool` with token, OAuth client and MCP client name; the Audit
+page filters by **Agent calls** and **Client**.
+
+**REST endpoints** (same checks as MCP):
+`GET /api/v1/workspaces/{ws}/agent/tools` (list, with `?tools=`),
+`POST /api/v1/workspaces/{ws}/agent/call` (`{app, kind, id, args, cursor?,
+confirmed?}`), and `GET|PUT /api/v1/workspaces/{ws}/agent/settings` (admins).
 
 **Over HTTP, built into the server.** `meadow-server` serves MCP (Streamable
 HTTP) at `/mcp` on the main origin, on by default (`MCP_SERVER_ENABLED=false`
@@ -304,8 +346,8 @@ Remote MCP clients that support OAuth only need the URL `https://meadow.example.
 
 Create the token in Settings > API tokens (or `POST /api/v1/me/tokens` from a
 signed-in session), ideally bound to one workspace with only the scopes the
-agent needs (e.g. `apps:read`, `apps:execute`, plus `apps:create`/`apps:update`
-to publish). `list_workspaces` then shows only that workspace, with the role's
+agent needs (e.g. `agent:read`, `agent:write`, `agent:app:<slug>`, plus
+`apps:create`/`apps:update` to publish). `list_workspaces` then shows only that workspace, with the role's
 permissions narrowed to the token's scopes. `meadow logout` calls
 `DELETE /api/v1/me/tokens/current` with that token so it is revoked server-side
 immediately (browser sign-out still deletes the session cookie).
@@ -1070,6 +1112,8 @@ Settings. Upgrade every instance before rotating.
 | `MEADOW_DEFAULT_ACTION_TIMEOUT`, `MEADOW_DEFAULT_TRANSACTION_TIMEOUT`, `MEADOW_MAX_ACTION_TIMEOUT` | `5s`, `15s`, `30s` (manifest action `limits.timeout` on data actions and `transaction`; capped by the max) |
 | `MEADOW_LOCK_TIMEOUT` | `2s` (`lock_timeout` on every app transaction; row-lock waits return **409** with a clear message; `idle_in_transaction_session_timeout` uses `MEADOW_MAX_ACTION_TIMEOUT`) |
 | `MCP_SERVER_ENABLED` | `true`: MCP over HTTP at `/mcp` |
+| `MEADOW_AGENT_RESULT_BYTES` | `262144` (256 KiB): byte cap for one agent tool result; truncation is explicit |
+| `MEADOW_AGENT_PAGE_ROWS` | `100`: default page size for agent queries (capped by the query's `limits.max_rows`) |
 | `MEADOW_TELEMETRY`, `DO_NOT_TRACK` | on; `MEADOW_TELEMETRY=off` or `DO_NOT_TRACK=1` turns telemetry off |
 | `MEADOW_TELEMETRY_URL` | `https://telemetry.meadow.example/v1/telemetry/ping` |
 | `MEADOW_TELEMETRY_DELAY`, `MEADOW_TELEMETRY_INTERVAL` | `5m`, `24h` |
