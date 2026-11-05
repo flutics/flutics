@@ -3,5 +3,7 @@
 web/node_modules/
 web/dist/
 web/dist-toolchain/
+web/test-results/
+web/playwright-report/
 *.log
 .env

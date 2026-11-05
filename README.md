@@ -7,7 +7,8 @@ runs every query as the signed-in user, and serves the app in a sandboxed iframe
 inside one shell with a catalog, tabs, a command palette and admin pages.
 
 Roadmap, decision log and plans: [`plans/index.html`](plans/index.html)
-(production readiness, scalability, agent access, Dolibarr).
+(production readiness, scalability, managed hosting, dashboard and sharing,
+agent access, Dolibarr).
 
 Self-hosting (VPS, AWS, Render, Fly.io, Railway, Kubernetes):
 [`docs/hosting/`](docs/hosting/README.md).
@@ -20,6 +21,7 @@ internal/        manifest, core (publish, runtime, sharing), server (HTTP, SCIM,
 web/             shell SPA (React, antd, Vite) and the app toolchain (import map + SDK)
 site/            marketing site (static Vite + React; own README, deploys separately)
 skills/meadow-apps/SKILL.md   guide for coding agents
+apps/plans/      the plans as a Meadow app (see apps/plans/README.md)
 AGENTS.md        rules for agents working on this repo (keep README.md and plans/ current)
 plans/           roadmap, decision log and design plans (HTML; open plans/index.html)
 ```
@@ -38,7 +40,7 @@ toolchain). Seed data is loaded on first start (`MEADOW_SEED=true`).
 
 ### Native
 
-Requirements: Go 1.24, Node 20, Postgres 15+ (a superuser role for the server,
+Requirements: Go 1.27, Node 20, Postgres 15+ (a superuser role for the server,
 because each app gets its own schema and database role).
 
 ```bash
@@ -151,8 +153,8 @@ free-tier limits): [render.md](docs/hosting/render.md).
 
 ### CI
 
-GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on
-every push and pull request to `main` with three parallel jobs:
+GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) is
+dispatch-only and runs three parallel jobs:
 
 | Job | Checks |
 | --- | --- |
@@ -162,6 +164,11 @@ every push and pull request to `main` with three parallel jobs:
 
 Go and npm dependencies are cached; newer runs on the same branch cancel in-flight
 workflows.
+
+[`.github/workflows/pr-image.yml`](.github/workflows/pr-image.yml) runs on every
+pull request: it builds the image and runs `scripts/e2e-docker.sh`, which signs
+in to the built image and fails on page or console errors. Set
+`MEADOW_E2E_KEEP=1` locally to keep the containers running after the test.
 
 ### Tests
 
@@ -177,6 +184,19 @@ test always runs.
 
 Each package creates its own `meadow_test_*` database. Tests skip (not fail) if
 Postgres is unreachable, so check the output says `ok`, not `skipped`.
+
+### Docker smoke test
+
+After `docker build`, run the Playwright smoke test against the image:
+
+```bash
+docker build -t meadow:pr2 .
+scripts/e2e-docker.sh          # or: make e2e-docker
+```
+
+It starts a throwaway Postgres and the image on `:18080`, signs in as
+`admin@acme.test`, loads the shell and fails on uncaught page errors or console
+errors. Run `cd web && npx playwright install chromium` once per machine.
 
 ## Build an app
 

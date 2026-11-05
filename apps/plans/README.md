@@ -1,0 +1,57 @@
+# Plans app
+
+The plans under [`plans/`](../../plans) rendered as a Meadow app in the `main`
+workspace: <https://app.flutics.net/w/main/apps/plans>.
+
+```
+apps/plans/
+  meadow.yaml                 # tables, queries, actions
+  src/main.tsx                # the app (React + antd)
+  src/content.ts              # generated from plans/*.html — do not edit
+  src/sdk.d.ts                # @meadow/sdk types for editors
+  scripts/build-content.py    # regenerates src/content.ts
+  tsconfig.json
+```
+
+## What is where
+
+- **`plans/*.html` is the source of truth** for prose, sections, roadmap items
+  and the decision log. The app does not edit those files.
+- `src/content.ts` is generated: `python3 apps/plans/scripts/build-content.py`.
+  Regenerate and commit it whenever a plan page changes.
+- **Status overrides and notes live in Meadow** (`item_status`, `plan_notes`).
+  They survive republishes and are editable from the app and through MCP.
+
+## Publish
+
+```bash
+meadow login --url https://app.flutics.net
+meadow publish apps/plans
+```
+
+The version in `meadow.yaml` must be bumped for each publish. With MCP, pass
+`manifest` and the three files (`src/main.tsx`, `src/content.ts`) to
+`publish_app`, dry run first.
+
+## Regenerate the content
+
+```bash
+python3 apps/plans/scripts/build-content.py   # writes src/content.ts
+```
+
+The script extracts the plan index (title, status, summary), every `<h2>`
+section with its prose, the roadmap lists (Done / Next / Deferred), the item
+sections (`PR-01`, `DS-1`, …) and the decision log. Tables and definition lists
+become structured blocks; inline links, code and bold are kept as a small
+markdown subset.
+
+## Schema
+
+| Table | Purpose |
+| --- | --- |
+| `item_status` | One row per item, keyed by `item_ref` (`plan:anchor:index`); status, owner, note. |
+| `plan_notes` | Notes attached to a plan or a section, with the author. |
+
+`item_ref` uses the item's position in the generated content. Reordering items
+in a plan page resets overrides for that plan; regenerate and republish after
+reordering.
