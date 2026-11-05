@@ -63,6 +63,10 @@ removed on exit otherwise, which is why nothing shows up in Docker Desktop).
 Pull requests get the same check automatically in
 `.github/workflows/pr-image.yml` (build the image, then run the smoke test).
 
+The public marketing site has its own Playwright capture: `cd web && npm run
+test:site` builds `site/`, serves `dist/`, and writes the hero, product and
+full-page screenshots to `docs/screenshots/23-25`.
+
 ## Ground rules
 
 - **Security model is non-negotiable.** Every app query runs under the app's own restricted Postgres role (`SET LOCAL ROLE app_<id>`) with the user's identity set via `set_config('meadow.*', …)` so RLS applies. Never run app SQL as the server role, never build SQL from user input, never weaken CSP/iframe sandboxing or the separate content origin.
