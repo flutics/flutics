@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+- **Agent access:** imported actions now take the same checked path as local ones (registry tools of the importing app), so the per-app admin switch, manifest `agent` flags on both apps, `agent:app:<slug>` scopes, group requirements and confirmation rules can no longer be bypassed by calling `<app>.<action>` directly.
+- **Agent paging:** a page trimmed to the byte cap keeps a `next_cursor` at the rows actually returned instead of dropping the continuation (no rows are skipped). Paging is only enabled for queries with an `order by`; unordered queries return one truncated page instead of unstable pages.
+- **Agent tools:** cached `/agent/tools` responses keep the app list (descriptions and owners) on cache hits.
+- Stored SQL ending in a `-- comment` no longer swallows the paging wrapper's `) … limit …` clause.
+
 ### Changed
 - **Smaller images.** The runtime stages carry only what the server needs: the all-in-one image is 32.8 MB compressed (was 46.2 MB) and the two-process image is 21.2 MB (was 32.7 MB). The `meadow` CLI and `git` are no longer bundled; install the CLI with `go install github.com/meadow-platform/meadow/cmd/meadow@latest` and run it on your machine, not inside the container.
 - **Build:** the web stage of both images builds on the build platform, so cross-building (for example `linux/amd64` on Apple Silicon) no longer crashes esbuild under QEMU. Release images are published for `linux/amd64` and `linux/arm64`.

@@ -295,6 +295,20 @@ become the tool and argument descriptions, sanitized (markup and control
 characters removed, 500/300 characters max). `meadow validate` warns when an
 agent-exposed item has no description or an exposed query has no `order by`.
 
+Imported actions (`imports: [crm.create_deal]`) are tools of the importing app
+(named `<app>__crm__create_deal`, id `crm.create_deal`) and take the same path
+as local actions: the importing app must expose actions (`agent: all`), the
+exporter must expose the action (`agent: all` or `agent: true`), and the
+workspace switches, `agent:app:<slug>` scopes (both apps), group requirements
+and confirmation rules apply before anything runs. Imports still need an
+approved grant; the runtime enforces that separately.
+
+Agent query paging is only enabled for queries with an `order by`: LIMIT/OFFSET
+alone cannot promise stable pages, so an unordered query comes back as one
+bounded page with `truncated: true` and no cursor. When a page is trimmed to fit
+the byte budget, the response keeps a signed `next_cursor` for the rows actually
+returned, so a client can always walk to the end without skipping rows.
+
 Connections choose a tool mode with `?tools=apps`, `generic` or `both`
 (default: both while the workspace exposes at most 60 per-app tools, otherwise
 generic tools plus the user's pinned apps). A PAT bound to one workspace makes
