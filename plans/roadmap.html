@@ -87,6 +87,14 @@
         <li class="checked">Auto-updater (MDW-3): registry tag check, moving image tags (<code>X.Y.Z</code> / <code>X.Y</code> / <code>X</code> / <code>latest</code>), optional Watchtower sidecar apply, Settings notice for instance admins</li>
         <li class="checked">Release pipeline (MDW-51): <code>scripts/release.sh</code> / <code>make release</code>; single-host Compose guide (<code>docs/hosting/single-host.md</code>)</li>
         <li class="checked">OIDC SSO automated tests, optional groups claim, Google Workspace directory sync; self-hosted backup/restore runbook marked done (<a href="production-readiness.html#pr-01">PR-01</a> automated, <a href="production-readiness.html#pr-10">PR-10</a>)</li>
+        <li class="checked">Settings redesign (MDW-100): secondary sidebar grouped Account / Workspace / Instance, deep links and a page registry</li>
+        <li class="checked">Company branding (MDW-101): instance name, logo, favicon and light/dark primary colours across the shell, sign-in and transactional email</li>
+        <li class="checked">Instance administrators: explicit <code>users.is_instance_admin</code>, Settings → Administrators, and <code>MEADOW_INSTANCE_ADMINS</code></li>
+        <li class="checked">Secrets UI (MDW-104d): kind and description, replace a value or edit metadata in place, instance-admin workspace secrets</li>
+        <li class="checked">Snowflake connect &amp; test (MDW-96): OAuth connect from instance Connections, warehouse picker, test query and account URL parsing; 1.7.4/1.7.5 fixes</li>
+        <li class="checked">Data retention (MDW-26 / <a href="production-readiness.html#pr-20">PR-20</a>): retention setting and a daily purge for events, webhook deliveries and audit</li>
+        <li class="checked">Secret rotation (MDW-5 / <a href="production-readiness.html#pr-17">PR-17</a>): key ring, JWT <code>kid</code>, <code>-reseal</code>, webhook and SCIM overlap</li>
+        <li class="checked">Playwright: shell smoke test on the built image, a PR image workflow, and public-site screenshots (<code>npm run test:site</code>)</li>
       </ul>
     </div>
 
@@ -100,11 +108,9 @@
         <li>Run OIDC SSO and SCIM against a real IdP tenant (Entra ID, Okta); automated in-process OIDC and SCIM tests ship in CI <a href="production-readiness.html#pr-01"><span class="tag p0">PR-01</span></a></li>
         <li>Verify storage against real AWS S3 and Cloudflare R2 <a href="production-readiness.html#pr-02"><span class="tag p0">PR-02</span></a></li>
         <li>Infrastructure as code and CI deploy for AWS (written guide in <code>docs/hosting/</code>) <a href="production-readiness.html#pr-13"><span class="tag p0">PR-13</span></a></li>
-        <li>First-run setup: create the first admin without <code>MEADOW_SEED</code> (today a fresh install has no users unless the demo seed runs once; see <code>docs/hosting/README.md</code>)</li>
-        <li>Ship the Amazon RDS CA bundle in the image (or an <code>-rds</code> variant) so <code>sslmode=verify-full</code> works on RDS without a derived image</li>
         <li>Run the hosting guide’s untested paths: Fly.io, Railway, Kubernetes on a cluster, CyberPanel’s UI, custom domains on Render</li>
         <li>Git push-to-deploy: build worker for queued deploys <a href="production-readiness.html#pr-21"><span class="tag p2">PR-21</span></a></li>
-        <li>Agent access: per-app MCP tools and OAuth for remote MCP (<a href="agent-access.html">design</a>)</li>
+        <li>Agent access: per-app MCP tools; remote MCP OAuth shipped 2026-10-19 (<a href="agent-access.html">design</a>)</li>
         <li>Deploy the telemetry collector and public marketing site; confirm the contact address on the site</li>
         <li>Test RDS IAM auth and ElastiCache TLS on AWS (<a href="scalability.html#next">Scalability</a>)</li>
         <li>Split the shell bundle (~800 kB)</li>
@@ -113,7 +119,6 @@
         <li>Remote MCP ergonomics from the e2e test: <code>Retry-After</code> on 429, optional <code>workspace</code> when the token is bound, <code>describe_app</code>, bulk create, <code>publish_app</code> <code>can_manage</code>, paging and trimmed dry-run output (<a href="agent-access.html#ergonomics">agent access</a>)</li>
         <li>Honour <code>description</code> on action args and query params in MCP tool schemas (silently ignored today; part of phase 1 tools) (<a href="agent-access.html#ergonomics">agent access</a>)</li>
         <li>Consistent RLS refusal errors: inserts already return 403 with the table name; updates and deletes return 404 “no matching row…” — make them the same agent-friendly 403</li>
-        <li>Sales CRM: <code>delete_company</code> action + RLS delete rule (clearing over MCP left companies behind); empty-state text when stage filter is “All”</li>
       </ul>
     </div>
 

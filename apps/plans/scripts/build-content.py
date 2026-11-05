@@ -324,9 +324,9 @@ def item_sections(slug: str, anchors: list[str]) -> list[dict]:
                         effort = text.removeprefix("Effort").strip()
                         break
             priority = next((t for t in tags if re.fullmatch(r"P[0-2]", t)), "")
-            if "Done" in tags:
+            if any(t.startswith("Done") for t in tags):
                 status = "done"
-            elif "Partly done" in tags:
+            elif any(t.startswith("Partly done") for t in tags):
                 status = "in_progress"
             else:
                 status = "next"
