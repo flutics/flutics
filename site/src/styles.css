@@ -277,6 +277,7 @@ section.alt { background: var(--bg-2); border-top: 1px solid var(--line); border
 
 /* pricing */
 .price-note { text-align: center; font-size: 13px; color: var(--muted); margin: -24px auto 32px; padding: 6px 14px; border: 1px dashed var(--line); border-radius: 999px; width: fit-content; }
+.services { margin-top: 56px; }
 .plan { display: flex; flex-direction: column; padding: 28px; }
 .plan.hl { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); box-shadow: var(--shadow); position: relative; }
 .plan .blurb { margin-top: 6px; min-height: 48px; }
