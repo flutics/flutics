@@ -7,16 +7,19 @@ import "strings"
 
 // Manifest is the normalized form of meadow.yaml. It is stored as JSON per app version.
 type Manifest struct {
-	Manifest       int              `json:"manifest"`
-	Kind           string           `json:"kind"` // app | dataset
-	Name           string           `json:"name"`
-	Slug           string           `json:"slug"`
-	Description    string           `json:"description,omitempty"`
-	Workspace      string           `json:"workspace,omitempty"`
-	Category       string           `json:"category,omitempty"`
-	Color          string           `json:"color,omitempty"`
-	Version        string           `json:"version,omitempty"`
-	Toolchain      string           `json:"toolchain"`
+	Manifest    int    `json:"manifest"`
+	Kind        string `json:"kind"` // app | dataset
+	Name        string `json:"name"`
+	Slug        string `json:"slug"`
+	Description string `json:"description,omitempty"`
+	Workspace   string `json:"workspace,omitempty"`
+	Category    string `json:"category,omitempty"`
+	Color       string `json:"color,omitempty"`
+	Version     string `json:"version,omitempty"`
+	Toolchain   string `json:"toolchain"`
+	// Agent is the app-wide default for agent exposure: read (queries only),
+	// all (queries and actions) or none. Empty means read.
+	Agent          string           `json:"agent,omitempty" yaml:"agent"`
 	Owners         []string         `json:"owners,omitempty"`
 	Connections    []*Connection    `json:"connections,omitempty"`
 	Secrets        []*SecretRef     `json:"secrets,omitempty" yaml:"secrets"`
@@ -96,6 +99,7 @@ type Column struct {
 
 type Arg struct {
 	Name             string   `json:"name"`
+	Description      string   `json:"description,omitempty" yaml:"description"`
 	Type             string   `json:"type,omitempty" yaml:"type"`
 	Required         bool     `json:"required,omitempty" yaml:"required"`
 	Optional         bool     `json:"optional,omitempty" yaml:"optional"`
@@ -131,8 +135,10 @@ type ActionLimits struct {
 type Query struct {
 	ID          string `json:"id"`
 	Description string `json:"description,omitempty"`
-	SQL         string `json:"sql"`
-	Connection  string `json:"connection,omitempty"` // empty = Meadow Postgres
+	// Agent overrides the app default for this query (nil follows it).
+	Agent      *bool  `json:"agent,omitempty" yaml:"agent"`
+	SQL        string `json:"sql"`
+	Connection string `json:"connection,omitempty"` // empty = Meadow Postgres
 	// Snowflake session settings (only with a Snowflake connection). The
 	// connection's OAuth scope is session:role-any, so the query picks the role
 	// and Snowflake checks that the signed-in user holds it.
@@ -164,8 +170,13 @@ type WebhookRequest struct {
 }
 
 type Action struct {
-	ID             string             `json:"id"`
-	Description    string             `json:"description,omitempty"`
+	ID          string `json:"id"`
+	Description string `json:"description,omitempty"`
+	// Agent overrides the app default for this action (nil follows it).
+	Agent *bool `json:"agent,omitempty" yaml:"agent"`
+	// AgentConfirm asks the server to require explicit confirmation before an
+	// agent runs this action (agent: {confirm: true} in the manifest).
+	AgentConfirm   bool               `json:"agent_confirm,omitempty" yaml:"agent_confirm"`
 	Kind           string             `json:"kind"`                 // insert_data | merge_data | delete_data | call_webhook | transaction
 	Connection     string             `json:"connection,omitempty"` // always rejected: connections are read-only
 	Table          string             `json:"table,omitempty"`
@@ -337,4 +348,45 @@ func (m *Manifest) ParsedImports() []ImportRef {
 		}
 	}
 	return out
+}
+
+// Agent exposure modes for the app-level agent: field.
+const (
+	AgentRead = "read" // queries only (default)
+	AgentAll  = "all"  // queries and actions
+	AgentNone = "none" // no agent access at all
+)
+
+// AgentMode returns the app-level agent mode, defaulting to read.
+func (m *Manifest) AgentMode() string {
+	if m.Agent == "" {
+		return AgentRead
+	}
+	return m.Agent
+}
+
+// QueryExposed reports whether a query may be turned into an agent tool.
+// A per-query agent: true|false overrides the app default; agent: none hides
+// everything.
+func (m *Manifest) QueryExposed(q *Query) bool {
+	if m.AgentMode() == AgentNone {
+		return false
+	}
+	if q.Agent != nil {
+		return *q.Agent
+	}
+	return true
+}
+
+// ActionExposed reports whether an action may be turned into an agent tool.
+// Actions are opt-in: they need agent: all at the app level or agent: true on
+// the action itself. agent: none hides everything.
+func (m *Manifest) ActionExposed(a *Action) bool {
+	if m.AgentMode() == AgentNone {
+		return false
+	}
+	if a.Agent != nil {
+		return *a.Agent
+	}
+	return m.AgentMode() == AgentAll
 }

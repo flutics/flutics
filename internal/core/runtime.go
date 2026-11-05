@@ -38,6 +38,10 @@ type Result struct {
 	Ms        float64          `json:"ms"`
 	Status    int              `json:"status,omitempty"`
 	Replayed  bool             `json:"replayed,omitempty"`
+	// NextCursor continues a paged agent query. It is opaque and signed.
+	NextCursor string `json:"next_cursor,omitempty"`
+	// HasMore reports that another page exists (internal; exposed as NextCursor).
+	HasMore bool `json:"-"`
 }
 
 // AppRef is minimal app identity used by HTTP handlers.
@@ -212,13 +216,21 @@ func (s *Service) rateLimit(ctx context.Context, key, spec string) error {
 		return nil
 	}
 	if !s.Limiter.Allow(ctx, key, n, time.Duration(per)*time.Second) {
-		return codedErr(429, "rate_limited", "rate limit exceeded (%s)", spec)
+		e := codedErr(429, "rate_limited", "rate limit exceeded (%s); retry after %s", spec, time.Duration(per)*time.Second)
+		e.RetryAfter = per
+		return e
 	}
 	return nil
 }
 
 // RunQuery executes a declared query as the caller. Client SQL is never accepted.
-func (s *Service) RunQuery(ctx context.Context, appID, queryID string, args map[string]any, id *Identity) (res *Result, err error) {
+func (s *Service) RunQuery(ctx context.Context, appID, queryID string, args map[string]any, id *Identity) (*Result, error) {
+	return s.RunQueryPage(ctx, appID, queryID, args, id, nil)
+}
+
+// RunQueryPage is RunQuery with optional agent paging. The stored SQL is
+// wrapped server-side; clients still cannot supply SQL.
+func (s *Service) RunQueryPage(ctx context.Context, appID, queryID string, args map[string]any, id *Identity, opts *AgentQueryOptions) (res *Result, err error) {
 	start := time.Now()
 	defer func() { metrics.ObserveQuery(appID, queryID, start, err) }()
 	rt, err := s.runtimeFor(ctx, appID)
@@ -273,14 +285,30 @@ func (s *Service) RunQuery(ctx context.Context, appID, queryID string, args map[
 	if cq.Query.Connection != "" {
 		return s.runSnowflakeQuery(ctx, rt, cq, params, id, start)
 	}
+	pageSize := 0
+	if opts != nil && opts.PageSize > 0 && !hasLimitArg(cq.Args) {
+		pageSize = opts.PageSize
+		if l := cq.Query.Limits; l != nil && l.MaxRows > 0 && l.MaxRows < pageSize {
+			pageSize = l.MaxRows
+		}
+	}
 	maxRows, maxBytes, timeoutDur := s.effectiveQueryLimits(ctx, rt.WorkspaceID, cq.Query.Limits)
+	if pageSize > 0 {
+		maxRows = pageSize + 1
+	}
 	timeout := timeoutDur.String()
 	tx, err := s.beginSession(ctx, rt, id, true, timeoutDur)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	rows, err := tx.Query(ctx, cq.SQL, params...)
+	sql := cq.SQL
+	if pageSize > 0 {
+		var extra []int
+		sql, extra = agentPageSQL(cq.SQL, len(params), pageSize, opts.Offset)
+		params = append(params, extra[0], extra[1])
+	}
+	rows, err := tx.Query(ctx, sql, params...)
 	if err != nil {
 		if pgTimeout(err) {
 			return nil, codedErr(408, "query_timeout", "query exceeded statement timeout (%s)", timeout)
@@ -293,6 +321,15 @@ func (s *Service) RunQuery(ctx context.Context, appID, queryID string, args map[
 			return nil, codedErr(408, "query_timeout", "query exceeded statement timeout (%s)", timeout)
 		}
 		return nil, s.importErr(ctx, rt, err)
+	}
+	if pageSize > 0 && len(res.Rows) > pageSize && res.Reason != "bytes" {
+		res.Rows = res.Rows[:pageSize]
+		res.RowCount = pageSize
+		res.HasMore = true
+		res.NextCursor = s.AgentCursor(appID, queryID, args, opts.Offset+pageSize)
+		// A full page plus a cursor is not a truncated result.
+		res.Truncated = false
+		res.Reason = ""
 	}
 	res.Ms = float64(time.Since(start).Microseconds()) / 1000
 	s.Usage.Add("queries", 1)
@@ -530,6 +567,12 @@ func (s *Service) actionEvent(owner, caller *appRuntime, a *manifest.Action, id 
 		p := map[string]any{"action": a.ID, "kind": a.Kind, "rows": res.RowCount}
 		if res.Status != 0 {
 			p["status"] = res.Status
+		}
+		if IsAgentCall(ctx) {
+			p["via"] = "agent"
+			if rm := RequestMetaFrom(ctx); rm.TokenName != "" {
+				p["client"] = rm.TokenName
+			}
 		}
 		if caller.AppID != owner.AppID {
 			p["via"] = caller.Slug

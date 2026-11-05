@@ -134,6 +134,68 @@ function QuotasAdmin() {
   );
 }
 
+export function AgentAccessAdmin() {
+  const { ws } = useShell();
+  const toast = useToast();
+  const [s, setS] = useState<any>(null);
+  const [apps, setApps] = useState<{ slug: string; name: string }[]>([]);
+  useEffect(() => {
+    get(`/workspaces/${ws.slug}/agent/settings`).then(setS);
+    get(`/workspaces/${ws.slug}/apps`).then((r: any[]) => setApps((r || []).map((a) => ({ slug: a.slug, name: a.name }))));
+  }, [ws.slug]);
+  if (!s) return null;
+  const save = async (next: any) => {
+    const r = await put(`/workspaces/${ws.slug}/agent/settings`, next);
+    setS(r);
+    toast('Agent access updated');
+  };
+  const appOn = (slug: string) => s.apps?.[slug] !== false;
+  const setApp = (slug: string, on: boolean) => save({ ...s, apps: { ...(s.apps || {}), [slug]: on } });
+  return (
+    <div className="panel" style={{ maxWidth: 720 }}>
+      <p className="ds" style={{ marginBottom: 12 }}>
+        MCP clients act as the signed-in user. These switches cap what any agent can reach here; the manifest's agent flags still apply.
+      </p>
+      <div className="srow">
+        <div className="l"><b>Agent access</b><span>Allow MCP clients to use apps in this workspace</span></div>
+        <Switch on={s.enabled} onChange={(v: boolean) => save({ ...s, enabled: v })} />
+      </div>
+      <div className="srow">
+        <div className="l"><b>Actions</b><span>Allow agent-exposed actions (writes) as well as queries</span></div>
+        <Switch on={s.writes} onChange={(v: boolean) => save({ ...s, writes: v })} />
+      </div>
+      <div className="srow">
+        <div className="l"><b>Confirm destructive actions</b><span>Ask before merge, delete, webhook and transaction actions</span></div>
+        <Switch on={s.confirm_destructive} onChange={(v: boolean) => save({ ...s, confirm_destructive: v })} />
+      </div>
+      <div className="srow">
+        <div className="l"><b>Hourly budget per token</b><span>Tool calls allowed per token before a retry hint</span></div>
+        <Input
+          style={{ width: 120 }}
+          value={String(s.budget_per_hour ?? 600)}
+          onChange={(e) => setS({ ...s, budget_per_hour: Number(e.target.value) || 0 })}
+          onBlur={() => save(s)}
+        />
+      </div>
+      {apps.length > 0 && (
+        <table className="tbl" style={{ marginTop: 12 }}>
+          <thead>
+            <tr><th>App</th><th style={{ width: 120 }}>Agents</th></tr>
+          </thead>
+          <tbody>
+            {apps.map((a) => (
+              <tr key={a.slug}>
+                <td><b>{a.name}</b> <span className="sub mono">{a.slug}</span></td>
+                <td><Switch on={appOn(a.slug)} onChange={(v: boolean) => setApp(a.slug, v)} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
 function Profile() {
   const { me, reloadMe } = useShell();
   const toast = useToast();
