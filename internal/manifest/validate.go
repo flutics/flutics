@@ -546,11 +546,156 @@ func validateAgentArgDescriptions(r *Result, p string, args []*Arg) {
 	}
 }
 
-// HasOrderBy reports whether SQL declares an ordering clause. Agent paging is
-// only enabled for ordered queries: LIMIT/OFFSET alone cannot promise stable
-// pages, so an unordered query is returned as one truncated page instead.
+// HasOrderBy reports whether SQL declares a top-level ORDER BY clause. Agent
+// paging is only enabled for ordered queries: LIMIT/OFFSET alone cannot promise
+// stable pages, so an unordered query is returned as one truncated page
+// instead.
+//
+// Only depth-0 ordering counts. An ORDER BY inside a window function, subquery,
+// CTE, comment or string literal does not order the rows the query returns, and
+// paging such a query would silently repeat or skip rows. When in doubt this
+// returns false: no paging is safe, unstable paging is not.
 func HasOrderBy(sql string) bool {
-	return strings.Contains(strings.ToLower(sql), "order by")
+	s := maskSQLLiterals(sql)
+	depth := 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '(':
+			depth++
+		case ')':
+			if depth > 0 {
+				depth--
+			}
+		case 'o', 'O':
+			if depth != 0 || !keywordAt(s, i, "order") {
+				continue
+			}
+			j := i + len("order")
+			spaced := false
+			for j < len(s) && isSQLSpace(s[j]) {
+				j++
+				spaced = true
+			}
+			if spaced && keywordAt(s, j, "by") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// maskSQLLiterals replaces line comments, block comments, string literals,
+// quoted identifiers and dollar-quoted bodies with spaces, keeping the length so
+// parenthesis depth stays aligned. Newlines are preserved so line comments
+// cannot join the tokens around them.
+func maskSQLLiterals(sql string) string {
+	b := []byte(sql)
+	n := len(b)
+	blank := func(from, to int) {
+		if to > n {
+			to = n
+		}
+		for k := from; k < to; k++ {
+			if b[k] != '\n' {
+				b[k] = ' '
+			}
+		}
+	}
+	for i := 0; i < n; {
+		switch {
+		case b[i] == '-' && i+1 < n && b[i+1] == '-':
+			j := i + 2
+			for j < n && b[j] != '\n' {
+				j++
+			}
+			blank(i, j)
+			i = j
+		case b[i] == '/' && i+1 < n && b[i+1] == '*':
+			// Postgres block comments nest.
+			depth, j := 0, i
+			for j < n {
+				if b[j] == '/' && j+1 < n && b[j+1] == '*' {
+					depth++
+					j += 2
+					continue
+				}
+				if b[j] == '*' && j+1 < n && b[j+1] == '/' {
+					depth--
+					j += 2
+					if depth == 0 {
+						break
+					}
+					continue
+				}
+				j++
+			}
+			blank(i, j)
+			i = j
+		case b[i] == '\'' || b[i] == '"':
+			quote := b[i]
+			j := i + 1
+			for j < n {
+				if b[j] == quote {
+					if j+1 < n && b[j+1] == quote {
+						j += 2
+						continue
+					}
+					j++
+					break
+				}
+				j++
+			}
+			blank(i, j)
+			i = j
+		case b[i] == '$':
+			// Dollar-quoted string: $$...$$ or $tag$...$tag$ (not $1 params).
+			j := i + 1
+			if j < n && b[j] != '$' {
+				if !isIdentStart(b[j]) {
+					i++
+					continue
+				}
+				for j < n && isIdentChar(b[j]) {
+					j++
+				}
+			}
+			if j < n && b[j] == '$' {
+				tag := string(b[i : j+1])
+				if end := strings.Index(string(b[j+1:]), tag); end >= 0 {
+					k := j + 1 + end + len(tag)
+					blank(i, k)
+					i = k
+					continue
+				}
+			}
+			i++
+		default:
+			i++
+		}
+	}
+	return string(b)
+}
+
+// keywordAt reports whether kw starts at i and is not part of a longer
+// identifier. The caller passes i at the first byte of the word.
+func keywordAt(s string, i int, kw string) bool {
+	if i < 0 || i+len(kw) > len(s) {
+		return false
+	}
+	if !strings.EqualFold(s[i:i+len(kw)], kw) {
+		return false
+	}
+	if i > 0 && isIdentChar(s[i-1]) {
+		return false
+	}
+	if j := i + len(kw); j < len(s) && isIdentChar(s[j]) {
+		return false
+	}
+	return true
+}
+
+func isSQLSpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v'
 }
 
 func validateColumn(r *Result, p string, c *Column, tables map[string]*Table) {
