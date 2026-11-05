@@ -56,9 +56,17 @@ The script starts a throwaway Postgres and the image on `:18080`, signs in as th
 seeded admin, loads the shell and fails on uncaught page errors or console
 errors. Run `cd web && npx playwright install chromium` once per machine.
 Override the image, ports or password with `MEADOW_E2E_IMAGE`,
-`MEADOW_E2E_PORT`, `MEADOW_E2E_CONTENT_PORT` and `MEADOW_E2E_PASSWORD`. Set
-`MEADOW_E2E_KEEP=1` to leave the containers and network running (they are
-removed on exit otherwise, which is why nothing shows up in Docker Desktop).
+`MEADOW_E2E_PORT`, `MEADOW_E2E_CONTENT_PORT`, `MEADOW_E2E_EMAIL` and
+`MEADOW_E2E_PASSWORD`. Set `MEADOW_E2E_KEEP=1` to leave the containers and
+network running (they are removed on exit otherwise, which is why nothing shows
+up in Docker Desktop).
+
+The released image is the all-in-one build (`scripts/build-aio.sh`), which runs
+its own Postgres and requires a bootstrap admin. Test it with `MEADOW_E2E_AIO=1`:
+
+```bash
+MEADOW_E2E_AIO=1 MEADOW_E2E_IMAGE=flutics/meadow:1.7.6 scripts/e2e-docker.sh
+```
 
 Pull requests get the same check automatically in
 `.github/workflows/pr-image.yml` (build the image, then run the smoke test).
