@@ -75,6 +75,27 @@ The public marketing site has its own Playwright capture: `cd web && npm run
 test:site` builds `site/`, serves `dist/`, and writes the hero, product and
 full-page screenshots to `docs/screenshots/23-25`.
 
+## Releases and deploys
+
+- **Images.** `scripts/release.sh` is the Docker Hub path (`allanbru/meadow`).
+  Pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`, which publishes
+  the multi-arch all-in-one image to GHCR, smoke-tests the pushed image and
+  creates the GitHub Release from `CHANGELOG.md`. Every user-visible change needs
+  a `CHANGELOG.md` entry under `Unreleased`.
+- **PR images.** Same-repo PRs get `ghcr.io/<owner>/meadow:pr-<number>` with the
+  `docker run` command in a comment, and Render preview environments build the
+  PR branch (see `render.yaml`).
+- **Site.** `.github/workflows/site.yml` deploys `site/` to Cloudflare Pages on
+  `main` and posts a preview URL on PRs. Without the Cloudflare secrets it
+  builds and skips the deploy.
+- **Prod.** `app.allanbr.net` runs `allanbru/meadow:latest`; Render auto-deploys
+  the demo from `render.yaml` on every commit. Keep `Dockerfile` (two-process)
+  and `Dockerfile.aio` (all-in-one) both working: Render builds the former, the
+  release publishes the latter.
+- **Keep images slim.** Runtime stages carry only what the server needs at
+  runtime: no `git`, no CLI binary, no build tooling. Check the size with
+  `docker save <image> | wc -c` before and after a change.
+
 ## Ground rules
 
 - **Security model is non-negotiable.** Every app query runs under the app's own restricted Postgres role (`SET LOCAL ROLE app_<id>`) with the user's identity set via `set_config('meadow.*', …)` so RLS applies. Never run app SQL as the server role, never build SQL from user input, never weaken CSP/iframe sandboxing or the separate content origin.
