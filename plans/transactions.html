@@ -27,7 +27,7 @@
   </header>
   <main>
     <div class="card">
-      <div class="meta"><span class="tag progress">In progress</span><span>Phases 1–3 shipped in code</span><span>Updated 2026-10-12</span></div>
+      <div class="meta"><span class="tag done">Done</span><span>Phases 1–3 shipped; the reference suite is app work in the Dolibarr plan</span><span>Updated 2026-11-05</span></div>
       <h1>Transactional actions, state machines and the outbox</h1>
       <p class="lead">Implementation plan for the product &amp; platform brief (2026-10-10): transactional business
       actions, declarative state machines, atomic audit, idempotency and reliable external effects — the server-side
@@ -224,8 +224,8 @@
     </div>
 
     <div class="card">
-      <h2 id="suite">5. Phase 4 — reference suite and importer <a class="anchor" href="#suite">#</a></h2>
-      <p>Build the first slice of the <a href="dolibarr.html">Dolibarr app set</a> — <code>erp-parties</code>,
+      <h2 id="suite">5. Phase 4 — reference suite and importer (app work, deferred) <a class="anchor" href="#suite">#</a></h2>
+      <p><strong>This phase is app work, not platform work.</strong> It is tracked in the <a href="dolibarr.html">Dolibarr plan</a>; the platform prerequisites (transaction actions, state machines, sequences, file uploads) ship. Build the first slice of the <a href="dolibarr.html">Dolibarr app set</a> — <code>erp-parties</code>,
       <code>erp-sales</code>, <code>erp-billing</code> — using nothing but the new primitives, so the suite is the
       acceptance test for Phases 1–3:</p>
       <ul>
@@ -251,9 +251,10 @@
       <code>internal/core/transaction_test.go</code> and
       <code>scripts/test-transactions-docker.sh</code>. The Roadmap example dogfoods multi-table transactions
       (<code>move_issue</code>, <code>create_issue</code>) but is not the phase-4 acceptance target.</p>
-      <p><strong>Left:</strong> Phase 4 — the reference <code>erp-parties</code>/<code>erp-sales</code>/
-      <code>erp-billing</code> suite and the Dolibarr importer slice — plus the transaction <code>merge</code>
-      mutation (validated, executor returns 501; use <code>update</code> + <code>insert</code>).</p>
+      <p><strong>Platform scope is complete.</strong> The Phase 4 reference suite and importer are app work,
+      tracked in the <a href="dolibarr.html">Dolibarr plan</a>. The optional transaction <code>merge</code>
+      mutation is deferred (validated, executor returns 501; use <code>update</code> + <code>insert</code>)
+      and is the only platform follow-up.</p>
       <p><strong>Phase 4 validation</strong> (Dolibarr slice, not Roadmap):</p>
       <ul>
         <li>A production <code>issue_invoice</code> transaction action can be retried safely (idempotency key
@@ -293,6 +294,8 @@
           without a second write path for derived read fields (prefer generated columns or queries).</li>
         <li><strong>Sandboxed script runtimes:</strong> deferred with workflow runners; transaction actions use
           declarative steps with an app-owned SQL-function escape hatch instead.</li>
+        <li><strong>Transaction <code>merge</code> mutation:</strong> the validator accepts it, but the executor
+          returns 501 (MDW-23). Use <code>update</code> + <code>insert</code> until it lands; no app needs it yet.</li>
       </ul>
     </div>
 
@@ -304,7 +307,7 @@
           <tr><td>1. Transaction actions</td><td><code>kind: transaction</code>, assertions, mutations, sequences, audit-outbox block, error contract, idempotency</td><td><span class="tag p0">P0</span></td><td>5–8 d</td></tr>
           <tr><td>2. State machines</td><td>manifest model, compile-time checks, <code>transition</code> mutation, CHECK constraints</td><td><span class="tag p0">P0</span></td><td>3–5 d</td></tr>
           <tr><td>3. App outbox</td><td>after-commit webhook delivery, dead letters, Events page, correlation</td><td><span class="tag p0">P0</span></td><td>3–4 d</td></tr>
-          <tr><td>4. Reference suite</td><td>erp-parties / erp-sales / erp-billing + importer slice</td><td><span class="tag p1">P1</span></td><td>2–3 wk</td></tr>
+          <tr><td>4. Reference suite</td><td>erp-parties / erp-sales / erp-billing + importer slice — app work, tracked in the <a href="dolibarr.html">Dolibarr plan</a></td><td><span class="tag p1">P1</span></td><td>2–3 wk</td></tr>
           <tr><td>5. Marketplace</td><td>packaging, signing, upgrades, distribution</td><td><span class="tag p2">P2</span></td><td>own plan, later</td></tr>
         </tbody>
       </table></div>
