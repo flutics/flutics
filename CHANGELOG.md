@@ -11,6 +11,10 @@
 - **CI:** `pr-image.yml` builds and smoke-tests both images, publishes same-repo PRs at `ghcr.io/<owner>/meadow:pr-<number>` and comments the `docker run` command.
 - **CI:** `site.yml` deploys the marketing site to Cloudflare Pages — production on `main`, a preview URL on PRs that touch `site/`.
 - **Render:** `previews.generation: automatic` gives every pull request a full copy of the demo environment (services, database, site) that expires after 14 days.
+- **Admin-issued password reset:** workspace admins can reset a local user's password from **Users → ⋯ → Reset password**. `POST /api/v1/workspaces/{ws}/users/{id}/password-reset` returns a single-use link (`/reset-password?token=…`) that expires after 60 minutes; issuing a new link invalidates the previous one. Redeeming it (`POST /api/v1/auth/password-reset`, previewed with `POST /api/v1/auth/password-reset/verify`) sets the new password and revokes all of the user's sessions, API tokens and OAuth grants. Only the token hash is stored; the raw token is returned once to the admin. SCIM/SSO/Google directory users return 409. Both issuing and redeeming are audit-logged (`user.password_reset`, `user.password_set`).
+
+### Upgrade notes
+- Migration **0038** adds `meadow.password_resets`; it applies on startup and is safe to re-run.
 
 ## 1.7.6 — 2026-11-05
 
@@ -24,6 +28,7 @@
 
 ### Upgrade notes
 - No migrations.
+
 
 ## 1.7.5 — 2026-11-03
 
