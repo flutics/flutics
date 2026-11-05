@@ -15,6 +15,7 @@ export function Login({ mode }: { mode: 'light' | 'dark' }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [err, setErr] = useState(new URLSearchParams(location.search).get('error') || '');
+  const resetDone = new URLSearchParams(location.search).get('reset') === '1';
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState<'email' | 'signin'>('email');
   const [discover, setDiscover] = useState<Discover | null>(null);
@@ -80,6 +81,7 @@ export function Login({ mode }: { mode: 'light' | 'dark' }) {
             {displayCompanyName(branding)}
           </div>
           <h1>Sign in</h1>
+          {resetDone && <div className="ok">Password updated. Sign in with your new password.</div>}
           {err && <div className="err">{err}</div>}
           <div className="fld">
             <label htmlFor="email">Email</label>
