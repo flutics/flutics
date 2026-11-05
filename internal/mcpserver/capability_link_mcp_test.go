@@ -37,6 +37,7 @@ func TestCapabilityLinkFixtureMCP(t *testing.T) {
 	for _, slug := range []string{"linkfixture-publisher", "linkfixture"} {
 		yaml, err := os.ReadFile("../server/testdata/" + slug + "/meadow.yaml")
 		must(t, err)
+		yaml = append(yaml, []byte("\nagent: all\n")...)
 		_, err = svc.Publish(ctx, core.PublishInput{
 			WorkspaceID: ws.ID, ManifestYAML: yaml, Bundle: []byte("export default {}"),
 			ActorID: u.ID, Perms: perms, Trigger: "test",
@@ -47,7 +48,7 @@ func TestCapabilityLinkFixtureMCP(t *testing.T) {
 	tok, _, _, err := client.New(&client.Config{URL: srv.URL}).Login("teacher@t.test", "correct-horse-1", "")
 	must(t, err)
 	api := client.New(&client.Config{URL: srv.URL, Token: tok, Workspace: "ws-a"})
-	s := mcpserver.NewRemote("test", api, nil)
+	s := mcpserver.NewRemote("test", api, nil, "", "")
 	t1, t2 := mcp.NewInMemoryTransports()
 	_, err = s.Connect(context.Background(), t1, nil)
 	must(t, err)

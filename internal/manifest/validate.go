@@ -142,6 +142,11 @@ func Validate(m *Manifest) *Result {
 	if !contains(SupportedToolchains, m.Toolchain) {
 		r.err("toolchain", "unsupported toolchain %q (supported: %s)", m.Toolchain, strings.Join(SupportedToolchains, ", "))
 	}
+	switch m.Agent {
+	case "", AgentRead, AgentAll, AgentNone:
+	default:
+		r.err("agent", "must be read, all or none")
+	}
 	if m.Version != "" && !semverRe.MatchString(m.Version) {
 		r.err("version", "must be semver like 1.2.0")
 	}
@@ -421,6 +426,7 @@ func Validate(m *Manifest) *Result {
 		validateAction(r, p, a, m, tables, seqNames, allowed, comp)
 	}
 	validateUploads(r, m)
+	validateAgentMetadata(r, m)
 
 	exportNames := map[string]bool{}
 	for _, t := range m.Tables {
@@ -491,6 +497,57 @@ func Validate(m *Manifest) *Result {
 	r.Compiled = comp
 	sort.SliceStable(r.Errors, func(i, j int) bool { return r.Errors[i].Path < r.Errors[j].Path })
 	return r
+}
+
+// validateAgentMetadata warns about descriptions and ordering that make an
+// app harder to use from an MCP client. Nothing here blocks a publish: the
+// tool registry sanitizes and falls back at generation time.
+func validateAgentMetadata(r *Result, m *Manifest) {
+	if m.AgentMode() == AgentNone {
+		return
+	}
+	for _, q := range m.Queries {
+		if !m.QueryExposed(q) {
+			continue
+		}
+		p := "queries." + q.ID
+		if strings.TrimSpace(q.Description) == "" {
+			r.warn(p+".description", "agent-exposed query has no description; agents fall back to the query id")
+		} else if len([]rune(q.Description)) > MaxDescription {
+			r.warn(p+".description", "agent descriptions are truncated to %d characters", MaxDescription)
+		}
+		if q.Connection == "" && !hasOrderBy(q.SQL) {
+			r.warn(p+".sql", "agent-exposed query has no order by; paged results would be unstable")
+		}
+		validateAgentArgDescriptions(r, p, q.Args)
+	}
+	for _, a := range m.Actions {
+		if !m.ActionExposed(a) {
+			continue
+		}
+		p := "actions." + a.ID
+		if strings.TrimSpace(a.Description) == "" {
+			r.warn(p+".description", "agent-exposed action has no description; agents fall back to the action id")
+		} else if len([]rune(a.Description)) > MaxDescription {
+			r.warn(p+".description", "agent descriptions are truncated to %d characters", MaxDescription)
+		}
+		validateAgentArgDescriptions(r, p, a.Args)
+	}
+}
+
+func validateAgentArgDescriptions(r *Result, p string, args []*Arg) {
+	for _, a := range args {
+		if a.Source == "session" || strings.TrimSpace(a.Description) == "" {
+			continue
+		}
+		if len([]rune(a.Description)) > MaxArgDescription {
+			r.warn(p+".args."+a.Name+".description", "agent argument descriptions are truncated to %d characters", MaxArgDescription)
+		}
+	}
+}
+
+func hasOrderBy(sql string) bool {
+	return strings.Contains(strings.ToLower(sql), "order by")
 }
 
 func validateColumn(r *Result, p string, c *Column, tables map[string]*Table) {

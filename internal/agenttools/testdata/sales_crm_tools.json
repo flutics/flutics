@@ -1,0 +1,126 @@
+[
+  {
+    "name": "sales-crm__my_open_deals",
+    "title": "sales-crm__my_open_deals",
+    "full_name": "sales-crm__my_open_deals",
+    "description": "Sales CRM: Deals I own that are still open",
+    "app": "sales-crm",
+    "app_name": "Sales CRM",
+    "kind": "query",
+    "id": "my_open_deals",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Maximum rows to return"
+        }
+      }
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "next_cursor": {
+          "type": "string",
+          "description": "Pass as cursor to fetch the next page."
+        },
+        "row_count": {
+          "type": "integer"
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "columns",
+        "rows",
+        "row_count"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "sales-crm__update_deal",
+    "title": "sales-crm__update_deal",
+    "full_name": "sales-crm__update_deal",
+    "description": "Sales CRM: Change stage or amount of a deal",
+    "app": "sales-crm",
+    "app_name": "Sales CRM",
+    "kind": "action",
+    "action_kind": "merge_data",
+    "id": "update_deal",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "amount": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "description": "Deal id from my_open_deals",
+          "format": "uuid"
+        },
+        "stage": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "New stage",
+          "enum": [
+            "open",
+            "won",
+            "lost"
+          ]
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "output_schema": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Id of the inserted or changed row, when returned."
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "rows_affected": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ok",
+        "rows_affected"
+      ]
+    },
+    "annotations": {
+      "destructiveHint": true,
+      "openWorldHint": false
+    }
+  }
+]

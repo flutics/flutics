@@ -125,12 +125,12 @@ func TestRemoteMCPOverHTTP(t *testing.T) {
 		must(t, err)
 		tools[tool.Name] = true
 	}
-	if len(tools) != 9 || !tools["publish_app"] || !tools["run_query"] {
+	if len(tools) != 10 || !tools["publish_app"] || !tools["run_query"] || !tools["describe_app"] {
 		t.Fatalf("tools %v", tools)
 	}
 	files, err := scaffold.Files("remote-notes", "")
 	must(t, err)
-	man := files["meadow.yaml"]
+	man := files["meadow.yaml"] + "\nagent: all\n"
 	src := map[string]string{}
 	for p, c := range files {
 		if strings.HasPrefix(p, "src/") {
@@ -146,6 +146,23 @@ func TestRemoteMCPOverHTTP(t *testing.T) {
 	out, _ := call(a, "run_query", map[string]any{"workspace": "team", "app": "remote-notes", "id": "list_items"})
 	if !strings.Contains(out, "via http") {
 		t.Fatalf("query: %s", out)
+	}
+	// Publishing changes the tool list: the per-app tool appears on the next
+	// tools/list, and describe_app returns its schema.
+	tools = map[string]bool{}
+	for tool, err := range a.Tools(ctx, nil) {
+		must(t, err)
+		tools[tool.Name] = true
+	}
+	if !tools["remote-notes__list_items"] || !tools["remote-notes__create_item"] {
+		t.Fatalf("per-app tools missing: %v", tools)
+	}
+	if out, isErr := call(a, "remote-notes__list_items", nil); isErr || !strings.Contains(out, "via http") {
+		t.Fatalf("per-app tool: %s", out)
+	}
+	desc, _ := call(a, "describe_app", map[string]any{"workspace": "team", "slug": "remote-notes"})
+	if !strings.Contains(desc, "remote-notes__list_items") || strings.Contains(desc, "select i.id") {
+		t.Fatalf("describe_app leaked SQL or missed tools: %s", desc)
 	}
 	var wss []map[string]any
 	out, _ = call(b, "list_workspaces", nil)
