@@ -239,7 +239,7 @@ func TestNormalizeOAuthScopesDefault(t *testing.T) {
 
 func TestOAuthScopesCatalog(t *testing.T) {
 	for _, s := range core.MCPOAuthScopes {
-		if !rbac.Valid(s) {
+		if !rbac.Valid(s) && !core.ValidAgentScope(s) {
 			t.Fatalf("bad scope %s", s)
 		}
 	}

@@ -16,6 +16,7 @@
     "color": { "type": "string", "pattern": "^(#[0-9a-fA-F]{6}|[a-z]+)$" },
     "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$", "description": "Omit to auto-increment the patch version." },
     "toolchain": { "enum": ["2026.10"] },
+    "agent": { "enum": ["read", "all", "none"], "default": "read", "description": "Default agent exposure: read (queries only), all (queries and actions), none (hidden from agents). Per-item agent: true|false overrides." },
     "owners": { "type": "array", "items": { "type": "string", "pattern": "^(group|user):.+$" } },
     "connections": {
       "type": "array",
@@ -117,6 +118,7 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "description": { "type": "string", "maxLength": 300, "description": "Shown to agents as the argument description in generated MCP tool schemas." },
             "type": { "enum": ["text", "int", "bigint", "number", "boolean", "date", "timestamp", "uuid", "json", "enum", "user", "file"] },
             "optional": { "type": "boolean" },
             "default": {},
@@ -132,13 +134,27 @@
     },
     "snowflakeIdent": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_$]{0,254}$" },
     "rate": { "type": "string", "pattern": "^\\d+/(s|sec|second|m|min|minute|h|hour)$" },
+    "agent": {
+      "anyOf": [
+        { "type": "boolean", "description": "true exposes this item; false hides it." },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "confirm": { "type": "boolean", "description": "Require explicit confirmation before an agent runs this action." }
+          }
+        }
+      ]
+    },
     "query": {
       "type": "object",
       "required": ["id", "sql"],
       "additionalProperties": false,
       "properties": {
         "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
-        "description": { "type": "string" },
+        "description": { "type": "string", "maxLength": 500 },
+        "agent": { "$ref": "#/$defs/agent" },
         "sql": { "type": "string", "description": "Single SELECT; :name placeholders bind typed args." },
         "connection": { "type": "string", "description": "Name from connections; omit for Meadow Postgres. Snowflake queries are read-only (one SELECT or WITH statement)." },
         "role": { "$ref": "#/$defs/snowflakeIdent", "description": "Snowflake role for this query (OAuth scope session:role-any); Snowflake checks that the user holds it. Defaults to the connection's default role." },
@@ -162,7 +178,8 @@
       "additionalProperties": false,
       "properties": {
         "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
-        "description": { "type": "string" },
+        "description": { "type": "string", "maxLength": 500 },
+        "agent": { "$ref": "#/$defs/agent" },
         "kind": { "enum": ["insert_data", "merge_data", "delete_data", "call_webhook", "transaction"] },
         "table": { "type": "string" },
         "key": { "type": "array", "items": { "type": "string" } },

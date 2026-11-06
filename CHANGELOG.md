@@ -2,15 +2,38 @@
 
 ## Unreleased
 
+### Fixed
+- **Agent access:** imported actions now take the same checked path as local ones (registry tools of the importing app), so the per-app admin switch, manifest `agent` flags on both apps, `agent:app:<slug>` scopes, group requirements and confirmation rules can no longer be bypassed by calling `<app>.<action>` directly.
+- **Agent paging:** a page trimmed to the byte cap keeps a `next_cursor` at the rows actually returned instead of dropping the continuation (no rows are skipped). Paging is only enabled for queries with a top-level `order by` (one inside a window function, subquery or CTE does not count); unordered queries return one truncated page instead of unstable pages, and ordered queries need a unique tiebreaker such as `order by created_at, id`.
+- **Agent tools:** cached `/agent/tools` responses keep the app list (descriptions and owners) on cache hits.
+- Stored SQL ending in a `-- comment` no longer swallows the paging wrapper's `) … limit …` clause.
+
 ### Changed
 - **Smaller images.** The runtime stages carry only what the server needs: the all-in-one image is 32.8 MB compressed (was 46.2 MB) and the two-process image is 21.2 MB (was 32.7 MB). The `meadow` CLI and `git` are no longer bundled; install the CLI with `go install github.com/meadow-platform/meadow/cmd/meadow@latest` and run it on your machine, not inside the container.
 - **Build:** the web stage of both images builds on the build platform, so cross-building (for example `linux/amd64` on Apple Silicon) no longer crashes esbuild under QEMU. Release images are published for `linux/amd64` and `linux/arm64`.
+- MCP `run_query`/`run_action` now go through the agent endpoint, so manifest `agent` flags, admin switches and token scopes apply to the generic tools too. `run_query` results include `next_cursor`.
+- `publish_app` reports the caller's `can_manage` correctly and trims large dry-run plans.
 
 ### Added
+- **Agent access (per-app MCP tools):** every app's manifest queries and actions become typed tools named `<app>__<id>` in `meadow mcp` and at `/mcp`, with generated input/output JSON Schemas, descriptions from the manifest, and MCP annotations. New `describe_app` tool; `list_apps` reports exposed query/action counts. Manifest `agent: read|all|none` plus per-item `agent: true|false` and `agent: {confirm: true}`; arg `description` is now parsed and shown to agents. `meadow validate` warns about missing descriptions and unordered exposed queries.
+- **Agent REST endpoints:** `GET /api/v1/workspaces/{ws}/agent/tools`, `POST …/agent/call` (paging with signed `next_cursor`, 256 KB result cap, confirmation for destructive actions) and `GET|PUT …/agent/settings`.
+- **Agent scopes and budgets:** `agent:read`, `agent:write`, `agent:app:<slug>` on PATs and OAuth grants; per-token hourly tool-call budget (default 600, per workspace). `429` responses carry `Retry-After` and a retry hint.
+- **Settings → Workspace → Agent access:** workspace on/off, writes, destructive-action confirmation, hourly budget and per-app overrides. Audit page filters for **Agent calls** and **Client**.
+- **Tool modes:** `/mcp?tools=apps|generic|both` and `/mcp?workspace=<slug>`; a PAT bound to one workspace no longer needs the `workspace` argument.
+- `meadow_apps_changed` LISTEN/NOTIFY channel invalidates cached agent tool lists on publish, delete and settings changes.
+- MCP SDK upgraded to `github.com/modelcontextprotocol/go-sdk` v1.8.0.
 - **CI:** `release.yml` publishes the multi-arch all-in-one image to GHCR on a `v*` tag (and on `VERSION` changes), pulls it back and smoke-tests it, then creates the GitHub Release from this changelog.
 - **CI:** `pr-image.yml` builds and smoke-tests both images, publishes same-repo PRs at `ghcr.io/<owner>/meadow:pr-<number>` and comments the `docker run` command.
 - **CI:** `site.yml` deploys the marketing site to Cloudflare Pages — production on `main`, a preview URL on PRs that touch `site/`.
 - **Render:** `previews.generation: automatic` gives every pull request a full copy of the demo environment (services, database, site) that expires after 14 days.
+- **Admin-issued password reset:** instance administrators can reset any local user's password from **Users → ⋯ → Reset password**. `POST /api/v1/admin/users/{id}/password-reset` returns a single-use link (`/reset-password?token=…`) that expires after 60 minutes; issuing a new link invalidates the previous one. The target does not need to be a member of the caller's workspace, and workspace administrators cannot issue resets: the password unlocks a global login identity that may hold Owner/Admin authority in another workspace. Redeeming it (`POST /api/v1/auth/password-reset`, previewed with `POST /api/v1/auth/password-reset/verify`) sets the new password and revokes all of the user's sessions, API tokens and OAuth grants. Only the token hash is stored; the raw token is returned once to the admin. SCIM/SSO/Google directory users return 409. Both issuing and redeeming are audit-logged (`user.password_reset`, `user.password_set`).
+
+### Upgrade notes
+- Migration **0038** adds `meadow.password_resets`; it applies on startup and is safe to re-run.
+
+### Upgrade notes
+- New migration `0038_agent_access.sql` adds `workspaces.agent_settings`. Defaults keep current behaviour (queries exposed to agents, actions opt-in).
+- Tokens without `agent:` scopes keep their existing access through app permissions.
 
 ## 1.7.6 — 2026-11-05
 
@@ -24,6 +47,7 @@
 
 ### Upgrade notes
 - No migrations.
+
 
 ## 1.7.5 — 2026-11-03
 

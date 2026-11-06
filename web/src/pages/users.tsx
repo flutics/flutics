@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Dropdown, Form, Input, Modal, Select } from 'antd';
+import { Button, Dropdown, Form, Input, Modal, Select, Tooltip } from 'antd';
 import { del, get, patch, post, put } from '../api';
 import { I } from '../icons';
 import { useShell } from '../shell';
@@ -25,6 +25,7 @@ export function Users() {
   const [groups, setGroups] = useState<any[]>([]);
   const [adding, setAdding] = useState(false);
   const [editRoles, setEditRoles] = useState<any>(null);
+  const [resetLink, setResetLink] = useState<{ user: any; url: string; expiresAt: string } | null>(null);
   const [form] = Form.useForm();
   const load = useCallback(async () => {
     const [u, r, g] = await Promise.all([get(`/workspaces/${ws.slug}/users`), get(`/workspaces/${ws.slug}/roles`), can('groups:read') ? get(`/workspaces/${ws.slug}/groups`) : []]);
@@ -58,6 +59,25 @@ export function Users() {
     }
   };
   const scim = users.filter((u) => u.source === 'scim').length;
+  const instanceAdmin = !!me.instance_admin;
+  const canReset = (u: any) => u.source === 'local' || u.source === 'invite';
+  const resetPassword = async (u: any) => {
+    try {
+      const r = await post(`/admin/users/${u.id}/password-reset`);
+      setResetLink({ user: u, url: r.url, expiresAt: r.expires_at });
+    } catch (e: any) {
+      toast(e.message, 'error');
+    }
+  };
+  const copyLink = async () => {
+    if (!resetLink) return;
+    try {
+      await navigator.clipboard.writeText(resetLink.url);
+      toast('Link copied');
+    } catch {
+      toast('Could not copy the link', 'error');
+    }
+  };
 
   return (
     <div className="pg wide" style={{ maxWidth: 1180 }}>
@@ -100,12 +120,22 @@ export function Users() {
               <td>{sourceTag(u.source)}</td>
               <td className="sub">{u.id === me.user.id ? 'Now' : ago(u.last_active_at)}</td>
               <td style={{ textAlign: 'right' }}>
-                {(can('users:update') || can('users:delete')) && u.id !== me.user.id && (
+                {(can('users:update') || can('users:delete') || instanceAdmin) && u.id !== me.user.id && (
                   <Dropdown
                     trigger={['click']}
                     menu={{
                       items: [
                         can('users:update') && { key: 'roles', label: 'Change role', onClick: () => setEditRoles(u) },
+                        instanceAdmin && {
+                          key: 'reset',
+                          disabled: !canReset(u),
+                          label: canReset(u) ? 'Reset password' : (
+                            <Tooltip title="This user signs in through your identity provider">
+                              <span>Reset password</span>
+                            </Tooltip>
+                          ),
+                          onClick: () => resetPassword(u),
+                        },
                         can('users:update') && u.source !== 'scim' && {
                           key: 'status',
                           label: u.status === 'active' ? 'Suspend' : 'Reactivate',
@@ -153,6 +183,25 @@ export function Users() {
           onSave={(ids) => act(() => put(`/workspaces/${ws.slug}/users/${editRoles.id}/roles`, { roles: ids }), 'Roles updated').then(() => setEditRoles(null))}
         />
       )}
+      <Modal
+        title="Password reset link"
+        open={!!resetLink}
+        onCancel={() => setResetLink(null)}
+        footer={<Button type="primary" onClick={() => setResetLink(null)}>Done</Button>}
+        destroyOnClose
+      >
+        {resetLink && (
+          <>
+            <div style={{ color: 'var(--tx3)', fontSize: 12, marginBottom: 12 }}>
+              Send this link to {resetLink.user.email}. It works once, expires {new Date(resetLink.expiresAt).toLocaleString()}, and asks the user to set a new password.
+            </div>
+            <Input readOnly value={resetLink.url} onFocus={(e) => e.currentTarget.select()} />
+            <Button onClick={copyLink} style={{ marginTop: 10 }}>
+              Copy link
+            </Button>
+          </>
+        )}
+      </Modal>
     </div>
   );
 }
