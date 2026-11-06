@@ -81,7 +81,7 @@ jobs:
           push: true
           build-args: |
             VERSION=${{ steps.ver.outputs.version }}
-            UPDATE_IMAGE=${{ steps.ver.outputs.image }}
+            UPDATE_IMAGE="allanbru/meadow"
           cache-from: type=gha
           cache-to: type=gha,mode=max
           tags: |
