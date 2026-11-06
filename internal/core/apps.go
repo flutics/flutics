@@ -45,6 +45,7 @@ type AppInfo struct {
 	PublicLink    string       `json:"public_url,omitempty"`
 	ContentURL    string       `json:"content_url,omitempty"`
 	FolderID      *string      `json:"folder_id,omitempty"`
+	FolderPath    string       `json:"folder_path,omitempty"`
 	CanManage     bool         `json:"can_manage"`
 }
 
@@ -107,11 +108,22 @@ func (s *Service) ListApps(ctx context.Context, wsID string) ([]*AppInfo, error)
 		return nil, err
 	}
 	for _, a := range apps {
+		s.fillFolderPath(ctx, a)
 		if err := s.fillSharing(ctx, a); err != nil {
 			return nil, err
 		}
 	}
 	return apps, nil
+}
+
+// fillFolderPath sets the display path for Apps in a folder ("A / B").
+func (s *Service) fillFolderPath(ctx context.Context, a *AppInfo) {
+	if a == nil || a.FolderID == nil {
+		return
+	}
+	if path, err := s.FolderPath(ctx, a.WorkspaceID, *a.FolderID); err == nil {
+		a.FolderPath = FolderPathString(path)
+	}
 }
 
 // GetApp returns an app in a workspace by slug, with manifest and versions.

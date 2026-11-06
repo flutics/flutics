@@ -533,6 +533,12 @@ func (s *Server) createWorkspace(c *Ctx) error {
 
 func (s *Server) getWorkspace(c *Ctx) error {
 	w := *c.WS
+	if c.Shared {
+		// Share-only principal: no catalog/member/settings detail (spec §8g-1).
+		w.Members, w.Groups, w.Apps = 0, 0, 0
+		w.Perms = []string{}
+		return c.OK(w)
+	}
 	w.Perms = c.Perms.List()
 	b, err := s.Svc.GetWorkspaceBranding(c.R.Context(), w.ID)
 	if err != nil {
@@ -614,10 +620,29 @@ func (s *Server) listApps(c *Ctx) error {
 	if err != nil {
 		return err
 	}
+	q := strings.ToLower(strings.TrimSpace(c.R.URL.Query().Get("q")))
+	if q != "" {
+		kept := apps[:0]
+		for _, a := range apps {
+			if appMatches(a.Slug, a.Name, a.Description, a.Category, a.FolderPath, q) {
+				kept = append(kept, a)
+			}
+		}
+		apps = kept
+	}
 	for _, a := range apps {
 		s.decorate(c, a)
 	}
 	return c.OK(apps)
+}
+
+func appMatches(q string, fields ...string) bool {
+	for _, f := range fields {
+		if strings.Contains(strings.ToLower(f), q) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) decorate(c *Ctx, a *core.AppInfo) {
@@ -793,8 +818,10 @@ func (s *Server) appToken(c *Ctx) error {
 		if err := s.Svc.CanUseAppShell(c.R.Context(), a.ID, c.P.UserID, detail.Manifest); err != nil {
 			return err
 		}
+	} else if err := s.appAccess(c.R.Context(), c.P.UserID, a, false, c.Perms); err != nil {
+		return err
 	}
-	tok, exp, err := s.Svc.Ring().SignAppTokenWithLink(c.P.UserID, a.ID, c.WS.ID, "")
+	tok, exp, err := s.Svc.Ring().SignAppTokenWithLinkEpoch(c.P.UserID, a.ID, c.WS.ID, "", s.Svc.SharesEpoch(c.R.Context(), c.WS.ID))
 	if err != nil {
 		return err
 	}
@@ -879,12 +906,8 @@ func (s *Server) rtCall(c *Ctx, action bool) error {
 		if c.P.Token != nil {
 			perms = perms.Intersect(c.P.Token.Scopes)
 		}
-		need := rbac.AppsRead
-		if action {
-			need = rbac.AppsExecute
-		}
-		if !perms.Has(need) {
-			return &core.Error{Status: 403, Msg: "missing permission " + need}
+		if err := s.appAccess(ctx, c.P.UserID, a, action, perms); err != nil {
+			return err
 		}
 	}
 	rlUser := c.P.UserID

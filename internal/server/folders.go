@@ -292,6 +292,15 @@ func (s *Server) meShared(c *Ctx) error {
 	if err != nil {
 		return err
 	}
+	if q := strings.ToLower(strings.TrimSpace(c.R.URL.Query().Get("q"))); q != "" {
+		kept := out[:0]
+		for _, sp := range out {
+			if appMatches(q, sp.Slug, sp.Name, sp.FolderPath, sp.ViaName, sp.WorkspaceSlug) {
+				kept = append(kept, sp)
+			}
+		}
+		out = kept
+	}
 	return c.OK(out)
 }
 

@@ -171,8 +171,12 @@ func (s *Service) SignedDeliveryURL(ctx context.Context, appID, uploadID, dispos
 		return "", time.Time{}, "", errf(400, "invalid disposition")
 	}
 	var ct, name string
-	err := s.DB.QueryRow(ctx, `select content_type, download_name from meadow.app_uploads
-		where id = $1 and app_id = $2 and field_name = $3 and expires_at > now()`, uploadID, appID, deliveryField).Scan(&ct, &name)
+	var epoch int64
+	err := s.DB.QueryRow(ctx, `select u.content_type, u.download_name, w.shares_epoch
+		from meadow.app_uploads u
+		join meadow.apps a on a.id = u.app_id
+		join meadow.workspaces w on w.id = a.workspace_id
+		where u.id = $1 and u.app_id = $2 and u.field_name = $3 and u.expires_at > now()`, uploadID, appID, deliveryField).Scan(&ct, &name, &epoch)
 	if noRows(err) {
 		return "", time.Time{}, "", ErrNotFound
 	}
@@ -180,24 +184,28 @@ func (s *Service) SignedDeliveryURL(ctx context.Context, appID, uploadID, dispos
 		return "", time.Time{}, "", err
 	}
 	exp := time.Now().Add(deliveryTTL)
-	sig := signDeliveryToken(s.Cfg.Secret, uploadID, exp, disposition)
+	sig := signDeliveryToken(s.Cfg.Secret, uploadID, exp, disposition, epoch)
 	url := fmt.Sprintf("/api/v1/rt/deliveries/%s?exp=%d&disp=%s&sig=%s", uploadID, exp.Unix(), disposition, sig)
 	return url, exp, name, nil
 }
 
 // OpenSignedDelivery streams a delivery validated by a signed URL.
 func (s *Service) OpenSignedDelivery(ctx context.Context, uploadID string, expUnix int64, disposition, sig string) ([]byte, string, string, error) {
-	if !s.verifySignedDeliveryToken(uploadID, expUnix, disposition, sig) {
-		return nil, "", "", errf(403, "invalid or expired file URL")
-	}
 	var key, ct, name string
-	err := s.DB.QueryRow(ctx, `select coalesce(storage_key,''), content_type, coalesce(download_name,'') from meadow.app_uploads
-		where id = $1 and field_name = $2 and expires_at > now()`, uploadID, deliveryField).Scan(&key, &ct, &name)
+	var epoch int64
+	err := s.DB.QueryRow(ctx, `select coalesce(u.storage_key,''), u.content_type, coalesce(u.download_name,''), w.shares_epoch
+		from meadow.app_uploads u
+		join meadow.apps a on a.id = u.app_id
+		join meadow.workspaces w on w.id = a.workspace_id
+		where u.id = $1 and u.field_name = $2 and u.expires_at > now()`, uploadID, deliveryField).Scan(&key, &ct, &name, &epoch)
 	if noRows(err) {
 		return nil, "", "", ErrNotFound
 	}
 	if err != nil {
 		return nil, "", "", err
+	}
+	if !s.verifySignedDeliveryToken(uploadID, expUnix, disposition, sig, epoch) {
+		return nil, "", "", errf(403, "invalid or expired file URL")
 	}
 	var data []byte
 	if key != "" {
@@ -217,18 +225,18 @@ func (s *Service) OpenSignedDelivery(ctx context.Context, uploadID string, expUn
 	return data, ct, name, nil
 }
 
-func signDeliveryToken(secret, uploadID string, exp time.Time, disposition string) string {
+func signDeliveryToken(secret, uploadID string, exp time.Time, disposition string, epoch int64) string {
 	mac := hmac.New(sha256.New, []byte("meadow-delivery:"+secret))
 	mac.Write([]byte(uploadID))
-	mac.Write([]byte(fmt.Sprintf(":%d:%s", exp.Unix(), disposition)))
+	mac.Write([]byte(fmt.Sprintf(":%d:%s:%d", exp.Unix(), disposition, epoch)))
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
-func verifyDeliveryToken(secret, uploadID string, expUnix int64, disposition, sig string) bool {
+func verifyDeliveryToken(secret, uploadID string, expUnix int64, disposition, sig string, epoch int64) bool {
 	if time.Now().Unix() > expUnix {
 		return false
 	}
-	want := signDeliveryToken(secret, uploadID, time.Unix(expUnix, 0), disposition)
+	want := signDeliveryToken(secret, uploadID, time.Unix(expUnix, 0), disposition, epoch)
 	got, err := base64.RawURLEncoding.DecodeString(sig)
 	if err != nil {
 		return false
@@ -240,9 +248,9 @@ func verifyDeliveryToken(secret, uploadID string, expUnix int64, disposition, si
 	return len(got) == len(wantB) && subtle.ConstantTimeCompare(got, wantB) == 1
 }
 
-func (s *Service) verifySignedDeliveryToken(uploadID string, expUnix int64, disposition, sig string) bool {
+func (s *Service) verifySignedDeliveryToken(uploadID string, expUnix int64, disposition, sig string, epoch int64) bool {
 	for _, sec := range s.Ring().HMACVerifySecrets() {
-		if verifyDeliveryToken(sec, uploadID, expUnix, disposition, sig) {
+		if verifyDeliveryToken(sec, uploadID, expUnix, disposition, sig, epoch) {
 			return true
 		}
 	}
