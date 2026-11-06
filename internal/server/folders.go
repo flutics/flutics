@@ -14,6 +14,13 @@ import (
 // ownership of the folder/app (created_by).
 
 func (s *Server) listFolders(c *Ctx) error {
+	if c.R.URL.Query().Get("flat") == "1" {
+		out, err := s.Svc.ListAllFolders(c.R.Context(), c.WS.ID)
+		if err != nil {
+			return err
+		}
+		return c.OK(out)
+	}
 	var parent *string
 	if p := strings.TrimSpace(c.R.URL.Query().Get("parent")); p != "" {
 		parent = &p

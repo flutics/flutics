@@ -343,17 +343,32 @@ func jsonResult(v any) (*mcp.CallToolResult, any, error) {
 // A shared-only recipient has no catalog (the API answers 404), but still sees
 // their shares with shared_from and the effective operate level.
 func compactApps(c *client.Client, workspace, query string) ([]map[string]any, error) {
-	apps, err := c.AppsSearch(workspace, query)
-	if err != nil {
+	apps, appsErr := c.AppsSearch(workspace, query)
+	if appsErr != nil {
 		var ae *client.APIError
-		if !errors.As(err, &ae) || ae.Status != 404 {
-			return nil, err
+		if !errors.As(appsErr, &ae) || ae.Status != 404 {
+			return nil, appsErr
 		}
 		apps = nil
 	}
 	shared, err := c.Shared(query)
 	if err != nil {
 		return nil, err
+	}
+	// The workspace argument scopes the result: a share-only recipient may list
+	// the workspace their shared app lives in, but a foreign workspace with no
+	// catalog and no shares stays an error instead of silently returning [].
+	if workspace != "" {
+		inWS := shared[:0]
+		for _, s := range shared {
+			if ws, _ := s["workspace"].(string); ws == workspace {
+				inWS = append(inWS, s)
+			}
+		}
+		shared = inWS
+	}
+	if appsErr != nil && len(shared) == 0 {
+		return nil, appsErr
 	}
 	out := []map[string]any{}
 	seen := map[string]bool{}
