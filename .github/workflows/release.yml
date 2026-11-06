@@ -81,7 +81,7 @@ jobs:
           push: true
           build-args: |
             VERSION=${{ steps.ver.outputs.version }}
-            UPDATE_IMAGE="flutics/meadow"
+            UPDATE_IMAGE=flutics/meadow
           cache-from: type=gha
           cache-to: type=gha,mode=max
           tags: |
