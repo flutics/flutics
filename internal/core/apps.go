@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/meadow-platform/meadow/internal/cluster"
 	"github.com/meadow-platform/meadow/internal/manifest"
 	"github.com/meadow-platform/meadow/internal/rbac"
 )
@@ -325,6 +326,7 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 			if err := s.fillSharing(ctx, app); err != nil {
 				return nil, err
 			}
+			app.CanManage = canManageApp(app, in.ActorID, in.Perms)
 			res.App = app
 		}
 		return res, nil
@@ -449,6 +451,7 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 		return nil, err
 	}
 	afterCommit()
+	cluster.Notify(ctx, s.DB, cluster.ChanApps, in.WorkspaceID) // agent tool lists change
 	res.Applied = true
 	res.Created = !exists
 	s.Audit(ctx, in.WorkspaceID, in.ActorID, "", "app.publish", m.Slug, map[string]any{"version": version, "trigger": in.Trigger, "destructive": plan.Destructive, "forced": in.Force})
@@ -457,9 +460,19 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 		return nil, err
 	}
 	s.fillSharing(ctx, app)
+	app.CanManage = canManageApp(app, in.ActorID, in.Perms)
 	res.App = app
 	res.Imports = app.Imports
 	return res, nil
+}
+
+// canManageApp mirrors the shell's manage bit: workspace admins can manage any
+// app; builders only the apps they created.
+func canManageApp(a *AppInfo, actorID string, perms rbac.Set) bool {
+	if perms.Has(rbac.WorkspacesUpdate) {
+		return true
+	}
+	return a.CreatedBy != nil && actorID != "" && *a.CreatedBy == actorID && perms.Has(rbac.AppsUpdate)
 }
 
 func orDefault(s, d string) string {
@@ -482,8 +495,8 @@ func (s *Service) liveManifest(ctx context.Context, versionID string) (*manifest
 
 // DeleteApp drops an app, its schemas and runtime role.
 func (s *Service) DeleteApp(ctx context.Context, appID string) error {
-	var schema string
-	if err := s.DB.QueryRow(ctx, `select schema_name from meadow.apps where id = $1`, appID).Scan(&schema); err != nil {
+	var schema, wsID string
+	if err := s.DB.QueryRow(ctx, `select schema_name, workspace_id from meadow.apps where id = $1`, appID).Scan(&schema, &wsID); err != nil {
 		if noRows(err) {
 			return ErrNotFound
 		}
@@ -521,7 +534,11 @@ func (s *Service) DeleteApp(ctx context.Context, appID string) error {
 	if _, err := tx.Exec(ctx, `delete from meadow.apps where id = $1`, appID); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	cluster.Notify(ctx, s.DB, cluster.ChanApps, wsID)
+	return nil
 }
 
 func semverParts(v string) [3]int {

@@ -47,28 +47,36 @@ func (s *Server) mcpHTTP(root func() http.Handler) http.Handler {
 			return nil
 		}
 		hook := &mcpserver.ToolHook{
-			Before: func(ctx context.Context, tool string) error {
+			Before: func(ctx context.Context, info mcpserver.CallInfo) error {
 				p, _ := ctx.Value(mcpPrincipalKey{}).(*Principal)
 				if p == nil {
 					return nil
 				}
 				return s.Svc.EnforceMCPQuota(ctx, p.UserID)
 			},
-			After: func(ctx context.Context, tool string, err error) {
+			After: func(ctx context.Context, info mcpserver.CallInfo, err error) {
 				p, _ := ctx.Value(mcpPrincipalKey{}).(*Principal)
 				if p == nil {
 					return
 				}
-				meta := map[string]any{"tool": tool}
+				meta := map[string]any{"tool": info.Tool}
+				if info.ClientName != "" {
+					meta["client_name"] = info.ClientName
+					meta["client_version"] = info.ClientVersion
+				}
+				if p.OAuth != nil {
+					meta["client_id"] = p.OAuth.ClientID
+				}
 				if err != nil {
 					meta["error"] = err.Error()
-					s.Svc.AuditDenied(ctx, "", p.UserID, "mcp.tool", tool, 500, meta)
+					s.Svc.AuditDenied(ctx, "", p.UserID, "mcp.tool", info.Tool, 500, meta)
 					return
 				}
-				s.Svc.Audit(ctx, "", p.UserID, "", "mcp.tool", tool, meta)
+				s.Svc.Audit(ctx, "", p.UserID, "", "mcp.tool", info.Tool, meta)
 			},
 		}
-		return mcpserver.NewRemote(version.Version, c, hook)
+		q := r.URL.Query()
+		return mcpserver.NewRemote(version.Version, c, hook, q.Get("workspace"), q.Get("tools"))
 	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s.Svc.Cfg.MCPEnabled {
@@ -132,7 +140,7 @@ type loopback struct {
 }
 
 func (l loopback) RoundTrip(req *http.Request) (*http.Response, error) {
-	ctx := context.WithValue(req.Context(), mcpLoopbackKey{}, true)
+	ctx := core.WithAgentCall(context.WithValue(req.Context(), mcpLoopbackKey{}, true))
 	r := req.Clone(ctx)
 	r.RequestURI = req.URL.RequestURI()
 	r.RemoteAddr = l.remote

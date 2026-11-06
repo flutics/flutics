@@ -74,6 +74,15 @@ func NewToken(prefix string) string {
 	return prefix + hex.EncodeToString(b)
 }
 
+// NewURLToken returns n random bytes as an unpadded base64url string.
+func NewURLToken(n int) (string, error) {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(b), nil
+}
+
 // HashToken hashes an opaque token for storage.
 func HashToken(tok string) []byte {
 	h := sha256.Sum256([]byte(tok))

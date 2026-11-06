@@ -27,6 +27,8 @@ export function Audit() {
   const [events, setEvents] = useState<string[]>([]);
   const [event, setEvent] = useState<string>();
   const [actor, setActor] = useState('');
+  const [agentOnly, setAgentOnly] = useState(false);
+  const [client, setClient] = useState('');
   const [range, setRange] = useState<[Dayjs | null, Dayjs | null] | null>(null);
   const [open, setOpen] = useState<Row | null>(null);
   const base = `/workspaces/${ws.slug}/audit`;
@@ -35,11 +37,13 @@ export function Audit() {
     const p = new URLSearchParams();
     if (event) p.set('event', event);
     if (actor.trim()) p.set('actor', actor.trim());
+    if (agentOnly) p.set('agent', '1');
+    if (client.trim()) p.set('client', client.trim());
     if (range?.[0]) p.set('from', range[0].toISOString());
     if (range?.[1]) p.set('to', range[1].endOf('day').toISOString());
     p.set('limit', '50');
     return p;
-  }, [event, actor, range]);
+  }, [event, actor, agentOnly, client, range]);
 
   const load = useCallback(
     (next?: number) => {
@@ -89,7 +93,12 @@ export function Audit() {
         title="Audit"
         right={
           <>
-            <Input allowClear placeholder="Actor" style={{ width: 160 }} value={actor} onChange={(e) => setActor(e.target.value)} />
+            <Input allowClear placeholder="Actor" style={{ width: 140 }} value={actor} onChange={(e) => setActor(e.target.value)} />
+            <Select style={{ width: 140 }} value={agentOnly ? '1' : ''} onChange={(v) => setAgentOnly(v === '1')} options={[
+              { value: '', label: 'All activity' },
+              { value: '1', label: 'Agent calls' },
+            ]} />
+            <Input allowClear placeholder="Client" style={{ width: 140 }} value={client} onChange={(e) => setClient(e.target.value)} />
             <Select allowClear placeholder="Event" style={{ width: 200 }} value={event} onChange={setEvent} options={events.map((e) => ({ value: e, label: e }))} />
             <DatePicker.RangePicker value={range} onChange={(v) => setRange(v)} />
             <Dropdown
