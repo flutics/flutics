@@ -52,7 +52,6 @@ function folderOptions(list: Folder[]): FolderOption[] {
 
 export function AppCard({
   app,
-  manage,
   canMove,
   moveTargets,
   onMove,
@@ -60,7 +59,6 @@ export function AppCard({
   onDragStart,
 }: {
   app: any;
-  manage?: boolean;
   canMove?: boolean;
   moveTargets?: FolderOption[];
   onMove?: (folderID: string | null) => void;
@@ -481,7 +479,6 @@ export function Catalog() {
           <AppCard
             key={a.slug}
             app={a}
-            manage={manageApp(a)}
             canMove={can('apps:update')}
             moveTargets={moveFolders}
             onMove={(target) => moveApp(a.slug, target)}
