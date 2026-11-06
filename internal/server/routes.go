@@ -47,6 +47,10 @@ func (s *Server) buildRoutes() []Route {
 		{"DELETE", "/api/v1/me/tokens/{id}", Session, "", s.revokeToken},
 		{"GET", "/api/v1/me/oauth/grants", User, "", s.listOAuthGrants},
 		{"DELETE", "/api/v1/me/oauth/grants/{id}", Session, "", s.revokeOAuthGrant},
+		{"GET", "/api/v1/me/shared", User, "", s.meShared},
+		{"GET", "/api/v1/me/pins", User, "", s.listPins},
+		{"POST", "/api/v1/me/pins", User, "", s.setPin},
+		{"DELETE", "/api/v1/me/pins/{app}", User, "", s.clearPin},
 		{"GET", "/api/v1/oauth/consent-info", Session, "", s.oauthConsentInfo},
 		{"POST", "/api/v1/oauth/consent", Session, "", s.oauthConsent},
 
@@ -90,6 +94,21 @@ func (s *Server) buildRoutes() []Route {
 
 		{"GET", ws + "/apps/{slug}/audience", User, rbac.AppsRead, s.getAppAudience},
 		{"PUT", ws + "/apps/{slug}/audience", User, rbac.AppsUpdate, s.putAppAudience},
+
+		// folders + cross-workspace shares (no folders:* permission by design; spec §5)
+		{"GET", ws + "/folders", User, rbac.AppsRead, s.listFolders},
+		{"POST", ws + "/folders", User, rbac.AppsCreate, s.createFolder},
+		{"PATCH", ws + "/folders/{id}", User, rbac.AppsUpdate, s.patchFolder},
+		{"DELETE", ws + "/folders/{id}", User, rbac.AppsUpdate, s.deleteFolder},
+		{"PUT", ws + "/apps/{slug}/folder", User, rbac.AppsUpdate, s.setAppFolder},
+		{"GET", ws + "/folders/{id}/shares", User, rbac.AppsRead, s.listFolderShares},
+		{"POST", ws + "/folders/{id}/shares", User, rbac.AppsUpdate, s.createFolderShare},
+		{"DELETE", ws + "/folders/{id}/shares/{sid}", User, rbac.AppsUpdate, s.revokeFolderShare},
+		{"GET", ws + "/apps/{slug}/shares", User, rbac.AppsRead, s.listAppShares},
+		{"POST", ws + "/apps/{slug}/shares", User, rbac.AppsUpdate, s.createAppShare},
+		{"DELETE", ws + "/apps/{slug}/shares/{sid}", User, rbac.AppsUpdate, s.revokeAppShare},
+		{"GET", ws + "/sharing-settings", User, rbac.WorkspacesUpdate, s.getSharingSettings},
+		{"PUT", ws + "/sharing-settings", Session, rbac.WorkspacesUpdate, s.putSharingSettings},
 		{"GET", ws + "/external/apps", User, externalPerm, s.listExternalApps},
 		{"GET", ws + "/external-users", User, rbac.UsersRead, s.listExternalUsers},
 		{"POST", ws + "/external-users", User, rbac.UsersCreate, s.inviteExternalUser},
@@ -525,6 +544,12 @@ func (s *Server) createWorkspace(c *Ctx) error {
 
 func (s *Server) getWorkspace(c *Ctx) error {
 	w := *c.WS
+	if c.Shared {
+		// Share-only principal: no catalog/member/settings detail (spec §8g-1).
+		w.Members, w.Groups, w.Apps = 0, 0, 0
+		w.Perms = []string{}
+		return c.OK(w)
+	}
 	w.Perms = c.Perms.List()
 	b, err := s.Svc.GetWorkspaceBranding(c.R.Context(), w.ID)
 	if err != nil {
@@ -606,10 +631,29 @@ func (s *Server) listApps(c *Ctx) error {
 	if err != nil {
 		return err
 	}
+	q := strings.ToLower(strings.TrimSpace(c.R.URL.Query().Get("q")))
+	if q != "" {
+		kept := apps[:0]
+		for _, a := range apps {
+			if appMatches(q, a.Slug, a.Name, a.Description, a.Category, a.FolderPath) {
+				kept = append(kept, a)
+			}
+		}
+		apps = kept
+	}
 	for _, a := range apps {
 		s.decorate(c, a)
 	}
 	return c.OK(apps)
+}
+
+func appMatches(q string, fields ...string) bool {
+	for _, f := range fields {
+		if strings.Contains(strings.ToLower(f), q) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) decorate(c *Ctx, a *core.AppInfo) {
@@ -792,8 +836,10 @@ func (s *Server) appToken(c *Ctx) error {
 		if err := s.Svc.CanUseAppShell(c.R.Context(), a.ID, c.P.UserID, detail.Manifest); err != nil {
 			return err
 		}
+	} else if err := s.appAccess(c.R.Context(), c.P.UserID, a, false, c.Perms); err != nil {
+		return err
 	}
-	tok, exp, err := s.Svc.Ring().SignAppTokenWithLink(c.P.UserID, a.ID, c.WS.ID, "")
+	tok, exp, err := s.Svc.Ring().SignAppTokenWithLinkEpoch(c.P.UserID, a.ID, c.WS.ID, "", s.Svc.SharesEpoch(c.R.Context(), c.WS.ID))
 	if err != nil {
 		return err
 	}
@@ -878,12 +924,8 @@ func (s *Server) rtCall(c *Ctx, action bool) error {
 		if c.P.Token != nil {
 			perms = perms.Intersect(c.P.Token.Scopes)
 		}
-		need := rbac.AppsRead
-		if action {
-			need = rbac.AppsExecute
-		}
-		if !perms.Has(need) {
-			return &core.Error{Status: 403, Msg: "missing permission " + need}
+		if err := s.appAccess(ctx, c.P.UserID, a, action, perms); err != nil {
+			return err
 		}
 	}
 	rlUser := c.P.UserID

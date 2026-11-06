@@ -101,7 +101,7 @@ func TestCLIAndMCPPublish(t *testing.T) {
 		must(t, err)
 		tools[tool.Name] = true
 	}
-	for _, n := range []string{"get_manifest_schema", "scaffold_app", "validate_manifest", "publish_app", "list_apps", "get_app", "describe_app", "run_query", "run_action", "list_workspaces"} {
+	for _, n := range []string{"get_manifest_schema", "scaffold_app", "validate_manifest", "publish_app", "list_apps", "search_apps", "describe_app", "get_app", "run_query", "run_action", "list_workspaces"} {
 		if !tools[n] {
 			t.Errorf("missing MCP tool %s", n)
 		}

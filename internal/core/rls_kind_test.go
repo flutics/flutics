@@ -12,6 +12,7 @@ func TestRlsSelectAllowsKind(t *testing.T) {
 		{"false", "anonymous", false},
 		{"current_user_kind() = 'internal'", "internal", true},
 		{"current_user_kind() = 'internal'", "anonymous", false},
+		{"current_user_kind() = 'internal'", "shared", false},
 		{"current_user_kind() in ('internal', 'external')", "external", true},
 		{"has_group('it')", "anonymous", false},
 	}

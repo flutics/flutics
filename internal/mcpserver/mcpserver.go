@@ -70,6 +70,12 @@ type appIn struct {
 	Workspace string `json:"workspace,omitempty" jsonschema:"workspace slug"`
 }
 
+type searchIn struct {
+	Query     string `json:"query" jsonschema:"text to match against slug, name, folder path and description"`
+	Limit     int    `json:"limit,omitempty" jsonschema:"maximum apps to return (default 50, max 200)"`
+	Workspace string `json:"workspace,omitempty" jsonschema:"workspace slug; defaults to the CLI's current workspace"`
+}
+
 type callIn struct {
 	App       string         `json:"app" jsonschema:"app slug"`
 	ID        string         `json:"id" jsonschema:"query or action id from the manifest"`
@@ -259,16 +265,32 @@ func build(version string, opts buildOpts, conn func(w string) (*client.Client, 
 			return jsonResult(out)
 		}))
 
-	addTool(s, mode, &mcp.Tool{Name: "list_apps", Description: "Apps and datasets in a workspace, with versions and the number of queries/actions exposed to agents. Each app includes url (shell link to share with users); use public_url when the app is anonymously public. Do not share content_url. Large lists are paged with limit.", InputSchema: inputSchema[listAppsIn](remote)},
-		withHook(hook, "list_apps", func(ctx context.Context, _ *mcp.CallToolRequest, in listAppsIn) (*mcp.CallToolResult, any, error) {
-			c, w, err := connect(in.Workspace)
+	mcp.AddTool(s, &mcp.Tool{Name: "list_apps", Description: "Compact apps and datasets for a workspace plus apps shared with you: slug, name, id, workspace, folder_path, shared_from, version, updated_at and url. Use get_app for full manifest detail.", InputSchema: inputSchema[wsArg](remote)},
+		withHook(hook, "list_apps", func(ctx context.Context, _ *mcp.CallToolRequest, in wsArg) (*mcp.CallToolResult, any, error) {
+			c, w, err := conn(in.Workspace)
 			if err != nil {
 				return nil, nil, err
 			}
 			if err := needWS(w); err != nil {
 				return nil, nil, err
 			}
-			out, err := c.Apps(w)
+			out, err := compactApps(c, w, "")
+			if err != nil {
+				return nil, nil, err
+			}
+			return jsonResult(out)
+		}))
+
+	mcp.AddTool(s, &mcp.Tool{Name: "search_apps", Description: "Search the compact app catalog server-side by slug, name, folder path or description. Includes apps shared with you.", InputSchema: inputSchema[searchIn](remote)},
+		withHook(hook, "search_apps", func(ctx context.Context, _ *mcp.CallToolRequest, in searchIn) (*mcp.CallToolResult, any, error) {
+			c, w, err := conn(in.Workspace)
+			if err != nil {
+				return nil, nil, err
+			}
+			if err := needWS(w); err != nil {
+				return nil, nil, err
+			}
+			out, err := compactApps(c, w, in.Query)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -541,6 +563,77 @@ func jsonResult(v any) (*mcp.CallToolResult, any, error) {
 		return nil, nil, err
 	}
 	return text(string(b)), nil, nil
+}
+
+// compactApps merges a workspace catalog with apps shared with the caller.
+// A shared-only recipient has no catalog (the API answers 404), but still sees
+// their shares with shared_from and the effective operate level.
+func compactApps(c *client.Client, workspace, query string) ([]map[string]any, error) {
+	apps, appsErr := c.AppsSearch(workspace, query)
+	if appsErr != nil {
+		var ae *client.APIError
+		if !errors.As(appsErr, &ae) || ae.Status != 404 {
+			return nil, appsErr
+		}
+		apps = nil
+	}
+	shared, err := c.Shared(query)
+	if err != nil {
+		return nil, err
+	}
+	// The workspace argument scopes the result: a share-only recipient may list
+	// the workspace their shared app lives in, but a foreign workspace with no
+	// catalog and no shares stays an error instead of silently returning [].
+	if workspace != "" {
+		inWS := shared[:0]
+		for _, s := range shared {
+			if ws, _ := s["workspace"].(string); ws == workspace {
+				inWS = append(inWS, s)
+			}
+		}
+		shared = inWS
+	}
+	if appsErr != nil && len(shared) == 0 {
+		return nil, appsErr
+	}
+	out := []map[string]any{}
+	seen := map[string]bool{}
+	add := func(m map[string]any, sharedFrom string, level string) {
+		id, _ := m["id"].(string)
+		if id == "" {
+			id, _ = m["app_id"].(string)
+		}
+		if id == "" || seen[id] {
+			return
+		}
+		seen[id] = true
+		ws, _ := m["workspace"].(string)
+		row := map[string]any{
+			"id":          id,
+			"slug":        m["slug"],
+			"name":        m["name"],
+			"workspace":   ws,
+			"folder_path": m["folder_path"],
+			"shared_from": sharedFrom,
+			"version":     m["version"],
+			"updated_at":  m["published_at"],
+			"kind":        m["kind"],
+			"url":         m["url"],
+		}
+		if level != "" {
+			row["level"] = level
+		}
+		out = append(out, row)
+	}
+	for _, a := range apps {
+		add(a, "", "")
+	}
+	for _, s := range shared {
+		level, _ := s["level"].(string)
+		from, _ := s["workspace"].(string)
+		add(s, from, level)
+	}
+	return out, nil
 }
 
 // structuredResult returns the same JSON as text plus structuredContent, which

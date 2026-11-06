@@ -1,0 +1,449 @@
+package core
+
+import (
+	"context"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/meadow-platform/meadow/internal/approute"
+)
+
+// App/folder shares (FOLDERS_DESIGN_REVIEW.md §3-§5). One level exists in
+// phase 1: "operate" = open + run queries/actions bounded by the app's own
+// RLS; never publish, delete, move or manage shares. Public rows carry a
+// NULL subject and NULL level. Revocation is a hard DELETE plus an epoch bump
+// (workspaces.shares_epoch) so live app tokens and signed URLs die on the
+// next request.
+
+// ShareLevelOperate is the only share level in phase 1.
+const ShareLevelOperate = "operate"
+
+// Share is one row of meadow.shares.
+type Share struct {
+	ID          string    `json:"id"`
+	FolderID    *string   `json:"folder_id,omitempty"`
+	AppID       *string   `json:"app_id,omitempty"`
+	SubjectType string    `json:"subject_type"`
+	SubjectID   *string   `json:"subject_id,omitempty"`
+	Level       *string   `json:"level"`
+	CreatedBy   *string   `json:"created_by,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+	SubjectName string    `json:"subject_name,omitempty"`
+}
+
+// ShareTarget binds a share id to the folder or app named in the request path,
+// so authority over one target can never revoke another target's share
+// (PR review: share-revoke IDOR). Exactly one of FolderID/AppID is set.
+type ShareTarget struct {
+	ShareID  string
+	FolderID string
+	AppID    string
+}
+
+// SharingEnabled reports the workspace opt-in for cross-workspace sharing (off by default, spec D3).
+func (s *Service) SharingEnabled(ctx context.Context, wsID string) bool {
+	var on bool
+	s.DB.QueryRow(ctx, `select sharing_enabled from meadow.workspaces where id = $1`, wsID).Scan(&on)
+	return on
+}
+
+// SetSharingEnabled flips the workspace opt-in (workspace Admin route).
+func (s *Service) SetSharingEnabled(ctx context.Context, wsID string, on bool) error {
+	tag, err := s.DB.Exec(ctx, `update meadow.workspaces set sharing_enabled = $2 where id = $1`, wsID, on)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SharesEpoch returns the current revocation epoch of a workspace.
+func (s *Service) SharesEpoch(ctx context.Context, wsID string) int64 {
+	var ep int64
+	s.DB.QueryRow(ctx, `select shares_epoch from meadow.workspaces where id = $1`, wsID).Scan(&ep)
+	return ep
+}
+
+// ListShares returns the shares on one target (exactly one of folderID/appID set).
+func (s *Service) ListShares(ctx context.Context, wsID string, folderID, appID *string) ([]*Share, error) {
+	rows, err := s.DB.Query(ctx, shareSelect+`
+		where (sh.folder_id = $1 and $1::uuid is not null and f.workspace_id = $3)
+		   or (sh.app_id = $2 and $2::uuid is not null and a.workspace_id = $3)
+		order by sh.created_at`, folderID, appID, wsID)
+	if err != nil {
+		return nil, err
+	}
+	return scanShares(rows)
+}
+
+const shareSelect = `select sh.id, sh.folder_id, sh.app_id, sh.subject_type, sh.subject_id, sh.level, sh.created_by, sh.created_at,
+	coalesce(su.name, su.email, w.name, g.name, 'Public link')
+	from meadow.shares sh
+	left join meadow.folders f on f.id = sh.folder_id
+	left join meadow.apps a on a.id = sh.app_id
+	left join meadow.users su on su.id = sh.subject_id and sh.subject_type = 'user'
+	left join meadow.workspaces w on w.id = sh.subject_id and sh.subject_type = 'workspace'
+	left join meadow.groups g on g.id = sh.subject_id and sh.subject_type = 'group'`
+
+func scanShares(rows pgx.Rows) ([]*Share, error) {
+	defer rows.Close()
+	out := []*Share{}
+	for rows.Next() {
+		sh := &Share{}
+		if err := rows.Scan(&sh.ID, &sh.FolderID, &sh.AppID, &sh.SubjectType, &sh.SubjectID, &sh.Level, &sh.CreatedBy, &sh.CreatedAt, &sh.SubjectName); err != nil {
+			return nil, err
+		}
+		out = append(out, sh)
+	}
+	return out, rows.Err()
+}
+
+// GetShare loads one share with its resolved subject name.
+func (s *Service) GetShare(ctx context.Context, shareID string) (*Share, error) {
+	rows, err := s.DB.Query(ctx, shareSelect+` where sh.id = $1`, shareID)
+	if err != nil {
+		return nil, err
+	}
+	out, err := scanShares(rows)
+	if err != nil {
+		return nil, err
+	}
+	if len(out) == 0 {
+		return nil, ErrNotFound
+	}
+	return out[0], nil
+}
+
+// CreateShare grants a share. Validation order per spec §5: target exists →
+// sharing enabled → level legal → subject valid. The caller's authority
+// (apps:update + Admin-or-owner) is checked in the route layer. No same-org
+// check exists on purpose (spec §8c/§11-2: org boundary dropped).
+func (s *Service) CreateShare(ctx context.Context, wsID, actorID string, folderID, appID *string, subjectType string, subjectID *string) (*Share, error) {
+	if (folderID == nil) == (appID == nil) {
+		return nil, errf(400, "exactly one of folder_id or app_id is required")
+	}
+	// 1. target exists in this workspace
+	if folderID != nil {
+		if _, err := s.GetFolder(ctx, wsID, *folderID); err != nil {
+			return nil, err
+		}
+	} else {
+		var n int
+		if err := s.DB.QueryRow(ctx, `select count(*)::int from meadow.apps where id = $1 and workspace_id = $2`, *appID, wsID).Scan(&n); err != nil {
+			return nil, err
+		}
+		if n == 0 {
+			return nil, ErrNotFound
+		}
+	}
+	// 2. workspace opt-in
+	if !s.SharingEnabled(ctx, wsID) {
+		return nil, errf(403, "sharing is disabled for this workspace")
+	}
+	// 3/4. subject + level
+	var level *string
+	switch subjectType {
+	case "public":
+		if subjectID != nil {
+			return nil, errf(400, "public shares take no subject")
+		}
+	case "user":
+		if subjectID == nil {
+			return nil, errf(400, "subject_id is required")
+		}
+		if !s.userExists(ctx, *subjectID) {
+			return nil, errf(404, "user not found")
+		}
+		level = strPtr(ShareLevelOperate)
+	case "workspace":
+		if subjectID == nil {
+			return nil, errf(400, "subject_id is required")
+		}
+		if *subjectID == wsID {
+			return nil, errf(400, "cannot share with the home workspace")
+		}
+		var n int
+		if err := s.DB.QueryRow(ctx, `select count(*)::int from meadow.workspaces where id = $1`, *subjectID).Scan(&n); err != nil {
+			return nil, err
+		}
+		if n == 0 {
+			return nil, errf(404, "workspace not found")
+		}
+		level = strPtr(ShareLevelOperate)
+	case "group":
+		if subjectID == nil {
+			return nil, errf(400, "subject_id is required")
+		}
+		// groups are workspace-scoped: a group share only reaches groups of the sharing workspace (spec D6)
+		var n int
+		if err := s.DB.QueryRow(ctx, `select count(*)::int from meadow.groups where id = $1 and workspace_id = $2`, *subjectID, wsID).Scan(&n); err != nil {
+			return nil, err
+		}
+		if n == 0 {
+			return nil, errf(404, "group not found in this workspace")
+		}
+		level = strPtr(ShareLevelOperate)
+	default:
+		return nil, errf(400, "unknown subject_type %q", subjectType)
+	}
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	var id string
+	if err := tx.QueryRow(ctx, `insert into meadow.shares (folder_id, app_id, subject_type, subject_id, level, created_by)
+		values ($1, $2, $3, $4, $5, $6) returning id`, folderID, appID, subjectType, subjectID, level, actorID).Scan(&id); err != nil {
+		if isUnique(err) {
+			return nil, errf(409, "share already exists")
+		}
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `update meadow.workspaces set shares_epoch = shares_epoch + 1 where id = $1`, wsID); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return s.GetShare(ctx, id)
+}
+
+// RevokeShare hard-deletes a share and bumps the revocation epoch (spec §5:
+// never a soft delete; §8g-2: effective on the next request). The share must
+// belong to the folder or app named in the request path, so authority over one
+// target can never revoke another target's share (PR review: share-revoke IDOR).
+func (s *Service) RevokeShare(ctx context.Context, wsID string, t ShareTarget) (*Share, error) {
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	var id string
+	if t.FolderID != "" {
+		err = tx.QueryRow(ctx, `select sh.id from meadow.shares sh
+			join meadow.folders f on f.id = sh.folder_id
+			where sh.id = $1::uuid and sh.folder_id = $2::uuid and f.workspace_id = $3::uuid
+			for update`, t.ShareID, t.FolderID, wsID).Scan(&id)
+	} else if t.AppID != "" {
+		err = tx.QueryRow(ctx, `select sh.id from meadow.shares sh
+			join meadow.apps a on a.id = sh.app_id
+			where sh.id = $1::uuid and sh.app_id = $2::uuid and a.workspace_id = $3::uuid
+			for update`, t.ShareID, t.AppID, wsID).Scan(&id)
+	} else {
+		return nil, ErrNotFound
+	}
+	if noRows(err) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `delete from meadow.shares where id = $1`, id); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `update meadow.workspaces set shares_epoch = shares_epoch + 1 where id = $1`, wsID); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	sh, err := s.GetShare(ctx, id)
+	if err != nil {
+		// deleted already; return the bare id so callers can still audit
+		return &Share{ID: id}, nil
+	}
+	return sh, nil
+}
+
+// UserHasShareOnApp reports whether an active share (user/group/workspace
+// subject, direct or via a folder subtree) grants the user operate access to
+// one app. Evaluated against current DB state on every call — no caching, so
+// revocation takes effect immediately (spec §8g-2). Public shares are NOT
+// matched here; they belong to the anonymous link path.
+func (s *Service) UserHasShareOnApp(ctx context.Context, userID, appID string) bool {
+	var ok bool
+	s.DB.QueryRow(ctx, `select exists(`+shareMatchSQL()+`)`, userID, appID).Scan(&ok)
+	return ok
+}
+
+// UserHasAnyShareInWorkspace reports whether the user is a share recipient of
+// anything in a workspace (shared-principal gate, spec §8g-1).
+func (s *Service) UserHasAnyShareInWorkspace(ctx context.Context, wsID, userID string) bool {
+	var ok bool
+	s.DB.QueryRow(ctx, `select exists(
+		select 1 from meadow.shares sh
+		where (sh.app_id in (select id from meadow.apps where workspace_id = $2)
+			or sh.folder_id in (select id from meadow.folders where workspace_id = $2))
+		and (`+subjectMatchSQL(`sh`)+`))`, userID, wsID).Scan(&ok)
+	return ok
+}
+
+// subjectMatchSQL matches a share row alias against a user via user, group or
+// workspace membership ($1 = user id).
+func subjectMatchSQL(alias string) string {
+	return `(
+		(` + alias + `.subject_type = 'user' and ` + alias + `.subject_id = $1::uuid)
+		or (` + alias + `.subject_type = 'group' and exists (select 1 from meadow.group_members gm where gm.group_id = ` + alias + `.subject_id and gm.user_id = $1::uuid))
+		or (` + alias + `.subject_type = 'workspace' and exists (select 1 from meadow.workspace_members wm where wm.workspace_id = ` + alias + `.subject_id and wm.user_id = $1::uuid))
+	)`
+}
+
+// shareMatchSQL: $1 = user id, $2 = app id. Direct app share or folder share
+// where the app's folder lies in the shared folder's subtree.
+func shareMatchSQL() string {
+	return `
+	select 1 from meadow.shares sh
+	join meadow.apps a on a.id = $2::uuid
+	where sh.subject_type in ('user','group','workspace')
+	  and (` + subjectMatchSQL(`sh`) + `)
+	  and (
+		sh.app_id = a.id
+		or (sh.folder_id is not null and a.folder_id is not null and exists (
+			with recursive sub as (
+				select sh.folder_id as id
+				union all
+				select f.id from meadow.folders f join sub on f.parent_id = sub.id
+			) select 1 from sub where sub.id = a.folder_id))
+	  )`
+}
+
+// SharedApp is the "Shared with me" projection (spec A5): no home-workspace
+// detail beyond its slug, no members, no settings, no other apps.
+type SharedApp struct {
+	AppID         string  `json:"app_id"`
+	Slug          string  `json:"slug"`
+	Name          string  `json:"name"`
+	Kind          string  `json:"kind"`
+	Color         string  `json:"color,omitempty"`
+	Version       string  `json:"version,omitempty"`
+	FolderID      *string `json:"folder_id,omitempty"`
+	FolderPath    string  `json:"folder_path,omitempty"`
+	Level         string  `json:"level"`
+	ViaName       string  `json:"via_name"`
+	WorkspaceSlug string  `json:"workspace"`
+	URL           string  `json:"url"`
+}
+
+// SharesForUser lists apps shared with a user across all workspaces, deduped
+// per app (max(level) shape kept for phase 2), with a via_name badge.
+func (s *Service) SharesForUser(ctx context.Context, userID string) ([]*SharedApp, error) {
+	rows, err := s.DB.Query(ctx, `
+		with recursive fold(id, root) as (
+			select f.id, f.id from meadow.folders f
+			union all
+			select f.id, fold.root from meadow.folders f join fold on f.parent_id = fold.id
+		)
+		select distinct on (a.id)
+			a.id, a.slug, a.name, a.kind, a.color, av.version, a.folder_id, coalesce(sh.level, 'operate'),
+			coalesce(su.name, su.email, w.name, g.name, 'Public link'),
+			ws.slug
+		from meadow.shares sh
+		join meadow.apps a on sh.app_id = a.id
+		   or exists (select 1 from fold where fold.id = a.folder_id and fold.root = sh.folder_id)
+		join meadow.app_versions av on av.id = a.current_version_id
+		join meadow.workspaces ws on ws.id = a.workspace_id
+		left join meadow.users su on su.id = sh.subject_id and sh.subject_type = 'user'
+		left join meadow.workspaces w on w.id = sh.subject_id and sh.subject_type = 'workspace'
+		left join meadow.groups g on g.id = sh.subject_id and sh.subject_type = 'group'
+		where sh.subject_type in ('user','group','workspace')
+		  and (`+subjectMatchSQL(`sh`)+`)
+		order by a.id, sh.created_at desc`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []*SharedApp{}
+	for rows.Next() {
+		sp := &SharedApp{}
+		var wsSlug string
+		if err := rows.Scan(&sp.AppID, &sp.Slug, &sp.Name, &sp.Kind, &sp.Color, &sp.Version, &sp.FolderID, &sp.Level, &sp.ViaName, &wsSlug); err != nil {
+			return nil, err
+		}
+		sp.WorkspaceSlug = wsSlug
+		if sp.FolderID != nil {
+			if path, err := s.FolderPath(ctx, s.appWorkspaceID(ctx, sp.AppID), *sp.FolderID); err == nil {
+				sp.FolderPath = FolderPathString(path)
+			}
+		}
+		if sp.Kind == "app" {
+			sp.URL = approute.ShellURL(s.Cfg.PublicURL, wsSlug, sp.Slug)
+		}
+		out = append(out, sp)
+	}
+	return out, rows.Err()
+}
+
+// ListPins returns the user's pinned apps (compact refs; dead pins are gone via FK cascade).
+func (s *Service) ListPins(ctx context.Context, userID string) ([]*SharedApp, error) {
+	rows, err := s.DB.Query(ctx, `select a.id, a.slug, a.name, a.kind, a.color, av.version, a.folder_id, 'operate', '', ws.slug
+		from meadow.app_pins p
+		join meadow.apps a on a.id = p.app_id
+		join meadow.app_versions av on av.id = a.current_version_id
+		join meadow.workspaces ws on ws.id = a.workspace_id
+		where p.user_id = $1
+		order by p.created_at desc`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []*SharedApp{}
+	for rows.Next() {
+		sp := &SharedApp{}
+		var wsSlug string
+		if err := rows.Scan(&sp.AppID, &sp.Slug, &sp.Name, &sp.Kind, &sp.Color, &sp.Version, &sp.FolderID, &sp.Level, &sp.ViaName, &wsSlug); err != nil {
+			return nil, err
+		}
+		sp.WorkspaceSlug = wsSlug
+		if sp.FolderID != nil {
+			if path, err := s.FolderPath(ctx, s.appWorkspaceID(ctx, sp.AppID), *sp.FolderID); err == nil {
+				sp.FolderPath = FolderPathString(path)
+			}
+		}
+		if sp.Kind == "app" {
+			sp.URL = approute.ShellURL(s.Cfg.PublicURL, wsSlug, sp.Slug)
+		}
+		out = append(out, sp)
+	}
+	return out, rows.Err()
+}
+
+// SetPin pins an app for a user; ClearPin removes the pin. Pinning requires
+// access to the app — workspace membership or a live share — so a pin can never
+// be used to probe or list an app the caller cannot see (PR review).
+func (s *Service) SetPin(ctx context.Context, userID, appID string) error {
+	var ok bool
+	err := s.DB.QueryRow(ctx, `select exists(
+		select 1 from meadow.apps a
+		join meadow.workspace_members wm on wm.workspace_id = a.workspace_id and wm.user_id = $1::uuid
+		where a.id = $2::uuid
+		union all
+		select 1 where exists(`+shareMatchSQL()+`))`, userID, appID).Scan(&ok)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrNotFound
+	}
+	_, err = s.DB.Exec(ctx, `insert into meadow.app_pins (user_id, app_id) values ($1, $2) on conflict do nothing`, userID, appID)
+	return err
+}
+
+func (s *Service) ClearPin(ctx context.Context, userID, appID string) error {
+	_, err := s.DB.Exec(ctx, `delete from meadow.app_pins where user_id = $1 and app_id = $2`, userID, appID)
+	return err
+}
+
+// appWorkspaceID returns an app's workspace (folder paths are workspace-scoped).
+func (s *Service) appWorkspaceID(ctx context.Context, appID string) string {
+	var wsID string
+	s.DB.QueryRow(ctx, `select workspace_id from meadow.apps where id = $1`, appID).Scan(&wsID)
+	return wsID
+}
+
+func (s *Service) userExists(ctx context.Context, userID string) bool {
+	var n int
+	s.DB.QueryRow(ctx, `select count(*)::int from meadow.users where id = $1`, userID).Scan(&n)
+	return n > 0
+}

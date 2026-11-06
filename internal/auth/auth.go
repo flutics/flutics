@@ -93,6 +93,10 @@ func HashToken(tok string) []byte {
 type AppClaims struct {
 	Workspace string `json:"ws"`
 	LinkToken string `json:"lnk,omitempty"` // capability link for anonymous public apps
+	// Epoch is the workspace shares_epoch at signing time. The server rejects a
+	// token whose epoch no longer matches, so grant/revoke/member removal take
+	// effect on the next request even inside the 5-minute token lifetime (A3/A4).
+	Epoch int64 `json:"ep,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -106,15 +110,26 @@ func SignAppToken(secret, userID, appID, wsID string) (string, time.Time, error)
 
 // SignAppTokenWithLink optionally embeds a capability link token for anonymous public apps.
 func SignAppTokenWithLink(secret, userID, appID, wsID, linkToken string) (string, time.Time, error) {
-	return NewKeyRing(secret, "").SignAppTokenWithLink(userID, appID, wsID, linkToken)
+	return SignAppTokenWithLinkEpoch(secret, userID, appID, wsID, linkToken, 0)
+}
+
+// SignAppTokenWithLinkEpoch signs an app token carrying the workspace revocation epoch.
+func SignAppTokenWithLinkEpoch(secret, userID, appID, wsID, linkToken string, epoch int64) (string, time.Time, error) {
+	return NewKeyRing(secret, "").SignAppTokenWithLinkEpoch(userID, appID, wsID, linkToken, epoch)
 }
 
 // SignAppTokenRing signs with the current key and a kid header.
 func (k KeyRing) SignAppTokenWithLink(userID, appID, wsID, linkToken string) (string, time.Time, error) {
+	return k.SignAppTokenWithLinkEpoch(userID, appID, wsID, linkToken, 0)
+}
+
+// SignAppTokenWithLinkEpoch signs with the current key and a kid header.
+func (k KeyRing) SignAppTokenWithLinkEpoch(userID, appID, wsID, linkToken string, epoch int64) (string, time.Time, error) {
 	exp := time.Now().Add(AppTokenTTL)
 	c := AppClaims{
 		Workspace: wsID,
 		LinkToken: strings.TrimSpace(linkToken),
+		Epoch:     epoch,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject: userID, Audience: jwt.ClaimStrings{"app:" + appID}, ExpiresAt: jwt.NewNumericDate(exp),
 			IssuedAt: jwt.NewNumericDate(time.Now()), Issuer: "meadow", ID: NewToken(""),

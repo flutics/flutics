@@ -16,6 +16,7 @@ func (s *Service) appBySlugInWorkspace(ctx context.Context, wsID, slug string) (
 	if len(apps) == 0 {
 		return nil, ErrNotFound
 	}
+	s.fillFolderPath(ctx, apps[0])
 	return apps[0], nil
 }
 
@@ -31,6 +32,7 @@ func (s *Service) appInfoByID(ctx context.Context, appID string) (*AppInfo, erro
 	if len(apps) == 0 {
 		return nil, ErrNotFound
 	}
+	s.fillFolderPath(ctx, apps[0])
 	return apps[0], nil
 }
 
