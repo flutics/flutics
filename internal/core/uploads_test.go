@@ -95,7 +95,7 @@ func TestStageUploadRoundTripPostgresChunks(t *testing.T) {
 		t.Fatal(err)
 	}
 	exp := time.Now().Add(10 * time.Minute)
-	sig := signFileToken(cfg.Secret, uploadID, exp, 0)
+	sig := signFileToken(cfg.Secret, uploadID, exp, 1)
 	got, ct, err := s.OpenSignedUpload(ctx, uploadID, exp.Unix(), sig)
 	if err != nil {
 		t.Fatal(err)

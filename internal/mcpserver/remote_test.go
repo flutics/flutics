@@ -125,7 +125,7 @@ func TestRemoteMCPOverHTTP(t *testing.T) {
 		must(t, err)
 		tools[tool.Name] = true
 	}
-	if len(tools) != 9 || !tools["publish_app"] || !tools["run_query"] {
+	if len(tools) != 10 || !tools["publish_app"] || !tools["run_query"] || !tools["search_apps"] {
 		t.Fatalf("tools %v", tools)
 	}
 	files, err := scaffold.Files("remote-notes", "")

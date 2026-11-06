@@ -104,7 +104,7 @@ func TestDeliveryAuth(t *testing.T) {
 		AppID string `json:"app_id"`
 	}
 	owner.do("POST", "/api/v1/workspaces/ws-a/apps/fixture-crm/token", nil, &tok)
-	otherTok, _, _ := auth.SignAppToken(e.svc.Cfg.Secret, e.users["owner"].ID, "00000000-0000-0000-0000-000000000099", e.wsA.ID)
+	otherTok, _, _ := auth.SignAppTokenWithLinkEpoch(e.svc.Cfg.Secret, e.users["owner"].ID, "00000000-0000-0000-0000-000000000099", e.wsA.ID, "", e.svc.SharesEpoch(ctx, e.wsA.ID))
 	u := e.srv.URL + "/api/v1/rt/apps/" + tok.AppID + "/deliveries?disp=attachment"
 	req, _ := http.NewRequest("POST", u, bytes.NewReader([]byte("%PDF-1.4\n")))
 	req.Header.Set("Authorization", "Bearer "+otherTok)

@@ -170,7 +170,7 @@ func TestAnonymousRTRateLimit(t *testing.T) {
 	must(t, err)
 	e.svc.Cfg.DisableRateLimit = false
 	e.svc.Limiter.Disabled = false
-	tok, _, _ := auth.SignAppToken(e.svc.Cfg.Secret, "", app.ID, e.wsA.ID)
+	tok, _, _ := auth.SignAppTokenWithLinkEpoch(e.svc.Cfg.Secret, "", app.ID, e.wsA.ID, "", e.svc.SharesEpoch(ctx, e.wsA.ID))
 	c := e.anon()
 	c.bearer = tok
 	path := "/api/v1/rt/apps/" + app.ID + "/queries/ping"

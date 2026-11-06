@@ -63,6 +63,26 @@ func (s *Service) ListFolders(ctx context.Context, wsID string, parentID *string
 	return out, rows.Err()
 }
 
+// ListAllFolders returns every folder in a workspace (flat=1 UI helper for
+// move targets); it has no parent filter so callers can build the tree.
+func (s *Service) ListAllFolders(ctx context.Context, wsID string) ([]*Folder, error) {
+	rows, err := s.DB.Query(ctx, `select `+folderCols+` from meadow.folders f
+		where f.workspace_id = $1 order by f.name`, wsID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []*Folder{}
+	for rows.Next() {
+		f, err := scanFolder(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
 // GetFolder returns one folder, scoped to the workspace.
 func (s *Service) GetFolder(ctx context.Context, wsID, folderID string) (*Folder, error) {
 	return scanFolder(s.DB.QueryRow(ctx, `select `+folderCols+` from meadow.folders f
