@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Dropdown, Input, Modal, Select } from 'antd';
-import { del, get, post, put } from '../api';
+import { del, get, patch, post, put } from '../api';
 import { I } from '../icons';
 import { useShell } from '../shell';
 import { ShellLink } from '../shelllink';
@@ -73,13 +73,31 @@ export function AppCard({
     { key: 'root', label: 'Workspace root' },
     ...(moveTargets || []).filter((f) => f.id !== app.folder_id).map((f) => ({ key: f.id, label: f.label })),
   ];
+  // Apps open the runner, datasets open their detail page. The title link
+  // stretches over the whole card (CSS ::after) so a click anywhere opens it.
+  const openTarget = app.kind === 'app' ? openTo : detailTo;
   return (
-    <div className="ac" draggable={!!onDragStart} onDragStart={onDragStart}>
+    <div className="ac clk withpin" draggable={!!onDragStart} onDragStart={onDragStart}>
+      <button
+        type="button"
+        className={'pinb' + (fav ? ' on' : '')}
+        title={fav ? 'Unpin from sidebar' : 'Pin to sidebar'}
+        aria-label={fav ? 'Unpin from sidebar' : 'Pin to sidebar'}
+        aria-pressed={fav}
+        onClick={(e) => {
+          e.stopPropagation();
+          toggleFavorite('app', app.slug);
+        }}
+      >
+        <I n="pin" />
+      </button>
       <div className="row1">
         <AppIcon app={app} />
         <div style={{ minWidth: 0 }}>
           <div className="t">
-            <ShellLink to={detailTo}>{app.name}</ShellLink>
+            <ShellLink to={openTarget} draggable={false}>
+              {app.name}
+            </ShellLink>
           </div>
           <div className="o">
             {app.category || app.owner_name} · {app.kind === 'dataset' ? 'Dataset' : 'Postgres'}
@@ -89,12 +107,8 @@ export function AppCard({
       </div>
       <div className="d">{app.description}</div>
       <SharingTags app={app} />
-      <div className="f">
+      <div className="f" onClick={(e) => e.stopPropagation()}>
         <span className="v">v{app.version}</span>
-        <button className="btn sm gh" onClick={() => toggleFavorite('app', app.slug)} title={fav ? 'Unpin from sidebar' : 'Pin to sidebar'}>
-          <I n="pin" />
-          {fav ? 'Pinned' : 'Pin'}
-        </button>
         {canMove && (
           <Dropdown
             trigger={['click']}
@@ -103,26 +117,15 @@ export function AppCard({
               onClick: ({ key }) => onMove?.(key === 'root' ? null : key),
             }}
           >
-            <button className="btn sm gh" title="Move to folder">
+            <button className="btn sm gh ic" title="Move to folder" aria-label="Move to folder">
               <I n="folder" />
-              Move
             </button>
           </Dropdown>
         )}
         {onShare && (
-          <button className="btn sm gh" title="Share" onClick={onShare}>
+          <button className="btn sm gh ic" title="Share" aria-label="Share" onClick={onShare}>
             <I n="share" />
-            Share
           </button>
-        )}
-        {app.kind === 'app' ? (
-          <ShellLink className="btn sm" to={openTo}>
-            Open
-          </ShellLink>
-        ) : (
-          <ShellLink className="btn sm" to={detailTo}>
-            View
-          </ShellLink>
         )}
       </div>
     </div>
@@ -134,24 +137,42 @@ function FolderCard({
   onOpen,
   onShare,
   canManage,
+  canMove,
+  moveTargets,
+  onMove,
   onDropApp,
+  onDropFolder,
+  onDragStart,
 }: {
   folder: Folder;
   onOpen: () => void;
   onShare: () => void;
   canManage: boolean;
+  canMove?: boolean;
+  moveTargets?: FolderOption[];
+  onMove?: (folderID: string | null) => void;
   onDropApp: (slug: string) => void;
+  onDropFolder?: (id: string) => void;
+  onDragStart?: (e: React.DragEvent) => void;
 }) {
   const [over, setOver] = useState(false);
+  // A folder cannot move into itself or into its own parent (a no-op).
+  const moveItems = [
+    { key: 'root', label: 'Workspace root' },
+    ...(moveTargets || []).filter((f) => f.id !== folder.id && f.id !== folder.parent_id).map((f) => ({ key: f.id, label: f.label })),
+  ];
   return (
     <div
-      className="ac"
+      className="ac clk"
       role="button"
       tabIndex={0}
       onClick={onOpen}
       onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && onOpen()}
+      draggable={!!onDragStart}
+      onDragStart={onDragStart}
       onDragOver={(e) => {
-        if (!e.dataTransfer.types.includes('application/x-meadow-app')) return;
+        const t = e.dataTransfer.types;
+        if (!t.includes('application/x-meadow-app') && !t.includes('application/x-meadow-folder')) return;
         e.preventDefault();
         setOver(true);
       }}
@@ -160,7 +181,9 @@ function FolderCard({
         e.preventDefault();
         setOver(false);
         const slug = e.dataTransfer.getData('application/x-meadow-app');
-        if (slug) onDropApp(slug);
+        if (slug) return onDropApp(slug);
+        const fid = e.dataTransfer.getData('application/x-meadow-folder');
+        if (fid && fid !== folder.id) onDropFolder?.(fid);
       }}
       style={over ? { outline: '2px solid var(--brand, #059669)', outlineOffset: 2 } : undefined}
     >
@@ -177,15 +200,21 @@ function FolderCard({
       </div>
       <div className="d" />
       <div className="f" onClick={(e) => e.stopPropagation()}>
+        {canMove && (
+          <Dropdown
+            trigger={['click']}
+            menu={{ items: moveItems, onClick: ({ key }) => onMove?.(key === 'root' ? null : key) }}
+          >
+            <button className="btn sm gh ic" title="Move folder" aria-label="Move folder">
+              <I n="folder" />
+            </button>
+          </Dropdown>
+        )}
         {canManage && (
-          <button className="btn sm gh" onClick={onShare}>
+          <button className="btn sm gh ic" title="Share" aria-label="Share" onClick={onShare}>
             <I n="share" />
-            Share
           </button>
         )}
-        <button className="btn sm" onClick={onOpen}>
-          Open
-        </button>
       </div>
     </div>
   );
@@ -376,6 +405,17 @@ export function Catalog() {
     }
   };
 
+  // Moving a folder re-parents it; the API rejects cycles and depth > 5.
+  const moveFolder = async (id: string, target: string | null) => {
+    try {
+      await patch(`/workspaces/${ws.slug}/folders/${id}`, { parent_id: target });
+      toast(target ? 'Folder moved' : 'Folder moved to workspace root');
+      await load();
+    } catch (e: any) {
+      toast(e.message, 'error');
+    }
+  };
+
   const createFolder = async () => {
     const name = folderName.trim();
     if (!name) return;
@@ -472,7 +512,19 @@ export function Catalog() {
             onOpen={() => enter(f)}
             onShare={() => setShareTarget({ type: 'folder', id: f.id, name: f.name })}
             canManage={canManageFolder(f)}
+            canMove={can('apps:update')}
+            moveTargets={moveFolders}
+            onMove={(target) => moveFolder(f.id, target)}
             onDropApp={(slug) => moveApp(slug, f.id)}
+            onDropFolder={(id) => moveFolder(id, f.id)}
+            onDragStart={
+              can('apps:update')
+                ? (e) => {
+                    e.dataTransfer.setData('application/x-meadow-folder', f.id);
+                    e.dataTransfer.effectAllowed = 'move';
+                  }
+                : undefined
+            }
           />
         ))}
         {list.map((a) => (
