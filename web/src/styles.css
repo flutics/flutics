@@ -125,11 +125,18 @@ kbd{font-family:var(--font);font-size:10.5px;border:1px solid var(--bd);border-b
 .ac:hover{border-color:var(--tx3);box-shadow:0 2px 10px rgba(0,0,0,.04)}
 .ac .row1{display:flex;gap:10px;align-items:flex-start}
 .aico{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;color:#fff;font-weight:700;font-size:13px;flex:none}
+/* Folder tiles reuse .ai, which had no rule of its own: the icon collapsed to
+   its intrinsic size and looked broken next to the 34px app tiles. */
+.ac .ai{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;color:#fff;flex:none}
+.ac .ai svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .ac .t{font-weight:600;font-size:13.5px}
 .ac .o{font-size:11.5px;color:var(--tx3)}
 .ac .d{color:var(--tx2);font-size:12.5px;min-height:36px}
-.ac .f{display:flex;align-items:center;gap:6px;margin-top:auto}
-.ac .f .v{font-size:11px;color:var(--tx3);margin-right:auto;font-family:var(--mono)}
+/* Cards are ~230px wide and carry up to five controls: let the footer wrap
+   instead of pushing buttons past the card edge. */
+.ac .f{display:flex;align-items:center;gap:6px;row-gap:6px;flex-wrap:wrap;margin-top:auto;min-width:0}
+.ac .f .v{font-size:11px;color:var(--tx3);margin-right:auto;font-family:var(--mono);flex:none}
+.ac .f .btn{flex:none}
 .toolbar{display:flex;gap:8px;align-items:center;margin-bottom:14px}
 .toolbar .inp{max-width:280px}
 .tbl{width:100%;border-collapse:separate;border-spacing:0;border:1px solid var(--bd);border-radius:10px;overflow:hidden;background:var(--panel)}

@@ -151,7 +151,16 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
         // into this workspace instead of the (404) catalog.
         const member = (w.permissions || []).length > 0;
         setApps(member ? a : (shared || []).filter((s: any) => s.workspace === wsSlug).map((s: any) => ({ ...s, id: s.app_id })));
-        setSidebarState(l.custom ? l.sidebar : DEFAULT_SIDEBAR);
+        const items: SidebarItem[] = l.custom ? l.sidebar : DEFAULT_SIDEBAR;
+        // Layout saves were rejected while "shared" was missing from the
+        // server's page allowlist, so custom sidebars never picked it up.
+        // Add it once; users can still remove it now that saving works.
+        const withShared =
+          l.custom && !items.some((it) => it.type === 'page' && it.ref === 'shared')
+            ? [...items, { type: 'page' as const, ref: 'shared' }]
+            : items;
+        setSidebarState(withShared);
+        if (withShared !== items) put(`/workspaces/${wsSlug}/layout`, { sidebar: withShared }).catch(() => {});
         setTabs(l.tabs || []);
         setLoaded(true);
       })
