@@ -76,11 +76,13 @@ Origin is the source of truth; maintainers cut releases locally (forks may use
 2. Tag the release commit: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 
    The tag triggers [`.github/workflows/release.yml`](.github/workflows/release.yml):
-   it builds the all-in-one image for `linux/amd64` and `linux/arm64`, pushes
-   `X.Y.Z`, `X.Y`, `X` and `latest` to `ghcr.io/<owner>/meadow`, pulls the pushed
-   image back and runs the Playwright smoke test, then creates the GitHub Release
-   with the matching `CHANGELOG.md` section. Pushing `VERSION` to `main` runs the
-   same image job without the release.
+   it builds the all-in-one image for `linux/amd64`, pushes `X.Y.Z`, `X.Y`, `X`
+   and `latest` to `ghcr.io/<owner>/meadow`, pulls the pushed image back and runs
+   the Playwright smoke test, then creates the GitHub Release with the matching
+   `CHANGELOG.md` section. Only tags trigger it, so bumping `VERSION` on `main`
+   does not start a second run. arm64 is not built; the Dockerfile stages are
+   ready for it (`FROM --platform=$BUILDPLATFORM` plus `GOOS`/`GOARCH`), so it can
+   be added back as a cross-compiled platform without QEMU emulation.
 3. Docker Hub (`allanbru/meadow`, or the `DOCKERHUB_IMAGE` repository variable)
    mirrors the same manifest list when `DOCKERHUB_USERNAME` and
    `DOCKERHUB_TOKEN` are set. Without them, or to publish from your machine,
