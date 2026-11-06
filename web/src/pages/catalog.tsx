@@ -117,9 +117,8 @@ export function AppCard({
               onClick: ({ key }) => onMove?.(key === 'root' ? null : key),
             }}
           >
-            <button className="btn sm gh" title="Move to folder">
+            <button className="btn sm gh ic" title="Move to folder" aria-label="Move to folder">
               <I n="folder" />
-              Move
             </button>
           </Dropdown>
         )}
@@ -206,9 +205,8 @@ function FolderCard({
             trigger={['click']}
             menu={{ items: moveItems, onClick: ({ key }) => onMove?.(key === 'root' ? null : key) }}
           >
-            <button className="btn sm gh" title="Move folder">
+            <button className="btn sm gh ic" title="Move folder" aria-label="Move folder">
               <I n="folder" />
-              Move
             </button>
           </Dropdown>
         )}
