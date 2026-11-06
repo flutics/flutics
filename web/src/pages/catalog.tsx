@@ -73,13 +73,31 @@ export function AppCard({
     { key: 'root', label: 'Workspace root' },
     ...(moveTargets || []).filter((f) => f.id !== app.folder_id).map((f) => ({ key: f.id, label: f.label })),
   ];
+  // Apps open the runner, datasets open their detail page. The title link
+  // stretches over the whole card (CSS ::after) so a click anywhere opens it.
+  const openTarget = app.kind === 'app' ? openTo : detailTo;
   return (
-    <div className="ac" draggable={!!onDragStart} onDragStart={onDragStart}>
+    <div className="ac clk withpin" draggable={!!onDragStart} onDragStart={onDragStart}>
+      <button
+        type="button"
+        className={'pinb' + (fav ? ' on' : '')}
+        title={fav ? 'Unpin from sidebar' : 'Pin to sidebar'}
+        aria-label={fav ? 'Unpin from sidebar' : 'Pin to sidebar'}
+        aria-pressed={fav}
+        onClick={(e) => {
+          e.stopPropagation();
+          toggleFavorite('app', app.slug);
+        }}
+      >
+        <I n="pin" />
+      </button>
       <div className="row1">
         <AppIcon app={app} />
         <div style={{ minWidth: 0 }}>
           <div className="t">
-            <ShellLink to={detailTo}>{app.name}</ShellLink>
+            <ShellLink to={openTarget} draggable={false}>
+              {app.name}
+            </ShellLink>
           </div>
           <div className="o">
             {app.category || app.owner_name} · {app.kind === 'dataset' ? 'Dataset' : 'Postgres'}
@@ -89,12 +107,8 @@ export function AppCard({
       </div>
       <div className="d">{app.description}</div>
       <SharingTags app={app} />
-      <div className="f">
+      <div className="f" onClick={(e) => e.stopPropagation()}>
         <span className="v">v{app.version}</span>
-        <button className="btn sm gh" onClick={() => toggleFavorite('app', app.slug)} title={fav ? 'Unpin from sidebar' : 'Pin to sidebar'}>
-          <I n="pin" />
-          {fav ? 'Pinned' : 'Pin'}
-        </button>
         {canMove && (
           <Dropdown
             trigger={['click']}
@@ -110,19 +124,9 @@ export function AppCard({
           </Dropdown>
         )}
         {onShare && (
-          <button className="btn sm gh" title="Share" onClick={onShare}>
+          <button className="btn sm gh ic" title="Share" aria-label="Share" onClick={onShare}>
             <I n="share" />
-            Share
           </button>
-        )}
-        {app.kind === 'app' ? (
-          <ShellLink className="btn sm" to={openTo}>
-            Open
-          </ShellLink>
-        ) : (
-          <ShellLink className="btn sm" to={detailTo}>
-            View
-          </ShellLink>
         )}
       </div>
     </div>
@@ -160,7 +164,7 @@ function FolderCard({
   ];
   return (
     <div
-      className="ac"
+      className="ac clk"
       role="button"
       tabIndex={0}
       onClick={onOpen}
@@ -209,14 +213,10 @@ function FolderCard({
           </Dropdown>
         )}
         {canManage && (
-          <button className="btn sm gh" onClick={onShare}>
+          <button className="btn sm gh ic" title="Share" aria-label="Share" onClick={onShare}>
             <I n="share" />
-            Share
           </button>
         )}
-        <button className="btn sm" onClick={onOpen}>
-          Open
-        </button>
       </div>
     </div>
   );
