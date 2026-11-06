@@ -1,8 +1,12 @@
 name: Release
 
-# Build the all-in-one image (the one users run) for linux/amd64 and linux/arm64,
-# push it to GHCR, smoke-test the pushed image, and create a GitHub Release from
-# CHANGELOG.md when the ref is a vX.Y.Z tag.
+# Build the all-in-one image (the one users run) for linux/amd64, push it to GHCR,
+# smoke-test the pushed image, and create a GitHub Release from CHANGELOG.md when
+# the ref is a vX.Y.Z tag.
+#
+# arm64 is not built here. A v* tag therefore produces exactly one run: the
+# VERSION-change trigger was removed because bumping VERSION on main commonly
+# happened just before tagging, starting a second, redundant release run.
 #
 # Docker Hub (flutics/meadow) is published from a maintainer machine with
 # scripts/release.sh; set DOCKERHUB_USERNAME / DOCKERHUB_TOKEN to publish here.
@@ -11,10 +15,6 @@ on:
   push:
     tags:
       - "v*"
-    branches:
-      - main
-    paths:
-      - VERSION
   workflow_dispatch:
 
 permissions:
@@ -64,8 +64,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: docker/setup-qemu-action@53851d14592bedcffcf25ea515637cff71ef929a # v3.3.0
-
+      # No setup-qemu-action: nothing is emulated while only linux/amd64 is built.
+      # Re-add it (and the arm64 platform) if a native arm64 build is ever needed.
       - uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2 # v3.10.0
 
       - name: Build and push the all-in-one image
@@ -73,11 +73,17 @@ jobs:
         with:
           context: .
           file: Dockerfile.aio
-          platforms: linux/amd64,linux/arm64
+          # amd64 only: emulating arm64 under QEMU was the bulk of the build time.
+          # Add linux/arm64 back only when someone needs it, and cross-compile it
+          # (FROM --platform=$BUILDPLATFORM on the build stages + GOOS/GOARCH)
+          # rather than emulating the Go build.
+          platforms: linux/amd64
           push: true
           build-args: |
             VERSION=${{ steps.ver.outputs.version }}
             UPDATE_IMAGE=${{ steps.ver.outputs.image }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
           tags: |
             ${{ steps.ver.outputs.image }}:${{ steps.ver.outputs.version }}
             ${{ steps.ver.outputs.image }}:${{ steps.tags.outputs.minor }}
