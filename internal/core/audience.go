@@ -508,6 +508,13 @@ func (s *Service) LoadIdentityForUser(ctx context.Context, u *User, wsID string)
 	if u.Kind == "" {
 		id.Kind = "internal"
 	}
+	// A9 (spec §8g-3): a share recipient who is not a member of the operating
+	// workspace runs as 'shared', never 'internal', so app RLS keyed on
+	// current_user_kind()='internal' does not silently admit them. External
+	// users keep their own kind and existing audience path untouched.
+	if id.Kind == "internal" && !s.IsMember(ctx, wsID, u.ID) {
+		id.Kind = "shared"
+	}
 	if u.Kind == "anonymous" {
 		id.UserID = ""
 		return id, nil
