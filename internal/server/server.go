@@ -68,6 +68,7 @@ type Principal struct {
 	OAuth     *core.OAuthAccessToken
 	AppID     string
 	AppWS     string
+	AppEpoch  int64
 	LinkToken string // capability link embedded in app JWT (anonymous public apps)
 	rawCookie string
 }
@@ -80,6 +81,7 @@ type Ctx struct {
 	WS       *core.Workspace
 	Perms    rbac.Set
 	External bool // workspace external member (no RBAC roles)
+	Shared   bool // share-only principal: exact-path allowlist, no workspace perms
 	s        *Server
 }
 
@@ -454,7 +456,12 @@ func (s *Server) authenticate(r *http.Request, mode AuthMode) (*Principal, error
 		if err != nil {
 			return nil, &core.Error{Status: 401, Msg: "invalid or expired app token"}
 		}
-		return &Principal{Kind: "app", UserID: c.Subject, AppID: strings.TrimPrefix(c.Audience[0], "app:"), AppWS: c.Workspace, LinkToken: c.LinkToken}, nil
+		// A3/A4: a revocation (share, membership) bumps the workspace epoch and
+		// invalidates live app tokens on the next request.
+		if c.Epoch != s.Svc.SharesEpoch(ctx, c.Workspace) {
+			return nil, &core.Error{Status: 401, Msg: "app token was revoked"}
+		}
+		return &Principal{Kind: "app", UserID: c.Subject, AppID: strings.TrimPrefix(c.Audience[0], "app:"), AppWS: c.Workspace, AppEpoch: c.Epoch, LinkToken: c.LinkToken}, nil
 	}
 	ck, err := r.Cookie(sessionCookie)
 	if err != nil || ck.Value == "" {
@@ -554,11 +561,16 @@ func (s *Server) serveRoute(rt Route, w http.ResponseWriter, r *http.Request) {
 		}
 		if len(perms) == 0 {
 			ext, _ := s.Svc.IsExternalMember(ctx, ws.ID, p.UserID)
-			if !ext {
+			if ext {
+				c.WS, c.External, c.Perms = ws, true, rbac.Set{}
+			} else if s.Svc.UserHasAnyShareInWorkspace(ctx, ws.ID, p.UserID) {
+				// Share-only principal (spec §8g-1): empty Perms, exact-path
+				// allowlist below. A share never becomes a workspace permission.
+				c.WS, c.Shared, c.Perms = ws, true, rbac.Set{}
+			} else {
 				writeErr(w, &core.Error{Status: 404, Msg: "workspace not found"})
 				return
 			}
-			c.WS, c.External, c.Perms = ws, true, rbac.Set{}
 		} else {
 			if p.Token != nil {
 				perms = perms.Intersect(p.Token.Scopes)
@@ -569,7 +581,12 @@ func (s *Server) serveRoute(rt Route, w http.ResponseWriter, r *http.Request) {
 			c.WS, c.Perms = ws, perms
 		}
 	}
-	if rt.Perm == InstanceAdmin {
+	if c.Shared {
+		if !sharedRouteAllowed(rt.Method, rt.Path) {
+			writeErr(w, &core.Error{Status: 404, Msg: "not found"})
+			return
+		}
+	} else if rt.Perm == InstanceAdmin {
 		if !s.Svc.IsInstanceAdmin(ctx, p.UserID) {
 			writeErr(w, &core.Error{Status: 403, Msg: "instance administrators only"})
 			return

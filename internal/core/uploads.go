@@ -256,33 +256,41 @@ func (s *Service) SignedFileURL(ctx context.Context, appID, uploadID string, id 
 	if err := s.assertFileAccess(ctx, appID, uploadID, id); err != nil {
 		return "", time.Time{}, err
 	}
+	var epoch int64
+	err := s.DB.QueryRow(ctx, `select w.shares_epoch from meadow.app_uploads u
+		join meadow.apps a on a.id = u.app_id
+		join meadow.workspaces w on w.id = a.workspace_id
+		where u.id = $1 and u.app_id = $2`, uploadID, appID).Scan(&epoch)
+	if err != nil {
+		return "", time.Time{}, err
+	}
 	exp := time.Now().Add(10 * time.Minute)
-	sig := signFileToken(s.Cfg.Secret, uploadID, exp)
+	sig := signFileToken(s.Cfg.Secret, uploadID, exp, epoch)
 	url := fmt.Sprintf("/api/v1/rt/files/%s?exp=%d&sig=%s", uploadID, exp.Unix(), sig)
 	return url, exp, nil
 }
 
-func signFileToken(secret, uploadID string, exp time.Time) string {
+func signFileToken(secret, uploadID string, exp time.Time, epoch int64) string {
 	mac := hmac.New(sha256.New, []byte("meadow-file:"+secret))
 	mac.Write([]byte(uploadID))
-	mac.Write([]byte(fmt.Sprintf(":%d", exp.Unix())))
+	mac.Write([]byte(fmt.Sprintf(":%d:%d", exp.Unix(), epoch)))
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
-func (s *Service) verifySignedFileToken(uploadID string, expUnix int64, sig string) bool {
+func (s *Service) verifySignedFileToken(uploadID string, expUnix int64, sig string, epoch int64) bool {
 	for _, sec := range s.Ring().HMACVerifySecrets() {
-		if verifyFileToken(sec, uploadID, expUnix, sig) {
+		if verifyFileToken(sec, uploadID, expUnix, sig, epoch) {
 			return true
 		}
 	}
 	return false
 }
 
-func verifyFileToken(secret, uploadID string, expUnix int64, sig string) bool {
+func verifyFileToken(secret, uploadID string, expUnix int64, sig string, epoch int64) bool {
 	if time.Now().Unix() > expUnix {
 		return false
 	}
-	want := signFileToken(secret, uploadID, time.Unix(expUnix, 0))
+	want := signFileToken(secret, uploadID, time.Unix(expUnix, 0), epoch)
 	got, err := base64.RawURLEncoding.DecodeString(sig)
 	if err != nil {
 		return false
@@ -318,16 +326,21 @@ func (s *Service) assertFileAccess(ctx context.Context, appID, uploadID string, 
 
 // OpenSignedUpload streams an upload validated by a signed URL (no bearer token).
 func (s *Service) OpenSignedUpload(ctx context.Context, uploadID string, expUnix int64, sig string) ([]byte, string, error) {
-	if !s.verifySignedFileToken(uploadID, expUnix, sig) {
-		return nil, "", errf(403, "invalid or expired file URL")
-	}
 	var key, ct string
-	err := s.DB.QueryRow(ctx, `select coalesce(storage_key,''), content_type from meadow.app_uploads where id = $1 and expires_at > now()`, uploadID).Scan(&key, &ct)
+	var epoch int64
+	err := s.DB.QueryRow(ctx, `select coalesce(u.storage_key,''), u.content_type, w.shares_epoch
+		from meadow.app_uploads u
+		join meadow.apps a on a.id = u.app_id
+		join meadow.workspaces w on w.id = a.workspace_id
+		where u.id = $1 and u.expires_at > now()`, uploadID).Scan(&key, &ct, &epoch)
 	if noRows(err) {
 		return nil, "", ErrNotFound
 	}
 	if err != nil {
 		return nil, "", err
+	}
+	if !s.verifySignedFileToken(uploadID, expUnix, sig, epoch) {
+		return nil, "", errf(403, "invalid or expired file URL")
 	}
 	if key != "" {
 		b, err := s.Store.Get(ctx, key)

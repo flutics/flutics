@@ -16,12 +16,15 @@ func TestSanitizeDownloadName(t *testing.T) {
 
 func TestSignDeliveryToken(t *testing.T) {
 	exp := mustTime("2030-01-01T00:00:00Z")
-	sig := signDeliveryToken("secret", "id-1", exp, "attachment")
-	if !verifyDeliveryToken("secret", "id-1", exp.Unix(), "attachment", sig) {
+	sig := signDeliveryToken("secret", "id-1", exp, "attachment", 7)
+	if !verifyDeliveryToken("secret", "id-1", exp.Unix(), "attachment", sig, 7) {
 		t.Fatal("verify failed")
 	}
-	if verifyDeliveryToken("secret", "id-1", exp.Unix(), "inline", sig) {
+	if verifyDeliveryToken("secret", "id-1", exp.Unix(), "inline", sig, 7) {
 		t.Fatal("wrong disp")
+	}
+	if verifyDeliveryToken("secret", "id-1", exp.Unix(), "attachment", sig, 8) {
+		t.Fatal("wrong epoch must fail")
 	}
 }
 
