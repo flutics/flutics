@@ -254,9 +254,9 @@ func (s *Service) UserHasAnyShareInWorkspace(ctx context.Context, wsID, userID s
 	var ok bool
 	s.DB.QueryRow(ctx, `select exists(
 		select 1 from meadow.shares sh
-		where (sh.app_id in (select id from meadow.apps where workspace_id = $1)
-			or sh.folder_id in (select id from meadow.folders where workspace_id = $1))
-		and (`+subjectMatchSQL(`sh`)+`))`, wsID, userID).Scan(&ok)
+		where (sh.app_id in (select id from meadow.apps where workspace_id = $2)
+			or sh.folder_id in (select id from meadow.folders where workspace_id = $2))
+		and (`+subjectMatchSQL(`sh`)+`))`, userID, wsID).Scan(&ok)
 	return ok
 }
 
@@ -292,14 +292,18 @@ func shareMatchSQL() string {
 // SharedApp is the "Shared with me" projection (spec A5): no home-workspace
 // detail beyond its slug, no members, no settings, no other apps.
 type SharedApp struct {
-	AppID         string `json:"app_id"`
-	Slug          string `json:"slug"`
-	Name          string `json:"name"`
-	Kind          string `json:"kind"`
-	Level         string `json:"level"`
-	ViaName       string `json:"via_name"`
-	WorkspaceSlug string `json:"workspace"`
-	URL           string `json:"url"`
+	AppID         string  `json:"app_id"`
+	Slug          string  `json:"slug"`
+	Name          string  `json:"name"`
+	Kind          string  `json:"kind"`
+	Color         string  `json:"color,omitempty"`
+	Version       string  `json:"version,omitempty"`
+	FolderID      *string `json:"folder_id,omitempty"`
+	FolderPath    string  `json:"folder_path,omitempty"`
+	Level         string  `json:"level"`
+	ViaName       string  `json:"via_name"`
+	WorkspaceSlug string  `json:"workspace"`
+	URL           string  `json:"url"`
 }
 
 // SharesForUser lists apps shared with a user across all workspaces, deduped
@@ -312,19 +316,19 @@ func (s *Service) SharesForUser(ctx context.Context, userID string) ([]*SharedAp
 			select f.id, fold.root from meadow.folders f join fold on f.parent_id = fold.id
 		)
 		select distinct on (a.id)
-			a.id, a.slug, a.name, a.kind, coalesce(sh.level, 'operate'),
+			a.id, a.slug, a.name, a.kind, a.color, av.version, a.folder_id, coalesce(sh.level, 'operate'),
 			coalesce(su.name, su.email, w.name, g.name, 'Public link'),
 			ws.slug
 		from meadow.shares sh
 		join meadow.apps a on sh.app_id = a.id
 		   or exists (select 1 from fold where fold.id = a.folder_id and fold.root = sh.folder_id)
+		join meadow.app_versions av on av.id = a.current_version_id
 		join meadow.workspaces ws on ws.id = a.workspace_id
 		left join meadow.users su on su.id = sh.subject_id and sh.subject_type = 'user'
 		left join meadow.workspaces w on w.id = sh.subject_id and sh.subject_type = 'workspace'
 		left join meadow.groups g on g.id = sh.subject_id and sh.subject_type = 'group'
 		where sh.subject_type in ('user','group','workspace')
 		  and (`+subjectMatchSQL(`sh`)+`)
-		  and a.current_version_id is not null
 		order by a.id, sh.created_at desc`, userID)
 	if err != nil {
 		return nil, err
@@ -334,10 +338,15 @@ func (s *Service) SharesForUser(ctx context.Context, userID string) ([]*SharedAp
 	for rows.Next() {
 		sp := &SharedApp{}
 		var wsSlug string
-		if err := rows.Scan(&sp.AppID, &sp.Slug, &sp.Name, &sp.Kind, &sp.Level, &sp.ViaName, &wsSlug); err != nil {
+		if err := rows.Scan(&sp.AppID, &sp.Slug, &sp.Name, &sp.Kind, &sp.Color, &sp.Version, &sp.FolderID, &sp.Level, &sp.ViaName, &wsSlug); err != nil {
 			return nil, err
 		}
 		sp.WorkspaceSlug = wsSlug
+		if sp.FolderID != nil {
+			if path, err := s.FolderPath(ctx, s.appWorkspaceID(ctx, sp.AppID), *sp.FolderID); err == nil {
+				sp.FolderPath = FolderPathString(path)
+			}
+		}
 		if sp.Kind == "app" {
 			sp.URL = approute.ShellURL(s.Cfg.PublicURL, wsSlug, sp.Slug)
 		}
@@ -348,11 +357,12 @@ func (s *Service) SharesForUser(ctx context.Context, userID string) ([]*SharedAp
 
 // ListPins returns the user's pinned apps (compact refs; dead pins are gone via FK cascade).
 func (s *Service) ListPins(ctx context.Context, userID string) ([]*SharedApp, error) {
-	rows, err := s.DB.Query(ctx, `select a.id, a.slug, a.name, a.kind, 'operate', '', ws.slug
+	rows, err := s.DB.Query(ctx, `select a.id, a.slug, a.name, a.kind, a.color, av.version, a.folder_id, 'operate', '', ws.slug
 		from meadow.app_pins p
 		join meadow.apps a on a.id = p.app_id
+		join meadow.app_versions av on av.id = a.current_version_id
 		join meadow.workspaces ws on ws.id = a.workspace_id
-		where p.user_id = $1 and a.current_version_id is not null
+		where p.user_id = $1
 		order by p.created_at desc`, userID)
 	if err != nil {
 		return nil, err
@@ -362,10 +372,15 @@ func (s *Service) ListPins(ctx context.Context, userID string) ([]*SharedApp, er
 	for rows.Next() {
 		sp := &SharedApp{}
 		var wsSlug string
-		if err := rows.Scan(&sp.AppID, &sp.Slug, &sp.Name, &sp.Kind, &sp.Level, &sp.ViaName, &wsSlug); err != nil {
+		if err := rows.Scan(&sp.AppID, &sp.Slug, &sp.Name, &sp.Kind, &sp.Color, &sp.Version, &sp.FolderID, &sp.Level, &sp.ViaName, &wsSlug); err != nil {
 			return nil, err
 		}
 		sp.WorkspaceSlug = wsSlug
+		if sp.FolderID != nil {
+			if path, err := s.FolderPath(ctx, s.appWorkspaceID(ctx, sp.AppID), *sp.FolderID); err == nil {
+				sp.FolderPath = FolderPathString(path)
+			}
+		}
 		if sp.Kind == "app" {
 			sp.URL = approute.ShellURL(s.Cfg.PublicURL, wsSlug, sp.Slug)
 		}
@@ -390,6 +405,13 @@ func (s *Service) SetPin(ctx context.Context, userID, appID string) error {
 func (s *Service) ClearPin(ctx context.Context, userID, appID string) error {
 	_, err := s.DB.Exec(ctx, `delete from meadow.app_pins where user_id = $1 and app_id = $2`, userID, appID)
 	return err
+}
+
+// appWorkspaceID returns an app's workspace (folder paths are workspace-scoped).
+func (s *Service) appWorkspaceID(ctx context.Context, appID string) string {
+	var wsID string
+	s.DB.QueryRow(ctx, `select workspace_id from meadow.apps where id = $1`, appID).Scan(&wsID)
+	return wsID
 }
 
 func (s *Service) userExists(ctx context.Context, userID string) bool {

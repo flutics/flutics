@@ -199,7 +199,7 @@ func TestMeSharedProjection(t *testing.T) {
 	// A5: the projection must not leak home-workspace internals
 	for k := range row {
 		switch k {
-		case "app_id", "slug", "name", "kind", "level", "via_name", "workspace", "url":
+		case "app_id", "slug", "name", "kind", "color", "version", "folder_id", "folder_path", "level", "via_name", "workspace", "url":
 		default:
 			t.Fatalf("unexpected projection field %q (A5 leak)", k)
 		}

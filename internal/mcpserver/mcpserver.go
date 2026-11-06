@@ -55,6 +55,11 @@ type appIn struct {
 	Workspace string `json:"workspace,omitempty" jsonschema:"workspace slug"`
 }
 
+type searchIn struct {
+	Query     string `json:"query" jsonschema:"text to match against slug, name, folder path and description"`
+	Workspace string `json:"workspace,omitempty" jsonschema:"workspace slug; defaults to the CLI's current workspace"`
+}
+
 type callIn struct {
 	App       string         `json:"app" jsonschema:"app slug"`
 	ID        string         `json:"id" jsonschema:"query or action id from the manifest"`
@@ -198,7 +203,7 @@ func build(version string, remote bool, conn func(w string) (*client.Client, str
 			return jsonResult(out)
 		}))
 
-	mcp.AddTool(s, &mcp.Tool{Name: "list_apps", Description: "Apps and datasets in a workspace, with versions, imports and exports. Each app includes url (shell link to share with users); use public_url when the app is anonymously public. Do not share content_url.", InputSchema: inputSchema[wsArg](remote)},
+	mcp.AddTool(s, &mcp.Tool{Name: "list_apps", Description: "Compact apps and datasets for a workspace plus apps shared with you: slug, name, id, workspace, folder_path, shared_from, version, updated_at and url. Use get_app for full manifest detail.", InputSchema: inputSchema[wsArg](remote)},
 		withHook(hook, "list_apps", func(ctx context.Context, _ *mcp.CallToolRequest, in wsArg) (*mcp.CallToolResult, any, error) {
 			c, w, err := conn(in.Workspace)
 			if err != nil {
@@ -207,7 +212,23 @@ func build(version string, remote bool, conn func(w string) (*client.Client, str
 			if err := needWS(w); err != nil {
 				return nil, nil, err
 			}
-			out, err := c.Apps(w)
+			out, err := compactApps(c, w, "")
+			if err != nil {
+				return nil, nil, err
+			}
+			return jsonResult(out)
+		}))
+
+	mcp.AddTool(s, &mcp.Tool{Name: "search_apps", Description: "Search the compact app catalog server-side by slug, name, folder path or description. Includes apps shared with you.", InputSchema: inputSchema[searchIn](remote)},
+		withHook(hook, "search_apps", func(ctx context.Context, _ *mcp.CallToolRequest, in searchIn) (*mcp.CallToolResult, any, error) {
+			c, w, err := conn(in.Workspace)
+			if err != nil {
+				return nil, nil, err
+			}
+			if err := needWS(w); err != nil {
+				return nil, nil, err
+			}
+			out, err := compactApps(c, w, in.Query)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -316,6 +337,62 @@ func jsonResult(v any) (*mcp.CallToolResult, any, error) {
 		return nil, nil, err
 	}
 	return text(string(b)), nil, nil
+}
+
+// compactApps merges a workspace catalog with apps shared with the caller.
+// A shared-only recipient has no catalog (the API answers 404), but still sees
+// their shares with shared_from and the effective operate level.
+func compactApps(c *client.Client, workspace, query string) ([]map[string]any, error) {
+	apps, err := c.AppsSearch(workspace, query)
+	if err != nil {
+		var ae *client.APIError
+		if !errors.As(err, &ae) || ae.Status != 404 {
+			return nil, err
+		}
+		apps = nil
+	}
+	shared, err := c.Shared(query)
+	if err != nil {
+		return nil, err
+	}
+	out := []map[string]any{}
+	seen := map[string]bool{}
+	add := func(m map[string]any, sharedFrom string, level string) {
+		id, _ := m["id"].(string)
+		if id == "" {
+			id, _ = m["app_id"].(string)
+		}
+		if id == "" || seen[id] {
+			return
+		}
+		seen[id] = true
+		ws, _ := m["workspace"].(string)
+		row := map[string]any{
+			"id":          id,
+			"slug":        m["slug"],
+			"name":        m["name"],
+			"workspace":   ws,
+			"folder_path": m["folder_path"],
+			"shared_from": sharedFrom,
+			"version":     m["version"],
+			"updated_at":  m["published_at"],
+			"kind":        m["kind"],
+			"url":         m["url"],
+		}
+		if level != "" {
+			row["level"] = level
+		}
+		out = append(out, row)
+	}
+	for _, a := range apps {
+		add(a, "", "")
+	}
+	for _, s := range shared {
+		level, _ := s["level"].(string)
+		from, _ := s["workspace"].(string)
+		add(s, from, level)
+	}
+	return out, nil
 }
 
 const rules = `Authoring rules:

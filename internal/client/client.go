@@ -177,8 +177,27 @@ func (c *Client) Workspaces() ([]map[string]any, error) {
 }
 
 func (c *Client) Apps(w string) ([]map[string]any, error) {
+	return c.AppsSearch(w, "")
+}
+
+// AppsSearch lists a workspace catalog, optionally filtered server-side by q.
+func (c *Client) AppsSearch(w, query string) ([]map[string]any, error) {
 	var out []map[string]any
-	return out, c.Do("GET", ws(w)+"/apps", nil, &out)
+	p := ws(w) + "/apps"
+	if query != "" {
+		p += "?q=" + url.QueryEscape(query)
+	}
+	return out, c.Do("GET", p, nil, &out)
+}
+
+// Shared lists apps shared with the signed-in user, optionally filtered server-side.
+func (c *Client) Shared(query string) ([]map[string]any, error) {
+	var out []map[string]any
+	p := "/api/v1/me/shared"
+	if query != "" {
+		p += "?q=" + url.QueryEscape(query)
+	}
+	return out, c.Do("GET", p, nil, &out)
 }
 
 func (c *Client) App(w, slug string) (map[string]any, error) {
