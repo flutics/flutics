@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Dropdown, Input, Modal, Select } from 'antd';
-import { del, get, post, put } from '../api';
+import { del, get, patch, post, put } from '../api';
 import { I } from '../icons';
 import { useShell } from '../shell';
 import { ShellLink } from '../shelllink';
@@ -134,15 +134,30 @@ function FolderCard({
   onOpen,
   onShare,
   canManage,
+  canMove,
+  moveTargets,
+  onMove,
   onDropApp,
+  onDropFolder,
+  onDragStart,
 }: {
   folder: Folder;
   onOpen: () => void;
   onShare: () => void;
   canManage: boolean;
+  canMove?: boolean;
+  moveTargets?: FolderOption[];
+  onMove?: (folderID: string | null) => void;
   onDropApp: (slug: string) => void;
+  onDropFolder?: (id: string) => void;
+  onDragStart?: (e: React.DragEvent) => void;
 }) {
   const [over, setOver] = useState(false);
+  // A folder cannot move into itself or into its own parent (a no-op).
+  const moveItems = [
+    { key: 'root', label: 'Workspace root' },
+    ...(moveTargets || []).filter((f) => f.id !== folder.id && f.id !== folder.parent_id).map((f) => ({ key: f.id, label: f.label })),
+  ];
   return (
     <div
       className="ac"
@@ -150,8 +165,11 @@ function FolderCard({
       tabIndex={0}
       onClick={onOpen}
       onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && onOpen()}
+      draggable={!!onDragStart}
+      onDragStart={onDragStart}
       onDragOver={(e) => {
-        if (!e.dataTransfer.types.includes('application/x-meadow-app')) return;
+        const t = e.dataTransfer.types;
+        if (!t.includes('application/x-meadow-app') && !t.includes('application/x-meadow-folder')) return;
         e.preventDefault();
         setOver(true);
       }}
@@ -160,7 +178,9 @@ function FolderCard({
         e.preventDefault();
         setOver(false);
         const slug = e.dataTransfer.getData('application/x-meadow-app');
-        if (slug) onDropApp(slug);
+        if (slug) return onDropApp(slug);
+        const fid = e.dataTransfer.getData('application/x-meadow-folder');
+        if (fid && fid !== folder.id) onDropFolder?.(fid);
       }}
       style={over ? { outline: '2px solid var(--brand, #059669)', outlineOffset: 2 } : undefined}
     >
@@ -177,6 +197,17 @@ function FolderCard({
       </div>
       <div className="d" />
       <div className="f" onClick={(e) => e.stopPropagation()}>
+        {canMove && (
+          <Dropdown
+            trigger={['click']}
+            menu={{ items: moveItems, onClick: ({ key }) => onMove?.(key === 'root' ? null : key) }}
+          >
+            <button className="btn sm gh" title="Move folder">
+              <I n="folder" />
+              Move
+            </button>
+          </Dropdown>
+        )}
         {canManage && (
           <button className="btn sm gh" onClick={onShare}>
             <I n="share" />
@@ -376,6 +407,17 @@ export function Catalog() {
     }
   };
 
+  // Moving a folder re-parents it; the API rejects cycles and depth > 5.
+  const moveFolder = async (id: string, target: string | null) => {
+    try {
+      await patch(`/workspaces/${ws.slug}/folders/${id}`, { parent_id: target });
+      toast(target ? 'Folder moved' : 'Folder moved to workspace root');
+      await load();
+    } catch (e: any) {
+      toast(e.message, 'error');
+    }
+  };
+
   const createFolder = async () => {
     const name = folderName.trim();
     if (!name) return;
@@ -472,7 +514,19 @@ export function Catalog() {
             onOpen={() => enter(f)}
             onShare={() => setShareTarget({ type: 'folder', id: f.id, name: f.name })}
             canManage={canManageFolder(f)}
+            canMove={can('apps:update')}
+            moveTargets={moveFolders}
+            onMove={(target) => moveFolder(f.id, target)}
             onDropApp={(slug) => moveApp(slug, f.id)}
+            onDropFolder={(id) => moveFolder(id, f.id)}
+            onDragStart={
+              can('apps:update')
+                ? (e) => {
+                    e.dataTransfer.setData('application/x-meadow-folder', f.id);
+                    e.dataTransfer.effectAllowed = 'move';
+                  }
+                : undefined
+            }
           />
         ))}
         {list.map((a) => (
