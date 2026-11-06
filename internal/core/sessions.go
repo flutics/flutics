@@ -500,7 +500,14 @@ func (s *Service) GetLayout(ctx context.Context, userID, wsID string) *Layout {
 	return l
 }
 
-var pageKeys = map[string]bool{"home": true, "catalog": true, "data": true, "connections": true, "users": true, "groups": true, "roles": true, "settings": true}
+// pageKeys must list every page the shell can put in the sidebar. A missing key
+// rejects the whole layout save with 400, which silently loses the user's other
+// favorites too ("shared with me" was missing, so favorites stopped persisting).
+var pageKeys = map[string]bool{
+	"home": true, "catalog": true, "shared": true, "connections": true,
+	"data": true, "users": true, "external-users": true, "groups": true,
+	"roles": true, "events": true, "audit": true, "settings": true,
+}
 
 func (s *Service) PutSidebar(ctx context.Context, userID, wsID string, items []SidebarItem) error {
 	if len(items) > 30 {

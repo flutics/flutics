@@ -121,15 +121,33 @@ kbd{font-family:var(--font);font-size:10.5px;border:1px solid var(--bd);border-b
 .tg.b{color:var(--blu);background:var(--blus);border-color:transparent}
 .tg.u{color:var(--pur);background:var(--purs);border-color:transparent}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
-.ac{border:1px solid var(--bd);border-radius:11px;padding:14px;background:var(--panel);display:flex;flex-direction:column;gap:10px;transition:border-color .15s, box-shadow .15s}
+.ac{border:1px solid var(--bd);border-radius:11px;padding:14px;background:var(--panel);display:flex;flex-direction:column;gap:10px;transition:border-color .15s, box-shadow .15s;position:relative}
+.ac.clk{cursor:pointer}
+/* The card title carries the real href; stretch its hit area over the whole
+   card so a click anywhere opens it (footer controls stack above it). */
+.ac .t a::after{content:'';position:absolute;inset:0;z-index:1;border-radius:11px}
+.ac.withpin .row1{padding-right:26px}
+.ac .pinb{position:absolute;top:7px;right:7px;z-index:2;width:26px;height:26px;display:grid;place-items:center;border:0;border-radius:7px;background:transparent;color:var(--tx3);cursor:pointer;opacity:.45;padding:0;transition:opacity .12s, background .12s, color .12s}
+.ac:hover .pinb,.ac .pinb:focus-visible{opacity:1}
+.ac .pinb:hover{background:var(--hover);color:var(--tx)}
+.ac .pinb.on{color:var(--ac)}
+.ac .pinb svg.i{width:15px;height:15px}
+.btn.ic{width:26px;padding:0;justify-content:center;flex:none}
 .ac:hover{border-color:var(--tx3);box-shadow:0 2px 10px rgba(0,0,0,.04)}
 .ac .row1{display:flex;gap:10px;align-items:flex-start}
 .aico{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;color:#fff;font-weight:700;font-size:13px;flex:none}
+/* Folder tiles reuse .ai, which had no rule of its own: the icon collapsed to
+   its intrinsic size and looked broken next to the 34px app tiles. */
+.ac .ai{width:34px;height:34px;border-radius:9px;display:grid;place-items:center;color:#fff;flex:none}
+.ac .ai svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .ac .t{font-weight:600;font-size:13.5px}
 .ac .o{font-size:11.5px;color:var(--tx3)}
 .ac .d{color:var(--tx2);font-size:12.5px;min-height:36px}
-.ac .f{display:flex;align-items:center;gap:6px;margin-top:auto}
-.ac .f .v{font-size:11px;color:var(--tx3);margin-right:auto;font-family:var(--mono)}
+/* Cards are ~230px wide and carry up to five controls: let the footer wrap
+   instead of pushing buttons past the card edge. */
+.ac .f{display:flex;align-items:center;gap:6px;row-gap:6px;flex-wrap:wrap;margin-top:auto;min-width:0;position:relative;z-index:2}
+.ac .f .v{font-size:11px;color:var(--tx3);margin-right:auto;font-family:var(--mono);flex:none}
+.ac .f .btn{flex:none}
 .toolbar{display:flex;gap:8px;align-items:center;margin-bottom:14px}
 .toolbar .inp{max-width:280px}
 .tbl{width:100%;border-collapse:separate;border-spacing:0;border:1px solid var(--bd);border-radius:10px;overflow:hidden;background:var(--panel)}
