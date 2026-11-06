@@ -53,6 +53,7 @@ function folderOptions(list: Folder[]): FolderOption[] {
 export function AppCard({
   app,
   manage,
+  canMove,
   moveTargets,
   onMove,
   onShare,
@@ -60,6 +61,7 @@ export function AppCard({
 }: {
   app: any;
   manage?: boolean;
+  canMove?: boolean;
   moveTargets?: FolderOption[];
   onMove?: (folderID: string | null) => void;
   onShare?: () => void;
@@ -95,7 +97,7 @@ export function AppCard({
           <I n="pin" />
           {fav ? 'Pinned' : 'Pin'}
         </button>
-        {manage && (
+        {canMove && (
           <Dropdown
             trigger={['click']}
             menu={{
@@ -480,6 +482,7 @@ export function Catalog() {
             key={a.slug}
             app={a}
             manage={manageApp(a)}
+            canMove={can('apps:update')}
             moveTargets={moveFolders}
             onMove={(target) => moveApp(a.slug, target)}
             onShare={manageApp(a) ? () => setShareTarget({ type: 'app', id: a.id, slug: a.slug, name: a.name }) : undefined}

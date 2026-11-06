@@ -31,6 +31,15 @@ type Share struct {
 	SubjectName string    `json:"subject_name,omitempty"`
 }
 
+// ShareTarget binds a share id to the folder or app named in the request path,
+// so authority over one target can never revoke another target's share
+// (PR review: share-revoke IDOR). Exactly one of FolderID/AppID is set.
+type ShareTarget struct {
+	ShareID  string
+	FolderID string
+	AppID    string
+}
+
 // SharingEnabled reports the workspace opt-in for cross-workspace sharing (off by default, spec D3).
 func (s *Service) SharingEnabled(ctx context.Context, wsID string) bool {
 	var on bool
@@ -131,7 +140,7 @@ func (s *Service) CreateShare(ctx context.Context, wsID, actorID string, folderI
 	}
 	// 2. workspace opt-in
 	if !s.SharingEnabled(ctx, wsID) {
-		return nil, errf(403, "cross-workspace sharing is disabled for this workspace")
+		return nil, errf(403, "sharing is disabled for this workspace")
 	}
 	// 3/4. subject + level
 	var level *string
@@ -202,18 +211,29 @@ func (s *Service) CreateShare(ctx context.Context, wsID, actorID string, folderI
 }
 
 // RevokeShare hard-deletes a share and bumps the revocation epoch (spec §5:
-// never a soft delete; §8g-2: effective on the next request).
-func (s *Service) RevokeShare(ctx context.Context, wsID, shareID string) (*Share, error) {
+// never a soft delete; §8g-2: effective on the next request). The share must
+// belong to the folder or app named in the request path, so authority over one
+// target can never revoke another target's share (PR review: share-revoke IDOR).
+func (s *Service) RevokeShare(ctx context.Context, wsID string, t ShareTarget) (*Share, error) {
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
 	var id string
-	err = tx.QueryRow(ctx, `select sh.id from meadow.shares sh
-		where sh.id = $1 and (
-			sh.folder_id in (select id from meadow.folders where workspace_id = $2)
-			or sh.app_id in (select id from meadow.apps where workspace_id = $2)) for update`, shareID, wsID).Scan(&id)
+	if t.FolderID != "" {
+		err = tx.QueryRow(ctx, `select sh.id from meadow.shares sh
+			join meadow.folders f on f.id = sh.folder_id
+			where sh.id = $1::uuid and sh.folder_id = $2::uuid and f.workspace_id = $3::uuid
+			for update`, t.ShareID, t.FolderID, wsID).Scan(&id)
+	} else if t.AppID != "" {
+		err = tx.QueryRow(ctx, `select sh.id from meadow.shares sh
+			join meadow.apps a on a.id = sh.app_id
+			where sh.id = $1::uuid and sh.app_id = $2::uuid and a.workspace_id = $3::uuid
+			for update`, t.ShareID, t.AppID, wsID).Scan(&id)
+	} else {
+		return nil, ErrNotFound
+	}
 	if noRows(err) {
 		return nil, ErrNotFound
 	}
@@ -389,16 +409,24 @@ func (s *Service) ListPins(ctx context.Context, userID string) ([]*SharedApp, er
 	return out, rows.Err()
 }
 
-// SetPin pins an app for a user; ClearPin removes the pin.
+// SetPin pins an app for a user; ClearPin removes the pin. Pinning requires
+// access to the app — workspace membership or a live share — so a pin can never
+// be used to probe or list an app the caller cannot see (PR review).
 func (s *Service) SetPin(ctx context.Context, userID, appID string) error {
-	var n int
-	if err := s.DB.QueryRow(ctx, `select count(*)::int from meadow.apps where id = $1`, appID).Scan(&n); err != nil {
+	var ok bool
+	err := s.DB.QueryRow(ctx, `select exists(
+		select 1 from meadow.apps a
+		join meadow.workspace_members wm on wm.workspace_id = a.workspace_id and wm.user_id = $1::uuid
+		where a.id = $2::uuid
+		union all
+		select 1 where exists(`+shareMatchSQL()+`))`, userID, appID).Scan(&ok)
+	if err != nil {
 		return err
 	}
-	if n == 0 {
+	if !ok {
 		return ErrNotFound
 	}
-	_, err := s.DB.Exec(ctx, `insert into meadow.app_pins (user_id, app_id) values ($1, $2) on conflict do nothing`, userID, appID)
+	_, err = s.DB.Exec(ctx, `insert into meadow.app_pins (user_id, app_id) values ($1, $2) on conflict do nothing`, userID, appID)
 	return err
 }
 

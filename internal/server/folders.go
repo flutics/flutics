@@ -223,7 +223,7 @@ func (s *Server) revokeFolderShare(c *Ctx) error {
 	if !s.folderManaged(c, id) {
 		return shareAuthorityErr
 	}
-	sh, err := s.Svc.RevokeShare(c.R.Context(), c.WS.ID, c.Param("sid"))
+	sh, err := s.Svc.RevokeShare(c.R.Context(), c.WS.ID, core.ShareTarget{ShareID: c.Param("sid"), FolderID: id})
 	if err != nil {
 		return err
 	}
@@ -239,7 +239,7 @@ func (s *Server) revokeAppShare(c *Ctx) error {
 	if !s.appManaged(c, a) {
 		return shareAuthorityErr
 	}
-	sh, err := s.Svc.RevokeShare(c.R.Context(), c.WS.ID, c.Param("sid"))
+	sh, err := s.Svc.RevokeShare(c.R.Context(), c.WS.ID, core.ShareTarget{ShareID: c.Param("sid"), AppID: a.ID})
 	if err != nil {
 		return err
 	}

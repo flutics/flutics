@@ -635,7 +635,7 @@ func (s *Server) listApps(c *Ctx) error {
 	if q != "" {
 		kept := apps[:0]
 		for _, a := range apps {
-			if appMatches(a.Slug, a.Name, a.Description, a.Category, a.FolderPath, q) {
+			if appMatches(q, a.Slug, a.Name, a.Description, a.Category, a.FolderPath) {
 				kept = append(kept, a)
 			}
 		}
