@@ -188,7 +188,7 @@ func TestShareValidationOrderAndLifecycle(t *testing.T) {
 	}
 	// revoke = hard delete + epoch bump
 	ep1 := f.s.SharesEpoch(ctx, f.wsA.ID)
-	rev, err := f.s.RevokeShare(ctx, f.wsA.ID, pub.ID)
+	rev, err := f.s.RevokeShare(ctx, f.wsA.ID, ShareTarget{ShareID: pub.ID, FolderID: dir.ID})
 	must(t, err)
 	if rev.ID != pub.ID {
 		t.Fatal("revoke returned wrong share")
@@ -202,10 +202,10 @@ func TestShareValidationOrderAndLifecycle(t *testing.T) {
 		t.Fatal("epoch not bumped on revoke")
 	}
 	// revoke unknown / other workspace → 404
-	if _, err := f.s.RevokeShare(ctx, f.wsA.ID, missing); status(err) != 404 {
+	if _, err := f.s.RevokeShare(ctx, f.wsA.ID, ShareTarget{ShareID: missing, FolderID: dir.ID}); status(err) != 404 {
 		t.Fatalf("revoke missing: got %v want 404", err)
 	}
-	if _, err := f.s.RevokeShare(ctx, f.wsB.ID, sh.ID); status(err) != 404 {
+	if _, err := f.s.RevokeShare(ctx, f.wsB.ID, ShareTarget{ShareID: sh.ID, FolderID: dir.ID}); status(err) != 404 {
 		t.Fatalf("revoke cross-ws: got %v want 404", err)
 	}
 }

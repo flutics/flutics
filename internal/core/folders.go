@@ -152,8 +152,13 @@ func (s *Service) DeleteFolder(ctx context.Context, wsID, folderID string) error
 // SetAppFolder moves an app to a folder (nil = workspace root). A move never
 // changes access: app visibility stays workspace-role + shares (spec §8 test 5).
 func (s *Service) SetAppFolder(ctx context.Context, wsID, appID string, folderID *string) error {
+	// The target folder must live in the same workspace; enforcing it here (not
+	// only in the handler) keeps the invariant even if a caller forgets (PR review).
 	tag, err := s.DB.Exec(ctx, `update meadow.apps set folder_id = $3, updated_at = now()
-		where id = $1 and workspace_id = $2`, appID, wsID, folderID)
+		where id = $1 and workspace_id = $2
+		  and ($3::uuid is null or exists (
+			select 1 from meadow.folders f where f.id = $3::uuid and f.workspace_id = $2))`,
+		appID, wsID, folderID)
 	if err != nil {
 		var pe *pgconn.PgError
 		if errors.As(err, &pe) && pe.Code == "23503" {
