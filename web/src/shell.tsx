@@ -19,6 +19,7 @@ export type SidebarItem = { type: 'app' | 'page'; ref: string; label?: string };
 export const PAGES: Record<string, { label: string; icon: string; perm?: string }> = {
   home: { label: 'Home', icon: 'home' },
   catalog: { label: 'Catalog', icon: 'grid', perm: 'apps:read' },
+  shared: { label: 'Shared with me', icon: 'share' },
   connections: { label: 'Connections', icon: 'db', perm: 'workspaces:read' },
   data: { label: 'Data', icon: 'share', perm: 'workspaces:update' },
   users: { label: 'Users', icon: 'user', perm: 'users:update' },
@@ -31,6 +32,7 @@ export const PAGES: Record<string, { label: string; icon: string; perm?: string 
 };
 const DEFAULT_SIDEBAR: SidebarItem[] = [
   { type: 'page', ref: 'home' },
+  { type: 'page', ref: 'shared' },
   { type: 'page', ref: 'catalog' },
   { type: 'page', ref: 'connections' },
 ];
@@ -136,11 +138,19 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
   useEffect(() => {
     let live = true;
     setLoaded(false);
-    Promise.all([get(`/workspaces/${wsSlug}`), get(`/workspaces/${wsSlug}/apps`).catch(() => []), get(`/workspaces/${wsSlug}/layout`)])
-      .then(([w, a, l]) => {
+    Promise.all([
+      get(`/workspaces/${wsSlug}`),
+      get(`/workspaces/${wsSlug}/apps`).catch(() => []),
+      get(`/workspaces/${wsSlug}/layout`).catch(() => ({ custom: false, sidebar: [], tabs: [] })),
+      get('/me/shared').catch(() => []),
+    ])
+      .then(([w, a, l, shared]: any[]) => {
         if (!live) return;
         setWs(w);
-        setApps(a);
+        // Share-only principals have no workspace role: show the apps shared
+        // into this workspace instead of the (404) catalog.
+        const member = (w.permissions || []).length > 0;
+        setApps(member ? a : (shared || []).filter((s: any) => s.workspace === wsSlug).map((s: any) => ({ ...s, id: s.app_id })));
         setSidebarState(l.custom ? l.sidebar : DEFAULT_SIDEBAR);
         setTabs(l.tabs || []);
         setLoaded(true);
@@ -512,7 +522,7 @@ function Sidebar({ navOpen, onNavClose, tabApps, activeApp }: { navOpen?: boolea
   };
   const candidates = [
     ...Object.entries(PAGES)
-      .filter(([k, p]) => ['home', 'catalog', 'connections'].includes(k) && !sidebar.some((s) => s.type === 'page' && s.ref === k) && (!p.perm || can(p.perm)))
+      .filter(([k, p]) => ['home', 'shared', 'catalog', 'connections'].includes(k) && !sidebar.some((s) => s.type === 'page' && s.ref === k) && (!p.perm || can(p.perm)))
       .map(([k, p]) => ({ type: 'page' as const, ref: k, label: p.label, icon: <I n={p.icon} /> })),
     ...apps
       .filter((a) => !sidebar.some((s) => s.type === 'app' && s.ref === a.slug))

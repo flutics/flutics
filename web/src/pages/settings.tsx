@@ -1275,6 +1275,7 @@ function WorkspaceGeneralAdmin() {
   const [displayName, setDisplayName] = useState(ws.name);
   const [form, setForm] = useState({ icon_url: '', accent_color: '' });
   const [preview, setPreview] = useState<Branding | undefined>();
+  const [sharing, setSharing] = useState<boolean | null>(null);
   useEffect(() => {
     setDisplayName(ws.name);
     get(`/workspaces/${ws.slug}/branding`).then((b: Branding) => {
@@ -1284,7 +1285,19 @@ function WorkspaceGeneralAdmin() {
         accent_color: b.accent_color || '',
       });
     });
+    get(`/workspaces/${ws.slug}/sharing-settings`)
+      .then((r: any) => setSharing(!!r.sharing_enabled))
+      .catch(() => setSharing(null));
   }, [ws.slug, ws.name]);
+  const saveSharing = async (on: boolean) => {
+    try {
+      await put(`/workspaces/${ws.slug}/sharing-settings`, { sharing_enabled: on });
+      setSharing(on);
+      toast(on ? 'Cross-workspace sharing enabled' : 'Cross-workspace sharing disabled');
+    } catch (e: any) {
+      toast(e.message, 'error');
+    }
+  };
   const saveName = async () => {
     try {
       await patch(`/workspaces/${ws.slug}`, { name: displayName.trim() });
@@ -1331,6 +1344,13 @@ function WorkspaceGeneralAdmin() {
         <button type="button" className="btn sm" onClick={saveName}>
           Save name
         </button>
+      </div>
+      <div className="srow">
+        <div className="l">
+          <b>Cross-workspace sharing</b>
+          <span>Off by default. Grants only the operate level to people, workspaces, groups or public links.</span>
+        </div>
+        <Switch on={!!sharing} onChange={saveSharing} disabled={sharing === null} />
       </div>
       <div className="srow">
         <div className="l">
