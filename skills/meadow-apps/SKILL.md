@@ -32,7 +32,9 @@ meadow query vendor-reviews list_items      # call a query as yourself
 
 With MCP (`meadow mcp` on stdio), the same loop is: `get_manifest_schema` →
 `scaffold_app` → edit → `validate_manifest` → `publish_app` (`dry_run` first) →
-`run_query` / `run_action` to check.
+`run_query` / `run_action` to check. `list_apps` returns compact rows (including
+apps shared with you, with `shared_from` and `level`); `search_apps` filters
+them server-side; `get_app` fetches the full manifest.
 
 The server also serves these tools over HTTP at `https://<meadow host>/mcp`
 (Bearer personal access token). There is no filesystem there: pass `workspace`

@@ -105,7 +105,7 @@ func publishLinkLab(t *testing.T, e *env) (string, string, string) {
 }
 
 func publicRT(t *testing.T, e *env, appID, linkTok string) *client {
-	tok, _, err := auth.SignAppTokenWithLink(e.svc.Cfg.Secret, "", appID, e.wsA.ID, linkTok)
+	tok, _, err := auth.SignAppTokenWithLinkEpoch(e.svc.Cfg.Secret, "", appID, e.wsA.ID, linkTok, e.svc.SharesEpoch(ctx, e.wsA.ID))
 	must(t, err)
 	c := e.anon()
 	c.bearer = tok
@@ -185,7 +185,7 @@ func TestCapabilityLinkAndUploads(t *testing.T) {
 	if st := rtA.upload(t, appID, "upload_clip", "clip_id", "audio/webm", minimalWebM); st != 200 {
 		t.Fatalf("ok upload: %d", st)
 	}
-	anonNoLink, _, err := auth.SignAppTokenWithLink(e.svc.Cfg.Secret, "", appID, e.wsA.ID, "")
+	anonNoLink, _, err := auth.SignAppTokenWithLinkEpoch(e.svc.Cfg.Secret, "", appID, e.wsA.ID, "", e.svc.SharesEpoch(ctx, e.wsA.ID))
 	must(t, err)
 	nc := e.anon()
 	nc.bearer = anonNoLink

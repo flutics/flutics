@@ -97,14 +97,7 @@ func (s *Server) rtAppAccess(ctx context.Context, c *Ctx, a *core.AppRef, action
 	if err != nil {
 		return err
 	}
-	need := rbac.AppsRead
-	if action {
-		need = rbac.AppsExecute
-	}
-	if !perms.Has(need) {
-		return &core.Error{Status: 403, Msg: "missing permission " + need}
-	}
-	return nil
+	return s.appAccess(ctx, c.P.UserID, a, action, perms)
 }
 
 func escapeContentFilename(name string) string {

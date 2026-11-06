@@ -174,7 +174,7 @@ func (s *Server) publicAppToken(c *Ctx) error {
 			return err
 		}
 	}
-	tok, exp, err := s.Svc.Ring().SignAppTokenWithLink("", a.ID, ws.ID, in.LinkToken)
+	tok, exp, err := s.Svc.Ring().SignAppTokenWithLinkEpoch("", a.ID, ws.ID, in.LinkToken, s.Svc.SharesEpoch(ctx, ws.ID))
 	if err != nil {
 		return err
 	}
@@ -249,12 +249,5 @@ func (s *Server) ensureAppRuntimeAccess(c *Ctx, a *core.AppRef, action bool) err
 	if u.Kind == "external" {
 		return nil
 	}
-	need := rbac.AppsRead
-	if action {
-		need = rbac.AppsExecute
-	}
-	if !c.Perms.Has(need) {
-		return &core.Error{Status: 403, Msg: "missing permission " + need}
-	}
-	return nil
+	return s.appAccess(c.R.Context(), c.P.UserID, a, action, c.Perms)
 }

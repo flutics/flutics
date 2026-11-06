@@ -15,14 +15,14 @@ func TestVerifyFileToken(t *testing.T) {
 	secret := "test-secret"
 	id := "550e8400-e29b-41d4-a716-446655440000"
 	exp := time.Now().Add(5 * time.Minute)
-	sig := signFileToken(secret, id, exp)
-	if !verifyFileToken(secret, id, exp.Unix(), sig) {
+	sig := signFileToken(secret, id, exp, 0)
+	if !verifyFileToken(secret, id, exp.Unix(), sig, 0) {
 		t.Fatal("expected valid signature")
 	}
-	if verifyFileToken(secret, id, exp.Unix(), sig+"tamper") {
+	if verifyFileToken(secret, id, exp.Unix(), sig+"tamper", 0) {
 		t.Fatal("expected invalid signature")
 	}
-	if verifyFileToken(secret, id, exp.Add(-time.Hour).Unix(), sig) {
+	if verifyFileToken(secret, id, exp.Add(-time.Hour).Unix(), sig, 0) {
 		t.Fatal("expected expired signature")
 	}
 }
@@ -95,7 +95,7 @@ func TestStageUploadRoundTripPostgresChunks(t *testing.T) {
 		t.Fatal(err)
 	}
 	exp := time.Now().Add(10 * time.Minute)
-	sig := signFileToken(cfg.Secret, uploadID, exp)
+	sig := signFileToken(cfg.Secret, uploadID, exp, 1)
 	got, ct, err := s.OpenSignedUpload(ctx, uploadID, exp.Unix(), sig)
 	if err != nil {
 		t.Fatal(err)
