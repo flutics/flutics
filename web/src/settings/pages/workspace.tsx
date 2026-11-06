@@ -1,5 +1,6 @@
 import { registerSettingsPage } from '../registry';
 import {
+  AgentAccessAdmin,
   AllowlistsAdmin,
   EmailAdmin,
   QuotasAdmin,
@@ -56,6 +57,16 @@ registerSettingsPage({
   visible: () => true,
   element: () => <QuotasAdmin />,
   legacy: ['quotas'],
+});
+
+registerSettingsPage({
+  section: 'workspace',
+  key: 'agent',
+  label: 'Agent access',
+  order: 65,
+  visible: () => true,
+  element: () => <AgentAccessAdmin />,
+  legacy: ['agent'],
 });
 
 registerSettingsPage({

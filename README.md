@@ -270,12 +270,69 @@ into **Acme Sales** to try them in the shell.
 
 ### MCP
 
-Tools: `get_manifest_schema`, `scaffold_app`, `validate_manifest`,
-`publish_app`, `list_workspaces`, `list_apps` (compact), `search_apps`,
-`get_app`, `run_query`, `run_action` (official Go SDK). `list_apps` and
-`search_apps` include apps shared with the caller (`shared_from`, effective
-`level`); `get_app` returns the full manifest. `search_apps` filters on the
-server.
+Builder tools: `get_manifest_schema`, `scaffold_app`, `validate_manifest`,
+`publish_app`, `list_workspaces`, `list_apps` (compact: `folder_path`, `shared_from`, effective `level`), `search_apps`,
+`run_query`, `run_action` (official Go SDK v1.8).
+
+**Per-app tools.** Every app's manifest queries and actions also become typed
+tools named `<app-slug>__<query-or-action>` (for example
+`sales-crm__my_open_deals`). Names over 64 characters are shortened with a
+stable hash; the full name stays in the tool title. `describe_app` returns one
+app's exposed queries and actions with generated input/output schemas,
+annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`,
+`openWorldHint`) and descriptions, without SQL or RLS text. `list_apps` reports
+how many queries and actions each app exposes.
+
+Exposure is the intersection of the user's permissions (`apps:read`,
+`apps:execute`), the token's scopes, the manifest `agent` flags and the
+workspace admin switches. `agent: read` (the default) exposes queries,
+`agent: all` also exposes actions, `agent: none` hides the app; per-item
+`agent: true|false` overrides, and actions are opt-in. `agent: {confirm: true}`
+(or **Confirm destructive actions** in settings) makes the server ask the MCP
+client to confirm before a write; clients without elicitation get an error that
+points at the shell. Add `description` to queries, actions and their args: they
+become the tool and argument descriptions, sanitized (markup and control
+characters removed, 500/300 characters max). `meadow validate` warns when an
+agent-exposed item has no description or an exposed query has no `order by`.
+
+Imported actions (`imports: [crm.create_deal]`) are tools of the importing app
+(named `<app>__crm__create_deal`, id `crm.create_deal`) and take the same path
+as local actions: the importing app must expose actions (`agent: all`), the
+exporter must expose the action (`agent: all` or `agent: true`), and the
+workspace switches, `agent:app:<slug>` scopes (both apps), group requirements
+and confirmation rules apply before anything runs. Imports still need an
+approved grant; the runtime enforces that separately.
+
+Agent query paging is only enabled for queries with a top-level `order by`:
+LIMIT/OFFSET alone cannot promise stable pages, so an unordered query comes back
+as one bounded page with `truncated: true` and no cursor. An `order by` inside a
+window function, subquery or CTE does not count, because it does not order the
+rows the query returns. The ordering must be unique — add a tiebreaker such as
+`order by created_at, id` — since ties on a non-unique key are not stable across
+pages. When a page is trimmed to fit the byte budget, the response keeps a
+signed `next_cursor` for the rows actually returned, so a client can always walk
+to the end without skipping rows.
+
+Connections choose a tool mode with `?tools=apps`, `generic` or `both`
+(default: both while the workspace exposes at most 60 per-app tools, otherwise
+generic tools plus the user's pinned apps). A PAT bound to one workspace makes
+the `workspace` argument optional, and `/mcp?workspace=<slug>` binds the
+connection.
+
+**Agent scopes and budgets.** Tokens can carry `agent:read`, `agent:write` and
+`agent:app:<slug>` in addition to the usual permissions. A token with any
+`agent:` scope only lists and calls tools those scopes allow; tokens created
+before these scopes keep working through their app permissions. Each token gets
+an hourly tool-call budget (default 600, configurable per workspace under
+**Settings → Workspace → Agent access**); over-budget calls return `429` with
+`Retry-After` and a retry hint in the tool error. Agent calls are audited as
+`agent.call`/`mcp.tool` with token, OAuth client and MCP client name; the Audit
+page filters by **Agent calls** and **Client**.
+
+**REST endpoints** (same checks as MCP):
+`GET /api/v1/workspaces/{ws}/agent/tools` (list, with `?tools=`),
+`POST /api/v1/workspaces/{ws}/agent/call` (`{app, kind, id, args, cursor?,
+confirmed?}`), and `GET|PUT /api/v1/workspaces/{ws}/agent/settings` (admins).
 
 **Over HTTP, built into the server.** `meadow-server` serves MCP (Streamable
 HTTP) at `/mcp` on the main origin, on by default (`MCP_SERVER_ENABLED=false`
@@ -307,8 +364,8 @@ Remote MCP clients that support OAuth only need the URL `https://meadow.example.
 
 Create the token in Settings > API tokens (or `POST /api/v1/me/tokens` from a
 signed-in session), ideally bound to one workspace with only the scopes the
-agent needs (e.g. `apps:read`, `apps:execute`, plus `apps:create`/`apps:update`
-to publish). `list_workspaces` then shows only that workspace, with the role's
+agent needs (e.g. `agent:read`, `agent:write`, `agent:app:<slug>`, plus
+`apps:create`/`apps:update` to publish). `list_workspaces` then shows only that workspace, with the role's
 permissions narrowed to the token's scopes. `meadow logout` calls
 `DELETE /api/v1/me/tokens/current` with that token so it is revoked server-side
 immediately (browser sign-out still deletes the session cookie).
@@ -432,6 +489,25 @@ React Router links so modifier-clicks and “open in new tab” work natively.
 **Identity and access.**
 - Local accounts: argon2id; sessions in an httpOnly, Secure, SameSite=Lax cookie,
   plus a CSRF token header and an Origin check on unsafe methods.
+- **Admin-issued password reset:** an instance administrator can create a
+  one-time reset link for any local account from **Users → ⋯ → Reset password**
+  (`POST /api/v1/admin/users/{id}/password-reset`, instance administrators
+  only). The target does not have to belong to the current workspace: the
+  password unlocks a login identity that may hold Owner or Admin authority in
+  another workspace, so workspace administrators cannot issue resets. The
+  response is
+  `{"url": "<shell>/reset-password?token=…", "expires_at": …}`; the raw token is
+  never stored and never returned again. Links expire after 60 minutes, work
+  once, and issuing a new link invalidates the previous unused one. The user
+  opens `/reset-password?token=…`, sets a new password, and is sent to sign-in.
+  Redeeming the link (`POST /api/v1/auth/password-reset`, checked first with
+  `POST /api/v1/auth/password-reset/verify`) sets the password and revokes every
+  session, personal API token and OAuth grant for that user. SCIM, SSO and Google
+  directory users are managed by the identity provider and return 409. Both
+  public endpoints share the `POST /api/v1/auth/*` rate limit, and invalid or
+  expired tokens return a generic 400 that does not reveal whether an account
+  exists. Issuing and redeeming are audit-logged (`user.password_reset`,
+  `user.password_set`) without the token.
 - Unauthenticated visits to workspace routes redirect to `/login?next=<path>`;
   password and SSO sign-in return to `next` when it is a safe same-origin path
   (SSO stores `next` in signed OIDC state). Open redirects are rejected.
@@ -1093,6 +1169,8 @@ Settings. Upgrade every instance before rotating.
 | `MEADOW_DEFAULT_ACTION_TIMEOUT`, `MEADOW_DEFAULT_TRANSACTION_TIMEOUT`, `MEADOW_MAX_ACTION_TIMEOUT` | `5s`, `15s`, `30s` (manifest action `limits.timeout` on data actions and `transaction`; capped by the max) |
 | `MEADOW_LOCK_TIMEOUT` | `2s` (`lock_timeout` on every app transaction; row-lock waits return **409** with a clear message; `idle_in_transaction_session_timeout` uses `MEADOW_MAX_ACTION_TIMEOUT`) |
 | `MCP_SERVER_ENABLED` | `true`: MCP over HTTP at `/mcp` |
+| `MEADOW_AGENT_RESULT_BYTES` | `262144` (256 KiB): byte cap for one agent tool result; truncation is explicit |
+| `MEADOW_AGENT_PAGE_ROWS` | `100`: default page size for agent queries (capped by the query's `limits.max_rows`) |
 | `MEADOW_TELEMETRY`, `DO_NOT_TRACK` | on; `MEADOW_TELEMETRY=off` or `DO_NOT_TRACK=1` turns telemetry off |
 | `MEADOW_TELEMETRY_URL` | `https://telemetry.meadow.example/v1/telemetry/ping` |
 | `MEADOW_TELEMETRY_DELAY`, `MEADOW_TELEMETRY_INTERVAL` | `5m`, `24h` |
