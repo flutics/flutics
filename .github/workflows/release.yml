@@ -150,7 +150,7 @@ jobs:
       - name: Pull and smoke test
         env:
           MEADOW_E2E_AIO: "1"
-          MEADOW_E2E_IMAGE: ${{ needs.image.outputs.image }}:${{ needs.image.outputs.version }}
+          MEADOW_E2E_IMAGE: ghcr.io/${{ github.repository }}:${{ needs.image.outputs.version }}
         run: |
           docker pull "$MEADOW_E2E_IMAGE"
           ./scripts/e2e-docker.sh
