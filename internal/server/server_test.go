@@ -417,10 +417,12 @@ func TestAppRuntimeTokens(t *testing.T) {
 	if r := pre("https://evil.test"); r.StatusCode != 403 || r.Header.Get("Access-Control-Allow-Origin") != "" {
 		t.Fatalf("foreign preflight: %d", r.StatusCode)
 	}
-	// Losing membership invalidates outstanding app tokens immediately.
+	// Losing membership invalidates outstanding app tokens immediately: member
+	// removal bumps the workspace epoch, so the token fails signature/epoch
+	// verification (401) instead of reaching the app-access check (403).
 	must(t, e.svc.RemoveMember(ctx, e.wsA.ID, e.users["member"].ID))
-	if st := rt.do("POST", "/api/v1/rt/apps/"+tok.AppID+"/queries/list_deals", map[string]any{}, nil); st != 403 {
-		t.Fatalf("removed member: want 403, got %d", st)
+	if st := rt.do("POST", "/api/v1/rt/apps/"+tok.AppID+"/queries/list_deals", map[string]any{}, nil); st != 401 {
+		t.Fatalf("removed member: want 401 revoked, got %d", st)
 	}
 }
 

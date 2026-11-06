@@ -185,6 +185,8 @@ func (s *Service) IsMember(ctx context.Context, wsID, userID string) bool {
 }
 
 // RemoveMember removes a user from a workspace, its groups and direct role bindings.
+// Shares granted to the user on this workspace's folders/apps and the user's pins on
+// this workspace's apps are deleted in the same transaction (spec §8g A10).
 func (s *Service) RemoveMember(ctx context.Context, wsID, userID string) error {
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
@@ -193,6 +195,11 @@ func (s *Service) RemoveMember(ctx context.Context, wsID, userID string) error {
 	defer tx.Rollback(ctx)
 	tx.Exec(ctx, `delete from meadow.group_members where user_id = $2 and group_id in (select id from meadow.groups where workspace_id = $1)`, wsID, userID)
 	tx.Exec(ctx, `delete from meadow.role_bindings where workspace_id = $1 and subject_type = 'user' and subject_id = $2`, wsID, userID)
+	tx.Exec(ctx, `delete from meadow.shares where subject_type = 'user' and subject_id = $2 and (
+		folder_id in (select id from meadow.folders where workspace_id = $1)
+		or app_id in (select id from meadow.apps where workspace_id = $1))`, wsID, userID)
+	tx.Exec(ctx, `delete from meadow.app_pins where user_id = $2 and app_id in (select id from meadow.apps where workspace_id = $1)`, wsID, userID)
+	tx.Exec(ctx, `update meadow.workspaces set shares_epoch = shares_epoch + 1 where id = $1`, wsID)
 	tag, err := tx.Exec(ctx, `delete from meadow.workspace_members where workspace_id = $1 and user_id = $2`, wsID, userID)
 	if err != nil {
 		return err

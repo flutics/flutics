@@ -271,7 +271,7 @@ into **Acme Sales** to try them in the shell.
 ### MCP
 
 Builder tools: `get_manifest_schema`, `scaffold_app`, `validate_manifest`,
-`publish_app`, `list_workspaces`, `list_apps`, `get_app`, `describe_app`,
+`publish_app`, `list_workspaces`, `list_apps` (compact: `folder_path`, `shared_from`, effective `level`), `search_apps`,
 `run_query`, `run_action` (official Go SDK v1.8).
 
 **Per-app tools.** Every app's manifest queries and actions also become typed
@@ -568,6 +568,26 @@ React Router links so modifier-clicks and “open in new tab” work natively.
   `MEADOW_TRUSTED_PROXIES`; then the rightmost untrusted `X-Forwarded-For` hop
   is used (see [Scaling out](#scaling-out)). CORS is strict: same-origin plus
   explicit `MEADOW_CORS_ORIGINS`.
+
+**Folders and cross-workspace sharing.** Apps can be filed into nested
+workspace folders (depth 5) from the catalog: New folder, breadcrumbs, drag an
+app onto a folder (or use its Move menu) and a Share dialog with a live
+access preview. Moving an app never changes who can see it. Folders are
+organization, not an ACL in phase 1: every workspace member who can read apps
+still sees the whole catalog. Workspace admins opt in to sharing per workspace
+(off by default) with the Cross-workspace sharing toggle under Workspace →
+General or `GET/PUT /api/v1/workspaces/{ws}/sharing-settings`; shared apps then
+appear under **Shared with me**. A share grants a single **operate**
+level — open the app and run its queries/actions under the app's own RLS — to a
+user, workspace, workspace group or public link; it never grants publish,
+delete, move or share management. Share rows live in `meadow.shares`
+(file-level and folder-level); `GET /api/v1/me/shared` returns a projection with
+no home-workspace members, settings or other apps (A5). A non-member with a
+share runs with `current_user_kind() = 'shared'`, sees only an exact-path app
+surface (catalog, manifest, settings, roles and audit stay 404), and revocation
+bumps the workspace epoch so live app tokens and signed file/delivery URLs die
+on the next request. Folder deletion refuses non-empty folders; group shares
+must name a group of the sharing workspace.
 
 **Data sharing.** Tables are private by default. A table or a versioned
 export (`deals_v1`, a view in `exports_app_{id}`) declares a visibility level:

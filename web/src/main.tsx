@@ -9,6 +9,7 @@ import { Login } from './pages/login';
 import { ResetPassword } from './pages/resetpassword';
 import { Home } from './pages/home';
 import { Catalog } from './pages/catalog';
+import { Shared } from './pages/shared';
 import { AppDetailPage } from './pages/appdetail';
 import { Connections } from './pages/connections';
 import { Users } from './pages/users';
@@ -99,6 +100,7 @@ function Root() {
           <Route index element={<Navigate to="home" replace />} />
           <Route path="home" element={<Home />} />
           <Route path="catalog" element={<Catalog />} />
+          <Route path="shared" element={<Shared />} />
           <Route path="catalog/:slug" element={<AppDetailPage />} />
           <Route path="apps/:slug/*" element={null} />
           <Route path="connections" element={<Connections />} />
