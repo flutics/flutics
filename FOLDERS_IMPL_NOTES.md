@@ -78,3 +78,5 @@ set `current_user_kind() = 'shared'` for non-member share recipients.
   them, so this is accepted in exchange for immediate revocation. Pre-epoch
   tokens (epoch 0) remain valid only while `shares_epoch` is still 0.
 
+
+FOUNDER DECISION 2026-11-06 09:22 (§11 Q1 resolved): stay with FOLDERS-AS-ORGANIZATION for phase 1 — workspace roles still see all their apps; folder membership never revokes app access. Drive-like ACL revisit deferred to phase 2. No access-narrowing logic is shipped; the isolated hook stays unused. Confirmed by All Bru in Telegram topic 2 ("Sure" answering Turtule's keep-organization recommendation).
