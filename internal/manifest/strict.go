@@ -96,42 +96,26 @@ func strictParse(root *yaml.Node) error {
 	if err := walkUploads(yamlMappingChild(root, "uploads")); err != nil {
 		return err
 	}
-	if err := walkSecrets(yamlMappingChild(root, "secrets")); err != nil {
+	if err := walkSequenceEntries(yamlMappingChild(root, "secrets"), "secrets", secretRefKeys); err != nil {
 		return err
 	}
-	if err := walkEmailTemplates(yamlMappingChild(root, "email_templates")); err != nil {
+	if err := walkSequenceEntries(yamlMappingChild(root, "email_templates"), "email_templates", emailTemplateKeys); err != nil {
 		return err
 	}
 	return nil
 }
 
-// walkSecrets rejects unknown keys inside secrets[] entries, matching the
-// schema's additionalProperties: false.
-func walkSecrets(n *yaml.Node) error {
+// walkSequenceEntries rejects unknown keys inside each entry of a top-level
+// list, matching the schema's additionalProperties: false.
+func walkSequenceEntries(n *yaml.Node, field string, allowed map[string]bool) error {
 	if n == nil || n.Kind == 0 {
 		return nil
 	}
 	if n.Kind != yaml.SequenceNode {
-		return &ParseError{fmt.Sprintf("secrets: expected a list (line %d)", n.Line)}
+		return &ParseError{fmt.Sprintf("%s: expected a list (line %d)", field, n.Line)}
 	}
 	for i, it := range n.Content {
-		if err := strictMappingKeys(it, fmt.Sprintf("secrets[%d]", i), secretRefKeys); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// walkEmailTemplates rejects unknown keys inside email_templates[] entries.
-func walkEmailTemplates(n *yaml.Node) error {
-	if n == nil || n.Kind == 0 {
-		return nil
-	}
-	if n.Kind != yaml.SequenceNode {
-		return &ParseError{fmt.Sprintf("email_templates: expected a list (line %d)", n.Line)}
-	}
-	for i, it := range n.Content {
-		if err := strictMappingKeys(it, fmt.Sprintf("email_templates[%d]", i), emailTemplateKeys); err != nil {
+		if err := strictMappingKeys(it, fmt.Sprintf("%s[%d]", field, i), allowed); err != nil {
 			return err
 		}
 	}

@@ -53,8 +53,10 @@ func (s *Service) resolveEmailSecrets(ctx context.Context, wsID, appSlug string,
 
 func emailHasSecretMarker(msg *email.Message) bool {
 	for _, s := range []string{msg.Subject, msg.Text, msg.HTML} {
-		if strings.Contains(s, "{{secret:") {
-			return true
+		for _, loc := range tmplRe.FindAllStringSubmatchIndex(s, -1) {
+			if strings.HasPrefix(s[loc[2]:loc[3]], "secret:") {
+				return true
+			}
 		}
 	}
 	return false
