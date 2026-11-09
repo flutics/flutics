@@ -19,6 +19,9 @@ import (
 	"github.com/meadow-platform/meadow/internal/events"
 	"github.com/meadow-platform/meadow/internal/manifest"
 	"github.com/meadow-platform/meadow/internal/metrics"
+	"github.com/meadow-platform/meadow/internal/tracing"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
 type appRuntime struct {
@@ -236,6 +239,14 @@ func (s *Service) RunQuery(ctx context.Context, appID, queryID string, args map[
 func (s *Service) RunQueryPage(ctx context.Context, appID, queryID string, args map[string]any, id *Identity, opts *AgentQueryOptions) (res *Result, err error) {
 	start := time.Now()
 	defer func() { metrics.ObserveQuery(appID, queryID, start, err) }()
+	// Annotate the active span so a trace identifies the app and query without
+	// adding a per-query span layer; arguments stay out of it.
+	if span := trace.SpanFromContext(ctx); span.SpanContext().IsValid() {
+		span.SetAttributes(attribute.String("meadow.app_id", appID), attribute.String("meadow.query_id", queryID))
+	}
+	// The child db.query span is started by the pgx tracer, which inherits
+	// nothing from its parent; hand it the identifiers through the context.
+	ctx = tracing.WithQuerySpanAttrs(ctx, appID, queryID)
 	rt, err := s.runtimeFor(ctx, appID)
 	if err != nil {
 		return nil, err
@@ -916,8 +927,19 @@ func (s *Service) callWebhook(ctx context.Context, rt *appRuntime, a *manifest.A
 	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil {
 		return nil, errf(400, "invalid webhook URL")
 	}
-	if signName != "" && len(config.WebhookSigningSecrets(signName, s.Cfg)) == 0 {
-		return nil, errf(500, "webhook signing secret %q is not configured", signName)
+	// Signing secret comes from the app's declared vault secret, the same path
+	// after_commit webhooks use; MEADOW_SECRET_<NAME> remains a fallback for
+	// names that are not declared in the manifest.
+	signPlain := ""
+	if signName != "" {
+		if declaredSecret(rt.M, signName) {
+			signPlain, err = s.resolveWebhookSigningSecret(ctx, rt, signName)
+			if err != nil {
+				return nil, err
+			}
+		} else if len(config.WebhookSigningSecrets(signName, s.Cfg)) == 0 {
+			return nil, errf(500, "webhook signing secret %q is not configured", signName)
+		}
 	}
 	timeout := defaultWebhookTimeout
 	if a.Limits != nil && strings.TrimSpace(a.Limits.Timeout) != "" {
@@ -925,7 +947,7 @@ func (s *Service) callWebhook(ctx context.Context, rt *appRuntime, a *manifest.A
 	}
 	method := strings.ToUpper(orDefault(a.Request.Method, "POST"))
 	t0 := time.Now()
-	got, err := s.doWebhook(ctx, rt.WorkspaceID, method, u, hdrs, payload, signName, "", rt.Slug, a.ID, "", timeout, true)
+	got, err := s.doWebhook(ctx, rt.WorkspaceID, method, u, hdrs, payload, signName, signPlain, rt.Slug, a.ID, "", timeout, true)
 	status := 0
 	var errMsg *string
 	if err != nil {

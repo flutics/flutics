@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/meadow-platform/meadow/internal/bootstrap"
 	"github.com/meadow-platform/meadow/internal/cluster"
@@ -34,6 +35,7 @@ import (
 	"github.com/meadow-platform/meadow/internal/server"
 	"github.com/meadow-platform/meadow/internal/storage"
 	"github.com/meadow-platform/meadow/internal/telemetry"
+	"github.com/meadow-platform/meadow/internal/tracing"
 	"github.com/meadow-platform/meadow/internal/updater"
 	"github.com/meadow-platform/meadow/internal/version"
 )
@@ -81,7 +83,26 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	p, err := openWithRetry(ctx, cfg, log)
+	// Tracing is off unless MEADOW_OTLP_ENDPOINT is set; the exporter is a no-op otherwise.
+	tcfg := tracing.Load()
+	shutdownTracing, err := tracing.Setup(ctx, tcfg, version.Version)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		flushCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = shutdownTracing(flushCtx)
+	}()
+	if tcfg.Enabled() {
+		log.Info("tracing enabled", "endpoint", tcfg.Endpoint)
+	}
+
+	var tracer pgx.QueryTracer
+	if tcfg.Enabled() {
+		tracer = tracing.NewPgxTracer()
+	}
+	p, err := openWithRetry(ctx, cfg, log, tracer)
 	if err != nil {
 		return err
 	}
@@ -351,8 +372,8 @@ func openLimiter(cfg config.Config, p *pgxpool.Pool) (ratelimit.Backend, func(),
 	return nil, nil, fmt.Errorf("unknown MEADOW_RATE_LIMIT_BACKEND %q (auto, memory, postgres, redis)", kind)
 }
 
-func openWithRetry(ctx context.Context, cfg config.Config, log *slog.Logger) (*pgxpool.Pool, error) {
-	opts := db.Options{MaxConns: cfg.DBMaxConns, MinConns: cfg.DBMinConns, IAMAuth: cfg.DBIAMAuth, Region: cfg.DBRegion}
+func openWithRetry(ctx context.Context, cfg config.Config, log *slog.Logger, tracer pgx.QueryTracer) (*pgxpool.Pool, error) {
+	opts := db.Options{MaxConns: cfg.DBMaxConns, MinConns: cfg.DBMinConns, IAMAuth: cfg.DBIAMAuth, Region: cfg.DBRegion, Tracer: tracer}
 	var last error
 	for i := 0; i < 30; i++ {
 		p, err := db.OpenWith(ctx, cfg.DatabaseURL, opts)
