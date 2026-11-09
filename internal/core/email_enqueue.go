@@ -160,6 +160,8 @@ func renderEmailTemplate(s string, vals map[string]string, escapeHTML bool) (str
 	out := tmplRe.ReplaceAllStringFunc(s, func(m string) string {
 		k := tmplRe.FindStringSubmatch(m)[1]
 		if strings.HasPrefix(k, "secret:") {
+			// Left in place on purpose: the outbox row must never hold a secret,
+			// so {{secret:name}} is resolved at send time in deliverEmail.
 			return m
 		}
 		v, ok := vals[k]

@@ -336,7 +336,22 @@ func (s *Service) secretUsers(ctx context.Context, scope vault.Scope, name strin
 			out = append(out, SecretRefUse{Kind: "email", Name: "workspace"})
 		}
 	}
-	// connections vault refs (added in migration 0032)
+	// Connection secrets (key-pair private key, OAuth client secret). A connection
+	// can outlive the secret it points at, so deleting the secret while one
+	// references it would break that connection silently at the next query.
+	if scope.Kind == "instance" {
+		rows, err := s.DB.Query(ctx, `select name, kind from meadow.connections
+			where private_key_secret = $1 or oauth_client_secret_secret = $1 order by name`, name)
+		if err == nil {
+			defer rows.Close()
+			for rows.Next() {
+				var connName, kind string
+				if rows.Scan(&connName, &kind) == nil {
+					out = append(out, SecretRefUse{Kind: "connection", Name: connName})
+				}
+			}
+		}
+	}
 	return out, nil
 }
 

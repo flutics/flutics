@@ -113,6 +113,12 @@ func (s *Service) deliverEmail(ctx context.Context, outboxID, nodeID string, sen
 	msg := email.Message{From: from, ReplyTo: replyTo, To: to, Cc: cc, Bcc: bcc, Subject: subj, Text: textBody, HTML: htmlBody, MessageID: messageID, App: appSlug, Attachments: attachments}
 	inst, _ := s.GetInstanceBranding(ctx)
 	msg.Text, msg.HTML = wrapEmailBranding(s.Cfg.PublicURL, inst, msg.Text, msg.HTML)
+	// {{secret:name}} is resolved here, at send time, so the outbox row and the
+	// delivery log never hold a secret value.
+	if err := s.resolveEmailSecrets(ctx, wsID, appSlug, &msg); err != nil {
+		s.failEmail(ctx, outboxID, nodeID, wsID, appSlug, err.Error())
+		return
+	}
 	raw, err := email.Build(msg)
 	if err != nil {
 		s.failEmail(ctx, outboxID, nodeID, wsID, appSlug, err.Error())
