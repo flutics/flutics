@@ -55,3 +55,38 @@ func TestDeleteInstanceSecretUnreferenced(t *testing.T) {
 	must(t, err)
 	must(t, f.s.DeleteInstanceSecret(ctx, name, f.owner.ID))
 }
+
+// An instance secret that a live app declares is resolvable by that app, so
+// deleting it would break the app on its next use.
+func TestDeleteInstanceSecretBlockedByLiveApp(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	name := "shared_api_key"
+	_, err := f.s.Vault.Put(ctx, vault.Scope{Kind: "instance"}, name, vault.PutInput{
+		Value: []byte("v"), Kind: "generic", AppsMayUse: boolPtr(true),
+	})
+	must(t, err)
+	createAppWithManifest(t, f, "declares-instance", "secrets:\n  - name: "+name+"\n")
+
+	err = f.s.DeleteInstanceSecret(ctx, name, f.owner.ID)
+	if err == nil {
+		t.Fatal("an instance secret declared by a live app must not be deletable")
+	}
+	e, ok := AsError(err)
+	if !ok || e.Status != 409 {
+		t.Fatalf("want 409, got %v", err)
+	}
+}
+
+// A workspace secret with no users must delete: the usage query itself has to
+// succeed, not report a false in-use or a 500.
+func TestDeleteWorkspaceSecretUnreferenced(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	name := "ws_spare"
+	_, err := f.s.Vault.Put(ctx, vault.Scope{Kind: "workspace", WorkspaceID: f.wsA.ID}, name, vault.PutInput{
+		Value: []byte("v"), Kind: "generic", AppsMayUse: boolPtr(true),
+	})
+	must(t, err)
+	must(t, f.s.DeleteWorkspaceSecret(ctx, f.wsA.ID, name, f.owner.ID))
+}
