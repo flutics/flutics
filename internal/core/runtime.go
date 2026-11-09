@@ -916,8 +916,19 @@ func (s *Service) callWebhook(ctx context.Context, rt *appRuntime, a *manifest.A
 	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil {
 		return nil, errf(400, "invalid webhook URL")
 	}
-	if signName != "" && len(config.WebhookSigningSecrets(signName, s.Cfg)) == 0 {
-		return nil, errf(500, "webhook signing secret %q is not configured", signName)
+	// Signing secret comes from the app's declared vault secret, the same path
+	// after_commit webhooks use; MEADOW_SECRET_<NAME> remains a fallback for
+	// names that are not declared in the manifest.
+	signPlain := ""
+	if signName != "" {
+		if declaredSecret(rt.M, signName) {
+			signPlain, err = s.resolveWebhookSigningSecret(ctx, rt, signName)
+			if err != nil {
+				return nil, err
+			}
+		} else if len(config.WebhookSigningSecrets(signName, s.Cfg)) == 0 {
+			return nil, errf(500, "webhook signing secret %q is not configured", signName)
+		}
 	}
 	timeout := defaultWebhookTimeout
 	if a.Limits != nil && strings.TrimSpace(a.Limits.Timeout) != "" {
@@ -925,7 +936,7 @@ func (s *Service) callWebhook(ctx context.Context, rt *appRuntime, a *manifest.A
 	}
 	method := strings.ToUpper(orDefault(a.Request.Method, "POST"))
 	t0 := time.Now()
-	got, err := s.doWebhook(ctx, rt.WorkspaceID, method, u, hdrs, payload, signName, "", rt.Slug, a.ID, "", timeout, true)
+	got, err := s.doWebhook(ctx, rt.WorkspaceID, method, u, hdrs, payload, signName, signPlain, rt.Slug, a.ID, "", timeout, true)
 	status := 0
 	var errMsg *string
 	if err != nil {
