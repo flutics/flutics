@@ -35,6 +35,7 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -299,7 +300,10 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 		sw := &statusWriter{ResponseWriter: w, status: 200}
 		// Server span first, so the access log below can carry its trace id.
 		// With tracing off the global provider is a no-op and this costs nothing.
-		ctx, span := otel.Tracer("meadow/http").Start(r.Context(), "HTTP "+r.Method,
+		// Extract first: without this the propagator set in tracing.Setup never
+		// reads the incoming traceparent and every request starts a new trace.
+		ctx := otel.GetTextMapPropagator().Extract(r.Context(), propagation.HeaderCarrier(r.Header))
+		ctx, span := otel.Tracer("meadow/http").Start(ctx, "HTTP "+r.Method,
 			trace.WithSpanKind(trace.SpanKindServer))
 		defer span.End()
 		r = r.WithContext(ctx)
