@@ -45,6 +45,28 @@ func TestEmailSecretUndeclaredFails(t *testing.T) {
 	}
 }
 
+// Instance branding is configuration, not template source: a company name that
+// looks like a secret marker must be sent literally instead of resolving.
+func TestEmailSecretMarkerInBrandingIsLiteral(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	name := "smtp_sig"
+	_, err := f.s.Vault.Put(ctx, vault.Scope{Kind: "workspace", WorkspaceID: f.wsA.ID}, name, vault.PutInput{
+		Value: []byte("sup3r-s3cret"), Kind: "generic", AppsMayUse: boolPtr(true),
+	})
+	must(t, err)
+	app := createAppWithManifest(t, f, "brand-mail", "secrets:\n  - name: "+name+"\n")
+
+	// Mirrors deliverEmail: resolve manifest content first, brand afterwards.
+	msg := &email.Message{Subject: "s", Text: "body"}
+	must(t, f.s.resolveEmailSecrets(ctx, f.wsA.ID, app, msg))
+	text, htmlBody := wrapEmailBranding("https://example.test", InstanceBranding{CompanyName: "{{secret:" + name + "}}"}, msg.Text, msg.HTML)
+
+	if strings.Contains(text, "sup3r-s3cret") || strings.Contains(htmlBody, "sup3r-s3cret") {
+		t.Fatalf("branding resolved a secret: text=%q html=%q", text, htmlBody)
+	}
+}
+
 // createAppWithManifest publishes a minimal app with extra top-level YAML lines,
 // so tests can add a secrets: block without hand-writing a whole manifest. The
 // slug is derived so callers pass a valid 3-50 character identifier.
