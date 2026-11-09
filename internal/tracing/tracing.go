@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"strconv"
 	"strings"
 
 	"go.opentelemetry.io/otel"
@@ -18,29 +17,14 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
 )
 
-// Config is read from the environment by Setup.
+// Config is read from the environment by Load.
 type Config struct {
-	Endpoint    string // MEADOW_OTLP_ENDPOINT, e.g. http://collector:4318
-	Insecure    bool   // MEADOW_OTLP_INSECURE: plain HTTP to the collector
-	ServiceName string // MEADOW_OTLP_SERVICE_NAME, default meadow
+	Endpoint string // MEADOW_OTLP_ENDPOINT, e.g. http://collector:4318
 }
 
 // Load reads the tracing configuration from the environment.
 func Load() Config {
-	c := Config{
-		Endpoint:    strings.TrimSpace(os.Getenv("MEADOW_OTLP_ENDPOINT")),
-		Insecure:    envBool("MEADOW_OTLP_INSECURE"),
-		ServiceName: strings.TrimSpace(os.Getenv("MEADOW_OTLP_SERVICE_NAME")),
-	}
-	if c.ServiceName == "" {
-		c.ServiceName = "meadow"
-	}
-	return c
-}
-
-func envBool(k string) bool {
-	b, _ := strconv.ParseBool(strings.TrimSpace(os.Getenv(k)))
-	return b
+	return Config{Endpoint: strings.TrimSpace(os.Getenv("MEADOW_OTLP_ENDPOINT"))}
 }
 
 // Enabled reports whether a collector is configured.
@@ -53,17 +37,15 @@ func Setup(ctx context.Context, c Config, version string) (func(context.Context)
 	if !c.Enabled() {
 		return func(context.Context) error { return nil }, nil
 	}
+	// WithEndpointURL picks TLS or plain HTTP from the URL scheme.
 	opts := []otlptracehttp.Option{otlptracehttp.WithEndpointURL(c.Endpoint)}
-	if c.Insecure {
-		opts = append(opts, otlptracehttp.WithInsecure())
-	}
 	exp, err := otlptracehttp.New(ctx, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("otlp exporter: %w", err)
 	}
 	res, err := resource.Merge(resource.Default(), resource.NewWithAttributes(
 		semconv.SchemaURL,
-		semconv.ServiceName(c.ServiceName),
+		semconv.ServiceName("meadow"),
 		semconv.ServiceVersion(version),
 	))
 	if err != nil {

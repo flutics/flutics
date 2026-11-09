@@ -199,18 +199,7 @@ func walkConnections(n *yaml.Node) error {
 }
 
 func walkSequences(n *yaml.Node) error {
-	if n == nil || n.Kind == 0 {
-		return nil
-	}
-	if n.Kind != yaml.SequenceNode {
-		return &ParseError{fmt.Sprintf("sequences: expected a list (line %d)", n.Line)}
-	}
-	for i, it := range n.Content {
-		if err := strictMappingKeys(it, fmt.Sprintf("sequences[%d]", i), sequenceKeys); err != nil {
-			return err
-		}
-	}
-	return nil
+	return walkSequenceEntries(n, "sequences", sequenceKeys)
 }
 
 func walkQueries(n *yaml.Node) error {

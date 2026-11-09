@@ -103,7 +103,10 @@ func (s *Service) ListWorkspaceSecrets(ctx context.Context, wsID string) ([]Secr
 	}
 	out := make([]SecretInfo, 0, len(ms))
 	for _, m := range ms {
-		used, _ := s.secretUsers(ctx, vault.Scope{Kind: "workspace", WorkspaceID: wsID}, m.Name)
+		used, err := s.secretUsers(ctx, vault.Scope{Kind: "workspace", WorkspaceID: wsID}, m.Name)
+		if err != nil {
+			return nil, err
+		}
 		out = append(out, metaToInfo(m, used))
 	}
 	return out, nil
@@ -116,7 +119,10 @@ func (s *Service) ListInstanceSecrets(ctx context.Context) ([]SecretInfo, error)
 	}
 	out := make([]SecretInfo, 0, len(ms))
 	for _, m := range ms {
-		used, _ := s.secretUsers(ctx, vault.Scope{Kind: "instance"}, m.Name)
+		used, err := s.secretUsers(ctx, vault.Scope{Kind: "instance"}, m.Name)
+		if err != nil {
+			return nil, err
+		}
 		out = append(out, metaToInfo(m, used))
 	}
 	return out, nil
@@ -140,7 +146,10 @@ func (s *Service) PutWorkspaceSecret(ctx context.Context, wsID, name string, in 
 		action = "secret.update"
 	}
 	s.Audit(ctx, wsID, actorID, "user", action, "secret:"+name, map[string]any{"scope": "workspace", "kind": m.Kind})
-	used, _ := s.secretUsers(ctx, vault.Scope{Kind: "workspace", WorkspaceID: wsID}, name)
+	used, err := s.secretUsers(ctx, vault.Scope{Kind: "workspace", WorkspaceID: wsID}, name)
+	if err != nil {
+		return SecretInfo{}, err
+	}
 	return metaToInfo(m, used), nil
 }
 
@@ -162,7 +171,10 @@ func (s *Service) PutInstanceSecret(ctx context.Context, name string, in SecretP
 		action = "secret.update"
 	}
 	s.Audit(ctx, "", actorID, "user", action, "secret:"+name, map[string]any{"scope": "instance", "kind": m.Kind})
-	used, _ := s.secretUsers(ctx, vault.Scope{Kind: "instance"}, name)
+	used, err := s.secretUsers(ctx, vault.Scope{Kind: "instance"}, name)
+	if err != nil {
+		return SecretInfo{}, err
+	}
 	return metaToInfo(m, used), nil
 }
 
@@ -189,7 +201,10 @@ func (s *Service) PatchWorkspaceSecret(ctx context.Context, wsID, name string, i
 		meta["via"] = "instance_admin"
 	}
 	s.Audit(ctx, wsID, actorID, "user", "secret.update", "secret:"+name, meta)
-	used, _ := s.secretUsers(ctx, vault.Scope{Kind: "workspace", WorkspaceID: wsID}, name)
+	used, err := s.secretUsers(ctx, vault.Scope{Kind: "workspace", WorkspaceID: wsID}, name)
+	if err != nil {
+		return SecretInfo{}, err
+	}
 	return metaToInfo(m, used), nil
 }
 
@@ -212,7 +227,10 @@ func (s *Service) PatchInstanceSecret(ctx context.Context, name string, in Secre
 		return SecretInfo{}, err
 	}
 	s.Audit(ctx, "", actorID, "user", "secret.update", "secret:"+name, map[string]any{"scope": "instance", "kind": m.Kind})
-	used, _ := s.secretUsers(ctx, vault.Scope{Kind: "instance"}, name)
+	used, err := s.secretUsers(ctx, vault.Scope{Kind: "instance"}, name)
+	if err != nil {
+		return SecretInfo{}, err
+	}
 	return metaToInfo(m, used), nil
 }
 
@@ -234,7 +252,10 @@ func (s *Service) PutWorkspaceSecretAsInstanceAdmin(ctx context.Context, wsID, n
 		action = "secret.update"
 	}
 	s.Audit(ctx, wsID, actorID, "user", action, "secret:"+name, map[string]any{"scope": "workspace", "kind": m.Kind, "via": "instance_admin"})
-	used, _ := s.secretUsers(ctx, vault.Scope{Kind: "workspace", WorkspaceID: wsID}, name)
+	used, err := s.secretUsers(ctx, vault.Scope{Kind: "workspace", WorkspaceID: wsID}, name)
+	if err != nil {
+		return SecretInfo{}, err
+	}
 	return metaToInfo(m, used), nil
 }
 
@@ -294,12 +315,18 @@ func (s *Service) DeleteInstanceSecret(ctx context.Context, name, actorID string
 
 func (s *Service) secretUsers(ctx context.Context, scope vault.Scope, name string) ([]SecretRefUse, error) {
 	var out []SecretRefUse
-	// live app manifests in workspace
-	if scope.Kind == "workspace" {
-		rows, err := s.DB.Query(ctx, `select a.slug, v.manifest from meadow.apps a
-			join meadow.app_versions v on v.app_id = a.id
-			where a.workspace_id = $1 and a.status = 'live'
-			and v.version = (select version from meadow.app_versions where app_id = a.id order by published_at desc limit 1)`, scope.WorkspaceID)
+	// Published app manifests: the workspace's own apps, or every workspace's
+	// apps for an instance secret, which a live app can resolve just the same.
+	if scope.Kind == "workspace" || scope.Kind == "instance" {
+		q := `select a.slug, v.manifest from meadow.apps a
+			join meadow.app_versions v on v.id = a.current_version_id`
+		var args []any
+		if scope.Kind == "workspace" {
+			q += ` where a.workspace_id = $1`
+			args = append(args, scope.WorkspaceID)
+		}
+		q += ` order by a.slug`
+		rows, err := s.DB.Query(ctx, q, args...)
 		if err != nil {
 			return nil, err
 		}
@@ -311,8 +338,10 @@ func (s *Service) secretUsers(ctx context.Context, scope vault.Scope, name strin
 				return nil, err
 			}
 			var m manifest.Manifest
-			if json.Unmarshal(raw, &m) != nil {
-				continue
+			if err := json.Unmarshal(raw, &m); err != nil {
+				// A manifest this build cannot read may still name the secret;
+				// refusing to answer is safer than reporting "unused".
+				return nil, err
 			}
 			for _, sr := range m.Secrets {
 				if sr != nil && sr.Name == name {
@@ -361,15 +390,15 @@ func (s *Service) secretUsers(ctx context.Context, scope vault.Scope, name strin
 	// can outlive the secret it points at, so deleting the secret while one
 	// references it would break that connection silently at the next query.
 	if scope.Kind == "instance" {
-		rows, err := s.DB.Query(ctx, `select name, kind from meadow.connections
+		rows, err := s.DB.Query(ctx, `select name from meadow.connections
 			where private_key_secret = $1 or oauth_client_secret_secret = $1 order by name`, name)
 		if err != nil {
 			return nil, err
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var connName, kind string
-			if err := rows.Scan(&connName, &kind); err != nil {
+			var connName string
+			if err := rows.Scan(&connName); err != nil {
 				return nil, err
 			}
 			out = append(out, SecretRefUse{Kind: "connection", Name: connName})

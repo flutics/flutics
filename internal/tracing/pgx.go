@@ -2,9 +2,12 @@ package tracing
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -56,8 +59,15 @@ func (t *PgxTracer) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, data pgx.Tra
 		return
 	}
 	if data.Err != nil {
-		span.RecordError(data.Err)
-		span.SetStatus(codes.Error, data.Err.Error())
+		// Never export the raw error text: PostgreSQL echoes bound values into
+		// some messages, and spans leave the process.
+		span.SetStatus(codes.Error, "query failed")
+		var pe *pgconn.PgError
+		if errors.As(data.Err, &pe) {
+			span.SetAttributes(attribute.String("db.error_code", pe.Code))
+		} else {
+			span.SetAttributes(attribute.String("db.error_type", fmt.Sprintf("%T", data.Err)))
+		}
 	}
 	if data.CommandTag.String() != "" {
 		span.SetAttributes(attribute.String("db.operation", data.CommandTag.String()))
