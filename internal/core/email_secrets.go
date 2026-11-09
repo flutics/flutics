@@ -8,10 +8,12 @@ import (
 )
 
 // resolveEmailSecrets replaces {{secret:name}} in the rendered subject and bodies
-// with the app's declared secret. It runs at send time, after the branding
-// wrapper, so no secret is ever stored in meadow.email_outbox or the delivery log.
-// Only secrets declared in the app manifest are honoured; an undeclared or
-// missing secret fails the delivery instead of sending placeholder text.
+// with the app's declared secret. It runs at send time and **before** any
+// branding is appended, so no secret is ever stored in meadow.email_outbox or
+// the delivery log, and instance branding is added as literal text that can
+// never be read as executable marker syntax. Only secrets declared in the app
+// manifest are honoured; an undeclared or missing secret fails the delivery
+// instead of sending placeholder text.
 func (s *Service) resolveEmailSecrets(ctx context.Context, wsID, appSlug string, msg *email.Message) error {
 	if !emailHasSecretMarker(msg) {
 		return nil
