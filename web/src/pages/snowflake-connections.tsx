@@ -185,14 +185,15 @@ export function InstanceConnectionsAdmin() {
               <td>
                 <TestResultLine r={results[c.id]} />
                 <div className="acts">
-                  {c.auth_method === 'oauth_user' && (
+                  {c.auth_method === 'oauth_user' ? (
                     <button className="btn sm gh" title="Sign in to Snowflake as yourself, then run the test" onClick={() => connectAndTest(c.id)}>
                       Connect &amp; test
                     </button>
+                  ) : (
+                    <button className="btn sm gh" onClick={() => test(c.id)}>
+                      Test
+                    </button>
                   )}
-                  <button className="btn sm gh" onClick={() => test(c.id)}>
-                    Test
-                  </button>
                   <button className="btn sm gh" onClick={() => setForm({ ...emptyAdmin(), ...c, workspace_ids: c.workspace_ids || [], oauth_client_secret: '' })}>
                     Edit
                   </button>
