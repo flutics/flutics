@@ -40,8 +40,8 @@ func TestEmailSecretUndeclaredFails(t *testing.T) {
 	if err == nil {
 		t.Fatal("undeclared secret must fail the delivery instead of sending the placeholder")
 	}
-	if strings.Contains(msg.Text, "sup3r") {
-		t.Fatal("no value should have been substituted")
+	if msg.Text != "{{secret:not_declared}}" {
+		t.Fatalf("failed resolution must leave the marker untouched, got %q", msg.Text)
 	}
 }
 

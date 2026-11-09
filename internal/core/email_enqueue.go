@@ -171,6 +171,13 @@ func renderEmailTemplate(s string, vals map[string]string, escapeHTML bool) (str
 			}
 			return m
 		}
+		// Values are data, never template source. A value carrying a secret
+		// marker would otherwise resolve at send time, disclosing the secret to
+		// whoever controls that argument; only manifest-authored markers resolve.
+		if secretMarkerIn(v) {
+			rerr = errf(400, "values cannot contain {{secret:...}} placeholders")
+			return ""
+		}
 		if escapeHTML {
 			return html.EscapeString(v)
 		}

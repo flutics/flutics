@@ -19,6 +19,8 @@ import (
 	"github.com/meadow-platform/meadow/internal/events"
 	"github.com/meadow-platform/meadow/internal/manifest"
 	"github.com/meadow-platform/meadow/internal/metrics"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
 
 type appRuntime struct {
@@ -236,6 +238,11 @@ func (s *Service) RunQuery(ctx context.Context, appID, queryID string, args map[
 func (s *Service) RunQueryPage(ctx context.Context, appID, queryID string, args map[string]any, id *Identity, opts *AgentQueryOptions) (res *Result, err error) {
 	start := time.Now()
 	defer func() { metrics.ObserveQuery(appID, queryID, start, err) }()
+	// Annotate the active span so a trace identifies the app and query without
+	// adding a per-query span layer; arguments stay out of it.
+	if span := trace.SpanFromContext(ctx); span.SpanContext().IsValid() {
+		span.SetAttributes(attribute.String("meadow.app_id", appID), attribute.String("meadow.query_id", queryID))
+	}
 	rt, err := s.runtimeFor(ctx, appID)
 	if err != nil {
 		return nil, err

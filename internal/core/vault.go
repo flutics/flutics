@@ -239,7 +239,11 @@ func (s *Service) PutWorkspaceSecretAsInstanceAdmin(ctx context.Context, wsID, n
 }
 
 func (s *Service) DeleteWorkspaceSecretAsInstanceAdmin(ctx context.Context, wsID, name, actorID string) error {
-	if used, _ := s.secretUsers(ctx, vault.Scope{Kind: "workspace", WorkspaceID: wsID}, name); len(used) > 0 {
+	used, err := s.secretUsers(ctx, vault.Scope{Kind: "workspace", WorkspaceID: wsID}, name)
+	if err != nil {
+		return err
+	}
+	if len(used) > 0 {
 		return secretInUseErr(used)
 	}
 	if err := s.Vault.Delete(ctx, vault.Scope{Kind: "workspace", WorkspaceID: wsID}, name); err != nil {
@@ -253,7 +257,11 @@ func (s *Service) DeleteWorkspaceSecretAsInstanceAdmin(ctx context.Context, wsID
 }
 
 func (s *Service) DeleteWorkspaceSecret(ctx context.Context, wsID, name, actorID string) error {
-	if used, _ := s.secretUsers(ctx, vault.Scope{Kind: "workspace", WorkspaceID: wsID}, name); len(used) > 0 {
+	used, err := s.secretUsers(ctx, vault.Scope{Kind: "workspace", WorkspaceID: wsID}, name)
+	if err != nil {
+		return err
+	}
+	if len(used) > 0 {
 		return secretInUseErr(used)
 	}
 	if err := s.Vault.Delete(ctx, vault.Scope{Kind: "workspace", WorkspaceID: wsID}, name); err != nil {
@@ -267,7 +275,11 @@ func (s *Service) DeleteWorkspaceSecret(ctx context.Context, wsID, name, actorID
 }
 
 func (s *Service) DeleteInstanceSecret(ctx context.Context, name, actorID string) error {
-	if used, _ := s.secretUsers(ctx, vault.Scope{Kind: "instance"}, name); len(used) > 0 {
+	used, err := s.secretUsers(ctx, vault.Scope{Kind: "instance"}, name)
+	if err != nil {
+		return err
+	}
+	if len(used) > 0 {
 		return secretInUseErr(used)
 	}
 	if err := s.Vault.Delete(ctx, vault.Scope{Kind: "instance"}, name); err != nil {
@@ -342,14 +354,19 @@ func (s *Service) secretUsers(ctx context.Context, scope vault.Scope, name strin
 	if scope.Kind == "instance" {
 		rows, err := s.DB.Query(ctx, `select name, kind from meadow.connections
 			where private_key_secret = $1 or oauth_client_secret_secret = $1 order by name`, name)
-		if err == nil {
-			defer rows.Close()
-			for rows.Next() {
-				var connName, kind string
-				if rows.Scan(&connName, &kind) == nil {
-					out = append(out, SecretRefUse{Kind: "connection", Name: connName})
-				}
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var connName, kind string
+			if err := rows.Scan(&connName, &kind); err != nil {
+				return nil, err
 			}
+			out = append(out, SecretRefUse{Kind: "connection", Name: connName})
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
 		}
 	}
 	return out, nil
@@ -488,14 +505,7 @@ func (s *Service) auditSecretRead(ctx context.Context, wsID, scopeKind, secretNa
 }
 
 func (s *Service) resolveAppSecret(ctx context.Context, rt *appRuntime, name, consumer string) (string, error) {
-	decl := false
-	for _, sr := range rt.M.Secrets {
-		if sr != nil && sr.Name == name {
-			decl = true
-			break
-		}
-	}
-	if !decl {
+	if !declaredSecret(rt.M, name) {
 		return "", errf(500, "secret %q is not declared in the app manifest", name)
 	}
 	plain, meta, err := s.Vault.Get(ctx, vault.Scope{Kind: "workspace", WorkspaceID: rt.WorkspaceID}, name)

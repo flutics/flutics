@@ -20,10 +20,9 @@ import (
 
 // Config is read from the environment by Setup.
 type Config struct {
-	Endpoint    string  // MEADOW_OTLP_ENDPOINT, e.g. http://collector:4318
-	Insecure    bool    // MEADOW_OTLP_INSECURE: plain HTTP to the collector
-	SampleRatio float64 // MEADOW_OTLP_SAMPLE_RATIO, default 1
-	ServiceName string  // MEADOW_OTLP_SERVICE_NAME, default meadow
+	Endpoint    string // MEADOW_OTLP_ENDPOINT, e.g. http://collector:4318
+	Insecure    bool   // MEADOW_OTLP_INSECURE: plain HTTP to the collector
+	ServiceName string // MEADOW_OTLP_SERVICE_NAME, default meadow
 }
 
 // Load reads the tracing configuration from the environment.
@@ -31,11 +30,7 @@ func Load() Config {
 	c := Config{
 		Endpoint:    strings.TrimSpace(os.Getenv("MEADOW_OTLP_ENDPOINT")),
 		Insecure:    envBool("MEADOW_OTLP_INSECURE"),
-		SampleRatio: 1,
 		ServiceName: strings.TrimSpace(os.Getenv("MEADOW_OTLP_SERVICE_NAME")),
-	}
-	if r, err := strconv.ParseFloat(strings.TrimSpace(os.Getenv("MEADOW_OTLP_SAMPLE_RATIO")), 64); err == nil && r >= 0 && r <= 1 {
-		c.SampleRatio = r
 	}
 	if c.ServiceName == "" {
 		c.ServiceName = "meadow"
@@ -77,7 +72,6 @@ func Setup(ctx context.Context, c Config, version string) (func(context.Context)
 	tp := sdktrace.NewTracerProvider(
 		sdktrace.WithBatcher(exp),
 		sdktrace.WithResource(res),
-		sdktrace.WithSampler(sdktrace.ParentBased(sdktrace.TraceIDRatioBased(c.SampleRatio))),
 	)
 	otel.SetTracerProvider(tp)
 	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(

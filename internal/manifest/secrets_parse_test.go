@@ -49,3 +49,30 @@ nope: 1
 		t.Fatal("unknown top-level key must still be rejected")
 	}
 }
+
+// The schema sets additionalProperties: false on these entries, so the parser
+// must reject a misspelled nested key instead of silently ignoring it.
+func TestParseRejectsUnknownSecretAndTemplateKeys(t *testing.T) {
+	for name, src := range map[string]string{
+		"secrets": `manifest: 1
+name: X
+slug: x-app
+version: 1.0.0
+secrets:
+  - name: hook
+    descriptoin: typo
+`,
+		"email_templates": `manifest: 1
+name: X
+slug: x-app
+version: 1.0.0
+email_templates:
+  - id: welcome
+    subjekt: typo
+`,
+	} {
+		if _, err := Parse([]byte(src)); err == nil {
+			t.Fatalf("%s: nested unknown key was accepted", name)
+		}
+	}
+}
