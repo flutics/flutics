@@ -525,18 +525,34 @@ func manifestSecretRefs(w *manifest.WebhookRequest) []string {
 }
 
 var (
-	secretReadMu    sync.Mutex
-	secretReadDedup = map[string]time.Time{}
+	secretReadMu      sync.Mutex
+	secretReadDedup   = map[string]time.Time{}
+	secretReadSweptAt time.Time
 )
+
+// secretReadWindow is how long a repeated read of the same secret by the same
+// consumer is not audited again.
+const secretReadWindow = time.Minute
 
 func (s *Service) auditSecretRead(ctx context.Context, wsID, scopeKind, secretName, consumer, appSlug string) {
 	key := scopeKind + "|" + secretName + "|" + consumer + "|" + appSlug
+	now := time.Now()
 	secretReadMu.Lock()
-	if t, ok := secretReadDedup[key]; ok && time.Since(t) < time.Minute {
+	// Entries are only useful inside the window, so drop the expired ones at
+	// most once per window instead of letting the map grow with app churn.
+	if now.Sub(secretReadSweptAt) >= secretReadWindow {
+		for k, t := range secretReadDedup {
+			if now.Sub(t) >= secretReadWindow {
+				delete(secretReadDedup, k)
+			}
+		}
+		secretReadSweptAt = now
+	}
+	if t, ok := secretReadDedup[key]; ok && now.Sub(t) < secretReadWindow {
 		secretReadMu.Unlock()
 		return
 	}
-	secretReadDedup[key] = time.Now()
+	secretReadDedup[key] = now
 	secretReadMu.Unlock()
 	s.Audit(ctx, wsID, "", "system", "secret.read", "secret:"+secretName,
 		map[string]any{"consumer": consumer, "app": appSlug, "scope": scopeKind})

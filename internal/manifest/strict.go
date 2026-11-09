@@ -81,7 +81,7 @@ func strictParse(root *yaml.Node) error {
 	if err := walkConnections(yamlMappingChild(root, "connections")); err != nil {
 		return err
 	}
-	if err := walkSequences(yamlMappingChild(root, "sequences")); err != nil {
+	if err := walkSequenceEntries(yamlMappingChild(root, "sequences"), "sequences", sequenceKeys); err != nil {
 		return err
 	}
 	if err := walkQueries(yamlMappingChild(root, "queries")); err != nil {
@@ -196,10 +196,6 @@ func walkConnections(n *yaml.Node) error {
 		}
 	}
 	return nil
-}
-
-func walkSequences(n *yaml.Node) error {
-	return walkSequenceEntries(n, "sequences", sequenceKeys)
 }
 
 func walkQueries(n *yaml.Node) error {
