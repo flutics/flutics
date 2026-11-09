@@ -1167,7 +1167,6 @@ Settings. Upgrade every instance before rotating.
 | `MEADOW_METRICS` | off; set `on` to expose `GET /metrics` on the shell listener |
 | `MEADOW_METRICS_TOKEN` | when metrics are on, optional bearer token for scrapes (required in production) |
 | `MEADOW_OTLP_ENDPOINT` | unset (tracing off); OTLP/HTTP collector URL, for example `http://otel-collector:4318`. When set, every request is a server span with child `db.query` spans, and access logs carry `trace_id` |
-| `MEADOW_OTLP_INSECURE`, `MEADOW_OTLP_SERVICE_NAME` | `false`, `meadow` (`true` for plain HTTP to the collector) |
 | `MEADOW_DEFAULT_QUERY_TIMEOUT`, `MEADOW_MAX_QUERY_TIMEOUT` | `10s`, `30s` (per-query `statement_timeout`; manifest `limits.timeout` cannot exceed the max; workspace `query_limits` JSON tightens further) |
 | `MEADOW_DEFAULT_MAX_ROWS`, `MEADOW_MAX_ROWS` | `5000`, `10000` (manifest `limits.max_rows` is capped by the max; truncated results set `truncated: true` and `reason`: `rows` or `bytes`) |
 | `MEADOW_MAX_RESULT_BYTES` | `10485760` (10 MiB; manifest `limits.max_bytes` may be lower) |
