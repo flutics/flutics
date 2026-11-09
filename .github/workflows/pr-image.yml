@@ -7,8 +7,10 @@ name: PR image
 # ghcr.io/<owner>/<repo>:pr-<number> for QA, with the pull command in a comment.
 
 on:
+  # Runs when a pull request is promoted to "ready for review" and on every
+  # later push, but never while it is a draft (the jobs check `draft`).
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [synchronize, ready_for_review]
 
 concurrency:
   group: pr-image-${{ github.event.pull_request.number }}
@@ -22,6 +24,7 @@ permissions:
 jobs:
   server:
     name: Build and smoke test (server)
+    if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -61,6 +64,7 @@ jobs:
 
   aio:
     name: Build and smoke test (all-in-one)
+    if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
