@@ -32,6 +32,10 @@ import (
 	"github.com/meadow-platform/meadow/internal/rbac"
 	"github.com/meadow-platform/meadow/internal/telemetry"
 	"github.com/meadow-platform/meadow/internal/updater"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
 
 const (
@@ -293,6 +297,12 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		sw := &statusWriter{ResponseWriter: w, status: 200}
+		// Server span first, so the access log below can carry its trace id.
+		// With tracing off the global provider is a no-op and this costs nothing.
+		ctx, span := otel.Tracer("meadow/http").Start(r.Context(), "HTTP "+r.Method,
+			trace.WithSpanKind(trace.SpanKindServer))
+		defer span.End()
+		r = r.WithContext(ctx)
 		defer func() {
 			if rec := recover(); rec != nil {
 				s.log.ErrorContext(r.Context(), "panic", "err", rec, "stack", string(debug.Stack()))
@@ -301,6 +311,11 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 			route := routeTemplate(r)
 			d := time.Since(start)
 			metrics.ObserveHTTP(route, r.Method, sw.status, d)
+			span.SetName(r.Method + " " + route)
+			span.SetAttributes(attribute.Int("http.status_code", sw.status))
+			if sw.status >= 500 {
+				span.SetStatus(codes.Error, http.StatusText(sw.status))
+			}
 			if strings.HasPrefix(r.URL.Path, "/assets/") {
 				return
 			}
@@ -311,6 +326,9 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 				"route", route,
 				"status", sw.status,
 				"duration_ms", d.Milliseconds(),
+			}
+			if sc := span.SpanContext(); sc.IsValid() {
+				attrs = append(attrs, "trace_id", sc.TraceID().String())
 			}
 			if rm.UserID != "" {
 				attrs = append(attrs, "user_id", rm.UserID)
