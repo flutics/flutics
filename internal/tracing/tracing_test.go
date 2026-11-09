@@ -8,14 +8,10 @@ import (
 
 func TestLoadDefaults(t *testing.T) {
 	t.Setenv("MEADOW_OTLP_ENDPOINT", "")
-	t.Setenv("MEADOW_OTLP_SAMPLE_RATIO", "")
 	t.Setenv("MEADOW_OTLP_SERVICE_NAME", "")
 	c := Load()
 	if c.Enabled() {
 		t.Fatal("tracing must be off without MEADOW_OTLP_ENDPOINT")
-	}
-	if c.SampleRatio != 1 {
-		t.Fatalf("sample ratio = %v, want 1", c.SampleRatio)
 	}
 	if c.ServiceName != "meadow" {
 		t.Fatalf("service name = %q, want meadow", c.ServiceName)
@@ -24,30 +20,17 @@ func TestLoadDefaults(t *testing.T) {
 
 func TestLoadReadsEnv(t *testing.T) {
 	t.Setenv("MEADOW_OTLP_ENDPOINT", "http://collector:4318")
-	t.Setenv("MEADOW_OTLP_SAMPLE_RATIO", "0.25")
 	t.Setenv("MEADOW_OTLP_SERVICE_NAME", "meadow-staging")
 	t.Setenv("MEADOW_OTLP_INSECURE", "true")
 	c := Load()
 	if !c.Enabled() {
 		t.Fatal("endpoint set but tracing reported disabled")
 	}
-	if c.SampleRatio != 0.25 {
-		t.Fatalf("sample ratio = %v, want 0.25", c.SampleRatio)
-	}
 	if c.ServiceName != "meadow-staging" {
 		t.Fatalf("service name = %q", c.ServiceName)
 	}
 	if !c.Insecure {
 		t.Fatal("MEADOW_OTLP_INSECURE=true not honoured")
-	}
-}
-
-func TestLoadIgnoresInvalidRatio(t *testing.T) {
-	for _, v := range []string{"2", "-1", "abc"} {
-		t.Setenv("MEADOW_OTLP_SAMPLE_RATIO", v)
-		if got := Load().SampleRatio; got != 1 {
-			t.Fatalf("ratio %q gave %v, want default 1", v, got)
-		}
 	}
 }
 

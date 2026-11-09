@@ -95,7 +95,7 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 		_ = shutdownTracing(flushCtx)
 	}()
 	if tcfg.Enabled() {
-		log.Info("tracing enabled", "endpoint", tcfg.Endpoint, "sample_ratio", tcfg.SampleRatio)
+		log.Info("tracing enabled", "endpoint", tcfg.Endpoint)
 	}
 
 	var tracer pgx.QueryTracer

@@ -30,27 +30,29 @@ func yamlAllowedKeys(sample interface{}) map[string]bool {
 }
 
 var (
-	topLevelKeys     = yamlAllowedKeys(rawManifest{})
-	uploadKeys       = yamlAllowedKeys(Uploads{})
-	uploadSlotKeys   = yamlAllowedKeys(UploadSlot{})
-	rawTableKeys     = yamlAllowedKeys(rawTable{})
-	columnKeys       = yamlAllowedKeys(Column{})
-	rawQueryKeys     = without(yamlAllowedKeys(rawQuery{}), "cache")
-	rawActionKeys    = yamlAllowedKeys(rawAction{})
-	rawExportKeys    = yamlAllowedKeys(rawExport{})
-	connectionKeys   = yamlAllowedKeys(Connection{})
-	argKeys          = yamlAllowedKeys(Arg{})
-	limitsKeys       = yamlAllowedKeys(Limits{})
-	actionLimitsKeys = yamlAllowedKeys(ActionLimits{})
-	rlsKeys          = yamlAllowedKeys(RLS{})
-	smKeys           = yamlAllowedKeys(StateMachine{})
-	sequenceKeys     = yamlAllowedKeys(Sequence{})
-	webhookKeys      = yamlAllowedKeys(WebhookRequest{})
-	assertionKeys    = yamlAllowedKeys(Assertion{})
-	assertErrKeys    = yamlAllowedKeys(AssertionError{})
-	mutationKeys     = yamlAllowedKeys(Mutation{})
-	auditKeys        = yamlAllowedKeys(ActionAudit{})
-	afterCommitKeys  = yamlAllowedKeys(AfterCommitStep{})
+	topLevelKeys      = yamlAllowedKeys(rawManifest{})
+	uploadKeys        = yamlAllowedKeys(Uploads{})
+	uploadSlotKeys    = yamlAllowedKeys(UploadSlot{})
+	rawTableKeys      = yamlAllowedKeys(rawTable{})
+	columnKeys        = yamlAllowedKeys(Column{})
+	rawQueryKeys      = without(yamlAllowedKeys(rawQuery{}), "cache")
+	rawActionKeys     = yamlAllowedKeys(rawAction{})
+	rawExportKeys     = yamlAllowedKeys(rawExport{})
+	connectionKeys    = yamlAllowedKeys(Connection{})
+	argKeys           = yamlAllowedKeys(Arg{})
+	limitsKeys        = yamlAllowedKeys(Limits{})
+	actionLimitsKeys  = yamlAllowedKeys(ActionLimits{})
+	rlsKeys           = yamlAllowedKeys(RLS{})
+	smKeys            = yamlAllowedKeys(StateMachine{})
+	sequenceKeys      = yamlAllowedKeys(Sequence{})
+	webhookKeys       = yamlAllowedKeys(WebhookRequest{})
+	assertionKeys     = yamlAllowedKeys(Assertion{})
+	assertErrKeys     = yamlAllowedKeys(AssertionError{})
+	mutationKeys      = yamlAllowedKeys(Mutation{})
+	auditKeys         = yamlAllowedKeys(ActionAudit{})
+	afterCommitKeys   = yamlAllowedKeys(AfterCommitStep{})
+	secretRefKeys     = yamlAllowedKeys(SecretRef{})
+	emailTemplateKeys = yamlAllowedKeys(EmailTemplate{})
 )
 
 func without(m map[string]bool, drop string) map[string]bool {
@@ -93,6 +95,45 @@ func strictParse(root *yaml.Node) error {
 	}
 	if err := walkUploads(yamlMappingChild(root, "uploads")); err != nil {
 		return err
+	}
+	if err := walkSecrets(yamlMappingChild(root, "secrets")); err != nil {
+		return err
+	}
+	if err := walkEmailTemplates(yamlMappingChild(root, "email_templates")); err != nil {
+		return err
+	}
+	return nil
+}
+
+// walkSecrets rejects unknown keys inside secrets[] entries, matching the
+// schema's additionalProperties: false.
+func walkSecrets(n *yaml.Node) error {
+	if n == nil || n.Kind == 0 {
+		return nil
+	}
+	if n.Kind != yaml.SequenceNode {
+		return &ParseError{fmt.Sprintf("secrets: expected a list (line %d)", n.Line)}
+	}
+	for i, it := range n.Content {
+		if err := strictMappingKeys(it, fmt.Sprintf("secrets[%d]", i), secretRefKeys); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// walkEmailTemplates rejects unknown keys inside email_templates[] entries.
+func walkEmailTemplates(n *yaml.Node) error {
+	if n == nil || n.Kind == 0 {
+		return nil
+	}
+	if n.Kind != yaml.SequenceNode {
+		return &ParseError{fmt.Sprintf("email_templates: expected a list (line %d)", n.Line)}
+	}
+	for i, it := range n.Content {
+		if err := strictMappingKeys(it, fmt.Sprintf("email_templates[%d]", i), emailTemplateKeys); err != nil {
+			return err
+		}
 	}
 	return nil
 }
