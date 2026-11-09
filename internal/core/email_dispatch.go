@@ -111,6 +111,13 @@ func (s *Service) deliverEmail(ctx context.Context, outboxID, nodeID string, sen
 		return
 	}
 	msg := email.Message{From: from, ReplyTo: replyTo, To: to, Cc: cc, Bcc: bcc, Subject: subj, Text: textBody, HTML: htmlBody, MessageID: messageID, App: appSlug, Attachments: attachments}
+	// {{secret:name}} is resolved here, at send time, so the outbox row and the
+	// delivery log never hold a secret value. Branding is added afterwards so
+	// instance settings are literal text, never executable template syntax.
+	if err := s.resolveEmailSecrets(ctx, wsID, appSlug, &msg); err != nil {
+		s.failEmail(ctx, outboxID, nodeID, wsID, appSlug, err.Error())
+		return
+	}
 	inst, _ := s.GetInstanceBranding(ctx)
 	msg.Text, msg.HTML = wrapEmailBranding(s.Cfg.PublicURL, inst, msg.Text, msg.HTML)
 	raw, err := email.Build(msg)

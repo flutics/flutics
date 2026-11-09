@@ -30,27 +30,29 @@ func yamlAllowedKeys(sample interface{}) map[string]bool {
 }
 
 var (
-	topLevelKeys     = yamlAllowedKeys(rawManifest{})
-	uploadKeys       = yamlAllowedKeys(Uploads{})
-	uploadSlotKeys   = yamlAllowedKeys(UploadSlot{})
-	rawTableKeys     = yamlAllowedKeys(rawTable{})
-	columnKeys       = yamlAllowedKeys(Column{})
-	rawQueryKeys     = without(yamlAllowedKeys(rawQuery{}), "cache")
-	rawActionKeys    = yamlAllowedKeys(rawAction{})
-	rawExportKeys    = yamlAllowedKeys(rawExport{})
-	connectionKeys   = yamlAllowedKeys(Connection{})
-	argKeys          = yamlAllowedKeys(Arg{})
-	limitsKeys       = yamlAllowedKeys(Limits{})
-	actionLimitsKeys = yamlAllowedKeys(ActionLimits{})
-	rlsKeys          = yamlAllowedKeys(RLS{})
-	smKeys           = yamlAllowedKeys(StateMachine{})
-	sequenceKeys     = yamlAllowedKeys(Sequence{})
-	webhookKeys      = yamlAllowedKeys(WebhookRequest{})
-	assertionKeys    = yamlAllowedKeys(Assertion{})
-	assertErrKeys    = yamlAllowedKeys(AssertionError{})
-	mutationKeys     = yamlAllowedKeys(Mutation{})
-	auditKeys        = yamlAllowedKeys(ActionAudit{})
-	afterCommitKeys  = yamlAllowedKeys(AfterCommitStep{})
+	topLevelKeys      = yamlAllowedKeys(rawManifest{})
+	uploadKeys        = yamlAllowedKeys(Uploads{})
+	uploadSlotKeys    = yamlAllowedKeys(UploadSlot{})
+	rawTableKeys      = yamlAllowedKeys(rawTable{})
+	columnKeys        = yamlAllowedKeys(Column{})
+	rawQueryKeys      = without(yamlAllowedKeys(rawQuery{}), "cache")
+	rawActionKeys     = yamlAllowedKeys(rawAction{})
+	rawExportKeys     = yamlAllowedKeys(rawExport{})
+	connectionKeys    = yamlAllowedKeys(Connection{})
+	argKeys           = yamlAllowedKeys(Arg{})
+	limitsKeys        = yamlAllowedKeys(Limits{})
+	actionLimitsKeys  = yamlAllowedKeys(ActionLimits{})
+	rlsKeys           = yamlAllowedKeys(RLS{})
+	smKeys            = yamlAllowedKeys(StateMachine{})
+	sequenceKeys      = yamlAllowedKeys(Sequence{})
+	webhookKeys       = yamlAllowedKeys(WebhookRequest{})
+	assertionKeys     = yamlAllowedKeys(Assertion{})
+	assertErrKeys     = yamlAllowedKeys(AssertionError{})
+	mutationKeys      = yamlAllowedKeys(Mutation{})
+	auditKeys         = yamlAllowedKeys(ActionAudit{})
+	afterCommitKeys   = yamlAllowedKeys(AfterCommitStep{})
+	secretRefKeys     = yamlAllowedKeys(SecretRef{})
+	emailTemplateKeys = yamlAllowedKeys(EmailTemplate{})
 )
 
 func without(m map[string]bool, drop string) map[string]bool {
@@ -79,7 +81,7 @@ func strictParse(root *yaml.Node) error {
 	if err := walkConnections(yamlMappingChild(root, "connections")); err != nil {
 		return err
 	}
-	if err := walkSequences(yamlMappingChild(root, "sequences")); err != nil {
+	if err := walkSequenceEntries(yamlMappingChild(root, "sequences"), "sequences", sequenceKeys); err != nil {
 		return err
 	}
 	if err := walkQueries(yamlMappingChild(root, "queries")); err != nil {
@@ -93,6 +95,29 @@ func strictParse(root *yaml.Node) error {
 	}
 	if err := walkUploads(yamlMappingChild(root, "uploads")); err != nil {
 		return err
+	}
+	if err := walkSequenceEntries(yamlMappingChild(root, "secrets"), "secrets", secretRefKeys); err != nil {
+		return err
+	}
+	if err := walkSequenceEntries(yamlMappingChild(root, "email_templates"), "email_templates", emailTemplateKeys); err != nil {
+		return err
+	}
+	return nil
+}
+
+// walkSequenceEntries rejects unknown keys inside each entry of a top-level
+// list, matching the schema's additionalProperties: false.
+func walkSequenceEntries(n *yaml.Node, field string, allowed map[string]bool) error {
+	if n == nil || n.Kind == 0 {
+		return nil
+	}
+	if n.Kind != yaml.SequenceNode {
+		return &ParseError{fmt.Sprintf("%s: expected a list (line %d)", field, n.Line)}
+	}
+	for i, it := range n.Content {
+		if err := strictMappingKeys(it, fmt.Sprintf("%s[%d]", field, i), allowed); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -167,21 +192,6 @@ func walkConnections(n *yaml.Node) error {
 			continue
 		}
 		if err := strictMappingKeys(it, fmt.Sprintf("connections[%d]", i), connectionKeys); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func walkSequences(n *yaml.Node) error {
-	if n == nil || n.Kind == 0 {
-		return nil
-	}
-	if n.Kind != yaml.SequenceNode {
-		return &ParseError{fmt.Sprintf("sequences: expected a list (line %d)", n.Line)}
-	}
-	for i, it := range n.Content {
-		if err := strictMappingKeys(it, fmt.Sprintf("sequences[%d]", i), sequenceKeys); err != nil {
 			return err
 		}
 	}

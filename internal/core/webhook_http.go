@@ -256,7 +256,8 @@ func isJSONContentType(ct string) bool {
 
 // renderWebhookURL substitutes {{args.name}} (and user/app fields) into a URL.
 // Each slash-separated segment is path-escaped; "." and ".." segments are
-// rejected. {{secret:name}} is inserted raw from MEADOW_SECRET_<NAME>.
+// rejected. A {{secret:name}} marker is left for delivery, where it resolves
+// from the app's declared workspace vault secret.
 func renderWebhookURL(raw string, vals map[string]string) (string, error) {
 	var rerr error
 	out := tmplRe.ReplaceAllStringFunc(raw, func(m string) string {

@@ -2,7 +2,14 @@
 
 ## Unreleased
 
+### Added
+- **Distributed tracing (PR-18):** OpenTelemetry spans for every HTTP request and every pgx query, exported over OTLP/HTTP. Tracing is off unless `MEADOW_OTLP_ENDPOINT` is set, so self-hosted instances are unaffected. The HTTP server span continues an incoming W3C `traceparent`, so a trace can start at a proxy or load balancer; query spans carry `db.system`, the command tag and a truncated statement (never arguments), plus `meadow.app_id` and `meadow.query_id` when the statement came from a declared query. Access logs gain `trace_id` when a trace is active. Plain HTTP and TLS follow the endpoint URL scheme. See [`docs/hosting/observability/README.md`](docs/hosting/observability/README.md).
+
 ### Fixed
+- **Secrets:** the manifest parser rejected `secrets:` and `email_templates:` because the strict key check did not know them, so `{{secret:name}}` could never be declared. Both keys now parse as documented.
+- **Email secrets:** `{{secret:name}}` in an `after_commit` email is resolved by the send-time worker instead of being sent literally. The value never reaches `meadow.email_outbox` or the delivery log, and an undeclared or missing secret fails that delivery rather than sending the placeholder. Only markers written in the manifest reach that resolver: a marker that appears because a **value** was substituted — including one composed from manifest text plus an argument — is rejected with **400** at enqueue, otherwise whoever controlled that argument could have pulled an app secret into a message sent to an address they chose.
+- **Secret in-use check:** deleting a secret that a connection references (key-pair private key or OAuth client secret) now returns **409** listing the connection, instead of breaking that connection at its next query.
+- **Sync webhook signing:** `call_webhook` with `request.sign` resolves the signing secret from the app's declared vault secret like `after_commit` webhooks do; `MEADOW_SECRET_<NAME>` remains the fallback for names that are not declared.
 - **Agent access:** imported actions now take the same checked path as local ones (registry tools of the importing app), so the per-app admin switch, manifest `agent` flags on both apps, `agent:app:<slug>` scopes, group requirements and confirmation rules can no longer be bypassed by calling `<app>.<action>` directly.
 - **Agent paging:** a page trimmed to the byte cap keeps a `next_cursor` at the rows actually returned instead of dropping the continuation (no rows are skipped). Paging is only enabled for queries with a top-level `order by` (one inside a window function, subquery or CTE does not count); unordered queries return one truncated page instead of unstable pages, and ordered queries need a unique tiebreaker such as `order by created_at, id`.
 - **Agent tools:** cached `/agent/tools` responses keep the app list (descriptions and owners) on cache hits.
