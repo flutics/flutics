@@ -332,18 +332,27 @@ func (s *Service) secretUsers(ctx context.Context, scope vault.Scope, name strin
 				}
 			}
 		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
 	}
 	// instance email settings password_secret
 	if scope.Kind == "instance" {
 		var cfg []byte
-		_ = s.DB.QueryRow(ctx, `select config from meadow.instance_settings where key = 'email'`).Scan(&cfg)
+		err := s.DB.QueryRow(ctx, `select config from meadow.instance_settings where key = 'email'`).Scan(&cfg)
+		if err != nil && !noRows(err) {
+			return nil, err
+		}
 		if emailSettingsUsesSecret(cfg, name) {
 			out = append(out, SecretRefUse{Kind: "email", Name: "instance"})
 		}
 	}
 	if scope.Kind == "workspace" {
 		var smtp []byte
-		_ = s.DB.QueryRow(ctx, `select smtp from meadow.workspace_email_settings where workspace_id = $1`, scope.WorkspaceID).Scan(&smtp)
+		err := s.DB.QueryRow(ctx, `select smtp from meadow.workspace_email_settings where workspace_id = $1`, scope.WorkspaceID).Scan(&smtp)
+		if err != nil && !noRows(err) {
+			return nil, err
+		}
 		if smtpJSONUsesSecret(smtp, name) {
 			out = append(out, SecretRefUse{Kind: "email", Name: "workspace"})
 		}

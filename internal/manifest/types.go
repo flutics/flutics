@@ -159,15 +159,15 @@ type WebhookRequest struct {
 	// URL is an http(s) URL. {{args.name}}, {{user.id}}, {{user.email}},
 	// {{user.name}} and {{app.slug}} are substituted and URL-escaped per path
 	// segment (slashes separate segments; "." and ".." are rejected).
-	// {{secret:name}} resolves from the vault when the manifest declares name
-	// under secrets:, else from MEADOW_SECRET_<NAME>.
+	// {{secret:name}} resolves from the app's workspace vault secret and is
+	// rejected at publish time when the manifest does not declare name.
 	URL     string            `json:"url" yaml:"url"`
 	Headers map[string]string `json:"headers,omitempty" yaml:"headers"`
 	Body    any               `json:"body,omitempty" yaml:"body"`
 	// Sign names the secret used to HMAC-sign the request (Meadow-Signature
-	// header): the vault secret when the manifest declares it, else
-	// MEADOW_SECRET_<NAME>. Without it the server-wide
-	// MEADOW_WEBHOOK_SIGNING_SECRET is used when set.
+	// header). For a sync call the declared vault secret is used when the
+	// manifest declares Sign under secrets:, else MEADOW_SECRET_<NAME>. Without
+	// Sign the server-wide MEADOW_WEBHOOK_SIGNING_SECRET is used when set.
 	Sign string `json:"sign,omitempty" yaml:"sign"`
 }
 

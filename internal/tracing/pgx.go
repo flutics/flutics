@@ -26,11 +26,27 @@ func NewPgxTracer() *PgxTracer {
 
 type querySpanKey struct{}
 
+type querySpanAttrsKey struct{}
+
+// WithQuerySpanAttrs tags the next query spans in ctx with the app and query
+// being served, so a slow statement can be traced back to its manifest entry.
+// Arguments are never passed here.
+func WithQuerySpanAttrs(ctx context.Context, appID, queryID string) context.Context {
+	return context.WithValue(ctx, querySpanAttrsKey{}, [2]string{appID, queryID})
+}
+
 func (t *PgxTracer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
-	ctx, span := t.Tracer.Start(ctx, "db.query", trace.WithAttributes(
+	attrs := []attribute.KeyValue{
 		attribute.String("db.system", "postgresql"),
 		attribute.String("db.statement", truncateSQL(data.SQL)),
-	))
+	}
+	if ids, ok := ctx.Value(querySpanAttrsKey{}).([2]string); ok {
+		attrs = append(attrs,
+			attribute.String("meadow.app_id", ids[0]),
+			attribute.String("meadow.query_id", ids[1]),
+		)
+	}
+	ctx, span := t.Tracer.Start(ctx, "db.query", trace.WithAttributes(attrs...))
 	return context.WithValue(ctx, querySpanKey{}, span)
 }
 

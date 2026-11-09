@@ -19,6 +19,7 @@ import (
 	"github.com/meadow-platform/meadow/internal/events"
 	"github.com/meadow-platform/meadow/internal/manifest"
 	"github.com/meadow-platform/meadow/internal/metrics"
+	"github.com/meadow-platform/meadow/internal/tracing"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -243,6 +244,9 @@ func (s *Service) RunQueryPage(ctx context.Context, appID, queryID string, args 
 	if span := trace.SpanFromContext(ctx); span.SpanContext().IsValid() {
 		span.SetAttributes(attribute.String("meadow.app_id", appID), attribute.String("meadow.query_id", queryID))
 	}
+	// The child db.query span is started by the pgx tracer, which inherits
+	// nothing from its parent; hand it the identifiers through the context.
+	ctx = tracing.WithQuerySpanAttrs(ctx, appID, queryID)
 	rt, err := s.runtimeFor(ctx, appID)
 	if err != nil {
 		return nil, err
