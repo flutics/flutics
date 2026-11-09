@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- **Distributed tracing (PR-18):** OpenTelemetry spans for every HTTP request and every pgx query, exported over OTLP/HTTP. Tracing is off unless `MEADOW_OTLP_ENDPOINT` is set, so self-hosted instances are unaffected. The HTTP server span continues an incoming W3C `traceparent`, so a trace can start at a proxy or load balancer; query spans carry `db.system`, the command tag and a truncated statement (never arguments). Access logs gain `trace_id` when a trace is active. Tune with `MEADOW_OTLP_INSECURE`, `MEADOW_OTLP_SAMPLE_RATIO` and `MEADOW_OTLP_SERVICE_NAME`. See [`docs/hosting/observability/README.md`](docs/hosting/observability/README.md).
+
 ### Fixed
 - **Agent access:** imported actions now take the same checked path as local ones (registry tools of the importing app), so the per-app admin switch, manifest `agent` flags on both apps, `agent:app:<slug>` scopes, group requirements and confirmation rules can no longer be bypassed by calling `<app>.<action>` directly.
 - **Agent paging:** a page trimmed to the byte cap keeps a `next_cursor` at the rows actually returned instead of dropping the continuation (no rows are skipped). Paging is only enabled for queries with a top-level `order by` (one inside a window function, subquery or CTE does not count); unordered queries return one truncated page instead of unstable pages, and ordered queries need a unique tiebreaker such as `order by created_at, id`.
