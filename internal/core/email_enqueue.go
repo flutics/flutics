@@ -15,6 +15,7 @@ import (
 	"github.com/meadow-platform/meadow/internal/cluster"
 	"github.com/meadow-platform/meadow/internal/events"
 	"github.com/meadow-platform/meadow/internal/manifest"
+	"github.com/meadow-platform/meadow/internal/tracing"
 )
 
 func (s *Service) enqueueAfterCommitEmails(ctx context.Context, tx pgx.Tx, rt *appRuntime, a *manifest.Action, argMap map[string]*manifest.Arg, args map[string]any, binds, stepVars map[string]string, id *Identity, correlationID string) error {
@@ -137,16 +138,23 @@ func resolveEmailContent(em *manifest.EmailStep, templates map[string]*manifest.
 	} else {
 		subj, text, htmlBody = em.Subject, em.Text, em.HTML
 	}
-	subj, err = renderEmailTemplate(subj, vals, false)
-	if err != nil {
+	var spans []valueSpan
+	if subj, spans, err = renderEmailTemplateSpans(subj, vals, false); err != nil {
 		return "", "", "", err
 	}
-	text, err = renderEmailTemplate(text, vals, false)
-	if err != nil {
+	if err := refuseInjectedSecretMarkers(subj, spans); err != nil {
 		return "", "", "", err
 	}
-	htmlBody, err = renderEmailTemplate(htmlBody, vals, true)
-	if err != nil {
+	if text, spans, err = renderEmailTemplateSpans(text, vals, false); err != nil {
+		return "", "", "", err
+	}
+	if err := refuseInjectedSecretMarkers(text, spans); err != nil {
+		return "", "", "", err
+	}
+	if htmlBody, spans, err = renderEmailTemplateSpans(htmlBody, vals, true); err != nil {
+		return "", "", "", err
+	}
+	if err := refuseInjectedSecretMarkers(htmlBody, spans); err != nil {
 		return "", "", "", err
 	}
 	if strings.TrimSpace(subj) == "" || (text == "" && htmlBody == "") {
@@ -156,25 +164,66 @@ func resolveEmailContent(em *manifest.EmailStep, templates map[string]*manifest.
 }
 
 func renderEmailTemplate(s string, vals map[string]string, escapeHTML bool) (string, error) {
+	out, _, err := renderEmailTemplateSpans(s, vals, escapeHTML)
+	return out, err
+}
+
+// valueSpan marks the byte range a substituted value occupies in rendered text,
+// so a later check can tell manifest-authored markers from composed ones.
+type valueSpan struct{ start, end int }
+
+// renderEmailTemplateSpans renders vals into s and reports where each value
+// landed. {{secret:name}} written in the manifest is left in place for the
+// send-time resolver; a value is only ever data.
+func renderEmailTemplateSpans(s string, vals map[string]string, escapeHTML bool) (string, []valueSpan, error) {
 	var rerr error
-	out := tmplRe.ReplaceAllStringFunc(s, func(m string) string {
-		k := tmplRe.FindStringSubmatch(m)[1]
+	var b strings.Builder
+	var spans []valueSpan
+	last := 0
+	for _, loc := range tmplRe.FindAllStringSubmatchIndex(s, -1) {
+		k := s[loc[2]:loc[3]]
+		b.WriteString(s[last:loc[0]])
+		last = loc[1]
 		if strings.HasPrefix(k, "secret:") {
-			return m
+			// Left in place on purpose: the outbox row must never hold a secret,
+			// so {{secret:name}} is resolved at send time in deliverEmail.
+			b.WriteString(s[loc[0]:loc[1]])
+			continue
 		}
 		v, ok := vals[k]
 		if !ok {
 			if strings.HasPrefix(k, "row.") {
 				rerr = errf(500, "unknown template key %q", k)
 			}
-			return m
+			b.WriteString(s[loc[0]:loc[1]])
+			continue
 		}
 		if escapeHTML {
-			return html.EscapeString(v)
+			v = html.EscapeString(v)
 		}
-		return v
-	})
-	return out, rerr
+		start := b.Len()
+		b.WriteString(v)
+		spans = append(spans, valueSpan{start, b.Len()})
+	}
+	b.WriteString(s[last:])
+	return b.String(), spans, rerr
+}
+
+// refuseInjectedSecretMarkers rejects a secret marker that exists only because a
+// value was substituted: a caller could otherwise compose {{secret:name}} from
+// manifest text plus an argument and mail the secret to a chosen address.
+func refuseInjectedSecretMarkers(rendered string, spans []valueSpan) error {
+	for _, loc := range tmplRe.FindAllStringSubmatchIndex(rendered, -1) {
+		if !strings.HasPrefix(rendered[loc[2]:loc[3]], "secret:") {
+			continue
+		}
+		for _, sp := range spans {
+			if loc[0] < sp.end && sp.start < loc[1] {
+				return errf(400, "values cannot contain {{secret:...}} placeholders")
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Service) resolveEmailRecipients(ctx context.Context, tx pgx.Tx, rt *appRuntime, a *manifest.Action, em *manifest.EmailStep, argMap map[string]*manifest.Arg, binds, vals map[string]string) ([]emailRecipientBatch, error) {
@@ -290,6 +339,9 @@ func (s *Service) runEmailQuery(ctx context.Context, tx pgx.Tx, rt *appRuntime, 
 	if err := s.setSessionRole(ctx, tx, rt); err != nil {
 		return nil, err
 	}
+	// Same identifiers the query API sets, so an email-driven statement is
+	// traceable to its manifest query.
+	ctx = tracing.WithQuerySpanAttrs(ctx, rt.AppID, q.ID)
 	params := make([]any, len(cq.Params))
 	for i, name := range cq.Params {
 		a := cq.Args[name]
