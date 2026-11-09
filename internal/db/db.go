@@ -36,6 +36,8 @@ type Options struct {
 	// new connection (default AWS credential chain; TLS is required by RDS).
 	IAMAuth bool
 	Region  string
+	// Tracer records query spans; nil disables tracing (the default).
+	Tracer pgx.QueryTracer
 }
 
 // Open connects to Postgres with default options and verifies the connection.
@@ -58,6 +60,9 @@ func OpenWith(ctx context.Context, url string, o Options) (*pgxpool.Pool, error)
 	}
 	if o.MinConns > 0 && o.MinConns <= cfg.MaxConns {
 		cfg.MinConns = o.MinConns
+	}
+	if o.Tracer != nil {
+		cfg.ConnConfig.Tracer = o.Tracer
 	}
 	if o.IAMAuth {
 		if o.Region == "" {
