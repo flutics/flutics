@@ -215,6 +215,10 @@ actions:
   `after_commit` webhooks (delivered after commit via the outbox worker), and
   `after_commit` email steps (SMTP outbox worker; templates, attachments, quotas).
   Declare `secrets:` for `{{secret:name}}` placeholders; store values in Settings → Secrets (vault).
+  `{{secret:name}}` works in `after_commit` email subject and bodies too: it is
+  resolved by the send-time worker, so the value never lands in
+  `meadow.email_outbox` or the delivery log. An undeclared or missing secret
+  fails that delivery instead of sending the placeholder text.
   `Idempotency-Key` on the run endpoint for safe retries. On `insert` mutations,
   optional `into: step_name` stores the new row's `id` in a step variable for
   later `:step_name` binds (same pattern as `sequence.next` → `into`).

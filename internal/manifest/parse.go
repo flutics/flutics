@@ -10,29 +10,31 @@ import (
 )
 
 type rawManifest struct {
-	Manifest      int        `yaml:"manifest"`
-	Kind          string     `yaml:"kind"`
-	Name          string     `yaml:"name"`
-	Slug          string     `yaml:"slug"`
-	Description   string     `yaml:"description"`
-	Workspace     string     `yaml:"workspace"`
-	Category      string     `yaml:"category"`
-	Color         string     `yaml:"color"`
-	Version       string     `yaml:"version"`
-	Toolchain     string     `yaml:"toolchain"`
-	Agent         string     `yaml:"agent"`
-	Owners        []string   `yaml:"owners"`
-	Connections   yaml.Node  `yaml:"connections"`
-	Sequences     []Sequence `yaml:"sequences"`
-	StateMachines yaml.Node  `yaml:"state_machines"`
-	Tables        yaml.Node  `yaml:"tables"`
-	Queries       []rawQuery
-	Actions       []rawAction
-	Exports       []rawExport `yaml:"exports"`
-	Imports       []string    `yaml:"imports"`
-	Uploads       *Uploads    `yaml:"uploads"`
-	Access        Access      `yaml:"access"`
-	Permissions   []string    `yaml:"permissions"`
+	Manifest       int        `yaml:"manifest"`
+	Kind           string     `yaml:"kind"`
+	Name           string     `yaml:"name"`
+	Slug           string     `yaml:"slug"`
+	Description    string     `yaml:"description"`
+	Workspace      string     `yaml:"workspace"`
+	Category       string     `yaml:"category"`
+	Color          string     `yaml:"color"`
+	Version        string     `yaml:"version"`
+	Toolchain      string     `yaml:"toolchain"`
+	Agent          string     `yaml:"agent"`
+	Owners         []string   `yaml:"owners"`
+	Connections    yaml.Node  `yaml:"connections"`
+	Sequences      []Sequence `yaml:"sequences"`
+	StateMachines  yaml.Node  `yaml:"state_machines"`
+	Tables         yaml.Node  `yaml:"tables"`
+	Queries        []rawQuery
+	Actions        []rawAction
+	Exports        []rawExport      `yaml:"exports"`
+	Imports        []string         `yaml:"imports"`
+	Uploads        *Uploads         `yaml:"uploads"`
+	Access         Access           `yaml:"access"`
+	Permissions    []string         `yaml:"permissions"`
+	Secrets        []*SecretRef     `yaml:"secrets"`
+	EmailTemplates []*EmailTemplate `yaml:"email_templates"`
 }
 
 type rawExport struct {
@@ -211,6 +213,7 @@ func Parse(src []byte) (*Manifest, error) {
 		Workspace: raw.Workspace, Category: raw.Category, Color: raw.Color, Version: raw.Version, Toolchain: raw.Toolchain, Agent: raw.Agent,
 		Owners: raw.Owners, Connections: []*Connection{}, Imports: raw.Imports, Uploads: raw.Uploads, Access: raw.Access, Permissions: raw.Permissions,
 		Sequences: raw.Sequences, Tables: []*Table{}, Queries: []*Query{}, Actions: []*Action{},
+		Secrets: raw.Secrets, EmailTemplates: raw.EmailTemplates,
 	}
 	if m.Kind == "" {
 		m.Kind = "app"
