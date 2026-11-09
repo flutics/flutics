@@ -501,29 +501,6 @@ func (s *Service) secretDeclaredExists(ctx context.Context, wsID, name string) b
 	return false
 }
 
-func manifestSecretRefs(w *manifest.WebhookRequest) []string {
-	var names []string
-	collect := func(s string) {
-		for _, m := range tmplRe.FindAllStringSubmatch(s, -1) {
-			if name, ok := strings.CutPrefix(m[1], "secret:"); ok {
-				names = append(names, name)
-			}
-		}
-	}
-	collect(w.URL)
-	for _, v := range w.Headers {
-		collect(v)
-	}
-	if w.Body != nil {
-		b, _ := json.Marshal(w.Body)
-		collect(string(b))
-	}
-	if w.Sign != "" {
-		names = append(names, w.Sign)
-	}
-	return names
-}
-
 var (
 	secretReadMu      sync.Mutex
 	secretReadDedup   = map[string]time.Time{}
@@ -591,23 +568,6 @@ func (s *Service) resolvePlatformSecret(ctx context.Context, scope vault.Scope, 
 	}
 	s.auditSecretRead(ctx, wsID, meta.Scope.Kind, name, consumer, "")
 	return plain, nil
-}
-
-func (s *Service) substituteSecretPlaceholders(ctx context.Context, rt *appRuntime, in string, consumer string) (string, error) {
-	var rerr error
-	out := tmplRe.ReplaceAllStringFunc(in, func(m string) string {
-		k := tmplRe.FindStringSubmatch(m)[1]
-		if name, ok := strings.CutPrefix(k, "secret:"); ok {
-			v, err := s.resolveAppSecret(ctx, rt, name, consumer)
-			if err != nil {
-				rerr = err
-				return ""
-			}
-			return v
-		}
-		return m
-	})
-	return out, rerr
 }
 
 func (s *Service) resolveWebhookSigningSecret(ctx context.Context, rt *appRuntime, signName string) (string, error) {
