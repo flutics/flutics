@@ -33,10 +33,6 @@ export function Hero() {
         </div>
         <div ref={ref} className={`hero-shot ${inView ? 'in' : ''}`}>
           <DemoShell />
-          <p className="demo-caption">
-            This is a working demo, not a screenshot. Change the signed-in person to see row-level security, or
-            advance a deal and watch the Revenue Report recalculate.
-          </p>
         </div>
       </div>
     </section>

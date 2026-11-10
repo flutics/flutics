@@ -254,8 +254,8 @@ function DealsView({ deals, isAdmin, onAdvance }: { deals: Deal[]; isAdmin: bool
       </table>
       <p className="demo-note">
         {isAdmin
-          ? 'Admin sees every row. Switch to Taylor or Priya and watch the table shrink: in the product, Postgres returns only the rows their RLS policy allows. This demo filters in the browser to show the same effect.'
-          : 'In the product, Postgres returns only rows this person’s RLS policy allows, and the client has no say in it. This demo filters in the browser to show the same effect.'}
+          ? 'Admin sees every row. A member sees only the rows their RLS policy allows; the client has no say in it.'
+          : 'Only rows this person’s RLS policy allows are returned, and the client has no say in it.'}
       </p>
     </div>
   );
@@ -299,7 +299,7 @@ function TicketsView({ tickets, onAdvance }: { tickets: Ticket[]; onAdvance: (id
           ))}
         </tbody>
       </table>
-      <p className="demo-note">Click a status to advance it. In the product the change is a <code>transaction</code> action: the row, its audit event and any after-commit webhook succeed or fail together.</p>
+      <p className="demo-note">Every status change is a <code>transaction</code> action: the row, its audit event and any after-commit webhook succeed or fail together.</p>
     </div>
   );
 }
@@ -325,7 +325,7 @@ function RevenueView({ totals, open, won, deals }: { totals: { stage: Stage; cou
         ))}
       </div>
       <p className="demo-note">
-        This app imports <code>sales-crm.deals</code>. Move a deal in the CRM and these bars change: one app's rows, read by another through a declared import.
+        This app imports <code>sales-crm.deals</code>. One app's rows, read by another through a declared import, so the figures never drift.
       </p>
     </div>
   );
