@@ -45,11 +45,13 @@ and permission.
 ## Images
 
 - Product screenshots: `public/screens/*.webp`, cropped from
-  `../docs/screenshots/` (seeded demo data). Each file is a 1600x1000 export of
-  an 800x500 region of the capture, so the UI shows at about 1.3x scale and stays
-  sharp on retina. The full 1600px frame was unreadable once painted into the
-  ~1110px gallery stage: 13px interface text arrived at about 8px. Refresh them
-  when the UI changes.
+  `../docs/screenshots/` (seeded demo data). Each file is a 2080x1300 export of
+  an **800x500 region** of the 1600x1000 capture, which is 2x the ~1040 CSS px
+  the gallery and hero render at, so the UI shows at about 1.3x scale instead of
+  the old 0.65x squeeze that turned 13px interface text into about 8px.
+  The zoom is an honest upscale: the captures are 1600px wide, so genuinely
+  crisp samples need 2x captures rather than a larger export. Refresh them when
+  the UI changes.
 - Photos: `public/images/*.webp`, downloaded from Unsplash and served from this
   site (never hotlinked). Sources and photographer credits: [`CREDITS.md`](CREDITS.md).
   Add new photos the same way and record them there.

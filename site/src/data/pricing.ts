@@ -15,7 +15,7 @@ export const pricing = {
       cta: { label: 'Self-host', href: 'self-host' },
       features: [
         'Unlimited apps, users and workspaces',
-        'Open source: read, self-host or fork it',
+        'Source available: read, self-host or fork it',
         'Postgres row-level security per app',
         'CLI and MCP server (stdio and HTTP)',
         'OIDC SSO and SCIM provisioning',
