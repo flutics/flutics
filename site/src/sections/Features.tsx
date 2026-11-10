@@ -53,7 +53,7 @@ export function Features() {
             <Frame title={`${FRAME_HOST} / ${shots[i].k.toLowerCase()}`}>
               <div className="gal-stage">
                 {shots.map((s, n) => (
-                  <img key={s.src} src={s.src} alt={n === i ? s.alt : ''} aria-hidden={n !== i} className={n === i ? 'on' : ''} width={800} height={500} loading="lazy" />
+                  <img key={s.src} src={s.src} alt={n === i ? s.alt : ''} aria-hidden={n !== i} className={n === i ? 'on' : ''} width={2080} height={1300} loading="lazy" />
                 ))}
               </div>
             </Frame>
