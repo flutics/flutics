@@ -26,7 +26,7 @@ export const faq = [
   },
   {
     q: 'Which databases can apps query?',
-    a: 'Apps read and write Meadow’s Postgres, one schema per app, and can import other apps’ exported views. Snowflake connections are available too: register a connection with OAuth or keypair auth, declare it in a manifest, and each query names its role, which Snowflake checks against the caller.',
+    a: 'Apps read and write Meadow’s Postgres, one schema per app, and can import other apps’ exported views. Snowflake connections are available too: register a connection with OAuth or keypair auth, declare it in a manifest, and set the query’s role (defaulting to the connection’s default role); Snowflake checks the caller may use it.',
   },
   {
     q: 'Are the prices final?',
