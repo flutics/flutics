@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 import { CONTACT_EMAIL, CONTACT_ENDPOINT } from '../config';
 import { Icon, Reveal, SectionHead } from '../ui';
 
@@ -6,13 +6,13 @@ type Status =
   | { kind: 'idle' }
   | { kind: 'sending' }
   | { kind: 'ok' }
+  | { kind: 'mailto' }
   | { kind: 'error'; message: string };
 
 const TEAM_SIZES = ['1–10', '11–50', '51–200', '201–1,000', 'More than 1,000'];
 
 export function Contact() {
   const uid = useId();
-  const formRef = useRef<HTMLFormElement>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
 
@@ -32,6 +32,13 @@ export function Contact() {
       website: String(data.get('website') ?? ''),
     };
 
+    // Honeypot: a person never sees this field. A bot that fills it gets the
+    // success screen and nothing is sent.
+    if (values.website) {
+      setStatus({ kind: 'ok' });
+      return;
+    }
+
     const found: Record<string, string> = {};
     if (!values.name) found.name = 'Enter your name.';
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(values.email)) found.email = 'Enter an email address we can reply to.';
@@ -50,10 +57,12 @@ export function Contact() {
     if (!CONTACT_ENDPOINT) {
       const body = `Name: ${values.name}\nCompany: ${values.company}\nTeam size: ${values.team_size}\nEmail: ${values.email}\n\n${values.message}`;
       if (CONTACT_EMAIL) {
+        // A mailto: only *opens* a draft. Say that, rather than claiming the
+        // message was sent, and show the address in case nothing happened.
         window.location.href = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(
           `Demo request — ${values.company}`,
         )}&body=${encodeURIComponent(body)}`;
-        setStatus({ kind: 'ok' });
+        setStatus({ kind: 'mailto' });
       } else {
         setStatus({ kind: 'error', message: 'Sending is not configured yet. Please try again later.' });
       }
@@ -94,7 +103,7 @@ export function Contact() {
         />
         <div className="contact-grid">
           <Reveal className="card contact-form-card">
-            <form ref={formRef} onSubmit={onSubmit} noValidate>
+            <form onSubmit={onSubmit} noValidate>
               <div className="field-row">
                 <div className="field">
                   <label htmlFor={field('name')}>Name</label>
@@ -172,6 +181,8 @@ export function Contact() {
 
               <p className="form-status" role="status" aria-live="polite" data-tone={status.kind === 'error' ? 'error' : undefined}>
                 {status.kind === 'ok' && 'Thanks — we will reply within one working day.'}
+                {status.kind === 'mailto' &&
+                  `Your email app should have opened with the request ready to send. If it did not, write to ${CONTACT_EMAIL}.`}
                 {status.kind === 'error' && status.message}
               </p>
             </form>
