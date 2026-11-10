@@ -13,6 +13,10 @@ on:
       - "site/**"
       - ".github/workflows/site.yml"
   pull_request:
+    # Opening, pushing to or reopening a draft runs nothing (the job checks
+    # `draft`); promoting to "ready for review" starts it, and later pushes
+    # keep the preview current.
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - "site/**"
       - ".github/workflows/site.yml"
@@ -28,6 +32,7 @@ concurrency:
 jobs:
   deploy:
     name: Build and deploy
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
