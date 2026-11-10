@@ -45,13 +45,14 @@ and permission.
 ## Images
 
 - Product screenshots: `public/screens/*.webp`, cropped from
-  `../docs/screenshots/` (seeded demo data). Each file is a 2080x1300 export of
-  an **800x500 region** of the 1600x1000 capture, which is 2x the ~1040 CSS px
-  the gallery and hero render at, so the UI shows at about 1.3x scale instead of
-  the old 0.65x squeeze that turned 13px interface text into about 8px.
-  The zoom is an honest upscale: the captures are 1600px wide, so genuinely
-  crisp samples need 2x captures rather than a larger export. Refresh them when
-  the UI changes.
+  `../docs/screenshots/` (seeded demo data). Each file is a 2224x1390 export of
+  an **800x500 region** of the 1600x1000 capture. The gallery stage is 1112 CSS
+  px wide (`--max` 1160 minus 24px padding each side), so 2224 is exactly 2x for
+  a DPR-2 display. Showing an 800px-wide region at that width puts the UI at
+  about 1.4x instead of the old 0.65x squeeze that turned 13px interface text
+  into about 8px. The zoom is an upscale: the captures are 1600px wide, so
+  genuinely crisp samples need 2x captures, not a larger export. Refresh them
+  when the UI changes.
 - Photos: `public/images/*.webp`, downloaded from Unsplash and served from this
   site (never hotlinked). Sources and photographer credits: [`CREDITS.md`](CREDITS.md).
   Add new photos the same way and record them there.
