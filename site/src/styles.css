@@ -332,5 +332,5 @@ section.alt { background: var(--bg-2); border-top: 1px solid var(--line); border
 @media (max-width: 640px) {
   .hero-shot { margin-top: 40px; }
   .shot-crop { aspect-ratio: 4 / 3.4; overflow: hidden; }
-  .shot-crop img { width: 230%; max-width: none; }
+  .shot-crop img { width: 148%; max-width: none; }
 }
