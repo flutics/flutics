@@ -28,6 +28,9 @@ func TestMarketingDemoManifestsParse(t *testing.T) {
 		t.Fatal("MANIFEST block not found in demo data")
 	}
 	// MANIFEST entries look like:   crm: `manifest: 1 ...`
+	// Deliberately literal: exactly two leading spaces, keys of word characters,
+	// and no backtick inside a body (one would end the capture early). A change
+	// that breaks this shows up as a count mismatch below, not a silent skip.
 	re := regexp.MustCompile("(?ms)^  (\\w+): `(.*?)`")
 	matches := re.FindAllSubmatch(src[start[0]:], -1)
 
@@ -56,7 +59,7 @@ func TestMarketingDemoManifestsParse(t *testing.T) {
 			if err != nil {
 				t.Fatalf("parse: %v", err)
 			}
-			if res := Validate(parsed); res != nil {
+			if res := Validate(parsed); !res.OK() {
 				for _, e := range res.Errors {
 					t.Errorf("%s: %s", e.Path, e.Message)
 				}

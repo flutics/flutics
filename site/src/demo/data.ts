@@ -36,13 +36,13 @@ export type Deal = {
 };
 
 export const DEALS: Deal[] = [
-  { id: 'd1', account: 'Northwind Trading', owner: 'taylor', stage: 'proposal', amount: 148000, close: 'Nov 24' },
-  { id: 'd2', account: 'Kestrel Logistics', owner: 'taylor', stage: 'qualified', amount: 62000, close: 'Dec 03' },
-  { id: 'd3', account: 'Halcyon Health', owner: 'priya', stage: 'won', amount: 212000, close: 'Closed' },
-  { id: 'd4', account: 'Brightline Media', owner: 'priya', stage: 'lead', amount: 38000, close: 'Dec 11' },
-  { id: 'd5', account: 'Ardent Manufacturing', owner: 'priya', stage: 'proposal', amount: 96000, close: 'Nov 29' },
-  { id: 'd6', account: 'Cobalt Systems', owner: 'taylor', stage: 'won', amount: 174000, close: 'Closed' },
-  { id: 'd7', account: 'Tidewater Freight', owner: 'priya', stage: 'qualified', amount: 54000, close: 'Dec 18' },
+  { id: 'd1', account: 'Northwind Trading', owner: 'taylor', stage: 'proposal', amount: 148000, close: '2026-11-24' },
+  { id: 'd2', account: 'Kestrel Logistics', owner: 'taylor', stage: 'qualified', amount: 62000, close: '2026-12-03' },
+  { id: 'd3', account: 'Halcyon Health', owner: 'priya', stage: 'won', amount: 212000, close: '2026-10-31' },
+  { id: 'd4', account: 'Brightline Media', owner: 'priya', stage: 'lead', amount: 38000, close: '2026-12-11' },
+  { id: 'd5', account: 'Ardent Manufacturing', owner: 'priya', stage: 'proposal', amount: 96000, close: '2026-11-29' },
+  { id: 'd6', account: 'Cobalt Systems', owner: 'taylor', stage: 'won', amount: 174000, close: '2026-09-30' },
+  { id: 'd7', account: 'Tidewater Freight', owner: 'priya', stage: 'qualified', amount: 54000, close: '2026-12-18' },
 ];
 
 export type TicketStatus = 'open' | 'in_progress' | 'done';
