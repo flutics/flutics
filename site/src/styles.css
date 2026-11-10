@@ -284,12 +284,36 @@ section.alt { background: var(--bg-2); border-top: 1px solid var(--line); border
 /* faq */
 .faq-wrap { display: grid; grid-template-columns: 1fr 1.6fr; gap: 48px; }
 @media (max-width: 900px) { .faq-wrap { grid-template-columns: 1fr; gap: 0; } }
-.faq details { border-bottom: 1px solid var(--line); padding: 4px 0; }
+.faq details { border-bottom: 1px solid var(--line); padding: 4px 0; scroll-margin-top: 84px; }
 .faq summary { cursor: pointer; list-style: none; padding: 16px 32px 16px 0; font-weight: 600; position: relative; }
 .faq summary::-webkit-details-marker { display: none; }
 .faq summary::after { content: '+'; position: absolute; right: 4px; top: 12px; font-size: 22px; color: var(--muted); transition: transform .2s ease; }
 .faq details[open] summary::after { transform: rotate(45deg); }
 .faq details p { color: var(--muted); padding: 0 0 18px; font-size: 15px; }
+
+/* demo request form */
+.contact-grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 24px; align-items: start; max-width: 980px; margin: 0 auto; }
+@media (max-width: 860px) { .contact-grid { grid-template-columns: 1fr; } }
+.contact-form-card form { display: flex; flex-direction: column; gap: 16px; }
+.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 620px) { .field-row { grid-template-columns: 1fr; } }
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.field label { font-size: 13px; font-weight: 600; }
+.field input, .field select, .field textarea {
+  font: inherit; font-size: 15px; width: 100%; padding: 10px 12px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--bg); color: var(--fg);
+}
+.field textarea { resize: vertical; min-height: 96px; }
+.field input:focus-visible, .field select:focus-visible, .field textarea:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent);
+}
+.field [aria-invalid='true'] { border-color: #dc2626; }
+.field-error { margin: 0; font-size: 12.5px; color: #b91c1c; }
+[data-theme='dark'] .field-error { color: #fca5a5; }
+.hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.form-status { margin: 0; font-size: 13.5px; color: var(--muted); min-height: 20px; }
+.contact-steps { margin: 0 0 16px; padding-left: 18px; color: var(--muted); font-size: 14.5px; }
+.contact-steps li { margin-bottom: 10px; }
 
 /* cta + footer */
 .cta { position: relative; overflow: hidden; text-align: center; padding: 120px 0; }

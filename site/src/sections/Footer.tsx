@@ -1,4 +1,4 @@
-import { APP_URL, CONTACT_URL, REPO_URL, SELF_HOST_URL } from '../config';
+import { CONTACT_URL, DEMO_URL, REPO_URL, SELF_HOST_URL } from '../config';
 import { Icon, Reveal } from '../ui';
 
 export function Cta() {
@@ -10,8 +10,8 @@ export function Cta() {
           <h2 id="cta-title">Ship the next internal tool this week</h2>
           <p className="lead">Start on the hosted app, or run the same build on your own infrastructure.</p>
           <div className="hero-cta">
-            <a className="btn primary" href={`${APP_URL}/login`}>
-              Open Meadow <Icon name="arrow" size={18} />
+            <a className="btn primary" href={DEMO_URL}>
+              Book a demo <Icon name="arrow" size={18} />
             </a>
             <a className="btn ghost" href={SELF_HOST_URL}>
               Self-host for free
@@ -41,6 +41,7 @@ export function Footer() {
           <a href="#agents">Agents and MCP</a>
           <a href="#integrations">Integrations</a>
           <a href="#pricing">Pricing</a>
+          <a href="#demo">Book a demo</a>
         </nav>
         <nav aria-label="Company">
           <h4>Company</h4>
@@ -49,15 +50,16 @@ export function Footer() {
           {CONTACT_URL && <a href={CONTACT_URL}>Contact</a>}
           {REPO_URL && <a href={REPO_URL}>Source</a>}
         </nav>
-        <nav aria-label="Account">
-          <h4>Account</h4>
-          <a href={`${APP_URL}/login`}>Sign in</a>
+        <nav aria-label="Get started">
+          <h4>Get started</h4>
+          <a href="#demo">Book a demo</a>
           <a href="#self-host">Self-host</a>
+          {REPO_URL && <a href={REPO_URL}>Source</a>}
         </nav>
       </div>
       <div className="wrap foot-base">
         <span>© {year} Meadow</span>
-        <span>Photos from Unsplash, credited in CREDITS.md</span>
+        <span>Photography from Unsplash</span>
       </div>
     </footer>
   );

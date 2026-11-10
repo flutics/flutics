@@ -42,7 +42,7 @@ export const faq = [
   },
   {
     q: 'Is Meadow open source?',
-    a: 'Yes. The full platform is open source: read the code that runs your data, self-host it for free, and fork it if you need to. There is no closed enterprise build holding features back.',
+    a: 'Not yet. The source is available to customers under a commercial licence: you can read the code that runs your data, self-host it, and audit it. The repository is not public today, so the site describes the self-hosted edition as “source available” rather than open source.',
   },
   {
     q: 'Can I move between self-hosted and Managed Cloud?',
