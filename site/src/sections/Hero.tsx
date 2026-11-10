@@ -36,16 +36,16 @@ export function Hero() {
             <img
               className="only-light"
               src="/screens/01-catalog-light.webp"
-              width={800}
-              height={500}
+              width={2080}
+              height={1300}
               alt="Meadow catalog listing the Sales CRM, Revenue Report, Ops Tickets and FX Rates apps, with the sidebar, tabs and search"
               fetchPriority="high"
             />
             <img
               className="only-dark"
               src="/screens/02-crm-tab-dark.webp"
-              width={800}
-              height={500}
+              width={2080}
+              height={1300}
               alt="Sales CRM open in a Meadow tab in dark mode, showing the deal pipeline"
             />
             </div>
