@@ -1,5 +1,6 @@
-import { APP_URL, FRAME_HOST } from '../config';
-import { Frame, Icon, useInView } from '../ui';
+import { APP_URL } from '../config';
+import { DemoShell } from '../demo/Shell';
+import { Icon, useInView } from '../ui';
 
 export function Hero() {
   const [ref, inView] = useInView<HTMLDivElement>('0px');
@@ -31,25 +32,11 @@ export function Hero() {
           <p className="hero-note">Open source, Go server, Postgres, one container. No per-seat fee to self-host.</p>
         </div>
         <div ref={ref} className={`hero-shot ${inView ? 'in' : ''}`}>
-          <Frame title={`${FRAME_HOST} / acme-sales / catalog`}>
-            <div className="shot-crop">
-            <img
-              className="only-light"
-              src="/screens/01-catalog-light.webp"
-              width={2224}
-              height={1390}
-              alt="Meadow catalog listing the Sales CRM, Revenue Report, Ops Tickets and FX Rates apps, with the sidebar, tabs and search"
-              fetchPriority="high"
-            />
-            <img
-              className="only-dark"
-              src="/screens/02-crm-tab-dark.webp"
-              width={2224}
-              height={1390}
-              alt="Sales CRM open in a Meadow tab in dark mode, showing the deal pipeline"
-            />
-            </div>
-          </Frame>
+          <DemoShell />
+          <p className="demo-caption">
+            This is a working demo, not a screenshot. Change the signed-in person to see row-level security, or
+            advance a deal and watch the Revenue Report recalculate.
+          </p>
         </div>
       </div>
     </section>
