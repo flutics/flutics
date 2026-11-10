@@ -32,10 +32,10 @@ export function Features() {
         </div>
         <Reveal className="gallery">
           <div className="gal-head">
-            <h3>Try it. It is not a video.</h3>
+            <h3>One workspace, four apps</h3>
             <p>
-              Four apps, one workspace, real state. Switch who is signed in to see Postgres row-level security drop rows,
-              advance a deal, then open the Revenue Report and watch it recalculate from the same rows.
+              A sales CRM, an operations queue and the revenue report that reads them. Every figure below comes from the
+              same rows, under the same row-level security the database enforces.
             </p>
           </div>
           <DemoShell compactMode />
