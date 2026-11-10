@@ -465,11 +465,7 @@ section.alt { background: var(--bg-2); border-top: 1px solid var(--line); border
   .demo-cards { grid-template-columns: 1fr; }
 }
 
-/* caption under the hero demo, and the heading above the gallery demo */
-.demo-caption {
-  margin: 14px auto 0; max-width: 640px; text-align: center;
-  font-size: 13px; line-height: 1.55; color: var(--muted);
-}
+/* heading above the gallery demo */
 .gal-head { text-align: center; max-width: 660px; margin: 0 auto 22px; }
 .gal-head h3 { margin: 0 0 8px; font-size: 22px; letter-spacing: -.01em; }
 .gal-head p { margin: 0; font-size: 14.5px; line-height: 1.6; color: var(--muted); }
