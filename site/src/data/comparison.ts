@@ -36,8 +36,8 @@ export const comparison = {
       cells: ['Yes, free', 'Yes', 'Yes', 'Yes', 'Data-plane agent in your network', 'No, hosted (code can be exported)', 'Report Server for on-premises reports'],
     },
     {
-      label: 'Open-source edition',
-      cells: ['Yes', 'No', 'Yes', 'Yes', 'No', 'Bolt’s bolt.new repo is open source; Lovable no', 'No'],
+      label: 'Self-hostable',
+      cells: ['Yes, free', 'Yes, free tier', 'Yes, open source', 'Yes, open source', 'No', 'No', 'No'],
     },
     {
       label: 'Per-user access enforced in the database',

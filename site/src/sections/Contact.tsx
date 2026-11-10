@@ -170,7 +170,7 @@ export function Contact() {
                 {status.kind !== 'sending' && <Icon name="arrow" size={18} />}
               </button>
 
-              <p className="form-status" role="status" aria-live="polite">
+              <p className="form-status" role="status" aria-live="polite" data-tone={status.kind === 'error' ? 'error' : undefined}>
                 {status.kind === 'ok' && 'Thanks — we will reply within one working day.'}
                 {status.kind === 'error' && status.message}
               </p>
