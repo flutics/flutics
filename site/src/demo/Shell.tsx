@@ -59,33 +59,26 @@ export function DemoShell({ compactMode = false }: { compactMode?: boolean }) {
 
   useEffect(() => () => window.clearTimeout(flashTimer.current), []);
 
-  // The announced text is computed inside the updater, from the state actually
-  // being replaced. Reading `deals`/`tickets` after calling the setter would
-  // describe the previous render's row, so message and mutation could disagree.
+  // Next state is computed from the render that received the click, so the
+  // announcement and the mutation describe the same transition. Side effects
+  // stay out of the updater: React may run an updater twice (StrictMode), which
+  // would double-announce.
   function advanceDeal(id: string) {
-    setDeals((prev) =>
-      prev.map((d) => {
-        if (d.id !== id) return d;
-        const next = STAGES[Math.min(STAGES.length - 1, STAGES.indexOf(d.stage) + 1)];
-        if (next !== d.stage) {
-          announce(`${d.account}: ${STAGE_LABEL[d.stage]} → ${STAGE_LABEL[next]}. Revenue Report recalculated.`);
-        }
-        return { ...d, stage: next };
-      }),
-    );
+    const d = deals.find((x) => x.id === id);
+    if (!d) return;
+    const next = STAGES[Math.min(STAGES.length - 1, STAGES.indexOf(d.stage) + 1)];
+    if (next === d.stage) return;
+    setDeals((prev) => prev.map((x) => (x.id === id ? { ...x, stage: next } : x)));
+    announce(`${d.account}: ${STAGE_LABEL[d.stage]} → ${STAGE_LABEL[next]}. Revenue Report recalculated.`);
   }
 
   function advanceTicket(id: string) {
-    setTickets((prev) =>
-      prev.map((t) => {
-        if (t.id !== id) return t;
-        const next = TICKET_FLOW[Math.min(TICKET_FLOW.length - 1, TICKET_FLOW.indexOf(t.status))];
-        if (next !== t.status) {
-          announce(`${t.title}: ${TICKET_LABEL[t.status]} → ${TICKET_LABEL[next]}.`);
-        }
-        return { ...t, status: next };
-      }),
-    );
+    const t = tickets.find((x) => x.id === id);
+    if (!t) return;
+    const next = TICKET_FLOW[Math.min(TICKET_FLOW.length - 1, TICKET_FLOW.indexOf(t.status) + 1)];
+    if (next === t.status) return;
+    setTickets((prev) => prev.map((x) => (x.id === id ? { ...x, status: next } : x)));
+    announce(`${t.title}: ${TICKET_LABEL[t.status]} → ${TICKET_LABEL[next]}.`);
   }
 
   const title = app === 'catalog' ? 'catalog' : APPS.find((a) => a.id === app)?.name.toLowerCase();
@@ -168,7 +161,7 @@ export function DemoShell({ compactMode = false }: { compactMode?: boolean }) {
                 readers announce every switch. */}
             <span className="demo-announce" role="status" aria-live="polite">{flash ?? ''}</span>
             {!flash && (
-              <span className="demo-hint" aria-hidden="true">
+              <span className="demo-hint">
                 {isAdmin
                   ? 'Admin: every row is visible.'
                   : `Row-level security: ${personName(person)} sees only rows they own.`}
