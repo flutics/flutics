@@ -44,8 +44,12 @@ and permission.
 
 ## Images
 
-- Product screenshots: `public/screens/*.webp`, converted from
-  `../docs/screenshots/` (seeded demo data). Refresh them when the UI changes.
+- Product screenshots: `public/screens/*.webp`, cropped from
+  `../docs/screenshots/` (seeded demo data). Each file is a 1600x1000 export of
+  an 800x500 region of the capture, so the UI shows at about 1.3x scale and stays
+  sharp on retina. The full 1600px frame was unreadable once painted into the
+  ~1110px gallery stage: 13px interface text arrived at about 8px. Refresh them
+  when the UI changes.
 - Photos: `public/images/*.webp`, downloaded from Unsplash and served from this
   site (never hotlinked). Sources and photographer credits: [`CREDITS.md`](CREDITS.md).
   Add new photos the same way and record them there.

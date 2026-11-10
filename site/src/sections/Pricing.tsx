@@ -11,8 +11,8 @@ export function Pricing() {
         <SectionHead
           center
           eyebrow="Pricing"
-          title={<span id="price-title">One edition. Pay us to run it.</span>}
-          lead="Every feature ships in the self-hosted build. Managed Cloud, support and consulting are how we make money."
+          title={<span id="price-title">One edition, open source. Pay us to run it.</span>}
+          lead="Every feature ships in the open-source build. Managed Cloud, support and consulting are how we make money."
         />
         {pricing.placeholder && (
           <p className="price-note" role="note">
