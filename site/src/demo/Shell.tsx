@@ -9,6 +9,17 @@ import type { AppId, PersonId } from './types';
 
 const money = (n: number) => '$' + n.toLocaleString('en-US');
 const compact = (n: number) => (n >= 1000 ? '$' + Math.round(n / 1000) + 'k' : '$' + n);
+// The rows store the column's `date` values as ISO strings, like Postgres would.
+// They are formatted for display only, so the demo data and the manifest agree.
+const day = (iso: string) => {
+  const [y, m, d] = iso.split('-').map(Number);
+  if (!y || !m || !d) return iso;
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  });
+};
 
 function personName(id: string) {
   return PEOPLE.find((p) => p.id === id)?.name ?? id;
@@ -226,13 +237,17 @@ function DealsView({ deals, isAdmin, onAdvance }: { deals: Deal[]; isAdmin: bool
                   onClick={() => onAdvance(d.id)}
                   disabled={d.stage === 'won'}
                   title={d.stage === 'won' ? 'Already won' : 'Advance this deal'}
-                  aria-label={`${d.account}: advance from ${STAGE_LABEL[d.stage]}`}
+                  aria-label={
+                    d.stage === 'won'
+                      ? `${d.account}: won`
+                      : `${d.account}: advance from ${STAGE_LABEL[d.stage]}`
+                  }
                 >
                   {STAGE_LABEL[d.stage]}
                 </button>
               </td>
               <td className="num">{money(d.amount)}</td>
-              <td className="muted">{d.close}</td>
+              <td className="muted">{day(d.close)}</td>
             </tr>
           ))}
         </tbody>
@@ -270,7 +285,12 @@ function TicketsView({ tickets, onAdvance }: { tickets: Ticket[]; onAdvance: (id
                   className={`demo-stage st-${t.status.replace('_', '')}`}
                   onClick={() => onAdvance(t.id)}
                   disabled={t.status === 'done'}
-                  aria-label={`${t.title}: advance from ${TICKET_LABEL[t.status]}`}
+                  title={t.status === 'done' ? 'Already done' : 'Advance this ticket'}
+                  aria-label={
+                    t.status === 'done'
+                      ? `${t.title}: done`
+                      : `${t.title}: advance from ${TICKET_LABEL[t.status]}`
+                  }
                 >
                   {TICKET_LABEL[t.status]}
                 </button>
