@@ -28,7 +28,7 @@ export function Hero() {
               Self-host for free
             </a>
           </div>
-          <p className="hero-note">Go server, Postgres, one container. No per-seat fee to self-host.</p>
+          <p className="hero-note">Open source, Go server, Postgres, one container. No per-seat fee to self-host.</p>
         </div>
         <div ref={ref} className={`hero-shot ${inView ? 'in' : ''}`}>
           <Frame title={`${FRAME_HOST} / acme-sales / catalog`}>
@@ -36,16 +36,16 @@ export function Hero() {
             <img
               className="only-light"
               src="/screens/01-catalog-light.webp"
-              width={1600}
-              height={1000}
+              width={800}
+              height={500}
               alt="Meadow catalog listing the Sales CRM, Revenue Report, Ops Tickets and FX Rates apps, with the sidebar, tabs and search"
               fetchPriority="high"
             />
             <img
               className="only-dark"
               src="/screens/02-crm-tab-dark.webp"
-              width={1600}
-              height={1000}
+              width={800}
+              height={500}
               alt="Sales CRM open in a Meadow tab in dark mode, showing the deal pipeline"
             />
             </div>
