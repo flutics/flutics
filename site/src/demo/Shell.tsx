@@ -4,7 +4,7 @@
 // the argument the screenshots could never make.
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { FRAME_HOST } from '../config';
-import { APPS, DEALS, MANIFEST, PEOPLE, STAGES, TICKETS, type Deal, type Stage, type Ticket, type TicketStatus } from './data';
+import { APPS, DEALS, MANIFEST, PEOPLE, STAGES, STAGE_LABEL, TICKETS, TICKET_FLOW, TICKET_LABEL, type Deal, type Stage, type Ticket } from './data';
 import type { AppId, PersonId } from './types';
 
 const money = (n: number) => '$' + n.toLocaleString('en-US');
@@ -48,8 +48,8 @@ export function DemoShell({ compactMode = false }: { compactMode?: boolean }) {
     });
   }, [visibleDeals]);
 
-  const openValue = visibleDeals.filter((d) => d.stage !== 'Won').reduce((s, d) => s + d.amount, 0);
-  const wonValue = visibleDeals.filter((d) => d.stage === 'Won').reduce((s, d) => s + d.amount, 0);
+  const openValue = visibleDeals.filter((d) => d.stage !== 'won').reduce((s, d) => s + d.amount, 0);
+  const wonValue = visibleDeals.filter((d) => d.stage === 'won').reduce((s, d) => s + d.amount, 0);
 
   function announce(msg: string) {
     setFlash(msg);
@@ -59,33 +59,33 @@ export function DemoShell({ compactMode = false }: { compactMode?: boolean }) {
 
   useEffect(() => () => window.clearTimeout(flashTimer.current), []);
 
+  // The announced text is computed inside the updater, from the state actually
+  // being replaced. Reading `deals`/`tickets` after calling the setter would
+  // describe the previous render's row, so message and mutation could disagree.
   function advanceDeal(id: string) {
     setDeals((prev) =>
       prev.map((d) => {
         if (d.id !== id) return d;
-        const i = STAGES.indexOf(d.stage);
-        const next = STAGES[Math.min(STAGES.length - 1, i + 1)];
+        const next = STAGES[Math.min(STAGES.length - 1, STAGES.indexOf(d.stage) + 1)];
+        if (next !== d.stage) {
+          announce(`${d.account}: ${STAGE_LABEL[d.stage]} → ${STAGE_LABEL[next]}. Revenue Report recalculated.`);
+        }
         return { ...d, stage: next };
       }),
     );
-    const d = deals.find((x) => x.id === id);
-    const i = d ? STAGES.indexOf(d.stage) : 0;
-    const next = STAGES[Math.min(STAGES.length - 1, i + 1)];
-    announce(`${d?.account}: ${d?.stage} → ${next}. Revenue Report recalculated.`);
   }
 
-  const TICKET_FLOW: TicketStatus[] = ['Open', 'In progress', 'Done'];
   function advanceTicket(id: string) {
     setTickets((prev) =>
       prev.map((t) => {
         if (t.id !== id) return t;
-        const i = TICKET_FLOW.indexOf(t.status);
-        return { ...t, status: TICKET_FLOW[Math.min(TICKET_FLOW.length - 1, i + 1)] };
+        const next = TICKET_FLOW[Math.min(TICKET_FLOW.length - 1, TICKET_FLOW.indexOf(t.status))];
+        if (next !== t.status) {
+          announce(`${t.title}: ${TICKET_LABEL[t.status]} → ${TICKET_LABEL[next]}.`);
+        }
+        return { ...t, status: next };
       }),
     );
-    const t = tickets.find((x) => x.id === id);
-    const i = t ? TICKET_FLOW.indexOf(t.status) : 0;
-    announce(`${t?.title}: ${t?.status} → ${TICKET_FLOW[Math.min(2, i + 1)]}`);
   }
 
   const title = app === 'catalog' ? 'catalog' : APPS.find((a) => a.id === app)?.name.toLowerCase();
@@ -108,6 +108,7 @@ export function DemoShell({ compactMode = false }: { compactMode?: boolean }) {
             {APPS.map((a) => (
               <button
                 key={a.id}
+                type="button"
                 className={`demo-navitem ${app === a.id ? 'on' : ''}`}
                 onClick={() => setApp(a.id)}
                 aria-current={app === a.id ? 'page' : undefined}
@@ -142,7 +143,7 @@ export function DemoShell({ compactMode = false }: { compactMode?: boolean }) {
                 ))}
               </select>
             </div>
-            <button className="demo-chip" onClick={() => setShowManifest((v) => !v)} aria-pressed={showManifest}>
+            <button type="button" className="demo-chip" onClick={() => setShowManifest((v) => !v)} aria-pressed={showManifest}>
               {showManifest ? 'Hide manifest' : 'View manifest'}
             </button>
           </header>
@@ -161,9 +162,13 @@ export function DemoShell({ compactMode = false }: { compactMode?: boolean }) {
             )}
           </div>
 
-          <div className="demo-status" role="status" aria-live="polite">
-            {flash ?? (
-              <span className="demo-hint">
+          <div className="demo-status">
+            {/* The live region holds only the transient action result. Putting a
+                hint that changes with the selected person inside it made screen
+                readers announce every switch. */}
+            <span className="demo-announce" role="status" aria-live="polite">{flash ?? ''}</span>
+            {!flash && (
+              <span className="demo-hint" aria-hidden="true">
                 {isAdmin
                   ? 'Admin: every row is visible.'
                   : `Row-level security: ${personName(person)} sees only rows they own.`}
@@ -177,8 +182,8 @@ export function DemoShell({ compactMode = false }: { compactMode?: boolean }) {
 }
 
 function CatalogView({ deals, tickets, onOpen }: { deals: Deal[]; tickets: Ticket[]; onOpen: (a: AppId) => void }) {
-  const open = tickets.filter((t) => t.status !== 'Done').length;
-  const pipeline = deals.filter((d) => d.stage !== 'Won').reduce((s, d) => s + d.amount, 0);
+  const open = tickets.filter((t) => t.status !== 'done').length;
+  const pipeline = deals.filter((d) => d.stage !== 'won').reduce((s, d) => s + d.amount, 0);
   return (
     <div className="demo-catalog">
       <div className="demo-kpis">
@@ -188,7 +193,7 @@ function CatalogView({ deals, tickets, onOpen }: { deals: Deal[]; tickets: Ticke
       </div>
       <div className="demo-cards">
         {APPS.map((a) => (
-          <button key={a.id} className="demo-card" onClick={() => onOpen(a.id)}>
+          <button key={a.id} type="button" className="demo-card" onClick={() => onOpen(a.id)}>
             <div className="demo-card-top">
               <span className={`demo-dot ${a.id}`} />
               <span className="demo-cat">{a.category}</span>
@@ -223,12 +228,14 @@ function DealsView({ deals, isAdmin, onAdvance }: { deals: Deal[]; isAdmin: bool
               <td className="muted">{personName(d.owner)}</td>
               <td>
                 <button
-                  className={`demo-stage s-${d.stage.toLowerCase()}`}
+                  type="button"
+                  className={`demo-stage s-${d.stage}`}
                   onClick={() => onAdvance(d.id)}
-                  disabled={d.stage === 'Won'}
-                  title={d.stage === 'Won' ? 'Already won' : 'Advance this deal'}
+                  disabled={d.stage === 'won'}
+                  title={d.stage === 'won' ? 'Already won' : 'Advance this deal'}
+                  aria-label={`${d.account}: advance from ${STAGE_LABEL[d.stage]}`}
                 >
-                  {d.stage}
+                  {STAGE_LABEL[d.stage]}
                 </button>
               </td>
               <td className="num">{money(d.amount)}</td>
@@ -239,8 +246,8 @@ function DealsView({ deals, isAdmin, onAdvance }: { deals: Deal[]; isAdmin: bool
       </table>
       <p className="demo-note">
         {isAdmin
-          ? 'Admin sees all rows. Switch to Taylor or Priya to watch the table shrink: the policy is on the table, not in the UI.'
-          : 'Only rows owned by the signed-in person are returned by Postgres. There is no filter in this view.'}
+          ? 'Admin sees every row. Switch to Taylor or Priya and watch the table shrink: in the product, Postgres returns only the rows their RLS policy allows. This demo filters in the browser to show the same effect.'
+          : 'In the product, Postgres returns only rows this person’s RLS policy allows, and the client has no say in it. This demo filters in the browser to show the same effect.'}
       </p>
     </div>
   );
@@ -263,21 +270,23 @@ function TicketsView({ tickets, onAdvance }: { tickets: Ticket[]; onAdvance: (id
             <tr key={t.id}>
               <td>{t.title}</td>
               <td className="muted">{personName(t.owner)}</td>
-              <td><span className={`demo-prio p-${t.prio.toLowerCase()}`}>{t.prio}</span></td>
+              <td><span className={`demo-prio p-${t.prio}`}>{t.prio}</span></td>
               <td>
                 <button
-                  className={`demo-stage st-${t.status.replace(/\s/g, '').toLowerCase()}`}
+                  type="button"
+                  className={`demo-stage st-${t.status.replace('_', '')}`}
                   onClick={() => onAdvance(t.id)}
-                  disabled={t.status === 'Done'}
+                  disabled={t.status === 'done'}
+                  aria-label={`${t.title}: advance from ${TICKET_LABEL[t.status]}`}
                 >
-                  {t.status}
+                  {TICKET_LABEL[t.status]}
                 </button>
               </td>
             </tr>
           ))}
         </tbody>
       </table>
-      <p className="demo-note">Click a status to advance it. The change is a transaction, so the row and its audit entry commit together.</p>
+      <p className="demo-note">Click a status to advance it. In the product the change is a <code>transaction</code> action: the row, its audit event and any after-commit webhook succeed or fail together.</p>
     </div>
   );
 }
@@ -294,16 +303,16 @@ function RevenueView({ totals, open, won, deals }: { totals: { stage: Stage; cou
       <div className="demo-bars">
         {totals.map((t) => (
           <div className="demo-bar-row" key={t.stage}>
-            <span className="demo-bar-label">{t.stage}</span>
+            <span className="demo-bar-label">{STAGE_LABEL[t.stage]}</span>
             <div className="demo-bar-track">
-              <div className={`demo-bar-fill s-${t.stage.toLowerCase()}`} style={{ width: `${(t.value / max) * 100}%` }} />
+              <div className={`demo-bar-fill s-${t.stage}`} style={{ width: `${(t.value / max) * 100}%` }} />
             </div>
             <span className="demo-bar-val">{t.count} · {compact(t.value)}</span>
           </div>
         ))}
       </div>
       <p className="demo-note">
-        This app imports <code>sales-crm.deals</code>. Move a deal in the CRM and these bars change: same governed rows, a different app.
+        This app imports <code>sales-crm.deals</code>. Move a deal in the CRM and these bars change: one app's rows, read by another through a declared import.
       </p>
     </div>
   );
