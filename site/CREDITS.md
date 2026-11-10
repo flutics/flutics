@@ -12,7 +12,7 @@ attribution; we credit the photographers anyway.
 | `public/images/misty-field.webp` | Sunrise over a misty field and reeds | Wolfgang Hasselmann ([@wolfgang_hasselmann](https://unsplash.com/@wolfgang_hasselmann)) | https://unsplash.com/photos/sunrise-over-a-misty-field-and-reeds-aSoRDEBYgMk |
 | `public/images/team-office.webp` | Four people working at desks in a modern office | Beatriz Cattel ([@bicattel](https://unsplash.com/@bicattel)) | https://unsplash.com/photos/four-people-working-at-desks-in-a-modern-office-LycaA7rWsHc |
 
-Product screenshots in `public/screens/` are Meadow's own UI, taken from
-`docs/screenshots/` in this repository (seeded demo data, no real customers).
+The hero and gallery no longer use product screenshots: they render a live demo
+built in `src/demo/` from seeded rows, so there is no image asset to credit.
 
 The logo mark (`public/favicon.svg`) is Meadow's own.
