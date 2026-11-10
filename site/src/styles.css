@@ -308,10 +308,14 @@ section.alt { background: var(--bg-2); border-top: 1px solid var(--line); border
   outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent);
 }
 .field [aria-invalid='true'] { border-color: #dc2626; }
-.field-error { margin: 0; font-size: 12.5px; color: #b91c1c; }
+/* `.card p` sets colour and size; keep validation text distinct from body copy. */
+.card .field-error, .field-error { margin: 0; font-size: 12.5px; color: #b91c1c; }
 [data-theme='dark'] .field-error { color: #fca5a5; }
 .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
-.form-status { margin: 0; font-size: 13.5px; color: var(--muted); min-height: 20px; }
+.card .form-status, .form-status { margin: 0; font-size: 13.5px; color: var(--muted); min-height: 20px; }
+.form-status:not(:empty) { color: var(--fg); font-weight: 600; }
+.form-status[data-tone='error'] { color: #b91c1c; }
+[data-theme='dark'] .form-status[data-tone='error'] { color: #fca5a5; }
 .contact-steps { margin: 0 0 16px; padding-left: 18px; color: var(--muted); font-size: 14.5px; }
 .contact-steps li { margin-bottom: 10px; }
 
@@ -443,6 +447,15 @@ section.alt { background: var(--bg-2); border-top: 1px solid var(--line); border
   border: 1px solid var(--line); background: var(--bg-2); color: var(--muted);
   transition: background .15s, color .15s, border-color .15s;
 }
+/* A control has to look like one: the chevron and the underline on hover are the
+   affordance, so the cell does not rely on a tooltip or on the reader guessing. */
+.demo-stage:not(:disabled) { padding-right: 20px; position: relative; }
+.demo-stage:not(:disabled)::after {
+  content: '›'; position: absolute; right: 8px; top: 50%; transform: translateY(-52%);
+  font-size: 13px; line-height: 1; opacity: .65;
+}
+.demo-stage:not(:disabled):hover::after { opacity: 1; }
+.demo-stage:not(:disabled):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .demo-stage:hover:not(:disabled) { border-color: var(--accent); color: var(--fg); }
 .demo-stage:disabled { cursor: default; opacity: .85; }
 .demo-stage.s-lead, .demo-stage.st-open { color: var(--muted); }
