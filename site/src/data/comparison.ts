@@ -37,7 +37,7 @@ export const comparison = {
     },
     {
       label: 'Open-source licence',
-      cells: ['No, source available', 'No', 'Yes, open source', 'Yes, open source', 'No', 'Bolt’s bolt.new repo is open source; Lovable no', 'No'],
+      cells: ['No, source available', 'No', 'Yes, open source', 'Yes, open source', 'No', 'Lovable: no. Bolt: yes (bolt.new repo)', 'No'],
     },
     {
       label: 'Per-user access enforced in the database',
