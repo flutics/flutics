@@ -2,7 +2,7 @@
 // computed from the rows in ./data, so switching person, advancing a deal or
 // closing a ticket changes the numbers the other apps show. That reactivity is
 // the argument the screenshots could never make.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { FRAME_HOST } from '../config';
 import { APPS, DEALS, MANIFEST, PEOPLE, STAGES, TICKETS, type Deal, type Stage, type Ticket, type TicketStatus } from './data';
 import type { AppId, PersonId } from './types';
@@ -15,6 +15,10 @@ function personName(id: string) {
 }
 
 export function DemoShell({ compactMode = false }: { compactMode?: boolean }) {
+  // The demo renders more than once per page (hero and gallery), so the
+  // controls need unique ids or the label points at the wrong select.
+  const uid = useId();
+  const personId = `${uid}-person`;
   const [person, setPerson] = useState<PersonId>('taylor');
   const [app, setApp] = useState<AppId>('catalog');
   const [deals, setDeals] = useState<Deal[]>(DEALS);
@@ -125,9 +129,9 @@ export function DemoShell({ compactMode = false }: { compactMode?: boolean }) {
         <div className="demo-main">
           <header className="demo-top">
             <div className="demo-role">
-              <label htmlFor="demo-person">Signed in as</label>
+              <label htmlFor={personId}>Signed in as</label>
               <select
-                id="demo-person"
+                id={personId}
                 value={person}
                 onChange={(e) => setPerson(e.target.value as PersonId)}
               >
