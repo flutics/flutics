@@ -1,4 +1,4 @@
-import { APP_URL } from '../config';
+import { DEMO_URL, SELF_HOST_URL } from '../config';
 import { DemoShell } from '../demo/Shell';
 import { Icon, useInView } from '../ui';
 
@@ -22,14 +22,14 @@ export function Hero() {
             ships the app into one shell with SSO, audit events and a catalog your team already knows how to use.
           </p>
           <div className="hero-cta">
-            <a className="btn primary" href={`${APP_URL}/login`}>
-              Open Meadow <Icon name="arrow" size={18} />
+            <a className="btn primary" href={DEMO_URL}>
+              Book a demo <Icon name="arrow" size={18} />
             </a>
-            <a className="btn ghost" href="#self-host">
+            <a className="btn ghost" href={SELF_HOST_URL}>
               Self-host for free
             </a>
           </div>
-          <p className="hero-note">Open source, Go server, Postgres, one container. No per-seat fee to self-host.</p>
+          <p className="hero-note">Source available, Go server, Postgres, one container. No per-seat fee to self-host.</p>
         </div>
         <div ref={ref} className={`hero-shot ${inView ? 'in' : ''}`}>
           <DemoShell />

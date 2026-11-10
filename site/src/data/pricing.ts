@@ -11,7 +11,7 @@ export const pricing = {
       name: 'Self-hosted',
       price: 'Free',
       unit: 'on your infrastructure',
-      blurb: 'The whole platform, open source, on your own infrastructure. No feature gates, no seat count.',
+      blurb: 'The whole platform, source available, on your own infrastructure. No feature gates, no seat count.',
       cta: { label: 'Self-host', href: 'self-host' },
       features: [
         'Unlimited apps, users and workspaces',
