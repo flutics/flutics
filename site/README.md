@@ -44,15 +44,16 @@ and permission.
 
 ## Images
 
-- Product screenshots: `public/screens/*.webp`, cropped from
-  `../docs/screenshots/` (seeded demo data). Each file is a 2224x1390 export of
-  an **800x500 region** of the 1600x1000 capture. The gallery stage is 1112 CSS
-  px wide (`--max` 1160 minus 24px padding each side), so 2224 is exactly 2x for
-  a DPR-2 display. Showing an 800px-wide region at that width puts the UI at
-  about 1.4x instead of the old 0.65x squeeze that turned 13px interface text
-  into about 8px. The zoom is an upscale: the captures are 1600px wide, so
-  genuinely crisp samples need 2x captures, not a larger export. Refresh them
-  when the UI changes.
+- Product screenshots: the gallery and hero images in `public/screens/`
+  (`01`-`10`), cropped from `../docs/screenshots/` (seeded demo data). Each of
+  those is a 2224x1390 export of an **800x500 region** of the 1600x1000 capture.
+  The gallery stage is 1112 CSS px wide (`--max` 1160 minus 24px padding each
+  side), so 2224 is exactly 2x for a DPR-2 display. Showing an 800px-wide region
+  at that width puts the UI at about 1.4x instead of the old 0.65x squeeze that
+  turned 13px interface text into about 8px. The zoom is an upscale: the captures
+  are 1600px wide, so genuinely crisp samples need 2x captures, not a larger
+  export. `16-telemetry-payload.webp` is still 1040x650 and is not shown in the
+  gallery. Refresh them when the UI changes.
 - Photos: `public/images/*.webp`, downloaded from Unsplash and served from this
   site (never hotlinked). Sources and photographer credits: [`CREDITS.md`](CREDITS.md).
   Add new photos the same way and record them there.
