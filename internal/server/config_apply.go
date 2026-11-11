@@ -64,18 +64,34 @@ func (s *Server) checkConfigPermissions(c *Ctx, doc *configfile.Document) error 
 	if err != nil {
 		return err
 	}
-	existing := map[string]bool{}
+	bySlug := map[string]*core.Group{}
 	for _, g := range groups {
-		existing[g.Slug] = true
-		existing[strings.ToLower(g.Name)] = true
+		bySlug[g.Slug] = g
+		bySlug[strings.ToLower(g.Name)] = g
 	}
 	for _, g := range doc.Groups {
-		if existing[core.Slugify(g.Name)] || existing[strings.ToLower(g.Name)] {
+		cur := bySlug[core.Slugify(g.Name)]
+		if cur == nil {
+			cur = bySlug[strings.ToLower(g.Name)]
+		}
+		if cur != nil {
 			if !c.Perms.Has(rbac.GroupsUpdate) {
 				return &core.Error{Status: 403, Msg: "missing permission " + rbac.GroupsUpdate}
 			}
-		} else if !c.Perms.Has(rbac.GroupsCreate) {
+			// Changing membership of a group that already carries a role the
+			// caller cannot assign would be an escalation: the route guards this
+			// with checkGroupRoles.
+			if err := s.checkGroupRoles(c, cur); err != nil {
+				return err
+			}
+			continue
+		}
+		if !c.Perms.Has(rbac.GroupsCreate) {
 			return &core.Error{Status: 403, Msg: "missing permission " + rbac.GroupsCreate}
+		}
+		// POST /groups also needs groups:update to create a group with roles.
+		if len(g.Roles) > 0 && !c.Perms.Has(rbac.GroupsUpdate) {
+			return &core.Error{Status: 403, Msg: "missing permission " + rbac.GroupsUpdate}
 		}
 	}
 
