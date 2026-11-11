@@ -62,7 +62,7 @@ their roles may still be changed.
 ## Export
 
 ```
-GET /api/v1/workspaces/{ws}/config/export    User (session or PAT), workspaces:read + workspaces:update + groups:read
+GET /api/v1/workspaces/{ws}/config/export    User (session or PAT), workspaces:read + workspaces:update + groups:update
 GET /api/v1/admin/config/export              User (session or PAT), instance admin
 ```
 
@@ -74,10 +74,11 @@ connections (name, alias, `require_group`, `allowed_roles`, `enabled: true`).
 Instance export contains `apiVersion` and branding only
 (`company_name`, `primary_color`, `primary_color_dark`).
 
-The workspace export is gated on all three permissions it bundles data from,
-not just `workspaces:read`: agent and sharing settings are `workspaces:update`
-gated elsewhere, and group members are `groups:read` gated, so requiring only a
-read scope would expose them to callers who cannot fetch them normally.
+The workspace export is gated on the permissions its data is gated on
+elsewhere, not just `workspaces:read`: agent and sharing settings need
+`workspaces:update`, and member emails need `groups:update` (the normal group
+read redacts members without it), so requiring only a read scope would expose
+them to callers who cannot fetch them normally.
 
 Secrets, tokens, connection credentials and personal access tokens are never
 serialized. Built-in roles are omitted because they cannot be edited (groups

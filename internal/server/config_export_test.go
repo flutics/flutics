@@ -135,7 +135,7 @@ func TestConfigExportRequiresBundledPermissions(t *testing.T) {
 	base := "/api/v1/workspaces/ws-a"
 
 	cases := []struct{ user, why string }{
-		{"viewer", "viewer has no workspaces:update or groups:read"},
+		{"viewer", "viewer has no workspaces:update or groups:update"},
 	}
 	for _, tc := range cases {
 		var out configExportResult

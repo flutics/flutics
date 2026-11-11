@@ -337,7 +337,7 @@ func (s *Service) planWorkspaceConfig(ctx context.Context, wsID string, doc *con
 		default:
 			rp.id = existing.ID
 			rp.nameChanged = existing.Name != r.Name
-			rp.descChanged = existing.Description != r.Description
+			rp.descChanged = r.DescriptionSet && existing.Description != r.Description
 			rp.permsChanged = r.PermissionsSet && !sameStringSet(existing.Permissions, r.Permissions)
 			if rp.nameChanged || rp.descChanged || rp.permsChanged {
 				rp.action = "update"
@@ -430,7 +430,7 @@ func (s *Service) planWorkspaceConfig(ctx context.Context, wsID string, doc *con
 			return nil, errf(422, "group %s is managed by SCIM and its members cannot be changed", existing.Name)
 		}
 		gp.nameChanged = renamed
-		gp.descChanged = existing.Description != g.Description
+		gp.descChanged = g.DescriptionSet && existing.Description != g.Description
 		gp.membersChange = membersChange
 		gp.rolesChange = g.RolesSet && !sameStringSet(existingRoles, roleNames)
 		if gp.nameChanged || gp.descChanged || gp.membersChange || gp.rolesChange {
@@ -549,6 +549,10 @@ func (s *Service) planConnections(ctx context.Context, wsID string, in []configf
 		key := strings.ToLower(c.Name)
 		if on {
 			if cur, ok := enabled[key]; ok {
+				wantAlias := cur.Alias
+				if c.AliasSet {
+					wantAlias = c.Alias
+				}
 				wantReq := cur.RequireGroup
 				if c.RequireGroupSet {
 					wantReq = c.RequireGroup
@@ -557,14 +561,14 @@ func (s *Service) planConnections(ctx context.Context, wsID string, in []configf
 				if c.AllowedRolesSet {
 					wantRoles = c.AllowedRoles
 				}
-				if cur.Alias == c.Alias && cur.RequireGroup == wantReq && sameStringSet(cur.AllowedRoles, wantRoles) {
-					plans = append(plans, &connectionPlan{action: "noop", id: cur.ID, name: c.Name, alias: c.Alias,
+				if cur.Alias == wantAlias && cur.RequireGroup == wantReq && sameStringSet(cur.AllowedRoles, wantRoles) {
+					plans = append(plans, &connectionPlan{action: "noop", id: cur.ID, name: c.Name, alias: wantAlias,
 						change: Change{Kind: "connection", Action: "noop", Name: c.Name, Detail: "already enabled as " + cur.Alias}})
 					continue
 				}
-				plans = append(plans, &connectionPlan{action: "update", id: cur.ID, name: c.Name, alias: c.Alias, requireGroup: wantReq,
+				plans = append(plans, &connectionPlan{action: "update", id: cur.ID, name: c.Name, alias: wantAlias, requireGroup: wantReq,
 					allowedRoles: wantRoles, change: Change{Kind: "connection", Action: "update", Name: c.Name,
-						Detail: connectionDetail(cur, c, wantReq, wantRoles)}})
+						Detail: connectionDetail(cur, c, wantAlias, wantReq, wantRoles)}})
 				continue
 			}
 			id, ok := availByName[key]
@@ -645,10 +649,10 @@ func boolChange(name string, old, next bool) Change {
 // changed require_group or allowed_roles is not silently reported as a noop.
 // wantReq/wantRoles are the effective values: a key the file omits keeps the
 // stored one instead of clearing it.
-func connectionDetail(cur enabledConnection, want configfile.Connection, wantReq string, wantRoles []string) string {
+func connectionDetail(cur enabledConnection, want configfile.Connection, wantAlias, wantReq string, wantRoles []string) string {
 	parts := []string{}
-	if cur.Alias != want.Alias {
-		parts = append(parts, fmt.Sprintf("alias: %s -> %s", cur.Alias, want.Alias))
+	if cur.Alias != wantAlias {
+		parts = append(parts, fmt.Sprintf("alias: %s -> %s", cur.Alias, wantAlias))
 	}
 	if cur.RequireGroup != wantReq {
 		parts = append(parts, fmt.Sprintf("require_group: %q -> %q", cur.RequireGroup, wantReq))
