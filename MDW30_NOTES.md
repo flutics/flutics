@@ -89,3 +89,40 @@ ok  	github.com/meadow-platform/meadow/internal/server	7.061s
 - `apply` never prunes roles/groups/members (explicit v1 scope).
 - No drift report yet.
 - Instance scope is branding only.
+
+## Post-review fix: partial file must not wipe stored values
+
+**Defect found in coordinator review.** `apply` treated an absent `permissions`,
+`roles` or `members` key as "empty list", so a partial config file would clear
+those values on the server. Destructive and silent.
+
+**Fix.**
+- `internal/configfile`: `Role.PermissionsSet`, `Group.RolesSet`,
+  `Group.MembersSet` report whether the key is present in the YAML (via
+  `nodeHasKey` on the mapping node), so absent and explicitly-empty differ.
+- `internal/core/config_apply.go`: `permsChanged`, `membersChange` and
+  `rolesChange` are only computed when the key is present; the built-in role
+  permission check only fires when `permissions` is present.
+
+**Regression tests.**
+- `TestParsePresenceOfKeys` — absent vs explicit-empty for role permissions and
+  group roles/members.
+- `TestApplyWorkspaceConfigPartialKeepsValues` — a second partial apply keeps the
+  stored permissions, members and roles; an explicit empty list clears them.
+
+**Gates re-run after the fix (Postgres idle, no concurrent suite):**
+
+```
+== BUILD == OK
+== VET == OK
+ok  github.com/meadow-platform/meadow/internal/configfile 0.021s
+ok  github.com/meadow-platform/meadow/internal/core       298.229s
+ok  github.com/meadow-platform/meadow/internal/server     339.889s
+ok  github.com/meadow-platform/meadow/cmd/meadow          0.023s
+```
+
+**Note on an earlier failure.** A first `internal/core` full-suite run failed
+while another agent's `go test` was running against the same
+`meadow_test_core` database (duplicate-key, deadlock and missing-schema errors
+from the shared fixture). Re-running with the database idle passes. No test in
+this change is flaky on its own.

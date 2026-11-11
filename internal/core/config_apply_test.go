@@ -200,3 +200,71 @@ settings:
 		t.Fatalf("dry run changed budget: %d -> %d", before.BudgetPerHour, after.BudgetPerHour)
 	}
 }
+
+// A partial file must not wipe stored values: an absent key keeps them, an
+// explicit empty list clears them.
+func TestApplyWorkspaceConfigPartialKeepsValues(t *testing.T) {
+	f := setup(t)
+	full := parseConfig(t, `
+roles:
+  - name: Support
+    permissions: [apps:read, apps:execute]
+groups:
+  - name: analysts
+    roles: [Member]
+    members: [alice@t.test]
+`)
+	_, err := f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, full, false)
+	must(t, err)
+
+	partial := parseConfig(t, `
+roles:
+  - name: Support
+    description: still here
+groups:
+  - name: analysts
+    description: also still here
+`)
+	res, err := f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, partial, false)
+	must(t, err)
+	for _, c := range res.Changes {
+		if c.Kind == "settings" {
+			t.Fatalf("unexpected setting change: %+v", c)
+		}
+	}
+
+	roles, err := f.s.ListRoles(ctx, f.wsA.ID)
+	must(t, err)
+	for _, r := range roles {
+		if r.Name == "Support" && !sameStringSet(r.Permissions, []string{"apps:read", "apps:execute"}) {
+			t.Fatalf("absent permissions wiped the role: %+v", r.Permissions)
+		}
+	}
+	groups, err := f.s.ListGroups(ctx, f.wsA.ID)
+	must(t, err)
+	for _, g := range groups {
+		if g.Name != "analysts" {
+			continue
+		}
+		if len(g.Members) != 1 || len(g.Roles) != 1 {
+			t.Fatalf("absent keys wiped the group: members=%+v roles=%+v", g.Members, g.Roles)
+		}
+	}
+
+	cleared := parseConfig(t, `
+groups:
+  - name: analysts
+    roles: []
+    members: []
+`)
+	if _, err := f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, cleared, false); err != nil {
+		t.Fatal(err)
+	}
+	groups, err = f.s.ListGroups(ctx, f.wsA.ID)
+	must(t, err)
+	for _, g := range groups {
+		if g.Name == "analysts" && (len(g.Members) != 0 || len(g.Roles) != 0) {
+			t.Fatalf("explicit empty list did not clear: members=%+v roles=%+v", g.Members, g.Roles)
+		}
+	}
+}

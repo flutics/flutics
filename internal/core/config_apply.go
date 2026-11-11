@@ -308,7 +308,7 @@ func (s *Service) planWorkspaceConfig(ctx context.Context, wsID string, doc *con
 		rp := &rolePlan{name: r.Name, description: r.Description, permissions: r.Permissions}
 		switch {
 		case existing != nil && existing.Builtin:
-			if !sameStringSet(existing.Permissions, r.Permissions) {
+			if r.PermissionsSet && !sameStringSet(existing.Permissions, r.Permissions) {
 				return nil, errf(422, "built-in role %s cannot be modified", existing.Name)
 			}
 			rp.action = "noop"
@@ -321,7 +321,7 @@ func (s *Service) planWorkspaceConfig(ctx context.Context, wsID string, doc *con
 			rp.id = existing.ID
 			rp.nameChanged = existing.Name != r.Name
 			rp.descChanged = existing.Description != r.Description
-			rp.permsChanged = !sameStringSet(existing.Permissions, r.Permissions)
+			rp.permsChanged = r.PermissionsSet && !sameStringSet(existing.Permissions, r.Permissions)
 			if rp.nameChanged || rp.descChanged || rp.permsChanged {
 				rp.action = "update"
 				rp.change = Change{Kind: "role", Action: "update", Name: r.Name, Detail: roleDetail(existing, rp)}
@@ -405,7 +405,7 @@ func (s *Service) planWorkspaceConfig(ctx context.Context, wsID string, doc *con
 			existingRoles = append(existingRoles, r.Name)
 		}
 		renamed := existing.Name != g.Name
-		membersChange := !sameStringSet(existingEmails, memberEmails)
+		membersChange := g.MembersSet && !sameStringSet(existingEmails, memberEmails)
 		if existing.Source == "scim" && renamed {
 			return nil, errf(422, "group %s is managed by SCIM and cannot be renamed", existing.Name)
 		}
@@ -415,7 +415,7 @@ func (s *Service) planWorkspaceConfig(ctx context.Context, wsID string, doc *con
 		gp.nameChanged = renamed
 		gp.descChanged = existing.Description != g.Description
 		gp.membersChange = membersChange
-		gp.rolesChange = !sameStringSet(existingRoles, roleNames)
+		gp.rolesChange = g.RolesSet && !sameStringSet(existingRoles, roleNames)
 		if gp.nameChanged || gp.descChanged || gp.membersChange || gp.rolesChange {
 			gp.action = "update"
 			gp.change = Change{Kind: "group", Action: "update", Name: g.Name, Detail: groupDetail(existing, gp, existingEmails)}

@@ -89,3 +89,34 @@ connections:
 		t.Fatalf("error: %v", err)
 	}
 }
+
+// A partial file must not be read as "clear everything": absent keys stay
+// absent so the reconcile leaves stored values alone.
+func TestParsePresenceOfKeys(t *testing.T) {
+	doc, err := Parse([]byte(`
+roles:
+  - name: Partial
+  - name: Cleared
+    permissions: []
+groups:
+  - name: partial
+  - name: cleared
+    roles: []
+    members: []
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.Roles[0].PermissionsSet {
+		t.Fatal("roles[0]: absent permissions reported as present")
+	}
+	if !doc.Roles[1].PermissionsSet {
+		t.Fatal("roles[1]: explicit empty permissions reported as absent")
+	}
+	if doc.Groups[0].RolesSet || doc.Groups[0].MembersSet {
+		t.Fatal("groups[0]: absent roles/members reported as present")
+	}
+	if !doc.Groups[1].RolesSet || !doc.Groups[1].MembersSet {
+		t.Fatal("groups[1]: explicit empty roles/members reported as absent")
+	}
+}
