@@ -82,12 +82,10 @@ func infraInit(args []string) error {
 	yamlPath := filepath.Join(*dir, "meadow.config.yaml")
 	gitignorePath := filepath.Join(*dir, ".gitignore")
 	if !*force {
-		for _, p := range []string{yamlPath, gitignorePath} {
-			if _, err := os.Stat(p); err == nil {
-				return fmt.Errorf("%s already exists; pass --force to overwrite", p)
-			} else if !errors.Is(err, os.ErrNotExist) {
-				return err
-			}
+		if _, err := os.Stat(yamlPath); err == nil {
+			return fmt.Errorf("%s already exists; pass --force to overwrite", yamlPath)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
 		}
 	}
 	if err := os.MkdirAll(*dir, 0o755); err != nil {
@@ -96,12 +94,59 @@ func infraInit(args []string) error {
 	if err := os.WriteFile(yamlPath, []byte(infraStarterYAML), 0o644); err != nil {
 		return err
 	}
-	if err := os.WriteFile(gitignorePath, []byte(infraGitignore), 0o644); err != nil {
+	fmt.Println("  created", yamlPath)
+	// Never clobber an existing .gitignore: append only the lines that are
+	// missing, so a real repo keeps its own rules.
+	added, err := appendMissingLines(gitignorePath, infraGitignore)
+	if err != nil {
 		return err
 	}
-	fmt.Println("  created", yamlPath)
-	fmt.Println("  created", gitignorePath)
+	switch {
+	case added == 0:
+		if _, err := os.Stat(gitignorePath); err == nil {
+			fmt.Println("  kept", gitignorePath)
+		}
+	default:
+		fmt.Println("  updated", gitignorePath)
+	}
 	return nil
+}
+
+// appendMissingLines adds the lines of block that are absent from path, creating
+// the file when needed. It returns how many lines it added.
+func appendMissingLines(path, block string) (int, error) {
+	existing, err := os.ReadFile(path)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return 0, err
+	}
+	have := map[string]bool{}
+	for _, line := range strings.Split(string(existing), "\n") {
+		have[line] = true
+	}
+	var missing []string
+	for _, line := range strings.Split(block, "\n") {
+		if line == "" || have[line] {
+			continue
+		}
+		missing = append(missing, line)
+	}
+	if len(missing) == 0 {
+		return 0, nil
+	}
+	var b strings.Builder
+	b.Write(existing)
+	if len(existing) > 0 && !strings.HasSuffix(string(existing), "\n") {
+		b.WriteString("\n")
+	}
+	if len(existing) > 0 {
+		b.WriteString("\n")
+	}
+	b.WriteString(strings.Join(missing, "\n"))
+	b.WriteString("\n")
+	if err := os.WriteFile(path, []byte(b.String()), 0o644); err != nil {
+		return 0, err
+	}
+	return len(missing), nil
 }
 
 func infraImport(args []string) error {
