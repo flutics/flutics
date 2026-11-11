@@ -253,3 +253,30 @@ connections:
 		t.Fatal("explicit require_group reported as absent")
 	}
 }
+
+// The CLI authenticates with a PAT, so apply must not be Session-only.
+func TestConfigApplyAcceptsAPIToken(t *testing.T) {
+	e := setup(t)
+	owner := e.login("owner")
+
+	var tok struct{ Token string }
+	if st := owner.do("POST", "/api/v1/me/tokens", map[string]any{"name": "cli", "workspace": "ws-a", "scopes": []string{"*"}}, &tok); st != 201 {
+		t.Fatalf("create token: %d", st)
+	}
+
+	pat := e.anon()
+	pat.bearer, pat.origin = tok.Token, ""
+	var res applyResponse
+	if st := pat.do("POST", "/api/v1/workspaces/ws-a/config/apply", map[string]any{"yaml": configApplyYAML, "dry_run": true}, &res); st != 200 || !res.OK {
+		t.Fatalf("pat apply: want 200, got %d %+v", st, res)
+	}
+	if !res.DryRun || len(res.Changes) == 0 {
+		t.Fatalf("pat dry-run: %+v", res)
+	}
+
+	// Instance branding uses the same auth path.
+	var inst struct{ OK bool }
+	if st := pat.do("POST", "/api/v1/admin/config/apply", map[string]any{"yaml": "apiVersion: meadow/v1\nbranding:\n  company_name: Acme\n", "dry_run": true}, &inst); st != 200 {
+		t.Fatalf("instance apply with pat: want 200, got %d", st)
+	}
+}
