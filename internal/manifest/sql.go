@@ -122,8 +122,9 @@ var deniedFuncPrefixes = []string{"pg_", "lo_", "dblink", "set_config", "query_t
 
 // CheckSelect verifies that sql (already rewritten with $n parameters) is a single
 // read-only SELECT that only references allowed relations (app tables, imported
-// views and meadow_users). It rejects DDL, DML, multi-statements, locking clauses,
-// schema-qualified names and dangerous functions.
+// views and the meadow_users / meadow_groups / meadow_group_members views). It
+// rejects DDL, DML, multi-statements, locking clauses, schema-qualified names and
+// dangerous functions.
 func CheckSelect(sql string, allowed map[string]bool) error {
 	return checkSelect(sql, allowed, false)
 }
@@ -216,7 +217,7 @@ func walkCheck(n any, allowed, ctes map[string]bool, allowLock bool) error {
 				}
 				rel, _ := rv["relname"].(string)
 				if !allowed[rel] && !ctes[rel] {
-					return fmt.Errorf("unknown table %q (only this app's tables, imported views and meadow_users are visible)", rel)
+					return fmt.Errorf("unknown table %q (only this app's tables, imported views and the meadow_users / meadow_groups / meadow_group_members views are visible)", rel)
 				}
 			case "FuncCall":
 				fc, _ := child.(map[string]any)
