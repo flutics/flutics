@@ -46,6 +46,10 @@ Usage:
   meadow publish [DIR] [--force] [--dry-run] [--workspace WS]
   meadow publish --git REPO [--ref REF] [--path SUBDIR]
   meadow apply [FILE] [--dry-run] [--instance] [--workspace WS]
+  meadow infra init [--dir DIR] [--force]
+  meadow infra import [-o FILE] [--workspace WS] [--instance]
+  meadow infra plan [FILE] [--instance]
+  meadow infra apply [FILE] [--auto-approve] [--instance]
   meadow apps list [--workspace WS]
   meadow apps get SLUG
   meadow query APP ID [--args JSON]
@@ -86,6 +90,8 @@ func main() {
 		err = publish(args)
 	case "apply":
 		err = applyConfig(args)
+	case "infra":
+		err = infra(args)
 	case "apps":
 		err = apps(args)
 	case "query":
@@ -103,6 +109,10 @@ func main() {
 		os.Exit(2)
 	}
 	if err != nil {
+		var ee exitError
+		if errors.As(err, &ee) {
+			os.Exit(ee.code)
+		}
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)
 	}
