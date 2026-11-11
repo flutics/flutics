@@ -262,3 +262,38 @@ func TestInfraImportWritesExport(t *testing.T) {
 		}
 	}
 }
+
+// A real repo already has a .gitignore; init must extend it, not shadow or
+// overwrite it.
+func TestInfraInitPreservesExistingGitignore(t *testing.T) {
+	dir := t.TempDir()
+	gitignore := filepath.Join(dir, ".gitignore")
+	original := "# mine\nnode_modules/\n.env\n"
+	if err := os.WriteFile(gitignore, []byte(original), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := infraInit([]string{"--dir", dir}); err != nil {
+		t.Fatal(err)
+	}
+	body, err := os.ReadFile(gitignore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), "node_modules/") || !strings.Contains(string(body), "# mine") {
+		t.Fatalf("existing rules lost: %s", body)
+	}
+	if !strings.Contains(string(body), "meadow.config.local.yaml") {
+		t.Fatalf("meadow lines not added: %s", body)
+	}
+	// Running again must not duplicate the appended lines.
+	if err := infraInit([]string{"--dir", dir, "--force"}); err != nil {
+		t.Fatal(err)
+	}
+	again, err := os.ReadFile(gitignore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(again), "meadow.config.local.yaml") != 1 {
+		t.Fatalf("duplicated gitignore lines: %s", again)
+	}
+}
