@@ -218,6 +218,16 @@ func (c *Client) Validate(w string, manifest []byte) (map[string]any, error) {
 	return out, c.Do("POST", ws(w)+"/apps/validate", map[string]any{"manifest": string(manifest)}, &out)
 }
 
+// ApplyConfig applies a meadow.config.yaml document to a workspace or the instance.
+func (c *Client) ApplyConfig(w, yamlText string, dryRun, instance bool) (map[string]any, error) {
+	path := "/api/v1/admin/config/apply"
+	if !instance {
+		path = ws(w) + "/config/apply"
+	}
+	var out map[string]any
+	return out, c.Do("POST", path, map[string]any{"yaml": yamlText, "dry_run": dryRun}, &out)
+}
+
 func (c *Client) Schema() ([]byte, error) {
 	req, _ := http.NewRequest("GET", c.URL+"/api/v1/manifest/schema", nil)
 	var b []byte

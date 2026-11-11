@@ -1,0 +1,202 @@
+package core
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/meadow-platform/meadow/internal/configfile"
+)
+
+func parseConfig(t *testing.T, src string) *configfile.Document {
+	t.Helper()
+	doc, err := configfile.Parse([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return doc
+}
+
+func changeFor(changes []Change, kind, name string) *Change {
+	for i := range changes {
+		if changes[i].Kind == kind && strings.EqualFold(changes[i].Name, name) {
+			return &changes[i]
+		}
+	}
+	return nil
+}
+
+func TestApplyWorkspaceConfigIdempotent(t *testing.T) {
+	f := setup(t)
+	doc := parseConfig(t, `
+apiVersion: meadow/v1
+roles:
+  - name: Support
+    description: Handles customer cases
+    permissions: [apps:read, apps:execute]
+groups:
+  - name: support
+    description: Support team
+    roles: [Support]
+    members: [alice@t.test]
+settings:
+  agent:
+    budget_per_hour: 1200
+`)
+	first, err := f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, doc, false)
+	must(t, err)
+	if !first.OK || len(first.Changes) == 0 {
+		t.Fatalf("first apply: %+v", first)
+	}
+	if c := changeFor(first.Changes, "role", "Support"); c == nil || c.Action != "create" {
+		t.Fatalf("role change: %+v", first.Changes)
+	}
+	if c := changeFor(first.Changes, "group", "support"); c == nil || c.Action != "create" {
+		t.Fatalf("group change: %+v", first.Changes)
+	}
+
+	roles, err := f.s.ListRoles(ctx, f.wsA.ID)
+	must(t, err)
+	var supportID string
+	for _, r := range roles {
+		if r.Name == "Support" {
+			supportID = r.ID
+		}
+	}
+	if supportID == "" {
+		t.Fatal("role Support not created")
+	}
+	groups, err := f.s.ListGroups(ctx, f.wsA.ID)
+	must(t, err)
+	var g *Group
+	for _, x := range groups {
+		if x.Name == "support" {
+			g = x
+		}
+	}
+	if g == nil || len(g.Members) != 1 || g.Members[0].Name != "alice" {
+		t.Fatalf("group members: %+v", g)
+	}
+	if len(g.Roles) != 1 || g.Roles[0].Name != "Support" {
+		t.Fatalf("group roles: %+v", g.Roles)
+	}
+	agent, err := f.s.GetAgentSettings(ctx, f.wsA.ID)
+	must(t, err)
+	if agent.BudgetPerHour != 1200 {
+		t.Fatalf("budget: %d", agent.BudgetPerHour)
+	}
+
+	second, err := f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, doc, false)
+	must(t, err)
+	for _, c := range second.Changes {
+		if c.Action != "noop" {
+			t.Fatalf("second apply is not a noop: %+v", second.Changes)
+		}
+	}
+}
+
+func TestApplyWorkspaceConfigUpdatesRole(t *testing.T) {
+	f := setup(t)
+	id, err := f.s.CreateRole(ctx, f.wsA.ID, "Support", "old", []string{"apps:read"})
+	must(t, err)
+	doc := parseConfig(t, `
+roles:
+  - name: Support
+    description: new
+    permissions: [apps:read, apps:execute]
+`)
+	res, err := f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, doc, false)
+	must(t, err)
+	if c := changeFor(res.Changes, "role", "Support"); c == nil || c.Action != "update" {
+		t.Fatalf("changes: %+v", res.Changes)
+	}
+	roles, err := f.s.ListRoles(ctx, f.wsA.ID)
+	must(t, err)
+	for _, r := range roles {
+		if r.ID == id {
+			if r.Description != "new" || !sameStringSet(r.Permissions, []string{"apps:read", "apps:execute"}) {
+				t.Fatalf("role not updated: %+v", r)
+			}
+			return
+		}
+	}
+	t.Fatal("role not found")
+}
+
+func TestApplyWorkspaceConfigGroupMembers(t *testing.T) {
+	f := setup(t)
+	doc := parseConfig(t, `
+groups:
+  - name: analysts
+    members: [alice@t.test]
+`)
+	_, err := f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, doc, false)
+	must(t, err)
+
+	unknown := parseConfig(t, `
+groups:
+  - name: ghosts
+    members: [ghost@t.test]
+`)
+	_, err = f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, unknown, false)
+	if status(err) != 422 {
+		t.Fatalf("unknown member: want 422, got %v", err)
+	}
+	groups, err := f.s.ListGroups(ctx, f.wsA.ID)
+	must(t, err)
+	for _, g := range groups {
+		if g.Name == "ghosts" {
+			t.Fatal("group with unknown member was created")
+		}
+	}
+}
+
+func TestApplyWorkspaceConfigRejectsBuiltinChange(t *testing.T) {
+	f := setup(t)
+	doc := parseConfig(t, `
+roles:
+  - name: Admin
+    permissions: [apps:read]
+`)
+	_, err := f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, doc, false)
+	if status(err) != 422 {
+		t.Fatalf("builtin change: want 422, got %v", err)
+	}
+	roles, err := f.s.ListRoles(ctx, f.wsA.ID)
+	must(t, err)
+	for _, r := range roles {
+		if r.Name == "Admin" && len(r.Permissions) == 1 && r.Permissions[0] == "apps:read" {
+			t.Fatal("built-in role was changed")
+		}
+	}
+}
+
+func TestApplyWorkspaceConfigDryRunWritesNothing(t *testing.T) {
+	f := setup(t)
+	before, err := f.s.GetAgentSettings(ctx, f.wsA.ID)
+	must(t, err)
+	doc := parseConfig(t, `
+roles:
+  - name: DryRunRole
+    permissions: [apps:read]
+settings:
+  agent:
+    budget_per_hour: 900
+`)
+	res, err := f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, doc, true)
+	must(t, err)
+	if !res.DryRun || len(res.Changes) == 0 {
+		t.Fatalf("dry run: %+v", res)
+	}
+	roles, err := f.s.ListRoles(ctx, f.wsA.ID)
+	must(t, err)
+	for _, r := range roles {
+		if r.Name == "DryRunRole" {
+			t.Fatal("dry run created a role")
+		}
+	}
+	after, err := f.s.GetAgentSettings(ctx, f.wsA.ID)
+	must(t, err)
+	if after.BudgetPerHour != before.BudgetPerHour {
+		t.Fatalf("dry run changed budget: %d -> %d", before.BudgetPerHour, after.BudgetPerHour)
+	}
+}
