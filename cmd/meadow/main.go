@@ -22,6 +22,7 @@ import (
 
 	"github.com/meadow-platform/meadow/internal/bundler"
 	"github.com/meadow-platform/meadow/internal/client"
+	"github.com/meadow-platform/meadow/internal/configfile"
 	"github.com/meadow-platform/meadow/internal/mcpserver"
 	"github.com/meadow-platform/meadow/internal/scaffold"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -44,6 +45,7 @@ Usage:
   meadow dev [DIR]                     rebuild and republish on change
   meadow publish [DIR] [--force] [--dry-run] [--workspace WS]
   meadow publish --git REPO [--ref REF] [--path SUBDIR]
+  meadow apply [FILE] [--dry-run] [--instance] [--workspace WS]
   meadow apps list [--workspace WS]
   meadow apps get SLUG
   meadow query APP ID [--args JSON]
@@ -82,6 +84,8 @@ func main() {
 		err = dev(args)
 	case "publish":
 		err = publish(args)
+	case "apply":
+		err = applyConfig(args)
 	case "apps":
 		err = apps(args)
 	case "query":
@@ -371,6 +375,84 @@ func build(args []string) error {
 	}
 	fmt.Printf("✓ %s (%.1f kB)\n", out, float64(len(b))/1024)
 	return nil
+}
+
+func applyConfig(args []string) error {
+	f := flag.NewFlagSet("apply", flag.ExitOnError)
+	dry := f.Bool("dry-run", false, "plan without applying")
+	instance := f.Bool("instance", false, "apply instance branding")
+	wsFlag := f.String("workspace", "", "workspace slug")
+	pos := parse(f, args)
+	file := "meadow.config.yaml"
+	if len(pos) > 0 {
+		file = pos[0]
+	}
+	var b []byte
+	var err error
+	if file == "-" {
+		b, err = io.ReadAll(os.Stdin)
+	} else {
+		b, err = os.ReadFile(file)
+	}
+	if err != nil {
+		return err
+	}
+	docWorkspace := ""
+	if doc, perr := configfile.Parse(b); perr == nil {
+		docWorkspace = doc.Workspace
+	}
+	cfg, c, err := authed()
+	if err != nil {
+		return err
+	}
+	w := ""
+	if !*instance {
+		if *wsFlag != "" {
+			w = *wsFlag
+		} else if docWorkspace != "" {
+			w = docWorkspace
+		} else if w, err = workspaceOr(cfg, ""); err != nil {
+			return err
+		}
+	}
+	res, err := c.ApplyConfig(w, string(b), *dry, *instance)
+	if err != nil {
+		return err
+	}
+	changes := []map[string]any{}
+	if raw, ok := res["changes"].([]any); ok {
+		for _, x := range raw {
+			if m, ok := x.(map[string]any); ok {
+				changes = append(changes, m)
+			}
+		}
+	}
+	printChanges(changes, *dry)
+	if raw, ok := res["warnings"].([]any); ok {
+		for _, x := range raw {
+			if s, ok := x.(string); ok {
+				fmt.Println("warning:", s)
+			}
+		}
+	}
+	return nil
+}
+
+func printChanges(changes []map[string]any, dryRun bool) {
+	if len(changes) == 0 {
+		fmt.Println("no changes")
+		return
+	}
+	prefix := ""
+	if dryRun {
+		prefix = "[dry-run] "
+	}
+	for _, ch := range changes {
+		action, _ := ch["action"].(string)
+		kind, _ := ch["kind"].(string)
+		name, _ := ch["name"].(string)
+		fmt.Printf("%s%s %s %s\n", prefix, action, kind, name)
+	}
 }
 
 func publish(args []string) error {

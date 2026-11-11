@@ -1,0 +1,615 @@
+package core
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/meadow-platform/meadow/internal/configfile"
+)
+
+// Change is one reconciled config item.
+type Change struct {
+	Kind   string `json:"kind"`   // role | group | settings | connection
+	Action string `json:"action"` // create | update | noop | enable | disable
+	Name   string `json:"name"`
+	Detail string `json:"detail"`
+}
+
+// ApplyResult is the plan (and, unless dry-run, the outcome) of an apply.
+type ApplyResult struct {
+	OK       bool     `json:"ok"`
+	DryRun   bool     `json:"dry_run"`
+	Changes  []Change `json:"changes"`
+	Warnings []string `json:"warnings,omitempty"`
+}
+
+type rolePlan struct {
+	action       string
+	id           string
+	name         string
+	description  string
+	permissions  []string
+	nameChanged  bool
+	descChanged  bool
+	permsChanged bool
+	change       Change
+}
+
+type groupPlan struct {
+	action        string
+	id            string
+	name          string
+	description   string
+	memberIDs     []string
+	memberEmails  []string
+	roleNames     []string
+	nameChanged   bool
+	descChanged   bool
+	membersChange bool
+	rolesChange   bool
+	change        Change
+}
+
+type settingsPlan struct {
+	agentChanged   bool
+	agent          AgentSettings
+	sharingChanged bool
+	sharing        bool
+	changes        []Change
+}
+
+type connectionPlan struct {
+	action       string
+	id           string
+	name         string
+	alias        string
+	requireGroup string
+	allowedRoles []string
+	change       Change
+	warning      string
+}
+
+type workspaceConfigPlan struct {
+	roles       []*rolePlan
+	groups      []*groupPlan
+	settings    *settingsPlan
+	connections []*connectionPlan
+}
+
+func sameStringSet(a, b []string) bool {
+	as := map[string]bool{}
+	for _, x := range a {
+		as[strings.ToLower(strings.TrimSpace(x))] = true
+	}
+	bs := map[string]bool{}
+	for _, x := range b {
+		bs[strings.ToLower(strings.TrimSpace(x))] = true
+	}
+	if len(as) != len(bs) {
+		return false
+	}
+	for x := range as {
+		if !bs[x] {
+			return false
+		}
+	}
+	return true
+}
+
+func setDiff(a, b []string) (added, removed []string) {
+	as := map[string]bool{}
+	for _, x := range a {
+		as[strings.ToLower(strings.TrimSpace(x))] = true
+	}
+	bs := map[string]bool{}
+	for _, x := range b {
+		bs[strings.ToLower(strings.TrimSpace(x))] = true
+	}
+	for x := range bs {
+		if !as[x] {
+			added = append(added, x)
+		}
+	}
+	for x := range as {
+		if !bs[x] {
+			removed = append(removed, x)
+		}
+	}
+	sort.Strings(added)
+	sort.Strings(removed)
+	return added, removed
+}
+
+// ApplyWorkspaceConfig validates references, computes the change list and
+// (unless dryRun) executes it. Nothing is written when validation fails.
+func (s *Service) ApplyWorkspaceConfig(ctx context.Context, wsID, actorID string, doc *configfile.Document, dryRun bool) (*ApplyResult, error) {
+	plan, err := s.planWorkspaceConfig(ctx, wsID, doc)
+	if err != nil {
+		return nil, err
+	}
+	res := &ApplyResult{OK: true, DryRun: dryRun, Changes: []Change{}}
+	for _, r := range plan.roles {
+		res.Changes = append(res.Changes, r.change)
+	}
+	for _, g := range plan.groups {
+		res.Changes = append(res.Changes, g.change)
+	}
+	if plan.settings != nil {
+		res.Changes = append(res.Changes, plan.settings.changes...)
+	}
+	for _, c := range plan.connections {
+		res.Changes = append(res.Changes, c.change)
+		if c.warning != "" {
+			res.Warnings = append(res.Warnings, c.warning)
+		}
+	}
+	if dryRun {
+		return res, nil
+	}
+
+	roleIDs := map[string]string{}
+	roles, err := s.ListRoles(ctx, wsID)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range roles {
+		roleIDs[strings.ToLower(r.Name)] = r.ID
+	}
+	for _, rp := range plan.roles {
+		switch rp.action {
+		case "create":
+			id, err := s.CreateRole(ctx, wsID, rp.name, rp.description, rp.permissions)
+			if err != nil {
+				return nil, err
+			}
+			roleIDs[strings.ToLower(rp.name)] = id
+		case "update":
+			if rp.nameChanged {
+				name := rp.name
+				if err := s.UpdateRole(ctx, wsID, rp.id, &name, nil, nil); err != nil {
+					return nil, err
+				}
+			}
+			if rp.descChanged {
+				desc := rp.description
+				if err := s.UpdateRole(ctx, wsID, rp.id, nil, &desc, nil); err != nil {
+					return nil, err
+				}
+			}
+			if rp.permsChanged {
+				if err := s.UpdateRole(ctx, wsID, rp.id, nil, nil, rp.permissions); err != nil {
+					return nil, err
+				}
+			}
+			roleIDs[strings.ToLower(rp.name)] = rp.id
+		}
+	}
+
+	for _, gp := range plan.groups {
+		if gp.action == "create" {
+			g, err := s.CreateGroup(ctx, wsID, gp.name, gp.description, "local", nil)
+			if err != nil {
+				return nil, err
+			}
+			gp.id = g.ID
+			if len(gp.memberIDs) > 0 {
+				if err := s.SetGroupMembers(ctx, wsID, gp.id, gp.memberIDs); err != nil {
+					return nil, err
+				}
+			}
+			if len(gp.roleNames) > 0 {
+				ids, err := resolveRoleIDs(roleIDs, gp.roleNames)
+				if err != nil {
+					return nil, err
+				}
+				if err := s.SetSubjectRoles(ctx, wsID, "group", gp.id, ids); err != nil {
+					return nil, err
+				}
+			}
+			continue
+		}
+		if gp.action != "update" {
+			continue
+		}
+		if gp.nameChanged {
+			name := gp.name
+			if err := s.UpdateGroup(ctx, wsID, gp.id, &name, nil); err != nil {
+				return nil, err
+			}
+		}
+		if gp.descChanged {
+			desc := gp.description
+			if err := s.UpdateGroup(ctx, wsID, gp.id, nil, &desc); err != nil {
+				return nil, err
+			}
+		}
+		if gp.membersChange {
+			if err := s.SetGroupMembers(ctx, wsID, gp.id, gp.memberIDs); err != nil {
+				return nil, err
+			}
+		}
+		if gp.rolesChange {
+			ids, err := resolveRoleIDs(roleIDs, gp.roleNames)
+			if err != nil {
+				return nil, err
+			}
+			if err := s.SetSubjectRoles(ctx, wsID, "group", gp.id, ids); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	if plan.settings != nil {
+		if plan.settings.agentChanged {
+			if err := s.SetAgentSettings(ctx, wsID, plan.settings.agent); err != nil {
+				return nil, err
+			}
+		}
+		if plan.settings.sharingChanged {
+			if err := s.SetSharingEnabled(ctx, wsID, plan.settings.sharing); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	for _, cp := range plan.connections {
+		switch cp.action {
+		case "enable", "update":
+			if err := s.EnableWorkspaceConnection(ctx, wsID, actorID, cp.id, cp.alias, cp.requireGroup, cp.allowedRoles); err != nil {
+				return nil, err
+			}
+		case "disable":
+			if err := s.DisableWorkspaceConnection(ctx, wsID, cp.id, actorID); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	s.Audit(ctx, wsID, actorID, "", "config.apply", wsID, map[string]any{"changes": len(res.Changes), "dry_run": dryRun})
+	return res, nil
+}
+
+func resolveRoleIDs(byName map[string]string, names []string) ([]string, error) {
+	ids := make([]string, 0, len(names))
+	for _, n := range names {
+		id := byName[strings.ToLower(n)]
+		if id == "" {
+			return nil, errf(422, "unknown role %q", n)
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
+func (s *Service) planWorkspaceConfig(ctx context.Context, wsID string, doc *configfile.Document) (*workspaceConfigPlan, error) {
+	plan := &workspaceConfigPlan{}
+
+	roles, err := s.ListRoles(ctx, wsID)
+	if err != nil {
+		return nil, err
+	}
+	roleByName := map[string]*Role{}
+	for _, r := range roles {
+		roleByName[strings.ToLower(r.Name)] = r
+	}
+	fileRoles := map[string]bool{}
+	for _, r := range doc.Roles {
+		fileRoles[strings.ToLower(r.Name)] = true
+	}
+
+	desiredRoles := append([]configfile.Role(nil), doc.Roles...)
+	sort.Slice(desiredRoles, func(i, j int) bool {
+		return strings.ToLower(desiredRoles[i].Name) < strings.ToLower(desiredRoles[j].Name)
+	})
+	for _, r := range desiredRoles {
+		existing := roleByName[strings.ToLower(r.Name)]
+		rp := &rolePlan{name: r.Name, description: r.Description, permissions: r.Permissions}
+		switch {
+		case existing != nil && existing.Builtin:
+			if !sameStringSet(existing.Permissions, r.Permissions) {
+				return nil, errf(422, "built-in role %s cannot be modified", existing.Name)
+			}
+			rp.action = "noop"
+			rp.id = existing.ID
+			rp.change = Change{Kind: "role", Action: "noop", Name: r.Name, Detail: "built-in role"}
+		case existing == nil:
+			rp.action = "create"
+			rp.change = Change{Kind: "role", Action: "create", Name: r.Name, Detail: "permissions: " + permList(r.Permissions)}
+		default:
+			rp.id = existing.ID
+			rp.nameChanged = existing.Name != r.Name
+			rp.descChanged = existing.Description != r.Description
+			rp.permsChanged = !sameStringSet(existing.Permissions, r.Permissions)
+			if rp.nameChanged || rp.descChanged || rp.permsChanged {
+				rp.action = "update"
+				rp.change = Change{Kind: "role", Action: "update", Name: r.Name, Detail: roleDetail(existing, rp)}
+			} else {
+				rp.action = "noop"
+				rp.change = Change{Kind: "role", Action: "noop", Name: r.Name}
+			}
+		}
+		plan.roles = append(plan.roles, rp)
+	}
+
+	for _, g := range doc.Groups {
+		for _, r := range g.Roles {
+			if !fileRoles[strings.ToLower(r)] && roleByName[strings.ToLower(r)] == nil {
+				return nil, errf(422, "unknown role %q", r)
+			}
+		}
+	}
+
+	groups, err := s.ListGroups(ctx, wsID)
+	if err != nil {
+		return nil, err
+	}
+	groupBySlug := map[string]*Group{}
+	groupByLowerName := map[string]*Group{}
+	for _, g := range groups {
+		groupBySlug[g.Slug] = g
+		groupByLowerName[strings.ToLower(g.Name)] = g
+	}
+	desiredGroups := append([]configfile.Group(nil), doc.Groups...)
+	sort.Slice(desiredGroups, func(i, j int) bool {
+		return strings.ToLower(desiredGroups[i].Name) < strings.ToLower(desiredGroups[j].Name)
+	})
+	seenGroups := map[string]bool{}
+	for _, g := range desiredGroups {
+		memberIDs := []string{}
+		memberEmails := []string{}
+		seenEmails := map[string]bool{}
+		for _, raw := range g.Members {
+			email := strings.ToLower(strings.TrimSpace(raw))
+			if seenEmails[email] {
+				continue
+			}
+			u, err := s.FindUserByEmail(ctx, email)
+			if err != nil || u == nil || !s.IsMember(ctx, wsID, u.ID) {
+				return nil, errf(422, "user %s is not a member of this workspace", raw)
+			}
+			seenEmails[email] = true
+			memberEmails = append(memberEmails, email)
+			memberIDs = append(memberIDs, u.ID)
+		}
+		sort.Strings(memberEmails)
+		roleNames := append([]string(nil), g.Roles...)
+		sort.Slice(roleNames, func(i, j int) bool { return strings.ToLower(roleNames[i]) < strings.ToLower(roleNames[j]) })
+
+		existing := groupByLowerName[strings.ToLower(g.Name)]
+		if existing == nil {
+			existing = groupBySlug[Slugify(g.Name)]
+		}
+		gp := &groupPlan{name: g.Name, description: g.Description, memberIDs: memberIDs, memberEmails: memberEmails, roleNames: roleNames}
+		if existing == nil {
+			gp.action = "create"
+			gp.change = Change{Kind: "group", Action: "create", Name: g.Name, Detail: fmt.Sprintf("members: %d, roles: %s", len(memberEmails), nameList(roleNames))}
+			plan.groups = append(plan.groups, gp)
+			continue
+		}
+		if seenGroups[existing.ID] {
+			return nil, errf(422, "group %q conflicts with another group in the file", g.Name)
+		}
+		seenGroups[existing.ID] = true
+		gp.id = existing.ID
+
+		existingEmails := make([]string, 0, len(existing.Members))
+		for _, m := range existing.Members {
+			if u, err := s.GetUser(ctx, m.ID); err == nil {
+				existingEmails = append(existingEmails, strings.ToLower(u.Email))
+			}
+		}
+		existingRoles := make([]string, 0, len(existing.Roles))
+		for _, r := range existing.Roles {
+			existingRoles = append(existingRoles, r.Name)
+		}
+		renamed := existing.Name != g.Name
+		membersChange := !sameStringSet(existingEmails, memberEmails)
+		if existing.Source == "scim" && renamed {
+			return nil, errf(422, "group %s is managed by SCIM and cannot be renamed", existing.Name)
+		}
+		if existing.Source == "scim" && membersChange {
+			return nil, errf(422, "group %s is managed by SCIM and its members cannot be changed", existing.Name)
+		}
+		gp.nameChanged = renamed
+		gp.descChanged = existing.Description != g.Description
+		gp.membersChange = membersChange
+		gp.rolesChange = !sameStringSet(existingRoles, roleNames)
+		if gp.nameChanged || gp.descChanged || gp.membersChange || gp.rolesChange {
+			gp.action = "update"
+			gp.change = Change{Kind: "group", Action: "update", Name: g.Name, Detail: groupDetail(existing, gp, existingEmails)}
+		} else {
+			gp.action = "noop"
+			gp.change = Change{Kind: "group", Action: "noop", Name: g.Name}
+		}
+		plan.groups = append(plan.groups, gp)
+	}
+
+	if doc.Settings != nil {
+		sp, err := s.planSettings(ctx, wsID, doc.Settings)
+		if err != nil {
+			return nil, err
+		}
+		plan.settings = sp
+	}
+
+	connections, err := s.planConnections(ctx, wsID, doc.Connections)
+	if err != nil {
+		return nil, err
+	}
+	plan.connections = connections
+	return plan, nil
+}
+
+func (s *Service) planSettings(ctx context.Context, wsID string, in *configfile.Settings) (*settingsPlan, error) {
+	cur, err := s.GetAgentSettings(ctx, wsID)
+	if err != nil {
+		return nil, err
+	}
+	sp := &settingsPlan{agent: cur}
+	if in.Agent != nil {
+		if in.Agent.Enabled != nil && *in.Agent.Enabled != cur.Enabled {
+			sp.agent.Enabled = *in.Agent.Enabled
+			sp.changes = append(sp.changes, boolChange("agent.enabled", cur.Enabled, *in.Agent.Enabled))
+			sp.agentChanged = true
+		}
+		if in.Agent.Writes != nil && *in.Agent.Writes != cur.Writes {
+			sp.agent.Writes = *in.Agent.Writes
+			sp.changes = append(sp.changes, boolChange("agent.writes", cur.Writes, *in.Agent.Writes))
+			sp.agentChanged = true
+		}
+		if in.Agent.ConfirmDestructive != nil && *in.Agent.ConfirmDestructive != cur.ConfirmDestructive {
+			sp.agent.ConfirmDestructive = *in.Agent.ConfirmDestructive
+			sp.changes = append(sp.changes, boolChange("agent.confirm_destructive", cur.ConfirmDestructive, *in.Agent.ConfirmDestructive))
+			sp.agentChanged = true
+		}
+		if in.Agent.BudgetPerHour != nil && *in.Agent.BudgetPerHour != cur.BudgetPerHour {
+			sp.agent.BudgetPerHour = *in.Agent.BudgetPerHour
+			sp.changes = append(sp.changes, Change{Kind: "settings", Action: "update", Name: "agent.budget_per_hour", Detail: fmt.Sprintf("%d -> %d", cur.BudgetPerHour, *in.Agent.BudgetPerHour)})
+			sp.agentChanged = true
+		}
+	}
+	if in.SharingEnabled != nil {
+		curSharing := s.SharingEnabled(ctx, wsID)
+		if *in.SharingEnabled != curSharing {
+			sp.sharing = *in.SharingEnabled
+			sp.sharingChanged = true
+			sp.changes = append(sp.changes, boolChange("sharing_enabled", curSharing, *in.SharingEnabled))
+		}
+	}
+	sort.Slice(sp.changes, func(i, j int) bool { return sp.changes[i].Name < sp.changes[j].Name })
+	if !sp.agentChanged && !sp.sharingChanged {
+		return nil, nil
+	}
+	return sp, nil
+}
+
+type enabledConnection struct {
+	ID    string
+	Name  string
+	Alias string
+}
+
+func (s *Service) enabledConnectionNames(ctx context.Context, wsID string) (map[string]enabledConnection, error) {
+	rows, err := s.DB.Query(ctx, `select c.id, c.name, wc.alias from meadow.workspace_connections wc
+		join meadow.connections c on c.id = wc.connection_id where wc.workspace_id = $1 order by c.name`, wsID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]enabledConnection{}
+	for rows.Next() {
+		var c enabledConnection
+		if err := rows.Scan(&c.ID, &c.Name, &c.Alias); err != nil {
+			return nil, err
+		}
+		out[strings.ToLower(c.Name)] = c
+	}
+	return out, rows.Err()
+}
+
+func (s *Service) planConnections(ctx context.Context, wsID string, in []configfile.Connection) ([]*connectionPlan, error) {
+	available, err := s.ListAvailableConnections(ctx, wsID)
+	if err != nil {
+		return nil, err
+	}
+	availByName := map[string]string{}
+	for _, c := range available {
+		availByName[strings.ToLower(c.Name)] = c.ID
+	}
+	enabled, err := s.enabledConnectionNames(ctx, wsID)
+	if err != nil {
+		return nil, err
+	}
+	desired := append([]configfile.Connection(nil), in...)
+	sort.Slice(desired, func(i, j int) bool { return strings.ToLower(desired[i].Name) < strings.ToLower(desired[j].Name) })
+	plans := []*connectionPlan{}
+	for _, c := range desired {
+		on := c.Enabled == nil || *c.Enabled
+		key := strings.ToLower(c.Name)
+		if on {
+			if cur, ok := enabled[key]; ok {
+				if cur.Alias == c.Alias {
+					plans = append(plans, &connectionPlan{action: "noop", id: cur.ID, name: c.Name, alias: c.Alias,
+						change: Change{Kind: "connection", Action: "noop", Name: c.Name, Detail: "already enabled as " + cur.Alias}})
+					continue
+				}
+				plans = append(plans, &connectionPlan{action: "update", id: cur.ID, name: c.Name, alias: c.Alias, requireGroup: c.RequireGroup,
+					allowedRoles: c.AllowedRoles, change: Change{Kind: "connection", Action: "update", Name: c.Name,
+						Detail: fmt.Sprintf("alias: %s -> %s", cur.Alias, c.Alias)}})
+				continue
+			}
+			id, ok := availByName[key]
+			if !ok {
+				return nil, errf(422, "unknown connection %q", c.Name)
+			}
+			plans = append(plans, &connectionPlan{action: "enable", id: id, name: c.Name, alias: c.Alias, requireGroup: c.RequireGroup,
+				allowedRoles: c.AllowedRoles, change: Change{Kind: "connection", Action: "enable", Name: c.Name, Detail: "as " + c.Alias}})
+			continue
+		}
+		if cur, ok := enabled[key]; ok {
+			plans = append(plans, &connectionPlan{action: "disable", id: cur.ID, name: c.Name, change: Change{Kind: "connection", Action: "disable", Name: c.Name, Detail: "was enabled as " + cur.Alias}})
+			continue
+		}
+		plans = append(plans, &connectionPlan{action: "noop", name: c.Name,
+			change:  Change{Kind: "connection", Action: "noop", Name: c.Name, Detail: "not enabled"},
+			warning: fmt.Sprintf("connection %q is not enabled", c.Name)})
+	}
+	return plans, nil
+}
+
+func permList(perms []string) string {
+	if len(perms) == 0 {
+		return "(none)"
+	}
+	return strings.Join(perms, ", ")
+}
+
+func nameList(names []string) string {
+	if len(names) == 0 {
+		return "(none)"
+	}
+	return strings.Join(names, ", ")
+}
+
+func roleDetail(cur *Role, rp *rolePlan) string {
+	parts := []string{}
+	if rp.nameChanged {
+		parts = append(parts, fmt.Sprintf("name: %s -> %s", cur.Name, rp.name))
+	}
+	if rp.descChanged {
+		parts = append(parts, fmt.Sprintf("description: %s -> %s", cur.Description, rp.description))
+	}
+	if rp.permsChanged {
+		parts = append(parts, fmt.Sprintf("permissions: %s -> %s", permList(cur.Permissions), permList(rp.permissions)))
+	}
+	return strings.Join(parts, "; ")
+}
+
+func groupDetail(cur *Group, gp *groupPlan, existingEmails []string) string {
+	parts := []string{}
+	if gp.nameChanged {
+		parts = append(parts, fmt.Sprintf("name: %s -> %s", cur.Name, gp.name))
+	}
+	if gp.descChanged {
+		parts = append(parts, fmt.Sprintf("description: %s -> %s", cur.Description, gp.description))
+	}
+	if gp.membersChange {
+		add, del := setDiff(existingEmails, gp.memberEmails)
+		parts = append(parts, fmt.Sprintf("members: +%s -%s", nameList(add), nameList(del)))
+	}
+	if gp.rolesChange {
+		curRoles := make([]string, 0, len(cur.Roles))
+		for _, r := range cur.Roles {
+			curRoles = append(curRoles, r.Name)
+		}
+		add, del := setDiff(curRoles, gp.roleNames)
+		parts = append(parts, fmt.Sprintf("roles: +%s -%s", nameList(add), nameList(del)))
+	}
+	return strings.Join(parts, "; ")
+}
+
+func boolChange(name string, old, next bool) Change {
+	return Change{Kind: "settings", Action: "update", Name: name, Detail: fmt.Sprintf("%t -> %t", old, next)}
+}

@@ -17,8 +17,8 @@ Applied from one file (`meadow.config.yaml` by default):
 | `connections` | `name` (instance connection name), `alias`, `require_group`, `allowed_roles[]`, `enabled` | Enables/disables an existing instance connection for the workspace. Credentials are never in the file: connection *definitions* stay in **Settings → Connections** and the vault. |
 
 Instance scope (`meadow apply --instance`): `branding.{company_name,primary_color,primary_color_dark}`
-only. Storage, SMTP, OAuth client secrets and SSO config hold secrets and stay
-out of git by design.
+only; any other top-level key is rejected with `400`. Storage, SMTP, OAuth client
+secrets and SSO config hold secrets and stay out of git by design.
 
 Explicitly out of scope for v1: user creation (SCIM), app publishing, secret
 values, deletions of roles/groups that are absent from the file (`apply` never
@@ -48,10 +48,12 @@ Response:
 ```
 
 `dry_run: true` computes the same list without writing. Errors are `400` for a
-malformed document or unknown role/permission/connection, `422` for references
-that cannot resolve (unknown member email, built-in role with changed
-permissions). Nothing is written unless the whole document validates, so a
-partially applied file cannot happen.
+malformed document, an unknown key or an unknown permission, and `422` for
+references that cannot resolve (unknown role, member email or instance
+connection, a built-in role with changed permissions, or a SCIM group the file
+would rename or re-member). Nothing is written unless the whole document
+validates, so a partially applied file cannot happen. Groups whose `source` is
+`scim` keep their name and membership; their roles may still be changed.
 
 ## CLI
 
@@ -86,18 +88,20 @@ audit rows and cluster notifications stay in one place.
 ## Security and safety
 
 - The endpoint requires `workspaces:update` (session), so a token cannot
-  escalate: role permissions are checked against the caller with the same
-  `permsWithin`/`checkAssignable` rules the UI uses.
+  escalate: role permissions and group role assignments are checked against the
+  caller with the same `permsWithin`/`checkAssignable` rules the UI uses.
 - Secrets are rejected outright by the strict parser (unknown key error) rather
   than silently ignored.
-- `apply` cannot delete roles, groups or members that the file omits; the
-  response lists drift as warnings only when `--dry-run` is used.
-- Every applied change is audited under `config.apply` with the file's git SHA
-  when the CLI runs inside a repository.
+- `apply` cannot delete roles, groups or members that the file omits. A
+  connection listed with `enabled: false` that is not enabled is a `noop` plus a
+  warning, not an error; there is no drift report yet.
+- Every successful apply is audited once as `config.apply` (or
+  `config.apply.instance`) with the change count. Dry runs write nothing,
+  including no audit row.
 
 ## Rollout
 
-1. Ship the API + CLI behind no feature flag (additive, permission-gated).
-2. Document the file in `README.md` and this page.
-3. Later: prune support, instance settings beyond branding, Terraform provider
-   over the same endpoint.
+1. API + CLI shipped in MDW-30 (additive, permission-gated, no feature flag).
+2. Documented in `README.md`, `CHANGELOG.md` and this page.
+3. Later: prune support, drift reporting, instance settings beyond branding, and
+   a Terraform provider over the same endpoint.
