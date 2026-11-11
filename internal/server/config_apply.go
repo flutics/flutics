@@ -7,6 +7,7 @@ import (
 
 	"github.com/meadow-platform/meadow/internal/configfile"
 	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/rbac"
 )
 
 type applyConfigRequest struct {
@@ -26,7 +27,7 @@ func (s *Server) applyWorkspaceConfig(c *Ctx) error {
 	if doc.Workspace != "" && doc.Workspace != c.WS.Slug {
 		return &core.Error{Status: 422, Msg: fmt.Sprintf("configured workspace %s does not match %s", doc.Workspace, c.WS.Slug)}
 	}
-	if err := s.checkConfigAssignable(c, doc); err != nil {
+	if err := s.checkConfigPermissions(c, doc); err != nil {
 		return err
 	}
 	res, err := s.Svc.ApplyWorkspaceConfig(c.R.Context(), c.WS.ID, c.P.UserID, doc, in.DryRun)
@@ -36,7 +37,16 @@ func (s *Server) applyWorkspaceConfig(c *Ctx) error {
 	return c.OK(res)
 }
 
-func (s *Server) checkConfigAssignable(c *Ctx, doc *configfile.Document) error {
+// checkConfigPermissions refuses an apply that the caller could not perform
+// through the individual routes. `apply` is not a permission-laundering path:
+// roles need workspaces:update (as POST/PATCH /roles do), groups need
+// groups:create or groups:update, and no granted or assigned role may carry a
+// permission the caller does not hold.
+func (s *Server) checkConfigPermissions(c *Ctx, doc *configfile.Document) error {
+	if (len(doc.Roles) > 0 || doc.Settings != nil || len(doc.Connections) > 0) && !c.Perms.Has(rbac.WorkspacesUpdate) {
+		return &core.Error{Status: 403, Msg: "missing permission " + rbac.WorkspacesUpdate}
+	}
+
 	fileRoles := map[string][]string{}
 	for _, r := range doc.Roles {
 		for _, p := range r.Permissions {
@@ -49,6 +59,26 @@ func (s *Server) checkConfigAssignable(c *Ctx, doc *configfile.Document) error {
 	if len(doc.Groups) == 0 {
 		return nil
 	}
+
+	groups, err := s.Svc.ListGroups(c.R.Context(), c.WS.ID)
+	if err != nil {
+		return err
+	}
+	existing := map[string]bool{}
+	for _, g := range groups {
+		existing[g.Slug] = true
+		existing[strings.ToLower(g.Name)] = true
+	}
+	for _, g := range doc.Groups {
+		if existing[core.Slugify(g.Name)] || existing[strings.ToLower(g.Name)] {
+			if !c.Perms.Has(rbac.GroupsUpdate) {
+				return &core.Error{Status: 403, Msg: "missing permission " + rbac.GroupsUpdate}
+			}
+		} else if !c.Perms.Has(rbac.GroupsCreate) {
+			return &core.Error{Status: 403, Msg: "missing permission " + rbac.GroupsCreate}
+		}
+	}
+
 	roles, err := s.Svc.ListRoles(c.R.Context(), c.WS.ID)
 	if err != nil {
 		return err
@@ -62,11 +92,11 @@ func (s *Server) checkConfigAssignable(c *Ctx, doc *configfile.Document) error {
 			key := strings.ToLower(name)
 			perms, ok := fileRoles[key]
 			if !ok {
-				if r := byName[key]; r != nil {
-					perms = r.Permissions
-				} else {
-					continue
+				r := byName[key]
+				if r == nil {
+					return &core.Error{Status: 422, Msg: "unknown role " + name}
 				}
+				perms = r.Permissions
 			}
 			for _, p := range perms {
 				if !c.Perms.Has(p) {
