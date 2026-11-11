@@ -127,3 +127,20 @@ func TestConfigExportInstanceRoundTripIsNoop(t *testing.T) {
 		}
 	}
 }
+
+// Export bundles data gated by other permissions, so it must not be reachable by
+// a caller who can only read the workspace.
+func TestConfigExportRequiresBundledPermissions(t *testing.T) {
+	e := setup(t)
+	base := "/api/v1/workspaces/ws-a"
+
+	cases := []struct{ user, why string }{
+		{"viewer", "viewer has no workspaces:update or groups:read"},
+	}
+	for _, tc := range cases {
+		var out configExportResult
+		if st := e.login(tc.user).do("GET", base+"/config/export", nil, &out); st != 403 {
+			t.Fatalf("%s export: want 403 (%s), got %d", tc.user, tc.why, st)
+		}
+	}
+}
