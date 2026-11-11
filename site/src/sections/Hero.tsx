@@ -1,5 +1,6 @@
-import { APP_URL, FRAME_HOST } from '../config';
-import { Frame, Icon, useInView } from '../ui';
+import { DEMO_URL, SELF_HOST_URL } from '../config';
+import { DemoShell } from '../demo/Shell';
+import { Icon, useInView } from '../ui';
 
 export function Hero() {
   const [ref, inView] = useInView<HTMLDivElement>('0px');
@@ -21,35 +22,17 @@ export function Hero() {
             ships the app into one shell with SSO, audit events and a catalog your team already knows how to use.
           </p>
           <div className="hero-cta">
-            <a className="btn primary" href={`${APP_URL}/login`}>
-              Open Meadow <Icon name="arrow" size={18} />
+            <a className="btn primary" href={DEMO_URL}>
+              Book a demo <Icon name="arrow" size={18} />
             </a>
-            <a className="btn ghost" href="#self-host">
+            <a className="btn ghost" href={SELF_HOST_URL}>
               Self-host for free
             </a>
           </div>
-          <p className="hero-note">Go server, Postgres, one container. No per-seat fee to self-host.</p>
+          <p className="hero-note">Source available, Go server, Postgres, one container. No per-seat fee to self-host.</p>
         </div>
         <div ref={ref} className={`hero-shot ${inView ? 'in' : ''}`}>
-          <Frame title={`${FRAME_HOST} / acme-sales / catalog`}>
-            <div className="shot-crop">
-            <img
-              className="only-light"
-              src="/screens/01-catalog-light.webp"
-              width={1600}
-              height={1000}
-              alt="Meadow catalog listing the Sales CRM, Revenue Report, Ops Tickets and FX Rates apps, with the sidebar, tabs and search"
-              fetchPriority="high"
-            />
-            <img
-              className="only-dark"
-              src="/screens/02-crm-tab-dark.webp"
-              width={1600}
-              height={1000}
-              alt="Sales CRM open in a Meadow tab in dark mode, showing the deal pipeline"
-            />
-            </div>
-          </Frame>
+          <DemoShell />
         </div>
       </div>
     </section>

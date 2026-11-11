@@ -2,9 +2,9 @@
 // whenever a cell changes. Sources: each vendor's public website and docs.
 
 export const comparison = {
-  asOf: 'October 2026',
+  asOf: 'November 2026',
   disclaimer:
-    'Based on each vendor’s public website and documentation as of October 2026. Products change quickly; check the vendor before deciding. Trademarks belong to their owners.',
+    'Based on each vendor’s public website and documentation as of November 2026. Products change quickly; check the vendor before deciding. Trademarks belong to their owners.',
   products: ['Meadow', 'Retool', 'Appsmith', 'Budibase', 'Superblocks', 'Lovable / Bolt', 'Power BI'],
   rows: [
     {
@@ -36,8 +36,8 @@ export const comparison = {
       cells: ['Yes, free', 'Yes', 'Yes', 'Yes', 'Data-plane agent in your network', 'No, hosted (code can be exported)', 'Report Server for on-premises reports'],
     },
     {
-      label: 'Open-source edition',
-      cells: ['Not yet', 'No', 'Yes', 'Yes', 'No', 'Bolt’s bolt.new repo is open source; Lovable no', 'No'],
+      label: 'Open-source licence',
+      cells: ['No, source available', 'No', 'Yes, open source', 'Yes, open source', 'No', 'Lovable: no. Bolt: yes (bolt.new repo)', 'No'],
     },
     {
       label: 'Per-user access enforced in the database',
