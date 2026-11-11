@@ -225,7 +225,8 @@ func TestConfigApplyExistingGroupEscalationBlocked(t *testing.T) {
 	if st := limited.do("POST", base+"/config/apply", map[string]any{"yaml": "groups:\n  - name: admins\n    members: [member@t.test]\n"}, nil); st != 403 {
 		t.Fatalf("membership change on privileged group: want 403, got %d", st)
 	}
-	// rename without groups:update-on-privileged-group: 403.
+	// A new group name needs groups:create; a caller that only has
+	// groups:update cannot smuggle one in under a different name.
 	if st := limited.do("POST", base+"/config/apply", map[string]any{"yaml": "groups:\n  - name: admins2\n    members: []\n"}, nil); st != 403 {
 		t.Fatalf("create without groups:create: want 403, got %d", st)
 	}
