@@ -123,13 +123,24 @@ func setDiff(a, b []string) (added, removed []string) {
 }
 
 // ApplyWorkspaceConfig validates references, computes the change list and
-// (unless dryRun) executes it. Nothing is written when validation fails.
-func (s *Service) ApplyWorkspaceConfig(ctx context.Context, wsID, actorID string, doc *configfile.Document, dryRun bool) (*ApplyResult, error) {
+// (unless dryRun) executes it. Validation errors are returned before any write;
+// a database error during execution can leave earlier changes committed, so the
+// failure is recorded in the audit log instead of being reported as a clean
+// no-op.
+func (s *Service) ApplyWorkspaceConfig(ctx context.Context, wsID, actorID string, doc *configfile.Document, dryRun bool) (res *ApplyResult, err error) {
+	var writing bool
+	defer func() {
+		// A database error mid-execution leaves earlier changes committed. Record
+		// that loudly instead of letting the caller assume a clean rollback.
+		if err != nil && writing {
+			s.Audit(ctx, wsID, actorID, "", "config.apply.failed", wsID, map[string]any{"planned": len(res.Changes), "error": err.Error()})
+		}
+	}()
 	plan, err := s.planWorkspaceConfig(ctx, wsID, doc)
 	if err != nil {
 		return nil, err
 	}
-	res := &ApplyResult{OK: true, DryRun: dryRun, Changes: []Change{}}
+	res = &ApplyResult{OK: true, DryRun: dryRun, Changes: []Change{}}
 	for _, r := range plan.roles {
 		res.Changes = append(res.Changes, r.change)
 	}
@@ -148,6 +159,7 @@ func (s *Service) ApplyWorkspaceConfig(ctx context.Context, wsID, actorID string
 	if dryRun {
 		return res, nil
 	}
+	writing = true
 
 	roleIDs := map[string]string{}
 	roles, err := s.ListRoles(ctx, wsID)
@@ -486,13 +498,15 @@ func (s *Service) planSettings(ctx context.Context, wsID string, in *configfile.
 }
 
 type enabledConnection struct {
-	ID    string
-	Name  string
-	Alias string
+	ID           string
+	Name         string
+	Alias        string
+	RequireGroup string
+	AllowedRoles []string
 }
 
 func (s *Service) enabledConnectionNames(ctx context.Context, wsID string) (map[string]enabledConnection, error) {
-	rows, err := s.DB.Query(ctx, `select c.id, c.name, wc.alias from meadow.workspace_connections wc
+	rows, err := s.DB.Query(ctx, `select c.id, c.name, wc.alias, wc.require_group, wc.allowed_roles from meadow.workspace_connections wc
 		join meadow.connections c on c.id = wc.connection_id where wc.workspace_id = $1 order by c.name`, wsID)
 	if err != nil {
 		return nil, err
@@ -501,7 +515,7 @@ func (s *Service) enabledConnectionNames(ctx context.Context, wsID string) (map[
 	out := map[string]enabledConnection{}
 	for rows.Next() {
 		var c enabledConnection
-		if err := rows.Scan(&c.ID, &c.Name, &c.Alias); err != nil {
+		if err := rows.Scan(&c.ID, &c.Name, &c.Alias, &c.RequireGroup, &c.AllowedRoles); err != nil {
 			return nil, err
 		}
 		out[strings.ToLower(c.Name)] = c
@@ -530,14 +544,14 @@ func (s *Service) planConnections(ctx context.Context, wsID string, in []configf
 		key := strings.ToLower(c.Name)
 		if on {
 			if cur, ok := enabled[key]; ok {
-				if cur.Alias == c.Alias {
+				if cur.Alias == c.Alias && cur.RequireGroup == c.RequireGroup && sameStringSet(cur.AllowedRoles, c.AllowedRoles) {
 					plans = append(plans, &connectionPlan{action: "noop", id: cur.ID, name: c.Name, alias: c.Alias,
 						change: Change{Kind: "connection", Action: "noop", Name: c.Name, Detail: "already enabled as " + cur.Alias}})
 					continue
 				}
 				plans = append(plans, &connectionPlan{action: "update", id: cur.ID, name: c.Name, alias: c.Alias, requireGroup: c.RequireGroup,
 					allowedRoles: c.AllowedRoles, change: Change{Kind: "connection", Action: "update", Name: c.Name,
-						Detail: fmt.Sprintf("alias: %s -> %s", cur.Alias, c.Alias)}})
+						Detail: connectionDetail(cur, c)}})
 				continue
 			}
 			id, ok := availByName[key]
@@ -612,4 +626,20 @@ func groupDetail(cur *Group, gp *groupPlan, existingEmails []string) string {
 
 func boolChange(name string, old, next bool) Change {
 	return Change{Kind: "settings", Action: "update", Name: name, Detail: fmt.Sprintf("%t -> %t", old, next)}
+}
+
+// connectionDetail names every field that differs, so a same-alias apply with a
+// changed require_group or allowed_roles is not silently reported as a noop.
+func connectionDetail(cur enabledConnection, want configfile.Connection) string {
+	parts := []string{}
+	if cur.Alias != want.Alias {
+		parts = append(parts, fmt.Sprintf("alias: %s -> %s", cur.Alias, want.Alias))
+	}
+	if cur.RequireGroup != want.RequireGroup {
+		parts = append(parts, fmt.Sprintf("require_group: %q -> %q", cur.RequireGroup, want.RequireGroup))
+	}
+	if !sameStringSet(cur.AllowedRoles, want.AllowedRoles) {
+		parts = append(parts, fmt.Sprintf("allowed_roles: %s -> %s", nameList(cur.AllowedRoles), nameList(want.AllowedRoles)))
+	}
+	return strings.Join(parts, "; ")
 }

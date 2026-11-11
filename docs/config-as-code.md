@@ -87,17 +87,22 @@ audit rows and cluster notifications stay in one place.
 
 ## Security and safety
 
-- The endpoint requires `workspaces:update` (session), so a token cannot
-  escalate: role permissions and group role assignments are checked against the
-  caller with the same `permsWithin`/`checkAssignable` rules the UI uses.
+- The endpoint requires `workspaces:update`. It is not a shortcut around the
+  per-action permissions: roles, settings and connections need
+  `workspaces:update` as their own routes do, creating a group needs
+  `groups:create`, changing an existing group needs `groups:update`, and the
+  caller may never grant a role permission or assign a group a role carrying a
+  permission they do not hold themselves. An unknown role in a group is `422`,
+  not silently skipped.
 - Secrets are rejected outright by the strict parser (unknown key error) rather
   than silently ignored.
 - `apply` cannot delete roles, groups or members that the file omits. A
   connection listed with `enabled: false` that is not enabled is a `noop` plus a
   warning, not an error; there is no drift report yet.
 - Every successful apply is audited once as `config.apply` (or
-  `config.apply.instance`) with the change count. Dry runs write nothing,
-  including no audit row.
+  `config.apply.instance`) with the change count. A database failure during
+  execution is audited as `config.apply.failed` with the error, because earlier
+  steps stay committed. Dry runs write nothing, including no audit row.
 
 ## Rollout
 
