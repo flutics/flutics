@@ -126,3 +126,44 @@ while another agent's `go test` was running against the same
 `meadow_test_core` database (duplicate-key, deadlock and missing-schema errors
 from the shared fixture). Re-running with the database idle passes. No test in
 this change is flaky on its own.
+
+## QA round 2 — two blocking defects fixed
+
+**1. `apply` skipped the per-action permission gates** (`internal/server/config_apply.go`).
+The route only required `workspaces:update`, so a caller could create groups,
+change membership and toggle settings/connections without `groups:create`,
+`groups:update` or the connection-management permissions their own routes
+enforce. `checkConfigAssignable` is replaced by `checkConfigPermissions`, which
+now:
+- requires `workspaces:update` for roles/settings/connections (as those routes do),
+- requires `groups:create` to create a group and `groups:update` to change one,
+- keeps the "you cannot grant/assign a permission you do not hold" checks,
+- returns `422 unknown role` instead of silently skipping an unresolvable
+  group role reference.
+Regression test: `TestConfigApplyRequiresPerActionPermissions` (settings-only
+apply succeeds with `workspaces:update`; group creation is 403; unknown role is
+rejected and no group is created).
+
+**2. The doc promised atomicity the code never had.** Execution runs step by step
+without a wrapping transaction, so a mid-run database error leaves earlier
+changes committed. The guarantee is now stated accurately in
+`docs/config-as-code.md` ("validation happens before any write"; a mid-run
+failure is audited as `config.apply.failed` and re-running converges). The
+failure path now writes that audit row (`defer` in `ApplyWorkspaceConfig`)
+instead of reporting a silent partial state.
+
+**Non-blocking finding also fixed:** a connection listed with the same alias but
+a different `require_group`/`allowed_roles` was reported as `noop` and never
+applied. `enabledConnection` now carries both fields, the noop comparison
+includes them, and `connectionDetail` names each field that changes.
+
+**Gates after the fixes (Postgres idle):**
+
+```
+== BUILD == OK
+== VET == OK
+ok  .../internal/configfile 0.043s
+ok  .../internal/core       298.697s
+ok  .../internal/server     341.492s
+ok  .../cmd/meadow          0.024s
+```

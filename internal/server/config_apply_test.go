@@ -3,6 +3,8 @@ package server
 import (
 	"strings"
 	"testing"
+
+	"github.com/meadow-platform/meadow/internal/rbac"
 )
 
 type applyResponse struct {
@@ -121,6 +123,65 @@ roles:
 	for _, r := range roles {
 		if strings.EqualFold(r["name"].(string), "DryRunRole") {
 			t.Fatal("dry run created a role")
+		}
+	}
+}
+
+// `apply` must not launder permissions: workspaces:update alone may not create
+// groups, and a group referencing an unknown role is rejected instead of being
+// silently skipped.
+func TestConfigApplyRequiresPerActionPermissions(t *testing.T) {
+	e := setup(t)
+	base := "/api/v1/workspaces/ws-a"
+
+	// A caller whose only role carries workspaces:update.
+	if _, err := e.svc.CreateRole(ctx, e.wsA.ID, "ConfigOnly", "", []string{rbac.WorkspacesUpdate}); err != nil {
+		t.Fatal(err)
+	}
+	roles, err := e.svc.ListRoles(ctx, e.wsA.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var configOnly string
+	for _, r := range roles {
+		if r.Name == "ConfigOnly" {
+			configOnly = r.ID
+		}
+	}
+	if configOnly == "" {
+		t.Fatal("role not created")
+	}
+	if err := e.svc.SetSubjectRoles(ctx, e.wsA.ID, "user", e.users["member"].ID, []string{configOnly}); err != nil {
+		t.Fatal(err)
+	}
+	limited := e.login("member")
+
+	// Settings-only file is allowed: workspaces:update covers it.
+	var ok applyResponse
+	if st := limited.do("POST", base+"/config/apply", map[string]any{"yaml": "settings:\n  sharing_enabled: true\n"}, &ok); st != 200 {
+		t.Fatalf("settings apply with workspaces:update: want 200, got %d", st)
+	}
+
+	// Creating a group needs groups:create.
+	var denied applyResponse
+	if st := limited.do("POST", base+"/config/apply", map[string]any{"yaml": "groups:\n  - name: sneaky\n"}, &denied); st != 403 {
+		t.Fatalf("group create without groups:create: want 403, got %d", st)
+	}
+
+	// Unknown role references are rejected, not ignored. The strict parser
+	// rejects them first (400); the handler guard keeps a 422 for a reference
+	// that only fails once the current roles are known.
+	owner := e.login("owner")
+	if st := owner.do("POST", base+"/config/apply", map[string]any{"yaml": "groups:\n  - name: ghost\n    roles: [Nope]\n"}, nil); st != 400 && st != 422 {
+		t.Fatalf("unknown role in group: want 400 or 422, got %d", st)
+	}
+	var groups []map[string]any
+	if st := owner.do("GET", base+"/groups", nil, &groups); st != 200 {
+		t.Fatalf("list groups: %d", st)
+	}
+	for _, g := range groups {
+		if g["name"] == "ghost" {
+			t.Fatal("group with an unknown role was created")
 		}
 	}
 }
