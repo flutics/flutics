@@ -29,6 +29,10 @@ type Role struct {
 	Name        string   `yaml:"name"`
 	Description string   `yaml:"description,omitempty"`
 	Permissions []string `yaml:"permissions,omitempty"`
+	// PermissionsSet reports whether the file mentions permissions at all.
+	// An absent key leaves the stored permissions alone; an explicit empty
+	// list clears them.
+	PermissionsSet bool `yaml:"-"`
 }
 
 // Group is a workspace group. Members are email addresses.
@@ -37,6 +41,11 @@ type Group struct {
 	Description string   `yaml:"description,omitempty"`
 	Roles       []string `yaml:"roles,omitempty"`
 	Members     []string `yaml:"members,omitempty"`
+	// RolesSet and MembersSet report whether the file mentions the key. An
+	// absent key keeps the stored roles/members; an explicit empty list clears
+	// them. Without this an apply of a partial file would empty both.
+	RolesSet   bool `yaml:"-"`
+	MembersSet bool `yaml:"-"`
 }
 
 // Settings holds only the workspace settings present in the file.
@@ -126,6 +135,20 @@ func strictNode(path string, n *yaml.Node, dst any) error {
 	return nil
 }
 
+// nodeHasKey reports whether a YAML mapping node mentions key explicitly, so a
+// reconcile can tell "absent" from "present but empty".
+func nodeHasKey(n *yaml.Node, key string) bool {
+	if n == nil || n.Kind != yaml.MappingNode {
+		return false
+	}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		if n.Content[i].Value == key {
+			return true
+		}
+	}
+	return false
+}
+
 func rewritePathError(path string, err error) error {
 	var te *yaml.TypeError
 	if !errors.As(err, &te) {
@@ -195,6 +218,7 @@ func Parse(b []byte) (*Document, error) {
 		r.Name = strings.TrimSpace(r.Name)
 		r.Description = strings.TrimSpace(r.Description)
 		r.Permissions = trimAll(r.Permissions)
+		r.PermissionsSet = nodeHasKey(&raw.Roles[i], "permissions")
 		doc.Roles = append(doc.Roles, r)
 	}
 	for i := range raw.Groups {
@@ -206,6 +230,8 @@ func Parse(b []byte) (*Document, error) {
 		g.Description = strings.TrimSpace(g.Description)
 		g.Roles = trimAll(g.Roles)
 		g.Members = trimAll(g.Members)
+		g.RolesSet = nodeHasKey(&raw.Groups[i], "roles")
+		g.MembersSet = nodeHasKey(&raw.Groups[i], "members")
 		doc.Groups = append(doc.Groups, g)
 	}
 	if raw.Settings.Kind != 0 {
