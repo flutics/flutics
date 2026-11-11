@@ -198,3 +198,19 @@ with roles now needs `groups:update` as `POST /groups` does; new tests
 role/group is missing rather than silently skipping.
 
 Gates (DB idle): build ok, vet ok, configfile/core/server/cmd/meadow all ok.
+
+## QA round 4 — approve, no blocking defects
+
+Verification review at `749d701` confirmed all four round-3 defects closed and
+gates green. Three non-blocking test-honesty notes were then fixed in this
+commit:
+
+- The misleading comment on the "create a second group" assertion now says what
+  the body actually asserts (`groups:create` required for a new name).
+- `TestConfigApplyConnectionPresence` only checked parse-time flags; a real
+  reconcile test (`TestApplyWorkspaceConfigConnectionPresence`) now enables a
+  connection with `require_group`+`allowed_roles`, applies a file that omits
+  both, asserts `noop` with the stored values intact in the database, then
+  changes `require_group` and asserts an `update` that keeps `allowed_roles`.
+- The partial-apply test's docstring promised an explicit-empty-list clearing
+  assertion; the test now fails if the group vanished before that assertion.

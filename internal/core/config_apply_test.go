@@ -274,9 +274,61 @@ groups:
 	}
 	groups, err = f.s.ListGroups(ctx, f.wsA.ID)
 	must(t, err)
+	found = false
 	for _, g := range groups {
-		if g.Name == "analysts" && (len(g.Members) != 0 || len(g.Roles) != 0) {
+		if g.Name != "analysts" {
+			continue
+		}
+		found = true
+		if len(g.Members) != 0 || len(g.Roles) != 0 {
 			t.Fatalf("explicit empty list did not clear: members=%+v roles=%+v", g.Members, g.Roles)
 		}
+	}
+	if !found {
+		t.Fatal("group analysts disappeared before the clearing assertion")
+	}
+}
+
+// An apply that lists an enabled connection with only name+alias must keep the
+// stored require_group/allowed_roles instead of clearing them, and a genuine
+// restriction change must be planned as an update.
+func TestApplyWorkspaceConfigConnectionPresence(t *testing.T) {
+	f := setup(t)
+	var connID, wsID string
+	must(t, f.s.DB.QueryRow(ctx, `insert into meadow.connections(name, kind, account, auth_method, availability)
+		values ('warehouse','snowflake','acct','oauth_user','all') returning id`).Scan(&connID))
+	if err := f.s.EnableWorkspaceConnection(ctx, f.wsA.ID, f.owner.ID, connID, "wh_prod", "analysts", []string{"ANALYST"}); err != nil {
+		t.Fatal(err)
+	}
+
+	partial := parseConfig(t, "connections:\n  - name: warehouse\n    alias: wh_prod\n")
+	res, err := f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, partial, false)
+	must(t, err)
+	if c := changeFor(res.Changes, "connection", "warehouse"); c == nil || c.Action != "noop" {
+		t.Fatalf("partial apply changed an already-correct connection: %+v", res.Changes)
+	}
+	if err := f.s.DB.QueryRow(ctx, `select workspace_id::text from meadow.workspace_connections where connection_id = $1`, connID).Scan(&wsID); err != nil {
+		t.Fatal(err)
+	}
+	var reqGroup string
+	var roles []string
+	if err := f.s.DB.QueryRow(ctx, `select require_group, allowed_roles from meadow.workspace_connections where connection_id = $1`, connID).Scan(&reqGroup, &roles); err != nil {
+		t.Fatal(err)
+	}
+	if reqGroup != "analysts" || !sameStringSet(roles, []string{"ANALYST"}) {
+		t.Fatalf("absent keys cleared the restrictions: %q %v", reqGroup, roles)
+	}
+
+	changed := parseConfig(t, "connections:\n  - name: warehouse\n    alias: wh_prod\n    require_group: support\n")
+	res, err = f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, changed, false)
+	must(t, err)
+	if c := changeFor(res.Changes, "connection", "warehouse"); c == nil || c.Action != "update" {
+		t.Fatalf("restriction change not planned as update: %+v", res.Changes)
+	}
+	if err := f.s.DB.QueryRow(ctx, `select require_group, allowed_roles from meadow.workspace_connections where connection_id = $1`, connID).Scan(&reqGroup, &roles); err != nil {
+		t.Fatal(err)
+	}
+	if reqGroup != "support" || !sameStringSet(roles, []string{"ANALYST"}) {
+		t.Fatalf("apply wrote the wrong restrictions: %q %v", reqGroup, roles)
 	}
 }
