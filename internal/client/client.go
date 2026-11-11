@@ -228,6 +228,21 @@ func (c *Client) ApplyConfig(w, yamlText string, dryRun, instance bool) (map[str
 	return out, c.Do("POST", path, map[string]any{"yaml": yamlText, "dry_run": dryRun}, &out)
 }
 
+// ExportConfig returns the current workspace or instance state as a meadow/v1
+// document, plus warnings for anything that could not be exported.
+func (c *Client) ExportConfig(w string, instance bool) (string, []string, error) {
+	path := "/api/v1/admin/config/export"
+	if !instance {
+		path = ws(w) + "/config/export"
+	}
+	var out struct {
+		YAML     string   `json:"yaml"`
+		Warnings []string `json:"warnings"`
+	}
+	err := c.Do("GET", path, nil, &out)
+	return out.YAML, out.Warnings, err
+}
+
 func (c *Client) Schema() ([]byte, error) {
 	req, _ := http.NewRequest("GET", c.URL+"/api/v1/manifest/schema", nil)
 	var b []byte

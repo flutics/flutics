@@ -1,4 +1,4 @@
-# Config as code: `meadow apply` (MDW-30)
+# Config as code: `meadow apply` and `meadow infra` (MDW-30, MDW-115, MDW-116)
 
 Declarative YAML for roles, groups, workspace settings and connection
 enablement, applied through the API and the `meadow` CLI. The same document is
@@ -22,13 +22,14 @@ secrets and SSO config hold secrets and stay out of git by design.
 
 Explicitly out of scope for v1: user creation (SCIM), app publishing, secret
 values, deletions of roles/groups that are absent from the file (`apply` never
-prunes; report-only drift is a later item).
+prunes; `meadow infra plan` reports drift for the keys the file covers but does
+not detect items missing from it).
 
 ## HTTP contract
 
 ```
-POST /api/v1/workspaces/{ws}/config/apply     Session, workspaces:update
-POST /api/v1/admin/config/apply               Session, instance admin
+POST /api/v1/workspaces/{ws}/config/apply     User (session or PAT), workspaces:update
+POST /api/v1/admin/config/apply               User (session or PAT), instance admin
 Body: {"yaml": "<file text>", "dry_run": false}
 ```
 
@@ -58,6 +59,31 @@ steps committed and is audited as `config.apply.failed`; re-running the same
 file converges. Groups whose `source` is `scim` keep their name and membership;
 their roles may still be changed.
 
+## Export
+
+```
+GET /api/v1/workspaces/{ws}/config/export    User (session or PAT), workspaces:read
+GET /api/v1/admin/config/export              User (session or PAT), instance admin
+```
+
+Both return `{"yaml": "<document>", "warnings": [...]}`. The workspace document
+contains `apiVersion`, the workspace slug, custom roles (name, description,
+permissions), groups (name, description, roles by name, members by email),
+settings (agent switches, `budget_per_hour`, `sharing_enabled`) and enabled
+connections (name, alias, `require_group`, `allowed_roles`, `enabled: true`).
+Instance export contains `apiVersion` and branding only
+(`company_name`, `primary_color`, `primary_color_dark`).
+
+Secrets, tokens, connection credentials and personal access tokens are never
+serialized. Built-in roles are omitted because they cannot be edited (groups
+that reference them still name them). Connections are exported as enablement
+only: definitions and credentials stay in **Settings → Connections**, and the
+response carries a warning saying so.
+
+The output is re-parseable by `configfile.Parse`, sorts roles, groups, members
+and connections so the file does not churn in git, and applies back against the
+same instance as all-noop (`meadow infra plan` reports `no drift`).
+
 ## CLI
 
 ```bash
@@ -69,16 +95,41 @@ meadow apply --instance           # instance branding (instance admins)
 
 Exit code 1 on validation errors, 0 otherwise (including an empty plan).
 
+`meadow infra` manages the same documents without touching the app scaffolder:
+
+```bash
+meadow infra init [--dir .] [--force]
+meadow infra import [-o meadow.config.yaml] [--workspace WS] [--instance]
+meadow infra plan [FILE] [--instance]
+meadow infra apply [FILE] [--auto-approve] [--instance]
+```
+
+- `init` writes a commented starter `meadow.config.yaml` and a `.gitignore` for
+  local files; it refuses to overwrite either without `--force`.
+- `import` calls the export endpoint and writes the YAML to `-o` (default
+  `meadow.config.yaml`, `-o -` for stdout). It needs a logged-in CLI.
+- `plan` prints one line per change like `apply --dry-run` and exits `1` when
+  anything is not `noop`, so CI can gate on drift. It exits `0` when there is no
+  drift or no changes, and prints a final summary line.
+- `apply` requests the plan first. With `--auto-approve` it applies immediately;
+  on a TTY it asks `Apply these changes? [y/N]`; otherwise it refuses and names
+  `--auto-approve` instead of applying unattended. Changes are then applied and
+  the result and count are printed.
+- `--instance` selects the instance (branding) scope for import, plan and apply.
+
+`meadow apply --dry-run` remains an alias for a plan against a single file.
+
 ## Implementation map
 
 | Piece | File |
 | --- | --- |
 | Parse + strict validation (`yaml.v3`, `KnownFields`) | `internal/configfile/configfile.go` |
 | Reconcile (pure plan + apply) | `internal/core/config_apply.go` |
-| HTTP handlers + routes | `internal/server/config_apply.go`, `internal/server/routes.go` |
-| API client | `internal/client/client.go` (`ApplyConfig`) |
-| CLI subcommand | `cmd/meadow/main.go` (`apply`) |
-| Tests | `internal/configfile/configfile_test.go`, `internal/core/config_apply_test.go`, `internal/server/config_apply_test.go` |
+| Export (workspace + instance) | `internal/core/config_export.go` |
+| HTTP handlers + routes | `internal/server/config_apply.go`, `internal/server/config_export.go`, `internal/server/routes.go` |
+| API client | `internal/client/client.go` (`ApplyConfig`, `ExportConfig`) |
+| CLI subcommands | `cmd/meadow/main.go` (`apply`), `cmd/meadow/infra.go` (`infra`) |
+| Tests | `internal/configfile/configfile_test.go`, `internal/core/config_apply_test.go`, `internal/server/config_apply_test.go`, `internal/server/config_export_test.go`, `cmd/meadow/apply_test.go`, `cmd/meadow/infra_test.go` |
 
 Reconcile is planned first into a `[]Change`, then executed in one pass; each
 step compares the desired state with the current state read from `internal/core`
@@ -101,7 +152,8 @@ audit rows and cluster notifications stay in one place.
   than silently ignored.
 - `apply` cannot delete roles, groups or members that the file omits. A
   connection listed with `enabled: false` that is not enabled is a `noop` plus a
-  warning, not an error; there is no drift report yet.
+  warning, not an error. `meadow infra plan` reports drift for the keys in the
+  file; it does not prune or detect state that is absent from the file.
 - Every successful apply is audited once as `config.apply` (or
   `config.apply.instance`) with the change count. A database failure during
   execution is audited as `config.apply.failed` with the error, because earlier
@@ -110,6 +162,8 @@ audit rows and cluster notifications stay in one place.
 ## Rollout
 
 1. API + CLI shipped in MDW-30 (additive, permission-gated, no feature flag).
-2. Documented in `README.md`, `CHANGELOG.md` and this page.
-3. Later: prune support, drift reporting, instance settings beyond branding, and
-   a Terraform provider over the same endpoint.
+2. Export and `meadow infra` shipped in MDW-115/116.
+3. Documented in `README.md`, `CHANGELOG.md` and this page.
+4. Later: prune support, drift detection for items missing from the file,
+   instance settings beyond branding, and a Terraform provider over the same
+   endpoint.
