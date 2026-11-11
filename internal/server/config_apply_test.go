@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/meadow-platform/meadow/internal/configfile"
 	"github.com/meadow-platform/meadow/internal/rbac"
 )
 
@@ -183,5 +184,71 @@ func TestConfigApplyRequiresPerActionPermissions(t *testing.T) {
 		if g["name"] == "ghost" {
 			t.Fatal("group with an unknown role was created")
 		}
+	}
+}
+
+// A partial file that touches an existing privileged group must not let a
+// caller with only groups:update change its membership.
+func TestConfigApplyExistingGroupEscalationBlocked(t *testing.T) {
+	e := setup(t)
+	base := "/api/v1/workspaces/ws-a"
+
+	adminRole := e.svc.BuiltinRoleID(ctx, "Admin")
+	g, err := e.svc.CreateGroup(ctx, e.wsA.ID, "admins", "", "local", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.SetSubjectRoles(ctx, e.wsA.ID, "group", g.ID, []string{adminRole}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Caller limited to groups:update + workspaces:update (not Admin's perms).
+	if _, err := e.svc.CreateRole(ctx, e.wsA.ID, "GroupClerk", "", []string{rbac.GroupsUpdate, rbac.WorkspacesUpdate}); err != nil {
+		t.Fatal(err)
+	}
+	roles, err := e.svc.ListRoles(ctx, e.wsA.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var clerk string
+	for _, r := range roles {
+		if r.Name == "GroupClerk" {
+			clerk = r.ID
+		}
+	}
+	if err := e.svc.SetSubjectRoles(ctx, e.wsA.ID, "user", e.users["member"].ID, []string{clerk}); err != nil {
+		t.Fatal(err)
+	}
+	limited := e.login("member")
+
+	// members-only edit of an existing Admin-bearing group: 403.
+	if st := limited.do("POST", base+"/config/apply", map[string]any{"yaml": "groups:\n  - name: admins\n    members: [member@t.test]\n"}, nil); st != 403 {
+		t.Fatalf("membership change on privileged group: want 403, got %d", st)
+	}
+	// rename without groups:update-on-privileged-group: 403.
+	if st := limited.do("POST", base+"/config/apply", map[string]any{"yaml": "groups:\n  - name: admins2\n    members: []\n"}, nil); st != 403 {
+		t.Fatalf("create without groups:create: want 403, got %d", st)
+	}
+}
+
+// A connection listed with the same alias but different restrictions is an
+// update, and an omitted restriction key keeps the stored value.
+func TestConfigApplyConnectionPresence(t *testing.T) {
+	doc, err := configfile.Parse([]byte(`
+connections:
+  - name: warehouse
+    alias: wh
+  - name: other
+    alias: ot
+    require_group: support
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.Connections[0].RequireGroupSet || doc.Connections[0].AllowedRolesSet {
+		t.Fatal("omitted restriction reported as present")
+	}
+	if !doc.Connections[1].RequireGroupSet {
+		t.Fatal("explicit require_group reported as absent")
 	}
 }

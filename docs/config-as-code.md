@@ -51,9 +51,12 @@ Response:
 malformed document, an unknown key or an unknown permission, and `422` for
 references that cannot resolve (unknown role, member email or instance
 connection, a built-in role with changed permissions, or a SCIM group the file
-would rename or re-member). Nothing is written unless the whole document
-validates, so a partially applied file cannot happen. Groups whose `source` is
-`scim` keep their name and membership; their roles may still be changed.
+would rename or re-member). Validation runs before the first write, so a
+document that fails validation changes nothing. Execution then runs step by step
+without a wrapping transaction: a database error midway leaves the earlier
+steps committed and is audited as `config.apply.failed`; re-running the same
+file converges. Groups whose `source` is `scim` keep their name and membership;
+their roles may still be changed.
 
 ## CLI
 

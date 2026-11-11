@@ -128,12 +128,14 @@ func setDiff(a, b []string) (added, removed []string) {
 // failure is recorded in the audit log instead of being reported as a clean
 // no-op.
 func (s *Service) ApplyWorkspaceConfig(ctx context.Context, wsID, actorID string, doc *configfile.Document, dryRun bool) (res *ApplyResult, err error) {
+	var planned int
 	var writing bool
 	defer func() {
 		// A database error mid-execution leaves earlier changes committed. Record
-		// that loudly instead of letting the caller assume a clean rollback.
+		// that loudly instead of letting the caller assume a clean rollback. res is
+		// nil on these paths, so the count comes from the plan snapshot.
 		if err != nil && writing {
-			s.Audit(ctx, wsID, actorID, "", "config.apply.failed", wsID, map[string]any{"planned": len(res.Changes), "error": err.Error()})
+			s.Audit(ctx, wsID, actorID, "", "config.apply.failed", wsID, map[string]any{"planned": planned, "error": err.Error()})
 		}
 	}()
 	plan, err := s.planWorkspaceConfig(ctx, wsID, doc)
@@ -159,7 +161,7 @@ func (s *Service) ApplyWorkspaceConfig(ctx context.Context, wsID, actorID string
 	if dryRun {
 		return res, nil
 	}
-	writing = true
+	planned = len(res.Changes)
 
 	roleIDs := map[string]string{}
 	roles, err := s.ListRoles(ctx, wsID)
@@ -169,6 +171,9 @@ func (s *Service) ApplyWorkspaceConfig(ctx context.Context, wsID, actorID string
 	for _, r := range roles {
 		roleIDs[strings.ToLower(r.Name)] = r.ID
 	}
+	// Set only immediately before the first write, so a pure read failure is not
+	// recorded as a committed partial apply.
+	writing = true
 	for _, rp := range plan.roles {
 		switch rp.action {
 		case "create":
@@ -544,14 +549,22 @@ func (s *Service) planConnections(ctx context.Context, wsID string, in []configf
 		key := strings.ToLower(c.Name)
 		if on {
 			if cur, ok := enabled[key]; ok {
-				if cur.Alias == c.Alias && cur.RequireGroup == c.RequireGroup && sameStringSet(cur.AllowedRoles, c.AllowedRoles) {
+				wantReq := cur.RequireGroup
+				if c.RequireGroupSet {
+					wantReq = c.RequireGroup
+				}
+				wantRoles := cur.AllowedRoles
+				if c.AllowedRolesSet {
+					wantRoles = c.AllowedRoles
+				}
+				if cur.Alias == c.Alias && cur.RequireGroup == wantReq && sameStringSet(cur.AllowedRoles, wantRoles) {
 					plans = append(plans, &connectionPlan{action: "noop", id: cur.ID, name: c.Name, alias: c.Alias,
 						change: Change{Kind: "connection", Action: "noop", Name: c.Name, Detail: "already enabled as " + cur.Alias}})
 					continue
 				}
-				plans = append(plans, &connectionPlan{action: "update", id: cur.ID, name: c.Name, alias: c.Alias, requireGroup: c.RequireGroup,
-					allowedRoles: c.AllowedRoles, change: Change{Kind: "connection", Action: "update", Name: c.Name,
-						Detail: connectionDetail(cur, c)}})
+				plans = append(plans, &connectionPlan{action: "update", id: cur.ID, name: c.Name, alias: c.Alias, requireGroup: wantReq,
+					allowedRoles: wantRoles, change: Change{Kind: "connection", Action: "update", Name: c.Name,
+						Detail: connectionDetail(cur, c, wantReq, wantRoles)}})
 				continue
 			}
 			id, ok := availByName[key]
@@ -630,16 +643,18 @@ func boolChange(name string, old, next bool) Change {
 
 // connectionDetail names every field that differs, so a same-alias apply with a
 // changed require_group or allowed_roles is not silently reported as a noop.
-func connectionDetail(cur enabledConnection, want configfile.Connection) string {
+// wantReq/wantRoles are the effective values: a key the file omits keeps the
+// stored one instead of clearing it.
+func connectionDetail(cur enabledConnection, want configfile.Connection, wantReq string, wantRoles []string) string {
 	parts := []string{}
 	if cur.Alias != want.Alias {
 		parts = append(parts, fmt.Sprintf("alias: %s -> %s", cur.Alias, want.Alias))
 	}
-	if cur.RequireGroup != want.RequireGroup {
-		parts = append(parts, fmt.Sprintf("require_group: %q -> %q", cur.RequireGroup, want.RequireGroup))
+	if cur.RequireGroup != wantReq {
+		parts = append(parts, fmt.Sprintf("require_group: %q -> %q", cur.RequireGroup, wantReq))
 	}
-	if !sameStringSet(cur.AllowedRoles, want.AllowedRoles) {
-		parts = append(parts, fmt.Sprintf("allowed_roles: %s -> %s", nameList(cur.AllowedRoles), nameList(want.AllowedRoles)))
+	if !sameStringSet(cur.AllowedRoles, wantRoles) {
+		parts = append(parts, fmt.Sprintf("allowed_roles: %s -> %s", nameList(cur.AllowedRoles), nameList(wantRoles)))
 	}
 	return strings.Join(parts, "; ")
 }
