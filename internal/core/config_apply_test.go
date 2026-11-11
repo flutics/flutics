@@ -332,3 +332,66 @@ func TestApplyWorkspaceConfigConnectionPresence(t *testing.T) {
 		t.Fatalf("apply wrote the wrong restrictions: %q %v", reqGroup, roles)
 	}
 }
+
+// A hand-written partial file that omits description must not blank the stored
+// text, and an explicit description must still be applied.
+func TestApplyWorkspaceConfigDescriptionPresence(t *testing.T) {
+	f := setup(t)
+	full := parseConfig(t, `
+roles:
+  - name: Support
+    description: Handles cases
+    permissions: [apps:read]
+groups:
+  - name: analysts
+    description: Data team
+`)
+	if _, err := f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, full, false); err != nil {
+		t.Fatal(err)
+	}
+
+	partial := parseConfig(t, `
+roles:
+  - name: Support
+groups:
+  - name: analysts
+`)
+	res, err := f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, partial, false)
+	must(t, err)
+	for _, c := range res.Changes {
+		if c.Action != "noop" {
+			t.Fatalf("absent description planned a change: %+v", c)
+		}
+	}
+	roles, err := f.s.ListRoles(ctx, f.wsA.ID)
+	must(t, err)
+	for _, r := range roles {
+		if r.Name == "Support" && r.Description != "Handles cases" {
+			t.Fatalf("absent description wiped the role: %q", r.Description)
+		}
+	}
+	groups, err := f.s.ListGroups(ctx, f.wsA.ID)
+	must(t, err)
+	for _, g := range groups {
+		if g.Name == "analysts" && g.Description != "Data team" {
+			t.Fatalf("absent description wiped the group: %q", g.Description)
+		}
+	}
+
+	// An explicit value still wins.
+	changed := parseConfig(t, `
+groups:
+  - name: analysts
+    description: Renamed team
+`)
+	if _, err := f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, changed, false); err != nil {
+		t.Fatal(err)
+	}
+	groups, err = f.s.ListGroups(ctx, f.wsA.ID)
+	must(t, err)
+	for _, g := range groups {
+		if g.Name == "analysts" && g.Description != "Renamed team" {
+			t.Fatalf("explicit description not applied: %q", g.Description)
+		}
+	}
+}

@@ -23,13 +23,14 @@ func exportResponse(exp *core.ExportedConfig) (exportConfigResponse, error) {
 // document that re-applies as an all-noop.
 func (s *Server) exportWorkspaceConfig(c *Ctx) error {
 	// The document bundles state that is gated separately elsewhere: agent and
-	// sharing settings need workspaces:update, and group members need groups:read.
-	// Requiring only workspaces:read here would hand out data the caller cannot
+	// sharing settings need workspaces:update, and group members need
+	// groups:update (the normal group read redacts members without it). Requiring
+	// only workspaces:read here would hand out member emails the caller cannot
 	// read through the normal endpoints.
 	if err := c.Need(rbac.WorkspacesUpdate); err != nil {
 		return err
 	}
-	if err := c.Need(rbac.GroupsRead); err != nil {
+	if err := c.Need(rbac.GroupsUpdate); err != nil {
 		return err
 	}
 	exp, err := s.Svc.ExportWorkspaceConfig(c.R.Context(), c.WS.ID, c.WS.Slug)

@@ -33,6 +33,9 @@ type Role struct {
 	// An absent key leaves the stored permissions alone; an explicit empty
 	// list clears them.
 	PermissionsSet bool `yaml:"-"`
+	// DescriptionSet reports whether the file mentions description, so a
+	// hand-written partial file does not silently blank the stored text.
+	DescriptionSet bool `yaml:"-"`
 }
 
 // Group is a workspace group. Members are email addresses.
@@ -46,6 +49,8 @@ type Group struct {
 	// them. Without this an apply of a partial file would empty both.
 	RolesSet   bool `yaml:"-"`
 	MembersSet bool `yaml:"-"`
+	// DescriptionSet is the same idea for the group description.
+	DescriptionSet bool `yaml:"-"`
 }
 
 // Settings holds only the workspace settings present in the file.
@@ -74,6 +79,9 @@ type Connection struct {
 	// it on re-apply.
 	RequireGroupSet bool `yaml:"-"`
 	AllowedRolesSet bool `yaml:"-"`
+	// AliasSet reports whether the file mentions alias. An absent alias keeps
+	// the stored one instead of clearing it, because apps reference the alias.
+	AliasSet bool `yaml:"-"`
 }
 
 // Branding is the instance-scope subset that is safe to keep in git.
@@ -224,6 +232,7 @@ func Parse(b []byte) (*Document, error) {
 		r.Description = strings.TrimSpace(r.Description)
 		r.Permissions = trimAll(r.Permissions)
 		r.PermissionsSet = nodeHasKey(&raw.Roles[i], "permissions")
+		r.DescriptionSet = nodeHasKey(&raw.Roles[i], "description")
 		doc.Roles = append(doc.Roles, r)
 	}
 	for i := range raw.Groups {
@@ -237,6 +246,7 @@ func Parse(b []byte) (*Document, error) {
 		g.Members = trimAll(g.Members)
 		g.RolesSet = nodeHasKey(&raw.Groups[i], "roles")
 		g.MembersSet = nodeHasKey(&raw.Groups[i], "members")
+		g.DescriptionSet = nodeHasKey(&raw.Groups[i], "description")
 		doc.Groups = append(doc.Groups, g)
 	}
 	if raw.Settings.Kind != 0 {
@@ -265,6 +275,7 @@ func Parse(b []byte) (*Document, error) {
 		c.AllowedRoles = trimAll(c.AllowedRoles)
 		c.RequireGroupSet = nodeHasKey(&raw.Connections[i], "require_group")
 		c.AllowedRolesSet = nodeHasKey(&raw.Connections[i], "allowed_roles")
+		c.AliasSet = nodeHasKey(&raw.Connections[i], "alias")
 		doc.Connections = append(doc.Connections, c)
 	}
 	if raw.Branding.Kind != 0 {
