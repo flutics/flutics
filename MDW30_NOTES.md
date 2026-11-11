@@ -167,3 +167,34 @@ ok  .../internal/core       298.697s
 ok  .../internal/server     341.492s
 ok  .../cmd/meadow          0.024s
 ```
+
+## QA round 3 — four blocking defects, all fixed
+
+Reviewed head `ad0705b`; the fixes below were already in the working tree when
+the review landed.
+
+1. **Panic in the failure audit.** The defer called `len(res.Changes)` while the
+   named `res` is `nil` on every mid-run error path, so a database error after
+   the first write would `SIGSEGV` instead of auditing. Now a separate
+   `planned` counter is captured before execution and used in the defer.
+2. **Existing-group escalation.** The gate only inspected roles listed in the
+   file, so a partial file naming an existing group with `members:` and no
+   `roles:` passed with `groups:update` alone and could add people to a group
+   carrying Admin/Owner. The gate now runs `checkGroupRoles` over the group's
+   *current* roles for every existing group the file touches.
+3. **Connection restrictions stripped.** `Connection` gained
+   `RequireGroupSet`/`AllowedRolesSet` (`nodeHasKey`), so an omitted key keeps
+   the stored `require_group`/`allowed_roles` instead of clearing them on
+   re-apply. Only present fields are diffed and written.
+4. **Doc still claimed atomicity.** Reworded to the honest guarantee: validation
+   precedes the first write; a mid-run database error leaves earlier steps
+   committed and is audited as `config.apply.failed`.
+
+Non-blocking also addressed: `writing` is set immediately before the first
+write (a pure read failure is not reported as a partial apply); creating a group
+with roles now needs `groups:update` as `POST /groups` does; new tests
+`TestConfigApplyExistingGroupEscalationBlocked` and
+`TestConfigApplyConnectionPresence`; partial-apply assertions now fail when the
+role/group is missing rather than silently skipping.
+
+Gates (DB idle): build ok, vet ok, configfile/core/server/cmd/meadow all ok.

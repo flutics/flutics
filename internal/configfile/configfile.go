@@ -69,6 +69,11 @@ type Connection struct {
 	RequireGroup string   `yaml:"require_group,omitempty"`
 	AllowedRoles []string `yaml:"allowed_roles,omitempty"`
 	Enabled      *bool    `yaml:"enabled,omitempty"`
+	// RequireGroupSet and AllowedRolesSet report whether the file mentions the
+	// key, so an omitted restriction keeps the stored value instead of clearing
+	// it on re-apply.
+	RequireGroupSet bool `yaml:"-"`
+	AllowedRolesSet bool `yaml:"-"`
 }
 
 // Branding is the instance-scope subset that is safe to keep in git.
@@ -258,6 +263,8 @@ func Parse(b []byte) (*Document, error) {
 		c.Alias = strings.TrimSpace(c.Alias)
 		c.RequireGroup = strings.TrimSpace(c.RequireGroup)
 		c.AllowedRoles = trimAll(c.AllowedRoles)
+		c.RequireGroupSet = nodeHasKey(&raw.Connections[i], "require_group")
+		c.AllowedRolesSet = nodeHasKey(&raw.Connections[i], "allowed_roles")
 		doc.Connections = append(doc.Connections, c)
 	}
 	if raw.Branding.Kind != 0 {

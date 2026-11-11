@@ -235,20 +235,32 @@ groups:
 
 	roles, err := f.s.ListRoles(ctx, f.wsA.ID)
 	must(t, err)
+	found := false
 	for _, r := range roles {
-		if r.Name == "Support" && !sameStringSet(r.Permissions, []string{"apps:read", "apps:execute"}) {
-			t.Fatalf("absent permissions wiped the role: %+v", r.Permissions)
+		if r.Name == "Support" {
+			found = true
+			if !sameStringSet(r.Permissions, []string{"apps:read", "apps:execute"}) {
+				t.Fatalf("absent permissions wiped the role: %+v", r.Permissions)
+			}
 		}
+	}
+	if !found {
+		t.Fatal("role Support disappeared")
 	}
 	groups, err := f.s.ListGroups(ctx, f.wsA.ID)
 	must(t, err)
+	found = false
 	for _, g := range groups {
 		if g.Name != "analysts" {
 			continue
 		}
+		found = true
 		if len(g.Members) != 1 || len(g.Roles) != 1 {
 			t.Fatalf("absent keys wiped the group: members=%+v roles=%+v", g.Members, g.Roles)
 		}
+	}
+	if !found {
+		t.Fatal("group analysts disappeared")
 	}
 
 	cleared := parseConfig(t, `
