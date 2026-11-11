@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- **Config as code (MDW-30):** `meadow apply [FILE]` reconciles roles, groups, agent/sharing settings and connection enablement from a declarative `meadow.config.yaml`, with `--dry-run`, `--instance` (branding only) and `--workspace`. The API is `POST /api/v1/workspaces/{ws}/config/apply` (session, `workspaces:update`) and `POST /api/v1/admin/config/apply` (instance admin). Applies are idempotent, validate the whole document before writing, never prune omitted roles/groups, and audit as `config.apply`. See [`docs/config-as-code.md`](docs/config-as-code.md).
 - **Distributed tracing (PR-18):** OpenTelemetry spans for every HTTP request and every pgx query, exported over OTLP/HTTP. Tracing is off unless `MEADOW_OTLP_ENDPOINT` is set, so self-hosted instances are unaffected. The HTTP server span continues an incoming W3C `traceparent`, so a trace can start at a proxy or load balancer; query spans carry `db.system`, the command tag and a truncated statement (never arguments), plus `meadow.app_id` and `meadow.query_id` when the statement came from a declared query. Access logs gain `trace_id` when a trace is active. Plain HTTP and TLS follow the endpoint URL scheme. See [`docs/hosting/observability/README.md`](docs/hosting/observability/README.md).
 
 ### Fixed
