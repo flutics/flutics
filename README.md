@@ -292,6 +292,21 @@ meadow apply --dry-run            # print the plan only
 meadow apply --instance           # instance branding (instance admins)
 ```
 
+Export the current state and manage the file with `meadow infra`:
+
+```bash
+meadow infra init                 # commented starter file + .gitignore
+meadow infra import               # write the current state to meadow.config.yaml
+meadow infra import -o -          # same, to stdout
+meadow infra plan                 # exit 1 when the file differs from the server
+meadow infra apply                # plan, confirm, then apply
+meadow infra apply --auto-approve # apply without the prompt (CI)
+```
+
+`infra import`, `plan` and `apply` accept `--instance` for instance branding and
+`--workspace WS` to pick a workspace. Apply refuses to run unattended without
+`--auto-approve`. Exports never include credentials or secrets.
+
 Connection credentials and other secrets stay out of the file; definitions live
 in **Settings → Connections**. See [`docs/config-as-code.md`](docs/config-as-code.md).
 

@@ -92,6 +92,7 @@ func (s *Server) buildRoutes() []Route {
 		{"GET", ws + "/agent/settings", User, rbac.WorkspacesUpdate, s.agentSettingsGet},
 		{"PUT", ws + "/agent/settings", Session, rbac.WorkspacesUpdate, s.agentSettingsPut},
 		{"POST", ws + "/config/apply", User, rbac.WorkspacesUpdate, s.applyWorkspaceConfig},
+		{"GET", ws + "/config/export", User, rbac.WorkspacesRead, s.exportWorkspaceConfig},
 
 		{"GET", ws + "/apps/{slug}/audience", User, rbac.AppsRead, s.getAppAudience},
 		{"PUT", ws + "/apps/{slug}/audience", User, rbac.AppsUpdate, s.putAppAudience},
@@ -225,6 +226,7 @@ func (s *Server) buildRoutes() []Route {
 		{"DELETE", "/api/v1/admin/secrets/{name}", Session, InstanceAdmin, s.deleteInstanceSecret},
 		// --- Sprint 3 / Track A: branding admin, workspace secrets for instance admins ---
 		{"POST", "/api/v1/admin/config/apply", User, InstanceAdmin, s.applyInstanceConfig},
+		{"GET", "/api/v1/admin/config/export", User, InstanceAdmin, s.exportInstanceConfig},
 		{"GET", "/api/v1/admin/branding", Session, InstanceAdmin, s.getInstanceBranding},
 		{"PUT", "/api/v1/admin/branding", Session, InstanceAdmin, s.putInstanceBranding},
 		{"POST", "/api/v1/admin/branding/{kind}", Session, InstanceAdmin, s.uploadInstanceBrandingAsset},
