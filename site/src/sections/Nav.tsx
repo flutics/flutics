@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { APP_URL } from '../config';
+import { DEMO_URL } from '../config';
 import { Icon } from '../ui';
 
 const links = [
@@ -46,11 +46,8 @@ export function Nav() {
           <button className="icon-btn" onClick={toggle} aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}>
             <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={18} />
           </button>
-          <a className="btn ghost sm signin" href={`${APP_URL}/login`}>
-            Sign in
-          </a>
-          <a className="btn primary sm" href="#pricing">
-            Get started
+          <a className="btn primary sm" href={DEMO_URL}>
+            Book a demo
           </a>
           <button className="icon-btn menu-btn" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="nav-links" aria-label="Menu">
             <Icon name={open ? 'x' : 'menu'} size={18} />

@@ -1,8 +1,8 @@
-import { APP_URL, CONTACT_URL, SELF_HOST_URL } from '../config';
+import { DEMO_URL, SELF_HOST_URL } from '../config';
 import { pricing } from '../data/pricing';
 import { Icon, Reveal, SectionHead } from '../ui';
 
-const hrefs: Record<string, string> = { 'self-host': SELF_HOST_URL, app: `${APP_URL}/login`, contact: CONTACT_URL };
+const hrefs: Record<string, string> = { 'self-host': SELF_HOST_URL, app: DEMO_URL, contact: DEMO_URL };
 
 export function Pricing() {
   return (
@@ -11,7 +11,7 @@ export function Pricing() {
         <SectionHead
           center
           eyebrow="Pricing"
-          title={<span id="price-title">One edition. Pay us to run it.</span>}
+          title={<span id="price-title">One edition, source available. Pay us to run it.</span>}
           lead="Every feature ships in the self-hosted build. Managed Cloud, support and consulting are how we make money."
         />
         {pricing.placeholder && (
@@ -60,11 +60,9 @@ export function Pricing() {
                   <span className="amt">{s.price}</span>
                   <span className="unit">{s.unit}</span>
                 </div>
-                {CONTACT_URL && (
-                  <a className="btn ghost" href={CONTACT_URL}>
-                    Talk to us
-                  </a>
-                )}
+                <a className="btn ghost" href={DEMO_URL}>
+                  Talk to us
+                </a>
                 <ul>
                   {s.features.map((f) => (
                     <li key={f}>

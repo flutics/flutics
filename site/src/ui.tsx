@@ -39,18 +39,6 @@ export function SectionHead({ eyebrow, title, lead, center }: { eyebrow: string;
   );
 }
 
-export function Frame({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div className="frame">
-      <div className="frame-bar" aria-hidden="true">
-        <i /> <i /> <i />
-        <span>{title}</span>
-      </div>
-      {children}
-    </div>
-  );
-}
-
 const paths: Record<string, string> = {
   code: 'M8 7l-5 5 5 5M16 7l5 5-5 5',
   shield: 'M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6l8-3z',

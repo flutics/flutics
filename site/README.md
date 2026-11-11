@@ -20,9 +20,15 @@ variables (`.env.production` holds the defaults; `.env.example` documents them):
 | Variable | Default | Used for |
 |---|---|---|
 | `VITE_SITE_URL` | `https://meadow.example.com` | canonical and Open Graph URLs |
-| `VITE_APP_URL` | `https://app.meadow.example.com` | "Open Meadow", "Sign in", MCP and CLI examples |
-| `VITE_CONTACT_URL` | empty | "Talk to us" and footer "Contact" (a `mailto:` or form URL); empty hides both |
+| `VITE_APP_URL` | `https://app.meadow.example.com` | MCP and CLI examples only; never a call to action, because every instance has its own hostname |
+| `VITE_CONTACT_URL` | empty | optional external contact destination; when set, "Book a demo" and "Talk to us" point here instead of the on-page form |
+| `VITE_CONTACT_ENDPOINT` | empty | URL that receives the demo request as JSON |
+| `VITE_CONTACT_EMAIL` | empty | address the form falls back to (`mailto:`) when no endpoint is set |
 | `VITE_REPO_URL` | empty | footer "Source" link and the self-host buttons; empty points them at the self-host FAQ |
+
+The demo request form is always present. With neither `VITE_CONTACT_ENDPOINT`
+nor `VITE_CONTACT_EMAIL` set it says sending is not configured rather than
+pretending the request was delivered.
 
 ```bash
 VITE_SITE_URL=https://meadow.example.com VITE_APP_URL=https://apps.example.com npm run build
@@ -44,8 +50,13 @@ and permission.
 
 ## Images
 
-- Product screenshots: `public/screens/*.webp`, converted from
-  `../docs/screenshots/` (seeded demo data). Refresh them when the UI changes.
+- **No product screenshots.** The hero and the gallery render a live demo
+  instead (`src/demo/`). It is real DOM driven by the rows in
+  `src/demo/data.ts`: switching the signed-in person narrows the table the way
+  row-level security does, advancing a deal recalculates the Revenue Report, and
+  "View manifest" shows the YAML behind the current app. Nothing is fetched, so
+  it works on a static host and costs no image bytes. Change the demo by editing
+  `data.ts`, not by re-capturing pictures.
 - Photos: `public/images/*.webp`, downloaded from Unsplash and served from this
   site (never hotlinked). Sources and photographer credits: [`CREDITS.md`](CREDITS.md).
   Add new photos the same way and record them there.

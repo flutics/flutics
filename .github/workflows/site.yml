@@ -37,6 +37,12 @@ jobs:
     timeout-minutes: 15
     env:
       PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT || 'meadow-site' }}
+      # Demo-request destination. Set ONE of these as a repository variable:
+      #   CONTACT_ENDPOINT  an HTTP endpoint that accepts the form as JSON
+      #   CONTACT_EMAIL     a mailto: fallback when no endpoint exists
+      # With neither set the form renders but says sending is not configured.
+      VITE_CONTACT_ENDPOINT: ${{ vars.CONTACT_ENDPOINT }}
+      VITE_CONTACT_EMAIL: ${{ vars.CONTACT_EMAIL }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 

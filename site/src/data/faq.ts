@@ -26,7 +26,7 @@ export const faq = [
   },
   {
     q: 'Which databases can apps query?',
-    a: 'Apps read and write Meadow’s Postgres, one schema per app, and can import other apps’ exported views. Snowflake connections can already be registered and declared in a manifest; running Snowflake queries is in development.',
+    a: 'Apps read and write Meadow’s Postgres, one schema per app, and can import other apps’ exported views. Snowflake connections are available too: register a connection with OAuth or keypair auth, declare it in a manifest, and set the query’s role (defaulting to the connection’s default role); Snowflake checks the caller may use it.',
   },
   {
     q: 'Are the prices final?',
@@ -39,6 +39,10 @@ export const faq = [
   {
     q: 'Is support included?',
     a: 'Self-hosted includes community support. Managed Cloud includes upgrades, backups and monitoring. A named support retainer and implementation consulting (20 hours across 10 weeks) are sold separately.',
+  },
+  {
+    q: 'Is Meadow open source?',
+    a: 'Not yet. The source is available to customers under a commercial licence: you can read the code that runs your data, self-host it, and audit it. The repository is not public today, so the site describes the self-hosted edition as “source available” rather than open source.',
   },
   {
     q: 'Can I move between self-hosted and Managed Cloud?',
