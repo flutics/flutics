@@ -41,6 +41,21 @@ them server-side; `get_app` fetches the full manifest.
 of the user's workspaces; `meadow workspace use SLUG` selects the default, and
 `meadow use SLUG` remains a shorthand. CI can use `MEADOW_PASSWORD` or
 `meadow login --password-stdin`.
+## Service tokens for automation
+
+Use workspace-owned service tokens for CI rather than sharing a personal login
+token. A workspace admin creates a token with only the needed permission scopes;
+its permissions do not include the creating admin's roles. The token value is
+shown once, and workspace admins can list or revoke service tokens:
+
+```bash
+meadow tokens create --name ci --scope workspaces:read --scope workspaces:update --workspace main
+meadow tokens list --workspace main
+meadow tokens revoke TOKEN_ID --workspace main
+```
+
+Config-as-code `meadow infra plan` and `meadow infra apply --auto-approve` use
+`workspaces:read` and `workspaces:update`.
 
 The server also serves these tools over HTTP at `https://<meadow host>/mcp`
 (Bearer personal access token). There is no filesystem there: pass `workspace`

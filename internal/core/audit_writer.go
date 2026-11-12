@@ -173,6 +173,8 @@ func normalizeActorKind(ctx context.Context, actor, fallback string) string {
 	switch rm.ActorKind {
 	case "session", "pat":
 		return "user"
+	case "service":
+		return "service"
 	case "app":
 		return "external"
 	case "mcp":

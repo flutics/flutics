@@ -68,7 +68,7 @@ func (c *Config) Save() error {
 	return os.WriteFile(p, b, 0o600)
 }
 
-// Client talks to the Meadow API with a personal access token.
+// Client talks to the Meadow API with a bearer token.
 type Client struct {
 	URL   string
 	Token string
@@ -256,6 +256,35 @@ func (c *Client) ExportConfig(w string, instance bool) (string, []string, error)
 	}
 	err := c.Do("GET", path, nil, &out)
 	return out.YAML, out.Warnings, err
+}
+
+type ServiceToken struct {
+	ID         string   `json:"id"`
+	Kind       string   `json:"kind"`
+	Name       string   `json:"name"`
+	Prefix     string   `json:"prefix"`
+	Scopes     []string `json:"scopes"`
+	CreatedAt  string   `json:"created_at"`
+	LastUsedAt string   `json:"last_used_at,omitempty"`
+}
+
+func (c *Client) CreateServiceToken(w, name string, scopes []string) (string, *ServiceToken, error) {
+	var out struct {
+		Token        string       `json:"token"`
+		ServiceToken ServiceToken `json:"service_token"`
+	}
+	err := c.Do("POST", ws(w)+"/service-tokens", map[string]any{"name": name, "scopes": scopes}, &out)
+	return out.Token, &out.ServiceToken, err
+}
+
+func (c *Client) ServiceTokens(w string) ([]ServiceToken, error) {
+	var out []ServiceToken
+	err := c.Do("GET", ws(w)+"/service-tokens", nil, &out)
+	return out, err
+}
+
+func (c *Client) RevokeServiceToken(w, id string) error {
+	return c.Do("DELETE", ws(w)+"/service-tokens/"+url.PathEscape(id), nil, nil)
 }
 
 func (c *Client) Schema() ([]byte, error) {
