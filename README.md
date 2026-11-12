@@ -298,7 +298,7 @@ Export the current state and manage the file with `meadow infra`:
 meadow infra init                 # commented starter file + .gitignore
 meadow infra import               # write the current state to meadow.config.yaml
 meadow infra import -o -          # same, to stdout
-meadow infra plan                 # exit 1 when the file differs from the server
+meadow infra plan                 # print drift as a diff; never fails on drift
 meadow infra apply                # plan, confirm, then apply
 meadow infra apply --auto-approve # apply without the prompt (CI)
 ```
