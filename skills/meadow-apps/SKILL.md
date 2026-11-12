@@ -64,6 +64,17 @@ explicitly, take the files `scaffold_app` returns, and call `publish_app` with
 `dir`. Imports must be relative or toolchain packages (`react`, `antd`,
 `@ant-design/icons`, `dayjs`, `@meadow/sdk`).
 
+## Workspace configuration as code
+
+The `meadow infra` CLI imports and applies workspace configuration separately
+from app manifests. `meadow infra plan --file infra/main.yaml` and
+`meadow infra apply --file infra/main.yaml` select an explicit file; `-f` is an
+alias, and this flag takes precedence over a positional file. Imported
+SCIM-managed groups carry informational `source: scim` and `external_id`
+markers. A plan reports attempted SCIM membership changes or renames as blocked
+warnings; membership remains managed by the identity provider. See
+[`docs/config-as-code.md`](../../docs/config-as-code.md).
+
 ## Manifest
 
 Unknown YAML keys are rejected at parse time (including `meadow validate` and
