@@ -61,6 +61,34 @@ func expectErr(t *testing.T, src, want string) {
 	}
 }
 
+func TestGroupViewsAreWorkspaceScoped(t *testing.T) {
+	wsA, wsB := "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"
+	setupSQL := func(ws string) string {
+		n := Names{Schema: "app_scope", ExportSchema: "exports_app_scope", Role: "app_scope_rt", WorkspaceID: ws}
+		p := BuildPlan(nil, mustParse(t, base), n)
+		for _, s := range p.Steps {
+			if s.Op == "setup" {
+				return strings.Join(s.SQL, "\n")
+			}
+		}
+		t.Fatal("no setup step")
+		return ""
+	}
+	a := setupSQL(wsA)
+	b := setupSQL(wsB)
+	for _, view := range []string{"meadow_groups", "meadow_group_members"} {
+		if !strings.Contains(a, `create or replace view "app_scope".`+view+" ") {
+			t.Fatalf("%s is not created", view)
+		}
+	}
+	if got := strings.Count(a, "where g.workspace_id = '"+wsA+"'::uuid"); got < 2 {
+		t.Fatalf("both group views must be scoped to workspace A, found %d predicates", got)
+	}
+	if strings.Contains(a, wsB) || !strings.Contains(b, wsB) {
+		t.Fatal("group views leak or lose the workspace predicate")
+	}
+}
+
 func TestRejectsBadSQL(t *testing.T) {
 	cases := map[string]string{
 		"delete from items":                                  "only SELECT",

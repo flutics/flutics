@@ -175,6 +175,9 @@ actions:
   `user` (a Meadow user id), `ref` (`table: other_table`, optional `on_delete: cascade`).
 - RLS helpers: `current_user_id()`, `current_user_email()`, `has_group('slug')`.
   `meadow_users` (id, name, email) is readable for display names.
+  `meadow_groups` (id, name, slug, description) and `meadow_group_members`
+  (group_id, user_id, email, name) expose the workspace's groups and their
+  active members; all three views are scoped to the app's workspace.
 - Queries use `:named` parameters only. Declare every argument with a `type`
   (or `ref: table.column`). Optional arguments arrive as NULL, so write
   `(:x is null or col = :x)`. `:user_id` / `:user_email` come from the session.

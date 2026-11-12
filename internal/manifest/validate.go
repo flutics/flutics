@@ -106,7 +106,12 @@ var PlatformColumns = []string{"id", "created_at", "created_by", "updated_at"}
 // ReservedArgs are injected server-side from the caller's session.
 var ReservedArgs = map[string]string{"user_id": "user", "user_email": "text"}
 
-var reservedTables = map[string]bool{"meadow_users": true, "users": false}
+var reservedTables = map[string]bool{
+	"meadow_users":         true,
+	"meadow_groups":        true,
+	"meadow_group_members": true,
+	"users":                false,
+}
 
 func isPlatformCol(n string) bool {
 	for _, p := range PlatformColumns {
@@ -192,7 +197,11 @@ func Validate(m *Manifest) *Result {
 		}
 		tables[t.Name] = t
 	}
-	allowed := map[string]bool{"meadow_users": true}
+	allowed := map[string]bool{
+		"meadow_users":         true,
+		"meadow_groups":        true,
+		"meadow_group_members": true,
+	}
 	for n := range tables {
 		allowed[n] = true
 	}
@@ -201,7 +210,6 @@ func Validate(m *Manifest) *Result {
 		viewAllowed[k] = v
 	}
 	importNames := map[string]bool{}
-	_ = exportRe
 	seenImports := map[string]bool{}
 	for i, s := range m.Imports {
 		p := fmt.Sprintf("imports[%d]", i)
