@@ -69,7 +69,7 @@ type Route struct {
 
 // Principal is the authenticated caller.
 type Principal struct {
-	Kind      string // session | pat | app
+	Kind      string // session | pat | service | app
 	UserID    string
 	Session   *core.Session
 	Token     *core.APIToken
@@ -479,10 +479,20 @@ func (s *Server) authenticate(r *http.Request, mode AuthMode) (*Principal, error
 				return nil, &core.Error{Status: 403, Msg: "this endpoint requires a browser session"}
 			}
 			t, err := s.Svc.APITokenByRaw(ctx, tok)
-			if err != nil {
+			if err != nil || t.Kind != "personal" {
 				return nil, &core.Error{Status: 401, Msg: "invalid or expired token"}
 			}
 			return &Principal{Kind: "pat", UserID: t.UserID, Token: t}, nil
+		}
+		if strings.HasPrefix(tok, "mdw_svc_") {
+			if mode == Session {
+				return nil, &core.Error{Status: 403, Msg: "this endpoint requires a browser session"}
+			}
+			t, err := s.Svc.APITokenByRaw(ctx, tok)
+			if err != nil || t.Kind != "service" {
+				return nil, &core.Error{Status: 401, Msg: "invalid or expired token"}
+			}
+			return &Principal{Kind: "service", Token: t}, nil
 		}
 		if strings.HasPrefix(tok, "mdw_oat_") {
 			if mode == Session {
@@ -582,7 +592,11 @@ func (s *Server) serveRoute(rt Route, w http.ResponseWriter, r *http.Request) {
 		writeErr(w, &core.Error{Status: 403, Msg: "oauth tokens are only valid for MCP"})
 		return
 	}
-	if !limiter.Allow(ctx, "api:"+p.UserID, 1200, time.Minute) {
+	limitKey := p.UserID
+	if p.Kind == "service" && p.Token != nil {
+		limitKey = "service:" + p.Token.ID
+	}
+	if !limiter.Allow(ctx, "api:"+limitKey, 1200, time.Minute) {
 		writeErr(w, &core.Error{Status: 429, Code: "rate_limited", Msg: "rate limit exceeded"})
 		return
 	}
@@ -599,32 +613,53 @@ func (s *Server) serveRoute(rt Route, w http.ResponseWriter, r *http.Request) {
 			writeErr(w, &core.Error{Status: 403, Msg: "token is not valid for this workspace"})
 			return
 		}
-		perms, err := rbac.Effective(ctx, s.Svc.DB, p.UserID, ws.ID)
-		if err != nil {
-			writeErr(w, err)
-			return
-		}
-		if len(perms) == 0 {
-			ext, _ := s.Svc.IsExternalMember(ctx, ws.ID, p.UserID)
-			if ext {
-				c.WS, c.External, c.Perms = ws, true, rbac.Set{}
-			} else if s.Svc.UserHasAnyShareInWorkspace(ctx, ws.ID, p.UserID) {
-				// Share-only principal (spec §8g-1): empty Perms, exact-path
-				// allowlist below. A share never becomes a workspace permission.
-				c.WS, c.Shared, c.Perms = ws, true, rbac.Set{}
-			} else {
-				writeErr(w, &core.Error{Status: 404, Msg: "workspace not found"})
+		if p.Kind == "service" {
+			if p.Token.WorkspaceID == nil || *p.Token.WorkspaceID != ws.ID {
+				writeErr(w, &core.Error{Status: 403, Msg: "service token is not valid for this workspace"})
 				return
 			}
-		} else {
-			if p.Token != nil {
-				perms = perms.Intersect(p.Token.Scopes)
-			}
-			if p.OAuth != nil {
-				perms = perms.Intersect(p.OAuth.Scopes)
+			perms := rbac.Set{}
+			for _, scope := range p.Token.Scopes {
+				if rbac.Valid(scope) {
+					perms[scope] = true
+				}
 			}
 			c.WS, c.Perms = ws, perms
+		} else {
+			perms, err := rbac.Effective(ctx, s.Svc.DB, p.UserID, ws.ID)
+			if err != nil {
+				writeErr(w, err)
+				return
+			}
+			if len(perms) == 0 {
+				ext, _ := s.Svc.IsExternalMember(ctx, ws.ID, p.UserID)
+				if ext {
+					c.WS, c.External, c.Perms = ws, true, rbac.Set{}
+				} else if s.Svc.UserHasAnyShareInWorkspace(ctx, ws.ID, p.UserID) {
+					// Share-only principal (spec §8g-1): empty Perms, exact-path
+					// allowlist below. A share never becomes a workspace permission.
+					c.WS, c.Shared, c.Perms = ws, true, rbac.Set{}
+				} else {
+					writeErr(w, &core.Error{Status: 404, Msg: "workspace not found"})
+					return
+				}
+			} else {
+				if p.Token != nil {
+					perms = perms.Intersect(p.Token.Scopes)
+				}
+				if p.OAuth != nil {
+					perms = perms.Intersect(p.OAuth.Scopes)
+				}
+				c.WS, c.Perms = ws, perms
+			}
 		}
+	} else if p.Kind == "service" {
+		writeErr(w, &core.Error{Status: 403, Msg: "service tokens require a workspace endpoint"})
+		return
+	}
+	if p.Kind == "service" && rt.Perm == "" {
+		writeErr(w, &core.Error{Status: 403, Msg: "service token requires an explicit permission"})
+		return
 	}
 	if c.Shared {
 		if !sharedRouteAllowed(rt.Method, rt.Path) {
