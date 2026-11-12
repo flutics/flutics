@@ -220,6 +220,11 @@ func (c *Client) App(w, slug string) (map[string]any, error) {
 	return out, c.Do("GET", ws(w)+"/apps/"+url.PathEscape(slug), nil, &out)
 }
 
+// DeleteApp deletes an app and drops its schema and data.
+func (c *Client) DeleteApp(w, slug string) error {
+	return c.Do("DELETE", ws(w)+"/apps/"+url.PathEscape(slug), nil, nil)
+}
+
 func (c *Client) Call(w, slug, kind, id string, args map[string]any) (map[string]any, error) {
 	var out map[string]any
 	if args == nil {
