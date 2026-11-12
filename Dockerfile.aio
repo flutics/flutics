@@ -1,31 +1,56 @@
 # syntax=docker/dockerfile:1
-# All-in-one: the server image plus an embedded Postgres 17 (see docs/hosting/all-in-one.md).
-#
-# Built FROM the server image (Dockerfile) so the web bundle and the Go binaries
-# are compiled once. Everything this image adds is a runtime dependency and a
-# few files, so the second build is a thin layer instead of a full rebuild.
-ARG BASE_IMAGE=meadow:server
-FROM ${BASE_IMAGE}
+# All-in-one: Postgres 17 + meadow-server in a single container (see docs/hosting/all-in-one.md).
 
-# The server image runs as meadow; the aio entrypoint starts Postgres and drops
-# privileges with su-exec, so this image has to start as root.
-USER root
+# 1. Shell SPA + app toolchain (React, antd, SDK served on the content origin)
+# Built on the build platform: the bundle is static, and esbuild crashes under
+# QEMU when cross-building linux/amd64 on Apple Silicon.
+FROM --platform=$BUILDPLATFORM node:20-alpine AS web
+WORKDIR /src/web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web/ ./
+RUN npm run build
+
+# 2. Go binaries (pg_query_go needs cgo)
+# Built on the build platform and cross-compiled for the target architecture, so
+# adding linux/arm64 later needs no QEMU emulation: the heavy compile stays
+# native and only the final image layer is per-architecture.
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS go
+RUN apk add --no-cache build-base git
+WORKDIR /src
+ENV GOTOOLCHAIN=local CGO_ENABLED=1
+ARG VERSION=0.0.0-dev
+ARG TARGETOS
+ARG TARGETARCH
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd/ cmd/
+COPY internal/ internal/
+RUN GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} \
+    go build -trimpath -ldflags="-s -w -X github.com/meadow-platform/meadow/internal/version.Version=${VERSION}" -o /out/meadow-server ./cmd/meadow-server
+
+# 3. Runtime (root entrypoint starts Postgres, then meadow-server as meadow)
+FROM alpine:3.21
 ARG UPDATE_IMAGE=
-RUN apk add --no-cache postgresql17 su-exec tini \
+RUN apk add --no-cache postgresql17 ca-certificates tzdata su-exec tini \
+ && adduser -D -u 10001 meadow
+WORKDIR /app
+COPY --from=go /out/meadow-server /usr/local/bin/
+COPY --from=web /src/web/dist ./web/dist
+COPY --from=web /src/web/dist-toolchain ./web/dist-toolchain
+COPY deploy/aio/entrypoint.sh deploy/aio/pg_auth.sh /deploy/aio/
+RUN chmod 755 /deploy/aio/entrypoint.sh /deploy/aio/pg_auth.sh \
  && mkdir -p /data/postgres /data/meadow /data/secret \
  && chown meadow /data/meadow
-WORKDIR /app
-COPY deploy/aio/entrypoint.sh deploy/aio/pg_auth.sh /deploy/aio/
-RUN chmod 755 /deploy/aio/entrypoint.sh /deploy/aio/pg_auth.sh
-
-# MEADOW_ADDR, MEADOW_CONTENT_ADDR, MEADOW_WEB_DIR and MEADOW_TOOLCHAIN_DIR are
-# inherited from the server image. Only the data directory differs.
-ENV MEADOW_DATA_DIR=/data/meadow \
+ENV MEADOW_ADDR=:8080 \
+    MEADOW_CONTENT_ADDR=:8081 \
+    MEADOW_DATA_DIR=/data/meadow \
+    MEADOW_WEB_DIR=/app/web/dist \
+    MEADOW_TOOLCHAIN_DIR=/app/web/dist-toolchain \
     MEADOW_UPDATE_IMAGE=${UPDATE_IMAGE} \
     MEADOW_LOG_FORMAT=json
 EXPOSE 8080 8081
 VOLUME /data
-# Readiness, not liveness: the server is only useful once Postgres is up.
 HEALTHCHECK --interval=10s --timeout=5s --retries=6 --start-period=60s \
   CMD wget -qO- http://127.0.0.1:8080/readyz > /dev/null || exit 1
 STOPSIGNAL SIGTERM

@@ -3,6 +3,7 @@ import { DataRetention, OAuthAdmin, SoftwareUpdates, Storage, Telemetry } from '
 import { InstanceBrandingAdmin } from '../branding-admin';
 import { InstanceAdminsAdmin } from '../instance-admins';
 import { SecretsAdmin } from '../secrets';
+import { InstanceServiceTokensAdmin } from '../serviceTokens';
 
 registerSettingsPage({
   section: 'instance',
@@ -20,6 +21,15 @@ registerSettingsPage({
   order: 10,
   visible: () => true,
   element: () => <InstanceBrandingAdmin />,
+});
+
+registerSettingsPage({
+  section: 'instance',
+  key: 'service-tokens',
+  label: 'Service tokens',
+  order: 25,
+  visible: () => true,
+  element: () => <InstanceServiceTokensAdmin />,
 });
 
 registerSettingsPage({
