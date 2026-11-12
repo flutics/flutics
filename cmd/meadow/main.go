@@ -53,8 +53,8 @@ Usage:
   meadow apply [FILE] [--dry-run] [--instance] [--workspace WS]
   meadow infra init [--dir DIR] [--force]
   meadow infra import [-o FILE] [--workspace WS] [--instance]
-  meadow infra plan [FILE] [--instance]
-  meadow infra apply [FILE] [--auto-approve] [--instance]
+  meadow infra plan [FILE] [--file FILE|-f FILE] [--instance]
+  meadow infra apply [FILE] [--file FILE|-f FILE] [--auto-approve] [--instance]
   meadow apps list [--workspace WS]
   meadow apps get SLUG
   meadow tokens create --name NAME --scope PERMISSION [--scope PERMISSION] --workspace WS

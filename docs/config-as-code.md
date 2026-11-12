@@ -12,7 +12,7 @@ Applied from one file (`meadow.config.yaml` by default):
 | Kind | Fields | Notes |
 | --- | --- | --- |
 | `roles` | `name`, `description`, `permissions[]` | Custom roles are created/updated by name. Built-in roles (Owner/Admin/Builder/Member/Viewer) are referenced, never modified. |
-| `groups` | `name`, `description`, `roles[]` (names), `members[]` (emails) | Matched by slug. Members must already be workspace members (users are provisioned by SCIM/SSO, not here). |
+| `groups` | `name`, `description`, `roles[]` (names), `members[]` (emails), `source`, `external_id` | Matched by slug. Members must already be workspace members (users are provisioned by SCIM/SSO, not here). `source: scim` and `external_id` are informational provenance markers emitted by import; apply does not set or change directory ownership from file values. |
 | `settings` | `agent.{enabled,writes,confirm_destructive,budget_per_hour}`, `sharing_enabled` | Only keys present in the file are applied. |
 | `connections` | `name` (instance connection name), `alias`, `require_group`, `allowed_roles[]`, `enabled` | Enables/disables an existing instance connection for the workspace. Credentials are never in the file: connection *definitions* stay in **Settings → Connections** and the vault. |
 
@@ -52,7 +52,9 @@ Response:
 malformed document, an unknown key or an unknown permission, and `422` for
 references that cannot resolve (unknown role, member email or instance
 connection, a built-in role with changed permissions, or a SCIM group the file
-would rename or re-member). Validation runs before the first write, so a
+would rename or re-member during apply). During dry-run planning, a SCIM-protected
+rename or membership drift is returned as a `blocked` group change and warning,
+not an update that apply cannot perform. Validation runs before the first write, so a
 document that fails validation changes nothing. Execution then runs step by step
 without a wrapping transaction: a database error midway leaves the earlier
 steps committed and is audited as `config.apply.failed`; re-running the same
@@ -71,6 +73,8 @@ contains `apiVersion`, the workspace slug, custom roles (name, description,
 permissions), groups (name, description, roles by name, members by email),
 settings (agent switches, `budget_per_hour`, `sharing_enabled`) and enabled
 connections (name, alias, `require_group`, `allowed_roles`, `enabled: true`).
+SCIM-sourced groups also include `source: scim` and `external_id` when present;
+these markers preserve provenance in the file and do not grant SCIM ownership.
 Instance export contains `apiVersion` and branding only
 (`company_name`, `primary_color`, `primary_color_dark`).
 
@@ -106,8 +110,8 @@ Exit code 1 on validation errors, 0 otherwise (including an empty plan).
 ```bash
 meadow infra init [--dir .] [--force]
 meadow infra import [-o meadow.config.yaml] [--workspace WS] [--instance]
-meadow infra plan [FILE] [--instance]
-meadow infra apply [FILE] [--auto-approve] [--instance]
+meadow infra plan [FILE] [--file FILE|-f FILE] [--instance]
+meadow infra apply [FILE] [--file FILE|-f FILE] [--auto-approve] [--instance]
 ```
 
 - `init` writes a commented starter `meadow.config.yaml` and a `.gitignore` for
@@ -117,12 +121,16 @@ meadow infra apply [FILE] [--auto-approve] [--instance]
 - `plan` prints one line per change like `apply --dry-run` and prints a final
   summary line. Drift is reported, not fatal: it exits `0` whether or not the
   file differs, so CI can post the diff as a comment. It exits non-zero only
-  when the document is invalid or the request fails.
+  when the document is invalid or the request fails. SCIM-protected name or
+  membership drift is shown as `blocked` with a warning.
 - `apply` requests the plan first. With `--auto-approve` it applies immediately;
   on a TTY it asks `Apply these changes? [y/N]`; otherwise it refuses and names
   `--auto-approve` instead of applying unattended. Changes are then applied and
   the result and count are printed.
 - `--instance` selects the instance (branding) scope for import, plan and apply.
+- `plan` and `apply` accept either a positional file or `--file`/`-f`; the
+  explicit flag wins when both are supplied. The default remains
+  `meadow.config.yaml`.
 
 `meadow apply --dry-run` remains an alias for a plan against a single file.
 
