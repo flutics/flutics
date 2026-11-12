@@ -80,7 +80,7 @@ jobs:
           push: true
           build-args: |
             VERSION=${{ steps.ver.outputs.version }}
-          cache-from: type=gha
+          cache-from: type=gha,scope=server
           cache-to: type=gha,mode=max,scope=server
           tags: ${{ steps.ver.outputs.image }}:${{ steps.ver.outputs.version }}-server
 
@@ -98,7 +98,7 @@ jobs:
           build-args: |
             BASE_IMAGE=${{ steps.ver.outputs.image }}:${{ steps.ver.outputs.version }}-server
             UPDATE_IMAGE=allanbru/meadow
-          cache-from: type=gha
+          cache-from: type=gha,scope=aio
           cache-to: type=gha,mode=max,scope=aio
           tags: |
             ${{ steps.ver.outputs.image }}:${{ steps.ver.outputs.version }}
