@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.8.6 — 2026-11-12
+
+### Fixed
+- **CLI browser login:** the authorize page's `Content-Security-Policy` sent `form-action 'self'`, and browsers enforce that directive across the redirect chain of a form submission. The `POST /cli/authorize` succeeded, then the `302` to `http://127.0.0.1:PORT/callback` was blocked, so the code was issued and the CLI never received it — `meadow login` failed with `violates the following Content Security Policy directive: "form-action 'self'"`. The directive now also allows the validated loopback origin. `redirectURI` is already restricted to `http://127.0.0.1:PORT/callback` (loopback IPv4 only, path exactly `/callback`, no query or fragment), so the only origin that can be added is the CLI's own callback.
+
+### Added
+- **`meadow apps delete`:** `meadow apps delete SLUG [--yes] [--workspace WS]` deletes an app and drops its schema and data. Previously this was reachable only from the web UI, where the control is hidden unless you hold `apps:delete` **and** are a workspace admin or the app's creator. The app is resolved first, so a wrong slug fails with the server's `404` instead of prompting; without `--yes` the command asks you to retype the slug. Authorization is unchanged: `apps:delete` plus admin or creator.
+
+### Changed
+- **Release workflow:** the macOS CLI job is disabled. This repository is private, so `macos-14` runners are not available; the job was being cancelled with zero steps assigned while `continue-on-error: true` made that indistinguishable from success, and every release since v1.8.4 shipped Linux binaries only without saying so. Re-enable the job once the repository is public and hosted macOS runners are available.
+- **CI:** one job builds and smoke-tests both images instead of two parallel jobs, and the all-in-one image is built `FROM` the server image so the Go and web stages run once. The release job's `actions/download-artifact` pin is corrected (`fa0a91b8…` → `e00e0059…`, v4.1.8), which is why v1.8.1–v1.8.5 releases needed their assets uploaded by hand.
+
 ## 1.8.5 — 2026-11-12
 
 ### Added
