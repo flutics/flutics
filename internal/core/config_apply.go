@@ -74,6 +74,7 @@ type connectionPlan struct {
 type workspaceConfigPlan struct {
 	roles       []*rolePlan
 	groups      []*groupPlan
+	warnings    []string
 	settings    *settingsPlan
 	connections []*connectionPlan
 }
@@ -138,11 +139,12 @@ func (s *Service) ApplyWorkspaceConfig(ctx context.Context, wsID, actorID string
 			s.Audit(ctx, wsID, actorID, "", "config.apply.failed", wsID, map[string]any{"planned": planned, "error": err.Error()})
 		}
 	}()
-	plan, err := s.planWorkspaceConfig(ctx, wsID, doc)
+	plan, err := s.planWorkspaceConfig(ctx, wsID, doc, dryRun)
 	if err != nil {
 		return nil, err
 	}
 	res = &ApplyResult{OK: true, DryRun: dryRun, Changes: []Change{}}
+	res.Warnings = append(res.Warnings, plan.warnings...)
 	for _, r := range plan.roles {
 		res.Changes = append(res.Changes, r.change)
 	}
@@ -300,7 +302,7 @@ func resolveRoleIDs(byName map[string]string, names []string) ([]string, error) 
 	return ids, nil
 }
 
-func (s *Service) planWorkspaceConfig(ctx context.Context, wsID string, doc *configfile.Document) (*workspaceConfigPlan, error) {
+func (s *Service) planWorkspaceConfig(ctx context.Context, wsID string, doc *configfile.Document, dryRun bool) (*workspaceConfigPlan, error) {
 	plan := &workspaceConfigPlan{}
 
 	roles, err := s.ListRoles(ctx, wsID)
@@ -374,30 +376,55 @@ func (s *Service) planWorkspaceConfig(ctx context.Context, wsID string, doc *con
 	})
 	seenGroups := map[string]bool{}
 	for _, g := range desiredGroups {
-		memberIDs := []string{}
-		memberEmails := []string{}
-		seenEmails := map[string]bool{}
-		for _, raw := range g.Members {
-			email := strings.ToLower(strings.TrimSpace(raw))
-			if seenEmails[email] {
-				continue
+		memberEmails := uniqueSortedEmails(g.Members)
+		existing := groupByLowerName[strings.ToLower(g.Name)]
+		if existing == nil {
+			existing = groupBySlug[Slugify(g.Name)]
+		}
+		if existing != nil && seenGroups[existing.ID] {
+			return nil, errf(422, "group %q conflicts with another group in the file", g.Name)
+		}
+		if existing != nil {
+			seenGroups[existing.ID] = true
+		}
+		existingEmails := []string{}
+		if existing != nil {
+			for _, m := range existing.Members {
+				if u, err := s.GetUser(ctx, m.ID); err == nil {
+					existingEmails = append(existingEmails, strings.ToLower(u.Email))
+				}
 			}
+		}
+		renamed := existing != nil && existing.Name != g.Name
+		membersChange := existing != nil && g.MembersSet && !sameStringSet(existingEmails, memberEmails)
+		if existing != nil && existing.Source == "scim" && (renamed || membersChange) {
+			message := fmt.Sprintf("group %s is managed by SCIM and its members cannot be changed", existing.Name)
+			if renamed {
+				message = fmt.Sprintf("group %s is managed by SCIM and cannot be renamed", existing.Name)
+			}
+			if !dryRun {
+				return nil, errf(422, "%s", message)
+			}
+			plan.groups = append(plan.groups, &groupPlan{
+				action: "blocked",
+				name:   g.Name,
+				change: Change{Kind: "group", Action: "blocked", Name: g.Name, Detail: message},
+			})
+			plan.warnings = append(plan.warnings, message)
+			continue
+		}
+		memberIDs := []string{}
+		for _, email := range memberEmails {
 			u, err := s.FindUserByEmail(ctx, email)
 			if err != nil || u == nil || !s.IsMember(ctx, wsID, u.ID) {
-				return nil, errf(422, "user %s is not a member of this workspace", raw)
+				return nil, errf(422, "user %s is not a member of this workspace", email)
 			}
-			seenEmails[email] = true
-			memberEmails = append(memberEmails, email)
 			memberIDs = append(memberIDs, u.ID)
 		}
 		sort.Strings(memberEmails)
 		roleNames := append([]string(nil), g.Roles...)
 		sort.Slice(roleNames, func(i, j int) bool { return strings.ToLower(roleNames[i]) < strings.ToLower(roleNames[j]) })
 
-		existing := groupByLowerName[strings.ToLower(g.Name)]
-		if existing == nil {
-			existing = groupBySlug[Slugify(g.Name)]
-		}
 		gp := &groupPlan{name: g.Name, description: g.Description, memberIDs: memberIDs, memberEmails: memberEmails, roleNames: roleNames}
 		if existing == nil {
 			gp.action = "create"
@@ -405,29 +432,10 @@ func (s *Service) planWorkspaceConfig(ctx context.Context, wsID string, doc *con
 			plan.groups = append(plan.groups, gp)
 			continue
 		}
-		if seenGroups[existing.ID] {
-			return nil, errf(422, "group %q conflicts with another group in the file", g.Name)
-		}
-		seenGroups[existing.ID] = true
 		gp.id = existing.ID
-
-		existingEmails := make([]string, 0, len(existing.Members))
-		for _, m := range existing.Members {
-			if u, err := s.GetUser(ctx, m.ID); err == nil {
-				existingEmails = append(existingEmails, strings.ToLower(u.Email))
-			}
-		}
 		existingRoles := make([]string, 0, len(existing.Roles))
 		for _, r := range existing.Roles {
 			existingRoles = append(existingRoles, r.Name)
-		}
-		renamed := existing.Name != g.Name
-		membersChange := g.MembersSet && !sameStringSet(existingEmails, memberEmails)
-		if existing.Source == "scim" && renamed {
-			return nil, errf(422, "group %s is managed by SCIM and cannot be renamed", existing.Name)
-		}
-		if existing.Source == "scim" && membersChange {
-			return nil, errf(422, "group %s is managed by SCIM and its members cannot be changed", existing.Name)
 		}
 		gp.nameChanged = renamed
 		gp.descChanged = g.DescriptionSet && existing.Description != g.Description
@@ -457,6 +465,21 @@ func (s *Service) planWorkspaceConfig(ctx context.Context, wsID string, doc *con
 	}
 	plan.connections = connections
 	return plan, nil
+}
+
+func uniqueSortedEmails(raw []string) []string {
+	seen := map[string]bool{}
+	emails := make([]string, 0, len(raw))
+	for _, value := range raw {
+		email := strings.ToLower(strings.TrimSpace(value))
+		if email == "" || seen[email] {
+			continue
+		}
+		seen[email] = true
+		emails = append(emails, email)
+	}
+	sort.Strings(emails)
+	return emails
 }
 
 func (s *Service) planSettings(ctx context.Context, wsID string, in *configfile.Settings) (*settingsPlan, error) {

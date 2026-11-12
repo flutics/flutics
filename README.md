@@ -309,13 +309,19 @@ meadow infra init                 # commented starter file + .gitignore
 meadow infra import               # write the current state to meadow.config.yaml
 meadow infra import -o -          # same, to stdout
 meadow infra plan                 # print drift as a diff; never fails on drift
+meadow infra plan --file infra/main.yaml
+meadow infra apply --file infra/main.yaml
 meadow infra apply                # plan, confirm, then apply
 meadow infra apply --auto-approve # apply without the prompt (CI)
 ```
 
 `infra import`, `plan` and `apply` accept `--instance` for instance branding and
 `--workspace WS` to pick a workspace. Apply refuses to run unattended without
-`--auto-approve`. Exports never include credentials or secrets.
+`--auto-approve`. `plan` and `apply` also accept `--file FILE` or `-f FILE`; if
+both a positional file and the flag are supplied, the flag takes precedence.
+Imports mark SCIM-managed groups with `source: scim` (and `external_id` when
+available), and plans show protected SCIM membership/name drift as blocked.
+Exports never include credentials or secrets.
 
 Connection credentials and other secrets stay out of the file; definitions live
 in **Settings → Connections**. See [`docs/config-as-code.md`](docs/config-as-code.md).

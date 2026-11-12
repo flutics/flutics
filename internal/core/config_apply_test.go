@@ -150,6 +150,39 @@ groups:
 	}
 }
 
+func TestApplySCIMGroupPlanBlocksMemberDrift(t *testing.T) {
+	f := setup(t)
+	g, err := f.s.CreateGroup(ctx, f.wsA.ID, "directory-support", "", "scim", nil)
+	must(t, err)
+	must(t, f.s.SetGroupMembers(ctx, f.wsA.ID, g.ID, []string{f.alice.ID}))
+	doc := parseConfig(t, `
+groups:
+  - name: directory-support
+    members: [bob@t.test]
+`)
+
+	plan, err := f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, doc, true)
+	must(t, err)
+	change := changeFor(plan.Changes, "group", "directory-support")
+	if change == nil || change.Action != "blocked" {
+		t.Fatalf("SCIM membership drift should be blocked: %+v", plan.Changes)
+	}
+	if len(plan.Warnings) != 1 || !strings.Contains(plan.Warnings[0], "managed by SCIM") {
+		t.Fatalf("SCIM warning: %+v", plan.Warnings)
+	}
+
+	if _, err := f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, doc, false); status(err) != 422 {
+		t.Fatalf("apply must retain the SCIM 422, got %v", err)
+	}
+	groups, err := f.s.ListGroups(ctx, f.wsA.ID)
+	must(t, err)
+	for _, current := range groups {
+		if current.ID == g.ID && (len(current.Members) != 1 || current.Members[0].ID != f.alice.ID) {
+			t.Fatalf("blocked plan/apply changed SCIM membership: %+v", current.Members)
+		}
+	}
+}
+
 func TestApplyWorkspaceConfigRejectsBuiltinChange(t *testing.T) {
 	f := setup(t)
 	doc := parseConfig(t, `
