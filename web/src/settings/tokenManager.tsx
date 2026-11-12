@@ -98,7 +98,7 @@ export function TokenManager({ listPath, createPath, deletePath, blurb, createLa
         <div>
           <p style={{ margin: 0 }}>{blurb}</p>
         </div>
-        <button className="btn p" onClick={() => setForm({ name: '', workspace: defaultWorkspace || ws.slug, scopes: ['apps:read', 'apps:update'], days: 90 })}>
+        <button className="btn p" onClick={() => setForm({ name: '', workspace: defaultWorkspace || ws.slug, scopes: ['apps:read', 'apps:create', 'apps:update'], days: 90 })}>
           {createLabel}
         </button>
       </div>
@@ -137,7 +137,7 @@ export function TokenManager({ listPath, createPath, deletePath, blurb, createLa
           ))}
           {rows.length === 0 && (
             <tr className="empty-row">
-              <td colSpan={withWorkspace && withExpiry ? 7 : 5}>No tokens</td>
+              <td colSpan={5 + (withWorkspace ? 1 : 0) + (withExpiry ? 1 : 0)}>No tokens</td>
             </tr>
           )}
         </tbody>
