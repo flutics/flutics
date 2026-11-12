@@ -208,7 +208,9 @@ func (s *Service) APITokenByRaw(ctx context.Context, raw string) (*APIToken, err
 	return t, nil
 }
 
-// CreateServiceToken issues a workspace-owned bearer token with explicit permissions.
+// CreateServiceToken issues a service token with explicit permissions. An empty
+// wsID makes it an instance token: it is not bound to one workspace and acts on
+// any workspace with its stored scopes, so one CI token covers every environment.
 func (s *Service) CreateServiceToken(ctx context.Context, wsID, actorID, name string, scopes []string) (string, *APIToken, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -234,7 +236,7 @@ func (s *Service) CreateServiceToken(ctx context.Context, wsID, actorID, name st
 	err := s.DB.QueryRow(ctx, `insert into meadow.api_tokens(user_id, workspace_id, name, prefix, token_hash, scopes, kind, created_by)
 		values (null,$1,$2,$3,$4,$5,'service',$6)
 		returning id, name, prefix, workspace_id, scopes, created_at, expires_at`,
-		wsID, name, raw[:12], auth.HashToken(raw), clean, nullable(actorID)).Scan(&t.ID, &t.Name, &t.Prefix, &t.WorkspaceID, &t.Scopes, &t.CreatedAt, &t.ExpiresAt)
+		nullable(wsID), name, raw[:12], auth.HashToken(raw), clean, nullable(actorID)).Scan(&t.ID, &t.Name, &t.Prefix, &t.WorkspaceID, &t.Scopes, &t.CreatedAt, &t.ExpiresAt)
 	if err != nil {
 		return "", nil, err
 	}
@@ -244,7 +246,7 @@ func (s *Service) CreateServiceToken(ctx context.Context, wsID, actorID, name st
 
 func (s *Service) ListServiceTokens(ctx context.Context, wsID string) ([]*APIToken, error) {
 	rows, err := s.DB.Query(ctx, `select id, name, prefix, workspace_id, scopes, created_at, expires_at, last_used_at
-		from meadow.api_tokens where workspace_id = $1 and kind = 'service' and revoked_at is null order by created_at desc`, wsID)
+		from meadow.api_tokens where workspace_id is not distinct from $1 and kind = 'service' and revoked_at is null order by created_at desc`, nullable(wsID))
 	if err != nil {
 		return nil, err
 	}
@@ -263,7 +265,7 @@ func (s *Service) ListServiceTokens(ctx context.Context, wsID string) ([]*APITok
 func (s *Service) RevokeServiceToken(ctx context.Context, wsID, actorID, id string) error {
 	var name string
 	err := s.DB.QueryRow(ctx, `update meadow.api_tokens set revoked_at = now()
-		where id = $1 and workspace_id = $2 and kind = 'service' and revoked_at is null returning name`, id, wsID).Scan(&name)
+		where id = $1 and workspace_id is not distinct from $2 and kind = 'service' and revoked_at is null returning name`, id, nullable(wsID)).Scan(&name)
 	if err != nil {
 		if noRows(err) {
 			return ErrNotFound
