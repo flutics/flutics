@@ -57,6 +57,9 @@ Usage:
   meadow infra apply [FILE] [--auto-approve] [--instance]
   meadow apps list [--workspace WS]
   meadow apps get SLUG
+  meadow tokens create --name NAME --scope PERMISSION [--scope PERMISSION] --workspace WS
+  meadow tokens list [--workspace WS]
+  meadow tokens revoke ID [--workspace WS]
   meadow query APP ID [--args JSON]
   meadow action APP ID [--args JSON]
   meadow mcp                           MCP server on stdio
@@ -101,6 +104,8 @@ func main() {
 		err = infra(args)
 	case "apps":
 		err = apps(args)
+	case "tokens":
+		err = tokens(args)
 	case "query":
 		err = call("queries", args)
 	case "action":
@@ -739,6 +744,98 @@ func apps(args []string) error {
 		return printJSON(a)
 	}
 	return fmt.Errorf("unknown apps subcommand %q", sub)
+}
+
+type stringFlags []string
+
+func (v *stringFlags) String() string { return strings.Join(*v, ",") }
+func (v *stringFlags) Set(s string) error {
+	*v = append(*v, s)
+	return nil
+}
+
+func tokens(args []string) error {
+	if len(args) == 0 {
+		return errors.New("usage: meadow tokens create|list|revoke")
+	}
+	sub := args[0]
+	switch sub {
+	case "create":
+		f := flag.NewFlagSet("tokens create", flag.ExitOnError)
+		name := f.String("name", "", "token name")
+		wsFlag := f.String("workspace", "", "workspace slug")
+		var scopes stringFlags
+		f.Var(&scopes, "scope", "permission scope (repeatable)")
+		pos := parse(f, args[1:])
+		if len(pos) != 0 {
+			return errors.New("usage: meadow tokens create --name NAME --scope PERMISSION --workspace WS")
+		}
+		if *name == "" || len(scopes) == 0 {
+			return errors.New("tokens create requires --name and at least one --scope")
+		}
+		cfg, c, err := authed()
+		if err != nil {
+			return err
+		}
+		w, err := workspaceOr(cfg, *wsFlag)
+		if err != nil {
+			return err
+		}
+		raw, token, err := c.CreateServiceToken(w, *name, scopes)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("ID: %s\nToken (shown once): %s\n", token.ID, raw)
+		return nil
+	case "list":
+		f := flag.NewFlagSet("tokens list", flag.ExitOnError)
+		wsFlag := f.String("workspace", "", "workspace slug")
+		pos := parse(f, args[1:])
+		if len(pos) != 0 {
+			return errors.New("usage: meadow tokens list [--workspace WS]")
+		}
+		cfg, c, err := authed()
+		if err != nil {
+			return err
+		}
+		w, err := workspaceOr(cfg, *wsFlag)
+		if err != nil {
+			return err
+		}
+		list, err := c.ServiceTokens(w)
+		if err != nil {
+			return err
+		}
+		tw := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
+		fmt.Fprintln(tw, "ID\tNAME\tPREFIX\tSCOPES\tCREATED\tLAST USED")
+		for _, token := range list {
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", token.ID, token.Name, token.Prefix,
+				strings.Join(token.Scopes, ","), token.CreatedAt, token.LastUsedAt)
+		}
+		return tw.Flush()
+	case "revoke":
+		f := flag.NewFlagSet("tokens revoke", flag.ExitOnError)
+		wsFlag := f.String("workspace", "", "workspace slug")
+		pos := parse(f, args[1:])
+		if len(pos) != 1 {
+			return errors.New("usage: meadow tokens revoke ID [--workspace WS]")
+		}
+		cfg, c, err := authed()
+		if err != nil {
+			return err
+		}
+		w, err := workspaceOr(cfg, *wsFlag)
+		if err != nil {
+			return err
+		}
+		if err := c.RevokeServiceToken(w, pos[0]); err != nil {
+			return err
+		}
+		fmt.Println("Revoked service token", pos[0])
+		return nil
+	default:
+		return fmt.Errorf("unknown tokens subcommand %q", sub)
+	}
 }
 
 func call(kind string, args []string) error {
