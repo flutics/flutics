@@ -103,3 +103,24 @@ func TestCLIAuthExchangeRejectsExpiredCode(t *testing.T) {
 		t.Fatal("expired code was accepted")
 	}
 }
+
+// form-action is enforced across the redirect chain of a form submission, so a
+// CSP of `form-action 'self'` blocks the 302 to the loopback callback and the
+// CLI login silently fails in the browser. The page must allow that origin.
+func TestCLIAuthorizePageAllowsLoopbackFormAction(t *testing.T) {
+	e := setup(t)
+	owner := e.login("owner")
+	redirectURI := "http://127.0.0.1:54321/callback"
+	path := "/cli/authorize?redirect_uri=" + url.QueryEscape(redirectURI) +
+		"&state=" + strings.Repeat("s", 32) +
+		"&code_challenge=" + pkceChallenge(testPKCEVerifier)
+	resp := owner.req("GET", path, nil, "")
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("authorize page: want 200, got %d", resp.StatusCode)
+	}
+	csp := resp.Header.Get("Content-Security-Policy")
+	if !strings.Contains(csp, "form-action 'self' http://127.0.0.1:54321") {
+		t.Fatalf("CSP must allow the loopback callback in form-action, got %q", csp)
+	}
+}
