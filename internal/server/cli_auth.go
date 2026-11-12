@@ -58,7 +58,11 @@ func (s *Server) cliAuthorizePage(c *Ctx) error {
 	}
 	c.W.Header().Set("Content-Type", "text/html; charset=utf-8")
 	c.W.Header().Set("Cache-Control", "no-store")
-	c.W.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+	// form-action is enforced across the redirect chain of a form submission, so
+	// the POST to /cli/authorize followed by the 302 to the loopback callback
+	// needs that loopback origin allowed here. redirectURI is already validated
+	// to be http://127.0.0.1:PORT/callback, so only that origin is added.
+	c.W.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' "+loopbackOrigin(redirectURI)+"; frame-ancestors 'none'; base-uri 'none'")
 	return cliAuthorizeTemplate.Execute(c.W, map[string]string{
 		"Email": u.Email, "CSRF": p.Session.CSRF, "RedirectURI": redirectURI,
 		"State": state, "Challenge": challenge,
@@ -137,6 +141,16 @@ func (s *Server) cliExchange(c *Ctx) error {
 	}
 	c.W.Header().Set("Cache-Control", "no-store")
 	return c.OK(map[string]any{"token": raw, "info": token, "user": u})
+}
+
+// loopbackOrigin returns the scheme://host:port of a validated CLI redirect URI,
+// for the form-action directive. It is only called after validation.
+func loopbackOrigin(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
 }
 
 func validCLIRedirectURI(raw string) bool {
