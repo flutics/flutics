@@ -167,6 +167,12 @@ func (s *Server) buildRoutes() []Route {
 		{"POST", ws + "/service-tokens", Session, rbac.WorkspacesUpdate, s.createServiceToken},
 		{"DELETE", ws + "/service-tokens/{id}", Session, rbac.WorkspacesUpdate, s.revokeServiceToken},
 
+		// instance service tokens: not bound to one workspace, so one CI token
+		// can plan and apply infra for every environment
+		{"GET", "/api/v1/admin/service-tokens", Session, InstanceAdmin, s.listInstanceServiceTokens},
+		{"POST", "/api/v1/admin/service-tokens", Session, InstanceAdmin, s.createInstanceServiceToken},
+		{"DELETE", "/api/v1/admin/service-tokens/{id}", Session, InstanceAdmin, s.revokeInstanceServiceToken},
+
 		{"GET", "/api/v1/admin/connections", Session, InstanceAdmin, s.listAdminConnections},
 		{"POST", "/api/v1/admin/connections", Session, InstanceAdmin, s.createAdminConnection},
 		{"PUT", "/api/v1/admin/connections/{id}", Session, InstanceAdmin, s.updateAdminConnection},
