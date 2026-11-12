@@ -49,3 +49,73 @@ func TestServiceTokenManagementAndRevocation(t *testing.T) {
 		t.Fatalf("revoked token: want 401, got %d", st)
 	}
 }
+
+func TestInstanceServiceTokenWorksAcrossWorkspaces(t *testing.T) {
+	e := setup(t)
+	owner := e.login("owner") // instance admin
+	outsider := e.login("outsider")
+
+	var created struct {
+		Token        string `json:"token"`
+		ServiceToken struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"service_token"`
+	}
+	if st := owner.do("POST", "/api/v1/admin/service-tokens", map[string]any{
+		// config/export needs workspaces:read at the route (routes.go:98) plus
+		// workspaces:update and groups:update inside the handler
+		// (config_export.go:30-35), so the token must carry all three.
+		"name": "ci-infra", "scopes": []string{rbac.WorkspacesRead, rbac.WorkspacesUpdate, rbac.GroupsUpdate},
+	}, &created); st != 201 {
+		t.Fatalf("create instance token: want 201, got %d", st)
+	}
+	if created.Token == "" || created.ServiceToken.ID == "" {
+		t.Fatalf("create response missing token: %+v", created)
+	}
+
+	// Not a workspace admin: cannot manage instance tokens.
+	if st := outsider.do("GET", "/api/v1/admin/service-tokens", nil, nil); st != 403 {
+		t.Fatalf("outsider list: want 403, got %d", st)
+	}
+
+	// The instance token is unbound, so it must be usable in ws-a and ws-b.
+	client := e.anon()
+	client.bearer = created.Token
+	for _, ws := range []string{"ws-a", "ws-b"} {
+		if st := client.do("GET", "/api/v1/workspaces/"+ws+"/config/export", nil, nil); st != 200 {
+			t.Fatalf("instance token export %s: want 200, got %d", ws, st)
+		}
+	}
+
+	// It must not carry a scope it was not granted.
+	if st := client.do("GET", "/api/v1/workspaces/ws-a/apps", nil, nil); st != 403 {
+		t.Fatalf("instance token without apps:read: want 403, got %d", st)
+	}
+
+	// A workspace token must still be refused outside its own workspace.
+	var wsToken struct {
+		Token string `json:"token"`
+	}
+	if st := owner.do("POST", "/api/v1/workspaces/ws-a/service-tokens", map[string]any{
+		"name": "ws-only", "scopes": []string{rbac.WorkspacesRead},
+	}, &wsToken); st != 201 {
+		t.Fatalf("create workspace token: want 201, got %d", st)
+	}
+	wsClient := e.anon()
+	wsClient.bearer = wsToken.Token
+	if st := wsClient.do("GET", "/api/v1/workspaces/ws-a/roles", nil, nil); st != 200 {
+		t.Fatalf("workspace token own ws: want 200, got %d", st)
+	}
+	if st := wsClient.do("GET", "/api/v1/workspaces/ws-b/roles", nil, nil); st != 403 {
+		t.Fatalf("workspace token other ws: want 403, got %d", st)
+	}
+
+	// Revoking an instance token stops it everywhere.
+	if st := owner.do("DELETE", "/api/v1/admin/service-tokens/"+created.ServiceToken.ID, nil, nil); st != 200 {
+		t.Fatalf("revoke: want 200, got %d", st)
+	}
+	if st := client.do("GET", "/api/v1/workspaces/ws-a/config/export", nil, nil); st != 401 {
+		t.Fatalf("revoked instance token: want 401, got %d", st)
+	}
+}
