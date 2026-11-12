@@ -114,9 +114,10 @@ meadow infra apply [FILE] [--auto-approve] [--instance]
   local files; it refuses to overwrite either without `--force`.
 - `import` calls the export endpoint and writes the YAML to `-o` (default
   `meadow.config.yaml`, `-o -` for stdout). It needs a logged-in CLI.
-- `plan` prints one line per change like `apply --dry-run` and exits `1` when
-  anything is not `noop`, so CI can gate on drift. It exits `0` when there is no
-  drift or no changes, and prints a final summary line.
+- `plan` prints one line per change like `apply --dry-run` and prints a final
+  summary line. Drift is reported, not fatal: it exits `0` whether or not the
+  file differs, so CI can post the diff as a comment. It exits non-zero only
+  when the document is invalid or the request fails.
 - `apply` requests the plan first. With `--auto-approve` it applies immediately;
   on a TTY it asks `Apply these changes? [y/N]`; otherwise it refuses and names
   `--auto-approve` instead of applying unattended. Changes are then applied and

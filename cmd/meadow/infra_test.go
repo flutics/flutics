@@ -131,11 +131,8 @@ func TestInfraPlanExitCodeOnDrift(t *testing.T) {
 
 	var err error
 	out := capture(func() { err = infraPlan([]string{file}) })
-	if err == nil {
-		t.Fatal("plan with drift returned no error")
-	}
-	if _, ok := err.(exitError); !ok {
-		t.Fatalf("plan error type: %T %v", err, err)
+	if err != nil {
+		t.Fatalf("plan with drift must not fail: %v", err)
 	}
 	if !strings.Contains(out, "[dry-run] create role Support") {
 		t.Fatalf("plan output: %q", out)

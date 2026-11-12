@@ -278,9 +278,11 @@ func infraPlan(args []string) error {
 	changes := resultChanges(res)
 	printChanges(changes, true)
 	printWarnings(resultWarnings(res))
+	// Drift is reported, not an error: CI wants the diff in a comment even when
+	// it differs. Only an invalid document or a failed request exits non-zero.
 	if n := nonNoopCount(changes); n > 0 {
 		fmt.Printf("%d change(s), %d not no-op\n", len(changes), n)
-		return exitError{1}
+		return nil
 	}
 	fmt.Printf("%d change(s), no drift\n", len(changes))
 	return nil
