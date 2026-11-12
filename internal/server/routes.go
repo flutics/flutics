@@ -163,6 +163,9 @@ func (s *Server) buildRoutes() []Route {
 		{"GET", ws + "/scim-tokens", Session, rbac.WorkspacesUpdate, s.listSCIMTokens},
 		{"POST", ws + "/scim-tokens", Session, rbac.WorkspacesUpdate, s.createSCIMToken},
 		{"DELETE", ws + "/scim-tokens/{id}", Session, rbac.WorkspacesUpdate, s.revokeSCIMToken},
+		{"GET", ws + "/service-tokens", Session, rbac.WorkspacesUpdate, s.listServiceTokens},
+		{"POST", ws + "/service-tokens", Session, rbac.WorkspacesUpdate, s.createServiceToken},
+		{"DELETE", ws + "/service-tokens/{id}", Session, rbac.WorkspacesUpdate, s.revokeServiceToken},
 
 		{"GET", "/api/v1/admin/connections", Session, InstanceAdmin, s.listAdminConnections},
 		{"POST", "/api/v1/admin/connections", Session, InstanceAdmin, s.createAdminConnection},

@@ -94,9 +94,10 @@ func (s *Service) DeleteSession(ctx context.Context, tok string) {
 	s.DB.Exec(ctx, `delete from meadow.sessions where id_hash = $1`, auth.HashToken(tok))
 }
 
-// APIToken is a personal access token (metadata only).
+// APIToken is API bearer-token metadata (the raw token is never stored here).
 type APIToken struct {
 	ID          string     `json:"id"`
+	Kind        string     `json:"kind,omitempty"`
 	Name        string     `json:"name"`
 	Prefix      string     `json:"prefix"`
 	WorkspaceID *string    `json:"workspace_id,omitempty"`
@@ -195,15 +196,82 @@ func (s *Service) RevokeAPITokenByRaw(ctx context.Context, raw string) error {
 // APITokenByRaw resolves a bearer PAT.
 func (s *Service) APITokenByRaw(ctx context.Context, raw string) (*APIToken, error) {
 	t := &APIToken{}
-	err := s.DB.QueryRow(ctx, `select t.id, t.user_id, t.name, t.prefix, t.workspace_id, t.scopes, t.created_at, t.expires_at
-		from meadow.api_tokens t join meadow.users u on u.id = t.user_id
-		where t.token_hash = $1 and t.revoked_at is null and (t.expires_at is null or t.expires_at > now()) and u.status = 'active'`,
-		auth.HashToken(raw)).Scan(&t.ID, &t.UserID, &t.Name, &t.Prefix, &t.WorkspaceID, &t.Scopes, &t.CreatedAt, &t.ExpiresAt)
+	err := s.DB.QueryRow(ctx, `select t.id, coalesce(t.user_id::text, ''), t.name, t.prefix, t.workspace_id, t.scopes, t.created_at, t.expires_at, t.kind
+		from meadow.api_tokens t left join meadow.users u on u.id = t.user_id
+		where t.token_hash = $1 and t.revoked_at is null and (t.expires_at is null or t.expires_at > now())
+		  and ((t.kind = 'personal' and u.status = 'active') or t.kind = 'service')`,
+		auth.HashToken(raw)).Scan(&t.ID, &t.UserID, &t.Name, &t.Prefix, &t.WorkspaceID, &t.Scopes, &t.CreatedAt, &t.ExpiresAt, &t.Kind)
 	if err != nil {
 		return nil, ErrNotFound
 	}
 	s.DB.Exec(ctx, `update meadow.api_tokens set last_used_at = now() where id = $1`, t.ID)
 	return t, nil
+}
+
+// CreateServiceToken issues a workspace-owned bearer token with explicit permissions.
+func (s *Service) CreateServiceToken(ctx context.Context, wsID, actorID, name string, scopes []string) (string, *APIToken, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", nil, errf(400, "name is required")
+	}
+	if len(scopes) == 0 {
+		return "", nil, errf(400, "at least one scope is required")
+	}
+	clean := make([]string, 0, len(scopes))
+	seen := map[string]bool{}
+	for _, scope := range scopes {
+		scope = strings.TrimSpace(scope)
+		if !rbac.Valid(scope) {
+			return "", nil, errf(400, "unknown service token scope %q", scope)
+		}
+		if !seen[scope] {
+			clean = append(clean, scope)
+			seen[scope] = true
+		}
+	}
+	raw := auth.NewToken("mdw_svc_")
+	t := &APIToken{Kind: "service"}
+	err := s.DB.QueryRow(ctx, `insert into meadow.api_tokens(user_id, workspace_id, name, prefix, token_hash, scopes, kind, created_by)
+		values (null,$1,$2,$3,$4,$5,'service',$6)
+		returning id, name, prefix, workspace_id, scopes, created_at, expires_at`,
+		wsID, name, raw[:12], auth.HashToken(raw), clean, nullable(actorID)).Scan(&t.ID, &t.Name, &t.Prefix, &t.WorkspaceID, &t.Scopes, &t.CreatedAt, &t.ExpiresAt)
+	if err != nil {
+		return "", nil, err
+	}
+	s.Audit(ctx, wsID, actorID, "", "service_token.create", name, map[string]any{"scopes": clean, "token_id": t.ID})
+	return raw, t, nil
+}
+
+func (s *Service) ListServiceTokens(ctx context.Context, wsID string) ([]*APIToken, error) {
+	rows, err := s.DB.Query(ctx, `select id, name, prefix, workspace_id, scopes, created_at, expires_at, last_used_at
+		from meadow.api_tokens where workspace_id = $1 and kind = 'service' and revoked_at is null order by created_at desc`, wsID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []*APIToken{}
+	for rows.Next() {
+		t := &APIToken{Kind: "service"}
+		if err := rows.Scan(&t.ID, &t.Name, &t.Prefix, &t.WorkspaceID, &t.Scopes, &t.CreatedAt, &t.ExpiresAt, &t.LastUsedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+func (s *Service) RevokeServiceToken(ctx context.Context, wsID, actorID, id string) error {
+	var name string
+	err := s.DB.QueryRow(ctx, `update meadow.api_tokens set revoked_at = now()
+		where id = $1 and workspace_id = $2 and kind = 'service' and revoked_at is null returning name`, id, wsID).Scan(&name)
+	if err != nil {
+		if noRows(err) {
+			return ErrNotFound
+		}
+		return err
+	}
+	s.Audit(ctx, wsID, actorID, "", "service_token.revoke", name, map[string]any{"token_id": id})
+	return nil
 }
 
 // ---- SCIM tokens ----
