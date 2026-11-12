@@ -196,12 +196,18 @@ jobs:
           # Linux only: zig targets the C toolchain cleanly. macOS binaries need
           # the macOS SDK, which is not licensed for cross-export from Linux, so
           # they are built by the macOS runner job below.
+          #
+          # Static musl, not glibc: the manifest parser forces cgo, so a gnu build
+          # would need a matching glibc on the user's machine. A static binary
+          # runs on any Linux without a libc in sight (verified: 29 MB, 'not a
+          # dynamic executable').
           for goarch in amd64 arm64; do
             out="dist/meadow_${VERSION}_linux_${goarch}"
             CGO_ENABLED=1 GOOS=linux GOARCH="$goarch" \
-              CC="zig cc -target ${goarch}-linux-gnu" \
-              CXX="zig c++ -target ${goarch}-linux-gnu" \
-              go build -trimpath -ldflags="-s -w -X github.com/meadow-platform/meadow/internal/version.Version=${VERSION}" \
+              CC="zig cc -target ${goarch}-linux-musl" \
+              CXX="zig c++ -target ${goarch}-linux-musl" \
+              go build -trimpath \
+              -ldflags="-s -w -linkmode external -extldflags -static -X github.com/meadow-platform/meadow/internal/version.Version=${VERSION}" \
               -o "$out" ./cmd/meadow
             (cd dist && shasum -a 256 "meadow_${VERSION}_linux_${goarch}" > "meadow_${VERSION}_linux_${goarch}.sha256")
           done
