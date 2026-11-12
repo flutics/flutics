@@ -80,12 +80,25 @@ func (s *Service) ExportWorkspaceConfig(ctx context.Context, wsID, wsSlug string
 		}
 		sort.Strings(emails)
 
-		doc.Groups = append(doc.Groups, configfile.Group{
+		group := configfile.Group{
 			Name:        g.Name,
 			Description: g.Description,
 			Roles:       roleNames,
 			Members:     emails,
-		})
+		}
+		if g.Source == "scim" {
+			group.Source = g.Source
+			if g.ExternalID != nil {
+				group.ExternalID = *g.ExternalID
+			}
+			// Membership belongs to the identity provider, not to this file.
+			// Emitting the member list would invite a hand edit that apply must
+			// then reject, and would write every synced user's email into a
+			// config file that is committed to git. An absent members key leaves
+			// the stored membership untouched (MembersSet stays false).
+			group.Members = nil
+		}
+		doc.Groups = append(doc.Groups, group)
 	}
 	sort.Slice(doc.Groups, func(i, j int) bool {
 		return strings.ToLower(doc.Groups[i].Name) < strings.ToLower(doc.Groups[j].Name)

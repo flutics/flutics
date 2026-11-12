@@ -173,6 +173,79 @@ func TestInfraPlanExitCodeOnNoop(t *testing.T) {
 	}
 }
 
+func TestInfraPlanFileFlagOverridesPositionalFile(t *testing.T) {
+	dir := t.TempDir()
+	positional := filepath.Join(dir, "positional.yaml")
+	explicit := filepath.Join(dir, "explicit.yaml")
+	if err := os.WriteFile(positional, []byte("apiVersion: meadow/v1\nworkspace: positional\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(explicit, []byte("apiVersion: meadow/v1\nworkspace: explicit\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec := &infraRecorder{}
+	newInfraServer(t, dir, rec, func(dry bool) map[string]any {
+		return changesResponse(dry, nil)
+	})
+
+	var err error
+	capture(func() { err = infraPlan([]string{positional, "--file", explicit}) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := rec.snapshot()
+	if len(calls) != 1 || calls[0].body["yaml"] != "apiVersion: meadow/v1\nworkspace: explicit\n" {
+		t.Fatalf("--file did not win over positional file: %+v", calls)
+	}
+}
+
+func TestInfraApplyFileFlagAlone(t *testing.T) {
+	dir := t.TempDir()
+	explicit := filepath.Join(dir, "explicit.yaml")
+	body := "apiVersion: meadow/v1\nworkspace: ws-a\n"
+	if err := os.WriteFile(explicit, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rec := &infraRecorder{}
+	newInfraServer(t, dir, rec, func(dry bool) map[string]any {
+		return changesResponse(dry, nil)
+	})
+	withoutTerminal(t)
+
+	var err error
+	capture(func() { err = infraApply([]string{"--file", explicit, "--auto-approve"}) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := rec.snapshot()
+	if len(calls) != 2 || calls[0].body["yaml"] != body || calls[1].body["yaml"] != body {
+		t.Fatalf("--file was not used for apply: %+v", calls)
+	}
+}
+
+func TestInfraPlanPrintsBlockedSCIMChange(t *testing.T) {
+	dir := t.TempDir()
+	file := writeInfraConfig(t, dir)
+	rec := &infraRecorder{}
+	newInfraServer(t, dir, rec, func(dry bool) map[string]any {
+		return map[string]any{
+			"ok":       true,
+			"dry_run":  dry,
+			"changes":  []any{map[string]any{"kind": "group", "action": "blocked", "name": "support"}},
+			"warnings": []string{"group support is managed by SCIM and its members cannot be changed"},
+		}
+	})
+
+	var err error
+	out := capture(func() { err = infraPlan([]string{file}) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "[dry-run] blocked group support") || !strings.Contains(out, "warning: group support is managed by SCIM") {
+		t.Fatalf("blocked SCIM plan output: %q", out)
+	}
+}
+
 func TestInfraApplyRefusesWithoutAutoApprove(t *testing.T) {
 	dir := t.TempDir()
 	file := writeInfraConfig(t, dir)
