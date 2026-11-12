@@ -244,6 +244,7 @@ instead of seeding a demo workspace, and does not start a database container.
 
 ```bash
 meadow login --url http://localhost:8080
+meadow workspace use acme-sales
 meadow init vendor-reviews && cd vendor-reviews
 meadow dev                    # publish, then republish on every save
 meadow publish --dry-run      # show the migration plan
@@ -253,11 +254,20 @@ meadow apps list
 meadow query vendor-reviews list_items --args '{"limit": 5}'
 ```
 
+The CLI opens the browser for login by default when a browser opener is available;
+use `meadow login --web` to require browser login. The browser confirms
+authorization, then redirects a one-time code to the CLI's loopback listener.
+Codes expire after two minutes and are bound to a PKCE verifier. The resulting
+token is unbound to a workspace, so it can list all workspaces you belong to;
+login prints that list and selects the only workspace automatically when there
+is exactly one. Use `meadow workspace use SLUG` to switch the default (`meadow
+use SLUG` remains an alias). For CI, `MEADOW_PASSWORD` and `meadow login
+--password-stdin` keep password login available.
+
 The CLI keeps one session in `~/.config/meadow/config.json` (`MEADOW_CONFIG_DIR` to
 use a different file). There is no named `profile` command: run `meadow login --url …`
-to switch servers, `meadow use WORKSPACE` for the default workspace, or set
-`MEADOW_URL`, `MEADOW_TOKEN`, and `MEADOW_WORKSPACE` for a single shell without
-writing the config file.
+to switch servers, or set `MEADOW_URL`, `MEADOW_TOKEN`, and `MEADOW_WORKSPACE`
+for a single shell without writing the config file.
 
 ### Config as code
 
