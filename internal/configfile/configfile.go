@@ -44,6 +44,11 @@ type Group struct {
 	Description string   `yaml:"description,omitempty"`
 	Roles       []string `yaml:"roles,omitempty"`
 	Members     []string `yaml:"members,omitempty"`
+	// Source and ExternalID preserve SCIM provenance in an imported document.
+	// They are informational only; directory-managed state is determined by the
+	// existing group's source, never by values supplied in the config file.
+	Source     string `yaml:"source,omitempty"`
+	ExternalID string `yaml:"external_id,omitempty"`
 	// RolesSet and MembersSet report whether the file mentions the key. An
 	// absent key keeps the stored roles/members; an explicit empty list clears
 	// them. Without this an apply of a partial file would empty both.

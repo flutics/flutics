@@ -207,7 +207,10 @@ func infraWorkspace(cfg *client.Config, wsFlag string, instance bool, b []byte) 
 	return workspaceOr(cfg, "")
 }
 
-func configFileArg(pos []string) string {
+func configFileArg(pos []string, explicit string) string {
+	if explicit != "" {
+		return explicit
+	}
 	if len(pos) > 0 {
 		return pos[0]
 	}
@@ -256,10 +259,12 @@ func nonNoopCount(changes []map[string]any) int {
 
 func infraPlan(args []string) error {
 	f := flag.NewFlagSet("infra plan", flag.ExitOnError)
+	file := f.String("file", "", "configuration file (overrides positional FILE)")
+	f.StringVar(file, "f", "", "configuration file (overrides positional FILE)")
 	instance := f.Bool("instance", false, "plan instance branding")
 	wsFlag := f.String("workspace", "", "workspace slug")
 	pos := parse(f, args)
-	b, err := readConfigFile(configFileArg(pos))
+	b, err := readConfigFile(configFileArg(pos, *file))
 	if err != nil {
 		return err
 	}
@@ -290,11 +295,13 @@ func infraPlan(args []string) error {
 
 func infraApply(args []string) error {
 	f := flag.NewFlagSet("infra apply", flag.ExitOnError)
+	file := f.String("file", "", "configuration file (overrides positional FILE)")
+	f.StringVar(file, "f", "", "configuration file (overrides positional FILE)")
 	auto := f.Bool("auto-approve", false, "apply without prompting")
 	instance := f.Bool("instance", false, "apply instance branding")
 	wsFlag := f.String("workspace", "", "workspace slug")
 	pos := parse(f, args)
-	b, err := readConfigFile(configFileArg(pos))
+	b, err := readConfigFile(configFileArg(pos, *file))
 	if err != nil {
 		return err
 	}
