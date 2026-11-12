@@ -203,9 +203,15 @@ jobs:
           # dynamic executable').
           for goarch in amd64 arm64; do
             out="dist/meadow_${VERSION}_linux_${goarch}"
+            # zig names the targets x86_64 and aarch64; 'arm64-linux-musl' is
+            # rejected with "UnknownArchitecture".
+            case "$goarch" in
+              amd64) zarch=x86_64 ;;
+              arm64) zarch=aarch64 ;;
+            esac
             CGO_ENABLED=1 GOOS=linux GOARCH="$goarch" \
-              CC="zig cc -target ${goarch}-linux-musl" \
-              CXX="zig c++ -target ${goarch}-linux-musl" \
+              CC="zig cc -target ${zarch}-linux-musl" \
+              CXX="zig c++ -target ${zarch}-linux-musl" \
               go build -trimpath \
               -ldflags="-s -w -linkmode external -extldflags -static -X github.com/meadow-platform/meadow/internal/version.Version=${VERSION}" \
               -o "$out" ./cmd/meadow
