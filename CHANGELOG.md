@@ -18,8 +18,8 @@
 - Stored SQL ending in a `-- comment` no longer swallows the paging wrapper's `) … limit …` clause.
 
 ### Changed
-- **Smaller images.** The runtime stages carry only what the server needs: the all-in-one image is 32.8 MB compressed (was 46.2 MB) and the two-process image is 21.2 MB (was 32.7 MB). The `meadow` CLI and `git` are no longer bundled; install the CLI with `go install github.com/meadow-platform/meadow/cmd/meadow@latest` and run it on your machine, not inside the container.
-- **Build:** the web stage of both images builds on the build platform, so cross-building (for example `linux/amd64` on Apple Silicon) no longer crashes esbuild under QEMU. Release images are published for `linux/amd64` and `linux/arm64`.
+- **Smaller images.** The runtime stages carry only what the server needs: the all-in-one image is 32.8 MB compressed (was 46.2 MB) and the two-process image is 21.2 MB (was 32.7 MB). The `meadow` CLI and `git` are no longer bundled. The CLI ships as a static binary attached to each GitHub release (`meadow_<version>_linux_amd64`, `_linux_arm64`, `_darwin_amd64`, `_darwin_arm64`, each with a `.sha256`); download it and run it on your machine, not inside the container.
+- **Build:** the web stage of both images builds on the build platform, so cross-building (for example `linux/amd64` on Apple Silicon) no longer crashes esbuild under QEMU. Release images are published for `linux/amd64`; the CLI binaries are built for both `linux/amd64` and `linux/arm64`.
 - MCP `run_query`/`run_action` now go through the agent endpoint, so manifest `agent` flags, admin switches and token scopes apply to the generic tools too. `run_query` results include `next_cursor`.
 - `publish_app` reports the caller's `can_manage` correctly and trims large dry-run plans.
 
