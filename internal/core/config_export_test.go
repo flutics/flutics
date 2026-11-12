@@ -41,7 +41,17 @@ func TestExportSCIMGroupPreservesProvenance(t *testing.T) {
 	}
 	doc, err := configfile.Parse(b)
 	must(t, err)
-	if _, err := f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, doc, true); err != nil {
-		t.Fatalf("exported SCIM config should be a valid no-op plan: %v", err)
+	res, err := f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, doc, true)
+	must(t, err)
+	// A blocked change does not fail the plan, so the error check above proves
+	// only that the document parses. The round-trip claim is that re-applying an
+	// exported SCIM group is a no-op: assert that directly.
+	if res == nil {
+		t.Fatal("exported SCIM config planned nothing")
+	}
+	for _, ch := range res.Changes {
+		if ch.Action != "noop" {
+			t.Fatalf("exported SCIM config should re-apply as all-noop, got %s %s", ch.Action, ch.Name)
+		}
 	}
 }
