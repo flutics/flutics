@@ -147,16 +147,14 @@ queries:
   - id: preview_payload
     agent: false
     sql: |
-      select distinct
-             p.policy_name,
+      select p.policy_name,
              p.database_name,
              p.schema_name,
              p.table_name,
              p.column_name,
              a.email as principal_email
       from policies p
-      join policy_principals pp on pp.policy_id = p.id
-      join (
+      left join (
         select pp2.policy_id, u.email
         from policy_principals pp2
         join meadow_users u
@@ -172,19 +170,17 @@ queries:
     rate_limit: 60/min
 
   - id: sync_payload
-    description: Read the flattened row access policy assignments for the external sync. One row per active policy and unique principal email, ordered by policy and email.
+    description: Read the flattened row access policy assignments for the external sync. One row per active policy and unique principal email, ordered by policy and email. An active policy with no resolvable principals yields exactly one row with a null principal_email, so a consumer can tell it apart from a deleted policy.
     allow_external: true
     sql: |
-      select distinct
-             p.policy_name,
+      select p.policy_name,
              p.database_name,
              p.schema_name,
              p.table_name,
              p.column_name,
              a.email as principal_email
       from policies p
-      join policy_principals pp on pp.policy_id = p.id
-      join (
+      left join (
         select pp2.policy_id, u.email
         from policy_principals pp2
         join meadow_users u
