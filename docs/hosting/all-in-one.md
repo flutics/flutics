@@ -12,10 +12,7 @@ Image (replace with your Docker Hub user and tag):
 ```
 
 Build from this repository: `IMAGE=example/meadow ./scripts/build-aio.sh` (sets
-`MEADOW_UPDATE_IMAGE` inside the image to the same repository). The script
-builds the server image first and then this one `FROM` it, so the web bundle and
-the Go binaries are compiled once; set `BASE_IMAGE` to reuse an existing server
-image and `BASE_IMAGE_REUSE=1` to skip the first build entirely. Each release
+`MEADOW_UPDATE_IMAGE` inside the image to the same repository). Each release
 publishes tags `X.Y.Z`, `X.Y`, `X`, and `latest`. Pin the **major** tag (for
 example `example/meadow:1`) to receive fixes and minor releases without jumping
 to the next major version.

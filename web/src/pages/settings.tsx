@@ -6,8 +6,9 @@ import { I } from '../icons';
 import { useShell } from '../shell';
 import { useDebug } from '../debug';
 import { parseSSOEmailDomains } from '../ssoDomains';
-import { Cli, Seg, Switch, ago, copy, fmtDate, useToast } from '../util';
+import { Cli, Seg, Switch, ago, fmtDate, useToast } from '../util';
 import { SettingsLayout } from '../settings/layout';
+import { TokenManager } from '../settings/tokenManager';
 import '../settings/index';
 
 function QuotasAdmin() {
@@ -324,7 +325,6 @@ function Appearance() {
   );
 }
 
-
 function ConnectedApps() {
   const toast = useToast();
   const [grants, setGrants] = useState<any[]>([]);
@@ -437,124 +437,18 @@ function OAuthAdmin() {
 }
 
 function Tokens() {
-  const { ws, me } = useShell();
-  const toast = useToast();
-  const [tokens, setTokens] = useState<any[]>([]);
-  const [created, setCreated] = useState<string | null>(null);
-  const [form, setForm] = useState<{ name: string; workspace: string; scopes: string[]; days: number } | null>(null);
-  const [perms, setPerms] = useState<string[]>([]);
-  const load = useCallback(async () => setTokens(await get('/me/tokens')), []);
-  useEffect(() => {
-    load();
-  }, [load]);
-  useEffect(() => {
-    get('/permissions').then((r: any) => setPerms(r.all || []));
-  }, []);
-  const create = async () => {
-    try {
-      const r = await post('/me/tokens', { ...form, workspace: form!.workspace || '' });
-      setCreated(r.token);
-      setForm(null);
-      load();
-    } catch (e: any) {
-      toast(e.message, 'error');
-    }
-  };
-  const revoke = async (id: string) => {
-    await del('/me/tokens/' + id);
-    setCreated(null);
-    toast('Token revoked');
-    load();
-  };
+  const { ws } = useShell();
   return (
-    <>
-      {created && (
-        <div className="panel" style={{ marginBottom: 12, borderColor: 'var(--acbd)', background: 'var(--acs)' }}>
-          <h3>Token created</h3>
-          <p className="ds" style={{ marginBottom: 8 }}>
-            Copy it now. It will not be shown again.
-          </p>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <input className="inp mono" readOnly value={created} />
-            <button className="btn" onClick={() => copy(created).then(() => toast('Copied to clipboard'))}>
-              <I n="copy" />
-              Copy
-            </button>
-          </div>
-        </div>
-      )}
-      <div className="pg-h" style={{ marginBottom: 10 }}>
-        <div>
-          <p style={{ margin: 0 }}>Personal tokens for the CLI, CI and MCP clients.</p>
-        </div>
-        <button className="btn p" onClick={() => setForm({ name: '', workspace: ws.slug, scopes: ['apps:read', 'apps:create', 'apps:update'], days: 90 })}>
-          <I n="key" />
-          Create token
-        </button>
-      </div>
-      <table className="tbl">
-        <thead>
-          <tr>
-            <th>Name</th>
-            <th>Scopes</th>
-            <th>Workspace</th>
-            <th>Created</th>
-            <th>Last used</th>
-            <th>Expires</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          {tokens.map((t) => (
-            <tr key={t.id}>
-              <td>
-                <b style={{ fontWeight: 550 }}>{t.name}</b>
-                <div className="sub mono">{t.prefix}…</div>
-              </td>
-              <td className="mono" style={{ whiteSpace: 'normal', maxWidth: 260 }}>
-                {t.scopes.join(', ')}
-              </td>
-              <td className="sub">{t.workspace || 'All'}</td>
-              <td className="sub">{fmtDate(t.created_at)}</td>
-              <td className="sub">{t.last_used_at ? ago(t.last_used_at) : 'Never'}</td>
-              <td className="sub">{t.expires_at ? fmtDate(t.expires_at) : 'Never'}</td>
-              <td style={{ textAlign: 'right' }}>
-                <button className="btn sm gh" style={{ color: 'var(--red)' }} onClick={() => revoke(t.id)}>
-                  Revoke
-                </button>
-              </td>
-            </tr>
-          ))}
-          {tokens.length === 0 && (
-            <tr className="empty-row">
-              <td colSpan={7}>No tokens</td>
-            </tr>
-          )}
-        </tbody>
-      </table>
-      <Modal title="Create token" open={!!form} onCancel={() => setForm(null)} onOk={create} okText="Create" okButtonProps={{ disabled: !form?.name.trim() || !form?.scopes.length }} destroyOnClose>
-        {form && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div className="fld">
-              <label>Name</label>
-              <Input autoFocus placeholder="e.g. CI publish" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-            </div>
-            <div className="fld">
-              <label>Workspace</label>
-              <Select style={{ width: '100%' }} value={form.workspace} onChange={(v) => setForm({ ...form, workspace: v })} options={[{ value: '', label: 'All my workspaces' }, ...me.workspaces.map((w) => ({ value: w.slug, label: w.name }))]} />
-            </div>
-            <div className="fld">
-              <label>Scopes</label>
-              <Select mode="multiple" style={{ width: '100%' }} value={form.scopes} onChange={(v) => setForm({ ...form, scopes: v })} options={perms.map((s) => ({ value: s, label: s }))} />
-            </div>
-            <div className="fld">
-              <label>Expires</label>
-              <Select style={{ width: '100%' }} value={form.days} onChange={(v) => setForm({ ...form, days: v })} options={[30, 90, 180, 365].map((d) => ({ value: d, label: `${d} days` }))} />
-            </div>
-          </div>
-        )}
-      </Modal>
-    </>
+    <TokenManager
+      listPath="/me/tokens"
+      createPath="/me/tokens"
+      deletePath={(id) => `/me/tokens/${id}`}
+      blurb="Personal tokens for the CLI, CI and MCP clients."
+      createLabel="Create token"
+      withWorkspace
+      withExpiry
+      defaultWorkspace={ws.slug}
+    />
   );
 }
 

@@ -68,26 +68,6 @@ jobs:
       # Re-add it (and the arm64 platform) if a native arm64 build is ever needed.
       - uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2 # v3.10.0
 
-      # The all-in-one image is built FROM the server image, so the web bundle
-      # and the Go binaries are compiled once instead of twice. The server image
-      # is pushed under a `-server` tag so the second build can pull it.
-      - name: Build and push the server image
-        uses: docker/build-push-action@471d1dc4e07e5cdedd4c2171150001c434f0b7a4 # v6.15.0
-        with:
-          context: .
-          file: Dockerfile
-          # amd64 only: emulating arm64 under QEMU was the bulk of the build time.
-          # Add linux/arm64 back only when someone needs it, and cross-compile it
-          # (FROM --platform=$BUILDPLATFORM on the build stages + GOOS/GOARCH)
-          # rather than emulating the Go build.
-          platforms: linux/amd64
-          push: true
-          build-args: |
-            VERSION=${{ steps.ver.outputs.version }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max,scope=server
-          tags: ${{ steps.ver.outputs.image }}:${{ steps.ver.outputs.version }}-server
-
       - name: Build and push the all-in-one image
         uses: docker/build-push-action@471d1dc4e07e5cdedd4c2171150001c434f0b7a4 # v6.15.0
         with:
@@ -100,10 +80,10 @@ jobs:
           platforms: linux/amd64
           push: true
           build-args: |
-            BASE_IMAGE=${{ steps.ver.outputs.image }}:${{ steps.ver.outputs.version }}-server
+            VERSION=${{ steps.ver.outputs.version }}
             UPDATE_IMAGE=flutics/meadow
           cache-from: type=gha
-          cache-to: type=gha,mode=max,scope=aio
+          cache-to: type=gha,mode=max
           tags: |
             ${{ steps.ver.outputs.image }}:${{ steps.ver.outputs.version }}
             ${{ steps.ver.outputs.image }}:${{ steps.tags.outputs.minor }}
