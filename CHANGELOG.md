@@ -40,7 +40,7 @@
 - **Admin-issued password reset:** instance administrators can reset any local user's password from **Users → ⋯ → Reset password**. `POST /api/v1/admin/users/{id}/password-reset` returns a single-use link (`/reset-password?token=…`) that expires after 60 minutes; issuing a new link invalidates the previous one. The target does not need to be a member of the caller's workspace, and workspace administrators cannot issue resets: the password unlocks a global login identity that may hold Owner/Admin authority in another workspace. Redeeming it (`POST /api/v1/auth/password-reset`, previewed with `POST /api/v1/auth/password-reset/verify`) sets the new password and revokes all of the user's sessions, API tokens and OAuth grants. Only the token hash is stored; the raw token is returned once to the admin. SCIM/SSO/Google directory users return 409. Both issuing and redeeming are audit-logged (`user.password_reset`, `user.password_set`).
 
 ### Upgrade notes
-- Migration **0040** adds workspace ownership and creator metadata to API tokens for service tokens.
+- Migration **0041** adds workspace ownership and creator metadata to API tokens for service tokens.
 - Migration **0038** adds `meadow.password_resets`; it applies on startup and is safe to re-run.
 
 ### Upgrade notes
