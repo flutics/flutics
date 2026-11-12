@@ -113,7 +113,9 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 		fmt.Sprintf("grant select on %s.meadow_users to %s", S, R),
 		fmt.Sprintf("create or replace view %s.meadow_groups as select g.id, g.name, g.slug, g.description from meadow.groups g where g.workspace_id = %s::uuid", S, QuoteLiteral(n.WorkspaceID)),
 		fmt.Sprintf("grant select on %s.meadow_groups to %s", S, R),
-		fmt.Sprintf("create or replace view %s.meadow_group_members as select gm.group_id, gm.user_id, u.email, u.name from meadow.group_members gm join meadow.groups g on g.id = gm.group_id join meadow.users u on u.id = gm.user_id where g.workspace_id = %s::uuid and u.status = 'active'", S, QuoteLiteral(n.WorkspaceID)),
+		// Require workspace membership like meadow_users does: a user removed from
+		// the workspace must not stay visible through a group they still belong to.
+		fmt.Sprintf("create or replace view %s.meadow_group_members as select gm.group_id, gm.user_id, u.email, u.name from meadow.group_members gm join meadow.groups g on g.id = gm.group_id join meadow.users u on u.id = gm.user_id join meadow.workspace_members m on m.user_id = u.id and m.workspace_id = g.workspace_id where g.workspace_id = %s::uuid and u.status = 'active'", S, QuoteLiteral(n.WorkspaceID)),
 		fmt.Sprintf("grant select on %s.meadow_group_members to %s", S, R),
 	}
 	op := "setup"
