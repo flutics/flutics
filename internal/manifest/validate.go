@@ -210,7 +210,6 @@ func Validate(m *Manifest) *Result {
 		viewAllowed[k] = v
 	}
 	importNames := map[string]bool{}
-	_ = exportRe
 	seenImports := map[string]bool{}
 	for i, s := range m.Imports {
 		p := fmt.Sprintf("imports[%d]", i)
