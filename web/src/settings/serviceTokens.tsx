@@ -10,6 +10,7 @@ export function ServiceTokensAdmin() {
       deletePath={(id) => `/workspaces/${ws.slug}/service-tokens/${id}`}
       blurb="Machine tokens for CI and automation, scoped to this workspace. They carry exactly the scopes you pick and never inherit yours."
       createLabel="Create service token"
+      defaultScopes={['apps:read', 'apps:update']}
     />
   );
 }
@@ -22,6 +23,7 @@ export function InstanceServiceTokensAdmin() {
       deletePath={(id) => `/admin/service-tokens/${id}`}
       blurb="Instance service tokens work in every workspace with their stored scopes, so one CI token can plan and apply infra for dev and main."
       createLabel="Create instance token"
+      defaultScopes={['apps:read', 'apps:update', 'workspaces:update']}
     />
   );
 }
