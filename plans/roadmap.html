@@ -27,7 +27,7 @@
   </header>
   <main>
     <div class="card">
-      <div class="meta"><span class="tag progress">In progress</span><span>Updated 2026-11-05</span></div>
+      <div class="meta"><span class="tag progress">In progress</span><span>Updated 2026-11-11</span></div>
       <h1>Roadmap</h1>
       <p class="lead">What is built, what comes next, what is deliberately out of scope, and why.</p>
       <ol class="toc">
@@ -105,6 +105,7 @@
         <li class="checked">Agent assignments on the roadmap: <code>claim_item</code>/<code>release_item</code> with a lease in the plans app, so parallel agents see who is working on an item (<a href="#agents">protocol</a>)</li>
         <li class="checked">Writes distinguish RLS refusals from missing rows: 403 <code>forbidden</code> with the table name, 404 <code>not_found</code>, conflicts 409/422 (MDW-71, MDW-83; <code>1df84bf</code>)</li>
         <li class="checked">MCP and REST app payloads return the shareable <code>url</code>/<code>public_url</code> and never <code>content_url</code> to agents (MDW-2)</li>
+        <li class="checked">Config as code: <code>meadow apply</code> reconciles roles, groups, settings and connection enablement from <code>meadow.config.yaml</code>, with <code>--dry-run</code> and instance branding (MDW-30)</li>
       </ul>
     </div>
 
@@ -185,6 +186,7 @@ meadow action plans release_item --workspace main --args '{
         <table>
           <thead><tr><th>Date</th><th>Decision</th></tr></thead>
           <tbody>
+            <tr><td class="nowrap">2026-11-11</td><td>Config as code (MDW-30) is a declarative <code>meadow.config.yaml</code> applied by <code>meadow apply</code> through <code>POST …/config/apply</code> (workspace, <code>workspaces:update</code>) and <code>POST /api/v1/admin/config/apply</code> (instance admin). Reconciliation plans first and writes only when the whole file validates; it creates and updates but never prunes, and instance scope is limited to branding so secrets stay out of git.</td></tr>
             <tr><td class="nowrap">2026-11-05</td><td>Password reset is admin-issued, not self-service: a workspace admin with <code>users:update</code> generates a single-use 60-minute link from Users and hands it to the person, so the flow works without SMTP. Only the token hash is stored; redeeming it revokes every session, API token and OAuth grant. SSO/SCIM/Google users are refused because their IdP owns the credential.</td></tr>
             <tr><td class="nowrap">2026-11-05</td><td>Agent assignments use a lease in the plans app, not git branches or a lock file. <code>claim_item</code> is a transaction: it fails with <code>ITEM_LOCKED</code> while another assignee's lease is live, the same assignee can renew, and expired leases are reclaimed by the next claim. The app shows the holder on the roadmap and plan pages; the protocol is in <a href="#agents">Agent assignments</a>.</td></tr>
             <tr><td class="nowrap">2026-11-05</td><td>Plans ship as a Meadow app (<code>apps/plans</code>, <code>main</code> workspace). The HTML under <code>plans/</code> stays the source of truth for prose and is generated into <code>src/content.ts</code>; only item status overrides and notes live in Postgres (<code>item_status</code>, <code>plan_notes</code>). Moving sections and decisions into rows is the next step.</td></tr>
