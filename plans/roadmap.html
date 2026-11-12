@@ -108,6 +108,11 @@
         <li class="checked">MCP and REST app payloads return the shareable <code>url</code>/<code>public_url</code> and never <code>content_url</code> to agents (MDW-2)</li>
         <li class="checked">Config as code: <code>meadow apply</code> and <code>meadow infra</code> reconcile roles, groups, settings and connection enablement from <code>meadow.config.yaml</code>; explicit file flags, SCIM provenance on export, and blocked SCIM membership/name drift keep plans applicable (MDW-30, MDW-115/116)</li>
                 <li class="checked">Workspace-owned service tokens: explicit permission scopes, admin list/revoke, one-time CLI token display, and no inherited creator permissions; <code>workspaces:read</code> + <code>workspaces:update</code> supports infra plan/apply</li>
+        <li class="checked">Instance service tokens: machine tokens bound to no workspace (<code>api_tokens.workspace_id</code> nullable for <code>kind='service'</code>, migration <code>0042</code>) so one CI credential can plan and apply infra across environments; created from <strong>Instance → Service tokens</strong>, and the personal-token scope picker now reads <code>GET /api/v1/permissions</code> instead of a hardcoded list that omitted every write scope</li>
+        <li class="checked">CLI browser login delivers its code: the authorize page's <code>form-action</code> now allows the validated loopback origin, because browsers enforce that directive across the redirect chain of a form submission (the <code>POST</code> succeeded and the <code>302</code> to <code>127.0.0.1</code> was blocked)</li>
+        <li class="checked"><code>meadow apps delete SLUG [--yes] [--workspace WS]</code> deletes an app and drops its schema and data, resolving the app first so a bad slug 404s instead of prompting; authorization is unchanged (<code>apps:delete</code> plus workspace admin or creator)</li>
+        <li class="checked">Distributed tracing (PR-18): OpenTelemetry spans for every HTTP request and every pgx query over OTLP/HTTP, off unless <code>MEADOW_OTLP_ENDPOINT</code> is set; the server span continues an incoming W3C <code>traceparent</code>, query spans never carry arguments, and access logs gain <code>trace_id</code></li>
+        <li class="checked">Remote MCP ergonomics: <code>Retry-After</code> and a retry hint on 429, optional <code>workspace</code> for a bound token, <code>describe_app</code>, <code>publish_app</code> <code>can_manage</code>, signed <code>next_cursor</code> paging and trimmed dry-run output; arg and query descriptions reach the generated MCP schemas</li>
       </ul>
     </div>
 
@@ -122,7 +127,6 @@
         <li>Finish hardened production configuration: Mozilla Observatory grade A on staging, production compose template that never seeds (PR-03 remainder) <a href="production-readiness.html#pr-03"><span class="tag p0">PR-03</span></a></li>
         <li>Finish the supply-chain gates: Dependabot for Go, npm, Docker and Actions, base images pinned by digest, SBOM and scan reports attached to release images (PR-12 remainder) <a href="production-readiness.html#pr-12"><span class="tag p0">PR-12</span></a></li>
         <li>Connection pool limits per app (PR-16) <a href="production-readiness.html#pr-16"><span class="tag p1">PR-16</span></a></li>
-        <li>Distributed tracing across the API, jobs and the outbox (PR-18) <a href="production-readiness.html#pr-18"><span class="tag p1">PR-18</span></a></li>
         <li>External penetration test and security review, then the fixes it finds (PR-19) <a href="production-readiness.html#pr-19"><span class="tag p1">PR-19</span></a></li>
         <li>GDPR-style user export and deletion (PR-22) <a href="production-readiness.html#pr-22"><span class="tag p2">PR-22</span></a></li>
         <li>Infrastructure as code and CI deploy for AWS (written guide in <code>docs/hosting/</code>) <a href="production-readiness.html#pr-13"><span class="tag p0">PR-13</span></a></li>
@@ -134,8 +138,6 @@
         <li>Split the shell bundle (~800 kB)</li>
         <li>Click-through test of grant approval in the UI</li>
         <li>Copy bundles when switching storage backends (today they need republishing)</li>
-        <li>Remote MCP ergonomics from the e2e test: <code>Retry-After</code> on 429, optional <code>workspace</code> when the token is bound, <code>describe_app</code>, bulk create, <code>publish_app</code> <code>can_manage</code>, paging and trimmed dry-run output (<a href="agent-access.html#ergonomics">agent access</a>)</li>
-        <li>Honour <code>description</code> on action args and query params in MCP tool schemas (silently ignored today; part of phase 1 tools) (<a href="agent-access.html#ergonomics">agent access</a>)</li>
       </ul>
     </div>
 
