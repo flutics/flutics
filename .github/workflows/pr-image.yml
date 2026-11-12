@@ -22,11 +22,11 @@ permissions:
   pull-requests: write
 
 jobs:
-  server:
-    name: Build and smoke test (server)
+  image:
+    name: Build and smoke test both images
     if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
@@ -46,49 +46,21 @@ jobs:
       - name: Check generated plans content
         run: python3 apps/plans/scripts/build-content.py --check
 
-      - name: Build image
-        run: docker build -t meadow:pr .
+      # The all-in-one image is built FROM this one, so build it first and give
+      # it a stable local tag. The aio build then only adds Postgres and the
+      # entrypoint instead of recompiling the web bundle and the Go binaries.
+      - name: Build the server image
+        run: docker build --build-arg VERSION=0.0.0-pr -t meadow:pr .
 
       - name: Smoke test the image
         env:
           MEADOW_E2E_IMAGE: meadow:pr
         run: ./scripts/e2e-docker.sh
 
-      - name: Upload Playwright results
-        if: failure()
-        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
-        with:
-          name: playwright-results-server
-          path: web/test-results/
-          if-no-files-found: ignore
-
-  aio:
-    name: Build and smoke test (all-in-one)
-    if: github.event.pull_request.draft == false
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: "20"
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-
-      - name: Install Playwright dependencies
-        working-directory: web
-        run: |
-          npm ci
-          npx playwright install --with-deps chromium
-
-      # The all-in-one image is built FROM the server image, so build that
-      # first. Smoke-testing this path is the point: it is how releases build.
-      - name: Build the server image
-        run: docker build --build-arg VERSION=0.0.0-pr -t meadow:server .
-
-      - name: Build image
-        run: docker build -f Dockerfile.aio --build-arg BASE_IMAGE=meadow:server -t meadow:pr-aio .
+      # Built FROM the server image above, so it only adds Postgres and the
+      # entrypoint. This is the path releases use, so the smoke test matters.
+      - name: Build the all-in-one image
+        run: docker build -f Dockerfile.aio --build-arg BASE_IMAGE=meadow:pr -t meadow:pr-aio .
 
       - name: Smoke test the image
         env:
@@ -100,7 +72,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
         with:
-          name: playwright-results-aio
+          name: playwright-results
           path: web/test-results/
           if-no-files-found: ignore
 
