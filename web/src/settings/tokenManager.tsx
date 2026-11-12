@@ -25,11 +25,13 @@ type Props = {
   withWorkspace?: boolean;
   withExpiry?: boolean;
   defaultWorkspace?: string;
+  /** Scopes pre-selected in the create form; each view knows its own sensible default. */
+  defaultScopes: string[];
 };
 
 // One manager for personal and service tokens: the endpoints differ, the table,
 // the one-time reveal and the scope picker do not.
-export function TokenManager({ listPath, createPath, deletePath, blurb, createLabel, withWorkspace, withExpiry, defaultWorkspace }: Props) {
+export function TokenManager({ listPath, createPath, deletePath, blurb, createLabel, withWorkspace, withExpiry, defaultWorkspace, defaultScopes }: Props) {
   const { ws, me } = useShell();
   const toast = useToast();
   const [rows, setRows] = useState<TokenRow[]>([]);
@@ -98,7 +100,7 @@ export function TokenManager({ listPath, createPath, deletePath, blurb, createLa
         <div>
           <p style={{ margin: 0 }}>{blurb}</p>
         </div>
-        <button className="btn p" onClick={() => setForm({ name: '', workspace: defaultWorkspace || ws.slug, scopes: ['apps:read', 'apps:create', 'apps:update'], days: 90 })}>
+        <button className="btn p" onClick={() => setForm({ name: '', workspace: defaultWorkspace || ws.slug, scopes: defaultScopes, days: 90 })}>
           {createLabel}
         </button>
       </div>
