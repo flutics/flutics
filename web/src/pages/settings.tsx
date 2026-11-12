@@ -448,6 +448,7 @@ function Tokens() {
       withWorkspace
       withExpiry
       defaultWorkspace={ws.slug}
+      defaultScopes={['apps:read', 'apps:create', 'apps:update']}
     />
   );
 }
