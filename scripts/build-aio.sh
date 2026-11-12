@@ -7,8 +7,9 @@ DOCKER="${DOCKER:-docker}"
 MAJOR="${VERSION%%.*}"
 REST="${VERSION#*.}"
 MINOR="${MAJOR}.${REST%%.*}"
-# Dockerfile.aio is built FROM the server image, so build that first. Set
-# BASE_IMAGE to reuse an existing one instead of building it again.
+# Dockerfile.aio is built FROM the server image, so build that first.
+# BASE_IMAGE names the tag to build (or reuse); set BASE_IMAGE_REUSE=1 to skip
+# the build and use an image that already carries that tag.
 BASE_IMAGE="${BASE_IMAGE:-meadow:server-${VERSION}}"
 if [ -z "${BASE_IMAGE_REUSE:-}" ]; then
   $DOCKER build -f "$ROOT/Dockerfile" \
