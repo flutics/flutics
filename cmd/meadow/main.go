@@ -57,6 +57,7 @@ Usage:
   meadow infra apply [FILE] [--file FILE|-f FILE] [--auto-approve] [--instance]
   meadow apps list [--workspace WS]
   meadow apps get SLUG
+  meadow apps delete SLUG [--yes] [--workspace WS]
   meadow tokens create --name NAME --scope PERMISSION [--scope PERMISSION] --workspace WS
   meadow tokens list [--workspace WS]
   meadow tokens revoke ID [--workspace WS]
@@ -704,6 +705,7 @@ func snapshot(dir string) string {
 func apps(args []string) error {
 	f := flag.NewFlagSet("apps", flag.ExitOnError)
 	wsFlag := f.String("workspace", "", "workspace slug")
+	yes := f.Bool("yes", false, "skip the confirmation prompt (delete)")
 	pos := parse(f, args)
 	cfg, c, err := authed()
 	if err != nil {
@@ -742,6 +744,29 @@ func apps(args []string) error {
 			return err
 		}
 		return printJSON(a)
+	case "delete", "rm":
+		if len(pos) < 2 {
+			return errors.New("usage: meadow apps delete SLUG [--yes]")
+		}
+		slug := pos[1]
+		// Resolve the app first: it fails with a clear 404 instead of a
+		// confirmation prompt for something that does not exist.
+		a, err := c.App(w, slug)
+		if err != nil {
+			return err
+		}
+		if !*yes {
+			name := fmt.Sprint(a["name"])
+			fmt.Fprintf(os.Stderr, "Delete %s (%s) from %s? This drops its schema and data.\n", name, slug, w)
+			if ans := prompt("Type the slug to confirm: "); ans != slug {
+				return errors.New("aborted")
+			}
+		}
+		if err := c.DeleteApp(w, slug); err != nil {
+			return err
+		}
+		fmt.Printf("Deleted %s from %s\n", slug, w)
+		return nil
 	}
 	return fmt.Errorf("unknown apps subcommand %q", sub)
 }
