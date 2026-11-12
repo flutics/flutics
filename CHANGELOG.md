@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.8.5 — 2026-11-12
 
 ### Added
+- **Instance service tokens:** `GET|POST|DELETE /api/v1/admin/service-tokens` (instance admins only) issue machine tokens that are not bound to one workspace, so a single CI credential can plan and apply infra for every environment. `api_tokens.workspace_id` is nullable for `kind='service'` (migration **0042**); an unbound token acts on any workspace with its stored scopes, while a bound token is still refused outside its own.
+- **Service tokens in the UI:** **Workspace → Service tokens** and **Instance → Service tokens** create, list and revoke machine tokens and show the value once. The personal-token scope picker now reads `GET /api/v1/permissions` instead of a hardcoded list, which had omitted every write scope (`workspaces:update`, `workspaces:create/delete`, `users:update/delete`, `groups:update/delete`) even though the server accepts them.
 - **CLI browser login:** `meadow login` authorizes in the browser by default (or with `--web`) using a two-minute, single-use loopback code bound to a PKCE verifier. CLI tokens are not bound to a workspace; login lists every workspace and auto-selects the only workspace when there is one. `--password-stdin` and `MEADOW_PASSWORD` remain available for CI. Use `meadow workspace use SLUG` to switch workspaces (`meadow use` remains an alias).
 - **Workspace service tokens:** `meadow tokens create|list|revoke` and workspace-scoped API routes create opaque, hashed machine tokens with explicit permission scopes. Tokens belong to the workspace, are revocable by workspace admins, and never inherit the creator's permissions; create and revoke are audited. `workspaces:read` plus `workspaces:update` supports config-as-code planning and apply.
 - **Config export and `meadow infra` (MDW-115/116):** `GET /api/v1/workspaces/{ws}/config/export` (`workspaces:read`) and `GET /api/v1/admin/config/export` (instance admin) serialize the editable state as a `meadow/v1` document that re-applies as an all-noop. Secrets, tokens and connection credentials are never included. New `meadow infra init|import|plan|apply` commands scaffold a commented config file, import the live state, report drift without failing (`plan` exits 0), and only apply after `--auto-approve` or an interactive confirmation. `--file`/`-f` selects the config file; `--instance` selects the branding scope. SCIM groups export their `source`/`external_id` provenance without member lists. See [`docs/config-as-code.md`](docs/config-as-code.md).
@@ -41,6 +43,7 @@
 - **Admin-issued password reset:** instance administrators can reset any local user's password from **Users → ⋯ → Reset password**. `POST /api/v1/admin/users/{id}/password-reset` returns a single-use link (`/reset-password?token=…`) that expires after 60 minutes; issuing a new link invalidates the previous one. The target does not need to be a member of the caller's workspace, and workspace administrators cannot issue resets: the password unlocks a global login identity that may hold Owner/Admin authority in another workspace. Redeeming it (`POST /api/v1/auth/password-reset`, previewed with `POST /api/v1/auth/password-reset/verify`) sets the new password and revokes all of the user's sessions, API tokens and OAuth grants. Only the token hash is stored; the raw token is returned once to the admin. SCIM/SSO/Google directory users return 409. Both issuing and redeeming are audit-logged (`user.password_reset`, `user.password_set`).
 
 ### Upgrade notes
+- Migration **0042** relaxes the API-token owner constraint so `kind='service'` rows may have a null workspace (instance service tokens). Existing rows stay valid.
 - Migration **0041** adds workspace ownership and creator metadata to API tokens for service tokens.
 - Migration **0038** adds `meadow.password_resets`; it applies on startup and is safe to re-run.
 
