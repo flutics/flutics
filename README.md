@@ -259,6 +259,57 @@ to switch servers, `meadow use WORKSPACE` for the default workspace, or set
 `MEADOW_URL`, `MEADOW_TOKEN`, and `MEADOW_WORKSPACE` for a single shell without
 writing the config file.
 
+### Config as code
+
+`meadow apply` reconciles roles, groups, workspace settings and connection
+enablement from one YAML file (`meadow.config.yaml` by default). Re-running the
+same file is a no-op, and `--dry-run` prints the plan without writing.
+
+```yaml
+apiVersion: meadow/v1
+workspace: main
+roles:
+  - name: Support
+    permissions: [apps:read, apps:execute]
+groups:
+  - name: support
+    roles: [Support]
+    members: [ana@example.com]
+settings:
+  agent:
+    budget_per_hour: 1200
+  sharing_enabled: false
+connections:
+  - name: warehouse_prod
+    alias: wh_prod
+    require_group: support
+    enabled: true
+```
+
+```bash
+meadow apply                      # ./meadow.config.yaml
+meadow apply --dry-run            # print the plan only
+meadow apply --instance           # instance branding (instance admins)
+```
+
+Export the current state and manage the file with `meadow infra`:
+
+```bash
+meadow infra init                 # commented starter file + .gitignore
+meadow infra import               # write the current state to meadow.config.yaml
+meadow infra import -o -          # same, to stdout
+meadow infra plan                 # print drift as a diff; never fails on drift
+meadow infra apply                # plan, confirm, then apply
+meadow infra apply --auto-approve # apply without the prompt (CI)
+```
+
+`infra import`, `plan` and `apply` accept `--instance` for instance branding and
+`--workspace WS` to pick a workspace. Apply refuses to run unattended without
+`--auto-approve`. Exports never include credentials or secrets.
+
+Connection credentials and other secrets stay out of the file; definitions live
+in **Settings → Connections**. See [`docs/config-as-code.md`](docs/config-as-code.md).
+
 The manifest format, SDK and sharing rules are in
 [`skills/meadow-apps/SKILL.md`](skills/meadow-apps/SKILL.md); the JSON Schema is
 served at `GET /api/v1/manifest/schema`.
