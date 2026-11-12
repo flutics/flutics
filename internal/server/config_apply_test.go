@@ -280,3 +280,47 @@ func TestConfigApplyAcceptsAPIToken(t *testing.T) {
 		t.Fatalf("instance apply with pat: want 200, got %d", st)
 	}
 }
+
+func TestServiceTokenScopesConfigApply(t *testing.T) {
+	e := setup(t)
+	owner := e.login("owner")
+
+	create := func(name string, scopes []string) string {
+		t.Helper()
+		var out struct {
+			Token string `json:"token"`
+		}
+		if st := owner.do("POST", "/api/v1/workspaces/ws-a/service-tokens", map[string]any{"name": name, "scopes": scopes}, &out); st != 201 {
+			t.Fatalf("create service token %s: %d", name, st)
+		}
+		if out.Token == "" {
+			t.Fatalf("create service token %s returned no raw token", name)
+		}
+		return out.Token
+	}
+
+	// configApplyYAML declares roles, a group and settings, so apply needs the
+	// same permissions the individual routes need. workspaces:update alone is
+	// not enough, and must not be: apply is not a permission-laundering path.
+	narrow := e.anon()
+	narrow.bearer = create("infra-narrow", []string{rbac.WorkspacesRead, rbac.WorkspacesUpdate})
+	if st := narrow.do("POST", "/api/v1/workspaces/ws-a/config/apply", map[string]any{"yaml": configApplyYAML}, nil); st != 403 {
+		t.Fatalf("workspaces:update without groups perms: want 403, got %d", st)
+	}
+
+	apply := e.anon()
+	apply.bearer = create("infra-ci", []string{rbac.WorkspacesRead, rbac.WorkspacesUpdate, rbac.GroupsCreate, rbac.GroupsUpdate, rbac.AppsRead, rbac.AppsExecute})
+	var res applyResponse
+	if st := apply.do("POST", "/api/v1/workspaces/ws-a/config/apply", map[string]any{"yaml": configApplyYAML}, &res); st != 200 || !res.OK {
+		t.Fatalf("scoped service token apply: want 200, got %d %+v", st, res)
+	}
+	if st := apply.do("POST", "/api/v1/workspaces/ws-b/config/apply", map[string]any{"yaml": configApplyYAML}, nil); st != 403 {
+		t.Fatalf("service token on another workspace: want 403, got %d", st)
+	}
+
+	readOnly := e.anon()
+	readOnly.bearer = create("infra-readonly", []string{rbac.WorkspacesRead, rbac.GroupsCreate, rbac.GroupsUpdate})
+	if st := readOnly.do("POST", "/api/v1/workspaces/ws-a/config/apply", map[string]any{"yaml": configApplyYAML, "dry_run": true}, nil); st != 403 {
+		t.Fatalf("service token without workspaces:update: want 403, got %d", st)
+	}
+}

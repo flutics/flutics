@@ -520,6 +520,36 @@ func (s *Server) revokeSCIMToken(c *Ctx) error {
 	return c.OK(map[string]any{"ok": true})
 }
 
+func (s *Server) listServiceTokens(c *Ctx) error {
+	tokens, err := s.Svc.ListServiceTokens(c.R.Context(), c.WS.ID)
+	if err != nil {
+		return err
+	}
+	return c.OK(tokens)
+}
+
+func (s *Server) createServiceToken(c *Ctx) error {
+	var in struct {
+		Name   string   `json:"name"`
+		Scopes []string `json:"scopes"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return err
+	}
+	raw, token, err := s.Svc.CreateServiceToken(c.R.Context(), c.WS.ID, c.P.UserID, in.Name, in.Scopes)
+	if err != nil {
+		return err
+	}
+	return c.JSON(201, map[string]any{"token": raw, "service_token": token})
+}
+
+func (s *Server) revokeServiceToken(c *Ctx) error {
+	if err := s.Svc.RevokeServiceToken(c.R.Context(), c.WS.ID, c.P.UserID, c.Param("id")); err != nil {
+		return err
+	}
+	return c.OK(map[string]any{"ok": true})
+}
+
 func (s *Server) auditGroupMemberChanges(ctx context.Context, wsID, actorID string, g *core.Group, want []string) {
 	before := map[string]bool{}
 	for _, m := range g.Members {

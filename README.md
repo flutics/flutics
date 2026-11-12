@@ -320,6 +320,24 @@ meadow infra apply --auto-approve # apply without the prompt (CI)
 Connection credentials and other secrets stay out of the file; definitions live
 in **Settings → Connections**. See [`docs/config-as-code.md`](docs/config-as-code.md).
 
+For automation, workspace admins can create service tokens with explicit
+workspace permissions. They belong to the workspace, not the admin who created
+them, and can be listed or revoked by another workspace admin. The bearer value
+is printed only once:
+
+```bash
+meadow tokens create --name ci --scope workspaces:read --scope workspaces:update --workspace main
+meadow tokens list --workspace main
+meadow tokens revoke TOKEN_ID --workspace main
+```
+
+`meadow infra plan` and `meadow infra apply --auto-approve` need both
+`workspaces:read` and `workspaces:update`. Service-token permissions are exactly
+the listed scopes; the creator's roles are never inherited. The matching API is
+`GET|POST /api/v1/workspaces/{ws}/service-tokens` and
+`DELETE /api/v1/workspaces/{ws}/service-tokens/{id}` (browser session and
+`workspaces:update`).
+
 The manifest format, SDK and sharing rules are in
 [`skills/meadow-apps/SKILL.md`](skills/meadow-apps/SKILL.md); the JSON Schema is
 served at `GET /api/v1/manifest/schema`.
