@@ -224,46 +224,14 @@ jobs:
           name: meadow-cli
           path: dist/*
 
-  cli-darwin:
-    name: CLI binaries (macOS)
-    needs: image
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: macos-14
-    timeout-minutes: 20
-    # A macOS runner may never be assigned (v1.8.4: cancelled 1s after start,
-    # no runner). That must not block the Linux binaries from being published.
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-
-      - uses: actions/setup-go@0a12ed9d6a96ab950c8f026ed9f722fe0da7ef32 # v5.0.2
-        with:
-          go-version-file: go.mod
-
-      - name: Build
-        env:
-          VERSION: ${{ needs.image.outputs.version }}
-        run: |
-          set -eu
-          mkdir -p dist
-          for goarch in amd64 arm64; do
-            out="dist/meadow_${VERSION}_darwin_${goarch}"
-            CGO_ENABLED=1 GOOS=darwin GOARCH="$goarch" \
-              go build -trimpath -ldflags="-s -w -X github.com/meadow-platform/meadow/internal/version.Version=${VERSION}" \
-              -o "$out" ./cmd/meadow
-            (cd dist && shasum -a 256 "meadow_${VERSION}_darwin_${goarch}" > "meadow_${VERSION}_darwin_${goarch}.sha256")
-          done
-          ls -la dist
-
-      - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
-        with:
-          name: meadow-cli-darwin
-          path: dist/*
+  # macOS CLI builds are disabled: this repo is private, and macOS runners
+  # require a paid plan. The job was never assigned a runner (v1.8.4/v1.8.5:
+  # cancelled with 0 steps), and continue-on-error made that look like success.
+  # Re-enable when the repo is public or a macOS runner is available. Until
+  # then releases ship Linux binaries only; build from source on macOS.
 
   release:
     name: GitHub Release
-    # cli-darwin is deliberately absent: macOS runners are not always
-    # available, and a missing darwin binary must not block the release.
     needs: [image, smoke, cli]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
@@ -273,12 +241,6 @@ jobs:
       - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
         with:
           name: meadow-cli
-          path: dist
-
-      - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
-        continue-on-error: true
-        with:
-          name: meadow-cli-darwin
           path: dist
 
       - name: Extract release notes
