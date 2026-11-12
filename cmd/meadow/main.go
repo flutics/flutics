@@ -24,11 +24,15 @@ import (
 	"github.com/meadow-platform/meadow/internal/client"
 	"github.com/meadow-platform/meadow/internal/mcpserver"
 	"github.com/meadow-platform/meadow/internal/scaffold"
+	meadowversion "github.com/meadow-platform/meadow/internal/version"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/term"
 )
 
-var version = "0.1.0"
+// version is the release version. The release workflow sets it with
+// -ldflags "-X .../internal/version.Version=1.8.4"; a plain `go build` reports
+// 0.0.0-dev. Hardcoding it here meant every published binary printed 0.1.0.
+var version = meadowversion.Version
 
 const usage = `meadow — build and publish internal apps
 
