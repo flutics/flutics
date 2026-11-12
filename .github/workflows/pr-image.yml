@@ -82,8 +82,13 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium
 
+      # The all-in-one image is built FROM the server image, so build that
+      # first. Smoke-testing this path is the point: it is how releases build.
+      - name: Build the server image
+        run: docker build --build-arg VERSION=0.0.0-pr -t meadow:server .
+
       - name: Build image
-        run: docker build -f Dockerfile.aio --build-arg VERSION=0.0.0-pr -t meadow:pr-aio .
+        run: docker build -f Dockerfile.aio --build-arg BASE_IMAGE=meadow:server -t meadow:pr-aio .
 
       - name: Smoke test the image
         env:
