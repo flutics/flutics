@@ -614,7 +614,9 @@ func (s *Server) serveRoute(rt Route, w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if p.Kind == "service" {
-			if p.Token.WorkspaceID == nil || *p.Token.WorkspaceID != ws.ID {
+			// An instance service token has no workspace binding and may act on
+			// any workspace; a workspace token only on its own.
+			if p.Token.WorkspaceID != nil && *p.Token.WorkspaceID != ws.ID {
 				writeErr(w, &core.Error{Status: 403, Msg: "service token is not valid for this workspace"})
 				return
 			}

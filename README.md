@@ -189,8 +189,8 @@ workflows.
 
 | Workflow | Trigger | What it does |
 | --- | --- | --- |
-| [`pr-image.yml`](.github/workflows/pr-image.yml) | pull request | Builds the server image (`Dockerfile`), then the all-in-one image (`Dockerfile.aio`) `FROM` it, smoke-testing each with `scripts/e2e-docker.sh`, and for same-repo PRs pushes the all-in-one image to `ghcr.io/<owner>/meadow:pr-<number>` with the pull command in a PR comment |
-| [`release.yml`](.github/workflows/release.yml) | `v*` tag, or `VERSION` on `main` | Server and all-in-one images to GHCR (mirrored to Docker Hub when its secrets exist), smoke-tested after the push; GitHub Release from `CHANGELOG.md` on tags |
+| [`pr-image.yml`](.github/workflows/pr-image.yml) | pull request | Builds both images (`Dockerfile` and `Dockerfile.aio`), smoke-tests each with `scripts/e2e-docker.sh`, and for same-repo PRs pushes the all-in-one image to `ghcr.io/<owner>/meadow:pr-<number>` with the pull command in a PR comment |
+| [`release.yml`](.github/workflows/release.yml) | `v*` tag, or `VERSION` on `main` | Multi-arch all-in-one image to GHCR (mirrored to Docker Hub when its secrets exist), smoke-tested after the push; GitHub Release from `CHANGELOG.md` on tags |
 | [`site.yml`](.github/workflows/site.yml) | `site/**` on `main` or a PR | Builds the marketing site and deploys it to Cloudflare Pages: production on `main`, a preview URL on PRs (skipped when the Cloudflare secrets are absent) |
 
 The smoke test signs in to the image and fails on page or console errors. Set
