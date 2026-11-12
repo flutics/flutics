@@ -90,9 +90,9 @@ full-page screenshots to `docs/screenshots/23-25`.
   `main` and posts a preview URL on PRs. Without the Cloudflare secrets it
   builds and skips the deploy.
 - **Prod.** `app.allanbr.net` runs `allanbru/meadow:latest`; Render auto-deploys
-  the demo from `render.yaml` on every commit. Keep `Dockerfile` (two-process)
-  and `Dockerfile.aio` (all-in-one) both working: Render builds the former, the
-  release publishes the latter.
+  the demo from `render.yaml` on every commit. `Dockerfile.aio` (all-in-one)
+  is built `FROM` the `Dockerfile` (two-process) image, so the web bundle and
+  the Go binaries are compiled once; the release publishes both.
 - **Keep images slim.** Runtime stages carry only what the server needs at
   runtime: no `git`, no CLI binary, no build tooling. Check the size with
   `docker save <image> | wc -c` before and after a change.
