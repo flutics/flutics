@@ -278,13 +278,25 @@ jobs:
           fi
           cat notes.md
 
-      - name: Create the release
+      - name: Create or update the release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.image.outputs.version }}
         run: |
-          gh release create "v${VERSION}" \
-            --title "Meadow ${VERSION}" \
-            --notes-file notes.md \
-            --verify-tag \
-            dist/*
+          set -eu
+          tag="v${VERSION}"
+          # The tag may already carry a release (an earlier manual run, or a
+          # re-run after a failed asset upload). Creating it again returns
+          # HTTP 422 "Release.tag_name already exists" -- which is exactly how
+          # v1.8.3 ended up published with no CLI binaries at all. So create
+          # only when absent, then always upload, clobbering stale copies.
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "release $tag already exists; uploading assets"
+            gh release upload "$tag" dist/* --clobber
+          else
+            gh release create "$tag" \
+              --title "Meadow ${VERSION}" \
+              --notes-file notes.md \
+              --verify-tag \
+              dist/*
+          fi
