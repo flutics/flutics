@@ -324,7 +324,6 @@ function Appearance() {
   );
 }
 
-const SCOPES = ['apps:read', 'apps:create', 'apps:update', 'apps:delete', 'apps:execute', 'workspaces:read', 'users:read', 'groups:read'];
 
 function ConnectedApps() {
   const toast = useToast();
@@ -443,10 +442,14 @@ function Tokens() {
   const [tokens, setTokens] = useState<any[]>([]);
   const [created, setCreated] = useState<string | null>(null);
   const [form, setForm] = useState<{ name: string; workspace: string; scopes: string[]; days: number } | null>(null);
+  const [perms, setPerms] = useState<string[]>([]);
   const load = useCallback(async () => setTokens(await get('/me/tokens')), []);
   useEffect(() => {
     load();
   }, [load]);
+  useEffect(() => {
+    get('/permissions').then((r: any) => setPerms(r.all || []));
+  }, []);
   const create = async () => {
     try {
       const r = await post('/me/tokens', { ...form, workspace: form!.workspace || '' });
@@ -542,7 +545,7 @@ function Tokens() {
             </div>
             <div className="fld">
               <label>Scopes</label>
-              <Select mode="multiple" style={{ width: '100%' }} value={form.scopes} onChange={(v) => setForm({ ...form, scopes: v })} options={SCOPES.map((s) => ({ value: s, label: s }))} />
+              <Select mode="multiple" style={{ width: '100%' }} value={form.scopes} onChange={(v) => setForm({ ...form, scopes: v })} options={perms.map((s) => ({ value: s, label: s }))} />
             </div>
             <div className="fld">
               <label>Expires</label>
