@@ -1,0 +1,105 @@
+package server
+
+import (
+	"encoding/json"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/meadow-platform/meadow/internal/auth"
+)
+
+func createCLIAuthCode(t *testing.T, e *env) (string, string) {
+	t.Helper()
+	owner := e.login("owner")
+	verifier := testPKCEVerifier
+	state := strings.Repeat("s", 32) // long enough for the 20-256 length check
+	redirectURI := "http://127.0.0.1:54321/callback"
+	challenge := pkceChallenge(verifier)
+	approve := url.Values{
+		"csrf":           {owner.csrf},
+		"redirect_uri":   {redirectURI},
+		"state":          {state},
+		"code_challenge": {challenge},
+	}
+	resp := owner.req("POST", "/cli/authorize", strings.NewReader(approve.Encode()), "application/x-www-form-urlencoded")
+	defer resp.Body.Close()
+	if resp.StatusCode != 302 {
+		t.Fatalf("approve: %d", resp.StatusCode)
+	}
+	redirect, err := url.Parse(resp.Header.Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if redirect.Query().Get("state") != state {
+		t.Fatalf("state mismatch in redirect: %s", redirect)
+	}
+	return redirect.Query().Get("code"), verifier
+}
+
+func exchangeCLIAuthCode(t *testing.T, e *env, code, verifier string) (int, map[string]any) {
+	t.Helper()
+	var out map[string]any
+	status := e.anon().do("POST", "/api/v1/auth/cli/exchange", map[string]string{"code": code, "verifier": verifier}, &out)
+	return status, out
+}
+
+func TestCLIAuthExchangeSuccessAndSingleUse(t *testing.T) {
+	e := setup(t)
+	must(t, e.svc.AddMember(ctx, e.wsB.ID, e.users["owner"].ID, "local"))
+	must(t, e.svc.SetSubjectRoles(ctx, e.wsB.ID, "user", e.users["owner"].ID, []string{e.svc.BuiltinRoleID(ctx, "Member")}))
+	code, verifier := createCLIAuthCode(t, e)
+	status, out := exchangeCLIAuthCode(t, e, code, verifier)
+	if status != 200 || out["token"] == "" {
+		t.Fatalf("exchange failed or returned no token (HTTP %d)", status)
+	}
+	raw := out["token"].(string)
+	token, err := e.svc.APITokenByRaw(ctx, raw)
+	must(t, err)
+	if token.WorkspaceID != nil {
+		t.Fatalf("CLI token should not be workspace-bound: %+v", token.WorkspaceID)
+	}
+	client := e.anon()
+	client.bearer = raw
+	resp := client.req("GET", "/api/v1/workspaces", nil, "")
+	defer resp.Body.Close()
+	var workspaces []map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&workspaces); err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != 200 || len(workspaces) != 2 {
+		t.Fatalf("list workspaces: %d %v", resp.StatusCode, workspaces)
+	}
+	slugs := map[string]bool{workspaces[0]["slug"].(string): true, workspaces[1]["slug"].(string): true}
+	if !slugs["ws-a"] || !slugs["ws-b"] {
+		t.Fatalf("workspaces missing: %v", slugs)
+	}
+	if status, out := exchangeCLIAuthCode(t, e, code, verifier); status == 200 {
+		t.Fatalf("code reuse succeeded: %v", out)
+	}
+}
+
+func TestCLIAuthExchangeRejectsWrongVerifier(t *testing.T) {
+	e := setup(t)
+	code, _ := createCLIAuthCode(t, e)
+	// A well-formed but different verifier: same length as a real one, so the
+	// test exercises the PKCE comparison rather than input validation.
+	wrongVerifier := strings.Repeat("b", len(testPKCEVerifier))
+	if status, _ := exchangeCLIAuthCode(t, e, code, wrongVerifier); status == 200 {
+		t.Fatal("wrong verifier was accepted")
+	}
+	if status, _ := exchangeCLIAuthCode(t, e, code, testPKCEVerifier); status == 200 {
+		t.Fatal("code was reusable after a failed exchange")
+	}
+}
+
+func TestCLIAuthExchangeRejectsExpiredCode(t *testing.T) {
+	e := setup(t)
+	code, verifier := createCLIAuthCode(t, e)
+	_, err := e.svc.DB.Exec(ctx, `update meadow.cli_authorization_codes set expires_at = $2 where code_hash = $1`, auth.HashToken(code), time.Now().Add(-time.Second))
+	must(t, err)
+	if status, _ := exchangeCLIAuthCode(t, e, code, verifier); status == 200 {
+		t.Fatal("expired code was accepted")
+	}
+}

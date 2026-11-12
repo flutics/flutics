@@ -29,6 +29,7 @@ var ctx = context.Background()
 type env struct {
 	t       *testing.T
 	svc     *core.Service
+	server  *Server
 	srv     *httptest.Server
 	content *httptest.Server
 	org     string
@@ -61,6 +62,7 @@ func setup(t *testing.T) *env {
 	e.svc = core.New(pool, st, cfg)
 	e.svc.Limiter.Disabled = true
 	s := New(e.svc)
+	e.server = s
 	mux.Handle("/", s.Handler())
 	e.content.Config.Handler = s.ContentHandler()
 	t.Cleanup(func() { e.srv.Close(); e.content.Close() })

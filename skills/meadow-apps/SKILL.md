@@ -20,7 +20,8 @@ iframe. The frontend reaches data only through `@meadow/sdk`.
 ## Workflow
 
 ```bash
-meadow login --url http://localhost:8080    # once; stores a scoped API token
+meadow login --url http://localhost:8080    # browser login; stores an API token
+meadow workspace use acme-sales             # choose the default workspace
 meadow init vendor-reviews                  # scaffold
 cd vendor-reviews
 meadow validate                             # local checks: schema, SQL, RLS, types
@@ -35,6 +36,11 @@ With MCP (`meadow mcp` on stdio), the same loop is: `get_manifest_schema` →
 `run_query` / `run_action` to check. `list_apps` returns compact rows (including
 apps shared with you, with `shared_from` and `level`); `search_apps` filters
 them server-side; `get_app` fetches the full manifest.
+
+`meadow login` uses the browser by default when available. The token can list all
+of the user's workspaces; `meadow workspace use SLUG` selects the default, and
+`meadow use SLUG` remains a shorthand. CI can use `MEADOW_PASSWORD` or
+`meadow login --password-stdin`.
 
 The server also serves these tools over HTTP at `https://<meadow host>/mcp`
 (Bearer personal access token). There is no filesystem there: pass `workspace`

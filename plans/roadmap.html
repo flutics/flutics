@@ -27,7 +27,7 @@
   </header>
   <main>
     <div class="card">
-      <div class="meta"><span class="tag progress">In progress</span><span>Updated 2026-11-11</span></div>
+      <div class="meta"><span class="tag progress">In progress</span><span>Updated 2026-11-12</span></div>
       <h1>Roadmap</h1>
       <p class="lead">What is built, what comes next, what is deliberately out of scope, and why.</p>
       <ol class="toc">
@@ -54,7 +54,7 @@
         <li class="checked">Auth: argon2id passwords, cookie sessions + CSRF, OIDC SSO, SCIM 2.0, scoped personal API tokens</li>
         <li class="checked">RBAC scoped to workspaces; groups; per-workspace app catalog</li>
         <li class="checked">Shell: catalog, pinned tabs, customizable sidebar, Cmd+K, dark mode, settings, admin pages</li>
-        <li class="checked">CLI (<code>login</code>, <code>init</code>, <code>validate</code>, <code>build</code>, <code>dev</code>, <code>publish</code>, <code>apps</code>, <code>query</code>, <code>action</code>), MCP server, <code>skills/meadow-apps/SKILL.md</code></li>
+        <li class="checked">CLI (<code>login</code>, <code>workspace use</code>, <code>init</code>, <code>validate</code>, <code>build</code>, <code>dev</code>, <code>publish</code>, <code>apps</code>, <code>query</code>, <code>action</code>), MCP server, <code>skills/meadow-apps/SKILL.md</code></li>
         <li class="checked">Storage setting: local, S3-compatible (AWS, R2, MinIO) or Postgres, encrypted write-only keys, Test connection</li>
         <li class="checked">Signed outbound webhooks (<code>Meadow-Signature</code> HMAC-SHA256). <code>call_webhook</code> returns <code>status</code>, <code>content_type</code> and <code>body</code>. Webhook allowlists are editable in Settings (workspace, organization, instance). Egress is env plus instance only. Both union with <code>MEADOW_WEBHOOK_ALLOWLIST</code> / <code>MEADOW_EGRESS_ALLOWLIST</code></li>
         <li class="checked">Minimal event log (<code>app.published</code>, <code>app.deleted</code>, <code>action.executed</code>) and admin Events page</li>
@@ -75,6 +75,7 @@
         <a href="workspace-app-slugs.html">Workspace app slugs</a>)</li>
         <li class="checked">Self-hosting guide in <code>docs/hosting/</code>: VPS with Compose (Caddy, nginx, CyberPanel/OpenLiteSpeed), AWS ECS Fargate + ALB + RDS, Render, Fly.io / Railway / Kubernetes, upgrades, backups and scaling; Compose + Caddy/nginx/OpenLiteSpeed and a backup restore verified locally</li>
         <li class="checked"><code>meadow logout</code> revokes the CLI token server-side (<a href="production-readiness.html#pr-05">PR-05</a>)</li>
+        <li class="checked">CLI browser login: one-time loopback authorization code with PKCE, unbound tokens list all memberships, and <code>meadow workspace use</code> selects the default; password login stays available for CI</li>
         <li class="checked">Manifest parser rejects unknown YAML keys with a path (<a href="production-readiness.html#pr-06">PR-06</a>)</li>
         <li class="checked">Default-workspace preference rejects non-member workspaces (<a href="production-readiness.html#pr-08">PR-08</a>)</li>
         <li class="checked">Per-app query row/byte caps, action timeouts, and transaction lock limits (<a href="production-readiness.html#pr-09">PR-09</a>)</li>
@@ -186,6 +187,7 @@ meadow action plans release_item --workspace main --args '{
         <table>
           <thead><tr><th>Date</th><th>Decision</th></tr></thead>
           <tbody>
+            <tr><td class="nowrap">2026-11-12</td><td>CLI browser login uses a two-minute, single-use loopback code stored hashed in Postgres so any server instance can exchange it. The code binds the browser session to the local CLI using PKCE; the token has no workspace binding, and the CLI selects a default locally.</td></tr>
             <tr><td class="nowrap">2026-11-11</td><td>Config as code (MDW-30) is a declarative <code>meadow.config.yaml</code> applied by <code>meadow apply</code> through <code>POST …/config/apply</code> (workspace, <code>workspaces:update</code>) and <code>POST /api/v1/admin/config/apply</code> (instance admin). Reconciliation plans first and writes only when the whole file validates; it creates and updates but never prunes, and instance scope is limited to branding so secrets stay out of git.</td></tr>
             <tr><td class="nowrap">2026-11-05</td><td>Password reset is admin-issued, not self-service: a workspace admin with <code>users:update</code> generates a single-use 60-minute link from Users and hands it to the person, so the flow works without SMTP. Only the token hash is stored; redeeming it revokes every session, API token and OAuth grant. SSO/SCIM/Google users are refused because their IdP owns the credential.</td></tr>
             <tr><td class="nowrap">2026-11-05</td><td>Agent assignments use a lease in the plans app, not git branches or a lock file. <code>claim_item</code> is a transaction: it fails with <code>ITEM_LOCKED</code> while another assignee's lease is live, the same assignee can renew, and expired leases are reclaimed by the next claim. The app shows the holder on the roadmap and plan pages; the protocol is in <a href="#agents">Agent assignments</a>.</td></tr>
