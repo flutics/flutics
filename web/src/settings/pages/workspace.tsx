@@ -8,6 +8,7 @@ import {
   WorkspaceGeneralAdmin,
 } from '../../pages/settings';
 import { SecretsAdmin } from '../secrets';
+import { ServiceTokensAdmin } from '../serviceTokens';
 
 registerSettingsPage({
   section: 'workspace',
@@ -37,6 +38,15 @@ registerSettingsPage({
   visible: () => true,
   element: () => <SecretsAdmin scope="workspace" />,
   legacy: ['secrets'],
+});
+
+registerSettingsPage({
+  section: 'workspace',
+  key: 'service-tokens',
+  label: 'Service tokens',
+  order: 45,
+  visible: () => true,
+  element: () => <ServiceTokensAdmin />,
 });
 
 registerSettingsPage({
