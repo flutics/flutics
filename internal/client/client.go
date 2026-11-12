@@ -164,6 +164,21 @@ func (c *Client) Login(email, password, workspace string) (token, tokenID string
 	return out.Token, id, out.User, nil
 }
 
+// ExchangeCLIAuthCode exchanges a browser authorization code for an unbound PAT.
+func (c *Client) ExchangeCLIAuthCode(code, verifier string) (token, tokenID string, user map[string]any, err error) {
+	var out struct {
+		Token string         `json:"token"`
+		Info  map[string]any `json:"info"`
+		User  map[string]any `json:"user"`
+	}
+	err = c.Do("POST", "/api/v1/auth/cli/exchange", map[string]string{"code": code, "verifier": verifier}, &out)
+	if err != nil {
+		return
+	}
+	id, _ := out.Info["id"].(string)
+	return out.Token, id, out.User, nil
+}
+
 func ws(w string) string { return "/api/v1/workspaces/" + url.PathEscape(w) }
 
 func (c *Client) Me() (map[string]any, error) {
