@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- **Config directories (MDW-117):** `meadow infra plan|apply|import` accept a directory instead of a single file. A directory is `platform.yaml` (instance scope: branding, and later email/SSO/integration definitions) plus `workspaces/<slug>.yaml`, one document per tenant; plan and apply walk the tree, report per file, and name each file in the output. `import --dir` writes the same layout, exporting every workspace the token can read and skipping the rest with a warning rather than aborting — which is the normal case for a token scoped to one tenant. Apply plans every document before writing any of them, so one invalid file stops the run with nothing applied; if a later document fails mid-run it says which file failed and how many changes were already written, because earlier documents stay committed. `--instance` and `--workspace` are rejected with a directory, since the layout already carries both scopes.
+
 ### Fixed
 - **Per-table external access gates reads too (MDW-122):** `allow_external` and `allow_anonymous` were only checked on writes, so an external or anonymous identity passed straight through any table read. That was latent while no route served app table rows — queries are gated per query — but it became a tenant-data leak the moment a generic table-read or data-browser endpoint appeared: an external token would have read every table in the app regardless of its flag. The flags now gate reads as well as writes. Transaction `transition` steps, which read a row and update it in place, were never gated at all and are now included.
 
