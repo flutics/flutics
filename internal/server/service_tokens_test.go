@@ -119,3 +119,74 @@ func TestInstanceServiceTokenWorksAcrossWorkspaces(t *testing.T) {
 		t.Fatalf("revoked instance token: want 401, got %d", st)
 	}
 }
+
+// An instance service token must be able to apply instance scope, which is the
+// whole reason it exists: one CI credential covering platform.yaml plus every
+// tenant. A user can pass the InstanceAdmin check; a service token resolves to no
+// user (p.UserID is empty), so before this it was refused outright with
+// "service tokens require a workspace endpoint" and a directory apply could never
+// run. The scope is the grant, and a workspace-bound token must not get it.
+func TestInstanceServiceTokenAppliesInstanceScope(t *testing.T) {
+	e := setup(t)
+	owner := e.login("owner") // instance admin
+
+	create := func(path string, scopes []string) string {
+		t.Helper()
+		var out struct {
+			Token string `json:"token"`
+		}
+		if st := owner.do("POST", path, map[string]any{"name": "infra", "scopes": scopes}, &out); st != 201 {
+			t.Fatalf("create token via %s: want 201, got %d", path, st)
+		}
+		return out.Token
+	}
+
+	// configApplyYAML declares roles, a group and settings, so the workspace
+	// apply below needs the same perms the individual routes need.
+	inst := e.anon()
+	inst.bearer = create("/api/v1/admin/service-tokens", []string{
+		rbac.InstanceAdmin, rbac.WorkspacesRead, rbac.WorkspacesUpdate,
+		rbac.GroupsCreate, rbac.GroupsUpdate, rbac.AppsRead, rbac.AppsExecute,
+	})
+
+	// Instance scope: branding apply.
+	var applied struct{ OK bool }
+	if st := inst.do("POST", "/api/v1/admin/config/apply", map[string]any{
+		"yaml": "apiVersion: meadow/v1\nbranding:\n  company_name: Acme\n", "dry_run": true,
+	}, &applied); st != 200 || !applied.OK {
+		t.Fatalf("instance token instance apply: want 200 ok, got %d %+v", st, applied)
+	}
+	// ...and a tenant document, in the same token.
+	if st := inst.do("POST", "/api/v1/workspaces/ws-a/config/apply", map[string]any{
+		"yaml": configApplyYAML, "dry_run": true,
+	}, &applied); st != 200 || !applied.OK {
+		t.Fatalf("instance token workspace apply: want 200 ok, got %d %+v", st, applied)
+	}
+
+	// Without instance:admin the instance route stays closed, even instance-wide.
+	plain := e.anon()
+	plain.bearer = create("/api/v1/admin/service-tokens", []string{
+		rbac.WorkspacesRead, rbac.WorkspacesUpdate,
+		rbac.GroupsCreate, rbac.GroupsUpdate, rbac.AppsRead, rbac.AppsExecute,
+	})
+	if st := plain.do("POST", "/api/v1/admin/config/apply", map[string]any{
+		"yaml": "apiVersion: meadow/v1\nbranding:\n  company_name: Acme\n", "dry_run": true,
+	}, nil); st != 403 {
+		t.Fatalf("instance token without instance:admin: want 403, got %d", st)
+	}
+	// It still works in every workspace. A settings-only document, so this asserts
+	// the auth path rather than whether a fixture's members belong to ws-b.
+	if st := plain.do("POST", "/api/v1/workspaces/ws-b/config/apply", map[string]any{
+		"yaml":    "apiVersion: meadow/v1\nsettings:\n  sharing_enabled: true\n",
+		"dry_run": true,
+	}, nil); st != 200 {
+		t.Fatalf("instance token other workspace: want 200, got %d", st)
+	}
+
+	// A workspace-bound token must never be allowed to hold instance:admin.
+	if st := owner.do("POST", "/api/v1/workspaces/ws-a/service-tokens", map[string]any{
+		"name": "escalate", "scopes": []string{rbac.InstanceAdmin},
+	}, nil); st != 400 {
+		t.Fatalf("workspace token with instance:admin: want 400, got %d", st)
+	}
+}

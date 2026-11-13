@@ -21,9 +21,10 @@ export function InstanceServiceTokensAdmin() {
       listPath="/admin/service-tokens"
       createPath="/admin/service-tokens"
       deletePath={(id) => `/admin/service-tokens/${id}`}
-      blurb="Instance service tokens work in every workspace with their stored scopes, so one CI token can plan and apply infra for dev and main."
+      blurb="Instance service tokens work in every workspace with their stored scopes, so one CI token can plan and apply infra for dev and main. Add instance:admin to let it also apply instance scope (branding)."
       createLabel="Create instance token"
-      defaultScopes={['apps:read', 'apps:update', 'workspaces:update']}
+      defaultScopes={['apps:read', 'apps:update', 'workspaces:update', 'instance:admin']}
+      withInstanceScopes
     />
   );
 }

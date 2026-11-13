@@ -27,11 +27,13 @@ type Props = {
   defaultWorkspace?: string;
   /** Scopes pre-selected in the create form; each view knows its own sensible default. */
   defaultScopes: string[];
+  /** Instance tokens may also carry instance-wide scopes (instance:admin). */
+  withInstanceScopes?: boolean;
 };
 
 // One manager for personal and service tokens: the endpoints differ, the table,
 // the one-time reveal and the scope picker do not.
-export function TokenManager({ listPath, createPath, deletePath, blurb, createLabel, withWorkspace, withExpiry, defaultWorkspace, defaultScopes }: Props) {
+export function TokenManager({ listPath, createPath, deletePath, blurb, createLabel, withWorkspace, withExpiry, defaultWorkspace, defaultScopes, withInstanceScopes }: Props) {
   const { ws, me } = useShell();
   const toast = useToast();
   const [rows, setRows] = useState<TokenRow[]>([]);
@@ -51,9 +53,9 @@ export function TokenManager({ listPath, createPath, deletePath, blurb, createLa
   }, [load]);
   useEffect(() => {
     get('/permissions')
-      .then((r: any) => setPerms(r.all || []))
+      .then((r: any) => setPerms(withInstanceScopes ? [...(r.all || []), ...(r.instance || [])] : r.all || []))
       .catch((e: any) => toast(e.message, 'error'));
-  }, [toast]);
+  }, [toast, withInstanceScopes]);
 
   const create = async () => {
     if (!form) return;
