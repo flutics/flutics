@@ -2,11 +2,16 @@ package core
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"errors"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 
 	"github.com/meadow-platform/meadow/internal/configfile"
+	"github.com/meadow-platform/meadow/internal/vault"
 )
 
 // Change is one reconciled config item.
@@ -77,6 +82,101 @@ type workspaceConfigPlan struct {
 	warnings    []string
 	settings    *settingsPlan
 	connections []*connectionPlan
+	secrets     []*secretPlan
+}
+
+// secretPlan reconciles one declared secret. value is set only when the stored
+// secret must change; a nil value means metadata-only (or nothing at all).
+type secretPlan struct {
+	action      string
+	name        string
+	kind        string
+	description string
+	appsMayUse  *bool
+	value       []byte
+	change      Change
+}
+
+// sameSecretValue compares two secret values without keeping either in the plan
+// output or the audit log. Hashing first makes the comparison non-reversible and
+// fixed-time regardless of length.
+func sameSecretValue(a, b []byte) bool {
+	ah, bh := sha256.Sum256(a), sha256.Sum256(b)
+	return subtle.ConstantTimeCompare(ah[:], bh[:]) == 1
+}
+
+// planSecrets reconciles the declared secrets against the vault. The value is
+// read from the environment named by the document and compared by hash with the
+// stored value; neither value ever reaches the plan, the output or the audit log.
+// An unset or empty variable is not an error and never clears a stored secret.
+func (s *Service) planSecrets(ctx context.Context, wsID string, in []configfile.Secret) ([]*secretPlan, []string, error) {
+	if len(in) == 0 {
+		return nil, nil, nil
+	}
+	if s.Vault == nil {
+		return nil, nil, errf(500, "vault not configured")
+	}
+	scope := vault.Scope{Kind: "workspace", WorkspaceID: wsID}
+	desired := append([]configfile.Secret(nil), in...)
+	sort.Slice(desired, func(i, j int) bool { return desired[i].Name < desired[j].Name })
+
+	var plans []*secretPlan
+	var warnings []string
+	for _, sc := range desired {
+		sp := &secretPlan{name: sc.Name, kind: sc.Kind, description: sc.Description, appsMayUse: sc.AppsMayUse}
+		cur, meta, err := s.Vault.Get(ctx, scope, sc.Name)
+		if err != nil && !errors.Is(err, vault.ErrNotFound) {
+			return nil, nil, err
+		}
+		exists := err == nil
+
+		var incoming []byte
+		envName := ""
+		if sc.Value != nil {
+			envName = sc.Value.FromEnv
+			if raw, ok := os.LookupEnv(envName); ok && raw != "" {
+				incoming = []byte(raw)
+			}
+		}
+
+		if !exists && incoming == nil {
+			// Nothing stored and nothing to store: report it rather than failing,
+			// so a CI run without the secret exported still applies everything else.
+			// A document may name no source at all (an export does), so say that
+			// instead of naming an empty variable.
+			if envName == "" {
+				warnings = append(warnings, fmt.Sprintf(
+					"secret %s does not exist and the document declares no value source; skipped", sc.Name))
+			} else {
+				warnings = append(warnings, fmt.Sprintf(
+					"secret %s does not exist and %s is not set; skipped", sc.Name, envName))
+			}
+			continue
+		}
+
+		metaChanged := exists && ((sc.Kind != "" && sc.Kind != meta.Kind) ||
+			(sc.Description != "" && sc.Description != meta.Description) ||
+			(sc.AppsMayUse != nil && *sc.AppsMayUse != meta.AppsMayUse))
+
+		switch {
+		case !exists:
+			sp.action = "create"
+			sp.value = incoming
+			sp.change = Change{Kind: "secret", Action: "create", Name: sc.Name, Detail: "value from $" + envName}
+		case incoming != nil && !sameSecretValue(cur, incoming):
+			sp.action = "update"
+			sp.value = incoming
+			sp.change = Change{Kind: "secret", Action: "update", Name: sc.Name, Detail: "value from $" + envName + " (changed)"}
+		case metaChanged:
+			sp.action = "update"
+			sp.change = Change{Kind: "secret", Action: "update", Name: sc.Name, Detail: "metadata only"}
+		default:
+			sp.action = "noop"
+			sp.change = Change{Kind: "secret", Action: "noop", Name: sc.Name}
+		}
+		plans = append(plans, sp)
+	}
+	return plans, warnings, nil
 }
 
 func sameStringSet(a, b []string) bool {
@@ -159,6 +259,9 @@ func (s *Service) ApplyWorkspaceConfig(ctx context.Context, wsID, actorID string
 		if c.warning != "" {
 			res.Warnings = append(res.Warnings, c.warning)
 		}
+	}
+	for _, sp := range plan.secrets {
+		res.Changes = append(res.Changes, sp.change)
 	}
 	if dryRun {
 		return res, nil
@@ -283,6 +386,36 @@ func (s *Service) ApplyWorkspaceConfig(ctx context.Context, wsID, actorID string
 			if err := s.DisableWorkspaceConnection(ctx, wsID, cp.id, actorID); err != nil {
 				return nil, err
 			}
+		}
+	}
+
+	for _, sp := range plan.secrets {
+		if sp.action != "create" && sp.action != "update" {
+			continue
+		}
+		if sp.value == nil {
+			// Metadata only. Patch rather than Put: Put defaults an empty kind to
+			// "generic", which would silently downgrade a stored password or
+			// private_key. Patching also leaves value and version untouched, so a
+			// CI run without the variable exported cannot clobber a live secret.
+			patch := SecretPatchInput{AppsMayUse: sp.appsMayUse}
+			if sp.kind != "" {
+				kind := sp.kind
+				patch.Kind = &kind
+			}
+			if sp.description != "" {
+				desc := sp.description
+				patch.Description = &desc
+			}
+			if _, err := s.PatchWorkspaceSecret(ctx, wsID, sp.name, patch, actorID, false); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if _, err := s.PutWorkspaceSecret(ctx, wsID, sp.name, SecretPutInput{
+			Kind: sp.kind, Description: sp.description, AppsMayUse: sp.appsMayUse, Value: sp.value,
+		}, actorID); err != nil {
+			return nil, err
 		}
 	}
 
@@ -464,6 +597,13 @@ func (s *Service) planWorkspaceConfig(ctx context.Context, wsID string, doc *con
 		return nil, err
 	}
 	plan.connections = connections
+
+	secrets, secretWarnings, err := s.planSecrets(ctx, wsID, doc.Secrets)
+	if err != nil {
+		return nil, err
+	}
+	plan.secrets = secrets
+	plan.warnings = append(plan.warnings, secretWarnings...)
 	return plan, nil
 }
 
