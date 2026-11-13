@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- **Per-app pool limits and a reserved slice (PR-16):** app runtime sessions are now bounded per app by `MEADOW_MAX_CONNS_PER_APP`, and `MEADOW_RESERVED_CONNS` keeps that many pool connections for platform traffic, so one noisy app can no longer take the pool or starve the API. A request that cannot get a slot within 2s returns **503** with `Retry-After` (`pool_exhausted`) instead of queueing behind the pool. Both default to `0` (off), so existing deployments behave exactly as before.
+
 ### Fixed
 - **Per-table external access gates reads too (MDW-122):** `allow_external` and `allow_anonymous` were only checked on writes, so an external or anonymous identity passed straight through any table read. That was latent while no route served app table rows — queries are gated per query — but it became a tenant-data leak the moment a generic table-read or data-browser endpoint appeared: an external token would have read every table in the app regardless of its flag. The flags now gate reads as well as writes. Transaction `transition` steps, which read a row and update it in place, were never gated at all and are now included.
 
