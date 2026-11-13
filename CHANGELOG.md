@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- **Per-table external access gates reads too (MDW-122):** `allow_external` and `allow_anonymous` were only checked on writes, so an external or anonymous identity passed straight through any table read. That was latent while no route served app table rows — queries are gated per query — but it became a tenant-data leak the moment a generic table-read or data-browser endpoint appeared: an external token would have read every table in the app regardless of its flag. The flags now gate reads as well as writes. Transaction `transition` steps, which read a row and update it in place, were never gated at all and are now included.
+
 ## 1.8.6 — 2026-11-12
 
 ### Fixed

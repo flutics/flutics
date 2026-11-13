@@ -330,7 +330,7 @@ func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntim
 	if t == nil {
 		return 0, errf(500, "table %s missing", mu.Table)
 	}
-	if err := CheckTableAccess(id, t, true); err != nil {
+	if err := CheckTableAccess(id, t); err != nil {
 		return 0, err
 	}
 	T := manifest.QuoteIdent(rt.Schema) + "." + manifest.QuoteIdent(t.Name)
