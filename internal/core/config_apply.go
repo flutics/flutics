@@ -105,13 +105,6 @@ func sameSecretValue(a, b []byte) bool {
 	return subtle.ConstantTimeCompare(ah[:], bh[:]) == 1
 }
 
-// secretEnvName is the convention an operator's environment variable follows
-// when the document does not name one. It matches the existing manifest
-// convention (`secrets: [crm_hook]` reads MEADOW_SECRET_CRM_HOOK).
-func secretEnvName(name string) string {
-	return "MEADOW_SECRET_" + strings.ToUpper(name)
-}
-
 // planSecrets reconciles the declared secrets against the vault. The value is
 // read from the environment named by the document and compared by hash with the
 // stored value; neither value ever reaches the plan, the output or the audit log.
@@ -149,8 +142,15 @@ func (s *Service) planSecrets(ctx context.Context, wsID string, in []configfile.
 		if !exists && incoming == nil {
 			// Nothing stored and nothing to store: report it rather than failing,
 			// so a CI run without the secret exported still applies everything else.
-			warnings = append(warnings, fmt.Sprintf(
-				"secret %s does not exist and %s is not set; skipped", sc.Name, envNameFor(envName, secretEnvName(sc.Name))))
+			// A document may name no source at all (an export does), so say that
+			// instead of naming an empty variable.
+			if envName == "" {
+				warnings = append(warnings, fmt.Sprintf(
+					"secret %s does not exist and the document declares no value source; skipped", sc.Name))
+			} else {
+				warnings = append(warnings, fmt.Sprintf(
+					"secret %s does not exist and %s is not set; skipped", sc.Name, envName))
+			}
 			continue
 		}
 
@@ -177,15 +177,6 @@ func (s *Service) planSecrets(ctx context.Context, wsID string, in []configfile.
 		plans = append(plans, sp)
 	}
 	return plans, warnings, nil
-}
-
-// envNameFor reports the variable name an operator must set for a secret,
-// falling back to the convention when the document omitted the pointer.
-func envNameFor(envName, fallback string) string {
-	if envName != "" {
-		return envName
-	}
-	return fallback
 }
 
 func sameStringSet(a, b []string) bool {

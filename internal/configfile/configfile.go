@@ -138,7 +138,7 @@ type rawSettings struct {
 }
 
 var aliasRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
-var secretNameRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
+var secretNameRe = aliasRe
 var envVarRe = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 var slugClean = regexp.MustCompile(`[^a-z0-9]+`)
 var fieldNotFoundRe = regexp.MustCompile(`field ([A-Za-z0-9_]+) not found`)
