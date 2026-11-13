@@ -51,8 +51,13 @@ type Config struct {
 	DisableRateLimit       bool
 
 	// Database pool and RDS IAM authentication.
-	DBMaxConns         int32
-	DBMinConns         int32
+	DBMaxConns int32
+	DBMinConns int32
+	// MaxConnsPerApp caps concurrent app runtime sessions per app (0 = off).
+	MaxConnsPerApp int
+	// ReservedConns keeps that many connections of the pool for platform
+	// traffic, so app sessions never take the whole pool (0 = off).
+	ReservedConns      int
 	DBIAMAuth          bool   // MEADOW_DB_IAM_AUTH: RDS IAM tokens instead of a password
 	DBRegion           string // region for IAM tokens (AWS_REGION)
 	DBAllowInsecure    bool   // MEADOW_DB_ALLOW_INSECURE: allow sslmode=disable in production
@@ -181,6 +186,16 @@ func durEnv(k string, def time.Duration) time.Duration {
 func intEnv(k string, def int) int {
 	if n, err := strconv.Atoi(os.Getenv(k)); err == nil && n > 0 {
 		return n
+	}
+	return def
+}
+
+// nonNegEnv reads a count that may legitimately be 0 (0 means disabled).
+func nonNegEnv(k string, def int) int {
+	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+			return n
+		}
 	}
 	return def
 }
@@ -340,6 +355,8 @@ func Load() Config {
 
 		DBMaxConns:          int32(intEnv("MEADOW_DB_MAX_CONNS", 20)),
 		DBMinConns:          int32(intEnv("MEADOW_DB_MIN_CONNS", 0)),
+		MaxConnsPerApp:      nonNegEnv("MEADOW_MAX_CONNS_PER_APP", 0),
+		ReservedConns:       nonNegEnv("MEADOW_RESERVED_CONNS", 0),
 		DBIAMAuth:           boolEnv("MEADOW_DB_IAM_AUTH"),
 		DBRegion:            env("MEADOW_DB_REGION", env("AWS_REGION", env("AWS_DEFAULT_REGION", ""))),
 		DBAllowInsecure:     boolEnv("MEADOW_DB_ALLOW_INSECURE"),

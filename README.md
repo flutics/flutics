@@ -1022,7 +1022,11 @@ and removes its heartbeat. Set the ECS `stopTimeout` above the sum.
 **Database.** `DATABASE_URL` (or `MEADOW_DATABASE_URL`) with
 `sslmode=require` or `verify-full` for RDS. `MEADOW_DB_MAX_CONNS` (default 20)
 caps each instance's pool, so plan `instances × max_conns` below the RDS
-`max_connections`. `MEADOW_DB_IAM_AUTH=true` signs a short-lived RDS IAM token
+`max_connections`. `MEADOW_MAX_CONNS_PER_APP` (default 0 = off) caps how many
+app runtime sessions one app may hold at once and `MEADOW_RESERVED_CONNS`
+(default 0 = off) keeps that many connections for platform traffic, so one busy
+app can neither take the pool nor starve the API; a request that cannot get a
+slot within 2s returns **503** with `Retry-After`. `MEADOW_DB_IAM_AUTH=true` signs a short-lived RDS IAM token
 per new connection (needs TLS, `MEADOW_DB_REGION` or `AWS_REGION`, and
 `rds-db:connect` for the task role); the URL then carries no password.
 
@@ -1231,6 +1235,7 @@ Settings. Upgrade every instance before rotating.
 | `MEADOW_DATABASE_URL` or `DATABASE_URL` | `postgres://meadow:meadow@localhost:5432/meadow?sslmode=disable` |
 | `MEADOW_BACKUP_DATABASE_URL`, `MEADOW_ADMIN_DATABASE_URL` | unset; `pg_dump` for **Update now** uses backup URL, then admin URL, then `DATABASE_URL` |
 | `MEADOW_DB_MAX_CONNS`, `MEADOW_DB_MIN_CONNS` | `20`, `0` (per instance; `pool_max_conns` in the URL also works) |
+| `MEADOW_MAX_CONNS_PER_APP`, `MEADOW_RESERVED_CONNS` | `0`, `0` (both off). `MEADOW_MAX_CONNS_PER_APP` caps concurrent app runtime sessions per app; `MEADOW_RESERVED_CONNS` holds that many pool connections back so platform requests are never starved by app traffic. Over the limit an app request returns **503** with `Retry-After` after waiting up to 2s (`pool_exhausted`) |
 | `MEADOW_DB_IAM_AUTH`, `MEADOW_DB_REGION` | `false`; region defaults to `AWS_REGION` (RDS IAM tokens, TLS required) |
 | `MEADOW_DB_ALLOW_INSECURE` | `false`; with `MEADOW_ENV=production`, allows `sslmode=disable` on a private network (logs a warning) |
 | `MEADOW_BOOTSTRAP_ADMIN_EMAIL`, `MEADOW_BOOTSTRAP_ADMIN_PASSWORD` | unset; first start on an empty DB creates org, workspace and Owner (no demo data). Credentials are validated before any writes; bootstrap runs in one transaction and reuses an existing org/workspace slug left by a failed attempt. Optional `MEADOW_BOOTSTRAP_ORG`, `MEADOW_BOOTSTRAP_WORKSPACE`. Also `meadow-server -bootstrap-admin`. |
