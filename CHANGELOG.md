@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- **Per-app pool limits and a reserved slice (PR-16):** app runtime sessions are now bounded per app by `MEADOW_MAX_CONNS_PER_APP`, and `MEADOW_RESERVED_CONNS` keeps that many pool connections for platform traffic, so one noisy app can no longer take the pool or starve the API. A request that cannot get a slot within 2s returns **503** with `Retry-After` (`pool_exhausted`) instead of queueing behind the pool. Both default to `0` (off), so existing deployments behave exactly as before.
 - **Config directories (MDW-117):** `meadow infra plan|apply|import` accept a directory instead of a single file. A directory is `platform.yaml` (instance scope: branding, and later email/SSO/integration definitions) plus `workspaces/<slug>.yaml`, one document per tenant; plan and apply walk the tree, report per file, and name each file in the output. `import --dir` writes the same layout, exporting every workspace the token can read and skipping the rest with a warning rather than aborting — which is the normal case for a token scoped to one tenant. Apply plans every document before writing any of them, so one invalid file stops the run with nothing applied; if a later document fails mid-run it says which file failed and how many changes were already written, because earlier documents stay committed. `--instance` and `--workspace` are rejected with a directory, since the layout already carries both scopes.
 
 ### Fixed
