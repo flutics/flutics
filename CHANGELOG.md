@@ -5,8 +5,8 @@
 ### Fixed
 - **Per-table external access gates reads too (MDW-122):** `allow_external` and `allow_anonymous` were only checked on writes, so an external or anonymous identity passed straight through any table read. That was latent while no route served app table rows — queries are gated per query — but it became a tenant-data leak the moment a generic table-read or data-browser endpoint appeared: an external token would have read every table in the app regardless of its flag. The flags now gate reads as well as writes. Transaction `transition` steps, which read a row and update it in place, were never gated at all and are now included.
 
-### Behaviour change (operators)
-- **A `kind: transition` step now enforces the target table's flags.** Previously the only gate was the *action's* `allow_external`/`allow_anonymous`, so an app whose action allowed external users could drive a state machine on a table that did not. That now returns `403`. This matches what [`docs/external-access.md`](docs/external-access.md) already told operators — per-table flags apply to that table's access, whatever route reaches it — but a manifest relying on the gap will start failing after the upgrade. No app in this repository uses `kind: transition` outside tests.
+### Upgrade notes
+- **A `kind: transition` step now enforces the target table's flags.** Previously the only gate was the *action's* `allow_external`/`allow_anonymous`, so an app whose action allowed external users could drive a state machine on a table that did not. That now returns `403`, consistent with [`docs/external-access.md`](docs/external-access.md). A manifest relying on the old gap will start failing after the upgrade.
 
 ## 1.8.6 — 2026-11-12
 
