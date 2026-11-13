@@ -35,13 +35,14 @@ func TestRunTransitionHonoursTableFlags(t *testing.T) {
 	}
 
 	// `issues` in moveIssueApp declares no allow_external, so an external caller is denied
-	// before the row is touched.
-	if err := transition(&Identity{Kind: "external"}); status(err) != 403 {
-		t.Fatalf("external transition want 403, got %v", err)
+	// before the row is touched. Assert the message, not just the status: `issues` RLS is
+	// "true", so a widened RLS or a different 403 would otherwise mask a missing gate.
+	if err := transition(&Identity{Kind: "external"}); status(err) != 403 || err.Error() != `table "issues" does not allow external access` {
+		t.Fatalf("external transition want 403 table flag denial, got %v", err)
 	}
 	// Anonymous is not satisfied by AllowExternal either.
-	if err := transition(&Identity{Kind: "anonymous"}); status(err) != 403 {
-		t.Fatalf("anonymous transition want 403, got %v", err)
+	if err := transition(&Identity{Kind: "anonymous"}); status(err) != 403 || err.Error() != `table "issues" does not allow anonymous access` {
+		t.Fatalf("anonymous transition want 403 table flag denial, got %v", err)
 	}
 	// Internal callers keep working.
 	if err := transition(who); err != nil {
