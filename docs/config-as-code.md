@@ -15,13 +15,15 @@ Applied from one file (`meadow.config.yaml` by default):
 | `groups` | `name`, `description`, `roles[]` (names), `members[]` (emails), `source`, `external_id` | Matched by slug. Members must already be workspace members (users are provisioned by SCIM/SSO, not here). `source: scim` and `external_id` are informational provenance markers emitted by import; apply does not set or change directory ownership from file values. |
 | `settings` | `agent.{enabled,writes,confirm_destructive,budget_per_hour}`, `sharing_enabled` | Only keys present in the file are applied. |
 | `connections` | `name` (instance connection name), `alias`, `require_group`, `allowed_roles[]`, `enabled` | Enables/disables an existing instance connection for the workspace. Credentials are never in the file: connection *definitions* stay in **Settings → Connections** and the vault. |
+| `secrets` | `name`, `kind`, `description`, `apps_may_use`, `value.from_env` | Declares a workspace secret and where its **value** comes from. The file never carries a value: `value: {from_env: SNOWFLAKE_PASSWORD}` names an environment variable that `apply` reads on the server. The supplied value is compared by hash with the stored secret — equal is a noop, different rotates it, and an unset or empty variable is a warning that leaves the stored value untouched. Plain-text `value:` is rejected by the parser. |
 
 Instance scope (`meadow apply --instance`): `branding.{company_name,primary_color,primary_color_dark}`
 only; any other top-level key is rejected with `400`. Storage, SMTP, OAuth client
 secrets and SSO config hold secrets and stay out of git by design.
 
 Explicitly out of scope for v1: user creation (SCIM), app publishing, secret
-values, deletions of roles/groups that are absent from the file (`apply` never
+**values** inline in the file (only `from_env` pointers, see `secrets` above),
+and deletions of roles/groups that are absent from the file (`apply` never
 prunes; `meadow infra plan` reports drift for the keys the file covers but does
 not detect items missing from it).
 
