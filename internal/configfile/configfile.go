@@ -21,7 +21,25 @@ type Document struct {
 	Groups      []Group      `yaml:"groups,omitempty"`
 	Settings    *Settings    `yaml:"settings,omitempty"`
 	Connections []Connection `yaml:"connections,omitempty"`
+	Secrets     []Secret     `yaml:"secrets,omitempty"`
 	Branding    *Branding    `yaml:"branding,omitempty"`
+}
+
+// Secret declares a workspace secret whose value is read from the environment
+// at apply time and never from the file, so the document is safe to commit.
+// An entry with no value keeps the stored value and only reconciles metadata.
+type Secret struct {
+	Name        string        `yaml:"name"`
+	Kind        string        `yaml:"kind,omitempty"`
+	Description string        `yaml:"description,omitempty"`
+	AppsMayUse  *bool         `yaml:"apps_may_use,omitempty"`
+	Value       *SecretSource `yaml:"value,omitempty"`
+}
+
+// SecretSource points at the environment variable holding the value. Plain
+// text values are not representable on purpose: they would land in git.
+type SecretSource struct {
+	FromEnv string `yaml:"from_env"`
 }
 
 // Role is a custom workspace role or a reference to a built-in role.
@@ -110,6 +128,7 @@ type rawDocument struct {
 	Groups      []yaml.Node `yaml:"groups"`
 	Settings    yaml.Node   `yaml:"settings"`
 	Connections []yaml.Node `yaml:"connections"`
+	Secrets     []yaml.Node `yaml:"secrets"`
 	Branding    yaml.Node   `yaml:"branding"`
 }
 
@@ -119,6 +138,8 @@ type rawSettings struct {
 }
 
 var aliasRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
+var secretNameRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
+var envVarRe = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 var slugClean = regexp.MustCompile(`[^a-z0-9]+`)
 var fieldNotFoundRe = regexp.MustCompile(`field ([A-Za-z0-9_]+) not found`)
 
@@ -283,6 +304,19 @@ func Parse(b []byte) (*Document, error) {
 		c.AliasSet = nodeHasKey(&raw.Connections[i], "alias")
 		doc.Connections = append(doc.Connections, c)
 	}
+	for i := range raw.Secrets {
+		var sc Secret
+		if err := strictNode(fmt.Sprintf("secrets[%d]", i), &raw.Secrets[i], &sc); err != nil {
+			return nil, err
+		}
+		sc.Name = strings.TrimSpace(sc.Name)
+		sc.Kind = strings.TrimSpace(sc.Kind)
+		sc.Description = strings.TrimSpace(sc.Description)
+		if sc.Value != nil {
+			sc.Value.FromEnv = strings.TrimSpace(sc.Value.FromEnv)
+		}
+		doc.Secrets = append(doc.Secrets, sc)
+	}
 	if raw.Branding.Kind != 0 {
 		var br Branding
 		if err := strictNode("branding", &raw.Branding, &br); err != nil {
@@ -372,6 +406,29 @@ func validate(doc *Document) error {
 		}
 		if c.Alias != "" && !aliasRe.MatchString(c.Alias) {
 			return parseErr("connections[%d].alias: must match %s", i, aliasRe.String())
+		}
+	}
+
+	secrets := map[string]bool{}
+	for i, sc := range doc.Secrets {
+		if sc.Name == "" {
+			return parseErr("secrets[%d].name: is required", i)
+		}
+		if !secretNameRe.MatchString(sc.Name) {
+			return parseErr("secrets[%d].name: must match %s", i, secretNameRe.String())
+		}
+		key := strings.ToLower(sc.Name)
+		if secrets[key] {
+			return parseErr("secrets[%d].name: duplicate secret %q", i, sc.Name)
+		}
+		secrets[key] = true
+		if sc.Value != nil {
+			if sc.Value.FromEnv == "" {
+				return parseErr("secrets[%d].value.from_env: is required; a value must come from the environment, never from the file", i)
+			}
+			if !envVarRe.MatchString(sc.Value.FromEnv) {
+				return parseErr("secrets[%d].value.from_env: must be an upper-case environment variable name, e.g. SNOWFLAKE_PASSWORD", i)
+			}
 		}
 	}
 	return nil
