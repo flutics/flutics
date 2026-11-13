@@ -115,15 +115,15 @@ func TestCollectTargetsEmptyDirectory(t *testing.T) {
 
 func TestTargetWorkspacePrefersDocumentThenFilename(t *testing.T) {
 	cfg := &client.Config{Workspace: "cfg-ws"}
-	// A filename names the tenant, but an explicit workspace: in the document
-	// wins, because apply honours that key for a single file.
+	// A directory filename only supplies a default tenant, so an explicit
+	// workspace: in the document wins over it.
 	got, err := targetWorkspace(cfg, configTarget{File: "workspaces/alpha.yaml", Workspace: "alpha"},
 		[]byte("apiVersion: meadow/v1\nworkspace: override\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got != "override" {
-		t.Fatalf("document workspace should win: %q", got)
+		t.Fatalf("document workspace should win over a filename: %q", got)
 	}
 	got, err = targetWorkspace(cfg, configTarget{File: "workspaces/alpha.yaml", Workspace: "alpha"},
 		[]byte("apiVersion: meadow/v1\n"))
@@ -135,6 +135,43 @@ func TestTargetWorkspacePrefersDocumentThenFilename(t *testing.T) {
 	}
 	if got, err = targetWorkspace(cfg, configTarget{File: "platform.yaml", Instance: true}, []byte("apiVersion: meadow/v1\n")); err != nil || got != "" {
 		t.Fatalf("instance target should have no workspace: %q %v", got, err)
+	}
+}
+
+// A flag is an explicit instruction and must outrank the document, which is what
+// single-file --workspace did before directories existed. Testing only one of the
+// two (as the case above does) hid the regression this pins: the flag used to be
+// passed in as t.Workspace, indistinguishable from a filename.
+func TestWorkspaceFlagOutranksDocument(t *testing.T) {
+	cfg := &client.Config{Workspace: "cfg-ws"}
+	p := filepath.Join(t.TempDir(), "one.yaml")
+	body := "apiVersion: meadow/v1\nworkspace: from-document\n"
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	targets, err := collectTargets(p, "from-flag", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := targetWorkspace(cfg, targets[0], []byte(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "from-flag" {
+		t.Fatalf("--workspace must outrank the document: got %q, want from-flag", got)
+	}
+
+	// Without the flag the document still wins over the logged-in default.
+	targets, err = collectTargets(p, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err = targetWorkspace(cfg, targets[0], []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	if got != "from-document" {
+		t.Fatalf("document should win without a flag: got %q", got)
 	}
 }
 

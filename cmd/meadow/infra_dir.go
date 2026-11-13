@@ -18,6 +18,10 @@ type configTarget struct {
 	File      string
 	Instance  bool
 	Workspace string // slug from the filename; the document may override it
+	// FromFlag marks a workspace that came from --workspace rather than from a
+	// filename. A flag is an explicit instruction and outranks the document, as
+	// it did before directories existed; a filename is only a default.
+	FromFlag bool
 }
 
 // isDir reports whether path names a directory, so callers can keep the
@@ -32,7 +36,7 @@ func isDir(path string) bool {
 // workspaces/*.yaml, in a stable order so a plan reads the same way twice.
 func collectTargets(path, wsFlag string, instance bool) ([]configTarget, error) {
 	if !isDir(path) {
-		return []configTarget{{File: path, Workspace: wsFlag, Instance: instance}}, nil
+		return []configTarget{{File: path, Workspace: wsFlag, Instance: instance, FromFlag: wsFlag != ""}}, nil
 	}
 	if instance {
 		return nil, fmt.Errorf("--instance applies to a single file; a directory already carries platform.yaml for instance scope")
@@ -64,12 +68,16 @@ func collectTargets(path, wsFlag string, instance bool) ([]configTarget, error) 
 	return out, nil
 }
 
-// targetWorkspace resolves the workspace a document applies to. A directory
-// filename names the tenant, but an explicit `workspace:` in the document wins,
-// because that is the same key `apply` honours for a single file.
+// targetWorkspace resolves the workspace a document applies to, in the order
+// callers expect: --workspace wins because a flag is an explicit instruction,
+// then the document's own `workspace:` key, then the filename that named the
+// tenant, then the logged-in default.
 func targetWorkspace(cfg *client.Config, t configTarget, b []byte) (string, error) {
 	if t.Instance {
 		return "", nil
+	}
+	if t.FromFlag {
+		return t.Workspace, nil
 	}
 	if doc, err := configfile.Parse(b); err == nil && doc.Workspace != "" {
 		return doc.Workspace, nil

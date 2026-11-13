@@ -9,8 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/meadow-platform/meadow/internal/client"
-	"github.com/meadow-platform/meadow/internal/configfile"
 	"golang.org/x/term"
 )
 
@@ -201,19 +199,6 @@ func readConfigFile(file string) ([]byte, error) {
 	return os.ReadFile(file)
 }
 
-func infraWorkspace(cfg *client.Config, wsFlag string, instance bool, b []byte) (string, error) {
-	if instance {
-		return "", nil
-	}
-	if wsFlag != "" {
-		return wsFlag, nil
-	}
-	if doc, err := configfile.Parse(b); err == nil && doc.Workspace != "" {
-		return doc.Workspace, nil
-	}
-	return workspaceOr(cfg, "")
-}
-
 func configFileArg(pos []string, explicit string) string {
 	if explicit != "" {
 		return explicit
@@ -337,10 +322,8 @@ func infraApply(args []string) error {
 		target configTarget
 		body   string
 		ws     string
-		plan   map[string]any
 	}
 	planned := make([]*ready, 0, len(targets))
-	totalDrift := 0
 	for _, t := range targets {
 		b, err := readConfigFile(t.File)
 		if err != nil {
@@ -359,8 +342,7 @@ func infraApply(args []string) error {
 		}
 		printChanges(resultChanges(plan), true)
 		printWarnings(resultWarnings(plan))
-		totalDrift += nonNoopCount(resultChanges(plan))
-		planned = append(planned, &ready{target: t, body: string(b), ws: w, plan: plan})
+		planned = append(planned, &ready{target: t, body: string(b), ws: w})
 	}
 
 	if !*auto {
