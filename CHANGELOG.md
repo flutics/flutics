@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.8.8 — 2026-11-13
+
+### Fixed
+- **Instance service tokens can apply infra (the promise from 1.8.5, now true):** `meadow infra apply DIR` failed on `platform.yaml` with `service tokens require a workspace endpoint`. Three independent faults meant the credential 1.8.5 introduced for exactly this never worked: `instance:admin` was not a grantable token scope (creation returned 400, since it is deliberately absent from the workspace permission catalog), the middleware refused every service token on a non-workspace path, and the instance-admin check resolved a user id that a service token does not have. `instance:admin` is now a token-only scope: an unbound service token carrying it may apply instance scope, a workspace-bound token may not hold it, and no workspace role or personal token can obtain it. Same token can then apply each `workspaces/<slug>.yaml`, so one CI credential covers every environment.
+
 ## 1.8.7 — 2026-11-13
 
 ### Added
