@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -193,5 +194,31 @@ func TestExportNeverIncludesSecretValues(t *testing.T) {
 	must(t, err)
 	if string(got) != "placeholder-never-export" {
 		t.Fatalf("value changed by round-trip: %q", got)
+	}
+}
+
+// The audit trail must record that a secret changed without recording what it
+// became: a value-bearing audit row would leak the credential into a table that
+// is readable by workspace admins.
+func TestAuditLogCarriesNoSecretValue(t *testing.T) {
+	f := setup(t)
+	t.Setenv("SNOWFLAKE_PASSWORD", "placeholder-audit-canary")
+	res, err := f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, parseConfig(t, secretFromEnv("snowflake", "SNOWFLAKE_PASSWORD")), false)
+	must(t, err)
+	if c := changeFor(res.Changes, "secret", "snowflake"); c == nil || c.Action != "create" {
+		t.Fatalf("secret change: %+v", res.Changes)
+	}
+
+	for _, action := range []string{"secret.create", "secret.update", "config.apply"} {
+		items, _, err := f.s.ListAudit(ctx, AuditFilter{WorkspaceID: f.wsA.ID, Action: action, Limit: 50})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range items {
+			blob := it.Action + " " + it.Target + " " + fmt.Sprint(it.Meta)
+			if strings.Contains(blob, "placeholder-audit-canary") {
+				t.Fatalf("secret value leaked into audit row %s: %+v", action, it)
+			}
+		}
 	}
 }
