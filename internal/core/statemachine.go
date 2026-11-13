@@ -28,6 +28,12 @@ func (s *Service) runTransition(ctx context.Context, tx pgx.Tx, rt *appRuntime, 
 	if t == nil {
 		return 0, errf(500, "table %s missing", sm.Machine.Table)
 	}
+	// A transition reads the row and updates it in place, so it is a write path and
+	// must honour the table's allow_external / allow_anonymous flags like any other
+	// mutation (MDW-122).
+	if err := CheckTableAccess(id, t); err != nil {
+		return 0, err
+	}
 	T := manifest.QuoteIdent(rt.Schema) + "." + manifest.QuoteIdent(t.Name)
 	F := manifest.QuoteIdent(sm.Machine.Field)
 	hasVersion := t.Column("version") != nil
