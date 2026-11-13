@@ -166,10 +166,16 @@ func (s *Service) beginSession(ctx context.Context, rt *appRuntime, id *Identity
 	if readOnly {
 		opts.AccessMode = pgx.ReadOnly
 	}
-	tx, err := s.DB.BeginTx(ctx, opts)
+	release, err := s.appLim.acquire(ctx, rt.AppID)
 	if err != nil {
 		return nil, err
 	}
+	tx, err := s.DB.BeginTx(ctx, opts)
+	if err != nil {
+		release()
+		return nil, err
+	}
+	tx = &pooledTx{Tx: tx, release: release}
 	groups, _ := json.Marshal(lowerAll(id.Groups))
 	path := []string{manifest.QuoteIdent(rt.Schema)}
 	for _, x := range rt.ImportSchemas {

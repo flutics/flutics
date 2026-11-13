@@ -39,6 +39,7 @@ type Service struct {
 	emailTestSender  email.Sender // test seam; nil uses SMTP with the egress dialer
 	SnowflakeBaseURL func(account string) string
 	sfLim            *sfConnLimiter
+	appLim           *appPool
 	sfOAuthTokens    snowflake.AccessTokenCache
 
 	auditCh chan auditEventRow // async audit writer (nil in some tests)
@@ -52,6 +53,11 @@ type Service struct {
 func New(db *pgxpool.Pool, st storage.Storage, cfg config.Config) *Service {
 	s := &Service{DB: db, Store: st, Cfg: cfg, Limiter: NewLimiter(), Usage: &Usage{}, startedAt: time.Now()}
 	s.sfLim = &sfConnLimiter{m: make(map[string]*sfSem)}
+	poolMax := 0
+	if db != nil {
+		poolMax = int(db.Config().MaxConns)
+	}
+	s.appLim = newAppPool(cfg.MaxConnsPerApp, cfg.ReservedConns, poolMax, 0)
 	s.Vault = &vault.PG{DB: db, Ring: func() auth.KeyRing { return s.Ring() }}
 	return s
 }
