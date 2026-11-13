@@ -683,14 +683,10 @@ func (s *Server) serveRoute(rt Route, w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else if rt.Perm == InstanceAdmin {
-		// A service token was already admitted above only with instance:admin in
-		// c.Perms; every other principal is a user and needs the flag.
-		if p.Kind == "service" {
-			if c.Perms == nil || !c.Perms.Has(InstanceAdmin) {
-				writeErr(w, &core.Error{Status: 403, Msg: "instance administrators only"})
-				return
-			}
-		} else if !s.Svc.IsInstanceAdmin(ctx, p.UserID) {
+		// A service token only reaches here with instance:admin already enforced
+		// above, so the branch below covers every remaining principal: a user, who
+		// needs the flag.
+		if p.Kind != "service" && !s.Svc.IsInstanceAdmin(ctx, p.UserID) {
 			writeErr(w, &core.Error{Status: 403, Msg: "instance administrators only"})
 			return
 		}
