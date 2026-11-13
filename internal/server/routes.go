@@ -373,7 +373,10 @@ func (s *Server) manifestSchema(c *Ctx) error {
 }
 
 func (s *Server) permissionCatalog(c *Ctx) error {
-	return c.OK(map[string]any{"groups": rbac.Catalog, "all": rbac.All()})
+	// "all" stays workspace-only: those are the scopes a role or personal token
+	// may hold. Instance scopes are listed apart because only an instance service
+	// token may carry them.
+	return c.OK(map[string]any{"groups": rbac.Catalog, "all": rbac.All(), "instance": rbac.InstanceScopes})
 }
 
 // ---- me ----

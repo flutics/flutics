@@ -54,8 +54,9 @@ const (
 	AppRT                   // short-lived app token, session or API token (runtime calls)
 )
 
-// InstanceAdmin marks routes for users with users.is_instance_admin.
-const InstanceAdmin = "instance:admin"
+// InstanceAdmin marks routes for users with users.is_instance_admin, or for an
+// instance service token carrying the same scope.
+const InstanceAdmin = rbac.InstanceAdmin
 
 // Route is one API endpoint. Every route under /api/v1/workspaces/{ws} must
 // declare the permission it needs; the middleware enforces it before the handler runs.
@@ -656,8 +657,21 @@ func (s *Server) serveRoute(rt Route, w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	} else if p.Kind == "service" {
-		writeErr(w, &core.Error{Status: 403, Msg: "service tokens require a workspace endpoint"})
-		return
+		// An instance service token (no workspace binding) may call instance-scope
+		// routes when it carries instance:admin — that is what makes one CI
+		// credential able to plan and apply infra for every environment. It is not
+		// a user, so the is_instance_admin check below can never pass for it; the
+		// scope is the grant. A workspace-bound token must not reach instance
+		// scope, or it would escape its own tenant.
+		perms := rbac.Set{}
+		for _, scope := range p.Token.Scopes {
+			perms[scope] = true
+		}
+		if p.Token.WorkspaceID != nil || !perms.Has(rbac.InstanceAdmin) {
+			writeErr(w, &core.Error{Status: 403, Msg: "service tokens require a workspace endpoint"})
+			return
+		}
+		c.Perms = perms
 	}
 	if p.Kind == "service" && rt.Perm == "" {
 		writeErr(w, &core.Error{Status: 403, Msg: "service token requires an explicit permission"})
@@ -669,7 +683,10 @@ func (s *Server) serveRoute(rt Route, w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else if rt.Perm == InstanceAdmin {
-		if !s.Svc.IsInstanceAdmin(ctx, p.UserID) {
+		// A service token only reaches here with instance:admin already enforced
+		// above, so the branch below covers every remaining principal: a user, who
+		// needs the flag.
+		if p.Kind != "service" && !s.Svc.IsInstanceAdmin(ctx, p.UserID) {
 			writeErr(w, &core.Error{Status: 403, Msg: "instance administrators only"})
 			return
 		}
