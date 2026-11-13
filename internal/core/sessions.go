@@ -223,8 +223,13 @@ func (s *Service) CreateServiceToken(ctx context.Context, wsID, actorID, name st
 	seen := map[string]bool{}
 	for _, scope := range scopes {
 		scope = strings.TrimSpace(scope)
-		if !rbac.Valid(scope) {
+		if !rbac.ValidScope(scope) {
 			return "", nil, errf(400, "unknown service token scope %q", scope)
+		}
+		// instance:admin grants instance scope, which a workspace-bound token
+		// must never hold: it would escape its own tenant.
+		if scope == rbac.InstanceAdmin && wsID != "" {
+			return "", nil, errf(400, "instance:admin is only valid on an instance service token")
 		}
 		if !seen[scope] {
 			clean = append(clean, scope)

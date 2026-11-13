@@ -30,6 +30,18 @@ const (
 	UsersDelete      = "users:delete"
 )
 
+// InstanceAdmin is an instance-wide scope a service token may carry. It is
+// deliberately absent from Catalog: no workspace role may ever hold it, so it
+// must not appear in the role matrix.
+const InstanceAdmin = "instance:admin"
+
+// InstanceScopes are the scopes only an instance service token may hold.
+var InstanceScopes = []string{InstanceAdmin}
+
+// ValidScope reports whether p may be stored on a token: any workspace
+// permission, or an instance scope.
+func ValidScope(p string) bool { return p == InstanceAdmin || Valid(p) }
+
 // PermGroup is a display group for the roles matrix.
 type PermGroup struct {
 	Group string   `json:"group"`
