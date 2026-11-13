@@ -459,17 +459,21 @@ func (s *Service) CheckRuntimeAccess(ctx context.Context, appID, userID string, 
 }
 
 // CheckTableAccess enforces per-table allow_external / allow_anonymous for non-internal callers.
-func CheckTableAccess(id *Identity, t *manifest.Table, write bool) error {
+//
+// The flags gate reads as well as writes. Gating only writes would be a tenant-data leak the
+// moment a generic table-read endpoint exists: an external identity would read every table in
+// the app regardless of its flag, while queries stayed gated per query (MDW-122).
+func CheckTableAccess(id *Identity, t *manifest.Table) error {
 	if id.Kind == "" || id.Kind == "internal" {
 		return nil
 	}
 	if id.Kind == "anonymous" {
-		if write && !t.AllowAnonymous {
+		if !t.AllowAnonymous {
 			return errf(403, "table %q does not allow anonymous access", t.Name)
 		}
 		return nil
 	}
-	if id.Kind == "external" && write && !t.AllowExternal {
+	if id.Kind == "external" && !t.AllowExternal {
 		return errf(403, "table %q does not allow external access", t.Name)
 	}
 	return nil
