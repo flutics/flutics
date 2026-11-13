@@ -154,11 +154,18 @@ func infraImport(args []string) error {
 	out := f.String("o", "meadow.config.yaml", "output file (- for stdout)")
 	wsFlag := f.String("workspace", "", "workspace slug")
 	instance := f.Bool("instance", false, "export instance branding")
+	dir := f.String("dir", "", "write a config directory (platform.yaml + workspaces/<slug>.yaml)")
 	parse(f, args)
 
 	cfg, c, err := authed()
 	if err != nil {
 		return err
+	}
+	if *dir != "" {
+		if *instance || *wsFlag != "" || *out != "meadow.config.yaml" {
+			return errors.New("--dir exports every workspace and the instance branding; it cannot be combined with --instance, --workspace or -o")
+		}
+		return infraImportDir(*dir, c)
 	}
 	w := ""
 	if !*instance {
@@ -264,32 +271,45 @@ func infraPlan(args []string) error {
 	instance := f.Bool("instance", false, "plan instance branding")
 	wsFlag := f.String("workspace", "", "workspace slug")
 	pos := parse(f, args)
-	b, err := readConfigFile(configFileArg(pos, *file))
-	if err != nil {
-		return err
-	}
+	path := configFileArg(pos, *file)
 	cfg, c, err := authed()
 	if err != nil {
 		return err
 	}
-	w, err := infraWorkspace(cfg, *wsFlag, *instance, b)
+	targets, err := collectTargets(path, *wsFlag, *instance)
 	if err != nil {
 		return err
 	}
-	res, err := c.ApplyConfig(w, string(b), true, *instance)
-	if err != nil {
-		return err
+	total, drift := 0, 0
+	for _, t := range targets {
+		b, err := readConfigFile(t.File)
+		if err != nil {
+			return err
+		}
+		w, err := targetWorkspace(cfg, t, b)
+		if err != nil {
+			return err
+		}
+		res, err := c.ApplyConfig(w, string(b), true, t.Instance)
+		if err != nil {
+			return fmt.Errorf("%s: %w", t.File, err)
+		}
+		if len(targets) > 1 {
+			fmt.Printf("== %s\n", relTarget(path, t.File))
+		}
+		changes := resultChanges(res)
+		printChanges(changes, true)
+		printWarnings(resultWarnings(res))
+		total += len(changes)
+		drift += nonNoopCount(changes)
 	}
-	changes := resultChanges(res)
-	printChanges(changes, true)
-	printWarnings(resultWarnings(res))
 	// Drift is reported, not an error: CI wants the diff in a comment even when
 	// it differs. Only an invalid document or a failed request exits non-zero.
-	if n := nonNoopCount(changes); n > 0 {
-		fmt.Printf("%d change(s), %d not no-op\n", len(changes), n)
+	if drift > 0 {
+		fmt.Printf("%d change(s), %d not no-op\n", total, drift)
 		return nil
 	}
-	fmt.Printf("%d change(s), no drift\n", len(changes))
+	fmt.Printf("%d change(s), no drift\n", total)
 	return nil
 }
 
@@ -301,26 +321,47 @@ func infraApply(args []string) error {
 	instance := f.Bool("instance", false, "apply instance branding")
 	wsFlag := f.String("workspace", "", "workspace slug")
 	pos := parse(f, args)
-	b, err := readConfigFile(configFileArg(pos, *file))
-	if err != nil {
-		return err
-	}
+	path := configFileArg(pos, *file)
 	cfg, c, err := authed()
 	if err != nil {
 		return err
 	}
-	w, err := infraWorkspace(cfg, *wsFlag, *instance, b)
+	targets, err := collectTargets(path, *wsFlag, *instance)
 	if err != nil {
 		return err
 	}
 
-	plan, err := c.ApplyConfig(w, string(b), true, *instance)
-	if err != nil {
-		return err
+	// Plan every document before touching anything, so one invalid file stops
+	// the run with nothing written.
+	type ready struct {
+		target configTarget
+		body   string
+		ws     string
+		plan   map[string]any
 	}
-	changes := resultChanges(plan)
-	printChanges(changes, true)
-	printWarnings(resultWarnings(plan))
+	planned := make([]*ready, 0, len(targets))
+	totalDrift := 0
+	for _, t := range targets {
+		b, err := readConfigFile(t.File)
+		if err != nil {
+			return err
+		}
+		w, err := targetWorkspace(cfg, t, b)
+		if err != nil {
+			return err
+		}
+		plan, err := c.ApplyConfig(w, string(b), true, t.Instance)
+		if err != nil {
+			return fmt.Errorf("%s: %w", t.File, err)
+		}
+		if len(targets) > 1 {
+			fmt.Printf("== %s\n", relTarget(path, t.File))
+		}
+		printChanges(resultChanges(plan), true)
+		printWarnings(resultWarnings(plan))
+		totalDrift += nonNoopCount(resultChanges(plan))
+		planned = append(planned, &ready{target: t, body: string(b), ws: w, plan: plan})
+	}
 
 	if !*auto {
 		if !term.IsTerminal(int(os.Stdin.Fd())) {
@@ -333,13 +374,22 @@ func infraApply(args []string) error {
 		}
 	}
 
-	res, err := c.ApplyConfig(w, string(b), false, *instance)
-	if err != nil {
-		return err
+	applied := 0
+	for _, r := range planned {
+		res, err := c.ApplyConfig(r.ws, r.body, false, r.target.Instance)
+		if err != nil {
+			// Earlier documents are already committed; say which one failed and
+			// that the rest did not run, rather than implying a clean rollback.
+			return fmt.Errorf("apply failed at %s after %d change(s) were written: %w", r.target.File, applied, err)
+		}
+		if len(targets) > 1 {
+			fmt.Printf("== %s\n", relTarget(path, r.target.File))
+		}
+		changes := resultChanges(res)
+		printChanges(changes, false)
+		printWarnings(resultWarnings(res))
+		applied += len(changes)
 	}
-	applied := resultChanges(res)
-	printChanges(applied, false)
-	printWarnings(resultWarnings(res))
-	fmt.Printf("%d change(s) applied\n", len(applied))
+	fmt.Printf("%d change(s) applied\n", applied)
 	return nil
 }
