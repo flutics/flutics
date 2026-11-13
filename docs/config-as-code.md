@@ -134,6 +134,43 @@ meadow infra apply [FILE] [--file FILE|-f FILE] [--auto-approve] [--instance]
 
 `meadow apply --dry-run` remains an alias for a plan against a single file.
 
+### Config directories
+
+`plan`, `apply` and `import` also accept a **directory** instead of one file:
+
+```
+infra/
+  platform.yaml            # instance scope: branding (and later email, SSO, integrations)
+  workspaces/
+    main.yaml              # one document per tenant
+    dev.yaml
+```
+
+```bash
+meadow infra plan  infra/
+meadow infra apply infra/ --auto-approve
+meadow infra import --dir infra/
+```
+
+- The filename names the tenant (`workspaces/main.yaml` → `main`), but an
+  explicit `workspace:` key inside the document still wins, exactly as it does
+  for a single file.
+- `platform.yaml` goes to the admin endpoint; each tenant document goes to its
+  own workspace endpoint. Only `*.yaml` directly under `workspaces/` is read —
+  other files and nested directories are ignored.
+- Output names each file (`== workspaces/dev.yaml`) whenever more than one
+  document is involved, so a CI comment reads per tenant.
+- `apply` plans **every** document before writing any of them, so one invalid
+  file stops the run with nothing applied. If a later document fails during
+  execution the error says which file failed and how many changes were already
+  written — earlier documents stay committed, the same as a single-file apply
+  failing midway.
+- `import --dir` writes the same layout for every workspace the token can read.
+  A workspace it cannot read is skipped with a warning rather than aborting the
+  export, which is the normal case for a token scoped to one tenant.
+- `--instance` and `--workspace` are rejected together with a directory: the
+  layout already carries both scopes, so passing either would be ambiguous.
+
 ## Implementation map
 
 | Piece | File |
