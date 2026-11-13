@@ -711,7 +711,7 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 	if t == nil {
 		return nil, errf(500, "table %s missing", a.Table)
 	}
-	if err := CheckTableAccess(id, t, a.Kind != "call_webhook"); err != nil {
+	if err := CheckTableAccess(id, t); err != nil {
 		return nil, err
 	}
 	colType := func(name string) string {
