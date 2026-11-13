@@ -27,8 +27,8 @@ func sortLower(in []string) {
 
 // ExportWorkspaceConfig serializes the editable state of a workspace as a
 // meadow/v1 document. Built-in roles are omitted because they cannot be edited;
-// secrets, credentials and tokens are never included. The result applies back
-// as an all-noop against the same workspace.
+// secret VALUES, credentials and tokens are never included — declared secrets
+// export their name and metadata only. The result applies back as an all-noop.
 func (s *Service) ExportWorkspaceConfig(ctx context.Context, wsID, wsSlug string) (*ExportedConfig, error) {
 	doc := &configfile.Document{APIVersion: "meadow/v1", Workspace: wsSlug}
 	out := &ExportedConfig{Document: doc}
@@ -146,6 +146,24 @@ func (s *Service) ExportWorkspaceConfig(ctx context.Context, wsID, wsSlug string
 	if len(doc.Connections) > 0 {
 		out.Warnings = append(out.Warnings,
 			"connections are exported as enablement only; definitions and credentials stay in Settings → Connections")
+	}
+
+	secretList, err := s.ListWorkspaceSecrets(ctx, wsID)
+	if err != nil {
+		return nil, err
+	}
+	for _, sc := range secretList {
+		exported := configfile.Secret{Name: sc.Name, Kind: sc.Kind, Description: sc.Description}
+		if sc.AppsMayUse {
+			apps := true
+			exported.AppsMayUse = &apps
+		}
+		doc.Secrets = append(doc.Secrets, exported)
+	}
+	sort.Slice(doc.Secrets, func(i, j int) bool { return doc.Secrets[i].Name < doc.Secrets[j].Name })
+	if len(doc.Secrets) > 0 {
+		out.Warnings = append(out.Warnings,
+			"secret values are never exported; add value.from_env to each exported secret to reconcile its value on apply, otherwise the stored value is left alone")
 	}
 	return out, nil
 }
