@@ -17,7 +17,7 @@ import (
 type configTarget struct {
 	File      string
 	Instance  bool
-	Workspace string // slug from the filename; the document may override it
+	Workspace string // tenant this file covers: --workspace for a single file, else the filename's slug
 	// FromFlag marks a workspace that came from --workspace rather than from a
 	// filename. A flag is an explicit instruction and outranks the document, as
 	// it did before directories existed; a filename is only a default.
