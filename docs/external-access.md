@@ -16,7 +16,7 @@ select: "current_user_kind() = 'internal' or owner_id = current_user_id()"
 insert: "current_user_kind() = 'anonymous'"
 ```
 
-Per-table `allow_external` and `allow_anonymous` are required in addition to query/action flags for writes (insert/update/delete and transaction mutations). Default is deny.
+Per-table `allow_external` and `allow_anonymous` are required in addition to query/action flags, for reads and for writes (insert/update/delete and transaction mutations). Default is deny.
 
 ## Public apps
 
