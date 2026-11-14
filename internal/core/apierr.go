@@ -89,6 +89,29 @@ func (s *Service) refuseZeroRows(ctx context.Context, tx pgx.Tx, rt *appRuntime,
 	return errNotFoundRow()
 }
 
+// resolveDeleteMiss explains a delete that matched no rows. A soft delete keeps
+// the row and reports zero rows, so a live row means RLS refused the delete,
+// while an archived row means it succeeded. It runs as the system role because
+// the archive is hidden from the app.
+func (s *Service) resolveDeleteMiss(ctx context.Context, tx pgx.Tx, rt *appRuntime, table, whereSQL string, params []any) (bool, error) {
+	T := manifest.QuoteIdent(rt.Schema) + "." + manifest.QuoteIdent(table)
+	var live, archived bool
+	err := s.withServerRole(ctx, tx, rt, func() error {
+		return tx.QueryRow(ctx, fmt.Sprintf(`select count(*) filter (where deleted_at is null) > 0,
+			count(*) filter (where deleted_at is not null) > 0 from %s where %s`, T, whereSQL), params...).Scan(&live, &archived)
+	})
+	if err != nil {
+		return false, err
+	}
+	if live {
+		return false, errForbiddenRLS(table)
+	}
+	if archived {
+		return true, nil
+	}
+	return false, errNotFoundRow()
+}
+
 func (s *Service) refuseMissingRowID(ctx context.Context, tx pgx.Tx, rt *appRuntime, table, rowID string) error {
 	return s.refuseZeroRows(ctx, tx, rt, table, "id = ($1::text)::uuid", []any{rowID})
 }
