@@ -237,6 +237,38 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 			}
 		}
 	}
+	// Archived rows: the app tables carry the metadata columns, and a BEFORE
+	// DELETE trigger turns a delete into an archive. Authorization is the DELETE
+	// policy; the trigger only decides whether the row is removed or kept.
+	if old != nil {
+		pc := []string{}
+		for _, t := range next.Tables {
+			T := S + "." + q(t.Name)
+			pc = append(pc,
+				fmt.Sprintf("alter table %s add column if not exists updated_by uuid", T),
+				fmt.Sprintf("alter table %s add column if not exists deleted_at timestamptz", T),
+				fmt.Sprintf("alter table %s add column if not exists deleted_by uuid", T))
+		}
+		if len(pc) > 0 {
+			p.add(Step{Op: "platform_columns", Target: n.Schema, SQL: pc})
+		}
+	}
+	sd := []string{fmt.Sprintf(`create or replace function %s.soft_delete() returns trigger
+  language plpgsql security definer set search_path = pg_catalog as $fn$
+begin
+  if old.deleted_at is not null then
+    return old; -- already archived: let the system purge through
+  end if;
+  execute format('update %%I.%%I set deleted_at = now(), deleted_by = meadow_rt.current_user_id() where id = $1', tg_table_schema, tg_table_name) using old.id;
+  return null; -- cancel the physical delete
+end $fn$`, S)}
+	for _, t := range next.Tables {
+		trg := q(trunc63(t.Name + "_soft_delete"))
+		sd = append(sd,
+			fmt.Sprintf("drop trigger if exists %s on %s.%s", trg, S, q(t.Name)),
+			fmt.Sprintf("create trigger %s before delete on %s.%s for each row execute function %s.soft_delete()", trg, S, q(t.Name), S))
+	}
+	p.add(Step{Op: "soft_delete", Target: n.Schema, SQL: sd})
 	// RLS policies are re-rendered on every publish.
 	pol := []string{}
 	for _, t := range next.Tables {
@@ -244,8 +276,10 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 		for _, opn := range []string{"select", "insert", "update", "delete"} {
 			pol = append(pol, fmt.Sprintf("drop policy if exists meadow_%s on %s", opn, T))
 		}
+		pol = append(pol, fmt.Sprintf("drop policy if exists meadow_soft_delete on %s", T))
 		if t.RLS.Select != "" {
-			pol = append(pol, fmt.Sprintf("create policy meadow_select on %s for select using (%s)", T, t.RLS.Select))
+			// Archived rows live in the table but are not readable by the app.
+			pol = append(pol, fmt.Sprintf("create policy meadow_select on %s for select using ((%s) and deleted_at is null)", T, t.RLS.Select))
 		}
 		if t.RLS.Insert != "" {
 			pol = append(pol, fmt.Sprintf("create policy meadow_insert on %s for insert with check (%s)", T, t.RLS.Insert))
@@ -254,8 +288,15 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 			pol = append(pol, fmt.Sprintf("create policy meadow_update on %s for update using (%s) with check (%s)", T, t.RLS.Update, t.RLS.Update))
 		}
 		if t.RLS.Delete != "" {
-			pol = append(pol, fmt.Sprintf("create policy meadow_delete on %s for delete using (%s)", T, t.RLS.Delete))
+			// The DELETE policy is the real authorization for a delete. Excluding
+			// archived rows keeps them system-only: an app can never hard-delete
+			// what it already archived.
+			pol = append(pol, fmt.Sprintf("create policy meadow_delete on %s for delete using ((%s) and deleted_at is null)", T, t.RLS.Delete))
 		}
+		// Restrictive on top of whatever the update policy allows: only the
+		// soft-delete trigger (security definer) may set the stamp. An app role
+		// that tries to set deleted_at itself violates this.
+		pol = append(pol, fmt.Sprintf("create policy meadow_soft_delete on %s as restrictive for update using (deleted_at is null) with check (deleted_at is null)", T))
 		if ot := oldTables[t.Name]; ot != nil && ot.RLS != t.RLS {
 			p.Notes = append(p.Notes, fmt.Sprintf("RLS policies on %s changed; review before publishing", t.Name))
 		}
@@ -419,7 +460,10 @@ func createTableSQL(t *Table, n Names) []string {
 	defs = append(defs,
 		"created_at timestamptz not null default now()",
 		"created_by uuid default meadow_rt.current_user_id()",
-		"updated_at timestamptz not null default now()")
+		"updated_at timestamptz not null default now()",
+		"updated_by uuid",
+		"deleted_at timestamptz",
+		"deleted_by uuid")
 	out := []string{fmt.Sprintf("create table %s (\n  %s\n)", T, strings.Join(defs, ",\n  "))}
 	for _, c := range t.Columns {
 		if ce := checkExpr(c); ce != "" {
@@ -434,8 +478,7 @@ func createTableSQL(t *Table, n Names) []string {
 	}
 	out = append(out,
 		fmt.Sprintf("create trigger meadow_touch before update on %s for each row execute function meadow_rt.touch_updated_at()", T),
-		fmt.Sprintf("alter table %s enable row level security", T),
-		fmt.Sprintf("alter table %s force row level security", T))
+		fmt.Sprintf("alter table %s enable row level security", T))
 	return out
 }
 
