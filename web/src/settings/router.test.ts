@@ -16,6 +16,14 @@ const wsAdminCtx: SettingsCtx = {
   me: { user: {}, workspaces: [], prefs: {}, can_create_workspace: false, instance_admin: false, content_url: '', toolchain: '' },
   ws: { id: '1', slug: 'acme', name: 'Acme', org: 'O', members: 1, groups: 0, apps: 0 },
 };
+const memberCtx: SettingsCtx = {
+  ...wsAdminCtx,
+  can: () => false,
+};
+const instanceAdminCtx: SettingsCtx = {
+  ...memberCtx,
+  me: { ...memberCtx.me, instance_admin: true },
+};
 
 describe('settings router redirects', () => {
   it('builds absolute workspace paths', () => {
@@ -48,6 +56,8 @@ describe('settings router redirects', () => {
       legacy: ['connections'],
     });
     assert.equal(settingsLegacyTabRedirect(wsAdminCtx, 'connections', path), '/w/acme/settings/workspace/connections');
+    assert.equal(settingsLegacyTabRedirect(memberCtx, 'connections', path), '/w/acme/settings/account/my-connections');
+    assert.equal(settingsLegacyTabRedirect(instanceAdminCtx, 'connections', path), '/w/acme/settings/instance/connections');
   });
 
   it('unknown workspace page redirects to first allowed settings page', () => {

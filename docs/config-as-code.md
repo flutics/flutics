@@ -14,7 +14,7 @@ Applied from one file (`meadow.config.yaml` by default):
 | `roles` | `name`, `description`, `permissions[]` | Custom roles are created/updated by name. Built-in roles (Owner/Admin/Builder/Member/Viewer) are referenced, never modified. |
 | `groups` | `name`, `description`, `roles[]` (names), `members[]` (emails), `source`, `external_id` | Matched by slug. Members must already be workspace members (users are provisioned by SCIM/SSO, not here). `source: scim` and `external_id` are informational provenance markers emitted by import; apply does not set or change directory ownership from file values. |
 | `settings` | `agent.{enabled,writes,confirm_destructive,budget_per_hour}`, `sharing_enabled` | Only keys present in the file are applied. |
-| `connections` | `name` (instance connection name), `alias`, `require_group`, `allowed_roles[]`, `enabled` | Enables/disables an existing instance connection for the workspace. Credentials are never in the file: connection *definitions* stay in **Settings → Connections** and the vault. |
+| `connections` | `name` (instance connection name), `alias`, `require_group`, `allowed_roles[]`, `enabled` | Enables/disables an existing instance connection for the workspace. Credentials are never in the file: connection *definitions* stay in **Settings → Instance → Connections** and the vault. |
 | `secrets` | `name`, `kind`, `description`, `apps_may_use`, `value.from_env` | Declares a workspace secret and where its **value** comes from. The file never carries a value: `value: {from_env: SNOWFLAKE_PASSWORD}` names an environment variable that `apply` reads on the server. The supplied value is compared by hash with the stored secret — equal is a noop, different rotates it, and an unset or empty variable is a warning that leaves the stored value untouched. Plain-text `value:` is rejected by the parser. |
 
 Instance scope (`meadow apply --instance`): `branding.{company_name,primary_color,primary_color_dark}`
@@ -89,7 +89,7 @@ them to callers who cannot fetch them normally.
 Secrets, tokens, connection credentials and personal access tokens are never
 serialized. Built-in roles are omitted because they cannot be edited (groups
 that reference them still name them). Connections are exported as enablement
-only: definitions and credentials stay in **Settings → Connections**, and the
+only: definitions and credentials stay in **Settings → Instance → Connections**, and the
 response carries a warning saying so.
 
 The output is re-parseable by `configfile.Parse`, sorts roles, groups, members

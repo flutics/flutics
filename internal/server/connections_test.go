@@ -99,6 +99,19 @@ func TestConnectionsOverHTTP(t *testing.T) {
 	if st := admin.do("GET", wsBase, nil, &list); st != 200 || len(list[0].UsedBy) != 1 {
 		t.Fatalf("used_by: %+v", list)
 	}
+	// Re-enabling updates the workspace grant (require group, role narrowing);
+	// workspace admins see the grant fields the Settings page shows.
+	if st := admin.do("POST", wsBase+"/enable", map[string]any{"connection_id": created.ID, "alias": "warehouse", "require_group": "analysts", "allowed_roles": []string{"ANALYST"}}, nil); st != 200 {
+		t.Fatalf("re-enable with grant: %d", st)
+	}
+	if st := admin.do("GET", wsBase, nil, &list); st != 200 || list[0].RequireGroup != "analysts" || list[0].AuthMethod != "oauth_user" || len(list[0].AllowedRoles) != 1 || list[0].AllowedRoles[0] != "ANALYST" {
+		t.Fatalf("grant fields: %d %+v", st, list)
+	}
+	for name, c := range map[string]*client{"builder": builder, "member": member} {
+		if st := c.do("POST", wsBase+"/"+created.ID+"/test", nil, nil); st != 403 {
+			t.Fatalf("%s testing connection: want 403, got %d", name, st)
+		}
+	}
 	if st := admin.do("PUT", adminBase+"/"+created.ID, body, nil); st != 403 {
 		t.Fatalf("workspace admin PUT admin connection: want 403, got %d", st)
 	}
