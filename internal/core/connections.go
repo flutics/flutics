@@ -17,6 +17,9 @@ type ConnectionInfo struct {
 	Name             string    `json:"name"`
 	Kind             string    `json:"kind"`
 	Account          string    `json:"account"`
+	AuthMethod       string    `json:"auth_method"`
+	RequireGroup     string    `json:"require_group"`
+	AllowedRoles     []string  `json:"allowed_roles"`
 	OAuthClientID    string    `json:"oauth_client_id,omitempty"`
 	HasSecret        bool      `json:"has_secret"`
 	DefaultRole      string    `json:"default_role"`
@@ -115,7 +118,8 @@ func (in *ConnectionInput) normalize(creating bool) error {
 	return nil
 }
 
-const connSelect = `select c.id, wc.alias, c.kind, c.account, c.oauth_client_id,
+const connSelect = `select c.id, wc.alias, c.kind, c.account, c.auth_method, wc.require_group, wc.allowed_roles,
+	c.oauth_client_id,
 	(c.oauth_client_secret_enc is not null or c.oauth_client_secret_secret <> ''), c.default_role,
 	c.default_warehouse, c.warehouses, c.updated_at, coalesce(u.name, '')
 	from meadow.workspace_connections wc
@@ -132,7 +136,7 @@ func (s *Service) ListConnections(ctx context.Context, wsID string) ([]*Connecti
 	byName := map[string]*ConnectionInfo{}
 	for rows.Next() {
 		c := &ConnectionInfo{UsedBy: []AppName{}}
-		if err := rows.Scan(&c.ID, &c.Name, &c.Kind, &c.Account, &c.OAuthClientID, &c.HasSecret, &c.DefaultRole, &c.DefaultWarehouse,
+		if err := rows.Scan(&c.ID, &c.Name, &c.Kind, &c.Account, &c.AuthMethod, &c.RequireGroup, &c.AllowedRoles, &c.OAuthClientID, &c.HasSecret, &c.DefaultRole, &c.DefaultWarehouse,
 			&c.Warehouses, &c.UpdatedAt, &c.UpdatedBy); err != nil {
 			rows.Close()
 			return nil, err
@@ -187,7 +191,7 @@ func (s *Service) getConnection(ctx context.Context, wsID, id string) (*Connecti
 		return nil, ErrNotFound
 	}
 	c := &ConnectionInfo{UsedBy: []AppName{}}
-	err := s.DB.QueryRow(ctx, connSelect+` where wc.workspace_id = $1 and c.id = $2`, wsID, id).Scan(&c.ID, &c.Name, &c.Kind, &c.Account,
+	err := s.DB.QueryRow(ctx, connSelect+` where wc.workspace_id = $1 and c.id = $2`, wsID, id).Scan(&c.ID, &c.Name, &c.Kind, &c.Account, &c.AuthMethod, &c.RequireGroup, &c.AllowedRoles,
 		&c.OAuthClientID, &c.HasSecret, &c.DefaultRole, &c.DefaultWarehouse, &c.Warehouses, &c.UpdatedAt, &c.UpdatedBy)
 	if noRows(err) {
 		return nil, ErrNotFound
@@ -310,7 +314,7 @@ func (s *Service) checkConnections(ctx context.Context, wsID string, m *manifest
 	}
 	for rows.Next() {
 		c := &ConnectionInfo{}
-		if err := rows.Scan(&c.ID, &c.Name, &c.Kind, &c.Account, &c.OAuthClientID, &c.HasSecret, &c.DefaultRole, &c.DefaultWarehouse,
+		if err := rows.Scan(&c.ID, &c.Name, &c.Kind, &c.Account, &c.AuthMethod, &c.RequireGroup, &c.AllowedRoles, &c.OAuthClientID, &c.HasSecret, &c.DefaultRole, &c.DefaultWarehouse,
 			&c.Warehouses, &c.UpdatedAt, &c.UpdatedBy); err != nil {
 			rows.Close()
 			return err

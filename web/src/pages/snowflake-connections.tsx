@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { del, get, post, put } from '../api';
 import { I } from '../icons';
 import { useShell } from '../shell';
-import { adminConnectAndTestURL, connectedParam, snowflakeConnectURL, snowflakeRedirectURL, SF_CONNECTED_PARAM, warehouseOptions, workspaceOptions, type WorkspaceLite } from '../snowflakeConn';
+import { adminConnectAndTestURL, connectedParam, snowflakeConnectURL, snowflakeRedirectURL, SF_CONNECTED_PARAM, userConnectAndTestURL, userConnectURL, warehouseOptions, workspaceOptions, type WorkspaceLite } from '../snowflakeConn';
 import { copy, useToast } from '../util';
 
 type AdminConn = {
@@ -60,6 +60,18 @@ function promptConnect(message: string, url: string, okText = 'Connect Snowflake
       window.location.href = url;
     },
   });
+}
+
+// Back from "Connect & test": run the test once and drop the marker from the URL.
+function useConnectedReturnTest(test: (id: string) => void) {
+  useEffect(() => {
+    const id = connectedParam(window.location.search);
+    if (!id) return;
+    const u = new URL(window.location.href);
+    u.searchParams.delete(SF_CONNECTED_PARAM);
+    window.history.replaceState(window.history.state, '', u.pathname + u.search + u.hash);
+    test(id);
+  }, [test]);
 }
 
 const emptyAdmin = (): Partial<AdminConn> & { oauth_client_secret?: string; workspace_ids?: string[] } => ({
@@ -141,20 +153,13 @@ export function InstanceConnectionsAdmin() {
     }
   }, []);
   // Back from "Connect & test": run the test once and drop the marker from the URL.
-  useEffect(() => {
-    const id = connectedParam(window.location.search);
-    if (!id) return;
-    const u = new URL(window.location.href);
-    u.searchParams.delete(SF_CONNECTED_PARAM);
-    window.history.replaceState(window.history.state, '', u.pathname + u.search + u.hash);
-    test(id);
-  }, [test]);
+  useConnectedReturnTest(test);
   if (!list) return null;
   const set = (p: Partial<typeof form>) => setForm({ ...form!, ...p });
   return (
     <>
       <div className="pg-h" style={{ marginBottom: 10 }}>
-        <p style={{ margin: 0 }}>Global Snowflake connections. Workspaces opt in under Settings → Connections.</p>
+        <p style={{ margin: 0 }}>Global Snowflake connections. Workspaces opt in under Settings → Workspace → Connections.</p>
         <button className="btn p" onClick={() => setForm(emptyAdmin())}>
           <I n="plus" /> Add connection
         </button>
@@ -313,13 +318,29 @@ export function InstanceConnectionsAdmin() {
   );
 }
 
+type WSConn = {
+  id: string;
+  name: string;
+  kind: string;
+  account: string;
+  auth_method: string;
+  require_group: string;
+  allowed_roles: string[];
+  default_role: string;
+  default_warehouse: string;
+  warehouses: string[];
+  used_by?: { slug: string; name: string }[];
+};
+
 export function WorkspaceConnectionsAdmin() {
   const { ws } = useShell();
   const toast = useToast();
-  const [enabled, setEnabled] = useState<any[]>([]);
+  const [enabled, setEnabled] = useState<WSConn[]>([]);
   const [available, setAvailable] = useState<AdminConn[]>([]);
   const [alias, setAlias] = useState('');
   const [pick, setPick] = useState<string | undefined>();
+  const [requireGroup, setRequireGroup] = useState('');
+  const [roles, setRoles] = useState<string[]>([]);
   const base = `/workspaces/${ws.slug}/connections`;
   const load = useCallback(async () => {
     setEnabled(await get(base));
@@ -328,13 +349,30 @@ export function WorkspaceConnectionsAdmin() {
   useEffect(() => {
     load();
   }, [load]);
+  const [results, setResults] = useState<Record<string, TestResult>>({});
+  const test = useCallback(
+    async (id: string) => {
+      setResults((m) => ({ ...m, [id]: { ok: false, busy: true } }));
+      try {
+        const r = await post(`${base}/${id}/test`, {});
+        setResults((m) => ({ ...m, [id]: r }));
+      } catch (e: any) {
+        setResults((m) => ({ ...m, [id]: { ok: false, error: e.message } }));
+        if (snowflakeConnectURL(e)) promptConnect(e.message, userConnectAndTestURL(id, window.location.pathname), 'Connect & test');
+      }
+    },
+    [base],
+  );
+  useConnectedReturnTest(test);
   const enable = async () => {
     if (!pick || !alias.trim()) return;
     try {
-      await post(`${base}/enable`, { connection_id: pick, alias: alias.trim() });
+      await post(`${base}/enable`, { connection_id: pick, alias: alias.trim(), require_group: requireGroup.trim(), allowed_roles: roles });
       toast('Connection enabled');
       setPick(undefined);
       setAlias('');
+      setRequireGroup('');
+      setRoles([]);
       load();
     } catch (e: any) {
       toast(e.message, 'error');
@@ -353,25 +391,38 @@ export function WorkspaceConnectionsAdmin() {
   return (
     <>
       <p>Snowflake connections enabled in {ws.name}. Instance admins register connections globally.</p>
+      <p className="ds">Test checks connection and authentication health with the configured default identity. It does not evaluate a particular app query's group gate or requested role.</p>
       <table className="tbl">
         <thead>
           <tr>
             <th>Alias</th>
             <th>Account</th>
             <th>Auth</th>
+            <th>Require group</th>
+            <th>Workspace roles</th>
+            <th>Used by</th>
             <th></th>
           </tr>
         </thead>
         <tbody>
-          {enabled.map((c: any) => (
+          {enabled.map((c) => (
             <tr key={c.id}>
               <td className="mono">{c.name}</td>
               <td className="mono">{c.account}</td>
-              <td>{c.auth_method || 'oauth_user'}</td>
+              <td>{c.auth_method || '—'}</td>
+              <td className="mono">{c.require_group || '—'}</td>
+              <td className="mono">{c.allowed_roles?.length ? c.allowed_roles.join(', ') : '—'}</td>
+              <td>{c.used_by?.length ? c.used_by.map((a) => a.name).join(', ') : '—'}</td>
               <td>
-                <button className="btn sm gh" onClick={() => disable(c.id)}>
-                  Disable
-                </button>
+                <TestResultLine r={results[c.id]} />
+                <div className="acts">
+                  <button className="btn sm gh" onClick={() => test(c.id)}>
+                    Test
+                  </button>
+                  <button className="btn sm gh" onClick={() => disable(c.id)}>
+                    Disable
+                  </button>
+                </div>
               </td>
             </tr>
           ))}
@@ -383,6 +434,8 @@ export function WorkspaceConnectionsAdmin() {
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <Select style={{ minWidth: 220 }} placeholder="Connection" value={pick} onChange={setPick} options={available.map((c) => ({ value: c.id, label: c.name }))} />
             <Input placeholder="Manifest alias" value={alias} onChange={(e) => setAlias(e.target.value)} className="mono" style={{ width: 160 }} />
+            <Input placeholder="Require group (optional)" value={requireGroup} onChange={(e) => setRequireGroup(e.target.value)} className="mono" style={{ width: 180 }} />
+            <Select mode="tags" placeholder="Workspace roles (optional)" value={roles} onChange={setRoles} style={{ minWidth: 220 }} />
             <button className="btn p" onClick={enable}>
               Enable
             </button>
@@ -393,15 +446,29 @@ export function WorkspaceConnectionsAdmin() {
   );
 }
 
+type MyConn = {
+  connection_id: string;
+  alias: string;
+  workspace: string;
+  account: string;
+  auth_method: string;
+  status: string;
+  identity: string;
+};
+
+// Status labels come straight from the API's per-connection status; unknown
+// values render as-is so new server states stay visible.
+const MY_CONN_STATUS: Record<string, string> = { connected: 'Connected', not_connected: 'Not connected', not_required: 'No sign-in needed' };
+
 export function ProfileSnowflake() {
   const toast = useToast();
-  const [rows, setRows] = useState<any[]>([]);
+  const [rows, setRows] = useState<MyConn[]>([]);
   const load = useCallback(async () => setRows(await get('/me/snowflake/connections')), []);
   useEffect(() => {
     load();
   }, [load]);
   const connect = (id: string) => {
-    window.location.href = `/api/v1/me/snowflake/connections/${id}/oauth/start?return_to=${encodeURIComponent(window.location.pathname)}`;
+    window.location.href = userConnectURL(id, window.location.pathname);
   };
   const disconnect = async (id: string) => {
     try {
@@ -412,50 +479,55 @@ export function ProfileSnowflake() {
       toast(e.message, 'error');
     }
   };
-  if (!rows.length)
-    return (
-      <div className="panel" style={{ marginTop: 16 }}>
-        <h3 style={{ marginTop: 0 }}>Connect Snowflake</h3>
-        <p className="ds">
-          No Snowflake OAuth connections are enabled in your workspaces yet. An instance admin makes a connection available to a workspace (Settings → Instance → Connections), then a workspace
-          admin enables it with an alias (Settings → Workspace → Connections). It then shows up here to connect.
-        </p>
-      </div>
-    );
   return (
     <div className="panel" style={{ marginTop: 16 }}>
-      <h3 style={{ marginTop: 0 }}>Connect Snowflake</h3>
-      <p className="ds">OAuth connections available in your workspaces.</p>
-      <table className="tbl">
-        <thead>
-          <tr>
-            <th>Connection</th>
-            <th>Account</th>
-            <th>Status</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.connection_id}>
-              <td className="mono">{r.alias}</td>
-              <td className="mono">{r.account}</td>
-              <td>{r.connected ? 'Connected' : 'Not connected'}</td>
-              <td>
-                {r.connected ? (
-                  <button className="btn sm gh" onClick={() => disconnect(r.connection_id)}>
-                    Disconnect
-                  </button>
-                ) : (
-                  <button className="btn sm p" onClick={() => connect(r.connection_id)}>
-                    Connect
-                  </button>
-                )}
-              </td>
+      <h3 style={{ marginTop: 0 }}>My connections</h3>
+      <p className="ds">Data sources available to you in your workspaces. Your Snowflake sign-in is shared across workspaces using the same connection.</p>
+      {!rows.length ? (
+        <p className="ds">
+          No connections are enabled in your workspaces yet. An instance admin makes a connection available to a workspace (Settings → Instance → Connections), then a workspace admin enables it with an
+          alias (Settings → Workspace → Connections). It then shows up here.
+        </p>
+      ) : (
+        <table className="tbl">
+          <thead>
+            <tr>
+              <th>Workspace</th>
+              <th>Connection</th>
+              <th>Account</th>
+              <th>Auth</th>
+              <th>Status</th>
+              <th>Identity used</th>
+              <th></th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.connection_id + r.workspace + r.alias}>
+                <td>{r.workspace}</td>
+                <td className="mono">{r.alias}</td>
+                <td className="mono">{r.account}</td>
+                <td>{r.auth_method || '—'}</td>
+                <td>
+                  <span className={'tg' + (r.status === 'connected' ? ' g' : '')}>{MY_CONN_STATUS[r.status] ?? r.status}</span>
+                </td>
+                <td className="mono">{r.identity || '—'}</td>
+                <td>
+                  {r.auth_method !== 'oauth_user' ? null : r.status === 'connected' ? (
+                    <button className="btn sm gh" onClick={() => disconnect(r.connection_id)}>
+                      Disconnect
+                    </button>
+                  ) : (
+                    <button className="btn sm p" onClick={() => connect(r.connection_id)}>
+                      Connect
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </div>
   );
 }

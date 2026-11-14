@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- **Plans app agent coordination:** expose only `set_item_status`, `claim_item` and `release_item` to MCP agents; plan notes and other actions remain unexposed.
+- **Connections merged into Settings (MDW-102):** the main-navigation Connections page is gone; `/connections` redirects into Settings. Settings → Account → **My connections** now lists every connection available to you with its status, the identity queries run under, and connect/disconnect actions (keypair connections show as no-sign-in-needed). Settings → Workspace → Connections additionally shows auth method, group gate, workspace role allowlist and used-by, and gained a per-connection **Test** (with connect-and-return) plus require-group / role narrowing in the enable form. After an OAuth connect without an explicit return path, users land back on My connections in their workspace.
+
 ## 1.8.8 — 2026-11-13
 
 ### Fixed

@@ -99,6 +99,24 @@ func TestConnectionsOverHTTP(t *testing.T) {
 	if st := admin.do("GET", wsBase, nil, &list); st != 200 || len(list[0].UsedBy) != 1 {
 		t.Fatalf("used_by: %+v", list)
 	}
+	// Re-enabling updates the workspace grant (require group, role narrowing);
+	// workspace admins see the grant fields the Settings page shows.
+	// require_group must name a real group: publishing the grant with a typo
+	// would otherwise lock every user out of the connection with no warning.
+	if _, err := e.svc.CreateGroup(ctx, e.wsA.ID, "analysts", "", "local", nil); err != nil {
+		t.Fatalf("create group: %v", err)
+	}
+	if st := admin.do("POST", wsBase+"/enable", map[string]any{"connection_id": created.ID, "alias": "warehouse", "require_group": "analysts", "allowed_roles": []string{"ANALYST"}}, nil); st != 200 {
+		t.Fatalf("re-enable with grant: %d", st)
+	}
+	if st := admin.do("GET", wsBase, nil, &list); st != 200 || list[0].RequireGroup != "analysts" || list[0].AuthMethod != "oauth_user" || len(list[0].AllowedRoles) != 1 || list[0].AllowedRoles[0] != "ANALYST" {
+		t.Fatalf("grant fields: %d %+v", st, list)
+	}
+	for name, c := range map[string]*client{"builder": builder, "member": member} {
+		if st := c.do("POST", wsBase+"/"+created.ID+"/test", nil, nil); st != 403 {
+			t.Fatalf("%s testing connection: want 403, got %d", name, st)
+		}
+	}
 	if st := admin.do("PUT", adminBase+"/"+created.ID, body, nil); st != 403 {
 		t.Fatalf("workspace admin PUT admin connection: want 403, got %d", st)
 	}
