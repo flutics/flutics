@@ -11,7 +11,6 @@ import { Home } from './pages/home';
 import { Catalog } from './pages/catalog';
 import { Shared } from './pages/shared';
 import { AppDetailPage } from './pages/appdetail';
-import { Connections } from './pages/connections';
 import { Users } from './pages/users';
 import { ExternalUsers } from './pages/externalusers';
 import { ExternalShell } from './externalshell';
@@ -33,6 +32,13 @@ function Guard({ perm, children }: { perm: string; children: ReactNode }) {
   const { can } = useShell();
   if (!can(perm)) return <Forbidden />;
   return <>{children}</>;
+}
+
+// The old main-nav Connections page now lives in Settings (MDW-102); saved
+// links and bookmarks keep working through the legacy settings tab mapping.
+function ConnectionsRedirect() {
+  const { path } = useShell();
+  return <Navigate to={path('settings/connections')} replace />;
 }
 
 const FONT = 'ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif';
@@ -103,7 +109,7 @@ function Root() {
           <Route path="shared" element={<Shared />} />
           <Route path="catalog/:slug" element={<AppDetailPage />} />
           <Route path="apps/:slug/*" element={null} />
-          <Route path="connections" element={<Connections />} />
+          <Route path="connections" element={<ConnectionsRedirect />} />
           <Route path="data" element={<Guard perm="workspaces:update"><Data /></Guard>} />
           <Route path="users" element={<Guard perm="users:update"><Users /></Guard>} />
           <Route path="external-users" element={<Guard perm="users:update"><ExternalUsers /></Guard>} />

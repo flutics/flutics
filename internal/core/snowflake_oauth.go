@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/meadow-platform/meadow/internal/config"
+	"github.com/meadow-platform/meadow/internal/manifest"
 )
 
 type snowflakeOAuthState struct {
@@ -68,9 +69,39 @@ func (s *Service) SnowflakeOAuthStartURL(ctx context.Context, userID, connID, re
 // InstanceAdmin-only and the callback re-checks admin status.
 func (s *Service) SnowflakeAdminOAuthStartURL(ctx context.Context, userID, connID, returnTo string) (string, error) {
 	if p := SafeRedirectPath(returnTo); p == "" {
-		returnTo = "/settings/instance/connections"
+		returnTo = s.snowflakeSettingsReturn(ctx, userID, connID, "instance/connections")
 	}
 	return s.snowflakeOAuthStart(ctx, userID, connID, returnTo, true)
+}
+
+// snowflakeSettingsReturn builds a workspace-qualified settings path (e.g.
+// /w/acme/settings/account/my-connections) for post-OAuth redirects. A bare
+// /settings/... path is not a shell route and would bounce through the SPA
+// catch-all to Home. Returns "" when the user has no reachable workspace.
+func (s *Service) snowflakeSettingsReturn(ctx context.Context, userID, connID, section string) string {
+	var slug string
+	_ = s.DB.QueryRow(ctx, `select w.slug from meadow.workspace_connections wc
+		join meadow.workspaces w on w.id = wc.workspace_id
+		where wc.connection_id = $2 and (
+			exists(select 1 from meadow.workspace_members m where m.workspace_id = wc.workspace_id and m.user_id = $1)
+			or exists(select 1 from meadow.group_members gm join meadow.groups g on g.id = gm.group_id
+				where gm.user_id = $1 and g.workspace_id = wc.workspace_id))
+			and (wc.require_group = '' or exists(
+				select 1 from meadow.groups rg
+				join meadow.group_members rgm on rgm.group_id = rg.id
+				where rg.workspace_id = wc.workspace_id and rg.slug = wc.require_group and rgm.user_id = $1))
+		order by w.slug limit 1`, userID, connID).Scan(&slug)
+	if slug == "" {
+		_ = s.DB.QueryRow(ctx, `select w.slug from meadow.workspaces w
+			where exists(select 1 from meadow.workspace_members m where m.workspace_id = w.id and m.user_id = $1)
+			or exists(select 1 from meadow.group_members gm join meadow.groups g on g.id = gm.group_id
+				where g.workspace_id = w.id and gm.user_id = $1)
+			order by w.slug limit 1`, userID).Scan(&slug)
+	}
+	if slug == "" {
+		return ""
+	}
+	return "/w/" + url.PathEscape(slug) + "/settings/" + section
 }
 
 func (s *Service) snowflakeOAuthStart(ctx context.Context, userID, connID, returnTo string, admin bool) (string, error) {
@@ -100,6 +131,10 @@ func (s *Service) snowflakeOAuthStart(ctx context.Context, userID, connID, retur
 			exists(select 1 from meadow.workspace_members m where m.workspace_id = wc.workspace_id and m.user_id = $1)
 			or exists(select 1 from meadow.group_members gm join meadow.groups g on g.id = gm.group_id
 				where gm.user_id = $1 and g.workspace_id = wc.workspace_id))
+		and (wc.require_group = '' or exists(
+			select 1 from meadow.groups rg
+			join meadow.group_members rgm on rgm.group_id = rg.id
+			where rg.workspace_id = wc.workspace_id and rg.slug = wc.require_group and rgm.user_id = $1))
 		limit 1`, userID, connID).Scan(&ok)
 		if !ok {
 			return "", errf(403, "connection is not enabled in your workspaces")
@@ -208,19 +243,33 @@ func (s *Service) CompleteSnowflakeOAuthCallback(ctx context.Context, sessionUse
 	if p := SafeRedirectPath(returnPath); p != "" {
 		return p, nil
 	}
-	return "/settings/account/my-connections", nil
+	section := "account/my-connections"
+	if st.Admin {
+		section = "instance/connections"
+	}
+	if p := s.snowflakeSettingsReturn(ctx, sessionUserID, connID, section); p != "" {
+		return p, nil
+	}
+	return "/", nil
 }
 
-// SnowflakeOAuthStatus lists connections the user may connect to and whether they have a token.
+// SnowflakeOAuthStatus lists every connection the user may use, with a
+// per-user status: OAuth connections they have (or have not) linked, and
+// keypair connections as not_required (they run under a service identity).
 func (s *Service) SnowflakeOAuthStatus(ctx context.Context, userID string) ([]map[string]any, error) {
-	rows, err := s.DB.Query(ctx, `select distinct c.id, wc.alias, c.account, c.auth_method,
+	rows, err := s.DB.Query(ctx, `select distinct c.id, wc.alias, w.slug, c.account, c.auth_method, c.service_user,
 		exists(select 1 from meadow.snowflake_user_oauth t where t.user_id = $1 and t.connection_id = c.id) as connected
 		from meadow.connections c
 		join meadow.workspace_connections wc on wc.connection_id = c.id
-		where c.auth_method = 'oauth_user' and (
+		join meadow.workspaces w on w.id = wc.workspace_id
+		where (
 			exists(select 1 from meadow.workspace_members m where m.workspace_id = wc.workspace_id and m.user_id = $1)
 			or exists(select 1 from meadow.group_members gm join meadow.groups g on g.id = gm.group_id
 				where gm.user_id = $1 and g.workspace_id = wc.workspace_id))
+			and (wc.require_group = '' or exists(
+				select 1 from meadow.groups rg
+				join meadow.group_members rgm on rgm.group_id = rg.id
+				where rg.workspace_id = wc.workspace_id and rg.slug = wc.require_group and rgm.user_id = $1))
 		order by wc.alias`, userID)
 	if err != nil {
 		return nil, err
@@ -228,12 +277,23 @@ func (s *Service) SnowflakeOAuthStatus(ctx context.Context, userID string) ([]ma
 	defer rows.Close()
 	out := []map[string]any{}
 	for rows.Next() {
-		var id, alias, account, method string
+		var id, alias, workspace, account, method, serviceUser string
 		var connected bool
-		if err := rows.Scan(&id, &alias, &account, &method, &connected); err != nil {
+		if err := rows.Scan(&id, &alias, &workspace, &account, &method, &serviceUser, &connected); err != nil {
 			return nil, err
 		}
-		out = append(out, map[string]any{"connection_id": id, "alias": alias, "account": account, "connected": connected})
+		status, identity := "not_required", serviceUser
+		if method == "oauth_user" {
+			identity = ""
+			status = "not_connected"
+			if connected {
+				status, identity = "connected", "Your Snowflake sign-in"
+			}
+		}
+		out = append(out, map[string]any{
+			"connection_id": id, "alias": alias, "workspace": workspace, "account": account, "auth_method": method,
+			"status": status, "identity": identity, "connected": status == "connected",
+		})
 	}
 	return out, rows.Err()
 }
@@ -436,10 +496,22 @@ func (s *Service) EnableWorkspaceConnection(ctx context.Context, wsID, userID, c
 		return errf(400, "require_group must be a workspace group slug")
 	}
 	var avail string
-	if err := s.DB.QueryRow(ctx, `select availability from meadow.connections where id = $1`, connID).Scan(&avail); noRows(err) {
+	var globalAllowedRoles []string
+	if err := s.DB.QueryRow(ctx, `select availability, allowed_roles from meadow.connections where id = $1`, connID).Scan(&avail, &globalAllowedRoles); noRows(err) {
 		return ErrNotFound
 	} else if err != nil {
 		return err
+	}
+	if requireGroup != "" {
+		var exists bool
+		if err := s.DB.QueryRow(ctx, `select exists(
+			select 1 from meadow.groups where workspace_id = $1 and slug = $2
+		)`, wsID, requireGroup).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			return errf(400, "require_group must name a group in this workspace")
+		}
 	}
 	if avail == "selected" {
 		var ok bool
@@ -450,6 +522,16 @@ func (s *Service) EnableWorkspaceConnection(ctx context.Context, wsID, userID, c
 	}
 	if allowedRoles == nil {
 		allowedRoles = []string{}
+	}
+	for i, role := range allowedRoles {
+		role = strings.TrimSpace(role)
+		if !manifest.ValidSnowflakeIdent(role) {
+			return errf(400, "allowed_roles entries must be unquoted Snowflake identifiers")
+		}
+		if len(globalAllowedRoles) > 0 && !containsFold(globalAllowedRoles, role) {
+			return errf(400, "allowed_roles must be a subset of the connection's role allowlist")
+		}
+		allowedRoles[i] = role
 	}
 	_, err := s.DB.Exec(ctx, `insert into meadow.workspace_connections(workspace_id, connection_id, alias, require_group, allowed_roles, enabled_by)
 		values ($1,$2,$3,$4,$5,$6) on conflict (workspace_id, connection_id) do update set alias = excluded.alias, require_group = excluded.require_group, allowed_roles = excluded.allowed_roles`,

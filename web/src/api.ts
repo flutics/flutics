@@ -1,5 +1,6 @@
 // Thin JSON client for the Meadow API (same origin, session cookie + CSRF header).
 import { loginHref } from './redirect';
+import { shouldRedirectToLogin } from './apiRedirect';
 let csrf = '';
 
 export function setCSRF(t: string | undefined) {
@@ -48,7 +49,7 @@ export async function api<T = any>(method: string, path: string, body?: any, opt
     data = text;
   }
   if (!res.ok) {
-    if (res.status === 401 && !path.startsWith('/auth/') && location.pathname !== '/login' && !location.pathname.startsWith('/p/')) {
+    if (shouldRedirectToLogin(res.status, path, location.pathname, data?.error?.code)) {
       location.href = loginHref(location.pathname + location.search);
     }
     throw new ApiError(apiErrorMessage(data, res.status), res.status, data);
