@@ -396,7 +396,7 @@ queries:
   queries and require an explicit `role`. Meadow does not typecheck Snowflake SQL.
 - Optional `require:` on a query names a workspace group slug; callers must be
   members to run it.
-- OAuth users connect under Profile → Connect Snowflake. Apps should handle
+- OAuth users connect under Settings → My connections. Apps should handle
   `snowflake_auth_required` (401 with `detail.connect_url`) by opening the URL
   and retrying the query.
 

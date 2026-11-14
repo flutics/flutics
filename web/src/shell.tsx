@@ -20,7 +20,6 @@ export const PAGES: Record<string, { label: string; icon: string; perm?: string 
   home: { label: 'Home', icon: 'home' },
   catalog: { label: 'Catalog', icon: 'grid', perm: 'apps:read' },
   shared: { label: 'Shared with me', icon: 'share' },
-  connections: { label: 'Connections', icon: 'db', perm: 'workspaces:read' },
   data: { label: 'Data', icon: 'share', perm: 'workspaces:update' },
   users: { label: 'Users', icon: 'user', perm: 'users:update' },
   'external-users': { label: 'External users', icon: 'user', perm: 'users:update' },
@@ -34,7 +33,6 @@ const DEFAULT_SIDEBAR: SidebarItem[] = [
   { type: 'page', ref: 'home' },
   { type: 'page', ref: 'shared' },
   { type: 'page', ref: 'catalog' },
-  { type: 'page', ref: 'connections' },
 ];
 
 type ShellCtx = {
@@ -151,7 +149,10 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
         // into this workspace instead of the (404) catalog.
         const member = (w.permissions || []).length > 0;
         setApps(member ? a : (shared || []).filter((s: any) => s.workspace === wsSlug).map((s: any) => ({ ...s, id: s.app_id })));
-        const items: SidebarItem[] = l.custom ? l.sidebar : DEFAULT_SIDEBAR;
+        const stored: SidebarItem[] = l.custom ? l.sidebar : DEFAULT_SIDEBAR;
+        // Favorites for removed pages (e.g. the Connections page that moved
+        // into Settings) are dropped; unknown refs would also break rendering.
+        const items = l.custom ? stored.filter((it) => it.type !== 'page' || PAGES[it.ref]) : stored;
         // Layout saves were rejected while "shared" was missing from the
         // server's page allowlist, so custom sidebars never picked it up.
         // Add it once; users can still remove it now that saving works.
@@ -160,7 +161,8 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
             ? [...items, { type: 'page' as const, ref: 'shared' }]
             : items;
         setSidebarState(withShared);
-        if (withShared !== items) put(`/workspaces/${wsSlug}/layout`, { sidebar: withShared }).catch(() => {});
+        if (l.custom && (withShared.length !== stored.length || withShared !== items))
+          put(`/workspaces/${wsSlug}/layout`, { sidebar: withShared }).catch(() => {});
         setTabs(l.tabs || []);
         setLoaded(true);
       })
@@ -531,7 +533,7 @@ function Sidebar({ navOpen, onNavClose, tabApps, activeApp }: { navOpen?: boolea
   };
   const candidates = [
     ...Object.entries(PAGES)
-      .filter(([k, p]) => ['home', 'shared', 'catalog', 'connections'].includes(k) && !sidebar.some((s) => s.type === 'page' && s.ref === k) && (!p.perm || can(p.perm)))
+      .filter(([k, p]) => ['home', 'shared', 'catalog'].includes(k) && !sidebar.some((s) => s.type === 'page' && s.ref === k) && (!p.perm || can(p.perm)))
       .map(([k, p]) => ({ type: 'page' as const, ref: k, label: p.label, icon: <I n={p.icon} /> })),
     ...apps
       .filter((a) => !sidebar.some((s) => s.type === 'app' && s.ref === a.slug))

@@ -4,9 +4,9 @@ Meadow runs Snowflake queries through the **SQL API v2** (HTTPS), not the `gosno
 
 ## Architecture
 
-1. An **instance admin** registers a global connection (Settings → **Instance connections**).
-2. A **workspace admin** enables it for the workspace (Settings → **Connections**) with an **alias** matching `connections:` in app manifests.
-3. For `oauth_user` connections, each user connects under Profile → **Connect Snowflake**.
+1. An **instance admin** registers a global connection (Settings → Instance → **Connections**).
+2. A **workspace admin** enables it for the workspace (Settings → Workspace → **Connections**) with an **alias** matching `connections:` in app manifests.
+3. For `oauth_user` connections, each user connects under Settings → Account → **My connections** (the old `/connections` page redirects into Settings).
 4. For `keypair` connections, store the service user's PKCS#8 private key (≥2048-bit RSA) in the **instance secrets vault** and reference it on the connection.
 
 Workspace-level create/update routes were removed; disabling a workspace grant only deletes that workspace's row in `meadow.workspace_connections`.
@@ -54,7 +54,7 @@ Meadow enforces warehouse allowlists and optional workspace grant roles; it does
 ## Step-by-step test (mock or real)
 
 1. Instance admin: create connection (`POST /api/v1/admin/connections`), set availability, then test. **Test** (`POST …/test`) runs `SELECT CURRENT_USER(), CURRENT_ROLE(), CURRENT_WAREHOUSE()` and the page shows the result inline. Key-pair connections test directly. For user-OAuth connections the test runs as the calling admin: **Connect & test** (`GET /api/v1/admin/connections/{id}/oauth/start`, instance admin only, no workspace or group membership needed) signs you in to Snowflake, returns to the page and runs the test. The page shows the OAuth redirect URL (`MEADOW_PUBLIC_URL` + `/api/v1/auth/snowflake/callback`, also returned as `oauth_redirect_url`) to paste into the security integration. The warehouse list (`GET …/warehouses`, `SHOW WAREHOUSES`) also uses the admin's token. The account field accepts an identifier (`myorg-myacct`, `xy12345.eu-central-1`) or a pasted account URL; underscores become hyphens in the hostname.
-2. Workspace admin: enable connection with alias `warehouse`.
+2. Workspace admin: enable the connection with alias `warehouse` under Settings → Workspace → Connections. The workspace **Test** checks connection/authentication health using the configured default identity; it does not evaluate an app query's group gate or requested role.
 3. Publish an app whose manifest declares `connections: [{ name: warehouse, kind: snowflake }]` and a query with `connection: warehouse`, `role`, and `warehouse`.
 4. OAuth path: any member of a workspace that enabled the connection connects via Settings → My connections (or open `detail.connect_url` from a `snowflake_auth_required` error).
 5. Run the query from the app or `POST …/queries/{id}`.

@@ -324,7 +324,8 @@ available), and plans show protected SCIM membership/name drift as blocked.
 Exports never include credentials or secrets.
 
 Connection credentials and other secrets stay out of the file; definitions live
-in **Settings → Connections**. See [`docs/config-as-code.md`](docs/config-as-code.md).
+in **Settings → Instance → Connections**, and workspace enablement lives in
+**Settings → Workspace → Connections**. See [`docs/config-as-code.md`](docs/config-as-code.md).
 
 For automation, workspace admins can create service tokens with explicit
 workspace permissions. They belong to the workspace, not the admin who created
@@ -925,22 +926,28 @@ password secret, from address, test send, delivery log with retry/cancel). See
 
 Queries run on **Meadow Postgres** (the platform database, one schema per app)
 unless they name a connection. **Snowflake** connections are registered by an
-**instance admin** (Settings → Instance connections) and **enabled per workspace**
-with an alias (Settings → Connections). Apps declare those aliases in
+**instance admin** (Settings → Instance → Connections) and **enabled per workspace**
+with an alias (Settings → Workspace → Connections). Apps declare those aliases in
 `meadow.yaml`. Queries run through the **Snowflake SQL API v2** (HTTPS), not the
 `gosnowflake` driver. **`oauth_user`** connections require each user to connect
-via Profile → Connected data sources; **`keypair`** connections use a service
+via Settings → **My connections**; **`keypair`** connections use a service
 user and a PKCS#8 private key in the instance secrets vault. See
 [`docs/snowflake.md`](docs/snowflake.md).
 
 **Registry.** Instance admins create global Snowflake connections; workspace admins
 enable them with an alias, optional group gate, and role allowlist. OAuth client
 secrets are write-only in the **instance vault** (legacy sealed blobs migrate on
-startup). Members see enabled connections on the **Connections** page.
+startup). Connections live under **Settings** (Workspace and Instance sections);
+members see the ones available to them with their status and identity under
+Settings → **My connections**.
 
-API: `GET|POST /api/v1/workspaces/{ws}/connections`,
-`PUT|DELETE /api/v1/workspaces/{ws}/connections/{id}` with
-`{"name", "kind": "snowflake", "account", "oauth_client_id", "oauth_client_secret", "default_role", "default_warehouse", "warehouses": []}`.
+API: instance admins use `GET|POST /api/v1/admin/connections`,
+`PUT|DELETE /api/v1/admin/connections/{id}` and
+`POST /api/v1/admin/connections/{id}/test`; workspace admins use
+`GET /api/v1/workspaces/{ws}/connections/available`,
+`POST /api/v1/workspaces/{ws}/connections/enable`,
+`DELETE /api/v1/workspaces/{ws}/connections/{id}` and
+`POST /api/v1/workspaces/{ws}/connections/{id}/test`.
 
 **Manifest.**
 
@@ -978,7 +985,7 @@ queries:
   Snowflake SQL is not parsed or typechecked by Meadow.
 - **Publishing** fails with a clear error when a declared connection is not
   registered in the workspace (`connection lakehouse is not registered in this
-  workspace (Settings > Connections)`), when no warehouse can be resolved, or
+   workspace (Settings > Workspace > Connections)`), when no warehouse can be resolved, or
   when the warehouse is not in the connection's allowlist.
 
 ## Scaling out

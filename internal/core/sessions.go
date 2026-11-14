@@ -578,6 +578,8 @@ func (s *Service) GetLayout(ctx context.Context, userID, wsID string) *Layout {
 // pageKeys must list every page the shell can put in the sidebar. A missing key
 // rejects the whole layout save with 400, which silently loses the user's other
 // favorites too ("shared with me" was missing, so favorites stopped persisting).
+// "connections" is kept after the Connections page moved into Settings so
+// layouts saved before the move still validate (the shell hides stale entries).
 var pageKeys = map[string]bool{
 	"home": true, "catalog": true, "shared": true, "connections": true,
 	"data": true, "users": true, "external-users": true, "groups": true,
