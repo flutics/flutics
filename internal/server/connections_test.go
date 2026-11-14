@@ -101,6 +101,11 @@ func TestConnectionsOverHTTP(t *testing.T) {
 	}
 	// Re-enabling updates the workspace grant (require group, role narrowing);
 	// workspace admins see the grant fields the Settings page shows.
+	// require_group must name a real group: publishing the grant with a typo
+	// would otherwise lock every user out of the connection with no warning.
+	if _, err := e.svc.CreateGroup(ctx, e.wsA.ID, "analysts", "", "local", nil); err != nil {
+		t.Fatalf("create group: %v", err)
+	}
 	if st := admin.do("POST", wsBase+"/enable", map[string]any{"connection_id": created.ID, "alias": "warehouse", "require_group": "analysts", "allowed_roles": []string{"ANALYST"}}, nil); st != 200 {
 		t.Fatalf("re-enable with grant: %d", st)
 	}
