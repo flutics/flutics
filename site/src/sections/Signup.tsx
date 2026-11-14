@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import { WAITLIST_ENDPOINT } from '../config';
+import { markSignedUp } from '../waitlistState';
 import { Icon, Reveal } from '../ui';
 
 type Status = { kind: 'idle' } | { kind: 'sending' } | { kind: 'ok' } | { kind: 'error'; message: string };
@@ -63,6 +64,7 @@ export function Signup() {
         return;
       }
       form.reset();
+      markSignedUp();
       setStatus({ kind: 'ok' });
     } catch {
       setStatus({ kind: 'error', message: 'We could not reach the server. Please try again.' });

@@ -11,6 +11,7 @@ import { Compare } from './sections/Compare';
 import { Faq } from './sections/Faq';
 import { Contact } from './sections/Contact';
 import { Signup } from './sections/Signup';
+import { ExitModal } from './sections/ExitModal';
 import { Cta, Footer } from './sections/Footer';
 
 export function App() {
@@ -36,6 +37,7 @@ export function App() {
         <Cta />
       </main>
       <Footer />
+      <ExitModal />
     </>
   );
 }

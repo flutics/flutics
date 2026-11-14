@@ -26,6 +26,8 @@ variables (`.env.production` holds the defaults; `.env.example` documents them):
 | `VITE_CONTACT_EMAIL` | empty | address the form falls back to (`mailto:`) when no endpoint is set |
 | `VITE_REPO_URL` | empty | footer "Source" link and the self-host buttons; empty points them at the self-host FAQ |
 | `VITE_WAITLIST_ENDPOINT` | empty | URL that receives a waitlist signup as `{"email":…,"source":"marketing-site"}` |
+| `WAITLIST_PROVIDER_URL` | unset | Pages Function only (not built into the JS): provider that receives the signup as JSON |
+| `WAITLIST_PROVIDER_TOKEN` | unset | optional bearer token sent to the provider |
 
 The demo request form is always present. With neither `VITE_CONTACT_ENDPOINT`
 nor `VITE_CONTACT_EMAIL` set it says sending is not configured rather than
@@ -34,7 +36,42 @@ pretending the request was delivered.
 The waitlist band above the demo form asks for one address and nothing else:
 it is for people who are not ready for a call. With `VITE_WAITLIST_ENDPOINT`
 unset it renders its "not connected yet" state and sends nothing, so a
-half-configured deploy never swallows an address.
+half-configured deploy never swallows an address. The same rule governs the
+exit-intent modal (below): no endpoint, no modal.
+
+### Waitlist function (`functions/api/waitlist.ts`)
+
+`POST /api/waitlist` is the destination both signup forms post to. It has no
+dependencies and runs as a Cloudflare Pages Function (a `site/functions/`
+directory is picked up by the build automatically).
+
+- `POST` only; other methods get `405` with `Allow: POST`.
+- Invalid email: `400`. A non-empty `website` honeypot field: `204` and nothing
+  is forwarded.
+- Forwards `{email, source}` to `WAITLIST_PROVIDER_URL`; with
+  `WAITLIST_PROVIDER_TOKEN` set it adds `Authorization: Bearer <token>`.
+- Provider not configured: `503` `{error}`. Provider failure: `502`. Success:
+  `204`. It never reports success for an address it did not forward.
+
+Set `WAITLIST_PROVIDER_URL` (and optionally `WAITLIST_PROVIDER_TOKEN`) in the
+Cloudflare Pages project under Settings → Environment variables. These are
+runtime secrets for the function, not `VITE_*` build variables. Until the URL
+is set the deployed `/api/waitlist` answers `503`, so pointing
+`VITE_WAITLIST_ENDPOINT` at it accepts nothing.
+
+Tests run the handler directly with a stubbed `fetch`:
+
+```bash
+node --test --experimental-strip-types functions/api/waitlist.test.ts
+```
+
+### Exit-intent modal
+
+`src/sections/ExitModal.tsx` offers news and the odd offer to a visitor who
+moves the pointer out through the top edge, with a one-time 60s fallback. It
+opens at most once per session, and never when the visitor has already signed
+up (the inline form records that) or dismissed it in the last 30 days. With
+`VITE_WAITLIST_ENDPOINT` unset it renders nothing.
 
 ```bash
 VITE_SITE_URL=https://meadow.example.com VITE_APP_URL=https://apps.example.com npm run build
