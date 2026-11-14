@@ -43,6 +43,10 @@ jobs:
       # With neither set the form renders but says sending is not configured.
       VITE_CONTACT_ENDPOINT: ${{ vars.CONTACT_ENDPOINT }}
       VITE_CONTACT_EMAIL: ${{ vars.CONTACT_EMAIL }}
+      # Waitlist signup. Set CONTACT_WAITLIST_ENDPOINT to a URL that accepts
+      # {"email":…,"source":"marketing-site"}. With it unset the form renders
+      # its "not connected yet" state rather than accepting into nothing.
+      VITE_WAITLIST_ENDPOINT: ${{ vars.CONTACT_WAITLIST_ENDPOINT }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 

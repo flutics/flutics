@@ -11,6 +11,10 @@ export const CONTACT_URL = trim(env.VITE_CONTACT_URL, '');
 export const CONTACT_ENDPOINT = trim(env.VITE_CONTACT_ENDPOINT, '');
 export const CONTACT_EMAIL = trim(env.VITE_CONTACT_EMAIL, '');
 export const REPO_URL = trim(env.VITE_REPO_URL, '');
+// Waitlist / product updates. Receives {"email":…, "source":"marketing-site"}.
+// Empty means no form is rendered at all: the section says signup is not open
+// in this deployment, so no address is ever accepted into nothing.
+export const WAITLIST_ENDPOINT = trim(env.VITE_WAITLIST_ENDPOINT, '');
 // The demo form is on the page, so CTAs point at the section, not a build-time URL.
 export const DEMO_URL = CONTACT_URL || '#demo';
 export const SELF_HOST_URL = REPO_URL || '#self-host';
