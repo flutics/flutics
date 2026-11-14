@@ -38,6 +38,11 @@ export function userConnectURL(id: string, returnPath: string): string {
   return returnPath.startsWith('/') && !returnPath.startsWith('//') ? `${base}?return_to=${encodeURIComponent(returnPath)}` : base;
 }
 
+/** Workspace "Connect & test": OAuth as yourself, then back to this page so the test runs. */
+export function userConnectAndTestURL(id: string, pathname: string): string {
+  return userConnectURL(id, `${pathname}?${SF_CONNECTED_PARAM}=${encodeURIComponent(id)}`);
+}
+
 /** Returns the same-origin connect URL from a snowflake_auth_required API error, or null. */
 export function snowflakeConnectURL(err: { status?: number; body?: any } | null | undefined): string | null {
   if (!err || err.body?.error?.code !== 'snowflake_auth_required') return null;

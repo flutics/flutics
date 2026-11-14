@@ -86,6 +86,14 @@ export function _resetSettingsRegistryForTest(): void {
 
 /** @internal Pure redirect targets used by settings layout routes. */
 export function settingsLegacyTabRedirect(ctx: SettingsCtx, tab: string, path: WorkspacePathFn): string | null {
+  if (tab === 'connections') {
+    const dest = ctx.can('workspaces:update')
+      ? 'workspace/connections'
+      : ctx.me.instance_admin
+        ? 'instance/connections'
+        : 'account/my-connections';
+    return settingsPagePath(path, dest);
+  }
   const mapped = resolveLegacyTab(tab);
   if (mapped) {
     return settingsPagePath(path, `${mapped.section}/${mapped.key}`);

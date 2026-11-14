@@ -317,7 +317,7 @@ func (s *Service) runAdminSnowflakeSQL(ctx context.Context, connID, userID, wsID
 					ae.Detail = map[string]any{"connection_id": connID, "connect_url": "/api/v1/admin/connections/" + connID + "/oauth/start"}
 				} else {
 					ae.Msg = "User OAuth tests run as you: connect your own Snowflake account first (Settings → My connections), then test again"
-					ae.Detail = snowflakeAuthRequiredDetail(connID, "/settings/account/my-connections")
+					ae.Detail = snowflakeAuthRequiredDetail(connID, s.snowflakeSettingsReturn(ctx, userID, connID, "account/my-connections"))
 				}
 			}
 			return nil, "", "", e

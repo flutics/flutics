@@ -113,7 +113,7 @@ func Run(ctx context.Context, s *core.Service, password string) error {
 	s.PutPrefs(ctx, ids["admin"], "light", &sales.ID)
 	s.PutTabs(ctx, ids["admin"], sales.ID, []string{"home", "catalog"})
 	s.PutSidebar(ctx, ids["admin"], sales.ID, []core.SidebarItem{
-		{Type: "page", Ref: "home"}, {Type: "page", Ref: "catalog"}, {Type: "page", Ref: "connections"},
+		{Type: "page", Ref: "home"}, {Type: "page", Ref: "catalog"},
 	})
 	return nil
 }

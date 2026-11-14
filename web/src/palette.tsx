@@ -39,7 +39,7 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
         to: a.kind === 'app' ? path('apps/' + a.slug) : path('catalog/' + a.slug),
       }),
     );
-    const pages: [string, string][] = [['home', 'Home'], ['catalog', 'Catalog'], ['data', 'Data'], ['connections', 'Connections'], ['users', 'Users'], ['groups', 'Groups'], ['roles', 'Roles & permissions'], ['settings', 'Settings']];
+    const pages: [string, string][] = [['home', 'Home'], ['catalog', 'Catalog'], ['data', 'Data'], ['users', 'Users'], ['groups', 'Groups'], ['roles', 'Roles & permissions'], ['settings', 'Settings']];
     pages.forEach(([k, l]) => {
       const p = PAGES[k];
       if (!p.perm || can(p.perm)) it.push({ g: 'Pages', l, h: 'Go to', ico: <I n={p.icon} />, to: path(k) });
