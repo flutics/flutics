@@ -319,6 +319,23 @@ section.alt { background: var(--bg-2); border-top: 1px solid var(--line); border
 .contact-steps { margin: 0 0 16px; padding-left: 18px; color: var(--muted); font-size: 14.5px; }
 .contact-steps li { margin-bottom: 10px; }
 
+/* waitlist signup */
+.signup-card {
+  display: grid; grid-template-columns: 1.2fr 1fr; gap: 40px; align-items: center;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 40px;
+}
+@media (max-width: 860px) { .signup-card { grid-template-columns: 1fr; gap: 24px; padding: 28px; } }
+.signup-card .lead { margin-top: 12px; font-size: 16px; }
+.signup-form { display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap; }
+.signup-form input[type='email'] {
+  font: inherit; font-size: 15px; flex: 1 1 220px; min-width: 0; height: 44px; padding: 0 14px;
+  border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--fg);
+}
+.signup-form input[type='email']:focus-visible { border-color: var(--accent); }
+.signup-form input[aria-invalid='true'] { border-color: #dc2626; }
+.signup-form .btn { flex: none; }
+.signup-form + .field-error { margin-top: 8px; }
+
 /* cta + footer */
 .cta { position: relative; overflow: hidden; text-align: center; padding: 120px 0; }
 .cta-bg { position: absolute; inset: 0; background: url('/images/meadow-dawn.webp') center / cover no-repeat; opacity: .3; -webkit-mask-image: linear-gradient(to bottom, transparent, #000 35%, #000 65%, transparent); mask-image: linear-gradient(to bottom, transparent, #000 35%, #000 65%, transparent); }

@@ -10,6 +10,7 @@ import { Pricing } from './sections/Pricing';
 import { Compare } from './sections/Compare';
 import { Faq } from './sections/Faq';
 import { Contact } from './sections/Contact';
+import { Signup } from './sections/Signup';
 import { Cta, Footer } from './sections/Footer';
 
 export function App() {
@@ -30,6 +31,7 @@ export function App() {
         <Pricing />
         <Compare />
         <Faq />
+        <Signup />
         <Contact />
         <Cta />
       </main>

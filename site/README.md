@@ -25,10 +25,16 @@ variables (`.env.production` holds the defaults; `.env.example` documents them):
 | `VITE_CONTACT_ENDPOINT` | empty | URL that receives the demo request as JSON |
 | `VITE_CONTACT_EMAIL` | empty | address the form falls back to (`mailto:`) when no endpoint is set |
 | `VITE_REPO_URL` | empty | footer "Source" link and the self-host buttons; empty points them at the self-host FAQ |
+| `VITE_WAITLIST_ENDPOINT` | empty | URL that receives a waitlist signup as `{"email":…,"source":"marketing-site"}` |
 
 The demo request form is always present. With neither `VITE_CONTACT_ENDPOINT`
 nor `VITE_CONTACT_EMAIL` set it says sending is not configured rather than
 pretending the request was delivered.
+
+The waitlist band above the demo form asks for one address and nothing else:
+it is for people who are not ready for a call. With `VITE_WAITLIST_ENDPOINT`
+unset it renders its "not connected yet" state and sends nothing, so a
+half-configured deploy never swallows an address.
 
 ```bash
 VITE_SITE_URL=https://meadow.example.com VITE_APP_URL=https://apps.example.com npm run build
