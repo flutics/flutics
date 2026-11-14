@@ -24,7 +24,7 @@ internal/        manifest, core (publish, runtime, sharing), server (HTTP, SCIM,
 web/             shell SPA (React, antd, Vite) and the app toolchain (import map + SDK)
 site/            marketing site (static Vite + React; own README, deploys separately)
 skills/meadow-apps/SKILL.md   guide for coding agents
-apps/plans/      the plans as a Meadow app (see apps/plans/README.md)
+apps/plans/      the plans as a Meadow app; MCP agents can update plan status and claim/release item leases (see apps/plans/README.md)
 AGENTS.md        rules for agents working on this repo (keep README.md and plans/ current)
 plans/           roadmap, decision log and design plans (HTML; open plans/index.html)
 ```

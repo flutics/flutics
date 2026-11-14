@@ -1,7 +1,7 @@
 manifest: 1
 name: Plans
 slug: plans
-version: 0.3.8
+version: 0.3.11
 description: Roadmap, production readiness, managed hosting and the decision log, in one place.
 category: Product
 color: "#2563eb"
@@ -101,17 +101,19 @@ queries:
 
 actions:
   - id: set_item_status
+    description: "Update a plan item's status override. Use the stable item_ref plan_slug:item_key; this does not change a Roadmap issue's status."
+    agent: true
     kind: merge_data
     table: item_status
     key: [item_ref]
     upsert: true
     args:
-      item_ref: {}
-      plan_slug: {}
-      item_key: {}
-      status: { optional: true }
-      owner: { optional: true }
-      note: { optional: true }
+      item_ref: { description: "Stable plan item reference, for example production-readiness:PR-16" }
+      plan_slug: { description: "Plan slug for the item, for example production-readiness" }
+      item_key: { description: "Stable key for the plan item" }
+      status: { optional: true, description: "New status; omitted fields keep their current values" }
+      owner: { optional: true, description: "Optional status owner label" }
+      note: { optional: true, description: "Optional status note" }
     rate_limit: 60/min
 
   - id: add_note
@@ -131,13 +133,15 @@ actions:
     rate_limit: 30/min
 
   - id: claim_item
+    description: "Claim or renew a plan item lease before work. A live claim by another assignee fails with ITEM_LOCKED; release the claim at handoff or completion."
+    agent: true
     kind: transaction
     args:
-      item_ref: { type: text, max_length: 160 }
-      plan_slug: { type: text, max_length: 60 }
-      item_key: { type: text, max_length: 80 }
-      assignee: { type: text, max_length: 120 }
-      lease_minutes: { type: int, default: 120, min: 5, max: 1440 }
+      item_ref: { type: text, max_length: 160, description: "Stable reference plan_slug:item_key" }
+      plan_slug: { type: text, max_length: 60, description: "Plan slug for the item" }
+      item_key: { type: text, max_length: 80, description: "Stable key for the item, such as a ticket key" }
+      assignee: { type: text, max_length: 120, description: "Stable identifier for the agent holding the lease" }
+      lease_minutes: { type: int, default: 120, min: 5, max: 1440, description: "Lease duration; default 120 minutes" }
     assertions:
       - id: free
         sql: |
@@ -167,10 +171,12 @@ actions:
     rate_limit: 60/min
 
   - id: release_item
+    description: "Release a plan item lease. Pass the exact assignee used to claim it; omitting assignee clears any holder and should be reserved for explicit administrative cleanup."
+    agent: true
     kind: transaction
     args:
-      item_ref: { type: text, max_length: 160 }
-      assignee: { type: text, max_length: 120, default: "" }
+      item_ref: { type: text, max_length: 160, description: "Stable reference plan_slug:item_key" }
+      assignee: { type: text, max_length: 120, default: "", description: "Exact assignee identifier from claim_item; do not omit when releasing an agent's own claim" }
     mutations:
       - kind: delete
         table: item_claim
