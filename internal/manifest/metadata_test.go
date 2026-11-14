@@ -106,6 +106,9 @@ func TestRepublishAddsMetadataColumns(t *testing.T) {
 	old := mustParse(t, metaApp)
 	next := mustParse(t, strings.Replace(metaApp, "required: true", "required: true, max_length: 100", 1))
 	sql := planSQLText(t, old, next)
+	if !strings.Contains(sql, `alter table if exists "app_meta"."items" no force row level security`) {
+		t.Fatalf("republish must remove FORCE RLS so the security-definer archive trigger can stamp rows:\n%s", sql)
+	}
 	for _, col := range []string{"updated_by", "deleted_at", "deleted_by"} {
 		if !strings.Contains(sql, "add column if not exists "+col) {
 			t.Fatalf("republish does not add %q:\n%s", col, sql)
@@ -113,6 +116,27 @@ func TestRepublishAddsMetadataColumns(t *testing.T) {
 	}
 	if strings.Index(sql, "add column if not exists deleted_at") > strings.Index(sql, "create policy meadow_select") {
 		t.Fatal("policies are created before the columns they reference")
+	}
+}
+
+func TestForceRLSRemovedBeforeMigrationDML(t *testing.T) {
+	old := mustParse(t, metaApp)
+	nextSrc := strings.Replace(metaApp, "  items:\n", "  notes:\n    rename_from: items\n    migrate:\n      - update {schema}.notes set title = title\n", 1)
+	plan := BuildPlan(old, mustParse(t, nextSrc), Names{
+		Schema: "app_meta", ExportSchema: "exports_app_meta", Role: "app_meta_rt",
+		WorkspaceID: "11111111-1111-1111-1111-111111111111",
+	})
+	noForce, migrate := -1, -1
+	for i, step := range plan.Steps {
+		switch step.Op {
+		case "no_force_rls":
+			noForce = i
+		case "rename_table":
+			migrate = i
+		}
+	}
+	if noForce < 0 || migrate < 0 || noForce >= migrate {
+		t.Fatalf("FORCE RLS must be removed before migration DML; step order: %+v", plan.Steps)
 	}
 }
 

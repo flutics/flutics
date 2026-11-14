@@ -152,6 +152,17 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 	if len(drops) > 0 {
 		p.add(Step{Op: "drop_export_views", Target: n.ExportSchema, SQL: drops, Note: "recreated below"})
 	}
+	// Existing tables were published with FORCE RLS. Migration DML runs as
+	// their owner, so remove FORCE before any per-table migration steps.
+	if old != nil {
+		noForce := []string{}
+		for _, t := range old.Tables {
+			noForce = append(noForce, fmt.Sprintf("alter table if exists %s.%s no force row level security", S, q(t.Name)))
+		}
+		if len(noForce) > 0 {
+			p.add(Step{Op: "no_force_rls", Target: n.Schema, SQL: noForce})
+		}
+	}
 
 	renamedFrom := map[string]string{} // old table name -> new table name (pending renames only)
 	for _, t := range next.Tables {

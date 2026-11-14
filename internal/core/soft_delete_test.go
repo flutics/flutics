@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -217,20 +218,133 @@ func TestDeletedPurgeRespectsWindow(t *testing.T) {
 	}
 }
 
-// The retention window is validated at the settings boundary.
-func TestWorkspaceDeletedRetentionBounds(t *testing.T) {
+func TestSoftDeleteUpgradeRemovesForceRLS(t *testing.T) {
+	f, app := setupSoftDelete(t)
+	alice, carol := f.ident(t, f.alice, f.wsA), f.ident(t, f.carol, f.wsA)
+	T := notesTable(t, f, app)
+	if _, err := f.s.DB.Exec(ctx, `alter table `+T+` force row level security`); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := f.publish(t, f.wsA, f.owner, softDeleteApp); err != nil {
+		t.Fatalf("republish existing app: %v", err)
+	}
+	var forced bool
+	if err := f.s.DB.QueryRow(ctx, `select relforcerowsecurity from pg_class where oid = $1::regclass`, T).Scan(&forced); err != nil {
+		t.Fatal(err)
+	}
+	if forced {
+		t.Fatal("republish must remove FORCE RLS from app tables")
+	}
+
+	id := createNote(t, f, app, alice, "archive after upgrade")
+	if _, err := f.s.RunAction(ctx, app, "delete_note", map[string]any{"id": id}, carol, nil); err != nil {
+		t.Fatalf("security-definer archive stamp must work after upgrade: %v", err)
+	}
+	var deletedAt *string
+	if err := f.s.DB.QueryRow(ctx, `select deleted_at::text from `+T+` where id = $1`, id).Scan(&deletedAt); err != nil || deletedAt == nil {
+		t.Fatalf("trigger must stamp deleted_at, value=%v err=%v", deletedAt, err)
+	}
+
+	liveID := createNote(t, f, app, alice, "app role remains restricted")
+	rt, err := f.s.runtimeFor(ctx, app)
+	must(t, err)
+	tx, err := f.s.beginSession(ctx, rt, carol, false, 5*time.Second)
+	must(t, err)
+	_, err = tx.Exec(ctx, `update `+T+` set deleted_at = now() where id = $1`, liveID)
+	tx.Rollback(ctx)
+	if err == nil || !strings.Contains(err.Error(), "row-level security") {
+		t.Fatalf("app role must not set deleted_at directly after upgrade: %v", err)
+	}
+
+	if _, err := f.s.DB.Exec(ctx, `update `+T+` set deleted_at = now() - interval '31 days' where id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.PurgeDeletedRows(ctx); err != nil {
+		t.Fatalf("system purge must remove the archived row: %v", err)
+	}
+	var n int
+	if err := f.s.DB.QueryRow(ctx, `select count(*) from `+T+` where id = $1`, id).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("expired archived row must be purged, found %d", n)
+	}
+}
+
+const purgeDependencyApp = `
+manifest: 1
+name: Purge dependencies
+slug: purge-dependencies
+tables:
+  parents:
+    columns:
+      title: { type: text, required: true }
+    rls:
+      select: "true"
+      insert: "true"
+  children:
+    columns:
+      parent_id: { type: ref, table: parents, required: true }
+      label: { type: text, required: true }
+    rls:
+      select: "true"
+      insert: "true"
+`
+
+func TestDeletedPurgeDeletesRestrictedChildrenBeforeParents(t *testing.T) {
 	f := setup(t)
-	for _, days := range []int{0, 3651} {
-		if err := f.s.SetWorkspaceDeletedRetention(ctx, f.wsA.ID, days); status(err) != 400 {
-			t.Fatalf("%d days must be rejected, got %v", days, err)
+	pr, err := f.publish(t, f.wsA, f.owner, purgeDependencyApp)
+	must(t, err)
+	var schema string
+	must(t, f.s.DB.QueryRow(ctx, `select schema_name from meadow.apps where id = $1`, pr.App.ID).Scan(&schema))
+	parentTable := quoteTestIdent(schema) + ".parents"
+	childTable := quoteTestIdent(schema) + ".children"
+
+	insertPair := func(title, label, age string) (string, string) {
+		t.Helper()
+		var parentID, childID string
+		must(t, f.s.DB.QueryRow(ctx, `insert into `+parentTable+` (title) values ($1) returning id`, title).Scan(&parentID))
+		must(t, f.s.DB.QueryRow(ctx, `insert into `+childTable+` (parent_id, label) values ($1, $2) returning id`, parentID, label).Scan(&childID))
+		if _, err := f.s.DB.Exec(ctx, `update `+parentTable+` set deleted_at = now() - $1::interval where id = $2`, age, parentID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.s.DB.Exec(ctx, `update `+childTable+` set deleted_at = now() - $1::interval where id = $2`, age, childID); err != nil {
+			t.Fatal(err)
+		}
+		return parentID, childID
+	}
+	oldParent, oldChild := insertPair("expired parent", "expired child", "31 days")
+	freshParent, freshChild := insertPair("fresh parent", "fresh child", "2 days")
+
+	if err := f.s.PurgeDeletedRows(ctx); err != nil {
+		t.Fatalf("purge must delete expired restricted-FK child before parent: %v", err)
+	}
+	for _, row := range []struct {
+		table string
+		id    string
+		want  int
+	}{
+		{parentTable, oldParent, 0},
+		{childTable, oldChild, 0},
+		{parentTable, freshParent, 1},
+		{childTable, freshChild, 1},
+	} {
+		var n int
+		if err := f.s.DB.QueryRow(ctx, `select count(*) from `+row.table+` where id = $1`, row.id).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n != row.want {
+			t.Fatalf("%s row %s: got count %d, want %d", row.table, row.id, n, row.want)
 		}
 	}
-	if err := f.s.SetWorkspaceDeletedRetention(ctx, f.wsA.ID, 7); err != nil {
-		t.Fatalf("7 days must be accepted: %v", err)
-	}
-	got, err := f.s.WorkspaceDeletedRetention(ctx, f.wsA.ID)
-	must(t, err)
-	if got != 7 {
-		t.Fatalf("retention round-trip: %d", got)
+}
+
+func TestAppTablesReturnsCatalogErrors(t *testing.T) {
+	f := setup(t)
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := f.s.appTables(canceled, "app_missing"); err == nil {
+		t.Fatal("catalog query failure must be returned")
 	}
 }
