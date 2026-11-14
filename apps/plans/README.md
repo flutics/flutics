@@ -21,8 +21,9 @@ apps/plans/
   Regenerate and commit it whenever a plan page changes. CI runs
   `build-content.py --check` and fails when the generated file is stale.
 - **Status overrides, notes and claims live in Meadow** (`item_status`,
-  `plan_notes`, `item_claim`). They survive republishes and are editable from
-  the app and through MCP.
+  `plan_notes`, `item_claim`). They survive republishes. The app edits all
+  three; MCP agents can use only `set_item_status`, `claim_item` and
+  `release_item` for coordination. Notes remain app-only.
 
 ## Relationship to the Roadmap app
 
