@@ -325,8 +325,11 @@ func (m *Manifest) AllExports() []*Export {
 		}
 		cols = append(cols, &Column{Name: "created_at", Type: "timestamp"}, &Column{Name: "created_by", Type: "uuid"}, &Column{Name: "updated_at", Type: "timestamp"})
 		names = append(names, "created_at", "created_by", "updated_at")
+		// Deliberately no updated_by/deleted_* in the contract: these views are a
+		// versioned contract, and a new column forces every importing app onto a
+		// new export version. Archived rows are filtered out instead.
 		out = append(out, &Export{Name: t.Name, Kind: "view", Visibility: t.Visibility, ShareWith: t.ShareWith,
-			SQL: "select " + strings.Join(names, ", ") + " from " + QuoteIdent(t.Name), Columns: cols, FromTable: true})
+			SQL: "select " + strings.Join(names, ", ") + " from " + QuoteIdent(t.Name) + " where deleted_at is null", Columns: cols, FromTable: true})
 	}
 	return append(out, m.Exports...)
 }

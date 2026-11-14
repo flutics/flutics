@@ -1,0 +1,236 @@
+package core
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+// Soft delete: a delete archives the row, the DELETE policy authorizes it, and
+// only the retention purge removes it. These tests assert RLS through
+// RunAction/RunQuery, which run as the app role via SET LOCAL ROLE, so the
+// policies really apply; asserting them on f.s.DB would prove nothing because
+// the test connection is the meadow superuser.
+const softDeleteApp = `
+manifest: 1
+name: Archive
+slug: archive
+tables:
+  notes:
+    columns:
+      body: { type: text, required: true, max_length: 500 }
+      owner_id: { type: user, default: $user_id }
+    rls:
+      select: "owner_id = current_user_id() or has_group('sales-ops')"
+      insert: "owner_id = current_user_id()"
+      update: "owner_id = current_user_id() or has_group('sales-ops')"
+      delete: "has_group('sales-ops')"
+queries:
+  - id: list_notes
+    sql: select id, body from notes order by created_at
+    rate_limit: 1000/min
+actions:
+  - id: create_note
+    kind: insert_data
+    table: notes
+    args: { body: {} }
+    rate_limit: 1000/min
+  - id: update_note
+    kind: merge_data
+    table: notes
+    args: { id: {}, body: {} }
+    rate_limit: 1000/min
+  - id: delete_note
+    kind: delete_data
+    table: notes
+    args: { id: {} }
+    rate_limit: 1000/min
+`
+
+func setupSoftDelete(t *testing.T) (*fixture, string) {
+	t.Helper()
+	f := setup(t)
+	res, err := f.publish(t, f.wsA, f.owner, softDeleteApp)
+	must(t, err)
+	return f, res.App.ID
+}
+
+// notesTable returns the qualified app table, whose schema is derived from the app id.
+func notesTable(t *testing.T, f *fixture, app string) string {
+	t.Helper()
+	var schema string
+	must(t, f.s.DB.QueryRow(ctx, `select schema_name from meadow.apps where id = $1`, app).Scan(&schema))
+	return quoteTestIdent(schema) + ".notes"
+}
+
+func quoteTestIdent(s string) string { return `"` + strings.ReplaceAll(s, `"`, `""`) + `"` }
+
+func createNote(t *testing.T, f *fixture, app string, alice *Identity, body string) string {
+	t.Helper()
+	r, err := f.s.RunAction(ctx, app, "create_note", map[string]any{"body": body}, alice, nil)
+	must(t, err)
+	return r.Rows[0]["id"].(string)
+}
+
+// A user without the delete predicate cannot archive their own row: the DELETE
+// policy is the authorization, and it is evaluated before the trigger runs.
+func TestSoftDeleteDeniedWithoutDeletePredicate(t *testing.T) {
+	f, app := setupSoftDelete(t)
+	alice := f.ident(t, f.alice, f.wsA)
+	id := createNote(t, f, app, alice, "mine")
+
+	if _, err := f.s.RunAction(ctx, app, "delete_note", map[string]any{"id": id}, alice, nil); status(err) != 403 {
+		t.Fatalf("owner without the delete predicate must be refused, got %v", err)
+	}
+	// The row is untouched: still readable by its owner.
+	q, err := f.s.RunQuery(ctx, app, "list_notes", nil, alice)
+	must(t, err)
+	if q.RowCount != 1 {
+		t.Fatalf("refused delete must leave the row readable, got %d rows", q.RowCount)
+	}
+}
+
+// A user with the delete predicate archives the row: it survives on disk with
+// deleted_at/deleted_by set, and disappears from the app's reads.
+func TestSoftDeleteArchivesForPermittedUser(t *testing.T) {
+	f, app := setupSoftDelete(t)
+	alice, carol := f.ident(t, f.alice, f.wsA), f.ident(t, f.carol, f.wsA)
+	id := createNote(t, f, app, alice, "doomed")
+
+	res, err := f.s.RunAction(ctx, app, "delete_note", map[string]any{"id": id}, carol, nil)
+	if err != nil {
+		t.Fatalf("sales-ops delete must succeed, got %v", err)
+	}
+	if res.RowCount != 1 {
+		t.Fatalf("a successful archive reports one row, got %d", res.RowCount)
+	}
+	q, err := f.s.RunQuery(ctx, app, "list_notes", nil, carol)
+	must(t, err)
+	if q.RowCount != 0 {
+		t.Fatalf("archived row must not be readable, got %d rows", q.RowCount)
+	}
+	// The retained row is the archive: asserted as the system role.
+	T := notesTable(t, f, app)
+	var deletedAt, deletedBy *string
+	if err := f.s.DB.QueryRow(ctx, `select deleted_at::text, deleted_by::text from `+T+` where id = $1`, id).
+		Scan(&deletedAt, &deletedBy); err != nil {
+		t.Fatalf("archived row must stay on disk: %v", err)
+	}
+	if deletedAt == nil {
+		t.Fatal("deleted_at must be stamped on the archived row")
+	}
+	if deletedBy == nil {
+		t.Fatal("deleted_by must record the acting user")
+	}
+}
+
+// An ordinary update that does not touch the stamp is unaffected.
+func TestSoftDeleteOrdinaryUpdateStillWorks(t *testing.T) {
+	f, app := setupSoftDelete(t)
+	alice := f.ident(t, f.alice, f.wsA)
+	id := createNote(t, f, app, alice, "before")
+	if _, err := f.s.RunAction(ctx, app, "update_note", map[string]any{"id": id, "body": "after"}, alice, nil); err != nil {
+		t.Fatalf("ordinary update must succeed, got %v", err)
+	}
+	q, err := f.s.RunQuery(ctx, app, "list_notes", nil, alice)
+	must(t, err)
+	if q.RowCount != 1 || q.Rows[0]["body"] != "after" {
+		t.Fatalf("update did not apply: %+v", q.Rows)
+	}
+}
+
+// The app role cannot physically remove a row: it has DELETE, but the trigger
+// archives, and archived rows are outside its DELETE policy. TRUNCATE, which
+// would bypass the trigger, is not granted at all.
+func TestSoftDeleteAppRoleCannotHardDelete(t *testing.T) {
+	f, app := setupSoftDelete(t)
+	alice, carol := f.ident(t, f.alice, f.wsA), f.ident(t, f.carol, f.wsA)
+	id := createNote(t, f, app, alice, "keep me")
+
+	if _, err := f.s.RunAction(ctx, app, "delete_note", map[string]any{"id": id}, carol, nil); err != nil {
+		t.Fatalf("archive: %v", err)
+	}
+	// Deleting the archived row again is a no-op: the row is outside the DELETE
+	// policy, so nothing is matched, and it must still be on disk afterwards.
+	if _, err := f.s.RunAction(ctx, app, "delete_note", map[string]any{"id": id}, carol, nil); err != nil {
+		t.Fatalf("re-deleting an archived row must not hard-delete it: %v", err)
+	}
+	var n int
+	if err := f.s.DB.QueryRow(ctx, `select count(*) from `+notesTable(t, f, app)+` where id = $1`, id).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("archived row must still exist, found %d", n)
+	}
+
+	// TRUNCATE is the one way to skip the trigger; the app role must not have it.
+	rt, err := f.s.runtimeFor(ctx, app)
+	must(t, err)
+	tx, err := f.s.beginSession(ctx, rt, carol, false, 5*time.Second)
+	must(t, err)
+	_, err = tx.Exec(ctx, "truncate "+notesTable(t, f, app))
+	tx.Rollback(ctx)
+	if err == nil || !strings.Contains(err.Error(), "permission denied") {
+		t.Fatalf("app role must not be able to truncate: %v", err)
+	}
+
+	// Nor may it set the stamp itself; only the trigger may. This targets a LIVE
+	// row: an archived one is already outside the update policy, so matching
+	// nothing would prove nothing.
+	liveID := createNote(t, f, app, alice, "live row")
+	tx2, err := f.s.beginSession(ctx, rt, carol, false, 5*time.Second)
+	must(t, err)
+	_, err = tx2.Exec(ctx, `update `+notesTable(t, f, app)+` set deleted_at = now() where id = $1`, liveID)
+	tx2.Rollback(ctx)
+	if err == nil || !strings.Contains(err.Error(), "row-level security") {
+		t.Fatalf("app role must not set deleted_at directly: %v", err)
+	}
+}
+
+// The purge removes rows past the workspace window and leaves fresh ones alone.
+func TestDeletedPurgeRespectsWindow(t *testing.T) {
+	f, app := setupSoftDelete(t)
+	alice, carol := f.ident(t, f.alice, f.wsA), f.ident(t, f.carol, f.wsA)
+	oldID := createNote(t, f, app, alice, "old")
+	freshID := createNote(t, f, app, alice, "fresh")
+	for _, id := range []string{oldID, freshID} {
+		if _, err := f.s.RunAction(ctx, app, "delete_note", map[string]any{"id": id}, carol, nil); err != nil {
+			t.Fatalf("archive %s: %v", id, err)
+		}
+	}
+	// Backdate only the first row, past the 30-day default window.
+	T := notesTable(t, f, app)
+	if _, err := f.s.DB.Exec(ctx, `update `+T+` set deleted_at = now() - interval '31 days' where id = $1`, oldID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.PurgeDeletedRows(ctx); err != nil {
+		t.Fatalf("purge: %v", err)
+	}
+	var oldLeft, freshLeft int
+	f.s.DB.QueryRow(ctx, `select count(*) from `+T+` where id = $1`, oldID).Scan(&oldLeft)
+	f.s.DB.QueryRow(ctx, `select count(*) from `+T+` where id = $1`, freshID).Scan(&freshLeft)
+	if oldLeft != 0 {
+		t.Fatalf("row past its window must be purged, found %d", oldLeft)
+	}
+	if freshLeft != 1 {
+		t.Fatalf("row inside its window must survive, found %d", freshLeft)
+	}
+}
+
+// The retention window is validated at the settings boundary.
+func TestWorkspaceDeletedRetentionBounds(t *testing.T) {
+	f := setup(t)
+	for _, days := range []int{0, 3651} {
+		if err := f.s.SetWorkspaceDeletedRetention(ctx, f.wsA.ID, days); status(err) != 400 {
+			t.Fatalf("%d days must be rejected, got %v", days, err)
+		}
+	}
+	if err := f.s.SetWorkspaceDeletedRetention(ctx, f.wsA.ID, 7); err != nil {
+		t.Fatalf("7 days must be accepted: %v", err)
+	}
+	got, err := f.s.WorkspaceDeletedRetention(ctx, f.wsA.ID)
+	must(t, err)
+	if got != 7 {
+		t.Fatalf("retention round-trip: %d", got)
+	}
+}
