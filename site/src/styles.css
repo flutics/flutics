@@ -336,6 +336,22 @@ section.alt { background: var(--bg-2); border-top: 1px solid var(--line); border
 .signup-form .btn { flex: none; }
 .signup-form + .field-error { margin-top: 8px; }
 
+/* exit-intent signup. The global prefers-reduced-motion rule removes transitions. */
+.exit-backdrop { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 24px; background: rgb(14 26 19 / 45%); }
+.exit-modal {
+  position: relative; width: 100%; max-width: 460px; background: var(--card); border: 1px solid var(--line);
+  border-radius: var(--radius); padding: 32px; box-shadow: var(--shadow);
+}
+.exit-modal h2 { font-size: 24px; margin-top: 8px; }
+.exit-modal .lead { margin: 10px 0 20px; font-size: 15px; }
+.exit-modal .signup-form { flex-direction: column; align-items: stretch; }
+.exit-modal .signup-form input[type='email'] { flex: none; width: 100%; }
+.exit-close {
+  position: absolute; top: 10px; right: 10px; width: 32px; height: 32px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--muted); font-size: 22px; line-height: 1; cursor: pointer;
+}
+.exit-close:hover { background: var(--bg-2); color: var(--fg); }
+
 /* cta + footer */
 .cta { position: relative; overflow: hidden; text-align: center; padding: 120px 0; }
 .cta-bg { position: absolute; inset: 0; background: url('/images/meadow-dawn.webp') center / cover no-repeat; opacity: .3; -webkit-mask-image: linear-gradient(to bottom, transparent, #000 35%, #000 65%, transparent); mask-image: linear-gradient(to bottom, transparent, #000 35%, #000 65%, transparent); }
