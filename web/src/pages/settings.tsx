@@ -966,21 +966,6 @@ function Storage() {
   );
 }
 
-export type Connection = {
-  id: string;
-  name: string;
-  kind: string;
-  account: string;
-  oauth_client_id?: string;
-  has_secret: boolean;
-  default_role: string;
-  default_warehouse: string;
-  warehouses: string[];
-  updated_at: string;
-  updated_by?: string;
-  used_by: { slug: string; name: string }[];
-};
-
 type UpdateView = {
   enabled: boolean;
   disabled_by: string;

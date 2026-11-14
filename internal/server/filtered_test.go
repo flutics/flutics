@@ -92,7 +92,7 @@ func Test_filtered_connectionsList(t *testing.T) {
 		t.Fatalf("member list connections: %d", st)
 	}
 	for _, x := range rows {
-		for _, bad := range []string{"account", "oauth_client_id", "used_by", "default_role"} {
+		for _, bad := range []string{"account", "oauth_client_id", "used_by", "default_role", "auth_method", "require_group", "allowed_roles"} {
 			if _, ok := x[bad]; ok {
 				t.Fatalf("member connection has %s: %v", bad, x)
 			}

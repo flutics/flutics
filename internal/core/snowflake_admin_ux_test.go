@@ -118,6 +118,151 @@ func TestSnowflakeOAuthConnectOpenToWorkspaceMembers(t *testing.T) {
 	}
 }
 
+func TestSnowflakeOAuthGroupGateControlsStatusAndConnect(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	g, err := f.s.CreateGroup(ctx, f.wsA.ID, "Analysts", "", "local", nil)
+	must(t, err)
+	c := mkOAuthAdminConn(t, f, "group_gated")
+	must(t, f.s.EnableWorkspaceConnection(ctx, f.wsA.ID, f.owner.ID, c.ID, "wh", g.Slug, nil))
+
+	st, err := f.s.SnowflakeOAuthStatus(ctx, f.alice.ID)
+	must(t, err)
+	if len(st) != 0 {
+		t.Fatalf("ungrouped member sees gated connection: %v", st)
+	}
+	_, err = f.s.SnowflakeOAuthStartURL(ctx, f.alice.ID, c.ID, "/")
+	if e, ok := AsError(err); !ok || e.Status != 403 {
+		t.Fatalf("ungrouped member OAuth error=%v", err)
+	}
+
+	_, err = f.s.DB.Exec(ctx, `insert into meadow.group_members(group_id, user_id) values ($1,$2) on conflict do nothing`, g.ID, f.alice.ID)
+	must(t, err)
+	st, err = f.s.SnowflakeOAuthStatus(ctx, f.alice.ID)
+	must(t, err)
+	if len(st) != 1 || st[0]["connection_id"] != c.ID || st[0]["workspace"] == "" {
+		t.Fatalf("gated member status=%v", st)
+	}
+	if _, err := f.s.SnowflakeOAuthStartURL(ctx, f.alice.ID, c.ID, "/"); err != nil {
+		t.Fatalf("gated member start: %v", err)
+	}
+}
+
+func TestEnableWorkspaceConnectionValidatesGrant(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	c := mkOAuthAdminConn(t, f, "grant_validation")
+	g, err := f.s.CreateGroup(ctx, f.wsA.ID, "Analysts", "", "local", nil)
+	must(t, err)
+	_, err = f.s.DB.Exec(ctx, `update meadow.connections set allowed_roles = '{ANALYST}' where id = $1`, c.ID)
+	must(t, err)
+
+	for _, tc := range []struct {
+		name  string
+		group string
+		roles []string
+	}{
+		{name: "unknown group", group: "missing"},
+		{name: "invalid role", group: g.Slug, roles: []string{"BAD ROLE"}},
+		{name: "role outside instance allowlist", group: g.Slug, roles: []string{"OTHER"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := f.s.EnableWorkspaceConnection(ctx, f.wsA.ID, f.owner.ID, c.ID, "wh", tc.group, tc.roles)
+			if e, ok := AsError(err); !ok || e.Status != 400 {
+				t.Fatalf("invalid grant error=%v, want 400", err)
+			}
+		})
+	}
+	must(t, f.s.EnableWorkspaceConnection(ctx, f.wsA.ID, f.owner.ID, c.ID, "wh", g.Slug, []string{"ANALYST"}))
+}
+
+func TestSnowflakeOAuthStatusCoversAllConnections(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	c := mkOAuthAdminConn(t, f, "myconns")
+	must(t, f.s.EnableWorkspaceConnection(ctx, f.wsA.ID, f.owner.ID, c.ID, "wh", "", nil))
+	k, err := f.s.CreateAdminConnection(ctx, f.owner.ID, AdminConnectionInput{
+		ConnectionInput: ConnectionInput{Name: "myconns_svc", Kind: "snowflake", Account: "acct", OAuthClientID: "cid", DefaultRole: "R", DefaultWarehouse: "WH", Warehouses: []string{"WH"}},
+		Availability:    "all",
+	})
+	must(t, err)
+	_, err = f.s.DB.Exec(ctx, `update meadow.connections set auth_method='keypair', service_user='SVC_LOAD', private_key_secret='vault-k', allowed_roles='{ANALYST}' where id=$1`, k.ID)
+	must(t, err)
+	must(t, f.s.EnableWorkspaceConnection(ctx, f.wsA.ID, f.owner.ID, k.ID, "wh_svc", "", nil))
+
+	byConn := map[string]map[string]any{}
+	st, err := f.s.SnowflakeOAuthStatus(ctx, f.alice.ID)
+	must(t, err)
+	for _, r := range st {
+		byConn[r["connection_id"].(string)] = r
+	}
+	if len(st) != 2 {
+		t.Fatalf("status rows=%v", st)
+	}
+	if o := byConn[c.ID]; o["status"] != "not_connected" || o["connected"] != false || o["identity"] != "" || o["auth_method"] != "oauth_user" {
+		t.Fatalf("oauth row=%v", o)
+	}
+	// Keypair connections run under the service identity; no user sign-in exists.
+	if kp := byConn[k.ID]; kp["status"] != "not_required" || kp["identity"] != "SVC_LOAD" || kp["connected"] != false {
+		t.Fatalf("keypair row=%v", kp)
+	}
+	must(t, f.s.putUserRefreshToken(ctx, f.alice.ID, c.ID, "rt", f.alice.ID))
+	st, err = f.s.SnowflakeOAuthStatus(ctx, f.alice.ID)
+	must(t, err)
+	for _, r := range st {
+		if r["connection_id"] == c.ID && (r["status"] != "connected" || r["connected"] != true || r["identity"] == "") {
+			t.Fatalf("connected row=%v", r)
+		}
+	}
+}
+
+func TestSnowflakeOAuthReturnLandsOnWorkspaceSettings(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	c := mkOAuthAdminConn(t, f, "ret_default")
+	must(t, f.s.EnableWorkspaceConnection(ctx, f.wsA.ID, f.owner.ID, c.ID, "wh", "", nil))
+	if got := f.s.snowflakeSettingsReturn(ctx, f.carol.ID, c.ID, "account/my-connections"); got != "/w/ws-a/settings/account/my-connections" {
+		t.Fatalf("group-member return=%q", got)
+	}
+	outsider, err := f.s.CreateUser(ctx, f.org, "no-workspace@t.test", "no-workspace", "password-123", "local", nil)
+	must(t, err)
+	if got := f.s.snowflakeSettingsReturn(ctx, outsider.ID, c.ID, "account/my-connections"); got != "" {
+		t.Fatalf("outsider return=%q", got)
+	}
+	mock := sftest.New()
+	t.Cleanup(mock.Close)
+	f.s.SnowflakeBaseURL = func(string) string { return mock.HTTP.URL }
+	// An unusable return_to (open redirect) must fall back to My connections
+	// under a workspace path the shell can actually route.
+	u, err := f.s.SnowflakeOAuthStartURL(ctx, f.alice.ID, c.ID, "//evil.test")
+	must(t, err)
+	pu, err := url.Parse(u)
+	must(t, err)
+	resp, err := http.Get(u)
+	must(t, err)
+	resp.Body.Close()
+	ret, err := f.s.CompleteSnowflakeOAuthCallback(ctx, f.alice.ID, "code", pu.Query().Get("state"))
+	must(t, err)
+	if ret != "/w/ws-a/settings/account/my-connections" {
+		t.Fatalf("user return=%q", ret)
+	}
+	// The instance-admin connect-and-test default returns to instance settings.
+	_, err = f.s.DB.Exec(ctx, `update meadow.users set is_instance_admin = true where id = $1`, f.owner.ID)
+	must(t, err)
+	u, err = f.s.SnowflakeAdminOAuthStartURL(ctx, f.owner.ID, c.ID, "")
+	must(t, err)
+	pu, err = url.Parse(u)
+	must(t, err)
+	resp, err = http.Get(u)
+	must(t, err)
+	resp.Body.Close()
+	ret, err = f.s.CompleteSnowflakeOAuthCallback(ctx, f.owner.ID, "code", pu.Query().Get("state"))
+	must(t, err)
+	if ret != "/w/ws-a/settings/instance/connections" {
+		t.Fatalf("admin return=%q", ret)
+	}
+}
+
 type fakeSFExec struct {
 	last snowflake.Statement
 	res  *snowflake.Result
