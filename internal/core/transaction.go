@@ -549,7 +549,7 @@ func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntim
 		if r.RowCount == 0 && !mu.Optional {
 			// The trigger cancelled the physical delete, so a successful archive
 			// reports zero rows; count it as the deletion the caller asked for.
-			archived, err := s.resolveDeleteMiss(ctx, tx, rt, mu.Table, whereSQL, wparams)
+			archived, err := s.resolveDeleteMiss(ctx, tx, rt, mu.Table, whereSQL, wparams, id.UserID)
 			if err != nil {
 				return 0, err
 			}

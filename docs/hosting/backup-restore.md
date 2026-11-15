@@ -32,7 +32,7 @@ Includes Postgres files, generated `MEADOW_SECRET`, local bundles, and automatic
 
 ### 2. Logical dump (`pg_dump`)
 
-Works for all-in-one (while running) and for [vps.md](vps.md) Compose with a separate `db` service. Use a URL that can read all rows (app tables often use `FORCE ROW LEVEL SECURITY`):
+Works for all-in-one (while running) and for [vps.md](vps.md) Compose with a separate `db` service. Use a database owner or admin URL that can read all app rows; the runtime app role remains restricted by row-level security:
 
 - All-in-one: `MEADOW_BACKUP_DATABASE_URL` (default local `meadow_backup` on `127.0.0.1`; password in `data/postgres/.backup_pw`).
 - Compose: `MEADOW_ADMIN_DATABASE_URL` or an admin role; see [operations.md](operations.md#backups).

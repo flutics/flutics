@@ -2,9 +2,11 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/meadow-platform/meadow/internal/db"
@@ -14,10 +16,9 @@ import (
 const deletedRetentionDays = 30
 
 // PurgeDeletedRows hard-deletes rows whose archive window has passed, in every
-// app schema, as the system connection. Cascade then fires normally: dependent
-// rows go with the archived row, which is why the trigger lets an already
-// archived row through. Restricted-FK children are purged before their parents.
-// Runs under the retention cluster lock.
+// app schema, as the system connection. A row is removed only when it is past
+// retention and no live or still-retained row references it via a foreign key.
+// Dependent tables are purged before parents. Runs under the retention cluster lock.
 func (s *Service) PurgeDeletedRows(ctx context.Context) error {
 	return db.WithLock(ctx, s.DB, db.LockDeletedPurge, func(*pgxpool.Conn) error {
 		rows, err := s.DB.Query(ctx, `select schema_name from meadow.apps`)
@@ -37,22 +38,34 @@ func (s *Service) PurgeDeletedRows(ctx context.Context) error {
 		if err := rows.Err(); err != nil {
 			return err
 		}
+		var purgeErr error
 		for _, schema := range schemas {
 			rel, err := s.purgeSchema(ctx, schema)
 			if err != nil {
-				return fmt.Errorf("%s: %w", schema, err)
+				purgeErr = errors.Join(purgeErr, fmt.Errorf("%s: %w", schema, err))
 			}
 			if rel > 0 {
 				slog.InfoContext(ctx, "deleted rows purged", "schema", schema, "deleted", rel, "retention_days", deletedRetentionDays)
 			}
 		}
-		return nil
+		return purgeErr
 	})
+}
+
+type inboundFK struct {
+	constraint string
+	childTable string
+	childCols  []string
+	parentCols []string
 }
 
 // purgeSchema purges one app schema in a single transaction.
 func (s *Service) purgeSchema(ctx context.Context, schema string) (int64, error) {
 	tables, err := s.appTables(ctx, schema)
+	if err != nil {
+		return 0, err
+	}
+	inbound, err := s.appInboundFKs(ctx, schema)
 	if err != nil {
 		return 0, err
 	}
@@ -62,18 +75,103 @@ func (s *Service) purgeSchema(ctx context.Context, schema string) (int64, error)
 	}
 	defer tx.Rollback(ctx)
 	var rel int64
-	for _, t := range tables {
-		T := manifest.QuoteIdent(schema) + "." + manifest.QuoteIdent(t)
-		tag, err := tx.Exec(ctx, fmt.Sprintf(`delete from %s where deleted_at < now() - make_interval(days => $1)`, T), deletedRetentionDays)
-		if err != nil {
+	var purgeErr error
+	for i, t := range tables {
+		sp := fmt.Sprintf("purge_%d", i)
+		if _, err := tx.Exec(ctx, "savepoint "+sp); err != nil {
 			return 0, err
+		}
+		sql := purgeDeleteSQL(schema, t, inbound[t])
+		tag, err := tx.Exec(ctx, sql, deletedRetentionDays)
+		if err != nil {
+			_, _ = tx.Exec(ctx, "rollback to savepoint "+sp)
+			purgeErr = errors.Join(purgeErr, fmt.Errorf("table %s: %w", t, err))
+			slog.ErrorContext(ctx, "purge table failed", "schema", schema, "table", t, "err", err)
+			continue
+		}
+		if _, err := tx.Exec(ctx, "release savepoint "+sp); err != nil {
+			return rel, err
 		}
 		rel += tag.RowsAffected()
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return 0, err
 	}
-	return rel, nil
+	return rel, purgeErr
+}
+
+func purgeDeleteSQL(schema, table string, refs []inboundFK) string {
+	T := manifest.QuoteIdent(schema) + "." + manifest.QuoteIdent(table)
+	var b strings.Builder
+	fmt.Fprintf(&b, "delete from %s as t where t.deleted_at < now() - make_interval(days => $1)", T)
+	window := "now() - make_interval(days => $1)"
+	for _, ref := range refs {
+		R := manifest.QuoteIdent(schema) + "." + manifest.QuoteIdent(ref.childTable)
+		join := make([]string, len(ref.parentCols))
+		for i := range ref.parentCols {
+			join[i] = fmt.Sprintf("r.%s = t.%s", manifest.QuoteIdent(ref.childCols[i]), manifest.QuoteIdent(ref.parentCols[i]))
+		}
+		fmt.Fprintf(&b, " and not exists (select 1 from %s as r where %s and (r.deleted_at is null or r.deleted_at >= %s))",
+			R, strings.Join(join, " and "), window)
+	}
+	return b.String()
+}
+
+func (s *Service) appInboundFKs(ctx context.Context, schema string) (map[string][]inboundFK, error) {
+	rows, err := s.DB.Query(ctx, `select con.oid::text, parent.relname, child.relname, parent_att.attname, child_att.attname, u.ord
+		from pg_constraint con
+		join pg_class child on child.oid = con.conrelid
+		join pg_class parent on parent.oid = con.confrelid
+		join pg_namespace n on n.oid = child.relnamespace
+		join unnest(con.conkey) with ordinality u(attnum, ord) on true
+		join unnest(con.confkey) with ordinality v(attnum, ord) on v.ord = u.ord
+		join pg_attribute child_att on child_att.attrelid = child.oid and child_att.attnum = u.attnum and not child_att.attisdropped
+		join pg_attribute parent_att on parent_att.attrelid = parent.oid and parent_att.attnum = v.attnum and not parent_att.attisdropped
+		where n.nspname = $1 and con.contype = 'f' and parent.relnamespace = n.oid
+		order by parent.relname, child.relname, u.ord`, schema)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	type partial struct {
+		constraint string
+		child      string
+		childCol   []string
+		parentCol  []string
+	}
+	byKey := map[string]*partial{}
+	var order []string
+	for rows.Next() {
+		var constraint, parent, child, parentCol, childCol string
+		var ord int
+		if err := rows.Scan(&constraint, &parent, &child, &parentCol, &childCol, &ord); err != nil {
+			return nil, err
+		}
+		key := parent + "\x00" + constraint
+		p := byKey[key]
+		if p == nil {
+			p = &partial{constraint: constraint, child: child}
+			byKey[key] = p
+			order = append(order, key)
+		}
+		p.parentCol = append(p.parentCol, parentCol)
+		p.childCol = append(p.childCol, childCol)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := map[string][]inboundFK{}
+	for _, key := range order {
+		p := byKey[key]
+		parent := strings.SplitN(key, "\x00", 2)[0]
+		out[parent] = append(out[parent], inboundFK{
+			constraint: p.constraint,
+			childTable: p.child,
+			childCols:  p.childCol,
+			parentCols: p.parentCol,
+		})
+	}
+	return out, nil
 }
 
 // appTables lists archive tables in child-before-parent FK order.
@@ -113,8 +211,6 @@ func (s *Service) appTables(ctx context.Context, schema string) ([]string, error
 		sort.Strings(parents[child])
 	}
 
-	// Visit referenced parents before appending each child, then reverse the
-	// topological order so RESTRICT-constrained children are deleted first.
 	visited := map[string]bool{}
 	ordered := make([]string, 0, len(names))
 	var visit func(string)
@@ -137,4 +233,94 @@ func (s *Service) appTables(ctx context.Context, schema string) ([]string, error
 		ordered[i], ordered[j] = ordered[j], ordered[i]
 	}
 	return ordered, nil
+}
+
+func archiveUpgradeSteps(m *manifest.Manifest, n manifest.Names) []manifest.Step {
+	p := manifest.BuildPlan(m, m, n)
+	var out []manifest.Step
+	for _, s := range p.Steps {
+		switch s.Op {
+		case "platform_columns", "soft_delete", "policies":
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// UpgradeArchiveDDL applies idempotent archive metadata DDL (columns, trigger,
+// policies) for every published app so pre-release schemas work without republish.
+// A per-app failure is logged; other apps still upgrade.
+func (s *Service) UpgradeArchiveDDL(ctx context.Context, log *slog.Logger) error {
+	rows, err := s.DB.Query(ctx, `select a.id, a.workspace_id, a.schema_name, v.manifest
+		from meadow.apps a
+		join meadow.app_versions v on v.id = a.current_version_id
+		where a.current_version_id is not null
+		order by a.slug`)
+	if err != nil {
+		return err
+	}
+	type app struct {
+		id, wsID, schema string
+		manifest         []byte
+	}
+	apps := []app{}
+	for rows.Next() {
+		var a app
+		if err := rows.Scan(&a.id, &a.wsID, &a.schema, &a.manifest); err != nil {
+			rows.Close()
+			return err
+		}
+		apps = append(apps, a)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+
+	var upgradeErr error
+	for _, a := range apps {
+		m, err := manifest.FromJSON(a.manifest)
+		if err != nil {
+			upgradeErr = errors.Join(upgradeErr, fmt.Errorf("app %s manifest: %w", a.id, err))
+			if log != nil {
+				log.Error("archive DDL upgrade", "app", a.id, "err", err)
+			}
+			continue
+		}
+		n := names(a.id, a.wsID, a.schema)
+		steps := archiveUpgradeSteps(m, n)
+		if len(steps) == 0 {
+			continue
+		}
+		tx, err := s.DB.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		err = func() error {
+			defer tx.Rollback(ctx)
+			if _, err := tx.Exec(ctx, fmt.Sprintf(`set local search_path = %s, meadow_rt, pg_catalog`, manifest.QuoteIdent(a.schema))); err != nil {
+				return fmt.Errorf("search_path: %w", err)
+			}
+			for _, st := range steps {
+				if err := execPlanStep(ctx, tx, st, n, m.Tables); err != nil {
+					return fmt.Errorf("%s %s: %w", st.Op, st.Target, err)
+				}
+			}
+			if err := tx.Commit(ctx); err != nil {
+				return fmt.Errorf("commit: %w", err)
+			}
+			return nil
+		}()
+		if err != nil {
+			upgradeErr = errors.Join(upgradeErr, fmt.Errorf("%s: %w", m.Slug, err))
+			if log != nil {
+				log.Error("archive DDL upgrade", "app", m.Slug, "err", err)
+			}
+			continue
+		}
+		if log != nil {
+			log.Info("archive DDL upgraded", "app", m.Slug, "schema", a.schema, "steps", len(steps))
+		}
+	}
+	return upgradeErr
 }

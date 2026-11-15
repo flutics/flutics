@@ -893,7 +893,7 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 		if a.Kind == "delete_data" {
 			// The trigger cancels the physical delete, so a successful archive
 			// reports zero rows. Report it as the deletion the caller asked for.
-			archived, err := s.resolveDeleteMiss(ctx, tx, rt, t.Name, existWhere, existParams)
+			archived, err := s.resolveDeleteMiss(ctx, tx, rt, t.Name, existWhere, existParams, id.UserID)
 			if err != nil {
 				return nil, err
 			}
