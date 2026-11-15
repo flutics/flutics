@@ -240,7 +240,7 @@ func archiveUpgradeSteps(m *manifest.Manifest, n manifest.Names) []manifest.Step
 	var out []manifest.Step
 	for _, s := range p.Steps {
 		switch s.Op {
-		case "platform_columns", "soft_delete", "policies":
+		case "no_force_rls", "platform_columns", "soft_delete", "policies":
 			out = append(out, s)
 		}
 	}
@@ -249,7 +249,7 @@ func archiveUpgradeSteps(m *manifest.Manifest, n manifest.Names) []manifest.Step
 
 // UpgradeArchiveDDL applies idempotent archive metadata DDL (columns, trigger,
 // policies) for every published app so pre-release schemas work without republish.
-// A per-app failure is logged; other apps still upgrade.
+// A per-app failure is logged; remaining apps are attempted and errors returned.
 func (s *Service) UpgradeArchiveDDL(ctx context.Context, log *slog.Logger) error {
 	rows, err := s.DB.Query(ctx, `select a.id, a.workspace_id, a.schema_name, v.manifest
 		from meadow.apps a
