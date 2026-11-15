@@ -386,19 +386,26 @@ func TestAppTablesReturnsCatalogErrors(t *testing.T) {
 func TestUpgradeArchiveDDLOldSchema(t *testing.T) {
 	f, app := setupSoftDelete(t)
 	T := notesTable(t, f, app)
+	if _, err := f.s.DB.Exec(ctx, `alter table `+T+` force row level security`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := f.s.DB.Exec(ctx, `alter table `+T+` drop column if exists deleted_at, drop column if exists deleted_by`); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.s.UpgradeArchiveDDL(ctx, nil); err != nil {
 		t.Fatalf("upgrade: %v", err)
 	}
-	var hasDeletedAt bool
+	var hasDeletedAt, forceRLS bool
 	if err := f.s.DB.QueryRow(ctx, `select exists(
-		select 1 from pg_attribute a where a.attrelid = $1::regclass and a.attname = 'deleted_at' and not a.attisdropped)`, T).Scan(&hasDeletedAt); err != nil {
+		select 1 from pg_attribute a where a.attrelid = $1::regclass and a.attname = 'deleted_at' and not a.attisdropped),
+		(select relforcerowsecurity from pg_class where oid = $1::regclass)`, T).Scan(&hasDeletedAt, &forceRLS); err != nil {
 		t.Fatal(err)
 	}
 	if !hasDeletedAt {
 		t.Fatal("upgrade must add deleted_at to pre-release tables")
+	}
+	if forceRLS {
+		t.Fatal("upgrade must remove FORCE RLS from pre-release tables")
 	}
 }
 
