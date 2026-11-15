@@ -89,16 +89,20 @@ func (s *Service) refuseZeroRows(ctx context.Context, tx pgx.Tx, rt *appRuntime,
 	return errNotFoundRow()
 }
 
-// resolveDeleteMiss explains a delete that matched no rows. A soft delete keeps
-// the row and reports zero rows, so a live row means RLS refused the delete,
-// while an archived row means it succeeded. It runs as the system role because
-// the archive is hidden from the app.
-func (s *Service) resolveDeleteMiss(ctx context.Context, tx pgx.Tx, rt *appRuntime, table, whereSQL string, params []any) (bool, error) {
+// resolveDeleteMiss explains a delete that matched no rows. Authorization is the
+// DELETE policy alone: a live row still present means RLS refused the delete.
+// Archiving is counted as success only when this user holds the stamp on a row
+// that matches the predicate (including a row just archived in this transaction).
+// Any other archived row is reported like a nonexistent row.
+func (s *Service) resolveDeleteMiss(ctx context.Context, tx pgx.Tx, rt *appRuntime, table, whereSQL string, params []any, userID string) (bool, error) {
 	T := manifest.QuoteIdent(rt.Schema) + "." + manifest.QuoteIdent(table)
-	var live, archived bool
+	q := append(params, userID)
+	userParam := len(params) + 1
+	var live, archivedByUser bool
 	err := s.withServerRole(ctx, tx, rt, func() error {
 		return tx.QueryRow(ctx, fmt.Sprintf(`select count(*) filter (where deleted_at is null) > 0,
-			count(*) filter (where deleted_at is not null) > 0 from %s where %s`, T, whereSQL), params...).Scan(&live, &archived)
+			count(*) filter (where deleted_at is not null and deleted_by = ($%d::text)::uuid) > 0 from %s where %s`,
+			userParam, T, whereSQL), q...).Scan(&live, &archivedByUser)
 	})
 	if err != nil {
 		return false, err
@@ -106,7 +110,7 @@ func (s *Service) resolveDeleteMiss(ctx context.Context, tx pgx.Tx, rt *appRunti
 	if live {
 		return false, errForbiddenRLS(table)
 	}
-	if archived {
+	if archivedByUser {
 		return true, nil
 	}
 	return false, errNotFoundRow()

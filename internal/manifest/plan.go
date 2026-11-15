@@ -181,7 +181,8 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 				addTableHooks(p, t, n)
 				continue
 			}
-			sqls := []string{fmt.Sprintf("alter table %s.%s rename to %s", S, q(t.RenameFrom), q(t.Name))}
+			sqls := []string{fmt.Sprintf("alter table %s.%s rename to %s", S, q(t.RenameFrom), q(t.Name)),
+				fmt.Sprintf("drop trigger if exists %s on %s.%s", q(trunc63(t.RenameFrom+"_soft_delete")), S, q(t.Name))}
 			otRen := oldTables[t.RenameFrom]
 			if otRen != nil {
 				for _, c := range otRen.Columns {
@@ -212,7 +213,7 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 					if c.Unique || nc.Unique {
 						oldU, newU := uniqueName(t.RenameFrom, c.Name), uniqueName(t.Name, c.Name)
 						if oldU != newU {
-							sqls = append(sqls, fmt.Sprintf("alter table %s.%s rename constraint %s to %s", S, q(t.Name), oldU, newU))
+							sqls = append(sqls, fmt.Sprintf("alter index %s.%s rename to %s", S, oldU, newU))
 						}
 					}
 				}
@@ -274,10 +275,37 @@ begin
   return null; -- cancel the physical delete
 end $fn$`, S)}
 	for _, t := range next.Tables {
+		Tbl := S + "." + q(t.Name)
 		trg := q(trunc63(t.Name + "_soft_delete"))
 		sd = append(sd,
-			fmt.Sprintf("drop trigger if exists %s on %s.%s", trg, S, q(t.Name)),
-			fmt.Sprintf("create trigger %s before delete on %s.%s for each row execute function %s.soft_delete()", trg, S, q(t.Name), S))
+			fmt.Sprintf("drop trigger if exists %s on %s", trg, Tbl),
+			fmt.Sprintf("create trigger %s before delete on %s for each row execute function %s.soft_delete()", trg, Tbl, S),
+			fmt.Sprintf("create index if not exists %s on %s (deleted_at) where deleted_at is not null", indexName(t.Name, []string{"deleted_at"}), Tbl))
+		for _, c := range t.Columns {
+			if c.Unique {
+				sd = append(sd,
+					fmt.Sprintf(`do $migration$ declare idx record; begin
+  for idx in
+    select ci.relname as index_name, con.conname as constraint_name
+    from pg_index i
+    join pg_class ti on ti.oid = i.indrelid
+    join pg_namespace ns on ns.oid = ti.relnamespace
+    join pg_class ci on ci.oid = i.indexrelid
+    left join pg_constraint con on con.conindid = i.indexrelid and con.contype = 'u'
+    where ns.nspname = %s and ti.relname = %s and i.indisunique
+      and i.indpred is null and i.indnkeyatts = 1
+      and i.indkey[0] = (select attnum from pg_attribute where attrelid = ti.oid and attname = %s and not attisdropped)
+  loop
+    if idx.constraint_name is not null then
+      execute format('alter table %%I.%%I drop constraint %%I', %s, %s, idx.constraint_name);
+    else
+      execute format('drop index %%I.%%I', %s, idx.index_name);
+    end if;
+  end loop;
+end $migration$`, QuoteLiteral(n.Schema), QuoteLiteral(t.Name), QuoteLiteral(c.Name), QuoteLiteral(n.Schema), QuoteLiteral(t.Name), QuoteLiteral(n.Schema)),
+					uniqueIndexSQL(Tbl, t.Name, c.Name))
+			}
+		}
 	}
 	p.add(Step{Op: "soft_delete", Target: n.Schema, SQL: sd})
 	// RLS policies are re-rendered on every publish.
@@ -345,7 +373,7 @@ end $fn$`, S)}
 		st := Step{Op: "create_export_view", Target: name, SQL: sqls}
 		if oe := oldExports[name]; oe != nil {
 			st.Op = "replace_export_view"
-			if !sameContract(oe.Columns, e.Columns) {
+			if !exportSameContract(oe, e) {
 				st.Destructive = true
 				st.Note = "export contract changed; publish a new version (e.g. " + nextVersionName(name) + ") instead"
 			}
@@ -382,6 +410,17 @@ func sameContract(a, b []*Column) bool {
 		}
 	}
 	return true
+}
+
+func exportArchivesFilter(sql string) bool {
+	return strings.Contains(strings.ToLower(sql), "deleted_at is null")
+}
+
+func exportSameContract(a, b *Export) bool {
+	if !sameContract(a.Columns, b.Columns) {
+		return false
+	}
+	return exportArchivesFilter(a.SQL) == exportArchivesFilter(b.SQL)
 }
 
 func topoTables(ts []*Table) []*Table {
@@ -458,6 +497,18 @@ func checkExpr(c *Column) string {
 
 func checkName(t, c string) string  { return q(trunc63(t + "_" + c + "_chk")) }
 func uniqueName(t, c string) string { return q(trunc63(t + "_" + c + "_key")) }
+
+func uniqueIndexSQL(T, table, col string) string {
+	return fmt.Sprintf("create unique index if not exists %s on %s (%s) where deleted_at is null", uniqueName(table, col), T, q(col))
+}
+
+func dropUniqueSQL(schema, T, table, col string) []string {
+	name := uniqueName(table, col)
+	return []string{
+		fmt.Sprintf("alter table %s drop constraint if exists %s", T, name),
+		fmt.Sprintf("drop index if exists %s.%s", q(schema), name),
+	}
+}
 func indexName(t string, cols []string) string {
 	return q(trunc63(t + "_" + strings.Join(cols, "_") + "_idx"))
 }
@@ -481,7 +532,7 @@ func createTableSQL(t *Table, n Names) []string {
 			out = append(out, fmt.Sprintf("alter table %s add constraint %s check (%s)", T, checkName(t.Name, c.Name), ce))
 		}
 		if c.Unique {
-			out = append(out, fmt.Sprintf("alter table %s add constraint %s unique (%s)", T, uniqueName(t.Name, c.Name), q(c.Name)))
+			out = append(out, uniqueIndexSQL(T, t.Name, c.Name))
 		}
 	}
 	for _, idx := range t.Indexes {
@@ -563,7 +614,7 @@ func diffTableAddColumns(p *Plan, ot, t *Table, n Names) {
 				st.SQL = append(st.SQL, fmt.Sprintf("alter table %s add constraint %s check (%s)", T, checkName(t.Name, c.Name), ce))
 			}
 			if c.Unique {
-				st.SQL = append(st.SQL, fmt.Sprintf("alter table %s add constraint %s unique (%s)", T, uniqueName(t.Name, c.Name), q(c.Name)))
+				st.SQL = append(st.SQL, uniqueIndexSQL(T, t.Name, c.Name))
 			}
 			p.add(st)
 		}
@@ -627,11 +678,13 @@ func diffTableAlterColumns(p *Plan, ot, t *Table, n Names) {
 			p.add(Step{Op: "alter_check", Target: target, Destructive: narrows(oc, c), Note: "constraint changed", SQL: sqls})
 		}
 		if c.Unique != oc.Unique {
-			s := fmt.Sprintf("alter table %s drop constraint if exists %s", T, uniqueName(t.Name, c.Name))
+			var sqls []string
 			if c.Unique {
-				s = fmt.Sprintf("alter table %s add constraint %s unique (%s)", T, uniqueName(t.Name, c.Name), C)
+				sqls = append(dropUniqueSQL(n.Schema, T, t.Name, c.Name), uniqueIndexSQL(T, t.Name, c.Name))
+			} else {
+				sqls = dropUniqueSQL(n.Schema, T, t.Name, c.Name)
 			}
-			p.add(Step{Op: "alter_unique", Target: target, SQL: []string{s}})
+			p.add(Step{Op: "alter_unique", Target: target, SQL: sqls})
 		}
 	}
 }

@@ -7,6 +7,19 @@ import (
 	"time"
 )
 
+func TestPurgeDeleteSQLChecksEachInboundFKSeparately(t *testing.T) {
+	sql := purgeDeleteSQL("app_x", "parents", []inboundFK{
+		{childTable: "children", childCols: []string{"parent_a"}, parentCols: []string{"id"}},
+		{childTable: "children", childCols: []string{"parent_b"}, parentCols: []string{"id"}},
+	})
+	if got := strings.Count(sql, "not exists"); got != 2 {
+		t.Fatalf("expected one independent guard per FK, got %d: %s", got, sql)
+	}
+	if !strings.Contains(sql, `r."parent_a" = t."id"`) || !strings.Contains(sql, `r."parent_b" = t."id"`) {
+		t.Fatalf("purge guards do not preserve both FK joins: %s", sql)
+	}
+}
+
 // Soft delete: a delete archives the row, the DELETE policy authorizes it, and
 // only the retention purge removes it. These tests assert RLS through
 // RunAction/RunQuery, which run as the app role via SET LOCAL ROLE, so the
@@ -71,6 +84,27 @@ func createNote(t *testing.T, f *fixture, app string, alice *Identity, body stri
 	r, err := f.s.RunAction(ctx, app, "create_note", map[string]any{"body": body}, alice, nil)
 	must(t, err)
 	return r.Rows[0]["id"].(string)
+}
+
+// Unauthorized delete of an archived row must match a delete of a nonexistent row.
+func TestSoftDeleteUnauthorizedArchivedMatchesNonexistent(t *testing.T) {
+	f, app := setupSoftDelete(t)
+	alice, carol := f.ident(t, f.alice, f.wsA), f.ident(t, f.carol, f.wsA)
+	id := createNote(t, f, app, alice, "archived")
+	if _, err := f.s.RunAction(ctx, app, "delete_note", map[string]any{"id": id}, carol, nil); err != nil {
+		t.Fatalf("archive: %v", err)
+	}
+	_, archivedErr := f.s.RunAction(ctx, app, "delete_note", map[string]any{"id": id}, alice, nil)
+	_, missingErr := f.s.RunAction(ctx, app, "delete_note", map[string]any{"id": "00000000-0000-4000-8000-000000000001"}, alice, nil)
+	if status(archivedErr) != status(missingErr) {
+		t.Fatalf("archived vs missing status: %d vs %d", status(archivedErr), status(missingErr))
+	}
+	if archivedErr == nil || missingErr == nil {
+		t.Fatal("both deletes must fail")
+	}
+	if archivedErr.Error() != missingErr.Error() {
+		t.Fatalf("responses must match: %q vs %q", archivedErr.Error(), missingErr.Error())
+	}
 }
 
 // A user without the delete predicate cannot archive their own row: the DELETE
@@ -346,5 +380,83 @@ func TestAppTablesReturnsCatalogErrors(t *testing.T) {
 	cancel()
 	if _, err := f.s.appTables(canceled, "app_missing"); err == nil {
 		t.Fatal("catalog query failure must be returned")
+	}
+}
+
+func TestUpgradeArchiveDDLOldSchema(t *testing.T) {
+	f, app := setupSoftDelete(t)
+	T := notesTable(t, f, app)
+	if _, err := f.s.DB.Exec(ctx, `alter table `+T+` drop column if exists deleted_at, drop column if exists deleted_by`); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.UpgradeArchiveDDL(ctx, nil); err != nil {
+		t.Fatalf("upgrade: %v", err)
+	}
+	var hasDeletedAt bool
+	if err := f.s.DB.QueryRow(ctx, `select exists(
+		select 1 from pg_attribute a where a.attrelid = $1::regclass and a.attname = 'deleted_at' and not a.attisdropped)`, T).Scan(&hasDeletedAt); err != nil {
+		t.Fatal(err)
+	}
+	if !hasDeletedAt {
+		t.Fatal("upgrade must add deleted_at to pre-release tables")
+	}
+}
+
+func TestDeletedPurgeKeepsParentWithLiveChild(t *testing.T) {
+	f := setup(t)
+	pr, err := f.publish(t, f.wsA, f.owner, purgeDependencyApp)
+	must(t, err)
+	var schema string
+	must(t, f.s.DB.QueryRow(ctx, `select schema_name from meadow.apps where id = $1`, pr.App.ID).Scan(&schema))
+	parentTable := quoteTestIdent(schema) + ".parents"
+	childTable := quoteTestIdent(schema) + ".children"
+
+	var parentID string
+	must(t, f.s.DB.QueryRow(ctx, `insert into `+parentTable+` (title) values ($1) returning id`, "parent").Scan(&parentID))
+	var childID string
+	must(t, f.s.DB.QueryRow(ctx, `insert into `+childTable+` (parent_id, label) values ($1, $2) returning id`, parentID, "live child").Scan(&childID))
+	if _, err := f.s.DB.Exec(ctx, `update `+parentTable+` set deleted_at = now() - interval '31 days' where id = $1`, parentID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.PurgeDeletedRows(ctx); err != nil {
+		t.Fatalf("purge: %v", err)
+	}
+	var n int
+	if err := f.s.DB.QueryRow(ctx, `select count(*) from `+parentTable+` where id = $1`, parentID).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("expired parent with live child must be kept, found %d", n)
+	}
+	_ = childID
+}
+
+func TestDeletedPurgeKeepsParentWithRetainedArchivedChild(t *testing.T) {
+	f := setup(t)
+	pr, err := f.publish(t, f.wsA, f.owner, purgeDependencyApp)
+	must(t, err)
+	var schema string
+	must(t, f.s.DB.QueryRow(ctx, `select schema_name from meadow.apps where id = $1`, pr.App.ID).Scan(&schema))
+	parentTable := quoteTestIdent(schema) + ".parents"
+	childTable := quoteTestIdent(schema) + ".children"
+
+	var parentID, childID string
+	must(t, f.s.DB.QueryRow(ctx, `insert into `+parentTable+` (title) values ($1) returning id`, "parent").Scan(&parentID))
+	must(t, f.s.DB.QueryRow(ctx, `insert into `+childTable+` (parent_id, label) values ($1, $2) returning id`, parentID, "archived child").Scan(&childID))
+	if _, err := f.s.DB.Exec(ctx, `update `+parentTable+` set deleted_at = now() - interval '31 days' where id = $1`, parentID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.DB.Exec(ctx, `update `+childTable+` set deleted_at = now() - interval '2 days' where id = $1`, childID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.PurgeDeletedRows(ctx); err != nil {
+		t.Fatalf("purge: %v", err)
+	}
+	var n int
+	if err := f.s.DB.QueryRow(ctx, `select count(*) from `+parentTable+` where id = $1`, parentID).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("expired parent with retained archived child must be kept, found %d", n)
 	}
 }
