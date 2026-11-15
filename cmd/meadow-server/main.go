@@ -197,6 +197,9 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 	if err := svc.EnsureInstanceAdmins(ctx); err != nil {
 		return fmt.Errorf("ensure instance admins: %w", err)
 	}
+	if err := svc.UpgradeArchiveDDL(ctx, log); err != nil {
+		return fmt.Errorf("archive DDL upgrade: %w", err)
+	}
 	if migrateOnly {
 		// A migrate job reports a failed seed with a non-zero exit.
 		return seedErr

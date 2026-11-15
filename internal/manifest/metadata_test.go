@@ -140,6 +140,76 @@ func TestForceRLSRemovedBeforeMigrationDML(t *testing.T) {
 	}
 }
 
+func TestUniqueColumnsPartialOnDeletedAt(t *testing.T) {
+	src := strings.Replace(metaApp, "      title: { type: text, required: true }",
+		"      title: { type: text, required: true, unique: true }", 1)
+	sql := planSQLText(t, nil, mustParse(t, src))
+	if !strings.Contains(sql, `create unique index if not exists "items_title_key" on "app_meta"."items" ("title") where deleted_at is null`) {
+		t.Fatalf("unique must be partial on deleted_at is null:\n%s", sql)
+	}
+	if strings.Contains(sql, `add constraint "items_title_key" unique`) {
+		t.Fatal("unique must use a partial index, not a table constraint")
+	}
+	if !strings.Contains(sql, "indpred is null") || !strings.Contains(sql, "i.indnkeyatts = 1") || !strings.Contains(sql, "idx.constraint_name") {
+		t.Fatalf("archive upgrade must replace the legacy unfiltered unique index:\n%s", sql)
+	}
+}
+
+func TestArchivedRowsIndexOnEachTable(t *testing.T) {
+	sql := planSQLText(t, nil, mustParse(t, metaApp))
+	want := `create index if not exists "items_deleted_at_idx" on "app_meta"."items" (deleted_at) where deleted_at is not null`
+	if !strings.Contains(sql, want) {
+		t.Fatalf("missing archived-row index:\n%s", sql)
+	}
+}
+
+func TestRenameTableDropsOldSoftDeleteTrigger(t *testing.T) {
+	old := mustParse(t, metaApp)
+	nextSrc := strings.Replace(metaApp, "  items:\n", "  notes:\n    rename_from: items\n", 1)
+	sql := planSQLText(t, old, mustParse(t, nextSrc))
+	if !strings.Contains(sql, `drop trigger if exists "items_soft_delete" on "app_meta"."notes"`) {
+		t.Fatalf("rename must drop the old soft-delete trigger name:\n%s", sql)
+	}
+}
+
+func TestExportArchiveFilterContractChangeDestructive(t *testing.T) {
+	n := Names{Schema: "app_x", ExportSchema: "exports_app_x", Role: "app_x_rt", WorkspaceID: "00000000-0000-0000-0000-000000000000"}
+	baseTbl := `
+manifest: 1
+name: Test
+slug: test-app
+tables:
+  items:
+    columns:
+      title: { type: text, required: true }
+    rls:
+      select: "true"
+      insert: "true"
+`
+	exp := `
+exports:
+  - name: items_v1
+    kind: view
+    visibility: protected
+    sql: select id, title from items
+    columns: { id: uuid, title: text }
+`
+	filtered := strings.Replace(exp, "from items", "from items where deleted_at is null", 1)
+	old := mustParse(t, baseTbl+exp)
+	next := mustParse(t, baseTbl+filtered)
+	p := BuildPlan(old, next, n)
+	var rep *Step
+	for i := range p.Steps {
+		if p.Steps[i].Op == "replace_export_view" && p.Steps[i].Target == "items_v1" {
+			rep = &p.Steps[i]
+			break
+		}
+	}
+	if rep == nil || !rep.Destructive {
+		t.Fatalf("adding archive filter to an export must be destructive; plan: %+v", p.Steps)
+	}
+}
+
 func TestDeclaringMetadataColumnsIsRejected(t *testing.T) {
 	for _, col := range []string{"updated_by", "deleted_at", "deleted_by"} {
 		src := strings.Replace(metaApp, "      title: { type: text, required: true }",

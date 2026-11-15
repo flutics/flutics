@@ -1141,7 +1141,7 @@ Optional **Update now** (`MEADOW_UPDATER_URL`, `MEADOW_UPDATER_TOKEN`) runs
 the Watchtower HTTP API in the background (the admin API returns `202` once the
 backup finishes). The dump uses `MEADOW_BACKUP_DATABASE_URL` when set,
 otherwise `MEADOW_ADMIN_DATABASE_URL`, otherwise `DATABASE_URL` — the role must
-bypass `FORCE ROW LEVEL SECURITY` (the runtime app role cannot). The all-in-one image sets `MEADOW_BACKUP_DATABASE_URL` to a dedicated
+be able to read all rows (the runtime app role is restricted by row-level security). The all-in-one image sets `MEADOW_BACKUP_DATABASE_URL` to a dedicated
 `meadow_backup` role (password in `/data/postgres/.backup_pw`). See
 [`docs/hosting/operations.md`](docs/hosting/operations.md)
 and [`docs/hosting/examples/docker-compose-watchtower.yml`](docs/hosting/examples/docker-compose-watchtower.yml).
