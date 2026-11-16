@@ -151,7 +151,7 @@ func infraImport(args []string) error {
 	f := flag.NewFlagSet("infra import", flag.ExitOnError)
 	out := f.String("o", "meadow.config.yaml", "output file (- for stdout)")
 	wsFlag := f.String("workspace", "", "workspace slug")
-	instance := f.Bool("instance", false, "export instance branding")
+	instance := f.Bool("instance", false, "export instance branding and identity")
 	dir := f.String("dir", "", "write a config directory (platform.yaml + workspaces/<slug>.yaml)")
 	parse(f, args)
 
@@ -161,7 +161,7 @@ func infraImport(args []string) error {
 	}
 	if *dir != "" {
 		if *instance || *wsFlag != "" || *out != "meadow.config.yaml" {
-			return errors.New("--dir exports every workspace and the instance branding; it cannot be combined with --instance, --workspace or -o")
+			return errors.New("--dir exports every workspace and instance settings; it cannot be combined with --instance, --workspace or -o")
 		}
 		return infraImportDir(*dir, c)
 	}
@@ -253,7 +253,7 @@ func infraPlan(args []string) error {
 	f := flag.NewFlagSet("infra plan", flag.ExitOnError)
 	file := f.String("file", "", "configuration file (overrides positional FILE)")
 	f.StringVar(file, "f", "", "configuration file (overrides positional FILE)")
-	instance := f.Bool("instance", false, "plan instance branding")
+	instance := f.Bool("instance", false, "plan instance branding and identity")
 	wsFlag := f.String("workspace", "", "workspace slug")
 	pos := parse(f, args)
 	path := configFileArg(pos, *file)
@@ -303,7 +303,7 @@ func infraApply(args []string) error {
 	file := f.String("file", "", "configuration file (overrides positional FILE)")
 	f.StringVar(file, "f", "", "configuration file (overrides positional FILE)")
 	auto := f.Bool("auto-approve", false, "apply without prompting")
-	instance := f.Bool("instance", false, "apply instance branding")
+	instance := f.Bool("instance", false, "apply instance branding and identity")
 	wsFlag := f.String("workspace", "", "workspace slug")
 	pos := parse(f, args)
 	path := configFileArg(pos, *file)

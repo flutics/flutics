@@ -28,10 +28,13 @@ const (
 )
 
 type scimCtx struct {
-	w    http.ResponseWriter
-	r    *http.Request
-	wsID string
-	s    *Server
+	w     http.ResponseWriter
+	r     *http.Request
+	wsID  string
+	ws    *core.Workspace // nil for an instance token
+	inst  bool
+	orgID string
+	s     *Server
 }
 
 func (s *Server) mountSCIM(mux *http.ServeMux) {
@@ -47,7 +50,20 @@ func (s *Server) mountSCIM(mux *http.ServeMux) {
 				scimErr(w, 401, "invalid bearer token")
 				return
 			}
-			c := &scimCtx{w: w, r: r, wsID: wsID, s: s}
+			c := &scimCtx{w: w, r: r, wsID: wsID, s: s, inst: wsID == ""}
+			if c.inst {
+				// An instance token provisions the whole directory: people in
+				// the org and the groups their rules turn into memberships.
+				org, err := s.Svc.DefaultOrgID(r.Context())
+				if err != nil {
+					scimErr(w, 500, "internal error")
+					return
+				}
+				c.orgID = org
+			} else if c.ws, err = s.Svc.GetWorkspace(r.Context(), wsID); err != nil {
+				scimErr(w, 401, "invalid bearer token")
+				return
+			}
 			if err := f(c); err != nil {
 				if e, ok := core.AsError(err); ok {
 					scimErr(w, e.Status, e.Msg)
@@ -188,11 +204,39 @@ func scimBool(v any) (bool, bool) {
 	return false, false
 }
 
+// scope returns the workspace id for a workspace token, or the empty string for
+// an instance token, which is the value every core call treats as instance scope.
+func (c *scimCtx) scope() string { return c.wsID }
+
+// org resolves the tenant a SCIM user belongs to: the token's workspace, or the
+// default org for an instance token.
+func (c *scimCtx) org(ctx context.Context) (string, error) {
+	if c.inst {
+		return c.orgID, nil
+	}
+	w, err := c.s.Svc.GetWorkspace(ctx, c.wsID)
+	if err != nil {
+		return "", err
+	}
+	return w.OrgID, nil
+}
+
 func (c *scimCtx) userResource(u *core.User) map[string]any {
 	given, family, _ := strings.Cut(u.Name, " ")
 	groups := []map[string]string{}
-	rows, err := c.s.Svc.DB.Query(c.r.Context(), `select g.id, g.name from meadow.group_members gm join meadow.groups g on g.id = gm.group_id where gm.user_id = $1 and g.workspace_id = $2`, u.ID, c.wsID)
-	if err == nil {
+	if c.inst {
+		// The directory's own groups, so the IdP sees what it provisioned.
+		if rows, err := c.s.Svc.DB.Query(c.r.Context(), `select g.id::text, g.display_name
+			from meadow.idp_group_members gm join meadow.idp_groups g on g.id = gm.group_id
+			where gm.user_id = $1 order by lower(g.display_name)`, u.ID); err == nil {
+			for rows.Next() {
+				var id, n string
+				rows.Scan(&id, &n)
+				groups = append(groups, map[string]string{"value": id, "display": n, "$ref": c.base() + "/Groups/" + id})
+			}
+			rows.Close()
+		}
+	} else if rows, err := c.s.Svc.DB.Query(c.r.Context(), `select g.id, g.name from meadow.group_members gm join meadow.groups g on g.id = gm.group_id where gm.user_id = $1 and g.workspace_id = $2`, u.ID, c.wsID); err == nil {
 		for rows.Next() {
 			var id, n string
 			rows.Scan(&id, &n)
@@ -252,7 +296,7 @@ func scimListUsers(c *scimCtx) error {
 	if err != nil {
 		return err
 	}
-	us, err := c.s.Svc.ListMembers(c.r.Context(), c.wsID)
+	us, err := c.listUsers()
 	if err != nil {
 		return err
 	}
@@ -285,20 +329,30 @@ func scimListUsers(c *scimCtx) error {
 	return c.listResponse(len(filtered), start, items)
 }
 
+// listUsers is the directory the token sees: one workspace's members, or every
+// person in the org for an instance token.
+func (c *scimCtx) listUsers() ([]*core.User, error) {
+	if c.inst {
+		return c.s.Svc.ListOrgUsers(c.r.Context(), c.orgID)
+	}
+	return c.s.Svc.ListMembers(c.r.Context(), c.wsID)
+}
+
 func (c *scimCtx) member(id string) (*core.User, error) {
 	u, err := c.s.Svc.GetUser(c.r.Context(), id)
-	if err != nil || !c.s.Svc.IsMember(c.r.Context(), c.wsID, u.ID) {
+	if err != nil {
+		return nil, &core.Error{Status: 404, Msg: "user not found"}
+	}
+	if c.inst {
+		if u.OrgID != c.orgID {
+			return nil, &core.Error{Status: 404, Msg: "user not found"}
+		}
+		return u, nil
+	}
+	if !c.s.Svc.IsMember(c.r.Context(), c.wsID, u.ID) {
 		return nil, &core.Error{Status: 404, Msg: "user not found"}
 	}
 	return u, nil
-}
-
-func (c *scimCtx) orgID(ctx context.Context) (string, error) {
-	w, err := c.s.Svc.GetWorkspace(ctx, c.wsID)
-	if err != nil {
-		return "", err
-	}
-	return w.OrgID, nil
 }
 
 func scimCreateUser(c *scimCtx) error {
@@ -311,32 +365,46 @@ func scimCreateUser(c *scimCtx) error {
 	if email == "" || !strings.Contains(email, "@") {
 		return &core.Error{Status: 400, Msg: "userName or a primary email is required"}
 	}
-	org, err := c.orgID(ctx)
+	org, err := c.org(ctx)
 	if err != nil {
 		return err
 	}
+	active, hasActive := scimBool(in.Active)
+	deactivate := hasActive && !active
 	u, err := c.s.Svc.FindUserByEmail(ctx, email)
-	if err == nil {
+	existing := err == nil
+	if existing {
 		if u.OrgID != org {
 			return &core.Error{Status: 409, Msg: "user already exists"}
 		}
-		if c.s.Svc.IsMember(ctx, c.wsID, u.ID) {
+		if !c.inst && c.s.Svc.IsMember(ctx, c.wsID, u.ID) {
 			return &core.Error{Status: 409, Msg: "user already exists"}
 		}
-		// Existing person (e.g. member of another workspace): link and add.
 		c.s.Svc.DB.Exec(ctx, `update meadow.users set external_id = coalesce($2, external_id) where id = $1`, u.ID, in.ExternalID)
+		if c.inst && !deactivate {
+			// Already provisioned in the org: nothing to create, and SCIM must
+			// see the same person rather than a duplicate.
+			u, _ = c.s.Svc.GetUser(ctx, u.ID)
+			return c.json(201, c.userResource(u))
+		}
 	} else {
 		u, err = c.s.Svc.CreateUser(ctx, org, email, in.displayName(), "", "scim", in.ExternalID)
 		if err != nil {
 			return err
 		}
 	}
-	if err := c.s.Svc.AddMember(ctx, c.wsID, u.ID, "scim"); err != nil {
-		return err
+	if deactivate {
+		// Deactivate before linking, so a refused last-admin change leaves no
+		// membership behind.
+		if err := c.s.Svc.SetDirectoryUserStatus(ctx, u.ID, "suspended"); err != nil {
+			return err
+		}
 	}
-	c.s.Svc.SetSubjectRoles(ctx, c.wsID, "user", u.ID, []string{c.s.Svc.BuiltinRoleID(ctx, "Member")})
-	if b, ok := scimBool(in.Active); ok && !b {
-		c.s.Svc.SetUserStatus(ctx, u.ID, "suspended")
+	if !c.inst {
+		if err := c.s.Svc.AddMember(ctx, c.wsID, u.ID, "scim"); err != nil {
+			return err
+		}
+		c.s.Svc.SetSubjectRoles(ctx, c.wsID, "user", u.ID, []string{c.s.Svc.BuiltinRoleID(ctx, "Member")})
 	}
 	c.s.Svc.Audit(ctx, c.wsID, "", "scim", "scim.user.create", email, nil)
 	u, _ = c.s.Svc.GetUser(ctx, u.ID)
@@ -372,7 +440,7 @@ func (c *scimCtx) applyUser(u *core.User, name, email *string, ext *string, acti
 		if !*active {
 			st = "suspended"
 		}
-		if err := c.s.Svc.SetUserStatus(ctx, u.ID, st); err != nil {
+		if err := c.s.Svc.SetDirectoryUserStatus(ctx, u.ID, st); err != nil {
 			return err
 		}
 		c.s.Svc.Audit(ctx, c.wsID, "", "scim", "scim.user."+st, u.Email, nil)
@@ -531,20 +599,19 @@ func scimPatchUser(c *scimCtx) error {
 }
 
 // scimDeleteUser deprovisions: the user leaves the workspace; with no other
-// memberships left they are suspended (sessions and tokens revoked).
+// memberships left they are suspended (sessions and tokens revoked). An instance
+// token provisions the directory, so it deprovisions from every workspace.
 func scimDeleteUser(c *scimCtx) error {
 	u, err := c.member(c.r.PathValue("id"))
 	if err != nil {
 		return err
 	}
 	ctx := c.r.Context()
-	if err := c.s.Svc.RemoveMember(ctx, c.wsID, u.ID); err != nil {
+	if err := c.s.Svc.DeprovisionDirectoryUser(ctx, u.ID, c.scope()); err != nil {
 		return err
 	}
-	var others int
-	c.s.Svc.DB.QueryRow(ctx, `select count(*) from meadow.workspace_members where user_id = $1`, u.ID).Scan(&others)
-	if others == 0 {
-		c.s.Svc.SetUserStatus(ctx, u.ID, "suspended")
+	if _, _, err := c.s.Svc.ClearIdPGroupMembership(ctx, u.ID); err != nil {
+		return err
 	}
 	c.s.Svc.Audit(ctx, c.wsID, "", "scim", "scim.user.delete", u.Email, nil)
 	c.w.WriteHeader(204)
@@ -564,20 +631,81 @@ type scimGroupIn struct {
 	Members     []scimMember `json:"members"`
 }
 
-func (c *scimCtx) groupResource(g *core.Group, withMembers bool) map[string]any {
+// scimGroupView is a group in either scope: a workspace's Meadow group or a
+// directory group an instance token provisions.
+type scimGroupView struct {
+	ID         string
+	Name       string
+	ExternalID string
+	Members    []scimMember
+}
+
+func (c *scimCtx) groupResource(g *scimGroupView, withMembers bool) map[string]any {
 	r := map[string]any{"schemas": []string{scimGroup}, "id": g.ID, "displayName": g.Name,
 		"meta": map[string]any{"resourceType": "Group", "location": c.base() + "/Groups/" + g.ID}}
-	if g.ExternalID != nil {
-		r["externalId"] = *g.ExternalID
+	if g.ExternalID != "" {
+		r["externalId"] = g.ExternalID
 	}
 	if withMembers {
 		ms := []map[string]string{}
 		for _, m := range g.Members {
-			ms = append(ms, map[string]string{"value": m.ID, "display": m.Name, "$ref": c.base() + "/Users/" + m.ID})
+			ms = append(ms, map[string]string{"value": m.Value, "display": m.Display, "$ref": c.base() + "/Users/" + m.Value})
 		}
 		r["members"] = ms
 	}
 	return r
+}
+
+func (c *scimCtx) listGroups() ([]*scimGroupView, error) {
+	ctx := c.r.Context()
+	if c.inst {
+		igs, err := c.s.Svc.ListIdPGroups(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]*scimGroupView, 0, len(igs))
+		for _, g := range igs {
+			v := &scimGroupView{ID: g.ID, Name: g.Name, ExternalID: g.ExternalID}
+			for _, id := range g.MemberIDs {
+				name := ""
+				if u, err := c.s.Svc.GetUser(ctx, id); err == nil {
+					name = u.Name
+				}
+				v.Members = append(v.Members, scimMember{Value: id, Display: name})
+			}
+			out = append(out, v)
+		}
+		return out, nil
+	}
+	gs, err := c.s.Svc.ListGroups(ctx, c.wsID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*scimGroupView, 0, len(gs))
+	for _, g := range gs {
+		v := &scimGroupView{ID: g.ID, Name: g.Name}
+		if g.ExternalID != nil {
+			v.ExternalID = *g.ExternalID
+		}
+		for _, m := range g.Members {
+			v.Members = append(v.Members, scimMember{Value: m.ID, Display: m.Name})
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+func (c *scimCtx) group(id string) (*scimGroupView, error) {
+	gs, err := c.listGroups()
+	if err != nil {
+		return nil, err
+	}
+	for _, g := range gs {
+		if g.ID == id {
+			return g, nil
+		}
+	}
+	return nil, &core.Error{Status: 404, Msg: "group not found"}
 }
 
 func scimListGroups(c *scimCtx) error {
@@ -585,12 +713,12 @@ func scimListGroups(c *scimCtx) error {
 	if err != nil {
 		return err
 	}
-	gs, err := c.s.Svc.ListGroups(c.r.Context(), c.wsID)
+	gs, err := c.listGroups()
 	if err != nil {
 		return err
 	}
 	withMembers := !strings.Contains(strings.ToLower(c.r.URL.Query().Get("excludedAttributes")), "members")
-	filtered := []*core.Group{}
+	filtered := []*scimGroupView{}
 	for _, g := range gs {
 		switch attr {
 		case "":
@@ -599,7 +727,7 @@ func scimListGroups(c *scimCtx) error {
 				continue
 			}
 		case "externalid":
-			if g.ExternalID == nil || *g.ExternalID != val {
+			if g.ExternalID != val {
 				continue
 			}
 		case "id":
@@ -619,19 +747,11 @@ func scimListGroups(c *scimCtx) error {
 	return c.listResponse(len(filtered), start, items)
 }
 
-func (c *scimCtx) group(id string) (*core.Group, error) {
-	g, err := c.s.Svc.GetGroup(c.r.Context(), c.wsID, id)
-	if err != nil {
-		return nil, &core.Error{Status: 404, Msg: "group not found"}
-	}
-	return g, nil
-}
-
 func (c *scimCtx) memberIDs(ms []scimMember) ([]string, error) {
 	out := []string{}
 	for _, m := range ms {
 		if _, err := c.member(m.Value); err != nil {
-			return nil, &core.Error{Status: 400, Msg: fmt.Sprintf("member %s is not provisioned in this workspace", m.Value)}
+			return nil, &core.Error{Status: 400, Msg: fmt.Sprintf("member %s is not provisioned", m.Value)}
 		}
 		out = append(out, m.Value)
 	}
@@ -639,7 +759,37 @@ func (c *scimCtx) memberIDs(ms []scimMember) ([]string, error) {
 }
 
 func (c *scimCtx) markSynced(groupID string) {
+	if c.inst {
+		return
+	}
 	c.s.Svc.DB.Exec(c.r.Context(), `update meadow.groups set synced_at = now(), source = 'scim' where id = $1 and source in ('local','scim')`, groupID)
+}
+
+// syncGroupMembers stores a group's membership in its own scope and applies the
+// IdP rules the membership selects.
+func (c *scimCtx) syncGroupMembers(g *scimGroupView, ids []string) error {
+	ctx := c.r.Context()
+	if c.inst {
+		_, _, err := c.s.Svc.SetSCIMGroupMembers(ctx, g.Name, ids)
+		return err
+	}
+	if err := c.s.Svc.SetGroupMembers(ctx, c.wsID, g.ID, ids); err != nil {
+		return err
+	}
+	c.markSynced(g.ID)
+	if _, _, err := c.s.Svc.SetSCIMGroupMembers(ctx, scimGroupKey(g), ids); err != nil {
+		return err
+	}
+	return nil
+}
+
+// scimGroupKey is what rules match: the IdP's externalId when there is one,
+// else the display name.
+func scimGroupKey(g *scimGroupView) string {
+	if g.ExternalID != "" {
+		return g.ExternalID
+	}
+	return g.Name
 }
 
 func scimCreateGroup(c *scimCtx) error {
@@ -652,17 +802,33 @@ func scimCreateGroup(c *scimCtx) error {
 	if err != nil {
 		return err
 	}
-	g, err := c.s.Svc.CreateGroup(ctx, c.wsID, in.DisplayName, "", "scim", in.ExternalID)
-	if err != nil {
-		return err
+	ext := ""
+	if in.ExternalID != nil {
+		ext = *in.ExternalID
 	}
-	if len(ids) > 0 {
-		if err := c.s.Svc.SetGroupMembers(ctx, c.wsID, g.ID, ids); err != nil {
+	var g *scimGroupView
+	if c.inst {
+		ig, err := c.s.Svc.CreateIdPGroup(ctx, in.DisplayName, ext)
+		if err != nil {
 			return err
 		}
+		_, _, err = c.s.Svc.SetSCIMGroupMembers(ctx, scimGroupKey(&scimGroupView{Name: ig.Name, ExternalID: ig.ExternalID}), ids)
+		if err != nil {
+			return err
+		}
+		g, _ = c.group(ig.ID)
+	} else {
+		mg, err := c.s.Svc.CreateGroup(ctx, c.wsID, in.DisplayName, "", "scim", in.ExternalID)
+		if err != nil {
+			return err
+		}
+		g = &scimGroupView{ID: mg.ID, Name: mg.Name, ExternalID: ext}
+		if err := c.syncGroupMembers(g, ids); err != nil {
+			return err
+		}
+		g, _ = c.group(mg.ID)
 	}
 	c.s.Svc.Audit(ctx, c.wsID, "", "scim", "scim.group.create", g.Name, nil)
-	g, _ = c.group(g.ID)
 	return c.json(201, c.groupResource(g, true))
 }
 
@@ -688,17 +854,25 @@ func scimPutGroup(c *scimCtx) error {
 		return err
 	}
 	ctx := c.r.Context()
-	if in.DisplayName != "" && in.DisplayName != g.Name {
-		if err := c.s.Svc.UpdateGroup(ctx, c.wsID, g.ID, &in.DisplayName, nil); err != nil {
-			return err
-		}
-	}
-	if err := c.s.Svc.SetGroupMembers(ctx, c.wsID, g.ID, ids); err != nil {
+	if err := c.renameGroup(g, in.DisplayName); err != nil {
 		return err
 	}
-	c.markSynced(g.ID)
+	if err := c.syncGroupMembers(g, ids); err != nil {
+		return err
+	}
 	g, _ = c.group(g.ID)
+	c.s.Svc.Audit(ctx, c.wsID, "", "scim", "scim.group.update", g.Name, map[string]any{"members": len(ids)})
 	return c.json(200, c.groupResource(g, true))
+}
+
+func (c *scimCtx) renameGroup(g *scimGroupView, name string) error {
+	if name == "" || name == g.Name {
+		return nil
+	}
+	if c.inst {
+		return c.s.Svc.RenameIdPGroup(c.r.Context(), g.ID, name)
+	}
+	return c.s.Svc.UpdateGroup(c.r.Context(), c.wsID, g.ID, &name, nil)
 }
 
 var memberPathRe = regexp.MustCompile(`(?i)^members\[value eq "([^"]+)"\]$`)
@@ -715,7 +889,7 @@ func scimPatchGroup(c *scimCtx) error {
 	ctx := c.r.Context()
 	members := map[string]bool{}
 	for _, m := range g.Members {
-		members[m.ID] = true
+		members[m.Value] = true
 	}
 	parseMembers := func(v json.RawMessage) ([]string, error) {
 		var ms []scimMember
@@ -746,13 +920,17 @@ func scimPatchGroup(c *scimCtx) error {
 				}
 			case path == "displayname":
 				if s, ok := rawString(op.Value); ok {
-					if err := c.s.Svc.UpdateGroup(ctx, c.wsID, g.ID, &s, nil); err != nil {
+					if err := c.renameGroup(g, s); err != nil {
 						return err
 					}
 				}
 			case path == "externalid":
 				if s, ok := rawString(op.Value); ok {
-					c.s.Svc.DB.Exec(ctx, `update meadow.groups set external_id = $2 where id = $1`, g.ID, s)
+					if c.inst {
+						c.s.Svc.SetIdPGroupExternalID(ctx, g.ID, s)
+					} else {
+						c.s.Svc.DB.Exec(ctx, `update meadow.groups set external_id = $2 where id = $1`, g.ID, s)
+					}
 				}
 			case path == "":
 				var obj struct {
@@ -763,7 +941,7 @@ func scimPatchGroup(c *scimCtx) error {
 					return &core.Error{Status: 400, Msg: "invalid patch value"}
 				}
 				if obj.DisplayName != nil {
-					if err := c.s.Svc.UpdateGroup(ctx, c.wsID, g.ID, obj.DisplayName, nil); err != nil {
+					if err := c.renameGroup(g, *obj.DisplayName); err != nil {
 						return err
 					}
 				}
@@ -799,10 +977,9 @@ func scimPatchGroup(c *scimCtx) error {
 	for id := range members {
 		ids = append(ids, id)
 	}
-	if err := c.s.Svc.SetGroupMembers(ctx, c.wsID, g.ID, ids); err != nil {
+	if err := c.syncGroupMembers(g, ids); err != nil {
 		return err
 	}
-	c.markSynced(g.ID)
 	c.s.Svc.Audit(ctx, c.wsID, "", "scim", "scim.group.patch", g.Name, map[string]any{"members": len(ids)})
 	g, _ = c.group(g.ID)
 	return c.json(200, c.groupResource(g, true))
@@ -813,10 +990,20 @@ func scimDeleteGroup(c *scimCtx) error {
 	if err != nil {
 		return err
 	}
-	if err := c.s.Svc.DeleteGroup(c.r.Context(), c.wsID, g.ID); err != nil {
-		return err
+	ctx := c.r.Context()
+	if c.inst {
+		if err := c.s.Svc.DeleteIdPGroup(ctx, g.ID); err != nil {
+			return err
+		}
+	} else {
+		if _, _, err := c.s.Svc.ClearSCIMGroup(ctx, scimGroupKey(g)); err != nil {
+			return err
+		}
+		if err := c.s.Svc.DeleteGroup(ctx, c.wsID, g.ID); err != nil {
+			return err
+		}
 	}
-	c.s.Svc.Audit(c.r.Context(), c.wsID, "", "scim", "scim.group.delete", g.Name, nil)
+	c.s.Svc.Audit(ctx, c.wsID, "", "scim", "scim.group.delete", g.Name, nil)
 	c.w.WriteHeader(204)
 	return nil
 }

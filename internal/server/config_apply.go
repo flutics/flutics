@@ -134,7 +134,7 @@ func (s *Server) applyInstanceConfig(c *Ctx) error {
 		return &core.Error{Status: 400, Msg: err.Error()}
 	}
 	if len(doc.Roles) > 0 || len(doc.Groups) > 0 || doc.Settings != nil || len(doc.Connections) > 0 || doc.Workspace != "" {
-		return &core.Error{Status: 400, Msg: "instance config accepts only apiVersion and branding"}
+		return &core.Error{Status: 400, Msg: "instance config accepts only apiVersion, branding and identity"}
 	}
 
 	cur, err := s.Svc.GetInstanceBranding(c.R.Context())
@@ -157,14 +157,32 @@ func (s *Server) applyInstanceConfig(c *Ctx) error {
 			next.PrimaryColorDark = *v
 		}
 	}
-	sort.Slice(changes, func(i, j int) bool { return changes[i].Name < changes[j].Name })
-	res := &core.ApplyResult{OK: true, DryRun: in.DryRun, Changes: changes}
+	identityChanges, identityWarnings, err := s.Svc.PlanInstanceIdentity(c.R.Context(), doc.Identity)
+	if err != nil {
+		return err
+	}
+	changes = append(changes, identityChanges...)
+	sort.SliceStable(changes, func(i, j int) bool {
+		if changes[i].Kind != changes[j].Kind {
+			return changes[i].Kind < changes[j].Kind
+		}
+		return changes[i].Name < changes[j].Name
+	})
+	res := &core.ApplyResult{OK: true, DryRun: in.DryRun, Changes: changes, Warnings: identityWarnings}
 	if in.DryRun || len(changes) == 0 {
 		return c.OK(res)
 	}
-	if _, err := s.Svc.UpdateInstanceBranding(c.R.Context(), c.P.UserID, next); err != nil {
+	if doc.Branding != nil {
+		if _, err := s.Svc.UpdateInstanceBranding(c.R.Context(), c.P.UserID, next); err != nil {
+			return err
+		}
+	}
+	if _, err := s.Svc.ApplyInstanceIdentity(c.R.Context(), c.P.UserID, doc, false); err != nil {
 		return err
 	}
+	// A changed issuer or client must not keep serving the cached discovery,
+	// including workspace fallbacks that resolved to the instance provider.
+	s.oidc.clear()
 	s.Svc.Audit(c.R.Context(), "", c.P.UserID, "", "config.apply.instance", "", map[string]any{"changes": len(changes), "dry_run": in.DryRun})
 	return c.OK(res)
 }

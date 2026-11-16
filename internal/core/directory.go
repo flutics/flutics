@@ -193,6 +193,15 @@ func (s *Service) RemoveMember(ctx context.Context, wsID, userID string) error {
 		return err
 	}
 	defer tx.Rollback(ctx)
+	if err := removeMemberTx(ctx, tx, wsID, userID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// removeMemberTx is RemoveMember inside a caller's transaction, so a
+// deprovision can remove the membership and change the status atomically.
+func removeMemberTx(ctx context.Context, tx pgx.Tx, wsID, userID string) error {
 	tx.Exec(ctx, `delete from meadow.group_members where user_id = $2 and group_id in (select id from meadow.groups where workspace_id = $1)`, wsID, userID)
 	tx.Exec(ctx, `delete from meadow.role_bindings where workspace_id = $1 and subject_type = 'user' and subject_id = $2`, wsID, userID)
 	tx.Exec(ctx, `delete from meadow.shares where subject_type = 'user' and subject_id = $2 and (
@@ -207,7 +216,55 @@ func (s *Service) RemoveMember(ctx context.Context, wsID, userID string) error {
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return tx.Commit(ctx)
+	return nil
+}
+
+// ListOrgUsers lists every user in an org, which is the directory an instance
+// SCIM token provisions.
+func (s *Service) ListOrgUsers(ctx context.Context, orgID string) ([]*User, error) {
+	rows, err := s.DB.Query(ctx, `select `+userCols+` from meadow.users where org_id = $1 order by name`, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []*User{}
+	for rows.Next() {
+		u, err := scanUser(rows)
+		if err != nil {
+			return nil, err
+		}
+		u.Groups, u.Roles = []Ref{}, []Ref{}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+// removeAllMembersTx deprovisions a person everywhere, for an instance SCIM
+// token that has no single workspace to remove them from.
+func removeAllMembersTx(ctx context.Context, tx pgx.Tx, userID string) error {
+	rows, err := tx.Query(ctx, `select workspace_id::text from meadow.workspace_members where user_id = $1`, userID)
+	if err != nil {
+		return err
+	}
+	var wsIDs []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		wsIDs = append(wsIDs, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, wsID := range wsIDs {
+		if err := removeMemberTx(ctx, tx, wsID, userID); err != nil && err != ErrNotFound {
+			return err
+		}
+	}
+	return nil
 }
 
 // ListMembers lists workspace members with their groups and direct roles.

@@ -2,6 +2,7 @@ import { registerSettingsPage } from '../registry';
 import { DataRetention, OAuthAdmin, SoftwareUpdates, Storage, Telemetry } from '../../pages/settings';
 import { InstanceBrandingAdmin } from '../branding-admin';
 import { InstanceAdminsAdmin } from '../instance-admins';
+import { InstanceIdentityAdmin } from '../instance-identity';
 import { SecretsAdmin } from '../secrets';
 import { InstanceServiceTokensAdmin } from '../serviceTokens';
 
@@ -12,6 +13,15 @@ registerSettingsPage({
   order: 15,
   visible: () => true,
   element: () => <InstanceAdminsAdmin />,
+});
+
+registerSettingsPage({
+  section: 'instance',
+  key: 'single-sign-on',
+  label: 'Single sign-on & SCIM',
+  order: 18,
+  visible: () => true,
+  element: () => <InstanceIdentityAdmin />,
 });
 
 registerSettingsPage({

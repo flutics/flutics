@@ -2,7 +2,24 @@
 
 ## Unreleased
 
+### Added
+- **Instance-wide identity management (MDW-106):** one OpenID Connect provider, one SSO
+  email-domain list, one SCIM endpoint and one IdP-group rule list now serve every
+  workspace, configured in **Settings → Instance → Single sign-on & SCIM** or in
+  `platform.yaml`. Rules map an IdP group to a workspace role and are re-evaluated on
+  sign-in, SCIM changes, `meadow apply` and **Re-evaluate now**; only memberships and
+  roles a rule created are revoked, so manual grants survive. An instance SCIM token
+  provisions the whole directory and deprovisions from every workspace. `platform.yaml`
+  gains `identity.oidc`, `identity.sso_email_domains` and `identity.mappings`, with the
+  client secret kept write-only through `client_secret.from_env`; plan/diff is
+  idempotent and export never contains the value. Migration 0044 makes the identity
+  tables nullable per scope, promotes only identical per-workspace provider configs to
+  the instance, and leaves conflicting workspace providers enabled with an admin warning
+  rather than guessing. Per-workspace SSO/SCIM rows and tokens keep working, and a workspace
+  without its own provider falls back to the instance one.
+
 ### Changed
+- **Instance identity safeguards:** SCIM cannot suspend or deprovision the last active instance administrator, even when several deactivations arrive at once: deactivating an instance admin locks the admin rows, rechecks for another active admin, and commits the status change with the membership removal in one transaction, while suspending anyone else takes no admin-wide lock. Instance-provider JIT cannot grant workspace access without a matching group rule.
 - **Plans app agent coordination:** expose only `set_item_status`, `claim_item` and `release_item` to MCP agents; plan notes and other actions remain unexposed.
 - **Connections merged into Settings (MDW-102):** the main-navigation Connections page is gone; `/connections` redirects into Settings. Settings → Account → **My connections** now lists every connection available to you with its status, the identity queries run under, and connect/disconnect actions (keypair connections show as no-sign-in-needed). Settings → Workspace → Connections additionally shows auth method, group gate, workspace role allowlist and used-by, and gained a per-connection **Test** (with connect-and-return) plus require-group / role narrowing in the enable form. After an OAuth connect without an explicit return path, users land back on My connections in their workspace.
 - **App-row deletion:** an authorized real `DELETE` archives the row for a fixed 30 days before system purge. The purge deletes FK children before parents, and republishing upgrades legacy `FORCE ROW LEVEL SECURITY` tables without granting the app role broader access. The startup upgrade is serialized by a cluster lock, and an app that fails it is logged and retried on the next start instead of blocking startup.
