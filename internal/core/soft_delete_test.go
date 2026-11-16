@@ -2,9 +2,14 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/meadow-platform/meadow/internal/db"
 )
 
 func TestPurgeDeleteSQLChecksEachInboundFKSeparately(t *testing.T) {
@@ -385,28 +390,182 @@ func TestAppTablesReturnsCatalogErrors(t *testing.T) {
 
 func TestUpgradeArchiveDDLOldSchema(t *testing.T) {
 	f, app := setupSoftDelete(t)
-	T := notesTable(t, f, app)
-	if _, err := f.s.DB.Exec(ctx, `alter table `+T+` force row level security`); err != nil {
-		t.Fatal(err)
+	schema := appSchema(t, f, app)
+	downgradeArchiveSchema(t, f, schema, "notes")
+
+	before := archiveState(t, f, schema, "notes")
+	if before.columns != 0 || before.trigger || before.index || before.restrictivePolicy || before.filteredRead || !before.forceRLS {
+		t.Fatalf("setup did not recreate a pre-release schema: %+v", before)
 	}
-	if _, err := f.s.DB.Exec(ctx, `alter table `+T+` drop column if exists deleted_at, drop column if exists deleted_by`); err != nil {
-		t.Fatal(err)
-	}
+
 	if err := f.s.UpgradeArchiveDDL(ctx, nil); err != nil {
 		t.Fatalf("upgrade: %v", err)
 	}
-	var hasDeletedAt, forceRLS bool
-	if err := f.s.DB.QueryRow(ctx, `select exists(
-		select 1 from pg_attribute a where a.attrelid = $1::regclass and a.attname = 'deleted_at' and not a.attisdropped),
-		(select relforcerowsecurity from pg_class where oid = $1::regclass)`, T).Scan(&hasDeletedAt, &forceRLS); err != nil {
-		t.Fatal(err)
+	after := archiveState(t, f, schema, "notes")
+	if after.columns != 3 {
+		t.Fatalf("upgrade must add updated_by/deleted_at/deleted_by to pre-release tables, got %+v", after)
 	}
-	if !hasDeletedAt {
-		t.Fatal("upgrade must add deleted_at to pre-release tables")
+	if !after.trigger {
+		t.Fatal("upgrade must create the archive trigger")
 	}
-	if forceRLS {
+	if !after.index {
+		t.Fatal("upgrade must create the archived-row index")
+	}
+	if !after.restrictivePolicy || !after.filteredRead {
+		t.Fatalf("upgrade must re-render the archive-aware policies, got %+v", after)
+	}
+	if after.forceRLS {
 		t.Fatal("upgrade must remove FORCE RLS from pre-release tables")
 	}
+
+	// The migration must be safe to run on every start.
+	if err := f.s.UpgradeArchiveDDL(ctx, nil); err != nil {
+		t.Fatalf("second upgrade: %v", err)
+	}
+
+	// And the migrated table must actually archive a real delete.
+	alice, carol := f.ident(t, f.alice, f.wsA), f.ident(t, f.carol, f.wsA)
+	id := createNote(t, f, app, alice, "survives the upgrade")
+	if _, err := f.s.RunAction(ctx, app, "delete_note", map[string]any{"id": id}, carol, nil); err != nil {
+		t.Fatalf("delete through the migrated schema: %v", err)
+	}
+	var deletedAt *string
+	if err := f.s.DB.QueryRow(ctx, `select deleted_at::text from `+notesTable(t, f, app)+` where id = $1`, id).Scan(&deletedAt); err != nil {
+		t.Fatalf("archived row must stay on disk: %v", err)
+	}
+	if deletedAt == nil {
+		t.Fatal("the migrated trigger must archive instead of physically deleting")
+	}
+}
+
+// upgradeArchiveDDLContinuesPastBrokenApp: one app that cannot be upgraded is
+// reported, but every other published app still gets its DDL.
+func TestUpgradeArchiveDDLContinuesPastBrokenApp(t *testing.T) {
+	f, app := setupSoftDelete(t)
+	healthySchema := appSchema(t, f, app)
+	downgradeArchiveSchema(t, f, healthySchema, "notes")
+
+	pr, err := f.publish(t, f.wsA, f.owner, purgeDependencyApp)
+	must(t, err)
+	brokenSchema := appSchema(t, f, pr.App.ID)
+	downgradeArchiveSchema(t, f, brokenSchema, "parents")
+	downgradeArchiveSchema(t, f, brokenSchema, "children")
+	if _, err := f.s.DB.Exec(ctx, `update meadow.app_versions set manifest = '"not a manifest"'::jsonb where id = (select current_version_id from meadow.apps where id = $1)`, pr.App.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	err = f.s.UpgradeArchiveDDL(ctx, nil)
+	if err == nil {
+		t.Fatal("a broken app must be reported to the caller")
+	}
+	if !strings.Contains(err.Error(), "manifest") {
+		t.Fatalf("error must name the failing app's manifest: %v", err)
+	}
+	if got := archiveState(t, f, healthySchema, "notes"); got.columns != 3 {
+		t.Fatalf("upgrade stopped at the broken app; healthy app was not upgraded: %+v", got)
+	}
+}
+
+// Instances that start together must serialize the upgrade: concurrent
+// `create index if not exists` on one table collides in the catalog.
+func TestUpgradeArchiveDDLTakesClusterLock(t *testing.T) {
+	f, app := setupSoftDelete(t)
+	downgradeArchiveSchema(t, f, appSchema(t, f, app), "notes")
+
+	held := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	releaseLock := func() { once.Do(func() { close(release) }) }
+	defer releaseLock()
+
+	lockErr := make(chan error, 1)
+	go func() {
+		lockErr <- db.WithLock(ctx, f.s.DB, db.LockArchiveDDL, func(*pgxpool.Conn) error {
+			close(held)
+			<-release
+			return nil
+		})
+	}()
+	<-held
+
+	done := make(chan error, 1)
+	go func() { done <- f.s.UpgradeArchiveDDL(ctx, nil) }()
+	select {
+	case err := <-done:
+		t.Fatalf("upgrade ran while another instance held the archive DDL lock: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+
+	releaseLock()
+	if err := <-lockErr; err != nil {
+		t.Fatalf("release archive DDL lock: %v", err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("upgrade after lock release: %v", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("upgrade did not run after the lock was released")
+	}
+}
+
+func appSchema(t *testing.T, f *fixture, app string) string {
+	t.Helper()
+	var schema string
+	must(t, f.s.DB.QueryRow(ctx, `select schema_name from meadow.apps where id = $1`, app).Scan(&schema))
+	return schema
+}
+
+// downgradeArchiveSchema recreates the pre-release layout of one app table:
+// FORCE RLS, no archive columns, and no archive trigger, index or policies.
+// The dependent objects must go before the columns they reference.
+func downgradeArchiveSchema(t *testing.T, f *fixture, schema, table string) {
+	t.Helper()
+	T := quoteTestIdent(schema) + "." + quoteTestIdent(table)
+	for _, stmt := range []string{
+		`alter table ` + T + ` force row level security`,
+		fmt.Sprintf(`drop trigger if exists %s on %s`, quoteTestIdent(table+"_soft_delete"), T),
+		fmt.Sprintf(`drop policy if exists meadow_soft_delete on %s`, T),
+		fmt.Sprintf(`drop policy if exists meadow_delete on %s`, T),
+		fmt.Sprintf(`drop policy if exists meadow_select on %s`, T),
+		fmt.Sprintf(`drop index if exists %s.%s`, quoteTestIdent(schema), quoteTestIdent(table+"_deleted_at_idx")),
+		`alter table ` + T + ` drop column if exists updated_by, drop column if exists deleted_at, drop column if exists deleted_by`,
+	} {
+		if _, err := f.s.DB.Exec(ctx, stmt); err != nil {
+			t.Fatalf("%s: %v", stmt, err)
+		}
+	}
+}
+
+type archiveStateInfo struct {
+	columns           int
+	trigger           bool
+	index             bool
+	restrictivePolicy bool
+	filteredRead      bool
+	forceRLS          bool
+}
+
+func archiveState(t *testing.T, f *fixture, schema, table string) archiveStateInfo {
+	t.Helper()
+	T := quoteTestIdent(schema) + "." + quoteTestIdent(table)
+	var s archiveStateInfo
+	if err := f.s.DB.QueryRow(ctx, `select
+		(select count(*) from pg_attribute a
+			where a.attrelid = $1::regclass and a.attname in ('updated_by', 'deleted_at', 'deleted_by') and not a.attisdropped),
+		exists (select 1 from pg_trigger where tgrelid = $1::regclass and tgname = $2 and not tgisinternal),
+		exists (select 1 from pg_index i join pg_class c on c.oid = i.indexrelid
+			where i.indrelid = $1::regclass and c.relname = $3),
+		exists (select 1 from pg_policy where polrelid = $1::regclass and polname = 'meadow_soft_delete'),
+		exists (select 1 from pg_policies where schemaname = $4 and tablename = $5
+			and policyname = 'meadow_select' and qual like '%deleted_at%'),
+		(select relforcerowsecurity from pg_class where oid = $1::regclass)`,
+		T, table+"_soft_delete", table+"_deleted_at_idx", schema, table).
+		Scan(&s.columns, &s.trigger, &s.index, &s.restrictivePolicy, &s.filteredRead, &s.forceRLS); err != nil {
+		t.Fatal(err)
+	}
+	return s
 }
 
 func TestDeletedPurgeKeepsParentWithLiveChild(t *testing.T) {

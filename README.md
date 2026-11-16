@@ -530,6 +530,9 @@ rows. The daily system purge physically removes archived rows after a fixed
 RESTRICT` relationships are respected. Republish upgrades existing tables by
 removing `FORCE ROW LEVEL SECURITY` (the restricted app role remains subject to
 RLS); this lets the trigger stamp archives while keeping purge access system-only.
+At startup the server applies the same upgrade to every published app, serialized
+by a cluster advisory lock; an app that cannot be upgraded is logged and retried
+on the next start rather than blocking startup.
 
 **Transaction actions** (`kind: transaction`) run ordered read-only
 **assertions** (single `SELECT` each, `FOR UPDATE` allowed), then ordered
