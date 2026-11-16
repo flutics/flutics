@@ -392,6 +392,11 @@ func scimCreateUser(c *scimCtx) error {
 			return err
 		}
 	}
+	if b, ok := scimBool(in.Active); ok && !b {
+		if err := c.s.Svc.GuardSCIMDeactivation(ctx, u.ID); err != nil {
+			return err
+		}
+	}
 	if !c.inst {
 		if err := c.s.Svc.AddMember(ctx, c.wsID, u.ID, "scim"); err != nil {
 			return err
@@ -434,6 +439,9 @@ func (c *scimCtx) applyUser(u *core.User, name, email *string, ext *string, acti
 		st := "active"
 		if !*active {
 			st = "suspended"
+			if err := c.s.Svc.GuardSCIMDeactivation(ctx, u.ID); err != nil {
+				return err
+			}
 		}
 		if err := c.s.Svc.SetUserStatus(ctx, u.ID, st); err != nil {
 			return err
@@ -602,6 +610,9 @@ func scimDeleteUser(c *scimCtx) error {
 		return err
 	}
 	ctx := c.r.Context()
+	if err := c.s.Svc.GuardSCIMDeactivation(ctx, u.ID); err != nil {
+		return err
+	}
 	if c.inst {
 		if err := c.s.Svc.RemoveFromAllWorkspaces(ctx, u.ID); err != nil {
 			return err
