@@ -152,6 +152,17 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 	if len(drops) > 0 {
 		p.add(Step{Op: "drop_export_views", Target: n.ExportSchema, SQL: drops, Note: "recreated below"})
 	}
+	// Existing tables were published with FORCE RLS. Migration DML runs as
+	// their owner, so remove FORCE before any per-table migration steps.
+	if old != nil {
+		noForce := []string{}
+		for _, t := range old.Tables {
+			noForce = append(noForce, fmt.Sprintf("alter table if exists %s.%s no force row level security", S, q(t.Name)))
+		}
+		if len(noForce) > 0 {
+			p.add(Step{Op: "no_force_rls", Target: n.Schema, SQL: noForce})
+		}
+	}
 
 	renamedFrom := map[string]string{} // old table name -> new table name (pending renames only)
 	for _, t := range next.Tables {
@@ -170,7 +181,8 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 				addTableHooks(p, t, n)
 				continue
 			}
-			sqls := []string{fmt.Sprintf("alter table %s.%s rename to %s", S, q(t.RenameFrom), q(t.Name))}
+			sqls := []string{fmt.Sprintf("alter table %s.%s rename to %s", S, q(t.RenameFrom), q(t.Name)),
+				fmt.Sprintf("drop trigger if exists %s on %s.%s", q(trunc63(t.RenameFrom+"_soft_delete")), S, q(t.Name))}
 			otRen := oldTables[t.RenameFrom]
 			if otRen != nil {
 				for _, c := range otRen.Columns {
@@ -201,7 +213,7 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 					if c.Unique || nc.Unique {
 						oldU, newU := uniqueName(t.RenameFrom, c.Name), uniqueName(t.Name, c.Name)
 						if oldU != newU {
-							sqls = append(sqls, fmt.Sprintf("alter table %s.%s rename constraint %s to %s", S, q(t.Name), oldU, newU))
+							sqls = append(sqls, fmt.Sprintf("alter index %s.%s rename to %s", S, oldU, newU))
 						}
 					}
 				}
@@ -237,6 +249,65 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 			}
 		}
 	}
+	// Archived rows: the app tables carry the metadata columns, and a BEFORE
+	// DELETE trigger turns a delete into an archive. Authorization is the DELETE
+	// policy; the trigger only decides whether the row is removed or kept.
+	if old != nil {
+		pc := []string{}
+		for _, t := range next.Tables {
+			T := S + "." + q(t.Name)
+			pc = append(pc,
+				fmt.Sprintf("alter table %s add column if not exists updated_by uuid", T),
+				fmt.Sprintf("alter table %s add column if not exists deleted_at timestamptz", T),
+				fmt.Sprintf("alter table %s add column if not exists deleted_by uuid", T))
+		}
+		if len(pc) > 0 {
+			p.add(Step{Op: "platform_columns", Target: n.Schema, SQL: pc})
+		}
+	}
+	sd := []string{fmt.Sprintf(`create or replace function %s.soft_delete() returns trigger
+  language plpgsql security definer set search_path = pg_catalog as $fn$
+begin
+  if old.deleted_at is not null then
+    return old; -- already archived: let the system purge through
+  end if;
+  execute format('update %%I.%%I set deleted_at = now(), deleted_by = meadow_rt.current_user_id() where id = $1', tg_table_schema, tg_table_name) using old.id;
+  return null; -- cancel the physical delete
+end $fn$`, S)}
+	for _, t := range next.Tables {
+		Tbl := S + "." + q(t.Name)
+		trg := q(trunc63(t.Name + "_soft_delete"))
+		sd = append(sd,
+			fmt.Sprintf("drop trigger if exists %s on %s", trg, Tbl),
+			fmt.Sprintf("create trigger %s before delete on %s for each row execute function %s.soft_delete()", trg, Tbl, S),
+			fmt.Sprintf("create index if not exists %s on %s (deleted_at) where deleted_at is not null", indexName(t.Name, []string{"deleted_at"}), Tbl))
+		for _, c := range t.Columns {
+			if c.Unique {
+				sd = append(sd,
+					fmt.Sprintf(`do $migration$ declare idx record; begin
+  for idx in
+    select ci.relname as index_name, con.conname as constraint_name
+    from pg_index i
+    join pg_class ti on ti.oid = i.indrelid
+    join pg_namespace ns on ns.oid = ti.relnamespace
+    join pg_class ci on ci.oid = i.indexrelid
+    left join pg_constraint con on con.conindid = i.indexrelid and con.contype = 'u'
+    where ns.nspname = %s and ti.relname = %s and i.indisunique
+      and i.indpred is null and i.indnkeyatts = 1
+      and i.indkey[0] = (select attnum from pg_attribute where attrelid = ti.oid and attname = %s and not attisdropped)
+  loop
+    if idx.constraint_name is not null then
+      execute format('alter table %%I.%%I drop constraint %%I', %s, %s, idx.constraint_name);
+    else
+      execute format('drop index %%I.%%I', %s, idx.index_name);
+    end if;
+  end loop;
+end $migration$`, QuoteLiteral(n.Schema), QuoteLiteral(t.Name), QuoteLiteral(c.Name), QuoteLiteral(n.Schema), QuoteLiteral(t.Name), QuoteLiteral(n.Schema)),
+					uniqueIndexSQL(Tbl, t.Name, c.Name))
+			}
+		}
+	}
+	p.add(Step{Op: "soft_delete", Target: n.Schema, SQL: sd})
 	// RLS policies are re-rendered on every publish.
 	pol := []string{}
 	for _, t := range next.Tables {
@@ -244,8 +315,10 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 		for _, opn := range []string{"select", "insert", "update", "delete"} {
 			pol = append(pol, fmt.Sprintf("drop policy if exists meadow_%s on %s", opn, T))
 		}
+		pol = append(pol, fmt.Sprintf("drop policy if exists meadow_soft_delete on %s", T))
 		if t.RLS.Select != "" {
-			pol = append(pol, fmt.Sprintf("create policy meadow_select on %s for select using (%s)", T, t.RLS.Select))
+			// Archived rows live in the table but are not readable by the app.
+			pol = append(pol, fmt.Sprintf("create policy meadow_select on %s for select using ((%s) and deleted_at is null)", T, t.RLS.Select))
 		}
 		if t.RLS.Insert != "" {
 			pol = append(pol, fmt.Sprintf("create policy meadow_insert on %s for insert with check (%s)", T, t.RLS.Insert))
@@ -254,8 +327,15 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 			pol = append(pol, fmt.Sprintf("create policy meadow_update on %s for update using (%s) with check (%s)", T, t.RLS.Update, t.RLS.Update))
 		}
 		if t.RLS.Delete != "" {
-			pol = append(pol, fmt.Sprintf("create policy meadow_delete on %s for delete using (%s)", T, t.RLS.Delete))
+			// The DELETE policy is the real authorization for a delete. Excluding
+			// archived rows keeps them system-only: an app can never hard-delete
+			// what it already archived.
+			pol = append(pol, fmt.Sprintf("create policy meadow_delete on %s for delete using ((%s) and deleted_at is null)", T, t.RLS.Delete))
 		}
+		// Restrictive on top of whatever the update policy allows: only the
+		// soft-delete trigger (security definer) may set the stamp. An app role
+		// that tries to set deleted_at itself violates this.
+		pol = append(pol, fmt.Sprintf("create policy meadow_soft_delete on %s as restrictive for update using (deleted_at is null) with check (deleted_at is null)", T))
 		if ot := oldTables[t.Name]; ot != nil && ot.RLS != t.RLS {
 			p.Notes = append(p.Notes, fmt.Sprintf("RLS policies on %s changed; review before publishing", t.Name))
 		}
@@ -293,7 +373,7 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 		st := Step{Op: "create_export_view", Target: name, SQL: sqls}
 		if oe := oldExports[name]; oe != nil {
 			st.Op = "replace_export_view"
-			if !sameContract(oe.Columns, e.Columns) {
+			if !exportSameContract(oe, e) {
 				st.Destructive = true
 				st.Note = "export contract changed; publish a new version (e.g. " + nextVersionName(name) + ") instead"
 			}
@@ -330,6 +410,17 @@ func sameContract(a, b []*Column) bool {
 		}
 	}
 	return true
+}
+
+func exportArchivesFilter(sql string) bool {
+	return strings.Contains(strings.ToLower(sql), "deleted_at is null")
+}
+
+func exportSameContract(a, b *Export) bool {
+	if !sameContract(a.Columns, b.Columns) {
+		return false
+	}
+	return exportArchivesFilter(a.SQL) == exportArchivesFilter(b.SQL)
 }
 
 func topoTables(ts []*Table) []*Table {
@@ -406,6 +497,18 @@ func checkExpr(c *Column) string {
 
 func checkName(t, c string) string  { return q(trunc63(t + "_" + c + "_chk")) }
 func uniqueName(t, c string) string { return q(trunc63(t + "_" + c + "_key")) }
+
+func uniqueIndexSQL(T, table, col string) string {
+	return fmt.Sprintf("create unique index if not exists %s on %s (%s) where deleted_at is null", uniqueName(table, col), T, q(col))
+}
+
+func dropUniqueSQL(schema, T, table, col string) []string {
+	name := uniqueName(table, col)
+	return []string{
+		fmt.Sprintf("alter table %s drop constraint if exists %s", T, name),
+		fmt.Sprintf("drop index if exists %s.%s", q(schema), name),
+	}
+}
 func indexName(t string, cols []string) string {
 	return q(trunc63(t + "_" + strings.Join(cols, "_") + "_idx"))
 }
@@ -419,14 +522,17 @@ func createTableSQL(t *Table, n Names) []string {
 	defs = append(defs,
 		"created_at timestamptz not null default now()",
 		"created_by uuid default meadow_rt.current_user_id()",
-		"updated_at timestamptz not null default now()")
+		"updated_at timestamptz not null default now()",
+		"updated_by uuid",
+		"deleted_at timestamptz",
+		"deleted_by uuid")
 	out := []string{fmt.Sprintf("create table %s (\n  %s\n)", T, strings.Join(defs, ",\n  "))}
 	for _, c := range t.Columns {
 		if ce := checkExpr(c); ce != "" {
 			out = append(out, fmt.Sprintf("alter table %s add constraint %s check (%s)", T, checkName(t.Name, c.Name), ce))
 		}
 		if c.Unique {
-			out = append(out, fmt.Sprintf("alter table %s add constraint %s unique (%s)", T, uniqueName(t.Name, c.Name), q(c.Name)))
+			out = append(out, uniqueIndexSQL(T, t.Name, c.Name))
 		}
 	}
 	for _, idx := range t.Indexes {
@@ -434,8 +540,7 @@ func createTableSQL(t *Table, n Names) []string {
 	}
 	out = append(out,
 		fmt.Sprintf("create trigger meadow_touch before update on %s for each row execute function meadow_rt.touch_updated_at()", T),
-		fmt.Sprintf("alter table %s enable row level security", T),
-		fmt.Sprintf("alter table %s force row level security", T))
+		fmt.Sprintf("alter table %s enable row level security", T))
 	return out
 }
 
@@ -509,7 +614,7 @@ func diffTableAddColumns(p *Plan, ot, t *Table, n Names) {
 				st.SQL = append(st.SQL, fmt.Sprintf("alter table %s add constraint %s check (%s)", T, checkName(t.Name, c.Name), ce))
 			}
 			if c.Unique {
-				st.SQL = append(st.SQL, fmt.Sprintf("alter table %s add constraint %s unique (%s)", T, uniqueName(t.Name, c.Name), q(c.Name)))
+				st.SQL = append(st.SQL, uniqueIndexSQL(T, t.Name, c.Name))
 			}
 			p.add(st)
 		}
@@ -573,11 +678,13 @@ func diffTableAlterColumns(p *Plan, ot, t *Table, n Names) {
 			p.add(Step{Op: "alter_check", Target: target, Destructive: narrows(oc, c), Note: "constraint changed", SQL: sqls})
 		}
 		if c.Unique != oc.Unique {
-			s := fmt.Sprintf("alter table %s drop constraint if exists %s", T, uniqueName(t.Name, c.Name))
+			var sqls []string
 			if c.Unique {
-				s = fmt.Sprintf("alter table %s add constraint %s unique (%s)", T, uniqueName(t.Name, c.Name), C)
+				sqls = append(dropUniqueSQL(n.Schema, T, t.Name, c.Name), uniqueIndexSQL(T, t.Name, c.Name))
+			} else {
+				sqls = dropUniqueSQL(n.Schema, T, t.Name, c.Name)
 			}
-			p.add(Step{Op: "alter_unique", Target: target, SQL: []string{s}})
+			p.add(Step{Op: "alter_unique", Target: target, SQL: sqls})
 		}
 	}
 }

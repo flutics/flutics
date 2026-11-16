@@ -27,7 +27,7 @@
   </header>
   <main>
     <div class="card">
-      <div class="meta"><span class="tag progress">In progress</span><span>Updated 2026-11-12</span></div>
+      <div class="meta"><span class="tag progress">In progress</span><span>Updated 2026-11-14</span></div>
       <h1>Roadmap</h1>
       <p class="lead">What is built, what comes next, what is deliberately out of scope, and why.</p>
       <ol class="toc">
@@ -113,6 +113,7 @@
         <li class="checked"><code>meadow apps delete SLUG [--yes] [--workspace WS]</code> deletes an app and drops its schema and data, resolving the app first so a bad slug 404s instead of prompting; authorization is unchanged (<code>apps:delete</code> plus workspace admin or creator)</li>
         <li class="checked">Distributed tracing (PR-18): OpenTelemetry spans for every HTTP request and every pgx query over OTLP/HTTP, off unless <code>MEADOW_OTLP_ENDPOINT</code> is set; the server span continues an incoming W3C <code>traceparent</code>, query spans never carry arguments, and access logs gain <code>trace_id</code></li>
         <li class="checked">Remote MCP ergonomics: <code>Retry-After</code> and a retry hint on 429, optional <code>workspace</code> for a bound token, <code>describe_app</code>, <code>publish_app</code> <code>can_manage</code>, signed <code>next_cursor</code> paging and trimmed dry-run output; arg and query descriptions reach the generated MCP schemas</li>
+        <li class="checked">App-row deletion archives rows on authorized real <code>DELETE</code>, hides them from reads/exports, and purges them after a fixed 30 days; expired FK children are removed before parents</li>
       </ul>
     </div>
 
@@ -195,6 +196,7 @@ meadow action plans release_item --workspace main --args '{
             <tr><td class="nowrap">2026-11-12</td><td>Service tokens use the existing API-token storage with a token kind and nullable personal owner: service rows are bound to one workspace and have no user principal. Middleware uses only the stored permission scopes, while session-gated workspace-admin routes create, list and revoke tokens. Only hashes are stored; the creator is audit metadata, not an authorization source.</td></tr>
             <tr><td class="nowrap">2026-11-14</td><td>The Plans app exposes only item status and claim/release actions to MCP agents, so agents can follow the required ticket-lock protocol without exposing note or delete actions.</td></tr>
             <tr><td class="nowrap">2026-11-14</td><td>Connections live under Settings: legacy links route workspace admins to Workspace → Connections, instance-only admins to Instance → Connections, and members to My connections. Keep the old page key accepted while filtering removed favorites; OAuth credentials remain per user and connection (shared across aliases), and connection tests do not replace app-query group/role checks.</td></tr>
+            <tr><td class="nowrap">2026-11-14</td><td>App-row deletion is a real authorized <code>DELETE</code> archived by a trigger, with a fixed 30-day retention window. The system purge removes restricted-FK children before parents; upgrades remove <code>FORCE ROW LEVEL SECURITY</code> so the security-definer trigger can stamp rows while runtime app roles remain restricted by RLS.</td></tr>
 
             <tr><td class="nowrap">2026-11-12</td><td>Config-as-code exports preserve SCIM group provenance as informational <code>source: scim</code>/<code>external_id</code> fields. Dry-run plans label protected SCIM membership or name drift as blocked warnings while apply retains its validation error; <code>--file</code>/<code>-f</code> overrides a positional config path.</td></tr>
             <tr><td class="nowrap">2026-11-11</td><td>Config as code (MDW-30) is a declarative <code>meadow.config.yaml</code> applied by <code>meadow apply</code> through <code>POST …/config/apply</code> (workspace, <code>workspaces:update</code>) and <code>POST /api/v1/admin/config/apply</code> (instance admin). Reconciliation plans first and writes only when the whole file validates; it creates and updates but never prunes, and instance scope is limited to branding so secrets stay out of git.</td></tr>

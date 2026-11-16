@@ -522,6 +522,18 @@ schema plus granted export views, and RLS policies call
 `current_user_id()` / `has_group()`. Arguments are typed, bound as parameters,
 and limited (rows, statement timeout, per-user rate limits).
 
+App tables include Meadow-managed `updated_by`, `deleted_at` and `deleted_by`
+columns. A permitted `delete_data` action issues a real `DELETE`, which a
+security-definer trigger turns into an archive; reads and exports hide archived
+rows. The daily system purge physically removes archived rows after a fixed
+30-day retention window, deleting FK children before parents so `ON DELETE
+RESTRICT` relationships are respected. Republish upgrades existing tables by
+removing `FORCE ROW LEVEL SECURITY` (the restricted app role remains subject to
+RLS); this lets the trigger stamp archives while keeping purge access system-only.
+At startup the server applies the same upgrade to every published app, serialized
+by a cluster advisory lock; an app that cannot be upgraded is logged and retried
+on the next start rather than blocking startup.
+
 **Transaction actions** (`kind: transaction`) run ordered read-only
 **assertions** (single `SELECT` each, `FOR UPDATE` allowed), then ordered
 **mutations** (`sequence.next`, `insert` with optional `into` to capture the new
@@ -1132,7 +1144,7 @@ Optional **Update now** (`MEADOW_UPDATER_URL`, `MEADOW_UPDATER_TOKEN`) runs
 the Watchtower HTTP API in the background (the admin API returns `202` once the
 backup finishes). The dump uses `MEADOW_BACKUP_DATABASE_URL` when set,
 otherwise `MEADOW_ADMIN_DATABASE_URL`, otherwise `DATABASE_URL` — the role must
-bypass `FORCE ROW LEVEL SECURITY` (the runtime app role cannot). The all-in-one image sets `MEADOW_BACKUP_DATABASE_URL` to a dedicated
+be able to read all rows (the runtime app role is restricted by row-level security). The all-in-one image sets `MEADOW_BACKUP_DATABASE_URL` to a dedicated
 `meadow_backup` role (password in `/data/postgres/.backup_pw`). See
 [`docs/hosting/operations.md`](docs/hosting/operations.md)
 and [`docs/hosting/examples/docker-compose-watchtower.yml`](docs/hosting/examples/docker-compose-watchtower.yml).
