@@ -27,6 +27,7 @@ const (
 	LockUploadCleanup int64 = 727004 // staged upload garbage collection
 	LockDirectorySync int64 = 727005 // Google Workspace directory sync
 	LockDeletedPurge  int64 = 727006 // hard-delete of archived app rows
+	LockArchiveDDL    int64 = 727007 // archive metadata DDL for published apps
 )
 
 // Options tune the pool. Zero values keep defaults (MaxConns 20).

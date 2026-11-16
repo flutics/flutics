@@ -250,7 +250,16 @@ func archiveUpgradeSteps(m *manifest.Manifest, n manifest.Names) []manifest.Step
 // UpgradeArchiveDDL applies idempotent archive metadata DDL (columns, trigger,
 // policies) for every published app so pre-release schemas work without republish.
 // A per-app failure is logged; remaining apps are attempted and errors returned.
+// Instances that start together take turns on the archive DDL lock: concurrent
+// `create index if not exists` on the same table can still collide in the
+// catalog, so the whole pass is serialized across the cluster.
 func (s *Service) UpgradeArchiveDDL(ctx context.Context, log *slog.Logger) error {
+	return db.WithLock(ctx, s.DB, db.LockArchiveDDL, func(*pgxpool.Conn) error {
+		return s.upgradeArchiveDDL(ctx, log)
+	})
+}
+
+func (s *Service) upgradeArchiveDDL(ctx context.Context, log *slog.Logger) error {
 	rows, err := s.DB.Query(ctx, `select a.id, a.workspace_id, a.schema_name, v.manifest
 		from meadow.apps a
 		join meadow.app_versions v on v.id = a.current_version_id
