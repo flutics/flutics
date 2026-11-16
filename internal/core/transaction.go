@@ -535,7 +535,9 @@ func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntim
 			return 0, err
 		}
 		params := wparams
-		sql := fmt.Sprintf("delete from %s where %s returning id", T, whereSQL)
+		// A real DELETE: the DELETE policy authorizes it, and the soft-delete
+		// trigger archives the row instead of removing it.
+		sql := fmt.Sprintf("delete from %s where (%s) and deleted_at is null returning id", T, whereSQL)
 		rows, err := tx.Query(ctx, sql, params...)
 		if err != nil {
 			return 0, mapPgErr(err)
@@ -545,8 +547,14 @@ func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntim
 			return 0, mapPgErr(err)
 		}
 		if r.RowCount == 0 && !mu.Optional {
-			if err := s.refuseZeroRows(ctx, tx, rt, mu.Table, whereSQL, wparams); err != nil {
+			// The trigger cancelled the physical delete, so a successful archive
+			// reports zero rows; count it as the deletion the caller asked for.
+			archived, err := s.resolveDeleteMiss(ctx, tx, rt, mu.Table, whereSQL, wparams, id.UserID)
+			if err != nil {
 				return 0, err
+			}
+			if archived {
+				return 1, nil
 			}
 		}
 		return r.RowCount, nil

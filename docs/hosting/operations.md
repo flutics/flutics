@@ -47,7 +47,7 @@ example `http://watchtower:8080`) and `MEADOW_UPDATER_TOKEN` to match
 `WATCHTOWER_HTTP_API_TOKEN`. **Update now** writes a `pg_dump` under
 `MEADOW_DATA_DIR/backups/` (keeps the last three) using
 `MEADOW_BACKUP_DATABASE_URL` or `MEADOW_ADMIN_DATABASE_URL` when set (required
-when app schemas use `FORCE ROW LEVEL SECURITY`; the runtime `DATABASE_URL` role
+because the runtime `DATABASE_URL` role is restricted by row-level security and
 cannot dump all rows). The all-in-one image exports a local `meadow_backup` URL
 by default (see [backup-restore.md](backup-restore.md)). Calls
 `POST {MEADOW_UPDATER_URL}/v1/update`, and records an audit entry. The
