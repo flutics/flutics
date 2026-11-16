@@ -1,8 +1,53 @@
 # Single sign-on and directories
 
+## Instance-wide identity
+
+One OpenID Connect provider, one SSO domain list, one SCIM endpoint and one rule
+list serve every workspace. Configure them in **Settings → Instance → Single
+sign-on & SCIM** or in `platform.yaml` (see
+[config-as-code.md](config-as-code.md)). This is a single-organization
+deployment: there is no multi-org administration.
+
+- **Provider.** The instance provider signs people in at `/sso/_/login`. A
+  workspace that still has its own provider keeps using it; otherwise sign-in
+  falls back to the instance provider, so no workspace needs a copy of the
+  configuration. `MEADOW_OIDC_*` is still the bootstrap provider when nothing is
+  stored.
+- **Rules.** A rule maps an IdP group to a workspace and role
+  (`identity.mappings` in `platform.yaml`, or the Group rules table in Settings).
+  Groups match a SCIM `externalId` first, then the display name. Rules are
+  re-evaluated on every sign-in, on SCIM user/group changes, when the rule list
+  changes through apply, and on **Re-evaluate now**. Only memberships and role
+  bindings a rule created are revoked; a role or membership an admin granted by
+  hand survives. Overlapping rules (two groups granting the same role) share one
+  binding, and removing one keeps it while the other still matches.
+- **SCIM.** Generate an instance token under **Settings → Instance → Single
+  sign-on & SCIM** and point the directory at `https://<host>/scim/v2`. The token
+  provisions users and groups for the whole directory; deleting a user removes
+  them from every workspace. Workspace-scoped tokens from earlier releases keep
+  provisioning their own workspace.
+- **Secrets.** The OIDC client secret is write-only. In `platform.yaml` it is
+  declared as `client_secret: {from_env: MEADOW_OIDC_CLIENT_SECRET}` and read from
+  the environment on apply; an export names the variable and never the value, and
+  an unset variable leaves the stored secret untouched.
+
+Migration 0044 makes `workspace_id` nullable on `idp_configs`,
+`workspace_sso_domains` and `scim_tokens` (NULL = instance scope). When exactly
+one full provider configuration was enabled across workspaces it becomes the
+instance provider, its domains follow it and the duplicate workspace rows are
+disabled so they inherit later instance changes. When enabled workspaces had
+different provider settings, nothing is copied: the instance provider stays off
+and the Instance settings page shows a warning, while the workspace providers
+stay enabled until an admin chooses one.
+
 ## SSO email domains
 
-Configure **SSO email domains** under **Settings → SSO & SCIM** so the sign-in page can route users to the right workspace IdP from their email address (`POST /api/v1/auth/discover`). Enter one domain per line (commas and spaces also work). Domains are unique across the whole Meadow instance.
+Configure **SSO email domains** under **Settings → Instance → Single sign-on &
+SCIM** so the sign-in page can route users to single sign-on from their email
+address (`POST /api/v1/auth/discover`). Enter one domain per line (commas and
+spaces also work). Domains are unique across the whole Meadow instance; a domain
+still belongs to one scope at a time, so an instance domain cannot also point at
+a single workspace.
 
 ## OIDC groups claim
 
@@ -12,13 +57,13 @@ When **Groups claim** is set (typical value: `groups`), Meadow reads that claim 
 
 1. **App registration** → redirect URI `https://<meadow-host>/sso/callback`.
 2. **Token configuration** → optional ID token claim **groups** (security groups assigned to the app).
-3. Meadow **Settings → SSO & SCIM**: issuer `https://login.microsoftonline.com/<tenant-id>/v2.0`, client ID/secret, enable SSO, set **Groups claim** to `groups` if you use group sync.
+3. Meadow **Settings → Instance → Single sign-on & SCIM** (or a workspace's own SSO page): issuer `https://login.microsoftonline.com/<tenant-id>/v2.0`, client ID/secret, enable SSO, set **Groups claim** to `groups` if you use group sync.
 4. Optional **SCIM**: generate a Meadow SCIM token; in Entra **Enterprise application → Provisioning**, set tenant URL `https://<meadow-host>/scim/v2` and the bearer token.
 
 ### Okta (OIDC + optional SCIM)
 
 1. **Applications → Create App Integration** → OIDC, Web, redirect URI `https://<meadow-host>/sso/callback`.
-2. **Sign On → OpenID Connect ID Token** → add **groups** (or your custom claim name) to the ID token; put the same name in Meadow **Groups claim**.
+2. **Sign On → OpenID Connect ID Token** → add **groups** (or your custom claim name) to the ID token; put the same name in Meadow **Groups claim** (Settings → Instance → Single sign-on & SCIM).
 3. Optional **SCIM 2.0** provisioning app with base URL `https://<meadow-host>/scim/v2` and Meadow SCIM token.
 
 ## Google Workspace

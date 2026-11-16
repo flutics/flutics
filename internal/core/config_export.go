@@ -168,8 +168,9 @@ func (s *Service) ExportWorkspaceConfig(ctx context.Context, wsID, wsSlug string
 	return out, nil
 }
 
-// ExportInstanceConfig serializes the instance branding that is safe to keep in
-// git. Other instance settings can hold secrets and are never exported.
+// ExportInstanceConfig serializes the instance settings that are safe to keep
+// in git: branding, the identity provider and its group rules. Secrets are
+// exported by name, never by value.
 func (s *Service) ExportInstanceConfig(ctx context.Context) (*ExportedConfig, error) {
 	b, err := s.GetInstanceBranding(ctx)
 	if err != nil {
@@ -185,7 +186,7 @@ func (s *Service) ExportInstanceConfig(ctx context.Context) (*ExportedConfig, er
 	if v := strings.TrimSpace(b.PrimaryColorDark); v != "" {
 		br.PrimaryColorDark = &v
 	}
-	return &ExportedConfig{
-		Document: &configfile.Document{APIVersion: "meadow/v1", Branding: br},
-	}, nil
+	doc := &configfile.Document{APIVersion: "meadow/v1", Branding: br}
+	warnings := s.ExportInstanceIdentity(ctx, doc)
+	return &ExportedConfig{Document: doc, Warnings: warnings}, nil
 }

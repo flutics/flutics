@@ -97,7 +97,7 @@ func relTarget(base, file string) string {
 }
 
 // infraImportDir writes the same layout `plan`/`apply` read: platform.yaml for
-// instance branding and workspaces/<slug>.yaml for every workspace the token
+// instance settings and workspaces/<slug>.yaml for every workspace the token
 // can read.
 func infraImportDir(dir string, c *client.Client) error {
 	if err := os.MkdirAll(filepath.Join(dir, "workspaces"), 0o755); err != nil {

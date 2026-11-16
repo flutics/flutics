@@ -210,6 +210,54 @@ func (s *Service) RemoveMember(ctx context.Context, wsID, userID string) error {
 	return tx.Commit(ctx)
 }
 
+// ListOrgUsers lists every user in an org, which is the directory an instance
+// SCIM token provisions.
+func (s *Service) ListOrgUsers(ctx context.Context, orgID string) ([]*User, error) {
+	rows, err := s.DB.Query(ctx, `select `+userCols+` from meadow.users where org_id = $1 order by name`, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []*User{}
+	for rows.Next() {
+		u, err := scanUser(rows)
+		if err != nil {
+			return nil, err
+		}
+		u.Groups, u.Roles = []Ref{}, []Ref{}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+// RemoveFromAllWorkspaces deprovisions a person everywhere, for an instance SCIM
+// token that has no single workspace to remove them from.
+func (s *Service) RemoveFromAllWorkspaces(ctx context.Context, userID string) error {
+	rows, err := s.DB.Query(ctx, `select workspace_id::text from meadow.workspace_members where user_id = $1`, userID)
+	if err != nil {
+		return err
+	}
+	var wsIDs []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		wsIDs = append(wsIDs, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, wsID := range wsIDs {
+		if err := s.RemoveMember(ctx, wsID, userID); err != nil && err != ErrNotFound {
+			return err
+		}
+	}
+	return nil
+}
+
 // ListMembers lists workspace members with their groups and direct roles.
 func (s *Service) ListMembers(ctx context.Context, wsID string) ([]*User, error) {
 	rows, err := s.DB.Query(ctx, `select `+prefixCols("u.", userCols)+` from meadow.users u

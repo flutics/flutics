@@ -23,6 +23,43 @@ type Document struct {
 	Connections []Connection `yaml:"connections,omitempty"`
 	Secrets     []Secret     `yaml:"secrets,omitempty"`
 	Branding    *Branding    `yaml:"branding,omitempty"`
+	// Identity is instance scope only: one OIDC provider and SCIM endpoint for
+	// every workspace, plus the IdP-group rules that map directory groups to
+	// workspace roles.
+	Identity *Identity `yaml:"identity,omitempty"`
+}
+
+// Identity is the instance-wide identity provider configuration. It lives in
+// platform.yaml, never in a workspace document, and never holds a secret: the
+// client secret is read from the environment named by client_secret.from_env.
+type Identity struct {
+	OIDC *IdentityOIDC `yaml:"oidc,omitempty"`
+	// SSOEmailDomains route sign-in to the provider from an email address.
+	SSOEmailDomains []string `yaml:"sso_email_domains,omitempty"`
+	// Mappings grant a role in a workspace to everyone in a directory group.
+	// The exported document always states the list (possibly empty), so applying
+	// an export converges. An absent key keeps the stored rules; an explicit
+	// empty list removes them.
+	Mappings    []IdPMapping `yaml:"mappings"`
+	MappingsSet bool         `yaml:"-"`
+}
+
+// IdentityOIDC has pointers so an absent key keeps the stored value.
+type IdentityOIDC struct {
+	Issuer       *string       `yaml:"issuer,omitempty"`
+	ClientID     *string       `yaml:"client_id,omitempty"`
+	ClientSecret *SecretSource `yaml:"client_secret,omitempty"`
+	Enabled      *bool         `yaml:"enabled,omitempty"`
+	JIT          *bool         `yaml:"jit,omitempty"`
+	RequireSSO   *bool         `yaml:"require_sso,omitempty"`
+	GroupsClaim  *string       `yaml:"groups_claim,omitempty"`
+}
+
+// IdPMapping is one IdP group → workspace role rule.
+type IdPMapping struct {
+	Group     string `yaml:"group"`
+	Workspace string `yaml:"workspace"`
+	Role      string `yaml:"role"`
 }
 
 // Secret declares a workspace secret whose value is read from the environment
@@ -130,6 +167,7 @@ type rawDocument struct {
 	Connections []yaml.Node `yaml:"connections"`
 	Secrets     []yaml.Node `yaml:"secrets"`
 	Branding    yaml.Node   `yaml:"branding"`
+	Identity    yaml.Node   `yaml:"identity"`
 }
 
 type rawSettings struct {
@@ -324,11 +362,74 @@ func Parse(b []byte) (*Document, error) {
 		}
 		doc.Branding = &br
 	}
+	if raw.Identity.Kind != 0 {
+		var id rawIdentity
+		if err := strictNode("identity", &raw.Identity, &id); err != nil {
+			return nil, err
+		}
+		out := &Identity{}
+		if id.SSOEmailDomains.Kind != 0 {
+			domains, err := parseDomainList("identity.sso_email_domains", &id.SSOEmailDomains)
+			if err != nil {
+				return nil, err
+			}
+			out.SSOEmailDomains = trimAll(domains)
+		}
+		if id.OIDC.Kind != 0 {
+			var o IdentityOIDC
+			if err := strictNode("identity.oidc", &id.OIDC, &o); err != nil {
+				return nil, err
+			}
+			if o.ClientSecret != nil {
+				o.ClientSecret.FromEnv = strings.TrimSpace(o.ClientSecret.FromEnv)
+			}
+			out.OIDC = &o
+		}
+		for i := range id.Mappings {
+			var m IdPMapping
+			if err := strictNode(fmt.Sprintf("identity.mappings[%d]", i), &id.Mappings[i], &m); err != nil {
+				return nil, err
+			}
+			m.Group = strings.TrimSpace(m.Group)
+			m.Workspace = strings.TrimSpace(m.Workspace)
+			m.Role = strings.TrimSpace(m.Role)
+			out.Mappings = append(out.Mappings, m)
+		}
+		out.MappingsSet = nodeHasKey(&raw.Identity, "mappings")
+		doc.Identity = out
+	}
 
 	if err := validate(doc); err != nil {
 		return nil, err
 	}
 	return doc, nil
+}
+
+type rawIdentity struct {
+	OIDC yaml.Node `yaml:"oidc"`
+	// One string of whitespace/comma separated domains, or a list of them.
+	SSOEmailDomains yaml.Node   `yaml:"sso_email_domains"`
+	Mappings        []yaml.Node `yaml:"mappings"`
+}
+
+func parseDomainList(path string, n *yaml.Node) ([]string, error) {
+	switch n.Kind {
+	case yaml.ScalarNode:
+		return strings.FieldsFunc(n.Value, func(r rune) bool {
+			return r == ',' || r == ' ' || r == '\t' || r == '\n'
+		}), nil
+	case yaml.SequenceNode:
+		out := make([]string, 0, len(n.Content))
+		for _, c := range n.Content {
+			if c.Kind != yaml.ScalarNode {
+				return nil, parseErr("%s: must be a list of domains", path)
+			}
+			out = append(out, c.Value)
+		}
+		return out, nil
+	default:
+		return nil, parseErr("%s: must be a domain or a list of domains", path)
+	}
 }
 
 func validate(doc *Document) error {
@@ -429,6 +530,48 @@ func validate(doc *Document) error {
 			if !envVarRe.MatchString(sc.Value.FromEnv) {
 				return parseErr("secrets[%d].value.from_env: must be an upper-case environment variable name, e.g. SNOWFLAKE_PASSWORD", i)
 			}
+		}
+	}
+	if doc.Identity != nil {
+		// Identity is instance scope; a tenant document that carries it would
+		// silently configure every workspace from one tenant's file.
+		if doc.Workspace != "" {
+			return parseErr("identity: is instance scope and belongs in platform.yaml, not a workspace document")
+		}
+		if o := doc.Identity.OIDC; o != nil {
+			if o.Issuer != nil && strings.TrimSpace(*o.Issuer) != "" && !strings.HasPrefix(strings.TrimSpace(*o.Issuer), "https://") {
+				return parseErr("identity.oidc.issuer: must be an https URL")
+			}
+			if o.ClientSecret != nil {
+				if o.ClientSecret.FromEnv == "" {
+					return parseErr("identity.oidc.client_secret.from_env: is required; the secret is read from the environment, never from the file")
+				}
+				if !envVarRe.MatchString(o.ClientSecret.FromEnv) {
+					return parseErr("identity.oidc.client_secret.from_env: must be an upper-case environment variable name, e.g. MEADOW_OIDC_CLIENT_SECRET")
+				}
+			}
+		}
+		for i, d := range doc.Identity.SSOEmailDomains {
+			if !strings.Contains(d, ".") || strings.ContainsAny(d, "@/\\ ") {
+				return parseErr("identity.sso_email_domains[%d]: %q is not an email domain", i, d)
+			}
+		}
+		seen := map[string]bool{}
+		for i, m := range doc.Identity.Mappings {
+			if m.Group == "" {
+				return parseErr("identity.mappings[%d].group: is required", i)
+			}
+			if m.Workspace == "" {
+				return parseErr("identity.mappings[%d].workspace: is required", i)
+			}
+			if m.Role == "" {
+				return parseErr("identity.mappings[%d].role: is required", i)
+			}
+			key := strings.ToLower(m.Group) + "\x00" + strings.ToLower(m.Workspace) + "\x00" + strings.ToLower(m.Role)
+			if seen[key] {
+				return parseErr("identity.mappings[%d]: duplicate rule for group %q in workspace %q", i, m.Group, m.Workspace)
+			}
+			seen[key] = true
 		}
 	}
 	return nil
