@@ -115,6 +115,29 @@ func TestInstanceSSOFlowAppliesRules(t *testing.T) {
 	}
 }
 
+func TestInstanceSSOJITCannotBypassWorkspaceRules(t *testing.T) {
+	e := setup(t)
+	idp := newFakeOIDC(t)
+	idp.email = "unmapped@t.test"
+	idp.groups = nil
+	owner := e.login("owner")
+	if st := owner.do("PUT", "/api/v1/admin/identity", map[string]any{"oidc": map[string]any{
+		"issuer": idp.base, "client_id": idp.clientID, "client_secret": idp.clientSecret,
+		"enabled": true, "jit": true, "groups_claim": idp.groupsClaim,
+	}}, nil); st != 200 {
+		t.Fatalf("put instance identity: %d", st)
+	}
+	resp := e.followSSOLogin(t, e.ssoClient(t), "ws-b")
+	defer resp.Body.Close()
+	if resp.StatusCode != 302 || !strings.Contains(resp.Header.Get("Location"), "/login") {
+		t.Fatalf("unmapped instance JIT should return to login: %d %s", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	uid := userByEmail(t, e, idp.email)
+	if e.svc.IsMember(ctx, e.wsB.ID, uid) {
+		t.Fatal("instance JIT added an unmapped user to a workspace")
+	}
+}
+
 // An instance SCIM token provisions the whole directory, and the same rules
 // apply to the group membership it reports.
 func TestInstanceSCIMProvisionsDirectory(t *testing.T) {
@@ -131,6 +154,15 @@ func TestInstanceSCIMProvisionsDirectory(t *testing.T) {
 	}
 	if st := owner.do("POST", "/api/v1/admin/identity/scim-tokens", nil, &tk); st != 201 || tk.Token == "" {
 		t.Fatalf("instance scim token: %d %+v", st, tk)
+	}
+	ownerID := userByEmail(t, e, "owner@t.test")
+	if st := e.scim(tk.Token, "PATCH", "/Users/"+ownerID, map[string]any{"Operations": []map[string]any{{
+		"op": "replace", "path": "active", "value": false,
+	}}}, nil); st != 409 {
+		t.Fatalf("SCIM must not suspend the last active instance admin, got %d", st)
+	}
+	if st := e.scim(tk.Token, "DELETE", "/Users/"+ownerID, nil, nil); st != 409 {
+		t.Fatalf("SCIM must not deprovision the last active instance admin, got %d", st)
 	}
 	var u map[string]any
 	if st := e.scim(tk.Token, "POST", "/Users", map[string]any{
@@ -167,6 +199,9 @@ func TestInstanceSCIMProvisionsDirectory(t *testing.T) {
 	}
 	if e.svc.IsMember(ctx, e.wsA.ID, uid) {
 		t.Fatal("instance deprovision must remove every membership")
+	}
+	if got := adminRoleIDs(t, e, e.wsA.ID, uid); len(got) != 0 {
+		t.Fatalf("instance deprovision left role bindings: %v", got)
 	}
 	if st := e.scim(tk.Token, "DELETE", "/Groups/"+gid, nil, nil); st != 204 {
 		t.Fatalf("instance delete group: %d", st)

@@ -172,3 +172,23 @@ func (s *Service) RevokeInstanceAdmin(ctx context.Context, userID, actorID strin
 	s.Audit(ctx, "", actorID, "user", "instance_admin.revoke", userID, nil)
 	return nil
 }
+
+// GuardSCIMDeactivation keeps at least one active instance administrator able
+// to manage the deployment when a directory suspends or deprovisions a user.
+func (s *Service) GuardSCIMDeactivation(ctx context.Context, userID string) error {
+	var admin, anotherActive bool
+	err := s.DB.QueryRow(ctx, `select u.is_instance_admin, exists(
+		select 1 from meadow.users other
+		where other.is_instance_admin and other.status = 'active' and other.id <> u.id)
+		from meadow.users u where u.id = $1`, userID).Scan(&admin, &anotherActive)
+	if noRows(err) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if admin && !anotherActive {
+		return errf(409, "cannot suspend or deprovision the last active instance admin")
+	}
+	return nil
+}

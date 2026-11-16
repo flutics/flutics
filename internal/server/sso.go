@@ -275,7 +275,7 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		if !s.Svc.IsMember(ctx, ws.ID, u.ID) {
 			// A rule may still grant the membership below, so only refuse when
 			// nothing will: JIT is off and no mapping covers this person.
-			if !cfg.JIT && !s.Svc.IdPRulesSelect(ctx, u.ID, ws.ID) {
+			if !cfg.Instance && !cfg.JIT && !s.Svc.IdPRulesSelect(ctx, u.ID, ws.ID) {
 				s.ssoFail(w, r, "You are not a member of this workspace")
 				return
 			}
@@ -314,6 +314,10 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		s.Svc.Audit(ctx, "", u.ID, "", "auth.sso", email, nil)
 	} else {
 		if !s.Svc.IsMember(ctx, ws.ID, u.ID) {
+			if cfg.Instance {
+				s.ssoFail(w, r, "You are not assigned to this workspace by your identity provider")
+				return
+			}
 			// JIT was on and no rule granted a membership: keep the old
 			// behaviour and provision a Member. Rules remain the only source of
 			// the roles they manage.

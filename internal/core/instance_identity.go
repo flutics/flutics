@@ -51,7 +51,7 @@ func (s *Service) GetInstanceIdentity(ctx context.Context) (*InstanceIdentityVie
 	return v, nil
 }
 
-// instanceMigrationWarning is the note 0043 records when two workspaces used
+// instanceMigrationWarning is the note migration 0044 records when workspaces used
 // different providers and the instance provider had to stay off.
 func (s *Service) instanceMigrationWarning(ctx context.Context) (string, error) {
 	var warning string
