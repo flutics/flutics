@@ -40,6 +40,14 @@ func (c *oidcCache) forget(key string) {
 	c.mu.Unlock()
 }
 
+// clear drops every cached provider, for a change that affects which issuer a
+// workspace falls back to as well as the instance slug.
+func (c *oidcCache) clear() {
+	c.mu.Lock()
+	c.m = map[string]cachedProvider{}
+	c.mu.Unlock()
+}
+
 func (s *Server) provider(r *http.Request, key, issuer string) (*oidc.Provider, error) {
 	s.oidc.mu.Lock()
 	cp, ok := s.oidc.m[key]
@@ -97,23 +105,35 @@ func (s *Server) ssoFail(w http.ResponseWriter, r *http.Request, msg string) {
 	http.Redirect(w, r, "/login?"+q, http.StatusFound)
 }
 
-// idpFor resolves the IdP for a workspace slug ("_" = global configuration).
+// idpFor resolves the IdP for a workspace slug. "_" (and any workspace that has
+// no provider of its own) uses the instance provider that serves everyone.
 func (s *Server) idpFor(r *http.Request, slug string) (*core.IdPConfig, *core.Workspace, error) {
-	if slug == "_" {
-		if s.Svc.Cfg.OIDCIssuer == "" {
+	ctx := r.Context()
+	if slug == core.InstanceSSOSlug {
+		cfg, err := s.Svc.GetIdP(ctx, "", true)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !cfg.Enabled || cfg.Issuer == "" || cfg.ClientID == "" {
 			return nil, nil, core.ErrNotFound
 		}
-		return &core.IdPConfig{Issuer: s.Svc.Cfg.OIDCIssuer, ClientID: s.Svc.Cfg.OIDCClientID, ClientSecret: s.Svc.Cfg.OIDCClientSecret, Enabled: true, Global: true}, nil, nil
+		return cfg, nil, nil
 	}
-	w, err := s.Svc.GetWorkspace(r.Context(), slug)
+	w, err := s.Svc.GetWorkspace(ctx, slug)
 	if err != nil {
 		return nil, nil, err
 	}
-	cfg, err := s.Svc.GetIdP(r.Context(), w.ID, true)
+	cfg, err := s.Svc.GetIdP(ctx, w.ID, true)
 	if err != nil {
 		return nil, nil, err
 	}
 	if !cfg.Enabled || cfg.Issuer == "" || cfg.ClientID == "" {
+		// Fall back to the instance provider so every workspace shares one
+		// sign-in instead of needing its own copy of the configuration.
+		inst, ierr := s.Svc.GetIdP(ctx, "", true)
+		if ierr == nil && inst.Enabled && inst.Issuer != "" && inst.ClientID != "" {
+			return inst, w, nil
+		}
 		return nil, nil, core.ErrNotFound
 	}
 	return cfg, w, nil
@@ -216,11 +236,23 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	u, err := s.Svc.FindUserByEmail(ctx, email)
 	if err != nil {
-		if ws == nil || !cfg.JIT {
+		// The instance provider has no workspace of its own, so a new person
+		// joins the default org; mapping rules then decide their workspaces.
+		orgID := ""
+		if ws != nil {
+			orgID = ws.OrgID
+		} else if !cfg.JIT {
+			s.ssoFail(w, r, "Your account has not been provisioned")
+			return
+		} else if orgID, err = s.Svc.DefaultOrgID(ctx); err != nil {
+			s.ssoFail(w, r, "Could not create your account")
+			return
+		}
+		if !cfg.JIT {
 			s.ssoFail(w, r, "Your account has not been provisioned")
 			return
 		}
-		u, err = s.Svc.CreateUser(ctx, ws.OrgID, email, claims.Name, "", "sso", nil)
+		u, err = s.Svc.CreateUser(ctx, orgID, email, claims.Name, "", "sso", nil)
 		if err != nil {
 			s.ssoFail(w, r, "Could not create your account")
 			return
@@ -230,43 +262,75 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		s.ssoFail(w, r, "This account is suspended")
 		return
 	}
+
+	// IdP groups drive membership and roles through the instance rules, whether
+	// the sign-in started from a workspace or the instance provider.
+	groups := ssoGroupsFor(rawID, idt, cfg.GroupsClaim)
+
 	dest := SafeRedirectPath(st.Next)
 	if dest == "" {
 		dest = "/"
 	}
 	if ws != nil {
 		if !s.Svc.IsMember(ctx, ws.ID, u.ID) {
-			if !cfg.JIT {
+			// A rule may still grant the membership below, so only refuse when
+			// nothing will: JIT is off and no mapping covers this person.
+			if !cfg.Instance && !cfg.JIT && !s.Svc.IdPRulesSelect(ctx, u.ID, ws.ID) {
 				s.ssoFail(w, r, "You are not a member of this workspace")
 				return
 			}
-			s.Svc.AddMember(ctx, ws.ID, u.ID, "sso")
-			s.Svc.SetSubjectRoles(ctx, ws.ID, "user", u.ID, []string{s.Svc.BuiltinRoleID(ctx, "Member")})
 		}
 		if dest == "/" {
 			dest = "/w/" + ws.Slug
 		}
-		s.Svc.Audit(ctx, ws.ID, u.ID, "", "auth.sso", email, nil)
-		idpCfg, err := s.Svc.GetIdP(ctx, ws.ID, false)
+	}
+	if len(groups) > 0 || cfg.GroupsClaim != "" {
+		granted, revoked, err := s.Svc.SetIdPGroupMembership(ctx, u.ID, groups)
 		if err != nil {
-			s.log.Error("oidc config reload", "err", err)
-		} else if claim := strings.TrimSpace(idpCfg.GroupsClaim); claim != "" {
-			groups := jwtClaimStrings(rawID, claim)
-			if len(groups) == 0 {
-				var anyClaims map[string]any
-				if err := idt.Claims(&anyClaims); err != nil {
-					s.log.Error("oidc claims", "err", err)
-				}
-				groups = ssoGroupsClaim(anyClaims, claim)
-			}
+			s.log.Error("idp role mapping", "err", err)
+			s.ssoFail(w, r, "Could not sync group membership from your identity provider")
+			return
+		}
+		if granted > 0 || revoked > 0 {
+			s.Svc.Audit(ctx, wsIDOf(ws), u.ID, "", "auth.idp.roles", email, map[string]any{"granted": granted, "revoked": revoked})
+		}
+		// OIDC groups also stay visible as source=oidc workspace groups, so the
+		// Groups page keeps reading the same way it did before mappings existed.
+		if ws != nil && strings.TrimSpace(cfg.GroupsClaim) != "" {
 			added, removed, err := s.Svc.SyncOIDCGroups(ctx, ws.ID, u.ID, groups)
 			if err != nil {
-				s.ssoFail(w, r, "Could not sync group membership from your identity provider")
-				return
+				s.log.Error("oidc group sync", "err", err)
 			} else if added > 0 || removed > 0 {
 				s.Svc.Audit(ctx, ws.ID, u.ID, "", "auth.sso.groups", email, map[string]any{"added": added, "removed": removed})
 			}
 		}
+	}
+	if ws == nil {
+		// Start the person in a workspace a rule just gave them, not an empty
+		// shell.
+		if w := s.Svc.FirstIdPWorkspace(ctx, u.ID); w != "" {
+			dest = "/w/" + w
+		}
+		s.Svc.Audit(ctx, "", u.ID, "", "auth.sso", email, nil)
+	} else {
+		if !s.Svc.IsMember(ctx, ws.ID, u.ID) {
+			if cfg.Instance {
+				s.ssoFail(w, r, "You are not assigned to this workspace by your identity provider")
+				return
+			}
+			// JIT was on and no rule granted a membership: keep the old
+			// behaviour and provision a Member. Rules remain the only source of
+			// the roles they manage.
+			if !cfg.JIT {
+				s.ssoFail(w, r, "You are not a member of this workspace")
+				return
+			}
+			if !s.Svc.IdPRulesSelect(ctx, u.ID, ws.ID) {
+				s.Svc.AddMember(ctx, ws.ID, u.ID, "sso")
+				s.Svc.SetSubjectRoles(ctx, ws.ID, "user", u.ID, []string{s.Svc.BuiltinRoleID(ctx, "Member")})
+			}
+		}
+		s.Svc.Audit(ctx, ws.ID, u.ID, "", "auth.sso", email, nil)
 	}
 	rawSess, _, err := s.Svc.CreateSession(ctx, u.ID, s.clientIP(r), r.UserAgent())
 	if err != nil {
@@ -275,6 +339,31 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	s.setSessionCookie(w, rawSess, int(core.SessionTTL.Seconds()))
 	http.Redirect(w, r, dest, http.StatusFound)
+}
+
+func wsIDOf(w *core.Workspace) string {
+	if w == nil {
+		return ""
+	}
+	return w.ID
+}
+
+// ssoGroupsFor reads the configured groups claim from the raw ID token, falling
+// back to the verified claim set.
+func ssoGroupsFor(rawID string, idt *oidc.IDToken, claim string) []string {
+	claim = strings.TrimSpace(claim)
+	if claim == "" {
+		return nil
+	}
+	groups := jwtClaimStrings(rawID, claim)
+	if len(groups) > 0 {
+		return groups
+	}
+	var anyClaims map[string]any
+	if err := idt.Claims(&anyClaims); err != nil {
+		return nil
+	}
+	return ssoGroupsClaim(anyClaims, claim)
 }
 
 func jwtClaimStrings(rawID, claim string) []string {

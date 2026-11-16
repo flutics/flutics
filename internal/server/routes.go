@@ -250,6 +250,14 @@ func (s *Server) buildRoutes() []Route {
 		{"GET", "/api/v1/admin/instance-admins", Session, InstanceAdmin, s.listInstanceAdmins},
 		{"POST", "/api/v1/admin/instance-admins", Session, InstanceAdmin, s.grantInstanceAdmin},
 		{"DELETE", "/api/v1/admin/instance-admins/{user_id}", Session, InstanceAdmin, s.revokeInstanceAdmin},
+		// Instance identity: one OIDC provider, SCIM endpoint and IdP→role rules
+		// serve every workspace (MDW-106).
+		{"GET", "/api/v1/admin/identity", Session, InstanceAdmin, s.getInstanceIdentity},
+		{"PUT", "/api/v1/admin/identity", Session, InstanceAdmin, s.putInstanceIdentity},
+		{"POST", "/api/v1/admin/identity/reconcile", Session, InstanceAdmin, s.reconcileInstanceIdentity},
+		{"GET", "/api/v1/admin/identity/scim-tokens", Session, InstanceAdmin, s.listInstanceSCIMTokens},
+		{"POST", "/api/v1/admin/identity/scim-tokens", Session, InstanceAdmin, s.createInstanceSCIMToken},
+		{"DELETE", "/api/v1/admin/identity/scim-tokens/{id}", Session, InstanceAdmin, s.revokeInstanceSCIMToken},
 		// A password and the login identity it unlocks are instance-wide, so
 		// only instance administrators may issue a reset for any local user.
 		{"POST", "/api/v1/admin/users/{id}/password-reset", Session, InstanceAdmin, s.adminCreatePasswordReset},
@@ -360,8 +368,10 @@ func (s *Server) providers(c *Ctx) error {
 		rows.Scan(&slug, &name)
 		out = append(out, map[string]string{"workspace": slug, "name": name, "url": "/sso/" + slug + "/login"})
 	}
-	if s.Svc.Cfg.OIDCIssuer != "" {
-		out = append(out, map[string]string{"workspace": "", "name": "Single sign-on", "url": "/sso/_/login"})
+	// The instance provider signs people in for every workspace, so it is
+	// offered once and first when it is on.
+	if inst, err := s.Svc.GetIdP(c.R.Context(), "", false); err == nil && inst.Enabled && inst.Issuer != "" && inst.ClientID != "" {
+		out = append([]map[string]string{{"workspace": "", "name": "Single sign-on", "url": "/sso/" + core.InstanceSSOSlug + "/login"}}, out...)
 	}
 	return c.OK(map[string]any{"password": true, "sso": out})
 }

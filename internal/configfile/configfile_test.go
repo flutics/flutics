@@ -120,3 +120,120 @@ groups:
 		t.Fatal("groups[1]: explicit empty roles/members reported as absent")
 	}
 }
+
+func TestParseIdentity(t *testing.T) {
+	doc, err := Parse([]byte(`
+apiVersion: meadow/v1
+identity:
+  oidc:
+    issuer: https://idp.example.com/
+    client_id: meadow
+    client_secret:
+      from_env: MEADOW_OIDC_CLIENT_SECRET
+    enabled: true
+    jit: false
+    require_sso: true
+    groups_claim: groups
+  sso_email_domains: example.com, subsidiary.example.com
+  mappings:
+    - group: eng
+      workspace: main
+      role: Builder
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := doc.Identity
+	if id == nil || id.OIDC == nil {
+		t.Fatalf("identity = %+v", id)
+	}
+	if id.OIDC.Issuer == nil || *id.OIDC.Issuer != "https://idp.example.com/" {
+		t.Fatalf("issuer = %v", id.OIDC.Issuer)
+	}
+	if id.OIDC.ClientSecret == nil || id.OIDC.ClientSecret.FromEnv != "MEADOW_OIDC_CLIENT_SECRET" {
+		t.Fatalf("secret = %+v", id.OIDC.ClientSecret)
+	}
+	if len(id.SSOEmailDomains) != 2 || id.SSOEmailDomains[0] != "example.com" {
+		t.Fatalf("domains = %v", id.SSOEmailDomains)
+	}
+	if len(id.Mappings) != 1 || id.Mappings[0].Group != "eng" || id.Mappings[0].Role != "Builder" {
+		t.Fatalf("mappings = %+v", id.Mappings)
+	}
+	if !id.MappingsSet {
+		t.Fatal("mappings present but MappingsSet is false")
+	}
+	// A list is accepted too, and an absent key stays nil so apply keeps it.
+	list, err := Parse([]byte("identity:\n  sso_email_domains: [a.test, b.test]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Identity.SSOEmailDomains) != 2 {
+		t.Fatalf("list domains = %v", list.Identity.SSOEmailDomains)
+	}
+	absent, err := Parse([]byte("identity:\n  mappings: []\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if absent.Identity.SSOEmailDomains != nil {
+		t.Fatalf("absent domains = %v", absent.Identity.SSOEmailDomains)
+	}
+	if !absent.Identity.MappingsSet || len(absent.Identity.Mappings) != 0 {
+		t.Fatalf("empty mappings must be present and empty: %+v", absent.Identity)
+	}
+	noRules, err := Parse([]byte("identity:\n  oidc:\n    client_id: x\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if noRules.Identity.MappingsSet {
+		t.Fatal("absent mappings must not be treated as an empty list")
+	}
+}
+
+func TestParseIdentityRejectsUnsafeValues(t *testing.T) {
+	cases := map[string]string{
+		"workspace document": `
+workspace: main
+identity:
+  oidc:
+    issuer: https://idp.example.com
+`,
+		"plaintext secret": `
+identity:
+  oidc:
+    client_secret:
+      value: hunter2
+`,
+		"secret without env": `
+identity:
+  oidc:
+    client_secret: {}
+`,
+		"bad env name": `
+identity:
+  oidc:
+    client_secret:
+      from_env: lower-case
+`,
+		"http issuer": `
+identity:
+  oidc:
+    issuer: http://idp.example.com
+    enabled: true
+`,
+		"bad domain": `
+identity:
+  sso_email_domains: [not-a-domain]
+`,
+		"duplicate rule": `
+identity:
+  mappings:
+    - {group: eng, workspace: main, role: Builder}
+    - {group: ENG, workspace: MAIN, role: builder}
+`,
+	}
+	for name, yaml := range cases {
+		if _, err := Parse([]byte(yaml)); err == nil {
+			t.Fatalf("%s: expected an error", name)
+		}
+	}
+}

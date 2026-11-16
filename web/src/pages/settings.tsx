@@ -558,7 +558,7 @@ function SSO() {
               })
             }
           />
-          <div className="mini" style={{ marginTop: 4 }}>One domain per line. Used on the sign-in page to suggest SSO. Domains must be unique across workspaces.</div>
+          <div className="mini" style={{ marginTop: 4 }}>One domain per line. Used on the sign-in page to suggest SSO. Domains must be unique across the instance.</div>
         </div>
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
           <button className="btn p" onClick={() => save()}>
