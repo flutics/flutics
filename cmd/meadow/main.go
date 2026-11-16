@@ -466,7 +466,7 @@ func build(args []string) error {
 func applyConfig(args []string) error {
 	f := flag.NewFlagSet("apply", flag.ExitOnError)
 	dry := f.Bool("dry-run", false, "plan without applying")
-	instance := f.Bool("instance", false, "apply instance branding")
+	instance := f.Bool("instance", false, "apply instance branding and identity")
 	wsFlag := f.String("workspace", "", "workspace slug")
 	pos := parse(f, args)
 	file := "meadow.config.yaml"

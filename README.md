@@ -299,7 +299,7 @@ connections:
 ```bash
 meadow apply                      # ./meadow.config.yaml
 meadow apply --dry-run            # print the plan only
-meadow apply --instance           # instance branding (instance admins)
+meadow apply --instance           # instance branding and identity (instance admins)
 ```
 
 Export the current state and manage the file with `meadow infra`:
@@ -315,7 +315,7 @@ meadow infra apply                # plan, confirm, then apply
 meadow infra apply --auto-approve # apply without the prompt (CI)
 ```
 
-`infra import`, `plan` and `apply` accept `--instance` for instance branding and
+`infra import`, `plan` and `apply` accept `--instance` for instance branding and identity and
 `--workspace WS` to pick a workspace. Apply refuses to run unattended without
 `--auto-approve`. `plan` and `apply` also accept `--file FILE` or `-f FILE`; if
 both a positional file and the flag are supplied, the flag takes precedence.
@@ -611,24 +611,24 @@ React Router links so modifier-clicks and “open in new tab” work natively.
 - Unauthenticated visits to workspace routes redirect to `/login?next=<path>`;
   password and SSO sign-in return to `next` when it is a safe same-origin path
   (SSO stores `next` in signed OIDC state). Open redirects are rejected.
-- OIDC SSO per workspace or global (PKCE, state, nonce); JIT provisioning;
-  optional "require SSO". Optional **groups claim** (ID token array claim, usually
-  `groups`) syncs `source=oidc` group memberships on sign-in; local, SCIM, and
-  Google directory groups are never modified. Per-workspace **SSO email domains**
-  (several per workspace, one per line in settings) drive `POST /api/v1/auth/discover`
-  on the sign-in page (domain-only; rate-limited with other `POST /api/v1/auth/*`
-  routes). See [docs/sso.md](docs/sso.md).
-- **Google Workspace directory sync** (Settings → SSO & SCIM): service-account JSON
+- OIDC SSO: one instance-wide provider (Settings → Instance → Single sign-on & SCIM, or `platform.yaml`) signs people in for every workspace at `/sso/_/login`, falling back for workspaces that still have their own provider. PKCE, state, nonce; JIT provisioning; optional "require SSO". Optional **groups claim** (ID token array claim, usually `groups`) updates `source=oidc` group memberships on sign-in; local, SCIM, and Google directory groups are never modified. **IdP group rules** map a directory group to a workspace and role, are re-evaluated on sign-in, SCIM changes and `meadow apply`, and revoke only memberships they created — manual grants and groups survive. Instance-wide **SSO email domains** drive `POST /api/v1/auth/discover` on the sign-in page (domain-only; rate-limited with other `POST /api/v1/auth/*` routes). See [docs/sso.md](docs/sso.md).
+- **Google Workspace directory sync** (Settings → Workspace → SSO & SCIM): service-account JSON
   with domain-wide delegation syncs users (Member role) and groups (`source=google`);
   removed or suspended Google users are suspended in Meadow with sessions and tokens
   revoked. API: `GET/PUT /api/v1/workspaces/{ws}/directory-sync`, `POST …/directory-sync/run`.
 - Public apps at `/p/<workspace>/<app>` load the content-origin iframe via
   `GET /api/v1/public/shell-config` (no login) and mint an anonymous app token
   over `postMessage` (`meadow:init` with `api_url`).
-- SCIM 2.0 `/scim/v2/Users` and `/Groups` with a per-workspace bearer token
-  (Microsoft Entra ID, Okta, or any SCIM 2.0 directory). Google Workspace has no
-  SCIM for custom apps — use **OIDC groups claim** and/or **Google directory sync**
-  ([docs/sso.md](docs/sso.md)).
+- SCIM 2.0 `/scim/v2/Users` and `/Groups` with an **instance-wide** bearer token
+  (`POST /api/v1/admin/identity/scim-tokens`) that provisions the whole directory;
+  workspace-bound tokens still provision one workspace. Works with Microsoft Entra ID,
+  Okta, or any SCIM 2.0 directory. Google Workspace has no SCIM for custom apps — use
+  **OIDC groups claim** and/or **Google directory sync** ([docs/sso.md](docs/sso.md)). SCIM cannot deactivate the last active instance admin: suspending an instance admin locks the admin rows, rechecks for another active admin, and commits the status change with any membership removal in one transaction, so concurrent deactivations cannot remove them all; suspending anyone else takes no admin-wide lock.
+Existing per-workspace providers and tokens keep working; migration 0044 promotes a
+  provider only when all enabled workspace configurations match. It disables those
+  duplicate workspace rows so they inherit future instance changes. If configurations
+  conflict, the instance provider stays off, workspace providers stay enabled, and an
+  admin warning explains that no provider was chosen automatically.
 - Personal access tokens: hashed, scoped, optionally bound to a workspace,
   revocable.
 - RBAC is workspace-scoped: permissions `apps|workspaces|groups|users × create/read/update/delete`
@@ -1301,7 +1301,7 @@ Settings. Upgrade every instance before rotating.
 | `MEADOW_S3_ENDPOINT`, `MEADOW_S3_PATH_STYLE` | for R2/MinIO, e.g. `http://127.0.0.1:9000`, `true` |
 | `MEADOW_S3_ACCESS_KEY_ID`, `MEADOW_S3_SECRET_ACCESS_KEY` | static keys; default AWS credential chain when unset |
 | `MEADOW_CORS_ORIGINS` | extra allowed origins (comma-separated) |
-| `MEADOW_OIDC_ISSUER`, `MEADOW_OIDC_CLIENT_ID`, `MEADOW_OIDC_CLIENT_SECRET` | global SSO (per-workspace SSO is configured in Settings) |
+| `MEADOW_OIDC_ISSUER`, `MEADOW_OIDC_CLIENT_ID`, `MEADOW_OIDC_CLIENT_SECRET` | bootstrap SSO provider when no instance provider is stored (instance and per-workspace SSO can also be configured in Settings or `platform.yaml`) |
 | `MEADOW_WEBHOOK_ALLOWLIST` | bootstrap hosts `call_webhook` may reach (unioned with Settings → Allowlists; read-only in the UI) |
 | `MEADOW_EGRESS_ALLOWLIST` | bootstrap outbound hosts; when the effective egress list is non-empty, `call_webhook` must match it too |
 | `MEADOW_WEBHOOK_MAX_BODY_BYTES` | `5242880` (5 MiB; max 32 MiB) response body returned by `call_webhook` |

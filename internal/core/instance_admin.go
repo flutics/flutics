@@ -3,6 +3,8 @@ package core
 import (
 	"context"
 	"strings"
+
+	"github.com/jackc/pgx/v5"
 )
 
 const settingInstanceAdminBackfill = "instance_admin_backfill_v1"
@@ -133,7 +135,7 @@ func (s *Service) RevokeInstanceAdmin(ctx context.Context, userID, actorID strin
 		return err
 	}
 	defer tx.Rollback(ctx)
-	rows, err := tx.Query(ctx, `select id::text from meadow.users where is_instance_admin for update`)
+	rows, err := tx.Query(ctx, `select id::text from meadow.users where is_instance_admin order by id for update`)
 	if err != nil {
 		return err
 	}
@@ -170,5 +172,115 @@ func (s *Service) RevokeInstanceAdmin(ctx context.Context, userID, actorID strin
 		return err
 	}
 	s.Audit(ctx, "", actorID, "user", "instance_admin.revoke", userID, nil)
+	return nil
+}
+
+// SetDirectoryUserStatus applies an identity provider's activation or
+// deactivation to one person. A deactivation that would leave the deployment
+// with no active instance administrator is refused, and the check and the
+// status change commit together, so concurrent deactivations cannot all pass it.
+func (s *Service) SetDirectoryUserStatus(ctx context.Context, userID, status string) error {
+	if status != "active" && status != "suspended" {
+		return errf(400, "status must be active or suspended")
+	}
+	if status == "active" {
+		return s.SetUserStatus(ctx, userID, status)
+	}
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if err := guardLastActiveAdmin(ctx, tx, userID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `update meadow.users set status = 'suspended', directory_suspended = false where id = $1`, userID); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	return s.afterUserStatusChange(ctx, userID, status)
+}
+
+// DeprovisionDirectoryUser removes the person a directory deleted. wsID is the
+// workspace a workspace token deprovisions from; empty means an instance token,
+// which removes every membership. The last-admin check, the membership removal
+// and the suspension share one transaction, so a refused change leaves no
+// membership behind.
+func (s *Service) DeprovisionDirectoryUser(ctx context.Context, userID, wsID string) error {
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	suspend := wsID == ""
+	if suspend {
+		err = removeAllMembersTx(ctx, tx, userID)
+	} else if err = removeMemberTx(ctx, tx, wsID, userID); err == nil {
+		var others int
+		if err = tx.QueryRow(ctx, `select count(*) from meadow.workspace_members where user_id = $1`, userID).Scan(&others); err == nil {
+			suspend = others == 0
+		}
+	}
+	if err != nil {
+		return err
+	}
+	if suspend {
+		if err := guardLastActiveAdmin(ctx, tx, userID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `update meadow.users set status = 'suspended', directory_suspended = false where id = $1`, userID); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	if suspend {
+		return s.afterUserStatusChange(ctx, userID, "suspended")
+	}
+	return nil
+}
+
+// guardLastActiveAdmin refuses a deactivation that would leave the deployment
+// with no active instance administrator. Only deactivating an active instance
+// admin locks the admin rows; everyone else changes no admin count, so their
+// deactivation takes no admin-wide lock.
+func guardLastActiveAdmin(ctx context.Context, tx pgx.Tx, userID string) error {
+	var admin, active bool
+	err := tx.QueryRow(ctx, `select is_instance_admin, status = 'active' from meadow.users where id = $1`, userID).Scan(&admin, &active)
+	if noRows(err) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if !admin || !active {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `select id::text, status = 'active' from meadow.users
+		where is_instance_admin order by id for update`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	anotherActive := false
+	for rows.Next() {
+		var id string
+		var active bool
+		if err := rows.Scan(&id, &active); err != nil {
+			return err
+		}
+		if id != userID && active {
+			anotherActive = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if !anotherActive {
+		return errf(409, "cannot suspend or deprovision the last active instance admin")
+	}
 	return nil
 }

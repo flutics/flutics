@@ -40,9 +40,13 @@ func (s *Service) Login(ctx context.Context, email, password string) (*User, err
 		return nil, errf(403, "this account is suspended")
 	}
 	// Workspaces that require SSO block password sign-in for everyone except their admins.
+	// An instance-wide provider carries the setting for every workspace.
 	var blocked bool
-	s.DB.QueryRow(ctx, `select exists(select 1 from meadow.idp_configs c join meadow.workspace_members m on m.workspace_id = c.workspace_id
-		where m.user_id = $1 and c.enabled and c.require_sso)`, u.ID).Scan(&blocked)
+	s.DB.QueryRow(ctx, `select exists(
+		select 1 from meadow.idp_configs c
+		left join meadow.workspace_members m on m.workspace_id = c.workspace_id and m.user_id = $1
+		where c.enabled and c.require_sso
+		  and (c.workspace_id is null or m.user_id is not null))`, u.ID).Scan(&blocked)
 	if blocked {
 		ws, _ := s.ListUserWorkspaces(ctx, u.ID)
 		admin := false
@@ -291,6 +295,10 @@ type SCIMToken struct {
 	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
 }
 
+// wsScope turns a workspace id into the nullable column value: "" is the
+// instance scope, stored as NULL so one set of rows serves every workspace.
+func wsScope(wsID string) any { return nullable(wsID) }
+
 func (s *Service) CreateSCIMToken(ctx context.Context, wsID, by string, expiresInDays int) (string, error) {
 	if err := validateSCIMExpiresInDays(expiresInDays); err != nil {
 		return "", err
@@ -302,7 +310,7 @@ func (s *Service) CreateSCIMToken(ctx context.Context, wsID, by string, expiresI
 		exp = &t
 	}
 	_, err := s.DB.Exec(ctx, `insert into meadow.scim_tokens(workspace_id, prefix, token_hash, created_by, expires_at) values ($1,$2,$3,$4,$5)`,
-		wsID, raw[:13], auth.HashToken(raw), nullable(by), exp)
+		wsScope(wsID), raw[:13], auth.HashToken(raw), nullable(by), exp)
 	if err == nil {
 		s.Audit(ctx, wsID, by, "", "scim.token.create", "", nil)
 	}
@@ -310,7 +318,8 @@ func (s *Service) CreateSCIMToken(ctx context.Context, wsID, by string, expiresI
 }
 
 func (s *Service) ListSCIMTokens(ctx context.Context, wsID string) ([]SCIMToken, error) {
-	rows, err := s.DB.Query(ctx, `select id, prefix, created_at, last_used_at, expires_at from meadow.scim_tokens where workspace_id = $1 and revoked_at is null order by created_at desc`, wsID)
+	rows, err := s.DB.Query(ctx, `select id, prefix, created_at, last_used_at, expires_at from meadow.scim_tokens
+		where workspace_id is not distinct from $1 and revoked_at is null order by created_at desc`, wsScope(wsID))
 	if err != nil {
 		return nil, err
 	}
@@ -325,15 +334,16 @@ func (s *Service) ListSCIMTokens(ctx context.Context, wsID string) ([]SCIMToken,
 }
 
 func (s *Service) RevokeSCIMToken(ctx context.Context, wsID, id string) error {
-	_, err := s.DB.Exec(ctx, `update meadow.scim_tokens set revoked_at = now() where id = $1 and workspace_id = $2`, id, wsID)
+	_, err := s.DB.Exec(ctx, `update meadow.scim_tokens set revoked_at = now() where id = $1 and workspace_id is not distinct from $2`, id, wsScope(wsID))
 	return err
 }
 
-// SCIMWorkspace resolves a SCIM bearer token to its workspace.
+// SCIMWorkspace resolves a SCIM bearer token to its workspace. An empty result
+// is an instance token: it provisions people and groups for every workspace.
 func (s *Service) SCIMWorkspace(ctx context.Context, raw string) (string, error) {
 	var ws string
 	err := s.DB.QueryRow(ctx, `update meadow.scim_tokens set last_used_at = now() where token_hash = $1 and revoked_at is null
-		and (expires_at is null or expires_at > now()) returning workspace_id`, auth.HashToken(raw)).Scan(&ws)
+		and (expires_at is null or expires_at > now()) returning coalesce(workspace_id::text, '')`, auth.HashToken(raw)).Scan(&ws)
 	if err != nil {
 		return "", ErrNotFound
 	}
@@ -368,18 +378,22 @@ type IdPConfig struct {
 	GroupsClaim     string             `json:"groups_claim"`
 	SSOEmailDomains SSOEmailDomainList `json:"sso_email_domains"`
 	Global          bool               `json:"global,omitempty"`
+	Instance        bool               `json:"instance,omitempty"`
 }
 
-// GetIdP returns the workspace OIDC config, falling back to the global env config.
+// GetIdP returns the OIDC config for a scope: "" is the instance provider that
+// serves every workspace, otherwise the workspace's own row. Falling back to
+// MEADOW_OIDC_* keeps deployments that never stored a provider working.
 func (s *Service) GetIdP(ctx context.Context, wsID string, withSecret bool) (*IdPConfig, error) {
-	c := &IdPConfig{WorkspaceID: wsID, Kind: "oidc"}
+	c := &IdPConfig{WorkspaceID: wsID, Kind: "oidc", Instance: wsID == ""}
 	var enc []byte
-	err := s.DB.QueryRow(ctx, `select issuer, client_id, client_secret_enc, enabled, jit, require_sso, groups_claim from meadow.idp_configs where workspace_id = $1`, wsID).
+	err := s.DB.QueryRow(ctx, `select issuer, client_id, client_secret_enc, enabled, jit, require_sso, groups_claim
+		from meadow.idp_configs where workspace_id is not distinct from $1`, wsScope(wsID)).
 		Scan(&c.Issuer, &c.ClientID, &enc, &c.Enabled, &c.JIT, &c.RequireSSO, &c.GroupsClaim)
 	if noRows(err) {
 		if s.Cfg.OIDCIssuer != "" {
 			return &IdPConfig{WorkspaceID: wsID, Kind: "oidc", Issuer: s.Cfg.OIDCIssuer, ClientID: s.Cfg.OIDCClientID, ClientSecret: secretIf(withSecret, s.Cfg.OIDCClientSecret),
-				HasSecret: s.Cfg.OIDCClientSecret != "", Enabled: true, Global: true}, nil
+				HasSecret: s.Cfg.OIDCClientSecret != "", Enabled: true, Global: true, Instance: wsID == ""}, nil
 		}
 		return c, nil
 	}
@@ -427,15 +441,22 @@ func (s *Service) PutIdP(ctx context.Context, wsID string, c *IdPConfig) error {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	_, err = tx.Exec(ctx, `insert into meadow.idp_configs(workspace_id, issuer, client_id, client_secret_enc, enabled, jit, require_sso, groups_claim)
-		values ($1,$2,$3,$4,$5,$6,$7,$8)
-		on conflict (workspace_id) do update set issuer = excluded.issuer, client_id = excluded.client_id,
-		  client_secret_enc = coalesce(excluded.client_secret_enc, meadow.idp_configs.client_secret_enc),
-		  enabled = excluded.enabled, jit = excluded.jit, require_sso = excluded.require_sso,
-		  groups_claim = excluded.groups_claim, updated_at = now()`,
-		wsID, strings.TrimRight(c.Issuer, "/"), c.ClientID, enc, c.Enabled, c.JIT, c.RequireSSO, strings.TrimSpace(c.GroupsClaim))
+	// The instance row has no workspace_id, so it cannot use the unique
+	// constraint as its conflict target; update-or-insert explicitly.
+	tag, err := tx.Exec(ctx, `update meadow.idp_configs set issuer = $2, client_id = $3,
+		  client_secret_enc = coalesce($4, client_secret_enc), enabled = $5, jit = $6,
+		  require_sso = $7, groups_claim = $8, updated_at = now()
+		where workspace_id is not distinct from $1`,
+		wsScope(wsID), strings.TrimRight(c.Issuer, "/"), c.ClientID, enc, c.Enabled, c.JIT, c.RequireSSO, strings.TrimSpace(c.GroupsClaim))
 	if err != nil {
 		return err
+	}
+	if tag.RowsAffected() == 0 {
+		if _, err := tx.Exec(ctx, `insert into meadow.idp_configs(workspace_id, issuer, client_id, client_secret_enc, enabled, jit, require_sso, groups_claim)
+			values ($1,$2,$3,$4,$5,$6,$7,$8)`,
+			wsScope(wsID), strings.TrimRight(c.Issuer, "/"), c.ClientID, enc, c.Enabled, c.JIT, c.RequireSSO, strings.TrimSpace(c.GroupsClaim)); err != nil {
+			return err
+		}
 	}
 	if err := s.replaceSSOEmailDomains(ctx, tx, wsID, domains); err != nil {
 		return err
@@ -459,7 +480,7 @@ func idpIssuerAllowed(env, iss string) bool {
 }
 
 func (s *Service) listSSOEmailDomains(ctx context.Context, wsID string) ([]string, error) {
-	rows, err := s.DB.Query(ctx, `select domain from meadow.workspace_sso_domains where workspace_id = $1 order by domain`, wsID)
+	rows, err := s.DB.Query(ctx, `select domain from meadow.workspace_sso_domains where workspace_id is not distinct from $1 order by domain`, wsScope(wsID))
 	if err != nil {
 		return nil, err
 	}
@@ -475,22 +496,39 @@ func (s *Service) listSSOEmailDomains(ctx context.Context, wsID string) ([]strin
 	return out, rows.Err()
 }
 
+// SetSSOEmailDomains replaces the scope's discovery domains without touching
+// the provider row, so a domains-only document cannot shadow MEADOW_OIDC_*.
+func (s *Service) SetSSOEmailDomains(ctx context.Context, wsID string, domains []string) error {
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if err := s.replaceSSOEmailDomains(ctx, tx, wsID, domains); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// replaceSSOEmailDomains makes the scope's domains exactly this list. A domain
+// still belongs to one scope at a time: an instance domain cannot also point at
+// one workspace, and vice versa.
 func (s *Service) replaceSSOEmailDomains(ctx context.Context, tx pgx.Tx, wsID string, domains []string) error {
 	for _, d := range domains {
 		var other string
-		err := tx.QueryRow(ctx, `select workspace_id::text from meadow.workspace_sso_domains where domain = $1`, d).Scan(&other)
+		err := tx.QueryRow(ctx, `select coalesce(workspace_id::text, '') from meadow.workspace_sso_domains where domain = $1`, d).Scan(&other)
 		if err == nil && other != wsID {
-			return errf(400, "domain %q is already used by another workspace", d)
+			return errf(400, "domain %q is already used by another scope", d)
 		}
 		if err != nil && !noRows(err) {
 			return err
 		}
 	}
-	if _, err := tx.Exec(ctx, `delete from meadow.workspace_sso_domains where workspace_id = $1`, wsID); err != nil {
+	if _, err := tx.Exec(ctx, `delete from meadow.workspace_sso_domains where workspace_id is not distinct from $1`, wsScope(wsID)); err != nil {
 		return err
 	}
 	for _, d := range domains {
-		if _, err := tx.Exec(ctx, `insert into meadow.workspace_sso_domains(domain, workspace_id) values ($1,$2)`, d, wsID); err != nil {
+		if _, err := tx.Exec(ctx, `insert into meadow.workspace_sso_domains(domain, workspace_id) values ($1,$2)`, d, wsScope(wsID)); err != nil {
 			return err
 		}
 	}
@@ -504,18 +542,29 @@ func (s *Service) DiscoverSSOByDomain(ctx context.Context, domain string) (slug 
 		return "", true, false, nil
 	}
 	var requireSSO bool
-	err = s.DB.QueryRow(ctx, `select w.slug, c.require_sso from meadow.workspace_sso_domains d
-		join meadow.workspaces w on w.id = d.workspace_id
-		join meadow.idp_configs c on c.workspace_id = w.id
-		where d.domain = $1 and c.enabled`, domain).Scan(&slug, &requireSSO)
+	var wsSlug string
+	err = s.DB.QueryRow(ctx, `select coalesce(w.slug, ''), c.require_sso
+		from meadow.workspace_sso_domains d
+		join meadow.idp_configs c on c.workspace_id is not distinct from d.workspace_id
+		left join meadow.workspaces w on w.id = d.workspace_id
+		where d.domain = $1 and c.enabled`, domain).Scan(&wsSlug, &requireSSO)
 	if noRows(err) {
 		return "", true, false, nil
 	}
 	if err != nil {
 		return "", true, false, err
 	}
-	return slug, !requireSSO, true, nil
+	if wsSlug == "" {
+		// An instance provider serves every workspace, so there is no single
+		// workspace to send the browser to.
+		return InstanceSSOSlug, !requireSSO, true, nil
+	}
+	return wsSlug, !requireSSO, true, nil
 }
+
+// InstanceSSOSlug is the path segment of the instance-wide sign-in URL
+// (/sso/_/login), the same one MEADOW_OIDC_* deployments already used.
+const InstanceSSOSlug = "_"
 
 // ---- prefs & layout ----
 

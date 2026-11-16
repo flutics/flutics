@@ -17,15 +17,29 @@ Applied from one file (`meadow.config.yaml` by default):
 | `connections` | `name` (instance connection name), `alias`, `require_group`, `allowed_roles[]`, `enabled` | Enables/disables an existing instance connection for the workspace. Credentials are never in the file: connection *definitions* stay in **Settings → Instance → Connections** and the vault. |
 | `secrets` | `name`, `kind`, `description`, `apps_may_use`, `value.from_env` | Declares a workspace secret and where its **value** comes from. The file never carries a value: `value: {from_env: SNOWFLAKE_PASSWORD}` names an environment variable that `apply` reads on the server. The supplied value is compared by hash with the stored secret — equal is a noop, different rotates it, and an unset or empty variable is a warning that leaves the stored value untouched. Plain-text `value:` is rejected by the parser. |
 
-Instance scope (`meadow apply --instance`): `branding.{company_name,primary_color,primary_color_dark}`
-only; any other top-level key is rejected with `400`. Storage, SMTP, OAuth client
-secrets and SSO config hold secrets and stay out of git by design.
+Instance scope (`meadow apply --instance`, or `platform.yaml` in a config
+directory) covers `branding.{company_name,primary_color,primary_color_dark}` and
+`identity`:
+
+| Kind | Fields | Notes |
+| --- | --- | --- |
+| `identity.oidc` | `issuer`, `client_id`, `client_secret.from_env`, `enabled`, `jit`, `require_sso`, `groups_claim` | The one provider for every workspace. Pointers mean an absent key keeps the stored value. The client secret is a `from_env` pointer, exactly like workspace secrets; a plain-text value is rejected, and an unset variable is a warning that leaves the stored secret untouched. |
+| `identity.sso_email_domains` | list, or one comma/space-separated string | Drives sign-in discovery. An absent key keeps the stored domains; `[]` clears them. |
+| `identity.mappings` | `group`, `workspace`, `role` | IdP group → workspace role rules. The list is declarative: removing a rule revokes what it granted (and nothing it did not). An absent `mappings` key keeps the stored rules; `mappings: []` removes them. Unknown workspace or role is `422`, including during `--dry-run`. |
+
+Instance exports contain `apiVersion`, branding and `identity`; the client secret
+is exported only as `client_secret: {from_env: MEADOW_OIDC_CLIENT_SECRET}`. When
+the deployment reads its provider from `MEADOW_OIDC_*`, the provider is not
+exported and a warning says so. Storage, SMTP and OAuth client secrets still stay
+out of git by design.
 
 Explicitly out of scope for v1: user creation (SCIM), app publishing, secret
 **values** inline in the file (only `from_env` pointers, see `secrets` above),
 and deletions of roles/groups that are absent from the file (`apply` never
-prunes; `meadow infra plan` reports drift for the keys the file covers but does
-not detect items missing from it).
+prunes workspace roles or groups; `meadow infra plan` reports drift for the keys
+the file covers but does not detect items missing from it). The exception is
+instance `identity.mappings`, which is a whole declarative list: removing a rule
+revokes what that rule granted.
 
 ## HTTP contract
 
@@ -77,8 +91,9 @@ settings (agent switches, `budget_per_hour`, `sharing_enabled`) and enabled
 connections (name, alias, `require_group`, `allowed_roles`, `enabled: true`).
 SCIM-sourced groups also include `source: scim` and `external_id` when present;
 these markers preserve provenance in the file and do not grant SCIM ownership.
-Instance export contains `apiVersion` and branding only
-(`company_name`, `primary_color`, `primary_color_dark`).
+Instance export contains `apiVersion`, branding and `identity` (provider fields,
+SSO email domains and the rule list; a stored client secret is exported only as
+its `from_env` variable name).
 
 The workspace export is gated on the permissions its data is gated on
 elsewhere, not just `workspaces:read`: agent and sharing settings need
@@ -102,7 +117,7 @@ same instance as all-noop (`meadow infra plan` reports `no drift`).
 meadow apply                      # applies ./meadow.config.yaml
 meadow apply path/to/config.yaml
 meadow apply --dry-run            # prints the plan, writes nothing
-meadow apply --instance           # instance branding (instance admins)
+meadow apply --instance           # instance branding and identity (instance admins)
 ```
 
 Exit code 1 on validation errors, 0 otherwise (including an empty plan).
@@ -142,7 +157,7 @@ meadow infra apply [FILE] [--file FILE|-f FILE] [--auto-approve] [--instance]
 
 ```
 infra/
-  platform.yaml            # instance scope: branding (and later email, SSO, integrations)
+  platform.yaml            # instance scope: branding, identity (SSO/SCIM, group rules)
   workspaces/
     main.yaml              # one document per tenant
     dev.yaml
@@ -218,6 +233,8 @@ audit rows and cluster notifications stay in one place.
 1. API + CLI shipped in MDW-30 (additive, permission-gated, no feature flag).
 2. Export and `meadow infra` shipped in MDW-115/116.
 3. Documented in `README.md`, `CHANGELOG.md` and this page.
-4. Later: prune support, drift detection for items missing from the file,
-   instance settings beyond branding, and a Terraform provider over the same
-   endpoint.
+4. Instance identity (MDW-106) added `identity` scope: one OIDC provider, SSO
+   domains, SCIM endpoint and IdP group rules for every workspace.
+5. Later: prune support for roles/groups, drift detection for items missing from
+   the file, remaining instance settings (email, integrations), and a Terraform
+   provider over the same endpoint.
