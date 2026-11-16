@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.8.9 — 2026-11-16
 
 ### Added
 - **Instance-wide identity management (MDW-106):** one OpenID Connect provider, one SSO
