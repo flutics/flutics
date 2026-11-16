@@ -214,9 +214,6 @@ func (s *Service) DeprovisionDirectoryUser(ctx context.Context, userID, wsID str
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if err := guardLastActiveAdmin(ctx, tx, userID); err != nil {
-		return err
-	}
 	suspend := wsID == ""
 	if suspend {
 		err = removeAllMembersTx(ctx, tx, userID)
@@ -230,6 +227,9 @@ func (s *Service) DeprovisionDirectoryUser(ctx context.Context, userID, wsID str
 		return err
 	}
 	if suspend {
+		if err := guardLastActiveAdmin(ctx, tx, userID); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `update meadow.users set status = 'suspended', directory_suspended = false where id = $1`, userID); err != nil {
 			return err
 		}
