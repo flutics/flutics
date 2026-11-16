@@ -178,10 +178,49 @@ func TestSCIMMutationsThatRefuseLeaveNoMembership(t *testing.T) {
 		t.Fatal("refused workspace create added the last admin")
 	}
 	must(t, e.svc.AddMember(ctx, e.wsB.ID, ownerID, "local"))
-	if st := e.scim(wsATok.Token, "DELETE", "/Users/"+ownerID, nil, nil); st != 409 {
-		t.Fatalf("workspace delete of the last admin: want 409, got %d", st)
+	if st := e.scim(wsATok.Token, "DELETE", "/Users/"+ownerID, nil, nil); st != 204 {
+		t.Fatalf("workspace delete with another membership: want 204, got %d", st)
 	}
-	if !e.svc.IsMember(ctx, e.wsA.ID, ownerID) || !e.svc.IsMember(ctx, e.wsB.ID, ownerID) {
-		t.Fatal("refused workspace delete removed a membership")
+	u, err := e.svc.GetUser(ctx, ownerID)
+	must(t, err)
+	if e.svc.IsMember(ctx, e.wsA.ID, ownerID) || !e.svc.IsMember(ctx, e.wsB.ID, ownerID) || u.Status != "active" {
+		t.Fatalf("workspace deprovision with another membership: wsA=%v wsB=%v status=%s", e.svc.IsMember(ctx, e.wsA.ID, ownerID), e.svc.IsMember(ctx, e.wsB.ID, ownerID), u.Status)
+	}
+}
+
+func TestSCIMWorkspaceDeleteCannotDeactivateLastInstanceAdmin(t *testing.T) {
+	e := setup(t)
+	ownerID := e.users["owner"].ID
+	var token struct{ Token string }
+	if st := e.login("owner").do("POST", "/api/v1/workspaces/ws-a/scim-tokens", nil, &token); st != 201 || token.Token == "" {
+		t.Fatalf("workspace scim token: %d %+v", st, token)
+	}
+	if st := e.scim(token.Token, "DELETE", "/Users/"+ownerID, nil, nil); st != 409 {
+		t.Fatalf("workspace delete of sole-membership last admin: want 409, got %d", st)
+	}
+	if !e.svc.IsMember(ctx, e.wsA.ID, ownerID) {
+		t.Fatal("refused workspace delete removed the membership")
+	}
+	u, err := e.svc.GetUser(ctx, ownerID)
+	must(t, err)
+	if u.Status != "active" {
+		t.Fatalf("owner status after refused delete = %s, want active", u.Status)
+	}
+}
+
+func TestSCIMInstanceDeleteOfNonLastAdminSucceeds(t *testing.T) {
+	e := setup(t)
+	ownerID, adminID := e.users["owner"].ID, e.users["admin"].ID
+	must(t, e.svc.GrantInstanceAdmin(ctx, adminID, ownerID))
+	token := instanceSCIMToken(t, e)
+	if st := e.scim(token, "DELETE", "/Users/"+adminID, nil, nil); st != 204 {
+		t.Fatalf("instance delete of non-last admin: want 204, got %d", st)
+	}
+	var activeAdmins int
+	if err := e.svc.DB.QueryRow(ctx, `select count(*) from meadow.users where is_instance_admin and status = 'active'`).Scan(&activeAdmins); err != nil {
+		t.Fatal(err)
+	}
+	if activeAdmins != 1 {
+		t.Fatalf("active instance admins after deprovision = %d, want 1", activeAdmins)
 	}
 }
