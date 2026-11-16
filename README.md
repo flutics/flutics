@@ -623,7 +623,7 @@ React Router links so modifier-clicks and “open in new tab” work natively.
   (`POST /api/v1/admin/identity/scim-tokens`) that provisions the whole directory;
   workspace-bound tokens still provision one workspace. Works with Microsoft Entra ID,
   Okta, or any SCIM 2.0 directory. Google Workspace has no SCIM for custom apps — use
-  **OIDC groups claim** and/or **Google directory sync** ([docs/sso.md](docs/sso.md)). SCIM cannot deactivate the last active instance admin.
+  **OIDC groups claim** and/or **Google directory sync** ([docs/sso.md](docs/sso.md)). SCIM cannot deactivate the last active instance admin: suspending an instance admin locks the admin rows, rechecks for another active admin, and commits the status change with any membership removal in one transaction, so concurrent deactivations cannot remove them all; suspending anyone else takes no admin-wide lock.
 Existing per-workspace providers and tokens keep working; migration 0044 promotes a
   provider only when all enabled workspace configurations match. It disables those
   duplicate workspace rows so they inherit future instance changes. If configurations

@@ -369,31 +369,34 @@ func scimCreateUser(c *scimCtx) error {
 	if err != nil {
 		return err
 	}
+	active, hasActive := scimBool(in.Active)
+	deactivate := hasActive && !active
 	u, err := c.s.Svc.FindUserByEmail(ctx, email)
-	if err == nil {
+	existing := err == nil
+	if existing {
 		if u.OrgID != org {
 			return &core.Error{Status: 409, Msg: "user already exists"}
 		}
 		if !c.inst && c.s.Svc.IsMember(ctx, c.wsID, u.ID) {
 			return &core.Error{Status: 409, Msg: "user already exists"}
 		}
-		if c.inst {
+		c.s.Svc.DB.Exec(ctx, `update meadow.users set external_id = coalesce($2, external_id) where id = $1`, u.ID, in.ExternalID)
+		if c.inst && !deactivate {
 			// Already provisioned in the org: nothing to create, and SCIM must
 			// see the same person rather than a duplicate.
-			c.s.Svc.DB.Exec(ctx, `update meadow.users set external_id = coalesce($2, external_id) where id = $1`, u.ID, in.ExternalID)
 			u, _ = c.s.Svc.GetUser(ctx, u.ID)
 			return c.json(201, c.userResource(u))
 		}
-		// Existing person (e.g. member of another workspace): link and add.
-		c.s.Svc.DB.Exec(ctx, `update meadow.users set external_id = coalesce($2, external_id) where id = $1`, u.ID, in.ExternalID)
 	} else {
 		u, err = c.s.Svc.CreateUser(ctx, org, email, in.displayName(), "", "scim", in.ExternalID)
 		if err != nil {
 			return err
 		}
 	}
-	if b, ok := scimBool(in.Active); ok && !b {
-		if err := c.s.Svc.GuardSCIMDeactivation(ctx, u.ID); err != nil {
+	if deactivate {
+		// Deactivate before linking, so a refused last-admin change leaves no
+		// membership behind.
+		if err := c.s.Svc.SetDirectoryUserStatus(ctx, u.ID, "suspended"); err != nil {
 			return err
 		}
 	}
@@ -402,9 +405,6 @@ func scimCreateUser(c *scimCtx) error {
 			return err
 		}
 		c.s.Svc.SetSubjectRoles(ctx, c.wsID, "user", u.ID, []string{c.s.Svc.BuiltinRoleID(ctx, "Member")})
-	}
-	if b, ok := scimBool(in.Active); ok && !b {
-		c.s.Svc.SetUserStatus(ctx, u.ID, "suspended")
 	}
 	c.s.Svc.Audit(ctx, c.wsID, "", "scim", "scim.user.create", email, nil)
 	u, _ = c.s.Svc.GetUser(ctx, u.ID)
@@ -439,11 +439,8 @@ func (c *scimCtx) applyUser(u *core.User, name, email *string, ext *string, acti
 		st := "active"
 		if !*active {
 			st = "suspended"
-			if err := c.s.Svc.GuardSCIMDeactivation(ctx, u.ID); err != nil {
-				return err
-			}
 		}
-		if err := c.s.Svc.SetUserStatus(ctx, u.ID, st); err != nil {
+		if err := c.s.Svc.SetDirectoryUserStatus(ctx, u.ID, st); err != nil {
 			return err
 		}
 		c.s.Svc.Audit(ctx, c.wsID, "", "scim", "scim.user."+st, u.Email, nil)
@@ -610,23 +607,11 @@ func scimDeleteUser(c *scimCtx) error {
 		return err
 	}
 	ctx := c.r.Context()
-	if err := c.s.Svc.GuardSCIMDeactivation(ctx, u.ID); err != nil {
-		return err
-	}
-	if c.inst {
-		if err := c.s.Svc.RemoveFromAllWorkspaces(ctx, u.ID); err != nil {
-			return err
-		}
-	} else if err := c.s.Svc.RemoveMember(ctx, c.wsID, u.ID); err != nil {
+	if err := c.s.Svc.DeprovisionDirectoryUser(ctx, u.ID, c.scope()); err != nil {
 		return err
 	}
 	if _, _, err := c.s.Svc.ClearIdPGroupMembership(ctx, u.ID); err != nil {
 		return err
-	}
-	var others int
-	c.s.Svc.DB.QueryRow(ctx, `select count(*) from meadow.workspace_members where user_id = $1`, u.ID).Scan(&others)
-	if others == 0 {
-		c.s.Svc.SetUserStatus(ctx, u.ID, "suspended")
 	}
 	c.s.Svc.Audit(ctx, c.wsID, "", "scim", "scim.user.delete", u.Email, nil)
 	c.w.WriteHeader(204)
