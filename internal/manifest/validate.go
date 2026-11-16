@@ -101,7 +101,7 @@ var (
 var SupportedToolchains = []string{"2026.10"}
 
 // PlatformColumns are added to every table by Meadow.
-var PlatformColumns = []string{"id", "created_at", "created_by", "updated_at"}
+var PlatformColumns = []string{"id", "created_at", "created_by", "updated_at", "updated_by", "deleted_at", "deleted_by"}
 
 // ReservedArgs are injected server-side from the caller's session.
 var ReservedArgs = map[string]string{"user_id": "user", "user_email": "text"}
