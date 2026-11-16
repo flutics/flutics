@@ -832,7 +832,9 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 		}
 		sql = fmt.Sprintf("update %s set %s where %s returning *", T, strings.Join(set, ", "), where())
 	case "delete_data":
-		sql = fmt.Sprintf("delete from %s where %s returning id", T, where())
+		// A real DELETE: the DELETE policy authorizes it, and the table's
+		// soft-delete trigger turns it into an archive instead of removing the row.
+		sql = fmt.Sprintf("delete from %s where (%s) and deleted_at is null returning id", T, where())
 	default:
 		return nil, errf(400, "unsupported action kind %s", a.Kind)
 	}
@@ -888,8 +890,21 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 		if existWhere == "" {
 			return nil, errNotFoundRow()
 		}
-		if err := s.refuseZeroRows(ctx, tx, rt, t.Name, existWhere, existParams); err != nil {
-			return nil, err
+		if a.Kind == "delete_data" {
+			// The trigger cancels the physical delete, so a successful archive
+			// reports zero rows. Report it as the deletion the caller asked for.
+			archived, err := s.resolveDeleteMiss(ctx, tx, rt, t.Name, existWhere, existParams, id.UserID)
+			if err != nil {
+				return nil, err
+			}
+			if archived {
+				res.RowCount = 1
+			}
+		}
+		if res.RowCount == 0 {
+			if err := s.refuseZeroRows(ctx, tx, rt, t.Name, existWhere, existParams); err != nil {
+				return nil, err
+			}
 		}
 	}
 	afterCommit, err := emit(ctx, tx, res)

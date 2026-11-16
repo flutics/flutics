@@ -114,7 +114,7 @@ uploads:                        # required for runtime file uploads (off by defa
 
 tables:
   reviews:
-    columns:                    # Meadow adds id, created_at, created_by, updated_at; omit them here
+    columns:                    # Meadow adds id, created_at, created_by, updated_at, updated_by, deleted_at, deleted_by; omit them here
       vendor:      { type: text, required: true, max_length: 120 }
       risk:        { type: enum, values: [low, medium, high], default: medium }
       score:       { type: "numeric(5,2)", min: 0, max: 100 }
@@ -294,6 +294,9 @@ actions:
       id: {}
 ```
 
+- A permitted `delete_data` action issues a real `DELETE`; Meadow archives the
+  row, hides it from reads and exports, then the system purges it after 30 days.
+  Restricted-FK children are purged before their parents.
 - Write descriptions on the query/action and its args: agents see them in the
   generated JSON Schema. `meadow validate` warns when an exposed item has no
   description. Only queries with a top-level `order by` are paged: an unordered

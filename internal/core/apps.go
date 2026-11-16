@@ -660,45 +660,14 @@ func migrationDML(sql string) bool {
 		strings.HasPrefix(s, "delete ") || strings.HasPrefix(s, "with ")
 }
 
-// Migration DML (rename_table migrate SQL, migrate_data, post_migrate): RESET ROLE, NO FORCE RLS on existing tables, restore FORCE.
+// Migration DML (rename_table migrate SQL, migrate_data, post_migrate) runs as the table owner.
+// App tables do not force RLS, so resetting the role is enough to bypass the policies.
 func execMigrationBypassRLS(ctx context.Context, tx pgx.Tx, n manifest.Names, tables []*manifest.Table, extraTableNames []string, sqls []string) error {
 	if _, err := tx.Exec(ctx, "reset role"); err != nil {
 		return err
 	}
-	S := manifest.QuoteIdent(n.Schema)
-	names := map[string]bool{}
-	for _, t := range tables {
-		names[t.Name] = true
-	}
-	for _, name := range extraTableNames {
-		names[name] = true
-	}
-	restore := []string{}
-	for name := range names {
-		rel := n.Schema + "." + name
-		var exists bool
-		if err := tx.QueryRow(ctx, `select to_regclass($1::text) is not null`, rel).Scan(&exists); err != nil {
-			return err
-		}
-		if !exists {
-			continue
-		}
-		T := S + "." + manifest.QuoteIdent(name)
-		restore = append(restore, fmt.Sprintf("alter table %s force row level security", T))
-		if _, err := tx.Exec(ctx, fmt.Sprintf("alter table %s no force row level security", T)); err != nil {
-			return err
-		}
-	}
 	for _, sql := range sqls {
 		if _, err := tx.Exec(ctx, sql); err != nil {
-			for _, q := range restore {
-				tx.Exec(ctx, q)
-			}
-			return err
-		}
-	}
-	for _, q := range restore {
-		if _, err := tx.Exec(ctx, q); err != nil {
 			return err
 		}
 	}

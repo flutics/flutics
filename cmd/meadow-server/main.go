@@ -197,9 +197,16 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 	if err := svc.EnsureInstanceAdmins(ctx); err != nil {
 		return fmt.Errorf("ensure instance admins: %w", err)
 	}
+	archiveErr := svc.UpgradeArchiveDDL(ctx, log)
+	if archiveErr != nil {
+		// Archive DDL is an upgrade, not a prerequisite: an app whose stored
+		// manifest or schema cannot be upgraded must not stop the cluster from
+		// starting. The error stays visible and the next start retries it.
+		log.Error("archive DDL upgrade incomplete; serving with unupgraded apps", "err", archiveErr)
+	}
 	if migrateOnly {
-		// A migrate job reports a failed seed with a non-zero exit.
-		return seedErr
+		// A migrate job reports a failed seed or upgrade with a non-zero exit.
+		return errors.Join(archiveErr, seedErr)
 	}
 	if seedErr != nil {
 		// Demo data is optional: serve without it rather than restart in a loop
@@ -262,6 +269,7 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 	jobs := []cluster.Job{
 		{Name: "cleanup", Every: 10 * time.Minute, Delay: time.Minute, Run: svc.Cleanup},
 		{Name: "retention", Every: 24 * time.Hour, Delay: 2 * time.Minute, Run: svc.RetentionJob},
+		{Name: "deleted_purge", Every: 24 * time.Hour, Delay: 5 * time.Minute, Run: svc.PurgeDeletedRows},
 		{Name: "upload_cleanup", Every: 15 * time.Minute, Delay: 90 * time.Second, Run: svc.UploadCleanupJob},
 		{Name: "oauth_dcr_cleanup", Every: 24 * time.Hour, Delay: 3 * time.Minute, Run: svc.OAuthDCRClientsCleanupJob},
 		{Name: "directory_sync", Every: 30 * time.Minute, Delay: 2 * time.Minute, Run: svc.DirectorySyncJob},
