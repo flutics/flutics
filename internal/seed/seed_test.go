@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/url"
-	"os"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -16,6 +15,7 @@ import (
 	"github.com/meadow-platform/meadow/internal/db"
 	"github.com/meadow-platform/meadow/internal/rbac"
 	"github.com/meadow-platform/meadow/internal/storage"
+	"github.com/meadow-platform/meadow/internal/testdb"
 )
 
 const nosuRole, nosuDB = "meadow_test_seed_nosu", "meadow_test_seed_nosu"
@@ -23,19 +23,19 @@ const nosuRole, nosuDB = "meadow_test_seed_nosu", "meadow_test_seed_nosu"
 func nonSuperuserPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	ctx := context.Background()
-	admin := os.Getenv("MEADOW_TEST_DATABASE_URL")
+	admin := testdb.TestDatabaseURL()
 	if admin == "" {
-		admin = "postgres://meadow:meadow@localhost:5432/postgres?sslmode=disable"
+		t.Skip(testdb.NoDatabaseMsg)
 	}
 	conn, err := pgx.Connect(ctx, admin)
 	if err != nil {
-		t.Skipf("postgres not available (%v); set MEADOW_TEST_DATABASE_URL", err)
+		t.Fatalf("postgres not available (%v)", err)
 	}
 	var canCreate bool
 	conn.QueryRow(ctx, `select rolsuper or rolcreaterole from pg_roles where rolname = current_user`).Scan(&canCreate)
 	if !canCreate {
 		conn.Close(ctx)
-		t.Skip("the test database user cannot create roles")
+		t.Skip(testdb.NoDatabaseMsg)
 	}
 	cleanup := func() {
 		conn.Exec(ctx, `drop database if exists `+nosuDB+` with (force)`)

@@ -2,26 +2,26 @@ package db_test
 
 import (
 	"context"
-	"os"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/meadow-platform/meadow/internal/db"
+	"github.com/meadow-platform/meadow/internal/testdb"
 )
 
 // N instances start at once against an empty database: migrations apply once
 // and every instance succeeds.
 func TestMigrationsRaceSafely(t *testing.T) {
 	ctx := context.Background()
-	admin := os.Getenv("MEADOW_TEST_DATABASE_URL")
+	admin := testdb.TestDatabaseURL()
 	if admin == "" {
-		admin = "postgres://meadow:meadow@localhost:5432/postgres?sslmode=disable"
+		t.Skip(testdb.NoDatabaseMsg)
 	}
 	conn, err := pgx.Connect(ctx, admin)
 	if err != nil {
-		t.Skipf("postgres not available: %v", err)
+		t.Fatalf("postgres not available: %v", err)
 	}
 	conn.Exec(ctx, `drop database if exists meadow_test_migrate_race with (force)`)
 	if _, err := conn.Exec(ctx, `create database meadow_test_migrate_race`); err != nil {
