@@ -244,15 +244,19 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 	// Background work stops on bg cancel, after HTTP has drained.
 	bg, cancelBG := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancelBG()
+	bgDB := bg
+	if cfg.Cell.Mode {
+		bgDB = org.WithSystem(bg)
+	}
 	var wg sync.WaitGroup
 	goBG := func(f func()) { wg.Add(1); go func() { defer wg.Done(); f() }() }
-	bus.Start(bg)
+	bus.Start(bgDB)
 	if svc.Meter != nil {
 		svc.Meter.Start(bg)
 	}
-	goBG(func() { node.RunHeartbeat(bg) })
-	goBG(func() { svc.RunUsageFlusher(bg) })
-	svc.StartAuditWriter(bg)
+	goBG(func() { node.RunHeartbeat(bgDB) })
+	goBG(func() { svc.RunUsageFlusher(bgDB) })
+	svc.StartAuditWriter(bgDB)
 	var srv *server.Server
 	handlers := map[string]func(string){
 		cluster.ChanSettings: func(key string) { svc.OnSettingsChanged(bg, key, log) },
@@ -271,9 +275,9 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 		default:
 		}
 	}
-	goBG(func() { node.Listen(bg, p, handlers) })
-	goBG(func() { svc.StartEmailDispatcher(bg, node.ID, svc.EmailWake()) })
-	goBG(func() { svc.PollSettings(bg, 30*time.Second, log) })
+	goBG(func() { node.Listen(bgDB, p, handlers) })
+	goBG(func() { svc.StartEmailDispatcher(bgDB, node.ID, svc.EmailWake()) })
+	goBG(func() { svc.PollSettings(bgDB, 30*time.Second, log) })
 	goBG(func() {
 		tick := time.NewTicker(15 * time.Second)
 		defer tick.Stop()
@@ -306,7 +310,7 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 		jobs = append(jobs, upd.Job())
 	}
 	sched := &cluster.Scheduler{Node: node, Jobs: jobs}
-	sched.Start(bg)
+	sched.Start(bgDB)
 	tel.Notice(ctx)
 	if cfg.UpdateCheck {
 		goBG(func() { _ = upd.Check(bg) })
