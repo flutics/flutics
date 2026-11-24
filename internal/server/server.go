@@ -29,6 +29,7 @@ import (
 	"github.com/meadow-platform/meadow/internal/events"
 	"github.com/meadow-platform/meadow/internal/logx"
 	"github.com/meadow-platform/meadow/internal/metrics"
+	"github.com/meadow-platform/meadow/internal/org"
 	"github.com/meadow-platform/meadow/internal/rbac"
 	"github.com/meadow-platform/meadow/internal/telemetry"
 	"github.com/meadow-platform/meadow/internal/updater"
@@ -310,6 +311,11 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 		defer span.End()
 		r = r.WithContext(ctx)
 		defer func() {
+			if s.Svc.Meter != nil {
+				if id, ok := org.FromContext(r.Context()); ok {
+					s.Svc.Meter.ObserveRequest(id, time.Since(start))
+				}
+			}
 			if rec := recover(); rec != nil {
 				s.log.ErrorContext(r.Context(), "panic", "err", rec, "stack", string(debug.Stack()))
 				writeErr(sw, errors.New("panic"))
