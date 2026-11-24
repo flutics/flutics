@@ -42,10 +42,10 @@ func (s *Server) appAccess(ctx context.Context, userID string, a *core.AppRef, a
 // every management verb stay 404. Because these are route templates, adding a
 // new app-surface route requires an explicit entry here.
 var sharedRouteAllowlist = map[string]bool{
-	"GET /api/v1/workspaces/{ws}":                           true,
-	"POST /api/v1/workspaces/{ws}/apps/{slug}/token":        true,
-	"POST /api/v1/workspaces/{ws}/apps/{slug}/queries/{id}": true,
-	"POST /api/v1/workspaces/{ws}/apps/{slug}/actions/{id}": true,
+	"GET /api/v1/workspaces/{ws}":                  true,
+	"POST /api/v1/w/{ws}/apps/{slug}/token":        true,
+	"POST /api/v1/w/{ws}/apps/{slug}/queries/{id}": true,
+	"POST /api/v1/w/{ws}/apps/{slug}/actions/{id}": true,
 }
 
 func sharedRouteAllowed(method, path string) bool {

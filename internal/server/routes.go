@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/meadow-platform/meadow/internal/approute"
 	"github.com/meadow-platform/meadow/internal/auth"
 	"github.com/meadow-platform/meadow/internal/core"
 	"github.com/meadow-platform/meadow/internal/manifest"
@@ -15,6 +16,8 @@ import (
 )
 
 const ws = "/api/v1/workspaces/{ws}"
+const appW = "/api/v1/w/{ws}/apps"
+const pubAppW = "/api/v1/public/w/{ws}/apps"
 
 func (s *Server) buildRoutes() []Route {
 	return []Route{
@@ -79,16 +82,20 @@ func (s *Server) buildRoutes() []Route {
 		{"GET", ws + "/allowlists", User, rbac.WorkspacesUpdate, s.getAllowlists},
 		{"PUT", ws + "/allowlists/{kind}", Session, rbac.WorkspacesUpdate, s.putWorkspaceAllowlist},
 
-		// apps + datasets
-		{"GET", ws + "/apps", User, rbac.AppsRead, s.listApps},
-		{"POST", ws + "/apps/validate", User, rbac.AppsRead, s.validate},
-		{"POST", ws + "/apps/publish", User, rbac.AppsCreate + "|" + rbac.AppsUpdate, s.publish},
+		// apps + datasets (scoped /api/v1/w/{ws}/apps/…)
+		{"GET", appW, User, rbac.AppsRead, s.listApps},
+		{"POST", appW + "/validate", User, rbac.AppsRead, s.validate},
+		{"POST", appW + "/publish", User, rbac.AppsCreate + "|" + rbac.AppsUpdate, s.publish},
 		{"POST", ws + "/datasets", User, rbac.WorkspacesUpdate, s.publishDataset},
-		{"GET", ws + "/apps/{slug}", User, rbac.AppsRead, s.getApp},
-		{"DELETE", ws + "/apps/{slug}", User, rbac.AppsDelete, s.deleteApp},
-		{"POST", ws + "/apps/{slug}/token", Session, rbac.AppsRead + "|" + externalPerm, s.appToken},
-		{"POST", ws + "/apps/{slug}/queries/{id}", User, rbac.AppsRead + "|" + externalPerm, s.runQuery},
-		{"POST", ws + "/apps/{slug}/actions/{id}", User, rbac.AppsExecute + "|" + externalPerm, s.runAction},
+		{"GET", appW + "/{slug}", User, rbac.AppsRead, s.getApp},
+		{"DELETE", appW + "/{slug}", User, rbac.AppsDelete, s.deleteApp},
+		{"POST", appW + "/{slug}/token", Session, rbac.AppsRead + "|" + externalPerm, s.appToken},
+		{"POST", appW + "/{slug}/queries/{id}", AppOrUser, rbac.AppsRead + "|" + externalPerm, s.appQuery},
+		{"POST", appW + "/{slug}/actions/{id}", AppOrUser, rbac.AppsExecute + "|" + externalPerm, s.appAction},
+		{"POST", appW + "/{slug}/uploads", AppOrUser, rbac.AppsExecute + "|" + externalPerm, s.rtUpload},
+		{"DELETE", appW + "/{slug}/uploads/{id}", AppOrUser, rbac.AppsExecute + "|" + externalPerm, s.rtDeleteUpload},
+		{"POST", appW + "/{slug}/files/{id}/url", AppOrUser, rbac.AppsRead + "|" + externalPerm, s.rtFileURL},
+		{"POST", appW + "/{slug}/deliveries", AppOrUser, rbac.AppsExecute + "|" + externalPerm, s.rtCreateDelivery},
 		// agent access (per-app tools, calls and admin switches)
 		{"GET", ws + "/agent/tools", User, rbac.AppsRead, s.agentTools},
 		{"POST", ws + "/agent/call", User, rbac.AppsRead + "|" + rbac.AppsExecute, s.agentCall},
@@ -97,44 +104,37 @@ func (s *Server) buildRoutes() []Route {
 		{"POST", ws + "/config/apply", User, rbac.WorkspacesUpdate, s.applyWorkspaceConfig},
 		{"GET", ws + "/config/export", User, rbac.WorkspacesRead, s.exportWorkspaceConfig},
 
-		{"GET", ws + "/apps/{slug}/audience", User, rbac.AppsRead, s.getAppAudience},
-		{"PUT", ws + "/apps/{slug}/audience", User, rbac.AppsUpdate, s.putAppAudience},
+		{"GET", appW + "/{slug}/audience", User, rbac.AppsRead, s.getAppAudience},
+		{"PUT", appW + "/{slug}/audience", User, rbac.AppsUpdate, s.putAppAudience},
 
 		// folders + cross-workspace shares (no folders:* permission by design; spec §5)
 		{"GET", ws + "/folders", User, rbac.AppsRead, s.listFolders},
 		{"POST", ws + "/folders", User, rbac.AppsCreate, s.createFolder},
 		{"PATCH", ws + "/folders/{id}", User, rbac.AppsUpdate, s.patchFolder},
 		{"DELETE", ws + "/folders/{id}", User, rbac.AppsUpdate, s.deleteFolder},
-		{"PUT", ws + "/apps/{slug}/folder", User, rbac.AppsUpdate, s.setAppFolder},
+		{"PUT", appW + "/{slug}/folder", User, rbac.AppsUpdate, s.setAppFolder},
 		{"GET", ws + "/folders/{id}/shares", User, rbac.AppsRead, s.listFolderShares},
 		{"POST", ws + "/folders/{id}/shares", User, rbac.AppsUpdate, s.createFolderShare},
 		{"DELETE", ws + "/folders/{id}/shares/{sid}", User, rbac.AppsUpdate, s.revokeFolderShare},
-		{"GET", ws + "/apps/{slug}/shares", User, rbac.AppsRead, s.listAppShares},
-		{"POST", ws + "/apps/{slug}/shares", User, rbac.AppsUpdate, s.createAppShare},
-		{"DELETE", ws + "/apps/{slug}/shares/{sid}", User, rbac.AppsUpdate, s.revokeAppShare},
+		{"GET", appW + "/{slug}/shares", User, rbac.AppsRead, s.listAppShares},
+		{"POST", appW + "/{slug}/shares", User, rbac.AppsUpdate, s.createAppShare},
+		{"DELETE", appW + "/{slug}/shares/{sid}", User, rbac.AppsUpdate, s.revokeAppShare},
 		{"GET", ws + "/sharing-settings", User, rbac.WorkspacesUpdate, s.getSharingSettings},
 		{"PUT", ws + "/sharing-settings", Session, rbac.WorkspacesUpdate, s.putSharingSettings},
 		{"GET", ws + "/external/apps", User, externalPerm, s.listExternalApps},
 		{"GET", ws + "/external-users", User, rbac.UsersRead, s.listExternalUsers},
 		{"POST", ws + "/external-users", User, rbac.UsersCreate, s.inviteExternalUser},
 
-		{"POST", "/api/v1/public/workspaces/{ws}/apps/{slug}/token", Public, "", s.publicAppToken},
-		{"POST", "/api/v1/public/workspaces/{ws}/apps/{slug}/queries/{id}", Public, "", s.publicQuery},
-		{"POST", "/api/v1/public/workspaces/{ws}/apps/{slug}/actions/{id}", Public, "", s.publicAction},
+		{"POST", pubAppW + "/{slug}/token", Public, "", s.publicAppToken},
+		{"POST", pubAppW + "/{slug}/queries/{id}", Public, "", s.publicQuery},
+		{"POST", pubAppW + "/{slug}/actions/{id}", Public, "", s.publicAction},
 
 		// data sharing
 		{"GET", ws + "/grants", User, rbac.AppsRead, s.listGrants},
 		{"POST", ws + "/grants/{id}", User, rbac.AppsRead, s.decideGrant},
 		{"POST", ws + "/grants", User, rbac.AppsRead, s.shareExport},
 
-		// runtime (sandboxed iframe, bearer app token)
-		{"POST", "/api/v1/rt/apps/{app}/queries/{id}", AppRT, "", s.rtQuery},
-		{"POST", "/api/v1/rt/apps/{app}/actions/{id}", AppRT, "", s.rtAction},
-		{"POST", "/api/v1/rt/apps/{app}/uploads", AppRT, "", s.rtUpload},
-		{"DELETE", "/api/v1/rt/apps/{app}/uploads/{id}", AppRT, "", s.rtDeleteUpload},
-		{"POST", "/api/v1/rt/apps/{app}/files/{id}/url", AppRT, "", s.rtFileURL},
 		{"GET", "/api/v1/rt/files/{id}", Public, "", s.rtFileGet},
-		{"POST", "/api/v1/rt/apps/{app}/deliveries", AppRT, "", s.rtCreateDelivery},
 		{"GET", "/api/v1/rt/deliveries/{id}", Public, "", s.rtDeliveryGet},
 
 		// directory
@@ -691,7 +691,7 @@ func (s *Server) decorate(c *Ctx, a *core.AppInfo) {
 }
 
 func (s *Server) getApp(c *Ctx) error {
-	d, err := s.Svc.GetApp(c.R.Context(), c.WS.ID, c.Param("slug"))
+	d, err := s.Svc.GetApp(c.R.Context(), core.WorkspaceID(c.WS.ID), core.AppSlug(c.Param("slug")))
 	if err != nil {
 		return err
 	}
@@ -821,7 +821,7 @@ func (s *Server) publishDataset(c *Ctx) error {
 }
 
 func (s *Server) appInWS(c *Ctx) (*core.AppRef, error) {
-	a, err := s.Svc.FindAppInWorkspace(c.R.Context(), c.WS.ID, c.Param("slug"))
+	a, err := s.Svc.FindAppInWorkspace(c.R.Context(), core.WorkspaceID(c.WS.ID), c.Param("slug"))
 	if err != nil {
 		return nil, core.ErrNotFound
 	}
@@ -855,7 +855,7 @@ func (s *Server) appToken(c *Ctx) error {
 		return &core.Error{Status: 400, Msg: "datasets have no runtime"}
 	}
 	if c.External {
-		detail, err := s.Svc.GetApp(c.R.Context(), c.WS.ID, a.Slug)
+		detail, err := s.Svc.GetApp(c.R.Context(), core.WorkspaceID(c.WS.ID), core.AppSlug(a.Slug))
 		if err != nil {
 			return err
 		}
@@ -874,7 +874,7 @@ func (s *Server) appToken(c *Ctx) error {
 	}
 	return c.OK(map[string]any{
 		"token": tok, "expires_at": exp, "app_id": a.ID, "version": a.Version, "toolchain": a.Toolchain,
-		"api_url": s.Svc.Cfg.PublicURL + "/api/v1/rt/apps/" + a.ID,
+		"api_url": approute.AppAPIBase(s.Svc.Cfg.PublicURL, c.WS.Slug, a.Slug),
 	})
 }
 
@@ -896,6 +896,20 @@ func (c *Ctx) args() (map[string]any, error) {
 
 func (s *Server) runQuery(c *Ctx) error  { return s.call(c, false) }
 func (s *Server) runAction(c *Ctx) error { return s.call(c, true) }
+
+func (s *Server) appQuery(c *Ctx) error {
+	if c.P.Kind == "app" {
+		return s.rtCall(c, false)
+	}
+	return s.call(c, false)
+}
+
+func (s *Server) appAction(c *Ctx) error {
+	if c.P.Kind == "app" {
+		return s.rtCall(c, true)
+	}
+	return s.call(c, true)
+}
 
 func (s *Server) call(c *Ctx, action bool) error {
 	a, err := s.appInWS(c)
@@ -930,9 +944,23 @@ func (s *Server) call(c *Ctx, action bool) error {
 func (s *Server) rtQuery(c *Ctx) error  { return s.rtCall(c, false) }
 func (s *Server) rtAction(c *Ctx) error { return s.rtCall(c, true) }
 
+func (s *Server) rtAppFromPath(c *Ctx) (*core.AppRef, error) {
+	if c.WS == nil {
+		return nil, &core.Error{Status: 404, Msg: "not found"}
+	}
+	a, err := s.Svc.FindAppInWorkspace(c.R.Context(), core.WorkspaceID(c.WS.ID), c.Param("slug"))
+	if err != nil {
+		return nil, core.ErrNotFound
+	}
+	if c.P.Kind == "app" && c.P.AppID != a.ID {
+		return nil, &core.Error{Status: 403, Msg: "token is not valid for this app"}
+	}
+	return a, nil
+}
+
 func (s *Server) rtCall(c *Ctx, action bool) error {
 	ctx := c.R.Context()
-	a, err := s.Svc.FindApp(ctx, c.Param("app"))
+	a, err := s.rtAppFromPath(c)
 	if err != nil {
 		return err
 	}
@@ -1026,7 +1054,7 @@ func (s *Server) shareExport(c *Ctx) error {
 	if err := c.Bind(&in); err != nil {
 		return err
 	}
-	a, err := s.Svc.FindAppInWorkspace(c.R.Context(), c.WS.ID, in.App)
+	a, err := s.Svc.FindAppInWorkspace(c.R.Context(), core.WorkspaceID(c.WS.ID), in.App)
 	if err != nil {
 		return core.ErrNotFound
 	}

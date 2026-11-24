@@ -41,13 +41,13 @@ func TestContentOriginPublicRedirect(t *testing.T) {
 func TestPublicAppHostPageAndToken(t *testing.T) {
 	e := setup(t)
 	publishPublicForm(t, e, fixturePublicFormYAML)
-	app, _ := e.svc.FindApp(ctx, "fixture-public-form")
+	app, _ := e.svc.FindAppInWorkspace(ctx, core.WorkspaceID(e.wsA.ID), "fixture-public-form")
 	_, err := e.svc.SetAppAudience(ctx, e.wsA.ID, app.ID, e.users["admin"].ID, mustManifest(t, fixturePublicFormYAML), core.SetAppAudienceInput{
 		Mode: core.AudiencePublic, PublicEnabled: true,
 	})
 	must(t, err)
 
-	resp, err := http.Get(e.content.URL + "/apps/fixture-public-form/")
+	resp, err := http.Get(e.content.URL + "/w/ws-a/apps/fixture-public-form/")
 	must(t, err)
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
@@ -64,15 +64,15 @@ func TestPublicAppHostPageAndToken(t *testing.T) {
 	if !strings.Contains(html, `"@meadow/sdk"`) {
 		t.Fatalf("host page missing sdk import map: %s", html)
 	}
-	if !strings.Contains(html, `"api"`) || !strings.Contains(html, "/api/v1/rt/apps/") {
+	if !strings.Contains(html, `"api"`) || !strings.Contains(html, "/api/v1/w/ws-a/apps/fixture-public-form") {
 		t.Fatalf("host page missing runtime api in meadow-config: %s", html)
 	}
 
 	var tok map[string]any
-	if st := e.anon().do("POST", "/api/v1/public/workspaces/ws-a/apps/fixture-public-form/token", nil, &tok); st != 200 {
+	if st := e.anon().do("POST", "/api/v1/public/w/ws-a/apps/fixture-public-form/token", nil, &tok); st != 200 {
 		t.Fatalf("public token: %d", st)
 	}
-	if tok["token"] == nil || tok["api_url"] == nil || !strings.Contains(tok["api_url"].(string), "/api/v1/rt/apps/") {
+	if tok["token"] == nil || tok["api_url"] == nil || !strings.Contains(tok["api_url"].(string), "/api/v1/w/ws-a/apps/fixture-public-form") {
 		t.Fatalf("token payload: %v", tok)
 	}
 }

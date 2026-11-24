@@ -57,31 +57,20 @@ type AppRef struct {
 	CreatedBy                                                                     *string
 }
 
-// FindApp resolves an app by id (current version). Slug lookups are ambiguous when
-// the same slug exists in multiple workspaces; use FindAppInWorkspace instead.
-func (s *Service) FindApp(ctx context.Context, idOrSlug string) (*AppRef, error) {
-	if uuidLike(idOrSlug) {
-		return s.scanAppRef(ctx, `a.id = $1`, idOrSlug)
+// FindApp resolves an app by id (current version). Slugs require FindAppInWorkspace.
+func (s *Service) FindApp(ctx context.Context, appID string) (*AppRef, error) {
+	if !uuidLike(appID) {
+		return nil, errf(400, "app lookup requires app id; use workspace-scoped lookup for slug")
 	}
-	var n int
-	if err := s.DB.QueryRow(ctx, `select count(*)::int from meadow.apps where slug = $1`, idOrSlug).Scan(&n); err != nil {
-		return nil, err
-	}
-	if n > 1 {
-		return nil, errf(409, "ambiguous app slug %q: specify a workspace", idOrSlug)
-	}
-	if n == 0 {
-		return nil, ErrNotFound
-	}
-	return s.scanAppRef(ctx, `a.slug = $1`, idOrSlug)
+	return s.scanAppRef(ctx, `a.id = $1`, appID)
 }
 
 // FindAppInWorkspace resolves an app by id or slug within one workspace.
-func (s *Service) FindAppInWorkspace(ctx context.Context, workspaceID, idOrSlug string) (*AppRef, error) {
+func (s *Service) FindAppInWorkspace(ctx context.Context, workspaceID WorkspaceID, idOrSlug string) (*AppRef, error) {
 	if uuidLike(idOrSlug) {
-		return s.scanAppRef(ctx, `a.workspace_id = $1 and a.id = $2`, workspaceID, idOrSlug)
+		return s.scanAppRef(ctx, `a.workspace_id = $1 and a.id = $2`, string(workspaceID), idOrSlug)
 	}
-	return s.scanAppRef(ctx, `a.workspace_id = $1 and a.slug = $2`, workspaceID, idOrSlug)
+	return s.scanAppRef(ctx, `a.workspace_id = $1 and a.slug = $2`, string(workspaceID), idOrSlug)
 }
 
 func (s *Service) scanAppRef(ctx context.Context, where string, args ...any) (*AppRef, error) {
@@ -102,14 +91,12 @@ func (s *Service) scanAppRef(ctx context.Context, where string, args ...any) (*A
 	return r, err
 }
 
-// FindAppOnContentOrigin resolves an app for the content origin: qualified
-// /apps/{workspace}/{slug} or short /apps/{slug} for the app that owns that path.
+// FindAppOnContentOrigin resolves an app for /w/{workspace}/apps/{slug} on the content origin.
 func (s *Service) FindAppOnContentOrigin(ctx context.Context, wsSlug, appSlug string) (*AppRef, error) {
-	if wsSlug != "" {
-		return s.scanAppRef(ctx, `w.slug = $1 and a.slug = $2`, wsSlug, appSlug)
+	if wsSlug == "" {
+		return nil, ErrNotFound
 	}
-	short := "/apps/" + appSlug
-	return s.scanAppRef(ctx, `a.slug = $1 and a.content_path = $2`, appSlug, short)
+	return s.scanAppRef(ctx, `w.slug = $1 and a.slug = $2`, wsSlug, appSlug)
 }
 
 func (s *Service) runtimeFor(ctx context.Context, appID string) (*appRuntime, error) {
@@ -512,7 +499,7 @@ func (s *Service) importErr(ctx context.Context, rt *appRuntime, err error) erro
 			if !strings.Contains(pe.Message, `"`+ref.Export+`"`) && !strings.Contains(pe.Message, " "+ref.Export) {
 				continue
 			}
-			ex, e2 := s.appBySlugInWorkspace(ctx, rt.WorkspaceID, ref.App)
+			ex, e2 := s.appBySlugInWorkspace(ctx, WorkspaceID(rt.WorkspaceID), AppSlug(ref.App))
 			if e2 != nil {
 				return errf(403, "imported app %s no longer exists", ref.App)
 			}
@@ -642,7 +629,7 @@ func (s *Service) runImportedAction(ctx context.Context, rt *appRuntime, ref str
 		return nil, errf(404, "%s does not import %s", rt.Slug, ref)
 	}
 	ir, _ := manifest.ParseImport(ref)
-	ex, err := s.appBySlugInWorkspace(ctx, rt.WorkspaceID, ir.App)
+	ex, err := s.appBySlugInWorkspace(ctx, WorkspaceID(rt.WorkspaceID), AppSlug(ir.App))
 	if err != nil {
 		return nil, err
 	}

@@ -29,8 +29,8 @@ func publishLinkFixtures(t *testing.T, e *env) {
 		})
 		must(t, err)
 	}
-	hw, _ := e.svc.FindApp(ctx, linkfixtureSlug)
-	detail, err := e.svc.GetApp(ctx, e.wsA.ID, hw.Slug)
+	hw, _ := e.svc.FindAppInWorkspace(ctx, core.WorkspaceID(e.wsA.ID), linkfixtureSlug)
+	detail, err := e.svc.GetApp(ctx, core.WorkspaceID(e.wsA.ID), core.AppSlug(hw.Slug))
 	must(t, err)
 	_, err = e.svc.SetAppAudience(ctx, e.wsA.ID, hw.ID, e.users["admin"].ID, detail.Manifest, core.SetAppAudienceInput{
 		Mode: core.AudiencePublic, PublicEnabled: true,
@@ -40,15 +40,15 @@ func publishLinkFixtures(t *testing.T, e *env) {
 }
 
 func seedLinkFixtureDemo(ctx context.Context, s *core.Service, wsID, adminID string) error {
-	teacher, err := s.FindApp(ctx, linkfixturePublisherSlug)
+	teacher, err := s.FindAppInWorkspace(ctx, core.WorkspaceID(wsID), linkfixturePublisherSlug)
 	if err != nil {
 		return nil
 	}
-	hw, err := s.FindApp(ctx, linkfixtureSlug)
+	hw, err := s.FindAppInWorkspace(ctx, core.WorkspaceID(wsID), linkfixtureSlug)
 	if err != nil {
 		return nil
 	}
-	detail, err := s.GetApp(ctx, wsID, hw.Slug)
+	detail, err := s.GetApp(ctx, core.WorkspaceID(wsID), core.AppSlug(hw.Slug))
 	if err != nil || detail.Manifest == nil {
 		return err
 	}
@@ -89,7 +89,7 @@ func seedLinkFixtureDemo(ctx context.Context, s *core.Service, wsID, adminID str
 }
 
 func linkFixtureRT(t *testing.T, e *env, token string) (*client, string) {
-	hw, _ := e.svc.FindApp(ctx, linkfixtureSlug)
+	hw, _ := e.svc.FindAppInWorkspace(ctx, core.WorkspaceID(e.wsA.ID), linkfixtureSlug)
 	tok, _, err := auth.SignAppTokenWithLinkEpoch(e.svc.Cfg.Secret, "", hw.ID, e.wsA.ID, token, e.svc.SharesEpoch(ctx, e.wsA.ID))
 	must(t, err)
 	c := e.anon()

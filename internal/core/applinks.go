@@ -7,18 +7,9 @@ import (
 	"github.com/meadow-platform/meadow/internal/approute"
 )
 
-// AllocContentPath picks the content-origin path for a new app. The first app
-// with a slug instance-wide keeps /apps/{slug}; later apps with the same slug
-// get /apps/{workspace}/{slug}.
-func AllocContentPath(ctx context.Context, q querier, wsSlug, slug string) (string, error) {
-	var n int
-	if err := q.QueryRow(ctx, `select count(*)::int from meadow.apps where slug = $1`, slug).Scan(&n); err != nil {
-		return "", err
-	}
-	if n == 0 {
-		return "/apps/" + slug, nil
-	}
-	return "/apps/" + wsSlug + "/" + slug, nil
+// AllocContentPath is the per-app iframe path on the content origin: /w/{workspace}/apps/{slug}.
+func AllocContentPath(_ context.Context, _ querier, _ WorkspaceID, wsSlug string, slug AppSlug) (string, error) {
+	return approute.ContentPath(wsSlug, string(slug)), nil
 }
 
 // fillAppLinks sets url, content_url, and public_url on catalog app metadata.

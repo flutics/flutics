@@ -521,9 +521,22 @@ func (s *Service) ReplaceAllowlist(ctx context.Context, kind, scope, orgID, wsID
 		var org, ws, by any
 		if orgID != "" {
 			org = orgID
+		} else if scope == "instance" {
+			var oid string
+			if err := tx.QueryRow(ctx, `select id from meadow.orgs order by created_at limit 1`).Scan(&oid); err != nil {
+				return err
+			}
+			org = oid
 		}
 		if wsID != "" {
 			ws = wsID
+			if org == nil {
+				var oid string
+				if err := tx.QueryRow(ctx, `select org_id from meadow.workspaces where id = $1`, wsID).Scan(&oid); err != nil {
+					return err
+				}
+				org = oid
+			}
 		}
 		if actorID != "" {
 			by = actorID

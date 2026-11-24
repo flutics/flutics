@@ -31,7 +31,7 @@ Anonymous requests hit `/api/v1/public/workspaces/…` (or the sandbox runtime w
 - Pass the raw link token in the public shell URL. The shell sends it when minting the app token (`link_token` in `POST …/token`).
 - RLS uses `meadow_rt.link_token_hash()` (SHA-256, hex in session). Store only the hash in app tables (see `encode(meadow_rt.link_token_hash(), 'hex')`). Plaintext tokens never enter the database session.
 - Optional `access.link_check: <query>` runs that query when minting a public app token; zero rows → 403 (invalid or revoked link).
-- Anonymous `file` uploads: declare `type: file` on action args with `mime_types` and `max_bytes`, use `POST /api/v1/rt/apps/{id}/uploads`, and play back via signed URLs (`POST …/files/{id}/url`).
+- Anonymous `file` uploads: declare `type: file` on action args with `mime_types` and `max_bytes`, use `POST /api/v1/w/{workspace}/apps/{slug}/uploads`, and play back via signed URLs (`POST …/files/{id}/url`).
 - `permissions: [microphone]` in the manifest adds `allow="microphone"` on the app iframe when the shell loads the app.
 
 ## Minimal public signup (manifest sketch)

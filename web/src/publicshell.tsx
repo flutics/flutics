@@ -37,7 +37,7 @@ export function PublicShell() {
   }, []);
 
   const fetchToken = useCallback(async (): Promise<PublicToken> => {
-    const r = await fetch(`/api/v1/public/workspaces/${ws}/apps/${appSlug}/token`, {
+    const r = await fetch(`/api/v1/public/w/${ws}/apps/${appSlug}/token`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(tokenBody),
@@ -64,7 +64,8 @@ export function PublicShell() {
         const t = await fetchToken();
         if (cancelled) return;
         if (t.permissions) setAllow(iframeAllow(t.permissions));
-        const contentBase = String(t.content_url || `${base}/apps/${appSlug}/`).replace(/\/?$/, '/');
+        const contentBase = String(t.content_url || '').replace(/\/?$/, '/');
+        if (!contentBase) throw new Error('app token missing content_url');
         contentOrigin.current = new URL(contentBase).origin;
         const ver = t.version ? `?v=${encodeURIComponent(t.version)}` : '';
         setSrc(`${contentBase}${ver}`);

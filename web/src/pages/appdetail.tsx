@@ -15,7 +15,7 @@ export function useAppDetail(slug: string | undefined, enabled = true) {
   const load = useCallback(async () => {
     if (!slug) return;
     try {
-      const [a, g] = await Promise.all([get(`/workspaces/${ws.slug}/apps/${slug}`), get(`/workspaces/${ws.slug}/grants`).catch(() => [])]);
+      const [a, g] = await Promise.all([get(`/w/${ws.slug}/apps/${slug}`), get(`/workspaces/${ws.slug}/grants`).catch(() => [])]);
       setApp(a);
       setGrants(Object.fromEntries(g.map((x: any) => [x.id, x])));
     } catch (e: any) {
@@ -366,7 +366,7 @@ export function AppDetailPage() {
   const canDelete = can('apps:delete') && (can('workspaces:update') || app.created_by === me.user.id);
   const remove = async () => {
     try {
-      await del(`/workspaces/${ws.slug}/apps/${app.slug}`);
+      await del(`/w/${ws.slug}/apps/${app.slug}`);
       toast(`${app.name} deleted`);
       await reloadApps();
       go('catalog');

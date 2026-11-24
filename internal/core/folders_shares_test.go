@@ -213,7 +213,7 @@ func TestShareValidationOrderAndLifecycle(t *testing.T) {
 func strp(t *testing.T, f *fixture, slug string) *string {
 	t.Helper()
 	var id string
-	if err := f.s.DB.QueryRow(ctx, `select id from meadow.apps where slug = $1`, slug).Scan(&id); err != nil {
+	if err := f.s.DB.QueryRow(ctx, `select id from meadow.apps where workspace_id = $1 and slug = $2`, f.wsA.ID, slug).Scan(&id); err != nil {
 		return nil
 	}
 	return &id
