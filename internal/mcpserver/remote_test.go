@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/client"
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/scaffold"
-	"github.com/meadow-platform/meadow/internal/server"
-	"github.com/meadow-platform/meadow/internal/testdb"
+	"github.com/flutics/flutics/internal/client"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/scaffold"
+	"github.com/flutics/flutics/internal/server"
+	"github.com/flutics/flutics/internal/testdb"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -26,7 +26,7 @@ func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
 	return http.DefaultTransport.RoundTrip(r)
 }
 
-// TestRemoteMCPOverHTTP drives /mcp on two meadow-server instances that share
+// TestRemoteMCPOverHTTP drives /mcp on two flutics-server instances that share
 // one database: tools work with a PAT, permissions are the API's, nothing
 // touches the server's filesystem, and the stateless transport lets any
 // instance answer any request.
@@ -76,7 +76,7 @@ func TestRemoteMCPOverHTTP(t *testing.T) {
 	}
 
 	// No token, a bad token: 401 before any MCP processing.
-	for _, tok := range []string{"", "mdw_pat_nope"} {
+	for _, tok := range []string{"", "flt_pat_nope"} {
 		if _, err := connect(instances[0], tok); err == nil {
 			t.Fatalf("connect with token %q succeeded", tok)
 		}
@@ -130,7 +130,7 @@ func TestRemoteMCPOverHTTP(t *testing.T) {
 	}
 	files, err := scaffold.Files("remote-notes", "")
 	must(t, err)
-	man := files["meadow.yaml"] + "\nagent: all\n"
+	man := files["flutics.yaml"] + "\nagent: all\n"
 	src := map[string]string{}
 	for p, c := range files {
 		if strings.HasPrefix(p, "src/") {

@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Dashboard, folders and sharing · Meadow plans</title>
+  <title>Dashboard, folders and sharing · Flutics plans</title>
   <link rel="stylesheet" href="plans.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="inner">
-      <a class="brand" href="index.html"><span class="logo">M</span> Meadow plans</a>
+      <a class="brand" href="index.html"><span class="logo">M</span> Flutics plans</a>
       <nav>
         <a href="index.html">Overview</a>
         <a href="roadmap.html">Roadmap</a>
@@ -45,7 +45,7 @@
         <li><a href="#landing">Landing page and demo form</a></li>
         <li><a href="#go">Go upgrade</a></li>
         <li><a href="#license">Licensing</a></li>
-        <li><a href="#plans-app">Plans as a Meadow app</a></li>
+        <li><a href="#plans-app">Plans as a Flutics app</a></li>
         <li><a href="#phases">Phases and acceptance criteria</a></li>
         <li><a href="#open">Open questions</a></li>
       </ol>
@@ -58,13 +58,13 @@
         <table>
           <thead><tr><th>Piece</th><th>Already there</th><th>Change</th></tr></thead>
           <tbody>
-            <tr><td>Company and workspaces</td><td><code>meadow.users.org_id</code>, <code>meadow.workspaces.org_id</code>; a person belongs to one org and joins workspaces</td><td>Enforce same-org on every share</td></tr>
+            <tr><td>Company and workspaces</td><td><code>flutics.users.org_id</code>, <code>flutics.workspaces.org_id</code>; a person belongs to one org and joins workspaces</td><td>Enforce same-org on every share</td></tr>
             <tr><td>Roles</td><td>Owner, Admin, Builder, Member, Viewer; permission sets in <code>internal/rbac</code></td><td>No change; folder roles sit below them</td></tr>
             <tr><td>App access</td><td><code>rtAppAccess</code> asks <code>rbac.Effective</code> for <code>apps:read</code> or <code>apps:execute</code></td><td>Add a share check beside it, not inside it</td></tr>
             <tr><td>App listing</td><td><code>ListApps(wsID)</code> for the catalog</td><td>New <code>ListSharedApps(userID)</code> for "Shared with me"</td></tr>
             <tr><td>External and public</td><td>Audience modes, <code>/w/&lt;ws&gt;/x/&lt;app&gt;</code>, <code>/p/&lt;ws&gt;/&lt;app&gt;</code>, anonymous signup</td><td>Keep as-is; shares are internal-only</td></tr>
             <tr><td>Agents</td><td><code>/mcp</code> with PAT or OAuth; tools act as the signed-in user</td><td>List shared apps; refuse actions for Viewer</td></tr>
-            <tr><td>Audit</td><td><code>meadow.audit_events</code> with nullable <code>workspace_id</code></td><td>Write one row in each workspace on share and unshare</td></tr>
+            <tr><td>Audit</td><td><code>flutics.audit_events</code> with nullable <code>workspace_id</code></td><td>Write one row in each workspace on share and unshare</td></tr>
           </tbody>
         </table>
       </div>
@@ -108,10 +108,10 @@
         <table>
           <thead><tr><th>Table</th><th>Columns</th><th>Notes</th></tr></thead>
           <tbody>
-            <tr><td><code>meadow.folders</code></td><td>id, workspace_id, parent_id, name, created_by, created_at</td><td>Nesting by <code>parent_id</code>; unique name per parent</td></tr>
-            <tr><td><code>meadow.apps</code></td><td>add <code>folder_id</code> nullable</td><td>One folder per app, or the workspace root</td></tr>
-            <tr><td><code>meadow.folder_shares</code></td><td>folder_id, subject_type, subject_id, level, created_by</td><td>Person or workspace; teams in phase 2</td></tr>
-            <tr><td><code>meadow.app_shares</code></td><td>app_id, subject_type, subject_id, level, created_by</td><td>Direct share on one app</td></tr>
+            <tr><td><code>flutics.folders</code></td><td>id, workspace_id, parent_id, name, created_by, created_at</td><td>Nesting by <code>parent_id</code>; unique name per parent</td></tr>
+            <tr><td><code>flutics.apps</code></td><td>add <code>folder_id</code> nullable</td><td>One folder per app, or the workspace root</td></tr>
+            <tr><td><code>flutics.folder_shares</code></td><td>folder_id, subject_type, subject_id, level, created_by</td><td>Person or workspace; teams in phase 2</td></tr>
+            <tr><td><code>flutics.app_shares</code></td><td>app_id, subject_type, subject_id, level, created_by</td><td>Direct share on one app</td></tr>
           </tbody>
         </table>
       </div>
@@ -138,7 +138,7 @@
         </table>
       </div>
       <ul>
-        <li><strong>Subjects.</strong> A person, or a whole workspace. Teams are <strong>phase 2</strong>: <code>meadow.groups</code> is workspace-scoped today, so a Finance app cannot reference a Sales team without promoting groups to org scope first.</li>
+        <li><strong>Subjects.</strong> A person, or a whole workspace. Teams are <strong>phase 2</strong>: <code>flutics.groups</code> is workspace-scoped today, so a Finance app cannot reference a Sales team without promoting groups to org scope first.</li>
         <li><strong>Same company only.</strong> Enforce <code>home_ws.org_id = target.org_id</code>; never share across orgs. External users and public links keep working as they do today.</li>
         <li><strong>Folder shares cover the apps inside</strong>, including apps added later. A direct app share is for one app.</li>
         <li><strong>Who can share.</strong> Owners of the app or folder, and workspace Admins. A workspace setting lets Admins turn outside sharing off; default on, with audit.</li>
@@ -157,7 +157,7 @@
       <p>This is the part that decides whether the feature is safe to ship. The plan's "the app's own row-level rules still apply" is true but incomplete: those rules were written assuming only workspace members open the app.</p>
       <ol>
         <li><strong>RLS identity.</strong> The app runtime sets the workspace to the home workspace and the user to the shared person. A policy written as "anyone in this workspace can update" passes for a non-member, because the workspace id matches. A <strong>User</strong> share can therefore grant broad writes to Finance data. <strong>Phase 1 ships Viewer only.</strong> User shares need either an explicit manifest opt-in (for example <code>sharing: { actions: true }</code>) with a publish-time warning, or a distinct <code>current_user_kind() = 'shared'</code> that policies can check.</li>
-        <li><strong><code>meadow_users</code>.</strong> The per-app view joins <code>workspace_members</code>, so a shared user is not in it. Owner names, user pickers and joins break or show blanks. Extend the view to include the current user when they hold a share, or all users with access to the workspace; decide which and test it.</li>
+        <li><strong><code>flutics_users</code>.</strong> The per-app view joins <code>workspace_members</code>, so a shared user is not in it. Owner names, user pickers and joins break or show blanks. Extend the view to include the current user when they hold a share, or all users with access to the workspace; decide which and test it.</li>
         <li><strong><code>rbac.Effective</code>.</strong> Keep it workspace-only. Add a separate share-aware check used by <code>rtAppAccess</code>, listing and MCP. A share must never leak into settings, members or admin routes.</li>
         <li><strong>Shell routing.</strong> A shared user opening an app in another workspace must not see that workspace's catalog, settings or members. This is a routing and UI change, not just an access check.</li>
         <li><strong>Folder inheritance.</strong> Additive only in phase 1; no "restrict" that silently removes access. Effective permission is the lower of the two roles.</li>
@@ -171,9 +171,9 @@
       <p>The landing page stays the static Vite app in <code>site/</code> and deploys separately. The reference design (hero, agent transcript, declarative manifest, pricing) is already close to the current code; the work is copy, the demo form and the pricing story.</p>
       <ul>
         <li><strong>Hero and sections.</strong> "One platform to run your company", Book a demo as the primary action, View on GitHub as the secondary. Sections for declarative apps, agents, shared data, warehouse dashboards, use cases and security.</li>
-        <li><strong>Demo form.</strong> Name, work email, company, team size and a message. The site is static, so "stored by Meadow itself" needs a backend. Two options: a public Meadow app on a vendor instance using the existing anonymous/public app support (<code>/p/&lt;ws&gt;/&lt;app&gt;</code>, <code>allow_anonymous</code>), which dogfoods the product and needs no new service; or a <code>demo_requests</code> table and <code>POST /v1/demo</code> in <code>meadow-cloud</code>. Recommend the public app, with rate limiting and a honeypot.</li>
+        <li><strong>Demo form.</strong> Name, work email, company, team size and a message. The site is static, so "stored by Flutics itself" needs a backend. Two options: a public Flutics app on a vendor instance using the existing anonymous/public app support (<code>/p/&lt;ws&gt;/&lt;app&gt;</code>, <code>allow_anonymous</code>), which dogfoods the product and needs no new service; or a <code>demo_requests</code> table and <code>POST /v1/demo</code> in <code>flutics-cloud</code>. Recommend the public app, with rate limiting and a honeypot.</li>
         <li><strong>Pricing.</strong> Self-hosted free, Managed Cloud $100/month up to 50 users, Enterprise custom, support and consulting separate. The site already carries that copy; keep the prices marked indicative until the first cell bill exists.</li>
-        <li><strong>Comparison table.</strong> Keep it dated and factual. It currently says Meadow's open-source edition is "Not yet", which must be reconciled with the license decision below.</li>
+        <li><strong>Comparison table.</strong> Keep it dated and factual. It currently says Flutics's open-source edition is "Not yet", which must be reconciled with the license decision below.</li>
       </ul>
     </div>
 
@@ -185,7 +185,7 @@
 
     <div class="card">
       <h2 id="license">Licensing <a class="anchor" href="#license">#</a></h2>
-      <p>The goal is: free for personal and internal enterprise use, and a commercial licence required to resell or host Meadow for others. That is a <strong>source-available</strong> model, not OSI open source: the Open Source Definition forbids discriminating against fields of use, so no OSI licence can require approval for resale.</p>
+      <p>The goal is: free for personal and internal enterprise use, and a commercial licence required to resell or host Flutics for others. That is a <strong>source-available</strong> model, not OSI open source: the Open Source Definition forbids discriminating against fields of use, so no OSI licence can require approval for resale.</p>
       <div class="table-wrap">
         <table>
           <thead><tr><th>Option</th><th>Free internal use</th><th>Resale / hosted service</th><th>Becomes open source</th></tr></thead>
@@ -198,12 +198,12 @@
           </tbody>
         </table>
       </div>
-      <p><strong>Recommendation: FSL-1.1-Apache-2.0.</strong> It matches the ask most closely: free for personal and internal enterprise use, no competing hosted service without a commercial agreement, and it converts to Apache-2.0 after two years. Add a short commercial licence agreement for approved resellers and a trademark policy for the Meadow name. If the company wants a flat "no resale" rather than an approval process, ELv2 is simpler but never becomes open source.</p>
+      <p><strong>Recommendation: FSL-1.1-Apache-2.0.</strong> It matches the ask most closely: free for personal and internal enterprise use, no competing hosted service without a commercial agreement, and it converts to Apache-2.0 after two years. Add a short commercial licence agreement for approved resellers and a trademark policy for the Flutics name. If the company wants a flat "no resale" rather than an approval process, ELv2 is simpler but never becomes open source.</p>
       <p>Whatever is chosen: add the <code>LICENSE</code> file, update <code>README.md</code>, the FAQ, the comparison table (currently "Not yet") and the site footer, and stop using "open source" in the hero until the licence is in place. For FSL, BSL or ELv2 the correct label is <strong>source-available</strong>.</p>
     </div>
 
     <div class="card">
-      <h2 id="plans-app">Plans as a Meadow app <a class="anchor" href="#plans-app">#</a></h2>
+      <h2 id="plans-app">Plans as a Flutics app <a class="anchor" href="#plans-app">#</a></h2>
       <p><strong>Shipped</strong> in the <code>main</code> workspace: <a href="https://app.allanbr.net/w/main/apps/plans">app.allanbr.net/w/main/apps/plans</a>. The source is versioned in <a href="../apps/plans/README.md"><code>apps/plans/</code></a>; the pages under <code>plans/</code> stay the source of truth for prose.</p>
       <p>The first version deliberately keeps prose out of Postgres. <code>scripts/build-content.py</code> extracts the index, sections, roadmap items, item sections (<code>PR-01</code>, <code>DS-1</code>, …) and the decision log into <code>src/content.ts</code>, so the app renders the same content offline and a republish never rewrites the HTML. Status changes and notes are the parts that need a database.</p>
       <div class="table-wrap">
@@ -219,10 +219,10 @@
         <li><strong>Queries:</strong> <code>list_status</code>, <code>list_notes</code>, <code>note_counts</code>, <code>recent_changes</code>.</li>
         <li><strong>Actions:</strong> <code>set_item_status</code> (upsert by <code>item_ref</code>), <code>add_note</code>, <code>delete_note</code>; all run under the app role with RLS.</li>
         <li><strong>MCP:</strong> the same queries and actions are available to agents through <code>run_query</code> / <code>run_action</code>, scoped to the signed-in person. Agents can propose status changes; a human still reviews.</li>
-        <li><strong>Next:</strong> move sections and decisions into rows (<code>plans</code>, <code>plan_sections</code>, <code>plan_items</code>, <code>decisions</code>, <code>plan_links</code>) and add <code>meadow plan export --out plans/</code> so the HTML becomes the generated artifact. Keep the export in CI so the two never drift.</li>
+        <li><strong>Next:</strong> move sections and decisions into rows (<code>plans</code>, <code>plan_sections</code>, <code>plan_items</code>, <code>decisions</code>, <code>plan_links</code>) and add <code>flutics plan export --out plans/</code> so the HTML becomes the generated artifact. Keep the export in CI so the two never drift.</li>
         <li><strong>Known limit:</strong> <code>item_ref</code> uses the item's position in the generated content, so reordering a plan page resets that plan's overrides. Regenerate and republish after reordering.</li>
       </ul>
-      <p>This is the natural test of the product: if Meadow cannot host its own plans, the story is weaker.</p>
+      <p>This is the natural test of the product: if Flutics cannot host its own plans, the story is weaker.</p>
     </div>
 
     <div class="card">
@@ -233,7 +233,7 @@
         <ul class="checks">
           <li>Go 1.27 in <code>go.mod</code>, Dockerfiles, README and AGENTS.md; build, vet and cgo rebuild pass.</li>
           <li>LICENSE added and the site, FAQ, comparison and README agree.</li>
-          <li>Landing copy updated; demo form posts to a public Meadow app or <code>meadow-cloud</code>, with spam protection.</li>
+          <li>Landing copy updated; demo form posts to a public Flutics app or <code>flutics-cloud</code>, with spam protection.</li>
           <li>Acceptance: a demo request is stored, visible to an admin, and the site builds.</li>
         </ul>
       </section>
@@ -288,7 +288,7 @@
         <li><strong>Dashboard KPIs.</strong> Manifest <code>home</code> block, a dedicated "home app", or platform-provided counts only? The mock needs app data.</li>
         <li><strong>Folder override.</strong> Additive only, or a real "restrict" mode? Additive is the recommendation for phase 1.</li>
         <li><strong>User shares.</strong> Manifest opt-in, a distinct shared identity, or never? This is the largest security decision.</li>
-        <li><strong>Demo form.</strong> Public Meadow app (dogfood) or a <code>meadow-cloud</code> endpoint?</li>
+        <li><strong>Demo form.</strong> Public Flutics app (dogfood) or a <code>flutics-cloud</code> endpoint?</li>
         <li><strong>License.</strong> AGPL-3.0 or Apache-2.0? The site cannot claim open source until this is chosen.</li>
         <li><strong>Plans app.</strong> Does it live on the vendor instance, and does the static export stay in the repo as the source of truth or a generated artifact?</li>
         <li><strong>Teams.</strong> Are org-wide teams part of phase 1 (needed for cross-workspace team shares) or phase 2?</li>

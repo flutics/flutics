@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/manifest"
-	"github.com/meadow-platform/meadow/internal/rbac"
-	"github.com/meadow-platform/meadow/internal/testdb"
+	"github.com/flutics/flutics/internal/manifest"
+	"github.com/flutics/flutics/internal/rbac"
+	"github.com/flutics/flutics/internal/testdb"
 )
 
 func TestVerifyFileToken(t *testing.T) {
@@ -63,7 +63,7 @@ func TestStageUploadRoundTripPostgresChunks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	yaml, err := os.ReadFile("../server/testdata/linkfixture-publisher/meadow.yaml")
+	yaml, err := os.ReadFile("../server/testdata/linkfixture-publisher/flutics.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestStageUploadRoundTripPostgresChunks(t *testing.T) {
 		t.Fatalf("round trip: ct=%q body=%q", ct, got)
 	}
 	var n int
-	if err := pool.QueryRow(ctx, `select count(*) from meadow.app_upload_chunks where upload_id = $1`, uploadID).Scan(&n); err != nil || n == 0 {
+	if err := pool.QueryRow(ctx, `select count(*) from flutics.app_upload_chunks where upload_id = $1`, uploadID).Scan(&n); err != nil || n == 0 {
 		t.Fatalf("chunks: %d %v", n, err)
 	}
 }

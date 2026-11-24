@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/rbac"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/rbac"
 )
 
 func (s *Server) mountOAuth(mux *http.ServeMux) {
@@ -40,7 +40,7 @@ func (s *Server) oauthResourceMetadataURL() string {
 func (s *Server) setMCPWWWAuthenticate(w http.ResponseWriter, errCode, desc string) {
 	meta := s.oauthResourceMetadataURL()
 	var parts []string
-	parts = append(parts, `Bearer realm="meadow"`)
+	parts = append(parts, `Bearer realm="flutics"`)
 	parts = append(parts, `resource_metadata="`+meta+`"`)
 	if errCode != "" {
 		parts = append(parts, `error="`+errCode+`"`)

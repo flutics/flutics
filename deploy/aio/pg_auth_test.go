@@ -29,8 +29,8 @@ func ensurePgToolsInPath() {
 }
 
 func requireInitdb(t *testing.T) {
-	if os.Getenv("MEADOW_AIO_PG_AUTH_TEST") == "0" {
-		t.Skip("MEADOW_AIO_PG_AUTH_TEST=0")
+	if os.Getenv("FLUTICS_AIO_PG_AUTH_TEST") == "0" {
+		t.Skip("FLUTICS_AIO_PG_AUTH_TEST=0")
 	}
 	ensurePgToolsInPath()
 	if _, err := exec.LookPath("initdb"); err != nil {
@@ -51,7 +51,7 @@ func runAuthTestScript(t *testing.T, mode string) {
 	port := 55000 + int(time.Now().UnixNano()%4000)
 	cmd := exec.Command("sh", script, mode, pgdata)
 	cmd.Dir = root
-	cmd.Env = append(os.Environ(), fmt.Sprintf("MEADOW_AIO_PG_PORT=%d", port))
+	cmd.Env = append(os.Environ(), fmt.Sprintf("FLUTICS_AIO_PG_PORT=%d", port))
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%s: %v\n%s", mode, err, out)
@@ -97,16 +97,16 @@ aio_psql_admin -Atqc "SELECT 1"`)
 	}
 }
 
-func buildMeadowServer(t *testing.T) string {
+func buildFluticsServer(t *testing.T) string {
 	root := filepath.Join(aioDir(), "..", "..")
 	if _, err := os.Stat(filepath.Join(root, "go.mod")); err != nil {
 		root = "."
 	}
-	bin := filepath.Join("/var/tmp", fmt.Sprintf("meadow-server-entry-%d", time.Now().UnixNano()))
-	cmd := exec.Command("go", "build", "-o", bin, "./cmd/meadow-server")
+	bin := filepath.Join("/var/tmp", fmt.Sprintf("flutics-server-entry-%d", time.Now().UnixNano()))
+	cmd := exec.Command("go", "build", "-o", bin, "./cmd/flutics-server")
 	cmd.Dir = root
 	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("build meadow-server: %v\n%s", err, out)
+		t.Fatalf("build flutics-server: %v\n%s", err, out)
 	}
 	if err := os.Chmod(bin, 0o755); err != nil {
 		t.Fatal(err)
@@ -124,8 +124,8 @@ func webDistDir(t *testing.T) string {
 }
 
 func runEntrypointScript(t *testing.T, mode string) {
-	if os.Getenv("MEADOW_AIO_ENTRYPOINT_TEST") == "0" {
-		t.Skip("MEADOW_AIO_ENTRYPOINT_TEST=0")
+	if os.Getenv("FLUTICS_AIO_ENTRYPOINT_TEST") == "0" {
+		t.Skip("FLUTICS_AIO_ENTRYPOINT_TEST=0")
 	}
 	if os.Geteuid() != 0 {
 		t.Skip("entrypoint integration test requires root (useradd/chown)")
@@ -133,7 +133,7 @@ func runEntrypointScript(t *testing.T, mode string) {
 	requireInitdb(t)
 	root := aioDir()
 	script := filepath.Join(root, "test_entrypoint.sh")
-	data := filepath.Join(os.TempDir(), fmt.Sprintf("meadow-aio-entry-%d", time.Now().UnixNano()))
+	data := filepath.Join(os.TempDir(), fmt.Sprintf("flutics-aio-entry-%d", time.Now().UnixNano()))
 	if err := os.MkdirAll(data, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -142,11 +142,11 @@ func runEntrypointScript(t *testing.T, mode string) {
 	cmd := exec.Command("sh", script, mode, data)
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(),
-		"MEADOW_SERVER_BIN="+buildMeadowServer(t),
-		"MEADOW_WEB_DIR="+webDistDir(t),
-		fmt.Sprintf("MEADOW_TEST_PORT=%d", port),
-		fmt.Sprintf("MEADOW_TEST_CONTENT_PORT=%d", port+1),
-		fmt.Sprintf("MEADOW_AIO_PG_PORT=%d", port+100),
+		"FLUTICS_SERVER_BIN="+buildFluticsServer(t),
+		"FLUTICS_WEB_DIR="+webDistDir(t),
+		fmt.Sprintf("FLUTICS_TEST_PORT=%d", port),
+		fmt.Sprintf("FLUTICS_TEST_CONTENT_PORT=%d", port+1),
+		fmt.Sprintf("FLUTICS_AIO_PG_PORT=%d", port+100),
 	)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -172,7 +172,7 @@ func TestPgHbaHardenIdempotent(t *testing.T) {
 		. ./pg_auth.sh
 		aio_pg_hba_harden && echo changed || echo unchanged
 		aio_pg_hba_harden && echo changed2 || echo unchanged2
-		grep -q meadow-aio-pg-auth-v1 "$PGDATA/pg_hba.conf"
+		grep -q flutics-aio-pg-auth-v1 "$PGDATA/pg_hba.conf"
 		! grep -E '[[:space:]]trust[[:space:]]*$' "$PGDATA/pg_hba.conf"
 	`)
 	cmd.Dir = root

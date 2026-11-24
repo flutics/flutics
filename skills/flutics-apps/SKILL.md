@@ -1,46 +1,46 @@
 ---
-name: meadow-apps
-description: Build, change and publish internal apps on Meadow (meadow.yaml manifest + React/antd bundle). Use when asked to create a Meadow app, add tables/queries/actions, share data between apps, or publish with the meadow CLI or MCP tools.
+name: flutics-apps
+description: Build, change and publish internal apps on Flutics (flutics.yaml manifest + React/antd bundle). Use when asked to create a Flutics app, add tables/queries/actions, share data between apps, or publish with the flutics CLI or MCP tools.
 ---
 
-# Building Meadow apps
+# Building Flutics apps
 
-A Meadow app is a directory with two parts:
+A Flutics app is a directory with two parts:
 
 ```
 my-app/
-  meadow.yaml        # backend: tables + RLS, queries, actions, exports/imports
+  flutics.yaml        # backend: tables + RLS, queries, actions, exports/imports
   src/main.tsx       # frontend: default-export a React component
 ```
 
 There is no server code. The platform creates the schema, runs queries as the
 signed-in user (Postgres RLS applies), and serves the bundle in a sandboxed
-iframe. The frontend reaches data only through `@meadow/sdk`.
+iframe. The frontend reaches data only through `@flutics/sdk`.
 
 ## Workflow
 
 ```bash
-meadow login --url http://localhost:8080    # browser login; stores an API token
-meadow workspace use acme-sales             # choose the default workspace
-meadow init vendor-reviews                  # scaffold
+flutics login --url http://localhost:8080    # browser login; stores an API token
+flutics workspace use acme-sales             # choose the default workspace
+flutics init vendor-reviews                  # scaffold
 cd vendor-reviews
-meadow validate                             # local checks: schema, SQL, RLS, types
-meadow publish --dry-run                    # show the migration plan
-meadow dev                                  # publish and republish on every save
-meadow publish                              # publish once (records git sha/branch/remote)
-meadow query vendor-reviews list_items      # call a query as yourself
+flutics validate                             # local checks: schema, SQL, RLS, types
+flutics publish --dry-run                    # show the migration plan
+flutics dev                                  # publish and republish on every save
+flutics publish                              # publish once (records git sha/branch/remote)
+flutics query vendor-reviews list_items      # call a query as yourself
 ```
 
-With MCP (`meadow mcp` on stdio), the same loop is: `get_manifest_schema` →
+With MCP (`flutics mcp` on stdio), the same loop is: `get_manifest_schema` →
 `scaffold_app` → edit → `validate_manifest` → `publish_app` (`dry_run` first) →
 `run_query` / `run_action` to check. `list_apps` returns compact rows (including
 apps shared with you, with `shared_from` and `level`); `search_apps` filters
 them server-side; `get_app` fetches the full manifest.
 
-`meadow login` uses the browser by default when available. The token can list all
-of the user's workspaces; `meadow workspace use SLUG` selects the default, and
-`meadow use SLUG` remains a shorthand. CI can use `MEADOW_PASSWORD` or
-`meadow login --password-stdin`.
+`flutics login` uses the browser by default when available. The token can list all
+of the user's workspaces; `flutics workspace use SLUG` selects the default, and
+`flutics use SLUG` remains a shorthand. CI can use `FLUTICS_PASSWORD` or
+`flutics login --password-stdin`.
 ## Service tokens for automation
 
 Use workspace-owned service tokens for CI rather than sharing a personal login
@@ -49,26 +49,26 @@ its permissions do not include the creating admin's roles. The token value is
 shown once, and workspace admins can list or revoke service tokens:
 
 ```bash
-meadow tokens create --name ci --scope workspaces:read --scope workspaces:update --workspace main
-meadow tokens list --workspace main
-meadow tokens revoke TOKEN_ID --workspace main
+flutics tokens create --name ci --scope workspaces:read --scope workspaces:update --workspace main
+flutics tokens list --workspace main
+flutics tokens revoke TOKEN_ID --workspace main
 ```
 
-Config-as-code `meadow infra plan` and `meadow infra apply --auto-approve` use
+Config-as-code `flutics infra plan` and `flutics infra apply --auto-approve` use
 `workspaces:read` and `workspaces:update`.
 
-The server also serves these tools over HTTP at `https://<meadow host>/mcp`
+The server also serves these tools over HTTP at `https://<flutics host>/mcp`
 (Bearer personal access token). There is no filesystem there: pass `workspace`
 explicitly, take the files `scaffold_app` returns, and call `publish_app` with
 `manifest` (the YAML text) and `files` (`{"src/main.tsx": "..."}`) instead of
 `dir`. Imports must be relative or toolchain packages (`react`, `antd`,
-`@ant-design/icons`, `dayjs`, `@meadow/sdk`).
+`@ant-design/icons`, `dayjs`, `@flutics/sdk`).
 
 ## Workspace configuration as code
 
-The `meadow infra` CLI imports and applies workspace configuration separately
-from app manifests. `meadow infra plan --file infra/main.yaml` and
-`meadow infra apply --file infra/main.yaml` select an explicit file; `-f` is an
+The `flutics infra` CLI imports and applies workspace configuration separately
+from app manifests. `flutics infra plan --file infra/main.yaml` and
+`flutics infra apply --file infra/main.yaml` select an explicit file; `-f` is an
 alias, and this flag takes precedence over a positional file. Imported
 SCIM-managed groups carry informational `source: scim` and `external_id`
 markers. A plan reports attempted SCIM membership changes or renames as blocked
@@ -77,7 +77,7 @@ warnings; membership remains managed by the identity provider. See
 
 ## Manifest
 
-Unknown YAML keys are rejected at parse time (including `meadow validate` and
+Unknown YAML keys are rejected at parse time (including `flutics validate` and
 publish), with an error path such as `queries.list_items.limts`. Typos in field
 names are not silently ignored.
 
@@ -114,7 +114,7 @@ uploads:                        # required for runtime file uploads (off by defa
 
 tables:
   reviews:
-    columns:                    # Meadow adds id, created_at, created_by, updated_at, updated_by, deleted_at, deleted_by; omit them here
+    columns:                    # Flutics adds id, created_at, created_by, updated_at, updated_by, deleted_at, deleted_by; omit them here
       vendor:      { type: text, required: true, max_length: 120 }
       risk:        { type: enum, values: [low, medium, high], default: medium }
       score:       { type: "numeric(5,2)", min: 0, max: 100 }
@@ -133,7 +133,7 @@ queries:
     allow_anonymous: false
     sql: |
       select r.id, r.vendor, r.risk, r.score, r.due, u.name as reviewer
-      from reviews r left join meadow_users u on u.id = r.reviewer_id
+      from reviews r left join flutics_users u on u.id = r.reviewer_id
       where (:risk is null or r.risk = :risk)
       order by r.due nulls last
       limit :limit
@@ -142,7 +142,7 @@ queries:
       limit: { type: int, default: 50, min: 1, max: 200 }
     rate_limit: 120/min
     limits:                       # optional; capped by server env (see README)
-      timeout: 10s                # statement_timeout, up to MEADOW_MAX_QUERY_TIMEOUT (30s default)
+      timeout: 10s                # statement_timeout, up to FLUTICS_MAX_QUERY_TIMEOUT (30s default)
       max_rows: 500               # stop collecting rows at this count (server default 5000; truncated: true, reason: rows)
       max_bytes: 65536            # stop when JSON row payload exceeds this (truncated: true, reason: bytes)
 
@@ -156,7 +156,7 @@ actions:
       due:    { optional: true }
     rate_limit: 30/min
     limits:
-      timeout: 5s                 # action statement_timeout only; up to MEADOW_MAX_ACTION_TIMEOUT (transaction actions default 15s when omitted)
+      timeout: 5s                 # action statement_timeout only; up to FLUTICS_MAX_ACTION_TIMEOUT (transaction actions default 15s when omitted)
 
   - id: update_review
     kind: merge_data            # update by key (default [id])
@@ -192,9 +192,9 @@ actions:
     kind: call_webhook
     request:
       method: POST
-      url: "{{secret:slack_webhook}}"          # MEADOW_SECRET_SLACK_WEBHOOK on the server
+      url: "{{secret:slack_webhook}}"          # FLUTICS_SECRET_SLACK_WEBHOOK on the server
       body: { text: "{{user.name}} flagged {{args.vendor}}" }
-      sign: slack_signing                      # optional: HMAC-sign with MEADOW_SECRET_SLACK_SIGNING
+      sign: slack_signing                      # optional: HMAC-sign with FLUTICS_SECRET_SLACK_SIGNING
     args:
       vendor: { type: text, max_length: 120 }
     rate_limit: 10/min
@@ -204,10 +204,10 @@ actions:
 
 - Column types: `text`, `int`, `bigint`, `number`, `numeric(p,s)` (quoted),
   `boolean`, `date`, `timestamp`, `uuid`, `json`, `enum` (`values: [...]`),
-  `user` (a Meadow user id), `ref` (`table: other_table`, optional `on_delete: cascade`).
+  `user` (a Flutics user id), `ref` (`table: other_table`, optional `on_delete: cascade`).
 - RLS helpers: `current_user_id()`, `current_user_email()`, `has_group('slug')`.
-  `meadow_users` (id, name, email) is readable for display names.
-  `meadow_groups` (id, name, slug, description) and `meadow_group_members`
+  `flutics_users` (id, name, email) is readable for display names.
+  `flutics_groups` (id, name, slug, description) and `flutics_group_members`
   (group_id, user_id, email, name) expose the workspace's groups and their
   active members; all three views are scoped to the app's workspace.
 - Queries use `:named` parameters only. Declare every argument with a `type`
@@ -225,7 +225,7 @@ actions:
   `issues`) so enum/check constraints are dropped before value remaps. Transaction
   `update`/`insert` mutations support
   `capture` (bind `returning` columns into later steps) and `concat` arg values.
-- Webhook hosts must be on the webhook allowlist (`MEADOW_WEBHOOK_ALLOWLIST`
+- Webhook hosts must be on the webhook allowlist (`FLUTICS_WEBHOOK_ALLOWLIST`
   and Settings → Allowlists). Egress, when set, is the env list union the
   instance list (instance admins only). Private addresses and `localhost`
   can be allowlisted only there; a name that resolves to one is refused.
@@ -233,16 +233,16 @@ actions:
   per path segment; slashes stay; `.` and `..` segments are rejected),
   `{{user.id}}`, `{{user.email}}`, `{{user.name}}`, `{{app.slug}}`, and
   `{{secret:name}}`. Values come from the **secrets vault** (Settings → Secrets)
-  when declared under top-level `secrets:`; legacy `MEADOW_SECRET_<NAME>` env
+  when declared under top-level `secrets:`; legacy `FLUTICS_SECRET_<NAME>` env
   still works for webhooks with a publish warning. Example:
   with `path: text`. `call_webhook` returns `status`, `content_type`, and
   `body` (parsed JSON when the response is JSON, otherwise text), capped by
-  `MEADOW_WEBHOOK_MAX_BODY_BYTES` (default 5 MiB). `limits.timeout` is the HTTP
+  `FLUTICS_WEBHOOK_MAX_BODY_BYTES` (default 5 MiB). `limits.timeout` is the HTTP
   timeout (default 10s). Redirects are followed only when every hop is still
-  allowlisted. Requests carry `Meadow-Delivery`, `Meadow-App`, `Meadow-Action`
+  allowlisted. Requests carry `Flutics-Delivery`, `Flutics-App`, `Flutics-Action`
   and, when a signing secret is configured (`request.sign` or the server
-  default), `Meadow-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, "<t>.<body>")>`.
-  Receivers should verify it and deduplicate on `Meadow-Delivery`.
+  default), `Flutics-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, "<t>.<body>")>`.
+  Receivers should verify it and deduplicate on `Flutics-Delivery`.
 - Every successful action is recorded as an `action.executed` event (action id,
   kind and row count; arguments are not logged) on the admin Events page.
 - Transaction actions also support `sequences:` (mask like `RV-{0000}`),
@@ -252,7 +252,7 @@ actions:
   Declare `secrets:` for `{{secret:name}}` placeholders; store values in Settings → Secrets (vault).
   `{{secret:name}}` works in `after_commit` email subject and bodies too: it is
   resolved by the send-time worker, so the value never lands in
-  `meadow.email_outbox` or the delivery log. An undeclared or missing secret
+  `flutics.email_outbox` or the delivery log. An undeclared or missing secret
   fails that delivery instead of sending the placeholder text.
   `Idempotency-Key` on the run endpoint for safe retries. On `insert` mutations,
   optional `into: step_name` stores the new row's `id` in a step variable for
@@ -294,11 +294,11 @@ actions:
       id: {}
 ```
 
-- A permitted `delete_data` action issues a real `DELETE`; Meadow archives the
+- A permitted `delete_data` action issues a real `DELETE`; Flutics archives the
   row, hides it from reads and exports, then the system purges it after 30 days.
   Restricted-FK children are purged before their parents.
 - Write descriptions on the query/action and its args: agents see them in the
-  generated JSON Schema. `meadow validate` warns when an exposed item has no
+  generated JSON Schema. `flutics validate` warns when an exposed item has no
   description. Only queries with a top-level `order by` are paged: an unordered
   query returns one bounded page marked `truncated` instead of an unreliable
   cursor. An `order by` inside a window function, subquery or CTE does not
@@ -360,7 +360,7 @@ imports:
 
 ## Snowflake queries
 
-Queries run on Meadow Postgres by default. To read from Snowflake, a workspace
+Queries run on Flutics Postgres by default. To read from Snowflake, a workspace
 admin first registers a connection (Settings > Connections, e.g. `warehouse`);
 the app then declares it and names it on read-only queries:
 
@@ -386,17 +386,17 @@ queries:
 
 - Queries run as the signed-in user's own Snowflake identity (OAuth, scope
   `session:role-any`): the query picks the role, Snowflake enforces it. There is
-  no service account and no RLS on the Meadow side for these queries.
+  no service account and no RLS on the Flutics side for these queries.
 - One `SELECT` or `WITH … SELECT` statement. No writes, DDL, `USE`/`SET`,
   `CALL`, `IDENTIFIER()` or `SYSTEM$` functions (quote a column literally named
   like a keyword: `"update"`). Arguments work exactly like Postgres queries;
   `v:field` path syntax is not a placeholder.
 - `role`/`warehouse`/`database`/`schema` are unquoted identifiers and only valid
-  with `connection`. Actions cannot target a connection; write to Meadow tables.
+  with `connection`. Actions cannot target a connection; write to Flutics tables.
 - Publishing fails if the connection is not registered in the workspace, no
   warehouse can be resolved, or the warehouse is outside the connection's
   allowlist. Keypair connections reject `allow_external` / `allow_anonymous` on
-  queries and require an explicit `role`. Meadow does not typecheck Snowflake SQL.
+  queries and require an explicit `role`. Flutics does not typecheck Snowflake SQL.
 - Optional `require:` on a query names a workspace group slug; callers must be
   members to run it.
 - OAuth users connect under Settings → My connections. Apps should handle
@@ -408,7 +408,7 @@ queries:
 ```tsx
 import { useState } from 'react';
 import { Button, Table, Tag } from 'antd';
-import { useQuery, useAction, toast, useTheme } from '@meadow/sdk';
+import { useQuery, useAction, toast, useTheme } from '@flutics/sdk';
 
 export default function App() {
   const [risk, setRisk] = useState<string | undefined>();
@@ -427,17 +427,17 @@ export default function App() {
 ```
 
 - Available imports: `react`, `react-dom`, `antd`, `@ant-design/icons`, `dayjs`,
-  `@meadow/sdk`. Nothing else is bundled from npm; keep the app self-contained.
+  `@flutics/sdk`. Nothing else is bundled from npm; keep the app self-contained.
 - The app is already wrapped in antd `ConfigProvider` (light/dark follows the
   shell) and `App`; use `App.useApp()` for modals/messages, or `toast()`.
 - `query(id, args)` / `action(id, args)` return `{ columns, rows, row_count, ms }`
-  and throw `MeadowError` (`status`, `message`).
+  and throw `FluticsError` (`status`, `message`).
 - **File export:** do not trigger downloads with `<a download>` inside the app
-  iframe (sandboxed cross-origin frames block them). Upload bytes through Meadow
+  iframe (sandboxed cross-origin frames block them). Upload bytes through Flutics
   and let the shell download or open them:
 
 ```ts
-import { files } from '@meadow/sdk';
+import { files } from '@flutics/sdk';
 
 await files.save(pdfBytes, { filename: 'carne.pdf', contentType: 'application/pdf' });
 await files.open(csvBytes, { filename: 'export.csv', contentType: 'text/csv' });
@@ -445,18 +445,18 @@ await files.open(csvBytes, { filename: 'export.csv', contentType: 'text/csv' });
 
   Also exported as `saveFile` / `openFile`. Allowed types include PDF, CSV, PNG,
   and JSON (up to 20 MB).
-- No direct network access: the iframe's CSP only allows the Meadow API.
+- No direct network access: the iframe's CSP only allows the Flutics API.
 - Layout: the app fills the tab; see [Design guidelines](#design-guidelines).
 
 ### Deep links and in-app routing
 
 The shell mirrors your app's client route in the browser URL:
 `/w/{workspace}/apps/{slug}/…` (optional `/focus` for a standalone tab). On load the
-shell passes `route: { path, search }` in `meadow:init`; when the user uses the
-back button the iframe receives `meadow:navigate`.
+shell passes `route: { path, search }` in `flutics:init`; when the user uses the
+back button the iframe receives `flutics:navigate`.
 
 ```tsx
-import { Link, navigateApp, useAppRoute } from '@meadow/sdk';
+import { Link, navigateApp, useAppRoute } from '@flutics/sdk';
 
 export default function App() {
   const route = useAppRoute();
@@ -472,7 +472,7 @@ navigateApp('/view/board', '', true);
 ```
 
 - Use `Link` for anything users might open in a new tab (Ctrl/Cmd+click, middle-click).
-  Modifier clicks post `meadow:open` so the shell opens the full shell URL in a new tab.
+  Modifier clicks post `flutics:open` so the shell opens the full shell URL in a new tab.
 - Call `navigateApp` when your UI changes views so the address bar stays in sync.
 - Pick stable path segments (`/issue/:key`, `/view/:name`) and sync them with
   `navigateApp` so deep links and the back button work.
@@ -546,7 +546,7 @@ return <div className="app" style={vars}>…</div>;
 - Loading: `Skeleton` in the shape of the content (not a page spinner); buttons
   use `loading`.
 - Empty: antd `Empty` with one action that fixes it ("New review"); no prose.
-- Error: `Alert type="error"` with `MeadowError.message` and a retry button;
+- Error: `Alert type="error"` with `FluticsError.message` and a retry button;
   handle 401/403/429/501 explicitly. Successful writes: `toast()` or inline state.
 
 ### Motion
@@ -557,7 +557,7 @@ return <div className="app" style={vars}>…</div>;
 ### Navigation and copy
 
 - Navigation is real links: `Link` / `shellHref` / `useAppRoute` / `navigateApp`
-  from `@meadow/sdk` (see Deep links). Tabs and menus render `<a href>` so
+  from `@flutics/sdk` (see Deep links). Tabs and menus render `<a href>` so
   Cmd/Ctrl-click opens a new tab; sync the selected tab from `useAppRoute().path`.
 - No `window.prompt`, `alert` or `confirm` (blocked in the sandbox and jarring):
   use `Modal`, `Popconfirm`, `Form`, `message`.

@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/events"
-	"github.com/meadow-platform/meadow/internal/manifest"
+	"github.com/flutics/flutics/internal/events"
+	"github.com/flutics/flutics/internal/manifest"
 )
 
 func TestWebhookOutboxNoPlaintextSecrets(t *testing.T) {

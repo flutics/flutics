@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ColorPicker, Input } from 'antd';
 import { api, get, put } from '../api';
 import type { InstanceBranding } from '../branding';
-import { MEADOW_NAME, MEADOW_PRIMARY_DARK, MEADOW_PRIMARY_LIGHT } from '../branding';
+import { FLUTICS_NAME, FLUTICS_PRIMARY_DARK, FLUTICS_PRIMARY_LIGHT } from '../branding';
 import { useToast } from '../util';
 
 function normHex(c: string | undefined, fallback: string) {
@@ -16,11 +16,11 @@ export function InstanceBrandingAdmin() {
     company_name: '',
     logo_url: '',
     favicon_url: '',
-    primary_color: MEADOW_PRIMARY_LIGHT,
-    primary_color_dark: MEADOW_PRIMARY_DARK,
+    primary_color: FLUTICS_PRIMARY_LIGHT,
+    primary_color_dark: FLUTICS_PRIMARY_DARK,
   });
-  const [previewLight, setPreviewLight] = useState(MEADOW_PRIMARY_LIGHT);
-  const [previewDark, setPreviewDark] = useState(MEADOW_PRIMARY_DARK);
+  const [previewLight, setPreviewLight] = useState(FLUTICS_PRIMARY_LIGHT);
+  const [previewDark, setPreviewDark] = useState(FLUTICS_PRIMARY_DARK);
 
   useEffect(() => {
     get('/admin/branding').then((b: InstanceBranding) => {
@@ -28,11 +28,11 @@ export function InstanceBrandingAdmin() {
         company_name: b.company_name || '',
         logo_url: b.logo_url?.startsWith('/api/') ? '' : b.logo_url || '',
         favicon_url: b.favicon_url?.startsWith('/api/') ? '' : b.favicon_url || '',
-        primary_color: b.primary_color || MEADOW_PRIMARY_LIGHT,
-        primary_color_dark: b.primary_color_dark || MEADOW_PRIMARY_DARK,
+        primary_color: b.primary_color || FLUTICS_PRIMARY_LIGHT,
+        primary_color_dark: b.primary_color_dark || FLUTICS_PRIMARY_DARK,
       });
-      setPreviewLight(normHex(b.primary_color, MEADOW_PRIMARY_LIGHT));
-      setPreviewDark(normHex(b.primary_color_dark, MEADOW_PRIMARY_DARK));
+      setPreviewLight(normHex(b.primary_color, FLUTICS_PRIMARY_LIGHT));
+      setPreviewDark(normHex(b.primary_color_dark, FLUTICS_PRIMARY_DARK));
     });
   }, []);
 
@@ -66,7 +66,7 @@ export function InstanceBrandingAdmin() {
     }
   };
 
-  const company = (form.company_name || '').trim() || MEADOW_NAME;
+  const company = (form.company_name || '').trim() || FLUTICS_NAME;
 
   return (
     <div className="panel" style={{ maxWidth: 680 }}>
@@ -77,7 +77,7 @@ export function InstanceBrandingAdmin() {
         <div className="l">
           <b>Company name</b>
         </div>
-        <Input style={{ width: 280 }} value={form.company_name} onChange={(e) => setForm({ ...form, company_name: e.target.value })} placeholder={MEADOW_NAME} />
+        <Input style={{ width: 280 }} value={form.company_name} onChange={(e) => setForm({ ...form, company_name: e.target.value })} placeholder={FLUTICS_NAME} />
       </div>
       <div className="srow">
         <div className="l">

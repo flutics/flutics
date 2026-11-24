@@ -3,8 +3,8 @@ package server
 import (
 	"strings"
 
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/rbac"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/rbac"
 )
 
 // Folders, app moves and cross-workspace shares (FOLDERS_DESIGN_REVIEW.md §5).

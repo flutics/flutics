@@ -17,7 +17,7 @@ func mustParse(t *testing.T, src string) *Manifest {
 }
 
 func TestFixtureManifestsValidate(t *testing.T) {
-	files, _ := filepath.Glob("../server/testdata/*/meadow.yaml")
+	files, _ := filepath.Glob("../server/testdata/*/flutics.yaml")
 	if len(files) < 2 {
 		t.Fatalf("expected fixture manifests, found %d", len(files))
 	}
@@ -76,7 +76,7 @@ func TestGroupViewsAreWorkspaceScoped(t *testing.T) {
 	}
 	a := setupSQL(wsA)
 	b := setupSQL(wsB)
-	for _, view := range []string{"meadow_groups", "meadow_group_members"} {
+	for _, view := range []string{"flutics_groups", "flutics_group_members"} {
 		if !strings.Contains(a, `create or replace view "app_scope".`+view+" ") {
 			t.Fatalf("%s is not created", view)
 		}
@@ -93,13 +93,13 @@ func TestRejectsBadSQL(t *testing.T) {
 	cases := map[string]string{
 		"delete from items":                                  "only SELECT",
 		"select 1; select 2":                                 "exactly one statement",
-		"select * from meadow.users":                         "schema-qualified",
+		"select * from flutics.users":                        "schema-qualified",
 		"select * from other_table":                          "unknown table",
-		"select set_config('meadow.user_id', 'x', true)":     "not allowed",
+		"select set_config('flutics.user_id', 'x', true)":    "not allowed",
 		"select pg_read_file('/etc/passwd')":                 "not allowed",
 		"select * from items for update":                     "FOR UPDATE",
 		"with x as (delete from items returning *) select 1": "DELETE",
-		"select current_setting('meadow.user_id')":           "not allowed",
+		"select current_setting('flutics.user_id')":          "not allowed",
 		"select * from items where title = :missing":         "not declared",
 	}
 	for sql, want := range cases {
@@ -114,7 +114,7 @@ func TestAcceptsGoodQuery(t *testing.T) {
     rate_limit: 10/min
     sql: |
       with mine as (select * from items where owner_id = :user_id)
-      select m.id, m.title, u.name, 'a:b' as s, now()::date from mine m join meadow_users u on u.id = m.owner_id
+      select m.id, m.title, u.name, 'a:b' as s, now()::date from mine m join flutics_users u on u.id = m.owner_id
       where (:status is null or m.status = :status) limit :limit
     args:
       status: { type: enum, ref: items.status, optional: true }
@@ -319,8 +319,8 @@ func TestPlanBoardV1ToV2(t *testing.T) {
 }
 
 func TestPlanBoardV1StepList(t *testing.T) {
-	if os.Getenv("MEADOW_PLAN_LIST") == "" {
-		t.Skip("set MEADOW_PLAN_LIST=1 to print the v1.1→v2.2 plan")
+	if os.Getenv("FLUTICS_PLAN_LIST") == "" {
+		t.Skip("set FLUTICS_PLAN_LIST=1 to print the v1.1→v2.2 plan")
 	}
 	n := Names{Schema: "app_board", ExportSchema: "exports_app_board", Role: "app_board_rt", WorkspaceID: "00000000-0000-0000-0000-000000000001"}
 	oldBytes, err := os.ReadFile("testdata/fixture-board-v1.yaml")

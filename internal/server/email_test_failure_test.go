@@ -3,7 +3,7 @@ package server
 import (
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/flutics/flutics/internal/core"
 )
 
 func TestEmailTestFailureStatus(t *testing.T) {

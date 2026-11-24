@@ -2,8 +2,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { WAITLIST_ENDPOINT } from '../config';
 import { alreadySignedUp, markSignedUp } from '../waitlistState';
 
-const DISMISS_KEY = 'meadow-site-exit-dismissed';
-const SESSION_KEY = 'meadow-site-exit-shown';
+const DISMISS_KEY = 'flutics-site-exit-dismissed';
+const SESSION_KEY = 'flutics-site-exit-shown';
 const DISMISS_MS = 30 * 24 * 60 * 60 * 1000;
 const FALLBACK_MS = 60_000;
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -194,7 +194,7 @@ export function ExitModal() {
         <button className="exit-close" type="button" onClick={close} aria-label="Close">
           ×
         </button>
-        <div className="eyebrow">Meadow news</div>
+        <div className="eyebrow">Flutics news</div>
         <h2 id={titleId}>Before you go — want the news and the odd offer?</h2>
         <p className="lead">
           One short email when something ships, plus early access and launch pricing. No newsletter treadmill.

@@ -56,7 +56,7 @@ func BuildFiles(files map[string]string, minify bool) ([]byte, error) {
 	for _, e := range Externals {
 		external[e] = true
 	}
-	mem := api.Plugin{Name: "meadow-memory", Setup: func(b api.PluginBuild) {
+	mem := api.Plugin{Name: "flutics-memory", Setup: func(b api.PluginBuild) {
 		b.OnResolve(api.OnResolveOptions{Filter: ".*"}, func(a api.OnResolveArgs) (api.OnResolveResult, error) {
 			if a.Kind == api.ResolveEntryPoint {
 				return api.OnResolveResult{Path: entry, Namespace: "mem"}, nil
@@ -91,7 +91,7 @@ func BuildFiles(files map[string]string, minify bool) ([]byte, error) {
 		EntryPoints: []string{entry}, Bundle: true, Write: false, Format: api.FormatESModule, Platform: api.PlatformBrowser,
 		Target: api.ES2020, JSX: api.JSXAutomatic, MinifyWhitespace: minify, MinifySyntax: minify, MinifyIdentifiers: minify,
 		Outfile: "app.js", LogLevel: api.LogLevelSilent, Plugins: []api.Plugin{mem},
-		Banner: map[string]string{"js": "/* meadow app bundle */"},
+		Banner: map[string]string{"js": "/* flutics app bundle */"},
 	})
 	return output(res)
 }

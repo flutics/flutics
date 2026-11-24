@@ -4,7 +4,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/meadow-platform/meadow/internal/cell"
+	"github.com/flutics/flutics/internal/cell"
 )
 
 func (s *Server) mountCellAdmin(mux *http.ServeMux) {

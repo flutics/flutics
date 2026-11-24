@@ -7,8 +7,8 @@ import { useEffect, useState } from 'react';
 //
 // Turn it on in Settings > Appearance, or with ?debug=1 on any shell URL
 // (?debug=0 turns it off). The value is kept in localStorage.
-const KEY = 'meadow-debug';
-const EVT = 'meadow:debug';
+const KEY = 'flutics-debug';
+const EVT = 'flutics:debug';
 
 function fromQuery(): boolean | null {
   const q = new URLSearchParams(window.location.search).get('debug');

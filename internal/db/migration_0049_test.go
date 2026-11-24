@@ -18,7 +18,7 @@ func openMigration0049DB(t *testing.T, suffix string) (*pgxpool.Pool, context.Co
 	if err != nil {
 		t.Fatalf("postgres not available: %v", err)
 	}
-	dbName := "meadow_test_mig_0049_" + suffix
+	dbName := "flutics_test_mig_0049_" + suffix
 	conn.Exec(ctx, `drop database if exists `+dbName+` with (force)`)
 	if _, err := conn.Exec(ctx, `create database `+dbName); err != nil {
 		t.Fatal(err)
@@ -45,7 +45,7 @@ func TestMigration0049FullUUIDSchemaTwice(t *testing.T) {
 	orgID, wsID, appID := seedLegacy12HexApp(t, pool, ctx)
 	oldSchema := "app_abcdef012345"
 	var rowSchema string
-	pool.QueryRow(ctx, `select schema_name from meadow.apps where id = $1`, appID).Scan(&rowSchema)
+	pool.QueryRow(ctx, `select schema_name from flutics.apps where id = $1`, appID).Scan(&rowSchema)
 	if rowSchema != oldSchema {
 		t.Fatalf("fixture schema_name: %q", rowSchema)
 	}
@@ -56,7 +56,7 @@ func TestMigration0049FullUUIDSchemaTwice(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := "app_" + strings.ReplaceAll(appID, "-", "")
-	pool.QueryRow(ctx, `select schema_name from meadow.apps where id = $1`, appID).Scan(&rowSchema)
+	pool.QueryRow(ctx, `select schema_name from flutics.apps where id = $1`, appID).Scan(&rowSchema)
 	if rowSchema != want {
 		t.Fatalf("after migration schema_name: %q want %q", rowSchema, want)
 	}
@@ -70,7 +70,7 @@ func TestMigration0049FullUUIDSchemaTwice(t *testing.T) {
 		t.Fatalf("old schema still present")
 	}
 	var uq bool
-	pool.QueryRow(ctx, `select exists(select 1 from pg_indexes where schemaname = 'meadow' and indexname = 'apps_workspace_slug_uq')`).Scan(&uq)
+	pool.QueryRow(ctx, `select exists(select 1 from pg_indexes where schemaname = 'flutics' and indexname = 'apps_workspace_slug_uq')`).Scan(&uq)
 	if !uq {
 		t.Fatal("apps_workspace_slug_uq missing")
 	}
@@ -80,13 +80,13 @@ func TestMigration0049FullUUIDSchemaTwice(t *testing.T) {
 
 func seedLegacy12HexApp(t *testing.T, pool *pgxpool.Pool, ctx context.Context) (orgID, wsID, appID string) {
 	t.Helper()
-	if err := pool.QueryRow(ctx, `insert into meadow.orgs(slug, name) values ('m48','M') returning id::text`).Scan(&orgID); err != nil {
+	if err := pool.QueryRow(ctx, `insert into flutics.orgs(slug, name) values ('m48','M') returning id::text`).Scan(&orgID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `select set_config('meadow.org_id', $1, false)`, orgID); err != nil {
+	if _, err := pool.Exec(ctx, `select set_config('flutics.org_id', $1, false)`, orgID); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(ctx, `insert into meadow.workspaces(org_id, slug, name) values ($1,'w','W') returning id::text`, orgID).Scan(&wsID); err != nil {
+	if err := pool.QueryRow(ctx, `insert into flutics.workspaces(org_id, slug, name) values ($1,'w','W') returning id::text`, orgID).Scan(&wsID); err != nil {
 		t.Fatal(err)
 	}
 	appID = "11111111-2222-3333-4444-555555555555"
@@ -110,7 +110,7 @@ func seedLegacy12HexApp(t *testing.T, pool *pgxpool.Pool, ctx context.Context) (
 	if _, err := pool.Exec(ctx, `insert into `+oldSchema+`.items(id, name) values ($1,'legacy')`, appID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `insert into meadow.apps(id, workspace_id, org_id, kind, slug, name, schema_name, content_path)
+	if _, err := pool.Exec(ctx, `insert into flutics.apps(id, workspace_id, org_id, kind, slug, name, schema_name, content_path)
 		values ($1,$2,$3,'app','crm','CRM',$4,'/apps/crm')`, appID, wsID, orgID, oldSchema); err != nil {
 		t.Fatal(err)
 	}

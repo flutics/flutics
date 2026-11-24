@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Transactional actions · Meadow plans</title>
+  <title>Transactional actions · Flutics plans</title>
   <link rel="stylesheet" href="plans.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="inner">
-      <a class="brand" href="index.html"><span class="logo">M</span> Meadow plans</a>
+      <a class="brand" href="index.html"><span class="logo">M</span> Flutics plans</a>
       <nav>
         <a href="index.html">Overview</a>
         <a href="roadmap.html">Roadmap</a>
@@ -47,11 +47,11 @@
 
     <div class="card">
       <h2 id="fit">1. Does the brief fit the platform? <a class="anchor" href="#fit">#</a></h2>
-      <p>Largely yes — it asks for the enforcement layer Meadow deliberately deferred, and it already rules out the
+      <p>Largely yes — it asks for the enforcement layer Flutics deliberately deferred, and it already rules out the
       two worst ideas (a DAG workflow engine as the default action format, and distributed transactions across
       Postgres and external services). Much of it lands on machinery that exists:</p>
       <ul>
-        <li><strong>Outbox:</strong> the transactional event outbox (<code>meadow.event_outbox</code>, SKIP LOCKED
+        <li><strong>Outbox:</strong> the transactional event outbox (<code>flutics.event_outbox</code>, SKIP LOCKED
         dispatcher, retries, Events page) is already built for platform events; app-level effects extend it.</li>
         <li><strong>Transaction per action:</strong> actions already run inside one transaction with
         <code>set_config</code> claims and <code>SET LOCAL ROLE</code>, so RLS applies to every statement a composite
@@ -68,7 +68,7 @@
         <thead><tr><th>Brief asks</th><th>Plan does</th><th>Why</th></tr></thead>
         <tbody>
           <tr><td><code>datasource: primary_postgres</code>, <code>isolation: serializable</code></td>
-              <td>Dropped. Meadow Postgres only (actions never target connections, matching Snowflake rule); default isolation; explicit row locks.</td>
+              <td>Dropped. Flutics Postgres only (actions never target connections, matching Snowflake rule); default isolation; explicit row locks.</td>
               <td>One datasource means "the transaction" is unambiguous. Serializable can still deadlock; <code>SELECT … FOR UPDATE</code> under READ COMMITTED is easier to reason about and test. Upgrade path: per-action isolation later, if a workload proves it.</td></tr>
           <tr><td><code>ref: invoices.id</code> input contracts</td>
               <td>Existing typed args (<code>type: uuid</code>, required, defaults) bound as parameters.</td>
@@ -143,7 +143,7 @@
         constants, so UIs can branch on them.</li>
         <li><strong>Validation of sequences</strong>: <code>sequence.next</code> requires a <code>sequences:</code>
         declaration (name, mask like <code>FA{yy}{mm}-{0000}</code>, gap-free per workspace via
-        <code>meadow.sequences</code> rows updated inside the transaction).</li>
+        <code>flutics.sequences</code> rows updated inside the transaction).</li>
       </ul>
       <h3>Runtime</h3>
       <ul>
@@ -151,7 +151,7 @@
         (prepared, like queries) → run mutations → insert audit outbox row → commit. RLS applies to every statement,
         so an action cannot touch rows the caller cannot see. A group requirement is checked in Go before the
         transaction opens (fail fast, 403).</li>
-        <li><strong>Idempotency</strong>: new <code>meadow.action_runs</code> table (app, action,
+        <li><strong>Idempotency</strong>: new <code>flutics.action_runs</code> table (app, action,
         <code>idempotency_key unique</code>, request hash, status, result JSON). Callers send
         <code>Idempotency-Key</code>; a replay returns the stored result with <code>"replayed": true</code> and never
         re-executes. Keys are pruned by age (TTL, default 24 h) by the existing cluster-jobs mechanism.</li>
@@ -205,15 +205,15 @@
       the outside world is a worker's job:</p>
       <ol>
         <li><code>after_commit: { webhook: … }</code> (and the Phase 1 <code>audit:</code> block) enqueue rows into
-        <code>meadow.event_outbox</code> inside the action transaction — the event exists exactly when the change
+        <code>flutics.event_outbox</code> inside the action transaction — the event exists exactly when the change
         committed, which the existing outbox already guarantees.</li>
         <li>The existing dispatcher gains app-event delivery: for rows carrying a webhook target, it sends via the
         <code>call_webhook</code> machinery (host allowlist, HMAC signature, no redirects, 10 s timeout), retrying
         with backoff up to the current 5 attempts.</li>
         <li>Exhausted deliveries are marked dead-lettered (kept, not deleted) and visible on the Events page with
         their error; re-driving a dead letter is an admin action.</li>
-        <li>Correlation: each delivery keeps the unique <code>Meadow-Delivery</code> id (already sent) plus the
-        action's run id, so receivers deduplicate and Meadow can trace event → run → rows.</li>
+        <li>Correlation: each delivery keeps the unique <code>Flutics-Delivery</code> id (already sent) plus the
+        action's run id, so receivers deduplicate and Flutics can trace event → run → rows.</li>
       </ol>
       <p>The PDF/Prefect story is then exactly the brief's: commit invoice → outbox row → worker webhooks the
       renderer → the renderer calls back a scoped <code>record_pdf</code> transaction action that stores
@@ -267,7 +267,7 @@
         <li>Every statement runs under the app role with RLS; no test or code path executes app SQL as the server
         role; all SQL is parsed and bound.</li>
         <li>README documents the manifest format, error contract and idempotency header;
-        <code>skills/meadow-apps/SKILL.md</code> documents the new action kinds.</li>
+        <code>skills/flutics-apps/SKILL.md</code> documents the new action kinds.</li>
       </ul>
     </div>
 

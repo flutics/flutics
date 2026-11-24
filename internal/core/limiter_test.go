@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/ratelimit"
+	"github.com/flutics/flutics/internal/ratelimit"
 )
 
 type brokenBackend struct{}

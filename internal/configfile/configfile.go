@@ -1,5 +1,5 @@
-// Package configfile parses and validates the declarative meadow.config.yaml
-// document applied by `meadow apply` (MDW-30).
+// Package configfile parses and validates the declarative flutics.config.yaml
+// document applied by `flutics apply` (MDW-30).
 package configfile
 
 import (
@@ -9,7 +9,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/meadow-platform/meadow/internal/rbac"
+	"github.com/flutics/flutics/internal/rbac"
 	"gopkg.in/yaml.v3"
 )
 
@@ -283,8 +283,8 @@ func Parse(b []byte) (*Document, error) {
 		APIVersion: strings.TrimSpace(raw.APIVersion),
 		Workspace:  strings.TrimSpace(raw.Workspace),
 	}
-	if doc.APIVersion != "" && doc.APIVersion != "meadow/v1" {
-		return nil, parseErr("apiVersion: must be meadow/v1")
+	if doc.APIVersion != "" && doc.APIVersion != "flutics/v1" {
+		return nil, parseErr("apiVersion: must be flutics/v1")
 	}
 
 	for i := range raw.Roles {
@@ -547,7 +547,7 @@ func validate(doc *Document) error {
 					return parseErr("identity.oidc.client_secret.from_env: is required; the secret is read from the environment, never from the file")
 				}
 				if !envVarRe.MatchString(o.ClientSecret.FromEnv) {
-					return parseErr("identity.oidc.client_secret.from_env: must be an upper-case environment variable name, e.g. MEADOW_OIDC_CLIENT_SECRET")
+					return parseErr("identity.oidc.client_secret.from_env: must be an upper-case environment variable name, e.g. FLUTICS_OIDC_CLIENT_SECRET")
 				}
 			}
 		}

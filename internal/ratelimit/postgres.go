@@ -10,7 +10,7 @@ import (
 )
 
 // Postgres keeps one GCRA timestamp per key in an unlogged table
-// (meadow.rate_limits by default). One statement per check: the upsert only
+// (flutics.rate_limits by default). One statement per check: the upsert only
 // advances the timestamp when the request fits, and RETURNING tells us whether
 // it did.
 type Postgres struct {
@@ -18,8 +18,8 @@ type Postgres struct {
 	Table string // schema-qualified, trusted (not user input)
 }
 
-// NewPostgres uses meadow.rate_limits.
-func NewPostgres(db *pgxpool.Pool) *Postgres { return &Postgres{DB: db, Table: "meadow.rate_limits"} }
+// NewPostgres uses flutics.rate_limits.
+func NewPostgres(db *pgxpool.Pool) *Postgres { return &Postgres{DB: db, Table: "flutics.rate_limits"} }
 
 func (p *Postgres) Kind() string { return "postgres" }
 

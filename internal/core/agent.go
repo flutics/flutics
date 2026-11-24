@@ -12,8 +12,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/meadow-platform/meadow/internal/cluster"
-	"github.com/meadow-platform/meadow/internal/manifest"
+	"github.com/flutics/flutics/internal/cluster"
+	"github.com/flutics/flutics/internal/manifest"
 )
 
 // AgentApp is one app's live manifest plus the catalog fields agents see.
@@ -29,9 +29,9 @@ type AgentApp struct {
 // manifest. The caller filters them for the signed-in user.
 func (s *Service) AgentApps(ctx context.Context, wsID string) ([]*AgentApp, error) {
 	rows, err := s.DB.Query(ctx, `select a.slug, a.name, coalesce(a.description,''), coalesce(u.name,''), v.manifest
-		from meadow.apps a
-		join meadow.app_versions v on v.id = a.current_version_id
-		left join meadow.users u on u.id = a.created_by
+		from flutics.apps a
+		join flutics.app_versions v on v.id = a.current_version_id
+		left join flutics.users u on u.id = a.created_by
 		where a.workspace_id = $1 order by a.slug`, wsID)
 	if err != nil {
 		return nil, err
@@ -70,7 +70,7 @@ func DefaultAgentSettings() AgentSettings {
 func (s *Service) GetAgentSettings(ctx context.Context, wsID string) (AgentSettings, error) {
 	out := DefaultAgentSettings()
 	var raw []byte
-	if err := s.DB.QueryRow(ctx, `select agent_settings from meadow.workspaces where id = $1`, wsID).Scan(&raw); err != nil {
+	if err := s.DB.QueryRow(ctx, `select agent_settings from flutics.workspaces where id = $1`, wsID).Scan(&raw); err != nil {
 		return out, err
 	}
 	if len(raw) > 0 && string(raw) != "{}" {
@@ -102,7 +102,7 @@ func (s *Service) SetAgentSettings(ctx context.Context, wsID string, in AgentSet
 	if err != nil {
 		return err
 	}
-	_, err = s.DB.Exec(ctx, `update meadow.workspaces set agent_settings = $2 where id = $1`, wsID, b)
+	_, err = s.DB.Exec(ctx, `update flutics.workspaces set agent_settings = $2 where id = $1`, wsID, b)
 	if err == nil {
 		cluster.Notify(ctx, s.DB, cluster.ChanApps, wsID)
 	}

@@ -1,4 +1,4 @@
-// Command meadow is the Meadow CLI: login, scaffold, develop and publish apps,
+// Command flutics is the Flutics CLI: login, scaffold, develop and publish apps,
 // and serve the MCP tools for coding agents.
 package main
 
@@ -20,12 +20,12 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/bundler"
-	"github.com/meadow-platform/meadow/internal/client"
-	"github.com/meadow-platform/meadow/internal/configfile"
-	"github.com/meadow-platform/meadow/internal/mcpserver"
-	"github.com/meadow-platform/meadow/internal/scaffold"
-	meadowversion "github.com/meadow-platform/meadow/internal/version"
+	"github.com/flutics/flutics/internal/bundler"
+	"github.com/flutics/flutics/internal/client"
+	"github.com/flutics/flutics/internal/configfile"
+	"github.com/flutics/flutics/internal/mcpserver"
+	"github.com/flutics/flutics/internal/scaffold"
+	fluticsversion "github.com/flutics/flutics/internal/version"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/term"
 )
@@ -33,40 +33,40 @@ import (
 // version is the release version. The release workflow sets it with
 // -ldflags "-X .../internal/version.Version=1.8.4"; a plain `go build` reports
 // 0.0.0-dev. Hardcoding it here meant every published binary printed 0.1.0.
-var version = meadowversion.Version
+var version = fluticsversion.Version
 
-const usage = `meadow — build and publish internal apps
+const usage = `flutics — build and publish internal apps
 
 Usage:
-  meadow login [--url URL] [--web] [--password-stdin] [--email EMAIL] [--workspace WS]
-  meadow logout
-  meadow whoami
-  meadow workspace use SLUG            set the default workspace
-  meadow use WORKSPACE                 alias for workspace use
-  meadow workspaces list
-  meadow init SLUG [--name NAME] [--dir DIR]
-  meadow validate [DIR]
-  meadow build [DIR]                   write dist/app.js
-  meadow dev [DIR]                     rebuild and republish on change
-  meadow publish [DIR] [--force] [--dry-run] [--workspace WS]
-  meadow publish --git REPO [--ref REF] [--path SUBDIR]
-  meadow apply [FILE] [--dry-run] [--instance] [--workspace WS]
-  meadow infra init [--dir DIR] [--force]
-  meadow infra import [-o FILE] [--workspace WS] [--instance]
-  meadow infra plan [FILE] [--file FILE|-f FILE] [--instance]
-  meadow infra apply [FILE] [--file FILE|-f FILE] [--auto-approve] [--instance]
-  meadow apps list [--workspace WS]
-  meadow apps get SLUG
-  meadow apps delete SLUG [--yes] [--workspace WS]
-  meadow tokens create --name NAME --scope PERMISSION [--scope PERMISSION] --workspace WS
-  meadow tokens list [--workspace WS]
-  meadow tokens revoke ID [--workspace WS]
-  meadow query APP ID [--args JSON]
-  meadow action APP ID [--args JSON]
-  meadow mcp                           MCP server on stdio
-  meadow version
+  flutics login [--url URL] [--web] [--password-stdin] [--email EMAIL] [--workspace WS]
+  flutics logout
+  flutics whoami
+  flutics workspace use SLUG            set the default workspace
+  flutics use WORKSPACE                 alias for workspace use
+  flutics workspaces list
+  flutics init SLUG [--name NAME] [--dir DIR]
+  flutics validate [DIR]
+  flutics build [DIR]                   write dist/app.js
+  flutics dev [DIR]                     rebuild and republish on change
+  flutics publish [DIR] [--force] [--dry-run] [--workspace WS]
+  flutics publish --git REPO [--ref REF] [--path SUBDIR]
+  flutics apply [FILE] [--dry-run] [--instance] [--workspace WS]
+  flutics infra init [--dir DIR] [--force]
+  flutics infra import [-o FILE] [--workspace WS] [--instance]
+  flutics infra plan [FILE] [--file FILE|-f FILE] [--instance]
+  flutics infra apply [FILE] [--file FILE|-f FILE] [--auto-approve] [--instance]
+  flutics apps list [--workspace WS]
+  flutics apps get SLUG
+  flutics apps delete SLUG [--yes] [--workspace WS]
+  flutics tokens create --name NAME --scope PERMISSION [--scope PERMISSION] --workspace WS
+  flutics tokens list [--workspace WS]
+  flutics tokens revoke ID [--workspace WS]
+  flutics query APP ID [--args JSON]
+  flutics action APP ID [--args JSON]
+  flutics mcp                           MCP server on stdio
+  flutics version
 
-Environment: MEADOW_URL, MEADOW_TOKEN, MEADOW_WORKSPACE, MEADOW_CONFIG_DIR.
+Environment: FLUTICS_URL, FLUTICS_TOKEN, FLUTICS_WORKSPACE, FLUTICS_CONFIG_DIR.
 `
 
 func main() {
@@ -114,7 +114,7 @@ func main() {
 	case "mcp":
 		err = mcpserver.New(version).Run(context.Background(), &mcp.StdioTransport{})
 	case "version", "--version", "-v":
-		fmt.Println("meadow", version)
+		fmt.Println("flutics", version)
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 	default:
@@ -150,7 +150,7 @@ func parse(fs *flag.FlagSet, args []string) []string {
 func authed() (*client.Config, *client.Client, error) {
 	cfg := client.LoadConfig()
 	if cfg.Token == "" {
-		return nil, nil, errors.New("not logged in; run `meadow login`")
+		return nil, nil, errors.New("not logged in; run `flutics login`")
 	}
 	return cfg, client.New(cfg), nil
 }
@@ -162,7 +162,7 @@ func workspaceOr(cfg *client.Config, flagWS string) (string, error) {
 	if cfg.Workspace != "" {
 		return cfg.Workspace, nil
 	}
-	return "", errors.New("no workspace; pass --workspace or run `meadow workspace use <slug>`")
+	return "", errors.New("no workspace; pass --workspace or run `flutics workspace use <slug>`")
 }
 
 func prompt(label string) string {
@@ -174,11 +174,11 @@ func prompt(label string) string {
 // envSecret reads the credential a non-interactive login supplies through the
 // environment. Kept behind a helper so the login flow never compares a
 // credential-shaped identifier against a literal, which secret scanners flag.
-func envSecret() string { return os.Getenv("MEADOW_" + "PASSWORD") }
+func envSecret() string { return os.Getenv("FLUTICS_" + "PASSWORD") }
 
 func login(args []string) error {
 	f := flag.NewFlagSet("login", flag.ExitOnError)
-	url := f.String("url", "", "Meadow URL")
+	url := f.String("url", "", "Flutics URL")
 	email := f.String("email", "", "email")
 	wsFlag := f.String("workspace", "", "select a default workspace")
 	web := f.Bool("web", false, "authenticate in a browser")
@@ -329,7 +329,7 @@ func whoami() error {
 
 func use(args []string) error {
 	if len(args) != 1 {
-		return errors.New("usage: meadow workspace use SLUG")
+		return errors.New("usage: flutics workspace use SLUG")
 	}
 	cfg, c, err := authed()
 	if err != nil {
@@ -354,14 +354,14 @@ func use(args []string) error {
 
 func workspaceCommand(args []string) error {
 	if len(args) != 2 || args[0] != "use" {
-		return errors.New("usage: meadow workspace use SLUG")
+		return errors.New("usage: flutics workspace use SLUG")
 	}
 	return use(args[1:])
 }
 
 func workspaces(args []string) error {
 	if len(args) > 0 && args[0] != "list" && args[0] != "ls" {
-		return errors.New("usage: meadow workspaces list")
+		return errors.New("usage: flutics workspaces list")
 	}
 	cfg, c, err := authed()
 	if err != nil {
@@ -389,7 +389,7 @@ func initApp(args []string) error {
 	dir := f.String("dir", "", "target directory (default ./SLUG)")
 	pos := parse(f, args)
 	if len(pos) != 1 {
-		return errors.New("usage: meadow init SLUG [--name NAME] [--dir DIR]")
+		return errors.New("usage: flutics init SLUG [--name NAME] [--dir DIR]")
 	}
 	d := *dir
 	if d == "" {
@@ -402,7 +402,7 @@ func initApp(args []string) error {
 	for _, p := range paths {
 		fmt.Println("  created", p)
 	}
-	fmt.Printf("\nNext:\n  cd %s\n  meadow dev        # publish and republish on save\n  meadow publish    # publish once\n", d)
+	fmt.Printf("\nNext:\n  cd %s\n  flutics dev        # publish and republish on save\n  flutics publish    # publish once\n", d)
 	return nil
 }
 
@@ -417,7 +417,7 @@ func validate(args []string) error {
 	f := flag.NewFlagSet("validate", flag.ExitOnError)
 	pos := parse(f, args)
 	dir := dirArg(pos)
-	src, err := os.ReadFile(filepath.Join(dir, "meadow.yaml"))
+	src, err := os.ReadFile(filepath.Join(dir, "flutics.yaml"))
 	if err != nil {
 		return err
 	}
@@ -469,7 +469,7 @@ func applyConfig(args []string) error {
 	instance := f.Bool("instance", false, "apply instance branding and identity")
 	wsFlag := f.String("workspace", "", "workspace slug")
 	pos := parse(f, args)
-	file := "meadow.config.yaml"
+	file := "flutics.config.yaml"
 	if len(pos) > 0 {
 		file = pos[0]
 	}
@@ -561,7 +561,7 @@ func publish(args []string) error {
 	dir := dirArg(pos)
 	opts := client.PublishOptions{Force: *force, DryRun: *dry, Trigger: "cli"}
 	if *gitRepo != "" {
-		tmp, err := os.MkdirTemp("", "meadow-git-")
+		tmp, err := os.MkdirTemp("", "flutics-git-")
 		if err != nil {
 			return err
 		}
@@ -737,7 +737,7 @@ func apps(args []string) error {
 		return tw.Flush()
 	case "get", "show":
 		if len(pos) < 2 {
-			return errors.New("usage: meadow apps get SLUG")
+			return errors.New("usage: flutics apps get SLUG")
 		}
 		a, err := c.App(w, pos[1])
 		if err != nil {
@@ -746,7 +746,7 @@ func apps(args []string) error {
 		return printJSON(a)
 	case "delete", "rm":
 		if len(pos) < 2 {
-			return errors.New("usage: meadow apps delete SLUG [--yes]")
+			return errors.New("usage: flutics apps delete SLUG [--yes]")
 		}
 		slug := pos[1]
 		// Resolve the app first: it fails with a clear 404 instead of a
@@ -781,7 +781,7 @@ func (v *stringFlags) Set(s string) error {
 
 func tokens(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: meadow tokens create|list|revoke")
+		return errors.New("usage: flutics tokens create|list|revoke")
 	}
 	sub := args[0]
 	switch sub {
@@ -793,7 +793,7 @@ func tokens(args []string) error {
 		f.Var(&scopes, "scope", "permission scope (repeatable)")
 		pos := parse(f, args[1:])
 		if len(pos) != 0 {
-			return errors.New("usage: meadow tokens create --name NAME --scope PERMISSION --workspace WS")
+			return errors.New("usage: flutics tokens create --name NAME --scope PERMISSION --workspace WS")
 		}
 		if *name == "" || len(scopes) == 0 {
 			return errors.New("tokens create requires --name and at least one --scope")
@@ -817,7 +817,7 @@ func tokens(args []string) error {
 		wsFlag := f.String("workspace", "", "workspace slug")
 		pos := parse(f, args[1:])
 		if len(pos) != 0 {
-			return errors.New("usage: meadow tokens list [--workspace WS]")
+			return errors.New("usage: flutics tokens list [--workspace WS]")
 		}
 		cfg, c, err := authed()
 		if err != nil {
@@ -843,7 +843,7 @@ func tokens(args []string) error {
 		wsFlag := f.String("workspace", "", "workspace slug")
 		pos := parse(f, args[1:])
 		if len(pos) != 1 {
-			return errors.New("usage: meadow tokens revoke ID [--workspace WS]")
+			return errors.New("usage: flutics tokens revoke ID [--workspace WS]")
 		}
 		cfg, c, err := authed()
 		if err != nil {
@@ -869,7 +869,7 @@ func call(kind string, args []string) error {
 	raw := f.String("args", "{}", "arguments as JSON")
 	pos := parse(f, args)
 	if len(pos) != 2 {
-		return fmt.Errorf("usage: meadow %s APP ID [--args JSON]", map[string]string{"queries": "query", "actions": "action"}[kind])
+		return fmt.Errorf("usage: flutics %s APP ID [--args JSON]", map[string]string{"queries": "query", "actions": "action"}[kind])
 	}
 	cfg, c, err := authed()
 	if err != nil {

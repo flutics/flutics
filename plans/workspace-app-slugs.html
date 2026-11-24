@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Workspace-scoped app slugs · Meadow plans</title>
+  <title>Workspace-scoped app slugs · Flutics plans</title>
   <link rel="stylesheet" href="plans.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="inner">
-      <a class="brand" href="index.html"><span class="logo">M</span> Meadow plans</a>
+      <a class="brand" href="index.html"><span class="logo">M</span> Flutics plans</a>
       <nav>
         <a href="index.html">Overview</a>
         <a href="roadmap.html">Roadmap</a>
@@ -47,7 +47,7 @@
             <tr><td>MCP / REST catalog</td><td><code>workspace</code> + slug</td><td>Unchanged; <code>content_url</code> on app metadata reflects qualified path</td></tr>
             <tr><td>Grants / RBAC</td><td>Some slug-only lookups</td><td>Exporter by id; app targets scoped to exporter workspace</td></tr>
             <tr><td>Outbox, webhooks, audit, events</td><td>Keyed by app id</td><td>Unchanged</td></tr>
-            <tr><td><code>meadow-server -repair</code></td><td>Per app id + <code>schema_name</code></td><td>Unchanged</td></tr>
+            <tr><td><code>flutics-server -repair</code></td><td>Per app id + <code>schema_name</code></td><td>Unchanged</td></tr>
           </tbody>
         </table>
       </div>
@@ -64,7 +64,7 @@
 
     <div class="card">
       <h2>Content URL disambiguation</h2>
-      <p><code>meadow.apps.content_path</code> is set at publish to <code>/w/{workspace_slug}/apps/{slug}</code> (0049 backfills existing rows). Legacy <code>/apps/…</code> paths return 404 on the content origin.</p>
+      <p><code>flutics.apps.content_path</code> is set at publish to <code>/w/{workspace_slug}/apps/{slug}</code> (0049 backfills existing rows). Legacy <code>/apps/…</code> paths return 404 on the content origin.</p>
     </div>
   </main>
 </body>

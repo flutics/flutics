@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/meadow-platform/meadow/internal/cluster"
+	"github.com/flutics/flutics/internal/cluster"
 )
 
 const SettingBranding = "branding"
@@ -140,7 +140,7 @@ func instanceBrandingAssetKey(kind string) string {
 // GetInstanceBranding returns stored instance branding (defaults applied on read).
 func (s *Service) GetInstanceBranding(ctx context.Context) (InstanceBranding, error) {
 	var raw []byte
-	err := s.DB.QueryRow(ctx, `select config from meadow.instance_settings where key = $1`, SettingBranding).Scan(&raw)
+	err := s.DB.QueryRow(ctx, `select config from flutics.instance_settings where key = $1`, SettingBranding).Scan(&raw)
 	if noRows(err) {
 		return normalizeInstanceBranding(InstanceBranding{}), nil
 	}
@@ -180,7 +180,7 @@ func (s *Service) UpdateInstanceBranding(ctx context.Context, actorID string, in
 		next.FaviconURL = ""
 	}
 	raw, _ := json.Marshal(next)
-	if _, err := s.DB.Exec(ctx, `insert into meadow.instance_settings(key, config, updated_by, updated_at) values ($1,$2,$3,now())
+	if _, err := s.DB.Exec(ctx, `insert into flutics.instance_settings(key, config, updated_by, updated_at) values ($1,$2,$3,now())
 		on conflict (key) do update set config = excluded.config, updated_by = excluded.updated_by, updated_at = now()`, SettingBranding, raw, nullActorUUID(actorID)); err != nil {
 		return InstanceBranding{}, err
 	}

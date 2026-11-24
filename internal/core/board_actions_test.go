@@ -68,7 +68,7 @@ func TestTrackerIssueFieldHistory(t *testing.T) {
 	must(t, err)
 	app := pr.App.ID
 	var schema string
-	must(t, f.s.DB.QueryRow(ctx, `select schema_name from meadow.apps where id = $1`, app).Scan(&schema))
+	must(t, f.s.DB.QueryRow(ctx, `select schema_name from flutics.apps where id = $1`, app).Scan(&schema))
 	var trg int
 	must(t, f.s.DB.QueryRow(ctx, `select count(*) from pg_trigger t
 		join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace

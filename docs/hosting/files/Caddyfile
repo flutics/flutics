@@ -1,19 +1,19 @@
-# Two sites, one per Meadow origin. Caddy obtains and renews Let's Encrypt
+# Two sites, one per Flutics origin. Caddy obtains and renews Let's Encrypt
 # certificates for both (ports 80 and 443 must be reachable, DNS must point here).
 {
 	email {$ACME_EMAIL}
 }
 
 # App origin: shell SPA, /api, /mcp, /sso, /scim, /hooks
-{$MEADOW_APP_HOST} {
+{$FLUTICS_APP_HOST} {
 	encode zstd gzip
 	header Strict-Transport-Security "max-age=31536000"
-	reverse_proxy meadow:8080
+	reverse_proxy flutics:8080
 }
 
 # Content origin: sandboxed app iframes, bundles, toolchain
-{$MEADOW_CONTENT_HOST} {
+{$FLUTICS_CONTENT_HOST} {
 	encode zstd gzip
 	header Strict-Transport-Security "max-age=31536000"
-	reverse_proxy meadow:8081
+	reverse_proxy flutics:8081
 }

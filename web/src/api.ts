@@ -1,4 +1,4 @@
-// Thin JSON client for the Meadow API (same origin, session cookie + CSRF header).
+// Thin JSON client for the Flutics API (same origin, session cookie + CSRF header).
 import { loginHref } from './redirect';
 import { shouldRedirectToLogin } from './apiRedirect';
 let csrf = '';

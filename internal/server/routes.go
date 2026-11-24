@@ -8,11 +8,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/approute"
-	"github.com/meadow-platform/meadow/internal/auth"
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/manifest"
-	"github.com/meadow-platform/meadow/internal/rbac"
+	"github.com/flutics/flutics/internal/approute"
+	"github.com/flutics/flutics/internal/auth"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/manifest"
+	"github.com/flutics/flutics/internal/rbac"
 )
 
 const ws = "/api/v1/workspaces/{ws}"
@@ -319,7 +319,7 @@ func (s *Server) logout(c *Ctx) error {
 	return c.OK(map[string]any{"ok": true})
 }
 
-// cliLogin exchanges credentials for a personal API token (used by `meadow login`).
+// cliLogin exchanges credentials for a personal API token (used by `flutics login`).
 func (s *Server) cliLogin(c *Ctx) error {
 	var in struct {
 		Email, Password, Name, Workspace string
@@ -343,7 +343,7 @@ func (s *Server) cliLogin(c *Ctx) error {
 	}
 	name := in.Name
 	if name == "" {
-		name = "meadow CLI"
+		name = "flutics CLI"
 	}
 	days := in.Days
 	if days <= 0 || days > 365 {
@@ -357,7 +357,7 @@ func (s *Server) cliLogin(c *Ctx) error {
 }
 
 func (s *Server) providers(c *Ctx) error {
-	rows, err := s.Svc.DB.Query(c.R.Context(), `select w.slug, w.name from meadow.idp_configs c join meadow.workspaces w on w.id = c.workspace_id where c.enabled order by w.name`)
+	rows, err := s.Svc.DB.Query(c.R.Context(), `select w.slug, w.name from flutics.idp_configs c join flutics.workspaces w on w.id = c.workspace_id where c.enabled order by w.name`)
 	if err != nil {
 		return err
 	}
@@ -425,7 +425,7 @@ func (s *Server) updateMe(c *Ctx) error {
 	if name == "" || len(name) > 120 {
 		return &core.Error{Status: 400, Msg: "name is required"}
 	}
-	_, err := s.Svc.DB.Exec(c.R.Context(), `update meadow.users set name = $2 where id = $1`, c.P.UserID, name)
+	_, err := s.Svc.DB.Exec(c.R.Context(), `update flutics.users set name = $2 where id = $1`, c.P.UserID, name)
 	if err != nil {
 		return err
 	}

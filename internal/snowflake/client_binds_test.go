@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/snowflake"
-	"github.com/meadow-platform/meadow/internal/snowflake/sftest"
+	"github.com/flutics/flutics/internal/snowflake"
+	"github.com/flutics/flutics/internal/snowflake/sftest"
 )
 
 func TestClientNilBindJSONNull(t *testing.T) {

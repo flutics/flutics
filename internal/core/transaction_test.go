@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/events"
+	"github.com/flutics/flutics/internal/events"
 )
 
 const invoiceApp = `
@@ -123,12 +123,12 @@ func TestTransactionIssueInvoice(t *testing.T) {
 	}
 
 	var auditCount int
-	f.s.DB.QueryRow(ctx, `select count(*) from meadow.event_outbox where event->>'type' = 'invoice.issued'`).Scan(&auditCount)
+	f.s.DB.QueryRow(ctx, `select count(*) from flutics.event_outbox where event->>'type' = 'invoice.issued'`).Scan(&auditCount)
 	if auditCount < 1 {
 		t.Fatalf("audit events in outbox: %d", auditCount)
 	}
 	var transitionCount int
-	f.s.DB.QueryRow(ctx, `select count(*) from meadow.event_outbox where event->>'type' = 'invoice.issue'`).Scan(&transitionCount)
+	f.s.DB.QueryRow(ctx, `select count(*) from flutics.event_outbox where event->>'type' = 'invoice.issue'`).Scan(&transitionCount)
 	if transitionCount != 1 {
 		t.Fatalf("transition audit events: %d", transitionCount)
 	}

@@ -6,10 +6,10 @@ import (
 	"github.com/google/uuid"
 )
 
-// WorkspaceID is a workspace UUID string from meadow.workspaces.id.
+// WorkspaceID is a workspace UUID string from flutics.workspaces.id.
 type WorkspaceID string
 
-// AppSlug is the per-workspace app slug from meadow.apps.slug.
+// AppSlug is the per-workspace app slug from flutics.apps.slug.
 type AppSlug string
 
 // AppSchemaName is the Postgres schema for an app (app_ + 32 hex uuid, ≤63 chars).

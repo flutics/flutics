@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// Snowflake queries are validated without a Snowflake parser: Meadow checks
+// Snowflake queries are validated without a Snowflake parser: Flutics checks
 // the statement shape lexically (one read-only SELECT/WITH statement) and
 // Snowflake enforces privileges for the role the query names.
 

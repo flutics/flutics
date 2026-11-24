@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/flutics/flutics/internal/core"
 )
 
 func mcpCallTool(t *testing.T, e *env, access string, tool string, args map[string]any) (string, bool) {
@@ -112,7 +112,7 @@ func TestOAuthLegacyWorkspaceBoundTokenStillWorks(t *testing.T) {
 	owner := e.login("owner")
 	clientID := registerTestClient(t, e)
 	access, _ := oauthTokenPair(t, e, owner, clientID, "apps:read")
-	tag, err := e.svc.DB.Exec(ctx, `update meadow.oauth_access_tokens set workspace_id = $1 where prefix = $2`, e.wsA.ID, access[:12])
+	tag, err := e.svc.DB.Exec(ctx, `update flutics.oauth_access_tokens set workspace_id = $1 where prefix = $2`, e.wsA.ID, access[:12])
 	must(t, err)
 	if tag.RowsAffected() == 0 {
 		t.Fatal("no token updated")

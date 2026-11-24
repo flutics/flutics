@@ -1,15 +1,9 @@
 # Changelog
 
-## Unreleased
-
-### Fixed
-- Cell mode: internal-host `/_cell/v1` admin API, system DB context for boot, migrate-only when pending, metering after org resolution, per-org user email and multi-org handoff.
-- Cell handoff: global `session_handoff_jti` writes under system pool context; org-scoped pool acquire prefers request org even when system is set (fixes RLS on user/session insert under app role).
-- Test harness: unique Postgres database name per test and process so parallel `test-db` runs do not drop each other's databases.
+## 0.9.0 (pre-alpha) — 2026-11-24
 
 ### Changed
-- App slugs are unique per workspace; Postgres app schemas use `app_` + full 32-hex UUID.
-- App API, runtime, content and CLI paths are workspace-scoped (`/api/v1/w/{ws}/apps/{slug}/…`, `/w/{ws}/apps/{slug}/` on the content origin); legacy unscoped routes are removed.
+- **Clean Flutics rename (pre-alpha):** the product, module path, CLI binaries, environment variables, Postgres schemas, metrics, headers, SDK package, and token prefixes use only Flutics names. Pre-launch versioning stays on `v0.x` tags. See [docs/upgrade-0.9.md](docs/upgrade-0.9.md) before upgrading.
 
 ## 1.8.9 — 2026-11-16
 

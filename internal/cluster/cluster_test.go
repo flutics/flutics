@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/cluster"
-	"github.com/meadow-platform/meadow/internal/testdb"
+	"github.com/flutics/flutics/internal/cluster"
+	"github.com/flutics/flutics/internal/testdb"
 )
 
 var ctx = context.Background()
@@ -16,7 +16,7 @@ var ctx = context.Background()
 // Many instances race for the same due job: exactly one wins each run.
 func TestJobClaimedByOneInstance(t *testing.T) {
 	pool, _, _ := testdb.Open(t, "cluster")
-	pool.Exec(ctx, `delete from meadow.jobs`)
+	pool.Exec(ctx, `delete from flutics.jobs`)
 	job := cluster.Job{Name: "race", Every: time.Hour}
 	var wins atomic.Int64
 	var wg sync.WaitGroup

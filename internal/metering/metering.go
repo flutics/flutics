@@ -5,9 +5,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/flutics/flutics/internal/org"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/meadow-platform/meadow/internal/org"
 )
 
 func systemCtx(ctx context.Context) context.Context {
@@ -89,7 +89,7 @@ func (r *Runner) Flush(ctx context.Context, now time.Time) error {
 			if v <= 0 {
 				continue
 			}
-			tag, err := r.DB.Exec(ctx, `insert into meadow.meter_events (org_id, meter, value, window_start, window_end)
+			tag, err := r.DB.Exec(ctx, `insert into flutics.meter_events (org_id, meter, value, window_start, window_end)
 				values ($1,$2,$3,$4,$5)
 				on conflict (org_id, meter, window_start) do nothing`,
 				oid.String(), string(m), v, flushWin, winEnd)
@@ -121,8 +121,8 @@ func (r *Runner) sampleDBStorage(ctx context.Context, now time.Time) error {
 		select w.org_id, coalesce(sum(pg_total_relation_size(format('%I.%I', n.nspname, c.relname)::regclass)), 0)::float8
 		from pg_class c
 		join pg_namespace n on n.oid = c.relnamespace
-		join meadow.apps a on n.nspname = a.schema_name
-		join meadow.workspaces w on w.id = a.workspace_id
+		join flutics.apps a on n.nspname = a.schema_name
+		join flutics.workspaces w on w.id = a.workspace_id
 		where c.relkind = 'r'
 		group by w.org_id`)
 	if err != nil {
@@ -140,7 +140,7 @@ func (r *Runner) sampleDBStorage(ctx context.Context, now time.Time) error {
 		}
 		gb := bytes / (1 << 30)
 		winEnd := win.Add(time.Hour)
-		_, err := r.DB.Exec(ctx, `insert into meadow.meter_events (org_id, meter, value, window_start, window_end)
+		_, err := r.DB.Exec(ctx, `insert into flutics.meter_events (org_id, meter, value, window_start, window_end)
 			values ($1,$2,$3,$4,$5)
 			on conflict (org_id, meter, window_start) do nothing`,
 			oid.String(), string(DBStorageGBHours), gb, win, winEnd)

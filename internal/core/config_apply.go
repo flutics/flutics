@@ -10,8 +10,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/meadow-platform/meadow/internal/configfile"
-	"github.com/meadow-platform/meadow/internal/vault"
+	"github.com/flutics/flutics/internal/configfile"
+	"github.com/flutics/flutics/internal/vault"
 )
 
 // Change is one reconciled config item.
@@ -674,8 +674,8 @@ type enabledConnection struct {
 }
 
 func (s *Service) enabledConnectionNames(ctx context.Context, wsID string) (map[string]enabledConnection, error) {
-	rows, err := s.DB.Query(ctx, `select c.id, c.name, wc.alias, wc.require_group, wc.allowed_roles from meadow.workspace_connections wc
-		join meadow.connections c on c.id = wc.connection_id where wc.workspace_id = $1 order by c.name`, wsID)
+	rows, err := s.DB.Query(ctx, `select c.id, c.name, wc.alias, wc.require_group, wc.allowed_roles from flutics.workspace_connections wc
+		join flutics.connections c on c.id = wc.connection_id where wc.workspace_id = $1 order by c.name`, wsID)
 	if err != nil {
 		return nil, err
 	}

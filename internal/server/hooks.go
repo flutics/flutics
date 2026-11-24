@@ -13,11 +13,11 @@ import (
 // gitHook is the push-to-deploy webhook stub. It verifies a GitHub-style
 // X-Hub-Signature-256 HMAC, matches the pushed repository to apps whose last
 // publish recorded that repo_url and queues a deploy row per app. A build worker
-// (not part of the MVP) would check out the commit and run `meadow publish`.
+// (not part of the MVP) would check out the commit and run `flutics publish`.
 func (s *Server) gitHook(w http.ResponseWriter, r *http.Request) {
 	secret := s.Svc.Cfg.GitWebhookSecret
 	if secret == "" {
-		writeJSON(w, 503, map[string]any{"error": "git webhook is not configured (set MEADOW_GIT_WEBHOOK_SECRET)"})
+		writeJSON(w, 503, map[string]any{"error": "git webhook is not configured (set FLUTICS_GIT_WEBHOOK_SECRET)"})
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 5<<20))
@@ -53,7 +53,7 @@ func (s *Server) gitHook(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	norm := func(u string) string { return strings.TrimSuffix(strings.TrimSuffix(strings.ToLower(u), "/"), ".git") }
 	candidates := []string{norm(p.Repository.CloneURL), norm(p.Repository.HTMLURL), norm(p.Repository.SSHURL)}
-	rows, err := s.Svc.DB.Query(ctx, `select id, workspace_id, slug from meadow.apps
+	rows, err := s.Svc.DB.Query(ctx, `select id, workspace_id, slug from flutics.apps
 		where lower(trim(trailing '/' from regexp_replace(coalesce(repo_url,''), '\.git$', ''))) = any($1)`, candidates)
 	if err != nil {
 		writeJSON(w, 500, map[string]any{"error": "internal error"})
@@ -76,12 +76,12 @@ func (s *Server) gitHook(w http.ResponseWriter, r *http.Request) {
 	}
 	queued := []string{}
 	for _, h := range hits {
-		s.Svc.DB.Exec(ctx, `insert into meadow.deploys(workspace_id, app_id, trigger, status, repo, ref, sha, payload, delivery_id) values ($1,$2,'git','queued',$3,$4,$5,$6,$7)
+		s.Svc.DB.Exec(ctx, `insert into flutics.deploys(workspace_id, app_id, trigger, status, repo, ref, sha, payload, delivery_id) values ($1,$2,'git','queued',$3,$4,$5,$6,$7)
 			on conflict do nothing`, h.ws, h.id, p.Repository.FullName, p.Ref, p.After, json.RawMessage(body), deliveryID)
 		queued = append(queued, h.slug)
 	}
 	if len(hits) == 0 {
-		s.Svc.DB.Exec(ctx, `insert into meadow.deploys(trigger, status, repo, ref, sha, delivery_id) values ('git','unmatched',$1,$2,$3,$4) on conflict do nothing`,
+		s.Svc.DB.Exec(ctx, `insert into flutics.deploys(trigger, status, repo, ref, sha, delivery_id) values ('git','unmatched',$1,$2,$3,$4) on conflict do nothing`,
 			p.Repository.FullName, p.Ref, p.After, deliveryID)
 	}
 	writeJSON(w, 202, map[string]any{"queued": queued, "sha": p.After})

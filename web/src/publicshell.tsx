@@ -84,11 +84,11 @@ export function PublicShell() {
       const m = ev.data;
       if (!m || typeof m.type !== 'string') return;
       try {
-        if (m.type === 'meadow:ready') {
+        if (m.type === 'flutics:ready') {
           const t = await fetchToken();
           if (t.permissions) setAllow(iframeAllow(t.permissions));
           send({
-            type: 'meadow:init',
+            type: 'flutics:init',
             token: t.token,
             expires_at: t.expires_at,
             api_url: t.api_url,
@@ -99,11 +99,11 @@ export function PublicShell() {
             route: { path: '/', search: '' },
           });
         }
-        if (m.type === 'meadow:token-request') {
+        if (m.type === 'flutics:token-request') {
           const t = await fetchToken();
-          send({ type: 'meadow:token', token: t.token, expires_at: t.expires_at, api_url: t.api_url });
+          send({ type: 'flutics:token', token: t.token, expires_at: t.expires_at, api_url: t.api_url });
         }
-        if (m.type === 'meadow:file-save' || m.type === 'meadow:file-open') {
+        if (m.type === 'flutics:file-save' || m.type === 'flutics:file-open') {
           handleAppFileMessage(m, window.location.origin);
         }
       } catch (e: any) {
@@ -115,7 +115,7 @@ export function PublicShell() {
   }, [ws, appSlug, send, fetchToken, linkToken]);
 
   useEffect(() => {
-    send({ type: 'meadow:theme', theme });
+    send({ type: 'flutics:theme', theme });
   }, [theme, send]);
 
   return (

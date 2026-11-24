@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/auth"
-	"github.com/meadow-platform/meadow/internal/client"
+	"github.com/flutics/flutics/internal/auth"
+	"github.com/flutics/flutics/internal/client"
 )
 
 type cliCallback struct {
@@ -47,13 +47,13 @@ func browserLogin(cfg *client.Config) (token, tokenID string, user map[string]an
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /callback", func(w http.ResponseWriter, r *http.Request) {
 		if subtle.ConstantTimeCompare([]byte(r.URL.Query().Get("state")), []byte(state)) != 1 {
-			http.Error(w, "Invalid Meadow login state. Return to the CLI and try again.", http.StatusBadRequest)
+			http.Error(w, "Invalid Flutics login state. Return to the CLI and try again.", http.StatusBadRequest)
 			return
 		}
 		code := r.URL.Query().Get("code")
 		if code == "" {
 			callbacks <- cliCallback{err: errors.New("authorization response did not contain a code")}
-			http.Error(w, "Meadow authorization failed. Return to the CLI.", http.StatusBadRequest)
+			http.Error(w, "Flutics authorization failed. Return to the CLI.", http.StatusBadRequest)
 			return
 		}
 		select {
@@ -62,7 +62,7 @@ func browserLogin(cfg *client.Config) (token, tokenID string, user map[string]an
 		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
-		_, _ = w.Write([]byte("Meadow CLI authorized. You can close this tab.\n"))
+		_, _ = w.Write([]byte("Flutics CLI authorized. You can close this tab.\n"))
 	})
 	server := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go server.Serve(listener)
@@ -70,7 +70,7 @@ func browserLogin(cfg *client.Config) (token, tokenID string, user map[string]an
 
 	endpoint, err := url.Parse(strings.TrimRight(cfg.URL, "/") + "/cli/authorize")
 	if err != nil {
-		return "", "", nil, false, fmt.Errorf("invalid Meadow URL: %w", err)
+		return "", "", nil, false, fmt.Errorf("invalid Flutics URL: %w", err)
 	}
 	q := endpoint.Query()
 	q.Set("redirect_uri", redirectURI)

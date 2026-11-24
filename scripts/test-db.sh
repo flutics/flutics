@@ -69,20 +69,34 @@ grant_app_role() {
 	"$PSQL" "$(admin_url_for_db "$db")" -v ON_ERROR_STOP=1 -q <<-EOSQL
 		GRANT CONNECT ON DATABASE ${db} TO flutics_test_app;
 		GRANT USAGE ON SCHEMA public TO flutics_test_app;
-		GRANT USAGE ON SCHEMA meadow TO flutics_test_app;
-		GRANT USAGE ON SCHEMA meadow_rt TO flutics_test_app;
+		GRANT USAGE ON SCHEMA flutics TO flutics_test_app;
+		GRANT USAGE ON SCHEMA flutics_rt TO flutics_test_app;
 		GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA public TO flutics_test_app;
-		GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA meadow TO flutics_test_app;
-		GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA meadow_rt TO flutics_test_app;
+		GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA flutics TO flutics_test_app;
+		GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA flutics_rt TO flutics_test_app;
 		GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO flutics_test_app;
-		GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA meadow TO flutics_test_app;
-		GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA meadow_rt TO flutics_test_app;
+		GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA flutics TO flutics_test_app;
+		GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA flutics_rt TO flutics_test_app;
 	EOSQL
+}
+
+template_app_granted() {
+	"$PSQL" "$(admin_url_for_db "$1")" -Atqc "SELECT has_schema_privilege('flutics_test_app','flutics','USAGE')"
 }
 
 ensure_template() {
 	exists=$("$PSQL" "$FLUTICS_TEST_PG_URL" -Atqc "SELECT 1 FROM pg_database WHERE datname = '${TMPL}'" 2>/dev/null || echo "")
 	if [ "$exists" = "1" ]; then
+		is_tmpl=$("$PSQL" "$FLUTICS_TEST_PG_URL" -Atqc "SELECT datistemplate FROM pg_database WHERE datname = '${TMPL}'")
+		if [ "$is_tmpl" != "t" ]; then
+			"$PSQL" "$FLUTICS_TEST_PG_URL" -v ON_ERROR_STOP=1 -q -c "DROP DATABASE ${TMPL} WITH (FORCE)"
+			exists=0
+		fi
+	fi
+	if [ "$exists" = "1" ]; then
+		if [ "$(template_app_granted "$TMPL")" != "t" ]; then
+			grant_app_role "$TMPL"
+		fi
 		return 0
 	fi
 	hold_advisory_lock
@@ -92,7 +106,11 @@ ensure_template() {
 		return 0
 	fi
 	"$PSQL" "$FLUTICS_TEST_PG_URL" -v ON_ERROR_STOP=1 -q -c "CREATE DATABASE ${TMPL} OWNER flutics_test_admin"
-	go run ./cmd/migrate-test-core "$(admin_url_for_db "$TMPL")"
+	if ! go run ./cmd/migrate-test-core "$(admin_url_for_db "$TMPL")"; then
+		"$PSQL" "$FLUTICS_TEST_PG_URL" -v ON_ERROR_STOP=1 -q -c "DROP DATABASE ${TMPL} WITH (FORCE)"
+		release_lock
+		exit 1
+	fi
 	grant_app_role "$TMPL"
 	"$PSQL" "$FLUTICS_TEST_PG_URL" -v ON_ERROR_STOP=1 -q -c "ALTER DATABASE ${TMPL} IS_TEMPLATE true"
 	for old in $("$PSQL" "$FLUTICS_TEST_PG_URL" -Atqc "SELECT datname FROM pg_database WHERE datname LIKE 'flutics_tmpl_%' AND datname <> '${TMPL}'"); do

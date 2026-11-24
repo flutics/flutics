@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/cluster"
-	"github.com/meadow-platform/meadow/internal/email"
-	"github.com/meadow-platform/meadow/internal/vault"
+	"github.com/flutics/flutics/internal/cluster"
+	"github.com/flutics/flutics/internal/email"
+	"github.com/flutics/flutics/internal/vault"
 )
 
 const SettingEmail = "email"
@@ -46,8 +46,8 @@ func (s *Service) loadInstanceEmailConfig(ctx context.Context) (map[string]any, 
 	var cfg map[string]any
 	var at time.Time
 	var by string
-	err := s.DB.QueryRow(ctx, `select i.config, i.updated_at, coalesce(u.name, '') from meadow.instance_settings i
-		left join meadow.users u on u.id = i.updated_by where i.key = $1`, SettingEmail).Scan(&cfg, &at, &by)
+	err := s.DB.QueryRow(ctx, `select i.config, i.updated_at, coalesce(u.name, '') from flutics.instance_settings i
+		left join flutics.users u on u.id = i.updated_by where i.key = $1`, SettingEmail).Scan(&cfg, &at, &by)
 	if noRows(err) {
 		return map[string]any{}, nil, "", nil
 	}
@@ -120,7 +120,7 @@ func (s *Service) SaveInstanceEmailSetting(ctx context.Context, cfg map[string]a
 			}
 		}
 	}
-	if _, err := s.DB.Exec(ctx, `insert into meadow.instance_settings(key, config, updated_by, updated_at) values ($1,$2,$3,now())
+	if _, err := s.DB.Exec(ctx, `insert into flutics.instance_settings(key, config, updated_by, updated_at) values ($1,$2,$3,now())
 		on conflict (key) do update set config = excluded.config, updated_by = excluded.updated_by, updated_at = now()`,
 		SettingEmail, cfg, nullable(userID)); err != nil {
 		return nil, err
@@ -209,7 +209,7 @@ func (s *Service) sendTestEmail(ctx context.Context, env email.Envelope, to stri
 	// The SMTP envelope (RCPT TO) is separate from the To: header; without it the
 	// relay sees no recipients and rejects DATA ("554 5.5.1 no valid recipients").
 	env.To = []string{addr.Address}
-	msg := email.Message{From: env.From, To: []string{addr.Address}, Subject: "Meadow email test", Text: "This is a test message from Meadow.", MessageID: "<meadow-test@meadow>"}
+	msg := email.Message{From: env.From, To: []string{addr.Address}, Subject: "Flutics email test", Text: "This is a test message from Flutics.", MessageID: "<flutics-test@flutics>"}
 	raw, err := email.Build(msg)
 	if err != nil {
 		return &TestResult{OK: false, Error: err.Error()}, nil
@@ -233,7 +233,7 @@ func (s *Service) GetWorkspaceEmailSettings(ctx context.Context, wsID string) (*
 	var at time.Time
 	var by string
 	err := s.DB.QueryRow(ctx, `select enabled, use_instance_smtp, smtp, from_address, from_name, allowed_from, max_per_minute, max_per_day, updated_at, coalesce(u.name,'')
-		from meadow.workspace_email_settings w left join meadow.users u on u.id = w.updated_by where w.workspace_id = $1`, wsID).
+		from flutics.workspace_email_settings w left join flutics.users u on u.id = w.updated_by where w.workspace_id = $1`, wsID).
 		Scan(&v.Enabled, &v.UseInstanceSMTP, &smtp, &v.FromAddress, &v.FromName, &v.AllowedFrom, &v.MaxPerMinute, &v.MaxPerDay, &at, &by)
 	if noRows(err) {
 		return v, nil
@@ -269,7 +269,7 @@ func (s *Service) SaveWorkspaceEmailSettings(ctx context.Context, wsID string, i
 	}
 	if ps, ok := smtp["password_secret"].(string); !ok || ps == "" {
 		var raw []byte
-		if err := s.DB.QueryRow(ctx, `select smtp from meadow.workspace_email_settings where workspace_id = $1`, wsID).Scan(&raw); err == nil {
+		if err := s.DB.QueryRow(ctx, `select smtp from flutics.workspace_email_settings where workspace_id = $1`, wsID).Scan(&raw); err == nil {
 			var m map[string]any
 			_ = json.Unmarshal(raw, &m)
 			if p, _ := m["password_secret"].(string); p != "" {
@@ -279,7 +279,7 @@ func (s *Service) SaveWorkspaceEmailSettings(ctx context.Context, wsID string, i
 	}
 	_ = cur // previous row merged into smtp when password omitted
 	smtpJSON, _ := json.Marshal(smtp)
-	_, err := s.DB.Exec(ctx, `insert into meadow.workspace_email_settings(workspace_id, enabled, use_instance_smtp, smtp, from_address, from_name, allowed_from, max_per_minute, max_per_day, updated_by, updated_at)
+	_, err := s.DB.Exec(ctx, `insert into flutics.workspace_email_settings(workspace_id, enabled, use_instance_smtp, smtp, from_address, from_name, allowed_from, max_per_minute, max_per_day, updated_by, updated_at)
 		values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,now())
 		on conflict (workspace_id) do update set enabled=excluded.enabled, use_instance_smtp=excluded.use_instance_smtp, smtp=excluded.smtp,
 		from_address=excluded.from_address, from_name=excluded.from_name, allowed_from=excluded.allowed_from,
@@ -297,7 +297,7 @@ func (s *Service) ListEmailOutbox(ctx context.Context, wsID string, limit int) (
 		limit = 50
 	}
 	rows, err := s.DB.Query(ctx, `select id, status, attempts, next_attempt_at, coalesce(last_error,''), app_slug, action_id, from_addr, to_addrs, subject, sent_at, created_at
-		from meadow.email_outbox where workspace_id = $1 order by created_at desc limit $2`, wsID, limit)
+		from flutics.email_outbox where workspace_id = $1 order by created_at desc limit $2`, wsID, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -314,7 +314,7 @@ func (s *Service) ListEmailOutbox(ctx context.Context, wsID string, limit int) (
 }
 
 func (s *Service) RetryEmailOutbox(ctx context.Context, wsID, id, userID string) error {
-	tag, err := s.DB.Exec(ctx, `update meadow.email_outbox set status='queued', next_attempt_at=now(), locked_until=null, locked_by=null, last_error=null
+	tag, err := s.DB.Exec(ctx, `update flutics.email_outbox set status='queued', next_attempt_at=now(), locked_until=null, locked_by=null, last_error=null
 		where id=$1 and workspace_id=$2 and status in ('failed','canceled')`, id, wsID)
 	if err != nil {
 		return err
@@ -328,7 +328,7 @@ func (s *Service) RetryEmailOutbox(ctx context.Context, wsID, id, userID string)
 }
 
 func (s *Service) CancelEmailOutbox(ctx context.Context, wsID, id, userID string) error {
-	tag, err := s.DB.Exec(ctx, `update meadow.email_outbox set status='canceled', locked_until=null, locked_by=null
+	tag, err := s.DB.Exec(ctx, `update flutics.email_outbox set status='canceled', locked_until=null, locked_by=null
 		where id=$1 and workspace_id=$2 and status in ('queued','sending','failed')`, id, wsID)
 	if err != nil {
 		return err

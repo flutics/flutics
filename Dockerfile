@@ -20,28 +20,28 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd/ cmd/
 COPY internal/ internal/
-RUN go build -trimpath -ldflags="-s -w -X github.com/meadow-platform/meadow/internal/version.Version=${VERSION}" -o /out/meadow-server ./cmd/meadow-server
+RUN go build -trimpath -ldflags="-s -w -X github.com/flutics/flutics/internal/version.Version=${VERSION}" -o /out/flutics-server ./cmd/flutics-server
 
 # 3. Runtime
 FROM alpine:3.21
 ARG UPDATE_IMAGE=
 RUN apk add --no-cache ca-certificates tzdata postgresql17-client \
- && adduser -D -u 10001 meadow
+ && adduser -D -u 10001 flutics
 WORKDIR /app
-COPY --from=go /out/meadow-server /usr/local/bin/
+COPY --from=go /out/flutics-server /usr/local/bin/
 COPY --from=web /src/web/dist ./web/dist
 COPY --from=web /src/web/dist-toolchain ./web/dist-toolchain
-RUN mkdir -p /app/data && chown meadow /app/data
-USER meadow
-ENV MEADOW_ADDR=:8080 \
-    MEADOW_CONTENT_ADDR=:8081 \
-    MEADOW_DATA_DIR=/app/data \
-    MEADOW_WEB_DIR=/app/web/dist \
-    MEADOW_TOOLCHAIN_DIR=/app/web/dist-toolchain \
-    MEADOW_UPDATE_IMAGE=${UPDATE_IMAGE} \
-    MEADOW_LOG_FORMAT=json
+RUN mkdir -p /app/data && chown flutics /app/data
+USER flutics
+ENV FLUTICS_ADDR=:8080 \
+    FLUTICS_CONTENT_ADDR=:8081 \
+    FLUTICS_DATA_DIR=/app/data \
+    FLUTICS_WEB_DIR=/app/web/dist \
+    FLUTICS_TOOLCHAIN_DIR=/app/web/dist-toolchain \
+    FLUTICS_UPDATE_IMAGE=${UPDATE_IMAGE} \
+    FLUTICS_LOG_FORMAT=json
 EXPOSE 8080 8081
 # Liveness only; load balancers should use /readyz.
 HEALTHCHECK --interval=10s --timeout=3s --retries=6 CMD wget -qO- http://127.0.0.1:8080/healthz || exit 1
 STOPSIGNAL SIGTERM
-ENTRYPOINT ["meadow-server"]
+ENTRYPOINT ["flutics-server"]

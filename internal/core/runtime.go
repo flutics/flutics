@@ -11,16 +11,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flutics/flutics/internal/auth"
+	"github.com/flutics/flutics/internal/config"
+	"github.com/flutics/flutics/internal/events"
+	"github.com/flutics/flutics/internal/manifest"
+	"github.com/flutics/flutics/internal/metrics"
+	"github.com/flutics/flutics/internal/org"
+	"github.com/flutics/flutics/internal/tracing"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/meadow-platform/meadow/internal/auth"
-	"github.com/meadow-platform/meadow/internal/config"
-	"github.com/meadow-platform/meadow/internal/events"
-	"github.com/meadow-platform/meadow/internal/manifest"
-	"github.com/meadow-platform/meadow/internal/metrics"
-	"github.com/meadow-platform/meadow/internal/org"
-	"github.com/meadow-platform/meadow/internal/tracing"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -77,9 +77,9 @@ func (s *Service) scanAppRef(ctx context.Context, where string, args ...any) (*A
 	r := &AppRef{}
 	var bk *string
 	err := s.DB.QueryRow(ctx, `select a.id, a.workspace_id, a.slug, a.name, a.kind, v.version, v.toolchain, v.bundle_key, a.content_path, a.created_by
-		from meadow.apps a
-		join meadow.app_versions v on v.id = a.current_version_id
-		join meadow.workspaces w on w.id = a.workspace_id
+		from flutics.apps a
+		join flutics.app_versions v on v.id = a.current_version_id
+		join flutics.workspaces w on w.id = a.workspace_id
 		where `+where, args...).
 		Scan(&r.ID, &r.WorkspaceID, &r.Slug, &r.Name, &r.Kind, &r.Version, &r.Toolchain, &bk, &r.ContentPath, &r.CreatedBy)
 	if noRows(err) {
@@ -102,9 +102,9 @@ func (s *Service) FindAppOnContentOrigin(ctx context.Context, wsSlug, appSlug st
 func (s *Service) runtimeFor(ctx context.Context, appID string) (*appRuntime, error) {
 	rt := &appRuntime{}
 	var mj []byte
-	err := s.DB.QueryRow(ctx, `select a.id, a.workspace_id, w.slug, a.slug, a.name, a.schema_name, v.id, v.version, v.manifest from meadow.apps a
-		join meadow.workspaces w on w.id = a.workspace_id
-		join meadow.app_versions v on v.id = a.current_version_id where a.id = $1`, appID).
+	err := s.DB.QueryRow(ctx, `select a.id, a.workspace_id, w.slug, a.slug, a.name, a.schema_name, v.id, v.version, v.manifest from flutics.apps a
+		join flutics.workspaces w on w.id = a.workspace_id
+		join flutics.app_versions v on v.id = a.current_version_id where a.id = $1`, appID).
 		Scan(&rt.AppID, &rt.WorkspaceID, &rt.WorkspaceSlug, &rt.Slug, &rt.Name, &rt.Schema, &rt.VersionID, &rt.Version, &mj)
 	if noRows(err) {
 		return nil, ErrNotFound
@@ -126,7 +126,7 @@ func (s *Service) runtimeFor(ctx context.Context, appID string) (*appRuntime, er
 		return nil, fmt.Errorf("stored manifest no longer validates: %s", vr.Error())
 	}
 	rt.C = vr.Compiled
-	rows, err := s.DB.Query(ctx, `select distinct 'exports_' || a.schema_name from meadow.app_imports i join meadow.apps a on a.id = i.exporter_app_id
+	rows, err := s.DB.Query(ctx, `select distinct 'exports_' || a.schema_name from flutics.app_imports i join flutics.apps a on a.id = i.exporter_app_id
 		where i.importer_app_id = $1 and i.kind = 'view'`, appID)
 	if err != nil {
 		return nil, err
@@ -169,7 +169,7 @@ func (s *Service) beginSession(ctx context.Context, rt *appRuntime, id *Identity
 	for _, x := range rt.ImportSchemas {
 		path = append(path, manifest.QuoteIdent(x))
 	}
-	path = append(path, "meadow_rt")
+	path = append(path, "flutics_rt")
 	if statementTimeout <= 0 {
 		statementTimeout = s.Cfg.DefaultActionTimeout
 	}
@@ -185,9 +185,9 @@ func (s *Service) beginSession(ctx context.Context, rt *appRuntime, id *Identity
 	if orgID == (org.ID{}) {
 		orgID = org.DefaultID
 	}
-	if _, err := tx.Exec(ctx, `select set_config('meadow.user_id', $1, true), set_config('meadow.user_email', $2, true),
-		set_config('meadow.groups', $3, true), set_config('meadow.user_kind', $4, true),
-		set_config('meadow.link_token_hash', $5, true), set_config('meadow.org_id', $6, true),
+	if _, err := tx.Exec(ctx, `select set_config('flutics.user_id', $1, true), set_config('flutics.user_email', $2, true),
+		set_config('flutics.groups', $3, true), set_config('flutics.user_kind', $4, true),
+		set_config('flutics.link_token_hash', $5, true), set_config('flutics.org_id', $6, true),
 		set_config('search_path', $7, true), set_config('statement_timeout', $8, true)`,
 		id.UserID, id.Email, string(groups), kind, linkHash, orgID.String(), strings.Join(path, ", "), statementTimeout.String()); err != nil {
 		tx.Rollback(ctx)
@@ -241,7 +241,7 @@ func (s *Service) RunQueryPage(ctx context.Context, appID, queryID string, args 
 	// Annotate the active span so a trace identifies the app and query without
 	// adding a per-query span layer; arguments stay out of it.
 	if span := trace.SpanFromContext(ctx); span.SpanContext().IsValid() {
-		span.SetAttributes(attribute.String("meadow.app_id", appID), attribute.String("meadow.query_id", queryID))
+		span.SetAttributes(attribute.String("flutics.app_id", appID), attribute.String("flutics.query_id", queryID))
 	}
 	// The child db.query span is started by the pgx tracer, which inherits
 	// nothing from its parent; hand it the identifiers through the context.
@@ -942,7 +942,7 @@ func (s *Service) callWebhook(ctx context.Context, rt *appRuntime, a *manifest.A
 		return nil, errf(400, "invalid webhook URL")
 	}
 	// Signing secret comes from the app's declared vault secret, the same path
-	// after_commit webhooks use; MEADOW_SECRET_<NAME> remains a fallback for
+	// after_commit webhooks use; FLUTICS_SECRET_<NAME> remains a fallback for
 	// names that are not declared in the manifest.
 	signPlain := ""
 	if signName != "" {
@@ -970,7 +970,7 @@ func (s *Service) callWebhook(ctx context.Context, rt *appRuntime, a *manifest.A
 	} else {
 		status = got.Status
 	}
-	s.DB.Exec(ctx, `insert into meadow.webhook_deliveries(app_id, action_id, status, error, duration_ms) values ($1,$2,$3,$4,$5)`,
+	s.DB.Exec(ctx, `insert into flutics.webhook_deliveries(app_id, action_id, status, error, duration_ms) values ($1,$2,$3,$4,$5)`,
 		rt.AppID, a.ID, status, errMsg, time.Since(t0).Milliseconds())
 	if err != nil {
 		return nil, err

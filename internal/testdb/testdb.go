@@ -13,12 +13,12 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/flutics/flutics/internal/config"
+	"github.com/flutics/flutics/internal/db"
+	"github.com/flutics/flutics/internal/rbac"
+	"github.com/flutics/flutics/internal/storage"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/meadow-platform/meadow/internal/config"
-	"github.com/meadow-platform/meadow/internal/db"
-	"github.com/meadow-platform/meadow/internal/rbac"
-	"github.com/meadow-platform/meadow/internal/storage"
 )
 
 var (

@@ -12,14 +12,14 @@ import (
 )
 
 func TestLoadDefaults(t *testing.T) {
-	t.Setenv("MEADOW_OTLP_ENDPOINT", "")
+	t.Setenv("FLUTICS_OTLP_ENDPOINT", "")
 	if Load().Enabled() {
-		t.Fatal("tracing must be off without MEADOW_OTLP_ENDPOINT")
+		t.Fatal("tracing must be off without FLUTICS_OTLP_ENDPOINT")
 	}
 }
 
 func TestLoadReadsEnv(t *testing.T) {
-	t.Setenv("MEADOW_OTLP_ENDPOINT", "http://collector:4318")
+	t.Setenv("FLUTICS_OTLP_ENDPOINT", "http://collector:4318")
 	c := Load()
 	if !c.Enabled() {
 		t.Fatal("endpoint set but tracing reported disabled")

@@ -67,7 +67,7 @@ func TestSecretReplaceValueKeepsKind(t *testing.T) {
 		}
 	}
 	var detail string
-	if err := e.svc.DB.QueryRow(ctx, `select details::text from meadow.audit_events where action like 'secret.%' and target_id = 'secret:kind_stay' order by ts desc limit 1`).Scan(&detail); err != nil {
+	if err := e.svc.DB.QueryRow(ctx, `select details::text from flutics.audit_events where action like 'secret.%' and target_id = 'secret:kind_stay' order by ts desc limit 1`).Scan(&detail); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(detail, "v2") {

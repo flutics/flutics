@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/vault"
+	"github.com/flutics/flutics/internal/vault"
 )
 
 // A secret referenced by a connection must not be deletable: the connection
@@ -20,7 +20,7 @@ func TestDeleteInstanceSecretBlockedByConnection(t *testing.T) {
 
 	c := mkOAuthAdminConn(t, f, "in_use_conn")
 	// Point the stored connection at the secret, as key-pair auth does.
-	_, err = f.s.DB.Exec(ctx, `update meadow.connections set oauth_client_secret_secret = $1 where id = $2`, name, c.ID)
+	_, err = f.s.DB.Exec(ctx, `update flutics.connections set oauth_client_secret_secret = $1 where id = $2`, name, c.ID)
 	must(t, err)
 
 	err = f.s.DeleteInstanceSecret(ctx, name, f.owner.ID)

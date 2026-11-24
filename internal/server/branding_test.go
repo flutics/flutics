@@ -64,7 +64,7 @@ func TestPublicBrandingBlocksCrossWorkspaceIcon(t *testing.T) {
 	evil := "branding/" + e.wsB.ID + "/icon"
 	must(t, e.svc.Store.Put(ctx, evil, []byte("leaked"), "image/png"))
 	raw, _ := json.Marshal(map[string]string{"icon_key": evil})
-	_, err := e.svc.DB.Exec(ctx, `update meadow.workspaces set branding = $2::jsonb where id = $1`, e.wsA.ID, raw)
+	_, err := e.svc.DB.Exec(ctx, `update flutics.workspaces set branding = $2::jsonb where id = $1`, e.wsA.ID, raw)
 	must(t, err)
 	resp := e.anon().req("GET", "/api/v1/public/workspaces/ws-a/branding/icon", nil, "")
 	resp.Body.Close()
@@ -133,7 +133,7 @@ func TestPublicBrandingLogoAfter172Upgrade(t *testing.T) {
 	legacyKey := "branding/" + e.wsA.ID + "/logo"
 	must(t, e.svc.Store.Put(ctx, legacyKey, []byte("logo-bytes"), "image/png"))
 	raw := `{"logo_key":"` + legacyKey + `","company_name":"Co"}`
-	_, err := e.svc.DB.Exec(ctx, `insert into meadow.instance_settings(key, config, updated_at) values ('branding',$1::jsonb,now())
+	_, err := e.svc.DB.Exec(ctx, `insert into flutics.instance_settings(key, config, updated_at) values ('branding',$1::jsonb,now())
 		on conflict (key) do update set config = excluded.config`, raw)
 	must(t, err)
 	must(t, e.svc.MigrateInstanceBrandingAssets(ctx))

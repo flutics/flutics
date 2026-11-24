@@ -39,7 +39,7 @@ func TestSCIMBasics(t *testing.T) {
 	if st := admin.do("POST", "/api/v1/workspaces/ws-a/scim-tokens", nil, &tk); st != 201 {
 		t.Fatalf("scim token: %d", st)
 	}
-	if st := e.scim("mdw_scim_wrong", "GET", "/Users", nil, nil); st != 401 {
+	if st := e.scim("flt_scim_wrong", "GET", "/Users", nil, nil); st != 401 {
 		t.Fatalf("bad token: want 401, got %d", st)
 	}
 	if st := e.scim(tk.Token, "GET", "/ServiceProviderConfig", nil, nil); st != 200 {
@@ -61,7 +61,7 @@ func TestSCIMBasics(t *testing.T) {
 	if st := e.scim(tk.Token, "GET", `/Users?filter=userName+eq+"dana@t.test"`, nil, &list); st != 200 || list["totalResults"].(float64) != 1 {
 		t.Fatalf("filter: %d %v", st, list)
 	}
-	// Groups map to Meadow groups with read-only membership in the UI.
+	// Groups map to Flutics groups with read-only membership in the UI.
 	var g map[string]any
 	if st := e.scim(tk.Token, "POST", "/Groups", map[string]any{"displayName": "Field Sales", "externalId": "g-1", "members": []map[string]string{{"value": uid}}}, &g); st != 201 {
 		t.Fatalf("create group: %d %v", st, g)

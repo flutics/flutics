@@ -1,8 +1,8 @@
 package server
 
 import (
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/rbac"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/rbac"
 	"gopkg.in/yaml.v3"
 )
 
@@ -19,7 +19,7 @@ func exportResponse(exp *core.ExportedConfig) (exportConfigResponse, error) {
 	return exportConfigResponse{YAML: string(b), Warnings: exp.Warnings}, nil
 }
 
-// exportWorkspaceConfig returns the editable workspace state as a meadow/v1
+// exportWorkspaceConfig returns the editable workspace state as a flutics/v1
 // document that re-applies as an all-noop.
 func (s *Server) exportWorkspaceConfig(c *Ctx) error {
 	// The document bundles state that is gated separately elsewhere: agent and

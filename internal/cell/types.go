@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/org"
+	"github.com/flutics/flutics/internal/org"
 )
 
 type ErrorCode string

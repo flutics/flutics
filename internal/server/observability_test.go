@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/testdb"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/testdb"
 )
 
 func TestRequestIDMiddleware(t *testing.T) {
@@ -89,11 +89,11 @@ func TestMetricsEnabledExposesSeries(t *testing.T) {
 	body, _ := io.ReadAll(rec.Body)
 	text := string(body)
 	for _, name := range []string{
-		"meadow_http_requests_total",
-		"meadow_http_request_duration_seconds",
-		"meadow_build_info",
-		"meadow_ready",
-		"meadow_db_pool_max_conns",
+		"flutics_http_requests_total",
+		"flutics_http_request_duration_seconds",
+		"flutics_build_info",
+		"flutics_ready",
+		"flutics_db_pool_max_conns",
 	} {
 		if !strings.Contains(text, name) {
 			t.Fatalf("missing metric %s in:\n%s", name, text)
