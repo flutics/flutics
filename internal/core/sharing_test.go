@@ -63,7 +63,7 @@ func TestSharingVisibilityLevels(t *testing.T) {
 	f := setup(t)
 	_, err := f.publish(t, f.wsA, f.owner, crmApp)
 	must(t, err)
-	crm, _ := f.s.FindApp(ctx, "crm")
+	crm, _ := f.s.FindAppInWorkspace(ctx, WorkspaceID(f.wsA.ID), "crm")
 	alice, bob := f.ident(t, f.alice, f.wsA), f.ident(t, f.bob, f.wsA)
 	if _, err := f.s.RunAction(ctx, crm.ID, "create_deal", map[string]any{"title": "Alice deal", "amount": 10.0}, alice, nil); err != nil {
 		t.Fatal(err)

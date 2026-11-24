@@ -61,7 +61,7 @@ queries:
 	_, err = f.s.Publish(ctx, PublishInput{WorkspaceID: f.wsA.ID, ManifestYAML: []byte(yaml), Bundle: []byte("export default function App(){return null}"),
 		ActorID: f.owner.ID, Perms: f.perms(t, f.owner, f.wsA)})
 	must(t, err)
-	app, err := f.s.appBySlugInWorkspace(ctx, f.wsA.ID, "sf-app")
+	app, err := f.s.appBySlugInWorkspace(ctx, WorkspaceID(f.wsA.ID), AppSlug("sf-app"))
 	must(t, err)
 	id := &Identity{UserID: f.owner.ID, Email: f.owner.Email, Groups: []string{}}
 	out, err := f.s.RunQuery(ctx, app.ID, "q1", map[string]any{}, id)
@@ -123,7 +123,7 @@ queries:
 	_, err = f.s.Publish(ctx, PublishInput{WorkspaceID: f.wsA.ID, ManifestYAML: []byte(yaml), Bundle: []byte("export default function App(){return null}"),
 		ActorID: f.owner.ID, Perms: f.perms(t, f.owner, f.wsA)})
 	must(t, err)
-	app, err := f.s.appBySlugInWorkspace(ctx, f.wsA.ID, "sf-oauth")
+	app, err := f.s.appBySlugInWorkspace(ctx, WorkspaceID(f.wsA.ID), AppSlug("sf-oauth"))
 	must(t, err)
 	id := &Identity{UserID: f.owner.ID, Email: f.owner.Email, Kind: "internal", Groups: []string{}}
 	out, err := f.s.RunQuery(ctx, app.ID, "q1", map[string]any{}, id)

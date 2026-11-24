@@ -42,8 +42,8 @@
             <tr><td>Publish / lookup</td><td>Global slug, 409 across workspaces</td><td>Scoped to <code>workspace_id</code></td></tr>
             <tr><td>Imports</td><td>Resolved exporter by global slug</td><td>Exporter in importer's workspace only; explicit 422 if slug exists elsewhere</td></tr>
             <tr><td>Shell URLs</td><td>Already <code>/w/{ws}/apps/{slug}</code></td><td>Unchanged</td></tr>
-            <tr><td>Content origin</td><td><code>/apps/{slug}/</code></td><td><code>content_path</code> stored at first publish; first app keeps <code>/apps/{slug}</code>, later apps get <code>/apps/{ws}/{slug}</code> (never retroactive)</td></tr>
-            <tr><td>Runtime API</td><td><code>/api/v1/rt/apps/{app_id}</code></td><td>Unchanged (id is canonical)</td></tr>
+            <tr><td>Content origin</td><td><code>/apps/{slug}/</code></td><td>Always <code>/apps/{ws}/{slug}/</code>; unscoped paths 404 (migration 0048 backfill)</td></tr>
+            <tr><td>Runtime API</td><td><code>/api/v1/rt/apps/{slug}</code> and workspace paths</td><td><code>/api/v1/w/{ws}/apps/{slug}/…</code> only; legacy unscoped 404</td></tr>
             <tr><td>MCP / REST catalog</td><td><code>workspace</code> + slug</td><td>Unchanged; <code>content_url</code> on app metadata reflects qualified path</td></tr>
             <tr><td>Grants / RBAC</td><td>Some slug-only lookups</td><td>Exporter by id; app targets scoped to exporter workspace</td></tr>
             <tr><td>Outbox, webhooks, audit, events</td><td>Keyed by app id</td><td>Unchanged</td></tr>
@@ -56,15 +56,15 @@
     <div class="card">
       <h2>Schema and role names (backward compatible)</h2>
       <ul>
-        <li>Existing apps keep their stored <code>schema_name</code> (e.g. <code>app_abc123def456</code>) and runtime role <code>{schema_name}_rt</code>. No user-table migration.</li>
-        <li>New apps still allocate <code>schema_name = app_</code> + first 12 hex chars of a new uuid (instance-wide unique).</li>
+        <li>Migration 0048 renames <code>app_{12hex}</code> schemas and roles to full uuid (32 hex, no dashes); new apps use the same rule via <code>AppSchemaName</code>.</li>
+        <li>Runtime role remains <code>{schema_name}_rt</code>; bundle storage keys still <code>{app_id}/{version}/app.js</code>.</li>
         <li>Bundle storage keys remain <code>{app_id}/{version}/app.js</code>.</li>
       </ul>
     </div>
 
     <div class="card">
       <h2>Content URL disambiguation</h2>
-      <p><code>meadow.apps.content_path</code> is set once when the app row is created and never updated. The first publisher of a slug gets <code>/apps/{slug}</code>; any later app with that slug gets <code>/apps/{workspace_slug}/{slug}</code>. Existing apps never move. The content origin serves the short path only for the app that owns it; qualified paths address the others.</p>
+      <p><code>meadow.apps.content_path</code> is set at publish to <code>/apps/{workspace_slug}/{slug}</code> (0048 backfills existing rows). The content origin serves only qualified paths; short <code>/apps/{slug}/</code> URLs return 404.</p>
     </div>
   </main>
 </body>

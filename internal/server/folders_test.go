@@ -44,11 +44,11 @@ func TestFolderRoutesPerms(t *testing.T) {
 		t.Fatalf("builder rename own folder: %d", st)
 	}
 	// app move into folder (builder has apps:update)
-	if st := builder.do("PUT", "/api/v1/workspaces/ws-a/apps/fixture-crm/folder", map[string]any{"folder_id": f.ID}, nil); st != 200 {
+	if st := builder.do("PUT", "/api/v1/w/ws-a/apps/fixture-crm/folder", map[string]any{"folder_id": f.ID}, nil); st != 200 {
 		t.Fatalf("move app to folder: %d", st)
 	}
 	// viewer cannot move
-	if st := viewer.do("PUT", "/api/v1/workspaces/ws-a/apps/fixture-crm/folder", map[string]any{"folder_id": nil}, nil); st != 403 {
+	if st := viewer.do("PUT", "/api/v1/w/ws-a/apps/fixture-crm/folder", map[string]any{"folder_id": nil}, nil); st != 403 {
 		t.Fatalf("viewer move app: %d", st)
 	}
 	// delete non-empty refused (folder holds the app)
@@ -56,7 +56,7 @@ func TestFolderRoutesPerms(t *testing.T) {
 		t.Fatalf("delete non-empty folder: %d", st)
 	}
 	// move app back to root, then delete works
-	if st := builder.do("PUT", "/api/v1/workspaces/ws-a/apps/fixture-crm/folder", map[string]any{}, nil); st != 200 {
+	if st := builder.do("PUT", "/api/v1/w/ws-a/apps/fixture-crm/folder", map[string]any{}, nil); st != 200 {
 		t.Fatalf("move app to root: %d", st)
 	}
 	if st := builder.do("DELETE", "/api/v1/workspaces/ws-a/folders/"+f.ID, nil, nil); st != 200 {
@@ -154,12 +154,12 @@ func TestShareRoutesAuthorityAndAudit(t *testing.T) {
 		t.Fatal("no unshare audit row")
 	}
 	// app-level shares
-	if st := admin.do("POST", "/api/v1/workspaces/ws-a/apps/fixture-crm/shares",
+	if st := admin.do("POST", "/api/v1/w/ws-a/apps/fixture-crm/shares",
 		map[string]any{"subject_type": "public"}, nil); st != 200 {
 		t.Fatalf("public app share: %d", st)
 	}
 	var pubList []map[string]any
-	if st := admin.do("GET", "/api/v1/workspaces/ws-a/apps/fixture-crm/shares", nil, &pubList); st != 200 || len(pubList) != 1 {
+	if st := admin.do("GET", "/api/v1/w/ws-a/apps/fixture-crm/shares", nil, &pubList); st != 200 || len(pubList) != 1 {
 		t.Fatalf("list app shares: %d %v", st, pubList)
 	}
 	if pubList[0]["level"] != nil {
@@ -175,14 +175,14 @@ func TestMeSharedProjection(t *testing.T) {
 	appID := ""
 	must(t, e.svc.DB.QueryRow(ctx, `select id from meadow.apps where slug = 'fixture-crm' and workspace_id = $1`, e.wsA.ID).Scan(&appID))
 	// before any share: outsider sees 404 on the workspace (catalog hidden, A5)
-	if st := outsider.do("GET", "/api/v1/workspaces/ws-a/apps", nil, nil); st != 404 {
+	if st := outsider.do("GET", "/api/v1/w/ws-a/apps", nil, nil); st != 404 {
 		t.Fatalf("outsider catalog: %d (must be 404)", st)
 	}
 	var shared []map[string]any
 	if st := outsider.do("GET", "/api/v1/me/shared", nil, &shared); st != 200 || len(shared) != 0 {
 		t.Fatalf("me/shared pre-grant: %d %v", st, shared)
 	}
-	if st := admin.do("POST", "/api/v1/workspaces/ws-a/apps/fixture-crm/shares",
+	if st := admin.do("POST", "/api/v1/w/ws-a/apps/fixture-crm/shares",
 		map[string]any{"subject_type": "user", "subject_id": e.users["outsider"].ID}, nil); st != 200 {
 		t.Fatalf("grant: %d", st)
 	}
@@ -205,7 +205,7 @@ func TestMeSharedProjection(t *testing.T) {
 		}
 	}
 	// catalog and other apps still 404 for the recipient
-	if st := outsider.do("GET", "/api/v1/workspaces/ws-a/apps", nil, nil); st != 404 {
+	if st := outsider.do("GET", "/api/v1/w/ws-a/apps", nil, nil); st != 404 {
 		t.Fatalf("outsider catalog after share: %d", st)
 	}
 	if st := outsider.do("GET", "/api/v1/workspaces/ws-a/users", nil, nil); st != 404 {
@@ -225,7 +225,7 @@ func TestMeSharedProjection(t *testing.T) {
 	if len(shares) != 1 {
 		t.Fatalf("shares: %v", shares)
 	}
-	if st := admin.do("DELETE", "/api/v1/workspaces/ws-a/apps/fixture-crm/shares/"+shares[0]["id"].(string), nil, nil); st != 200 {
+	if st := admin.do("DELETE", "/api/v1/w/ws-a/apps/fixture-crm/shares/"+shares[0]["id"].(string), nil, nil); st != 200 {
 		t.Fatalf("revoke: %d", st)
 	}
 	if st := outsider.do("GET", "/api/v1/me/shared", nil, &shared); st != 200 || len(shared) != 0 {

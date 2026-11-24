@@ -128,7 +128,7 @@ func (s *Service) fillFolderPath(ctx context.Context, a *AppInfo) {
 }
 
 // GetApp returns an app in a workspace by slug, with manifest and versions.
-func (s *Service) GetApp(ctx context.Context, wsID, slug string) (*AppDetail, error) {
+func (s *Service) GetApp(ctx context.Context, wsID WorkspaceID, slug AppSlug) (*AppDetail, error) {
 	a, err := s.appBySlugInWorkspace(ctx, wsID, slug)
 	if err != nil {
 		return nil, err
@@ -236,7 +236,10 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 			return nil, err
 		}
 		appID = newUUID()
-		schema = "app_" + strings.ReplaceAll(appID, "-", "")[:12]
+		schema, err = AppSchemaName(appID)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	var old *manifest.Manifest
@@ -256,9 +259,9 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	}
 	imports := []resolved{}
 	for _, ref := range m.ParsedImports() {
-		ex, err := s.appBySlugInWorkspace(ctx, in.WorkspaceID, ref.App)
+		ex, err := s.appBySlugInWorkspace(ctx, WorkspaceID(in.WorkspaceID), AppSlug(ref.App))
 		if err == ErrNotFound {
-			other, oerr := s.slugUsedInOtherWorkspace(ctx, in.WorkspaceID, ref.App)
+			other, oerr := s.slugUsedInOtherWorkspace(ctx, WorkspaceID(in.WorkspaceID), AppSlug(ref.App))
 			if oerr != nil {
 				return nil, oerr
 			}
@@ -319,7 +322,7 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	res.Summary = plan.Summary()
 	if in.DryRun {
 		if exists {
-			app, err := s.appBySlugInWorkspace(ctx, in.WorkspaceID, m.Slug)
+			app, err := s.appBySlugInWorkspace(ctx, WorkspaceID(in.WorkspaceID), AppSlug(m.Slug))
 			if err != nil {
 				return nil, err
 			}
@@ -357,7 +360,7 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 		return nil, err
 	}
 	if !exists {
-		contentPath, err := AllocContentPath(ctx, tx, wsSlug, m.Slug)
+		contentPath, err := AllocContentPath(ctx, tx, WorkspaceID(in.WorkspaceID), wsSlug, AppSlug(m.Slug))
 		if err != nil {
 			return nil, err
 		}
@@ -455,7 +458,7 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	res.Applied = true
 	res.Created = !exists
 	s.Audit(ctx, in.WorkspaceID, in.ActorID, "", "app.publish", m.Slug, map[string]any{"version": version, "trigger": in.Trigger, "destructive": plan.Destructive, "forced": in.Force})
-	app, err := s.appBySlugInWorkspace(ctx, in.WorkspaceID, m.Slug)
+	app, err := s.appBySlugInWorkspace(ctx, WorkspaceID(in.WorkspaceID), AppSlug(m.Slug))
 	if err != nil {
 		return nil, err
 	}

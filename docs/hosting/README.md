@@ -33,7 +33,7 @@ and TLS certificate, and the browser must reach both.
 | Listener | Variable (default) | Public URL variable | Serves |
 |---|---|---|---|
 | App origin | `MEADOW_ADDR` (`:8080`) | `MEADOW_PUBLIC_URL` | shell SPA, `/api/v1`, `/mcp`, `/sso`, `/scim/v2`, `/hooks/git`, `/healthz`, `/readyz` |
-| Content origin | `MEADOW_CONTENT_ADDR` (`:8081`) | `MEADOW_CONTENT_URL` | app iframes `/apps/{slug}/`, bundles, toolchain `/tc/…`, `/healthz`, `/readyz` |
+| Content origin | `MEADOW_CONTENT_ADDR` (`:8081`) | `MEADOW_CONTENT_URL` | app iframes `/apps/{workspace}/{slug}/`, bundles, toolchain `/tc/…`, `/healthz`, `/readyz` |
 
 ```mermaid
 flowchart LR

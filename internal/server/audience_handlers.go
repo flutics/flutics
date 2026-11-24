@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/meadow-platform/meadow/internal/approute"
 	"github.com/meadow-platform/meadow/internal/core"
 	"github.com/meadow-platform/meadow/internal/rbac"
 )
@@ -64,7 +65,7 @@ func (s *Server) inviteExternalUser(c *Ctx) error {
 	}
 	appIDs := []string{}
 	for _, slug := range in.Apps {
-		a, err := s.Svc.FindAppInWorkspace(c.R.Context(), c.WS.ID, slug)
+		a, err := s.Svc.FindAppInWorkspace(c.R.Context(), core.WorkspaceID(c.WS.ID), slug)
 		if err != nil {
 			return &core.Error{Status: 400, Msg: "unknown app " + slug}
 		}
@@ -100,7 +101,7 @@ func (s *Server) putAppAudience(c *Ctx) error {
 	if err != nil {
 		return err
 	}
-	detail, err := s.Svc.GetApp(c.R.Context(), c.WS.ID, a.Slug)
+	detail, err := s.Svc.GetApp(c.R.Context(), core.WorkspaceID(c.WS.ID), core.AppSlug(a.Slug))
 	if err != nil {
 		return err
 	}
@@ -147,11 +148,11 @@ func (s *Server) publicAppToken(c *Ctx) error {
 	if err != nil {
 		return err
 	}
-	a, err := s.Svc.FindAppInWorkspace(ctx, ws.ID, c.Param("slug"))
+	a, err := s.Svc.FindAppInWorkspace(ctx, core.WorkspaceID(ws.ID), c.Param("slug"))
 	if err != nil {
 		return &core.Error{Status: 404, Msg: "app not found"}
 	}
-	detail, err := s.Svc.GetApp(ctx, ws.ID, a.Slug)
+	detail, err := s.Svc.GetApp(ctx, core.WorkspaceID(ws.ID), core.AppSlug(a.Slug))
 	if err != nil {
 		return err
 	}
@@ -180,7 +181,7 @@ func (s *Server) publicAppToken(c *Ctx) error {
 	}
 	out := map[string]any{
 		"token": tok, "expires_at": exp, "app_id": a.ID, "version": detail.Version, "toolchain": detail.Toolchain,
-		"api_url": s.Svc.Cfg.PublicURL + "/api/v1/rt/apps/" + a.ID,
+		"api_url": approute.AppAPIBase(s.Svc.Cfg.PublicURL, ws.Slug, a.Slug),
 	}
 	if detail.ContentURL != "" {
 		out["content_url"] = detail.ContentURL
@@ -203,7 +204,7 @@ func (s *Server) publicCall(c *Ctx, action bool) error {
 	if err != nil {
 		return err
 	}
-	a, err := s.Svc.FindAppInWorkspace(ctx, ws.ID, c.Param("slug"))
+	a, err := s.Svc.FindAppInWorkspace(ctx, core.WorkspaceID(ws.ID), c.Param("slug"))
 	if err != nil {
 		return &core.Error{Status: 404, Msg: "app not found"}
 	}

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/meadow-platform/meadow/internal/auth"
+	"github.com/meadow-platform/meadow/internal/core"
 )
 
 var minimalWebM = []byte{
@@ -22,7 +23,7 @@ var minimalWebM = []byte{
 
 func rtQuery(t *testing.T, c *client, appID, qid string) map[string]any {
 	var out map[string]any
-	st := c.do("POST", "/api/v1/rt/apps/"+appID+"/queries/"+qid, map[string]any{}, &out)
+	st := c.do("POST", scopedAppAPI("ws-a", "link-lab", "/queries/")+qid, map[string]any{}, &out)
 	if st != 200 {
 		t.Fatalf("query %s: %d %v", qid, st, out)
 	}
@@ -31,7 +32,7 @@ func rtQuery(t *testing.T, c *client, appID, qid string) map[string]any {
 
 func rtAction(t *testing.T, c *client, appID, aid string, args map[string]any) {
 	var out map[string]any
-	st := c.do("POST", "/api/v1/rt/apps/"+appID+"/actions/"+aid, map[string]any{"args": args}, &out)
+	st := c.do("POST", scopedAppAPI("ws-a", "link-lab", "/actions/")+aid, map[string]any{"args": args}, &out)
 	if st != 200 {
 		t.Fatalf("action %s: %d %v", aid, st, out)
 	}
@@ -46,7 +47,7 @@ func rtUpload(t *testing.T, c *client, appID, action, field, contentType string,
 	part, _ := w.CreatePart(h)
 	part.Write(body)
 	w.Close()
-	u := c.e.srv.URL + "/api/v1/rt/apps/" + appID + "/uploads?action=" + action + "&field=" + field
+	u := c.e.srv.URL + scopedAppAPI("ws-a", "linkfixture", "/uploads?action="+action+"&field="+field)
 	req, _ := http.NewRequest("POST", u, &buf)
 	req.Header.Set("Authorization", "Bearer "+c.bearer)
 	req.Header.Set("Content-Type", w.FormDataContentType())
@@ -123,11 +124,11 @@ func TestCapabilityLinkSubmitE2E(t *testing.T) {
 func TestCapabilityLinkStudentQueries(t *testing.T) {
 	e := setup(t)
 	publishLinkFixtures(t, e)
-	hw, _ := e.svc.FindApp(ctx, linkfixtureSlug)
+	hw, _ := e.svc.FindAppInWorkspace(ctx, core.WorkspaceID(e.wsA.ID), linkfixtureSlug)
 	tok, _, err := auth.SignAppTokenWithLinkEpoch(e.svc.Cfg.Secret, "", hw.ID, e.wsA.ID, linkFixtureToken, e.svc.SharesEpoch(ctx, e.wsA.ID))
 	must(t, err)
 
-	req, _ := http.NewRequest("POST", e.srv.URL+"/api/v1/rt/apps/"+hw.ID+"/queries/questions", bytes.NewReader([]byte("{}")))
+	req, _ := http.NewRequest("POST", e.srv.URL+scopedAppAPI("ws-a", "linkfixture", "/queries/questions"), bytes.NewReader([]byte("{}")))
 	req.Header.Set("Authorization", "Bearer "+tok)
 	req.Header.Set("Content-Type", "application/json")
 	res, err := http.DefaultClient.Do(req)
@@ -147,15 +148,15 @@ func TestCapabilityLinkStudentQueries(t *testing.T) {
 func TestCapabilityLinkRevokedForbidden(t *testing.T) {
 	e := setup(t)
 	publishLinkFixtures(t, e)
-	hw, _ := e.svc.FindApp(ctx, linkfixtureSlug)
+	hw, _ := e.svc.FindAppInWorkspace(ctx, core.WorkspaceID(e.wsA.ID), linkfixtureSlug)
 	bad, _, err := auth.SignAppTokenWithLinkEpoch(e.svc.Cfg.Secret, "", hw.ID, e.wsA.ID, "not-the-seed-token-revoked-test-00000001", e.svc.SharesEpoch(ctx, e.wsA.ID))
 	must(t, err)
 	var out map[string]any
-	st := e.anon().do("POST", "/api/v1/public/workspaces/ws-a/apps/"+linkfixtureSlug+"/token", map[string]any{"link_token": "not-the-seed-token-revoked-test-00000001"}, &out)
+	st := e.anon().do("POST", "/api/v1/public/w/ws-a/apps/"+linkfixtureSlug+"/token", map[string]any{"link_token": "not-the-seed-token-revoked-test-00000001"}, &out)
 	if st == 200 {
 		c := e.anon()
 		c.bearer, _ = out["token"].(string)
-		st2 := c.do("POST", "/api/v1/rt/apps/"+hw.ID+"/queries/context", map[string]any{}, &out)
+		st2 := c.do("POST", scopedAppAPI("ws-a", "linkfixture", "/queries/context"), map[string]any{}, &out)
 		if st2 == 200 {
 			rows, _ := out["rows"].([]any)
 			if len(rows) > 0 {

@@ -176,7 +176,7 @@ func (s *Server) agentCall(c *Ctx) error {
 		in.Args = map[string]any{}
 	}
 	ctx := c.R.Context()
-	app, err := s.Svc.FindAppInWorkspace(ctx, c.WS.ID, in.App)
+	app, err := s.Svc.FindAppInWorkspace(ctx, core.WorkspaceID(c.WS.ID), in.App)
 	if err != nil {
 		return core.ErrNotFound
 	}

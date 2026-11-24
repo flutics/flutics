@@ -91,7 +91,7 @@ func TestConnectionsOverHTTP(t *testing.T) {
 	if err := pub(snowManifest("warehouse", "")); err != nil {
 		t.Fatalf("publish: %v", err)
 	}
-	q := "/api/v1/workspaces/ws-a/apps/warehouse-report/queries/revenue"
+	q := "/api/v1/w/ws-a/apps/warehouse-report/queries/revenue"
 	var res map[string]any
 	if st := owner.do("POST", q, map[string]any{"args": map[string]any{"since": "2026-01-01"}}, &res); st != 401 {
 		t.Fatalf("snowflake query: want 401 auth, got %d %q", st, ErrorMessageFromJSON(res))
@@ -130,7 +130,7 @@ func TestConnectionsOverHTTP(t *testing.T) {
 }
 
 func appID(t *testing.T, e *env, slug string) string {
-	a, err := e.svc.FindApp(ctx, slug)
+	a, err := e.svc.FindAppInWorkspace(ctx, core.WorkspaceID(e.wsA.ID), slug)
 	must(t, err)
 	return a.ID
 }

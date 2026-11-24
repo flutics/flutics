@@ -74,3 +74,13 @@ func ShellURL(publicOrigin, wsSlug, appSlug string) string {
 func PublicShellURL(publicOrigin, wsSlug, appSlug string) string {
 	return strings.TrimRight(publicOrigin, "/") + "/p/" + wsSlug + "/" + appSlug
 }
+
+// ContentPath is the content-origin base path for an app iframe (/apps/{ws}/{slug}).
+func ContentPath(wsSlug, appSlug string) string {
+	return "/apps/" + wsSlug + "/" + appSlug
+}
+
+// AppAPIBase is the scoped runtime API prefix (/api/v1/w/{ws}/apps/{slug}).
+func AppAPIBase(publicOrigin, wsSlug, appSlug string) string {
+	return strings.TrimRight(publicOrigin, "/") + "/api/v1/w/" + wsSlug + "/apps/" + appSlug
+}

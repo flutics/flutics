@@ -61,52 +61,41 @@ queries:
     rate_limit: 1000/min
 `
 
-func TestContentPathStableWhenSlugCollides(t *testing.T) {
+func TestContentPathWorkspaceScoped(t *testing.T) {
 	f := setup(t)
 	resA, err := f.publish(t, f.wsA, f.owner, crmWithSeed)
 	must(t, err)
-	urlA := resA.App.ContentURL
 	var cpA string
 	must(t, f.s.DB.QueryRow(ctx, `select content_path from meadow.apps where id = $1`, resA.App.ID).Scan(&cpA))
-	if cpA != "/apps/crm" {
+	if cpA != "/apps/ws-a/crm" {
 		t.Fatalf("ws-a content_path: %q", cpA)
 	}
 	_, err = f.publish(t, f.wsB, f.owner, crmWithSeed)
 	must(t, err)
-	detailA, err := f.s.GetApp(ctx, f.wsA.ID, "crm")
-	must(t, err)
-	if detailA.ContentURL != urlA {
-		t.Fatalf("ws-a content_url changed: was %q now %q", urlA, detailA.ContentURL)
-	}
-	detailB, err := f.s.GetApp(ctx, f.wsB.ID, "crm")
-	must(t, err)
-	if !strings.Contains(detailB.ContentURL, "/apps/ws-b/crm/") {
-		t.Fatalf("ws-b content_url: %q", detailB.ContentURL)
-	}
-	refA, err := f.s.FindAppOnContentOrigin(ctx, "", "crm")
+	refA, err := f.s.FindAppOnContentOrigin(ctx, "ws-a", "crm")
 	must(t, err)
 	if refA.WorkspaceID != f.wsA.ID {
-		t.Fatal("short content path must resolve to first publisher")
+		t.Fatal("ws-a content path")
 	}
 	refB, err := f.s.FindAppOnContentOrigin(ctx, "ws-b", "crm")
 	must(t, err)
-	if refB.WorkspaceID != f.wsB.ID {
-		t.Fatal("qualified content path must resolve to ws-b app")
+	if refB.WorkspaceID != f.wsB.ID || refB.ContentPath != "/apps/ws-b/crm" {
+		t.Fatalf("ws-b: %+v", refB)
 	}
-	if refB.ContentPath != "/apps/ws-b/crm" {
-		t.Fatalf("bundle base path: %q", refB.ContentPath)
+	if _, err := f.s.FindAppOnContentOrigin(ctx, "", "crm"); err == nil {
+		t.Fatal("unscoped content slug must not resolve")
 	}
 }
 
-func TestFindAppAmbiguousSlug(t *testing.T) {
+func TestFindAppRejectsSlug(t *testing.T) {
 	f := setup(t)
 	_, err := f.publish(t, f.wsA, f.owner, crmWithSeed)
 	must(t, err)
 	_, err = f.publish(t, f.wsB, f.owner, crmWithSeed)
 	must(t, err)
 	_, err = f.s.FindApp(ctx, "crm")
-	if status(err) != 409 || !strings.Contains(err.Error(), "ambiguous") {
-		t.Fatalf("FindApp: %v", err)
+	if status(err) != 400 || !strings.Contains(err.Error(), "workspace") {
+		t.Fatalf("FindApp slug: %v", err)
 	}
 }
 
@@ -117,9 +106,9 @@ func TestAppSlugUniquePerWorkspace(t *testing.T) {
 	_, err = f.publish(t, f.wsB, f.owner, crmWithSeed)
 	must(t, err)
 
-	aCRM, err := f.s.appBySlugInWorkspace(ctx, f.wsA.ID, "crm")
+	aCRM, err := f.s.appBySlugInWorkspace(ctx, WorkspaceID(f.wsA.ID), AppSlug("crm"))
 	must(t, err)
-	bCRM, err := f.s.appBySlugInWorkspace(ctx, f.wsB.ID, "crm")
+	bCRM, err := f.s.appBySlugInWorkspace(ctx, WorkspaceID(f.wsB.ID), AppSlug("crm"))
 	must(t, err)
 	if aCRM.ID == bCRM.ID {
 		t.Fatal("expected distinct app ids")
@@ -162,7 +151,7 @@ func TestImportWithinWorkspace(t *testing.T) {
 	must(t, err)
 	_, err = f.publish(t, f.wsA, f.owner, billingImporter)
 	must(t, err)
-	bill, err := f.s.appBySlugInWorkspace(ctx, f.wsA.ID, "billing")
+	bill, err := f.s.appBySlugInWorkspace(ctx, WorkspaceID(f.wsA.ID), AppSlug("billing"))
 	must(t, err)
 	alice := f.ident(t, f.alice, f.wsA)
 	if _, err := f.s.RunQuery(ctx, bill.ID, "q", nil, alice); err != nil {

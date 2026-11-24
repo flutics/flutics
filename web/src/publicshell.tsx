@@ -37,7 +37,7 @@ export function PublicShell() {
   }, []);
 
   const fetchToken = useCallback(async (): Promise<PublicToken> => {
-    const r = await fetch(`/api/v1/public/workspaces/${ws}/apps/${appSlug}/token`, {
+    const r = await fetch(`/api/v1/public/w/${ws}/apps/${appSlug}/token`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(tokenBody),

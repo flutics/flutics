@@ -142,7 +142,7 @@ export function AgentAccessAdmin() {
   const [apps, setApps] = useState<{ slug: string; name: string }[]>([]);
   useEffect(() => {
     get(`/workspaces/${ws.slug}/agent/settings`).then(setS);
-    get(`/workspaces/${ws.slug}/apps`).then((r: any[]) => setApps((r || []).map((a) => ({ slug: a.slug, name: a.name }))));
+    get(`/w/${ws.slug}/apps`).then((r: any[]) => setApps((r || []).map((a) => ({ slug: a.slug, name: a.name }))));
   }, [ws.slug]);
   if (!s) return null;
   const save = async (next: any) => {
