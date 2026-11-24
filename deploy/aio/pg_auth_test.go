@@ -1,6 +1,7 @@
 package aio_test
 
 import (
+	"github.com/meadow-platform/meadow/internal/config"
 	"fmt"
 	"os"
 	"os/exec"
@@ -29,7 +30,7 @@ func ensurePgToolsInPath() {
 }
 
 func requireInitdb(t *testing.T) {
-	if config.Env("AIO_PG_AUTH_TEST") == "0" {
+	if config.Env("AIO_PG_AUTH_TEST", "") == "0" {
 		t.Skip("MEADOW_AIO_PG_AUTH_TEST=0")
 	}
 	ensurePgToolsInPath()
@@ -124,7 +125,7 @@ func webDistDir(t *testing.T) string {
 }
 
 func runEntrypointScript(t *testing.T, mode string) {
-	if config.Env("AIO_ENTRYPOINT_TEST") == "0" {
+	if config.Env("AIO_ENTRYPOINT_TEST", "") == "0" {
 		t.Skip("MEADOW_AIO_ENTRYPOINT_TEST=0")
 	}
 	if os.Geteuid() != 0 {

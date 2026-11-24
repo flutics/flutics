@@ -1,8 +1,8 @@
 package db
 
 import (
+	"github.com/meadow-platform/meadow/internal/config"
 	"context"
-	"os"
 	"strings"
 	"testing"
 
@@ -79,7 +79,7 @@ func applyOneMigration(ctx context.Context, pool *pgxpool.Pool, name string) err
 
 func TestMigration0016LegacyActorKindBackfill(t *testing.T) {
 	ctx := context.Background()
-	admin := config.Env("TEST_DATABASE_URL")
+	admin := config.Env("TEST_DATABASE_URL", "")
 	if admin == "" {
 		admin = "postgres://meadow:meadow@localhost:5432/postgres?sslmode=disable"
 	}

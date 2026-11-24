@@ -1,8 +1,8 @@
 package db_test
 
 import (
+	"github.com/meadow-platform/meadow/internal/config"
 	"context"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -15,7 +15,7 @@ import (
 // and every instance succeeds.
 func TestMigrationsRaceSafely(t *testing.T) {
 	ctx := context.Background()
-	admin := config.Env("TEST_DATABASE_URL")
+	admin := config.Env("TEST_DATABASE_URL", "")
 	if admin == "" {
 		admin = "postgres://meadow:meadow@localhost:5432/postgres?sslmode=disable"
 	}
