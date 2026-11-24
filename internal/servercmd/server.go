@@ -1,0 +1,407 @@
+// Command meadow-server runs the Meadow platform: migrations, built-in roles,
+// optional seed data, the shell/API origin and the sandboxed content origin.
+// Any number of instances can share one Postgres database (and optionally
+// Redis); see README "Scaling".
+package servercmd
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/meadow-platform/meadow/internal/bootstrap"
+	"github.com/meadow-platform/meadow/internal/cluster"
+	"github.com/meadow-platform/meadow/internal/config"
+	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/meadow-platform/meadow/internal/db"
+	"github.com/meadow-platform/meadow/internal/events"
+	"github.com/meadow-platform/meadow/internal/logx"
+	"github.com/meadow-platform/meadow/internal/metrics"
+	"github.com/meadow-platform/meadow/internal/ratelimit"
+	"github.com/meadow-platform/meadow/internal/rbac"
+	"github.com/meadow-platform/meadow/internal/seed"
+	"github.com/meadow-platform/meadow/internal/server"
+	"github.com/meadow-platform/meadow/internal/storage"
+	"github.com/meadow-platform/meadow/internal/telemetry"
+	"github.com/meadow-platform/meadow/internal/tracing"
+	"github.com/meadow-platform/meadow/internal/updater"
+	"github.com/meadow-platform/meadow/internal/version"
+)
+
+// Run starts the platform server. invoke is the binary base name (meadow-server or flutics-server).
+func Run(invoke string, args []string) int {
+	fs := flag.NewFlagSet(invoke, flag.ExitOnError)
+	migrateOnly := fs.Bool("migrate", false, "apply migrations (and seed if enabled) then exit")
+	repairOnly := fs.Bool("repair", false, "recreate per-app Postgres roles, grants and RLS policies from live manifests then exit")
+	resealOnly := fs.Bool("reseal", false, "re-encrypt stored secrets under the current MEADOW_SECRET then exit")
+	bootstrapAdmin := fs.Bool("bootstrap-admin", false, "create the first org, workspace and Owner when no users exist (uses MEADOW_BOOTSTRAP_ADMIN_* env)")
+	showVersion := fs.Bool("version", false, "print the version and exit")
+	_ = fs.Parse(args[1:])
+	if *showVersion {
+		if strings.HasPrefix(invoke, "flutics") {
+			fmt.Println("flutics", version.Version)
+		} else {
+			fmt.Println(version.Version)
+		}
+		return 0
+	}
+	cfg := config.Load()
+	level := slog.LevelInfo
+	level.UnmarshalText([]byte(cfg.LogLevel))
+	log := logx.New(level, cfg.LogFormat)
+	slog.SetDefault(log)
+	if err := run(cfg, *migrateOnly, *repairOnly, *resealOnly, *bootstrapAdmin, log); err != nil {
+		log.Error("fatal", "err", err)
+		return 1
+	}
+	return 0
+}
+
+func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag bool, log *slog.Logger) error {
+	if config.IsProduction(cfg.Env) {
+		if err := config.ValidateProduction(cfg); err != nil {
+			return err
+		}
+	}
+	if cfg.DBAllowInsecure {
+		log.Warn("MEADOW_DB_ALLOW_INSECURE is enabled: database connections may use sslmode=disable; use only on a private network")
+	}
+	if cfg.PreviousSecret != "" {
+		log.Warn("MEADOW_PREVIOUS_SECRET is set; complete rotation with meadow-server -reseal and remove the previous key when done")
+	}
+	if !config.IsProduction(cfg.Env) && (cfg.Secret == config.DevSecret || len(cfg.Secret) < 32) {
+		if !strings.HasPrefix(cfg.PublicURL, "http://localhost") && !strings.HasPrefix(cfg.PublicURL, "http://127.0.0.1") {
+			return errors.New("MEADOW_SECRET must be set to a random value of at least 32 characters outside local development")
+		}
+		log.Warn("using the development secret; set MEADOW_SECRET in any shared environment")
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	// Tracing is off unless MEADOW_OTLP_ENDPOINT is set; the exporter is a no-op otherwise.
+	tcfg := tracing.Load()
+	shutdownTracing, err := tracing.Setup(ctx, tcfg, version.Version)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		flushCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = shutdownTracing(flushCtx)
+	}()
+	if tcfg.Enabled() {
+		log.Info("tracing enabled", "endpoint", tcfg.Endpoint)
+	}
+
+	var tracer pgx.QueryTracer
+	if tcfg.Enabled() {
+		tracer = tracing.NewPgxTracer()
+	}
+	p, err := openWithRetry(ctx, cfg, log, tracer)
+	if err != nil {
+		return err
+	}
+	defer p.Close()
+	// Instances that start together take turns on advisory locks: the first
+	// applies migrations and bootstrap data, the others find nothing to do.
+	if err := db.Migrate(ctx, p); err != nil {
+		return err
+	}
+	if repairOnly {
+		if err := db.WithLock(ctx, p, db.LockBootstrap, func(*pgxpool.Conn) error {
+			return rbac.EnsureBuiltins(ctx, p)
+		}); err != nil {
+			return err
+		}
+		svc := core.New(p, storage.NewDynamic(&storage.Local{Dir: filepath.Join(cfg.DataDir, "bundles")}), cfg)
+		n, err := svc.RepairDatabase(ctx, log)
+		if err != nil {
+			return err
+		}
+		log.Info("repair complete", "apps", n)
+		return nil
+	}
+	if resealOnly {
+		svc := core.New(p, storage.NewDynamic(&storage.Local{Dir: filepath.Join(cfg.DataDir, "bundles")}), cfg)
+		rep, err := svc.Reseal(ctx)
+		if err != nil {
+			return err
+		}
+		log.Info("reseal complete", "instance_settings", rep.InstanceSettings, "idp_configs", rep.IdPConfigs, "connections", rep.Connections, "directory_syncs", rep.DirectorySyncs, "secrets", rep.Secrets)
+		return nil
+	}
+	// Storage: Settings > Storage (stored, secrets sealed) overrides the environment.
+	store := storage.NewDynamic(&storage.Local{Dir: filepath.Join(cfg.DataDir, "bundles")})
+	svc := core.New(p, store, cfg)
+	svc.Limiter.Log = log
+	svc.Limiter.Disabled = cfg.DisableRateLimit
+	if err := svc.MigrateConnectionOAuthSecrets(ctx); err != nil {
+		return fmt.Errorf("migrate connection oauth secrets: %w", err)
+	}
+	if sc, src, err := svc.StorageConfig(ctx); err != nil {
+		log.Error("storage settings unreadable; using local storage", "err", err)
+	} else if backend, err := storage.OpenWith(sc, p); err != nil {
+		log.Error("storage misconfigured; using local storage", "source", src, "err", err)
+	} else {
+		store.Swap(backend)
+		log.Info("storage", "backend", backend.Describe(), "source", src)
+	}
+	if err := svc.MigrateInstanceBrandingAssets(ctx); err != nil {
+		return fmt.Errorf("migrate instance branding assets: %w", err)
+	}
+
+	node := cluster.New(p, cfg.InstanceID, version.Version, log)
+	limiter, closeLimiter, err := openLimiter(cfg, p)
+	if err != nil {
+		return err
+	}
+	defer closeLimiter()
+	svc.Limiter.Backend = limiter
+
+	// Events: transactional outbox in Postgres (default) or in-process.
+	var q events.Queue
+	var outbox *events.Outbox
+	if cfg.Events == "inprocess" {
+		ip := events.NewInProcess()
+		ip.Log = log
+		q = ip
+	} else {
+		outbox = events.NewOutbox(p, node.ID)
+		outbox.Log = log
+		q = outbox
+	}
+	bus := svc.InitEvents(q)
+	bus.Log = log
+	var seedErr error
+	if err := db.WithLock(ctx, p, db.LockBootstrap, func(*pgxpool.Conn) error {
+		if err := rbac.EnsureBuiltins(ctx, p); err != nil {
+			return err
+		}
+		if cfg.Seed {
+			seedErr = seed.Run(ctx, svc, cfg.SeedPassword)
+		}
+		if bootstrapFlag || cfg.BootstrapEmail != "" || cfg.BootstrapPassword != "" {
+			if err := bootstrap.Run(ctx, svc, bootstrapOpts(cfg)); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if err := svc.EnsureInstanceAdmins(ctx); err != nil {
+		return fmt.Errorf("ensure instance admins: %w", err)
+	}
+	archiveErr := svc.UpgradeArchiveDDL(ctx, log)
+	if archiveErr != nil {
+		// Archive DDL is an upgrade, not a prerequisite: an app whose stored
+		// manifest or schema cannot be upgraded must not stop the cluster from
+		// starting. The error stays visible and the next start retries it.
+		log.Error("archive DDL upgrade incomplete; serving with unupgraded apps", "err", archiveErr)
+	}
+	if migrateOnly {
+		// A migrate job reports a failed seed or upgrade with a non-zero exit.
+		return errors.Join(archiveErr, seedErr)
+	}
+	if seedErr != nil {
+		// Demo data is optional: serve without it rather than restart in a loop
+		// (a restart cannot fix it). The error stays visible in the log.
+		log.Error("seed failed; serving without complete demo data", "err", seedErr)
+	}
+	log.Info("cluster", "instance", node.ID, "version", version.Version, "rate_limit", limiter.Kind(), "events", q.Kind(), "db_max_conns", p.Config().MaxConns)
+	if cfg.MCPEnabled {
+		log.Info("mcp server on", "url", cfg.PublicURL+"/mcp", "auth", "bearer token or session")
+	} else {
+		log.Info("mcp server off (MCP_SERVER_ENABLED=false)")
+	}
+
+	// Background work stops on bg cancel, after HTTP has drained.
+	bg, cancelBG := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancelBG()
+	var wg sync.WaitGroup
+	goBG := func(f func()) { wg.Add(1); go func() { defer wg.Done(); f() }() }
+	bus.Start(bg)
+	goBG(func() { node.RunHeartbeat(bg) })
+	goBG(func() { svc.RunUsageFlusher(bg) })
+	svc.StartAuditWriter(bg)
+	var srv *server.Server
+	handlers := map[string]func(string){
+		cluster.ChanSettings: func(key string) { svc.OnSettingsChanged(bg, key, log) },
+		cluster.ChanApps: func(string) {
+			if srv != nil {
+				srv.InvalidateAgentTools()
+			}
+		},
+	}
+	if outbox != nil {
+		handlers[cluster.ChanOutbox] = func(string) { outbox.Wake() }
+	}
+	handlers[cluster.ChanEmail] = func(string) {
+		select {
+		case svc.EmailWake() <- struct{}{}:
+		default:
+		}
+	}
+	goBG(func() { node.Listen(bg, p, handlers) })
+	goBG(func() { svc.StartEmailDispatcher(bg, node.ID, svc.EmailWake()) })
+	goBG(func() { svc.PollSettings(bg, 30*time.Second, log) })
+	goBG(func() {
+		tick := time.NewTicker(15 * time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-bg.Done():
+				return
+			case <-tick.C:
+				st := p.Stat()
+				metrics.UpdateDBPool(st.AcquiredConns(), st.IdleConns(), st.TotalConns(), st.MaxConns())
+			}
+		}
+	})
+
+	tel := telemetry.New(svc, node.ID, log)
+	upd := updater.New(svc, log)
+	jobs := []cluster.Job{
+		{Name: "cleanup", Every: 10 * time.Minute, Delay: time.Minute, Run: svc.Cleanup},
+		{Name: "retention", Every: 24 * time.Hour, Delay: 2 * time.Minute, Run: svc.RetentionJob},
+		{Name: "deleted_purge", Every: 24 * time.Hour, Delay: 5 * time.Minute, Run: svc.PurgeDeletedRows},
+		{Name: "upload_cleanup", Every: 15 * time.Minute, Delay: 90 * time.Second, Run: svc.UploadCleanupJob},
+		{Name: "oauth_dcr_cleanup", Every: 24 * time.Hour, Delay: 3 * time.Minute, Run: svc.OAuthDCRClientsCleanupJob},
+		{Name: "directory_sync", Every: 30 * time.Minute, Delay: 2 * time.Minute, Run: svc.DirectorySyncJob},
+		{Name: "email_maintenance", Every: 2 * time.Minute, Delay: 45 * time.Second, Run: svc.EmailMaintenanceJob},
+	}
+	if cfg.Telemetry {
+		jobs = append(jobs, tel.Job())
+	}
+	if cfg.UpdateCheck {
+		jobs = append(jobs, upd.Job())
+	}
+	sched := &cluster.Scheduler{Node: node, Jobs: jobs}
+	sched.Start(bg)
+	tel.Notice(ctx)
+	if cfg.UpdateCheck {
+		goBG(func() { _ = upd.Check(bg) })
+	}
+	if n, _ := cluster.Active(ctx, p, 0); n > 1 {
+		if sc, _, err := svc.StorageConfig(ctx); err == nil && sc.Kind != storage.KindS3 && sc.Kind != storage.KindPostgres {
+			log.Warn("several instances share this database but bundle storage is local; use S3-compatible or postgres storage (or a shared volume) so every instance can serve every bundle", "instances", n)
+		}
+	}
+
+	srv = server.New(svc)
+	srv.Tel, srv.Upd, srv.Node = tel, upd, node.ID
+	if pg, ok := limiter.(ratelimit.Pinger); ok && limiter.Kind() == "redis" {
+		srv.Ready = func(ctx context.Context) error {
+			if err := pg.Ping(ctx); err != nil {
+				return errors.New("redis unavailable")
+			}
+			return nil
+		}
+	}
+	httpSrv := func(addr string, h http.Handler) *http.Server {
+		return &http.Server{
+			Addr:              addr,
+			Handler:           h,
+			ReadHeaderTimeout: cfg.HTTPReadHeaderTimeout,
+			ReadTimeout:       cfg.HTTPReadTimeout,
+			WriteTimeout:      cfg.HTTPWriteTimeout,
+			IdleTimeout:       cfg.HTTPIdleTimeout,
+		}
+	}
+	api := httpSrv(cfg.Addr, srv.Handler())
+	content := httpSrv(cfg.ContentAddr, srv.ContentHandler())
+	errc := make(chan error, 2)
+	go func() { errc <- api.ListenAndServe() }()
+	go func() { errc <- content.ListenAndServe() }()
+	log.Info("meadow is running", "shell", cfg.PublicURL, "content", cfg.ContentURL)
+	select {
+	case <-ctx.Done():
+	case err := <-errc:
+		if !errors.Is(err, http.ErrServerClosed) {
+			cancelBG()
+			return err
+		}
+	}
+
+	// Graceful shutdown: fail readiness, give the load balancer time to stop
+	// routing here, finish in-flight requests, then stop background work.
+	log.Info("shutting down", "drain_delay", cfg.DrainDelay, "timeout", cfg.ShutdownTimeout)
+	srv.Draining.Store(true)
+	time.Sleep(cfg.DrainDelay)
+	sctx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
+	defer cancel()
+	api.Shutdown(sctx)
+	content.Shutdown(sctx)
+	cancelBG()
+	sched.Wait()
+	bus.Stop()
+	wg.Wait()
+	log.Info("stopped")
+	return nil
+}
+
+// openLimiter picks the shared rate-limit backend: Redis when REDIS_URL is
+// set, else Postgres. "memory" is for a single development instance.
+func bootstrapOpts(cfg config.Config) bootstrap.Options {
+	org := strings.TrimSpace(cfg.BootstrapOrg)
+	ws := strings.TrimSpace(cfg.BootstrapWorkspace)
+	return bootstrap.Options{
+		Email:     cfg.BootstrapEmail,
+		Password:  cfg.BootstrapPassword,
+		OrgName:   org,
+		OrgSlug:   core.Slugify(org),
+		Workspace: ws,
+		WsSlug:    core.Slugify(ws),
+	}
+}
+
+func openLimiter(cfg config.Config, p *pgxpool.Pool) (ratelimit.Backend, func(), error) {
+	kind := config.ResolveRateLimitBackend(cfg)
+	switch kind {
+	case "memory":
+		return ratelimit.NewMemory(), func() {}, nil
+	case "postgres":
+		return ratelimit.NewPostgres(p), func() {}, nil
+	case "redis":
+		if cfg.RedisURL == "" {
+			return nil, nil, errors.New("MEADOW_RATE_LIMIT_BACKEND=redis needs REDIS_URL")
+		}
+		r, err := ratelimit.NewRedis(cfg.RedisURL)
+		if err != nil {
+			return nil, nil, fmt.Errorf("REDIS_URL: %w", err)
+		}
+		return r, func() { r.Close() }, nil
+	}
+	return nil, nil, fmt.Errorf("unknown MEADOW_RATE_LIMIT_BACKEND %q (auto, memory, postgres, redis)", kind)
+}
+
+func openWithRetry(ctx context.Context, cfg config.Config, log *slog.Logger, tracer pgx.QueryTracer) (*pgxpool.Pool, error) {
+	opts := db.Options{MaxConns: cfg.DBMaxConns, MinConns: cfg.DBMinConns, IAMAuth: cfg.DBIAMAuth, Region: cfg.DBRegion, Tracer: tracer}
+	var last error
+	for i := 0; i < 30; i++ {
+		p, err := db.OpenWith(ctx, cfg.DatabaseURL, opts)
+		if err == nil {
+			return p, nil
+		}
+		last = err
+		log.Info("waiting for database", "err", err)
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+	return nil, last
+}
