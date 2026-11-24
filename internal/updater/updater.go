@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/meadow-platform/meadow/internal/config"
 	"github.com/meadow-platform/meadow/internal/cluster"
 	"github.com/meadow-platform/meadow/internal/core"
 	"github.com/meadow-platform/meadow/internal/version"
@@ -84,7 +85,7 @@ func New(svc *core.Service, log *slog.Logger) *Updater {
 		Svc:        svc,
 		Client:     &http.Client{Timeout: 20 * time.Second},
 		Log:        log,
-		PGDumpPath: strings.TrimSpace(os.Getenv("MEADOW_PG_DUMP_PATH")),
+		PGDumpPath: strings.TrimSpace(config.Env("PG_DUMP_PATH", "")),
 		listTags:   fetchTags,
 	}
 }

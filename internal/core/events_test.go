@@ -194,7 +194,7 @@ func TestStorageSettingSecretsAreWriteOnly(t *testing.T) {
 // TestStorageSettingMinIO saves S3 settings against a real S3-compatible
 // endpoint (MinIO on :9000 by default) and checks secrets are kept when left blank.
 func TestStorageSettingMinIO(t *testing.T) {
-	ep := os.Getenv("MEADOW_TEST_S3_ENDPOINT")
+	ep := config.Env("TEST_S3_ENDPOINT")
 	if ep == "" {
 		ep = "http://127.0.0.1:9000"
 	}
@@ -203,7 +203,7 @@ func TestStorageSettingMinIO(t *testing.T) {
 	} else {
 		c.Close()
 	}
-	key, secret := os.Getenv("MEADOW_TEST_S3_ACCESS_KEY_ID"), os.Getenv("MEADOW_TEST_S3_SECRET_ACCESS_KEY")
+	key, secret := config.Env("TEST_S3_ACCESS_KEY_ID"), config.Env("TEST_S3_SECRET_ACCESS_KEY")
 	if key == "" {
 		key, secret = "minioadmin", "minioadmin"
 	}

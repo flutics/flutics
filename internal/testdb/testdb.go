@@ -4,7 +4,6 @@ package testdb
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 
@@ -21,10 +20,7 @@ import (
 func Open(t *testing.T, name string) (*pgxpool.Pool, config.Config, storage.Storage) {
 	t.Helper()
 	ctx := context.Background()
-	admin := os.Getenv("MEADOW_TEST_DATABASE_URL")
-	if admin == "" {
-		admin = "postgres://meadow:meadow@localhost:5432/postgres?sslmode=disable"
-	}
+	admin := config.Env("TEST_DATABASE_URL", "postgres://meadow:meadow@localhost:5432/postgres?sslmode=disable")
 	conn, err := pgx.Connect(ctx, admin)
 	if err != nil {
 		t.Skipf("postgres not available (%v); set MEADOW_TEST_DATABASE_URL", err)

@@ -157,7 +157,7 @@ func TestS3Fake(t *testing.T) {
 // TestS3MinIO runs against a real MinIO (or any S3 endpoint) when reachable:
 // MEADOW_TEST_S3_ENDPOINT (default http://127.0.0.1:9000), keys minioadmin/minioadmin.
 func TestS3MinIO(t *testing.T) {
-	ep := os.Getenv("MEADOW_TEST_S3_ENDPOINT")
+	ep := config.Env("TEST_S3_ENDPOINT")
 	if ep == "" {
 		ep = "http://127.0.0.1:9000"
 	}
