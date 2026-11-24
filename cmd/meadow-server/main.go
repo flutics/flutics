@@ -29,6 +29,7 @@ import (
 	"github.com/meadow-platform/meadow/internal/events"
 	"github.com/meadow-platform/meadow/internal/logx"
 	"github.com/meadow-platform/meadow/internal/metrics"
+	"github.com/meadow-platform/meadow/internal/org"
 	"github.com/meadow-platform/meadow/internal/ratelimit"
 	"github.com/meadow-platform/meadow/internal/rbac"
 	"github.com/meadow-platform/meadow/internal/seed"
@@ -112,22 +113,29 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 		return err
 	}
 	defer p.Close()
-	if err := db.CheckCellDatabaseRole(ctx, p, cfg.Cell.Mode); err != nil {
+	boot := ctx
+	if cfg.Cell.Mode {
+		boot = org.WithSystem(ctx)
+	}
+	if err := db.CheckCellDatabaseRole(boot, p, cfg.Cell.Mode); err != nil {
 		return err
 	}
 	// Instances that start together take turns on advisory locks: the first
 	// applies migrations and bootstrap data, the others find nothing to do.
-	if err := db.Migrate(ctx, p); err != nil {
+	if err := db.ApplyMigrations(boot, p, cfg.MigrateDatabaseURL); err != nil {
 		return err
 	}
 	if repairOnly {
-		if err := db.WithLock(ctx, p, db.LockBootstrap, func(*pgxpool.Conn) error {
+		if err := db.WithLock(boot, p, db.LockBootstrap, func(*pgxpool.Conn) error {
+			if cfg.Cell.Mode {
+				return nil
+			}
 			return rbac.EnsureBuiltins(ctx, p)
 		}); err != nil {
 			return err
 		}
 		svc := core.New(p, storage.NewDynamic(&storage.Local{Dir: filepath.Join(cfg.DataDir, "bundles")}), cfg)
-		n, err := svc.RepairDatabase(ctx, log)
+		n, err := svc.RepairDatabase(boot, log)
 		if err != nil {
 			return err
 		}
@@ -136,7 +144,7 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 	}
 	if resealOnly {
 		svc := core.New(p, storage.NewDynamic(&storage.Local{Dir: filepath.Join(cfg.DataDir, "bundles")}), cfg)
-		rep, err := svc.Reseal(ctx)
+		rep, err := svc.Reseal(boot)
 		if err != nil {
 			return err
 		}
@@ -148,10 +156,10 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 	svc := core.New(p, store, cfg)
 	svc.Limiter.Log = log
 	svc.Limiter.Disabled = cfg.DisableRateLimit
-	if err := svc.MigrateConnectionOAuthSecrets(ctx); err != nil {
+	if err := svc.MigrateConnectionOAuthSecrets(boot); err != nil {
 		return fmt.Errorf("migrate connection oauth secrets: %w", err)
 	}
-	if sc, src, err := svc.StorageConfig(ctx); err != nil {
+	if sc, src, err := svc.StorageConfig(boot); err != nil {
 		log.Error("storage settings unreadable; using local storage", "err", err)
 	} else if backend, err := storage.OpenWith(sc, p); err != nil {
 		log.Error("storage misconfigured; using local storage", "source", src, "err", err)
@@ -159,7 +167,7 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 		store.Swap(backend)
 		log.Info("storage", "backend", backend.Describe(), "source", src)
 	}
-	if err := svc.MigrateInstanceBrandingAssets(ctx); err != nil {
+	if err := svc.MigrateInstanceBrandingAssets(boot); err != nil {
 		return fmt.Errorf("migrate instance branding assets: %w", err)
 	}
 
@@ -186,7 +194,10 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 	bus := svc.InitEvents(q)
 	bus.Log = log
 	var seedErr error
-	if err := db.WithLock(ctx, p, db.LockBootstrap, func(*pgxpool.Conn) error {
+	if err := db.WithLock(boot, p, db.LockBootstrap, func(*pgxpool.Conn) error {
+		if cfg.Cell.Mode {
+			return nil
+		}
 		if err := rbac.EnsureBuiltins(ctx, p); err != nil {
 			return err
 		}
@@ -202,10 +213,12 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 	}); err != nil {
 		return err
 	}
-	if err := svc.EnsureInstanceAdmins(ctx); err != nil {
-		return fmt.Errorf("ensure instance admins: %w", err)
+	if !cfg.Cell.Mode {
+		if err := svc.EnsureInstanceAdmins(ctx); err != nil {
+			return fmt.Errorf("ensure instance admins: %w", err)
+		}
 	}
-	archiveErr := svc.UpgradeArchiveDDL(ctx, log)
+	archiveErr := svc.UpgradeArchiveDDL(boot, log)
 	if archiveErr != nil {
 		// Archive DDL is an upgrade, not a prerequisite: an app whose stored
 		// manifest or schema cannot be upgraded must not stop the cluster from
@@ -231,15 +244,19 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 	// Background work stops on bg cancel, after HTTP has drained.
 	bg, cancelBG := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancelBG()
+	bgDB := bg
+	if cfg.Cell.Mode {
+		bgDB = org.WithSystem(bg)
+	}
 	var wg sync.WaitGroup
 	goBG := func(f func()) { wg.Add(1); go func() { defer wg.Done(); f() }() }
-	bus.Start(bg)
+	bus.Start(bgDB)
 	if svc.Meter != nil {
 		svc.Meter.Start(bg)
 	}
-	goBG(func() { node.RunHeartbeat(bg) })
-	goBG(func() { svc.RunUsageFlusher(bg) })
-	svc.StartAuditWriter(bg)
+	goBG(func() { node.RunHeartbeat(bgDB) })
+	goBG(func() { svc.RunUsageFlusher(bgDB) })
+	svc.StartAuditWriter(bgDB)
 	var srv *server.Server
 	handlers := map[string]func(string){
 		cluster.ChanSettings: func(key string) { svc.OnSettingsChanged(bg, key, log) },
@@ -258,9 +275,9 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 		default:
 		}
 	}
-	goBG(func() { node.Listen(bg, p, handlers) })
-	goBG(func() { svc.StartEmailDispatcher(bg, node.ID, svc.EmailWake()) })
-	goBG(func() { svc.PollSettings(bg, 30*time.Second, log) })
+	goBG(func() { node.Listen(bgDB, p, handlers) })
+	goBG(func() { svc.StartEmailDispatcher(bgDB, node.ID, svc.EmailWake()) })
+	goBG(func() { svc.PollSettings(bgDB, 30*time.Second, log) })
 	goBG(func() {
 		tick := time.NewTicker(15 * time.Second)
 		defer tick.Stop()
@@ -293,13 +310,13 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 		jobs = append(jobs, upd.Job())
 	}
 	sched := &cluster.Scheduler{Node: node, Jobs: jobs}
-	sched.Start(bg)
+	sched.Start(bgDB)
 	tel.Notice(ctx)
 	if cfg.UpdateCheck {
 		goBG(func() { _ = upd.Check(bg) })
 	}
-	if n, _ := cluster.Active(ctx, p, 0); n > 1 {
-		if sc, _, err := svc.StorageConfig(ctx); err == nil && sc.Kind != storage.KindS3 && sc.Kind != storage.KindPostgres {
+	if n, _ := cluster.Active(boot, p, 0); n > 1 {
+		if sc, _, err := svc.StorageConfig(boot); err == nil && sc.Kind != storage.KindS3 && sc.Kind != storage.KindPostgres {
 			log.Warn("several instances share this database but bundle storage is local; use S3-compatible or postgres storage (or a shared volume) so every instance can serve every bundle", "instances", n)
 		}
 	}
@@ -397,7 +414,12 @@ func openWithRetry(ctx context.Context, cfg config.Config, log *slog.Logger, tra
 	for i := 0; i < 30; i++ {
 		p, err := db.OpenWith(ctx, cfg.DatabaseURL, opts)
 		if err == nil {
-			return p, nil
+			if pingErr := p.Ping(org.WithSystem(ctx)); pingErr != nil {
+				p.Close()
+				err = pingErr
+			} else {
+				return p, nil
+			}
 		}
 		last = err
 		log.Info("waiting for database", "err", err)

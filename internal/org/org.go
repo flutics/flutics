@@ -111,3 +111,18 @@ func SessionLookup(ctx context.Context) bool {
 	b, _ := v.(bool)
 	return b
 }
+
+type systemKey struct{}
+
+// WithSystem marks boot, migrations, cell-admin and meter flush paths that may
+// use the pool without a resolved request org.
+func WithSystem(ctx context.Context) context.Context {
+	return context.WithValue(ctx, systemKey{}, true)
+}
+
+// System reports whether the pool may acquire without meadow.org_id (cell mode).
+func System(ctx context.Context) bool {
+	v := ctx.Value(systemKey{})
+	b, _ := v.(bool)
+	return b
+}

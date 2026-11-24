@@ -283,10 +283,13 @@ func (s *Server) readyState(ctx context.Context) (string, bool) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
+	if s.Svc.Cfg.Cell.Mode {
+		ctx = org.WithSystem(ctx)
+	}
 	if err := s.Svc.DB.Ping(ctx); err != nil {
 		return "database unavailable", false
 	}
-	if p, err := db.Pending(ctx, s.Svc.DB); err != nil || len(p) > 0 {
+	if p, err := db.Pending(org.WithSystem(ctx), s.Svc.DB); err != nil || len(p) > 0 {
 		return "migrations pending", false
 	}
 	if s.Ready != nil {
@@ -311,14 +314,6 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 		defer span.End()
 		r = r.WithContext(ctx)
 		defer func() {
-			if s.Svc.Meter != nil && s.Svc.Cfg.Cell.Mode {
-				if id, ok := org.FromContext(r.Context()); ok {
-					s.Svc.Meter.ObserveRequest(id, time.Since(start))
-					if sw.n > 0 {
-						s.Svc.Meter.ObserveEgress(id, sw.n)
-					}
-				}
-			}
 			if rec := recover(); rec != nil {
 				s.log.ErrorContext(r.Context(), "panic", "err", rec, "stack", string(debug.Stack()))
 				writeErr(sw, errors.New("panic"))

@@ -10,6 +10,10 @@ import (
 	"github.com/meadow-platform/meadow/internal/org"
 )
 
+func systemCtx(ctx context.Context) context.Context {
+	return org.WithSystem(ctx)
+}
+
 type Meter string
 
 const (
@@ -159,7 +163,7 @@ func (r *Runner) Start(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case now := <-tick.C:
-				_ = r.Flush(ctx, now)
+				_ = r.Flush(systemCtx(ctx), now)
 			}
 		}
 	}()
@@ -171,7 +175,7 @@ func (r *Runner) Start(ctx context.Context) {
 			case <-ctx.Done():
 				return
 			case now := <-h.C:
-				_ = r.sampleDBStorage(ctx, now)
+				_ = r.sampleDBStorage(systemCtx(ctx), now)
 			}
 		}
 	}()
