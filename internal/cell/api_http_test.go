@@ -140,6 +140,15 @@ func TestHandoffHTTP(t *testing.T) {
 	if c := post(signJWS(t, priv, base)).Code; c != 401 {
 		t.Fatalf("replay: %d", c)
 	}
+	long := map[string]any{}
+	for k, v := range base {
+		long[k] = v
+	}
+	long["jti"] = uuid.New().String()
+	long["exp"] = now.Add(90 * time.Second).Unix()
+	if c := post(signJWS(t, priv, long)).Code; c != 401 {
+		t.Fatalf("lifetime: %d", c)
+	}
 }
 
 func TestCellOffAllAdmin404(t *testing.T) {
