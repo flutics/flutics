@@ -120,7 +120,7 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
   }, [instanceBranding, themeBranding, ws, theme, onBranding, pageTitle]);
 
   const reloadApps = useCallback(async () => {
-    setApps(await get(`/workspaces/${wsSlug}/apps`));
+    setApps(await get(`/w/${wsSlug}/apps`));
   }, [wsSlug]);
   const reloadMe = useCallback(async () => {
     const m = await get('/me');
@@ -138,7 +138,7 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
     setLoaded(false);
     Promise.all([
       get(`/workspaces/${wsSlug}`),
-      get(`/workspaces/${wsSlug}/apps`).catch(() => []),
+      get(`/w/${wsSlug}/apps`).catch(() => []),
       get(`/workspaces/${wsSlug}/layout`).catch(() => ({ custom: false, sidebar: [], tabs: [] })),
       get('/me/shared').catch(() => []),
     ])

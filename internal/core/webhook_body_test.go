@@ -55,7 +55,7 @@ actions:
 `
 	_, err := f.publish(t, f.wsA, f.owner, manifest)
 	must(t, err)
-	app, err := f.s.appBySlugInWorkspace(ctx, f.wsA.ID, "hooks-body")
+	app, err := f.s.appBySlugInWorkspace(ctx, WorkspaceID(f.wsA.ID), AppSlug("hooks-body"))
 	must(t, err)
 	id := f.ident(t, f.alice, f.wsA)
 

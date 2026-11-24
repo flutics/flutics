@@ -181,6 +181,8 @@ func (c *Client) ExchangeCLIAuthCode(code, verifier string) (token, tokenID stri
 
 func ws(w string) string { return "/api/v1/workspaces/" + url.PathEscape(w) }
 
+func wApp(w string) string { return "/api/v1/w/" + url.PathEscape(w) + "/apps" }
+
 func (c *Client) Me() (map[string]any, error) {
 	var out map[string]any
 	return out, c.Do("GET", "/api/v1/me", nil, &out)
@@ -198,7 +200,7 @@ func (c *Client) Apps(w string) ([]map[string]any, error) {
 // AppsSearch lists a workspace catalog, optionally filtered server-side by q.
 func (c *Client) AppsSearch(w, query string) ([]map[string]any, error) {
 	var out []map[string]any
-	p := ws(w) + "/apps"
+	p := wApp(w)
 	if query != "" {
 		p += "?q=" + url.QueryEscape(query)
 	}
@@ -217,12 +219,12 @@ func (c *Client) Shared(query string) ([]map[string]any, error) {
 
 func (c *Client) App(w, slug string) (map[string]any, error) {
 	var out map[string]any
-	return out, c.Do("GET", ws(w)+"/apps/"+url.PathEscape(slug), nil, &out)
+	return out, c.Do("GET", wApp(w)+"/"+url.PathEscape(slug), nil, &out)
 }
 
 // DeleteApp deletes an app and drops its schema and data.
 func (c *Client) DeleteApp(w, slug string) error {
-	return c.Do("DELETE", ws(w)+"/apps/"+url.PathEscape(slug), nil, nil)
+	return c.Do("DELETE", wApp(w)+"/"+url.PathEscape(slug), nil, nil)
 }
 
 func (c *Client) Call(w, slug, kind, id string, args map[string]any) (map[string]any, error) {
@@ -230,12 +232,12 @@ func (c *Client) Call(w, slug, kind, id string, args map[string]any) (map[string
 	if args == nil {
 		args = map[string]any{}
 	}
-	return out, c.Do("POST", ws(w)+"/apps/"+url.PathEscape(slug)+"/"+kind+"/"+url.PathEscape(id), map[string]any{"args": args}, &out)
+	return out, c.Do("POST", wApp(w)+"/"+url.PathEscape(slug)+"/"+kind+"/"+url.PathEscape(id), map[string]any{"args": args}, &out)
 }
 
 func (c *Client) Validate(w string, manifest []byte) (map[string]any, error) {
 	var out map[string]any
-	return out, c.Do("POST", ws(w)+"/apps/validate", map[string]any{"manifest": string(manifest)}, &out)
+	return out, c.Do("POST", wApp(w)+"/validate", map[string]any{"manifest": string(manifest)}, &out)
 }
 
 // ApplyConfig applies a meadow.config.yaml document to a workspace or the instance.
@@ -347,7 +349,7 @@ func (c *Client) PublishBytes(w string, man, bundle []byte, o PublishOptions) (m
 		mw.WriteField("dry_run", "true")
 	}
 	mw.Close()
-	req, err := http.NewRequest("POST", c.URL+ws(w)+"/apps/publish", &buf)
+	req, err := http.NewRequest("POST", c.URL+wApp(w)+"/publish", &buf)
 	if err != nil {
 		return nil, err
 	}

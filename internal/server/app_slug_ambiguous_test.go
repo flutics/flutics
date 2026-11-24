@@ -27,15 +27,15 @@ func TestAmbiguousAppSlugRuntimeAPI(t *testing.T) {
 		Token string `json:"token"`
 		AppID string `json:"app_id"`
 	}
-	if st := c.do("POST", "/api/v1/workspaces/ws-a/apps/fixture-crm/token", nil, &tok); st != 200 {
+	if st := c.do("POST", "/api/v1/w/ws-a/apps/fixture-crm/token", nil, &tok); st != 200 {
 		t.Fatalf("app token: %d", st)
 	}
 	rt := e.anon()
 	rt.bearer, rt.origin = tok.Token, "http://content.test"
 	var body map[string]any
-	st := rt.do("POST", "/api/v1/rt/apps/fixture-crm/queries/list_deals", map[string]any{"args": map[string]any{"limit": 1}}, &body)
-	if st != 409 || !strings.Contains(ErrorMessageFromJSON(body), "ambiguous") {
-		t.Fatalf("ambiguous slug on rt API: status=%d body=%v", st, body)
+	st := rt.do("POST", scopedAppAPI("ws-a", "fixture-crm", "/queries/list_deals"), map[string]any{"args": map[string]any{"limit": 1}}, &body)
+	if st != 200 {
+		t.Fatalf("workspace-scoped rt slug: status=%d body=%v", st, body)
 	}
 }
 
@@ -51,7 +51,7 @@ func TestContentOriginServesBothSlugPaths(t *testing.T) {
 	must(t, err)
 
 	h := e.content.Config.Handler
-	for _, path := range []string{"/apps/fixture-crm/", "/apps/ws-b/fixture-crm/"} {
+	for _, path := range []string{"/w/ws-a/apps/fixture-crm/", "/w/ws-b/apps/fixture-crm/"} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != http.StatusOK {

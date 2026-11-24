@@ -232,7 +232,7 @@ function ShareDialog({ open, onClose, ws, target }: { open: boolean; onClose: ()
   const base = target
     ? target.type === 'folder'
       ? `/workspaces/${ws.slug}/folders/${target.id}/shares`
-      : `/workspaces/${ws.slug}/apps/${target.slug}/shares`
+      : `/w/${ws.slug}/apps/${target.slug}/shares`
     : '';
 
   const reload = useCallback(() => {
@@ -396,7 +396,7 @@ export function Catalog() {
 
   const moveApp = async (slug: string, target: string | null) => {
     try {
-      await put(`/workspaces/${ws.slug}/apps/${slug}/folder`, { folder_id: target });
+      await put(`/w/${ws.slug}/apps/${slug}/folder`, { folder_id: target });
       toast(target ? 'Moved to folder' : 'Moved to workspace root');
       await reloadApps().catch(() => {});
       await load();

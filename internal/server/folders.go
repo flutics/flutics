@@ -112,7 +112,7 @@ func (s *Server) folderManaged(c *Ctx, folderID string) bool {
 var shareAuthorityErr = &core.Error{Status: 403, Msg: "folder/app owner or workspace admin required"}
 
 func (s *Server) setAppFolder(c *Ctx) error {
-	a, err := s.Svc.FindAppInWorkspace(c.R.Context(), c.WS.ID, c.Param("slug"))
+	a, err := s.Svc.FindAppInWorkspace(c.R.Context(), core.WorkspaceID(c.WS.ID), c.Param("slug"))
 	if err != nil {
 		return err
 	}
@@ -149,7 +149,7 @@ func (s *Server) listFolderShares(c *Ctx) error {
 }
 
 func (s *Server) listAppShares(c *Ctx) error {
-	a, err := s.Svc.FindAppInWorkspace(c.R.Context(), c.WS.ID, c.Param("slug"))
+	a, err := s.Svc.FindAppInWorkspace(c.R.Context(), core.WorkspaceID(c.WS.ID), c.Param("slug"))
 	if err != nil {
 		return err
 	}
@@ -191,7 +191,7 @@ func (s *Server) createFolderShare(c *Ctx) error {
 }
 
 func (s *Server) createAppShare(c *Ctx) error {
-	a, err := s.Svc.FindAppInWorkspace(c.R.Context(), c.WS.ID, c.Param("slug"))
+	a, err := s.Svc.FindAppInWorkspace(c.R.Context(), core.WorkspaceID(c.WS.ID), c.Param("slug"))
 	if err != nil {
 		return err
 	}
@@ -232,7 +232,7 @@ func (s *Server) revokeFolderShare(c *Ctx) error {
 }
 
 func (s *Server) revokeAppShare(c *Ctx) error {
-	a, err := s.Svc.FindAppInWorkspace(c.R.Context(), c.WS.ID, c.Param("slug"))
+	a, err := s.Svc.FindAppInWorkspace(c.R.Context(), core.WorkspaceID(c.WS.ID), c.Param("slug"))
 	if err != nil {
 		return err
 	}

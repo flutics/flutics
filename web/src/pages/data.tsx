@@ -37,10 +37,10 @@ function DatasetEditor({ slug, onClose, onSaved }: { slug: string | 'new'; onClo
   const [plan, setPlan] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (slug !== 'new') get(`/workspaces/${ws.slug}/apps/${slug}`).then((a) => setYaml(a.manifest_yaml));
+    if (slug !== 'new') get(`/w/${ws.slug}/apps/${slug}`).then((a) => setYaml(a.manifest_yaml));
   }, [slug, ws.slug]);
   const validate = async () => {
-    const r = await api('POST', `/workspaces/${ws.slug}/apps/validate`, { manifest: yaml });
+    const r = await api('POST', `/w/${ws.slug}/apps/validate`, { manifest: yaml });
     setIssues(r);
     return r.ok;
   };

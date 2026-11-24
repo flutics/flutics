@@ -71,8 +71,7 @@ func (s *Server) rtDeliveryGet(c *Ctx) error {
 }
 
 func (s *Server) rtApp(c *Ctx) (*core.AppRef, error) {
-	ctx := c.R.Context()
-	a, err := s.Svc.FindApp(ctx, c.Param("app"))
+	a, err := s.rtAppFromPath(c)
 	if err != nil {
 		return nil, err
 	}

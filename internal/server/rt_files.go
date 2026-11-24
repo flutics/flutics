@@ -17,7 +17,7 @@ const uploadMultipartSlack = 256 << 10 // multipart boundaries and fields
 
 func (s *Server) rtUpload(c *Ctx) error {
 	ctx := c.R.Context()
-	a, err := s.Svc.FindApp(ctx, c.Param("app"))
+	a, err := s.rtAppFromPath(c)
 	if err != nil || c.P.AppID != a.ID {
 		return &core.Error{Status: 403, Msg: "app token mismatch"}
 	}
@@ -75,7 +75,7 @@ func (s *Server) rtUpload(c *Ctx) error {
 
 func (s *Server) rtDeleteUpload(c *Ctx) error {
 	ctx := c.R.Context()
-	a, err := s.Svc.FindApp(ctx, c.Param("app"))
+	a, err := s.rtAppFromPath(c)
 	if err != nil || c.P.AppID != a.ID {
 		return &core.Error{Status: 403, Msg: "app token mismatch"}
 	}
@@ -88,7 +88,7 @@ func (s *Server) rtDeleteUpload(c *Ctx) error {
 
 func (s *Server) rtFileURL(c *Ctx) error {
 	ctx := c.R.Context()
-	a, err := s.Svc.FindApp(ctx, c.Param("app"))
+	a, err := s.rtAppFromPath(c)
 	if err != nil || c.P.AppID != a.ID {
 		return &core.Error{Status: 403, Msg: "app token mismatch"}
 	}

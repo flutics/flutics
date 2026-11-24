@@ -42,6 +42,10 @@ const pw = "correct-horse-1"
 
 var serverDBMu sync.Mutex
 
+func scopedAppAPI(wsSlug, appSlug, suffix string) string {
+	return "/api/v1/w/" + wsSlug + "/apps/" + appSlug + suffix
+}
+
 func setup(t *testing.T) *env {
 	t.Helper()
 	serverDBMu.Lock()
@@ -199,12 +203,13 @@ func TestRBACOverHTTP(t *testing.T) {
 	e := setup(t)
 	viewer, member, builder, admin := e.login("viewer"), e.login("member"), e.login("builder"), e.login("admin")
 	base := "/api/v1/workspaces/ws-a"
+	appBase := "/api/v1/w/ws-a/apps"
 
-	if st := e.anon().do("GET", base+"/apps", nil, nil); st != 401 {
+	if st := e.anon().do("GET", appBase, nil, nil); st != 401 {
 		t.Fatalf("anonymous: want 401, got %d", st)
 	}
 	var apps []map[string]any
-	if st := viewer.do("GET", base+"/apps", nil, &apps); st != 200 || len(apps) != 1 {
+	if st := viewer.do("GET", appBase, nil, &apps); st != 200 || len(apps) != 1 {
 		t.Fatalf("viewer list apps: %d %v", st, apps)
 	}
 	url, _ := apps[0]["url"].(string)
@@ -212,14 +217,14 @@ func TestRBACOverHTTP(t *testing.T) {
 		t.Fatalf("app url: %q", url)
 	}
 	// Viewers can read but not run actions; members can.
-	if st := viewer.do("POST", base+"/apps/fixture-crm/queries/list_companies", map[string]any{}, nil); st != 200 {
+	if st := viewer.do("POST", appBase+"/fixture-crm/queries/list_companies", map[string]any{}, nil); st != 200 {
 		t.Fatalf("viewer query: %d", st)
 	}
 	createCo := map[string]any{"args": map[string]any{"name": "Initech", "domain": "initech.test"}}
-	if st := viewer.do("POST", base+"/apps/fixture-crm/actions/create_company", createCo, nil); st != 403 {
+	if st := viewer.do("POST", appBase+"/fixture-crm/actions/create_company", createCo, nil); st != 403 {
 		t.Fatalf("viewer action: want 403, got %d", st)
 	}
-	if st := member.do("POST", base+"/apps/fixture-crm/actions/create_company", createCo, nil); st != 200 {
+	if st := member.do("POST", appBase+"/fixture-crm/actions/create_company", createCo, nil); st != 200 {
 		t.Fatalf("member action: %d", st)
 	}
 	// Directory administration.
@@ -262,11 +267,11 @@ func TestRBACOverHTTP(t *testing.T) {
 		t.Fatalf("admin republish: %d", st)
 	}
 	// Builders can delete only their own apps.
-	if st := builder.do("DELETE", base+"/apps/fixture-crm", nil, nil); st != 403 {
+	if st := builder.do("DELETE", appBase+"/fixture-crm", nil, nil); st != 403 {
 		t.Fatalf("builder delete other's app: want 403, got %d", st)
 	}
 	// Non-members don't see the workspace at all.
-	if st := e.login("outsider").do("GET", base+"/apps", nil, nil); st != 404 {
+	if st := e.login("outsider").do("GET", appBase, nil, nil); st != 404 {
 		t.Fatalf("outsider: want 404, got %d", st)
 	}
 	// SSO config is admin-only.
@@ -283,7 +288,8 @@ func (c *client) publish(base, path string) int {
 	fw, _ := mw.CreateFormFile("bundle", "app.js")
 	fw.Write([]byte("export default function App(){return null}"))
 	mw.Close()
-	resp := c.req("POST", base+"/apps/publish", &buf, mw.FormDataContentType())
+	pub := strings.Replace(base, "/api/v1/workspaces/", "/api/v1/w/", 1) + "/apps/publish"
+	resp := c.req("POST", pub, &buf, mw.FormDataContentType())
 	resp.Body.Close()
 	return resp.StatusCode
 }
@@ -363,7 +369,7 @@ func TestAPITokensAreScoped(t *testing.T) {
 	}
 	pat := e.anon()
 	pat.bearer, pat.origin = out.Token, ""
-	if st := pat.do("GET", "/api/v1/workspaces/ws-a/apps", nil, nil); st != 200 {
+	if st := pat.do("GET", "/api/v1/w/ws-a/apps", nil, nil); st != 200 {
 		t.Fatalf("pat read: %d", st)
 	}
 	if st := pat.do("POST", "/api/v1/workspaces/ws-a/groups", map[string]any{"name": "x"}, nil); st != 403 {
@@ -376,7 +382,7 @@ func TestAPITokensAreScoped(t *testing.T) {
 		t.Fatalf("pat other workspace: got %d", st)
 	}
 	pat.bearer = "mdw_pat_bogus"
-	if st := pat.do("GET", "/api/v1/workspaces/ws-a/apps", nil, nil); st != 401 {
+	if st := pat.do("GET", "/api/v1/w/ws-a/apps", nil, nil); st != 401 {
 		t.Fatalf("bogus token: want 401, got %d", st)
 	}
 }
@@ -388,25 +394,25 @@ func TestAppRuntimeTokens(t *testing.T) {
 		Token string `json:"token"`
 		AppID string `json:"app_id"`
 	}
-	if st := c.do("POST", "/api/v1/workspaces/ws-a/apps/fixture-crm/token", nil, &tok); st != 200 {
+	if st := c.do("POST", "/api/v1/w/ws-a/apps/fixture-crm/token", nil, &tok); st != 200 {
 		t.Fatalf("token: %d", st)
 	}
 	rt := e.anon()
 	rt.bearer, rt.origin = tok.Token, "http://content.test"
 	var res core.Result
-	if st := rt.do("POST", "/api/v1/rt/apps/"+tok.AppID+"/queries/list_deals", map[string]any{"args": map[string]any{"limit": 10}}, &res); st != 200 {
+	if st := rt.do("POST", scopedAppAPI("ws-a", "fixture-crm", "/queries/list_deals"), map[string]any{"args": map[string]any{"limit": 10}}, &res); st != 200 {
 		t.Fatalf("rt query: %d", st)
 	}
-	if st := rt.do("POST", "/api/v1/rt/apps/"+tok.AppID+"/queries/not_declared", map[string]any{}, nil); st != 404 {
+	if st := rt.do("POST", scopedAppAPI("ws-a", "fixture-crm", "/queries/not_declared"), map[string]any{}, nil); st != 404 {
 		t.Fatalf("undeclared query: want 404, got %d", st)
 	}
 	// App tokens cannot reach the platform API.
-	if st := rt.do("GET", "/api/v1/workspaces/ws-a/apps", nil, nil); st != 401 && st != 403 {
+	if st := rt.do("GET", "/api/v1/w/ws-a/apps", nil, nil); st != 401 && st != 403 {
 		t.Fatalf("app token on platform API: got %d", st)
 	}
 	// CORS: the content origin may preflight runtime calls, others may not.
 	pre := func(origin string) *http.Response {
-		r, _ := http.NewRequest("OPTIONS", e.srv.URL+"/api/v1/rt/apps/"+tok.AppID+"/queries/list_deals", nil)
+		r, _ := http.NewRequest("OPTIONS", e.srv.URL+scopedAppAPI("ws-a", "fixture-crm", "/queries/list_deals"), nil)
 		r.Header.Set("Origin", origin)
 		r.Header.Set("Access-Control-Request-Method", "POST")
 		resp, err := http.DefaultClient.Do(r)
@@ -424,14 +430,14 @@ func TestAppRuntimeTokens(t *testing.T) {
 	// removal bumps the workspace epoch, so the token fails signature/epoch
 	// verification (401) instead of reaching the app-access check (403).
 	must(t, e.svc.RemoveMember(ctx, e.wsA.ID, e.users["member"].ID))
-	if st := rt.do("POST", "/api/v1/rt/apps/"+tok.AppID+"/queries/list_deals", map[string]any{}, nil); st != 401 {
+	if st := rt.do("POST", scopedAppAPI("ws-a", "fixture-crm", "/queries/list_deals"), map[string]any{}, nil); st != 401 {
 		t.Fatalf("removed member: want 401 revoked, got %d", st)
 	}
 }
 
 func TestContentOrigin(t *testing.T) {
 	e := setup(t)
-	resp, err := http.Get(e.content.URL + "/apps/fixture-crm/")
+	resp, err := http.Get(e.content.URL + "/w/ws-a/apps/fixture-crm/")
 	must(t, err)
 	b, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
@@ -443,7 +449,7 @@ func TestContentOrigin(t *testing.T) {
 		t.Fatalf("host page CSP missing media-src for signed playback: %s", csp)
 	}
 	body := string(b)
-	if !strings.Contains(body, `"@meadow/sdk"`) || !strings.Contains(body, "/apps/fixture-crm/v/1.4.2/app.js") {
+	if !strings.Contains(body, `"@meadow/sdk"`) || !strings.Contains(body, "/w/ws-a/apps/fixture-crm/v/1.4.2/app.js") {
 		t.Fatalf("host page missing import map or bundle: %s", body)
 	}
 	if !strings.Contains(body, "/tc/2026.10/sdk.js?v=") {
@@ -467,7 +473,7 @@ func TestContentOrigin(t *testing.T) {
 	if resp.StatusCode != 200 || resp.Header.Get("Cache-Control") != "no-cache" {
 		t.Fatalf("unversioned sdk.js: %d cache=%s", resp.StatusCode, resp.Header.Get("Cache-Control"))
 	}
-	resp, _ = http.Get(e.content.URL + "/apps/fixture-crm/v/1.4.2/app.js")
+	resp, _ = http.Get(e.content.URL + "/w/ws-a/apps/fixture-crm/v/1.4.2/app.js")
 	b, _ = io.ReadAll(resp.Body)
 	resp.Body.Close()
 	if resp.StatusCode != 200 || !strings.Contains(string(b), "export default") {
@@ -519,7 +525,7 @@ func TestGitHook(t *testing.T) {
 	if st, _ := post(body, "sha256=00"); st != 401 {
 		t.Fatalf("bad signature must 401, got %d", st)
 	}
-	_, err := e.svc.DB.Exec(ctx, `update meadow.apps set repo_url = 'https://github.com/acme/crm' where slug = 'fixture-crm'`)
+	_, err := e.svc.DB.Exec(ctx, `update meadow.apps set repo_url = 'https://github.com/acme/crm' where workspace_id = $1 and slug = 'fixture-crm'`, e.wsA.ID)
 	must(t, err)
 	m := hmac.New(sha256.New, []byte("s3cret"))
 	m.Write([]byte(body))

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/meadow-platform/meadow/internal/approute"
 	"github.com/meadow-platform/meadow/internal/auth"
 	"github.com/meadow-platform/meadow/internal/core"
 	"github.com/meadow-platform/meadow/internal/events"
@@ -45,10 +46,8 @@ var ToolchainModules = map[string]string{
 // ContentHandler serves the content origin.
 func (s *Server) ContentHandler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /apps/{ws}/{slug}/v/{version}/app.js", s.appBundleQualified)
-	mux.HandleFunc("GET /apps/{ws}/{slug}/{$}", s.appHostQualified)
-	mux.HandleFunc("GET /apps/{slug}/v/{version}/app.js", s.appBundle)
-	mux.HandleFunc("GET /apps/{slug}/{$}", s.appHost)
+	mux.HandleFunc("GET /w/{ws}/apps/{slug}/v/{version}/app.js", s.appBundleQualified)
+	mux.HandleFunc("GET /w/{ws}/apps/{slug}/{$}", s.appHostQualified)
 	mux.HandleFunc("GET /tc/{ver}/{file}", s.toolchainFile)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 	mux.HandleFunc("GET /readyz", s.readyz)
@@ -128,20 +127,6 @@ type hostConfig struct {
 	Shell     string `json:"shell"`
 }
 
-func (s *Server) appHost(w http.ResponseWriter, r *http.Request) {
-	slug := r.PathValue("slug")
-	if !slugRe.MatchString(slug) {
-		http.NotFound(w, r)
-		return
-	}
-	a, err := s.Svc.FindAppOnContentOrigin(r.Context(), "", slug)
-	if err != nil || a.Kind != "app" || a.BundleKey == "" {
-		http.NotFound(w, r)
-		return
-	}
-	s.renderAppHost(w, r, a)
-}
-
 func (s *Server) appHostQualified(w http.ResponseWriter, r *http.Request) {
 	ws, slug := r.PathValue("ws"), r.PathValue("slug")
 	if !slugRe.MatchString(ws) || !slugRe.MatchString(slug) {
@@ -174,8 +159,9 @@ func (s *Server) renderAppHost(w http.ResponseWriter, r *http.Request, a *core.A
 	tcHostJS := toolchain.ItemURL(tc, "host.js", buildID)
 	im, _ := json.Marshal(map[string]any{"imports": imports})
 	bundlePath := a.ContentPath + "/v/" + a.Version + "/app.js"
+	wsSlug := r.PathValue("ws")
 	cfg, _ := json.Marshal(hostConfig{App: a.Slug, AppID: a.ID, Name: a.Name, Version: a.Version, Toolchain: tc,
-		Bundle: bundlePath, API: s.Svc.Cfg.PublicURL + "/api/v1/rt/apps/" + a.ID, Shell: s.Svc.Cfg.PublicURL})
+		Bundle: bundlePath, API: approute.AppAPIBase(s.Svc.Cfg.PublicURL, wsSlug, a.Slug), Shell: s.Svc.Cfg.PublicURL})
 	// JSON inside <script> must not be able to close the tag.
 	safe := strings.NewReplacer("<", `\u003c`, ">", `\u003e`, "&", `\u0026`)
 	w.Header().Set("Content-Security-Policy", s.contentCSP(nonce))
@@ -195,20 +181,6 @@ func (s *Server) renderAppHost(w http.ResponseWriter, r *http.Request, a *core.A
 <body><div id="root"></div></body>
 </html>
 `, html.EscapeString(a.Name), tcHostCSS, nonce, safe.Replace(string(im)), safe.Replace(string(cfg)), nonce, tcHostJS)
-}
-
-func (s *Server) appBundle(w http.ResponseWriter, r *http.Request) {
-	slug, ver := r.PathValue("slug"), r.PathValue("version")
-	if !slugRe.MatchString(slug) || !versionRe.MatchString(ver) {
-		http.NotFound(w, r)
-		return
-	}
-	a, err := s.Svc.FindAppOnContentOrigin(r.Context(), "", slug)
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	s.serveAppBundle(w, r, a.ID, ver)
 }
 
 func (s *Server) appBundleQualified(w http.ResponseWriter, r *http.Request) {

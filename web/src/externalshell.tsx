@@ -21,7 +21,7 @@ export function ExternalShell({ me }: { me: Me }) {
   }, []);
 
   const fetchToken = useCallback(async () => {
-    const t = await post(`/workspaces/${wsSlug}/apps/${app.slug}/token`);
+    const t = await post(`/w/${wsSlug}/apps/${app.slug}/token`);
     return t;
   }, [wsSlug, app]);
 
@@ -53,7 +53,8 @@ export function ExternalShell({ me }: { me: Me }) {
 
   const ws = me.workspaces.find((w) => w.slug === wsSlug);
   if (!app) return <div className="mk" />;
-  const contentBase = (app.content_url || `${me.content_url}/apps/${app.slug}/`).replace(/\/?$/, '/');
+  if (!app.content_url) return <div className="mk" />;
+  const contentBase = app.content_url.replace(/\/?$/, '/');
   const src = `${contentBase}?v=${encodeURIComponent(app.version)}`;
   return (
     <div className="mk ext-shell" data-theme="light">

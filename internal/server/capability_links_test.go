@@ -84,7 +84,7 @@ func publishLinkLab(t *testing.T, e *env) (string, string, string) {
 	_, err := e.svc.Publish(ctx, core.PublishInput{WorkspaceID: e.wsA.ID, ManifestYAML: []byte(linkAppYAML), Bundle: []byte("export default function App(){return null}"),
 		ActorID: e.users["admin"].ID, Perms: perms, Trigger: "test"})
 	must(t, err)
-	app, _ := e.svc.FindApp(ctx, "link-lab")
+	app, _ := e.svc.FindAppInWorkspace(ctx, core.WorkspaceID(e.wsA.ID), "link-lab")
 	m, _ := manifest.Parse([]byte(linkAppYAML))
 	_, err = e.svc.SetAppAudience(ctx, e.wsA.ID, app.ID, e.users["admin"].ID, m, core.SetAppAudienceInput{Mode: core.AudiencePublic, PublicEnabled: true})
 	must(t, err)
@@ -94,7 +94,7 @@ func publishLinkLab(t *testing.T, e *env) (string, string, string) {
 	hashB := core.LinkTokenHashHex(tokB)
 	var linkAID, linkBID string
 	var schema string
-	must(t, e.svc.DB.QueryRow(ctx, `select schema_name from meadow.apps where slug = 'link-lab'`).Scan(&schema))
+	must(t, e.svc.DB.QueryRow(ctx, `select schema_name from meadow.apps where workspace_id = $1 and slug = 'link-lab'`, e.wsA.ID).Scan(&schema))
 	_, err = e.svc.DB.Exec(ctx, `insert into `+schema+`.links(token_hash, label) values ($1,'A'),($2,'B')`, hashA, hashB)
 	must(t, err)
 	must(t, e.svc.DB.QueryRow(ctx, `select id from `+schema+`.links where token_hash = $1`, hashA).Scan(&linkAID))
@@ -123,7 +123,7 @@ func (c *client) upload(t *testing.T, appID, action, field string, contentType s
 	part, _ := w.CreatePart(h)
 	part.Write(body)
 	w.Close()
-	u := c.e.srv.URL + "/api/v1/rt/apps/" + appID + "/uploads?action=" + action + "&field=" + field
+	u := c.e.srv.URL + scopedAppAPI("ws-a", "link-lab", "/uploads?action="+action+"&field="+field)
 	req, _ := http.NewRequest("POST", u, &buf)
 	req.Header.Set("Authorization", "Bearer "+c.bearer)
 	req.Header.Set("Content-Type", w.FormDataContentType())
@@ -151,7 +151,7 @@ func TestCapabilityLinkAndUploads(t *testing.T) {
 		Rows []map[string]any `json:"rows"`
 	}
 	var dbg map[string]any
-	if st := rtA.do("POST", "/api/v1/rt/apps/"+appID+"/queries/mine", map[string]any{}, &dbg); st != 200 {
+	if st := rtA.do("POST", scopedAppAPI("ws-a", "link-lab", "/queries/mine"), map[string]any{}, &dbg); st != 200 {
 		t.Fatalf("token A read: status=%d body=%v", st, dbg)
 	}
 	rows.Rows = nil
@@ -165,14 +165,14 @@ func TestCapabilityLinkAndUploads(t *testing.T) {
 	if len(rows.Rows) != 1 || rows.Rows[0]["note"] != "hello-a" {
 		t.Fatalf("token A read rows=%v", rows.Rows)
 	}
-	if st := publicRT(t, e, appID, "bad-token").do("POST", "/api/v1/rt/apps/"+appID+"/queries/mine", map[string]any{}, &rows); st != 200 {
+	if st := publicRT(t, e, appID, "bad-token").do("POST", scopedAppAPI("ws-a", "link-lab", "/queries/mine"), map[string]any{}, &rows); st != 200 {
 		t.Fatalf("bad token status: %d", st)
 	}
 	if len(rows.Rows) != 0 {
 		t.Fatalf("bad token should see nothing, got %v", rows.Rows)
 	}
 	rtB := publicRT(t, e, appID, tokB)
-	if st := rtB.do("POST", "/api/v1/rt/apps/"+appID+"/queries/mine", map[string]any{}, &rows); st != 200 || len(rows.Rows) != 1 || rows.Rows[0]["note"] != "hello-b" {
+	if st := rtB.do("POST", scopedAppAPI("ws-a", "link-lab", "/queries/mine"), map[string]any{}, &rows); st != 200 || len(rows.Rows) != 1 || rows.Rows[0]["note"] != "hello-b" {
 		t.Fatalf("token B isolation: %v", rows.Rows)
 	}
 	big := make([]byte, 5000)
@@ -192,7 +192,7 @@ func TestCapabilityLinkAndUploads(t *testing.T) {
 	if st := nc.upload(t, appID, "upload_clip", "clip_id", "audio/webm", minimalWebM); st != 403 {
 		t.Fatalf("anonymous upload without link token: want 403, got %d", st)
 	}
-	if st := e.anon().do("POST", "/api/v1/public/workspaces/ws-a/apps/link-lab/token", map[string]any{"link_token": "not-a-real-token"}, nil); st != 403 {
+	if st := e.anon().do("POST", "/api/v1/public/w/ws-a/apps/link-lab/token", map[string]any{"link_token": "not-a-real-token"}, nil); st != 403 {
 		t.Fatalf("bad link token on public mint: want 403, got %d", st)
 	}
 }

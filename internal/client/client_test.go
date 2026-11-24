@@ -27,7 +27,7 @@ func TestDeleteAppSendsDeleteToTheAppPath(t *testing.T) {
 		t.Errorf("method = %q, want DELETE", gotMethod)
 	}
 	// Slugs are escaped so a name with a slash or space cannot rewrite the path.
-	if want := "/api/v1/workspaces/my%20ws/apps/sales%20ops"; gotPath != want {
+	if want := "/api/v1/w/my%20ws/apps/sales%20ops"; gotPath != want {
 		t.Errorf("path = %q, want %q", gotPath, want)
 	}
 	if gotAuth != "Bearer tok" {
