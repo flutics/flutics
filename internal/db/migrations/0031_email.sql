@@ -1,5 +1,5 @@
-create table meadow.workspace_email_settings (
-  workspace_id uuid primary key references meadow.workspaces(id) on delete cascade,
+create table flutics.workspace_email_settings (
+  workspace_id uuid primary key references flutics.workspaces(id) on delete cascade,
   enabled boolean not null default true,
   use_instance_smtp boolean not null default true,
   smtp jsonb not null default '{}',
@@ -8,14 +8,14 @@ create table meadow.workspace_email_settings (
   allowed_from text[] not null default '{}',
   max_per_minute int not null default 60,
   max_per_day int not null default 2000,
-  updated_by uuid references meadow.users(id) on delete set null,
+  updated_by uuid references flutics.users(id) on delete set null,
   updated_at timestamptz not null default now()
 );
 
-create table meadow.email_outbox (
+create table flutics.email_outbox (
   id uuid primary key default gen_random_uuid(),
-  workspace_id uuid not null references meadow.workspaces(id) on delete cascade,
-  app_id uuid references meadow.apps(id) on delete set null,
+  workspace_id uuid not null references flutics.workspaces(id) on delete cascade,
+  app_id uuid references flutics.apps(id) on delete set null,
   app_slug text not null default '',
   action_id text not null default '',
   step int not null default 0,
@@ -39,9 +39,9 @@ create table meadow.email_outbox (
   message_id text not null,
   smtp_response text,
   sent_at timestamptz,
-  created_by uuid references meadow.users(id) on delete set null,
+  created_by uuid references flutics.users(id) on delete set null,
   created_at timestamptz not null default now(),
   unique (workspace_id, idempotency_key)
 );
-create index email_outbox_due on meadow.email_outbox (next_attempt_at) where status in ('queued','sending');
-create index email_outbox_ws on meadow.email_outbox (workspace_id, created_at desc);
+create index email_outbox_due on flutics.email_outbox (next_attempt_at) where status in ('queued','sending');
+create index email_outbox_ws on flutics.email_outbox (workspace_id, created_at desc);

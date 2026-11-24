@@ -1,4 +1,4 @@
-/** Parse/build Meadow shell URLs for embedded apps (mirrors internal/approute). */
+/** Parse/build Flutics shell URLs for embedded apps (mirrors internal/approute). */
 
 export type ParsedAppRoute = { focus: boolean; path: string; search: string };
 
@@ -46,7 +46,7 @@ export function sameAppRoute(
   return normalizeAppPath(a.path) === normalizeAppPath(b.path) && normalizeAppSearch(a.search) === normalizeAppSearch(b.search);
 }
 
-/** True when the iframe should post meadow:route to the shell. */
+/** True when the iframe should post flutics:route to the shell. */
 export function shouldPostAppRoute(
   appPath: string,
   appSearch: string,
@@ -63,7 +63,7 @@ export function shouldPostAppRoute(
   return !sameAppRoute(next, cur);
 }
 
-/** True when the shell should post meadow:navigate to the iframe. */
+/** True when the shell should post flutics:navigate to the iframe. */
 export function shouldSendAppNavigate(
   last: { path: string; search: string } | null,
   shellPathname: string,

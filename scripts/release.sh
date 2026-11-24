@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# Build, smoke-test, and optionally push the all-in-one Meadow image.
+# Build, smoke-test, and optionally push the all-in-one Flutics image.
 # Canonical release path (Origin maintainers); forks may use .github/workflows/release.yml.
 #
 # Usage:
 #   git checkout vX.Y.Z    # VERSION file must match
-#   IMAGE=example/meadow PUSH=1 ./scripts/release.sh
-#   make release IMAGE=example/meadow PUSH=1
+#   IMAGE=example/flutics PUSH=1 ./scripts/release.sh
+#   make release IMAGE=example/flutics PUSH=1
 #
 # Requires: clean tree, docker logged in when PUSH=1, Postgres for go test (skips if absent).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="$(tr -d '[:space:]' < "$ROOT/VERSION")"
-IMAGE="${IMAGE:-example/meadow}"
+IMAGE="${IMAGE:-example/flutics}"
 DOCKER="${DOCKER:-docker}"
 PUSH="${PUSH:-}"
 
@@ -63,7 +63,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-container="meadow-release-smoke-$$"
+container="flutics-release-smoke-$$"
 data_dir="$(mktemp -d)"
 chmod 755 "$data_dir"
 image_ref="${IMAGE}:${VERSION}"
@@ -71,10 +71,10 @@ image_ref="${IMAGE}:${VERSION}"
 echo "==> smoke test ${image_ref}"
 dck run -d --name "$container" \
   -v "${data_dir}:/data" \
-  -e MEADOW_PUBLIC_URL=https://release-smoke.example \
-  -e MEADOW_CONTENT_URL=https://apps.release-smoke.example.net \
-  -e MEADOW_BOOTSTRAP_ADMIN_EMAIL=admin@release-smoke.example \
-  -e MEADOW_BOOTSTRAP_ADMIN_PASSWORD=release-smoke-pass \
+  -e FLUTICS_PUBLIC_URL=https://release-smoke.example \
+  -e FLUTICS_CONTENT_URL=https://apps.release-smoke.example.net \
+  -e FLUTICS_BOOTSTRAP_ADMIN_EMAIL=admin@release-smoke.example \
+  -e FLUTICS_BOOTSTRAP_ADMIN_PASSWORD=release-smoke-pass \
   -p 127.0.0.1:0:8080 \
   "${image_ref}" >/dev/null
 
@@ -88,7 +88,7 @@ for _ in $(seq 1 120); do
 done
 [[ -n "$port" ]] || die "timed out waiting for /healthz"
 
-got_version="$(dck exec "$container" su-exec meadow meadow-server -version 2>/dev/null || true)"
+got_version="$(dck exec "$container" su-exec flutics flutics-server -version 2>/dev/null || true)"
 [[ "$got_version" == "$VERSION" ]] || die "version mismatch: expected ${VERSION}, got ${got_version:-<empty>}"
 
 echo "==> smoke ok (healthz on :${port}, version ${got_version})"

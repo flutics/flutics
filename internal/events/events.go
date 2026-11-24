@@ -1,11 +1,11 @@
-// Package events is Meadow's small event log pipeline. The platform publishes
+// Package events is Flutics's small event log pipeline. The platform publishes
 // events (app.published, app.deleted, action.executed) to a Queue; the Bus
 // consumes them and hands each one to the registered consumers (today: the
 // Postgres persister behind the admin Events page).
 //
 // Two queues ship: the Postgres outbox (default; durable, transactional,
 // shared by every server instance) and an in-process queue (tests,
-// MEADOW_EVENTS=inprocess). The interface is kept small so another transport
+// FLUTICS_EVENTS=inprocess). The interface is kept small so another transport
 // (Redis Streams, SQS, ...) can be added without touching publishers or
 // consumers. Delivery is at-least-once; consumers key on the event id.
 package events

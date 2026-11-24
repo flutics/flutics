@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/meadow-platform/meadow/internal/configfile"
+	"github.com/flutics/flutics/internal/configfile"
 )
 
 // Instance identity (MDW-106): one OIDC provider, one SSO domain list and one
@@ -55,7 +55,7 @@ func (s *Service) GetInstanceIdentity(ctx context.Context) (*InstanceIdentityVie
 // different providers and the instance provider had to stay off.
 func (s *Service) instanceMigrationWarning(ctx context.Context) (string, error) {
 	var warning string
-	err := s.DB.QueryRow(ctx, `select coalesce(config->>'warning','') from meadow.instance_settings where key = 'sso_migration'`).Scan(&warning)
+	err := s.DB.QueryRow(ctx, `select coalesce(config->>'warning','') from flutics.instance_settings where key = 'sso_migration'`).Scan(&warning)
 	if noRows(err) {
 		return "", nil
 	}
@@ -187,14 +187,14 @@ func (s *Service) PlanInstanceIdentity(ctx context.Context, in *configfile.Ident
 func (s *Service) planIdPMappings(ctx context.Context, in []configfile.IdPMapping) ([]Change, error) {
 	for _, m := range in {
 		var wsID string
-		if err := s.DB.QueryRow(ctx, `select id::text from meadow.workspaces where slug = $1`, m.Workspace).Scan(&wsID); err != nil {
+		if err := s.DB.QueryRow(ctx, `select id::text from flutics.workspaces where slug = $1`, m.Workspace).Scan(&wsID); err != nil {
 			if noRows(err) {
 				return nil, errf(422, "unknown workspace %q in IdP mapping", m.Workspace)
 			}
 			return nil, err
 		}
 		var roleID string
-		if err := s.DB.QueryRow(ctx, `select id::text from meadow.roles
+		if err := s.DB.QueryRow(ctx, `select id::text from flutics.roles
 			where lower(name) = lower($1) and (workspace_id is null or workspace_id = $2) limit 1`, m.Role, wsID).Scan(&roleID); err != nil {
 			if noRows(err) {
 				return nil, errf(422, "unknown role %q in IdP mapping", m.Role)
@@ -296,7 +296,7 @@ func (s *Service) ApplyInstanceIdentity(ctx context.Context, actorID string, doc
 		}
 	} else if in.SSOEmailDomains != nil {
 		// No provider section: writing an empty provider row here would shadow
-		// the MEADOW_OIDC_* fallback for the whole instance.
+		// the FLUTICS_OIDC_* fallback for the whole instance.
 		if err := s.SetSSOEmailDomains(ctx, "", in.SSOEmailDomains); err != nil {
 			return nil, err
 		}
@@ -335,13 +335,13 @@ func (s *Service) ExportInstanceIdentity(ctx context.Context, doc *configfile.Do
 			RequireSSO: &requireSSO, GroupsClaim: &groupsClaim,
 		}
 		if cfg.Global {
-			// The deployment reads its provider from MEADOW_OIDC_*; exporting
+			// The deployment reads its provider from FLUTICS_OIDC_*; exporting
 			// those values as settings would move the source of truth into git.
 			oidc = nil
-			warnings = append(warnings, "single sign-on comes from MEADOW_OIDC_*; it is not exported, so the file cannot change it")
+			warnings = append(warnings, "single sign-on comes from FLUTICS_OIDC_*; it is not exported, so the file cannot change it")
 		} else if cfg.HasSecret {
-			oidc.ClientSecret = &configfile.SecretSource{FromEnv: "MEADOW_OIDC_CLIENT_SECRET"}
-			warnings = append(warnings, "identity.oidc.client_secret is exported as $MEADOW_OIDC_CLIENT_SECRET; export that variable on apply or the stored secret is left alone")
+			oidc.ClientSecret = &configfile.SecretSource{FromEnv: "FLUTICS_OIDC_CLIENT_SECRET"}
+			warnings = append(warnings, "identity.oidc.client_secret is exported as $FLUTICS_OIDC_CLIENT_SECRET; export that variable on apply or the stored secret is left alone")
 		}
 		if oidc != nil {
 			doc.Identity = &configfile.Identity{OIDC: oidc}

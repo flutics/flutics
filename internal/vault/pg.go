@@ -11,12 +11,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/flutics/flutics/internal/auth"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/meadow-platform/meadow/internal/auth"
 )
 
-// PG implements Backend and Resealer against meadow.secrets.
+// PG implements Backend and Resealer against flutics.secrets.
 type PG struct {
 	DB   *pgxpool.Pool
 	Ring func() auth.KeyRing
@@ -129,7 +129,7 @@ func (p *PG) Put(ctx context.Context, s Scope, name string, in PutInput) (Meta, 
 		}
 		kind := in.Kind
 		if kind == "" {
-			q := fmt.Sprintf(`select kind from meadow.secrets where %s and name = $4`, wclause)
+			q := fmt.Sprintf(`select kind from flutics.secrets where %s and name = $4`, wclause)
 			args := append(wargs, name)
 			err := p.DB.QueryRow(ctx, q, args...).Scan(&kind)
 			if err == pgx.ErrNoRows {
@@ -146,14 +146,14 @@ func (p *PG) Put(ctx context.Context, s Scope, name string, in PutInput) (Meta, 
 		if in.AppsMayUse != nil {
 			apps = *in.AppsMayUse
 		}
-		q := fmt.Sprintf(`insert into meadow.secrets(scope, workspace_id, user_id, name, kind, description, value_enc, byte_len, apps_may_use, created_by, updated_by)
+		q := fmt.Sprintf(`insert into flutics.secrets(scope, workspace_id, user_id, name, kind, description, value_enc, byte_len, apps_may_use, created_by, updated_by)
 			values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10)
 			on conflict (scope, (coalesce(workspace_id,'00000000-0000-0000-0000-000000000000'::uuid)),
 				(coalesce(user_id,'00000000-0000-0000-0000-000000000000'::uuid)), name)
-			do update set kind = case when excluded.kind != '' then excluded.kind else meadow.secrets.kind end,
-				description = case when excluded.description != '' then excluded.description else meadow.secrets.description end,
-				value_enc = excluded.value_enc, byte_len = excluded.byte_len, version = meadow.secrets.version + 1,
-				apps_may_use = case when $11 then excluded.apps_may_use else meadow.secrets.apps_may_use end,
+			do update set kind = case when excluded.kind != '' then excluded.kind else flutics.secrets.kind end,
+				description = case when excluded.description != '' then excluded.description else flutics.secrets.description end,
+				value_enc = excluded.value_enc, byte_len = excluded.byte_len, version = flutics.secrets.version + 1,
+				apps_may_use = case when $11 then excluded.apps_may_use else flutics.secrets.apps_may_use end,
 				updated_by = excluded.updated_by, updated_at = now()
 			returning %s`, strings.TrimPrefix(metaSelect, "select "))
 		row := p.DB.QueryRow(ctx, q, scope, ws, uid, name, kind, in.Description, enc, byteLen, apps, nullActor(in.ActorID), in.AppsMayUse != nil)
@@ -165,7 +165,7 @@ func (p *PG) Put(ctx context.Context, s Scope, name string, in PutInput) (Meta, 
 	if kind == "" {
 		kind = "generic"
 	}
-	q := fmt.Sprintf(`update meadow.secrets set
+	q := fmt.Sprintf(`update flutics.secrets set
 			kind = case when $5 != '' then $5 else kind end,
 			description = case when $6 != '' then $6 else description end,
 			apps_may_use = coalesce($7, apps_may_use),
@@ -214,7 +214,7 @@ func (p *PG) UpdateMeta(ctx context.Context, s Scope, name string, in MetaPatchI
 	args = append(args, nullActor(in.ActorID))
 	sets = append(sets, "updated_at = now()")
 	nameIdx := len(wargs) + 1
-	q := fmt.Sprintf(`update meadow.secrets set %s where %s and name = $%d returning %s`,
+	q := fmt.Sprintf(`update flutics.secrets set %s where %s and name = $%d returning %s`,
 		strings.Join(sets, ", "), wclause, nameIdx, strings.TrimPrefix(metaSelect, "select "))
 	row := p.DB.QueryRow(ctx, q, args...)
 	m, err := scanMeta(row)
@@ -229,7 +229,7 @@ func (p *PG) Get(ctx context.Context, s Scope, name string) ([]byte, Meta, error
 	scope, ws, uid := scopeCols(s)
 	wclause, wargs := whereScope(scope, ws, uid)
 	colSelect := strings.TrimPrefix(metaSelect, "select ")
-	q := fmt.Sprintf(`select %s, value_enc from meadow.secrets where %s and name = $4`, colSelect, wclause)
+	q := fmt.Sprintf(`select %s, value_enc from flutics.secrets where %s and name = $4`, colSelect, wclause)
 	args := append(wargs, name)
 	var enc []byte
 	row := p.DB.QueryRow(ctx, q, args...)
@@ -276,7 +276,7 @@ func (p *PG) touchLastUsed(ctx context.Context, id string) {
 	}
 	p.lastUsed[id] = time.Now()
 	p.lastUsedMu.Unlock()
-	_, _ = p.DB.Exec(ctx, `update meadow.secrets set last_used_at = now() where id = $1`, id)
+	_, _ = p.DB.Exec(ctx, `update flutics.secrets set last_used_at = now() where id = $1`, id)
 }
 
 func nullActor(id string) any {
@@ -290,7 +290,7 @@ func nullActor(id string) any {
 func (p *PG) Delete(ctx context.Context, s Scope, name string) error {
 	scope, ws, uid := scopeCols(s)
 	wclause, wargs := whereScope(scope, ws, uid)
-	q := fmt.Sprintf(`delete from meadow.secrets where %s and name = $4`, wclause)
+	q := fmt.Sprintf(`delete from flutics.secrets where %s and name = $4`, wclause)
 	tag, err := p.DB.Exec(ctx, q, append(wargs, name)...)
 	if err != nil {
 		return err
@@ -305,7 +305,7 @@ func (p *PG) Delete(ctx context.Context, s Scope, name string) error {
 func (p *PG) List(ctx context.Context, s Scope) ([]Meta, error) {
 	scope, ws, uid := scopeCols(s)
 	wclause, wargs := whereScope(scope, ws, uid)
-	q := fmt.Sprintf(`%s from meadow.secrets where %s order by name`, metaSelect, wclause)
+	q := fmt.Sprintf(`%s from flutics.secrets where %s order by name`, metaSelect, wclause)
 	rows, err := p.DB.Query(ctx, q, wargs...)
 	if err != nil {
 		return nil, err
@@ -324,7 +324,7 @@ func (p *PG) List(ctx context.Context, s Scope) ([]Meta, error) {
 
 // Reseal re-encrypts all vault rows that need it.
 func (p *PG) Reseal(ctx context.Context, tx pgx.Tx, ring auth.KeyRing) (int, error) {
-	rows, err := tx.Query(ctx, `select id, scope, workspace_id, user_id, name, value_enc from meadow.secrets for update`)
+	rows, err := tx.Query(ctx, `select id, scope, workspace_id, user_id, name, value_enc from flutics.secrets for update`)
 	if err != nil {
 		return 0, err
 	}
@@ -366,7 +366,7 @@ func (p *PG) Reseal(ctx context.Context, tx pgx.Tx, ring auth.KeyRing) (int, err
 		if err != nil {
 			return n, err
 		}
-		if _, err := tx.Exec(ctx, `update meadow.secrets set value_enc = $2 where id = $1`, r.id, next); err != nil {
+		if _, err := tx.Exec(ctx, `update flutics.secrets set value_enc = $2 where id = $1`, r.id, next); err != nil {
 			return n, err
 		}
 		n++

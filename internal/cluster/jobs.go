@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/metrics"
+	"github.com/flutics/flutics/internal/metrics"
 )
 
 // Job is a cluster-wide periodic task.
@@ -42,11 +42,11 @@ func (j Job) next() time.Duration {
 // Claim returns true when this instance won the run of job (exported for tests).
 func (s *Scheduler) Claim(ctx context.Context, j Job) (bool, error) {
 	db := s.Node.DB
-	if _, err := db.Exec(ctx, `insert into meadow.jobs(name, next_run_at) values ($1, now() + make_interval(secs => $2)) on conflict (name) do nothing`,
+	if _, err := db.Exec(ctx, `insert into flutics.jobs(name, next_run_at) values ($1, now() + make_interval(secs => $2)) on conflict (name) do nothing`,
 		j.Name, j.Delay.Seconds()); err != nil {
 		return false, err
 	}
-	tag, err := db.Exec(ctx, `update meadow.jobs set next_run_at = now() + make_interval(secs => $2), last_run_at = now(), last_run_by = $3
+	tag, err := db.Exec(ctx, `update flutics.jobs set next_run_at = now() + make_interval(secs => $2), last_run_at = now(), last_run_by = $3
 		where name = $1 and next_run_at <= now()`, j.Name, j.next().Seconds(), s.Node.ID)
 	if err != nil {
 		return false, err
@@ -79,7 +79,7 @@ func (s *Scheduler) runOnce(ctx context.Context, j Job) {
 		msg = err.Error()
 		s.Node.Log.Debug("job failed", "job", j.Name, "err", err)
 	}
-	s.Node.DB.Exec(context.WithoutCancel(ctx), `update meadow.jobs set last_error = nullif($2, '') where name = $1`, j.Name, msg)
+	s.Node.DB.Exec(context.WithoutCancel(ctx), `update flutics.jobs set last_error = nullif($2, '') where name = $1`, j.Name, msg)
 }
 
 // Start runs the scheduler until ctx ends; Wait blocks until running jobs return.

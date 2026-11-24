@@ -9,9 +9,9 @@ import (
 	"math"
 	"time"
 
+	"github.com/flutics/flutics/internal/cluster"
+	"github.com/flutics/flutics/internal/db"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/meadow-platform/meadow/internal/cluster"
-	"github.com/meadow-platform/meadow/internal/db"
 )
 
 const (
@@ -145,7 +145,7 @@ func validateAuditRetentionDays(days int) error {
 func (s *Service) EffectiveRetention(ctx context.Context) (RetentionConfig, string, error) {
 	def := s.envRetention()
 	var cfg map[string]any
-	err := s.DB.QueryRow(ctx, `select config from meadow.instance_settings where key = $1`, SettingRetention).Scan(&cfg)
+	err := s.DB.QueryRow(ctx, `select config from flutics.instance_settings where key = $1`, SettingRetention).Scan(&cfg)
 	if noRows(err) {
 		return def, "env", nil
 	}
@@ -169,8 +169,8 @@ func (s *Service) GetRetentionSetting(ctx context.Context) (*SettingView, error)
 	var cfg map[string]any
 	var at time.Time
 	var by string
-	err := s.DB.QueryRow(ctx, `select i.config, i.updated_at, coalesce(u.name, '') from meadow.instance_settings i
-		left join meadow.users u on u.id = i.updated_by where i.key = $1`, SettingRetention).Scan(&cfg, &at, &by)
+	err := s.DB.QueryRow(ctx, `select i.config, i.updated_at, coalesce(u.name, '') from flutics.instance_settings i
+		left join flutics.users u on u.id = i.updated_by where i.key = $1`, SettingRetention).Scan(&cfg, &at, &by)
 	if noRows(err) {
 		return &SettingView{Key: SettingRetention, Config: toMap(def), Secrets: map[string]SecretState{}, Source: "env"}, nil
 	}
@@ -199,7 +199,7 @@ func (s *Service) SaveRetentionSetting(ctx context.Context, in SettingInput, use
 		return nil, err
 	}
 	old := cur
-	if _, err := s.DB.Exec(ctx, `insert into meadow.instance_settings(key, config, updated_by, updated_at) values ($1,$2,$3,now())
+	if _, err := s.DB.Exec(ctx, `insert into flutics.instance_settings(key, config, updated_by, updated_at) values ($1,$2,$3,now())
 		on conflict (key) do update set config = excluded.config, updated_by = excluded.updated_by, updated_at = now()`,
 		SettingRetention, toMap(next), nullable(userID)); err != nil {
 		return nil, err
@@ -211,7 +211,7 @@ func (s *Service) SaveRetentionSetting(ctx context.Context, in SettingInput, use
 
 // ResetRetentionSetting removes stored retention (environment defaults apply).
 func (s *Service) ResetRetentionSetting(ctx context.Context, userID string) (*SettingView, error) {
-	if _, err := s.DB.Exec(ctx, `delete from meadow.instance_settings where key = $1`, SettingRetention); err != nil {
+	if _, err := s.DB.Exec(ctx, `delete from flutics.instance_settings where key = $1`, SettingRetention); err != nil {
 		return nil, err
 	}
 	cluster.Notify(ctx, s.DB, cluster.ChanSettings, SettingRetention)
@@ -231,8 +231,8 @@ func (s *Service) RetentionJob(ctx context.Context) error {
 		var total int64
 		var pruneErrs []error
 		if cfg.EventsDays > 0 {
-			n, err := s.batchDelete(ctx, `delete from meadow.events where ctid in (
-				select ctid from meadow.events where created_at < now() - ($1::int * interval '1 day') limit $2)`, cfg.EventsDays)
+			n, err := s.batchDelete(ctx, `delete from flutics.events where ctid in (
+				select ctid from flutics.events where created_at < now() - ($1::int * interval '1 day') limit $2)`, cfg.EventsDays)
 			if err != nil {
 				slog.ErrorContext(ctx, "retention prune events failed", "err", err)
 				pruneErrs = append(pruneErrs, fmt.Errorf("events: %w", err))
@@ -241,8 +241,8 @@ func (s *Service) RetentionJob(ctx context.Context) error {
 			}
 		}
 		if cfg.WebhookDeliveriesDays > 0 {
-			n, err := s.batchDelete(ctx, `delete from meadow.webhook_deliveries where ctid in (
-				select ctid from meadow.webhook_deliveries where at < now() - ($1::int * interval '1 day') limit $2)`, cfg.WebhookDeliveriesDays)
+			n, err := s.batchDelete(ctx, `delete from flutics.webhook_deliveries where ctid in (
+				select ctid from flutics.webhook_deliveries where at < now() - ($1::int * interval '1 day') limit $2)`, cfg.WebhookDeliveriesDays)
 			if err != nil {
 				slog.ErrorContext(ctx, "retention prune webhook_deliveries failed", "err", err)
 				pruneErrs = append(pruneErrs, fmt.Errorf("webhook_deliveries: %w", err))
@@ -251,16 +251,16 @@ func (s *Service) RetentionJob(ctx context.Context) error {
 			}
 		}
 		if cfg.AuditDays > 0 {
-			n, err := s.batchDelete(ctx, `delete from meadow.audit_log where ctid in (
-				select ctid from meadow.audit_log where at < now() - ($1::int * interval '1 day') limit $2)`, cfg.AuditDays)
+			n, err := s.batchDelete(ctx, `delete from flutics.audit_log where ctid in (
+				select ctid from flutics.audit_log where at < now() - ($1::int * interval '1 day') limit $2)`, cfg.AuditDays)
 			if err != nil {
 				slog.ErrorContext(ctx, "retention prune audit_log failed", "err", err)
 				pruneErrs = append(pruneErrs, fmt.Errorf("audit_log: %w", err))
 			} else {
 				total += n
 			}
-			n2, err := s.batchDelete(ctx, `delete from meadow.audit_events where ctid in (
-				select ctid from meadow.audit_events where ts < now() - ($1::int * interval '1 day') limit $2)`, cfg.AuditDays)
+			n2, err := s.batchDelete(ctx, `delete from flutics.audit_events where ctid in (
+				select ctid from flutics.audit_events where ts < now() - ($1::int * interval '1 day') limit $2)`, cfg.AuditDays)
 			if err != nil {
 				slog.ErrorContext(ctx, "retention prune audit_events failed", "err", err)
 				pruneErrs = append(pruneErrs, fmt.Errorf("audit_events: %w", err))
@@ -269,8 +269,8 @@ func (s *Service) RetentionJob(ctx context.Context) error {
 			}
 		}
 		if cfg.EmailDays > 0 {
-			n, err := s.batchDelete(ctx, `delete from meadow.email_outbox where ctid in (
-				select ctid from meadow.email_outbox where created_at < now() - ($1::int * interval '1 day') limit $2)`, cfg.EmailDays)
+			n, err := s.batchDelete(ctx, `delete from flutics.email_outbox where ctid in (
+				select ctid from flutics.email_outbox where created_at < now() - ($1::int * interval '1 day') limit $2)`, cfg.EmailDays)
 			if err != nil {
 				slog.ErrorContext(ctx, "retention prune email_outbox failed", "err", err)
 				pruneErrs = append(pruneErrs, fmt.Errorf("email_outbox: %w", err))

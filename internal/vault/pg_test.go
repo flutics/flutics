@@ -4,18 +4,18 @@ import (
 	"context"
 	"testing"
 
+	"github.com/flutics/flutics/internal/auth"
+	"github.com/flutics/flutics/internal/testdb"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/meadow-platform/meadow/internal/auth"
-	"github.com/meadow-platform/meadow/internal/testdb"
 )
 
 func mustInsertWorkspace(t *testing.T, pool *pgxpool.Pool, ctx context.Context, id string) {
 	t.Helper()
 	var org string
-	if err := pool.QueryRow(ctx, `insert into meadow.orgs(slug, name) values ('vault-org','Vault Org') returning id::text`).Scan(&org); err != nil {
+	if err := pool.QueryRow(ctx, `insert into flutics.orgs(slug, name) values ('vault-org','Vault Org') returning id::text`).Scan(&org); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `insert into meadow.workspaces(id, org_id, slug, name) values ($1,$2,'vault-ws','Vault WS')`, id, org); err != nil {
+	if _, err := pool.Exec(ctx, `insert into flutics.workspaces(id, org_id, slug, name) values ($1,$2,'vault-ws','Vault WS')`, id, org); err != nil {
 		t.Fatal(err)
 	}
 }

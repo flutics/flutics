@@ -7,16 +7,16 @@ import (
 	"testing"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/org"
-	"github.com/meadow-platform/meadow/internal/testdb"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/org"
+	"github.com/flutics/flutics/internal/testdb"
 )
 
 func TestCellMeteringAfterOrgResolution(t *testing.T) {
 	pool, cfg, st := testdb.Open(t, "cell_meter")
 	ctx := org.WithContext(context.Background(), org.DefaultID)
 	acme, _ := org.ParseID("00000000-0000-0000-0000-000000000020")
-	_, err := pool.Exec(ctx, `insert into meadow.orgs (id, slug, name, status) values ($1,'acme','Acme','active') on conflict do nothing`, acme.String())
+	_, err := pool.Exec(ctx, `insert into flutics.orgs (id, slug, name, status) values ($1,'acme','Acme','active') on conflict do nothing`, acme.String())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func TestCellMeteringAfterOrgResolution(t *testing.T) {
 		t.Fatal(err)
 	}
 	var n int
-	if err := pool.QueryRow(ctx, `select count(*) from meadow.meter_events where org_id = $1 and meter in ('vcpu_seconds','egress_gb') and window_start = $2`,
+	if err := pool.QueryRow(ctx, `select count(*) from flutics.meter_events where org_id = $1 and meter in ('vcpu_seconds','egress_gb') and window_start = $2`,
 		acme.String(), win).Scan(&n); err != nil {
 		t.Fatal(err)
 	}

@@ -17,10 +17,10 @@ type TxPublisher interface {
 }
 
 // Outbox is the durable, multi-instance queue: events are rows in
-// meadow.event_outbox, written in the same transaction as the change that
+// flutics.event_outbox, written in the same transaction as the change that
 // caused them. Every instance runs dispatchers that claim pending rows with
 // FOR UPDATE SKIP LOCKED, so each event is handled by one instance at a time
-// and survives restarts. A NOTIFY on meadow_outbox wakes dispatchers; a slow
+// and survives restarts. A NOTIFY on flutics_outbox wakes dispatchers; a slow
 // poll covers missed notifications.
 type Outbox struct {
 	DB       *pgxpool.Pool
@@ -46,7 +46,7 @@ func (o *Outbox) Wake() {
 	}
 }
 
-const outboxInsert = `with i as (insert into meadow.event_outbox(event) values ($1) returning 1) select pg_notify('meadow_outbox', '') from i`
+const outboxInsert = `with i as (insert into flutics.event_outbox(event) values ($1) returning 1) select pg_notify('flutics_outbox', '') from i`
 
 // Publish inserts the event on its own (autocommit).
 func (o *Outbox) Publish(ctx context.Context, ev Event) error {
@@ -96,7 +96,7 @@ func (o *Outbox) DispatchOnce(ctx context.Context, h Handler) (int, error) {
 		return 0, err
 	}
 	defer tx.Rollback(bctx)
-	rows, err := tx.Query(bctx, `select seq, event, attempts from meadow.event_outbox
+	rows, err := tx.Query(bctx, `select seq, event, attempts from flutics.event_outbox
 		where processed_at is null and available_at <= now() order by seq limit $1 for update skip locked`, o.Batch)
 	if err != nil {
 		return 0, err
@@ -128,14 +128,14 @@ func (o *Outbox) DispatchOnce(ctx context.Context, h Handler) (int, error) {
 		herr := h(bctx, Delivery{Event: it.ev, Attempt: attempt})
 		switch {
 		case herr == nil:
-			_, err = tx.Exec(bctx, `update meadow.event_outbox set processed_at = now(), processed_by = $2, attempts = $3, last_error = null where seq = $1`,
+			_, err = tx.Exec(bctx, `update flutics.event_outbox set processed_at = now(), processed_by = $2, attempts = $3, last_error = null where seq = $1`,
 				it.seq, o.Instance, attempt)
 		case attempt >= MaxDeliveries:
 			o.Log.Error("event dead-lettered after max deliveries", "event", it.ev.ID, "type", it.ev.Type, "err", herr)
-			_, err = tx.Exec(bctx, `update meadow.event_outbox set processed_at = now(), processed_by = $2, attempts = $3, last_error = $4, dead_letter = true where seq = $1`,
+			_, err = tx.Exec(bctx, `update flutics.event_outbox set processed_at = now(), processed_by = $2, attempts = $3, last_error = $4, dead_letter = true where seq = $1`,
 				it.seq, o.Instance, attempt, herr.Error())
 		default:
-			_, err = tx.Exec(bctx, `update meadow.event_outbox set attempts = $2, last_error = $3, available_at = now() + make_interval(secs => $4) where seq = $1`,
+			_, err = tx.Exec(bctx, `update flutics.event_outbox set attempts = $2, last_error = $3, available_at = now() + make_interval(secs => $4) where seq = $1`,
 				it.seq, attempt, herr.Error(), backoff(attempt).Seconds())
 		}
 		if err != nil {
@@ -151,13 +151,13 @@ func (o *Outbox) DispatchOnce(ctx context.Context, h Handler) (int, error) {
 // Pending counts events not yet processed.
 func (o *Outbox) Pending(ctx context.Context) (int, error) {
 	var n int
-	err := o.DB.QueryRow(ctx, `select count(*) from meadow.event_outbox where processed_at is null`).Scan(&n)
+	err := o.DB.QueryRow(ctx, `select count(*) from flutics.event_outbox where processed_at is null`).Scan(&n)
 	return n, err
 }
 
-// Cleanup removes processed events older than keep (the persisted copy lives in meadow.events).
+// Cleanup removes processed events older than keep (the persisted copy lives in flutics.events).
 func (o *Outbox) Cleanup(ctx context.Context, keep time.Duration) (int64, error) {
-	tag, err := o.DB.Exec(ctx, `delete from meadow.event_outbox where processed_at < now() - make_interval(secs => $1)`, keep.Seconds())
+	tag, err := o.DB.Exec(ctx, `delete from flutics.event_outbox where processed_at < now() - make_interval(secs => $1)`, keep.Seconds())
 	return tag.RowsAffected(), err
 }
 

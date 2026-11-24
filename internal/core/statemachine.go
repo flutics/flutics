@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/flutics/flutics/internal/events"
+	"github.com/flutics/flutics/internal/manifest"
 	"github.com/jackc/pgx/v5"
-	"github.com/meadow-platform/meadow/internal/events"
-	"github.com/meadow-platform/meadow/internal/manifest"
 )
 
 func (s *Service) runTransition(ctx context.Context, tx pgx.Tx, rt *appRuntime, mu *manifest.Mutation, binds map[string]string, id *Identity) (int, error) {

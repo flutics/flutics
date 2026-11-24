@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/configfile"
+	"github.com/flutics/flutics/internal/configfile"
 	"gopkg.in/yaml.v3"
 )
 

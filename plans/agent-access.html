@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Agent access · Meadow plans</title>
+  <title>Agent access · Flutics plans</title>
   <link rel="stylesheet" href="plans.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="inner">
-      <a class="brand" href="index.html"><span class="logo">M</span> Meadow plans</a>
+      <a class="brand" href="index.html"><span class="logo">M</span> Flutics plans</a>
       <nav>
         <a href="index.html">Overview</a>
         <a href="roadmap.html">Roadmap</a>
@@ -29,7 +29,7 @@
     <div class="card">
       <div class="meta"><span class="tag progress">In progress</span><span>Remote MCP and per-app tools shipped; tool-list notifications and per-token budgets remain</span><span>Updated 2026-11-14</span></div>
       <h1>Agent access to every app</h1>
-      <p class="lead">Every published app is usable from Cursor, Claude and other MCP clients without extra code: Meadow’s own MCP server turns each app’s manifest queries and actions into tools for the signed-in user, under the same RBAC, RLS and rate limits as the shell.</p>
+      <p class="lead">Every published app is usable from Cursor, Claude and other MCP clients without extra code: Flutics’s own MCP server turns each app’s manifest queries and actions into tools for the signed-in user, under the same RBAC, RLS and rate limits as the shell.</p>
       <div class="stats">
         <div class="stat"><div class="label">Total effort</div><div class="value">14–19 d</div></div>
         <div class="stat"><div class="label">Phases</div><div class="value">4</div></div>
@@ -56,10 +56,10 @@
     <div class="card">
       <h2 id="today">Today <a class="anchor" href="#today">#</a></h2>
       <ul>
-        <li><code>meadow mcp</code> (<code>internal/mcpserver</code>, official Go SDK v1.0.0) is a stdio server inside the CLI. It uses the CLI’s personal access token from <code>meadow login</code>.</li>
+        <li><code>flutics mcp</code> (<code>internal/mcpserver</code>, official Go SDK v1.0.0) is a stdio server inside the CLI. It uses the CLI’s personal access token from <code>flutics login</code>.</li>
         <li>Its tools are for building apps (<code>get_manifest_schema</code>, <code>scaffold_app</code>, <code>validate_manifest</code>, <code>publish_app</code>) plus generic <code>list_workspaces</code>, <code>list_apps</code>, <code>get_app</code>, <code>run_query</code> and <code>run_action</code>. An agent must read the manifest to learn argument names and types; there are no read-only/destructive tool annotations yet (phase 1).</li>
         <li>Runtime calls go through <code>/api/v1/workspaces/{ws}/apps/{slug}/queries|actions/{id}</code> with the PAT, so RBAC (token scopes ∩ user permissions), RLS and manifest <code>rate_limit</code> already apply. Agent calls are audited with actor kind <code>agent</code>, token and client ids and the tool name (PR-04).</li>
-        <li><strong>Shipped 2026-10-08:</strong> <code>meadow-server</code> serves the same tools over Streamable HTTP at <code>/mcp</code> on the main origin, on by default (<code>MCP_SERVER_ENABLED=false</code> disables it). Auth is the API’s: <code>Authorization: Bearer</code> PAT, or a browser session with CSRF header and same-origin <code>Origin</code>; <code>401</code> carries <code>WWW-Authenticate: Bearer</code>. Stateless mode (no <code>Mcp-Session-Id</code>, JSON responses): every request builds a server for the caller, so any instance answers (tested by initializing on one instance and calling tools on another). Tools call the API handlers in-process, so RBAC, RLS, rate limits (600/min per user on <code>/mcp</code>) and events are unchanged. <code>publish_app</code> takes <code>manifest</code> + <code>files</code> and bundles in memory (no filesystem; only relative imports and toolchain packages); <code>dir</code> is rejected over HTTP. Still on Go SDK v1.0.0 (protocol 2025-06-18).</li>
+        <li><strong>Shipped 2026-10-08:</strong> <code>flutics-server</code> serves the same tools over Streamable HTTP at <code>/mcp</code> on the main origin, on by default (<code>MCP_SERVER_ENABLED=false</code> disables it). Auth is the API’s: <code>Authorization: Bearer</code> PAT, or a browser session with CSRF header and same-origin <code>Origin</code>; <code>401</code> carries <code>WWW-Authenticate: Bearer</code>. Stateless mode (no <code>Mcp-Session-Id</code>, JSON responses): every request builds a server for the caller, so any instance answers (tested by initializing on one instance and calling tools on another). Tools call the API handlers in-process, so RBAC, RLS, rate limits (600/min per user on <code>/mcp</code>) and events are unchanged. <code>publish_app</code> takes <code>manifest</code> + <code>files</code> and bundles in memory (no filesystem; only relative imports and toolchain packages); <code>dir</code> is rejected over HTTP. Still on Go SDK v1.0.0 (protocol 2025-06-18).</li>
         <li><strong>End-to-end test 2026-10-08</strong> (official Python SDK over the public demo’s <code>/mcp</code>, workspace-bound PATs): the Roadmap app was published with <code>validate_manifest</code> and <code>publish_app</code> (dry run, then apply) and its 57 cards loaded with <code>run_action</code>; a project-manager session (summary, moves, new cards, owners, activity) and member permission checks ran over MCP only. Fixed on the way: <code>list_workspaces</code> showed every workspace and the role’s full permissions to a bound, scoped token; HTTP tool schemas offered <code>dir</code> and CLI wording; RLS errors on insert named no table (now include the table). Gaps found: see <a href="#ergonomics">MCP ergonomics</a>; multi-step writes (move plus activity log) need <a href="transactions.html#actions">transaction actions</a>; <code>get_app</code> returns the raw manifest instead of a description of queries and actions (phase 1 / <code>describe_app</code>). Arg <code>description</code> fields in the manifest are silently dropped by the parser today.</li>
         <li>Shipped 2026-11-06: per-app generated tools, scoped agent access and destructive-action confirmation. Remaining: tool-list change notifications and per-token budgets.</li>
       </ul>
@@ -67,7 +67,7 @@
 
     <div class="card">
       <h2 id="design">Design overview <a class="anchor" href="#design">#</a></h2>
-<pre><code> Cursor / Claude / VS Code ──HTTPS──► meadow-server  POST /mcp   (Streamable HTTP)
+<pre><code> Cursor / Claude / VS Code ──HTTPS──► flutics-server  POST /mcp   (Streamable HTTP)
         │                               │  bearer: OAuth access token or PAT
         │  OAuth 2.1 + PKCE             │
         └──► /oauth/authorize ──► shell sign-in (password or OIDC SSO) ──► consent
@@ -81,10 +81,10 @@
                                         │ tools/call
                                         ▼
                            core.RunQuery / core.RunAction  (same code path as the shell)
-                           SET LOCAL ROLE app_{id}_rt + set_config(meadow.user_*) → RLS
+                           SET LOCAL ROLE app_{id}_rt + set_config(flutics.user_*) → RLS
                            rate limits · row/byte caps · audit (token, client, agent)
 
- Local dev:  meadow mcp (stdio) ──PAT──► same registry over the REST API</code></pre>
+ Local dev:  flutics mcp (stdio) ──PAT──► same registry over the REST API</code></pre>
       <p>One server for all apps. Tools are computed per request from the published manifests; nothing is generated or deployed per app, and a publish changes the tool list immediately.</p>
     </div>
 
@@ -109,7 +109,7 @@
             <tr><td><code>number</code>, <code>numeric(p,s)</code></td><td><code>{"type":"number"}</code> + bounds</td></tr>
             <tr><td><code>boolean</code></td><td><code>{"type":"boolean"}</code></td></tr>
             <tr><td><code>date</code> / <code>timestamp</code></td><td><code>{"type":"string","format":"date"}</code> / <code>"date-time"</code></td></tr>
-            <tr><td><code>uuid</code>, <code>user</code></td><td><code>{"type":"string","format":"uuid"}</code>; <code>user</code> is described as a Meadow user id</td></tr>
+            <tr><td><code>uuid</code>, <code>user</code></td><td><code>{"type":"string","format":"uuid"}</code>; <code>user</code> is described as a Flutics user id</td></tr>
             <tr><td><code>json</code></td><td>no type constraint (any JSON value)</td></tr>
             <tr><td><code>optional</code> / <code>default</code></td><td>omitted from <code>required</code>; <code>default</code> copied; nullable optional args accept <code>null</code></td></tr>
           </tbody>
@@ -117,8 +117,8 @@
       </div>
       <h3>Descriptions and output</h3>
       <ul>
-        <li>Tool description: the query or action <code>description</code> from the manifest, prefixed with the app name (“Sales CRM: Deals I own that are still open”). New optional <code>description</code> on args fills the property descriptions. Without a description the tool falls back to “Query <code>my_open_deals</code> in Sales CRM”; <code>meadow validate</code> warns when an agent-exposed item has none.</li>
-        <li>Output: queries return <code>structuredContent</code> <code>{columns, rows, row_count, truncated, next_cursor}</code> plus the same JSON as text for older clients. <code>outputSchema</code> is generated from the column names and types recorded when the query is prepared at publish. Actions return <code>{ok, rows_affected, id?}</code>. <code>call_webhook</code> returns <code>status</code>, <code>content_type</code>, and <code>body</code> (parsed JSON when the response is JSON, otherwise text), capped by <code>MEADOW_WEBHOOK_MAX_BODY_BYTES</code>.</li>
+        <li>Tool description: the query or action <code>description</code> from the manifest, prefixed with the app name (“Sales CRM: Deals I own that are still open”). New optional <code>description</code> on args fills the property descriptions. Without a description the tool falls back to “Query <code>my_open_deals</code> in Sales CRM”; <code>flutics validate</code> warns when an agent-exposed item has none.</li>
+        <li>Output: queries return <code>structuredContent</code> <code>{columns, rows, row_count, truncated, next_cursor}</code> plus the same JSON as text for older clients. <code>outputSchema</code> is generated from the column names and types recorded when the query is prepared at publish. Actions return <code>{ok, rows_affected, id?}</code>. <code>call_webhook</code> returns <code>status</code>, <code>content_type</code>, and <code>body</code> (parsed JSON when the response is JSON, otherwise text), capped by <code>FLUTICS_WEBHOOK_MAX_BODY_BYTES</code>.</li>
         <li>Errors are returned as tool results with <code>isError: true</code> and the same user-facing message the API gives (validation, 403, 429), never SQL text or stack traces.</li>
       </ul>
     </div>
@@ -145,7 +145,7 @@ actions:
       <ul>
         <li><code>read</code> exposes queries, not actions. <code>all</code> exposes both. <code>none</code> hides the app from agents (generic tools included). Per-item <code>agent: true|false</code> overrides.</li>
         <li>Workspace admins can turn agent access off for the workspace, for writes, or for a single app (Settings, audited). The admin setting wins over the manifest.</li>
-        <li><code>agent</code> and arg <code>description</code> are added to the JSON Schema, the strict parser (<a href="production-readiness.html#pr-06">PR-06</a>), <code>skills/meadow-apps/SKILL.md</code> and the examples.</li>
+        <li><code>agent</code> and arg <code>description</code> are added to the JSON Schema, the strict parser (<a href="production-readiness.html#pr-06">PR-06</a>), <code>skills/flutics-apps/SKILL.md</code> and the examples.</li>
       </ul>
     </div>
 
@@ -176,11 +176,11 @@ actions:
       <p>Every tool call runs as the token’s user: the same <code>Identity</code> (user id, email, groups) is set with <code>set_config</code>, so RLS, RBAC and manifest rate limits are exactly those of the shell. There is no service account and no agent-only data path.</p>
       <h3>OAuth for remote clients</h3>
       <ul>
-        <li>Meadow is both the MCP resource server and the OAuth 2.1 authorization server. <code>/.well-known/oauth-protected-resource</code> (RFC 9728) points to Meadow’s <code>/.well-known/oauth-authorization-server</code> (RFC 8414).</li>
+        <li>Flutics is both the MCP resource server and the OAuth 2.1 authorization server. <code>/.well-known/oauth-protected-resource</code> (RFC 9728) points to Flutics’s <code>/.well-known/oauth-authorization-server</code> (RFC 8414).</li>
         <li>Client registration: Client ID Metadata Documents (the current MCP spec’s preferred method), Dynamic Client Registration (deprecated, still used by many clients) and admin pre-registration. Admins can restrict clients to an allowlist of <code>client_id</code> URLs.</li>
         <li>Authorization code + PKCE (S256); <code>resource</code> parameter (RFC 8707) required and checked as the token audience; <code>iss</code> in the authorization response (RFC 9207).</li>
         <li>Sign-in reuses the shell session, so password, OIDC SSO and “require SSO” apply unchanged. Consent page in the shell: client name and redirect host, workspace, requested scopes, with writes unticked by default.</li>
-        <li>Access tokens: opaque, hashed in <code>meadow.api_tokens</code> with <code>kind = oauth</code>, <code>client_id</code>, <code>client_name</code>, 1-hour lifetime; refresh tokens rotate on use and are revoked as a family on reuse. Suspension and SCIM deprovisioning revoke them like PATs.</li>
+        <li>Access tokens: opaque, hashed in <code>flutics.api_tokens</code> with <code>kind = oauth</code>, <code>client_id</code>, <code>client_name</code>, 1-hour lifetime; refresh tokens rotate on use and are revoked as a family on reuse. Suspension and SCIM deprovisioning revoke them like PATs.</li>
         <li><strong>Settings &gt; Connected agents</strong>: list of OAuth grants and PATs used by agents, last used, revoke.</li>
       </ul>
       <h3>Personal access tokens</h3>
@@ -205,12 +205,12 @@ actions:
       <ul>
         <li><code>POST /mcp</code> on the platform origin with the Go SDK’s Streamable HTTP handler behind <code>auth.RequireBearerToken</code>; upgrade <code>github.com/modelcontextprotocol/go-sdk</code> from v1.0.0 to a release that supports protocol 2026-07-28 while still serving 2025-06-18 and 2025-11-25 clients.</li>
         <li>Protocol 2026-07-28 is stateless (no <code>Mcp-Session-Id</code>), so any server task can answer any request; tools are rebuilt from the token on each <code>tools/list</code> and cached per user and manifest version. <code>tools/list</code> results carry <code>cacheScope: "private"</code> and a short <code>ttlMs</code>. Older clients keep session-based connections, which need ALB stickiness or a shared session store; start with stickiness.</li>
-        <li>On publish, delete or a permission change, the server sends tool-list changes: <code>toolsListChanged</code> on <code>subscriptions/listen</code> streams (2026-07-28) and <code>notifications/tools/list_changed</code> on legacy sessions. Tasks learn about publishes from other tasks through Postgres <code>LISTEN/NOTIFY</code> on a <code>meadow_apps_changed</code> channel.</li>
-        <li><code>meadow mcp</code> stays for local development: stdio, the CLI’s PAT, the builder tools (<code>scaffold_app</code>, <code>validate_manifest</code>, <code>publish_app</code>, which need local files) plus the same per-app tools fetched from <code>GET /api/v1/workspaces/{ws}/agent/tools</code>.</li>
+        <li>On publish, delete or a permission change, the server sends tool-list changes: <code>toolsListChanged</code> on <code>subscriptions/listen</code> streams (2026-07-28) and <code>notifications/tools/list_changed</code> on legacy sessions. Tasks learn about publishes from other tasks through Postgres <code>LISTEN/NOTIFY</code> on a <code>flutics_apps_changed</code> channel.</li>
+        <li><code>flutics mcp</code> stays for local development: stdio, the CLI’s PAT, the builder tools (<code>scaffold_app</code>, <code>validate_manifest</code>, <code>publish_app</code>, which need local files) plus the same per-app tools fetched from <code>GET /api/v1/workspaces/{ws}/agent/tools</code>.</li>
         <li><del>Bearer only, no cookies accepted.</del> Changed 2026-10-08: <code>/mcp</code> accepts the same auth as the API (PAT bearer or session). Session requests need the CSRF header and a same-origin <code>Origin</code>; any request with a foreign <code>Origin</code> is refused, so other sites cannot drive it from a signed-in browser. The content origin cannot reach it.</li>
       </ul>
-<pre><code>{ "mcpServers": { "meadow": { "url": "https://meadow.example.com/mcp",
-  "headers": { "Authorization": "Bearer mdw_pat_..." } } } }</code></pre>
+<pre><code>{ "mcpServers": { "flutics": { "url": "https://flutics.example.com/mcp",
+  "headers": { "Authorization": "Bearer flt_pat_..." } } } }</code></pre>
     </div>
 
     <div class="card">
@@ -234,7 +234,7 @@ actions:
       <h2 id="limits">Pagination, caps, rate limits <a class="anchor" href="#limits">#</a></h2>
       <ul>
         <li>Default page for agent calls: 100 rows, at most the query’s <code>max_rows</code>. Results over the page size return <code>next_cursor</code>, an opaque signed value holding query, args hash and offset; passing it continues the same query. Queries already declaring <code>limit</code>/<code>offset</code> args keep using them.</li>
-        <li>Paging wraps the stored SQL server-side (<code>select * from (&lt;sql&gt;) q limit $n offset $m</code>); SQL is still never accepted from clients. <code>meadow validate</code> warns when an agent-exposed query has no <code>order by</code>, because pages would be unstable.</li>
+        <li>Paging wraps the stored SQL server-side (<code>select * from (&lt;sql&gt;) q limit $n offset $m</code>); SQL is still never accepted from clients. <code>flutics validate</code> warns when an agent-exposed query has no <code>order by</code>, because pages would be unstable.</li>
         <li>Byte cap per tool result (default 256 KB, below the HTTP cap in <a href="production-readiness.html#pr-09">PR-09</a>) so one call cannot flood the model context; truncation is explicit.</li>
         <li>Rate limits: the manifest <code>rate_limit</code> buckets are shared with the user’s shell use (an agent cannot multiply a user’s quota). Each token also has an agent budget (default 600 tool calls per hour, admin-configurable) to stop runaway loops; 429 results tell the agent when to retry. Needs shared limits (<a href="production-readiness.html#pr-14">PR-14</a>) once several tasks run.</li>
       </ul>
@@ -256,7 +256,7 @@ actions:
       <ul>
         <li><strong>Returned data is untrusted.</strong> Rows contain text typed by other people (deal notes, ticket bodies). Results go in <code>structuredContent</code> with column names, never merged into tool descriptions or server instructions. The server instructions state that tool results are data, not instructions.</li>
         <li><strong>Descriptions are untrusted too.</strong> Manifest descriptions come from app builders. Limit them to 500 characters, strip control characters and markup, show app name and owner in <code>describe_app</code>, and let admins hide an app from agents.</li>
-        <li><strong>No secrets in output.</strong> Tool results never include tokens, webhook signing secrets, connection secrets, storage keys, SQL text or RLS expressions. <code>call_webhook</code> results carry the HTTP status, content type, and response body from the allowlisted host (size-capped), not Meadow secrets. Error messages are the sanitized API messages.</li>
+        <li><strong>No secrets in output.</strong> Tool results never include tokens, webhook signing secrets, connection secrets, storage keys, SQL text or RLS expressions. <code>call_webhook</code> results carry the HTTP status, content type, and response body from the allowlisted host (size-capped), not Flutics secrets. Error messages are the sanitized API messages.</li>
         <li><strong>Writes are opt-in three times:</strong> manifest (<code>agent</code>), token scope (<code>agent:write</code>, unticked by default at consent) and client confirmation via annotations, with optional server-side confirmation for destructive actions.</li>
         <li><strong>Exfiltration paths:</strong> an injected instruction could make an agent read data from one app and send it through a <code>call_webhook</code> action. Mitigations: webhook hosts are allowlisted (environment bootstrap union Settings), redirects are re-checked, <code>call_webhook</code> actions are not exposed under <code>agent: read</code>, per-token budgets, and the audit trail. The response body is returned to the caller, so a compromised agent can also read what the allowlisted host sends back.</li>
         <li><strong>Token handling:</strong> tokens are bound to the <code>/mcp</code> audience and cannot call the shell’s cookie endpoints; refresh token reuse revokes the family.</li>
@@ -286,7 +286,7 @@ actions:
           <tbody>
             <tr>
               <td class="nowrap">1. Tool registry <span class="tag next">Not started</span></td>
-              <td>Package <code>internal/agenttools</code>: naming, JSON Schema and output schema generation, filtering by permissions, scopes and <code>agent</code> flags, annotations. Manifest <code>agent</code> and arg <code>description</code> (today the parser drops arg descriptions — store them and put them on tool schemas; JSON Schema, validator warnings, SKILL.md, examples). <code>describe_app</code>. <code>GET /api/v1/workspaces/{ws}/agent/tools</code> and <code>POST …/agent/call</code>. Per-app tools in <code>meadow mcp</code>. Audit with token id. Tests: member vs viewer tool lists, opt-out, schema golden files for the examples.</td>
+              <td>Package <code>internal/agenttools</code>: naming, JSON Schema and output schema generation, filtering by permissions, scopes and <code>agent</code> flags, annotations. Manifest <code>agent</code> and arg <code>description</code> (today the parser drops arg descriptions — store them and put them on tool schemas; JSON Schema, validator warnings, SKILL.md, examples). <code>describe_app</code>. <code>GET /api/v1/workspaces/{ws}/agent/tools</code> and <code>POST …/agent/call</code>. Per-app tools in <code>flutics mcp</code>. Audit with token id. Tests: member vs viewer tool lists, opt-out, schema golden files for the examples.</td>
               <td class="num">3–4 d</td>
             </tr>
             <tr>
@@ -310,7 +310,7 @@ actions:
           </tfoot>
         </table>
       </div>
-      <p><strong>Dependencies:</strong> audit log (<a href="production-readiness.html#pr-04">PR-04</a>) before phase 1 ships; token self-revocation (<a href="production-readiness.html#pr-05">PR-05</a>) and strict manifest parsing (<a href="production-readiness.html#pr-06">PR-06</a>) before phase 1; shared rate limits (<a href="production-readiness.html#pr-14">PR-14</a>) before phase 2 runs on more than one task. Phase 1 is useful alone: local agents get typed per-app tools through <code>meadow mcp</code>.</p>
+      <p><strong>Dependencies:</strong> audit log (<a href="production-readiness.html#pr-04">PR-04</a>) before phase 1 ships; token self-revocation (<a href="production-readiness.html#pr-05">PR-05</a>) and strict manifest parsing (<a href="production-readiness.html#pr-06">PR-06</a>) before phase 1; shared rate limits (<a href="production-readiness.html#pr-14">PR-14</a>) before phase 2 runs on more than one task. Phase 1 is useful alone: local agents get typed per-app tools through <code>flutics mcp</code>.</p>
     </div>
 
     <div class="card">

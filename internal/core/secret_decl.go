@@ -1,6 +1,6 @@
 package core
 
-import "github.com/meadow-platform/meadow/internal/manifest"
+import "github.com/flutics/flutics/internal/manifest"
 
 // declaredSecret reports whether the manifest lists name under secrets:.
 func declaredSecret(m *manifest.Manifest, name string) bool {

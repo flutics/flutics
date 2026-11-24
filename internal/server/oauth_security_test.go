@@ -170,7 +170,7 @@ func TestNarrowedConsentEnforcedOnRefresh(t *testing.T) {
 	_, refresh := oauthTokenPair(t, e, owner, cid, "apps:read apps:execute")
 	grant, err := e.svc.GetOAuthGrant(ctx, e.users["owner"].ID, cid)
 	must(t, err)
-	e.svc.DB.Exec(ctx, `update meadow.oauth_grants set scopes = $2 where id = $1`, grant.ID, []string{"apps:read"})
+	e.svc.DB.Exec(ctx, `update flutics.oauth_grants set scopes = $2 where id = $1`, grant.ID, []string{"apps:read"})
 	form := url.Values{"grant_type": {"refresh_token"}, "client_id": {cid}, "refresh_token": {refresh}}
 	resp := e.anon().req("POST", "/oauth/token", strings.NewReader(form.Encode()), "application/x-www-form-urlencoded")
 	var tok map[string]any
@@ -221,7 +221,7 @@ func TestExpiredAuthCode(t *testing.T) {
 	owner := e.login("owner")
 	cid := registerTestClient(t, e)
 	code := oauthAuthCode(t, e, owner, cid)
-	e.svc.DB.Exec(ctx, `update meadow.oauth_authorization_codes set expires_at = now() - interval '1 minute'`)
+	e.svc.DB.Exec(ctx, `update flutics.oauth_authorization_codes set expires_at = now() - interval '1 minute'`)
 	form := url.Values{"grant_type": {"authorization_code"}, "client_id": {cid}, "code": {code},
 		"redirect_uri": {"http://localhost:9999/cb"}, "code_verifier": {testPKCEVerifier}}
 	resp := e.anon().req("POST", "/oauth/token", strings.NewReader(form.Encode()), "application/x-www-form-urlencoded")

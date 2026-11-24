@@ -1,6 +1,6 @@
 // Package schema defines the telemetry ping (version 1) shared by
-// meadow-server (sender) and meadow-cloud (collector). It has no
-// dependencies so the collector builds without the rest of Meadow.
+// flutics-server (sender) and flutics-cloud (collector). It has no
+// dependencies so the collector builds without the rest of Flutics.
 //
 // Every field is listed in README.md ("Telemetry"). The payload is anonymous
 // and aggregate: no emails, names, hostnames, IP addresses, app or workspace
@@ -20,7 +20,7 @@ const Version = 1
 type Ping struct {
 	Schema         int        `json:"schema"`
 	InstallationID string     `json:"installation_id"` // random UUID stored in the installation's database
-	Version        string     `json:"version"`         // Meadow release
+	Version        string     `json:"version"`         // Flutics release
 	GoVersion      string     `json:"go_version"`
 	OS             string     `json:"os"`
 	Arch           string     `json:"arch"`
@@ -29,7 +29,7 @@ type Ping struct {
 	Features       Features   `json:"features"`
 }
 
-// Deployment describes how Meadow runs.
+// Deployment describes how Flutics runs.
 type Deployment struct {
 	Container string `json:"container"`  // none | docker | kubernetes | ecs
 	Instances int    `json:"instances"`  // server processes seen in the last 2 minutes

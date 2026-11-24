@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/manifest"
-	"github.com/meadow-platform/meadow/internal/rbac"
+	"github.com/flutics/flutics/internal/manifest"
+	"github.com/flutics/flutics/internal/rbac"
 )
 
 // ExportInfo describes an export (view or action) of an app or dataset.
@@ -61,7 +61,7 @@ type querier = rbac.Querier
 // exportOf loads an export definition from an app's live manifest.
 func exportOf(ctx context.Context, q querier, appID, name string) (*manifest.Export, *manifest.Manifest, error) {
 	var mj []byte
-	if err := q.QueryRow(ctx, `select v.manifest from meadow.apps a join meadow.app_versions v on v.id = a.current_version_id where a.id = $1`, appID).Scan(&mj); err != nil {
+	if err := q.QueryRow(ctx, `select v.manifest from flutics.apps a join flutics.app_versions v on v.id = a.current_version_id where a.id = $1`, appID).Scan(&mj); err != nil {
 		return nil, nil, err
 	}
 	m, err := manifest.FromJSON(mj)
@@ -84,7 +84,7 @@ func accessVia(ctx context.Context, q querier, exporterID, exporterWS string, e 
 		return "public", nil, "approved", nil
 	}
 	var id, ttype, status string
-	err := q.QueryRow(ctx, `select id, target_type, status from meadow.data_grants
+	err := q.QueryRow(ctx, `select id, target_type, status from flutics.data_grants
 		where exporter_app_id = $1 and export_name = $2 and ((target_type = 'app' and target_slug = $3) or (target_type = 'workspace' and target_slug = $4))
 		order by (status = 'approved') desc, (status = 'pending') desc limit 1`, exporterID, e.Name, importerSlug, importerWSSlug).Scan(&id, &ttype, &status)
 	if noRows(err) {
@@ -124,7 +124,7 @@ func (s *Service) canApproveFor(ctx context.Context, q querier, exporter *AppInf
 	for _, o := range m.Owners {
 		if g, ok := strings.CutPrefix(o, "group:"); ok {
 			var in bool
-			q.QueryRow(ctx, `select exists(select 1 from meadow.group_members gm join meadow.groups gr on gr.id = gm.group_id
+			q.QueryRow(ctx, `select exists(select 1 from flutics.group_members gm join flutics.groups gr on gr.id = gm.group_id
 				where gm.user_id = $1 and gr.workspace_id = $2 and gr.slug = $3)`, userID, exporter.WorkspaceID, g).Scan(&in)
 			if in {
 				return true
@@ -145,7 +145,7 @@ func (s *Service) syncManifestGrants(ctx context.Context, q querier, appID strin
 		for _, t := range e.ShareWith {
 			typ, slug, _ := strings.Cut(t, ":")
 			declared[e.Name+"|"+typ+"|"+slug] = true
-			if _, err := q.Exec(ctx, `insert into meadow.data_grants(exporter_app_id, export_name, target_type, target_slug, status, source, requested_by, decided_by, decided_at)
+			if _, err := q.Exec(ctx, `insert into flutics.data_grants(exporter_app_id, export_name, target_type, target_slug, status, source, requested_by, decided_by, decided_at)
 				values ($1,$2,$3,$4,'approved','manifest',$5,$5,now())
 				on conflict (exporter_app_id, export_name, target_type, target_slug) do update set status = 'approved', source = 'manifest',
 				  decided_by = excluded.decided_by, decided_at = now()`, appID, e.Name, typ, slug, nullable(actorID)); err != nil {
@@ -153,7 +153,7 @@ func (s *Service) syncManifestGrants(ctx context.Context, q querier, appID strin
 			}
 		}
 	}
-	rows, err := q.Query(ctx, `select id, export_name, target_type, target_slug from meadow.data_grants where exporter_app_id = $1 and source = 'manifest' and status = 'approved'`, appID)
+	rows, err := q.Query(ctx, `select id, export_name, target_type, target_slug from flutics.data_grants where exporter_app_id = $1 and source = 'manifest' and status = 'approved'`, appID)
 	if err != nil {
 		return err
 	}
@@ -167,7 +167,7 @@ func (s *Service) syncManifestGrants(ctx context.Context, q querier, appID strin
 	}
 	rows.Close()
 	for _, id := range stale {
-		if _, err := q.Exec(ctx, `update meadow.data_grants set status = 'revoked', decided_at = now(), decided_by = $2 where id = $1`, id, nullable(actorID)); err != nil {
+		if _, err := q.Exec(ctx, `update flutics.data_grants set status = 'revoked', decided_at = now(), decided_by = $2 where id = $1`, id, nullable(actorID)); err != nil {
 			return err
 		}
 	}
@@ -179,13 +179,13 @@ func (s *Service) syncManifestGrants(ctx context.Context, q querier, appID strin
 // database privilege; writes always go through the exporter's actions.
 func syncImporterPrivileges(ctx context.Context, q querier, importerID string) error {
 	var slug, wsID, wsSlug, schema string
-	if err := q.QueryRow(ctx, `select a.slug, a.workspace_id, w.slug, a.schema_name from meadow.apps a join meadow.workspaces w on w.id = a.workspace_id where a.id = $1`, importerID).
+	if err := q.QueryRow(ctx, `select a.slug, a.workspace_id, w.slug, a.schema_name from flutics.apps a join flutics.workspaces w on w.id = a.workspace_id where a.id = $1`, importerID).
 		Scan(&slug, &wsID, &wsSlug, &schema); err != nil {
 		return err
 	}
 	role := manifest.QuoteIdent(schema + "_rt")
-	rows, err := q.Query(ctx, `select i.exporter_app_id, i.export_name, i.kind, a.workspace_id, a.schema_name from meadow.app_imports i
-		join meadow.apps a on a.id = i.exporter_app_id where i.importer_app_id = $1`, importerID)
+	rows, err := q.Query(ctx, `select i.exporter_app_id, i.export_name, i.kind, a.workspace_id, a.schema_name from flutics.app_imports i
+		join flutics.apps a on a.id = i.exporter_app_id where i.importer_app_id = $1`, importerID)
 	if err != nil {
 		return err
 	}
@@ -233,7 +233,7 @@ func syncImporterPrivileges(ctx context.Context, q querier, importerID string) e
 }
 
 func syncExporterPrivileges(ctx context.Context, q querier, exporterID string) error {
-	rows, err := q.Query(ctx, `select distinct importer_app_id from meadow.app_imports where exporter_app_id = $1`, exporterID)
+	rows, err := q.Query(ctx, `select distinct importer_app_id from flutics.app_imports where exporter_app_id = $1`, exporterID)
 	if err != nil {
 		return err
 	}
@@ -253,13 +253,13 @@ func syncExporterPrivileges(ctx context.Context, q querier, exporterID string) e
 }
 
 const grantSelect = `select g.id, a.id, a.slug, a.name, w.slug, g.export_name, g.target_type, g.target_slug,
-	coalesce(case g.target_type when 'app' then (select name from meadow.apps where slug = g.target_slug and workspace_id = a.workspace_id) else (select name from meadow.workspaces where slug = g.target_slug) end, g.target_slug),
+	coalesce(case g.target_type when 'app' then (select name from flutics.apps where slug = g.target_slug and workspace_id = a.workspace_id) else (select name from flutics.workspaces where slug = g.target_slug) end, g.target_slug),
 	g.status, g.source, coalesce(ru.name, ''), g.requested_at, coalesce(du.name, ''), g.decided_at
-	from meadow.data_grants g
-	join meadow.apps a on a.id = g.exporter_app_id
-	join meadow.workspaces w on w.id = a.workspace_id
-	left join meadow.users ru on ru.id = g.requested_by
-	left join meadow.users du on du.id = g.decided_by`
+	from flutics.data_grants g
+	join flutics.apps a on a.id = g.exporter_app_id
+	join flutics.workspaces w on w.id = a.workspace_id
+	left join flutics.users ru on ru.id = g.requested_by
+	left join flutics.users du on du.id = g.decided_by`
 
 func scanGrants(ctx context.Context, q querier, where string, args ...any) ([]GrantInfo, error) {
 	rows, err := q.Query(ctx, grantSelect+" "+where+" order by g.requested_at desc", args...)
@@ -285,7 +285,7 @@ func (s *Service) fillSharing(ctx context.Context, a *AppInfo) error {
 	if err != nil {
 		return err
 	}
-	irows, err := s.DB.Query(ctx, `select i.export_name, a.id, a.name from meadow.app_imports i join meadow.apps a on a.id = i.importer_app_id where i.exporter_app_id = $1 order by a.name`, a.ID)
+	irows, err := s.DB.Query(ctx, `select i.export_name, a.id, a.name from flutics.app_imports i join flutics.apps a on a.id = i.importer_app_id where i.exporter_app_id = $1 order by a.name`, a.ID)
 	if err != nil {
 		return err
 	}
@@ -311,8 +311,8 @@ func (s *Service) fillSharing(ctx context.Context, a *AppInfo) error {
 		}
 	}
 	a.Imports = []ImportInfo{}
-	rows, err := s.DB.Query(ctx, `select i.export_name, i.kind, e.id, e.slug, e.name, e.workspace_id from meadow.app_imports i
-		join meadow.apps e on e.id = i.exporter_app_id where i.importer_app_id = $1 order by e.name, i.export_name`, a.ID)
+	rows, err := s.DB.Query(ctx, `select i.export_name, i.kind, e.id, e.slug, e.name, e.workspace_id from flutics.app_imports i
+		join flutics.apps e on e.id = i.exporter_app_id where i.importer_app_id = $1 order by e.name, i.export_name`, a.ID)
 	if err != nil {
 		return err
 	}
@@ -347,7 +347,7 @@ func (s *Service) fillSharing(ctx context.Context, a *AppInfo) error {
 // datasets, and grants targeting its apps or the workspace itself.
 func (s *Service) ListGrants(ctx context.Context, wsID, wsSlug, userID string) ([]GrantInfo, error) {
 	gs, err := scanGrants(ctx, s.DB, `where a.workspace_id = $1 or (g.target_type = 'workspace' and g.target_slug = $2)
-		or (g.target_type = 'app' and g.target_slug in (select slug from meadow.apps where workspace_id = $1))`, wsID, wsSlug)
+		or (g.target_type = 'app' and g.target_slug in (select slug from flutics.apps where workspace_id = $1))`, wsID, wsSlug)
 	if err != nil {
 		return nil, err
 	}
@@ -376,7 +376,7 @@ func (s *Service) DecideGrant(ctx context.Context, grantID, userID, status strin
 		return errf(400, "status must be approved or revoked")
 	}
 	var exporterID string
-	err := s.DB.QueryRow(ctx, `select g.exporter_app_id from meadow.data_grants g where g.id = $1`, grantID).Scan(&exporterID)
+	err := s.DB.QueryRow(ctx, `select g.exporter_app_id from flutics.data_grants g where g.id = $1`, grantID).Scan(&exporterID)
 	if noRows(err) {
 		return ErrNotFound
 	} else if err != nil {
@@ -394,7 +394,7 @@ func (s *Service) DecideGrant(ctx context.Context, grantID, userID, status strin
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `update meadow.data_grants set status = $2, decided_by = $3, decided_at = now() where id = $1`, grantID, status, userID); err != nil {
+	if _, err := tx.Exec(ctx, `update flutics.data_grants set status = $2, decided_by = $3, decided_at = now() where id = $1`, grantID, status, userID); err != nil {
 		return err
 	}
 	if err := syncExporterPrivileges(ctx, tx, ex.ID); err != nil {
@@ -432,9 +432,9 @@ func (s *Service) ShareExport(ctx context.Context, exporterID, exportName, targe
 	}
 	var exists bool
 	if typ == "app" {
-		s.DB.QueryRow(ctx, `select exists(select 1 from meadow.apps where slug = $1 and workspace_id = $2)`, slug, ex.WorkspaceID).Scan(&exists)
+		s.DB.QueryRow(ctx, `select exists(select 1 from flutics.apps where slug = $1 and workspace_id = $2)`, slug, ex.WorkspaceID).Scan(&exists)
 	} else {
-		s.DB.QueryRow(ctx, `select exists(select 1 from meadow.workspaces where slug = $1)`, slug).Scan(&exists)
+		s.DB.QueryRow(ctx, `select exists(select 1 from flutics.workspaces where slug = $1)`, slug).Scan(&exists)
 	}
 	if !exists {
 		return "", errf(404, "unknown %s %q", typ, slug)
@@ -445,7 +445,7 @@ func (s *Service) ShareExport(ctx context.Context, exporterID, exportName, targe
 	}
 	defer tx.Rollback(ctx)
 	var id string
-	if err := tx.QueryRow(ctx, `insert into meadow.data_grants(exporter_app_id, export_name, target_type, target_slug, status, source, requested_by, decided_by, decided_at)
+	if err := tx.QueryRow(ctx, `insert into flutics.data_grants(exporter_app_id, export_name, target_type, target_slug, status, source, requested_by, decided_by, decided_at)
 		values ($1,$2,$3,$4,'approved','admin',$5,$5,now())
 		on conflict (exporter_app_id, export_name, target_type, target_slug) do update set status = 'approved', decided_by = excluded.decided_by, decided_at = now()
 		returning id`, ex.ID, exportName, typ, slug, userID).Scan(&id); err != nil {

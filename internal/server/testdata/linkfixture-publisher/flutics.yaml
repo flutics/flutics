@@ -45,7 +45,7 @@ tables:
       grades_released: { type: boolean, default: false }
       owner_id:        { type: user, default: $user_id }
     rls:
-      select: "(current_user_kind() = 'internal' and class_id in (select id from classes where owner_id = current_user_id())) or (current_user_kind() = 'anonymous' and id in (select sl.assignment_id from student_links sl where sl.token_hash = encode(meadow_rt.link_token_hash(), 'hex') and sl.revoked_at is null))"
+      select: "(current_user_kind() = 'internal' and class_id in (select id from classes where owner_id = current_user_id())) or (current_user_kind() = 'anonymous' and id in (select sl.assignment_id from student_links sl where sl.token_hash = encode(flutics_rt.link_token_hash(), 'hex') and sl.revoked_at is null))"
       insert: "current_user_kind() = 'internal' and class_id in (select id from classes where owner_id = current_user_id())"
       update: "current_user_kind() = 'internal' and class_id in (select id from classes where owner_id = current_user_id())"
       delete: "current_user_kind() = 'internal' and class_id in (select id from classes where owner_id = current_user_id())"
@@ -62,7 +62,7 @@ tables:
       required:           { type: boolean, default: true }
     indexes: [[assignment_id, position]]
     rls:
-      select: "current_user_kind() = 'internal' and assignment_id in (select a.id from assignments a join classes c on c.id = a.class_id where c.owner_id = current_user_id()) or assignment_id in (select sl.assignment_id from student_links sl join assignments a on a.id = sl.assignment_id where sl.token_hash = encode(meadow_rt.link_token_hash(), 'hex') and sl.revoked_at is null and a.status = 'published')"
+      select: "current_user_kind() = 'internal' and assignment_id in (select a.id from assignments a join classes c on c.id = a.class_id where c.owner_id = current_user_id()) or assignment_id in (select sl.assignment_id from student_links sl join assignments a on a.id = sl.assignment_id where sl.token_hash = encode(flutics_rt.link_token_hash(), 'hex') and sl.revoked_at is null and a.status = 'published')"
       insert: "current_user_kind() = 'internal' and assignment_id in (select a.id from assignments a join classes c on c.id = a.class_id where c.owner_id = current_user_id())"
       update: "current_user_kind() = 'internal' and assignment_id in (select a.id from assignments a join classes c on c.id = a.class_id where c.owner_id = current_user_id())"
       delete: "current_user_kind() = 'internal' and assignment_id in (select a.id from assignments a join classes c on c.id = a.class_id where c.owner_id = current_user_id())"
@@ -76,9 +76,9 @@ tables:
       last_opened_at: { type: timestamp }
     indexes: [[assignment_id, student_id], [token_hash]]
     rls:
-      select: "current_user_kind() = 'internal' and student_id in (select s.id from students s join classes c on c.id = s.class_id where c.owner_id = current_user_id()) or token_hash = encode(meadow_rt.link_token_hash(), 'hex')"
+      select: "current_user_kind() = 'internal' and student_id in (select s.id from students s join classes c on c.id = s.class_id where c.owner_id = current_user_id()) or token_hash = encode(flutics_rt.link_token_hash(), 'hex')"
       insert: "current_user_kind() = 'internal' and student_id in (select s.id from students s join classes c on c.id = s.class_id where c.owner_id = current_user_id())"
-      update: "current_user_kind() = 'internal' and student_id in (select s.id from students s join classes c on c.id = s.class_id where c.owner_id = current_user_id()) or (current_user_kind() = 'anonymous' and token_hash = encode(meadow_rt.link_token_hash(), 'hex'))"
+      update: "current_user_kind() = 'internal' and student_id in (select s.id from students s join classes c on c.id = s.class_id where c.owner_id = current_user_id()) or (current_user_kind() = 'anonymous' and token_hash = encode(flutics_rt.link_token_hash(), 'hex'))"
       delete: "current_user_kind() = 'internal' and student_id in (select s.id from students s join classes c on c.id = s.class_id where c.owner_id = current_user_id())"
 
   submissions:
@@ -93,9 +93,9 @@ tables:
       feedback:        { type: text, max_length: 4000 }
     indexes: [[assignment_id, student_id]]
     rls:
-      select: "current_user_kind() = 'internal' and assignment_id in (select a.id from assignments a join classes c on c.id = a.class_id where c.owner_id = current_user_id()) or student_id in (select sl.student_id from student_links sl where sl.token_hash = encode(meadow_rt.link_token_hash(), 'hex') and sl.revoked_at is null)"
-      insert: "current_user_kind() = 'internal' or (current_user_kind() = 'anonymous' and student_id in (select sl.student_id from student_links sl join assignments a on a.id = sl.assignment_id where sl.token_hash = encode(meadow_rt.link_token_hash(), 'hex') and sl.revoked_at is null and a.status = 'published'))"
-      update: "current_user_kind() = 'internal' and assignment_id in (select a.id from assignments a join classes c on c.id = a.class_id where c.owner_id = current_user_id()) or (current_user_kind() = 'anonymous' and student_id in (select sl.student_id from student_links sl where sl.token_hash = encode(meadow_rt.link_token_hash(), 'hex') and sl.revoked_at is null) and status in ('in_progress', 'submitted'))"
+      select: "current_user_kind() = 'internal' and assignment_id in (select a.id from assignments a join classes c on c.id = a.class_id where c.owner_id = current_user_id()) or student_id in (select sl.student_id from student_links sl where sl.token_hash = encode(flutics_rt.link_token_hash(), 'hex') and sl.revoked_at is null)"
+      insert: "current_user_kind() = 'internal' or (current_user_kind() = 'anonymous' and student_id in (select sl.student_id from student_links sl join assignments a on a.id = sl.assignment_id where sl.token_hash = encode(flutics_rt.link_token_hash(), 'hex') and sl.revoked_at is null and a.status = 'published'))"
+      update: "current_user_kind() = 'internal' and assignment_id in (select a.id from assignments a join classes c on c.id = a.class_id where c.owner_id = current_user_id()) or (current_user_kind() = 'anonymous' and student_id in (select sl.student_id from student_links sl where sl.token_hash = encode(flutics_rt.link_token_hash(), 'hex') and sl.revoked_at is null) and status in ('in_progress', 'submitted'))"
       delete: "current_user_kind() = 'internal' and assignment_id in (select a.id from assignments a join classes c on c.id = a.class_id where c.owner_id = current_user_id())"
 
   answers:
@@ -110,17 +110,17 @@ tables:
       feedback:      { type: text, max_length: 2000 }
     indexes: [[submission_id, question_id]]
     rls:
-      select: "current_user_kind() = 'internal' and submission_id in (select s.id from submissions s join assignments a on a.id = s.assignment_id join classes c on c.id = a.class_id where c.owner_id = current_user_id()) or submission_id in (select s.id from submissions s join student_links sl on sl.student_id = s.student_id and sl.assignment_id = s.assignment_id where sl.token_hash = encode(meadow_rt.link_token_hash(), 'hex') and sl.revoked_at is null)"
-      insert: "current_user_kind() = 'internal' or (current_user_kind() = 'anonymous' and submission_id in (select s.id from submissions s join student_links sl on sl.student_id = s.student_id and sl.assignment_id = s.assignment_id where sl.token_hash = encode(meadow_rt.link_token_hash(), 'hex') and sl.revoked_at is null))"
-      update: "current_user_kind() = 'internal' and submission_id in (select s.id from submissions s join assignments a on a.id = s.assignment_id join classes c on c.id = a.class_id where c.owner_id = current_user_id()) or (current_user_kind() = 'anonymous' and submission_id in (select s.id from submissions s join student_links sl on sl.student_id = s.student_id where sl.token_hash = encode(meadow_rt.link_token_hash(), 'hex') and sl.revoked_at is null) and (select status from submissions where id = submission_id) not in ('submitted', 'graded'))"
+      select: "current_user_kind() = 'internal' and submission_id in (select s.id from submissions s join assignments a on a.id = s.assignment_id join classes c on c.id = a.class_id where c.owner_id = current_user_id()) or submission_id in (select s.id from submissions s join student_links sl on sl.student_id = s.student_id and sl.assignment_id = s.assignment_id where sl.token_hash = encode(flutics_rt.link_token_hash(), 'hex') and sl.revoked_at is null)"
+      insert: "current_user_kind() = 'internal' or (current_user_kind() = 'anonymous' and submission_id in (select s.id from submissions s join student_links sl on sl.student_id = s.student_id and sl.assignment_id = s.assignment_id where sl.token_hash = encode(flutics_rt.link_token_hash(), 'hex') and sl.revoked_at is null))"
+      update: "current_user_kind() = 'internal' and submission_id in (select s.id from submissions s join assignments a on a.id = s.assignment_id join classes c on c.id = a.class_id where c.owner_id = current_user_id()) or (current_user_kind() = 'anonymous' and submission_id in (select s.id from submissions s join student_links sl on sl.student_id = s.student_id where sl.token_hash = encode(flutics_rt.link_token_hash(), 'hex') and sl.revoked_at is null) and (select status from submissions where id = submission_id) not in ('submitted', 'graded'))"
       delete: "current_user_kind() = 'internal' and submission_id in (select s.id from submissions s join assignments a on a.id = s.assignment_id join classes c on c.id = a.class_id where c.owner_id = current_user_id())"
     hooks:
       - |
         create or replace function {schema}.guard_student_answer() returns trigger
-        language plpgsql set search_path = {schema}, meadow_rt, pg_catalog as $$
+        language plpgsql set search_path = {schema}, flutics_rt, pg_catalog as $$
         declare st text;
         begin
-          if meadow_rt.current_user_kind() = 'internal' then
+          if flutics_rt.current_user_kind() = 'internal' then
           return NEW;
         end if;
           select s.status into st from submissions s where s.id = NEW.submission_id;
@@ -129,8 +129,8 @@ tables:
           end if;
           return NEW;
         end $$;
-        drop trigger if exists meadow_guard_student_answer on {schema}.answers;
-        create trigger meadow_guard_student_answer before insert or update on {schema}.answers
+        drop trigger if exists flutics_guard_student_answer on {schema}.answers;
+        create trigger flutics_guard_student_answer before insert or update on {schema}.answers
           for each row execute function {schema}.guard_student_answer();
 
 queries:
@@ -425,9 +425,9 @@ exports:
              s.submitted_at, s.total_score, s.feedback as submission_feedback
       from student_links sl
       join assignments a on a.id = sl.assignment_id
-      join meadow_users u on u.id = a.owner_id
+      join flutics_users u on u.id = a.owner_id
       left join submissions s on s.assignment_id = a.id and s.student_id = sl.student_id
-      where sl.token_hash = encode(meadow_rt.link_token_hash(), 'hex')
+      where sl.token_hash = encode(flutics_rt.link_token_hash(), 'hex')
         and sl.revoked_at is null
         and a.status in ('published', 'closed')
       limit 1
@@ -459,7 +459,7 @@ exports:
       from questions q
       join assignments a on a.id = q.assignment_id
       join student_links sl on sl.assignment_id = a.id
-        and sl.token_hash = encode(meadow_rt.link_token_hash(), 'hex')
+        and sl.token_hash = encode(flutics_rt.link_token_hash(), 'hex')
         and sl.revoked_at is null
       left join submissions s on s.assignment_id = a.id and s.student_id = sl.student_id
       left join answers an on an.submission_id = s.id and an.question_id = q.id

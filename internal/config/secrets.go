@@ -6,10 +6,10 @@ import (
 )
 
 // WebhookSigningSecrets returns current and previous HMAC secrets for outbound webhooks.
-// signName selects MEADOW_SECRET_<SIGN> (and _PREVIOUS) when non-empty.
+// signName selects FLUTICS_SECRET_<SIGN> (and _PREVIOUS) when non-empty.
 func WebhookSigningSecrets(signName string, cfg Config) []string {
 	if signName != "" {
-		base := "MEADOW_SECRET_" + strings.ToUpper(signName)
+		base := "FLUTICS_SECRET_" + strings.ToUpper(signName)
 		cur := strings.TrimSpace(os.Getenv(base))
 		prev := strings.TrimSpace(os.Getenv(base + "_PREVIOUS"))
 		return dedupeSecrets(cur, prev)

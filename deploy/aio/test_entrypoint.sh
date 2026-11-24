@@ -1,14 +1,14 @@
 #!/bin/sh
-# Exercise the real meadow-aio entrypoint (fresh + legacy data dirs).
+# Exercise the real flutics-aio entrypoint (fresh + legacy data dirs).
 set -eu
 
 MODE="${1:?mode}"
 DATA_ROOT="${2:?data root}"
 ROOT="$(cd "$(dirname "$0")" && pwd)"
-export AIO_PG_PORT="${MEADOW_AIO_PG_PORT:-55432}"
+export AIO_PG_PORT="${FLUTICS_AIO_PG_PORT:-55432}"
 export PGPORT="$AIO_PG_PORT"
-MEADOW_SERVER="${MEADOW_SERVER_BIN:?MEADOW_SERVER_BIN}"
-MEADOW_WEB_DIR="${MEADOW_WEB_DIR:?MEADOW_WEB_DIR}"
+FLUTICS_SERVER="${FLUTICS_SERVER_BIN:?FLUTICS_SERVER_BIN}"
+FLUTICS_WEB_DIR="${FLUTICS_WEB_DIR:?FLUTICS_WEB_DIR}"
 
 ensure_pg_tools() {
   for ver in 17 16 15; do
@@ -27,14 +27,14 @@ if ! id postgres >/dev/null 2>&1; then
   echo "postgres OS user required" >&2
   exit 1
 fi
-if ! id meadow >/dev/null 2>&1; then
-  useradd -r -M -s /bin/sh meadow 2>/dev/null || adduser -D -H meadow 2>/dev/null || {
-    echo "meadow OS user required" >&2
+if ! id flutics >/dev/null 2>&1; then
+  useradd -r -M -s /bin/sh flutics 2>/dev/null || adduser -D -H flutics 2>/dev/null || {
+    echo "flutics OS user required" >&2
     exit 1
   }
 fi
 
-WRAP="/var/tmp/meadow-aio-wrap-$$"
+WRAP="/var/tmp/flutics-aio-wrap-$$"
 rm -rf "$WRAP"
 mkdir -p "$WRAP"
 chmod 755 "$WRAP"
@@ -52,11 +52,11 @@ echo "su-exec shim: no runuser/su-exec" >&2
 exit 1
 EOF
 chmod 755 "$WRAP/su-exec"
-cat > "$WRAP/meadow-server" <<EOF
+cat > "$WRAP/flutics-server" <<EOF
 #!/bin/sh
-exec "$MEADOW_SERVER" "\$@"
+exec "$FLUTICS_SERVER" "\$@"
 EOF
-chmod 755 "$WRAP/meadow-server"
+chmod 755 "$WRAP/flutics-server"
 export PATH="$WRAP:$PATH"
 
 rand_hex() {
@@ -73,7 +73,7 @@ wait_healthz() {
       echo "entrypoint exited before /healthz" >&2
       return 1
     fi
-    if curl -sf "http://127.0.0.1:${MEADOW_TEST_PORT:-8080}/healthz" >/dev/null 2>&1; then
+    if curl -sf "http://127.0.0.1:${FLUTICS_TEST_PORT:-8080}/healthz" >/dev/null 2>&1; then
       return 0
     fi
     sleep 1
@@ -82,18 +82,18 @@ wait_healthz() {
 }
 
 run_entrypoint() {
-  MEADOW_AIO_DATA_DIR="$DATA_ROOT" \
-  MEADOW_AIO_DEPLOY_DIR="$ROOT" \
-  MEADOW_PUBLIC_URL="${MEADOW_PUBLIC_URL:-https://aio-test.example}" \
-  MEADOW_CONTENT_URL="${MEADOW_CONTENT_URL:-https://apps.aio-test.example.net}" \
-  MEADOW_BOOTSTRAP_ADMIN_EMAIL="${MEADOW_BOOTSTRAP_ADMIN_EMAIL:-admin@aio-test.example}" \
-  MEADOW_BOOTSTRAP_ADMIN_PASSWORD="${MEADOW_BOOTSTRAP_ADMIN_PASSWORD:-test-bootstrap-pass}" \
-  MEADOW_WEB_DIR="$MEADOW_WEB_DIR" \
-  MEADOW_TOOLCHAIN_DIR="${MEADOW_TOOLCHAIN_DIR:-$MEADOW_WEB_DIR}" \
-  MEADOW_ADDR=":${MEADOW_TEST_PORT:-8080}" \
-  MEADOW_CONTENT_ADDR=":${MEADOW_TEST_CONTENT_PORT:-8081}" \
-  MEADOW_TELEMETRY=off \
-  PATH="$WRAP:$(dirname "$MEADOW_SERVER"):$PATH" \
+  FLUTICS_AIO_DATA_DIR="$DATA_ROOT" \
+  FLUTICS_AIO_DEPLOY_DIR="$ROOT" \
+  FLUTICS_PUBLIC_URL="${FLUTICS_PUBLIC_URL:-https://aio-test.example}" \
+  FLUTICS_CONTENT_URL="${FLUTICS_CONTENT_URL:-https://apps.aio-test.example.net}" \
+  FLUTICS_BOOTSTRAP_ADMIN_EMAIL="${FLUTICS_BOOTSTRAP_ADMIN_EMAIL:-admin@aio-test.example}" \
+  FLUTICS_BOOTSTRAP_ADMIN_PASSWORD="${FLUTICS_BOOTSTRAP_ADMIN_PASSWORD:-test-bootstrap-pass}" \
+  FLUTICS_WEB_DIR="$FLUTICS_WEB_DIR" \
+  FLUTICS_TOOLCHAIN_DIR="${FLUTICS_TOOLCHAIN_DIR:-$FLUTICS_WEB_DIR}" \
+  FLUTICS_ADDR=":${FLUTICS_TEST_PORT:-8080}" \
+  FLUTICS_CONTENT_ADDR=":${FLUTICS_TEST_CONTENT_PORT:-8081}" \
+  FLUTICS_TELEMETRY=off \
+  PATH="$WRAP:$(dirname "$FLUTICS_SERVER"):$PATH" \
   sh "$ROOT/entrypoint.sh" &
   EP_PID=$!
   if ! wait_healthz; then
@@ -127,10 +127,10 @@ case "$MODE" in
     ;;
   legacy)
     rm -rf "$DATA_ROOT"
-    mkdir -p "$DATA_ROOT/postgres" "$DATA_ROOT/meadow" "$DATA_ROOT/secret"
+    mkdir -p "$DATA_ROOT/postgres" "$DATA_ROOT/flutics" "$DATA_ROOT/secret"
     chmod 755 "$DATA_ROOT"
     chown -R postgres:postgres "$DATA_ROOT/postgres"
-    chown meadow:meadow "$DATA_ROOT/meadow"
+    chown flutics:flutics "$DATA_ROOT/flutics"
     PGDATA="$DATA_ROOT/postgres"
     runuser -u postgres -- initdb -D "$PGDATA" --encoding=UTF8 --locale=C
     {
@@ -139,22 +139,22 @@ case "$MODE" in
       echo "port = $AIO_PG_PORT"
     } >> "$PGDATA/postgresql.conf"
     {
-      echo '# meadow-aio-postgres-backup: local superuser for pg_dump'
+      echo '# flutics-aio-postgres-backup: local superuser for pg_dump'
       echo 'host all postgres 127.0.0.1/32 trust'
     } >> "$PGDATA/pg_hba.conf"
     runuser -u postgres -- pg_ctl -D "$PGDATA" -w -l "$PGDATA/server.log" start
-    _meadow_pw="$(rand_hex 16)"
-    printf '%s' "$_meadow_pw" > "$PGDATA/.meadow_pw"
-    chmod 600 "$PGDATA/.meadow_pw"
-    chown postgres:postgres "$PGDATA/.meadow_pw"
+    _flutics_pw="$(rand_hex 16)"
+    printf '%s' "$_flutics_pw" > "$PGDATA/.flutics_pw"
+    chmod 600 "$PGDATA/.flutics_pw"
+    chown postgres:postgres "$PGDATA/.flutics_pw"
     runuser -u postgres -- psql -h "$PGDATA" -p "$AIO_PG_PORT" -v ON_ERROR_STOP=1 postgres <<EOSQL
-CREATE ROLE meadow WITH LOGIN PASSWORD '${_meadow_pw}' CREATEROLE;
-CREATE DATABASE meadow OWNER meadow;
+CREATE ROLE flutics WITH LOGIN PASSWORD '${_flutics_pw}' CREATEROLE;
+CREATE DATABASE flutics OWNER flutics;
 EOSQL
     runuser -u postgres -- pg_ctl -D "$PGDATA" -m fast -w stop
     chown -R postgres:postgres "$PGDATA" 2>/dev/null || true
-    mkdir -p "$DATA_ROOT/meadow" "$DATA_ROOT/secret"
-    chown meadow:meadow "$DATA_ROOT/meadow" 2>/dev/null || true
+    mkdir -p "$DATA_ROOT/flutics" "$DATA_ROOT/secret"
+    chown flutics:flutics "$DATA_ROOT/flutics" 2>/dev/null || true
     run_entrypoint
     hba_no_trust || exit 3
     [ -f "$PGDATA/.backup_pw" ] || exit 4

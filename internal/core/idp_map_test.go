@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/configfile"
+	"github.com/flutics/flutics/internal/configfile"
 	"gopkg.in/yaml.v3"
 )
 
@@ -22,7 +22,7 @@ func mappedRole(t *testing.T, f *fixture, ws *Workspace, name string) string {
 	return ""
 }
 
-// renderConfig is what an operator sees after `meadow infra import`: the YAML
+// renderConfig is what an operator sees after `flutics infra import`: the YAML
 // committed to git, so a leak here is a leak in the repository.
 func renderConfig(t *testing.T, doc *configfile.Document) string {
 	t.Helper()
@@ -34,7 +34,7 @@ func renderConfig(t *testing.T, doc *configfile.Document) string {
 func userRoleNames(t *testing.T, f *fixture, ws *Workspace, userID string) []string {
 	t.Helper()
 	var names []string
-	rows, err := f.s.DB.Query(ctx, `select r.name from meadow.role_bindings rb join meadow.roles r on r.id = rb.role_id
+	rows, err := f.s.DB.Query(ctx, `select r.name from flutics.role_bindings rb join flutics.roles r on r.id = rb.role_id
 		where rb.workspace_id = $1 and rb.subject_type = 'user' and rb.subject_id = $2 order by r.name`, ws.ID, userID)
 	must(t, err)
 	defer rows.Close()
@@ -200,11 +200,11 @@ func TestIdPRulesLeaveManualGroupsAlone(t *testing.T) {
 func TestInstanceIdentityApplyIdempotent(t *testing.T) {
 	f := setup(t)
 	doc := parseConfig(t, `
-apiVersion: meadow/v1
+apiVersion: flutics/v1
 identity:
   oidc:
     issuer: https://idp.test
-    client_id: meadow-client
+    client_id: flutics-client
     enabled: true
     jit: true
     groups_claim: groups
@@ -221,7 +221,7 @@ identity:
 	}
 	cfg, err := f.s.GetIdP(ctx, "", false)
 	must(t, err)
-	if !cfg.Instance || cfg.Issuer != "https://idp.test" || cfg.ClientID != "meadow-client" || !cfg.Enabled || !cfg.JIT {
+	if !cfg.Instance || cfg.Issuer != "https://idp.test" || cfg.ClientID != "flutics-client" || !cfg.Enabled || !cfg.JIT {
 		t.Fatalf("instance provider = %+v", cfg)
 	}
 	if len(cfg.SSOEmailDomains) != 1 || cfg.SSOEmailDomains[0] != "t.test" {
@@ -263,7 +263,7 @@ func TestInstanceIdentityExportRoundTrips(t *testing.T) {
 	if strings.Contains(raw, secret) {
 		t.Fatalf("export leaked the client secret:\n%s", raw)
 	}
-	if !strings.Contains(raw, "from_env") || !strings.Contains(raw, "MEADOW_OIDC_CLIENT_SECRET") {
+	if !strings.Contains(raw, "from_env") || !strings.Contains(raw, "FLUTICS_OIDC_CLIENT_SECRET") {
 		t.Fatalf("export must name the environment variable:\n%s", raw)
 	}
 	doc, err := configfile.Parse([]byte(raw))
@@ -319,7 +319,7 @@ func TestInstanceIdentityExportIncludesEmptyMappings(t *testing.T) {
 // without the value ever entering the file.
 func TestInstanceIdentitySecretFromEnv(t *testing.T) {
 	f := setup(t)
-	t.Setenv("MEADOW_OIDC_CLIENT_SECRET_TEST", "rotated-secret")
+	t.Setenv("FLUTICS_OIDC_CLIENT_SECRET_TEST", "rotated-secret")
 	doc := parseConfig(t, `
 identity:
   oidc:
@@ -327,7 +327,7 @@ identity:
     client_id: cid
     enabled: true
     client_secret:
-      from_env: MEADOW_OIDC_CLIENT_SECRET_TEST
+      from_env: FLUTICS_OIDC_CLIENT_SECRET_TEST
 `)
 	if _, err := f.s.ApplyInstanceIdentity(ctx, f.owner.ID, doc, false); err != nil {
 		t.Fatal(err)
@@ -345,7 +345,7 @@ identity:
 		t.Fatalf("second apply drifted: %+v", again.Changes)
 	}
 	// A rotated variable is a change.
-	t.Setenv("MEADOW_OIDC_CLIENT_SECRET_TEST", "rotated-again")
+	t.Setenv("FLUTICS_OIDC_CLIENT_SECRET_TEST", "rotated-again")
 	plan, err := f.s.ApplyInstanceIdentity(ctx, f.owner.ID, doc, true)
 	must(t, err)
 	if len(plan.Changes) == 0 {
@@ -357,7 +357,7 @@ identity:
 	if strings.Contains(renderConfig(t, exp.Document), "rotated-secret") {
 		t.Fatal("secret value in export")
 	}
-	os.Unsetenv("MEADOW_OIDC_CLIENT_SECRET_TEST")
+	os.Unsetenv("FLUTICS_OIDC_CLIENT_SECRET_TEST")
 }
 
 // Two rules that grant the same role are one binding: removing either rule
@@ -402,7 +402,7 @@ func TestIdPRulesOverlappingMappingsKeepRole(t *testing.T) {
 }
 
 // A platform document with only mappings must not create an empty provider row
-// that would shadow a MEADOW_OIDC_* deployment.
+// that would shadow a FLUTICS_OIDC_* deployment.
 func TestInstanceIdentityMappingsOnlyKeepsEnvProvider(t *testing.T) {
 	f := setup(t)
 	f.s.Cfg.OIDCIssuer = "https://env.test"
@@ -423,7 +423,7 @@ identity:
 		t.Fatalf("env provider shadowed: %+v", cfg)
 	}
 	var rows int
-	if err := f.s.DB.QueryRow(ctx, `select count(*) from meadow.idp_configs where workspace_id is null`).Scan(&rows); err != nil {
+	if err := f.s.DB.QueryRow(ctx, `select count(*) from flutics.idp_configs where workspace_id is null`).Scan(&rows); err != nil {
 		t.Fatal(err)
 	}
 	if rows != 0 {

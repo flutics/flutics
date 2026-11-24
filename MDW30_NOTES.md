@@ -1,4 +1,4 @@
-# MDW-30 — Config as code: `meadow apply`
+# MDW-30 — Config as code: `flutics apply`
 
 Worktree: `/home/node/.openclaw/workspace-turtule/wt-mdw30`
 Branch: `feat/mdw-30-config-as-code`
@@ -13,8 +13,8 @@ Base commit: `caa045873bcf084beb9e547be6118174d9d7724f`
 - [x] `internal/server/config_apply.go` + routes — workspace and instance endpoints, workspace mismatch 422, caller permission checks.
 - [x] `internal/server/config_apply_test.go` — viewer 403, owner apply + second noop, malformed YAML 400, built-in 422 with no write, dry-run no write.
 - [x] `internal/client/client.go` — `ApplyConfig`.
-- [x] `cmd/meadow/main.go` — `meadow apply [FILE] [--dry-run] [--instance] [--workspace WS]`, `printChanges`.
-- [x] `cmd/meadow/apply_test.go` — output formatting + flag/path/dry-run behaviour against a local test server.
+- [x] `cmd/flutics/main.go` — `flutics apply [FILE] [--dry-run] [--instance] [--workspace WS]`, `printChanges`.
+- [x] `cmd/flutics/apply_test.go` — output formatting + flag/path/dry-run behaviour against a local test server.
 - [x] `README.md`, `CHANGELOG.md`, `plans/roadmap.html`, `docs/config-as-code.md`.
 - [x] `go build ./...`.
 - [x] `go vet ./...`.
@@ -22,7 +22,7 @@ Base commit: `caa045873bcf084beb9e547be6118174d9d7724f`
 
 ## Decisions / deviations
 
-- **Connections lookup.** `ListConnections` exposes the workspace alias in `ConnectionInfo.Name`, not the instance connection name, so it cannot resolve `connections[].name` for already-enabled connections. `planConnections` resolves enabled rows with one small read-only query on `meadow.workspace_connections` joined to `meadow.connections`, and still uses `ListAvailableConnections` for not-yet-enabled rows. Recorded here per the brief.
+- **Connections lookup.** `ListConnections` exposes the workspace alias in `ConnectionInfo.Name`, not the instance connection name, so it cannot resolve `connections[].name` for already-enabled connections. `planConnections` resolves enabled rows with one small read-only query on `flutics.workspace_connections` joined to `flutics.connections`, and still uses `ListAvailableConnections` for not-yet-enabled rows. Recorded here per the brief.
 - **Dry runs write nothing, including no audit row.** The brief asks for one audit per apply and for dry-run to write nothing; the dry-run rule wins.
 - **Disabled + unknown connection.** Emits a `noop` change and a warning (`connection "x" is not enabled`) rather than an error, matching the brief.
 - **CLI parses locally only to read `workspace:`.** The API remains authoritative for validation; a local parse failure just leaves the workspace unset so the server can return the real `400`.
@@ -38,11 +38,11 @@ Base commit: `caa045873bcf084beb9e547be6118174d9d7724f`
 (no output — clean)
 ```
 
-### `go test ./internal/configfile ./cmd/meadow -count=1`
+### `go test ./internal/configfile ./cmd/flutics -count=1`
 
 ```
-ok  	github.com/meadow-platform/meadow/internal/configfile	0.014s
-ok  	github.com/meadow-platform/meadow/cmd/meadow	0.018s
+ok  	github.com/flutics/flutics/internal/configfile	0.014s
+ok  	github.com/flutics/flutics/cmd/flutics	0.018s
 ```
 
 ### Targeted core tests
@@ -59,7 +59,7 @@ ok  	github.com/meadow-platform/meadow/cmd/meadow	0.018s
 === RUN   TestApplyWorkspaceConfigDryRunWritesNothing
 --- PASS: TestApplyWorkspaceConfigDryRunWritesNothing (1.84s)
 PASS
-ok  	github.com/meadow-platform/meadow/internal/core	11.796s
+ok  	github.com/flutics/flutics/internal/core	11.796s
 ```
 
 ### Targeted server tests
@@ -70,7 +70,7 @@ ok  	github.com/meadow-platform/meadow/internal/core	11.796s
 --- PASS: TestConfigApplyBuiltinChangeRejected (2.03s)
 --- PASS: TestConfigApplyDryRunWritesNothing (2.01s)
 PASS
-ok  	github.com/meadow-platform/meadow/internal/server	9.295s
+ok  	github.com/flutics/flutics/internal/server	9.295s
 ```
 
 ### Environment note
@@ -81,7 +81,7 @@ toolchain URLs). After running `npm ci --include=dev && npm run build:toolchain`
 in `web/`, `go test ./internal/server -run TestContentOrigin -count=1` passes:
 
 ```
-ok  	github.com/meadow-platform/meadow/internal/server	7.061s
+ok  	github.com/flutics/flutics/internal/server	7.061s
 ```
 
 ## Remaining gaps
@@ -115,15 +115,15 @@ those values on the server. Destructive and silent.
 ```
 == BUILD == OK
 == VET == OK
-ok  github.com/meadow-platform/meadow/internal/configfile 0.021s
-ok  github.com/meadow-platform/meadow/internal/core       298.229s
-ok  github.com/meadow-platform/meadow/internal/server     339.889s
-ok  github.com/meadow-platform/meadow/cmd/meadow          0.023s
+ok  github.com/flutics/flutics/internal/configfile 0.021s
+ok  github.com/flutics/flutics/internal/core       298.229s
+ok  github.com/flutics/flutics/internal/server     339.889s
+ok  github.com/flutics/flutics/cmd/flutics          0.023s
 ```
 
 **Note on an earlier failure.** A first `internal/core` full-suite run failed
 while another agent's `go test` was running against the same
-`meadow_test_core` database (duplicate-key, deadlock and missing-schema errors
+`flutics_test_core` database (duplicate-key, deadlock and missing-schema errors
 from the shared fixture). Re-running with the database idle passes. No test in
 this change is flaky on its own.
 
@@ -165,7 +165,7 @@ includes them, and `connectionDetail` names each field that changes.
 ok  .../internal/configfile 0.043s
 ok  .../internal/core       298.697s
 ok  .../internal/server     341.492s
-ok  .../cmd/meadow          0.024s
+ok  .../cmd/flutics          0.024s
 ```
 
 ## QA round 3 — four blocking defects, all fixed
@@ -197,7 +197,7 @@ with roles now needs `groups:update` as `POST /groups` does; new tests
 `TestConfigApplyConnectionPresence`; partial-apply assertions now fail when the
 role/group is missing rather than silently skipping.
 
-Gates (DB idle): build ok, vet ok, configfile/core/server/cmd/meadow all ok.
+Gates (DB idle): build ok, vet ok, configfile/core/server/cmd/flutics all ok.
 
 ## QA round 4 — approve, no blocking defects
 

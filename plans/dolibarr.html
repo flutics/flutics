@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Dolibarr on Meadow · Meadow plans</title>
+  <title>Dolibarr on Flutics · Flutics plans</title>
   <link rel="stylesheet" href="plans.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="inner">
-      <a class="brand" href="index.html"><span class="logo">M</span> Meadow plans</a>
+      <a class="brand" href="index.html"><span class="logo">M</span> Flutics plans</a>
       <nav>
         <a href="index.html">Overview</a>
         <a href="roadmap.html">Roadmap</a>
@@ -28,20 +28,20 @@
   <main>
     <div class="card">
       <div class="meta"><span class="tag deferred">Deferred</span><span>Plan only, nothing built</span><span>Written 2026-10-08</span></div>
-      <h1>Dolibarr on Meadow: example apps and importer</h1>
+      <h1>Dolibarr on Flutics: example apps and importer</h1>
 <p>Goal: companion apps (maintained outside this repo) that cover what a small company uses
 Dolibarr ERP/CRM for (third parties, contacts, products/services, proposals,
 orders, invoices, payments, supplier side, projects/tasks), plus one importer
 that brings an existing (old) Dolibarr instance's data into them.</p>
 <p>Short verdict: <strong>importing the data and browsing/editing master data is
-moderate work and fits Meadow today. Recreating Dolibarr's document workflow
+moderate work and fits Flutics today. Recreating Dolibarr's document workflow
 (validated numbering, frozen totals, PDFs, attachments, payment allocation) is
-not easy</strong>, because Meadow deliberately has no server-side business logic yet.
+not easy</strong>, because Flutics deliberately has no server-side business logic yet.
 See <a href="#verdict-and-effort">Verdict</a>.</p>
       <ol class="toc">
         <li><a href="#dolibarr-data-model-what-we-import">Dolibarr data model (what we import)</a></li>
-        <li><a href="#meadow-apps">Meadow apps</a></li>
-        <li><a href="#what-meadow-is-missing-to-do-this-well">What Meadow is missing to do this well</a></li>
+        <li><a href="#flutics-apps">Flutics apps</a></li>
+        <li><a href="#what-flutics-is-missing-to-do-this-well">What Flutics is missing to do this well</a></li>
         <li><a href="#verdict-and-effort">Verdict and effort</a></li>
         <li><a href="#open-questions-for-the-user">Open questions for the user</a></li>
       </ol>
@@ -156,7 +156,7 @@ and <code>fk_statut</code> / <code>status</code>. Custom fields live in <code>ll
 <tr>
 <td>Users</td>
 <td><code>llx_user</code>, <code>llx_usergroup(_user)</code></td>
-<td>match to Meadow users by email</td>
+<td>match to Flutics users by email</td>
 </tr>
 <tr>
 <td>Dictionaries</td>
@@ -252,7 +252,7 @@ MariaDB/MySQL container and for a direct read-only connection) and <strong><code
 CSV.</p>
 </div>
 <div class="card">
-<h2 id="meadow-apps">2. Meadow apps <a class="anchor" href="#meadow-apps">#</a></h2>
+<h2 id="flutics-apps">2. Flutics apps <a class="anchor" href="#flutics-apps">#</a></h2>
 <p>Five apps plus one dataset and the importer app, all in one workspace (e.g.
 <code>acme-erp</code>). Every imported row keeps <code>dolibarr_id</code> (unique per table) so imports
 are idempotent and links can be rebuilt; <code>dolibarr_ref</code> keeps the original
@@ -407,18 +407,18 @@ in Dolibarr.</p>
 RLS: private projects visible to members only (<code>exists (select 1 from
 project_members m where m.project_id = id and m.user_id = current_user_id())</code>).</p>
 <h3 id="erp-import-dolibarr-import-runs-app-importer-tool">2.8 <code>erp-import</code> — Dolibarr import runs (app) + importer (tool) <a class="anchor" href="#erp-import-dolibarr-import-runs-app-importer-tool">#</a></h3>
-<p>The Meadow app is the control panel; the importer itself runs outside Meadow
-(Meadow has no user-scheduled jobs — its cluster jobs are internal: outbox,
+<p>The Flutics app is the control panel; the importer itself runs outside Flutics
+(Flutics has no user-scheduled jobs — its cluster jobs are internal: outbox,
 cleanup and telemetry. <code>call_webhook</code> can return a capped response body,
 but nothing schedules an import).</p>
 <p>App tables: <code>runs</code> (source kind, Dolibarr version, entity, started_at,
 finished_at, status, <code>counts json</code>, dry_run), <code>run_errors</code> (run, object type,
-dolibarr_id, message), <code>user_map</code> (Dolibarr login/email → Meadow user, editable
+dolibarr_id, message), <code>user_map</code> (Dolibarr login/email → Flutics user, editable
 before a run), <code>settings</code> (which objects to import, entity, default currency).
 UI: runs list with per-object counts, error drill-down, user mapping table.</p>
 <p>Importer tool: a standalone Go module (uses
 <code>internal/client</code> with a personal access token), run as</p>
-<pre><code>meadow login --url https://meadow.example.com --workspace acme-erp
+<pre><code>flutics login --url https://flutics.example.com --workspace acme-erp
 go run ./cmd/dolibarr-importer --source mysql --dsn 'ro:pw@tcp(127.0.0.1:3306)/dolibarr' --entity 1 --dry-run
 go run ./cmd/dolibarr-importer --source api --url https://erp.example.com --api-key $DOLAPIKEY
 </code></pre>
@@ -446,7 +446,7 @@ go run ./cmd/dolibarr-importer --source api --url https://erp.example.com --api-
 see Dolibarr's magic numbers.</p>
 </div>
 <div class="card">
-<h2 id="what-meadow-is-missing-to-do-this-well">3. What Meadow is missing to do this well <a class="anchor" href="#what-meadow-is-missing-to-do-this-well">#</a></h2>
+<h2 id="what-flutics-is-missing-to-do-this-well">3. What Flutics is missing to do this well <a class="anchor" href="#what-flutics-is-missing-to-do-this-well">#</a></h2>
 <p>The two biggest gaps for the invoice workflow — composite transactional actions and numbering sequences —
 have shipped, along with strict manifest parsing and file uploads. The rest of this table stands.</p>
 <p>The reference <code>erp-parties</code>/<code>erp-sales</code>/<code>erp-billing</code> suite and the importer
@@ -535,7 +535,7 @@ not in the platform plan. The platform prerequisites ship.</p>
 <tbody>
 <tr>
 <td>1. Read-mostly migration</td>
-<td>dictionaries dataset, parties, catalog, projects (editable); sales/billing/purchasing as imported, read-only history with list/detail views and reports; importer (<code>mysql</code> source, version mapping, idempotent upserts, run log); bulk actions in Meadow</td>
+<td>dictionaries dataset, parties, catalog, projects (editable); sales/billing/purchasing as imported, read-only history with list/detail views and reports; importer (<code>mysql</code> source, version mapping, idempotent upserts, run log); bulk actions in Flutics</td>
 <td><strong>2.5–3.5 weeks</strong></td>
 </tr>
 <tr>
@@ -552,12 +552,12 @@ not in the platform plan. The platform prerequisites ship.</p>
 </table></div>
 <p><strong>Is it easy?</strong> Getting the data in and making it browsable, searchable and
 reportable is a solid but ordinary job: the Dolibarr schema is well known,
-the mapping is mechanical, and Meadow's tables, RLS, typed queries, exports and
+the mapping is mechanical, and Flutics's tables, RLS, typed queries, exports and
 imports cover it. The hard 20% is everything Dolibarr does on "Validate":
 gap-free numbering, frozen totals with its rounding rules, PDFs, and linking
 payments to invoices atomically. Gap-free numbering ships
 (<code>sequences:</code>); Dolibarr's exact rounding rules, PDFs and atomic payment
-allocation do not, so Phase 2 is still mostly Meadow platform work rather than
+allocation do not, so Phase 2 is still mostly Flutics platform work rather than
 app work. If the
 goal is to retire the old instance, do Phase 1 first and keep Dolibarr (or an
 invoicing SaaS) for issuing invoices until Phase 2 lands.</p>

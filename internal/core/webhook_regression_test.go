@@ -11,8 +11,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/manifest"
-	"github.com/meadow-platform/meadow/internal/vault"
+	"github.com/flutics/flutics/internal/manifest"
+	"github.com/flutics/flutics/internal/vault"
 )
 
 func TestWebhookTransportErrorRedactsURLSecrets(t *testing.T) {

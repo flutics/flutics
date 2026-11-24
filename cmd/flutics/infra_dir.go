@@ -8,8 +8,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/meadow-platform/meadow/internal/client"
-	"github.com/meadow-platform/meadow/internal/configfile"
+	"github.com/flutics/flutics/internal/client"
+	"github.com/flutics/flutics/internal/configfile"
 )
 
 // configTarget is one document in a config directory: platform.yaml at instance

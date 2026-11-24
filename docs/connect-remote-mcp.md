@@ -1,17 +1,17 @@
-# Connect ChatGPT, Grok or Claude to Meadow
+# Connect ChatGPT, Grok or Claude to Flutics
 
-Meadow exposes a **remote MCP server** at:
+Flutics exposes a **remote MCP server** at:
 
 ```text
-https://<your-meadow-domain>/mcp
+https://<your-flutics-domain>/mcp
 ```
 
 Modern MCP clients discover OAuth automatically. You should only need to paste that URL and sign in.
 
 ## Quick setup
 
-1. In ChatGPT, Grok, Claude Desktop, or another MCP client that supports remote servers, add a server URL: `https://<your-meadow-domain>/mcp`.
-2. The client opens Meadow’s sign-in page (password or workspace SSO).
+1. In ChatGPT, Grok, Claude Desktop, or another MCP client that supports remote servers, add a server URL: `https://<your-flutics-domain>/mcp`.
+2. The client opens Flutics’s sign-in page (password or workspace SSO).
 3. Review the consent screen: app name, redirect host, and requested permissions. Access applies to every workspace you belong to; the client passes the workspace on each MCP tool call (see `list_workspaces`).
 4. After you allow access, the client receives OAuth tokens and connects.
 
@@ -32,12 +32,12 @@ Instance admins can register a fixed client under **Settings → OAuth clients**
 
 ## Security notes
 
-- **Permissions** are the intersection of the OAuth scopes you approve and your Meadow RBAC roles. Approving `apps:create` does not grant it if your role is Viewer.
+- **Permissions** are the intersection of the OAuth scopes you approve and your Flutics RBAC roles. Approving `apps:create` does not grant it if your role is Viewer.
 - **Access tokens** are short-lived, opaque, hashed at rest, and bound to the `/mcp` resource (RFC 8707).
 - **Refresh tokens** rotate on use; reuse revokes the whole token family.
 - **Revoke** access under **Settings → Connected apps**, or ask an admin to disable/delete the OAuth client.
 - **Dynamic registration** can be turned off by instance admins; use pre-registered clients instead.
-- Meadow’s public URLs in metadata come from `MEADOW_PUBLIC_URL` (not untrusted `Host` headers).
+- Flutics’s public URLs in metadata come from `FLUTICS_PUBLIC_URL` (not untrusted `Host` headers).
 
 ## Discovery endpoints
 
@@ -48,7 +48,7 @@ Instance admins can register a fixed client under **Settings → OAuth clients**
 - `POST /oauth/token` — `authorization_code` and `refresh_token`
 - `POST /oauth/revoke` — RFC 7009
 
-Personal access tokens (`mdw_pat_…`) continue to work for MCP. Add
+Personal access tokens (`flt_pat_…`) continue to work for MCP. Add
 `agent:read` (queries) and `agent:write` (actions), or `agent:app:<slug>` to
 limit a token to named apps. Tokens without `agent:` scopes keep their existing
 access through `apps:read`/`apps:execute`.
@@ -68,4 +68,4 @@ per-token hourly budget under **Settings → Workspace → Agent access**.
 
 `list_apps`, `get_app`, and `publish_app` return each app’s **`url`** — the shell link users open in a browser (`https://<domain>/w/<workspace>/apps/<slug>`). Public apps may also include **`public_url`** (`https://<domain>/p/<workspace>/<slug>`).
 
-Give end users **`url`** or **`public_url`**, not **`content_url`**. `content_url` is the internal iframe content origin (`MEADOW_CONTENT_URL`); it is not a shareable app link.
+Give end users **`url`** or **`public_url`**, not **`content_url`**. `content_url` is the internal iframe content origin (`FLUTICS_CONTENT_URL`); it is not a shareable app link.

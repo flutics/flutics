@@ -4,8 +4,8 @@
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `MEADOW_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` (`debug` refused in production) |
-| `MEADOW_LOG_FORMAT` | `text` locally; `json` in published Docker images | `json` or `text` |
+| `FLUTICS_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` (`debug` refused in production) |
+| `FLUTICS_LOG_FORMAT` | `text` locally; `json` in published Docker images | `json` or `text` |
 
 Every HTTP response includes `X-Request-Id`. Clients may send a sane
 `X-Request-Id` (up to 128 characters, alphanumeric with `._-`); otherwise the
@@ -15,16 +15,16 @@ Authorization headers, cookies, and tokens are never written to logs.
 
 ## Prometheus metrics
 
-Metrics are **off** unless `MEADOW_METRICS=on`. When enabled, `GET /metrics` on
-the shell origin (`MEADOW_ADDR`, default `:8080`) exposes Prometheus text
+Metrics are **off** unless `FLUTICS_METRICS=on`. When enabled, `GET /metrics` on
+the shell origin (`FLUTICS_ADDR`, default `:8080`) exposes Prometheus text
 format.
 
-Set `MEADOW_METRICS_TOKEN` to require `Authorization: Bearer <token>` on scrape
-requests. Production startup refuses `MEADOW_METRICS=on` without a token.
+Set `FLUTICS_METRICS_TOKEN` to require `Authorization: Bearer <token>` on scrape
+requests. Production startup refuses `FLUTICS_METRICS=on` without a token.
 
 ### Docker Compose scrape example
 
-Add a Prometheus service and point it at the Meadow container (replace the token
+Add a Prometheus service and point it at the Flutics container (replace the token
 and service name to match your compose file):
 
 ```yaml
@@ -37,10 +37,10 @@ services:
     ports:
       - "9090:9090"
 
-  meadow:
+  flutics:
     environment:
-      MEADOW_METRICS: "on"
-      MEADOW_METRICS_TOKEN: "change-me"
+      FLUTICS_METRICS: "on"
+      FLUTICS_METRICS_TOKEN: "change-me"
 ```
 
 `prometheus.yml` (minimal):
@@ -51,17 +51,17 @@ global:
 rule_files:
   - /etc/prometheus/alerts.yml
 scrape_configs:
-  - job_name: meadow
+  - job_name: flutics
     metrics_path: /metrics
     bearer_token: change-me
     static_configs:
-      - targets: ["meadow:8080"]
+      - targets: ["flutics:8080"]
 ```
 
 ### Grafana dashboard
 
 Import `docs/hosting/observability/grafana-dashboard.json` (Dashboards → Import).
-Panels cover HTTP 5xx rate, p95 latency, readiness (`meadow_ready`), job
+Panels cover HTTP 5xx rate, p95 latency, readiness (`flutics_ready`), job
 failures, and DB pool utilization.
 
 ### Alert rules

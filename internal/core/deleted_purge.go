@@ -8,9 +8,9 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/flutics/flutics/internal/db"
+	"github.com/flutics/flutics/internal/manifest"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/meadow-platform/meadow/internal/db"
-	"github.com/meadow-platform/meadow/internal/manifest"
 )
 
 const deletedRetentionDays = 30
@@ -21,7 +21,7 @@ const deletedRetentionDays = 30
 // Dependent tables are purged before parents. Runs under the retention cluster lock.
 func (s *Service) PurgeDeletedRows(ctx context.Context) error {
 	return db.WithLock(ctx, s.DB, db.LockDeletedPurge, func(*pgxpool.Conn) error {
-		rows, err := s.DB.Query(ctx, `select schema_name from meadow.apps`)
+		rows, err := s.DB.Query(ctx, `select schema_name from flutics.apps`)
 		if err != nil {
 			return err
 		}
@@ -261,8 +261,8 @@ func (s *Service) UpgradeArchiveDDL(ctx context.Context, log *slog.Logger) error
 
 func (s *Service) upgradeArchiveDDL(ctx context.Context, log *slog.Logger) error {
 	rows, err := s.DB.Query(ctx, `select a.id, a.workspace_id, a.schema_name, v.manifest
-		from meadow.apps a
-		join meadow.app_versions v on v.id = a.current_version_id
+		from flutics.apps a
+		join flutics.app_versions v on v.id = a.current_version_id
 		where a.current_version_id is not null
 		order by a.slug`)
 	if err != nil {
@@ -307,7 +307,7 @@ func (s *Service) upgradeArchiveDDL(ctx context.Context, log *slog.Logger) error
 		}
 		err = func() error {
 			defer tx.Rollback(ctx)
-			if _, err := tx.Exec(ctx, fmt.Sprintf(`set local search_path = %s, meadow_rt, pg_catalog`, manifest.QuoteIdent(a.schema))); err != nil {
+			if _, err := tx.Exec(ctx, fmt.Sprintf(`set local search_path = %s, flutics_rt, pg_catalog`, manifest.QuoteIdent(a.schema))); err != nil {
 				return fmt.Errorf("search_path: %w", err)
 			}
 			for _, st := range steps {

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/flutics/flutics/internal/core"
 )
 
 func TestRequestIDPropagatesAndRejectsInvalid(t *testing.T) {

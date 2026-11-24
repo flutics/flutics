@@ -2,7 +2,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="$(tr -d '[:space:]' < "$ROOT/VERSION")"
-IMAGE="${IMAGE:-<dockerhub-user>/meadow}"
+IMAGE="${IMAGE:-<dockerhub-user>/flutics}"
 DOCKER="${DOCKER:-docker}"
 MAJOR="${VERSION%%.*}"
 REST="${VERSION#*.}"
@@ -10,7 +10,7 @@ MINOR="${MAJOR}.${REST%%.*}"
 # Dockerfile.aio is built FROM the server image, so build that first.
 # BASE_IMAGE names the tag to build (or reuse); set BASE_IMAGE_REUSE=1 to skip
 # the build and use an image that already carries that tag.
-BASE_IMAGE="${BASE_IMAGE:-meadow:server-${VERSION}}"
+BASE_IMAGE="${BASE_IMAGE:-flutics:server-${VERSION}}"
 if [ -z "${BASE_IMAGE_REUSE:-}" ]; then
   $DOCKER build -f "$ROOT/Dockerfile" \
     --build-arg "VERSION=${VERSION}" \

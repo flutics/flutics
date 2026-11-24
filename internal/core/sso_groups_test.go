@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/testdb"
+	"github.com/flutics/flutics/internal/testdb"
 )
 
 func TestSyncOIDCGroups(t *testing.T) {

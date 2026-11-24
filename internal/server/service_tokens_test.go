@@ -3,7 +3,7 @@ package server
 import (
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/rbac"
+	"github.com/flutics/flutics/internal/rbac"
 )
 
 func TestServiceTokenManagementAndRevocation(t *testing.T) {
@@ -152,7 +152,7 @@ func TestInstanceServiceTokenAppliesInstanceScope(t *testing.T) {
 	// Instance scope: branding apply.
 	var applied struct{ OK bool }
 	if st := inst.do("POST", "/api/v1/admin/config/apply", map[string]any{
-		"yaml": "apiVersion: meadow/v1\nbranding:\n  company_name: Acme\n", "dry_run": true,
+		"yaml": "apiVersion: flutics/v1\nbranding:\n  company_name: Acme\n", "dry_run": true,
 	}, &applied); st != 200 || !applied.OK {
 		t.Fatalf("instance token instance apply: want 200 ok, got %d %+v", st, applied)
 	}
@@ -170,14 +170,14 @@ func TestInstanceServiceTokenAppliesInstanceScope(t *testing.T) {
 		rbac.GroupsCreate, rbac.GroupsUpdate, rbac.AppsRead, rbac.AppsExecute,
 	})
 	if st := plain.do("POST", "/api/v1/admin/config/apply", map[string]any{
-		"yaml": "apiVersion: meadow/v1\nbranding:\n  company_name: Acme\n", "dry_run": true,
+		"yaml": "apiVersion: flutics/v1\nbranding:\n  company_name: Acme\n", "dry_run": true,
 	}, nil); st != 403 {
 		t.Fatalf("instance token without instance:admin: want 403, got %d", st)
 	}
 	// It still works in every workspace. A settings-only document, so this asserts
 	// the auth path rather than whether a fixture's members belong to ws-b.
 	if st := plain.do("POST", "/api/v1/workspaces/ws-b/config/apply", map[string]any{
-		"yaml":    "apiVersion: meadow/v1\nsettings:\n  sharing_enabled: true\n",
+		"yaml":    "apiVersion: flutics/v1\nsettings:\n  sharing_enabled: true\n",
 		"dry_run": true,
 	}, nil); st != 200 {
 		t.Fatalf("instance token other workspace: want 200, got %d", st)

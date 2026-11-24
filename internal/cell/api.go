@@ -8,11 +8,11 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/org"
+	"github.com/flutics/flutics/internal/version"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/org"
-	"github.com/meadow-platform/meadow/internal/version"
 )
 
 // Admin holds cell-admin deps.
@@ -65,7 +65,7 @@ func (a *Admin) health(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var n int
-	_ = a.Svc.DB.QueryRow(a.sys(r.Context()), `select count(*) from meadow.orgs`).Scan(&n)
+	_ = a.Svc.DB.QueryRow(a.sys(r.Context()), `select count(*) from flutics.orgs`).Scan(&n)
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"cell_id": a.Svc.Cfg.Cell.CellID,
 		"version": versionString(),
@@ -78,7 +78,7 @@ func (a *Admin) listOrgs(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 401, ErrUnauthorized)
 		return
 	}
-	rows, err := a.Svc.DB.Query(a.sys(r.Context()), `select id, slug, name, status, created_at from meadow.orgs order by slug`)
+	rows, err := a.Svc.DB.Query(a.sys(r.Context()), `select id, slug, name, status, created_at from flutics.orgs order by slug`)
 	if err != nil {
 		http.Error(w, "error", 500)
 		return
@@ -153,15 +153,15 @@ func (a *Admin) putOrg(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := org.WithContext(r.Context(), id)
 	var existingID uuid.UUID
-	err = a.Svc.DB.QueryRow(ctx, `select id from meadow.orgs where slug = $1`, string(pathSlug)).Scan(&existingID)
+	err = a.Svc.DB.QueryRow(ctx, `select id from flutics.orgs where slug = $1`, string(pathSlug)).Scan(&existingID)
 	if err == nil {
 		if org.ID(existingID) != id {
 			writeErr(w, 409, ErrConflict)
 			return
 		}
-		_, _ = a.Svc.DB.Exec(ctx, `update meadow.orgs set name = $2 where id = $1`, id.String(), name)
+		_, _ = a.Svc.DB.Exec(ctx, `update flutics.orgs set name = $2 where id = $1`, id.String(), name)
 	} else {
-		_, err = a.Svc.DB.Exec(ctx, `insert into meadow.orgs (id, slug, name, status) values ($1,$2,$3,'active')`,
+		_, err = a.Svc.DB.Exec(ctx, `insert into flutics.orgs (id, slug, name, status) values ($1,$2,$3,'active')`,
 			id.String(), string(pathSlug), name)
 		if err != nil {
 			if isUnique(err) {
@@ -188,7 +188,7 @@ func (a *Admin) setOrgStatus(w http.ResponseWriter, r *http.Request, status org.
 		return
 	}
 	sys := a.sys(r.Context())
-	tag, err := a.Svc.DB.Exec(sys, `update meadow.orgs set status = $2 where slug = $1`, string(slug), string(status))
+	tag, err := a.Svc.DB.Exec(sys, `update flutics.orgs set status = $2 where slug = $1`, string(slug), string(status))
 	if err != nil || tag.RowsAffected() == 0 {
 		writeErr(w, 404, ErrNotFound)
 		return

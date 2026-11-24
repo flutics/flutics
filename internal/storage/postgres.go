@@ -9,10 +9,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// MaxBlobBytes is the largest object stored in meadow.blobs (matches blobs_data_size).
+// MaxBlobBytes is the largest object stored in flutics.blobs (matches blobs_data_size).
 const MaxBlobBytes = 64 << 20
 
-// Postgres stores blobs in the control-plane database (meadow.blobs). It needs
+// Postgres stores blobs in the control-plane database (flutics.blobs). It needs
 // no disk or bucket, so every instance sharing the database can serve every
 // bundle; it suits hosts with an ephemeral filesystem and small deployments.
 // Use S3-compatible storage for large volumes of assets.
@@ -22,7 +22,7 @@ func (p *Postgres) Put(ctx context.Context, key string, data []byte, contentType
 	if len(data) > MaxBlobBytes {
 		return fmt.Errorf("blob exceeds maximum size (%d bytes)", MaxBlobBytes)
 	}
-	_, err := p.DB.Exec(ctx, `insert into meadow.blobs(key, data, content_type) values ($1, $2, $3)
+	_, err := p.DB.Exec(ctx, `insert into flutics.blobs(key, data, content_type) values ($1, $2, $3)
 		on conflict (key) do update set data = excluded.data, content_type = excluded.content_type, updated_at = now()`,
 		key, data, contentType)
 	return err
@@ -30,7 +30,7 @@ func (p *Postgres) Put(ctx context.Context, key string, data []byte, contentType
 
 func (p *Postgres) Get(ctx context.Context, key string) ([]byte, error) {
 	var b []byte
-	err := p.DB.QueryRow(ctx, `select data from meadow.blobs where key = $1`, key).Scan(&b)
+	err := p.DB.QueryRow(ctx, `select data from flutics.blobs where key = $1`, key).Scan(&b)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -38,10 +38,10 @@ func (p *Postgres) Get(ctx context.Context, key string) ([]byte, error) {
 }
 
 func (p *Postgres) Delete(ctx context.Context, key string) error {
-	_, err := p.DB.Exec(ctx, `delete from meadow.blobs where key = $1`, key)
+	_, err := p.DB.Exec(ctx, `delete from flutics.blobs where key = $1`, key)
 	return err
 }
 
 func (p *Postgres) Check(ctx context.Context) error { return probe(ctx, p) }
 
-func (p *Postgres) Describe() string { return "postgres://meadow.blobs" }
+func (p *Postgres) Describe() string { return "postgres://flutics.blobs" }

@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/rbac"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/rbac"
 )
 
 func adminResetPath(userID string) string {
@@ -35,10 +35,10 @@ func TestAdminPasswordResetFlow(t *testing.T) {
 	if st := victim.do("POST", "/api/v1/me/tokens", map[string]any{"name": "cli", "scopes": []string{"*"}}, &pat); st != 201 {
 		t.Fatalf("create pat: %d", st)
 	}
-	if _, err := e.svc.DB.Exec(ctx, `insert into meadow.oauth_clients(id, name) values ('test-client', 'test') on conflict do nothing`); err != nil {
+	if _, err := e.svc.DB.Exec(ctx, `insert into flutics.oauth_clients(id, name) values ('test-client', 'test') on conflict do nothing`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.svc.DB.Exec(ctx, `insert into meadow.oauth_grants(user_id, client_id, scopes) values ($1, 'test-client', '{apps:read}')`, target.ID); err != nil {
+	if _, err := e.svc.DB.Exec(ctx, `insert into flutics.oauth_grants(user_id, client_id, scopes) values ($1, 'test-client', '{apps:read}')`, target.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -56,7 +56,7 @@ func TestAdminPasswordResetFlow(t *testing.T) {
 
 	// Only the hash is stored.
 	var hash []byte
-	if err := e.svc.DB.QueryRow(ctx, `select token_hash from meadow.password_resets where user_id = $1`, target.ID).Scan(&hash); err != nil {
+	if err := e.svc.DB.QueryRow(ctx, `select token_hash from flutics.password_resets where user_id = $1`, target.ID).Scan(&hash); err != nil {
 		t.Fatal(err)
 	}
 	if len(hash) != 32 || string(hash) == tok {
@@ -97,7 +97,7 @@ func TestAdminPasswordResetFlow(t *testing.T) {
 		t.Fatalf("old pat after reset: want 401, got %d", st)
 	}
 	var grants int
-	if err := e.svc.DB.QueryRow(ctx, `select count(*) from meadow.oauth_grants where user_id = $1 and revoked_at is null`, target.ID).Scan(&grants); err != nil {
+	if err := e.svc.DB.QueryRow(ctx, `select count(*) from flutics.oauth_grants where user_id = $1 and revoked_at is null`, target.ID).Scan(&grants); err != nil {
 		t.Fatal(err)
 	}
 	if grants != 0 {
@@ -117,7 +117,7 @@ func TestAdminPasswordResetFlow(t *testing.T) {
 	for _, action := range []string{"user.password_reset", "user.password_set"} {
 		var n int
 		var details string
-		if err := e.svc.DB.QueryRow(ctx, `select count(*), coalesce(max(details::text), '') from meadow.audit_events where action = $1 and target_id = $2`, action, target.Email).Scan(&n, &details); err != nil {
+		if err := e.svc.DB.QueryRow(ctx, `select count(*), coalesce(max(details::text), '') from flutics.audit_events where action = $1 and target_id = $2`, action, target.Email).Scan(&n, &details); err != nil {
 			t.Fatal(err)
 		}
 		if n == 0 {
@@ -165,7 +165,7 @@ func TestPasswordResetRequiresInstanceAdmin(t *testing.T) {
 		t.Fatalf("cross-workspace admin reset of an owner: want 403, got %d", st)
 	}
 	var issued int
-	if err := e.svc.DB.QueryRow(ctx, `select count(*) from meadow.password_resets where user_id = $1`, owner.ID).Scan(&issued); err != nil {
+	if err := e.svc.DB.QueryRow(ctx, `select count(*) from flutics.password_resets where user_id = $1`, owner.ID).Scan(&issued); err != nil {
 		t.Fatal(err)
 	}
 	if issued != 0 {
@@ -203,7 +203,7 @@ func TestInstanceAdminPasswordResetAcrossWorkspaces(t *testing.T) {
 		t.Fatalf("verify cross-workspace reset token: %d", st)
 	}
 	var createdBy string
-	if err := e.svc.DB.QueryRow(ctx, `select created_by from meadow.password_resets where user_id = $1 and used_at is null`, target.ID).Scan(&createdBy); err != nil {
+	if err := e.svc.DB.QueryRow(ctx, `select created_by from flutics.password_resets where user_id = $1 and used_at is null`, target.ID).Scan(&createdBy); err != nil {
 		t.Fatal(err)
 	}
 	if createdBy != issuer.ID {
@@ -212,7 +212,7 @@ func TestInstanceAdminPasswordResetAcrossWorkspaces(t *testing.T) {
 	// The audit row is instance-scoped and never carries the raw token.
 	var n int
 	var details string
-	if err := e.svc.DB.QueryRow(ctx, `select count(*), coalesce(max(details::text), '') from meadow.audit_events
+	if err := e.svc.DB.QueryRow(ctx, `select count(*), coalesce(max(details::text), '') from flutics.audit_events
 		where action = 'user.password_reset' and target_id = $1`, target.Email).Scan(&n, &details); err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +265,7 @@ func TestPasswordResetTokenExpiryAndInvalidation(t *testing.T) {
 	}
 
 	// Expiry is enforced.
-	if _, err := e.svc.DB.Exec(ctx, `update meadow.password_resets set expires_at = now() - interval '1 minute' where user_id = $1`, target.ID); err != nil {
+	if _, err := e.svc.DB.Exec(ctx, `update flutics.password_resets set expires_at = now() - interval '1 minute' where user_id = $1`, target.ID); err != nil {
 		t.Fatal(err)
 	}
 	if st := anon.do("POST", "/api/v1/auth/password-reset/verify", map[string]string{"token": secondTok}, nil); st != 400 {

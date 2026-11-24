@@ -5,8 +5,8 @@ import (
 	"errors"
 	"time"
 
+	"github.com/flutics/flutics/internal/auth"
 	"github.com/jackc/pgx/v5"
-	"github.com/meadow-platform/meadow/internal/auth"
 )
 
 // ErrNotFound is returned when a secret does not exist in the given scope.

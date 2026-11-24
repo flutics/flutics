@@ -1,4 +1,4 @@
-// A self-contained, clickable Meadow demo. No backend, no network: every view is
+// A self-contained, clickable Flutics demo. No backend, no network: every view is
 // computed from the rows in ./data, so switching person, advancing a deal or
 // closing a ticket changes the numbers the other apps show. That reactivity is
 // the argument the screenshots could never make.

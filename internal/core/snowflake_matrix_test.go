@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/snowflake/sftest"
+	"github.com/flutics/flutics/internal/snowflake/sftest"
 )
 
 func TestSnowflakeOAuthCallbackMatrix(t *testing.T) {
@@ -17,16 +17,16 @@ func TestSnowflakeOAuthCallbackMatrix(t *testing.T) {
 		DefaultRole: "R", DefaultWarehouse: "WH", Warehouses: []string{"WH"}}
 	c, err := f.s.CreateConnection(ctx, f.wsA.ID, f.owner.ID, in)
 	must(t, err)
-	_, err = f.s.DB.Exec(ctx, `insert into meadow.workspace_connections(workspace_id, connection_id, alias, enabled_by) values ($1,$2,'mx',$3) on conflict do nothing`, f.wsA.ID, c.ID, f.owner.ID)
+	_, err = f.s.DB.Exec(ctx, `insert into flutics.workspace_connections(workspace_id, connection_id, alias, enabled_by) values ($1,$2,'mx',$3) on conflict do nothing`, f.wsA.ID, c.ID, f.owner.ID)
 	must(t, err)
 	var gid string
-	must(t, f.s.DB.QueryRow(ctx, `select id from meadow.groups where workspace_id=$1 limit 1`, f.wsA.ID).Scan(&gid))
-	_, err = f.s.DB.Exec(ctx, `insert into meadow.group_members(group_id, user_id) values ($1,$2) on conflict do nothing`, gid, f.owner.ID)
+	must(t, f.s.DB.QueryRow(ctx, `select id from flutics.groups where workspace_id=$1 limit 1`, f.wsA.ID).Scan(&gid))
+	_, err = f.s.DB.Exec(ctx, `insert into flutics.group_members(group_id, user_id) values ($1,$2) on conflict do nothing`, gid, f.owner.ID)
 	must(t, err)
 
 	countTokens := func() int {
 		var n int
-		must(t, f.s.DB.QueryRow(ctx, `select count(*) from meadow.snowflake_user_oauth where user_id=$1`, f.owner.ID).Scan(&n))
+		must(t, f.s.DB.QueryRow(ctx, `select count(*) from flutics.snowflake_user_oauth where user_id=$1`, f.owner.ID).Scan(&n))
 		return n
 	}
 
@@ -41,14 +41,14 @@ func TestSnowflakeOAuthCallbackMatrix(t *testing.T) {
 	must(t, err)
 	_ = u
 	var sealed string
-	must(t, f.s.DB.QueryRow(ctx, `select code_verifier from meadow.snowflake_oauth_pending where user_id=$1 and connection_id=$2`, f.owner.ID, c.ID).Scan(new(string)))
+	must(t, f.s.DB.QueryRow(ctx, `select code_verifier from flutics.snowflake_oauth_pending where user_id=$1 and connection_id=$2`, f.owner.ID, c.ID).Scan(new(string)))
 	// grab state from last start - re-run start to get sealed in URL is hard; build state manually
 	st := snowflakeOAuthState{UserID: f.owner.ID, ConnectionID: c.ID, ReturnTo: "/ok", Exp: time.Now().Add(10 * time.Minute).Unix(), Nonce: "n1"}
 	raw, _ := json.Marshal(st)
 	sealedBytes, err := f.s.Ring().Seal(raw)
 	must(t, err)
 	sealed = string(sealedBytes)
-	_, err = f.s.DB.Exec(ctx, `insert into meadow.snowflake_oauth_pending(nonce,user_id,connection_id,code_verifier,return_to,exp) values ('n1',$1,$2,'ver','/ok',now()+ interval '10 minutes')`, f.owner.ID, c.ID)
+	_, err = f.s.DB.Exec(ctx, `insert into flutics.snowflake_oauth_pending(nonce,user_id,connection_id,code_verifier,return_to,exp) values ('n1',$1,$2,'ver','/ok',now()+ interval '10 minutes')`, f.owner.ID, c.ID)
 	must(t, err)
 	if _, err := f.s.CompleteSnowflakeOAuthCallback(ctx, f.alice.ID, "code", sealed); err == nil {
 		t.Fatal("other user")
@@ -64,7 +64,7 @@ func TestSnowflakeOAuthCallbackMatrix(t *testing.T) {
 	st3 := snowflakeOAuthState{UserID: f.owner.ID, ConnectionID: c.ID, ReturnTo: "/ok", Exp: time.Now().Add(10 * time.Minute).Unix(), Nonce: "n3"}
 	raw3, _ := json.Marshal(st3)
 	sealed3, _ := f.s.Ring().Seal(raw3)
-	_, err = f.s.DB.Exec(ctx, `insert into meadow.snowflake_oauth_pending(nonce,user_id,connection_id,code_verifier,return_to,exp) values ('n3',$1,$2,'good-ver','/ok',now()+ interval '10 minutes')`, f.owner.ID, c.ID)
+	_, err = f.s.DB.Exec(ctx, `insert into flutics.snowflake_oauth_pending(nonce,user_id,connection_id,code_verifier,return_to,exp) values ('n3',$1,$2,'good-ver','/ok',now()+ interval '10 minutes')`, f.owner.ID, c.ID)
 	must(t, err)
 	mock := sftest.New()
 	t.Cleanup(mock.Close)
@@ -83,7 +83,7 @@ func TestSnowflakeOAuthCallbackMatrix(t *testing.T) {
 	st4 := snowflakeOAuthState{UserID: f.owner.ID, ConnectionID: c.ID, ReturnTo: "/ok", Exp: time.Now().Add(10 * time.Minute).Unix(), Nonce: "n4"}
 	raw4, _ := json.Marshal(st4)
 	sealed4, _ := f.s.Ring().Seal(raw4)
-	_, err = f.s.DB.Exec(ctx, `insert into meadow.snowflake_oauth_pending(nonce,user_id,connection_id,code_verifier,return_to,exp) values ('n4',$1,$2,'wrong','/ok',now()+ interval '10 minutes')`, f.owner.ID, c.ID)
+	_, err = f.s.DB.Exec(ctx, `insert into flutics.snowflake_oauth_pending(nonce,user_id,connection_id,code_verifier,return_to,exp) values ('n4',$1,$2,'wrong','/ok',now()+ interval '10 minutes')`, f.owner.ID, c.ID)
 	must(t, err)
 	if _, err := f.s.CompleteSnowflakeOAuthCallback(ctx, f.owner.ID, "code", string(sealed4)); err == nil {
 		t.Fatal("wrong pkce")
@@ -100,9 +100,9 @@ func TestPublishRejectsKeypairExternal(t *testing.T) {
 		DefaultRole: "R", DefaultWarehouse: "WH", Warehouses: []string{"WH"}}
 	c, err := f.s.CreateConnection(ctx, f.wsA.ID, f.owner.ID, in)
 	must(t, err)
-	_, err = f.s.DB.Exec(ctx, `update meadow.connections set auth_method='keypair', service_user='SVC', private_key_secret='missing', allowed_roles='{R}' where id=$1`, c.ID)
+	_, err = f.s.DB.Exec(ctx, `update flutics.connections set auth_method='keypair', service_user='SVC', private_key_secret='missing', allowed_roles='{R}' where id=$1`, c.ID)
 	must(t, err)
-	_, err = f.s.DB.Exec(ctx, `insert into meadow.workspace_connections(workspace_id, connection_id, alias, enabled_by) values ($1,$2,'kp',$3) on conflict do nothing`, f.wsA.ID, c.ID, f.owner.ID)
+	_, err = f.s.DB.Exec(ctx, `insert into flutics.workspace_connections(workspace_id, connection_id, alias, enabled_by) values ($1,$2,'kp',$3) on conflict do nothing`, f.wsA.ID, c.ID, f.owner.ID)
 	must(t, err)
 	yaml := `manifest: 1
 name: X
@@ -133,9 +133,9 @@ func TestPublishRejectsKeypairRoleNotAllowed(t *testing.T) {
 		DefaultRole: "R", DefaultWarehouse: "WH", Warehouses: []string{"WH"}}
 	c, err := f.s.CreateConnection(ctx, f.wsA.ID, f.owner.ID, in)
 	must(t, err)
-	_, err = f.s.DB.Exec(ctx, `update meadow.connections set auth_method='keypair', service_user='SVC', private_key_secret='missing', allowed_roles='{R}' where id=$1`, c.ID)
+	_, err = f.s.DB.Exec(ctx, `update flutics.connections set auth_method='keypair', service_user='SVC', private_key_secret='missing', allowed_roles='{R}' where id=$1`, c.ID)
 	must(t, err)
-	_, err = f.s.DB.Exec(ctx, `insert into meadow.workspace_connections(workspace_id, connection_id, alias, enabled_by) values ($1,$2,'kp2',$3) on conflict do nothing`, f.wsA.ID, c.ID, f.owner.ID)
+	_, err = f.s.DB.Exec(ctx, `insert into flutics.workspace_connections(workspace_id, connection_id, alias, enabled_by) values ($1,$2,'kp2',$3) on conflict do nothing`, f.wsA.ID, c.ID, f.owner.ID)
 	must(t, err)
 	yaml := `manifest: 1
 name: X
@@ -169,7 +169,7 @@ func TestRevokeAvailabilityBlocksQuery(t *testing.T) {
 	c, err := f.s.CreateAdminConnection(ctx, f.owner.ID, AdminConnectionInput{ConnectionInput: in, Availability: "selected", WorkspaceIDs: []string{f.wsA.ID}})
 	must(t, err)
 	must(t, f.s.EnableWorkspaceConnection(ctx, f.wsA.ID, f.owner.ID, c.ID, "av", "", nil))
-	_, err = f.s.DB.Exec(ctx, `delete from meadow.connection_availability where connection_id=$1`, c.ID)
+	_, err = f.s.DB.Exec(ctx, `delete from flutics.connection_availability where connection_id=$1`, c.ID)
 	must(t, err)
 	_, err = f.s.loadSnowflakeGrant(ctx, f.wsA.ID, "av")
 	if err == nil || !strings.Contains(err.Error(), "connection_not_enabled") {

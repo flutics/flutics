@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/rbac"
-	"github.com/meadow-platform/meadow/internal/testdb"
+	"github.com/flutics/flutics/internal/rbac"
+	"github.com/flutics/flutics/internal/testdb"
 )
 
 type fixture struct {
@@ -104,7 +104,7 @@ tables:
       delete: "has_group('sales-ops')"
 queries:
   - id: list_notes
-    sql: select n.id, n.body, n.owner_id, u.name as owner from notes n left join meadow_users u on u.id = n.owner_id order by n.created_at
+    sql: select n.id, n.body, n.owner_id, u.name as owner from notes n left join flutics_users u on u.id = n.owner_id order by n.created_at
     rate_limit: 1000/min
   - id: mine
     sql: select id from notes where owner_id = :user_id
@@ -182,10 +182,10 @@ func TestQueryActionRLS(t *testing.T) {
 	must(t, err)
 	tx, err := f.s.beginSession(ctx, rt, alice, true, 5*time.Second)
 	must(t, err)
-	_, err = tx.Exec(ctx, "select * from meadow.users")
+	_, err = tx.Exec(ctx, "select * from flutics.users")
 	tx.Rollback(ctx)
 	if err == nil || !strings.Contains(err.Error(), "permission denied") {
-		t.Fatalf("app role must not read meadow.users: %v", err)
+		t.Fatalf("app role must not read flutics.users: %v", err)
 	}
 }
 
@@ -196,7 +196,7 @@ func TestPublishDestructiveNeedsForce(t *testing.T) {
 	dropped := strings.Replace(notesApp, "      owner_id: { type: user, default: $user_id }\n", "", 1)
 	dropped = strings.ReplaceAll(dropped, "owner_id = current_user_id()", "true")
 	dropped = strings.Replace(dropped, ", owner_id: { optional: true }", "", 1)
-	dropped = strings.Replace(dropped, "n.owner_id, u.name as owner from notes n left join meadow_users u on u.id = n.owner_id", "n.body as owner from notes n", 1)
+	dropped = strings.Replace(dropped, "n.owner_id, u.name as owner from notes n left join flutics_users u on u.id = n.owner_id", "n.body as owner from notes n", 1)
 	dropped = strings.Replace(dropped, "where owner_id = :user_id", "where created_by = :user_id", 1)
 	if _, err := f.publish(t, f.wsA, f.owner, dropped); status(err) != 409 {
 		t.Fatalf("destructive publish without force must 409, got %v", err)

@@ -9,14 +9,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/client"
+	"github.com/flutics/flutics/internal/client"
 )
 
 // newDirServer serves both the apply/export endpoints and the workspace list,
 // so a directory run can be exercised end to end.
 func newDirServer(t *testing.T, dir string, rec *infraRecorder, respond func(path string, req map[string]any) (int, any)) {
 	t.Helper()
-	t.Setenv("MEADOW_CONFIG_DIR", dir)
+	t.Setenv("FLUTICS_CONFIG_DIR", dir)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body := rec.record(r)
 		status, out := respond(r.URL.Path, body)
@@ -40,9 +40,9 @@ func writeDirLayout(t *testing.T) string {
 		t.Fatal(err)
 	}
 	files := map[string]string{
-		"platform.yaml":            "apiVersion: meadow/v1\nbranding:\n  company_name: Acme\n",
-		"workspaces/alpha.yaml":    "apiVersion: meadow/v1\nsettings:\n  sharing_enabled: true\n",
-		"workspaces/bravo.yaml":    "apiVersion: meadow/v1\n",
+		"platform.yaml":            "apiVersion: flutics/v1\nbranding:\n  company_name: Acme\n",
+		"workspaces/alpha.yaml":    "apiVersion: flutics/v1\nsettings:\n  sharing_enabled: true\n",
+		"workspaces/bravo.yaml":    "apiVersion: flutics/v1\n",
 		"workspaces/notes.txt":     "ignored\n",
 		"workspaces/deeper/x.yaml": "nested, not a tenant\n",
 	}
@@ -76,7 +76,7 @@ func TestCollectTargetsDirectoryOrderAndScope(t *testing.T) {
 
 func TestCollectTargetsSingleFileKeepsScope(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "one.yaml")
-	if err := os.WriteFile(p, []byte("apiVersion: meadow/v1\n"), 0o600); err != nil {
+	if err := os.WriteFile(p, []byte("apiVersion: flutics/v1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	// The single-file path must still honour --instance and --workspace: a
@@ -118,7 +118,7 @@ func TestTargetWorkspacePrefersDocumentThenFilename(t *testing.T) {
 	// A directory filename only supplies a default tenant, so an explicit
 	// workspace: in the document wins over it.
 	got, err := targetWorkspace(cfg, configTarget{File: "workspaces/alpha.yaml", Workspace: "alpha"},
-		[]byte("apiVersion: meadow/v1\nworkspace: override\n"))
+		[]byte("apiVersion: flutics/v1\nworkspace: override\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,14 +126,14 @@ func TestTargetWorkspacePrefersDocumentThenFilename(t *testing.T) {
 		t.Fatalf("document workspace should win over a filename: %q", got)
 	}
 	got, err = targetWorkspace(cfg, configTarget{File: "workspaces/alpha.yaml", Workspace: "alpha"},
-		[]byte("apiVersion: meadow/v1\n"))
+		[]byte("apiVersion: flutics/v1\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got != "alpha" {
 		t.Fatalf("filename fallback: %q", got)
 	}
-	if got, err = targetWorkspace(cfg, configTarget{File: "platform.yaml", Instance: true}, []byte("apiVersion: meadow/v1\n")); err != nil || got != "" {
+	if got, err = targetWorkspace(cfg, configTarget{File: "platform.yaml", Instance: true}, []byte("apiVersion: flutics/v1\n")); err != nil || got != "" {
 		t.Fatalf("instance target should have no workspace: %q %v", got, err)
 	}
 }
@@ -145,7 +145,7 @@ func TestTargetWorkspacePrefersDocumentThenFilename(t *testing.T) {
 func TestWorkspaceFlagOutranksDocument(t *testing.T) {
 	cfg := &client.Config{Workspace: "cfg-ws"}
 	p := filepath.Join(t.TempDir(), "one.yaml")
-	body := "apiVersion: meadow/v1\nworkspace: from-document\n"
+	body := "apiVersion: flutics/v1\nworkspace: from-document\n"
 	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +239,7 @@ func TestInfraImportDirWritesLayout(t *testing.T) {
 		if path == "/api/v1/workspaces" {
 			return 200, []map[string]any{{"slug": "alpha"}, {"slug": "bravo"}}
 		}
-		return 200, map[string]any{"yaml": "apiVersion: meadow/v1\n", "warnings": []any{}}
+		return 200, map[string]any{"yaml": "apiVersion: flutics/v1\n", "warnings": []any{}}
 	})
 
 	var err error

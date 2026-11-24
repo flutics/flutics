@@ -175,8 +175,8 @@ func (l *Local) Describe() string { return "file://" + l.Dir }
 
 // probe writes, reads back and deletes a small object.
 func probe(ctx context.Context, s Storage) error {
-	key := ".meadow-probe/" + randHex(8)
-	want := []byte("meadow storage check")
+	key := ".flutics-probe/" + randHex(8)
+	want := []byte("flutics storage check")
 	if err := s.Put(ctx, key, want, "text/plain"); err != nil {
 		return fmt.Errorf("write: %w", err)
 	}

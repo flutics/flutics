@@ -5,10 +5,10 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/meadow-platform/meadow/internal/configfile"
+	"github.com/flutics/flutics/internal/configfile"
 )
 
-// ExportedConfig is a meadow/v1 document plus the values that could not be
+// ExportedConfig is a flutics/v1 document plus the values that could not be
 // round-tripped safely.
 type ExportedConfig struct {
 	Document *configfile.Document
@@ -26,11 +26,11 @@ func sortLower(in []string) {
 }
 
 // ExportWorkspaceConfig serializes the editable state of a workspace as a
-// meadow/v1 document. Built-in roles are omitted because they cannot be edited;
+// flutics/v1 document. Built-in roles are omitted because they cannot be edited;
 // secret VALUES, credentials and tokens are never included — declared secrets
 // export their name and metadata only. The result applies back as an all-noop.
 func (s *Service) ExportWorkspaceConfig(ctx context.Context, wsID, wsSlug string) (*ExportedConfig, error) {
-	doc := &configfile.Document{APIVersion: "meadow/v1", Workspace: wsSlug}
+	doc := &configfile.Document{APIVersion: "flutics/v1", Workspace: wsSlug}
 	out := &ExportedConfig{Document: doc}
 
 	roles, err := s.ListRoles(ctx, wsID)
@@ -186,7 +186,7 @@ func (s *Service) ExportInstanceConfig(ctx context.Context) (*ExportedConfig, er
 	if v := strings.TrimSpace(b.PrimaryColorDark); v != "" {
 		br.PrimaryColorDark = &v
 	}
-	doc := &configfile.Document{APIVersion: "meadow/v1", Branding: br}
+	doc := &configfile.Document{APIVersion: "flutics/v1", Branding: br}
 	warnings := s.ExportInstanceIdentity(ctx, doc)
 	return &ExportedConfig{Document: doc, Warnings: warnings}, nil
 }

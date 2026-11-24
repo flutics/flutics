@@ -1,48 +1,48 @@
 groups:
-  - name: meadow
+  - name: flutics
     rules:
-      - alert: MeadowHigh5xxRate
+      - alert: FluticsHigh5xxRate
         expr: |
           (
-            sum(rate(meadow_http_requests_total{status="5xx"}[5m]))
-            / clamp_min(sum(rate(meadow_http_requests_total[5m])), 1e-9)
+            sum(rate(flutics_http_requests_total{status="5xx"}[5m]))
+            / clamp_min(sum(rate(flutics_http_requests_total[5m])), 1e-9)
           ) > 0.05
         for: 5m
         labels:
           severity: warning
         annotations:
-          summary: Meadow HTTP 5xx rate above 5%
+          summary: Flutics HTTP 5xx rate above 5%
 
-      - alert: MeadowHighP95Latency
+      - alert: FluticsHighP95Latency
         expr: |
-          histogram_quantile(0.95, sum(rate(meadow_http_request_duration_seconds_bucket[5m])) by (le)) > 2
+          histogram_quantile(0.95, sum(rate(flutics_http_request_duration_seconds_bucket[5m])) by (le)) > 2
         for: 10m
         labels:
           severity: warning
         annotations:
-          summary: Meadow HTTP p95 latency above 2s
+          summary: Flutics HTTP p95 latency above 2s
 
-      - alert: MeadowNotReady
-        expr: meadow_ready == 0
+      - alert: FluticsNotReady
+        expr: flutics_ready == 0
         for: 2m
         labels:
           severity: critical
         annotations:
-          summary: Meadow readiness check failing
+          summary: Flutics readiness check failing
 
-      - alert: MeadowJobFailures
-        expr: increase(meadow_job_runs_total{outcome!="ok"}[15m]) > 0
+      - alert: FluticsJobFailures
+        expr: increase(flutics_job_runs_total{outcome!="ok"}[15m]) > 0
         for: 5m
         labels:
           severity: warning
         annotations:
-          summary: Meadow background job failures
+          summary: Flutics background job failures
 
-      - alert: MeadowDBPoolSaturated
+      - alert: FluticsDBPoolSaturated
         expr: |
-          meadow_db_pool_acquired_conns / clamp_min(meadow_db_pool_max_conns, 1) > 0.9
+          flutics_db_pool_acquired_conns / clamp_min(flutics_db_pool_max_conns, 1) > 0.9
         for: 10m
         labels:
           severity: warning
         annotations:
-          summary: Meadow database pool over 90% acquired
+          summary: Flutics database pool over 90% acquired

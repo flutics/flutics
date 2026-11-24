@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
-const email = process.env.MEADOW_E2E_EMAIL ?? 'admin@acme.test';
-const password = process.env.MEADOW_E2E_PASSWORD ?? 'meadow-e2e-pass-123';
+const email = process.env.FLUTICS_E2E_EMAIL ?? 'admin@acme.test';
+const password = process.env.FLUTICS_E2E_PASSWORD ?? 'flutics-e2e-pass-123';
 
 test('signs in and loads the shell without page or console errors', async ({ page }) => {
   const pageErrors: string[] = [];

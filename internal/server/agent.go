@@ -5,8 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/agenttools"
-	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/flutics/flutics/internal/agenttools"
+	"github.com/flutics/flutics/internal/core"
 )
 
 const agentToolsTTL = 15 * time.Second

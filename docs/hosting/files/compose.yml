@@ -1,27 +1,27 @@
-# Meadow on one host: Postgres 17 + meadow-server (+ Caddy for TLS on both hostnames).
+# Flutics on one host: Postgres 17 + flutics-server (+ Caddy for TLS on both hostnames).
 # Copy next to a checkout of the repository (./src), with .env from env.example:
 #
-#   /opt/meadow/compose.yml  /opt/meadow/Caddyfile  /opt/meadow/.env  /opt/meadow/src/
+#   /opt/flutics/compose.yml  /opt/flutics/Caddyfile  /opt/flutics/.env  /opt/flutics/src/
 #   docker compose up -d --build
 #
 # COMPOSE_PROFILES=caddy (in .env) runs Caddy on :80/:443. Leave it empty when a reverse
 # proxy on the host (nginx, OpenLiteSpeed/CyberPanel) terminates TLS; it then reaches
-# Meadow on 127.0.0.1:8080 (app origin) and 127.0.0.1:8081 (content origin).
+# Flutics on 127.0.0.1:8080 (app origin) and 127.0.0.1:8081 (content origin).
 # COMPOSE_PROFILES=valkey adds Valkey; set REDIS_URL=redis://valkey:6379/0 in .env.
-name: meadow
+name: flutics
 
 services:
   db:
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: meadow
+      POSTGRES_USER: flutics
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
-      POSTGRES_DB: meadow
+      POSTGRES_DB: flutics
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U meadow -d meadow"]
+      test: ["CMD-SHELL", "pg_isready -U flutics -d flutics"]
       interval: 5s
       timeout: 3s
       retries: 30
@@ -32,70 +32,70 @@ services:
     restart: unless-stopped
     command: ["valkey-server", "--save", ""]
 
-  meadow:
+  flutics:
     build:
-      context: ${MEADOW_SRC:-./src}
+      context: ${FLUTICS_SRC:-./src}
       args:
-        VERSION: ${MEADOW_VERSION:-1.0.0}
-    image: meadow-server:local
+        VERSION: ${FLUTICS_VERSION:-1.0.0}
+    image: flutics-server:local
     restart: unless-stopped
     depends_on:
       db:
         condition: service_healthy
     environment:
-      MEADOW_ENV: ${MEADOW_ENV:-}
-      DATABASE_URL: postgres://meadow:${POSTGRES_PASSWORD}@db:5432/meadow?sslmode=disable
-      MEADOW_DB_ALLOW_INSECURE: ${MEADOW_DB_ALLOW_INSECURE:-}
-      MEADOW_PUBLIC_URL: ${MEADOW_PUBLIC_URL:?set MEADOW_PUBLIC_URL in .env}
-      MEADOW_CONTENT_URL: ${MEADOW_CONTENT_URL:?set MEADOW_CONTENT_URL in .env}
-      MEADOW_SECRET: ${MEADOW_SECRET:?set MEADOW_SECRET in .env (openssl rand -hex 32)}
-      MEADOW_STORAGE: ${MEADOW_STORAGE:-local}
-      MEADOW_TRUSTED_PROXIES: ${MEADOW_TRUSTED_PROXIES:-private}
-      MEADOW_SEED: ${MEADOW_SEED:-false}
-      MEADOW_SEED_PASSWORD: ${MEADOW_SEED_PASSWORD:-}
-      MEADOW_BOOTSTRAP_ADMIN_EMAIL: ${MEADOW_BOOTSTRAP_ADMIN_EMAIL:-}
-      MEADOW_BOOTSTRAP_ADMIN_PASSWORD: ${MEADOW_BOOTSTRAP_ADMIN_PASSWORD:-}
-      MEADOW_BOOTSTRAP_ORG: ${MEADOW_BOOTSTRAP_ORG:-}
-      MEADOW_BOOTSTRAP_WORKSPACE: ${MEADOW_BOOTSTRAP_WORKSPACE:-}
-      MEADOW_TELEMETRY: ${MEADOW_TELEMETRY:-off}
-      MEADOW_TELEMETRY_URL: ${MEADOW_TELEMETRY_URL:-}
-      MEADOW_RATE_LIMIT_BACKEND: ${MEADOW_RATE_LIMIT_BACKEND:-auto}
-      MEADOW_EVENTS: ${MEADOW_EVENTS:-outbox}
+      FLUTICS_ENV: ${FLUTICS_ENV:-}
+      DATABASE_URL: postgres://flutics:${POSTGRES_PASSWORD}@db:5432/flutics?sslmode=disable
+      FLUTICS_DB_ALLOW_INSECURE: ${FLUTICS_DB_ALLOW_INSECURE:-}
+      FLUTICS_PUBLIC_URL: ${FLUTICS_PUBLIC_URL:?set FLUTICS_PUBLIC_URL in .env}
+      FLUTICS_CONTENT_URL: ${FLUTICS_CONTENT_URL:?set FLUTICS_CONTENT_URL in .env}
+      FLUTICS_SECRET: ${FLUTICS_SECRET:?set FLUTICS_SECRET in .env (openssl rand -hex 32)}
+      FLUTICS_STORAGE: ${FLUTICS_STORAGE:-local}
+      FLUTICS_TRUSTED_PROXIES: ${FLUTICS_TRUSTED_PROXIES:-private}
+      FLUTICS_SEED: ${FLUTICS_SEED:-false}
+      FLUTICS_SEED_PASSWORD: ${FLUTICS_SEED_PASSWORD:-}
+      FLUTICS_BOOTSTRAP_ADMIN_EMAIL: ${FLUTICS_BOOTSTRAP_ADMIN_EMAIL:-}
+      FLUTICS_BOOTSTRAP_ADMIN_PASSWORD: ${FLUTICS_BOOTSTRAP_ADMIN_PASSWORD:-}
+      FLUTICS_BOOTSTRAP_ORG: ${FLUTICS_BOOTSTRAP_ORG:-}
+      FLUTICS_BOOTSTRAP_WORKSPACE: ${FLUTICS_BOOTSTRAP_WORKSPACE:-}
+      FLUTICS_TELEMETRY: ${FLUTICS_TELEMETRY:-off}
+      FLUTICS_TELEMETRY_URL: ${FLUTICS_TELEMETRY_URL:-}
+      FLUTICS_RATE_LIMIT_BACKEND: ${FLUTICS_RATE_LIMIT_BACKEND:-auto}
+      FLUTICS_EVENTS: ${FLUTICS_EVENTS:-outbox}
       MCP_SERVER_ENABLED: ${MCP_SERVER_ENABLED:-true}
-      MEADOW_OIDC_ISSUER: ${MEADOW_OIDC_ISSUER:-}
-      MEADOW_OIDC_CLIENT_ID: ${MEADOW_OIDC_CLIENT_ID:-}
-      MEADOW_OIDC_CLIENT_SECRET: ${MEADOW_OIDC_CLIENT_SECRET:-}
-      MEADOW_WEBHOOK_ALLOWLIST: ${MEADOW_WEBHOOK_ALLOWLIST:-}
-      MEADOW_EGRESS_ALLOWLIST: ${MEADOW_EGRESS_ALLOWLIST:-}
-      MEADOW_WEBHOOK_MAX_BODY_BYTES: ${MEADOW_WEBHOOK_MAX_BODY_BYTES:-}
-      MEADOW_WEBHOOK_SIGNING_SECRET: ${MEADOW_WEBHOOK_SIGNING_SECRET:-}
-      MEADOW_GIT_WEBHOOK_SECRET: ${MEADOW_GIT_WEBHOOK_SECRET:-}
+      FLUTICS_OIDC_ISSUER: ${FLUTICS_OIDC_ISSUER:-}
+      FLUTICS_OIDC_CLIENT_ID: ${FLUTICS_OIDC_CLIENT_ID:-}
+      FLUTICS_OIDC_CLIENT_SECRET: ${FLUTICS_OIDC_CLIENT_SECRET:-}
+      FLUTICS_WEBHOOK_ALLOWLIST: ${FLUTICS_WEBHOOK_ALLOWLIST:-}
+      FLUTICS_EGRESS_ALLOWLIST: ${FLUTICS_EGRESS_ALLOWLIST:-}
+      FLUTICS_WEBHOOK_MAX_BODY_BYTES: ${FLUTICS_WEBHOOK_MAX_BODY_BYTES:-}
+      FLUTICS_WEBHOOK_SIGNING_SECRET: ${FLUTICS_WEBHOOK_SIGNING_SECRET:-}
+      FLUTICS_GIT_WEBHOOK_SECRET: ${FLUTICS_GIT_WEBHOOK_SECRET:-}
       REDIS_URL: ${REDIS_URL:-}
-      MEADOW_DB_MAX_CONNS: ${MEADOW_DB_MAX_CONNS:-}
-      MEADOW_DB_MIN_CONNS: ${MEADOW_DB_MIN_CONNS:-}
-      MEADOW_S3_BUCKET: ${MEADOW_S3_BUCKET:-}
-      MEADOW_S3_REGION: ${MEADOW_S3_REGION:-}
-      MEADOW_S3_PREFIX: ${MEADOW_S3_PREFIX:-}
-      MEADOW_S3_ENDPOINT: ${MEADOW_S3_ENDPOINT:-}
-      MEADOW_S3_PATH_STYLE: ${MEADOW_S3_PATH_STYLE:-}
-      MEADOW_S3_ACCESS_KEY_ID: ${MEADOW_S3_ACCESS_KEY_ID:-}
-      MEADOW_S3_SECRET_ACCESS_KEY: ${MEADOW_S3_SECRET_ACCESS_KEY:-}
-      MEADOW_CORS_ORIGINS: ${MEADOW_CORS_ORIGINS:-}
-      MEADOW_LOG_LEVEL: ${MEADOW_LOG_LEVEL:-}
-      MEADOW_DRAIN_DELAY: ${MEADOW_DRAIN_DELAY:-}
-      MEADOW_SHUTDOWN_TIMEOUT: ${MEADOW_SHUTDOWN_TIMEOUT:-}
+      FLUTICS_DB_MAX_CONNS: ${FLUTICS_DB_MAX_CONNS:-}
+      FLUTICS_DB_MIN_CONNS: ${FLUTICS_DB_MIN_CONNS:-}
+      FLUTICS_S3_BUCKET: ${FLUTICS_S3_BUCKET:-}
+      FLUTICS_S3_REGION: ${FLUTICS_S3_REGION:-}
+      FLUTICS_S3_PREFIX: ${FLUTICS_S3_PREFIX:-}
+      FLUTICS_S3_ENDPOINT: ${FLUTICS_S3_ENDPOINT:-}
+      FLUTICS_S3_PATH_STYLE: ${FLUTICS_S3_PATH_STYLE:-}
+      FLUTICS_S3_ACCESS_KEY_ID: ${FLUTICS_S3_ACCESS_KEY_ID:-}
+      FLUTICS_S3_SECRET_ACCESS_KEY: ${FLUTICS_S3_SECRET_ACCESS_KEY:-}
+      FLUTICS_CORS_ORIGINS: ${FLUTICS_CORS_ORIGINS:-}
+      FLUTICS_LOG_LEVEL: ${FLUTICS_LOG_LEVEL:-}
+      FLUTICS_DRAIN_DELAY: ${FLUTICS_DRAIN_DELAY:-}
+      FLUTICS_SHUTDOWN_TIMEOUT: ${FLUTICS_SHUTDOWN_TIMEOUT:-}
     ports:
       # Loopback only: for a reverse proxy on the host. Caddy uses the compose network.
-      - "127.0.0.1:${MEADOW_APP_PORT:-8080}:8080"
-      - "127.0.0.1:${MEADOW_CONTENT_PORT:-8081}:8081"
+      - "127.0.0.1:${FLUTICS_APP_PORT:-8080}:8080"
+      - "127.0.0.1:${FLUTICS_CONTENT_PORT:-8081}:8081"
     volumes:
-      - appdata:/app/data   # bundles with MEADOW_STORAGE=local
+      - appdata:/app/data   # bundles with FLUTICS_STORAGE=local
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/readyz || exit 1"]
       interval: 10s
       timeout: 3s
       retries: 12
-    # Above MEADOW_SHUTDOWN_TIMEOUT (25s) so in-flight requests finish on restart.
+    # Above FLUTICS_SHUTDOWN_TIMEOUT (25s) so in-flight requests finish on restart.
     stop_grace_period: 30s
 
   caddy:
@@ -103,11 +103,11 @@ services:
     profiles: ["caddy"]
     restart: unless-stopped
     depends_on:
-      meadow:
+      flutics:
         condition: service_healthy
     environment:
-      MEADOW_APP_HOST: ${MEADOW_APP_HOST:?set MEADOW_APP_HOST in .env}
-      MEADOW_CONTENT_HOST: ${MEADOW_CONTENT_HOST:?set MEADOW_CONTENT_HOST in .env}
+      FLUTICS_APP_HOST: ${FLUTICS_APP_HOST:?set FLUTICS_APP_HOST in .env}
+      FLUTICS_CONTENT_HOST: ${FLUTICS_CONTENT_HOST:?set FLUTICS_CONTENT_HOST in .env}
       ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in .env}
     ports:
       - "80:80"

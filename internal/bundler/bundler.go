@@ -12,7 +12,7 @@ import (
 )
 
 // Externals provided by the toolchain import map.
-var Externals = []string{"react", "react/jsx-runtime", "react-dom", "react-dom/client", "antd", "@ant-design/icons", "dayjs", "@meadow/sdk"}
+var Externals = []string{"react", "react/jsx-runtime", "react-dom", "react-dom/client", "antd", "@ant-design/icons", "dayjs", "@flutics/sdk"}
 
 // Entry finds the app entry file in dir.
 func Entry(dir string) (string, error) {
@@ -46,7 +46,7 @@ func Build(dir string, minify bool) ([]byte, error) {
 		Outfile:           "app.js",
 		LogLevel:          api.LogLevelSilent,
 		Loader:            map[string]api.Loader{".svg": api.LoaderDataURL, ".png": api.LoaderDataURL, ".css": api.LoaderText},
-		Banner:            map[string]string{"js": "/* meadow app bundle */"},
+		Banner:            map[string]string{"js": "/* flutics app bundle */"},
 	})
 	return output(res)
 }

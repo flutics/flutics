@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Messaging and email · Meadow plans</title>
+  <title>Messaging and email · Flutics plans</title>
   <link rel="stylesheet" href="plans.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="inner">
-      <a class="brand" href="index.html"><span class="logo">M</span> Meadow plans</a>
+      <a class="brand" href="index.html"><span class="logo">M</span> Flutics plans</a>
       <nav>
         <a href="index.html">Overview</a>
         <a href="roadmap.html">Roadmap</a>
@@ -29,7 +29,7 @@
     <div class="card">
       <div class="meta"><span class="tag deferred">Backlog</span><span>Design only</span><span>Updated 2026-10-08</span></div>
       <h1>Messaging and notifications</h1>
-      <p class="lead">Record-level comments with @mentions, a notifications inbox in the shell, and delivery to email and outgoing Slack/Teams. Outgoing email goes through a provider API or SMTP the admin configures — Meadow does not run a mail server. Explicitly not a chat product.</p>
+      <p class="lead">Record-level comments with @mentions, a notifications inbox in the shell, and delivery to email and outgoing Slack/Teams. Outgoing email goes through a provider API or SMTP the admin configures — Flutics does not run a mail server. Explicitly not a chat product.</p>
       <div class="stats">
         <div class="stat"><div class="label">In-app messaging</div><div class="value">8–12 d</div></div>
         <div class="stat"><div class="label">Email provider</div><div class="value">3–5 d</div></div>
@@ -73,8 +73,8 @@
 
     <div class="card">
       <h2 id="decision">Decision: no built-in mail server <a class="anchor" href="#decision">#</a></h2>
-      <p>Meadow will <strong>not</strong> run an MTA or accept inbound SMTP. Outbound mail always goes through a provider the admin configures (API or authenticated SMTP relay).</p>
-      <p><strong>Reason — deliverability:</strong> IP reputation, SPF/DKIM/DMARC alignment, bounce and complaint handling, and blocklist recovery are a product of their own. Running a mail server would force every Meadow host to manage reverse DNS and warm-up, and failures would look like Meadow bugs. Providers already solve that; Meadow’s job is the capability, templates and log.</p>
+      <p>Flutics will <strong>not</strong> run an MTA or accept inbound SMTP. Outbound mail always goes through a provider the admin configures (API or authenticated SMTP relay).</p>
+      <p><strong>Reason — deliverability:</strong> IP reputation, SPF/DKIM/DMARC alignment, bounce and complaint handling, and blocklist recovery are a product of their own. Running a mail server would force every Flutics host to manage reverse DNS and warm-up, and failures would look like Flutics bugs. Providers already solve that; Flutics’s job is the capability, templates and log.</p>
       <p>Recorded in the <a href="roadmap.html#decisions">roadmap decision log</a>.</p>
     </div>
 
@@ -99,7 +99,7 @@
       <ul>
         <li>A full chat product (channels, DMs, presence, threads as a primary UI).</li>
         <li>Inbound email parsing or ticket-from-email.</li>
-        <li>Running Postfix, Mailpit or any MTA in the Meadow distribution.</li>
+        <li>Running Postfix, Mailpit or any MTA in the Flutics distribution.</li>
       </ul>
     </div>
   </main>

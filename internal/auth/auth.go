@@ -67,7 +67,7 @@ var dummyHash, _ = HashPassword("not-a-real-password")
 // BurnTime runs a verification against a dummy hash (timing equalization for unknown users).
 func BurnTime(pw string) { VerifyPassword(dummyHash, pw) }
 
-// NewToken returns a random opaque token with a prefix, e.g. mdw_pat_xxx.
+// NewToken returns a random opaque token with a prefix, e.g. flt_pat_xxx.
 func NewToken(prefix string) string {
 	b := make([]byte, 24)
 	rand.Read(b)
@@ -132,7 +132,7 @@ func (k KeyRing) SignAppTokenWithLinkEpoch(userID, appID, wsID, linkToken string
 		Epoch:     epoch,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject: userID, Audience: jwt.ClaimStrings{"app:" + appID}, ExpiresAt: jwt.NewNumericDate(exp),
-			IssuedAt: jwt.NewNumericDate(time.Now()), Issuer: "meadow", ID: NewToken(""),
+			IssuedAt: jwt.NewNumericDate(time.Now()), Issuer: "flutics", ID: NewToken(""),
 		},
 	}
 	t := jwt.NewWithClaims(jwt.SigningMethodHS256, c)
@@ -159,7 +159,7 @@ func (k KeyRing) ParseAppToken(tok string) (*AppClaims, error) {
 			return nil, errors.New("unknown signing key")
 		}
 	}
-	parser := jwt.NewParser(jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer("meadow"), jwt.WithExpirationRequired())
+	parser := jwt.NewParser(jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer("flutics"), jwt.WithExpirationRequired())
 	var last error
 	for _, sec := range k.JWTVerifySecrets() {
 		if sec == "" {

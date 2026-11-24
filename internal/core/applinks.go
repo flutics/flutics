@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"github.com/meadow-platform/meadow/internal/approute"
+	"github.com/flutics/flutics/internal/approute"
 )
 
 // AllocContentPath is the per-app iframe path on the content origin: /w/{workspace}/apps/{slug}.
@@ -19,7 +19,7 @@ func (s *Service) fillAppLinks(ctx context.Context, a *AppInfo) {
 	}
 	a.URL = approute.ShellURL(s.Cfg.PublicURL, a.WorkspaceSlug, a.Slug)
 	var cp string
-	if err := s.DB.QueryRow(ctx, `select content_path from meadow.apps where id = $1`, a.ID).Scan(&cp); err != nil {
+	if err := s.DB.QueryRow(ctx, `select content_path from flutics.apps where id = $1`, a.ID).Scan(&cp); err != nil {
 		return
 	}
 	a.ContentURL = strings.TrimRight(s.Cfg.ContentURL, "/") + cp + "/"

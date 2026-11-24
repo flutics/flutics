@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/email"
-	"github.com/meadow-platform/meadow/internal/vault"
+	"github.com/flutics/flutics/internal/email"
+	"github.com/flutics/flutics/internal/vault"
 )
 
 // captureSender keeps the built message so a test can assert what a recipient
@@ -77,19 +77,19 @@ func TestEmailSecretMarkerInBrandingIsLiteral(t *testing.T) {
 	must(t, err)
 
 	// The queued content carries the app's marker; the branding carries its own.
-	_, err = f.s.DB.Exec(ctx, `insert into meadow.email_outbox(workspace_id, app_slug, idempotency_key, from_addr, to_addrs, subject, text_body, message_id)
+	_, err = f.s.DB.Exec(ctx, `insert into flutics.email_outbox(workspace_id, app_slug, idempotency_key, from_addr, to_addrs, subject, text_body, message_id)
 		values ($1,$2,'brand-1','notify@example.com', ARRAY['u@example.com'], 's', 'sig: {{secret:`+name+`}}', '<m@x>')`, f.wsA.ID, app)
 	must(t, err)
 	var id string
-	must(t, f.s.DB.QueryRow(ctx, `select id from meadow.email_outbox where workspace_id=$1 and idempotency_key='brand-1'`, f.wsA.ID).Scan(&id))
-	_, err = f.s.DB.Exec(ctx, `update meadow.email_outbox set status='sending', locked_by='test-node' where id=$1`, id)
+	must(t, f.s.DB.QueryRow(ctx, `select id from flutics.email_outbox where workspace_id=$1 and idempotency_key='brand-1'`, f.wsA.ID).Scan(&id))
+	_, err = f.s.DB.Exec(ctx, `update flutics.email_outbox set status='sending', locked_by='test-node' where id=$1`, id)
 	must(t, err)
 
 	sender := &captureSender{}
 	f.s.deliverEmail(ctx, id, "test-node", sender)
 	if sender.raw == nil {
 		var st, lastErr string
-		_ = f.s.DB.QueryRow(ctx, `select status, coalesce(last_error,'') from meadow.email_outbox where id=$1`, id).Scan(&st, &lastErr)
+		_ = f.s.DB.QueryRow(ctx, `select status, coalesce(last_error,'') from flutics.email_outbox where id=$1`, id).Scan(&st, &lastErr)
 		t.Fatalf("nothing was sent; status=%s err=%s", st, lastErr)
 	}
 	sent := string(sender.raw)

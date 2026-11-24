@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/db"
-	"github.com/meadow-platform/meadow/internal/org"
-	"github.com/meadow-platform/meadow/internal/testdb"
+	"github.com/flutics/flutics/internal/db"
+	"github.com/flutics/flutics/internal/org"
+	"github.com/flutics/flutics/internal/testdb"
 )
 
 func TestApplyMigrationsSkipsWhenCurrent(t *testing.T) {

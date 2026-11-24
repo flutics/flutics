@@ -3,7 +3,7 @@ package core
 import (
 	"context"
 
-	"github.com/meadow-platform/meadow/internal/manifest"
+	"github.com/flutics/flutics/internal/manifest"
 )
 
 type actionCol struct {

@@ -38,6 +38,6 @@ func (s *Service) appInfoByID(ctx context.Context, appID string) (*AppInfo, erro
 
 func (s *Service) slugUsedInOtherWorkspace(ctx context.Context, wsID WorkspaceID, slug AppSlug) (bool, error) {
 	var ok bool
-	err := s.DB.QueryRow(ctx, `select exists(select 1 from meadow.apps where slug = $1 and workspace_id <> $2)`, string(slug), string(wsID)).Scan(&ok)
+	err := s.DB.QueryRow(ctx, `select exists(select 1 from flutics.apps where slug = $1 and workspace_id <> $2)`, string(slug), string(wsID)).Scan(&ok)
 	return ok, err
 }
