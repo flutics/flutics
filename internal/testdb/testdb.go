@@ -4,7 +4,6 @@ package testdb
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 
@@ -21,30 +20,49 @@ import (
 func Open(t *testing.T, name string) (*pgxpool.Pool, config.Config, storage.Storage) {
 	t.Helper()
 	ctx := context.Background()
-	admin := os.Getenv("MEADOW_TEST_DATABASE_URL")
-	if admin == "" {
-		admin = "postgres://meadow:meadow@localhost:5432/postgres?sslmode=disable"
+	pgAdmin := TestPGURL()
+	if pgAdmin == "" {
+		t.Skip(NoDatabaseMsg)
 	}
-	conn, err := pgx.Connect(ctx, admin)
+	tmpl := TestPGTemplate()
+	conn, err := pgx.Connect(ctx, pgAdmin)
 	if err != nil {
-		t.Skipf("postgres not available (%v); set MEADOW_TEST_DATABASE_URL", err)
+		t.Skip(NoDatabaseMsg)
 	}
-	dbname := "meadow_test_" + name
-	var exists bool
-	conn.QueryRow(ctx, `select exists(select 1 from pg_database where datname = $1)`, dbname).Scan(&exists)
-	if !exists {
-		if _, err := conn.Exec(ctx, "create database "+dbname); err != nil {
+	dbname := "meadow_test_" + strings.ReplaceAll(name, "/", "_")
+	if tmpl != "" {
+		_, _ = conn.Exec(ctx, `select pg_terminate_backend(pid) from pg_stat_activity where datname = $1 and pid <> pg_backend_pid()`, dbname)
+		if _, err := conn.Exec(ctx, `drop database if exists `+dbname+` with (force)`); err != nil {
+			conn.Close(ctx)
+			t.Fatalf("drop test db: %v", err)
+		}
+		if _, err := conn.Exec(ctx, `create database `+dbname+` template `+pgx.Identifier{tmpl}.Sanitize()); err != nil {
+			conn.Close(ctx)
 			t.Fatalf("create test db: %v", err)
 		}
+		t.Cleanup(func() {
+			c2, _ := pgx.Connect(context.Background(), pgAdmin)
+			if c2 != nil {
+				c2.Exec(context.Background(), `drop database if exists `+dbname+` with (force)`)
+				c2.Close(context.Background())
+			}
+		})
+	} else {
+		conn.Close(ctx)
+		t.Fatal("TEST_PG_TEMPLATE not set")
 	}
 	conn.Close(ctx)
-	url := replaceDB(admin, dbname)
-	pool, err := db.Open(ctx, url)
+	runURL := TestDatabaseURL()
+	if runURL == "" {
+		t.Fatal("TEST_DATABASE_URL not set")
+	}
+	runURL = replaceDB(runURL, dbname)
+	pool, err := db.Open(ctx, runURL)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	rows, _ := pool.Query(ctx, `select nspname from pg_namespace where nspname like 'app\_%' or nspname like 'exports\_app\_%' or nspname in ('meadow','meadow_rt')`)
+	rows, _ := pool.Query(ctx, `select nspname from pg_namespace where nspname like 'app\_%' or nspname like 'exports\_app\_%'`)
 	schemas := []string{}
 	for rows.Next() {
 		var s string
@@ -57,7 +75,6 @@ func Open(t *testing.T, name string) (*pgxpool.Pool, config.Config, storage.Stor
 			t.Fatal(err)
 		}
 	}
-	pool.Exec(ctx, `drop table if exists public.meadow_schema_migrations`)
 	if err := db.Migrate(ctx, pool); err != nil {
 		t.Fatal(err)
 	}

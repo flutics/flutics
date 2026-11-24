@@ -3,7 +3,6 @@ package db
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"strings"
 	"testing"
 
@@ -16,13 +15,10 @@ import (
 func openIdentityMigrationDB(t *testing.T, suffix string) (*pgxpool.Pool, context.Context) {
 	t.Helper()
 	ctx := context.Background()
-	admin := os.Getenv("MEADOW_TEST_DATABASE_URL")
-	if admin == "" {
-		admin = "postgres://meadow:meadow@localhost:5432/postgres?sslmode=disable"
-	}
+	admin := testAdminURL(t)
 	conn, err := pgx.Connect(ctx, admin)
 	if err != nil {
-		t.Skipf("postgres not available: %v", err)
+		t.Fatalf("postgres not available: %v", err)
 	}
 	dbName := "meadow_test_mig_0044_" + suffix
 	conn.Exec(ctx, `drop database if exists `+dbName+` with (force)`)
