@@ -40,11 +40,14 @@ type Options struct {
 	Region  string
 	// Tracer records query spans; nil disables tracing (the default).
 	Tracer pgx.QueryTracer
+	// OrgIsolation sets meadow.org_id on pooled connections (migration 0045).
+	OrgIsolation bool
+	CellMode     bool
 }
 
 // Open connects to Postgres with default options and verifies the connection.
 func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
-	return OpenWith(ctx, url, Options{})
+	return OpenWith(ctx, url, Options{OrgIsolation: true})
 }
 
 // OpenWith connects with explicit pool options. Any Postgres works, including
@@ -86,6 +89,9 @@ func OpenWith(ctx context.Context, url string, o Options) (*pgxpool.Pool, error)
 			cc.Password = tok
 			return nil
 		}
+	}
+	if o.OrgIsolation {
+		OrgIsolation(cfg, o.CellMode)
 	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {

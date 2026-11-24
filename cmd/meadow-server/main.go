@@ -63,6 +63,11 @@ func main() {
 }
 
 func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag bool, log *slog.Logger) error {
+	if cell, err := config.LoadCell(); err != nil {
+		return err
+	} else {
+		cfg.Cell = cell
+	}
 	if config.IsProduction(cfg.Env) {
 		if err := config.ValidateProduction(cfg); err != nil {
 			return err
@@ -107,6 +112,9 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 		return err
 	}
 	defer p.Close()
+	if err := db.CheckCellDatabaseRole(ctx, p, cfg.Cell.Mode); err != nil {
+		return err
+	}
 	// Instances that start together take turns on advisory locks: the first
 	// applies migrations and bootstrap data, the others find nothing to do.
 	if err := db.Migrate(ctx, p); err != nil {
@@ -381,7 +389,7 @@ func openLimiter(cfg config.Config, p *pgxpool.Pool) (ratelimit.Backend, func(),
 }
 
 func openWithRetry(ctx context.Context, cfg config.Config, log *slog.Logger, tracer pgx.QueryTracer) (*pgxpool.Pool, error) {
-	opts := db.Options{MaxConns: cfg.DBMaxConns, MinConns: cfg.DBMinConns, IAMAuth: cfg.DBIAMAuth, Region: cfg.DBRegion, Tracer: tracer}
+	opts := db.Options{MaxConns: cfg.DBMaxConns, MinConns: cfg.DBMinConns, IAMAuth: cfg.DBIAMAuth, Region: cfg.DBRegion, Tracer: tracer, OrgIsolation: true, CellMode: cfg.Cell.Mode}
 	var last error
 	for i := 0; i < 30; i++ {
 		p, err := db.OpenWith(ctx, cfg.DatabaseURL, opts)

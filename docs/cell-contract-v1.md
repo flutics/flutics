@@ -1,0 +1,29 @@
+# Cell contract v1
+
+Core owns this contract. In core it lives at `docs/cell-contract-v1.md`; cloud keeps an identical copy at `docs/cell-contract-v1.md`.
+All of it is active only when `FLUTICS_CELL_MODE=true` (default false). With cell mode off these routes return 404.
+
+Types: OrgID = uuid. OrgSlug = `^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$`, not in reserved {www, login, docs, demo, app, api, mcp}. OrgStatus = active | suspended. Meter = vcpu_seconds | db_storage_gb_hours | db_io_gb_written | object_storage_gb_hours | egress_gb | peak_concurrency.
+
+## A. Cell-admin API (control plane → cell)
+
+Base `https://<cell-internal-host>/_cell/v1`. Auth: `Authorization: Bearer <token>`; cell compares (constant time) the SHA-256 of the token with `FLUTICS_CELL_ADMIN_TOKEN_SHA256` (hex). Missing/wrong → 401 `{"error":"unauthorized"}`. JSON only. Errors: `{"error":"<code>"}` with codes unauthorized, not_found, invalid_slug, conflict.
+- `PUT /orgs/{slug}` body `{"id":"<OrgID>","name":"<1..100 chars>"}` → 200 Org. Idempotent: same id+slug again → 200 unchanged; slug exists with different id → 409 conflict.
+- `GET /orgs` → 200 `{"orgs":[Org...]}` sorted by slug.
+- `GET /orgs/{slug}` → 200 Org | 404.
+- `POST /orgs/{slug}/suspend`, `POST /orgs/{slug}/resume` → 200 Org (idempotent). Suspended org: all its user/API/MCP requests → 403 `{"error":"org_suspended"}`.
+- `GET /meters?after=<cursor>&limit=<1..1000, default 500>` → 200 `{"events":[MeterEvent...],"next":"<cursor>"}`. Cursor is an opaque string (core uses the last event's bigint id as decimal). Empty `after` = from start. Events are append-only and never mutated; cloud dedupes by `id`.
+- `GET /health` → 200 `{"cell_id":"<FLUTICS_CELL_ID>","version":"<core version>","orgs":<count>}`.
+Org = `{"id","slug","name","status","created_at"}` (RFC 3339 UTC). MeterEvent = `{"id":"<int64 as string>","org_id","meter","value":<float64 ≥0>,"window_start","window_end"}`.
+
+## B. Signed org session handoff (login → cell)
+
+1. login.flutics.com authenticates the account (passkey), user picks an org, cloud mints a compact JWS, alg `EdDSA` (Ed25519), header `kid`.
+2. Browser is redirected to `https://{org}.{FLUTICS_CELL_BASE_DOMAIN}/_cell/v1/session/handoff#t=<jws>`; a tiny page POSTs it to `/_cell/v1/session/handoff` (form field `t`), so the token never hits access logs.
+3. Claims (all required): `iss` = `FLUTICS_CP_ISSUER` (e.g. `https://login.flutics.com`), `aud` = `https://{org}.{FLUTICS_CELL_BASE_DOMAIN}`, `sub` = account id (uuid), `email`, `org` = OrgSlug, `org_id` = OrgID, `iat`, `exp` (exp − iat ≤ 60 s), `jti` (uuid).
+4. Cell verifies: signature against `FLUTICS_CP_PUBLIC_KEYS` (JSON `{"<kid>":"<base64url raw 32-byte ed25519 pubkey>"}`), iss, aud equal to the request Host's org URL, exp with ≤30 s skew, org/org_id match an active org, jti unused (store jti until exp; reuse → 401). Then upsert user by email and org membership, mint the cell's normal session cookie scoped to that org host, 303 to `/`.
+5. In cell mode a session is bound to one org; a request whose Host org ≠ session org → 401.
+
+## C. Meter events (cell → control plane, pull)
+
+Core records usage per org into an append-only table and exposes it via `GET /meters` (A). v1 emits at least: `vcpu_seconds` (request + query/action wall time × 1, per minute window), `db_storage_gb_hours` (per org app-schema size, hourly sample), `egress_gb` (response bytes, per minute window). Other meters may emit zero. Core never rates or prices.
