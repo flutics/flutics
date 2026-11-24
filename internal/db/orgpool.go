@@ -11,6 +11,10 @@ import (
 // OrgIsolation enables per-connection meadow.org_id for FORCE RLS (see migration 0045).
 func OrgIsolation(cfg *pgxpool.Config, cellMode bool) {
 	cfg.BeforeAcquire = func(ctx context.Context, conn *pgx.Conn) bool {
+		if org.SessionLookup(ctx) {
+			_, err := conn.Exec(ctx, `select set_config('meadow.session_lookup', 'on', false)`)
+			return err == nil
+		}
 		id := org.FromContextOrDefault(ctx, cellMode)
 		if cellMode {
 			if id == (org.ID{}) {
@@ -24,6 +28,7 @@ func OrgIsolation(cfg *pgxpool.Config, cellMode bool) {
 	}
 	cfg.AfterRelease = func(conn *pgx.Conn) bool {
 		_, _ = conn.Exec(context.Background(), `reset meadow.org_id`)
+		_, _ = conn.Exec(context.Background(), `reset meadow.session_lookup`)
 		return true
 	}
 }
