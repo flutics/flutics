@@ -28,3 +28,17 @@ func TestDatabaseURL() string {
 func TestPGTemplate() string {
 	return envFirst("FLUTICS_TEST_PG_TEMPLATE", "MEADOW_TEST_PG_TEMPLATE")
 }
+
+// TestPGAppURL is the shared test Postgres app role URL (template db).
+func TestPGAppURL() string {
+	return envFirst("FLUTICS_TEST_PG_APP_URL", "MEADOW_TEST_PG_APP_URL")
+}
+
+// AppURLForDatabase rewrites the app-role URL to connect to database db.
+func AppURLForDatabase(db string) string {
+	u := TestPGAppURL()
+	if u == "" {
+		return ""
+	}
+	return replaceDB(u, db)
+}

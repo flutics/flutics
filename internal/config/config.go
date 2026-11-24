@@ -12,6 +12,8 @@ import (
 type Config struct {
 	Env         string // MEADOW_ENV: production enables strict startup checks
 	DatabaseURL string
+	// MigrateDatabaseURL runs schema migrations (owner role). When empty, DatabaseURL is used.
+	MigrateDatabaseURL string
 	// BackupDatabaseURL is used for pg_dump (must bypass FORCE RLS). Falls back to AdminDatabaseURL, then DatabaseURL.
 	BackupDatabaseURL      string
 	AdminDatabaseURL       string
@@ -317,8 +319,11 @@ func Load() Config {
 		hsts = 31536000
 	}
 	cfg := Config{
-		Env:                    meadowEnv,
-		DatabaseURL:            env("MEADOW_DATABASE_URL", env("DATABASE_URL", "postgres://meadow:meadow@localhost:5432/meadow?sslmode=disable")),
+		Env: meadowEnv,
+		DatabaseURL: env("FLUTICS_DATABASE_URL",
+			env("MEADOW_DATABASE_URL", env("DATABASE_URL", "postgres://meadow:meadow@localhost:5432/meadow?sslmode=disable"))),
+		MigrateDatabaseURL: strings.TrimSpace(env("FLUTICS_DATABASE_MIGRATE_URL",
+			env("MEADOW_MIGRATE_DATABASE_URL", ""))),
 		BackupDatabaseURL:      strings.TrimSpace(os.Getenv("MEADOW_BACKUP_DATABASE_URL")),
 		AdminDatabaseURL:       strings.TrimSpace(os.Getenv("MEADOW_ADMIN_DATABASE_URL")),
 		Addr:                   env("MEADOW_ADDR", ":8080"),

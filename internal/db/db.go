@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/feature/rds/auth"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/meadow-platform/meadow/internal/org"
 )
 
 //go:embed migrations/*.sql
@@ -97,7 +98,11 @@ func OpenWith(ctx context.Context, url string, o Options) (*pgxpool.Pool, error)
 	if err != nil {
 		return nil, err
 	}
-	if err := pool.Ping(ctx); err != nil {
+	pingCtx := ctx
+	if o.CellMode {
+		pingCtx = org.WithSystem(ctx)
+	}
+	if err := pool.Ping(pingCtx); err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("ping database: %w", err)
 	}
