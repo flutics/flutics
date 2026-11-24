@@ -60,8 +60,7 @@ func (a *Admin) handoffPost(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 401, ErrUnauthorized)
 		return
 	}
-	sys := org.WithSystem(r.Context())
-	o, err := a.Svc.LookupOrgBySlug(sys, slug)
+	o, err := a.Svc.LookupOrgBySlug(org.WithSystem(r.Context()), slug)
 	if err != nil || o.Status != org.StatusActive {
 		writeErr(w, 403, ErrOrgSuspended)
 		return
@@ -70,9 +69,10 @@ func (a *Admin) handoffPost(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 401, ErrUnauthorized)
 		return
 	}
-	ctx := org.WithContext(sys, o.ID)
+	sysCtx := org.WithSystem(r.Context())
+	tenantCtx := org.WithContext(r.Context(), o.ID)
 	var exp time.Time
-	if _, err := a.Svc.DB.Exec(sys, `delete from meadow.session_handoff_jti where exp < now()`); err != nil {
+	if _, err := a.Svc.DB.Exec(sysCtx, `delete from meadow.session_handoff_jti where exp < now()`); err != nil {
 		writeErr(w, 401, ErrUnauthorized)
 		return
 	}
@@ -83,7 +83,7 @@ func (a *Admin) handoffPost(w http.ResponseWriter, r *http.Request) {
 	}
 	exp = time.Unix(claims.Exp, 0).UTC()
 	var used uuid.UUID
-	err = a.Svc.DB.QueryRow(ctx, `insert into meadow.session_handoff_jti (jti, exp) values ($1,$2)
+	err = a.Svc.DB.QueryRow(sysCtx, `insert into meadow.session_handoff_jti (jti, exp) values ($1,$2)
 		on conflict do nothing returning jti`, jti, exp).Scan(&used)
 	if err != nil {
 		if err == pgx.ErrNoRows {
@@ -93,13 +93,13 @@ func (a *Admin) handoffPost(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 401, ErrUnauthorized)
 		return
 	}
-	uid, err := a.Svc.UpsertCellUser(ctx, claims.Email, claims.Sub, o.ID)
+	uid, err := a.Svc.UpsertCellUser(tenantCtx, claims.Email, claims.Sub, o.ID)
 	if err != nil {
 		writeErr(w, 401, ErrUnauthorized)
 		return
 	}
-	ctx = core.WithRequestOrg(ctx, &core.RequestOrg{Org: *o})
-	raw, sess, err := a.Svc.CreateSession(ctx, uid, clientIP(r), r.UserAgent())
+	tenantCtx = core.WithRequestOrg(tenantCtx, &core.RequestOrg{Org: *o})
+	raw, sess, err := a.Svc.CreateSession(tenantCtx, uid, clientIP(r), r.UserAgent())
 	if err != nil {
 		writeErr(w, 401, ErrUnauthorized)
 		return
