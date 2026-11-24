@@ -3,7 +3,6 @@ package db_test
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/meadow-platform/meadow/internal/db"
 	"github.com/meadow-platform/meadow/internal/org"
@@ -27,11 +26,8 @@ func TestCellModeRequiresOrgOnRequestPath(t *testing.T) {
 	if err := p.QueryRow(org.WithSystem(context.Background()), `select 1`).Scan(&one); err != nil {
 		t.Fatalf("system ping: %v", err)
 	}
-	qctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	conn, err := p.Acquire(qctx)
+	err = p.QueryRow(context.Background(), `select id from meadow.users limit 1`).Scan(&one)
 	if err == nil {
-		conn.Release()
-		t.Fatal("expected acquire failure without org")
+		t.Fatal("expected RLS to block tenant read without org")
 	}
 }

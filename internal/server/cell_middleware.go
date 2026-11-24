@@ -49,7 +49,7 @@ func (s *Server) orgMiddleware(next http.Handler) http.Handler {
 			writeCellJSON(w, 404, map[string]string{"error": "not_found"})
 			return
 		}
-		o, err := s.Svc.LookupOrgBySlug(ctx, slug)
+		o, err := s.Svc.LookupOrgBySlug(org.WithSystem(ctx), slug)
 		if err != nil {
 			if err == core.ErrNotFound {
 				writeCellJSON(w, 404, map[string]string{"error": "not_found"})
