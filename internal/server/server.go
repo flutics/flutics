@@ -311,9 +311,12 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 		defer span.End()
 		r = r.WithContext(ctx)
 		defer func() {
-			if s.Svc.Meter != nil {
+			if s.Svc.Meter != nil && s.Svc.Cfg.Cell.Mode {
 				if id, ok := org.FromContext(r.Context()); ok {
 					s.Svc.Meter.ObserveRequest(id, time.Since(start))
+					if sw.n > 0 {
+						s.Svc.Meter.ObserveEgress(id, sw.n)
+					}
 				}
 			}
 			if rec := recover(); rec != nil {
