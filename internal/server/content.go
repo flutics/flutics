@@ -54,7 +54,7 @@ func (s *Server) ContentHandler() http.Handler {
 	mux.HandleFunc("GET /readyz", s.readyz)
 	mux.HandleFunc("GET /p/{path...}", s.contentPublicRedirect)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) })
-	return s.contentMiddleware(mux)
+	return s.orgMiddleware(s.contentMiddleware(mux))
 }
 
 func (s *Server) contentMiddleware(next http.Handler) http.Handler {
