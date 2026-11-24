@@ -1,7 +1,6 @@
 package config
 
 import (
-	"os"
 	"strings"
 )
 
@@ -9,9 +8,9 @@ import (
 // signName selects MEADOW_SECRET_<SIGN> (and _PREVIOUS) when non-empty.
 func WebhookSigningSecrets(signName string, cfg Config) []string {
 	if signName != "" {
-		base := "MEADOW_SECRET_" + strings.ToUpper(signName)
-		cur := strings.TrimSpace(os.Getenv(base))
-		prev := strings.TrimSpace(os.Getenv(base + "_PREVIOUS"))
+		upper := strings.ToUpper(signName)
+		cur, _ := LookupSecretEnv(upper)
+		prev, _ := LookupSecretEnv(upper + "_PREVIOUS")
 		return dedupeSecrets(cur, prev)
 	}
 	return dedupeSecrets(cfg.WebhookSigning, cfg.WebhookSigningPrevious)

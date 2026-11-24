@@ -6,9 +6,9 @@ package tracing
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 
+	"github.com/meadow-platform/meadow/internal/config"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
 	"go.opentelemetry.io/otel/propagation"
@@ -24,7 +24,7 @@ type Config struct {
 
 // Load reads the tracing configuration from the environment.
 func Load() Config {
-	return Config{Endpoint: strings.TrimSpace(os.Getenv("MEADOW_OTLP_ENDPOINT"))}
+	return Config{Endpoint: strings.TrimSpace(config.Env("OTLP_ENDPOINT", ""))}
 }
 
 // Enabled reports whether a collector is configured.

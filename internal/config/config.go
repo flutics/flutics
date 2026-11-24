@@ -149,11 +149,8 @@ const DefaultTelemetryURL = "https://telemetry.meadow.example/v1/telemetry/ping"
 // DevSecret is the built-in secret for local development only.
 const DevSecret = "dev-insecure-secret-change-me-0123456789"
 
-func env(k, def string) string {
-	if v := os.Getenv(k); v != "" {
-		return v
-	}
-	return def
+func envKey(name, def string) string {
+	return Env(name, def)
 }
 
 func capBody(n int) int {
@@ -166,9 +163,9 @@ func capBody(n int) int {
 	return n
 }
 
-func list(k string) []string {
+func listKey(name string) []string {
 	out := []string{}
-	for _, p := range strings.Split(os.Getenv(k), ",") {
+	for _, p := range strings.Split(getenv(name), ",") {
 		if p = strings.TrimSpace(p); p != "" {
 			out = append(out, p)
 		}
@@ -176,23 +173,23 @@ func list(k string) []string {
 	return out
 }
 
-func durEnv(k string, def time.Duration) time.Duration {
-	if d, err := time.ParseDuration(os.Getenv(k)); err == nil && d >= 0 {
+func durEnvKey(name string, def time.Duration) time.Duration {
+	if d, err := time.ParseDuration(getenv(name)); err == nil && d >= 0 {
 		return d
 	}
 	return def
 }
 
-func intEnv(k string, def int) int {
-	if n, err := strconv.Atoi(os.Getenv(k)); err == nil && n > 0 {
+func intEnvKey(name string, def int) int {
+	if n, err := strconv.Atoi(getenv(name)); err == nil && n > 0 {
 		return n
 	}
 	return def
 }
 
 // nonNegEnv reads a count that may legitimately be 0 (0 means disabled).
-func nonNegEnv(k string, def int) int {
-	if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+func nonNegEnvKey(name string, def int) int {
+	if v := getenv(name); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
 			return n
 		}
@@ -200,8 +197,8 @@ func nonNegEnv(k string, def int) int {
 	return def
 }
 
-func int64Env(k string, def int64) int64 {
-	if v := os.Getenv(k); v != "" {
+func int64EnvKey(name string, def int64) int64 {
+	if v := getenv(name); v != "" {
 		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n >= 0 {
 			return n
 		}
@@ -242,8 +239,11 @@ func ParseCIDRs(v string) ([]netip.Prefix, error) {
 
 // telemetry reports whether telemetry is on, and which variable turned it off.
 func telemetry() (bool, string) {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("MEADOW_TELEMETRY"))) {
+	switch strings.ToLower(getenv("TELEMETRY")) {
 	case "off", "false", "0", "no", "disabled":
+		if _, ok := LookupEnv("TELEMETRY"); ok {
+			return false, "FLUTICS_TELEMETRY"
+		}
 		return false, "MEADOW_TELEMETRY"
 	}
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("DO_NOT_TRACK"))) {
@@ -254,18 +254,18 @@ func telemetry() (bool, string) {
 }
 
 func logFormat() string {
-	if v := strings.TrimSpace(os.Getenv("MEADOW_LOG_FORMAT")); v != "" {
+	if v := getenv("LOG_FORMAT"); v != "" {
 		return strings.ToLower(v)
 	}
 	return "text"
 }
 
 func metricsOn() bool {
-	return strings.EqualFold(strings.TrimSpace(os.Getenv("MEADOW_METRICS")), "on")
+	return strings.EqualFold(getenv("METRICS"), "on")
 }
 
 func updateCheck() (bool, string) {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("MEADOW_UPDATE_CHECK"))) {
+	switch strings.ToLower(getenv("UPDATE_CHECK")) {
 	case "off", "false", "0", "no", "disabled":
 		return false, "MEADOW_UPDATE_CHECK"
 	}
@@ -276,34 +276,36 @@ func updateCheck() (bool, string) {
 	return true, ""
 }
 
-func boolDefault(k string, def bool) bool {
-	if b, err := strconv.ParseBool(strings.TrimSpace(os.Getenv(k))); err == nil {
-		return b
+func boolDefaultKey(name string, def bool) bool {
+	if v := getenv(name); v != "" {
+		if b, err := strconv.ParseBool(v); err == nil {
+			return b
+		}
 	}
 	return def
 }
 
-func boolEnv(k string) bool {
-	b, _ := strconv.ParseBool(os.Getenv(k))
+func boolEnvKey(name string) bool {
+	b, _ := strconv.ParseBool(getenv(name))
 	return b
 }
 
 // Load reads configuration from the environment with local-dev defaults.
 func Load() Config {
-	proxies, _ := ParseCIDRs(os.Getenv("MEADOW_TRUSTED_PROXIES"))
+	proxies, _ := ParseCIDRs(getenv("TRUSTED_PROXIES"))
 	tel, telOff := telemetry()
 	upd, updOff := updateCheck()
-	updateImage := strings.TrimSpace(os.Getenv("MEADOW_UPDATE_IMAGE"))
+	updateImage := getenv("UPDATE_IMAGE")
 	if updateImage == "" {
 		upd = false
 		if updOff == "" {
 			updOff = "MEADOW_UPDATE_IMAGE"
 		}
 	}
-	meadowEnv := strings.ToLower(strings.TrimSpace(env("MEADOW_ENV", "")))
+	meadowEnv := strings.ToLower(envKey("ENV", ""))
 	hsts := 0
 	hstsInvalid := false
-	if v := strings.TrimSpace(os.Getenv("MEADOW_HSTS_MAX_AGE")); v != "" {
+	if v := getenv("HSTS_MAX_AGE"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 0 {
 			hstsInvalid = true
@@ -313,111 +315,121 @@ func Load() Config {
 	} else if IsProduction(meadowEnv) {
 		hsts = 31536000
 	}
-	return Config{
+	cfg := Config{
 		Env:                    meadowEnv,
-		DatabaseURL:            env("MEADOW_DATABASE_URL", env("DATABASE_URL", "postgres://meadow:meadow@localhost:5432/meadow?sslmode=disable")),
-		BackupDatabaseURL:      strings.TrimSpace(os.Getenv("MEADOW_BACKUP_DATABASE_URL")),
-		AdminDatabaseURL:       strings.TrimSpace(os.Getenv("MEADOW_ADMIN_DATABASE_URL")),
-		Addr:                   env("MEADOW_ADDR", ":8080"),
-		ContentAddr:            env("MEADOW_CONTENT_ADDR", ":8081"),
-		PublicURL:              strings.TrimRight(env("MEADOW_PUBLIC_URL", "http://localhost:8080"), "/"),
-		ContentURL:             strings.TrimRight(env("MEADOW_CONTENT_URL", "http://127.0.0.1:8081"), "/"),
-		Secret:                 env("MEADOW_SECRET", DevSecret),
-		PreviousSecret:         strings.TrimSpace(os.Getenv("MEADOW_PREVIOUS_SECRET")),
-		PreviousSecretTTL:      durEnv("MEADOW_PREVIOUS_SECRET_TTL", 15*time.Minute),
-		DataDir:                env("MEADOW_DATA_DIR", "./data"),
-		WebDir:                 env("MEADOW_WEB_DIR", "./web/dist"),
-		ToolchainDir:           env("MEADOW_TOOLCHAIN_DIR", "./web/dist-toolchain"),
-		Storage:                env("MEADOW_STORAGE", "postgres"),
-		StoragePath:            env("MEADOW_STORAGE_PATH", ""),
-		S3Bucket:               env("MEADOW_S3_BUCKET", ""),
-		S3Region:               env("MEADOW_S3_REGION", env("AWS_REGION", "us-east-1")),
-		S3Endpoint:             env("MEADOW_S3_ENDPOINT", ""),
-		S3AccessKeyID:          env("MEADOW_S3_ACCESS_KEY_ID", ""),
-		S3SecretKey:            env("MEADOW_S3_SECRET_ACCESS_KEY", ""),
-		S3PathStyle:            boolEnv("MEADOW_S3_PATH_STYLE"),
-		S3Prefix:               env("MEADOW_S3_PREFIX", ""),
-		CORSOrigins:            list("MEADOW_CORS_ORIGINS"),
-		InsecureCookies:        boolEnv("MEADOW_INSECURE_COOKIES"),
-		Seed:                   boolEnv("MEADOW_SEED"),
-		SeedPassword:           env("MEADOW_SEED_PASSWORD", "meadow-dev"),
-		WebhookAllow:           list("MEADOW_WEBHOOK_ALLOWLIST"),
-		EgressAllow:            list("MEADOW_EGRESS_ALLOWLIST"),
-		WebhookMaxBody:         capBody(intEnv("MEADOW_WEBHOOK_MAX_BODY_BYTES", 5<<20)),
-		WebhookSigning:         env("MEADOW_WEBHOOK_SIGNING_SECRET", ""),
-		WebhookSigningPrevious: strings.TrimSpace(os.Getenv("MEADOW_WEBHOOK_SIGNING_SECRET_PREVIOUS")),
-		GitWebhookSecret:       env("MEADOW_GIT_WEBHOOK_SECRET", ""),
-		OIDCIssuer:             env("MEADOW_OIDC_ISSUER", ""),
-		OIDCClientID:           env("MEADOW_OIDC_CLIENT_ID", ""),
-		OIDCClientSecret:       env("MEADOW_OIDC_CLIENT_SECRET", ""),
-		Toolchain:              env("MEADOW_TOOLCHAIN", "2026.10"),
-		DisableRateLimit:       boolEnv("MEADOW_DISABLE_RATE_LIMIT"),
+		DatabaseURL:            envKey("DATABASE_URL", EnvPlain("DATABASE_URL", "postgres://meadow:meadow@localhost:5432/meadow?sslmode=disable")),
+		BackupDatabaseURL:      getenv("BACKUP_DATABASE_URL"),
+		AdminDatabaseURL:       getenv("ADMIN_DATABASE_URL"),
+		Addr:                   envKey("ADDR", ":8080"),
+		ContentAddr:            envKey("CONTENT_ADDR", ":8081"),
+		PublicURL:              strings.TrimRight(envKey("PUBLIC_URL", "http://localhost:8080"), "/"),
+		ContentURL:             strings.TrimRight(envKey("CONTENT_URL", "http://127.0.0.1:8081"), "/"),
+		Secret:                 envKey("SECRET", DevSecret),
+		PreviousSecret:         getenv("PREVIOUS_SECRET"),
+		PreviousSecretTTL:      durEnvKey("PREVIOUS_SECRET_TTL", 15*time.Minute),
+		DataDir:                envKey("DATA_DIR", "./data"),
+		WebDir:                 envKey("WEB_DIR", "./web/dist"),
+		ToolchainDir:           envKey("TOOLCHAIN_DIR", "./web/dist-toolchain"),
+		Storage:                envKey("STORAGE", "postgres"),
+		StoragePath:            envKey("STORAGE_PATH", ""),
+		S3Bucket:               envKey("S3_BUCKET", ""),
+		S3Region:               envKey("S3_REGION", EnvPlain("AWS_REGION", "us-east-1")),
+		S3Endpoint:             envKey("S3_ENDPOINT", ""),
+		S3AccessKeyID:          envKey("S3_ACCESS_KEY_ID", ""),
+		S3SecretKey:            envKey("S3_SECRET_ACCESS_KEY", ""),
+		S3PathStyle:            boolEnvKey("S3_PATH_STYLE"),
+		S3Prefix:               envKey("S3_PREFIX", ""),
+		CORSOrigins:            listKey("CORS_ORIGINS"),
+		InsecureCookies:        boolEnvKey("INSECURE_COOKIES"),
+		Seed:                   boolEnvKey("SEED"),
+		SeedPassword:           envKey("SEED_PASSWORD", "meadow-dev"),
+		WebhookAllow:           listKey("WEBHOOK_ALLOWLIST"),
+		EgressAllow:            listKey("EGRESS_ALLOWLIST"),
+		WebhookMaxBody:         capBody(intEnvKey("WEBHOOK_MAX_BODY_BYTES", 5<<20)),
+		WebhookSigning:         envKey("WEBHOOK_SIGNING_SECRET", ""),
+		WebhookSigningPrevious: getenv("WEBHOOK_SIGNING_SECRET_PREVIOUS"),
+		GitWebhookSecret:       envKey("GIT_WEBHOOK_SECRET", ""),
+		OIDCIssuer:             envKey("OIDC_ISSUER", ""),
+		OIDCClientID:           envKey("OIDC_CLIENT_ID", ""),
+		OIDCClientSecret:       envKey("OIDC_CLIENT_SECRET", ""),
+		Toolchain:              envKey("TOOLCHAIN", "2026.10"),
+		DisableRateLimit:       boolEnvKey("DISABLE_RATE_LIMIT"),
 
-		DBMaxConns:          int32(intEnv("MEADOW_DB_MAX_CONNS", 20)),
-		DBMinConns:          int32(intEnv("MEADOW_DB_MIN_CONNS", 0)),
-		MaxConnsPerApp:      nonNegEnv("MEADOW_MAX_CONNS_PER_APP", 0),
-		ReservedConns:       nonNegEnv("MEADOW_RESERVED_CONNS", 0),
-		DBIAMAuth:           boolEnv("MEADOW_DB_IAM_AUTH"),
-		DBRegion:            env("MEADOW_DB_REGION", env("AWS_REGION", env("AWS_DEFAULT_REGION", ""))),
-		DBAllowInsecure:     boolEnv("MEADOW_DB_ALLOW_INSECURE"),
-		BootstrapEmail:      env("MEADOW_BOOTSTRAP_ADMIN_EMAIL", ""),
-		BootstrapPassword:   env("MEADOW_BOOTSTRAP_ADMIN_PASSWORD", ""),
-		BootstrapOrg:        env("MEADOW_BOOTSTRAP_ORG", ""),
-		BootstrapWorkspace:  env("MEADOW_BOOTSTRAP_WORKSPACE", ""),
-		RedisURL:            env("MEADOW_REDIS_URL", env("REDIS_URL", "")),
-		RateLimitBackend:    strings.ToLower(env("MEADOW_RATE_LIMIT_BACKEND", "auto")),
-		Events:              strings.ToLower(env("MEADOW_EVENTS", "outbox")),
+		DBMaxConns:          int32(intEnvKey("DB_MAX_CONNS", 20)),
+		DBMinConns:          int32(intEnvKey("DB_MIN_CONNS", 0)),
+		MaxConnsPerApp:      nonNegEnvKey("MAX_CONNS_PER_APP", 0),
+		ReservedConns:       nonNegEnvKey("RESERVED_CONNS", 0),
+		DBIAMAuth:           boolEnvKey("DB_IAM_AUTH"),
+		DBRegion:            envKey("DB_REGION", EnvPlain("AWS_REGION", EnvPlain("AWS_DEFAULT_REGION", ""))),
+		DBAllowInsecure:     boolEnvKey("DB_ALLOW_INSECURE"),
+		BootstrapEmail:      envKey("BOOTSTRAP_ADMIN_EMAIL", ""),
+		BootstrapPassword:   envKey("BOOTSTRAP_ADMIN_PASSWORD", ""),
+		BootstrapOrg:        envKey("BOOTSTRAP_ORG", ""),
+		BootstrapWorkspace:  envKey("BOOTSTRAP_WORKSPACE", ""),
+		RedisURL:            envKey("REDIS_URL", EnvPlain("REDIS_URL", "")),
+		RateLimitBackend:    strings.ToLower(envKey("RATE_LIMIT_BACKEND", "auto")),
+		Events:              strings.ToLower(envKey("EVENTS", "outbox")),
 		TrustedProxies:      proxies,
-		InstanceID:          env("MEADOW_INSTANCE_ID", ""),
-		InstanceAdminEmails: list("MEADOW_INSTANCE_ADMINS"),
-		DrainDelay:          durEnv("MEADOW_DRAIN_DELAY", 0),
-		ShutdownTimeout:     durEnv("MEADOW_SHUTDOWN_TIMEOUT", 25*time.Second),
-		LogLevel:            strings.ToLower(env("MEADOW_LOG_LEVEL", "info")),
+		InstanceID:          envKey("INSTANCE_ID", ""),
+		InstanceAdminEmails: listKey("INSTANCE_ADMINS"),
+		DrainDelay:          durEnvKey("DRAIN_DELAY", 0),
+		ShutdownTimeout:     durEnvKey("SHUTDOWN_TIMEOUT", 25*time.Second),
+		LogLevel:            strings.ToLower(envKey("LOG_LEVEL", "info")),
 		LogFormat:           logFormat(),
 		Metrics:             metricsOn(),
-		MetricsToken:        strings.TrimSpace(os.Getenv("MEADOW_METRICS_TOKEN")),
+		MetricsToken:        getenv("METRICS_TOKEN"),
 		Telemetry:           tel,
 		TelemetryOffBy:      telOff,
-		TelemetryURL:        env("MEADOW_TELEMETRY_URL", DefaultTelemetryURL),
-		TelemetryDelay:      durEnv("MEADOW_TELEMETRY_DELAY", 5*time.Minute),
-		TelemetryInterval:   durEnv("MEADOW_TELEMETRY_INTERVAL", 24*time.Hour),
+		TelemetryURL:        envKey("TELEMETRY_URL", DefaultTelemetryURL),
+		TelemetryDelay:      durEnvKey("TELEMETRY_DELAY", 5*time.Minute),
+		TelemetryInterval:   durEnvKey("TELEMETRY_INTERVAL", 24*time.Hour),
 		UpdateCheck:         upd,
 		UpdateCheckOffBy:    updOff,
 		UpdateImage:         updateImage,
-		UpdateInterval:      durEnv("MEADOW_UPDATE_INTERVAL", 6*time.Hour),
-		UpdaterURL:          strings.TrimRight(strings.TrimSpace(os.Getenv("MEADOW_UPDATER_URL")), "/"),
-		UpdaterToken:        strings.TrimSpace(os.Getenv("MEADOW_UPDATER_TOKEN")),
-		MCPEnabled:          boolDefault("MCP_SERVER_ENABLED", true),
-		AgentResultBytes:    intEnv("MEADOW_AGENT_RESULT_BYTES", 256<<10),
-		AgentPageRows:       intEnv("MEADOW_AGENT_PAGE_ROWS", 100),
+		UpdateInterval:      durEnvKey("UPDATE_INTERVAL", 6*time.Hour),
+		UpdaterURL:          strings.TrimRight(getenv("UPDATER_URL"), "/"),
+		UpdaterToken:        getenv("UPDATER_TOKEN"),
+		MCPEnabled: func() bool {
+			if v := strings.TrimSpace(os.Getenv("MCP_SERVER_ENABLED")); v != "" {
+				b, err := strconv.ParseBool(v)
+				if err == nil {
+					return b
+				}
+			}
+			return true
+		}(),
+		AgentResultBytes:    intEnvKey("AGENT_RESULT_BYTES", 256<<10),
+		AgentPageRows:       intEnvKey("AGENT_PAGE_ROWS", 100),
 
-		DefaultQueryTimeout: durEnv("MEADOW_DEFAULT_QUERY_TIMEOUT", 10*time.Second),
-		DefaultMaxRows:      intEnv("MEADOW_DEFAULT_MAX_ROWS", 5000),
-		MaxQueryTimeout:     durEnv("MEADOW_MAX_QUERY_TIMEOUT", 30*time.Second),
-		MaxRows:             intEnv("MEADOW_MAX_ROWS", 10000),
-		MaxResultBytes:      intEnv("MEADOW_MAX_RESULT_BYTES", 10<<20),
+		DefaultQueryTimeout: durEnvKey("DEFAULT_QUERY_TIMEOUT", 10*time.Second),
+		DefaultMaxRows:      intEnvKey("DEFAULT_MAX_ROWS", 5000),
+		MaxQueryTimeout:     durEnvKey("MAX_QUERY_TIMEOUT", 30*time.Second),
+		MaxRows:             intEnvKey("MAX_ROWS", 10000),
+		MaxResultBytes:      intEnvKey("MAX_RESULT_BYTES", 10<<20),
 
-		DefaultActionTimeout:      durEnv("MEADOW_DEFAULT_ACTION_TIMEOUT", 5*time.Second),
-		DefaultTransactionTimeout: durEnv("MEADOW_DEFAULT_TRANSACTION_TIMEOUT", 15*time.Second),
-		MaxActionTimeout:          durEnv("MEADOW_MAX_ACTION_TIMEOUT", 30*time.Second),
-		LockTimeout:               durEnv("MEADOW_LOCK_TIMEOUT", 2*time.Second),
+		DefaultActionTimeout:      durEnvKey("DEFAULT_ACTION_TIMEOUT", 5*time.Second),
+		DefaultTransactionTimeout: durEnvKey("DEFAULT_TRANSACTION_TIMEOUT", 15*time.Second),
+		MaxActionTimeout:          durEnvKey("MAX_ACTION_TIMEOUT", 30*time.Second),
+		LockTimeout:               durEnvKey("LOCK_TIMEOUT", 2*time.Second),
 
-		HTTPReadHeaderTimeout: durEnv("MEADOW_HTTP_READ_HEADER_TIMEOUT", 10*time.Second),
-		HTTPReadTimeout:       durEnv("MEADOW_HTTP_READ_TIMEOUT", 60*time.Second),
-		HTTPWriteTimeout:      durEnv("MEADOW_HTTP_WRITE_TIMEOUT", 10*time.Minute),
-		HTTPIdleTimeout:       durEnv("MEADOW_HTTP_IDLE_TIMEOUT", 120*time.Second),
-		AuditRetentionDays:    intEnv("MEADOW_AUDIT_RETENTION_DAYS", 365),
+		HTTPReadHeaderTimeout: durEnvKey("HTTP_READ_HEADER_TIMEOUT", 10*time.Second),
+		HTTPReadTimeout:       durEnvKey("HTTP_READ_TIMEOUT", 60*time.Second),
+		HTTPWriteTimeout:      durEnvKey("HTTP_WRITE_TIMEOUT", 10*time.Minute),
+		HTTPIdleTimeout:       durEnvKey("HTTP_IDLE_TIMEOUT", 120*time.Second),
+		AuditRetentionDays:    intEnvKey("AUDIT_RETENTION_DAYS", 365),
 
-		QuotaStorageBytes:      int64Env("MEADOW_QUOTA_STORAGE_BYTES", 0),
-		QuotaUploadCount:       int64Env("MEADOW_QUOTA_UPLOAD_COUNT", 0),
-		QuotaRowsPerTable:      int64Env("MEADOW_QUOTA_ROWS_PER_TABLE", 0),
-		QuotaActionsPerMinute:  int64Env("MEADOW_QUOTA_ACTIONS_PER_MINUTE", 0),
-		QuotaQueriesPerMinute:  int64Env("MEADOW_QUOTA_QUERIES_PER_MINUTE", 0),
-		QuotaAppsPerWorkspace:  int64Env("MEADOW_QUOTA_APPS_PER_WORKSPACE", 0),
-		QuotaUsersPerWorkspace: int64Env("MEADOW_QUOTA_USERS_PER_WORKSPACE", 0),
-		QuotaMCPCallsPerDay:    int64Env("MEADOW_QUOTA_MCP_CALLS_PER_DAY", 0),
+		QuotaStorageBytes:      int64EnvKey("QUOTA_STORAGE_BYTES", 0),
+		QuotaUploadCount:       int64EnvKey("QUOTA_UPLOAD_COUNT", 0),
+		QuotaRowsPerTable:      int64EnvKey("QUOTA_ROWS_PER_TABLE", 0),
+		QuotaActionsPerMinute:  int64EnvKey("QUOTA_ACTIONS_PER_MINUTE", 0),
+		QuotaQueriesPerMinute:  int64EnvKey("QUOTA_QUERIES_PER_MINUTE", 0),
+		QuotaAppsPerWorkspace:  int64EnvKey("QUOTA_APPS_PER_WORKSPACE", 0),
+		QuotaUsersPerWorkspace: int64EnvKey("QUOTA_USERS_PER_WORKSPACE", 0),
+		QuotaMCPCallsPerDay:    int64EnvKey("QUOTA_MCP_CALLS_PER_DAY", 0),
 
 		HSTSMaxAge:        hsts,
 		HSTSMaxAgeInvalid: hstsInvalid,
 	}
+	LogRenameDeprecation()
+	return cfg
 }

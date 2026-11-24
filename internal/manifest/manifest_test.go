@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/meadow-platform/meadow/internal/config"
 )
 
 func mustParse(t *testing.T, src string) *Manifest {
@@ -319,7 +321,7 @@ func TestPlanBoardV1ToV2(t *testing.T) {
 }
 
 func TestPlanBoardV1StepList(t *testing.T) {
-	if os.Getenv("MEADOW_PLAN_LIST") == "" {
+	if config.Env("PLAN_LIST", "") == "" {
 		t.Skip("set MEADOW_PLAN_LIST=1 to print the v1.1→v2.2 plan")
 	}
 	n := Names{Schema: "app_board", ExportSchema: "exports_app_board", Role: "app_board_rt", WorkspaceID: "00000000-0000-0000-0000-000000000001"}

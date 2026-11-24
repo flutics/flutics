@@ -11,7 +11,7 @@ import (
 
 func TestMigration0021SplitsLegacyCombinedDomain(t *testing.T) {
 	ctx := context.Background()
-	admin := os.Getenv("MEADOW_TEST_DATABASE_URL")
+	admin := config.Env("TEST_DATABASE_URL")
 	if admin == "" {
 		admin = "postgres://meadow:meadow@localhost:5432/postgres?sslmode=disable"
 	}

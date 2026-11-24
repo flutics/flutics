@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/meadow-platform/meadow/internal/bundler"
+	"github.com/meadow-platform/meadow/internal/config"
+	"github.com/meadow-platform/meadow/internal/manifest"
 )
 
 // Config is persisted at ~/.config/meadow/config.json (mode 0600).
@@ -28,16 +30,9 @@ type Config struct {
 	Workspace string `json:"workspace,omitempty"`
 }
 
-// ConfigPath honours MEADOW_CONFIG_DIR and XDG_CONFIG_HOME.
+// ConfigPath honours FLUTICS_CONFIG_DIR, MEADOW_CONFIG_DIR, and XDG paths.
 func ConfigPath() string {
-	if d := os.Getenv("MEADOW_CONFIG_DIR"); d != "" {
-		return filepath.Join(d, "config.json")
-	}
-	d, err := os.UserConfigDir()
-	if err != nil {
-		d = "."
-	}
-	return filepath.Join(d, "meadow", "config.json")
+	return configReadPath()
 }
 
 // LoadConfig reads the config file and applies MEADOW_URL / MEADOW_TOKEN / MEADOW_WORKSPACE.
@@ -46,13 +41,13 @@ func LoadConfig() *Config {
 	if b, err := os.ReadFile(ConfigPath()); err == nil {
 		json.Unmarshal(b, c)
 	}
-	if v := os.Getenv("MEADOW_URL"); v != "" {
+	if v, ok := config.LookupEnv("URL"); ok {
 		c.URL = v
 	}
-	if v := os.Getenv("MEADOW_TOKEN"); v != "" {
+	if v, ok := config.LookupEnv("TOKEN"); ok {
 		c.Token = v
 	}
-	if v := os.Getenv("MEADOW_WORKSPACE"); v != "" {
+	if v, ok := config.LookupEnv("WORKSPACE"); ok {
 		c.Workspace = v
 	}
 	c.URL = strings.TrimRight(c.URL, "/")
@@ -60,7 +55,7 @@ func LoadConfig() *Config {
 }
 
 func (c *Config) Save() error {
-	p := ConfigPath()
+	p := configWritePath()
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		return err
 	}
@@ -309,9 +304,9 @@ type PublishOptions struct {
 
 // Publish builds the app in dir (datasets need no bundle) and uploads it.
 func (c *Client) Publish(w, dir string, o PublishOptions) (map[string]any, error) {
-	man, err := os.ReadFile(filepath.Join(dir, "meadow.yaml"))
+	man, manName, err := manifest.ReadDir(dir)
 	if err != nil {
-		return nil, fmt.Errorf("read meadow.yaml: %w", err)
+		return nil, err
 	}
 	var bundle []byte
 	if _, err := bundler.Entry(dir); err == nil {
@@ -322,14 +317,17 @@ func (c *Client) Publish(w, dir string, o PublishOptions) (map[string]any, error
 	if o.GitSHA == "" {
 		o.GitSHA, o.GitRef, o.RepoURL = GitInfo(dir)
 	}
-	return c.PublishBytes(w, man, bundle, o)
+	return c.PublishBytes(w, manName, man, bundle, o)
 }
 
 // PublishBytes publishes a manifest and an already built bundle (nil for none).
-func (c *Client) PublishBytes(w string, man, bundle []byte, o PublishOptions) (map[string]any, error) {
+func (c *Client) PublishBytes(w string, manName string, man, bundle []byte, o PublishOptions) (map[string]any, error) {
+	if manName == "" {
+		manName = manifest.FileMeadow
+	}
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
-	fw, _ := mw.CreateFormFile("manifest", "meadow.yaml")
+	fw, _ := mw.CreateFormFile("manifest", manName)
 	fw.Write(man)
 	if bundle != nil {
 		fw, _ = mw.CreateFormFile("bundle", "app.js")
