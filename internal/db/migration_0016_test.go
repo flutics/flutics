@@ -2,7 +2,6 @@ package db
 
 import (
 	"context"
-	"os"
 	"strings"
 	"testing"
 
@@ -79,13 +78,10 @@ func applyOneMigration(ctx context.Context, pool *pgxpool.Pool, name string) err
 
 func TestMigration0016LegacyActorKindBackfill(t *testing.T) {
 	ctx := context.Background()
-	admin := os.Getenv("MEADOW_TEST_DATABASE_URL")
-	if admin == "" {
-		admin = "postgres://meadow:meadow@localhost:5432/postgres?sslmode=disable"
-	}
+	admin := testAdminURL(t)
 	conn, err := pgx.Connect(ctx, admin)
 	if err != nil {
-		t.Skipf("postgres not available: %v", err)
+		t.Fatalf("postgres not available: %v", err)
 	}
 	dbName := "meadow_test_mig_0016"
 	conn.Exec(ctx, `drop database if exists `+dbName+` with (force)`)

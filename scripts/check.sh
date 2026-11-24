@@ -6,4 +6,4 @@ if [ "${1:-}" = "--staged" ]; then FILES=$(git diff --cached --name-only --diff-
 [ -n "$FILES$PKGS" ] || { echo "check: no Go changes"; exit 0; }
 BAD=$(printf '%s\n' $FILES | xargs -r gofmt -l); [ -z "$BAD" ] || { echo "gofmt needed:"; echo "$BAD"; exit 1; }
 go vet $PKGS
-# DB-backed tests: make test-db PKGS=...
+go test -count=1 $PKGS

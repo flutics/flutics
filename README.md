@@ -65,7 +65,8 @@ Install git hooks before committing (fast checks on changed files: `tsc`, ESLint
 git config core.hooksPath .githooks
 make hooks   # optional: same as core.hooksPath .githooks
 make check   # fast gate: gofmt and go vet on changed packages
-make test-db PKGS="./internal/core/..."   # DB tests against a throwaway Postgres
+sh scripts/testpg-up.sh   # once per host; shared test Postgres
+make test-db PKGS="./internal/core/..."   # template DB clone; does not start Postgres
 ```
 
 Do not bypass hooks with `git commit --no-verify`.
