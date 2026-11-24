@@ -62,7 +62,9 @@ Install git hooks before committing (fast checks on changed files: `tsc`, ESLint
 `no-undef`, `gofmt`/`go vet`, and `web` build when `web/` changes):
 
 ```bash
-make hooks
+git config core.hooksPath .githooks
+make hooks   # optional: same as core.hooksPath .githooks
+make check   # fast gate: gofmt, go vet, go test on changed packages
 ```
 
 Do not bypass hooks with `git commit --no-verify`.
