@@ -49,12 +49,12 @@ func Open(t *testing.T, name string) (*pgxpool.Pool, config.Config, storage.Stor
 		})
 	} else {
 		conn.Close(ctx)
-		t.Fatal("TEST_PG_TEMPLATE not set")
+		t.Skip(NoDatabaseMsg)
 	}
 	conn.Close(ctx)
 	runURL := TestDatabaseURL()
 	if runURL == "" {
-		t.Fatal("TEST_DATABASE_URL not set")
+		t.Skip(NoDatabaseMsg)
 	}
 	runURL = replaceDB(runURL, dbname)
 	pool, err := db.Open(ctx, runURL)
