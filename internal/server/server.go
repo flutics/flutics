@@ -235,6 +235,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	var root http.Handler
 	mux.Handle("/mcp", s.mcpHTTP(func() http.Handler { return root }))
+	s.mountCellAdmin(mux)
 	s.mountOAuth(mux)
 	for _, rt := range s.routes {
 		rt := rt
