@@ -8,8 +8,8 @@ import (
 	"net/textproto"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/auth"
-	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/flutics/flutics/internal/auth"
+	"github.com/flutics/flutics/internal/core"
 )
 
 var minimalWebM = []byte{

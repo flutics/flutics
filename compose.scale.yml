@@ -1,4 +1,4 @@
-# Several meadow-server instances behind nginx, sharing Postgres and the bundle
+# Several flutics-server instances behind nginx, sharing Postgres and the bundle
 # volume (use S3 storage in production):
 #   docker compose -f docker-compose.yml -f compose.scale.yml up --build --scale api=3
 # Add --profile redis and REDIS_URL=redis://redis:6379/0 to share rate limits in Redis.
@@ -6,8 +6,8 @@ services:
   api:
     ports: !reset []
     environment:
-      MEADOW_TRUSTED_PROXIES: private
-      MEADOW_DRAIN_DELAY: 2s
+      FLUTICS_TRUSTED_PROXIES: private
+      FLUTICS_DRAIN_DELAY: 2s
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/readyz || exit 1"]
       interval: 5s

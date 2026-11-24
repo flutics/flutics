@@ -131,8 +131,8 @@ func TestShareRoutesAuthorityAndAudit(t *testing.T) {
 		t.Fatalf("admin workspace share: %d", st)
 	}
 	var nA, nB int
-	must(t, e.svc.DB.QueryRow(ctx, `select count(*)::int from meadow.audit_events where workspace_id = $1 and action = 'folder.share'`, e.wsA.ID).Scan(&nA))
-	must(t, e.svc.DB.QueryRow(ctx, `select count(*)::int from meadow.audit_events where workspace_id = $1 and action = 'folder.share.inbound'`, e.wsB.ID).Scan(&nB))
+	must(t, e.svc.DB.QueryRow(ctx, `select count(*)::int from flutics.audit_events where workspace_id = $1 and action = 'folder.share'`, e.wsA.ID).Scan(&nA))
+	must(t, e.svc.DB.QueryRow(ctx, `select count(*)::int from flutics.audit_events where workspace_id = $1 and action = 'folder.share.inbound'`, e.wsB.ID).Scan(&nB))
 	if nA == 0 || nB == 0 {
 		t.Fatalf("audit rows: home=%d subject=%d (both required)", nA, nB)
 	}
@@ -149,7 +149,7 @@ func TestShareRoutesAuthorityAndAudit(t *testing.T) {
 		t.Fatalf("admin revokes: %d", st)
 	}
 	var unA int
-	must(t, e.svc.DB.QueryRow(ctx, `select count(*)::int from meadow.audit_events where workspace_id = $1 and action = 'folder.unshare'`, e.wsA.ID).Scan(&unA))
+	must(t, e.svc.DB.QueryRow(ctx, `select count(*)::int from flutics.audit_events where workspace_id = $1 and action = 'folder.unshare'`, e.wsA.ID).Scan(&unA))
 	if unA == 0 {
 		t.Fatal("no unshare audit row")
 	}
@@ -173,7 +173,7 @@ func TestMeSharedProjection(t *testing.T) {
 	outsider := e.login("outsider")
 	must(t, e.svc.SetSharingEnabled(ctx, e.wsA.ID, true))
 	appID := ""
-	must(t, e.svc.DB.QueryRow(ctx, `select id from meadow.apps where slug = 'fixture-crm' and workspace_id = $1`, e.wsA.ID).Scan(&appID))
+	must(t, e.svc.DB.QueryRow(ctx, `select id from flutics.apps where slug = 'fixture-crm' and workspace_id = $1`, e.wsA.ID).Scan(&appID))
 	// before any share: outsider sees 404 on the workspace (catalog hidden, A5)
 	if st := outsider.do("GET", "/api/v1/w/ws-a/apps", nil, nil); st != 404 {
 		t.Fatalf("outsider catalog: %d (must be 404)", st)
@@ -214,7 +214,7 @@ func TestMeSharedProjection(t *testing.T) {
 	// revoke -> gone on the very next request
 	var shares []map[string]any
 	must(t, e.svc.DB.QueryRow(ctx, `select 1`).Scan(new(int)))
-	rows, err := e.svc.DB.Query(ctx, `select id from meadow.shares`)
+	rows, err := e.svc.DB.Query(ctx, `select id from flutics.shares`)
 	must(t, err)
 	for rows.Next() {
 		var id string
@@ -237,7 +237,7 @@ func TestPinsHTTP(t *testing.T) {
 	e := setup(t)
 	member := e.login("member")
 	appID := ""
-	must(t, e.svc.DB.QueryRow(ctx, `select id from meadow.apps where slug = 'fixture-crm' and workspace_id = $1`, e.wsA.ID).Scan(&appID))
+	must(t, e.svc.DB.QueryRow(ctx, `select id from flutics.apps where slug = 'fixture-crm' and workspace_id = $1`, e.wsA.ID).Scan(&appID))
 	if st := member.do("POST", "/api/v1/me/pins", map[string]any{"app_id": appID}, nil); st != 200 {
 		t.Fatalf("pin: %d", st)
 	}

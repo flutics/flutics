@@ -48,7 +48,7 @@ func RequestMetaFrom(ctx context.Context) RequestMeta {
 	return RequestMeta{}
 }
 
-// Audit appends a security-relevant row to meadow.audit_events.
+// Audit appends a security-relevant row to flutics.audit_events.
 func (s *Service) Audit(ctx context.Context, wsID, actorID, actor, action, target string, meta map[string]any) {
 	s.recordAudit(ctx, wsID, actorID, actor, action, target, "ok", 0, meta)
 }
@@ -99,7 +99,7 @@ func (s *Service) recordAudit(ctx context.Context, wsID, actorID, actor, action,
 	s.enqueueAudit(row)
 }
 
-// AuditEntry is one row from meadow.audit_events (API shape).
+// AuditEntry is one row from flutics.audit_events (API shape).
 type AuditEntry struct {
 	ID            int64          `json:"id"`
 	At            time.Time      `json:"at"`
@@ -154,8 +154,8 @@ func (s *Service) GetAuditEvent(ctx context.Context, id int64, workspaceID strin
 		     else e.target_id end,
 		e.target_type, e.target_id, coalesce(e.app_slug,''), e.ip, e.request_id, e.outcome, e.http_status,
 		coalesce(e.details,'{}'::jsonb)
-		from meadow.audit_events e
-		left join meadow.users u on u.id = e.actor_id
+		from flutics.audit_events e
+		left join flutics.users u on u.id = e.actor_id
 		where e.id = $1`
 	args := []any{id}
 	if workspaceID != "" {
@@ -201,8 +201,8 @@ func (s *Service) listAuditRows(ctx context.Context, f AuditFilter) ([]AuditEntr
 		     else e.target_id end,
 		e.target_type, e.target_id, coalesce(e.app_slug,''), e.ip, e.request_id, e.outcome, e.http_status,
 		coalesce(e.details,'{}'::jsonb)
-		from meadow.audit_events e
-		left join meadow.users u on u.id = e.actor_id where true`
+		from flutics.audit_events e
+		left join flutics.users u on u.id = e.actor_id where true`
 	args := []any{}
 	n := 1
 	if f.WorkspaceID != "" {
@@ -303,7 +303,7 @@ func (s *Service) listAuditRows(ctx context.Context, f AuditFilter) ([]AuditEntr
 
 // ListAuditEventTypes returns distinct action names for a workspace.
 func (s *Service) ListAuditEventTypes(ctx context.Context, wsID string) ([]string, error) {
-	rows, err := s.DB.Query(ctx, `select distinct action from meadow.audit_events where workspace_id = $1 order by 1`, wsID)
+	rows, err := s.DB.Query(ctx, `select distinct action from flutics.audit_events where workspace_id = $1 order by 1`, wsID)
 	if err != nil {
 		return nil, err
 	}

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flutics/flutics/internal/events"
 	"github.com/jackc/pgx/v5"
-	"github.com/meadow-platform/meadow/internal/events"
 )
 
 // InitEvents creates the bus on q and registers the event persister.
@@ -22,7 +22,7 @@ func (s *Service) InitEvents(q events.Queue) *events.Bus {
 
 // RedriveOutbox resets a dead-lettered outbox row for another delivery attempt.
 func (s *Service) RedriveOutbox(ctx context.Context, wsID string, seq int64) error {
-	tag, err := s.DB.Exec(ctx, `update meadow.event_outbox set dead_letter = false, processed_at = null, attempts = 0, last_error = null, available_at = now()
+	tag, err := s.DB.Exec(ctx, `update flutics.event_outbox set dead_letter = false, processed_at = null, attempts = 0, last_error = null, available_at = now()
 		where seq = $1 and dead_letter = true and event->>'workspace_id' = $2`, seq, wsID)
 	if err != nil {
 		return err
@@ -45,14 +45,14 @@ func nullUUID(s string) any {
 	return s
 }
 
-// persistEvent writes every event to meadow.events (idempotent by id).
+// persistEvent writes every event to flutics.events (idempotent by id).
 func (s *Service) persistEvent(ctx context.Context, ev events.Event, _ int) error {
 	actor := ev.Actor.Email
 	if actor == "" {
 		actor = ev.Actor.Kind
 	}
-	_, err := s.DB.Exec(ctx, `insert into meadow.events(id, workspace_id, app_id, app, type, payload, actor_id, actor, created_at)
-		values ($1, (select id from meadow.workspaces where id = $2::uuid), (select id from meadow.apps where id = $3::uuid), $4, $5, $6, $7, $8, $9)
+	_, err := s.DB.Exec(ctx, `insert into flutics.events(id, workspace_id, app_id, app, type, payload, actor_id, actor, created_at)
+		values ($1, (select id from flutics.workspaces where id = $2::uuid), (select id from flutics.apps where id = $3::uuid), $4, $5, $6, $7, $8, $9)
 		on conflict (id) do nothing`,
 		ev.ID, ev.WorkspaceID, nullUUID(ev.AppID), ev.App, ev.Type, []byte(ev.Payload), nullUUID(ev.Actor.ID), actor, ev.CreatedAt)
 	return err
@@ -161,7 +161,7 @@ func (s *Service) ListEvents(ctx context.Context, wsID string, f EventFilter) ([
 		add("e.created_at < $%d", *f.Before)
 	}
 	args = append(args, f.Limit)
-	rows, err := s.DB.Query(ctx, `select `+eventCols+` from meadow.events e left join meadow.apps a on a.id = e.app_id
+	rows, err := s.DB.Query(ctx, `select `+eventCols+` from flutics.events e left join flutics.apps a on a.id = e.app_id
 		where `+strings.Join(where, " and ")+fmt.Sprintf(` order by e.created_at desc limit $%d`, len(args)), args...)
 	if err != nil {
 		return nil, err
@@ -173,8 +173,8 @@ func (s *Service) ListEvents(ctx context.Context, wsID string, f EventFilter) ([
 func (s *Service) EventTypes(ctx context.Context, wsID string) (map[string][]string, error) {
 	out := map[string][]string{"types": {}, "apps": {}}
 	for key, sql := range map[string]string{
-		"types": `select distinct type from meadow.events where workspace_id = $1 order by 1`,
-		"apps":  `select distinct app from meadow.events where workspace_id = $1 and app <> '' order by 1`,
+		"types": `select distinct type from flutics.events where workspace_id = $1 order by 1`,
+		"apps":  `select distinct app from flutics.events where workspace_id = $1 and app <> '' order by 1`,
 	} {
 		rows, err := s.DB.Query(ctx, sql, wsID)
 		if err != nil {
@@ -195,7 +195,7 @@ func (s *Service) GetEvent(ctx context.Context, wsID, id string) (*EventRow, err
 	if !uuidLike(id) {
 		return nil, ErrNotFound
 	}
-	rows, err := s.DB.Query(ctx, `select `+eventCols+` from meadow.events e left join meadow.apps a on a.id = e.app_id where e.workspace_id = $1 and e.id = $2`, wsID, id)
+	rows, err := s.DB.Query(ctx, `select `+eventCols+` from flutics.events e left join flutics.apps a on a.id = e.app_id where e.workspace_id = $1 and e.id = $2`, wsID, id)
 	if err != nil {
 		return nil, err
 	}

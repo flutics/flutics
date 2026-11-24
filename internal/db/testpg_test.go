@@ -8,7 +8,7 @@ import (
 
 func testAdminURL(t *testing.T) string {
 	t.Helper()
-	for _, k := range []string{"FLUTICS_TEST_DATABASE_URL", "MEADOW_TEST_DATABASE_URL"} {
+	for _, k := range []string{"FLUTICS_TEST_DATABASE_URL", "FLUTICS_TEST_DATABASE_URL"} {
 		if u := strings.TrimSpace(os.Getenv(k)); u != "" {
 			return u
 		}

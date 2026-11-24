@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/snowflake"
-	"github.com/meadow-platform/meadow/internal/snowflake/sftest"
+	"github.com/flutics/flutics/internal/snowflake"
+	"github.com/flutics/flutics/internal/snowflake/sftest"
 )
 
 func mkOAuthAdminConn(t *testing.T, f *fixture, name string) *AdminConnectionInfo {
@@ -136,7 +136,7 @@ func TestSnowflakeOAuthGroupGateControlsStatusAndConnect(t *testing.T) {
 		t.Fatalf("ungrouped member OAuth error=%v", err)
 	}
 
-	_, err = f.s.DB.Exec(ctx, `insert into meadow.group_members(group_id, user_id) values ($1,$2) on conflict do nothing`, g.ID, f.alice.ID)
+	_, err = f.s.DB.Exec(ctx, `insert into flutics.group_members(group_id, user_id) values ($1,$2) on conflict do nothing`, g.ID, f.alice.ID)
 	must(t, err)
 	st, err = f.s.SnowflakeOAuthStatus(ctx, f.alice.ID)
 	must(t, err)
@@ -154,7 +154,7 @@ func TestEnableWorkspaceConnectionValidatesGrant(t *testing.T) {
 	c := mkOAuthAdminConn(t, f, "grant_validation")
 	g, err := f.s.CreateGroup(ctx, f.wsA.ID, "Analysts", "", "local", nil)
 	must(t, err)
-	_, err = f.s.DB.Exec(ctx, `update meadow.connections set allowed_roles = '{ANALYST}' where id = $1`, c.ID)
+	_, err = f.s.DB.Exec(ctx, `update flutics.connections set allowed_roles = '{ANALYST}' where id = $1`, c.ID)
 	must(t, err)
 
 	for _, tc := range []struct {
@@ -186,7 +186,7 @@ func TestSnowflakeOAuthStatusCoversAllConnections(t *testing.T) {
 		Availability:    "all",
 	})
 	must(t, err)
-	_, err = f.s.DB.Exec(ctx, `update meadow.connections set auth_method='keypair', service_user='SVC_LOAD', private_key_secret='vault-k', allowed_roles='{ANALYST}' where id=$1`, k.ID)
+	_, err = f.s.DB.Exec(ctx, `update flutics.connections set auth_method='keypair', service_user='SVC_LOAD', private_key_secret='vault-k', allowed_roles='{ANALYST}' where id=$1`, k.ID)
 	must(t, err)
 	must(t, f.s.EnableWorkspaceConnection(ctx, f.wsA.ID, f.owner.ID, k.ID, "wh_svc", "", nil))
 
@@ -247,7 +247,7 @@ func TestSnowflakeOAuthReturnLandsOnWorkspaceSettings(t *testing.T) {
 		t.Fatalf("user return=%q", ret)
 	}
 	// The instance-admin connect-and-test default returns to instance settings.
-	_, err = f.s.DB.Exec(ctx, `update meadow.users set is_instance_admin = true where id = $1`, f.owner.ID)
+	_, err = f.s.DB.Exec(ctx, `update flutics.users set is_instance_admin = true where id = $1`, f.owner.ID)
 	must(t, err)
 	u, err = f.s.SnowflakeAdminOAuthStartURL(ctx, f.owner.ID, c.ID, "")
 	must(t, err)
@@ -305,7 +305,7 @@ func TestAdminConnectionSecretReadBackAfterRotation(t *testing.T) {
 	ctx := context.Background()
 	c := mkOAuthAdminConn(t, f, "rotate")
 	var ref string
-	must(t, f.s.DB.QueryRow(ctx, `select oauth_client_secret_secret from meadow.connections where id=$1`, c.ID).Scan(&ref))
+	must(t, f.s.DB.QueryRow(ctx, `select oauth_client_secret_secret from flutics.connections where id=$1`, c.ID).Scan(&ref))
 	got, err := f.s.loadConnectionOAuthSecret(ctx, c.ID, ref)
 	must(t, err)
 	if got != "sec" {
@@ -316,7 +316,7 @@ func TestAdminConnectionSecretReadBackAfterRotation(t *testing.T) {
 	})
 	must(t, err)
 	var ref2 string
-	must(t, f.s.DB.QueryRow(ctx, `select oauth_client_secret_secret from meadow.connections where id=$1`, c.ID).Scan(&ref2))
+	must(t, f.s.DB.QueryRow(ctx, `select oauth_client_secret_secret from flutics.connections where id=$1`, c.ID).Scan(&ref2))
 	got, err = f.s.loadConnectionOAuthSecret(ctx, c.ID, ref2)
 	must(t, err)
 	if ref2 != ref || got != "sec2" {
@@ -359,7 +359,7 @@ func TestAdminConnectAndTestNeedsNoWorkspace(t *testing.T) {
 	c := mkOAuthAdminConn(t, f, "admin_ct") // not enabled in any workspace
 	outsider, err := f.s.CreateUser(ctx, f.org, "admin2@t.test", "admin2", "password-123", "local", nil)
 	must(t, err)
-	_, err = f.s.DB.Exec(ctx, `update meadow.users set is_instance_admin = (id = $1) where id in ($1,$2)`, outsider.ID, f.alice.ID)
+	_, err = f.s.DB.Exec(ctx, `update flutics.users set is_instance_admin = (id = $1) where id in ($1,$2)`, outsider.ID, f.alice.ID)
 	must(t, err)
 	// Without a token the instance test points at the admin connect route.
 	_, err = f.s.TestAdminSnowflakeConnection(ctx, c.ID, outsider.ID)
@@ -404,7 +404,7 @@ func TestAdminConnectAndTestNeedsNoWorkspace(t *testing.T) {
 	u, err = f.s.SnowflakeAdminOAuthStartURL(ctx, outsider.ID, c.ID, "")
 	must(t, err)
 	pu, _ = url.Parse(u)
-	_, err = f.s.DB.Exec(ctx, `update meadow.users set is_instance_admin = false where id = $1`, outsider.ID)
+	_, err = f.s.DB.Exec(ctx, `update flutics.users set is_instance_admin = false where id = $1`, outsider.ID)
 	must(t, err)
 	if _, err := f.s.CompleteSnowflakeOAuthCallback(ctx, outsider.ID, "code", pu.Query().Get("state")); err == nil {
 		t.Fatal("demoted admin completed admin connect")
@@ -430,7 +430,7 @@ func TestSnowflakeOAuthCallbackExchangeFailureExplains(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
 	c := mkOAuthAdminConn(t, f, "bad_exchange")
-	_, err := f.s.DB.Exec(ctx, `update meadow.users set is_instance_admin = true where id = $1`, f.owner.ID)
+	_, err := f.s.DB.Exec(ctx, `update flutics.users set is_instance_admin = true where id = $1`, f.owner.ID)
 	must(t, err)
 	mock := sftest.New()
 	t.Cleanup(mock.Close)
@@ -442,7 +442,7 @@ func TestSnowflakeOAuthCallbackExchangeFailureExplains(t *testing.T) {
 	must(t, err)
 	resp.Body.Close()
 	// Tamper with the stored verifier so PKCE fails at the token endpoint.
-	_, err = f.s.DB.Exec(ctx, `update meadow.snowflake_oauth_pending set code_verifier = 'wrong' where connection_id = $1`, c.ID)
+	_, err = f.s.DB.Exec(ctx, `update flutics.snowflake_oauth_pending set code_verifier = 'wrong' where connection_id = $1`, c.ID)
 	must(t, err)
 	_, err = f.s.CompleteSnowflakeOAuthCallback(ctx, f.owner.ID, "code", pu.Query().Get("state"))
 	e, ok := AsError(err)

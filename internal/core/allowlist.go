@@ -309,7 +309,7 @@ func (s *Service) envAllowPatterns(kind string) []string {
 // Only these may exempt a blocked IP. Workspace and org rows never do.
 func (s *Service) dialPermitPatterns(ctx context.Context) ([]string, error) {
 	out := append(append([]string{}, s.Cfg.WebhookAllow...), s.Cfg.EgressAllow...)
-	rows, err := s.DB.Query(ctx, `select pattern from meadow.allowlist_entries
+	rows, err := s.DB.Query(ctx, `select pattern from flutics.allowlist_entries
 		where scope = 'instance' and kind in ('webhook', 'egress') order by pattern`)
 	if err != nil {
 		return nil, err
@@ -329,13 +329,13 @@ func (s *Service) dialPermitPatterns(ctx context.Context) ([]string, error) {
 // Egress is env ∪ instance only, so a workspace or org list cannot widen it.
 func (s *Service) effectiveAllowPatterns(ctx context.Context, wsID, kind string) ([]string, error) {
 	out := s.envAllowPatterns(kind)
-	q := `select pattern from meadow.allowlist_entries where kind = $1 and scope = 'instance' order by pattern`
+	q := `select pattern from flutics.allowlist_entries where kind = $1 and scope = 'instance' order by pattern`
 	args := []any{kind}
 	if wsID != "" && kind != allowEgress {
-		q = `select pattern from meadow.allowlist_entries
+		q = `select pattern from flutics.allowlist_entries
 			where kind = $1 and (
 				scope = 'instance'
-				or (scope = 'org' and org_id = (select org_id from meadow.workspaces where id = $2))
+				or (scope = 'org' and org_id = (select org_id from flutics.workspaces where id = $2))
 				or (scope = 'workspace' and workspace_id = $2)
 			) order by pattern`
 		args = append(args, wsID)
@@ -358,10 +358,10 @@ func (s *Service) effectiveAllowPatterns(ctx context.Context, wsID, kind string)
 // effectiveOutboundEgressPatterns is env ∪ instance ∪ workspace egress patterns for outbound HTTPS/SMTP.
 func (s *Service) effectiveOutboundEgressPatterns(ctx context.Context, wsID string) ([]string, error) {
 	out := s.envAllowPatterns(allowEgress)
-	q := `select pattern from meadow.allowlist_entries where kind = $1 and scope = 'instance' order by pattern`
+	q := `select pattern from flutics.allowlist_entries where kind = $1 and scope = 'instance' order by pattern`
 	args := []any{allowEgress}
 	if wsID != "" {
-		q = `select pattern from meadow.allowlist_entries
+		q = `select pattern from flutics.allowlist_entries
 			where kind = $1 and (scope = 'instance' or (scope = 'workspace' and workspace_id = $2))
 			order by pattern`
 		args = append(args, wsID)
@@ -383,8 +383,8 @@ func (s *Service) effectiveOutboundEgressPatterns(ctx context.Context, wsID stri
 
 func (s *Service) AllowlistPage(ctx context.Context, wsID string) (*AllowlistPage, error) {
 	page := &AllowlistPage{}
-	if err := s.DB.QueryRow(ctx, `select o.slug, o.name from meadow.orgs o
-		join meadow.workspaces w on w.org_id = o.id where w.id = $1`, wsID).Scan(&page.OrgSlug, &page.OrgName); err != nil {
+	if err := s.DB.QueryRow(ctx, `select o.slug, o.name from flutics.orgs o
+		join flutics.workspaces w on w.org_id = o.id where w.id = $1`, wsID).Scan(&page.OrgSlug, &page.OrgName); err != nil {
 		return nil, err
 	}
 	var err error
@@ -404,15 +404,15 @@ func (s *Service) allowlistKind(ctx context.Context, wsID, kind string) (Allowli
 		Org:       []AllowItem{},
 		Workspace: []AllowItem{},
 	}
-	q := `select scope, pattern from meadow.allowlist_entries
+	q := `select scope, pattern from flutics.allowlist_entries
 		where kind = $1 and (
 			scope = 'instance'
-			or (scope = 'org' and org_id = (select org_id from meadow.workspaces where id = $2))
+			or (scope = 'org' and org_id = (select org_id from flutics.workspaces where id = $2))
 			or (scope = 'workspace' and workspace_id = $2)
 		) order by pattern`
 	args := []any{kind, wsID}
 	if kind == allowEgress {
-		q = `select scope, pattern from meadow.allowlist_entries
+		q = `select scope, pattern from flutics.allowlist_entries
 			where kind = $1 and scope = 'instance' order by pattern`
 		args = []any{kind}
 	}
@@ -495,7 +495,7 @@ func (s *Service) ReplaceAllowlist(ctx context.Context, kind, scope, orgID, wsID
 	defer tx.Rollback(ctx)
 	where, args := allowlistWhere(kind, scope, orgID, wsID)
 	var before []string
-	rows, err := tx.Query(ctx, `select pattern from meadow.allowlist_entries `+where+` order by pattern`, args...)
+	rows, err := tx.Query(ctx, `select pattern from flutics.allowlist_entries `+where+` order by pattern`, args...)
 	if err != nil {
 		return err
 	}
@@ -514,7 +514,7 @@ func (s *Service) ReplaceAllowlist(ctx context.Context, kind, scope, orgID, wsID
 	if before == nil {
 		before = []string{}
 	}
-	if _, err := tx.Exec(ctx, `delete from meadow.allowlist_entries `+where, args...); err != nil {
+	if _, err := tx.Exec(ctx, `delete from flutics.allowlist_entries `+where, args...); err != nil {
 		return err
 	}
 	for _, p := range patterns {
@@ -523,7 +523,7 @@ func (s *Service) ReplaceAllowlist(ctx context.Context, kind, scope, orgID, wsID
 			org = orgID
 		} else if scope == "instance" {
 			var oid string
-			if err := tx.QueryRow(ctx, `select id from meadow.orgs order by created_at limit 1`).Scan(&oid); err != nil {
+			if err := tx.QueryRow(ctx, `select id from flutics.orgs order by created_at limit 1`).Scan(&oid); err != nil {
 				return err
 			}
 			org = oid
@@ -532,7 +532,7 @@ func (s *Service) ReplaceAllowlist(ctx context.Context, kind, scope, orgID, wsID
 			ws = wsID
 			if org == nil {
 				var oid string
-				if err := tx.QueryRow(ctx, `select org_id from meadow.workspaces where id = $1`, wsID).Scan(&oid); err != nil {
+				if err := tx.QueryRow(ctx, `select org_id from flutics.workspaces where id = $1`, wsID).Scan(&oid); err != nil {
 					return err
 				}
 				org = oid
@@ -541,7 +541,7 @@ func (s *Service) ReplaceAllowlist(ctx context.Context, kind, scope, orgID, wsID
 		if actorID != "" {
 			by = actorID
 		}
-		if _, err := tx.Exec(ctx, `insert into meadow.allowlist_entries(kind, scope, org_id, workspace_id, pattern, created_by)
+		if _, err := tx.Exec(ctx, `insert into flutics.allowlist_entries(kind, scope, org_id, workspace_id, pattern, created_by)
 			values ($1,$2,$3,$4,$5,$6)`, kind, scope, org, ws, p, by); err != nil {
 			return err
 		}
@@ -575,7 +575,7 @@ func allowlistWhere(kind, scope, orgID, wsID string) (string, []any) {
 // OrgIDBySlug resolves an organization slug.
 func (s *Service) OrgIDBySlug(ctx context.Context, slug string) (string, error) {
 	var id string
-	err := s.DB.QueryRow(ctx, `select id from meadow.orgs where slug = $1`, strings.TrimSpace(slug)).Scan(&id)
+	err := s.DB.QueryRow(ctx, `select id from flutics.orgs where slug = $1`, strings.TrimSpace(slug)).Scan(&id)
 	if noRows(err) {
 		return "", ErrNotFound
 	}

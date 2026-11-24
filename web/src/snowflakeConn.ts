@@ -1,6 +1,6 @@
 export const SNOWFLAKE_CALLBACK_PATH = '/api/v1/auth/snowflake/callback';
 
-/** Prefer the server-computed redirect URL (MEADOW_PUBLIC_URL based); fall back to this origin. */
+/** Prefer the server-computed redirect URL (FLUTICS_PUBLIC_URL based); fall back to this origin. */
 export function snowflakeRedirectURL(list: { oauth_redirect_url?: string }[] | null | undefined, origin: string): string {
   const fromServer = list?.find((c) => typeof c.oauth_redirect_url === 'string' && c.oauth_redirect_url)?.oauth_redirect_url;
   return fromServer || origin.replace(/\/+$/, '') + SNOWFLAKE_CALLBACK_PATH;

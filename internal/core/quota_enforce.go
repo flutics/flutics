@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/manifest"
+	"github.com/flutics/flutics/internal/manifest"
 )
 
 type rowCountEntry struct {
@@ -17,7 +17,7 @@ type rowCountEntry struct {
 // quotaUsageTotal reads cumulative usage (period "").
 func (s *Service) quotaUsageTotal(ctx context.Context, scope, scopeID, metric string) (int64, error) {
 	var n int64
-	err := s.DB.QueryRow(ctx, `select value from meadow.usage_counters where scope = $1 and scope_id = $2 and metric = $3 and period = ''`,
+	err := s.DB.QueryRow(ctx, `select value from flutics.usage_counters where scope = $1 and scope_id = $2 and metric = $3 and period = ''`,
 		scope, scopeID, metric).Scan(&n)
 	if noRows(err) {
 		return 0, nil
@@ -30,8 +30,8 @@ func (s *Service) addQuotaUsage(ctx context.Context, scope, scopeID, metric stri
 		return nil
 	}
 	_, err := s.DB.Exec(ctx, `
-		insert into meadow.usage_counters(scope, scope_id, metric, period, value) values ($1,$2,$3,'',$4)
-		on conflict (scope, scope_id, metric, period) do update set value = meadow.usage_counters.value + excluded.value`,
+		insert into flutics.usage_counters(scope, scope_id, metric, period, value) values ($1,$2,$3,'',$4)
+		on conflict (scope, scope_id, metric, period) do update set value = flutics.usage_counters.value + excluded.value`,
 		scope, scopeID, metric, delta)
 	return err
 }
@@ -57,7 +57,7 @@ func (s *Service) enforceWorkspaceUsersQuota(ctx context.Context, wsID string) e
 		return nil
 	}
 	var n int64
-	if err := s.DB.QueryRow(ctx, `select count(*) from meadow.workspace_members where workspace_id = $1`, wsID).Scan(&n); err != nil {
+	if err := s.DB.QueryRow(ctx, `select count(*) from flutics.workspace_members where workspace_id = $1`, wsID).Scan(&n); err != nil {
 		return err
 	}
 	if n >= limit {
@@ -72,7 +72,7 @@ func (s *Service) enforceWorkspaceAppsQuota(ctx context.Context, wsID string) er
 		return nil
 	}
 	var n int64
-	if err := s.DB.QueryRow(ctx, `select count(*) from meadow.apps where workspace_id = $1 and kind = 'app'`, wsID).Scan(&n); err != nil {
+	if err := s.DB.QueryRow(ctx, `select count(*) from flutics.apps where workspace_id = $1 and kind = 'app'`, wsID).Scan(&n); err != nil {
 		return err
 	}
 	if n >= limit {

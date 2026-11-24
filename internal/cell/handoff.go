@@ -6,11 +6,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flutics/flutics/internal/config"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/org"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/meadow-platform/meadow/internal/config"
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/org"
 )
 
 const handoffHTML = `<!DOCTYPE html><html><body>
@@ -72,7 +72,7 @@ func (a *Admin) handoffPost(w http.ResponseWriter, r *http.Request) {
 	sysCtx := org.WithSystem(r.Context())
 	tenantCtx := org.WithContext(r.Context(), o.ID)
 	var exp time.Time
-	if _, err := a.Svc.DB.Exec(sysCtx, `delete from meadow.session_handoff_jti where exp < now()`); err != nil {
+	if _, err := a.Svc.DB.Exec(sysCtx, `delete from flutics.session_handoff_jti where exp < now()`); err != nil {
 		writeErr(w, 401, ErrUnauthorized)
 		return
 	}
@@ -83,7 +83,7 @@ func (a *Admin) handoffPost(w http.ResponseWriter, r *http.Request) {
 	}
 	exp = time.Unix(claims.Exp, 0).UTC()
 	var used uuid.UUID
-	err = a.Svc.DB.QueryRow(sysCtx, `insert into meadow.session_handoff_jti (jti, exp) values ($1,$2)
+	err = a.Svc.DB.QueryRow(sysCtx, `insert into flutics.session_handoff_jti (jti, exp) values ($1,$2)
 		on conflict do nothing returning jti`, jti, exp).Scan(&used)
 	if err != nil {
 		if err == pgx.ErrNoRows {
@@ -115,7 +115,7 @@ func clientIP(r *http.Request) string {
 
 func setHandoffCookie(w http.ResponseWriter, cfg config.Config, val string, exp time.Time) {
 	http.SetCookie(w, &http.Cookie{
-		Name: "meadow_session", Value: val, Path: "/", HttpOnly: true,
+		Name: "flutics_session", Value: val, Path: "/", HttpOnly: true,
 		Secure: !cfg.InsecureCookies, SameSite: http.SameSiteLaxMode, Expires: exp,
 	})
 }

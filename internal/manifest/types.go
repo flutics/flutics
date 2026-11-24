@@ -1,11 +1,11 @@
-// Package manifest parses, validates and plans Meadow app manifests (meadow.yaml).
+// Package manifest parses, validates and plans Flutics app manifests (flutics.yaml).
 // The same package is used by the API server, the CLI and the MCP server so that
 // validation results are identical everywhere.
 package manifest
 
 import "strings"
 
-// Manifest is the normalized form of meadow.yaml. It is stored as JSON per app version.
+// Manifest is the normalized form of flutics.yaml. It is stored as JSON per app version.
 type Manifest struct {
 	Manifest    int    `json:"manifest"`
 	Kind        string `json:"kind"` // app | dataset
@@ -45,7 +45,7 @@ type Access struct {
 
 // Connection declares an external data source the app's queries may use. The
 // workspace admin registers a connection with the same name (Settings >
-// Connections); publishing fails when it is missing. Meadow Postgres is the
+// Connections); publishing fails when it is missing. Flutics Postgres is the
 // default and is never declared.
 type Connection struct {
 	Name string `json:"name" yaml:"name"`
@@ -138,7 +138,7 @@ type Query struct {
 	// Agent overrides the app default for this query (nil follows it).
 	Agent      *bool  `json:"agent,omitempty" yaml:"agent"`
 	SQL        string `json:"sql"`
-	Connection string `json:"connection,omitempty"` // empty = Meadow Postgres
+	Connection string `json:"connection,omitempty"` // empty = Flutics Postgres
 	// Snowflake session settings (only with a Snowflake connection). The
 	// connection's OAuth scope is session:role-any, so the query picks the role
 	// and Snowflake checks that the signed-in user holds it.
@@ -164,10 +164,10 @@ type WebhookRequest struct {
 	URL     string            `json:"url" yaml:"url"`
 	Headers map[string]string `json:"headers,omitempty" yaml:"headers"`
 	Body    any               `json:"body,omitempty" yaml:"body"`
-	// Sign names the secret used to HMAC-sign the request (Meadow-Signature
+	// Sign names the secret used to HMAC-sign the request (Flutics-Signature
 	// header). For a sync call the declared vault secret is used when the
-	// manifest declares Sign under secrets:, else MEADOW_SECRET_<NAME>. Without
-	// Sign the server-wide MEADOW_WEBHOOK_SIGNING_SECRET is used when set.
+	// manifest declares Sign under secrets:, else FLUTICS_SECRET_<NAME>. Without
+	// Sign the server-wide FLUTICS_WEBHOOK_SIGNING_SECRET is used when set.
 	Sign string `json:"sign,omitempty" yaml:"sign"`
 }
 

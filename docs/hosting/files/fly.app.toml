@@ -1,20 +1,20 @@
 # Fly.io, app origin (untested). Copy to the repository root, then:
-#   fly apps create meadow-app
-#   fly secrets set -c fly.app.toml DATABASE_URL=... MEADOW_SECRET=$(openssl rand -hex 32)
+#   fly apps create flutics-app
+#   fly secrets set -c fly.app.toml DATABASE_URL=... FLUTICS_SECRET=$(openssl rand -hex 32)
 #   fly deploy -c fly.app.toml
-app = "meadow-app"
+app = "flutics-app"
 primary_region = "fra"
 
 [build]
   dockerfile = "Dockerfile"
 
 [env]
-  MEADOW_PUBLIC_URL = "https://meadow.example.com"
-  MEADOW_CONTENT_URL = "https://apps.meadow-content.example.net"
-  MEADOW_STORAGE = "postgres"
-  MEADOW_TRUSTED_PROXIES = "private"
-  MEADOW_DRAIN_DELAY = "5s"
-  MEADOW_DB_MAX_CONNS = "10"
+  FLUTICS_PUBLIC_URL = "https://flutics.example.com"
+  FLUTICS_CONTENT_URL = "https://apps.flutics-content.example.net"
+  FLUTICS_STORAGE = "postgres"
+  FLUTICS_TRUSTED_PROXIES = "private"
+  FLUTICS_DRAIN_DELAY = "5s"
+  FLUTICS_DB_MAX_CONNS = "10"
 
 [http_service]
   internal_port = 8080

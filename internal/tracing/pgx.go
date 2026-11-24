@@ -22,9 +22,9 @@ type PgxTracer struct {
 
 var _ pgx.QueryTracer = (*PgxTracer)(nil)
 
-// NewPgxTracer returns a tracer bound to the meadow/db instrumentation scope.
+// NewPgxTracer returns a tracer bound to the flutics/db instrumentation scope.
 func NewPgxTracer() *PgxTracer {
-	return &PgxTracer{Tracer: otel.Tracer("meadow/db")}
+	return &PgxTracer{Tracer: otel.Tracer("flutics/db")}
 }
 
 type querySpanKey struct{}
@@ -45,8 +45,8 @@ func (t *PgxTracer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.T
 	}
 	if ids, ok := ctx.Value(querySpanAttrsKey{}).([2]string); ok {
 		attrs = append(attrs,
-			attribute.String("meadow.app_id", ids[0]),
-			attribute.String("meadow.query_id", ids[1]),
+			attribute.String("flutics.app_id", ids[0]),
+			attribute.String("flutics.query_id", ids[1]),
 		)
 	}
 	ctx, span := t.Tracer.Start(ctx, "db.query", trace.WithAttributes(attrs...))

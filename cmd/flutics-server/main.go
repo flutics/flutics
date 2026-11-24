@@ -1,4 +1,4 @@
-// Command meadow-server runs the Meadow platform: migrations, built-in roles,
+// Command flutics-server runs the Flutics platform: migrations, built-in roles,
 // optional seed data, the shell/API origin and the sandboxed content origin.
 // Any number of instances can share one Postgres database (and optionally
 // Redis); see README "Scaling".
@@ -19,33 +19,33 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/flutics/flutics/internal/bootstrap"
+	"github.com/flutics/flutics/internal/cluster"
+	"github.com/flutics/flutics/internal/config"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/db"
+	"github.com/flutics/flutics/internal/events"
+	"github.com/flutics/flutics/internal/logx"
+	"github.com/flutics/flutics/internal/metrics"
+	"github.com/flutics/flutics/internal/org"
+	"github.com/flutics/flutics/internal/ratelimit"
+	"github.com/flutics/flutics/internal/rbac"
+	"github.com/flutics/flutics/internal/seed"
+	"github.com/flutics/flutics/internal/server"
+	"github.com/flutics/flutics/internal/storage"
+	"github.com/flutics/flutics/internal/telemetry"
+	"github.com/flutics/flutics/internal/tracing"
+	"github.com/flutics/flutics/internal/updater"
+	"github.com/flutics/flutics/internal/version"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/meadow-platform/meadow/internal/bootstrap"
-	"github.com/meadow-platform/meadow/internal/cluster"
-	"github.com/meadow-platform/meadow/internal/config"
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/db"
-	"github.com/meadow-platform/meadow/internal/events"
-	"github.com/meadow-platform/meadow/internal/logx"
-	"github.com/meadow-platform/meadow/internal/metrics"
-	"github.com/meadow-platform/meadow/internal/org"
-	"github.com/meadow-platform/meadow/internal/ratelimit"
-	"github.com/meadow-platform/meadow/internal/rbac"
-	"github.com/meadow-platform/meadow/internal/seed"
-	"github.com/meadow-platform/meadow/internal/server"
-	"github.com/meadow-platform/meadow/internal/storage"
-	"github.com/meadow-platform/meadow/internal/telemetry"
-	"github.com/meadow-platform/meadow/internal/tracing"
-	"github.com/meadow-platform/meadow/internal/updater"
-	"github.com/meadow-platform/meadow/internal/version"
 )
 
 func main() {
 	migrateOnly := flag.Bool("migrate", false, "apply migrations (and seed if enabled) then exit")
 	repairOnly := flag.Bool("repair", false, "recreate per-app Postgres roles, grants and RLS policies from live manifests then exit")
-	resealOnly := flag.Bool("reseal", false, "re-encrypt stored secrets under the current MEADOW_SECRET then exit")
-	bootstrapAdmin := flag.Bool("bootstrap-admin", false, "create the first org, workspace and Owner when no users exist (uses MEADOW_BOOTSTRAP_ADMIN_* env)")
+	resealOnly := flag.Bool("reseal", false, "re-encrypt stored secrets under the current FLUTICS_SECRET then exit")
+	bootstrapAdmin := flag.Bool("bootstrap-admin", false, "create the first org, workspace and Owner when no users exist (uses FLUTICS_BOOTSTRAP_ADMIN_* env)")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
 	if *showVersion {
@@ -75,21 +75,21 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 		}
 	}
 	if cfg.DBAllowInsecure {
-		log.Warn("MEADOW_DB_ALLOW_INSECURE is enabled: database connections may use sslmode=disable; use only on a private network")
+		log.Warn("FLUTICS_DB_ALLOW_INSECURE is enabled: database connections may use sslmode=disable; use only on a private network")
 	}
 	if cfg.PreviousSecret != "" {
-		log.Warn("MEADOW_PREVIOUS_SECRET is set; complete rotation with meadow-server -reseal and remove the previous key when done")
+		log.Warn("FLUTICS_PREVIOUS_SECRET is set; complete rotation with flutics-server -reseal and remove the previous key when done")
 	}
 	if !config.IsProduction(cfg.Env) && (cfg.Secret == config.DevSecret || len(cfg.Secret) < 32) {
 		if !strings.HasPrefix(cfg.PublicURL, "http://localhost") && !strings.HasPrefix(cfg.PublicURL, "http://127.0.0.1") {
-			return errors.New("MEADOW_SECRET must be set to a random value of at least 32 characters outside local development")
+			return errors.New("FLUTICS_SECRET must be set to a random value of at least 32 characters outside local development")
 		}
-		log.Warn("using the development secret; set MEADOW_SECRET in any shared environment")
+		log.Warn("using the development secret; set FLUTICS_SECRET in any shared environment")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// Tracing is off unless MEADOW_OTLP_ENDPOINT is set; the exporter is a no-op otherwise.
+	// Tracing is off unless FLUTICS_OTLP_ENDPOINT is set; the exporter is a no-op otherwise.
 	tcfg := tracing.Load()
 	shutdownTracing, err := tracing.Setup(ctx, tcfg, version.Version)
 	if err != nil {
@@ -346,7 +346,7 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 	errc := make(chan error, 2)
 	go func() { errc <- api.ListenAndServe() }()
 	go func() { errc <- content.ListenAndServe() }()
-	log.Info("meadow is running", "shell", cfg.PublicURL, "content", cfg.ContentURL)
+	log.Info("flutics is running", "shell", cfg.PublicURL, "content", cfg.ContentURL)
 	select {
 	case <-ctx.Done():
 	case err := <-errc:
@@ -397,7 +397,7 @@ func openLimiter(cfg config.Config, p *pgxpool.Pool) (ratelimit.Backend, func(),
 		return ratelimit.NewPostgres(p), func() {}, nil
 	case "redis":
 		if cfg.RedisURL == "" {
-			return nil, nil, errors.New("MEADOW_RATE_LIMIT_BACKEND=redis needs REDIS_URL")
+			return nil, nil, errors.New("FLUTICS_RATE_LIMIT_BACKEND=redis needs REDIS_URL")
 		}
 		r, err := ratelimit.NewRedis(cfg.RedisURL)
 		if err != nil {
@@ -405,7 +405,7 @@ func openLimiter(cfg config.Config, p *pgxpool.Pool) (ratelimit.Backend, func(),
 		}
 		return r, func() { r.Close() }, nil
 	}
-	return nil, nil, fmt.Errorf("unknown MEADOW_RATE_LIMIT_BACKEND %q (auto, memory, postgres, redis)", kind)
+	return nil, nil, fmt.Errorf("unknown FLUTICS_RATE_LIMIT_BACKEND %q (auto, memory, postgres, redis)", kind)
 }
 
 func openWithRetry(ctx context.Context, cfg config.Config, log *slog.Logger, tracer pgx.QueryTracer) (*pgxpool.Pool, error) {

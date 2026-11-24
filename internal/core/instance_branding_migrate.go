@@ -27,7 +27,7 @@ func (s *Service) MigrateInstanceBrandingAssets(ctx context.Context) error {
 		return nil
 	}
 	raw, _ := json.Marshal(normalizeInstanceBranding(next))
-	_, err = s.DB.Exec(ctx, `insert into meadow.instance_settings(key, config, updated_by, updated_at) values ($1,$2,null,now())
+	_, err = s.DB.Exec(ctx, `insert into flutics.instance_settings(key, config, updated_by, updated_at) values ($1,$2,null,now())
 		on conflict (key) do update set config = excluded.config, updated_at = now()`, SettingBranding, raw)
 	return err
 }

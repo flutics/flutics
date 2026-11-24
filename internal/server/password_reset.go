@@ -1,7 +1,7 @@
 package server
 
 import (
-	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/flutics/flutics/internal/core"
 )
 
 // adminCreatePasswordReset issues a one-time reset link for a local user.

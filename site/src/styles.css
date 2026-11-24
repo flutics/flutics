@@ -101,7 +101,7 @@ p { margin: 0; }
 .hero { position: relative; overflow: hidden; padding: 72px 0 0; }
 .hero-bg {
   position: absolute; inset: 0 0 auto 0; height: 620px; z-index: -1;
-  background: url('/images/meadow-fog.webp') center 35% / cover no-repeat;
+  background: url('/images/flutics-fog.webp') center 35% / cover no-repeat;
   -webkit-mask-image: linear-gradient(to bottom, rgb(0 0 0 / 55%), rgb(0 0 0 / 0%));
   mask-image: linear-gradient(to bottom, rgb(0 0 0 / 55%), rgb(0 0 0 / 0%));
 }
@@ -354,7 +354,7 @@ section.alt { background: var(--bg-2); border-top: 1px solid var(--line); border
 
 /* cta + footer */
 .cta { position: relative; overflow: hidden; text-align: center; padding: 120px 0; }
-.cta-bg { position: absolute; inset: 0; background: url('/images/meadow-dawn.webp') center / cover no-repeat; opacity: .3; -webkit-mask-image: linear-gradient(to bottom, transparent, #000 35%, #000 65%, transparent); mask-image: linear-gradient(to bottom, transparent, #000 35%, #000 65%, transparent); }
+.cta-bg { position: absolute; inset: 0; background: url('/images/flutics-dawn.webp') center / cover no-repeat; opacity: .3; -webkit-mask-image: linear-gradient(to bottom, transparent, #000 35%, #000 65%, transparent); mask-image: linear-gradient(to bottom, transparent, #000 35%, #000 65%, transparent); }
 .cta .wrap { position: relative; }
 .cta .lead { margin: 16px auto 0; }
 .foot { border-top: 1px solid var(--line); padding: 56px 0 32px; font-size: 14px; }

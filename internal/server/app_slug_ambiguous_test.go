@@ -7,13 +7,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/rbac"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/rbac"
 )
 
 func TestAmbiguousAppSlugRuntimeAPI(t *testing.T) {
 	e := setup(t)
-	yaml, err := os.ReadFile("testdata/fixture-crm/meadow.yaml")
+	yaml, err := os.ReadFile("testdata/fixture-crm/flutics.yaml")
 	must(t, err)
 	must(t, e.svc.AddMember(ctx, e.wsB.ID, e.users["owner"].ID, "local"))
 	must(t, e.svc.SetSubjectRoles(ctx, e.wsB.ID, "user", e.users["owner"].ID, []string{e.svc.BuiltinRoleID(ctx, "Owner")}))
@@ -41,7 +41,7 @@ func TestAmbiguousAppSlugRuntimeAPI(t *testing.T) {
 
 func TestContentOriginServesBothSlugPaths(t *testing.T) {
 	e := setup(t)
-	yaml, err := os.ReadFile("testdata/fixture-crm/meadow.yaml")
+	yaml, err := os.ReadFile("testdata/fixture-crm/flutics.yaml")
 	must(t, err)
 	must(t, e.svc.AddMember(ctx, e.wsB.ID, e.users["owner"].ID, "local"))
 	must(t, e.svc.SetSubjectRoles(ctx, e.wsB.ID, "user", e.users["owner"].ID, []string{e.svc.BuiltinRoleID(ctx, "Owner")}))
@@ -57,7 +57,7 @@ func TestContentOriginServesBothSlugPaths(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s: status %d", path, rec.Code)
 		}
-		if !strings.Contains(rec.Body.String(), "meadow-config") {
+		if !strings.Contains(rec.Body.String(), "flutics-config") {
 			t.Fatalf("%s: missing host page", path)
 		}
 	}

@@ -39,11 +39,11 @@ tables:
       owner_id:  { type: user }
     hooks:
       - |
-        create or replace function {schema}.log_issue_field_changes() returns trigger language plpgsql security definer set search_path = {schema}, meadow_rt, public as $$
+        create or replace function {schema}.log_issue_field_changes() returns trigger language plpgsql security definer set search_path = {schema}, flutics_rt, public as $$
         begin
           if new.title is distinct from old.title then
             insert into {schema}.issue_activity (issue_id, kind, field_name, old_value, new_value, actor_id)
-            values (new.id, 'field_change', 'title', left(old.title, 2000), left(new.title, 2000), meadow_rt.current_user_id());
+            values (new.id, 'field_change', 'title', left(old.title, 2000), left(new.title, 2000), flutics_rt.current_user_id());
           end if;
           return new;
         end;

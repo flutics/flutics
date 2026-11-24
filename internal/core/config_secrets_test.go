@@ -5,13 +5,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/configfile"
-	"github.com/meadow-platform/meadow/internal/vault"
+	"github.com/flutics/flutics/internal/configfile"
+	"github.com/flutics/flutics/internal/vault"
 )
 
 func secretFromEnv(name, env string) string {
 	return `
-apiVersion: meadow/v1
+apiVersion: flutics/v1
 secrets:
   - name: ` + name + `
     value:
@@ -125,7 +125,7 @@ func TestApplySecretMetadataOnlyKeepsValueAndKind(t *testing.T) {
 	must(t, err)
 
 	doc := parseConfig(t, `
-apiVersion: meadow/v1
+apiVersion: flutics/v1
 secrets:
   - name: api_key
     description: rotated quarterly
@@ -155,7 +155,7 @@ secrets:
 // Values must not be representable in the file at all.
 func TestParseRejectsPlainSecretValues(t *testing.T) {
 	if _, err := configfile.Parse([]byte(`
-apiVersion: meadow/v1
+apiVersion: flutics/v1
 secrets:
   - name: snowflake
     value: plaintext-should-be-rejected

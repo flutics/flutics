@@ -9,7 +9,7 @@ import (
 
 const settingInstanceAdminBackfill = "instance_admin_backfill_v1"
 
-// EnsureInstanceAdmins backfills oldest-workspace Owners once and applies MEADOW_INSTANCE_ADMINS on every boot.
+// EnsureInstanceAdmins backfills oldest-workspace Owners once and applies FLUTICS_INSTANCE_ADMINS on every boot.
 func (s *Service) EnsureInstanceAdmins(ctx context.Context) error {
 	if err := s.backfillInstanceAdminsIfNeeded(ctx); err != nil {
 		return err
@@ -19,7 +19,7 @@ func (s *Service) EnsureInstanceAdmins(ctx context.Context) error {
 		if email == "" {
 			continue
 		}
-		_, err := s.DB.Exec(ctx, `update meadow.users set is_instance_admin = true where lower(email) = $1`, email)
+		_, err := s.DB.Exec(ctx, `update flutics.users set is_instance_admin = true where lower(email) = $1`, email)
 		if err != nil {
 			return err
 		}
@@ -29,28 +29,28 @@ func (s *Service) EnsureInstanceAdmins(ctx context.Context) error {
 
 func (s *Service) backfillInstanceAdminsIfNeeded(ctx context.Context) error {
 	var adminCount int
-	if err := s.DB.QueryRow(ctx, `select count(*) from meadow.users where is_instance_admin`).Scan(&adminCount); err != nil {
+	if err := s.DB.QueryRow(ctx, `select count(*) from flutics.users where is_instance_admin`).Scan(&adminCount); err != nil {
 		return err
 	}
 	if adminCount > 0 {
 		return s.markInstanceAdminBackfillDone(ctx)
 	}
 	var done bool
-	_ = s.DB.QueryRow(ctx, `select exists(select 1 from meadow.instance_settings where key = $1)`, settingInstanceAdminBackfill).Scan(&done)
+	_ = s.DB.QueryRow(ctx, `select exists(select 1 from flutics.instance_settings where key = $1)`, settingInstanceAdminBackfill).Scan(&done)
 	if done {
 		return nil
 	}
 	var wsID string
-	err := s.DB.QueryRow(ctx, `select id::text from meadow.workspaces order by created_at asc limit 1`).Scan(&wsID)
+	err := s.DB.QueryRow(ctx, `select id::text from flutics.workspaces order by created_at asc limit 1`).Scan(&wsID)
 	if err != nil && !noRows(err) {
 		return err
 	}
 	if wsID != "" {
 		ownerRole := s.BuiltinRoleID(ctx, "Owner")
 		if ownerRole != "" {
-			tag, err := s.DB.Exec(ctx, `update meadow.users u set is_instance_admin = true
+			tag, err := s.DB.Exec(ctx, `update flutics.users u set is_instance_admin = true
 				where exists(
-					select 1 from meadow.role_bindings rb
+					select 1 from flutics.role_bindings rb
 					where rb.workspace_id = $1::uuid and rb.subject_type = 'user' and rb.subject_id = u.id and rb.role_id = $2::uuid
 				)`, wsID, ownerRole)
 			if err != nil {
@@ -65,7 +65,7 @@ func (s *Service) backfillInstanceAdminsIfNeeded(ctx context.Context) error {
 }
 
 func (s *Service) markInstanceAdminBackfillDone(ctx context.Context) error {
-	_, err := s.DB.Exec(ctx, `insert into meadow.instance_settings(key, config, updated_at) values ($1,'{}'::jsonb,now())
+	_, err := s.DB.Exec(ctx, `insert into flutics.instance_settings(key, config, updated_at) values ($1,'{}'::jsonb,now())
 		on conflict (key) do nothing`, settingInstanceAdminBackfill)
 	return err
 }
@@ -76,7 +76,7 @@ func (s *Service) IsInstanceAdmin(ctx context.Context, userID string) bool {
 		return false
 	}
 	var ok bool
-	if err := s.DB.QueryRow(ctx, `select is_instance_admin from meadow.users where id = $1`, userID).Scan(&ok); err != nil {
+	if err := s.DB.QueryRow(ctx, `select is_instance_admin from flutics.users where id = $1`, userID).Scan(&ok); err != nil {
 		return false
 	}
 	return ok
@@ -89,7 +89,7 @@ type InstanceAdminUser struct {
 }
 
 func (s *Service) ListInstanceAdmins(ctx context.Context) ([]InstanceAdminUser, error) {
-	rows, err := s.DB.Query(ctx, `select id::text, email, name from meadow.users where is_instance_admin order by lower(email)`)
+	rows, err := s.DB.Query(ctx, `select id::text, email, name from flutics.users where is_instance_admin order by lower(email)`)
 	if err != nil {
 		return nil, err
 	}
@@ -112,7 +112,7 @@ func (s *Service) GrantInstanceAdmin(ctx context.Context, userID, actorID string
 	if !ValidUUID(userID) {
 		return errf(400, "invalid user id")
 	}
-	tag, err := s.DB.Exec(ctx, `update meadow.users set is_instance_admin = true where id = $1`, userID)
+	tag, err := s.DB.Exec(ctx, `update flutics.users set is_instance_admin = true where id = $1`, userID)
 	if err != nil {
 		return err
 	}
@@ -135,7 +135,7 @@ func (s *Service) RevokeInstanceAdmin(ctx context.Context, userID, actorID strin
 		return err
 	}
 	defer tx.Rollback(ctx)
-	rows, err := tx.Query(ctx, `select id::text from meadow.users where is_instance_admin order by id for update`)
+	rows, err := tx.Query(ctx, `select id::text from flutics.users where is_instance_admin order by id for update`)
 	if err != nil {
 		return err
 	}
@@ -153,7 +153,7 @@ func (s *Service) RevokeInstanceAdmin(ctx context.Context, userID, actorID strin
 		return err
 	}
 	var targetAdmin bool
-	if err := tx.QueryRow(ctx, `select is_instance_admin from meadow.users where id = $1`, userID).Scan(&targetAdmin); err != nil {
+	if err := tx.QueryRow(ctx, `select is_instance_admin from flutics.users where id = $1`, userID).Scan(&targetAdmin); err != nil {
 		if noRows(err) {
 			return ErrNotFound
 		}
@@ -165,7 +165,7 @@ func (s *Service) RevokeInstanceAdmin(ctx context.Context, userID, actorID strin
 	if len(adminIDs) <= 1 {
 		return errf(409, "cannot remove the last instance admin")
 	}
-	if _, err := tx.Exec(ctx, `update meadow.users set is_instance_admin = false where id = $1`, userID); err != nil {
+	if _, err := tx.Exec(ctx, `update flutics.users set is_instance_admin = false where id = $1`, userID); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -194,7 +194,7 @@ func (s *Service) SetDirectoryUserStatus(ctx context.Context, userID, status str
 	if err := guardLastActiveAdmin(ctx, tx, userID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `update meadow.users set status = 'suspended', directory_suspended = false where id = $1`, userID); err != nil {
+	if _, err := tx.Exec(ctx, `update flutics.users set status = 'suspended', directory_suspended = false where id = $1`, userID); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -219,7 +219,7 @@ func (s *Service) DeprovisionDirectoryUser(ctx context.Context, userID, wsID str
 		err = removeAllMembersTx(ctx, tx, userID)
 	} else if err = removeMemberTx(ctx, tx, wsID, userID); err == nil {
 		var others int
-		if err = tx.QueryRow(ctx, `select count(*) from meadow.workspace_members where user_id = $1`, userID).Scan(&others); err == nil {
+		if err = tx.QueryRow(ctx, `select count(*) from flutics.workspace_members where user_id = $1`, userID).Scan(&others); err == nil {
 			suspend = others == 0
 		}
 	}
@@ -230,7 +230,7 @@ func (s *Service) DeprovisionDirectoryUser(ctx context.Context, userID, wsID str
 		if err := guardLastActiveAdmin(ctx, tx, userID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `update meadow.users set status = 'suspended', directory_suspended = false where id = $1`, userID); err != nil {
+		if _, err := tx.Exec(ctx, `update flutics.users set status = 'suspended', directory_suspended = false where id = $1`, userID); err != nil {
 			return err
 		}
 	}
@@ -249,7 +249,7 @@ func (s *Service) DeprovisionDirectoryUser(ctx context.Context, userID, wsID str
 // deactivation takes no admin-wide lock.
 func guardLastActiveAdmin(ctx context.Context, tx pgx.Tx, userID string) error {
 	var admin, active bool
-	err := tx.QueryRow(ctx, `select is_instance_admin, status = 'active' from meadow.users where id = $1`, userID).Scan(&admin, &active)
+	err := tx.QueryRow(ctx, `select is_instance_admin, status = 'active' from flutics.users where id = $1`, userID).Scan(&admin, &active)
 	if noRows(err) {
 		return ErrNotFound
 	}
@@ -259,7 +259,7 @@ func guardLastActiveAdmin(ctx context.Context, tx pgx.Tx, userID string) error {
 	if !admin || !active {
 		return nil
 	}
-	rows, err := tx.Query(ctx, `select id::text, status = 'active' from meadow.users
+	rows, err := tx.Query(ctx, `select id::text, status = 'active' from flutics.users
 		where is_instance_admin order by id for update`)
 	if err != nil {
 		return err

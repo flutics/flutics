@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	meadowclient "github.com/meadow-platform/meadow/internal/client"
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/mcpserver"
-	"github.com/meadow-platform/meadow/internal/version"
+	fluticsclient "github.com/flutics/flutics/internal/client"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/mcpserver"
+	"github.com/flutics/flutics/internal/version"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -28,7 +28,7 @@ func mcpLoopbackFrom(ctx context.Context) bool {
 // mcpHTTP serves the MCP tools over Streamable HTTP at /mcp.
 //
 //   - Authentication is the API's: a personal access token (Authorization:
-//     Bearer mdw_pat_…) or a browser session (cookie + X-CSRF-Token + same
+//     Bearer flt_pat_…) or a browser session (cookie + X-CSRF-Token + same
 //     origin on POST). Cross-origin requests with a bearer token are allowed
 //     (remote MCP clients); session cookies still require same-origin.
 //   - Stateless: no MCP session is kept in memory, so any instance behind the
@@ -42,7 +42,7 @@ func (s *Server) authenticateMCP(r *http.Request) (*Principal, error) {
 
 func (s *Server) mcpHTTP(root func() http.Handler) http.Handler {
 	sdk := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
-		c, _ := r.Context().Value(mcpClientKey{}).(*meadowclient.Client)
+		c, _ := r.Context().Value(mcpClientKey{}).(*fluticsclient.Client)
 		if c == nil {
 			return nil
 		}
@@ -118,7 +118,7 @@ func (s *Server) mcpHTTP(root func() http.Handler) http.Handler {
 		if p.Kind == "session" {
 			fwd.Set("Origin", s.Svc.Cfg.PublicURL) // the outer request passed the origin + CSRF checks
 		}
-		c := &meadowclient.Client{URL: "http://meadow.internal", HTTP: &http.Client{Timeout: 2 * time.Minute,
+		c := &fluticsclient.Client{URL: "http://flutics.internal", HTTP: &http.Client{Timeout: 2 * time.Minute,
 			Transport: loopback{h: root(), hdr: fwd, remote: r.RemoteAddr}}}
 		ctx := context.WithValue(r.Context(), mcpClientKey{}, c)
 		ctx = context.WithValue(ctx, mcpPrincipalKey{}, p)

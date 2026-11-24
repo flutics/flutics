@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/flutics/flutics/internal/manifest"
 	"github.com/jackc/pgx/v5"
-	"github.com/meadow-platform/meadow/internal/manifest"
 )
 
 func codeForStatus(status int) string {

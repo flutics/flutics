@@ -122,7 +122,7 @@ var deniedFuncPrefixes = []string{"pg_", "lo_", "dblink", "set_config", "query_t
 
 // CheckSelect verifies that sql (already rewritten with $n parameters) is a single
 // read-only SELECT that only references allowed relations (app tables, imported
-// views and the meadow_users / meadow_groups / meadow_group_members views). It
+// views and the flutics_users / flutics_groups / flutics_group_members views). It
 // rejects DDL, DML, multi-statements, locking clauses, schema-qualified names and
 // dangerous functions.
 func CheckSelect(sql string, allowed map[string]bool) error {
@@ -217,7 +217,7 @@ func walkCheck(n any, allowed, ctes map[string]bool, allowLock bool) error {
 				}
 				rel, _ := rv["relname"].(string)
 				if !allowed[rel] && !ctes[rel] {
-					return fmt.Errorf("unknown table %q (only this app's tables, imported views and the meadow_users / meadow_groups / meadow_group_members views are visible)", rel)
+					return fmt.Errorf("unknown table %q (only this app's tables, imported views and the flutics_users / flutics_groups / flutics_group_members views are visible)", rel)
 				}
 			case "FuncCall":
 				fc, _ := child.(map[string]any)
@@ -231,7 +231,7 @@ func walkCheck(n any, allowed, ctes map[string]bool, allowLock bool) error {
 						}
 					}
 				}
-				if len(parts) > 1 && parts[0] != "meadow_rt" && parts[0] != "pg_catalog" {
+				if len(parts) > 1 && parts[0] != "flutics_rt" && parts[0] != "pg_catalog" {
 					return fmt.Errorf("schema-qualified function %q is not allowed", strings.Join(parts, "."))
 				}
 				fn := strings.ToLower(parts[len(parts)-1])

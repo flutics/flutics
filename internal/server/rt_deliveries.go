@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/rbac"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/rbac"
 )
 
 func (s *Server) rtCreateDelivery(c *Ctx) error {
@@ -25,7 +25,7 @@ func (s *Server) rtCreateDelivery(c *Ctx) error {
 	}
 	filename := strings.TrimSpace(c.R.URL.Query().Get("filename"))
 	if filename == "" {
-		filename = strings.TrimSpace(c.R.Header.Get("X-Meadow-Filename"))
+		filename = strings.TrimSpace(c.R.Header.Get("X-Flutics-Filename"))
 	}
 	ct := strings.TrimSpace(c.R.Header.Get("Content-Type"))
 	if ct == "" {

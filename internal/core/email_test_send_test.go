@@ -5,8 +5,8 @@ import (
 	"net"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/email"
-	"github.com/meadow-platform/meadow/internal/email/smtptest"
+	"github.com/flutics/flutics/internal/email"
+	"github.com/flutics/flutics/internal/email/smtptest"
 )
 
 func startStrictSMTP(t *testing.T, f *fixture) *smtptest.Server {

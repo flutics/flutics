@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/flutics/flutics/internal/approute"
 	"github.com/jackc/pgx/v5"
-	"github.com/meadow-platform/meadow/internal/approute"
 )
 
 // App/folder shares (FOLDERS_DESIGN_REVIEW.md §3-§5). One level exists in
@@ -18,7 +18,7 @@ import (
 // ShareLevelOperate is the only share level in phase 1.
 const ShareLevelOperate = "operate"
 
-// Share is one row of meadow.shares.
+// Share is one row of flutics.shares.
 type Share struct {
 	ID          string    `json:"id"`
 	FolderID    *string   `json:"folder_id,omitempty"`
@@ -43,13 +43,13 @@ type ShareTarget struct {
 // SharingEnabled reports the workspace opt-in for cross-workspace sharing (off by default, spec D3).
 func (s *Service) SharingEnabled(ctx context.Context, wsID string) bool {
 	var on bool
-	s.DB.QueryRow(ctx, `select sharing_enabled from meadow.workspaces where id = $1`, wsID).Scan(&on)
+	s.DB.QueryRow(ctx, `select sharing_enabled from flutics.workspaces where id = $1`, wsID).Scan(&on)
 	return on
 }
 
 // SetSharingEnabled flips the workspace opt-in (workspace Admin route).
 func (s *Service) SetSharingEnabled(ctx context.Context, wsID string, on bool) error {
-	tag, err := s.DB.Exec(ctx, `update meadow.workspaces set sharing_enabled = $2 where id = $1`, wsID, on)
+	tag, err := s.DB.Exec(ctx, `update flutics.workspaces set sharing_enabled = $2 where id = $1`, wsID, on)
 	if err != nil {
 		return err
 	}
@@ -62,7 +62,7 @@ func (s *Service) SetSharingEnabled(ctx context.Context, wsID string, on bool) e
 // SharesEpoch returns the current revocation epoch of a workspace.
 func (s *Service) SharesEpoch(ctx context.Context, wsID string) int64 {
 	var ep int64
-	s.DB.QueryRow(ctx, `select shares_epoch from meadow.workspaces where id = $1`, wsID).Scan(&ep)
+	s.DB.QueryRow(ctx, `select shares_epoch from flutics.workspaces where id = $1`, wsID).Scan(&ep)
 	return ep
 }
 
@@ -80,12 +80,12 @@ func (s *Service) ListShares(ctx context.Context, wsID string, folderID, appID *
 
 const shareSelect = `select sh.id, sh.folder_id, sh.app_id, sh.subject_type, sh.subject_id, sh.level, sh.created_by, sh.created_at,
 	coalesce(su.name, su.email, w.name, g.name, 'Public link')
-	from meadow.shares sh
-	left join meadow.folders f on f.id = sh.folder_id
-	left join meadow.apps a on a.id = sh.app_id
-	left join meadow.users su on su.id = sh.subject_id and sh.subject_type = 'user'
-	left join meadow.workspaces w on w.id = sh.subject_id and sh.subject_type = 'workspace'
-	left join meadow.groups g on g.id = sh.subject_id and sh.subject_type = 'group'`
+	from flutics.shares sh
+	left join flutics.folders f on f.id = sh.folder_id
+	left join flutics.apps a on a.id = sh.app_id
+	left join flutics.users su on su.id = sh.subject_id and sh.subject_type = 'user'
+	left join flutics.workspaces w on w.id = sh.subject_id and sh.subject_type = 'workspace'
+	left join flutics.groups g on g.id = sh.subject_id and sh.subject_type = 'group'`
 
 func scanShares(rows pgx.Rows) ([]*Share, error) {
 	defer rows.Close()
@@ -131,7 +131,7 @@ func (s *Service) CreateShare(ctx context.Context, wsID, actorID string, folderI
 		}
 	} else {
 		var n int
-		if err := s.DB.QueryRow(ctx, `select count(*)::int from meadow.apps where id = $1 and workspace_id = $2`, *appID, wsID).Scan(&n); err != nil {
+		if err := s.DB.QueryRow(ctx, `select count(*)::int from flutics.apps where id = $1 and workspace_id = $2`, *appID, wsID).Scan(&n); err != nil {
 			return nil, err
 		}
 		if n == 0 {
@@ -165,7 +165,7 @@ func (s *Service) CreateShare(ctx context.Context, wsID, actorID string, folderI
 			return nil, errf(400, "cannot share with the home workspace")
 		}
 		var n int
-		if err := s.DB.QueryRow(ctx, `select count(*)::int from meadow.workspaces where id = $1`, *subjectID).Scan(&n); err != nil {
+		if err := s.DB.QueryRow(ctx, `select count(*)::int from flutics.workspaces where id = $1`, *subjectID).Scan(&n); err != nil {
 			return nil, err
 		}
 		if n == 0 {
@@ -178,7 +178,7 @@ func (s *Service) CreateShare(ctx context.Context, wsID, actorID string, folderI
 		}
 		// groups are workspace-scoped: a group share only reaches groups of the sharing workspace (spec D6)
 		var n int
-		if err := s.DB.QueryRow(ctx, `select count(*)::int from meadow.groups where id = $1 and workspace_id = $2`, *subjectID, wsID).Scan(&n); err != nil {
+		if err := s.DB.QueryRow(ctx, `select count(*)::int from flutics.groups where id = $1 and workspace_id = $2`, *subjectID, wsID).Scan(&n); err != nil {
 			return nil, err
 		}
 		if n == 0 {
@@ -194,14 +194,14 @@ func (s *Service) CreateShare(ctx context.Context, wsID, actorID string, folderI
 	}
 	defer tx.Rollback(ctx)
 	var id string
-	if err := tx.QueryRow(ctx, `insert into meadow.shares (folder_id, app_id, subject_type, subject_id, level, created_by)
+	if err := tx.QueryRow(ctx, `insert into flutics.shares (folder_id, app_id, subject_type, subject_id, level, created_by)
 		values ($1, $2, $3, $4, $5, $6) returning id`, folderID, appID, subjectType, subjectID, level, actorID).Scan(&id); err != nil {
 		if isUnique(err) {
 			return nil, errf(409, "share already exists")
 		}
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `update meadow.workspaces set shares_epoch = shares_epoch + 1 where id = $1`, wsID); err != nil {
+	if _, err := tx.Exec(ctx, `update flutics.workspaces set shares_epoch = shares_epoch + 1 where id = $1`, wsID); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -222,13 +222,13 @@ func (s *Service) RevokeShare(ctx context.Context, wsID string, t ShareTarget) (
 	defer tx.Rollback(ctx)
 	var id string
 	if t.FolderID != "" {
-		err = tx.QueryRow(ctx, `select sh.id from meadow.shares sh
-			join meadow.folders f on f.id = sh.folder_id
+		err = tx.QueryRow(ctx, `select sh.id from flutics.shares sh
+			join flutics.folders f on f.id = sh.folder_id
 			where sh.id = $1::uuid and sh.folder_id = $2::uuid and f.workspace_id = $3::uuid
 			for update`, t.ShareID, t.FolderID, wsID).Scan(&id)
 	} else if t.AppID != "" {
-		err = tx.QueryRow(ctx, `select sh.id from meadow.shares sh
-			join meadow.apps a on a.id = sh.app_id
+		err = tx.QueryRow(ctx, `select sh.id from flutics.shares sh
+			join flutics.apps a on a.id = sh.app_id
 			where sh.id = $1::uuid and sh.app_id = $2::uuid and a.workspace_id = $3::uuid
 			for update`, t.ShareID, t.AppID, wsID).Scan(&id)
 	} else {
@@ -240,10 +240,10 @@ func (s *Service) RevokeShare(ctx context.Context, wsID string, t ShareTarget) (
 	if err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `delete from meadow.shares where id = $1`, id); err != nil {
+	if _, err := tx.Exec(ctx, `delete from flutics.shares where id = $1`, id); err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `update meadow.workspaces set shares_epoch = shares_epoch + 1 where id = $1`, wsID); err != nil {
+	if _, err := tx.Exec(ctx, `update flutics.workspaces set shares_epoch = shares_epoch + 1 where id = $1`, wsID); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -273,9 +273,9 @@ func (s *Service) UserHasShareOnApp(ctx context.Context, userID, appID string) b
 func (s *Service) UserHasAnyShareInWorkspace(ctx context.Context, wsID, userID string) bool {
 	var ok bool
 	s.DB.QueryRow(ctx, `select exists(
-		select 1 from meadow.shares sh
-		where (sh.app_id in (select id from meadow.apps where workspace_id = $2)
-			or sh.folder_id in (select id from meadow.folders where workspace_id = $2))
+		select 1 from flutics.shares sh
+		where (sh.app_id in (select id from flutics.apps where workspace_id = $2)
+			or sh.folder_id in (select id from flutics.folders where workspace_id = $2))
 		and (`+subjectMatchSQL(`sh`)+`))`, userID, wsID).Scan(&ok)
 	return ok
 }
@@ -285,8 +285,8 @@ func (s *Service) UserHasAnyShareInWorkspace(ctx context.Context, wsID, userID s
 func subjectMatchSQL(alias string) string {
 	return `(
 		(` + alias + `.subject_type = 'user' and ` + alias + `.subject_id = $1::uuid)
-		or (` + alias + `.subject_type = 'group' and exists (select 1 from meadow.group_members gm where gm.group_id = ` + alias + `.subject_id and gm.user_id = $1::uuid))
-		or (` + alias + `.subject_type = 'workspace' and exists (select 1 from meadow.workspace_members wm where wm.workspace_id = ` + alias + `.subject_id and wm.user_id = $1::uuid))
+		or (` + alias + `.subject_type = 'group' and exists (select 1 from flutics.group_members gm where gm.group_id = ` + alias + `.subject_id and gm.user_id = $1::uuid))
+		or (` + alias + `.subject_type = 'workspace' and exists (select 1 from flutics.workspace_members wm where wm.workspace_id = ` + alias + `.subject_id and wm.user_id = $1::uuid))
 	)`
 }
 
@@ -294,8 +294,8 @@ func subjectMatchSQL(alias string) string {
 // where the app's folder lies in the shared folder's subtree.
 func shareMatchSQL() string {
 	return `
-	select 1 from meadow.shares sh
-	join meadow.apps a on a.id = $2::uuid
+	select 1 from flutics.shares sh
+	join flutics.apps a on a.id = $2::uuid
 	where sh.subject_type in ('user','group','workspace')
 	  and (` + subjectMatchSQL(`sh`) + `)
 	  and (
@@ -304,7 +304,7 @@ func shareMatchSQL() string {
 			with recursive sub as (
 				select sh.folder_id as id
 				union all
-				select f.id from meadow.folders f join sub on f.parent_id = sub.id
+				select f.id from flutics.folders f join sub on f.parent_id = sub.id
 			) select 1 from sub where sub.id = a.folder_id))
 	  )`
 }
@@ -331,22 +331,22 @@ type SharedApp struct {
 func (s *Service) SharesForUser(ctx context.Context, userID string) ([]*SharedApp, error) {
 	rows, err := s.DB.Query(ctx, `
 		with recursive fold(id, root) as (
-			select f.id, f.id from meadow.folders f
+			select f.id, f.id from flutics.folders f
 			union all
-			select f.id, fold.root from meadow.folders f join fold on f.parent_id = fold.id
+			select f.id, fold.root from flutics.folders f join fold on f.parent_id = fold.id
 		)
 		select distinct on (a.id)
 			a.id, a.slug, a.name, a.kind, a.color, av.version, a.folder_id, coalesce(sh.level, 'operate'),
 			coalesce(su.name, su.email, w.name, g.name, 'Public link'),
 			ws.slug
-		from meadow.shares sh
-		join meadow.apps a on sh.app_id = a.id
+		from flutics.shares sh
+		join flutics.apps a on sh.app_id = a.id
 		   or exists (select 1 from fold where fold.id = a.folder_id and fold.root = sh.folder_id)
-		join meadow.app_versions av on av.id = a.current_version_id
-		join meadow.workspaces ws on ws.id = a.workspace_id
-		left join meadow.users su on su.id = sh.subject_id and sh.subject_type = 'user'
-		left join meadow.workspaces w on w.id = sh.subject_id and sh.subject_type = 'workspace'
-		left join meadow.groups g on g.id = sh.subject_id and sh.subject_type = 'group'
+		join flutics.app_versions av on av.id = a.current_version_id
+		join flutics.workspaces ws on ws.id = a.workspace_id
+		left join flutics.users su on su.id = sh.subject_id and sh.subject_type = 'user'
+		left join flutics.workspaces w on w.id = sh.subject_id and sh.subject_type = 'workspace'
+		left join flutics.groups g on g.id = sh.subject_id and sh.subject_type = 'group'
 		where sh.subject_type in ('user','group','workspace')
 		  and (`+subjectMatchSQL(`sh`)+`)
 		order by a.id, sh.created_at desc`, userID)
@@ -378,10 +378,10 @@ func (s *Service) SharesForUser(ctx context.Context, userID string) ([]*SharedAp
 // ListPins returns the user's pinned apps (compact refs; dead pins are gone via FK cascade).
 func (s *Service) ListPins(ctx context.Context, userID string) ([]*SharedApp, error) {
 	rows, err := s.DB.Query(ctx, `select a.id, a.slug, a.name, a.kind, a.color, av.version, a.folder_id, 'operate', '', ws.slug
-		from meadow.app_pins p
-		join meadow.apps a on a.id = p.app_id
-		join meadow.app_versions av on av.id = a.current_version_id
-		join meadow.workspaces ws on ws.id = a.workspace_id
+		from flutics.app_pins p
+		join flutics.apps a on a.id = p.app_id
+		join flutics.app_versions av on av.id = a.current_version_id
+		join flutics.workspaces ws on ws.id = a.workspace_id
 		where p.user_id = $1
 		order by p.created_at desc`, userID)
 	if err != nil {
@@ -415,8 +415,8 @@ func (s *Service) ListPins(ctx context.Context, userID string) ([]*SharedApp, er
 func (s *Service) SetPin(ctx context.Context, userID, appID string) error {
 	var ok bool
 	err := s.DB.QueryRow(ctx, `select exists(
-		select 1 from meadow.apps a
-		join meadow.workspace_members wm on wm.workspace_id = a.workspace_id and wm.user_id = $1::uuid
+		select 1 from flutics.apps a
+		join flutics.workspace_members wm on wm.workspace_id = a.workspace_id and wm.user_id = $1::uuid
 		where a.id = $2::uuid
 		union all
 		select 1 where exists(`+shareMatchSQL()+`))`, userID, appID).Scan(&ok)
@@ -426,24 +426,24 @@ func (s *Service) SetPin(ctx context.Context, userID, appID string) error {
 	if !ok {
 		return ErrNotFound
 	}
-	_, err = s.DB.Exec(ctx, `insert into meadow.app_pins (user_id, app_id) values ($1, $2) on conflict do nothing`, userID, appID)
+	_, err = s.DB.Exec(ctx, `insert into flutics.app_pins (user_id, app_id) values ($1, $2) on conflict do nothing`, userID, appID)
 	return err
 }
 
 func (s *Service) ClearPin(ctx context.Context, userID, appID string) error {
-	_, err := s.DB.Exec(ctx, `delete from meadow.app_pins where user_id = $1 and app_id = $2`, userID, appID)
+	_, err := s.DB.Exec(ctx, `delete from flutics.app_pins where user_id = $1 and app_id = $2`, userID, appID)
 	return err
 }
 
 // appWorkspaceID returns an app's workspace (folder paths are workspace-scoped).
 func (s *Service) appWorkspaceID(ctx context.Context, appID string) string {
 	var wsID string
-	s.DB.QueryRow(ctx, `select workspace_id from meadow.apps where id = $1`, appID).Scan(&wsID)
+	s.DB.QueryRow(ctx, `select workspace_id from flutics.apps where id = $1`, appID).Scan(&wsID)
 	return wsID
 }
 
 func (s *Service) userExists(ctx context.Context, userID string) bool {
 	var n int
-	s.DB.QueryRow(ctx, `select count(*)::int from meadow.users where id = $1`, userID).Scan(&n)
+	s.DB.QueryRow(ctx, `select count(*)::int from flutics.users where id = $1`, userID).Scan(&n)
 	return n > 0
 }

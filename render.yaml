@@ -1,7 +1,7 @@
-# Render Blueprint for the public Meadow demo (free tier). See README "Deploy on Render".
+# Render Blueprint for the public Flutics demo (free tier). See README "Deploy on Render".
 #
 # Git: link the Blueprint to Cursor Origin (Account Settings → Git → Cursor Origin),
-# repo https://origin.cursor.com/git/brunstein/meadow — or set repo: on each service below.
+# repo https://origin.cursor.com/git/brunstein/flutics — or set repo: on each service below.
 # Pushes to main auto-deploy when Origin is connected (GitHub mirrors do not auto-deploy).
 #
 # Preview environments: every pull request on the connected repository gets a
@@ -14,103 +14,103 @@ previews:
   expireAfterDays: 14
 #
 # Two Docker web services built from ./Dockerfile share one Postgres database:
-#   meadow-demo          the shell/API origin   (MEADOW_ADDR on $PORT)
-#   meadow-demo-content  the sandboxed content origin for app iframes (MEADOW_CONTENT_ADDR on $PORT)
+#   flutics-demo          the shell/API origin   (FLUTICS_ADDR on $PORT)
+#   flutics-demo-content  the sandboxed content origin for app iframes (FLUTICS_CONTENT_ADDR on $PORT)
 # The server always opens both listeners; Render forwards public traffic only to $PORT,
 # so each service exposes the origin it is named after. Bundles live in Postgres
-# (MEADOW_STORAGE=postgres) because free services have no shared or persistent disk.
-# Only meadow-demo seeds; migrations and seeding run under Postgres advisory locks.
+# (FLUTICS_STORAGE=postgres) because free services have no shared or persistent disk.
+# Only flutics-demo seeds; migrations and seeding run under Postgres advisory locks.
 #
-# Before the first sync: set MEADOW_SEED_PASSWORD (sync: false) and, if Render picks
-# different *.onrender.com hostnames, update MEADOW_PUBLIC_URL / MEADOW_CONTENT_URL
+# Before the first sync: set FLUTICS_SEED_PASSWORD (sync: false) and, if Render picks
+# different *.onrender.com hostnames, update FLUTICS_PUBLIC_URL / FLUTICS_CONTENT_URL
 # and VITE_APP_URL / VITE_SITE_URL.
 projects:
-  - name: Meadow
+  - name: Flutics
     environments:
       - name: Sandbox
         envVarGroups:
-          - name: meadow-demo-shared
+          - name: flutics-demo-shared
             envVars:
-              - key: MEADOW_SECRET
+              - key: FLUTICS_SECRET
                 generateValue: true
-              - key: MEADOW_PUBLIC_URL
-                value: https://meadow-demo.onrender.com
-              - key: MEADOW_CONTENT_URL
-                value: https://meadow-demo-content.onrender.com
-              - key: MEADOW_STORAGE
+              - key: FLUTICS_PUBLIC_URL
+                value: https://flutics-demo.onrender.com
+              - key: FLUTICS_CONTENT_URL
+                value: https://flutics-demo-content.onrender.com
+              - key: FLUTICS_STORAGE
                 value: postgres
               # Render's proxy connects from a private address and Cloudflare sits in
               # front of it, so X-Forwarded-For ends with a Cloudflare edge address:
               # trust both (https://www.cloudflare.com/ips/) to log the real client.
-              - key: MEADOW_TRUSTED_PROXIES
+              - key: FLUTICS_TRUSTED_PROXIES
                 value: "private,173.245.48.0/20,103.21.244.0/22,103.22.200.0/22,103.31.4.0/22,141.101.64.0/18,108.162.192.0/18,190.93.240.0/20,188.114.96.0/20,197.234.240.0/22,198.41.128.0/17,162.158.0.0/15,104.16.0.0/13,104.24.0.0/14,172.64.0.0/13,131.0.72.0/22,2400:cb00::/32,2606:4700::/32,2803:f800::/32,2405:b500::/32,2405:8100::/32,2a06:98c0::/29,2c0f:f248::/32"
-              - key: MEADOW_TELEMETRY
+              - key: FLUTICS_TELEMETRY
                 value: "off"
-              - key: MEADOW_DB_MAX_CONNS
+              - key: FLUTICS_DB_MAX_CONNS
                 value: "8"
               - key: PORT
                 value: "10000"
         databases:
-          - name: meadow-demo-db
+          - name: flutics-demo-db
             plan: free
             region: frankfurt
-            databaseName: meadow
-            user: meadow
+            databaseName: flutics
+            user: flutics
         services:
           - type: web
-            name: meadow-demo
+            name: flutics-demo
             runtime: docker
             plan: free
             region: frankfurt
-            repo: https://origin.cursor.com/git/brunstein/meadow
+            repo: https://origin.cursor.com/git/brunstein/flutics
             branch: main
             dockerfilePath: ./Dockerfile
-            preDeployCommand: meadow-server -migrate
+            preDeployCommand: flutics-server -migrate
             dockerContext: .
             healthCheckPath: /readyz
             autoDeployTrigger: commit
             buildFilter:
               ignoredPaths: ["site/**", "docs/**", "plans/**", "*.md"]
             envVars:
-              - fromGroup: meadow-demo-shared
+              - fromGroup: flutics-demo-shared
               - key: DATABASE_URL
-                fromDatabase: { name: meadow-demo-db, property: connectionString }
-              - key: MEADOW_ADDR
+                fromDatabase: { name: flutics-demo-db, property: connectionString }
+              - key: FLUTICS_ADDR
                 value: ":10000"
-              - key: MEADOW_CONTENT_ADDR
+              - key: FLUTICS_CONTENT_ADDR
                 value: ":10001"
-              - key: MEADOW_SEED
+              - key: FLUTICS_SEED
                 value: "true"
-              - key: MEADOW_SEED_PASSWORD
+              - key: FLUTICS_SEED_PASSWORD
                 sync: false
           - type: web
-            name: meadow-demo-content
+            name: flutics-demo-content
             runtime: docker
             plan: free
             region: frankfurt
-            repo: https://origin.cursor.com/git/brunstein/meadow
+            repo: https://origin.cursor.com/git/brunstein/flutics
             branch: main
             dockerfilePath: ./Dockerfile
-            preDeployCommand: meadow-server -migrate
+            preDeployCommand: flutics-server -migrate
             dockerContext: .
             healthCheckPath: /healthz
             autoDeployTrigger: commit
             buildFilter:
               ignoredPaths: ["site/**", "docs/**", "plans/**", "*.md"]
             envVars:
-              - fromGroup: meadow-demo-shared
+              - fromGroup: flutics-demo-shared
               - key: DATABASE_URL
-                fromDatabase: { name: meadow-demo-db, property: connectionString }
-              - key: MEADOW_ADDR
+                fromDatabase: { name: flutics-demo-db, property: connectionString }
+              - key: FLUTICS_ADDR
                 value: ":10001"
-              - key: MEADOW_CONTENT_ADDR
+              - key: FLUTICS_CONTENT_ADDR
                 value: ":10000"
-              - key: MEADOW_SEED
+              - key: FLUTICS_SEED
                 value: "false"
           - type: web
-            name: meadow-site
+            name: flutics-site
             runtime: static
-            repo: https://origin.cursor.com/git/brunstein/meadow
+            repo: https://origin.cursor.com/git/brunstein/flutics
             branch: main
             rootDir: site
             buildCommand: npm ci && npm run build
@@ -122,6 +122,6 @@ projects:
               - key: NODE_VERSION
                 value: "20"
               - key: VITE_APP_URL
-                value: https://meadow-demo.onrender.com
+                value: https://flutics-demo.onrender.com
               - key: VITE_SITE_URL
-                value: https://meadow-site.onrender.com
+                value: https://flutics-site.onrender.com

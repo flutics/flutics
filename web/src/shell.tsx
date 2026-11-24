@@ -69,7 +69,7 @@ const systemDark = () => typeof matchMedia !== 'undefined' && matchMedia('(prefe
 export const resolveTheme = (pref: string): 'light' | 'dark' => (pref === 'system' ? (systemDark() ? 'dark' : 'light') : pref === 'dark' ? 'dark' : 'light');
 
 export function useThemePref(initial?: string) {
-  const [pref, setPref] = useState<string>(initial || localStorage.getItem('meadow-theme') || 'light');
+  const [pref, setPref] = useState<string>(initial || localStorage.getItem('flutics-theme') || 'light');
   const [sys, setSys] = useState(systemDark());
   useEffect(() => {
     const m = matchMedia('(prefers-color-scheme: dark)');
@@ -79,7 +79,7 @@ export function useThemePref(initial?: string) {
   }, []);
   const theme = pref === 'system' ? (sys ? 'dark' : 'light') : (pref as 'light' | 'dark');
   useEffect(() => {
-    localStorage.setItem('meadow-theme', pref);
+    localStorage.setItem('flutics-theme', pref);
     document.body.classList.toggle('dark', theme === 'dark');
   }, [pref, theme]);
   return [pref, setPref, theme] as const;
@@ -845,11 +845,11 @@ function NewAppModal({ open, onClose }: { open: boolean; onClose: () => void }) 
       </p>
       <div className="fld" style={{ marginBottom: 10 }}>
         <label>CLI</label>
-        <CliLine text={`meadow init my-app && cd my-app && meadow publish --workspace ${ws.slug}`} />
+        <CliLine text={`flutics init my-app && cd my-app && flutics publish --workspace ${ws.slug}`} />
       </div>
       <div className="fld" style={{ marginBottom: 10 }}>
         <label>MCP server</label>
-        <CliLine text={`meadow mcp --url ${origin}`} />
+        <CliLine text={`flutics mcp --url ${origin}`} />
       </div>
       <div className="fld">
         <label>Git push-to-deploy</label>

@@ -16,22 +16,22 @@ func envFirst(keys ...string) string {
 
 // TestPGURL returns the shared test Postgres admin URL on database postgres.
 func TestPGURL() string {
-	return envFirst("FLUTICS_TEST_PG_URL", "MEADOW_TEST_PG_URL")
+	return envFirst("FLUTICS_TEST_PG_URL", "FLUTICS_TEST_PG_URL")
 }
 
 // TestDatabaseURL returns the admin URL for the current make test-db run database.
 func TestDatabaseURL() string {
-	return envFirst("FLUTICS_TEST_DATABASE_URL", "MEADOW_TEST_DATABASE_URL")
+	return envFirst("FLUTICS_TEST_DATABASE_URL", "FLUTICS_TEST_DATABASE_URL")
 }
 
 // TestPGTemplate returns the migration template database name when set.
 func TestPGTemplate() string {
-	return envFirst("FLUTICS_TEST_PG_TEMPLATE", "MEADOW_TEST_PG_TEMPLATE")
+	return envFirst("FLUTICS_TEST_PG_TEMPLATE", "FLUTICS_TEST_PG_TEMPLATE")
 }
 
 // TestPGAppURL is the shared test Postgres app role URL (template db).
 func TestPGAppURL() string {
-	return envFirst("FLUTICS_TEST_PG_APP_URL", "MEADOW_TEST_PG_APP_URL")
+	return envFirst("FLUTICS_TEST_PG_APP_URL", "FLUTICS_TEST_PG_APP_URL")
 }
 
 // AppURLForDatabase rewrites the app-role URL to connect to database db.

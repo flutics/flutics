@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/auth"
+	"github.com/flutics/flutics/internal/auth"
 )
 
 func createCLIAuthCode(t *testing.T, e *env) (string, string) {
@@ -97,7 +97,7 @@ func TestCLIAuthExchangeRejectsWrongVerifier(t *testing.T) {
 func TestCLIAuthExchangeRejectsExpiredCode(t *testing.T) {
 	e := setup(t)
 	code, verifier := createCLIAuthCode(t, e)
-	_, err := e.svc.DB.Exec(ctx, `update meadow.cli_authorization_codes set expires_at = $2 where code_hash = $1`, auth.HashToken(code), time.Now().Add(-time.Second))
+	_, err := e.svc.DB.Exec(ctx, `update flutics.cli_authorization_codes set expires_at = $2 where code_hash = $1`, auth.HashToken(code), time.Now().Add(-time.Second))
 	must(t, err)
 	if status, _ := exchangeCLIAuthCode(t, e, code, verifier); status == 200 {
 		t.Fatal("expired code was accepted")

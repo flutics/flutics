@@ -1,18 +1,18 @@
 -- Move company branding from workspace JSON to instance_settings; workspace keeps icon + accent only.
 with oldest as (
-  select id, branding from meadow.workspaces order by created_at asc limit 1
+  select id, branding from flutics.workspaces order by created_at asc limit 1
 ),
 brand_count as (
-  select count(distinct nullif(trim(branding->>'brand_name'), '')) as n from meadow.workspaces
+  select count(distinct nullif(trim(branding->>'brand_name'), '')) as n from flutics.workspaces
 ),
 company as (
   select nullif(trim(w.branding->>'brand_name'), '') as name
-  from meadow.workspaces w, brand_count bc
+  from flutics.workspaces w, brand_count bc
   where bc.n = 1 and nullif(trim(w.branding->>'brand_name'), '') is not null
   order by w.created_at asc
   limit 1
 )
-insert into meadow.instance_settings (key, config, secrets_enc, updated_by, updated_at)
+insert into flutics.instance_settings (key, config, secrets_enc, updated_by, updated_at)
 select
   'branding',
   jsonb_strip_nulls(jsonb_build_object(
@@ -34,9 +34,9 @@ select
   null,
   now()
 from oldest o
-where not exists (select 1 from meadow.instance_settings where key = 'branding');
+where not exists (select 1 from flutics.instance_settings where key = 'branding');
 
-update meadow.workspaces
+update flutics.workspaces
 set branding = jsonb_strip_nulls(jsonb_build_object(
   'accent_color', coalesce(nullif(trim(branding->>'accent_color'), ''), nullif(trim(branding->>'primary_color'), '')),
   'icon_key', coalesce(nullif(trim(branding->>'icon_key'), ''), nullif(trim(branding->>'logo_key'), '')),
@@ -45,7 +45,7 @@ set branding = jsonb_strip_nulls(jsonb_build_object(
 where branding != '{}'::jsonb;
 
 -- Drop migrated keys from workspace branding (keep only icon_* and accent_color).
-update meadow.workspaces
+update flutics.workspaces
 set branding = jsonb_strip_nulls(jsonb_build_object(
   'accent_color', branding->'accent_color',
   'icon_key', branding->'icon_key',

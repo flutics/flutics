@@ -4,8 +4,8 @@ import { Icon, Reveal, SectionHead } from '../ui';
 const tools = ['get_manifest_schema', 'scaffold_app', 'validate_manifest', 'publish_app', 'list_workspaces', 'list_apps', 'get_app', 'run_query', 'run_action'];
 
 const items = [
-  { icon: 'bot', t: 'MCP server, on by default', d: 'Streamable HTTP at /mcp on your Meadow domain. Same tokens, same permissions, works across every instance.' },
-  { icon: 'term', t: 'CLI', d: 'meadow init, dev, publish --dry-run, query. Each publish records the git commit, branch and origin.' },
+  { icon: 'bot', t: 'MCP server, on by default', d: 'Streamable HTTP at /mcp on your Flutics domain. Same tokens, same permissions, works across every instance.' },
+  { icon: 'term', t: 'CLI', d: 'flutics init, dev, publish --dry-run, query. Each publish records the git commit, branch and origin.' },
   { icon: 'spark', t: 'Agent skill', d: 'A SKILL.md that teaches coding agents the manifest format, the SDK and the data-sharing rules.' },
 ];
 
@@ -40,9 +40,9 @@ export function Agents() {
             <pre>
               <code>{`{
   "mcpServers": {
-    "meadow": {
+    "flutics": {
       "url": "https://${host}/mcp",
-      "headers": { "Authorization": "Bearer mdw_pat_…" }
+      "headers": { "Authorization": "Bearer flt_pat_…" }
     }
   }
 }`}</code>
@@ -51,10 +51,10 @@ export function Agents() {
           <div className="code">
             <div className="code-h">terminal</div>
             <pre>
-              <code>{`$ meadow login --url https://${host}
-$ meadow init vendor-reviews && cd vendor-reviews
-$ meadow publish --dry-run
-$ meadow publish`}</code>
+              <code>{`$ flutics login --url https://${host}
+$ flutics init vendor-reviews && cd vendor-reviews
+$ flutics publish --dry-run
+$ flutics publish`}</code>
             </pre>
           </div>
           <div className="chips" aria-label="MCP tools">

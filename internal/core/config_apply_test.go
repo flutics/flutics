@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/configfile"
+	"github.com/flutics/flutics/internal/configfile"
 )
 
 func parseConfig(t *testing.T, src string) *configfile.Document {
@@ -28,7 +28,7 @@ func changeFor(changes []Change, kind, name string) *Change {
 func TestApplyWorkspaceConfigIdempotent(t *testing.T) {
 	f := setup(t)
 	doc := parseConfig(t, `
-apiVersion: meadow/v1
+apiVersion: flutics/v1
 roles:
   - name: Support
     description: Handles customer cases
@@ -328,7 +328,7 @@ groups:
 func TestApplyWorkspaceConfigConnectionPresence(t *testing.T) {
 	f := setup(t)
 	var connID, wsID string
-	must(t, f.s.DB.QueryRow(ctx, `insert into meadow.connections(name, kind, account, auth_method, availability)
+	must(t, f.s.DB.QueryRow(ctx, `insert into flutics.connections(name, kind, account, auth_method, availability)
 		values ('warehouse','snowflake','acct','oauth_user','all') returning id`).Scan(&connID))
 	if err := f.s.EnableWorkspaceConnection(ctx, f.wsA.ID, f.owner.ID, connID, "wh_prod", "analysts", []string{"ANALYST"}); err != nil {
 		t.Fatal(err)
@@ -340,12 +340,12 @@ func TestApplyWorkspaceConfigConnectionPresence(t *testing.T) {
 	if c := changeFor(res.Changes, "connection", "warehouse"); c == nil || c.Action != "noop" {
 		t.Fatalf("partial apply changed an already-correct connection: %+v", res.Changes)
 	}
-	if err := f.s.DB.QueryRow(ctx, `select workspace_id::text from meadow.workspace_connections where connection_id = $1`, connID).Scan(&wsID); err != nil {
+	if err := f.s.DB.QueryRow(ctx, `select workspace_id::text from flutics.workspace_connections where connection_id = $1`, connID).Scan(&wsID); err != nil {
 		t.Fatal(err)
 	}
 	var reqGroup string
 	var roles []string
-	if err := f.s.DB.QueryRow(ctx, `select require_group, allowed_roles from meadow.workspace_connections where connection_id = $1`, connID).Scan(&reqGroup, &roles); err != nil {
+	if err := f.s.DB.QueryRow(ctx, `select require_group, allowed_roles from flutics.workspace_connections where connection_id = $1`, connID).Scan(&reqGroup, &roles); err != nil {
 		t.Fatal(err)
 	}
 	if reqGroup != "analysts" || !sameStringSet(roles, []string{"ANALYST"}) {
@@ -358,7 +358,7 @@ func TestApplyWorkspaceConfigConnectionPresence(t *testing.T) {
 	if c := changeFor(res.Changes, "connection", "warehouse"); c == nil || c.Action != "update" {
 		t.Fatalf("restriction change not planned as update: %+v", res.Changes)
 	}
-	if err := f.s.DB.QueryRow(ctx, `select require_group, allowed_roles from meadow.workspace_connections where connection_id = $1`, connID).Scan(&reqGroup, &roles); err != nil {
+	if err := f.s.DB.QueryRow(ctx, `select require_group, allowed_roles from flutics.workspace_connections where connection_id = $1`, connID).Scan(&reqGroup, &roles); err != nil {
 		t.Fatal(err)
 	}
 	if reqGroup != "support" || !sameStringSet(roles, []string{"ANALYST"}) {

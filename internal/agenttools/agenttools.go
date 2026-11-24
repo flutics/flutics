@@ -1,6 +1,6 @@
 // Package agenttools turns an app's manifest queries and actions into typed
 // MCP tools for one user. The same registry feeds the REST endpoints
-// (GET /agent/tools, POST /agent/call), `meadow mcp` and the remote /mcp
+// (GET /agent/tools, POST /agent/call), `flutics mcp` and the remote /mcp
 // server, so the tool list, schemas, annotations and filters are identical
 // everywhere.
 //
@@ -16,9 +16,9 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/flutics/flutics/internal/manifest"
+	"github.com/flutics/flutics/internal/rbac"
 	"github.com/google/jsonschema-go/jsonschema"
-	"github.com/meadow-platform/meadow/internal/manifest"
-	"github.com/meadow-platform/meadow/internal/rbac"
 )
 
 // Kinds of tools.
@@ -477,7 +477,7 @@ func argSchema(a *manifest.Arg) *jsonschema.Schema {
 		base.Type = "string"
 		base.Format = "uuid"
 		if desc == "" {
-			base.Description = "Meadow user id"
+			base.Description = "Flutics user id"
 		}
 	case "json":
 		// any JSON value: no type constraint

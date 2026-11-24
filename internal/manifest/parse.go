@@ -190,7 +190,7 @@ func decodeAgent(n *yaml.Node, path string) (*bool, bool, error) {
 	}
 }
 
-// Parse decodes meadow.yaml into the normalized Manifest form. It performs no
+// Parse decodes flutics.yaml into the normalized Manifest form. It performs no
 // semantic validation; call Validate for that.
 func Parse(src []byte) (*Manifest, error) {
 	var doc yaml.Node

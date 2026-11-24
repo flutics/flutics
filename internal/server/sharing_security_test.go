@@ -15,7 +15,7 @@ func TestSharedPrincipalRouteAllowlist(t *testing.T) {
 
 	must(t, e.svc.SetSharingEnabled(ctx, e.wsA.ID, true))
 	var appID string
-	must(t, e.svc.DB.QueryRow(ctx, `select id from meadow.apps where slug = 'fixture-crm' and workspace_id = $1`, e.wsA.ID).Scan(&appID))
+	must(t, e.svc.DB.QueryRow(ctx, `select id from flutics.apps where slug = 'fixture-crm' and workspace_id = $1`, e.wsA.ID).Scan(&appID))
 
 	// No share yet: workspace and catalog are invisible.
 	if st := outsider.do("GET", "/api/v1/w/ws-a/apps", nil, nil); st != 404 {
@@ -105,7 +105,7 @@ func TestShareRevocationNextRequest(t *testing.T) {
 		t.Fatalf("pre-revoke token query: %d", st)
 	}
 	var shareID string
-	must(t, e.svc.DB.QueryRow(ctx, `select id from meadow.shares where subject_type = 'user' and subject_id = $1`, e.users["outsider"].ID).Scan(&shareID))
+	must(t, e.svc.DB.QueryRow(ctx, `select id from flutics.shares where subject_type = 'user' and subject_id = $1`, e.users["outsider"].ID).Scan(&shareID))
 	if st := admin.do("DELETE", "/api/v1/w/ws-a/apps/fixture-crm/shares/"+shareID, nil, nil); st != 200 {
 		t.Fatalf("revoke: %d", st)
 	}
@@ -162,7 +162,7 @@ func TestGroupShareStaysInSharingWorkspace(t *testing.T) {
 	admin := e.login("admin")
 	// A group in the recipient's workspace cannot be used to reach ws-a.
 	var bGroup string
-	must(t, e.svc.DB.QueryRow(ctx, `insert into meadow.groups (workspace_id, name, slug) values ($1, 'Remote', 'remote') returning id`, e.wsB.ID).Scan(&bGroup))
+	must(t, e.svc.DB.QueryRow(ctx, `insert into flutics.groups (workspace_id, name, slug) values ($1, 'Remote', 'remote') returning id`, e.wsB.ID).Scan(&bGroup))
 	must(t, e.svc.SetSharingEnabled(ctx, e.wsA.ID, true))
 	if st := admin.do("POST", "/api/v1/w/ws-a/apps/fixture-crm/shares",
 		map[string]any{"subject_type": "group", "subject_id": bGroup}, nil); st != 404 {
@@ -170,7 +170,7 @@ func TestGroupShareStaysInSharingWorkspace(t *testing.T) {
 	}
 	// A group of the sharing workspace is valid and reaches only its members.
 	var aGroup string
-	must(t, e.svc.DB.QueryRow(ctx, `insert into meadow.groups (workspace_id, name, slug) values ($1, 'Sales', 'sales') returning id`, e.wsA.ID).Scan(&aGroup))
+	must(t, e.svc.DB.QueryRow(ctx, `insert into flutics.groups (workspace_id, name, slug) values ($1, 'Sales', 'sales') returning id`, e.wsA.ID).Scan(&aGroup))
 	if st := admin.do("POST", "/api/v1/w/ws-a/apps/fixture-crm/shares",
 		map[string]any{"subject_type": "group", "subject_id": aGroup}, nil); st != 200 {
 		t.Fatalf("local group share: %d", st)

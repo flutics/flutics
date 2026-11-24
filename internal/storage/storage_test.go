@@ -129,19 +129,19 @@ func TestS3Fake(t *testing.T) {
 	srv := httptest.NewServer(f)
 	defer srv.Close()
 	s, err := Open(Config{Kind: "s3", S3: S3Config{Bucket: "bundles", Region: "us-east-1", Endpoint: srv.URL, PathStyle: true,
-		AccessKeyID: "AKIDTEST", SecretAccessKey: "secret", Prefix: "/meadow/"}})
+		AccessKeyID: "AKIDTEST", SecretAccessKey: "secret", Prefix: "/flutics/"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	exercise(t, s)
 	s.Put(context.Background(), "a/b.js", []byte("x"), "text/javascript")
-	if _, ok := f.objects["meadow/a/b.js"]; !ok {
+	if _, ok := f.objects["flutics/a/b.js"]; !ok {
 		t.Fatalf("prefix not applied: %v", f.objects)
 	}
-	if f.types["meadow/a/b.js"] != "text/javascript" {
-		t.Fatalf("content type not sent: %q", f.types["meadow/a/b.js"])
+	if f.types["flutics/a/b.js"] != "text/javascript" {
+		t.Fatalf("content type not sent: %q", f.types["flutics/a/b.js"])
 	}
-	if !strings.Contains(s.Describe(), "s3://bundles/meadow") {
+	if !strings.Contains(s.Describe(), "s3://bundles/flutics") {
 		t.Fatal(s.Describe())
 	}
 	bad, _ := Open(Config{Kind: "s3", S3: S3Config{Bucket: "bundles", Region: "us-east-1", Endpoint: srv.URL, PathStyle: true, AccessKeyID: "WRONG", SecretAccessKey: "x"}})
@@ -155,9 +155,9 @@ func TestS3Fake(t *testing.T) {
 }
 
 // TestS3MinIO runs against a real MinIO (or any S3 endpoint) when reachable:
-// MEADOW_TEST_S3_ENDPOINT (default http://127.0.0.1:9000), keys minioadmin/minioadmin.
+// FLUTICS_TEST_S3_ENDPOINT (default http://127.0.0.1:9000), keys minioadmin/minioadmin.
 func TestS3MinIO(t *testing.T) {
-	ep := os.Getenv("MEADOW_TEST_S3_ENDPOINT")
+	ep := os.Getenv("FLUTICS_TEST_S3_ENDPOINT")
 	if ep == "" {
 		ep = "http://127.0.0.1:9000"
 	}
@@ -167,8 +167,8 @@ func TestS3MinIO(t *testing.T) {
 	} else {
 		c.Close()
 	}
-	key, secret := envOr("MEADOW_TEST_S3_ACCESS_KEY_ID", "minioadmin"), envOr("MEADOW_TEST_S3_SECRET_ACCESS_KEY", "minioadmin")
-	cfg := S3Config{Bucket: "meadow-test", Region: "us-east-1", Endpoint: ep, PathStyle: true, AccessKeyID: key, SecretAccessKey: secret, Prefix: "t"}
+	key, secret := envOr("FLUTICS_TEST_S3_ACCESS_KEY_ID", "minioadmin"), envOr("FLUTICS_TEST_S3_SECRET_ACCESS_KEY", "minioadmin")
+	cfg := S3Config{Bucket: "flutics-test", Region: "us-east-1", Endpoint: ep, PathStyle: true, AccessKeyID: key, SecretAccessKey: secret, Prefix: "t"}
 	s, err := NewS3(cfg)
 	if err != nil {
 		t.Fatal(err)

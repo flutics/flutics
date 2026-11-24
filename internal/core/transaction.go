@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flutics/flutics/internal/events"
+	"github.com/flutics/flutics/internal/manifest"
 	"github.com/jackc/pgx/v5"
-	"github.com/meadow-platform/meadow/internal/events"
-	"github.com/meadow-platform/meadow/internal/manifest"
 )
 
 // ActionRunOpts optional settings for RunAction (idempotency).
@@ -51,7 +51,7 @@ func (s *Service) checkIdempotency(ctx context.Context, appID, actionID, key, ha
 	}
 	var status, storedHash string
 	var result []byte
-	err := s.DB.QueryRow(ctx, `select status, request_hash, result from meadow.action_runs
+	err := s.DB.QueryRow(ctx, `select status, request_hash, result from flutics.action_runs
 		where app_id = $1 and action_id = $2 and idempotency_key = $3`, appID, actionID, key).
 		Scan(&status, &storedHash, &result)
 	if noRows(err) {
@@ -89,7 +89,7 @@ func (s *Service) recordIdempotency(ctx context.Context, tx pgx.Tx, appID, actio
 	} else if res != nil {
 		resultJSON, _ = json.Marshal(res)
 	}
-	_, err := tx.Exec(ctx, `insert into meadow.action_runs (app_id, action_id, idempotency_key, request_hash, status, result, error)
+	_, err := tx.Exec(ctx, `insert into flutics.action_runs (app_id, action_id, idempotency_key, request_hash, status, result, error)
 		values ($1, $2, $3, $4, $5, $6, $7)
 		on conflict (app_id, action_id, idempotency_key) do update set status = excluded.status, result = excluded.result, error = excluded.error`,
 		appID, actionID, key, hash, status, resultJSON, errJSON)
@@ -302,9 +302,9 @@ func (s *Service) runMutation(ctx context.Context, tx pgx.Tx, rt *appRuntime, mu
 
 func (s *Service) nextSequence(ctx context.Context, tx pgx.Tx, wsID string, def *manifest.Sequence) (string, error) {
 	var n int64
-	err := tx.QueryRow(ctx, `insert into meadow.sequences (workspace_id, name, counter)
+	err := tx.QueryRow(ctx, `insert into flutics.sequences (workspace_id, name, counter)
 		values ($1, $2, 1)
-		on conflict (workspace_id, name) do update set counter = meadow.sequences.counter + 1
+		on conflict (workspace_id, name) do update set counter = flutics.sequences.counter + 1
 		returning counter`, wsID, def.Name).Scan(&n)
 	if err != nil {
 		return "", err

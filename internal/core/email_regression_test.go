@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/email"
-	"github.com/meadow-platform/meadow/internal/email/smtptest"
-	"github.com/meadow-platform/meadow/internal/manifest"
+	"github.com/flutics/flutics/internal/email"
+	"github.com/flutics/flutics/internal/email/smtptest"
+	"github.com/flutics/flutics/internal/manifest"
 )
 
 const fileMailApp = `
@@ -87,7 +87,7 @@ func TestEmailAttachmentEnqueueConsumesInSameTx(t *testing.T) {
 	_, err = f.s.buildEmailAttachments(ctx, tx, rt, em, map[string]*manifest.Arg{"doc": {Type: "file"}}, map[string]any{"doc": upID}, nil, f.ident(t, f.owner, f.wsA))
 	must(t, err)
 	var consumed *string
-	must(t, tx.QueryRow(ctx, `select consumed_at::text from meadow.app_uploads where id=$1`, upID).Scan(&consumed))
+	must(t, tx.QueryRow(ctx, `select consumed_at::text from flutics.app_uploads where id=$1`, upID).Scan(&consumed))
 	if consumed == nil {
 		t.Fatal("expected consumed_at set inside enqueue tx")
 	}
@@ -128,7 +128,7 @@ func TestEmailAttachmentDispatchE2E(t *testing.T) {
 	must(t, err)
 	must(t, tx.Commit(ctx))
 
-	_, err = f.s.DB.Exec(ctx, `insert into meadow.email_outbox(workspace_id, app_slug, idempotency_key, from_addr, to_addrs, subject, text_body, attachments, message_id)
+	_, err = f.s.DB.Exec(ctx, `insert into flutics.email_outbox(workspace_id, app_slug, idempotency_key, from_addr, to_addrs, subject, text_body, attachments, message_id)
 		values ($1,'file-mail','att-e2e','notify@example.com', ARRAY['to@example.com'], 'subj','body',$2,'<m@x>')`, f.wsA.ID, attJSON)
 	must(t, err)
 
@@ -162,7 +162,7 @@ func TestEmailAttachmentTooLargeNotConsumed(t *testing.T) {
 	must(t, err)
 	upID, err := f.s.StageUpload(ctx, pr.App.ID, "send", "doc", "big.bin", "text/plain", bytes.NewReader([]byte("x")), policy, f.ident(t, f.owner, f.wsA))
 	must(t, err)
-	_, err = f.s.DB.Exec(ctx, `update meadow.app_uploads set byte_size = $2 where id = $1`, upID, int64(11*1024*1024))
+	_, err = f.s.DB.Exec(ctx, `update flutics.app_uploads set byte_size = $2 where id = $1`, upID, int64(11*1024*1024))
 	must(t, err)
 	rt, err := f.s.runtimeFor(ctx, pr.App.ID)
 	must(t, err)
@@ -175,7 +175,7 @@ func TestEmailAttachmentTooLargeNotConsumed(t *testing.T) {
 		t.Fatalf("expected size limit error, got %v", err)
 	}
 	var consumed *string
-	must(t, f.s.DB.QueryRow(ctx, `select consumed_at::text from meadow.app_uploads where id=$1`, upID).Scan(&consumed))
+	must(t, f.s.DB.QueryRow(ctx, `select consumed_at::text from flutics.app_uploads where id=$1`, upID).Scan(&consumed))
 	if consumed != nil {
 		t.Fatal("upload must not be consumed when attachment enqueue fails")
 	}
@@ -222,7 +222,7 @@ func TestEmailPerRowRecipientsAndIdempotency(t *testing.T) {
 	err = f.s.enqueueAfterCommitEmails(ctx, tx, rt, a, nil, nil, nil, nil, f.ident(t, f.owner, f.wsA), "corr-1")
 	must(t, err)
 	must(t, tx.Commit(ctx))
-	rows, err := f.s.DB.Query(ctx, `select idempotency_key, subject from meadow.email_outbox where workspace_id=$1 order by subject`, f.wsA.ID)
+	rows, err := f.s.DB.Query(ctx, `select idempotency_key, subject from flutics.email_outbox where workspace_id=$1 order by subject`, f.wsA.ID)
 	must(t, err)
 	defer rows.Close()
 	var keys []string

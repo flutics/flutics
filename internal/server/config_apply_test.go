@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/configfile"
-	"github.com/meadow-platform/meadow/internal/rbac"
+	"github.com/flutics/flutics/internal/configfile"
+	"github.com/flutics/flutics/internal/rbac"
 )
 
 type applyResponse struct {
@@ -21,7 +21,7 @@ type applyResponse struct {
 }
 
 const configApplyYAML = `
-apiVersion: meadow/v1
+apiVersion: flutics/v1
 roles:
   - name: Support
     description: Handles customer cases
@@ -276,7 +276,7 @@ func TestConfigApplyAcceptsAPIToken(t *testing.T) {
 
 	// Instance branding uses the same auth path.
 	var inst struct{ OK bool }
-	if st := pat.do("POST", "/api/v1/admin/config/apply", map[string]any{"yaml": "apiVersion: meadow/v1\nbranding:\n  company_name: Acme\n", "dry_run": true}, &inst); st != 200 {
+	if st := pat.do("POST", "/api/v1/admin/config/apply", map[string]any{"yaml": "apiVersion: flutics/v1\nbranding:\n  company_name: Acme\n", "dry_run": true}, &inst); st != 200 {
 		t.Fatalf("instance apply with pat: want 200, got %d", st)
 	}
 }

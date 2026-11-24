@@ -19,9 +19,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/rbac"
-	"github.com/meadow-platform/meadow/internal/testdb"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/rbac"
+	"github.com/flutics/flutics/internal/testdb"
 )
 
 var ctx = context.Background()
@@ -87,7 +87,7 @@ func setup(t *testing.T) *env {
 		must(t, e.svc.AddMember(ctx, e.wsA.ID, e.users[n].ID, "local"))
 		must(t, e.svc.SetSubjectRoles(ctx, e.wsA.ID, "user", e.users[n].ID, []string{e.svc.BuiltinRoleID(ctx, role)}))
 	}
-	yaml, err := os.ReadFile("testdata/fixture-crm/meadow.yaml")
+	yaml, err := os.ReadFile("testdata/fixture-crm/flutics.yaml")
 	must(t, err)
 	perms, _ := rbac.Effective(ctx, pool, e.users["owner"].ID, e.wsA.ID)
 	_, err = e.svc.Publish(ctx, core.PublishInput{WorkspaceID: e.wsA.ID, ManifestYAML: yaml, Bundle: []byte("export default function App(){return null}"),
@@ -184,7 +184,7 @@ func TestEveryWorkspaceRouteDeclaresPermission(t *testing.T) {
 			t.Errorf("%s %s has no permission", r.Method, r.Path)
 		}
 		if r.Auth == Public && !strings.HasPrefix(r.Path, "/api/v1/auth/") && !strings.HasPrefix(r.Path, "/api/v1/public/") &&
-			r.Path != "/api/v1/manifest/schema" && !strings.HasPrefix(r.Path, "/api/v1/rt/files/") && !strings.HasPrefix(r.Path, "/api/v1/rt/deliveries/") &&
+			r.Path != "/api/v1/manifest/schema" && r.Path != "/cli/authorize" && !strings.HasPrefix(r.Path, "/api/v1/rt/files/") && !strings.HasPrefix(r.Path, "/api/v1/rt/deliveries/") &&
 			!strings.HasPrefix(r.Path, "/cli/") {
 			t.Errorf("%s %s is public", r.Method, r.Path)
 		}
@@ -260,10 +260,10 @@ func TestRBACOverHTTP(t *testing.T) {
 		t.Fatalf("admin create role: %d", st)
 	}
 	// Publishing.
-	if st := viewer.publish(base, "testdata/fixture-crm/meadow.yaml"); st != 403 {
+	if st := viewer.publish(base, "testdata/fixture-crm/flutics.yaml"); st != 403 {
 		t.Fatalf("viewer publish: want 403, got %d", st)
 	}
-	if st := admin.publish(base, "testdata/fixture-crm/meadow.yaml"); st != 200 {
+	if st := admin.publish(base, "testdata/fixture-crm/flutics.yaml"); st != 200 {
 		t.Fatalf("admin republish: %d", st)
 	}
 	// Builders can delete only their own apps.
@@ -381,7 +381,7 @@ func TestAPITokensAreScoped(t *testing.T) {
 	if st := pat.do("GET", "/api/v1/workspaces/ws-b/apps", nil, nil); st != 403 && st != 404 {
 		t.Fatalf("pat other workspace: got %d", st)
 	}
-	pat.bearer = "mdw_pat_bogus"
+	pat.bearer = "flt_pat_bogus"
 	if st := pat.do("GET", "/api/v1/w/ws-a/apps", nil, nil); st != 401 {
 		t.Fatalf("bogus token: want 401, got %d", st)
 	}
@@ -449,7 +449,7 @@ func TestContentOrigin(t *testing.T) {
 		t.Fatalf("host page CSP missing media-src for signed playback: %s", csp)
 	}
 	body := string(b)
-	if !strings.Contains(body, `"@meadow/sdk"`) || !strings.Contains(body, "/w/ws-a/apps/fixture-crm/v/1.4.2/app.js") {
+	if !strings.Contains(body, `"@flutics/sdk"`) || !strings.Contains(body, "/w/ws-a/apps/fixture-crm/v/1.4.2/app.js") {
 		t.Fatalf("host page missing import map or bundle: %s", body)
 	}
 	if !strings.Contains(body, "/tc/2026.10/sdk.js?v=") {
@@ -525,7 +525,7 @@ func TestGitHook(t *testing.T) {
 	if st, _ := post(body, "sha256=00"); st != 401 {
 		t.Fatalf("bad signature must 401, got %d", st)
 	}
-	_, err := e.svc.DB.Exec(ctx, `update meadow.apps set repo_url = 'https://github.com/acme/crm' where workspace_id = $1 and slug = 'fixture-crm'`, e.wsA.ID)
+	_, err := e.svc.DB.Exec(ctx, `update flutics.apps set repo_url = 'https://github.com/acme/crm' where workspace_id = $1 and slug = 'fixture-crm'`, e.wsA.ID)
 	must(t, err)
 	m := hmac.New(sha256.New, []byte("s3cret"))
 	m.Write([]byte(body))
@@ -534,7 +534,7 @@ func TestGitHook(t *testing.T) {
 		t.Fatalf("signed push must queue fixture-crm, got %d %v", st, out)
 	}
 	var n int
-	e.svc.DB.QueryRow(ctx, `select count(*) from meadow.deploys where status = 'queued' and sha = 'abc123'`).Scan(&n)
+	e.svc.DB.QueryRow(ctx, `select count(*) from flutics.deploys where status = 'queued' and sha = 'abc123'`).Scan(&n)
 	if n != 1 {
 		t.Fatalf("expected one queued deploy, got %d", n)
 	}

@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/manifest"
-	"github.com/meadow-platform/meadow/internal/snowflake"
-	"github.com/meadow-platform/meadow/internal/vault"
+	"github.com/flutics/flutics/internal/manifest"
+	"github.com/flutics/flutics/internal/snowflake"
+	"github.com/flutics/flutics/internal/vault"
 )
 
 // DisableWorkspaceConnection removes a workspace opt-in grant (does not delete the global connection).
@@ -24,7 +24,7 @@ func (s *Service) DisableWorkspaceConnection(ctx context.Context, wsID, connID, 
 		}
 		return errf(409, "%s is used by %s", cur.Name, strings.Join(names, ", "))
 	}
-	if _, err := s.DB.Exec(ctx, `delete from meadow.workspace_connections where workspace_id = $1 and connection_id = $2`, wsID, connID); err != nil {
+	if _, err := s.DB.Exec(ctx, `delete from flutics.workspace_connections where workspace_id = $1 and connection_id = $2`, wsID, connID); err != nil {
 		return err
 	}
 	s.Audit(ctx, wsID, userID, "", "connection.disable", cur.Name, nil)
@@ -66,7 +66,7 @@ func (s *Service) UpdateAdminConnection(ctx context.Context, id, userID string, 
 		(in.Account != "" && !strings.EqualFold(in.Account, cur.Account)) ||
 		(in.OAuthClientID != "" && in.OAuthClientID != cur.OAuthClientID) ||
 		in.OAuthClientSecret != ""
-	_, err = s.DB.Exec(ctx, `update meadow.connections set account=$2, oauth_client_id=$3, default_role=$4, default_warehouse=$5, warehouses=$6,
+	_, err = s.DB.Exec(ctx, `update flutics.connections set account=$2, oauth_client_id=$3, default_role=$4, default_warehouse=$5, warehouses=$6,
 		auth_method=$7, service_user=$8, private_key_secret=$9, allowed_roles=$10, updated_by=$11, updated_at=now() where id=$1`,
 		id, in.Account, in.OAuthClientID, in.DefaultRole, in.DefaultWarehouse, in.Warehouses,
 		auth, svcUser, pkSecret, roles, nullable(userID))
@@ -82,7 +82,7 @@ func (s *Service) UpdateAdminConnection(ctx context.Context, id, userID string, 
 		if avail != "all" && avail != "selected" {
 			return nil, errf(400, "availability must be all or selected")
 		}
-		if _, err := s.DB.Exec(ctx, `update meadow.connections set availability = $2 where id = $1`, id, avail); err != nil {
+		if _, err := s.DB.Exec(ctx, `update flutics.connections set availability = $2 where id = $1`, id, avail); err != nil {
 			return nil, err
 		}
 		if err := s.setConnectionAvailability(ctx, id, avail, in.WorkspaceIDs); err != nil {
@@ -107,19 +107,19 @@ func (s *Service) DeleteAdminConnection(ctx context.Context, id, userID string) 
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `delete from meadow.snowflake_user_oauth where connection_id = $1`, id); err != nil {
+	if _, err := tx.Exec(ctx, `delete from flutics.snowflake_user_oauth where connection_id = $1`, id); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `delete from meadow.snowflake_oauth_pending where connection_id = $1`, id); err != nil {
+	if _, err := tx.Exec(ctx, `delete from flutics.snowflake_oauth_pending where connection_id = $1`, id); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `delete from meadow.workspace_connections where connection_id = $1`, id); err != nil {
+	if _, err := tx.Exec(ctx, `delete from flutics.workspace_connections where connection_id = $1`, id); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `delete from meadow.connection_availability where connection_id = $1`, id); err != nil {
+	if _, err := tx.Exec(ctx, `delete from flutics.connection_availability where connection_id = $1`, id); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `delete from meadow.connections where id = $1`, id); err != nil {
+	if _, err := tx.Exec(ctx, `delete from flutics.connections where id = $1`, id); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -140,7 +140,7 @@ func (s *Service) SetAdminConnectionAvailability(ctx context.Context, id, userID
 	if avail == "" {
 		avail = "selected"
 	}
-	if _, err := s.DB.Exec(ctx, `update meadow.connections set availability = $2, updated_at = now() where id = $1`, id, avail); err != nil {
+	if _, err := s.DB.Exec(ctx, `update flutics.connections set availability = $2, updated_at = now() where id = $1`, id, avail); err != nil {
 		return err
 	}
 	if err := s.setConnectionAvailability(ctx, id, avail, wsIDs); err != nil {
@@ -255,13 +255,13 @@ func resultColumnStrings(out *snowflake.Result, col string) []string {
 func (s *Service) runAdminSnowflakeSQL(ctx context.Context, connID, userID, wsID, sql string) (*snowflake.Result, string, string, error) {
 	var account, authMethod, defaultRole, defaultWh, svcUser, pkSecret string
 	var warehouses []string
-	if err := s.DB.QueryRow(ctx, `select account, auth_method, default_role, default_warehouse, warehouses, service_user, private_key_secret from meadow.connections where id = $1`, connID).
+	if err := s.DB.QueryRow(ctx, `select account, auth_method, default_role, default_warehouse, warehouses, service_user, private_key_secret from flutics.connections where id = $1`, connID).
 		Scan(&account, &authMethod, &defaultRole, &defaultWh, &warehouses, &svcUser, &pkSecret); err != nil {
 		return nil, "", "", err
 	}
 	if wsID != "" {
 		var ok bool
-		_ = s.DB.QueryRow(ctx, `select true from meadow.workspace_connections where workspace_id = $1 and connection_id = $2`, wsID, connID).Scan(&ok)
+		_ = s.DB.QueryRow(ctx, `select true from flutics.workspace_connections where workspace_id = $1 and connection_id = $2`, wsID, connID).Scan(&ok)
 		if !ok {
 			return nil, "", "", errf(403, "connection not enabled in workspace")
 		}
@@ -280,7 +280,7 @@ func (s *Service) runAdminSnowflakeSQL(ctx context.Context, connID, userID, wsID
 		auth = &snowflake.KeypairAuth{Account: account, User: svcUser, Key: key, SecretVersion: ver}
 	case "oauth_user":
 		var clientID, secretName string
-		if err := s.DB.QueryRow(ctx, `select oauth_client_id, oauth_client_secret_secret from meadow.connections where id=$1`, connID).Scan(&clientID, &secretName); err != nil {
+		if err := s.DB.QueryRow(ctx, `select oauth_client_id, oauth_client_secret_secret from flutics.connections where id=$1`, connID).Scan(&clientID, &secretName); err != nil {
 			return nil, "", "", err
 		}
 		secret, err := s.loadConnectionOAuthSecret(ctx, connID, secretName)
@@ -291,7 +291,7 @@ func (s *Service) runAdminSnowflakeSQL(ctx context.Context, connID, userID, wsID
 		if wsID != "" {
 			ws = wsID
 		} else {
-			_ = s.DB.QueryRow(ctx, `select workspace_id from meadow.workspace_connections where connection_id = $1 limit 1`, connID).Scan(&ws)
+			_ = s.DB.QueryRow(ctx, `select workspace_id from flutics.workspace_connections where connection_id = $1 limit 1`, connID).Scan(&ws)
 		}
 		oauth := &snowflake.OAuthUserAuth{
 			Account: account, ClientID: clientID, ClientSecret: secret,

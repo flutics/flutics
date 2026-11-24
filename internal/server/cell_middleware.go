@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/org"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/org"
 )
 
 func cellAdminPath(path string) bool {

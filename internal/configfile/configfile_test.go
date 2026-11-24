@@ -7,7 +7,7 @@ import (
 
 func TestParseValid(t *testing.T) {
 	doc, err := Parse([]byte(`
-apiVersion: meadow/v1
+apiVersion: flutics/v1
 workspace: main
 roles:
   - name: Support
@@ -123,13 +123,13 @@ groups:
 
 func TestParseIdentity(t *testing.T) {
 	doc, err := Parse([]byte(`
-apiVersion: meadow/v1
+apiVersion: flutics/v1
 identity:
   oidc:
     issuer: https://idp.example.com/
-    client_id: meadow
+    client_id: flutics
     client_secret:
-      from_env: MEADOW_OIDC_CLIENT_SECRET
+      from_env: FLUTICS_OIDC_CLIENT_SECRET
     enabled: true
     jit: false
     require_sso: true
@@ -150,7 +150,7 @@ identity:
 	if id.OIDC.Issuer == nil || *id.OIDC.Issuer != "https://idp.example.com/" {
 		t.Fatalf("issuer = %v", id.OIDC.Issuer)
 	}
-	if id.OIDC.ClientSecret == nil || id.OIDC.ClientSecret.FromEnv != "MEADOW_OIDC_CLIENT_SECRET" {
+	if id.OIDC.ClientSecret == nil || id.OIDC.ClientSecret.FromEnv != "FLUTICS_OIDC_CLIENT_SECRET" {
 		t.Fatalf("secret = %+v", id.OIDC.ClientSecret)
 	}
 	if len(id.SSOEmailDomains) != 2 || id.SSOEmailDomains[0] != "example.com" {

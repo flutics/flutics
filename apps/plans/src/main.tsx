@@ -23,7 +23,7 @@ import {
   SearchOutlined,
   UnlockOutlined,
 } from '@ant-design/icons';
-import { navigateApp, toast, useAction, useAppRoute, useQuery, useUser } from '@meadow/sdk';
+import { navigateApp, toast, useAction, useAppRoute, useQuery, useUser } from '@flutics/sdk';
 import { DECISIONS, PLANS, type Block, type Plan, type PlanItem, type PlanStatus } from './content';
 
 type Status = PlanStatus | 'blocked';
@@ -366,10 +366,10 @@ function Overview({
   return (
     <Flex vertical gap={36}>
       <section className="hero">
-        <div className="eyebrow">Meadow · product plans</div>
+        <div className="eyebrow">Flutics · product plans</div>
         <h1>Plans</h1>
         <p className="lead">
-          The roadmap, the hardening checklist and the design decisions behind Meadow. Status changes and notes are live;
+          The roadmap, the hardening checklist and the design decisions behind Flutics. Status changes and notes are live;
           the prose stays in <code>plans/</code>.
         </p>
         <Flex gap={10} wrap className="hero-actions">
@@ -809,7 +809,7 @@ function RoadmapPage({
       <PageHead
         eyebrow="Roadmap"
         title="What is next"
-        lead="Every roadmap item, grouped by status. Changes are stored in Meadow and do not edit the HTML."
+        lead="Every roadmap item, grouped by status. Changes are stored in Flutics and do not edit the HTML."
       />
       <div className="board">
         {columns.map(({ status, rows }) => (
@@ -1310,7 +1310,7 @@ export default function App() {
             <span className="brand-mark">M</span>
             <span>
               Plans
-              <small>Meadow</small>
+              <small>Flutics</small>
             </span>
           </a>
           <nav className="topnav">

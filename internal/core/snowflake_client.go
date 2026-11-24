@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/snowflake"
-	"github.com/meadow-platform/meadow/internal/version"
+	"github.com/flutics/flutics/internal/snowflake"
+	"github.com/flutics/flutics/internal/version"
 )
 
 func (s *Service) snowflakeBaseURL(account string) string {
@@ -118,7 +118,7 @@ func (s *Service) snowflakeExecutor(wsID string) snowflake.Executor {
 	if s.sfExec != nil {
 		return s.sfExec
 	}
-	ua := "Meadow/" + version.Version
+	ua := "Flutics/" + version.Version
 	return &snowflake.Client{
 		HTTP:             s.snowflakeHTTPClient(context.Background(), wsID),
 		BaseURL:          func(account string) string { return s.snowflakeBaseURL(account) },

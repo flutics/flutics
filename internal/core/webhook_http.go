@@ -14,9 +14,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/meadow-platform/meadow/internal/auth"
-	"github.com/meadow-platform/meadow/internal/config"
-	"github.com/meadow-platform/meadow/internal/events"
+	"github.com/flutics/flutics/internal/auth"
+	"github.com/flutics/flutics/internal/config"
+	"github.com/flutics/flutics/internal/events"
 )
 
 // defaultWebhookTimeout is the call_webhook client timeout when the action
@@ -116,17 +116,17 @@ func newWebhookHTTPClient(timeout time.Duration, permit func(*url.URL) error, pa
 	}
 }
 
-// stripCrossHostHeaders drops manifest headers and Meadow signing headers
+// stripCrossHostHeaders drops manifest headers and Flutics signing headers
 // when a redirect leaves the original host.
 func stripCrossHostHeaders(req *http.Request, manifest map[string]string) {
 	for k := range manifest {
 		req.Header.Del(k)
 	}
 	req.Header.Del(auth.SignatureHeader)
-	req.Header.Del("Meadow-Delivery")
-	req.Header.Del("Meadow-App")
-	req.Header.Del("Meadow-Action")
-	req.Header.Del("Meadow-Correlation")
+	req.Header.Del("Flutics-Delivery")
+	req.Header.Del("Flutics-App")
+	req.Header.Del("Flutics-Action")
+	req.Header.Del("Flutics-Correlation")
 }
 
 func lookupWebhookIPs(ctx context.Context, host string) ([]net.IP, error) {
@@ -174,16 +174,16 @@ func (s *Service) doWebhook(ctx context.Context, wsID, method string, u *url.URL
 	if len(payload) > 0 {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	req.Header.Set("User-Agent", "Meadow-Webhooks/1")
-	req.Header.Set("Meadow-Delivery", events.NewID())
+	req.Header.Set("User-Agent", "Flutics-Webhooks/1")
+	req.Header.Set("Flutics-Delivery", events.NewID())
 	if appSlug != "" {
-		req.Header.Set("Meadow-App", appSlug)
+		req.Header.Set("Flutics-App", appSlug)
 	}
 	if actionID != "" {
-		req.Header.Set("Meadow-Action", actionID)
+		req.Header.Set("Flutics-Action", actionID)
 	}
 	if correlationID != "" {
-		req.Header.Set("Meadow-Correlation", correlationID)
+		req.Header.Set("Flutics-Correlation", correlationID)
 	}
 	for k, v := range headers {
 		req.Header.Set(k, v)

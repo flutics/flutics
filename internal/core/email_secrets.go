@@ -4,12 +4,12 @@ import (
 	"context"
 	"strings"
 
-	"github.com/meadow-platform/meadow/internal/email"
+	"github.com/flutics/flutics/internal/email"
 )
 
 // resolveEmailSecrets replaces {{secret:name}} in the rendered subject and bodies
 // with the app's declared secret. It runs at send time and **before** any
-// branding is appended, so no secret is ever stored in meadow.email_outbox or
+// branding is appended, so no secret is ever stored in flutics.email_outbox or
 // the delivery log, and instance branding is added as literal text that can
 // never be read as executable marker syntax. Only secrets declared in the app
 // manifest are honoured; an undeclared or missing secret fails the delivery
@@ -19,7 +19,7 @@ func (s *Service) resolveEmailSecrets(ctx context.Context, wsID, appSlug string,
 		return nil
 	}
 	var appID string
-	err := s.DB.QueryRow(ctx, `select id from meadow.apps where workspace_id = $1 and slug = $2`, wsID, appSlug).Scan(&appID)
+	err := s.DB.QueryRow(ctx, `select id from flutics.apps where workspace_id = $1 and slug = $2`, wsID, appSlug).Scan(&appID)
 	if err != nil {
 		return err
 	}

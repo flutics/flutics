@@ -1,4 +1,4 @@
-// Package client is the HTTP client used by the meadow CLI and MCP server.
+// Package client is the HTTP client used by the flutics CLI and MCP server.
 package client
 
 import (
@@ -16,10 +16,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/bundler"
+	"github.com/flutics/flutics/internal/bundler"
 )
 
-// Config is persisted at ~/.config/meadow/config.json (mode 0600).
+// Config is persisted at ~/.config/flutics/config.json (mode 0600).
 type Config struct {
 	URL       string `json:"url"`
 	Token     string `json:"token,omitempty"`
@@ -28,31 +28,31 @@ type Config struct {
 	Workspace string `json:"workspace,omitempty"`
 }
 
-// ConfigPath honours MEADOW_CONFIG_DIR and XDG_CONFIG_HOME.
+// ConfigPath honours FLUTICS_CONFIG_DIR and XDG_CONFIG_HOME.
 func ConfigPath() string {
-	if d := os.Getenv("MEADOW_CONFIG_DIR"); d != "" {
+	if d := os.Getenv("FLUTICS_CONFIG_DIR"); d != "" {
 		return filepath.Join(d, "config.json")
 	}
 	d, err := os.UserConfigDir()
 	if err != nil {
 		d = "."
 	}
-	return filepath.Join(d, "meadow", "config.json")
+	return filepath.Join(d, "flutics", "config.json")
 }
 
-// LoadConfig reads the config file and applies MEADOW_URL / MEADOW_TOKEN / MEADOW_WORKSPACE.
+// LoadConfig reads the config file and applies FLUTICS_URL / FLUTICS_TOKEN / FLUTICS_WORKSPACE.
 func LoadConfig() *Config {
 	c := &Config{URL: "http://localhost:8080"}
 	if b, err := os.ReadFile(ConfigPath()); err == nil {
 		json.Unmarshal(b, c)
 	}
-	if v := os.Getenv("MEADOW_URL"); v != "" {
+	if v := os.Getenv("FLUTICS_URL"); v != "" {
 		c.URL = v
 	}
-	if v := os.Getenv("MEADOW_TOKEN"); v != "" {
+	if v := os.Getenv("FLUTICS_TOKEN"); v != "" {
 		c.Token = v
 	}
-	if v := os.Getenv("MEADOW_WORKSPACE"); v != "" {
+	if v := os.Getenv("FLUTICS_WORKSPACE"); v != "" {
 		c.Workspace = v
 	}
 	c.URL = strings.TrimRight(c.URL, "/")
@@ -68,7 +68,7 @@ func (c *Config) Save() error {
 	return os.WriteFile(p, b, 0o600)
 }
 
-// Client talks to the Meadow API with a bearer token.
+// Client talks to the Flutics API with a bearer token.
 type Client struct {
 	URL   string
 	Token string
@@ -92,7 +92,7 @@ func (c *Client) do(req *http.Request, out any) error {
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
-	req.Header.Set("User-Agent", "meadow-cli")
+	req.Header.Set("User-Agent", "flutics-cli")
 	res, err := c.HTTP.Do(req)
 	if err != nil {
 		return err
@@ -114,7 +114,7 @@ func (c *Client) do(req *http.Request, out any) error {
 			}
 		}
 		if res.StatusCode == 401 {
-			e.Msg += "; run `meadow login`"
+			e.Msg += "; run `flutics login`"
 		}
 		return e
 	}
@@ -156,7 +156,7 @@ func (c *Client) Login(email, password, workspace string) (token, tokenID string
 		Info  map[string]any `json:"info"`
 		User  map[string]any `json:"user"`
 	}
-	err = c.Do("POST", "/api/v1/auth/cli", map[string]any{"email": email, "password": password, "workspace": workspace, "name": "meadow CLI (" + host + ")"}, &out)
+	err = c.Do("POST", "/api/v1/auth/cli", map[string]any{"email": email, "password": password, "workspace": workspace, "name": "flutics CLI (" + host + ")"}, &out)
 	if err != nil {
 		return
 	}
@@ -240,7 +240,7 @@ func (c *Client) Validate(w string, manifest []byte) (map[string]any, error) {
 	return out, c.Do("POST", wApp(w)+"/validate", map[string]any{"manifest": string(manifest)}, &out)
 }
 
-// ApplyConfig applies a meadow.config.yaml document to a workspace or the instance.
+// ApplyConfig applies a flutics.config.yaml document to a workspace or the instance.
 func (c *Client) ApplyConfig(w, yamlText string, dryRun, instance bool) (map[string]any, error) {
 	path := "/api/v1/admin/config/apply"
 	if !instance {
@@ -250,7 +250,7 @@ func (c *Client) ApplyConfig(w, yamlText string, dryRun, instance bool) (map[str
 	return out, c.Do("POST", path, map[string]any{"yaml": yamlText, "dry_run": dryRun}, &out)
 }
 
-// ExportConfig returns the current workspace or instance state as a meadow/v1
+// ExportConfig returns the current workspace or instance state as a flutics/v1
 // document, plus warnings for anything that could not be exported.
 func (c *Client) ExportConfig(w string, instance bool) (string, []string, error) {
 	path := "/api/v1/admin/config/export"
@@ -311,9 +311,9 @@ type PublishOptions struct {
 
 // Publish builds the app in dir (datasets need no bundle) and uploads it.
 func (c *Client) Publish(w, dir string, o PublishOptions) (map[string]any, error) {
-	man, err := os.ReadFile(filepath.Join(dir, "meadow.yaml"))
+	man, err := os.ReadFile(filepath.Join(dir, "flutics.yaml"))
 	if err != nil {
-		return nil, fmt.Errorf("read meadow.yaml: %w", err)
+		return nil, fmt.Errorf("read flutics.yaml: %w", err)
 	}
 	var bundle []byte
 	if _, err := bundler.Entry(dir); err == nil {
@@ -331,7 +331,7 @@ func (c *Client) Publish(w, dir string, o PublishOptions) (map[string]any, error
 func (c *Client) PublishBytes(w string, man, bundle []byte, o PublishOptions) (map[string]any, error) {
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
-	fw, _ := mw.CreateFormFile("manifest", "meadow.yaml")
+	fw, _ := mw.CreateFormFile("manifest", "flutics.yaml")
 	fw.Write(man)
 	if bundle != nil {
 		fw, _ = mw.CreateFormFile("bundle", "app.js")

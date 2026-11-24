@@ -5,9 +5,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/approute"
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/rbac"
+	"github.com/flutics/flutics/internal/approute"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/rbac"
 )
 
 const externalPerm = "external"

@@ -19,7 +19,7 @@ export function Integrations() {
         <SectionHead
           eyebrow="Integrations"
           title={<span id="int-title">Fits the stack you already run</span>}
-          lead="Your identity provider, your object storage, your database. Meadow connects to them instead of replacing them."
+          lead="Your identity provider, your object storage, your database. Flutics connects to them instead of replacing them."
         />
         <div className="grid g4 stagger-wide">
           {items.map((i) => (

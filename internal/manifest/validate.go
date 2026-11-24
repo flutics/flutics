@@ -46,7 +46,7 @@ func validateQueryLimits(r *Result, p string, lim *Limits) {
 		if d, err := time.ParseDuration(lim.Timeout); err != nil || d <= 0 {
 			r.err(p+".timeout", "must be a positive duration")
 		} else if d > maxManifestQueryTimeout {
-			r.err(p+".timeout", "must not exceed %s (default MEADOW_MAX_QUERY_TIMEOUT)", maxManifestQueryTimeout)
+			r.err(p+".timeout", "must not exceed %s (default FLUTICS_MAX_QUERY_TIMEOUT)", maxManifestQueryTimeout)
 		}
 	}
 }
@@ -56,7 +56,7 @@ func validateActionLimits(r *Result, p string, lim *ActionLimits) {
 		if d, err := time.ParseDuration(lim.Timeout); err != nil || d <= 0 {
 			r.err(p+".timeout", "must be a positive duration")
 		} else if d > maxManifestActionTimeout {
-			r.err(p+".timeout", "must not exceed %s (default MEADOW_MAX_ACTION_TIMEOUT)", maxManifestActionTimeout)
+			r.err(p+".timeout", "must not exceed %s (default FLUTICS_MAX_ACTION_TIMEOUT)", maxManifestActionTimeout)
 		}
 	}
 }
@@ -100,17 +100,17 @@ var (
 // SupportedToolchains are the toolchain versions served by the content origin.
 var SupportedToolchains = []string{"2026.10"}
 
-// PlatformColumns are added to every table by Meadow.
+// PlatformColumns are added to every table by Flutics.
 var PlatformColumns = []string{"id", "created_at", "created_by", "updated_at", "updated_by", "deleted_at", "deleted_by"}
 
 // ReservedArgs are injected server-side from the caller's session.
 var ReservedArgs = map[string]string{"user_id": "user", "user_email": "text"}
 
 var reservedTables = map[string]bool{
-	"meadow_users":         true,
-	"meadow_groups":        true,
-	"meadow_group_members": true,
-	"users":                false,
+	"flutics_users":         true,
+	"flutics_groups":        true,
+	"flutics_group_members": true,
+	"users":                 false,
 }
 
 func isPlatformCol(n string) bool {
@@ -178,7 +178,7 @@ func Validate(m *Manifest) *Result {
 			r.err(p, "duplicate connection %q", c.Name)
 		}
 		if !contains(ConnectionKinds, c.Kind) {
-			r.err(p+".kind", "must be snowflake (Meadow Postgres is the default; omit connection on the query)")
+			r.err(p+".kind", "must be snowflake (Flutics Postgres is the default; omit connection on the query)")
 		}
 		conns[c.Name] = c
 	}
@@ -189,7 +189,7 @@ func Validate(m *Manifest) *Result {
 		if !identRe.MatchString(t.Name) {
 			r.err(p, "table names must be lowercase identifiers")
 		}
-		if strings.HasPrefix(t.Name, "pg_") || strings.HasPrefix(t.Name, "meadow") {
+		if strings.HasPrefix(t.Name, "pg_") || strings.HasPrefix(t.Name, "flutics") {
 			r.err(p, "table name is reserved")
 		}
 		if tables[t.Name] != nil {
@@ -198,9 +198,9 @@ func Validate(m *Manifest) *Result {
 		tables[t.Name] = t
 	}
 	allowed := map[string]bool{
-		"meadow_users":         true,
-		"meadow_groups":        true,
-		"meadow_group_members": true,
+		"flutics_users":         true,
+		"flutics_groups":        true,
+		"flutics_group_members": true,
 	}
 	for n := range tables {
 		allowed[n] = true
@@ -247,7 +247,7 @@ func Validate(m *Manifest) *Result {
 				r.err(cp, "column names must be lowercase identifiers")
 			}
 			if isPlatformCol(c.Name) {
-				r.err(cp, "%q is added by Meadow automatically", c.Name)
+				r.err(cp, "%q is added by Flutics automatically", c.Name)
 			}
 			if cols[c.Name] {
 				r.err(cp, "duplicate column")
@@ -865,7 +865,7 @@ func validateAction(r *Result, p string, a *Action, m *Manifest, tables map[stri
 				r.err(p+".request.method", "unsupported method")
 			}
 			if a.Request.Sign != "" && !signNameRe.MatchString(a.Request.Sign) {
-				r.err(p+".request.sign", "must be a secret name like crm_hook (read from MEADOW_SECRET_CRM_HOOK)")
+				r.err(p+".request.sign", "must be a secret name like crm_hook (read from FLUTICS_SECRET_CRM_HOOK)")
 			}
 		}
 		for _, arg := range a.Args {
@@ -952,9 +952,9 @@ func DefaultSQL(c *Column) (string, error) {
 			if c.Type != "user" && c.Type != "uuid" {
 				return "", fmt.Errorf("$user_id only fits user or uuid columns")
 			}
-			return "meadow_rt.current_user_id()", nil
+			return "flutics_rt.current_user_id()", nil
 		case "$user_email":
-			return "meadow_rt.current_user_email()", nil
+			return "flutics_rt.current_user_email()", nil
 		case "$now":
 			if c.Type != "timestamp" {
 				return "", fmt.Errorf("$now only fits timestamp columns")

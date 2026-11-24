@@ -5,8 +5,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/updater"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/updater"
 )
 
 func (s *Server) updater() *updater.Updater {

@@ -9,82 +9,82 @@ import (
 	"golang.org/x/net/publicsuffix"
 )
 
-// IsProduction reports whether MEADOW_ENV requests strict startup checks.
+// IsProduction reports whether FLUTICS_ENV requests strict startup checks.
 func IsProduction(env string) bool {
 	return strings.EqualFold(strings.TrimSpace(env), "production")
 }
 
 // ValidateProduction returns an error listing every failed check when cfg was
-// loaded with MEADOW_ENV=production.
+// loaded with FLUTICS_ENV=production.
 func ValidateProduction(cfg Config) error {
 	var problems []string
 	add := func(msg string) { problems = append(problems, msg) }
 
 	if cfg.Secret == DevSecret || len(cfg.Secret) < 32 {
-		add("MEADOW_SECRET must be a random value of at least 32 characters (not the development default)")
+		add("FLUTICS_SECRET must be a random value of at least 32 characters (not the development default)")
 	}
 	if cfg.PreviousSecret != "" {
 		if cfg.PreviousSecret == DevSecret || len(cfg.PreviousSecret) < 32 {
-			add("MEADOW_PREVIOUS_SECRET must be a random value of at least 32 characters (not the development default)")
+			add("FLUTICS_PREVIOUS_SECRET must be a random value of at least 32 characters (not the development default)")
 		}
 	}
 
-	pub, err := parseHTTPSURL(cfg.PublicURL, "MEADOW_PUBLIC_URL")
+	pub, err := parseHTTPSURL(cfg.PublicURL, "FLUTICS_PUBLIC_URL")
 	if err != nil {
 		add(err.Error())
 	}
-	content, err := parseHTTPSURL(cfg.ContentURL, "MEADOW_CONTENT_URL")
+	content, err := parseHTTPSURL(cfg.ContentURL, "FLUTICS_CONTENT_URL")
 	if err != nil {
 		add(err.Error())
 	}
 	if pub != nil && content != nil {
 		if strings.EqualFold(pub.Host, content.Host) {
-			add("MEADOW_CONTENT_URL must not use the same host as MEADOW_PUBLIC_URL")
+			add("FLUTICS_CONTENT_URL must not use the same host as FLUTICS_PUBLIC_URL")
 		}
 		pubReg, _ := publicsuffix.EffectiveTLDPlusOne(pub.Hostname())
 		contentReg, _ := publicsuffix.EffectiveTLDPlusOne(content.Hostname())
 		if pubReg != "" && contentReg != "" && strings.EqualFold(pubReg, contentReg) {
-			add(fmt.Sprintf("MEADOW_CONTENT_URL must use a different registrable domain from MEADOW_PUBLIC_URL (both are %q)", pubReg))
+			add(fmt.Sprintf("FLUTICS_CONTENT_URL must use a different registrable domain from FLUTICS_PUBLIC_URL (both are %q)", pubReg))
 		}
 	}
 
 	if !dbSSLModeOK(cfg) {
 		if cfg.DBAllowInsecure {
-			add("MEADOW_DB_ALLOW_INSECURE is set but DATABASE_URL does not use sslmode=disable")
+			add("FLUTICS_DB_ALLOW_INSECURE is set but DATABASE_URL does not use sslmode=disable")
 		} else {
-			add("DATABASE_URL (or MEADOW_DATABASE_URL) must use TLS (sslmode=require, verify-ca, or verify-full), set MEADOW_DB_IAM_AUTH=true, or set MEADOW_DB_ALLOW_INSECURE=true with sslmode=disable for a private network")
+			add("DATABASE_URL (or FLUTICS_DATABASE_URL) must use TLS (sslmode=require, verify-ca, or verify-full), set FLUTICS_DB_IAM_AUTH=true, or set FLUTICS_DB_ALLOW_INSECURE=true with sslmode=disable for a private network")
 		}
 	}
 	if cfg.HSTSMaxAgeInvalid {
-		add("MEADOW_HSTS_MAX_AGE must be a non-negative integer")
+		add("FLUTICS_HSTS_MAX_AGE must be a non-negative integer")
 	}
 
 	if cfg.Seed {
-		add("MEADOW_SEED must not be enabled in production")
+		add("FLUTICS_SEED must not be enabled in production")
 	}
 	if cfg.InsecureCookies {
-		add("MEADOW_INSECURE_COOKIES must not be set in production")
+		add("FLUTICS_INSECURE_COOKIES must not be set in production")
 	}
 	if cfg.DisableRateLimit {
-		add("MEADOW_DISABLE_RATE_LIMIT must not be set in production")
+		add("FLUTICS_DISABLE_RATE_LIMIT must not be set in production")
 	}
 	if cfg.LogLevel == "debug" {
-		add("MEADOW_LOG_LEVEL=debug is not allowed in production")
+		add("FLUTICS_LOG_LEVEL=debug is not allowed in production")
 	}
 	if cfg.Metrics && cfg.MetricsToken == "" {
-		add("MEADOW_METRICS_TOKEN must be set when MEADOW_METRICS=on in production")
+		add("FLUTICS_METRICS_TOKEN must be set when FLUTICS_METRICS=on in production")
 	}
 	if cfg.LogFormat != "json" && cfg.LogFormat != "text" {
-		add("MEADOW_LOG_FORMAT must be json or text")
+		add("FLUTICS_LOG_FORMAT must be json or text")
 	}
 	if cfg.RateLimitBackend == "memory" || (cfg.RateLimitBackend == "auto" && ResolveRateLimitBackend(cfg) == "memory") {
-		add("MEADOW_RATE_LIMIT_BACKEND=memory is not allowed in production (use postgres or redis)")
+		add("FLUTICS_RATE_LIMIT_BACKEND=memory is not allowed in production (use postgres or redis)")
 	}
 	if cfg.Events == "inprocess" {
-		add("MEADOW_EVENTS=inprocess is not allowed in production (use the transactional outbox)")
+		add("FLUTICS_EVENTS=inprocess is not allowed in production (use the transactional outbox)")
 	}
 	if cfg.Telemetry && strings.EqualFold(cfg.TelemetryURL, DefaultTelemetryURL) {
-		add("MEADOW_TELEMETRY_URL must be set to your collector endpoint when telemetry is enabled (not the example default)")
+		add("FLUTICS_TELEMETRY_URL must be set to your collector endpoint when telemetry is enabled (not the example default)")
 	}
 
 	if len(problems) == 0 {

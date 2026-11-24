@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/client"
+	"github.com/flutics/flutics/internal/client"
 )
 
 type infraCall struct {
@@ -43,7 +43,7 @@ func (r *infraRecorder) snapshot() []infraCall {
 
 func newInfraServer(t *testing.T, dir string, rec *infraRecorder, respond func(dryRun bool) map[string]any) {
 	t.Helper()
-	t.Setenv("MEADOW_CONFIG_DIR", dir)
+	t.Setenv("FLUTICS_CONFIG_DIR", dir)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body := rec.record(r)
 		dry, _ := body["dry_run"].(bool)
@@ -63,8 +63,8 @@ func changesResponse(dry bool, changes []map[string]any) map[string]any {
 
 func writeInfraConfig(t *testing.T, dir string) string {
 	t.Helper()
-	p := filepath.Join(dir, "meadow.config.yaml")
-	if err := os.WriteFile(p, []byte("apiVersion: meadow/v1\n"), 0o600); err != nil {
+	p := filepath.Join(dir, "flutics.config.yaml")
+	if err := os.WriteFile(p, []byte("apiVersion: flutics/v1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return p
@@ -92,7 +92,7 @@ func TestInfraInitWritesFilesAndRefusesOverwrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	yamlPath := filepath.Join(dir, "meadow.config.yaml")
+	yamlPath := filepath.Join(dir, "flutics.config.yaml")
 	gitignore := filepath.Join(dir, ".gitignore")
 	if !strings.Contains(out, yamlPath) || !strings.Contains(out, gitignore) {
 		t.Fatalf("paths not printed: %q", out)
@@ -101,14 +101,14 @@ func TestInfraInitWritesFilesAndRefusesOverwrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(body), "apiVersion: meadow/v1") || !strings.Contains(string(body), "budget_per_hour") {
+	if !strings.Contains(string(body), "apiVersion: flutics/v1") || !strings.Contains(string(body), "budget_per_hour") {
 		t.Fatalf("starter yaml: %s", body)
 	}
 	ign, err := os.ReadFile(gitignore)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(ign), "meadow.config.local.yaml") {
+	if !strings.Contains(string(ign), "flutics.config.local.yaml") {
 		t.Fatalf("gitignore: %s", ign)
 	}
 
@@ -177,10 +177,10 @@ func TestInfraPlanFileFlagOverridesPositionalFile(t *testing.T) {
 	dir := t.TempDir()
 	positional := filepath.Join(dir, "positional.yaml")
 	explicit := filepath.Join(dir, "explicit.yaml")
-	if err := os.WriteFile(positional, []byte("apiVersion: meadow/v1\nworkspace: positional\n"), 0o600); err != nil {
+	if err := os.WriteFile(positional, []byte("apiVersion: flutics/v1\nworkspace: positional\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(explicit, []byte("apiVersion: meadow/v1\nworkspace: explicit\n"), 0o600); err != nil {
+	if err := os.WriteFile(explicit, []byte("apiVersion: flutics/v1\nworkspace: explicit\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	rec := &infraRecorder{}
@@ -194,7 +194,7 @@ func TestInfraPlanFileFlagOverridesPositionalFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := rec.snapshot()
-	if len(calls) != 1 || calls[0].body["yaml"] != "apiVersion: meadow/v1\nworkspace: explicit\n" {
+	if len(calls) != 1 || calls[0].body["yaml"] != "apiVersion: flutics/v1\nworkspace: explicit\n" {
 		t.Fatalf("--file did not win over positional file: %+v", calls)
 	}
 }
@@ -202,7 +202,7 @@ func TestInfraPlanFileFlagOverridesPositionalFile(t *testing.T) {
 func TestInfraApplyFileFlagAlone(t *testing.T) {
 	dir := t.TempDir()
 	explicit := filepath.Join(dir, "explicit.yaml")
-	body := "apiVersion: meadow/v1\nworkspace: ws-a\n"
+	body := "apiVersion: flutics/v1\nworkspace: ws-a\n"
 	if err := os.WriteFile(explicit, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -303,7 +303,7 @@ func TestInfraImportWritesExport(t *testing.T) {
 	dir := t.TempDir()
 	rec := &infraRecorder{}
 	newInfraServer(t, dir, rec, func(bool) map[string]any {
-		return map[string]any{"yaml": "apiVersion: meadow/v1\n", "warnings": []string{"connections are informational"}}
+		return map[string]any{"yaml": "apiVersion: flutics/v1\n", "warnings": []string{"connections are informational"}}
 	})
 
 	outFile := filepath.Join(dir, "exported.yaml")
@@ -314,7 +314,7 @@ func TestInfraImportWritesExport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(body) != "apiVersion: meadow/v1\n" {
+	if string(body) != "apiVersion: flutics/v1\n" {
 		t.Fatalf("file: %q", body)
 	}
 
@@ -323,7 +323,7 @@ func TestInfraImportWritesExport(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	if out != "apiVersion: meadow/v1\n" {
+	if out != "apiVersion: flutics/v1\n" {
 		t.Fatalf("stdout: %q", out)
 	}
 	for _, c := range rec.snapshot() {
@@ -352,8 +352,8 @@ func TestInfraInitPreservesExistingGitignore(t *testing.T) {
 	if !strings.Contains(string(body), "node_modules/") || !strings.Contains(string(body), "# mine") {
 		t.Fatalf("existing rules lost: %s", body)
 	}
-	if !strings.Contains(string(body), "meadow.config.local.yaml") {
-		t.Fatalf("meadow lines not added: %s", body)
+	if !strings.Contains(string(body), "flutics.config.local.yaml") {
+		t.Fatalf("flutics lines not added: %s", body)
 	}
 	// Running again must not duplicate the appended lines.
 	if err := infraInit([]string{"--dir", dir, "--force"}); err != nil {
@@ -363,7 +363,7 @@ func TestInfraInitPreservesExistingGitignore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Count(string(again), "meadow.config.local.yaml") != 1 {
+	if strings.Count(string(again), "flutics.config.local.yaml") != 1 {
 		t.Fatalf("duplicated gitignore lines: %s", again)
 	}
 }

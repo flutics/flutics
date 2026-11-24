@@ -28,7 +28,7 @@ func (s *Service) GetDirectorySync(ctx context.Context, wsID string, withCreds b
 	c := &DirectorySyncConfig{Provider: "google", SyncEverySeconds: defaultDirectorySyncEvery}
 	var enc []byte
 	err := s.DB.QueryRow(ctx, `select customer, admin_email, credentials_enc, enabled, sync_every_seconds, last_run_at, last_error, last_stats
-		from meadow.directory_syncs where workspace_id = $1`, wsID).
+		from flutics.directory_syncs where workspace_id = $1`, wsID).
 		Scan(&c.Customer, &c.AdminEmail, &enc, &c.Enabled, &c.SyncEverySeconds, &c.LastRunAt, &c.LastError, &c.LastStats)
 	if noRows(err) {
 		return c, nil
@@ -61,10 +61,10 @@ func (s *Service) PutDirectorySync(ctx context.Context, wsID string, c *Director
 			return err
 		}
 	}
-	_, err := s.DB.Exec(ctx, `insert into meadow.directory_syncs(workspace_id, provider, customer, admin_email, credentials_enc, enabled, sync_every_seconds)
+	_, err := s.DB.Exec(ctx, `insert into flutics.directory_syncs(workspace_id, provider, customer, admin_email, credentials_enc, enabled, sync_every_seconds)
 		values ($1,'google',$2,$3,$4,$5,$6)
 		on conflict (workspace_id) do update set customer = excluded.customer, admin_email = excluded.admin_email,
-		  credentials_enc = coalesce(excluded.credentials_enc, meadow.directory_syncs.credentials_enc),
+		  credentials_enc = coalesce(excluded.credentials_enc, flutics.directory_syncs.credentials_enc),
 		  enabled = excluded.enabled, sync_every_seconds = excluded.sync_every_seconds, updated_at = now()`,
 		wsID, strings.TrimSpace(c.Customer), strings.TrimSpace(c.AdminEmail), enc, c.Enabled, c.SyncEverySeconds)
 	return err
@@ -73,7 +73,7 @@ func (s *Service) PutDirectorySync(ctx context.Context, wsID string, c *Director
 func (s *Service) recordDirectorySyncRun(ctx context.Context, wsID string, stats map[string]any, runErr error) {
 	statsJSON, _ := json.Marshal(stats)
 	errMsg := sanitizeDirectorySyncError(runErr)
-	s.DB.Exec(ctx, `update meadow.directory_syncs set last_run_at = now(), last_error = $2, last_stats = $3, updated_at = now() where workspace_id = $1`,
+	s.DB.Exec(ctx, `update flutics.directory_syncs set last_run_at = now(), last_error = $2, last_stats = $3, updated_at = now() where workspace_id = $1`,
 		wsID, errMsg, statsJSON)
 }
 
