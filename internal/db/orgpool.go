@@ -15,17 +15,23 @@ func OrgIsolation(cfg *pgxpool.Config, cellMode bool) {
 			_, err := conn.Exec(ctx, `select set_config('meadow.session_lookup', 'on', false)`)
 			return err == nil
 		}
-		if cellMode && org.System(ctx) {
-			return true
-		}
 		id, hasOrg := org.FromContext(ctx)
 		if cellMode {
-			if !hasOrg || id == (org.ID{}) {
+			if hasOrg && id != (org.ID{}) {
+				_, err := conn.Exec(ctx, `select set_config('meadow.org_id', $1, false)`, id.String())
+				return err == nil
+			}
+			if org.System(ctx) {
 				_, _ = conn.Exec(ctx, `reset meadow.org_id`)
 				_, _ = conn.Exec(ctx, `reset meadow.session_lookup`)
 				return true
 			}
-		} else if !hasOrg || id == (org.ID{}) {
+			// ponytail: acquire without org GUC so health checks work; RLS blocks tenant data.
+			_, _ = conn.Exec(ctx, `reset meadow.org_id`)
+			_, _ = conn.Exec(ctx, `reset meadow.session_lookup`)
+			return true
+		}
+		if !hasOrg || id == (org.ID{}) {
 			id = org.DefaultID
 		}
 		_, err := conn.Exec(ctx, `select set_config('meadow.org_id', $1, false)`, id.String())
