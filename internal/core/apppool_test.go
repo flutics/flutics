@@ -90,7 +90,7 @@ func TestReservedSliceKeepsPlatformWorking(t *testing.T) {
 	if f.s.DB.Config().MaxConns < 2 {
 		t.Skip("pool too small for the reservation test")
 	}
-	small, err := db.OpenWith(ctx, f.s.DB.Config().ConnString(), db.Options{MaxConns: 2})
+	small, err := db.OpenWith(ctx, f.s.DB.Config().ConnString(), db.Options{MaxConns: 2, OrgIsolation: true})
 	must(t, err)
 	t.Cleanup(small.Close)
 	f.s.DB = small
