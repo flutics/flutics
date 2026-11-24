@@ -1,6 +1,7 @@
 package cell
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -54,13 +55,17 @@ func notFound(w http.ResponseWriter, r *http.Request) {
 	writeErr(w, 404, ErrNotFound)
 }
 
+func (a *Admin) sys(ctx context.Context) context.Context {
+	return org.WithSystem(ctx)
+}
+
 func (a *Admin) health(w http.ResponseWriter, r *http.Request) {
 	if !a.authorize(r) {
 		writeErr(w, 401, ErrUnauthorized)
 		return
 	}
 	var n int
-	_ = a.Svc.DB.QueryRow(r.Context(), `select count(*) from meadow.orgs`).Scan(&n)
+	_ = a.Svc.DB.QueryRow(a.sys(r.Context()), `select count(*) from meadow.orgs`).Scan(&n)
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"cell_id": a.Svc.Cfg.Cell.CellID,
 		"version": versionString(),
@@ -73,7 +78,7 @@ func (a *Admin) listOrgs(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 401, ErrUnauthorized)
 		return
 	}
-	rows, err := a.Svc.DB.Query(r.Context(), `select id, slug, name, status, created_at from meadow.orgs order by slug`)
+	rows, err := a.Svc.DB.Query(a.sys(r.Context()), `select id, slug, name, status, created_at from meadow.orgs order by slug`)
 	if err != nil {
 		http.Error(w, "error", 500)
 		return
@@ -112,7 +117,7 @@ func (a *Admin) getOrg(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, code)
 		return
 	}
-	o, err := a.Svc.LookupOrgBySlug(r.Context(), slug)
+	o, err := a.Svc.LookupOrgBySlug(a.sys(r.Context()), slug)
 	if err != nil {
 		writeErr(w, 404, ErrNotFound)
 		return
@@ -182,12 +187,13 @@ func (a *Admin) setOrgStatus(w http.ResponseWriter, r *http.Request, status org.
 		writeErr(w, 404, ErrNotFound)
 		return
 	}
-	tag, err := a.Svc.DB.Exec(r.Context(), `update meadow.orgs set status = $2 where slug = $1`, string(slug), string(status))
+	sys := a.sys(r.Context())
+	tag, err := a.Svc.DB.Exec(sys, `update meadow.orgs set status = $2 where slug = $1`, string(slug), string(status))
 	if err != nil || tag.RowsAffected() == 0 {
 		writeErr(w, 404, ErrNotFound)
 		return
 	}
-	o, _ := a.Svc.LookupOrgBySlug(r.Context(), slug)
+	o, _ := a.Svc.LookupOrgBySlug(sys, slug)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(OrgToJSON(*o))
 }
