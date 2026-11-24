@@ -442,7 +442,7 @@ func TestContentOrigin(t *testing.T) {
 		t.Fatalf("host page CSP missing media-src for signed playback: %s", csp)
 	}
 	body := string(b)
-	if !strings.Contains(body, `"@meadow/sdk"`) || !strings.Contains(body, "/apps/fixture-crm/v/1.4.2/app.js") {
+	if !strings.Contains(body, `"@meadow/sdk"`) || !strings.Contains(body, `"@flutics/sdk"`) || !strings.Contains(body, "/apps/fixture-crm/v/1.4.2/app.js") {
 		t.Fatalf("host page missing import map or bundle: %s", body)
 	}
 	if !strings.Contains(body, "/tc/2026.10/sdk.js?v=") {

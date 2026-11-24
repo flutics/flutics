@@ -15,8 +15,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/meadow-platform/meadow/internal/bundler"
@@ -203,7 +201,7 @@ func build(version string, opts buildOpts, conn func(w string) (*client.Client, 
 				if remote {
 					return nil, nil, errNoFS
 				}
-				b, err := os.ReadFile(filepath.Join(in.Dir, "meadow.yaml"))
+				b, _, err := manifest.ReadDir(in.Dir)
 				if err != nil {
 					return nil, nil, err
 				}
@@ -232,7 +230,7 @@ func build(version string, opts buildOpts, conn func(w string) (*client.Client, 
 						return nil, nil, err
 					}
 				}
-				res, err = c.PublishBytes(w, []byte(in.Manifest), bundle, opts)
+				res, err = c.PublishBytes(w, manifest.FileMeadow, []byte(in.Manifest), bundle, opts)
 			case in.Dir == "":
 				return nil, nil, errors.New("pass manifest and files, or dir")
 			case remote:

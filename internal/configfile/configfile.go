@@ -283,8 +283,8 @@ func Parse(b []byte) (*Document, error) {
 		APIVersion: strings.TrimSpace(raw.APIVersion),
 		Workspace:  strings.TrimSpace(raw.Workspace),
 	}
-	if doc.APIVersion != "" && doc.APIVersion != "meadow/v1" {
-		return nil, parseErr("apiVersion: must be meadow/v1")
+	if doc.APIVersion != "" && doc.APIVersion != "meadow/v1" && doc.APIVersion != "flutics/v1" {
+		return nil, parseErr("apiVersion: must be meadow/v1 or flutics/v1")
 	}
 
 	for i := range raw.Roles {
