@@ -10,12 +10,14 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/meadow-platform/meadow/internal/auth"
 	"github.com/meadow-platform/meadow/internal/config"
+	"github.com/meadow-platform/meadow/internal/org"
 	"github.com/meadow-platform/meadow/internal/rbac"
 )
 
 // Session is an authenticated browser session.
 type Session struct {
 	UserID    string
+	OrgID     string
 	CSRF      string
 	ExpiresAt time.Time
 }
@@ -68,8 +70,16 @@ func (s *Service) Login(ctx context.Context, email, password string) (*User, err
 func (s *Service) CreateSession(ctx context.Context, userID, ip, ua string) (string, *Session, error) {
 	tok := auth.NewToken("")
 	sess := &Session{UserID: userID, CSRF: auth.NewToken(""), ExpiresAt: time.Now().Add(SessionTTL)}
-	if _, err := s.DB.Exec(ctx, `insert into meadow.sessions(id_hash, user_id, csrf_token, expires_at, ip, user_agent) values ($1,$2,$3,$4,$5,$6)`,
-		auth.HashToken(tok), userID, sess.CSRF, sess.ExpiresAt, ip, truncate(ua, 300)); err != nil {
+	var orgID string
+	if o, ok := RequestOrgFrom(ctx); ok {
+		orgID = o.ID.String()
+		sess.OrgID = orgID
+	} else {
+		orgID = org.FromContextOrDefault(ctx, s.Cfg.Cell.Mode).String()
+		sess.OrgID = orgID
+	}
+	if _, err := s.DB.Exec(ctx, `insert into meadow.sessions(id_hash, user_id, org_id, csrf_token, expires_at, ip, user_agent) values ($1,$2,$3,$4,$5,$6,$7)`,
+		auth.HashToken(tok), userID, orgID, sess.CSRF, sess.ExpiresAt, ip, truncate(ua, 300)); err != nil {
 		return "", nil, err
 	}
 	s.DB.Exec(ctx, `update meadow.users set last_active_at = now() where id = $1`, userID)
@@ -86,8 +96,8 @@ func truncate(s string, n int) string {
 // SessionByToken resolves a session cookie.
 func (s *Service) SessionByToken(ctx context.Context, tok string) (*Session, error) {
 	sess := &Session{}
-	err := s.DB.QueryRow(ctx, `select s.user_id, s.csrf_token, s.expires_at from meadow.sessions s join meadow.users u on u.id = s.user_id
-		where s.id_hash = $1 and s.expires_at > now() and u.status = 'active'`, auth.HashToken(tok)).Scan(&sess.UserID, &sess.CSRF, &sess.ExpiresAt)
+	err := s.DB.QueryRow(ctx, `select s.user_id, s.org_id::text, s.csrf_token, s.expires_at from meadow.sessions s join meadow.users u on u.id = s.user_id
+		where s.id_hash = $1 and s.expires_at > now() and u.status = 'active'`, auth.HashToken(tok)).Scan(&sess.UserID, &sess.OrgID, &sess.CSRF, &sess.ExpiresAt)
 	if err != nil {
 		return nil, ErrNotFound
 	}
