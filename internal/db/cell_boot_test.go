@@ -40,8 +40,12 @@ func TestCellModeAppRoleBoot(t *testing.T) {
 	qctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	conn, err := pool.Acquire(qctx)
-	if err == nil {
-		conn.Release()
-		t.Fatal("expected acquire failure without org")
+	if err != nil {
+		t.Fatalf("acquire without org (health-check path): %v", err)
+	}
+	conn.Release()
+	var one int
+	if err := pool.QueryRow(context.Background(), `select id from flutics.users limit 1`).Scan(&one); err == nil {
+		t.Fatal("expected RLS to block tenant read without org")
 	}
 }
