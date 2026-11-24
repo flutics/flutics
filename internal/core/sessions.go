@@ -96,6 +96,7 @@ func truncate(s string, n int) string {
 // SessionByToken resolves a session cookie.
 func (s *Service) SessionByToken(ctx context.Context, tok string) (*Session, error) {
 	sess := &Session{}
+	ctx = org.WithSessionLookup(ctx)
 	err := s.DB.QueryRow(ctx, `select s.user_id, s.org_id::text, s.csrf_token, s.expires_at from meadow.sessions s join meadow.users u on u.id = s.user_id
 		where s.id_hash = $1 and s.expires_at > now() and u.status = 'active'`, auth.HashToken(tok)).Scan(&sess.UserID, &sess.OrgID, &sess.CSRF, &sess.ExpiresAt)
 	if err != nil {

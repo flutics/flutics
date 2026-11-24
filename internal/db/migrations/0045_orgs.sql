@@ -38,7 +38,7 @@ create unique index if not exists workspaces_org_slug_uq on meadow.workspaces (o
 -- action_runs
 alter table meadow.action_runs add column if not exists org_id uuid references meadow.orgs(id);
 update meadow.action_runs set org_id = '00000000-0000-0000-0000-000000000001'::uuid where org_id is null;
-update meadow.action_runs x set org_id = a.org_id from meadow.apps a where a.id = x.app_id and x.org_id is distinct from a.org_id;
+update meadow.action_runs x set org_id = w.org_id from meadow.apps a join meadow.workspaces w on w.id = a.workspace_id where a.id = x.app_id and x.org_id is distinct from w.org_id;
 alter table meadow.action_runs alter column org_id set not null;
 alter table meadow.action_runs alter column org_id set default '00000000-0000-0000-0000-000000000001'::uuid;
 create index if not exists action_runs_org_id_idx on meadow.action_runs (org_id);
@@ -75,7 +75,7 @@ create policy org_isolation on meadow.api_tokens for all using (org_id = nullif(
 -- app_audience
 alter table meadow.app_audience add column if not exists org_id uuid references meadow.orgs(id);
 update meadow.app_audience set org_id = '00000000-0000-0000-0000-000000000001'::uuid where org_id is null;
-update meadow.app_audience x set org_id = a.org_id from meadow.apps a where a.id = x.app_id and x.org_id is distinct from a.org_id;
+update meadow.app_audience x set org_id = w.org_id from meadow.apps a join meadow.workspaces w on w.id = a.workspace_id where a.id = x.app_id and x.org_id is distinct from w.org_id;
 alter table meadow.app_audience alter column org_id set not null;
 alter table meadow.app_audience alter column org_id set default '00000000-0000-0000-0000-000000000001'::uuid;
 create index if not exists app_audience_org_id_idx on meadow.app_audience (org_id);
@@ -87,7 +87,7 @@ create policy org_isolation on meadow.app_audience for all using (org_id = nulli
 -- app_audience_members
 alter table meadow.app_audience_members add column if not exists org_id uuid references meadow.orgs(id);
 update meadow.app_audience_members set org_id = '00000000-0000-0000-0000-000000000001'::uuid where org_id is null;
-update meadow.app_audience_members x set org_id = aa.org_id from meadow.app_audience aa where aa.id = x.app_audience_id and x.org_id is distinct from aa.org_id;
+update meadow.app_audience_members x set org_id = w.org_id from meadow.apps a join meadow.workspaces w on w.id = a.workspace_id where a.id = x.app_id and x.org_id is distinct from w.org_id;
 alter table meadow.app_audience_members alter column org_id set not null;
 alter table meadow.app_audience_members alter column org_id set default '00000000-0000-0000-0000-000000000001'::uuid;
 create index if not exists app_audience_members_org_id_idx on meadow.app_audience_members (org_id);
@@ -99,7 +99,7 @@ create policy org_isolation on meadow.app_audience_members for all using (org_id
 -- app_imports
 alter table meadow.app_imports add column if not exists org_id uuid references meadow.orgs(id);
 update meadow.app_imports set org_id = '00000000-0000-0000-0000-000000000001'::uuid where org_id is null;
-update meadow.app_imports x set org_id = a.org_id from meadow.apps a where a.id = x.app_id and x.org_id is distinct from a.org_id;
+update meadow.app_imports x set org_id = w.org_id from meadow.apps a join meadow.workspaces w on w.id = a.workspace_id where a.id = x.importer_app_id and x.org_id is distinct from w.org_id;
 alter table meadow.app_imports alter column org_id set not null;
 alter table meadow.app_imports alter column org_id set default '00000000-0000-0000-0000-000000000001'::uuid;
 create index if not exists app_imports_org_id_idx on meadow.app_imports (org_id);
@@ -111,7 +111,7 @@ create policy org_isolation on meadow.app_imports for all using (org_id = nullif
 -- app_pins
 alter table meadow.app_pins add column if not exists org_id uuid references meadow.orgs(id);
 update meadow.app_pins set org_id = '00000000-0000-0000-0000-000000000001'::uuid where org_id is null;
-update meadow.app_pins x set org_id = a.org_id from meadow.apps a where a.id = x.app_id and x.org_id is distinct from a.org_id;
+update meadow.app_pins x set org_id = w.org_id from meadow.apps a join meadow.workspaces w on w.id = a.workspace_id where a.id = x.app_id and x.org_id is distinct from w.org_id;
 alter table meadow.app_pins alter column org_id set not null;
 alter table meadow.app_pins alter column org_id set default '00000000-0000-0000-0000-000000000001'::uuid;
 create index if not exists app_pins_org_id_idx on meadow.app_pins (org_id);
@@ -123,7 +123,7 @@ create policy org_isolation on meadow.app_pins for all using (org_id = nullif(cu
 -- app_upload_chunks
 alter table meadow.app_upload_chunks add column if not exists org_id uuid references meadow.orgs(id);
 update meadow.app_upload_chunks set org_id = '00000000-0000-0000-0000-000000000001'::uuid where org_id is null;
-update meadow.app_upload_chunks x set org_id = u.org_id from meadow.app_uploads u where u.id = x.upload_id and x.org_id is distinct from u.org_id;
+update meadow.app_upload_chunks x set org_id = w.org_id from meadow.app_uploads u join meadow.apps a on a.id = u.app_id join meadow.workspaces w on w.id = a.workspace_id where u.id = x.upload_id and x.org_id is distinct from w.org_id;
 alter table meadow.app_upload_chunks alter column org_id set not null;
 alter table meadow.app_upload_chunks alter column org_id set default '00000000-0000-0000-0000-000000000001'::uuid;
 create index if not exists app_upload_chunks_org_id_idx on meadow.app_upload_chunks (org_id);
@@ -135,7 +135,7 @@ create policy org_isolation on meadow.app_upload_chunks for all using (org_id = 
 -- app_uploads
 alter table meadow.app_uploads add column if not exists org_id uuid references meadow.orgs(id);
 update meadow.app_uploads set org_id = '00000000-0000-0000-0000-000000000001'::uuid where org_id is null;
-update meadow.app_uploads x set org_id = a.org_id from meadow.apps a where a.id = x.app_id and x.org_id is distinct from a.org_id;
+update meadow.app_uploads x set org_id = w.org_id from meadow.apps a join meadow.workspaces w on w.id = a.workspace_id where a.id = x.app_id and x.org_id is distinct from w.org_id;
 alter table meadow.app_uploads alter column org_id set not null;
 alter table meadow.app_uploads alter column org_id set default '00000000-0000-0000-0000-000000000001'::uuid;
 create index if not exists app_uploads_org_id_idx on meadow.app_uploads (org_id);
@@ -147,7 +147,7 @@ create policy org_isolation on meadow.app_uploads for all using (org_id = nullif
 -- app_versions
 alter table meadow.app_versions add column if not exists org_id uuid references meadow.orgs(id);
 update meadow.app_versions set org_id = '00000000-0000-0000-0000-000000000001'::uuid where org_id is null;
-update meadow.app_versions x set org_id = a.org_id from meadow.apps a where a.id = x.app_id and x.org_id is distinct from a.org_id;
+update meadow.app_versions x set org_id = w.org_id from meadow.apps a join meadow.workspaces w on w.id = a.workspace_id where a.id = x.app_id and x.org_id is distinct from w.org_id;
 alter table meadow.app_versions alter column org_id set not null;
 alter table meadow.app_versions alter column org_id set default '00000000-0000-0000-0000-000000000001'::uuid;
 create index if not exists app_versions_org_id_idx on meadow.app_versions (org_id);
@@ -195,7 +195,6 @@ create policy org_isolation on meadow.audit_log for all using (org_id = nullif(c
 -- blobs
 alter table meadow.blobs add column if not exists org_id uuid references meadow.orgs(id);
 update meadow.blobs set org_id = '00000000-0000-0000-0000-000000000001'::uuid where org_id is null;
-update meadow.blobs x set org_id = a.org_id from meadow.apps a where a.id = x.app_id and x.org_id is distinct from a.org_id;
 alter table meadow.blobs alter column org_id set not null;
 alter table meadow.blobs alter column org_id set default '00000000-0000-0000-0000-000000000001'::uuid;
 create index if not exists blobs_org_id_idx on meadow.blobs (org_id);
@@ -243,7 +242,7 @@ create policy org_isolation on meadow.connections for all using (org_id = nullif
 -- data_grants
 alter table meadow.data_grants add column if not exists org_id uuid references meadow.orgs(id);
 update meadow.data_grants set org_id = '00000000-0000-0000-0000-000000000001'::uuid where org_id is null;
-update meadow.data_grants x set org_id = a.org_id from meadow.apps a where a.id = x.app_id and x.org_id is distinct from a.org_id;
+update meadow.data_grants x set org_id = w.org_id from meadow.apps a join meadow.workspaces w on w.id = a.workspace_id where a.id = x.exporter_app_id and x.org_id is distinct from w.org_id;
 alter table meadow.data_grants alter column org_id set not null;
 alter table meadow.data_grants alter column org_id set default '00000000-0000-0000-0000-000000000001'::uuid;
 create index if not exists data_grants_org_id_idx on meadow.data_grants (org_id);
@@ -327,7 +326,7 @@ create policy org_isolation on meadow.folders for all using (org_id = nullif(cur
 -- group_members
 alter table meadow.group_members add column if not exists org_id uuid references meadow.orgs(id);
 update meadow.group_members set org_id = '00000000-0000-0000-0000-000000000001'::uuid where org_id is null;
-update meadow.group_members gm set org_id = g.org_id from meadow.groups g where g.id = gm.group_id and gm.org_id is distinct from g.org_id;
+update meadow.group_members gm set org_id = w.org_id from meadow.groups g join meadow.workspaces w on w.id = g.workspace_id where g.id = gm.group_id and gm.org_id is distinct from w.org_id;
 alter table meadow.group_members alter column org_id set not null;
 alter table meadow.group_members alter column org_id set default '00000000-0000-0000-0000-000000000001'::uuid;
 create index if not exists group_members_org_id_idx on meadow.group_members (org_id);
@@ -351,7 +350,7 @@ create policy org_isolation on meadow.groups for all using (org_id = nullif(curr
 -- idp_configs
 alter table meadow.idp_configs add column if not exists org_id uuid references meadow.orgs(id);
 update meadow.idp_configs set org_id = '00000000-0000-0000-0000-000000000001'::uuid where org_id is null;
-update meadow.idp_configs c set org_id = coalesce(w.org_id, '{default_id}'::uuid) from meadow.workspaces w where w.id = c.workspace_id;
+update meadow.idp_configs c set org_id = coalesce(w.org_id, '00000000-0000-0000-0000-000000000001'::uuid) from meadow.workspaces w where w.id = c.workspace_id;
 update meadow.idp_configs set org_id = '00000000-0000-0000-0000-000000000001'::uuid where org_id is null;
 alter table meadow.idp_configs alter column org_id set not null;
 alter table meadow.idp_configs alter column org_id set default '00000000-0000-0000-0000-000000000001'::uuid;
@@ -364,7 +363,6 @@ create policy org_isolation on meadow.idp_configs for all using (org_id = nullif
 -- idp_group_mappings
 alter table meadow.idp_group_mappings add column if not exists org_id uuid references meadow.orgs(id);
 update meadow.idp_group_mappings set org_id = '00000000-0000-0000-0000-000000000001'::uuid where org_id is null;
-update meadow.idp_group_mappings x set org_id = g.org_id from meadow.idp_groups g where g.id = x.group_id and x.org_id is distinct from g.org_id;
 alter table meadow.idp_group_mappings alter column org_id set not null;
 alter table meadow.idp_group_mappings alter column org_id set default '00000000-0000-0000-0000-000000000001'::uuid;
 create index if not exists idp_group_mappings_org_id_idx on meadow.idp_group_mappings (org_id);
@@ -376,7 +374,6 @@ create policy org_isolation on meadow.idp_group_mappings for all using (org_id =
 -- idp_group_members
 alter table meadow.idp_group_members add column if not exists org_id uuid references meadow.orgs(id);
 update meadow.idp_group_members set org_id = '00000000-0000-0000-0000-000000000001'::uuid where org_id is null;
-update meadow.idp_group_members x set org_id = g.org_id from meadow.idp_groups g where g.id = x.group_id and x.org_id is distinct from g.org_id;
 alter table meadow.idp_group_members alter column org_id set not null;
 alter table meadow.idp_group_members alter column org_id set default '00000000-0000-0000-0000-000000000001'::uuid;
 create index if not exists idp_group_members_org_id_idx on meadow.idp_group_members (org_id);
@@ -496,7 +493,6 @@ create policy org_isolation on meadow.password_resets for all using (org_id = nu
 -- quotas
 alter table meadow.quotas add column if not exists org_id uuid references meadow.orgs(id);
 update meadow.quotas set org_id = '00000000-0000-0000-0000-000000000001'::uuid where org_id is null;
-update meadow.quotas x set org_id = w.org_id from meadow.workspaces w where w.id = x.workspace_id and x.org_id is distinct from w.org_id;
 alter table meadow.quotas alter column org_id set not null;
 alter table meadow.quotas alter column org_id set default '00000000-0000-0000-0000-000000000001'::uuid;
 create index if not exists quotas_org_id_idx on meadow.quotas (org_id);
@@ -520,7 +516,7 @@ create policy org_isolation on meadow.role_bindings for all using (org_id = null
 -- role_permissions
 alter table meadow.role_permissions add column if not exists org_id uuid references meadow.orgs(id);
 update meadow.role_permissions set org_id = '00000000-0000-0000-0000-000000000001'::uuid where org_id is null;
-update meadow.role_permissions rp set org_id = r.org_id from meadow.roles r where r.id = rp.role_id and rp.org_id is distinct from r.org_id;
+update meadow.role_permissions rp set org_id = coalesce(w.org_id, '00000000-0000-0000-0000-000000000001'::uuid) from meadow.roles r left join meadow.workspaces w on w.id = r.workspace_id where r.id = rp.role_id and rp.org_id is distinct from coalesce(w.org_id, '00000000-0000-0000-0000-000000000001'::uuid);
 alter table meadow.role_permissions alter column org_id set not null;
 alter table meadow.role_permissions alter column org_id set default '00000000-0000-0000-0000-000000000001'::uuid;
 create index if not exists role_permissions_org_id_idx on meadow.role_permissions (org_id);
@@ -587,13 +583,21 @@ create index if not exists sessions_org_id_idx on meadow.sessions (org_id);
 alter table meadow.sessions enable row level security;
 alter table meadow.sessions force row level security;
 drop policy if exists org_isolation on meadow.sessions;
-create policy org_isolation on meadow.sessions for all using (org_id = nullif(current_setting('meadow.org_id', true), '')::uuid)
+drop policy if exists org_isolation_select on meadow.sessions;
+drop policy if exists org_isolation_write on meadow.sessions;
+create policy org_isolation_select on meadow.sessions for select using (
+  org_id = nullif(current_setting('meadow.org_id', true), '')::uuid
+  or nullif(current_setting('meadow.session_lookup', true), '') = 'on'
+);
+create policy org_isolation_write on meadow.sessions for insert with check (org_id = nullif(current_setting('meadow.org_id', true), '')::uuid);
+create policy org_isolation_update on meadow.sessions for update using (org_id = nullif(current_setting('meadow.org_id', true), '')::uuid)
   with check (org_id = nullif(current_setting('meadow.org_id', true), '')::uuid);
+create policy org_isolation_delete on meadow.sessions for delete using (org_id = nullif(current_setting('meadow.org_id', true), '')::uuid);
 -- shares
 alter table meadow.shares add column if not exists org_id uuid references meadow.orgs(id);
 update meadow.shares set org_id = '00000000-0000-0000-0000-000000000001'::uuid where org_id is null;
 update meadow.shares x set org_id = f.org_id from meadow.folders f where f.id = x.folder_id and x.org_id is null;
-update meadow.shares x set org_id = a.org_id from meadow.apps a where a.id = x.app_id and x.org_id is null;
+update meadow.shares x set org_id = w.org_id from meadow.apps a join meadow.workspaces w on w.id = a.workspace_id where a.id = x.app_id and x.org_id is null;
 alter table meadow.shares alter column org_id set not null;
 alter table meadow.shares alter column org_id set default '00000000-0000-0000-0000-000000000001'::uuid;
 create index if not exists shares_org_id_idx on meadow.shares (org_id);
@@ -641,7 +645,6 @@ create policy org_isolation on meadow.update_check for all using (org_id = nulli
 -- usage_counters
 alter table meadow.usage_counters add column if not exists org_id uuid references meadow.orgs(id);
 update meadow.usage_counters set org_id = '00000000-0000-0000-0000-000000000001'::uuid where org_id is null;
-update meadow.usage_counters x set org_id = w.org_id from meadow.workspaces w where w.id = x.workspace_id and x.org_id is distinct from w.org_id;
 alter table meadow.usage_counters alter column org_id set not null;
 alter table meadow.usage_counters alter column org_id set default '00000000-0000-0000-0000-000000000001'::uuid;
 create index if not exists usage_counters_org_id_idx on meadow.usage_counters (org_id);
@@ -680,12 +683,22 @@ create index if not exists users_org_id_idx on meadow.users (org_id);
 alter table meadow.users enable row level security;
 alter table meadow.users force row level security;
 drop policy if exists org_isolation on meadow.users;
-create policy org_isolation on meadow.users for all using (org_id = nullif(current_setting('meadow.org_id', true), '')::uuid)
+drop policy if exists org_isolation_select on meadow.users;
+drop policy if exists org_isolation_write on meadow.users;
+drop policy if exists org_isolation_update on meadow.users;
+drop policy if exists org_isolation_delete on meadow.users;
+create policy org_isolation_select on meadow.users for select using (
+  org_id = nullif(current_setting('meadow.org_id', true), '')::uuid
+  or nullif(current_setting('meadow.session_lookup', true), '') = 'on'
+);
+create policy org_isolation_write on meadow.users for insert with check (org_id = nullif(current_setting('meadow.org_id', true), '')::uuid);
+create policy org_isolation_update on meadow.users for update using (org_id = nullif(current_setting('meadow.org_id', true), '')::uuid)
   with check (org_id = nullif(current_setting('meadow.org_id', true), '')::uuid);
+create policy org_isolation_delete on meadow.users for delete using (org_id = nullif(current_setting('meadow.org_id', true), '')::uuid);
 -- webhook_deliveries
 alter table meadow.webhook_deliveries add column if not exists org_id uuid references meadow.orgs(id);
 update meadow.webhook_deliveries set org_id = '00000000-0000-0000-0000-000000000001'::uuid where org_id is null;
-update meadow.webhook_deliveries x set org_id = a.org_id from meadow.apps a where a.id = x.app_id and x.org_id is distinct from a.org_id;
+update meadow.webhook_deliveries x set org_id = w.org_id from meadow.apps a join meadow.workspaces w on w.id = a.workspace_id where a.id = x.app_id and x.org_id is distinct from w.org_id;
 alter table meadow.webhook_deliveries alter column org_id set not null;
 alter table meadow.webhook_deliveries alter column org_id set default '00000000-0000-0000-0000-000000000001'::uuid;
 create index if not exists webhook_deliveries_org_id_idx on meadow.webhook_deliveries (org_id);
