@@ -10,7 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func openMigration0048DB(t *testing.T, suffix string) (*pgxpool.Pool, context.Context) {
+func openMigration0049DB(t *testing.T, suffix string) (*pgxpool.Pool, context.Context) {
 	t.Helper()
 	ctx := context.Background()
 	admin := testAdminURL(t)
@@ -18,7 +18,7 @@ func openMigration0048DB(t *testing.T, suffix string) (*pgxpool.Pool, context.Co
 	if err != nil {
 		t.Fatalf("postgres not available: %v", err)
 	}
-	dbName := "meadow_test_mig_0048_" + suffix
+	dbName := "meadow_test_mig_0049_" + suffix
 	conn.Exec(ctx, `drop database if exists `+dbName+` with (force)`)
 	if _, err := conn.Exec(ctx, `create database `+dbName); err != nil {
 		t.Fatal(err)
@@ -34,14 +34,14 @@ func openMigration0048DB(t *testing.T, suffix string) (*pgxpool.Pool, context.Co
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { pool.Close() })
-	if err := migrateThrough(ctx, pool, "0047_meter_events.sql"); err != nil {
+	if err := migrateThrough(ctx, pool, "0048_users_org_email.sql"); err != nil {
 		t.Fatal(err)
 	}
 	return pool, ctx
 }
 
-func TestMigration0048FullUUIDSchemaTwice(t *testing.T) {
-	pool, ctx := openMigration0048DB(t, "schema")
+func TestMigration0049FullUUIDSchemaTwice(t *testing.T) {
+	pool, ctx := openMigration0049DB(t, "schema")
 	orgID, wsID, appID := seedLegacy12HexApp(t, pool, ctx)
 	oldSchema := "app_abcdef012345"
 	var rowSchema string
@@ -49,7 +49,7 @@ func TestMigration0048FullUUIDSchemaTwice(t *testing.T) {
 	if rowSchema != oldSchema {
 		t.Fatalf("fixture schema_name: %q", rowSchema)
 	}
-	if err := applyOneMigration(ctx, pool, "0048_app_schema_full_uuid.sql"); err != nil {
+	if err := applyOneMigration(ctx, pool, "0049_app_schema_full_uuid.sql"); err != nil {
 		t.Fatal(err)
 	}
 	if err := Migrate(ctx, pool); err != nil {
