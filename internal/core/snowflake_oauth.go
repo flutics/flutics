@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/config"
-	"github.com/meadow-platform/meadow/internal/manifest"
+	"github.com/flutics/flutics/internal/config"
+	"github.com/flutics/flutics/internal/manifest"
 )
 
 type snowflakeOAuthState struct {
@@ -80,21 +80,21 @@ func (s *Service) SnowflakeAdminOAuthStartURL(ctx context.Context, userID, connI
 // catch-all to Home. Returns "" when the user has no reachable workspace.
 func (s *Service) snowflakeSettingsReturn(ctx context.Context, userID, connID, section string) string {
 	var slug string
-	_ = s.DB.QueryRow(ctx, `select w.slug from meadow.workspace_connections wc
-		join meadow.workspaces w on w.id = wc.workspace_id
+	_ = s.DB.QueryRow(ctx, `select w.slug from flutics.workspace_connections wc
+		join flutics.workspaces w on w.id = wc.workspace_id
 		where wc.connection_id = $2 and (
-			exists(select 1 from meadow.workspace_members m where m.workspace_id = wc.workspace_id and m.user_id = $1)
-			or exists(select 1 from meadow.group_members gm join meadow.groups g on g.id = gm.group_id
+			exists(select 1 from flutics.workspace_members m where m.workspace_id = wc.workspace_id and m.user_id = $1)
+			or exists(select 1 from flutics.group_members gm join flutics.groups g on g.id = gm.group_id
 				where gm.user_id = $1 and g.workspace_id = wc.workspace_id))
 			and (wc.require_group = '' or exists(
-				select 1 from meadow.groups rg
-				join meadow.group_members rgm on rgm.group_id = rg.id
+				select 1 from flutics.groups rg
+				join flutics.group_members rgm on rgm.group_id = rg.id
 				where rg.workspace_id = wc.workspace_id and rg.slug = wc.require_group and rgm.user_id = $1))
 		order by w.slug limit 1`, userID, connID).Scan(&slug)
 	if slug == "" {
-		_ = s.DB.QueryRow(ctx, `select w.slug from meadow.workspaces w
-			where exists(select 1 from meadow.workspace_members m where m.workspace_id = w.id and m.user_id = $1)
-			or exists(select 1 from meadow.group_members gm join meadow.groups g on g.id = gm.group_id
+		_ = s.DB.QueryRow(ctx, `select w.slug from flutics.workspaces w
+			where exists(select 1 from flutics.workspace_members m where m.workspace_id = w.id and m.user_id = $1)
+			or exists(select 1 from flutics.group_members gm join flutics.groups g on g.id = gm.group_id
 				where g.workspace_id = w.id and gm.user_id = $1)
 			order by w.slug limit 1`, userID).Scan(&slug)
 	}
@@ -106,7 +106,7 @@ func (s *Service) snowflakeSettingsReturn(ctx context.Context, userID, connID, s
 
 func (s *Service) snowflakeOAuthStart(ctx context.Context, userID, connID, returnTo string, admin bool) (string, error) {
 	var account, clientID, secretName, authMethod string
-	err := s.DB.QueryRow(ctx, `select account, oauth_client_id, oauth_client_secret_secret, auth_method from meadow.connections where id = $1`, connID).
+	err := s.DB.QueryRow(ctx, `select account, oauth_client_id, oauth_client_secret_secret, auth_method from flutics.connections where id = $1`, connID).
 		Scan(&account, &clientID, &secretName, &authMethod)
 	if noRows(err) {
 		return "", ErrNotFound
@@ -126,14 +126,14 @@ func (s *Service) snowflakeOAuthStart(ctx context.Context, userID, connID, retur
 		}
 	} else {
 		var ok bool
-		_ = s.DB.QueryRow(ctx, `select true from meadow.workspace_connections wc
+		_ = s.DB.QueryRow(ctx, `select true from flutics.workspace_connections wc
 		where wc.connection_id = $2 and (
-			exists(select 1 from meadow.workspace_members m where m.workspace_id = wc.workspace_id and m.user_id = $1)
-			or exists(select 1 from meadow.group_members gm join meadow.groups g on g.id = gm.group_id
+			exists(select 1 from flutics.workspace_members m where m.workspace_id = wc.workspace_id and m.user_id = $1)
+			or exists(select 1 from flutics.group_members gm join flutics.groups g on g.id = gm.group_id
 				where gm.user_id = $1 and g.workspace_id = wc.workspace_id))
 		and (wc.require_group = '' or exists(
-			select 1 from meadow.groups rg
-			join meadow.group_members rgm on rgm.group_id = rg.id
+			select 1 from flutics.groups rg
+			join flutics.group_members rgm on rgm.group_id = rg.id
 			where rg.workspace_id = wc.workspace_id and rg.slug = wc.require_group and rgm.user_id = $1))
 		limit 1`, userID, connID).Scan(&ok)
 		if !ok {
@@ -150,8 +150,8 @@ func (s *Service) snowflakeOAuthStart(ctx context.Context, userID, connID, retur
 		return "", err
 	}
 	st.Nonce = nonce
-	_, _ = s.DB.Exec(ctx, `delete from meadow.snowflake_oauth_pending where exp < now()`)
-	if _, err := s.DB.Exec(ctx, `insert into meadow.snowflake_oauth_pending(nonce, user_id, connection_id, code_verifier, return_to, exp)
+	_, _ = s.DB.Exec(ctx, `delete from flutics.snowflake_oauth_pending where exp < now()`)
+	if _, err := s.DB.Exec(ctx, `insert into flutics.snowflake_oauth_pending(nonce, user_id, connection_id, code_verifier, return_to, exp)
 		values ($1,$2,$3,$4,$5, now() + interval '10 minutes')`, nonce, userID, connID, verifier, st.ReturnTo); err != nil {
 		return "", err
 	}
@@ -199,7 +199,7 @@ func (s *Service) CompleteSnowflakeOAuthCallback(ctx context.Context, sessionUse
 	}
 	var verifier, returnPath string
 	var connID string
-	err = s.DB.QueryRow(ctx, `delete from meadow.snowflake_oauth_pending where nonce = $1 and user_id = $2 and connection_id = $3 and exp >= now()
+	err = s.DB.QueryRow(ctx, `delete from flutics.snowflake_oauth_pending where nonce = $1 and user_id = $2 and connection_id = $3 and exp >= now()
 		returning code_verifier, return_to, connection_id`, st.Nonce, sessionUserID, st.ConnectionID).Scan(&verifier, &returnPath, &connID)
 	if noRows(err) {
 		return "", errf(400, "OAuth state already used or expired")
@@ -208,7 +208,7 @@ func (s *Service) CompleteSnowflakeOAuthCallback(ctx context.Context, sessionUse
 		return "", err
 	}
 	var account, clientID, secretName string
-	if err := s.DB.QueryRow(ctx, `select account, oauth_client_id, oauth_client_secret_secret from meadow.connections where id = $1`, connID).
+	if err := s.DB.QueryRow(ctx, `select account, oauth_client_id, oauth_client_secret_secret from flutics.connections where id = $1`, connID).
 		Scan(&account, &clientID, &secretName); err != nil {
 		return "", err
 	}
@@ -217,10 +217,10 @@ func (s *Service) CompleteSnowflakeOAuthCallback(ctx context.Context, sessionUse
 		return "", err
 	}
 	var wsID string
-	_ = s.DB.QueryRow(ctx, `select wc.workspace_id from meadow.workspace_connections wc
+	_ = s.DB.QueryRow(ctx, `select wc.workspace_id from flutics.workspace_connections wc
 		where wc.connection_id = $2 and (
-			exists(select 1 from meadow.workspace_members m where m.workspace_id = wc.workspace_id and m.user_id = $1)
-			or exists(select 1 from meadow.group_members gm join meadow.groups g on g.id = gm.group_id
+			exists(select 1 from flutics.workspace_members m where m.workspace_id = wc.workspace_id and m.user_id = $1)
+			or exists(select 1 from flutics.group_members gm join flutics.groups g on g.id = gm.group_id
 				where gm.user_id = $1 and g.workspace_id = wc.workspace_id))
 		limit 1`, sessionUserID, connID).Scan(&wsID)
 	client := s.snowflakeOAuthClient(wsID)
@@ -258,17 +258,17 @@ func (s *Service) CompleteSnowflakeOAuthCallback(ctx context.Context, sessionUse
 // keypair connections as not_required (they run under a service identity).
 func (s *Service) SnowflakeOAuthStatus(ctx context.Context, userID string) ([]map[string]any, error) {
 	rows, err := s.DB.Query(ctx, `select distinct c.id, wc.alias, w.slug, c.account, c.auth_method, c.service_user,
-		exists(select 1 from meadow.snowflake_user_oauth t where t.user_id = $1 and t.connection_id = c.id) as connected
-		from meadow.connections c
-		join meadow.workspace_connections wc on wc.connection_id = c.id
-		join meadow.workspaces w on w.id = wc.workspace_id
+		exists(select 1 from flutics.snowflake_user_oauth t where t.user_id = $1 and t.connection_id = c.id) as connected
+		from flutics.connections c
+		join flutics.workspace_connections wc on wc.connection_id = c.id
+		join flutics.workspaces w on w.id = wc.workspace_id
 		where (
-			exists(select 1 from meadow.workspace_members m where m.workspace_id = wc.workspace_id and m.user_id = $1)
-			or exists(select 1 from meadow.group_members gm join meadow.groups g on g.id = gm.group_id
+			exists(select 1 from flutics.workspace_members m where m.workspace_id = wc.workspace_id and m.user_id = $1)
+			or exists(select 1 from flutics.group_members gm join flutics.groups g on g.id = gm.group_id
 				where gm.user_id = $1 and g.workspace_id = wc.workspace_id))
 			and (wc.require_group = '' or exists(
-				select 1 from meadow.groups rg
-				join meadow.group_members rgm on rgm.group_id = rg.id
+				select 1 from flutics.groups rg
+				join flutics.group_members rgm on rgm.group_id = rg.id
 				where rg.workspace_id = wc.workspace_id and rg.slug = wc.require_group and rgm.user_id = $1))
 		order by wc.alias`, userID)
 	if err != nil {
@@ -342,7 +342,7 @@ func (s *Service) ListAdminConnections(ctx context.Context) ([]*AdminConnectionI
 	rows, err := s.DB.Query(ctx, `select c.id, c.name, c.kind, c.account, c.auth_method, c.oauth_client_id,
 		(c.oauth_client_secret_secret <> '' or c.oauth_client_secret_enc is not null), c.service_user, c.private_key_secret,
 		c.default_role, c.default_warehouse, c.warehouses, c.allowed_roles, c.availability, c.updated_at
-		from meadow.connections c order by c.name`)
+		from flutics.connections c order by c.name`)
 	if err != nil {
 		return nil, err
 	}
@@ -371,7 +371,7 @@ func (s *Service) ListAdminConnections(ctx context.Context) ([]*AdminConnectionI
 
 // connectionAvailabilityIDs lists the workspaces a "selected" connection is offered to.
 func (s *Service) connectionAvailabilityIDs(ctx context.Context, connID string) ([]string, error) {
-	rows, err := s.DB.Query(ctx, `select workspace_id::text from meadow.connection_availability where connection_id = $1 order by workspace_id`, connID)
+	rows, err := s.DB.Query(ctx, `select workspace_id::text from flutics.connection_availability where connection_id = $1 order by workspace_id`, connID)
 	if err != nil {
 		return nil, err
 	}
@@ -388,7 +388,7 @@ func (s *Service) connectionAvailabilityIDs(ctx context.Context, connID string) 
 }
 
 func (s *Service) connectionWorkspaceSlugs(ctx context.Context, connID string) ([]string, error) {
-	rows, err := s.DB.Query(ctx, `select w.slug from meadow.workspace_connections wc join meadow.workspaces w on w.id = wc.workspace_id where wc.connection_id = $1 order by w.slug`, connID)
+	rows, err := s.DB.Query(ctx, `select w.slug from flutics.workspace_connections wc join flutics.workspaces w on w.id = wc.workspace_id where wc.connection_id = $1 order by w.slug`, connID)
 	if err != nil {
 		return nil, err
 	}
@@ -426,7 +426,7 @@ func (s *Service) CreateAdminConnection(ctx context.Context, userID string, in A
 		allowedRoles = []string{}
 	}
 	var id string
-	err := s.DB.QueryRow(ctx, `insert into meadow.connections(name, kind, account, oauth_client_id, default_role, default_warehouse, warehouses,
+	err := s.DB.QueryRow(ctx, `insert into flutics.connections(name, kind, account, oauth_client_id, default_role, default_warehouse, warehouses,
 		auth_method, service_user, private_key_secret, allowed_roles, availability, created_by, updated_by)
 		values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13) returning id`,
 		in.Name, in.Kind, in.Account, in.OAuthClientID, in.DefaultRole, in.DefaultWarehouse, in.Warehouses,
@@ -451,10 +451,10 @@ func (s *Service) CreateAdminConnection(ctx context.Context, userID string, in A
 
 func (s *Service) setConnectionAvailability(ctx context.Context, connID, avail string, wsIDs []string) error {
 	if avail == "all" {
-		_, err := s.DB.Exec(ctx, `delete from meadow.connection_availability where connection_id = $1`, connID)
+		_, err := s.DB.Exec(ctx, `delete from flutics.connection_availability where connection_id = $1`, connID)
 		return err
 	}
-	_, err := s.DB.Exec(ctx, `delete from meadow.connection_availability where connection_id = $1`, connID)
+	_, err := s.DB.Exec(ctx, `delete from flutics.connection_availability where connection_id = $1`, connID)
 	if err != nil {
 		return err
 	}
@@ -462,7 +462,7 @@ func (s *Service) setConnectionAvailability(ctx context.Context, connID, avail s
 		if ws == "" {
 			continue
 		}
-		if _, err := s.DB.Exec(ctx, `insert into meadow.connection_availability(connection_id, workspace_id) values ($1,$2) on conflict do nothing`, connID, ws); err != nil {
+		if _, err := s.DB.Exec(ctx, `insert into flutics.connection_availability(connection_id, workspace_id) values ($1,$2) on conflict do nothing`, connID, ws); err != nil {
 			return err
 		}
 	}
@@ -497,7 +497,7 @@ func (s *Service) EnableWorkspaceConnection(ctx context.Context, wsID, userID, c
 	}
 	var avail string
 	var globalAllowedRoles []string
-	if err := s.DB.QueryRow(ctx, `select availability, allowed_roles from meadow.connections where id = $1`, connID).Scan(&avail, &globalAllowedRoles); noRows(err) {
+	if err := s.DB.QueryRow(ctx, `select availability, allowed_roles from flutics.connections where id = $1`, connID).Scan(&avail, &globalAllowedRoles); noRows(err) {
 		return ErrNotFound
 	} else if err != nil {
 		return err
@@ -505,7 +505,7 @@ func (s *Service) EnableWorkspaceConnection(ctx context.Context, wsID, userID, c
 	if requireGroup != "" {
 		var exists bool
 		if err := s.DB.QueryRow(ctx, `select exists(
-			select 1 from meadow.groups where workspace_id = $1 and slug = $2
+			select 1 from flutics.groups where workspace_id = $1 and slug = $2
 		)`, wsID, requireGroup).Scan(&exists); err != nil {
 			return err
 		}
@@ -515,7 +515,7 @@ func (s *Service) EnableWorkspaceConnection(ctx context.Context, wsID, userID, c
 	}
 	if avail == "selected" {
 		var ok bool
-		_ = s.DB.QueryRow(ctx, `select true from meadow.connection_availability where connection_id = $1 and workspace_id = $2`, connID, wsID).Scan(&ok)
+		_ = s.DB.QueryRow(ctx, `select true from flutics.connection_availability where connection_id = $1 and workspace_id = $2`, connID, wsID).Scan(&ok)
 		if !ok {
 			return errf(403, "connection is not available to this workspace")
 		}
@@ -533,7 +533,7 @@ func (s *Service) EnableWorkspaceConnection(ctx context.Context, wsID, userID, c
 		}
 		allowedRoles[i] = role
 	}
-	_, err := s.DB.Exec(ctx, `insert into meadow.workspace_connections(workspace_id, connection_id, alias, require_group, allowed_roles, enabled_by)
+	_, err := s.DB.Exec(ctx, `insert into flutics.workspace_connections(workspace_id, connection_id, alias, require_group, allowed_roles, enabled_by)
 		values ($1,$2,$3,$4,$5,$6) on conflict (workspace_id, connection_id) do update set alias = excluded.alias, require_group = excluded.require_group, allowed_roles = excluded.allowed_roles`,
 		wsID, connID, alias, requireGroup, allowedRoles, nullable(userID))
 	return err
@@ -543,9 +543,9 @@ func (s *Service) ListAvailableConnections(ctx context.Context, wsID string) ([]
 	rows, err := s.DB.Query(ctx, `select c.id, c.name, c.kind, c.account, c.auth_method, c.oauth_client_id,
 		(c.oauth_client_secret_secret <> '' or c.oauth_client_secret_enc is not null), c.service_user, c.private_key_secret,
 		c.default_role, c.default_warehouse, c.warehouses, c.allowed_roles, c.availability, c.updated_at
-		from meadow.connections c
-		where (c.availability = 'all' or exists(select 1 from meadow.connection_availability a where a.connection_id = c.id and a.workspace_id = $1))
-		and not exists(select 1 from meadow.workspace_connections wc where wc.connection_id = c.id and wc.workspace_id = $1)
+		from flutics.connections c
+		where (c.availability = 'all' or exists(select 1 from flutics.connection_availability a where a.connection_id = c.id and a.workspace_id = $1))
+		and not exists(select 1 from flutics.workspace_connections wc where wc.connection_id = c.id and wc.workspace_id = $1)
 		order by c.name`, wsID)
 	if err != nil {
 		return nil, err

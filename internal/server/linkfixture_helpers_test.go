@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/auth"
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/rbac"
+	"github.com/flutics/flutics/internal/auth"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/rbac"
 )
 
 const (
@@ -21,7 +21,7 @@ const (
 func publishLinkFixtures(t *testing.T, e *env) {
 	perms, _ := rbac.Effective(ctx, e.svc.DB, e.users["admin"].ID, e.wsA.ID)
 	for _, slug := range []string{linkfixturePublisherSlug, linkfixtureSlug} {
-		yaml, err := os.ReadFile("testdata/" + slug + "/meadow.yaml")
+		yaml, err := os.ReadFile("testdata/" + slug + "/flutics.yaml")
 		must(t, err)
 		_, err = e.svc.Publish(ctx, core.PublishInput{
 			WorkspaceID: e.wsA.ID, ManifestYAML: yaml, Bundle: []byte("export default function App(){return null}"),
@@ -53,7 +53,7 @@ func seedLinkFixtureDemo(ctx context.Context, s *core.Service, wsID, adminID str
 		return err
 	}
 	var schema string
-	if err := s.DB.QueryRow(ctx, `select schema_name from meadow.apps where id = $1`, teacher.ID).Scan(&schema); err != nil {
+	if err := s.DB.QueryRow(ctx, `select schema_name from flutics.apps where id = $1`, teacher.ID).Scan(&schema); err != nil {
 		return err
 	}
 	var exists bool

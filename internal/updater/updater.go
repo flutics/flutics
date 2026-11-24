@@ -15,16 +15,16 @@ import (
 	"sync"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/cluster"
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/version"
+	"github.com/flutics/flutics/internal/cluster"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/version"
 )
 
 const JobName = "update_check"
 
 const minForceInterval = 10 * time.Second
 
-// ErrNotConfigured means MEADOW_UPDATER_URL or MEADOW_UPDATER_TOKEN is unset.
+// ErrNotConfigured means FLUTICS_UPDATER_URL or FLUTICS_UPDATER_TOKEN is unset.
 var ErrNotConfigured = errors.New("update apply is not configured")
 
 // ErrForceThrottled is returned when manual checks are requested too often.
@@ -33,8 +33,8 @@ var ErrForceThrottled = errors.New("update check was run recently; try again in 
 // ErrForceBusy is returned when a manual check is already running.
 var ErrForceBusy = errors.New("update check already in progress")
 
-// ErrNoUpdateImage means MEADOW_UPDATE_IMAGE is unset.
-var ErrNoUpdateImage = errors.New("MEADOW_UPDATE_IMAGE is not set")
+// ErrNoUpdateImage means FLUTICS_UPDATE_IMAGE is unset.
+var ErrNoUpdateImage = errors.New("FLUTICS_UPDATE_IMAGE is not set")
 
 // ErrApplyInProgress is returned when an update apply is already running.
 var ErrApplyInProgress = errors.New("update already in progress")
@@ -84,7 +84,7 @@ func New(svc *core.Service, log *slog.Logger) *Updater {
 		Svc:        svc,
 		Client:     &http.Client{Timeout: 20 * time.Second},
 		Log:        log,
-		PGDumpPath: strings.TrimSpace(os.Getenv("MEADOW_PG_DUMP_PATH")),
+		PGDumpPath: strings.TrimSpace(os.Getenv("FLUTICS_PG_DUMP_PATH")),
 		listTags:   fetchTags,
 	}
 }
@@ -95,13 +95,13 @@ func (u *Updater) runningVersion() string {
 
 func (u *Updater) enabled() (bool, string) {
 	if strings.TrimSpace(u.Svc.Cfg.UpdateImage) == "" {
-		return false, "MEADOW_UPDATE_IMAGE"
+		return false, "FLUTICS_UPDATE_IMAGE"
 	}
 	if !u.Svc.Cfg.UpdateCheck {
 		if u.Svc.Cfg.UpdateCheckOffBy != "" {
 			return false, u.Svc.Cfg.UpdateCheckOffBy
 		}
-		return false, "MEADOW_UPDATE_CHECK"
+		return false, "FLUTICS_UPDATE_CHECK"
 	}
 	return true, ""
 }
@@ -122,12 +122,12 @@ func (u *Updater) GetStatus(ctx context.Context) (*Status, error) {
 		ManualCheckAvailable: strings.TrimSpace(u.Svc.Cfg.UpdateImage) != "",
 	}
 	if !on && by == "DO_NOT_TRACK" {
-		st.LookupNote = "Manual check only queries the container registry for release tags; no Meadow telemetry is sent."
+		st.LookupNote = "Manual check only queries the container registry for release tags; no Flutics telemetry is sent."
 	}
 	if u.Svc.DB != nil {
 		var latest, lastErr string
 		var at time.Time
-		err := u.Svc.DB.QueryRow(ctx, `select coalesce(latest_version, ''), checked_at, coalesce(last_error, '') from meadow.update_check where id = 1`).Scan(&latest, &at, &lastErr)
+		err := u.Svc.DB.QueryRow(ctx, `select coalesce(latest_version, ''), checked_at, coalesce(last_error, '') from flutics.update_check where id = 1`).Scan(&latest, &at, &lastErr)
 		if err != nil {
 			return st, err
 		}
@@ -183,12 +183,12 @@ func (u *Updater) checkRegistry(ctx context.Context) error {
 	tags, err := u.listTags(ctx, u.Client, image)
 	if err != nil {
 		u.Log.Debug("update check failed", "image", image, "err", err)
-		_, dbErr := u.Svc.DB.Exec(ctx, `update meadow.update_check set checked_at = now(), image = $1, current_version = $2, last_error = $3 where id = 1`,
+		_, dbErr := u.Svc.DB.Exec(ctx, `update flutics.update_check set checked_at = now(), image = $1, current_version = $2, last_error = $3 where id = 1`,
 			image, current, err.Error())
 		return dbErr
 	}
 	latest := newestInMajor(tags, current)
-	_, err = u.Svc.DB.Exec(ctx, `update meadow.update_check set checked_at = now(), image = $1, current_version = $2, latest_version = nullif($3, ''), last_error = '' where id = 1`,
+	_, err = u.Svc.DB.Exec(ctx, `update flutics.update_check set checked_at = now(), image = $1, current_version = $2, latest_version = nullif($3, ''), last_error = '' where id = 1`,
 		image, current, latest)
 	return err
 }
@@ -245,7 +245,7 @@ func (u *Updater) FinishApply(ctx context.Context) error {
 	defer u.clearApplyBusy()
 	err := u.callWatchtower(ctx)
 	if err != nil && u.Svc.DB != nil {
-		_, _ = u.Svc.DB.Exec(ctx, `update meadow.update_check set last_error = $1 where id = 1`, err.Error())
+		_, _ = u.Svc.DB.Exec(ctx, `update flutics.update_check set last_error = $1 where id = 1`, err.Error())
 	}
 	return err
 }

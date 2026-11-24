@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/client"
+	"github.com/flutics/flutics/internal/client"
 )
 
 func capture(fn func()) string {
@@ -43,7 +43,7 @@ func TestPrintChanges(t *testing.T) {
 
 func TestApplyConfigFlags(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("MEADOW_CONFIG_DIR", dir)
+	t.Setenv("FLUTICS_CONFIG_DIR", dir)
 	cfg := &client.Config{URL: "http://placeholder", Token: "t", Workspace: "ws-a"}
 	if err := cfg.Save(); err != nil {
 		t.Fatal(err)
@@ -63,8 +63,8 @@ func TestApplyConfigFlags(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	file := filepath.Join(dir, "meadow.config.yaml")
-	if err := os.WriteFile(file, []byte("apiVersion: meadow/v1\n"), 0o600); err != nil {
+	file := filepath.Join(dir, "flutics.config.yaml")
+	if err := os.WriteFile(file, []byte("apiVersion: flutics/v1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	out := capture(func() {

@@ -1,4 +1,4 @@
--- Telemetry collector schema (separate database / schema from Meadow itself).
+-- Telemetry collector schema (separate database / schema from Flutics itself).
 create schema if not exists cloud;
 
 create table cloud.installations (

@@ -18,7 +18,7 @@ export function Hero() {
             <em>governed by Postgres.</em>
           </h1>
           <p className="lead">
-            Write a manifest and a React screen. Meadow migrates the schema, enforces row-level security for every user, and
+            Write a manifest and a React screen. Flutics migrates the schema, enforces row-level security for every user, and
             ships the app into one shell with SSO, audit events and a catalog your team already knows how to use.
           </p>
           <div className="hero-cta">

@@ -1,7 +1,7 @@
 package server
 
 import (
-	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/flutics/flutics/internal/core"
 )
 
 func secretPutInput(body struct {
@@ -23,7 +23,7 @@ func (s *Server) resolveAdminWorkspaceID(c *Ctx) (string, error) {
 		return "", errf(400, "invalid workspace id")
 	}
 	var ok bool
-	if err := s.Svc.DB.QueryRow(c.R.Context(), `select exists(select 1 from meadow.workspaces where id = $1)`, raw).Scan(&ok); err != nil {
+	if err := s.Svc.DB.QueryRow(c.R.Context(), `select exists(select 1 from flutics.workspaces where id = $1)`, raw).Scan(&ok); err != nil {
 		return "", err
 	}
 	if !ok {

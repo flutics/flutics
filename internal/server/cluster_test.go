@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/cluster"
-	"github.com/meadow-platform/meadow/internal/config"
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/ratelimit"
-	"github.com/meadow-platform/meadow/internal/storage"
+	"github.com/flutics/flutics/internal/cluster"
+	"github.com/flutics/flutics/internal/config"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/ratelimit"
+	"github.com/flutics/flutics/internal/storage"
 )
 
 func TestClientIPTrustedProxies(t *testing.T) {
@@ -100,7 +100,7 @@ func TestTelemetrySettingsOverHTTP(t *testing.T) {
 	if code := owner.do("PUT", "/api/v1/admin/telemetry", map[string]any{"enabled": false}, &st); code != 200 || st.AdminEnabled || st.Enabled {
 		t.Fatalf("owner switch off: %d %+v", code, st)
 	}
-	if st.DisabledBy != "admin" && st.DisabledBy != "MEADOW_TELEMETRY" && st.DisabledBy != "DO_NOT_TRACK" {
+	if st.DisabledBy != "admin" && st.DisabledBy != "FLUTICS_TELEMETRY" && st.DisabledBy != "DO_NOT_TRACK" {
 		t.Fatalf("disabled_by %q", st.DisabledBy)
 	}
 	if st.Payload["installation_id"] == nil || st.Payload["counts"] == nil {
@@ -121,7 +121,7 @@ func TestTelemetrySettingsOverHTTP(t *testing.T) {
 func TestLoginRateLimitSharedAcrossInstances(t *testing.T) {
 	e := setup(t)
 	pool := e.svc.DB
-	pool.Exec(ctx, `truncate meadow.rate_limits`)
+	pool.Exec(ctx, `truncate flutics.rate_limits`)
 	mk := func() *httptest.Server {
 		mux := http.NewServeMux()
 		srv := httptest.NewServer(mux)
@@ -173,7 +173,7 @@ func TestLoginRateLimitSharedAcrossInstances(t *testing.T) {
 func TestStorageSettingPropagates(t *testing.T) {
 	e := setup(t)
 	pool := e.svc.DB
-	pool.Exec(ctx, `delete from meadow.instance_settings`)
+	pool.Exec(ctx, `delete from flutics.instance_settings`)
 	storeB := storage.NewDynamic(&storage.Local{Dir: t.TempDir()})
 	b := core.New(pool, storeB, e.svc.Cfg)
 	lctx, cancel := context.WithCancel(ctx)

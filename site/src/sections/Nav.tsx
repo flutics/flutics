@@ -25,15 +25,15 @@ export function Nav() {
   const toggle = () => {
     const t = theme === 'dark' ? 'light' : 'dark';
     document.documentElement.dataset.theme = t;
-    localStorage.setItem('meadow-site-theme', t);
+    localStorage.setItem('flutics-site-theme', t);
     setTheme(t);
   };
   return (
     <header className={`nav ${scrolled ? 'scrolled' : ''}`}>
       <div className="wrap">
-        <a className="brand" href="#top" aria-label="Meadow home">
+        <a className="brand" href="#top" aria-label="Flutics home">
           <img src="/favicon.svg" alt="" width={26} height={26} />
-          Meadow
+          Flutics
         </a>
         <nav id="nav-links" className={`nav-links ${open ? 'open' : ''}`} aria-label="Sections">
           {links.map(([l, h]) => (

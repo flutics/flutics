@@ -105,12 +105,12 @@ actions:
 	must(t, f.s.ReplaceAllowlist(ctx, "egress", "instance", "", "", f.owner.ID, []string{}))
 
 	var n int
-	must(t, f.s.DB.QueryRow(ctx, `select count(*) from meadow.audit_events where action = 'allowlist.update' and workspace_id = $1`, f.wsA.ID).Scan(&n))
+	must(t, f.s.DB.QueryRow(ctx, `select count(*) from flutics.audit_events where action = 'allowlist.update' and workspace_id = $1`, f.wsA.ID).Scan(&n))
 	if n < 1 {
 		t.Fatal("expected workspace audit row")
 	}
 	var details string
-	must(t, f.s.DB.QueryRow(ctx, `select details::text from meadow.audit_events where action = 'allowlist.update' and workspace_id is null order by id desc limit 1`).Scan(&details))
+	must(t, f.s.DB.QueryRow(ctx, `select details::text from flutics.audit_events where action = 'allowlist.update' and workspace_id is null order by id desc limit 1`).Scan(&details))
 	if !strings.Contains(details, `"scope": "instance"`) || !strings.Contains(details, "example.com") {
 		t.Fatalf("instance egress audit %s", details)
 	}
@@ -143,13 +143,13 @@ func TestAllowlistPrivilegedScope(t *testing.T) {
 	if err := f.s.ReplaceAllowlist(ctx, "egress", "org", f.org, "", f.owner.ID, []string{"example.com"}); err == nil {
 		t.Fatal("org egress accepted")
 	}
-	_, err := f.s.DB.Exec(ctx, `insert into meadow.allowlist_entries(kind, scope, workspace_id, pattern)
+	_, err := f.s.DB.Exec(ctx, `insert into flutics.allowlist_entries(kind, scope, workspace_id, pattern)
 		values ('webhook', 'workspace', $1, '10.1.2.3')`, f.wsA.ID)
 	must(t, err)
-	_, err = f.s.DB.Exec(ctx, `insert into meadow.allowlist_entries(kind, scope, org_id, pattern)
+	_, err = f.s.DB.Exec(ctx, `insert into flutics.allowlist_entries(kind, scope, org_id, pattern)
 		values ('webhook', 'org', $1, 'localhost')`, f.org)
 	must(t, err)
-	_, err = f.s.DB.Exec(ctx, `insert into meadow.allowlist_entries(kind, scope, org_id, pattern)
+	_, err = f.s.DB.Exec(ctx, `insert into flutics.allowlist_entries(kind, scope, org_id, pattern)
 		values ('egress', 'org', $1, 'evil.example')`, f.org)
 	must(t, err)
 

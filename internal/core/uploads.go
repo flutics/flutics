@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flutics/flutics/internal/auth"
+	"github.com/flutics/flutics/internal/manifest"
 	"github.com/jackc/pgx/v5"
-	"github.com/meadow-platform/meadow/internal/auth"
-	"github.com/meadow-platform/meadow/internal/manifest"
 )
 
 const defaultUploadMax = 8 << 20 // global ceiling
@@ -54,7 +54,7 @@ func (s *Service) StageUpload(ctx context.Context, appID, actionRef, field, file
 	_ = declaredCT // sniffed type wins over client header
 	actor := uploadActorKey(id)
 	var n int
-	if err := s.DB.QueryRow(ctx, `select count(*) from meadow.app_uploads where app_id = $1 and actor_key = $2 and expires_at > now() and consumed_at is null`,
+	if err := s.DB.QueryRow(ctx, `select count(*) from flutics.app_uploads where app_id = $1 and actor_key = $2 and expires_at > now() and consumed_at is null`,
 		appID, actor).Scan(&n); err != nil {
 		return "", err
 	}
@@ -62,7 +62,7 @@ func (s *Service) StageUpload(ctx context.Context, appID, actionRef, field, file
 		return "", errf(429, "too many staged uploads")
 	}
 	var wsID string
-	if err := s.DB.QueryRow(ctx, `select workspace_id from meadow.apps where id = $1`, appID).Scan(&wsID); err != nil {
+	if err := s.DB.QueryRow(ctx, `select workspace_id from flutics.apps where id = $1`, appID).Scan(&wsID); err != nil {
 		return "", err
 	}
 	if err := s.enforceUploadQuotas(ctx, appID, wsID, len(data)); err != nil {
@@ -82,7 +82,7 @@ func (s *Service) StageUpload(ctx context.Context, appID, actionRef, field, file
 		return "", err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `insert into meadow.app_uploads(id, app_id, field_name, content_type, byte_size, actor_key, link_token_hash, expires_at)
+	if _, err := tx.Exec(ctx, `insert into flutics.app_uploads(id, app_id, field_name, content_type, byte_size, actor_key, link_token_hash, expires_at)
 		values ($1,$2,$3,$4,$5,$6,$7,$8)`, uploadID, appID, field, ct, len(data), actor, linkHash, exp); err != nil {
 		return "", err
 	}
@@ -108,8 +108,8 @@ func (s *Service) DeleteStagedUpload(ctx context.Context, appID, uploadID string
 	var wsID string
 	var size int
 	var consumed *time.Time
-	err := s.DB.QueryRow(ctx, `select u.byte_size, a.workspace_id, u.consumed_at from meadow.app_uploads u
-		join meadow.apps a on a.id = u.app_id
+	err := s.DB.QueryRow(ctx, `select u.byte_size, a.workspace_id, u.consumed_at from flutics.app_uploads u
+		join flutics.apps a on a.id = u.app_id
 		where u.id = $1 and u.app_id = $2 and u.actor_key = $3 and u.expires_at > now()`,
 		uploadID, appID, actor).Scan(&size, &wsID, &consumed)
 	if noRows(err) {
@@ -121,7 +121,7 @@ func (s *Service) DeleteStagedUpload(ctx context.Context, appID, uploadID string
 	if consumed != nil {
 		return errf(400, "upload already used")
 	}
-	tag, err := s.DB.Exec(ctx, `delete from meadow.app_uploads where id = $1`, uploadID)
+	tag, err := s.DB.Exec(ctx, `delete from flutics.app_uploads where id = $1`, uploadID)
 	if err != nil {
 		return err
 	}
@@ -145,7 +145,7 @@ func writeUploadChunks(ctx context.Context, tx pgx.Tx, uploadID string, data []b
 			end = len(data)
 		}
 		chunk := data[off:end]
-		if _, err := tx.Exec(ctx, `insert into meadow.app_upload_chunks(upload_id, part, data) values ($1,$2,$3)`, uploadID, part, chunk); err != nil {
+		if _, err := tx.Exec(ctx, `insert into flutics.app_upload_chunks(upload_id, part, data) values ($1,$2,$3)`, uploadID, part, chunk); err != nil {
 			return err
 		}
 		off = end
@@ -156,7 +156,7 @@ func writeUploadChunks(ctx context.Context, tx pgx.Tx, uploadID string, data []b
 func readUploadChunks(ctx context.Context, db interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 }, uploadID string) ([]byte, error) {
-	rows, err := db.Query(ctx, `select data from meadow.app_upload_chunks where upload_id = $1 order by part`, uploadID)
+	rows, err := db.Query(ctx, `select data from flutics.app_upload_chunks where upload_id = $1 order by part`, uploadID)
 	if err != nil {
 		return nil, err
 	}
@@ -214,7 +214,7 @@ func (s *Service) ResolveFileArg(ctx context.Context, appID string, arg *manifes
 	var size int
 	var linkHash []byte
 	var consumed *time.Time
-	err := s.DB.QueryRow(ctx, `select content_type, byte_size, link_token_hash, consumed_at from meadow.app_uploads
+	err := s.DB.QueryRow(ctx, `select content_type, byte_size, link_token_hash, consumed_at from flutics.app_uploads
 		where id = $1 and app_id = $2 and expires_at > now()`, raw, appID).Scan(&ct, &size, &linkHash, &consumed)
 	if noRows(err) {
 		return "", errf(400, "unknown or expired upload %q", raw)
@@ -247,7 +247,7 @@ func (s *Service) ResolveFileArg(ctx context.Context, appID string, arg *manifes
 
 // MarkUploadConsumed marks an upload as attached to a row.
 func (s *Service) MarkUploadConsumed(ctx context.Context, uploadID string) error {
-	_, err := s.DB.Exec(ctx, `update meadow.app_uploads set consumed_at = now() where id = $1 and consumed_at is null`, uploadID)
+	_, err := s.DB.Exec(ctx, `update flutics.app_uploads set consumed_at = now() where id = $1 and consumed_at is null`, uploadID)
 	return err
 }
 
@@ -257,9 +257,9 @@ func (s *Service) SignedFileURL(ctx context.Context, appID, uploadID string, id 
 		return "", time.Time{}, err
 	}
 	var epoch int64
-	err := s.DB.QueryRow(ctx, `select w.shares_epoch from meadow.app_uploads u
-		join meadow.apps a on a.id = u.app_id
-		join meadow.workspaces w on w.id = a.workspace_id
+	err := s.DB.QueryRow(ctx, `select w.shares_epoch from flutics.app_uploads u
+		join flutics.apps a on a.id = u.app_id
+		join flutics.workspaces w on w.id = a.workspace_id
 		where u.id = $1 and u.app_id = $2`, uploadID, appID).Scan(&epoch)
 	if err != nil {
 		return "", time.Time{}, err
@@ -271,7 +271,7 @@ func (s *Service) SignedFileURL(ctx context.Context, appID, uploadID string, id 
 }
 
 func signFileToken(secret, uploadID string, exp time.Time, epoch int64) string {
-	mac := hmac.New(sha256.New, []byte("meadow-file:"+secret))
+	mac := hmac.New(sha256.New, []byte("flutics-file:"+secret))
 	mac.Write([]byte(uploadID))
 	mac.Write([]byte(fmt.Sprintf(":%d:%d", exp.Unix(), epoch)))
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
@@ -304,7 +304,7 @@ func verifyFileToken(secret, uploadID string, expUnix int64, sig string, epoch i
 
 func (s *Service) assertFileAccess(ctx context.Context, appID, uploadID string, id *Identity) error {
 	var linkHash []byte
-	err := s.DB.QueryRow(ctx, `select link_token_hash from meadow.app_uploads where id = $1 and app_id = $2 and expires_at > now()`, uploadID, appID).Scan(&linkHash)
+	err := s.DB.QueryRow(ctx, `select link_token_hash from flutics.app_uploads where id = $1 and app_id = $2 and expires_at > now()`, uploadID, appID).Scan(&linkHash)
 	if noRows(err) {
 		return ErrNotFound
 	}
@@ -329,9 +329,9 @@ func (s *Service) OpenSignedUpload(ctx context.Context, uploadID string, expUnix
 	var key, ct string
 	var epoch int64
 	err := s.DB.QueryRow(ctx, `select coalesce(u.storage_key,''), u.content_type, w.shares_epoch
-		from meadow.app_uploads u
-		join meadow.apps a on a.id = u.app_id
-		join meadow.workspaces w on w.id = a.workspace_id
+		from flutics.app_uploads u
+		join flutics.apps a on a.id = u.app_id
+		join flutics.workspaces w on w.id = a.workspace_id
 		where u.id = $1 and u.expires_at > now()`, uploadID).Scan(&key, &ct, &epoch)
 	if noRows(err) {
 		return nil, "", ErrNotFound
@@ -375,8 +375,8 @@ func (s *Service) UploadUsage(ctx context.Context) ([]UploadUsageRow, error) {
 		count(u.id)::bigint,
 		coalesce(sum(u.byte_size),0)::bigint,
 		count(u.id) filter (where u.consumed_at is null and u.expires_at > now())::bigint
-		from meadow.apps a
-		left join meadow.app_uploads u on u.app_id = a.id
+		from flutics.apps a
+		left join flutics.app_uploads u on u.app_id = a.id
 		where a.kind = 'app'
 		group by a.id, a.slug, a.name
 		order by a.slug`)

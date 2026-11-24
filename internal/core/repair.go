@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/meadow-platform/meadow/internal/manifest"
+	"github.com/flutics/flutics/internal/manifest"
 )
 
 // RepairDatabase recreates missing per-app Postgres roles, RLS policies, grants,
@@ -13,8 +13,8 @@ import (
 // repeatedly (for example after a logical restore).
 func (s *Service) RepairDatabase(ctx context.Context, log *slog.Logger) (int, error) {
 	rows, err := s.DB.Query(ctx, `select a.id, a.workspace_id, a.schema_name, v.manifest
-		from meadow.apps a
-		join meadow.app_versions v on v.id = a.current_version_id
+		from flutics.apps a
+		join flutics.app_versions v on v.id = a.current_version_id
 		where a.current_version_id is not null
 		order by a.slug`)
 	if err != nil {
@@ -53,7 +53,7 @@ func (s *Service) RepairDatabase(ctx context.Context, log *slog.Logger) (int, er
 			return 0, err
 		}
 		defer tx.Rollback(ctx)
-		if _, err := tx.Exec(ctx, fmt.Sprintf(`set local search_path = %s, meadow_rt, pg_catalog`, manifest.QuoteIdent(a.schema))); err != nil {
+		if _, err := tx.Exec(ctx, fmt.Sprintf(`set local search_path = %s, flutics_rt, pg_catalog`, manifest.QuoteIdent(a.schema))); err != nil {
 			return 0, err
 		}
 		for _, st := range steps {

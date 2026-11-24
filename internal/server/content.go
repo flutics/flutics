@@ -12,13 +12,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/approute"
-	"github.com/meadow-platform/meadow/internal/auth"
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/events"
-	"github.com/meadow-platform/meadow/internal/logx"
-	"github.com/meadow-platform/meadow/internal/metrics"
-	"github.com/meadow-platform/meadow/internal/toolchain"
+	"github.com/flutics/flutics/internal/approute"
+	"github.com/flutics/flutics/internal/auth"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/events"
+	"github.com/flutics/flutics/internal/logx"
+	"github.com/flutics/flutics/internal/metrics"
+	"github.com/flutics/flutics/internal/toolchain"
 )
 
 // The content origin (e.g. http://127.0.0.1:8081, in production a separate
@@ -40,7 +40,7 @@ var ToolchainModules = map[string]string{
 	"antd":              "antd.js",
 	"@ant-design/icons": "icons.js",
 	"dayjs":             "dayjs.js",
-	"@meadow/sdk":       "sdk.js",
+	"@flutics/sdk":      "sdk.js",
 }
 
 // ContentHandler serves the content origin.
@@ -175,7 +175,7 @@ func (s *Server) renderAppHost(w http.ResponseWriter, r *http.Request, a *core.A
 <title>%s</title>
 <link rel="stylesheet" href="%s">
 <script type="importmap" nonce="%s">%s</script>
-<script type="application/json" id="meadow-config">%s</script>
+<script type="application/json" id="flutics-config">%s</script>
 <script type="module" nonce="%s" src="%s"></script>
 </head>
 <body><div id="root"></div></body>
@@ -199,7 +199,7 @@ func (s *Server) appBundleQualified(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) serveAppBundle(w http.ResponseWriter, r *http.Request, appID, ver string) {
 	var key *string
-	err := s.Svc.DB.QueryRow(r.Context(), `select v.bundle_key from meadow.app_versions v
+	err := s.Svc.DB.QueryRow(r.Context(), `select v.bundle_key from flutics.app_versions v
 		where v.app_id = $1 and v.version = $2 order by v.published_at desc limit 1`, appID, ver).Scan(&key)
 	if err != nil || key == nil {
 		http.NotFound(w, r)

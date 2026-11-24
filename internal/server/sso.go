@@ -12,13 +12,13 @@ import (
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
-	"github.com/meadow-platform/meadow/internal/auth"
-	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/flutics/flutics/internal/auth"
+	"github.com/flutics/flutics/internal/core"
 	"golang.org/x/oauth2"
 )
 
 // OIDC single sign-on. Each workspace may configure its own issuer/client
-// (stored encrypted); MEADOW_OIDC_* provides a global fallback. Uses the
+// (stored encrypted); FLUTICS_OIDC_* provides a global fallback. Uses the
 // authorization code flow with PKCE, state and nonce.
 
 type oidcCache struct {
@@ -164,19 +164,19 @@ func (s *Server) ssoLogin(w http.ResponseWriter, r *http.Request) {
 	st := ssoState{WS: slug, Next: SafeRedirectPath(r.URL.Query().Get("next")), State: auth.NewToken(""), Nonce: auth.NewToken(""), Verifier: oauth2.GenerateVerifier(), Exp: time.Now().Add(10 * time.Minute).Unix()}
 	b, _ := marshalSSOState(st)
 	val := base64.RawURLEncoding.EncodeToString(b) + "." + s.sign(b)
-	http.SetCookie(w, &http.Cookie{Name: "meadow_sso", Value: val, Path: "/sso", HttpOnly: true, Secure: !s.Svc.Cfg.InsecureCookies, SameSite: http.SameSiteLaxMode, MaxAge: 600})
+	http.SetCookie(w, &http.Cookie{Name: "flutics_sso", Value: val, Path: "/sso", HttpOnly: true, Secure: !s.Svc.Cfg.InsecureCookies, SameSite: http.SameSiteLaxMode, MaxAge: 600})
 	u := s.oauthConfig(p, cfg).AuthCodeURL(st.State, oidc.Nonce(st.Nonce), oauth2.S256ChallengeOption(st.Verifier))
 	http.Redirect(w, r, u, http.StatusFound)
 }
 
 func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	ck, err := r.Cookie("meadow_sso")
+	ck, err := r.Cookie("flutics_sso")
 	if err != nil {
 		s.ssoFail(w, r, "Sign-in session expired, try again")
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: "meadow_sso", Value: "", Path: "/sso", MaxAge: -1, HttpOnly: true, Secure: !s.Svc.Cfg.InsecureCookies})
+	http.SetCookie(w, &http.Cookie{Name: "flutics_sso", Value: "", Path: "/sso", MaxAge: -1, HttpOnly: true, Secure: !s.Svc.Cfg.InsecureCookies})
 	raw, sig, _ := strings.Cut(ck.Value, ".")
 	b, err := base64.RawURLEncoding.DecodeString(raw)
 	if err != nil || !s.verifySSOSig(b, sig) {

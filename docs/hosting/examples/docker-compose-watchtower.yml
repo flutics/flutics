@@ -1,29 +1,29 @@
-# Meadow + Watchtower (HTTP-triggered updates only).
-# Watchtower needs access to the Docker socket; keep MEADOW_UPDATER_TOKEN secret.
+# Flutics + Watchtower (HTTP-triggered updates only).
+# Watchtower needs access to the Docker socket; keep FLUTICS_UPDATER_TOKEN secret.
 #
-# Pin Meadow to a major tag (e.g. example/meadow:1) so updates stay on the same
+# Pin Flutics to a major tag (e.g. example/flutics:1) so updates stay on the same
 # major version. Restore: pin the previous tag and restore the pg_dump under
-# MEADOW_DATA_DIR/backups/.
+# FLUTICS_DATA_DIR/backups/.
 #
-# Use a published image built with IMAGE=… so MEADOW_UPDATE_IMAGE is set, or set
-# MEADOW_UPDATE_IMAGE explicitly to the repository you pull (without tag).
+# Use a published image built with IMAGE=… so FLUTICS_UPDATE_IMAGE is set, or set
+# FLUTICS_UPDATE_IMAGE explicitly to the repository you pull (without tag).
 
 services:
-  meadow:
-    image: example/meadow:1
+  flutics:
+    image: example/flutics:1
     labels:
       - com.centurylinklabs.watchtower.enable=true
     environment:
-      MEADOW_PUBLIC_URL: https://meadow.example
-      MEADOW_SECRET: ${MEADOW_SECRET:?}
+      FLUTICS_PUBLIC_URL: https://flutics.example
+      FLUTICS_SECRET: ${FLUTICS_SECRET:?}
       DATABASE_URL: ${DATABASE_URL:?}
-      MEADOW_UPDATER_URL: http://watchtower:8080
-      MEADOW_UPDATER_TOKEN: ${MEADOW_UPDATER_TOKEN:?}
+      FLUTICS_UPDATER_URL: http://watchtower:8080
+      FLUTICS_UPDATER_TOKEN: ${FLUTICS_UPDATER_TOKEN:?}
     ports:
       - "8080:8080"
       - "8081:8081"
     volumes:
-      - meadow-data:/app/data
+      - flutics-data:/app/data
 
   watchtower:
     image: nickfedor/watchtower:1.23.2
@@ -32,11 +32,11 @@ services:
       - --http-api-update
       - --label-enable
     environment:
-      WATCHTOWER_HTTP_API_TOKEN: ${MEADOW_UPDATER_TOKEN:?}
+      WATCHTOWER_HTTP_API_TOKEN: ${FLUTICS_UPDATER_TOKEN:?}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     labels:
       - com.centurylinklabs.watchtower.enable=false
 
 volumes:
-  meadow-data:
+  flutics-data:

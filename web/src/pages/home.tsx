@@ -105,7 +105,7 @@ export function Home() {
               {ws.members} · {ws.groups} groups
             </dd>
             <dt>Connections</dt>
-            <dd>Meadow Postgres</dd>
+            <dd>Flutics Postgres</dd>
             <dt>Your role</dt>
             <dd>
               <span className={'tg' + (role === 'Owner' ? ' g' : '')}>{role}</span>

@@ -5,7 +5,7 @@ export const comparison = {
   asOf: 'November 2026',
   disclaimer:
     'Based on each vendor’s public website and documentation as of November 2026. Products change quickly; check the vendor before deciding. Trademarks belong to their owners.',
-  products: ['Meadow', 'Retool', 'Appsmith', 'Budibase', 'Superblocks', 'Lovable / Bolt', 'Power BI'],
+  products: ['Flutics', 'Retool', 'Appsmith', 'Budibase', 'Superblocks', 'Lovable / Bolt', 'Power BI'],
   rows: [
     {
       label: 'Main use',

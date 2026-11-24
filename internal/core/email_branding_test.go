@@ -6,15 +6,15 @@ import (
 )
 
 func TestEmailBrandingLogoURL(t *testing.T) {
-	u := emailBrandingLogoURL("https://meadow.test", InstanceBranding{LogoKey: "branding/instance/logo"})
-	if u != "https://meadow.test/api/v1/public/branding/logo" {
+	u := emailBrandingLogoURL("https://flutics.test", InstanceBranding{LogoKey: "branding/instance/logo"})
+	if u != "https://flutics.test/api/v1/public/branding/logo" {
 		t.Fatalf("got %q", u)
 	}
-	if emailBrandingLogoURL("https://meadow.test", InstanceBranding{LogoURL: "https://cdn/logo.png"}) != "https://cdn/logo.png" {
+	if emailBrandingLogoURL("https://flutics.test", InstanceBranding{LogoURL: "https://cdn/logo.png"}) != "https://cdn/logo.png" {
 		t.Fatal("external logo url should win")
 	}
-	_, html := wrapEmailBranding("https://meadow.test", InstanceBranding{LogoKey: "branding/instance/logo"}, "hi", "<p>body</p>")
-	if html == "" || !strings.Contains(html, "https://meadow.test/api/v1/public/branding/logo") || !strings.Contains(html, "body") {
+	_, html := wrapEmailBranding("https://flutics.test", InstanceBranding{LogoKey: "branding/instance/logo"}, "hi", "<p>body</p>")
+	if html == "" || !strings.Contains(html, "https://flutics.test/api/v1/public/branding/logo") || !strings.Contains(html, "body") {
 		t.Fatalf("html: %q", html)
 	}
 }

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Smoke-test the public Render demo (defaults match render.yaml).
 set -euo pipefail
-BASE="${MEADOW_PUBLIC_URL:-https://meadow-demo.onrender.com}"
-CONTENT="${MEADOW_CONTENT_URL:-https://meadow-demo-content.onrender.com}"
+BASE="${FLUTICS_PUBLIC_URL:-https://flutics-demo.onrender.com}"
+CONTENT="${FLUTICS_CONTENT_URL:-https://flutics-demo-content.onrender.com}"
 
 echo "==> $BASE /readyz"
 curl -sf "$BASE/readyz" | head -1

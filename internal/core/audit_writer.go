@@ -98,7 +98,7 @@ func (s *Service) insertAuditBatch(ctx context.Context, rows []auditEventRow) er
 		return nil
 	}
 	b := &pgx.Batch{}
-	q := `insert into meadow.audit_events(
+	q := `insert into flutics.audit_events(
 		workspace_id, actor_id, actor_kind, ip, user_agent, action,
 		target_type, target_id, app_slug, request_id, outcome, http_status, details)
 		values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`
@@ -118,7 +118,7 @@ func (s *Service) insertAuditBatch(ctx context.Context, rows []auditEventRow) er
 }
 
 func (s *Service) insertAuditOne(ctx context.Context, r auditEventRow) error {
-	_, err := s.DB.Exec(ctx, `insert into meadow.audit_events(
+	_, err := s.DB.Exec(ctx, `insert into flutics.audit_events(
 		workspace_id, actor_id, actor_kind, ip, user_agent, action,
 		target_type, target_id, app_slug, request_id, outcome, http_status, details)
 		values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
@@ -150,7 +150,7 @@ func detailsJSON(m map[string]any) []byte {
 	return b
 }
 
-// PruneAuditEvents deletes rows older than retentionDays (MEADOW_AUDIT_RETENTION_DAYS).
+// PruneAuditEvents deletes rows older than retentionDays (FLUTICS_AUDIT_RETENTION_DAYS).
 func (s *Service) PruneAuditEvents(ctx context.Context, retentionDays int) (int64, error) {
 	if retentionDays <= 0 {
 		retentionDays = s.Cfg.AuditRetentionDays
@@ -158,7 +158,7 @@ func (s *Service) PruneAuditEvents(ctx context.Context, retentionDays int) (int6
 	if retentionDays <= 0 {
 		retentionDays = 365
 	}
-	tag, err := s.DB.Exec(ctx, `delete from meadow.audit_events where ts < now() - ($1::int * interval '1 day')`, retentionDays)
+	tag, err := s.DB.Exec(ctx, `delete from flutics.audit_events where ts < now() - ($1::int * interval '1 day')`, retentionDays)
 	if err != nil {
 		return 0, err
 	}

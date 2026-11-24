@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flutics/flutics/internal/auth"
+	"github.com/flutics/flutics/internal/rbac"
 	"github.com/jackc/pgx/v5"
-	"github.com/meadow-platform/meadow/internal/auth"
-	"github.com/meadow-platform/meadow/internal/rbac"
 )
 
 type User struct {
@@ -91,11 +91,11 @@ func scanUser(row pgx.Row) (*User, error) {
 }
 
 func (s *Service) GetUser(ctx context.Context, id string) (*User, error) {
-	return scanUser(s.DB.QueryRow(ctx, `select `+userCols+` from meadow.users where id = $1`, id))
+	return scanUser(s.DB.QueryRow(ctx, `select `+userCols+` from flutics.users where id = $1`, id))
 }
 
 func (s *Service) FindUserByEmail(ctx context.Context, email string) (*User, error) {
-	return scanUser(s.DB.QueryRow(ctx, `select `+userCols+` from meadow.users where lower(email) = lower($1)`, strings.TrimSpace(email)))
+	return scanUser(s.DB.QueryRow(ctx, `select `+userCols+` from flutics.users where lower(email) = lower($1)`, strings.TrimSpace(email)))
 }
 
 // CreateUser inserts a user. Password may be empty (SSO/SCIM users).
@@ -115,7 +115,7 @@ func (s *Service) CreateUser(ctx context.Context, orgID, email, name, password, 
 	if name == "" {
 		name = strings.Split(email, "@")[0]
 	}
-	u, err := scanUser(s.DB.QueryRow(ctx, `insert into meadow.users(org_id, email, name, password_hash, source, external_id)
+	u, err := scanUser(s.DB.QueryRow(ctx, `insert into flutics.users(org_id, email, name, password_hash, source, external_id)
 		values ($1,$2,$3,$4,$5,$6) returning `+userCols, orgID, email, name, hash, source, externalID))
 	if isUnique(err) {
 		return nil, errf(409, "a user with this email already exists")
@@ -128,7 +128,7 @@ func (s *Service) SetPassword(ctx context.Context, userID, password string) erro
 	if err != nil {
 		return errf(400, "%v", err)
 	}
-	_, err = s.DB.Exec(ctx, `update meadow.users set password_hash = $2 where id = $1`, userID, h)
+	_, err = s.DB.Exec(ctx, `update flutics.users set password_hash = $2 where id = $1`, userID, h)
 	return err
 }
 
@@ -139,10 +139,10 @@ func (s *Service) SetUserStatus(ctx context.Context, userID, status string) erro
 		return errf(400, "status must be active or suspended")
 	}
 	if isDirectoryStatusChange(ctx) {
-		if _, err := s.DB.Exec(ctx, `update meadow.users set status = $2 where id = $1`, userID, status); err != nil {
+		if _, err := s.DB.Exec(ctx, `update flutics.users set status = $2 where id = $1`, userID, status); err != nil {
 			return err
 		}
-	} else if _, err := s.DB.Exec(ctx, `update meadow.users set status = $2, directory_suspended = false where id = $1`, userID, status); err != nil {
+	} else if _, err := s.DB.Exec(ctx, `update flutics.users set status = $2, directory_suspended = false where id = $1`, userID, status); err != nil {
 		return err
 	}
 	return s.afterUserStatusChange(ctx, userID, status)
@@ -174,13 +174,13 @@ func (s *Service) AddMember(ctx context.Context, wsID, userID, source string) er
 	if err := s.enforceWorkspaceUsersQuota(ctx, wsID); err != nil {
 		return err
 	}
-	_, err := s.DB.Exec(ctx, `insert into meadow.workspace_members(workspace_id, user_id, source) values ($1,$2,$3)`, wsID, userID, source)
+	_, err := s.DB.Exec(ctx, `insert into flutics.workspace_members(workspace_id, user_id, source) values ($1,$2,$3)`, wsID, userID, source)
 	return err
 }
 
 func (s *Service) IsMember(ctx context.Context, wsID, userID string) bool {
 	var ok bool
-	s.DB.QueryRow(ctx, `select exists(select 1 from meadow.workspace_members where workspace_id=$1 and user_id=$2)`, wsID, userID).Scan(&ok)
+	s.DB.QueryRow(ctx, `select exists(select 1 from flutics.workspace_members where workspace_id=$1 and user_id=$2)`, wsID, userID).Scan(&ok)
 	return ok
 }
 
@@ -202,14 +202,14 @@ func (s *Service) RemoveMember(ctx context.Context, wsID, userID string) error {
 // removeMemberTx is RemoveMember inside a caller's transaction, so a
 // deprovision can remove the membership and change the status atomically.
 func removeMemberTx(ctx context.Context, tx pgx.Tx, wsID, userID string) error {
-	tx.Exec(ctx, `delete from meadow.group_members where user_id = $2 and group_id in (select id from meadow.groups where workspace_id = $1)`, wsID, userID)
-	tx.Exec(ctx, `delete from meadow.role_bindings where workspace_id = $1 and subject_type = 'user' and subject_id = $2`, wsID, userID)
-	tx.Exec(ctx, `delete from meadow.shares where subject_type = 'user' and subject_id = $2 and (
-		folder_id in (select id from meadow.folders where workspace_id = $1)
-		or app_id in (select id from meadow.apps where workspace_id = $1))`, wsID, userID)
-	tx.Exec(ctx, `delete from meadow.app_pins where user_id = $2 and app_id in (select id from meadow.apps where workspace_id = $1)`, wsID, userID)
-	tx.Exec(ctx, `update meadow.workspaces set shares_epoch = shares_epoch + 1 where id = $1`, wsID)
-	tag, err := tx.Exec(ctx, `delete from meadow.workspace_members where workspace_id = $1 and user_id = $2`, wsID, userID)
+	tx.Exec(ctx, `delete from flutics.group_members where user_id = $2 and group_id in (select id from flutics.groups where workspace_id = $1)`, wsID, userID)
+	tx.Exec(ctx, `delete from flutics.role_bindings where workspace_id = $1 and subject_type = 'user' and subject_id = $2`, wsID, userID)
+	tx.Exec(ctx, `delete from flutics.shares where subject_type = 'user' and subject_id = $2 and (
+		folder_id in (select id from flutics.folders where workspace_id = $1)
+		or app_id in (select id from flutics.apps where workspace_id = $1))`, wsID, userID)
+	tx.Exec(ctx, `delete from flutics.app_pins where user_id = $2 and app_id in (select id from flutics.apps where workspace_id = $1)`, wsID, userID)
+	tx.Exec(ctx, `update flutics.workspaces set shares_epoch = shares_epoch + 1 where id = $1`, wsID)
+	tag, err := tx.Exec(ctx, `delete from flutics.workspace_members where workspace_id = $1 and user_id = $2`, wsID, userID)
 	if err != nil {
 		return err
 	}
@@ -222,7 +222,7 @@ func removeMemberTx(ctx context.Context, tx pgx.Tx, wsID, userID string) error {
 // ListOrgUsers lists every user in an org, which is the directory an instance
 // SCIM token provisions.
 func (s *Service) ListOrgUsers(ctx context.Context, orgID string) ([]*User, error) {
-	rows, err := s.DB.Query(ctx, `select `+userCols+` from meadow.users where org_id = $1 order by name`, orgID)
+	rows, err := s.DB.Query(ctx, `select `+userCols+` from flutics.users where org_id = $1 order by name`, orgID)
 	if err != nil {
 		return nil, err
 	}
@@ -242,7 +242,7 @@ func (s *Service) ListOrgUsers(ctx context.Context, orgID string) ([]*User, erro
 // removeAllMembersTx deprovisions a person everywhere, for an instance SCIM
 // token that has no single workspace to remove them from.
 func removeAllMembersTx(ctx context.Context, tx pgx.Tx, userID string) error {
-	rows, err := tx.Query(ctx, `select workspace_id::text from meadow.workspace_members where user_id = $1`, userID)
+	rows, err := tx.Query(ctx, `select workspace_id::text from flutics.workspace_members where user_id = $1`, userID)
 	if err != nil {
 		return err
 	}
@@ -269,8 +269,8 @@ func removeAllMembersTx(ctx context.Context, tx pgx.Tx, userID string) error {
 
 // ListMembers lists workspace members with their groups and direct roles.
 func (s *Service) ListMembers(ctx context.Context, wsID string) ([]*User, error) {
-	rows, err := s.DB.Query(ctx, `select `+prefixCols("u.", userCols)+` from meadow.users u
-		join meadow.workspace_members m on m.user_id = u.id where m.workspace_id = $1 order by u.name`, wsID)
+	rows, err := s.DB.Query(ctx, `select `+prefixCols("u.", userCols)+` from flutics.users u
+		join flutics.workspace_members m on m.user_id = u.id where m.workspace_id = $1 order by u.name`, wsID)
 	if err != nil {
 		return nil, err
 	}
@@ -287,7 +287,7 @@ func (s *Service) ListMembers(ctx context.Context, wsID string) ([]*User, error)
 		byID[u.ID] = u
 	}
 	rows.Close()
-	grows, err := s.DB.Query(ctx, `select gm.user_id, g.id, g.name from meadow.group_members gm join meadow.groups g on g.id = gm.group_id
+	grows, err := s.DB.Query(ctx, `select gm.user_id, g.id, g.name from flutics.group_members gm join flutics.groups g on g.id = gm.group_id
 		where g.workspace_id = $1 order by g.name`, wsID)
 	if err != nil {
 		return nil, err
@@ -301,7 +301,7 @@ func (s *Service) ListMembers(ctx context.Context, wsID string) ([]*User, error)
 		}
 	}
 	grows.Close()
-	rrows, err := s.DB.Query(ctx, `select rb.subject_id, r.id, r.name from meadow.role_bindings rb join meadow.roles r on r.id = rb.role_id
+	rrows, err := s.DB.Query(ctx, `select rb.subject_id, r.id, r.name from flutics.role_bindings rb join flutics.roles r on r.id = rb.role_id
 		where rb.workspace_id = $1 and rb.subject_type = 'user' order by r.position`, wsID)
 	if err != nil {
 		return nil, err
@@ -343,11 +343,11 @@ func (s *Service) scanWorkspace(row pgx.Row) (*Workspace, error) {
 }
 
 const wsSelect = `select w.id, w.org_id, o.name, w.slug, w.name,
-	(select count(*) from meadow.workspace_members m where m.workspace_id = w.id)::int,
-	(select count(*) from meadow.groups g where g.workspace_id = w.id)::int,
-	(select count(*) from meadow.apps a where a.workspace_id = w.id and a.current_version_id is not null)::int,
+	(select count(*) from flutics.workspace_members m where m.workspace_id = w.id)::int,
+	(select count(*) from flutics.groups g where g.workspace_id = w.id)::int,
+	(select count(*) from flutics.apps a where a.workspace_id = w.id and a.current_version_id is not null)::int,
 	w.branding
-	from meadow.workspaces w join meadow.orgs o on o.id = w.org_id`
+	from flutics.workspaces w join flutics.orgs o on o.id = w.org_id`
 
 // GetWorkspace looks up a workspace by slug or id.
 func (s *Service) GetWorkspace(ctx context.Context, slugOrID string) (*Workspace, error) {
@@ -370,9 +370,9 @@ func (s *Service) ListUserWorkspaces(ctx context.Context, userID string) ([]*Wor
 	}
 	var q string
 	if u.Kind == "external" {
-		q = wsSelect + ` where w.id in (select workspace_id from meadow.workspace_external_members where user_id = $1) order by w.name`
+		q = wsSelect + ` where w.id in (select workspace_id from flutics.workspace_external_members where user_id = $1) order by w.name`
 	} else {
-		q = wsSelect + ` where w.id in (select workspace_id from meadow.workspace_members where user_id = $1) order by w.name`
+		q = wsSelect + ` where w.id in (select workspace_id from flutics.workspace_members where user_id = $1) order by w.name`
 	}
 	rows, err := s.DB.Query(ctx, q, userID)
 	if err != nil {
@@ -430,7 +430,7 @@ func (s *Service) CreateWorkspace(ctx context.Context, orgID, name, slug, creato
 		return nil, errf(400, "name and a valid slug are required")
 	}
 	var id string
-	err := s.DB.QueryRow(ctx, `insert into meadow.workspaces(org_id, slug, name, created_by) values ($1,$2,$3,$4) returning id`, orgID, slug, name, nullable(creatorID)).Scan(&id)
+	err := s.DB.QueryRow(ctx, `insert into flutics.workspaces(org_id, slug, name, created_by) values ($1,$2,$3,$4) returning id`, orgID, slug, name, nullable(creatorID)).Scan(&id)
 	if isUnique(err) {
 		return nil, errf(409, "a workspace with this slug already exists")
 	}
@@ -459,13 +459,13 @@ func (s *Service) RenameWorkspace(ctx context.Context, wsID, name string) error 
 	if strings.TrimSpace(name) == "" {
 		return errf(400, "name is required")
 	}
-	_, err := s.DB.Exec(ctx, `update meadow.workspaces set name = $2 where id = $1`, wsID, strings.TrimSpace(name))
+	_, err := s.DB.Exec(ctx, `update flutics.workspaces set name = $2 where id = $1`, wsID, strings.TrimSpace(name))
 	return err
 }
 
 // DeleteWorkspace drops the workspace, its apps' schemas and roles.
 func (s *Service) DeleteWorkspace(ctx context.Context, wsID string) error {
-	rows, err := s.DB.Query(ctx, `select id from meadow.apps where workspace_id = $1`, wsID)
+	rows, err := s.DB.Query(ctx, `select id from flutics.apps where workspace_id = $1`, wsID)
 	if err != nil {
 		return err
 	}
@@ -481,7 +481,7 @@ func (s *Service) DeleteWorkspace(ctx context.Context, wsID string) error {
 			return err
 		}
 	}
-	_, err = s.DB.Exec(ctx, `delete from meadow.workspaces where id = $1`, wsID)
+	_, err = s.DB.Exec(ctx, `delete from flutics.workspaces where id = $1`, wsID)
 	return err
 }
 
@@ -489,12 +489,12 @@ func (s *Service) DeleteWorkspace(ctx context.Context, wsID string) error {
 
 func (s *Service) BuiltinRoleID(ctx context.Context, name string) string {
 	var id string
-	s.DB.QueryRow(ctx, `select id from meadow.roles where workspace_id is null and lower(name) = lower($1)`, name).Scan(&id)
+	s.DB.QueryRow(ctx, `select id from flutics.roles where workspace_id is null and lower(name) = lower($1)`, name).Scan(&id)
 	return id
 }
 
 func (s *Service) BindRole(ctx context.Context, wsID, roleID, subjectType, subjectID string) error {
-	_, err := s.DB.Exec(ctx, `insert into meadow.role_bindings(workspace_id, role_id, subject_type, subject_id) values ($1,$2,$3,$4) on conflict do nothing`,
+	_, err := s.DB.Exec(ctx, `insert into flutics.role_bindings(workspace_id, role_id, subject_type, subject_id) values ($1,$2,$3,$4) on conflict do nothing`,
 		wsID, roleID, subjectType, subjectID)
 	return err
 }
@@ -502,10 +502,10 @@ func (s *Service) BindRole(ctx context.Context, wsID, roleID, subjectType, subje
 // ListRoles returns built-in roles plus the workspace's custom roles.
 func (s *Service) ListRoles(ctx context.Context, wsID string) ([]*Role, error) {
 	rows, err := s.DB.Query(ctx, `select r.id, r.name, r.description, r.builtin,
-		coalesce((select array_agg(permission order by permission) from meadow.role_permissions rp where rp.role_id = r.id), '{}'),
-		(select count(*) from meadow.role_bindings b where b.role_id = r.id and b.workspace_id = $1 and b.subject_type='group')::int,
-		(select count(*) from meadow.role_bindings b where b.role_id = r.id and b.workspace_id = $1 and b.subject_type='user')::int
-		from meadow.roles r where r.workspace_id is null or r.workspace_id = $1 order by r.builtin desc, r.position, r.name`, wsID)
+		coalesce((select array_agg(permission order by permission) from flutics.role_permissions rp where rp.role_id = r.id), '{}'),
+		(select count(*) from flutics.role_bindings b where b.role_id = r.id and b.workspace_id = $1 and b.subject_type='group')::int,
+		(select count(*) from flutics.role_bindings b where b.role_id = r.id and b.workspace_id = $1 and b.subject_type='user')::int
+		from flutics.roles r where r.workspace_id is null or r.workspace_id = $1 order by r.builtin desc, r.position, r.name`, wsID)
 	if err != nil {
 		return nil, err
 	}
@@ -538,7 +538,7 @@ func (s *Service) CreateRole(ctx context.Context, wsID, name, desc string, perms
 		return "", err
 	}
 	var id string
-	err := s.DB.QueryRow(ctx, `insert into meadow.roles(workspace_id, name, description) values ($1,$2,$3) returning id`, wsID, strings.TrimSpace(name), desc).Scan(&id)
+	err := s.DB.QueryRow(ctx, `insert into flutics.roles(workspace_id, name, description) values ($1,$2,$3) returning id`, wsID, strings.TrimSpace(name), desc).Scan(&id)
 	if isUnique(err) {
 		return "", errf(409, "a role with this name already exists")
 	}
@@ -550,7 +550,7 @@ func (s *Service) CreateRole(ctx context.Context, wsID, name, desc string, perms
 
 func (s *Service) roleInWorkspace(ctx context.Context, wsID, roleID string) (builtin bool, err error) {
 	var ws *string
-	err = s.DB.QueryRow(ctx, `select workspace_id, builtin from meadow.roles where id = $1`, roleID).Scan(&ws, &builtin)
+	err = s.DB.QueryRow(ctx, `select workspace_id, builtin from flutics.roles where id = $1`, roleID).Scan(&ws, &builtin)
 	if noRows(err) || (ws != nil && *ws != wsID) {
 		return false, ErrNotFound
 	}
@@ -566,7 +566,7 @@ func (s *Service) UpdateRole(ctx context.Context, wsID, roleID string, name, des
 		return errf(400, "built-in roles cannot be changed; create a custom role instead")
 	}
 	if name != nil {
-		if _, err := s.DB.Exec(ctx, `update meadow.roles set name = $2 where id = $1`, roleID, strings.TrimSpace(*name)); err != nil {
+		if _, err := s.DB.Exec(ctx, `update flutics.roles set name = $2 where id = $1`, roleID, strings.TrimSpace(*name)); err != nil {
 			if isUnique(err) {
 				return errf(409, "a role with this name already exists")
 			}
@@ -574,7 +574,7 @@ func (s *Service) UpdateRole(ctx context.Context, wsID, roleID string, name, des
 		}
 	}
 	if desc != nil {
-		s.DB.Exec(ctx, `update meadow.roles set description = $2 where id = $1`, roleID, *desc)
+		s.DB.Exec(ctx, `update flutics.roles set description = $2 where id = $1`, roleID, *desc)
 	}
 	if perms != nil {
 		if err := validPerms(perms); err != nil {
@@ -586,11 +586,11 @@ func (s *Service) UpdateRole(ctx context.Context, wsID, roleID string, name, des
 }
 
 func (s *Service) setRolePerms(ctx context.Context, roleID string, perms []string) error {
-	if _, err := s.DB.Exec(ctx, `delete from meadow.role_permissions where role_id = $1`, roleID); err != nil {
+	if _, err := s.DB.Exec(ctx, `delete from flutics.role_permissions where role_id = $1`, roleID); err != nil {
 		return err
 	}
 	for _, p := range perms {
-		if _, err := s.DB.Exec(ctx, `insert into meadow.role_permissions(role_id, permission) values ($1,$2) on conflict do nothing`, roleID, p); err != nil {
+		if _, err := s.DB.Exec(ctx, `insert into flutics.role_permissions(role_id, permission) values ($1,$2) on conflict do nothing`, roleID, p); err != nil {
 			return err
 		}
 	}
@@ -605,7 +605,7 @@ func (s *Service) DeleteRole(ctx context.Context, wsID, roleID string) error {
 	if builtin {
 		return errf(400, "built-in roles cannot be deleted")
 	}
-	_, err = s.DB.Exec(ctx, `delete from meadow.roles where id = $1`, roleID)
+	_, err = s.DB.Exec(ctx, `delete from flutics.roles where id = $1`, roleID)
 	return err
 }
 
@@ -627,11 +627,11 @@ func (s *Service) SetSubjectRoles(ctx context.Context, wsID, subjectType, subjec
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `delete from meadow.role_bindings where workspace_id = $1 and subject_type = $2 and subject_id = $3`, wsID, subjectType, subjectID); err != nil {
+	if _, err := tx.Exec(ctx, `delete from flutics.role_bindings where workspace_id = $1 and subject_type = $2 and subject_id = $3`, wsID, subjectType, subjectID); err != nil {
 		return err
 	}
 	for _, r := range roleIDs {
-		if _, err := tx.Exec(ctx, `insert into meadow.role_bindings(workspace_id, role_id, subject_type, subject_id) values ($1,$2,$3,$4) on conflict do nothing`, wsID, r, subjectType, subjectID); err != nil {
+		if _, err := tx.Exec(ctx, `insert into flutics.role_bindings(workspace_id, role_id, subject_type, subject_id) values ($1,$2,$3,$4) on conflict do nothing`, wsID, r, subjectType, subjectID); err != nil {
 			return err
 		}
 	}
@@ -642,7 +642,7 @@ func (s *Service) SetSubjectRoles(ctx context.Context, wsID, subjectType, subjec
 
 // ListGroups returns the workspace's groups with members and roles.
 func (s *Service) ListGroups(ctx context.Context, wsID string) ([]*Group, error) {
-	rows, err := s.DB.Query(ctx, `select id, workspace_id, name, slug, description, source, external_id, synced_at from meadow.groups where workspace_id = $1 order by name`, wsID)
+	rows, err := s.DB.Query(ctx, `select id, workspace_id, name, slug, description, source, external_id, synced_at from flutics.groups where workspace_id = $1 order by name`, wsID)
 	if err != nil {
 		return nil, err
 	}
@@ -658,8 +658,8 @@ func (s *Service) ListGroups(ctx context.Context, wsID string) ([]*Group, error)
 		byID[g.ID] = g
 	}
 	rows.Close()
-	mrows, err := s.DB.Query(ctx, `select gm.group_id, u.id, u.name from meadow.group_members gm join meadow.users u on u.id = gm.user_id
-		join meadow.groups g on g.id = gm.group_id where g.workspace_id = $1 order by u.name`, wsID)
+	mrows, err := s.DB.Query(ctx, `select gm.group_id, u.id, u.name from flutics.group_members gm join flutics.users u on u.id = gm.user_id
+		join flutics.groups g on g.id = gm.group_id where g.workspace_id = $1 order by u.name`, wsID)
 	if err != nil {
 		return nil, err
 	}
@@ -672,7 +672,7 @@ func (s *Service) ListGroups(ctx context.Context, wsID string) ([]*Group, error)
 		}
 	}
 	mrows.Close()
-	rrows, err := s.DB.Query(ctx, `select rb.subject_id, r.id, r.name from meadow.role_bindings rb join meadow.roles r on r.id = rb.role_id
+	rrows, err := s.DB.Query(ctx, `select rb.subject_id, r.id, r.name from flutics.role_bindings rb join flutics.roles r on r.id = rb.role_id
 		where rb.workspace_id = $1 and rb.subject_type = 'group' order by r.position, r.name`, wsID)
 	if err != nil {
 		return nil, err
@@ -708,7 +708,7 @@ func (s *Service) CreateGroup(ctx context.Context, wsID, name, desc, source stri
 		return nil, errf(400, "name is required")
 	}
 	var id string
-	err := s.DB.QueryRow(ctx, `insert into meadow.groups(workspace_id, name, slug, description, source, external_id, synced_at)
+	err := s.DB.QueryRow(ctx, `insert into flutics.groups(workspace_id, name, slug, description, source, external_id, synced_at)
 		values ($1,$2,$3,$4,$5,$6, case when $5 in ('scim','oidc','google') then now() end) returning id`, wsID, name, Slugify(name), desc, source, externalID).Scan(&id)
 	if isUnique(err) {
 		return nil, errf(409, "a group with this name already exists")
@@ -725,7 +725,7 @@ func (s *Service) UpdateGroup(ctx context.Context, wsID, groupID string, name, d
 		if n == "" {
 			return errf(400, "name is required")
 		}
-		if _, err := s.DB.Exec(ctx, `update meadow.groups set name = $3, slug = $4 where id = $1 and workspace_id = $2`, groupID, wsID, n, Slugify(n)); err != nil {
+		if _, err := s.DB.Exec(ctx, `update flutics.groups set name = $3, slug = $4 where id = $1 and workspace_id = $2`, groupID, wsID, n, Slugify(n)); err != nil {
 			if isUnique(err) {
 				return errf(409, "a group with this name already exists")
 			}
@@ -733,17 +733,17 @@ func (s *Service) UpdateGroup(ctx context.Context, wsID, groupID string, name, d
 		}
 	}
 	if desc != nil {
-		s.DB.Exec(ctx, `update meadow.groups set description = $3 where id = $1 and workspace_id = $2`, groupID, wsID, *desc)
+		s.DB.Exec(ctx, `update flutics.groups set description = $3 where id = $1 and workspace_id = $2`, groupID, wsID, *desc)
 	}
 	return nil
 }
 
 func (s *Service) DeleteGroup(ctx context.Context, wsID, groupID string) error {
-	tag, err := s.DB.Exec(ctx, `delete from meadow.groups where id = $1 and workspace_id = $2`, groupID, wsID)
+	tag, err := s.DB.Exec(ctx, `delete from flutics.groups where id = $1 and workspace_id = $2`, groupID, wsID)
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	s.DB.Exec(ctx, `delete from meadow.role_bindings where subject_type='group' and subject_id = $1`, groupID)
+	s.DB.Exec(ctx, `delete from flutics.role_bindings where subject_type='group' and subject_id = $1`, groupID)
 	return err
 }
 
@@ -759,22 +759,22 @@ func (s *Service) setGroupMembers(ctx context.Context, wsID, groupID string, use
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `delete from meadow.group_members where group_id = $1`, groupID); err != nil {
+	if _, err := tx.Exec(ctx, `delete from flutics.group_members where group_id = $1`, groupID); err != nil {
 		return err
 	}
 	for _, u := range userIDs {
 		if skipWorkspaceJoin {
 			var inWS bool
-			if err := tx.QueryRow(ctx, `select exists(select 1 from meadow.workspace_members where workspace_id = $1 and user_id = $2)`, wsID, u).Scan(&inWS); err != nil {
+			if err := tx.QueryRow(ctx, `select exists(select 1 from flutics.workspace_members where workspace_id = $1 and user_id = $2)`, wsID, u).Scan(&inWS); err != nil {
 				return err
 			}
 			if !inWS {
 				continue
 			}
-		} else if _, err := tx.Exec(ctx, `insert into meadow.workspace_members(workspace_id, user_id) values ($1,$2) on conflict do nothing`, wsID, u); err != nil {
+		} else if _, err := tx.Exec(ctx, `insert into flutics.workspace_members(workspace_id, user_id) values ($1,$2) on conflict do nothing`, wsID, u); err != nil {
 			return errf(400, "unknown user %s", u)
 		}
-		if _, err := tx.Exec(ctx, `insert into meadow.group_members(group_id, user_id) values ($1,$2) on conflict do nothing`, groupID, u); err != nil {
+		if _, err := tx.Exec(ctx, `insert into flutics.group_members(group_id, user_id) values ($1,$2) on conflict do nothing`, groupID, u); err != nil {
 			return err
 		}
 	}
@@ -785,12 +785,12 @@ func (s *Service) AddGroupMember(ctx context.Context, wsID, groupID, userID stri
 	if err := s.AddMember(ctx, wsID, userID, "local"); err != nil {
 		return err
 	}
-	_, err := s.DB.Exec(ctx, `insert into meadow.group_members(group_id, user_id) values ($1,$2) on conflict do nothing`, groupID, userID)
+	_, err := s.DB.Exec(ctx, `insert into flutics.group_members(group_id, user_id) values ($1,$2) on conflict do nothing`, groupID, userID)
 	return err
 }
 
 func (s *Service) RemoveGroupMember(ctx context.Context, groupID, userID string) error {
-	_, err := s.DB.Exec(ctx, `delete from meadow.group_members where group_id = $1 and user_id = $2`, groupID, userID)
+	_, err := s.DB.Exec(ctx, `delete from flutics.group_members where group_id = $1 and user_id = $2`, groupID, userID)
 	return err
 }
 
@@ -806,9 +806,9 @@ func (s *Service) LoadIdentity(ctx context.Context, userID, wsID string) (*Ident
 // DefaultOrgID returns the deployment's organization.
 func (s *Service) DefaultOrgID(ctx context.Context) (string, error) {
 	var id string
-	err := s.DB.QueryRow(ctx, `select id from meadow.orgs order by created_at limit 1`).Scan(&id)
+	err := s.DB.QueryRow(ctx, `select id from flutics.orgs order by created_at limit 1`).Scan(&id)
 	if noRows(err) {
-		err = s.DB.QueryRow(ctx, `insert into meadow.orgs(slug, name) values ('default', 'Default') returning id`).Scan(&id)
+		err = s.DB.QueryRow(ctx, `insert into flutics.orgs(slug, name) values ('default', 'Default') returning id`).Scan(&id)
 	}
 	return id, err
 }

@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flutics/flutics/internal/auth"
+	"github.com/flutics/flutics/internal/core"
 	"github.com/jackc/pgx/v5"
-	"github.com/meadow-platform/meadow/internal/auth"
-	"github.com/meadow-platform/meadow/internal/core"
 )
 
 const cliCodeTTL = 2 * time.Minute
@@ -27,9 +27,9 @@ type cliAuthorization struct {
 
 var cliAuthorizeTemplate = template.Must(template.New("cli-authorize").Parse(`<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>Authorize Meadow CLI</title>
+<title>Authorize Flutics CLI</title>
 <style>body{font:16px system-ui,sans-serif;max-width:32rem;margin:10vh auto;padding:0 1rem;color:#202124}button{font:inherit;padding:.6rem 1rem}</style>
-<h1>Authorize the Meadow CLI?</h1>
+<h1>Authorize the Flutics CLI?</h1>
 <p>Signed in as {{.Email}}. The CLI will receive an API token for your account.</p>
 <form method="post" action="/cli/authorize">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -98,10 +98,10 @@ func (s *Server) cliAuthorizeApprove(c *Ctx) error {
 	if err != nil {
 		return err
 	}
-	if _, err := s.Svc.DB.Exec(c.R.Context(), `delete from meadow.cli_authorization_codes where expires_at <= now()`); err != nil {
+	if _, err := s.Svc.DB.Exec(c.R.Context(), `delete from flutics.cli_authorization_codes where expires_at <= now()`); err != nil {
 		return err
 	}
-	if _, err := s.Svc.DB.Exec(c.R.Context(), `insert into meadow.cli_authorization_codes(code_hash, user_id, code_challenge, expires_at) values ($1, $2, $3, $4)`, auth.HashToken(code), sess.UserID, challenge, time.Now().Add(cliCodeTTL)); err != nil {
+	if _, err := s.Svc.DB.Exec(c.R.Context(), `insert into flutics.cli_authorization_codes(code_hash, user_id, code_challenge, expires_at) values ($1, $2, $3, $4)`, auth.HashToken(code), sess.UserID, challenge, time.Now().Add(cliCodeTTL)); err != nil {
 		return err
 	}
 
@@ -124,14 +124,14 @@ func (s *Server) cliExchange(c *Ctx) error {
 		return err
 	}
 	var authz cliAuthorization
-	err := s.Svc.DB.QueryRow(c.R.Context(), `delete from meadow.cli_authorization_codes where code_hash = $1 and expires_at > now() returning user_id::text, code_challenge`, auth.HashToken(in.Code)).Scan(&authz.userID, &authz.challenge)
+	err := s.Svc.DB.QueryRow(c.R.Context(), `delete from flutics.cli_authorization_codes where code_hash = $1 and expires_at > now() returning user_id::text, code_challenge`, auth.HashToken(in.Code)).Scan(&authz.userID, &authz.challenge)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && !pkceMatches(authz.challenge, in.Verifier) {
 		return &core.Error{Status: http.StatusBadRequest, Msg: "invalid or expired authorization code"}
 	}
 	if err != nil {
 		return err
 	}
-	raw, token, err := s.Svc.CreateAPIToken(c.R.Context(), authz.userID, "", "meadow CLI", []string{"*"}, 90)
+	raw, token, err := s.Svc.CreateAPIToken(c.R.Context(), authz.userID, "", "flutics CLI", []string{"*"}, 90)
 	if err != nil {
 		return err
 	}

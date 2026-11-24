@@ -1,9 +1,9 @@
 # Alternative to the proxy context: rewrite rules (an .htaccess in the site's
 # document root, or the site's rewrite rules in CyberPanel). Needs the matching
-# extprocessor block in the vhost config. Use meadow_content on the content site.
+# extprocessor block in the vhost config. Use flutics_content on the content site.
 RewriteEngine On
 RewriteCond %{HTTPS} !=on
 RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
 RewriteRule ^(.*)$ https://%{HTTP_HOST}/$1 [R=301,L]
 RewriteCond %{REQUEST_URI} !^/\.well-known/acme-challenge/
-RewriteRule ^(.*)$ HTTP://meadow_app/$1 [P,L]
+RewriteRule ^(.*)$ HTTP://flutics_app/$1 [P,L]

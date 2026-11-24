@@ -31,7 +31,7 @@ export function Footer() {
         <div>
           <a className="brand" href="#top">
             <img src="/favicon.svg" alt="" width={24} height={24} />
-            Meadow
+            Flutics
           </a>
           <p className="muted small">Internal apps as code, governed by Postgres.</p>
         </div>
@@ -58,7 +58,7 @@ export function Footer() {
         </nav>
       </div>
       <div className="wrap foot-base">
-        <span>© {year} Meadow</span>
+        <span>© {year} Flutics</span>
         <span>Photography from Unsplash</span>
       </div>
     </footer>

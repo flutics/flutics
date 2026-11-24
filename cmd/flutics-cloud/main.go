@@ -1,6 +1,6 @@
-// Command meadow-cloud is the Meadow product API: anonymous telemetry collection
+// Command flutics-cloud is the Flutics product API: anonymous telemetry collection
 // and the public release endpoint. It runs its own Postgres schema (cloud.*)
-// and is not required to serve a Meadow installation.
+// and is not required to serve a Flutics installation.
 package main
 
 import (
@@ -24,13 +24,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/flutics/flutics/internal/config"
+	"github.com/flutics/flutics/internal/db"
+	"github.com/flutics/flutics/internal/ratelimit"
+	"github.com/flutics/flutics/internal/telemetry/schema"
+	"github.com/flutics/flutics/internal/version"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/meadow-platform/meadow/internal/config"
-	"github.com/meadow-platform/meadow/internal/db"
-	"github.com/meadow-platform/meadow/internal/ratelimit"
-	"github.com/meadow-platform/meadow/internal/telemetry/schema"
-	"github.com/meadow-platform/meadow/internal/version"
 )
 
 //go:embed migrations/*.sql
@@ -59,10 +59,10 @@ type cloud struct {
 }
 
 func run(log *slog.Logger) error {
-	url := env("MEADOW_CLOUD_DATABASE_URL", env("DATABASE_URL", "postgres://meadow:meadow@localhost:5432/meadow_cloud?sslmode=disable"))
-	addr := env("MEADOW_CLOUD_ADDR", ":8090")
-	admin := env("MEADOW_CLOUD_ADMIN_TOKEN", "")
-	proxies, _ := config.ParseCIDRs(os.Getenv("MEADOW_TRUSTED_PROXIES"))
+	url := env("FLUTICS_CLOUD_DATABASE_URL", env("DATABASE_URL", "postgres://flutics:flutics@localhost:5432/flutics_cloud?sslmode=disable"))
+	addr := env("FLUTICS_CLOUD_ADDR", ":8090")
+	admin := env("FLUTICS_CLOUD_ADMIN_TOKEN", "")
+	proxies, _ := config.ParseCIDRs(os.Getenv("FLUTICS_TRUSTED_PROXIES"))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	p, err := db.OpenWith(ctx, url, db.Options{MaxConns: 10})
@@ -73,8 +73,8 @@ func run(log *slog.Logger) error {
 	if err := migrate(ctx, p); err != nil {
 		return err
 	}
-	if v := os.Getenv("MEADOW_CLOUD_LATEST_VERSION"); v != "" {
-		if err := setLatest(ctx, p, v, os.Getenv("MEADOW_CLOUD_CHANGELOG_URL"), os.Getenv("MEADOW_CLOUD_RELEASE_NOTES")); err != nil {
+	if v := os.Getenv("FLUTICS_CLOUD_LATEST_VERSION"); v != "" {
+		if err := setLatest(ctx, p, v, os.Getenv("FLUTICS_CLOUD_CHANGELOG_URL"), os.Getenv("FLUTICS_CLOUD_RELEASE_NOTES")); err != nil {
 			return err
 		}
 	}
@@ -82,7 +82,7 @@ func run(log *slog.Logger) error {
 	srv := &http.Server{Addr: addr, Handler: c.handler(), ReadHeaderTimeout: 5 * time.Second}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
-	log.Info("meadow-cloud is running", "addr", addr, "version", version.Version)
+	log.Info("flutics-cloud is running", "addr", addr, "version", version.Version)
 	select {
 	case <-ctx.Done():
 	case err := <-errc:
@@ -127,7 +127,7 @@ func setLatest(ctx context.Context, p *pgxpool.Pool, v, changelog, notes string)
 
 func migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	return db.WithLock(ctx, pool, 727101, func(conn *pgxpool.Conn) error {
-		if _, err := conn.Exec(ctx, `create table if not exists public.meadow_cloud_migrations (version text primary key, applied_at timestamptz not null default now())`); err != nil {
+		if _, err := conn.Exec(ctx, `create table if not exists public.flutics_cloud_migrations (version text primary key, applied_at timestamptz not null default now())`); err != nil {
 			return err
 		}
 		entries, err := migrationsFS.ReadDir("migrations")
@@ -143,7 +143,7 @@ func migrate(ctx context.Context, pool *pgxpool.Pool) error {
 		sort.Strings(names)
 		for _, name := range names {
 			var exists bool
-			conn.QueryRow(ctx, `select exists(select 1 from public.meadow_cloud_migrations where version=$1)`, name).Scan(&exists)
+			conn.QueryRow(ctx, `select exists(select 1 from public.flutics_cloud_migrations where version=$1)`, name).Scan(&exists)
 			if exists {
 				continue
 			}
@@ -159,7 +159,7 @@ func migrate(ctx context.Context, pool *pgxpool.Pool) error {
 				tx.Rollback(ctx)
 				return fmt.Errorf("migration %s: %w", name, err)
 			}
-			tx.Exec(ctx, `insert into public.meadow_cloud_migrations(version) values ($1)`, name)
+			tx.Exec(ctx, `insert into public.flutics_cloud_migrations(version) values ($1)`, name)
 			if err := tx.Commit(ctx); err != nil {
 				return err
 			}
@@ -220,7 +220,7 @@ func (c *cloud) latest(w http.ResponseWriter, r *http.Request) {
 	var at time.Time
 	err := c.db.QueryRow(r.Context(), `select version, changelog_url, notes, published_at from cloud.releases where latest order by published_at desc limit 1`).Scan(&v, &url, &notes, &at)
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeJSON(w, 200, map[string]any{"version": version.Version, "changelog_url": "https://github.com/meadow-platform/meadow/releases", "notes": ""})
+		writeJSON(w, 200, map[string]any{"version": version.Version, "changelog_url": "https://github.com/flutics/flutics/releases", "notes": ""})
 		return
 	}
 	if err != nil {

@@ -10,12 +10,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/client"
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/mcpserver"
-	"github.com/meadow-platform/meadow/internal/scaffold"
-	"github.com/meadow-platform/meadow/internal/server"
-	"github.com/meadow-platform/meadow/internal/testdb"
+	"github.com/flutics/flutics/internal/client"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/mcpserver"
+	"github.com/flutics/flutics/internal/scaffold"
+	"github.com/flutics/flutics/internal/server"
+	"github.com/flutics/flutics/internal/testdb"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -32,7 +32,7 @@ func must(t *testing.T, err error) {
 // run_action tool can drive it (actions are opt-in under the default read).
 func allowAgentWrites(t *testing.T, dir string) {
 	t.Helper()
-	p := filepath.Join(dir, "meadow.yaml")
+	p := filepath.Join(dir, "flutics.yaml")
 	b, err := os.ReadFile(p)
 	must(t, err)
 	must(t, os.WriteFile(p, append(b, []byte("\nagent: all\n")...), 0o644))
@@ -58,14 +58,14 @@ func TestCLIAndMCPPublish(t *testing.T) {
 	must(t, err)
 
 	// CLI path
-	t.Setenv("MEADOW_CONFIG_DIR", t.TempDir())
-	t.Setenv("MEADOW_URL", "")
-	t.Setenv("MEADOW_TOKEN", "")
-	t.Setenv("MEADOW_WORKSPACE", "")
+	t.Setenv("FLUTICS_CONFIG_DIR", t.TempDir())
+	t.Setenv("FLUTICS_URL", "")
+	t.Setenv("FLUTICS_TOKEN", "")
+	t.Setenv("FLUTICS_WORKSPACE", "")
 	c := client.New(&client.Config{URL: srv.URL})
 	tok, _, _, err := c.Login("dev@t.test", "correct-horse-1", "")
 	must(t, err)
-	if !strings.HasPrefix(tok, "mdw_pat_") {
+	if !strings.HasPrefix(tok, "flt_pat_") {
 		t.Fatalf("unexpected token %q", tok)
 	}
 	conf := &client.Config{URL: srv.URL, Token: tok, Workspace: "team"}

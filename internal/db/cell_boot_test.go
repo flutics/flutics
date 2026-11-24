@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/db"
-	"github.com/meadow-platform/meadow/internal/org"
-	"github.com/meadow-platform/meadow/internal/testdb"
+	"github.com/flutics/flutics/internal/db"
+	"github.com/flutics/flutics/internal/org"
+	"github.com/flutics/flutics/internal/testdb"
 )
 
 func TestCellModeAppRoleBoot(t *testing.T) {

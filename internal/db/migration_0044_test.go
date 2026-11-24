@@ -20,7 +20,7 @@ func openIdentityMigrationDB(t *testing.T, suffix string) (*pgxpool.Pool, contex
 	if err != nil {
 		t.Fatalf("postgres not available: %v", err)
 	}
-	dbName := "meadow_test_mig_0044_" + suffix
+	dbName := "flutics_test_mig_0044_" + suffix
 	conn.Exec(ctx, `drop database if exists `+dbName+` with (force)`)
 	if _, err := conn.Exec(ctx, `create database `+dbName); err != nil {
 		t.Fatal(err)
@@ -44,13 +44,13 @@ func openIdentityMigrationDB(t *testing.T, suffix string) (*pgxpool.Pool, contex
 
 func identityFixtures(t *testing.T, pool *pgxpool.Pool, ctx context.Context) (orgID, wsA, wsB string) {
 	t.Helper()
-	if err := pool.QueryRow(ctx, `insert into meadow.orgs(slug, name) values ('s','s') returning id::text`).Scan(&orgID); err != nil {
+	if err := pool.QueryRow(ctx, `insert into flutics.orgs(slug, name) values ('s','s') returning id::text`).Scan(&orgID); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(ctx, `insert into meadow.workspaces(org_id, slug, name) values ($1,'a','A') returning id::text`, orgID).Scan(&wsA); err != nil {
+	if err := pool.QueryRow(ctx, `insert into flutics.workspaces(org_id, slug, name) values ($1,'a','A') returning id::text`, orgID).Scan(&wsA); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(ctx, `insert into meadow.workspaces(org_id, slug, name) values ($1,'b','B') returning id::text`, orgID).Scan(&wsB); err != nil {
+	if err := pool.QueryRow(ctx, `insert into flutics.workspaces(org_id, slug, name) values ($1,'b','B') returning id::text`, orgID).Scan(&wsB); err != nil {
 		t.Fatal(err)
 	}
 	return
@@ -62,7 +62,7 @@ func TestMigration0044SingleProviderBecomesInstance(t *testing.T) {
 	pool, ctx := openIdentityMigrationDB(t, "single")
 	_, wsA, wsB := identityFixtures(t, pool, ctx)
 	for _, ws := range []string{wsA, wsB} {
-		if _, err := pool.Exec(ctx, `insert into meadow.idp_configs(workspace_id, issuer, client_id, client_secret_enc, enabled, jit, groups_claim)
+		if _, err := pool.Exec(ctx, `insert into flutics.idp_configs(workspace_id, issuer, client_id, client_secret_enc, enabled, jit, groups_claim)
 			values ($1,'https://idp.test','cid','\x00'::bytea,true,true,'groups')`, ws); err != nil {
 			t.Fatal(err)
 		}
@@ -70,7 +70,7 @@ func TestMigration0044SingleProviderBecomesInstance(t *testing.T) {
 		if ws == wsB {
 			slug = "b"
 		}
-		if _, err := pool.Exec(ctx, `insert into meadow.workspace_sso_domains(domain, workspace_id) values ($1,$2)`, slug+".test", ws); err != nil {
+		if _, err := pool.Exec(ctx, `insert into flutics.workspace_sso_domains(domain, workspace_id) values ($1,$2)`, slug+".test", ws); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -79,7 +79,7 @@ func TestMigration0044SingleProviderBecomesInstance(t *testing.T) {
 	}
 	var issuer, clientID, claim string
 	var enabled, jit bool
-	if err := pool.QueryRow(ctx, `select issuer, client_id, enabled, jit, groups_claim from meadow.idp_configs where workspace_id is null`).
+	if err := pool.QueryRow(ctx, `select issuer, client_id, enabled, jit, groups_claim from flutics.idp_configs where workspace_id is null`).
 		Scan(&issuer, &clientID, &enabled, &jit, &claim); err != nil {
 		t.Fatal(err)
 	}
@@ -87,14 +87,14 @@ func TestMigration0044SingleProviderBecomesInstance(t *testing.T) {
 		t.Fatalf("instance provider = %q %q enabled=%v jit=%v claim=%q", issuer, clientID, enabled, jit, claim)
 	}
 	var workspaceEnabled int
-	if err := pool.QueryRow(ctx, `select count(*) from meadow.idp_configs where workspace_id is not null and enabled`).Scan(&workspaceEnabled); err != nil {
+	if err := pool.QueryRow(ctx, `select count(*) from flutics.idp_configs where workspace_id is not null and enabled`).Scan(&workspaceEnabled); err != nil {
 		t.Fatal(err)
 	}
 	if workspaceEnabled != 0 {
 		t.Fatalf("promoted workspace configs still override the instance provider: %d enabled", workspaceEnabled)
 	}
 	var domainWS string
-	if err := pool.QueryRow(ctx, `select coalesce(workspace_id::text,'') from meadow.workspace_sso_domains where domain = 'a.test'`).Scan(&domainWS); err != nil {
+	if err := pool.QueryRow(ctx, `select coalesce(workspace_id::text,'') from flutics.workspace_sso_domains where domain = 'a.test'`).Scan(&domainWS); err != nil {
 		t.Fatal(err)
 	}
 	if domainWS != "" {
@@ -112,7 +112,7 @@ func TestMigration0044ConflictingProvidersStayDisabled(t *testing.T) {
 		if i == 1 {
 			issuer = "https://two.test"
 		}
-		if _, err := pool.Exec(ctx, `insert into meadow.idp_configs(workspace_id, issuer, client_id, enabled)
+		if _, err := pool.Exec(ctx, `insert into flutics.idp_configs(workspace_id, issuer, client_id, enabled)
 			values ($1,$2,'cid',true)`, ws, issuer); err != nil {
 			t.Fatal(err)
 		}
@@ -121,12 +121,12 @@ func TestMigration0044ConflictingProvidersStayDisabled(t *testing.T) {
 		t.Fatal(err)
 	}
 	var n int
-	pool.QueryRow(ctx, `select count(*) from meadow.idp_configs where workspace_id is null`).Scan(&n)
+	pool.QueryRow(ctx, `select count(*) from flutics.idp_configs where workspace_id is null`).Scan(&n)
 	if n != 0 {
 		t.Fatalf("a conflict must not create an instance provider, got %d", n)
 	}
 	var cfg []byte
-	if err := pool.QueryRow(ctx, `select config from meadow.instance_settings where key = 'sso_migration'`).Scan(&cfg); err != nil {
+	if err := pool.QueryRow(ctx, `select config from flutics.instance_settings where key = 'sso_migration'`).Scan(&cfg); err != nil {
 		t.Fatal(err)
 	}
 	var m map[string]any
@@ -135,7 +135,7 @@ func TestMigration0044ConflictingProvidersStayDisabled(t *testing.T) {
 		t.Fatalf("warning = %v", m["warning"])
 	}
 	// Per-workspace rows are untouched: their sign-in still works.
-	pool.QueryRow(ctx, `select count(*) from meadow.idp_configs where workspace_id is not null and enabled`).Scan(&n)
+	pool.QueryRow(ctx, `select count(*) from flutics.idp_configs where workspace_id is not null and enabled`).Scan(&n)
 	if n != 2 {
 		t.Fatalf("per-workspace providers must stay enabled, got %d", n)
 	}
@@ -151,7 +151,7 @@ func TestMigration0044SameIssuerDifferentClientsStayDisabled(t *testing.T) {
 		if i == 1 {
 			clientID = "client-b"
 		}
-		if _, err := pool.Exec(ctx, `insert into meadow.idp_configs(workspace_id, issuer, client_id, enabled)
+		if _, err := pool.Exec(ctx, `insert into flutics.idp_configs(workspace_id, issuer, client_id, enabled)
 			values ($1,'https://same-idp.test',$2,true)`, ws, clientID); err != nil {
 			t.Fatal(err)
 		}
@@ -160,13 +160,13 @@ func TestMigration0044SameIssuerDifferentClientsStayDisabled(t *testing.T) {
 		t.Fatal(err)
 	}
 	var n int
-	if err := pool.QueryRow(ctx, `select count(*) from meadow.idp_configs where workspace_id is null`).Scan(&n); err != nil {
+	if err := pool.QueryRow(ctx, `select count(*) from flutics.idp_configs where workspace_id is null`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	if n != 0 {
 		t.Fatalf("distinct OIDC clients must not be collapsed into one instance provider; got %d", n)
 	}
-	if err := pool.QueryRow(ctx, `select count(*) from meadow.idp_configs where workspace_id is not null and enabled`).Scan(&n); err != nil {
+	if err := pool.QueryRow(ctx, `select count(*) from flutics.idp_configs where workspace_id is not null and enabled`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	if n != 2 {
@@ -177,12 +177,12 @@ func TestMigration0044SameIssuerDifferentClientsStayDisabled(t *testing.T) {
 func TestMigration0044RerunNoop(t *testing.T) {
 	pool, ctx := openIdentityMigrationDB(t, "noop")
 	_, wsA, _ := identityFixtures(t, pool, ctx)
-	pool.Exec(ctx, `insert into meadow.idp_configs(workspace_id, issuer, client_id, enabled) values ($1,'https://idp.test','cid',true)`, wsA)
+	pool.Exec(ctx, `insert into flutics.idp_configs(workspace_id, issuer, client_id, enabled) values ($1,'https://idp.test','cid',true)`, wsA)
 	if err := applyOneMigration(ctx, pool, "0044_instance_identity.sql"); err != nil {
 		t.Fatal(err)
 	}
 	var before []byte
-	pool.QueryRow(ctx, `select config from meadow.instance_settings where key = 'sso_migration'`).Scan(&before)
+	pool.QueryRow(ctx, `select config from flutics.instance_settings where key = 'sso_migration'`).Scan(&before)
 	body, err := migrationsFS.ReadFile("migrations/0044_instance_identity.sql")
 	if err != nil {
 		t.Fatal(err)
@@ -195,7 +195,7 @@ func TestMigration0044RerunNoop(t *testing.T) {
 		}
 	}
 	var n int
-	pool.QueryRow(ctx, `select count(*) from meadow.idp_configs where workspace_id is null`).Scan(&n)
+	pool.QueryRow(ctx, `select count(*) from flutics.idp_configs where workspace_id is null`).Scan(&n)
 	if n != 1 {
 		t.Fatalf("instance provider count = %d", n)
 	}

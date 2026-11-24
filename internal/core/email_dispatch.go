@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/cluster"
-	"github.com/meadow-platform/meadow/internal/email"
+	"github.com/flutics/flutics/internal/cluster"
+	"github.com/flutics/flutics/internal/email"
 )
 
 var emailBackoff = []time.Duration{
@@ -54,10 +54,10 @@ func (s *Service) claimEmailOutbox(ctx context.Context, nodeID string) []string 
 	if err != nil {
 		return nil
 	}
-	rows, err := tx.Query(ctx, `update meadow.email_outbox o set status = 'sending', locked_until = now() + interval '5 minutes',
+	rows, err := tx.Query(ctx, `update flutics.email_outbox o set status = 'sending', locked_until = now() + interval '5 minutes',
 		locked_by = $1, attempts = attempts + 1, next_attempt_at = now() + interval '5 minutes'
 		where id in (
-			select id from meadow.email_outbox
+			select id from flutics.email_outbox
 			where (status = 'queued' or (status = 'sending' and locked_until < now()))
 				and next_attempt_at <= now()
 			order by next_attempt_at
@@ -87,14 +87,14 @@ func (s *Service) deliverEmail(ctx context.Context, outboxID, nodeID string, sen
 	var attJSON []byte
 	var attempts int
 	err := s.DB.QueryRow(ctx, `select workspace_id, app_slug, subject, coalesce(text_body,''), coalesce(html_body,''), from_addr, coalesce(reply_to,''),
-		to_addrs, cc_addrs, bcc_addrs, message_id, attachments, attempts from meadow.email_outbox where id = $1`, outboxID).
+		to_addrs, cc_addrs, bcc_addrs, message_id, attachments, attempts from flutics.email_outbox where id = $1`, outboxID).
 		Scan(&wsID, &appSlug, &subj, &textBody, &htmlBody, &from, &replyTo, &to, &cc, &bcc, &messageID, &attJSON, &attempts)
 	if err != nil {
 		return
 	}
 	perMin := s.emailMaxPerMinute(ctx, wsID)
 	if !s.Limiter.Allow(ctx, "email:"+wsID, perMin, time.Minute) {
-		_, _ = s.DB.Exec(ctx, `update meadow.email_outbox set status='queued', next_attempt_at=now()+interval '20 seconds',
+		_, _ = s.DB.Exec(ctx, `update flutics.email_outbox set status='queued', next_attempt_at=now()+interval '20 seconds',
 			attempts = greatest(attempts-1,0), locked_until=null where id=$1`, outboxID)
 		return
 	}
@@ -137,11 +137,11 @@ func (s *Service) deliverEmail(ctx context.Context, outboxID, nodeID string, sen
 			return
 		}
 		delay := emailBackoff[min(attempts-1, len(emailBackoff)-1)]
-		_, _ = s.DB.Exec(ctx, `update meadow.email_outbox set status='queued', next_attempt_at=now()+$2::interval, locked_until=null, last_error=$3
+		_, _ = s.DB.Exec(ctx, `update flutics.email_outbox set status='queued', next_attempt_at=now()+$2::interval, locked_until=null, last_error=$3
 			where id=$1 and status='sending' and locked_by=$4`, outboxID, delay.String(), err.Error(), nodeID)
 		return
 	}
-	tag, _ := s.DB.Exec(ctx, `update meadow.email_outbox set status='sent', sent_at=now(), smtp_response=$2, locked_until=null
+	tag, _ := s.DB.Exec(ctx, `update flutics.email_outbox set status='sent', sent_at=now(), smtp_response=$2, locked_until=null
 		where id=$1 and status='sending' and locked_by=$3`, outboxID, resp, nodeID)
 	if tag.RowsAffected() == 0 {
 		return
@@ -150,7 +150,7 @@ func (s *Service) deliverEmail(ctx context.Context, outboxID, nodeID string, sen
 }
 
 func (s *Service) failEmail(ctx context.Context, id, nodeID, wsID, appSlug, msg string) {
-	tag, _ := s.DB.Exec(ctx, `update meadow.email_outbox set status='failed', last_error=$2, locked_until=null
+	tag, _ := s.DB.Exec(ctx, `update flutics.email_outbox set status='failed', last_error=$2, locked_until=null
 		where id=$1 and status='sending' and locked_by=$3`, id, msg, nodeID)
 	if tag.RowsAffected() > 0 {
 		s.Audit(ctx, wsID, "", "system", "email.failed", id, map[string]any{"app": appSlug})
@@ -159,7 +159,7 @@ func (s *Service) failEmail(ctx context.Context, id, nodeID, wsID, appSlug, msg 
 
 func (s *Service) emailMaxPerMinute(ctx context.Context, wsID string) int {
 	n := 60
-	_ = s.DB.QueryRow(ctx, `select max_per_minute from meadow.workspace_email_settings where workspace_id = $1`, wsID).Scan(&n)
+	_ = s.DB.QueryRow(ctx, `select max_per_minute from flutics.workspace_email_settings where workspace_id = $1`, wsID).Scan(&n)
 	if n <= 0 {
 		n = 60
 	}
@@ -170,7 +170,7 @@ func (s *Service) resolveSMTPEnvelope(ctx context.Context, wsID string) (email.E
 	var enabled, useInst bool
 	var wsSMTP []byte
 	var wsFrom string
-	err := s.DB.QueryRow(ctx, `select enabled, use_instance_smtp, smtp, from_address from meadow.workspace_email_settings where workspace_id = $1`,
+	err := s.DB.QueryRow(ctx, `select enabled, use_instance_smtp, smtp, from_address from flutics.workspace_email_settings where workspace_id = $1`,
 		wsID).Scan(&enabled, &useInst, &wsSMTP, &wsFrom)
 	if noRows(err) {
 		enabled = true
@@ -211,7 +211,7 @@ func (s *Service) resolveSMTPEnvelope(ctx context.Context, wsID string) (email.E
 
 // EmailMaintenanceJob reclaims expired email leases.
 func (s *Service) EmailMaintenanceJob(ctx context.Context) error {
-	_, err := s.DB.Exec(ctx, `update meadow.email_outbox set status='queued', locked_until=null, locked_by=null
+	_, err := s.DB.Exec(ctx, `update flutics.email_outbox set status='queued', locked_until=null, locked_by=null
 		where status='sending' and locked_until < now()`)
 	if err != nil {
 		return err
@@ -303,7 +303,7 @@ func (s *Service) loadEmailAttachments(ctx context.Context, raw []byte) ([]email
 
 func (s *Service) readUploadBytes(ctx context.Context, uploadID string) ([]byte, string, error) {
 	var key, ct string
-	err := s.DB.QueryRow(ctx, `select coalesce(storage_key,''), content_type from meadow.app_uploads where id = $1 and expires_at > now()`, uploadID).Scan(&key, &ct)
+	err := s.DB.QueryRow(ctx, `select coalesce(storage_key,''), content_type from flutics.app_uploads where id = $1 and expires_at > now()`, uploadID).Scan(&key, &ct)
 	if noRows(err) {
 		return nil, "", errf(404, "attachment upload not found")
 	}

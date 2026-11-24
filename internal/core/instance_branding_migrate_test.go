@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/storage"
-	"github.com/meadow-platform/meadow/internal/testdb"
+	"github.com/flutics/flutics/internal/storage"
+	"github.com/flutics/flutics/internal/testdb"
 )
 
 func TestMigrateInstanceBrandingAssetsFrom172WorkspaceLogo(t *testing.T) {
@@ -22,7 +22,7 @@ func TestMigrateInstanceBrandingAssetsFrom172WorkspaceLogo(t *testing.T) {
 	legacyKey := brandingAssetKey(ws.ID, "logo")
 	must(t, s.Store.Put(ctx, legacyKey, []byte("PNGDATA"), "image/png"))
 	raw, _ := json.Marshal(InstanceBranding{LogoKey: legacyKey, CompanyName: "Co"})
-	_, err = s.DB.Exec(ctx, `insert into meadow.instance_settings(key, config, updated_at) values ($1,$2,now())`, SettingBranding, raw)
+	_, err = s.DB.Exec(ctx, `insert into flutics.instance_settings(key, config, updated_at) values ($1,$2,now())`, SettingBranding, raw)
 	must(t, err)
 	must(t, s.MigrateInstanceBrandingAssets(ctx))
 	b, err := s.GetInstanceBranding(ctx)

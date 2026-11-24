@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/flutics/flutics/internal/auth"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/rbac"
 	"github.com/jackc/pgx/v5"
-	"github.com/meadow-platform/meadow/internal/auth"
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/rbac"
 )
 
 // Options configure the one-time admin bootstrap (no demo apps or seed data).
@@ -23,7 +23,7 @@ type Options struct {
 	WsSlug    string
 }
 
-// Run creates org, workspace and Owner when meadow.users is empty. It is a no-op
+// Run creates org, workspace and Owner when flutics.users is empty. It is a no-op
 // when any user already exists or when email/password are missing.
 func Run(ctx context.Context, s *core.Service, opt Options) error {
 	email := strings.TrimSpace(opt.Email)
@@ -32,7 +32,7 @@ func Run(ctx context.Context, s *core.Service, opt Options) error {
 		return nil
 	}
 	var hasUsers bool
-	if err := s.DB.QueryRow(ctx, `select exists(select 1 from meadow.users)`).Scan(&hasUsers); err != nil {
+	if err := s.DB.QueryRow(ctx, `select exists(select 1 from flutics.users)`).Scan(&hasUsers); err != nil {
 		return err
 	}
 	if hasUsers {
@@ -72,13 +72,13 @@ func Run(ctx context.Context, s *core.Service, opt Options) error {
 		return err
 	}
 	var ownerRoleID string
-	if err := tx.QueryRow(ctx, `select id from meadow.roles where workspace_id is null and lower(name) = 'owner'`).Scan(&ownerRoleID); err != nil {
+	if err := tx.QueryRow(ctx, `select id from flutics.roles where workspace_id is null and lower(name) = 'owner'`).Scan(&ownerRoleID); err != nil {
 		return err
 	}
 	if err := bindRole(ctx, tx, wsID, ownerRoleID, userID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `update meadow.users set is_instance_admin = true where id = $1`, userID); err != nil {
+	if _, err := tx.Exec(ctx, `update flutics.users set is_instance_admin = true where id = $1`, userID); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -110,23 +110,23 @@ func resolveNames(opt Options) (orgName, orgSlug, wsName, wsSlug string, err err
 func validateBootstrap(email, password, wsName, wsSlug string) error {
 	email = strings.TrimSpace(strings.ToLower(email))
 	if !strings.Contains(email, "@") || len(email) > 254 {
-		return fmt.Errorf("MEADOW_BOOTSTRAP_ADMIN_EMAIL must be a valid email address")
+		return fmt.Errorf("FLUTICS_BOOTSTRAP_ADMIN_EMAIL must be a valid email address")
 	}
 	if len(strings.TrimSpace(password)) < 8 {
-		return fmt.Errorf("MEADOW_BOOTSTRAP_ADMIN_PASSWORD must be at least 8 characters")
+		return fmt.Errorf("FLUTICS_BOOTSTRAP_ADMIN_PASSWORD must be at least 8 characters")
 	}
 	if strings.TrimSpace(wsName) == "" || !core.ValidWorkspaceSlug(wsSlug) {
-		return fmt.Errorf("MEADOW_BOOTSTRAP_WORKSPACE must produce a valid workspace slug (got %q)", wsSlug)
+		return fmt.Errorf("FLUTICS_BOOTSTRAP_WORKSPACE must produce a valid workspace slug (got %q)", wsSlug)
 	}
 	return nil
 }
 
 func ensureOrg(ctx context.Context, tx pgx.Tx, slug, name string) (string, error) {
-	if _, err := tx.Exec(ctx, `insert into meadow.orgs(slug, name) values ($1,$2) on conflict (slug) do nothing`, slug, name); err != nil {
+	if _, err := tx.Exec(ctx, `insert into flutics.orgs(slug, name) values ($1,$2) on conflict (slug) do nothing`, slug, name); err != nil {
 		return "", err
 	}
 	var id string
-	if err := tx.QueryRow(ctx, `select id from meadow.orgs where slug = $1`, slug).Scan(&id); err != nil {
+	if err := tx.QueryRow(ctx, `select id from flutics.orgs where slug = $1`, slug).Scan(&id); err != nil {
 		return "", err
 	}
 	return id, nil
@@ -135,7 +135,7 @@ func ensureOrg(ctx context.Context, tx pgx.Tx, slug, name string) (string, error
 func ensureBootstrapUser(ctx context.Context, tx pgx.Tx, orgID, email, password string) (string, error) {
 	email = strings.TrimSpace(strings.ToLower(email))
 	var id string
-	err := tx.QueryRow(ctx, `select id from meadow.users where lower(email) = lower($1)`, email).Scan(&id)
+	err := tx.QueryRow(ctx, `select id from flutics.users where lower(email) = lower($1)`, email).Scan(&id)
 	if err == nil {
 		return id, nil
 	}
@@ -147,30 +147,30 @@ func ensureBootstrapUser(ctx context.Context, tx pgx.Tx, orgID, email, password 
 		return "", err
 	}
 	name := strings.Split(email, "@")[0]
-	err = tx.QueryRow(ctx, `insert into meadow.users(org_id, email, name, password_hash, source, is_instance_admin)
+	err = tx.QueryRow(ctx, `insert into flutics.users(org_id, email, name, password_hash, source, is_instance_admin)
 		values ($1,$2,$3,$4,'local',true) returning id`, orgID, email, name, hash).Scan(&id)
 	return id, err
 }
 
 func ensureWorkspace(ctx context.Context, tx pgx.Tx, orgID, name, slug, creatorID string) (string, error) {
-	if _, err := tx.Exec(ctx, `insert into meadow.workspaces(org_id, slug, name, created_by) values ($1,$2,$3,$4) on conflict (slug) do nothing`,
+	if _, err := tx.Exec(ctx, `insert into flutics.workspaces(org_id, slug, name, created_by) values ($1,$2,$3,$4) on conflict (slug) do nothing`,
 		orgID, slug, name, creatorID); err != nil {
 		return "", err
 	}
 	var id string
-	if err := tx.QueryRow(ctx, `select id from meadow.workspaces where slug = $1`, slug).Scan(&id); err != nil {
+	if err := tx.QueryRow(ctx, `select id from flutics.workspaces where slug = $1`, slug).Scan(&id); err != nil {
 		return "", err
 	}
 	return id, nil
 }
 
 func ensureMember(ctx context.Context, tx pgx.Tx, wsID, userID string) error {
-	_, err := tx.Exec(ctx, `insert into meadow.workspace_members(workspace_id, user_id, source) values ($1,$2,'local') on conflict do nothing`, wsID, userID)
+	_, err := tx.Exec(ctx, `insert into flutics.workspace_members(workspace_id, user_id, source) values ($1,$2,'local') on conflict do nothing`, wsID, userID)
 	return err
 }
 
 func bindRole(ctx context.Context, tx pgx.Tx, wsID, roleID, userID string) error {
-	_, err := tx.Exec(ctx, `insert into meadow.role_bindings(workspace_id, role_id, subject_type, subject_id) values ($1,$2,'user',$3) on conflict do nothing`,
+	_, err := tx.Exec(ctx, `insert into flutics.role_bindings(workspace_id, role_id, subject_type, subject_id) values ($1,$2,'user',$3) on conflict do nothing`,
 		wsID, roleID, userID)
 	return err
 }

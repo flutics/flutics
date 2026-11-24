@@ -32,7 +32,7 @@ type TemporaryError struct{ Msg string }
 
 func (e *TemporaryError) Error() string { return e.Msg }
 
-// DialFunc dials host:port with Meadow egress controls.
+// DialFunc dials host:port with Flutics egress controls.
 type DialFunc func(ctx context.Context, network, address string) (net.Conn, error)
 
 // SMTP sends raw messages via net/smtp.

@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/snowflake"
-	"github.com/meadow-platform/meadow/internal/vault"
+	"github.com/flutics/flutics/internal/snowflake"
+	"github.com/flutics/flutics/internal/vault"
 )
 
 func TestDeleteAdminConnectionPurgesVault(t *testing.T) {
@@ -26,7 +26,7 @@ func TestDeleteAdminConnectionPurgesVault(t *testing.T) {
 	c, err := f.s.CreateAdminConnection(ctx, f.owner.ID, in)
 	must(t, err)
 	var oauthVault string
-	must(t, f.s.DB.QueryRow(ctx, `select oauth_client_secret_secret from meadow.connections where id=$1`, c.ID).Scan(&oauthVault))
+	must(t, f.s.DB.QueryRow(ctx, `select oauth_client_secret_secret from flutics.connections where id=$1`, c.ID).Scan(&oauthVault))
 	must(t, f.s.putUserRefreshToken(ctx, f.owner.ID, c.ID, "rt-1", f.owner.ID))
 	rtName := userSnowflakeRefreshVaultName(f.owner.ID, c.ID)
 	must(t, f.s.DeleteAdminConnection(ctx, c.ID, f.owner.ID))
@@ -70,7 +70,7 @@ func TestDeleteAdminConnectionPreservesSharedPrivateKey(t *testing.T) {
 		t.Fatalf("shared key removed: %v", err)
 	}
 	var pk string
-	must(t, f.s.DB.QueryRow(ctx, `select private_key_secret from meadow.connections where id=$1`, b.ID).Scan(&pk))
+	must(t, f.s.DB.QueryRow(ctx, `select private_key_secret from flutics.connections where id=$1`, b.ID).Scan(&pk))
 	if pk != shared {
 		t.Fatalf("pk=%q", pk)
 	}

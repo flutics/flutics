@@ -7,7 +7,7 @@ import (
 )
 
 // Usage counts executed queries and actions in memory; Flush adds them to
-// meadow.usage_hourly (additive, so every instance flushes its own counts).
+// flutics.usage_hourly (additive, so every instance flushes its own counts).
 type Usage struct {
 	mu sync.Mutex
 	n  map[string]int64
@@ -34,8 +34,8 @@ func (s *Service) FlushUsage(ctx context.Context) error {
 	u.n = nil
 	u.mu.Unlock()
 	for metric, n := range cur {
-		if _, err := s.DB.Exec(ctx, `insert into meadow.usage_hourly(hour, metric, n) values (date_trunc('hour', now()), $1, $2)
-			on conflict (hour, metric) do update set n = meadow.usage_hourly.n + excluded.n`, metric, n); err != nil {
+		if _, err := s.DB.Exec(ctx, `insert into flutics.usage_hourly(hour, metric, n) values (date_trunc('hour', now()), $1, $2)
+			on conflict (hour, metric) do update set n = flutics.usage_hourly.n + excluded.n`, metric, n); err != nil {
 			u.Add(metric, n)
 			return err
 		}
@@ -64,6 +64,6 @@ func (s *Service) RunUsageFlusher(ctx context.Context) {
 // UsageLast24h sums a metric over the last 24 hours (hour buckets).
 func (s *Service) UsageLast24h(ctx context.Context, metric string) (int64, error) {
 	var n int64
-	err := s.DB.QueryRow(ctx, `select coalesce(sum(n), 0) from meadow.usage_hourly where metric = $1 and hour > now() - interval '24 hours'`, metric).Scan(&n)
+	err := s.DB.QueryRow(ctx, `select coalesce(sum(n), 0) from flutics.usage_hourly where metric = $1 and hour > now() - interval '24 hours'`, metric).Scan(&n)
 	return n, err
 }

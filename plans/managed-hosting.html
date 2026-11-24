@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Managed hosting · Meadow plans</title>
+  <title>Managed hosting · Flutics plans</title>
   <link rel="stylesheet" href="plans.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="inner">
-      <a class="brand" href="index.html"><span class="logo">M</span> Meadow plans</a>
+      <a class="brand" href="index.html"><span class="logo">M</span> Flutics plans</a>
       <nav>
         <a href="index.html">Overview</a>
         <a href="roadmap.html">Roadmap</a>
@@ -29,7 +29,7 @@
     <div class="card">
       <div class="meta"><span class="tag next">Next</span><span>Design, nothing built</span><span>Updated 2026-11-05</span></div>
       <h1>Managed hosting</h1>
-      <p class="lead">A hosted Meadow where we run the platform and the customer gets a dedicated instance: their own <code>meadow-server</code>, their own Postgres, their own secret and their own two hostnames. The first release is concierge — we provision and operate, onboarding and billing stay manual — so design partners can be live before anything is automated.</p>
+      <p class="lead">A hosted Flutics where we run the platform and the customer gets a dedicated instance: their own <code>flutics-server</code>, their own Postgres, their own secret and their own two hostnames. The first release is concierge — we provision and operate, onboarding and billing stay manual — so design partners can be live before anything is automated.</p>
       <div class="stats">
         <div class="stat"><div class="label">Tenancy</div><div class="value">Dedicated</div></div>
         <div class="stat"><div class="label">First release</div><div class="value">Concierge</div></div>
@@ -60,10 +60,10 @@
     <div class="card">
       <h2 id="decision">Decision and scope <a class="anchor" href="#decision">#</a></h2>
       <div class="facts" style="display:block">
-        <p><strong>Tenancy: dedicated instance per customer.</strong> One <code>meadow-server</code> deployment and one Postgres cluster per tenant, on shared infrastructure. The binary, security model and migration path stay exactly as they are today; isolation is a boundary we already understand (container, database, secret, storage prefix) rather than a new one we have to prove inside a shared database.</p>
+        <p><strong>Tenancy: dedicated instance per customer.</strong> One <code>flutics-server</code> deployment and one Postgres cluster per tenant, on shared infrastructure. The binary, security model and migration path stay exactly as they are today; isolation is a boundary we already understand (container, database, secret, storage prefix) rather than a new one we have to prove inside a shared database.</p>
         <p><strong>First release: concierge MVP.</strong> A control plane and a provisioning CLI, one region, one cell, wildcard DNS/TLS, backups, upgrades with rollback, and an admin console. Sales onboarding, plan assignment and invoicing are done by a human. Self-serve signup and Stripe move to phase 2.</p>
       </div>
-      <div class="alert"><strong>Why not shared multi-tenancy first?</strong> Meadow's row-level security is per <em>app</em>, not per <em>organization</em>. In one deployment, every customer's orgs share the same <code>meadow.*</code> tables and the same server role; a bug in platform code or a missing <code>workspace_id</code> predicate crosses customers. Dedicated instances keep the blast radius at one tenant and let us ship a hosted product without a security rewrite. A pooled cell for the free tier is a later cost optimisation, not a launch requirement.</div>
+      <div class="alert"><strong>Why not shared multi-tenancy first?</strong> Flutics's row-level security is per <em>app</em>, not per <em>organization</em>. In one deployment, every customer's orgs share the same <code>flutics.*</code> tables and the same server role; a bug in platform code or a missing <code>workspace_id</code> predicate crosses customers. Dedicated instances keep the blast radius at one tenant and let us ship a hosted product without a security rewrite. A pooled cell for the free tier is a later cost optimisation, not a launch requirement.</div>
       <p><strong>Non-goals for this plan:</strong> a marketplace, per-tenant custom builds, a workflow engine, and anything already listed as deferred in the <a href="roadmap.html#deferred">roadmap</a>. Hosted tenants run the same release as self-hosted; no hosted-only features.</p>
     </div>
 
@@ -74,15 +74,15 @@
         <table>
           <thead><tr><th>Need</th><th>Already in the repo</th><th>Gap</th></tr></thead>
           <tbody>
-            <tr><td>Tenant bootstrap without demo data</td><td><code>MEADOW_BOOTSTRAP_ADMIN_EMAIL</code> / <code>_PASSWORD</code> / <code>_ORG</code> / <code>_WORKSPACE</code> creates one org, one workspace and an Owner; idempotent</td><td>Invite link / forced password change</td></tr>
-            <tr><td>Schema migrations</td><td><code>meadow-server -migrate</code> under advisory locks 727001/727002</td><td>Run as a deploy step and gate on exit code</td></tr>
+            <tr><td>Tenant bootstrap without demo data</td><td><code>FLUTICS_BOOTSTRAP_ADMIN_EMAIL</code> / <code>_PASSWORD</code> / <code>_ORG</code> / <code>_WORKSPACE</code> creates one org, one workspace and an Owner; idempotent</td><td>Invite link / forced password change</td></tr>
+            <tr><td>Schema migrations</td><td><code>flutics-server -migrate</code> under advisory locks 727001/727002</td><td>Run as a deploy step and gate on exit code</td></tr>
             <tr><td>Health</td><td><code>/healthz</code> (liveness) and <code>/readyz</code> (DB, migrations, drain, Redis) on both listeners</td><td>Per-tenant probing and alerting</td></tr>
-            <tr><td>Production hardening</td><td><code>MEADOW_ENV=production</code> strict validation, HSTS, timeouts, trusted proxies</td><td>Nothing; set it per tenant</td></tr>
-            <tr><td>Storage</td><td><code>MEADOW_STORAGE=s3</code>, S3-compatible, encrypted write-only keys</td><td>Per-tenant prefix and IAM condition</td></tr>
+            <tr><td>Production hardening</td><td><code>FLUTICS_ENV=production</code> strict validation, HSTS, timeouts, trusted proxies</td><td>Nothing; set it per tenant</td></tr>
+            <tr><td>Storage</td><td><code>FLUTICS_STORAGE=s3</code>, S3-compatible, encrypted write-only keys</td><td>Per-tenant prefix and IAM condition</td></tr>
             <tr><td>Limits</td><td>Quotas (platform/workspace/app/user) with usage counters; per-app query caps; rate limits</td><td>Plan → quota mapping and seat counting</td></tr>
             <tr><td>Identity</td><td>Local accounts, OIDC SSO, SCIM, PATs, instance admins, instance branding</td><td>Hosted sign-up and org creation</td></tr>
             <tr><td>Email</td><td>Provider-configured transactional email with SMTP outbox</td><td>Per-tenant sender identity</td></tr>
-            <tr><td>Telemetry / release feed</td><td><code>cmd/meadow-cloud</code>: collector, release endpoint, admin stats, embedded migrations, own schema</td><td>Reuse its patterns; do not overload it with billing or PII</td></tr>
+            <tr><td>Telemetry / release feed</td><td><code>cmd/flutics-cloud</code>: collector, release endpoint, admin stats, embedded migrations, own schema</td><td>Reuse its patterns; do not overload it with billing or PII</td></tr>
             <tr><td>Hosting reference</td><td>ECS Fargate + ALB + RDS + S3 + Secrets Manager in <code>docs/hosting/aws.md</code>; drain and rollover in <code>docs/hosting/operations.md</code></td><td>Turn the guide into automation</td></tr>
           </tbody>
         </table>
@@ -94,28 +94,28 @@
       <h2 id="model">Tenancy model: cells and tenants <a class="anchor" href="#model">#</a></h2>
       <p>A <strong>cell</strong> is one region, one cloud account, one load balancer, one bundle bucket, one wildcard DNS zone pair and one Postgres provider account. A <strong>tenant</strong> is one customer inside a cell.</p>
 <pre><code>Cell: us-east-1
-├── ALB (wildcard certs: *.meadow.app, *.meadowapps.net)
-│    ├── acme.meadow.app            → acme-service      → meadow-server :8080
-│    ├── acme.meadowapps.net        → acme-service      → meadow-server :8081
-│    ├── globex.meadow.app          → globex-service    → meadow-server :8080
-│    └── globex.meadowapps.net      → globex-service    → meadow-server :8081
+├── ALB (wildcard certs: *.flutics.app, *.fluticsapps.net)
+│    ├── acme.flutics.app            → acme-service      → flutics-server :8080
+│    ├── acme.fluticsapps.net        → acme-service      → flutics-server :8081
+│    ├── globex.flutics.app          → globex-service    → flutics-server :8080
+│    └── globex.fluticsapps.net      → globex-service    → flutics-server :8081
 ├── ECS Fargate: one service per tenant (1–2 tasks)
 ├── Postgres provider: one cluster per tenant
-│    └── acme  → database "meadow", owner role "meadow", app_* roles
+│    └── acme  → database "flutics", owner role "flutics", app_* roles
 ├── S3: bundles/&lt;tenant&gt;/… (versioned, encrypted, replicated)
-├── Secrets Manager: meadow/&lt;tenant&gt;/secret, meadow/&lt;tenant&gt;/db
+├── Secrets Manager: flutics/&lt;tenant&gt;/secret, flutics/&lt;tenant&gt;/db
 └── Control plane (separate account): tenancy, billing, upgrades, health</code></pre>
       <div class="table-wrap">
         <table>
           <thead><tr><th>Resource</th><th>Per tenant</th><th>Per cell</th></tr></thead>
           <tbody>
-            <tr><td><code>meadow-server</code></td><td>Deployment / ECS service, 1–2 tasks, own task role</td><td>ALB, subnets, NAT</td></tr>
-            <tr><td>Postgres</td><td>Cluster, database, <code>meadow</code> owner, app roles</td><td>Provider account, connection pooler if shared</td></tr>
-            <tr><td>Secrets</td><td><code>MEADOW_SECRET</code>, DB URL, SMTP/OIDC if configured</td><td>KMS key, replication</td></tr>
+            <tr><td><code>flutics-server</code></td><td>Deployment / ECS service, 1–2 tasks, own task role</td><td>ALB, subnets, NAT</td></tr>
+            <tr><td>Postgres</td><td>Cluster, database, <code>flutics</code> owner, app roles</td><td>Provider account, connection pooler if shared</td></tr>
+            <tr><td>Secrets</td><td><code>FLUTICS_SECRET</code>, DB URL, SMTP/OIDC if configured</td><td>KMS key, replication</td></tr>
             <tr><td>Object storage</td><td>Prefix <code>bundles/&lt;tenant&gt;/</code>, IAM condition</td><td>Bucket, lifecycle, replication</td></tr>
-            <tr><td>Hostnames</td><td><code>&lt;slug&gt;.meadow.app</code> and <code>&lt;slug&gt;.meadowapps.net</code></td><td>Wildcard A/ALIAS, wildcard ACM certs</td></tr>
+            <tr><td>Hostnames</td><td><code>&lt;slug&gt;.flutics.app</code> and <code>&lt;slug&gt;.fluticsapps.net</code></td><td>Wildcard A/ALIAS, wildcard ACM certs</td></tr>
             <tr><td>Compute quota</td><td>0.5 vCPU / 1 GB baseline, burst to 2 vCPU</td><td>Account limits, autoscaling policy</td></tr>
-            <tr><td>DB connections</td><td><code>MEADOW_DB_MAX_CONNS=10</code> + 1 LISTEN per task</td><td>Provider max connections</td></tr>
+            <tr><td>DB connections</td><td><code>FLUTICS_DB_MAX_CONNS=10</code> + 1 LISTEN per task</td><td>Provider max connections</td></tr>
           </tbody>
         </table>
       </div>
@@ -126,7 +126,7 @@
 
     <div class="card">
       <h2 id="postgres">Postgres: the role-namespace problem <a class="anchor" href="#postgres">#</a></h2>
-      <p>This is the one constraint that decides the database architecture. Meadow creates a <code>nologin</code> role per app, named from the app id (<code>app_</code> + 12 hex), and does <code>grant &lt;role&gt; to current_user</code> at publish time (<code>internal/manifest/plan.go</code>). The database user therefore needs <code>CREATEROLE</code>, and <strong>Postgres role names are cluster-wide, not database-wide</strong>.</p>
+      <p>This is the one constraint that decides the database architecture. Flutics creates a <code>nologin</code> role per app, named from the app id (<code>app_</code> + 12 hex), and does <code>grant &lt;role&gt; to current_user</code> at publish time (<code>internal/manifest/plan.go</code>). The database user therefore needs <code>CREATEROLE</code>, and <strong>Postgres role names are cluster-wide, not database-wide</strong>.</p>
       <p>On one shared cluster with one database per tenant:</p>
       <ul>
         <li>Role names from different tenants share one namespace. A collision makes the <code>do $$ … create role if not exists</code> block skip creation and then grant the <em>other</em> tenant's role to this tenant.</li>
@@ -148,7 +148,7 @@
       <p>Interface (Go, in <code>internal/control/dbprovider</code>):</p>
 <pre><code>type Provider interface {
     Create(ctx, tenant) (DSN string, err error)
-    Migrate(ctx, tenant, image string) error      // runs meadow-server -migrate
+    Migrate(ctx, tenant, image string) error      // runs flutics-server -migrate
     Snapshot(ctx, tenant) (SnapshotID, error)
     Restore(ctx, tenant, SnapshotID) (DSN string, error)
     Export(ctx, tenant) (io.ReadCloser, error)    // pg_dump
@@ -171,7 +171,7 @@
       </div>
       <p>Prerequisites if we do it:</p>
       <ul>
-        <li>Prefix app roles per tenant (<code>app_&lt;tenant&gt;_&lt;hash&gt;</code>, under 63 characters) through an optional <code>MEADOW_DB_ROLE_PREFIX</code>; leave self-hosted names unchanged.</li>
+        <li>Prefix app roles per tenant (<code>app_&lt;tenant&gt;_&lt;hash&gt;</code>, under 63 characters) through an optional <code>FLUTICS_DB_ROLE_PREFIX</code>; leave self-hosted names unchanged.</li>
         <li><code>REVOKE CONNECT ON DATABASE … FROM PUBLIC</code> and grant the tenant role only.</li>
         <li>Remove <code>CREATEROLE</code> from the tenant role and create app roles from the control plane, or rely on Postgres 16+ semantics and accept the residual risk.</li>
         <li>Per-role <code>CONNECTION LIMIT</code>, <code>statement_timeout</code> and <code>work_mem</code>.</li>
@@ -183,7 +183,7 @@
 
     <div class="card">
       <h2 id="control">Control plane <a class="anchor" href="#control">#</a></h2>
-      <p>New deployable: <code>cmd/meadow-control</code>, with <code>internal/control</code> for the domain logic and its own Postgres database (<code>meadow_control</code>), separate from both tenant databases and <code>meadow-cloud</code>. Keep <code>meadow-cloud</code> for anonymous telemetry and the release feed: it must stay up when the control plane is down, and it must never hold customer PII or billing data.</p>
+      <p>New deployable: <code>cmd/flutics-control</code>, with <code>internal/control</code> for the domain logic and its own Postgres database (<code>flutics_control</code>), separate from both tenant databases and <code>flutics-cloud</code>. Keep <code>flutics-cloud</code> for anonymous telemetry and the release feed: it must stay up when the control plane is down, and it must never hold customer PII or billing data.</p>
       <div class="table-wrap">
         <table>
           <thead><tr><th>Table</th><th>Rows</th><th>Notes</th></tr></thead>
@@ -215,7 +215,7 @@
           </tbody>
         </table>
       </div>
-      <p><strong>CLI</strong> for the concierge phase, so onboarding does not need the UI: <code>meadow-control tenant create --slug acme --name "Acme" --plan team --region us-east-1 --admin-email ops@acme.example</code>, then <code>tenant status</code>, <code>tenant upgrade</code>, <code>tenant export</code>, <code>tenant suspend</code>.</p>
+      <p><strong>CLI</strong> for the concierge phase, so onboarding does not need the UI: <code>flutics-control tenant create --slug acme --name "Acme" --plan team --region us-east-1 --admin-email ops@acme.example</code>, then <code>tenant status</code>, <code>tenant upgrade</code>, <code>tenant export</code>, <code>tenant suspend</code>.</p>
       <p><strong>Admin console</strong>: a small React app (reuse antd) listing tenants with status, version, health, seat count, plan and last backup; tenant detail with deployment history and an audit trail. No customer data is displayed — metadata only.</p>
       <p class="muted">Auth for the console and CLI: OIDC against our own IdP, with an allowlist of staff; no local passwords. Break-glass admin token from Secrets Manager for automation, rotated quarterly.</p>
     </div>
@@ -225,24 +225,24 @@
       <p>The control plane drives the same steps a careful operator would run from <code>docs/hosting/aws.md</code>. Each step is idempotent and recorded so a failed run resumes instead of duplicating resources.</p>
       <ol>
         <li><strong>Reserve</strong> the slug (DNS-safe, unique per cell, reserved list for <code>www</code>, <code>api</code>, <code>admin</code>, <code>app</code>, <code>status</code>).</li>
-        <li><strong>Secrets</strong>: generate <code>MEADOW_SECRET</code> (32 random bytes, hex) and the DB password; write to Secrets Manager under <code>meadow/&lt;tenant&gt;/</code>; store only the ARN.</li>
-        <li><strong>Database</strong>: <code>dbprovider.Create</code> → cluster, database <code>meadow</code>, owner role, TLS-only. Run <code>meadow-server -migrate</code> with the new image before the service starts.</li>
+        <li><strong>Secrets</strong>: generate <code>FLUTICS_SECRET</code> (32 random bytes, hex) and the DB password; write to Secrets Manager under <code>flutics/&lt;tenant&gt;/</code>; store only the ARN.</li>
+        <li><strong>Database</strong>: <code>dbprovider.Create</code> → cluster, database <code>flutics</code>, owner role, TLS-only. Run <code>flutics-server -migrate</code> with the new image before the service starts.</li>
         <li><strong>Storage</strong>: create the tenant prefix (no bucket per tenant); task role may only <code>s3:GetObject/PutObject/DeleteObject/ListBucket</code> on <code>buckets/&lt;cell&gt;/bundles/&lt;tenant&gt;/*</code>.</li>
-        <li><strong>Compute</strong>: register a task definition with <code>MEADOW_ENV=production</code>, <code>MEADOW_PUBLIC_URL</code>, <code>MEADOW_CONTENT_URL</code>, <code>MEADOW_TRUSTED_PROXIES=private</code>, <code>MEADOW_STORAGE=s3</code>, <code>MEADOW_DB_MAX_CONNS=10</code>, <code>MEADOW_TELEMETRY=off</code> (the control plane reports usage instead), <code>MEADOW_BOOTSTRAP_ADMIN_EMAIL</code> and a one-time password. Create the ECS service behind the cell ALB with target groups for :8080 and :8081.</li>
-        <li><strong>Routing</strong>: host-header rules for <code>&lt;slug&gt;.meadow.app</code> and <code>&lt;slug&gt;.meadowapps.net</code>; wildcard DNS and ACM certs already cover them.</li>
+        <li><strong>Compute</strong>: register a task definition with <code>FLUTICS_ENV=production</code>, <code>FLUTICS_PUBLIC_URL</code>, <code>FLUTICS_CONTENT_URL</code>, <code>FLUTICS_TRUSTED_PROXIES=private</code>, <code>FLUTICS_STORAGE=s3</code>, <code>FLUTICS_DB_MAX_CONNS=10</code>, <code>FLUTICS_TELEMETRY=off</code> (the control plane reports usage instead), <code>FLUTICS_BOOTSTRAP_ADMIN_EMAIL</code> and a one-time password. Create the ECS service behind the cell ALB with target groups for :8080 and :8081.</li>
+        <li><strong>Routing</strong>: host-header rules for <code>&lt;slug&gt;.flutics.app</code> and <code>&lt;slug&gt;.fluticsapps.net</code>; wildcard DNS and ACM certs already cover them.</li>
         <li><strong>Verify</strong>: wait for <code>/readyz</code> 200 on both listeners, sign in as the bootstrap admin through a headless browser or API call, publish a smoke app, run a query, delete it. Only then mark <code>active</code>.</li>
         <li><strong>Onboard</strong>: email the owner a sign-in link, the two URLs, the support address and the data region; require a password change at first sign-in.</li>
       </ol>
       <p>Target time to provision: under 5 minutes on Neon, under 15 on RDS. A failed step leaves the tenant in <code>provisioning</code> with the error on the deployment row; a retry resumes. A tenant that fails verification for 24 h is reported to staff and torn down only by an explicit command.</p>
-      <div class="alert warn"><strong>Do not reuse <code>MEADOW_SEED</code>.</strong> Hosted tenants start from the bootstrap admin and an empty workspace. Demo data in a paying tenant is a support ticket waiting to happen, and <code>MEADOW_SEED</code> is rejected under <code>MEADOW_ENV=production</code> anyway.</div>
+      <div class="alert warn"><strong>Do not reuse <code>FLUTICS_SEED</code>.</strong> Hosted tenants start from the bootstrap admin and an empty workspace. Demo data in a paying tenant is a support ticket waiting to happen, and <code>FLUTICS_SEED</code> is rejected under <code>FLUTICS_ENV=production</code> anyway.</div>
     </div>
 
     <div class="card">
       <h2 id="onboarding">Identity and onboarding <a class="anchor" href="#onboarding">#</a></h2>
       <ul>
         <li><strong>Concierge:</strong> the control plane creates the tenant and the bootstrap Owner from the sales conversation. The customer signs in at their own URL. We never hold their password; the one-time password is delivered through a single-use link with a short expiry.</li>
-        <li><strong>Tenant identity is per tenant.</strong> Accounts, sessions, PATs and SSO configuration live in the tenant database. There is no shared Meadow account across tenants in v1. Staff do not have accounts in customer tenants unless explicitly invited.</li>
-        <li><strong>SSO and SCIM</strong> stay where they are: global <code>MEADOW_OIDC_*</code> per tenant, or per-workspace SSO in Settings, with the redirect URI and SCIM base URL derived from <code>&lt;slug&gt;.meadow.app</code>. The provisioning email includes the exact callback URL.</li>
+        <li><strong>Tenant identity is per tenant.</strong> Accounts, sessions, PATs and SSO configuration live in the tenant database. There is no shared Flutics account across tenants in v1. Staff do not have accounts in customer tenants unless explicitly invited.</li>
+        <li><strong>SSO and SCIM</strong> stay where they are: global <code>FLUTICS_OIDC_*</code> per tenant, or per-workspace SSO in Settings, with the redirect URI and SCIM base URL derived from <code>&lt;slug&gt;.flutics.app</code>. The provisioning email includes the exact callback URL.</li>
         <li><strong>Branding</strong> uses instance branding (migration 0036), so a hosted tenant can put its own name and logo on the shell without a custom build.</li>
         <li><strong>Phase 2 sign-up:</strong> email + password or OIDC → verify email → choose slug → provision asynchronously (show progress) → onboarding checklist. Abuse controls: per-IP and per-domain rate limits, disposable-email rejection, CAPTCHA, trial quotas (1 builder, 2 apps, 1 GB, no custom domain), and a manual review queue above a threshold.</li>
         <li><strong>Account deletion and export</strong> are self-serve in phase 2; in the concierge phase the operator runs <code>tenant export</code> and <code>DELETE</code> after a written request.</li>
@@ -266,7 +266,7 @@
         </table>
       </div>
       <p><strong>Why not per-seat.</strong> The cost driver is the dedicated container and database, not the number of people. Per-seat pricing either undercharges a one-builder tenant or discourages the broad viewer adoption the product depends on. A flat band with a 50-user ceiling keeps the price predictable and the margin visible; support and consulting carry the human cost separately.</p>
-      <p><strong>Usage report:</strong> add <code>MEADOW_CONTROL_URL</code> and <code>MEADOW_CONTROL_TOKEN</code> to <code>meadow-server</code>. Once a day as its own cluster job (same <code>meadow.jobs</code> single-sender claim; independent of the telemetry switch), the server posts an HMAC-signed snapshot — tenant id, active users, apps, storage, version — to <code>POST /v1/usage</code>. The report verifies the band, drives quota enforcement and spots abuse; it does not meter invoices. The token is per tenant, write-only, and revoked on suspension. The control plane never connects to a tenant database.</p>
+      <p><strong>Usage report:</strong> add <code>FLUTICS_CONTROL_URL</code> and <code>FLUTICS_CONTROL_TOKEN</code> to <code>flutics-server</code>. Once a day as its own cluster job (same <code>flutics.jobs</code> single-sender claim; independent of the telemetry switch), the server posts an HMAC-signed snapshot — tenant id, active users, apps, storage, version — to <code>POST /v1/usage</code>. The report verifies the band, drives quota enforcement and spots abuse; it does not meter invoices. The token is per tenant, write-only, and revoked on suspension. The control plane never connects to a tenant database.</p>
       <p><strong>Concierge billing:</strong> invoice the flat plan manually from the control plane, with a <code>subscriptions</code> row marked <code>provider=manual</code> and the user band recorded. Consulting and support are separate line items on the same invoice or their own agreement.</p>
       <p><strong>Phase 2 Stripe:</strong> Checkout for subscriptions and Billing Portal for cards and invoices; webhooks for <code>invoice.paid</code>, <code>invoice.payment_failed</code>, <code>customer.subscription.updated/deleted</code>. Plan changes are prorated; there is no seat metering. Dunning: 7-day grace → banner in the shell → read-only (use a <code>suspended</code> flag, not zero quotas) → suspend after 21 days, data retained 30 days.</p>
       <p><strong>Enforcement:</strong> plan limits map to existing quota rows (active users, apps, storage). Crossing the 50-user band prompts an upgrade; it never deletes data. Storage overage is billed or capped per plan, decided before launch.</p>
@@ -276,8 +276,8 @@
       <h2 id="upgrades">Upgrades and rollback <a class="anchor" href="#upgrades">#</a></h2>
       <p>Self-hosted upgrades are admin-triggered and have no automatic rollback. Hosted upgrades must be boring, observable and reversible.</p>
       <ul>
-        <li><strong>Release source:</strong> the control plane tracks the same semver images the release pipeline pushes (<code>ghcr.io/…/meadow:X.Y.Z</code>) by digest. <code>meadow-cloud</code>'s release feed stays the public "latest version" for self-hosters; the control plane has its own desired-version state per cell.</li>
-        <li><strong>Migration policy:</strong> expand/contract only. A migration that drops or renames in the same release as the code change makes rollback unsafe. Add a CI check or review checklist item: every migration in a release must be additive for one minor version. <code>meadow-server -migrate</code> runs as a one-off task before the service update; a non-zero exit blocks the rollout for that tenant.</li>
+        <li><strong>Release source:</strong> the control plane tracks the same semver images the release pipeline pushes (<code>ghcr.io/…/flutics:X.Y.Z</code>) by digest. <code>flutics-cloud</code>'s release feed stays the public "latest version" for self-hosters; the control plane has its own desired-version state per cell.</li>
+        <li><strong>Migration policy:</strong> expand/contract only. A migration that drops or renames in the same release as the code change makes rollback unsafe. Add a CI check or review checklist item: every migration in a release must be additive for one minor version. <code>flutics-server -migrate</code> runs as a one-off task before the service update; a non-zero exit blocks the rollout for that tenant.</li>
         <li><strong>Rollout order:</strong> internal tenant → one design partner → 10% of tenants → the cell. One cell at a time, one tenant at a time within a cell, with a configurable concurrency cap (default 2).</li>
         <li><strong>Health gate:</strong> after the new revision starts, poll <code>/readyz</code> on both listeners and run the smoke check (sign-in, query, publish). If it fails within 10 minutes, restore the previous task definition and mark the tenant <code>degraded</code> with the error. Because migrations are additive, the old image runs against the new schema.</li>
         <li><strong>Version skew:</strong> support the current and previous minor version. Enterprise tenants can pin a version for a quarter; a pinned tenant still gets security patches, which are released as patch versions on the pinned minor when possible.</li>
@@ -294,13 +294,13 @@
           <tbody>
             <tr><td>Tenant Postgres</td><td>Provider PITR (Neon branch / RDS automated backups) + nightly logical <code>pg_dump</code> per tenant to S3</td><td>PITR 7–35 days; dumps 35 days, monthly 12 months</td><td>Logical dump is the per-tenant restore path; PITR is the cluster-level path</td></tr>
             <tr><td>Bundles</td><td>S3 versioning + cross-region replication</td><td>Noncurrent versions 90 days</td><td>Copy prefix to a scratch tenant</td></tr>
-            <tr><td><code>MEADOW_SECRET</code></td><td>Secrets Manager with cross-region replication</td><td>Indefinite, versioned</td><td>Required for app tokens and sealed secrets; losing it forces re-sealing</td></tr>
+            <tr><td><code>FLUTICS_SECRET</code></td><td>Secrets Manager with cross-region replication</td><td>Indefinite, versioned</td><td>Required for app tokens and sealed secrets; losing it forces re-sealing</td></tr>
             <tr><td>Control plane DB</td><td>Provider PITR + nightly dump</td><td>35 days</td><td>Metadata only; tenants keep running if it is down</td></tr>
           </tbody>
         </table>
       </div>
       <div class="alert warn"><strong>PITR is per cluster, not per tenant.</strong> With a shared Postgres provider account, restoring one tenant to a point in time means restoring to a scratch cluster and extracting that tenant's database. That is why the nightly logical dump exists: it makes a single-tenant restore a routine operation instead of an incident. Run a restore drill monthly; write the timing into the runbook.</div>
-      <p><strong>Export</strong> (<code>tenant export</code>) produces a signed, expiring archive: <code>pg_dump --format=custom</code>, the tenant's S3 prefix, all manifests and app versions, and a README with the env vars needed to run it. This serves three purposes: offboarding, moving a tenant between cells, and self-host migration. Import is a phase 3 <code>meadow import</code> command; until then the runbook is manual.</p>
+      <p><strong>Export</strong> (<code>tenant export</code>) produces a signed, expiring archive: <code>pg_dump --format=custom</code>, the tenant's S3 prefix, all manifests and app versions, and a README with the env vars needed to run it. This serves three purposes: offboarding, moving a tenant between cells, and self-host migration. Import is a phase 3 <code>flutics import</code> command; until then the runbook is manual.</p>
       <p><strong>Deletion:</strong> <code>DELETE</code> sets <code>deleted_at</code>, scales the service to zero and revokes the usage token; the tenant has 30 days to export. After 30 days a job drops the database, deletes the prefix and secrets, removes DNS/ALB rules and closes the subscription. <code>control_audit</code> keeps the record without data. Legal holds are a manual flag that blocks the purge job.</p>
       <p><strong>Targets:</strong> RPO 5 minutes (PITR) / 24 hours (logical dumps); RTO 1 hour for a single tenant, 4 hours for a whole cell. Enterprise: 15-minute RPO and a quarterly restore attestation.</p>
     </div>
@@ -308,10 +308,10 @@
     <div class="card">
       <h2 id="domains">Domains, TLS and the two origins <a class="anchor" href="#domains">#</a></h2>
       <ul>
-        <li><strong>Two hostnames per tenant, always.</strong> App origin <code>&lt;slug&gt;.meadow.app</code>, content origin <code>&lt;slug&gt;.meadowapps.net</code>. Different registrable domains, per <a href="production-readiness.html#pr-03">PR-03</a>; CORS, CSP <code>connect-src</code> and <code>frame-ancestors</code> are built from both URLs, so they must be exactly what the browser sees.</li>
-        <li><strong>Wildcard certs per cell</strong> (<code>*.meadow.app</code>, <code>*.meadowapps.net</code>) cover every tenant with no per-tenant ACM call. ACM's wildcard covers exactly one label, which is why the content host is <code>&lt;slug&gt;.meadowapps.net</code> and not <code>apps.&lt;slug&gt;.meadow.app</code>.</li>
-        <li><strong>Custom domains (phase 3):</strong> the customer CNAMEs <code>apps.customer.com</code> to the cell ALB; we issue a per-host ACM cert (DNS validation) and add an ALB rule. The content origin can stay on <code>&lt;slug&gt;.meadowapps.net</code>, which is already cross-site. The console shows the exact CNAME and verification state.</li>
-        <li><strong>No HSTS preload on shared wildcards</strong> until every tenant is HTTPS-only; HSTS is sent per tenant by <code>MEADOW_ENV=production</code>.</li>
+        <li><strong>Two hostnames per tenant, always.</strong> App origin <code>&lt;slug&gt;.flutics.app</code>, content origin <code>&lt;slug&gt;.fluticsapps.net</code>. Different registrable domains, per <a href="production-readiness.html#pr-03">PR-03</a>; CORS, CSP <code>connect-src</code> and <code>frame-ancestors</code> are built from both URLs, so they must be exactly what the browser sees.</li>
+        <li><strong>Wildcard certs per cell</strong> (<code>*.flutics.app</code>, <code>*.fluticsapps.net</code>) cover every tenant with no per-tenant ACM call. ACM's wildcard covers exactly one label, which is why the content host is <code>&lt;slug&gt;.fluticsapps.net</code> and not <code>apps.&lt;slug&gt;.flutics.app</code>.</li>
+        <li><strong>Custom domains (phase 3):</strong> the customer CNAMEs <code>apps.customer.com</code> to the cell ALB; we issue a per-host ACM cert (DNS validation) and add an ALB rule. The content origin can stay on <code>&lt;slug&gt;.fluticsapps.net</code>, which is already cross-site. The console shows the exact CNAME and verification state.</li>
+        <li><strong>No HSTS preload on shared wildcards</strong> until every tenant is HTTPS-only; HSTS is sent per tenant by <code>FLUTICS_ENV=production</code>.</li>
         <li><strong>Cookie scope:</strong> sessions are host-only on the app origin. Because the content origin is a different registrable domain, app code in the iframe cannot set cookies for the app origin.</li>
       </ul>
     </div>
@@ -319,10 +319,10 @@
     <div class="card">
       <h2 id="security">Security and compliance <a class="anchor" href="#security">#</a></h2>
       <ul>
-        <li><strong>Isolation boundary:</strong> container + task IAM role + database cluster + <code>MEADOW_SECRET</code> + S3 prefix. No shared database user, no shared secret, no shared bucket credentials. A control-plane bug can leak metadata but not customer rows.</li>
+        <li><strong>Isolation boundary:</strong> container + task IAM role + database cluster + <code>FLUTICS_SECRET</code> + S3 prefix. No shared database user, no shared secret, no shared bucket credentials. A control-plane bug can leak metadata but not customer rows.</li>
         <li><strong>Least privilege:</strong> each tenant task role can only touch its own prefix and secret; no <code>s3:ListAllMyBuckets</code>, no cross-tenant <code>secretsmanager:GetSecretValue</code>. Network egress goes through the existing webhook/egress allowlists; the tenant cannot reach other tenants' services.</li>
         <li><strong>Staff access:</strong> none by default. Support impersonation, if ever added, is a separate feature with explicit customer consent, a visible banner, an audit event and a time limit. Break-glass database access requires an approval and is recorded in <code>control_audit</code>; the customer is notified.</li>
-        <li><strong>Secrets at rest:</strong> Secrets Manager with a per-cell KMS key; the control plane stores ARNs only. <code>MEADOW_SECRET</code> rotation uses the existing <code>MEADOW_PREVIOUS_SECRET</code> / <code>-reseal</code> path (PR-17) and is a planned maintenance action, not an emergency one.</li>
+        <li><strong>Secrets at rest:</strong> Secrets Manager with a per-cell KMS key; the control plane stores ARNs only. <code>FLUTICS_SECRET</code> rotation uses the existing <code>FLUTICS_PREVIOUS_SECRET</code> / <code>-reseal</code> path (PR-17) and is a planned maintenance action, not an emergency one.</li>
         <li><strong>Supply chain:</strong> digest-pinned images, SBOM and Trivy from CI (PR-12), signed tags, and no <code>latest</code> in production. The control plane refuses an image digest that is not on the allowlist.</li>
         <li><strong>Compliance:</strong> DPA, subprocessor list (cloud, Postgres provider, email, Stripe), data-region statement, retention policy. SOC 2 is a later commitment; the audit and access controls above are the groundwork. External penetration test (PR-19) before the first paying Enterprise tenant.</li>
         <li><strong>Abuse:</strong> per-tenant egress and storage growth alerts, sign-up rate limits, and a kill switch to suspend a tenant without deleting data.</li>
@@ -374,7 +374,7 @@
         <h3><span class="id">MH-1</span> Control plane and one cell <span class="tag p0">P0</span></h3>
         <p class="muted">About 8–10 engineer-days.</p>
         <ul class="checks">
-          <li><code>cmd/meadow-control</code> with <code>tenants</code>, <code>tenant_deployments</code>, <code>tenant_health</code>, <code>control_audit</code>; embedded migrations; admin token + OIDC staff auth.</li>
+          <li><code>cmd/flutics-control</code> with <code>tenants</code>, <code>tenant_deployments</code>, <code>tenant_health</code>, <code>control_audit</code>; embedded migrations; admin token + OIDC staff auth.</li>
           <li><code>dbprovider</code> interface with <code>neon</code>, <code>rds</code> and <code>docker</code> implementations; <code>docker</code> used by tests and a local end-to-end script.</li>
           <li>One AWS cell: ALB, wildcard certs, Route53, S3 bucket, Secrets Manager, ECS cluster, task definitions.</li>
           <li><code>tenant create</code> provisions a tenant end to end in under 5 minutes (Neon) and passes the smoke check.</li>
@@ -396,7 +396,7 @@
         <h3><span class="id">MH-3</span> Concierge launch <span class="tag p1">P1</span></h3>
         <p class="muted">About 5–7 engineer-days.</p>
         <ul class="checks">
-          <li>Usage report in <code>meadow-server</code> (signed, daily, single sender) and seat counting; manual subscription rows and invoices.</li>
+          <li>Usage report in <code>flutics-server</code> (signed, daily, single sender) and seat counting; manual subscription rows and invoices.</li>
           <li>Onboarding email with sign-in link, both URLs, SSO callback, region and support address; forced password change.</li>
           <li>Admin console: tenant list/detail, health, version, seats, deployment history, audit.</li>
           <li>Runbooks: provisioning failure, failed migration, bad release, restore, secret loss, abuse, offboarding.</li>
@@ -411,7 +411,7 @@
           <li>Custom domains with per-host certificates and verification UI.</li>
           <li>Second region (EU) and a data-residency statement.</li>
           <li>EKS cell with one Deployment + Ingress per tenant when ALB rules or density demand it.</li>
-          <li>Self-host ↔ hosted import/export (<code>meadow import</code>), and BYOC provisioning for Enterprise.</li>
+          <li>Self-host ↔ hosted import/export (<code>flutics import</code>), and BYOC provisioning for Enterprise.</li>
         </ul>
       </section>
       <p class="muted">Estimates assume one engineer and reuse of the existing hosting guides. They exclude the external penetration test (PR-19) and legal work (DPA, subprocessors, pricing), which run in parallel.</p>
@@ -423,11 +423,11 @@
         <li><strong>Pricing floor.</strong> Add a 3-seat minimum or a platform fee, or subsidise small tenants with scale-to-zero Postgres? This changes the site's placeholder prices.</li>
         <li><strong>Postgres provider.</strong> Neon for Team and RDS for Enterprise, or RDS-only to keep one vendor? The provider interface keeps this reversible, but the default matters for latency and support.</li>
         <li><strong>Region at launch.</strong> US only, or US + EU? An EU cell is a copy of the runbook plus a residency promise; legal review is the long pole.</li>
-        <li><strong>Custom domains.</strong> Needed by the first design partners, or can everyone live on <code>&lt;slug&gt;.meadow.app</code> for the first quarter?</li>
+        <li><strong>Custom domains.</strong> Needed by the first design partners, or can everyone live on <code>&lt;slug&gt;.flutics.app</code> for the first quarter?</li>
         <li><strong>Tenant admin model.</strong> Is the bootstrap Owner also the billing contact, or does billing live with a separate person/email in the control plane?</li>
         <li><strong>Trial policy.</strong> 14 days without a card, or a permanent free tier with quotas? The latter needs pooled cells to be affordable.</li>
         <li><strong>Support impersonation.</strong> Never, or opt-in with consent and an audit trail? Decide before the first enterprise security review.</li>
-        <li><strong>White-label.</strong> Instance branding already exists; do Enterprise tenants expect the Meadow name removed from emails and the shell?</li>
+        <li><strong>White-label.</strong> Instance branding already exists; do Enterprise tenants expect the Flutics name removed from emails and the shell?</li>
       </ul>
     </div>
   </main>

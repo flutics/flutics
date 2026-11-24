@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/manifest"
+	"github.com/flutics/flutics/internal/manifest"
 )
 
 // ConnectionInfo is a registered external connection. The OAuth client secret
@@ -122,9 +122,9 @@ const connSelect = `select c.id, wc.alias, c.kind, c.account, c.auth_method, wc.
 	c.oauth_client_id,
 	(c.oauth_client_secret_enc is not null or c.oauth_client_secret_secret <> ''), c.default_role,
 	c.default_warehouse, c.warehouses, c.updated_at, coalesce(u.name, '')
-	from meadow.workspace_connections wc
-	join meadow.connections c on c.id = wc.connection_id
-	left join meadow.users u on u.id = c.updated_by`
+	from flutics.workspace_connections wc
+	join flutics.connections c on c.id = wc.connection_id
+	left join flutics.users u on u.id = c.updated_by`
 
 // ListConnections returns a workspace's connections with the apps that use them.
 func (s *Service) ListConnections(ctx context.Context, wsID string) ([]*ConnectionInfo, error) {
@@ -162,7 +162,7 @@ func (s *Service) ListConnections(ctx context.Context, wsID string) ([]*Connecti
 
 // connectionUsers maps connection names to the apps whose live manifest declares them.
 func (s *Service) connectionUsers(ctx context.Context, wsID string) (map[string][]AppName, error) {
-	rows, err := s.DB.Query(ctx, `select a.slug, a.name, v.manifest from meadow.apps a join meadow.app_versions v on v.id = a.current_version_id
+	rows, err := s.DB.Query(ctx, `select a.slug, a.name, v.manifest from flutics.apps a join flutics.app_versions v on v.id = a.current_version_id
 		where a.workspace_id = $1 and jsonb_array_length(coalesce(v.manifest->'connections', '[]')) > 0 order by a.name`, wsID)
 	if err != nil {
 		return nil, err
@@ -222,17 +222,17 @@ func (s *Service) CreateConnection(ctx context.Context, wsID, userID string, in 
 		return nil, err
 	}
 	var id string
-	err := s.DB.QueryRow(ctx, `insert into meadow.connections(origin_workspace_id, name, kind, account, oauth_client_id,
+	err := s.DB.QueryRow(ctx, `insert into flutics.connections(origin_workspace_id, name, kind, account, oauth_client_id,
 		default_role, default_warehouse, warehouses, auth_method, created_by, updated_by) values ($1,$2,$3,$4,$5,$6,$7,$8,'oauth_user',$9,$9) returning id`,
 		wsID, in.Name, in.Kind, in.Account, in.OAuthClientID, in.DefaultRole, in.DefaultWarehouse, in.Warehouses, nullable(userID)).Scan(&id)
 	if err == nil && in.OAuthClientSecret != "" {
 		_, err = s.storeConnectionOAuthSecret(ctx, id, userID, in.OAuthClientSecret)
 	}
 	if err == nil {
-		_, err = s.DB.Exec(ctx, `insert into meadow.connection_availability(connection_id, workspace_id) values ($1,$2) on conflict do nothing`, id, wsID)
+		_, err = s.DB.Exec(ctx, `insert into flutics.connection_availability(connection_id, workspace_id) values ($1,$2) on conflict do nothing`, id, wsID)
 	}
 	if err == nil {
-		_, err = s.DB.Exec(ctx, `insert into meadow.workspace_connections(workspace_id, connection_id, alias, enabled_by) values ($1,$2,$3,$4)
+		_, err = s.DB.Exec(ctx, `insert into flutics.workspace_connections(workspace_id, connection_id, alias, enabled_by) values ($1,$2,$3,$4)
 			on conflict (workspace_id, connection_id) do update set alias = excluded.alias`, wsID, id, in.Name, nullable(userID))
 	}
 	if isUnique(err) {
@@ -265,10 +265,10 @@ func (s *Service) UpdateConnection(ctx context.Context, wsID, id, userID string,
 		}
 		secretChanged = true
 	}
-	if _, err := s.DB.Exec(ctx, `update meadow.connections set account = $3, oauth_client_id = $4,
+	if _, err := s.DB.Exec(ctx, `update flutics.connections set account = $3, oauth_client_id = $4,
 		default_role = $5, default_warehouse = $6, warehouses = $7,
 		updated_by = $8, updated_at = now()
-		where id = $2 and exists(select 1 from meadow.workspace_connections where workspace_id = $1 and connection_id = $2)`,
+		where id = $2 and exists(select 1 from flutics.workspace_connections where workspace_id = $1 and connection_id = $2)`,
 		wsID, id, in.Account, in.OAuthClientID, in.DefaultRole, in.DefaultWarehouse, in.Warehouses, nullable(userID)); err != nil {
 		return nil, err
 	}
@@ -289,10 +289,10 @@ func (s *Service) DeleteConnection(ctx context.Context, wsID, id, userID string)
 		}
 		return errf(409, "%s is used by %s", cur.Name, strings.Join(names, ", "))
 	}
-	if _, err := s.DB.Exec(ctx, `delete from meadow.workspace_connections where workspace_id = $1 and connection_id = $2`, wsID, id); err != nil {
+	if _, err := s.DB.Exec(ctx, `delete from flutics.workspace_connections where workspace_id = $1 and connection_id = $2`, wsID, id); err != nil {
 		return err
 	}
-	if _, err := s.DB.Exec(ctx, `delete from meadow.connections where id = $1 and not exists(select 1 from meadow.workspace_connections where connection_id = $1)`, id); err != nil {
+	if _, err := s.DB.Exec(ctx, `delete from flutics.connections where id = $1 and not exists(select 1 from flutics.workspace_connections where connection_id = $1)`, id); err != nil {
 		return err
 	}
 	s.Audit(ctx, wsID, userID, "", "connection.delete", cur.Name, nil)
@@ -322,7 +322,7 @@ func (s *Service) checkConnections(ctx context.Context, wsID string, m *manifest
 		reg[c.Name] = c
 	}
 	rows.Close()
-	arows, err := s.DB.Query(ctx, `select wc.alias, c.auth_method, c.allowed_roles from meadow.workspace_connections wc join meadow.connections c on c.id = wc.connection_id where wc.workspace_id = $1`, wsID)
+	arows, err := s.DB.Query(ctx, `select wc.alias, c.auth_method, c.allowed_roles from flutics.workspace_connections wc join flutics.connections c on c.id = wc.connection_id where wc.workspace_id = $1`, wsID)
 	if err != nil {
 		return err
 	}

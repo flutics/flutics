@@ -5,8 +5,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/flutics/flutics/internal/configfile"
 	"github.com/jackc/pgx/v5"
-	"github.com/meadow-platform/meadow/internal/configfile"
 )
 
 // IdP group → workspace + role rules (MDW-106).
@@ -48,11 +48,11 @@ func (s *Service) setIdPGroupMembership(ctx context.Context, userID, source stri
 		return 0, 0, err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `delete from meadow.idp_group_members where user_id = $1 and source = $2`, userID, source); err != nil {
+	if _, err := tx.Exec(ctx, `delete from flutics.idp_group_members where user_id = $1 and source = $2`, userID, source); err != nil {
 		return 0, 0, err
 	}
 	for _, gid := range groupIDs {
-		if _, err := tx.Exec(ctx, `insert into meadow.idp_group_members(group_id, user_id, source) values ($1,$2,$3)
+		if _, err := tx.Exec(ctx, `insert into flutics.idp_group_members(group_id, user_id, source) values ($1,$2,$3)
 			on conflict do nothing`, gid, userID, source); err != nil {
 			return 0, 0, err
 		}
@@ -68,8 +68,8 @@ func (s *Service) setIdPGroupMembership(ctx context.Context, userID, source stri
 func (s *Service) ReconcileIdPRoles(ctx context.Context, userID string) (granted, revoked int, err error) {
 	type want struct{ mappingID, wsID, roleID string }
 	rows, err := s.DB.Query(ctx, `select distinct on (m.workspace_id, m.role_id) m.id::text, m.workspace_id::text, m.role_id::text
-		from meadow.idp_group_members gm
-		join meadow.idp_group_mappings m on m.group_id = gm.group_id
+		from flutics.idp_group_members gm
+		join flutics.idp_group_mappings m on m.group_id = gm.group_id
 		where gm.user_id = $1
 		order by m.workspace_id, m.role_id, m.id`, userID)
 	if err != nil {
@@ -99,7 +99,7 @@ func (s *Service) ReconcileIdPRoles(ctx context.Context, userID string) (granted
 	}
 	existing := map[[2]string]held{}
 	grows, err := s.DB.Query(ctx, `select workspace_id::text, role_id::text, coalesce(mapping_id::text,''), added_membership, binding_preexisting
-		from meadow.idp_role_grants where user_id = $1`, userID)
+		from flutics.idp_role_grants where user_id = $1`, userID)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -124,7 +124,7 @@ func (s *Service) ReconcileIdPRoles(ctx context.Context, userID string) (granted
 			// rule-managed role by hand. Re-create it: the rule still selects
 			// the person, and the next sync is the truth.
 			var bound bool
-			if err := s.DB.QueryRow(ctx, `select exists(select 1 from meadow.role_bindings
+			if err := s.DB.QueryRow(ctx, `select exists(select 1 from flutics.role_bindings
 				where workspace_id = $1 and subject_type = 'user' and subject_id = $2 and role_id = $3)`,
 				w.wsID, userID, w.roleID).Scan(&bound); err != nil {
 				return granted, revoked, err
@@ -132,7 +132,7 @@ func (s *Service) ReconcileIdPRoles(ctx context.Context, userID string) (granted
 			if bound {
 				continue
 			}
-			if _, err := s.DB.Exec(ctx, `delete from meadow.idp_role_grants
+			if _, err := s.DB.Exec(ctx, `delete from flutics.idp_role_grants
 				where user_id = $1 and workspace_id = $2 and role_id = $3`, userID, w.wsID, w.roleID); err != nil {
 				return granted, revoked, err
 			}
@@ -153,16 +153,16 @@ func (s *Service) ReconcileIdPRoles(ctx context.Context, userID string) (granted
 			addedMembership = true
 		}
 		var bound bool
-		if err := s.DB.QueryRow(ctx, `select exists(select 1 from meadow.role_bindings
+		if err := s.DB.QueryRow(ctx, `select exists(select 1 from flutics.role_bindings
 			where workspace_id = $1 and subject_type = 'user' and subject_id = $2 and role_id = $3)`,
 			w.wsID, userID, w.roleID).Scan(&bound); err != nil {
 			return granted, revoked, err
 		}
-		if _, err := s.DB.Exec(ctx, `insert into meadow.role_bindings(workspace_id, role_id, subject_type, subject_id)
+		if _, err := s.DB.Exec(ctx, `insert into flutics.role_bindings(workspace_id, role_id, subject_type, subject_id)
 			values ($1,$2,'user',$3) on conflict do nothing`, w.wsID, w.roleID, userID); err != nil {
 			return granted, revoked, err
 		}
-		if _, err := s.DB.Exec(ctx, `insert into meadow.idp_role_grants(user_id, workspace_id, role_id, mapping_id, added_membership, binding_preexisting)
+		if _, err := s.DB.Exec(ctx, `insert into flutics.idp_role_grants(user_id, workspace_id, role_id, mapping_id, added_membership, binding_preexisting)
 			values ($1,$2,$3,$4,$5,$6) on conflict (user_id, workspace_id, role_id) do update
 			set mapping_id = excluded.mapping_id`, userID, w.wsID, w.roleID, w.mappingID, addedMembership, bound); err != nil {
 			return granted, revoked, err
@@ -183,7 +183,7 @@ func (s *Service) ReconcileIdPRoles(ctx context.Context, userID string) (granted
 			continue
 		}
 		if h.preexisting {
-			if _, err := s.DB.Exec(ctx, `delete from meadow.idp_role_grants
+			if _, err := s.DB.Exec(ctx, `delete from flutics.idp_role_grants
 				where user_id = $1 and workspace_id = $2 and role_id = $3`, userID, key[0], key[1]); err != nil {
 				return granted, revoked, err
 			}
@@ -192,11 +192,11 @@ func (s *Service) ReconcileIdPRoles(ctx context.Context, userID string) (granted
 		stale = append(stale, key)
 	}
 	for _, sr := range stale {
-		if _, err := s.DB.Exec(ctx, `delete from meadow.role_bindings
+		if _, err := s.DB.Exec(ctx, `delete from flutics.role_bindings
 			where workspace_id = $1 and subject_type = 'user' and subject_id = $2 and role_id = $3`, sr[0], userID, sr[1]); err != nil {
 			return granted, revoked, err
 		}
-		if _, err := s.DB.Exec(ctx, `delete from meadow.idp_role_grants
+		if _, err := s.DB.Exec(ctx, `delete from flutics.idp_role_grants
 			where user_id = $1 and workspace_id = $2 and role_id = $3`, userID, sr[0], sr[1]); err != nil {
 			return granted, revoked, err
 		}
@@ -215,9 +215,9 @@ func (s *Service) ReconcileIdPRoles(ctx context.Context, userID string) (granted
 func (s *Service) dropMembershipIfUnowned(ctx context.Context, wsID, userID string) error {
 	var keep bool
 	if err := s.DB.QueryRow(ctx, `select
-		exists(select 1 from meadow.idp_role_grants where workspace_id = $1 and user_id = $2)
-		or exists(select 1 from meadow.role_bindings where workspace_id = $1 and subject_type = 'user' and subject_id = $2)
-		or exists(select 1 from meadow.group_members gm join meadow.groups g on g.id = gm.group_id
+		exists(select 1 from flutics.idp_role_grants where workspace_id = $1 and user_id = $2)
+		or exists(select 1 from flutics.role_bindings where workspace_id = $1 and subject_type = 'user' and subject_id = $2)
+		or exists(select 1 from flutics.group_members gm join flutics.groups g on g.id = gm.group_id
 		          where g.workspace_id = $1 and gm.user_id = $2)`,
 		wsID, userID).Scan(&keep); err != nil {
 		return err
@@ -226,21 +226,21 @@ func (s *Service) dropMembershipIfUnowned(ctx context.Context, wsID, userID stri
 		return nil
 	}
 	var added bool
-	if err := s.DB.QueryRow(ctx, `select exists(select 1 from meadow.workspace_members
+	if err := s.DB.QueryRow(ctx, `select exists(select 1 from flutics.workspace_members
 		where workspace_id = $1 and user_id = $2 and source = 'idp')`, wsID, userID).Scan(&added); err != nil {
 		return err
 	}
 	if !added {
 		return nil
 	}
-	_, err := s.DB.Exec(ctx, `delete from meadow.workspace_members where workspace_id = $1 and user_id = $2 and source = 'idp'`, wsID, userID)
+	_, err := s.DB.Exec(ctx, `delete from flutics.workspace_members where workspace_id = $1 and user_id = $2 and source = 'idp'`, wsID, userID)
 	return err
 }
 
 // ClearIdPGroupMembership drops every group the IdP reported for a user, e.g.
 // when they are deprovisioned, and revokes what those groups granted.
 func (s *Service) ClearIdPGroupMembership(ctx context.Context, userID string) (granted, revoked int, err error) {
-	if _, err := s.DB.Exec(ctx, `delete from meadow.idp_group_members where user_id = $1`, userID); err != nil {
+	if _, err := s.DB.Exec(ctx, `delete from flutics.idp_group_members where user_id = $1`, userID); err != nil {
 		return 0, 0, err
 	}
 	return s.ReconcileIdPRoles(ctx, userID)
@@ -262,7 +262,7 @@ func (s *Service) SetSCIMGroupMembers(ctx context.Context, groupKey string, user
 	defer tx.Rollback(ctx)
 	// The group's membership is authoritative for everyone this group used to
 	// hold, not just for the people in the new list.
-	old, err := tx.Query(ctx, `select user_id::text from meadow.idp_group_members where group_id = $1 and source = 'scim'`, gid)
+	old, err := tx.Query(ctx, `select user_id::text from flutics.idp_group_members where group_id = $1 and source = 'scim'`, gid)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -276,11 +276,11 @@ func (s *Service) SetSCIMGroupMembers(ctx context.Context, groupKey string, user
 		affected[id] = true
 	}
 	old.Close()
-	if _, err := tx.Exec(ctx, `delete from meadow.idp_group_members where group_id = $1 and source = 'scim'`, gid); err != nil {
+	if _, err := tx.Exec(ctx, `delete from flutics.idp_group_members where group_id = $1 and source = 'scim'`, gid); err != nil {
 		return 0, 0, err
 	}
 	for _, id := range userIDs {
-		if _, err := tx.Exec(ctx, `insert into meadow.idp_group_members(group_id, user_id, source) values ($1,$2,'scim')
+		if _, err := tx.Exec(ctx, `insert into flutics.idp_group_members(group_id, user_id, source) values ($1,$2,'scim')
 			on conflict do nothing`, gid, id); err != nil {
 			return 0, 0, err
 		}
@@ -307,7 +307,7 @@ func (s *Service) ClearSCIMGroup(ctx context.Context, groupKey string) (granted,
 		return 0, 0, err
 	}
 	gid := groupIDs[0]
-	rows, err := s.DB.Query(ctx, `select user_id::text from meadow.idp_group_members where group_id = $1 and source = 'scim'`, gid)
+	rows, err := s.DB.Query(ctx, `select user_id::text from flutics.idp_group_members where group_id = $1 and source = 'scim'`, gid)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -321,7 +321,7 @@ func (s *Service) ClearSCIMGroup(ctx context.Context, groupKey string) (granted,
 		ids = append(ids, id)
 	}
 	rows.Close()
-	if _, err := s.DB.Exec(ctx, `delete from meadow.idp_group_members where group_id = $1 and source = 'scim'`, gid); err != nil {
+	if _, err := s.DB.Exec(ctx, `delete from flutics.idp_group_members where group_id = $1 and source = 'scim'`, gid); err != nil {
 		return 0, 0, err
 	}
 	for _, id := range ids {
@@ -356,7 +356,7 @@ func (s *Service) upsertIdPGroups(ctx context.Context, keys []string) ([]string,
 	out := make([]string, 0, len(keys))
 	for _, k := range keys {
 		var id string
-		err := s.DB.QueryRow(ctx, `select id::text from meadow.idp_groups where lower(display_name) = lower($1) or external_id = $1
+		err := s.DB.QueryRow(ctx, `select id::text from flutics.idp_groups where lower(display_name) = lower($1) or external_id = $1
 			order by (external_id = $1) desc nulls last limit 1`, k).Scan(&id)
 		if err == nil {
 			out = append(out, id)
@@ -365,9 +365,9 @@ func (s *Service) upsertIdPGroups(ctx context.Context, keys []string) ([]string,
 		if !noRows(err) {
 			return nil, err
 		}
-		if err := s.DB.QueryRow(ctx, `insert into meadow.idp_groups(display_name) values ($1) returning id::text`, k).Scan(&id); err != nil {
+		if err := s.DB.QueryRow(ctx, `insert into flutics.idp_groups(display_name) values ($1) returning id::text`, k).Scan(&id); err != nil {
 			if isUnique(err) {
-				if err := s.DB.QueryRow(ctx, `select id::text from meadow.idp_groups where lower(display_name) = lower($1)`, k).Scan(&id); err != nil {
+				if err := s.DB.QueryRow(ctx, `select id::text from flutics.idp_groups where lower(display_name) = lower($1)`, k).Scan(&id); err != nil {
 					return nil, err
 				}
 			} else {
@@ -383,10 +383,10 @@ func (s *Service) upsertIdPGroups(ctx context.Context, keys []string) ([]string,
 func (s *Service) ListIdPGroupMappings(ctx context.Context) ([]IdPGroupMapping, error) {
 	rows, err := s.DB.Query(ctx, `select m.id::text, g.display_name, coalesce(g.external_id, ''), w.slug, r.name,
 		m.workspace_id::text, m.role_id::text, m.group_id::text
-		from meadow.idp_group_mappings m
-		join meadow.idp_groups g on g.id = m.group_id
-		join meadow.workspaces w on w.id = m.workspace_id
-		join meadow.roles r on r.id = m.role_id
+		from flutics.idp_group_mappings m
+		join flutics.idp_groups g on g.id = m.group_id
+		join flutics.workspaces w on w.id = m.workspace_id
+		join flutics.roles r on r.id = m.role_id
 		order by lower(g.display_name), w.slug, lower(r.name)`)
 	if err != nil {
 		return nil, err
@@ -416,13 +416,13 @@ func (s *Service) SetIdPGroupMappings(ctx context.Context, in []configfile.IdPMa
 	keep := map[triple]bool{}
 	for _, m := range in {
 		var wsID, roleID string
-		if err := tx.QueryRow(ctx, `select id::text from meadow.workspaces where slug = $1`, m.Workspace).Scan(&wsID); err != nil {
+		if err := tx.QueryRow(ctx, `select id::text from flutics.workspaces where slug = $1`, m.Workspace).Scan(&wsID); err != nil {
 			if noRows(err) {
 				return 0, 0, errf(422, "unknown workspace %q in IdP mapping", m.Workspace)
 			}
 			return 0, 0, err
 		}
-		if err := tx.QueryRow(ctx, `select id::text from meadow.roles
+		if err := tx.QueryRow(ctx, `select id::text from flutics.roles
 			where lower(name) = lower($1) and (workspace_id is null or workspace_id = $2) order by workspace_id nulls last limit 1`,
 			m.Role, wsID).Scan(&roleID); err != nil {
 			if noRows(err) {
@@ -431,16 +431,16 @@ func (s *Service) SetIdPGroupMappings(ctx context.Context, in []configfile.IdPMa
 			return 0, 0, err
 		}
 		var groupID string
-		if err := tx.QueryRow(ctx, `select id::text from meadow.idp_groups where lower(display_name) = lower($1) or external_id = $1
+		if err := tx.QueryRow(ctx, `select id::text from flutics.idp_groups where lower(display_name) = lower($1) or external_id = $1
 			order by (external_id = $1) desc nulls last limit 1`, m.Group).Scan(&groupID); err != nil {
 			if !noRows(err) {
 				return 0, 0, err
 			}
-			if err := tx.QueryRow(ctx, `insert into meadow.idp_groups(display_name) values ($1) returning id::text`, m.Group).Scan(&groupID); err != nil {
+			if err := tx.QueryRow(ctx, `insert into flutics.idp_groups(display_name) values ($1) returning id::text`, m.Group).Scan(&groupID); err != nil {
 				return 0, 0, err
 			}
 		}
-		if _, err := tx.Exec(ctx, `insert into meadow.idp_group_mappings(group_id, workspace_id, role_id)
+		if _, err := tx.Exec(ctx, `insert into flutics.idp_group_mappings(group_id, workspace_id, role_id)
 			values ($1,$2,$3) on conflict do nothing`, groupID, wsID, roleID); err != nil {
 			return 0, 0, err
 		}
@@ -448,7 +448,7 @@ func (s *Service) SetIdPGroupMappings(ctx context.Context, in []configfile.IdPMa
 	}
 	// Drop the rules the file no longer lists. Their grants keep a null
 	// mapping_id so the reconcile below still sees and revokes them.
-	rows, err := tx.Query(ctx, `select group_id::text, workspace_id::text, role_id::text from meadow.idp_group_mappings`)
+	rows, err := tx.Query(ctx, `select group_id::text, workspace_id::text, role_id::text from flutics.idp_group_mappings`)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -465,14 +465,14 @@ func (s *Service) SetIdPGroupMappings(ctx context.Context, in []configfile.IdPMa
 	}
 	rows.Close()
 	for _, st := range stale {
-		if _, err := tx.Exec(ctx, `delete from meadow.idp_group_mappings
+		if _, err := tx.Exec(ctx, `delete from flutics.idp_group_mappings
 			where group_id = $1 and workspace_id = $2 and role_id = $3`, st[0], st[1], st[2]); err != nil {
 			return 0, 0, err
 		}
 	}
-	if _, err := tx.Exec(ctx, `delete from meadow.idp_groups g where not exists
-		(select 1 from meadow.idp_group_mappings m where m.group_id = g.id)
-		and not exists (select 1 from meadow.idp_group_members gm where gm.group_id = g.id)`); err != nil {
+	if _, err := tx.Exec(ctx, `delete from flutics.idp_groups g where not exists
+		(select 1 from flutics.idp_group_mappings m where m.group_id = g.id)
+		and not exists (select 1 from flutics.idp_group_members gm where gm.group_id = g.id)`); err != nil {
 		return 0, 0, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -483,7 +483,7 @@ func (s *Service) SetIdPGroupMappings(ctx context.Context, in []configfile.IdPMa
 
 // ReconcileAllIdPRoles re-evaluates rules for every user the IdP reported.
 func (s *Service) ReconcileAllIdPRoles(ctx context.Context) (granted, revoked int, err error) {
-	rows, err := s.DB.Query(ctx, `select distinct user_id::text from meadow.idp_group_members`)
+	rows, err := s.DB.Query(ctx, `select distinct user_id::text from flutics.idp_group_members`)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -537,7 +537,7 @@ type IdPGroup struct {
 func (s *Service) ListIdPGroups(ctx context.Context) ([]IdPGroup, error) {
 	rows, err := s.DB.Query(ctx, `select g.id::text, g.display_name, coalesce(g.external_id, ''),
 		coalesce(array_agg(gm.user_id::text) filter (where gm.user_id is not null), '{}')
-		from meadow.idp_groups g left join meadow.idp_group_members gm on gm.group_id = g.id
+		from flutics.idp_groups g left join flutics.idp_group_members gm on gm.group_id = g.id
 		group by g.id, g.display_name, g.external_id order by lower(g.display_name)`)
 	if err != nil {
 		return nil, err
@@ -558,8 +558,8 @@ func (s *Service) ListIdPGroups(ctx context.Context) ([]IdPGroup, error) {
 func (s *Service) GetIdPGroup(ctx context.Context, id string) (*IdPGroup, error) {
 	var g IdPGroup
 	err := s.DB.QueryRow(ctx, `select g.id::text, g.display_name, coalesce(g.external_id, ''),
-		coalesce((select array_agg(gm.user_id::text) from meadow.idp_group_members gm where gm.group_id = g.id), '{}')
-		from meadow.idp_groups g where g.id = $1`, id).Scan(&g.ID, &g.Name, &g.ExternalID, &g.MemberIDs)
+		coalesce((select array_agg(gm.user_id::text) from flutics.idp_group_members gm where gm.group_id = g.id), '{}')
+		from flutics.idp_groups g where g.id = $1`, id).Scan(&g.ID, &g.Name, &g.ExternalID, &g.MemberIDs)
 	if noRows(err) {
 		return nil, ErrNotFound
 	}
@@ -583,15 +583,15 @@ func (s *Service) CreateIdPGroup(ctx context.Context, name, externalID string) (
 	var id string
 	var err error
 	if externalID != "" {
-		err = s.DB.QueryRow(ctx, `select id::text from meadow.idp_groups
+		err = s.DB.QueryRow(ctx, `select id::text from flutics.idp_groups
 			where external_id = $1 or lower(display_name) = lower($1) or lower(display_name) = lower($2)
 			order by (external_id = $1) desc nulls last, (lower(display_name) = lower($2)) desc
 			limit 1`, externalID, name).Scan(&id)
 	} else {
-		err = s.DB.QueryRow(ctx, `select id::text from meadow.idp_groups where lower(display_name) = lower($1)`, name).Scan(&id)
+		err = s.DB.QueryRow(ctx, `select id::text from flutics.idp_groups where lower(display_name) = lower($1)`, name).Scan(&id)
 	}
 	if noRows(err) {
-		if err := s.DB.QueryRow(ctx, `insert into meadow.idp_groups(display_name, external_id) values ($1, $2)
+		if err := s.DB.QueryRow(ctx, `insert into flutics.idp_groups(display_name, external_id) values ($1, $2)
 			returning id::text`, name, nullable(externalID)).Scan(&id); err != nil {
 			return nil, err
 		}
@@ -605,12 +605,12 @@ func (s *Service) CreateIdPGroup(ctx context.Context, name, externalID string) (
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `update meadow.idp_groups set display_name = $2, external_id = coalesce($3, external_id)
+	if _, err := tx.Exec(ctx, `update flutics.idp_groups set display_name = $2, external_id = coalesce($3, external_id)
 		where id = $1`, id, name, nullable(externalID)); err != nil {
 		// Another row already owns that name or identifier: fold it into this
 		// one so a rule and its members never stay on separate rows.
 		var other string
-		serr := tx.QueryRow(ctx, `select id::text from meadow.idp_groups
+		serr := tx.QueryRow(ctx, `select id::text from flutics.idp_groups
 			where id <> $1 and (lower(display_name) = lower($2) or ($3 <> '' and external_id = $3)) limit 1`,
 			id, name, externalID).Scan(&other)
 		if serr != nil {
@@ -619,7 +619,7 @@ func (s *Service) CreateIdPGroup(ctx context.Context, name, externalID string) (
 		if err := mergeIdPGroups(ctx, tx, other, id); err != nil {
 			return nil, err
 		}
-		if _, err := tx.Exec(ctx, `update meadow.idp_groups set display_name = $2, external_id = coalesce($3, external_id)
+		if _, err := tx.Exec(ctx, `update flutics.idp_groups set display_name = $2, external_id = coalesce($3, external_id)
 			where id = $1`, id, name, nullable(externalID)); err != nil {
 			return nil, err
 		}
@@ -635,23 +635,23 @@ func mergeIdPGroups(ctx context.Context, tx pgx.Tx, from, into string) error {
 	if from == "" || from == into {
 		return nil
 	}
-	if _, err := tx.Exec(ctx, `insert into meadow.idp_group_members(group_id, user_id, source)
-		select $1, user_id, source from meadow.idp_group_members where group_id = $2
+	if _, err := tx.Exec(ctx, `insert into flutics.idp_group_members(group_id, user_id, source)
+		select $1, user_id, source from flutics.idp_group_members where group_id = $2
 		on conflict do nothing`, into, from); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `delete from meadow.idp_group_members where group_id = $1`, from); err != nil {
+	if _, err := tx.Exec(ctx, `delete from flutics.idp_group_members where group_id = $1`, from); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `delete from meadow.idp_group_mappings f where f.group_id = $2
-		and exists (select 1 from meadow.idp_group_mappings t where t.group_id = $1
+	if _, err := tx.Exec(ctx, `delete from flutics.idp_group_mappings f where f.group_id = $2
+		and exists (select 1 from flutics.idp_group_mappings t where t.group_id = $1
 		            and t.workspace_id = f.workspace_id and t.role_id = f.role_id)`, into, from); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `update meadow.idp_group_mappings set group_id = $1 where group_id = $2`, into, from); err != nil {
+	if _, err := tx.Exec(ctx, `update flutics.idp_group_mappings set group_id = $1 where group_id = $2`, into, from); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `delete from meadow.idp_groups where id = $1`, from)
+	_, err := tx.Exec(ctx, `delete from flutics.idp_groups where id = $1`, from)
 	return err
 }
 
@@ -661,7 +661,7 @@ func (s *Service) RenameIdPGroup(ctx context.Context, id, name string) error {
 	if name == "" {
 		return errf(400, "displayName is required")
 	}
-	_, err := s.DB.Exec(ctx, `update meadow.idp_groups set display_name = $2 where id = $1`, id, name)
+	_, err := s.DB.Exec(ctx, `update flutics.idp_groups set display_name = $2 where id = $1`, id, name)
 	return err
 }
 
@@ -674,7 +674,7 @@ func (s *Service) DeleteIdPGroup(ctx context.Context, id string) error {
 	if _, _, err := s.ClearSCIMGroup(ctx, g.Name); err != nil {
 		return err
 	}
-	_, err = s.DB.Exec(ctx, `delete from meadow.idp_groups where id = $1`, id)
+	_, err = s.DB.Exec(ctx, `delete from flutics.idp_groups where id = $1`, id)
 	return err
 }
 
@@ -685,14 +685,14 @@ func (s *Service) SetIdPGroupExternalID(ctx context.Context, id, externalID stri
 	if externalID == "" {
 		return nil
 	}
-	_, err := s.DB.Exec(ctx, `update meadow.idp_groups set external_id = $2 where id = $1`, id, externalID)
+	_, err := s.DB.Exec(ctx, `update flutics.idp_groups set external_id = $2 where id = $1`, id, externalID)
 	return err
 }
 func (s *Service) IdPRulesSelect(ctx context.Context, userID, wsID string) bool {
 	var ok bool
 	err := s.DB.QueryRow(ctx, `select exists(
-		select 1 from meadow.idp_group_members gm
-		join meadow.idp_group_mappings m on m.group_id = gm.group_id
+		select 1 from flutics.idp_group_members gm
+		join flutics.idp_group_mappings m on m.group_id = gm.group_id
 		where gm.user_id = $1 and m.workspace_id = $2)`, userID, wsID).Scan(&ok)
 	return err == nil && ok
 }
@@ -701,17 +701,17 @@ func (s *Service) IdPRulesSelect(ctx context.Context, userID, wsID string) bool 
 // rules put them in, so an instance sign-in lands somewhere usable.
 func (s *Service) FirstIdPWorkspace(ctx context.Context, userID string) string {
 	var slug string
-	s.DB.QueryRow(ctx, `select w.slug from meadow.workspace_members m
-		join meadow.workspaces w on w.id = m.workspace_id
+	s.DB.QueryRow(ctx, `select w.slug from flutics.workspace_members m
+		join flutics.workspaces w on w.id = m.workspace_id
 		where m.user_id = $1
-		  and exists (select 1 from meadow.idp_role_grants g where g.user_id = m.user_id and g.workspace_id = m.workspace_id)
+		  and exists (select 1 from flutics.idp_role_grants g where g.user_id = m.user_id and g.workspace_id = m.workspace_id)
 		order by w.name limit 1`, userID).Scan(&slug)
 	if slug != "" {
 		return slug
 	}
 	var any string
-	s.DB.QueryRow(ctx, `select w.slug from meadow.workspace_members m
-		join meadow.workspaces w on w.id = m.workspace_id
+	s.DB.QueryRow(ctx, `select w.slug from flutics.workspace_members m
+		join flutics.workspaces w on w.id = m.workspace_id
 		where m.user_id = $1 order by w.name limit 1`, userID).Scan(&any)
 	return any
 }

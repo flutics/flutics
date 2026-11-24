@@ -51,9 +51,9 @@ test.describe('exit-intent modal', () => {
 
     await page.evaluate(() => {
       sessionStorage.clear();
-      localStorage.removeItem('meadow-site-signed-up');
+      localStorage.removeItem('flutics-site-signed-up');
       // The dismissal record must survive: it is the only thing under test.
-      if (!localStorage.getItem('meadow-site-exit-dismissed')) {
+      if (!localStorage.getItem('flutics-site-exit-dismissed')) {
         throw new Error('the dismissal record was never written');
       }
     });
@@ -95,7 +95,7 @@ test.describe('exit-intent modal', () => {
   test('does not open when the visitor already signed up inline', async ({ page }) => {
     await page.route(`${ENDPOINT}**`, (route) => route.fulfill({ status: 204, body: '' }));
     // Before the app mounts: the effect reads the flag once.
-    await page.addInitScript(() => localStorage.setItem('meadow-site-signed-up', '1'));
+    await page.addInitScript(() => localStorage.setItem('flutics-site-signed-up', '1'));
     await page.goto(CONFIGURED);
 
     await exitIntent(page);

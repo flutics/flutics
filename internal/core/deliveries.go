@@ -127,7 +127,7 @@ func (s *Service) StageSDKDelivery(ctx context.Context, appID, filename, declare
 	}
 	actor := uploadActorKey(id)
 	var n int
-	if err := s.DB.QueryRow(ctx, `select count(*) from meadow.app_uploads where app_id = $1 and actor_key = $2 and field_name = $3 and expires_at > now()`,
+	if err := s.DB.QueryRow(ctx, `select count(*) from flutics.app_uploads where app_id = $1 and actor_key = $2 and field_name = $3 and expires_at > now()`,
 		appID, actor, deliveryField).Scan(&n); err != nil {
 		return "", err
 	}
@@ -135,7 +135,7 @@ func (s *Service) StageSDKDelivery(ctx context.Context, appID, filename, declare
 		return "", errf(429, "too many pending file deliveries")
 	}
 	var wsID string
-	if err := s.DB.QueryRow(ctx, `select workspace_id from meadow.apps where id = $1`, appID).Scan(&wsID); err != nil {
+	if err := s.DB.QueryRow(ctx, `select workspace_id from flutics.apps where id = $1`, appID).Scan(&wsID); err != nil {
 		return "", err
 	}
 	if err := s.enforceUploadQuotas(ctx, appID, wsID, len(data)); err != nil {
@@ -151,7 +151,7 @@ func (s *Service) StageSDKDelivery(ctx context.Context, appID, filename, declare
 		return "", err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `insert into meadow.app_uploads(id, app_id, field_name, content_type, byte_size, actor_key, expires_at, download_name)
+	if _, err := tx.Exec(ctx, `insert into flutics.app_uploads(id, app_id, field_name, content_type, byte_size, actor_key, expires_at, download_name)
 		values ($1,$2,$3,$4,$5,$6,$7,$8)`, uploadID, appID, deliveryField, ct, len(data), actor, exp, filename); err != nil {
 		return "", err
 	}
@@ -173,9 +173,9 @@ func (s *Service) SignedDeliveryURL(ctx context.Context, appID, uploadID, dispos
 	var ct, name string
 	var epoch int64
 	err := s.DB.QueryRow(ctx, `select u.content_type, u.download_name, w.shares_epoch
-		from meadow.app_uploads u
-		join meadow.apps a on a.id = u.app_id
-		join meadow.workspaces w on w.id = a.workspace_id
+		from flutics.app_uploads u
+		join flutics.apps a on a.id = u.app_id
+		join flutics.workspaces w on w.id = a.workspace_id
 		where u.id = $1 and u.app_id = $2 and u.field_name = $3 and u.expires_at > now()`, uploadID, appID, deliveryField).Scan(&ct, &name, &epoch)
 	if noRows(err) {
 		return "", time.Time{}, "", ErrNotFound
@@ -194,9 +194,9 @@ func (s *Service) OpenSignedDelivery(ctx context.Context, uploadID string, expUn
 	var key, ct, name string
 	var epoch int64
 	err := s.DB.QueryRow(ctx, `select coalesce(u.storage_key,''), u.content_type, coalesce(u.download_name,''), w.shares_epoch
-		from meadow.app_uploads u
-		join meadow.apps a on a.id = u.app_id
-		join meadow.workspaces w on w.id = a.workspace_id
+		from flutics.app_uploads u
+		join flutics.apps a on a.id = u.app_id
+		join flutics.workspaces w on w.id = a.workspace_id
 		where u.id = $1 and u.field_name = $2 and u.expires_at > now()`, uploadID, deliveryField).Scan(&key, &ct, &name, &epoch)
 	if noRows(err) {
 		return nil, "", "", ErrNotFound
@@ -226,7 +226,7 @@ func (s *Service) OpenSignedDelivery(ctx context.Context, uploadID string, expUn
 }
 
 func signDeliveryToken(secret, uploadID string, exp time.Time, disposition string, epoch int64) string {
-	mac := hmac.New(sha256.New, []byte("meadow-delivery:"+secret))
+	mac := hmac.New(sha256.New, []byte("flutics-delivery:"+secret))
 	mac.Write([]byte(uploadID))
 	mac.Write([]byte(fmt.Sprintf(":%d:%s:%d", exp.Unix(), disposition, epoch)))
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))

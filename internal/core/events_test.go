@@ -16,9 +16,9 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
-	"github.com/meadow-platform/meadow/internal/auth"
-	"github.com/meadow-platform/meadow/internal/events"
-	"github.com/meadow-platform/meadow/internal/storage"
+	"github.com/flutics/flutics/internal/auth"
+	"github.com/flutics/flutics/internal/events"
+	"github.com/flutics/flutics/internal/storage"
 )
 
 func TestEventLog(t *testing.T) {
@@ -78,12 +78,12 @@ func TestCallWebhookIsSigned(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		mu.Lock()
-		gotSig, gotBody, gotDelivery = r.Header.Get(auth.SignatureHeader), string(b), r.Header.Get("Meadow-Delivery")
+		gotSig, gotBody, gotDelivery = r.Header.Get(auth.SignatureHeader), string(b), r.Header.Get("Flutics-Delivery")
 		mu.Unlock()
 		w.WriteHeader(204)
 	}))
 	defer srv.Close()
-	t.Setenv("MEADOW_SECRET_HOOK", "whsec_unit")
+	t.Setenv("FLUTICS_SECRET_HOOK", "whsec_unit")
 	_, err := f.publish(t, f.wsA, f.owner, `
 manifest: 1
 name: Hooks
@@ -94,7 +94,7 @@ actions:
     request:
       url: "`+srv.URL+`/in"
       sign: hook
-      headers: { Meadow-Signature: forged }
+      headers: { Flutics-Signature: forged }
       body: { vendor: "{{args.vendor}}", by: "{{user.email}}" }
     args:
       vendor: { type: text, max_length: 50 }
@@ -134,7 +134,7 @@ actions:
 	mu.Unlock()
 
 	// A missing named secret refuses to send unsigned.
-	os.Unsetenv("MEADOW_SECRET_HOOK")
+	os.Unsetenv("FLUTICS_SECRET_HOOK")
 	if _, err := f.s.RunAction(ctx, app.ID, "ping", map[string]any{"vendor": "x"}, f.ident(t, f.alice, f.wsA), nil); status(err) != 500 {
 		t.Fatalf("want 500 without signing secret, got %v", err)
 	}
@@ -147,7 +147,7 @@ func TestStorageSettingSecretsAreWriteOnly(t *testing.T) {
 	sec, _ := json.Marshal(map[string]string{"s3.access_key_id": "AKIAEXAMPLE1234", "s3.secret_access_key": "super-secret-value"})
 	enc, err := auth.Encrypt(f.s.Cfg.Secret, sec)
 	must(t, err)
-	_, err = f.s.DB.Exec(ctx, `insert into meadow.instance_settings(key, config, secrets_enc) values ('storage', $1, $2)
+	_, err = f.s.DB.Exec(ctx, `insert into flutics.instance_settings(key, config, secrets_enc) values ('storage', $1, $2)
 		on conflict (key) do update set config = excluded.config, secrets_enc = excluded.secrets_enc`,
 		map[string]any{"kind": "s3", "s3": map[string]any{"bucket": "b", "region": "eu-central-1"}}, enc)
 	must(t, err)
@@ -161,7 +161,7 @@ func TestStorageSettingSecretsAreWriteOnly(t *testing.T) {
 		t.Fatalf("secret state: %+v", v)
 	}
 	var raw []byte
-	must(t, f.s.DB.QueryRow(ctx, `select config::text::bytea from meadow.instance_settings where key = 'storage'`).Scan(&raw))
+	must(t, f.s.DB.QueryRow(ctx, `select config::text::bytea from flutics.instance_settings where key = 'storage'`).Scan(&raw))
 	if strings.Contains(string(raw), "secret") {
 		t.Fatalf("plaintext config holds a secret: %s", raw)
 	}
@@ -194,7 +194,7 @@ func TestStorageSettingSecretsAreWriteOnly(t *testing.T) {
 // TestStorageSettingMinIO saves S3 settings against a real S3-compatible
 // endpoint (MinIO on :9000 by default) and checks secrets are kept when left blank.
 func TestStorageSettingMinIO(t *testing.T) {
-	ep := os.Getenv("MEADOW_TEST_S3_ENDPOINT")
+	ep := os.Getenv("FLUTICS_TEST_S3_ENDPOINT")
 	if ep == "" {
 		ep = "http://127.0.0.1:9000"
 	}
@@ -203,24 +203,24 @@ func TestStorageSettingMinIO(t *testing.T) {
 	} else {
 		c.Close()
 	}
-	key, secret := os.Getenv("MEADOW_TEST_S3_ACCESS_KEY_ID"), os.Getenv("MEADOW_TEST_S3_SECRET_ACCESS_KEY")
+	key, secret := os.Getenv("FLUTICS_TEST_S3_ACCESS_KEY_ID"), os.Getenv("FLUTICS_TEST_S3_SECRET_ACCESS_KEY")
 	if key == "" {
 		key, secret = "minioadmin", "minioadmin"
 	}
 	client := s3.New(s3.Options{Region: "us-east-1", BaseEndpoint: aws.String(ep), UsePathStyle: true,
 		Credentials: credentials.NewStaticCredentialsProvider(key, secret, "")})
-	client.CreateBucket(context.Background(), &s3.CreateBucketInput{Bucket: aws.String("meadow-settings-test")})
+	client.CreateBucket(context.Background(), &s3.CreateBucketInput{Bucket: aws.String("flutics-settings-test")})
 
 	f := setup(t)
 	f.s.Store = storage.NewDynamic(f.s.Store)
-	cfg := map[string]any{"kind": "s3", "s3": map[string]any{"bucket": "meadow-settings-test", "region": "us-east-1", "endpoint": ep, "path_style": true,
-		"access_key_id": key, "secret_access_key": secret, "prefix": "meadow"}}
+	cfg := map[string]any{"kind": "s3", "s3": map[string]any{"bucket": "flutics-settings-test", "region": "us-east-1", "endpoint": ep, "path_style": true,
+		"access_key_id": key, "secret_access_key": secret, "prefix": "flutics"}}
 	r, err := f.s.TestSetting(ctx, SettingStorage, SettingInput{Config: cfg})
 	must(t, err)
 	if !r.OK {
 		t.Fatalf("test: %+v", r)
 	}
-	bad := map[string]any{"kind": "s3", "s3": map[string]any{"bucket": "meadow-settings-test", "region": "us-east-1", "endpoint": ep, "path_style": true,
+	bad := map[string]any{"kind": "s3", "s3": map[string]any{"bucket": "flutics-settings-test", "region": "us-east-1", "endpoint": ep, "path_style": true,
 		"access_key_id": key, "secret_access_key": "wrong-secret"}}
 	if r, _ := f.s.TestSetting(ctx, SettingStorage, SettingInput{Config: bad}); r.OK {
 		t.Fatal("wrong secret passed the connection test")
@@ -230,16 +230,16 @@ func TestStorageSettingMinIO(t *testing.T) {
 	}
 	v, err := f.s.SaveSetting(ctx, SettingStorage, SettingInput{Config: cfg}, f.owner.ID)
 	must(t, err)
-	if !strings.HasPrefix(v.Active, "s3://meadow-settings-test/meadow") {
+	if !strings.HasPrefix(v.Active, "s3://flutics-settings-test/flutics") {
 		t.Fatalf("active %q", v.Active)
 	}
 	// Bundles now go to S3.
 	must(t, f.s.Store.Put(ctx, "probe/app.js", []byte("x"), "text/javascript"))
-	if _, err := client.HeadObject(context.Background(), &s3.HeadObjectInput{Bucket: aws.String("meadow-settings-test"), Key: aws.String("meadow/probe/app.js")}); err != nil {
+	if _, err := client.HeadObject(context.Background(), &s3.HeadObjectInput{Bucket: aws.String("flutics-settings-test"), Key: aws.String("flutics/probe/app.js")}); err != nil {
 		t.Fatalf("object not in bucket: %v", err)
 	}
 	// Re-save with blank secrets (what the UI sends): stored secrets are kept.
-	blank := map[string]any{"kind": "s3", "s3": map[string]any{"bucket": "meadow-settings-test", "region": "us-east-1", "endpoint": ep, "path_style": true, "prefix": "meadow2"}}
+	blank := map[string]any{"kind": "s3", "s3": map[string]any{"bucket": "flutics-settings-test", "region": "us-east-1", "endpoint": ep, "path_style": true, "prefix": "flutics2"}}
 	if _, err := f.s.SaveSetting(ctx, SettingStorage, SettingInput{Config: blank}, f.owner.ID); err != nil {
 		t.Fatalf("re-save with kept secrets: %v", err)
 	}

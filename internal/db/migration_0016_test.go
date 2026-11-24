@@ -12,7 +12,7 @@ import (
 // Applies embedded migrations through lastName (inclusive), in filename order.
 func migrateThrough(ctx context.Context, pool *pgxpool.Pool, lastName string) error {
 	return WithLock(ctx, pool, LockMigrate, func(conn *pgxpool.Conn) error {
-		if _, err := conn.Exec(ctx, `create table if not exists public.meadow_schema_migrations (version text primary key, applied_at timestamptz not null default now())`); err != nil {
+		if _, err := conn.Exec(ctx, `create table if not exists public.flutics_schema_migrations (version text primary key, applied_at timestamptz not null default now())`); err != nil {
 			return err
 		}
 		names, err := migrationNames()
@@ -24,7 +24,7 @@ func migrateThrough(ctx context.Context, pool *pgxpool.Pool, lastName string) er
 				break
 			}
 			var exists bool
-			if err := conn.QueryRow(ctx, `select exists(select 1 from public.meadow_schema_migrations where version=$1)`, name).Scan(&exists); err != nil {
+			if err := conn.QueryRow(ctx, `select exists(select 1 from public.flutics_schema_migrations where version=$1)`, name).Scan(&exists); err != nil {
 				return err
 			}
 			if exists {
@@ -42,7 +42,7 @@ func migrateThrough(ctx context.Context, pool *pgxpool.Pool, lastName string) er
 				tx.Rollback(ctx)
 				return err
 			}
-			if _, err := tx.Exec(ctx, `insert into public.meadow_schema_migrations(version) values ($1)`, name); err != nil {
+			if _, err := tx.Exec(ctx, `insert into public.flutics_schema_migrations(version) values ($1)`, name); err != nil {
 				tx.Rollback(ctx)
 				return err
 			}
@@ -68,7 +68,7 @@ func applyOneMigration(ctx context.Context, pool *pgxpool.Pool, name string) err
 			tx.Rollback(ctx)
 			return err
 		}
-		if _, err := tx.Exec(ctx, `insert into public.meadow_schema_migrations(version) values ($1)`, name); err != nil {
+		if _, err := tx.Exec(ctx, `insert into public.flutics_schema_migrations(version) values ($1)`, name); err != nil {
 			tx.Rollback(ctx)
 			return err
 		}
@@ -83,7 +83,7 @@ func TestMigration0016LegacyActorKindBackfill(t *testing.T) {
 	if err != nil {
 		t.Fatalf("postgres not available: %v", err)
 	}
-	dbName := "meadow_test_mig_0016"
+	dbName := "flutics_test_mig_0016"
 	conn.Exec(ctx, `drop database if exists `+dbName+` with (force)`)
 	if _, err := conn.Exec(ctx, `create database `+dbName); err != nil {
 		t.Fatal(err)
@@ -131,11 +131,11 @@ func TestMigration0016LegacyActorKindBackfill(t *testing.T) {
 			actorArg = *r.actorID
 		}
 		if meta == "null" {
-			if _, err := pool.Exec(ctx, `insert into meadow.audit_log(action, target, actor_id, meta) values ('test', $1, $2, null)`, r.wantKind, actorArg); err != nil {
+			if _, err := pool.Exec(ctx, `insert into flutics.audit_log(action, target, actor_id, meta) values ('test', $1, $2, null)`, r.wantKind, actorArg); err != nil {
 				t.Fatal(err)
 			}
 		} else {
-			if _, err := pool.Exec(ctx, `insert into meadow.audit_log(action, target, actor_id, meta) values ('test', $1, $2, $3::jsonb)`, r.wantKind, actorArg, meta); err != nil {
+			if _, err := pool.Exec(ctx, `insert into flutics.audit_log(action, target, actor_id, meta) values ('test', $1, $2, $3::jsonb)`, r.wantKind, actorArg, meta); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -147,7 +147,7 @@ func TestMigration0016LegacyActorKindBackfill(t *testing.T) {
 
 	for _, r := range rows {
 		var kind string
-		if err := pool.QueryRow(ctx, `select actor_kind from meadow.audit_events where target_id = $1`, r.wantKind).Scan(&kind); err != nil {
+		if err := pool.QueryRow(ctx, `select actor_kind from flutics.audit_events where target_id = $1`, r.wantKind).Scan(&kind); err != nil {
 			t.Fatal(err)
 		}
 		if kind != r.wantKind {

@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/configfile"
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/rbac"
+	"github.com/flutics/flutics/internal/configfile"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/rbac"
 )
 
 type configExportResult struct {
@@ -60,7 +60,7 @@ func TestConfigExportRoundTripIsNoop(t *testing.T) {
 	if doc.Workspace != "ws-a" {
 		t.Fatalf("workspace: %q", doc.Workspace)
 	}
-	if doc.APIVersion != "meadow/v1" {
+	if doc.APIVersion != "flutics/v1" {
 		t.Fatalf("apiVersion: %q", doc.APIVersion)
 	}
 	for _, r := range doc.Roles {

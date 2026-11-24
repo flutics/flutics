@@ -6,9 +6,9 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/flutics/flutics/internal/db"
+	"github.com/flutics/flutics/internal/testdb"
 	"github.com/jackc/pgx/v5"
-	"github.com/meadow-platform/meadow/internal/db"
-	"github.com/meadow-platform/meadow/internal/testdb"
 )
 
 // N instances start at once against an empty database: migrations apply once
@@ -23,13 +23,13 @@ func TestMigrationsRaceSafely(t *testing.T) {
 	if err != nil {
 		t.Fatalf("postgres not available: %v", err)
 	}
-	conn.Exec(ctx, `drop database if exists meadow_test_migrate_race with (force)`)
-	if _, err := conn.Exec(ctx, `create database meadow_test_migrate_race`); err != nil {
+	conn.Exec(ctx, `drop database if exists flutics_test_migrate_race with (force)`)
+	if _, err := conn.Exec(ctx, `create database flutics_test_migrate_race`); err != nil {
 		t.Fatal(err)
 	}
 	conn.Close(ctx)
 	i := strings.LastIndex(strings.Split(admin, "?")[0], "/")
-	url := admin[:i+1] + "meadow_test_migrate_race"
+	url := admin[:i+1] + "flutics_test_migrate_race"
 	if q := strings.Index(admin, "?"); q >= 0 {
 		url += admin[q:]
 	}
@@ -62,7 +62,7 @@ func TestMigrationsRaceSafely(t *testing.T) {
 	}
 	defer p.Close()
 	var applied int
-	p.QueryRow(ctx, `select count(*) from public.meadow_schema_migrations`).Scan(&applied)
+	p.QueryRow(ctx, `select count(*) from public.flutics_schema_migrations`).Scan(&applied)
 	pending, _ := db.Pending(ctx, p)
 	if applied == 0 || len(pending) != 0 {
 		t.Fatalf("applied %d pending %v", applied, pending)

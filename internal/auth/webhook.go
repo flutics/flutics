@@ -12,10 +12,10 @@ import (
 
 // SignatureHeader carries the HMAC signature of outbound call_webhook requests:
 //
-//	Meadow-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<body>")>
-const SignatureHeader = "Meadow-Signature"
+//	Flutics-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<body>")>
+const SignatureHeader = "Flutics-Signature"
 
-// SignWebhook returns the Meadow-Signature header value for body at time ts.
+// SignWebhook returns the Flutics-Signature header value for body at time ts.
 func SignWebhook(secret string, ts int64, body []byte) string {
 	return SignWebhookOverlap([]string{secret}, ts, body)
 }
@@ -47,7 +47,7 @@ func mac(secret string, ts int64, body []byte) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// VerifyWebhook checks a Meadow-Signature header. tolerance bounds clock skew and replay (0 = 5 minutes).
+// VerifyWebhook checks a Flutics-Signature header. tolerance bounds clock skew and replay (0 = 5 minutes).
 func VerifyWebhook(secret, header string, body []byte, tolerance time.Duration) error {
 	if tolerance == 0 {
 		tolerance = 5 * time.Minute

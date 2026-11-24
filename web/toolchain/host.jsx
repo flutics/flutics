@@ -28,7 +28,7 @@ class Boundary extends React.Component {
     return { error };
   }
   componentDidCatch(error) {
-    window.parent.postMessage({ type: 'meadow:error', message: String(error && error.message) }, config.shell);
+    window.parent.postMessage({ type: 'flutics:error', message: String(error && error.message) }, config.shell);
   }
   render() {
     if (this.state.error) {
@@ -83,7 +83,7 @@ async function main() {
     mod = await import(config.bundle);
   } catch (e) {
     el.textContent = 'Could not load this app.';
-    window.parent.postMessage({ type: 'meadow:error', message: String(e && e.message) }, config.shell);
+    window.parent.postMessage({ type: 'flutics:error', message: String(e && e.message) }, config.shell);
     return;
   }
   if (typeof mod.mount === 'function') {

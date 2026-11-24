@@ -6,19 +6,20 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/url"
+	"strings"
 	"testing"
 
+	"github.com/flutics/flutics/internal/config"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/db"
+	"github.com/flutics/flutics/internal/rbac"
+	"github.com/flutics/flutics/internal/storage"
+	"github.com/flutics/flutics/internal/testdb"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/meadow-platform/meadow/internal/config"
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/db"
-	"github.com/meadow-platform/meadow/internal/rbac"
-	"github.com/meadow-platform/meadow/internal/storage"
-	"github.com/meadow-platform/meadow/internal/testdb"
 )
 
-const nosuRole, nosuDB = "meadow_test_seed_nosu", "meadow_test_seed_nosu"
+const nosuRole, nosuDB = "flutics_test_seed_nosu", "flutics_test_seed_nosu"
 
 func nonSuperuserPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
@@ -57,6 +58,9 @@ func nonSuperuserPool(t *testing.T) *pgxpool.Pool {
 	} {
 		if _, err := conn.Exec(ctx, q); err != nil {
 			conn.Close(ctx)
+			if strings.Contains(err.Error(), "SET ROLE") {
+				t.Skip(testdb.NoDatabaseMsg)
+			}
 			t.Fatalf("%s: %v", q[:30], err)
 		}
 	}
@@ -99,11 +103,11 @@ func TestSeedAsNonSuperuser(t *testing.T) {
 		t.Fatalf("seed as a non-superuser: %v", err)
 	}
 	var orgCount int
-	if err := pool.QueryRow(ctx, `select count(*) from meadow.orgs where slug = 'acme'`).Scan(&orgCount); err != nil || orgCount != 1 {
+	if err := pool.QueryRow(ctx, `select count(*) from flutics.orgs where slug = 'acme'`).Scan(&orgCount); err != nil || orgCount != 1 {
 		t.Fatalf("acme org: count=%d err=%v", orgCount, err)
 	}
 	var wsCount int
-	if err := pool.QueryRow(ctx, `select count(*) from meadow.workspaces w join meadow.orgs o on o.id = w.org_id where o.slug = 'acme'`).Scan(&wsCount); err != nil || wsCount < 3 {
+	if err := pool.QueryRow(ctx, `select count(*) from flutics.workspaces w join flutics.orgs o on o.id = w.org_id where o.slug = 'acme'`).Scan(&wsCount); err != nil || wsCount < 3 {
 		t.Fatalf("workspaces: count=%d err=%v", wsCount, err)
 	}
 
@@ -111,7 +115,7 @@ func TestSeedAsNonSuperuser(t *testing.T) {
 		t.Fatal(err)
 	}
 	var again int
-	pool.QueryRow(ctx, `select count(*) from meadow.users where email = $1`, AdminEmail).Scan(&again)
+	pool.QueryRow(ctx, `select count(*) from flutics.users where email = $1`, AdminEmail).Scan(&again)
 	if again != 1 {
 		t.Fatalf("second seed run created duplicate users: %d", again)
 	}

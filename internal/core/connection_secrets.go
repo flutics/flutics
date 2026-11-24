@@ -7,7 +7,7 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/meadow-platform/meadow/internal/vault"
+	"github.com/flutics/flutics/internal/vault"
 )
 
 func connectionOAuthVaultName(connID string) string {
@@ -32,7 +32,7 @@ func (s *Service) storeConnectionOAuthSecret(ctx context.Context, connID, actorI
 	if err != nil {
 		return "", err
 	}
-	_, err = s.DB.Exec(ctx, `update meadow.connections set oauth_client_secret_secret = $2, oauth_client_secret_enc = null, updated_at = now(), updated_by = nullif($3,'')::uuid where id = $1`,
+	_, err = s.DB.Exec(ctx, `update flutics.connections set oauth_client_secret_secret = $2, oauth_client_secret_enc = null, updated_at = now(), updated_by = nullif($3,'')::uuid where id = $1`,
 		connID, name, nullable(actorID))
 	return name, err
 }
@@ -50,7 +50,7 @@ func (s *Service) loadConnectionOAuthSecret(ctx context.Context, connID, secretN
 
 // MigrateConnectionOAuthSecrets moves legacy sealed oauth_client_secret_enc blobs into the vault (idempotent).
 func (s *Service) MigrateConnectionOAuthSecrets(ctx context.Context) error {
-	rows, err := s.DB.Query(ctx, `select id, oauth_client_secret_enc from meadow.connections
+	rows, err := s.DB.Query(ctx, `select id, oauth_client_secret_enc from flutics.connections
 		where oauth_client_secret_enc is not null and coalesce(oauth_client_secret_secret,'') = ''`)
 	if err != nil {
 		return err
@@ -90,7 +90,7 @@ func (s *Service) putUserRefreshToken(ctx context.Context, userID, connID, refre
 	if err != nil {
 		return err
 	}
-	_, err = s.DB.Exec(ctx, `insert into meadow.snowflake_user_oauth(user_id, connection_id, refresh_secret, updated_at)
+	_, err = s.DB.Exec(ctx, `insert into flutics.snowflake_user_oauth(user_id, connection_id, refresh_secret, updated_at)
 		values ($1,$2,$3,now()) on conflict (user_id, connection_id) do update set refresh_secret = excluded.refresh_secret, updated_at = now()`,
 		userID, connID, name)
 	return err
@@ -98,7 +98,7 @@ func (s *Service) putUserRefreshToken(ctx context.Context, userID, connID, refre
 
 func (s *Service) loadUserRefreshToken(ctx context.Context, userID, connID string) (string, error) {
 	var name string
-	err := s.DB.QueryRow(ctx, `select refresh_secret from meadow.snowflake_user_oauth where user_id = $1 and connection_id = $2`, userID, connID).Scan(&name)
+	err := s.DB.QueryRow(ctx, `select refresh_secret from flutics.snowflake_user_oauth where user_id = $1 and connection_id = $2`, userID, connID).Scan(&name)
 	if noRows(err) || name == "" {
 		return "", errf(401, "snowflake not connected")
 	}
@@ -114,15 +114,15 @@ func (s *Service) loadUserRefreshToken(ctx context.Context, userID, connID strin
 
 func (s *Service) deleteUserRefreshToken(ctx context.Context, userID, connID string) error {
 	var name string
-	_ = s.DB.QueryRow(ctx, `select refresh_secret from meadow.snowflake_user_oauth where user_id = $1 and connection_id = $2`, userID, connID).Scan(&name)
-	_, _ = s.DB.Exec(ctx, `delete from meadow.snowflake_user_oauth where user_id = $1 and connection_id = $2`, userID, connID)
+	_ = s.DB.QueryRow(ctx, `select refresh_secret from flutics.snowflake_user_oauth where user_id = $1 and connection_id = $2`, userID, connID).Scan(&name)
+	_, _ = s.DB.Exec(ctx, `delete from flutics.snowflake_user_oauth where user_id = $1 and connection_id = $2`, userID, connID)
 	if name != "" {
 		_ = s.Vault.Delete(ctx, vault.Scope{Kind: "user", UserID: userID}, name)
 	}
 	return nil
 }
 
-// purgeConnectionVaultSecrets removes Meadow-managed OAuth client secrets and user refresh tokens.
+// purgeConnectionVaultSecrets removes Flutics-managed OAuth client secrets and user refresh tokens.
 func (s *Service) purgeConnectionVaultSecrets(ctx context.Context, connID string, refs connectionVaultRefs) error {
 	if refs.OAuthSecret != "" && refs.OAuthSecret == connectionOAuthVaultName(connID) {
 		_ = s.Vault.Delete(ctx, vault.Scope{Kind: "instance"}, refs.OAuthSecret)
@@ -147,7 +147,7 @@ type userRefreshVaultRef struct {
 
 func (s *Service) loadConnectionVaultRefs(ctx context.Context, connID string) (connectionVaultRefs, error) {
 	var refs connectionVaultRefs
-	err := s.DB.QueryRow(ctx, `select oauth_client_secret_secret from meadow.connections where id = $1`, connID).
+	err := s.DB.QueryRow(ctx, `select oauth_client_secret_secret from flutics.connections where id = $1`, connID).
 		Scan(&refs.OAuthSecret)
 	if noRows(err) {
 		return refs, ErrNotFound
@@ -155,7 +155,7 @@ func (s *Service) loadConnectionVaultRefs(ctx context.Context, connID string) (c
 	if err != nil {
 		return refs, err
 	}
-	rows, err := s.DB.Query(ctx, `select user_id, refresh_secret from meadow.snowflake_user_oauth where connection_id = $1`, connID)
+	rows, err := s.DB.Query(ctx, `select user_id, refresh_secret from flutics.snowflake_user_oauth where connection_id = $1`, connID)
 	if err != nil {
 		return refs, err
 	}

@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/flutics/flutics/internal/org"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/meadow-platform/meadow/internal/org"
 )
 
 // ApplyMigrations runs embedded migrations only when some are pending. migrateURL

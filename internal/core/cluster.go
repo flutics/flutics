@@ -5,13 +5,13 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/ratelimit"
+	"github.com/flutics/flutics/internal/ratelimit"
 )
 
 // settingsFingerprint changes whenever a stored instance setting changes.
 func (s *Service) settingsFingerprint(ctx context.Context) (string, error) {
 	var fp string
-	err := s.DB.QueryRow(ctx, `select count(*)::text || '/' || coalesce(max(updated_at)::text, '') from meadow.instance_settings`).Scan(&fp)
+	err := s.DB.QueryRow(ctx, `select count(*)::text || '/' || coalesce(max(updated_at)::text, '') from flutics.instance_settings`).Scan(&fp)
 	return fp, err
 }
 
@@ -53,10 +53,10 @@ func (s *Service) PollSettings(ctx context.Context, every time.Duration, log *sl
 // (one instance per run).
 func (s *Service) Cleanup(ctx context.Context) error {
 	for _, q := range []string{
-		`delete from meadow.sessions where expires_at < now() - interval '1 day'`,
-		`delete from meadow.event_outbox where processed_at < now() - interval '7 days'`,
-		`delete from meadow.instances where last_seen < now() - interval '1 hour'`,
-		`delete from meadow.usage_hourly where hour < now() - interval '35 days'`,
+		`delete from flutics.sessions where expires_at < now() - interval '1 day'`,
+		`delete from flutics.event_outbox where processed_at < now() - interval '7 days'`,
+		`delete from flutics.instances where last_seen < now() - interval '1 hour'`,
+		`delete from flutics.usage_hourly where hour < now() - interval '35 days'`,
 	} {
 		if _, err := s.DB.Exec(ctx, q); err != nil {
 			return err

@@ -22,7 +22,7 @@ func TestCRMSlugAcrossOrgsAndWorkspaces(t *testing.T) {
 		wantSchema, err := AppSchemaName(res.App.ID)
 		must(t, err)
 		var gotSchema string
-		must(t, f.s.DB.QueryRow(ctx, `select schema_name from meadow.apps where id = $1`, res.App.ID).Scan(&gotSchema))
+		must(t, f.s.DB.QueryRow(ctx, `select schema_name from flutics.apps where id = $1`, res.App.ID).Scan(&gotSchema))
 		if gotSchema != wantSchema {
 			t.Fatalf("ws %s schema: got %q want %q", ws.Slug, gotSchema, wantSchema)
 		}

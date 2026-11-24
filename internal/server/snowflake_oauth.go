@@ -3,7 +3,7 @@ package server
 import (
 	"net/http"
 
-	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/flutics/flutics/internal/core"
 )
 
 func (s *Server) listAdminConnections(c *Ctx) error {

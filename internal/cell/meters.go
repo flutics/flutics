@@ -33,7 +33,7 @@ func (a *Admin) listMeters(w http.ResponseWriter, r *http.Request) {
 			limit = n
 		}
 	}
-	q := `select id::text, org_id::text, meter, value, window_start, window_end from meadow.meter_events`
+	q := `select id::text, org_id::text, meter, value, window_start, window_end from flutics.meter_events`
 	args := []any{}
 	if after != "" {
 		q += ` where id > $1`

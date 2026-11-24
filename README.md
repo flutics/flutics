@@ -1,8 +1,8 @@
-# Meadow
+# Flutics
 
-Internal apps with a declarative backend. An app is a `meadow.yaml` manifest
+Internal apps with a declarative backend. An app is a `flutics.yaml` manifest
 (tables with row-level security, typed parameterized queries, actions, data
-sharing contracts) plus a small React + antd bundle. Meadow migrates the schema,
+sharing contracts) plus a small React + antd bundle. Flutics migrates the schema,
 runs every query as the signed-in user, and serves the app in a sandboxed iframe
 inside one shell with a catalog, tabs, a command palette and admin pages.
 
@@ -17,14 +17,14 @@ Self-hosting (VPS, AWS, Render, Fly.io, Railway, Kubernetes):
 [`docs/hosting/`](docs/hosting/README.md).
 
 ```
-cmd/meadow-server  API + shell origin (:8080) + app content origin (:8081)
-cmd/meadow       CLI and MCP server (stdio)
-cmd/meadow-cloud telemetry collector and release feed (separate deployable)
+cmd/flutics-server  API + shell origin (:8080) + app content origin (:8081)
+cmd/flutics       CLI and MCP server (stdio)
+cmd/flutics-cloud telemetry collector and release feed (separate deployable)
 internal/        manifest, core (publish, runtime, sharing), server (HTTP, SCIM, SSO), rbac, auth, …
 web/             shell SPA (React, antd, Vite) and the app toolchain (import map + SDK)
 site/            marketing site (static Vite + React; own README, deploys separately)
-skills/meadow-apps/SKILL.md   guide for coding agents
-apps/plans/      the plans as a Meadow app; MCP agents can update plan status and claim/release item leases (see apps/plans/README.md)
+skills/flutics-apps/SKILL.md   guide for coding agents
+apps/plans/      the plans as a Flutics app; MCP agents can update plan status and claim/release item leases (see apps/plans/README.md)
 AGENTS.md        rules for agents working on this repo (keep README.md and plans/ current)
 plans/           roadmap, decision log and design plans (HTML; open plans/index.html)
 ```
@@ -38,8 +38,8 @@ docker compose up --build
 # open http://localhost:8080
 ```
 
-Compose starts Postgres 17 and the Meadow image (Go server + built shell +
-toolchain). Seed data is loaded on first start (`MEADOW_SEED=true`).
+Compose starts Postgres 17 and the Flutics image (Go server + built shell +
+toolchain). Seed data is loaded on first start (`FLUTICS_SEED=true`).
 
 ### Native
 
@@ -47,11 +47,11 @@ Requirements: Go 1.27, Node 20, Postgres 15+ (a superuser role for the server,
 because each app gets its own schema and database role).
 
 ```bash
-createuser -s meadow; psql -c "alter role meadow password 'meadow'"; createdb -O meadow meadow
+createuser -s flutics; psql -c "alter role flutics password 'flutics'"; createdb -O flutics flutics
 (cd web && npm ci && npm run build)          # shell → web/dist, toolchain → web/dist-toolchain
-go build -o bin/meadow-server ./cmd/meadow-server
-go build -o bin/meadow ./cmd/meadow
-MEADOW_SEED=true ./bin/meadow-server         # http://localhost:8080
+go build -o bin/flutics-server ./cmd/flutics-server
+go build -o bin/flutics ./cmd/flutics
+FLUTICS_SEED=true ./bin/flutics-server         # http://localhost:8080
 ```
 
 `scripts/dev-reset.sh` drops and re-seeds the local database and restarts the
@@ -81,24 +81,24 @@ Origin is the source of truth; maintainers cut releases locally (forks may use
 
    The tag triggers [`.github/workflows/release.yml`](.github/workflows/release.yml):
    it builds the all-in-one image for `linux/amd64`, pushes `X.Y.Z`, `X.Y`, `X`
-   and `latest` to `ghcr.io/<owner>/meadow`, pulls the pushed image back and runs
+   and `latest` to `ghcr.io/<owner>/flutics`, pulls the pushed image back and runs
    the Playwright smoke test, then creates the GitHub Release with the matching
    `CHANGELOG.md` section. Only tags trigger it, so bumping `VERSION` on `main`
    does not start a second run. arm64 is not built; the Dockerfile stages are
    ready for it (`FROM --platform=$BUILDPLATFORM` plus `GOOS`/`GOARCH`), so it can
    be added back as a cross-compiled platform without QEMU emulation.
-3. Docker Hub (`allanbru/meadow`, or the `DOCKERHUB_IMAGE` repository variable)
+3. Docker Hub (`allanbru/flutics`, or the `DOCKERHUB_IMAGE` repository variable)
    mirrors the same manifest list when `DOCKERHUB_USERNAME` and
    `DOCKERHUB_TOKEN` are set. Without them, or to publish from your machine,
    check out the tag and run:
 
    ```bash
-   IMAGE=example/meadow PUSH=1 make release
+   IMAGE=example/flutics PUSH=1 make release
    ```
 
    `scripts/release.sh` requires a clean tree, runs `go vet` and `go test`,
    builds via [`scripts/build-aio.sh`](scripts/build-aio.sh), smoke-tests the
-   image (`/healthz` and `meadow-server -version`), then pushes tags `X.Y.Z`,
+   image (`/healthz` and `flutics-server -version`), then pushes tags `X.Y.Z`,
    `X.Y`, `X`, and `latest` when `PUSH=1`. Omit `PUSH` for a dry run. Set
    `DOCKER='sudo docker'` if your user needs it.
 
@@ -107,25 +107,25 @@ Self-hosters on one VPS: [`docs/hosting/single-host.md`](docs/hosting/single-hos
 ### Deploy on Render
 
 The [`render.yaml`](render.yaml) Blueprint runs the public demo (shell at
-`meadow-demo`, content origin at `meadow-demo-content`, marketing site at
-`meadow-site`) on Render’s free tier with bundles in Postgres
-(`MEADOW_STORAGE=postgres`).
+`flutics-demo`, content origin at `flutics-demo-content`, marketing site at
+`flutics-site`) on Render’s free tier with bundles in Postgres
+(`FLUTICS_STORAGE=postgres`).
 
 1. In [Render](https://render.com) → **Account Settings** → **Git Deployment
    Credentials**, connect **Cursor Origin** (not a GitHub mirror if you want
    auto-deploy on push).
-2. **New → Blueprint**, select repo `brunstein/meadow` from Origin
-   (`https://origin.cursor.com/git/brunstein/meadow`), branch `main`.
-3. Set **`MEADOW_SEED_PASSWORD`** on `meadow-demo` when prompted (`sync: false` in
+2. **New → Blueprint**, select repo `brunstein/flutics` from Origin
+   (`https://origin.cursor.com/git/brunstein/flutics`), branch `main`.
+3. Set **`FLUTICS_SEED_PASSWORD`** on `flutics-demo` when prompted (`sync: false` in
    the Blueprint).
 4. After the first deploy, sign in with the seeded admin email and that password
    (defaults in the seed are for local dev only).
 
 **Migrations.** Embedded SQL migrations apply automatically: each Docker service
-runs `preDeployCommand: meadow-server -migrate` before going live, and
-`meadow-server` also migrates on startup (Postgres advisory lock `727001`, so
+runs `preDeployCommand: flutics-server -migrate` before going live, and
+`flutics-server` also migrates on startup (Postgres advisory lock `727001`, so
 only one instance applies a given migration). New platform tables such as
-`meadow.sequences`, `meadow.action_runs`, and `meadow.event_outbox.dead_letter`
+`flutics.sequences`, `flutics.action_runs`, and `flutics.event_outbox.dead_letter`
 ship with the app image; no manual SQL is required.
 
 **Preview environments.** `previews.generation: automatic` gives every pull
@@ -153,10 +153,10 @@ with demo users, groups and the example apps. For local development only:
 | | |
 |---|---|
 | Email | `admin@acme.test` |
-| Password | `meadow-dev` (override with `MEADOW_SEED_PASSWORD`) |
+| Password | `flutics-dev` (override with `FLUTICS_SEED_PASSWORD`) |
 
 Other seeded users share the same password. Outside local development, enable
-`MEADOW_SEED` only once, with a strong `MEADOW_SEED_PASSWORD`, to create the
+`FLUTICS_SEED` only once, with a strong `FLUTICS_SEED_PASSWORD`, to create the
 first admin (there is no setup page yet); see
 [First admin](docs/hosting/README.md#first-admin-bootstrap).
 
@@ -184,7 +184,7 @@ dispatch-only and runs three parallel jobs:
 
 | Job | Checks |
 | --- | --- |
-| **Go** | `go build`, `go vet`, `go test ./...` against a Postgres 17 service (`MEADOW_TEST_DATABASE_URL`; fails if any test skips), `govulncheck` |
+| **Go** | `go build`, `go vet`, `go test ./...` against a Postgres 17 service (`FLUTICS_TEST_DATABASE_URL`; fails if any test skips), `govulncheck` |
 | **Web** | `npm ci`, `npm run build`, plans-app typecheck, `build-content.py --check` (generated `src/content.ts` matches `plans/*.html`), `npm audit --omit=dev --audit-level=high` |
 | **Container** | `docker build`, Trivy image scan (fail on fixable HIGH/CRITICAL), CycloneDX SBOM uploaded as a workflow artifact |
 
@@ -193,32 +193,32 @@ workflows.
 
 | Workflow | Trigger | What it does |
 | --- | --- | --- |
-| [`pr-image.yml`](.github/workflows/pr-image.yml) | pull request | Builds the server image (`Dockerfile`), then the all-in-one image (`Dockerfile.aio`) `FROM` it, smoke-testing each with `scripts/e2e-docker.sh`, and for same-repo PRs pushes the all-in-one image to `ghcr.io/<owner>/meadow:pr-<number>` with the pull command in a PR comment |
+| [`pr-image.yml`](.github/workflows/pr-image.yml) | pull request | Builds the server image (`Dockerfile`), then the all-in-one image (`Dockerfile.aio`) `FROM` it, smoke-testing each with `scripts/e2e-docker.sh`, and for same-repo PRs pushes the all-in-one image to `ghcr.io/<owner>/flutics:pr-<number>` with the pull command in a PR comment |
 | [`release.yml`](.github/workflows/release.yml) | `v*` tag, or `VERSION` on `main` | Server and all-in-one images to GHCR (mirrored to Docker Hub when its secrets exist), smoke-tested after the push; GitHub Release from `CHANGELOG.md` on tags |
 | [`site.yml`](.github/workflows/site.yml) | `site/**` on `main` or a PR | Builds the marketing site and deploys it to Cloudflare Pages: production on `main`, a preview URL on PRs (skipped when the Cloudflare secrets are absent) |
 
 The smoke test signs in to the image and fails on page or console errors. Set
-`MEADOW_E2E_KEEP=1` locally to keep the containers running after the test.
+`FLUTICS_E2E_KEEP=1` locally to keep the containers running after the test.
 
 ### Tests
 
 ```bash
-go test ./...        # needs Postgres; uses MEADOW_TEST_DATABASE_URL or postgres://meadow:meadow@localhost:5432/postgres
+go test ./...        # needs Postgres; uses FLUTICS_TEST_DATABASE_URL or postgres://flutics:flutics@localhost:5432/postgres
 ```
 
 S3 tests also run against a real S3-compatible endpoint when one is reachable
-(`MEADOW_TEST_S3_ENDPOINT`, default `http://127.0.0.1:9000` with MinIO's
-`minioadmin`/`minioadmin`; override with `MEADOW_TEST_S3_ACCESS_KEY_ID` /
-`MEADOW_TEST_S3_SECRET_ACCESS_KEY`). Without one they skip; a fake S3 server
+(`FLUTICS_TEST_S3_ENDPOINT`, default `http://127.0.0.1:9000` with MinIO's
+`minioadmin`/`minioadmin`; override with `FLUTICS_TEST_S3_ACCESS_KEY_ID` /
+`FLUTICS_TEST_S3_SECRET_ACCESS_KEY`). Without one they skip; a fake S3 server
 test always runs.
 
-Each package creates its own `meadow_test_*` database. Tests skip (not fail) if
+Each package creates its own `flutics_test_*` database. Tests skip (not fail) if
 Postgres is unreachable, so check the output says `ok`, not `skipped`.
 
-On macOS, set `MEADOW_AIO_PG_AUTH_TEST=0` to skip the all-in-one entrypoint
+On macOS, set `FLUTICS_AIO_PG_AUTH_TEST=0` to skip the all-in-one entrypoint
 tests: they start a Postgres with `pg_ctl` and only pass with Linux Postgres
 tooling. The S3 test only checks that something listens on the endpoint, so
-point `MEADOW_TEST_S3_ENDPOINT` at a free port (or a real MinIO) if another
+point `FLUTICS_TEST_S3_ENDPOINT` at a free port (or a real MinIO) if another
 service owns `:9000`.
 
 ### Docker smoke test
@@ -226,7 +226,7 @@ service owns `:9000`.
 After `docker build`, run the Playwright smoke test against the image:
 
 ```bash
-docker build -t meadow:pr2 .
+docker build -t flutics:pr2 .
 scripts/e2e-docker.sh          # or: make e2e-docker
 ```
 
@@ -235,52 +235,52 @@ It starts a throwaway Postgres and the image on `:18080`, signs in as
 errors. Run `cd web && npx playwright install chromium` once per machine.
 
 The all-in-one image (`scripts/build-aio.sh`, the one released to Docker Hub)
-runs its own Postgres, so test it with `MEADOW_E2E_AIO=1`:
+runs its own Postgres, so test it with `FLUTICS_E2E_AIO=1`:
 
 ```bash
-MEADOW_E2E_AIO=1 MEADOW_E2E_IMAGE=allanbru/meadow:1.7.6 scripts/e2e-docker.sh
+FLUTICS_E2E_AIO=1 FLUTICS_E2E_IMAGE=allanbru/flutics:1.7.6 scripts/e2e-docker.sh
 ```
 
-It creates the first admin from `MEADOW_E2E_EMAIL` and `MEADOW_E2E_PASSWORD`
+It creates the first admin from `FLUTICS_E2E_EMAIL` and `FLUTICS_E2E_PASSWORD`
 instead of seeding a demo workspace, and does not start a database container.
 
 ## Build an app
 
 ```bash
-meadow login --url http://localhost:8080
-meadow workspace use acme-sales
-meadow init vendor-reviews && cd vendor-reviews
-meadow dev                    # publish, then republish on every save
-meadow publish --dry-run      # show the migration plan
-meadow publish                # records git sha, branch and origin when run in a repo
-meadow publish --git https://github.com/acme/vendor-reviews --ref main --path .
-meadow apps list
-meadow query vendor-reviews list_items --args '{"limit": 5}'
+flutics login --url http://localhost:8080
+flutics workspace use acme-sales
+flutics init vendor-reviews && cd vendor-reviews
+flutics dev                    # publish, then republish on every save
+flutics publish --dry-run      # show the migration plan
+flutics publish                # records git sha, branch and origin when run in a repo
+flutics publish --git https://github.com/acme/vendor-reviews --ref main --path .
+flutics apps list
+flutics query vendor-reviews list_items --args '{"limit": 5}'
 ```
 
 The CLI opens the browser for login by default when a browser opener is available;
-use `meadow login --web` to require browser login. The browser confirms
+use `flutics login --web` to require browser login. The browser confirms
 authorization, then redirects a one-time code to the CLI's loopback listener.
 Codes expire after two minutes and are bound to a PKCE verifier. The resulting
 token is unbound to a workspace, so it can list all workspaces you belong to;
 login prints that list and selects the only workspace automatically when there
-is exactly one. Use `meadow workspace use SLUG` to switch the default (`meadow
-use SLUG` remains an alias). For CI, `MEADOW_PASSWORD` and `meadow login
+is exactly one. Use `flutics workspace use SLUG` to switch the default (`flutics
+use SLUG` remains an alias). For CI, `FLUTICS_PASSWORD` and `flutics login
 --password-stdin` keep password login available.
 
-The CLI keeps one session in `~/.config/meadow/config.json` (`MEADOW_CONFIG_DIR` to
-use a different file). There is no named `profile` command: run `meadow login --url …`
-to switch servers, or set `MEADOW_URL`, `MEADOW_TOKEN`, and `MEADOW_WORKSPACE`
+The CLI keeps one session in `~/.config/flutics/config.json` (`FLUTICS_CONFIG_DIR` to
+use a different file). There is no named `profile` command: run `flutics login --url …`
+to switch servers, or set `FLUTICS_URL`, `FLUTICS_TOKEN`, and `FLUTICS_WORKSPACE`
 for a single shell without writing the config file.
 
 ### Config as code
 
-`meadow apply` reconciles roles, groups, workspace settings and connection
-enablement from one YAML file (`meadow.config.yaml` by default). Re-running the
+`flutics apply` reconciles roles, groups, workspace settings and connection
+enablement from one YAML file (`flutics.config.yaml` by default). Re-running the
 same file is a no-op, and `--dry-run` prints the plan without writing.
 
 ```yaml
-apiVersion: meadow/v1
+apiVersion: flutics/v1
 workspace: main
 roles:
   - name: Support
@@ -301,22 +301,22 @@ connections:
 ```
 
 ```bash
-meadow apply                      # ./meadow.config.yaml
-meadow apply --dry-run            # print the plan only
-meadow apply --instance           # instance branding and identity (instance admins)
+flutics apply                      # ./flutics.config.yaml
+flutics apply --dry-run            # print the plan only
+flutics apply --instance           # instance branding and identity (instance admins)
 ```
 
-Export the current state and manage the file with `meadow infra`:
+Export the current state and manage the file with `flutics infra`:
 
 ```bash
-meadow infra init                 # commented starter file + .gitignore
-meadow infra import               # write the current state to meadow.config.yaml
-meadow infra import -o -          # same, to stdout
-meadow infra plan                 # print drift as a diff; never fails on drift
-meadow infra plan --file infra/main.yaml
-meadow infra apply --file infra/main.yaml
-meadow infra apply                # plan, confirm, then apply
-meadow infra apply --auto-approve # apply without the prompt (CI)
+flutics infra init                 # commented starter file + .gitignore
+flutics infra import               # write the current state to flutics.config.yaml
+flutics infra import -o -          # same, to stdout
+flutics infra plan                 # print drift as a diff; never fails on drift
+flutics infra plan --file infra/main.yaml
+flutics infra apply --file infra/main.yaml
+flutics infra apply                # plan, confirm, then apply
+flutics infra apply --auto-approve # apply without the prompt (CI)
 ```
 
 `infra import`, `plan` and `apply` accept `--instance` for instance branding and identity and
@@ -337,12 +337,12 @@ them, and can be listed or revoked by another workspace admin. The bearer value
 is printed only once:
 
 ```bash
-meadow tokens create --name ci --scope workspaces:read --scope workspaces:update --workspace main
-meadow tokens list --workspace main
-meadow tokens revoke TOKEN_ID --workspace main
+flutics tokens create --name ci --scope workspaces:read --scope workspaces:update --workspace main
+flutics tokens list --workspace main
+flutics tokens revoke TOKEN_ID --workspace main
 ```
 
-`meadow infra plan` and `meadow infra apply --auto-approve` need both
+`flutics infra plan` and `flutics infra apply --auto-approve` need both
 `workspaces:read` and `workspaces:update`. Service-token permissions are exactly
 the listed scopes; the creator's roles are never inherited. The matching API is
 `GET|POST /api/v1/workspaces/{ws}/service-tokens` and
@@ -350,13 +350,13 @@ the listed scopes; the creator's roles are never inherited. The matching API is
 `workspaces:update`).
 
 The manifest format, SDK and sharing rules are in
-[`skills/meadow-apps/SKILL.md`](skills/meadow-apps/SKILL.md); the JSON Schema is
+[`skills/flutics-apps/SKILL.md`](skills/flutics-apps/SKILL.md); the JSON Schema is
 served at `GET /api/v1/manifest/schema`.
 
 ### Building apps
 
-Use [`skills/meadow-apps/SKILL.md`](skills/meadow-apps/SKILL.md) to scaffold,
-validate and publish apps (CLI or MCP). With `MEADOW_SEED=true`, the dev seed
+Use [`skills/flutics-apps/SKILL.md`](skills/flutics-apps/SKILL.md) to scaffold,
+validate and publish apps (CLI or MCP). With `FLUTICS_SEED=true`, the dev seed
 creates the Acme org, workspaces, users and groups only; publish your own apps
 into **Acme Sales** to try them in the shell.
 
@@ -384,7 +384,7 @@ workspace admin switches. `agent: read` (the default) exposes queries,
 client to confirm before a write; clients without elicitation get an error that
 points at the shell. Add `description` to queries, actions and their args: they
 become the tool and argument descriptions, sanitized (markup and control
-characters removed, 500/300 characters max). `meadow validate` warns when an
+characters removed, 500/300 characters max). `flutics validate` warns when an
 agent-exposed item has no description or an exposed query has no `order by`.
 
 Imported actions (`imports: [crm.create_deal]`) are tools of the importing app
@@ -426,12 +426,12 @@ page filters by **Agent calls** and **Client**.
 `POST /api/v1/workspaces/{ws}/agent/call` (`{app, kind, id, args, cursor?,
 confirmed?}`), and `GET|PUT /api/v1/workspaces/{ws}/agent/settings` (admins).
 
-**Over HTTP, built into the server.** `meadow-server` serves MCP (Streamable
+**Over HTTP, built into the server.** `flutics-server` serves MCP (Streamable
 HTTP) at `/mcp` on the main origin, on by default (`MCP_SERVER_ENABLED=false`
 turns it off; the route then answers 404). It authenticates like the API:
 `Authorization: Bearer <personal access token>`, **OAuth access tokens** issued
 for `/mcp` (remote clients such as ChatGPT and Grok), or a browser session (with
-the CSRF header). Meadow is its own OAuth 2.1 authorization server: RFC 9728/8414
+the CSRF header). Flutics is its own OAuth 2.1 authorization server: RFC 9728/8414
 metadata, dynamic client registration, authorization code + PKCE, and refresh
 token rotation. See [`docs/connect-remote-mcp.md`](docs/connect-remote-mcp.md).
 OAuth tokens are not tied to one workspace: the client chooses the workspace per
@@ -448,17 +448,17 @@ at `/.well-known/oauth-protected-resource/mcp`; `invalid_token` is set only when
 a bearer was sent but rejected.
 
 ```json
-{ "mcpServers": { "meadow": { "url": "https://meadow.example.com/mcp",
-  "headers": { "Authorization": "Bearer mdw_pat_..." } } } }
+{ "mcpServers": { "flutics": { "url": "https://flutics.example.com/mcp",
+  "headers": { "Authorization": "Bearer flt_pat_..." } } } }
 ```
 
-Remote MCP clients that support OAuth only need the URL `https://meadow.example.com/mcp`.
+Remote MCP clients that support OAuth only need the URL `https://flutics.example.com/mcp`.
 
 Create the token in Settings > API tokens (or `POST /api/v1/me/tokens` from a
 signed-in session), ideally bound to one workspace with only the scopes the
 agent needs (e.g. `agent:read`, `agent:write`, `agent:app:<slug>`, plus
 `apps:create`/`apps:update` to publish). `list_workspaces` then shows only that workspace, with the role's
-permissions narrowed to the token's scopes. `meadow logout` calls
+permissions narrowed to the token's scopes. `flutics logout` calls
 `DELETE /api/v1/me/tokens/current` with that token so it is revoked server-side
 immediately (browser sign-out still deletes the session cookie).
 
@@ -468,27 +468,27 @@ them in memory (relative imports and the toolchain packages only; at most 200
 files, 1 MB each, 4 MB total). `scaffold_app` returns the files instead of
 writing them; the tools do not offer `dir` and reject it. `workspace` is required.
 
-**Local, over stdio.** `meadow mcp` runs the same tools on stdio with the CLI's
+**Local, over stdio.** `flutics mcp` runs the same tools on stdio with the CLI's
 login and can read and write a local app directory (`dir`).
 
 ```json
-{ "mcpServers": { "meadow": { "command": "meadow", "args": ["mcp"] } } }
+{ "mcpServers": { "flutics": { "command": "flutics", "args": ["mcp"] } } }
 ```
 
 ### Push to deploy (stub)
 
 `POST /hooks/git` accepts GitHub-style push webhooks signed with
-`X-Hub-Signature-256` (HMAC-SHA256 of the body with `MEADOW_GIT_WEBHOOK_SECRET`;
+`X-Hub-Signature-256` (HMAC-SHA256 of the body with `FLUTICS_GIT_WEBHOOK_SECRET`;
 the endpoint answers 503 while the secret is unset). It matches the pushed
-repository against the `repo_url` recorded by earlier `meadow publish` runs and
-inserts a `queued` row into `meadow.deploys` per matching app (or one
+repository against the `repo_url` recorded by earlier `flutics publish` runs and
+inserts a `queued` row into `flutics.deploys` per matching app (or one
 `unmatched` row), then returns `202 {"queued": [...], "sha": "..."}`.
 A build worker is not part of the MVP; it would check out `sha` and run
-`meadow publish --git <repo> --ref <sha>` with a workspace-bound token.
+`flutics publish --git <repo> --ref <sha>` with a workspace-bound token.
 
 ```bash
 body='{"ref":"refs/heads/main","after":"<sha>","repository":{"full_name":"acme/vendor-reviews","clone_url":"https://github.com/acme/vendor-reviews.git"}}'
-sig=$(printf '%s' "$body" | openssl dgst -sha256 -hmac "$MEADOW_GIT_WEBHOOK_SECRET" | sed 's/^.* //')
+sig=$(printf '%s' "$body" | openssl dgst -sha256 -hmac "$FLUTICS_GIT_WEBHOOK_SECRET" | sed 's/^.* //')
 curl -X POST localhost:8080/hooks/git -H "X-Hub-Signature-256: sha256=$sig" -H 'X-GitHub-Event: push' -d "$body"
 ```
 
@@ -498,7 +498,7 @@ curl -X POST localhost:8080/hooks/git -H "X-Hub-Signature-256: sha256=$sig" -H '
  browser ──► :8080 shell origin ─ React/antd SPA, /api/v1, /scim/v2, /sso, /hooks/git
     │                 │
     │ iframe          └── Go server ── pgx ──► Postgres
-    ▼                                          ├─ meadow.*            platform tables
+    ▼                                          ├─ flutics.*            platform tables
  :8081 content origin ─ /w/{ws}/apps/{slug}/    ├─ app_{id}           one schema per app
    strict CSP, import map, /tc/{toolchain}/?v=   ├─ exports_app_{id}   versioned export views
    (build id in manifest; immutable cache)     │
@@ -512,21 +512,21 @@ the Postgres parser; one SELECT per query, no DDL, no schema-qualified names, no
 unsafe functions), diffs it against the live version, and applies the plan in
 one transaction: schema `app_{id}`, tables, RLS policies, export views and
 grants. Destructive steps (drop/retype column, drop table) are refused with 409
-unless `force` is set. `dry_run` (or `meadow publish --dry-run`) returns the plan
+unless `force` is set. `dry_run` (or `flutics publish --dry-run`) returns the plan
 without applying it, including when the plan is destructive. Every query is then prepared against the migrated schema
 so type errors fail the publish. The bundle goes to storage (see
 [Storage](#storage)) and the version is registered.
 
-**App links.** App slugs are unique per workspace (the same `crm` slug may exist in several workspaces). Catalog responses (`GET /api/v1/w/{ws}/apps`, `GET …/apps/{slug}`, publish results) include **`url`**: the shell link users open (`https://<shell>/w/<workspace>/apps/<slug>`). Apps with anonymous public access also include **`public_url`** (`https://<shell>/p/<workspace>/<slug>`). **`content_url`** is the iframe on the content origin (`MEADOW_CONTENT_URL` + `/w/{workspace}/apps/{slug}/`). Runtime calls from the iframe use the same shape on the API origin: `/api/v1/w/{workspace}/apps/{slug}/…` (queries, actions, uploads). Unscoped app URLs are not served. Do not give `content_url` to end users as a browser link (MCP clients should share `url` or `public_url` only).
+**App links.** App slugs are unique per workspace (the same `crm` slug may exist in several workspaces). Catalog responses (`GET /api/v1/w/{ws}/apps`, `GET …/apps/{slug}`, publish results) include **`url`**: the shell link users open (`https://<shell>/w/<workspace>/apps/<slug>`). Apps with anonymous public access also include **`public_url`** (`https://<shell>/p/<workspace>/<slug>`). **`content_url`** is the iframe on the content origin (`FLUTICS_CONTENT_URL` + `/w/{workspace}/apps/{slug}/`). Runtime calls from the iframe use the same shape on the API origin: `/api/v1/w/{workspace}/apps/{slug}/…` (queries, actions, uploads). Unscoped app URLs are not served. Do not give `content_url` to end users as a browser link (MCP clients should share `url` or `public_url` only).
 
 **Runtime.** Queries and actions run in a transaction that sets
-`meadow.user_id`, `meadow.user_email` and `meadow.groups` with `set_config`,
+`flutics.user_id`, `flutics.user_email` and `flutics.groups` with `set_config`,
 then `SET LOCAL ROLE app_{id}_rt`. That role owns nothing, can only reach its own
 schema plus granted export views, and RLS policies call
 `current_user_id()` / `has_group()`. Arguments are typed, bound as parameters,
 and limited (rows, statement timeout, per-user rate limits).
 
-App tables include Meadow-managed `updated_by`, `deleted_at` and `deleted_by`
+App tables include Flutics-managed `updated_by`, `deleted_at` and `deleted_by`
 columns. A permitted `delete_data` action issues a real `DELETE`, which a
 security-definer trigger turns into an archive; reads and exports hide archived
 rows. The daily system purge physically removes archived rows after a fixed
@@ -566,12 +566,12 @@ can `POST …/events/outbox/{seq}/retry`). See [`plans/transactions.html`](plans
 `scripts/test-transactions-docker.sh` runs compose and the transaction tests.
 
 **Apps in the browser.** The shell embeds each app in an iframe on a separate
-origin (`MEADOW_CONTENT_URL`, `127.0.0.1:8081` locally) with
+origin (`FLUTICS_CONTENT_URL`, `127.0.0.1:8081` locally) with
 `sandbox="allow-scripts allow-same-origin allow-forms …"`; because it is a
 different site, `allow-same-origin` gives the app no access to the shell's
 cookies or DOM. The host page sets a nonce CSP (`connect-src` = API only,
 `frame-ancestors` = shell only) and an import map that points React, antd,
-icons, dayjs and `@meadow/sdk` at one shared toolchain build. The shell hands
+icons, dayjs and `@flutics/sdk` at one shared toolchain build. The shell hands
 the app a 5-minute HS256 app token over `postMessage` (`aud=app:{id}`), the SDK
 refreshes it before expiry, and the runtime API accepts it only for that app's
 queries and actions (CORS: content origin only, no credentials). **Focus mode**
@@ -579,10 +579,10 @@ queries and actions (CORS: content origin only, no credentials). **Focus mode**
 full-screen with the same `postMessage` handshake as an in-tab app; pin,
 manifest, reload, and focus links are in the top-bar app menu, tab context menu,
 and command palette (Esc exits focus). Apps can sync client routes with
-the shell URL (`/w/{workspace}/apps/{slug}/…`) via `@meadow/sdk` (`navigateApp`,
-`Link`, `useAppRoute`); see `skills/meadow-apps/SKILL.md`. **Exports and downloads**
-use `files.save` / `files.open` in `@meadow/sdk`: the app uploads bytes to the
-runtime API, Meadow returns a short-lived signed URL on the shell origin, and the
+the shell URL (`/w/{workspace}/apps/{slug}/…`) via `@flutics/sdk` (`navigateApp`,
+`Link`, `useAppRoute`); see `skills/flutics-apps/SKILL.md`. **Exports and downloads**
+use `files.save` / `files.open` in `@flutics/sdk`: the app uploads bytes to the
+runtime API, Flutics returns a short-lived signed URL on the shell origin, and the
 shell performs the download or `window.open` (sandboxed iframes cannot reliably
 save files themselves). Allowed types are PDF, PNG, CSV (`text/csv; charset=utf-8`),
 and JSON; CSV and JSON are matched from the declared `Content-Type` and filename
@@ -615,14 +615,14 @@ React Router links so modifier-clicks and “open in new tab” work natively.
 - Unauthenticated visits to workspace routes redirect to `/login?next=<path>`;
   password and SSO sign-in return to `next` when it is a safe same-origin path
   (SSO stores `next` in signed OIDC state). Open redirects are rejected.
-- OIDC SSO: one instance-wide provider (Settings → Instance → Single sign-on & SCIM, or `platform.yaml`) signs people in for every workspace at `/sso/_/login`, falling back for workspaces that still have their own provider. PKCE, state, nonce; JIT provisioning; optional "require SSO". Optional **groups claim** (ID token array claim, usually `groups`) updates `source=oidc` group memberships on sign-in; local, SCIM, and Google directory groups are never modified. **IdP group rules** map a directory group to a workspace and role, are re-evaluated on sign-in, SCIM changes and `meadow apply`, and revoke only memberships they created — manual grants and groups survive. Instance-wide **SSO email domains** drive `POST /api/v1/auth/discover` on the sign-in page (domain-only; rate-limited with other `POST /api/v1/auth/*` routes). See [docs/sso.md](docs/sso.md).
+- OIDC SSO: one instance-wide provider (Settings → Instance → Single sign-on & SCIM, or `platform.yaml`) signs people in for every workspace at `/sso/_/login`, falling back for workspaces that still have their own provider. PKCE, state, nonce; JIT provisioning; optional "require SSO". Optional **groups claim** (ID token array claim, usually `groups`) updates `source=oidc` group memberships on sign-in; local, SCIM, and Google directory groups are never modified. **IdP group rules** map a directory group to a workspace and role, are re-evaluated on sign-in, SCIM changes and `flutics apply`, and revoke only memberships they created — manual grants and groups survive. Instance-wide **SSO email domains** drive `POST /api/v1/auth/discover` on the sign-in page (domain-only; rate-limited with other `POST /api/v1/auth/*` routes). See [docs/sso.md](docs/sso.md).
 - **Google Workspace directory sync** (Settings → Workspace → SSO & SCIM): service-account JSON
   with domain-wide delegation syncs users (Member role) and groups (`source=google`);
-  removed or suspended Google users are suspended in Meadow with sessions and tokens
+  removed or suspended Google users are suspended in Flutics with sessions and tokens
   revoked. API: `GET/PUT /api/v1/workspaces/{ws}/directory-sync`, `POST …/directory-sync/run`.
 - Public apps at `/p/<workspace>/<app>` load the content-origin iframe via
   `GET /api/v1/public/shell-config` (no login) and mint an anonymous app token
-  over `postMessage` (`meadow:init` with `api_url`).
+  over `postMessage` (`flutics:init` with `api_url`).
 - SCIM 2.0 `/scim/v2/Users` and `/Groups` with an **instance-wide** bearer token
   (`POST /api/v1/admin/identity/scim-tokens`) that provisions the whole directory;
   workspace-bound tokens still provision one workspace. Works with Microsoft Entra ID,
@@ -658,20 +658,20 @@ Existing per-workspace providers and tokens keep working; migration 0044 promote
   (back-compat fields). Uploaded logos/icons are stored under `branding/…` keys
   set only by upload handlers; PATCH/PUT branding ignores client `*_key` fields,
   and public asset routes refuse keys outside that prefix. Workspace updates require `workspaces:update`; instance
-  updates require an instance admin (`users.is_instance_admin`, granted at upgrade to oldest-workspace Owners and via `MEADOW_INSTANCE_ADMINS`; manage under Instance → Administrators).
+  updates require an instance admin (`users.is_instance_admin`, granted at upgrade to oldest-workspace Owners and via `FLUTICS_INSTANCE_ADMINS`; manage under Instance → Administrators).
 - Rate limits (GCRA, burst = the limit), shared by all instances: 10/min per
   client IP on `POST /api/v1/auth/*` and 30/min on SSO callbacks (both fail
   closed if the store is down), 1200/min per user on the authenticated API,
   600/min per user on `/mcp`, 600/min per user and app on the iframe runtime, and
   the manifest's `rate_limit` per query or action, user and app (defaults
   120/min and 60/min; these fail open). Exceeding one returns 429. The store is
-  Postgres (an unlogged table) by default when `MEADOW_ENV=production` or
-  `MEADOW_RATE_LIMIT_BACKEND=postgres`, Redis/Valkey when `REDIS_URL` is set,
-  or process memory with `MEADOW_RATE_LIMIT_BACKEND=memory` (single instance
+  Postgres (an unlogged table) by default when `FLUTICS_ENV=production` or
+  `FLUTICS_RATE_LIMIT_BACKEND=postgres`, Redis/Valkey when `REDIS_URL` is set,
+  or process memory with `FLUTICS_RATE_LIMIT_BACKEND=memory` (single instance
   only, not in production). The client IP is the TCP peer unless the peer is in
-  `MEADOW_TRUSTED_PROXIES`; then the rightmost untrusted `X-Forwarded-For` hop
+  `FLUTICS_TRUSTED_PROXIES`; then the rightmost untrusted `X-Forwarded-For` hop
   is used (see [Scaling out](#scaling-out)). CORS is strict: same-origin plus
-  explicit `MEADOW_CORS_ORIGINS`.
+  explicit `FLUTICS_CORS_ORIGINS`.
 
 **Folders and cross-workspace sharing.** Apps can be filed into nested
 workspace folders (depth 5) from the catalog: New folder, breadcrumbs, drag an
@@ -684,7 +684,7 @@ General or `GET/PUT /api/v1/workspaces/{ws}/sharing-settings`; shared apps then
 appear under **Shared with me**. A share grants a single **operate**
 level — open the app and run its queries/actions under the app's own RLS — to a
 user, workspace, workspace group or public link; it never grants publish,
-delete, move or share management. Share rows live in `meadow.shares`
+delete, move or share management. Share rows live in `flutics.shares`
 (file-level and folder-level); `GET /api/v1/me/shared` returns a projection with
 no home-workspace members, settings or other apps (A5). A non-member with a
 share runs with `current_user_kind() = 'shared'`, sees only an exact-path app
@@ -704,7 +704,7 @@ export (`deals_v1`, a view in `exports_app_{id}`) declares a visibility level:
 
 Importers get `SELECT` on the export views only, with end-user RLS still on.
 Writes across apps go through exported actions, which run under the exporter's
-role and RLS. Grants are stored in `meadow.data_grants`; requests, approvals
+role and RLS. Grants are stored in `flutics.data_grants`; requests, approvals
 and revocations are shown in the catalog, on the app detail page and on the
 admin Data page. Workspace **datasets** (`kind: dataset`, admin-owned shared
 tables such as FX Rates) are managed on the Data page or with
@@ -721,13 +721,13 @@ detail page; changes are audited. Manifest `access.external` and
 `access.public` must be true before those modes can be enabled. Each table,
 query and action may set `allow_external` and `allow_anonymous` (default
 deny). App SQL may call `current_user_kind()` (`internal`, `external`, or
-`anonymous`) and `meadow_rt.link_token_hash()` for per-link
+`anonymous`) and `flutics_rt.link_token_hash()` for per-link
 access. Anonymous traffic uses the runtime without login, is rate-limited by IP,
 and cannot use API tokens or MCP. Staged file uploads are **off by default**:
 set `uploads.enabled: true` and declare `uploads.slots` (or `file` action
 arguments with MIME types, extensions, `max_bytes`, `max_files_per_actor`,
 `retention`, and who may upload). Bytes are stored in Postgres
-(`meadow.app_upload_chunks`) unless legacy bundle storage keys are present.
+(`flutics.app_upload_chunks`) unless legacy bundle storage keys are present.
 Instance admins can read per-app usage at `GET /api/v1/admin/uploads/usage`.
 `permissions: [microphone]` grants the iframe microphone capability. See
 `docs/external-access.md`.
@@ -737,30 +737,30 @@ Instance admins can read per-app usage at `GET /api/v1/admin/uploads/usage`.
 App bundles are stored under `<app id>/<version>/app.js`, either on the local
 filesystem, in any S3-compatible bucket (Amazon S3, Cloudflare R2, MinIO, …;
 `internal/storage`, aws-sdk-go-v2) or in the Postgres database itself
-(`meadow.blobs`). Database storage needs no disk or bucket and every instance
+(`flutics.blobs`). Database storage needs no disk or bucket and every instance
 sharing the database serves every bundle, which suits hosts with an ephemeral
 filesystem (free container tiers such as Render's) and small installations;
 prefer S3 for large volumes of assets.
 
-- **Environment**: `MEADOW_STORAGE=local|s3|postgres` plus the
-  `MEADOW_STORAGE_PATH` / `MEADOW_S3_*` variables below. Without static keys the default AWS
+- **Environment**: `FLUTICS_STORAGE=local|s3|postgres` plus the
+  `FLUTICS_STORAGE_PATH` / `FLUTICS_S3_*` variables below. Without static keys the default AWS
   credential chain applies (task role, instance profile, `AWS_*`).
 - **Settings > Storage** (instance admins, i.e. users who hold the Owner role
   in a workspace): a saved setting overrides the environment until you choose
   *Use server configuration*. *Test connection* checks the bucket
-  (`HeadBucket`, then a write/read/delete probe under `.meadow-probe/`) without
+  (`HeadBucket`, then a write/read/delete probe under `.flutics-probe/`) without
   saving; *Save* runs the same check and refuses a backend that fails it.
 - Access key ID and secret access key are write-only. They are stored in
-  `meadow.instance_settings.secrets_enc`, sealed with AES-256-GCM under a key
-  derived from `MEADOW_SECRET`, and the API returns only whether they are set
+  `flutics.instance_settings.secrets_enc`, sealed with AES-256-GCM under a key
+  derived from `FLUTICS_SECRET`, and the API returns only whether they are set
   (plus the last four characters of the key ID). A blank field on save keeps
-  the stored value. To rotate `MEADOW_SECRET`, set `MEADOW_PREVIOUS_SECRET` to
-  the old value, deploy the new secret, run `meadow-server -reseal`, then remove
+  the stored value. To rotate `FLUTICS_SECRET`, set `FLUTICS_PREVIOUS_SECRET` to
+  the old value, deploy the new secret, run `flutics-server -reseal`, then remove
   the previous key (see [Secret rotation](#secret-rotation)).
 - Switching backends does not copy data. Bundles published earlier stay
   readable: the previous backend is kept as a read fallback while the process
   runs, and at startup the server always falls back to the local
-  `$MEADOW_DATA_DIR/bundles` directory. Bundles left in a different bucket
+  `$FLUTICS_DATA_DIR/bundles` directory. Bundles left in a different bucket
   after a move need a republish (or a copy under the new prefix).
 
 API: `GET|PUT|DELETE /api/v1/admin/settings/storage`,
@@ -779,19 +779,19 @@ the admin **Events** page (filter by type, app or text; click a row for the
 JSON payload) or with `GET /api/v1/workspaces/{ws}/events?type=&app=&q=&before=`.
 
 Events go through a small queue interface (`internal/events`: `Publish`,
-`Consume`, `Close`) to a persister that writes `meadow.events`. The default is a
-transactional outbox (`MEADOW_EVENTS=outbox`): the event row is inserted into
-`meadow.event_outbox` in the same transaction as the action or publish, so an
+`Consume`, `Close`) to a persister that writes `flutics.events`. The default is a
+transactional outbox (`FLUTICS_EVENTS=outbox`): the event row is inserted into
+`flutics.event_outbox` in the same transaction as the action or publish, so an
 event exists exactly when the change committed. Every instance runs a
 dispatcher that claims rows with `FOR UPDATE SKIP LOCKED` (woken by
-`NOTIFY meadow_outbox`, with a 2 s poll as fallback), delivers each event once,
+`NOTIFY flutics_outbox`, with a 2 s poll as fallback), delivers each event once,
 and records `processed_by` and `attempts`; failures retry with backoff up to 5
-times. Processed rows are deleted after 7 days. `MEADOW_EVENTS=inprocess` keeps
+times. Processed rows are deleted after 7 days. `FLUTICS_EVENTS=inprocess` keeps
 the old in-memory queue (single instance; buffered events are lost on exit).
 
 ## Audit log
 
-Security-relevant actions are written asynchronously to `meadow.audit_events`
+Security-relevant actions are written asynchronously to `flutics.audit_events`
 (batched inserts with synchronous fallback when the queue is full; events are
 never dropped). Each row has actor kind (`user`, `external`, `anonymous`,
 `service`, `mcp`), client IP, user agent, action, target type/id, app slug,
@@ -803,13 +803,13 @@ SCIM changes, settings updates, `allowlist.update` (before/after patterns), `upl
 `mcp.tool` calls, `query.run`, and `action.mutation` (table, row id, changed
 column names only — never argument values).
 
-Retention defaults come from the environment: `MEADOW_AUDIT_RETENTION_DAYS`
+Retention defaults come from the environment: `FLUTICS_AUDIT_RETENTION_DAYS`
 (default **365** for audit). Instance admins override all three windows under
 **Settings → Data retention** (`events_days`, `webhook_deliveries_days`,
 `audit_days`, `email_days`; `0` keeps that category forever). The daily cluster **retention**
-job batch-deletes `meadow.events`, `meadow.webhook_deliveries`, `meadow.email_outbox`,
+job batch-deletes `flutics.events`, `flutics.webhook_deliveries`, `flutics.email_outbox`,
 legacy
-`meadow.audit_log`, and `meadow.audit_events` older than the configured days
+`flutics.audit_log`, and `flutics.audit_events` older than the configured days
 (sessions still expire on their own TTL).
 
 Workspace admins (`workspaces:update`) use
@@ -823,21 +823,21 @@ Workspace admins (`workspaces:update`) use
 ## Outbound webhooks
 
 `call_webhook` actions send an HTTP request to a host on the webhook allowlist.
-The effective list is the union of `MEADOW_WEBHOOK_ALLOWLIST` (read-only
+The effective list is the union of `FLUTICS_WEBHOOK_ALLOWLIST` (read-only
 bootstrap, shown as such in Settings) and entries saved under Settings →
 Allowlists. Workspace admins (`workspaces:update`) edit the workspace list.
 Instance admins edit the organization list (every workspace in the org) and
 the instance list. Patterns are a host (`resultados.tse.jus.br`), an optional
 scheme and path prefix (`https://example.com/hooks/`), or a wildcard subdomain
 (`*.example.com`, one or more labels, not the apex, and not a public suffix
-such as `*.co.uk`). The egress list is `MEADOW_EGRESS_ALLOWLIST` union the
+such as `*.co.uk`). The egress list is `FLUTICS_EGRESS_ALLOWLIST` union the
 instance list only. Instance admins edit it. Workspace and organization rows
 cannot widen it. When that list is non-empty, the target must be on it too.
 An empty egress list does not add a constraint. Egress does not yet gate
 telemetry, registry checks, or object storage.
 
 Redirects are followed (at most 5) and every hop is checked against the same
-lists. A hop to a different host drops manifest headers and the Meadow signing
+lists. A hop to a different host drops manifest headers and the Flutics signing
 headers. After DNS resolution the connection is pinned to one address. Private,
 loopback, link-local, carrier-grade NAT, this-network (`0.0.0.0/8`), IETF
 protocol (`192.0.0.0/24`), and benchmark (`198.18.0.0/15`) addresses are
@@ -845,18 +845,18 @@ blocked unless that IP (or `localhost`, for loopback) is listed in the env
 bootstrap or the instance allowlist. Workspace and organization entries cannot
 name those addresses or `localhost`. The client timeout is 10s,
 or the action's `limits.timeout` when set (capped by
-`MEADOW_MAX_ACTION_TIMEOUT`).
+`FLUTICS_MAX_ACTION_TIMEOUT`).
 
 The action result row is `status`, `content_type`, and `body`. JSON responses
 (`application/json` or `*+json`) are parsed (numbers stay exact); other bodies
-are UTF-8 text. Bodies larger than `MEADOW_WEBHOOK_MAX_BODY_BYTES` (default
+are UTF-8 text. Bodies larger than `FLUTICS_WEBHOOK_MAX_BODY_BYTES` (default
 5 MiB, max 32 MiB) fail the action. `Set-Cookie` and other response headers
 are not returned.
 
 URL templates use `{{args.name}}` (also `{{user.id}}`, `{{user.email}}`,
 `{{user.name}}`, `{{app.slug}}`). Each slash-separated segment is URL-escaped;
 empty, `.`, and `..` segments are rejected. `{{secret:name}}` is inserted raw
-from `MEADOW_SECRET_<NAME>`.
+from `FLUTICS_SECRET_<NAME>`.
 
 ```yaml
 - id: tse_fetch
@@ -872,14 +872,14 @@ Each request carries:
 
 | Header | |
 |---|---|
-| `Meadow-Delivery` | unique id per request (use it to deduplicate) |
-| `Meadow-App`, `Meadow-Action` | the app slug and action id |
-| `Meadow-Signature` | `t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>` (during secret rotation Meadow may send several `v1=` values; accept if any matches) |
+| `Flutics-Delivery` | unique id per request (use it to deduplicate) |
+| `Flutics-App`, `Flutics-Action` | the app slug and action id |
+| `Flutics-Signature` | `t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>` (during secret rotation Flutics may send several `v1=` values; accept if any matches) |
 
 The signing secret is the server secret named by the action's `request.sign`
-(`sign: crm_hook` reads `MEADOW_SECRET_CRM_HOOK`), or else
-`MEADOW_WEBHOOK_SIGNING_SECRET`. During rotation set
-`MEADOW_WEBHOOK_SIGNING_SECRET_PREVIOUS` or `MEADOW_SECRET_<NAME>_PREVIOUS` so
+(`sign: crm_hook` reads `FLUTICS_SECRET_CRM_HOOK`), or else
+`FLUTICS_WEBHOOK_SIGNING_SECRET`. During rotation set
+`FLUTICS_WEBHOOK_SIGNING_SECRET_PREVIOUS` or `FLUTICS_SECRET_<NAME>_PREVIOUS` so
 outbound requests include signatures for both keys. If `sign` names a secret that is not set, the
 action fails instead of sending an unsigned request. Manifest `headers` cannot
 override the signature.
@@ -915,12 +915,12 @@ and never returned by the API (metadata, `kind`, `description`, optional
 `apps_may_use` on instance secrets, and `used_by` references). Metadata-only
 updates use `PATCH` on the same paths. Instance admins may also use
 `/api/v1/admin/workspaces/{ws_id}/secrets/{name}`. Apps declare `secrets:` in
-`meadow.yaml` and reference `{{secret:name}}` in webhook URLs, headers, and
+`flutics.yaml` and reference `{{secret:name}}` in webhook URLs, headers, and
 email templates. For `after_commit` webhooks, enqueue replaces each manifest
 `{{secret:name}}` with an opaque per-delivery marker stored in the outbox row;
 delivery resolves only those markers (user args cannot forge `{{secret:…}}` at
 send time). Sync `call_webhook` actions still resolve secrets when the action
-runs. Reseal with `meadow-server -reseal` after rotating `MEADOW_SECRET`.
+runs. Reseal with `flutics-server -reseal` after rotating `FLUTICS_SECRET`.
 
 ### Extending Settings
 
@@ -932,7 +932,7 @@ groups are built automatically; no shared list edit is required.
 ## Transactional email
 
 Transaction actions may include `after_commit: [{email: …}]` steps and optional
-`email_templates:`. Mail is queued in `meadow.email_outbox` after commit and sent
+`email_templates:`. Mail is queued in `flutics.email_outbox` after commit and sent
 by the platform SMTP worker (instance SMTP defaults with optional workspace
 override). Configure **Settings → Email** (SMTP host, TLS, vault-backed
 password secret, from address, test send, delivery log with retry/cancel). See
@@ -940,11 +940,11 @@ password secret, from address, test send, delivery log with retry/cancel). See
 
 ## Connections
 
-Queries run on **Meadow Postgres** (the platform database, one schema per app)
+Queries run on **Flutics Postgres** (the platform database, one schema per app)
 unless they name a connection. **Snowflake** connections are registered by an
 **instance admin** (Settings → Instance → Connections) and **enabled per workspace**
 with an alias (Settings → Workspace → Connections). Apps declare those aliases in
-`meadow.yaml`. Queries run through the **Snowflake SQL API v2** (HTTPS), not the
+`flutics.yaml`. Queries run through the **Snowflake SQL API v2** (HTTPS), not the
 `gosnowflake` driver. **`oauth_user`** connections require each user to connect
 via Settings → **My connections**; **`keypair`** connections use a service
 user and a PKCS#8 private key in the instance secrets vault. See
@@ -974,7 +974,7 @@ connections:
 
 queries:
   - id: revenue_by_region
-    connection: warehouse      # omit for Meadow Postgres
+    connection: warehouse      # omit for Flutics Postgres
     role: FINANCE_ANALYST      # optional: the query picks the role
     warehouse: REPORTING_WH    # optional: else the connection's default
     database: ANALYTICS        # optional
@@ -989,8 +989,8 @@ queries:
 - **Roles.** The Snowflake integration is created with OAuth scope
   `session:role-any`, so the query's `role` (or the connection's default role,
   or the user's own default) is requested for the session and Snowflake decides
-  whether the signed-in user holds it. Meadow never uses a shared service account.
-- **Validation** (`meadow validate`, publish, MCP): the connection must be
+  whether the signed-in user holds it. Flutics never uses a shared service account.
+- **Validation** (`flutics validate`, publish, MCP): the connection must be
   declared in `connections:` (kind `snowflake`); `role`, `warehouse`,
   `database` and `schema` are unquoted Snowflake identifiers and only allowed on
   queries with a connection; the SQL must be one `SELECT` or `WITH … SELECT`
@@ -998,7 +998,7 @@ queries:
   are rejected outside literals and quoted names); actions cannot target a
   connection. Arguments are declared and coerced exactly like Postgres queries;
   `:name` binds become `?` parameters (`v:field` path syntax is left alone).
-  Snowflake SQL is not parsed or typechecked by Meadow.
+  Snowflake SQL is not parsed or typechecked by Flutics.
 - **Publishing** fails with a clear error when a declared connection is not
   registered in the workspace (`connection lakehouse is not registered in this
    workspace (Settings > Workspace > Connections)`), when no warehouse can be resolved, or
@@ -1006,7 +1006,7 @@ queries:
 
 ## Scaling out
 
-Any number of `meadow-server` instances can share one Postgres database. All
+Any number of `flutics-server` instances can share one Postgres database. All
 shared state is in Postgres (or Redis for rate limits); nothing depends on
 sticky sessions.
 
@@ -1015,14 +1015,14 @@ sticky sessions.
 | Sessions, tokens, settings, apps | rows in Postgres (sessions and PATs are stored hashed) |
 | Rate limits | Postgres unlogged table (default) or Redis/Valkey (`REDIS_URL`); GCRA, one atomic statement per check |
 | Events | transactional outbox, claimed with `SKIP LOCKED`; each event is delivered once ([Events](#events)) |
-| Periodic jobs (telemetry, cleanup) | `meadow.jobs`: an instance claims a job with one conditional `UPDATE`, so each run happens once per period cluster-wide |
-| Settings (storage backend) | saved in Postgres, then `NOTIFY meadow_settings`; every instance reloads, with a 30 s poll as fallback |
+| Periodic jobs (telemetry, cleanup) | `flutics.jobs`: an instance claims a job with one conditional `UPDATE`, so each run happens once per period cluster-wide |
+| Settings (storage backend) | saved in Postgres, then `NOTIFY flutics_settings`; every instance reloads, with a 30 s poll as fallback |
 | Migrations, seed | `pg_advisory_lock` (727001 migrate, 727002 bootstrap): instances starting together wait for each other |
-| Instance list | heartbeats in `meadow.instances` every 15 s (`GET /api/v1/admin/cluster`, instance admins) |
+| Instance list | heartbeats in `flutics.instances` every 15 s (`GET /api/v1/admin/cluster`, instance admins) |
 | Git push webhooks | deduplicated by `X-GitHub-Delivery` |
-| App bundles | must be shared storage (S3/R2/MinIO, or `MEADOW_STORAGE=postgres`) with more than one instance; the server warns at startup otherwise |
+| App bundles | must be shared storage (S3/R2/MinIO, or `FLUTICS_STORAGE=postgres`) with more than one instance; the server warns at startup otherwise |
 
-**Behind a load balancer.** Set `MEADOW_TRUSTED_PROXIES` to the load balancer's
+**Behind a load balancer.** Set `FLUTICS_TRUSTED_PROXIES` to the load balancer's
 addresses (CIDRs, or `private` for RFC 1918 + loopback, which suits an ALB in a
 VPC). Without it, every request appears to come from the load balancer and all
 users share one sign-in rate limit.
@@ -1032,37 +1032,37 @@ users share one sign-in rate limit.
 when migrations are pending, or when the Redis rate-limit store is unreachable.
 Point the ALB target group at `/readyz`.
 
-**Observability.** Structured logs (`MEADOW_LOG_FORMAT`, `MEADOW_LOG_LEVEL`),
-optional Prometheus metrics (`MEADOW_METRICS=on`) and optional OpenTelemetry
-traces (`MEADOW_OTLP_ENDPOINT`) are documented in
+**Observability.** Structured logs (`FLUTICS_LOG_FORMAT`, `FLUTICS_LOG_LEVEL`),
+optional Prometheus metrics (`FLUTICS_METRICS=on`) and optional OpenTelemetry
+traces (`FLUTICS_OTLP_ENDPOINT`) are documented in
 [`docs/hosting/observability/README.md`](docs/hosting/observability/README.md).
 
 **Shutdown.** On SIGTERM the server marks itself not ready, waits
-`MEADOW_DRAIN_DELAY` (so the load balancer stops sending traffic), finishes
-in-flight requests within `MEADOW_SHUTDOWN_TIMEOUT`, then stops background work
+`FLUTICS_DRAIN_DELAY` (so the load balancer stops sending traffic), finishes
+in-flight requests within `FLUTICS_SHUTDOWN_TIMEOUT`, then stops background work
 and removes its heartbeat. Set the ECS `stopTimeout` above the sum.
 
-**Database.** `DATABASE_URL` (or `MEADOW_DATABASE_URL`) with
-`sslmode=require` or `verify-full` for RDS. `MEADOW_DB_MAX_CONNS` (default 20)
+**Database.** `DATABASE_URL` (or `FLUTICS_DATABASE_URL`) with
+`sslmode=require` or `verify-full` for RDS. `FLUTICS_DB_MAX_CONNS` (default 20)
 caps each instance's pool, so plan `instances × max_conns` below the RDS
-`max_connections`. `MEADOW_MAX_CONNS_PER_APP` (default 0 = off) caps how many
-app runtime sessions one app may hold at once and `MEADOW_RESERVED_CONNS`
+`max_connections`. `FLUTICS_MAX_CONNS_PER_APP` (default 0 = off) caps how many
+app runtime sessions one app may hold at once and `FLUTICS_RESERVED_CONNS`
 (default 0 = off) keeps that many connections for platform traffic, so one busy
 app can neither take the pool nor starve the API; a request that cannot get a
-slot within 2s returns **503** with `Retry-After`. `MEADOW_DB_IAM_AUTH=true` signs a short-lived RDS IAM token
-per new connection (needs TLS, `MEADOW_DB_REGION` or `AWS_REGION`, and
+slot within 2s returns **503** with `Retry-After`. `FLUTICS_DB_IAM_AUTH=true` signs a short-lived RDS IAM token
+per new connection (needs TLS, `FLUTICS_DB_REGION` or `AWS_REGION`, and
 `rds-db:connect` for the task role); the URL then carries no password.
 
 **ECS, N tasks behind an ALB.**
 
 ```
 ALB (health check /readyz, deregistration delay 15s)
- └─ ECS service, N Fargate tasks: meadow-server
-      env: DATABASE_URL=postgres://meadow@db.xxx.rds.amazonaws.com:5432/meadow?sslmode=verify-full
-           MEADOW_DB_IAM_AUTH=true  AWS_REGION=eu-central-1
-           REDIS_URL=rediss://master.meadow.xxx.cache.amazonaws.com:6379   (optional)
-           MEADOW_TRUSTED_PROXIES=private  MEADOW_DRAIN_DELAY=10s
-           MEADOW_STORAGE=s3  MEADOW_S3_BUCKET=...  MEADOW_SECRET=(Secrets Manager)
+ └─ ECS service, N Fargate tasks: flutics-server
+      env: DATABASE_URL=postgres://flutics@db.xxx.rds.amazonaws.com:5432/flutics?sslmode=verify-full
+           FLUTICS_DB_IAM_AUTH=true  AWS_REGION=eu-central-1
+           REDIS_URL=rediss://master.flutics.xxx.cache.amazonaws.com:6379   (optional)
+           FLUTICS_TRUSTED_PROXIES=private  FLUTICS_DRAIN_DELAY=10s
+           FLUTICS_STORAGE=s3  FLUTICS_S3_BUCKET=...  FLUTICS_SECRET=(Secrets Manager)
       stopTimeout: 45
  ├─ RDS for PostgreSQL (Multi-AZ)
  └─ ElastiCache for Valkey (TLS, optional)
@@ -1088,15 +1088,15 @@ startup log says so in one line.
 
 | Where | Setting |
 |---|---|
-| Environment | `MEADOW_TELEMETRY=off` (also `false`, `0`, `no`) or `DO_NOT_TRACK=1` |
-| docker compose | `environment: { MEADOW_TELEMETRY: "off" }` in `docker-compose.yml`, or `MEADOW_TELEMETRY=off` in `.env` |
-| ECS task definition | `{"name": "MEADOW_TELEMETRY", "value": "off"}` in the container's `environment` |
+| Environment | `FLUTICS_TELEMETRY=off` (also `false`, `0`, `no`) or `DO_NOT_TRACK=1` |
+| docker compose | `environment: { FLUTICS_TELEMETRY: "off" }` in `docker-compose.yml`, or `FLUTICS_TELEMETRY=off` in `.env` |
+| ECS task definition | `{"name": "FLUTICS_TELEMETRY", "value": "off"}` in the container's `environment` |
 | UI | Settings > Telemetry > "Send usage report" (instance admins; audited) |
 
 The environment wins: when it turns telemetry off, the UI switch is disabled and
-says why. `MEADOW_TELEMETRY_URL` sets the collector endpoint; the default
-`https://telemetry.meadow.example/v1/telemetry/ping` is a placeholder, so point
-it at your deployed `meadow-cloud`.
+says why. `FLUTICS_TELEMETRY_URL` sets the collector endpoint; the default
+`https://telemetry.flutics.example/v1/telemetry/ping` is a placeholder, so point
+it at your deployed `flutics-cloud`.
 
 **What is sent.** Settings > Telemetry > "View payload" shows the exact JSON
 for the next report and the last one sent. Schema version 1, every field:
@@ -1105,7 +1105,7 @@ for the next report and the last one sent. Schema version 1, every field:
 |---|---|---|
 | `schema` | `1` | payload version |
 | `installation_id` | random UUID | generated in this installation's database; not derived from anything |
-| `version` | `0.4.0` | Meadow release |
+| `version` | `0.4.0` | Flutics release |
 | `go_version`, `os`, `arch` | `go1.24.4`, `linux`, `amd64` | build platform |
 | `deployment.container` | `ecs` | `none`, `docker`, `kubernetes` or `ecs` |
 | `deployment.instances` | `3` | server instances with a heartbeat in the last 2 minutes |
@@ -1121,9 +1121,9 @@ Never sent: emails, names, hostnames, IP addresses (the collector does not store
 the sender's IP either), workspace or app names, SQL, data, tokens or secrets.
 The collector rejects payloads with unknown fields.
 
-**When.** One report `MEADOW_TELEMETRY_DELAY` (5 min) after startup, then every
-`MEADOW_TELEMETRY_INTERVAL` (24 h) with up to an hour of jitter. Only one
-instance per cluster sends (a `meadow.jobs` claim). Requests time out after 10 s
+**When.** One report `FLUTICS_TELEMETRY_DELAY` (5 min) after startup, then every
+`FLUTICS_TELEMETRY_INTERVAL` (24 h) with up to an hour of jitter. Only one
+instance per cluster sends (a `flutics.jobs` claim). Requests time out after 10 s
 and never block anything; failures are logged at debug level.
 
 ## Software updates (self-hosted)
@@ -1134,41 +1134,41 @@ version. The server polls registry tags about every six hours (and once at
 start-up), or admins can click **Check for updates** for an immediate lookup
 (`POST /api/v1/admin/update/check`, throttled to once per 10 seconds). Manual
 checks still work when automatic polling is disabled; with `DO_NOT_TRACK=1` only
-the registry tag lookup runs (no Meadow telemetry). Published images set `MEADOW_UPDATE_IMAGE` at build time
-(`IMAGE=example/meadow ./scripts/build-aio.sh` or `make release` / the release
+the registry tag lookup runs (no Flutics telemetry). Published images set `FLUTICS_UPDATE_IMAGE` at build time
+(`IMAGE=example/flutics ./scripts/build-aio.sh` or `make release` / the release
 workflow’s `UPDATE_IMAGE` build arg). Source builds leave it unset and skip checks. Disable
-with `MEADOW_UPDATE_CHECK=off` or `DO_NOT_TRACK=1`.
+with `FLUTICS_UPDATE_CHECK=off` or `DO_NOT_TRACK=1`.
 
 Release images publish `X.Y.Z`, `X.Y`, `X`, and `latest`. Pin the **major** tag
-(for example `example/meadow:1`) so in-major updates do not jump
+(for example `example/flutics:1`) so in-major updates do not jump
 to the next major line.
 
-Optional **Update now** (`MEADOW_UPDATER_URL`, `MEADOW_UPDATER_TOKEN`) runs
-`pg_dump` into `MEADOW_DATA_DIR/backups/`, writes an audit entry, then calls
+Optional **Update now** (`FLUTICS_UPDATER_URL`, `FLUTICS_UPDATER_TOKEN`) runs
+`pg_dump` into `FLUTICS_DATA_DIR/backups/`, writes an audit entry, then calls
 the Watchtower HTTP API in the background (the admin API returns `202` once the
-backup finishes). The dump uses `MEADOW_BACKUP_DATABASE_URL` when set,
-otherwise `MEADOW_ADMIN_DATABASE_URL`, otherwise `DATABASE_URL` — the role must
-be able to read all rows (the runtime app role is restricted by row-level security). The all-in-one image sets `MEADOW_BACKUP_DATABASE_URL` to a dedicated
-`meadow_backup` role (password in `/data/postgres/.backup_pw`). See
+backup finishes). The dump uses `FLUTICS_BACKUP_DATABASE_URL` when set,
+otherwise `FLUTICS_ADMIN_DATABASE_URL`, otherwise `DATABASE_URL` — the role must
+be able to read all rows (the runtime app role is restricted by row-level security). The all-in-one image sets `FLUTICS_BACKUP_DATABASE_URL` to a dedicated
+`flutics_backup` role (password in `/data/postgres/.backup_pw`). See
 [`docs/hosting/operations.md`](docs/hosting/operations.md)
 and [`docs/hosting/examples/docker-compose-watchtower.yml`](docs/hosting/examples/docker-compose-watchtower.yml).
 
-## Telemetry collector (meadow-cloud)
+## Telemetry collector (flutics-cloud)
 
-`cmd/meadow-cloud` receives reports and publishes the latest release. It is a
+`cmd/flutics-cloud` receives reports and publishes the latest release. It is a
 separate service with its own database (schema `cloud`, embedded migrations).
 
 | Endpoint | |
 |---|---|
 | `POST /v1/telemetry/ping` | validates the v1 payload strictly; rate-limited per installation (4/h) and per IP (60/h); returns 202 |
 | `GET /v1/releases/latest` | `{version, published_at, changelog_url, notes}` |
-| `GET /v1/admin/stats` | `Authorization: Bearer $MEADOW_CLOUD_ADMIN_TOKEN`: installs, active over 7 and 30 days, version distribution |
+| `GET /v1/admin/stats` | `Authorization: Bearer $FLUTICS_CLOUD_ADMIN_TOKEN`: installs, active over 7 and 30 days, version distribution |
 | `GET /healthz` | liveness |
 
-Configuration: `MEADOW_CLOUD_DATABASE_URL` (or `DATABASE_URL`),
-`MEADOW_CLOUD_ADDR` (`:8090`), `MEADOW_CLOUD_ADMIN_TOKEN`,
-`MEADOW_TRUSTED_PROXIES`, and `MEADOW_CLOUD_LATEST_VERSION`,
-`MEADOW_CLOUD_CHANGELOG_URL`, `MEADOW_CLOUD_RELEASE_NOTES` to set the release at
+Configuration: `FLUTICS_CLOUD_DATABASE_URL` (or `DATABASE_URL`),
+`FLUTICS_CLOUD_ADDR` (`:8090`), `FLUTICS_CLOUD_ADMIN_TOKEN`,
+`FLUTICS_TRUSTED_PROXIES`, and `FLUTICS_CLOUD_LATEST_VERSION`,
+`FLUTICS_CLOUD_CHANGELOG_URL`, `FLUTICS_CLOUD_RELEASE_NOTES` to set the release at
 startup. Build with `Dockerfile.cloud`; `docker compose --profile cloud up`
 runs it on :8090.
 
@@ -1176,8 +1176,8 @@ runs it on :8090.
 
 `site/` is the public landing page (static Vite + React, light and dark,
 reduced-motion aware). It builds and deploys separately from the product; set
-`VITE_SITE_URL` (e.g. `https://meadow.example.com`) and `VITE_APP_URL`
-(`https://app.meadow.example.com`) at build time; `VITE_CONTACT_URL` is optional
+`VITE_SITE_URL` (e.g. `https://flutics.example.com`) and `VITE_APP_URL`
+(`https://app.flutics.example.com`) at build time; `VITE_CONTACT_URL` is optional
 (contact links are hidden when it is unset). Pricing, comparison and FAQ content
 live in `site/src/data/`. Photo credits: `site/CREDITS.md`. See
 [`site/README.md`](site/README.md).
@@ -1188,30 +1188,30 @@ production, a pull request gets a preview at `pr-<number>.<project>.pages.dev`
 (linked in a PR comment). Set the repository secrets `CLOUDFLARE_API_TOKEN`
 (Pages: Edit) and `CLOUDFLARE_ACCOUNT_ID`; without them the workflow still
 builds and skips the deploy. `CLOUDFLARE_PAGES_PROJECT` (repository variable)
-defaults to `meadow-site`. The Render static site in `render.yaml` is an
+defaults to `flutics-site`. The Render static site in `render.yaml` is an
 alternative host, not a second production target.
 
 ## AWS target
 
 ```
 Route 53 ─► CloudFront ─┬─► S3 (OAC)        shell SPA, toolchain, app bundles (immutable, versioned paths)
-                        └─► ALB ─► ECS Fargate (meadow-server, N tasks, private subnets)
+                        └─► ALB ─► ECS Fargate (flutics-server, N tasks, private subnets)
                                      ├─► RDS for PostgreSQL (Multi-AZ, TLS, IAM auth, encrypted)
                                      ├─► ElastiCache for Valkey/Redis (optional: rate limits, TLS)
-                                     ├─► S3 (bundle storage: MEADOW_STORAGE=s3 or Settings > Storage)
-                                     └─► Secrets Manager (MEADOW_SECRET, OIDC/Snowflake client secrets, webhook secrets)
+                                     ├─► S3 (bundle storage: FLUTICS_STORAGE=s3 or Settings > Storage)
+                                     └─► Secrets Manager (FLUTICS_SECRET, OIDC/Snowflake client secrets, webhook secrets)
 ```
 
-- Two hostnames: `meadow.example.com` (shell + API) and a separate registrable
-  domain for app content (e.g. `meadow-apps.example.net`), so the iframe is
+- Two hostnames: `flutics.example.com` (shell + API) and a separate registrable
+  domain for app content (e.g. `flutics-apps.example.net`), so the iframe is
   cross-site. CloudFront serves `/apps/*` and `/tc/*` from S3, with a response
   headers policy or a CloudFront Function setting the CSP.
-- ECS tasks run `meadow-server -migrate` as a one-off task before rolling deploys
+- ECS tasks run `flutics-server -migrate` as a one-off task before rolling deploys
   (tasks also migrate on start, serialized by an advisory lock). After a logical
-  `pg_restore` without app roles, run `meadow-server -repair` once (see
+  `pg_restore` without app roles, run `flutics-server -repair` once (see
   [backup-restore.md](docs/hosting/backup-restore.md)).
 - ALB target group health check: `/readyz`; deregistration delay ≥
-  `MEADOW_DRAIN_DELAY`. Details in [Scaling out](#scaling-out).
+  `FLUTICS_DRAIN_DELAY`. Details in [Scaling out](#scaling-out).
 - WAF on CloudFront/ALB for coarse rate limiting at the edge. CloudWatch logs and
   metrics come from structured logs.
 
@@ -1220,25 +1220,25 @@ Step by step (ALB host rules, task definition, RDS roles, S3 policy, autoscaling
 
 ## Secret rotation
 
-`MEADOW_SECRET` signs short-lived app tokens, SSO state cookies, and seals
+`FLUTICS_SECRET` signs short-lived app tokens, SSO state cookies, and seals
 storage keys, IdP client secrets, and connection passwords in Postgres. Rotating
 it without overlap breaks existing ciphertext until secrets are re-entered.
 
-**Platform key (`MEADOW_SECRET`):**
+**Platform key (`FLUTICS_SECRET`):**
 
 1. Generate a new secret (≥ 32 random characters).
-2. Set `MEADOW_PREVIOUS_SECRET` to the **current** value (deliberately not
-   `MEADOW_SECRET_PREVIOUS`, which would collide with `MEADOW_SECRET_<NAME>`
+2. Set `FLUTICS_PREVIOUS_SECRET` to the **current** value (deliberately not
+   `FLUTICS_SECRET_PREVIOUS`, which would collide with `FLUTICS_SECRET_<NAME>`
    webhook env vars).
-3. Deploy with the new `MEADOW_SECRET`. App tokens, SSO, and sealed fields keep
+3. Deploy with the new `FLUTICS_SECRET`. App tokens, SSO, and sealed fields keep
    working (JWT `kid` header and optional previous key for legacy blobs).
-4. Run `meadow-server -reseal` once (same database URL as the server) to
+4. Run `flutics-server -reseal` once (same database URL as the server) to
    re-encrypt every sealed column under the new key.
-5. Remove `MEADOW_PREVIOUS_SECRET` after reseal succeeds.
+5. Remove `FLUTICS_PREVIOUS_SECRET` after reseal succeeds.
 
-**Webhook HMAC:** overlap with `MEADOW_WEBHOOK_SIGNING_SECRET_PREVIOUS` or
-`MEADOW_SECRET_<SIGN>_PREVIOUS`; receivers should accept any `v1=` in
-`Meadow-Signature`.
+**Webhook HMAC:** overlap with `FLUTICS_WEBHOOK_SIGNING_SECRET_PREVIOUS` or
+`FLUTICS_SECRET_<SIGN>_PREVIOUS`; receivers should accept any `v1=` in
+`Flutics-Signature`.
 
 **SCIM bearer tokens:** rotate by revoking old tokens in Settings → SSO & SCIM;
 optional `expires_in_days` on create limits long-lived tokens.
@@ -1246,73 +1246,73 @@ optional `expires_in_days` on create limits long-lived tokens.
 Details: [`docs/hosting/operations.md`](docs/hosting/operations.md#secret-rotation).
 
 During overlap, new sealed values use a versioned blob prefix; `-reseal` writes
-that format for all stored secrets. **Do not roll back** to Meadow ≤1.5.x after
-`-reseal` unless you restore the old `MEADOW_SECRET` and re-enter secrets in
+that format for all stored secrets. **Do not roll back** to Flutics ≤1.5.x after
+`-reseal` unless you restore the old `FLUTICS_SECRET` and re-enter secrets in
 Settings. Upgrade every instance before rotating.
 
 ## Configuration
 
 | Variable | Default |
 |---|---|
-| `MEADOW_ENV` | unset; `production` enables strict startup checks (HTTPS URLs on different registrable domains, TLS to Postgres unless `MEADOW_DB_ALLOW_INSECURE`, no seed or debug flags, telemetry URL not the example default when telemetry is on) and HSTS (`includeSubDomains`) on both listeners |
-| `MEADOW_DATABASE_URL` or `DATABASE_URL` | `postgres://meadow:meadow@localhost:5432/meadow?sslmode=disable` |
-| `MEADOW_BACKUP_DATABASE_URL`, `MEADOW_ADMIN_DATABASE_URL` | unset; `pg_dump` for **Update now** uses backup URL, then admin URL, then `DATABASE_URL` |
-| `MEADOW_DB_MAX_CONNS`, `MEADOW_DB_MIN_CONNS` | `20`, `0` (per instance; `pool_max_conns` in the URL also works) |
-| `MEADOW_MAX_CONNS_PER_APP`, `MEADOW_RESERVED_CONNS` | `0`, `0` (both off). `MEADOW_MAX_CONNS_PER_APP` caps concurrent app runtime sessions per app; `MEADOW_RESERVED_CONNS` holds that many pool connections back so platform requests are never starved by app traffic. Over the limit an app request returns **503** with `Retry-After` after waiting up to 2s (`pool_exhausted`) |
-| `MEADOW_DB_IAM_AUTH`, `MEADOW_DB_REGION` | `false`; region defaults to `AWS_REGION` (RDS IAM tokens, TLS required) |
-| `MEADOW_DB_ALLOW_INSECURE` | `false`; with `MEADOW_ENV=production`, allows `sslmode=disable` on a private network (logs a warning) |
-| `MEADOW_BOOTSTRAP_ADMIN_EMAIL`, `MEADOW_BOOTSTRAP_ADMIN_PASSWORD` | unset; first start on an empty DB creates org, workspace and Owner (no demo data). Credentials are validated before any writes; bootstrap runs in one transaction and reuses an existing org/workspace slug left by a failed attempt. Optional `MEADOW_BOOTSTRAP_ORG`, `MEADOW_BOOTSTRAP_WORKSPACE`. Also `meadow-server -bootstrap-admin`. |
-| `REDIS_URL` or `MEADOW_REDIS_URL` | unset; `redis://` or `rediss://` (TLS) for shared rate limits and quota counters |
-| `MEADOW_RATE_LIMIT_BACKEND` | `auto` (Redis when `REDIS_URL` is set; Postgres when `MEADOW_ENV=production`; else in-memory); `postgres`, `redis`, or `memory` |
-| `MEADOW_AUDIT_RETENTION_DAYS` | `365` (default audit window when no Settings → Data retention override) |
-| `MEADOW_QUOTA_STORAGE_BYTES`, `MEADOW_QUOTA_UPLOAD_COUNT`, `MEADOW_QUOTA_ROWS_PER_TABLE` | `0` = unlimited platform defaults; override per scope in `meadow.quotas` |
-| `MEADOW_QUOTA_ACTIONS_PER_MINUTE`, `MEADOW_QUOTA_QUERIES_PER_MINUTE`, `MEADOW_QUOTA_MCP_CALLS_PER_DAY` | `0` = unlimited; rate-style metrics return **429** when exceeded |
-| `MEADOW_QUOTA_APPS_PER_WORKSPACE`, `MEADOW_QUOTA_USERS_PER_WORKSPACE` | `0` = unlimited; hard limits return **403** `quota_exceeded` |
-| `MEADOW_EVENTS` | `outbox`; `inprocess` for the in-memory queue |
-| `MEADOW_TRUSTED_PROXIES` | unset; CIDRs or IPs of load balancers, or `private` |
-| `MEADOW_INSTANCE_ID` | random `i-…` per process |
-| `MEADOW_INSTANCE_ADMINS` | unset; comma-separated user emails granted `is_instance_admin` on every server start (in addition to explicit grants in the UI) |
-| `MEADOW_DRAIN_DELAY`, `MEADOW_SHUTDOWN_TIMEOUT` | `0s`, `25s` |
-| `MEADOW_HTTP_READ_HEADER_TIMEOUT`, `MEADOW_HTTP_READ_TIMEOUT`, `MEADOW_HTTP_WRITE_TIMEOUT`, `MEADOW_HTTP_IDLE_TIMEOUT` | `10s`, `60s`, `10m`, `120s` (both HTTP listeners). Publish uploads extend the request read deadline to `MEADOW_HTTP_WRITE_TIMEOUT` for the multipart body. |
-| `MEADOW_HSTS_MAX_AGE` | `31536000` when `MEADOW_ENV=production`; unset otherwise (`0` disables HSTS). Sends `Strict-Transport-Security: max-age=…; includeSubDomains` on both listeners. Invalid values fail startup in production. |
-| `MEADOW_LOG_LEVEL` | `info` (`debug`, `warn`, `error`; `debug` refused in production) |
-| `MEADOW_LOG_FORMAT` | `text` locally; published images set `json` |
-| `MEADOW_METRICS` | off; set `on` to expose `GET /metrics` on the shell listener |
-| `MEADOW_METRICS_TOKEN` | when metrics are on, optional bearer token for scrapes (required in production) |
-| `MEADOW_OTLP_ENDPOINT` | unset (tracing off); OTLP/HTTP collector URL, for example `http://otel-collector:4318`. When set, every request is a server span with child `db.query` spans, and access logs carry `trace_id` |
-| `MEADOW_DEFAULT_QUERY_TIMEOUT`, `MEADOW_MAX_QUERY_TIMEOUT` | `10s`, `30s` (per-query `statement_timeout`; manifest `limits.timeout` cannot exceed the max; workspace `query_limits` JSON tightens further) |
-| `MEADOW_DEFAULT_MAX_ROWS`, `MEADOW_MAX_ROWS` | `5000`, `10000` (manifest `limits.max_rows` is capped by the max; truncated results set `truncated: true` and `reason`: `rows` or `bytes`) |
-| `MEADOW_MAX_RESULT_BYTES` | `10485760` (10 MiB; manifest `limits.max_bytes` may be lower) |
-| `MEADOW_DEFAULT_ACTION_TIMEOUT`, `MEADOW_DEFAULT_TRANSACTION_TIMEOUT`, `MEADOW_MAX_ACTION_TIMEOUT` | `5s`, `15s`, `30s` (manifest action `limits.timeout` on data actions and `transaction`; capped by the max) |
-| `MEADOW_LOCK_TIMEOUT` | `2s` (`lock_timeout` on every app transaction; row-lock waits return **409** with a clear message; `idle_in_transaction_session_timeout` uses `MEADOW_MAX_ACTION_TIMEOUT`) |
+| `FLUTICS_ENV` | unset; `production` enables strict startup checks (HTTPS URLs on different registrable domains, TLS to Postgres unless `FLUTICS_DB_ALLOW_INSECURE`, no seed or debug flags, telemetry URL not the example default when telemetry is on) and HSTS (`includeSubDomains`) on both listeners |
+| `FLUTICS_DATABASE_URL` or `DATABASE_URL` | `postgres://flutics:flutics@localhost:5432/flutics?sslmode=disable` |
+| `FLUTICS_BACKUP_DATABASE_URL`, `FLUTICS_ADMIN_DATABASE_URL` | unset; `pg_dump` for **Update now** uses backup URL, then admin URL, then `DATABASE_URL` |
+| `FLUTICS_DB_MAX_CONNS`, `FLUTICS_DB_MIN_CONNS` | `20`, `0` (per instance; `pool_max_conns` in the URL also works) |
+| `FLUTICS_MAX_CONNS_PER_APP`, `FLUTICS_RESERVED_CONNS` | `0`, `0` (both off). `FLUTICS_MAX_CONNS_PER_APP` caps concurrent app runtime sessions per app; `FLUTICS_RESERVED_CONNS` holds that many pool connections back so platform requests are never starved by app traffic. Over the limit an app request returns **503** with `Retry-After` after waiting up to 2s (`pool_exhausted`) |
+| `FLUTICS_DB_IAM_AUTH`, `FLUTICS_DB_REGION` | `false`; region defaults to `AWS_REGION` (RDS IAM tokens, TLS required) |
+| `FLUTICS_DB_ALLOW_INSECURE` | `false`; with `FLUTICS_ENV=production`, allows `sslmode=disable` on a private network (logs a warning) |
+| `FLUTICS_BOOTSTRAP_ADMIN_EMAIL`, `FLUTICS_BOOTSTRAP_ADMIN_PASSWORD` | unset; first start on an empty DB creates org, workspace and Owner (no demo data). Credentials are validated before any writes; bootstrap runs in one transaction and reuses an existing org/workspace slug left by a failed attempt. Optional `FLUTICS_BOOTSTRAP_ORG`, `FLUTICS_BOOTSTRAP_WORKSPACE`. Also `flutics-server -bootstrap-admin`. |
+| `REDIS_URL` or `FLUTICS_REDIS_URL` | unset; `redis://` or `rediss://` (TLS) for shared rate limits and quota counters |
+| `FLUTICS_RATE_LIMIT_BACKEND` | `auto` (Redis when `REDIS_URL` is set; Postgres when `FLUTICS_ENV=production`; else in-memory); `postgres`, `redis`, or `memory` |
+| `FLUTICS_AUDIT_RETENTION_DAYS` | `365` (default audit window when no Settings → Data retention override) |
+| `FLUTICS_QUOTA_STORAGE_BYTES`, `FLUTICS_QUOTA_UPLOAD_COUNT`, `FLUTICS_QUOTA_ROWS_PER_TABLE` | `0` = unlimited platform defaults; override per scope in `flutics.quotas` |
+| `FLUTICS_QUOTA_ACTIONS_PER_MINUTE`, `FLUTICS_QUOTA_QUERIES_PER_MINUTE`, `FLUTICS_QUOTA_MCP_CALLS_PER_DAY` | `0` = unlimited; rate-style metrics return **429** when exceeded |
+| `FLUTICS_QUOTA_APPS_PER_WORKSPACE`, `FLUTICS_QUOTA_USERS_PER_WORKSPACE` | `0` = unlimited; hard limits return **403** `quota_exceeded` |
+| `FLUTICS_EVENTS` | `outbox`; `inprocess` for the in-memory queue |
+| `FLUTICS_TRUSTED_PROXIES` | unset; CIDRs or IPs of load balancers, or `private` |
+| `FLUTICS_INSTANCE_ID` | random `i-…` per process |
+| `FLUTICS_INSTANCE_ADMINS` | unset; comma-separated user emails granted `is_instance_admin` on every server start (in addition to explicit grants in the UI) |
+| `FLUTICS_DRAIN_DELAY`, `FLUTICS_SHUTDOWN_TIMEOUT` | `0s`, `25s` |
+| `FLUTICS_HTTP_READ_HEADER_TIMEOUT`, `FLUTICS_HTTP_READ_TIMEOUT`, `FLUTICS_HTTP_WRITE_TIMEOUT`, `FLUTICS_HTTP_IDLE_TIMEOUT` | `10s`, `60s`, `10m`, `120s` (both HTTP listeners). Publish uploads extend the request read deadline to `FLUTICS_HTTP_WRITE_TIMEOUT` for the multipart body. |
+| `FLUTICS_HSTS_MAX_AGE` | `31536000` when `FLUTICS_ENV=production`; unset otherwise (`0` disables HSTS). Sends `Strict-Transport-Security: max-age=…; includeSubDomains` on both listeners. Invalid values fail startup in production. |
+| `FLUTICS_LOG_LEVEL` | `info` (`debug`, `warn`, `error`; `debug` refused in production) |
+| `FLUTICS_LOG_FORMAT` | `text` locally; published images set `json` |
+| `FLUTICS_METRICS` | off; set `on` to expose `GET /metrics` on the shell listener |
+| `FLUTICS_METRICS_TOKEN` | when metrics are on, optional bearer token for scrapes (required in production) |
+| `FLUTICS_OTLP_ENDPOINT` | unset (tracing off); OTLP/HTTP collector URL, for example `http://otel-collector:4318`. When set, every request is a server span with child `db.query` spans, and access logs carry `trace_id` |
+| `FLUTICS_DEFAULT_QUERY_TIMEOUT`, `FLUTICS_MAX_QUERY_TIMEOUT` | `10s`, `30s` (per-query `statement_timeout`; manifest `limits.timeout` cannot exceed the max; workspace `query_limits` JSON tightens further) |
+| `FLUTICS_DEFAULT_MAX_ROWS`, `FLUTICS_MAX_ROWS` | `5000`, `10000` (manifest `limits.max_rows` is capped by the max; truncated results set `truncated: true` and `reason`: `rows` or `bytes`) |
+| `FLUTICS_MAX_RESULT_BYTES` | `10485760` (10 MiB; manifest `limits.max_bytes` may be lower) |
+| `FLUTICS_DEFAULT_ACTION_TIMEOUT`, `FLUTICS_DEFAULT_TRANSACTION_TIMEOUT`, `FLUTICS_MAX_ACTION_TIMEOUT` | `5s`, `15s`, `30s` (manifest action `limits.timeout` on data actions and `transaction`; capped by the max) |
+| `FLUTICS_LOCK_TIMEOUT` | `2s` (`lock_timeout` on every app transaction; row-lock waits return **409** with a clear message; `idle_in_transaction_session_timeout` uses `FLUTICS_MAX_ACTION_TIMEOUT`) |
 | `MCP_SERVER_ENABLED` | `true`: MCP over HTTP at `/mcp` |
-| `MEADOW_AGENT_RESULT_BYTES` | `262144` (256 KiB): byte cap for one agent tool result; truncation is explicit |
-| `MEADOW_AGENT_PAGE_ROWS` | `100`: default page size for agent queries (capped by the query's `limits.max_rows`) |
-| `MEADOW_TELEMETRY`, `DO_NOT_TRACK` | on; `MEADOW_TELEMETRY=off` or `DO_NOT_TRACK=1` turns telemetry off |
-| `MEADOW_TELEMETRY_URL` | `https://telemetry.meadow.example/v1/telemetry/ping` |
-| `MEADOW_TELEMETRY_DELAY`, `MEADOW_TELEMETRY_INTERVAL` | `5m`, `24h` |
-| `MEADOW_UPDATE_CHECK`, `DO_NOT_TRACK` | on; `MEADOW_UPDATE_CHECK=off` or `DO_NOT_TRACK=1` turns registry update checks off |
-| `MEADOW_UPDATE_IMAGE` | unset (disables update checks); baked into release images at build time (`UPDATE_IMAGE` / `IMAGE=…`); override to point at another repository. Bare `user/repo` uses Docker Hub; `ghcr.io/…` uses GHCR |
-| `MEADOW_UPDATE_INTERVAL` | `6h` |
-| `MEADOW_UPDATER_URL`, `MEADOW_UPDATER_TOKEN` | unset; when both are set, instance admins can run **Update now** (Watchtower HTTP API) |
-| `MEADOW_ADDR` / `MEADOW_CONTENT_ADDR` | `:8080` / `:8081` |
-| `MEADOW_PUBLIC_URL` / `MEADOW_CONTENT_URL` | `http://localhost:8080` / `http://127.0.0.1:8081` |
-| `MEADOW_SECRET` | dev value; required (≥32 chars) when the public URL is not localhost |
-| `MEADOW_PREVIOUS_SECRET` | unset; previous platform key during rotation (see [Secret rotation](#secret-rotation)) |
-| `MEADOW_PREVIOUS_SECRET_TTL` | `15m`; after each process start, JWT, SSO state, and signed file URLs accept the previous key only within this window (`0` disables previous-key verify; sealed blobs still decrypt with `MEADOW_PREVIOUS_SECRET`) |
-| `MEADOW_STORAGE`, `MEADOW_DATA_DIR`, `MEADOW_STORAGE_PATH` | `postgres` (or `local`, `s3`), `./data`, `$MEADOW_DATA_DIR/bundles` |
-| `MEADOW_S3_BUCKET`, `MEADOW_S3_REGION`, `MEADOW_S3_PREFIX` | –, `AWS_REGION` or `us-east-1`, – |
-| `MEADOW_S3_ENDPOINT`, `MEADOW_S3_PATH_STYLE` | for R2/MinIO, e.g. `http://127.0.0.1:9000`, `true` |
-| `MEADOW_S3_ACCESS_KEY_ID`, `MEADOW_S3_SECRET_ACCESS_KEY` | static keys; default AWS credential chain when unset |
-| `MEADOW_CORS_ORIGINS` | extra allowed origins (comma-separated) |
-| `MEADOW_OIDC_ISSUER`, `MEADOW_OIDC_CLIENT_ID`, `MEADOW_OIDC_CLIENT_SECRET` | bootstrap SSO provider when no instance provider is stored (instance and per-workspace SSO can also be configured in Settings or `platform.yaml`) |
-| `MEADOW_WEBHOOK_ALLOWLIST` | bootstrap hosts `call_webhook` may reach (unioned with Settings → Allowlists; read-only in the UI) |
-| `MEADOW_EGRESS_ALLOWLIST` | bootstrap outbound hosts; when the effective egress list is non-empty, `call_webhook` must match it too |
-| `MEADOW_WEBHOOK_MAX_BODY_BYTES` | `5242880` (5 MiB; max 32 MiB) response body returned by `call_webhook` |
-| `MEADOW_SECRET_<NAME>` | values for `{{secret:name}}` and `request.sign` in webhook actions |
-| `MEADOW_WEBHOOK_SIGNING_SECRET` | default HMAC secret for `call_webhook` requests |
-| `MEADOW_WEBHOOK_SIGNING_SECRET_PREVIOUS` | unset; second `v1=` signature during webhook secret rotation |
-| `MEADOW_GIT_WEBHOOK_SECRET` | enables `/hooks/git` |
-| `MEADOW_DISABLE_RATE_LIMIT` | turns off all rate limits (tests only) |
-| `MEADOW_SEED`, `MEADOW_SEED_PASSWORD` | local seed data |
-| `MEADOW_INSECURE_COOKIES` | drop the `Secure` cookie flag (plain-http hosts other than localhost) |
+| `FLUTICS_AGENT_RESULT_BYTES` | `262144` (256 KiB): byte cap for one agent tool result; truncation is explicit |
+| `FLUTICS_AGENT_PAGE_ROWS` | `100`: default page size for agent queries (capped by the query's `limits.max_rows`) |
+| `FLUTICS_TELEMETRY`, `DO_NOT_TRACK` | on; `FLUTICS_TELEMETRY=off` or `DO_NOT_TRACK=1` turns telemetry off |
+| `FLUTICS_TELEMETRY_URL` | `https://telemetry.flutics.example/v1/telemetry/ping` |
+| `FLUTICS_TELEMETRY_DELAY`, `FLUTICS_TELEMETRY_INTERVAL` | `5m`, `24h` |
+| `FLUTICS_UPDATE_CHECK`, `DO_NOT_TRACK` | on; `FLUTICS_UPDATE_CHECK=off` or `DO_NOT_TRACK=1` turns registry update checks off |
+| `FLUTICS_UPDATE_IMAGE` | unset (disables update checks); baked into release images at build time (`UPDATE_IMAGE` / `IMAGE=…`); override to point at another repository. Bare `user/repo` uses Docker Hub; `ghcr.io/…` uses GHCR |
+| `FLUTICS_UPDATE_INTERVAL` | `6h` |
+| `FLUTICS_UPDATER_URL`, `FLUTICS_UPDATER_TOKEN` | unset; when both are set, instance admins can run **Update now** (Watchtower HTTP API) |
+| `FLUTICS_ADDR` / `FLUTICS_CONTENT_ADDR` | `:8080` / `:8081` |
+| `FLUTICS_PUBLIC_URL` / `FLUTICS_CONTENT_URL` | `http://localhost:8080` / `http://127.0.0.1:8081` |
+| `FLUTICS_SECRET` | dev value; required (≥32 chars) when the public URL is not localhost |
+| `FLUTICS_PREVIOUS_SECRET` | unset; previous platform key during rotation (see [Secret rotation](#secret-rotation)) |
+| `FLUTICS_PREVIOUS_SECRET_TTL` | `15m`; after each process start, JWT, SSO state, and signed file URLs accept the previous key only within this window (`0` disables previous-key verify; sealed blobs still decrypt with `FLUTICS_PREVIOUS_SECRET`) |
+| `FLUTICS_STORAGE`, `FLUTICS_DATA_DIR`, `FLUTICS_STORAGE_PATH` | `postgres` (or `local`, `s3`), `./data`, `$FLUTICS_DATA_DIR/bundles` |
+| `FLUTICS_S3_BUCKET`, `FLUTICS_S3_REGION`, `FLUTICS_S3_PREFIX` | –, `AWS_REGION` or `us-east-1`, – |
+| `FLUTICS_S3_ENDPOINT`, `FLUTICS_S3_PATH_STYLE` | for R2/MinIO, e.g. `http://127.0.0.1:9000`, `true` |
+| `FLUTICS_S3_ACCESS_KEY_ID`, `FLUTICS_S3_SECRET_ACCESS_KEY` | static keys; default AWS credential chain when unset |
+| `FLUTICS_CORS_ORIGINS` | extra allowed origins (comma-separated) |
+| `FLUTICS_OIDC_ISSUER`, `FLUTICS_OIDC_CLIENT_ID`, `FLUTICS_OIDC_CLIENT_SECRET` | bootstrap SSO provider when no instance provider is stored (instance and per-workspace SSO can also be configured in Settings or `platform.yaml`) |
+| `FLUTICS_WEBHOOK_ALLOWLIST` | bootstrap hosts `call_webhook` may reach (unioned with Settings → Allowlists; read-only in the UI) |
+| `FLUTICS_EGRESS_ALLOWLIST` | bootstrap outbound hosts; when the effective egress list is non-empty, `call_webhook` must match it too |
+| `FLUTICS_WEBHOOK_MAX_BODY_BYTES` | `5242880` (5 MiB; max 32 MiB) response body returned by `call_webhook` |
+| `FLUTICS_SECRET_<NAME>` | values for `{{secret:name}}` and `request.sign` in webhook actions |
+| `FLUTICS_WEBHOOK_SIGNING_SECRET` | default HMAC secret for `call_webhook` requests |
+| `FLUTICS_WEBHOOK_SIGNING_SECRET_PREVIOUS` | unset; second `v1=` signature during webhook secret rotation |
+| `FLUTICS_GIT_WEBHOOK_SECRET` | enables `/hooks/git` |
+| `FLUTICS_DISABLE_RATE_LIMIT` | turns off all rate limits (tests only) |
+| `FLUTICS_SEED`, `FLUTICS_SEED_PASSWORD` | local seed data |
+| `FLUTICS_INSECURE_COOKIES` | drop the `Secure` cookie flag (plain-http hosts other than localhost) |

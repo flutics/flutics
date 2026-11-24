@@ -7,11 +7,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flutics/flutics/internal/auth"
+	"github.com/flutics/flutics/internal/config"
+	"github.com/flutics/flutics/internal/org"
+	"github.com/flutics/flutics/internal/rbac"
 	"github.com/jackc/pgx/v5"
-	"github.com/meadow-platform/meadow/internal/auth"
-	"github.com/meadow-platform/meadow/internal/config"
-	"github.com/meadow-platform/meadow/internal/org"
-	"github.com/meadow-platform/meadow/internal/rbac"
 )
 
 // Session is an authenticated browser session.
@@ -45,8 +45,8 @@ func (s *Service) Login(ctx context.Context, email, password string) (*User, err
 	// An instance-wide provider carries the setting for every workspace.
 	var blocked bool
 	s.DB.QueryRow(ctx, `select exists(
-		select 1 from meadow.idp_configs c
-		left join meadow.workspace_members m on m.workspace_id = c.workspace_id and m.user_id = $1
+		select 1 from flutics.idp_configs c
+		left join flutics.workspace_members m on m.workspace_id = c.workspace_id and m.user_id = $1
 		where c.enabled and c.require_sso
 		  and (c.workspace_id is null or m.user_id is not null))`, u.ID).Scan(&blocked)
 	if blocked {
@@ -83,11 +83,11 @@ func (s *Service) CreateSession(ctx context.Context, userID, ip, ua string) (str
 		orgID = org.DefaultID.String()
 		sess.OrgID = orgID
 	}
-	if _, err := s.DB.Exec(ctx, `insert into meadow.sessions(id_hash, user_id, org_id, csrf_token, expires_at, ip, user_agent) values ($1,$2,$3,$4,$5,$6,$7)`,
+	if _, err := s.DB.Exec(ctx, `insert into flutics.sessions(id_hash, user_id, org_id, csrf_token, expires_at, ip, user_agent) values ($1,$2,$3,$4,$5,$6,$7)`,
 		auth.HashToken(tok), userID, orgID, sess.CSRF, sess.ExpiresAt, ip, truncate(ua, 300)); err != nil {
 		return "", nil, err
 	}
-	s.DB.Exec(ctx, `update meadow.users set last_active_at = now() where id = $1`, userID)
+	s.DB.Exec(ctx, `update flutics.users set last_active_at = now() where id = $1`, userID)
 	return tok, sess, nil
 }
 
@@ -102,7 +102,7 @@ func truncate(s string, n int) string {
 func (s *Service) SessionByToken(ctx context.Context, tok string) (*Session, error) {
 	sess := &Session{}
 	ctx = org.WithSessionLookup(ctx)
-	err := s.DB.QueryRow(ctx, `select s.user_id, s.org_id::text, s.csrf_token, s.expires_at from meadow.sessions s join meadow.users u on u.id = s.user_id
+	err := s.DB.QueryRow(ctx, `select s.user_id, s.org_id::text, s.csrf_token, s.expires_at from flutics.sessions s join flutics.users u on u.id = s.user_id
 		where s.id_hash = $1 and s.expires_at > now() and u.status = 'active'`, auth.HashToken(tok)).Scan(&sess.UserID, &sess.OrgID, &sess.CSRF, &sess.ExpiresAt)
 	if err != nil {
 		return nil, ErrNotFound
@@ -111,7 +111,7 @@ func (s *Service) SessionByToken(ctx context.Context, tok string) (*Session, err
 }
 
 func (s *Service) DeleteSession(ctx context.Context, tok string) {
-	s.DB.Exec(ctx, `delete from meadow.sessions where id_hash = $1`, auth.HashToken(tok))
+	s.DB.Exec(ctx, `delete from flutics.sessions where id_hash = $1`, auth.HashToken(tok))
 }
 
 // APIToken is API bearer-token metadata (the raw token is never stored here).
@@ -143,14 +143,14 @@ func (s *Service) CreateAPIToken(ctx context.Context, userID, wsID, name string,
 			return "", nil, errf(400, "unknown scope %q", sc)
 		}
 	}
-	raw := auth.NewToken("mdw_pat_")
+	raw := auth.NewToken("flt_pat_")
 	var exp *time.Time
 	if days > 0 {
 		t := time.Now().Add(time.Duration(days) * 24 * time.Hour)
 		exp = &t
 	}
 	t := &APIToken{}
-	err := s.DB.QueryRow(ctx, `insert into meadow.api_tokens(user_id, workspace_id, name, prefix, token_hash, scopes, expires_at)
+	err := s.DB.QueryRow(ctx, `insert into flutics.api_tokens(user_id, workspace_id, name, prefix, token_hash, scopes, expires_at)
 		values ($1,$2,$3,$4,$5,$6,$7) returning id, name, prefix, workspace_id, scopes, created_at, expires_at`,
 		userID, nullable(wsID), name, raw[:12], auth.HashToken(raw), scopes, exp).Scan(&t.ID, &t.Name, &t.Prefix, &t.WorkspaceID, &t.Scopes, &t.CreatedAt, &t.ExpiresAt)
 	if err != nil {
@@ -162,7 +162,7 @@ func (s *Service) CreateAPIToken(ctx context.Context, userID, wsID, name string,
 
 func (s *Service) ListAPITokens(ctx context.Context, userID string) ([]*APIToken, error) {
 	rows, err := s.DB.Query(ctx, `select t.id, t.name, t.prefix, t.workspace_id, w.slug, t.scopes, t.created_at, t.expires_at, t.last_used_at
-		from meadow.api_tokens t left join meadow.workspaces w on w.id = t.workspace_id
+		from flutics.api_tokens t left join flutics.workspaces w on w.id = t.workspace_id
 		where t.user_id = $1 and t.revoked_at is null order by t.created_at desc`, userID)
 	if err != nil {
 		return nil, err
@@ -182,7 +182,7 @@ func (s *Service) ListAPITokens(ctx context.Context, userID string) ([]*APIToken
 func (s *Service) RevokeAPIToken(ctx context.Context, userID, id string) error {
 	var wsID *string
 	var name string
-	err := s.DB.QueryRow(ctx, `select workspace_id, name from meadow.api_tokens where id = $1 and user_id = $2 and revoked_at is null`, id, userID).
+	err := s.DB.QueryRow(ctx, `select workspace_id, name from flutics.api_tokens where id = $1 and user_id = $2 and revoked_at is null`, id, userID).
 		Scan(&wsID, &name)
 	if err != nil {
 		if noRows(err) {
@@ -190,7 +190,7 @@ func (s *Service) RevokeAPIToken(ctx context.Context, userID, id string) error {
 		}
 		return err
 	}
-	tag, err := s.DB.Exec(ctx, `update meadow.api_tokens set revoked_at = now() where id = $1 and user_id = $2 and revoked_at is null`, id, userID)
+	tag, err := s.DB.Exec(ctx, `update flutics.api_tokens set revoked_at = now() where id = $1 and user_id = $2 and revoked_at is null`, id, userID)
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
@@ -206,7 +206,7 @@ func (s *Service) RevokeAPIToken(ctx context.Context, userID, id string) error {
 
 // RevokeAPITokenByRaw invalidates the bearer token used on this request (CLI logout).
 func (s *Service) RevokeAPITokenByRaw(ctx context.Context, raw string) error {
-	tag, err := s.DB.Exec(ctx, `update meadow.api_tokens set revoked_at = now() where token_hash = $1 and revoked_at is null`, auth.HashToken(raw))
+	tag, err := s.DB.Exec(ctx, `update flutics.api_tokens set revoked_at = now() where token_hash = $1 and revoked_at is null`, auth.HashToken(raw))
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
@@ -217,14 +217,14 @@ func (s *Service) RevokeAPITokenByRaw(ctx context.Context, raw string) error {
 func (s *Service) APITokenByRaw(ctx context.Context, raw string) (*APIToken, error) {
 	t := &APIToken{}
 	err := s.DB.QueryRow(ctx, `select t.id, coalesce(t.user_id::text, ''), t.name, t.prefix, t.workspace_id, t.scopes, t.created_at, t.expires_at, t.kind
-		from meadow.api_tokens t left join meadow.users u on u.id = t.user_id
+		from flutics.api_tokens t left join flutics.users u on u.id = t.user_id
 		where t.token_hash = $1 and t.revoked_at is null and (t.expires_at is null or t.expires_at > now())
 		  and ((t.kind = 'personal' and u.status = 'active') or t.kind = 'service')`,
 		auth.HashToken(raw)).Scan(&t.ID, &t.UserID, &t.Name, &t.Prefix, &t.WorkspaceID, &t.Scopes, &t.CreatedAt, &t.ExpiresAt, &t.Kind)
 	if err != nil {
 		return nil, ErrNotFound
 	}
-	s.DB.Exec(ctx, `update meadow.api_tokens set last_used_at = now() where id = $1`, t.ID)
+	s.DB.Exec(ctx, `update flutics.api_tokens set last_used_at = now() where id = $1`, t.ID)
 	return t, nil
 }
 
@@ -256,9 +256,9 @@ func (s *Service) CreateServiceToken(ctx context.Context, wsID, actorID, name st
 			seen[scope] = true
 		}
 	}
-	raw := auth.NewToken("mdw_svc_")
+	raw := auth.NewToken("flt_svc_")
 	t := &APIToken{Kind: "service"}
-	err := s.DB.QueryRow(ctx, `insert into meadow.api_tokens(user_id, workspace_id, name, prefix, token_hash, scopes, kind, created_by)
+	err := s.DB.QueryRow(ctx, `insert into flutics.api_tokens(user_id, workspace_id, name, prefix, token_hash, scopes, kind, created_by)
 		values (null,$1,$2,$3,$4,$5,'service',$6)
 		returning id, name, prefix, workspace_id, scopes, created_at, expires_at`,
 		nullable(wsID), name, raw[:12], auth.HashToken(raw), clean, nullable(actorID)).Scan(&t.ID, &t.Name, &t.Prefix, &t.WorkspaceID, &t.Scopes, &t.CreatedAt, &t.ExpiresAt)
@@ -271,7 +271,7 @@ func (s *Service) CreateServiceToken(ctx context.Context, wsID, actorID, name st
 
 func (s *Service) ListServiceTokens(ctx context.Context, wsID string) ([]*APIToken, error) {
 	rows, err := s.DB.Query(ctx, `select id, name, prefix, workspace_id, scopes, created_at, expires_at, last_used_at
-		from meadow.api_tokens where workspace_id is not distinct from $1 and kind = 'service' and revoked_at is null order by created_at desc`, nullable(wsID))
+		from flutics.api_tokens where workspace_id is not distinct from $1 and kind = 'service' and revoked_at is null order by created_at desc`, nullable(wsID))
 	if err != nil {
 		return nil, err
 	}
@@ -289,7 +289,7 @@ func (s *Service) ListServiceTokens(ctx context.Context, wsID string) ([]*APITok
 
 func (s *Service) RevokeServiceToken(ctx context.Context, wsID, actorID, id string) error {
 	var name string
-	err := s.DB.QueryRow(ctx, `update meadow.api_tokens set revoked_at = now()
+	err := s.DB.QueryRow(ctx, `update flutics.api_tokens set revoked_at = now()
 		where id = $1 and workspace_id is not distinct from $2 and kind = 'service' and revoked_at is null returning name`, id, nullable(wsID)).Scan(&name)
 	if err != nil {
 		if noRows(err) {
@@ -319,13 +319,13 @@ func (s *Service) CreateSCIMToken(ctx context.Context, wsID, by string, expiresI
 	if err := validateSCIMExpiresInDays(expiresInDays); err != nil {
 		return "", err
 	}
-	raw := auth.NewToken("mdw_scim_")
+	raw := auth.NewToken("flt_scim_")
 	var exp *time.Time
 	if expiresInDays > 0 {
 		t := time.Now().Add(time.Duration(expiresInDays) * 24 * time.Hour)
 		exp = &t
 	}
-	_, err := s.DB.Exec(ctx, `insert into meadow.scim_tokens(workspace_id, prefix, token_hash, created_by, expires_at) values ($1,$2,$3,$4,$5)`,
+	_, err := s.DB.Exec(ctx, `insert into flutics.scim_tokens(workspace_id, prefix, token_hash, created_by, expires_at) values ($1,$2,$3,$4,$5)`,
 		wsScope(wsID), raw[:13], auth.HashToken(raw), nullable(by), exp)
 	if err == nil {
 		s.Audit(ctx, wsID, by, "", "scim.token.create", "", nil)
@@ -334,7 +334,7 @@ func (s *Service) CreateSCIMToken(ctx context.Context, wsID, by string, expiresI
 }
 
 func (s *Service) ListSCIMTokens(ctx context.Context, wsID string) ([]SCIMToken, error) {
-	rows, err := s.DB.Query(ctx, `select id, prefix, created_at, last_used_at, expires_at from meadow.scim_tokens
+	rows, err := s.DB.Query(ctx, `select id, prefix, created_at, last_used_at, expires_at from flutics.scim_tokens
 		where workspace_id is not distinct from $1 and revoked_at is null order by created_at desc`, wsScope(wsID))
 	if err != nil {
 		return nil, err
@@ -350,7 +350,7 @@ func (s *Service) ListSCIMTokens(ctx context.Context, wsID string) ([]SCIMToken,
 }
 
 func (s *Service) RevokeSCIMToken(ctx context.Context, wsID, id string) error {
-	_, err := s.DB.Exec(ctx, `update meadow.scim_tokens set revoked_at = now() where id = $1 and workspace_id is not distinct from $2`, id, wsScope(wsID))
+	_, err := s.DB.Exec(ctx, `update flutics.scim_tokens set revoked_at = now() where id = $1 and workspace_id is not distinct from $2`, id, wsScope(wsID))
 	return err
 }
 
@@ -358,7 +358,7 @@ func (s *Service) RevokeSCIMToken(ctx context.Context, wsID, id string) error {
 // is an instance token: it provisions people and groups for every workspace.
 func (s *Service) SCIMWorkspace(ctx context.Context, raw string) (string, error) {
 	var ws string
-	err := s.DB.QueryRow(ctx, `update meadow.scim_tokens set last_used_at = now() where token_hash = $1 and revoked_at is null
+	err := s.DB.QueryRow(ctx, `update flutics.scim_tokens set last_used_at = now() where token_hash = $1 and revoked_at is null
 		and (expires_at is null or expires_at > now()) returning coalesce(workspace_id::text, '')`, auth.HashToken(raw)).Scan(&ws)
 	if err != nil {
 		return "", ErrNotFound
@@ -399,12 +399,12 @@ type IdPConfig struct {
 
 // GetIdP returns the OIDC config for a scope: "" is the instance provider that
 // serves every workspace, otherwise the workspace's own row. Falling back to
-// MEADOW_OIDC_* keeps deployments that never stored a provider working.
+// FLUTICS_OIDC_* keeps deployments that never stored a provider working.
 func (s *Service) GetIdP(ctx context.Context, wsID string, withSecret bool) (*IdPConfig, error) {
 	c := &IdPConfig{WorkspaceID: wsID, Kind: "oidc", Instance: wsID == ""}
 	var enc []byte
 	err := s.DB.QueryRow(ctx, `select issuer, client_id, client_secret_enc, enabled, jit, require_sso, groups_claim
-		from meadow.idp_configs where workspace_id is not distinct from $1`, wsScope(wsID)).
+		from flutics.idp_configs where workspace_id is not distinct from $1`, wsScope(wsID)).
 		Scan(&c.Issuer, &c.ClientID, &enc, &c.Enabled, &c.JIT, &c.RequireSSO, &c.GroupsClaim)
 	if noRows(err) {
 		if s.Cfg.OIDCIssuer != "" {
@@ -459,7 +459,7 @@ func (s *Service) PutIdP(ctx context.Context, wsID string, c *IdPConfig) error {
 	defer tx.Rollback(ctx)
 	// The instance row has no workspace_id, so it cannot use the unique
 	// constraint as its conflict target; update-or-insert explicitly.
-	tag, err := tx.Exec(ctx, `update meadow.idp_configs set issuer = $2, client_id = $3,
+	tag, err := tx.Exec(ctx, `update flutics.idp_configs set issuer = $2, client_id = $3,
 		  client_secret_enc = coalesce($4, client_secret_enc), enabled = $5, jit = $6,
 		  require_sso = $7, groups_claim = $8, updated_at = now()
 		where workspace_id is not distinct from $1`,
@@ -468,7 +468,7 @@ func (s *Service) PutIdP(ctx context.Context, wsID string, c *IdPConfig) error {
 		return err
 	}
 	if tag.RowsAffected() == 0 {
-		if _, err := tx.Exec(ctx, `insert into meadow.idp_configs(workspace_id, issuer, client_id, client_secret_enc, enabled, jit, require_sso, groups_claim)
+		if _, err := tx.Exec(ctx, `insert into flutics.idp_configs(workspace_id, issuer, client_id, client_secret_enc, enabled, jit, require_sso, groups_claim)
 			values ($1,$2,$3,$4,$5,$6,$7,$8)`,
 			wsScope(wsID), strings.TrimRight(c.Issuer, "/"), c.ClientID, enc, c.Enabled, c.JIT, c.RequireSSO, strings.TrimSpace(c.GroupsClaim)); err != nil {
 			return err
@@ -496,7 +496,7 @@ func idpIssuerAllowed(env, iss string) bool {
 }
 
 func (s *Service) listSSOEmailDomains(ctx context.Context, wsID string) ([]string, error) {
-	rows, err := s.DB.Query(ctx, `select domain from meadow.workspace_sso_domains where workspace_id is not distinct from $1 order by domain`, wsScope(wsID))
+	rows, err := s.DB.Query(ctx, `select domain from flutics.workspace_sso_domains where workspace_id is not distinct from $1 order by domain`, wsScope(wsID))
 	if err != nil {
 		return nil, err
 	}
@@ -513,7 +513,7 @@ func (s *Service) listSSOEmailDomains(ctx context.Context, wsID string) ([]strin
 }
 
 // SetSSOEmailDomains replaces the scope's discovery domains without touching
-// the provider row, so a domains-only document cannot shadow MEADOW_OIDC_*.
+// the provider row, so a domains-only document cannot shadow FLUTICS_OIDC_*.
 func (s *Service) SetSSOEmailDomains(ctx context.Context, wsID string, domains []string) error {
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
@@ -532,7 +532,7 @@ func (s *Service) SetSSOEmailDomains(ctx context.Context, wsID string, domains [
 func (s *Service) replaceSSOEmailDomains(ctx context.Context, tx pgx.Tx, wsID string, domains []string) error {
 	for _, d := range domains {
 		var other string
-		err := tx.QueryRow(ctx, `select coalesce(workspace_id::text, '') from meadow.workspace_sso_domains where domain = $1`, d).Scan(&other)
+		err := tx.QueryRow(ctx, `select coalesce(workspace_id::text, '') from flutics.workspace_sso_domains where domain = $1`, d).Scan(&other)
 		if err == nil && other != wsID {
 			return errf(400, "domain %q is already used by another scope", d)
 		}
@@ -540,11 +540,11 @@ func (s *Service) replaceSSOEmailDomains(ctx context.Context, tx pgx.Tx, wsID st
 			return err
 		}
 	}
-	if _, err := tx.Exec(ctx, `delete from meadow.workspace_sso_domains where workspace_id is not distinct from $1`, wsScope(wsID)); err != nil {
+	if _, err := tx.Exec(ctx, `delete from flutics.workspace_sso_domains where workspace_id is not distinct from $1`, wsScope(wsID)); err != nil {
 		return err
 	}
 	for _, d := range domains {
-		if _, err := tx.Exec(ctx, `insert into meadow.workspace_sso_domains(domain, workspace_id) values ($1,$2)`, d, wsScope(wsID)); err != nil {
+		if _, err := tx.Exec(ctx, `insert into flutics.workspace_sso_domains(domain, workspace_id) values ($1,$2)`, d, wsScope(wsID)); err != nil {
 			return err
 		}
 	}
@@ -560,9 +560,9 @@ func (s *Service) DiscoverSSOByDomain(ctx context.Context, domain string) (slug 
 	var requireSSO bool
 	var wsSlug string
 	err = s.DB.QueryRow(ctx, `select coalesce(w.slug, ''), c.require_sso
-		from meadow.workspace_sso_domains d
-		join meadow.idp_configs c on c.workspace_id is not distinct from d.workspace_id
-		left join meadow.workspaces w on w.id = d.workspace_id
+		from flutics.workspace_sso_domains d
+		join flutics.idp_configs c on c.workspace_id is not distinct from d.workspace_id
+		left join flutics.workspaces w on w.id = d.workspace_id
 		where d.domain = $1 and c.enabled`, domain).Scan(&wsSlug, &requireSSO)
 	if noRows(err) {
 		return "", true, false, nil
@@ -579,7 +579,7 @@ func (s *Service) DiscoverSSOByDomain(ctx context.Context, domain string) (slug 
 }
 
 // InstanceSSOSlug is the path segment of the instance-wide sign-in URL
-// (/sso/_/login), the same one MEADOW_OIDC_* deployments already used.
+// (/sso/_/login), the same one FLUTICS_OIDC_* deployments already used.
 const InstanceSSOSlug = "_"
 
 // ---- prefs & layout ----
@@ -591,7 +591,7 @@ type Prefs struct {
 
 func (s *Service) GetPrefs(ctx context.Context, userID string) *Prefs {
 	p := &Prefs{Theme: "system"}
-	s.DB.QueryRow(ctx, `select p.theme, w.slug from meadow.user_prefs p left join meadow.workspaces w on w.id = p.default_workspace_id where p.user_id = $1`, userID).Scan(&p.Theme, &p.DefaultWorkspace)
+	s.DB.QueryRow(ctx, `select p.theme, w.slug from flutics.user_prefs p left join flutics.workspaces w on w.id = p.default_workspace_id where p.user_id = $1`, userID).Scan(&p.Theme, &p.DefaultWorkspace)
 	return p
 }
 
@@ -607,8 +607,8 @@ func (s *Service) PutPrefs(ctx context.Context, userID string, theme string, def
 		}
 		wsID = w.ID
 	}
-	_, err := s.DB.Exec(ctx, `insert into meadow.user_prefs(user_id, theme, default_workspace_id) values ($1,$2,$3)
-		on conflict (user_id) do update set theme = excluded.theme, default_workspace_id = coalesce(excluded.default_workspace_id, meadow.user_prefs.default_workspace_id), updated_at = now()`, userID, theme, wsID)
+	_, err := s.DB.Exec(ctx, `insert into flutics.user_prefs(user_id, theme, default_workspace_id) values ($1,$2,$3)
+		on conflict (user_id) do update set theme = excluded.theme, default_workspace_id = coalesce(excluded.default_workspace_id, flutics.user_prefs.default_workspace_id), updated_at = now()`, userID, theme, wsID)
 	return err
 }
 
@@ -629,7 +629,7 @@ type Layout struct {
 func (s *Service) GetLayout(ctx context.Context, userID, wsID string) *Layout {
 	l := &Layout{Sidebar: []SidebarItem{}, Tabs: []string{}}
 	var sb, tabs []byte
-	err := s.DB.QueryRow(ctx, `select sidebar, tabs from meadow.user_layout where user_id = $1 and workspace_id = $2`, userID, wsID).Scan(&sb, &tabs)
+	err := s.DB.QueryRow(ctx, `select sidebar, tabs from flutics.user_layout where user_id = $1 and workspace_id = $2`, userID, wsID).Scan(&sb, &tabs)
 	if err == nil {
 		if sb != nil {
 			json.Unmarshal(sb, &l.Sidebar)
@@ -664,7 +664,7 @@ func (s *Service) PutSidebar(ctx context.Context, userID, wsID string, items []S
 		}
 	}
 	b, _ := json.Marshal(items)
-	_, err := s.DB.Exec(ctx, `insert into meadow.user_layout(user_id, workspace_id, sidebar) values ($1,$2,$3)
+	_, err := s.DB.Exec(ctx, `insert into flutics.user_layout(user_id, workspace_id, sidebar) values ($1,$2,$3)
 		on conflict (user_id, workspace_id) do update set sidebar = excluded.sidebar, updated_at = now()`, userID, wsID, b)
 	return err
 }
@@ -674,7 +674,7 @@ func (s *Service) PutTabs(ctx context.Context, userID, wsID string, tabs []strin
 		return errf(400, "too many tabs")
 	}
 	b, _ := json.Marshal(tabs)
-	_, err := s.DB.Exec(ctx, `insert into meadow.user_layout(user_id, workspace_id, tabs) values ($1,$2,$3)
+	_, err := s.DB.Exec(ctx, `insert into flutics.user_layout(user_id, workspace_id, tabs) values ($1,$2,$3)
 		on conflict (user_id, workspace_id) do update set tabs = excluded.tabs, updated_at = now()`, userID, wsID, b)
 	return err
 }
