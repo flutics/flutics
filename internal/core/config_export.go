@@ -30,6 +30,7 @@ func sortLower(in []string) {
 // secret VALUES, credentials and tokens are never included — declared secrets
 // export their name and metadata only. The result applies back as an all-noop.
 func (s *Service) ExportWorkspaceConfig(ctx context.Context, wsID, wsSlug string) (*ExportedConfig, error) {
+	// TODO(2.0): emit apiVersion: flutics/v1
 	doc := &configfile.Document{APIVersion: "meadow/v1", Workspace: wsSlug}
 	out := &ExportedConfig{Document: doc}
 
@@ -186,6 +187,7 @@ func (s *Service) ExportInstanceConfig(ctx context.Context) (*ExportedConfig, er
 	if v := strings.TrimSpace(b.PrimaryColorDark); v != "" {
 		br.PrimaryColorDark = &v
 	}
+	// TODO(2.0): emit apiVersion: flutics/v1
 	doc := &configfile.Document{APIVersion: "meadow/v1", Branding: br}
 	warnings := s.ExportInstanceIdentity(ctx, doc)
 	return &ExportedConfig{Document: doc, Warnings: warnings}, nil

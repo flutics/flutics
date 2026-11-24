@@ -25,11 +25,11 @@ func Files(slug, name string) (map[string]string, error) {
 	}
 	r := strings.NewReplacer("{{slug}}", slug, "{{name}}", name)
 	return map[string]string{
-		"meadow.yaml":         r.Replace(manifestTmpl),
-		"src/main.tsx":        r.Replace(mainTmpl),
-		"tsconfig.json":       tsconfigTmpl,
-		"src/meadow-env.d.ts": SDKTypes,
-		".gitignore":          "dist/\nnode_modules/\n",
+		"flutics.yaml":         r.Replace(manifestTmpl),
+		"src/main.tsx":         r.Replace(mainTmpl),
+		"tsconfig.json":        tsconfigTmpl,
+		"src/flutics-env.d.ts": SDKTypes,
+		".gitignore":           "dist/\nnode_modules/\n",
 	}, nil
 }
 
@@ -45,7 +45,7 @@ func Write(dir, slug, name string) ([]string, error) {
 		}
 	}
 	out := []string{}
-	for _, p := range []string{"meadow.yaml", "src/main.tsx", "src/meadow-env.d.ts", "tsconfig.json", ".gitignore"} {
+	for _, p := range []string{"flutics.yaml", "src/main.tsx", "src/flutics-env.d.ts", "tsconfig.json", ".gitignore"} {
 		full := filepath.Join(dir, p)
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 			return nil, err
@@ -116,7 +116,7 @@ actions:
 const mainTmpl = `import { useState } from 'react';
 import { Button, Flex, Input, Table, Tag, Typography } from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
-import { toast, useAction, useQuery } from '@meadow/sdk';
+import { toast, useAction, useQuery } from '@flutics/sdk';
 
 type Item = { id: string; title: string; status: 'open' | 'done'; owner: string | null; updated_at: string };
 
@@ -184,7 +184,8 @@ const tsconfigTmpl = `{
 `
 
 // SDKTypes describes @meadow/sdk for editors; the runtime comes from the toolchain import map.
-const SDKTypes = `declare module '@meadow/sdk' {
+const SDKTypes = `declare module '@flutics/sdk' {
+declare module '@meadow/sdk' {
   export type Theme = 'light' | 'dark';
   export type User = { id: string; name: string; email: string };
   export type Result<T> = { columns: { name: string; type: string }[]; rows: T[]; row_count: number; truncated?: boolean; reason?: 'rows' | 'bytes'; ms: number };

@@ -12,7 +12,7 @@ import (
 )
 
 // Externals provided by the toolchain import map.
-var Externals = []string{"react", "react/jsx-runtime", "react-dom", "react-dom/client", "antd", "@ant-design/icons", "dayjs", "@meadow/sdk"}
+var Externals = []string{"react", "react/jsx-runtime", "react-dom", "react-dom/client", "antd", "@ant-design/icons", "dayjs", "@meadow/sdk", "@flutics/sdk"}
 
 // Entry finds the app entry file in dir.
 func Entry(dir string) (string, error) {

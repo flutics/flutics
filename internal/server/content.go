@@ -39,7 +39,8 @@ var ToolchainModules = map[string]string{
 	"antd":              "antd.js",
 	"@ant-design/icons": "icons.js",
 	"dayjs":             "dayjs.js",
-	"@meadow/sdk":       "sdk.js",
+	"@meadow/sdk":  "sdk.js",
+	"@flutics/sdk": "sdk.js",
 }
 
 // ContentHandler serves the content origin.
