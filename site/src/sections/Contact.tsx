@@ -98,7 +98,7 @@ export function Contact() {
         <SectionHead
           center
           eyebrow="Talk to us"
-          title={<span id="demo-title">See Meadow on your own data</span>}
+          title={<span id="demo-title">See Flutics on your own data</span>}
           lead="Tell us what your teams keep asking IT for. We will walk through a working instance with your use case, not a slide deck."
         />
         <div className="contact-grid">

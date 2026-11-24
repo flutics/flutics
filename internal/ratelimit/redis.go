@@ -23,7 +23,7 @@ func NewRedis(url string) (*Redis, error) {
 	opt.DialTimeout = 2 * time.Second
 	opt.ReadTimeout = time.Second
 	opt.WriteTimeout = time.Second
-	return &Redis{C: redis.NewClient(opt), Prefix: "meadow:rl:"}, nil
+	return &Redis{C: redis.NewClient(opt), Prefix: "flutics:rl:"}, nil
 }
 
 var gcraScript = redis.NewScript(`

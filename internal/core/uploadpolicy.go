@@ -4,7 +4,7 @@ import (
 	"context"
 	"strings"
 
-	"github.com/meadow-platform/meadow/internal/manifest"
+	"github.com/flutics/flutics/internal/manifest"
 )
 
 // UploadPolicyFor resolves the effective upload policy for a runtime upload on appID.

@@ -53,9 +53,9 @@ func TestMetadataColumnsHaveNoDefault(t *testing.T) {
 func TestPoliciesHideArchivedRows(t *testing.T) {
 	sql := planSQLText(t, nil, mustParse(t, metaApp))
 	for _, want := range []string{
-		`create policy meadow_select on "app_meta"."items" for select using ((owner_id = current_user_id()) and deleted_at is null)`,
-		`create policy meadow_delete on "app_meta"."items" for delete using ((owner_id = current_user_id()) and deleted_at is null)`,
-		`create policy meadow_soft_delete on "app_meta"."items" as restrictive for update using (deleted_at is null) with check (deleted_at is null)`,
+		`create policy flutics_select on "app_meta"."items" for select using ((owner_id = current_user_id()) and deleted_at is null)`,
+		`create policy flutics_delete on "app_meta"."items" for delete using ((owner_id = current_user_id()) and deleted_at is null)`,
+		`create policy flutics_soft_delete on "app_meta"."items" as restrictive for update using (deleted_at is null) with check (deleted_at is null)`,
 	} {
 		if !strings.Contains(sql, want) {
 			t.Fatalf("missing policy:\n%s\n\ngot:\n%s", want, sql)
@@ -114,7 +114,7 @@ func TestRepublishAddsMetadataColumns(t *testing.T) {
 			t.Fatalf("republish does not add %q:\n%s", col, sql)
 		}
 	}
-	if strings.Index(sql, "add column if not exists deleted_at") > strings.Index(sql, "create policy meadow_select") {
+	if strings.Index(sql, "add column if not exists deleted_at") > strings.Index(sql, "create policy flutics_select") {
 		t.Fatal("policies are created before the columns they reference")
 	}
 }
@@ -215,7 +215,7 @@ func TestDeclaringMetadataColumnsIsRejected(t *testing.T) {
 		src := strings.Replace(metaApp, "      title: { type: text, required: true }",
 			"      title: { type: text, required: true }\n      "+col+": { type: timestamp }", 1)
 		if err := Validate(mustParse(t, src)); err.OK() {
-			t.Fatalf("%s is added by Meadow and must be reserved", col)
+			t.Fatalf("%s is added by Flutics and must be reserved", col)
 		}
 	}
 }

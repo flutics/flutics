@@ -5,8 +5,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/config"
-	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/flutics/flutics/internal/config"
+	"github.com/flutics/flutics/internal/core"
 )
 
 func TestHSTS_onShellAndContent(t *testing.T) {

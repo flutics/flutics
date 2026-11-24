@@ -4,19 +4,19 @@ import (
 	"context"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/events"
+	"github.com/flutics/flutics/internal/events"
 )
 
 // With the Postgres outbox, publish and action events are written in the same
 // transaction as the change: a rejected (rolled back) action leaves no event.
 func TestEventsUseTransactionalOutbox(t *testing.T) {
 	f := setup(t)
-	f.s.DB.Exec(ctx, `truncate meadow.event_outbox`)
+	f.s.DB.Exec(ctx, `truncate flutics.event_outbox`)
 	ob := events.NewOutbox(f.s.DB, "i-test")
 	f.s.InitEvents(ob)
 	count := func(typ string) int {
 		var n int
-		f.s.DB.QueryRow(ctx, `select count(*) from meadow.event_outbox where event->>'type' = $1`, typ).Scan(&n)
+		f.s.DB.QueryRow(ctx, `select count(*) from flutics.event_outbox where event->>'type' = $1`, typ).Scan(&n)
 		return n
 	}
 	_, err := f.publish(t, f.wsA, f.owner, notesApp)
@@ -38,7 +38,7 @@ func TestEventsUseTransactionalOutbox(t *testing.T) {
 	if count("action.executed") != 1 {
 		t.Fatal("action.executed not in outbox")
 	}
-	// Dispatch: the persister writes meadow.events.
+	// Dispatch: the persister writes flutics.events.
 	for {
 		n, err := ob.DispatchOnce(ctx, func(c2 context.Context, d events.Delivery) error { return f.s.persistEvent(c2, d.Event, d.Attempt) })
 		must(t, err)

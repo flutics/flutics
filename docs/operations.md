@@ -5,8 +5,8 @@ covers platform behaviour operators tune in production.
 
 ## Audit log
 
-- Table: `meadow.audit_events` (migrated from legacy `meadow.audit_log`).
-- Retention: `MEADOW_AUDIT_RETENTION_DAYS` (default 365). Pruned daily under
+- Table: `flutics.audit_events` (migrated from legacy `flutics.audit_log`).
+- Retention: `FLUTICS_AUDIT_RETENTION_DAYS` (default 365). Pruned daily under
   Postgres advisory lock `727003` (`audit_prune` cluster job).
 - Writes are asynchronous (buffered channel, batch insert). When the buffer is
   full, the server falls back to a synchronous insert so security events are not
@@ -18,25 +18,25 @@ covers platform behaviour operators tune in production.
 
 ## Query limits
 
-Instance defaults: `MEADOW_DEFAULT_QUERY_TIMEOUT` (10s), `MEADOW_DEFAULT_MAX_ROWS`
-(5000), `MEADOW_MAX_RESULT_BYTES` (10 MiB). Workspaces may tighten caps in
-`meadow.workspaces.query_limits` (`max_rows`, `max_bytes`, `timeout`). Manifest
+Instance defaults: `FLUTICS_DEFAULT_QUERY_TIMEOUT` (10s), `FLUTICS_DEFAULT_MAX_ROWS`
+(5000), `FLUTICS_MAX_RESULT_BYTES` (10 MiB). Workspaces may tighten caps in
+`flutics.workspaces.query_limits` (`max_rows`, `max_bytes`, `timeout`). Manifest
 `limits` are capped by the workspace and instance ceilings. Timeouts return HTTP
 **408** (`query_timeout`); oversized results return **413** (`result_too_large`).
 
 ## Rate limiting
 
-Shared limits use Redis (`MEADOW_REDIS_URL`) with GCRA when configured; otherwise
+Shared limits use Redis (`FLUTICS_REDIS_URL`) with GCRA when configured; otherwise
 each instance uses an in-memory bucket. When Redis is unreachable, non-auth
 endpoints fail open (logged); sign-in and SSO use the in-memory fallback (fail
 closed to local limits).
 
 ## Quotas
 
-Platform defaults come from `MEADOW_QUOTA_*` env vars. Overrides live in
-`meadow.quotas` (scope `platform`, `workspace`, `app`, or `user`). Effective
+Platform defaults come from `FLUTICS_QUOTA_*` env vars. Overrides live in
+`flutics.quotas` (scope `platform`, `workspace`, `app`, or `user`). Effective
 limit is the most specific override, capped by its parent. Usage is tracked in
-`meadow.usage_counters`. Admin API: `GET /api/v1/admin/usage`,
+`flutics.usage_counters`. Admin API: `GET /api/v1/admin/usage`,
 `GET|PUT /api/v1/admin/quotas`. Workspace admins manage limits on Settings →
 Quotas (workspace, app, or user scope).
 

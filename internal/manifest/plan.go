@@ -108,15 +108,15 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 		"create schema if not exists " + X,
 		fmt.Sprintf("do $$ begin if not exists (select 1 from pg_roles where rolname = %s) then create role %s nologin; end if; end $$", QuoteLiteral(n.Role), R),
 		fmt.Sprintf("grant %s to current_user", R),
-		fmt.Sprintf("grant usage on schema %s, %s, meadow_rt to %s", S, X, R),
-		fmt.Sprintf("create or replace view %s.meadow_users as select u.id, u.name, u.email from meadow.users u join meadow.workspace_members m on m.user_id = u.id where m.workspace_id = %s::uuid and u.status = 'active'", S, QuoteLiteral(n.WorkspaceID)),
-		fmt.Sprintf("grant select on %s.meadow_users to %s", S, R),
-		fmt.Sprintf("create or replace view %s.meadow_groups as select g.id, g.name, g.slug, g.description from meadow.groups g where g.workspace_id = %s::uuid", S, QuoteLiteral(n.WorkspaceID)),
-		fmt.Sprintf("grant select on %s.meadow_groups to %s", S, R),
-		// Require workspace membership like meadow_users does: a user removed from
+		fmt.Sprintf("grant usage on schema %s, %s, flutics_rt to %s", S, X, R),
+		fmt.Sprintf("create or replace view %s.flutics_users as select u.id, u.name, u.email from flutics.users u join flutics.workspace_members m on m.user_id = u.id where m.workspace_id = %s::uuid and u.status = 'active'", S, QuoteLiteral(n.WorkspaceID)),
+		fmt.Sprintf("grant select on %s.flutics_users to %s", S, R),
+		fmt.Sprintf("create or replace view %s.flutics_groups as select g.id, g.name, g.slug, g.description from flutics.groups g where g.workspace_id = %s::uuid", S, QuoteLiteral(n.WorkspaceID)),
+		fmt.Sprintf("grant select on %s.flutics_groups to %s", S, R),
+		// Require workspace membership like flutics_users does: a user removed from
 		// the workspace must not stay visible through a group they still belong to.
-		fmt.Sprintf("create or replace view %s.meadow_group_members as select gm.group_id, gm.user_id, u.email, u.name from meadow.group_members gm join meadow.groups g on g.id = gm.group_id join meadow.users u on u.id = gm.user_id join meadow.workspace_members m on m.user_id = u.id and m.workspace_id = g.workspace_id where g.workspace_id = %s::uuid and u.status = 'active'", S, QuoteLiteral(n.WorkspaceID)),
-		fmt.Sprintf("grant select on %s.meadow_group_members to %s", S, R),
+		fmt.Sprintf("create or replace view %s.flutics_group_members as select gm.group_id, gm.user_id, u.email, u.name from flutics.group_members gm join flutics.groups g on g.id = gm.group_id join flutics.users u on u.id = gm.user_id join flutics.workspace_members m on m.user_id = u.id and m.workspace_id = g.workspace_id where g.workspace_id = %s::uuid and u.status = 'active'", S, QuoteLiteral(n.WorkspaceID)),
+		fmt.Sprintf("grant select on %s.flutics_group_members to %s", S, R),
 	}
 	op := "setup"
 	if old == nil {
@@ -271,7 +271,7 @@ begin
   if old.deleted_at is not null then
     return old; -- already archived: let the system purge through
   end if;
-  execute format('update %%I.%%I set deleted_at = now(), deleted_by = meadow_rt.current_user_id() where id = $1', tg_table_schema, tg_table_name) using old.id;
+  execute format('update %%I.%%I set deleted_at = now(), deleted_by = flutics_rt.current_user_id() where id = $1', tg_table_schema, tg_table_name) using old.id;
   return null; -- cancel the physical delete
 end $fn$`, S)}
 	for _, t := range next.Tables {
@@ -313,29 +313,29 @@ end $migration$`, QuoteLiteral(n.Schema), QuoteLiteral(t.Name), QuoteLiteral(c.N
 	for _, t := range next.Tables {
 		T := S + "." + q(t.Name)
 		for _, opn := range []string{"select", "insert", "update", "delete"} {
-			pol = append(pol, fmt.Sprintf("drop policy if exists meadow_%s on %s", opn, T))
+			pol = append(pol, fmt.Sprintf("drop policy if exists flutics_%s on %s", opn, T))
 		}
-		pol = append(pol, fmt.Sprintf("drop policy if exists meadow_soft_delete on %s", T))
+		pol = append(pol, fmt.Sprintf("drop policy if exists flutics_soft_delete on %s", T))
 		if t.RLS.Select != "" {
 			// Archived rows live in the table but are not readable by the app.
-			pol = append(pol, fmt.Sprintf("create policy meadow_select on %s for select using ((%s) and deleted_at is null)", T, t.RLS.Select))
+			pol = append(pol, fmt.Sprintf("create policy flutics_select on %s for select using ((%s) and deleted_at is null)", T, t.RLS.Select))
 		}
 		if t.RLS.Insert != "" {
-			pol = append(pol, fmt.Sprintf("create policy meadow_insert on %s for insert with check (%s)", T, t.RLS.Insert))
+			pol = append(pol, fmt.Sprintf("create policy flutics_insert on %s for insert with check (%s)", T, t.RLS.Insert))
 		}
 		if t.RLS.Update != "" {
-			pol = append(pol, fmt.Sprintf("create policy meadow_update on %s for update using (%s) with check (%s)", T, t.RLS.Update, t.RLS.Update))
+			pol = append(pol, fmt.Sprintf("create policy flutics_update on %s for update using (%s) with check (%s)", T, t.RLS.Update, t.RLS.Update))
 		}
 		if t.RLS.Delete != "" {
 			// The DELETE policy is the real authorization for a delete. Excluding
 			// archived rows keeps them system-only: an app can never hard-delete
 			// what it already archived.
-			pol = append(pol, fmt.Sprintf("create policy meadow_delete on %s for delete using ((%s) and deleted_at is null)", T, t.RLS.Delete))
+			pol = append(pol, fmt.Sprintf("create policy flutics_delete on %s for delete using ((%s) and deleted_at is null)", T, t.RLS.Delete))
 		}
 		// Restrictive on top of whatever the update policy allows: only the
 		// soft-delete trigger (security definer) may set the stamp. An app role
 		// that tries to set deleted_at itself violates this.
-		pol = append(pol, fmt.Sprintf("create policy meadow_soft_delete on %s as restrictive for update using (deleted_at is null) with check (deleted_at is null)", T))
+		pol = append(pol, fmt.Sprintf("create policy flutics_soft_delete on %s as restrictive for update using (deleted_at is null) with check (deleted_at is null)", T))
 		if ot := oldTables[t.Name]; ot != nil && ot.RLS != t.RLS {
 			p.Notes = append(p.Notes, fmt.Sprintf("RLS policies on %s changed; review before publishing", t.Name))
 		}
@@ -521,7 +521,7 @@ func createTableSQL(t *Table, n Names) []string {
 	}
 	defs = append(defs,
 		"created_at timestamptz not null default now()",
-		"created_by uuid default meadow_rt.current_user_id()",
+		"created_by uuid default flutics_rt.current_user_id()",
 		"updated_at timestamptz not null default now()",
 		"updated_by uuid",
 		"deleted_at timestamptz",
@@ -539,7 +539,7 @@ func createTableSQL(t *Table, n Names) []string {
 		out = append(out, indexSQL(T, t.Name, idx))
 	}
 	out = append(out,
-		fmt.Sprintf("create trigger meadow_touch before update on %s for each row execute function meadow_rt.touch_updated_at()", T),
+		fmt.Sprintf("create trigger flutics_touch before update on %s for each row execute function flutics_rt.touch_updated_at()", T),
 		fmt.Sprintf("alter table %s enable row level security", T))
 	return out
 }

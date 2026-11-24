@@ -7,8 +7,8 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/meadow-platform/meadow/internal/manifest"
-	"github.com/meadow-platform/meadow/internal/snowflake"
+	"github.com/flutics/flutics/internal/manifest"
+	"github.com/flutics/flutics/internal/snowflake"
 )
 
 func mapSnowflakeExecErr(err error) error {
@@ -39,7 +39,7 @@ func mapSnowflakeExecErr(err error) error {
 	}
 	var api *snowflake.APIError
 	if errors.As(err, &api) {
-		code := api.MeadowCode
+		code := api.FluticsCode
 		if code == "" {
 			code = "snowflake_unavailable"
 		}

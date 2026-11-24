@@ -1,19 +1,19 @@
 # Fly.io, content origin (untested): same image and secrets, Fly routes to :8081.
-#   fly apps create meadow-content
-#   fly secrets set -c fly.content.toml DATABASE_URL=... MEADOW_SECRET=<same value as the app>
+#   fly apps create flutics-content
+#   fly secrets set -c fly.content.toml DATABASE_URL=... FLUTICS_SECRET=<same value as the app>
 #   fly deploy -c fly.content.toml
-app = "meadow-content"
+app = "flutics-content"
 primary_region = "fra"
 
 [build]
   dockerfile = "Dockerfile"
 
 [env]
-  MEADOW_PUBLIC_URL = "https://meadow.example.com"
-  MEADOW_CONTENT_URL = "https://apps.meadow-content.example.net"
-  MEADOW_STORAGE = "postgres"
-  MEADOW_TRUSTED_PROXIES = "private"
-  MEADOW_DB_MAX_CONNS = "5"
+  FLUTICS_PUBLIC_URL = "https://flutics.example.com"
+  FLUTICS_CONTENT_URL = "https://apps.flutics-content.example.net"
+  FLUTICS_STORAGE = "postgres"
+  FLUTICS_TRUSTED_PROXIES = "private"
+  FLUTICS_DB_MAX_CONNS = "5"
 
 [http_service]
   internal_port = 8081

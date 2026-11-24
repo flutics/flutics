@@ -1,7 +1,7 @@
 package server
 
 import (
-	"github.com/meadow-platform/meadow/internal/cluster"
+	"github.com/flutics/flutics/internal/cluster"
 )
 
 func (s *Server) getTelemetry(c *Ctx) error {
@@ -45,7 +45,7 @@ func (s *Server) getCluster(c *Ctx) error {
 		out["events"] = s.Svc.Bus.Queue().Kind()
 	}
 	var pending int
-	s.Svc.DB.QueryRow(ctx, `select count(*) from meadow.event_outbox where processed_at is null`).Scan(&pending)
+	s.Svc.DB.QueryRow(ctx, `select count(*) from flutics.event_outbox where processed_at is null`).Scan(&pending)
 	out["outbox_pending"] = pending
 	return c.OK(out)
 }

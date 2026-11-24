@@ -4,7 +4,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/meadow-platform/meadow/internal/manifest"
+	"github.com/flutics/flutics/internal/manifest"
 )
 
 var rlsKindEq = regexp.MustCompile(`current_user_kind\(\)\s*=\s*'([a-z]+)'`)

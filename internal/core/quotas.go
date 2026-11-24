@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// Quota metrics (see meadow.quotas).
+// Quota metrics (see flutics.quotas).
 const (
 	QuotaStorageBytes      = "storage_bytes"
 	QuotaUploadCount       = "upload_count"
@@ -48,7 +48,7 @@ func (s *Service) platformQuotaDefault(metric string) int64 {
 
 func (s *Service) dbQuotaLimit(ctx context.Context, scope, scopeID, metric string) (int64, bool) {
 	var lim int64
-	err := s.DB.QueryRow(ctx, `select limit_value from meadow.quotas where scope = $1 and scope_id = $2 and metric = $3`,
+	err := s.DB.QueryRow(ctx, `select limit_value from flutics.quotas where scope = $1 and scope_id = $2 and metric = $3`,
 		scope, scopeID, metric).Scan(&lim)
 	if err != nil {
 		return 0, false
@@ -109,7 +109,7 @@ func quotaPeriod(metric string) string {
 func (s *Service) QuotaUsage(ctx context.Context, scope, scopeID, metric string) (int64, error) {
 	period := quotaPeriod(metric)
 	var n int64
-	err := s.DB.QueryRow(ctx, `select value from meadow.usage_counters where scope = $1 and scope_id = $2 and metric = $3 and period = $4`,
+	err := s.DB.QueryRow(ctx, `select value from flutics.usage_counters where scope = $1 and scope_id = $2 and metric = $3 and period = $4`,
 		scope, scopeID, metric, period).Scan(&n)
 	if noRows(err) {
 		return 0, nil
@@ -126,10 +126,10 @@ func (s *Service) ConsumeQuota(ctx context.Context, scope, scopeID string, sc Qu
 	period := quotaPeriod(metric)
 	var n int64
 	err := s.DB.QueryRow(ctx, `
-		insert into meadow.usage_counters(scope, scope_id, metric, period, value)
+		insert into flutics.usage_counters(scope, scope_id, metric, period, value)
 		values ($1,$2,$3,$4,$5)
 		on conflict (scope, scope_id, metric, period) do update
-		set value = meadow.usage_counters.value + excluded.value
+		set value = flutics.usage_counters.value + excluded.value
 		returning value`,
 		scope, scopeID, metric, period, delta).Scan(&n)
 	if err != nil {
@@ -149,7 +149,7 @@ func (s *Service) ConsumeQuota(ctx context.Context, scope, scopeID string, sc Qu
 // SetQuota stores an override (instance admin).
 func (s *Service) SetQuota(ctx context.Context, scope, scopeID, metric string, limit int64) error {
 	_, err := s.DB.Exec(ctx, `
-		insert into meadow.quotas(scope, scope_id, metric, limit_value) values ($1,$2,$3,$4)
+		insert into flutics.quotas(scope, scope_id, metric, limit_value) values ($1,$2,$3,$4)
 		on conflict (scope, scope_id, metric) do update set limit_value = excluded.limit_value`,
 		scope, scopeID, metric, limit)
 	return err
@@ -157,7 +157,7 @@ func (s *Service) SetQuota(ctx context.Context, scope, scopeID, metric string, l
 
 // ListQuotas returns rows for a scope prefix.
 func (s *Service) ListQuotas(ctx context.Context, scope, scopeID string) ([]map[string]any, error) {
-	rows, err := s.DB.Query(ctx, `select scope, scope_id, metric, limit_value from meadow.quotas
+	rows, err := s.DB.Query(ctx, `select scope, scope_id, metric, limit_value from flutics.quotas
 		where ($1 = '' or scope = $1) and ($2 = '' or scope_id = $2) order by scope, scope_id, metric`,
 		scope, scopeID)
 	if err != nil {
@@ -185,11 +185,11 @@ func (s *Service) UsageSummary(ctx context.Context, scope, scopeID string, metri
 		used, err = s.quotaUsageTotal(ctx, scope, scopeID, metric)
 	case QuotaAppsPerWorkspace:
 		if scope == "workspace" && scopeID != "" {
-			err = s.DB.QueryRow(ctx, `select count(*) from meadow.apps where workspace_id = $1 and kind = 'app'`, scopeID).Scan(&used)
+			err = s.DB.QueryRow(ctx, `select count(*) from flutics.apps where workspace_id = $1 and kind = 'app'`, scopeID).Scan(&used)
 		}
 	case QuotaUsersPerWorkspace:
 		if scope == "workspace" && scopeID != "" {
-			err = s.DB.QueryRow(ctx, `select count(*) from meadow.workspace_members where workspace_id = $1`, scopeID).Scan(&used)
+			err = s.DB.QueryRow(ctx, `select count(*) from flutics.workspace_members where workspace_id = $1`, scopeID).Scan(&used)
 		}
 	default:
 		used, err = s.QuotaUsage(ctx, scope, scopeID, metric)

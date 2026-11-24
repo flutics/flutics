@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
-	"github.com/meadow-platform/meadow/internal/testdb"
+	"github.com/flutics/flutics/internal/testdb"
 )
 
 // exercise sends 3n requests from two "instances" (two backends sharing the
@@ -71,7 +71,7 @@ func TestPostgresShared(t *testing.T) {
 }
 
 func TestRedisShared(t *testing.T) {
-	url := os.Getenv("MEADOW_TEST_REDIS_URL")
+	url := os.Getenv("FLUTICS_TEST_REDIS_URL")
 	if url == "" {
 		url = "redis://127.0.0.1:6379/15"
 	}
@@ -80,7 +80,7 @@ func TestRedisShared(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := a.Ping(context.Background()); err != nil {
-		t.Skipf("redis not available (%v); set MEADOW_TEST_REDIS_URL", err)
+		t.Skipf("redis not available (%v); set FLUTICS_TEST_REDIS_URL", err)
 	}
 	b, _ := NewRedis(url)
 	defer a.Close()

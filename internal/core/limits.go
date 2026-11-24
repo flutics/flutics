@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/manifest"
+	"github.com/flutics/flutics/internal/manifest"
 )
 
 // effectiveQueryLimits applies workspace and manifest limits capped by instance configuration.
@@ -63,7 +63,7 @@ func (s *Service) GetWorkspaceQueryLimits(ctx context.Context, wsID string) (*ma
 
 func (s *Service) loadWorkspaceQueryLimits(ctx context.Context, wsID string) (*manifest.Limits, error) {
 	var raw []byte
-	if err := s.DB.QueryRow(ctx, `select query_limits from meadow.workspaces where id = $1`, wsID).Scan(&raw); err != nil {
+	if err := s.DB.QueryRow(ctx, `select query_limits from flutics.workspaces where id = $1`, wsID).Scan(&raw); err != nil {
 		return nil, err
 	}
 	if len(raw) == 0 || string(raw) == "{}" {
@@ -82,7 +82,7 @@ func (s *Service) SetWorkspaceQueryLimits(ctx context.Context, wsID string, lim 
 	if err != nil {
 		return err
 	}
-	_, err = s.DB.Exec(ctx, `update meadow.workspaces set query_limits = $2 where id = $1`, wsID, b)
+	_, err = s.DB.Exec(ctx, `update flutics.workspaces set query_limits = $2 where id = $1`, wsID, b)
 	return err
 }
 

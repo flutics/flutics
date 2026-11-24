@@ -4,10 +4,10 @@ import (
 	"context"
 	"strings"
 
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/db"
+	"github.com/flutics/flutics/internal/rbac"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/db"
-	"github.com/meadow-platform/meadow/internal/rbac"
 )
 
 // ---- users ----
@@ -104,7 +104,7 @@ func (s *Server) updateUser(c *Ctx) error {
 	}
 	ctx := c.R.Context()
 	if in.Name != nil && strings.TrimSpace(*in.Name) != "" {
-		if _, err := s.Svc.DB.Exec(ctx, `update meadow.users set name = $2 where id = $1`, u.ID, strings.TrimSpace(*in.Name)); err != nil {
+		if _, err := s.Svc.DB.Exec(ctx, `update flutics.users set name = $2 where id = $1`, u.ID, strings.TrimSpace(*in.Name)); err != nil {
 			return err
 		}
 	}

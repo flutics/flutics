@@ -3,7 +3,7 @@ package server
 import (
 	"net/http"
 
-	"github.com/meadow-platform/meadow/internal/metrics"
+	"github.com/flutics/flutics/internal/metrics"
 )
 
 func routeTemplate(r *http.Request) string {

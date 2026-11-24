@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/config"
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/testdb"
+	"github.com/flutics/flutics/internal/config"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/testdb"
 )
 
 func TestFormatPgDumpMessageRLS(t *testing.T) {
@@ -25,8 +25,8 @@ func TestFormatPgDumpMessageRLS(t *testing.T) {
 }
 
 func TestFormatPgDumpMessageRedactsURL(t *testing.T) {
-	msg := formatPgDumpMessage([]byte("pg_dump: error: connection failed: postgres://meadow:secret@db:5432/meadow"))
-	if strings.Contains(msg, "secret") || strings.Contains(msg, "meadow:secret") {
+	msg := formatPgDumpMessage([]byte("pg_dump: error: connection failed: postgres://flutics:secret@db:5432/flutics"))
+	if strings.Contains(msg, "secret") || strings.Contains(msg, "flutics:secret") {
 		t.Fatalf("leaked credentials: %q", msg)
 	}
 	if !strings.Contains(msg, "error") {

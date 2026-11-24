@@ -4,10 +4,10 @@ import (
 	"context"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/bootstrap"
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/rbac"
-	"github.com/meadow-platform/meadow/internal/testdb"
+	"github.com/flutics/flutics/internal/bootstrap"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/rbac"
+	"github.com/flutics/flutics/internal/testdb"
 )
 
 const instanceAdminBackfillKey = "instance_admin_backfill_v1"
@@ -23,7 +23,7 @@ func TestFreshEmptyDBBootstrapInstanceAdmin(t *testing.T) {
 		t.Fatal(err)
 	}
 	var backfillDone bool
-	if err := pool.QueryRow(ctx, `select exists(select 1 from meadow.instance_settings where key = $1)`, instanceAdminBackfillKey).Scan(&backfillDone); err != nil {
+	if err := pool.QueryRow(ctx, `select exists(select 1 from flutics.instance_settings where key = $1)`, instanceAdminBackfillKey).Scan(&backfillDone); err != nil {
 		t.Fatal(err)
 	}
 	if backfillDone {
@@ -36,7 +36,7 @@ func TestFreshEmptyDBBootstrapInstanceAdmin(t *testing.T) {
 		t.Fatal(err)
 	}
 	var uid string
-	if err := pool.QueryRow(ctx, `select id::text from meadow.users where lower(email) = lower($1)`, email).Scan(&uid); err != nil {
+	if err := pool.QueryRow(ctx, `select id::text from flutics.users where lower(email) = lower($1)`, email).Scan(&uid); err != nil {
 		t.Fatal(err)
 	}
 	if !s.IsInstanceAdmin(ctx, uid) {
@@ -73,7 +73,7 @@ func TestEnsureInstanceAdminsEnvEmailOnBoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !s.IsInstanceAdmin(ctx, extra.ID) {
-		t.Fatal("MEADOW_INSTANCE_ADMINS email should grant instance admin")
+		t.Fatal("FLUTICS_INSTANCE_ADMINS email should grant instance admin")
 	}
 	if err := s.EnsureInstanceAdmins(ctx); err != nil {
 		t.Fatal(err)

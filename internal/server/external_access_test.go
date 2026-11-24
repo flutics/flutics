@@ -4,10 +4,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/auth"
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/manifest"
-	"github.com/meadow-platform/meadow/internal/rbac"
+	"github.com/flutics/flutics/internal/auth"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/manifest"
+	"github.com/flutics/flutics/internal/rbac"
 )
 
 const fixturePublicFormYAML = `

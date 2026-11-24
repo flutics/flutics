@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/manifest"
+	"github.com/flutics/flutics/internal/manifest"
 )
 
 // MDW-122: runTransition reads the row `for update` and updates it in place, so it is a

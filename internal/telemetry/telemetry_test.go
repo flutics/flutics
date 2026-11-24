@@ -13,13 +13,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/cluster"
-	"github.com/meadow-platform/meadow/internal/config"
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/events"
-	"github.com/meadow-platform/meadow/internal/seed"
-	"github.com/meadow-platform/meadow/internal/telemetry/schema"
-	"github.com/meadow-platform/meadow/internal/testdb"
+	"github.com/flutics/flutics/internal/cluster"
+	"github.com/flutics/flutics/internal/config"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/events"
+	"github.com/flutics/flutics/internal/seed"
+	"github.com/flutics/flutics/internal/telemetry/schema"
+	"github.com/flutics/flutics/internal/testdb"
 )
 
 var ctx = context.Background()
@@ -33,8 +33,8 @@ func setup(t *testing.T) *core.Service {
 		t.Fatal(err)
 	}
 	s.InitEvents(events.NewOutbox(pool, "test"))
-	pool.Exec(ctx, `update meadow.telemetry set enabled = true, last_sent_at = null, last_payload = null`)
-	pool.Exec(ctx, `delete from meadow.jobs`)
+	pool.Exec(ctx, `update flutics.telemetry set enabled = true, last_sent_at = null, last_payload = null`)
+	pool.Exec(ctx, `delete from flutics.jobs`)
 	return s
 }
 
@@ -125,9 +125,9 @@ func TestPayloadHasNoPII(t *testing.T) {
 	if h, err := os.Hostname(); err == nil && h != "" {
 		forbidden = append(forbidden, h)
 	}
-	rows, _ := s.DB.Query(ctx, `select email from meadow.users union all select name from meadow.users where name <> ''
-		union all select name from meadow.workspaces union all select slug from meadow.workspaces
-		union all select name from meadow.apps union all select slug from meadow.apps`)
+	rows, _ := s.DB.Query(ctx, `select email from flutics.users union all select name from flutics.users where name <> ''
+		union all select name from flutics.workspaces union all select slug from flutics.workspaces
+		union all select name from flutics.apps union all select slug from flutics.apps`)
 	for rows.Next() {
 		var v string
 		rows.Scan(&v)
@@ -172,9 +172,9 @@ func TestPayloadHasNoPII(t *testing.T) {
 func TestOffByEnvironment(t *testing.T) {
 	s := setup(t)
 	c := newCollector(t)
-	for _, tc := range []struct{ k, v, by string }{{"MEADOW_TELEMETRY", "off", "MEADOW_TELEMETRY"}, {"DO_NOT_TRACK", "1", "DO_NOT_TRACK"}} {
+	for _, tc := range []struct{ k, v, by string }{{"FLUTICS_TELEMETRY", "off", "FLUTICS_TELEMETRY"}, {"DO_NOT_TRACK", "1", "DO_NOT_TRACK"}} {
 		t.Run(tc.k, func(t *testing.T) {
-			t.Setenv("MEADOW_TELEMETRY", "")
+			t.Setenv("FLUTICS_TELEMETRY", "")
 			t.Setenv("DO_NOT_TRACK", "")
 			t.Setenv(tc.k, tc.v)
 			cfg := config.Load()
@@ -243,7 +243,7 @@ func TestSingleSenderAcrossInstances(t *testing.T) {
 		t.Fatalf("collector received %d pings from 3 instances, want 1", n)
 	}
 	var by string
-	s.DB.QueryRow(ctx, `select last_sender from meadow.telemetry`).Scan(&by)
+	s.DB.QueryRow(ctx, `select last_sender from flutics.telemetry`).Scan(&by)
 	if !strings.HasPrefix(by, "i-") {
 		t.Fatalf("last sender %q", by)
 	}

@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/email"
-	"github.com/meadow-platform/meadow/internal/email/smtptest"
-	"github.com/meadow-platform/meadow/internal/manifest"
+	"github.com/flutics/flutics/internal/email"
+	"github.com/flutics/flutics/internal/email/smtptest"
+	"github.com/flutics/flutics/internal/manifest"
 )
 
 func TestEmailSMTPDispatchE2E(t *testing.T) {
@@ -30,7 +30,7 @@ func TestEmailSMTPDispatchE2E(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = f.s.DB.Exec(ctx, `insert into meadow.email_outbox(workspace_id, app_slug, idempotency_key, from_addr, to_addrs, subject, text_body, message_id)
+	_, err = f.s.DB.Exec(ctx, `insert into flutics.email_outbox(workspace_id, app_slug, idempotency_key, from_addr, to_addrs, subject, text_body, message_id)
 		values ($1,'app','k1','notify@example.com', ARRAY['user@example.com'], 'subj','body','<m@x>')`, f.wsA.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -40,7 +40,7 @@ func TestEmailSMTPDispatchE2E(t *testing.T) {
 	}, InsecureSkipVerify: true}
 	f.s.runEmailBatch(ctx, "test-node", sender)
 	var st, errMsg string
-	must(t, f.s.DB.QueryRow(ctx, `select status, coalesce(last_error,'') from meadow.email_outbox where workspace_id=$1`, f.wsA.ID).Scan(&st, &errMsg))
+	must(t, f.s.DB.QueryRow(ctx, `select status, coalesce(last_error,'') from flutics.email_outbox where workspace_id=$1`, f.wsA.ID).Scan(&st, &errMsg))
 	if st != "sent" {
 		t.Fatalf("status=%s err=%q msgs=%d", st, errMsg, srv.MessageCount())
 	}
@@ -51,15 +51,15 @@ func TestEmailIdempotencyAndRollback(t *testing.T) {
 	ctx := context.Background()
 	tx, err := f.s.DB.Begin(ctx)
 	must(t, err)
-	_, err = tx.Exec(ctx, `insert into meadow.email_outbox(workspace_id, app_slug, idempotency_key, from_addr, to_addrs, subject, text_body, message_id)
+	_, err = tx.Exec(ctx, `insert into flutics.email_outbox(workspace_id, app_slug, idempotency_key, from_addr, to_addrs, subject, text_body, message_id)
 		values ($1,'a','idem','f@x','{t@x}','s','b','<1>')`, f.wsA.ID)
 	must(t, err)
-	_, err = tx.Exec(ctx, `insert into meadow.email_outbox(workspace_id, app_slug, idempotency_key, from_addr, to_addrs, subject, text_body, message_id)
+	_, err = tx.Exec(ctx, `insert into flutics.email_outbox(workspace_id, app_slug, idempotency_key, from_addr, to_addrs, subject, text_body, message_id)
 		values ($1,'a','idem','f@x','{t@x}','s','b','<2>') on conflict do nothing`, f.wsA.ID)
 	must(t, err)
 	must(t, tx.Rollback(ctx))
 	var n int
-	must(t, f.s.DB.QueryRow(ctx, `select count(*) from meadow.email_outbox where workspace_id=$1`, f.wsA.ID).Scan(&n))
+	must(t, f.s.DB.QueryRow(ctx, `select count(*) from flutics.email_outbox where workspace_id=$1`, f.wsA.ID).Scan(&n))
 	if n != 0 {
 		t.Fatalf("rollback leaked rows %d", n)
 	}
@@ -68,11 +68,11 @@ func TestEmailIdempotencyAndRollback(t *testing.T) {
 func TestEmailDailyQuota(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
-	_, err := f.s.DB.Exec(ctx, `insert into meadow.workspace_email_settings(workspace_id, max_per_day) values ($1,1)`, f.wsA.ID)
+	_, err := f.s.DB.Exec(ctx, `insert into flutics.workspace_email_settings(workspace_id, max_per_day) values ($1,1)`, f.wsA.ID)
 	must(t, err)
 	tx, err := f.s.DB.Begin(ctx)
 	must(t, err)
-	_, err = tx.Exec(ctx, `insert into meadow.email_outbox(workspace_id, app_slug, idempotency_key, from_addr, to_addrs, subject, text_body, message_id, created_at)
+	_, err = tx.Exec(ctx, `insert into flutics.email_outbox(workspace_id, app_slug, idempotency_key, from_addr, to_addrs, subject, text_body, message_id, created_at)
 		values ($1,'a','x','f@x','{t@x}','s','b','<1>', now())`, f.wsA.ID)
 	must(t, err)
 	if err := f.s.checkEmailDailyQuota(ctx, tx, f.wsA.ID, 1); err == nil {
@@ -95,7 +95,7 @@ func TestEmailDispatchFiveInOneWake(t *testing.T) {
 	}, f.owner.ID)
 	must(t, err)
 	for i := 0; i < 5; i++ {
-		_, err = f.s.DB.Exec(ctx, `insert into meadow.email_outbox(workspace_id, app_slug, idempotency_key, from_addr, to_addrs, subject, text_body, message_id)
+		_, err = f.s.DB.Exec(ctx, `insert into flutics.email_outbox(workspace_id, app_slug, idempotency_key, from_addr, to_addrs, subject, text_body, message_id)
 			values ($1,'app',$2,'notify@example.com', ARRAY['user@example.com'], 'subj','body',$3)`, f.wsA.ID, fmt.Sprintf("k%d", i), fmt.Sprintf("<m%d@x>", i))
 		must(t, err)
 	}
@@ -107,7 +107,7 @@ func TestEmailDispatchFiveInOneWake(t *testing.T) {
 		t.Fatalf("messages=%d", srv.MessageCount())
 	}
 	var sent int
-	must(t, f.s.DB.QueryRow(ctx, `select count(*) from meadow.email_outbox where workspace_id=$1 and status='sent'`, f.wsA.ID).Scan(&sent))
+	must(t, f.s.DB.QueryRow(ctx, `select count(*) from flutics.email_outbox where workspace_id=$1 and status='sent'`, f.wsA.ID).Scan(&sent))
 	if sent != 5 {
 		t.Fatalf("sent rows=%d", sent)
 	}
@@ -116,11 +116,11 @@ func TestEmailDispatchFiveInOneWake(t *testing.T) {
 func TestEmailDailyQuotaRecipientCardinality(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
-	_, err := f.s.DB.Exec(ctx, `insert into meadow.workspace_email_settings(workspace_id, max_per_day) values ($1,3)`, f.wsA.ID)
+	_, err := f.s.DB.Exec(ctx, `insert into flutics.workspace_email_settings(workspace_id, max_per_day) values ($1,3)`, f.wsA.ID)
 	must(t, err)
 	tx, err := f.s.DB.Begin(ctx)
 	must(t, err)
-	_, err = tx.Exec(ctx, `insert into meadow.email_outbox(workspace_id, app_slug, idempotency_key, from_addr, to_addrs, cc_addrs, subject, text_body, message_id)
+	_, err = tx.Exec(ctx, `insert into flutics.email_outbox(workspace_id, app_slug, idempotency_key, from_addr, to_addrs, cc_addrs, subject, text_body, message_id)
 		values ($1,'a','one','f@x','{a@x,b@x}','{c@x}','s','b','<1>')`, f.wsA.ID)
 	must(t, err)
 	if err := f.s.checkEmailDailyQuota(ctx, tx, f.wsA.ID, 2); err == nil {
@@ -144,14 +144,14 @@ func TestEmailAntiSpamArgs(t *testing.T) {
 func TestEmailRetentionDays(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
-	_, err := f.s.DB.Exec(ctx, `insert into meadow.email_outbox(workspace_id, app_slug, idempotency_key, from_addr, to_addrs, subject, text_body, message_id, created_at)
+	_, err := f.s.DB.Exec(ctx, `insert into flutics.email_outbox(workspace_id, app_slug, idempotency_key, from_addr, to_addrs, subject, text_body, message_id, created_at)
 		values ($1,'a','old','f@x','{t@x}','s','b','<1>', now() - interval '100 days')`, f.wsA.ID)
 	must(t, err)
 	_, err = f.s.SaveRetentionSetting(ctx, SettingInput{Config: map[string]any{"email_days": 30}}, f.owner.ID)
 	must(t, err)
 	must(t, f.s.RetentionJob(ctx))
 	var n int
-	must(t, f.s.DB.QueryRow(ctx, `select count(*) from meadow.email_outbox where workspace_id=$1`, f.wsA.ID).Scan(&n))
+	must(t, f.s.DB.QueryRow(ctx, `select count(*) from flutics.email_outbox where workspace_id=$1`, f.wsA.ID).Scan(&n))
 	if n != 0 {
 		t.Fatalf("old email row remains %d", n)
 	}
@@ -160,7 +160,7 @@ func TestEmailRetentionDays(t *testing.T) {
 func TestEmailRateLimitPerMinute(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
-	_, err := f.s.DB.Exec(ctx, `insert into meadow.workspace_email_settings(workspace_id, max_per_minute) values ($1,1)`, f.wsA.ID)
+	_, err := f.s.DB.Exec(ctx, `insert into flutics.workspace_email_settings(workspace_id, max_per_minute) values ($1,1)`, f.wsA.ID)
 	must(t, err)
 	limit := f.s.emailMaxPerMinute(ctx, f.wsA.ID)
 	if !f.s.Limiter.Allow(ctx, "email:"+f.wsA.ID, limit, time.Minute) {
@@ -213,18 +213,18 @@ func TestEmailDispatchRetryBackoff(t *testing.T) {
 		"smtp":         map[string]any{"host": "localhost", "port": float64(587), "tls": "starttls"},
 	}, f.owner.ID)
 	must(t, err)
-	_, err = f.s.DB.Exec(ctx, `insert into meadow.email_outbox(workspace_id, app_slug, idempotency_key, from_addr, to_addrs, subject, text_body, message_id, attempts)
+	_, err = f.s.DB.Exec(ctx, `insert into flutics.email_outbox(workspace_id, app_slug, idempotency_key, from_addr, to_addrs, subject, text_body, message_id, attempts)
 		values ($1,'app','rb','notify@example.com', ARRAY['u@example.com'], 's','b','<m@x>', 1)`, f.wsA.ID)
 	must(t, err)
 	var id string
-	must(t, f.s.DB.QueryRow(ctx, `select id from meadow.email_outbox where workspace_id=$1`, f.wsA.ID).Scan(&id))
-	_, err = f.s.DB.Exec(ctx, `update meadow.email_outbox set status='sending', locked_by='test-node', attempts=1 where id=$1`, id)
+	must(t, f.s.DB.QueryRow(ctx, `select id from flutics.email_outbox where workspace_id=$1`, f.wsA.ID).Scan(&id))
+	_, err = f.s.DB.Exec(ctx, `update flutics.email_outbox set status='sending', locked_by='test-node', attempts=1 where id=$1`, id)
 	must(t, err)
 	sender := &failSender{err: &email.TemporaryError{Msg: "451 try again"}}
 	f.s.deliverEmail(ctx, id, "test-node", sender)
 	var st, last string
 	var next time.Time
-	must(t, f.s.DB.QueryRow(ctx, `select status, coalesce(last_error,''), next_attempt_at from meadow.email_outbox where id=$1`, id).
+	must(t, f.s.DB.QueryRow(ctx, `select status, coalesce(last_error,''), next_attempt_at from flutics.email_outbox where id=$1`, id).
 		Scan(&st, &last, &next))
 	if st != "queued" || last == "" || !next.After(time.Now()) {
 		t.Fatalf("retry state st=%s err=%q next=%v", st, last, next)

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/manifest"
-	"github.com/meadow-platform/meadow/internal/rbac"
+	"github.com/flutics/flutics/internal/manifest"
+	"github.com/flutics/flutics/internal/rbac"
 )
 
 var update = flag.Bool("update", false, "rewrite golden files")

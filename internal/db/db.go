@@ -12,15 +12,15 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/feature/rds/auth"
+	"github.com/flutics/flutics/internal/org"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/meadow-platform/meadow/internal/org"
 )
 
 //go:embed migrations/*.sql
 var migrationsFS embed.FS
 
-// Advisory lock keys (pg_advisory_lock). One namespace for every Meadow lock.
+// Advisory lock keys (pg_advisory_lock). One namespace for every Flutics lock.
 const (
 	LockMigrate       int64 = 727001 // schema migrations
 	LockBootstrap     int64 = 727002 // built-in roles and seed data
@@ -41,7 +41,7 @@ type Options struct {
 	Region  string
 	// Tracer records query spans; nil disables tracing (the default).
 	Tracer pgx.QueryTracer
-	// OrgIsolation sets meadow.org_id on pooled connections (migration 0045).
+	// OrgIsolation sets flutics.org_id on pooled connections (migration 0045_orgs).
 	OrgIsolation bool
 	CellMode     bool
 }
@@ -72,10 +72,10 @@ func OpenWith(ctx context.Context, url string, o Options) (*pgxpool.Pool, error)
 	}
 	if o.IAMAuth {
 		if o.Region == "" {
-			return nil, errors.New("MEADOW_DB_IAM_AUTH needs a region (MEADOW_DB_REGION or AWS_REGION)")
+			return nil, errors.New("FLUTICS_DB_IAM_AUTH needs a region (FLUTICS_DB_REGION or AWS_REGION)")
 		}
 		if cfg.ConnConfig.TLSConfig == nil {
-			return nil, errors.New("MEADOW_DB_IAM_AUTH needs TLS: add sslmode=require (or verify-full) to the database URL")
+			return nil, errors.New("FLUTICS_DB_IAM_AUTH needs TLS: add sslmode=require (or verify-full) to the database URL")
 		}
 		awsCfg, err := config.LoadDefaultConfig(ctx, config.WithRegion(o.Region))
 		if err != nil {
@@ -157,12 +157,46 @@ func migrationNames() ([]string, error) {
 	return names, nil
 }
 
+// bootstrapRenamesFromMeadow converges a legacy Meadow install (meadow schemas and
+// migration bookkeeping) before embedded migrations run. Idempotent.
+func bootstrapRenamesFromMeadow(ctx context.Context, conn *pgxpool.Conn) error {
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	_, err = tx.Exec(ctx, `
+do $flutics_bootstrap$
+begin
+  if exists (select 1 from pg_namespace where nspname = 'meadow')
+     and not exists (select 1 from pg_namespace where nspname = 'flutics') then
+    alter schema meadow rename to flutics;
+  end if;
+  if exists (select 1 from pg_namespace where nspname = 'meadow_rt')
+     and not exists (select 1 from pg_namespace where nspname = 'flutics_rt') then
+    alter schema meadow_rt rename to flutics_rt;
+  end if;
+  if to_regclass('public.meadow_schema_migrations') is not null
+     and to_regclass('public.flutics_schema_migrations') is null then
+    alter table public.meadow_schema_migrations rename to flutics_schema_migrations;
+  end if;
+end
+$flutics_bootstrap$`)
+	if err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
 // Migrate applies pending embedded migrations under an advisory lock. Each
 // migration runs in its own transaction; instances that start at the same time
 // wait for the lock and then find nothing left to apply.
 func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	return WithLock(ctx, pool, LockMigrate, func(conn *pgxpool.Conn) error {
-		if _, err := conn.Exec(ctx, `create table if not exists public.meadow_schema_migrations (version text primary key, applied_at timestamptz not null default now())`); err != nil {
+		if err := bootstrapRenamesFromMeadow(ctx, conn); err != nil {
+			return err
+		}
+		if _, err := conn.Exec(ctx, `create table if not exists public.flutics_schema_migrations (version text primary key, applied_at timestamptz not null default now())`); err != nil {
 			return err
 		}
 		names, err := migrationNames()
@@ -171,7 +205,7 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 		}
 		for _, name := range names {
 			var exists bool
-			if err := conn.QueryRow(ctx, `select exists(select 1 from public.meadow_schema_migrations where version=$1)`, name).Scan(&exists); err != nil {
+			if err := conn.QueryRow(ctx, `select exists(select 1 from public.flutics_schema_migrations where version=$1)`, name).Scan(&exists); err != nil {
 				return err
 			}
 			if exists {
@@ -189,7 +223,7 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 				tx.Rollback(ctx)
 				return fmt.Errorf("migration %s: %w", name, err)
 			}
-			if _, err := tx.Exec(ctx, `insert into public.meadow_schema_migrations(version) values ($1)`, name); err != nil {
+			if _, err := tx.Exec(ctx, `insert into public.flutics_schema_migrations(version) values ($1)`, name); err != nil {
 				tx.Rollback(ctx)
 				return err
 			}
@@ -209,7 +243,7 @@ func Pending(ctx context.Context, q interface {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := q.Query(ctx, `select version from public.meadow_schema_migrations`)
+	rows, err := q.Query(ctx, `select version from public.flutics_schema_migrations`)
 	if err != nil {
 		return nil, err
 	}

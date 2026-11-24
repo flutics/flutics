@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flutics/flutics/internal/cluster"
+	"github.com/flutics/flutics/internal/events"
+	"github.com/flutics/flutics/internal/manifest"
+	"github.com/flutics/flutics/internal/tracing"
 	"github.com/jackc/pgx/v5"
-	"github.com/meadow-platform/meadow/internal/cluster"
-	"github.com/meadow-platform/meadow/internal/events"
-	"github.com/meadow-platform/meadow/internal/manifest"
-	"github.com/meadow-platform/meadow/internal/tracing"
 )
 
 func (s *Service) enqueueAfterCommitEmails(ctx context.Context, tx pgx.Tx, rt *appRuntime, a *manifest.Action, argMap map[string]*manifest.Arg, args map[string]any, binds, stepVars map[string]string, id *Identity, correlationID string) error {
@@ -72,7 +72,7 @@ func (s *Service) enqueueAfterCommitEmails(ctx context.Context, tx pgx.Tx, rt *a
 			if err := s.checkEmailDailyQuota(ctx, tx, rt.WorkspaceID, len(batch.To)+len(batch.Cc)+len(batch.Bcc)); err != nil {
 				return err
 			}
-			msgID := fmt.Sprintf("<%s@meadow>", events.NewID())
+			msgID := fmt.Sprintf("<%s@flutics>", events.NewID())
 			attJSON, err := s.buildEmailAttachments(ctx, tx, rt, em, argMap, args, batch.vals, id)
 			if err != nil {
 				return err
@@ -82,7 +82,7 @@ func (s *Service) enqueueAfterCommitEmails(ctx context.Context, tx pgx.Tx, rt *a
 				return err
 			}
 			var outID string
-			err = tx.QueryRow(ctx, `insert into meadow.email_outbox(
+			err = tx.QueryRow(ctx, `insert into flutics.email_outbox(
 				workspace_id, app_id, app_slug, action_id, step, correlation_id, idempotency_key,
 				from_addr, reply_to, to_addrs, cc_addrs, bcc_addrs, subject, text_body, html_body, attachments, message_id, created_by)
 				values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
@@ -401,8 +401,8 @@ func (s *Service) checkEmailDailyQuota(ctx context.Context, tx pgx.Tx, wsID stri
 	}
 	maxDay := 2000
 	var n int
-	_ = s.DB.QueryRow(ctx, `select max_per_day from meadow.workspace_email_settings where workspace_id = $1`, wsID).Scan(&maxDay)
-	err := tx.QueryRow(ctx, `select coalesce(sum(cardinality(to_addrs)+cardinality(cc_addrs)+cardinality(bcc_addrs)),0)::int from meadow.email_outbox where workspace_id = $1 and created_at >= date_trunc('day', now())`, wsID).Scan(&n)
+	_ = s.DB.QueryRow(ctx, `select max_per_day from flutics.workspace_email_settings where workspace_id = $1`, wsID).Scan(&maxDay)
+	err := tx.QueryRow(ctx, `select coalesce(sum(cardinality(to_addrs)+cardinality(cc_addrs)+cardinality(bcc_addrs)),0)::int from flutics.email_outbox where workspace_id = $1 and created_at >= date_trunc('day', now())`, wsID).Scan(&n)
 	if err != nil {
 		return err
 	}
@@ -414,12 +414,12 @@ func (s *Service) checkEmailDailyQuota(ctx context.Context, tx pgx.Tx, wsID stri
 
 func (s *Service) defaultFromAddress(ctx context.Context, wsID string) (string, error) {
 	var from string
-	err := s.DB.QueryRow(ctx, `select from_address from meadow.workspace_email_settings where workspace_id = $1`, wsID).Scan(&from)
+	err := s.DB.QueryRow(ctx, `select from_address from flutics.workspace_email_settings where workspace_id = $1`, wsID).Scan(&from)
 	if err == nil && from != "" {
 		return from, nil
 	}
 	var cfg []byte
-	_ = s.DB.QueryRow(ctx, `select config from meadow.instance_settings where key = 'email'`).Scan(&cfg)
+	_ = s.DB.QueryRow(ctx, `select config from flutics.instance_settings where key = 'email'`).Scan(&cfg)
 	var m map[string]any
 	if json.Unmarshal(cfg, &m) == nil {
 		if v, _ := m["from_address"].(string); v != "" {
@@ -438,7 +438,7 @@ func (s *Service) checkEmailFrom(ctx context.Context, wsID, from string) error {
 	var configured string
 	var allowed []string
 	var useInst bool
-	_ = s.DB.QueryRow(ctx, `select from_address, allowed_from, use_instance_smtp from meadow.workspace_email_settings where workspace_id = $1`, wsID).
+	_ = s.DB.QueryRow(ctx, `select from_address, allowed_from, use_instance_smtp from flutics.workspace_email_settings where workspace_id = $1`, wsID).
 		Scan(&configured, &allowed, &useInst)
 	if strings.EqualFold(configured, from) {
 		return nil
@@ -501,7 +501,7 @@ func (s *Service) buildEmailAttachments(ctx context.Context, tx pgx.Tx, rt *appR
 		}
 		var ct string
 		var size int64
-		if err := tx.QueryRow(ctx, `select content_type, byte_size from meadow.app_uploads where id = $1`, upID).Scan(&ct, &size); err != nil {
+		if err := tx.QueryRow(ctx, `select content_type, byte_size from flutics.app_uploads where id = $1`, upID).Scan(&ct, &size); err != nil {
 			return nil, err
 		}
 		total += size
@@ -509,7 +509,7 @@ func (s *Service) buildEmailAttachments(ctx context.Context, tx pgx.Tx, rt *appR
 			return nil, errf(400, "attachments exceed 10 MiB")
 		}
 		metas = append(metas, attMeta{UploadID: upID, Filename: fn, ContentType: ct, ByteSize: size})
-		tag, err := tx.Exec(ctx, `update meadow.app_uploads set expires_at = greatest(expires_at, now() + interval '7 days'), consumed_at = now() where id = $1 and consumed_at is null`, upID)
+		tag, err := tx.Exec(ctx, `update flutics.app_uploads set expires_at = greatest(expires_at, now() + interval '7 days'), consumed_at = now() where id = $1 and consumed_at is null`, upID)
 		if err != nil {
 			return nil, err
 		}

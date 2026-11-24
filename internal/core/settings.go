@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/cluster"
-	"github.com/meadow-platform/meadow/internal/storage"
+	"github.com/flutics/flutics/internal/cluster"
+	"github.com/flutics/flutics/internal/storage"
 )
 
 // SettingStorage is the instance storage setting (the only instance setting today).
@@ -107,8 +107,8 @@ func (s *Service) loadSetting(ctx context.Context, key string) (map[string]any, 
 	var enc []byte
 	var at time.Time
 	var by string
-	err := s.DB.QueryRow(ctx, `select i.config, i.secrets_enc, i.updated_at, coalesce(u.name, '') from meadow.instance_settings i
-		left join meadow.users u on u.id = i.updated_by where i.key = $1`, key).Scan(&cfg, &enc, &at, &by)
+	err := s.DB.QueryRow(ctx, `select i.config, i.secrets_enc, i.updated_at, coalesce(u.name, '') from flutics.instance_settings i
+		left join flutics.users u on u.id = i.updated_by where i.key = $1`, key).Scan(&cfg, &enc, &at, &by)
 	if noRows(err) {
 		return toMap(s.envStorage()), "env", nil, "", nil
 	}
@@ -118,7 +118,7 @@ func (s *Service) loadSetting(ctx context.Context, key string) (map[string]any, 
 	if len(enc) > 0 {
 		plain, err := s.Ring().Open(enc)
 		if err != nil {
-			return nil, "", nil, "", errf(500, "stored %s secrets cannot be decrypted (MEADOW_SECRET changed?)", key)
+			return nil, "", nil, "", errf(500, "stored %s secrets cannot be decrypted (FLUTICS_SECRET changed?)", key)
 		}
 		sec := map[string]string{}
 		json.Unmarshal(plain, &sec)
@@ -291,7 +291,7 @@ func (s *Service) SaveSetting(ctx context.Context, key string, in SettingInput, 
 			return nil, err
 		}
 	}
-	if _, err := s.DB.Exec(ctx, `insert into meadow.instance_settings(key, config, secrets_enc, updated_by, updated_at) values ($1,$2,$3,$4,now())
+	if _, err := s.DB.Exec(ctx, `insert into flutics.instance_settings(key, config, secrets_enc, updated_by, updated_at) values ($1,$2,$3,$4,now())
 		on conflict (key) do update set config = excluded.config, secrets_enc = excluded.secrets_enc, updated_by = excluded.updated_by, updated_at = now()`,
 		key, m, enc, nullable(userID)); err != nil {
 		return nil, err
@@ -310,7 +310,7 @@ func (s *Service) ResetSetting(ctx context.Context, key string, userID string) (
 		return s.ResetRetentionSetting(ctx, userID)
 	}
 	if key == SettingEmail {
-		if _, err := s.DB.Exec(ctx, `delete from meadow.instance_settings where key = $1`, SettingEmail); err != nil {
+		if _, err := s.DB.Exec(ctx, `delete from flutics.instance_settings where key = $1`, SettingEmail); err != nil {
 			return nil, err
 		}
 		cluster.Notify(ctx, s.DB, cluster.ChanSettings, SettingEmail)
@@ -320,7 +320,7 @@ func (s *Service) ResetSetting(ctx context.Context, key string, userID string) (
 	if err := validKey(key); err != nil {
 		return nil, err
 	}
-	if _, err := s.DB.Exec(ctx, `delete from meadow.instance_settings where key = $1`, key); err != nil {
+	if _, err := s.DB.Exec(ctx, `delete from flutics.instance_settings where key = $1`, key); err != nil {
 		return nil, err
 	}
 	if err := s.ApplySettings(ctx, key); err != nil {

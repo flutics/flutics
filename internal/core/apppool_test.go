@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/db"
+	"github.com/flutics/flutics/internal/db"
 )
 
 // holdSession opens one app session (the unit the pool limit governs) and

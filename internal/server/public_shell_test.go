@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/flutics/flutics/internal/core"
 )
 
 func TestPublicShellConfigAnonymous(t *testing.T) {
@@ -61,11 +61,11 @@ func TestPublicAppHostPageAndToken(t *testing.T) {
 	if !strings.Contains(html, "/tc/2026.10/host.css") {
 		t.Fatalf("host page missing host.css: %s", html)
 	}
-	if !strings.Contains(html, `"@meadow/sdk"`) {
+	if !strings.Contains(html, `"@flutics/sdk"`) {
 		t.Fatalf("host page missing sdk import map: %s", html)
 	}
 	if !strings.Contains(html, `"api"`) || !strings.Contains(html, "/api/v1/w/ws-a/apps/fixture-public-form") {
-		t.Fatalf("host page missing runtime api in meadow-config: %s", html)
+		t.Fatalf("host page missing runtime api in flutics-config: %s", html)
 	}
 
 	var tok map[string]any

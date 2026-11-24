@@ -285,7 +285,7 @@ func TestSSOStateCookieAndRequireSSO(t *testing.T) {
 	resp := c.req("GET", "/sso/ws-a/login", nil, "")
 	var rawCK *http.Cookie
 	for _, line := range resp.Header["Set-Cookie"] {
-		if ck, err := http.ParseSetCookie(line); err == nil && ck.Name == "meadow_sso" {
+		if ck, err := http.ParseSetCookie(line); err == nil && ck.Name == "flutics_sso" {
 			rawCK = ck
 			break
 		}
@@ -299,7 +299,7 @@ func TestSSOStateCookieAndRequireSSO(t *testing.T) {
 	jar, _ := cookiejar.New(nil)
 	c2 := &client{e: e, hc: &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, origin: e.srv.URL}
 	u, _ := url.Parse(e.srv.URL)
-	c2.hc.Jar.SetCookies(u, []*http.Cookie{{Name: "meadow_sso", Value: tampered, Path: "/sso"}})
+	c2.hc.Jar.SetCookies(u, []*http.Cookie{{Name: "flutics_sso", Value: tampered, Path: "/sso"}})
 	resp = c2.req("GET", "/sso/callback?code=1&state=nope", nil, "")
 	expectLoginError(t, resp)
 
@@ -309,7 +309,7 @@ func TestSSOStateCookieAndRequireSSO(t *testing.T) {
 	val := base64.RawURLEncoding.EncodeToString(b) + "." + srv.sign(b)
 	jar2, _ := cookiejar.New(nil)
 	c3 := &client{e: e, hc: &http.Client{Jar: jar2, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, origin: e.srv.URL}
-	c3.hc.Jar.SetCookies(u, []*http.Cookie{{Name: "meadow_sso", Value: val, Path: "/sso"}})
+	c3.hc.Jar.SetCookies(u, []*http.Cookie{{Name: "flutics_sso", Value: val, Path: "/sso"}})
 	resp = c3.req("GET", "/sso/callback?code=1&state=s", nil, "")
 	expectLoginError(t, resp)
 }

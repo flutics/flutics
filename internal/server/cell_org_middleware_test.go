@@ -7,9 +7,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/org"
-	"github.com/meadow-platform/meadow/internal/testdb"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/org"
+	"github.com/flutics/flutics/internal/testdb"
 )
 
 func TestOrgMiddlewareCellModeOffSetsDefaultOrg(t *testing.T) {
@@ -42,7 +42,7 @@ func TestOrgMiddlewareCellModeOn(t *testing.T) {
 	svc := core.New(pool, st, cfg)
 	s := New(svc)
 	other, _ := org.ParseID("00000000-0000-0000-0000-000000000010")
-	_, err := pool.Exec(ctx, `insert into meadow.orgs (id, slug, name, status) values ($1,'acme','Acme','active') on conflict (slug) do update set status='active'`, other.String())
+	_, err := pool.Exec(ctx, `insert into flutics.orgs (id, slug, name, status) values ($1,'acme','Acme','active') on conflict (slug) do update set status='active'`, other.String())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestOrgMiddlewareCellModeOn(t *testing.T) {
 			}
 		}
 	}
-	_, err = pool.Exec(ctx, `update meadow.orgs set status='suspended' where slug='acme'`)
+	_, err = pool.Exec(ctx, `update flutics.orgs set status='suspended' where slug='acme'`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,11 +101,11 @@ func TestSessionOrgMismatch401(t *testing.T) {
 	s := New(svc)
 	orgA, _ := org.ParseID("00000000-0000-0000-0000-000000000012")
 	orgB, _ := org.ParseID("00000000-0000-0000-0000-000000000011")
-	_, err := pool.Exec(ctx, `insert into meadow.orgs (id, slug, name, status) values ($1,'acme','Acme','active') on conflict do nothing`, orgA.String())
+	_, err := pool.Exec(ctx, `insert into flutics.orgs (id, slug, name, status) values ($1,'acme','Acme','active') on conflict do nothing`, orgA.String())
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = pool.Exec(ctx, `insert into meadow.orgs (id, slug, name, status) values ($1,'beta','Beta','active') on conflict do nothing`, orgB.String())
+	_, err = pool.Exec(ctx, `insert into flutics.orgs (id, slug, name, status) values ($1,'beta','Beta','active') on conflict do nothing`, orgB.String())
 	if err != nil {
 		t.Fatal(err)
 	}

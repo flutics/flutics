@@ -1,5 +1,5 @@
 // Types for the toolchain SDK; the runtime comes from the import map.
-declare module '@meadow/sdk' {
+declare module '@flutics/sdk' {
   export type Theme = 'light' | 'dark';
   export type User = { id: string; name: string; email: string };
   export type Result<T> = {
@@ -10,7 +10,7 @@ declare module '@meadow/sdk' {
     reason?: 'rows' | 'bytes';
     ms: number;
   };
-  export class MeadowError extends Error {
+  export class FluticsError extends Error {
     status: number;
     detail?: unknown;
   }
@@ -30,13 +30,13 @@ declare module '@meadow/sdk' {
     data: Result<T> | null;
     rows: T[];
     loading: boolean;
-    error: MeadowError | null;
+    error: FluticsError | null;
     refetch: () => Promise<Result<T> | null>;
   };
   export function useAction<T = any>(id: string): {
     run: (args?: Record<string, unknown>) => Promise<Result<T>>;
     loading: boolean;
-    error: MeadowError | null;
+    error: FluticsError | null;
   };
   export const config: { app: string; app_id: string; name: string; version: string; toolchain: string };
   export function useAppRoute(): { path: string; search: string };

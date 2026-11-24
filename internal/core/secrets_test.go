@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/auth"
+	"github.com/flutics/flutics/internal/auth"
 )
 
 func TestRingPreviousTTLZeroDisablesVerify(t *testing.T) {

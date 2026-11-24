@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/auth"
-	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/flutics/flutics/internal/auth"
+	"github.com/flutics/flutics/internal/core"
 )
 
 func TestDeliveryCSVContentType(t *testing.T) {
@@ -28,7 +28,7 @@ func TestDeliveryCSVContentType(t *testing.T) {
 	req, _ := http.NewRequest("POST", u, bytes.NewReader(csv))
 	req.Header.Set("Authorization", "Bearer "+tok.Token)
 	req.Header.Set("Content-Type", "text/csv")
-	req.Header.Set("X-Meadow-Filename", "out.csv")
+	req.Header.Set("X-Flutics-Filename", "out.csv")
 	res, err := http.DefaultClient.Do(req)
 	must(t, err)
 	defer res.Body.Close()
@@ -65,7 +65,7 @@ func TestDeliveryHTTP(t *testing.T) {
 	req, _ := http.NewRequest("POST", u, bytes.NewReader(pdf))
 	req.Header.Set("Authorization", "Bearer "+tok.Token)
 	req.Header.Set("Content-Type", "application/pdf")
-	req.Header.Set("X-Meadow-Filename", "carne.pdf")
+	req.Header.Set("X-Flutics-Filename", "carne.pdf")
 	res, err := http.DefaultClient.Do(req)
 	must(t, err)
 	defer res.Body.Close()
@@ -109,7 +109,7 @@ func TestDeliveryAuth(t *testing.T) {
 	req, _ := http.NewRequest("POST", u, bytes.NewReader([]byte("%PDF-1.4\n")))
 	req.Header.Set("Authorization", "Bearer "+otherTok)
 	req.Header.Set("Content-Type", "application/pdf")
-	req.Header.Set("X-Meadow-Filename", "x.pdf")
+	req.Header.Set("X-Flutics-Filename", "x.pdf")
 	res, _ := http.DefaultClient.Do(req)
 	res.Body.Close()
 	if res.StatusCode != 403 {
@@ -136,7 +136,7 @@ func TestDeliverySizeAndType(t *testing.T) {
 		req, _ := http.NewRequest("POST", u, bytes.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+tok.Token)
 		req.Header.Set("Content-Type", ct)
-		req.Header.Set("X-Meadow-Filename", "f.bin")
+		req.Header.Set("X-Flutics-Filename", "f.bin")
 		res, _ := http.DefaultClient.Do(req)
 		res.Body.Close()
 		return res.StatusCode
@@ -195,7 +195,7 @@ func TestDeliveryCORSPreflight(t *testing.T) {
 	req, _ := http.NewRequest("OPTIONS", u, nil)
 	req.Header.Set("Origin", e.svc.Cfg.ContentURL)
 	req.Header.Set("Access-Control-Request-Method", "POST")
-	req.Header.Set("Access-Control-Request-Headers", "authorization,content-type,x-meadow-filename")
+	req.Header.Set("Access-Control-Request-Headers", "authorization,content-type,x-flutics-filename")
 	res, err := http.DefaultClient.Do(req)
 	must(t, err)
 	defer res.Body.Close()
@@ -203,7 +203,7 @@ func TestDeliveryCORSPreflight(t *testing.T) {
 		t.Fatalf("status %d", res.StatusCode)
 	}
 	allow := res.Header.Get("Access-Control-Allow-Headers")
-	if !strings.Contains(strings.ToLower(allow), "x-meadow-filename") {
+	if !strings.Contains(strings.ToLower(allow), "x-flutics-filename") {
 		t.Fatalf("allow-headers %q", allow)
 	}
 }
@@ -220,7 +220,7 @@ func TestDeliveryExpiredURL(t *testing.T) {
 	req, _ := http.NewRequest("POST", u, bytes.NewReader([]byte("%PDF-1.4\n")))
 	req.Header.Set("Authorization", "Bearer "+tok.Token)
 	req.Header.Set("Content-Type", "application/pdf")
-	req.Header.Set("X-Meadow-Filename", "a.pdf")
+	req.Header.Set("X-Flutics-Filename", "a.pdf")
 	res, _ := http.DefaultClient.Do(req)
 	var out map[string]any
 	json.NewDecoder(res.Body).Decode(&out)

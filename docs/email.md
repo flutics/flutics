@@ -1,6 +1,6 @@
 # Transactional email
 
-Meadow sends transactional email from **after_commit** steps in app actions. Messages are queued in `meadow.email_outbox` and delivered by the platform SMTP worker (LISTEN on `meadow_email` + periodic maintenance).
+Flutics sends transactional email from **after_commit** steps in app actions. Messages are queued in `flutics.email_outbox` and delivered by the platform SMTP worker (LISTEN on `flutics_email` + periodic maintenance).
 
 ## Configuration
 

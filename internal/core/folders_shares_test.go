@@ -117,7 +117,7 @@ func TestSetAppFolderNeverGrants(t *testing.T) {
 		t.Fatal("moving an app must not create shares")
 	}
 	var n int
-	must(t, f.s.DB.QueryRow(ctx, `select count(*)::int from meadow.shares`).Scan(&n))
+	must(t, f.s.DB.QueryRow(ctx, `select count(*)::int from flutics.shares`).Scan(&n))
 	if n != 0 {
 		t.Fatalf("share rows created by move: %d", n)
 	}
@@ -194,7 +194,7 @@ func TestShareValidationOrderAndLifecycle(t *testing.T) {
 		t.Fatal("revoke returned wrong share")
 	}
 	var n int
-	must(t, f.s.DB.QueryRow(ctx, `select count(*)::int from meadow.shares where id = $1`, pub.ID).Scan(&n))
+	must(t, f.s.DB.QueryRow(ctx, `select count(*)::int from flutics.shares where id = $1`, pub.ID).Scan(&n))
 	if n != 0 {
 		t.Fatal("revoked share row still present (must be hard delete)")
 	}
@@ -213,7 +213,7 @@ func TestShareValidationOrderAndLifecycle(t *testing.T) {
 func strp(t *testing.T, f *fixture, slug string) *string {
 	t.Helper()
 	var id string
-	if err := f.s.DB.QueryRow(ctx, `select id from meadow.apps where workspace_id = $1 and slug = $2`, f.wsA.ID, slug).Scan(&id); err != nil {
+	if err := f.s.DB.QueryRow(ctx, `select id from flutics.apps where workspace_id = $1 and slug = $2`, f.wsA.ID, slug).Scan(&id); err != nil {
 		return nil
 	}
 	return &id
@@ -262,7 +262,7 @@ func TestSharesForUserProjection(t *testing.T) {
 	}
 	// group share: carol is in the Sales Ops group of wsA (fixture)
 	var gid string
-	must(t, f.s.DB.QueryRow(ctx, `select id from meadow.groups where workspace_id = $1 limit 1`, f.wsA.ID).Scan(&gid))
+	must(t, f.s.DB.QueryRow(ctx, `select id from flutics.groups where workspace_id = $1 limit 1`, f.wsA.ID).Scan(&gid))
 	must(t, f.s.SetAppFolder(ctx, f.wsA.ID, app.App.ID, nil)) // back to root; direct app share needed now
 	if _, err := f.s.CreateShare(ctx, f.wsA.ID, f.owner.ID, nil, &app.App.ID, "group", &gid); err != nil {
 		t.Fatalf("group share: %v", err)
@@ -301,11 +301,11 @@ func TestRemoveMemberCascadesSharesAndPins(t *testing.T) {
 	ep0 := f.s.SharesEpoch(ctx, f.wsA.ID)
 	must(t, f.s.RemoveMember(ctx, f.wsA.ID, f.alice.ID))
 	var n int
-	must(t, f.s.DB.QueryRow(ctx, `select count(*)::int from meadow.shares where subject_id = $1`, f.alice.ID).Scan(&n))
+	must(t, f.s.DB.QueryRow(ctx, `select count(*)::int from flutics.shares where subject_id = $1`, f.alice.ID).Scan(&n))
 	if n != 0 {
 		t.Fatalf("shares survived RemoveMember: %d", n)
 	}
-	must(t, f.s.DB.QueryRow(ctx, `select count(*)::int from meadow.app_pins where user_id = $1`, f.alice.ID).Scan(&n))
+	must(t, f.s.DB.QueryRow(ctx, `select count(*)::int from flutics.app_pins where user_id = $1`, f.alice.ID).Scan(&n))
 	if n != 0 {
 		t.Fatalf("pins survived RemoveMember: %d", n)
 	}

@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/flutics/flutics/internal/core"
 )
 
 func writeOAuthTokenError(w http.ResponseWriter, status int, code, desc string, wwwBasic bool) {

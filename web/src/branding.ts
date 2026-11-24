@@ -14,12 +14,12 @@ export type Branding = InstanceBranding & {
   primary_color?: string;
 };
 
-export const MEADOW_NAME = 'Meadow';
-export const MEADOW_PRIMARY_LIGHT = '#059669';
-export const MEADOW_PRIMARY_DARK = '#34d399';
+export const FLUTICS_NAME = 'Flutics';
+export const FLUTICS_PRIMARY_LIGHT = '#059669';
+export const FLUTICS_PRIMARY_DARK = '#34d399';
 
 export function displayCompanyName(b: InstanceBranding | undefined) {
-  return (b?.company_name || '').trim() || MEADOW_NAME;
+  return (b?.company_name || '').trim() || FLUTICS_NAME;
 }
 
 /** @deprecated use displayCompanyName */
@@ -31,7 +31,7 @@ export function resolvedInstancePrimary(b: InstanceBranding | undefined, dark: b
   const key = dark ? 'primary_color_dark' : 'primary_color';
   const c = ((b as Branding)?.[key] || (b as Branding)?.primary_color || '').trim();
   if (/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(c)) return c;
-  return dark ? MEADOW_PRIMARY_DARK : MEADOW_PRIMARY_LIGHT;
+  return dark ? FLUTICS_PRIMARY_DARK : FLUTICS_PRIMARY_LIGHT;
 }
 
 export function resolvedPrimary(b: Branding | undefined, dark: boolean) {

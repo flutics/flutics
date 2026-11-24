@@ -1,6 +1,6 @@
 # Snowflake connections and query execution (MDW-96)
 
-Meadow runs Snowflake queries through the **SQL API v2** (HTTPS), not the `gosnowflake` driver.
+Flutics runs Snowflake queries through the **SQL API v2** (HTTPS), not the `gosnowflake` driver.
 
 ## Architecture
 
@@ -9,33 +9,33 @@ Meadow runs Snowflake queries through the **SQL API v2** (HTTPS), not the `gosno
 3. For `oauth_user` connections, each user connects under Settings → Account → **My connections** (the old `/connections` page redirects into Settings).
 4. For `keypair` connections, store the service user's PKCS#8 private key (≥2048-bit RSA) in the **instance secrets vault** and reference it on the connection.
 
-Workspace-level create/update routes were removed; disabling a workspace grant only deletes that workspace's row in `meadow.workspace_connections`.
+Workspace-level create/update routes were removed; disabling a workspace grant only deletes that workspace's row in `flutics.workspace_connections`.
 
 ## OAuth security integration SQL
 
-Create a Snowflake security integration with Meadow's callback URL (replace the host):
+Create a Snowflake security integration with Flutics's callback URL (replace the host):
 
 ```sql
-CREATE OR REPLACE SECURITY INTEGRATION meadow_oauth
+CREATE OR REPLACE SECURITY INTEGRATION flutics_oauth
   TYPE = OAUTH
   ENABLED = TRUE
   OAUTH_CLIENT = CUSTOM
   OAUTH_CLIENT_TYPE = 'CONFIDENTIAL'
-  OAUTH_REDIRECT_URI = 'https://<meadow-host>/api/v1/auth/snowflake/callback'
+  OAUTH_REDIRECT_URI = 'https://<flutics-host>/api/v1/auth/snowflake/callback'
   OAUTH_ISSUE_REFRESH_TOKENS = TRUE
   OAUTH_REFRESH_TOKEN_VALIDITY = 7776000;
 
-GRANT USAGE ON INTEGRATION meadow_oauth TO ROLE <oauth_admin_role>;
+GRANT USAGE ON INTEGRATION flutics_oauth TO ROLE <oauth_admin_role>;
 ```
 
-Register the integration's client id/secret on the Meadow connection. OAuth uses PKCE (S256), 10-minute state, and single-use pending rows in Postgres (`0034_snowflake_oauth_pending.sql`).
+Register the integration's client id/secret on the Flutics connection. OAuth uses PKCE (S256), 10-minute state, and single-use pending rows in Postgres (`0034_snowflake_oauth_pending.sql`).
 
 ## Keypair service user setup
 
 ```sql
 -- Run as ACCOUNTADMIN or a role that can create users and keys.
-CREATE USER meadow_svc RSA_PUBLIC_KEY='<openssl rsa -in pkcs8.pem -pubout -outform PEM one-line>';
-GRANT ROLE ANALYST TO USER meadow_svc;
+CREATE USER flutics_svc RSA_PUBLIC_KEY='<openssl rsa -in pkcs8.pem -pubout -outform PEM one-line>';
+GRANT ROLE ANALYST TO USER flutics_svc;
 ```
 
 Store the PKCS#8 private key in the instance vault (`Settings → Secrets` or `PUT /api/v1/admin/secrets`). Set `auth_method: keypair`, `service_user`, `private_key_secret`, and `allowed_roles` on the connection.
@@ -49,11 +49,11 @@ Store the PKCS#8 private key in the instance vault (`Settings → Secrets` or `P
 | Tables/views | `SELECT` on objects referenced in app SQL |
 | Role | User OAuth: end user must hold the query role. Keypair: service user must hold the query role |
 
-Meadow enforces warehouse allowlists and optional workspace grant roles; it does not rewrite SQL.
+Flutics enforces warehouse allowlists and optional workspace grant roles; it does not rewrite SQL.
 
 ## Step-by-step test (mock or real)
 
-1. Instance admin: create connection (`POST /api/v1/admin/connections`), set availability, then test. **Test** (`POST …/test`) runs `SELECT CURRENT_USER(), CURRENT_ROLE(), CURRENT_WAREHOUSE()` and the page shows the result inline. Key-pair connections test directly. For user-OAuth connections the test runs as the calling admin: **Connect & test** (`GET /api/v1/admin/connections/{id}/oauth/start`, instance admin only, no workspace or group membership needed) signs you in to Snowflake, returns to the page and runs the test. The page shows the OAuth redirect URL (`MEADOW_PUBLIC_URL` + `/api/v1/auth/snowflake/callback`, also returned as `oauth_redirect_url`) to paste into the security integration. The warehouse list (`GET …/warehouses`, `SHOW WAREHOUSES`) also uses the admin's token. The account field accepts an identifier (`myorg-myacct`, `xy12345.eu-central-1`) or a pasted account URL; underscores become hyphens in the hostname.
+1. Instance admin: create connection (`POST /api/v1/admin/connections`), set availability, then test. **Test** (`POST …/test`) runs `SELECT CURRENT_USER(), CURRENT_ROLE(), CURRENT_WAREHOUSE()` and the page shows the result inline. Key-pair connections test directly. For user-OAuth connections the test runs as the calling admin: **Connect & test** (`GET /api/v1/admin/connections/{id}/oauth/start`, instance admin only, no workspace or group membership needed) signs you in to Snowflake, returns to the page and runs the test. The page shows the OAuth redirect URL (`FLUTICS_PUBLIC_URL` + `/api/v1/auth/snowflake/callback`, also returned as `oauth_redirect_url`) to paste into the security integration. The warehouse list (`GET …/warehouses`, `SHOW WAREHOUSES`) also uses the admin's token. The account field accepts an identifier (`myorg-myacct`, `xy12345.eu-central-1`) or a pasted account URL; underscores become hyphens in the hostname.
 2. Workspace admin: enable the connection with alias `warehouse` under Settings → Workspace → Connections. The workspace **Test** checks connection/authentication health using the configured default identity; it does not evaluate an app query's group gate or requested role.
 3. Publish an app whose manifest declares `connections: [{ name: warehouse, kind: snowflake }]` and a query with `connection: warehouse`, `role`, and `warehouse`.
 4. OAuth path: any member of a workspace that enabled the connection connects via Settings → My connections (or open `detail.connect_url` from a `snowflake_auth_required` error).

@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flutics/flutics/internal/org"
 	"github.com/google/uuid"
-	"github.com/meadow-platform/meadow/internal/org"
 )
 
 func TestHandoffMultiOrg(t *testing.T) {
@@ -23,7 +23,7 @@ func TestHandoffMultiOrg(t *testing.T) {
 		{acmeID.String(), "acme"},
 		{betaID.String(), "beta"},
 	} {
-		if _, err := svc.DB.Exec(ctx, `insert into meadow.orgs (id, slug, name, status) values ($1,$2,$3,'active') on conflict do nothing`,
+		if _, err := svc.DB.Exec(ctx, `insert into flutics.orgs (id, slug, name, status) values ($1,$2,$3,'active') on conflict do nothing`,
 			row.id, row.slug, row.slug); err != nil {
 			t.Fatal(err)
 		}

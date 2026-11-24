@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flutics/flutics/internal/db"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/meadow-platform/meadow/internal/db"
 )
 
 func TestPurgeDeleteSQLChecksEachInboundFKSeparately(t *testing.T) {
@@ -29,7 +29,7 @@ func TestPurgeDeleteSQLChecksEachInboundFKSeparately(t *testing.T) {
 // only the retention purge removes it. These tests assert RLS through
 // RunAction/RunQuery, which run as the app role via SET LOCAL ROLE, so the
 // policies really apply; asserting them on f.s.DB would prove nothing because
-// the test connection is the meadow superuser.
+// the test connection is the flutics superuser.
 const softDeleteApp = `
 manifest: 1
 name: Archive
@@ -78,7 +78,7 @@ func setupSoftDelete(t *testing.T) (*fixture, string) {
 func notesTable(t *testing.T, f *fixture, app string) string {
 	t.Helper()
 	var schema string
-	must(t, f.s.DB.QueryRow(ctx, `select schema_name from meadow.apps where id = $1`, app).Scan(&schema))
+	must(t, f.s.DB.QueryRow(ctx, `select schema_name from flutics.apps where id = $1`, app).Scan(&schema))
 	return quoteTestIdent(schema) + ".notes"
 }
 
@@ -336,7 +336,7 @@ func TestDeletedPurgeDeletesRestrictedChildrenBeforeParents(t *testing.T) {
 	pr, err := f.publish(t, f.wsA, f.owner, purgeDependencyApp)
 	must(t, err)
 	var schema string
-	must(t, f.s.DB.QueryRow(ctx, `select schema_name from meadow.apps where id = $1`, pr.App.ID).Scan(&schema))
+	must(t, f.s.DB.QueryRow(ctx, `select schema_name from flutics.apps where id = $1`, pr.App.ID).Scan(&schema))
 	parentTable := quoteTestIdent(schema) + ".parents"
 	childTable := quoteTestIdent(schema) + ".children"
 
@@ -450,7 +450,7 @@ func TestUpgradeArchiveDDLContinuesPastBrokenApp(t *testing.T) {
 	brokenSchema := appSchema(t, f, pr.App.ID)
 	downgradeArchiveSchema(t, f, brokenSchema, "parents")
 	downgradeArchiveSchema(t, f, brokenSchema, "children")
-	if _, err := f.s.DB.Exec(ctx, `update meadow.app_versions set manifest = '"not a manifest"'::jsonb where id = (select current_version_id from meadow.apps where id = $1)`, pr.App.ID); err != nil {
+	if _, err := f.s.DB.Exec(ctx, `update flutics.app_versions set manifest = '"not a manifest"'::jsonb where id = (select current_version_id from flutics.apps where id = $1)`, pr.App.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -513,7 +513,7 @@ func TestUpgradeArchiveDDLTakesClusterLock(t *testing.T) {
 func appSchema(t *testing.T, f *fixture, app string) string {
 	t.Helper()
 	var schema string
-	must(t, f.s.DB.QueryRow(ctx, `select schema_name from meadow.apps where id = $1`, app).Scan(&schema))
+	must(t, f.s.DB.QueryRow(ctx, `select schema_name from flutics.apps where id = $1`, app).Scan(&schema))
 	return schema
 }
 
@@ -526,9 +526,9 @@ func downgradeArchiveSchema(t *testing.T, f *fixture, schema, table string) {
 	for _, stmt := range []string{
 		`alter table ` + T + ` force row level security`,
 		fmt.Sprintf(`drop trigger if exists %s on %s`, quoteTestIdent(table+"_soft_delete"), T),
-		fmt.Sprintf(`drop policy if exists meadow_soft_delete on %s`, T),
-		fmt.Sprintf(`drop policy if exists meadow_delete on %s`, T),
-		fmt.Sprintf(`drop policy if exists meadow_select on %s`, T),
+		fmt.Sprintf(`drop policy if exists flutics_soft_delete on %s`, T),
+		fmt.Sprintf(`drop policy if exists flutics_delete on %s`, T),
+		fmt.Sprintf(`drop policy if exists flutics_select on %s`, T),
 		fmt.Sprintf(`drop index if exists %s.%s`, quoteTestIdent(schema), quoteTestIdent(table+"_deleted_at_idx")),
 		`alter table ` + T + ` drop column if exists updated_by, drop column if exists deleted_at, drop column if exists deleted_by`,
 	} {
@@ -557,9 +557,9 @@ func archiveState(t *testing.T, f *fixture, schema, table string) archiveStateIn
 		exists (select 1 from pg_trigger where tgrelid = $1::regclass and tgname = $2 and not tgisinternal),
 		exists (select 1 from pg_index i join pg_class c on c.oid = i.indexrelid
 			where i.indrelid = $1::regclass and c.relname = $3),
-		exists (select 1 from pg_policy where polrelid = $1::regclass and polname = 'meadow_soft_delete'),
+		exists (select 1 from pg_policy where polrelid = $1::regclass and polname = 'flutics_soft_delete'),
 		exists (select 1 from pg_policies where schemaname = $4 and tablename = $5
-			and policyname = 'meadow_select' and qual like '%deleted_at%'),
+			and policyname = 'flutics_select' and qual like '%deleted_at%'),
 		(select relforcerowsecurity from pg_class where oid = $1::regclass)`,
 		T, table+"_soft_delete", table+"_deleted_at_idx", schema, table).
 		Scan(&s.columns, &s.trigger, &s.index, &s.restrictivePolicy, &s.filteredRead, &s.forceRLS); err != nil {
@@ -573,7 +573,7 @@ func TestDeletedPurgeKeepsParentWithLiveChild(t *testing.T) {
 	pr, err := f.publish(t, f.wsA, f.owner, purgeDependencyApp)
 	must(t, err)
 	var schema string
-	must(t, f.s.DB.QueryRow(ctx, `select schema_name from meadow.apps where id = $1`, pr.App.ID).Scan(&schema))
+	must(t, f.s.DB.QueryRow(ctx, `select schema_name from flutics.apps where id = $1`, pr.App.ID).Scan(&schema))
 	parentTable := quoteTestIdent(schema) + ".parents"
 	childTable := quoteTestIdent(schema) + ".children"
 
@@ -602,7 +602,7 @@ func TestDeletedPurgeKeepsParentWithRetainedArchivedChild(t *testing.T) {
 	pr, err := f.publish(t, f.wsA, f.owner, purgeDependencyApp)
 	must(t, err)
 	var schema string
-	must(t, f.s.DB.QueryRow(ctx, `select schema_name from meadow.apps where id = $1`, pr.App.ID).Scan(&schema))
+	must(t, f.s.DB.QueryRow(ctx, `select schema_name from flutics.apps where id = $1`, pr.App.ID).Scan(&schema))
 	parentTable := quoteTestIdent(schema) + ".parents"
 	childTable := quoteTestIdent(schema) + ".children"
 

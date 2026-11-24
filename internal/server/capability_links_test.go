@@ -8,10 +8,10 @@ import (
 	"net/textproto"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/auth"
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/manifest"
-	"github.com/meadow-platform/meadow/internal/rbac"
+	"github.com/flutics/flutics/internal/auth"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/manifest"
+	"github.com/flutics/flutics/internal/rbac"
 )
 
 const linkAppYAML = `
@@ -40,15 +40,15 @@ tables:
       note:    { type: text, required: true, max_length: 200 }
       clip_id: { type: file }
     rls:
-      select: "current_user_kind() = 'internal' or link_id in (select id from links where token_hash = encode(meadow_rt.link_token_hash(), 'hex') and revoked_at is null)"
-      insert: "current_user_kind() = 'anonymous' and link_id in (select id from links where token_hash = encode(meadow_rt.link_token_hash(), 'hex') and revoked_at is null)"
+      select: "current_user_kind() = 'internal' or link_id in (select id from links where token_hash = encode(flutics_rt.link_token_hash(), 'hex') and revoked_at is null)"
+      insert: "current_user_kind() = 'anonymous' and link_id in (select id from links where token_hash = encode(flutics_rt.link_token_hash(), 'hex') and revoked_at is null)"
   links:
     columns:
       token_hash: { type: text, required: true }
       label:      { type: text, required: true, max_length: 80 }
       revoked_at: { type: timestamp }
     rls:
-      select: "current_user_kind() = 'internal' or token_hash = encode(meadow_rt.link_token_hash(), 'hex')"
+      select: "current_user_kind() = 'internal' or token_hash = encode(flutics_rt.link_token_hash(), 'hex')"
 queries:
   - id: mine
     sql: select note from secrets
@@ -94,7 +94,7 @@ func publishLinkLab(t *testing.T, e *env) (string, string, string) {
 	hashB := core.LinkTokenHashHex(tokB)
 	var linkAID, linkBID string
 	var schema string
-	must(t, e.svc.DB.QueryRow(ctx, `select schema_name from meadow.apps where workspace_id = $1 and slug = 'link-lab'`, e.wsA.ID).Scan(&schema))
+	must(t, e.svc.DB.QueryRow(ctx, `select schema_name from flutics.apps where workspace_id = $1 and slug = 'link-lab'`, e.wsA.ID).Scan(&schema))
 	_, err = e.svc.DB.Exec(ctx, `insert into `+schema+`.links(token_hash, label) values ($1,'A'),($2,'B')`, hashA, hashB)
 	must(t, err)
 	must(t, e.svc.DB.QueryRow(ctx, `select id from `+schema+`.links where token_hash = $1`, hashA).Scan(&linkAID))

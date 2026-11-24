@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/flutics/flutics/internal/core"
 )
 
 func (s *Server) workspaceBrandingView(c *Ctx, ws *core.Workspace, b core.WorkspaceBranding, inst core.InstanceBranding) map[string]any {
@@ -204,7 +204,7 @@ func (s *Server) uploadInstanceBrandingAsset(c *Ctx) error {
 }
 
 func (s *Server) listAdminWorkspaces(c *Ctx) error {
-	rows, err := s.Svc.DB.Query(c.R.Context(), `select id::text, slug, name from meadow.workspaces order by name`)
+	rows, err := s.Svc.DB.Query(c.R.Context(), `select id::text, slug, name from flutics.workspaces order by name`)
 	if err != nil {
 		return err
 	}

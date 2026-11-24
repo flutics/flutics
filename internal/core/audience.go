@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flutics/flutics/internal/auth"
+	"github.com/flutics/flutics/internal/manifest"
 	"github.com/jackc/pgx/v5"
-	"github.com/meadow-platform/meadow/internal/auth"
-	"github.com/meadow-platform/meadow/internal/manifest"
 )
 
 const (
@@ -39,7 +39,7 @@ type ExternalUser struct {
 }
 
 func (s *Service) ensureAppAudience(ctx context.Context, appID string) error {
-	_, err := s.DB.Exec(ctx, `insert into meadow.app_audience(app_id) values ($1) on conflict do nothing`, appID)
+	_, err := s.DB.Exec(ctx, `insert into flutics.app_audience(app_id) values ($1) on conflict do nothing`, appID)
 	return err
 }
 
@@ -48,14 +48,14 @@ func (s *Service) GetAppAudience(ctx context.Context, appID string) (*AppAudienc
 		return nil, err
 	}
 	a := &AppAudience{Mode: AudienceInternal}
-	err := s.DB.QueryRow(ctx, `select mode, public_enabled from meadow.app_audience where app_id = $1`, appID).Scan(&a.Mode, &a.PublicEnabled)
+	err := s.DB.QueryRow(ctx, `select mode, public_enabled from flutics.app_audience where app_id = $1`, appID).Scan(&a.Mode, &a.PublicEnabled)
 	if err != nil {
 		return nil, err
 	}
 	rows, err := s.DB.Query(ctx, `select m.subject_type, m.subject_id,
-		coalesce(u.name, g.name, '') from meadow.app_audience_members m
-		left join meadow.users u on m.subject_type = 'user' and u.id = m.subject_id
-		left join meadow.groups g on m.subject_type = 'group' and g.id = m.subject_id
+		coalesce(u.name, g.name, '') from flutics.app_audience_members m
+		left join flutics.users u on m.subject_type = 'user' and u.id = m.subject_id
+		left join flutics.groups g on m.subject_type = 'group' and g.id = m.subject_id
 		where m.app_id = $1 order by 3`, appID)
 	if err != nil {
 		return nil, err
@@ -97,7 +97,7 @@ func (s *Service) validateAudienceMember(ctx context.Context, q pgx.Tx, wsID str
 	}
 	if mem.Type == "group" {
 		var ok bool
-		err := q.QueryRow(ctx, `select exists(select 1 from meadow.groups where id = $1 and workspace_id = $2)`, mem.ID, wsID).Scan(&ok)
+		err := q.QueryRow(ctx, `select exists(select 1 from flutics.groups where id = $1 and workspace_id = $2)`, mem.ID, wsID).Scan(&ok)
 		if err != nil {
 			return err
 		}
@@ -108,9 +108,9 @@ func (s *Service) validateAudienceMember(ctx context.Context, q pgx.Tx, wsID str
 	}
 	var ok bool
 	err := q.QueryRow(ctx, `select exists(
-		select 1 from meadow.workspace_members where workspace_id = $1 and user_id = $2
+		select 1 from flutics.workspace_members where workspace_id = $1 and user_id = $2
 		union all
-		select 1 from meadow.workspace_external_members where workspace_id = $1 and user_id = $2)`, wsID, mem.ID).Scan(&ok)
+		select 1 from flutics.workspace_external_members where workspace_id = $1 and user_id = $2)`, wsID, mem.ID).Scan(&ok)
 	if err != nil {
 		return err
 	}
@@ -148,15 +148,15 @@ func (s *Service) SetAppAudience(ctx context.Context, wsID, appID, actorID strin
 			return nil, err
 		}
 	}
-	if _, err := tx.Exec(ctx, `update meadow.app_audience set mode = $2, public_enabled = $3, updated_at = now(), updated_by = $4 where app_id = $1`,
+	if _, err := tx.Exec(ctx, `update flutics.app_audience set mode = $2, public_enabled = $3, updated_at = now(), updated_by = $4 where app_id = $1`,
 		appID, mode, in.PublicEnabled, nullable(actorID)); err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `delete from meadow.app_audience_members where app_id = $1`, appID); err != nil {
+	if _, err := tx.Exec(ctx, `delete from flutics.app_audience_members where app_id = $1`, appID); err != nil {
 		return nil, err
 	}
 	for _, mem := range in.Members {
-		if _, err := tx.Exec(ctx, `insert into meadow.app_audience_members(app_id, subject_type, subject_id) values ($1,$2,$3)`,
+		if _, err := tx.Exec(ctx, `insert into flutics.app_audience_members(app_id, subject_type, subject_id) values ($1,$2,$3)`,
 			appID, mem.Type, mem.ID); err != nil {
 			return nil, err
 		}
@@ -171,24 +171,24 @@ func (s *Service) SetAppAudience(ctx context.Context, wsID, appID, actorID strin
 }
 
 func (s *Service) ensureAppAudienceTx(ctx context.Context, tx pgx.Tx, appID string) error {
-	_, err := tx.Exec(ctx, `insert into meadow.app_audience(app_id) values ($1) on conflict do nothing`, appID)
+	_, err := tx.Exec(ctx, `insert into flutics.app_audience(app_id) values ($1) on conflict do nothing`, appID)
 	return err
 }
 
 func (s *Service) IsExternalMember(ctx context.Context, wsID, userID string) (bool, error) {
 	var ok bool
-	err := s.DB.QueryRow(ctx, `select exists(select 1 from meadow.workspace_external_members where workspace_id = $1 and user_id = $2)`, wsID, userID).Scan(&ok)
+	err := s.DB.QueryRow(ctx, `select exists(select 1 from flutics.workspace_external_members where workspace_id = $1 and user_id = $2)`, wsID, userID).Scan(&ok)
 	return ok, err
 }
 
 func (s *Service) AddExternalMember(ctx context.Context, wsID, userID string) error {
-	_, err := s.DB.Exec(ctx, `insert into meadow.workspace_external_members(workspace_id, user_id) values ($1,$2) on conflict do nothing`, wsID, userID)
+	_, err := s.DB.Exec(ctx, `insert into flutics.workspace_external_members(workspace_id, user_id) values ($1,$2) on conflict do nothing`, wsID, userID)
 	return err
 }
 
 func (s *Service) appManifest(ctx context.Context, appID string) (*manifest.Manifest, error) {
 	var mj []byte
-	err := s.DB.QueryRow(ctx, `select v.manifest from meadow.apps a join meadow.app_versions v on v.id = a.current_version_id where a.id = $1`, appID).Scan(&mj)
+	err := s.DB.QueryRow(ctx, `select v.manifest from flutics.apps a join flutics.app_versions v on v.id = a.current_version_id where a.id = $1`, appID).Scan(&mj)
 	if err != nil {
 		return nil, err
 	}
@@ -221,7 +221,7 @@ func (s *Service) CreateExternalUser(ctx context.Context, orgID, wsID, email, na
 	}
 	defer tx.Rollback(ctx)
 	u := &User{}
-	err = tx.QueryRow(ctx, `insert into meadow.users(org_id, email, name, password_hash, source, kind)
+	err = tx.QueryRow(ctx, `insert into flutics.users(org_id, email, name, password_hash, source, kind)
 		values ($1,$2,$3,$4,'invite','external') returning `+userCols, orgID, email, name, hash).Scan(
 		&u.ID, &u.OrgID, &u.Email, &u.Name, &u.Kind, &u.Status, &u.Source, &u.ExternalID, &u.CreatedAt, &u.LastActiveAt, &u.PasswordHash)
 	if isUnique(err) {
@@ -230,13 +230,13 @@ func (s *Service) CreateExternalUser(ctx context.Context, orgID, wsID, email, na
 	if err != nil {
 		return nil, "", err
 	}
-	if _, err := tx.Exec(ctx, `insert into meadow.workspace_external_members(workspace_id, user_id) values ($1,$2)`, wsID, u.ID); err != nil {
+	if _, err := tx.Exec(ctx, `insert into flutics.workspace_external_members(workspace_id, user_id) values ($1,$2)`, wsID, u.ID); err != nil {
 		return nil, "", err
 	}
 	raw := auth.NewToken("inv")
 	sum := sha256.Sum256([]byte(raw))
 	exp := time.Now().Add(7 * 24 * time.Hour)
-	if _, err := tx.Exec(ctx, `insert into meadow.external_invites(workspace_id, email, user_id, token_hash, expires_at, invited_by, app_ids)
+	if _, err := tx.Exec(ctx, `insert into flutics.external_invites(workspace_id, email, user_id, token_hash, expires_at, invited_by, app_ids)
 		values ($1,$2,$3,$4,$5,$6,$7)`, wsID, email, u.ID, sum[:], exp, nullable(actorID), appIDs); err != nil {
 		return nil, "", err
 	}
@@ -263,16 +263,16 @@ func (s *Service) grantExternalUserAppTx(ctx context.Context, tx pgx.Tx, appID, 
 	if err := s.ensureAppAudienceTx(ctx, tx, appID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `update meadow.app_audience set mode = 'external', updated_at = now() where app_id = $1 and mode = 'internal'`, appID); err != nil {
+	if _, err := tx.Exec(ctx, `update flutics.app_audience set mode = 'external', updated_at = now() where app_id = $1 and mode = 'internal'`, appID); err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `insert into meadow.app_audience_members(app_id, subject_type, subject_id) values ($1,'user',$2) on conflict do nothing`, appID, userID)
+	_, err = tx.Exec(ctx, `insert into flutics.app_audience_members(app_id, subject_type, subject_id) values ($1,'user',$2) on conflict do nothing`, appID, userID)
 	return err
 }
 
 func (s *Service) appManifestTx(ctx context.Context, tx pgx.Tx, appID string) (*manifest.Manifest, error) {
 	var mj []byte
-	err := tx.QueryRow(ctx, `select v.manifest from meadow.apps a join meadow.app_versions v on v.id = a.current_version_id where a.id = $1`, appID).Scan(&mj)
+	err := tx.QueryRow(ctx, `select v.manifest from flutics.apps a join flutics.app_versions v on v.id = a.current_version_id where a.id = $1`, appID).Scan(&mj)
 	if err != nil {
 		return nil, err
 	}
@@ -283,7 +283,7 @@ func (s *Service) appManifestTx(ctx context.Context, tx pgx.Tx, appID string) (*
 func (s *Service) AcceptExternalInvite(ctx context.Context, rawToken, password string) (*User, error) {
 	hash := sha256.Sum256([]byte(strings.TrimSpace(rawToken)))
 	var userID string
-	err := s.DB.QueryRow(ctx, `update meadow.external_invites set accepted_at = now()
+	err := s.DB.QueryRow(ctx, `update flutics.external_invites set accepted_at = now()
 		where token_hash = $1 and accepted_at is null and expires_at > now() returning user_id`, hash[:]).Scan(&userID)
 	if noRows(err) {
 		return nil, errf(400, "invite is invalid, expired or already used")
@@ -300,8 +300,8 @@ func (s *Service) AcceptExternalInvite(ctx context.Context, rawToken, password s
 }
 
 func (s *Service) ListExternalUsers(ctx context.Context, wsID string) ([]*ExternalUser, error) {
-	rows, err := s.DB.Query(ctx, `select u.id from meadow.users u
-		join meadow.workspace_external_members m on m.user_id = u.id
+	rows, err := s.DB.Query(ctx, `select u.id from flutics.users u
+		join flutics.workspace_external_members m on m.user_id = u.id
 		where m.workspace_id = $1 and u.kind = 'external' order by u.email`, wsID)
 	if err != nil {
 		return nil, err
@@ -328,8 +328,8 @@ func (s *Service) ListExternalUsers(ctx context.Context, wsID string) ([]*Extern
 }
 
 func (s *Service) externalUserAppSlugs(ctx context.Context, wsID, userID string) ([]string, error) {
-	rows, err := s.DB.Query(ctx, `select distinct a.slug from meadow.apps a
-		join meadow.app_audience_members m on m.app_id = a.id
+	rows, err := s.DB.Query(ctx, `select distinct a.slug from flutics.apps a
+		join flutics.app_audience_members m on m.app_id = a.id
 		where a.workspace_id = $1 and m.subject_type = 'user' and m.subject_id = $2`, wsID, userID)
 	if err != nil {
 		return nil, err
@@ -346,13 +346,13 @@ func (s *Service) externalUserAppSlugs(ctx context.Context, wsID, userID string)
 // ListExternalApps returns apps an external user may open in a workspace.
 func (s *Service) ListExternalApps(ctx context.Context, wsID, userID string) ([]*AppInfo, error) {
 	rows, err := s.DB.Query(ctx, appSelect+` where a.workspace_id = $1 and a.id in (
-		select distinct am.app_id from meadow.app_audience_members am where am.subject_type = 'user' and am.subject_id = $2
+		select distinct am.app_id from flutics.app_audience_members am where am.subject_type = 'user' and am.subject_id = $2
 		union
-		select distinct am.app_id from meadow.app_audience_members am
-			join meadow.group_members gm on am.subject_type = 'group' and gm.group_id = am.subject_id
+		select distinct am.app_id from flutics.app_audience_members am
+			join flutics.group_members gm on am.subject_type = 'group' and gm.group_id = am.subject_id
 		where gm.user_id = $2
 		union
-		select aud.app_id from meadow.app_audience aud where aud.mode = 'public' and aud.public_enabled
+		select aud.app_id from flutics.app_audience aud where aud.mode = 'public' and aud.public_enabled
 	) order by a.name`, wsID, userID)
 	if err != nil {
 		return nil, err
@@ -499,9 +499,9 @@ func (s *Service) CanUseAppShell(ctx context.Context, appID, userID string, m *m
 func (s *Service) userInAudience(ctx context.Context, appID, userID string) bool {
 	var ok bool
 	s.DB.QueryRow(ctx, `select exists(
-		select 1 from meadow.app_audience_members where app_id = $1 and subject_type = 'user' and subject_id = $2
+		select 1 from flutics.app_audience_members where app_id = $1 and subject_type = 'user' and subject_id = $2
 		union all
-		select 1 from meadow.app_audience_members am join meadow.group_members gm on gm.group_id = am.subject_id
+		select 1 from flutics.app_audience_members am join flutics.group_members gm on gm.group_id = am.subject_id
 		where am.app_id = $1 and am.subject_type = 'group' and gm.user_id = $2)`, appID, userID).Scan(&ok)
 	return ok
 }
@@ -522,7 +522,7 @@ func (s *Service) LoadIdentityForUser(ctx context.Context, u *User, wsID string)
 		id.UserID = ""
 		return id, nil
 	}
-	rows, err := s.DB.Query(ctx, `select g.name, g.slug from meadow.group_members gm join meadow.groups g on g.id = gm.group_id where gm.user_id = $1 and g.workspace_id = $2`, u.ID, wsID)
+	rows, err := s.DB.Query(ctx, `select g.name, g.slug from flutics.group_members gm join flutics.groups g on g.id = gm.group_id where gm.user_id = $1 and g.workspace_id = $2`, u.ID, wsID)
 	if err != nil {
 		return nil, err
 	}

@@ -86,7 +86,7 @@ export function AppView({ app, active, focus }: { app: any; active: boolean; foc
     const r = splitAppShellLocation(loc.pathname, loc.search, ws.slug, app.slug);
     if (!r) return;
     lastIframeRoute.current = { path: r.path, search: normalizeAppSearch(r.search) };
-    send({ type: 'meadow:navigate', path: r.path, search: r.search });
+    send({ type: 'flutics:navigate', path: r.path, search: r.search });
   }, [loc.pathname, loc.search, active, ws.slug, app.slug, send]);
 
   useEffect(() => {
@@ -96,12 +96,12 @@ export function AppView({ app, active, focus }: { app: any; active: boolean; foc
       if (!m || typeof m.type !== 'string') return;
       try {
         switch (m.type) {
-          case 'meadow:ready': {
+          case 'flutics:ready': {
             ready.current = true;
             const t = await fetchToken();
             const r = routeRef.current;
             send({
-              type: 'meadow:init', token: t.token, expires_at: t.expires_at, theme: themeRef.current,
+              type: 'flutics:init', token: t.token, expires_at: t.expires_at, theme: themeRef.current,
               primary_color: brandPrimary,
               user: { id: me.user.id, name: me.user.name, email: me.user.email }, workspace: { slug: ws.slug, name: ws.name },
               shell_origin: window.location.origin,
@@ -112,12 +112,12 @@ export function AppView({ app, active, focus }: { app: any; active: boolean; foc
             setStatus('connected');
             break;
           }
-          case 'meadow:token-request': {
+          case 'flutics:token-request': {
             const t = await fetchToken();
-            send({ type: 'meadow:token', token: t.token, expires_at: t.expires_at });
+            send({ type: 'flutics:token', token: t.token, expires_at: t.expires_at });
             break;
           }
-          case 'meadow:call':
+          case 'flutics:call':
             setLast(`${m.id} · ${m.status >= 400 || m.status === 0 ? m.status || 'network error' : m.ms + ' ms'}`);
             if (m.status === 401 && m.error === 'snowflake_auth_required') {
               const connId = typeof m.detail?.connection_id === 'string' ? m.detail.connection_id : '';
@@ -144,26 +144,26 @@ export function AppView({ app, active, focus }: { app: any; active: boolean; foc
               }
             }
             break;
-          case 'meadow:toast':
+          case 'flutics:toast':
             toast(String(m.text).slice(0, 200), m.kind === 'error' ? 'error' : 'success');
             break;
-          case 'meadow:palette':
+          case 'flutics:palette':
             openPalette();
             break;
-          case 'meadow:route':
+          case 'flutics:route':
             pushShellRoute(String(m.path || '/'), String(m.search || ''), !!m.replace);
             break;
-          case 'meadow:open': {
+          case 'flutics:open': {
             const url = String(m.url || '');
             if (url.startsWith('http://') || url.startsWith('https://')) window.open(url, '_blank', 'noopener,noreferrer');
             else if (url.startsWith('/') && !url.startsWith('//')) window.open(window.location.origin + url, '_blank', 'noopener,noreferrer');
             break;
           }
-          case 'meadow:file-save':
-          case 'meadow:file-open':
+          case 'flutics:file-save':
+          case 'flutics:file-open':
             handleAppFileMessage(m, window.location.origin);
             break;
-          case 'meadow:error':
+          case 'flutics:error':
             setStatus('error');
             setLast(String(m.message || 'error').slice(0, 120));
             break;
@@ -180,7 +180,7 @@ export function AppView({ app, active, focus }: { app: any; active: boolean; foc
   const primaryRef = useRef(brandPrimary);
   primaryRef.current = brandPrimary;
   useEffect(() => {
-    send({ type: 'meadow:theme', theme, primary_color: primaryRef.current });
+    send({ type: 'flutics:theme', theme, primary_color: primaryRef.current });
   }, [theme, brandPrimary, send]);
 
   useEffect(() => {

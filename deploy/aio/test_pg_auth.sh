@@ -1,11 +1,11 @@
 #!/bin/sh
-# Integration checks for meadow-aio Postgres auth (no Docker). Used from Go tests and CI.
+# Integration checks for flutics-aio Postgres auth (no Docker). Used from Go tests and CI.
 set -eu
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 . "$ROOT/pg_auth.sh"
 
-PGPORT="${MEADOW_AIO_PG_PORT:-55432}"
+PGPORT="${FLUTICS_AIO_PG_PORT:-55432}"
 export PGPORT
 
 rand_hex() {
@@ -37,14 +37,14 @@ hba_no_trust() {
 run_backup_dump() {
   _backup_pw="$(aio_secret_read "$PGDATA/.backup_pw")"
   pg_dump \
-    "postgres://${AIO_BACKUP_ROLE}:${_backup_pw}@127.0.0.1:${PGPORT}/meadow?sslmode=disable" \
+    "postgres://${AIO_BACKUP_ROLE}:${_backup_pw}@127.0.0.1:${PGPORT}/flutics?sslmode=disable" \
     -Fc -f "$1"
 }
 
 case "${1:-}" in
   fresh)
     PGDATA="$2"
-    PW_FILE="$PGDATA/.meadow_pw"
+    PW_FILE="$PGDATA/.flutics_pw"
     export AIO_PG_ADMIN_SOCKET="$PGDATA"
     initdb -D "$PGDATA" --encoding=UTF8 --locale=C --auth-local=peer --auth-host=scram-sha-256
     {
@@ -54,28 +54,28 @@ case "${1:-}" in
       echo "port = $PGPORT"
     } >> "$PGDATA/postgresql.conf"
     pg_start
-    _meadow_pw="$(rand_hex 16)"
-    printf '%s' "$_meadow_pw" > "$PW_FILE"
+    _flutics_pw="$(rand_hex 16)"
+    printf '%s' "$_flutics_pw" > "$PW_FILE"
     chmod 600 "$PW_FILE"
     psql -h "$PGDATA" -p "$PGPORT" -v ON_ERROR_STOP=1 postgres <<EOSQL
-CREATE ROLE meadow WITH LOGIN PASSWORD '${_meadow_pw}' CREATEROLE;
-CREATE DATABASE meadow OWNER meadow;
+CREATE ROLE flutics WITH LOGIN PASSWORD '${_flutics_pw}' CREATEROLE;
+CREATE DATABASE flutics OWNER flutics;
 EOSQL
-    aio_pg_ensure_auth "$_meadow_pw"
+    aio_pg_ensure_auth "$_flutics_pw"
     hba_no_trust || exit 2
     _dump="$PGDATA/test.dump"
     run_backup_dump "$_dump"
     [ -s "$_dump" ] || exit 3
-    _meadow_pw="$(aio_secret_read "$PW_FILE")"
-    psql "postgres://meadow:${_meadow_pw}@127.0.0.1:${PGPORT}/meadow?sslmode=disable" -c 'select 1' >/dev/null
+    _flutics_pw="$(aio_secret_read "$PW_FILE")"
+    psql "postgres://flutics:${_flutics_pw}@127.0.0.1:${PGPORT}/flutics?sslmode=disable" -c 'select 1' >/dev/null
     _hba_hash="$(sha256sum "$PGDATA/pg_hba.conf" | awk '{print $1}')"
-    aio_pg_ensure_auth "$_meadow_pw"
+    aio_pg_ensure_auth "$_flutics_pw"
     [ "$(sha256sum "$PGDATA/pg_hba.conf" | awk '{print $1}')" = "$_hba_hash" ] || exit 4
     pg_stop
     ;;
   legacy)
     PGDATA="$2"
-    PW_FILE="$PGDATA/.meadow_pw"
+    PW_FILE="$PGDATA/.flutics_pw"
     export AIO_PG_ADMIN_SOCKET="$PGDATA"
     initdb -D "$PGDATA" --encoding=UTF8 --locale=C
     {
@@ -84,28 +84,28 @@ EOSQL
       echo "port = $PGPORT"
     } >> "$PGDATA/postgresql.conf"
     {
-      echo '# meadow-aio-postgres-backup: local superuser for pg_dump'
+      echo '# flutics-aio-postgres-backup: local superuser for pg_dump'
       echo 'host all postgres 127.0.0.1/32 trust'
     } >> "$PGDATA/pg_hba.conf"
     pg_start
-    _meadow_pw="$(rand_hex 16)"
-    printf '%s' "$_meadow_pw" > "$PW_FILE"
+    _flutics_pw="$(rand_hex 16)"
+    printf '%s' "$_flutics_pw" > "$PW_FILE"
     chmod 600 "$PW_FILE"
     psql -h "$PGDATA" -p "$PGPORT" -v ON_ERROR_STOP=1 postgres <<EOSQL
-CREATE ROLE meadow WITH LOGIN PASSWORD '${_meadow_pw}' CREATEROLE;
-CREATE DATABASE meadow OWNER meadow;
+CREATE ROLE flutics WITH LOGIN PASSWORD '${_flutics_pw}' CREATEROLE;
+CREATE DATABASE flutics OWNER flutics;
 EOSQL
     pg_stop
     pg_start
-    aio_pg_ensure_auth "$_meadow_pw"
+    aio_pg_ensure_auth "$_flutics_pw"
     hba_no_trust || exit 2
     _dump="$PGDATA/test.dump"
     run_backup_dump "$_dump"
     [ -s "$_dump" ] || exit 3
-    _meadow_pw="$(aio_secret_read "$PW_FILE")"
-    psql "postgres://meadow:${_meadow_pw}@127.0.0.1:${PGPORT}/meadow?sslmode=disable" -c 'select 1' >/dev/null
+    _flutics_pw="$(aio_secret_read "$PW_FILE")"
+    psql "postgres://flutics:${_flutics_pw}@127.0.0.1:${PGPORT}/flutics?sslmode=disable" -c 'select 1' >/dev/null
     _hba_hash="$(sha256sum "$PGDATA/pg_hba.conf" | awk '{print $1}')"
-    aio_pg_ensure_auth "$_meadow_pw"
+    aio_pg_ensure_auth "$_flutics_pw"
     [ "$(sha256sum "$PGDATA/pg_hba.conf" | awk '{print $1}')" = "$_hba_hash" ] || exit 4
     pg_stop
     ;;

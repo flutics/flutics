@@ -1,7 +1,7 @@
 package server
 
 import (
-	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/flutics/flutics/internal/core"
 )
 
 func (s *Server) getWorkspaceEmail(c *Ctx) error {

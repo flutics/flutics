@@ -1,6 +1,6 @@
--- Structured security audit log (replaces meadow.audit_log for new writes).
+-- Structured security audit log (replaces flutics.audit_log for new writes).
 
-create table meadow.audit_events (
+create table flutics.audit_events (
   id bigserial primary key,
   ts timestamptz not null default now(),
   workspace_id uuid,
@@ -20,12 +20,12 @@ create table meadow.audit_events (
   details jsonb not null default '{}'::jsonb
 );
 
-create index audit_events_ts on meadow.audit_events (ts desc);
-create index audit_events_ws_ts on meadow.audit_events (workspace_id, ts desc);
-create index audit_events_action_ts on meadow.audit_events (action, ts desc);
-create index audit_events_request on meadow.audit_events (request_id) where request_id is not null;
+create index audit_events_ts on flutics.audit_events (ts desc);
+create index audit_events_ws_ts on flutics.audit_events (workspace_id, ts desc);
+create index audit_events_action_ts on flutics.audit_events (action, ts desc);
+create index audit_events_request on flutics.audit_events (request_id) where request_id is not null;
 
-insert into meadow.audit_events (
+insert into flutics.audit_events (
   ts, workspace_id, actor_id, actor_kind, ip, action, target_id, request_id, details
 )
 select
@@ -45,4 +45,4 @@ select
   l.correlation_id,
   coalesce(l.meta, '{}'::jsonb)
     || case when coalesce(l.actor, '') <> '' then jsonb_build_object('legacy_actor', l.actor) else '{}'::jsonb end
-from meadow.audit_log l;
+from flutics.audit_log l;

@@ -12,11 +12,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flutics/flutics/internal/cluster"
+	"github.com/flutics/flutics/internal/manifest"
+	"github.com/flutics/flutics/internal/rbac"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/meadow-platform/meadow/internal/cluster"
-	"github.com/meadow-platform/meadow/internal/manifest"
-	"github.com/meadow-platform/meadow/internal/rbac"
 )
 
 // AppInfo is catalog metadata for an app or dataset.
@@ -69,10 +69,10 @@ type VersionInfo struct {
 
 const appSelect = `select a.id, a.workspace_id, w.slug, a.kind, a.slug, a.name, a.description, a.category, a.color,
 	v.version, v.id, v.toolchain, v.published_at, a.created_by, coalesce(u.name, ''), a.repo_url, a.folder_id, v.manifest
-	from meadow.apps a
-	join meadow.workspaces w on w.id = a.workspace_id
-	join meadow.app_versions v on v.id = a.current_version_id
-	left join meadow.users u on u.id = a.created_by`
+	from flutics.apps a
+	join flutics.workspaces w on w.id = a.workspace_id
+	join flutics.app_versions v on v.id = a.current_version_id
+	left join flutics.users u on u.id = a.created_by`
 
 func (s *Service) scanApps(ctx context.Context, rows pgx.Rows) ([]*AppInfo, error) {
 	defer rows.Close()
@@ -138,12 +138,12 @@ func (s *Service) GetApp(ctx context.Context, wsID WorkspaceID, slug AppSlug) (*
 	}
 	d := &AppDetail{AppInfo: *a, Versions: []VersionInfo{}}
 	var mj []byte
-	if err := s.DB.QueryRow(ctx, `select manifest_yaml, manifest from meadow.app_versions where id = $1`, a.VersionID).Scan(&d.ManifestYAML, &mj); err != nil {
+	if err := s.DB.QueryRow(ctx, `select manifest_yaml, manifest from flutics.app_versions where id = $1`, a.VersionID).Scan(&d.ManifestYAML, &mj); err != nil {
 		return nil, err
 	}
 	d.Manifest, _ = manifest.FromJSON(mj)
-	rows, err := s.DB.Query(ctx, `select v.version, v.published_at, v.trigger, v.git_sha, v.git_ref, coalesce(u.name,'') from meadow.app_versions v
-		left join meadow.users u on u.id = v.published_by where v.app_id = $1 order by v.published_at desc limit 20`, a.ID)
+	rows, err := s.DB.Query(ctx, `select v.version, v.published_at, v.trigger, v.git_sha, v.git_ref, coalesce(u.name,'') from flutics.app_versions v
+		left join flutics.users u on u.id = v.published_by where v.app_id = $1 order by v.published_at desc limit 20`, a.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -203,7 +203,7 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	// Existing app?
 	var appID, schema, kind string
 	var curVersion *string
-	err = s.DB.QueryRow(ctx, `select a.id, a.schema_name, a.kind, a.current_version_id from meadow.apps a where a.workspace_id = $1 and a.slug = $2`, in.WorkspaceID, m.Slug).
+	err = s.DB.QueryRow(ctx, `select a.id, a.schema_name, a.kind, a.current_version_id from flutics.apps a where a.workspace_id = $1 and a.slug = $2`, in.WorkspaceID, m.Slug).
 		Scan(&appID, &schema, &kind, &curVersion)
 	exists := err == nil
 	if err != nil && !noRows(err) {
@@ -245,7 +245,7 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	var old *manifest.Manifest
 	if exists && curVersion != nil {
 		var mj []byte
-		if err := s.DB.QueryRow(ctx, `select manifest from meadow.app_versions where id = $1`, *curVersion).Scan(&mj); err != nil {
+		if err := s.DB.QueryRow(ctx, `select manifest from flutics.app_versions where id = $1`, *curVersion).Scan(&mj); err != nil {
 			return nil, err
 		}
 		old, _ = manifest.FromJSON(mj)
@@ -301,9 +301,9 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	version := m.Version
 	var latest string
 	if exists {
-		s.DB.QueryRow(ctx, `select version from meadow.app_versions where app_id = $1 order by published_at desc limit 1`, appID).Scan(&latest)
+		s.DB.QueryRow(ctx, `select version from flutics.app_versions where app_id = $1 order by published_at desc limit 1`, appID).Scan(&latest)
 		var taken bool
-		s.DB.QueryRow(ctx, `select exists(select 1 from meadow.app_versions where app_id = $1 and version = $2)`, appID, version).Scan(&taken)
+		s.DB.QueryRow(ctx, `select exists(select 1 from flutics.app_versions where app_id = $1 and version = $2)`, appID, version).Scan(&taken)
 		if version == "" || taken {
 			base := latest
 			if semverLess(latest, version) {
@@ -356,7 +356,7 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	}
 	defer tx.Rollback(ctx)
 	var wsSlug string
-	if err := tx.QueryRow(ctx, `select slug from meadow.workspaces where id = $1`, in.WorkspaceID).Scan(&wsSlug); err != nil {
+	if err := tx.QueryRow(ctx, `select slug from flutics.workspaces where id = $1`, in.WorkspaceID).Scan(&wsSlug); err != nil {
 		return nil, err
 	}
 	if !exists {
@@ -364,7 +364,7 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 		if err != nil {
 			return nil, err
 		}
-		if _, err := tx.Exec(ctx, `insert into meadow.apps(id, workspace_id, kind, slug, name, schema_name, content_path, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		if _, err := tx.Exec(ctx, `insert into flutics.apps(id, workspace_id, kind, slug, name, schema_name, content_path, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
 			appID, in.WorkspaceID, m.Kind, m.Slug, m.Name, schema, contentPath, nullable(in.ActorID)); err != nil {
 			if isUnique(err) {
 				return nil, errf(409, "slug %q is taken", m.Slug)
@@ -375,7 +375,7 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 			return nil, err
 		}
 	}
-	if _, err := tx.Exec(ctx, fmt.Sprintf(`set local search_path = %s, meadow_rt, pg_catalog`, manifest.QuoteIdent(schema))); err != nil {
+	if _, err := tx.Exec(ctx, fmt.Sprintf(`set local search_path = %s, flutics_rt, pg_catalog`, manifest.QuoteIdent(schema))); err != nil {
 		return nil, err
 	}
 	tx.Exec(ctx, `set local lock_timeout = '10s'`)
@@ -386,17 +386,17 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	}
 	mj, _ := json.Marshal(m)
 	var versionID string
-	if err := tx.QueryRow(ctx, `insert into meadow.app_versions(app_id, version, manifest, manifest_yaml, bundle_key, bundle_sha256, toolchain, git_sha, git_ref, trigger, published_by)
+	if err := tx.QueryRow(ctx, `insert into flutics.app_versions(app_id, version, manifest, manifest_yaml, bundle_key, bundle_sha256, toolchain, git_sha, git_ref, trigger, published_by)
 		values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning id`, appID, version, mj, string(in.ManifestYAML), bundleKey, bundleSum, m.Toolchain,
 		nullable(in.GitSHA), nullable(in.GitRef), orDefault(in.Trigger, "api"), nullable(in.ActorID)).Scan(&versionID); err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `update meadow.apps set current_version_id = $2, name = $3, description = $4, category = $5, color = $6,
+	if _, err := tx.Exec(ctx, `update flutics.apps set current_version_id = $2, name = $3, description = $4, category = $5, color = $6,
 		repo_url = coalesce($7, repo_url), updated_at = now() where id = $1`, appID, versionID, m.Name, m.Description, m.Category, m.Color, nullable(in.RepoURL)); err != nil {
 		return nil, err
 	}
 	pj, _ := json.Marshal(plan)
-	if _, err := tx.Exec(ctx, `insert into meadow.migrations(app_id, version_id, plan, destructive, forced, applied_by) values ($1,$2,$3,$4,$5,$6)`,
+	if _, err := tx.Exec(ctx, `insert into flutics.migrations(app_id, version_id, plan, destructive, forced, applied_by) values ($1,$2,$3,$4,$5,$6)`,
 		appID, versionID, pj, plan.Destructive, in.Force, nullable(in.ActorID)); err != nil {
 		return nil, err
 	}
@@ -405,11 +405,11 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	if err := s.syncManifestGrants(ctx, tx, appID, m, in.ActorID); err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `delete from meadow.app_imports where importer_app_id = $1`, appID); err != nil {
+	if _, err := tx.Exec(ctx, `delete from flutics.app_imports where importer_app_id = $1`, appID); err != nil {
 		return nil, err
 	}
 	for _, im := range imports {
-		if _, err := tx.Exec(ctx, `insert into meadow.app_imports(importer_app_id, exporter_app_id, export_name, kind) values ($1,$2,$3,$4)`,
+		if _, err := tx.Exec(ctx, `insert into flutics.app_imports(importer_app_id, exporter_app_id, export_name, kind) values ($1,$2,$3,$4)`,
 			appID, im.exporter.ID, im.ref.Export, im.export.Kind); err != nil {
 			return nil, err
 		}
@@ -424,13 +424,13 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 			if canApprove {
 				status, decided = "approved", nullable(in.ActorID)
 			}
-			if _, err := tx.Exec(ctx, `insert into meadow.data_grants(exporter_app_id, export_name, target_type, target_slug, status, source, requested_by, decided_by, decided_at)
+			if _, err := tx.Exec(ctx, `insert into flutics.data_grants(exporter_app_id, export_name, target_type, target_slug, status, source, requested_by, decided_by, decided_at)
 				values ($1,$2,'app',$3,$4,'request',$5,$6, case when $4 = 'approved' then now() end)
 				on conflict (exporter_app_id, export_name, target_type, target_slug) do update set
-				  status = case when meadow.data_grants.status = 'revoked' and $4 = 'pending' then 'pending' when $4 = 'approved' then 'approved' else meadow.data_grants.status end,
+				  status = case when flutics.data_grants.status = 'revoked' and $4 = 'pending' then 'pending' when $4 = 'approved' then 'approved' else flutics.data_grants.status end,
 				  requested_by = excluded.requested_by, requested_at = now(),
-				  decided_by = coalesce(excluded.decided_by, meadow.data_grants.decided_by),
-				  decided_at = case when $4 = 'approved' then now() else meadow.data_grants.decided_at end`,
+				  decided_by = coalesce(excluded.decided_by, flutics.data_grants.decided_by),
+				  decided_at = case when $4 = 'approved' then now() else flutics.data_grants.decided_at end`,
 				im.exporter.ID, im.ref.Export, m.Slug, status, nullable(in.ActorID), decided); err != nil {
 				return nil, err
 			}
@@ -490,7 +490,7 @@ func (s *Service) liveManifest(ctx context.Context, versionID string) (*manifest
 		return rt.(*appRuntime).M, nil
 	}
 	var mj []byte
-	if err := s.DB.QueryRow(ctx, `select manifest from meadow.app_versions where id = $1`, versionID).Scan(&mj); err != nil {
+	if err := s.DB.QueryRow(ctx, `select manifest from flutics.app_versions where id = $1`, versionID).Scan(&mj); err != nil {
 		return nil, err
 	}
 	return manifest.FromJSON(mj)
@@ -499,7 +499,7 @@ func (s *Service) liveManifest(ctx context.Context, versionID string) (*manifest
 // DeleteApp drops an app, its schemas and runtime role.
 func (s *Service) DeleteApp(ctx context.Context, appID string) error {
 	var schema, wsID string
-	if err := s.DB.QueryRow(ctx, `select schema_name, workspace_id from meadow.apps where id = $1`, appID).Scan(&schema, &wsID); err != nil {
+	if err := s.DB.QueryRow(ctx, `select schema_name, workspace_id from flutics.apps where id = $1`, appID).Scan(&schema, &wsID); err != nil {
 		if noRows(err) {
 			return ErrNotFound
 		}
@@ -512,7 +512,7 @@ func (s *Service) DeleteApp(ctx context.Context, appID string) error {
 	defer tx.Rollback(ctx)
 	n := names(appID, "", schema)
 	// Importers lose access first.
-	rows, _ := tx.Query(ctx, `select distinct a.schema_name from meadow.app_imports i join meadow.apps a on a.id = i.importer_app_id where i.exporter_app_id = $1`, appID)
+	rows, _ := tx.Query(ctx, `select distinct a.schema_name from flutics.app_imports i join flutics.apps a on a.id = i.importer_app_id where i.exporter_app_id = $1`, appID)
 	others := []string{}
 	for rows.Next() {
 		var sn string
@@ -531,10 +531,10 @@ func (s *Service) DeleteApp(ctx context.Context, appID string) error {
 	tx.Exec(ctx, fmt.Sprintf(`do $$ begin if exists (select 1 from pg_roles where rolname = %s) then execute 'drop owned by %s cascade'; execute 'drop role %s'; end if; end $$`,
 		manifest.QuoteLiteral(n.Role), manifest.QuoteIdent(n.Role), manifest.QuoteIdent(n.Role)))
 	_ = others
-	if _, err := tx.Exec(ctx, `delete from meadow.data_grants where target_type = 'app' and target_slug = (select slug from meadow.apps where id = $1)`, appID); err != nil {
+	if _, err := tx.Exec(ctx, `delete from flutics.data_grants where target_type = 'app' and target_slug = (select slug from flutics.apps where id = $1)`, appID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `delete from meadow.apps where id = $1`, appID); err != nil {
+	if _, err := tx.Exec(ctx, `delete from flutics.apps where id = $1`, appID); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -577,8 +577,8 @@ func typecheckQueries(ctx context.Context, tx pgx.Tx, schema string, c *manifest
 		return nil
 	}
 	path := []string{manifest.QuoteIdent(schema)}
-	rows, err := tx.Query(ctx, `select distinct 'exports_' || a.schema_name from meadow.app_imports i join meadow.apps a on a.id = i.exporter_app_id
-		where i.importer_app_id = (select id from meadow.apps where schema_name = $1) and i.kind = 'view'`, schema)
+	rows, err := tx.Query(ctx, `select distinct 'exports_' || a.schema_name from flutics.app_imports i join flutics.apps a on a.id = i.exporter_app_id
+		where i.importer_app_id = (select id from flutics.apps where schema_name = $1) and i.kind = 'view'`, schema)
 	if err != nil {
 		return err
 	}
@@ -588,7 +588,7 @@ func typecheckQueries(ctx context.Context, tx pgx.Tx, schema string, c *manifest
 		path = append(path, manifest.QuoteIdent(sn))
 	}
 	rows.Close()
-	path = append(path, "meadow_rt", "pg_catalog")
+	path = append(path, "flutics_rt", "pg_catalog")
 	if _, err := tx.Exec(ctx, "set local search_path = "+strings.Join(path, ", ")); err != nil {
 		return err
 	}

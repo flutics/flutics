@@ -4,25 +4,25 @@
 # Built FROM the server image (Dockerfile) so the web bundle and the Go binaries
 # are compiled once. Everything this image adds is a runtime dependency and a
 # few files, so the second build is a thin layer instead of a full rebuild.
-ARG BASE_IMAGE=meadow:server
+ARG BASE_IMAGE=flutics:server
 FROM ${BASE_IMAGE}
 
-# The server image runs as meadow; the aio entrypoint starts Postgres and drops
+# The server image runs as flutics; the aio entrypoint starts Postgres and drops
 # privileges with su-exec, so this image has to start as root.
 USER root
 ARG UPDATE_IMAGE=
 RUN apk add --no-cache postgresql17 su-exec tini \
- && mkdir -p /data/postgres /data/meadow /data/secret \
- && chown meadow /data/meadow
+ && mkdir -p /data/postgres /data/flutics /data/secret \
+ && chown flutics /data/flutics
 WORKDIR /app
 COPY deploy/aio/entrypoint.sh deploy/aio/pg_auth.sh /deploy/aio/
 RUN chmod 755 /deploy/aio/entrypoint.sh /deploy/aio/pg_auth.sh
 
-# MEADOW_ADDR, MEADOW_CONTENT_ADDR, MEADOW_WEB_DIR and MEADOW_TOOLCHAIN_DIR are
+# FLUTICS_ADDR, FLUTICS_CONTENT_ADDR, FLUTICS_WEB_DIR and FLUTICS_TOOLCHAIN_DIR are
 # inherited from the server image. Only the data directory differs.
-ENV MEADOW_DATA_DIR=/data/meadow \
-    MEADOW_UPDATE_IMAGE=${UPDATE_IMAGE} \
-    MEADOW_LOG_FORMAT=json
+ENV FLUTICS_DATA_DIR=/data/flutics \
+    FLUTICS_UPDATE_IMAGE=${UPDATE_IMAGE} \
+    FLUTICS_LOG_FORMAT=json
 EXPOSE 8080 8081
 VOLUME /data
 # Readiness, not liveness: the server is only useful once Postgres is up.

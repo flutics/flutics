@@ -15,7 +15,7 @@ func TestAuditPersistsIPAndCorrelation(t *testing.T) {
 	f.s.Audit(ctx, f.wsA.ID, f.alice.ID, "", "auth.login", f.alice.Email, nil)
 
 	var ip, corr string
-	err := f.s.DB.QueryRow(ctx, `select coalesce(ip,''), coalesce(request_id,'') from meadow.audit_events where action = 'auth.login' order by id desc limit 1`).Scan(&ip, &corr)
+	err := f.s.DB.QueryRow(ctx, `select coalesce(ip,''), coalesce(request_id,'') from flutics.audit_events where action = 'auth.login' order by id desc limit 1`).Scan(&ip, &corr)
 	if err != nil {
 		t.Fatal(err)
 	}

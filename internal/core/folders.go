@@ -24,8 +24,8 @@ type Folder struct {
 }
 
 const folderCols = `f.id, f.workspace_id, f.parent_id, f.name, f.created_by, f.created_at,
-	(select count(*) from meadow.folders c where c.parent_id = f.id)::int,
-	(select count(*) from meadow.apps ap where ap.folder_id = f.id)::int`
+	(select count(*) from flutics.folders c where c.parent_id = f.id)::int,
+	(select count(*) from flutics.apps ap where ap.folder_id = f.id)::int`
 
 func scanFolder(row pgRow) (*Folder, error) {
 	f := &Folder{}
@@ -46,7 +46,7 @@ type pgRow interface {
 
 // ListFolders returns the direct children of parentID (nil = workspace root).
 func (s *Service) ListFolders(ctx context.Context, wsID string, parentID *string) ([]*Folder, error) {
-	rows, err := s.DB.Query(ctx, `select `+folderCols+` from meadow.folders f
+	rows, err := s.DB.Query(ctx, `select `+folderCols+` from flutics.folders f
 		where f.workspace_id = $1 and f.parent_id is not distinct from $2 order by f.name`, wsID, parentID)
 	if err != nil {
 		return nil, err
@@ -66,7 +66,7 @@ func (s *Service) ListFolders(ctx context.Context, wsID string, parentID *string
 // ListAllFolders returns every folder in a workspace (flat=1 UI helper for
 // move targets); it has no parent filter so callers can build the tree.
 func (s *Service) ListAllFolders(ctx context.Context, wsID string) ([]*Folder, error) {
-	rows, err := s.DB.Query(ctx, `select `+folderCols+` from meadow.folders f
+	rows, err := s.DB.Query(ctx, `select `+folderCols+` from flutics.folders f
 		where f.workspace_id = $1 order by f.name`, wsID)
 	if err != nil {
 		return nil, err
@@ -85,7 +85,7 @@ func (s *Service) ListAllFolders(ctx context.Context, wsID string) ([]*Folder, e
 
 // GetFolder returns one folder, scoped to the workspace.
 func (s *Service) GetFolder(ctx context.Context, wsID, folderID string) (*Folder, error) {
-	return scanFolder(s.DB.QueryRow(ctx, `select `+folderCols+` from meadow.folders f
+	return scanFolder(s.DB.QueryRow(ctx, `select `+folderCols+` from flutics.folders f
 		where f.id = $1 and f.workspace_id = $2`, folderID, wsID))
 }
 
@@ -97,7 +97,7 @@ func (s *Service) CreateFolder(ctx context.Context, wsID string, parentID *strin
 		return nil, errf(400, "folder name is required")
 	}
 	var id string
-	if err := s.DB.QueryRow(ctx, `insert into meadow.folders (workspace_id, parent_id, name, created_by)
+	if err := s.DB.QueryRow(ctx, `insert into flutics.folders (workspace_id, parent_id, name, created_by)
 		values ($1, $2, $3, $4) returning id`, wsID, parentID, name, createdBy).Scan(&id); err != nil {
 		return nil, mapFolderErr(err)
 	}
@@ -111,7 +111,7 @@ func (s *Service) RenameFolder(ctx context.Context, wsID, folderID, name string)
 		return nil, errf(400, "folder name is required")
 	}
 	var id string
-	if err := s.DB.QueryRow(ctx, `update meadow.folders set name = $3
+	if err := s.DB.QueryRow(ctx, `update flutics.folders set name = $3
 		where id = $1 and workspace_id = $2 returning id`, folderID, wsID, name).Scan(&id); err != nil {
 		return nil, mapFolderErr(err)
 	}
@@ -121,7 +121,7 @@ func (s *Service) RenameFolder(ctx context.Context, wsID, folderID, name string)
 // MoveFolder re-parents a folder (nil = root). Cycles and depth are SQL-enforced.
 func (s *Service) MoveFolder(ctx context.Context, wsID, folderID string, parentID *string) (*Folder, error) {
 	var id string
-	if err := s.DB.QueryRow(ctx, `update meadow.folders set parent_id = $3
+	if err := s.DB.QueryRow(ctx, `update flutics.folders set parent_id = $3
 		where id = $1 and workspace_id = $2 returning id`, folderID, wsID, parentID).Scan(&id); err != nil {
 		return nil, mapFolderErr(err)
 	}
@@ -136,14 +136,14 @@ func (s *Service) DeleteFolder(ctx context.Context, wsID, folderID string) error
 	}
 	var subs, apps int
 	if err := s.DB.QueryRow(ctx, `select
-		(select count(*)::int from meadow.folders where parent_id = $1),
-		(select count(*)::int from meadow.apps where folder_id = $1)`, folderID).Scan(&subs, &apps); err != nil {
+		(select count(*)::int from flutics.folders where parent_id = $1),
+		(select count(*)::int from flutics.apps where folder_id = $1)`, folderID).Scan(&subs, &apps); err != nil {
 		return err
 	}
 	if subs+apps > 0 {
 		return errf(400, "folder not empty: move or delete its %d subfolders and %d apps first", subs, apps)
 	}
-	if _, err := s.DB.Exec(ctx, `delete from meadow.folders where id = $1 and workspace_id = $2`, folderID, wsID); err != nil {
+	if _, err := s.DB.Exec(ctx, `delete from flutics.folders where id = $1 and workspace_id = $2`, folderID, wsID); err != nil {
 		return mapFolderErr(err)
 	}
 	return nil
@@ -154,10 +154,10 @@ func (s *Service) DeleteFolder(ctx context.Context, wsID, folderID string) error
 func (s *Service) SetAppFolder(ctx context.Context, wsID, appID string, folderID *string) error {
 	// The target folder must live in the same workspace; enforcing it here (not
 	// only in the handler) keeps the invariant even if a caller forgets (PR review).
-	tag, err := s.DB.Exec(ctx, `update meadow.apps set folder_id = $3, updated_at = now()
+	tag, err := s.DB.Exec(ctx, `update flutics.apps set folder_id = $3, updated_at = now()
 		where id = $1 and workspace_id = $2
 		  and ($3::uuid is null or exists (
-			select 1 from meadow.folders f where f.id = $3::uuid and f.workspace_id = $2))`,
+			select 1 from flutics.folders f where f.id = $3::uuid and f.workspace_id = $2))`,
 		appID, wsID, folderID)
 	if err != nil {
 		var pe *pgconn.PgError
@@ -176,10 +176,10 @@ func (s *Service) SetAppFolder(ctx context.Context, wsID, appID string, folderID
 func (s *Service) FolderPath(ctx context.Context, wsID, folderID string) ([]*Folder, error) {
 	rows, err := s.DB.Query(ctx, `with recursive chain as (
 			select f.id, f.workspace_id, f.parent_id, f.name, f.created_by, f.created_at, 1 as depth
-			from meadow.folders f where f.id = $1 and f.workspace_id = $2
+			from flutics.folders f where f.id = $1 and f.workspace_id = $2
 			union all
 			select f.id, f.workspace_id, f.parent_id, f.name, f.created_by, f.created_at, c.depth + 1
-			from meadow.folders f join chain c on f.id = c.parent_id
+			from flutics.folders f join chain c on f.id = c.parent_id
 		) select id, workspace_id, parent_id, name, created_by, created_at from chain order by depth desc`, folderID, wsID)
 	if err != nil {
 		return nil, err

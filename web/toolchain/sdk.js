@@ -1,9 +1,9 @@
-// @meadow/sdk: the only way an app talks to Meadow. Runs inside the sandboxed
+// @flutics/sdk: the only way an app talks to Flutics. Runs inside the sandboxed
 // iframe on the content origin; gets a short-lived per-app token from the shell
 // over postMessage and calls the declared queries/actions with it.
 import { createElement, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
-const cfgEl = typeof document !== 'undefined' ? document.getElementById('meadow-config') : null;
+const cfgEl = typeof document !== 'undefined' ? document.getElementById('flutics-config') : null;
 const cfg = cfgEl ? JSON.parse(cfgEl.textContent) : { api: '', shell: '*', app: 'dev' };
 
 const state = { token: null, exp: 0, user: null, theme: 'light', primaryColor: null, workspace: null, ready: false };
@@ -63,7 +63,7 @@ window.addEventListener('message', (ev) => {
   const m = ev.data;
   if (!m || typeof m.type !== 'string') return;
   switch (m.type) {
-    case 'meadow:init':
+    case 'flutics:init':
       state.user = m.user || null;
       state.workspace = m.workspace || null;
       state.theme = m.theme === 'dark' ? 'dark' : 'light';
@@ -77,14 +77,14 @@ window.addEventListener('message', (ev) => {
       readyResolve();
       emit();
       break;
-    case 'meadow:navigate':
+    case 'flutics:navigate':
       applyAppRoute(m.path || '/', m.search || '');
       break;
-    case 'meadow:token':
+    case 'flutics:token':
       if (m.api_url) cfg.api = String(m.api_url).replace(/\/$/, '');
       applyToken(m);
       break;
-    case 'meadow:theme':
+    case 'flutics:theme':
       state.theme = m.theme === 'dark' ? 'dark' : 'light';
       if (m.primary_color) state.primaryColor = m.primary_color;
       emit();
@@ -92,13 +92,13 @@ window.addEventListener('message', (ev) => {
   }
 });
 
-post({ type: 'meadow:ready', app: cfg.app, version: cfg.version });
+post({ type: 'flutics:ready', app: cfg.app, version: cfg.version });
 
 // Keep the shell's command palette reachable while focus is inside the app.
 window.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault();
-    post({ type: 'meadow:palette' });
+    post({ type: 'flutics:palette' });
   }
 });
 
@@ -106,15 +106,15 @@ async function token() {
   await readyPromise;
   if (state.token && Date.now() < state.exp - 30000) return state.token;
   const p = new Promise((r) => waiting.push(r));
-  post({ type: 'meadow:token-request' });
+  post({ type: 'flutics:token-request' });
   await p;
   return state.token;
 }
 
-export class MeadowError extends Error {
+export class FluticsError extends Error {
   constructor(message, status, detail) {
     super(message);
-    this.name = 'MeadowError';
+    this.name = 'FluticsError';
     this.status = status;
     this.detail = detail;
   }
@@ -133,14 +133,14 @@ async function call(kind, id, args) {
     });
     body = await res.json().catch(() => ({}));
   } catch (e) {
-    post({ type: 'meadow:call', kind, id, status: 0, ms: Math.round(performance.now() - started) });
-    throw new MeadowError('Network error', 0);
+    post({ type: 'flutics:call', kind, id, status: 0, ms: Math.round(performance.now() - started) });
+    throw new FluticsError('Network error', 0);
   }
-  post({ type: 'meadow:call', kind, id, status: res.status, ms: Math.round(performance.now() - started), rows: body.row_count, error: body.error?.code, detail: body.detail });
+  post({ type: 'flutics:call', kind, id, status: res.status, ms: Math.round(performance.now() - started), rows: body.row_count, error: body.error?.code, detail: body.detail });
   if (!res.ok) {
     const e = body.error;
     const msg = typeof e === 'string' ? e : e && typeof e.message === 'string' ? e.message : `Request failed (${res.status})`;
-    throw new MeadowError(msg, res.status, body.detail);
+    throw new FluticsError(msg, res.status, body.detail);
   }
   return body;
 }
@@ -173,7 +173,7 @@ export async function uploadFile(actionId, field, blob, contentType) {
   if (!res.ok) {
     const e = body.error;
     const msg = typeof e === 'string' ? e : e?.message || `Upload failed (${res.status})`;
-    throw new MeadowError(msg, res.status, body.detail);
+    throw new FluticsError(msg, res.status, body.detail);
   }
   return body;
 }
@@ -182,7 +182,7 @@ async function toBytes(blobOrBytes) {
   if (blobOrBytes instanceof ArrayBuffer) return new Uint8Array(blobOrBytes);
   if (ArrayBuffer.isView(blobOrBytes)) return new Uint8Array(blobOrBytes.buffer, blobOrBytes.byteOffset, blobOrBytes.byteLength);
   if (blobOrBytes instanceof Blob) return new Uint8Array(await blobOrBytes.arrayBuffer());
-  throw new MeadowError('Expected Blob or byte array', 400);
+  throw new FluticsError('Expected Blob or byte array', 400);
 }
 
 async function uploadDelivery(blobOrBytes, { filename, contentType }, disposition) {
@@ -203,7 +203,7 @@ async function uploadDelivery(blobOrBytes, { filename, contentType }, dispositio
   if (!res.ok) {
     const e = json.error;
     const msg = typeof e === 'string' ? e : e?.message || `File upload failed (${res.status})`;
-    throw new MeadowError(msg, res.status, json.detail);
+    throw new FluticsError(msg, res.status, json.detail);
   }
   return json.url;
 }
@@ -213,7 +213,7 @@ function shellFileAction(type, url) {
     post({ type, url });
     return;
   }
-  if (type === 'meadow:file-save') {
+  if (type === 'flutics:file-save') {
     const a = document.createElement('a');
     a.href = url;
     a.rel = 'noopener';
@@ -227,13 +227,13 @@ function shellFileAction(type, url) {
 /** Save a file via the shell (PDF export, CSV download, …). */
 export async function saveFile(blobOrBytes, opts) {
   const url = await uploadDelivery(blobOrBytes, opts || {}, 'attachment');
-  shellFileAction('meadow:file-save', url);
+  shellFileAction('flutics:file-save', url);
 }
 
 /** Open a file inline in a new tab (shell origin, signed URL). */
 export async function openFile(blobOrBytes, opts) {
   const url = await uploadDelivery(blobOrBytes, opts || {}, 'inline');
-  shellFileAction('meadow:file-open', url);
+  shellFileAction('flutics:file-open', url);
 }
 
 export const files = { save: saveFile, open: openFile };
@@ -248,13 +248,13 @@ export async function filePlayUrl(fileId) {
     credentials: 'omit',
   });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new MeadowError(body.error?.message || 'Could not get file URL', res.status);
+  if (!res.ok) throw new FluticsError(body.error?.message || 'Could not get file URL', res.status);
   return body.url;
 }
 
-/** Show a toast in the Meadow shell. */
+/** Show a toast in the Flutics shell. */
 export function toast(text, kind = 'success') {
-  post({ type: 'meadow:toast', text: String(text), kind });
+  post({ type: 'flutics:toast', text: String(text), kind });
 }
 
 export function ready() {
@@ -301,7 +301,7 @@ export function shellHref(appPath = '/', search = '') {
 /** Sync in-app navigation with the shell URL bar. */
 export function navigateApp(appPath = '/', search = '', replace = false) {
   if (!applyAppRoute(appPath, search)) return;
-  post({ type: 'meadow:route', path: routeState.path, search: routeState.search, replace: !!replace });
+  post({ type: 'flutics:route', path: routeState.path, search: routeState.search, replace: !!replace });
 }
 
 export function useAppRoute() {
@@ -309,7 +309,7 @@ export function useAppRoute() {
 }
 
 function openShellUrl(href) {
-  if (href) post({ type: 'meadow:open', url: href });
+  if (href) post({ type: 'flutics:open', url: href });
 }
 
 /** In-app link with a real shell href; modifier or middle-click opens a new tab. */
@@ -382,6 +382,6 @@ export function useAction(id) {
 
 export const config = cfg;
 
-const meadow = { query, action, toast, ready, getUser, getTheme, files, onTheme: (fn) => subscribe(() => fn(state.theme)) };
-if (typeof window !== 'undefined') window.meadow = meadow;
-export default meadow;
+const flutics = { query, action, toast, ready, getUser, getTheme, files, onTheme: (fn) => subscribe(() => fn(state.theme)) };
+if (typeof window !== 'undefined') window.flutics = flutics;
+export default flutics;

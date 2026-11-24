@@ -64,7 +64,7 @@ func TestQuotaAppsPerWorkspaceEnforced(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
 	var existing int64
-	must(t, f.s.DB.QueryRow(ctx, `select count(*) from meadow.apps where workspace_id = $1 and kind = 'app'`, f.wsA.ID).Scan(&existing))
+	must(t, f.s.DB.QueryRow(ctx, `select count(*) from flutics.apps where workspace_id = $1 and kind = 'app'`, f.wsA.ID).Scan(&existing))
 	mustSetQuota(t, f.s, "workspace", f.wsA.ID, QuotaAppsPerWorkspace, existing+1)
 	_, err := f.publish(t, f.wsA, f.builder, `
 manifest: 1
@@ -98,7 +98,7 @@ func TestQuotaUsersPerWorkspaceEnforced(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
 	var members int64
-	must(t, f.s.DB.QueryRow(ctx, `select count(*) from meadow.workspace_members where workspace_id = $1`, f.wsA.ID).Scan(&members))
+	must(t, f.s.DB.QueryRow(ctx, `select count(*) from flutics.workspace_members where workspace_id = $1`, f.wsA.ID).Scan(&members))
 	mustSetQuota(t, f.s, "workspace", f.wsA.ID, QuotaUsersPerWorkspace, members)
 	u, err := f.s.CreateUser(ctx, f.org, "extra@t.test", "Extra", "password-123", "local", nil)
 	must(t, err)

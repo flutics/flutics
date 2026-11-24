@@ -16,7 +16,7 @@ func TestUpdateWorkspaceBrandingAudit(t *testing.T) {
 		t.Fatalf("branding: %+v", b)
 	}
 	var n int
-	must(t, f.s.DB.QueryRow(ctx, `select count(*) from meadow.audit_events where workspace_id = $1 and action = 'workspace.branding.update'`, f.wsA.ID).Scan(&n))
+	must(t, f.s.DB.QueryRow(ctx, `select count(*) from flutics.audit_events where workspace_id = $1 and action = 'workspace.branding.update'`, f.wsA.ID).Scan(&n))
 	if n < 1 {
 		t.Fatal("expected audit row")
 	}
@@ -71,7 +71,7 @@ func TestBrandingBlocksCrossWorkspaceStorageKey(t *testing.T) {
 	evil := brandingAssetKey(f.wsB.ID, "icon")
 	must(t, f.s.Store.Put(ctx, evil, []byte("secret-bytes"), "image/png"))
 	raw, _ := json.Marshal(WorkspaceBranding{IconKey: evil})
-	_, err := f.s.DB.Exec(ctx, `update meadow.workspaces set branding = $2::jsonb where id = $1`, f.wsA.ID, raw)
+	_, err := f.s.DB.Exec(ctx, `update flutics.workspaces set branding = $2::jsonb where id = $1`, f.wsA.ID, raw)
 	must(t, err)
 	_, _, err = f.s.GetBrandingAsset(ctx, f.wsA.ID, "icon")
 	if err != ErrNotFound {

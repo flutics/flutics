@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/manifest"
-	"github.com/meadow-platform/meadow/internal/snowflake"
-	"github.com/meadow-platform/meadow/internal/vault"
+	"github.com/flutics/flutics/internal/manifest"
+	"github.com/flutics/flutics/internal/snowflake"
+	"github.com/flutics/flutics/internal/vault"
 )
 
 type sfGrant struct {
@@ -35,9 +35,9 @@ func (s *Service) loadSnowflakeGrant(ctx context.Context, wsID, alias string) (*
 	g := &sfGrant{}
 	err := s.DB.QueryRow(ctx, `select c.id, wc.alias, c.account, c.auth_method, c.service_user, c.private_key_secret,
 		c.oauth_client_id, c.oauth_client_secret_secret, c.default_role, c.default_warehouse, c.warehouses, c.allowed_roles, wc.allowed_roles, wc.require_group, c.max_concurrent
-		from meadow.workspace_connections wc join meadow.connections c on c.id = wc.connection_id
+		from flutics.workspace_connections wc join flutics.connections c on c.id = wc.connection_id
 		where wc.workspace_id = $1 and wc.alias = $2
-		and (c.availability = 'all' or exists(select 1 from meadow.connection_availability a where a.connection_id = c.id and a.workspace_id = wc.workspace_id))`, wsID, alias).Scan(
+		and (c.availability = 'all' or exists(select 1 from flutics.connection_availability a where a.connection_id = c.id and a.workspace_id = wc.workspace_id))`, wsID, alias).Scan(
 		&g.ConnectionID, &g.Alias, &g.Account, &g.AuthMethod, &g.ServiceUser, &g.PrivateKeySecret,
 		&g.OAuthClientID, &g.OAuthSecretName, &g.DefaultRole, &g.DefaultWarehouse, &g.Warehouses, &g.AllowedRoles, &g.GrantRoles, &g.RequireGroup, &g.MaxConcurrent)
 	if noRows(err) {
@@ -101,7 +101,7 @@ func (s *Service) runSnowflakeQuery(ctx context.Context, rt *appRuntime, cq *man
 	}
 	rm := RequestMetaFrom(ctx)
 	tag, _ := json.Marshal(map[string]string{
-		"meadow": "query", "ws": rt.WorkspaceSlug, "app": rt.Slug, "query": cq.Query.ID, "user": id.UserID,
+		"flutics": "query", "ws": rt.WorkspaceSlug, "app": rt.Slug, "query": cq.Query.ID, "user": id.UserID,
 		"instance": s.Cfg.InstanceID, "correlation_id": rm.CorrelationID,
 	})
 	maxRows, maxBytes, timeout := s.effectiveQueryLimits(ctx, rt.WorkspaceID, cq.Query.Limits)
@@ -174,7 +174,7 @@ func (s *Service) runSnowflakeQuery(ctx context.Context, rt *appRuntime, cq *man
 func snowflakeStatementUnauthorized(err error) bool {
 	var api *snowflake.APIError
 	if errors.As(err, &api) {
-		return api.HTTPStatus == 401 && (api.MeadowCode == "snowflake_auth_failed" || api.SnowflakeCode == "390318" || api.SnowflakeCode == "390422")
+		return api.HTTPStatus == 401 && (api.FluticsCode == "snowflake_auth_failed" || api.SnowflakeCode == "390318" || api.SnowflakeCode == "390422")
 	}
 	return false
 }

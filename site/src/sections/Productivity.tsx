@@ -6,7 +6,7 @@ const work = [
   ['Sign-in and SSO', 'Integrated per tool', 'Provided by the shell: OIDC, SCIM, tokens'],
   ['Per-user permissions', 'Coded in the API layer', 'Postgres row-level security, per query'],
   ['Audit trail', 'Added later, if at all', 'Event log for publishes and actions'],
-  ['Hosting and deploys', 'A pipeline per tool', 'meadow publish, versioned with the git commit'],
+  ['Hosting and deploys', 'A pipeline per tool', 'flutics publish, versioned with the git commit'],
 ];
 
 const targets = [
@@ -22,17 +22,17 @@ export function Productivity() {
         <SectionHead
           eyebrow="Productivity"
           title={<span id="prod-title">Spend the week on the workflow, not the plumbing</span>}
-          lead="Most of an internal tool is the same scaffolding every time. Meadow provides it once, so each app is a manifest and a screen."
+          lead="Most of an internal tool is the same scaffolding every time. Flutics provides it once, so each app is a manifest and a screen."
         />
         <div className="prod">
           <Reveal className="card prod-table">
             <table>
-              <caption className="sr-only">What an internal tool needs, built by hand compared with Meadow</caption>
+              <caption className="sr-only">What an internal tool needs, built by hand compared with Flutics</caption>
               <thead>
                 <tr>
                   <th scope="col">Every internal tool needs</th>
                   <th scope="col">Built by hand</th>
-                  <th scope="col">With Meadow</th>
+                  <th scope="col">With Flutics</th>
                 </tr>
               </thead>
               <tbody>

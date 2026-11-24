@@ -10,7 +10,7 @@ import (
 type APIError struct {
 	HTTPStatus    int
 	SnowflakeCode string
-	MeadowCode    string
+	FluticsCode   string
 	Message       string
 	QueryID       string
 }
@@ -22,7 +22,7 @@ func (e *APIError) Error() string {
 	return e.Message
 }
 
-// MapAPIError maps Snowflake codes to stable Meadow error codes.
+// MapAPIError maps Snowflake codes to stable Flutics error codes.
 func MapAPIError(httpStatus int, snowflakeCode, message string) *APIError {
 	message = truncateMsg(strings.TrimSpace(message), 500)
 	if message == "" {
@@ -32,36 +32,36 @@ func MapAPIError(httpStatus int, snowflakeCode, message string) *APIError {
 	if st == 0 {
 		st = 502
 	}
-	meadow := "snowflake_unavailable"
+	flutics := "snowflake_unavailable"
 	switch snowflakeCode {
 	case "100001", "001003":
 		st = 400
-		meadow = "snowflake_syntax_error"
+		flutics = "snowflake_syntax_error"
 	case "390100", "390144", "390403", "003001":
 		st = 403
-		meadow = "snowflake_permission_denied"
+		flutics = "snowflake_permission_denied"
 	case "002003", "02000", "002043":
 		if st == 404 || snowflakeCode == "002003" {
 			st = 404
-			meadow = "snowflake_object_not_found"
+			flutics = "snowflake_object_not_found"
 		} else {
 			st = 400
-			meadow = "snowflake_syntax_error"
+			flutics = "snowflake_syntax_error"
 		}
 	case "000603", "000604":
 		st = 408
-		meadow = "query_timeout"
+		flutics = "query_timeout"
 	case "000605":
 		st = 429
-		meadow = "snowflake_busy"
+		flutics = "snowflake_busy"
 	case "390318", "390422":
 		st = 401
-		meadow = "snowflake_auth_failed"
+		flutics = "snowflake_auth_failed"
 	}
-	if st == 429 && meadow == "snowflake_unavailable" {
-		meadow = "snowflake_busy"
+	if st == 429 && flutics == "snowflake_unavailable" {
+		flutics = "snowflake_busy"
 	}
-	return &APIError{HTTPStatus: st, SnowflakeCode: snowflakeCode, MeadowCode: meadow, Message: message}
+	return &APIError{HTTPStatus: st, SnowflakeCode: snowflakeCode, FluticsCode: flutics, Message: message}
 }
 
 // WithQueryID attaches a Snowflake statement handle for error details.

@@ -24,7 +24,7 @@ type WorkspaceBranding struct {
 }
 
 const (
-	defaultBrandName    = "Meadow"
+	defaultBrandName    = "Flutics"
 	defaultPrimaryLight = "#059669"
 	defaultPrimaryDark  = "#34d399"
 )
@@ -101,7 +101,7 @@ func allowedInstanceBrandingStorageKey(key string) bool {
 // GetWorkspaceBranding returns branding for a workspace the caller can access.
 func (s *Service) GetWorkspaceBranding(ctx context.Context, wsID string) (WorkspaceBranding, error) {
 	var raw []byte
-	err := s.DB.QueryRow(ctx, `select branding from meadow.workspaces where id = $1`, wsID).Scan(&raw)
+	err := s.DB.QueryRow(ctx, `select branding from flutics.workspaces where id = $1`, wsID).Scan(&raw)
 	if noRows(err) {
 		return WorkspaceBranding{}, ErrNotFound
 	}
@@ -116,7 +116,7 @@ func (s *Service) GetPublicWorkspaceBranding(ctx context.Context, slug string) (
 	var raw []byte
 	w := &Workspace{}
 	err := s.DB.QueryRow(ctx, `select w.id, w.org_id, o.name, w.slug, w.name, w.branding
-		from meadow.workspaces w join meadow.orgs o on o.id = w.org_id where w.slug = $1`, slug).
+		from flutics.workspaces w join flutics.orgs o on o.id = w.org_id where w.slug = $1`, slug).
 		Scan(&w.ID, &w.OrgID, &w.OrgName, &w.Slug, &w.Name, &raw)
 	if noRows(err) {
 		return nil, WorkspaceBranding{}, ErrNotFound
@@ -152,7 +152,7 @@ func (s *Service) UpdateWorkspaceBranding(ctx context.Context, wsID, actorID, ac
 	}
 	next = normalizeBranding(next)
 	raw, _ := json.Marshal(next)
-	tag, err := s.DB.Exec(ctx, `update meadow.workspaces set branding = $2::jsonb where id = $1`, wsID, raw)
+	tag, err := s.DB.Exec(ctx, `update flutics.workspaces set branding = $2::jsonb where id = $1`, wsID, raw)
 	if err != nil {
 		return WorkspaceBranding{}, err
 	}

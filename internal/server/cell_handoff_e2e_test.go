@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/org"
+	"github.com/flutics/flutics/internal/testdb"
 	"github.com/google/uuid"
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/org"
-	"github.com/meadow-platform/meadow/internal/testdb"
 )
 
 func TestHandoffFullHandlerE2EStyle(t *testing.T) {
@@ -29,7 +29,7 @@ func TestHandoffFullHandlerE2EStyle(t *testing.T) {
 	svc := core.New(pool, st, cfg)
 	ctx := org.WithSystem(t.Context())
 	acmeID := uuid.New()
-	if _, err := pool.Exec(ctx, `insert into meadow.orgs (id, slug, name, status) values ($1,'acme','Acme','active')`, acmeID.String()); err != nil {
+	if _, err := pool.Exec(ctx, `insert into flutics.orgs (id, slug, name, status) values ($1,'acme','Acme','active')`, acmeID.String()); err != nil {
 		t.Fatal(err)
 	}
 	h := New(svc).Handler()
