@@ -16,6 +16,9 @@ import (
 
 const legacyWSSlug = "rename-ws"
 
+// Last main commit before meadow→flutics rename (merge b2abeea^1).
+const legacyMigrationsRef = "61634d5"
+
 func repoRoot(t *testing.T) string {
 	t.Helper()
 	_, file, _, ok := runtime.Caller(0)
@@ -25,7 +28,7 @@ func repoRoot(t *testing.T) string {
 	return filepath.Clean(filepath.Join(filepath.Dir(file), "..", ".."))
 }
 
-// Applies origin/main embedded migrations (meadow names) into an empty database.
+// Applies pre-rename embedded migrations (meadow names) into an empty database.
 func migrateOriginMain(t *testing.T, ctx context.Context, url string) *pgx.Conn {
 	t.Helper()
 	root := repoRoot(t)
@@ -56,7 +59,7 @@ func migrateOriginMain(t *testing.T, ctx context.Context, url string) *pgx.Conn 
 		if name == "0050_rename_to_flutics.sql" {
 			continue
 		}
-		ref := "origin/main:internal/db/migrations/" + name
+		ref := legacyMigrationsRef + ":internal/db/migrations/" + name
 		body, err := exec.Command("git", "-C", root, "show", ref).Output()
 		if err != nil {
 			t.Fatalf("git show %s: %v", ref, err)

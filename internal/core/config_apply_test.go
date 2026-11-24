@@ -327,6 +327,12 @@ groups:
 // restriction change must be planned as an update.
 func TestApplyWorkspaceConfigConnectionPresence(t *testing.T) {
 	f := setup(t)
+	if _, err := f.s.CreateGroup(ctx, f.wsA.ID, "analysts", "", "local", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.CreateGroup(ctx, f.wsA.ID, "support", "", "local", nil); err != nil {
+		t.Fatal(err)
+	}
 	var connID, wsID string
 	must(t, f.s.DB.QueryRow(ctx, `insert into flutics.connections(name, kind, account, auth_method, availability)
 		values ('warehouse','snowflake','acct','oauth_user','all') returning id`).Scan(&connID))
