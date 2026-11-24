@@ -9,7 +9,7 @@ test-pkg:
 	@PKGS="$(PKGS)" sh scripts/check.sh
 
 test-db:
-	@PKGS="$(PKGS)" bash scripts/test-db.sh
+	@PKGS="$(PKGS)" sh scripts/test-db.sh
 
 release:
 	@./scripts/release.sh
