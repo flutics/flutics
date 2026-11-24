@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Cell mode: internal-host `/_cell/v1` admin API, system DB context for boot, migrate-only when pending, metering after org resolution, per-org user email and multi-org handoff.
+- Test harness: unique Postgres database name per test and process so parallel `test-db` runs do not drop each other's databases.
+
 ## 1.8.9 — 2026-11-16
 
 ### Added

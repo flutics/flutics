@@ -60,7 +60,8 @@ func (a *Admin) handoffPost(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 401, ErrUnauthorized)
 		return
 	}
-	o, err := a.Svc.LookupOrgBySlug(r.Context(), slug)
+	sys := org.WithSystem(r.Context())
+	o, err := a.Svc.LookupOrgBySlug(sys, slug)
 	if err != nil || o.Status != org.StatusActive {
 		writeErr(w, 403, ErrOrgSuspended)
 		return
@@ -69,9 +70,9 @@ func (a *Admin) handoffPost(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 401, ErrUnauthorized)
 		return
 	}
-	ctx := org.WithContext(r.Context(), o.ID)
+	ctx := org.WithContext(sys, o.ID)
 	var exp time.Time
-	if _, err := a.Svc.DB.Exec(ctx, `delete from meadow.session_handoff_jti where exp < now()`); err != nil {
+	if _, err := a.Svc.DB.Exec(sys, `delete from meadow.session_handoff_jti where exp < now()`); err != nil {
 		writeErr(w, 401, ErrUnauthorized)
 		return
 	}

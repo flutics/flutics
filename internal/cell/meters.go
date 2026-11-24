@@ -40,7 +40,7 @@ func (a *Admin) listMeters(w http.ResponseWriter, r *http.Request) {
 		args = append(args, after)
 	}
 	q += ` order by id asc limit ` + strconv.Itoa(limit)
-	rows, err := a.Svc.DB.Query(r.Context(), q, args...)
+	rows, err := a.Svc.DB.Query(a.sys(r.Context()), q, args...)
 	if err != nil {
 		http.Error(w, "error", 500)
 		return
