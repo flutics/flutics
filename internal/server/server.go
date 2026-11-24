@@ -388,9 +388,16 @@ func requestBodyLimit(r *http.Request) int64 {
 type statusWriter struct {
 	http.ResponseWriter
 	status int
+	n      int
 }
 
 func (w *statusWriter) WriteHeader(s int) { w.status = s; w.ResponseWriter.WriteHeader(s) }
+
+func (w *statusWriter) Write(p []byte) (int, error) {
+	n, err := w.ResponseWriter.Write(p)
+	w.n += n
+	return n, err
+}
 
 func (s *Server) setHSTS(h http.Header) {
 	if age := s.Svc.Cfg.HSTSMaxAge; age > 0 {
