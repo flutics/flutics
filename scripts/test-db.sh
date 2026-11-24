@@ -1,116 +1,132 @@
-#!/usr/bin/env bash
-# Throwaway Postgres for Go DB tests. Exports MEADOW_TEST_DATABASE_URL; fails on SKIP.
-set -euo pipefail
+#!/bin/sh
+# Integration tests against shared test Postgres (does not start a server).
+set -eu
 
 PKGS="${PKGS:-./...}"
-PORT="${TEST_DB_PORT:-0}"
-LOG="$(mktemp)"
-PASS="$(openssl rand -hex 16)"
-DOCKER_CID=""
-PGDATA=""
-PG_CTL=""
-PG_BIN=""
-cleanup() {
-	if [ -n "$DOCKER_CID" ]; then
-		docker rm -f "$DOCKER_CID" >/dev/null 2>&1 || true
+MIGDIR="internal/db/migrations"
+
+if [ -z "${FLUTICS_TEST_PG_URL:-}" ]; then
+	if [ -f "${HOME}/.config/flutics/testpg.env" ]; then
+		# shellcheck disable=SC1090
+		. "${HOME}/.config/flutics/testpg.env"
+		export FLUTICS_TEST_PG_URL FLUTICS_TEST_PG_APP_URL
 	fi
-	if [ -n "$PGDATA" ] && [ -n "$PG_CTL" ]; then
-		"$PG_CTL" -D "$PGDATA" -m fast -w stop >/dev/null 2>&1 || true
-		rm -rf "$PGDATA"
-	fi
-	rm -f "$LOG"
-}
-trap cleanup EXIT
-
-pick_port() {
-	if [ "$PORT" = "0" ] || [ -z "$PORT" ]; then
-		PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
-	fi
-}
-
-sql_owner() {
-	local q="$1"
-	if [ -n "$DOCKER_CID" ]; then
-		docker exec -i "$DOCKER_CID" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "$q" >/dev/null
-	else
-		PGPASSWORD="" env PATH="$PG_BIN:$PATH" psql -h 127.0.0.1 -p "$PORT" -U meadow_owner -d postgres -v ON_ERROR_STOP=1 -c "$q" >/dev/null
-	fi
-}
-
-bootstrap_roles() {
-	sql_owner "do \$\$ begin
-		if not exists (select from pg_roles where rolname = 'meadow') then
-			create role meadow login password '${PASS}' nosuperuser nocreatedb nobypassrls;
-		else
-			alter role meadow with password '${PASS}' nosuperuser nocreatedb nobypassrls;
-		end if;
-	end \$\$;"
-	sql_owner "alter role meadow createdb createrole;"
-	sql_owner "grant all privileges on database postgres to meadow;"
-}
-
-start_docker() {
-	pick_port
-	DOCKER_CID="$(docker run -d --rm -e POSTGRES_HOST_AUTH_METHOD=trust -p "127.0.0.1:${PORT}:5432" postgres:16)"
-	for _ in $(seq 1 60); do
-		if docker exec "$DOCKER_CID" pg_isready -U postgres -q 2>/dev/null; then
-			break
-		fi
-		sleep 0.5
-	done
-	docker exec "$DOCKER_CID" pg_isready -U postgres -q
-	bootstrap_roles
-	export MEADOW_TEST_DATABASE_URL="postgres://meadow:${PASS}@127.0.0.1:${PORT}/postgres?sslmode=disable"
-}
-
-find_pg_bin() {
-	local d
-	for d in $(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -V); do
-		if [ -x "$d/initdb" ]; then
-			echo "$d"
-			return
-		fi
-	done
-	if d="$(dirname "$(command -v initdb 2>/dev/null || true)")" && [ -n "$d" ] && [ -x "$d/initdb" ]; then
-		echo "$d"
-		return
-	fi
-	echo ""
-}
-
-start_local() {
-	PG_BIN="$(find_pg_bin)"
-	if [ -z "$PG_BIN" ]; then
-		echo "test-db: need docker or postgres server binaries (initdb/pg_ctl)" >&2
-		exit 1
-	fi
-	PG_CTL="$PG_BIN/pg_ctl"
-	pick_port
-	PGDATA="$(mktemp -d)"
-	"$PG_BIN/initdb" -D "$PGDATA" -U meadow_owner -A trust >/dev/null
-	"$PG_CTL" -D "$PGDATA" -o "-p $PORT -c listen_addresses=127.0.0.1" -w start >/dev/null
-	bootstrap_roles
-	export MEADOW_TEST_DATABASE_URL="postgres://meadow:${PASS}@127.0.0.1:${PORT}/postgres?sslmode=disable"
-}
-
-if command -v docker >/dev/null 2>&1; then
-	start_docker
-else
-	start_local
+fi
+if [ -z "${FLUTICS_TEST_PG_URL:-}" ]; then
+	echo "run scripts/testpg-up.sh" >&2
+	exit 2
 fi
 
-echo "test-db: MEADOW_TEST_DATABASE_URL set (password not printed)"
-set +e
-go test -v -count=1 $PKGS 2>&1 | tee "$LOG"
-TEST_EXIT="${PIPESTATUS[0]}"
-set -e
+find_psql() {
+	for d in /usr/lib/postgresql/*/bin "${HOME}/.local/share/mise/installs/postgres"/*/bin; do
+		[ -x "$d/psql" ] && PSQL="$d/psql" && return 0
+	done
+	PSQL=$(command -v psql) || {
+		echo "test-db: psql not found" >&2
+		exit 1
+	}
+}
+find_psql
 
-if grep -Fe '--- SKIP:' -e 'postgres not available' -e 'set MEADOW_TEST_DATABASE_URL' "$LOG" >/dev/null; then
-	echo "test-db: FAIL — one or more tests SKIPPED (missing Postgres)" >&2
+HASH=$(cat "$MIGDIR"/*.sql | sha256sum | cut -c1-12)
+TMPL="flutics_tmpl_${HASH}"
+TESTDB="test_$(head -c6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+
+admin_url_for_db() {
+	_base="$FLUTICS_TEST_PG_URL"
+	_q=""
+	case "$_base" in
+		*\?*) _q="?${_base#*\?}"; _base="${_base%%\?*}" ;;
+	esac
+	_host="${_base%/*}"
+	printf '%s/%s%s' "$_host" "$1" "$_q"
+}
+
+drop_testdb() {
+	"$PSQL" "$FLUTICS_TEST_PG_URL" -v ON_ERROR_STOP=1 -q -c "DROP DATABASE IF EXISTS ${TESTDB} WITH (FORCE)" 2>/dev/null || true
+}
+
+lock_pid=""
+release_lock() {
+	if [ -n "$lock_pid" ]; then
+		kill "$lock_pid" 2>/dev/null || true
+		wait "$lock_pid" 2>/dev/null || true
+		lock_pid=""
+	fi
+}
+
+hold_advisory_lock() {
+	"$PSQL" "$FLUTICS_TEST_PG_URL" -v ON_ERROR_STOP=1 -q <<-EOSQL &
+		SELECT pg_advisory_lock(42);
+		SELECT pg_sleep(86400);
+	EOSQL
+	lock_pid=$!
+	sleep 0.2
+}
+
+grant_app_role() {
+	db=$1
+	"$PSQL" "$(admin_url_for_db "$db")" -v ON_ERROR_STOP=1 -q <<-EOSQL
+		GRANT CONNECT ON DATABASE ${db} TO flutics_test_app;
+		GRANT USAGE ON SCHEMA public TO flutics_test_app;
+		GRANT USAGE ON SCHEMA meadow TO flutics_test_app;
+		GRANT USAGE ON SCHEMA meadow_rt TO flutics_test_app;
+		GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA public TO flutics_test_app;
+		GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA meadow TO flutics_test_app;
+		GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA meadow_rt TO flutics_test_app;
+		GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO flutics_test_app;
+		GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA meadow TO flutics_test_app;
+		GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA meadow_rt TO flutics_test_app;
+	EOSQL
+}
+
+ensure_template() {
+	exists=$("$PSQL" "$FLUTICS_TEST_PG_URL" -Atqc "SELECT 1 FROM pg_database WHERE datname = '${TMPL}'" 2>/dev/null || echo "")
+	if [ "$exists" = "1" ]; then
+		return 0
+	fi
+	hold_advisory_lock
+	exists=$("$PSQL" "$FLUTICS_TEST_PG_URL" -Atqc "SELECT 1 FROM pg_database WHERE datname = '${TMPL}'")
+	if [ "$exists" = "1" ]; then
+		release_lock
+		return 0
+	fi
+	"$PSQL" "$FLUTICS_TEST_PG_URL" -v ON_ERROR_STOP=1 -q -c "CREATE DATABASE ${TMPL} OWNER flutics_test_admin"
+	go run ./cmd/migrate-test-core "$(admin_url_for_db "$TMPL")"
+	grant_app_role "$TMPL"
+	"$PSQL" "$FLUTICS_TEST_PG_URL" -v ON_ERROR_STOP=1 -q -c "ALTER DATABASE ${TMPL} IS_TEMPLATE true"
+	for old in $("$PSQL" "$FLUTICS_TEST_PG_URL" -Atqc "SELECT datname FROM pg_database WHERE datname LIKE 'flutics_tmpl_%' AND datname <> '${TMPL}'"); do
+		[ -z "$old" ] && continue
+		"$PSQL" "$FLUTICS_TEST_PG_URL" -v ON_ERROR_STOP=1 -q -c "DROP DATABASE IF EXISTS ${old} WITH (FORCE)" 2>/dev/null || true
+	done
+	release_lock
+}
+
+ensure_template
+
+"$PSQL" "$FLUTICS_TEST_PG_URL" -v ON_ERROR_STOP=1 -q -c "CREATE DATABASE ${TESTDB} TEMPLATE ${TMPL} OWNER flutics_test_admin"
+trap 'drop_testdb' EXIT INT TERM
+
+export FLUTICS_TEST_DATABASE_URL="$(admin_url_for_db "$TESTDB")"
+export FLUTICS_TEST_PG_TEMPLATE="$TMPL"
+
+LOG=$(mktemp)
+set +e
+go test -count=1 -p 2 -v $PKGS >"$LOG" 2>&1
+TEST_RC=$?
+set -e
+cat "$LOG"
+
+SKIPS=$(grep -c '^--- SKIP:' "$LOG" || true)
+DB_SKIPS=$(grep -c 'flutics-testdb: no database' "$LOG" || true)
+FAILS=$(grep -cE '^FAIL\t|^--- FAIL:' "$LOG" || true)
+OK=$(grep -cE '^ok[[:space:]]' "$LOG" || true)
+rm -f "$LOG"
+
+echo "test-db: ok=${OK} fail=${FAILS} skip=${SKIPS} db_skip=${DB_SKIPS}"
+
+if [ "$DB_SKIPS" -gt 0 ]; then
+	echo "test-db: database-gated skips (expected 0)" >&2
 	exit 1
 fi
-if [ "$TEST_EXIT" -ne 0 ]; then
-	echo "test-db: FAIL — go test exit $TEST_EXIT" >&2
-	exit "$TEST_EXIT"
-fi
-echo "test-db: PASS"
+exit "$TEST_RC"

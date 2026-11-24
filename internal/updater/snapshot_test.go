@@ -45,9 +45,9 @@ func TestPgDumpFailureCoreError(t *testing.T) {
 func TestSnapshotDBForceRLSFullDump(t *testing.T) {
 	pool, cfg, _ := testdb.Open(t, "updater_snapshot_rls")
 	ctx := context.Background()
-	adminURL := os.Getenv("MEADOW_TEST_DATABASE_URL")
+	adminURL := testdb.TestDatabaseURL()
 	if adminURL == "" {
-		adminURL = "postgres://meadow:meadow@localhost:5432/postgres?sslmode=disable"
+		t.Skip(testdb.NoDatabaseMsg)
 	}
 	sum := sha256.Sum256([]byte(t.Name()))
 	runtimeRole := "msnap_" + hex.EncodeToString(sum[:6])
@@ -129,9 +129,9 @@ func TestSnapshotIntegrationPgRestoreList(t *testing.T) {
 	}
 	pool, cfg, _ := testdb.Open(t, "updater_snapshot_list")
 	ctx := context.Background()
-	adminURL := os.Getenv("MEADOW_TEST_DATABASE_URL")
+	adminURL := testdb.TestDatabaseURL()
 	if adminURL == "" {
-		adminURL = "postgres://meadow:meadow@localhost:5432/postgres?sslmode=disable"
+		t.Skip(testdb.NoDatabaseMsg)
 	}
 	cfg.BackupDatabaseURL = replaceTestDB(adminURL, pool.Config().ConnConfig.Database)
 	cfg.DatabaseURL = cfg.BackupDatabaseURL
