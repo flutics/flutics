@@ -15,6 +15,9 @@ func OrgIsolation(cfg *pgxpool.Config, cellMode bool) {
 			_, err := conn.Exec(ctx, `select set_config('meadow.session_lookup', 'on', false)`)
 			return err == nil
 		}
+		if cellMode && org.System(ctx) {
+			return true
+		}
 		id := org.FromContextOrDefault(ctx, cellMode)
 		if cellMode {
 			if id == (org.ID{}) {

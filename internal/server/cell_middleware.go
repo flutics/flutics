@@ -5,10 +5,18 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/meadow-platform/meadow/internal/core"
 	"github.com/meadow-platform/meadow/internal/org"
 )
+
+func cellAdminPath(path string) bool {
+	if !strings.HasPrefix(path, "/_cell/v1/") {
+		return false
+	}
+	return !strings.HasPrefix(path, "/_cell/v1/session/handoff")
+}
 
 func (s *Server) orgMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -16,7 +24,14 @@ func (s *Server) orgMiddleware(next http.Handler) http.Handler {
 		cell := s.Svc.Cfg.Cell
 		if !cell.Mode {
 			ctx = org.WithContext(ctx, org.DefaultID)
-			next.ServeHTTP(w, r.WithContext(ctx))
+			r = r.WithContext(ctx)
+			s.serveWithCellMetering(w, r, next)
+			return
+		}
+		if cellAdminPath(r.URL.Path) {
+			ctx = org.WithSystem(ctx)
+			r = r.WithContext(ctx)
+			next.ServeHTTP(w, r)
 			return
 		}
 		host := stripPort(r.Host)
@@ -53,8 +68,25 @@ func (s *Server) orgMiddleware(next http.Handler) http.Handler {
 		}
 		ro := &core.RequestOrg{Org: *o}
 		ctx = core.WithRequestOrg(ctx, ro)
-		next.ServeHTTP(w, r.WithContext(ctx))
+		r = r.WithContext(ctx)
+		s.serveWithCellMetering(w, r, next)
 	})
+}
+
+func (s *Server) serveWithCellMetering(w http.ResponseWriter, r *http.Request, next http.Handler) {
+	start := time.Now()
+	sw := &statusWriter{ResponseWriter: w, status: 200}
+	defer func() {
+		if s.Svc.Meter != nil && s.Svc.Cfg.Cell.Mode {
+			if id, ok := org.FromContext(r.Context()); ok {
+				s.Svc.Meter.ObserveRequest(id, time.Since(start))
+				if sw.n > 0 {
+					s.Svc.Meter.ObserveEgress(id, sw.n)
+				}
+			}
+		}
+	}()
+	next.ServeHTTP(sw, r)
 }
 
 func (s *Server) sessionOrgMiddleware(next http.Handler) http.Handler {
