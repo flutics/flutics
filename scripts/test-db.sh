@@ -45,7 +45,7 @@ bootstrap_roles() {
 			alter role meadow with password '${PASS}' nosuperuser nocreatedb nobypassrls;
 		end if;
 	end \$\$;"
-	sql_owner "alter role meadow createdb;"
+	sql_owner "alter role meadow createdb createrole;"
 	sql_owner "grant all privileges on database postgres to meadow;"
 }
 
@@ -105,7 +105,7 @@ go test -v -count=1 $PKGS 2>&1 | tee "$LOG"
 TEST_EXIT="${PIPESTATUS[0]}"
 set -e
 
-if grep -E '--- SKIP:|postgres not available|set MEADOW_TEST_DATABASE_URL' "$LOG" >/dev/null; then
+if grep -Fe '--- SKIP:' -e 'postgres not available' -e 'set MEADOW_TEST_DATABASE_URL' "$LOG" >/dev/null; then
 	echo "test-db: FAIL — one or more tests SKIPPED (missing Postgres)" >&2
 	exit 1
 fi
