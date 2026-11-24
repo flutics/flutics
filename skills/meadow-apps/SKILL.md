@@ -3,6 +3,8 @@ name: meadow-apps
 description: Build, change and publish internal apps on Meadow (meadow.yaml manifest + React/antd bundle). Use when asked to create a Meadow app, add tables/queries/actions, share data between apps, or publish with the meadow CLI or MCP tools.
 ---
 
+> Prefer **[skills/flutics-apps/SKILL.md](../flutics-apps/SKILL.md)** for Flutics naming (1.9+).
+
 # Building Meadow apps
 
 A Meadow app is a directory with two parts:

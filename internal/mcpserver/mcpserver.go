@@ -134,7 +134,7 @@ var errNoFS = errors.New("dir is not available over HTTP: pass the file contents
 
 func build(version string, opts buildOpts, conn func(w string) (*client.Client, string, error), hook *ToolHook) *mcp.Server {
 	remote := opts.remote
-	s := mcp.NewServer(&mcp.Implementation{Name: "meadow", Version: version}, &mcp.ServerOptions{Instructions: instructions})
+	s := mcp.NewServer(&mcp.Implementation{Name: "flutics", Version: version}, &mcp.ServerOptions{Instructions: instructions})
 	mode := opts.tools
 	if mode == "" {
 		mode = "both"

@@ -123,6 +123,7 @@ func stripCrossHostHeaders(req *http.Request, manifest map[string]string) {
 		req.Header.Del(k)
 	}
 	req.Header.Del(auth.SignatureHeader)
+	req.Header.Del(auth.FluticsSignatureHeader)
 	req.Header.Del("Meadow-Delivery")
 	req.Header.Del("Meadow-App")
 	req.Header.Del("Meadow-Action")
@@ -174,25 +175,34 @@ func (s *Service) doWebhook(ctx context.Context, wsID, method string, u *url.URL
 	if len(payload) > 0 {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	req.Header.Set("User-Agent", "Meadow-Webhooks/1")
-	req.Header.Set("Meadow-Delivery", events.NewID())
+	req.Header.Set("User-Agent", "Flutics-Webhooks/1")
+	delivery := events.NewID()
+	req.Header.Set("Meadow-Delivery", delivery)
+	req.Header.Set("Flutics-Delivery", delivery)
 	if appSlug != "" {
 		req.Header.Set("Meadow-App", appSlug)
+		req.Header.Set("Flutics-App", appSlug)
 	}
 	if actionID != "" {
 		req.Header.Set("Meadow-Action", actionID)
+		req.Header.Set("Flutics-Action", actionID)
 	}
 	if correlationID != "" {
 		req.Header.Set("Meadow-Correlation", correlationID)
+		req.Header.Set("Flutics-Correlation", correlationID)
 	}
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	if signPlain != "" {
-		req.Header.Set(auth.SignatureHeader, auth.SignWebhookOverlap([]string{signPlain}, time.Now().Unix(), payload))
-	} else if secs := config.WebhookSigningSecrets(signName, s.Cfg); len(secs) > 0 {
-		req.Header.Set(auth.SignatureHeader, auth.SignWebhookOverlap(secs, time.Now().Unix(), payload))
+	setSig := func(hdr string) {
+		if signPlain != "" {
+			req.Header.Set(hdr, auth.SignWebhookOverlap([]string{signPlain}, time.Now().Unix(), payload))
+		} else if secs := config.WebhookSigningSecrets(signName, s.Cfg); len(secs) > 0 {
+			req.Header.Set(hdr, auth.SignWebhookOverlap(secs, time.Now().Unix(), payload))
+		}
 	}
+	setSig(auth.SignatureHeader)
+	setSig(auth.FluticsSignatureHeader)
 	client := newWebhookHTTPClient(timeout, permit, patterns, headers)
 	resp, err := client.Do(req)
 	if err != nil {

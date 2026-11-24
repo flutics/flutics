@@ -14,12 +14,14 @@ export type Branding = InstanceBranding & {
   primary_color?: string;
 };
 
-export const MEADOW_NAME = 'Meadow';
+export const FLUTICS_NAME = 'Flutics';
+/** @deprecated use FLUTICS_NAME */
+export const MEADOW_NAME = FLUTICS_NAME;
 export const MEADOW_PRIMARY_LIGHT = '#059669';
 export const MEADOW_PRIMARY_DARK = '#34d399';
 
 export function displayCompanyName(b: InstanceBranding | undefined) {
-  return (b?.company_name || '').trim() || MEADOW_NAME;
+  return (b?.company_name || '').trim() || FLUTICS_NAME;
 }
 
 /** @deprecated use displayCompanyName */

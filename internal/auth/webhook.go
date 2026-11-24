@@ -13,7 +13,10 @@ import (
 // SignatureHeader carries the HMAC signature of outbound call_webhook requests:
 //
 //	Meadow-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<body>")>
-const SignatureHeader = "Meadow-Signature"
+const (
+	SignatureHeader        = "Meadow-Signature"
+	FluticsSignatureHeader = "Flutics-Signature"
+)
 
 // SignWebhook returns the Meadow-Signature header value for body at time ts.
 func SignWebhook(secret string, ts int64, body []byte) string {

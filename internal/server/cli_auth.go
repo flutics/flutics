@@ -77,11 +77,11 @@ func (s *Server) cliAuthorizeApprove(c *Ctx) error {
 	if !s.originAllowed(c.R) {
 		return &core.Error{Status: http.StatusForbidden, Msg: "cross-origin request rejected"}
 	}
-	ck, err := c.R.Cookie(sessionCookie)
+	val, err := sessionCookieValue(c.R)
 	if err != nil {
 		return &core.Error{Status: http.StatusUnauthorized, Msg: "authentication required"}
 	}
-	sess, err := s.Svc.SessionByToken(c.R.Context(), ck.Value)
+	sess, err := s.Svc.SessionByToken(c.R.Context(), val)
 	if err != nil {
 		return &core.Error{Status: http.StatusUnauthorized, Msg: "session expired"}
 	}

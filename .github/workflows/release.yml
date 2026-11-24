@@ -217,21 +217,29 @@ jobs:
           # would need a matching glibc on the user's machine. A static binary
           # runs on any Linux without a libc in sight (verified: 29 MB, 'not a
           # dynamic executable').
+          build_cli() {
+            name="$1"
+            pkg="$2"
+            goarch="$3"
+            zarch="$4"
+            out="dist/${name}_${VERSION}_linux_${goarch}"
+            CGO_ENABLED=1 GOOS=linux GOARCH="$goarch" \
+              CC="zig cc -target ${zarch}-linux-musl" \
+              CXX="zig c++ -target ${zarch}-linux-musl" \
+              go build -trimpath \
+              -ldflags="-s -w -linkmode external -extldflags -static -X github.com/meadow-platform/meadow/internal/version.Version=${VERSION}" \
+              -o "$out" "$pkg"
+            (cd dist && shasum -a 256 "${name}_${VERSION}_linux_${goarch}" > "${name}_${VERSION}_linux_${goarch}.sha256")
+          }
           for goarch in amd64 arm64; do
-            out="dist/meadow_${VERSION}_linux_${goarch}"
             # zig names the targets x86_64 and aarch64; 'arm64-linux-musl' is
             # rejected with "UnknownArchitecture".
             case "$goarch" in
               amd64) zarch=x86_64 ;;
               arm64) zarch=aarch64 ;;
             esac
-            CGO_ENABLED=1 GOOS=linux GOARCH="$goarch" \
-              CC="zig cc -target ${zarch}-linux-musl" \
-              CXX="zig c++ -target ${zarch}-linux-musl" \
-              go build -trimpath \
-              -ldflags="-s -w -linkmode external -extldflags -static -X github.com/meadow-platform/meadow/internal/version.Version=${VERSION}" \
-              -o "$out" ./cmd/meadow
-            (cd dist && shasum -a 256 "meadow_${VERSION}_linux_${goarch}" > "meadow_${VERSION}_linux_${goarch}.sha256")
+            build_cli meadow ./cmd/meadow "$goarch" "$zarch"
+            build_cli flutics ./cmd/flutics "$goarch" "$zarch"
           done
           ls -la dist
 

@@ -80,9 +80,11 @@ func Build(msg Message) ([]byte, error) {
 		head.WriteString("Reply-To: " + reply + "\r\n")
 	}
 	if msg.Workspace != "" {
+		head.WriteString("X-Flutics-Workspace: " + stripCRLF(msg.Workspace) + "\r\n")
 		head.WriteString("X-Meadow-Workspace: " + stripCRLF(msg.Workspace) + "\r\n")
 	}
 	if msg.App != "" {
+		head.WriteString("X-Flutics-App: " + stripCRLF(msg.App) + "\r\n")
 		head.WriteString("X-Meadow-App: " + stripCRLF(msg.App) + "\r\n")
 	}
 	for k, v := range msg.Headers {
