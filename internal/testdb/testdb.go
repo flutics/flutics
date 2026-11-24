@@ -3,8 +3,14 @@ package testdb
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
+	"hash/fnv"
+	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -15,8 +21,44 @@ import (
 	"github.com/meadow-platform/meadow/internal/storage"
 )
 
-// Open returns a pool on a clean, migrated database named meadow_test_<name>,
-// a test config and local storage. Tests are skipped when Postgres is unreachable.
+var (
+	processHexOnce sync.Once
+	processHex     string
+)
+
+func processHex8() string {
+	processHexOnce.Do(func() {
+		b := make([]byte, 4)
+		_, _ = rand.Read(b)
+		processHex = hex.EncodeToString(b)
+	})
+	return processHex
+}
+
+func testDBName(t *testing.T, prefix string) string {
+	t.Helper()
+	_, file, _, ok := runtime.Caller(2)
+	if !ok {
+		file = t.Name()
+	}
+	pkg := filepath.Base(filepath.Dir(file))
+	pkg = strings.ReplaceAll(pkg, "/", "_")
+	base := fmt.Sprintf("%s_test_%s_%s_%s", prefix, pkg, processHex8(), fnv32a(t.Name()))
+	base = strings.ReplaceAll(base, "/", "_")
+	if len(base) > 63 {
+		base = base[:63]
+	}
+	return pgx.Identifier{base}.Sanitize()
+}
+
+func fnv32a(s string) string {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(s))
+	return fmt.Sprintf("%08x", h.Sum32())
+}
+
+// Open returns a pool on a clean, migrated database, a test config and local storage.
+// Tests are skipped when Postgres is unreachable.
 func Open(t *testing.T, name string) (*pgxpool.Pool, config.Config, storage.Storage) {
 	t.Helper()
 	ctx := context.Background()
@@ -29,23 +71,19 @@ func Open(t *testing.T, name string) (*pgxpool.Pool, config.Config, storage.Stor
 	if err != nil {
 		t.Skip(NoDatabaseMsg)
 	}
-	dbname := "meadow_test_" + strings.ReplaceAll(name, "/", "_")
+	dbname := testDBName(t, name)
 	if tmpl != "" {
-		_, _ = conn.Exec(ctx, `select pg_terminate_backend(pid) from pg_stat_activity where datname = $1 and pid <> pg_backend_pid()`, dbname)
-		if _, err := conn.Exec(ctx, `drop database if exists `+dbname+` with (force)`); err != nil {
-			conn.Close(ctx)
-			t.Fatalf("drop test db: %v", err)
-		}
 		if _, err := conn.Exec(ctx, `create database `+dbname+` template `+pgx.Identifier{tmpl}.Sanitize()); err != nil {
 			conn.Close(ctx)
 			t.Fatalf("create test db: %v", err)
 		}
 		t.Cleanup(func() {
-			c2, _ := pgx.Connect(context.Background(), pgAdmin)
-			if c2 != nil {
-				c2.Exec(context.Background(), `drop database if exists `+dbname+` with (force)`)
-				c2.Close(context.Background())
+			c2, err := pgx.Connect(context.Background(), pgAdmin)
+			if err != nil {
+				return
 			}
+			_, _ = c2.Exec(context.Background(), `drop database if exists `+dbname+` with (force)`)
+			c2.Close(context.Background())
 		})
 	} else {
 		conn.Close(ctx)
@@ -56,7 +94,7 @@ func Open(t *testing.T, name string) (*pgxpool.Pool, config.Config, storage.Stor
 	if runURL == "" {
 		t.Skip(NoDatabaseMsg)
 	}
-	runURL = replaceDB(runURL, dbname)
+	runURL = replaceDB(runURL, strings.Trim(dbname, `"`))
 	pool, err := db.Open(ctx, runURL)
 	if err != nil {
 		t.Fatal(err)
