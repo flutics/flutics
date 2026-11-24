@@ -19,6 +19,7 @@ import (
 	"github.com/meadow-platform/meadow/internal/events"
 	"github.com/meadow-platform/meadow/internal/manifest"
 	"github.com/meadow-platform/meadow/internal/metrics"
+	"github.com/meadow-platform/meadow/internal/org"
 	"github.com/meadow-platform/meadow/internal/tracing"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -193,10 +194,15 @@ func (s *Service) beginSession(ctx context.Context, rt *appRuntime, id *Identity
 	if id.LinkToken != "" {
 		linkHash = hex.EncodeToString(auth.HashToken(id.LinkToken))
 	}
+	orgID := org.FromContextOrDefault(ctx, s.Cfg.Cell.Mode)
+	if orgID == (org.ID{}) {
+		orgID = org.DefaultID
+	}
 	if _, err := tx.Exec(ctx, `select set_config('meadow.user_id', $1, true), set_config('meadow.user_email', $2, true),
 		set_config('meadow.groups', $3, true), set_config('meadow.user_kind', $4, true),
-		set_config('meadow.link_token_hash', $5, true), set_config('search_path', $6, true), set_config('statement_timeout', $7, true)`,
-		id.UserID, id.Email, string(groups), kind, linkHash, strings.Join(path, ", "), statementTimeout.String()); err != nil {
+		set_config('meadow.link_token_hash', $5, true), set_config('meadow.org_id', $6, true),
+		set_config('search_path', $7, true), set_config('statement_timeout', $8, true)`,
+		id.UserID, id.Email, string(groups), kind, linkHash, orgID.String(), strings.Join(path, ", "), statementTimeout.String()); err != nil {
 		tx.Rollback(ctx)
 		return nil, err
 	}

@@ -251,7 +251,7 @@ func (s *Server) Handler() http.Handler {
 		writeErr(w, &core.Error{Status: 404, Msg: "no such endpoint"})
 	})
 	mux.HandleFunc("/", s.serveShell)
-	root = s.middleware(mux)
+	root = s.middleware(s.orgMiddleware(s.sessionOrgMiddleware(mux)))
 	return root
 }
 

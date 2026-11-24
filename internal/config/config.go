@@ -140,6 +140,9 @@ type Config struct {
 	HSTSMaxAge int
 	// HSTSMaxAgeInvalid is set when MEADOW_HSTS_MAX_AGE is non-empty but not a valid integer.
 	HSTSMaxAgeInvalid bool
+
+	// Cell (FLUTICS_*): multi-tenant cell mode; default off.
+	Cell Cell
 }
 
 // DefaultTelemetryURL is a placeholder for the telemetry collector (cmd/meadow-cloud);
@@ -313,7 +316,7 @@ func Load() Config {
 	} else if IsProduction(meadowEnv) {
 		hsts = 31536000
 	}
-	return Config{
+	cfg := Config{
 		Env:                    meadowEnv,
 		DatabaseURL:            env("MEADOW_DATABASE_URL", env("DATABASE_URL", "postgres://meadow:meadow@localhost:5432/meadow?sslmode=disable")),
 		BackupDatabaseURL:      strings.TrimSpace(os.Getenv("MEADOW_BACKUP_DATABASE_URL")),
@@ -420,4 +423,9 @@ func Load() Config {
 		HSTSMaxAge:        hsts,
 		HSTSMaxAgeInvalid: hstsInvalid,
 	}
+	cell, err := LoadCell()
+	if err == nil {
+		cfg.Cell = cell
+	}
+	return cfg
 }

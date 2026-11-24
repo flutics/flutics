@@ -64,7 +64,7 @@ Install git hooks before committing (fast checks on changed files: `tsc`, ESLint
 ```bash
 git config core.hooksPath .githooks
 make hooks   # optional: same as core.hooksPath .githooks
-make check   # fast gate: gofmt, go vet, go test on changed packages
+make check   # fast gate: gofmt and go vet on changed packages
 make test-db PKGS="./internal/core/..."   # DB tests against a throwaway Postgres
 ```
 
