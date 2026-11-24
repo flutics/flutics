@@ -46,8 +46,8 @@ var ToolchainModules = map[string]string{
 // ContentHandler serves the content origin.
 func (s *Server) ContentHandler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /apps/{ws}/{slug}/v/{version}/app.js", s.appBundleQualified)
-	mux.HandleFunc("GET /apps/{ws}/{slug}/{$}", s.appHostQualified)
+	mux.HandleFunc("GET /w/{ws}/apps/{slug}/v/{version}/app.js", s.appBundleQualified)
+	mux.HandleFunc("GET /w/{ws}/apps/{slug}/{$}", s.appHostQualified)
 	mux.HandleFunc("GET /tc/{ver}/{file}", s.toolchainFile)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 	mux.HandleFunc("GET /readyz", s.readyz)

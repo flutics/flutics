@@ -51,7 +51,7 @@ func TestContentOriginServesBothSlugPaths(t *testing.T) {
 	must(t, err)
 
 	h := e.content.Config.Handler
-	for _, path := range []string{"/apps/ws-a/fixture-crm/", "/apps/ws-b/fixture-crm/"} {
+	for _, path := range []string{"/w/ws-a/apps/fixture-crm/", "/w/ws-b/apps/fixture-crm/"} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != http.StatusOK {

@@ -23,7 +23,7 @@ var minimalWebM = []byte{
 
 func rtQuery(t *testing.T, c *client, appID, qid string) map[string]any {
 	var out map[string]any
-	st := c.do("POST", scopedAppAPI("ws-a", "link-lab", "/queries/")+qid, map[string]any{}, &out)
+	st := c.do("POST", scopedAppAPI("ws-a", linkfixtureSlug, "/queries/")+qid, map[string]any{}, &out)
 	if st != 200 {
 		t.Fatalf("query %s: %d %v", qid, st, out)
 	}
@@ -32,7 +32,7 @@ func rtQuery(t *testing.T, c *client, appID, qid string) map[string]any {
 
 func rtAction(t *testing.T, c *client, appID, aid string, args map[string]any) {
 	var out map[string]any
-	st := c.do("POST", scopedAppAPI("ws-a", "link-lab", "/actions/")+aid, map[string]any{"args": args}, &out)
+	st := c.do("POST", scopedAppAPI("ws-a", linkfixtureSlug, "/actions/")+aid, map[string]any{"args": args}, &out)
 	if st != 200 {
 		t.Fatalf("action %s: %d %v", aid, st, out)
 	}

@@ -47,7 +47,15 @@ begin
 end $migrate$;
 
 update meadow.apps a
-set content_path = '/apps/' || w.slug || '/' || a.slug
+set content_path = '/w/' || w.slug || '/apps/' || a.slug
 from meadow.workspaces w
 where w.id = a.workspace_id
-  and a.content_path is distinct from '/apps/' || w.slug || '/' || a.slug;
+  and a.content_path is distinct from '/w/' || w.slug || '/apps/' || a.slug;
+
+-- allowlist_entries: org_id is required (0045); drop stale check from 0026.
+alter table meadow.allowlist_entries drop constraint if exists allowlist_entries_check;
+alter table meadow.allowlist_entries add constraint allowlist_entries_check check (
+  (scope = 'instance' and workspace_id is null) or
+  (scope = 'org' and workspace_id is null) or
+  (scope = 'workspace' and workspace_id is not null)
+);

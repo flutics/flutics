@@ -437,7 +437,7 @@ func TestAppRuntimeTokens(t *testing.T) {
 
 func TestContentOrigin(t *testing.T) {
 	e := setup(t)
-	resp, err := http.Get(e.content.URL + "/apps/ws-a/fixture-crm/")
+	resp, err := http.Get(e.content.URL + "/w/ws-a/apps/fixture-crm/")
 	must(t, err)
 	b, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
@@ -449,7 +449,7 @@ func TestContentOrigin(t *testing.T) {
 		t.Fatalf("host page CSP missing media-src for signed playback: %s", csp)
 	}
 	body := string(b)
-	if !strings.Contains(body, `"@meadow/sdk"`) || !strings.Contains(body, "/apps/ws-a/fixture-crm/v/1.4.2/app.js") {
+	if !strings.Contains(body, `"@meadow/sdk"`) || !strings.Contains(body, "/w/ws-a/apps/fixture-crm/v/1.4.2/app.js") {
 		t.Fatalf("host page missing import map or bundle: %s", body)
 	}
 	if !strings.Contains(body, "/tc/2026.10/sdk.js?v=") {
@@ -473,7 +473,7 @@ func TestContentOrigin(t *testing.T) {
 	if resp.StatusCode != 200 || resp.Header.Get("Cache-Control") != "no-cache" {
 		t.Fatalf("unversioned sdk.js: %d cache=%s", resp.StatusCode, resp.Header.Get("Cache-Control"))
 	}
-	resp, _ = http.Get(e.content.URL + "/apps/ws-a/fixture-crm/v/1.4.2/app.js")
+	resp, _ = http.Get(e.content.URL + "/w/ws-a/apps/fixture-crm/v/1.4.2/app.js")
 	b, _ = io.ReadAll(resp.Body)
 	resp.Body.Close()
 	if resp.StatusCode != 200 || !strings.Contains(string(b), "export default") {

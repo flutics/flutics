@@ -28,7 +28,7 @@ func TestScopedAppAPIAndContentOrigin(t *testing.T) {
 		t.Fatalf("legacy unscoped rt path: want 404, got %d", st)
 	}
 	h := e.content.Config.Handler
-	for _, path := range []string{"/apps/fixture-crm/", "/apps/crm/"} {
+	for _, path := range []string{"/apps/fixture-crm/", "/apps/crm/", "/w/other-ws/apps/fixture-crm/"} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if rec.Code != http.StatusNotFound {
@@ -36,7 +36,7 @@ func TestScopedAppAPIAndContentOrigin(t *testing.T) {
 		}
 	}
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/apps/ws-a/fixture-crm/", nil))
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/w/ws-a/apps/fixture-crm/", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("scoped content: %d", rec.Code)
 	}

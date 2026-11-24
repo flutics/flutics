@@ -38,7 +38,8 @@ export function AppView({ app, active, focus }: { app: any; active: boolean; foc
   const [now, setNow] = useState(Date.now());
   const [detail, setDetail] = useState(false);
   const [nonce, setNonce] = useState(0);
-  const contentBase = (app.content_url || `${me.content_url}/apps/${ws.slug}/${app.slug}/`).replace(/\/?$/, '/');
+  if (!app.content_url) throw new Error('app missing content_url');
+  const contentBase = app.content_url.replace(/\/?$/, '/');
   const contentOrigin = new URL(contentBase).origin;
   const src = `${contentBase}?v=${encodeURIComponent(app.version)}`;
   const themeRef = useRef(theme);
@@ -224,7 +225,7 @@ export function AppView({ app, active, focus }: { app: any; active: boolean; foc
           <div className="frame-bar">
             <span className="lock">
               <I n="lock" />
-              {host}/apps/{ws.slug}/{app.slug}/
+              {host}/w/{ws.slug}/apps/{app.slug}/
             </span>
             <span className="r">
               <span>sandboxed</span>

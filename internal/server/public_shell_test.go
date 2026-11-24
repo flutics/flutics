@@ -47,7 +47,7 @@ func TestPublicAppHostPageAndToken(t *testing.T) {
 	})
 	must(t, err)
 
-	resp, err := http.Get(e.content.URL + "/apps/ws-a/fixture-public-form/")
+	resp, err := http.Get(e.content.URL + "/w/ws-a/apps/fixture-public-form/")
 	must(t, err)
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()

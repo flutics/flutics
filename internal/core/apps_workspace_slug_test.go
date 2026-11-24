@@ -67,7 +67,7 @@ func TestContentPathWorkspaceScoped(t *testing.T) {
 	must(t, err)
 	var cpA string
 	must(t, f.s.DB.QueryRow(ctx, `select content_path from meadow.apps where id = $1`, resA.App.ID).Scan(&cpA))
-	if cpA != "/apps/ws-a/crm" {
+	if cpA != "/w/ws-a/apps/crm" {
 		t.Fatalf("ws-a content_path: %q", cpA)
 	}
 	_, err = f.publish(t, f.wsB, f.owner, crmWithSeed)
@@ -79,7 +79,7 @@ func TestContentPathWorkspaceScoped(t *testing.T) {
 	}
 	refB, err := f.s.FindAppOnContentOrigin(ctx, "ws-b", "crm")
 	must(t, err)
-	if refB.WorkspaceID != f.wsB.ID || refB.ContentPath != "/apps/ws-b/crm" {
+	if refB.WorkspaceID != f.wsB.ID || refB.ContentPath != "/w/ws-b/apps/crm" {
 		t.Fatalf("ws-b: %+v", refB)
 	}
 	if _, err := f.s.FindAppOnContentOrigin(ctx, "", "crm"); err == nil {

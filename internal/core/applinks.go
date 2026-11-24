@@ -7,9 +7,9 @@ import (
 	"github.com/meadow-platform/meadow/internal/approute"
 )
 
-// AllocContentPath is the per-app iframe path on the content origin: /apps/{workspace}/{slug}.
+// AllocContentPath is the per-app iframe path on the content origin: /w/{workspace}/apps/{slug}.
 func AllocContentPath(_ context.Context, _ querier, _ WorkspaceID, wsSlug string, slug AppSlug) (string, error) {
-	return "/apps/" + wsSlug + "/" + string(slug), nil
+	return approute.ContentPath(wsSlug, string(slug)), nil
 }
 
 // fillAppLinks sets url, content_url, and public_url on catalog app metadata.

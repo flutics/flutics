@@ -42,7 +42,7 @@
             <tr><td>Publish / lookup</td><td>Global slug, 409 across workspaces</td><td>Scoped to <code>workspace_id</code></td></tr>
             <tr><td>Imports</td><td>Resolved exporter by global slug</td><td>Exporter in importer's workspace only; explicit 422 if slug exists elsewhere</td></tr>
             <tr><td>Shell URLs</td><td>Already <code>/w/{ws}/apps/{slug}</code></td><td>Unchanged</td></tr>
-            <tr><td>Content origin</td><td><code>/apps/{slug}/</code></td><td>Always <code>/apps/{ws}/{slug}/</code>; unscoped paths 404 (migration 0048 backfill)</td></tr>
+            <tr><td>Content origin</td><td><code>/apps/{slug}/</code></td><td><code>/w/{ws}/apps/{slug}/</code> only; legacy paths 404 (migration 0048 backfill)</td></tr>
             <tr><td>Runtime API</td><td><code>/api/v1/rt/apps/{slug}</code> and workspace paths</td><td><code>/api/v1/w/{ws}/apps/{slug}/…</code> only; legacy unscoped 404</td></tr>
             <tr><td>MCP / REST catalog</td><td><code>workspace</code> + slug</td><td>Unchanged; <code>content_url</code> on app metadata reflects qualified path</td></tr>
             <tr><td>Grants / RBAC</td><td>Some slug-only lookups</td><td>Exporter by id; app targets scoped to exporter workspace</td></tr>
@@ -64,7 +64,7 @@
 
     <div class="card">
       <h2>Content URL disambiguation</h2>
-      <p><code>meadow.apps.content_path</code> is set at publish to <code>/apps/{workspace_slug}/{slug}</code> (0048 backfills existing rows). The content origin serves only qualified paths; short <code>/apps/{slug}/</code> URLs return 404.</p>
+      <p><code>meadow.apps.content_path</code> is set at publish to <code>/w/{workspace_slug}/apps/{slug}</code> (0048 backfills existing rows). Legacy <code>/apps/…</code> paths return 404 on the content origin.</p>
     </div>
   </main>
 </body>

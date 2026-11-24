@@ -499,7 +499,7 @@ curl -X POST localhost:8080/hooks/git -H "X-Hub-Signature-256: sha256=$sig" -H '
     │                 │
     │ iframe          └── Go server ── pgx ──► Postgres
     ▼                                          ├─ meadow.*            platform tables
- :8081 content origin ─ /apps/{slug}/           ├─ app_{id}           one schema per app
+ :8081 content origin ─ /w/{ws}/apps/{slug}/    ├─ app_{id}           one schema per app
    strict CSP, import map, /tc/{toolchain}/?v=   ├─ exports_app_{id}   versioned export views
    (build id in manifest; immutable cache)     │
    app.js bundles                               └─ role app_{id}_rt   per-app runtime role
@@ -517,7 +517,7 @@ without applying it, including when the plan is destructive. Every query is then
 so type errors fail the publish. The bundle goes to storage (see
 [Storage](#storage)) and the version is registered.
 
-**App links.** App slugs are unique per workspace (the same `crm` slug may exist in several workspaces). Catalog responses (`GET /api/v1/w/{ws}/apps`, `GET …/apps/{slug}`, publish results) include **`url`**: the shell link users open (`https://<shell>/w/<workspace>/apps/<slug>`). Apps with anonymous public access also include **`public_url`** (`https://<shell>/p/<workspace>/<slug>`). **`content_url`** is the iframe on the content origin (`MEADOW_CONTENT_URL` + `/apps/{workspace}/{slug}/`). Runtime calls from the iframe use the same shape on the API origin: `/api/v1/w/{workspace}/apps/{slug}/…` (queries, actions, uploads). Unscoped app URLs are not served. Do not give `content_url` to end users as a browser link (MCP clients should share `url` or `public_url` only).
+**App links.** App slugs are unique per workspace (the same `crm` slug may exist in several workspaces). Catalog responses (`GET /api/v1/w/{ws}/apps`, `GET …/apps/{slug}`, publish results) include **`url`**: the shell link users open (`https://<shell>/w/<workspace>/apps/<slug>`). Apps with anonymous public access also include **`public_url`** (`https://<shell>/p/<workspace>/<slug>`). **`content_url`** is the iframe on the content origin (`MEADOW_CONTENT_URL` + `/w/{workspace}/apps/{slug}/`). Runtime calls from the iframe use the same shape on the API origin: `/api/v1/w/{workspace}/apps/{slug}/…` (queries, actions, uploads). Unscoped app URLs are not served. Do not give `content_url` to end users as a browser link (MCP clients should share `url` or `public_url` only).
 
 **Runtime.** Queries and actions run in a transaction that sets
 `meadow.user_id`, `meadow.user_email` and `meadow.groups` with `set_config`,

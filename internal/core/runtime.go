@@ -91,7 +91,7 @@ func (s *Service) scanAppRef(ctx context.Context, where string, args ...any) (*A
 	return r, err
 }
 
-// FindAppOnContentOrigin resolves an app for /apps/{workspace}/{slug} on the content origin.
+// FindAppOnContentOrigin resolves an app for /w/{workspace}/apps/{slug} on the content origin.
 func (s *Service) FindAppOnContentOrigin(ctx context.Context, wsSlug, appSlug string) (*AppRef, error) {
 	if wsSlug == "" {
 		return nil, ErrNotFound

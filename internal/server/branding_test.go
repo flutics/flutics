@@ -25,7 +25,7 @@ func TestWorkspaceBrandingHTTP(t *testing.T) {
 		t.Fatalf("put result: %+v", view)
 	}
 	var pub map[string]any
-	if st := e.login("member").do("GET", "/api/v1/public/w/ws-a/branding", nil, &pub); st != 200 {
+	if st := e.login("member").do("GET", "/api/v1/public/workspaces/ws-a/branding", nil, &pub); st != 200 {
 		t.Fatalf("public: %d", st)
 	}
 	if pub["company_name"] == nil {
@@ -66,7 +66,7 @@ func TestPublicBrandingBlocksCrossWorkspaceIcon(t *testing.T) {
 	raw, _ := json.Marshal(map[string]string{"icon_key": evil})
 	_, err := e.svc.DB.Exec(ctx, `update meadow.workspaces set branding = $2::jsonb where id = $1`, e.wsA.ID, raw)
 	must(t, err)
-	resp := e.anon().req("GET", "/api/v1/public/w/ws-a/branding/icon", nil, "")
+	resp := e.anon().req("GET", "/api/v1/public/workspaces/ws-a/branding/icon", nil, "")
 	resp.Body.Close()
 	if resp.StatusCode != 404 {
 		t.Fatalf("cross-workspace icon: %d", resp.StatusCode)
