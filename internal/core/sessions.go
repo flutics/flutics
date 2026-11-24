@@ -74,8 +74,13 @@ func (s *Service) CreateSession(ctx context.Context, userID, ip, ua string) (str
 	if o, ok := RequestOrgFrom(ctx); ok {
 		orgID = o.ID.String()
 		sess.OrgID = orgID
+	} else if id, ok := org.FromContext(ctx); ok && id != (org.ID{}) {
+		orgID = id.String()
+		sess.OrgID = orgID
+	} else if s.Cfg.Cell.Mode {
+		return "", nil, errf(401, "missing org")
 	} else {
-		orgID = org.FromContextOrDefault(ctx, s.Cfg.Cell.Mode).String()
+		orgID = org.DefaultID.String()
 		sess.OrgID = orgID
 	}
 	if _, err := s.DB.Exec(ctx, `insert into meadow.sessions(id_hash, user_id, org_id, csrf_token, expires_at, ip, user_agent) values ($1,$2,$3,$4,$5,$6,$7)`,

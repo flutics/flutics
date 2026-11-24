@@ -18,12 +18,14 @@ func OrgIsolation(cfg *pgxpool.Config, cellMode bool) {
 		if cellMode && org.System(ctx) {
 			return true
 		}
-		id := org.FromContextOrDefault(ctx, cellMode)
+		id, hasOrg := org.FromContext(ctx)
 		if cellMode {
-			if id == (org.ID{}) {
-				return false
+			if !hasOrg || id == (org.ID{}) {
+				_, _ = conn.Exec(ctx, `reset meadow.org_id`)
+				_, _ = conn.Exec(ctx, `reset meadow.session_lookup`)
+				return true
 			}
-		} else if id == (org.ID{}) {
+		} else if !hasOrg || id == (org.ID{}) {
 			id = org.DefaultID
 		}
 		_, err := conn.Exec(ctx, `select set_config('meadow.org_id', $1, false)`, id.String())
