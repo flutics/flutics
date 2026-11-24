@@ -89,7 +89,7 @@ func TestInstanceServiceTokenWorksAcrossWorkspaces(t *testing.T) {
 	}
 
 	// It must not carry a scope it was not granted.
-	if st := client.do("GET", "/api/v1/workspaces/ws-a/apps", nil, nil); st != 403 {
+	if st := client.do("GET", "/api/v1/w/ws-a/apps", nil, nil); st != 403 {
 		t.Fatalf("instance token without apps:read: want 403, got %d", st)
 	}
 

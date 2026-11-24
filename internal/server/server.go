@@ -49,10 +49,11 @@ const (
 type AuthMode int
 
 const (
-	Public  AuthMode = iota // no authentication
-	User                    // session or personal API token
-	Session                 // browser session only (cookie + CSRF)
-	AppRT                   // short-lived app token, session or API token (runtime calls)
+	Public    AuthMode = iota // no authentication
+	User                      // session or personal API token
+	Session                   // browser session only (cookie + CSRF)
+	AppRT                     // short-lived app token (runtime calls)
+	AppOrUser                 // app iframe token or session / PAT (scoped app API)
 )
 
 // InstanceAdmin marks routes for users with users.is_instance_admin, or for an
@@ -374,7 +375,7 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 }
 
 func requestBodyLimit(r *http.Request) int64 {
-	if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/deliveries") && strings.Contains(r.URL.Path, "/api/v1/rt/apps/") {
+	if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/deliveries") && strings.Contains(r.URL.Path, "/api/v1/w/") {
 		return int64(core.DeliveryMaxBytes) + 1024
 	}
 	return maxBody
@@ -427,7 +428,7 @@ func (s *Server) cors(w http.ResponseWriter, r *http.Request) bool {
 		h.Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 		h.Add("Vary", "Origin")
 		allowed = true
-	} else if !allowed && strings.HasPrefix(r.URL.Path, "/api/v1/rt/") && origin == s.Svc.Cfg.ContentURL {
+	} else if !allowed && origin == s.Svc.Cfg.ContentURL && (strings.HasPrefix(r.URL.Path, "/api/v1/rt/") || strings.HasPrefix(r.URL.Path, "/api/v1/w/")) {
 		h.Set("Access-Control-Allow-Origin", origin)
 		h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Meadow-Filename")
 		h.Set("Access-Control-Allow-Methods", "POST, OPTIONS")
@@ -485,6 +486,12 @@ func unsafeMethod(m string) bool {
 // authenticate resolves the caller from a bearer token or the session cookie.
 func (s *Server) authenticate(r *http.Request, mode AuthMode) (*Principal, error) {
 	ctx := r.Context()
+	if mode == AppOrUser {
+		if p, err := s.authenticateAppRT(r); err == nil {
+			return p, nil
+		}
+		mode = User
+	}
 	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
 		tok := strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))
 		if strings.HasPrefix(tok, "mdw_pat_") {
@@ -520,16 +527,7 @@ func (s *Server) authenticate(r *http.Request, mode AuthMode) (*Principal, error
 		if mode != AppRT {
 			return nil, &core.Error{Status: 401, Msg: "invalid token"}
 		}
-		c, err := s.Svc.Ring().ParseAppToken(tok)
-		if err != nil {
-			return nil, &core.Error{Status: 401, Msg: "invalid or expired app token"}
-		}
-		// A3/A4: a revocation (share, membership) bumps the workspace epoch and
-		// invalidates live app tokens on the next request.
-		if c.Epoch != s.Svc.SharesEpoch(ctx, c.Workspace) {
-			return nil, &core.Error{Status: 401, Msg: "app token was revoked"}
-		}
-		return &Principal{Kind: "app", UserID: c.Subject, AppID: strings.TrimPrefix(c.Audience[0], "app:"), AppWS: c.Workspace, AppEpoch: c.Epoch, LinkToken: c.LinkToken}, nil
+		return s.principalFromAppToken(ctx, tok)
 	}
 	ck, err := r.Cookie(sessionCookie)
 	if err != nil || ck.Value == "" {
@@ -548,6 +546,29 @@ func (s *Server) authenticate(r *http.Request, mode AuthMode) (*Principal, error
 		}
 	}
 	return &Principal{Kind: "session", UserID: sess.UserID, Session: sess, rawCookie: ck.Value}, nil
+}
+
+func (s *Server) authenticateAppRT(r *http.Request) (*Principal, error) {
+	h := r.Header.Get("Authorization")
+	if !strings.HasPrefix(h, "Bearer ") {
+		return nil, &core.Error{Status: 401, Msg: "authentication required"}
+	}
+	tok := strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))
+	if strings.HasPrefix(tok, "mdw_pat_") || strings.HasPrefix(tok, "mdw_svc_") || strings.HasPrefix(tok, "mdw_oat_") {
+		return nil, &core.Error{Status: 401, Msg: "invalid token"}
+	}
+	return s.principalFromAppToken(r.Context(), tok)
+}
+
+func (s *Server) principalFromAppToken(ctx context.Context, tok string) (*Principal, error) {
+	c, err := s.Svc.Ring().ParseAppToken(tok)
+	if err != nil {
+		return nil, &core.Error{Status: 401, Msg: "invalid or expired app token"}
+	}
+	if c.Epoch != s.Svc.SharesEpoch(ctx, c.Workspace) {
+		return nil, &core.Error{Status: 401, Msg: "app token was revoked"}
+	}
+	return &Principal{Kind: "app", UserID: c.Subject, AppID: strings.TrimPrefix(c.Audience[0], "app:"), AppWS: c.Workspace, AppEpoch: c.Epoch, LinkToken: c.LinkToken}, nil
 }
 
 func (s *Server) attachActor(ctx context.Context, p *Principal) context.Context {
@@ -597,7 +618,7 @@ func (s *Server) serveRoute(rt Route, w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	if p.Kind == "app" && rt.Auth != AppRT {
+	if p.Kind == "app" && rt.Auth != AppRT && rt.Auth != AppOrUser {
 		writeErr(w, &core.Error{Status: 403, Msg: "app tokens cannot call this endpoint"})
 		return
 	}
@@ -620,6 +641,17 @@ func (s *Server) serveRoute(rt Route, w http.ResponseWriter, r *http.Request) {
 		ws, err := s.Svc.GetWorkspace(ctx, wsKey)
 		if err != nil {
 			writeErr(w, &core.Error{Status: 404, Msg: "workspace not found"})
+			return
+		}
+		if p.Kind == "app" {
+			if p.AppWS != ws.ID {
+				writeErr(w, &core.Error{Status: 404, Msg: "not found"})
+				return
+			}
+			c.WS = ws
+			if err := rt.H(c); err != nil {
+				s.handleErr(w, r, err)
+			}
 			return
 		}
 		if p.Token != nil && p.Token.WorkspaceID != nil && *p.Token.WorkspaceID != ws.ID {

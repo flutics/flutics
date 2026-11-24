@@ -24,7 +24,7 @@ func TestEventsUseTransactionalOutbox(t *testing.T) {
 	if count("app.published") != 1 {
 		t.Fatal("app.published not in outbox")
 	}
-	app, err := f.s.appBySlugInWorkspace(ctx, f.wsA.ID, "notes")
+	app, err := f.s.appBySlugInWorkspace(ctx, WorkspaceID(f.wsA.ID), AppSlug("notes"))
 	must(t, err)
 	// RLS refuses inserting a note owned by someone else: the transaction rolls back.
 	if _, err := f.s.RunAction(ctx, app.ID, "create_note", map[string]any{"body": "x", "owner_id": f.bob.ID}, f.ident(t, f.alice, f.wsA), nil); err == nil {

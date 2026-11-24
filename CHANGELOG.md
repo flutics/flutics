@@ -7,6 +7,10 @@
 - Cell handoff: global `session_handoff_jti` writes under system pool context; org-scoped pool acquire prefers request org even when system is set (fixes RLS on user/session insert under app role).
 - Test harness: unique Postgres database name per test and process so parallel `test-db` runs do not drop each other's databases.
 
+### Changed
+- App slugs are unique per workspace; Postgres app schemas use `app_` + full 32-hex UUID.
+- App API, runtime, content and CLI paths are workspace-scoped (`/api/v1/w/{ws}/apps/{slug}/…`, `/w/{ws}/apps/{slug}/` on the content origin); legacy unscoped routes are removed.
+
 ## 1.8.9 — 2026-11-16
 
 ### Added

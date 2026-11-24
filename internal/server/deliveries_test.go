@@ -20,11 +20,11 @@ func TestDeliveryCSVContentType(t *testing.T) {
 		Token string `json:"token"`
 		AppID string `json:"app_id"`
 	}
-	if st := owner.do("POST", "/api/v1/workspaces/ws-a/apps/fixture-crm/token", nil, &tok); st != 200 {
+	if st := owner.do("POST", "/api/v1/w/ws-a/apps/fixture-crm/token", nil, &tok); st != 200 {
 		t.Fatalf("token: %d", st)
 	}
 	csv := []byte("a,b\n1,2\n")
-	u := e.srv.URL + "/api/v1/rt/apps/" + tok.AppID + "/deliveries?disp=attachment"
+	u := e.srv.URL + scopedAppAPI("ws-a", "fixture-crm", "/deliveries?disp=attachment")
 	req, _ := http.NewRequest("POST", u, bytes.NewReader(csv))
 	req.Header.Set("Authorization", "Bearer "+tok.Token)
 	req.Header.Set("Content-Type", "text/csv")
@@ -57,11 +57,11 @@ func TestDeliveryHTTP(t *testing.T) {
 		Token string `json:"token"`
 		AppID string `json:"app_id"`
 	}
-	if st := owner.do("POST", "/api/v1/workspaces/ws-a/apps/fixture-crm/token", nil, &tok); st != 200 {
+	if st := owner.do("POST", "/api/v1/w/ws-a/apps/fixture-crm/token", nil, &tok); st != 200 {
 		t.Fatalf("token: %d", st)
 	}
 	pdf := []byte("%PDF-1.4\n% minimal\n")
-	u := e.srv.URL + "/api/v1/rt/apps/" + tok.AppID + "/deliveries?disp=attachment"
+	u := e.srv.URL + scopedAppAPI("ws-a", "fixture-crm", "/deliveries?disp=attachment")
 	req, _ := http.NewRequest("POST", u, bytes.NewReader(pdf))
 	req.Header.Set("Authorization", "Bearer "+tok.Token)
 	req.Header.Set("Content-Type", "application/pdf")
@@ -103,9 +103,9 @@ func TestDeliveryAuth(t *testing.T) {
 		Token string `json:"token"`
 		AppID string `json:"app_id"`
 	}
-	owner.do("POST", "/api/v1/workspaces/ws-a/apps/fixture-crm/token", nil, &tok)
+	owner.do("POST", "/api/v1/w/ws-a/apps/fixture-crm/token", nil, &tok)
 	otherTok, _, _ := auth.SignAppTokenWithLinkEpoch(e.svc.Cfg.Secret, e.users["owner"].ID, "00000000-0000-0000-0000-000000000099", e.wsA.ID, "", e.svc.SharesEpoch(ctx, e.wsA.ID))
-	u := e.srv.URL + "/api/v1/rt/apps/" + tok.AppID + "/deliveries?disp=attachment"
+	u := e.srv.URL + scopedAppAPI("ws-a", "fixture-crm", "/deliveries?disp=attachment")
 	req, _ := http.NewRequest("POST", u, bytes.NewReader([]byte("%PDF-1.4\n")))
 	req.Header.Set("Authorization", "Bearer "+otherTok)
 	req.Header.Set("Content-Type", "application/pdf")
@@ -116,7 +116,7 @@ func TestDeliveryAuth(t *testing.T) {
 		t.Fatalf("want 403 wrong app token, got %d", res.StatusCode)
 	}
 	anon := e.anon()
-	resp := anon.req("POST", "/api/v1/rt/apps/"+tok.AppID+"/deliveries?disp=attachment", bytes.NewReader([]byte("%PDF")), "application/pdf")
+	resp := anon.req("POST", scopedAppAPI("ws-a", "fixture-crm", "/deliveries?disp=attachment"), bytes.NewReader([]byte("%PDF")), "application/pdf")
 	resp.Body.Close()
 	if resp.StatusCode != 401 {
 		t.Fatalf("anon: %d", resp.StatusCode)
@@ -130,9 +130,9 @@ func TestDeliverySizeAndType(t *testing.T) {
 		AppID string `json:"app_id"`
 		Token string `json:"token"`
 	}
-	owner.do("POST", "/api/v1/workspaces/ws-a/apps/fixture-crm/token", nil, &tok)
+	owner.do("POST", "/api/v1/w/ws-a/apps/fixture-crm/token", nil, &tok)
 	post := func(ct string, body []byte) int {
-		u := e.srv.URL + "/api/v1/rt/apps/" + tok.AppID + "/deliveries?disp=inline"
+		u := e.srv.URL + scopedAppAPI("ws-a", "fixture-crm", "/deliveries?disp=inline")
 		req, _ := http.NewRequest("POST", u, bytes.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+tok.Token)
 		req.Header.Set("Content-Type", ct)
@@ -157,11 +157,11 @@ func TestDeliveryFilenameQueryParam(t *testing.T) {
 		Token string `json:"token"`
 		AppID string `json:"app_id"`
 	}
-	if st := owner.do("POST", "/api/v1/workspaces/ws-a/apps/fixture-crm/token", nil, &tok); st != 200 {
+	if st := owner.do("POST", "/api/v1/w/ws-a/apps/fixture-crm/token", nil, &tok); st != 200 {
 		t.Fatalf("token: %d", st)
 	}
 	pdf := []byte("%PDF-1.4\n")
-	u := e.srv.URL + "/api/v1/rt/apps/" + tok.AppID + "/deliveries?disp=attachment&filename=" + url.QueryEscape("report.pdf")
+	u := e.srv.URL + scopedAppAPI("ws-a", "fixture-crm", "/deliveries?disp=attachment&filename="+url.QueryEscape("report.pdf"))
 	req, _ := http.NewRequest("POST", u, bytes.NewReader(pdf))
 	req.Header.Set("Authorization", "Bearer "+tok.Token)
 	req.Header.Set("Content-Type", "application/pdf")
@@ -188,10 +188,10 @@ func TestDeliveryCORSPreflight(t *testing.T) {
 	var tok struct {
 		AppID string `json:"app_id"`
 	}
-	if st := owner.do("POST", "/api/v1/workspaces/ws-a/apps/fixture-crm/token", nil, &tok); st != 200 {
+	if st := owner.do("POST", "/api/v1/w/ws-a/apps/fixture-crm/token", nil, &tok); st != 200 {
 		t.Fatalf("token: %d", st)
 	}
-	u := e.srv.URL + "/api/v1/rt/apps/" + tok.AppID + "/deliveries?disp=attachment"
+	u := e.srv.URL + scopedAppAPI("ws-a", "fixture-crm", "/deliveries?disp=attachment")
 	req, _ := http.NewRequest("OPTIONS", u, nil)
 	req.Header.Set("Origin", e.svc.Cfg.ContentURL)
 	req.Header.Set("Access-Control-Request-Method", "POST")
@@ -215,8 +215,8 @@ func TestDeliveryExpiredURL(t *testing.T) {
 		AppID string `json:"app_id"`
 		Token string `json:"token"`
 	}
-	owner.do("POST", "/api/v1/workspaces/ws-a/apps/fixture-crm/token", nil, &tok)
-	u := e.srv.URL + "/api/v1/rt/apps/" + tok.AppID + "/deliveries?disp=inline"
+	owner.do("POST", "/api/v1/w/ws-a/apps/fixture-crm/token", nil, &tok)
+	u := e.srv.URL + scopedAppAPI("ws-a", "fixture-crm", "/deliveries?disp=inline")
 	req, _ := http.NewRequest("POST", u, bytes.NewReader([]byte("%PDF-1.4\n")))
 	req.Header.Set("Authorization", "Bearer "+tok.Token)
 	req.Header.Set("Content-Type", "application/pdf")

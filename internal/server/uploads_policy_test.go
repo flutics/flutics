@@ -77,7 +77,7 @@ func rtUploadStatus(t *testing.T, c *client, appID, action, field, contentType s
 	part, _ := w.CreatePart(h)
 	part.Write(body)
 	w.Close()
-	u := c.e.srv.URL + "/api/v1/rt/apps/" + appID + "/uploads?action=" + action + "&field=" + field
+	u := c.e.srv.URL + scopedAppAPI("ws-a", linkfixtureSlug, "/uploads?action="+action+"&field="+field)
 	req, _ := http.NewRequest("POST", u, &buf)
 	req.Header.Set("Authorization", "Bearer "+c.bearer)
 	req.Header.Set("Content-Type", w.FormDataContentType())

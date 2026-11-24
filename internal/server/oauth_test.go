@@ -196,7 +196,7 @@ func TestOAuthScopeRBACIntersection(t *testing.T) {
 	json.NewDecoder(resp.Body).Decode(&tok)
 	resp.Body.Close()
 	access := tok["access_token"].(string)
-	st := viewer.do("POST", "/api/v1/workspaces/ws-a/apps/publish", map[string]any{"manifest": "x"}, nil)
+	st := viewer.do("POST", "/api/v1/w/ws-a/apps/publish", map[string]any{"manifest": "x"}, nil)
 	if st != 403 {
 		t.Fatalf("viewer with broad oauth scopes still blocked by RBAC: %d", st)
 	}
