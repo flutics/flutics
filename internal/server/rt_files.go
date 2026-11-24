@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/auth"
-	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/flutics/flutics/internal/auth"
+	"github.com/flutics/flutics/internal/core"
 )
 
 const uploadMultipartSlack = 256 << 10 // multipart boundaries and fields

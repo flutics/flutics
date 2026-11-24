@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/manifest"
-	"github.com/meadow-platform/meadow/internal/snowflake"
-	"github.com/meadow-platform/meadow/internal/snowflake/sftest"
+	"github.com/flutics/flutics/internal/manifest"
+	"github.com/flutics/flutics/internal/snowflake"
+	"github.com/flutics/flutics/internal/snowflake/sftest"
 )
 
 func TestSnowflakeOAuthTokenSingleflight(t *testing.T) {
@@ -58,7 +58,7 @@ func TestSnowflakeOAuthInvalidGrantDeletesToken(t *testing.T) {
 	must(t, err)
 	must(t, f.s.putUserRefreshToken(ctx, f.owner.ID, c.ID, "bad-grant", f.owner.ID))
 	var secretName string
-	must(t, f.s.DB.QueryRow(ctx, `select oauth_client_secret_secret from meadow.connections where id=$1`, c.ID).Scan(&secretName))
+	must(t, f.s.DB.QueryRow(ctx, `select oauth_client_secret_secret from flutics.connections where id=$1`, c.ID).Scan(&secretName))
 	g := &sfGrant{ConnectionID: c.ID, Account: "acct", AuthMethod: "oauth_user", OAuthClientID: "c", OAuthSecretName: secretName, DefaultRole: "R", DefaultWarehouse: "WH"}
 	auth, err := f.s.snowflakeAuth(ctx, f.wsA.ID, g, &Identity{UserID: f.owner.ID, Kind: "internal"})
 	must(t, err)
@@ -76,7 +76,7 @@ func TestSnowflakeOAuthInvalidGrantDeletesToken(t *testing.T) {
 		t.Fatalf("got %v", e)
 	}
 	var n int
-	must(t, f.s.DB.QueryRow(ctx, `select count(*) from meadow.snowflake_user_oauth where user_id=$1 and connection_id=$2`, f.owner.ID, c.ID).Scan(&n))
+	must(t, f.s.DB.QueryRow(ctx, `select count(*) from flutics.snowflake_user_oauth where user_id=$1 and connection_id=$2`, f.owner.ID, c.ID).Scan(&n))
 	if n != 0 {
 		t.Fatalf("token rows=%d", n)
 	}
@@ -94,7 +94,7 @@ func TestSnowflakeOAuthUnavailable(t *testing.T) {
 	must(t, err)
 	must(t, f.s.putUserRefreshToken(ctx, f.owner.ID, c.ID, "server-error", f.owner.ID))
 	var secretName string
-	must(t, f.s.DB.QueryRow(ctx, `select oauth_client_secret_secret from meadow.connections where id=$1`, c.ID).Scan(&secretName))
+	must(t, f.s.DB.QueryRow(ctx, `select oauth_client_secret_secret from flutics.connections where id=$1`, c.ID).Scan(&secretName))
 	g := &sfGrant{ConnectionID: c.ID, Account: "acct", AuthMethod: "oauth_user", OAuthClientID: "c", OAuthSecretName: secretName, DefaultRole: "R", DefaultWarehouse: "WH"}
 	auth, err := f.s.snowflakeAuth(ctx, f.wsA.ID, g, &Identity{UserID: f.owner.ID, Kind: "internal"})
 	must(t, err)

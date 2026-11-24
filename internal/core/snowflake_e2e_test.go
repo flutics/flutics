@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/manifest"
-	"github.com/meadow-platform/meadow/internal/snowflake/sftest"
-	"github.com/meadow-platform/meadow/internal/vault"
+	"github.com/flutics/flutics/internal/manifest"
+	"github.com/flutics/flutics/internal/snowflake/sftest"
+	"github.com/flutics/flutics/internal/vault"
 )
 
 func TestSnowflakeQueryKeypairE2E(t *testing.T) {
@@ -37,11 +37,11 @@ func TestSnowflakeQueryKeypairE2E(t *testing.T) {
 	c, err := f.s.CreateConnection(ctx, f.wsA.ID, f.owner.ID, in)
 	must(t, err)
 	var secretName string
-	must(t, f.s.DB.QueryRow(ctx, `select oauth_client_secret_secret from meadow.connections where id = $1`, c.ID).Scan(&secretName))
+	must(t, f.s.DB.QueryRow(ctx, `select oauth_client_secret_secret from flutics.connections where id = $1`, c.ID).Scan(&secretName))
 	if secretName == "" {
 		t.Fatal("expected vault secret ref")
 	}
-	_, err = f.s.DB.Exec(ctx, `update meadow.connections set auth_method='keypair', service_user='SVC', private_key_secret='sf_test_key', allowed_roles='{ANALYST}' where id=$1`, c.ID)
+	_, err = f.s.DB.Exec(ctx, `update flutics.connections set auth_method='keypair', service_user='SVC', private_key_secret='sf_test_key', allowed_roles='{ANALYST}' where id=$1`, c.ID)
 	must(t, err)
 
 	yaml := `manifest: 1
@@ -77,12 +77,12 @@ func TestMigrateConnectionOAuthSecretsToVault(t *testing.T) {
 	enc, err := f.s.sealSecret("legacy-secret")
 	must(t, err)
 	var id string
-	must(t, f.s.DB.QueryRow(ctx, `insert into meadow.connections(name, kind, account, oauth_client_id, oauth_client_secret_enc, auth_method)
+	must(t, f.s.DB.QueryRow(ctx, `insert into flutics.connections(name, kind, account, oauth_client_id, oauth_client_secret_enc, auth_method)
 		values ('leg','snowflake','acct','cid',$1,'oauth_user') returning id`, enc).Scan(&id))
 	must(t, f.s.MigrateConnectionOAuthSecrets(ctx))
 	var name string
 	var encLeft []byte
-	must(t, f.s.DB.QueryRow(ctx, `select oauth_client_secret_secret, oauth_client_secret_enc from meadow.connections where id=$1`, id).Scan(&name, &encLeft))
+	must(t, f.s.DB.QueryRow(ctx, `select oauth_client_secret_secret, oauth_client_secret_enc from flutics.connections where id=$1`, id).Scan(&name, &encLeft))
 	if name == "" || len(encLeft) > 0 {
 		t.Fatalf("name=%q enc=%d", name, len(encLeft))
 	}

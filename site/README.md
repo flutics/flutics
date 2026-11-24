@@ -1,9 +1,9 @@
-# Meadow marketing site
+# Flutics marketing site
 
-The public landing page for Meadow, a static Vite + React build with no runtime
+The public landing page for Flutics, a static Vite + React build with no runtime
 dependencies beyond React. It lives next to the product (`../web`) but deploys
-on its own, for example to `meadow.example.com`, while the product runs at
-`app.meadow.example.com`.
+on its own, for example to `flutics.example.com`, while the product runs at
+`app.flutics.example.com`.
 
 ```bash
 npm ci
@@ -19,8 +19,8 @@ variables (`.env.production` holds the defaults; `.env.example` documents them):
 
 | Variable | Default | Used for |
 |---|---|---|
-| `VITE_SITE_URL` | `https://meadow.example.com` | canonical and Open Graph URLs |
-| `VITE_APP_URL` | `https://app.meadow.example.com` | MCP and CLI examples only; never a call to action, because every instance has its own hostname |
+| `VITE_SITE_URL` | `https://flutics.example.com` | canonical and Open Graph URLs |
+| `VITE_APP_URL` | `https://app.flutics.example.com` | MCP and CLI examples only; never a call to action, because every instance has its own hostname |
 | `VITE_CONTACT_URL` | empty | optional external contact destination; when set, "Book a demo" and "Talk to us" point here instead of the on-page form |
 | `VITE_CONTACT_ENDPOINT` | empty | URL that receives the demo request as JSON |
 | `VITE_CONTACT_EMAIL` | empty | address the form falls back to (`mailto:`) when no endpoint is set |
@@ -74,7 +74,7 @@ up (the inline form records that) or dismissed it in the last 30 days. With
 `VITE_WAITLIST_ENDPOINT` unset it renders nothing.
 
 ```bash
-VITE_SITE_URL=https://meadow.example.com VITE_APP_URL=https://apps.example.com npm run build
+VITE_SITE_URL=https://flutics.example.com VITE_APP_URL=https://apps.example.com npm run build
 ```
 
 ## Editing content
@@ -117,7 +117,7 @@ It builds this site, serves `dist/` with `vite preview` on `:5181`, and writes
 
 ## Behaviour
 
-- Theme follows the OS on first visit; the toggle stores `meadow-site-theme` in
+- Theme follows the OS on first visit; the toggle stores `flutics-site-theme` in
   localStorage. An inline script in `index.html` sets it before paint.
 - Entrance animations use IntersectionObserver and CSS transitions. With
   `prefers-reduced-motion: reduce`, all content is visible immediately and the
@@ -138,6 +138,6 @@ Production is Cloudflare Pages, driven by
   preview URL is commented on the PR.
 - Set `CLOUDFLARE_API_TOKEN` (Pages: Edit) and `CLOUDFLARE_ACCOUNT_ID` as
   repository secrets. `CLOUDFLARE_PAGES_PROJECT` (repository variable) defaults
-  to `meadow-site`. Without the secrets the workflow builds and skips the deploy.
+  to `flutics-site`. Without the secrets the workflow builds and skips the deploy.
 
-To deploy by hand: `npx wrangler pages deploy dist --project-name meadow-site`.
+To deploy by hand: `npx wrangler pages deploy dist --project-name flutics-site`.

@@ -8,12 +8,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/client"
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/mcpserver"
-	"github.com/meadow-platform/meadow/internal/rbac"
-	"github.com/meadow-platform/meadow/internal/server"
-	"github.com/meadow-platform/meadow/internal/testdb"
+	"github.com/flutics/flutics/internal/client"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/mcpserver"
+	"github.com/flutics/flutics/internal/rbac"
+	"github.com/flutics/flutics/internal/server"
+	"github.com/flutics/flutics/internal/testdb"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -35,7 +35,7 @@ func TestCapabilityLinkFixtureMCP(t *testing.T) {
 	must(t, err)
 	perms, _ := rbac.Effective(ctx, pool, u.ID, ws.ID)
 	for _, slug := range []string{"linkfixture-publisher", "linkfixture"} {
-		yaml, err := os.ReadFile("../server/testdata/" + slug + "/meadow.yaml")
+		yaml, err := os.ReadFile("../server/testdata/" + slug + "/flutics.yaml")
 		must(t, err)
 		yaml = append(yaml, []byte("\nagent: all\n")...)
 		_, err = svc.Publish(ctx, core.PublishInput{

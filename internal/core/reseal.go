@@ -28,7 +28,7 @@ type sealedID struct {
 	enc []byte
 }
 
-// Reseal re-encrypts every sealed column under the current MEADOW_SECRET (idempotent).
+// Reseal re-encrypts every sealed column under the current FLUTICS_SECRET (idempotent).
 func (s *Service) Reseal(ctx context.Context) (ResealReport, error) {
 	var rep ResealReport
 	ring := s.RingReseal()
@@ -39,7 +39,7 @@ func (s *Service) Reseal(ctx context.Context) (ResealReport, error) {
 	defer tx.Rollback(ctx)
 
 	settings := []sealedRow{}
-	rows, err := tx.Query(ctx, `select key, secrets_enc from meadow.instance_settings
+	rows, err := tx.Query(ctx, `select key, secrets_enc from flutics.instance_settings
 		where secrets_enc is not null and length(secrets_enc) > 0 for update`)
 	if err != nil {
 		return rep, err
@@ -66,14 +66,14 @@ func (s *Service) Reseal(ctx context.Context) (ResealReport, error) {
 		if err != nil {
 			return rep, err
 		}
-		if _, err := tx.Exec(ctx, `update meadow.instance_settings set secrets_enc = $2 where key = $1`, r.key, next); err != nil {
+		if _, err := tx.Exec(ctx, `update flutics.instance_settings set secrets_enc = $2 where key = $1`, r.key, next); err != nil {
 			return rep, err
 		}
 		rep.InstanceSettings++
 	}
 
 	idps := []sealedWS{}
-	rows, err = tx.Query(ctx, `select workspace_id, client_secret_enc from meadow.idp_configs
+	rows, err = tx.Query(ctx, `select workspace_id, client_secret_enc from flutics.idp_configs
 		where client_secret_enc is not null and length(client_secret_enc) > 0 for update`)
 	if err != nil {
 		return rep, err
@@ -100,14 +100,14 @@ func (s *Service) Reseal(ctx context.Context) (ResealReport, error) {
 		if err != nil {
 			return rep, err
 		}
-		if _, err := tx.Exec(ctx, `update meadow.idp_configs set client_secret_enc = $2 where workspace_id = $1`, r.ws, next); err != nil {
+		if _, err := tx.Exec(ctx, `update flutics.idp_configs set client_secret_enc = $2 where workspace_id = $1`, r.ws, next); err != nil {
 			return rep, err
 		}
 		rep.IdPConfigs++
 	}
 
 	conns := []sealedID{}
-	rows, err = tx.Query(ctx, `select id, oauth_client_secret_enc from meadow.connections
+	rows, err = tx.Query(ctx, `select id, oauth_client_secret_enc from flutics.connections
 		where oauth_client_secret_enc is not null and length(oauth_client_secret_enc) > 0 for update`)
 	if err != nil {
 		return rep, err
@@ -134,14 +134,14 @@ func (s *Service) Reseal(ctx context.Context) (ResealReport, error) {
 		if err != nil {
 			return rep, err
 		}
-		if _, err := tx.Exec(ctx, `update meadow.connections set oauth_client_secret_enc = $2 where id = $1`, r.id, next); err != nil {
+		if _, err := tx.Exec(ctx, `update flutics.connections set oauth_client_secret_enc = $2 where id = $1`, r.id, next); err != nil {
 			return rep, err
 		}
 		rep.Connections++
 	}
 
 	dirRows := []sealedWS{}
-	rows, err = tx.Query(ctx, `select workspace_id, credentials_enc from meadow.directory_syncs
+	rows, err = tx.Query(ctx, `select workspace_id, credentials_enc from flutics.directory_syncs
 		where credentials_enc is not null and length(credentials_enc) > 0 for update`)
 	if err != nil {
 		return rep, err
@@ -168,7 +168,7 @@ func (s *Service) Reseal(ctx context.Context) (ResealReport, error) {
 		if err != nil {
 			return rep, err
 		}
-		if _, err := tx.Exec(ctx, `update meadow.directory_syncs set credentials_enc = $2 where workspace_id = $1`, r.ws, next); err != nil {
+		if _, err := tx.Exec(ctx, `update flutics.directory_syncs set credentials_enc = $2 where workspace_id = $1`, r.ws, next); err != nil {
 			return rep, err
 		}
 		rep.DirectorySyncs++

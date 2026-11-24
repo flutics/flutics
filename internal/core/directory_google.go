@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flutics/flutics/internal/db"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/meadow-platform/meadow/internal/db"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/jwt"
 )
@@ -248,20 +248,20 @@ func (s *Service) isWorkspaceOwner(ctx context.Context, wsID, userID string) boo
 		return false
 	}
 	var ok bool
-	s.DB.QueryRow(ctx, `select exists(select 1 from meadow.role_bindings where workspace_id = $1 and subject_type = 'user' and subject_id = $2 and role_id = $3)`,
+	s.DB.QueryRow(ctx, `select exists(select 1 from flutics.role_bindings where workspace_id = $1 and subject_type = 'user' and subject_id = $2 and role_id = $3)`,
 		wsID, userID, ownerRole).Scan(&ok)
 	return ok
 }
 
 func (s *Service) countUserWorkspaces(ctx context.Context, userID string) int {
 	var n int
-	s.DB.QueryRow(ctx, `select count(*) from meadow.workspace_members where user_id = $1`, userID).Scan(&n)
+	s.DB.QueryRow(ctx, `select count(*) from flutics.workspace_members where user_id = $1`, userID).Scan(&n)
 	return n
 }
 
 func (s *Service) hasGoogleWorkspaceMembership(ctx context.Context, wsID, userID string) bool {
 	var ok bool
-	s.DB.QueryRow(ctx, `select exists(select 1 from meadow.workspace_members where workspace_id = $1 and user_id = $2 and source = 'google')`, wsID, userID).Scan(&ok)
+	s.DB.QueryRow(ctx, `select exists(select 1 from flutics.workspace_members where workspace_id = $1 and user_id = $2 and source = 'google')`, wsID, userID).Scan(&ok)
 	return ok
 }
 
@@ -283,7 +283,7 @@ func (s *Service) suspendForDirectory(ctx context.Context, userID string) error 
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `update meadow.users set status = 'suspended', directory_suspended = true where id = $1`, userID); err != nil {
+	if _, err := tx.Exec(ctx, `update flutics.users set status = 'suspended', directory_suspended = true where id = $1`, userID); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -294,7 +294,7 @@ func (s *Service) suspendForDirectory(ctx context.Context, userID string) error 
 
 func (s *Service) reactivateFromDirectory(ctx context.Context, userID string) error {
 	var dirSusp bool
-	if err := s.DB.QueryRow(ctx, `select directory_suspended from meadow.users where id = $1`, userID).Scan(&dirSusp); err != nil {
+	if err := s.DB.QueryRow(ctx, `select directory_suspended from flutics.users where id = $1`, userID).Scan(&dirSusp); err != nil {
 		return err
 	}
 	if !dirSusp {
@@ -305,7 +305,7 @@ func (s *Service) reactivateFromDirectory(ctx context.Context, userID string) er
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `update meadow.users set status = 'active', directory_suspended = false where id = $1`, userID); err != nil {
+	if _, err := tx.Exec(ctx, `update flutics.users set status = 'active', directory_suspended = false where id = $1`, userID); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -313,7 +313,7 @@ func (s *Service) reactivateFromDirectory(ctx context.Context, userID string) er
 
 func reloadWorkspaceMembers(ctx context.Context, s *Service, wsID string) (map[string]bool, error) {
 	out := map[string]bool{}
-	mrows, err := s.DB.Query(ctx, `select user_id from meadow.workspace_members where workspace_id = $1`, wsID)
+	mrows, err := s.DB.Query(ctx, `select user_id from flutics.workspace_members where workspace_id = $1`, wsID)
 	if err != nil {
 		return nil, err
 	}
@@ -337,7 +337,7 @@ func (s *Service) applyGoogleDirectory(ctx context.Context, w *Workspace, users 
 	memberRole := s.BuiltinRoleID(ctx, "Member")
 	activeGoogle := map[string]bool{}
 	wsMembers := map[string]bool{}
-	mrows, err := s.DB.Query(ctx, `select user_id from meadow.workspace_members where workspace_id = $1`, w.ID)
+	mrows, err := s.DB.Query(ctx, `select user_id from flutics.workspace_members where workspace_id = $1`, w.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -381,7 +381,7 @@ func (s *Service) applyGoogleDirectory(ctx context.Context, w *Workspace, users 
 				continue
 			}
 			if u.ExternalID == nil || *u.ExternalID != ext {
-				s.DB.Exec(ctx, `update meadow.users set external_id = $2 where id = $1 and source = 'google'`, u.ID, ext)
+				s.DB.Exec(ctx, `update flutics.users set external_id = $2 where id = $1 and source = 'google'`, u.ID, ext)
 			}
 		}
 
@@ -420,8 +420,8 @@ func (s *Service) applyGoogleDirectory(ctx context.Context, w *Workspace, users 
 		id, status string
 	}
 	var googleMembers []sweepRow
-	rows, err := s.DB.Query(ctx, `select u.id, u.status from meadow.users u
-		join meadow.workspace_members wm on wm.user_id = u.id
+	rows, err := s.DB.Query(ctx, `select u.id, u.status from flutics.users u
+		join flutics.workspace_members wm on wm.user_id = u.id
 		where wm.workspace_id = $1 and wm.source = 'google'`, w.ID)
 	if err != nil {
 		return nil, err
@@ -538,7 +538,7 @@ func (s *Service) applyGoogleDirectory(ctx context.Context, w *Workspace, users 
 // DirectorySyncJob runs enabled workspace syncs under a cluster advisory lock.
 func (s *Service) DirectorySyncJob(ctx context.Context) error {
 	ok, err := db.TryWithLock(ctx, s.DB, db.LockDirectorySync, func(*pgxpool.Conn) error {
-		rows, err := s.DB.Query(ctx, `select workspace_id from meadow.directory_syncs where enabled and credentials_enc is not null and admin_email <> ''`)
+		rows, err := s.DB.Query(ctx, `select workspace_id from flutics.directory_syncs where enabled and credentials_enc is not null and admin_email <> ''`)
 		if err != nil {
 			return err
 		}
@@ -549,7 +549,7 @@ func (s *Service) DirectorySyncJob(ctx context.Context) error {
 				return err
 			}
 			var due bool
-			s.DB.QueryRow(ctx, `select last_run_at is null or last_run_at + make_interval(secs => sync_every_seconds) <= now() from meadow.directory_syncs where workspace_id = $1`, wsID).Scan(&due)
+			s.DB.QueryRow(ctx, `select last_run_at is null or last_run_at + make_interval(secs => sync_every_seconds) <= now() from flutics.directory_syncs where workspace_id = $1`, wsID).Scan(&due)
 			if !due {
 				continue
 			}

@@ -12,10 +12,10 @@ import (
 
 const sealVersion byte = 0x01
 
-// DefaultPreviousSecretTTL is how long JWT and HMAC verifiers accept MEADOW_PREVIOUS_SECRET after process start.
+// DefaultPreviousSecretTTL is how long JWT and HMAC verifiers accept FLUTICS_PREVIOUS_SECRET after process start.
 const DefaultPreviousSecretTTL = 15 * time.Minute
 
-// KeyRing holds the current and optional previous MEADOW_SECRET values for
+// KeyRing holds the current and optional previous FLUTICS_SECRET values for
 // encryption, JWT signing, and HMAC verification during rotation.
 type KeyRing struct {
 	Current      string
@@ -41,7 +41,7 @@ func (k KeyRing) WithStartedAt(t time.Time) KeyRing {
 	return k
 }
 
-// WithPreviousTTL overrides MEADOW_PREVIOUS_SECRET_TTL for tests.
+// WithPreviousTTL overrides FLUTICS_PREVIOUS_SECRET_TTL for tests.
 func (k KeyRing) WithPreviousTTL(d time.Duration) KeyRing {
 	k.previousTTL = d
 	return k
@@ -55,12 +55,12 @@ func (k KeyRing) WithSealPrefixed(b bool) KeyRing {
 
 // KeyID derives a stable 32-bit id from a secret (stored in sealed blobs and JWT kid).
 func KeyID(secret string) uint32 {
-	h := sha256.Sum256([]byte("meadow-key-id:" + secret))
+	h := sha256.Sum256([]byte("flutics-key-id:" + secret))
 	return binary.BigEndian.Uint32(h[:4])
 }
 
 func encKey(secret string) []byte {
-	h := sha256.Sum256([]byte("meadow-enc:" + secret))
+	h := sha256.Sum256([]byte("flutics-enc:" + secret))
 	return h[:]
 }
 

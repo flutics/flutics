@@ -14,9 +14,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/meadow-platform/meadow/internal/auth"
-	"github.com/meadow-platform/meadow/internal/events"
-	"github.com/meadow-platform/meadow/internal/rbac"
+	"github.com/flutics/flutics/internal/auth"
+	"github.com/flutics/flutics/internal/events"
+	"github.com/flutics/flutics/internal/rbac"
 )
 
 const SettingOAuth = "oauth"
@@ -40,8 +40,8 @@ var MCPOAuthScopes = []string{
 var DefaultMCPOAuthScopes = MCPOAuthScopes
 
 const (
-	oauthAccessPrefix       = "mdw_oat_"
-	oauthRefreshPrefix      = "mdw_ort_"
+	oauthAccessPrefix       = "flt_oat_"
+	oauthRefreshPrefix      = "flt_ort_"
 	oauthAccessTTL          = time.Hour
 	oauthRefreshTTL         = 30 * 24 * time.Hour
 	oauthCodeTTL            = 5 * time.Minute
@@ -99,7 +99,7 @@ func (s *Service) OAuthConfig(ctx context.Context) OAuthConfig {
 func (s *Service) oauthConfig(ctx context.Context) OAuthConfig {
 	c := OAuthConfig{DCREnabled: true}
 	var cfg map[string]any
-	err := s.DB.QueryRow(ctx, `select config from meadow.instance_settings where key = $1`, SettingOAuth).Scan(&cfg)
+	err := s.DB.QueryRow(ctx, `select config from flutics.instance_settings where key = $1`, SettingOAuth).Scan(&cfg)
 	if err != nil || cfg == nil {
 		return c
 	}
@@ -111,7 +111,7 @@ func (s *Service) oauthConfig(ctx context.Context) OAuthConfig {
 
 func (s *Service) PutOAuthConfig(ctx context.Context, by string, c OAuthConfig) error {
 	cfg := map[string]any{"dcr_enabled": c.DCREnabled}
-	_, err := s.DB.Exec(ctx, `insert into meadow.instance_settings(key, config, secrets_enc, updated_by, updated_at)
+	_, err := s.DB.Exec(ctx, `insert into flutics.instance_settings(key, config, secrets_enc, updated_by, updated_at)
 		values ($1,$2,'', $3, now())
 		on conflict (key) do update set config = excluded.config, updated_by = excluded.updated_by, updated_at = now()`,
 		SettingOAuth, cfg, nullable(by))
@@ -281,7 +281,7 @@ func (s *Service) createOAuthClient(ctx context.Context, id, name string, redire
 	rawSecret := ""
 	if authMethod != "none" {
 		if secret == "" {
-			rawSecret = auth.NewToken("mdw_ocs_")
+			rawSecret = auth.NewToken("flt_ocs_")
 		} else {
 			rawSecret = secret
 		}
@@ -291,7 +291,7 @@ func (s *Service) createOAuthClient(ctx context.Context, id, name string, redire
 		id = events.NewID()
 	}
 	c := &OAuthClient{}
-	err = s.DB.QueryRow(ctx, `insert into meadow.oauth_clients(id, name, redirect_uris, token_endpoint_auth_method, secret_hash, manual)
+	err = s.DB.QueryRow(ctx, `insert into flutics.oauth_clients(id, name, redirect_uris, token_endpoint_auth_method, secret_hash, manual)
 		values ($1,$2,$3,$4,$5,$6) returning id, name, redirect_uris, token_endpoint_auth_method, disabled, manual, secret_hash is not null, created_at`,
 		id, name, redirectURIs, authMethod, secretHash, manual).Scan(
 		&c.ID, &c.Name, &c.RedirectURIs, &c.TokenEndpointAuthMethod, &c.Disabled, &c.Manual, &c.HasSecret, &c.CreatedAt)
@@ -305,7 +305,7 @@ func (s *Service) createOAuthClient(ctx context.Context, id, name string, redire
 
 func (s *Service) ListOAuthClients(ctx context.Context) ([]OAuthClient, error) {
 	rows, err := s.DB.Query(ctx, `select id, name, redirect_uris, token_endpoint_auth_method, disabled, manual, secret_hash is not null, created_at
-		from meadow.oauth_clients order by created_at desc`)
+		from flutics.oauth_clients order by created_at desc`)
 	if err != nil {
 		return nil, err
 	}
@@ -324,7 +324,7 @@ func (s *Service) ListOAuthClients(ctx context.Context) ([]OAuthClient, error) {
 func (s *Service) GetOAuthClient(ctx context.Context, id string) (*OAuthClient, error) {
 	c := &OAuthClient{}
 	err := s.DB.QueryRow(ctx, `select id, name, redirect_uris, token_endpoint_auth_method, disabled, manual, secret_hash is not null, created_at
-		from meadow.oauth_clients where id = $1`, id).Scan(
+		from flutics.oauth_clients where id = $1`, id).Scan(
 		&c.ID, &c.Name, &c.RedirectURIs, &c.TokenEndpointAuthMethod, &c.Disabled, &c.Manual, &c.HasSecret, &c.CreatedAt)
 	if err != nil {
 		return nil, ErrNotFound
@@ -333,7 +333,7 @@ func (s *Service) GetOAuthClient(ctx context.Context, id string) (*OAuthClient, 
 }
 
 func (s *Service) SetOAuthClientDisabled(ctx context.Context, id string, disabled bool, by string) error {
-	tag, err := s.DB.Exec(ctx, `update meadow.oauth_clients set disabled = $2 where id = $1`, id, disabled)
+	tag, err := s.DB.Exec(ctx, `update flutics.oauth_clients set disabled = $2 where id = $1`, id, disabled)
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
@@ -352,7 +352,7 @@ func (s *Service) DeleteOAuthClient(ctx context.Context, id string, by string) e
 		slog.ErrorContext(ctx, "oauth revoke client tokens on delete", "client_id", id, "err", err)
 		return err
 	}
-	tag, err := s.DB.Exec(ctx, `delete from meadow.oauth_clients where id = $1`, id)
+	tag, err := s.DB.Exec(ctx, `delete from flutics.oauth_clients where id = $1`, id)
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
@@ -368,10 +368,10 @@ func (s *Service) revokeOAuthClientTokens(ctx context.Context, clientID string) 
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if _, err = tx.Exec(ctx, `update meadow.oauth_access_tokens set revoked_at = now() where client_id = $1 and revoked_at is null`, clientID); err != nil {
+	if _, err = tx.Exec(ctx, `update flutics.oauth_access_tokens set revoked_at = now() where client_id = $1 and revoked_at is null`, clientID); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, `update meadow.oauth_refresh_tokens set revoked_at = now() where client_id = $1 and revoked_at is null`, clientID); err != nil {
+	if _, err = tx.Exec(ctx, `update flutics.oauth_refresh_tokens set revoked_at = now() where client_id = $1 and revoked_at is null`, clientID); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -384,13 +384,13 @@ func (s *Service) RevokeOAuthForUser(ctx context.Context, userID string) error {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if _, err = tx.Exec(ctx, `update meadow.oauth_grants set revoked_at = now() where user_id = $1 and revoked_at is null`, userID); err != nil {
+	if _, err = tx.Exec(ctx, `update flutics.oauth_grants set revoked_at = now() where user_id = $1 and revoked_at is null`, userID); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, `update meadow.oauth_access_tokens set revoked_at = now() where user_id = $1 and revoked_at is null`, userID); err != nil {
+	if _, err = tx.Exec(ctx, `update flutics.oauth_access_tokens set revoked_at = now() where user_id = $1 and revoked_at is null`, userID); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, `update meadow.oauth_refresh_tokens set revoked_at = now() where user_id = $1 and revoked_at is null`, userID); err != nil {
+	if _, err = tx.Exec(ctx, `update flutics.oauth_refresh_tokens set revoked_at = now() where user_id = $1 and revoked_at is null`, userID); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -398,7 +398,7 @@ func (s *Service) RevokeOAuthForUser(ctx context.Context, userID string) error {
 
 func (s *Service) OAuthClientSecretOK(ctx context.Context, id, secret string) bool {
 	var hash []byte
-	err := s.DB.QueryRow(ctx, `select secret_hash from meadow.oauth_clients where id = $1 and not disabled`, id).Scan(&hash)
+	err := s.DB.QueryRow(ctx, `select secret_hash from flutics.oauth_clients where id = $1 and not disabled`, id).Scan(&hash)
 	if err != nil || len(hash) == 0 {
 		return false
 	}
@@ -421,8 +421,8 @@ func (s *Service) OAuthRedirectOK(ctx context.Context, clientID, redirect string
 func (s *Service) GetOAuthGrant(ctx context.Context, userID, clientID string) (*OAuthGrant, error) {
 	g := &OAuthGrant{ClientID: clientID}
 	err := s.DB.QueryRow(ctx, `select g.id, g.workspace_id, w.slug, g.scopes, g.created_at, c.name
-		from meadow.oauth_grants g join meadow.oauth_clients c on c.id = g.client_id
-		left join meadow.workspaces w on w.id = g.workspace_id
+		from flutics.oauth_grants g join flutics.oauth_clients c on c.id = g.client_id
+		left join flutics.workspaces w on w.id = g.workspace_id
 		where g.user_id = $1 and g.client_id = $2 and g.revoked_at is null`, userID, clientID).Scan(
 		&g.ID, &g.WorkspaceID, &g.Workspace, &g.Scopes, &g.CreatedAt, &g.ClientName)
 	if err != nil {
@@ -433,8 +433,8 @@ func (s *Service) GetOAuthGrant(ctx context.Context, userID, clientID string) (*
 
 func (s *Service) ListOAuthGrants(ctx context.Context, userID string) ([]OAuthGrant, error) {
 	rows, err := s.DB.Query(ctx, `select g.id, g.client_id, c.name, g.workspace_id, w.slug, g.scopes, g.created_at
-		from meadow.oauth_grants g join meadow.oauth_clients c on c.id = g.client_id
-		left join meadow.workspaces w on w.id = g.workspace_id
+		from flutics.oauth_grants g join flutics.oauth_clients c on c.id = g.client_id
+		left join flutics.workspaces w on w.id = g.workspace_id
 		where g.user_id = $1 and g.revoked_at is null order by g.created_at desc`, userID)
 	if err != nil {
 		return nil, err
@@ -458,22 +458,22 @@ func (s *Service) UpsertOAuthGrant(ctx context.Context, userID, clientID, worksp
 	}
 	_ = workspaceID // legacy consent param; grants are not workspace-scoped
 	var id string
-	err = s.DB.QueryRow(ctx, `insert into meadow.oauth_grants(user_id, client_id, workspace_id, scopes)
+	err = s.DB.QueryRow(ctx, `insert into flutics.oauth_grants(user_id, client_id, workspace_id, scopes)
 		values ($1,$2,null,$3)
 		on conflict (user_id, client_id) do update set workspace_id = null, scopes = excluded.scopes, revoked_at = null
 		returning id`, userID, clientID, scopes).Scan(&id)
 	if err != nil {
 		return "", err
 	}
-	s.DB.Exec(ctx, `update meadow.oauth_access_tokens set revoked_at = now() where grant_id = $1::uuid and revoked_at is null`, id)
-	s.DB.Exec(ctx, `update meadow.oauth_refresh_tokens set revoked_at = now() where grant_id = $1::uuid and revoked_at is null`, id)
+	s.DB.Exec(ctx, `update flutics.oauth_access_tokens set revoked_at = now() where grant_id = $1::uuid and revoked_at is null`, id)
+	s.DB.Exec(ctx, `update flutics.oauth_refresh_tokens set revoked_at = now() where grant_id = $1::uuid and revoked_at is null`, id)
 	s.Audit(ctx, "", userID, "", "oauth.consent", clientID, map[string]any{"scopes": scopes})
 	return id, nil
 }
 
 func (s *Service) RevokeOAuthGrant(ctx context.Context, userID, grantID string) error {
 	var clientID string
-	err := s.DB.QueryRow(ctx, `select client_id from meadow.oauth_grants where id = $1 and user_id = $2 and revoked_at is null`, grantID, userID).Scan(&clientID)
+	err := s.DB.QueryRow(ctx, `select client_id from flutics.oauth_grants where id = $1 and user_id = $2 and revoked_at is null`, grantID, userID).Scan(&clientID)
 	if err != nil {
 		return ErrNotFound
 	}
@@ -482,15 +482,15 @@ func (s *Service) RevokeOAuthGrant(ctx context.Context, userID, grantID string) 
 		return err
 	}
 	defer tx.Rollback(ctx)
-	_, err = tx.Exec(ctx, `update meadow.oauth_grants set revoked_at = now() where id = $1`, grantID)
+	_, err = tx.Exec(ctx, `update flutics.oauth_grants set revoked_at = now() where id = $1`, grantID)
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `update meadow.oauth_access_tokens set revoked_at = now() where grant_id = $1 and revoked_at is null`, grantID)
+	_, err = tx.Exec(ctx, `update flutics.oauth_access_tokens set revoked_at = now() where grant_id = $1 and revoked_at is null`, grantID)
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `update meadow.oauth_refresh_tokens set revoked_at = now() where grant_id = $1 and revoked_at is null`, grantID)
+	_, err = tx.Exec(ctx, `update flutics.oauth_refresh_tokens set revoked_at = now() where grant_id = $1 and revoked_at is null`, grantID)
 	if err != nil {
 		return err
 	}
@@ -520,10 +520,10 @@ func (s *Service) IssueOAuthAuthCode(ctx context.Context, grantID string, in OAu
 	if !s.OAuthRedirectOK(ctx, in.ClientID, in.RedirectURI) {
 		return "", oauthErrf(400, "invalid_grant", "invalid redirect_uri")
 	}
-	raw := auth.NewToken("mdw_oac_")
+	raw := auth.NewToken("flt_oac_")
 	familyID := events.NewID()
 	exp := time.Now().Add(oauthCodeTTL)
-	_, err = s.DB.Exec(ctx, `insert into meadow.oauth_authorization_codes(code_hash, client_id, grant_id, user_id, redirect_uri, scopes, resource, workspace_id, code_challenge, expires_at, family_id)
+	_, err = s.DB.Exec(ctx, `insert into flutics.oauth_authorization_codes(code_hash, client_id, grant_id, user_id, redirect_uri, scopes, resource, workspace_id, code_challenge, expires_at, family_id)
 		values ($1,$2,$3,$4,$5,$6,$7,null,$8,$9,$10)`,
 		auth.HashToken(raw), in.ClientID, grantID, in.UserID, in.RedirectURI, scopes, in.Resource, in.CodeChallenge, exp, familyID)
 	if err != nil {
@@ -553,7 +553,7 @@ func (s *Service) RedeemOAuthAuthCode(ctx context.Context, code, clientID, redir
 	var ws *string
 	var familyID *string
 	err := s.DB.QueryRow(ctx, `select grant_id, user_id, client_id, redirect_uri, scopes, resource, code_challenge, used_at, expires_at, workspace_id, family_id::text
-		from meadow.oauth_authorization_codes where code_hash = $1`, h).Scan(
+		from flutics.oauth_authorization_codes where code_hash = $1`, h).Scan(
 		&red.GrantID, &red.UserID, &red.ClientID, &red.RedirectURI, &red.Scopes, &red.Resource, &challenge, &used, &exp, &ws, &familyID)
 	if err != nil {
 		return nil, oauthErrf(400, "invalid_grant", "invalid authorization code")
@@ -574,7 +574,7 @@ func (s *Service) RedeemOAuthAuthCode(ctx context.Context, code, clientID, redir
 	if !verifyPKCE(verifier, challenge) {
 		return nil, oauthErrf(400, "invalid_grant", "invalid code_verifier")
 	}
-	tag, err := s.DB.Exec(ctx, `update meadow.oauth_authorization_codes set used_at = now() where code_hash = $1 and used_at is null`, h)
+	tag, err := s.DB.Exec(ctx, `update flutics.oauth_authorization_codes set used_at = now() where code_hash = $1 and used_at is null`, h)
 	if err != nil || tag.RowsAffected() == 0 {
 		if familyID != nil && *familyID != "" {
 			s.revokeOAuthTokenFamily(ctx, *familyID)
@@ -656,10 +656,10 @@ func (s *Service) IssueOAuthTokensFromRefresh(ctx context.Context, rawRefresh, c
 	var grantScopes []string
 	var grantRevoked *time.Time
 	err := s.DB.QueryRow(ctx, `select r.grant_id, r.user_id, r.family_id::text, r.scopes, r.resource, r.revoked_at, r.expires_at, g.scopes, g.revoked_at
-		from meadow.oauth_refresh_tokens r
-		join meadow.oauth_grants g on g.id = r.grant_id
-		join meadow.oauth_clients c on c.id = r.client_id
-		join meadow.users u on u.id = r.user_id
+		from flutics.oauth_refresh_tokens r
+		join flutics.oauth_grants g on g.id = r.grant_id
+		join flutics.oauth_clients c on c.id = r.client_id
+		join flutics.users u on u.id = r.user_id
 		where r.token_hash = $1 and r.client_id = $2 and u.status = 'active' and g.revoked_at is null and not c.disabled`, h, clientID).Scan(
 		&grantID, &userID, &familyID, &scopes, &resource, &revoked, &exp, &grantScopes, &grantRevoked)
 	if err != nil {
@@ -680,7 +680,7 @@ func (s *Service) IssueOAuthTokensFromRefresh(ctx context.Context, rawRefresh, c
 	if time.Now().After(exp) {
 		return nil, oauthErrf(400, "invalid_grant", "refresh token expired")
 	}
-	tag, err := s.DB.Exec(ctx, `update meadow.oauth_refresh_tokens set revoked_at = now() where token_hash = $1 and revoked_at is null`, h)
+	tag, err := s.DB.Exec(ctx, `update flutics.oauth_refresh_tokens set revoked_at = now() where token_hash = $1 and revoked_at is null`, h)
 	if err != nil || tag.RowsAffected() == 0 {
 		s.revokeOAuthTokenFamily(ctx, familyID)
 		s.Audit(ctx, "", userID, "", "oauth.refresh.reuse", clientID, map[string]any{"family_id": familyID})
@@ -690,9 +690,9 @@ func (s *Service) IssueOAuthTokensFromRefresh(ctx context.Context, rawRefresh, c
 }
 
 func (s *Service) revokeOAuthTokenFamily(ctx context.Context, familyID string) {
-	s.DB.Exec(ctx, `update meadow.oauth_refresh_tokens set revoked_at = now() where family_id = $1::uuid and revoked_at is null`, familyID)
+	s.DB.Exec(ctx, `update flutics.oauth_refresh_tokens set revoked_at = now() where family_id = $1::uuid and revoked_at is null`, familyID)
 	var grantIDs []string
-	rows, _ := s.DB.Query(ctx, `select distinct grant_id::text from meadow.oauth_refresh_tokens where family_id = $1::uuid`, familyID)
+	rows, _ := s.DB.Query(ctx, `select distinct grant_id::text from flutics.oauth_refresh_tokens where family_id = $1::uuid`, familyID)
 	for rows != nil && rows.Next() {
 		var g string
 		rows.Scan(&g)
@@ -702,7 +702,7 @@ func (s *Service) revokeOAuthTokenFamily(ctx context.Context, familyID string) {
 		rows.Close()
 	}
 	for _, g := range grantIDs {
-		s.DB.Exec(ctx, `update meadow.oauth_access_tokens set revoked_at = now() where grant_id = $1::uuid and revoked_at is null`, g)
+		s.DB.Exec(ctx, `update flutics.oauth_access_tokens set revoked_at = now() where grant_id = $1::uuid and revoked_at is null`, g)
 	}
 }
 
@@ -719,13 +719,13 @@ func (s *Service) mintOAuthTokens(ctx context.Context, grantID, userID, clientID
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	_, err = tx.Exec(ctx, `insert into meadow.oauth_access_tokens(token_hash, prefix, grant_id, client_id, user_id, scopes, resource, workspace_id, expires_at)
+	_, err = tx.Exec(ctx, `insert into flutics.oauth_access_tokens(token_hash, prefix, grant_id, client_id, user_id, scopes, resource, workspace_id, expires_at)
 		values ($1,$2,$3,$4,$5,$6,$7,null,$8)`,
 		auth.HashToken(accessRaw), accessRaw[:12], grantID, clientID, userID, scopes, resource, accessExp)
 	if err != nil {
 		return nil, err
 	}
-	_, err = tx.Exec(ctx, `insert into meadow.oauth_refresh_tokens(token_hash, family_id, grant_id, client_id, user_id, scopes, resource, workspace_id, expires_at)
+	_, err = tx.Exec(ctx, `insert into flutics.oauth_refresh_tokens(token_hash, family_id, grant_id, client_id, user_id, scopes, resource, workspace_id, expires_at)
 		values ($1,$2,$3,$4,$5,$6,$7,null,$8)`,
 		auth.HashToken(refreshRaw), familyID, grantID, clientID, userID, scopes, resource, refreshExp)
 	if err != nil {
@@ -753,10 +753,10 @@ func (s *Service) OAuthAccessTokenByRaw(ctx context.Context, raw string, expectR
 	var revoked *time.Time
 	var wsID *string
 	err := s.DB.QueryRow(ctx, `select t.id::text, t.user_id::text, t.client_id, t.grant_id::text, t.workspace_id::text, t.scopes, t.resource, t.prefix, t.expires_at, t.revoked_at
-		from meadow.oauth_access_tokens t
-		join meadow.users u on u.id = t.user_id
-		join meadow.oauth_grants g on g.id = t.grant_id
-		join meadow.oauth_clients c on c.id = t.client_id
+		from flutics.oauth_access_tokens t
+		join flutics.users u on u.id = t.user_id
+		join flutics.oauth_grants g on g.id = t.grant_id
+		join flutics.oauth_clients c on c.id = t.client_id
 		where t.token_hash = $1 and u.status = 'active' and g.revoked_at is null and not c.disabled`, auth.HashToken(raw)).Scan(
 		&t.ID, &t.UserID, &t.ClientID, &t.GrantID, &wsID, &t.Scopes, &t.Resource, &t.Prefix, &exp, &revoked)
 	if wsID != nil && *wsID != "" {
@@ -781,7 +781,7 @@ func (s *Service) RevokeOAuthToken(ctx context.Context, raw, clientID string) er
 	}
 	h := auth.HashToken(raw)
 	if strings.HasPrefix(raw, oauthAccessPrefix) {
-		tag, _ := s.DB.Exec(ctx, `update meadow.oauth_access_tokens set revoked_at = now() where token_hash = $1 and client_id = $2 and revoked_at is null`, h, clientID)
+		tag, _ := s.DB.Exec(ctx, `update flutics.oauth_access_tokens set revoked_at = now() where token_hash = $1 and client_id = $2 and revoked_at is null`, h, clientID)
 		if tag.RowsAffected() > 0 {
 			s.Audit(ctx, "", "", "", "oauth.token.revoke", clientID, map[string]any{"kind": "access"})
 		}
@@ -789,7 +789,7 @@ func (s *Service) RevokeOAuthToken(ctx context.Context, raw, clientID string) er
 	}
 	if strings.HasPrefix(raw, oauthRefreshPrefix) {
 		var family string
-		err := s.DB.QueryRow(ctx, `select family_id::text from meadow.oauth_refresh_tokens where token_hash = $1 and client_id = $2`, h, clientID).Scan(&family)
+		err := s.DB.QueryRow(ctx, `select family_id::text from flutics.oauth_refresh_tokens where token_hash = $1 and client_id = $2`, h, clientID).Scan(&family)
 		if err == nil {
 			s.revokeOAuthTokenFamily(ctx, family)
 			s.Audit(ctx, "", "", "", "oauth.token.revoke", clientID, map[string]any{"kind": "refresh"})
@@ -802,9 +802,9 @@ func (s *Service) RevokeOAuthToken(ctx context.Context, raw, clientID string) er
 // OAuthDCRClientsCleanupJob deletes stale dynamically registered clients with no grants.
 func (s *Service) OAuthDCRClientsCleanupJob(ctx context.Context) error {
 	cutoff := time.Now().Add(-oauthDCRClientMaxAge)
-	tag, err := s.DB.Exec(ctx, `delete from meadow.oauth_clients c
+	tag, err := s.DB.Exec(ctx, `delete from flutics.oauth_clients c
 		where not c.manual and c.created_at < $1
-		and not exists (select 1 from meadow.oauth_grants g where g.client_id = c.id)`, cutoff)
+		and not exists (select 1 from flutics.oauth_grants g where g.client_id = c.id)`, cutoff)
 	if err == nil && tag.RowsAffected() > 0 {
 		s.Audit(ctx, "", "", "", "oauth.client.cleanup", "", map[string]any{"removed": tag.RowsAffected()})
 	}

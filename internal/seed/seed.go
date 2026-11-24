@@ -6,8 +6,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/rbac"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/rbac"
 )
 
 // AdminEmail is the seeded development administrator.
@@ -28,7 +28,7 @@ var people = []person{
 // Run seeds the database if the Acme org does not exist yet.
 func Run(ctx context.Context, s *core.Service, password string) error {
 	var exists bool
-	if err := s.DB.QueryRow(ctx, `select exists(select 1 from meadow.orgs where slug = 'acme')`).Scan(&exists); err != nil {
+	if err := s.DB.QueryRow(ctx, `select exists(select 1 from flutics.orgs where slug = 'acme')`).Scan(&exists); err != nil {
 		return err
 	}
 	if exists {
@@ -38,7 +38,7 @@ func Run(ctx context.Context, s *core.Service, password string) error {
 		return err
 	}
 	var orgID string
-	if err := s.DB.QueryRow(ctx, `insert into meadow.orgs(slug, name) values ('acme', 'Acme') returning id`).Scan(&orgID); err != nil {
+	if err := s.DB.QueryRow(ctx, `insert into flutics.orgs(slug, name) values ('acme', 'Acme') returning id`).Scan(&orgID); err != nil {
 		return err
 	}
 	ids := map[string]string{}
@@ -49,7 +49,7 @@ func Run(ctx context.Context, s *core.Service, password string) error {
 		}
 		ids[p.key] = u.ID
 	}
-	s.DB.Exec(ctx, `update meadow.users set source = 'scim', external_id = 'entra-' || left(id::text, 8) where email in ('sam@acme.test','taylor@acme.test','alex@acme.test','jordan@acme.test','casey@acme.test')`)
+	s.DB.Exec(ctx, `update flutics.users set source = 'scim', external_id = 'entra-' || left(id::text, 8) where email in ('sam@acme.test','taylor@acme.test','alex@acme.test','jordan@acme.test','casey@acme.test')`)
 
 	sales, err := s.CreateWorkspace(ctx, orgID, "Acme Sales", "acme-sales", ids["admin"])
 	if err != nil {

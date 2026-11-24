@@ -8,8 +8,8 @@ func TestWebhookSigningSecretsOverlap(t *testing.T) {
 	if len(got) != 2 || got[0] != "cur" || got[1] != "prev" {
 		t.Fatalf("got %v", got)
 	}
-	t.Setenv("MEADOW_SECRET_MYHOOK", "action-cur")
-	t.Setenv("MEADOW_SECRET_MYHOOK_PREVIOUS", "action-prev")
+	t.Setenv("FLUTICS_SECRET_MYHOOK", "action-cur")
+	t.Setenv("FLUTICS_SECRET_MYHOOK_PREVIOUS", "action-prev")
 	got = WebhookSigningSecrets("myhook", cfg)
 	if len(got) != 2 || got[0] != "action-cur" || got[1] != "action-prev" {
 		t.Fatalf("action got %v", got)
@@ -17,7 +17,7 @@ func TestWebhookSigningSecretsOverlap(t *testing.T) {
 }
 
 func TestPreviousSecretEnvName(t *testing.T) {
-	t.Setenv("MEADOW_PREVIOUS_SECRET", "old-secret-value")
+	t.Setenv("FLUTICS_PREVIOUS_SECRET", "old-secret-value")
 	cfg := Load()
 	if cfg.PreviousSecret != "old-secret-value" {
 		t.Fatalf("PreviousSecret: %q", cfg.PreviousSecret)

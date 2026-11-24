@@ -64,7 +64,7 @@ func TestMapAPIErrorTable(t *testing.T) {
 		if len(e.Message) > 504 {
 			t.Fatalf("message not truncated: len=%d", len(e.Message))
 		}
-		if e.MeadowCode != tc.want || e.HTTPStatus != tc.st {
+		if e.FluticsCode != tc.want || e.HTTPStatus != tc.st {
 			t.Fatalf("%s: %+v", tc.code, e)
 		}
 	}

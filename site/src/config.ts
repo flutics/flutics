@@ -2,8 +2,8 @@
 const env = import.meta.env;
 const trim = (v: string | undefined, d: string) => (v && v.trim() ? v.trim().replace(/\/$/, '') : d);
 
-export const SITE_URL = trim(env.VITE_SITE_URL, 'https://meadow.example.com');
-export const APP_URL = trim(env.VITE_APP_URL, 'https://app.meadow.example.com');
+export const SITE_URL = trim(env.VITE_SITE_URL, 'https://flutics.example.com');
+export const APP_URL = trim(env.VITE_APP_URL, 'https://app.flutics.example.com');
 // Optional: contact links ("Talk to us", footer "Contact") are hidden when unset.
 export const CONTACT_URL = trim(env.VITE_CONTACT_URL, '');
 // Demo requests. `VITE_CONTACT_ENDPOINT` receives the form as JSON; when it is
@@ -19,4 +19,4 @@ export const WAITLIST_ENDPOINT = trim(env.VITE_WAITLIST_ENDPOINT, '');
 export const DEMO_URL = CONTACT_URL || '#demo';
 export const SELF_HOST_URL = REPO_URL || '#self-host';
 // Host shown in the fake browser frames around product screenshots.
-export const FRAME_HOST = 'meadow.app';
+export const FRAME_HOST = 'flutics.app';

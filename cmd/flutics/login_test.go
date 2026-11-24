@@ -10,15 +10,15 @@ import (
 	"testing"
 )
 
-// Built rather than written literally: a "mdw_pat_" string in source trips
+// Built rather than written literally: a "flt_pat_" string in source trips
 // secret scanners even when it is an obvious fixture.
-var testCLIToken = "mdw_pat_" + "test"
+var testCLIToken = "flt_pat_" + "test"
 
 func TestLoginWithoutWorkspaceFetchesWorkspacesWithToken(t *testing.T) {
-	t.Setenv("MEADOW_CONFIG_DIR", t.TempDir())
-	t.Setenv("MEADOW_PASSWORD", "ci-password")
-	t.Setenv("MEADOW_TOKEN", "")
-	t.Setenv("MEADOW_WORKSPACE", "")
+	t.Setenv("FLUTICS_CONFIG_DIR", t.TempDir())
+	t.Setenv("FLUTICS_PASSWORD", "ci-password")
+	t.Setenv("FLUTICS_TOKEN", "")
+	t.Setenv("FLUTICS_WORKSPACE", "")
 	var listed bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -66,7 +66,7 @@ func TestLoginWithoutWorkspaceFetchesWorkspacesWithToken(t *testing.T) {
 	if !listed {
 		t.Fatal("login did not fetch workspaces using its new token")
 	}
-	config, err := os.ReadFile(filepath.Join(os.Getenv("MEADOW_CONFIG_DIR"), "config.json"))
+	config, err := os.ReadFile(filepath.Join(os.Getenv("FLUTICS_CONFIG_DIR"), "config.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,10 +80,10 @@ func TestLoginWithoutWorkspaceFetchesWorkspacesWithToken(t *testing.T) {
 }
 
 func TestLoginSelectsOnlyWorkspace(t *testing.T) {
-	t.Setenv("MEADOW_CONFIG_DIR", t.TempDir())
-	t.Setenv("MEADOW_PASSWORD", "ci-password")
-	t.Setenv("MEADOW_TOKEN", "")
-	t.Setenv("MEADOW_WORKSPACE", "")
+	t.Setenv("FLUTICS_CONFIG_DIR", t.TempDir())
+	t.Setenv("FLUTICS_PASSWORD", "ci-password")
+	t.Setenv("FLUTICS_TOKEN", "")
+	t.Setenv("FLUTICS_WORKSPACE", "")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path == "/api/v1/auth/cli" {
@@ -100,7 +100,7 @@ func TestLoginSelectsOnlyWorkspace(t *testing.T) {
 	if err := login([]string{"--url", srv.URL, "--email", "user@example.test"}); err != nil {
 		t.Fatal(err)
 	}
-	config, err := os.ReadFile(filepath.Join(os.Getenv("MEADOW_CONFIG_DIR"), "config.json"))
+	config, err := os.ReadFile(filepath.Join(os.Getenv("FLUTICS_CONFIG_DIR"), "config.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

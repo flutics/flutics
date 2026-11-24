@@ -64,7 +64,7 @@ export function InstanceIdentityAdmin() {
     const payload: Record<string, unknown> = { ...oidc };
     if (!payload.client_secret) delete payload.client_secret;
     if (view.oidc.global) {
-      // The deployment reads the provider from MEADOW_OIDC_*; storing these
+      // The deployment reads the provider from FLUTICS_OIDC_*; storing these
       // fields would move the source of truth into the database.
       delete body.oidc;
     } else {
@@ -120,7 +120,7 @@ export function InstanceIdentityAdmin() {
           {view.oidc.instance && !view.oidc.global ? ' · instance-wide' : ''}
         </p>
         {view.oidc.global ? (
-          <p className="mini">This deployment reads the provider from MEADOW_OIDC_*. Change those environment variables to update it.</p>
+          <p className="mini">This deployment reads the provider from FLUTICS_OIDC_*. Change those environment variables to update it.</p>
         ) : (
           <>
             <div className="fld" style={{ marginBottom: 10 }}>
@@ -312,7 +312,7 @@ export function InstanceIdentityAdmin() {
           {view.scim_tokens.length ? 'Rotate token' : 'Generate token'}
         </button>
         <div style={{ marginTop: 14, fontSize: 12, color: 'var(--tx3)' }}>
-          Works with Microsoft Entra ID, Okta and any SCIM 2.0 directory. `meadow apply` manages the same settings from platform.yaml.
+          Works with Microsoft Entra ID, Okta and any SCIM 2.0 directory. `flutics apply` manages the same settings from platform.yaml.
         </div>
       </div>
     </div>

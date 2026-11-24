@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-const secretMarkerPrefix = "_mdwS_"
+const secretMarkerPrefix = "_fltS_"
 
 const (
 	secretSlotURL    = "url"

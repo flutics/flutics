@@ -15,7 +15,7 @@ func TestMigration0021SplitsLegacyCombinedDomain(t *testing.T) {
 	if err != nil {
 		t.Fatalf("postgres not available: %v", err)
 	}
-	dbName := "meadow_test_mig_0021"
+	dbName := "flutics_test_mig_0021"
 	conn.Exec(ctx, `drop database if exists `+dbName+` with (force)`)
 	if _, err := conn.Exec(ctx, `create database `+dbName); err != nil {
 		t.Fatal(err)
@@ -37,19 +37,19 @@ func TestMigration0021SplitsLegacyCombinedDomain(t *testing.T) {
 		t.Fatal(err)
 	}
 	var orgID, wsID string
-	if err := pool.QueryRow(ctx, `insert into meadow.orgs(slug, name) values ('t','t') returning id::text`).Scan(&orgID); err != nil {
+	if err := pool.QueryRow(ctx, `insert into flutics.orgs(slug, name) values ('t','t') returning id::text`).Scan(&orgID); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(ctx, `insert into meadow.workspaces(org_id, slug, name) values ($1,'ws','WS') returning id::text`, orgID).Scan(&wsID); err != nil {
+	if err := pool.QueryRow(ctx, `insert into flutics.workspaces(org_id, slug, name) values ($1,'ws','WS') returning id::text`, orgID).Scan(&wsID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `insert into meadow.workspace_sso_domains(domain, workspace_id) values ($1,$2)`, "legacy.one.test, legacy.two.test", wsID); err != nil {
+	if _, err := pool.Exec(ctx, `insert into flutics.workspace_sso_domains(domain, workspace_id) values ($1,$2)`, "legacy.one.test, legacy.two.test", wsID); err != nil {
 		t.Fatal(err)
 	}
 	if err := applyOneMigration(ctx, pool, "0021_sso_email_domains_split.sql"); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := pool.Query(ctx, `select domain from meadow.workspace_sso_domains where workspace_id = $1 order by domain`, wsID)
+	rows, err := pool.Query(ctx, `select domain from flutics.workspace_sso_domains where workspace_id = $1 order by domain`, wsID)
 	if err != nil {
 		t.Fatal(err)
 	}

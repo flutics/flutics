@@ -1,5 +1,5 @@
 // Package tracing wires OpenTelemetry traces to an OTLP/HTTP collector.
-// Tracing is off unless MEADOW_OTLP_ENDPOINT is set, so self-hosted instances
+// Tracing is off unless FLUTICS_OTLP_ENDPOINT is set, so self-hosted instances
 // pay nothing for it.
 package tracing
 
@@ -19,12 +19,12 @@ import (
 
 // Config is read from the environment by Load.
 type Config struct {
-	Endpoint string // MEADOW_OTLP_ENDPOINT, e.g. http://collector:4318
+	Endpoint string // FLUTICS_OTLP_ENDPOINT, e.g. http://collector:4318
 }
 
 // Load reads the tracing configuration from the environment.
 func Load() Config {
-	return Config{Endpoint: strings.TrimSpace(os.Getenv("MEADOW_OTLP_ENDPOINT"))}
+	return Config{Endpoint: strings.TrimSpace(os.Getenv("FLUTICS_OTLP_ENDPOINT"))}
 }
 
 // Enabled reports whether a collector is configured.
@@ -45,7 +45,7 @@ func Setup(ctx context.Context, c Config, version string) (func(context.Context)
 	}
 	res, err := resource.Merge(resource.Default(), resource.NewWithAttributes(
 		semconv.SchemaURL,
-		semconv.ServiceName("meadow"),
+		semconv.ServiceName("flutics"),
 		semconv.ServiceVersion(version),
 	))
 	if err != nil {

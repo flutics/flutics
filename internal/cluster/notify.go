@@ -10,10 +10,10 @@ import (
 
 // Notification channels.
 const (
-	ChanSettings = "meadow_settings"     // payload: setting key
-	ChanOutbox   = "meadow_outbox"       // new events to dispatch
-	ChanEmail    = "meadow_email"        // new email outbox rows
-	ChanApps     = "meadow_apps_changed" // payload: workspace id (agent tool lists)
+	ChanSettings = "flutics_settings"     // payload: setting key
+	ChanOutbox   = "flutics_outbox"       // new events to dispatch
+	ChanEmail    = "flutics_email"        // new email outbox rows
+	ChanApps     = "flutics_apps_changed" // payload: workspace id (agent tool lists)
 )
 
 // Notify sends a notification; inside a transaction it is delivered at commit.

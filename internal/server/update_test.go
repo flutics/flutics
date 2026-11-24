@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/updater"
-	"github.com/meadow-platform/meadow/internal/version"
+	"github.com/flutics/flutics/internal/updater"
+	"github.com/flutics/flutics/internal/version"
 )
 
 func TestUpdateAdminOnly(t *testing.T) {
@@ -34,9 +34,9 @@ func TestUpdateAdminOnly(t *testing.T) {
 func TestUpdateForceCheckHTTP(t *testing.T) {
 	e := setup(t)
 	owner := e.login("owner")
-	e.svc.Cfg.UpdateImage = "example/meadow"
+	e.svc.Cfg.UpdateImage = "example/flutics"
 	e.svc.Cfg.UpdateCheck = false
-	e.svc.Cfg.UpdateCheckOffBy = "MEADOW_UPDATE_CHECK"
+	e.svc.Cfg.UpdateCheckOffBy = "FLUTICS_UPDATE_CHECK"
 	version.Version = "v1.0.0"
 	u := updater.New(e.svc, nil)
 	u.SetTagFetcher(func(ctx context.Context, client *http.Client, image string) ([]string, error) {
@@ -60,7 +60,7 @@ func TestUpdateForceCheckHTTP(t *testing.T) {
 func TestUpdateCheckHTTP(t *testing.T) {
 	e := setup(t)
 	owner := e.login("owner")
-	e.svc.Cfg.UpdateImage = "example/meadow"
+	e.svc.Cfg.UpdateImage = "example/flutics"
 	e.svc.Cfg.UpdateCheck = true
 	e.svc.Cfg.UpdateCheckOffBy = ""
 	version.Version = "v1.0.0"
@@ -97,7 +97,7 @@ func TestUpdateApplyHTTP(t *testing.T) {
 	defer wt.Close()
 	script := filepath.Join(t.TempDir(), "pg_dump")
 	os.WriteFile(script, []byte("#!/bin/sh\nexit 0\n"), 0o755)
-	e.svc.Cfg.UpdateImage = "example/meadow"
+	e.svc.Cfg.UpdateImage = "example/flutics"
 	e.svc.Cfg.UpdateCheck = true
 	e.svc.Cfg.UpdateCheckOffBy = ""
 	e.svc.Cfg.UpdaterURL = wt.URL
@@ -145,7 +145,7 @@ func TestUpdateApplyInProgress(t *testing.T) {
 	defer wt.Close()
 	script := filepath.Join(t.TempDir(), "pg_dump")
 	os.WriteFile(script, []byte("#!/bin/sh\nexit 0\n"), 0o755)
-	e.svc.Cfg.UpdateImage = "example/meadow"
+	e.svc.Cfg.UpdateImage = "example/flutics"
 	e.svc.Cfg.UpdateCheck = true
 	e.svc.Cfg.UpdateCheckOffBy = ""
 	e.svc.Cfg.UpdaterURL = wt.URL
@@ -176,7 +176,7 @@ func TestUpdateApplyPgDumpError(t *testing.T) {
 	owner := e.login("owner")
 	script := filepath.Join(t.TempDir(), "pg_dump")
 	os.WriteFile(script, []byte("#!/bin/sh\necho 'pg_dump: error: query would be affected by row-level security' >&2\nexit 1\n"), 0o755)
-	e.svc.Cfg.UpdateImage = "example/meadow"
+	e.svc.Cfg.UpdateImage = "example/flutics"
 	e.svc.Cfg.UpdateCheck = true
 	e.svc.Cfg.UpdateCheckOffBy = ""
 	e.svc.Cfg.UpdaterURL = "http://127.0.0.1:1"

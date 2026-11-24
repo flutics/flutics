@@ -3,7 +3,7 @@ import { reducedMotion, SectionHead, useInView } from '../ui';
 
 const steps = [
   { id: 'define', title: 'Declare the data', text: 'Tables, row-level security and typed queries live in one manifest, next to your React screen.' },
-  { id: 'publish', title: 'Publish', text: 'Meadow diffs the schema, refuses destructive changes, typechecks every query and versions the bundle.' },
+  { id: 'publish', title: 'Publish', text: 'Flutics diffs the schema, refuses destructive changes, typechecks every query and versions the bundle.' },
   { id: 'use', title: 'Use it, safely', text: 'The app opens in the shell. Every query runs as the signed-in user, so each person sees only their rows.' },
 ] as const;
 
@@ -23,8 +23,8 @@ const yaml = [
 ]
 
 const out = [
-  ['$', 'meadow publish'],
-  ['', 'validated meadow.yaml (1 table, 1 query)'],
+  ['$', 'flutics publish'],
+  ['', 'validated flutics.yaml (1 table, 1 query)'],
   ['', 'plan: create table deals · enable row-level security'],
   ['', 'typechecked my_pipeline against app schema'],
   ['ok', 'published sales-crm v12 · git 4f2c9e1 (main)'],
@@ -70,7 +70,7 @@ export function Motion() {
           </ol>
           <div className={`motion-stage s-${steps[step].id}`} aria-live="polite">
             <div className="pane pane-code" aria-hidden={step !== 0}>
-              <div className="pane-tab">sales-crm / meadow.yaml</div>
+              <div className="pane-tab">sales-crm / flutics.yaml</div>
               <pre>
                 {yaml.map(([c, l], i) => (
                   <span key={i} className={`ln ${c}`} style={{ animationDelay: `${i * 70}ms` }}>

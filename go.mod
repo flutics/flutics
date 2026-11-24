@@ -1,4 +1,4 @@
-module github.com/meadow-platform/meadow
+module github.com/flutics/flutics
 
 go 1.27.0
 

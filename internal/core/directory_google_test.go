@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/testdb"
+	"github.com/flutics/flutics/internal/testdb"
 	"golang.org/x/oauth2"
 )
 

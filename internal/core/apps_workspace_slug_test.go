@@ -66,7 +66,7 @@ func TestContentPathWorkspaceScoped(t *testing.T) {
 	resA, err := f.publish(t, f.wsA, f.owner, crmWithSeed)
 	must(t, err)
 	var cpA string
-	must(t, f.s.DB.QueryRow(ctx, `select content_path from meadow.apps where id = $1`, resA.App.ID).Scan(&cpA))
+	must(t, f.s.DB.QueryRow(ctx, `select content_path from flutics.apps where id = $1`, resA.App.ID).Scan(&cpA))
 	if cpA != "/w/ws-a/apps/crm" {
 		t.Fatalf("ws-a content_path: %q", cpA)
 	}
@@ -138,8 +138,8 @@ func TestAppSlugUniquePerWorkspace(t *testing.T) {
 	}
 
 	var schemaA, schemaB string
-	must(t, f.s.DB.QueryRow(ctx, `select schema_name from meadow.apps where id = $1`, aCRM.ID).Scan(&schemaA))
-	must(t, f.s.DB.QueryRow(ctx, `select schema_name from meadow.apps where id = $1`, bCRM.ID).Scan(&schemaB))
+	must(t, f.s.DB.QueryRow(ctx, `select schema_name from flutics.apps where id = $1`, aCRM.ID).Scan(&schemaA))
+	must(t, f.s.DB.QueryRow(ctx, `select schema_name from flutics.apps where id = $1`, bCRM.ID).Scan(&schemaB))
 	if schemaA == schemaB {
 		t.Fatal("schema names must differ")
 	}

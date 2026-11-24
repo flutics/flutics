@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/manifest"
-	"github.com/meadow-platform/meadow/internal/vault"
+	"github.com/flutics/flutics/internal/manifest"
+	"github.com/flutics/flutics/internal/vault"
 )
 
 // SecretInfo is API-facing metadata for a vault secret.
@@ -318,8 +318,8 @@ func (s *Service) secretUsers(ctx context.Context, scope vault.Scope, name strin
 	// Published app manifests: the workspace's own apps, or every workspace's
 	// apps for an instance secret, which a live app can resolve just the same.
 	if scope.Kind == "workspace" || scope.Kind == "instance" {
-		q := `select a.slug, v.manifest from meadow.apps a
-			join meadow.app_versions v on v.id = a.current_version_id`
+		q := `select a.slug, v.manifest from flutics.apps a
+			join flutics.app_versions v on v.id = a.current_version_id`
 		var args []any
 		if scope.Kind == "workspace" {
 			q += ` where a.workspace_id = $1`
@@ -368,7 +368,7 @@ func (s *Service) secretUsers(ctx context.Context, scope vault.Scope, name strin
 	// instance email settings password_secret
 	if scope.Kind == "instance" {
 		var cfg []byte
-		err := s.DB.QueryRow(ctx, `select config from meadow.instance_settings where key = 'email'`).Scan(&cfg)
+		err := s.DB.QueryRow(ctx, `select config from flutics.instance_settings where key = 'email'`).Scan(&cfg)
 		if err != nil && !noRows(err) {
 			return nil, err
 		}
@@ -378,7 +378,7 @@ func (s *Service) secretUsers(ctx context.Context, scope vault.Scope, name strin
 	}
 	if scope.Kind == "workspace" {
 		var smtp []byte
-		err := s.DB.QueryRow(ctx, `select smtp from meadow.workspace_email_settings where workspace_id = $1`, scope.WorkspaceID).Scan(&smtp)
+		err := s.DB.QueryRow(ctx, `select smtp from flutics.workspace_email_settings where workspace_id = $1`, scope.WorkspaceID).Scan(&smtp)
 		if err != nil && !noRows(err) {
 			return nil, err
 		}
@@ -390,7 +390,7 @@ func (s *Service) secretUsers(ctx context.Context, scope vault.Scope, name strin
 	// can outlive the secret it points at, so deleting the secret while one
 	// references it would break that connection silently at the next query.
 	if scope.Kind == "instance" {
-		rows, err := s.DB.Query(ctx, `select name from meadow.connections
+		rows, err := s.DB.Query(ctx, `select name from flutics.connections
 			where private_key_secret = $1 or oauth_client_secret_secret = $1 order by name`, name)
 		if err != nil {
 			return nil, err

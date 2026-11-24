@@ -1,11 +1,11 @@
-// Package metrics registers Prometheus collectors for Meadow.
+// Package metrics registers Prometheus collectors for Flutics.
 package metrics
 
 import (
 	"net/http"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/version"
+	"github.com/flutics/flutics/internal/version"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -13,67 +13,67 @@ import (
 
 var (
 	HTTPRequests = promauto.NewCounterVec(prometheus.CounterOpts{
-		Name: "meadow_http_requests_total",
+		Name: "flutics_http_requests_total",
 		Help: "HTTP requests by route template, method, and status class.",
 	}, []string{"route", "method", "status"})
 
 	HTTPDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
-		Name:    "meadow_http_request_duration_seconds",
+		Name:    "flutics_http_request_duration_seconds",
 		Help:    "HTTP request latency by route template and method.",
 		Buckets: prometheus.DefBuckets,
 	}, []string{"route", "method"})
 
 	AppQueries = promauto.NewCounterVec(prometheus.CounterOpts{
-		Name: "meadow_app_queries_total",
+		Name: "flutics_app_queries_total",
 		Help: "App query executions by app id, query id, and outcome.",
 	}, []string{"app_id", "query_id", "outcome"})
 
 	AppQueryDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
-		Name:    "meadow_app_query_duration_seconds",
+		Name:    "flutics_app_query_duration_seconds",
 		Help:    "App query execution latency.",
 		Buckets: prometheus.DefBuckets,
 	}, []string{"app_id", "query_id"})
 
 	AppActions = promauto.NewCounterVec(prometheus.CounterOpts{
-		Name: "meadow_app_actions_total",
+		Name: "flutics_app_actions_total",
 		Help: "App action executions by app id, action id, and outcome.",
 	}, []string{"app_id", "action_id", "outcome"})
 
 	AppActionDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
-		Name:    "meadow_app_action_duration_seconds",
+		Name:    "flutics_app_action_duration_seconds",
 		Help:    "App action execution latency.",
 		Buckets: prometheus.DefBuckets,
 	}, []string{"app_id", "action_id"})
 
 	JobRuns = promauto.NewCounterVec(prometheus.CounterOpts{
-		Name: "meadow_job_runs_total",
+		Name: "flutics_job_runs_total",
 		Help: "Background cluster job runs by name and outcome.",
 	}, []string{"job", "outcome"})
 
 	Ready = promauto.NewGauge(prometheus.GaugeOpts{
-		Name: "meadow_ready",
+		Name: "flutics_ready",
 		Help: "1 when /readyz would succeed, 0 otherwise.",
 	})
 
 	BuildInfo = promauto.NewGaugeVec(prometheus.GaugeOpts{
-		Name: "meadow_build_info",
-		Help: "Meadow build version (always 1).",
+		Name: "flutics_build_info",
+		Help: "Flutics build version (always 1).",
 	}, []string{"version"})
 
 	DBAcquiredConns = promauto.NewGauge(prometheus.GaugeOpts{
-		Name: "meadow_db_pool_acquired_conns",
+		Name: "flutics_db_pool_acquired_conns",
 		Help: "Database connections currently acquired from the pool.",
 	})
 	DBIdleConns = promauto.NewGauge(prometheus.GaugeOpts{
-		Name: "meadow_db_pool_idle_conns",
+		Name: "flutics_db_pool_idle_conns",
 		Help: "Idle database connections in the pool.",
 	})
 	DBMaxConns = promauto.NewGauge(prometheus.GaugeOpts{
-		Name: "meadow_db_pool_max_conns",
+		Name: "flutics_db_pool_max_conns",
 		Help: "Configured maximum database pool size.",
 	})
 	DBTotalConns = promauto.NewGauge(prometheus.GaugeOpts{
-		Name: "meadow_db_pool_total_conns",
+		Name: "flutics_db_pool_total_conns",
 		Help: "Total database connections in the pool.",
 	})
 )

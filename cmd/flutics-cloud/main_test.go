@@ -10,16 +10,16 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/ratelimit"
-	"github.com/meadow-platform/meadow/internal/telemetry/schema"
-	"github.com/meadow-platform/meadow/internal/testdb"
+	"github.com/flutics/flutics/internal/ratelimit"
+	"github.com/flutics/flutics/internal/telemetry/schema"
+	"github.com/flutics/flutics/internal/testdb"
 )
 
 func newCloud(t *testing.T) (*cloud, *httptest.Server) {
 	pool, _, _ := testdb.Open(t, "cloud")
 	ctx := context.Background()
 	pool.Exec(ctx, `drop schema if exists cloud cascade`)
-	pool.Exec(ctx, `drop table if exists public.meadow_cloud_migrations`)
+	pool.Exec(ctx, `drop table if exists public.flutics_cloud_migrations`)
 	if err := migrate(ctx, pool); err != nil {
 		t.Fatal(err)
 	}

@@ -339,7 +339,7 @@ function ConnectedApps() {
   };
   return (
     <>
-      <p className="ds" style={{ marginBottom: 12 }}>Apps that can access Meadow on your behalf via OAuth (ChatGPT, Grok, Claude, …).</p>
+      <p className="ds" style={{ marginBottom: 12 }}>Apps that can access Flutics on your behalf via OAuth (ChatGPT, Grok, Claude, …).</p>
       <table className="tbl">
         <thead>
           <tr>
@@ -576,7 +576,7 @@ function SSO() {
           <dt>Endpoint</dt>
           <dd className="mono">{cfg.scim_base_url}</dd>
           <dt>Groups</dt>
-          <dd>Synced as Meadow groups; bind roles on the Groups page</dd>
+          <dd>Synced as Flutics groups; bind roles on the Groups page</dd>
           <dt>Deprovisioning</dt>
           <dd>Suspend user, revoke sessions and tokens</dd>
         </dl>
@@ -796,7 +796,7 @@ function DataRetention() {
         <Input type="number" min={0} value={cfg.audit_days} onChange={(e) => setCfg({ ...cfg, audit_days: parseInt(e.target.value, 10) || 0 })} />
       </div>
       <p className="mini" style={{ marginTop: 8 }}>
-        Audit default follows <span className="mono">MEADOW_AUDIT_RETENTION_DAYS</span> until you save here. Use 0 to keep a category forever.
+        Audit default follows <span className="mono">FLUTICS_AUDIT_RETENTION_DAYS</span> until you save here. Use 0 to keep a category forever.
       </p>
       <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
         <button className="btn p" disabled={!!busy} onClick={save}>
@@ -992,7 +992,7 @@ function SoftwareUpdates() {
     reload();
   }, []);
   const pollAfterApply = (target: string, fromVersion: string) => {
-    setApplyStatus(`Updating to v${target} — Meadow will restart. This page reloads when it's back.`);
+    setApplyStatus(`Updating to v${target} — Flutics will restart. This page reloads when it's back.`);
     const deadline = Date.now() + 5 * 60 * 1000;
     const tick = async () => {
       if (Date.now() > deadline) {
@@ -1025,7 +1025,7 @@ function SoftwareUpdates() {
     const target = view.latest_version;
     Modal.confirm({
       title: 'Apply software update?',
-      content: `Back up the database and restart Meadow on v${target}?`,
+      content: `Back up the database and restart Flutics on v${target}?`,
       okText: 'Update now',
       onOk: async () => {
         setApplyBusy(true);
@@ -1062,10 +1062,10 @@ function SoftwareUpdates() {
     }
   };
   const autoOff =
-    view.disabled_by === 'MEADOW_UPDATE_CHECK' ||
+    view.disabled_by === 'FLUTICS_UPDATE_CHECK' ||
     view.disabled_by === 'DO_NOT_TRACK' ||
-    view.disabled_by === 'MEADOW_UPDATE_IMAGE';
-  const noImage = view.disabled_by === 'MEADOW_UPDATE_IMAGE' || !view.manual_check_available;
+    view.disabled_by === 'FLUTICS_UPDATE_IMAGE';
+  const noImage = view.disabled_by === 'FLUTICS_UPDATE_IMAGE' || !view.manual_check_available;
   return (
     <div className="panel" style={{ maxWidth: 620, marginBottom: 16 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -1120,7 +1120,7 @@ function SoftwareUpdates() {
 type TelemetryView = {
   enabled: boolean;
   admin_enabled: boolean;
-  disabled_by: '' | 'admin' | 'MEADOW_TELEMETRY' | 'DO_NOT_TRACK';
+  disabled_by: '' | 'admin' | 'FLUTICS_TELEMETRY' | 'DO_NOT_TRACK';
   endpoint: string;
   interval_hours: number;
   installation_id: string;
@@ -1140,7 +1140,7 @@ function Telemetry() {
     get('/admin/telemetry').then(setView);
   }, []);
   if (!view) return null;
-  const envOff = view.disabled_by === 'MEADOW_TELEMETRY' || view.disabled_by === 'DO_NOT_TRACK';
+  const envOff = view.disabled_by === 'FLUTICS_TELEMETRY' || view.disabled_by === 'DO_NOT_TRACK';
   const toggle = async (on: boolean) => {
     setBusy(true);
     try {
@@ -1152,7 +1152,7 @@ function Telemetry() {
       setBusy(false);
     }
   };
-  const status = view.enabled ? 'On' : envOff ? `Off · ${view.disabled_by === 'DO_NOT_TRACK' ? 'DO_NOT_TRACK=1' : 'MEADOW_TELEMETRY=off'}` : 'Off';
+  const status = view.enabled ? 'On' : envOff ? `Off · ${view.disabled_by === 'DO_NOT_TRACK' ? 'DO_NOT_TRACK=1' : 'FLUTICS_TELEMETRY=off'}` : 'Off';
   return (
     <div className="panel" style={{ maxWidth: 620 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

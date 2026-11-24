@@ -1,4 +1,4 @@
-// Builds the shared app toolchain (React, antd, icons, dayjs, @meadow/sdk and the
+// Builds the shared app toolchain (React, antd, icons, dayjs, @flutics/sdk and the
 // iframe host) as ES modules with code splitting, so every app on the content
 // origin shares one React instance through the import map.
 import { build } from 'esbuild';
@@ -10,9 +10,9 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(join(root, 'package.json'));
-const version = process.env.MEADOW_TOOLCHAIN || '2026.10';
+const version = process.env.FLUTICS_TOOLCHAIN || '2026.10';
 const out = join(root, 'dist-toolchain', version);
-const tmp = join(root, 'node_modules', '.meadow-toolchain');
+const tmp = join(root, 'node_modules', '.flutics-toolchain');
 
 process.env.NODE_ENV = 'production';
 rmSync(out, { recursive: true, force: true });

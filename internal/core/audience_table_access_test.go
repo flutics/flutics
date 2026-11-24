@@ -3,7 +3,7 @@ package core
 import (
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/manifest"
+	"github.com/flutics/flutics/internal/manifest"
 )
 
 // MDW-122: the per-table allow_external / allow_anonymous flags must gate reads as

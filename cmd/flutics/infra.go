@@ -18,9 +18,9 @@ type exitError struct{ code int }
 
 func (e exitError) Error() string { return fmt.Sprintf("exit status %d", e.code) }
 
-const infraStarterYAML = `# Declarative Meadow configuration. Apply with "meadow infra plan" and
-# "meadow infra apply"; import the current state with "meadow infra import".
-apiVersion: meadow/v1
+const infraStarterYAML = `# Declarative Flutics configuration. Apply with "flutics infra plan" and
+# "flutics infra apply"; import the current state with "flutics infra import".
+apiVersion: flutics/v1
 #
 # workspace: main
 #
@@ -47,15 +47,15 @@ apiVersion: meadow/v1
 #     enabled: true
 `
 
-const infraGitignore = `# Meadow local files.
-# Keep meadow.config.yaml in git; never commit credentials or tokens.
-meadow.config.local.yaml
-.meadow/
+const infraGitignore = `# Flutics local files.
+# Keep flutics.config.yaml in git; never commit credentials or tokens.
+flutics.config.local.yaml
+.flutics/
 `
 
 func infra(args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: meadow infra init|import|plan|apply")
+		return errors.New("usage: flutics infra init|import|plan|apply")
 	}
 	sub, rest := args[0], args[1:]
 	switch sub {
@@ -68,7 +68,7 @@ func infra(args []string) error {
 	case "apply":
 		return infraApply(rest)
 	}
-	return fmt.Errorf("unknown infra subcommand %q\n\nusage: meadow infra init|import|plan|apply", sub)
+	return fmt.Errorf("unknown infra subcommand %q\n\nusage: flutics infra init|import|plan|apply", sub)
 }
 
 func infraInit(args []string) error {
@@ -77,7 +77,7 @@ func infraInit(args []string) error {
 	force := f.Bool("force", false, "overwrite existing files")
 	parse(f, args)
 
-	yamlPath := filepath.Join(*dir, "meadow.config.yaml")
+	yamlPath := filepath.Join(*dir, "flutics.config.yaml")
 	gitignorePath := filepath.Join(*dir, ".gitignore")
 	if !*force {
 		if _, err := os.Stat(yamlPath); err == nil {
@@ -149,7 +149,7 @@ func appendMissingLines(path, block string) (int, error) {
 
 func infraImport(args []string) error {
 	f := flag.NewFlagSet("infra import", flag.ExitOnError)
-	out := f.String("o", "meadow.config.yaml", "output file (- for stdout)")
+	out := f.String("o", "flutics.config.yaml", "output file (- for stdout)")
 	wsFlag := f.String("workspace", "", "workspace slug")
 	instance := f.Bool("instance", false, "export instance branding and identity")
 	dir := f.String("dir", "", "write a config directory (platform.yaml + workspaces/<slug>.yaml)")
@@ -160,7 +160,7 @@ func infraImport(args []string) error {
 		return err
 	}
 	if *dir != "" {
-		if *instance || *wsFlag != "" || *out != "meadow.config.yaml" {
+		if *instance || *wsFlag != "" || *out != "flutics.config.yaml" {
 			return errors.New("--dir exports every workspace and instance settings; it cannot be combined with --instance, --workspace or -o")
 		}
 		return infraImportDir(*dir, c)
@@ -206,7 +206,7 @@ func configFileArg(pos []string, explicit string) string {
 	if len(pos) > 0 {
 		return pos[0]
 	}
-	return "meadow.config.yaml"
+	return "flutics.config.yaml"
 }
 
 func resultChanges(res map[string]any) []map[string]any {

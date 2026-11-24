@@ -18,7 +18,7 @@ func openMigrationTestDB(t *testing.T, suffix string) (*pgxpool.Pool, context.Co
 	if err != nil {
 		t.Fatalf("postgres not available: %v", err)
 	}
-	dbName := "meadow_test_mig_0036_" + suffix
+	dbName := "flutics_test_mig_0036_" + suffix
 	conn.Exec(ctx, `drop database if exists `+dbName+` with (force)`)
 	if _, err := conn.Exec(ctx, `create database `+dbName); err != nil {
 		t.Fatal(err)
@@ -43,18 +43,18 @@ func openMigrationTestDB(t *testing.T, suffix string) (*pgxpool.Pool, context.Co
 func TestMigration0036SingleBrand(t *testing.T) {
 	pool, ctx := openMigrationTestDB(t, "single")
 	var orgID, wsID string
-	if err := pool.QueryRow(ctx, `insert into meadow.orgs(slug, name) values ('s','s') returning id::text`).Scan(&orgID); err != nil {
+	if err := pool.QueryRow(ctx, `insert into flutics.orgs(slug, name) values ('s','s') returning id::text`).Scan(&orgID); err != nil {
 		t.Fatal(err)
 	}
 	br := `{"brand_name":"Acme","primary_color":"#aabbcc","logo_key":"branding/ws/logo"}`
-	if err := pool.QueryRow(ctx, `insert into meadow.workspaces(org_id, slug, name, branding) values ($1,'one','One',$2::jsonb) returning id::text`, orgID, br).Scan(&wsID); err != nil {
+	if err := pool.QueryRow(ctx, `insert into flutics.workspaces(org_id, slug, name, branding) values ($1,'one','One',$2::jsonb) returning id::text`, orgID, br).Scan(&wsID); err != nil {
 		t.Fatal(err)
 	}
 	if err := applyOneMigration(ctx, pool, "0036_instance_branding.sql"); err != nil {
 		t.Fatal(err)
 	}
 	var cfg []byte
-	if err := pool.QueryRow(ctx, `select config from meadow.instance_settings where key = 'branding'`).Scan(&cfg); err != nil {
+	if err := pool.QueryRow(ctx, `select config from flutics.instance_settings where key = 'branding'`).Scan(&cfg); err != nil {
 		t.Fatal(err)
 	}
 	var m map[string]any
@@ -63,7 +63,7 @@ func TestMigration0036SingleBrand(t *testing.T) {
 		t.Fatalf("company_name=%v", m["company_name"])
 	}
 	var wsBr []byte
-	pool.QueryRow(ctx, `select branding from meadow.workspaces where id = $1`, wsID).Scan(&wsBr)
+	pool.QueryRow(ctx, `select branding from flutics.workspaces where id = $1`, wsID).Scan(&wsBr)
 	var wb map[string]any
 	json.Unmarshal(wsBr, &wb)
 	if wb["brand_name"] != nil {
@@ -77,28 +77,28 @@ func TestMigration0036SingleBrand(t *testing.T) {
 func TestMigration0036ConflictingBrands(t *testing.T) {
 	pool, ctx := openMigrationTestDB(t, "conflict")
 	var orgID string
-	pool.QueryRow(ctx, `insert into meadow.orgs(slug, name) values ('c','c') returning id::text`).Scan(&orgID)
-	if _, err := pool.Exec(ctx, `insert into meadow.workspaces(org_id, slug, name, branding) values ($1,'a','A','{"brand_name":"A","primary_color":"#111111","logo_key":"branding/a/logo"}'::jsonb), ($1,'b','B','{"brand_name":"B","primary_color":"#222222","logo_key":"branding/b/logo"}'::jsonb)`, orgID); err != nil {
+	pool.QueryRow(ctx, `insert into flutics.orgs(slug, name) values ('c','c') returning id::text`).Scan(&orgID)
+	if _, err := pool.Exec(ctx, `insert into flutics.workspaces(org_id, slug, name, branding) values ($1,'a','A','{"brand_name":"A","primary_color":"#111111","logo_key":"branding/a/logo"}'::jsonb), ($1,'b','B','{"brand_name":"B","primary_color":"#222222","logo_key":"branding/b/logo"}'::jsonb)`, orgID); err != nil {
 		t.Fatal(err)
 	}
 	if err := applyOneMigration(ctx, pool, "0036_instance_branding.sql"); err != nil {
 		t.Fatal(err)
 	}
 	var cfg []byte
-	pool.QueryRow(ctx, `select config from meadow.instance_settings where key = 'branding'`).Scan(&cfg)
+	pool.QueryRow(ctx, `select config from flutics.instance_settings where key = 'branding'`).Scan(&cfg)
 	var m map[string]any
 	json.Unmarshal(cfg, &m)
 	if cn, _ := m["company_name"].(string); cn != "" {
 		t.Fatalf("expected empty company, got %q", cn)
 	}
 	var logoKey string
-	pool.QueryRow(ctx, `select config->>'logo_key' from meadow.instance_settings where key = 'branding'`).Scan(&logoKey)
+	pool.QueryRow(ctx, `select config->>'logo_key' from flutics.instance_settings where key = 'branding'`).Scan(&logoKey)
 	if logoKey == "" {
 		t.Fatal("expected instance logo_key from oldest workspace")
 	}
 	var accentA, accentB string
-	pool.QueryRow(ctx, `select branding->>'accent_color' from meadow.workspaces where slug = 'a'`).Scan(&accentA)
-	pool.QueryRow(ctx, `select branding->>'accent_color' from meadow.workspaces where slug = 'b'`).Scan(&accentB)
+	pool.QueryRow(ctx, `select branding->>'accent_color' from flutics.workspaces where slug = 'a'`).Scan(&accentA)
+	pool.QueryRow(ctx, `select branding->>'accent_color' from flutics.workspaces where slug = 'b'`).Scan(&accentB)
 	if accentA != "#111111" || accentB != "#222222" {
 		t.Fatalf("accent colors not preserved per workspace: a=%q b=%q", accentA, accentB)
 	}
@@ -107,13 +107,13 @@ func TestMigration0036ConflictingBrands(t *testing.T) {
 func TestMigration0036RerunNoop(t *testing.T) {
 	pool, ctx := openMigrationTestDB(t, "noop")
 	var orgID string
-	pool.QueryRow(ctx, `insert into meadow.orgs(slug, name) values ('n','n') returning id::text`).Scan(&orgID)
-	pool.Exec(ctx, `insert into meadow.workspaces(org_id, slug, name, branding) values ($1,'w','W','{"brand_name":"Only"}'::jsonb)`, orgID)
+	pool.QueryRow(ctx, `insert into flutics.orgs(slug, name) values ('n','n') returning id::text`).Scan(&orgID)
+	pool.Exec(ctx, `insert into flutics.workspaces(org_id, slug, name, branding) values ($1,'w','W','{"brand_name":"Only"}'::jsonb)`, orgID)
 	if err := applyOneMigration(ctx, pool, "0036_instance_branding.sql"); err != nil {
 		t.Fatal(err)
 	}
 	var cfg1, cfg2 []byte
-	pool.QueryRow(ctx, `select config from meadow.instance_settings where key = 'branding'`).Scan(&cfg1)
+	pool.QueryRow(ctx, `select config from flutics.instance_settings where key = 'branding'`).Scan(&cfg1)
 	body, err := migrationsFS.ReadFile("migrations/0036_instance_branding.sql")
 	if err != nil {
 		t.Fatal(err)
@@ -121,7 +121,7 @@ func TestMigration0036RerunNoop(t *testing.T) {
 	if _, err := pool.Exec(ctx, string(body)); err != nil {
 		t.Fatal(err)
 	}
-	pool.QueryRow(ctx, `select config from meadow.instance_settings where key = 'branding'`).Scan(&cfg2)
+	pool.QueryRow(ctx, `select config from flutics.instance_settings where key = 'branding'`).Scan(&cfg2)
 	if string(cfg1) != string(cfg2) {
 		t.Fatalf("config changed on re-run")
 	}

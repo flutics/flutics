@@ -81,7 +81,7 @@ func TestSCIMConcurrentDeactivationKeepsAnActiveInstanceAdmin(t *testing.T) {
 		t.Fatalf("concurrent deactivations of %d admins: statuses %v, want %d ok and one refused", len(admins), got, len(admins)-1)
 	}
 	var activeAdmins int
-	if err := e.svc.DB.QueryRow(ctx, `select count(*) from meadow.users where is_instance_admin and status = 'active'`).Scan(&activeAdmins); err != nil {
+	if err := e.svc.DB.QueryRow(ctx, `select count(*) from flutics.users where is_instance_admin and status = 'active'`).Scan(&activeAdmins); err != nil {
 		t.Fatal(err)
 	}
 	if activeAdmins != 1 {
@@ -101,7 +101,7 @@ func TestSCIMNonAdminSuspensionDoesNotWaitOnInstanceAdmins(t *testing.T) {
 	tx, err := locker.Begin(ctx)
 	must(t, err)
 	defer tx.Rollback(context.Background())
-	if _, err := tx.Exec(ctx, `select 1 from meadow.users where is_instance_admin for update`); err != nil {
+	if _, err := tx.Exec(ctx, `select 1 from flutics.users where is_instance_admin for update`); err != nil {
 		t.Fatal(err)
 	}
 
@@ -217,7 +217,7 @@ func TestSCIMInstanceDeleteOfNonLastAdminSucceeds(t *testing.T) {
 		t.Fatalf("instance delete of non-last admin: want 204, got %d", st)
 	}
 	var activeAdmins int
-	if err := e.svc.DB.QueryRow(ctx, `select count(*) from meadow.users where is_instance_admin and status = 'active'`).Scan(&activeAdmins); err != nil {
+	if err := e.svc.DB.QueryRow(ctx, `select count(*) from flutics.users where is_instance_admin and status = 'active'`).Scan(&activeAdmins); err != nil {
 		t.Fatal(err)
 	}
 	if activeAdmins != 1 {

@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/manifest"
+	"github.com/flutics/flutics/internal/manifest"
 )
 
 func TestRepairDatabaseRestoresAppRole(t *testing.T) {
@@ -14,7 +14,7 @@ func TestRepairDatabaseRestoresAppRole(t *testing.T) {
 	must(t, err)
 	appID := res.App.ID
 	var schema string
-	must(t, f.s.DB.QueryRow(ctx, `select schema_name from meadow.apps where id = $1`, appID).Scan(&schema))
+	must(t, f.s.DB.QueryRow(ctx, `select schema_name from flutics.apps where id = $1`, appID).Scan(&schema))
 	role := schema + "_rt"
 
 	alice := f.ident(t, f.alice, f.wsA)

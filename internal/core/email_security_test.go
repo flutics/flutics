@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/manifest"
-	"github.com/meadow-platform/meadow/internal/vault"
+	"github.com/flutics/flutics/internal/manifest"
+	"github.com/flutics/flutics/internal/vault"
 )
 
 func TestWorkspaceEmailTestCannotUseInstanceSecret(t *testing.T) {
@@ -70,7 +70,7 @@ func boolPtr(b bool) *bool { return &b }
 func TestSyncWebhookRenderUsesVaultNotEnv(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
-	t.Setenv("MEADOW_SECRET_HOOK", "env-leak")
+	t.Setenv("FLUTICS_SECRET_HOOK", "env-leak")
 	_, err := f.s.Vault.Put(ctx, vault.Scope{Kind: "workspace", WorkspaceID: f.wsA.ID}, "hook", vault.PutInput{
 		Value: []byte("vault-tok"), Kind: "generic", AppsMayUse: boolPtr(true),
 	})
@@ -179,7 +179,7 @@ func TestUndeclaredSecretNoEnvFallback(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
 	rt := &appRuntime{WorkspaceID: f.wsA.ID, Slug: "app", M: &manifest.Manifest{}}
-	t.Setenv("MEADOW_SECRET_HOOK", "from-env")
+	t.Setenv("FLUTICS_SECRET_HOOK", "from-env")
 	_, err := f.s.resolveAppSecret(ctx, rt, "hook", "webhook")
 	if err == nil || !strings.Contains(err.Error(), "declared") {
 		t.Fatalf("expected undeclared error, got %v", err)
@@ -189,11 +189,11 @@ func TestUndeclaredSecretNoEnvFallback(t *testing.T) {
 func TestEmailDailyQuotaAdvisoryLock(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
-	_, err := f.s.DB.Exec(ctx, `insert into meadow.workspace_email_settings(workspace_id, max_per_day) values ($1,1)`, f.wsA.ID)
+	_, err := f.s.DB.Exec(ctx, `insert into flutics.workspace_email_settings(workspace_id, max_per_day) values ($1,1)`, f.wsA.ID)
 	must(t, err)
 	tx, err := f.s.DB.Begin(ctx)
 	must(t, err)
-	_, err = tx.Exec(ctx, `insert into meadow.email_outbox(workspace_id, app_slug, idempotency_key, from_addr, to_addrs, subject, text_body, message_id)
+	_, err = tx.Exec(ctx, `insert into flutics.email_outbox(workspace_id, app_slug, idempotency_key, from_addr, to_addrs, subject, text_body, message_id)
 		values ($1,'a','x','f@x','{t@x}','s','b','<1>')`, f.wsA.ID)
 	must(t, err)
 	if err := f.s.checkEmailDailyQuota(ctx, tx, f.wsA.ID, 1); err == nil {

@@ -77,13 +77,13 @@ function RequireAuth({ me, children }: { me: Me | null; children: ReactNode }) {
 function Root() {
   const loc = useLocation();
   const [me, setMe] = useState<Me | null | undefined>(undefined);
-  const [mode, setMode] = useState<'light' | 'dark'>(resolveTheme(localStorage.getItem('meadow-theme') || 'light'));
+  const [mode, setMode] = useState<'light' | 'dark'>(resolveTheme(localStorage.getItem('flutics-theme') || 'light'));
   const [branding, setBranding] = useState<Branding | undefined>();
   useEffect(() => {
     get('/me')
       .then((m) => {
         setCSRF(m.csrf_token);
-        if (m.prefs?.theme) localStorage.setItem('meadow-theme', m.prefs.theme);
+        if (m.prefs?.theme) localStorage.setItem('flutics-theme', m.prefs.theme);
         setMe(m);
       })
       .catch(() => setMe(null));

@@ -1,9 +1,9 @@
 // Package telemetry sends one anonymous, aggregate usage report per
 // installation per day (see README "Telemetry" for every field). It is on by
-// default; MEADOW_TELEMETRY=off or DO_NOT_TRACK=1 turn it off (the
+// default; FLUTICS_TELEMETRY=off or DO_NOT_TRACK=1 turn it off (the
 // environment wins), and instance admins can turn it off in Settings.
 // Only one instance per cluster sends: the report is a cluster job claimed in
-// meadow.jobs.
+// flutics.jobs.
 package telemetry
 
 import (
@@ -20,10 +20,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/cluster"
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/telemetry/schema"
-	"github.com/meadow-platform/meadow/internal/version"
+	"github.com/flutics/flutics/internal/cluster"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/telemetry/schema"
+	"github.com/flutics/flutics/internal/version"
 )
 
 // Telemetry collects and sends the report.
@@ -62,7 +62,7 @@ func Container() string {
 func (t *Telemetry) Collect(ctx context.Context) (*schema.Ping, error) {
 	db := t.Svc.DB
 	p := &schema.Ping{Schema: schema.Version, Version: strings.TrimPrefix(version.Version, "v"), GoVersion: runtime.Version(), OS: runtime.GOOS, Arch: runtime.GOARCH}
-	if err := db.QueryRow(ctx, `select installation_id::text from meadow.telemetry where id = 1`).Scan(&p.InstallationID); err != nil {
+	if err := db.QueryRow(ctx, `select installation_id::text from flutics.telemetry where id = 1`).Scan(&p.InstallationID); err != nil {
 		return nil, err
 	}
 	p.Deployment.Container = Container()
@@ -82,8 +82,8 @@ func (t *Telemetry) Collect(ctx context.Context) (*schema.Ping, error) {
 		p.Deployment.Postgres = fmt.Sprint(pgv)
 	}
 	var ws, users, apps, published int64
-	if err := db.QueryRow(ctx, `select (select count(*) from meadow.workspaces), (select count(*) from meadow.users where status = 'active'),
-		(select count(*) from meadow.apps where kind = 'app'), (select count(*) from meadow.apps where kind = 'app' and current_version_id is not null)`).
+	if err := db.QueryRow(ctx, `select (select count(*) from flutics.workspaces), (select count(*) from flutics.users where status = 'active'),
+		(select count(*) from flutics.apps where kind = 'app'), (select count(*) from flutics.apps where kind = 'app' and current_version_id is not null)`).
 		Scan(&ws, &users, &apps, &published); err != nil {
 		return nil, err
 	}
@@ -91,8 +91,8 @@ func (t *Telemetry) Collect(ctx context.Context) (*schema.Ping, error) {
 	a, _ := t.Svc.UsageLast24h(ctx, "actions")
 	p.Counts = schema.Counts{Workspaces: schema.Bucket(ws), Users: schema.Bucket(users), Apps: schema.Bucket(apps), PublishedApps: schema.Bucket(published),
 		Queries24h: schema.Bucket(q), Actions24h: schema.Bucket(a)}
-	if err := db.QueryRow(ctx, `select exists(select 1 from meadow.idp_configs where enabled and issuer <> ''),
-		exists(select 1 from meadow.scim_tokens where revoked_at is null), exists(select 1 from meadow.connections where kind = 'snowflake')`).
+	if err := db.QueryRow(ctx, `select exists(select 1 from flutics.idp_configs where enabled and issuer <> ''),
+		exists(select 1 from flutics.scim_tokens where revoked_at is null), exists(select 1 from flutics.connections where kind = 'snowflake')`).
 		Scan(&p.Features.SSO, &p.Features.SCIM, &p.Features.Snowflake); err != nil {
 		return nil, err
 	}
@@ -104,7 +104,7 @@ func (t *Telemetry) Collect(ctx context.Context) (*schema.Ping, error) {
 type Status struct {
 	Enabled        bool         `json:"enabled"`       // effective
 	AdminEnabled   bool         `json:"admin_enabled"` // the Settings switch
-	DisabledBy     string       `json:"disabled_by"`   // MEADOW_TELEMETRY | DO_NOT_TRACK | admin | ""
+	DisabledBy     string       `json:"disabled_by"`   // FLUTICS_TELEMETRY | DO_NOT_TRACK | admin | ""
 	Endpoint       string       `json:"endpoint"`
 	IntervalHours  float64      `json:"interval_hours"`
 	InstallationID string       `json:"installation_id"`
@@ -118,7 +118,7 @@ type Status struct {
 // adminEnabled reads the Settings switch.
 func (t *Telemetry) adminEnabled(ctx context.Context) (bool, error) {
 	var on bool
-	err := t.Svc.DB.QueryRow(ctx, `select enabled from meadow.telemetry where id = 1`).Scan(&on)
+	err := t.Svc.DB.QueryRow(ctx, `select enabled from flutics.telemetry where id = 1`).Scan(&on)
 	return on, err
 }
 
@@ -145,7 +145,7 @@ func (t *Telemetry) GetStatus(ctx context.Context) (*Status, error) {
 		return nil, err
 	}
 	var last []byte
-	if err := t.Svc.DB.QueryRow(ctx, `select installation_id::text, enabled, last_sent_at, last_status, last_payload from meadow.telemetry where id = 1`).
+	if err := t.Svc.DB.QueryRow(ctx, `select installation_id::text, enabled, last_sent_at, last_status, last_payload from flutics.telemetry where id = 1`).
 		Scan(&st.InstallationID, &st.AdminEnabled, &st.LastSentAt, &st.LastStatus, &last); err != nil {
 		return nil, err
 	}
@@ -153,7 +153,7 @@ func (t *Telemetry) GetStatus(ctx context.Context) (*Status, error) {
 		st.LastPayload = &schema.Ping{}
 		json.Unmarshal(last, st.LastPayload)
 	}
-	t.Svc.DB.QueryRow(ctx, `select next_run_at from meadow.jobs where name = $1`, JobName).Scan(&st.NextRunAt)
+	t.Svc.DB.QueryRow(ctx, `select next_run_at from flutics.jobs where name = $1`, JobName).Scan(&st.NextRunAt)
 	if st.Payload, err = t.Collect(ctx); err != nil {
 		return nil, err
 	}
@@ -162,7 +162,7 @@ func (t *Telemetry) GetStatus(ctx context.Context) (*Status, error) {
 
 // SetEnabled is the Settings switch.
 func (t *Telemetry) SetEnabled(ctx context.Context, on bool, userID string) error {
-	_, err := t.Svc.DB.Exec(ctx, `update meadow.telemetry set enabled = $1, updated_by = $2, updated_at = now() where id = 1`, on, nullable(userID))
+	_, err := t.Svc.DB.Exec(ctx, `update flutics.telemetry set enabled = $1, updated_by = $2, updated_at = now() where id = 1`, on, nullable(userID))
 	if err == nil {
 		t.Svc.Audit(ctx, "", userID, "", "settings.update", "telemetry", map[string]any{"enabled": on})
 	}
@@ -202,7 +202,7 @@ func (t *Telemetry) Send(ctx context.Context) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "Meadow/"+p.Version)
+	req.Header.Set("User-Agent", "Flutics/"+p.Version)
 	status := ""
 	resp, err := t.Client.Do(req)
 	if err != nil {
@@ -217,9 +217,9 @@ func (t *Telemetry) Send(ctx context.Context) error {
 	}
 	rctx := context.WithoutCancel(ctx)
 	if err == nil {
-		t.Svc.DB.Exec(rctx, `update meadow.telemetry set last_sent_at = now(), last_status = $1, last_sender = $2, last_payload = $3 where id = 1`, status, t.Node, body)
+		t.Svc.DB.Exec(rctx, `update flutics.telemetry set last_sent_at = now(), last_status = $1, last_sender = $2, last_payload = $3 where id = 1`, status, t.Node, body)
 	} else {
-		t.Svc.DB.Exec(rctx, `update meadow.telemetry set last_status = $1, last_sender = $2 where id = 1`, status, t.Node)
+		t.Svc.DB.Exec(rctx, `update flutics.telemetry set last_status = $1, last_sender = $2 where id = 1`, status, t.Node)
 	}
 	return err
 }
@@ -254,7 +254,7 @@ func (t *Telemetry) Notice(ctx context.Context) {
 	switch {
 	case err != nil:
 	case on:
-		t.Log.Info("telemetry is on: one anonymous usage report per day (fields in README, Telemetry); disable with MEADOW_TELEMETRY=off or Settings > Telemetry", "endpoint", t.Svc.Cfg.TelemetryURL)
+		t.Log.Info("telemetry is on: one anonymous usage report per day (fields in README, Telemetry); disable with FLUTICS_TELEMETRY=off or Settings > Telemetry", "endpoint", t.Svc.Cfg.TelemetryURL)
 	case by == "admin":
 		t.Log.Info("telemetry is off (Settings > Telemetry)")
 	default:

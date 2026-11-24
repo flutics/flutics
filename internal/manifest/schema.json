@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://meadow.dev/schemas/manifest-v1.json",
-  "title": "Meadow manifest (meadow.yaml)",
+  "$id": "https://flutics.dev/schemas/manifest-v1.json",
+  "title": "Flutics manifest (flutics.yaml)",
   "type": "object",
   "required": ["manifest", "name", "slug"],
   "additionalProperties": false,
@@ -20,7 +20,7 @@
     "owners": { "type": "array", "items": { "type": "string", "pattern": "^(group|user):.+$" } },
     "connections": {
       "type": "array",
-      "description": "External connections the app's queries use, registered by a workspace admin under the same name (Settings > Connections). Meadow Postgres is the default and is not declared.",
+      "description": "External connections the app's queries use, registered by a workspace admin under the same name (Settings > Connections). Flutics Postgres is the default and is not declared.",
       "items": {
         "anyOf": [
           { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$", "description": "Shorthand for {name, kind: snowflake}." },
@@ -156,7 +156,7 @@
         "description": { "type": "string", "maxLength": 500 },
         "agent": { "$ref": "#/$defs/agent" },
         "sql": { "type": "string", "description": "Single SELECT; :name placeholders bind typed args." },
-        "connection": { "type": "string", "description": "Name from connections; omit for Meadow Postgres. Snowflake queries are read-only (one SELECT or WITH statement)." },
+        "connection": { "type": "string", "description": "Name from connections; omit for Flutics Postgres. Snowflake queries are read-only (one SELECT or WITH statement)." },
         "role": { "$ref": "#/$defs/snowflakeIdent", "description": "Snowflake role for this query (OAuth scope session:role-any); Snowflake checks that the user holds it. Defaults to the connection's default role." },
         "warehouse": { "$ref": "#/$defs/snowflakeIdent", "description": "Snowflake warehouse; defaults to the connection's default warehouse and must be in its allowlist when one is set." },
         "database": { "$ref": "#/$defs/snowflakeIdent" },
@@ -189,7 +189,7 @@
         "limits": {
           "type": "object",
           "additionalProperties": false,
-          "properties": { "timeout": { "type": "string", "description": "Statement timeout for data and transaction actions. For call_webhook, the HTTP client timeout (default 10s when omitted), capped by MEADOW_MAX_ACTION_TIMEOUT." } }
+          "properties": { "timeout": { "type": "string", "description": "Statement timeout for data and transaction actions. For call_webhook, the HTTP client timeout (default 10s when omitted), capped by FLUTICS_MAX_ACTION_TIMEOUT." } }
         },
         "request": {
           "type": "object",
@@ -199,7 +199,7 @@
             "url": { "type": "string", "description": "http(s) URL. {{args.name}}, {{user.id}}, {{user.email}}, {{user.name}} and {{app.slug}} are substituted and URL-escaped per path segment. {{secret:name}} is left as a placeholder in the outbox and resolved from the vault at delivery time." },
             "headers": { "type": "object", "additionalProperties": { "type": "string" } },
             "body": {},
-            "sign": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$", "description": "Secret name (MEADOW_SECRET_<NAME>) used to HMAC-sign the request in the Meadow-Signature header." }
+            "sign": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$", "description": "Secret name (FLUTICS_SECRET_<NAME>) used to HMAC-sign the request in the Flutics-Signature header." }
           }
         },
         "require": { "type": "string", "description": "Workspace group slug required to run this transaction." },

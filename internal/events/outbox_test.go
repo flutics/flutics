@@ -7,16 +7,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flutics/flutics/internal/events"
+	"github.com/flutics/flutics/internal/testdb"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/meadow-platform/meadow/internal/events"
-	"github.com/meadow-platform/meadow/internal/testdb"
 )
 
 var ctx = context.Background()
 
 func openOutbox(t *testing.T) *pgxpool.Pool {
 	pool, _, _ := testdb.Open(t, "outbox")
-	pool.Exec(ctx, `truncate meadow.event_outbox`)
+	pool.Exec(ctx, `truncate flutics.event_outbox`)
 	return pool
 }
 
@@ -84,7 +84,7 @@ func TestOutboxExactlyOnceAcrossInstances(t *testing.T) {
 		t.Fatalf("work not shared: %v", byInstance)
 	}
 	var multi int
-	pool.QueryRow(ctx, `select count(*) from meadow.event_outbox where attempts <> 1 or processed_at is null`).Scan(&multi)
+	pool.QueryRow(ctx, `select count(*) from flutics.event_outbox where attempts <> 1 or processed_at is null`).Scan(&multi)
 	if multi != 0 {
 		t.Fatalf("%d rows not processed exactly once", multi)
 	}
@@ -107,7 +107,7 @@ func TestOutboxTransactionalAndDurable(t *testing.T) {
 	b.PublishTx(ctx, tx, events.Event{WorkspaceID: "w", Type: "committed"})
 	tx.Commit(ctx)
 	var types []string
-	rows, _ := pool.Query(ctx, `select event->>'type' from meadow.event_outbox`)
+	rows, _ := pool.Query(ctx, `select event->>'type' from flutics.event_outbox`)
 	for rows.Next() {
 		var s string
 		rows.Scan(&s)
@@ -139,11 +139,11 @@ func TestOutboxRetriesFailures(t *testing.T) {
 		return nil
 	}
 	o.DispatchOnce(ctx, h)
-	pool.Exec(ctx, `update meadow.event_outbox set available_at = now()`)
+	pool.Exec(ctx, `update flutics.event_outbox set available_at = now()`)
 	o.DispatchOnce(ctx, h)
 	var attempts int
 	var done bool
-	pool.QueryRow(ctx, `select attempts, processed_at is not null from meadow.event_outbox`).Scan(&attempts, &done)
+	pool.QueryRow(ctx, `select attempts, processed_at is not null from flutics.event_outbox`).Scan(&attempts, &done)
 	if calls != 2 || attempts != 2 || !done {
 		t.Fatalf("calls %d attempts %d done %v", calls, attempts, done)
 	}

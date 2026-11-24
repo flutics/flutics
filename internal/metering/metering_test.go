@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/org"
-	"github.com/meadow-platform/meadow/internal/testdb"
+	"github.com/flutics/flutics/internal/org"
+	"github.com/flutics/flutics/internal/testdb"
 )
 
 func TestFlushIdempotent(t *testing.T) {
@@ -22,7 +22,7 @@ func TestFlushIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 	var v float64
-	if err := pool.QueryRow(ctx, `select value from meadow.meter_events where meter = 'vcpu_seconds' and window_start = $1`, now).Scan(&v); err != nil {
+	if err := pool.QueryRow(ctx, `select value from flutics.meter_events where meter = 'vcpu_seconds' and window_start = $1`, now).Scan(&v); err != nil {
 		t.Fatal(err)
 	}
 	if v != 2 {
@@ -36,7 +36,7 @@ func TestCellOffNoWrite(t *testing.T) {
 	r.Add(org.DefaultID, VCPUSeconds, 9)
 	_ = r.Flush(context.Background(), time.Now())
 	var n int
-	pool.QueryRow(context.Background(), `select count(*) from meadow.meter_events`).Scan(&n)
+	pool.QueryRow(context.Background(), `select count(*) from flutics.meter_events`).Scan(&n)
 	if n != 0 {
 		t.Fatalf("expected 0 rows, got %d", n)
 	}

@@ -3,8 +3,8 @@ package server
 import (
 	"context"
 
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/rbac"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/rbac"
 )
 
 // appAccess is the single answer to "can this user open/operate this app"

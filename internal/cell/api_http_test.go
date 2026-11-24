@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/org"
+	"github.com/flutics/flutics/internal/testdb"
 	"github.com/google/uuid"
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/org"
-	"github.com/meadow-platform/meadow/internal/testdb"
 )
 
 func cellHarness(t *testing.T, cellMode bool) (*httptest.Server, string, *core.Service, ed25519.PrivateKey) {
@@ -115,7 +115,7 @@ func TestHandoffHTTP(t *testing.T) {
 	srv, _, svc, priv := cellHarness(t, true)
 	ctx := org.WithContext(t.Context(), org.DefaultID)
 	acmeID, _ := org.ParseID("00000000-0000-0000-0000-000000000020")
-	if _, err := svc.DB.Exec(ctx, `insert into meadow.orgs (id, slug, name, status) values ($1,'acme','Acme','active') on conflict do nothing`, acmeID.String()); err != nil {
+	if _, err := svc.DB.Exec(ctx, `insert into flutics.orgs (id, slug, name, status) values ($1,'acme','Acme','active') on conflict do nothing`, acmeID.String()); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now()

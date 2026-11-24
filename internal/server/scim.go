@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/core"
+	"github.com/flutics/flutics/internal/core"
 )
 
 // SCIM 2.0 (RFC 7643/7644) for Users and Groups, authenticated with a per-workspace
-// bearer token. SCIM groups become Meadow groups (source=scim) whose membership is
+// bearer token. SCIM groups become Flutics groups (source=scim) whose membership is
 // read-only in the UI; admins bind roles to them.
 
 const (
@@ -227,7 +227,7 @@ func (c *scimCtx) userResource(u *core.User) map[string]any {
 	if c.inst {
 		// The directory's own groups, so the IdP sees what it provisioned.
 		if rows, err := c.s.Svc.DB.Query(c.r.Context(), `select g.id::text, g.display_name
-			from meadow.idp_group_members gm join meadow.idp_groups g on g.id = gm.group_id
+			from flutics.idp_group_members gm join flutics.idp_groups g on g.id = gm.group_id
 			where gm.user_id = $1 order by lower(g.display_name)`, u.ID); err == nil {
 			for rows.Next() {
 				var id, n string
@@ -236,7 +236,7 @@ func (c *scimCtx) userResource(u *core.User) map[string]any {
 			}
 			rows.Close()
 		}
-	} else if rows, err := c.s.Svc.DB.Query(c.r.Context(), `select g.id, g.name from meadow.group_members gm join meadow.groups g on g.id = gm.group_id where gm.user_id = $1 and g.workspace_id = $2`, u.ID, c.wsID); err == nil {
+	} else if rows, err := c.s.Svc.DB.Query(c.r.Context(), `select g.id, g.name from flutics.group_members gm join flutics.groups g on g.id = gm.group_id where gm.user_id = $1 and g.workspace_id = $2`, u.ID, c.wsID); err == nil {
 		for rows.Next() {
 			var id, n string
 			rows.Scan(&id, &n)
@@ -380,7 +380,7 @@ func scimCreateUser(c *scimCtx) error {
 		if !c.inst && c.s.Svc.IsMember(ctx, c.wsID, u.ID) {
 			return &core.Error{Status: 409, Msg: "user already exists"}
 		}
-		c.s.Svc.DB.Exec(ctx, `update meadow.users set external_id = coalesce($2, external_id) where id = $1`, u.ID, in.ExternalID)
+		c.s.Svc.DB.Exec(ctx, `update flutics.users set external_id = coalesce($2, external_id) where id = $1`, u.ID, in.ExternalID)
 		if c.inst && !deactivate {
 			// Already provisioned in the org: nothing to create, and SCIM must
 			// see the same person rather than a duplicate.
@@ -423,17 +423,17 @@ func (c *scimCtx) applyUser(u *core.User, name, email *string, ext *string, acti
 	ctx := c.r.Context()
 	db := c.s.Svc.DB
 	if name != nil && strings.TrimSpace(*name) != "" {
-		if _, err := db.Exec(ctx, `update meadow.users set name = $2 where id = $1`, u.ID, strings.TrimSpace(*name)); err != nil {
+		if _, err := db.Exec(ctx, `update flutics.users set name = $2 where id = $1`, u.ID, strings.TrimSpace(*name)); err != nil {
 			return err
 		}
 	}
 	if email != nil && strings.Contains(*email, "@") && !strings.EqualFold(*email, u.Email) {
-		if _, err := db.Exec(ctx, `update meadow.users set email = lower($2) where id = $1`, u.ID, *email); err != nil {
+		if _, err := db.Exec(ctx, `update flutics.users set email = lower($2) where id = $1`, u.ID, *email); err != nil {
 			return &core.Error{Status: 409, Msg: "email already in use"}
 		}
 	}
 	if ext != nil {
-		db.Exec(ctx, `update meadow.users set external_id = $2 where id = $1`, u.ID, *ext)
+		db.Exec(ctx, `update flutics.users set external_id = $2 where id = $1`, u.ID, *ext)
 	}
 	if active != nil {
 		st := "active"
@@ -582,7 +582,7 @@ func scimPatchUser(c *scimCtx) error {
 				set(k, v)
 			}
 		case "remove":
-			// Removing attributes is a no-op for the attributes Meadow stores.
+			// Removing attributes is a no-op for the attributes Flutics stores.
 		default:
 			return &core.Error{Status: 400, Msg: "unsupported op " + op.Op}
 		}
@@ -631,7 +631,7 @@ type scimGroupIn struct {
 	Members     []scimMember `json:"members"`
 }
 
-// scimGroupView is a group in either scope: a workspace's Meadow group or a
+// scimGroupView is a group in either scope: a workspace's Flutics group or a
 // directory group an instance token provisions.
 type scimGroupView struct {
 	ID         string
@@ -762,7 +762,7 @@ func (c *scimCtx) markSynced(groupID string) {
 	if c.inst {
 		return
 	}
-	c.s.Svc.DB.Exec(c.r.Context(), `update meadow.groups set synced_at = now(), source = 'scim' where id = $1 and source in ('local','scim')`, groupID)
+	c.s.Svc.DB.Exec(c.r.Context(), `update flutics.groups set synced_at = now(), source = 'scim' where id = $1 and source in ('local','scim')`, groupID)
 }
 
 // syncGroupMembers stores a group's membership in its own scope and applies the
@@ -929,7 +929,7 @@ func scimPatchGroup(c *scimCtx) error {
 					if c.inst {
 						c.s.Svc.SetIdPGroupExternalID(ctx, g.ID, s)
 					} else {
-						c.s.Svc.DB.Exec(ctx, `update meadow.groups set external_id = $2 where id = $1`, g.ID, s)
+						c.s.Svc.DB.Exec(ctx, `update flutics.groups set external_id = $2 where id = $1`, g.ID, s)
 					}
 				}
 			case path == "":

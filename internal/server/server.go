@@ -1,4 +1,4 @@
-// Package server exposes Meadow over HTTP: the platform shell + JSON API (one
+// Package server exposes Flutics over HTTP: the platform shell + JSON API (one
 // origin), SCIM 2.0, OIDC SSO, the git webhook and the sandboxed content origin
 // that serves app bundles.
 package server
@@ -23,16 +23,16 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/meadow-platform/meadow/internal/agenttools"
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/db"
-	"github.com/meadow-platform/meadow/internal/events"
-	"github.com/meadow-platform/meadow/internal/logx"
-	"github.com/meadow-platform/meadow/internal/metrics"
-	"github.com/meadow-platform/meadow/internal/org"
-	"github.com/meadow-platform/meadow/internal/rbac"
-	"github.com/meadow-platform/meadow/internal/telemetry"
-	"github.com/meadow-platform/meadow/internal/updater"
+	"github.com/flutics/flutics/internal/agenttools"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/db"
+	"github.com/flutics/flutics/internal/events"
+	"github.com/flutics/flutics/internal/logx"
+	"github.com/flutics/flutics/internal/metrics"
+	"github.com/flutics/flutics/internal/org"
+	"github.com/flutics/flutics/internal/rbac"
+	"github.com/flutics/flutics/internal/telemetry"
+	"github.com/flutics/flutics/internal/updater"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -41,7 +41,7 @@ import (
 )
 
 const (
-	sessionCookie = "meadow_session"
+	sessionCookie = "flutics_session"
 	maxBody       = 12 << 20
 )
 
@@ -122,7 +122,7 @@ type agentToolsCacheEntry struct {
 }
 
 // InvalidateAgentTools drops the per-user tool cache (publish, delete, settings
-// change). Other instances call it from the meadow_apps_changed LISTEN handler.
+// change). Other instances call it from the flutics_apps_changed LISTEN handler.
 func (s *Server) InvalidateAgentTools() {
 	s.agentToolsMu.Lock()
 	s.agentToolsCache = nil
@@ -180,7 +180,7 @@ func writeErr(w http.ResponseWriter, err error) {
 }
 
 // clientIP returns the caller's address. X-Forwarded-For is only honoured when
-// the direct peer is a trusted proxy (MEADOW_TRUSTED_PROXIES, e.g. the ALB
+// the direct peer is a trusted proxy (FLUTICS_TRUSTED_PROXIES, e.g. the ALB
 // subnets): the list is walked from the right, skipping trusted hops, and the
 // first untrusted address is the client. Without this every request behind a
 // load balancer shares the balancer's address (and its sign-in rate limit).
@@ -310,7 +310,7 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 		// Extract first: without this the propagator set in tracing.Setup never
 		// reads the incoming traceparent and every request starts a new trace.
 		ctx := otel.GetTextMapPropagator().Extract(r.Context(), propagation.HeaderCarrier(r.Header))
-		ctx, span := otel.Tracer("meadow/http").Start(ctx, "HTTP "+r.Method,
+		ctx, span := otel.Tracer("flutics/http").Start(ctx, "HTTP "+r.Method,
 			trace.WithSpanKind(trace.SpanKindServer))
 		defer span.End()
 		r = r.WithContext(ctx)
@@ -415,7 +415,7 @@ func (s *Server) cors(w http.ResponseWriter, r *http.Request) bool {
 		if o == origin {
 			h.Set("Access-Control-Allow-Origin", origin)
 			h.Set("Access-Control-Allow-Credentials", "true")
-			h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-CSRF-Token, X-Meadow-Filename")
+			h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-CSRF-Token, X-Flutics-Filename")
 			h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 			h.Add("Vary", "Origin")
 			allowed = true
@@ -430,7 +430,7 @@ func (s *Server) cors(w http.ResponseWriter, r *http.Request) bool {
 		allowed = true
 	} else if !allowed && origin == s.Svc.Cfg.ContentURL && (strings.HasPrefix(r.URL.Path, "/api/v1/rt/") || strings.HasPrefix(r.URL.Path, "/api/v1/w/")) {
 		h.Set("Access-Control-Allow-Origin", origin)
-		h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Meadow-Filename")
+		h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Flutics-Filename")
 		h.Set("Access-Control-Allow-Methods", "POST, OPTIONS")
 		h.Set("Access-Control-Max-Age", "600")
 		h.Add("Vary", "Origin")
@@ -494,7 +494,7 @@ func (s *Server) authenticate(r *http.Request, mode AuthMode) (*Principal, error
 	}
 	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
 		tok := strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))
-		if strings.HasPrefix(tok, "mdw_pat_") {
+		if strings.HasPrefix(tok, "flt_pat_") {
 			if mode == Session {
 				return nil, &core.Error{Status: 403, Msg: "this endpoint requires a browser session"}
 			}
@@ -504,7 +504,7 @@ func (s *Server) authenticate(r *http.Request, mode AuthMode) (*Principal, error
 			}
 			return &Principal{Kind: "pat", UserID: t.UserID, Token: t}, nil
 		}
-		if strings.HasPrefix(tok, "mdw_svc_") {
+		if strings.HasPrefix(tok, "flt_svc_") {
 			if mode == Session {
 				return nil, &core.Error{Status: 403, Msg: "this endpoint requires a browser session"}
 			}
@@ -514,7 +514,7 @@ func (s *Server) authenticate(r *http.Request, mode AuthMode) (*Principal, error
 			}
 			return &Principal{Kind: "service", Token: t}, nil
 		}
-		if strings.HasPrefix(tok, "mdw_oat_") {
+		if strings.HasPrefix(tok, "flt_oat_") {
 			if mode == Session {
 				return nil, &core.Error{Status: 403, Msg: "this endpoint requires a browser session"}
 			}
@@ -554,7 +554,7 @@ func (s *Server) authenticateAppRT(r *http.Request) (*Principal, error) {
 		return nil, &core.Error{Status: 401, Msg: "authentication required"}
 	}
 	tok := strings.TrimSpace(strings.TrimPrefix(h, "Bearer "))
-	if strings.HasPrefix(tok, "mdw_pat_") || strings.HasPrefix(tok, "mdw_svc_") || strings.HasPrefix(tok, "mdw_oat_") {
+	if strings.HasPrefix(tok, "flt_pat_") || strings.HasPrefix(tok, "flt_svc_") || strings.HasPrefix(tok, "flt_oat_") {
 		return nil, &core.Error{Status: 401, Msg: "invalid token"}
 	}
 	return s.principalFromAppToken(r.Context(), tok)

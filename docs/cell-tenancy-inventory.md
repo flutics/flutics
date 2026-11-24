@@ -1,4 +1,4 @@
-# Cell tenancy inventory (`meadow` schema)
+# Cell tenancy inventory (`flutics` schema)
 
 Classification for org `org_id` + FORCE RLS (migration 0045). Bookkeeping tables stay global.
 

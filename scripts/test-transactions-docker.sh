@@ -20,7 +20,7 @@ COOKIE_JAR=$(mktemp)
 CSRF=$(curl -sf -c "$COOKIE_JAR" http://localhost:8080/api/v1/auth/csrf | sed -n 's/.*"csrf":"\([^"]*\)".*/\1/p')
 curl -sf -b "$COOKIE_JAR" -c "$COOKIE_JAR" \
   -H "X-CSRF-Token: $CSRF" -H 'Content-Type: application/json' \
-  -d '{"email":"admin@acme.test","password":"meadow-dev"}' \
+  -d '{"email":"admin@acme.test","password":"flutics-dev"}' \
   http://localhost:8080/api/v1/auth/login >/dev/null
 rm -f "$COOKIE_JAR"
 

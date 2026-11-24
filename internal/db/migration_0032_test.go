@@ -15,7 +15,7 @@ func TestMigration0032RenamesDuplicateConnectionNamesBeforeUniqueIndex(t *testin
 	if err != nil {
 		t.Fatalf("postgres not available: %v", err)
 	}
-	dbName := "meadow_test_mig_0032"
+	dbName := "flutics_test_mig_0032"
 	conn.Exec(ctx, `drop database if exists `+dbName+` with (force)`)
 	if _, err := conn.Exec(ctx, `create database `+dbName); err != nil {
 		t.Fatal(err)
@@ -37,17 +37,17 @@ func TestMigration0032RenamesDuplicateConnectionNamesBeforeUniqueIndex(t *testin
 		t.Fatal(err)
 	}
 	var orgID, wsA, wsB string
-	if err := pool.QueryRow(ctx, `insert into meadow.orgs(slug, name) values ('t','t') returning id::text`).Scan(&orgID); err != nil {
+	if err := pool.QueryRow(ctx, `insert into flutics.orgs(slug, name) values ('t','t') returning id::text`).Scan(&orgID); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(ctx, `insert into meadow.workspaces(org_id, slug, name) values ($1,'ws-a','A') returning id::text`, orgID).Scan(&wsA); err != nil {
+	if err := pool.QueryRow(ctx, `insert into flutics.workspaces(org_id, slug, name) values ($1,'ws-a','A') returning id::text`, orgID).Scan(&wsA); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(ctx, `insert into meadow.workspaces(org_id, slug, name) values ($1,'ws-b','B') returning id::text`, orgID).Scan(&wsB); err != nil {
+	if err := pool.QueryRow(ctx, `insert into flutics.workspaces(org_id, slug, name) values ($1,'ws-b','B') returning id::text`, orgID).Scan(&wsB); err != nil {
 		t.Fatal(err)
 	}
 	for _, pair := range [][2]string{{wsA, "analytics"}, {wsB, "analytics"}} {
-		if _, err := pool.Exec(ctx, `insert into meadow.connections(workspace_id, name, kind, account, oauth_client_id)
+		if _, err := pool.Exec(ctx, `insert into flutics.connections(workspace_id, name, kind, account, oauth_client_id)
 			values ($1,$2,'snowflake','acct-a','cid')`, pair[0], pair[1]); err != nil {
 			t.Fatal(err)
 		}
@@ -56,7 +56,7 @@ func TestMigration0032RenamesDuplicateConnectionNamesBeforeUniqueIndex(t *testin
 		t.Fatal(err)
 	}
 	var names []string
-	rows, err := pool.Query(ctx, `select name from meadow.connections order by name`)
+	rows, err := pool.Query(ctx, `select name from flutics.connections order by name`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,10 +70,10 @@ func TestMigration0032RenamesDuplicateConnectionNamesBeforeUniqueIndex(t *testin
 		t.Fatalf("expected two distinct global names, got %v", names)
 	}
 	var aliasA, aliasB string
-	if err := pool.QueryRow(ctx, `select alias from meadow.workspace_connections where workspace_id = $1`, wsA).Scan(&aliasA); err != nil {
+	if err := pool.QueryRow(ctx, `select alias from flutics.workspace_connections where workspace_id = $1`, wsA).Scan(&aliasA); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(ctx, `select alias from meadow.workspace_connections where workspace_id = $1`, wsB).Scan(&aliasB); err != nil {
+	if err := pool.QueryRow(ctx, `select alias from flutics.workspace_connections where workspace_id = $1`, wsB).Scan(&aliasB); err != nil {
 		t.Fatal(err)
 	}
 	if aliasA != "analytics" || aliasB != "analytics" {

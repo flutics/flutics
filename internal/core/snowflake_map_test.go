@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/snowflake"
+	"github.com/flutics/flutics/internal/snowflake"
 )
 
 func TestMapSnowflakeExecErrTable(t *testing.T) {

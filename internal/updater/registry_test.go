@@ -3,10 +3,10 @@ package updater
 import "testing"
 
 func TestSplitImageDockerHub(t *testing.T) {
-	if reg, repo := splitImage("example/meadow"); reg != "docker.io" || repo != "example/meadow" {
+	if reg, repo := splitImage("example/flutics"); reg != "docker.io" || repo != "example/flutics" {
 		t.Fatalf("%s %s", reg, repo)
 	}
-	if reg, repo := splitImage("registry-1.docker.io/example/meadow:1.2.0"); reg != "registry-1.docker.io" || repo != "example/meadow" {
+	if reg, repo := splitImage("registry-1.docker.io/example/flutics:1.2.0"); reg != "registry-1.docker.io" || repo != "example/flutics" {
 		t.Fatalf("%s %s", reg, repo)
 	}
 }
@@ -23,14 +23,14 @@ func TestNormalizeRegistryDockerHub(t *testing.T) {
 }
 
 func TestRegistryRouting(t *testing.T) {
-	for _, img := range []string{"example/meadow", "registry-1.docker.io/example/meadow"} {
+	for _, img := range []string{"example/flutics", "registry-1.docker.io/example/flutics"} {
 		reg, repo := splitImage(img)
-		if normalizeRegistry(reg) != "docker.io" || repo != "example/meadow" {
+		if normalizeRegistry(reg) != "docker.io" || repo != "example/flutics" {
 			t.Fatal(img)
 		}
 	}
-	reg, repo := splitImage("ghcr.io/org/meadow")
-	if normalizeRegistry(reg) != "ghcr.io" || repo != "org/meadow" {
+	reg, repo := splitImage("ghcr.io/org/flutics")
+	if normalizeRegistry(reg) != "ghcr.io" || repo != "org/flutics" {
 		t.Fatalf("%s %s", reg, repo)
 	}
 }

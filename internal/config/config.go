@@ -10,7 +10,7 @@ import (
 )
 
 type Config struct {
-	Env         string // MEADOW_ENV: production enables strict startup checks
+	Env         string // FLUTICS_ENV: production enables strict startup checks
 	DatabaseURL string
 	// MigrateDatabaseURL runs schema migrations (owner role). When empty, DatabaseURL is used.
 	MigrateDatabaseURL string
@@ -22,7 +22,7 @@ type Config struct {
 	PublicURL              string // e.g. http://localhost:8080
 	ContentURL             string // e.g. http://127.0.0.1:8081
 	Secret                 string // signs app tokens, encrypts IdP secrets
-	PreviousSecret         string // MEADOW_PREVIOUS_SECRET during MEADOW_SECRET rotation
+	PreviousSecret         string // FLUTICS_PREVIOUS_SECRET during FLUTICS_SECRET rotation
 	PreviousSecretTTL      time.Duration
 	DataDir                string
 	WebDir                 string // built shell (Vite dist)
@@ -41,10 +41,10 @@ type Config struct {
 	Seed                   bool
 	SeedPassword           string
 	WebhookAllow           []string
-	EgressAllow            []string // MEADOW_EGRESS_ALLOWLIST; empty does not constrain call_webhook
-	WebhookMaxBody         int      // MEADOW_WEBHOOK_MAX_BODY_BYTES, default 5 MiB
+	EgressAllow            []string // FLUTICS_EGRESS_ALLOWLIST; empty does not constrain call_webhook
+	WebhookMaxBody         int      // FLUTICS_WEBHOOK_MAX_BODY_BYTES, default 5 MiB
 	WebhookSigning         string   // default HMAC secret for call_webhook requests
-	WebhookSigningPrevious string   // MEADOW_WEBHOOK_SIGNING_SECRET_PREVIOUS overlap
+	WebhookSigningPrevious string   // FLUTICS_WEBHOOK_SIGNING_SECRET_PREVIOUS overlap
 	GitWebhookSecret       string
 	OIDCIssuer             string
 	OIDCClientID           string
@@ -60,33 +60,33 @@ type Config struct {
 	// ReservedConns keeps that many connections of the pool for platform
 	// traffic, so app sessions never take the whole pool (0 = off).
 	ReservedConns      int
-	DBIAMAuth          bool   // MEADOW_DB_IAM_AUTH: RDS IAM tokens instead of a password
+	DBIAMAuth          bool   // FLUTICS_DB_IAM_AUTH: RDS IAM tokens instead of a password
 	DBRegion           string // region for IAM tokens (AWS_REGION)
-	DBAllowInsecure    bool   // MEADOW_DB_ALLOW_INSECURE: allow sslmode=disable in production
+	DBAllowInsecure    bool   // FLUTICS_DB_ALLOW_INSECURE: allow sslmode=disable in production
 	BootstrapEmail     string
 	BootstrapPassword  string
 	BootstrapOrg       string
 	BootstrapWorkspace string
 
 	// Shared state across instances.
-	RedisURL            string         // REDIS_URL / MEADOW_REDIS_URL: redis://, rediss:// (TLS)
+	RedisURL            string         // REDIS_URL / FLUTICS_REDIS_URL: redis://, rediss:// (TLS)
 	RateLimitBackend    string         // auto | memory | postgres | redis
 	Events              string         // outbox (default) | inprocess
-	TrustedProxies      []netip.Prefix // MEADOW_TRUSTED_PROXIES: CIDRs whose X-Forwarded-For is trusted
-	InstanceID          string         // MEADOW_INSTANCE_ID; random when empty
-	InstanceAdminEmails []string       // MEADOW_INSTANCE_ADMINS comma-separated emails
+	TrustedProxies      []netip.Prefix // FLUTICS_TRUSTED_PROXIES: CIDRs whose X-Forwarded-For is trusted
+	InstanceID          string         // FLUTICS_INSTANCE_ID; random when empty
+	InstanceAdminEmails []string       // FLUTICS_INSTANCE_ADMINS comma-separated emails
 
 	// Shutdown: readiness turns 503 for DrainDelay, then in-flight requests get ShutdownTimeout.
 	DrainDelay      time.Duration
 	ShutdownTimeout time.Duration
 	LogLevel        string
 	LogFormat       string // text | json (Docker images default json via env)
-	Metrics         bool   // MEADOW_METRICS=on
+	Metrics         bool   // FLUTICS_METRICS=on
 	MetricsToken    string // optional bearer for /metrics
 
 	// Anonymous telemetry (see README "Telemetry").
-	Telemetry         bool   // false when MEADOW_TELEMETRY=off or DO_NOT_TRACK=1
-	TelemetryOffBy    string // MEADOW_TELEMETRY | DO_NOT_TRACK when switched off by the environment
+	Telemetry         bool   // false when FLUTICS_TELEMETRY=off or DO_NOT_TRACK=1
+	TelemetryOffBy    string // FLUTICS_TELEMETRY | DO_NOT_TRACK when switched off by the environment
 	TelemetryURL      string
 	TelemetryDelay    time.Duration // first send after start-up
 	TelemetryInterval time.Duration
@@ -101,7 +101,7 @@ type Config struct {
 
 	// MCPEnabled serves MCP over Streamable HTTP at /mcp (MCP_SERVER_ENABLED, default true).
 	MCPEnabled bool
-	// AgentResultBytes caps one agent tool result (MEADOW_AGENT_RESULT_BYTES,
+	// AgentResultBytes caps one agent tool result (FLUTICS_AGENT_RESULT_BYTES,
 	// default 256 KB). AgentPageRows is the default agent page size.
 	AgentResultBytes int
 	AgentPageRows    int
@@ -128,7 +128,7 @@ type Config struct {
 	// Audit log retention (days); pruned daily by the cluster scheduler.
 	AuditRetentionDays int
 
-	// Platform quota defaults (0 = unlimited). See README and meadow.quotas.
+	// Platform quota defaults (0 = unlimited). See README and flutics.quotas.
 	QuotaStorageBytes      int64
 	QuotaUploadCount       int64
 	QuotaRowsPerTable      int64
@@ -140,16 +140,16 @@ type Config struct {
 
 	// HSTS max-age in seconds; 0 disables the header. Production defaults to one year.
 	HSTSMaxAge int
-	// HSTSMaxAgeInvalid is set when MEADOW_HSTS_MAX_AGE is non-empty but not a valid integer.
+	// HSTSMaxAgeInvalid is set when FLUTICS_HSTS_MAX_AGE is non-empty but not a valid integer.
 	HSTSMaxAgeInvalid bool
 
 	// Cell (FLUTICS_*): multi-tenant cell mode; default off.
 	Cell Cell
 }
 
-// DefaultTelemetryURL is a placeholder for the telemetry collector (cmd/meadow-cloud);
-// set MEADOW_TELEMETRY_URL to the deployed collector.
-const DefaultTelemetryURL = "https://telemetry.meadow.example/v1/telemetry/ping"
+// DefaultTelemetryURL is a placeholder for the telemetry collector (cmd/flutics-cloud);
+// set FLUTICS_TELEMETRY_URL to the deployed collector.
+const DefaultTelemetryURL = "https://telemetry.flutics.example/v1/telemetry/ping"
 
 // DevSecret is the built-in secret for local development only.
 const DevSecret = "dev-insecure-secret-change-me-0123456789"
@@ -247,9 +247,9 @@ func ParseCIDRs(v string) ([]netip.Prefix, error) {
 
 // telemetry reports whether telemetry is on, and which variable turned it off.
 func telemetry() (bool, string) {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("MEADOW_TELEMETRY"))) {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("FLUTICS_TELEMETRY"))) {
 	case "off", "false", "0", "no", "disabled":
-		return false, "MEADOW_TELEMETRY"
+		return false, "FLUTICS_TELEMETRY"
 	}
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("DO_NOT_TRACK"))) {
 	case "1", "true", "yes":
@@ -259,20 +259,20 @@ func telemetry() (bool, string) {
 }
 
 func logFormat() string {
-	if v := strings.TrimSpace(os.Getenv("MEADOW_LOG_FORMAT")); v != "" {
+	if v := strings.TrimSpace(os.Getenv("FLUTICS_LOG_FORMAT")); v != "" {
 		return strings.ToLower(v)
 	}
 	return "text"
 }
 
 func metricsOn() bool {
-	return strings.EqualFold(strings.TrimSpace(os.Getenv("MEADOW_METRICS")), "on")
+	return strings.EqualFold(strings.TrimSpace(os.Getenv("FLUTICS_METRICS")), "on")
 }
 
 func updateCheck() (bool, string) {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("MEADOW_UPDATE_CHECK"))) {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("FLUTICS_UPDATE_CHECK"))) {
 	case "off", "false", "0", "no", "disabled":
-		return false, "MEADOW_UPDATE_CHECK"
+		return false, "FLUTICS_UPDATE_CHECK"
 	}
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("DO_NOT_TRACK"))) {
 	case "1", "true", "yes":
@@ -295,135 +295,135 @@ func boolEnv(k string) bool {
 
 // Load reads configuration from the environment with local-dev defaults.
 func Load() Config {
-	proxies, _ := ParseCIDRs(os.Getenv("MEADOW_TRUSTED_PROXIES"))
+	proxies, _ := ParseCIDRs(os.Getenv("FLUTICS_TRUSTED_PROXIES"))
 	tel, telOff := telemetry()
 	upd, updOff := updateCheck()
-	updateImage := strings.TrimSpace(os.Getenv("MEADOW_UPDATE_IMAGE"))
+	updateImage := strings.TrimSpace(os.Getenv("FLUTICS_UPDATE_IMAGE"))
 	if updateImage == "" {
 		upd = false
 		if updOff == "" {
-			updOff = "MEADOW_UPDATE_IMAGE"
+			updOff = "FLUTICS_UPDATE_IMAGE"
 		}
 	}
-	meadowEnv := strings.ToLower(strings.TrimSpace(env("MEADOW_ENV", "")))
+	fluticsEnv := strings.ToLower(strings.TrimSpace(env("FLUTICS_ENV", "")))
 	hsts := 0
 	hstsInvalid := false
-	if v := strings.TrimSpace(os.Getenv("MEADOW_HSTS_MAX_AGE")); v != "" {
+	if v := strings.TrimSpace(os.Getenv("FLUTICS_HSTS_MAX_AGE")); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 0 {
 			hstsInvalid = true
 		} else {
 			hsts = n
 		}
-	} else if IsProduction(meadowEnv) {
+	} else if IsProduction(fluticsEnv) {
 		hsts = 31536000
 	}
 	cfg := Config{
-		Env: meadowEnv,
+		Env: fluticsEnv,
 		DatabaseURL: env("FLUTICS_DATABASE_URL",
-			env("MEADOW_DATABASE_URL", env("DATABASE_URL", "postgres://meadow:meadow@localhost:5432/meadow?sslmode=disable"))),
+			env("FLUTICS_DATABASE_URL", env("DATABASE_URL", "postgres://flutics:flutics@localhost:5432/flutics?sslmode=disable"))),
 		MigrateDatabaseURL: strings.TrimSpace(env("FLUTICS_DATABASE_MIGRATE_URL",
-			env("MEADOW_MIGRATE_DATABASE_URL", ""))),
-		BackupDatabaseURL:      strings.TrimSpace(os.Getenv("MEADOW_BACKUP_DATABASE_URL")),
-		AdminDatabaseURL:       strings.TrimSpace(os.Getenv("MEADOW_ADMIN_DATABASE_URL")),
-		Addr:                   env("MEADOW_ADDR", ":8080"),
-		ContentAddr:            env("MEADOW_CONTENT_ADDR", ":8081"),
-		PublicURL:              strings.TrimRight(env("MEADOW_PUBLIC_URL", "http://localhost:8080"), "/"),
-		ContentURL:             strings.TrimRight(env("MEADOW_CONTENT_URL", "http://127.0.0.1:8081"), "/"),
-		Secret:                 env("MEADOW_SECRET", DevSecret),
-		PreviousSecret:         strings.TrimSpace(os.Getenv("MEADOW_PREVIOUS_SECRET")),
-		PreviousSecretTTL:      durEnv("MEADOW_PREVIOUS_SECRET_TTL", 15*time.Minute),
-		DataDir:                env("MEADOW_DATA_DIR", "./data"),
-		WebDir:                 env("MEADOW_WEB_DIR", "./web/dist"),
-		ToolchainDir:           env("MEADOW_TOOLCHAIN_DIR", "./web/dist-toolchain"),
-		Storage:                env("MEADOW_STORAGE", "postgres"),
-		StoragePath:            env("MEADOW_STORAGE_PATH", ""),
-		S3Bucket:               env("MEADOW_S3_BUCKET", ""),
-		S3Region:               env("MEADOW_S3_REGION", env("AWS_REGION", "us-east-1")),
-		S3Endpoint:             env("MEADOW_S3_ENDPOINT", ""),
-		S3AccessKeyID:          env("MEADOW_S3_ACCESS_KEY_ID", ""),
-		S3SecretKey:            env("MEADOW_S3_SECRET_ACCESS_KEY", ""),
-		S3PathStyle:            boolEnv("MEADOW_S3_PATH_STYLE"),
-		S3Prefix:               env("MEADOW_S3_PREFIX", ""),
-		CORSOrigins:            list("MEADOW_CORS_ORIGINS"),
-		InsecureCookies:        boolEnv("MEADOW_INSECURE_COOKIES"),
-		Seed:                   boolEnv("MEADOW_SEED"),
-		SeedPassword:           env("MEADOW_SEED_PASSWORD", "meadow-dev"),
-		WebhookAllow:           list("MEADOW_WEBHOOK_ALLOWLIST"),
-		EgressAllow:            list("MEADOW_EGRESS_ALLOWLIST"),
-		WebhookMaxBody:         capBody(intEnv("MEADOW_WEBHOOK_MAX_BODY_BYTES", 5<<20)),
-		WebhookSigning:         env("MEADOW_WEBHOOK_SIGNING_SECRET", ""),
-		WebhookSigningPrevious: strings.TrimSpace(os.Getenv("MEADOW_WEBHOOK_SIGNING_SECRET_PREVIOUS")),
-		GitWebhookSecret:       env("MEADOW_GIT_WEBHOOK_SECRET", ""),
-		OIDCIssuer:             env("MEADOW_OIDC_ISSUER", ""),
-		OIDCClientID:           env("MEADOW_OIDC_CLIENT_ID", ""),
-		OIDCClientSecret:       env("MEADOW_OIDC_CLIENT_SECRET", ""),
-		Toolchain:              env("MEADOW_TOOLCHAIN", "2026.10"),
-		DisableRateLimit:       boolEnv("MEADOW_DISABLE_RATE_LIMIT"),
+			env("FLUTICS_MIGRATE_DATABASE_URL", ""))),
+		BackupDatabaseURL:      strings.TrimSpace(os.Getenv("FLUTICS_BACKUP_DATABASE_URL")),
+		AdminDatabaseURL:       strings.TrimSpace(os.Getenv("FLUTICS_ADMIN_DATABASE_URL")),
+		Addr:                   env("FLUTICS_ADDR", ":8080"),
+		ContentAddr:            env("FLUTICS_CONTENT_ADDR", ":8081"),
+		PublicURL:              strings.TrimRight(env("FLUTICS_PUBLIC_URL", "http://localhost:8080"), "/"),
+		ContentURL:             strings.TrimRight(env("FLUTICS_CONTENT_URL", "http://127.0.0.1:8081"), "/"),
+		Secret:                 env("FLUTICS_SECRET", DevSecret),
+		PreviousSecret:         strings.TrimSpace(os.Getenv("FLUTICS_PREVIOUS_SECRET")),
+		PreviousSecretTTL:      durEnv("FLUTICS_PREVIOUS_SECRET_TTL", 15*time.Minute),
+		DataDir:                env("FLUTICS_DATA_DIR", "./data"),
+		WebDir:                 env("FLUTICS_WEB_DIR", "./web/dist"),
+		ToolchainDir:           env("FLUTICS_TOOLCHAIN_DIR", "./web/dist-toolchain"),
+		Storage:                env("FLUTICS_STORAGE", "postgres"),
+		StoragePath:            env("FLUTICS_STORAGE_PATH", ""),
+		S3Bucket:               env("FLUTICS_S3_BUCKET", ""),
+		S3Region:               env("FLUTICS_S3_REGION", env("AWS_REGION", "us-east-1")),
+		S3Endpoint:             env("FLUTICS_S3_ENDPOINT", ""),
+		S3AccessKeyID:          env("FLUTICS_S3_ACCESS_KEY_ID", ""),
+		S3SecretKey:            env("FLUTICS_S3_SECRET_ACCESS_KEY", ""),
+		S3PathStyle:            boolEnv("FLUTICS_S3_PATH_STYLE"),
+		S3Prefix:               env("FLUTICS_S3_PREFIX", ""),
+		CORSOrigins:            list("FLUTICS_CORS_ORIGINS"),
+		InsecureCookies:        boolEnv("FLUTICS_INSECURE_COOKIES"),
+		Seed:                   boolEnv("FLUTICS_SEED"),
+		SeedPassword:           env("FLUTICS_SEED_PASSWORD", "flutics-dev"),
+		WebhookAllow:           list("FLUTICS_WEBHOOK_ALLOWLIST"),
+		EgressAllow:            list("FLUTICS_EGRESS_ALLOWLIST"),
+		WebhookMaxBody:         capBody(intEnv("FLUTICS_WEBHOOK_MAX_BODY_BYTES", 5<<20)),
+		WebhookSigning:         env("FLUTICS_WEBHOOK_SIGNING_SECRET", ""),
+		WebhookSigningPrevious: strings.TrimSpace(os.Getenv("FLUTICS_WEBHOOK_SIGNING_SECRET_PREVIOUS")),
+		GitWebhookSecret:       env("FLUTICS_GIT_WEBHOOK_SECRET", ""),
+		OIDCIssuer:             env("FLUTICS_OIDC_ISSUER", ""),
+		OIDCClientID:           env("FLUTICS_OIDC_CLIENT_ID", ""),
+		OIDCClientSecret:       env("FLUTICS_OIDC_CLIENT_SECRET", ""),
+		Toolchain:              env("FLUTICS_TOOLCHAIN", "2026.10"),
+		DisableRateLimit:       boolEnv("FLUTICS_DISABLE_RATE_LIMIT"),
 
-		DBMaxConns:          int32(intEnv("MEADOW_DB_MAX_CONNS", 20)),
-		DBMinConns:          int32(intEnv("MEADOW_DB_MIN_CONNS", 0)),
-		MaxConnsPerApp:      nonNegEnv("MEADOW_MAX_CONNS_PER_APP", 0),
-		ReservedConns:       nonNegEnv("MEADOW_RESERVED_CONNS", 0),
-		DBIAMAuth:           boolEnv("MEADOW_DB_IAM_AUTH"),
-		DBRegion:            env("MEADOW_DB_REGION", env("AWS_REGION", env("AWS_DEFAULT_REGION", ""))),
-		DBAllowInsecure:     boolEnv("MEADOW_DB_ALLOW_INSECURE"),
-		BootstrapEmail:      env("MEADOW_BOOTSTRAP_ADMIN_EMAIL", ""),
-		BootstrapPassword:   env("MEADOW_BOOTSTRAP_ADMIN_PASSWORD", ""),
-		BootstrapOrg:        env("MEADOW_BOOTSTRAP_ORG", ""),
-		BootstrapWorkspace:  env("MEADOW_BOOTSTRAP_WORKSPACE", ""),
-		RedisURL:            env("MEADOW_REDIS_URL", env("REDIS_URL", "")),
-		RateLimitBackend:    strings.ToLower(env("MEADOW_RATE_LIMIT_BACKEND", "auto")),
-		Events:              strings.ToLower(env("MEADOW_EVENTS", "outbox")),
+		DBMaxConns:          int32(intEnv("FLUTICS_DB_MAX_CONNS", 20)),
+		DBMinConns:          int32(intEnv("FLUTICS_DB_MIN_CONNS", 0)),
+		MaxConnsPerApp:      nonNegEnv("FLUTICS_MAX_CONNS_PER_APP", 0),
+		ReservedConns:       nonNegEnv("FLUTICS_RESERVED_CONNS", 0),
+		DBIAMAuth:           boolEnv("FLUTICS_DB_IAM_AUTH"),
+		DBRegion:            env("FLUTICS_DB_REGION", env("AWS_REGION", env("AWS_DEFAULT_REGION", ""))),
+		DBAllowInsecure:     boolEnv("FLUTICS_DB_ALLOW_INSECURE"),
+		BootstrapEmail:      env("FLUTICS_BOOTSTRAP_ADMIN_EMAIL", ""),
+		BootstrapPassword:   env("FLUTICS_BOOTSTRAP_ADMIN_PASSWORD", ""),
+		BootstrapOrg:        env("FLUTICS_BOOTSTRAP_ORG", ""),
+		BootstrapWorkspace:  env("FLUTICS_BOOTSTRAP_WORKSPACE", ""),
+		RedisURL:            env("FLUTICS_REDIS_URL", env("REDIS_URL", "")),
+		RateLimitBackend:    strings.ToLower(env("FLUTICS_RATE_LIMIT_BACKEND", "auto")),
+		Events:              strings.ToLower(env("FLUTICS_EVENTS", "outbox")),
 		TrustedProxies:      proxies,
-		InstanceID:          env("MEADOW_INSTANCE_ID", ""),
-		InstanceAdminEmails: list("MEADOW_INSTANCE_ADMINS"),
-		DrainDelay:          durEnv("MEADOW_DRAIN_DELAY", 0),
-		ShutdownTimeout:     durEnv("MEADOW_SHUTDOWN_TIMEOUT", 25*time.Second),
-		LogLevel:            strings.ToLower(env("MEADOW_LOG_LEVEL", "info")),
+		InstanceID:          env("FLUTICS_INSTANCE_ID", ""),
+		InstanceAdminEmails: list("FLUTICS_INSTANCE_ADMINS"),
+		DrainDelay:          durEnv("FLUTICS_DRAIN_DELAY", 0),
+		ShutdownTimeout:     durEnv("FLUTICS_SHUTDOWN_TIMEOUT", 25*time.Second),
+		LogLevel:            strings.ToLower(env("FLUTICS_LOG_LEVEL", "info")),
 		LogFormat:           logFormat(),
 		Metrics:             metricsOn(),
-		MetricsToken:        strings.TrimSpace(os.Getenv("MEADOW_METRICS_TOKEN")),
+		MetricsToken:        strings.TrimSpace(os.Getenv("FLUTICS_METRICS_TOKEN")),
 		Telemetry:           tel,
 		TelemetryOffBy:      telOff,
-		TelemetryURL:        env("MEADOW_TELEMETRY_URL", DefaultTelemetryURL),
-		TelemetryDelay:      durEnv("MEADOW_TELEMETRY_DELAY", 5*time.Minute),
-		TelemetryInterval:   durEnv("MEADOW_TELEMETRY_INTERVAL", 24*time.Hour),
+		TelemetryURL:        env("FLUTICS_TELEMETRY_URL", DefaultTelemetryURL),
+		TelemetryDelay:      durEnv("FLUTICS_TELEMETRY_DELAY", 5*time.Minute),
+		TelemetryInterval:   durEnv("FLUTICS_TELEMETRY_INTERVAL", 24*time.Hour),
 		UpdateCheck:         upd,
 		UpdateCheckOffBy:    updOff,
 		UpdateImage:         updateImage,
-		UpdateInterval:      durEnv("MEADOW_UPDATE_INTERVAL", 6*time.Hour),
-		UpdaterURL:          strings.TrimRight(strings.TrimSpace(os.Getenv("MEADOW_UPDATER_URL")), "/"),
-		UpdaterToken:        strings.TrimSpace(os.Getenv("MEADOW_UPDATER_TOKEN")),
+		UpdateInterval:      durEnv("FLUTICS_UPDATE_INTERVAL", 6*time.Hour),
+		UpdaterURL:          strings.TrimRight(strings.TrimSpace(os.Getenv("FLUTICS_UPDATER_URL")), "/"),
+		UpdaterToken:        strings.TrimSpace(os.Getenv("FLUTICS_UPDATER_TOKEN")),
 		MCPEnabled:          boolDefault("MCP_SERVER_ENABLED", true),
-		AgentResultBytes:    intEnv("MEADOW_AGENT_RESULT_BYTES", 256<<10),
-		AgentPageRows:       intEnv("MEADOW_AGENT_PAGE_ROWS", 100),
+		AgentResultBytes:    intEnv("FLUTICS_AGENT_RESULT_BYTES", 256<<10),
+		AgentPageRows:       intEnv("FLUTICS_AGENT_PAGE_ROWS", 100),
 
-		DefaultQueryTimeout: durEnv("MEADOW_DEFAULT_QUERY_TIMEOUT", 10*time.Second),
-		DefaultMaxRows:      intEnv("MEADOW_DEFAULT_MAX_ROWS", 5000),
-		MaxQueryTimeout:     durEnv("MEADOW_MAX_QUERY_TIMEOUT", 30*time.Second),
-		MaxRows:             intEnv("MEADOW_MAX_ROWS", 10000),
-		MaxResultBytes:      intEnv("MEADOW_MAX_RESULT_BYTES", 10<<20),
+		DefaultQueryTimeout: durEnv("FLUTICS_DEFAULT_QUERY_TIMEOUT", 10*time.Second),
+		DefaultMaxRows:      intEnv("FLUTICS_DEFAULT_MAX_ROWS", 5000),
+		MaxQueryTimeout:     durEnv("FLUTICS_MAX_QUERY_TIMEOUT", 30*time.Second),
+		MaxRows:             intEnv("FLUTICS_MAX_ROWS", 10000),
+		MaxResultBytes:      intEnv("FLUTICS_MAX_RESULT_BYTES", 10<<20),
 
-		DefaultActionTimeout:      durEnv("MEADOW_DEFAULT_ACTION_TIMEOUT", 5*time.Second),
-		DefaultTransactionTimeout: durEnv("MEADOW_DEFAULT_TRANSACTION_TIMEOUT", 15*time.Second),
-		MaxActionTimeout:          durEnv("MEADOW_MAX_ACTION_TIMEOUT", 30*time.Second),
-		LockTimeout:               durEnv("MEADOW_LOCK_TIMEOUT", 2*time.Second),
+		DefaultActionTimeout:      durEnv("FLUTICS_DEFAULT_ACTION_TIMEOUT", 5*time.Second),
+		DefaultTransactionTimeout: durEnv("FLUTICS_DEFAULT_TRANSACTION_TIMEOUT", 15*time.Second),
+		MaxActionTimeout:          durEnv("FLUTICS_MAX_ACTION_TIMEOUT", 30*time.Second),
+		LockTimeout:               durEnv("FLUTICS_LOCK_TIMEOUT", 2*time.Second),
 
-		HTTPReadHeaderTimeout: durEnv("MEADOW_HTTP_READ_HEADER_TIMEOUT", 10*time.Second),
-		HTTPReadTimeout:       durEnv("MEADOW_HTTP_READ_TIMEOUT", 60*time.Second),
-		HTTPWriteTimeout:      durEnv("MEADOW_HTTP_WRITE_TIMEOUT", 10*time.Minute),
-		HTTPIdleTimeout:       durEnv("MEADOW_HTTP_IDLE_TIMEOUT", 120*time.Second),
-		AuditRetentionDays:    intEnv("MEADOW_AUDIT_RETENTION_DAYS", 365),
+		HTTPReadHeaderTimeout: durEnv("FLUTICS_HTTP_READ_HEADER_TIMEOUT", 10*time.Second),
+		HTTPReadTimeout:       durEnv("FLUTICS_HTTP_READ_TIMEOUT", 60*time.Second),
+		HTTPWriteTimeout:      durEnv("FLUTICS_HTTP_WRITE_TIMEOUT", 10*time.Minute),
+		HTTPIdleTimeout:       durEnv("FLUTICS_HTTP_IDLE_TIMEOUT", 120*time.Second),
+		AuditRetentionDays:    intEnv("FLUTICS_AUDIT_RETENTION_DAYS", 365),
 
-		QuotaStorageBytes:      int64Env("MEADOW_QUOTA_STORAGE_BYTES", 0),
-		QuotaUploadCount:       int64Env("MEADOW_QUOTA_UPLOAD_COUNT", 0),
-		QuotaRowsPerTable:      int64Env("MEADOW_QUOTA_ROWS_PER_TABLE", 0),
-		QuotaActionsPerMinute:  int64Env("MEADOW_QUOTA_ACTIONS_PER_MINUTE", 0),
-		QuotaQueriesPerMinute:  int64Env("MEADOW_QUOTA_QUERIES_PER_MINUTE", 0),
-		QuotaAppsPerWorkspace:  int64Env("MEADOW_QUOTA_APPS_PER_WORKSPACE", 0),
-		QuotaUsersPerWorkspace: int64Env("MEADOW_QUOTA_USERS_PER_WORKSPACE", 0),
-		QuotaMCPCallsPerDay:    int64Env("MEADOW_QUOTA_MCP_CALLS_PER_DAY", 0),
+		QuotaStorageBytes:      int64Env("FLUTICS_QUOTA_STORAGE_BYTES", 0),
+		QuotaUploadCount:       int64Env("FLUTICS_QUOTA_UPLOAD_COUNT", 0),
+		QuotaRowsPerTable:      int64Env("FLUTICS_QUOTA_ROWS_PER_TABLE", 0),
+		QuotaActionsPerMinute:  int64Env("FLUTICS_QUOTA_ACTIONS_PER_MINUTE", 0),
+		QuotaQueriesPerMinute:  int64Env("FLUTICS_QUOTA_QUERIES_PER_MINUTE", 0),
+		QuotaAppsPerWorkspace:  int64Env("FLUTICS_QUOTA_APPS_PER_WORKSPACE", 0),
+		QuotaUsersPerWorkspace: int64Env("FLUTICS_QUOTA_USERS_PER_WORKSPACE", 0),
+		QuotaMCPCallsPerDay:    int64Env("FLUTICS_QUOTA_MCP_CALLS_PER_DAY", 0),
 
 		HSTSMaxAge:        hsts,
 		HSTSMaxAgeInvalid: hstsInvalid,

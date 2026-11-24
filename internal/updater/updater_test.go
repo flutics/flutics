@@ -9,9 +9,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/meadow-platform/meadow/internal/config"
-	"github.com/meadow-platform/meadow/internal/core"
-	"github.com/meadow-platform/meadow/internal/testdb"
+	"github.com/flutics/flutics/internal/config"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/testdb"
 )
 
 func TestApplySnapshotAndWatchtower(t *testing.T) {
@@ -52,16 +52,16 @@ func TestGetStatusDisabledWithoutImage(t *testing.T) {
 	cfg := config.Load()
 	cfg.UpdateImage = ""
 	cfg.UpdateCheck = false
-	cfg.UpdateCheckOffBy = "MEADOW_UPDATE_IMAGE"
+	cfg.UpdateCheckOffBy = "FLUTICS_UPDATE_IMAGE"
 	st, err := New(&core.Service{Cfg: cfg}, nil).GetStatus(context.Background())
-	if err != nil || st.Enabled || st.DisabledBy != "MEADOW_UPDATE_IMAGE" || st.ManualCheckAvailable {
+	if err != nil || st.Enabled || st.DisabledBy != "FLUTICS_UPDATE_IMAGE" || st.ManualCheckAvailable {
 		t.Fatalf("%+v %v", st, err)
 	}
 }
 
 func TestForceCheckStoresError(t *testing.T) {
 	pool, cfg, st := testdb.Open(t, "updater")
-	cfg.UpdateImage = "example/meadow"
+	cfg.UpdateImage = "example/flutics"
 	svc := core.New(pool, st, cfg)
 	u := New(svc, nil)
 	u.SetTagFetcher(func(ctx context.Context, client *http.Client, image string) ([]string, error) {
@@ -97,10 +97,10 @@ func TestPruneBackups(t *testing.T) {
 }
 
 func TestSplitImage(t *testing.T) {
-	if reg, repo := splitImage("ghcr.io/org/meadow"); reg != "ghcr.io" || repo != "org/meadow" {
+	if reg, repo := splitImage("ghcr.io/org/flutics"); reg != "ghcr.io" || repo != "org/flutics" {
 		t.Fatalf("%s %s", reg, repo)
 	}
-	if reg, repo := splitImage("example/meadow"); reg != "docker.io" || repo != "example/meadow" {
+	if reg, repo := splitImage("example/flutics"); reg != "docker.io" || repo != "example/flutics" {
 		t.Fatalf("%s %s", reg, repo)
 	}
 }

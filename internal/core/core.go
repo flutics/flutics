@@ -1,4 +1,4 @@
-// Package core implements Meadow's domain logic on top of Postgres: identity,
+// Package core implements Flutics's domain logic on top of Postgres: identity,
 // workspaces, RBAC administration, app publishing, cross-app data sharing and
 // the query/action runtime. HTTP, SCIM, the CLI seed and tests all call into it.
 package core
@@ -13,17 +13,17 @@ import (
 	"sync"
 	"time"
 
+	"github.com/flutics/flutics/internal/auth"
+	"github.com/flutics/flutics/internal/config"
+	"github.com/flutics/flutics/internal/email"
+	"github.com/flutics/flutics/internal/events"
+	"github.com/flutics/flutics/internal/metering"
+	"github.com/flutics/flutics/internal/snowflake"
+	"github.com/flutics/flutics/internal/storage"
+	"github.com/flutics/flutics/internal/vault"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/meadow-platform/meadow/internal/auth"
-	"github.com/meadow-platform/meadow/internal/config"
-	"github.com/meadow-platform/meadow/internal/email"
-	"github.com/meadow-platform/meadow/internal/events"
-	"github.com/meadow-platform/meadow/internal/metering"
-	"github.com/meadow-platform/meadow/internal/snowflake"
-	"github.com/meadow-platform/meadow/internal/storage"
-	"github.com/meadow-platform/meadow/internal/vault"
 )
 
 // Service bundles dependencies for domain operations.

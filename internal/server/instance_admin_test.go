@@ -57,11 +57,11 @@ func TestInstanceAdminGrantRevoke(t *testing.T) {
 		t.Fatalf("revoke non-last: %d", st)
 	}
 	var grantAudit int
-	if err := e.svc.DB.QueryRow(ctx, `select count(*) from meadow.audit_events where action = 'instance_admin.grant' and target_id = $1`, e.users["admin"].ID).Scan(&grantAudit); err != nil || grantAudit < 1 {
+	if err := e.svc.DB.QueryRow(ctx, `select count(*) from flutics.audit_events where action = 'instance_admin.grant' and target_id = $1`, e.users["admin"].ID).Scan(&grantAudit); err != nil || grantAudit < 1 {
 		t.Fatalf("grant audit: err=%v n=%d", err, grantAudit)
 	}
 	var revokeAudit int
-	if err := e.svc.DB.QueryRow(ctx, `select count(*) from meadow.audit_events where action = 'instance_admin.revoke' and target_id = $1`, e.users["admin"].ID).Scan(&revokeAudit); err != nil || revokeAudit < 1 {
+	if err := e.svc.DB.QueryRow(ctx, `select count(*) from flutics.audit_events where action = 'instance_admin.revoke' and target_id = $1`, e.users["admin"].ID).Scan(&revokeAudit); err != nil || revokeAudit < 1 {
 		t.Fatalf("revoke audit: err=%v n=%d", err, revokeAudit)
 	}
 }

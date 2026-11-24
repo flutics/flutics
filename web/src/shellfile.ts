@@ -1,4 +1,4 @@
-/** Validate a signed delivery URL from the Meadow API (shell origin only). */
+/** Validate a signed delivery URL from the Flutics API (shell origin only). */
 export function isTrustedDeliveryUrl(url: string, shellOrigin: string): boolean {
   if (!url || !shellOrigin) return false;
   try {
@@ -29,7 +29,7 @@ export function triggerFileOpen(url: string) {
   window.open(url, '_blank', 'noopener,noreferrer');
 }
 
-/** Handle meadow:file-save / meadow:file-open from a sandboxed app iframe. */
+/** Handle flutics:file-save / flutics:file-open from a sandboxed app iframe. */
 export function handleAppFileMessage(
   m: { type?: string; url?: string },
   shellOrigin: string,
@@ -37,11 +37,11 @@ export function handleAppFileMessage(
   if (!m || typeof m.type !== 'string') return false;
   const url = String(m.url || '');
   if (!isTrustedDeliveryUrl(url, shellOrigin)) return false;
-  if (m.type === 'meadow:file-save') {
+  if (m.type === 'flutics:file-save') {
     triggerFileSave(url);
     return true;
   }
-  if (m.type === 'meadow:file-open') {
+  if (m.type === 'flutics:file-open') {
     triggerFileOpen(url);
     return true;
   }

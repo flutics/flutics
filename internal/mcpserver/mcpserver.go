@@ -1,6 +1,6 @@
-// Package mcpserver exposes Meadow to coding agents over MCP: on stdio
-// (`meadow mcp`, using the CLI login and local app directories) and over
-// Streamable HTTP at /mcp inside meadow-server (NewRemote: the caller's own
+// Package mcpserver exposes Flutics to coding agents over MCP: on stdio
+// (`flutics mcp`, using the CLI login and local app directories) and over
+// Streamable HTTP at /mcp inside flutics-server (NewRemote: the caller's own
 // token, no access to the server's filesystem).
 //
 // Tools are of two kinds. The generic tools build and inspect apps; the
@@ -18,15 +18,15 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/flutics/flutics/internal/bundler"
+	"github.com/flutics/flutics/internal/client"
+	"github.com/flutics/flutics/internal/manifest"
+	"github.com/flutics/flutics/internal/scaffold"
 	"github.com/google/jsonschema-go/jsonschema"
-	"github.com/meadow-platform/meadow/internal/bundler"
-	"github.com/meadow-platform/meadow/internal/client"
-	"github.com/meadow-platform/meadow/internal/manifest"
-	"github.com/meadow-platform/meadow/internal/scaffold"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const instructions = `Meadow hosts internal apps: a meadow.yaml manifest (tables with RLS, typed parameterized queries, actions, exports/imports) plus a React + antd bundle in src/main.tsx that talks to the backend only through @meadow/sdk (useQuery, useAction, toast). Typical loop: scaffold_app → edit files → validate_manifest → publish_app (dry_run first when changing existing tables) → run_query to check data. Read get_manifest_schema before writing a manifest.
+const instructions = `Flutics hosts internal apps: a flutics.yaml manifest (tables with RLS, typed parameterized queries, actions, exports/imports) plus a React + antd bundle in src/main.tsx that talks to the backend only through @flutics/sdk (useQuery, useAction, toast). Typical loop: scaffold_app → edit files → validate_manifest → publish_app (dry_run first when changing existing tables) → run_query to check data. Read get_manifest_schema before writing a manifest.
 
 Published apps also appear as typed tools named <app>__<query-or-action> (for example sales-crm__my_open_deals); imported actions appear under the importing app as <app>__<exporter>__<action>. Use describe_app to see one app's exposed queries and actions with schemas and hints; list_apps shows what is available. Prefer a per-app tool when it exists, otherwise run_query / run_action.
 
@@ -52,13 +52,13 @@ type scaffoldIn struct {
 }
 
 type validateIn struct {
-	Manifest string `json:"manifest,omitempty" jsonschema:"meadow.yaml contents"`
-	Dir      string `json:"dir,omitempty" jsonschema:"app directory containing meadow.yaml (used when manifest is empty)"`
+	Manifest string `json:"manifest,omitempty" jsonschema:"flutics.yaml contents"`
+	Dir      string `json:"dir,omitempty" jsonschema:"app directory containing flutics.yaml (used when manifest is empty)"`
 }
 
 type publishIn struct {
-	Dir       string            `json:"dir,omitempty" jsonschema:"app directory containing meadow.yaml and src/main.tsx (stdio only)"`
-	Manifest  string            `json:"manifest,omitempty" jsonschema:"meadow.yaml contents"`
+	Dir       string            `json:"dir,omitempty" jsonschema:"app directory containing flutics.yaml and src/main.tsx (stdio only)"`
+	Manifest  string            `json:"manifest,omitempty" jsonschema:"flutics.yaml contents"`
 	Files     map[string]string `json:"files,omitempty" jsonschema:"app sources by path, e.g. {\"src/main.tsx\": \"...\"} (with manifest)"`
 	Workspace string            `json:"workspace,omitempty" jsonschema:"workspace slug"`
 	Force     bool              `json:"force,omitempty" jsonschema:"allow destructive schema changes (drops data)"`
@@ -104,12 +104,12 @@ type buildOpts struct {
 	tools     string // apps | generic | both ("" = both)
 }
 
-// New builds the stdio MCP server. Config is re-read on every call so `meadow login` takes effect immediately.
+// New builds the stdio MCP server. Config is re-read on every call so `flutics login` takes effect immediately.
 func New(version string) *mcp.Server {
 	return build(version, buildOpts{}, func(w string) (*client.Client, string, error) {
 		cfg := client.LoadConfig()
 		if cfg.Token == "" {
-			return nil, "", errors.New("not logged in: run `meadow login` in a terminal first")
+			return nil, "", errors.New("not logged in: run `flutics login` in a terminal first")
 		}
 		if w == "" {
 			w = cfg.Workspace
@@ -119,7 +119,7 @@ func New(version string) *mcp.Server {
 }
 
 // NewRemote builds the MCP server for one HTTP request: every tool calls the
-// Meadow API through c (authenticated as the caller, so RBAC and RLS apply
+// Flutics API through c (authenticated as the caller, so RBAC and RLS apply
 // exactly as for the API), and no tool reads or writes the server's files.
 // workspace and tools come from /mcp?workspace=…&tools=….
 func NewRemote(version string, c *client.Client, hook *ToolHook, workspace, tools string) *mcp.Server {
@@ -136,7 +136,7 @@ var errNoFS = errors.New("dir is not available over HTTP: pass the file contents
 
 func build(version string, opts buildOpts, conn func(w string) (*client.Client, string, error), hook *ToolHook) *mcp.Server {
 	remote := opts.remote
-	s := mcp.NewServer(&mcp.Implementation{Name: "meadow", Version: version}, &mcp.ServerOptions{Instructions: instructions})
+	s := mcp.NewServer(&mcp.Implementation{Name: "flutics", Version: version}, &mcp.ServerOptions{Instructions: instructions})
 	mode := opts.tools
 	if mode == "" {
 		mode = "both"
@@ -163,18 +163,18 @@ func build(version string, opts buildOpts, conn func(w string) (*client.Client, 
 			if remote {
 				return errors.New("no workspace: pass workspace (see list_workspaces)")
 			}
-			return errors.New("no workspace: pass workspace or run `meadow use <workspace>`")
+			return errors.New("no workspace: pass workspace or run `flutics use <workspace>`")
 		}
 		return nil
 	}
 
-	addTool(s, mode, &mcp.Tool{Name: "get_manifest_schema", Description: "JSON Schema of meadow.yaml plus authoring rules. Read this before writing or changing a manifest."},
+	addTool(s, mode, &mcp.Tool{Name: "get_manifest_schema", Description: "JSON Schema of flutics.yaml plus authoring rules. Read this before writing or changing a manifest."},
 		withHook(hook, "get_manifest_schema", func(ctx context.Context, _ *mcp.CallToolRequest, _ empty) (*mcp.CallToolResult, any, error) {
 			return text(rules + "\n\nJSON Schema:\n" + string(manifest.JSONSchema)), nil, nil
 		}))
 
-	addTool(s, mode, &mcp.Tool{Name: "scaffold_app", Description: pick(remote, "Create a starter app (meadow.yaml, src/main.tsx, editor types). Writes to dir when given, otherwise returns the files.",
-		"Create a starter app (meadow.yaml, src/main.tsx, editor types) and return the files."), InputSchema: inputSchema[scaffoldIn](remote)},
+	addTool(s, mode, &mcp.Tool{Name: "scaffold_app", Description: pick(remote, "Create a starter app (flutics.yaml, src/main.tsx, editor types). Writes to dir when given, otherwise returns the files.",
+		"Create a starter app (flutics.yaml, src/main.tsx, editor types) and return the files."), InputSchema: inputSchema[scaffoldIn](remote)},
 		withHook(hook, "scaffold_app", func(ctx context.Context, _ *mcp.CallToolRequest, in scaffoldIn) (*mcp.CallToolResult, any, error) {
 			if in.Dir != "" && remote {
 				return nil, nil, errNoFS
@@ -193,7 +193,7 @@ func build(version string, opts buildOpts, conn func(w string) (*client.Client, 
 			return jsonResult(files)
 		}))
 
-	addTool(s, mode, &mcp.Tool{Name: "validate_manifest", Description: "Validate a meadow.yaml locally (schema, types, SQL, RLS expressions, exports). Returns errors and warnings, including agent-exposure hints (missing descriptions, no order by).", InputSchema: inputSchema[validateIn](remote)},
+	addTool(s, mode, &mcp.Tool{Name: "validate_manifest", Description: "Validate a flutics.yaml locally (schema, types, SQL, RLS expressions, exports). Returns errors and warnings, including agent-exposure hints (missing descriptions, no order by).", InputSchema: inputSchema[validateIn](remote)},
 		withHook(hook, "validate_manifest", func(ctx context.Context, _ *mcp.CallToolRequest, in validateIn) (*mcp.CallToolResult, any, error) {
 			src := []byte(in.Manifest)
 			if len(src) == 0 {
@@ -203,7 +203,7 @@ func build(version string, opts buildOpts, conn func(w string) (*client.Client, 
 				if remote {
 					return nil, nil, errNoFS
 				}
-				b, err := os.ReadFile(filepath.Join(in.Dir, "meadow.yaml"))
+				b, err := os.ReadFile(filepath.Join(in.Dir, "flutics.yaml"))
 				if err != nil {
 					return nil, nil, err
 				}
@@ -435,7 +435,7 @@ func addAgentTools(s *mcp.Server, connect func(string) (*client.Client, string, 
 				OpenWorldHint:   t.Annotations.OpenWorldHint,
 				Title:           t.Title,
 			},
-			Meta: mcp.Meta{"meadow/full_name": t.FullName, "meadow/app": t.App, "meadow/kind": t.Kind, "meadow/id": t.ID},
+			Meta: mcp.Meta{"flutics/full_name": t.FullName, "flutics/app": t.App, "flutics/kind": t.Kind, "flutics/id": t.ID},
 		}
 		mcp.AddTool(s, tool, withHook(hook, t.Name, func(ctx context.Context, req *mcp.CallToolRequest, in map[string]any) (*mcp.CallToolResult, any, error) {
 			out, err := agentCallWithConfirm(ctx, req, c, w, t.App, t.Kind, t.ID, in, "")
@@ -459,7 +459,7 @@ func agentCallWithConfirm(ctx context.Context, req *mcp.CallToolRequest, c *clie
 		return nil, err
 	}
 	if req == nil || req.Session == nil {
-		return nil, errors.New("this action needs confirmation in the Meadow shell")
+		return nil, errors.New("this action needs confirmation in the Flutics shell")
 	}
 	detail := client.APIErrorDetail(err)
 	desc, _ := detail["description"].(string)
@@ -476,7 +476,7 @@ func agentCallWithConfirm(ctx context.Context, req *mcp.CallToolRequest, c *clie
 		},
 	})
 	if eerr != nil {
-		return nil, fmt.Errorf("this action needs confirmation in the Meadow shell (the client cannot ask): %w", eerr)
+		return nil, fmt.Errorf("this action needs confirmation in the Flutics shell (the client cannot ask): %w", eerr)
 	}
 	ok, _ := res.Content["confirm"].(bool)
 	if res.Action != "accept" || !ok {
@@ -676,4 +676,4 @@ const rules = `Authoring rules:
 - Email: optional email_templates: [{id, subject, text, html}] and after_commit: [{email: {to, subject, text|html|template, attachments: [{file: arg_name}]}}] on transaction actions. Mail is queued after commit (at-least-once). From address must be allowed for the workspace; anonymous/external actions cannot use {{args.*}} for recipients.
 - Removing or retyping columns is destructive and requires force.
 - In YAML flow maps quote values that look like numbers or contain ':' (e.g. toolchain: "2026.10").
-- Frontend: export default a React component from src/main.tsx. Only react, react-dom, antd, @ant-design/icons, dayjs and @meadow/sdk are available; no network access other than the SDK.`
+- Frontend: export default a React component from src/main.tsx. Only react, react-dom, antd, @ant-design/icons, dayjs and @flutics/sdk are available; no network access other than the SDK.`

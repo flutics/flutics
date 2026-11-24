@@ -1,9 +1,9 @@
-// Demo data for the interactive Meadow showcase. Everything here is derived at
+// Demo data for the interactive Flutics showcase. Everything here is derived at
 // runtime from these rows, so adding a deal in the CRM changes the revenue
 // report: the point is to show shared, governed data rather than a static image.
 //
-// The MANIFEST strings below are real Meadow manifests, not illustrations: the
-// shapes follow skills/meadow-apps/SKILL.md (tables.rls with select/insert/
+// The MANIFEST strings below are real Flutics manifests, not illustrations: the
+// shapes follow skills/flutics-apps/SKILL.md (tables.rls with select/insert/
 // update/delete predicates, queries and actions as arrays, enum declared with
 // values, current_user_id()/has_group() helpers). Keep them that way — a demo
 // that claims to show the manifest and shows invented syntax is worse than no
@@ -72,7 +72,7 @@ export const APPS: DemoAppMeta[] = [
   { id: 'catalog', name: 'Catalog', description: 'Every app in this workspace', category: 'Workspace' },
 ];
 
-// Each string is a valid meadow.yaml: same keys, same shapes, same helpers.
+// Each string is a valid flutics.yaml: same keys, same shapes, same helpers.
 export const MANIFEST: Record<AppId, string> = {
   crm: `manifest: 1
 name: Sales CRM
@@ -98,7 +98,7 @@ queries:
   - id: pipeline
     sql: |
       select d.id, d.account, d.stage, d.amount, d.close, u.name as owner
-      from deals d left join meadow_users u on u.id = d.owner
+      from deals d left join flutics_users u on u.id = d.owner
       order by d.amount desc
       limit :limit
     args:

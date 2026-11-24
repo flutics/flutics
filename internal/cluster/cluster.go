@@ -1,4 +1,4 @@
-// Package cluster coordinates Meadow server instances that share one Postgres
+// Package cluster coordinates Flutics server instances that share one Postgres
 // database: instance heartbeats, cluster-wide scheduled jobs (each run claimed
 // by exactly one instance) and LISTEN/NOTIFY fan-out for changes that every
 // instance must apply (storage settings, new outbox events).
@@ -41,12 +41,12 @@ func New(db *pgxpool.Pool, id, version string, log *slog.Logger) *Node {
 	return &Node{DB: db, ID: id, Version: version, Log: log}
 }
 
-// HeartbeatEvery is how often an instance refreshes meadow.instances.
+// HeartbeatEvery is how often an instance refreshes flutics.instances.
 const HeartbeatEvery = 15 * time.Second
 
 // Beat records this instance as alive.
 func (n *Node) Beat(ctx context.Context) error {
-	_, err := n.DB.Exec(ctx, `insert into meadow.instances(id, version) values ($1, $2)
+	_, err := n.DB.Exec(ctx, `insert into flutics.instances(id, version) values ($1, $2)
 		on conflict (id) do update set last_seen = now(), version = excluded.version`, n.ID, n.Version)
 	return err
 }
@@ -62,7 +62,7 @@ func (n *Node) RunHeartbeat(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			dctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			n.DB.Exec(dctx, `delete from meadow.instances where id = $1`, n.ID)
+			n.DB.Exec(dctx, `delete from flutics.instances where id = $1`, n.ID)
 			cancel()
 			return
 		case <-t.C:
@@ -79,11 +79,11 @@ func Active(ctx context.Context, db *pgxpool.Pool, within time.Duration) (int, e
 		within = 2 * time.Minute
 	}
 	var n int
-	err := db.QueryRow(ctx, `select count(*) from meadow.instances where last_seen > now() - make_interval(secs => $1)`, within.Seconds()).Scan(&n)
+	err := db.QueryRow(ctx, `select count(*) from flutics.instances where last_seen > now() - make_interval(secs => $1)`, within.Seconds()).Scan(&n)
 	return n, err
 }
 
-// Instance is one row of meadow.instances.
+// Instance is one row of flutics.instances.
 type Instance struct {
 	ID        string    `json:"id"`
 	Version   string    `json:"version"`
@@ -93,7 +93,7 @@ type Instance struct {
 
 // List returns instances seen in the last 2 minutes.
 func List(ctx context.Context, db *pgxpool.Pool) ([]Instance, error) {
-	rows, err := db.Query(ctx, `select id, version, started_at, last_seen from meadow.instances where last_seen > now() - interval '2 minutes' order by started_at`)
+	rows, err := db.Query(ctx, `select id, version, started_at, last_seen from flutics.instances where last_seen > now() - interval '2 minutes' order by started_at`)
 	if err != nil {
 		return nil, err
 	}

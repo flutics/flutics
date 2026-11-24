@@ -5,8 +5,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flutics/flutics/internal/auth"
 	"github.com/jackc/pgx/v5"
-	"github.com/meadow-platform/meadow/internal/auth"
 )
 
 // PasswordResetTTL is how long an admin-issued reset link stays valid.
@@ -23,7 +23,7 @@ type PasswordReset struct {
 // the user, or the account exists.
 var errInvalidReset = errf(400, "invalid or expired link")
 
-// canResetPassword reports whether a user signs in with a Meadow-managed
+// canResetPassword reports whether a user signs in with a Flutics-managed
 // password. SCIM, SSO and Google directory users are managed by the IdP.
 func canResetPassword(u *User) bool {
 	return u.Source == "local" || u.Source == "invite"
@@ -52,13 +52,13 @@ func (s *Service) CreatePasswordReset(ctx context.Context, userID, actorID strin
 	// Serialize issuance per user so two admins cannot race the one-live-token
 	// index into a unique violation.
 	var locked string
-	if err := tx.QueryRow(ctx, `select id from meadow.users where id = $1 for update`, userID).Scan(&locked); err != nil {
+	if err := tx.QueryRow(ctx, `select id from flutics.users where id = $1 for update`, userID).Scan(&locked); err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `update meadow.password_resets set used_at = now() where user_id = $1 and used_at is null`, userID); err != nil {
+	if _, err := tx.Exec(ctx, `update flutics.password_resets set used_at = now() where user_id = $1 and used_at is null`, userID); err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `insert into meadow.password_resets(user_id, token_hash, expires_at, created_by) values ($1,$2,$3,$4)`,
+	if _, err := tx.Exec(ctx, `insert into flutics.password_resets(user_id, token_hash, expires_at, created_by) values ($1,$2,$3,$4)`,
 		userID, auth.HashToken(raw), expires, nullable(actorID)); err != nil {
 		return nil, err
 	}
@@ -72,7 +72,7 @@ func (s *Service) CreatePasswordReset(ctx context.Context, userID, actorID strin
 // generic so callers cannot probe for accounts.
 func (s *Service) PasswordResetUser(ctx context.Context, raw string) (*User, error) {
 	var userID string
-	err := s.DB.QueryRow(ctx, `select user_id from meadow.password_resets
+	err := s.DB.QueryRow(ctx, `select user_id from flutics.password_resets
 		where token_hash = $1 and used_at is null and expires_at > now()`, auth.HashToken(strings.TrimSpace(raw))).Scan(&userID)
 	if noRows(err) {
 		return nil, errInvalidReset
@@ -100,7 +100,7 @@ func (s *Service) ResetPassword(ctx context.Context, raw, password string) (*Use
 	}
 	defer tx.Rollback(ctx)
 	var userID string
-	err = tx.QueryRow(ctx, `update meadow.password_resets set used_at = now()
+	err = tx.QueryRow(ctx, `update flutics.password_resets set used_at = now()
 		where token_hash = $1 and used_at is null and expires_at > now() returning user_id`,
 		auth.HashToken(strings.TrimSpace(raw))).Scan(&userID)
 	if noRows(err) {
@@ -110,13 +110,13 @@ func (s *Service) ResetPassword(ctx context.Context, raw, password string) (*Use
 		return nil, err
 	}
 	var source string
-	if err := tx.QueryRow(ctx, `select source from meadow.users where id = $1 for update`, userID).Scan(&source); err != nil {
+	if err := tx.QueryRow(ctx, `select source from flutics.users where id = $1 for update`, userID).Scan(&source); err != nil {
 		return nil, errInvalidReset
 	}
 	if source != "local" && source != "invite" {
 		return nil, errInvalidReset
 	}
-	if _, err := tx.Exec(ctx, `update meadow.users set password_hash = $2 where id = $1`, userID, hash); err != nil {
+	if _, err := tx.Exec(ctx, `update flutics.users set password_hash = $2 where id = $1`, userID, hash); err != nil {
 		return nil, err
 	}
 	if err := s.revokeUserAccessTx(ctx, tx, userID); err != nil {
@@ -142,18 +142,18 @@ func (s *Service) RevokeUserAccess(ctx context.Context, userID string) error {
 }
 
 func (s *Service) revokeUserAccessTx(ctx context.Context, tx pgx.Tx, userID string) error {
-	if _, err := tx.Exec(ctx, `delete from meadow.sessions where user_id = $1`, userID); err != nil {
+	if _, err := tx.Exec(ctx, `delete from flutics.sessions where user_id = $1`, userID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `update meadow.api_tokens set revoked_at = now() where user_id = $1 and revoked_at is null`, userID); err != nil {
+	if _, err := tx.Exec(ctx, `update flutics.api_tokens set revoked_at = now() where user_id = $1 and revoked_at is null`, userID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `update meadow.oauth_grants set revoked_at = now() where user_id = $1 and revoked_at is null`, userID); err != nil {
+	if _, err := tx.Exec(ctx, `update flutics.oauth_grants set revoked_at = now() where user_id = $1 and revoked_at is null`, userID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `update meadow.oauth_access_tokens set revoked_at = now() where user_id = $1 and revoked_at is null`, userID); err != nil {
+	if _, err := tx.Exec(ctx, `update flutics.oauth_access_tokens set revoked_at = now() where user_id = $1 and revoked_at is null`, userID); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `update meadow.oauth_refresh_tokens set revoked_at = now() where user_id = $1 and revoked_at is null`, userID)
+	_, err := tx.Exec(ctx, `update flutics.oauth_refresh_tokens set revoked_at = now() where user_id = $1 and revoked_at is null`, userID)
 	return err
 }

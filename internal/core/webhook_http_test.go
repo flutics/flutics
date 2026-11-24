@@ -156,14 +156,14 @@ func TestCrossHostRedirectDropsManifestHeaders(t *testing.T) {
 	away, _ := http.NewRequest(http.MethodGet, "https://other.example/land", nil)
 	away.Header.Set("X-Api-Key", "sekret")
 	away.Header.Set("X-Trace", "keep-me")
-	away.Header.Set("Meadow-App", "crm")
-	away.Header.Set("Meadow-Signature", "t=1,v1=abc")
-	away.Header.Set("User-Agent", "Meadow-Webhooks/1")
+	away.Header.Set("Flutics-App", "crm")
+	away.Header.Set("Flutics-Signature", "t=1,v1=abc")
+	away.Header.Set("User-Agent", "Flutics-Webhooks/1")
 	stripCrossHostHeaders(away, manifest)
-	if away.Header.Get("X-Api-Key") != "" || away.Header.Get("X-Trace") != "" || away.Header.Get("Meadow-App") != "" || away.Header.Get("Meadow-Signature") != "" {
+	if away.Header.Get("X-Api-Key") != "" || away.Header.Get("X-Trace") != "" || away.Header.Get("Flutics-App") != "" || away.Header.Get("Flutics-Signature") != "" {
 		t.Fatalf("cross-host headers kept: %v", away.Header)
 	}
-	if away.Header.Get("User-Agent") != "Meadow-Webhooks/1" {
+	if away.Header.Get("User-Agent") != "Flutics-Webhooks/1" {
 		t.Fatalf("platform header dropped: %v", away.Header)
 	}
 
@@ -190,13 +190,13 @@ func TestCrossHostRedirectDropsManifestHeaders(t *testing.T) {
 	}
 	req.Header.Set("X-Api-Key", "sekret")
 	req.Header.Set("X-Trace", "keep-me")
-	req.Header.Set("Meadow-App", "crm")
+	req.Header.Set("Flutics-App", "crm")
 	resp, err := c.Do(req)
 	if err != nil {
 		t.Fatalf("redirect dial: %v", err)
 	}
 	resp.Body.Close()
-	if got.Get("X-Api-Key") != "" || got.Get("X-Trace") != "" || got.Get("Meadow-App") != "" {
+	if got.Get("X-Api-Key") != "" || got.Get("X-Trace") != "" || got.Get("Flutics-App") != "" {
 		t.Fatalf("followed redirect kept headers: %v", got)
 	}
 }

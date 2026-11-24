@@ -149,14 +149,14 @@ type Querier interface {
 func Effective(ctx context.Context, db Querier, userID, workspaceID string) (Set, error) {
 	rows, err := db.Query(ctx, `
 		select distinct rp.permission
-		from meadow.role_bindings rb
-		join meadow.role_permissions rp on rp.role_id = rb.role_id
-		join meadow.workspace_members wm on wm.workspace_id = rb.workspace_id and wm.user_id = $1
-		join meadow.users u on u.id = $1 and u.status = 'active'
+		from flutics.role_bindings rb
+		join flutics.role_permissions rp on rp.role_id = rb.role_id
+		join flutics.workspace_members wm on wm.workspace_id = rb.workspace_id and wm.user_id = $1
+		join flutics.users u on u.id = $1 and u.status = 'active'
 		where rb.workspace_id = $2 and (
 		  (rb.subject_type = 'user' and rb.subject_id = $1) or
 		  (rb.subject_type = 'group' and rb.subject_id in (
-		     select gm.group_id from meadow.group_members gm join meadow.groups g on g.id = gm.group_id
+		     select gm.group_id from flutics.group_members gm join flutics.groups g on g.id = gm.group_id
 		     where gm.user_id = $1 and g.workspace_id = $2)))`, userID, workspaceID)
 	if err != nil {
 		return nil, err
@@ -177,18 +177,18 @@ func Effective(ctx context.Context, db Querier, userID, workspaceID string) (Set
 func EnsureBuiltins(ctx context.Context, db Querier) error {
 	for i, r := range Builtin {
 		var id string
-		err := db.QueryRow(ctx, `select id from meadow.roles where workspace_id is null and lower(name) = lower($1)`, r.Name).Scan(&id)
+		err := db.QueryRow(ctx, `select id from flutics.roles where workspace_id is null and lower(name) = lower($1)`, r.Name).Scan(&id)
 		if err == pgx.ErrNoRows {
-			err = db.QueryRow(ctx, `insert into meadow.roles(name, description, builtin, position) values ($1,$2,true,$3) returning id`, r.Name, r.Description, i).Scan(&id)
+			err = db.QueryRow(ctx, `insert into flutics.roles(name, description, builtin, position) values ($1,$2,true,$3) returning id`, r.Name, r.Description, i).Scan(&id)
 		}
 		if err != nil {
 			return err
 		}
-		if _, err := db.Exec(ctx, `delete from meadow.role_permissions where role_id = $1 and permission <> all($2)`, id, r.Perms); err != nil {
+		if _, err := db.Exec(ctx, `delete from flutics.role_permissions where role_id = $1 and permission <> all($2)`, id, r.Perms); err != nil {
 			return err
 		}
 		for _, p := range r.Perms {
-			if _, err := db.Exec(ctx, `insert into meadow.role_permissions(role_id, permission) values ($1,$2) on conflict do nothing`, id, p); err != nil {
+			if _, err := db.Exec(ctx, `insert into flutics.role_permissions(role_id, permission) values ($1,$2) on conflict do nothing`, id, p); err != nil {
 				return err
 			}
 		}

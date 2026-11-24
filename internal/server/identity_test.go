@@ -7,7 +7,7 @@ import (
 
 func adminRoleIDs(t *testing.T, e *env, wsID, userID string) []string {
 	t.Helper()
-	rows, err := e.svc.DB.Query(ctx, `select r.name from meadow.role_bindings rb join meadow.roles r on r.id = rb.role_id
+	rows, err := e.svc.DB.Query(ctx, `select r.name from flutics.role_bindings rb join flutics.roles r on r.id = rb.role_id
 		where rb.workspace_id = $1 and rb.subject_type = 'user' and rb.subject_id = $2 order by r.name`, wsID, userID)
 	must(t, err)
 	defer rows.Close()
@@ -214,11 +214,11 @@ func TestInstanceIdentityConfigApplyAndExport(t *testing.T) {
 	e := setup(t)
 	owner := e.login("owner")
 	yaml := `
-apiVersion: meadow/v1
+apiVersion: flutics/v1
 identity:
   oidc:
     issuer: https://idp.test
-    client_id: meadow-client
+    client_id: flutics-client
     enabled: true
     jit: true
     groups_claim: groups

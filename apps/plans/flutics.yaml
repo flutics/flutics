@@ -63,7 +63,7 @@ queries:
       select n.id, n.plan_slug, n.section_anchor, n.body, n.created_at,
              n.author_id, u.name as author
       from plan_notes n
-      left join meadow_users u on u.id = n.author_id
+      left join flutics_users u on u.id = n.author_id
       where n.plan_slug = :plan_slug
       order by n.created_at desc
       limit :limit
