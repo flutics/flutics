@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- Flutics product naming alongside Meadow: `flutics` CLIs, `FLUTICS_*` env vars, `flutics.yaml`, `@flutics/sdk`, dual cookies and wire headers. See [docs/upgrade-1.9.md](docs/upgrade-1.9.md).
+
+## 1.9.0 — 2026-11-24
+
+Same as Unreleased (dual-name release).
+
 ## 1.8.9 — 2026-11-16
 
 ### Added

@@ -40,8 +40,9 @@ import (
 )
 
 const (
-	sessionCookie = "meadow_session"
-	maxBody       = 12 << 20
+	sessionCookieFlutics = "flutics_session"
+	sessionCookieMeadow  = "meadow_session"
+	maxBody              = 12 << 20
 )
 
 // AuthMode controls which principals may call a route.
@@ -402,7 +403,7 @@ func (s *Server) cors(w http.ResponseWriter, r *http.Request) bool {
 		if o == origin {
 			h.Set("Access-Control-Allow-Origin", origin)
 			h.Set("Access-Control-Allow-Credentials", "true")
-			h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-CSRF-Token, X-Meadow-Filename")
+			h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-CSRF-Token, X-Meadow-Filename, X-Flutics-Filename")
 			h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 			h.Add("Vary", "Origin")
 			allowed = true
@@ -417,7 +418,7 @@ func (s *Server) cors(w http.ResponseWriter, r *http.Request) bool {
 		allowed = true
 	} else if !allowed && strings.HasPrefix(r.URL.Path, "/api/v1/rt/") && origin == s.Svc.Cfg.ContentURL {
 		h.Set("Access-Control-Allow-Origin", origin)
-		h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Meadow-Filename")
+		h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Meadow-Filename, X-Flutics-Filename")
 		h.Set("Access-Control-Allow-Methods", "POST, OPTIONS")
 		h.Set("Access-Control-Max-Age", "600")
 		h.Add("Vary", "Origin")
@@ -519,11 +520,11 @@ func (s *Server) authenticate(r *http.Request, mode AuthMode) (*Principal, error
 		}
 		return &Principal{Kind: "app", UserID: c.Subject, AppID: strings.TrimPrefix(c.Audience[0], "app:"), AppWS: c.Workspace, AppEpoch: c.Epoch, LinkToken: c.LinkToken}, nil
 	}
-	ck, err := r.Cookie(sessionCookie)
-	if err != nil || ck.Value == "" {
+	val, err := sessionCookieValue(r)
+	if err != nil || val == "" {
 		return nil, &core.Error{Status: 401, Msg: "authentication required"}
 	}
-	sess, err := s.Svc.SessionByToken(ctx, ck.Value)
+	sess, err := s.Svc.SessionByToken(ctx, val)
 	if err != nil {
 		return nil, &core.Error{Status: 401, Msg: "session expired"}
 	}
@@ -535,7 +536,18 @@ func (s *Server) authenticate(r *http.Request, mode AuthMode) (*Principal, error
 			return nil, &core.Error{Status: 403, Msg: "missing or invalid CSRF token"}
 		}
 	}
-	return &Principal{Kind: "session", UserID: sess.UserID, Session: sess, rawCookie: ck.Value}, nil
+	return &Principal{Kind: "session", UserID: sess.UserID, Session: sess, rawCookie: val}, nil
+}
+
+func sessionCookieValue(r *http.Request) (string, error) {
+	if ck, err := r.Cookie(sessionCookieFlutics); err == nil && ck.Value != "" {
+		return ck.Value, nil
+	}
+	ck, err := r.Cookie(sessionCookieMeadow)
+	if err != nil {
+		return "", err
+	}
+	return ck.Value, nil
 }
 
 func (s *Server) attachActor(ctx context.Context, p *Principal) context.Context {
@@ -760,8 +772,12 @@ func (s *Server) serveShell(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) setSessionCookie(w http.ResponseWriter, val string, maxAge int) {
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: val, Path: "/", HttpOnly: true, Secure: !s.Svc.Cfg.InsecureCookies,
-		SameSite: http.SameSiteLaxMode, MaxAge: maxAge})
+	attrs := func(name string) *http.Cookie {
+		return &http.Cookie{Name: name, Value: val, Path: "/", HttpOnly: true, Secure: !s.Svc.Cfg.InsecureCookies,
+			SameSite: http.SameSiteLaxMode, MaxAge: maxAge}
+	}
+	http.SetCookie(w, attrs(sessionCookieFlutics))
+	http.SetCookie(w, attrs(sessionCookieMeadow))
 }
 
 func (s *Server) telemetry() *telemetry.Telemetry {

@@ -40,7 +40,7 @@ func (s *Server) oauthResourceMetadataURL() string {
 func (s *Server) setMCPWWWAuthenticate(w http.ResponseWriter, errCode, desc string) {
 	meta := s.oauthResourceMetadataURL()
 	var parts []string
-	parts = append(parts, `Bearer realm="meadow"`)
+	parts = append(parts, `Bearer realm="flutics"`)
 	parts = append(parts, `resource_metadata="`+meta+`"`)
 	if errCode != "" {
 		parts = append(parts, `error="`+errCode+`"`)

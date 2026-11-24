@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/meadow-platform/meadow/internal/bundler"
+	meadowversion "github.com/meadow-platform/meadow/internal/version"
 	"github.com/meadow-platform/meadow/internal/config"
 	"github.com/meadow-platform/meadow/internal/manifest"
 )
@@ -87,7 +88,7 @@ func (c *Client) do(req *http.Request, out any) error {
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
-	req.Header.Set("User-Agent", "meadow-cli")
+	req.Header.Set("User-Agent", cliUserAgent())
 	res, err := c.HTTP.Do(req)
 	if err != nil {
 		return err
@@ -175,6 +176,14 @@ func (c *Client) ExchangeCLIAuthCode(code, verifier string) (token, tokenID stri
 }
 
 func ws(w string) string { return "/api/v1/workspaces/" + url.PathEscape(w) }
+
+func cliUserAgent() string {
+	base := filepath.Base(os.Args[0])
+	if strings.HasPrefix(base, "flutics") {
+		return "flutics-cli/" + meadowversion.Version
+	}
+	return "meadow-cli/" + meadowversion.Version
+}
 
 func (c *Client) Me() (map[string]any, error) {
 	var out map[string]any

@@ -25,7 +25,10 @@ func (s *Server) rtCreateDelivery(c *Ctx) error {
 	}
 	filename := strings.TrimSpace(c.R.URL.Query().Get("filename"))
 	if filename == "" {
-		filename = strings.TrimSpace(c.R.Header.Get("X-Meadow-Filename"))
+		filename = strings.TrimSpace(c.R.Header.Get("X-Flutics-Filename"))
+		if filename == "" {
+			filename = strings.TrimSpace(c.R.Header.Get("X-Meadow-Filename"))
+		}
 	}
 	ct := strings.TrimSpace(c.R.Header.Get("Content-Type"))
 	if ct == "" {
