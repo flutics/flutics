@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/meadow-platform/meadow/internal/org"
 )
@@ -56,33 +57,94 @@ func (r *Runner) ObserveEgress(orgID org.ID, bytes int) {
 	r.Add(orgID, EgressGB, float64(bytes)/(1<<30))
 }
 
-// Flush writes the current open minute window (idempotent per contract).
+// Flush writes closed minute windows at most once (on conflict do nothing).
 func (r *Runner) Flush(ctx context.Context, now time.Time) error {
 	if !r.CellMode {
 		return nil
 	}
 	win := r.minuteWindow(now)
-	winEnd := win.Add(time.Minute)
 	r.mu.Lock()
-	snap := r.buckets
-	r.buckets = map[org.ID]map[Meter]float64{}
-	r.window = win
+	if r.window.IsZero() {
+		r.window = win
+	}
+	flushWin := r.window
+	snap := make(map[org.ID]map[Meter]float64, len(r.buckets))
+	for oid, meters := range r.buckets {
+		snap[oid] = map[Meter]float64{}
+		for m, v := range meters {
+			snap[oid][m] = v
+		}
+	}
+	if win.After(flushWin) {
+		r.window = win
+	}
 	r.mu.Unlock()
+	winEnd := flushWin.Add(time.Minute)
 	for oid, meters := range snap {
 		for m, v := range meters {
 			if v <= 0 {
 				continue
 			}
-			_, err := r.DB.Exec(ctx, `insert into meadow.meter_events (org_id, meter, value, window_start, window_end)
+			tag, err := r.DB.Exec(ctx, `insert into meadow.meter_events (org_id, meter, value, window_start, window_end)
 				values ($1,$2,$3,$4,$5)
-				on conflict (org_id, meter, window_start) do update set value = meter_events.value + excluded.value`,
-				oid.String(), string(m), v, win, winEnd)
+				on conflict (org_id, meter, window_start) do nothing`,
+				oid.String(), string(m), v, flushWin, winEnd)
 			if err != nil {
 				return err
 			}
+			if tag.RowsAffected() == 0 {
+				continue
+			}
+			r.mu.Lock()
+			if r.buckets[oid] != nil {
+				r.buckets[oid][m] -= v
+				if r.buckets[oid][m] <= 0 {
+					delete(r.buckets[oid], m)
+				}
+			}
+			r.mu.Unlock()
 		}
 	}
 	return nil
+}
+
+func (r *Runner) sampleDBStorage(ctx context.Context, now time.Time) error {
+	if !r.CellMode {
+		return nil
+	}
+	win := now.UTC().Truncate(time.Hour)
+	rows, err := r.DB.Query(ctx, `
+		select w.org_id, coalesce(sum(pg_total_relation_size(format('%I.%I', n.nspname, c.relname)::regclass)), 0)::float8
+		from pg_class c
+		join pg_namespace n on n.oid = c.relnamespace
+		join meadow.apps a on n.nspname = a.schema_name
+		join meadow.workspaces w on w.id = a.workspace_id
+		where c.relkind = 'r'
+		group by w.org_id`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var oid uuid.UUID
+		var bytes float64
+		if err := rows.Scan(&oid, &bytes); err != nil {
+			return err
+		}
+		if bytes <= 0 {
+			continue
+		}
+		gb := bytes / (1 << 30)
+		winEnd := win.Add(time.Hour)
+		_, err := r.DB.Exec(ctx, `insert into meadow.meter_events (org_id, meter, value, window_start, window_end)
+			values ($1,$2,$3,$4,$5)
+			on conflict (org_id, meter, window_start) do nothing`,
+			oid.String(), string(DBStorageGBHours), gb, win, winEnd)
+		if err != nil {
+			return err
+		}
+	}
+	return rows.Err()
 }
 
 func (r *Runner) Start(ctx context.Context) {
@@ -98,6 +160,18 @@ func (r *Runner) Start(ctx context.Context) {
 				return
 			case now := <-tick.C:
 				_ = r.Flush(ctx, now)
+			}
+		}
+	}()
+	go func() {
+		h := time.NewTicker(time.Hour)
+		defer h.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-h.C:
+				_ = r.sampleDBStorage(ctx, now)
 			}
 		}
 	}()
