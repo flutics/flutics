@@ -20,6 +20,7 @@ import (
 	"github.com/meadow-platform/meadow/internal/config"
 	"github.com/meadow-platform/meadow/internal/email"
 	"github.com/meadow-platform/meadow/internal/events"
+	"github.com/meadow-platform/meadow/internal/metering"
 	"github.com/meadow-platform/meadow/internal/snowflake"
 	"github.com/meadow-platform/meadow/internal/storage"
 	"github.com/meadow-platform/meadow/internal/vault"
@@ -45,6 +46,7 @@ type Service struct {
 	auditCh chan auditEventRow // async audit writer (nil in some tests)
 
 	Vault *vault.PG
+	Meter *metering.Runner
 
 	startedAt time.Time
 }
@@ -59,6 +61,7 @@ func New(db *pgxpool.Pool, st storage.Storage, cfg config.Config) *Service {
 	}
 	s.appLim = newAppPool(cfg.MaxConnsPerApp, cfg.ReservedConns, poolMax, 0)
 	s.Vault = &vault.PG{DB: db, Ring: func() auth.KeyRing { return s.Ring() }}
+	s.Meter = metering.New(db, cfg.Cell.Mode)
 	return s
 }
 

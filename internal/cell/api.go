@@ -45,6 +45,7 @@ func (a *Admin) Mount(mux *http.ServeMux, cellMode bool) {
 	mux.HandleFunc("PUT /_cell/v1/orgs/{slug}", a.putOrg)
 	mux.HandleFunc("POST /_cell/v1/orgs/{slug}/suspend", a.suspendOrg)
 	mux.HandleFunc("POST /_cell/v1/orgs/{slug}/resume", a.resumeOrg)
+	mux.HandleFunc("GET /_cell/v1/meters", a.listMeters)
 	mux.HandleFunc("GET /_cell/v1/session/handoff", a.handoffPage)
 	mux.HandleFunc("POST /_cell/v1/session/handoff", a.handoffPost)
 }

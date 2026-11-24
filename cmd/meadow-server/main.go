@@ -234,6 +234,9 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 	var wg sync.WaitGroup
 	goBG := func(f func()) { wg.Add(1); go func() { defer wg.Done(); f() }() }
 	bus.Start(bg)
+	if svc.Meter != nil {
+		svc.Meter.Start(bg)
+	}
 	goBG(func() { node.RunHeartbeat(bg) })
 	goBG(func() { svc.RunUsageFlusher(bg) })
 	svc.StartAuditWriter(bg)
