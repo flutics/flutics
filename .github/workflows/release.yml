@@ -15,7 +15,6 @@ on:
   push:
     tags:
       - "v*"
-  workflow_dispatch:
 
 permissions:
   contents: write
@@ -217,7 +216,7 @@ jobs:
           # would need a matching glibc on the user's machine. A static binary
           # runs on any Linux without a libc in sight (verified: 29 MB, 'not a
           # dynamic executable').
-          for goarch in amd64 arm64; do
+          for goarch in amd64; do
             out="dist/meadow_${VERSION}_linux_${goarch}"
             # zig names the targets x86_64 and aarch64; 'arm64-linux-musl' is
             # rejected with "UnknownArchitecture".
