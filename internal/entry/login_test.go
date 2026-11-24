@@ -1,4 +1,4 @@
-package main
+package entry
 
 import (
 	"encoding/json"
@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/meadow-platform/meadow/internal/config"
 )
 
 // Built rather than written literally: a "mdw_pat_" string in source trips
@@ -66,7 +68,8 @@ func TestLoginWithoutWorkspaceFetchesWorkspacesWithToken(t *testing.T) {
 	if !listed {
 		t.Fatal("login did not fetch workspaces using its new token")
 	}
-	config, err := os.ReadFile(filepath.Join(os.Getenv("MEADOW_CONFIG_DIR"), "config.json"))
+	dir, _ := config.LookupEnv("CONFIG_DIR")
+	config, err := os.ReadFile(filepath.Join(dir, "config.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +103,8 @@ func TestLoginSelectsOnlyWorkspace(t *testing.T) {
 	if err := login([]string{"--url", srv.URL, "--email", "user@example.test"}); err != nil {
 		t.Fatal(err)
 	}
-	config, err := os.ReadFile(filepath.Join(os.Getenv("MEADOW_CONFIG_DIR"), "config.json"))
+	dir, _ := config.LookupEnv("CONFIG_DIR")
+	config, err := os.ReadFile(filepath.Join(dir, "config.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

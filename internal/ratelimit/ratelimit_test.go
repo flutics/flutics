@@ -1,9 +1,9 @@
 package ratelimit
 
 import (
+	"github.com/meadow-platform/meadow/internal/config"
 	"context"
 	"fmt"
-	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -71,7 +71,7 @@ func TestPostgresShared(t *testing.T) {
 }
 
 func TestRedisShared(t *testing.T) {
-	url := config.Env("TEST_REDIS_URL")
+	url := config.Env("TEST_REDIS_URL", "")
 	if url == "" {
 		url = "redis://127.0.0.1:6379/15"
 	}

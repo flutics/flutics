@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/url"
-	"os"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -23,7 +22,7 @@ const nosuRole, nosuDB = "meadow_test_seed_nosu", "meadow_test_seed_nosu"
 func nonSuperuserPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	ctx := context.Background()
-	admin := config.Env("TEST_DATABASE_URL")
+	admin := config.Env("TEST_DATABASE_URL", "")
 	if admin == "" {
 		admin = "postgres://meadow:meadow@localhost:5432/postgres?sslmode=disable"
 	}

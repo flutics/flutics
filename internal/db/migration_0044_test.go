@@ -1,9 +1,9 @@
 package db
 
 import (
+	"github.com/meadow-platform/meadow/internal/config"
 	"context"
 	"encoding/json"
-	"os"
 	"strings"
 	"testing"
 
@@ -16,7 +16,7 @@ import (
 func openIdentityMigrationDB(t *testing.T, suffix string) (*pgxpool.Pool, context.Context) {
 	t.Helper()
 	ctx := context.Background()
-	admin := config.Env("TEST_DATABASE_URL")
+	admin := config.Env("TEST_DATABASE_URL", "")
 	if admin == "" {
 		admin = "postgres://meadow:meadow@localhost:5432/postgres?sslmode=disable"
 	}
