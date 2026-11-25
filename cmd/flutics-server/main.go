@@ -213,10 +213,13 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 	}); err != nil {
 		return err
 	}
-	if !cfg.Cell.Mode {
-		if err := svc.EnsureInstanceAdmins(ctx); err != nil {
-			return fmt.Errorf("ensure instance admins: %w", err)
+	if cfg.Cell.Mode {
+		if err := svc.EnsureDefaultWorkspaces(ctx); err != nil {
+			return fmt.Errorf("ensure default workspaces: %w", err)
 		}
+	}
+	if err := svc.EnsureInstanceAdmins(ctx); err != nil {
+		return fmt.Errorf("ensure instance admins: %w", err)
 	}
 	archiveErr := svc.UpgradeArchiveDDL(boot, log)
 	if archiveErr != nil {
