@@ -424,9 +424,10 @@ func (s *Server) getSSO(c *Ctx) error {
 	if err != nil {
 		return err
 	}
+	origin := requestOrigin(s, c.R)
 	return c.OK(map[string]any{
-		"oidc": cfg, "redirect_uri": s.Svc.Cfg.PublicURL + "/sso/callback", "login_url": s.Svc.Cfg.PublicURL + "/sso/" + c.WS.Slug + "/login",
-		"scim_base_url": s.Svc.Cfg.PublicURL + "/scim/v2", "scim_tokens": toks,
+		"oidc": cfg, "redirect_uri": origin + ssoBasePath(c.R) + "/callback", "login_url": origin + ssoBasePath(c.R) + "/" + c.WS.Slug + "/login",
+		"scim_base_url": origin + scimBasePath(c.R), "scim_tokens": toks,
 	})
 }
 
@@ -508,7 +509,7 @@ func (s *Server) createSCIMToken(c *Ctx) error {
 		return err
 	}
 	s.Svc.Audit(c.R.Context(), c.WS.ID, c.P.UserID, "", "scim.token.create", "", nil)
-	return c.JSON(201, map[string]any{"token": raw, "scim_base_url": s.Svc.Cfg.PublicURL + "/scim/v2"})
+	return c.JSON(201, map[string]any{"token": raw, "scim_base_url": requestOrigin(s, c.R) + scimBasePath(c.R)})
 }
 
 func (s *Server) revokeSCIMToken(c *Ctx) error {

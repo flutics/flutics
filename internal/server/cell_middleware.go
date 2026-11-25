@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -18,10 +19,47 @@ func cellAdminPath(path string) bool {
 	return !strings.HasPrefix(path, "/_cell/v1/session/handoff")
 }
 
+// orgScopedPath strips /orgs/{slug}/sso or /orgs/{slug}/scim when present.
+func orgScopedPath(path string) (slug, rest string, ok bool) {
+	if !strings.HasPrefix(path, "/orgs/") {
+		return "", "", false
+	}
+	rest = strings.TrimPrefix(path, "/orgs/")
+	i := strings.Index(rest, "/")
+	if i <= 0 {
+		return "", "", false
+	}
+	slug = rest[:i]
+	rest = rest[i:]
+	if !strings.HasPrefix(rest, "/sso/") && rest != "/sso/callback" &&
+		!strings.HasPrefix(rest, "/scim/v2") {
+		return "", "", false
+	}
+	return slug, rest, true
+}
+
 func (s *Server) orgMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		cell := s.Svc.Cfg.Cell
+		if pathSlug, rest, pathOrg := orgScopedPath(r.URL.Path); pathOrg {
+			if !cell.Mode {
+				http.NotFound(w, r)
+				return
+			}
+			if err := s.applyOrgFromSlug(w, r, pathSlug, &ctx); err != nil {
+				return
+			}
+			ctx = core.WithOrgURLInPath(ctx)
+			if hostSlug, hostOK := orgHostSlug(stripPort(r.Host), cell.BaseDomain); hostOK && hostSlug != pathSlug {
+				writeCellJSON(w, 404, map[string]string{"error": "not_found"})
+				return
+			}
+			r.URL.Path = rest
+			r = r.WithContext(ctx)
+			s.serveWithCellMetering(w, r, next)
+			return
+		}
 		if !cell.Mode {
 			ctx = org.WithContext(ctx, org.DefaultID)
 			r = r.WithContext(ctx)
@@ -46,33 +84,44 @@ func (s *Server) orgMiddleware(next http.Handler) http.Handler {
 			writeCellNotFound(w, r)
 			return
 		}
-		slug, err := org.ParseSlug(slugStr)
-		if err != nil {
-			writeCellNotFound(w, r)
+		if err := s.applyOrgFromSlug(w, r, slugStr, &ctx); err != nil {
 			return
 		}
-		o, err := s.Svc.LookupOrgBySlug(org.WithSystem(ctx), slug)
-		if err != nil {
-			if err == core.ErrNotFound {
-				writeCellNotFound(w, r)
-				return
-			}
-			if _, ok := core.AsError(err); ok {
-				writeCellNotFound(w, r)
-				return
-			}
-			writeErr(w, err)
-			return
-		}
-		if o.Status == org.StatusSuspended {
-			writeCellSuspended(w, r)
-			return
-		}
-		ro := &core.RequestOrg{Org: *o}
-		ctx = core.WithRequestOrg(ctx, ro)
 		r = r.WithContext(ctx)
 		s.serveWithCellMetering(w, r, next)
 	})
+}
+
+func (s *Server) applyOrgFromSlug(w http.ResponseWriter, r *http.Request, slugStr string, ctx *context.Context) error {
+	slug, err := org.ParseSlug(slugStr)
+	if err != nil {
+		if err == org.ErrReservedSlug {
+			writeCellNotFound(w, r)
+			return err
+		}
+		writeCellNotFound(w, r)
+		return err
+	}
+	o, err := s.Svc.LookupOrgBySlug(org.WithSystem(*ctx), slug)
+	if err != nil {
+		if err == core.ErrNotFound {
+			writeCellNotFound(w, r)
+			return err
+		}
+		if _, ok := core.AsError(err); ok {
+			writeCellNotFound(w, r)
+			return err
+		}
+		writeErr(w, err)
+		return err
+	}
+	if o.Status == org.StatusSuspended {
+		writeCellSuspended(w, r)
+		return core.ErrNotFound
+	}
+	ro := &core.RequestOrg{Org: *o}
+	*ctx = core.WithRequestOrg(*ctx, ro)
+	return nil
 }
 
 func (s *Server) serveWithCellMetering(w http.ResponseWriter, r *http.Request, next http.Handler) {
@@ -109,7 +158,7 @@ func (s *Server) sessionOrgMiddleware(next http.Handler) http.Handler {
 		}
 		sess, err := s.Svc.SessionByToken(r.Context(), ck.Value)
 		if err != nil {
-			next.ServeHTTP(w, r)
+			writeCellJSON(w, 401, map[string]string{"error": "unauthorized"})
 			return
 		}
 		if sess.OrgID != "" && sess.OrgID != reqOrg.ID.String() {
