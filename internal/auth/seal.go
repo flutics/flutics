@@ -23,6 +23,9 @@ type KeyRing struct {
 	startedAt    time.Time
 	previousTTL  time.Duration
 	sealPrefixed bool
+	rawKey       [32]byte
+	rawKeyID     uint32
+	useRaw       bool
 }
 
 // NewKeyRing builds a key ring from the active and previous secrets.
@@ -53,10 +56,37 @@ func (k KeyRing) WithSealPrefixed(b bool) KeyRing {
 	return k
 }
 
+// RawKeyRing seals with a fixed 32-byte AES key (org DEK); kid is stored in prefixed blobs.
+func RawKeyRing(key [32]byte, kid uint32) KeyRing {
+	k := KeyRing{useRaw: true, rawKey: key, rawKeyID: kid, sealPrefixed: true}
+	return k
+}
+
+func (k KeyRing) sealKey() []byte {
+	if k.useRaw {
+		return k.rawKey[:]
+	}
+	return encKey(k.Current)
+}
+
+func (k KeyRing) sealKeyPrevious() []byte {
+	if k.useRaw || k.Previous == "" || k.Previous == k.Current {
+		return nil
+	}
+	return encKey(k.Previous)
+}
+
 // KeyID derives a stable 32-bit id from a secret (stored in sealed blobs and JWT kid).
 func KeyID(secret string) uint32 {
 	h := sha256.Sum256([]byte("flutics-key-id:" + secret))
 	return binary.BigEndian.Uint32(h[:4])
+}
+
+func (k KeyRing) activeKeyID() uint32 {
+	if k.useRaw {
+		return k.rawKeyID
+	}
+	return KeyID(k.Current)
 }
 
 func encKey(secret string) []byte {
@@ -64,8 +94,8 @@ func encKey(secret string) []byte {
 	return h[:]
 }
 
-func decryptLegacy(secret string, sealed []byte) ([]byte, error) {
-	block, err := aes.NewCipher(encKey(secret))
+func decryptWithKey(key []byte, sealed []byte) ([]byte, error) {
+	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, err
 	}
@@ -79,8 +109,12 @@ func decryptLegacy(secret string, sealed []byte) ([]byte, error) {
 	return gcm.Open(nil, sealed[:gcm.NonceSize()], sealed[gcm.NonceSize():], nil)
 }
 
-func sealLegacy(secret string, plain []byte) ([]byte, error) {
-	block, err := aes.NewCipher(encKey(secret))
+func decryptLegacy(secret string, sealed []byte) ([]byte, error) {
+	return decryptWithKey(encKey(secret), sealed)
+}
+
+func sealWithKey(key []byte, plain []byte) ([]byte, error) {
+	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, err
 	}
@@ -93,6 +127,10 @@ func sealLegacy(secret string, plain []byte) ([]byte, error) {
 	return gcm.Seal(nonce, nonce, plain, nil), nil
 }
 
+func sealLegacy(secret string, plain []byte) ([]byte, error) {
+	return sealWithKey(encKey(secret), plain)
+}
+
 func (k KeyRing) usePrefixedSeal() bool {
 	if k.sealPrefixed {
 		return true
@@ -101,10 +139,24 @@ func (k KeyRing) usePrefixedSeal() bool {
 }
 
 func (k KeyRing) openSecrets() []string {
+	if k.useRaw {
+		return []string{""}
+	}
 	if k.Previous != "" && k.Previous != k.Current {
 		return []string{k.Current, k.Previous}
 	}
 	return []string{k.Current}
+}
+
+func (k KeyRing) openKeys() [][]byte {
+	if k.useRaw {
+		return [][]byte{k.rawKey[:]}
+	}
+	out := [][]byte{encKey(k.Current)}
+	if pk := k.sealKeyPrevious(); pk != nil {
+		out = append(out, pk)
+	}
+	return out
 }
 
 func (k KeyRing) acceptPreviousVerify() bool {
@@ -135,26 +187,19 @@ func (k KeyRing) JWTVerifySecrets() []string { return k.HMACVerifySecrets() }
 
 // Seal encrypts plain with the current key (legacy layout by default; prefixed during rotation or reseal).
 func (k KeyRing) Seal(plain []byte) ([]byte, error) {
-	if k.Current == "" {
+	if !k.useRaw && k.Current == "" {
 		return nil, errors.New("no encryption key configured")
 	}
 	if !k.usePrefixedSeal() {
-		return sealLegacy(k.Current, plain)
+		return sealWithKey(k.sealKey(), plain)
 	}
-	block, err := aes.NewCipher(encKey(k.Current))
+	body, err := sealWithKey(k.sealKey(), plain)
 	if err != nil {
 		return nil, err
 	}
-	gcm, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, err
-	}
-	nonce := make([]byte, gcm.NonceSize())
-	rand.Read(nonce)
-	body := gcm.Seal(nonce, nonce, plain, nil)
 	out := make([]byte, 1+4+len(body))
 	out[0] = sealVersion
-	binary.BigEndian.PutUint32(out[1:5], KeyID(k.Current))
+	binary.BigEndian.PutUint32(out[1:5], k.activeKeyID())
 	copy(out[5:], body)
 	return out, nil
 }
@@ -167,24 +212,30 @@ func (k KeyRing) Open(sealed []byte) ([]byte, error) {
 	if sealed[0] == sealVersion && len(sealed) > 5 {
 		id := binary.BigEndian.Uint32(sealed[1:5])
 		payload := sealed[5:]
-		for _, sec := range k.openSecrets() {
-			if sec == "" {
+		for i, key := range k.openKeys() {
+			want := k.activeKeyID()
+			if !k.useRaw && i < len(k.openSecrets()) {
+				sec := k.openSecrets()[i]
+				if sec == "" {
+					continue
+				}
+				want = KeyID(sec)
+			}
+			if want != id {
 				continue
 			}
-			if KeyID(sec) != id {
-				continue
-			}
-			if p, err := decryptLegacy(sec, payload); err == nil {
+			if p, err := decryptWithKey(key, payload); err == nil {
 				return p, nil
 			}
 		}
 	}
 	var last error
-	for _, sec := range k.openSecrets() {
-		if sec == "" {
-			continue
+	for i, key := range k.openKeys() {
+		if sealed[0] == sealVersion {
+			break
 		}
-		if p, err := decryptLegacy(sec, sealed); err == nil {
+		_ = i
+		if p, err := decryptWithKey(key, sealed); err == nil {
 			return p, nil
 		} else {
 			last = err
@@ -198,11 +249,11 @@ func (k KeyRing) Open(sealed []byte) ([]byte, error) {
 
 // NeedsReseal reports whether sealed should be re-encrypted under the current key id.
 func (k KeyRing) NeedsReseal(sealed []byte) bool {
-	if k.Current == "" || len(sealed) == 0 {
+	if (!k.useRaw && k.Current == "") || len(sealed) == 0 {
 		return false
 	}
 	if sealed[0] != sealVersion || len(sealed) <= 5 {
 		return true
 	}
-	return binary.BigEndian.Uint32(sealed[1:5]) != KeyID(k.Current)
+	return binary.BigEndian.Uint32(sealed[1:5]) != k.activeKeyID()
 }

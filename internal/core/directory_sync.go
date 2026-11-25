@@ -38,7 +38,7 @@ func (s *Service) GetDirectorySync(ctx context.Context, wsID string, withCreds b
 	}
 	c.HasCredentials = len(enc) > 0
 	if withCreds && len(enc) > 0 {
-		p, err := s.Ring().Open(enc)
+		p, err := s.openOrgEnc(ctx, enc)
 		if err != nil {
 			return nil, err
 		}
@@ -57,7 +57,7 @@ func (s *Service) PutDirectorySync(ctx context.Context, wsID string, c *Director
 	var enc []byte
 	if c.Credentials != "" {
 		var err error
-		if enc, err = s.Ring().Seal([]byte(c.Credentials)); err != nil {
+		if enc, err = s.sealOrgEnc(ctx, []byte(c.Credentials)); err != nil {
 			return err
 		}
 	}

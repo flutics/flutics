@@ -13,6 +13,8 @@ Base `https://<cell-internal-host>/_cell/v1`. Auth: `Authorization: Bearer <toke
 - `GET /orgs/{slug}` → 200 Org | 404.
 - `POST /orgs/{slug}/suspend`, `POST /orgs/{slug}/resume` → 200 Org (idempotent). Suspended org: all its user/API/MCP requests → 403 `{"error":"org_suspended"}`.
 - `POST /orgs/{slug}/deprovision` → 204. Deletes org tenant data on the cell (idempotent). Control plane calls this before soft-deleting the org directory row.
+- `POST /orgs/{slug}/rotate-dek` → 204. Rotates the org data encryption key (DEK), re-seals org secrets at rest, retires the prior DEK. Idempotent; second call is safe.
+- `POST /kek/rewrap` → 200 `{"rewrapped":<count>}`. Re-wraps all current org DEKs with `FLUTICS_CELL_MASTER_KEY` after KEK rotation (set `FLUTICS_CELL_MASTER_KEY_PREVIOUS` to the old key during overlap). Does not rewrite secret plaintext.
 - `GET /meters?after=<cursor>&limit=<1..1000, default 500>` → 200 `{"events":[MeterEvent...],"next":"<cursor>"}`. Cursor is an opaque string (core uses the last event's bigint id as decimal). Empty `after` = from start. Events are append-only and never mutated; cloud dedupes by `id`.
 - `GET /health` → 200 `{"cell_id":"<FLUTICS_CELL_ID>","version":"<core version>","orgs":<count>}`.
 Org = `{"id","slug","name","status","created_at"}` (RFC 3339 UTC). MeterEvent = `{"id":"<int64 as string>","org_id","meter","value":<float64 ≥0>,"window_start","window_end"}`.

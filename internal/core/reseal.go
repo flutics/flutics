@@ -2,6 +2,9 @@ package core
 
 import (
 	"context"
+
+	"github.com/flutics/flutics/internal/org"
+	"github.com/google/uuid"
 )
 
 // ResealReport counts re-encrypted sealed columns.
@@ -31,6 +34,26 @@ type sealedID struct {
 // Reseal re-encrypts every sealed column under the current FLUTICS_SECRET (idempotent).
 func (s *Service) Reseal(ctx context.Context) (ResealReport, error) {
 	var rep ResealReport
+	if s.orgDEKEnabled() {
+		sys := org.WithSystem(ctx)
+		rows, err := s.DB.Query(sys, `select id from flutics.orgs`)
+		if err != nil {
+			return rep, err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id uuid.UUID
+			if err := rows.Scan(&id); err != nil {
+				return rep, err
+			}
+			n, err := s.resealOrgSecrets(org.WithContext(sys, org.ID(id)), org.ID(id))
+			if err != nil {
+				return rep, err
+			}
+			rep.InstanceSettings += n
+		}
+		return rep, rows.Err()
+	}
 	ring := s.RingReseal()
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
