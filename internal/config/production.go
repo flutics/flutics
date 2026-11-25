@@ -23,6 +23,9 @@ func ValidateProduction(cfg Config) error {
 	if cfg.Secret == DevSecret || len(cfg.Secret) < 32 {
 		add("FLUTICS_SECRET must be a random value of at least 32 characters (not the development default)")
 	}
+	if cfg.Cell.Mode && !cfg.Cell.KEKConfigured {
+		add("FLUTICS_CELL_MODE requires FLUTICS_CELL_MASTER_KEY (32-byte key, base64 or hex)")
+	}
 	if cfg.PreviousSecret != "" {
 		if cfg.PreviousSecret == DevSecret || len(cfg.PreviousSecret) < 32 {
 			add("FLUTICS_PREVIOUS_SECRET must be a random value of at least 32 characters (not the development default)")

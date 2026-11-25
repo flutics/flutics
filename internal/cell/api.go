@@ -48,6 +48,8 @@ func (a *Admin) Mount(mux *http.ServeMux, cellMode bool) {
 	mux.HandleFunc("POST /_cell/v1/orgs/{slug}/suspend", a.suspendOrg)
 	mux.HandleFunc("POST /_cell/v1/orgs/{slug}/resume", a.resumeOrg)
 	mux.HandleFunc("POST /_cell/v1/orgs/{slug}/deprovision", a.deprovisionOrg)
+	mux.HandleFunc("POST /_cell/v1/orgs/{slug}/rotate-dek", a.rotateOrgDEK)
+	mux.HandleFunc("POST /_cell/v1/kek/rewrap", a.rewrapKEK)
 	mux.HandleFunc("GET /_cell/v1/meters", a.listMeters)
 	mux.HandleFunc("GET /_cell/v1/session/handoff", a.handoffPage)
 	mux.HandleFunc("POST /_cell/v1/session/handoff", a.handoffPost)
@@ -179,6 +181,10 @@ func (a *Admin) putOrg(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "error", 500)
 		return
 	}
+	if err := a.Svc.EnsureOrgDEK(octx, id); err != nil {
+		http.Error(w, "error", 500)
+		return
+	}
 	if err := a.Svc.EnsureDefaultWorkspace(octx, id, ""); err != nil {
 		http.Error(w, "error", 500)
 		return
@@ -240,6 +246,40 @@ func (a *Admin) deprovisionOrg(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *Admin) rotateOrgDEK(w http.ResponseWriter, r *http.Request) {
+	if !a.authorize(r) {
+		writeErr(w, 401, ErrUnauthorized)
+		return
+	}
+	slug, err := org.ParseSlug(r.PathValue("slug"))
+	if err != nil {
+		writeErr(w, 404, ErrNotFound)
+		return
+	}
+	if err := a.Svc.RotateOrgDEK(a.sys(r.Context()), slug); err != nil {
+		if coreErr, ok := core.AsError(err); ok && coreErr.Status >= 400 && coreErr.Status < 500 {
+			writeErr(w, coreErr.Status, ErrNotFound)
+			return
+		}
+		http.Error(w, "error", 500)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *Admin) rewrapKEK(w http.ResponseWriter, r *http.Request) {
+	if !a.authorize(r) {
+		writeErr(w, 401, ErrUnauthorized)
+		return
+	}
+	n, err := a.Svc.RewrapOrgDEKsWithKEK(a.sys(r.Context()))
+	if err != nil {
+		http.Error(w, "error", 500)
+		return
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"rewrapped": n})
 }
 
 func isUnique(err error) bool {
