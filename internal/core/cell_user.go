@@ -42,3 +42,13 @@ func (s *Service) UpsertCellUser(ctx context.Context, email, accountID, cloudRol
 	}
 	return uid, nil
 }
+
+// EnsureOrgMember inserts a flutics.org_members row when absent (cell directory users).
+func (s *Service) EnsureOrgMember(ctx context.Context, oid org.ID, userID, role string) error {
+	if role == "" {
+		role = "member"
+	}
+	_, err := s.DB.Exec(ctx, `insert into flutics.org_members(org_id, user_id, role) values ($1,$2,$3) on conflict do nothing`,
+		oid.String(), userID, role)
+	return err
+}

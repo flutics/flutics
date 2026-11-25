@@ -97,7 +97,7 @@ func (s *Server) mcpHTTP(root func() http.Handler) http.Handler {
 					desc = e.Msg
 				}
 			}
-			s.setMCPWWWAuthenticate(w, code, desc)
+			s.setMCPWWWAuthenticate(w, r, code, desc)
 			writeErr(w, err)
 			return
 		}
@@ -116,7 +116,7 @@ func (s *Server) mcpHTTP(root func() http.Handler) http.Handler {
 			}
 		}
 		if p.Kind == "session" {
-			fwd.Set("Origin", s.Svc.Cfg.PublicURL) // the outer request passed the origin + CSRF checks
+			fwd.Set("Origin", s.publicBaseURL(r)) // the outer request passed the origin + CSRF checks
 		}
 		c := &fluticsclient.Client{URL: "http://flutics.internal", HTTP: &http.Client{Timeout: 2 * time.Minute,
 			Transport: loopback{h: root(), hdr: fwd, remote: r.RemoteAddr}}}
