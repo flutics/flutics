@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -73,6 +74,40 @@ func TestCentralLoginRedirect_openRedirectBlocked(t *testing.T) {
 	loc := rr.Header().Get("Location")
 	if !strings.Contains(loc, "return=%2F") || strings.Contains(loc, "evil.com") {
 		// unsafe path becomes return=/
+		t.Fatalf("location=%q", loc)
+	}
+}
+
+func TestCLIAuthorizeCellUnauthenticatedRedirectsCentralLogin(t *testing.T) {
+	pool, cfg, st := testdb.Open(t, "cli_authorize_central")
+	cfg.Cell.Mode = true
+	cfg.Cell.BaseDomain = "flutics.com"
+	cfg.Cell.CPIssuer = "https://login.flutics.com"
+	cfg.InsecureCookies = true
+	svc := core.New(pool, st, cfg)
+	ctx := org.WithSystem(context.Background())
+	acmeID := uuid.New()
+	if _, err := pool.Exec(ctx, `insert into flutics.orgs (id, slug, name, status) values ($1,'acme','Acme','active')`, acmeID.String()); err != nil {
+		t.Fatal(err)
+	}
+	handler := New(svc).Handler()
+	redirectURI := "http://127.0.0.1:54321/callback"
+	path := "/cli/authorize?redirect_uri=" + url.QueryEscape(redirectURI) +
+		"&state=" + strings.Repeat("s", 32) +
+		"&code_challenge=" + pkceChallenge(testPKCEVerifier)
+	req := httptest.NewRequest(http.MethodGet, "http://acme.flutics.com"+path, nil)
+	req.Host = "acme.flutics.com"
+	req.Header.Set("Accept", "text/html")
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	if rr.Code != http.StatusFound {
+		t.Fatalf("status=%d", rr.Code)
+	}
+	loc := rr.Header().Get("Location")
+	if !strings.HasPrefix(loc, "https://login.flutics.com") {
+		t.Fatalf("location=%q", loc)
+	}
+	if !strings.Contains(loc, "org=acme") || !strings.Contains(loc, "return=") {
 		t.Fatalf("location=%q", loc)
 	}
 }

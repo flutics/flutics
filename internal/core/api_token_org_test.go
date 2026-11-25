@@ -20,6 +20,7 @@ func TestCreateAPITokenSetsOrgIDNonDefaultOrg(t *testing.T) {
 	must(t, s.EnsureBuiltinsAllOrgs(sys))
 
 	ctx := org.WithContext(context.Background(), orgB)
+	testdb.AssertNonSuperuser(t, pool, ctx)
 	u, err := s.CreateUser(ctx, orgB.String(), "pat@example.com", "U", "correct-horse-1", "local", nil)
 	must(t, err)
 	must(t, s.EnsureDefaultWorkspace(ctx, orgB, u.ID))

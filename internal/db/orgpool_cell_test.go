@@ -22,6 +22,8 @@ func TestCellModeRequiresOrgOnRequestPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer p.Close()
+	tenantCtx := org.WithContext(context.Background(), org.DefaultID)
+	testdb.AssertNonSuperuser(t, p, tenantCtx)
 	var one int
 	if err := p.QueryRow(org.WithSystem(context.Background()), `select 1`).Scan(&one); err != nil {
 		t.Fatalf("system ping: %v", err)
@@ -51,6 +53,7 @@ func TestCellModeSystemPlusOrgSetsGUC(t *testing.T) {
 	}
 	defer p.Close()
 	tenant := org.WithContext(org.WithSystem(context.Background()), orgID)
+	testdb.AssertNonSuperuser(t, p, tenant)
 	_, err = p.Exec(tenant, `insert into flutics.users (org_id, email, name, status, source) values ($1,'e2e@example.com','e2e','active','local')`, orgID.String())
 	if err != nil {
 		t.Fatalf("RLS insert with system+org ctx: %v", err)
