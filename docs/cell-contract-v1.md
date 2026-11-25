@@ -7,7 +7,7 @@ Types: OrgID = uuid. OrgSlug = `^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$`, not in reser
 
 ## A. Cell-admin API (control plane → cell)
 
-Base `https://<cell-internal-host>/_cell/v1`. Auth: `Authorization: Bearer <token>`; cell compares (constant time) the SHA-256 of the token with `FLUTICS_CELL_ADMIN_TOKEN_SHA256` (hex). Missing/wrong → 401 `{"error":"unauthorized"}`. JSON only. Errors: `{"error":"<code>"}` with codes unauthorized, not_found, invalid_slug, conflict.
+Base `https://<cell-internal-host>/_cell/v1`. Auth: `Authorization: Bearer <token>`; cell compares (constant time) the SHA-256 of the token with `FLUTICS_CELL_ADMIN_TOKEN_SHA256` (hex). Missing/wrong → 401 `{"error":"unauthorized"}`. JSON only. Errors: `{"error":"<code>"}` with codes unauthorized, not_found, invalid_slug, conflict, quota_exceeded.
 - `PUT /orgs/{slug}` body `{"id":"<OrgID>","name":"<1..100 chars>"}` → 200 Org. Idempotent: same id+slug again → 200 unchanged; slug exists with different id → 409 conflict.
 - `GET /orgs` → 200 `{"orgs":[Org...]}` sorted by slug.
 - `GET /orgs/{slug}` → 200 Org | 404.
@@ -17,6 +17,7 @@ Base `https://<cell-internal-host>/_cell/v1`. Auth: `Authorization: Bearer <toke
 - `POST /kek/rewrap` → 200 `{"rewrapped":<count>}`. Re-wraps all current org DEKs with `FLUTICS_CELL_MASTER_KEY` after KEK rotation (set `FLUTICS_CELL_MASTER_KEY_PREVIOUS` to the old key during overlap). Does not rewrite secret plaintext.
 - `GET /orgs/{slug}/quotas` → 200 `{"limits":{...},"usage":{...}}`. Each side has `workspaces`, `apps`, `users`, `storage_bytes` (int64). Null/absent DB limits use cell defaults (10 workspaces, 50 apps, 50 org members, 10 GiB storage). `0` = unlimited.
 - `PUT|PATCH /orgs/{slug}/quotas` body partial `{"workspaces", "apps", "users", "storage_bytes"}` (any subset) → 200 same shape as GET. Negative values → 400.
+- `PUT /orgs/{slug}/directory-users` body `{"email","account_id","org_role"}` → 204. Provisions the cell directory user (same upsert as session handoff). Idempotent for the same email/account. 409 `quota_exceeded` when org member cap is full.
 - `GET /meters?after=<cursor>&limit=<1..1000, default 500>` → 200 `{"events":[MeterEvent...],"next":"<cursor>"}`. Cursor is an opaque string (core uses the last event's bigint id as decimal). Empty `after` = from start. Events are append-only and never mutated; cloud dedupes by `id`.
 - `GET /health` → 200 `{"cell_id":"<FLUTICS_CELL_ID>","version":"<core version>","orgs":<count>}`.
 Org = `{"id","slug","name","status","created_at"}` (RFC 3339 UTC). MeterEvent = `{"id":"<int64 as string>","org_id","meter","value":<float64 ≥0>,"window_start","window_end"}`.

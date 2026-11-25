@@ -53,6 +53,7 @@ func (a *Admin) Mount(mux *http.ServeMux, cellMode bool) {
 	mux.HandleFunc("GET /_cell/v1/orgs/{slug}/quotas", a.getOrgQuotas)
 	mux.HandleFunc("PUT /_cell/v1/orgs/{slug}/quotas", a.putOrgQuotas)
 	mux.HandleFunc("PATCH /_cell/v1/orgs/{slug}/quotas", a.putOrgQuotas)
+	mux.HandleFunc("PUT /_cell/v1/orgs/{slug}/directory-users", a.putDirectoryUser)
 	mux.HandleFunc("GET /_cell/v1/meters", a.listMeters)
 	mux.HandleFunc("GET /_cell/v1/session/handoff", a.handoffPage)
 	mux.HandleFunc("POST /_cell/v1/session/handoff", a.handoffPost)
