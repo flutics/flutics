@@ -172,6 +172,10 @@ func (a *Admin) putOrg(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if err := a.Svc.EnsureDefaultWorkspace(ctx, id, ""); err != nil {
+		http.Error(w, "error", 500)
+		return
+	}
 	o, _ := a.Svc.LookupOrgBySlug(ctx, pathSlug)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(OrgToJSON(*o))

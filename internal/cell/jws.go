@@ -10,15 +10,16 @@ import (
 )
 
 type handoffClaims struct {
-	Iss   string `json:"iss"`
-	Aud   string `json:"aud"`
-	Sub   string `json:"sub"`
-	Email string `json:"email"`
-	Org   string `json:"org"`
-	OrgID string `json:"org_id"`
-	Iat   int64  `json:"iat"`
-	Exp   int64  `json:"exp"`
-	Jti   string `json:"jti"`
+	Iss     string `json:"iss"`
+	Aud     string `json:"aud"`
+	Sub     string `json:"sub"`
+	Email   string `json:"email"`
+	Org     string `json:"org"`
+	OrgID   string `json:"org_id"`
+	OrgRole string `json:"org_role"`
+	Iat     int64  `json:"iat"`
+	Exp     int64  `json:"exp"`
+	Jti     string `json:"jti"`
 }
 
 func verifyHandoffJWS(compact string, keys map[string]ed25519.PublicKey, iss, aud string, now time.Time) (*handoffClaims, error) {
