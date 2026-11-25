@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fixed
+- **Boot:** first start on an empty database no longer fails when `flutics_schema_migrations` is missing; pending migrations are detected without querying the bookkeeping table.
+
 ### Added
 - **Cell host routing:** resolve org from the request `Host` in cell mode, with tenant-aware CORS/CSRF/`shell_url`, `/healthz` on internal hosts, and HTML or JSON not-found/suspended responses per client type.
 - Org-scoped identity in cell mode: instance IdP, SSO email domains, SCIM tokens, and IdP group mappings are unique per org; `/orgs/{org}/sso` and `/orgs/{org}/scim/v2` routes resolve the tenant before handlers run.
