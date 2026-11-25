@@ -16,8 +16,17 @@ import (
 
 	"github.com/flutics/flutics/internal/auth"
 	"github.com/flutics/flutics/internal/events"
+	"github.com/flutics/flutics/internal/org"
 	"github.com/flutics/flutics/internal/rbac"
 )
+
+func oauthOrgID(ctx context.Context) (string, error) {
+	id, ok := org.FromContext(ctx)
+	if !ok {
+		return "", errf(500, "org context missing")
+	}
+	return id.String(), nil
+}
 
 const SettingOAuth = "oauth"
 
@@ -307,10 +316,14 @@ func (s *Service) createOAuthClient(ctx context.Context, id, name string, redire
 	if id == "" {
 		id = events.NewID()
 	}
+	orgID, err := oauthOrgID(ctx)
+	if err != nil {
+		return nil, "", err
+	}
 	c := &OAuthClient{}
-	err = s.DB.QueryRow(ctx, `insert into flutics.oauth_clients(id, name, redirect_uris, token_endpoint_auth_method, secret_hash, manual)
-		values ($1,$2,$3,$4,$5,$6) returning id, name, redirect_uris, token_endpoint_auth_method, disabled, manual, secret_hash is not null, created_at`,
-		id, name, redirectURIs, authMethod, secretHash, manual).Scan(
+	err = s.DB.QueryRow(ctx, `insert into flutics.oauth_clients(id, name, redirect_uris, token_endpoint_auth_method, secret_hash, manual, org_id)
+		values ($1,$2,$3,$4,$5,$6,$7) returning id, name, redirect_uris, token_endpoint_auth_method, disabled, manual, secret_hash is not null, created_at`,
+		id, name, redirectURIs, authMethod, secretHash, manual, orgID).Scan(
 		&c.ID, &c.Name, &c.RedirectURIs, &c.TokenEndpointAuthMethod, &c.Disabled, &c.Manual, &c.HasSecret, &c.CreatedAt)
 	if err != nil {
 		return nil, "", err
@@ -336,6 +349,29 @@ func (s *Service) ListOAuthClients(ctx context.Context) ([]OAuthClient, error) {
 		out = append(out, c)
 	}
 	return out, rows.Err()
+}
+
+// LookupOAuthClient resolves a DCR client id or HTTPS CIMD document URL in the request org.
+func (s *Service) LookupOAuthClient(ctx context.Context, clientID string) (*OAuthClient, string) {
+	clientID = strings.TrimSpace(clientID)
+	if clientID == "" {
+		return nil, "empty client_id"
+	}
+	c, err := s.GetOAuthClient(ctx, clientID)
+	if err == nil {
+		return c, ""
+	}
+	if !isOAuthCIMDClientID(clientID) {
+		return nil, "not registered in this organization"
+	}
+	c, err = s.oauthClientFromCIMD(ctx, clientID)
+	if err != nil {
+		if e, ok := AsError(err); ok && e.Msg != "" {
+			return nil, e.Msg
+		}
+		return nil, "client metadata document invalid or unreachable"
+	}
+	return c, ""
 }
 
 func (s *Service) GetOAuthClient(ctx context.Context, id string) (*OAuthClient, error) {
@@ -477,11 +513,15 @@ func (s *Service) UpsertOAuthGrant(ctx context.Context, userID, clientID, worksp
 		return "", err
 	}
 	_ = workspaceID // legacy consent param; grants are not workspace-scoped
+	orgID, err := oauthOrgID(ctx)
+	if err != nil {
+		return "", err
+	}
 	var id string
-	err = s.DB.QueryRow(ctx, `insert into flutics.oauth_grants(user_id, client_id, workspace_id, scopes)
-		values ($1,$2,null,$3)
+	err = s.DB.QueryRow(ctx, `insert into flutics.oauth_grants(user_id, client_id, workspace_id, scopes, org_id)
+		values ($1,$2,null,$3,$4)
 		on conflict (user_id, client_id) do update set workspace_id = null, scopes = excluded.scopes, revoked_at = null
-		returning id`, userID, clientID, scopes).Scan(&id)
+		returning id`, userID, clientID, scopes, orgID).Scan(&id)
 	if err != nil {
 		return "", err
 	}
@@ -543,9 +583,13 @@ func (s *Service) IssueOAuthAuthCode(ctx context.Context, grantID string, in OAu
 	raw := auth.NewToken("flt_oac_")
 	familyID := events.NewID()
 	exp := time.Now().Add(oauthCodeTTL)
-	_, err = s.DB.Exec(ctx, `insert into flutics.oauth_authorization_codes(code_hash, client_id, grant_id, user_id, redirect_uri, scopes, resource, workspace_id, code_challenge, expires_at, family_id)
-		values ($1,$2,$3,$4,$5,$6,$7,null,$8,$9,$10)`,
-		auth.HashToken(raw), in.ClientID, grantID, in.UserID, in.RedirectURI, scopes, in.Resource, in.CodeChallenge, exp, familyID)
+	orgID, err := oauthOrgID(ctx)
+	if err != nil {
+		return "", err
+	}
+	_, err = s.DB.Exec(ctx, `insert into flutics.oauth_authorization_codes(code_hash, client_id, grant_id, user_id, redirect_uri, scopes, resource, workspace_id, code_challenge, expires_at, family_id, org_id)
+		values ($1,$2,$3,$4,$5,$6,$7,null,$8,$9,$10,$11)`,
+		auth.HashToken(raw), in.ClientID, grantID, in.UserID, in.RedirectURI, scopes, in.Resource, in.CodeChallenge, exp, familyID, orgID)
 	if err != nil {
 		return "", err
 	}
@@ -739,15 +783,19 @@ func (s *Service) mintOAuthTokens(ctx context.Context, grantID, userID, clientID
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	_, err = tx.Exec(ctx, `insert into flutics.oauth_access_tokens(token_hash, prefix, grant_id, client_id, user_id, scopes, resource, workspace_id, expires_at)
-		values ($1,$2,$3,$4,$5,$6,$7,null,$8)`,
-		auth.HashToken(accessRaw), accessRaw[:12], grantID, clientID, userID, scopes, resource, accessExp)
+	orgID, err := oauthOrgID(ctx)
 	if err != nil {
 		return nil, err
 	}
-	_, err = tx.Exec(ctx, `insert into flutics.oauth_refresh_tokens(token_hash, family_id, grant_id, client_id, user_id, scopes, resource, workspace_id, expires_at)
-		values ($1,$2,$3,$4,$5,$6,$7,null,$8)`,
-		auth.HashToken(refreshRaw), familyID, grantID, clientID, userID, scopes, resource, refreshExp)
+	_, err = tx.Exec(ctx, `insert into flutics.oauth_access_tokens(token_hash, prefix, grant_id, client_id, user_id, scopes, resource, workspace_id, expires_at, org_id)
+		values ($1,$2,$3,$4,$5,$6,$7,null,$8,$9)`,
+		auth.HashToken(accessRaw), accessRaw[:12], grantID, clientID, userID, scopes, resource, accessExp, orgID)
+	if err != nil {
+		return nil, err
+	}
+	_, err = tx.Exec(ctx, `insert into flutics.oauth_refresh_tokens(token_hash, family_id, grant_id, client_id, user_id, scopes, resource, workspace_id, expires_at, org_id)
+		values ($1,$2,$3,$4,$5,$6,$7,null,$8,$9)`,
+		auth.HashToken(refreshRaw), familyID, grantID, clientID, userID, scopes, resource, refreshExp, orgID)
 	if err != nil {
 		return nil, err
 	}
