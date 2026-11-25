@@ -13,6 +13,7 @@ func TestRegisterOAuthClientCellOrgVisible(t *testing.T) {
 	cfg.Cell.Mode = true
 	s := New(pool, st, cfg)
 	ctx := org.WithContext(context.Background(), org.DefaultID)
+	testdb.AssertNonSuperuser(t, pool, ctx)
 	if err := s.PutOAuthConfig(ctx, "", OAuthConfig{DCREnabled: true}); err != nil {
 		t.Fatal(err)
 	}

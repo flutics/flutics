@@ -8,6 +8,7 @@
 - **Branding:** shell favicon and logo match [flutics-site](https://github.com/flutics/flutics-site) (`public/brand/logo.svg`).
 
 ### Fixed
+- **Issue #9 (cell follow-ups):** document intentional public routes (`/cli/authorize`, manifest schema, runtime file delivery) in `routeIntentionallyPublic` instead of ad hoc test exceptions; org RLS tests assert the DB role is not superuser and cannot bypass RLS before tenant queries.
 - **Cell PATs:** personal and workspace service token inserts set `org_id` from the request org so RLS accepts tokens on non-default tenants.
 - **CSP (shell):** replace `resize-observer-polyfill` with a native `ResizeObserver` shim so antd’s resize observer no longer calls `Function('return this')()` (browser “blocks eval” warnings on org shells and content iframes).
 - **Cell OAuth DCR:** dynamic client registration sets `org_id` on oauth clients and token tables so authorize can resolve the client under org RLS (fixes ChatGPT `unknown client` after DCR).
