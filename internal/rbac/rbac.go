@@ -6,6 +6,7 @@ import (
 	"context"
 	"sort"
 
+	"github.com/flutics/flutics/internal/org"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -173,13 +174,21 @@ func Effective(ctx context.Context, db Querier, userID, workspaceID string) (Set
 	return s, rows.Err()
 }
 
+func builtinOrgID(ctx context.Context) string {
+	if id, ok := org.FromContext(ctx); ok && id != (org.ID{}) {
+		return id.String()
+	}
+	return org.DefaultID.String()
+}
+
 // EnsureBuiltins creates or refreshes the built-in roles (workspace_id null).
 func EnsureBuiltins(ctx context.Context, db Querier) error {
+	oid := builtinOrgID(ctx)
 	for i, r := range Builtin {
 		var id string
-		err := db.QueryRow(ctx, `select id from flutics.roles where workspace_id is null and lower(name) = lower($1)`, r.Name).Scan(&id)
+		err := db.QueryRow(ctx, `select id from flutics.roles where workspace_id is null and lower(name) = lower($1) and org_id = $2`, r.Name, oid).Scan(&id)
 		if err == pgx.ErrNoRows {
-			err = db.QueryRow(ctx, `insert into flutics.roles(name, description, builtin, position) values ($1,$2,true,$3) returning id`, r.Name, r.Description, i).Scan(&id)
+			err = db.QueryRow(ctx, `insert into flutics.roles(org_id, name, description, builtin, position) values ($1,$2,$3,true,$4) returning id`, oid, r.Name, r.Description, i).Scan(&id)
 		}
 		if err != nil {
 			return err
@@ -188,7 +197,7 @@ func EnsureBuiltins(ctx context.Context, db Querier) error {
 			return err
 		}
 		for _, p := range r.Perms {
-			if _, err := db.Exec(ctx, `insert into flutics.role_permissions(role_id, permission) values ($1,$2) on conflict do nothing`, id, p); err != nil {
+			if _, err := db.Exec(ctx, `insert into flutics.role_permissions(org_id, role_id, permission) values ($1,$2,$3) on conflict do nothing`, oid, id, p); err != nil {
 				return err
 			}
 		}
