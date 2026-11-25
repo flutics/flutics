@@ -430,6 +430,9 @@ func (s *Service) CreateWorkspace(ctx context.Context, orgID, name, slug, creato
 	if strings.TrimSpace(name) == "" || !wsSlugRe.MatchString(slug) {
 		return nil, errf(400, "name and a valid slug are required")
 	}
+	if err := s.enforceOrgWorkspacesQuota(ctx, orgID); err != nil {
+		return nil, err
+	}
 	var id string
 	err := s.DB.QueryRow(ctx, `insert into flutics.workspaces(org_id, slug, name, created_by) values ($1,$2,$3,$4) returning id`, orgID, slug, name, nullable(creatorID)).Scan(&id)
 	if isUnique(err) {

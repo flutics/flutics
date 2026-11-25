@@ -235,6 +235,13 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 		if err := s.enforceWorkspaceAppsQuota(ctx, in.WorkspaceID); err != nil {
 			return nil, err
 		}
+		var orgID string
+		if err := s.DB.QueryRow(ctx, `select org_id::text from flutics.workspaces where id = $1`, in.WorkspaceID).Scan(&orgID); err != nil {
+			return nil, err
+		}
+		if err := s.enforceOrgAppsQuota(ctx, orgID); err != nil {
+			return nil, err
+		}
 		appID = newUUID()
 		schema, err = AppSchemaName(appID)
 		if err != nil {
