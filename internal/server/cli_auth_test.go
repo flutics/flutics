@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -107,6 +108,42 @@ func TestCLIAuthExchangeRejectsExpiredCode(t *testing.T) {
 // form-action is enforced across the redirect chain of a form submission, so a
 // CSP of `form-action 'self'` blocks the 302 to the loopback callback and the
 // CLI login silently fails in the browser. The page must allow that origin.
+func TestCLIAuthorizeUnauthenticatedStartRedirects(t *testing.T) {
+	e := setup(t)
+	redirectURI := "http://127.0.0.1:54321/callback"
+	path := "/cli/authorize?redirect_uri=" + url.QueryEscape(redirectURI) +
+		"&state=" + strings.Repeat("s", 32) +
+		"&code_challenge=" + pkceChallenge(testPKCEVerifier)
+	resp := e.anon().req("GET", path, nil, "")
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusFound {
+		t.Fatalf("authorize start: want 302, got %d", resp.StatusCode)
+	}
+	loc := resp.Header.Get("Location")
+	if !strings.Contains(loc, "/login") {
+		t.Fatalf("want login redirect, got %q", loc)
+	}
+	if !strings.Contains(loc, "next=") {
+		t.Fatalf("want return path in next=, got %q", loc)
+	}
+}
+
+func TestCLIAuthorizeApproveRequiresSession(t *testing.T) {
+	e := setup(t)
+	redirectURI := "http://127.0.0.1:54321/callback"
+	approve := url.Values{
+		"csrf":           {"nope"},
+		"redirect_uri":   {redirectURI},
+		"state":          {strings.Repeat("s", 32)},
+		"code_challenge": {pkceChallenge(testPKCEVerifier)},
+	}
+	resp := e.anon().req("POST", "/cli/authorize", strings.NewReader(approve.Encode()), "application/x-www-form-urlencoded")
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("anonymous approve: want 401, got %d", resp.StatusCode)
+	}
+}
+
 func TestCLIAuthorizePageAllowsLoopbackFormAction(t *testing.T) {
 	e := setup(t)
 	owner := e.login("owner")

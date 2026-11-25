@@ -14,6 +14,7 @@ func TestEnsureDefaultWorkspace_idempotent(t *testing.T) {
 	s := New(pool, st, cfg)
 	oid := org.DefaultID
 	ctx := org.WithContext(context.Background(), oid)
+	testdb.AssertNonSuperuser(t, pool, ctx)
 	uid, err := s.UpsertCellUser(ctx, "ws-owner@example.com", "ext-1", "owner", oid)
 	if err != nil {
 		t.Fatal(err)
@@ -41,6 +42,7 @@ func TestAttachDefaultWorkspaceAdmins_healsMember(t *testing.T) {
 	cfg.Cell.Mode = true
 	s := New(pool, st, cfg)
 	ctx := org.WithContext(context.Background(), org.DefaultID)
+	testdb.AssertNonSuperuser(t, pool, ctx)
 	oid := org.DefaultID
 	uid, err := s.UpsertCellUser(ctx, "admin@example.com", "a1", "owner", oid)
 	if err != nil {
