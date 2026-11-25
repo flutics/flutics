@@ -69,7 +69,7 @@ func errCode(t *testing.T, rr *httptest.ResponseRecorder) ErrorCode {
 }
 
 func TestCellAdminHTTP(t *testing.T) {
-	srv, tok, _, _ := cellHarness(t, true)
+	srv, tok, svc, _ := cellHarness(t, true)
 	acmeID, _ := org.ParseID("00000000-0000-0000-0000-000000000020")
 	do := func(r *http.Request) *httptest.ResponseRecorder {
 		rr := httptest.NewRecorder()
@@ -95,6 +95,11 @@ func TestCellAdminHTTP(t *testing.T) {
 	}
 	if do(authReq("PUT", srv.URL+"/_cell/v1/orgs/acme", tok, body)).Code != 200 {
 		t.Fatal("idempotent put")
+	}
+	ctx := org.WithContext(org.WithSystem(t.Context()), acmeID)
+	var n int
+	if err := svc.DB.QueryRow(ctx, `select count(*) from flutics.workspaces where org_id = $1 and slug = 'default'`, acmeID.String()).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("default workspace: count=%d err=%v", n, err)
 	}
 	other, _ := json.Marshal(PutOrgBody{ID: uuid.New().String(), Name: "X"})
 	if c := do(authReq("PUT", srv.URL+"/_cell/v1/orgs/acme", tok, other)).Code; c != 409 {

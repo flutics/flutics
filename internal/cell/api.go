@@ -10,6 +10,7 @@ import (
 
 	"github.com/flutics/flutics/internal/core"
 	"github.com/flutics/flutics/internal/org"
+	"github.com/flutics/flutics/internal/rbac"
 	"github.com/flutics/flutics/internal/version"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -172,7 +173,16 @@ func (a *Admin) putOrg(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := a.Svc.EnsureDefaultWorkspace(ctx, id, ""); err != nil {
+	octx := org.WithContext(ctx, id)
+	if err := rbac.EnsureBuiltins(octx, a.Svc.DB); err != nil {
+		http.Error(w, "error", 500)
+		return
+	}
+	if err := a.Svc.EnsureDefaultWorkspace(octx, id, ""); err != nil {
+		http.Error(w, "error", 500)
+		return
+	}
+	if err := a.Svc.AttachDefaultWorkspaceAdmins(octx, id); err != nil {
 		http.Error(w, "error", 500)
 		return
 	}
