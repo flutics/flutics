@@ -12,6 +12,10 @@ import (
 	"github.com/flutics/flutics/internal/org"
 )
 
+func isCellHandoffBridge(path string) bool {
+	return path == "/_cell/v1/session/handoff"
+}
+
 func cellAdminPath(path string) bool {
 	if !strings.HasPrefix(path, "/_cell/v1/") {
 		return false

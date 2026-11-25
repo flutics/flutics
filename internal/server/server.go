@@ -366,7 +366,12 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		h.Set("X-Frame-Options", "DENY")
 		s.setHSTS(h)
-		h.Set("Content-Security-Policy", fmt.Sprintf("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src %s; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'", s.Svc.Cfg.ContentURL))
+		if isCellHandoffBridge(r.URL.Path) {
+			// Bridge page uses a tiny inline script to POST the fragment token (see internal/cell/handoff.go).
+			h.Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+		} else {
+			h.Set("Content-Security-Policy", fmt.Sprintf("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src %s; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'", s.Svc.Cfg.ContentURL))
+		}
 		if !s.cors(sw, r) {
 			return
 		}
@@ -809,6 +814,9 @@ func (s *Server) handleErr(w http.ResponseWriter, r *http.Request, err error) {
 func (s *Server) serveShell(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		http.NotFound(w, r)
+		return
+	}
+	if s.maybeRedirectCentralLogin(w, r) {
 		return
 	}
 	dir := s.Svc.Cfg.WebDir
