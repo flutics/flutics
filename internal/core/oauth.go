@@ -39,6 +39,23 @@ var MCPOAuthScopes = []string{
 // DefaultMCPOAuthScopes is used when the client omits the scope parameter.
 var DefaultMCPOAuthScopes = MCPOAuthScopes
 
+// CLIOAuthScopes are requested by the flutics CLI during OAuth login.
+var CLIOAuthScopes = []string{
+	rbac.AppsCreate, rbac.AppsRead, rbac.AppsUpdate, rbac.AppsExecute,
+	rbac.UsersCreate, rbac.UsersRead,
+	rbac.WorkspacesRead,
+	AgentReadScope, AgentWriteScope,
+}
+
+// OAuthScopesAllowCLIAPI reports whether an access token may call workspace APIs (not only /mcp).
+func OAuthScopesAllowCLIAPI(scopes []string) bool {
+	set := map[string]bool{}
+	for _, s := range scopes {
+		set[s] = true
+	}
+	return set[rbac.AppsCreate] && set[rbac.UsersRead] && set[rbac.WorkspacesRead]
+}
+
 const (
 	oauthAccessPrefix       = "flt_oat_"
 	oauthRefreshPrefix      = "flt_ort_"
