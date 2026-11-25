@@ -98,12 +98,11 @@ func truncate(s string, n int) string {
 	return s
 }
 
-// SessionByToken resolves a session cookie.
+// SessionByToken resolves a session cookie via flutics.lookup_session_by_hash (no RLS bypass).
 func (s *Service) SessionByToken(ctx context.Context, tok string) (*Session, error) {
 	sess := &Session{}
-	ctx = org.WithSessionLookup(ctx)
-	err := s.DB.QueryRow(ctx, `select s.user_id, s.org_id::text, s.csrf_token, s.expires_at from flutics.sessions s join flutics.users u on u.id = s.user_id
-		where s.id_hash = $1 and s.expires_at > now() and u.status = 'active'`, auth.HashToken(tok)).Scan(&sess.UserID, &sess.OrgID, &sess.CSRF, &sess.ExpiresAt)
+	err := s.DB.QueryRow(ctx, `select user_id, org_id::text, csrf_token, expires_at
+		from flutics.lookup_session_by_hash($1)`, auth.HashToken(tok)).Scan(&sess.UserID, &sess.OrgID, &sess.CSRF, &sess.ExpiresAt)
 	if err != nil {
 		return nil, ErrNotFound
 	}
@@ -325,8 +324,12 @@ func (s *Service) CreateSCIMToken(ctx context.Context, wsID, by string, expiresI
 		t := time.Now().Add(time.Duration(expiresInDays) * 24 * time.Hour)
 		exp = &t
 	}
-	_, err := s.DB.Exec(ctx, `insert into flutics.scim_tokens(workspace_id, prefix, token_hash, created_by, expires_at) values ($1,$2,$3,$4,$5)`,
-		wsScope(wsID), raw[:13], auth.HashToken(raw), nullable(by), exp)
+	oid, err := s.OrgID(ctx)
+	if err != nil {
+		return "", err
+	}
+	_, err = s.DB.Exec(ctx, `insert into flutics.scim_tokens(org_id, workspace_id, prefix, token_hash, created_by, expires_at) values ($1,$2,$3,$4,$5,$6)`,
+		oid.String(), wsScope(wsID), raw[:13], auth.HashToken(raw), nullable(by), exp)
 	if err == nil {
 		s.Audit(ctx, wsID, by, "", "scim.token.create", "", nil)
 	}
@@ -407,7 +410,7 @@ func (s *Service) GetIdP(ctx context.Context, wsID string, withSecret bool) (*Id
 		from flutics.idp_configs where workspace_id is not distinct from $1`, wsScope(wsID)).
 		Scan(&c.Issuer, &c.ClientID, &enc, &c.Enabled, &c.JIT, &c.RequireSSO, &c.GroupsClaim)
 	if noRows(err) {
-		if s.Cfg.OIDCIssuer != "" {
+		if !s.Cfg.Cell.Mode && s.Cfg.OIDCIssuer != "" {
 			return &IdPConfig{WorkspaceID: wsID, Kind: "oidc", Issuer: s.Cfg.OIDCIssuer, ClientID: s.Cfg.OIDCClientID, ClientSecret: secretIf(withSecret, s.Cfg.OIDCClientSecret),
 				HasSecret: s.Cfg.OIDCClientSecret != "", Enabled: true, Global: true, Instance: wsID == ""}, nil
 		}
@@ -468,9 +471,13 @@ func (s *Service) PutIdP(ctx context.Context, wsID string, c *IdPConfig) error {
 		return err
 	}
 	if tag.RowsAffected() == 0 {
-		if _, err := tx.Exec(ctx, `insert into flutics.idp_configs(workspace_id, issuer, client_id, client_secret_enc, enabled, jit, require_sso, groups_claim)
-			values ($1,$2,$3,$4,$5,$6,$7,$8)`,
-			wsScope(wsID), strings.TrimRight(c.Issuer, "/"), c.ClientID, enc, c.Enabled, c.JIT, c.RequireSSO, strings.TrimSpace(c.GroupsClaim)); err != nil {
+		oid, err := s.OrgID(ctx)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `insert into flutics.idp_configs(org_id, workspace_id, issuer, client_id, client_secret_enc, enabled, jit, require_sso, groups_claim)
+			values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+			oid.String(), wsScope(wsID), strings.TrimRight(c.Issuer, "/"), c.ClientID, enc, c.Enabled, c.JIT, c.RequireSSO, strings.TrimSpace(c.GroupsClaim)); err != nil {
 			return err
 		}
 	}
@@ -543,8 +550,12 @@ func (s *Service) replaceSSOEmailDomains(ctx context.Context, tx pgx.Tx, wsID st
 	if _, err := tx.Exec(ctx, `delete from flutics.workspace_sso_domains where workspace_id is not distinct from $1`, wsScope(wsID)); err != nil {
 		return err
 	}
+	oid, err := s.OrgID(ctx)
+	if err != nil {
+		return err
+	}
 	for _, d := range domains {
-		if _, err := tx.Exec(ctx, `insert into flutics.workspace_sso_domains(domain, workspace_id) values ($1,$2)`, d, wsScope(wsID)); err != nil {
+		if _, err := tx.Exec(ctx, `insert into flutics.workspace_sso_domains(org_id, domain, workspace_id) values ($1,$2,$3)`, oid.String(), d, wsScope(wsID)); err != nil {
 			return err
 		}
 	}
