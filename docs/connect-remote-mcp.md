@@ -66,6 +66,6 @@ per-token hourly budget under **Settings → Workspace → Agent access**.
 
 ## App links from MCP tools
 
-`list_apps`, `get_app`, and `publish_app` return each app’s **`url`** — the shell link users open in a browser (`https://<domain>/w/<workspace>/apps/<slug>`). Public apps may also include **`public_url`** (`https://<domain>/p/<workspace>/<slug>`).
+`list_apps`, `get_app`, and `publish_app` return each app’s **`url`** — the shell link users open in a browser (`https://<domain>/w/<workspace>/apps/<slug>`). On a hosted org this is `https://{org}.{baseDomain}/…`, not the content iframe origin. Use **`apply_config`** for the same workspace or instance apply as `flutics apply` (`yaml`, optional `dry_run`, `instance`). Public apps may also include **`public_url`** (`https://<domain>/p/<workspace>/<slug>`).
 
 Give end users **`url`** or **`public_url`**, not **`content_url`**. `content_url` is the internal iframe content origin (`FLUTICS_CONTENT_URL`); it is not a shareable app link.

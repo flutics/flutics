@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/flutics/flutics/internal/bundler"
 	"github.com/flutics/flutics/internal/client"
@@ -63,6 +64,13 @@ type publishIn struct {
 	Workspace string            `json:"workspace,omitempty" jsonschema:"workspace slug"`
 	Force     bool              `json:"force,omitempty" jsonschema:"allow destructive schema changes (drops data)"`
 	DryRun    bool              `json:"dry_run,omitempty" jsonschema:"validate and plan the migration without applying it"`
+}
+
+type applyConfigIn struct {
+	Workspace string `json:"workspace,omitempty" jsonschema:"workspace slug; omit when instance is true"`
+	Yaml      string `json:"yaml" jsonschema:"flutics.config.yaml or platform.yaml document"`
+	Instance  bool   `json:"instance,omitempty" jsonschema:"apply instance scope (platform.yaml branding/identity) instead of a workspace"`
+	DryRun    bool   `json:"dry_run,omitempty" jsonschema:"plan without applying"`
 }
 
 type appIn struct {
@@ -249,6 +257,31 @@ func build(version string, opts buildOpts, conn func(w string) (*client.Client, 
 				return nil, nil, err
 			}
 			trimDryRun(res, in.DryRun)
+			return jsonResult(res)
+		}))
+
+	addTool(s, mode, &mcp.Tool{Name: "apply_config", Description: pick(remote,
+		"Apply a flutics.config.yaml document to a workspace (same semantics as `flutics apply`). Pass instance=true for platform.yaml.",
+		"Apply a flutics.config.yaml document to a workspace (same as `flutics apply`). Pass instance=true for platform.yaml instance scope."), InputSchema: inputSchema[applyConfigIn](remote)},
+		withHook(hook, "apply_config", func(ctx context.Context, _ *mcp.CallToolRequest, in applyConfigIn) (*mcp.CallToolResult, any, error) {
+			if strings.TrimSpace(in.Yaml) == "" {
+				return nil, nil, errors.New("pass yaml")
+			}
+			c, w, err := conn(in.Workspace)
+			if err != nil {
+				return nil, nil, err
+			}
+			if !in.Instance {
+				if err := needWS(w); err != nil {
+					return nil, nil, err
+				}
+			} else {
+				w = ""
+			}
+			res, err := c.ApplyConfig(w, in.Yaml, in.DryRun, in.Instance)
+			if err != nil {
+				return nil, nil, err
+			}
 			return jsonResult(res)
 		}))
 
