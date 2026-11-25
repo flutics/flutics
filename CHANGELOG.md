@@ -3,10 +3,12 @@
 ## Unreleased
 
 ### Added
+- **MCP (cell org hosts):** app catalog, publish, and get_app `url`/`public_url` fields use each org’s shell origin (`https://{slug}.{base}`) in cell mode; new `apply_config` tool matches `flutics apply`; MCP loopback forwards the org `Host` so tool calls resolve the tenant.
 - **Telemetry & updates:** default `FLUTICS_TELEMETRY_URL` (`https://telemetry.flutics.com/v1/ping`) and `FLUTICS_RELEASE_URL` (`/v1/latest`); update checks read the release feed before falling back to registry tags; telemetry payloads include `edition`.
 - **Branding:** shell favicon and logo match [flutics-site](https://github.com/flutics/flutics-site) (`public/brand/logo.svg`).
 
 ### Fixed
+- **Cell PATs:** personal and workspace service token inserts set `org_id` from the request org so RLS accepts tokens on non-default tenants.
 - **CSP (shell):** replace `resize-observer-polyfill` with a native `ResizeObserver` shim so antd’s resize observer no longer calls `Function('return this')()` (browser “blocks eval” warnings on org shells and content iframes).
 - **Cell OAuth DCR:** dynamic client registration sets `org_id` on oauth clients and token tables so authorize can resolve the client under org RLS (fixes ChatGPT `unknown client` after DCR).
 - **Cell OAuth metadata:** `/.well-known/oauth-authorization-server` and MCP protected-resource metadata derive issuer and endpoints from the org request host (`https://{slug}.{base}`), not `FLUTICS_PUBLIC_URL`.

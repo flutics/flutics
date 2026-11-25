@@ -874,7 +874,7 @@ func (s *Server) appToken(c *Ctx) error {
 	}
 	return c.OK(map[string]any{
 		"token": tok, "expires_at": exp, "app_id": a.ID, "version": a.Version, "toolchain": a.Toolchain,
-		"api_url": approute.AppAPIBase(s.Svc.Cfg.PublicURL, c.WS.Slug, a.Slug),
+		"api_url": approute.AppAPIBase(s.Svc.PublicShellOrigin(c.R.Context()), c.WS.Slug, a.Slug),
 	})
 }
 
