@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flutics/flutics/internal/cell"
 	"github.com/flutics/flutics/internal/core"
 	"github.com/flutics/flutics/internal/rbac"
 )
@@ -25,20 +26,33 @@ func (s *Server) mountOAuth(mux *http.ServeMux) {
 	mux.HandleFunc("POST /oauth/revoke", s.oauthRevoke)
 }
 
-func (s *Server) publicBaseURL() string {
+func (s *Server) publicBaseURL(r *http.Request) string {
+	if base, ok := orgPublicBaseURL(s, r); ok {
+		return base
+	}
+	if s.Svc.Cfg.Cell.Mode {
+		if ro, ok := core.RequestOrgFrom(r.Context()); ok {
+			// Tenant routes must never advertise FLUTICS_PUBLIC_URL (often an internal listen URL).
+			if origin, ok := cellRequestOrigin(r, s.Svc.Cfg); ok {
+				return strings.TrimRight(origin, "/")
+			}
+			base := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(s.Svc.Cfg.Cell.BaseDomain), "."))
+			return "https://" + strings.ToLower(string(ro.Slug)) + "." + base
+		}
+	}
 	return strings.TrimRight(s.Svc.Cfg.PublicURL, "/")
 }
 
-func (s *Server) mcpResourceURL() string {
-	return s.publicBaseURL() + "/mcp"
+func (s *Server) mcpResourceURL(r *http.Request) string {
+	return s.publicBaseURL(r) + "/mcp"
 }
 
-func (s *Server) oauthResourceMetadataURL() string {
-	return s.publicBaseURL() + "/.well-known/oauth-protected-resource/mcp"
+func (s *Server) oauthResourceMetadataURL(r *http.Request) string {
+	return s.publicBaseURL(r) + "/.well-known/oauth-protected-resource/mcp"
 }
 
-func (s *Server) setMCPWWWAuthenticate(w http.ResponseWriter, errCode, desc string) {
-	meta := s.oauthResourceMetadataURL()
+func (s *Server) setMCPWWWAuthenticate(w http.ResponseWriter, r *http.Request, errCode, desc string) {
+	meta := s.oauthResourceMetadataURL(r)
 	var parts []string
 	parts = append(parts, `Bearer realm="flutics"`)
 	parts = append(parts, `resource_metadata="`+meta+`"`)
@@ -56,10 +70,10 @@ func (s *Server) oauthProtectedResource(w http.ResponseWriter, r *http.Request) 
 		w.WriteHeader(204)
 		return
 	}
-	base := s.publicBaseURL()
+	base := s.publicBaseURL(r)
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{
-		"resource":                 s.mcpResourceURL(),
+		"resource":                 s.mcpResourceURL(r),
 		"authorization_servers":    []string{base},
 		"scopes_supported":         core.MCPOAuthScopes,
 		"bearer_methods_supported": []string{"header"},
@@ -71,7 +85,7 @@ func (s *Server) oauthAuthorizationServer(w http.ResponseWriter, r *http.Request
 		w.WriteHeader(204)
 		return
 	}
-	base := s.publicBaseURL()
+	base := s.publicBaseURL(r)
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{
 		"issuer":                                base,
@@ -84,6 +98,7 @@ func (s *Server) oauthAuthorizationServer(w http.ResponseWriter, r *http.Request
 		"code_challenge_methods_supported":      []string{"S256"},
 		"token_endpoint_auth_methods_supported": []string{"none", "client_secret_post", "client_secret_basic"},
 		"scopes_supported":                      core.MCPOAuthScopes,
+		"client_id_metadata_document_supported": true,
 	})
 }
 
@@ -162,9 +177,9 @@ func (s *Server) parseOAuthAuthParams(r *http.Request) (oauthAuthParams, error) 
 		return p, &core.Error{Status: 400, Msg: "invalid code_challenge"}
 	}
 	if p.Resource == "" {
-		p.Resource = s.mcpResourceURL()
+		p.Resource = s.mcpResourceURL(r)
 	}
-	if p.Resource != s.mcpResourceURL() {
+	if p.Resource != s.mcpResourceURL(r) {
 		return p, &core.Error{Status: 400, Msg: "invalid resource"}
 	}
 	c, err := s.Svc.GetOAuthClient(r.Context(), p.ClientID)
@@ -201,7 +216,16 @@ func (s *Server) oauthAuthorizeGET(w http.ResponseWriter, r *http.Request) {
 	}
 	principal, authErr := s.authenticate(r, Session)
 	if authErr != nil {
-		next := "/oauth/authorize?" + r.URL.Query().Encode()
+		next := r.URL.RequestURI()
+		if s.Svc.Cfg.Cell.Mode {
+			if ro, ok := core.RequestOrgFrom(r.Context()); ok {
+				if p, ok := cell.SafeReturnPath(next); ok {
+					loc := centralLoginURL(s.Svc.Cfg.Cell.CPIssuer, string(ro.Slug), p)
+					http.Redirect(w, r, loc, http.StatusFound)
+					return
+				}
+			}
+		}
 		http.Redirect(w, r, "/login?next="+url.QueryEscape(next), http.StatusFound)
 		return
 	}

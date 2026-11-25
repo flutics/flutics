@@ -322,6 +322,9 @@ func (s *Service) ListOAuthClients(ctx context.Context) ([]OAuthClient, error) {
 }
 
 func (s *Service) GetOAuthClient(ctx context.Context, id string) (*OAuthClient, error) {
+	if isOAuthCIMDClientID(id) {
+		return s.oauthClientFromCIMD(ctx, id)
+	}
 	c := &OAuthClient{}
 	err := s.DB.QueryRow(ctx, `select id, name, redirect_uris, token_endpoint_auth_method, disabled, manual, secret_hash is not null, created_at
 		from flutics.oauth_clients where id = $1`, id).Scan(
