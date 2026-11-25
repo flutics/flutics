@@ -20,7 +20,7 @@ func TestOrgQuotaUpsertCellUserExisting(t *testing.T) {
 	u1, err := s.CreateUser(octx, oid, "handoff1@example.com", "h1", "password-123", "sso", nil)
 	must(t, err)
 	must(t, s.EnsureOrgMember(octx, oidParsed, u1.ID, "member"))
-	u2, err := s.CreateUser(octx, oid, "handoff2@example.com", "h2", "password-123", "sso", nil)
+	_, err = s.CreateUser(octx, oid, "handoff2@example.com", "h2", "password-123", "sso", nil)
 	must(t, err)
 	if _, err := s.UpsertCellUser(octx, "handoff2@example.com", "acct-2", "member", oidParsed); !isQuotaExceeded(err) {
 		t.Fatalf("want quota_exceeded on upsert membership, got %v", err)
