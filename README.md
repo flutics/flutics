@@ -48,7 +48,7 @@ because each app gets its own schema and database role).
 
 ```bash
 createuser -s flutics; psql -c "alter role flutics password 'flutics'"; createdb -O flutics flutics
-(cd web && npm ci && npm run build)          # shell → web/dist, toolchain → web/dist-toolchain
+(cd web && npm ci && npm run build)          # shell → web/dist, toolchain → web/dist-toolchain (fails if bundles contain eval/CSP patterns)
 go build -o bin/flutics-server ./cmd/flutics-server
 go build -o bin/flutics ./cmd/flutics
 FLUTICS_SEED=true ./bin/flutics-server         # http://localhost:8080
