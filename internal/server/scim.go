@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/flutics/flutics/internal/core"
+	tenantorg "github.com/flutics/flutics/internal/org"
 )
 
 // SCIM 2.0 (RFC 7643/7644) for Users and Groups, authenticated with a per-workspace
@@ -399,6 +400,15 @@ func scimCreateUser(c *scimCtx) error {
 		if err != nil {
 			return err
 		}
+		if c.s.Svc.Cfg.Cell.Mode {
+			oid, err := tenantorg.ParseID(org)
+			if err != nil {
+				return err
+			}
+			if err := c.s.Svc.EnsureOrgMember(ctx, oid, u.ID, "member"); err != nil {
+				return err
+			}
+		}
 	}
 	if deactivate {
 		// Deactivate before linking, so a refused last-admin change leaves no
@@ -408,6 +418,15 @@ func scimCreateUser(c *scimCtx) error {
 		}
 	}
 	if !c.inst {
+		if c.s.Svc.Cfg.Cell.Mode {
+			oid, err := tenantorg.ParseID(org)
+			if err != nil {
+				return err
+			}
+			if err := c.s.Svc.EnsureOrgMember(ctx, oid, u.ID, "member"); err != nil {
+				return err
+			}
+		}
 		if err := c.s.Svc.AddMember(ctx, c.wsID, u.ID, "scim"); err != nil {
 			return err
 		}
