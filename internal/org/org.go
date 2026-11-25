@@ -98,20 +98,6 @@ func FromContextOrDefault(ctx context.Context, cellMode bool) ID {
 	return DefaultID
 }
 
-type sessionLookupKey struct{}
-
-// WithSessionLookup allows cross-org SELECT on flutics.sessions (cookie resolution).
-func WithSessionLookup(ctx context.Context) context.Context {
-	return context.WithValue(ctx, sessionLookupKey{}, true)
-}
-
-// SessionLookup reports whether the pool should set flutics.session_lookup.
-func SessionLookup(ctx context.Context) bool {
-	v := ctx.Value(sessionLookupKey{})
-	b, _ := v.(bool)
-	return b
-}
-
 type systemKey struct{}
 
 // WithSystem marks boot, migrations, cell-admin and meter flush paths that may
