@@ -433,7 +433,7 @@ func (s *Service) GetIdP(ctx context.Context, wsID string, withSecret bool) (*Id
 	}
 	c.HasSecret = len(enc) > 0
 	if withSecret && len(enc) > 0 {
-		p, err := s.Ring().Open(enc)
+		p, err := s.openOrgEnc(ctx, enc)
 		if err != nil {
 			return nil, err
 		}
@@ -459,7 +459,7 @@ func (s *Service) PutIdP(ctx context.Context, wsID string, c *IdPConfig) error {
 	}
 	var enc []byte
 	if c.ClientSecret != "" {
-		if enc, err = s.Ring().Seal([]byte(c.ClientSecret)); err != nil {
+		if enc, err = s.sealOrgEnc(ctx, []byte(c.ClientSecret)); err != nil {
 			return err
 		}
 	}

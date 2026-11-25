@@ -209,11 +209,11 @@ func (s *Service) getConnection(ctx context.Context, wsID, id string) (*Connecti
 	return c, nil
 }
 
-func (s *Service) sealSecret(v string) ([]byte, error) {
+func (s *Service) sealSecret(ctx context.Context, v string) ([]byte, error) {
 	if v == "" {
 		return nil, nil
 	}
-	return s.Ring().Seal([]byte(v))
+	return s.sealOrgEnc(ctx, []byte(v))
 }
 
 // CreateConnection registers a connection in a workspace.

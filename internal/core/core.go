@@ -4,6 +4,7 @@
 package core
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -18,6 +19,7 @@ import (
 	"github.com/flutics/flutics/internal/email"
 	"github.com/flutics/flutics/internal/events"
 	"github.com/flutics/flutics/internal/metering"
+	"github.com/flutics/flutics/internal/orgdek"
 	"github.com/flutics/flutics/internal/snowflake"
 	"github.com/flutics/flutics/internal/storage"
 	"github.com/flutics/flutics/internal/vault"
@@ -45,8 +47,9 @@ type Service struct {
 
 	auditCh chan auditEventRow // async audit writer (nil in some tests)
 
-	Vault *vault.PG
-	Meter *metering.Runner
+	Vault   *vault.PG
+	Meter   *metering.Runner
+	OrgDEKs *orgdek.Store
 
 	startedAt time.Time
 }
@@ -60,8 +63,28 @@ func New(db *pgxpool.Pool, st storage.Storage, cfg config.Config) *Service {
 		poolMax = int(db.Config().MaxConns)
 	}
 	s.appLim = newAppPool(cfg.MaxConnsPerApp, cfg.ReservedConns, poolMax, 0)
-	s.Vault = &vault.PG{DB: db, Ring: func() auth.KeyRing { return s.Ring() }}
+	s.Vault = &vault.PG{
+		DB:   db,
+		Ring: func() auth.KeyRing { return s.Ring() },
+		OpenEnc: func(ctx context.Context, enc []byte) ([]byte, error) {
+			oid, err := s.OrgID(ctx)
+			if err != nil {
+				return s.Ring().Open(enc)
+			}
+			return s.OpenOrg(ctx, oid, enc)
+		},
+		SealEnc: func(ctx context.Context, plain []byte) ([]byte, error) {
+			oid, err := s.OrgID(ctx)
+			if err != nil {
+				return s.Ring().Seal(plain)
+			}
+			return s.SealOrg(ctx, oid, plain)
+		},
+	}
 	s.Meter = metering.New(db, cfg.Cell.Mode)
+	if cfg.Cell.Mode && cfg.Cell.KEKConfigured {
+		s.OrgDEKs = &orgdek.Store{DB: db, KEK: cfg.Cell.KEK}
+	}
 	return s
 }
 
