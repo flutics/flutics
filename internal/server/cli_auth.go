@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/flutics/flutics/internal/auth"
+	"github.com/flutics/flutics/internal/cell"
 	"github.com/flutics/flutics/internal/core"
 	"github.com/jackc/pgx/v5"
 )
@@ -43,6 +44,15 @@ func (s *Server) cliAuthorizePage(c *Ctx) error {
 	p, err := s.authenticate(c.R, Session)
 	if err != nil {
 		next := c.R.URL.RequestURI()
+		if s.Svc.Cfg.Cell.Mode {
+			if ro, ok := core.RequestOrgFrom(c.R.Context()); ok {
+				if p, ok := cell.SafeReturnPath(next); ok {
+					loc := centralLoginURL(s.Svc.Cfg.Cell.CPIssuer, string(ro.Slug), p)
+					http.Redirect(c.W, c.R, loc, http.StatusFound)
+					return nil
+				}
+			}
+		}
 		http.Redirect(c.W, c.R, "/login?next="+url.QueryEscape(next), http.StatusFound)
 		return nil
 	}
