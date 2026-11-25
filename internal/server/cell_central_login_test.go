@@ -1,0 +1,99 @@
+package server
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/org"
+	"github.com/flutics/flutics/internal/testdb"
+	"github.com/google/uuid"
+)
+
+func TestCentralLoginRedirect(t *testing.T) {
+	pool, cfg, st := testdb.Open(t, "central_login_redirect")
+	cfg.Cell.Mode = true
+	cfg.Cell.BaseDomain = "flutics.com"
+	cfg.Cell.CPIssuer = "https://login.flutics.com"
+	cfg.InsecureCookies = true
+	dir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir, "index.html"), []byte(`<div id="root"></div>`), 0o644)
+	cfg.WebDir = dir
+	svc := core.New(pool, st, cfg)
+	ctx := org.WithSystem(context.Background())
+	acmeID := uuid.New()
+	if _, err := pool.Exec(ctx, `insert into flutics.orgs (id, slug, name, status) values ($1,'flutics','flutics BR','active')`, acmeID.String()); err != nil {
+		t.Fatal(err)
+	}
+	handler := New(svc).Handler()
+
+	req := httptest.NewRequest(http.MethodGet, "http://acme.flutics.com/w/main/home", nil)
+	req.Host = "acme.flutics.com"
+	req.Header.Set("Accept", "text/html")
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	if rr.Code != http.StatusFound {
+		t.Fatalf("status=%d", rr.Code)
+	}
+	loc := rr.Header().Get("Location")
+	if !strings.HasPrefix(loc, "https://login.flutics.com") {
+		t.Fatalf("location=%q", loc)
+	}
+	if !strings.Contains(loc, "org=flutics") || !strings.Contains(loc, "return=") {
+		t.Fatalf("location=%q", loc)
+	}
+	if strings.Contains(loc, "//evil") {
+		t.Fatal("open redirect")
+	}
+}
+
+func TestCentralLoginRedirect_openRedirectBlocked(t *testing.T) {
+	pool, cfg, st := testdb.Open(t, "central_login_open")
+	cfg.Cell.Mode = true
+	cfg.Cell.BaseDomain = "flutics.com"
+	cfg.Cell.CPIssuer = "https://login.flutics.com"
+	cfg.WebDir = t.TempDir()
+	svc := core.New(pool, st, cfg)
+	ctx := org.WithSystem(context.Background())
+	if _, err := pool.Exec(ctx, `insert into flutics.orgs (id, slug, name, status) values ($1,'x','X','active')`, uuid.New().String()); err != nil {
+		t.Fatal(err)
+	}
+	handler := New(svc).Handler()
+	req := httptest.NewRequest(http.MethodGet, "http://x.flutics.com//evil.com", nil)
+	req.Host = "x.flutics.com"
+	req.Header.Set("Accept", "text/html")
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	loc := rr.Header().Get("Location")
+	if !strings.Contains(loc, "return=%2F") || strings.Contains(loc, "evil.com") {
+		// unsafe path becomes return=/
+		t.Fatalf("location=%q", loc)
+	}
+}
+
+func TestCentralLoginAPIStill401(t *testing.T) {
+	pool, cfg, st := testdb.Open(t, "central_login_api")
+	cfg.Cell.Mode = true
+	cfg.Cell.BaseDomain = "flutics.com"
+	cfg.Cell.CPIssuer = "https://login.flutics.com"
+	svc := core.New(pool, st, cfg)
+	ctx := org.WithSystem(context.Background())
+	if _, err := pool.Exec(ctx, `insert into flutics.orgs (id, slug, name, status) values ($1,'x','X','active')`, uuid.New().String()); err != nil {
+		t.Fatal(err)
+	}
+	handler := New(svc).Handler()
+	req := httptest.NewRequest(http.MethodGet, "http://x.flutics.com/api/v1/me", nil)
+	req.Host = "x.flutics.com"
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+	if rr.Code != http.StatusUnauthorized {
+		b, _ := io.ReadAll(rr.Body)
+		t.Fatalf("api me: %d %s", rr.Code, b)
+	}
+}
