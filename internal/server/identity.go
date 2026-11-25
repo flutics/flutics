@@ -67,7 +67,7 @@ func (s *Server) createInstanceSCIMToken(c *Ctx) error {
 		return err
 	}
 	s.Svc.Audit(c.R.Context(), "", c.P.UserID, "", "scim.token.create", "instance", nil)
-	return c.JSON(201, map[string]any{"token": raw, "scim_base_url": s.Svc.Cfg.PublicURL + "/scim/v2"})
+	return c.JSON(201, map[string]any{"token": raw, "scim_base_url": requestOrigin(s, c.R) + scimBasePath(c.R)})
 }
 
 func (s *Server) revokeInstanceSCIMToken(c *Ctx) error {

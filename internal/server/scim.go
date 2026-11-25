@@ -52,14 +52,21 @@ func (s *Server) mountSCIM(mux *http.ServeMux) {
 			}
 			c := &scimCtx{w: w, r: r, wsID: wsID, s: s, inst: wsID == ""}
 			if c.inst {
-				// An instance token provisions the whole directory: people in
-				// the org and the groups their rules turn into memberships.
-				org, err := s.Svc.DefaultOrgID(r.Context())
-				if err != nil {
-					scimErr(w, 500, "internal error")
-					return
+				if s.Svc.Cfg.Cell.Mode {
+					ro, ok := core.RequestOrgFrom(r.Context())
+					if !ok {
+						scimErr(w, 401, "invalid bearer token")
+						return
+					}
+					c.orgID = ro.ID.String()
+				} else {
+					org, err := s.Svc.DefaultOrgID(r.Context())
+					if err != nil {
+						scimErr(w, 500, "internal error")
+						return
+					}
+					c.orgID = org
 				}
-				c.orgID = org
 			} else if c.ws, err = s.Svc.GetWorkspace(r.Context(), wsID); err != nil {
 				scimErr(w, 401, "invalid bearer token")
 				return
@@ -111,7 +118,7 @@ func (c *scimCtx) bind(v any) error {
 	return nil
 }
 
-func (c *scimCtx) base() string { return c.s.Svc.Cfg.PublicURL + "/scim/v2" }
+func (c *scimCtx) base() string { return requestOrigin(c.s, c.r) + scimBasePath(c.r) }
 
 func scimSPC(c *scimCtx) error {
 	return c.json(200, map[string]any{

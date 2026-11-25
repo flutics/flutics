@@ -67,6 +67,7 @@ func (s *Server) provider(r *http.Request, key, issuer string) (*oidc.Provider, 
 
 type ssoState struct {
 	WS       string `json:"ws"`
+	OrgID    string `json:"org_id,omitempty"`
 	Next     string `json:"next,omitempty"`
 	State    string `json:"state"`
 	Nonce    string `json:"nonce"`
@@ -139,9 +140,13 @@ func (s *Server) idpFor(r *http.Request, slug string) (*core.IdPConfig, *core.Wo
 	return cfg, w, nil
 }
 
-func (s *Server) oauthConfig(p *oidc.Provider, cfg *core.IdPConfig) *oauth2.Config {
+func (s *Server) oauthConfig(r *http.Request, p *oidc.Provider, cfg *core.IdPConfig) *oauth2.Config {
+	redir := strings.TrimRight(s.Svc.Cfg.PublicURL, "/") + "/sso/callback"
+	if s.Svc.Cfg.Cell.Mode {
+		redir = requestOrigin(s, r) + ssoBasePath(r) + "/callback"
+	}
 	return &oauth2.Config{ClientID: cfg.ClientID, ClientSecret: cfg.ClientSecret, Endpoint: p.Endpoint(),
-		RedirectURL: s.Svc.Cfg.PublicURL + "/sso/callback", Scopes: []string{oidc.ScopeOpenID, "email", "profile"}}
+		RedirectURL: redir, Scopes: []string{oidc.ScopeOpenID, "email", "profile"}}
 }
 
 func (s *Server) ssoLogin(w http.ResponseWriter, r *http.Request) {
@@ -162,10 +167,19 @@ func (s *Server) ssoLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st := ssoState{WS: slug, Next: SafeRedirectPath(r.URL.Query().Get("next")), State: auth.NewToken(""), Nonce: auth.NewToken(""), Verifier: oauth2.GenerateVerifier(), Exp: time.Now().Add(10 * time.Minute).Unix()}
+	if s.Svc.Cfg.Cell.Mode {
+		if ro, ok := core.RequestOrgFrom(r.Context()); ok {
+			st.OrgID = ro.ID.String()
+		}
+	}
 	b, _ := marshalSSOState(st)
 	val := base64.RawURLEncoding.EncodeToString(b) + "." + s.sign(b)
-	http.SetCookie(w, &http.Cookie{Name: "flutics_sso", Value: val, Path: "/sso", HttpOnly: true, Secure: !s.Svc.Cfg.InsecureCookies, SameSite: http.SameSiteLaxMode, MaxAge: 600})
-	u := s.oauthConfig(p, cfg).AuthCodeURL(st.State, oidc.Nonce(st.Nonce), oauth2.S256ChallengeOption(st.Verifier))
+	cookiePath := ssoBasePath(r)
+	if !strings.HasSuffix(cookiePath, "/") {
+		cookiePath += "/"
+	}
+	http.SetCookie(w, &http.Cookie{Name: "flutics_sso", Value: val, Path: cookiePath, HttpOnly: true, Secure: !s.Svc.Cfg.InsecureCookies, SameSite: http.SameSiteLaxMode, MaxAge: 600})
+	u := s.oauthConfig(r, p, cfg).AuthCodeURL(st.State, oidc.Nonce(st.Nonce), oauth2.S256ChallengeOption(st.Verifier))
 	http.Redirect(w, r, u, http.StatusFound)
 }
 
@@ -176,7 +190,11 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		s.ssoFail(w, r, "Sign-in session expired, try again")
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: "flutics_sso", Value: "", Path: "/sso", MaxAge: -1, HttpOnly: true, Secure: !s.Svc.Cfg.InsecureCookies})
+	cookiePath := ssoBasePath(r)
+	if !strings.HasSuffix(cookiePath, "/") {
+		cookiePath += "/"
+	}
+	http.SetCookie(w, &http.Cookie{Name: "flutics_sso", Value: "", Path: cookiePath, MaxAge: -1, HttpOnly: true, Secure: !s.Svc.Cfg.InsecureCookies})
 	raw, sig, _ := strings.Cut(ck.Value, ".")
 	b, err := base64.RawURLEncoding.DecodeString(raw)
 	if err != nil || !s.verifySSOSig(b, sig) {
@@ -187,6 +205,13 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 	if unmarshalSSOState(b, &st) != nil || time.Now().Unix() > st.Exp || r.URL.Query().Get("state") != st.State {
 		s.ssoFail(w, r, "Invalid sign-in state")
 		return
+	}
+	if s.Svc.Cfg.Cell.Mode {
+		ro, ok := core.RequestOrgFrom(r.Context())
+		if !ok || st.OrgID == "" || st.OrgID != ro.ID.String() {
+			s.ssoFail(w, r, "Invalid sign-in state")
+			return
+		}
 	}
 	if e := r.URL.Query().Get("error"); e != "" {
 		s.ssoFail(w, r, "Identity provider returned: "+e)
@@ -202,7 +227,7 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		s.ssoFail(w, r, "Could not reach the identity provider")
 		return
 	}
-	oc := s.oauthConfig(p, cfg)
+	oc := s.oauthConfig(r, p, cfg)
 	tok, err := oc.Exchange(ctx, r.URL.Query().Get("code"), oauth2.VerifierOption(st.Verifier))
 	if err != nil {
 		s.log.Error("oidc exchange", "err", err)
@@ -241,6 +266,10 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		orgID := ""
 		if ws != nil {
 			orgID = ws.OrgID
+		} else if s.Svc.Cfg.Cell.Mode {
+			if ro, ok := core.RequestOrgFrom(ctx); ok {
+				orgID = ro.ID.String()
+			}
 		} else if !cfg.JIT {
 			s.ssoFail(w, r, "Your account has not been provisioned")
 			return
@@ -250,6 +279,10 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		}
 		if !cfg.JIT {
 			s.ssoFail(w, r, "Your account has not been provisioned")
+			return
+		}
+		if orgID == "" {
+			s.ssoFail(w, r, "Could not create your account")
 			return
 		}
 		u, err = s.Svc.CreateUser(ctx, orgID, email, claims.Name, "", "sso", nil)
