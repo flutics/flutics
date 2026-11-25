@@ -94,9 +94,9 @@ func TestValidateProduction_invalid(t *testing.T) {
 		{"debug log", func(c *Config) { c.LogLevel = "debug" }, "FLUTICS_LOG_LEVEL"},
 		{"memory limiter", func(c *Config) { c.RateLimitBackend = "memory" }, "FLUTICS_RATE_LIMIT_BACKEND"},
 		{"inprocess events", func(c *Config) { c.Events = "inprocess" }, "FLUTICS_EVENTS"},
-		{"default telemetry url", func(c *Config) {
+		{"example telemetry url", func(c *Config) {
 			c.Telemetry = true
-			c.TelemetryURL = DefaultTelemetryURL
+			c.TelemetryURL = "https://telemetry.flutics.example/v1/ping"
 		}, "FLUTICS_TELEMETRY_URL"},
 	}
 	for _, tc := range cases {
