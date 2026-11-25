@@ -110,10 +110,13 @@ func (s *Server) mcpHTTP(root func() http.Handler) http.Handler {
 			return
 		}
 		fwd := http.Header{}
-		for _, k := range []string{"Authorization", "Cookie", "X-Csrf-Token", "X-Forwarded-For"} {
+		for _, k := range []string{"Authorization", "Cookie", "X-Csrf-Token", "X-Forwarded-For", "X-Forwarded-Proto"} {
 			if v := r.Header.Values(k); len(v) > 0 {
 				fwd[k] = v
 			}
+		}
+		if host := r.Host; host != "" {
+			fwd.Set("Host", host)
 		}
 		if p.Kind == "session" {
 			fwd.Set("Origin", s.publicBaseURL(r)) // the outer request passed the origin + CSRF checks
@@ -146,6 +149,9 @@ func (l loopback) RoundTrip(req *http.Request) (*http.Response, error) {
 	r.RemoteAddr = l.remote
 	for k, v := range l.hdr {
 		r.Header[k] = v
+	}
+	if host := l.hdr.Get("Host"); host != "" {
+		r.Host = host
 	}
 	if r.Body == nil {
 		r.Body = http.NoBody

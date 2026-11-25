@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/flutics/flutics/internal/approute"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -368,7 +367,7 @@ func (s *Service) SharesForUser(ctx context.Context, userID string) ([]*SharedAp
 			}
 		}
 		if sp.Kind == "app" {
-			sp.URL = approute.ShellURL(s.Cfg.PublicURL, wsSlug, sp.Slug)
+			sp.URL = s.ShellAppURL(ctx, wsSlug, sp.Slug)
 		}
 		out = append(out, sp)
 	}
@@ -402,7 +401,7 @@ func (s *Service) ListPins(ctx context.Context, userID string) ([]*SharedApp, er
 			}
 		}
 		if sp.Kind == "app" {
-			sp.URL = approute.ShellURL(s.Cfg.PublicURL, wsSlug, sp.Slug)
+			sp.URL = s.ShellAppURL(ctx, wsSlug, sp.Slug)
 		}
 		out = append(out, sp)
 	}

@@ -17,7 +17,7 @@ func (s *Service) fillAppLinks(ctx context.Context, a *AppInfo) {
 	if a.Kind != "app" {
 		return
 	}
-	a.URL = approute.ShellURL(s.Cfg.PublicURL, a.WorkspaceSlug, a.Slug)
+	a.URL = s.ShellAppURL(ctx, a.WorkspaceSlug, a.Slug)
 	var cp string
 	if err := s.DB.QueryRow(ctx, `select content_path from flutics.apps where id = $1`, a.ID).Scan(&cp); err != nil {
 		return
@@ -32,6 +32,6 @@ func (s *Service) fillAppLinks(ctx context.Context, a *AppInfo) {
 		return
 	}
 	if m.Access.Public && aud.Mode == AudiencePublic && aud.PublicEnabled {
-		a.PublicLink = approute.PublicShellURL(s.Cfg.PublicURL, a.WorkspaceSlug, a.Slug)
+		a.PublicLink = approute.PublicShellURL(s.PublicShellOrigin(ctx), a.WorkspaceSlug, a.Slug)
 	}
 }

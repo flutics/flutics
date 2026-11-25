@@ -125,6 +125,7 @@ func (s *Server) applyOrgFromSlug(w http.ResponseWriter, r *http.Request, slugSt
 	}
 	ro := &core.RequestOrg{Org: *o}
 	*ctx = core.WithRequestOrg(*ctx, ro)
+	*ctx = core.WithRequestPublicOrigin(*ctx, requestOrigin(s, r))
 	return nil
 }
 

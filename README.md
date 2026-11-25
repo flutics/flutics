@@ -380,7 +380,7 @@ into **Acme Sales** to try them in the shell.
 ### MCP
 
 Builder tools: `get_manifest_schema`, `scaffold_app`, `validate_manifest`,
-`publish_app`, `list_workspaces`, `list_apps` (compact: `folder_path`, `shared_from`, effective `level`), `search_apps`,
+`publish_app`, `apply_config`, `list_workspaces`, `list_apps` (compact: `folder_path`, `shared_from`, effective `level`), `search_apps`,
 `run_query`, `run_action` (official Go SDK v1.8).
 
 **Per-app tools.** Every app's manifest queries and actions also become typed
@@ -534,7 +534,7 @@ without applying it, including when the plan is destructive. Every query is then
 so type errors fail the publish. The bundle goes to storage (see
 [Storage](#storage)) and the version is registered.
 
-**App links.** App slugs are unique per workspace (the same `crm` slug may exist in several workspaces). Catalog responses (`GET /api/v1/w/{ws}/apps`, `GET …/apps/{slug}`, publish results) include **`url`**: the shell link users open (`https://<shell>/w/<workspace>/apps/<slug>`). Apps with anonymous public access also include **`public_url`** (`https://<shell>/p/<workspace>/<slug>`). **`content_url`** is the iframe on the content origin (`FLUTICS_CONTENT_URL` + `/w/{workspace}/apps/{slug}/`). Runtime calls from the iframe use the same shape on the API origin: `/api/v1/w/{workspace}/apps/{slug}/…` (queries, actions, uploads). Unscoped app URLs are not served. Do not give `content_url` to end users as a browser link (MCP clients should share `url` or `public_url` only).
+**App links.** App slugs are unique per workspace (the same `crm` slug may exist in several workspaces). Catalog responses (`GET /api/v1/w/{ws}/apps`, `GET …/apps/{slug}`, publish results) include **`url`**: the shell link users open (`https://<shell>/w/<workspace>/apps/<slug>`). In **cell mode**, `<shell>` is the org’s public host (`https://{orgSlug}.{baseDomain}`), not `FLUTICS_PUBLIC_URL` or the content domain. Apps with anonymous public access also include **`public_url`** (`https://<shell>/p/<workspace>/<slug>`). **`content_url`** is the iframe on the content origin (`FLUTICS_CONTENT_URL` + `/w/{workspace}/apps/{slug}/`). Runtime calls from the iframe use the same shape on the API origin: `/api/v1/w/{workspace}/apps/{slug}/…` (queries, actions, uploads). Unscoped app URLs are not served. Do not give `content_url` to end users as a browser link (MCP clients should share `url` or `public_url` only).
 
 **Runtime.** Queries and actions run in a transaction that sets
 `flutics.user_id`, `flutics.user_email` and `flutics.groups` with `set_config`,
