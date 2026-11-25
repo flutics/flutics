@@ -12,11 +12,12 @@ import (
 type ErrorCode string
 
 const (
-	ErrUnauthorized ErrorCode = "unauthorized"
-	ErrNotFound     ErrorCode = "not_found"
-	ErrInvalidSlug  ErrorCode = "invalid_slug"
-	ErrConflict     ErrorCode = "conflict"
-	ErrOrgSuspended ErrorCode = "org_suspended"
+	ErrUnauthorized  ErrorCode = "unauthorized"
+	ErrNotFound      ErrorCode = "not_found"
+	ErrInvalidSlug   ErrorCode = "invalid_slug"
+	ErrConflict      ErrorCode = "conflict"
+	ErrOrgSuspended  ErrorCode = "org_suspended"
+	ErrQuotaExceeded ErrorCode = "quota_exceeded"
 )
 
 type ErrBody struct {
