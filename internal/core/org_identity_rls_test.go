@@ -69,6 +69,7 @@ func TestOrgScopedIdentityRLSIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctxC := org.WithContext(context.Background(), orgC)
+	testdb.AssertNonSuperuser(t, pool, ctxC)
 	cfg.OIDCIssuer = "https://env-only.example"
 	cfg.OIDCClientID = "env"
 	cfg.OIDCClientSecret = "secret"

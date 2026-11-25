@@ -97,6 +97,7 @@ func TestCellAdminHTTP(t *testing.T) {
 		t.Fatal("idempotent put")
 	}
 	ctx := org.WithContext(org.WithSystem(t.Context()), acmeID)
+	testdb.AssertNonSuperuser(t, svc.DB, ctx)
 	var n int
 	if err := svc.DB.QueryRow(ctx, `select count(*) from flutics.workspaces where org_id = $1 and slug = 'default'`, acmeID.String()).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("default workspace: count=%d err=%v", n, err)
@@ -119,6 +120,7 @@ func signJWS(t *testing.T, priv ed25519.PrivateKey, claims map[string]any) strin
 func TestHandoffHTTP(t *testing.T) {
 	srv, _, svc, priv := cellHarness(t, true)
 	ctx := org.WithContext(t.Context(), org.DefaultID)
+	testdb.AssertNonSuperuser(t, svc.DB, ctx)
 	acmeID, _ := org.ParseID("00000000-0000-0000-0000-000000000020")
 	if _, err := svc.DB.Exec(ctx, `insert into flutics.orgs (id, slug, name, status) values ($1,'acme','Acme','active') on conflict do nothing`, acmeID.String()); err != nil {
 		t.Fatal(err)

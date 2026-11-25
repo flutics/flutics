@@ -13,6 +13,7 @@ func TestUpsertCellUser_ownerBecomesAdmin(t *testing.T) {
 	cfg.Cell.Mode = true
 	s := New(pool, st, cfg)
 	ctx := org.WithContext(context.Background(), org.DefaultID)
+	testdb.AssertNonSuperuser(t, pool, ctx)
 	uid, err := s.UpsertCellUser(ctx, "owner@example.com", "acct-1", "owner", org.DefaultID)
 	if err != nil {
 		t.Fatal(err)

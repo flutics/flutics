@@ -15,6 +15,7 @@ import (
 func TestCellMeteringAfterOrgResolution(t *testing.T) {
 	pool, cfg, st := testdb.Open(t, "cell_meter")
 	ctx := org.WithContext(context.Background(), org.DefaultID)
+	testdb.AssertNonSuperuser(t, pool, ctx)
 	acme, _ := org.ParseID("00000000-0000-0000-0000-000000000020")
 	_, err := pool.Exec(ctx, `insert into flutics.orgs (id, slug, name, status) values ($1,'acme','Acme','active') on conflict do nothing`, acme.String())
 	if err != nil {
