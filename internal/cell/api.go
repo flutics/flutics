@@ -50,6 +50,9 @@ func (a *Admin) Mount(mux *http.ServeMux, cellMode bool) {
 	mux.HandleFunc("POST /_cell/v1/orgs/{slug}/deprovision", a.deprovisionOrg)
 	mux.HandleFunc("POST /_cell/v1/orgs/{slug}/rotate-dek", a.rotateOrgDEK)
 	mux.HandleFunc("POST /_cell/v1/kek/rewrap", a.rewrapKEK)
+	mux.HandleFunc("GET /_cell/v1/orgs/{slug}/quotas", a.getOrgQuotas)
+	mux.HandleFunc("PUT /_cell/v1/orgs/{slug}/quotas", a.putOrgQuotas)
+	mux.HandleFunc("PATCH /_cell/v1/orgs/{slug}/quotas", a.putOrgQuotas)
 	mux.HandleFunc("GET /_cell/v1/meters", a.listMeters)
 	mux.HandleFunc("GET /_cell/v1/session/handoff", a.handoffPage)
 	mux.HandleFunc("POST /_cell/v1/session/handoff", a.handoffPost)
@@ -190,6 +193,10 @@ func (a *Admin) putOrg(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := a.Svc.AttachDefaultWorkspaceAdmins(octx, id); err != nil {
+		http.Error(w, "error", 500)
+		return
+	}
+	if err := a.Svc.EnsureOrgQuotas(octx, id.String()); err != nil {
 		http.Error(w, "error", 500)
 		return
 	}

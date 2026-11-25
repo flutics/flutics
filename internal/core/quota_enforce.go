@@ -83,6 +83,13 @@ func (s *Service) enforceWorkspaceAppsQuota(ctx context.Context, wsID string) er
 
 func (s *Service) enforceUploadQuotas(ctx context.Context, appID, wsID string, byteSize int) error {
 	sc := QuotaScope{WorkspaceID: wsID, AppID: appID}
+	var orgID string
+	if err := s.DB.QueryRow(ctx, `select org_id::text from flutics.workspaces where id = $1`, wsID).Scan(&orgID); err != nil {
+		return err
+	}
+	if err := s.enforceOrgStorageQuota(ctx, orgID, int64(byteSize)); err != nil {
+		return err
+	}
 	if err := s.enforceHardQuota(ctx, "app", appID, sc, QuotaUploadCount, 1); err != nil {
 		return err
 	}

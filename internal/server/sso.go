@@ -14,6 +14,7 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/flutics/flutics/internal/auth"
 	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/org"
 	"golang.org/x/oauth2"
 )
 
@@ -289,6 +290,21 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			s.ssoFail(w, r, "Could not create your account")
 			return
+		}
+		if s.Svc.Cfg.Cell.Mode {
+			oid, err := org.ParseID(orgID)
+			if err != nil {
+				s.ssoFail(w, r, "Could not create your account")
+				return
+			}
+			if err := s.Svc.EnsureOrgMember(ctx, oid, u.ID, "member"); err != nil {
+				if e, ok := core.AsError(err); ok && e.Code == "quota_exceeded" {
+					s.ssoFail(w, r, "This organization has reached its member limit")
+					return
+				}
+				s.ssoFail(w, r, "Could not create your account")
+				return
+			}
 		}
 	}
 	if u.Status != "active" {
