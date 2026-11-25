@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/flutics/flutics/internal/core"
@@ -157,26 +159,97 @@ func TestCellSCIMOrgIsolation(t *testing.T) {
 	}
 }
 
-func TestCellSSOOrgIsolationState(t *testing.T) {
-	e, _, slugB := setupCellTwoOrgs(t)
-	idp := newFakeOIDC(t)
-	orgB, _ := org.ParseID("00000000-0000-0000-0000-000000000044")
-	ctxB := core.WithRequestOrg(org.WithContext(context.Background(), orgB), &core.RequestOrg{Org: org.Org{ID: orgB, Slug: org.Slug(slugB), Status: org.StatusActive}})
-	if err := e.svc.PutIdP(ctxB, "", &core.IdPConfig{Issuer: idp.base, ClientID: idp.clientID, ClientSecret: idp.clientSecret, Enabled: true, JIT: true}); err != nil {
-		t.Fatal(err)
-	}
+func cellStartSSO(t *testing.T, e *env, host, path string) (*http.Client, string) {
+	t.Helper()
 	jar, _ := cookiejar.New(nil)
 	hc := &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	req, _ := http.NewRequest("GET", e.srv.URL+"/orgs/"+slugB+"/sso/_/login", nil)
-	req.Host = cellHost(slugB, e.svc.Cfg.Cell.BaseDomain)
+	req, _ := http.NewRequest("GET", e.srv.URL+path, nil)
+	req.Host = host
 	resp, err := hc.Do(req)
 	must(t, err)
 	defer resp.Body.Close()
 	if resp.StatusCode != 302 {
-		t.Fatalf("sso login: %d", resp.StatusCode)
+		t.Fatalf("sso login %s: %d", path, resp.StatusCode)
 	}
 	loc := resp.Header.Get("Location")
-	if loc == "" || idp.base == "" {
-		t.Fatal("missing redirect")
+	if loc == "" {
+		t.Fatal("missing IdP redirect")
 	}
+	return hc, loc
+}
+
+func cellIdPCallback(t *testing.T, hc *http.Client, idpAuthorize string) string {
+	t.Helper()
+	resp, err := hc.Get(idpAuthorize)
+	must(t, err)
+	defer resp.Body.Close()
+	if resp.StatusCode != 302 {
+		t.Fatalf("idp authorize: %d", resp.StatusCode)
+	}
+	cb := resp.Header.Get("Location")
+	u, err := url.Parse(cb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u.RequestURI()
+}
+
+func TestCellSSOOrgIsolation(t *testing.T) {
+	e, slugA, slugB := setupCellTwoOrgs(t)
+	base := e.svc.Cfg.Cell.BaseDomain
+	hostA := cellHost(slugA, base)
+	hostB := cellHost(slugB, base)
+	orgB, _ := org.ParseID("00000000-0000-0000-0000-000000000044")
+
+	idpA := newFakeOIDC(t)
+	idpA.clientID = "cell-org-a"
+	idpA.email = "sso-a@test"
+	idpB := newFakeOIDC(t)
+	idpB.clientID = "cell-org-b"
+	idpB.email = "sso-b@test"
+
+	ctxA := core.WithRequestOrg(org.WithContext(context.Background(), org.DefaultID), &core.RequestOrg{Org: org.Org{ID: org.DefaultID, Slug: org.Slug(slugA), Status: org.StatusActive}})
+	ctxB := core.WithRequestOrg(org.WithContext(context.Background(), orgB), &core.RequestOrg{Org: org.Org{ID: orgB, Slug: org.Slug(slugB), Status: org.StatusActive}})
+	for _, pair := range []struct {
+		ctx context.Context
+		idp *fakeOIDC
+		iss string
+	}{
+		{ctxA, idpA, idpA.base},
+		{ctxB, idpB, idpB.base},
+	} {
+		if err := e.svc.PutIdP(pair.ctx, "", &core.IdPConfig{
+			Issuer: pair.iss, ClientID: pair.idp.clientID, ClientSecret: pair.idp.clientSecret, Enabled: true, JIT: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	hc, loc := cellStartSSO(t, e, hostA, "/sso/_/login")
+	if !strings.HasPrefix(loc, idpA.base) {
+		t.Fatalf("org A login should use A IdP, got %s", loc)
+	}
+	if strings.Contains(loc, idpB.base) || strings.Contains(loc, "cell-org-b") {
+		t.Fatalf("org A redirect must not reference B IdP: %s", loc)
+	}
+	uidp, _ := url.Parse(loc)
+	if uidp.Query().Get("client_id") != idpA.clientID {
+		t.Fatalf("client_id: %q", uidp.Query().Get("client_id"))
+	}
+	cbPath := cellIdPCallback(t, hc, loc)
+	if !strings.Contains(cbPath, "state=") {
+		t.Fatalf("callback missing state: %s", cbPath)
+	}
+
+	req, _ := http.NewRequest("GET", e.srv.URL+cbPath, nil)
+	req.Host = hostB
+	resp, err := hc.Do(req)
+	must(t, err)
+	expectLoginError(t, resp)
+
+	hc2, locB := cellStartSSO(t, e, hostB, "/sso/_/login")
+	if !strings.HasPrefix(locB, idpB.base) {
+		t.Fatalf("org B login should use B IdP, got %s", locB)
+	}
+	_ = hc2
 }
