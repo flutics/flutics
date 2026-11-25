@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -214,6 +215,25 @@ func TestMCPUnauthorizedWWWAuthenticate(t *testing.T) {
 	if !strings.Contains(h, "resource_metadata") {
 		t.Fatalf("header: %q", h)
 	}
+}
+
+func registerTestClientOnHost(t *testing.T, e *env, host string) string {
+	t.Helper()
+	var reg map[string]any
+	body, _ := json.Marshal(map[string]any{
+		"client_name": "t", "redirect_uris": []string{"http://localhost:9999/cb"}, "token_endpoint_auth_method": "none",
+	})
+	req, _ := http.NewRequest(http.MethodPost, e.srv.URL+"/oauth/register", bytes.NewReader(body))
+	req.Host = host
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	must(t, err)
+	defer resp.Body.Close()
+	if resp.StatusCode != 201 {
+		t.Fatalf("register: %d", resp.StatusCode)
+	}
+	json.NewDecoder(resp.Body).Decode(&reg)
+	return reg["client_id"].(string)
 }
 
 func registerTestClient(t *testing.T, e *env) string {

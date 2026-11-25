@@ -634,7 +634,9 @@ func (s *Service) SetSubjectRoles(ctx context.Context, wsID, subjectType, subjec
 		return err
 	}
 	for _, r := range roleIDs {
-		if _, err := tx.Exec(ctx, `insert into flutics.role_bindings(workspace_id, role_id, subject_type, subject_id) values ($1,$2,$3,$4) on conflict do nothing`, wsID, r, subjectType, subjectID); err != nil {
+		if _, err := tx.Exec(ctx, `insert into flutics.role_bindings(workspace_id, role_id, subject_type, subject_id, org_id)
+			select $1, $2, $3, $4, w.org_id from flutics.workspaces w where w.id = $1 on conflict do nothing`,
+			wsID, r, subjectType, subjectID); err != nil {
 			return err
 		}
 	}
@@ -777,7 +779,8 @@ func (s *Service) setGroupMembers(ctx context.Context, wsID, groupID string, use
 		} else if _, err := tx.Exec(ctx, `insert into flutics.workspace_members(workspace_id, user_id) values ($1,$2) on conflict do nothing`, wsID, u); err != nil {
 			return errf(400, "unknown user %s", u)
 		}
-		if _, err := tx.Exec(ctx, `insert into flutics.group_members(group_id, user_id) values ($1,$2) on conflict do nothing`, groupID, u); err != nil {
+		if _, err := tx.Exec(ctx, `insert into flutics.group_members(group_id, user_id, org_id)
+			select $1, $2, g.org_id from flutics.groups g where g.id = $1 on conflict do nothing`, groupID, u); err != nil {
 			return err
 		}
 	}
@@ -788,7 +791,8 @@ func (s *Service) AddGroupMember(ctx context.Context, wsID, groupID, userID stri
 	if err := s.AddMember(ctx, wsID, userID, "local"); err != nil {
 		return err
 	}
-	_, err := s.DB.Exec(ctx, `insert into flutics.group_members(group_id, user_id) values ($1,$2) on conflict do nothing`, groupID, userID)
+	_, err := s.DB.Exec(ctx, `insert into flutics.group_members(group_id, user_id, org_id)
+		select $1, $2, g.org_id from flutics.groups g where g.id = $1 on conflict do nothing`, groupID, userID)
 	return err
 }
 

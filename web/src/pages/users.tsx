@@ -4,6 +4,7 @@ import { del, get, patch, post, put } from '../api';
 import { I } from '../icons';
 import { useShell } from '../shell';
 import { PageH, Person, ago, useToast } from '../util';
+import { centralLoginActive } from '../redirect';
 
 export function sourceTag(source: string) {
   if (source === 'scim')
@@ -26,6 +27,8 @@ export function Users() {
   const [adding, setAdding] = useState(false);
   const [editRoles, setEditRoles] = useState<any>(null);
   const [resetLink, setResetLink] = useState<{ user: any; url: string; expiresAt: string } | null>(null);
+  const [enrollLink, setEnrollLink] = useState<{ email: string; url: string } | null>(null);
+  const hostedOrg = centralLoginActive();
   const [form] = Form.useForm();
   const load = useCallback(async () => {
     const [u, r, g] = await Promise.all([get(`/workspaces/${ws.slug}/users`), get(`/workspaces/${ws.slug}/roles`), can('groups:read') ? get(`/workspaces/${ws.slug}/groups`) : []]);
@@ -40,10 +43,13 @@ export function Users() {
   const add = async () => {
     const v = await form.validateFields();
     try {
-      await post(`/workspaces/${ws.slug}/users`, { ...v, roles: v.roles ? [v.roles] : [], groups: v.groups || [] });
+      const created = await post(`/workspaces/${ws.slug}/users`, { ...v, roles: v.roles ? [v.roles] : [], groups: v.groups || [] });
       toast(`${v.email} added`);
       setAdding(false);
       form.resetFields();
+      if (created?.enrollment_url) {
+        setEnrollLink({ email: v.email, url: created.enrollment_url });
+      }
       load();
     } catch (e: any) {
       toast(e.message, 'error');
@@ -161,9 +167,11 @@ export function Users() {
           <Form.Item name="name" label="Name">
             <Input />
           </Form.Item>
-          <Form.Item name="password" label="Initial password" extra="Leave empty for SSO-only accounts.">
-            <Input.Password autoComplete="new-password" />
-          </Form.Item>
+          {!hostedOrg && (
+            <Form.Item name="password" label="Initial password" extra="Leave empty for SSO-only accounts.">
+              <Input.Password autoComplete="new-password" />
+            </Form.Item>
+          )}
           <Form.Item name="roles" label="Role">
             <Select allowClear options={roles.map((r) => ({ value: r.id, label: r.name }))} placeholder="Member" />
           </Form.Item>
@@ -183,6 +191,35 @@ export function Users() {
           onSave={(ids) => act(() => put(`/workspaces/${ws.slug}/users/${editRoles.id}/roles`, { roles: ids }), 'Roles updated').then(() => setEditRoles(null))}
         />
       )}
+      <Modal
+        title="Enrollment link"
+        open={!!enrollLink}
+        onCancel={() => setEnrollLink(null)}
+        footer={<Button type="primary" onClick={() => setEnrollLink(null)}>Done</Button>}
+        destroyOnClose
+      >
+        {enrollLink && (
+          <>
+            <div style={{ color: 'var(--tx3)', fontSize: 12, marginBottom: 12 }}>
+              Send this link to {enrollLink.email} so they can sign in with a passkey on the control plane.
+            </div>
+            <Input readOnly value={enrollLink.url} onFocus={(e) => e.currentTarget.select()} />
+            <Button
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(enrollLink.url);
+                  toast('Link copied');
+                } catch {
+                  toast('Could not copy the link', 'error');
+                }
+              }}
+              style={{ marginTop: 10 }}
+            >
+              Copy link
+            </Button>
+          </>
+        )}
+      </Modal>
       <Modal
         title="Password reset link"
         open={!!resetLink}

@@ -2,10 +2,13 @@ package server
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/cpadmin"
 	"github.com/flutics/flutics/internal/db"
+	"github.com/flutics/flutics/internal/org"
 	"github.com/flutics/flutics/internal/rbac"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -45,14 +48,33 @@ func (s *Server) addUser(c *Ctx) error {
 			return err
 		}
 	}
+	cellMode := s.Svc.Cfg.Cell.Mode
+	if cellMode && strings.TrimSpace(in.Password) != "" {
+		return &core.Error{Status: 400, Msg: "passwords are not used for hosted orgs; an enrollment link is issued instead"}
+	}
+	created := false
 	u, err := s.Svc.FindUserByEmail(ctx, in.Email)
 	if err != nil {
-		u, err = s.Svc.CreateUser(ctx, c.WS.OrgID, in.Email, strings.TrimSpace(in.Name), in.Password, "local", nil)
+		source := "local"
+		if cellMode {
+			source = "invite"
+		}
+		u, err = s.Svc.CreateUser(ctx, c.WS.OrgID, in.Email, strings.TrimSpace(in.Name), "", source, nil)
 		if err != nil {
 			return err
 		}
+		created = true
 	} else if u.OrgID != c.WS.OrgID {
 		return &core.Error{Status: 409, Msg: "a user with this email already exists"}
+	}
+	if cellMode {
+		oid, err := org.ParseID(c.WS.OrgID)
+		if err != nil {
+			return err
+		}
+		if err := s.Svc.EnsureOrgMember(ctx, oid, u.ID, "member"); err != nil {
+			return err
+		}
 	}
 	if err := s.Svc.AddMember(ctx, c.WS.ID, u.ID, "local"); err != nil {
 		return err
@@ -79,7 +101,56 @@ func (s *Server) addUser(c *Ctx) error {
 		}
 	}
 	s.Svc.Audit(ctx, c.WS.ID, c.P.UserID, "", "user.add", u.Email, nil)
-	return c.JSON(201, u)
+	out := map[string]any{
+		"id": u.ID, "email": u.Email, "name": u.Name, "kind": u.Kind, "status": u.Status, "source": u.Source,
+		"created_at": u.CreatedAt, "groups": u.Groups, "roles": u.Roles,
+	}
+	if cellMode && created {
+		ro, ok := core.RequestOrgFrom(c.R.Context())
+		if !ok {
+			return &core.Error{Status: 400, Msg: "org context required"}
+		}
+		cfg := s.Svc.Cfg.Cell
+		link, status, cpErr := cpadmin.InviteMember(ctx, cfg.CPAdminOrigin, cfg.CPAdminToken, string(ro.Slug), in.Email)
+		if cpErr != nil {
+			if errors.Is(cpErr, context.Canceled) || errors.Is(cpErr, context.DeadlineExceeded) {
+				return cpErr
+			}
+			if status == 0 && strings.Contains(cpErr.Error(), "not configured") {
+				return &core.Error{Status: 503, Msg: "user enrollment is not configured on this cell"}
+			}
+			if mapped := mapCPInviteErr(status, cpErr); mapped != nil {
+				return mapped
+			}
+			return cpErr
+		}
+		out["enrollment_url"] = link
+	}
+	return c.JSON(201, out)
+}
+
+func mapCPInviteErr(status int, err error) error {
+	msg := strings.TrimSpace(err.Error())
+	if msg == "" {
+		msg = "could not issue enrollment link"
+	}
+	switch status {
+	case 400:
+		return &core.Error{Status: 400, Msg: msg}
+	case 404:
+		return &core.Error{Status: 404, Msg: "organization is not registered on the control plane"}
+	case 409:
+		return &core.Error{Status: 409, Msg: msg}
+	case 401, 403:
+		return &core.Error{Status: 503, Msg: "user enrollment is temporarily unavailable"}
+	case 502, 503, 504:
+		return &core.Error{Status: 502, Msg: "control plane did not respond; try again"}
+	default:
+		if status >= 400 && status < 500 {
+			return &core.Error{Status: 400, Msg: msg}
+		}
+		return nil
+	}
 }
 
 func (s *Server) memberParam(c *Ctx) (*core.User, error) {

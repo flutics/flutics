@@ -3,11 +3,14 @@
 ## Unreleased
 
 ### Fixed
+- **Cell OAuth metadata:** `/.well-known/oauth-authorization-server` and MCP protected-resource metadata derive issuer and endpoints from the org request host (`https://{slug}.{base}`), not `FLUTICS_PUBLIC_URL`.
+- **Cell add user:** workspace role and group membership inserts set `org_id` for RLS; new org users call the control plane for enrollment links (no local password).
 - **Boot:** first start on an empty database no longer fails when `flutics_schema_migrations` is missing; pending migrations are detected without querying the bookkeeping table.
 - **Cell handoff:** control-plane org owners become org admins and instance administrators on first sign-in; each org gets a `Default` workspace at provision, handoff, or cell start-up backfill.
 - **Default workspace (cell):** boot ensures built-in roles, attaches org admins to slug `default` on restart, and the shell no longer 404-loops when that workspace is absent.
 
 ### Added
+- **OAuth CIMD:** authorization-server metadata advertises `client_id_metadata_document_supported`; HTTPS metadata URLs may be used as `client_id` (cached fetch with SSRF controls).
 - **Cell host routing:** resolve org from the request `Host` in cell mode, with tenant-aware CORS/CSRF/`shell_url`, `/healthz` on internal hosts, and HTML or JSON not-found/suspended responses per client type.
 - Org-scoped identity in cell mode: instance IdP, SSO email domains, SCIM tokens, and IdP group mappings are unique per org; `/orgs/{org}/sso` and `/orgs/{org}/scim/v2` routes resolve the tenant before handlers run.
 - `session_directory` and `lookup_session_by_hash` replace the `flutics.session_lookup` RLS escape hatch on `users` and `sessions`.
