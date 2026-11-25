@@ -11,6 +11,7 @@ import (
 	"github.com/flutics/flutics/internal/config"
 	"github.com/flutics/flutics/internal/core"
 	"github.com/flutics/flutics/internal/org"
+	"github.com/flutics/flutics/internal/rbac"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -111,6 +112,11 @@ func (a *Admin) handoffPost(w http.ResponseWriter, r *http.Request) {
 	uid, err := a.Svc.UpsertCellUser(tenantCtx, claims.Email, claims.Sub, claims.OrgRole, o.ID)
 	if err != nil {
 		handoffReject(r, "upsert_user")
+		writeErr(w, 401, ErrUnauthorized)
+		return
+	}
+	if err := rbac.EnsureBuiltins(tenantCtx, a.Svc.DB); err != nil {
+		handoffReject(r, "builtin_roles")
 		writeErr(w, 401, ErrUnauthorized)
 		return
 	}

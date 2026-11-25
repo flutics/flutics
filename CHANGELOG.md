@@ -5,6 +5,7 @@
 ### Fixed
 - **Boot:** first start on an empty database no longer fails when `flutics_schema_migrations` is missing; pending migrations are detected without querying the bookkeeping table.
 - **Cell handoff:** control-plane org owners become org admins and instance administrators on first sign-in; each org gets a `Default` workspace at provision, handoff, or cell start-up backfill.
+- **Default workspace (cell):** boot ensures built-in roles, attaches org admins to slug `default` on restart, and the shell no longer 404-loops when that workspace is absent.
 
 ### Added
 - **Cell host routing:** resolve org from the request `Host` in cell mode, with tenant-aware CORS/CSRF/`shell_url`, `/healthz` on internal hosts, and HTML or JSON not-found/suspended responses per client type.

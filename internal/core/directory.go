@@ -495,7 +495,9 @@ func (s *Service) BuiltinRoleID(ctx context.Context, name string) string {
 }
 
 func (s *Service) BindRole(ctx context.Context, wsID, roleID, subjectType, subjectID string) error {
-	_, err := s.DB.Exec(ctx, `insert into flutics.role_bindings(workspace_id, role_id, subject_type, subject_id) values ($1,$2,$3,$4) on conflict do nothing`,
+	_, err := s.DB.Exec(ctx, `insert into flutics.role_bindings(workspace_id, role_id, subject_type, subject_id, org_id)
+		select $1, $2, $3, $4, w.org_id from flutics.workspaces w where w.id = $1
+		on conflict do nothing`,
 		wsID, roleID, subjectType, subjectID)
 	return err
 }
