@@ -115,6 +115,7 @@ func (a *Admin) handoffPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := a.Svc.EnsureDefaultWorkspace(tenantCtx, o.ID, uid); err != nil {
+		handoffReject(r, "default_workspace")
 		writeErr(w, 401, ErrUnauthorized)
 		return
 	}

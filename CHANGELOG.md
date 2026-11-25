@@ -14,6 +14,7 @@
 ### Changed
 - Cell-mode SSO callback and SCIM base URLs are derived from the request host and path; `FLUTICS_OIDC_*` env fallback applies only when cell mode is off.
 - **Central login (cell):** unauthenticated HTML on `{slug}.{base}` redirects to `FLUTICS_CP_ISSUER` with `?org=` and a validated `return=` path; APIs stay `401` JSON. The shell loads `central_login_url` from `GET /api/v1/public/shell-config` and sends clients to the control plane instead of local `/login`. Handoff honors an optional `return` claim on the session JWS.
+- **Cell handoff:** `AddMember` sets `workspace_members.org_id` from the workspace row so RLS passes when attaching the first org user to Default.
 
 ## 0.9.0 (pre-alpha) — 2026-11-24
 

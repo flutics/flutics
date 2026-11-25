@@ -174,7 +174,8 @@ func (s *Service) AddMember(ctx context.Context, wsID, userID, source string) er
 	if err := s.enforceWorkspaceUsersQuota(ctx, wsID); err != nil {
 		return err
 	}
-	_, err := s.DB.Exec(ctx, `insert into flutics.workspace_members(workspace_id, user_id, source) values ($1,$2,$3)`, wsID, userID, source)
+	_, err := s.DB.Exec(ctx, `insert into flutics.workspace_members(workspace_id, user_id, source, org_id)
+		select $1, $2, $3, w.org_id from flutics.workspaces w where w.id = $1`, wsID, userID, source)
 	return err
 }
 
