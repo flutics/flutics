@@ -21,11 +21,13 @@ import (
 
 // Config is persisted at ~/.config/flutics/config.json (mode 0600).
 type Config struct {
-	URL       string `json:"url"`
-	Token     string `json:"token,omitempty"`
-	TokenID   string `json:"token_id,omitempty"`
-	Email     string `json:"email,omitempty"`
-	Workspace string `json:"workspace,omitempty"`
+	URL           string `json:"url"`
+	Token         string `json:"token,omitempty"`
+	TokenID       string `json:"token_id,omitempty"`
+	Email         string `json:"email,omitempty"`
+	Workspace     string `json:"workspace,omitempty"`
+	OAuthClientID string `json:"oauth_client_id,omitempty"`
+	RefreshToken  string `json:"refresh_token,omitempty"`
 }
 
 // ConfigPath honours FLUTICS_CONFIG_DIR and XDG_CONFIG_HOME.
@@ -73,10 +75,11 @@ type Client struct {
 	URL   string
 	Token string
 	HTTP  *http.Client
+	cfg   *Config
 }
 
 func New(cfg *Config) *Client {
-	return &Client{URL: cfg.URL, Token: cfg.Token, HTTP: &http.Client{Timeout: 2 * time.Minute}}
+	return &Client{URL: cfg.URL, Token: cfg.Token, cfg: cfg, HTTP: &http.Client{Timeout: 2 * time.Minute}}
 }
 
 // APIError is a non-2xx response.
@@ -89,6 +92,10 @@ type APIError struct {
 func (e *APIError) Error() string { return fmt.Sprintf("%s (HTTP %d)", e.Msg, e.Status) }
 
 func (c *Client) do(req *http.Request, out any) error {
+	return c.doOnce(req, out, true)
+}
+
+func (c *Client) doOnce(req *http.Request, out any, retry bool) error {
 	if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
@@ -100,21 +107,17 @@ func (c *Client) do(req *http.Request, out any) error {
 	defer res.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 32<<20))
 	if res.StatusCode >= 300 {
-		e := &APIError{Status: res.StatusCode, Msg: http.StatusText(res.StatusCode)}
+		if retry && res.StatusCode == 401 && req.Method == http.MethodGet && c.tryRefresh() == nil {
+			return c.doOnce(req, out, false)
+		}
+		e := &APIError{Status: res.StatusCode, Msg: HumanAPIStatus(res.StatusCode)}
 		if json.Unmarshal(b, &e.Body) == nil {
-			switch v := e.Body["error"].(type) {
-			case string:
-				if v != "" {
-					e.Msg = v
-				}
-			case map[string]any:
-				if m, ok := v["message"].(string); ok && m != "" {
-					e.Msg = m
-				}
+			if msg := DecodeAPIErrorMessage(e.Body); msg != "" {
+				e.Msg = msg
 			}
 		}
 		if res.StatusCode == 401 {
-			e.Msg += "; run `flutics login`"
+			e.Msg += " (run `flutics login` or `flutics login --token`)"
 		}
 		return e
 	}
@@ -126,6 +129,20 @@ func (c *Client) do(req *http.Request, out any) error {
 		return nil
 	}
 	return json.Unmarshal(b, out)
+}
+
+func (c *Client) tryRefresh() error {
+	if c.cfg == nil || c.cfg.RefreshToken == "" || c.cfg.OAuthClientID == "" {
+		return errors.New("no refresh token")
+	}
+	access, refresh, err := c.RefreshOAuthAccessToken(c.cfg.OAuthClientID, c.cfg.RefreshToken)
+	if err != nil {
+		return err
+	}
+	c.Token = access
+	c.cfg.Token = access
+	c.cfg.RefreshToken = refresh
+	return c.cfg.Save()
 }
 
 // Do sends a JSON request.

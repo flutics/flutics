@@ -246,6 +246,18 @@ instead of seeding a demo workspace, and does not start a database container.
 
 ## Build an app
 
+**Hosted cell org (e.g. `https://allanbr.flutics.com`):**
+
+```bash
+go build -o flutics ./cmd/flutics
+flutics login --url https://allanbr.flutics.com   # browser OAuth; or flutics login --url … --token flt_pat_…
+flutics workspace use default
+flutics publish                                    # from the app directory (flutics.yaml + src)
+flutics users invite teammate@example.com          # enrollment link printed when the control plane is wired
+```
+
+**Local dev:**
+
 ```bash
 flutics login --url http://localhost:8080
 flutics workspace use acme-sales
@@ -258,9 +270,14 @@ flutics apps list
 flutics query vendor-reviews list_items --args '{"limit": 5}'
 ```
 
-The CLI opens the browser for login by default when a browser opener is available;
-use `flutics login --web` to require browser login. The browser confirms
-authorization, then redirects a one-time code to the CLI's loopback listener.
+On hosted orgs (`central_login_url` in shell config), the CLI opens the org's OAuth
+authorize URL, sends you through central login when needed, then stores an access
+token and refresh token in `~/.config/flutics/config.json` (mode `0600`). Pass
+`--token` with a personal access token from the org UI when browser login is not an option.
+
+On self-hosted instances the CLI opens the browser for login by default when a
+browser opener is available; use `flutics login --web` to require browser login.
+The browser confirms authorization, then redirects a one-time code to the CLI's loopback listener.
 Codes expire after two minutes and are bound to a PKCE verifier. The resulting
 token is unbound to a workspace, so it can list all workspaces you belong to;
 login prints that list and selects the only workspace automatically when there
