@@ -8,12 +8,21 @@ import (
 )
 
 // UpsertCellUser ensures a user and org membership exist for cloud handoff.
-func (s *Service) UpsertCellUser(ctx context.Context, email, accountID string, oid org.ID) (string, error) {
+// cloudRole is the control-plane org_members role (e.g. owner); owners become org
+// admins and instance administrators on the cell.
+func (s *Service) UpsertCellUser(ctx context.Context, email, accountID, cloudRole string, oid org.ID) (string, error) {
 	email = strings.TrimSpace(strings.ToLower(email))
+	memberRole := cellOrgMemberRole(cloudRole)
 	var uid string
 	err := s.DB.QueryRow(ctx, `select id::text from flutics.users where lower(email) = $1 and org_id = $2`, email, oid.String()).Scan(&uid)
 	if err == nil {
-		_, _ = s.DB.Exec(ctx, `insert into flutics.org_members(org_id, user_id, role) values ($1,$2,'member') on conflict do nothing`, oid.String(), uid)
+		_, _ = s.DB.Exec(ctx, `insert into flutics.org_members(org_id, user_id, role) values ($1,$2,$3)
+			on conflict (org_id, user_id) do update set role = case
+				when excluded.role = 'admin' then 'admin' else org_members.role end`,
+			oid.String(), uid, memberRole)
+		if cloudOrgOwner(cloudRole) {
+			_, _ = s.DB.Exec(ctx, `update flutics.users set is_instance_admin = true where id = $1`, uid)
+		}
 		return uid, nil
 	}
 	if !noRows(err) {
@@ -25,6 +34,11 @@ func (s *Service) UpsertCellUser(ctx context.Context, email, accountID string, o
 	if err != nil {
 		return "", err
 	}
-	_, _ = s.DB.Exec(ctx, `insert into flutics.org_members(org_id, user_id, role) values ($1,$2,'member') on conflict do nothing`, oid.String(), uid)
+	_, _ = s.DB.Exec(ctx, `insert into flutics.org_members(org_id, user_id, role) values ($1,$2,$3)
+		on conflict (org_id, user_id) do update set role = excluded.role`,
+		oid.String(), uid, memberRole)
+	if cloudOrgOwner(cloudRole) {
+		_, _ = s.DB.Exec(ctx, `update flutics.users set is_instance_admin = true where id = $1`, uid)
+	}
 	return uid, nil
 }

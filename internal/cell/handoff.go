@@ -92,8 +92,12 @@ func (a *Admin) handoffPost(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 401, ErrUnauthorized)
 		return
 	}
-	uid, err := a.Svc.UpsertCellUser(tenantCtx, claims.Email, claims.Sub, o.ID)
+	uid, err := a.Svc.UpsertCellUser(tenantCtx, claims.Email, claims.Sub, claims.OrgRole, o.ID)
 	if err != nil {
+		writeErr(w, 401, ErrUnauthorized)
+		return
+	}
+	if err := a.Svc.EnsureDefaultWorkspace(tenantCtx, o.ID, uid); err != nil {
 		writeErr(w, 401, ErrUnauthorized)
 		return
 	}
