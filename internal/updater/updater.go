@@ -94,7 +94,9 @@ func (u *Updater) runningVersion() string {
 }
 
 func (u *Updater) enabled() (bool, string) {
-	if strings.TrimSpace(u.Svc.Cfg.UpdateImage) == "" {
+	hasRelease := strings.TrimSpace(u.Svc.Cfg.ReleaseURL) != ""
+	hasImage := strings.TrimSpace(u.Svc.Cfg.UpdateImage) != ""
+	if !hasRelease && !hasImage {
 		return false, "FLUTICS_UPDATE_IMAGE"
 	}
 	if !u.Svc.Cfg.UpdateCheck {
@@ -119,10 +121,10 @@ func (u *Updater) GetStatus(ctx context.Context) (*Status, error) {
 		Image:                u.Svc.Cfg.UpdateImage,
 		CurrentVersion:       u.runningVersion(),
 		ApplyAvailable:       u.applyConfigured(),
-		ManualCheckAvailable: strings.TrimSpace(u.Svc.Cfg.UpdateImage) != "",
+		ManualCheckAvailable: strings.TrimSpace(u.Svc.Cfg.ReleaseURL) != "" || strings.TrimSpace(u.Svc.Cfg.UpdateImage) != "",
 	}
 	if !on && by == "DO_NOT_TRACK" {
-		st.LookupNote = "Manual check only queries the container registry for release tags; no Flutics telemetry is sent."
+		st.LookupNote = "Manual check queries the release feed or container registry; no Flutics telemetry is sent."
 	}
 	if u.Svc.DB != nil {
 		var latest, lastErr string
@@ -143,18 +145,32 @@ func (u *Updater) GetStatus(ctx context.Context) (*Status, error) {
 	return st, nil
 }
 
-// Check queries the registry and stores the newest release in the running major.
+// Check queries the release feed and/or registry and stores the newest version.
 func (u *Updater) Check(ctx context.Context) error {
 	on, _ := u.enabled()
 	if !on {
 		return nil
 	}
-	return u.checkRegistry(ctx)
+	if releaseURL := strings.TrimSpace(u.Svc.Cfg.ReleaseURL); releaseURL != "" {
+		feedErr := u.checkRelease(ctx)
+		if feedErr == nil {
+			return nil
+		}
+		if strings.TrimSpace(u.Svc.Cfg.UpdateImage) == "" {
+			u.Log.Debug("release feed check failed", "err", feedErr)
+			return feedErr
+		}
+		u.Log.Debug("release feed check failed, trying registry", "err", feedErr)
+	}
+	if strings.TrimSpace(u.Svc.Cfg.UpdateImage) != "" {
+		return u.checkRegistry(ctx)
+	}
+	return nil
 }
 
 // ForceCheck runs a registry lookup immediately (admin manual check).
 func (u *Updater) ForceCheck(ctx context.Context) error {
-	if strings.TrimSpace(u.Svc.Cfg.UpdateImage) == "" {
+	if strings.TrimSpace(u.Svc.Cfg.ReleaseURL) == "" && strings.TrimSpace(u.Svc.Cfg.UpdateImage) == "" {
 		return ErrNoUpdateImage
 	}
 	u.forceMu.Lock()
@@ -174,7 +190,7 @@ func (u *Updater) ForceCheck(ctx context.Context) error {
 		u.lastForceAt = time.Now()
 		u.forceMu.Unlock()
 	}()
-	return u.checkRegistry(ctx)
+	return u.Check(ctx)
 }
 
 func (u *Updater) checkRegistry(ctx context.Context) error {

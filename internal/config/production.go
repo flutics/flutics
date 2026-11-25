@@ -83,8 +83,8 @@ func ValidateProduction(cfg Config) error {
 	if cfg.Events == "inprocess" {
 		add("FLUTICS_EVENTS=inprocess is not allowed in production (use the transactional outbox)")
 	}
-	if cfg.Telemetry && strings.EqualFold(cfg.TelemetryURL, DefaultTelemetryURL) {
-		add("FLUTICS_TELEMETRY_URL must be set to your collector endpoint when telemetry is enabled (not the example default)")
+	if cfg.Telemetry && strings.Contains(cfg.TelemetryURL, "flutics.example") {
+		add("FLUTICS_TELEMETRY_URL must not use the example host when telemetry is enabled")
 	}
 
 	if len(problems) == 0 {

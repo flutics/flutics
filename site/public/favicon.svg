@@ -1,1 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#059669"/><path d="M5 17c2-5 3-8 4-8s1 5 3 5 2-7 3-7 2 6 4 10" stroke="#fff" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <defs>
+    <linearGradient id="t" x1="4" y1="3" x2="28" y2="18" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#3AD68A"/>
+      <stop offset=".42" stop-color="#22C5A6"/>
+      <stop offset="1" stop-color="#0E7C66"/>
+    </linearGradient>
+    <linearGradient id="b" x1="4" y1="12" x2="28" y2="28" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0E7C66"/>
+      <stop offset=".55" stop-color="#0B5148"/>
+      <stop offset="1" stop-color="#082C23"/>
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="8" fill="#F7FAF9"/>
+  <g transform="translate(3.2,4.2) scale(0.20)">
+    <path fill="url(#t)" d="M10 62C16 26 46 7 78 8c16.5.5 28.5-2.5 40-8-2.2 22-16.5 38.5-43 44.5-21.5 5-41 8-65 17.5Z"/>
+    <path fill="url(#b)" d="M8 104c5-26 24-44.5 50-51 22.5-5.5 41.5-3 60-13.5-4.5 24-20 41-46 47.5-23.5 6-46 10-64 17Z"/>
+  </g>
+</svg>
