@@ -38,7 +38,7 @@ var version = fluticsversion.Version
 const usage = `flutics — build and publish internal apps
 
 Usage:
-  flutics login [--url URL] [--web] [--password-stdin] [--email EMAIL] [--workspace WS]
+  flutics login [--url URL] [--token TOKEN] [--web] [--password-stdin] [--email EMAIL] [--workspace WS]
   flutics logout
   flutics whoami
   flutics workspace use SLUG            set the default workspace
@@ -55,6 +55,8 @@ Usage:
   flutics infra import [-o FILE] [--workspace WS] [--instance]
   flutics infra plan [FILE] [--file FILE|-f FILE] [--instance]
   flutics infra apply [FILE] [--file FILE|-f FILE] [--auto-approve] [--instance]
+  flutics users list [--workspace WS]
+  flutics users invite EMAIL [--name NAME] [--role ROLE] [--workspace WS]
   flutics apps list [--workspace WS]
   flutics apps get SLUG
   flutics apps delete SLUG [--yes] [--workspace WS]
@@ -103,6 +105,8 @@ func main() {
 		err = applyConfig(args)
 	case "infra":
 		err = infra(args)
+	case "users":
+		err = users(args)
 	case "apps":
 		err = apps(args)
 	case "tokens":
@@ -181,12 +185,25 @@ func login(args []string) error {
 	url := f.String("url", "", "Flutics URL")
 	email := f.String("email", "", "email")
 	wsFlag := f.String("workspace", "", "select a default workspace")
+	tokenFlag := f.String("token", "", "use an existing API token (personal access token)")
 	web := f.Bool("web", false, "authenticate in a browser")
 	stdin := f.Bool("password-stdin", false, "read the password from stdin")
 	parse(f, args)
 	cfg := client.LoadConfig()
 	if *url != "" {
 		cfg.URL = strings.TrimRight(*url, "/")
+	}
+	if strings.TrimSpace(*tokenFlag) != "" {
+		cfg.Token = strings.TrimSpace(*tokenFlag)
+		cfg.TokenID, cfg.RefreshToken, cfg.OAuthClientID = "", "", ""
+		c := client.New(cfg)
+		me, err := c.Me()
+		if err != nil {
+			return err
+		}
+		u, _ := me["user"].(map[string]any)
+		emailStr, _ := u["email"].(string)
+		return finishLogin(cfg, cfg.Token, "", u, emailStr, *wsFlag)
 	}
 	var pw string
 	fromEnv := envSecret()
@@ -203,9 +220,28 @@ func login(args []string) error {
 		}
 	}
 	if !nonInteractive {
+		if hostedOrgLogin(cfg) {
+			if access, refresh, clientID, err := oauthBrowserLogin(cfg); err != nil {
+				return err
+			} else {
+				cfg.Token = access
+				cfg.RefreshToken = refresh
+				cfg.OAuthClientID = clientID
+				cfg.TokenID = ""
+				c := client.New(cfg)
+				me, err := c.Me()
+				if err != nil {
+					return fmt.Errorf("oauth login succeeded but /me failed: %w", err)
+				}
+				u, _ := me["user"].(map[string]any)
+				emailStr, _ := u["email"].(string)
+				return finishLogin(cfg, access, "", u, emailStr, *wsFlag)
+			}
+		}
 		if token, id, user, ok, err := browserLogin(cfg); err != nil {
 			return err
 		} else if ok {
+			cfg.RefreshToken, cfg.OAuthClientID = "", ""
 			return finishLogin(cfg, token, id, user, *email, *wsFlag)
 		} else if *web {
 			return errors.New("no browser available to complete web login")
@@ -301,7 +337,7 @@ func logout() error {
 	}
 	c := client.New(cfg)
 	_ = c.Do("DELETE", "/api/v1/me/tokens/current", nil, nil)
-	cfg.Token, cfg.TokenID = "", ""
+	cfg.Token, cfg.TokenID, cfg.RefreshToken, cfg.OAuthClientID = "", "", "", ""
 	if err := cfg.Save(); err != nil {
 		return err
 	}

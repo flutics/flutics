@@ -661,8 +661,14 @@ func (s *Server) serveRoute(rt Route, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if p.Kind == "oauth" && !mcpLoopbackFrom(ctx) {
-		writeErr(w, &core.Error{Status: 403, Msg: "oauth tokens are only valid for MCP"})
-		return
+		scopes := []string{}
+		if p.OAuth != nil {
+			scopes = p.OAuth.Scopes
+		}
+		if !core.OAuthScopesAllowCLIAPI(scopes) {
+			writeErr(w, &core.Error{Status: 403, Msg: "oauth tokens are only valid for MCP"})
+			return
+		}
 	}
 	limitKey := p.UserID
 	if p.Kind == "service" && p.Token != nil {
