@@ -38,6 +38,10 @@ func (s *Service) SetIdPGroupMembership(ctx context.Context, userID string, grou
 }
 
 func (s *Service) setIdPGroupMembership(ctx context.Context, userID, source string, groups []string) (granted, revoked int, err error) {
+	oid, err := s.OrgID(ctx)
+	if err != nil {
+		return 0, 0, err
+	}
 	keys := normalizeGroupKeys(groups)
 	groupIDs, err := s.upsertIdPGroups(ctx, keys)
 	if err != nil {
@@ -52,8 +56,8 @@ func (s *Service) setIdPGroupMembership(ctx context.Context, userID, source stri
 		return 0, 0, err
 	}
 	for _, gid := range groupIDs {
-		if _, err := tx.Exec(ctx, `insert into flutics.idp_group_members(group_id, user_id, source) values ($1,$2,$3)
-			on conflict do nothing`, gid, userID, source); err != nil {
+		if _, err := tx.Exec(ctx, `insert into flutics.idp_group_members(group_id, user_id, source, org_id) values ($1,$2,$3,$4)
+			on conflict do nothing`, gid, userID, source, oid.String()); err != nil {
 			return 0, 0, err
 		}
 	}
@@ -66,6 +70,10 @@ func (s *Service) setIdPGroupMembership(ctx context.Context, userID, source stri
 // ReconcileIdPRoles makes the user's rule-managed bindings match the rules their
 // IdP groups currently select, then revokes what no longer applies.
 func (s *Service) ReconcileIdPRoles(ctx context.Context, userID string) (granted, revoked int, err error) {
+	oid, err := s.OrgID(ctx)
+	if err != nil {
+		return 0, 0, err
+	}
 	type want struct{ mappingID, wsID, roleID string }
 	rows, err := s.DB.Query(ctx, `select distinct on (m.workspace_id, m.role_id) m.id::text, m.workspace_id::text, m.role_id::text
 		from flutics.idp_group_members gm
@@ -162,9 +170,9 @@ func (s *Service) ReconcileIdPRoles(ctx context.Context, userID string) (granted
 			values ($1,$2,'user',$3) on conflict do nothing`, w.wsID, w.roleID, userID); err != nil {
 			return granted, revoked, err
 		}
-		if _, err := s.DB.Exec(ctx, `insert into flutics.idp_role_grants(user_id, workspace_id, role_id, mapping_id, added_membership, binding_preexisting)
-			values ($1,$2,$3,$4,$5,$6) on conflict (user_id, workspace_id, role_id) do update
-			set mapping_id = excluded.mapping_id`, userID, w.wsID, w.roleID, w.mappingID, addedMembership, bound); err != nil {
+		if _, err := s.DB.Exec(ctx, `insert into flutics.idp_role_grants(user_id, workspace_id, role_id, org_id, mapping_id, added_membership, binding_preexisting)
+			values ($1,$2,$3,$4,$5,$6,$7) on conflict (user_id, workspace_id, role_id) do update
+			set mapping_id = excluded.mapping_id`, userID, w.wsID, w.roleID, oid.String(), w.mappingID, addedMembership, bound); err != nil {
 			return granted, revoked, err
 		}
 		granted++
@@ -250,6 +258,10 @@ func (s *Service) ClearIdPGroupMembership(ctx context.Context, userID string) (g
 // the group's externalId (when it has one) and its display name. Rules are then
 // applied to everyone in the group.
 func (s *Service) SetSCIMGroupMembers(ctx context.Context, groupKey string, userIDs []string) (granted, revoked int, err error) {
+	oid, err := s.OrgID(ctx)
+	if err != nil {
+		return 0, 0, err
+	}
 	groupIDs, err := s.upsertIdPGroups(ctx, normalizeGroupKeys([]string{groupKey}))
 	if err != nil || len(groupIDs) == 0 {
 		return 0, 0, err
@@ -280,8 +292,8 @@ func (s *Service) SetSCIMGroupMembers(ctx context.Context, groupKey string, user
 		return 0, 0, err
 	}
 	for _, id := range userIDs {
-		if _, err := tx.Exec(ctx, `insert into flutics.idp_group_members(group_id, user_id, source) values ($1,$2,'scim')
-			on conflict do nothing`, gid, id); err != nil {
+		if _, err := tx.Exec(ctx, `insert into flutics.idp_group_members(group_id, user_id, source, org_id) values ($1,$2,'scim',$3)
+			on conflict do nothing`, gid, id, oid.String()); err != nil {
 			return 0, 0, err
 		}
 		affected[id] = true
@@ -353,6 +365,10 @@ func normalizeGroupKeys(in []string) []string {
 // upsertIdPGroups maps IdP group identifiers to rows, creating any it has not
 // seen. An identifier that equals another group's external_id wins over a name.
 func (s *Service) upsertIdPGroups(ctx context.Context, keys []string) ([]string, error) {
+	oid, err := s.OrgID(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]string, 0, len(keys))
 	for _, k := range keys {
 		var id string
@@ -365,7 +381,7 @@ func (s *Service) upsertIdPGroups(ctx context.Context, keys []string) ([]string,
 		if !noRows(err) {
 			return nil, err
 		}
-		if err := s.DB.QueryRow(ctx, `insert into flutics.idp_groups(display_name) values ($1) returning id::text`, k).Scan(&id); err != nil {
+		if err := s.DB.QueryRow(ctx, `insert into flutics.idp_groups(org_id, display_name) values ($1,$2) returning id::text`, oid.String(), k).Scan(&id); err != nil {
 			if isUnique(err) {
 				if err := s.DB.QueryRow(ctx, `select id::text from flutics.idp_groups where lower(display_name) = lower($1)`, k).Scan(&id); err != nil {
 					return nil, err
@@ -407,6 +423,10 @@ func (s *Service) ListIdPGroupMappings(ctx context.Context) ([]IdPGroupMapping, 
 // every affected user, so a rule removed in git takes its grants away. Rules
 // that are unchanged keep their row, and with it the id their grants point at.
 func (s *Service) SetIdPGroupMappings(ctx context.Context, in []configfile.IdPMapping) (granted, revoked int, err error) {
+	oid, err := s.OrgID(ctx)
+	if err != nil {
+		return 0, 0, err
+	}
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return 0, 0, err
@@ -436,12 +456,12 @@ func (s *Service) SetIdPGroupMappings(ctx context.Context, in []configfile.IdPMa
 			if !noRows(err) {
 				return 0, 0, err
 			}
-			if err := tx.QueryRow(ctx, `insert into flutics.idp_groups(display_name) values ($1) returning id::text`, m.Group).Scan(&groupID); err != nil {
+			if err := tx.QueryRow(ctx, `insert into flutics.idp_groups(org_id, display_name) values ($1,$2) returning id::text`, oid.String(), m.Group).Scan(&groupID); err != nil {
 				return 0, 0, err
 			}
 		}
-		if _, err := tx.Exec(ctx, `insert into flutics.idp_group_mappings(group_id, workspace_id, role_id)
-			values ($1,$2,$3) on conflict do nothing`, groupID, wsID, roleID); err != nil {
+		if _, err := tx.Exec(ctx, `insert into flutics.idp_group_mappings(group_id, workspace_id, role_id, org_id)
+			values ($1,$2,$3,$4) on conflict do nothing`, groupID, wsID, roleID, oid.String()); err != nil {
 			return 0, 0, err
 		}
 		keep[triple{groupID, wsID, roleID}] = true
@@ -591,8 +611,12 @@ func (s *Service) CreateIdPGroup(ctx context.Context, name, externalID string) (
 		err = s.DB.QueryRow(ctx, `select id::text from flutics.idp_groups where lower(display_name) = lower($1)`, name).Scan(&id)
 	}
 	if noRows(err) {
-		if err := s.DB.QueryRow(ctx, `insert into flutics.idp_groups(display_name, external_id) values ($1, $2)
-			returning id::text`, name, nullable(externalID)).Scan(&id); err != nil {
+		oid, oerr := s.OrgID(ctx)
+		if oerr != nil {
+			return nil, oerr
+		}
+		if err := s.DB.QueryRow(ctx, `insert into flutics.idp_groups(org_id, display_name, external_id) values ($1, $2, $3)
+			returning id::text`, oid.String(), name, nullable(externalID)).Scan(&id); err != nil {
 			return nil, err
 		}
 		return s.GetIdPGroup(ctx, id)
@@ -635,8 +659,10 @@ func mergeIdPGroups(ctx context.Context, tx pgx.Tx, from, into string) error {
 	if from == "" || from == into {
 		return nil
 	}
-	if _, err := tx.Exec(ctx, `insert into flutics.idp_group_members(group_id, user_id, source)
-		select $1, user_id, source from flutics.idp_group_members where group_id = $2
+	if _, err := tx.Exec(ctx, `insert into flutics.idp_group_members(group_id, user_id, source, org_id)
+		select $1, m.user_id, m.source, g.org_id from flutics.idp_group_members m
+		join flutics.idp_groups g on g.id = $1
+		where m.group_id = $2
 		on conflict do nothing`, into, from); err != nil {
 		return err
 	}
