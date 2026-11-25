@@ -39,7 +39,7 @@ func TestHandoffFullHandlerE2EStyle(t *testing.T) {
 		"sub": uuid.New().String(), "email": "owner@example.com",
 		"org": "acme", "org_id": acmeID.String(),
 		"iat": now.Unix(), "exp": now.Add(60 * time.Second).Unix(),
-		"jti": uuid.New().String(),
+		"jti": uuid.New().String(), "return": "/w/main/home",
 	}
 	jws := signHandoffJWS(priv, claims)
 	body := "t=" + jws
@@ -50,6 +50,9 @@ func TestHandoffFullHandlerE2EStyle(t *testing.T) {
 	h.ServeHTTP(rr, req)
 	if rr.Code != http.StatusSeeOther {
 		t.Fatalf("handoff: %d %s", rr.Code, rr.Body.String())
+	}
+	if loc := rr.Header().Get("Location"); loc != "/w/main/home" {
+		t.Fatalf("Location=%q", loc)
 	}
 }
 
