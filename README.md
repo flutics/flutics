@@ -1109,9 +1109,8 @@ startup log says so in one line.
 | UI | Settings > Telemetry > "Send usage report" (instance admins; audited) |
 
 The environment wins: when it turns telemetry off, the UI switch is disabled and
-says why. `FLUTICS_TELEMETRY_URL` sets the collector endpoint; the default
-`https://telemetry.flutics.example/v1/telemetry/ping` is a placeholder, so point
-it at your deployed `flutics-cloud`.
+says why. `FLUTICS_TELEMETRY_URL` sets the collector endpoint (default
+`https://telemetry.flutics.com/v1/ping`). Override it when you run your own collector.
 
 **What is sent.** Settings > Telemetry > "View payload" shows the exact JSON
 for the next report and the last one sent. Schema version 1, every field:
@@ -1175,8 +1174,8 @@ separate service with its own database (schema `cloud`, embedded migrations).
 
 | Endpoint | |
 |---|---|
-| `POST /v1/telemetry/ping` | validates the v1 payload strictly; rate-limited per installation (4/h) and per IP (60/h); returns 202 |
-| `GET /v1/releases/latest` | `{version, published_at, changelog_url, notes}` |
+| `POST /v1/ping` | validates the v1 payload strictly; rate-limited per installation (4/h) and per IP (60/h); returns 202 |
+| `GET /v1/latest` | `{version, published_at, changelog_url, notes}` |
 | `GET /v1/admin/stats` | `Authorization: Bearer $FLUTICS_CLOUD_ADMIN_TOKEN`: installs, active over 7 and 30 days, version distribution |
 | `GET /healthz` | liveness |
 
@@ -1304,7 +1303,8 @@ Settings. Upgrade every instance before rotating.
 | `FLUTICS_AGENT_RESULT_BYTES` | `262144` (256 KiB): byte cap for one agent tool result; truncation is explicit |
 | `FLUTICS_AGENT_PAGE_ROWS` | `100`: default page size for agent queries (capped by the query's `limits.max_rows`) |
 | `FLUTICS_TELEMETRY`, `DO_NOT_TRACK` | on; `FLUTICS_TELEMETRY=off` or `DO_NOT_TRACK=1` turns telemetry off |
-| `FLUTICS_TELEMETRY_URL` | `https://telemetry.flutics.example/v1/telemetry/ping` |
+| `FLUTICS_TELEMETRY_URL` | `https://telemetry.flutics.com/v1/ping` |
+| `FLUTICS_RELEASE_URL` | `https://telemetry.flutics.com/v1/latest` |
 | `FLUTICS_TELEMETRY_DELAY`, `FLUTICS_TELEMETRY_INTERVAL` | `5m`, `24h` |
 | `FLUTICS_UPDATE_CHECK`, `DO_NOT_TRACK` | on; `FLUTICS_UPDATE_CHECK=off` or `DO_NOT_TRACK=1` turns registry update checks off |
 | `FLUTICS_UPDATE_IMAGE` | unset (disables update checks); baked into release images at build time (`UPDATE_IMAGE` / `IMAGE=…`); override to point at another repository. Bare `user/repo` uses Docker Hub; `ghcr.io/…` uses GHCR |

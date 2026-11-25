@@ -96,6 +96,7 @@ type Config struct {
 	UpdateCheckOffBy string
 	UpdateImage      string
 	UpdateInterval   time.Duration
+	ReleaseURL       string
 	UpdaterURL       string
 	UpdaterToken     string
 
@@ -147,9 +148,14 @@ type Config struct {
 	Cell Cell
 }
 
-// DefaultTelemetryURL is a placeholder for the telemetry collector (cmd/flutics-cloud);
-// set FLUTICS_TELEMETRY_URL to the deployed collector.
-const DefaultTelemetryURL = "https://telemetry.flutics.example/v1/telemetry/ping"
+// DefaultTelemetryBase is the public telemetry and release feed host.
+const DefaultTelemetryBase = "https://telemetry.flutics.com"
+
+// DefaultTelemetryURL is where anonymous daily telemetry is posted.
+const DefaultTelemetryURL = DefaultTelemetryBase + "/v1/ping"
+
+// DefaultReleaseURL is where instances read the latest release for update checks.
+const DefaultReleaseURL = DefaultTelemetryBase + "/v1/latest"
 
 // DevSecret is the built-in secret for local development only.
 const DevSecret = "dev-insecure-secret-change-me-0123456789"
@@ -387,6 +393,7 @@ func Load() Config {
 		Telemetry:           tel,
 		TelemetryOffBy:      telOff,
 		TelemetryURL:        env("FLUTICS_TELEMETRY_URL", DefaultTelemetryURL),
+		ReleaseURL:          strings.TrimRight(strings.TrimSpace(env("FLUTICS_RELEASE_URL", DefaultReleaseURL)), "/"),
 		TelemetryDelay:      durEnv("FLUTICS_TELEMETRY_DELAY", 5*time.Minute),
 		TelemetryInterval:   durEnv("FLUTICS_TELEMETRY_INTERVAL", 24*time.Hour),
 		UpdateCheck:         upd,

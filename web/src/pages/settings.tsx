@@ -1072,7 +1072,7 @@ function SoftwareUpdates() {
         <h3>Software updates</h3>
         {view.update_available ? <span className="tg g">Update available: v{view.latest_version}</span> : null}
       </div>
-      <p className="ds">Compares the running version with registry release tags in the same major version</p>
+      <p className="ds">Compares the running version with the release feed and, when configured, registry tags in the same major version</p>
       <dl className="kv" style={{ margin: '12px 0' }}>
         <dt>Image</dt>
         <dd className="mono">{view.image || '—'}</dd>

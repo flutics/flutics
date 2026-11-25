@@ -21,6 +21,7 @@ type Ping struct {
 	Schema         int        `json:"schema"`
 	InstallationID string     `json:"installation_id"` // random UUID stored in the installation's database
 	Version        string     `json:"version"`         // Flutics release
+	Edition        string     `json:"edition"`         // self_hosted | managed | cell (optional)
 	GoVersion      string     `json:"go_version"`
 	OS             string     `json:"os"`
 	Arch           string     `json:"arch"`
@@ -104,6 +105,11 @@ func (p *Ping) Validate() error {
 	}
 	if !versionRe.MatchString(p.Version) {
 		return errors.New("version: must be semver")
+	}
+	if p.Edition != "" {
+		if err := oneOf("edition", p.Edition, "self_hosted", "managed", "cell"); err != nil {
+			return err
+		}
 	}
 	for f, v := range map[string]string{"go_version": p.GoVersion, "os": p.OS, "arch": p.Arch} {
 		if !tokenRe.MatchString(v) {
