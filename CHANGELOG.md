@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Cell host routing:** resolve org from the request `Host` in cell mode, with tenant-aware CORS/CSRF/`shell_url`, `/healthz` on internal hosts, and HTML or JSON not-found/suspended responses per client type.
+
 ## 0.9.0 (pre-alpha) — 2026-11-24
 
 ### Changed

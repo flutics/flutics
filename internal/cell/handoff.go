@@ -2,6 +2,7 @@ package cell
 
 import (
 	"fmt"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -36,11 +37,9 @@ func (a *Admin) handoffPost(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 401, ErrUnauthorized)
 		return
 	}
-	host := strings.ToLower(strings.TrimSpace(r.Host))
-	if i := strings.Index(host, ":"); i >= 0 {
-		host = host[:i]
-	}
-	slugStr, ok := strings.CutSuffix(host, "."+strings.ToLower(cfg.BaseDomain))
+	host := stripHandoffPort(r.Host)
+	base := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(cfg.BaseDomain), "."))
+	slugStr, ok := strings.CutSuffix(host, "."+base)
 	if !ok || slugStr == "" || strings.Contains(slugStr, ".") {
 		writeErr(w, 401, ErrUnauthorized)
 		return
@@ -111,6 +110,14 @@ func (a *Admin) handoffPost(w http.ResponseWriter, r *http.Request) {
 
 func clientIP(r *http.Request) string {
 	return r.RemoteAddr
+}
+
+func stripHandoffPort(host string) string {
+	h, _, err := net.SplitHostPort(strings.TrimSpace(host))
+	if err != nil {
+		return strings.ToLower(strings.TrimSpace(host))
+	}
+	return strings.ToLower(h)
 }
 
 func setHandoffCookie(w http.ResponseWriter, cfg config.Config, val string, exp time.Time) {
