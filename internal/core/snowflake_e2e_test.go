@@ -74,7 +74,7 @@ queries:
 func TestMigrateConnectionOAuthSecretsToVault(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
-	enc, err := f.s.sealSecret("legacy-secret")
+	enc, err := f.s.sealSecret(ctx, "legacy-secret")
 	must(t, err)
 	var id string
 	must(t, f.s.DB.QueryRow(ctx, `insert into flutics.connections(name, kind, account, oauth_client_id, oauth_client_secret_enc, auth_method)

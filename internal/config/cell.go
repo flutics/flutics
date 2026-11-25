@@ -4,6 +4,8 @@ import (
 	"errors"
 	"os"
 	"strings"
+
+	"github.com/flutics/flutics/internal/orgdek"
 )
 
 // Cell holds FLUTICS_* cell-mode settings (parsed once at startup).
@@ -17,6 +19,8 @@ type Cell struct {
 	CPPublicKeysJSON  string
 	CPAdminOrigin     string
 	CPAdminToken      string
+	KEK               orgdek.KEK
+	KEKConfigured     bool
 }
 
 func envBool(name string) bool {
@@ -39,6 +43,15 @@ func LoadCell() (Cell, error) {
 	}
 	if c.Mode && c.BaseDomain == "" {
 		return c, errors.New("FLUTICS_CELL_MODE requires FLUTICS_CELL_BASE_DOMAIN")
+	}
+	if c.Mode {
+		kek, err := orgdek.LoadKEK()
+		if err == nil {
+			c.KEK = kek
+			c.KEKConfigured = true
+		} else if os.Getenv("FLUTICS_CELL_MASTER_KEY") != "" {
+			return c, err
+		}
 	}
 	return c, nil
 }

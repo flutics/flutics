@@ -18,8 +18,10 @@ import (
 
 // PG implements Backend and Resealer against flutics.secrets.
 type PG struct {
-	DB   *pgxpool.Pool
-	Ring func() auth.KeyRing
+	DB      *pgxpool.Pool
+	Ring    func() auth.KeyRing
+	SealEnc func(ctx context.Context, plain []byte) ([]byte, error)
+	OpenEnc func(ctx context.Context, enc []byte) ([]byte, error)
 
 	lastUsedMu sync.Mutex
 	lastUsed   map[string]time.Time
@@ -43,20 +45,31 @@ func bindingKey(s Scope, name string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (p *PG) sealValue(ring auth.KeyRing, s Scope, name string, plain []byte) ([]byte, int, error) {
+func (p *PG) sealValue(ctx context.Context, ring auth.KeyRing, s Scope, name string, plain []byte) ([]byte, int, error) {
 	wrapped, err := json.Marshal(boundPlain{N: bindingKey(s, name), V: base64.StdEncoding.EncodeToString(plain)})
 	if err != nil {
 		return nil, 0, err
 	}
-	enc, err := ring.Seal(wrapped)
+	var enc []byte
+	if p.SealEnc != nil {
+		enc, err = p.SealEnc(ctx, wrapped)
+	} else {
+		enc, err = ring.Seal(wrapped)
+	}
 	if err != nil {
 		return nil, 0, err
 	}
 	return enc, len(plain), nil
 }
 
-func (p *PG) openValue(ring auth.KeyRing, s Scope, name string, enc []byte) ([]byte, error) {
-	wrapped, err := ring.Open(enc)
+func (p *PG) openValue(ctx context.Context, ring auth.KeyRing, s Scope, name string, enc []byte) ([]byte, error) {
+	var wrapped []byte
+	var err error
+	if p.OpenEnc != nil {
+		wrapped, err = p.OpenEnc(ctx, enc)
+	} else {
+		wrapped, err = ring.Open(enc)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +151,7 @@ func (p *PG) Put(ctx context.Context, s Scope, name string, in PutInput) (Meta, 
 				return Meta{}, err
 			}
 		}
-		enc, byteLen, err := p.sealValue(p.Ring(), s, name, in.Value)
+		enc, byteLen, err := p.sealValue(ctx, p.Ring(), s, name, in.Value)
 		if err != nil {
 			return Meta{}, err
 		}
@@ -257,7 +270,7 @@ func (p *PG) Get(ctx context.Context, s Scope, name string) ([]byte, Meta, error
 		m.UpdatedBy = *updatedBy
 	}
 	m.LastUsedAt = lastUsed
-	plain, err := p.openValue(p.Ring(), s, name, enc)
+	plain, err := p.openValue(ctx, p.Ring(), s, name, enc)
 	if err != nil {
 		return nil, Meta{}, err
 	}
@@ -358,11 +371,11 @@ func (p *PG) Reseal(ctx context.Context, tx pgx.Tx, ring auth.KeyRing) (int, err
 		if r.uid != nil {
 			sc.UserID = *r.uid
 		}
-		plain, err := p.openValue(ring, sc, r.name, r.enc)
+		plain, err := p.openValue(ctx, ring, sc, r.name, r.enc)
 		if err != nil {
 			return n, err
 		}
-		next, _, err := p.sealValue(ring.WithSealPrefixed(true), sc, r.name, plain)
+		next, _, err := p.sealValue(ctx, ring.WithSealPrefixed(true), sc, r.name, plain)
 		if err != nil {
 			return n, err
 		}

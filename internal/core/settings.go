@@ -116,7 +116,7 @@ func (s *Service) loadSetting(ctx context.Context, key string) (map[string]any, 
 		return nil, "", nil, "", err
 	}
 	if len(enc) > 0 {
-		plain, err := s.Ring().Open(enc)
+		plain, err := s.openOrgEnc(ctx, enc)
 		if err != nil {
 			return nil, "", nil, "", errf(500, "stored %s secrets cannot be decrypted (FLUTICS_SECRET changed?)", key)
 		}
@@ -287,7 +287,7 @@ func (s *Service) SaveSetting(ctx context.Context, key string, in SettingInput, 
 	var enc []byte
 	if len(sec) > 0 {
 		b, _ := json.Marshal(sec)
-		if enc, err = s.Ring().Seal(b); err != nil {
+		if enc, err = s.sealOrgEnc(ctx, b); err != nil {
 			return nil, err
 		}
 	}

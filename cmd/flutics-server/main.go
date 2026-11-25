@@ -156,6 +156,13 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 	svc := core.New(p, store, cfg)
 	svc.Limiter.Log = log
 	svc.Limiter.Disabled = cfg.DisableRateLimit
+	if cfg.Cell.Mode && cfg.Cell.KEKConfigured {
+		if n, err := svc.BackfillOrgDEKs(boot); err != nil {
+			return fmt.Errorf("org dek backfill: %w", err)
+		} else if n > 0 {
+			log.Info("org dek backfill", "orgs", n)
+		}
+	}
 	if err := svc.MigrateConnectionOAuthSecrets(boot); err != nil {
 		return fmt.Errorf("migrate connection oauth secrets: %w", err)
 	}
