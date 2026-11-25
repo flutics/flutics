@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+- **Telemetry & updates:** default `FLUTICS_TELEMETRY_URL` (`https://telemetry.flutics.com/v1/ping`) and `FLUTICS_RELEASE_URL` (`/v1/latest`); update checks read the release feed before falling back to registry tags; telemetry payloads include `edition`.
+- **Branding:** shell favicon and logo match [flutics-site](https://github.com/flutics/flutics-site) (`public/brand/logo.svg`).
+
 ### Fixed
 - **Boot:** first start on an empty database no longer fails when `flutics_schema_migrations` is missing; pending migrations are detected without querying the bookkeeping table.
 - **Cell handoff:** control-plane org owners become org admins and instance administrators on first sign-in; each org gets a `Default` workspace at provision, handoff, or cell start-up backfill.

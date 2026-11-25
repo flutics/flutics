@@ -51,11 +51,37 @@ func TestApplySnapshotAndWatchtower(t *testing.T) {
 func TestGetStatusDisabledWithoutImage(t *testing.T) {
 	cfg := config.Load()
 	cfg.UpdateImage = ""
+	cfg.ReleaseURL = ""
 	cfg.UpdateCheck = false
 	cfg.UpdateCheckOffBy = "FLUTICS_UPDATE_IMAGE"
 	st, err := New(&core.Service{Cfg: cfg}, nil).GetStatus(context.Background())
 	if err != nil || st.Enabled || st.DisabledBy != "FLUTICS_UPDATE_IMAGE" || st.ManualCheckAvailable {
 		t.Fatalf("%+v %v", st, err)
+	}
+}
+
+func TestCheckReleaseFeed(t *testing.T) {
+	pool, cfg, st := testdb.Open(t, "updater_release")
+	cfg.ReleaseURL = ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/latest" {
+			t.Fatalf("path %s", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"version":"999.0.0","changelog_url":"https://example.com/x","notes":""}`))
+	}))
+	defer srv.Close()
+	cfg.ReleaseURL = srv.URL + "/v1/latest"
+	cfg.UpdateCheck = true
+	cfg.UpdateImage = ""
+	svc := core.New(pool, st, cfg)
+	u := New(svc, nil)
+	if err := u.Check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	view, err := u.GetStatus(context.Background())
+	if err != nil || view.LatestVersion != "999.0.0" || !view.UpdateAvailable {
+		t.Fatalf("%+v %v", view, err)
 	}
 }
 

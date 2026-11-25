@@ -104,7 +104,9 @@ func (c *cloud) handler() http.Handler {
 		}
 		w.Write([]byte("ok"))
 	})
+	mux.HandleFunc("POST /v1/ping", c.ping)
 	mux.HandleFunc("POST /v1/telemetry/ping", c.ping)
+	mux.HandleFunc("GET /v1/latest", c.latest)
 	mux.HandleFunc("GET /v1/releases/latest", c.latest)
 	mux.HandleFunc("GET /v1/admin/stats", c.stats)
 	return mux
@@ -195,14 +197,14 @@ func (c *cloud) ping(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 429, map[string]any{"error": "too many requests from this installation"})
 		return
 	}
-	_, err = c.db.Exec(ctx, `insert into cloud.installations(installation_id, version, go_version, os, arch, container, instances, storage, rate_limit, events, postgres,
+	_, err = c.db.Exec(ctx, `insert into cloud.installations(installation_id, version, edition, go_version, os, arch, container, instances, storage, rate_limit, events, postgres,
 		workspaces, users, apps, published_apps, queries_24h, actions_24h, feature_sso, feature_scim, feature_snowflake, last_payload, ping_count)
-		values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,1)
-		on conflict (installation_id) do update set last_seen_at = now(), version = excluded.version, go_version = excluded.go_version, os = excluded.os, arch = excluded.arch,
+		values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,1)
+		on conflict (installation_id) do update set last_seen_at = now(), version = excluded.version, edition = excluded.edition, go_version = excluded.go_version, os = excluded.os, arch = excluded.arch,
 		container = excluded.container, instances = excluded.instances, storage = excluded.storage, rate_limit = excluded.rate_limit, events = excluded.events, postgres = excluded.postgres,
 		workspaces = excluded.workspaces, users = excluded.users, apps = excluded.apps, published_apps = excluded.published_apps, queries_24h = excluded.queries_24h, actions_24h = excluded.actions_24h,
 		feature_sso = excluded.feature_sso, feature_scim = excluded.feature_scim, feature_snowflake = excluded.feature_snowflake, last_payload = excluded.last_payload, ping_count = cloud.installations.ping_count + 1`,
-		p.InstallationID, p.Version, p.GoVersion, p.OS, p.Arch, p.Deployment.Container, p.Deployment.Instances, p.Deployment.Storage, p.Deployment.RateLimit, p.Deployment.Events, p.Deployment.Postgres,
+		p.InstallationID, p.Version, p.Edition, p.GoVersion, p.OS, p.Arch, p.Deployment.Container, p.Deployment.Instances, p.Deployment.Storage, p.Deployment.RateLimit, p.Deployment.Events, p.Deployment.Postgres,
 		p.Counts.Workspaces, p.Counts.Users, p.Counts.Apps, p.Counts.PublishedApps, p.Counts.Queries24h, p.Counts.Actions24h, p.Features.SSO, p.Features.SCIM, p.Features.Snowflake, body)
 	if err != nil {
 		c.log.Error("store installation", "err", err)

@@ -61,7 +61,11 @@ func Container() string {
 // Collect builds the payload that Send would post right now.
 func (t *Telemetry) Collect(ctx context.Context) (*schema.Ping, error) {
 	db := t.Svc.DB
-	p := &schema.Ping{Schema: schema.Version, Version: strings.TrimPrefix(version.Version, "v"), GoVersion: runtime.Version(), OS: runtime.GOOS, Arch: runtime.GOARCH}
+	edition := "self_hosted"
+	if t.Svc.Cfg.Cell.Mode {
+		edition = "cell"
+	}
+	p := &schema.Ping{Schema: schema.Version, Version: strings.TrimPrefix(version.Version, "v"), Edition: edition, GoVersion: runtime.Version(), OS: runtime.GOOS, Arch: runtime.GOARCH}
 	if err := db.QueryRow(ctx, `select installation_id::text from flutics.telemetry where id = 1`).Scan(&p.InstallationID); err != nil {
 		return nil, err
 	}
