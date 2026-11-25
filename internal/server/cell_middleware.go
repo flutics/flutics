@@ -34,36 +34,38 @@ func (s *Server) orgMiddleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && r.URL.Path == "/healthz" {
+			ctx = org.WithSystem(ctx)
+			r = r.WithContext(ctx)
+			next.ServeHTTP(w, r)
+			return
+		}
 		host := stripPort(r.Host)
 		slugStr, ok := orgHostSlug(host, cell.BaseDomain)
 		if !ok {
-			http.NotFound(w, r)
+			writeCellNotFound(w, r)
 			return
 		}
 		slug, err := org.ParseSlug(slugStr)
 		if err != nil {
-			if err == org.ErrReservedSlug {
-				http.NotFound(w, r)
-				return
-			}
-			writeCellJSON(w, 404, map[string]string{"error": "not_found"})
+			writeCellNotFound(w, r)
 			return
 		}
 		o, err := s.Svc.LookupOrgBySlug(org.WithSystem(ctx), slug)
 		if err != nil {
 			if err == core.ErrNotFound {
-				writeCellJSON(w, 404, map[string]string{"error": "not_found"})
+				writeCellNotFound(w, r)
 				return
 			}
 			if _, ok := core.AsError(err); ok {
-				writeCellJSON(w, 404, map[string]string{"error": "not_found"})
+				writeCellNotFound(w, r)
 				return
 			}
 			writeErr(w, err)
 			return
 		}
 		if o.Status == org.StatusSuspended {
-			writeCellJSON(w, 403, map[string]string{"error": "org_suspended"})
+			writeCellSuspended(w, r)
 			return
 		}
 		ro := &core.RequestOrg{Org: *o}
@@ -143,6 +145,56 @@ func writeCellJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+func wantsHTMLResponse(r *http.Request) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
+	}
+	if !strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/html") {
+		return false
+	}
+	p := r.URL.Path
+	if strings.HasPrefix(p, "/api/") || strings.HasPrefix(p, "/mcp") || strings.HasPrefix(p, "/_cell/") {
+		return false
+	}
+	return true
+}
+
+const cellNotFoundHTML = `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Flutics</title>
+<style>body{font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;color:#1a1a1a}
+h1{font-size:1.25rem;font-weight:600}</style></head>
+<body><h1>404 — Organization not found</h1></body></html>`
+
+const cellSuspendedHTML = `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Flutics</title>
+<style>body{font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem;color:#1a1a1a}
+h1{font-size:1.25rem;font-weight:600}p{color:#555;font-size:.875rem}</style></head>
+<body><h1>403 — Organization suspended</h1>
+<p>This organization is not available.</p>
+<p><code>org_suspended</code></p></body></html>`
+
+func writeCellNotFound(w http.ResponseWriter, r *http.Request) {
+	if wantsHTMLResponse(r) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(cellNotFoundHTML))
+		return
+	}
+	writeCellJSON(w, 404, map[string]string{"error": "not_found"})
+}
+
+func writeCellSuspended(w http.ResponseWriter, r *http.Request) {
+	if wantsHTMLResponse(r) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(cellSuspendedHTML))
+		return
+	}
+	writeCellJSON(w, 403, map[string]string{"error": "org_suspended"})
 }
 
 func contentHostAppOrg(host, contentBase string) (orgSlug, wsSlug string, ok bool) {

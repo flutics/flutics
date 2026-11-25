@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/flutics/flutics/internal/agenttools"
+	"github.com/flutics/flutics/internal/config"
 	"github.com/flutics/flutics/internal/core"
 	"github.com/flutics/flutics/internal/db"
 	"github.com/flutics/flutics/internal/events"
@@ -404,9 +405,32 @@ func (s *Server) setHSTS(h http.Header) {
 // cors implements strict CORS: same-origin by default; the content origin may call
 // the runtime endpoints with bearer app tokens (no cookies); an explicit allowlist
 // may call the rest of the API with credentials.
+func cellRequestOrigin(r *http.Request, cfg config.Config) (string, bool) {
+	if !cfg.Cell.Mode {
+		return "", false
+	}
+	ro, ok := core.RequestOrgFrom(r.Context())
+	if !ok {
+		return "", false
+	}
+	base := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(cfg.Cell.BaseDomain), "."))
+	host := strings.ToLower(stripPort(r.Host))
+	if host != strings.ToLower(string(ro.Slug))+"."+base {
+		return "", false
+	}
+	scheme := "https"
+	if cfg.InsecureCookies && r.TLS == nil && !strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		scheme = "http"
+	}
+	return scheme + "://" + strings.ToLower(strings.TrimSpace(r.Host)), true
+}
+
 func (s *Server) cors(w http.ResponseWriter, r *http.Request) bool {
 	origin := r.Header.Get("Origin")
 	if origin == "" || origin == s.Svc.Cfg.PublicURL {
+		return true
+	}
+	if cellOrig, ok := cellRequestOrigin(r, s.Svc.Cfg); ok && origin == cellOrig {
 		return true
 	}
 	h := w.Header()
@@ -469,6 +493,9 @@ func (s *Server) originAllowed(r *http.Request) bool {
 		}
 	}
 	if o == s.Svc.Cfg.PublicURL {
+		return true
+	}
+	if cellOrig, ok := cellRequestOrigin(r, s.Svc.Cfg); ok && o == cellOrig {
 		return true
 	}
 	for _, a := range s.Svc.Cfg.CORSOrigins {
