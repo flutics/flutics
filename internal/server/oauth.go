@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -182,8 +183,16 @@ func (s *Server) parseOAuthAuthParams(r *http.Request) (oauthAuthParams, error) 
 	if p.Resource != s.mcpResourceURL(r) {
 		return p, &core.Error{Status: 400, Msg: "invalid resource"}
 	}
-	c, err := s.Svc.GetOAuthClient(r.Context(), p.ClientID)
-	if err != nil || c.Disabled {
+	c, reason := s.Svc.LookupOAuthClient(r.Context(), p.ClientID)
+	if c == nil || c.Disabled {
+		if c != nil && c.Disabled {
+			reason = "client disabled"
+		}
+		if reason == "" {
+			reason = "not found"
+		}
+		slog.InfoContext(r.Context(), "oauth authorize unknown client",
+			"client_id", oauthClientIDForLog(p.ClientID), "reason", reason)
 		return p, &core.Error{Status: 400, Msg: "unknown client"}
 	}
 	if !s.Svc.OAuthRedirectOK(r.Context(), p.ClientID, p.RedirectURI) {
@@ -582,4 +591,15 @@ func (s *Server) deleteAdminOAuthClient(c *Ctx) error {
 		return err
 	}
 	return c.OK(map[string]bool{"ok": true})
+}
+
+func oauthClientIDForLog(id string) string {
+	id = strings.TrimSpace(id)
+	if len(id) <= 120 {
+		return id
+	}
+	if u, err := url.Parse(id); err == nil && u.Host != "" {
+		return u.Scheme + "://" + u.Host + u.Path
+	}
+	return id[:120] + "…"
 }
