@@ -4,6 +4,11 @@
 
 ### Added
 - **Cell host routing:** resolve org from the request `Host` in cell mode, with tenant-aware CORS/CSRF/`shell_url`, `/healthz` on internal hosts, and HTML or JSON not-found/suspended responses per client type.
+- Org-scoped identity in cell mode: instance IdP, SSO email domains, SCIM tokens, and IdP group mappings are unique per org; `/orgs/{org}/sso` and `/orgs/{org}/scim/v2` routes resolve the tenant before handlers run.
+- `session_directory` and `lookup_session_by_hash` replace the `flutics.session_lookup` RLS escape hatch on `users` and `sessions`.
+
+### Changed
+- Cell-mode SSO callback and SCIM base URLs are derived from the request host and path; `FLUTICS_OIDC_*` env fallback applies only when cell mode is off.
 
 ## 0.9.0 (pre-alpha) — 2026-11-24
 
