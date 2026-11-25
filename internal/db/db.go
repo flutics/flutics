@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/feature/rds/auth"
 	"github.com/flutics/flutics/internal/org"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -235,6 +236,11 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	})
 }
 
+func undefinedTable(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "42P01"
+}
+
 // Pending returns embedded migrations not yet applied (readiness check).
 func Pending(ctx context.Context, q interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
@@ -245,6 +251,9 @@ func Pending(ctx context.Context, q interface {
 	}
 	rows, err := q.Query(ctx, `select version from public.flutics_schema_migrations`)
 	if err != nil {
+		if undefinedTable(err) {
+			return names, nil
+		}
 		return nil, err
 	}
 	applied := map[string]bool{}
