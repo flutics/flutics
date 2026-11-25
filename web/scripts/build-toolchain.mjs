@@ -57,6 +57,9 @@ await build({
   target: 'es2020',
   jsx: 'automatic',
   define: { 'process.env.NODE_ENV': '"production"' },
+  alias: {
+    'resize-observer-polyfill': join(root, 'shims/resize-observer-polyfill.js'),
+  },
   nodePaths: [join(root, 'node_modules')],
   legalComments: 'none',
   logLevel: 'info',
