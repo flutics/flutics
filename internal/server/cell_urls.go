@@ -8,6 +8,9 @@ import (
 )
 
 func requestOrigin(s *Server, r *http.Request) string {
+	if base, ok := orgPublicBaseURL(s, r); ok {
+		return base
+	}
 	if !s.Svc.Cfg.Cell.Mode {
 		return strings.TrimRight(s.Svc.Cfg.PublicURL, "/")
 	}
@@ -20,6 +23,17 @@ func requestOrigin(s *Server, r *http.Request) string {
 		}
 	}
 	return scheme + "://" + stripPort(r.Host)
+}
+
+// orgPublicBaseURL is the org's external shell/API origin (per-org in cell mode).
+func orgPublicBaseURL(s *Server, r *http.Request) (string, bool) {
+	if cellOrig, ok := cellRequestOrigin(r, s.Svc.Cfg); ok {
+		return strings.TrimRight(cellOrig, "/"), true
+	}
+	if !s.Svc.Cfg.Cell.Mode {
+		return strings.TrimRight(s.Svc.Cfg.PublicURL, "/"), true
+	}
+	return "", false
 }
 
 func scimBasePath(r *http.Request) string {

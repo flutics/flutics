@@ -108,6 +108,7 @@ func setupCellTwoOrgs(t *testing.T) (e *env, slugA, slugB string) {
 	if _, err := pool.Exec(sys, `insert into flutics.orgs (id, slug, name, status) values ($1,$2,'Acme','active') on conflict (slug) do update set status='active'`, orgB.String(), slugB); err != nil {
 		t.Fatal(err)
 	}
+	must(t, e.svc.EnsureBuiltinsAllOrgs(sys))
 	for label, oid := range map[string]org.ID{"a": org.DefaultID, "b": orgB} {
 		ctx := org.WithContext(context.Background(), oid)
 		u, err := e.svc.CreateUser(ctx, oid.String(), label+"-admin@test", label, pw, "local", nil)
@@ -118,6 +119,9 @@ func setupCellTwoOrgs(t *testing.T) (e *env, slugA, slugB string) {
 			t.Fatal(err)
 		}
 		e.users[label] = u
+		if err := e.svc.EnsureDefaultWorkspace(ctx, oid, u.ID); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return e, slugA, slugB
 }

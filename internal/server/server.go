@@ -424,7 +424,13 @@ func cellRequestOrigin(r *http.Request, cfg config.Config) (string, bool) {
 		return "", false
 	}
 	scheme := "https"
-	if cfg.InsecureCookies && r.TLS == nil && !strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+	if !strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") && !strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "http") {
+		if r.TLS != nil {
+			scheme = "https"
+		} else if cfg.InsecureCookies {
+			scheme = "http"
+		}
+	} else if strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "http") && cfg.InsecureCookies {
 		scheme = "http"
 	}
 	return scheme + "://" + strings.ToLower(strings.TrimSpace(r.Host)), true
@@ -550,7 +556,7 @@ func (s *Server) authenticate(r *http.Request, mode AuthMode) (*Principal, error
 			if mode == Session {
 				return nil, &core.Error{Status: 403, Msg: "this endpoint requires a browser session"}
 			}
-			t, err := s.Svc.OAuthAccessTokenByRaw(ctx, tok, s.mcpResourceURL())
+			t, err := s.Svc.OAuthAccessTokenByRaw(ctx, tok, s.mcpResourceURL(r))
 			if err != nil {
 				return nil, &core.Error{Status: 401, Msg: "invalid or expired token"}
 			}

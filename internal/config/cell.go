@@ -15,6 +15,8 @@ type Cell struct {
 	AdminTokenSHA256  string // PR2
 	CPIssuer          string
 	CPPublicKeysJSON  string
+	CPAdminOrigin     string
+	CPAdminToken      string
 }
 
 func envBool(name string) bool {
@@ -32,6 +34,8 @@ func LoadCell() (Cell, error) {
 		AdminTokenSHA256:  strings.TrimSpace(os.Getenv("FLUTICS_CELL_ADMIN_TOKEN_SHA256")),
 		CPIssuer:          strings.TrimSpace(os.Getenv("FLUTICS_CP_ISSUER")),
 		CPPublicKeysJSON:  strings.TrimSpace(os.Getenv("FLUTICS_CP_PUBLIC_KEYS")),
+		CPAdminOrigin:     strings.TrimSpace(os.Getenv("FLUTICS_CP_ADMIN_ORIGIN")),
+		CPAdminToken:      strings.TrimSpace(os.Getenv("FLUTICS_CP_ADMIN_TOKEN")),
 	}
 	if c.Mode && c.BaseDomain == "" {
 		return c, errors.New("FLUTICS_CELL_MODE requires FLUTICS_CELL_BASE_DOMAIN")
