@@ -24,13 +24,15 @@ func TestCellMeteringAfterOrgResolution(t *testing.T) {
 	cfg.Cell.BaseDomain = "cells.test"
 	svc := core.New(pool, st, cfg)
 	s := New(svc)
-	h := s.Handler()
-	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	h := s.orgMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("ok"))
+	}))
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	req.Host = "acme.cells.test"
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, req)
 	if rr.Code != 200 {
-		t.Fatalf("healthz: %d", rr.Code)
+		t.Fatalf("tenant route: %d", rr.Code)
 	}
 	win := time.Now().UTC().Truncate(time.Minute)
 	if err := svc.Meter.Flush(org.WithSystem(context.Background()), win); err != nil {

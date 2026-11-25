@@ -1316,3 +1316,4 @@ Settings. Upgrade every instance before rotating.
 | `FLUTICS_DISABLE_RATE_LIMIT` | turns off all rate limits (tests only) |
 | `FLUTICS_SEED`, `FLUTICS_SEED_PASSWORD` | local seed data |
 | `FLUTICS_INSECURE_COOKIES` | drop the `Secure` cookie flag (plain-http hosts other than localhost) |
+| `FLUTICS_CELL_MODE`, `FLUTICS_CELL_BASE_DOMAIN`, … | off; see [docs/cell-contract-v1.md](docs/cell-contract-v1.md). When on, tenant UI/API/MCP requests resolve org from `Host: {slug}.{FLUTICS_CELL_BASE_DOMAIN}`; `/healthz` and `/_cell/v1/*` (except handoff) bypass that lookup; unknown or suspended orgs return JSON errors for API/MCP clients and minimal HTML pages for browser `Accept: text/html` requests |
