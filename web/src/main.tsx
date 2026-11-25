@@ -2,6 +2,7 @@ import { StrictMode, useCallback, useEffect, useState, type ReactNode } from 're
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { centralLoginActive, loadCentralLoginConfig, loginHref, postLoginDestination, safeRedirectPath } from './redirect';
+import { pickWorkspace } from './workspace';
 import { ConfigProvider, theme as antTheme } from 'antd';
 import { get, setCSRF } from './api';
 import { Shell, resolveTheme, type Me } from './shell';
@@ -167,7 +168,7 @@ function Root() {
 function DefaultWorkspace({ me }: { me: Me }) {
   const nav = useNavigate();
   useEffect(() => {
-    const def = me.workspaces.find((w) => w.slug === me.prefs?.default_workspace) || me.workspaces[0];
+    const def = pickWorkspace(me);
     if (def?.external) {
       get(`/workspaces/${def.slug}/external/apps`).then((apps) => {
         if (apps[0]) nav(`/w/${def.slug}/x/${apps[0].slug}`, { replace: true });

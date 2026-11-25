@@ -214,6 +214,9 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 		return err
 	}
 	if cfg.Cell.Mode {
+		if err := svc.EnsureBuiltinsAllOrgs(ctx); err != nil {
+			return fmt.Errorf("ensure builtin roles: %w", err)
+		}
 		if err := svc.EnsureDefaultWorkspaces(ctx); err != nil {
 			return fmt.Errorf("ensure default workspaces: %w", err)
 		}
