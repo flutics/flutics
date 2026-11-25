@@ -166,3 +166,46 @@ func TestCellOffAllAdmin404(t *testing.T) {
 		t.Fatalf("off: %d", rr.Code)
 	}
 }
+
+func TestDeprovisionOrgHTTP(t *testing.T) {
+	srv, tok, svc, _ := cellHarness(t, true)
+	acmeID, _ := org.ParseID("00000000-0000-0000-0000-000000000020")
+	betaID, _ := org.ParseID("00000000-0000-0000-0000-000000000021")
+	do := func(r *http.Request) *httptest.ResponseRecorder {
+		rr := httptest.NewRecorder()
+		srv.Config.Handler.ServeHTTP(rr, r)
+		return rr
+	}
+	put := func(slug, id, name string) {
+		body, _ := json.Marshal(PutOrgBody{ID: id, Name: name})
+		rr := do(authReq("PUT", srv.URL+"/_cell/v1/orgs/"+slug, tok, body))
+		if rr.Code != 200 {
+			t.Fatalf("put %s: %d %s", slug, rr.Code, rr.Body.String())
+		}
+	}
+	put("acme", acmeID.String(), "Acme")
+	put("beta", betaID.String(), "Beta")
+	if c := do(authReq("POST", srv.URL+"/_cell/v1/orgs/acme/deprovision", tok, nil)).Code; c != 204 {
+		t.Fatalf("deprovision: %d", c)
+	}
+	if do(authReq("POST", srv.URL+"/_cell/v1/orgs/acme/deprovision", tok, nil)).Code != 204 {
+		t.Fatal("idempotent deprovision")
+	}
+	if do(authReq("GET", srv.URL+"/_cell/v1/orgs/acme", tok, nil)).Code != 404 {
+		t.Fatal("acme should be gone")
+	}
+	if do(authReq("GET", srv.URL+"/_cell/v1/orgs/beta", tok, nil)).Code != 200 {
+		t.Fatal("beta should remain")
+	}
+	if c := do(authReq("POST", srv.URL+"/_cell/v1/orgs/acme/deprovision", "", nil)).Code; c != 401 {
+		t.Fatalf("unauth: %d", c)
+	}
+	sys := org.WithSystem(t.Context())
+	var n int
+	if err := svc.DB.QueryRow(sys, `select count(*) from flutics.workspaces where org_id = $1`, acmeID.String()).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("acme workspaces: %d err=%v", n, err)
+	}
+	if err := svc.DB.QueryRow(sys, `select count(*) from flutics.workspaces where org_id = $1`, betaID.String()).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("beta workspaces: %d err=%v", n, err)
+	}
+}

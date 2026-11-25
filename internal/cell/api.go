@@ -47,6 +47,7 @@ func (a *Admin) Mount(mux *http.ServeMux, cellMode bool) {
 	mux.HandleFunc("PUT /_cell/v1/orgs/{slug}", a.putOrg)
 	mux.HandleFunc("POST /_cell/v1/orgs/{slug}/suspend", a.suspendOrg)
 	mux.HandleFunc("POST /_cell/v1/orgs/{slug}/resume", a.resumeOrg)
+	mux.HandleFunc("POST /_cell/v1/orgs/{slug}/deprovision", a.deprovisionOrg)
 	mux.HandleFunc("GET /_cell/v1/meters", a.listMeters)
 	mux.HandleFunc("GET /_cell/v1/session/handoff", a.handoffPage)
 	mux.HandleFunc("POST /_cell/v1/session/handoff", a.handoffPost)
@@ -218,6 +219,27 @@ func (a *Admin) suspendOrg(w http.ResponseWriter, r *http.Request) {
 
 func (a *Admin) resumeOrg(w http.ResponseWriter, r *http.Request) {
 	a.setOrgStatus(w, r, org.StatusActive)
+}
+
+func (a *Admin) deprovisionOrg(w http.ResponseWriter, r *http.Request) {
+	if !a.authorize(r) {
+		writeErr(w, 401, ErrUnauthorized)
+		return
+	}
+	slug, err := org.ParseSlug(r.PathValue("slug"))
+	if err != nil {
+		writeErr(w, 404, ErrNotFound)
+		return
+	}
+	if err := a.Svc.DeprovisionOrgBySlug(a.sys(r.Context()), slug); err != nil {
+		if coreErr, ok := core.AsError(err); ok && coreErr.Status == 409 {
+			writeErr(w, 409, ErrConflict)
+			return
+		}
+		http.Error(w, "error", http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func isUnique(err error) bool {
