@@ -16,10 +16,11 @@ type handoffClaims struct {
 	Email   string `json:"email"`
 	Org     string `json:"org"`
 	OrgID   string `json:"org_id"`
-	OrgRole string `json:"org_role"`
+	OrgRole string `json:"org_role,omitempty"`
 	Iat     int64  `json:"iat"`
 	Exp     int64  `json:"exp"`
 	Jti     string `json:"jti"`
+	Return  string `json:"return,omitempty"`
 }
 
 func verifyHandoffJWS(compact string, keys map[string]ed25519.PublicKey, iss, aud string, now time.Time) (*handoffClaims, error) {

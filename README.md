@@ -612,9 +612,13 @@ React Router links so modifier-clicks and “open in new tab” work natively.
   expired tokens return a generic 400 that does not reveal whether an account
   exists. Issuing and redeeming are audit-logged (`user.password_reset`,
   `user.password_set`) without the token.
-- Unauthenticated visits to workspace routes redirect to `/login?next=<path>`;
-  password and SSO sign-in return to `next` when it is a safe same-origin path
-  (SSO stores `next` in signed OIDC state). Open redirects are rejected.
+- Unauthenticated visits to workspace routes redirect to `/login?next=<path>` on
+  a standalone instance; password and SSO sign-in return to `next` when it is a
+  safe same-origin path (SSO stores `next` in signed OIDC state). Open redirects
+  are rejected. In **cell mode**, org hosts never show local passkey/password login:
+  unauthenticated HTML `GET`s `302` to `FLUTICS_CP_ISSUER` (`login.flutics.com`)
+  with `?org=<slug>&return=<path>`, APIs return `401` JSON, and after control-plane
+  sign-in the handoff JWS may carry `return` to land on the original path.
 - OIDC SSO: one instance-wide provider (Settings → Instance → Single sign-on & SCIM, or `platform.yaml`) signs people in for every workspace at `/sso/_/login`, falling back for workspaces that still have their own provider. PKCE, state, nonce; JIT provisioning; optional "require SSO". Optional **groups claim** (ID token array claim, usually `groups`) updates `source=oidc` group memberships on sign-in; local, SCIM, and Google directory groups are never modified. **IdP group rules** map a directory group to a workspace and role, are re-evaluated on sign-in, SCIM changes and `flutics apply`, and revoke only memberships they created — manual grants and groups survive. Instance-wide **SSO email domains** drive `POST /api/v1/auth/discover` on the sign-in page (domain-only; rate-limited with other `POST /api/v1/auth/*` routes). See [docs/sso.md](docs/sso.md).
 - **Google Workspace directory sync** (Settings → Workspace → SSO & SCIM): service-account JSON
   with domain-wide delegation syncs users (Member role) and groups (`source=google`);
@@ -624,11 +628,14 @@ React Router links so modifier-clicks and “open in new tab” work natively.
   `GET /api/v1/public/shell-config` (no login) and mint an anonymous app token
   over `postMessage` (`flutics:init` with `api_url`).
 - **Multi-tenant cells** (`FLUTICS_CELL_MODE`): each org’s instance IdP, SCIM tokens,
-  and IdP groups are isolated by `org_id`. Sign-in and SCIM are served on the org host
-  (`{slug}.{base}`) or under `/orgs/{slug}/sso` and `/orgs/{slug}/scim/v2`; OIDC
-  redirect URLs follow that request origin. `FLUTICS_OIDC_*` bootstrap env vars apply
-  only when cell mode is off. Session cookies resolve through `lookup_session_by_hash`
-  without a broad read bypass on `users` or `sessions`.
+  and IdP groups are isolated by `org_id`. Passkeys enroll and sign in only on the
+  control-plane login host (`FLUTICS_CP_ISSUER`); org hosts redirect unauthenticated
+  browsers there (`central_login_url` + `org_slug` in `GET /api/v1/public/shell-config`).
+  SCIM and per-org OIDC still run on the org host (`{slug}.{base}`) or under
+  `/orgs/{slug}/sso` and `/orgs/{slug}/scim/v2`; OIDC redirect URLs follow that
+  request origin. `FLUTICS_OIDC_*` bootstrap env vars apply only when cell mode is off.
+  Session cookies resolve through `lookup_session_by_hash` without a broad read bypass
+  on `users` or `sessions`.
 - SCIM 2.0 `/scim/v2/Users` and `/Groups` with an **instance-wide** bearer token
   (`POST /api/v1/admin/identity/scim-tokens`) that provisions the whole directory;
   workspace-bound tokens still provision one workspace. Works with Microsoft Entra ID,
