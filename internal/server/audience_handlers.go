@@ -181,7 +181,7 @@ func (s *Server) publicAppToken(c *Ctx) error {
 	}
 	out := map[string]any{
 		"token": tok, "expires_at": exp, "app_id": a.ID, "version": detail.Version, "toolchain": detail.Toolchain,
-		"api_url": approute.AppAPIBase(s.Svc.Cfg.PublicURL, ws.Slug, a.Slug),
+		"api_url": approute.AppAPIBase(s.Svc.PublicShellOrigin(ctx), ws.Slug, a.Slug),
 	}
 	if detail.ContentURL != "" {
 		out["content_url"] = detail.ContentURL

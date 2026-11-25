@@ -148,10 +148,14 @@ func (s *Service) CreateAPIToken(ctx context.Context, userID, wsID, name string,
 		t := time.Now().Add(time.Duration(days) * 24 * time.Hour)
 		exp = &t
 	}
+	oid, err := s.OrgID(ctx)
+	if err != nil {
+		return "", nil, err
+	}
 	t := &APIToken{}
-	err := s.DB.QueryRow(ctx, `insert into flutics.api_tokens(user_id, workspace_id, name, prefix, token_hash, scopes, expires_at)
-		values ($1,$2,$3,$4,$5,$6,$7) returning id, name, prefix, workspace_id, scopes, created_at, expires_at`,
-		userID, nullable(wsID), name, raw[:12], auth.HashToken(raw), scopes, exp).Scan(&t.ID, &t.Name, &t.Prefix, &t.WorkspaceID, &t.Scopes, &t.CreatedAt, &t.ExpiresAt)
+	err = s.DB.QueryRow(ctx, `insert into flutics.api_tokens(user_id, workspace_id, org_id, name, prefix, token_hash, scopes, expires_at)
+		values ($1,$2,$3,$4,$5,$6,$7,$8) returning id, name, prefix, workspace_id, scopes, created_at, expires_at`,
+		userID, nullable(wsID), oid.String(), name, raw[:12], auth.HashToken(raw), scopes, exp).Scan(&t.ID, &t.Name, &t.Prefix, &t.WorkspaceID, &t.Scopes, &t.CreatedAt, &t.ExpiresAt)
 	if err != nil {
 		return "", nil, err
 	}
@@ -255,12 +259,16 @@ func (s *Service) CreateServiceToken(ctx context.Context, wsID, actorID, name st
 			seen[scope] = true
 		}
 	}
+	oid, err := s.OrgID(ctx)
+	if err != nil {
+		return "", nil, err
+	}
 	raw := auth.NewToken("flt_svc_")
 	t := &APIToken{Kind: "service"}
-	err := s.DB.QueryRow(ctx, `insert into flutics.api_tokens(user_id, workspace_id, name, prefix, token_hash, scopes, kind, created_by)
-		values (null,$1,$2,$3,$4,$5,'service',$6)
+	err = s.DB.QueryRow(ctx, `insert into flutics.api_tokens(user_id, workspace_id, org_id, name, prefix, token_hash, scopes, kind, created_by)
+		values (null,$1,$2,$3,$4,$5,$6,'service',$7)
 		returning id, name, prefix, workspace_id, scopes, created_at, expires_at`,
-		nullable(wsID), name, raw[:12], auth.HashToken(raw), clean, nullable(actorID)).Scan(&t.ID, &t.Name, &t.Prefix, &t.WorkspaceID, &t.Scopes, &t.CreatedAt, &t.ExpiresAt)
+		nullable(wsID), oid.String(), name, raw[:12], auth.HashToken(raw), clean, nullable(actorID)).Scan(&t.ID, &t.Name, &t.Prefix, &t.WorkspaceID, &t.Scopes, &t.CreatedAt, &t.ExpiresAt)
 	if err != nil {
 		return "", nil, err
 	}
