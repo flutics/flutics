@@ -11,6 +11,7 @@ import { buildAppShellPath, parseAppShellPath } from './approute';
 import type { AppChrome } from './appchrome';
 import { AppMenuButton, appMenuItems } from './appmenu';
 import { ShellLink } from './shelllink';
+import { canAccessWorkspace, pickWorkspace } from './workspace';
 
 export type Workspace = { id: string; slug: string; name: string; org: string; members: number; groups: number; apps: number; permissions?: string[]; branding?: Branding; external?: boolean };
 export type Me = { user: any; workspaces: Workspace[]; prefs: { theme: string; default_workspace?: string }; can_create_workspace: boolean; instance_admin?: boolean; content_url: string; toolchain: string; csrf_token?: string; branding?: InstanceBranding };
@@ -95,6 +96,7 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
   const [sidebar, setSidebarState] = useState<SidebarItem[]>(DEFAULT_SIDEBAR);
   const [tabs, setTabs] = useState<string[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [wsMissing, setWsMissing] = useState(false);
   const [palOpen, setPalOpen] = useState(false);
   const [chromeBySlug, setChromeBySlug] = useState<Record<string, AppChrome>>({});
   const [newAppOpen, setNewAppOpen] = useState(false);
@@ -136,6 +138,19 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
   useEffect(() => {
     let live = true;
     setLoaded(false);
+    setWsMissing(false);
+    if (wsSlug && !canAccessWorkspace(me, wsSlug)) {
+      const pick = pickWorkspace(me);
+      if (pick && pick.slug !== wsSlug) {
+        navRef.current(`/w/${pick.slug}/home`, { replace: true });
+        return;
+      }
+      if (!me.workspaces.length) {
+        setWsMissing(true);
+        setLoaded(true);
+        return;
+      }
+    }
     Promise.all([
       get(`/workspaces/${wsSlug}`),
       get(`/w/${wsSlug}/apps`).catch(() => []),
@@ -167,12 +182,19 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
         setLoaded(true);
       })
       .catch(() => {
-        if (live) navRef.current('/', { replace: true });
+        if (!live) return;
+        const pick = pickWorkspace(me);
+        if (pick && pick.slug !== wsSlug) {
+          navRef.current(`/w/${pick.slug}/home`, { replace: true });
+          return;
+        }
+        setWsMissing(true);
+        setLoaded(true);
       });
     return () => {
       live = false;
     };
-  }, [wsSlug]);
+  }, [wsSlug, me]);
 
   const perms = useMemo(() => new Set(ws?.permissions || []), [ws]);
   const can = useCallback((p: string) => perms.has(p), [perms]);
@@ -270,7 +292,17 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
     if (activeApp && !visited.has(activeApp)) setVisited(new Set(visited).add(activeApp));
   }, [activeApp, visited]);
 
-  if (!ws || !loaded) return <div className="mk" data-theme={theme} />;
+  if (!loaded) return <div className="mk" data-theme={theme} />;
+  if (wsMissing || !ws)
+    return (
+      <div className="login" data-theme={theme}>
+        <div className="login-card">
+          {me.workspaces.length
+            ? 'That workspace is not available. Open one from the menu after refresh, or contact your administrator.'
+            : 'You are not a member of any workspace yet.'}
+        </div>
+      </div>
+    );
 
   const focusApp = focusMode && activeApp ? apps.find((a) => a.slug === activeApp && a.kind === 'app') : null;
 

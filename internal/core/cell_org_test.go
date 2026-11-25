@@ -35,3 +35,36 @@ func TestEnsureDefaultWorkspace_idempotent(t *testing.T) {
 		t.Fatal("owner on Default workspace should be able to create workspaces")
 	}
 }
+
+func TestAttachDefaultWorkspaceAdmins_healsMember(t *testing.T) {
+	pool, cfg, st := testdb.Open(t, "cell_ws_admins")
+	cfg.Cell.Mode = true
+	s := New(pool, st, cfg)
+	ctx := org.WithContext(context.Background(), org.DefaultID)
+	oid := org.DefaultID
+	uid, err := s.UpsertCellUser(ctx, "admin@example.com", "a1", "owner", oid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.EnsureDefaultWorkspace(ctx, oid, ""); err != nil {
+		t.Fatal(err)
+	}
+	if s.IsMember(ctx, mustDefaultWSID(t, s, ctx, oid), uid) {
+		t.Fatal("want no member until attach")
+	}
+	if err := s.AttachDefaultWorkspaceAdmins(ctx, oid); err != nil {
+		t.Fatal(err)
+	}
+	if !s.IsMember(ctx, mustDefaultWSID(t, s, ctx, oid), uid) {
+		t.Fatal("want member after attach")
+	}
+}
+
+func mustDefaultWSID(t *testing.T, s *Service, ctx context.Context, oid org.ID) string {
+	t.Helper()
+	var id string
+	if err := s.DB.QueryRow(ctx, `select id::text from flutics.workspaces where org_id = $1 and slug = 'default'`, oid.String()).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
