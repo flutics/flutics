@@ -13,6 +13,7 @@ import {
 
 const memberCtx: SettingsCtx = {
   can: () => false,
+  canOrg: () => false,
   me: { user: {}, workspaces: [], prefs: {}, can_create_workspace: false, instance_admin: false, content_url: '', toolchain: '' },
   ws: { id: '1', slug: 'w', name: 'W', org: 'O', members: 1, groups: 0, apps: 0 },
 };
@@ -24,7 +25,14 @@ const wsAdminCtx: SettingsCtx = {
 
 const instCtx: SettingsCtx = {
   ...wsAdminCtx,
+  canOrg: () => true,
   me: { ...wsAdminCtx.me, instance_admin: true },
+};
+
+const orgCtx: SettingsCtx = {
+  ...memberCtx,
+  canOrg: (p) => p === 'users:read',
+  me: { ...memberCtx.me, org_permissions: ['users:read'] },
 };
 
 describe('settings registry', () => {
@@ -55,11 +63,14 @@ describe('settings registry', () => {
     registerSettingsPage({ section: 'account', key: 'a', label: 'A', order: 10, visible: () => true, element: () => null as any });
     registerSettingsPage({ section: 'workspace', key: 'w', label: 'W', order: 10, visible: () => true, element: () => null as any });
     registerSettingsPage({ section: 'instance', key: 'i', label: 'I', order: 10, visible: () => true, element: () => null as any });
+    registerSettingsPage({ section: 'org', key: 'o', label: 'O', order: 10, visible: () => true, element: () => null as any });
     assert.equal(settingsPages(memberCtx).account.length, 1);
     assert.equal(settingsPages(memberCtx).workspace.length, 0);
     assert.equal(settingsPages(wsAdminCtx).workspace.length, 1);
     assert.equal(settingsPages(wsAdminCtx).instance.length, 0);
     assert.equal(settingsPages(instCtx).instance.length, 1);
+    assert.equal(settingsPages(orgCtx).org.length, 1);
+    assert.equal(settingsPages(memberCtx).org.length, 0);
   });
 
   it('page visible cannot widen section', () => {
