@@ -80,16 +80,22 @@ func (s *Service) ReplaceOrgSubjectGrants(ctx context.Context, scopeType string,
 	defer tx.Rollback(ctx)
 
 	if !useGrantSync {
-		del := `delete from flutics.access_grants where org_id = $1 and scope_type = $2 and subject_type = $3 and subject_id = $4`
-		args := []any{oid, scopeType, subjectType, subjectID}
-		if scopeID == nil {
-			del += ` and scope_id is null`
+		if workspaceMirror {
+			if err := s.purgeWorkspaceSubjectAccessGrants(ctx, tx, *scopeID, subjectType, subjectID); err != nil {
+				return err
+			}
 		} else {
-			del += ` and scope_id = $5`
-			args = append(args, *scopeID)
-		}
-		if _, err := tx.Exec(ctx, del, args...); err != nil {
-			return err
+			del := `delete from flutics.access_grants where org_id = $1 and scope_type = $2 and subject_type = $3 and subject_id = $4`
+			args := []any{oid, scopeType, subjectType, subjectID}
+			if scopeID == nil {
+				del += ` and scope_id is null`
+			} else {
+				del += ` and scope_id = $5`
+				args = append(args, *scopeID)
+			}
+			if _, err := tx.Exec(ctx, del, args...); err != nil {
+				return err
+			}
 		}
 		for _, roleID := range roleIDs {
 			var sid any
