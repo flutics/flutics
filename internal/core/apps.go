@@ -389,7 +389,12 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 		return nil, err
 	}
 	tx.Exec(ctx, `set local lock_timeout = '10s'`)
+	var postImport []manifest.Step
 	for _, st := range plan.Steps {
+		if st.Op == "post_import_hooks" {
+			postImport = append(postImport, st)
+			continue
+		}
 		if err := execPlanStep(ctx, tx, st, n, m.Tables); err != nil {
 			return res, &Error{Status: 422, Msg: fmt.Sprintf("migration step %s %s failed: %v", st.Op, st.Target, pgMessage(err)), Detail: res}
 		}
@@ -451,6 +456,11 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	}
 	if err := syncImporterPrivileges(ctx, tx, appID); err != nil {
 		return nil, err
+	}
+	for _, st := range postImport {
+		if err := execPlanStep(ctx, tx, st, n, m.Tables); err != nil {
+			return res, &Error{Status: 422, Msg: fmt.Sprintf("migration step %s %s failed: %v", st.Op, st.Target, pgMessage(err)), Detail: res}
+		}
 	}
 	if err := syncExporterPrivileges(ctx, tx, appID); err != nil {
 		return nil, err
@@ -629,7 +639,7 @@ func typecheckQueries(ctx context.Context, tx pgx.Tx, schema string, c *manifest
 }
 
 func execPlanStep(ctx context.Context, tx pgx.Tx, st manifest.Step, n manifest.Names, tables []*manifest.Table) error {
-	if st.Op == "migrate_data" {
+	if st.Op == "migrate_data" || st.Op == "post_import_hooks" {
 		return execMigrationBypassRLS(ctx, tx, n, tables, nil, st.SQL)
 	}
 	if st.Op == "rename_table" {

@@ -247,7 +247,7 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 		diffTable(p, ot, t, n)
 	}
 	for _, t := range pendingHooks {
-		addTableHooks(p, t, n)
+		addTableHooks(p, t, n, "post_import_hooks")
 	}
 	if old != nil {
 		for _, ot := range old.Tables {
@@ -624,7 +624,7 @@ func queueTableHooks(fresh bool, pending *[]*Table, t *Table, p *Plan, n Names) 
 	addTableHooks(p, t, n)
 }
 
-func addTableHooks(p *Plan, t *Table, n Names) {
+func addTableHooks(p *Plan, t *Table, n Names, op ...string) {
 	if len(t.Hooks) == 0 {
 		return
 	}
@@ -632,7 +632,11 @@ func addTableHooks(p *Plan, t *Table, n Names) {
 	for _, stmt := range t.Hooks {
 		sqls = append(sqls, strings.ReplaceAll(stmt, "{schema}", n.Schema))
 	}
-	p.add(Step{Op: "migrate_data", Target: t.Name + " hooks", SQL: sqls})
+	stepOp := "migrate_data"
+	if len(op) > 0 && op[0] != "" {
+		stepOp = op[0]
+	}
+	p.add(Step{Op: stepOp, Target: t.Name + " hooks", SQL: sqls})
 }
 
 func diffTable(p *Plan, ot, t *Table, n Names) {
