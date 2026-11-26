@@ -305,8 +305,14 @@ func (s *Service) ListMembers(ctx context.Context, wsID string) ([]*User, error)
 		}
 	}
 	grows.Close()
-	rrows, err := s.DB.Query(ctx, `select rb.subject_id, r.id, r.name from flutics.role_bindings rb join flutics.roles r on r.id = rb.role_id
-		where rb.workspace_id = $1 and rb.subject_type = 'user' order by r.position`, wsID)
+	var rrows pgx.Rows
+	if s.Cfg.ReadAccessGrants() {
+		rrows, err = s.DB.Query(ctx, `select ag.subject_id, r.id, r.name from flutics.access_grants ag join flutics.roles r on r.id = ag.role_id
+			where ag.scope_type = 'workspace' and ag.scope_id = $1 and ag.subject_type = 'user' order by r.position`, wsID)
+	} else {
+		rrows, err = s.DB.Query(ctx, `select rb.subject_id, r.id, r.name from flutics.role_bindings rb join flutics.roles r on r.id = rb.role_id
+			where rb.workspace_id = $1 and rb.subject_type = 'user' order by r.position`, wsID)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -750,8 +756,21 @@ func (s *Service) ListGroups(ctx context.Context, wsID string) ([]*Group, error)
 		}
 	}
 	mrows.Close()
-	rrows, err := s.DB.Query(ctx, `select rb.subject_id, r.id, r.name from flutics.role_bindings rb join flutics.roles r on r.id = rb.role_id
-		where rb.workspace_id = $1 and rb.subject_type = 'group' order by r.position, r.name`, wsID)
+	var rrows pgx.Rows
+	if s.Cfg.ReadAccessGrants() {
+		rrows, err = s.DB.Query(ctx, `select gb.group_id, r.id, r.name from (
+			select subject_id::text as group_id, role_id from flutics.access_grants
+			where scope_type = 'workspace' and scope_id = $1 and subject_type = 'group'
+			union all
+			select g.id::text, ag.role_id from flutics.access_grants ag
+			join flutics.org_groups og on og.id = ag.subject_id
+			join flutics.groups g on g.workspace_id = $1 and g.org_id = og.org_id and g.slug = og.slug
+			where ag.scope_type = 'workspace' and ag.scope_id = $1 and ag.subject_type = 'org_group'
+		) gb join flutics.roles r on r.id = gb.role_id order by r.position, r.name`, wsID)
+	} else {
+		rrows, err = s.DB.Query(ctx, `select rb.subject_id, r.id, r.name from flutics.role_bindings rb join flutics.roles r on r.id = rb.role_id
+			where rb.workspace_id = $1 and rb.subject_type = 'group' order by r.position, r.name`, wsID)
+	}
 	if err != nil {
 		return nil, err
 	}

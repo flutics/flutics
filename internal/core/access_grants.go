@@ -12,6 +12,47 @@ type grantDB interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
+// workspaceUserRoleBindingExists checks a user/role pair at workspace scope.
+func (s *Service) workspaceUserRoleBindingExists(ctx context.Context, q grantDB, wsID, userID, roleID string) (bool, error) {
+	if s.Cfg.WriteAccessGrantsOnly() {
+		var ok bool
+		err := q.QueryRow(ctx, `select exists(
+			select 1 from flutics.access_grants
+			where scope_type = 'workspace' and scope_id = $1
+			  and subject_type = 'user' and subject_id = $2 and role_id = $3)`,
+			wsID, userID, roleID).Scan(&ok)
+		return ok, err
+	}
+	var ok bool
+	err := q.QueryRow(ctx, `select exists(select 1 from flutics.role_bindings
+		where workspace_id = $1 and subject_type = 'user' and subject_id = $2 and role_id = $3)`,
+		wsID, userID, roleID).Scan(&ok)
+	return ok, err
+}
+
+// workspaceUserHasRoleGrant is true if the user has any workspace-scoped grant.
+func (s *Service) workspaceUserHasRoleGrant(ctx context.Context, q grantDB, wsID, userID string) (bool, error) {
+	if s.Cfg.WriteAccessGrantsOnly() {
+		var ok bool
+		err := q.QueryRow(ctx, `select exists(
+			select 1 from flutics.access_grants
+			where scope_type = 'workspace' and scope_id = $1
+			  and subject_type = 'user' and subject_id = $2)`,
+			wsID, userID).Scan(&ok)
+		return ok, err
+	}
+	var ok bool
+	err := q.QueryRow(ctx, `select exists(select 1 from flutics.role_bindings
+		where workspace_id = $1 and subject_type = 'user' and subject_id = $2)`,
+		wsID, userID).Scan(&ok)
+	return ok, err
+}
+
+// MirrorWorkspaceRoleBinding inserts one access_grants row (bootstrap and dual-write).
+func (s *Service) MirrorWorkspaceRoleBinding(ctx context.Context, q grantDB, wsID, subjectType, subjectID, roleID string) error {
+	return s.mirrorWorkspaceRoleBinding(ctx, q, wsID, subjectType, subjectID, roleID)
+}
+
 // mirrorWorkspaceRoleBinding inserts one access_grants row for a workspace binding (dual-write).
 func (s *Service) mirrorWorkspaceRoleBinding(ctx context.Context, q grantDB, wsID, subjectType, subjectID, roleID string) error {
 	if !s.Cfg.DualWriteAccessGrants() {
