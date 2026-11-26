@@ -13,11 +13,12 @@ const sectionTitles: Record<SettingsSection, string> = {
   account: 'Account',
   workspace: 'Workspace',
   instance: 'Instance',
+  org: 'Organization',
 };
 
 function useSettingsCtx() {
-  const { can, me, ws } = useShell();
-  return useMemo(() => ({ can, me, ws }), [can, me, ws]);
+  const { can, canOrg, me, ws } = useShell();
+  return useMemo(() => ({ can, canOrg, me, ws }), [can, canOrg, me, ws]);
 }
 
 export function SettingsIndex() {
@@ -63,7 +64,7 @@ export function SettingsLayout() {
     : firstSettingsPath(ctx) || '';
 
   const menuItems: MenuProps['items'] = [];
-  for (const sec of ['account', 'workspace', 'instance'] as SettingsSection[]) {
+  for (const sec of ['account', 'workspace', 'instance', 'org'] as SettingsSection[]) {
     const list = grouped[sec];
     if (!list.length) continue;
     menuItems.push({

@@ -106,11 +106,9 @@ func (s *Service) deleteWorkspaceRoleBindingGrant(ctx context.Context, q grantDB
 	return err
 }
 
-// deleteWorkspaceSubjectAccessGrants drops mirrored grants for one subject at workspace scope.
-func (s *Service) deleteWorkspaceSubjectAccessGrants(ctx context.Context, q grantDB, wsID, subjectType, subjectID string) error {
-	if !s.Cfg.DualWriteAccessGrants() {
-		return nil
-	}
+// purgeWorkspaceSubjectAccessGrants removes all workspace-scoped grants for one user or group subject,
+// including mirrored org_group rows for directory-linked workspace groups.
+func (s *Service) purgeWorkspaceSubjectAccessGrants(ctx context.Context, q grantDB, wsID, subjectType, subjectID string) error {
 	var orgID string
 	if err := q.QueryRow(ctx, `select org_id::text from flutics.workspaces where id = $1`, wsID).Scan(&orgID); err != nil {
 		return err
@@ -123,8 +121,6 @@ func (s *Service) deleteWorkspaceSubjectAccessGrants(ctx context.Context, q gran
 		return err
 	}
 	if subjectType == "group" {
-		grantSubjectType := "group"
-		grantSubjectID := subjectID
 		if ogID, ok, err := s.orgGroupIDForWorkspaceGroup(ctx, q, orgID, subjectID); err != nil {
 			return err
 		} else if ok {
@@ -136,11 +132,19 @@ func (s *Service) deleteWorkspaceSubjectAccessGrants(ctx context.Context, q gran
 		}
 		_, err := q.Exec(ctx, `delete from flutics.access_grants
 			where org_id = $1 and scope_type = 'workspace' and scope_id = $2
-			  and subject_type = $3 and subject_id = $4`,
-			orgID, wsID, grantSubjectType, grantSubjectID)
+			  and subject_type = 'group' and subject_id = $3`,
+			orgID, wsID, subjectID)
 		return err
 	}
 	return nil
+}
+
+// deleteWorkspaceSubjectAccessGrants drops mirrored grants for one subject at workspace scope.
+func (s *Service) deleteWorkspaceSubjectAccessGrants(ctx context.Context, q grantDB, wsID, subjectType, subjectID string) error {
+	if !s.Cfg.DualWriteAccessGrants() {
+		return nil
+	}
+	return s.purgeWorkspaceSubjectAccessGrants(ctx, q, wsID, subjectType, subjectID)
 }
 
 // deleteWorkspaceScopeAccessGrants removes all workspace-scoped grants for a workspace.
@@ -161,6 +165,9 @@ func (s *Service) syncWorkspaceSubjectAccessGrants(ctx context.Context, tx pgx.T
 	if err := tx.QueryRow(ctx, `select org_id::text from flutics.workspaces where id = $1`, wsID).Scan(&orgID); err != nil {
 		return err
 	}
+	if err := s.purgeWorkspaceSubjectAccessGrants(ctx, tx, wsID, subjectType, subjectID); err != nil {
+		return err
+	}
 	grantSubjectType := subjectType
 	grantSubjectID := subjectID
 	if subjectType == "group" {
@@ -170,12 +177,6 @@ func (s *Service) syncWorkspaceSubjectAccessGrants(ctx context.Context, tx pgx.T
 			grantSubjectType = "org_group"
 			grantSubjectID = ogID
 		}
-	}
-	if _, err := tx.Exec(ctx, `delete from flutics.access_grants
-		where org_id = $1 and scope_type = 'workspace' and scope_id = $2
-		  and subject_type = $3 and subject_id = $4`,
-		orgID, wsID, grantSubjectType, grantSubjectID); err != nil {
-		return err
 	}
 	for _, roleID := range roleIDs {
 		if _, err := tx.Exec(ctx, `insert into flutics.access_grants
