@@ -662,6 +662,9 @@ func (s *Service) SetSubjectRoles(ctx context.Context, wsID, subjectType, subjec
 	if err := s.syncWorkspaceSubjectAccessGrants(ctx, tx, wsID, subjectType, subjectID, roleIDs); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(ctx, `update flutics.workspaces set grants_epoch = grants_epoch + 1 where id = $1`, wsID); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
 }
 
