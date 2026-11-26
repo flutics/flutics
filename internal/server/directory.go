@@ -129,19 +129,18 @@ func (s *Server) addUser(c *Ctx) error {
 	if cellMode && (created || cellUserNeedsCPEnrollment(u)) {
 		ro, ok := core.RequestOrgFrom(c.R.Context())
 		if !ok {
-			return &core.Error{Status: 400, Msg: "org context required"}
+			steps["control_plane"] = "failed"
+			warnings = append(warnings, "User added, but enrollment could not run (org context missing). Try again.")
+		} else {
+			link, cpSteps, cpWarn := s.cellCPInviteAfterAdd(ctx, string(ro.Slug), in.Email, u, created)
+			for k, v := range cpSteps {
+				steps[k] = v
+			}
+			if link != "" {
+				out["enrollment_url"] = link
+			}
+			warnings = append(warnings, cpWarn...)
 		}
-		link, cpSteps, cpWarn, fatal := s.cellCPInviteAfterAdd(ctx, string(ro.Slug), in.Email, u, created)
-		if fatal != nil {
-			return fatal
-		}
-		for k, v := range cpSteps {
-			steps[k] = v
-		}
-		if link != "" {
-			out["enrollment_url"] = link
-		}
-		warnings = append(warnings, cpWarn...)
 	}
 	if len(warnings) > 0 {
 		out["warnings"] = warnings
@@ -167,23 +166,29 @@ func addUserHTTPStatus(created, alreadyMember bool, warnings []string) int {
 }
 
 // ponytail: workspace membership is not rolled back when control-plane enrollment fails; re-POST is idempotent.
-func (s *Server) cellCPInviteAfterAdd(ctx context.Context, orgSlug, email string, u *core.User, created bool) (link string, steps map[string]string, warnings []string, fatal error) {
+func (s *Server) cellCPInviteAfterAdd(ctx context.Context, orgSlug, email string, u *core.User, created bool) (link string, steps map[string]string, warnings []string) {
 	steps = map[string]string{"control_plane": "skipped"}
 	if !(created || cellUserNeedsCPEnrollment(u)) {
-		return "", steps, nil, nil
+		return "", steps, nil
 	}
 	cfg := s.Svc.Cfg.Cell
 	link, status, cpErr := cpadmin.InviteMember(ctx, cfg.CPAdminOrigin, cfg.CPAdminToken, orgSlug, email)
 	if cpErr != nil {
-		if errors.Is(cpErr, context.Canceled) || errors.Is(cpErr, context.DeadlineExceeded) {
-			return "", steps, nil, cpErr
-		}
 		steps["control_plane"] = "failed"
-		warnings = append(warnings, cpInviteWarning(status, cpErr))
-		return "", steps, warnings, nil
+		if errors.Is(cpErr, context.Canceled) || errors.Is(cpErr, context.DeadlineExceeded) {
+			warnings = append(warnings, "User added, but the enrollment request was interrupted. Try again to copy a link.")
+		} else {
+			warnings = append(warnings, cpInviteWarning(status, cpErr))
+		}
+		return "", steps, warnings
+	}
+	if strings.TrimSpace(link) == "" {
+		steps["control_plane"] = "failed"
+		warnings = append(warnings, "User added, but the control plane returned no enrollment link. Try again.")
+		return "", steps, warnings
 	}
 	steps["control_plane"] = "ok"
-	return link, steps, nil, nil
+	return link, steps, nil
 }
 
 func cpInviteWarning(status int, err error) string {

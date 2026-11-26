@@ -46,7 +46,7 @@ func TestCellAddUserCPFailureCases(t *testing.T) {
 	}{
 		{name: "cp_internal", cpStatus: 500, cpBody: `{"error":"internal"}`, wantCPStep: "failed"},
 		{name: "cp_bad_json", cpStatus: 201, cpBody: `not-json`, wantCPStep: "failed"},
-		{name: "cp_empty_link", cpStatus: 201, cpBody: `{"enrollment_url":""}`, wantCPStep: "ok"},
+		{name: "cp_empty_link", cpStatus: 201, cpBody: `{"enrollment_url":""}`, wantCPStep: "failed"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -64,7 +64,7 @@ func TestCellAddUserCPFailureCases(t *testing.T) {
 			var out map[string]any
 			st := cellPostJSON(t, hc, e, hostA, "/api/v1/workspaces/default/users", csrf,
 				map[string]string{"email": email, "name": tc.name}, &out)
-			if st != http.StatusMultiStatus && tc.wantCPStep == "failed" {
+			if st != http.StatusMultiStatus {
 				t.Fatalf("status %d", st)
 			}
 			steps, _ := out["steps"].(map[string]any)
@@ -124,6 +124,9 @@ func TestAddUserHTTPStatus(t *testing.T) {
 	}
 	if got := addUserHTTPStatus(true, false, []string{"warn"}); got != http.StatusMultiStatus {
 		t.Fatalf("warnings: %d", got)
+	}
+	if got := addUserHTTPStatus(false, true, []string{"warn"}); got != http.StatusMultiStatus {
+		t.Fatalf("already member with warnings: %d", got)
 	}
 }
 
