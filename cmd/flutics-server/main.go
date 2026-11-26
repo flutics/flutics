@@ -71,6 +71,9 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 	} else {
 		cfg.Cell = cell
 	}
+	if cfg.Cell.Mode && cfg.Cell.ContentBaseDomain == "" {
+		log.Warn("FLUTICS_CONTENT_BASE_DOMAIN is not set: published apps will not open in cell mode")
+	}
 	if config.IsProduction(cfg.Env) {
 		if err := config.ValidateProduction(cfg); err != nil {
 			return err

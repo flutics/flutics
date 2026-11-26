@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/flutics/flutics/internal/orgdek"
+	"golang.org/x/net/publicsuffix"
 )
 
 // Cell holds FLUTICS_* cell-mode settings (parsed once at startup).
@@ -46,6 +47,15 @@ func envBool(name string) bool {
 	return v == "1" || v == "true" || v == "yes"
 }
 
+// siteOf is the registrable domain of a host name, or the name itself when it has none.
+func siteOf(domain string) string {
+	d := strings.ToLower(strings.TrimSuffix(domain, "."))
+	if site, err := publicsuffix.EffectiveTLDPlusOne(d); err == nil {
+		return site
+	}
+	return d
+}
+
 // LoadCell reads FLUTICS_* env vars. Invalid combinations fail at startup when Mode is true.
 func LoadCell() (Cell, error) {
 	c := Cell{
@@ -64,6 +74,13 @@ func LoadCell() (Cell, error) {
 	}
 	if c.Mode && c.BaseDomain == "" {
 		return c, errors.New("FLUTICS_CELL_MODE requires FLUTICS_CELL_BASE_DOMAIN")
+	}
+	if c.Mode && c.ContentBaseDomain != "" {
+		// App content must never share a site with the shell, or app code could reach its cookies.
+		shell, content := siteOf(c.BaseDomain), siteOf(c.ContentBaseDomain)
+		if strings.ContainsAny(c.ContentBaseDomain, "/:") || shell == content {
+			return c, errors.New("FLUTICS_CONTENT_BASE_DOMAIN must be a bare domain on a different registrable domain from FLUTICS_CELL_BASE_DOMAIN")
+		}
 	}
 	if c.Mode {
 		kek, err := orgdek.LoadKEK()

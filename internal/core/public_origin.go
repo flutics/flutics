@@ -45,6 +45,29 @@ func (s *Service) PublicShellOrigin(ctx context.Context) string {
 	return strings.TrimRight(s.Cfg.PublicURL, "/")
 }
 
+// ContentOriginForSlug is the app content origin for one org. In cell mode with
+// FLUTICS_CONTENT_BASE_DOMAIN each org gets https://{orgSlug}.{contentBaseDomain}.
+func (s *Service) ContentOriginForSlug(slug string) string {
+	base := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(s.Cfg.Cell.ContentBaseDomain)), ".")
+	if !s.Cfg.Cell.Mode || base == "" || slug == "" {
+		return strings.TrimRight(s.Cfg.ContentURL, "/")
+	}
+	scheme := "https"
+	if s.Cfg.InsecureCookies {
+		scheme = "http"
+	}
+	return scheme + "://" + strings.ToLower(slug) + "." + base
+}
+
+// ContentOrigin is ContentOriginForSlug for the request org.
+func (s *Service) ContentOrigin(ctx context.Context) string {
+	var slug string
+	if ro, ok := RequestOrgFrom(ctx); ok {
+		slug = string(ro.Slug)
+	}
+	return s.ContentOriginForSlug(slug)
+}
+
 // ShellAppURL builds the signed-in shell link for an app on the request org's public origin.
 func (s *Service) ShellAppURL(ctx context.Context, wsSlug, appSlug string) string {
 	return approute.ShellURL(s.PublicShellOrigin(ctx), wsSlug, appSlug)
