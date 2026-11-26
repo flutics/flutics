@@ -457,6 +457,29 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	if err := syncImporterPrivileges(ctx, tx, appID); err != nil {
 		return nil, err
 	}
+	if len(postImport) > 0 {
+		sp := []string{manifest.QuoteIdent(n.Schema)}
+		seen := map[string]bool{}
+		for _, im := range imports {
+			if im.export.Kind != "view" {
+				continue
+			}
+			var exSchema string
+			if err := tx.QueryRow(ctx, `select schema_name from flutics.apps where id = $1`, im.exporter.ID).Scan(&exSchema); err != nil {
+				return nil, err
+			}
+			xs := manifest.QuoteIdent("exports_" + exSchema)
+			if seen[xs] {
+				continue
+			}
+			seen[xs] = true
+			sp = append(sp, xs)
+		}
+		sp = append(sp, "flutics_rt", "pg_catalog")
+		if _, err := tx.Exec(ctx, fmt.Sprintf("set local search_path = %s", strings.Join(sp, ", "))); err != nil {
+			return nil, err
+		}
+	}
 	for _, st := range postImport {
 		if err := execPlanStep(ctx, tx, st, n, m.Tables); err != nil {
 			return res, &Error{Status: 422, Msg: fmt.Sprintf("migration step %s %s failed: %v", st.Op, st.Target, pgMessage(err)), Detail: res}
