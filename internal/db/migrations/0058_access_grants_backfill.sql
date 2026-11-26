@@ -29,7 +29,7 @@ left join lateral (
            lower(regexp_replace(regexp_replace(trim(g.external_id), '[^a-zA-Z0-9]+', '-', 'g'), '(^-+|-+$)', '', 'g'))
          else g.slug
        end
-  where rb.subject_type = 'group' and g.id = rb.subject_id
+  where rb.subject_type = 'group' and g.id = rb.subject_id and g.org_id = rb.org_id
   limit 1
 ) og on true
 on conflict do nothing;
