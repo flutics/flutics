@@ -6,7 +6,7 @@
 - **Operator logs (cell):** Postgres-backed store for `http.access` and ERROR logs; cell admins query via `GET /_cell/v1/operator/logs` (Bearer cell token). Env `FLUTICS_OPERATOR_LOG_STORE` (default on) and `FLUTICS_OPERATOR_LOG_RETENTION_DAYS` (default 7).
 
 ### Fixed
-- **Publish (cell):** set transaction-local `flutics.org_id` at publish start so FORCE RLS tables (including `blobs`) accept inserts.
+- **Publish (cell):** resolve `org_id` from the target workspace when the request context has no tenant org (CLI/PAT publish), and set transaction-local `flutics.org_id`.
 - **Publish:** run query typecheck after `post_import_hooks` so hook-created objects are visible at prepare time.
 - **Publish:** `post_import_hooks` run with exporter export schemas on `search_path` so hooks can reference imported views unqualified.
 - **Publish:** Fresh-publish table hooks run as `post_import_hooks` after import privileges so hooks can use imported export views.
