@@ -53,6 +53,7 @@ func main() {
 		return
 	}
 	cfg := config.Load()
+	rbac.SetGrantsV2Mode(cfg.GrantsV2)
 	level := slog.LevelInfo
 	level.UnmarshalText([]byte(cfg.LogLevel))
 	log := logx.New(level, cfg.LogFormat)
