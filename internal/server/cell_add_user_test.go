@@ -74,6 +74,26 @@ func TestCellAddUserMissingCPConfig(t *testing.T) {
 	}
 }
 
+func TestCellAddUserCPUnauthorized(t *testing.T) {
+	e, slugA, _ := setupCellTwoOrgs(t)
+	hostA := cellHost(slugA, e.svc.Cfg.Cell.BaseDomain)
+	cpSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":"unauthorized"}`))
+	}))
+	t.Cleanup(cpSrv.Close)
+	e.svc.Cfg.Cell.CPAdminOrigin = cpSrv.URL
+	e.svc.Cfg.Cell.CPAdminToken = "wrong-token"
+
+	hc, csrf := cellLogin(t, e, hostA, e.users["a"].Email)
+	st := cellPostJSON(t, hc, e, hostA, "/api/v1/workspaces/default/users", csrf,
+		map[string]string{"email": "bad-cp-tok@example.com", "name": "X"}, nil)
+	if st != http.StatusServiceUnavailable {
+		t.Fatalf("want 503, got %d", st)
+	}
+}
+
 func TestCellAddUserReturnsEnrollmentURL(t *testing.T) {
 	e, slugA, _ := setupCellTwoOrgs(t)
 	hostA := cellHost(slugA, e.svc.Cfg.Cell.BaseDomain)

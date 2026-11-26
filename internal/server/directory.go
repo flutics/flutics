@@ -105,7 +105,7 @@ func (s *Server) addUser(c *Ctx) error {
 		"id": u.ID, "email": u.Email, "name": u.Name, "kind": u.Kind, "status": u.Status, "source": u.Source,
 		"created_at": u.CreatedAt, "groups": u.Groups, "roles": u.Roles,
 	}
-	if cellMode && created {
+	if cellMode && (created || cellUserNeedsCPEnrollment(u)) {
 		ro, ok := core.RequestOrgFrom(c.R.Context())
 		if !ok {
 			return &core.Error{Status: 400, Msg: "org context required"}
@@ -129,6 +129,14 @@ func (s *Server) addUser(c *Ctx) error {
 	return c.JSON(201, out)
 }
 
+// cellUserNeedsCPEnrollment is true for invite-sourced users not yet linked via cloud handoff.
+func cellUserNeedsCPEnrollment(u *core.User) bool {
+	if u == nil || u.Source != "invite" {
+		return false
+	}
+	return u.ExternalID == nil || strings.TrimSpace(*u.ExternalID) == ""
+}
+
 func mapCPInviteErr(status int, err error) error {
 	msg := strings.TrimSpace(err.Error())
 	if msg == "" {
@@ -142,7 +150,7 @@ func mapCPInviteErr(status int, err error) error {
 	case 409:
 		return &core.Error{Status: 409, Msg: msg}
 	case 401, 403:
-		return &core.Error{Status: 503, Msg: "user enrollment is temporarily unavailable"}
+		return &core.Error{Status: 503, Msg: "control plane admin token rejected; check FLUTICS_CP_ADMIN_TOKEN configuration"}
 	case 502, 503, 504:
 		return &core.Error{Status: 502, Msg: "control plane did not respond; try again"}
 	default:
