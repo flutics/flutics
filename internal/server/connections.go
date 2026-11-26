@@ -6,6 +6,7 @@ func (s *Server) listConnections(c *Ctx) error {
 	if err != nil {
 		return err
 	}
+	cs = s.Svc.FilterConnectionsByView(c.R.Context(), c.P.UserID, c.WS.ID, cs)
 	return c.OK(connectionsForCaller(c, cs))
 }
 
