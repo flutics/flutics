@@ -7,6 +7,7 @@
 
 ### Fixed
 - **Publish:** grant SELECT on approved import export views to the migrator role (`current_user`) so `post_import_hooks` can read them after `reset role`, not only the app runtime role.
+- **Publish (cell):** apply import export view grants as the exporter runtime role (view owner) so the cell migrator can grant cross-app SELECT.
 - **Publish (cell):** resolve `org_id` from the target workspace when the request context has no tenant org (CLI/PAT publish), and set transaction-local `flutics.org_id`.
 - **Publish:** run query typecheck after `post_import_hooks` so hook-created objects are visible at prepare time.
 - **Publish:** `post_import_hooks` run with exporter export schemas on `search_path` so hooks can reference imported views unqualified.
