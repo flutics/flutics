@@ -178,6 +178,22 @@ func (s *Service) syncManifestGrants(ctx context.Context, q querier, appID strin
 	return nil
 }
 
+// withExporterRole runs fn as the exporter app's runtime role (export view owner).
+func withExporterRole(ctx context.Context, q querier, exSchema string, fn func() error) error {
+	exR := manifest.QuoteIdent(exSchema + "_rt")
+	if _, err := q.Exec(ctx, fmt.Sprintf("grant %s to current_user", exR)); err != nil {
+		return err
+	}
+	if _, err := q.Exec(ctx, "set local role "+exR); err != nil {
+		return err
+	}
+	err := fn()
+	if _, rrErr := q.Exec(ctx, "reset role"); rrErr != nil && err == nil {
+		return rrErr
+	}
+	return err
+}
+
 // syncImporterPrivileges grants SELECT on each allowed imported view to the
 // importer's runtime role and revokes it otherwise. Views are the only cross-app
 // database privilege; writes always go through the exporter's actions.
@@ -225,24 +241,29 @@ func syncImporterPrivileges(ctx context.Context, q querier, importerID string) e
 			return err
 		}
 		mig := manifest.QuoteIdent(migrator)
-		if st == "approved" {
-			if _, err := q.Exec(ctx, fmt.Sprintf("grant usage on schema %s to %s", xs, role)); err != nil {
-				return err
+		if err := withExporterRole(ctx, q, x.exSchema, func() error {
+			if st == "approved" {
+				if _, err := q.Exec(ctx, fmt.Sprintf("grant usage on schema %s to %s", xs, role)); err != nil {
+					return err
+				}
+				if _, err := q.Exec(ctx, fmt.Sprintf("grant select on %s to %s", view, role)); err != nil {
+					return err
+				}
+				// post_import_hooks run as current_user after reset role, not the app rt role.
+				if _, err := q.Exec(ctx, fmt.Sprintf("grant select on %s to %s", view, mig)); err != nil {
+					return err
+				}
+				return nil
 			}
-			if _, err := q.Exec(ctx, fmt.Sprintf("grant select on %s to %s", view, role)); err != nil {
-				return err
-			}
-			// post_import_hooks run as current_user after reset role, not the app rt role.
-			if _, err := q.Exec(ctx, fmt.Sprintf("grant select on %s to %s", view, mig)); err != nil {
-				return err
-			}
-		} else {
 			if _, err := q.Exec(ctx, fmt.Sprintf("revoke all on %s from %s", view, role)); err != nil {
 				return err
 			}
 			if _, err := q.Exec(ctx, fmt.Sprintf("revoke all on %s from %s", view, mig)); err != nil {
 				return err
 			}
+			return nil
+		}); err != nil {
+			return err
 		}
 	}
 	return nil
