@@ -4,6 +4,8 @@
 
 ### Fixed
 - **Grants v2 write:** IdP reconcile, bootstrap Owner bind, directory list/owner checks, and membership drop logic use `access_grants` when `FLUTICS_GRANTS_V2=write`.
+- **OAuth CIMD (multi-org cell):** `oauth_clients` primary key is `(org_id, id)` with composite FKs on grants/tokens; org-scoped CIMD cache.
+- **CI:** `Go test` workflow runs `go vet` and `go test ./...` on every PR and push to `main`.
 - **Cell API:** HTTP tests and contract doc for `GET /_cell/v1/orgs/{slug}/access-grants` (retro PR 41).
 - **RBAC:** built-in Admin excludes `billing:manage` (view only) now that Billing is in the catalog.
 - **OAuth CIMD (ChatGPT):** accept metadata documents that declare `private_key_jwt` when `token_endpoint_auth_methods_supported` includes `none`; register as a public client with PKCE. Advertise and return RFC 9207 `iss` on authorization redirects. Short negative cache for failed CIMD fetches.
