@@ -49,6 +49,7 @@ func TestOAuthCIMDLookupInjectedFetcher(t *testing.T) {
 		t.Fatal("redirects")
 	}
 
+	clearOAuthCIMDCache(t)
 	s.OAuthCIMDFetch = func(context.Context, string) (*oauthCIMDMetadata, error) {
 		return &oauthCIMDMetadata{ClientID: "https://other.example/x", RedirectURIs: []string{"https://clients.example.test/callback"}}, nil
 	}
@@ -56,6 +57,7 @@ func TestOAuthCIMDLookupInjectedFetcher(t *testing.T) {
 		t.Fatalf("mismatch: %q", reason)
 	}
 
+	clearOAuthCIMDCache(t)
 	s.OAuthCIMDFetch = func(context.Context, string) (*oauthCIMDMetadata, error) {
 		return &oauthCIMDMetadata{
 			ClientID: doc, RedirectURIs: []string{"https://evil.example/cb"}, TokenEndpointAuthMethod: "none",
@@ -64,4 +66,12 @@ func TestOAuthCIMDLookupInjectedFetcher(t *testing.T) {
 	if !s.OAuthRedirectOK(ctx, doc, "https://clients.example.test/callback") {
 		t.Fatal("expected redirect mismatch")
 	}
+}
+
+func clearOAuthCIMDCache(t *testing.T) {
+	t.Helper()
+	oauthCIMDCache.Range(func(k, _ any) bool {
+		oauthCIMDCache.Delete(k)
+		return true
+	})
 }
