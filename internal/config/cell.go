@@ -19,8 +19,24 @@ type Cell struct {
 	CPPublicKeysJSON  string
 	CPAdminOrigin     string
 	CPAdminToken      string
+	ManagedPolicy     string // FLUTICS_MANAGED_POLICY: self (default) | operator
 	KEK               orgdek.KEK
 	KEKConfigured     bool
+}
+
+const (
+	ManagedPolicySelf     = "self"
+	ManagedPolicyOperator = "operator"
+)
+
+// ParseManagedPolicy normalizes FLUTICS_MANAGED_POLICY; default self.
+func ParseManagedPolicy(s string) string {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case ManagedPolicyOperator:
+		return ManagedPolicyOperator
+	default:
+		return ManagedPolicySelf
+	}
 }
 
 func envBool(name string) bool {
@@ -40,6 +56,7 @@ func LoadCell() (Cell, error) {
 		CPPublicKeysJSON:  strings.TrimSpace(os.Getenv("FLUTICS_CP_PUBLIC_KEYS")),
 		CPAdminOrigin:     strings.TrimSpace(os.Getenv("FLUTICS_CP_ADMIN_ORIGIN")),
 		CPAdminToken:      strings.TrimSpace(os.Getenv("FLUTICS_CP_ADMIN_TOKEN")),
+		ManagedPolicy:     ParseManagedPolicy(os.Getenv("FLUTICS_MANAGED_POLICY")),
 	}
 	if c.Mode && c.BaseDomain == "" {
 		return c, errors.New("FLUTICS_CELL_MODE requires FLUTICS_CELL_BASE_DOMAIN")
