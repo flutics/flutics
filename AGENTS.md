@@ -89,7 +89,7 @@ full-page screenshots to `docs/screenshots/23-25`.
 - **Site.** `.github/workflows/site.yml` deploys `site/` to Cloudflare Pages on
   `main` and posts a preview URL on PRs. Without the Cloudflare secrets it
   builds and skips the deploy.
-- **Prod.** `app.flutics.net` runs `flutics/flutics:latest`; Render auto-deploys
+- **Prod.** `app.flutics.com` runs `flutics/flutics:latest`; Render auto-deploys
   the demo from `render.yaml` on every commit. `Dockerfile.aio` (all-in-one)
   is built `FROM` the `Dockerfile` (two-process) image, so the web bundle and
   the Go binaries are compiled once; the release publishes both.
@@ -101,7 +101,7 @@ full-page screenshots to `docs/screenshots/23-25`.
 
 Several agents work this repository at once. The roadmap and the plan
 checklists live in the plans app (`main` workspace,
-https://app.flutics.net/w/main/apps/plans); the HTML under `plans/` is the prose.
+https://app.flutics.com/w/main/apps/plans); the HTML under `plans/` is the prose.
 
 **Read the item in the Plans app first.** The HTML gives the plan, but live
 status, notes, blockers and who holds an item are in the app. Over the remote

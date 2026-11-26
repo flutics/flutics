@@ -115,7 +115,7 @@ The [`render.yaml`](render.yaml) Blueprint runs the public demo (shell at
    Credentials**, connect **Cursor Origin** (not a GitHub mirror if you want
    auto-deploy on push).
 2. **New → Blueprint**, select repo `flutics/flutics` from Origin
-   (`https://origin.cursor.com/git/flutics/flutics`), branch `main`.
+   (`https://github.com/flutics/flutics`), branch `main`.
 3. Set **`FLUTICS_SEED_PASSWORD`** on `flutics-demo` when prompted (`sync: false` in
    the Blueprint).
 4. After the first deploy, sign in with the seeded admin email and that password
@@ -249,11 +249,11 @@ instead of seeding a demo workspace, and does not start a database container.
 
 ## Build an app
 
-**Hosted cell org (e.g. `https://acme.flutics.com`):**
+**Hosted cell org (e.g. `https://demo.flutics.com`):**
 
 ```bash
 go build -o flutics ./cmd/flutics
-flutics login --url https://acme.flutics.com   # browser OAuth; or flutics login --url … --token flt_pat_…
+flutics login --url https://demo.flutics.com   # browser OAuth; or flutics login --url … --token flt_pat_…
 flutics workspace use default
 flutics publish                                    # from the app directory (flutics.yaml + src)
 flutics users invite teammate@example.com          # enrollment link printed when the control plane is wired
