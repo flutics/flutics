@@ -676,6 +676,7 @@ Existing per-workspace providers and tokens keep working; migration 0044 promote
 - **Org roles** (`GET/POST/PATCH/DELETE /api/v1/org/roles`): org-scoped role catalog (custom roles are org-wide; built-ins per org).
 - **Org grants** (`GET/PUT /api/v1/org/grants`): list or replace one subject’s grants at org, workspace, or folder scope (`access_grants`, dual-write to `role_bindings` when `FLUTICS_GRANTS_V2` is not `write`).
 - **Org billing** (`GET/PATCH /api/v1/org/billing`, managed cell + `FLUTICS_MANAGED_POLICY=operator`): proxies to control plane `/org/v1/orgs/{slug}/billing` with a short-lived signed assertion (`FLUTICS_CELL_BILLING_ASSERTION_KEY`, `FLUTICS_CP_ORG_ORIGIN`).
+- **Operator logs** (`GET /_cell/v1/operator/logs`, cell mode + cell admin Bearer token): query persisted access and error logs (not exposed on `/api/v1`).
 - **`GET /api/v1/me`**: also returns `cell_mode`, `managed_policy`, and `org_permissions` (union for org API authz in the shell).
 - **Access grants (migration 0056):** scoped grant rows for org/workspace/folder RBAC.
   `FLUTICS_GRANTS_V2=off` (default) resolves permissions from `role_bindings` only; `dual-write`
@@ -1366,3 +1367,5 @@ Settings. Upgrade every instance before rotating.
 | `FLUTICS_CELL_MODE`, `FLUTICS_CELL_BASE_DOMAIN`, … | off; see [docs/cell-contract-v1.md](docs/cell-contract-v1.md). When on, tenant UI/API/MCP requests resolve org from `Host: {slug}.{FLUTICS_CELL_BASE_DOMAIN}`; OAuth/MCP metadata uses that org origin (not `FLUTICS_PUBLIC_URL`). `FLUTICS_CP_ADMIN_ORIGIN` and `FLUTICS_CP_ADMIN_TOKEN` let the cell call `POST /admin/v1/orgs/{slug}/members` for Settings → Add user enrollment links. If enrollment fails after the user is added locally, `POST /api/v1/workspaces/{slug}/users` returns HTTP 207 with `added`, `steps`, and `warnings` (never a hard error when the member exists). `/healthz` and `/_cell/v1/*` (except handoff) bypass host lookup. |
 | `FLUTICS_CELL_MASTER_KEY`, `FLUTICS_CELL_MASTER_KEY_PREVIOUS` | Cell mode only: 32-byte KEK (base64, hex, or raw) wrapping per-org DEKs. Required in production when `FLUTICS_CELL_MODE` is on. Optional previous key during KEK rotation; call `POST /_cell/v1/kek/rewrap` before dropping it. |
 | `FLUTICS_MANAGED_POLICY` | `self` (default); `operator` reserved for cloud-managed cells (locks instance settings UI in a later release). Default `self` preserves today’s behavior. |
+| `FLUTICS_OPERATOR_LOG_STORE` | on when Postgres is available; set `off` to skip persisting operator logs. Captures `http.access` and ERROR logs via a slog tee (secrets redacted; no bodies). |
+| `FLUTICS_OPERATOR_LOG_RETENTION_DAYS` | 7; trims operator log rows by age and caps at 50k rows. |

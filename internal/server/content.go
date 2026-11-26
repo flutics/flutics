@@ -83,6 +83,9 @@ func (s *Server) contentMiddleware(next http.Handler) http.Handler {
 			if rm.AppSlug != "" {
 				attrs = append(attrs, "app_slug", rm.AppSlug)
 			}
+			if rm.CorrelationID != "" {
+				attrs = append(attrs, "request_id", rm.CorrelationID)
+			}
 			s.log.InfoContext(r.Context(), "http.access", attrs...)
 		}()
 		reqID := logx.RequestID(r.Header.Get("X-Request-Id"), events.NewID)
