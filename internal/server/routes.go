@@ -821,6 +821,9 @@ func publishResponse(c *Ctx, res *core.PublishResult, err error) error {
 			}
 			return c.JSON(e.Status, core.APIErrorBody(e))
 		}
+		if c.s != nil && c.s.log != nil {
+			c.s.log.Error("publish failed", "path", c.R.URL.Path, "err", err)
+		}
 		return c.JSON(500, core.APIErrorBody(&core.Error{Status: 500, Code: "internal_error", Msg: err.Error()}))
 	}
 	status := 200
