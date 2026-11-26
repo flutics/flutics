@@ -769,18 +769,32 @@ func (s *Service) UpdateGroup(ctx context.Context, wsID, groupID string, name, d
 }
 
 func (s *Service) DeleteGroup(ctx context.Context, wsID, groupID string) error {
-	tag, err := s.DB.Exec(ctx, `delete from flutics.groups where id = $1 and workspace_id = $2`, groupID, wsID)
-	if err == nil && tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
+	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return err
 	}
-	if err := s.deleteWorkspaceSubjectAccessGrants(ctx, s.DB, wsID, "group", groupID); err != nil {
+	defer tx.Rollback(ctx)
+	var exists bool
+	if err := tx.QueryRow(ctx, `select exists(select 1 from flutics.groups where id = $1 and workspace_id = $2)`, groupID, wsID).Scan(&exists); err != nil {
 		return err
 	}
-	_, err = s.DB.Exec(ctx, `delete from flutics.role_bindings where subject_type='group' and subject_id = $1`, groupID)
-	return err
+	if !exists {
+		return ErrNotFound
+	}
+	if err := s.deleteWorkspaceSubjectAccessGrants(ctx, tx, wsID, "group", groupID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `delete from flutics.role_bindings where subject_type='group' and subject_id = $1`, groupID); err != nil {
+		return err
+	}
+	tag, err := tx.Exec(ctx, `delete from flutics.groups where id = $1 and workspace_id = $2`, groupID, wsID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return tx.Commit(ctx)
 }
 
 // SetGroupMembers replaces a group's members; new members join the workspace unless skipWorkspaceJoin is true.
