@@ -1,7 +1,7 @@
 # Render Blueprint for the public Flutics demo (free tier). See README "Deploy on Render".
 #
 # Git: link the Blueprint to Cursor Origin (Account Settings → Git → Cursor Origin),
-# repo https://origin.cursor.com/git/brunstein/flutics — or set repo: on each service below.
+# repo https://github.com/flutics/flutics — or set repo: on each service below.
 # Pushes to main auto-deploy when Origin is connected (GitHub mirrors do not auto-deploy).
 #
 # Preview environments: every pull request on the connected repository gets a
@@ -62,7 +62,7 @@ projects:
             runtime: docker
             plan: free
             region: frankfurt
-            repo: https://origin.cursor.com/git/brunstein/flutics
+            repo: https://github.com/flutics/flutics
             branch: main
             dockerfilePath: ./Dockerfile
             preDeployCommand: flutics-server -migrate
@@ -88,7 +88,7 @@ projects:
             runtime: docker
             plan: free
             region: frankfurt
-            repo: https://origin.cursor.com/git/brunstein/flutics
+            repo: https://github.com/flutics/flutics
             branch: main
             dockerfilePath: ./Dockerfile
             preDeployCommand: flutics-server -migrate
@@ -110,7 +110,7 @@ projects:
           - type: web
             name: flutics-site
             runtime: static
-            repo: https://origin.cursor.com/git/brunstein/flutics
+            repo: https://github.com/flutics/flutics
             branch: main
             rootDir: site
             buildCommand: npm ci && npm run build

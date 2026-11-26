@@ -65,22 +65,22 @@ func TestHandoffBridgeToShell(t *testing.T) {
 	svc := core.New(pool, st, cfg)
 	ctx := org.WithSystem(context.Background())
 	acmeID := uuid.New()
-	if _, err := pool.Exec(ctx, `insert into flutics.orgs (id, slug, name, status) values ($1,'allanbr','Allan BR','active')`, acmeID.String()); err != nil {
+	if _, err := pool.Exec(ctx, `insert into flutics.orgs (id, slug, name, status) values ($1,'democell','Demo Cell','active')`, acmeID.String()); err != nil {
 		t.Fatal(err)
 	}
 	handler := New(svc).Handler()
 	now := time.Now()
 	claims := map[string]any{
-		"iss": cfg.Cell.CPIssuer, "aud": "https://allanbr.flutics.com",
+		"iss": cfg.Cell.CPIssuer, "aud": "https://democell.flutics.com",
 		"sub": uuid.New().String(), "email": "owner@example.com",
-		"org": "allanbr", "org_id": acmeID.String(),
+		"org": "democell", "org_id": acmeID.String(),
 		"iat": now.Unix(), "exp": now.Add(60 * time.Second).Unix(),
 		"jti": uuid.New().String(),
 	}
 	jws := signHandoffJWS(priv, claims)
-	post := httptest.NewRequest(http.MethodPost, "http://allanbr.flutics.com/_cell/v1/session/handoff", strings.NewReader("t="+jws))
+	post := httptest.NewRequest(http.MethodPost, "http://democell.flutics.com/_cell/v1/session/handoff", strings.NewReader("t="+jws))
 	post.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	post.Host = "allanbr.flutics.com"
+	post.Host = "democell.flutics.com"
 	post.Header.Set("X-Forwarded-Proto", "https")
 	rr := httptest.NewRecorder()
 	handler.ServeHTTP(rr, post)
@@ -96,8 +96,8 @@ func TestHandoffBridgeToShell(t *testing.T) {
 	if sessCookie == nil || sessCookie.Value == "" {
 		t.Fatal("no session cookie")
 	}
-	get := httptest.NewRequest(http.MethodGet, "http://allanbr.flutics.com/", nil)
-	get.Host = "allanbr.flutics.com"
+	get := httptest.NewRequest(http.MethodGet, "http://democell.flutics.com/", nil)
+	get.Host = "democell.flutics.com"
 	get.AddCookie(sessCookie)
 	rr = httptest.NewRecorder()
 	handler.ServeHTTP(rr, get)

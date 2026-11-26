@@ -1,7 +1,7 @@
 # Plans app
 
 The plans under [`plans/`](../../plans) rendered as a Flutics app in the `main`
-workspace: <https://app.allanbr.net/w/main/apps/plans>.
+workspace: <https://app.flutics.com/w/main/apps/plans>.
 
 ```
 apps/plans/
@@ -36,7 +36,7 @@ the code before assuming the work is open.
 ## Publish
 
 ```bash
-flutics login --url https://app.allanbr.net
+flutics login --url https://app.flutics.com
 flutics publish apps/plans
 ```
 
