@@ -89,8 +89,8 @@ func (s *Service) recordIdempotency(ctx context.Context, tx pgx.Tx, appID, actio
 	} else if res != nil {
 		resultJSON, _ = json.Marshal(res)
 	}
-	_, err := tx.Exec(ctx, `insert into flutics.action_runs (app_id, action_id, idempotency_key, request_hash, status, result, error)
-		values ($1, $2, $3, $4, $5, $6, $7)
+	_, err := tx.Exec(ctx, `insert into flutics.action_runs (app_id, org_id, action_id, idempotency_key, request_hash, status, result, error)
+		values ($1, (select a.org_id from flutics.apps a where a.id = $1), $2, $3, $4, $5, $6, $7)
 		on conflict (app_id, action_id, idempotency_key) do update set status = excluded.status, result = excluded.result, error = excluded.error`,
 		appID, actionID, key, hash, status, resultJSON, errJSON)
 	return err
@@ -302,8 +302,8 @@ func (s *Service) runMutation(ctx context.Context, tx pgx.Tx, rt *appRuntime, mu
 
 func (s *Service) nextSequence(ctx context.Context, tx pgx.Tx, wsID string, def *manifest.Sequence) (string, error) {
 	var n int64
-	err := tx.QueryRow(ctx, `insert into flutics.sequences (workspace_id, name, counter)
-		values ($1, $2, 1)
+	err := tx.QueryRow(ctx, `insert into flutics.sequences (workspace_id, name, counter, org_id)
+		values ($1, $2, 1, (select w.org_id from flutics.workspaces w where w.id = $1))
 		on conflict (workspace_id, name) do update set counter = flutics.sequences.counter + 1
 		returning counter`, wsID, def.Name).Scan(&n)
 	if err != nil {

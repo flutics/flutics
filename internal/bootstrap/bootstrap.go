@@ -68,14 +68,14 @@ func Run(ctx context.Context, s *core.Service, opt Options) error {
 	if err != nil {
 		return fmt.Errorf("bootstrap workspace: %w", err)
 	}
-	if err := ensureMember(ctx, tx, wsID, userID); err != nil {
+	if err := ensureMember(ctx, tx, orgID, wsID, userID); err != nil {
 		return err
 	}
 	var ownerRoleID string
 	if err := tx.QueryRow(ctx, `select id from flutics.roles where workspace_id is null and lower(name) = 'owner'`).Scan(&ownerRoleID); err != nil {
 		return err
 	}
-	if err := bindRole(ctx, s, tx, wsID, ownerRoleID, userID); err != nil {
+	if err := bindRole(ctx, s, tx, orgID, wsID, ownerRoleID, userID); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `update flutics.users set is_instance_admin = true where id = $1`, userID); err != nil {
@@ -164,15 +164,15 @@ func ensureWorkspace(ctx context.Context, tx pgx.Tx, orgID, name, slug, creatorI
 	return id, nil
 }
 
-func ensureMember(ctx context.Context, tx pgx.Tx, wsID, userID string) error {
-	_, err := tx.Exec(ctx, `insert into flutics.workspace_members(workspace_id, user_id, source) values ($1,$2,'local') on conflict do nothing`, wsID, userID)
+func ensureMember(ctx context.Context, tx pgx.Tx, orgID, wsID, userID string) error {
+	_, err := tx.Exec(ctx, `insert into flutics.workspace_members(workspace_id, user_id, source, org_id) values ($1,$2,'local',$3) on conflict do nothing`, wsID, userID, orgID)
 	return err
 }
 
-func bindRole(ctx context.Context, s *core.Service, tx pgx.Tx, wsID, roleID, userID string) error {
+func bindRole(ctx context.Context, s *core.Service, tx pgx.Tx, orgID, wsID, roleID, userID string) error {
 	if !s.Cfg.WriteAccessGrantsOnly() {
-		if _, err := tx.Exec(ctx, `insert into flutics.role_bindings(workspace_id, role_id, subject_type, subject_id) values ($1,$2,'user',$3) on conflict do nothing`,
-			wsID, roleID, userID); err != nil {
+		if _, err := tx.Exec(ctx, `insert into flutics.role_bindings(workspace_id, role_id, subject_type, subject_id, org_id) values ($1,$2,'user',$3,$4) on conflict do nothing`,
+			wsID, roleID, userID, orgID); err != nil {
 			return err
 		}
 	}

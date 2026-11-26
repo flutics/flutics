@@ -83,9 +83,9 @@ func (s *Service) enqueueAfterCommitEmails(ctx context.Context, tx pgx.Tx, rt *a
 			}
 			var outID string
 			err = tx.QueryRow(ctx, `insert into flutics.email_outbox(
-				workspace_id, app_id, app_slug, action_id, step, correlation_id, idempotency_key,
+				org_id, workspace_id, app_id, app_slug, action_id, step, correlation_id, idempotency_key,
 				from_addr, reply_to, to_addrs, cc_addrs, bcc_addrs, subject, text_body, html_body, attachments, message_id, created_by)
-				values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+				values ((select w.org_id from flutics.workspaces w where w.id = $1),$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
 				on conflict (workspace_id, idempotency_key) do nothing
 				returning id`, rt.WorkspaceID, rt.AppID, rt.Slug, a.ID, i, correlationID, idem,
 				from, nullStr(replyTo), batch.To, batch.Cc, batch.Bcc, subj, text, htmlBody, attJSON, msgID, id.UserID).Scan(&outID)

@@ -291,9 +291,13 @@ func (s *Service) SaveSetting(ctx context.Context, key string, in SettingInput, 
 			return nil, err
 		}
 	}
-	if _, err := s.DB.Exec(ctx, `insert into flutics.instance_settings(key, config, secrets_enc, updated_by, updated_at) values ($1,$2,$3,$4,now())
+	oid, err := s.orgUUID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.DB.Exec(ctx, `insert into flutics.instance_settings(key, config, secrets_enc, updated_by, updated_at, org_id) values ($1,$2,$3,$4,now(),$5)
 		on conflict (key) do update set config = excluded.config, secrets_enc = excluded.secrets_enc, updated_by = excluded.updated_by, updated_at = now()`,
-		key, m, enc, nullable(userID)); err != nil {
+		key, m, enc, nullable(userID), oid); err != nil {
 		return nil, err
 	}
 	if d, ok := s.Store.(*storage.Dynamic); ok {

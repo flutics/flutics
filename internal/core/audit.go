@@ -81,7 +81,12 @@ func (s *Service) recordAudit(ctx context.Context, wsID, actorID, actor, action,
 		meta["actor_name"] = actor
 	}
 	tt, tid, app := splitTarget(action, target)
+	orgID := ""
+	if oid, err := s.OrgID(ctx); err == nil {
+		orgID = oid.String()
+	}
 	row := auditEventRow{
+		OrgID:       orgID,
 		WorkspaceID: ws,
 		ActorID:     aid,
 		ActorKind:   kind,

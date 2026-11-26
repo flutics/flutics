@@ -97,8 +97,8 @@ func (s *Service) CreateFolder(ctx context.Context, wsID string, parentID *strin
 		return nil, errf(400, "folder name is required")
 	}
 	var id string
-	if err := s.DB.QueryRow(ctx, `insert into flutics.folders (workspace_id, parent_id, name, created_by)
-		values ($1, $2, $3, $4) returning id`, wsID, parentID, name, createdBy).Scan(&id); err != nil {
+	if err := s.DB.QueryRow(ctx, `insert into flutics.folders (workspace_id, parent_id, name, created_by, org_id)
+		values ($1, $2, $3, $4, (select w.org_id from flutics.workspaces w where w.id = $1)) returning id`, wsID, parentID, name, createdBy).Scan(&id); err != nil {
 		return nil, mapFolderErr(err)
 	}
 	return s.GetFolder(ctx, wsID, id)

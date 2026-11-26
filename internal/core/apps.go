@@ -345,16 +345,9 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 		return res, &Error{Status: 409, Msg: "the migration plan contains destructive changes; review it and publish with --force", Detail: res}
 	}
 
-	// Store the bundle first (immutable key); harmless if the transaction fails.
-	var bundleKey, bundleSum *string
-	if len(in.Bundle) > 0 {
-		k := fmt.Sprintf("%s/%s/app.js", appID, version)
-		if err := s.Store.Put(ctx, k, in.Bundle, "text/javascript"); err != nil {
-			return nil, err
-		}
-		sum := sha256.Sum256(in.Bundle)
-		h := hex.EncodeToString(sum[:])
-		bundleKey, bundleSum = &k, &h
+	writeOrg, err := s.orgUUID(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	tx, err := s.DB.Begin(ctx)
@@ -362,6 +355,16 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	var bundleKey, bundleSum *string
+	if len(in.Bundle) > 0 {
+		k := fmt.Sprintf("%s/%s/app.js", appID, version)
+		if err := putBlobTx(ctx, tx, writeOrg, k, in.Bundle, "text/javascript"); err != nil {
+			return nil, err
+		}
+		sum := sha256.Sum256(in.Bundle)
+		h := hex.EncodeToString(sum[:])
+		bundleKey, bundleSum = &k, &h
+	}
 	var wsSlug string
 	if err := tx.QueryRow(ctx, `select slug from flutics.workspaces where id = $1`, in.WorkspaceID).Scan(&wsSlug); err != nil {
 		return nil, err
@@ -371,14 +374,14 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 		if err != nil {
 			return nil, err
 		}
-		if _, err := tx.Exec(ctx, `insert into flutics.apps(id, workspace_id, kind, slug, name, schema_name, content_path, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
-			appID, in.WorkspaceID, m.Kind, m.Slug, m.Name, schema, contentPath, nullable(in.ActorID)); err != nil {
+		if _, err := tx.Exec(ctx, `insert into flutics.apps(id, workspace_id, org_id, kind, slug, name, schema_name, content_path, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+			appID, in.WorkspaceID, writeOrg, m.Kind, m.Slug, m.Name, schema, contentPath, nullable(in.ActorID)); err != nil {
 			if isUnique(err) {
 				return nil, errf(409, "slug %q is taken", m.Slug)
 			}
 			return nil, err
 		}
-		if err := s.ensureAppAudienceTx(ctx, tx, appID); err != nil {
+		if err := s.ensureAppAudienceTx(ctx, tx, appID, writeOrg); err != nil {
 			return nil, err
 		}
 	}
@@ -393,8 +396,8 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	}
 	mj, _ := json.Marshal(m)
 	var versionID string
-	if err := tx.QueryRow(ctx, `insert into flutics.app_versions(app_id, version, manifest, manifest_yaml, bundle_key, bundle_sha256, toolchain, git_sha, git_ref, trigger, published_by)
-		values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning id`, appID, version, mj, string(in.ManifestYAML), bundleKey, bundleSum, m.Toolchain,
+	if err := tx.QueryRow(ctx, `insert into flutics.app_versions(app_id, org_id, version, manifest, manifest_yaml, bundle_key, bundle_sha256, toolchain, git_sha, git_ref, trigger, published_by)
+		values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) returning id`, appID, writeOrg, version, mj, string(in.ManifestYAML), bundleKey, bundleSum, m.Toolchain,
 		nullable(in.GitSHA), nullable(in.GitRef), orDefault(in.Trigger, "api"), nullable(in.ActorID)).Scan(&versionID); err != nil {
 		return nil, err
 	}
@@ -416,8 +419,8 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 		return nil, err
 	}
 	for _, im := range imports {
-		if _, err := tx.Exec(ctx, `insert into flutics.app_imports(importer_app_id, exporter_app_id, export_name, kind) values ($1,$2,$3,$4)`,
-			appID, im.exporter.ID, im.ref.Export, im.export.Kind); err != nil {
+		if _, err := tx.Exec(ctx, `insert into flutics.app_imports(importer_app_id, exporter_app_id, export_name, kind, org_id) values ($1,$2,$3,$4,$5)`,
+			appID, im.exporter.ID, im.ref.Export, im.export.Kind, writeOrg); err != nil {
 			return nil, err
 		}
 		allowed, err := importAllowed(ctx, tx, im.exporter, im.export, m.Slug, in.WorkspaceID, wsSlug)
@@ -431,14 +434,14 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 			if canApprove {
 				status, decided = "approved", nullable(in.ActorID)
 			}
-			if _, err := tx.Exec(ctx, `insert into flutics.data_grants(exporter_app_id, export_name, target_type, target_slug, status, source, requested_by, decided_by, decided_at)
-				values ($1,$2,'app',$3,$4,'request',$5,$6, case when $4 = 'approved' then now() end)
+			if _, err := tx.Exec(ctx, `insert into flutics.data_grants(org_id, exporter_app_id, export_name, target_type, target_slug, status, source, requested_by, decided_by, decided_at)
+				values ($1,$2,$3,'app',$4,$5,'request',$6,$7, case when $5 = 'approved' then now() end)
 				on conflict (exporter_app_id, export_name, target_type, target_slug) do update set
-				  status = case when flutics.data_grants.status = 'revoked' and $4 = 'pending' then 'pending' when $4 = 'approved' then 'approved' else flutics.data_grants.status end,
+				  status = case when flutics.data_grants.status = 'revoked' and $5 = 'pending' then 'pending' when $5 = 'approved' then 'approved' else flutics.data_grants.status end,
 				  requested_by = excluded.requested_by, requested_at = now(),
 				  decided_by = coalesce(excluded.decided_by, flutics.data_grants.decided_by),
-				  decided_at = case when $4 = 'approved' then now() else flutics.data_grants.decided_at end`,
-				im.exporter.ID, im.ref.Export, m.Slug, status, nullable(in.ActorID), decided); err != nil {
+				  decided_at = case when $5 = 'approved' then now() else flutics.data_grants.decided_at end`,
+				writeOrg, im.exporter.ID, im.ref.Export, m.Slug, status, nullable(in.ActorID), decided); err != nil {
 				return nil, err
 			}
 		}

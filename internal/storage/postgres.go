@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/flutics/flutics/internal/org"
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -18,22 +17,20 @@ const MaxBlobBytes = 64 << 20
 // no disk or bucket, so every instance sharing the database can serve every
 // bundle; it suits hosts with an ephemeral filesystem and small deployments.
 // Use S3-compatible storage for large volumes of assets.
-type Postgres struct{ DB *pgxpool.Pool }
-
-func blobOrgID(ctx context.Context) uuid.UUID {
-	id, ok := org.FromContext(ctx)
-	if !ok || id == (org.ID{}) {
-		id = org.DefaultID
-	}
-	return uuid.UUID(id)
+type Postgres struct {
+	DB       *pgxpool.Pool
+	CellMode bool
 }
 
 func (p *Postgres) Put(ctx context.Context, key string, data []byte, contentType string) error {
 	if len(data) > MaxBlobBytes {
 		return fmt.Errorf("blob exceeds maximum size (%d bytes)", MaxBlobBytes)
 	}
-	oid := blobOrgID(ctx)
-	_, err := p.DB.Exec(ctx, `insert into flutics.blobs(key, data, content_type, org_id) values ($1, $2, $3, $4)
+	oid, err := org.InsertUUID(ctx, p.CellMode)
+	if err != nil {
+		return err
+	}
+	_, err = p.DB.Exec(ctx, `insert into flutics.blobs(key, data, content_type, org_id) values ($1, $2, $3, $4)
 		on conflict (key) do update set data = excluded.data, content_type = excluded.content_type, org_id = excluded.org_id, updated_at = now()`,
 		key, data, contentType, oid)
 	return err

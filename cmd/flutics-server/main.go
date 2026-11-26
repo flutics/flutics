@@ -169,11 +169,14 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 	}
 	if sc, src, err := svc.StorageConfig(boot); err != nil {
 		log.Error("storage settings unreadable; using local storage", "err", err)
-	} else if backend, err := storage.OpenWith(sc, p); err != nil {
-		log.Error("storage misconfigured; using local storage", "source", src, "err", err)
 	} else {
-		store.Swap(backend)
-		log.Info("storage", "backend", backend.Describe(), "source", src)
+		sc.CellMode = cfg.Cell.Mode
+		if backend, err := storage.OpenWith(sc, p); err != nil {
+			log.Error("storage misconfigured; using local storage", "source", src, "err", err)
+		} else {
+			store.Swap(backend)
+			log.Info("storage", "backend", backend.Describe(), "source", src)
+		}
 	}
 	if err := svc.MigrateInstanceBrandingAssets(boot); err != nil {
 		return fmt.Errorf("migrate instance branding assets: %w", err)

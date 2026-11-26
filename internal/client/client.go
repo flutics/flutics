@@ -89,7 +89,16 @@ type APIError struct {
 	Body   map[string]any
 }
 
-func (e *APIError) Error() string { return fmt.Sprintf("%s (HTTP %d)", e.Msg, e.Status) }
+func (e *APIError) Error() string {
+	code := ""
+	if errObj, ok := e.Body["error"].(map[string]any); ok {
+		code, _ = errObj["code"].(string)
+	}
+	if code != "" {
+		return fmt.Sprintf("%s: %s (HTTP %d)", code, e.Msg, e.Status)
+	}
+	return fmt.Sprintf("%s (HTTP %d)", e.Msg, e.Status)
+}
 
 func (c *Client) do(req *http.Request, out any) error {
 	return c.doOnce(req, out, true)

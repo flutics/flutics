@@ -193,8 +193,8 @@ func (s *Service) CreateShare(ctx context.Context, wsID, actorID string, folderI
 	}
 	defer tx.Rollback(ctx)
 	var id string
-	if err := tx.QueryRow(ctx, `insert into flutics.shares (folder_id, app_id, subject_type, subject_id, level, created_by)
-		values ($1, $2, $3, $4, $5, $6) returning id`, folderID, appID, subjectType, subjectID, level, actorID).Scan(&id); err != nil {
+	if err := tx.QueryRow(ctx, `insert into flutics.shares (folder_id, app_id, subject_type, subject_id, level, created_by, org_id)
+		values ($1, $2, $3, $4, $5, $6, (select w.org_id from flutics.workspaces w where w.id = $7)) returning id`, folderID, appID, subjectType, subjectID, level, actorID, wsID).Scan(&id); err != nil {
 		if isUnique(err) {
 			return nil, errf(409, "share already exists")
 		}
@@ -425,7 +425,8 @@ func (s *Service) SetPin(ctx context.Context, userID, appID string) error {
 	if !ok {
 		return ErrNotFound
 	}
-	_, err = s.DB.Exec(ctx, `insert into flutics.app_pins (user_id, app_id) values ($1, $2) on conflict do nothing`, userID, appID)
+	_, err = s.DB.Exec(ctx, `insert into flutics.app_pins (user_id, app_id, org_id)
+		values ($1, $2, (select a.org_id from flutics.apps a where a.id = $2)) on conflict do nothing`, userID, appID)
 	return err
 }
 

@@ -7,7 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/flutics/flutics/internal/org"
+	"github.com/google/uuid"
 )
 
 const (
@@ -18,6 +19,7 @@ const (
 
 // auditEventRow is one queued audit insert.
 type auditEventRow struct {
+	OrgID       string
 	WorkspaceID *string
 	ActorID     *string
 	ActorKind   string
@@ -94,38 +96,52 @@ func (s *Service) enqueueAudit(row auditEventRow) {
 }
 
 func (s *Service) insertAuditBatch(ctx context.Context, rows []auditEventRow) error {
-	if len(rows) == 0 {
-		return nil
-	}
-	b := &pgx.Batch{}
-	q := `insert into flutics.audit_events(
-		workspace_id, actor_id, actor_kind, ip, user_agent, action,
-		target_type, target_id, app_slug, request_id, outcome, http_status, details)
-		values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`
 	for _, r := range rows {
-		b.Queue(q, r.WorkspaceID, r.ActorID, r.ActorKind, nullIfEmpty(r.IP), nullIfEmpty(r.UserAgent),
-			r.Action, r.TargetType, r.TargetID, nullIfEmpty(r.AppSlug), nullIfEmpty(r.RequestID),
-			r.Outcome, nullHTTP(r.HTTPStatus), detailsJSON(r.Details))
-	}
-	br := s.DB.SendBatch(ctx, b)
-	defer br.Close()
-	for range rows {
-		if _, err := br.Exec(); err != nil {
+		if err := s.insertAuditOne(ctx, r); err != nil {
 			return err
 		}
 	}
-	return br.Close()
+	return nil
 }
 
 func (s *Service) insertAuditOne(ctx context.Context, r auditEventRow) error {
-	_, err := s.DB.Exec(ctx, `insert into flutics.audit_events(
-		workspace_id, actor_id, actor_kind, ip, user_agent, action,
+	writeCtx := s.auditWriteCtx(ctx, r)
+	_, err := s.DB.Exec(writeCtx, `insert into flutics.audit_events(
+		org_id, workspace_id, actor_id, actor_kind, ip, user_agent, action,
 		target_type, target_id, app_slug, request_id, outcome, http_status, details)
-		values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-		r.WorkspaceID, r.ActorID, r.ActorKind, nullIfEmpty(r.IP), nullIfEmpty(r.UserAgent),
+		values (coalesce($1::uuid, (select w.org_id from flutics.workspaces w where w.id = $2::uuid)),$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+		r.orgIDArg(), r.WorkspaceID, r.ActorID, r.ActorKind, nullIfEmpty(r.IP), nullIfEmpty(r.UserAgent),
 		r.Action, r.TargetType, r.TargetID, nullIfEmpty(r.AppSlug), nullIfEmpty(r.RequestID),
 		r.Outcome, nullHTTP(r.HTTPStatus), detailsJSON(r.Details))
 	return err
+}
+
+func (r auditEventRow) orgIDArg() any {
+	if r.OrgID == "" {
+		return nil
+	}
+	id, err := uuid.Parse(r.OrgID)
+	if err != nil {
+		return nil
+	}
+	return id
+}
+
+func (s *Service) auditWriteCtx(ctx context.Context, r auditEventRow) context.Context {
+	if r.OrgID != "" {
+		if oid, err := org.ParseID(r.OrgID); err == nil {
+			return org.WithContext(ctx, oid)
+		}
+	}
+	if r.WorkspaceID != nil && *r.WorkspaceID != "" {
+		var id string
+		if err := s.DB.QueryRow(ctx, `select org_id::text from flutics.workspaces where id = $1`, *r.WorkspaceID).Scan(&id); err == nil && id != "" {
+			if oid, err := org.ParseID(id); err == nil {
+				return org.WithContext(ctx, oid)
+			}
+		}
+	}
+	return ctx
 }
 
 func nullIfEmpty(s string) any {

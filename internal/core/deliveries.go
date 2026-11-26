@@ -151,8 +151,8 @@ func (s *Service) StageSDKDelivery(ctx context.Context, appID, filename, declare
 		return "", err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `insert into flutics.app_uploads(id, app_id, field_name, content_type, byte_size, actor_key, expires_at, download_name)
-		values ($1,$2,$3,$4,$5,$6,$7,$8)`, uploadID, appID, deliveryField, ct, len(data), actor, exp, filename); err != nil {
+	if _, err := tx.Exec(ctx, `insert into flutics.app_uploads(id, app_id, field_name, content_type, byte_size, actor_key, expires_at, download_name, org_id)
+		values ($1,$2,$3,$4,$5,$6,$7,$8,(select a.org_id from flutics.apps a where a.id = $2))`, uploadID, appID, deliveryField, ct, len(data), actor, exp, filename); err != nil {
 		return "", err
 	}
 	if err := writeUploadChunks(ctx, tx, uploadID, data); err != nil {
