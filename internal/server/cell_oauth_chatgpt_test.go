@@ -138,3 +138,129 @@ func TestCellOAuthCIMDAuthorize(t *testing.T) {
 		t.Fatalf("cimd authorize status=%d", rr.Code)
 	}
 }
+
+func TestCellOAuthDCRWrongOrgRejected(t *testing.T) {
+	e, slugA, slugB := setupCellTwoOrgs(t)
+	base := e.svc.Cfg.Cell.BaseDomain
+	hostA := cellHost(slugA, base)
+	hostB := cellHost(slugB, base)
+	clientOnB := registerTestClientOnHost(t, e, hostB)
+
+	challenge := pkceChallenge(testPKCEVerifier)
+	prMeta := cellOAuthGET(t, e, hostA, "/.well-known/oauth-protected-resource/mcp")
+	resource, _ := prMeta["resource"].(string)
+	authQS := url.Values{
+		"response_type": {"code"}, "client_id": {clientOnB},
+		"redirect_uri": {"http://localhost:9999/cb"}, "code_challenge": {challenge},
+		"code_challenge_method": {"S256"}, "resource": {resource},
+	}
+	req := httptest.NewRequest(http.MethodGet, e.srv.URL+"/oauth/authorize?"+authQS.Encode(), nil)
+	req.Host = hostA
+	req.Header.Set("X-Forwarded-Proto", "https")
+	rr := httptest.NewRecorder()
+	e.server.Handler().ServeHTTP(rr, req)
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("status=%d %s", rr.Code, rr.Body.String())
+	}
+	var body map[string]any
+	_ = json.NewDecoder(rr.Body).Decode(&body)
+	errObj, _ := body["error"].(map[string]any)
+	msg, _ := errObj["message"].(string)
+	if !strings.Contains(msg, "unknown client") || !strings.Contains(msg, "/oauth/register") {
+		t.Fatalf("message=%q", msg)
+	}
+}
+
+func TestCellOAuthRemoteMCPE2E(t *testing.T) {
+	e, slugA, _ := setupCellTwoOrgs(t)
+	host := cellHost(slugA, e.svc.Cfg.Cell.BaseDomain)
+
+	mcpReq := httptest.NewRequest(http.MethodPost, e.srv.URL+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+	mcpReq.Host = host
+	mcpReq.Header.Set("Content-Type", "application/json")
+	mcpReq.Header.Set("Accept", "application/json, text/event-stream")
+	mcpReq.Header.Set("X-Forwarded-Proto", "https")
+	rr := httptest.NewRecorder()
+	e.server.Handler().ServeHTTP(rr, mcpReq)
+	if rr.Code != http.StatusUnauthorized {
+		t.Fatalf("mcp unauth: %d", rr.Code)
+	}
+	www := rr.Header().Get("WWW-Authenticate")
+	if !strings.Contains(www, "resource_metadata=") {
+		t.Fatalf("WWW-Authenticate=%q", www)
+	}
+
+	prMeta := cellOAuthGET(t, e, host, "/.well-known/oauth-protected-resource/mcp")
+	resource, _ := prMeta["resource"].(string)
+	if !strings.Contains(resource, slugA+".") || !strings.HasSuffix(resource, "/mcp") {
+		t.Fatalf("resource=%q", resource)
+	}
+	asMeta := cellOAuthGET(t, e, host, "/.well-known/oauth-authorization-server")
+	if asMeta["client_id_metadata_document_supported"] != true {
+		t.Fatal("missing CIMD support flag")
+	}
+
+	clientID := registerTestClientOnHost(t, e, host)
+	verifier := testPKCEVerifier
+	challenge := pkceChallenge(verifier)
+	authQS := url.Values{
+		"response_type": {"code"}, "client_id": {clientID},
+		"redirect_uri": {"http://localhost:9999/cb"}, "code_challenge": {challenge},
+		"code_challenge_method": {"S256"}, "resource": {resource}, "scope": {"apps:read"},
+	}
+	hc, csrf := cellLogin(t, e, host, "a-admin@test")
+	req, _ := http.NewRequest(http.MethodGet, e.srv.URL+"/oauth/authorize?"+authQS.Encode(), nil)
+	req.Host = host
+	req.Header.Set("X-Forwarded-Proto", "https")
+	resp, err := hc.Do(req)
+	must(t, err)
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusFound {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("authorize: %d %s", resp.StatusCode, b)
+	}
+	loc := resp.Header.Get("Location")
+	if !strings.Contains(loc, "/oauth/consent") {
+		t.Fatalf("want consent, got %q", loc)
+	}
+	u, _ := url.Parse(loc)
+	var redir map[string]string
+	st := cellPostJSON(t, hc, e, host, "/api/v1/oauth/consent?"+u.RawQuery, csrf, map[string]any{"action": "allow"}, &redir)
+	if st != 200 || !strings.Contains(redir["redirect"], "code=") {
+		t.Fatalf("consent: %d %v", st, redir)
+	}
+	cb, _ := url.Parse(redir["redirect"])
+	code := cb.Query().Get("code")
+
+	tokForm := url.Values{
+		"grant_type": {"authorization_code"}, "client_id": {clientID}, "code": {code},
+		"redirect_uri": {"http://localhost:9999/cb"}, "code_verifier": {verifier}, "resource": {resource},
+	}
+	tokReq, _ := http.NewRequest(http.MethodPost, e.srv.URL+"/oauth/token", strings.NewReader(tokForm.Encode()))
+	tokReq.Host = host
+	tokReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	tokReq.Header.Set("X-Forwarded-Proto", "https")
+	tokResp, err := http.DefaultClient.Do(tokReq)
+	must(t, err)
+	defer tokResp.Body.Close()
+	var tok map[string]any
+	json.NewDecoder(tokResp.Body).Decode(&tok)
+	if tokResp.StatusCode != 200 || tok["access_token"] == "" {
+		t.Fatalf("token: %d %v", tokResp.StatusCode, tok)
+	}
+	access := tok["access_token"].(string)
+
+	mcp2, _ := http.NewRequest(http.MethodPost, e.srv.URL+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`))
+	mcp2.Host = host
+	mcp2.Header.Set("Authorization", "Bearer "+access)
+	mcp2.Header.Set("Content-Type", "application/json")
+	mcp2.Header.Set("Accept", "application/json, text/event-stream")
+	mcp2.Header.Set("X-Forwarded-Proto", "https")
+	mcpResp, err := http.DefaultClient.Do(mcp2)
+	must(t, err)
+	defer mcpResp.Body.Close()
+	if mcpResp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(mcpResp.Body)
+		t.Fatalf("mcp authed: %d %s", mcpResp.StatusCode, b)
+	}
+}
