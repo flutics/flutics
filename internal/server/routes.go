@@ -162,6 +162,9 @@ func (s *Server) buildRoutes() []Route {
 		{"PATCH", "/api/v1/org/roles/{id}", Session, rbac.UsersUpdate, s.updateOrgRole},
 		{"DELETE", "/api/v1/org/roles/{id}", Session, rbac.UsersUpdate, s.deleteOrgRole},
 
+		{"GET", "/api/v1/org/grants", User, rbac.UsersRead, s.listOrgGrants},
+		{"PUT", "/api/v1/org/grants", Session, rbac.UsersUpdate, s.putOrgGrants},
+
 		{"GET", ws + "/roles", User, rbac.WorkspacesRead, s.listRoles},
 		{"POST", ws + "/roles", User, rbac.WorkspacesUpdate, s.createRole},
 		{"PATCH", ws + "/roles/{id}", User, rbac.WorkspacesUpdate, s.updateRole},
@@ -422,6 +425,13 @@ func (s *Server) me(c *Ctx) error {
 	}
 	if ib, err := s.Svc.GetInstanceBranding(ctx); err == nil {
 		out["branding"] = s.instanceBrandingView(c, ib)
+	}
+	out["cell_mode"] = s.Svc.Cfg.Cell.Mode
+	out["managed_policy"] = s.Svc.Cfg.Cell.ManagedPolicy
+	if s.Svc.Cfg.Cell.Mode || c.P.Kind == "user" {
+		if orgPerms, err := rbac.EffectiveOrg(ctx, s.Svc.DB, c.P.UserID); err == nil && orgPerms != nil {
+			out["org_permissions"] = orgPerms.List()
+		}
 	}
 	if c.P.Session != nil {
 		out["csrf_token"] = c.P.Session.CSRF

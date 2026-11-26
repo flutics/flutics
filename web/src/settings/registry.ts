@@ -4,9 +4,9 @@ import { settingsPagePath } from './paths.ts';
 
 export type WorkspacePathFn = (segment: string) => string;
 
-export type SettingsSection = 'account' | 'workspace' | 'instance';
+export type SettingsSection = 'account' | 'workspace' | 'instance' | 'org';
 
-export type SettingsCtx = { can: (perm: string) => boolean; me: Me; ws: Workspace };
+export type SettingsCtx = { can: (perm: string) => boolean; canOrg: (perm: string) => boolean; me: Me; ws: Workspace };
 
 export type SettingsPage = {
   section: SettingsSection;
@@ -25,6 +25,7 @@ const sectionGate: Record<SettingsSection, (c: SettingsCtx) => boolean> = {
   account: () => true,
   workspace: (c) => c.can('workspaces:update'),
   instance: (c) => !!c.me.instance_admin,
+  org: (c) => !!(c.me.instance_admin || c.me.cell_mode || (c.me.org_permissions?.length ?? 0) > 0),
 };
 
 export function registerSettingsPage(p: SettingsPage): void {
@@ -46,6 +47,7 @@ export function settingsPages(c: SettingsCtx): Record<SettingsSection, SettingsP
     account: [],
     workspace: [],
     instance: [],
+    org: [],
   };
   for (const p of pages) {
     if (!sectionGate[p.section](c)) continue;
@@ -64,7 +66,7 @@ export function resolveLegacyTab(tab: string): { section: SettingsSection; key: 
 
 export function firstSettingsPath(c: SettingsCtx): string | undefined {
   const grouped = settingsPages(c);
-  for (const section of ['account', 'workspace', 'instance'] as SettingsSection[]) {
+  for (const section of ['account', 'workspace', 'instance', 'org'] as SettingsSection[]) {
     const first = grouped[section][0];
     if (first) return `${section}/${first.key}`;
   }
@@ -72,7 +74,7 @@ export function firstSettingsPath(c: SettingsCtx): string | undefined {
 }
 
 export function findSettingsPage(c: SettingsCtx, section: string, key: string): SettingsPage | undefined {
-  if (section !== 'account' && section !== 'workspace' && section !== 'instance') return undefined;
+  if (section !== 'account' && section !== 'workspace' && section !== 'instance' && section !== 'org') return undefined;
   const sec = section as SettingsSection;
   if (!sectionGate[sec](c)) return undefined;
   return settingsPages(c)[sec].find((p) => p.key === key);
