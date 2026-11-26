@@ -29,21 +29,19 @@ var people = []person{
 // Run seeds the database if the Acme org does not exist yet.
 func Run(ctx context.Context, s *core.Service, password string) error {
 	var exists bool
-	if err := s.DB.QueryRow(ctx, `select exists(select 1 from flutics.orgs where slug = 'acme')`).Scan(&exists); err != nil {
+	if err := s.DB.QueryRow(ctx, `select exists(select 1 from flutics.users where lower(email) = lower($1))`, AdminEmail).Scan(&exists); err != nil {
 		return err
 	}
 	if exists {
 		return nil
 	}
-	var orgID string
-	if err := s.DB.QueryRow(ctx, `insert into flutics.orgs(slug, name) values ('acme', 'Acme') returning id`).Scan(&orgID); err != nil {
+	// ponytail: self-host seed runs only when FLUTICS_CELL_MODE is off; use the default
+	// org so the pool GUC (DefaultID) matches row org_id under FORCE RLS.
+	orgID := org.DefaultID.String()
+	ctx = org.WithContext(ctx, org.DefaultID)
+	if _, err := s.DB.Exec(ctx, `update flutics.orgs set name = 'Acme' where id = $1`, orgID); err != nil {
 		return err
 	}
-	oid, err := org.ParseID(orgID)
-	if err != nil {
-		return fmt.Errorf("parse acme org id: %w", err)
-	}
-	ctx = org.WithContext(ctx, oid)
 	if err := rbac.EnsureBuiltins(ctx, s.DB); err != nil {
 		return err
 	}

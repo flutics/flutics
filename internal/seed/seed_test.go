@@ -103,21 +103,9 @@ func TestSeedAsNonSuperuser(t *testing.T) {
 	if err := Run(ctx, s, "pw-1234567890"); err != nil {
 		t.Fatalf("seed as a non-superuser: %v", err)
 	}
-	var orgCount int
-	var acmeOrgID string
-	if err := pool.QueryRow(ctx, `select count(*) from flutics.orgs where slug = 'acme'`).Scan(&orgCount); err != nil || orgCount != 1 {
-		t.Fatalf("acme org: count=%d err=%v", orgCount, err)
-	}
-	if err := pool.QueryRow(ctx, `select id::text from flutics.orgs where slug = 'acme'`).Scan(&acmeOrgID); err != nil {
-		t.Fatal(err)
-	}
-	oid, err := org.ParseID(acmeOrgID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	acmeCtx := org.WithContext(ctx, oid)
+	acmeCtx := org.WithContext(ctx, org.DefaultID)
 	var wsCount int
-	if err := pool.QueryRow(acmeCtx, `select count(*) from flutics.workspaces where org_id = $1`, acmeOrgID).Scan(&wsCount); err != nil || wsCount < 3 {
+	if err := pool.QueryRow(acmeCtx, `select count(*) from flutics.workspaces where org_id = $1`, org.DefaultID.String()).Scan(&wsCount); err != nil || wsCount < 3 {
 		t.Fatalf("workspaces: count=%d err=%v", wsCount, err)
 	}
 
