@@ -170,6 +170,13 @@ func (s *Service) SetOrgGroupMembers(ctx context.Context, groupID string, userID
 		return err
 	}
 	for _, uid := range userIDs {
+		var inOrg bool
+		if err := tx.QueryRow(ctx, `select exists(select 1 from flutics.users where id = $1 and org_id = $2)`, uid, oid.String()).Scan(&inOrg); err != nil {
+			return err
+		}
+		if !inOrg {
+			return errf(400, "unknown user %s", uid)
+		}
 		if _, err := tx.Exec(ctx, `insert into flutics.org_group_members(group_id, user_id, org_id) values ($1,$2,$3)
 			on conflict do nothing`, groupID, uid, oid.String()); err != nil {
 			return err
@@ -282,6 +289,13 @@ func (s *Service) ReplaceOrgGroupMembersFromDirectory(ctx context.Context, name,
 		return err
 	}
 	for _, uid := range userIDs {
+		var inOrg bool
+		if err := tx.QueryRow(ctx, `select exists(select 1 from flutics.users where id = $1 and org_id = $2)`, uid, oid.String()).Scan(&inOrg); err != nil {
+			return err
+		}
+		if !inOrg {
+			return errf(400, "unknown user %s", uid)
+		}
 		if _, err := tx.Exec(ctx, `insert into flutics.org_group_members(group_id, user_id, org_id) values ($1,$2,$3) on conflict do nothing`,
 			id, uid, oid.String()); err != nil {
 			return err
