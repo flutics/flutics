@@ -138,6 +138,16 @@ func TestIntegrationMigrationsUpgradeFromPre0055(t *testing.T) {
 	if n < 1 {
 		t.Fatalf("org_groups backfill: %d", n)
 	}
+	var rb, ag int
+	if err := pool.QueryRow(ctx, `select count(*) from flutics.role_bindings`).Scan(&rb); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `select count(*) from flutics.access_grants where scope_type = 'workspace'`).Scan(&ag); err != nil {
+		t.Fatal(err)
+	}
+	if ag < rb || rb == 0 {
+		t.Fatalf("access_grants backfill: role_bindings=%d access_grants=%d", rb, ag)
+	}
 }
 
 func TestIntegrationMigrations0055Rollback(t *testing.T) {
