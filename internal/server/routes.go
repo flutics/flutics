@@ -157,6 +157,11 @@ func (s *Server) buildRoutes() []Route {
 		{"PUT", "/api/v1/org/groups/{id}/members", Session, rbac.GroupsUpdate, s.setOrgGroupMembers},
 		{"DELETE", "/api/v1/org/groups/{id}", Session, rbac.GroupsDelete, s.deleteOrgGroup},
 
+		{"GET", "/api/v1/org/roles", User, rbac.UsersRead, s.listOrgRoles},
+		{"POST", "/api/v1/org/roles", Session, rbac.UsersUpdate, s.createOrgRole},
+		{"PATCH", "/api/v1/org/roles/{id}", Session, rbac.UsersUpdate, s.updateOrgRole},
+		{"DELETE", "/api/v1/org/roles/{id}", Session, rbac.UsersUpdate, s.deleteOrgRole},
+
 		{"GET", ws + "/roles", User, rbac.WorkspacesRead, s.listRoles},
 		{"POST", ws + "/roles", User, rbac.WorkspacesUpdate, s.createRole},
 		{"PATCH", ws + "/roles/{id}", User, rbac.WorkspacesUpdate, s.updateRole},

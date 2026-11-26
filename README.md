@@ -669,6 +669,7 @@ Existing per-workspace providers and tokens keep working; migration 0044 promote
 - Personal access tokens: hashed, scoped, optionally bound to a workspace,
   revocable.
 - **Org groups** (`GET/POST/PATCH/DELETE /api/v1/org/groups`, `PUT .../members`): org-scoped
+- **Org roles** (`GET/POST/PATCH/DELETE /api/v1/org/roles`): org-scoped role catalog (custom roles are org-wide; built-ins per org)
   directory groups for future grant subjects; SCIM, OIDC, and Google workspace groups mirror
   into `org_groups` automatically (migration 0055 backfills existing rows).
 - **Access grants (migration 0056):** scoped grant rows for org/workspace/folder RBAC.
