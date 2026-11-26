@@ -33,6 +33,9 @@ const (
 	ConnectionsView   = "connections:view"
 	ConnectionsUse    = "connections:use"
 	ConnectionsManage = "connections:manage"
+
+	BillingView   = "billing:view"
+	BillingManage = "billing:manage"
 )
 
 // InstanceAdmin is an instance-wide scope a service token may carry. It is
@@ -60,6 +63,7 @@ var Catalog = []PermGroup{
 	{"Groups", []string{GroupsCreate, GroupsRead, GroupsUpdate, GroupsDelete}},
 	{"Users", []string{UsersCreate, UsersRead, UsersUpdate, UsersDelete}},
 	{"Connections", []string{ConnectionsView, ConnectionsUse, ConnectionsManage}},
+	{"Billing", []string{BillingView, BillingManage}},
 }
 
 // All permissions.
@@ -107,7 +111,7 @@ type BuiltinRole struct {
 // Builtin roles. Builders may delete only apps they own (enforced in the handler).
 var Builtin = []BuiltinRole{
 	{"Owner", "Full control of the workspace", All()},
-	{"Admin", "Manage apps, users, groups and settings", append(except(WorkspacesCreate, WorkspacesDelete), ConnectionsView, ConnectionsUse, ConnectionsManage)},
+	{"Admin", "Manage apps, users, groups and settings", append(except(WorkspacesCreate, WorkspacesDelete), ConnectionsView, ConnectionsUse, ConnectionsManage, BillingView)},
 	{"Builder", "Create and publish apps", []string{AppsCreate, AppsRead, AppsUpdate, AppsDelete, AppsExecute, WorkspacesRead, GroupsRead, UsersRead}},
 	{"Member", "Use apps", []string{AppsRead, AppsExecute, WorkspacesRead, GroupsRead, UsersRead}},
 	{"Viewer", "Read-only access to apps", []string{AppsRead, WorkspacesRead}},
