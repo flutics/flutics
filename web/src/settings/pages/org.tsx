@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Table } from 'antd';
-import { get } from '../../api';
+import { Button, Input, Table } from 'antd';
+import { get, patch } from '../../api';
 import { registerSettingsPage } from '../registry';
+import { orgBillingTabVisible } from './orgBillingVisible';
+import { useShell } from '../../shell';
 import { PageH, useToast } from '../../util';
 
 type GrantRow = {
@@ -70,11 +72,81 @@ function OrgAccess() {
   );
 }
 
+type BillingSummary = {
+  plan?: { name: string; status: string } | null;
+  usage?: { window_days: number; totals?: { meter: string; value: number }[] };
+  managed?: boolean;
+};
+
 function OrgBilling() {
+  const { canOrg } = useShell();
+  const toast = useToast();
+  const [data, setData] = useState<BillingSummary | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [planName, setPlanName] = useState('');
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const b = await get<BillingSummary>('/org/billing');
+      setData(b);
+      setPlanName(b.plan?.name || '');
+    } catch (e: any) {
+      toast(e.message, 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [toast]);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const savePlan = async () => {
+    try {
+      const b = await patch<BillingSummary>('/org/billing', { plan_name: planName });
+      setData(b);
+      toast('Plan label saved');
+    } catch (e: any) {
+      toast(e.message, 'error');
+    }
+  };
+
   return (
     <div className="pg">
-      <PageH title="Billing" sub="Usage, invoices, and payment methods for this organization." />
-      <p className="muted">Billing APIs connect in a later release. Operators manage quotas in the control plane today.</p>
+      <PageH title="Billing" sub="Plan and usage for this organization (no payment provider yet)." />
+      {loading ? (
+        <p className="muted">Loading…</p>
+      ) : !data?.plan || data.plan.status === 'none' ? (
+        <p className="muted">No plan yet. Usage is metered on the control plane; invoices and payment methods are not enabled.</p>
+      ) : (
+        <p>
+          Plan: <b>{data.plan.name}</b> ({data.plan.status})
+        </p>
+      )}
+      {data?.usage?.totals?.length ? (
+        <>
+          <h3 className="settings-h">Usage (last {data.usage.window_days} days)</h3>
+          <Table
+            size="small"
+            rowKey="meter"
+            pagination={false}
+            dataSource={data.usage.totals}
+            columns={[
+              { title: 'Meter', dataIndex: 'meter' },
+              { title: 'Total', dataIndex: 'value' },
+            ]}
+          />
+        </>
+      ) : null}
+      <h3 className="settings-h" style={{ marginTop: 24 }}>
+        Plan label
+      </h3>
+      <p className="muted">Owners can store a display name until checkout exists.</p>
+      <div style={{ display: 'flex', gap: 8, maxWidth: 420 }}>
+        <Input value={planName} onChange={(e) => setPlanName(e.target.value)} placeholder="e.g. Team" disabled={!canOrg('billing:manage')} />
+        <Button type="primary" onClick={savePlan} disabled={!canOrg('billing:manage')}>
+          Save
+        </Button>
+      </div>
     </div>
   );
 }
@@ -93,6 +165,6 @@ registerSettingsPage({
   key: 'billing',
   label: 'Billing',
   order: 20,
-  visible: (c) => c.canOrg('billing:view') && (!!c.me.cell_mode || c.me.managed_policy === 'operator'),
+  visible: orgBillingTabVisible,
   element: () => <OrgBilling />,
 });
