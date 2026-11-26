@@ -12,7 +12,7 @@ func (s *Server) mountCellAdmin(mux *http.ServeMux) {
 	if err != nil && s.Svc.Cfg.Cell.Mode {
 		s.log.Warn("cell admin token misconfigured", "err", err)
 	}
-	a := &cell.Admin{Svc: s.Svc, TokenSHA256: tok}
+	a := &cell.Admin{Svc: s.Svc, TokenSHA256: tok, OperatorLogs: s.OperatorLogs}
 	a.Mount(mux, s.Svc.Cfg.Cell.Mode)
 }
 

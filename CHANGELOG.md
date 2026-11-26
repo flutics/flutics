@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- **Operator logs (cell):** Postgres-backed store for `http.access` and ERROR logs; cell admins query via `GET /_cell/v1/operator/logs` (Bearer cell token). Env `FLUTICS_OPERATOR_LOG_STORE` (default on) and `FLUTICS_OPERATOR_LOG_RETENTION_DAYS` (default 7).
+
 ### Fixed
 - **Publish (cell):** Postgres bundle storage sets `org_id` on `flutics.blobs` inserts so FORCE RLS passes under the tenant connection; access logs label matched API routes via `statusWriter` instead of `unmatched` when middleware holds a different `*http.Request` than the mux.
 

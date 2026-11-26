@@ -86,6 +86,11 @@ func (h *ctxHandler) WithGroup(name string) slog.Handler {
 	return &ctxHandler{inner: h.inner.WithGroup(name)}
 }
 
+// WrapInner replaces the handler wrapped inside the context logger (tee, sampling, etc.).
+func (h *ctxHandler) WrapInner(wrap func(slog.Handler) slog.Handler) slog.Handler {
+	return &ctxHandler{inner: wrap(h.inner)}
+}
+
 // RedactHeader returns a safe value for logs (never returns secrets).
 func RedactHeader(name, value string) string {
 	switch strings.ToLower(name) {

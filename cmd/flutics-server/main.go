@@ -27,6 +27,7 @@ import (
 	"github.com/flutics/flutics/internal/events"
 	"github.com/flutics/flutics/internal/logx"
 	"github.com/flutics/flutics/internal/metrics"
+	"github.com/flutics/flutics/internal/opslog"
 	"github.com/flutics/flutics/internal/org"
 	"github.com/flutics/flutics/internal/ratelimit"
 	"github.com/flutics/flutics/internal/rbac"
@@ -125,6 +126,12 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 	// applies migrations and bootstrap data, the others find nothing to do.
 	if err := db.ApplyMigrations(boot, p, cfg.MigrateDatabaseURL); err != nil {
 		return err
+	}
+	var operatorStore *opslog.Store
+	if opslog.StoreEnabled() {
+		operatorStore = opslog.NewStore(p, opslog.RetentionDaysFromEnv(), log)
+		log = opslog.WrapLogger(log, operatorStore)
+		slog.SetDefault(log)
 	}
 	if repairOnly {
 		if err := db.WithLock(boot, p, db.LockBootstrap, func(*pgxpool.Conn) error {
@@ -264,6 +271,9 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 	}
 	var wg sync.WaitGroup
 	goBG := func(f func()) { wg.Add(1); go func() { defer wg.Done(); f() }() }
+	if operatorStore != nil {
+		operatorStore.Start(bgDB)
+	}
 	bus.Start(bgDB)
 	if svc.Meter != nil {
 		svc.Meter.Start(bg)
@@ -337,6 +347,7 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 
 	srv = server.New(svc)
 	srv.Tel, srv.Upd, srv.Node = tel, upd, node.ID
+	srv.OperatorLogs = operatorStore
 	if pg, ok := limiter.(ratelimit.Pinger); ok && limiter.Kind() == "redis" {
 		srv.Ready = func(ctx context.Context) error {
 			if err := pg.Ping(ctx); err != nil {
