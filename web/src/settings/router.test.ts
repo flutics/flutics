@@ -13,6 +13,7 @@ const path = (seg: string) => `/w/acme/${seg}`;
 
 const wsAdminCtx: SettingsCtx = {
   can: (p) => p === 'workspaces:update',
+  canOrg: () => false,
   me: { user: {}, workspaces: [], prefs: {}, can_create_workspace: false, instance_admin: false, content_url: '', toolchain: '' },
   ws: { id: '1', slug: 'acme', name: 'Acme', org: 'O', members: 1, groups: 0, apps: 0 },
 };
