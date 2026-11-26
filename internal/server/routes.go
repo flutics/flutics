@@ -149,6 +149,14 @@ func (s *Server) buildRoutes() []Route {
 		{"PUT", ws + "/groups/{id}/members", User, rbac.GroupsUpdate, s.setGroupMembers},
 		{"PUT", ws + "/groups/{id}/roles", User, rbac.GroupsUpdate, s.setGroupRoles},
 		{"DELETE", ws + "/groups/{id}", User, rbac.GroupsDelete, s.deleteGroup},
+
+		// org directory groups (RBAC subjects for grants)
+		{"GET", "/api/v1/org/groups", User, rbac.GroupsRead, s.listOrgGroups},
+		{"POST", "/api/v1/org/groups", Session, rbac.GroupsCreate, s.createOrgGroup},
+		{"PATCH", "/api/v1/org/groups/{id}", Session, rbac.GroupsUpdate, s.updateOrgGroup},
+		{"PUT", "/api/v1/org/groups/{id}/members", Session, rbac.GroupsUpdate, s.setOrgGroupMembers},
+		{"DELETE", "/api/v1/org/groups/{id}", Session, rbac.GroupsDelete, s.deleteOrgGroup},
+
 		{"GET", ws + "/roles", User, rbac.WorkspacesRead, s.listRoles},
 		{"POST", ws + "/roles", User, rbac.WorkspacesUpdate, s.createRole},
 		{"PATCH", ws + "/roles/{id}", User, rbac.WorkspacesUpdate, s.updateRole},

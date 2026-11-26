@@ -797,7 +797,10 @@ func (c *scimCtx) syncGroupMembers(g *scimGroupView, ids []string) error {
 	ctx := c.r.Context()
 	if c.inst {
 		_, _, err := c.s.Svc.SetSCIMGroupMembers(ctx, g.Name, ids)
-		return err
+		if err != nil {
+			return err
+		}
+		return c.s.Svc.MirrorIdPGroupToOrg(ctx, g.ID)
 	}
 	if err := c.s.Svc.SetGroupMembers(ctx, c.wsID, g.ID, ids); err != nil {
 		return err

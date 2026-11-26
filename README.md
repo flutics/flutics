@@ -667,6 +667,9 @@ Existing per-workspace providers and tokens keep working; migration 0044 promote
   admin warning explains that no provider was chosen automatically.
 - Personal access tokens: hashed, scoped, optionally bound to a workspace,
   revocable.
+- **Org groups** (`GET/POST/PATCH/DELETE /api/v1/org/groups`, `PUT .../members`): org-scoped
+  directory groups for future grant subjects; SCIM, OIDC, and Google workspace groups mirror
+  into `org_groups` automatically (migration 0055 backfills existing rows).
 - RBAC is workspace-scoped: permissions `apps|workspaces|groups|users × create/read/update/delete`
   plus `apps:execute`. Built-in roles are Owner, Admin, Builder (can delete only
   its own apps), Member and Viewer; custom roles are edited in the permissions
