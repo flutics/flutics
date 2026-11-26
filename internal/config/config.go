@@ -144,6 +144,9 @@ type Config struct {
 	// HSTSMaxAgeInvalid is set when FLUTICS_HSTS_MAX_AGE is non-empty but not a valid integer.
 	HSTSMaxAgeInvalid bool
 
+	// GrantsV2: off | dual-write | read | write (FLUTICS_GRANTS_V2). Default off.
+	GrantsV2 string
+
 	// Cell (FLUTICS_*): multi-tenant cell mode; default off.
 	Cell Cell
 }
@@ -434,6 +437,7 @@ func Load() Config {
 
 		HSTSMaxAge:        hsts,
 		HSTSMaxAgeInvalid: hstsInvalid,
+		GrantsV2:          ParseGrantsV2(os.Getenv("FLUTICS_GRANTS_V2")),
 	}
 	cell, err := LoadCell()
 	if err == nil {

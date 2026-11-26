@@ -37,9 +37,10 @@ if [[ "$SERVER_ONLY" == "false" ]]; then
 fi
 
 ADMIN_URL="${FLUTICS_TEST_DATABASE_URL:?FLUTICS_TEST_DATABASE_URL required}"
-BASE="${ADMIN_URL%/*}/${DBNAME}"
+ADMIN_NO_QUERY="${ADMIN_URL%%\?*}"
+BASE="${ADMIN_NO_QUERY%/*}/${DBNAME}"
 if [[ "$ADMIN_URL" == *"?"* ]]; then
-  BASE+="${ADMIN_URL#*\?}"
+  BASE+="?${ADMIN_URL#*\?}"
 fi
 
 psql "$ADMIN_URL" -v ON_ERROR_STOP=1 -c "drop database if exists ${DBNAME} with (force);"
