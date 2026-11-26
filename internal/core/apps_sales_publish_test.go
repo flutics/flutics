@@ -22,6 +22,9 @@ func appsYAML(t *testing.T, app string) []byte {
 
 func TestPublishFluticsAppsChainPG(t *testing.T) {
 	f := setup(t)
+	if os.Getenv("FLUTICS_TEST_CELL") == "1" {
+		f.s.Cfg.Cell.Mode = true
+	}
 	pub := func(app string) {
 		t.Helper()
 		_, err := f.s.Publish(ctx, PublishInput{
