@@ -346,7 +346,7 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 		return res, &Error{Status: 409, Msg: "the migration plan contains destructive changes; review it and publish with --force", Detail: res}
 	}
 
-	writeOrg, err := s.orgUUID(ctx)
+	writeOrg, err := s.publishWriteOrg(ctx, in.WorkspaceID)
 	if err != nil {
 		return nil, err
 	}
