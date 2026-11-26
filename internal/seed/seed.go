@@ -26,13 +26,13 @@ var people = []person{
 	{"riley", "riley@acme.test", "Riley Chen"},
 }
 
-// Run seeds the database if the Acme org does not exist yet.
+// Run seeds the database when no prior dev seed is present (new default org or empty DB).
 func Run(ctx context.Context, s *core.Service, password string) error {
-	var exists bool
-	if err := s.DB.QueryRow(ctx, `select exists(select 1 from flutics.users where lower(email) = lower($1))`, AdminEmail).Scan(&exists); err != nil {
+	seeded, err := alreadySeeded(ctx, s)
+	if err != nil {
 		return err
 	}
-	if exists {
+	if seeded {
 		return nil
 	}
 	// ponytail: self-host seed runs only when FLUTICS_CELL_MODE is off; use the default
@@ -126,4 +126,21 @@ func Run(ctx context.Context, s *core.Service, password string) error {
 		return err
 	}
 	return nil
+}
+
+// alreadySeeded reports prior dev seed: legacy separate Acme org or demo admin in the default org.
+func alreadySeeded(ctx context.Context, s *core.Service) (bool, error) {
+	var legacyOrg bool
+	if err := s.DB.QueryRow(org.WithSystem(ctx), `select exists(select 1 from flutics.orgs where slug = 'acme')`).Scan(&legacyOrg); err != nil {
+		return false, err
+	}
+	if legacyOrg {
+		return true, nil
+	}
+	var hasAdmin bool
+	defCtx := org.WithContext(ctx, org.DefaultID)
+	if err := s.DB.QueryRow(defCtx, `select exists(select 1 from flutics.users where lower(email) = lower($1))`, AdminEmail).Scan(&hasAdmin); err != nil {
+		return false, err
+	}
+	return hasAdmin, nil
 }

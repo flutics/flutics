@@ -7,7 +7,7 @@
 - **Grants resolver (3b):** in-process LRU (60s TTL, `grants_epoch`-keyed) for grants v2 effective; folder ancestor grants in `EffectiveInFolder`; `connection_grants` union in `EffectiveForConnection` when `FLUTICS_GRANTS_V2` is `read` or `write`.
 
 ### Fixed
-- **Dev seed under RLS:** self-host seed uses the default org (`org.DefaultID`) with demo data and correct `org_id` on writes so `FLUTICS_SEED` works when the app DB role is non-superuser; `CreateGroup`, `SetGroupMembers`, and user prefs/layout set `org_id` from workspace/user rows.
+- **Dev seed under RLS:** self-host seed uses the default org (`org.DefaultID`) with demo data and correct `org_id` on writes so `FLUTICS_SEED` works when the app DB role is non-superuser; prior installs with a separate `acme` org (old seed layout) stay untouched; `CreateGroup`, `SetGroupMembers`, and user prefs/layout set `org_id` from workspace/user rows.
 - **Grants v2 write:** IdP reconcile, bootstrap Owner bind, directory list/owner checks, and membership drop logic use `access_grants` when `FLUTICS_GRANTS_V2=write`.
 - **OAuth CIMD (multi-org cell):** `oauth_clients` primary key is `(org_id, id)` with composite FKs on grants/tokens; org-scoped CIMD cache.
 - **CI:** `Go test` workflow runs `go vet` and `go test ./...` on every PR and push to `main`.
