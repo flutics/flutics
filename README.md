@@ -533,7 +533,10 @@ unsafe functions), diffs it against the live version, and applies the plan in
 one transaction: schema `app_{id}`, tables, RLS policies, export views and
 grants. Existing export views are updated with `CREATE OR REPLACE` (unchanged
 definitions skip DDL); drops or incompatible contract changes are blocked while
-other apps import the view. Destructive steps (drop/retype column, drop table)
+other apps import the view. A view is dropped and recreated only when its
+contract changes or a table it reads is dropped, renamed or loses or retypes a
+column, never with `CASCADE`, so the publish fails if another app's view depends
+on it. Destructive steps (drop/retype column, drop table)
 are refused with 409 unless `force` is set. `dry_run` (or `flutics publish --dry-run`) returns the plan
 without applying it, including when the plan is destructive. Every query is then prepared against the migrated schema
 so type errors fail the publish. The bundle goes to storage (see

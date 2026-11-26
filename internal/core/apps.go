@@ -421,7 +421,14 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 			}
 		}
 		if err := execPlanStep(ctx, tx, st, n, m.Tables); err != nil {
-			return res, &Error{Status: 422, Msg: fmt.Sprintf("migration step %s %s failed: %v", st.Op, st.Target, pgMessage(err)), Detail: res}
+			msg := fmt.Sprintf("migration step %s %s failed: %v", st.Op, st.Target, pgMessage(err))
+			if st.Op == "release_export_view" || st.Op == "drop_export_view" {
+				// The tx is aborted, so look the importers up outside it.
+				if slugs, e := s.exportImporterSlugs(ctx, s.DB, appID, st.Target); e == nil && len(slugs) > 0 {
+					msg += "; imported by app(s): " + strings.Join(slugs, ", ")
+				}
+			}
+			return res, &Error{Status: 422, Msg: msg, Detail: res}
 		}
 		if len(exportImporterIDs) > 0 && st.Op == "migrate_data" && strings.HasSuffix(st.Target, " hooks") {
 			if _, err := tx.Exec(ctx, fmt.Sprintf(`set local search_path = %s, flutics_rt, pg_catalog`, manifest.QuoteIdent(schema))); err != nil {

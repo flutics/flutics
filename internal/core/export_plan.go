@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	"github.com/flutics/flutics/internal/manifest"
@@ -49,19 +48,9 @@ func (s *Service) guardExportPlan(ctx context.Context, exporterID string, plan *
 			}
 			if len(slugs) > 0 {
 				return errf(422, "export %q contract changed; imported by app(s): %s — publish a new export name (e.g. %s) instead",
-					st.Target, strings.Join(slugs, ", "), nextExportVersion(st.Target))
+					st.Target, strings.Join(slugs, ", "), manifest.NextVersionName(st.Target))
 			}
 		}
 	}
 	return nil
-}
-
-func nextExportVersion(name string) string {
-	i := strings.LastIndex(name, "_v")
-	if i < 0 {
-		return name + "_v2"
-	}
-	var v int
-	fmt.Sscanf(name[i+2:], "%d", &v)
-	return fmt.Sprintf("%s_v%d", name[:i], v+1)
 }

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -129,7 +130,6 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 			oldTables[t.Name] = t
 		}
 	}
-	// Export views are dropped first so column changes on base tables never conflict.
 	oldExports := map[string]*Export{}
 	if old != nil {
 		for _, e := range old.AllExports() {
@@ -156,6 +156,7 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 		}
 	}
 
+	exportDropAt := len(p.Steps)       // export view drops go before any table change
 	renamedFrom := map[string]string{} // old table name -> new table name (pending renames only)
 	for _, t := range next.Tables {
 		if t.RenameFrom != "" && oldTables[t.Name] == nil && oldTables[t.RenameFrom] != nil {
@@ -350,7 +351,19 @@ end $migration$`, QuoteLiteral(n.Schema), QuoteLiteral(t.Name), QuoteLiteral(c.N
 	if len(grants) > 0 {
 		p.add(Step{Op: "grants", Target: n.Role, SQL: grants})
 	}
+	// Export views are only dropped when Postgres requires it: never with CASCADE,
+	// so a view another app's view depends on fails the publish instead.
+	reshaped := []*regexp.Regexp{}
+	for _, st := range p.Steps {
+		switch st.Op {
+		case "drop_table", "drop_column", "alter_column_type", "rename_table":
+			table, _, _ := strings.Cut(st.Target, " ")
+			table, _, _ = strings.Cut(table, ".")
+			reshaped = append(reshaped, regexp.MustCompile(`(?i)\b`+regexp.QuoteMeta(table)+`\b`))
+		}
+	}
 	// Export views: contract enforced by casting each declared column.
+	drops := []Step{}
 	names := []string{}
 	for name := range newExports {
 		names = append(names, name)
@@ -364,17 +377,17 @@ end $migration$`, QuoteLiteral(n.Schema), QuoteLiteral(t.Name), QuoteLiteral(c.N
 			cols = append(cols, fmt.Sprintf("s.%s::%s as %s", q(c.Name), pt, q(c.Name)))
 		}
 		oe := oldExports[name]
-		if oe != nil && exportDefinitionEqual(oe, e) {
+		changed := oe != nil && !exportSameContract(oe, e)
+		release := oe != nil && (changed || slices.ContainsFunc(reshaped, func(r *regexp.Regexp) bool { return r.MatchString(oe.SQL) }))
+		if oe != nil && !release && oe.SQL == e.SQL {
 			continue
 		}
 		V := X + "." + q(name)
-		viewSQL := fmt.Sprintf("select %s from (%s) as s", strings.Join(cols, ", "), e.SQL)
-		create := "create view"
-		if oe != nil && exportSameContract(oe, e) {
-			create = "create or replace view"
+		if release {
+			drops = append(drops, Step{Op: "release_export_view", Target: name, SQL: []string{"drop view if exists " + V}, Note: "recreated below"})
 		}
 		sqls := []string{
-			fmt.Sprintf("%s %s as %s", create, V, viewSQL),
+			fmt.Sprintf("create or replace view %s as select %s from (%s) as s", V, strings.Join(cols, ", "), e.SQL),
 			fmt.Sprintf("grant create on schema %s to %s", X, R),
 			fmt.Sprintf("alter view %s owner to %s", V, R),
 			fmt.Sprintf("revoke create on schema %s from %s", X, R),
@@ -382,28 +395,31 @@ end $migration$`, QuoteLiteral(n.Schema), QuoteLiteral(t.Name), QuoteLiteral(c.N
 		st := Step{Op: "create_export_view", Target: name, SQL: sqls}
 		if oe != nil {
 			st.Op = "replace_export_view"
-			if !exportSameContract(oe, e) {
+			if changed {
 				st.Destructive = true
-				st.Note = "export contract changed; publish a new version (e.g. " + nextVersionName(name) + ") instead"
+				st.Note = "export contract changed; publish a new version (e.g. " + NextVersionName(name) + ") instead"
 			}
 		}
 		p.add(st)
 	}
+	removed := []string{}
 	for name := range oldExports {
 		if newExports[name] == nil {
-			p.add(Step{
-				Op:          "drop_export_view",
-				Target:      name,
-				Destructive: true,
-				Note:        "importing apps lose access",
-				SQL:         []string{fmt.Sprintf("drop view if exists %s.%s", X, q(name))},
-			})
+			removed = append(removed, name)
 		}
 	}
+	sort.Strings(removed)
+	for _, name := range removed {
+		st := Step{Op: "drop_export_view", Target: name, Destructive: true, Note: "importing apps lose access",
+			SQL: []string{fmt.Sprintf("drop view if exists %s.%s", X, q(name))}}
+		drops = append(drops, st)
+		p.Destructive = true
+	}
+	p.Steps = slices.Insert(p.Steps, exportDropAt, drops...)
 	return p
 }
 
-func nextVersionName(n string) string {
+func NextVersionName(n string) string {
 	i := strings.LastIndex(n, "_v")
 	if i < 0 {
 		return n + "_v2"
@@ -436,31 +452,6 @@ func exportSameContract(a, b *Export) bool {
 		return false
 	}
 	return exportArchivesFilter(a.SQL) == exportArchivesFilter(b.SQL)
-}
-
-func normalizeExportSQL(sql string) string {
-	var b strings.Builder
-	for _, line := range strings.Split(sql, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		if b.Len() > 0 {
-			b.WriteByte(' ')
-		}
-		b.WriteString(line)
-	}
-	return b.String()
-}
-
-func exportDefinitionEqual(a, b *Export) bool {
-	if a == nil || b == nil {
-		return a == b
-	}
-	if !exportSameContract(a, b) {
-		return false
-	}
-	return normalizeExportSQL(a.SQL) == normalizeExportSQL(b.SQL)
 }
 
 func topoTables(ts []*Table) ([]*Table, map[string][]string) {

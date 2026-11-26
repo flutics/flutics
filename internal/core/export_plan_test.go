@@ -9,7 +9,7 @@ name: Ex
 slug: ex-guard
 tables:
   items:
-    columns: { id: { type: uuid } }
+    columns: { title: { type: text } }
 exports:
   - name: items_v1
     visibility: protected
@@ -34,7 +34,7 @@ name: Ex
 slug: ex-guard
 tables:
   items:
-    columns: { id: { type: uuid } }
+    columns: { title: { type: text } }
 `)
 	if err == nil {
 		t.Fatal("expected publish blocked when dropping imported export")
