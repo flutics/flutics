@@ -29,13 +29,13 @@ func TestCentralLoginRedirect(t *testing.T) {
 	svc := core.New(pool, st, cfg)
 	ctx := org.WithSystem(context.Background())
 	acmeID := uuid.New()
-	if _, err := pool.Exec(ctx, `insert into flutics.orgs (id, slug, name, status) values ($1,'allanbr','Allan BR','active')`, acmeID.String()); err != nil {
+	if _, err := pool.Exec(ctx, `insert into flutics.orgs (id, slug, name, status) values ($1,'democell','Demo Cell','active')`, acmeID.String()); err != nil {
 		t.Fatal(err)
 	}
 	handler := New(svc).Handler()
 
-	req := httptest.NewRequest(http.MethodGet, "http://allanbr.flutics.com/w/main/home", nil)
-	req.Host = "allanbr.flutics.com"
+	req := httptest.NewRequest(http.MethodGet, "http://democell.flutics.com/w/main/home", nil)
+	req.Host = "democell.flutics.com"
 	req.Header.Set("Accept", "text/html")
 	rr := httptest.NewRecorder()
 	handler.ServeHTTP(rr, req)
@@ -46,7 +46,7 @@ func TestCentralLoginRedirect(t *testing.T) {
 	if !strings.HasPrefix(loc, "https://login.flutics.com") {
 		t.Fatalf("location=%q", loc)
 	}
-	if !strings.Contains(loc, "org=allanbr") || !strings.Contains(loc, "return=") {
+	if !strings.Contains(loc, "org=democell") || !strings.Contains(loc, "return=") {
 		t.Fatalf("location=%q", loc)
 	}
 	if strings.Contains(loc, "//evil") {

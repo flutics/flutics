@@ -8,7 +8,7 @@ name: Release
 # VERSION-change trigger was removed because bumping VERSION on main commonly
 # happened just before tagging, starting a second, redundant release run.
 #
-# Docker Hub (allanbru/flutics) is published from a maintainer machine with
+# Docker Hub (flutics/flutics) is published from a maintainer machine with
 # scripts/release.sh; set DOCKERHUB_USERNAME / DOCKERHUB_TOKEN to publish here.
 
 on:
@@ -96,7 +96,7 @@ jobs:
           push: true
           build-args: |
             BASE_IMAGE=${{ steps.ver.outputs.image }}:${{ steps.ver.outputs.version }}-server
-            UPDATE_IMAGE=allanbru/flutics
+            UPDATE_IMAGE=flutics/flutics
           cache-from: type=gha,scope=aio
           cache-to: type=gha,mode=max,scope=aio
           tags: |
@@ -129,7 +129,7 @@ jobs:
         if: steps.hub.outputs.ready == 'true'
         env:
           SOURCE: ${{ steps.ver.outputs.image }}
-          TARGET: ${{ vars.DOCKERHUB_IMAGE || 'allanbru/flutics' }}
+          TARGET: ${{ vars.DOCKERHUB_IMAGE || 'flutics/flutics' }}
         run: |
           for tag in "${{ steps.ver.outputs.version }}" "${{ steps.tags.outputs.minor }}" "${{ steps.tags.outputs.major }}" latest; do
             docker buildx imagetools create --tag "${TARGET}:${tag}" "${SOURCE}:${tag}"

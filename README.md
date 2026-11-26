@@ -87,7 +87,7 @@ Origin is the source of truth; maintainers cut releases locally (forks may use
    does not start a second run. arm64 is not built; the Dockerfile stages are
    ready for it (`FROM --platform=$BUILDPLATFORM` plus `GOOS`/`GOARCH`), so it can
    be added back as a cross-compiled platform without QEMU emulation.
-3. Docker Hub (`allanbru/flutics`, or the `DOCKERHUB_IMAGE` repository variable)
+3. Docker Hub (`flutics/flutics`, or the `DOCKERHUB_IMAGE` repository variable)
    mirrors the same manifest list when `DOCKERHUB_USERNAME` and
    `DOCKERHUB_TOKEN` are set. Without them, or to publish from your machine,
    check out the tag and run:
@@ -114,8 +114,8 @@ The [`render.yaml`](render.yaml) Blueprint runs the public demo (shell at
 1. In [Render](https://render.com) → **Account Settings** → **Git Deployment
    Credentials**, connect **Cursor Origin** (not a GitHub mirror if you want
    auto-deploy on push).
-2. **New → Blueprint**, select repo `brunstein/flutics` from Origin
-   (`https://origin.cursor.com/git/brunstein/flutics`), branch `main`.
+2. **New → Blueprint**, select repo `flutics/flutics` from Origin
+   (`https://github.com/flutics/flutics`), branch `main`.
 3. Set **`FLUTICS_SEED_PASSWORD`** on `flutics-demo` when prompted (`sync: false` in
    the Blueprint).
 4. After the first deploy, sign in with the seeded admin email and that password
@@ -241,7 +241,7 @@ The all-in-one image (`scripts/build-aio.sh`, the one released to Docker Hub)
 runs its own Postgres, so test it with `FLUTICS_E2E_AIO=1`:
 
 ```bash
-FLUTICS_E2E_AIO=1 FLUTICS_E2E_IMAGE=allanbru/flutics:1.7.6 scripts/e2e-docker.sh
+FLUTICS_E2E_AIO=1 FLUTICS_E2E_IMAGE=flutics/flutics:1.7.6 scripts/e2e-docker.sh
 ```
 
 It creates the first admin from `FLUTICS_E2E_EMAIL` and `FLUTICS_E2E_PASSWORD`
@@ -249,11 +249,11 @@ instead of seeding a demo workspace, and does not start a database container.
 
 ## Build an app
 
-**Hosted cell org (e.g. `https://allanbr.flutics.com`):**
+**Hosted cell org (e.g. `https://demo.flutics.com`):**
 
 ```bash
 go build -o flutics ./cmd/flutics
-flutics login --url https://allanbr.flutics.com   # browser OAuth; or flutics login --url … --token flt_pat_…
+flutics login --url https://demo.flutics.com   # browser OAuth; or flutics login --url … --token flt_pat_…
 flutics workspace use default
 flutics publish                                    # from the app directory (flutics.yaml + src)
 flutics users invite teammate@example.com          # enrollment link printed when the control plane is wired

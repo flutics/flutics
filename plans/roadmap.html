@@ -163,7 +163,7 @@
 
     <div class="card">
       <h2 id="agents">Agent assignments <a class="anchor" href="#agents">#</a></h2>
-      <p>Several agents work this repository at the same time. An item is <strong>claimed</strong> before work starts, so two agents never pick up the same ticket. Claims live in the <a href="https://app.allanbr.net/w/main/apps/plans">plans app</a> (<code>item_claim</code>), not in this file, and the roadmap board shows the holder and the remaining lease.</p>
+      <p>Several agents work this repository at the same time. An item is <strong>claimed</strong> before work starts, so two agents never pick up the same ticket. Claims live in the <a href="https://app.flutics.com/w/main/apps/plans">plans app</a> (<code>item_claim</code>), not in this file, and the roadmap board shows the holder and the remaining lease.</p>
       <ol>
         <li><strong>Claim before starting.</strong> Run the <code>claim_item</code> action with <code>item_ref</code>, <code>plan_slug</code>, <code>item_key</code> and an <code>assignee</code> that identifies the agent (for example <code>claude-code/worktree-3</code>). The lease defaults to 120 minutes.</li>
         <li><strong>Respect the lock.</strong> If the action fails with <code>ITEM_LOCKED</code>, another agent holds the item. Pick a different item, or wait for the lease to expire. Re-claiming with the same <code>assignee</code> renews the lease.</li>

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Changed
+- **Docs and deploy references:** Replace remaining personal Docker Hub, Render origin, and hosted demo hostnames with neutral `flutics/flutics`, `github.com/flutics/flutics`, `app.flutics.com`, and `demo.flutics.com` in README, AGENTS, release workflow, Render blueprint, plans HTML, and cell handoff tests.
+
 ### Added
 - **Org grants API (3c):** `GET/PUT /api/v1/org/grants` for org/workspace/folder scoped `access_grants`; shell `GET /api/v1/me` adds `cell_mode`, `managed_policy`, and `org_permissions`; Settings → Organization (Access + Billing stub).
 - **Grants resolver (3b):** in-process LRU (60s TTL, `grants_epoch`-keyed) for grants v2 effective; folder ancestor grants in `EffectiveInFolder`; `connection_grants` union in `EffectiveForConnection` when `FLUTICS_GRANTS_V2` is `read` or `write`.
