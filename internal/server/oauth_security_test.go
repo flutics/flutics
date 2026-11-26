@@ -216,6 +216,24 @@ func oauthAuthCode(t *testing.T, e *env, c *client, cid string, scope ...string)
 	return u.Query().Get("code")
 }
 
+func TestOAuthUnknownClientMessageNoOracle(t *testing.T) {
+	doc := "https://clients.example.test/acme/oauth.json"
+	for _, reason := range []string{
+		"client disabled",
+		"client metadata document returned HTTP 404",
+		"client metadata document is not valid JSON",
+	} {
+		msg := oauthUnknownClientMessage(doc, reason)
+		if strings.Contains(msg, "404") || strings.Contains(msg, "disabled") || strings.Contains(msg, "JSON") {
+			t.Fatalf("leaked %q in %q", reason, msg)
+		}
+	}
+	msg := oauthUnknownClientMessage("flt_dcr_abc", "not registered in this organization")
+	if !strings.Contains(msg, "/oauth/register") {
+		t.Fatalf("%q", msg)
+	}
+}
+
 func TestExpiredAuthCode(t *testing.T) {
 	e := setup(t)
 	owner := e.login("owner")
