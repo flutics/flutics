@@ -131,18 +131,21 @@ func (s *Server) applyOrgFromSlug(w http.ResponseWriter, r *http.Request, slugSt
 
 func (s *Server) serveWithCellMetering(w http.ResponseWriter, r *http.Request, next http.Handler) {
 	start := time.Now()
-	sw := &statusWriter{ResponseWriter: w, status: 200}
+	var meterSW *statusWriter
+	if sw, ok := w.(*statusWriter); ok {
+		meterSW = sw
+	}
 	defer func() {
 		if s.Svc.Meter != nil && s.Svc.Cfg.Cell.Mode {
 			if id, ok := org.FromContext(r.Context()); ok {
 				s.Svc.Meter.ObserveRequest(id, time.Since(start))
-				if sw.n > 0 {
-					s.Svc.Meter.ObserveEgress(id, sw.n)
+				if meterSW != nil && meterSW.n > 0 {
+					s.Svc.Meter.ObserveEgress(id, meterSW.n)
 				}
 			}
 		}
 	}()
-	next.ServeHTTP(sw, r)
+	next.ServeHTTP(w, r)
 }
 
 func (s *Server) sessionOrgMiddleware(next http.Handler) http.Handler {

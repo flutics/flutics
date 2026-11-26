@@ -525,7 +525,7 @@ curl -X POST localhost:8080/hooks/git -H "X-Hub-Signature-256: sha256=$sig" -H '
    app.js bundles                               └─ role app_{id}_rt   per-app runtime role
 ```
 
-**Publishing.** `POST /api/v1/w/{ws}/apps/publish` (multipart:
+**Publishing.** `POST /api/v1/w/{ws}/apps/publish` (same handler at `POST /api/v1/workspaces/{ws}/apps/publish` for older clients; multipart:
 manifest, bundle) validates the manifest (YAML → typed model with unknown keys
 rejected at every level, including a YAML path in the error; SQL parsed with
 the Postgres parser; one SELECT per query, no DDL, no schema-qualified names, no
