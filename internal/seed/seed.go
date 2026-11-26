@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/org"
 	"github.com/flutics/flutics/internal/rbac"
 )
 
@@ -25,20 +26,23 @@ var people = []person{
 	{"riley", "riley@acme.test", "Riley Chen"},
 }
 
-// Run seeds the database if the Acme org does not exist yet.
+// Run seeds the database when no prior dev seed is present (new default org or empty DB).
 func Run(ctx context.Context, s *core.Service, password string) error {
-	var exists bool
-	if err := s.DB.QueryRow(ctx, `select exists(select 1 from flutics.orgs where slug = 'acme')`).Scan(&exists); err != nil {
+	seeded, err := alreadySeeded(ctx, s)
+	if err != nil {
 		return err
 	}
-	if exists {
+	if seeded {
 		return nil
 	}
-	if err := rbac.EnsureBuiltins(ctx, s.DB); err != nil {
+	// ponytail: self-host seed runs only when FLUTICS_CELL_MODE is off; use the default
+	// org so the pool GUC (DefaultID) matches row org_id under FORCE RLS.
+	orgID := org.DefaultID.String()
+	ctx = org.WithContext(ctx, org.DefaultID)
+	if _, err := s.DB.Exec(ctx, `update flutics.orgs set name = 'Acme' where id = $1`, orgID); err != nil {
 		return err
 	}
-	var orgID string
-	if err := s.DB.QueryRow(ctx, `insert into flutics.orgs(slug, name) values ('acme', 'Acme') returning id`).Scan(&orgID); err != nil {
+	if err := rbac.EnsureBuiltins(ctx, s.DB); err != nil {
 		return err
 	}
 	ids := map[string]string{}
@@ -110,10 +114,33 @@ func Run(ctx context.Context, s *core.Service, password string) error {
 		return err
 	}
 
-	s.PutPrefs(ctx, ids["admin"], "light", &sales.ID)
-	s.PutTabs(ctx, ids["admin"], sales.ID, []string{"home", "catalog"})
-	s.PutSidebar(ctx, ids["admin"], sales.ID, []core.SidebarItem{
+	if err := s.PutPrefs(ctx, ids["admin"], "light", &sales.ID); err != nil {
+		return err
+	}
+	if err := s.PutTabs(ctx, ids["admin"], sales.ID, []string{"home", "catalog"}); err != nil {
+		return err
+	}
+	if err := s.PutSidebar(ctx, ids["admin"], sales.ID, []core.SidebarItem{
 		{Type: "page", Ref: "home"}, {Type: "page", Ref: "catalog"},
-	})
+	}); err != nil {
+		return err
+	}
 	return nil
+}
+
+// alreadySeeded reports prior dev seed: legacy separate Acme org or demo admin in the default org.
+func alreadySeeded(ctx context.Context, s *core.Service) (bool, error) {
+	var legacyOrg bool
+	if err := s.DB.QueryRow(org.WithSystem(ctx), `select exists(select 1 from flutics.orgs where slug = 'acme')`).Scan(&legacyOrg); err != nil {
+		return false, err
+	}
+	if legacyOrg {
+		return true, nil
+	}
+	defCtx := org.WithContext(ctx, org.DefaultID)
+	var demoReady bool
+	if err := s.DB.QueryRow(defCtx, `select exists(select 1 from flutics.workspaces where org_id = $1 and slug = 'acme-sales')`, org.DefaultID.String()).Scan(&demoReady); err != nil {
+		return false, err
+	}
+	return demoReady, nil
 }
