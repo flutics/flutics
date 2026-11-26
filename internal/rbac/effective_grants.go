@@ -2,8 +2,12 @@ package rbac
 
 import "context"
 
-// effectiveFromAccessGrants resolves workspace permissions from access_grants (org + workspace scope).
 func effectiveFromAccessGrants(ctx context.Context, db Querier, userID, workspaceID string) (Set, error) {
+	return effectiveFromAccessGrantsScoped(ctx, db, userID, workspaceID, nil)
+}
+
+// effectiveFromAccessGrantsScoped resolves grants at org, workspace, and optional folder ancestor scopes.
+func effectiveFromAccessGrantsScoped(ctx context.Context, db Querier, userID, workspaceID string, folderID *string) (Set, error) {
 	rows, err := db.Query(ctx, `
 		select distinct rp.permission
 		from flutics.access_grants ag
@@ -13,7 +17,16 @@ func effectiveFromAccessGrants(ctx context.Context, db Querier, userID, workspac
 		join flutics.workspaces w on w.id = $2 and w.org_id = ag.org_id
 		where (
 		  (ag.scope_type = 'workspace' and ag.scope_id = $2) or
-		  (ag.scope_type = 'org' and ag.scope_id is null)
+		  (ag.scope_type = 'org' and ag.scope_id is null) or
+		  ($3::uuid is not null and ag.scope_type = 'folder' and ag.scope_id in (
+		     with recursive anc(id) as (
+		       select $3::uuid
+		       union all
+		       select f.parent_id from flutics.folders f
+		       join anc on f.id = anc.id
+		       where f.parent_id is not null
+		     ) select id from anc
+		  ))
 		) and (
 		  (ag.subject_type = 'user' and ag.subject_id = $1) or
 		  (ag.subject_type = 'group' and ag.subject_id in (
@@ -23,7 +36,7 @@ func effectiveFromAccessGrants(ctx context.Context, db Querier, userID, workspac
 		  (ag.subject_type = 'org_group' and ag.subject_id in (
 		     select ogm.group_id from flutics.org_group_members ogm
 		     where ogm.user_id = $1 and ogm.org_id = ag.org_id))
-		)`, userID, workspaceID)
+		)`, userID, workspaceID, folderID)
 	if err != nil {
 		return nil, err
 	}
