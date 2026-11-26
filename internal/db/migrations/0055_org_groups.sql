@@ -10,9 +10,12 @@ create table if not exists flutics.org_groups (
   external_id text,
   synced_at timestamptz,
   created_at timestamptz not null default now(),
-  unique (org_id, slug),
-  unique (org_id, external_id) where external_id is not null and external_id <> ''
+  unique (org_id, slug)
 );
+
+create unique index if not exists org_groups_org_external_id_uq
+  on flutics.org_groups (org_id, external_id)
+  where external_id is not null and external_id <> '';
 
 create index if not exists org_groups_org_id_idx on flutics.org_groups (org_id);
 

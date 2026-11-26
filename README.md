@@ -204,6 +204,7 @@ The smoke test signs in to the image and fails on page or console errors. Set
 
 ```bash
 go test ./...        # needs Postgres; uses FLUTICS_TEST_DATABASE_URL or postgres://flutics:flutics@localhost:5432/postgres
+scripts/test-migrations-postgres.sh  # Postgres 16-docker: all migrations, upgrade from pre-0055, flutics-server -migrate
 ```
 
 S3 tests also run against a real S3-compatible endpoint when one is reachable
