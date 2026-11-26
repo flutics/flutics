@@ -24,3 +24,8 @@ func ParseGrantsV2(s string) string {
 func (c Config) DualWriteAccessGrants() bool {
 	return c.GrantsV2 == GrantsV2DualWrite || c.GrantsV2 == GrantsV2Write
 }
+
+// ReadAccessGrants is true when rbac.Effective reads access_grants instead of role_bindings.
+func (c Config) ReadAccessGrants() bool {
+	return c.GrantsV2 == GrantsV2Read || c.GrantsV2 == GrantsV2Write
+}

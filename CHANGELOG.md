@@ -6,6 +6,7 @@
 - **Migration 0055:** replace invalid table-level `UNIQUE ... WHERE` with a partial unique index (`org_groups_org_external_id_uq`); fixes boot failure on Postgres 16+.
 
 ### Added
+- **Grants v2 resolver (PR 3/9):** `FLUTICS_GRANTS_V2=read` (or `write`) resolves `rbac.Effective` / `EffectiveOrg` from `access_grants` instead of `role_bindings`; default `off` unchanged.
 - **Access grants (migration 0056, PR 2/9):** `access_grants` table with RLS; `FLUTICS_GRANTS_V2` (`off` default, `dual-write`, `read`, `write`) mirrors `role_bindings` writes when `dual-write` or `write`.
 - **CI:** `.github/workflows/migrations.yml` runs embedded migrations on Postgres 16 (empty DB, upgrade from pre-0055, rollback). Local: `scripts/test-migrations-postgres.sh`.
 - **Org groups (migration 0055):** `org_groups` and `org_group_members` with RLS; backfill from workspace directory groups and instance IdP groups; SCIM and directory sync mirror into org groups; `GET/POST/PATCH/DELETE /api/v1/org/groups` and `PUT .../members` (org-scoped `groups:*` via union of workspace RBAC until grants v2).
