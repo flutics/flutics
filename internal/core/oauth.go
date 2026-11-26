@@ -361,7 +361,7 @@ func (s *Service) LookupOAuthClient(ctx context.Context, clientID string) (*OAut
 	if err == nil {
 		return c, ""
 	}
-	if !isOAuthCIMDClientID(clientID) {
+	if !IsOAuthCIMDClientID(clientID) {
 		return nil, "not registered in this organization"
 	}
 	c, err = s.oauthClientFromCIMD(ctx, clientID)
@@ -375,7 +375,7 @@ func (s *Service) LookupOAuthClient(ctx context.Context, clientID string) (*OAut
 }
 
 func (s *Service) GetOAuthClient(ctx context.Context, id string) (*OAuthClient, error) {
-	if isOAuthCIMDClientID(id) {
+	if IsOAuthCIMDClientID(id) {
 		return s.oauthClientFromCIMD(ctx, id)
 	}
 	c := &OAuthClient{}

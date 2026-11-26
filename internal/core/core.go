@@ -45,6 +45,9 @@ type Service struct {
 	appLim           *appPool
 	sfOAuthTokens    snowflake.AccessTokenCache
 
+	// OAuthCIMDFetch overrides HTTP fetch of CIMD documents (tests).
+	OAuthCIMDFetch func(context.Context, string) (*oauthCIMDMetadata, error)
+
 	auditCh chan auditEventRow // async audit writer (nil in some tests)
 
 	Vault   *vault.PG
