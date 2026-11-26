@@ -120,9 +120,13 @@ func (s *Service) SaveInstanceEmailSetting(ctx context.Context, cfg map[string]a
 			}
 		}
 	}
-	if _, err := s.DB.Exec(ctx, `insert into flutics.instance_settings(key, config, updated_by, updated_at) values ($1,$2,$3,now())
+	oid, err := s.orgUUID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.DB.Exec(ctx, `insert into flutics.instance_settings(key, config, updated_by, updated_at, org_id) values ($1,$2,$3,now(),$4)
 		on conflict (key) do update set config = excluded.config, updated_by = excluded.updated_by, updated_at = now()`,
-		SettingEmail, cfg, nullable(userID)); err != nil {
+		SettingEmail, cfg, nullable(userID), oid); err != nil {
 		return nil, err
 	}
 	cluster.Notify(ctx, s.DB, cluster.ChanSettings, SettingEmail)
@@ -279,8 +283,8 @@ func (s *Service) SaveWorkspaceEmailSettings(ctx context.Context, wsID string, i
 	}
 	_ = cur // previous row merged into smtp when password omitted
 	smtpJSON, _ := json.Marshal(smtp)
-	_, err := s.DB.Exec(ctx, `insert into flutics.workspace_email_settings(workspace_id, enabled, use_instance_smtp, smtp, from_address, from_name, allowed_from, max_per_minute, max_per_day, updated_by, updated_at)
-		values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,now())
+	_, err := s.DB.Exec(ctx, `insert into flutics.workspace_email_settings(workspace_id, enabled, use_instance_smtp, smtp, from_address, from_name, allowed_from, max_per_minute, max_per_day, updated_by, updated_at, org_id)
+		values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,now(),(select w.org_id from flutics.workspaces w where w.id = $1))
 		on conflict (workspace_id) do update set enabled=excluded.enabled, use_instance_smtp=excluded.use_instance_smtp, smtp=excluded.smtp,
 		from_address=excluded.from_address, from_name=excluded.from_name, allowed_from=excluded.allowed_from,
 		max_per_minute=excluded.max_per_minute, max_per_day=excluded.max_per_day, updated_by=excluded.updated_by, updated_at=now()`,

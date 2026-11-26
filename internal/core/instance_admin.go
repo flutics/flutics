@@ -65,8 +65,12 @@ func (s *Service) backfillInstanceAdminsIfNeeded(ctx context.Context) error {
 }
 
 func (s *Service) markInstanceAdminBackfillDone(ctx context.Context) error {
-	_, err := s.DB.Exec(ctx, `insert into flutics.instance_settings(key, config, updated_at) values ($1,'{}'::jsonb,now())
-		on conflict (key) do nothing`, settingInstanceAdminBackfill)
+	oid, err := s.orgUUID(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.Exec(ctx, `insert into flutics.instance_settings(key, config, updated_at, org_id) values ($1,'{}'::jsonb,now(),$2)
+		on conflict (key) do nothing`, settingInstanceAdminBackfill, oid)
 	return err
 }
 

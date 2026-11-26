@@ -970,7 +970,8 @@ func (s *Service) callWebhook(ctx context.Context, rt *appRuntime, a *manifest.A
 	} else {
 		status = got.Status
 	}
-	s.DB.Exec(ctx, `insert into flutics.webhook_deliveries(app_id, action_id, status, error, duration_ms) values ($1,$2,$3,$4,$5)`,
+	s.DB.Exec(ctx, `insert into flutics.webhook_deliveries(app_id, action_id, status, error, duration_ms, org_id)
+		values ($1,$2,$3,$4,$5,(select a.org_id from flutics.apps a where a.id = $1))`,
 		rt.AppID, a.ID, status, errMsg, time.Since(t0).Milliseconds())
 	if err != nil {
 		return nil, err

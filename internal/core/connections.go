@@ -222,17 +222,19 @@ func (s *Service) CreateConnection(ctx context.Context, wsID, userID string, in 
 		return nil, err
 	}
 	var id string
-	err := s.DB.QueryRow(ctx, `insert into flutics.connections(origin_workspace_id, name, kind, account, oauth_client_id,
-		default_role, default_warehouse, warehouses, auth_method, created_by, updated_by) values ($1,$2,$3,$4,$5,$6,$7,$8,'oauth_user',$9,$9) returning id`,
+	err := s.DB.QueryRow(ctx, `insert into flutics.connections(origin_workspace_id, org_id, name, kind, account, oauth_client_id,
+		default_role, default_warehouse, warehouses, auth_method, created_by, updated_by)
+		values ($1,(select w.org_id from flutics.workspaces w where w.id = $1),$2,$3,$4,$5,$6,$7,$8,'oauth_user',$9,$9) returning id`,
 		wsID, in.Name, in.Kind, in.Account, in.OAuthClientID, in.DefaultRole, in.DefaultWarehouse, in.Warehouses, nullable(userID)).Scan(&id)
 	if err == nil && in.OAuthClientSecret != "" {
 		_, err = s.storeConnectionOAuthSecret(ctx, id, userID, in.OAuthClientSecret)
 	}
 	if err == nil {
-		_, err = s.DB.Exec(ctx, `insert into flutics.connection_availability(connection_id, workspace_id) values ($1,$2) on conflict do nothing`, id, wsID)
+		_, err = s.DB.Exec(ctx, `insert into flutics.connection_availability(org_id, connection_id, workspace_id)
+			values ((select w.org_id from flutics.workspaces w where w.id = $2),$1,$2) on conflict do nothing`, id, wsID)
 	}
 	if err == nil {
-		_, err = s.DB.Exec(ctx, `insert into flutics.workspace_connections(workspace_id, connection_id, alias, enabled_by) values ($1,$2,$3,$4)
+		_, err = s.DB.Exec(ctx, `insert into flutics.workspace_connections(workspace_id, connection_id, alias, enabled_by, org_id) values ($1,$2,$3,$4,(select w.org_id from flutics.workspaces w where w.id = $1))
 			on conflict (workspace_id, connection_id) do update set alias = excluded.alias`, wsID, id, in.Name, nullable(userID))
 	}
 	if isUnique(err) {

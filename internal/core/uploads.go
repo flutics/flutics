@@ -82,8 +82,8 @@ func (s *Service) StageUpload(ctx context.Context, appID, actionRef, field, file
 		return "", err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `insert into flutics.app_uploads(id, app_id, field_name, content_type, byte_size, actor_key, link_token_hash, expires_at)
-		values ($1,$2,$3,$4,$5,$6,$7,$8)`, uploadID, appID, field, ct, len(data), actor, linkHash, exp); err != nil {
+	if _, err := tx.Exec(ctx, `insert into flutics.app_uploads(id, app_id, field_name, content_type, byte_size, actor_key, link_token_hash, expires_at, org_id)
+		values ($1,$2,$3,$4,$5,$6,$7,$8,(select a.org_id from flutics.apps a where a.id = $2))`, uploadID, appID, field, ct, len(data), actor, linkHash, exp); err != nil {
 		return "", err
 	}
 	if err := writeUploadChunks(ctx, tx, uploadID, data); err != nil {
@@ -145,7 +145,8 @@ func writeUploadChunks(ctx context.Context, tx pgx.Tx, uploadID string, data []b
 			end = len(data)
 		}
 		chunk := data[off:end]
-		if _, err := tx.Exec(ctx, `insert into flutics.app_upload_chunks(upload_id, part, data) values ($1,$2,$3)`, uploadID, part, chunk); err != nil {
+		if _, err := tx.Exec(ctx, `insert into flutics.app_upload_chunks(upload_id, part, data, org_id)
+			values ($1,$2,$3,(select u.org_id from flutics.app_uploads u where u.id = $1))`, uploadID, part, chunk); err != nil {
 			return err
 		}
 		off = end

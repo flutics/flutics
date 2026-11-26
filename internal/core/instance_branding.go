@@ -180,8 +180,12 @@ func (s *Service) UpdateInstanceBranding(ctx context.Context, actorID string, in
 		next.FaviconURL = ""
 	}
 	raw, _ := json.Marshal(next)
-	if _, err := s.DB.Exec(ctx, `insert into flutics.instance_settings(key, config, updated_by, updated_at) values ($1,$2,$3,now())
-		on conflict (key) do update set config = excluded.config, updated_by = excluded.updated_by, updated_at = now()`, SettingBranding, raw, nullActorUUID(actorID)); err != nil {
+	oid, err := s.orgUUID(ctx)
+	if err != nil {
+		return InstanceBranding{}, err
+	}
+	if _, err := s.DB.Exec(ctx, `insert into flutics.instance_settings(key, config, updated_by, updated_at, org_id) values ($1,$2,$3,now(),$4)
+		on conflict (key) do update set config = excluded.config, updated_by = excluded.updated_by, updated_at = now()`, SettingBranding, raw, nullActorUUID(actorID), oid); err != nil {
 		return InstanceBranding{}, err
 	}
 	s.Audit(ctx, "", actorID, "user", "settings.update", SettingBranding, map[string]any{"key": SettingBranding})

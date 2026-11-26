@@ -151,8 +151,8 @@ func (s *Service) snowflakeOAuthStart(ctx context.Context, userID, connID, retur
 	}
 	st.Nonce = nonce
 	_, _ = s.DB.Exec(ctx, `delete from flutics.snowflake_oauth_pending where exp < now()`)
-	if _, err := s.DB.Exec(ctx, `insert into flutics.snowflake_oauth_pending(nonce, user_id, connection_id, code_verifier, return_to, exp)
-		values ($1,$2,$3,$4,$5, now() + interval '10 minutes')`, nonce, userID, connID, verifier, st.ReturnTo); err != nil {
+	if _, err := s.DB.Exec(ctx, `insert into flutics.snowflake_oauth_pending(nonce, user_id, connection_id, code_verifier, return_to, exp, org_id)
+		values ($1,$2,$3,$4,$5, now() + interval '10 minutes', (select u.org_id from flutics.users u where u.id = $2))`, nonce, userID, connID, verifier, st.ReturnTo); err != nil {
 		return "", err
 	}
 	raw, _ := json.Marshal(st)
@@ -426,11 +426,15 @@ func (s *Service) CreateAdminConnection(ctx context.Context, userID string, in A
 		allowedRoles = []string{}
 	}
 	var id string
-	err := s.DB.QueryRow(ctx, `insert into flutics.connections(name, kind, account, oauth_client_id, default_role, default_warehouse, warehouses,
-		auth_method, service_user, private_key_secret, allowed_roles, availability, created_by, updated_by)
-		values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13) returning id`,
+	oid, err := s.orgUUID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	err = s.DB.QueryRow(ctx, `insert into flutics.connections(name, kind, account, oauth_client_id, default_role, default_warehouse, warehouses,
+		auth_method, service_user, private_key_secret, allowed_roles, availability, created_by, updated_by, org_id)
+		values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13,$14) returning id`,
 		in.Name, in.Kind, in.Account, in.OAuthClientID, in.DefaultRole, in.DefaultWarehouse, in.Warehouses,
-		auth, in.ServiceUser, in.PrivateKeySecret, allowedRoles, avail, nullable(userID)).Scan(&id)
+		auth, in.ServiceUser, in.PrivateKeySecret, allowedRoles, avail, nullable(userID), oid).Scan(&id)
 	if err != nil {
 		if isUnique(err) {
 			return nil, errf(409, "connection name already exists")
@@ -462,7 +466,8 @@ func (s *Service) setConnectionAvailability(ctx context.Context, connID, avail s
 		if ws == "" {
 			continue
 		}
-		if _, err := s.DB.Exec(ctx, `insert into flutics.connection_availability(connection_id, workspace_id) values ($1,$2) on conflict do nothing`, connID, ws); err != nil {
+		if _, err := s.DB.Exec(ctx, `insert into flutics.connection_availability(org_id, connection_id, workspace_id)
+			values ((select w.org_id from flutics.workspaces w where w.id = $2),$1,$2) on conflict do nothing`, connID, ws); err != nil {
 			return err
 		}
 	}
@@ -533,8 +538,9 @@ func (s *Service) EnableWorkspaceConnection(ctx context.Context, wsID, userID, c
 		}
 		allowedRoles[i] = role
 	}
-	_, err := s.DB.Exec(ctx, `insert into flutics.workspace_connections(workspace_id, connection_id, alias, require_group, allowed_roles, enabled_by)
-		values ($1,$2,$3,$4,$5,$6) on conflict (workspace_id, connection_id) do update set alias = excluded.alias, require_group = excluded.require_group, allowed_roles = excluded.allowed_roles`,
+	_, err := s.DB.Exec(ctx, `insert into flutics.workspace_connections(workspace_id, connection_id, alias, require_group, allowed_roles, enabled_by, org_id)
+		values ($1,$2,$3,$4,$5,$6,(select w.org_id from flutics.workspaces w where w.id = $1))
+		on conflict (workspace_id, connection_id) do update set alias = excluded.alias, require_group = excluded.require_group, allowed_roles = excluded.allowed_roles`,
 		wsID, connID, alias, requireGroup, allowedRoles, nullable(userID))
 	return err
 }

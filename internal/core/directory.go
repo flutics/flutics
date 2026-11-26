@@ -655,11 +655,15 @@ func (s *Service) UpdateRole(ctx context.Context, wsID, roleID string, name, des
 }
 
 func (s *Service) setRolePerms(ctx context.Context, roleID string, perms []string) error {
+	var roleOrg string
+	if err := s.DB.QueryRow(ctx, `select org_id::text from flutics.roles where id = $1`, roleID).Scan(&roleOrg); err != nil {
+		return err
+	}
 	if _, err := s.DB.Exec(ctx, `delete from flutics.role_permissions where role_id = $1`, roleID); err != nil {
 		return err
 	}
 	for _, p := range perms {
-		if _, err := s.DB.Exec(ctx, `insert into flutics.role_permissions(role_id, permission) values ($1,$2) on conflict do nothing`, roleID, p); err != nil {
+		if _, err := s.DB.Exec(ctx, `insert into flutics.role_permissions(org_id, role_id, permission) values ($1,$2,$3) on conflict do nothing`, roleOrg, roleID, p); err != nil {
 			return err
 		}
 	}

@@ -27,8 +27,12 @@ func (s *Service) MigrateInstanceBrandingAssets(ctx context.Context) error {
 		return nil
 	}
 	raw, _ := json.Marshal(normalizeInstanceBranding(next))
-	_, err = s.DB.Exec(ctx, `insert into flutics.instance_settings(key, config, updated_by, updated_at) values ($1,$2,null,now())
-		on conflict (key) do update set config = excluded.config, updated_at = now()`, SettingBranding, raw)
+	oid, oerr := s.orgUUID(ctx)
+	if oerr != nil {
+		return oerr
+	}
+	_, err = s.DB.Exec(ctx, `insert into flutics.instance_settings(key, config, updated_by, updated_at, org_id) values ($1,$2,null,now(),$3)
+		on conflict (key) do update set config = excluded.config, updated_at = now()`, SettingBranding, raw, oid)
 	return err
 }
 

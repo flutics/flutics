@@ -12,16 +12,19 @@ import (
 	"time"
 
 	"github.com/flutics/flutics/internal/auth"
+	"github.com/flutics/flutics/internal/org"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // PG implements Backend and Resealer against flutics.secrets.
 type PG struct {
-	DB      *pgxpool.Pool
-	Ring    func() auth.KeyRing
-	SealEnc func(ctx context.Context, plain []byte) ([]byte, error)
-	OpenEnc func(ctx context.Context, enc []byte) ([]byte, error)
+	DB       *pgxpool.Pool
+	CellMode bool
+	Ring     func() auth.KeyRing
+	SealEnc  func(ctx context.Context, plain []byte) ([]byte, error)
+	OpenEnc  func(ctx context.Context, enc []byte) ([]byte, error)
 
 	lastUsedMu sync.Mutex
 	lastUsed   map[string]time.Time
@@ -43,6 +46,27 @@ func bindingKey(s Scope, name string) string {
 	}
 	sum := sha256.Sum256([]byte(fmt.Sprintf("%s|%s|%s|%s", s.Kind, ws, uid, name)))
 	return hex.EncodeToString(sum[:])
+}
+
+func (p *PG) scopeOrgID(ctx context.Context, s Scope) (uuid.UUID, error) {
+	switch s.Kind {
+	case "workspace":
+		if s.WorkspaceID == "" {
+			return uuid.UUID{}, fmt.Errorf("workspace scope requires workspace_id")
+		}
+		var id uuid.UUID
+		err := p.DB.QueryRow(ctx, `select org_id from flutics.workspaces where id = $1`, s.WorkspaceID).Scan(&id)
+		return id, err
+	case "user":
+		if s.UserID == "" {
+			return uuid.UUID{}, fmt.Errorf("user scope requires user_id")
+		}
+		var id uuid.UUID
+		err := p.DB.QueryRow(ctx, `select org_id from flutics.users where id = $1`, s.UserID).Scan(&id)
+		return id, err
+	default:
+		return org.InsertUUID(ctx, p.CellMode)
+	}
 }
 
 func (p *PG) sealValue(ctx context.Context, ring auth.KeyRing, s Scope, name string, plain []byte) ([]byte, int, error) {
@@ -159,17 +183,21 @@ func (p *PG) Put(ctx context.Context, s Scope, name string, in PutInput) (Meta, 
 		if in.AppsMayUse != nil {
 			apps = *in.AppsMayUse
 		}
-		q := fmt.Sprintf(`insert into flutics.secrets(scope, workspace_id, user_id, name, kind, description, value_enc, byte_len, apps_may_use, created_by, updated_by)
-			values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10)
+		rowOrg, err := p.scopeOrgID(ctx, s)
+		if err != nil {
+			return Meta{}, err
+		}
+		q := fmt.Sprintf(`insert into flutics.secrets(scope, workspace_id, user_id, name, kind, description, value_enc, byte_len, apps_may_use, created_by, updated_by, org_id)
+			values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10,$11)
 			on conflict (scope, (coalesce(workspace_id,'00000000-0000-0000-0000-000000000000'::uuid)),
 				(coalesce(user_id,'00000000-0000-0000-0000-000000000000'::uuid)), name)
 			do update set kind = case when excluded.kind != '' then excluded.kind else flutics.secrets.kind end,
 				description = case when excluded.description != '' then excluded.description else flutics.secrets.description end,
 				value_enc = excluded.value_enc, byte_len = excluded.byte_len, version = flutics.secrets.version + 1,
-				apps_may_use = case when $11 then excluded.apps_may_use else flutics.secrets.apps_may_use end,
+				apps_may_use = case when $12 then excluded.apps_may_use else flutics.secrets.apps_may_use end,
 				updated_by = excluded.updated_by, updated_at = now()
 			returning %s`, strings.TrimPrefix(metaSelect, "select "))
-		row := p.DB.QueryRow(ctx, q, scope, ws, uid, name, kind, in.Description, enc, byteLen, apps, nullActor(in.ActorID), in.AppsMayUse != nil)
+		row := p.DB.QueryRow(ctx, q, scope, ws, uid, name, kind, in.Description, enc, byteLen, apps, nullActor(in.ActorID), rowOrg, in.AppsMayUse != nil)
 		return scanMeta(row)
 	}
 

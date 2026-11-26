@@ -199,9 +199,13 @@ func (s *Service) SaveRetentionSetting(ctx context.Context, in SettingInput, use
 		return nil, err
 	}
 	old := cur
-	if _, err := s.DB.Exec(ctx, `insert into flutics.instance_settings(key, config, updated_by, updated_at) values ($1,$2,$3,now())
+	oid, err := s.orgUUID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.DB.Exec(ctx, `insert into flutics.instance_settings(key, config, updated_by, updated_at, org_id) values ($1,$2,$3,now(),$4)
 		on conflict (key) do update set config = excluded.config, updated_by = excluded.updated_by, updated_at = now()`,
-		SettingRetention, toMap(next), nullable(userID)); err != nil {
+		SettingRetention, toMap(next), nullable(userID), oid); err != nil {
 		return nil, err
 	}
 	cluster.Notify(ctx, s.DB, cluster.ChanSettings, SettingRetention)

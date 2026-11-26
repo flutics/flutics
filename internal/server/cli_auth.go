@@ -111,7 +111,8 @@ func (s *Server) cliAuthorizeApprove(c *Ctx) error {
 	if _, err := s.Svc.DB.Exec(c.R.Context(), `delete from flutics.cli_authorization_codes where expires_at <= now()`); err != nil {
 		return err
 	}
-	if _, err := s.Svc.DB.Exec(c.R.Context(), `insert into flutics.cli_authorization_codes(code_hash, user_id, code_challenge, expires_at) values ($1, $2, $3, $4)`, auth.HashToken(code), sess.UserID, challenge, time.Now().Add(cliCodeTTL)); err != nil {
+	if _, err := s.Svc.DB.Exec(c.R.Context(), `insert into flutics.cli_authorization_codes(code_hash, user_id, code_challenge, expires_at, org_id)
+		values ($1, $2, $3, $4, $5)`, auth.HashToken(code), sess.UserID, challenge, time.Now().Add(cliCodeTTL), sess.OrgID); err != nil {
 		return err
 	}
 

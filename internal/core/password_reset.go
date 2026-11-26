@@ -58,7 +58,8 @@ func (s *Service) CreatePasswordReset(ctx context.Context, userID, actorID strin
 	if _, err := tx.Exec(ctx, `update flutics.password_resets set used_at = now() where user_id = $1 and used_at is null`, userID); err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `insert into flutics.password_resets(user_id, token_hash, expires_at, created_by) values ($1,$2,$3,$4)`,
+	if _, err := tx.Exec(ctx, `insert into flutics.password_resets(org_id, user_id, token_hash, expires_at, created_by)
+		values ((select u.org_id from flutics.users u where u.id = $1),$1,$2,$3,$4)`,
 		userID, auth.HashToken(raw), expires, nullable(actorID)); err != nil {
 		return nil, err
 	}

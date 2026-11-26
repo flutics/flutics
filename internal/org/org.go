@@ -98,6 +98,24 @@ func FromContextOrDefault(ctx context.Context, cellMode bool) ID {
 	return DefaultID
 }
 
+// ErrNoOrg is returned when a write requires a tenant org that is not on the context.
+var ErrNoOrg = errors.New("missing org in context")
+
+// InsertUUID returns the org_id value for org-scoped INSERT columns. Cell mode
+// requires a resolved request org; single-tenant installs may fall back to DefaultID.
+func InsertUUID(ctx context.Context, cellMode bool) (uuid.UUID, error) {
+	if System(ctx) {
+		return uuid.UUID(DefaultID), nil
+	}
+	if id, ok := FromContext(ctx); ok && id != (ID{}) {
+		return uuid.UUID(id), nil
+	}
+	if cellMode {
+		return uuid.UUID{}, ErrNoOrg
+	}
+	return uuid.UUID(DefaultID), nil
+}
+
 type systemKey struct{}
 
 // WithSystem marks boot, migrations, cell-admin and meter flush paths that may

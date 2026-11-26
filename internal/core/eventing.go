@@ -51,8 +51,8 @@ func (s *Service) persistEvent(ctx context.Context, ev events.Event, _ int) erro
 	if actor == "" {
 		actor = ev.Actor.Kind
 	}
-	_, err := s.DB.Exec(ctx, `insert into flutics.events(id, workspace_id, app_id, app, type, payload, actor_id, actor, created_at)
-		values ($1, (select id from flutics.workspaces where id = $2::uuid), (select id from flutics.apps where id = $3::uuid), $4, $5, $6, $7, $8, $9)
+	_, err := s.DB.Exec(ctx, `insert into flutics.events(id, org_id, workspace_id, app_id, app, type, payload, actor_id, actor, created_at)
+		values ($1, (select w.org_id from flutics.workspaces w where w.id = $2::uuid), $2::uuid, (select id from flutics.apps where id = $3::uuid), $4, $5, $6, $7, $8, $9)
 		on conflict (id) do nothing`,
 		ev.ID, ev.WorkspaceID, nullUUID(ev.AppID), ev.App, ev.Type, []byte(ev.Payload), nullUUID(ev.Actor.ID), actor, ev.CreatedAt)
 	return err
