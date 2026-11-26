@@ -5,6 +5,10 @@ All of it is active only when `FLUTICS_CELL_MODE=true` (default false). With cel
 
 Types: OrgID = uuid. OrgSlug = `^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$`, not in reserved {www, login, docs, demo, app, api, mcp}. OrgStatus = active | suspended. Meter = vcpu_seconds | db_storage_gb_hours | db_io_gb_written | object_storage_gb_hours | egress_gb | peak_concurrency.
 
+## App content hosts
+
+Set `FLUTICS_CONTENT_BASE_DOMAIN` (bare domain, different registrable domain from `FLUTICS_CELL_BASE_DOMAIN`). Route `*.{FLUTICS_CONTENT_BASE_DOMAIN}` to the content listener (`FLUTICS_CONTENT_ADDR`) with `Host` preserved; `{org}.{FLUTICS_CONTENT_BASE_DOMAIN}` serves that org's apps. Without it published apps do not open.
+
 ## A. Cell-admin API (control plane → cell)
 
 Base `https://<cell-internal-host>/_cell/v1`. Auth: `Authorization: Bearer <token>`; cell compares (constant time) the SHA-256 of the token with `FLUTICS_CELL_ADMIN_TOKEN_SHA256` (hex). Missing/wrong → 401 `{"error":"unauthorized"}`. JSON only. Errors: `{"error":"<code>"}` with codes unauthorized, not_found, invalid_slug, conflict, quota_exceeded.

@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"strings"
 
 	"github.com/flutics/flutics/internal/approute"
 )
@@ -22,7 +21,7 @@ func (s *Service) fillAppLinks(ctx context.Context, a *AppInfo) {
 	if err := s.DB.QueryRow(ctx, `select content_path from flutics.apps where id = $1`, a.ID).Scan(&cp); err != nil {
 		return
 	}
-	a.ContentURL = strings.TrimRight(s.Cfg.ContentURL, "/") + cp + "/"
+	a.ContentURL = s.ContentOrigin(ctx) + cp + "/"
 	aud, err := s.GetAppAudience(ctx, a.ID)
 	if err != nil {
 		return
