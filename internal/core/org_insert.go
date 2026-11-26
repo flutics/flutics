@@ -4,18 +4,16 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/flutics/flutics/internal/org"
 	"github.com/flutics/flutics/internal/storage"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
 
-// orgUUID returns the tenant org every org-scoped INSERT must set.
+// orgUUID returns the tenant org every org-scoped INSERT must set. System/boot
+// paths use org.WithSystem and fall back to DefaultID when cell mode is off.
 func (s *Service) orgUUID(ctx context.Context) (uuid.UUID, error) {
-	id, err := s.OrgID(ctx)
-	if err != nil {
-		return uuid.UUID{}, err
-	}
-	return uuid.UUID(id), nil
+	return org.InsertUUID(ctx, s.Cfg.Cell.Mode)
 }
 
 func putBlobTx(ctx context.Context, tx pgx.Tx, oid uuid.UUID, key string, data []byte, contentType string) error {
