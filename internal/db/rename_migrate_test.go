@@ -16,7 +16,7 @@ import (
 
 const legacyWSSlug = "rename-ws"
 
-// Last main commit before meadow→flutics rename (merge b828f08^1).
+// Last main commit before meadow→flutics rename (post–history-rewrite ref for PR #12; merge b828f08^1).
 const legacyMigrationsRef = "651ee01"
 
 func repoRoot(t *testing.T) string {
