@@ -137,10 +137,10 @@ func alreadySeeded(ctx context.Context, s *core.Service) (bool, error) {
 	if legacyOrg {
 		return true, nil
 	}
-	var hasAdmin bool
 	defCtx := org.WithContext(ctx, org.DefaultID)
-	if err := s.DB.QueryRow(defCtx, `select exists(select 1 from flutics.users where lower(email) = lower($1))`, AdminEmail).Scan(&hasAdmin); err != nil {
+	var demoReady bool
+	if err := s.DB.QueryRow(defCtx, `select exists(select 1 from flutics.workspaces where org_id = $1 and slug = 'acme-sales')`, org.DefaultID.String()).Scan(&demoReady); err != nil {
 		return false, err
 	}
-	return hasAdmin, nil
+	return demoReady, nil
 }
