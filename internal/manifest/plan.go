@@ -171,6 +171,8 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 		}
 	}
 	ordered, deferFK := topoTables(next.Tables)
+	freshPublish := old == nil
+	var pendingHooks []*Table
 	for _, t := range ordered {
 		if t.RenameFrom != "" {
 			if oldTables[t.Name] != nil {
@@ -179,7 +181,7 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 			}
 			if old == nil || oldTables[t.RenameFrom] == nil {
 				p.add(Step{Op: "create_table", Target: t.Name, SQL: createTableSQL(t, n, deferFK[t.Name])})
-				addTableHooks(p, t, n)
+				queueTableHooks(freshPublish, &pendingHooks, t, p, n)
 				addDeferredForeignKeys(p, t.Name, deferFK, ordered, next, n)
 				continue
 			}
@@ -238,11 +240,14 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 		ot := oldTables[t.Name]
 		if ot == nil {
 			p.add(Step{Op: "create_table", Target: t.Name, SQL: createTableSQL(t, n, deferFK[t.Name])})
-			addTableHooks(p, t, n)
+			queueTableHooks(freshPublish, &pendingHooks, t, p, n)
 			addDeferredForeignKeys(p, t.Name, deferFK, ordered, next, n)
 			continue
 		}
 		diffTable(p, ot, t, n)
+	}
+	for _, t := range pendingHooks {
+		addTableHooks(p, t, n)
 	}
 	if old != nil {
 		for _, ot := range old.Tables {
@@ -606,6 +611,17 @@ func indexSQL(T, table string, cols []string) string {
 		qc = append(qc, q(c))
 	}
 	return fmt.Sprintf("create index if not exists %s on %s (%s)", indexName(table, cols), T, strings.Join(qc, ", "))
+}
+
+func queueTableHooks(fresh bool, pending *[]*Table, t *Table, p *Plan, n Names) {
+	if len(t.Hooks) == 0 {
+		return
+	}
+	if fresh {
+		*pending = append(*pending, t)
+		return
+	}
+	addTableHooks(p, t, n)
 }
 
 func addTableHooks(p *Plan, t *Table, n Names) {
