@@ -531,7 +531,10 @@ func (s *Service) ListRoles(ctx context.Context, wsID string) ([]*Role, error) {
 		coalesce((select array_agg(permission order by permission) from flutics.role_permissions rp where rp.role_id = r.id), '{}'),
 		(select count(*) from flutics.role_bindings b where b.role_id = r.id and b.workspace_id = $1 and b.subject_type='group')::int,
 		(select count(*) from flutics.role_bindings b where b.role_id = r.id and b.workspace_id = $1 and b.subject_type='user')::int
-		from flutics.roles r where r.workspace_id is null or r.workspace_id = $1 order by r.builtin desc, r.position, r.name`, wsID)
+		from flutics.roles r
+		join flutics.workspaces w on w.id = $1
+		where r.org_id = w.org_id and (r.workspace_id is null or r.workspace_id = $1)
+		order by r.builtin desc, r.position, r.name`, wsID)
 	if err != nil {
 		return nil, err
 	}
@@ -564,23 +567,54 @@ func (s *Service) CreateRole(ctx context.Context, wsID, name, desc string, perms
 		return "", err
 	}
 	var id string
-	err := s.DB.QueryRow(ctx, `insert into flutics.roles(workspace_id, name, description) values ($1,$2,$3) returning id`, wsID, strings.TrimSpace(name), desc).Scan(&id)
+	err := s.DB.QueryRow(ctx, `insert into flutics.roles(org_id, workspace_id, name, description)
+		select w.org_id, null, $2, $3 from flutics.workspaces w where w.id = $1 returning id`,
+		wsID, strings.TrimSpace(name), desc).Scan(&id)
 	if isUnique(err) {
 		return "", errf(409, "a role with this name already exists")
 	}
 	if err != nil {
 		return "", err
 	}
-	return id, s.setRolePerms(ctx, id, perms)
+	if err := s.setRolePerms(ctx, id, perms); err != nil {
+		return "", err
+	}
+	_ = s.bumpOrgGrantsEpoch(ctx)
+	return id, nil
+}
+
+func (s *Service) rejectOrgScopedRoleMutation(ctx context.Context, roleID string) error {
+	var ws *string
+	var builtin bool
+	err := s.DB.QueryRow(ctx, `select workspace_id, builtin from flutics.roles where id = $1`, roleID).Scan(&ws, &builtin)
+	if noRows(err) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if !builtin && ws == nil {
+		return errf(400, "org-scoped roles are managed under /api/v1/org/roles")
+	}
+	return nil
 }
 
 func (s *Service) roleInWorkspace(ctx context.Context, wsID, roleID string) (builtin bool, err error) {
-	var ws *string
-	err = s.DB.QueryRow(ctx, `select workspace_id, builtin from flutics.roles where id = $1`, roleID).Scan(&ws, &builtin)
-	if noRows(err) || (ws != nil && *ws != wsID) {
+	var roleWs *string
+	var roleOrg, wsOrg string
+	err = s.DB.QueryRow(ctx, `select r.workspace_id, r.builtin, r.org_id, w.org_id
+		from flutics.roles r, flutics.workspaces w where r.id = $1 and w.id = $2`,
+		roleID, wsID).Scan(&roleWs, &builtin, &roleOrg, &wsOrg)
+	if noRows(err) {
 		return false, ErrNotFound
 	}
-	return builtin, err
+	if err != nil {
+		return false, err
+	}
+	if roleOrg != wsOrg || (roleWs != nil && *roleWs != wsID) {
+		return false, ErrNotFound
+	}
+	return builtin, nil
 }
 
 func (s *Service) UpdateRole(ctx context.Context, wsID, roleID string, name, desc *string, perms []string) error {
@@ -590,6 +624,9 @@ func (s *Service) UpdateRole(ctx context.Context, wsID, roleID string, name, des
 	}
 	if builtin {
 		return errf(400, "built-in roles cannot be changed; create a custom role instead")
+	}
+	if err := s.rejectOrgScopedRoleMutation(ctx, roleID); err != nil {
+		return err
 	}
 	if name != nil {
 		if _, err := s.DB.Exec(ctx, `update flutics.roles set name = $2 where id = $1`, roleID, strings.TrimSpace(*name)); err != nil {
@@ -630,6 +667,9 @@ func (s *Service) DeleteRole(ctx context.Context, wsID, roleID string) error {
 	}
 	if builtin {
 		return errf(400, "built-in roles cannot be deleted")
+	}
+	if err := s.rejectOrgScopedRoleMutation(ctx, roleID); err != nil {
+		return err
 	}
 	_, err = s.DB.Exec(ctx, `delete from flutics.roles where id = $1`, roleID)
 	return err
