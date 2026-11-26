@@ -7,6 +7,7 @@
 - **Operator logs (cell):** Postgres-backed store for `http.access` and ERROR logs; cell admins query via `GET /_cell/v1/operator/logs` (Bearer cell token). Env `FLUTICS_OPERATOR_LOG_STORE` (default on) and `FLUTICS_OPERATOR_LOG_RETENTION_DAYS` (default 7).
 
 ### Fixed
+- **Publish:** log non-API publish failures server-side while still returning the detailed message to authorized publishers (#69 follow-up).
 - **Publish:** grant SELECT on approved import export views to the migrator role (`current_user`) so `post_import_hooks` can read them after `reset role`, not only the app runtime role.
 - **Publish (cell):** apply import export view grants as the exporter runtime role (view owner) so the cell migrator can grant cross-app SELECT.
 - **Publish (cell):** resolve `org_id` from the target workspace when the request context has no tenant org (CLI/PAT publish), and set transaction-local `flutics.org_id`.
