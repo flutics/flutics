@@ -53,10 +53,10 @@ func effectiveOrgFromAccessGrants(ctx context.Context, db Querier, userID, orgID
 		     where wm.user_id = $1)
 		) and (
 		  (ag.subject_type = 'user' and ag.subject_id = $1) or
-		  (ag.subject_type = 'group' and ag.subject_id in (
+		  (ag.subject_type = 'group' and ag.scope_type = 'workspace' and ag.subject_id in (
 		     select gm.group_id from flutics.group_members gm
 		     join flutics.groups g on g.id = gm.group_id
-		     where gm.user_id = $1 and g.org_id = $2)) or
+		     where gm.user_id = $1 and g.workspace_id = ag.scope_id)) or
 		  (ag.subject_type = 'org_group' and ag.subject_id in (
 		     select ogm.group_id from flutics.org_group_members ogm
 		     where ogm.user_id = $1 and ogm.org_id = $2))

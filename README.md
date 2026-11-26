@@ -671,9 +671,10 @@ Existing per-workspace providers and tokens keep working; migration 0044 promote
 - **Org groups** (`GET/POST/PATCH/DELETE /api/v1/org/groups`, `PUT .../members`): org-scoped
   directory groups for future grant subjects; SCIM, OIDC, and Google workspace groups mirror
   into `org_groups` automatically (migration 0055 backfills existing rows).
-- **Access grants (migration 0056):** scoped grant rows for org/workspace/folder RBAC (not
-  read yet). `FLUTICS_GRANTS_V2=off` (default) keeps `role_bindings` only; `dual-write` mirrors
-  binding changes into `access_grants` for parity work in later releases.
+- **Access grants (migration 0056):** scoped grant rows for org/workspace/folder RBAC.
+  `FLUTICS_GRANTS_V2=off` (default) resolves permissions from `role_bindings` only; `dual-write`
+  mirrors binding changes into `access_grants`; `read` / `write` resolve from `access_grants` (use
+  after backfill).
 - RBAC is workspace-scoped: permissions `apps|workspaces|groups|users × create/read/update/delete`
   plus `apps:execute`. Built-in roles are Owner, Admin, Builder (can delete only
   its own apps), Member and Viewer; custom roles are edited in the permissions
