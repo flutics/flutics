@@ -328,11 +328,6 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	plan := manifest.BuildPlan(old, m, n)
 	res.Plan = plan
 	res.Summary = plan.Summary()
-	if exists {
-		if err := s.guardExportPlan(ctx, appID, plan); err != nil {
-			return res, err
-		}
-	}
 	if in.DryRun {
 		if exists {
 			app, err := s.appBySlugInWorkspace(ctx, WorkspaceID(in.WorkspaceID), AppSlug(m.Slug))
@@ -348,6 +343,11 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 		return res, nil
 	}
 	if plan.Destructive && !in.Force {
+		if exists {
+			if err := s.guardExportPlan(ctx, appID, plan); err != nil {
+				return res, err
+			}
+		}
 		return res, &Error{Status: 409, Msg: "the migration plan contains destructive changes; review it and publish with --force", Detail: res}
 	}
 
@@ -703,6 +703,14 @@ func typecheckQueries(ctx context.Context, tx pgx.Tx, schema string, c *manifest
 func execPlanStep(ctx context.Context, tx pgx.Tx, st manifest.Step, n manifest.Names, tables []*manifest.Table) error {
 	if st.Op == "migrate_data" || st.Op == "post_import_hooks" {
 		return execMigrationBypassRLS(ctx, tx, n, tables, nil, st.SQL)
+	}
+	if st.Op == "ensure_export_view" {
+		// A hook may have cascaded the view away; otherwise leave it alone.
+		var found bool
+		view := manifest.QuoteIdent(n.ExportSchema) + "." + manifest.QuoteIdent(st.Target)
+		if err := tx.QueryRow(ctx, `select to_regclass($1) is not null`, view).Scan(&found); err != nil || found {
+			return err
+		}
 	}
 	if st.Op == "rename_table" {
 		ddl, dml := splitMigrationDDL(st.SQL)

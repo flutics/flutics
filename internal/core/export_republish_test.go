@@ -61,28 +61,32 @@ queries:
 	must(t, pub(imp, false))
 }
 
-func TestForcedExportChangesWithoutImporters(t *testing.T) {
+// A hook that cascades an unchanged export view away must not leave it missing.
+func TestRepublishRestoresViewDroppedByHook(t *testing.T) {
 	f := setup(t)
-	y := func(qty, cols, sel string) []byte {
-		return []byte(`manifest: 1
-name: Solo
-slug: solo-re
+	base := `manifest: 1
+name: Hooked
+slug: hooked-re
 tables:
   items:
-    columns: { title: { type: text }, qty: { type: ` + qty + ` } }
+    columns: { title: { type: text } }
+`
+	full := base + `    hooks:
+      - "drop function if exists {schema}.up(text) cascade"
+      - "create function {schema}.up(v text) returns text language sql immutable as 'select upper(v)'"
 exports:
   - name: items_v1
-    sql: select ` + sel + ` from items where deleted_at is null
-    columns: { ` + cols + ` }
-`)
-	}
-	for _, m := range [][]byte{
-		y("int", "id: uuid, qty: number", "id, qty"),
-		y("bigint", "id: uuid, qty: number", "id, qty"), // retype under an unchanged export
-		y("bigint", "id: uuid", "id"),                   // incompatible contract
-	} {
-		_, err := f.s.Publish(ctx, PublishInput{WorkspaceID: f.wsA.ID, ManifestYAML: m, Bundle: []byte("x"),
-			ActorID: f.owner.ID, Perms: f.perms(t, f.owner, f.wsA), Force: true})
+    sql: select id, up(title) as title from items where deleted_at is null
+    columns: { id: uuid, title: text }
+`
+	for _, y := range []string{base, full, full} {
+		_, err := f.publish(t, f.wsA, f.owner, y)
 		must(t, err)
+	}
+	var found bool
+	must(t, f.s.DB.QueryRow(ctx, `select exists(select 1 from pg_views v join flutics.apps a on v.schemaname = 'exports_' || a.schema_name
+		where a.slug = 'hooked-re' and v.viewname = 'items_v1')`).Scan(&found))
+	if !found {
+		t.Fatal("export view missing after republish")
 	}
 }

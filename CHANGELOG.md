@@ -8,7 +8,7 @@
 
 ### Fixed
 - **Apps (cell):** published apps could not open: the shell pointed every org at one content URL (by default `http://127.0.0.1:8081`) that the content listener rejected. Set `FLUTICS_CONTENT_BASE_DOMAIN` to serve each org's apps from `{org}.{domain}`.
-- **Publish:** republish export views with `CREATE OR REPLACE` (skip DDL when unchanged; no bulk drop) so importer hooks do not break; block export drops or contract changes while other apps import the view.
+- **Publish:** republish export views with `CREATE OR REPLACE` (skip DDL when unchanged; no bulk drop) so importer hooks do not break; without `force`, export drops or contract changes name the importing apps, and no view is dropped with `CASCADE`.
 - **Publish:** log non-API publish failures server-side while still returning the detailed message to authorized publishers (#69 follow-up).
 - **Publish:** grant SELECT on approved import export views to the migrator role (`current_user`) so `post_import_hooks` can read them after `reset role`, not only the app runtime role.
 - **Publish (cell):** apply import export view grants as the exporter runtime role (view owner) so the cell migrator can grant cross-app SELECT.

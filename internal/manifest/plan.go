@@ -76,7 +76,7 @@ func RepairSteps(m *Manifest, n Names) []Step {
 func (p *Plan) Summary() []string {
 	out := []string{}
 	for _, s := range p.Steps {
-		if s.Op == "setup" || s.Op == "policies" || s.Op == "grants" {
+		if s.Op == "setup" || s.Op == "policies" || s.Op == "grants" || s.Op == "ensure_export_view" {
 			continue
 		}
 		line := s.Op + " " + s.Target
@@ -379,9 +379,6 @@ end $migration$`, QuoteLiteral(n.Schema), QuoteLiteral(t.Name), QuoteLiteral(c.N
 		oe := oldExports[name]
 		changed := oe != nil && !exportSameContract(oe, e)
 		release := oe != nil && (changed || slices.ContainsFunc(reshaped, func(r *regexp.Regexp) bool { return r.MatchString(oe.SQL) }))
-		if oe != nil && !release && oe.SQL == e.SQL {
-			continue
-		}
 		V := X + "." + q(name)
 		if release {
 			drops = append(drops, Step{Op: "release_export_view", Target: name, SQL: []string{"drop view if exists " + V}, Note: "recreated below"})
@@ -395,6 +392,9 @@ end $migration$`, QuoteLiteral(n.Schema), QuoteLiteral(t.Name), QuoteLiteral(c.N
 		st := Step{Op: "create_export_view", Target: name, SQL: sqls}
 		if oe != nil {
 			st.Op = "replace_export_view"
+			if !release && oe.SQL == e.SQL {
+				st.Op = "ensure_export_view" // DDL runs only if the view is missing
+			}
 			if changed {
 				st.Destructive = true
 				st.Note = "export contract changed; publish a new version (e.g. " + NextVersionName(name) + ") instead"

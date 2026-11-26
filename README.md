@@ -532,8 +532,8 @@ the Postgres parser; one SELECT per query, no DDL, no schema-qualified names, no
 unsafe functions), diffs it against the live version, and applies the plan in
 one transaction: schema `app_{id}`, tables, RLS policies, export views and
 grants. Existing export views are updated with `CREATE OR REPLACE` (unchanged
-definitions skip DDL); drops or incompatible contract changes are blocked while
-other apps import the view. A view is dropped and recreated only when its
+definitions skip DDL, unless the view is missing). Without `force`, dropping or
+incompatibly changing an imported view fails and names the importers. A view is dropped and recreated only when its
 contract changes or a table it reads is dropped, renamed or loses or retypes a
 column, never with `CASCADE`, so the publish fails if another app's view depends
 on it. Destructive steps (drop/retype column, drop table)

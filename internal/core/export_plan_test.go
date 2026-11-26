@@ -42,4 +42,14 @@ tables:
 	if status(err) != 422 {
 		t.Fatalf("expected 422, got %v", err)
 	}
+	// --force lets the owner unshare: no importer view depends on the export.
+	_, err = f.s.Publish(ctx, PublishInput{WorkspaceID: f.wsA.ID, ActorID: f.owner.ID, Perms: f.perms(t, f.owner, f.wsA),
+		Bundle: []byte("x"), Force: true, ManifestYAML: []byte(`manifest: 1
+name: Ex
+slug: ex-guard
+tables:
+  items:
+    columns: { title: { type: text } }
+`)})
+	must(t, err)
 }
