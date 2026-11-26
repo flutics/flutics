@@ -65,7 +65,7 @@ func (s *Server) contentMiddleware(next http.Handler) http.Handler {
 				s.log.ErrorContext(r.Context(), "panic", "err", rec, "stack", string(debug.Stack()))
 				http.Error(sw, "internal error", http.StatusInternalServerError)
 			}
-			route := routeTemplate(r)
+			route := routeTemplate(r, sw)
 			d := time.Since(start)
 			metrics.ObserveHTTP(route, r.Method, sw.status, d)
 			if strings.HasPrefix(r.URL.Path, "/assets/") {
