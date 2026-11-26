@@ -1,0 +1,1 @@
+drop table if exists flutics.operator_log_entries;

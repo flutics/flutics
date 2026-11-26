@@ -30,6 +30,7 @@ import (
 	"github.com/flutics/flutics/internal/events"
 	"github.com/flutics/flutics/internal/logx"
 	"github.com/flutics/flutics/internal/metrics"
+	"github.com/flutics/flutics/internal/opslog"
 	"github.com/flutics/flutics/internal/org"
 	"github.com/flutics/flutics/internal/rbac"
 	"github.com/flutics/flutics/internal/telemetry"
@@ -111,6 +112,8 @@ type Server struct {
 	Draining atomic.Bool
 	// Ready, when set, adds checks to /readyz (e.g. Redis).
 	Ready func(ctx context.Context) error
+	// OperatorLogs is nil when FLUTICS_OPERATOR_LOG_STORE=off.
+	OperatorLogs *opslog.Store
 
 	agentToolsMu    sync.Mutex
 	agentToolsCache map[string]agentToolsCacheEntry
@@ -351,6 +354,9 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 			}
 			if rm.AppSlug != "" {
 				attrs = append(attrs, "app_slug", rm.AppSlug)
+			}
+			if rm.CorrelationID != "" {
+				attrs = append(attrs, "request_id", rm.CorrelationID)
 			}
 			s.log.InfoContext(r.Context(), "http.access", attrs...)
 		}()

@@ -18,6 +18,7 @@ const (
 	ErrConflict      ErrorCode = "conflict"
 	ErrOrgSuspended  ErrorCode = "org_suspended"
 	ErrQuotaExceeded ErrorCode = "quota_exceeded"
+	ErrBadRequest    ErrorCode = "bad_request"
 )
 
 type ErrBody struct {

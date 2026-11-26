@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/opslog"
 	"github.com/flutics/flutics/internal/org"
 	"github.com/flutics/flutics/internal/rbac"
 	"github.com/flutics/flutics/internal/version"
@@ -18,8 +19,9 @@ import (
 
 // Admin holds cell-admin deps.
 type Admin struct {
-	Svc         *core.Service
-	TokenSHA256 []byte
+	Svc          *core.Service
+	TokenSHA256  []byte
+	OperatorLogs *opslog.Store
 }
 
 func (a *Admin) authorize(r *http.Request) bool {
@@ -58,6 +60,7 @@ func (a *Admin) Mount(mux *http.ServeMux, cellMode bool) {
 	mux.HandleFunc("GET /_cell/v1/meters", a.listMeters)
 	mux.HandleFunc("GET /_cell/v1/session/handoff", a.handoffPage)
 	mux.HandleFunc("POST /_cell/v1/session/handoff", a.handoffPost)
+	mux.HandleFunc("GET /_cell/v1/operator/logs", a.listOperatorLogs)
 }
 
 func notFound(w http.ResponseWriter, r *http.Request) {
