@@ -116,10 +116,16 @@ func Run(ctx context.Context, s *core.Service, password string) error {
 		return err
 	}
 
-	s.PutPrefs(ctx, ids["admin"], "light", &sales.ID)
-	s.PutTabs(ctx, ids["admin"], sales.ID, []string{"home", "catalog"})
-	s.PutSidebar(ctx, ids["admin"], sales.ID, []core.SidebarItem{
+	if err := s.PutPrefs(ctx, ids["admin"], "light", &sales.ID); err != nil {
+		return err
+	}
+	if err := s.PutTabs(ctx, ids["admin"], sales.ID, []string{"home", "catalog"}); err != nil {
+		return err
+	}
+	if err := s.PutSidebar(ctx, ids["admin"], sales.ID, []core.SidebarItem{
 		{Type: "page", Ref: "home"}, {Type: "page", Ref: "catalog"},
-	})
+	}); err != nil {
+		return err
+	}
 	return nil
 }

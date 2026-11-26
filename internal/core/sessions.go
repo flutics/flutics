@@ -626,7 +626,8 @@ func (s *Service) PutPrefs(ctx context.Context, userID string, theme string, def
 		}
 		wsID = w.ID
 	}
-	_, err := s.DB.Exec(ctx, `insert into flutics.user_prefs(user_id, theme, default_workspace_id) values ($1,$2,$3)
+	_, err := s.DB.Exec(ctx, `insert into flutics.user_prefs(user_id, org_id, theme, default_workspace_id)
+		select $1, u.org_id, $2, $3 from flutics.users u where u.id = $1
 		on conflict (user_id) do update set theme = excluded.theme, default_workspace_id = coalesce(excluded.default_workspace_id, flutics.user_prefs.default_workspace_id), updated_at = now()`, userID, theme, wsID)
 	return err
 }
@@ -683,7 +684,8 @@ func (s *Service) PutSidebar(ctx context.Context, userID, wsID string, items []S
 		}
 	}
 	b, _ := json.Marshal(items)
-	_, err := s.DB.Exec(ctx, `insert into flutics.user_layout(user_id, workspace_id, sidebar) values ($1,$2,$3)
+	_, err := s.DB.Exec(ctx, `insert into flutics.user_layout(user_id, workspace_id, org_id, sidebar)
+		select $1, $2, w.org_id, $3 from flutics.workspaces w where w.id = $2
 		on conflict (user_id, workspace_id) do update set sidebar = excluded.sidebar, updated_at = now()`, userID, wsID, b)
 	return err
 }
@@ -693,7 +695,8 @@ func (s *Service) PutTabs(ctx context.Context, userID, wsID string, tabs []strin
 		return errf(400, "too many tabs")
 	}
 	b, _ := json.Marshal(tabs)
-	_, err := s.DB.Exec(ctx, `insert into flutics.user_layout(user_id, workspace_id, tabs) values ($1,$2,$3)
+	_, err := s.DB.Exec(ctx, `insert into flutics.user_layout(user_id, workspace_id, org_id, tabs)
+		select $1, $2, w.org_id, $3 from flutics.workspaces w where w.id = $2
 		on conflict (user_id, workspace_id) do update set tabs = excluded.tabs, updated_at = now()`, userID, wsID, b)
 	return err
 }
