@@ -44,11 +44,18 @@ export function Users() {
     const v = await form.validateFields();
     try {
       const created = await post(`/workspaces/${ws.slug}/users`, { ...v, roles: v.roles ? [v.roles] : [], groups: v.groups || [] });
-      toast(`${v.email} added`);
+      const warnings = Array.isArray(created?.warnings) ? (created.warnings as string[]) : [];
+      if (warnings.length) {
+        toast(warnings[0]);
+      } else {
+        toast(`${v.email} added`);
+      }
       setAdding(false);
       form.resetFields();
       if (created?.enrollment_url) {
         setEnrollLink({ email: v.email, url: created.enrollment_url });
+      } else if (warnings.length) {
+        setEnrollLink(null);
       }
       load();
     } catch (e: any) {

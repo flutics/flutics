@@ -147,7 +147,7 @@ func (s *Service) PutOAuthConfig(ctx context.Context, by string, c OAuthConfig) 
 	return err
 }
 
-// NormalizeOAuthScopes validates MCP OAuth scope strings.
+// NormalizeOAuthScopes validates OAuth scope strings for /oauth/authorize.
 func NormalizeOAuthScopes(in []string) ([]string, error) {
 	if len(in) == 0 {
 		return append([]string(nil), DefaultMCPOAuthScopes...), nil
@@ -160,7 +160,7 @@ func NormalizeOAuthScopes(in []string) ([]string, error) {
 			if p == "" {
 				continue
 			}
-			if (!rbac.Valid(p) && !ValidAgentScope(p)) || !mcpOAuthScope(p) {
+			if (!rbac.Valid(p) && !ValidAgentScope(p)) || !oauthScopeAllowed(p) {
 				return nil, oauthErrf(400, "invalid_scope", "unsupported scope %q", p)
 			}
 			if !seen[p] {
@@ -178,6 +178,18 @@ func NormalizeOAuthScopes(in []string) ([]string, error) {
 
 func mcpOAuthScope(p string) bool {
 	for _, x := range MCPOAuthScopes {
+		if x == p {
+			return true
+		}
+	}
+	return false
+}
+
+func oauthScopeAllowed(p string) bool {
+	if mcpOAuthScope(p) {
+		return true
+	}
+	for _, x := range CLIOAuthScopes {
 		if x == p {
 			return true
 		}

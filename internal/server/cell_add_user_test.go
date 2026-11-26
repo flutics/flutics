@@ -66,12 +66,36 @@ func TestCellAddUserRejectsPassword(t *testing.T) {
 func TestCellAddUserMissingCPConfig(t *testing.T) {
 	e, slugA, _ := setupCellTwoOrgs(t)
 	hostA := cellHost(slugA, e.svc.Cfg.Cell.BaseDomain)
+	e.svc.Cfg.Cell.CPAdminOrigin = ""
+	e.svc.Cfg.Cell.CPAdminToken = ""
 	hc, csrf := cellLogin(t, e, hostA, e.users["a"].Email)
+	var out map[string]any
 	st := cellPostJSON(t, hc, e, hostA, "/api/v1/workspaces/default/users", csrf,
-		map[string]string{"email": "nocp@example.com"}, nil)
-	if st != http.StatusServiceUnavailable {
-		t.Fatalf("want 503, got %d", st)
+		map[string]string{"email": "nocp@example.com", "name": "No CP"}, &out)
+	if st != http.StatusMultiStatus {
+		t.Fatalf("want 207, got %d", st)
 	}
+	if out["added"] != true {
+		t.Fatalf("added: %#v", out["added"])
+	}
+	warns, _ := out["warnings"].([]any)
+	if len(warns) == 0 {
+		t.Fatal("expected warnings")
+	}
+	req, _ := http.NewRequest(http.MethodGet, e.srv.URL+"/api/v1/workspaces/default/users", nil)
+	req.Host = hostA
+	req.AddCookie(hc.Jar.Cookies(req.URL)[0])
+	resp, err := hc.Do(req)
+	must(t, err)
+	defer resp.Body.Close()
+	var listed []map[string]any
+	json.NewDecoder(resp.Body).Decode(&listed)
+	for _, u := range listed {
+		if u["email"] == "nocp@example.com" {
+			return
+		}
+	}
+	t.Fatal("user not in workspace after partial CP failure")
 }
 
 func TestCellAddUserCPUnauthorized(t *testing.T) {
@@ -87,10 +111,14 @@ func TestCellAddUserCPUnauthorized(t *testing.T) {
 	e.svc.Cfg.Cell.CPAdminToken = "wrong-token"
 
 	hc, csrf := cellLogin(t, e, hostA, e.users["a"].Email)
+	var out map[string]any
 	st := cellPostJSON(t, hc, e, hostA, "/api/v1/workspaces/default/users", csrf,
-		map[string]string{"email": "bad-cp-tok@example.com", "name": "X"}, nil)
-	if st != http.StatusServiceUnavailable {
-		t.Fatalf("want 503, got %d", st)
+		map[string]string{"email": "bad-cp-tok@example.com", "name": "X"}, &out)
+	if st != http.StatusMultiStatus {
+		t.Fatalf("want 207, got %d", st)
+	}
+	if out["added"] != true {
+		t.Fatalf("added: %#v", out["added"])
 	}
 }
 

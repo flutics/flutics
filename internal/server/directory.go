@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strings"
 
 	"github.com/flutics/flutics/internal/core"
@@ -53,6 +54,7 @@ func (s *Server) addUser(c *Ctx) error {
 		return &core.Error{Status: 400, Msg: "passwords are not used for hosted orgs; an enrollment link is issued instead"}
 	}
 	created := false
+	alreadyMember := false
 	u, err := s.Svc.FindUserByEmail(ctx, in.Email)
 	if err != nil {
 		source := "local"
@@ -66,6 +68,8 @@ func (s *Server) addUser(c *Ctx) error {
 		created = true
 	} else if u.OrgID != c.WS.OrgID {
 		return &core.Error{Status: 409, Msg: "a user with this email already exists"}
+	} else {
+		alreadyMember = s.Svc.IsMember(ctx, c.WS.ID, u.ID)
 	}
 	if cellMode {
 		oid, err := org.ParseID(c.WS.OrgID)
@@ -101,32 +105,109 @@ func (s *Server) addUser(c *Ctx) error {
 		}
 	}
 	s.Svc.Audit(ctx, c.WS.ID, c.P.UserID, "", "user.add", u.Email, nil)
+
+	steps := map[string]string{
+		"local_member": "ok",
+		"role":         "ok",
+	}
+	if len(roles) == 0 && len(in.Groups) == 0 {
+		steps["role"] = "skipped"
+	}
+	for _, m := range mustMembers(s.Svc.ListMembers(ctx, c.WS.ID)) {
+		if m.ID == u.ID {
+			u = m
+			break
+		}
+	}
 	out := map[string]any{
 		"id": u.ID, "email": u.Email, "name": u.Name, "kind": u.Kind, "status": u.Status, "source": u.Source,
 		"created_at": u.CreatedAt, "groups": u.Groups, "roles": u.Roles,
+		"added": true,
+		"steps": steps,
 	}
+	var warnings []string
 	if cellMode && (created || cellUserNeedsCPEnrollment(u)) {
 		ro, ok := core.RequestOrgFrom(c.R.Context())
 		if !ok {
-			return &core.Error{Status: 400, Msg: "org context required"}
+			steps["control_plane"] = "failed"
+			warnings = append(warnings, "User added, but enrollment could not run (org context missing). Try again.")
+		} else {
+			link, cpSteps, cpWarn := s.cellCPInviteAfterAdd(ctx, string(ro.Slug), in.Email, u, created)
+			for k, v := range cpSteps {
+				steps[k] = v
+			}
+			if link != "" {
+				out["enrollment_url"] = link
+			}
+			warnings = append(warnings, cpWarn...)
 		}
-		cfg := s.Svc.Cfg.Cell
-		link, status, cpErr := cpadmin.InviteMember(ctx, cfg.CPAdminOrigin, cfg.CPAdminToken, string(ro.Slug), in.Email)
-		if cpErr != nil {
-			if errors.Is(cpErr, context.Canceled) || errors.Is(cpErr, context.DeadlineExceeded) {
-				return cpErr
-			}
-			if status == 0 && strings.Contains(cpErr.Error(), "not configured") {
-				return &core.Error{Status: 503, Msg: "user enrollment is not configured on this cell"}
-			}
-			if mapped := mapCPInviteErr(status, cpErr); mapped != nil {
-				return mapped
-			}
-			return cpErr
-		}
-		out["enrollment_url"] = link
 	}
-	return c.JSON(201, out)
+	if len(warnings) > 0 {
+		out["warnings"] = warnings
+	}
+	return c.JSON(addUserHTTPStatus(created, alreadyMember, warnings), out)
+}
+
+func mustMembers(us []*core.User, err error) []*core.User {
+	if err != nil {
+		return nil
+	}
+	return us
+}
+
+func addUserHTTPStatus(created, alreadyMember bool, warnings []string) int {
+	if len(warnings) > 0 {
+		return http.StatusMultiStatus
+	}
+	if alreadyMember && !created {
+		return http.StatusOK
+	}
+	return http.StatusCreated
+}
+
+// ponytail: workspace membership is not rolled back when control-plane enrollment fails; re-POST is idempotent.
+func (s *Server) cellCPInviteAfterAdd(ctx context.Context, orgSlug, email string, u *core.User, created bool) (link string, steps map[string]string, warnings []string) {
+	steps = map[string]string{"control_plane": "skipped"}
+	if !(created || cellUserNeedsCPEnrollment(u)) {
+		return "", steps, nil
+	}
+	cfg := s.Svc.Cfg.Cell
+	link, status, cpErr := cpadmin.InviteMember(ctx, cfg.CPAdminOrigin, cfg.CPAdminToken, orgSlug, email)
+	if cpErr != nil {
+		steps["control_plane"] = "failed"
+		if errors.Is(cpErr, context.Canceled) || errors.Is(cpErr, context.DeadlineExceeded) {
+			warnings = append(warnings, "User added, but the enrollment request was interrupted. Try again to copy a link.")
+		} else {
+			warnings = append(warnings, cpInviteWarning(status, cpErr))
+		}
+		return "", steps, warnings
+	}
+	if strings.TrimSpace(link) == "" {
+		steps["control_plane"] = "failed"
+		warnings = append(warnings, "User added, but the control plane returned no enrollment link. Try again.")
+		return "", steps, warnings
+	}
+	steps["control_plane"] = "ok"
+	return link, steps, nil
+}
+
+func cpInviteWarning(status int, err error) string {
+	msg := strings.TrimSpace(err.Error())
+	if msg == "" {
+		msg = "could not issue enrollment link"
+	}
+	switch {
+	case status == 0 && strings.Contains(msg, "not configured"):
+		return "User added, but enrollment is not configured on this cell. Set FLUTICS_CP_ADMIN_ORIGIN and FLUTICS_CP_ADMIN_TOKEN, then copy an enrollment link."
+	case status == 401 || status == 403:
+		return "User added, but the control plane rejected the admin token. Check FLUTICS_CP_ADMIN_TOKEN."
+	case status == 404:
+		return "User added, but this organization is not registered on the control plane."
+	case status == 502, status == 503, status == 504:
+		return "User added, but the control plane did not respond. Try again to copy an enrollment link."
+	default:
+		return "User added, but the enrollment link could not be issued (" + msg + "). Try again to copy a link."
+	}
 }
 
 // cellUserNeedsCPEnrollment is true for invite-sourced users not yet linked via cloud handoff.
@@ -135,30 +216,6 @@ func cellUserNeedsCPEnrollment(u *core.User) bool {
 		return false
 	}
 	return u.ExternalID == nil || strings.TrimSpace(*u.ExternalID) == ""
-}
-
-func mapCPInviteErr(status int, err error) error {
-	msg := strings.TrimSpace(err.Error())
-	if msg == "" {
-		msg = "could not issue enrollment link"
-	}
-	switch status {
-	case 400:
-		return &core.Error{Status: 400, Msg: msg}
-	case 404:
-		return &core.Error{Status: 404, Msg: "organization is not registered on the control plane"}
-	case 409:
-		return &core.Error{Status: 409, Msg: msg}
-	case 401, 403:
-		return &core.Error{Status: 503, Msg: "control plane admin token rejected; check FLUTICS_CP_ADMIN_TOKEN configuration"}
-	case 502, 503, 504:
-		return &core.Error{Status: 502, Msg: "control plane did not respond; try again"}
-	default:
-		if status >= 400 && status < 500 {
-			return &core.Error{Status: 400, Msg: msg}
-		}
-		return nil
-	}
 }
 
 func (s *Server) memberParam(c *Ctx) (*core.User, error) {

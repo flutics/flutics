@@ -90,8 +90,23 @@ func usersInvite(args []string) error {
 		return err
 	}
 	fmt.Printf("Invited %s\n", email)
+	for _, w := range warningsFromJSON(out) {
+		fmt.Fprintf(os.Stderr, "Warning: %s\n", w)
+	}
 	if link, _ := out["enrollment_url"].(string); link != "" {
 		fmt.Printf("Enrollment link: %s\n", link)
 	}
 	return nil
+}
+
+func warningsFromJSON(res map[string]any) []string {
+	var out []string
+	if raw, ok := res["warnings"].([]any); ok {
+		for _, x := range raw {
+			if s, ok := x.(string); ok && s != "" {
+				out = append(out, s)
+			}
+		}
+	}
+	return out
 }

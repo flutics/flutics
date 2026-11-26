@@ -2,72 +2,26 @@ package server
 
 import (
 	"errors"
+	"strings"
 	"testing"
-
-	"github.com/flutics/flutics/internal/core"
 )
 
-func TestMapCPInviteErr(t *testing.T) {
-	upstream := errors.New("upstream body")
+func TestCpInviteWarningStatuses(t *testing.T) {
 	tests := []struct {
-		status int
-		err    error
-		want   *core.Error
+		status  int
+		err     error
+		contain string
 	}{
-		{
-			status: 401,
-			err:    upstream,
-			want:   &core.Error{Status: 503, Msg: "control plane admin token rejected; check FLUTICS_CP_ADMIN_TOKEN configuration"},
-		},
-		{
-			status: 403,
-			err:    upstream,
-			want:   &core.Error{Status: 503, Msg: "control plane admin token rejected; check FLUTICS_CP_ADMIN_TOKEN configuration"},
-		},
-		{
-			status: 404,
-			err:    upstream,
-			want:   &core.Error{Status: 404, Msg: "organization is not registered on the control plane"},
-		},
-		{
-			status: 502,
-			err:    upstream,
-			want:   &core.Error{Status: 502, Msg: "control plane did not respond; try again"},
-		},
-		{
-			status: 503,
-			err:    upstream,
-			want:   &core.Error{Status: 502, Msg: "control plane did not respond; try again"},
-		},
-		{
-			status: 504,
-			err:    upstream,
-			want:   &core.Error{Status: 502, Msg: "control plane did not respond; try again"},
-		},
-		{
-			status: 0,
-			err:    errors.New("FLUTICS_CP_ADMIN_TOKEN not configured"),
-			want:   nil, // handled before mapCPInviteErr in addUser
-		},
+		{status: 401, err: errors.New("x"), contain: "admin token"},
+		{status: 404, err: errors.New("x"), contain: "not registered"},
+		{status: 503, err: errors.New("x"), contain: "did not respond"},
+		{status: 0, err: errors.New("control plane admin API is not configured"), contain: "not configured"},
+		{status: 500, err: errors.New("internal"), contain: "enrollment link"},
 	}
 	for _, tc := range tests {
-		got := mapCPInviteErr(tc.status, tc.err)
-		if tc.want == nil {
-			if got != nil {
-				t.Fatalf("status %d: want nil, got %+v", tc.status, got)
-			}
-			continue
-		}
-		if got == nil {
-			t.Fatalf("status %d: got nil", tc.status)
-		}
-		ce, ok := got.(*core.Error)
-		if !ok {
-			t.Fatalf("status %d: got %T", tc.status, got)
-		}
-		if ce.Status != tc.want.Status || ce.Msg != tc.want.Msg {
-			t.Fatalf("status %d: got status=%d msg=%q, want status=%d msg=%q",
-				tc.status, ce.Status, ce.Msg, tc.want.Status, tc.want.Msg)
+		msg := cpInviteWarning(tc.status, tc.err)
+		if !strings.Contains(msg, "User added") || !strings.Contains(msg, tc.contain) {
+			t.Fatalf("status %d: %q", tc.status, msg)
 		}
 	}
 }
