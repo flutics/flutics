@@ -180,3 +180,48 @@ func TestRepublishRevokesUnsharedExport(t *testing.T) {
 		t.Fatalf("a_v1=%v b_v1=%v, want true false", can("a_v1"), can("b_v1"))
 	}
 }
+
+// The migrator reads imports for every importer's hook views, so a pending
+// importer must not take that grant away from an approved one.
+func TestPendingImporterKeepsMigratorGrant(t *testing.T) {
+	f := setup(t)
+	ex := `manifest: 1
+name: Ex
+slug: ex-mg
+tables:
+  items:
+    columns: { title: { type: text } }
+exports:
+  - name: items_v1
+    visibility: protected
+    share_with: [app:ok-mg]
+    sql: select id from items where deleted_at is null
+    columns: { id: uuid }
+`
+	imp := func(slug string) string {
+		return "manifest: 1\nname: " + slug + "\nslug: " + slug + "\nimports: [ex-mg.items_v1]\nqueries:\n  - id: q\n    sql: select id from items_v1\n    rate_limit: 10/min\n"
+	}
+	granted := func() bool {
+		t.Helper()
+		var ok bool
+		must(t, f.s.DB.QueryRow(ctx, `select exists(select 1 from flutics.apps a
+			join pg_namespace n on n.nspname = 'exports_' || a.schema_name join pg_class c on c.relnamespace = n.oid
+			cross join lateral aclexplode(c.relacl) x
+			where a.slug = 'ex-mg' and c.relname = 'items_v1' and x.grantee = current_user::regrole)`).Scan(&ok))
+		return ok
+	}
+	_, err := f.publish(t, f.wsA, f.owner, ex)
+	must(t, err)
+	_, err = f.publish(t, f.wsA, f.owner, imp("ok-mg"))
+	must(t, err)
+	_, err = f.publish(t, f.wsA, f.builder, imp("pending-mg"))
+	must(t, err)
+	if !granted() {
+		t.Fatal("migrator grant lost after a pending importer published")
+	}
+	_, err = f.publish(t, f.wsA, f.owner, ex)
+	must(t, err)
+	if !granted() {
+		t.Fatal("migrator grant lost after republish")
+	}
+}

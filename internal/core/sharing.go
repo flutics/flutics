@@ -258,9 +258,8 @@ func syncImporterPrivileges(ctx context.Context, q querier, importerID string) e
 			if _, err := q.Exec(ctx, fmt.Sprintf("revoke all on %s from %s", view, role)); err != nil {
 				return err
 			}
-			if _, err := q.Exec(ctx, fmt.Sprintf("revoke all on %s from %s", view, mig)); err != nil {
-				return err
-			}
+			// The migrator grant is shared by all importers, so only
+			// revokeExportGrants clears it.
 			return nil
 		}); err != nil {
 			return err
