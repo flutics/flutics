@@ -724,6 +724,9 @@ func (s *Service) CreateGroup(ctx context.Context, wsID, name, desc, source stri
 	if err != nil {
 		return nil, err
 	}
+	if source != "local" {
+		_ = s.MirrorWorkspaceGroupToOrg(ctx, wsID, id)
+	}
 	return s.GetGroup(ctx, wsID, id)
 }
 
@@ -787,7 +790,10 @@ func (s *Service) setGroupMembers(ctx context.Context, wsID, groupID string, use
 			return err
 		}
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	return s.MirrorWorkspaceGroupToOrg(ctx, wsID, groupID)
 }
 
 func (s *Service) AddGroupMember(ctx context.Context, wsID, groupID, userID string) error {
@@ -796,12 +802,21 @@ func (s *Service) AddGroupMember(ctx context.Context, wsID, groupID, userID stri
 	}
 	_, err := s.DB.Exec(ctx, `insert into flutics.group_members(group_id, user_id, org_id)
 		select $1, $2, g.org_id from flutics.groups g where g.id = $1 on conflict do nothing`, groupID, userID)
-	return err
+	if err != nil {
+		return err
+	}
+	return s.MirrorWorkspaceGroupToOrg(ctx, wsID, groupID)
 }
 
 func (s *Service) RemoveGroupMember(ctx context.Context, groupID, userID string) error {
-	_, err := s.DB.Exec(ctx, `delete from flutics.group_members where group_id = $1 and user_id = $2`, groupID, userID)
-	return err
+	var wsID string
+	if err := s.DB.QueryRow(ctx, `select workspace_id::text from flutics.groups where id = $1`, groupID).Scan(&wsID); err != nil {
+		return err
+	}
+	if _, err := s.DB.Exec(ctx, `delete from flutics.group_members where group_id = $1 and user_id = $2`, groupID, userID); err != nil {
+		return err
+	}
+	return s.MirrorWorkspaceGroupToOrg(ctx, wsID, groupID)
 }
 
 // LoadIdentity builds the runtime identity (groups by lowercase name and slug).

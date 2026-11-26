@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- **Org groups (migration 0055):** `org_groups` and `org_group_members` with RLS; backfill from workspace directory groups and instance IdP groups; SCIM and directory sync mirror into org groups; `GET/POST/PATCH/DELETE /api/v1/org/groups` and `PUT .../members` (org-scoped `groups:*` via union of workspace RBAC until grants v2).
 - **Cell org DEKs (migration 0053):** per-org data encryption keys wrapped by `FLUTICS_CELL_MASTER_KEY`; org secrets at rest (vault, IdP client secret, instance settings secrets, directory sync credentials, legacy connection blobs) seal under the org DEK in cell mode. `PUT /_cell/v1/orgs/{slug}` mints a DEK; `POST .../rotate-dek` and `POST /_cell/v1/kek/rewrap` for DEK and KEK rotation.
 - **MCP (cell org hosts):** app catalog, publish, and get_app `url`/`public_url` fields use each org’s shell origin (`https://{slug}.{base}`) in cell mode; new `apply_config` tool matches `flutics apply`; MCP loopback forwards the org `Host` so tool calls resolve the tenant.
 - **Telemetry & updates:** default `FLUTICS_TELEMETRY_URL` (`https://telemetry.flutics.com/v1/ping`) and `FLUTICS_RELEASE_URL` (`/v1/latest`); update checks read the release feed before falling back to registry tags; telemetry payloads include `edition`.
