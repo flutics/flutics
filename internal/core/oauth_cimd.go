@@ -57,28 +57,32 @@ func (s *Service) oauthClientFromCIMD(ctx context.Context, clientIDURL string) (
 	if !IsOAuthCIMDClientID(clientIDURL) {
 		return nil, ErrNotFound
 	}
-	if e, ok := oauthCIMDCache.Load(clientIDURL); ok {
+	cacheKey, err := cimdCacheKey(ctx, clientIDURL)
+	if err != nil {
+		return nil, err
+	}
+	if e, ok := oauthCIMDCache.Load(cacheKey); ok {
 		ent := e.(cimdCacheEntry)
 		if time.Now().Before(ent.exp) {
 			return s.finalizeCIMDClient(ctx, ent.client)
 		}
-		oauthCIMDCache.Delete(clientIDURL)
+		oauthCIMDCache.Delete(cacheKey)
 	}
-	if e, ok := oauthCIMDNegCache.Load(clientIDURL); ok {
+	if e, ok := oauthCIMDNegCache.Load(cacheKey); ok {
 		neg := e.(cimdNegEntry)
 		if time.Now().Before(neg.exp) {
 			return nil, neg.err
 		}
-		oauthCIMDNegCache.Delete(clientIDURL)
+		oauthCIMDNegCache.Delete(cacheKey)
 	}
 	meta, err := s.fetchOAuthCIMD(ctx, clientIDURL)
 	if err != nil {
-		s.cacheCIMDFailure(clientIDURL, err)
+		s.cacheCIMDFailure(cacheKey, err)
 		return nil, err
 	}
 	authMethod, name, err := validateCIMDClientMetadata(clientIDURL, meta)
 	if err != nil {
-		s.cacheCIMDFailure(clientIDURL, err)
+		s.cacheCIMDFailure(cacheKey, err)
 		return nil, err
 	}
 	c := &OAuthClient{
@@ -91,9 +95,17 @@ func (s *Service) oauthClientFromCIMD(ctx context.Context, clientIDURL string) (
 		HasSecret:               false,
 		CreatedAt:               time.Now().UTC(),
 	}
-	oauthCIMDNegCache.Delete(clientIDURL)
-	oauthCIMDCache.Store(clientIDURL, cimdCacheEntry{client: c, exp: time.Now().Add(oauthCIMDCacheTTL)})
+	oauthCIMDNegCache.Delete(cacheKey)
+	oauthCIMDCache.Store(cacheKey, cimdCacheEntry{client: c, exp: time.Now().Add(oauthCIMDCacheTTL)})
 	return s.finalizeCIMDClient(ctx, c)
+}
+
+func cimdCacheKey(ctx context.Context, clientIDURL string) (string, error) {
+	orgID, err := oauthOrgID(ctx)
+	if err != nil {
+		return "", err
+	}
+	return orgID + "\x1f" + strings.TrimSpace(clientIDURL), nil
 }
 
 func (s *Service) finalizeCIMDClient(ctx context.Context, c *OAuthClient) (*OAuthClient, error) {
@@ -120,13 +132,15 @@ func (s *Service) oauthClientRowByID(ctx context.Context, id string) (*OAuthClie
 	return c, nil
 }
 
-// InvalidateOAuthCIMDCache drops cached metadata for a client metadata URL (for example after disable).
-func InvalidateOAuthCIMDCache(clientIDURL string) {
+// InvalidateOAuthCIMDCache drops cached metadata for a client metadata URL in the request org.
+func InvalidateOAuthCIMDCache(ctx context.Context, clientIDURL string) {
 	if clientIDURL == "" {
 		return
 	}
-	oauthCIMDCache.Delete(clientIDURL)
-	oauthCIMDNegCache.Delete(clientIDURL)
+	if key, err := cimdCacheKey(ctx, clientIDURL); err == nil {
+		oauthCIMDCache.Delete(key)
+		oauthCIMDNegCache.Delete(key)
+	}
 }
 
 // ensureCIMDClientPersisted upserts the ephemeral CIMD client so grants and tokens satisfy FK constraints.
@@ -140,17 +154,16 @@ func (s *Service) ensureCIMDClientPersisted(ctx context.Context, c *OAuthClient)
 	}
 	_, err = s.DB.Exec(ctx, `insert into flutics.oauth_clients(id, name, redirect_uris, token_endpoint_auth_method, secret_hash, manual, org_id)
 		values ($1,$2,$3,$4,null,false,$5)
-		on conflict (id) do update set
+		on conflict (org_id, id) do update set
 			name = excluded.name,
 			redirect_uris = excluded.redirect_uris,
-			token_endpoint_auth_method = excluded.token_endpoint_auth_method
-		where oauth_clients.org_id = excluded.org_id`,
+			token_endpoint_auth_method = excluded.token_endpoint_auth_method`,
 		c.ID, c.Name, c.RedirectURIs, c.TokenEndpointAuthMethod, orgID)
 	return err
 }
 
-func (s *Service) cacheCIMDFailure(docURL string, err error) {
-	oauthCIMDNegCache.Store(docURL, cimdNegEntry{err: err, exp: time.Now().Add(oauthCIMDNegCacheTTL)})
+func (s *Service) cacheCIMDFailure(cacheKey string, err error) {
+	oauthCIMDNegCache.Store(cacheKey, cimdNegEntry{err: err, exp: time.Now().Add(oauthCIMDNegCacheTTL)})
 }
 
 // validateCIMDClientMetadata applies CIMD policy: public client (token endpoint auth none) + PKCE; ignore jwks_uri and unknown grant types.
