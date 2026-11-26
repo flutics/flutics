@@ -42,8 +42,12 @@ func TestInvalidScopeRedirect(t *testing.T) {
 		"code_challenge": {ch}, "code_challenge_method": {"S256"}, "scope": {"users:delete"},
 	}.Encode(), nil, "")
 	defer resp.Body.Close()
-	if resp.StatusCode != 302 || !strings.Contains(resp.Header.Get("Location"), "error=invalid_scope") {
-		t.Fatalf("got %d %s", resp.StatusCode, resp.Header.Get("Location"))
+	loc := resp.Header.Get("Location")
+	if resp.StatusCode != 302 || !strings.Contains(loc, "error=invalid_scope") {
+		t.Fatalf("got %d %s", resp.StatusCode, loc)
+	}
+	if !strings.Contains(loc, "error_description=") {
+		t.Fatalf("missing error_description: %s", loc)
 	}
 }
 
