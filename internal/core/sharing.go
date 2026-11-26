@@ -269,7 +269,49 @@ func syncImporterPrivileges(ctx context.Context, q querier, importerID string) e
 	return nil
 }
 
+// revokeExportGrants removes every non-owner grant on an app's export views.
+// Views survive republishes, so grants to apps that no longer import them would too.
+func revokeExportGrants(ctx context.Context, q querier, exporterID string) error {
+	var schema string
+	if err := q.QueryRow(ctx, `select schema_name from flutics.apps where id = $1`, exporterID).Scan(&schema); err != nil {
+		return err
+	}
+	rows, err := q.Query(ctx, `select distinct c.relname, r.rolname from pg_class c
+		join pg_namespace n on n.oid = c.relnamespace
+		cross join lateral aclexplode(c.relacl) x
+		join pg_roles r on r.oid = x.grantee
+		where n.nspname = $1 and c.relkind = 'v' and x.grantee <> c.relowner`, "exports_"+schema)
+	if err != nil {
+		return err
+	}
+	revokes := []string{}
+	for rows.Next() {
+		var view, role string
+		if err := rows.Scan(&view, &role); err != nil {
+			rows.Close()
+			return err
+		}
+		revokes = append(revokes, fmt.Sprintf("revoke all on %s.%s from %s",
+			manifest.QuoteIdent("exports_"+schema), manifest.QuoteIdent(view), manifest.QuoteIdent(role)))
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil || len(revokes) == 0 {
+		return err
+	}
+	return withExporterRole(ctx, q, schema, func() error {
+		for _, sql := range revokes {
+			if _, err := q.Exec(ctx, sql); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 func syncExporterPrivileges(ctx context.Context, q querier, exporterID string) error {
+	if err := revokeExportGrants(ctx, q, exporterID); err != nil {
+		return err
+	}
 	rows, err := q.Query(ctx, `select distinct importer_app_id from flutics.app_imports where exporter_app_id = $1`, exporterID)
 	if err != nil {
 		return err

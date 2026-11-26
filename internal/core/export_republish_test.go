@@ -146,3 +146,37 @@ tables:
 		t.Fatal("importer view was dropped")
 	}
 }
+
+// Export views survive republishes, so unsharing must revoke old grants,
+// including from an app that stopped importing the export.
+func TestRepublishRevokesUnsharedExport(t *testing.T) {
+	f := setup(t)
+	ex := func(shareB string) string {
+		e := func(n, share string) string {
+			return "  - name: " + n + "\n    visibility: protected\n    share_with: [" + share + "]\n    sql: select id from items where deleted_at is null\n    columns: { id: uuid }\n"
+		}
+		return "manifest: 1\nname: Ex\nslug: ex-rv\ntables:\n  items:\n    columns: { title: { type: text } }\nexports:\n" + e("a_v1", "app:imp-rv") + e("b_v1", shareB)
+	}
+	imp := func(imports string) string {
+		return "manifest: 1\nname: Imp\nslug: imp-rv\nimports: [" + imports + "]\nqueries:\n  - id: q\n    sql: select id from a_v1\n    rate_limit: 10/min\n"
+	}
+	pub := func(y string) {
+		t.Helper()
+		_, err := f.publish(t, f.wsA, f.owner, y)
+		must(t, err)
+	}
+	can := func(view string) bool {
+		t.Helper()
+		var ok bool
+		must(t, f.s.DB.QueryRow(ctx, `select has_table_privilege(i.schema_name || '_rt', 'exports_' || e.schema_name || '.' || $1, 'select')
+			from flutics.apps e, flutics.apps i where e.slug = 'ex-rv' and i.slug = 'imp-rv'`, view).Scan(&ok))
+		return ok
+	}
+	pub(ex("app:imp-rv"))
+	pub(imp("ex-rv.a_v1, ex-rv.b_v1"))
+	pub(imp("ex-rv.a_v1"))
+	pub(ex(""))
+	if !can("a_v1") || can("b_v1") {
+		t.Fatalf("a_v1=%v b_v1=%v, want true false", can("a_v1"), can("b_v1"))
+	}
+}
