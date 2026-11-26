@@ -247,9 +247,7 @@ func (s *Service) isWorkspaceOwner(ctx context.Context, wsID, userID string) boo
 	if ownerRole == "" {
 		return false
 	}
-	var ok bool
-	s.DB.QueryRow(ctx, `select exists(select 1 from flutics.role_bindings where workspace_id = $1 and subject_type = 'user' and subject_id = $2 and role_id = $3)`,
-		wsID, userID, ownerRole).Scan(&ok)
+	ok, _ := s.workspaceUserRoleBindingExists(ctx, s.DB, wsID, userID, ownerRole)
 	return ok
 }
 
