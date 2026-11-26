@@ -57,6 +57,9 @@ func (s *Service) runSnowflakeQuery(ctx context.Context, rt *appRuntime, cq *man
 	if err != nil {
 		return nil, err
 	}
+	if err := s.requireConnectionUse(ctx, id.UserID, rt.WorkspaceID, g.ConnectionID); err != nil {
+		return nil, err
+	}
 	if g.RequireGroup != "" && !identityHasGroup(id, g.RequireGroup) {
 		return nil, errf(403, "missing required group %s", g.RequireGroup)
 	}

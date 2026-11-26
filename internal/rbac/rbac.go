@@ -157,8 +157,17 @@ type Querier interface {
 // Effective returns the user's permissions in a workspace. Non-members and
 // suspended users get an empty set.
 func Effective(ctx context.Context, db Querier, userID, workspaceID string) (Set, error) {
+	return EffectiveInFolder(ctx, db, userID, workspaceID, nil)
+}
+
+// EffectiveInFolder includes folder-scoped access_grants when folderID is set (grants v2 read/write only).
+func EffectiveInFolder(ctx context.Context, db Querier, userID, workspaceID string, folderID *string) (Set, error) {
 	if useAccessGrantsRead() {
-		return effectiveFromAccessGrants(ctx, db, userID, workspaceID)
+		fid := ""
+		if folderID != nil {
+			fid = *folderID
+		}
+		return effectiveCached(ctx, db, userID, workspaceID, fid, effectiveFromAccessGrantsScoped)
 	}
 	return effectiveFromRoleBindings(ctx, db, userID, workspaceID)
 }

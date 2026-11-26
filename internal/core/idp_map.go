@@ -225,6 +225,18 @@ func (s *Service) ReconcileIdPRoles(ctx context.Context, userID string) (granted
 			return granted, revoked, err
 		}
 	}
+	if granted > 0 || revoked > 0 {
+		bumped := map[string]bool{}
+		for _, w := range wantList {
+			bumped[w.wsID] = true
+		}
+		for _, sr := range stale {
+			bumped[sr[0]] = true
+		}
+		for wsID := range bumped {
+			_, _ = s.DB.Exec(ctx, `update flutics.workspaces set grants_epoch = grants_epoch + 1 where id = $1`, wsID)
+		}
+	}
 	return granted, revoked, nil
 }
 

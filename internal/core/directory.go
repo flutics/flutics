@@ -212,7 +212,7 @@ func (s *Service) removeMemberTx(ctx context.Context, tx pgx.Tx, wsID, userID st
 		folder_id in (select id from flutics.folders where workspace_id = $1)
 		or app_id in (select id from flutics.apps where workspace_id = $1))`, wsID, userID)
 	tx.Exec(ctx, `delete from flutics.app_pins where user_id = $2 and app_id in (select id from flutics.apps where workspace_id = $1)`, wsID, userID)
-	tx.Exec(ctx, `update flutics.workspaces set shares_epoch = shares_epoch + 1 where id = $1`, wsID)
+	tx.Exec(ctx, `update flutics.workspaces set shares_epoch = shares_epoch + 1, grants_epoch = grants_epoch + 1 where id = $1`, wsID)
 	tag, err := tx.Exec(ctx, `delete from flutics.workspace_members where workspace_id = $1 and user_id = $2`, wsID, userID)
 	if err != nil {
 		return err
