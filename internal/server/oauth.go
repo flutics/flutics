@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -223,7 +224,9 @@ func (s *Server) oauthAuthorizeGET(w http.ResponseWriter, r *http.Request) {
 	}
 	want, err := s.resolveOAuthScopes(p.Scope)
 	if err != nil {
-		http.Redirect(w, r, redirectWithError(p.RedirectURI, "invalid_scope", p.State, s.publicBaseURL(r)), http.StatusFound)
+		desc := oauthErrorDescription(err)
+		oauthLogAuthorize(r.Context(), p.ClientID, p.RedirectURI, "invalid_scope", desc)
+		http.Redirect(w, r, redirectWithError(p.RedirectURI, "invalid_scope", p.State, s.publicBaseURL(r), desc), http.StatusFound)
 		return
 	}
 	principal, authErr := s.authenticate(r, Session)
@@ -300,7 +303,7 @@ func (s *Server) completeOAuthConsent(r *http.Request, p oauthAuthParams, action
 		return "", &core.Error{Status: 400, Msg: "action must be allow or deny"}
 	}
 	if action == "deny" {
-		return redirectWithError(p.RedirectURI, "access_denied", p.State, s.publicBaseURL(r)), nil
+		return redirectWithError(p.RedirectURI, "access_denied", p.State, s.publicBaseURL(r), ""), nil
 	}
 	norm, err := s.resolveOAuthScopes(p.Scope)
 	if err != nil {
@@ -343,10 +346,13 @@ func redirectWithCode(redirectURI, code, state, issuer string) string {
 	return u.String()
 }
 
-func redirectWithError(redirectURI, errCode, state, issuer string) string {
+func redirectWithError(redirectURI, errCode, state, issuer, description string) string {
 	u, _ := url.Parse(redirectURI)
 	q := u.Query()
 	q.Set("error", errCode)
+	if description != "" {
+		q.Set("error_description", description)
+	}
 	if state != "" {
 		q.Set("state", state)
 	}
@@ -355,6 +361,14 @@ func redirectWithError(redirectURI, errCode, state, issuer string) string {
 	}
 	u.RawQuery = q.Encode()
 	return u.String()
+}
+
+func oauthErrorDescription(err error) string {
+	var ce *core.Error
+	if errors.As(err, &ce) && ce.Msg != "" {
+		return ce.Msg
+	}
+	return err.Error()
 }
 
 func firstRedirectHost(uris []string) string {

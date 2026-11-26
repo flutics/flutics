@@ -54,12 +54,23 @@ func oauthBrowserLogin(cfg *client.Config) (access, refresh, clientID string, er
 
 	callbacks := make(chan oauthCallback, 1)
 	mux := http.NewServeMux()
+	expectedIss := strings.TrimRight(cfg.URL, "/")
 	mux.HandleFunc("GET /callback", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("state") != state {
+		q := r.URL.Query()
+		if q.Get("state") != state {
 			http.Error(w, "Invalid OAuth state.", http.StatusBadRequest)
 			return
 		}
-		if errCode := r.URL.Query().Get("error"); errCode != "" {
+		if err := validateOAuthCallbackIss(q, expectedIss); err != nil {
+			callbacks <- oauthCallback{err: err}
+			http.Error(w, "Authorization failed.", http.StatusBadRequest)
+			return
+		}
+		if errCode := q.Get("error"); errCode != "" {
+			desc := q.Get("error_description")
+			if desc != "" {
+				errCode = errCode + ": " + desc
+			}
 			callbacks <- oauthCallback{err: fmt.Errorf("oauth authorization denied: %s", errCode)}
 			http.Error(w, "Authorization failed.", http.StatusBadRequest)
 			return
