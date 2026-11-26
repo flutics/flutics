@@ -10,18 +10,20 @@ import (
 
 // Cell holds FLUTICS_* cell-mode settings (parsed once at startup).
 type Cell struct {
-	Mode              bool
-	CellID            string
-	BaseDomain        string
-	ContentBaseDomain string
-	AdminTokenSHA256  string // PR2
-	CPIssuer          string
-	CPPublicKeysJSON  string
-	CPAdminOrigin     string
-	CPAdminToken      string
-	ManagedPolicy     string // FLUTICS_MANAGED_POLICY: self (default) | operator
-	KEK               orgdek.KEK
-	KEKConfigured     bool
+	Mode                bool
+	CellID              string
+	BaseDomain          string
+	ContentBaseDomain   string
+	AdminTokenSHA256    string // PR2
+	CPIssuer            string
+	CPPublicKeysJSON    string
+	CPAdminOrigin       string
+	CPAdminToken        string
+	CPOrgOrigin         string // control-plane /org/v1 origin (defaults to CP admin origin)
+	BillingAssertionKey string // base64url ed25519 seed for cell→CP org billing JWS
+	ManagedPolicy       string // FLUTICS_MANAGED_POLICY: self (default) | operator
+	KEK                 orgdek.KEK
+	KEKConfigured       bool
 }
 
 const (
@@ -47,16 +49,18 @@ func envBool(name string) bool {
 // LoadCell reads FLUTICS_* env vars. Invalid combinations fail at startup when Mode is true.
 func LoadCell() (Cell, error) {
 	c := Cell{
-		Mode:              envBool("FLUTICS_CELL_MODE"),
-		CellID:            strings.TrimSpace(os.Getenv("FLUTICS_CELL_ID")),
-		BaseDomain:        strings.TrimSpace(os.Getenv("FLUTICS_CELL_BASE_DOMAIN")),
-		ContentBaseDomain: strings.TrimSpace(os.Getenv("FLUTICS_CONTENT_BASE_DOMAIN")),
-		AdminTokenSHA256:  strings.TrimSpace(os.Getenv("FLUTICS_CELL_ADMIN_TOKEN_SHA256")),
-		CPIssuer:          strings.TrimSpace(os.Getenv("FLUTICS_CP_ISSUER")),
-		CPPublicKeysJSON:  strings.TrimSpace(os.Getenv("FLUTICS_CP_PUBLIC_KEYS")),
-		CPAdminOrigin:     strings.TrimSpace(os.Getenv("FLUTICS_CP_ADMIN_ORIGIN")),
-		CPAdminToken:      strings.TrimSpace(os.Getenv("FLUTICS_CP_ADMIN_TOKEN")),
-		ManagedPolicy:     ParseManagedPolicy(os.Getenv("FLUTICS_MANAGED_POLICY")),
+		Mode:                envBool("FLUTICS_CELL_MODE"),
+		CellID:              strings.TrimSpace(os.Getenv("FLUTICS_CELL_ID")),
+		BaseDomain:          strings.TrimSpace(os.Getenv("FLUTICS_CELL_BASE_DOMAIN")),
+		ContentBaseDomain:   strings.TrimSpace(os.Getenv("FLUTICS_CONTENT_BASE_DOMAIN")),
+		AdminTokenSHA256:    strings.TrimSpace(os.Getenv("FLUTICS_CELL_ADMIN_TOKEN_SHA256")),
+		CPIssuer:            strings.TrimSpace(os.Getenv("FLUTICS_CP_ISSUER")),
+		CPPublicKeysJSON:    strings.TrimSpace(os.Getenv("FLUTICS_CP_PUBLIC_KEYS")),
+		CPAdminOrigin:       strings.TrimSpace(os.Getenv("FLUTICS_CP_ADMIN_ORIGIN")),
+		CPAdminToken:        strings.TrimSpace(os.Getenv("FLUTICS_CP_ADMIN_TOKEN")),
+		CPOrgOrigin:         strings.TrimSpace(os.Getenv("FLUTICS_CP_ORG_ORIGIN")),
+		BillingAssertionKey: strings.TrimSpace(os.Getenv("FLUTICS_CELL_BILLING_ASSERTION_KEY")),
+		ManagedPolicy:       ParseManagedPolicy(os.Getenv("FLUTICS_MANAGED_POLICY")),
 	}
 	if c.Mode && c.BaseDomain == "" {
 		return c, errors.New("FLUTICS_CELL_MODE requires FLUTICS_CELL_BASE_DOMAIN")

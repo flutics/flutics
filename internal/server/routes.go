@@ -165,6 +165,8 @@ func (s *Server) buildRoutes() []Route {
 
 		{"GET", "/api/v1/org/grants", User, rbac.UsersRead, s.listOrgGrants},
 		{"PUT", "/api/v1/org/grants", Session, rbac.UsersUpdate, s.putOrgGrants},
+		{"GET", "/api/v1/org/billing", User, rbac.BillingView, s.getOrgBilling},
+		{"PATCH", "/api/v1/org/billing", Session, rbac.BillingManage, s.patchOrgBilling},
 
 		{"GET", ws + "/roles", User, rbac.WorkspacesRead, s.listRoles},
 		{"POST", ws + "/roles", User, rbac.WorkspacesUpdate, s.createRole},
