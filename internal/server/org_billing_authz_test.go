@@ -85,3 +85,12 @@ func TestOrgBillingHiddenWhenSelfHosted(t *testing.T) {
 		t.Fatalf("self-host GET billing: %d want 404", st)
 	}
 }
+
+func TestOrgBillingHiddenWhenCellSelfPolicy(t *testing.T) {
+	e := setup(t)
+	e.svc.Cfg.Cell = config.Cell{Mode: true, ManagedPolicy: config.ManagedPolicySelf}
+	owner := e.login("owner")
+	if st := owner.do("GET", "/api/v1/org/billing", nil, nil); st != 404 {
+		t.Fatalf("cell self-policy GET billing: %d want 404", st)
+	}
+}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button, Input, Table } from 'antd';
 import { get, patch } from '../../api';
 import { registerSettingsPage } from '../registry';
+import { orgBillingTabVisible } from './orgBillingVisible';
 import { useShell } from '../../shell';
 import { PageH, useToast } from '../../util';
 
@@ -164,6 +165,6 @@ registerSettingsPage({
   key: 'billing',
   label: 'Billing',
   order: 20,
-  visible: (c) => c.canOrg('billing:view') && (!!c.me.cell_mode || c.me.managed_policy === 'operator'),
+  visible: orgBillingTabVisible,
   element: () => <OrgBilling />,
 });
