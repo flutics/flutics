@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/org"
 	"github.com/flutics/flutics/internal/rbac"
 )
 
@@ -34,11 +35,16 @@ func Run(ctx context.Context, s *core.Service, password string) error {
 	if exists {
 		return nil
 	}
-	if err := rbac.EnsureBuiltins(ctx, s.DB); err != nil {
-		return err
-	}
 	var orgID string
 	if err := s.DB.QueryRow(ctx, `insert into flutics.orgs(slug, name) values ('acme', 'Acme') returning id`).Scan(&orgID); err != nil {
+		return err
+	}
+	oid, err := org.ParseID(orgID)
+	if err != nil {
+		return fmt.Errorf("parse acme org id: %w", err)
+	}
+	ctx = org.WithContext(ctx, oid)
+	if err := rbac.EnsureBuiltins(ctx, s.DB); err != nil {
 		return err
 	}
 	ids := map[string]string{}

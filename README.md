@@ -1360,7 +1360,7 @@ Settings. Upgrade every instance before rotating.
 | `FLUTICS_GIT_WEBHOOK_SECRET` | enables `/hooks/git` |
 | `FLUTICS_GRANTS_V2` | `off` (default); `dual-write` mirrors binding writes into `access_grants`; `read` resolves `rbac.Effective` from `access_grants` (enable after backfill) with a 60s `grants_epoch` LRU cache, folder-scoped grants via `EffectiveInFolder`, and per-connection `connection_grants` via `EffectiveForConnection`; `write` is read + dual-write. |
 | `FLUTICS_DISABLE_RATE_LIMIT` | turns off all rate limits (tests only) |
-| `FLUTICS_SEED`, `FLUTICS_SEED_PASSWORD` | local seed data |
+| `FLUTICS_SEED`, `FLUTICS_SEED_PASSWORD` | local seed data (uses request org GUC for the Acme org; requires the same non-superuser DB role as normal serving) |
 | `FLUTICS_INSECURE_COOKIES` | drop the `Secure` cookie flag (plain-http hosts other than localhost) |
 | `FLUTICS_CELL_MODE`, `FLUTICS_CELL_BASE_DOMAIN`, … | off; see [docs/cell-contract-v1.md](docs/cell-contract-v1.md). When on, tenant UI/API/MCP requests resolve org from `Host: {slug}.{FLUTICS_CELL_BASE_DOMAIN}`; OAuth/MCP metadata uses that org origin (not `FLUTICS_PUBLIC_URL`). `FLUTICS_CP_ADMIN_ORIGIN` and `FLUTICS_CP_ADMIN_TOKEN` let the cell call `POST /admin/v1/orgs/{slug}/members` for Settings → Add user enrollment links. `/healthz` and `/_cell/v1/*` (except handoff) bypass host lookup. |
 | `FLUTICS_CELL_MASTER_KEY`, `FLUTICS_CELL_MASTER_KEY_PREVIOUS` | Cell mode only: 32-byte KEK (base64, hex, or raw) wrapping per-org DEKs. Required in production when `FLUTICS_CELL_MODE` is on. Optional previous key during KEK rotation; call `POST /_cell/v1/kek/rewrap` before dropping it. |

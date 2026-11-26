@@ -12,6 +12,7 @@ import (
 	"github.com/flutics/flutics/internal/config"
 	"github.com/flutics/flutics/internal/core"
 	"github.com/flutics/flutics/internal/db"
+	"github.com/flutics/flutics/internal/org"
 	"github.com/flutics/flutics/internal/rbac"
 	"github.com/flutics/flutics/internal/storage"
 	"github.com/flutics/flutics/internal/testdb"
@@ -103,11 +104,20 @@ func TestSeedAsNonSuperuser(t *testing.T) {
 		t.Fatalf("seed as a non-superuser: %v", err)
 	}
 	var orgCount int
+	var acmeOrgID string
 	if err := pool.QueryRow(ctx, `select count(*) from flutics.orgs where slug = 'acme'`).Scan(&orgCount); err != nil || orgCount != 1 {
 		t.Fatalf("acme org: count=%d err=%v", orgCount, err)
 	}
+	if err := pool.QueryRow(ctx, `select id::text from flutics.orgs where slug = 'acme'`).Scan(&acmeOrgID); err != nil {
+		t.Fatal(err)
+	}
+	oid, err := org.ParseID(acmeOrgID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	acmeCtx := org.WithContext(ctx, oid)
 	var wsCount int
-	if err := pool.QueryRow(ctx, `select count(*) from flutics.workspaces w join flutics.orgs o on o.id = w.org_id where o.slug = 'acme'`).Scan(&wsCount); err != nil || wsCount < 3 {
+	if err := pool.QueryRow(acmeCtx, `select count(*) from flutics.workspaces where org_id = $1`, acmeOrgID).Scan(&wsCount); err != nil || wsCount < 3 {
 		t.Fatalf("workspaces: count=%d err=%v", wsCount, err)
 	}
 
@@ -115,7 +125,7 @@ func TestSeedAsNonSuperuser(t *testing.T) {
 		t.Fatal(err)
 	}
 	var again int
-	pool.QueryRow(ctx, `select count(*) from flutics.users where email = $1`, AdminEmail).Scan(&again)
+	pool.QueryRow(acmeCtx, `select count(*) from flutics.users where email = $1`, AdminEmail).Scan(&again)
 	if again != 1 {
 		t.Fatalf("second seed run created duplicate users: %d", again)
 	}
