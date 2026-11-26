@@ -318,7 +318,11 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 		defer func() {
 			if rec := recover(); rec != nil {
 				s.log.ErrorContext(r.Context(), "panic", "err", rec, "stack", string(debug.Stack()))
-				writeErr(sw, errors.New("panic"))
+				if r.Pattern == "" && strings.HasPrefix(r.URL.Path, "/api/") && sw.status < 400 {
+					writeErr(sw, &core.Error{Status: 404, Msg: "no such endpoint"})
+				} else if sw.status < 400 {
+					writeErr(sw, errors.New("panic"))
+				}
 			}
 			route := routeTemplate(r)
 			d := time.Since(start)
@@ -400,6 +404,8 @@ func (w *statusWriter) Write(p []byte) (int, error) {
 	w.n += n
 	return n, err
 }
+
+func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 func (s *Server) setHSTS(h http.Header) {
 	if age := s.Svc.Cfg.HSTSMaxAge; age > 0 {

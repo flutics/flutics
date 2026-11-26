@@ -86,6 +86,7 @@ func (s *Server) buildRoutes() []Route {
 		{"GET", appW, User, rbac.AppsRead, s.listApps},
 		{"POST", appW + "/validate", User, rbac.AppsRead, s.validate},
 		{"POST", appW + "/publish", User, rbac.AppsCreate + "|" + rbac.AppsUpdate, s.publish},
+		{"POST", ws + "/apps/publish", User, rbac.AppsCreate + "|" + rbac.AppsUpdate, s.publish},
 		{"POST", ws + "/datasets", User, rbac.WorkspacesUpdate, s.publishDataset},
 		{"GET", appW + "/{slug}", User, rbac.AppsRead, s.getApp},
 		{"DELETE", appW + "/{slug}", User, rbac.AppsDelete, s.deleteApp},
@@ -769,6 +770,9 @@ func formBool(r *http.Request, k string) bool {
 // publish accepts multipart/form-data: manifest (file or field), bundle (file),
 // force, dry_run, git_sha, git_ref, repo_url.
 func (s *Server) publish(c *Ctx) error {
+	if c.WS == nil {
+		return &core.Error{Status: 404, Msg: "workspace not found"}
+	}
 	r := c.R
 	// ponytail: Server.ReadTimeout is short; uploads can be large — match write budget.
 	if dl := s.Svc.Cfg.HTTPWriteTimeout; dl > 0 {

@@ -7,6 +7,7 @@
 - **Grants resolver (3b):** in-process LRU (60s TTL, `grants_epoch`-keyed) for grants v2 effective; folder ancestor grants in `EffectiveInFolder`; `connection_grants` union in `EffectiveForConnection` when `FLUTICS_GRANTS_V2` is `read` or `write`.
 
 ### Fixed
+- **CLI publish:** `POST /api/v1/workspaces/{ws}/apps/publish` alias matches the `/api/v1/w/{ws}/apps/publish` handler; nested HTTP middleware no longer wraps `statusWriter` twice (fixes `ResponseController` / multipart publish panics); unknown `/api/` paths no longer surface as HTTP 500 after middleware panic.
 - **Add workspace member (cell):** When local membership succeeds but control-plane enrollment fails, the API returns `207` with `added`, `steps`, and `warnings` instead of an error; the shell shows a partial-success message and an enrollment link when available.
 - **CLI OAuth login:** `/oauth/authorize` accepts the scopes the CLI requests (`users:create`, `users:read`, `workspaces:read`, plus MCP scopes). Invalid scope redirects include `error_description` and are logged at INFO. CLI loopback callback validates RFC 9207 `iss` when present.
 - **Dev seed under RLS:** self-host seed uses the default org (`org.DefaultID`) with demo data and correct `org_id` on writes so `FLUTICS_SEED` works when the app DB role is non-superuser; prior installs with a separate `acme` org (old seed layout) stay untouched; `CreateGroup`, `SetGroupMembers`, and user prefs/layout set `org_id` from workspace/user rows.
