@@ -193,7 +193,7 @@ func (s *Server) parseOAuthAuthParams(r *http.Request) (oauthAuthParams, error) 
 		}
 		slog.InfoContext(r.Context(), "oauth authorize unknown client",
 			"client_id", oauthClientIDForLog(p.ClientID), "reason", reason)
-		return p, &core.Error{Status: 400, Msg: "unknown client"}
+		return p, &core.Error{Status: 400, Msg: oauthUnknownClientMessage(p.ClientID, reason)}
 	}
 	if !s.Svc.OAuthRedirectOK(r.Context(), p.ClientID, p.RedirectURI) {
 		return p, &core.Error{Status: 400, Msg: "invalid redirect_uri"}
@@ -591,6 +591,16 @@ func (s *Server) deleteAdminOAuthClient(c *Ctx) error {
 		return err
 	}
 	return c.OK(map[string]bool{"ok": true})
+}
+
+func oauthUnknownClientMessage(clientID, reason string) string {
+	if reason != "" && reason != "not found" && reason != "not registered in this organization" {
+		return "unknown client: " + reason
+	}
+	if core.IsOAuthCIMDClientID(clientID) {
+		return "unknown client: use a reachable HTTPS client metadata document whose client_id matches the URL, or register via dynamic client registration"
+	}
+	return "unknown client: register the client with POST /oauth/register on this host, or use an HTTPS client metadata document URL as client_id"
 }
 
 func oauthClientIDForLog(id string) string {

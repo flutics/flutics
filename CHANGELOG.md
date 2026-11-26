@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+- **Cell OAuth:** authorize rejects unknown clients with a message that distinguishes dynamic registration from HTTPS client metadata document URLs; org-subdomain MCP discovery e2e and cross-org DCR regression tests.
 - **Migration 0055:** replace invalid table-level `UNIQUE ... WHERE` with a partial unique index (`org_groups_org_external_id_uq`); fixes boot failure on Postgres 16+.
 
 ### Added
