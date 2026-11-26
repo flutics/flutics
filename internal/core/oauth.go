@@ -391,7 +391,7 @@ func (s *Service) SetOAuthClientDisabled(ctx context.Context, id string, disable
 		return ErrNotFound
 	}
 	if err == nil {
-		InvalidateOAuthCIMDCache(id)
+		InvalidateOAuthCIMDCache(ctx, id)
 	}
 	if err == nil && disabled {
 		if revErr := s.revokeOAuthClientTokens(ctx, id); revErr != nil {
