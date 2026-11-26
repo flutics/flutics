@@ -744,6 +744,30 @@ func (s *Server) serveRoute(rt Route, w http.ResponseWriter, r *http.Request) {
 				c.WS, c.Perms = ws, perms
 			}
 		}
+	} else if strings.HasPrefix(rt.Path, "/api/v1/org/") {
+		if p.Kind == "service" {
+			writeErr(w, &core.Error{Status: 403, Msg: "service tokens cannot call org endpoints"})
+			return
+		}
+		if s.Svc.IsInstanceAdmin(ctx, p.UserID) {
+			c.Perms = rbac.Set{}
+			for _, scope := range rbac.All() {
+				c.Perms[scope] = true
+			}
+		} else {
+			perms, err := rbac.EffectiveOrg(ctx, s.Svc.DB, p.UserID)
+			if err != nil {
+				writeErr(w, err)
+				return
+			}
+			if p.Token != nil {
+				perms = perms.Intersect(p.Token.Scopes)
+			}
+			if p.OAuth != nil {
+				perms = perms.Intersect(p.OAuth.Scopes)
+			}
+			c.Perms = perms
+		}
 	} else if p.Kind == "service" {
 		// An instance service token (no workspace binding) may call instance-scope
 		// routes when it carries instance:admin — that is what makes one CI
