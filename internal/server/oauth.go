@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -89,17 +88,18 @@ func (s *Server) oauthAuthorizationServer(w http.ResponseWriter, r *http.Request
 	base := s.publicBaseURL(r)
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{
-		"issuer":                                base,
-		"authorization_endpoint":                base + "/oauth/authorize",
-		"token_endpoint":                        base + "/oauth/token",
-		"registration_endpoint":                 base + "/oauth/register",
-		"revocation_endpoint":                   base + "/oauth/revoke",
-		"response_types_supported":              []string{"code"},
-		"grant_types_supported":                 []string{"authorization_code", "refresh_token"},
-		"code_challenge_methods_supported":      []string{"S256"},
-		"token_endpoint_auth_methods_supported": []string{"none", "client_secret_post", "client_secret_basic"},
-		"scopes_supported":                      core.MCPOAuthScopes,
-		"client_id_metadata_document_supported": true,
+		"issuer":                                         base,
+		"authorization_endpoint":                         base + "/oauth/authorize",
+		"token_endpoint":                                 base + "/oauth/token",
+		"registration_endpoint":                          base + "/oauth/register",
+		"revocation_endpoint":                            base + "/oauth/revoke",
+		"response_types_supported":                       []string{"code"},
+		"grant_types_supported":                          []string{"authorization_code", "refresh_token"},
+		"code_challenge_methods_supported":               []string{"S256"},
+		"token_endpoint_auth_methods_supported":          []string{"none", "client_secret_post", "client_secret_basic"},
+		"scopes_supported":                               core.MCPOAuthScopes,
+		"client_id_metadata_document_supported":          true,
+		"authorization_response_iss_parameter_supported": true,
 	})
 }
 
@@ -124,9 +124,11 @@ func (s *Server) oauthRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	c, secret, err := s.Svc.RegisterOAuthClient(r.Context(), in.ClientName, in.RedirectURIs, in.TokenEndpointAuthMethod)
 	if err != nil {
+		oauthLogRegister(r.Context(), "", firstRedirectHost(in.RedirectURIs), "error", err.Error())
 		writeOAuthErr(w, err)
 		return
 	}
+	oauthLogRegister(r.Context(), c.ID, firstRedirectHost(in.RedirectURIs), "created", "")
 	out := map[string]any{
 		"client_id":                  c.ID,
 		"client_name":                c.Name,
@@ -186,18 +188,19 @@ func (s *Server) parseOAuthAuthParams(r *http.Request) (oauthAuthParams, error) 
 	c, reason := s.Svc.LookupOAuthClient(r.Context(), p.ClientID)
 	if c == nil || c.Disabled {
 		if c != nil && c.Disabled {
-			reason = "client disabled"
+			reason = "client_disabled"
 		}
 		if reason == "" {
-			reason = "not found"
+			reason = "not_found"
 		}
-		slog.InfoContext(r.Context(), "oauth authorize unknown client",
-			"client_id", oauthClientIDForLog(p.ClientID), "reason", reason)
+		oauthLogAuthorize(r.Context(), p.ClientID, p.RedirectURI, "unknown_client", reason)
 		return p, &core.Error{Status: 400, Msg: oauthUnknownClientMessage(p.ClientID, reason)}
 	}
 	if !s.Svc.OAuthRedirectOK(r.Context(), p.ClientID, p.RedirectURI) {
+		oauthLogAuthorize(r.Context(), p.ClientID, p.RedirectURI, "invalid_redirect_uri", "redirect_uri_not_listed")
 		return p, &core.Error{Status: 400, Msg: "invalid redirect_uri"}
 	}
+	oauthLogAuthorize(r.Context(), p.ClientID, p.RedirectURI, "ok", "")
 	return p, nil
 }
 
@@ -220,7 +223,7 @@ func (s *Server) oauthAuthorizeGET(w http.ResponseWriter, r *http.Request) {
 	}
 	want, err := s.resolveOAuthScopes(p.Scope)
 	if err != nil {
-		http.Redirect(w, r, redirectWithError(p.RedirectURI, "invalid_scope", p.State), http.StatusFound)
+		http.Redirect(w, r, redirectWithError(p.RedirectURI, "invalid_scope", p.State, s.publicBaseURL(r)), http.StatusFound)
 		return
 	}
 	principal, authErr := s.authenticate(r, Session)
@@ -246,7 +249,7 @@ func (s *Server) oauthAuthorizeGET(w http.ResponseWriter, r *http.Request) {
 				writeErr(w, err)
 				return
 			}
-			http.Redirect(w, r, redirectWithCode(p.RedirectURI, code, p.State), http.StatusFound)
+			http.Redirect(w, r, redirectWithCode(p.RedirectURI, code, p.State, s.publicBaseURL(r)), http.StatusFound)
 			return
 		}
 	}
@@ -297,7 +300,7 @@ func (s *Server) completeOAuthConsent(r *http.Request, p oauthAuthParams, action
 		return "", &core.Error{Status: 400, Msg: "action must be allow or deny"}
 	}
 	if action == "deny" {
-		return redirectWithError(p.RedirectURI, "access_denied", p.State), nil
+		return redirectWithError(p.RedirectURI, "access_denied", p.State, s.publicBaseURL(r)), nil
 	}
 	norm, err := s.resolveOAuthScopes(p.Scope)
 	if err != nil {
@@ -316,7 +319,7 @@ func (s *Server) completeOAuthConsent(r *http.Request, p oauthAuthParams, action
 	if err != nil {
 		return "", err
 	}
-	return redirectWithCode(p.RedirectURI, code, p.State), nil
+	return redirectWithCode(p.RedirectURI, code, p.State, s.publicBaseURL(r)), nil
 }
 
 func (s *Server) issueAuthCode(ctx context.Context, grantID, userID string, p oauthAuthParams, scopes []string, workspaceID string) (string, error) {
@@ -326,26 +329,39 @@ func (s *Server) issueAuthCode(ctx context.Context, grantID, userID string, p oa
 	})
 }
 
-func redirectWithCode(redirectURI, code, state string) string {
+func redirectWithCode(redirectURI, code, state, issuer string) string {
 	u, _ := url.Parse(redirectURI)
 	q := u.Query()
 	q.Set("code", code)
 	if state != "" {
 		q.Set("state", state)
 	}
+	if issuer != "" {
+		q.Set("iss", issuer)
+	}
 	u.RawQuery = q.Encode()
 	return u.String()
 }
 
-func redirectWithError(redirectURI, errCode, state string) string {
+func redirectWithError(redirectURI, errCode, state, issuer string) string {
 	u, _ := url.Parse(redirectURI)
 	q := u.Query()
 	q.Set("error", errCode)
 	if state != "" {
 		q.Set("state", state)
 	}
+	if issuer != "" {
+		q.Set("iss", issuer)
+	}
 	u.RawQuery = q.Encode()
 	return u.String()
+}
+
+func firstRedirectHost(uris []string) string {
+	if len(uris) == 0 {
+		return ""
+	}
+	return oauthURLHost(uris[0])
 }
 
 func (s *Server) oauthToken(w http.ResponseWriter, r *http.Request) {
@@ -409,25 +425,30 @@ func (s *Server) oauthClientAuthOK(ctx context.Context, clientID, secret string)
 
 func (s *Server) oauthTokenAuthCode(w http.ResponseWriter, r *http.Request, clientID, secret string, body url.Values) {
 	if !s.oauthClientAuthOK(r.Context(), clientID, secret) {
+		oauthLogToken(r.Context(), clientID, body.Get("redirect_uri"), "invalid_client", "client_auth_failed")
 		writeOAuthTokenError(w, 401, "invalid_client", "invalid client", true)
 		return
 	}
 	red, err := s.Svc.RedeemOAuthAuthCode(r.Context(), body.Get("code"), clientID, body.Get("redirect_uri"), body.Get("code_verifier"))
 	if err != nil {
 		st, code, desc, basic := oauthErrFromCore(err)
+		oauthLogToken(r.Context(), clientID, body.Get("redirect_uri"), "error", code)
 		writeOAuthTokenError(w, st, code, desc, basic)
 		return
 	}
 	if body.Get("resource") != "" && body.Get("resource") != red.Resource {
+		oauthLogToken(r.Context(), clientID, body.Get("redirect_uri"), "error", "resource_mismatch")
 		writeOAuthTokenError(w, 400, "invalid_grant", "resource mismatch", false)
 		return
 	}
 	pair, err := s.Svc.IssueOAuthTokensFromCode(r.Context(), red)
 	if err != nil {
 		st, code, desc, basic := oauthErrFromCore(err)
+		oauthLogToken(r.Context(), clientID, body.Get("redirect_uri"), "error", code)
 		writeOAuthTokenError(w, st, code, desc, basic)
 		return
 	}
+	oauthLogToken(r.Context(), clientID, body.Get("redirect_uri"), "issued", "")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
 	w.Header().Set("Content-Type", "application/json")

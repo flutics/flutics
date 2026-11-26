@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -18,6 +19,60 @@ import (
 func pkceChallenge(verifier string) string {
 	sum := sha256.Sum256([]byte(verifier))
 	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+func TestOAuthCIMDTokenRoundTrip(t *testing.T) {
+	e := setup(t)
+	raw := []byte(`{
+		"client_id":"https://clients.example.test/oauth/client.json",
+		"redirect_uris":["http://localhost:9999/cb"],
+		"token_endpoint_auth_method":"private_key_jwt",
+		"token_endpoint_auth_methods_supported":["none","private_key_jwt"],
+		"grant_types":["authorization_code"],
+		"client_name":"MCP Agent"
+	}`)
+	doc := "https://clients.example.test/oauth/client.json"
+	e.svc.OAuthCIMDFetch = func(_ context.Context, u string) (*core.OAuthCIMDMetadata, error) {
+		if u != doc {
+			t.Fatalf("url=%q", u)
+		}
+		var m core.OAuthCIMDMetadata
+		if err := json.Unmarshal(raw, &m); err != nil {
+			return nil, err
+		}
+		return &m, nil
+	}
+	owner := e.login("owner")
+	verifier := testPKCEVerifier
+	challenge := pkceChallenge(verifier)
+	authURL := "/oauth/authorize?" + url.Values{
+		"response_type": {"code"}, "client_id": {doc}, "redirect_uri": {"http://localhost:9999/cb"},
+		"code_challenge": {challenge}, "code_challenge_method": {"S256"}, "scope": {"apps:read"},
+	}.Encode()
+	resp := owner.req("GET", authURL, nil, "")
+	if resp.StatusCode != 302 {
+		t.Fatalf("authorize: %d", resp.StatusCode)
+	}
+	resp.Body.Close()
+	var redir map[string]string
+	st := owner.do("POST", "/api/v1/oauth/consent?"+strings.Split(authURL, "?")[1], map[string]any{"action": "allow"}, &redir)
+	if st != 200 {
+		t.Fatalf("consent: %d", st)
+	}
+	u, _ := url.Parse(redir["redirect"])
+	if u.Query().Get("iss") != strings.TrimRight(e.srv.URL, "/") {
+		t.Fatalf("iss=%q", u.Query().Get("iss"))
+	}
+	code := u.Query().Get("code")
+	form := url.Values{"grant_type": {"authorization_code"}, "client_id": {doc}, "code": {code},
+		"redirect_uri": {"http://localhost:9999/cb"}, "code_verifier": {verifier}}
+	resp = e.anon().req("POST", "/oauth/token", strings.NewReader(form.Encode()), "application/x-www-form-urlencoded")
+	defer resp.Body.Close()
+	var tok map[string]any
+	json.NewDecoder(resp.Body).Decode(&tok)
+	if resp.StatusCode != 200 || tok["access_token"] == "" {
+		t.Fatalf("token: %d %v", resp.StatusCode, tok)
+	}
 }
 
 func TestOAuthDiscoveryAndDCR(t *testing.T) {
