@@ -34,7 +34,7 @@ tables:
 		if s.Op == "create_table" && s.Target == "later" {
 			createLater = i
 		}
-		if s.Op == "migrate_data" && strings.HasPrefix(s.Target, "early hooks") {
+		if s.Op == "post_import_hooks" && strings.HasPrefix(s.Target, "early hooks") {
 			hooksEarly = i
 		}
 	}
