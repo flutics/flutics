@@ -6,6 +6,7 @@
 - **Migration 0055:** replace invalid table-level `UNIQUE ... WHERE` with a partial unique index (`org_groups_org_external_id_uq`); fixes boot failure on Postgres 16+.
 
 ### Added
+- **Managed policy flag (Phase C):** `FLUTICS_MANAGED_POLICY=self` (default) \| `operator` parsed at startup; no UI locks yet.
 - **Billing permissions (migration 0060, PR 9/9):** `billing:view` / `billing:manage` in RBAC; Owner has both, Admin has view only (no billing UI until managed policy operator).
 - **Grants v2 write cutover (PR 7/9):** `FLUTICS_GRANTS_V2=write` stops writes to `role_bindings` and updates `access_grants` only (still resolves from grants).
 - **Connection permissions (PR 6/9):** `connections:view` / `connections:use` / `connections:manage` in RBAC catalog; Admin role receives them; migration `0059_connection_grants` table (unused until grant APIs land).
