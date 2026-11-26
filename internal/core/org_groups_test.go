@@ -44,6 +44,42 @@ func TestOrgGroupsRLSIsolation(t *testing.T) {
 	}
 }
 
+func TestDirectoryOrgGroupsStayDistinctByExternalID(t *testing.T) {
+	pool, cfg, st := testdb.Open(t, "org_groups_distinct")
+	svc := New(pool, st, cfg)
+	ctx := context.Background()
+	oid, _ := svc.OrgID(ctx)
+	var wsA, wsB string
+	if err := pool.QueryRow(ctx, `insert into flutics.workspaces(org_id, slug, name) values ($1,'a','A') returning id::text`, oid.String()).Scan(&wsA); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `insert into flutics.workspaces(org_id, slug, name) values ($1,'b','B') returning id::text`, oid.String()).Scan(&wsB); err != nil {
+		t.Fatal(err)
+	}
+	extA, extB := "id-a", "id-b"
+	g1, err := svc.CreateGroup(ctx, wsA, "Eng", "", "scim", &extA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g2, err := svc.CreateGroup(ctx, wsB, "Eng", "", "scim", &extB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g1.Slug != g2.Slug {
+		t.Fatalf("workspace slugs differ: %q %q", g1.Slug, g2.Slug)
+	}
+	var ogA, ogB string
+	if err := pool.QueryRow(ctx, `select id::text from flutics.org_groups where org_id = $1 and external_id = $2`, oid.String(), extA).Scan(&ogA); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `select id::text from flutics.org_groups where org_id = $1 and external_id = $2`, oid.String(), extB).Scan(&ogB); err != nil {
+		t.Fatal(err)
+	}
+	if ogA == ogB {
+		t.Fatal("distinct external ids collapsed to one org group")
+	}
+}
+
 func TestSCIMWorkspaceGroupMirrorsOrgGroup(t *testing.T) {
 	pool, cfg, st := testdb.Open(t, "org_groups_scim")
 	svc := New(pool, st, cfg)

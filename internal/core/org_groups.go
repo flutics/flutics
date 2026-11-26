@@ -20,6 +20,15 @@ type OrgGroup struct {
 	Members     []Ref      `json:"members"`
 }
 
+// directoryOrgGroupSlug is the org_groups.slug for a directory identity; external_id
+// wins over the workspace slug so same slug + different external_id stay distinct.
+func directoryOrgGroupSlug(externalID, workspaceSlug string) string {
+	if ext := strings.TrimSpace(externalID); ext != "" {
+		return Slugify(ext)
+	}
+	return strings.TrimSpace(workspaceSlug)
+}
+
 // ListOrgGroups lists org groups for the request org.
 func (s *Service) ListOrgGroups(ctx context.Context) ([]*OrgGroup, error) {
 	rows, err := s.DB.Query(ctx, `select id, org_id, name, slug, description, source, external_id, synced_at, created_at
@@ -200,17 +209,20 @@ func (s *Service) UpsertOrgGroupFromDirectory(ctx context.Context, name, slug, s
 		source = "scim"
 	}
 	ext := strings.TrimSpace(externalID)
+	orgSlug := directoryOrgGroupSlug(ext, slug)
 	oid, err := s.OrgID(ctx)
 	if err != nil {
 		return "", err
 	}
 	var id string
-	err = s.DB.QueryRow(ctx, `select id::text from flutics.org_groups
-		where org_id = $1 and (
-			($2 <> '' and external_id = $2) or slug = $3 or lower(name) = lower($4)
-		)
-		order by (external_id = $2 and $2 <> '') desc nulls last, (slug = $3) desc
-		limit 1`, oid.String(), ext, slug, name).Scan(&id)
+	if ext != "" {
+		err = s.DB.QueryRow(ctx, `select id::text from flutics.org_groups where org_id = $1 and external_id = $2`,
+			oid.String(), ext).Scan(&id)
+	} else {
+		err = s.DB.QueryRow(ctx, `select id::text from flutics.org_groups
+			where org_id = $1 and coalesce(external_id, '') = '' and slug = $2`,
+			oid.String(), orgSlug).Scan(&id)
+	}
 	if noRows(err) {
 		syncedAt := any(nil)
 		if synced {
@@ -218,10 +230,14 @@ func (s *Service) UpsertOrgGroupFromDirectory(ctx context.Context, name, slug, s
 		}
 		err = s.DB.QueryRow(ctx, `insert into flutics.org_groups(org_id, name, slug, source, external_id, synced_at)
 			values ($1,$2,$3,$4,nullif($5,''),$6) returning id::text`,
-			oid.String(), name, slug, source, ext, syncedAt).Scan(&id)
-		if isUnique(err) {
-			err = s.DB.QueryRow(ctx, `select id::text from flutics.org_groups where org_id = $1 and slug = $2`,
-				oid.String(), slug).Scan(&id)
+			oid.String(), name, orgSlug, source, ext, syncedAt).Scan(&id)
+		if isUnique(err) && ext != "" {
+			err = s.DB.QueryRow(ctx, `select id::text from flutics.org_groups where org_id = $1 and external_id = $2`,
+				oid.String(), ext).Scan(&id)
+		} else if isUnique(err) {
+			err = s.DB.QueryRow(ctx, `select id::text from flutics.org_groups
+				where org_id = $1 and coalesce(external_id, '') = '' and slug = $2`,
+				oid.String(), orgSlug).Scan(&id)
 		}
 		if err != nil {
 			return "", err
@@ -237,7 +253,7 @@ func (s *Service) UpsertOrgGroupFromDirectory(ctx context.Context, name, slug, s
 	}
 	_, err = s.DB.Exec(ctx, `update flutics.org_groups set name = $2, slug = $3, source = $4,
 		external_id = coalesce(nullif($5,''), external_id), synced_at = coalesce($6, synced_at)
-		where id = $1`, id, name, slug, source, ext, syncedAt)
+		where id = $1`, id, name, orgSlug, source, ext, syncedAt)
 	return id, nil
 }
 
@@ -258,7 +274,7 @@ func (s *Service) MirrorWorkspaceGroupToOrg(ctx context.Context, wsID, groupID s
 	for _, m := range g.Members {
 		ids = append(ids, m.ID)
 	}
-	return s.ReplaceOrgGroupMembersFromDirectory(ctx, g.Name, g.Slug, g.Source, ext, ids)
+	return s.ReplaceOrgGroupMembersFromDirectory(ctx, g.Name, directoryOrgGroupSlug(ext, g.Slug), g.Source, ext, ids)
 }
 
 // MirrorIdPGroupToOrg upserts org membership from an instance directory group.
@@ -267,7 +283,7 @@ func (s *Service) MirrorIdPGroupToOrg(ctx context.Context, groupID string) error
 	if err != nil {
 		return err
 	}
-	return s.ReplaceOrgGroupMembersFromDirectory(ctx, ig.Name, Slugify(ig.Name), "scim", ig.ExternalID, ig.MemberIDs)
+	return s.ReplaceOrgGroupMembersFromDirectory(ctx, ig.Name, directoryOrgGroupSlug(ig.ExternalID, Slugify(ig.Name)), "scim", ig.ExternalID, ig.MemberIDs)
 }
 
 // ReplaceOrgGroupMembersFromDirectory sets members on the org group matched by identity key.

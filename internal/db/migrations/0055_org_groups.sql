@@ -40,19 +40,23 @@ create policy org_isolation on flutics.org_group_members for all
   using (org_id = nullif(current_setting('flutics.org_id', true), '')::uuid)
   with check (org_id = nullif(current_setting('flutics.org_id', true), '')::uuid);
 
--- Backfill directory-sourced workspace groups (one org group per org + identity key).
+-- Backfill directory-sourced workspace groups (identity = external_id when set, else workspace slug).
 insert into flutics.org_groups (org_id, name, slug, description, source, external_id, synced_at)
-select distinct on (g.org_id, coalesce(nullif(trim(g.external_id), ''), g.slug))
+select distinct on (g.org_id, coalesce(nullif(trim(g.external_id), ''), 'slug:' || g.slug))
   g.org_id,
   g.name,
-  g.slug,
+  case
+    when nullif(trim(g.external_id), '') is not null then
+      lower(regexp_replace(regexp_replace(trim(g.external_id), '[^a-zA-Z0-9]+', '-', 'g'), '(^-+|-+$)', '', 'g'))
+    else g.slug
+  end,
   g.description,
   g.source,
   nullif(trim(g.external_id), ''),
   g.synced_at
 from flutics.groups g
 where g.source in ('scim', 'oidc', 'google')
-order by g.org_id, coalesce(nullif(trim(g.external_id), ''), g.slug), g.created_at;
+order by g.org_id, coalesce(nullif(trim(g.external_id), ''), 'slug:' || g.slug), g.created_at;
 
 insert into flutics.org_group_members (group_id, user_id, org_id)
 select distinct og.id, gm.user_id, og.org_id
@@ -60,22 +64,30 @@ from flutics.group_members gm
 join flutics.groups g on g.id = gm.group_id
 join flutics.org_groups og
   on og.org_id = g.org_id
- and og.slug = g.slug
  and og.source = g.source
  and coalesce(og.external_id, '') = coalesce(nullif(trim(g.external_id), ''), '')
+ and og.slug = case
+      when nullif(trim(g.external_id), '') is not null then
+        lower(regexp_replace(regexp_replace(trim(g.external_id), '[^a-zA-Z0-9]+', '-', 'g'), '(^-+|-+$)', '', 'g'))
+      else g.slug
+    end
 on conflict do nothing;
 
 -- Instance directory groups (IdP / instance SCIM).
 insert into flutics.org_groups (org_id, name, slug, description, source, external_id)
-select distinct on (ig.org_id, coalesce(nullif(trim(ig.external_id), ''), lower(ig.display_name)))
+select distinct on (ig.org_id, coalesce(nullif(trim(ig.external_id), ''), 'name:' || lower(ig.display_name)))
   ig.org_id,
   ig.display_name,
-  lower(regexp_replace(regexp_replace(trim(ig.display_name), '[^a-zA-Z0-9]+', '-', 'g'), '(^-+|-+$)', '', 'g')),
+  case
+    when nullif(trim(ig.external_id), '') is not null then
+      lower(regexp_replace(regexp_replace(trim(ig.external_id), '[^a-zA-Z0-9]+', '-', 'g'), '(^-+|-+$)', '', 'g'))
+    else lower(regexp_replace(regexp_replace(trim(ig.display_name), '[^a-zA-Z0-9]+', '-', 'g'), '(^-+|-+$)', '', 'g'))
+  end,
   '',
   'scim',
   nullif(trim(ig.external_id), '')
 from flutics.idp_groups ig
-order by ig.org_id, coalesce(nullif(trim(ig.external_id), ''), lower(ig.display_name)), ig.created_at
+order by ig.org_id, coalesce(nullif(trim(ig.external_id), ''), 'name:' || lower(ig.display_name)), ig.created_at
 on conflict (org_id, slug) do nothing;
 
 insert into flutics.org_group_members (group_id, user_id, org_id)

@@ -845,6 +845,9 @@ func scimCreateGroup(c *scimCtx) error {
 		if err != nil {
 			return err
 		}
+		if err := c.s.Svc.MirrorIdPGroupToOrg(ctx, ig.ID); err != nil {
+			return err
+		}
 		g, _ = c.group(ig.ID)
 	} else {
 		mg, err := c.s.Svc.CreateGroup(ctx, c.wsID, in.DisplayName, "", "scim", in.ExternalID)
