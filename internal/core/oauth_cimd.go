@@ -60,7 +60,7 @@ func (s *Service) oauthClientFromCIMD(ctx context.Context, clientIDURL string) (
 	if e, ok := oauthCIMDCache.Load(clientIDURL); ok {
 		ent := e.(cimdCacheEntry)
 		if time.Now().Before(ent.exp) {
-			return ent.client, nil
+			return s.finalizeCIMDClient(ctx, ent.client)
 		}
 		oauthCIMDCache.Delete(clientIDURL)
 	}
@@ -93,10 +93,40 @@ func (s *Service) oauthClientFromCIMD(ctx context.Context, clientIDURL string) (
 	}
 	oauthCIMDNegCache.Delete(clientIDURL)
 	oauthCIMDCache.Store(clientIDURL, cimdCacheEntry{client: c, exp: time.Now().Add(oauthCIMDCacheTTL)})
+	return s.finalizeCIMDClient(ctx, c)
+}
+
+func (s *Service) finalizeCIMDClient(ctx context.Context, c *OAuthClient) (*OAuthClient, error) {
 	if err := s.ensureCIMDClientPersisted(ctx, c); err != nil {
 		return nil, err
 	}
+	if row, err := s.oauthClientRowByID(ctx, c.ID); err == nil {
+		c.Disabled = row.Disabled
+		if row.Disabled {
+			return nil, ErrNotFound
+		}
+	}
 	return c, nil
+}
+
+func (s *Service) oauthClientRowByID(ctx context.Context, id string) (*OAuthClient, error) {
+	c := &OAuthClient{}
+	err := s.DB.QueryRow(ctx, `select id, name, redirect_uris, token_endpoint_auth_method, disabled, manual, secret_hash is not null, created_at
+		from flutics.oauth_clients where id = $1`, id).Scan(
+		&c.ID, &c.Name, &c.RedirectURIs, &c.TokenEndpointAuthMethod, &c.Disabled, &c.Manual, &c.HasSecret, &c.CreatedAt)
+	if err != nil {
+		return nil, ErrNotFound
+	}
+	return c, nil
+}
+
+// InvalidateOAuthCIMDCache drops cached metadata for a client metadata URL (for example after disable).
+func InvalidateOAuthCIMDCache(clientIDURL string) {
+	if clientIDURL == "" {
+		return
+	}
+	oauthCIMDCache.Delete(clientIDURL)
+	oauthCIMDNegCache.Delete(clientIDURL)
 }
 
 // ensureCIMDClientPersisted upserts the ephemeral CIMD client so grants and tokens satisfy FK constraints.
@@ -113,8 +143,8 @@ func (s *Service) ensureCIMDClientPersisted(ctx context.Context, c *OAuthClient)
 		on conflict (id) do update set
 			name = excluded.name,
 			redirect_uris = excluded.redirect_uris,
-			token_endpoint_auth_method = excluded.token_endpoint_auth_method,
-			disabled = false`,
+			token_endpoint_auth_method = excluded.token_endpoint_auth_method
+		where oauth_clients.org_id = excluded.org_id`,
 		c.ID, c.Name, c.RedirectURIs, c.TokenEndpointAuthMethod, orgID)
 	return err
 }

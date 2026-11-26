@@ -390,6 +390,9 @@ func (s *Service) SetOAuthClientDisabled(ctx context.Context, id string, disable
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
+	if err == nil {
+		InvalidateOAuthCIMDCache(id)
+	}
 	if err == nil && disabled {
 		if revErr := s.revokeOAuthClientTokens(ctx, id); revErr != nil {
 			slog.ErrorContext(ctx, "oauth revoke client tokens on disable", "client_id", id, "err", revErr)
