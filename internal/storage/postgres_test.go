@@ -5,13 +5,14 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/flutics/flutics/internal/org"
 	"github.com/flutics/flutics/internal/storage"
 	"github.com/flutics/flutics/internal/testdb"
 )
 
 func TestPostgres(t *testing.T) {
 	pool, _, _ := testdb.Open(t, "storage")
-	ctx := context.Background()
+	ctx := org.WithContext(context.Background(), org.DefaultID)
 	if _, err := storage.Open(storage.Config{Kind: storage.KindPostgres}); err == nil {
 		t.Fatal("Open without a database should fail for postgres storage")
 	}

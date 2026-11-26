@@ -324,7 +324,7 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 					writeErr(sw, errors.New("panic"))
 				}
 			}
-			route := routeTemplate(r)
+			route := routeTemplate(r, sw)
 			d := time.Since(start)
 			metrics.ObserveHTTP(route, r.Method, sw.status, d)
 			span.SetName(r.Method + " " + route)
@@ -393,8 +393,9 @@ func requestBodyLimit(r *http.Request) int64 {
 
 type statusWriter struct {
 	http.ResponseWriter
-	status int
-	n      int
+	status    int
+	n         int
+	routeTmpl string // mux pattern for access logs (outer middleware may hold another *Request)
 }
 
 func (w *statusWriter) WriteHeader(s int) { w.status = s; w.ResponseWriter.WriteHeader(s) }
@@ -631,7 +632,11 @@ func (s *Server) attachActor(ctx context.Context, p *Principal) context.Context 
 }
 
 func (s *Server) serveRoute(rt Route, w http.ResponseWriter, r *http.Request) {
+	if sw, ok := w.(*statusWriter); ok {
+		sw.routeTmpl = rt.Method + " " + rt.Path
+	}
 	ctx := r.Context()
+	r = r.WithContext(withHTTPRouteTemplate(ctx, rt.Method+" "+rt.Path))
 	c := &Ctx{W: w, R: r, s: s}
 	limiter := s.Svc.Limiter
 	if s.Svc.Cfg.DisableRateLimit {
