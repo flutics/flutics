@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	oauthCIMDMaxBody   = 64 << 10
+	oauthCIMDMaxBody   = 5 << 10
 	oauthCIMDTimeout   = 10 * time.Second
 	oauthCIMDCacheTTL  = 5 * time.Minute
 	maxOAuthCIMDURILen = 2000
@@ -26,13 +26,17 @@ type cimdCacheEntry struct {
 
 var oauthCIMDCache sync.Map // url -> cimdCacheEntry
 
-func isOAuthCIMDClientID(id string) bool {
+// IsOAuthCIMDClientID reports whether client_id is an HTTPS client metadata document URL.
+func IsOAuthCIMDClientID(id string) bool {
 	id = strings.TrimSpace(id)
 	if id == "" || len(id) > maxOAuthCIMDURILen || strings.HasPrefix(id, "flt_") {
 		return false
 	}
 	u, err := url.Parse(id)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" {
+		return false
+	}
+	if u.Path == "" || u.Path == "/" {
 		return false
 	}
 	return true
@@ -40,7 +44,7 @@ func isOAuthCIMDClientID(id string) bool {
 
 func (s *Service) oauthClientFromCIMD(ctx context.Context, clientIDURL string) (*OAuthClient, error) {
 	clientIDURL = strings.TrimSpace(clientIDURL)
-	if !isOAuthCIMDClientID(clientIDURL) {
+	if !IsOAuthCIMDClientID(clientIDURL) {
 		return nil, ErrNotFound
 	}
 	if e, ok := oauthCIMDCache.Load(clientIDURL); ok {
@@ -87,6 +91,9 @@ type oauthCIMDMetadata struct {
 }
 
 func (s *Service) fetchOAuthCIMD(ctx context.Context, docURL string) (*oauthCIMDMetadata, error) {
+	if s.OAuthCIMDFetch != nil {
+		return s.OAuthCIMDFetch(ctx, docURL)
+	}
 	dial, err := s.dialPermitPatterns(ctx)
 	if err != nil {
 		return nil, err
