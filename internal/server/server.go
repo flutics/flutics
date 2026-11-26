@@ -380,7 +380,7 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 			// Bridge page uses a tiny inline script to POST the fragment token (see internal/cell/handoff.go).
 			h.Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 		} else {
-			h.Set("Content-Security-Policy", fmt.Sprintf("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src %s; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'", s.Svc.Cfg.ContentURL))
+			h.Set("Content-Security-Policy", fmt.Sprintf("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src %s; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'", s.hostContentOrigin(r)))
 		}
 		if !s.cors(sw, r) {
 			return
@@ -449,6 +449,13 @@ func cellRequestOrigin(r *http.Request, cfg config.Config) (string, bool) {
 	return scheme + "://" + strings.ToLower(strings.TrimSpace(r.Host)), true
 }
 
+// hostContentOrigin is the content origin paired with the request's shell host.
+// It runs before orgMiddleware, so the org comes from the Host header.
+func (s *Server) hostContentOrigin(r *http.Request) string {
+	slug, _ := orgHostSlug(stripPort(r.Host), s.Svc.Cfg.Cell.BaseDomain)
+	return s.Svc.ContentOriginForSlug(slug)
+}
+
 func (s *Server) cors(w http.ResponseWriter, r *http.Request) bool {
 	origin := r.Header.Get("Origin")
 	if origin == "" || origin == s.Svc.Cfg.PublicURL {
@@ -476,7 +483,7 @@ func (s *Server) cors(w http.ResponseWriter, r *http.Request) bool {
 		h.Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 		h.Add("Vary", "Origin")
 		allowed = true
-	} else if !allowed && origin == s.Svc.Cfg.ContentURL && (strings.HasPrefix(r.URL.Path, "/api/v1/rt/") || strings.HasPrefix(r.URL.Path, "/api/v1/w/")) {
+	} else if !allowed && origin == s.hostContentOrigin(r) && (strings.HasPrefix(r.URL.Path, "/api/v1/rt/") || strings.HasPrefix(r.URL.Path, "/api/v1/w/")) {
 		h.Set("Access-Control-Allow-Origin", origin)
 		h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Flutics-Filename")
 		h.Set("Access-Control-Allow-Methods", "POST, OPTIONS")

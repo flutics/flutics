@@ -42,7 +42,32 @@ func orgScopedPath(path string) (slug, rest string, ok bool) {
 	return slug, rest, true
 }
 
+// contentOrgMiddleware resolves the org on the content listener, whose hosts live
+// under FLUTICS_CONTENT_BASE_DOMAIN when set. The shell origin stays on the cell base domain.
+func (s *Server) contentOrgMiddleware(next http.Handler) http.Handler {
+	base := s.Svc.Cfg.Cell.ContentBaseDomain
+	if base == "" {
+		return s.orgMiddleware(next)
+	}
+	return s.orgMiddlewareOn(base, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Drop the request-derived (content) origin so shell links use the cell base domain.
+		if ro, ok := core.RequestOrgFrom(r.Context()); ok {
+			scheme := "https"
+			if s.Svc.Cfg.InsecureCookies {
+				scheme = "http"
+			}
+			shell := scheme + "://" + string(ro.Slug) + "." + strings.ToLower(strings.TrimSuffix(s.Svc.Cfg.Cell.BaseDomain, "."))
+			r = r.WithContext(core.WithRequestPublicOrigin(r.Context(), shell))
+		}
+		next.ServeHTTP(w, r)
+	}))
+}
+
 func (s *Server) orgMiddleware(next http.Handler) http.Handler {
+	return s.orgMiddlewareOn(s.Svc.Cfg.Cell.BaseDomain, next)
+}
+
+func (s *Server) orgMiddlewareOn(hostBase string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		cell := s.Svc.Cfg.Cell
@@ -83,7 +108,7 @@ func (s *Server) orgMiddleware(next http.Handler) http.Handler {
 			return
 		}
 		host := stripPort(r.Host)
-		slugStr, ok := orgHostSlug(host, cell.BaseDomain)
+		slugStr, ok := orgHostSlug(host, hostBase)
 		if !ok {
 			writeCellNotFound(w, r)
 			return

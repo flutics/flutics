@@ -97,7 +97,7 @@ func (s *Server) rtFileURL(c *Ctx) error {
 	if err != nil {
 		return err
 	}
-	full := strings.TrimRight(s.Svc.Cfg.PublicURL, "/") + url
+	full := s.Svc.PublicShellOrigin(ctx) + url
 	return c.OK(map[string]any{"url": full, "expires_at": exp})
 }
 

@@ -40,7 +40,7 @@ func (s *Server) rtCreateDelivery(c *Ctx) error {
 	if err != nil {
 		return err
 	}
-	full := strings.TrimRight(s.Svc.Cfg.PublicURL, "/") + path
+	full := s.Svc.PublicShellOrigin(c.R.Context()) + path
 	return c.OK(map[string]any{"url": full, "expires_at": exp})
 }
 

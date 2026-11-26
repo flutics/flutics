@@ -13,7 +13,7 @@ func (s *Server) publicShellConfig(c *Ctx) error {
 		shellURL = cellOrig
 	}
 	out := map[string]any{
-		"content_url": s.Svc.Cfg.ContentURL,
+		"content_url": s.Svc.ContentOrigin(c.R.Context()),
 		"toolchain":   s.Svc.Cfg.Toolchain,
 		"shell_url":   shellURL,
 	}

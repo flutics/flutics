@@ -423,7 +423,7 @@ func (s *Server) me(c *Ctx) error {
 	out := map[string]any{
 		"user": u, "workspaces": wss, "prefs": s.Svc.GetPrefs(ctx, u.ID),
 		"can_create_workspace": s.Svc.CanCreateWorkspace(ctx, u.ID),
-		"content_url":          s.Svc.Cfg.ContentURL, "toolchain": s.Svc.Cfg.Toolchain,
+		"content_url":          s.Svc.ContentOrigin(ctx), "toolchain": s.Svc.Cfg.Toolchain,
 		"instance_admin": s.Svc.IsInstanceAdmin(ctx, u.ID),
 	}
 	if ib, err := s.Svc.GetInstanceBranding(ctx); err == nil {

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -53,7 +54,7 @@ func (s *Server) ContentHandler() http.Handler {
 	mux.HandleFunc("GET /readyz", s.readyz)
 	mux.HandleFunc("GET /p/{path...}", s.contentPublicRedirect)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) })
-	return s.orgMiddleware(s.contentMiddleware(mux))
+	return s.contentOrgMiddleware(s.contentMiddleware(mux))
 }
 
 func (s *Server) contentMiddleware(next http.Handler) http.Handler {
@@ -104,17 +105,17 @@ func (s *Server) contentMiddleware(next http.Handler) http.Handler {
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Cross-Origin-Resource-Policy", "same-site")
 		s.setHSTS(h)
-		h.Set("Content-Security-Policy", s.contentCSP(""))
+		h.Set("Content-Security-Policy", s.contentCSP(r.Context(), ""))
 		next.ServeHTTP(sw, r)
 	})
 }
 
-func (s *Server) contentCSP(nonce string) string {
+func (s *Server) contentCSP(ctx context.Context, nonce string) string {
 	script := "'self'"
 	if nonce != "" {
 		script += " 'nonce-" + nonce + "'"
 	}
-	api := s.Svc.Cfg.PublicURL
+	api := s.Svc.PublicShellOrigin(ctx)
 	return fmt.Sprintf("default-src 'none'; script-src %s; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src %s; media-src 'self' blob: %s; frame-ancestors %s; base-uri 'none'; form-action 'none'; object-src 'none'",
 		script, api, api, api)
 }
@@ -163,11 +164,12 @@ func (s *Server) renderAppHost(w http.ResponseWriter, r *http.Request, a *core.A
 	im, _ := json.Marshal(map[string]any{"imports": imports})
 	bundlePath := a.ContentPath + "/v/" + a.Version + "/app.js"
 	wsSlug := r.PathValue("ws")
+	shell := s.Svc.PublicShellOrigin(r.Context())
 	cfg, _ := json.Marshal(hostConfig{App: a.Slug, AppID: a.ID, Name: a.Name, Version: a.Version, Toolchain: tc,
-		Bundle: bundlePath, API: approute.AppAPIBase(s.Svc.Cfg.PublicURL, wsSlug, a.Slug), Shell: s.Svc.Cfg.PublicURL})
+		Bundle: bundlePath, API: approute.AppAPIBase(shell, wsSlug, a.Slug), Shell: shell})
 	// JSON inside <script> must not be able to close the tag.
 	safe := strings.NewReplacer("<", `\u003c`, ">", `\u003e`, "&", `\u0026`)
-	w.Header().Set("Content-Security-Policy", s.contentCSP(nonce))
+	w.Header().Set("Content-Security-Policy", s.contentCSP(r.Context(), nonce))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	fmt.Fprintf(w, `<!doctype html>
@@ -244,7 +246,7 @@ func (s *Server) toolchainFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) contentPublicRedirect(w http.ResponseWriter, r *http.Request) {
-	shell := strings.TrimRight(s.Svc.Cfg.PublicURL, "/")
+	shell := s.Svc.PublicShellOrigin(r.Context())
 	if shell == "" {
 		http.NotFound(w, r)
 		return
