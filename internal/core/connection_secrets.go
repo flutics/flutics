@@ -90,9 +90,10 @@ func (s *Service) putUserRefreshToken(ctx context.Context, userID, connID, refre
 	if err != nil {
 		return err
 	}
-	_, err = s.DB.Exec(ctx, `insert into flutics.snowflake_user_oauth(user_id, connection_id, refresh_secret, updated_at)
-		values ($1,$2,$3,now()) on conflict (user_id, connection_id) do update set refresh_secret = excluded.refresh_secret, updated_at = now()`,
-		userID, connID, name)
+	_, err = s.DB.Exec(ctx, `insert into flutics.snowflake_user_oauth(org_id, user_id, connection_id, refresh_secret, updated_at)
+		values ((select u.org_id from flutics.users u where u.id = $2),$2,$1,$3,now())
+		on conflict (user_id, connection_id) do update set refresh_secret = excluded.refresh_secret, updated_at = now()`,
+		connID, userID, name)
 	return err
 }
 

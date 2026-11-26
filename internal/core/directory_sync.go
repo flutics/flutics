@@ -61,8 +61,8 @@ func (s *Service) PutDirectorySync(ctx context.Context, wsID string, c *Director
 			return err
 		}
 	}
-	_, err := s.DB.Exec(ctx, `insert into flutics.directory_syncs(workspace_id, provider, customer, admin_email, credentials_enc, enabled, sync_every_seconds)
-		values ($1,'google',$2,$3,$4,$5,$6)
+	_, err := s.DB.Exec(ctx, `insert into flutics.directory_syncs(workspace_id, provider, customer, admin_email, credentials_enc, enabled, sync_every_seconds, org_id)
+		values ($1,'google',$2,$3,$4,$5,$6,(select w.org_id from flutics.workspaces w where w.id = $1))
 		on conflict (workspace_id) do update set customer = excluded.customer, admin_email = excluded.admin_email,
 		  credentials_enc = coalesce(excluded.credentials_enc, flutics.directory_syncs.credentials_enc),
 		  enabled = excluded.enabled, sync_every_seconds = excluded.sync_every_seconds, updated_at = now()`,

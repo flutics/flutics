@@ -137,10 +137,14 @@ func (s *Service) oauthConfig(ctx context.Context) OAuthConfig {
 
 func (s *Service) PutOAuthConfig(ctx context.Context, by string, c OAuthConfig) error {
 	cfg := map[string]any{"dcr_enabled": c.DCREnabled}
-	_, err := s.DB.Exec(ctx, `insert into flutics.instance_settings(key, config, secrets_enc, updated_by, updated_at)
-		values ($1,$2,'', $3, now())
+	oid, err := s.orgUUID(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.Exec(ctx, `insert into flutics.instance_settings(key, config, secrets_enc, updated_by, updated_at, org_id)
+		values ($1,$2,'', $3, now(), $4)
 		on conflict (key) do update set config = excluded.config, updated_by = excluded.updated_by, updated_at = now()`,
-		SettingOAuth, cfg, nullable(by))
+		SettingOAuth, cfg, nullable(by), oid)
 	if err == nil {
 		s.Audit(ctx, "", by, "", "oauth.settings.update", SettingOAuth, map[string]any{"dcr_enabled": c.DCREnabled})
 	}

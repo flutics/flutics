@@ -137,6 +137,10 @@ func (s *Service) canApproveFor(ctx context.Context, q querier, exporter *AppInf
 // syncManifestGrants approves share_with targets declared by the exporter and
 // revokes manifest-sourced grants that are no longer declared.
 func (s *Service) syncManifestGrants(ctx context.Context, q querier, appID string, m *manifest.Manifest, actorID string) error {
+	var appOrg string
+	if err := q.QueryRow(ctx, `select org_id::text from flutics.apps where id = $1`, appID).Scan(&appOrg); err != nil {
+		return err
+	}
 	declared := map[string]bool{}
 	for _, e := range m.AllExports() {
 		if e.Visibility != manifest.Protected {
@@ -145,10 +149,10 @@ func (s *Service) syncManifestGrants(ctx context.Context, q querier, appID strin
 		for _, t := range e.ShareWith {
 			typ, slug, _ := strings.Cut(t, ":")
 			declared[e.Name+"|"+typ+"|"+slug] = true
-			if _, err := q.Exec(ctx, `insert into flutics.data_grants(exporter_app_id, export_name, target_type, target_slug, status, source, requested_by, decided_by, decided_at)
-				values ($1,$2,$3,$4,'approved','manifest',$5,$5,now())
+			if _, err := q.Exec(ctx, `insert into flutics.data_grants(org_id, exporter_app_id, export_name, target_type, target_slug, status, source, requested_by, decided_by, decided_at)
+				values ($1,$2,$3,$4,$5,'approved','manifest',$6,$6,now())
 				on conflict (exporter_app_id, export_name, target_type, target_slug) do update set status = 'approved', source = 'manifest',
-				  decided_by = excluded.decided_by, decided_at = now()`, appID, e.Name, typ, slug, nullable(actorID)); err != nil {
+				  decided_by = excluded.decided_by, decided_at = now()`, appOrg, appID, e.Name, typ, slug, nullable(actorID)); err != nil {
 				return err
 			}
 		}
@@ -445,10 +449,14 @@ func (s *Service) ShareExport(ctx context.Context, exporterID, exportName, targe
 	}
 	defer tx.Rollback(ctx)
 	var id string
-	if err := tx.QueryRow(ctx, `insert into flutics.data_grants(exporter_app_id, export_name, target_type, target_slug, status, source, requested_by, decided_by, decided_at)
-		values ($1,$2,$3,$4,'approved','admin',$5,$5,now())
+	var appOrg string
+	if err := tx.QueryRow(ctx, `select org_id::text from flutics.apps where id = $1`, ex.ID).Scan(&appOrg); err != nil {
+		return "", err
+	}
+	if err := tx.QueryRow(ctx, `insert into flutics.data_grants(org_id, exporter_app_id, export_name, target_type, target_slug, status, source, requested_by, decided_by, decided_at)
+		values ($1,$2,$3,$4,$5,'approved','admin',$6,$6,now())
 		on conflict (exporter_app_id, export_name, target_type, target_slug) do update set status = 'approved', decided_by = excluded.decided_by, decided_at = now()
-		returning id`, ex.ID, exportName, typ, slug, userID).Scan(&id); err != nil {
+		returning id`, appOrg, ex.ID, exportName, typ, slug, userID).Scan(&id); err != nil {
 		return "", err
 	}
 	if err := syncExporterPrivileges(ctx, tx, ex.ID); err != nil {

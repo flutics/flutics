@@ -163,8 +163,8 @@ func (s *Service) ReconcileIdPRoles(ctx context.Context, userID string) (granted
 			return granted, revoked, err
 		}
 		if !s.Cfg.WriteAccessGrantsOnly() {
-			if _, err := s.DB.Exec(ctx, `insert into flutics.role_bindings(workspace_id, role_id, subject_type, subject_id)
-				values ($1,$2,'user',$3) on conflict do nothing`, w.wsID, w.roleID, userID); err != nil {
+			if _, err := s.DB.Exec(ctx, `insert into flutics.role_bindings(workspace_id, role_id, subject_type, subject_id, org_id)
+				values ($1,$2,'user',$3,(select w.org_id from flutics.workspaces w where w.id = $1)) on conflict do nothing`, w.wsID, w.roleID, userID); err != nil {
 				return granted, revoked, err
 			}
 		}

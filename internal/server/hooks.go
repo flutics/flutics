@@ -76,13 +76,15 @@ func (s *Server) gitHook(w http.ResponseWriter, r *http.Request) {
 	}
 	queued := []string{}
 	for _, h := range hits {
-		s.Svc.DB.Exec(ctx, `insert into flutics.deploys(workspace_id, app_id, trigger, status, repo, ref, sha, payload, delivery_id) values ($1,$2,'git','queued',$3,$4,$5,$6,$7)
+		s.Svc.DB.Exec(ctx, `insert into flutics.deploys(workspace_id, app_id, trigger, status, repo, ref, sha, payload, delivery_id, org_id)
+			values ($1,$2,'git','queued',$3,$4,$5,$6,$7,(select w.org_id from flutics.workspaces w where w.id = $1))
 			on conflict do nothing`, h.ws, h.id, p.Repository.FullName, p.Ref, p.After, json.RawMessage(body), deliveryID)
 		queued = append(queued, h.slug)
 	}
 	if len(hits) == 0 {
-		s.Svc.DB.Exec(ctx, `insert into flutics.deploys(trigger, status, repo, ref, sha, delivery_id) values ('git','unmatched',$1,$2,$3,$4) on conflict do nothing`,
-			p.Repository.FullName, p.Ref, p.After, deliveryID)
+		oid, _ := s.Svc.OrgID(ctx)
+		s.Svc.DB.Exec(ctx, `insert into flutics.deploys(trigger, status, repo, ref, sha, delivery_id, org_id) values ('git','unmatched',$1,$2,$3,$4,$5) on conflict do nothing`,
+			p.Repository.FullName, p.Ref, p.After, deliveryID, oid.String())
 	}
 	writeJSON(w, 202, map[string]any{"queued": queued, "sha": p.After})
 }

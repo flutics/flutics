@@ -40,9 +40,10 @@ const (
 // Config selects and configures a backend. Secrets are plain here; callers
 // persist them encrypted.
 type Config struct {
-	Kind string   `json:"kind"`
-	Path string   `json:"path,omitempty"` // local: root directory for blobs
-	S3   S3Config `json:"s3"`
+	Kind     string   `json:"kind"`
+	Path     string   `json:"path,omitempty"` // local: root directory for blobs
+	S3       S3Config `json:"s3"`
+	CellMode bool     `json:"-"`
 }
 
 // S3Config configures an S3-compatible bucket.
@@ -104,7 +105,7 @@ func OpenWith(c Config, db *pgxpool.Pool) (Storage, error) {
 		if db == nil {
 			return nil, errors.New("postgres storage needs a database")
 		}
-		return &Postgres{DB: db}, nil
+		return &Postgres{DB: db, CellMode: c.CellMode}, nil
 	}
 	return Open(c)
 }

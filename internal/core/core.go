@@ -67,8 +67,9 @@ func New(db *pgxpool.Pool, st storage.Storage, cfg config.Config) *Service {
 	}
 	s.appLim = newAppPool(cfg.MaxConnsPerApp, cfg.ReservedConns, poolMax, 0)
 	s.Vault = &vault.PG{
-		DB:   db,
-		Ring: func() auth.KeyRing { return s.Ring() },
+		DB:       db,
+		CellMode: cfg.Cell.Mode,
+		Ring:     func() auth.KeyRing { return s.Ring() },
 		OpenEnc: func(ctx context.Context, enc []byte) ([]byte, error) {
 			oid, err := s.OrgID(ctx)
 			if err != nil {

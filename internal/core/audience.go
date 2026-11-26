@@ -9,6 +9,7 @@ import (
 
 	"github.com/flutics/flutics/internal/auth"
 	"github.com/flutics/flutics/internal/manifest"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -39,7 +40,11 @@ type ExternalUser struct {
 }
 
 func (s *Service) ensureAppAudience(ctx context.Context, appID string) error {
-	_, err := s.DB.Exec(ctx, `insert into flutics.app_audience(app_id) values ($1) on conflict do nothing`, appID)
+	oid, err := s.orgUUID(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.Exec(ctx, `insert into flutics.app_audience(app_id, org_id) values ($1,$2) on conflict do nothing`, appID, oid)
 	return err
 }
 
@@ -135,12 +140,16 @@ func (s *Service) SetAppAudience(ctx context.Context, wsID, appID, actorID strin
 	if mode == AudienceExternal && !m.Access.External {
 		return nil, errf(400, "manifest access.external must be true before sharing with external users")
 	}
+	oid, err := s.orgUUID(ctx)
+	if err != nil {
+		return nil, err
+	}
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	if err := s.ensureAppAudienceTx(ctx, tx, appID); err != nil {
+	if err := s.ensureAppAudienceTx(ctx, tx, appID, oid); err != nil {
 		return nil, err
 	}
 	for _, mem := range in.Members {
@@ -156,8 +165,8 @@ func (s *Service) SetAppAudience(ctx context.Context, wsID, appID, actorID strin
 		return nil, err
 	}
 	for _, mem := range in.Members {
-		if _, err := tx.Exec(ctx, `insert into flutics.app_audience_members(app_id, subject_type, subject_id) values ($1,$2,$3)`,
-			appID, mem.Type, mem.ID); err != nil {
+		if _, err := tx.Exec(ctx, `insert into flutics.app_audience_members(app_id, org_id, subject_type, subject_id) values ($1,$2,$3,$4)`,
+			appID, oid, mem.Type, mem.ID); err != nil {
 			return nil, err
 		}
 	}
@@ -170,8 +179,8 @@ func (s *Service) SetAppAudience(ctx context.Context, wsID, appID, actorID strin
 	return s.GetAppAudience(ctx, appID)
 }
 
-func (s *Service) ensureAppAudienceTx(ctx context.Context, tx pgx.Tx, appID string) error {
-	_, err := tx.Exec(ctx, `insert into flutics.app_audience(app_id) values ($1) on conflict do nothing`, appID)
+func (s *Service) ensureAppAudienceTx(ctx context.Context, tx pgx.Tx, appID string, oid uuid.UUID) error {
+	_, err := tx.Exec(ctx, `insert into flutics.app_audience(app_id, org_id) values ($1,$2) on conflict do nothing`, appID, oid)
 	return err
 }
 
@@ -182,7 +191,11 @@ func (s *Service) IsExternalMember(ctx context.Context, wsID, userID string) (bo
 }
 
 func (s *Service) AddExternalMember(ctx context.Context, wsID, userID string) error {
-	_, err := s.DB.Exec(ctx, `insert into flutics.workspace_external_members(workspace_id, user_id) values ($1,$2) on conflict do nothing`, wsID, userID)
+	oid, err := s.orgUUID(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.Exec(ctx, `insert into flutics.workspace_external_members(workspace_id, user_id, org_id) values ($1,$2,$3) on conflict do nothing`, wsID, userID, oid)
 	return err
 }
 
@@ -230,14 +243,14 @@ func (s *Service) CreateExternalUser(ctx context.Context, orgID, wsID, email, na
 	if err != nil {
 		return nil, "", err
 	}
-	if _, err := tx.Exec(ctx, `insert into flutics.workspace_external_members(workspace_id, user_id) values ($1,$2)`, wsID, u.ID); err != nil {
+	if _, err := tx.Exec(ctx, `insert into flutics.workspace_external_members(workspace_id, user_id, org_id) values ($1,$2,$3)`, wsID, u.ID, orgID); err != nil {
 		return nil, "", err
 	}
 	raw := auth.NewToken("inv")
 	sum := sha256.Sum256([]byte(raw))
 	exp := time.Now().Add(7 * 24 * time.Hour)
-	if _, err := tx.Exec(ctx, `insert into flutics.external_invites(workspace_id, email, user_id, token_hash, expires_at, invited_by, app_ids)
-		values ($1,$2,$3,$4,$5,$6,$7)`, wsID, email, u.ID, sum[:], exp, nullable(actorID), appIDs); err != nil {
+	if _, err := tx.Exec(ctx, `insert into flutics.external_invites(workspace_id, org_id, email, user_id, token_hash, expires_at, invited_by, app_ids)
+		values ($1,$2,$3,$4,$5,$6,$7,$8)`, wsID, orgID, email, u.ID, sum[:], exp, nullable(actorID), appIDs); err != nil {
 		return nil, "", err
 	}
 	for _, appID := range appIDs {
@@ -260,13 +273,17 @@ func (s *Service) grantExternalUserAppTx(ctx context.Context, tx pgx.Tx, appID, 
 	if !m.Access.External {
 		return errf(400, "app does not allow external sharing (access.external is false)")
 	}
-	if err := s.ensureAppAudienceTx(ctx, tx, appID); err != nil {
+	oid, err := s.orgUUID(ctx)
+	if err != nil {
+		return err
+	}
+	if err := s.ensureAppAudienceTx(ctx, tx, appID, oid); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `update flutics.app_audience set mode = 'external', updated_at = now() where app_id = $1 and mode = 'internal'`, appID); err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `insert into flutics.app_audience_members(app_id, subject_type, subject_id) values ($1,'user',$2) on conflict do nothing`, appID, userID)
+	_, err = tx.Exec(ctx, `insert into flutics.app_audience_members(app_id, org_id, subject_type, subject_id) values ($1,$2,'user',$3) on conflict do nothing`, appID, oid, userID)
 	return err
 }
 
