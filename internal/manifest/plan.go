@@ -170,15 +170,17 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 			renamedFrom[t.RenameFrom] = t.Name
 		}
 	}
-	for _, t := range topoTables(next.Tables) {
+	ordered, deferFK := topoTables(next.Tables)
+	for _, t := range ordered {
 		if t.RenameFrom != "" {
 			if oldTables[t.Name] != nil {
 				diffTable(p, oldTables[t.Name], t, n)
 				continue
 			}
 			if old == nil || oldTables[t.RenameFrom] == nil {
-				p.add(Step{Op: "create_table", Target: t.Name, SQL: createTableSQL(t, n)})
+				p.add(Step{Op: "create_table", Target: t.Name, SQL: createTableSQL(t, n, deferFK[t.Name])})
 				addTableHooks(p, t, n)
+				addDeferredForeignKeys(p, t.Name, deferFK, ordered, next, n)
 				continue
 			}
 			sqls := []string{fmt.Sprintf("alter table %s.%s rename to %s", S, q(t.RenameFrom), q(t.Name)),
@@ -235,8 +237,9 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 		}
 		ot := oldTables[t.Name]
 		if ot == nil {
-			p.add(Step{Op: "create_table", Target: t.Name, SQL: createTableSQL(t, n)})
+			p.add(Step{Op: "create_table", Target: t.Name, SQL: createTableSQL(t, n, deferFK[t.Name])})
 			addTableHooks(p, t, n)
+			addDeferredForeignKeys(p, t.Name, deferFK, ordered, next, n)
 			continue
 		}
 		diffTable(p, ot, t, n)
@@ -423,25 +426,35 @@ func exportSameContract(a, b *Export) bool {
 	return exportArchivesFilter(a.SQL) == exportArchivesFilter(b.SQL)
 }
 
-func topoTables(ts []*Table) []*Table {
+func topoTables(ts []*Table) ([]*Table, map[string][]string) {
 	byName := map[string]*Table{}
 	for _, t := range ts {
 		byName[t.Name] = t
 	}
 	out := []*Table{}
 	seen := map[string]int{}
+	deferFK := map[string][]string{}
 	var visit func(t *Table)
 	visit = func(t *Table) {
-		if seen[t.Name] != 0 {
+		if seen[t.Name] == 2 {
+			return
+		}
+		if seen[t.Name] == 1 {
 			return
 		}
 		seen[t.Name] = 1
 		for _, c := range t.Columns {
-			if c.Type == "ref" && c.Table != t.Name {
-				if dep := byName[c.Table]; dep != nil {
-					visit(dep)
-				}
+			if c.Type != "ref" || c.Table == "" || c.Table == t.Name {
+				continue
 			}
+			if byName[c.Table] == nil {
+				continue
+			}
+			if seen[c.Table] == 1 {
+				deferFK[t.Name] = append(deferFK[t.Name], c.Name)
+				continue
+			}
+			visit(byName[c.Table])
 		}
 		seen[t.Name] = 2
 		out = append(out, t)
@@ -449,10 +462,54 @@ func topoTables(ts []*Table) []*Table {
 	for _, t := range ts {
 		visit(t)
 	}
-	return out
+	return out, deferFK
 }
 
-func columnDef(t *Table, c *Column, n Names) string {
+func refFKConstraintSQL(t *Table, c *Column, n Names) string {
+	od := c.OnDelete
+	if od == "" {
+		od = "restrict"
+	}
+	T := q(n.Schema) + "." + q(t.Name)
+	return fmt.Sprintf(
+		"alter table %s add constraint %s foreign key (%s) references %s.%s(id) on delete %s",
+		T, q(trunc63(t.Name+"_"+c.Name+"_fkey")), q(c.Name), q(n.Schema), q(c.Table), od)
+}
+
+func addDeferredForeignKeys(p *Plan, created string, deferFK map[string][]string, ordered []*Table, m *Manifest, n Names) {
+	if len(deferFK) == 0 {
+		return
+	}
+	done := map[string]bool{}
+	for _, t := range ordered {
+		done[t.Name] = true
+		if t.Name == created {
+			break
+		}
+	}
+	for tbl, cols := range deferFK {
+		for _, col := range cols {
+			t := m.Table(tbl)
+			if t == nil {
+				continue
+			}
+			c := t.Column(col)
+			if c == nil || c.Type != "ref" {
+				continue
+			}
+			if !done[c.Table] {
+				continue
+			}
+			p.add(Step{Op: "add_foreign_key", Target: tbl + "." + col, SQL: []string{refFKConstraintSQL(t, c, n)}})
+		}
+	}
+}
+
+func columnDef(t *Table, c *Column, n Names, skipFK ...[]string) string {
+	var noFK []string
+	if len(skipFK) > 0 {
+		noFK = skipFK[0]
+	}
 	pt, _ := PGType(c.Type)
 	d := q(c.Name) + " " + pt
 	if c.Required {
@@ -463,7 +520,7 @@ func columnDef(t *Table, c *Column, n Names) string {
 			d += " default " + ds
 		}
 	}
-	if c.Type == "ref" {
+	if c.Type == "ref" && !strSliceHas(noFK, c.Name) {
 		od := c.OnDelete
 		if od == "" {
 			od = "restrict"
@@ -471,6 +528,15 @@ func columnDef(t *Table, c *Column, n Names) string {
 		d += fmt.Sprintf(" constraint %s references %s.%s(id) on delete %s", q(trunc63(t.Name+"_"+c.Name+"_fkey")), q(n.Schema), q(c.Table), od)
 	}
 	return d
+}
+
+func strSliceHas(ss []string, s string) bool {
+	for _, x := range ss {
+		if x == s {
+			return true
+		}
+	}
+	return false
 }
 
 func checkExpr(c *Column) string {
@@ -513,11 +579,11 @@ func indexName(t string, cols []string) string {
 	return q(trunc63(t + "_" + strings.Join(cols, "_") + "_idx"))
 }
 
-func createTableSQL(t *Table, n Names) []string {
+func createTableSQL(t *Table, n Names, skipFK []string) []string {
 	T := q(n.Schema) + "." + q(t.Name)
 	defs := []string{"id uuid primary key default gen_random_uuid()"}
 	for _, c := range t.Columns {
-		defs = append(defs, columnDef(t, c, n))
+		defs = append(defs, columnDef(t, c, n, skipFK))
 	}
 	defs = append(defs,
 		"created_at timestamptz not null default now()",
