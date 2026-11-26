@@ -675,6 +675,7 @@ Existing per-workspace providers and tokens keep working; migration 0044 promote
   into `org_groups` automatically (migration 0055 backfills existing rows).
 - **Org roles** (`GET/POST/PATCH/DELETE /api/v1/org/roles`): org-scoped role catalog (custom roles are org-wide; built-ins per org).
 - **Org grants** (`GET/PUT /api/v1/org/grants`): list or replace one subject’s grants at org, workspace, or folder scope (`access_grants`, dual-write to `role_bindings` when `FLUTICS_GRANTS_V2` is not `write`).
+- **Org billing** (`GET/PATCH /api/v1/org/billing`, managed cell + `FLUTICS_MANAGED_POLICY=operator`): proxies to control plane `/org/v1/orgs/{slug}/billing` with a short-lived signed assertion (`FLUTICS_CELL_BILLING_ASSERTION_KEY`, `FLUTICS_CP_ORG_ORIGIN`).
 - **`GET /api/v1/me`**: also returns `cell_mode`, `managed_policy`, and `org_permissions` (union for org API authz in the shell).
 - **Access grants (migration 0056):** scoped grant rows for org/workspace/folder RBAC.
   `FLUTICS_GRANTS_V2=off` (default) resolves permissions from `role_bindings` only; `dual-write`
