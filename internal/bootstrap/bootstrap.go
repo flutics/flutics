@@ -75,7 +75,7 @@ func Run(ctx context.Context, s *core.Service, opt Options) error {
 	if err := tx.QueryRow(ctx, `select id from flutics.roles where workspace_id is null and lower(name) = 'owner'`).Scan(&ownerRoleID); err != nil {
 		return err
 	}
-	if err := bindRole(ctx, tx, wsID, ownerRoleID, userID); err != nil {
+	if err := bindRole(ctx, s, tx, wsID, ownerRoleID, userID); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `update flutics.users set is_instance_admin = true where id = $1`, userID); err != nil {
@@ -169,10 +169,17 @@ func ensureMember(ctx context.Context, tx pgx.Tx, wsID, userID string) error {
 	return err
 }
 
-func bindRole(ctx context.Context, tx pgx.Tx, wsID, roleID, userID string) error {
-	_, err := tx.Exec(ctx, `insert into flutics.role_bindings(workspace_id, role_id, subject_type, subject_id) values ($1,$2,'user',$3) on conflict do nothing`,
-		wsID, roleID, userID)
-	return err
+func bindRole(ctx context.Context, s *core.Service, tx pgx.Tx, wsID, roleID, userID string) error {
+	if !s.Cfg.WriteAccessGrantsOnly() {
+		if _, err := tx.Exec(ctx, `insert into flutics.role_bindings(workspace_id, role_id, subject_type, subject_id) values ($1,$2,'user',$3) on conflict do nothing`,
+			wsID, roleID, userID); err != nil {
+			return err
+		}
+	}
+	if s.Cfg.DualWriteAccessGrants() {
+		return s.MirrorWorkspaceRoleBinding(ctx, tx, wsID, "user", userID, roleID)
+	}
+	return nil
 }
 
 func errorsIsNoRows(err error) bool {

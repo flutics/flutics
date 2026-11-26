@@ -131,10 +131,8 @@ func (s *Service) ReconcileIdPRoles(ctx context.Context, userID string) (granted
 			// The grant row can outlive its binding when an admin removes a
 			// rule-managed role by hand. Re-create it: the rule still selects
 			// the person, and the next sync is the truth.
-			var bound bool
-			if err := s.DB.QueryRow(ctx, `select exists(select 1 from flutics.role_bindings
-				where workspace_id = $1 and subject_type = 'user' and subject_id = $2 and role_id = $3)`,
-				w.wsID, userID, w.roleID).Scan(&bound); err != nil {
+			bound, err := s.workspaceUserRoleBindingExists(ctx, s.DB, w.wsID, userID, w.roleID)
+			if err != nil {
 				return granted, revoked, err
 			}
 			if bound {
@@ -160,10 +158,8 @@ func (s *Service) ReconcileIdPRoles(ctx context.Context, userID string) (granted
 			}
 			addedMembership = true
 		}
-		var bound bool
-		if err := s.DB.QueryRow(ctx, `select exists(select 1 from flutics.role_bindings
-			where workspace_id = $1 and subject_type = 'user' and subject_id = $2 and role_id = $3)`,
-			w.wsID, userID, w.roleID).Scan(&bound); err != nil {
+		bound, err := s.workspaceUserRoleBindingExists(ctx, s.DB, w.wsID, userID, w.roleID)
+		if err != nil {
 			return granted, revoked, err
 		}
 		if !s.Cfg.WriteAccessGrantsOnly() {
@@ -236,7 +232,23 @@ func (s *Service) ReconcileIdPRoles(ctx context.Context, userID string) (granted
 // justifies it: no rule grant left, no other role, no group membership.
 func (s *Service) dropMembershipIfUnowned(ctx context.Context, wsID, userID string) error {
 	var keep bool
-	if err := s.DB.QueryRow(ctx, `select
+	if s.Cfg.WriteAccessGrantsOnly() {
+		hasGrant, err := s.workspaceUserHasRoleGrant(ctx, s.DB, wsID, userID)
+		if err != nil {
+			return err
+		}
+		var idpGrant bool
+		if err := s.DB.QueryRow(ctx, `select exists(select 1 from flutics.idp_role_grants where workspace_id = $1 and user_id = $2)`,
+			wsID, userID).Scan(&idpGrant); err != nil {
+			return err
+		}
+		var inGroup bool
+		if err := s.DB.QueryRow(ctx, `select exists(select 1 from flutics.group_members gm join flutics.groups g on g.id = gm.group_id
+			where g.workspace_id = $1 and gm.user_id = $2)`, wsID, userID).Scan(&inGroup); err != nil {
+			return err
+		}
+		keep = idpGrant || hasGrant || inGroup
+	} else if err := s.DB.QueryRow(ctx, `select
 		exists(select 1 from flutics.idp_role_grants where workspace_id = $1 and user_id = $2)
 		or exists(select 1 from flutics.role_bindings where workspace_id = $1 and subject_type = 'user' and subject_id = $2)
 		or exists(select 1 from flutics.group_members gm join flutics.groups g on g.id = gm.group_id
