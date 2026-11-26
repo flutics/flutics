@@ -65,6 +65,52 @@ func (s *Service) deleteWorkspaceRoleBindingGrant(ctx context.Context, q grantDB
 	return err
 }
 
+// deleteWorkspaceSubjectAccessGrants drops mirrored grants for one subject at workspace scope.
+func (s *Service) deleteWorkspaceSubjectAccessGrants(ctx context.Context, q grantDB, wsID, subjectType, subjectID string) error {
+	if !s.Cfg.DualWriteAccessGrants() {
+		return nil
+	}
+	var orgID string
+	if err := q.QueryRow(ctx, `select org_id::text from flutics.workspaces where id = $1`, wsID).Scan(&orgID); err != nil {
+		return err
+	}
+	if subjectType == "user" {
+		_, err := q.Exec(ctx, `delete from flutics.access_grants
+			where org_id = $1 and scope_type = 'workspace' and scope_id = $2
+			  and subject_type = 'user' and subject_id = $3`,
+			orgID, wsID, subjectID)
+		return err
+	}
+	if subjectType == "group" {
+		grantSubjectType := "group"
+		grantSubjectID := subjectID
+		if ogID, ok, err := s.orgGroupIDForWorkspaceGroup(ctx, q, orgID, subjectID); err != nil {
+			return err
+		} else if ok {
+			_, err := q.Exec(ctx, `delete from flutics.access_grants
+				where org_id = $1 and scope_type = 'workspace' and scope_id = $2
+				  and ((subject_type = 'group' and subject_id = $3) or (subject_type = 'org_group' and subject_id = $4))`,
+				orgID, wsID, subjectID, ogID)
+			return err
+		}
+		_, err := q.Exec(ctx, `delete from flutics.access_grants
+			where org_id = $1 and scope_type = 'workspace' and scope_id = $2
+			  and subject_type = $3 and subject_id = $4`,
+			orgID, wsID, grantSubjectType, grantSubjectID)
+		return err
+	}
+	return nil
+}
+
+// deleteWorkspaceScopeAccessGrants removes all workspace-scoped grants for a workspace.
+func (s *Service) deleteWorkspaceScopeAccessGrants(ctx context.Context, q grantDB, wsID string) error {
+	if !s.Cfg.DualWriteAccessGrants() {
+		return nil
+	}
+	_, err := q.Exec(ctx, `delete from flutics.access_grants where scope_type = 'workspace' and scope_id = $1`, wsID)
+	return err
+}
+
 // syncWorkspaceSubjectAccessGrants mirrors workspace role_bindings into access_grants (dual-write).
 func (s *Service) syncWorkspaceSubjectAccessGrants(ctx context.Context, tx pgx.Tx, wsID, subjectType, subjectID string, roleIDs []string) error {
 	if !s.Cfg.DualWriteAccessGrants() {

@@ -194,7 +194,7 @@ func (s *Service) RemoveMember(ctx context.Context, wsID, userID string) error {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if err := removeMemberTx(ctx, tx, wsID, userID); err != nil {
+	if err := s.removeMemberTx(ctx, tx, wsID, userID); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -202,8 +202,11 @@ func (s *Service) RemoveMember(ctx context.Context, wsID, userID string) error {
 
 // removeMemberTx is RemoveMember inside a caller's transaction, so a
 // deprovision can remove the membership and change the status atomically.
-func removeMemberTx(ctx context.Context, tx pgx.Tx, wsID, userID string) error {
+func (s *Service) removeMemberTx(ctx context.Context, tx pgx.Tx, wsID, userID string) error {
 	tx.Exec(ctx, `delete from flutics.group_members where user_id = $2 and group_id in (select id from flutics.groups where workspace_id = $1)`, wsID, userID)
+	if err := s.deleteWorkspaceSubjectAccessGrants(ctx, tx, wsID, "user", userID); err != nil {
+		return err
+	}
 	tx.Exec(ctx, `delete from flutics.role_bindings where workspace_id = $1 and subject_type = 'user' and subject_id = $2`, wsID, userID)
 	tx.Exec(ctx, `delete from flutics.shares where subject_type = 'user' and subject_id = $2 and (
 		folder_id in (select id from flutics.folders where workspace_id = $1)
@@ -242,7 +245,7 @@ func (s *Service) ListOrgUsers(ctx context.Context, orgID string) ([]*User, erro
 
 // removeAllMembersTx deprovisions a person everywhere, for an instance SCIM
 // token that has no single workspace to remove them from.
-func removeAllMembersTx(ctx context.Context, tx pgx.Tx, userID string) error {
+func (s *Service) removeAllMembersTx(ctx context.Context, tx pgx.Tx, userID string) error {
 	rows, err := tx.Query(ctx, `select workspace_id::text from flutics.workspace_members where user_id = $1`, userID)
 	if err != nil {
 		return err
@@ -261,7 +264,7 @@ func removeAllMembersTx(ctx context.Context, tx pgx.Tx, userID string) error {
 		return err
 	}
 	for _, wsID := range wsIDs {
-		if err := removeMemberTx(ctx, tx, wsID, userID); err != nil && err != ErrNotFound {
+		if err := s.removeMemberTx(ctx, tx, wsID, userID); err != nil && err != ErrNotFound {
 			return err
 		}
 	}
@@ -485,6 +488,9 @@ func (s *Service) DeleteWorkspace(ctx context.Context, wsID string) error {
 			return err
 		}
 	}
+	if err := s.deleteWorkspaceScopeAccessGrants(ctx, s.DB, wsID); err != nil {
+		return err
+	}
 	_, err = s.DB.Exec(ctx, `delete from flutics.workspaces where id = $1`, wsID)
 	return err
 }
@@ -498,14 +504,21 @@ func (s *Service) BuiltinRoleID(ctx context.Context, name string) string {
 }
 
 func (s *Service) BindRole(ctx context.Context, wsID, roleID, subjectType, subjectID string) error {
-	_, err := s.DB.Exec(ctx, `insert into flutics.role_bindings(workspace_id, role_id, subject_type, subject_id, org_id)
-		select $1, $2, $3, $4, w.org_id from flutics.workspaces w where w.id = $1
-		on conflict do nothing`,
-		wsID, roleID, subjectType, subjectID)
+	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return err
 	}
-	return s.mirrorWorkspaceRoleBinding(ctx, s.DB, wsID, subjectType, subjectID, roleID)
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `insert into flutics.role_bindings(workspace_id, role_id, subject_type, subject_id, org_id)
+		select $1, $2, $3, $4, w.org_id from flutics.workspaces w where w.id = $1
+		on conflict do nothing`,
+		wsID, roleID, subjectType, subjectID); err != nil {
+		return err
+	}
+	if err := s.mirrorWorkspaceRoleBinding(ctx, tx, wsID, subjectType, subjectID, roleID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // ListRoles returns built-in roles plus the workspace's custom roles.
@@ -760,7 +773,13 @@ func (s *Service) DeleteGroup(ctx context.Context, wsID, groupID string) error {
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	s.DB.Exec(ctx, `delete from flutics.role_bindings where subject_type='group' and subject_id = $1`, groupID)
+	if err != nil {
+		return err
+	}
+	if err := s.deleteWorkspaceSubjectAccessGrants(ctx, s.DB, wsID, "group", groupID); err != nil {
+		return err
+	}
+	_, err = s.DB.Exec(ctx, `delete from flutics.role_bindings where subject_type='group' and subject_id = $1`, groupID)
 	return err
 }
 

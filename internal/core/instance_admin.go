@@ -216,8 +216,8 @@ func (s *Service) DeprovisionDirectoryUser(ctx context.Context, userID, wsID str
 	defer tx.Rollback(ctx)
 	suspend := wsID == ""
 	if suspend {
-		err = removeAllMembersTx(ctx, tx, userID)
-	} else if err = removeMemberTx(ctx, tx, wsID, userID); err == nil {
+		err = s.removeAllMembersTx(ctx, tx, userID)
+	} else if err = s.removeMemberTx(ctx, tx, wsID, userID); err == nil {
 		var others int
 		if err = tx.QueryRow(ctx, `select count(*) from flutics.workspace_members where user_id = $1`, userID).Scan(&others); err == nil {
 			suspend = others == 0

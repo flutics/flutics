@@ -27,4 +27,8 @@ func TestDualWriteAccessGrants(t *testing.T) {
 	if !dual.DualWriteAccessGrants() {
 		t.Fatal("dual-write should mirror grants")
 	}
+	write := Config{GrantsV2: GrantsV2Write}
+	if !write.DualWriteAccessGrants() {
+		t.Fatal("write should mirror grants")
+	}
 }

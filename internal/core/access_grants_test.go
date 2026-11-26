@@ -54,3 +54,25 @@ func TestSetSubjectRolesDualWrite(t *testing.T) {
 		t.Fatalf("role_bindings count = %d, want 1", rb)
 	}
 }
+
+func TestRemoveMemberClearsDualWrittenGrants(t *testing.T) {
+	pool, cfg, st := testdb.Open(t, "grants_remove")
+	cfg.GrantsV2 = config.GrantsV2DualWrite
+	svc := New(pool, st, cfg)
+	ctx := context.Background()
+	org, err := svc.DefaultOrgID(ctx)
+	must(t, err)
+	owner, err := svc.CreateUser(ctx, org, "grants-rm@t.test", "rm", "password-123", "local", nil)
+	must(t, err)
+	ws, err := svc.CreateWorkspace(ctx, org, "G Rm", "g-rm", owner.ID)
+	must(t, err)
+	member := svc.BuiltinRoleID(ctx, "Member")
+	must(t, svc.AddMember(ctx, ws.ID, owner.ID, "local"))
+	must(t, svc.SetSubjectRoles(ctx, ws.ID, "user", owner.ID, []string{member}))
+	must(t, svc.RemoveMember(ctx, ws.ID, owner.ID))
+	var n int
+	must(t, pool.QueryRow(ctx, `select count(*) from flutics.access_grants where scope_id = $1`, ws.ID).Scan(&n))
+	if n != 0 {
+		t.Fatalf("access_grants count = %d after RemoveMember, want 0", n)
+	}
+}
