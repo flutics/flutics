@@ -50,7 +50,7 @@ tables:
 	n := Names{Schema: "app_cycle", ExportSchema: "exports_app_cycle", Role: "app_cycle_rt", WorkspaceID: "00000000-0000-0000-0000-000000000001"}
 	p := BuildPlan(nil, m, n)
 	var createStock, createLines string
-	var fkDraftLine bool
+	var fkDraftLine int
 	for _, s := range p.Steps {
 		if s.Op == "create_table" && s.Target == "stock_alerts" {
 			createStock = strings.Join(s.SQL, "\n")
@@ -59,7 +59,7 @@ tables:
 			createLines = strings.Join(s.SQL, "\n")
 		}
 		if s.Op == "add_foreign_key" && s.Target == "stock_alerts.draft_line_id" {
-			fkDraftLine = true
+			fkDraftLine++
 		}
 	}
 	if createStock == "" || createLines == "" {
@@ -71,7 +71,7 @@ tables:
 	if !strings.Contains(createLines, `references "app_cycle"."stock_alerts"`) {
 		t.Fatalf("purchase_draft_lines should reference stock_alerts on create, got:\n%s", createLines)
 	}
-	if !fkDraftLine {
-		t.Fatal("expected add_foreign_key for stock_alerts.draft_line_id")
+	if fkDraftLine != 1 {
+		t.Fatalf("expected one add_foreign_key for stock_alerts.draft_line_id, got %d", fkDraftLine)
 	}
 }

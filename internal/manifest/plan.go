@@ -476,16 +476,9 @@ func refFKConstraintSQL(t *Table, c *Column, n Names) string {
 		T, q(trunc63(t.Name+"_"+c.Name+"_fkey")), q(c.Name), q(n.Schema), q(c.Table), od)
 }
 
-func addDeferredForeignKeys(p *Plan, created string, deferFK map[string][]string, ordered []*Table, m *Manifest, n Names) {
+func addDeferredForeignKeys(p *Plan, created string, deferFK map[string][]string, _ []*Table, m *Manifest, n Names) {
 	if len(deferFK) == 0 {
 		return
-	}
-	done := map[string]bool{}
-	for _, t := range ordered {
-		done[t.Name] = true
-		if t.Name == created {
-			break
-		}
 	}
 	for tbl, cols := range deferFK {
 		for _, col := range cols {
@@ -494,10 +487,7 @@ func addDeferredForeignKeys(p *Plan, created string, deferFK map[string][]string
 				continue
 			}
 			c := t.Column(col)
-			if c == nil || c.Type != "ref" {
-				continue
-			}
-			if !done[c.Table] {
+			if c == nil || c.Type != "ref" || created != c.Table {
 				continue
 			}
 			p.add(Step{Op: "add_foreign_key", Target: tbl + "." + col, SQL: []string{refFKConstraintSQL(t, c, n)}})
