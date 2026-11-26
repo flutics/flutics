@@ -56,6 +56,9 @@ func TestCellOAuthAuthorizationServerMetadataExact(t *testing.T) {
 		if meta["client_id_metadata_document_supported"] != true {
 			t.Fatalf("CIMD flag missing: %v", meta["client_id_metadata_document_supported"])
 		}
+		if meta["authorization_response_iss_parameter_supported"] != true {
+			t.Fatalf("iss flag missing: %v", meta["authorization_response_iss_parameter_supported"])
+		}
 		if strings.Contains(meta["token_endpoint"].(string), "localhost") {
 			t.Fatalf("metadata leaked localhost")
 		}
@@ -79,10 +82,9 @@ func TestOAuthCIMDClientAuthorize(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"client_id":                  docURL,
-			"client_name":                "Chat client",
-			"redirect_uris":              []string{redirectURI},
-			"token_endpoint_auth_method": "none",
+			"client_id": docURL, "client_name": "Chat client",
+			"redirect_uris": []string{redirectURI}, "token_endpoint_auth_method": "none",
+			"grant_types": []string{"authorization_code"},
 		})
 	}))
 	metaSrv.TLS = &tls.Config{MinVersion: tls.VersionTLS12}

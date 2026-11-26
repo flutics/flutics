@@ -10,7 +10,7 @@ Modern MCP clients discover OAuth automatically. You should only need to paste t
 
 ## Quick setup
 
-1. In ChatGPT, Grok, Claude Desktop, or another MCP client that supports remote servers, add a server URL: `https://<your-flutics-domain>/mcp`.
+1. In ChatGPT, Grok, Claude Desktop, or another MCP client that supports remote servers, add a server URL: `https://<your-flutics-domain>/mcp`. On multi-tenant (cell) hosts use the org subdomain (for example `https://acme.example.test/mcp`). ChatGPT may use a client metadata document URL as `client_id` instead of dynamic registration; the server accepts that when the document allows public (`none`) token endpoint authentication with PKCE.
 2. The client opens Flutics’s sign-in page (password or workspace SSO).
 3. Review the consent screen: app name, redirect host, and requested permissions. Access applies to every workspace you belong to; the client passes the workspace on each MCP tool call (see `list_workspaces`).
 4. After you allow access, the client receives OAuth tokens and connects.
