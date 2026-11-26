@@ -813,12 +813,15 @@ func (s *Server) publish(c *Ctx) error {
 func publishResponse(c *Ctx, res *core.PublishResult, err error) error {
 	if err != nil {
 		e, ok := core.AsError(err)
-		if ok && res != nil {
-			body := core.APIErrorBody(e)
-			body["result"] = res
-			return c.JSON(e.Status, body)
+		if ok {
+			if res != nil {
+				body := core.APIErrorBody(e)
+				body["result"] = res
+				return c.JSON(e.Status, body)
+			}
+			return c.JSON(e.Status, core.APIErrorBody(e))
 		}
-		return err
+		return c.JSON(500, core.APIErrorBody(&core.Error{Status: 500, Code: "internal_error", Msg: err.Error()}))
 	}
 	status := 200
 	if res.Created {
