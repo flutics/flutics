@@ -29,3 +29,8 @@ func (c Config) DualWriteAccessGrants() bool {
 func (c Config) ReadAccessGrants() bool {
 	return c.GrantsV2 == GrantsV2Read || c.GrantsV2 == GrantsV2Write
 }
+
+// WriteAccessGrantsOnly is true when role_bindings are no longer written (grants v2 write cutover).
+func (c Config) WriteAccessGrantsOnly() bool {
+	return c.GrantsV2 == GrantsV2Write
+}
