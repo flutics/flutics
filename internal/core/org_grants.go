@@ -19,6 +19,9 @@ func (s *Service) ReplaceOrgSubjectGrants(ctx context.Context, scopeType string,
 	default:
 		return errf(400, "invalid subject_type %q", subjectType)
 	}
+	if scopeType == "workspace" && subjectType == "org_group" {
+		return errf(400, "org_group subjects cannot use workspace scope; use org scope or workspace group roles")
+	}
 	if scopeType != "org" && (scopeID == nil || strings.TrimSpace(*scopeID) == "") {
 		return errf(400, "scope_id is required for %s scope", scopeType)
 	}
@@ -37,6 +40,24 @@ func (s *Service) ReplaceOrgSubjectGrants(ctx context.Context, scopeType string,
 	if err != nil {
 		return err
 	}
+	if scopeType == "workspace" && scopeID != nil {
+		var scopeOrg string
+		if err := s.DB.QueryRow(ctx, `select org_id::text from flutics.workspaces where id = $1`, *scopeID).Scan(&scopeOrg); err != nil {
+			return ErrNotFound
+		}
+		if scopeOrg != oid.String() {
+			return ErrNotFound
+		}
+	}
+	if scopeType == "folder" && scopeID != nil {
+		var scopeOrg string
+		if err := s.DB.QueryRow(ctx, `select w.org_id::text from flutics.folders f join flutics.workspaces w on w.id = f.workspace_id where f.id = $1`, *scopeID).Scan(&scopeOrg); err != nil {
+			return ErrNotFound
+		}
+		if scopeOrg != oid.String() {
+			return ErrNotFound
+		}
+	}
 	for _, r := range roleIDs {
 		if wsForRole != "" {
 			if _, err := s.roleInWorkspace(ctx, wsForRole, r); err != nil {
@@ -49,33 +70,39 @@ func (s *Service) ReplaceOrgSubjectGrants(ctx context.Context, scopeType string,
 			}
 		}
 	}
+	workspaceMirror := scopeType == "workspace" && scopeID != nil && (subjectType == "user" || subjectType == "group")
+	useGrantSync := workspaceMirror && (s.Cfg.DualWriteAccessGrants() || s.Cfg.WriteAccessGrantsOnly())
+
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	del := `delete from flutics.access_grants where org_id = $1 and scope_type = $2 and subject_type = $3 and subject_id = $4`
-	args := []any{oid, scopeType, subjectType, subjectID}
-	if scopeID == nil {
-		del += ` and scope_id is null`
-	} else {
-		del += ` and scope_id = $5`
-		args = append(args, *scopeID)
-	}
-	if _, err := tx.Exec(ctx, del, args...); err != nil {
-		return err
-	}
-	for _, roleID := range roleIDs {
-		var sid any
-		if scopeID != nil {
-			sid = *scopeID
+
+	if !useGrantSync {
+		del := `delete from flutics.access_grants where org_id = $1 and scope_type = $2 and subject_type = $3 and subject_id = $4`
+		args := []any{oid, scopeType, subjectType, subjectID}
+		if scopeID == nil {
+			del += ` and scope_id is null`
+		} else {
+			del += ` and scope_id = $5`
+			args = append(args, *scopeID)
 		}
-		if _, err := tx.Exec(ctx, `insert into flutics.access_grants (org_id, scope_type, scope_id, subject_type, subject_id, role_id)
-			values ($1,$2,$3,$4,$5,$6) on conflict do nothing`, oid, scopeType, sid, subjectType, subjectID, roleID); err != nil {
+		if _, err := tx.Exec(ctx, del, args...); err != nil {
 			return err
 		}
+		for _, roleID := range roleIDs {
+			var sid any
+			if scopeID != nil {
+				sid = *scopeID
+			}
+			if _, err := tx.Exec(ctx, `insert into flutics.access_grants (org_id, scope_type, scope_id, subject_type, subject_id, role_id)
+				values ($1,$2,$3,$4,$5,$6) on conflict do nothing`, oid, scopeType, sid, subjectType, subjectID, roleID); err != nil {
+				return err
+			}
+		}
 	}
-	if scopeType == "workspace" && scopeID != nil && !s.Cfg.WriteAccessGrantsOnly() {
+	if workspaceMirror && !s.Cfg.WriteAccessGrantsOnly() {
 		if _, err := tx.Exec(ctx, `delete from flutics.role_bindings where workspace_id = $1 and subject_type = $2 and subject_id = $3`,
 			*scopeID, subjectType, subjectID); err != nil {
 			return err
@@ -85,6 +112,11 @@ func (s *Service) ReplaceOrgSubjectGrants(ctx context.Context, scopeType string,
 				values ($1,$2,$3,$4,$5) on conflict do nothing`, *scopeID, roleID, subjectType, subjectID, oid); err != nil {
 				return err
 			}
+		}
+	}
+	if useGrantSync {
+		if err := s.syncWorkspaceSubjectAccessGrants(ctx, tx, *scopeID, subjectType, subjectID, roleIDs); err != nil {
+			return err
 		}
 	}
 	if _, err := tx.Exec(ctx, `update flutics.orgs set grants_epoch = grants_epoch + 1 where id = $1`, oid); err != nil {
