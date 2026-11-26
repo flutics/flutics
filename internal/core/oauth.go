@@ -366,10 +366,7 @@ func (s *Service) LookupOAuthClient(ctx context.Context, clientID string) (*OAut
 	}
 	c, err = s.oauthClientFromCIMD(ctx, clientID)
 	if err != nil {
-		if e, ok := AsError(err); ok && e.Msg != "" {
-			return nil, e.Msg
-		}
-		return nil, "client metadata document invalid or unreachable"
+		return nil, OAuthCIMDLogReason(err)
 	}
 	return c, ""
 }

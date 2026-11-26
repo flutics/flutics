@@ -13,10 +13,14 @@ import (
 )
 
 const (
-	oauthCIMDMaxBody   = 5 << 10
-	oauthCIMDTimeout   = 10 * time.Second
-	oauthCIMDCacheTTL  = 5 * time.Minute
-	maxOAuthCIMDURILen = 2000
+	oauthCIMDMaxBody     = 5 << 10
+	oauthCIMDTimeout     = 10 * time.Second
+	oauthCIMDCacheTTL    = 5 * time.Minute
+	oauthCIMDNegCacheTTL = 30 * time.Second
+	maxOAuthCIMDURILen   = 2000
+	oauthGrantAuthCode   = "authorization_code"
+	oauthAuthMethodNone  = "none"
+	oauthAuthMethodPKJWT = "private_key_jwt"
 )
 
 type cimdCacheEntry struct {
@@ -24,7 +28,13 @@ type cimdCacheEntry struct {
 	exp    time.Time
 }
 
+type cimdNegEntry struct {
+	err error
+	exp time.Time
+}
+
 var oauthCIMDCache sync.Map // url -> cimdCacheEntry
+var oauthCIMDNegCache sync.Map
 
 // IsOAuthCIMDClientID reports whether client_id is an HTTPS client metadata document URL.
 func IsOAuthCIMDClientID(id string) bool {
@@ -54,20 +64,22 @@ func (s *Service) oauthClientFromCIMD(ctx context.Context, clientIDURL string) (
 		}
 		oauthCIMDCache.Delete(clientIDURL)
 	}
+	if e, ok := oauthCIMDNegCache.Load(clientIDURL); ok {
+		neg := e.(cimdNegEntry)
+		if time.Now().Before(neg.exp) {
+			return nil, neg.err
+		}
+		oauthCIMDNegCache.Delete(clientIDURL)
+	}
 	meta, err := s.fetchOAuthCIMD(ctx, clientIDURL)
 	if err != nil {
+		s.cacheCIMDFailure(clientIDURL, err)
 		return nil, err
 	}
-	if strings.TrimSpace(meta.ClientID) != clientIDURL {
-		return nil, oauthErrf(400, "invalid_client", "client_id in metadata document must match the document URL")
-	}
-	name, err := validateDCRInput(meta.ClientName, meta.RedirectURIs, meta.TokenEndpointAuthMethod)
+	authMethod, name, err := validateCIMDClientMetadata(clientIDURL, meta)
 	if err != nil {
+		s.cacheCIMDFailure(clientIDURL, err)
 		return nil, err
-	}
-	authMethod := strings.TrimSpace(meta.TokenEndpointAuthMethod)
-	if authMethod == "" {
-		authMethod = "none"
 	}
 	c := &OAuthClient{
 		ID:                      clientIDURL,
@@ -76,21 +88,121 @@ func (s *Service) oauthClientFromCIMD(ctx context.Context, clientIDURL string) (
 		TokenEndpointAuthMethod: authMethod,
 		Disabled:                false,
 		Manual:                  false,
-		HasSecret:               authMethod != "none",
+		HasSecret:               false,
 		CreatedAt:               time.Now().UTC(),
 	}
+	oauthCIMDNegCache.Delete(clientIDURL)
 	oauthCIMDCache.Store(clientIDURL, cimdCacheEntry{client: c, exp: time.Now().Add(oauthCIMDCacheTTL)})
+	if err := s.ensureCIMDClientPersisted(ctx, c); err != nil {
+		return nil, err
+	}
 	return c, nil
 }
 
-type oauthCIMDMetadata struct {
-	ClientID                string   `json:"client_id"`
-	ClientName              string   `json:"client_name"`
-	RedirectURIs            []string `json:"redirect_uris"`
-	TokenEndpointAuthMethod string   `json:"token_endpoint_auth_method"`
+// ensureCIMDClientPersisted upserts the ephemeral CIMD client so grants and tokens satisfy FK constraints.
+func (s *Service) ensureCIMDClientPersisted(ctx context.Context, c *OAuthClient) error {
+	if c == nil || !IsOAuthCIMDClientID(c.ID) {
+		return nil
+	}
+	orgID, err := oauthOrgID(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.Exec(ctx, `insert into flutics.oauth_clients(id, name, redirect_uris, token_endpoint_auth_method, secret_hash, manual, org_id)
+		values ($1,$2,$3,$4,null,false,$5)
+		on conflict (id) do update set
+			name = excluded.name,
+			redirect_uris = excluded.redirect_uris,
+			token_endpoint_auth_method = excluded.token_endpoint_auth_method,
+			disabled = false`,
+		c.ID, c.Name, c.RedirectURIs, c.TokenEndpointAuthMethod, orgID)
+	return err
 }
 
-func (s *Service) fetchOAuthCIMD(ctx context.Context, docURL string) (*oauthCIMDMetadata, error) {
+func (s *Service) cacheCIMDFailure(docURL string, err error) {
+	oauthCIMDNegCache.Store(docURL, cimdNegEntry{err: err, exp: time.Now().Add(oauthCIMDNegCacheTTL)})
+}
+
+// validateCIMDClientMetadata applies CIMD policy: public client (token endpoint auth none) + PKCE; ignore jwks_uri and unknown grant types.
+func validateCIMDClientMetadata(docURL string, meta *OAuthCIMDMetadata) (authMethod string, name string, err error) {
+	if strings.TrimSpace(meta.ClientID) != docURL {
+		return "", "", oauthErrf(400, "invalid_client", "client_id in metadata document must match the document URL")
+	}
+	name = sanitizeOAuthClientName(meta.ClientName)
+	if name == "" {
+		name = "MCP client"
+	}
+	if len(meta.RedirectURIs) == 0 {
+		return "", "", oauthErrf(400, "invalid_client_metadata", "redirect_uris is required")
+	}
+	if len(meta.RedirectURIs) > maxOAuthRedirectURIs {
+		return "", "", oauthErrf(400, "invalid_client_metadata", "too many redirect_uris")
+	}
+	for _, u := range meta.RedirectURIs {
+		if !ValidRedirectURI(u) {
+			return "", "", oauthErrf(400, "invalid_redirect_uri", "invalid redirect_uri %q", u)
+		}
+	}
+	if !cimdGrantIncludes(meta.GrantTypes, oauthGrantAuthCode) {
+		return "", "", oauthErrf(400, "invalid_client_metadata", "grant_types must include authorization_code")
+	}
+	authMethod, err = cimdTokenEndpointAuthMethod(meta.TokenEndpointAuthMethod, meta.TokenEndpointAuthMethodsSupported)
+	if err != nil {
+		return "", "", err
+	}
+	return authMethod, name, nil
+}
+
+func cimdGrantIncludes(grants []string, want string) bool {
+	for _, g := range grants {
+		if strings.TrimSpace(g) == want {
+			return true
+		}
+	}
+	return false
+}
+
+func cimdTokenEndpointAuthMethod(declared string, supported []string) (string, error) {
+	declared = strings.TrimSpace(declared)
+	if declared == "" {
+		declared = oauthAuthMethodNone
+	}
+	hasNone := declared == oauthAuthMethodNone || cimdAuthMethodListed(supported, oauthAuthMethodNone)
+	switch declared {
+	case oauthAuthMethodNone:
+		return oauthAuthMethodNone, nil
+	case oauthAuthMethodPKJWT:
+		if hasNone {
+			return oauthAuthMethodNone, nil
+		}
+		return "", oauthErrf(400, "invalid_client_metadata", "token_endpoint_auth_method not supported")
+	case "client_secret_post", "client_secret_basic":
+		return "", oauthErrf(400, "invalid_client_metadata", "token_endpoint_auth_method not supported")
+	default:
+		return "", oauthErrf(400, "invalid_client_metadata", "invalid token_endpoint_auth_method")
+	}
+}
+
+func cimdAuthMethodListed(supported []string, method string) bool {
+	for _, m := range supported {
+		if strings.TrimSpace(m) == method {
+			return true
+		}
+	}
+	return false
+}
+
+// OAuthCIMDMetadata is the subset of fields read from a client metadata document.
+type OAuthCIMDMetadata struct {
+	ClientID                          string   `json:"client_id"`
+	ClientName                        string   `json:"client_name"`
+	RedirectURIs                      []string `json:"redirect_uris"`
+	TokenEndpointAuthMethod           string   `json:"token_endpoint_auth_method"`
+	TokenEndpointAuthMethodsSupported []string `json:"token_endpoint_auth_methods_supported"`
+	GrantTypes                        []string `json:"grant_types"`
+}
+
+func (s *Service) fetchOAuthCIMD(ctx context.Context, docURL string) (*OAuthCIMDMetadata, error) {
 	if s.OAuthCIMDFetch != nil {
 		return s.OAuthCIMDFetch(ctx, docURL)
 	}
@@ -119,11 +231,41 @@ func (s *Service) fetchOAuthCIMD(ctx context.Context, docURL string) (*oauthCIMD
 	if len(body) > oauthCIMDMaxBody {
 		return nil, oauthErrf(400, "invalid_client_metadata", "client metadata document is too large")
 	}
-	var meta oauthCIMDMetadata
+	var meta OAuthCIMDMetadata
 	if err := json.Unmarshal(body, &meta); err != nil {
 		return nil, oauthErrf(400, "invalid_client_metadata", "client metadata document is not valid JSON")
 	}
 	return &meta, nil
+}
+
+// OAuthCIMDLogReason maps a CIMD lookup error to a short log label (not for HTTP responses).
+func OAuthCIMDLogReason(err error) string {
+	if e, ok := AsError(err); ok {
+		msg := e.Msg
+		switch {
+		case strings.Contains(msg, "must match the document URL"):
+			return "client_id_mismatch"
+		case strings.Contains(msg, "grant_types must"):
+			return "grant_missing"
+		case strings.Contains(msg, "token_endpoint_auth"):
+			return "auth_method_unsupported"
+		case strings.Contains(msg, "invalid redirect_uri"):
+			return "redirect_uri_not_listed"
+		case strings.Contains(msg, "redirect_uris is required"), strings.Contains(msg, "too many redirect_uris"):
+			return "redirect_uri_not_listed"
+		case strings.Contains(msg, "returned HTTP"):
+			return "fetch_status"
+		case strings.Contains(msg, "could not fetch"):
+			return "fetch_failed"
+		case strings.Contains(msg, "could not read"):
+			return "fetch_read_failed"
+		case strings.Contains(msg, "too large"):
+			return "document_too_large"
+		case strings.Contains(msg, "not valid JSON"):
+			return "invalid_json"
+		}
+	}
+	return "cimd_invalid"
 }
 
 func oauthCIMDHTTPClient(dialPatterns []string) *http.Client {

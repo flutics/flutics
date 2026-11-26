@@ -30,15 +30,15 @@ func TestOAuthCIMDLookupInjectedFetcher(t *testing.T) {
 	ctx := org.WithContext(context.Background(), org.DefaultID)
 
 	doc := "https://clients.example.test/acme/oauth.json"
-	s.OAuthCIMDFetch = func(_ context.Context, u string) (*oauthCIMDMetadata, error) {
+	s.OAuthCIMDFetch = func(_ context.Context, u string) (*OAuthCIMDMetadata, error) {
 		if u != doc {
 			t.Fatalf("fetch url=%q", u)
 		}
-		return &oauthCIMDMetadata{
-			ClientID:                doc,
-			ClientName:              "Acme app",
+		return &OAuthCIMDMetadata{
+			ClientID: doc, ClientName: "Acme app",
 			RedirectURIs:            []string{"https://clients.example.test/callback"},
 			TokenEndpointAuthMethod: "none",
+			GrantTypes:              []string{"authorization_code"},
 		}, nil
 	}
 	c, reason := s.LookupOAuthClient(ctx, doc)
@@ -50,17 +50,21 @@ func TestOAuthCIMDLookupInjectedFetcher(t *testing.T) {
 	}
 
 	clearOAuthCIMDCache(t)
-	s.OAuthCIMDFetch = func(context.Context, string) (*oauthCIMDMetadata, error) {
-		return &oauthCIMDMetadata{ClientID: "https://other.example/x", RedirectURIs: []string{"https://clients.example.test/callback"}}, nil
+	s.OAuthCIMDFetch = func(context.Context, string) (*OAuthCIMDMetadata, error) {
+		return &OAuthCIMDMetadata{
+			ClientID: "https://other.example/x", RedirectURIs: []string{"https://clients.example.test/callback"},
+			GrantTypes: []string{"authorization_code"}, TokenEndpointAuthMethod: "none",
+		}, nil
 	}
 	if _, reason := s.LookupOAuthClient(ctx, doc); reason == "" || !strings.Contains(reason, "must match") {
 		t.Fatalf("mismatch: %q", reason)
 	}
 
 	clearOAuthCIMDCache(t)
-	s.OAuthCIMDFetch = func(context.Context, string) (*oauthCIMDMetadata, error) {
-		return &oauthCIMDMetadata{
-			ClientID: doc, RedirectURIs: []string{"https://evil.example/cb"}, TokenEndpointAuthMethod: "none",
+	s.OAuthCIMDFetch = func(context.Context, string) (*OAuthCIMDMetadata, error) {
+		return &OAuthCIMDMetadata{
+			ClientID: doc, RedirectURIs: []string{"https://evil.example/cb"},
+			GrantTypes: []string{"authorization_code"}, TokenEndpointAuthMethod: "none",
 		}, nil
 	}
 	if !s.OAuthRedirectOK(ctx, doc, "https://clients.example.test/callback") {

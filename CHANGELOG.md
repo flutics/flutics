@@ -4,6 +4,7 @@
 
 ### Fixed
 - **RBAC:** built-in Admin excludes `billing:manage` (view only) now that Billing is in the catalog.
+- **OAuth CIMD (ChatGPT):** accept metadata documents that declare `private_key_jwt` when `token_endpoint_auth_methods_supported` includes `none`; register as a public client with PKCE. Advertise and return RFC 9207 `iss` on authorization redirects. Short negative cache for failed CIMD fetches.
 - **OAuth authorize:** unknown-client responses no longer echo CIMD fetch or disabled-client lookup details (avoids client enumeration / egress oracles).
 - **Cell OAuth:** authorize rejects unknown clients with a message that distinguishes dynamic registration from HTTPS client metadata document URLs; org-subdomain MCP discovery e2e and cross-org DCR regression tests.
 - **Migration 0055:** replace invalid table-level `UNIQUE ... WHERE` with a partial unique index (`org_groups_org_external_id_uq`); fixes boot failure on Postgres 16+.
