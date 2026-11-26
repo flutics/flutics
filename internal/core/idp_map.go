@@ -166,12 +166,16 @@ func (s *Service) ReconcileIdPRoles(ctx context.Context, userID string) (granted
 			w.wsID, userID, w.roleID).Scan(&bound); err != nil {
 			return granted, revoked, err
 		}
-		if _, err := s.DB.Exec(ctx, `insert into flutics.role_bindings(workspace_id, role_id, subject_type, subject_id)
-			values ($1,$2,'user',$3) on conflict do nothing`, w.wsID, w.roleID, userID); err != nil {
-			return granted, revoked, err
+		if !s.Cfg.WriteAccessGrantsOnly() {
+			if _, err := s.DB.Exec(ctx, `insert into flutics.role_bindings(workspace_id, role_id, subject_type, subject_id)
+				values ($1,$2,'user',$3) on conflict do nothing`, w.wsID, w.roleID, userID); err != nil {
+				return granted, revoked, err
+			}
 		}
-		if err := s.mirrorWorkspaceRoleBinding(ctx, s.DB, w.wsID, "user", userID, w.roleID); err != nil {
-			return granted, revoked, err
+		if s.Cfg.DualWriteAccessGrants() || s.Cfg.WriteAccessGrantsOnly() {
+			if err := s.mirrorWorkspaceRoleBinding(ctx, s.DB, w.wsID, "user", userID, w.roleID); err != nil {
+				return granted, revoked, err
+			}
 		}
 		if _, err := s.DB.Exec(ctx, `insert into flutics.idp_role_grants(user_id, workspace_id, role_id, org_id, mapping_id, added_membership, binding_preexisting)
 			values ($1,$2,$3,$4,$5,$6,$7) on conflict (user_id, workspace_id, role_id) do update
@@ -203,12 +207,16 @@ func (s *Service) ReconcileIdPRoles(ctx context.Context, userID string) (granted
 		stale = append(stale, key)
 	}
 	for _, sr := range stale {
-		if _, err := s.DB.Exec(ctx, `delete from flutics.role_bindings
-			where workspace_id = $1 and subject_type = 'user' and subject_id = $2 and role_id = $3`, sr[0], userID, sr[1]); err != nil {
-			return granted, revoked, err
+		if !s.Cfg.WriteAccessGrantsOnly() {
+			if _, err := s.DB.Exec(ctx, `delete from flutics.role_bindings
+				where workspace_id = $1 and subject_type = 'user' and subject_id = $2 and role_id = $3`, sr[0], userID, sr[1]); err != nil {
+				return granted, revoked, err
+			}
 		}
-		if err := s.deleteWorkspaceRoleBindingGrant(ctx, s.DB, sr[0], "user", userID, sr[1]); err != nil {
-			return granted, revoked, err
+		if s.Cfg.DualWriteAccessGrants() || s.Cfg.WriteAccessGrantsOnly() {
+			if err := s.deleteWorkspaceRoleBindingGrant(ctx, s.DB, sr[0], "user", userID, sr[1]); err != nil {
+				return granted, revoked, err
+			}
 		}
 		if _, err := s.DB.Exec(ctx, `delete from flutics.idp_role_grants
 			where user_id = $1 and workspace_id = $2 and role_id = $3`, userID, sr[0], sr[1]); err != nil {

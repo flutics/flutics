@@ -6,6 +6,7 @@
 - **Migration 0055:** replace invalid table-level `UNIQUE ... WHERE` with a partial unique index (`org_groups_org_external_id_uq`); fixes boot failure on Postgres 16+.
 
 ### Added
+- **Grants v2 write cutover (PR 7/9):** `FLUTICS_GRANTS_V2=write` stops writes to `role_bindings` and updates `access_grants` only (still resolves from grants).
 - **Connection permissions (PR 6/9):** `connections:view` / `connections:use` / `connections:manage` in RBAC catalog; Admin role receives them; migration `0059_connection_grants` table (unused until grant APIs land).
 - **Grants epoch (migration 0057, PR 5/9):** `grants_epoch` on `orgs` and `workspaces`; bumps on workspace role binding changes for future cache invalidation.
 - **Access grants backfill (migration 0058, PR 4/9):** idempotent copy from `role_bindings`, mapping directory groups to `org_group` subjects when possible.

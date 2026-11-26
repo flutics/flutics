@@ -509,14 +509,18 @@ func (s *Service) BindRole(ctx context.Context, wsID, roleID, subjectType, subje
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `insert into flutics.role_bindings(workspace_id, role_id, subject_type, subject_id, org_id)
-		select $1, $2, $3, $4, w.org_id from flutics.workspaces w where w.id = $1
-		on conflict do nothing`,
-		wsID, roleID, subjectType, subjectID); err != nil {
-		return err
+	if !s.Cfg.WriteAccessGrantsOnly() {
+		if _, err := tx.Exec(ctx, `insert into flutics.role_bindings(workspace_id, role_id, subject_type, subject_id, org_id)
+			select $1, $2, $3, $4, w.org_id from flutics.workspaces w where w.id = $1
+			on conflict do nothing`,
+			wsID, roleID, subjectType, subjectID); err != nil {
+			return err
+		}
 	}
-	if err := s.mirrorWorkspaceRoleBinding(ctx, tx, wsID, subjectType, subjectID, roleID); err != nil {
-		return err
+	if s.Cfg.DualWriteAccessGrants() || s.Cfg.WriteAccessGrantsOnly() {
+		if err := s.mirrorWorkspaceRoleBinding(ctx, tx, wsID, subjectType, subjectID, roleID); err != nil {
+			return err
+		}
 	}
 	return tx.Commit(ctx)
 }
@@ -649,18 +653,22 @@ func (s *Service) SetSubjectRoles(ctx context.Context, wsID, subjectType, subjec
 		return err
 	}
 	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `delete from flutics.role_bindings where workspace_id = $1 and subject_type = $2 and subject_id = $3`, wsID, subjectType, subjectID); err != nil {
-		return err
-	}
-	for _, r := range roleIDs {
-		if _, err := tx.Exec(ctx, `insert into flutics.role_bindings(workspace_id, role_id, subject_type, subject_id, org_id)
-			select $1, $2, $3, $4, w.org_id from flutics.workspaces w where w.id = $1 on conflict do nothing`,
-			wsID, r, subjectType, subjectID); err != nil {
+	if !s.Cfg.WriteAccessGrantsOnly() {
+		if _, err := tx.Exec(ctx, `delete from flutics.role_bindings where workspace_id = $1 and subject_type = $2 and subject_id = $3`, wsID, subjectType, subjectID); err != nil {
 			return err
 		}
+		for _, r := range roleIDs {
+			if _, err := tx.Exec(ctx, `insert into flutics.role_bindings(workspace_id, role_id, subject_type, subject_id, org_id)
+				select $1, $2, $3, $4, w.org_id from flutics.workspaces w where w.id = $1 on conflict do nothing`,
+				wsID, r, subjectType, subjectID); err != nil {
+				return err
+			}
+		}
 	}
-	if err := s.syncWorkspaceSubjectAccessGrants(ctx, tx, wsID, subjectType, subjectID, roleIDs); err != nil {
-		return err
+	if s.Cfg.DualWriteAccessGrants() || s.Cfg.WriteAccessGrantsOnly() {
+		if err := s.syncWorkspaceSubjectAccessGrants(ctx, tx, wsID, subjectType, subjectID, roleIDs); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.Exec(ctx, `update flutics.workspaces set grants_epoch = grants_epoch + 1 where id = $1`, wsID); err != nil {
 		return err
