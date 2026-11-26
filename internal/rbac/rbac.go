@@ -111,7 +111,7 @@ type BuiltinRole struct {
 // Builtin roles. Builders may delete only apps they own (enforced in the handler).
 var Builtin = []BuiltinRole{
 	{"Owner", "Full control of the workspace", All()},
-	{"Admin", "Manage apps, users, groups and settings", append(except(WorkspacesCreate, WorkspacesDelete), ConnectionsView, ConnectionsUse, ConnectionsManage, BillingView)},
+	{"Admin", "Manage apps, users, groups and settings", append(except(WorkspacesCreate, WorkspacesDelete, BillingManage), ConnectionsView, ConnectionsUse, ConnectionsManage, BillingView)},
 	{"Builder", "Create and publish apps", []string{AppsCreate, AppsRead, AppsUpdate, AppsDelete, AppsExecute, WorkspacesRead, GroupsRead, UsersRead}},
 	{"Member", "Use apps", []string{AppsRead, AppsExecute, WorkspacesRead, GroupsRead, UsersRead}},
 	{"Viewer", "Read-only access to apps", []string{AppsRead, WorkspacesRead}},
