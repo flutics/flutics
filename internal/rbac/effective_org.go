@@ -14,6 +14,9 @@ func EffectiveOrg(ctx context.Context, db Querier, userID string) (Set, error) {
 	if !ok || oid == (org.ID{}) {
 		return nil, nil
 	}
+	if useAccessGrantsRead() {
+		return effectiveOrgFromAccessGrants(ctx, db, userID, oid.String())
+	}
 	rows, err := db.Query(ctx, `
 		select distinct rp.permission
 		from flutics.workspace_members wm

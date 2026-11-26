@@ -148,6 +148,13 @@ type Querier interface {
 // Effective returns the user's permissions in a workspace. Non-members and
 // suspended users get an empty set.
 func Effective(ctx context.Context, db Querier, userID, workspaceID string) (Set, error) {
+	if useAccessGrantsRead() {
+		return effectiveFromAccessGrants(ctx, db, userID, workspaceID)
+	}
+	return effectiveFromRoleBindings(ctx, db, userID, workspaceID)
+}
+
+func effectiveFromRoleBindings(ctx context.Context, db Querier, userID, workspaceID string) (Set, error) {
 	rows, err := db.Query(ctx, `
 		select distinct rp.permission
 		from flutics.role_bindings rb
