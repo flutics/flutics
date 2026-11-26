@@ -144,14 +144,6 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 			newExports[e.Name] = e
 		}
 	}
-	drops := []string{}
-	for name := range oldExports {
-		drops = append(drops, fmt.Sprintf("drop view if exists %s.%s", X, q(name)))
-	}
-	sort.Strings(drops)
-	if len(drops) > 0 {
-		p.add(Step{Op: "drop_export_views", Target: n.ExportSchema, SQL: drops, Note: "recreated below"})
-	}
 	// Existing tables were published with FORCE RLS. Migration DML runs as
 	// their owner, so remove FORCE before any per-table migration steps.
 	if old != nil {
@@ -371,15 +363,24 @@ end $migration$`, QuoteLiteral(n.Schema), QuoteLiteral(t.Name), QuoteLiteral(c.N
 			pt, _ := PGType(c.Type)
 			cols = append(cols, fmt.Sprintf("s.%s::%s as %s", q(c.Name), pt, q(c.Name)))
 		}
+		oe := oldExports[name]
+		if oe != nil && exportDefinitionEqual(oe, e) {
+			continue
+		}
 		V := X + "." + q(name)
+		viewSQL := fmt.Sprintf("select %s from (%s) as s", strings.Join(cols, ", "), e.SQL)
+		create := "create view"
+		if oe != nil && exportSameContract(oe, e) {
+			create = "create or replace view"
+		}
 		sqls := []string{
-			fmt.Sprintf("create view %s as select %s from (%s) as s", V, strings.Join(cols, ", "), e.SQL),
+			fmt.Sprintf("%s %s as %s", create, V, viewSQL),
 			fmt.Sprintf("grant create on schema %s to %s", X, R),
 			fmt.Sprintf("alter view %s owner to %s", V, R),
 			fmt.Sprintf("revoke create on schema %s from %s", X, R),
 		}
 		st := Step{Op: "create_export_view", Target: name, SQL: sqls}
-		if oe := oldExports[name]; oe != nil {
+		if oe != nil {
 			st.Op = "replace_export_view"
 			if !exportSameContract(oe, e) {
 				st.Destructive = true
@@ -390,7 +391,13 @@ end $migration$`, QuoteLiteral(n.Schema), QuoteLiteral(t.Name), QuoteLiteral(c.N
 	}
 	for name := range oldExports {
 		if newExports[name] == nil {
-			p.add(Step{Op: "remove_export", Target: name, Destructive: true, Note: "importing apps lose access", SQL: []string{}})
+			p.add(Step{
+				Op:          "drop_export_view",
+				Target:      name,
+				Destructive: true,
+				Note:        "importing apps lose access",
+				SQL:         []string{fmt.Sprintf("drop view if exists %s.%s", X, q(name))},
+			})
 		}
 	}
 	return p
@@ -429,6 +436,31 @@ func exportSameContract(a, b *Export) bool {
 		return false
 	}
 	return exportArchivesFilter(a.SQL) == exportArchivesFilter(b.SQL)
+}
+
+func normalizeExportSQL(sql string) string {
+	var b strings.Builder
+	for _, line := range strings.Split(sql, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if b.Len() > 0 {
+			b.WriteByte(' ')
+		}
+		b.WriteString(line)
+	}
+	return b.String()
+}
+
+func exportDefinitionEqual(a, b *Export) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	if !exportSameContract(a, b) {
+		return false
+	}
+	return normalizeExportSQL(a.SQL) == normalizeExportSQL(b.SQL)
 }
 
 func topoTables(ts []*Table) ([]*Table, map[string][]string) {

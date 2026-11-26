@@ -531,8 +531,10 @@ rejected at every level, including a YAML path in the error; SQL parsed with
 the Postgres parser; one SELECT per query, no DDL, no schema-qualified names, no
 unsafe functions), diffs it against the live version, and applies the plan in
 one transaction: schema `app_{id}`, tables, RLS policies, export views and
-grants. Destructive steps (drop/retype column, drop table) are refused with 409
-unless `force` is set. `dry_run` (or `flutics publish --dry-run`) returns the plan
+grants. Existing export views are updated with `CREATE OR REPLACE` (unchanged
+definitions skip DDL); drops or incompatible contract changes are blocked while
+other apps import the view. Destructive steps (drop/retype column, drop table)
+are refused with 409 unless `force` is set. `dry_run` (or `flutics publish --dry-run`) returns the plan
 without applying it, including when the plan is destructive. Every query is then prepared against the migrated schema
 so type errors fail the publish. The bundle goes to storage (see
 [Storage](#storage)) and the version is registered.

@@ -328,6 +328,11 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	plan := manifest.BuildPlan(old, m, n)
 	res.Plan = plan
 	res.Summary = plan.Summary()
+	if exists {
+		if err := s.guardExportPlan(ctx, appID, plan); err != nil {
+			return res, err
+		}
+	}
 	if in.DryRun {
 		if exists {
 			app, err := s.appBySlugInWorkspace(ctx, WorkspaceID(in.WorkspaceID), AppSlug(m.Slug))
@@ -395,14 +400,33 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 		return nil, err
 	}
 	tx.Exec(ctx, `set local lock_timeout = '10s'`)
+	exportImporterIDs := []string{}
+	seenExporter := map[string]bool{}
+	for _, im := range imports {
+		if im.export.Kind != "view" || seenExporter[im.exporter.ID] {
+			continue
+		}
+		seenExporter[im.exporter.ID] = true
+		exportImporterIDs = append(exportImporterIDs, im.exporter.ID)
+	}
 	var postImport []manifest.Step
 	for _, st := range plan.Steps {
 		if st.Op == "post_import_hooks" {
 			postImport = append(postImport, st)
 			continue
 		}
+		if len(exportImporterIDs) > 0 && st.Op == "migrate_data" && strings.HasSuffix(st.Target, " hooks") {
+			if err := setImportSearchPath(ctx, tx, schema, exportImporterIDs); err != nil {
+				return nil, err
+			}
+		}
 		if err := execPlanStep(ctx, tx, st, n, m.Tables); err != nil {
 			return res, &Error{Status: 422, Msg: fmt.Sprintf("migration step %s %s failed: %v", st.Op, st.Target, pgMessage(err)), Detail: res}
+		}
+		if len(exportImporterIDs) > 0 && st.Op == "migrate_data" && strings.HasSuffix(st.Target, " hooks") {
+			if _, err := tx.Exec(ctx, fmt.Sprintf(`set local search_path = %s, flutics_rt, pg_catalog`, manifest.QuoteIdent(schema))); err != nil {
+				return nil, err
+			}
 		}
 	}
 	mj, _ := json.Marshal(m)
@@ -461,25 +485,7 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 		return nil, err
 	}
 	if len(postImport) > 0 {
-		sp := []string{manifest.QuoteIdent(n.Schema)}
-		seen := map[string]bool{}
-		for _, im := range imports {
-			if im.export.Kind != "view" {
-				continue
-			}
-			var exSchema string
-			if err := tx.QueryRow(ctx, `select schema_name from flutics.apps where id = $1`, im.exporter.ID).Scan(&exSchema); err != nil {
-				return nil, err
-			}
-			xs := manifest.QuoteIdent("exports_" + exSchema)
-			if seen[xs] {
-				continue
-			}
-			seen[xs] = true
-			sp = append(sp, xs)
-		}
-		sp = append(sp, "flutics_rt", "pg_catalog")
-		if _, err := tx.Exec(ctx, fmt.Sprintf("set local search_path = %s", strings.Join(sp, ", "))); err != nil {
+		if err := setImportSearchPath(ctx, tx, schema, exportImporterIDs); err != nil {
 			return nil, err
 		}
 	}
@@ -617,6 +623,26 @@ func bumpPatch(v string) string {
 	}
 	p := semverParts(v)
 	return fmt.Sprintf("%d.%d.%d", p[0], p[1], p[2]+1)
+}
+
+func setImportSearchPath(ctx context.Context, tx pgx.Tx, schema string, exporterAppIDs []string) error {
+	sp := []string{manifest.QuoteIdent(schema)}
+	seen := map[string]bool{}
+	for _, id := range exporterAppIDs {
+		var exSchema string
+		if err := tx.QueryRow(ctx, `select schema_name from flutics.apps where id = $1`, id).Scan(&exSchema); err != nil {
+			return err
+		}
+		xs := manifest.QuoteIdent("exports_" + exSchema)
+		if seen[xs] {
+			continue
+		}
+		seen[xs] = true
+		sp = append(sp, xs)
+	}
+	sp = append(sp, "flutics_rt", "pg_catalog")
+	_, err := tx.Exec(ctx, fmt.Sprintf("set local search_path = %s", strings.Join(sp, ", ")))
+	return err
 }
 
 // typecheckQueries prepares every query against the migrated schema so type and
