@@ -2,7 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+- **Migration 0055:** replace invalid table-level `UNIQUE ... WHERE` with a partial unique index (`org_groups_org_external_id_uq`); fixes boot failure on Postgres 16+.
+
 ### Added
+- **CI:** `.github/workflows/migrations.yml` runs embedded migrations on Postgres 16 (empty DB, upgrade from pre-0055, rollback). Local: `scripts/test-migrations-postgres.sh`.
 - **Org groups (migration 0055):** `org_groups` and `org_group_members` with RLS; backfill from workspace directory groups and instance IdP groups; SCIM and directory sync mirror into org groups; `GET/POST/PATCH/DELETE /api/v1/org/groups` and `PUT .../members` (org-scoped `groups:*` via union of workspace RBAC until grants v2).
 - **Cell org DEKs (migration 0053):** per-org data encryption keys wrapped by `FLUTICS_CELL_MASTER_KEY`; org secrets at rest (vault, IdP client secret, instance settings secrets, directory sync credentials, legacy connection blobs) seal under the org DEK in cell mode. `PUT /_cell/v1/orgs/{slug}` mints a DEK; `POST .../rotate-dek` and `POST /_cell/v1/kek/rewrap` for DEK and KEK rotation.
 - **MCP (cell org hosts):** app catalog, publish, and get_app `url`/`public_url` fields use each org’s shell origin (`https://{slug}.{base}`) in cell mode; new `apply_config` tool matches `flutics apply`; MCP loopback forwards the org `Host` so tool calls resolve the tenant.
