@@ -366,10 +366,7 @@ func (s *Service) LookupOAuthClient(ctx context.Context, clientID string) (*OAut
 	}
 	c, err = s.oauthClientFromCIMD(ctx, clientID)
 	if err != nil {
-		if e, ok := AsError(err); ok && e.Msg != "" {
-			return nil, e.Msg
-		}
-		return nil, "client metadata document invalid or unreachable"
+		return nil, OAuthCIMDLogReason(err)
 	}
 	return c, ""
 }
@@ -392,6 +389,9 @@ func (s *Service) SetOAuthClientDisabled(ctx context.Context, id string, disable
 	tag, err := s.DB.Exec(ctx, `update flutics.oauth_clients set disabled = $2 where id = $1`, id, disabled)
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
+	}
+	if err == nil {
+		InvalidateOAuthCIMDCache(id)
 	}
 	if err == nil && disabled {
 		if revErr := s.revokeOAuthClientTokens(ctx, id); revErr != nil {

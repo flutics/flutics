@@ -2,15 +2,19 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"crypto/tls"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/flutics/flutics/internal/core"
 	"github.com/flutics/flutics/internal/org"
 )
 
@@ -95,6 +99,88 @@ func TestCellOAuthChatGPTDCRAndAuthorize(t *testing.T) {
 	}
 }
 
+func chatgptCIMDFixture(t *testing.T, filename string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "core", "testdata", filename))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestCellOAuthChatGPTCIMDPlatformAuthorize(t *testing.T) {
+	e, slug, _ := setupCellTwoOrgs(t)
+	host := cellHost(slug, e.svc.Cfg.Cell.BaseDomain)
+	raw := chatgptCIMDFixture(t, "chatgpt_cimd_client.json")
+	var meta map[string]any
+	json.Unmarshal(raw, &meta)
+	docURL := meta["client_id"].(string)
+	redirectURI := meta["redirect_uris"].([]any)[0].(string)
+	e.svc.OAuthCIMDFetch = func(_ context.Context, u string) (*core.OAuthCIMDMetadata, error) {
+		if u != docURL {
+			t.Fatalf("url=%q", u)
+		}
+		var m core.OAuthCIMDMetadata
+		json.Unmarshal(raw, &m)
+		return &m, nil
+	}
+	prMeta := cellOAuthGET(t, e, host, "/.well-known/oauth-protected-resource/mcp")
+	resource, _ := prMeta["resource"].(string)
+	challenge := pkceChallenge(testPKCEVerifier)
+	authQS := url.Values{
+		"response_type": {"code"}, "client_id": {docURL}, "redirect_uri": {redirectURI},
+		"code_challenge": {challenge}, "code_challenge_method": {"S256"}, "resource": {resource},
+	}
+	req := httptest.NewRequest(http.MethodGet, e.srv.URL+"/oauth/authorize?"+authQS.Encode(), nil)
+	req.Host = host
+	req.Header.Set("X-Forwarded-Proto", "https")
+	rr := httptest.NewRecorder()
+	e.server.Handler().ServeHTTP(rr, req)
+	if rr.Code == 400 {
+		t.Fatalf("unknown client: %s", rr.Body.String())
+	}
+	if rr.Code != http.StatusFound {
+		t.Fatalf("status=%d %s", rr.Code, rr.Body.String())
+	}
+	if strings.Contains(rr.Body.String(), "auth_method") {
+		t.Fatalf("response leaked reason: %s", rr.Body.String())
+	}
+}
+
+func TestCellOAuthChatGPTCIMDCallbackAuthorize(t *testing.T) {
+	e, slug, _ := setupCellTwoOrgs(t)
+	host := cellHost(slug, e.svc.Cfg.Cell.BaseDomain)
+	raw := chatgptCIMDFixture(t, "chatgpt_cimd_callback_client.json")
+	var meta map[string]any
+	json.Unmarshal(raw, &meta)
+	docURL := meta["client_id"].(string)
+	redirectURI := meta["redirect_uris"].([]any)[0].(string)
+	e.svc.OAuthCIMDFetch = func(_ context.Context, u string) (*core.OAuthCIMDMetadata, error) {
+		var m core.OAuthCIMDMetadata
+		json.Unmarshal(raw, &m)
+		if u != docURL {
+			t.Fatalf("url=%q", u)
+		}
+		return &m, nil
+	}
+	challenge := pkceChallenge(testPKCEVerifier)
+	authQS := url.Values{
+		"response_type": {"code"}, "client_id": {docURL}, "redirect_uri": {redirectURI},
+		"code_challenge": {challenge}, "code_challenge_method": {"S256"},
+	}
+	req := httptest.NewRequest(http.MethodGet, e.srv.URL+"/oauth/authorize?"+authQS.Encode(), nil)
+	req.Host = host
+	req.Header.Set("X-Forwarded-Proto", "https")
+	rr := httptest.NewRecorder()
+	e.server.Handler().ServeHTTP(rr, req)
+	if rr.Code == 400 && strings.Contains(rr.Body.String(), "unknown client") {
+		t.Fatalf("%s", rr.Body.String())
+	}
+	if rr.Code != http.StatusFound {
+		t.Fatalf("status=%d", rr.Code)
+	}
+}
+
 func TestCellOAuthCIMDAuthorize(t *testing.T) {
 	e, slug, _ := setupCellTwoOrgs(t)
 	host := cellHost(slug, e.svc.Cfg.Cell.BaseDomain)
@@ -106,10 +192,9 @@ func TestCellOAuthCIMDAuthorize(t *testing.T) {
 	metaSrv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"client_id":                  docURL,
-			"client_name":                "OpenAI",
+			"client_id": docURL, "client_name": "OpenAI",
 			"redirect_uris":              []string{"https://chatgpt.com/aip/oauth/callback"},
-			"token_endpoint_auth_method": "none",
+			"token_endpoint_auth_method": "none", "grant_types": []string{"authorization_code"},
 		})
 	}))
 	metaSrv.TLS = &tls.Config{MinVersion: tls.VersionTLS12}
