@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+- **Cell API:** HTTP tests and contract doc for `GET /_cell/v1/orgs/{slug}/access-grants` (retro PR 41).
 - **RBAC:** built-in Admin excludes `billing:manage` (view only) now that Billing is in the catalog.
 - **OAuth authorize:** unknown-client responses no longer echo CIMD fetch or disabled-client lookup details (avoids client enumeration / egress oracles).
 - **Cell OAuth:** authorize rejects unknown clients with a message that distinguishes dynamic registration from HTTPS client metadata document URLs; org-subdomain MCP discovery e2e and cross-org DCR regression tests.
