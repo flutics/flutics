@@ -502,7 +502,10 @@ func (s *Service) BindRole(ctx context.Context, wsID, roleID, subjectType, subje
 		select $1, $2, $3, $4, w.org_id from flutics.workspaces w where w.id = $1
 		on conflict do nothing`,
 		wsID, roleID, subjectType, subjectID)
-	return err
+	if err != nil {
+		return err
+	}
+	return s.mirrorWorkspaceRoleBinding(ctx, s.DB, wsID, subjectType, subjectID, roleID)
 }
 
 // ListRoles returns built-in roles plus the workspace's custom roles.
@@ -642,6 +645,9 @@ func (s *Service) SetSubjectRoles(ctx context.Context, wsID, subjectType, subjec
 			wsID, r, subjectType, subjectID); err != nil {
 			return err
 		}
+	}
+	if err := s.syncWorkspaceSubjectAccessGrants(ctx, tx, wsID, subjectType, subjectID, roleIDs); err != nil {
+		return err
 	}
 	return tx.Commit(ctx)
 }

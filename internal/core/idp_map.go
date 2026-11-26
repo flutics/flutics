@@ -170,6 +170,9 @@ func (s *Service) ReconcileIdPRoles(ctx context.Context, userID string) (granted
 			values ($1,$2,'user',$3) on conflict do nothing`, w.wsID, w.roleID, userID); err != nil {
 			return granted, revoked, err
 		}
+		if err := s.mirrorWorkspaceRoleBinding(ctx, s.DB, w.wsID, "user", userID, w.roleID); err != nil {
+			return granted, revoked, err
+		}
 		if _, err := s.DB.Exec(ctx, `insert into flutics.idp_role_grants(user_id, workspace_id, role_id, org_id, mapping_id, added_membership, binding_preexisting)
 			values ($1,$2,$3,$4,$5,$6,$7) on conflict (user_id, workspace_id, role_id) do update
 			set mapping_id = excluded.mapping_id`, userID, w.wsID, w.roleID, oid.String(), w.mappingID, addedMembership, bound); err != nil {
@@ -202,6 +205,9 @@ func (s *Service) ReconcileIdPRoles(ctx context.Context, userID string) (granted
 	for _, sr := range stale {
 		if _, err := s.DB.Exec(ctx, `delete from flutics.role_bindings
 			where workspace_id = $1 and subject_type = 'user' and subject_id = $2 and role_id = $3`, sr[0], userID, sr[1]); err != nil {
+			return granted, revoked, err
+		}
+		if err := s.deleteWorkspaceRoleBindingGrant(ctx, s.DB, sr[0], "user", userID, sr[1]); err != nil {
 			return granted, revoked, err
 		}
 		if _, err := s.DB.Exec(ctx, `delete from flutics.idp_role_grants

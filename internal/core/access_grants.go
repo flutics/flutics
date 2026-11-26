@@ -1,0 +1,130 @@
+package core
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+type grantDB interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+// mirrorWorkspaceRoleBinding inserts one access_grants row for a workspace binding (dual-write).
+func (s *Service) mirrorWorkspaceRoleBinding(ctx context.Context, q grantDB, wsID, subjectType, subjectID, roleID string) error {
+	if !s.Cfg.DualWriteAccessGrants() {
+		return nil
+	}
+	var orgID string
+	if err := q.QueryRow(ctx, `select org_id::text from flutics.workspaces where id = $1`, wsID).Scan(&orgID); err != nil {
+		return err
+	}
+	grantSubjectType := subjectType
+	grantSubjectID := subjectID
+	if subjectType == "group" {
+		if ogID, ok, err := s.orgGroupIDForWorkspaceGroup(ctx, q, orgID, subjectID); err != nil {
+			return err
+		} else if ok {
+			grantSubjectType = "org_group"
+			grantSubjectID = ogID
+		}
+	}
+	_, err := q.Exec(ctx, `insert into flutics.access_grants
+		(org_id, scope_type, scope_id, subject_type, subject_id, role_id)
+		values ($1, 'workspace', $2, $3, $4, $5)
+		on conflict do nothing`,
+		orgID, wsID, grantSubjectType, grantSubjectID, roleID)
+	return err
+}
+
+// deleteWorkspaceRoleBindingGrant removes the mirrored access_grants row for one binding.
+func (s *Service) deleteWorkspaceRoleBindingGrant(ctx context.Context, q grantDB, wsID, subjectType, subjectID, roleID string) error {
+	if !s.Cfg.DualWriteAccessGrants() {
+		return nil
+	}
+	var orgID string
+	if err := q.QueryRow(ctx, `select org_id::text from flutics.workspaces where id = $1`, wsID).Scan(&orgID); err != nil {
+		return err
+	}
+	grantSubjectType := subjectType
+	grantSubjectID := subjectID
+	if subjectType == "group" {
+		if ogID, ok, err := s.orgGroupIDForWorkspaceGroup(ctx, q, orgID, subjectID); err != nil {
+			return err
+		} else if ok {
+			grantSubjectType = "org_group"
+			grantSubjectID = ogID
+		}
+	}
+	_, err := q.Exec(ctx, `delete from flutics.access_grants
+		where org_id = $1 and scope_type = 'workspace' and scope_id = $2
+		  and subject_type = $3 and subject_id = $4 and role_id = $5`,
+		orgID, wsID, grantSubjectType, grantSubjectID, roleID)
+	return err
+}
+
+// syncWorkspaceSubjectAccessGrants mirrors workspace role_bindings into access_grants (dual-write).
+func (s *Service) syncWorkspaceSubjectAccessGrants(ctx context.Context, tx pgx.Tx, wsID, subjectType, subjectID string, roleIDs []string) error {
+	if !s.Cfg.DualWriteAccessGrants() {
+		return nil
+	}
+	var orgID string
+	if err := tx.QueryRow(ctx, `select org_id::text from flutics.workspaces where id = $1`, wsID).Scan(&orgID); err != nil {
+		return err
+	}
+	grantSubjectType := subjectType
+	grantSubjectID := subjectID
+	if subjectType == "group" {
+		if ogID, ok, err := s.orgGroupIDForWorkspaceGroup(ctx, tx, orgID, subjectID); err != nil {
+			return err
+		} else if ok {
+			grantSubjectType = "org_group"
+			grantSubjectID = ogID
+		}
+	}
+	if _, err := tx.Exec(ctx, `delete from flutics.access_grants
+		where org_id = $1 and scope_type = 'workspace' and scope_id = $2
+		  and subject_type = $3 and subject_id = $4`,
+		orgID, wsID, grantSubjectType, grantSubjectID); err != nil {
+		return err
+	}
+	for _, roleID := range roleIDs {
+		if _, err := tx.Exec(ctx, `insert into flutics.access_grants
+			(org_id, scope_type, scope_id, subject_type, subject_id, role_id)
+			values ($1, 'workspace', $2, $3, $4, $5)
+			on conflict do nothing`,
+			orgID, wsID, grantSubjectType, grantSubjectID, roleID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// orgGroupIDForWorkspaceGroup resolves a workspace group to an org_group when directory identity matches.
+func (s *Service) orgGroupIDForWorkspaceGroup(ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, orgID, groupID string) (ogID string, ok bool, err error) {
+	err = q.QueryRow(ctx, `
+		select og.id::text
+		from flutics.groups g
+		join flutics.org_groups og
+		  on og.org_id = g.org_id
+		 and og.source = g.source
+		 and coalesce(og.external_id, '') = coalesce(nullif(trim(g.external_id), ''), '')
+		 and og.slug = case
+		       when nullif(trim(g.external_id), '') is not null then
+		         lower(regexp_replace(regexp_replace(trim(g.external_id), '[^a-zA-Z0-9]+', '-', 'g'), '(^-+|-+$)', '', 'g'))
+		       else g.slug
+		     end
+		where g.id = $1 and g.org_id = $2
+		limit 1`, groupID, orgID).Scan(&ogID)
+	if err == pgx.ErrNoRows {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return ogID, true, nil
+}
