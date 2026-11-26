@@ -33,7 +33,7 @@ func TestPublishFluticsAppsChainPG(t *testing.T) {
 			t.Fatalf("%s publish: %v", app, err)
 		}
 	}
-	for _, app := range []string{"inventory", "sales", "inbox"} {
+	for _, app := range []string{"inventory", "sales", "billing", "inbox"} {
 		pub(app)
 	}
 }
