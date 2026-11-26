@@ -6,9 +6,13 @@
 - **Operator logs (cell):** Postgres-backed store for `http.access` and ERROR logs; cell admins query via `GET /_cell/v1/operator/logs` (Bearer cell token). Env `FLUTICS_OPERATOR_LOG_STORE` (default on) and `FLUTICS_OPERATOR_LOG_RETENTION_DAYS` (default 7).
 
 ### Fixed
+- **Publish (cell):** set transaction-local `flutics.org_id` at publish start so FORCE RLS tables (including `blobs`) accept inserts.
+- **Publish:** run query typecheck after `post_import_hooks` so hook-created objects are visible at prepare time.
 - **Publish:** `post_import_hooks` run with exporter export schemas on `search_path` so hooks can reference imported views unqualified.
 - **Publish:** Fresh-publish table hooks run as `post_import_hooks` after import privileges so hooks can use imported export views.
 - **Publish:** Fresh app publishes run table hooks after all `create_table` steps so early hooks can reference later tables.
+- **Publish (cell):** set transaction-local `flutics.org_id` at publish start so FORCE RLS tables (including `blobs`) accept inserts.
+- **Publish:** run query typecheck after `post_import_hooks` so hook-created objects are visible at prepare time.
 - **Publish:** Cyclic `ref` columns between two tables defer one FK to `add_foreign_key` after both exist (fixes fresh publish when create order would reference a table not yet created).
 - **Publish (cell):** Org-scoped control-plane inserts (including `apps`, `app_versions`, `app_audience`, `app_imports`, `data_grants`, and blob rows) set `org_id` from the request tenant instead of the column default; publish stores bundles inside the same transaction as app rows. Static audit `scripts/audit-org-inserts.sh` guards new inserts.
 - **Publish (cell):** Postgres bundle storage sets `org_id` on `flutics.blobs` inserts so FORCE RLS passes under the tenant connection; access logs label matched API routes via `statusWriter` instead of `unmatched` when middleware holds a different `*http.Request` than the mux.

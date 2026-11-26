@@ -14,6 +14,7 @@ import (
 
 	"github.com/flutics/flutics/internal/cluster"
 	"github.com/flutics/flutics/internal/manifest"
+	"github.com/flutics/flutics/internal/org"
 	"github.com/flutics/flutics/internal/rbac"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -355,11 +356,16 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	if s.Cfg.Cell.Mode {
+		if err := SetOrgLocal(ctx, tx, org.ID(writeOrg)); err != nil {
+			return nil, err
+		}
+	}
 	var bundleKey, bundleSum *string
 	if len(in.Bundle) > 0 {
 		k := fmt.Sprintf("%s/%s/app.js", appID, version)
 		if err := putBlobTx(ctx, tx, writeOrg, k, in.Bundle, "text/javascript"); err != nil {
-			return nil, err
+			return nil, errf(422, "store bundle: %v", pgMessage(err))
 		}
 		sum := sha256.Sum256(in.Bundle)
 		h := hex.EncodeToString(sum[:])
@@ -451,9 +457,6 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 			}
 		}
 	}
-	if err := typecheckQueries(ctx, tx, schema, vr.Compiled); err != nil {
-		return res, err
-	}
 	if err := syncImporterPrivileges(ctx, tx, appID); err != nil {
 		return nil, err
 	}
@@ -484,6 +487,9 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 		if err := execPlanStep(ctx, tx, st, n, m.Tables); err != nil {
 			return res, &Error{Status: 422, Msg: fmt.Sprintf("migration step %s %s failed: %v", st.Op, st.Target, pgMessage(err)), Detail: res}
 		}
+	}
+	if err := typecheckQueries(ctx, tx, schema, vr.Compiled); err != nil {
+		return res, err
 	}
 	if err := syncExporterPrivileges(ctx, tx, appID); err != nil {
 		return nil, err
