@@ -1352,7 +1352,7 @@ Settings. Upgrade every instance before rotating.
 | `FLUTICS_WEBHOOK_SIGNING_SECRET` | default HMAC secret for `call_webhook` requests |
 | `FLUTICS_WEBHOOK_SIGNING_SECRET_PREVIOUS` | unset; second `v1=` signature during webhook secret rotation |
 | `FLUTICS_GIT_WEBHOOK_SECRET` | enables `/hooks/git` |
-| `FLUTICS_GRANTS_V2` | `off` (default); `dual-write` mirrors `role_bindings` into `access_grants`; `read`/`write` switch the resolver (later releases). |
+| `FLUTICS_GRANTS_V2` | `off` (default); `dual-write` mirrors binding writes into `access_grants`; `read` resolves `rbac.Effective` from `access_grants` (enable after backfill); `write` is read + dual-write. |
 | `FLUTICS_DISABLE_RATE_LIMIT` | turns off all rate limits (tests only) |
 | `FLUTICS_SEED`, `FLUTICS_SEED_PASSWORD` | local seed data |
 | `FLUTICS_INSECURE_COOKIES` | drop the `Secure` cookie flag (plain-http hosts other than localhost) |
