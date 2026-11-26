@@ -220,6 +220,11 @@ func syncImporterPrivileges(ctx context.Context, q querier, importerID string) e
 		if !exists {
 			continue
 		}
+		var migrator string
+		if err := q.QueryRow(ctx, `select current_user`).Scan(&migrator); err != nil {
+			return err
+		}
+		mig := manifest.QuoteIdent(migrator)
 		if st == "approved" {
 			if _, err := q.Exec(ctx, fmt.Sprintf("grant usage on schema %s to %s", xs, role)); err != nil {
 				return err
@@ -227,8 +232,15 @@ func syncImporterPrivileges(ctx context.Context, q querier, importerID string) e
 			if _, err := q.Exec(ctx, fmt.Sprintf("grant select on %s to %s", view, role)); err != nil {
 				return err
 			}
+			// post_import_hooks run as current_user after reset role, not the app rt role.
+			if _, err := q.Exec(ctx, fmt.Sprintf("grant select on %s to %s", view, mig)); err != nil {
+				return err
+			}
 		} else {
 			if _, err := q.Exec(ctx, fmt.Sprintf("revoke all on %s from %s", view, role)); err != nil {
+				return err
+			}
+			if _, err := q.Exec(ctx, fmt.Sprintf("revoke all on %s from %s", view, mig)); err != nil {
 				return err
 			}
 		}
