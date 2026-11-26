@@ -90,3 +90,59 @@ exports:
 		t.Fatal("export view missing after republish")
 	}
 }
+
+// A CASCADE in an exporter hook must not silently remove an importer's view,
+// and a plain drop/create of a function an export uses must keep working.
+func TestRepublishHooksAroundExportViews(t *testing.T) {
+	f := setup(t)
+	ex := func(slug, cascade string) string {
+		return `manifest: 1
+name: Fn
+slug: ` + slug + `
+tables:
+  items:
+    columns: { title: { type: text } }
+    hooks:
+      - "drop function if exists {schema}.up(text) ` + cascade + `"
+      - "create function {schema}.up(v text) returns text language sql immutable as 'select upper(v)'"
+exports:
+  - name: items_v1
+    visibility: protected
+    share_with: [app:imp-fn]
+    sql: select id, up(title) as title from items where deleted_at is null
+    columns: { id: uuid, title: text }
+`
+	}
+	base := func(slug string) string {
+		return "manifest: 1\nname: Fn\nslug: " + slug + "\ntables:\n  items:\n    columns: { title: { type: text } }\n"
+	}
+	pub := func(y string) error {
+		_, err := f.publish(t, f.wsA, f.owner, y)
+		return err
+	}
+	// No dependents: republishing works although the export view uses the function.
+	for _, y := range []string{base("solo-fn"), ex("solo-fn", ""), ex("solo-fn", "")} {
+		must(t, pub(y))
+	}
+	must(t, pub(base("ex-fn")))
+	must(t, pub(ex("ex-fn", "cascade")))
+	must(t, pub(`manifest: 1
+name: Imp
+slug: imp-fn
+imports: [ex-fn.items_v1]
+tables:
+  settings:
+    columns: { note: { type: text } }
+    hooks:
+      - "create or replace view {schema}.seen as select id from items_v1"
+`))
+	err := pub(ex("ex-fn", "cascade"))
+	if err == nil || status(err) != 422 || !strings.Contains(err.Error(), "imp-fn") {
+		t.Fatalf("want 422 naming importer, got %v", err)
+	}
+	var found bool
+	must(t, f.s.DB.QueryRow(ctx, `select exists(select 1 from pg_views where viewname = 'seen')`).Scan(&found))
+	if !found {
+		t.Fatal("importer view was dropped")
+	}
+}

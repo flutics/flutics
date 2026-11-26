@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -409,6 +410,22 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 		seenExporter[im.exporter.ID] = true
 		exportImporterIDs = append(exportImporterIDs, im.exporter.ID)
 	}
+	deps, err := exportDependents(ctx, tx, n.ExportSchema)
+	if err != nil {
+		return nil, err
+	}
+	// Hooks may redefine what a view reads, so free every export view nothing
+	// depends on; the export steps recreate it.
+	if old != nil && slices.ContainsFunc(plan.Steps, func(st manifest.Step) bool { return st.Op == "migrate_data" || st.Op == "rename_table" }) {
+		for _, e := range old.AllExports() {
+			if e.Kind != "view" || slices.ContainsFunc(deps, func(d exportDependent) bool { return d.export == e.Name }) {
+				continue
+			}
+			if _, err := tx.Exec(ctx, "drop view if exists "+manifest.QuoteIdent(n.ExportSchema)+"."+manifest.QuoteIdent(e.Name)); err != nil {
+				return nil, err
+			}
+		}
+	}
 	var postImport []manifest.Step
 	for _, st := range plan.Steps {
 		if st.Op == "post_import_hooks" {
@@ -500,6 +517,9 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 		if err := execPlanStep(ctx, tx, st, n, m.Tables); err != nil {
 			return res, &Error{Status: 422, Msg: fmt.Sprintf("migration step %s %s failed: %v", st.Op, st.Target, pgMessage(err)), Detail: res}
 		}
+	}
+	if err := checkDependentsSurvive(ctx, tx, n, deps); err != nil {
+		return res, err
 	}
 	if err := typecheckQueries(ctx, tx, schema, vr.Compiled); err != nil {
 		return res, err
