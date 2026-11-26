@@ -594,9 +594,7 @@ func (s *Server) deleteAdminOAuthClient(c *Ctx) error {
 }
 
 func oauthUnknownClientMessage(clientID, reason string) string {
-	if reason != "" && reason != "not found" && reason != "not registered in this organization" && reason != "client disabled" {
-		return "unknown client: " + reason
-	}
+	_ = reason // server log only; do not echo lookup/CIMD details to clients
 	if core.IsOAuthCIMDClientID(clientID) {
 		return "unknown client: use a reachable HTTPS client metadata document whose client_id matches the URL, or register via dynamic client registration"
 	}
