@@ -6,6 +6,7 @@
 - **Operator logs (cell):** Postgres-backed store for `http.access` and ERROR logs; cell admins query via `GET /_cell/v1/operator/logs` (Bearer cell token). Env `FLUTICS_OPERATOR_LOG_STORE` (default on) and `FLUTICS_OPERATOR_LOG_RETENTION_DAYS` (default 7).
 
 ### Fixed
+- **Publish:** `post_import_hooks` run with exporter export schemas on `search_path` so hooks can reference imported views unqualified.
 - **Publish:** Fresh-publish table hooks run as `post_import_hooks` after import privileges so hooks can use imported export views.
 - **Publish:** Fresh app publishes run table hooks after all `create_table` steps so early hooks can reference later tables.
 - **Publish:** Cyclic `ref` columns between two tables defer one FK to `add_foreign_key` after both exist (fixes fresh publish when create order would reference a table not yet created).
