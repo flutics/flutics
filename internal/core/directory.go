@@ -805,8 +805,9 @@ func (s *Service) CreateGroup(ctx context.Context, wsID, name, desc, source stri
 		return nil, errf(400, "name is required")
 	}
 	var id string
-	err := s.DB.QueryRow(ctx, `insert into flutics.groups(workspace_id, name, slug, description, source, external_id, synced_at)
-		values ($1,$2,$3,$4,$5,$6, case when $5 in ('scim','oidc','google') then now() end) returning id`, wsID, name, Slugify(name), desc, source, externalID).Scan(&id)
+	err := s.DB.QueryRow(ctx, `insert into flutics.groups(workspace_id, org_id, name, slug, description, source, external_id, synced_at)
+		select $1, w.org_id, $2, $3, $4, $5, $6, case when $5 in ('scim','oidc','google') then now() end
+		from flutics.workspaces w where w.id = $1 returning id`, wsID, name, Slugify(name), desc, source, externalID).Scan(&id)
 	if isUnique(err) {
 		return nil, errf(409, "a group with this name already exists")
 	}
@@ -891,7 +892,8 @@ func (s *Service) setGroupMembers(ctx context.Context, wsID, groupID string, use
 			if !inWS {
 				continue
 			}
-		} else if _, err := tx.Exec(ctx, `insert into flutics.workspace_members(workspace_id, user_id) values ($1,$2) on conflict do nothing`, wsID, u); err != nil {
+		} else if _, err := tx.Exec(ctx, `insert into flutics.workspace_members(workspace_id, user_id, source, org_id)
+			select $1, $2, 'local', w.org_id from flutics.workspaces w where w.id = $1 on conflict do nothing`, wsID, u); err != nil {
 			return errf(400, "unknown user %s", u)
 		}
 		if _, err := tx.Exec(ctx, `insert into flutics.group_members(group_id, user_id, org_id)
