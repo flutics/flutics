@@ -395,3 +395,53 @@ func TestActionsExposedByDefault(t *testing.T) {
 		t.Fatal("agent: read exposed an action")
 	}
 }
+
+func TestToolNamesNeverCollide(t *testing.T) {
+	app := appFromYAML(t, deskYAML+`  - id: notes
+    kind: insert_data
+    table: notes
+    args: { title: {} }
+  - id: notes_action
+    kind: insert_data
+    table: notes
+    args: { title: {} }
+queries:
+  - id: notes
+    sql: "select id from notes order by id"
+`)
+	check := func() {
+		t.Helper()
+		tools := Build(BuildInput{Perms: member(), Settings: DefaultSettings(), Apps: []App{app}})
+		seen := map[string]bool{}
+		for _, tool := range tools {
+			if seen[tool.Name] {
+				t.Fatalf("duplicate tool name: %v", names(tools))
+			}
+			seen[tool.Name] = true
+		}
+		for id, want := range map[string]string{"notes": "desk__notes_action_action", "notes_action": "desk__notes_action"} {
+			if a := Find(tools, "desk", Action, id); a == nil || a.Name != want {
+				t.Fatalf("action %s: want name %s, got %v", id, want, names(tools))
+			}
+		}
+	}
+	check()
+	// Hiding the query must not hand its tool name to the write.
+	off := false
+	app.Manifest.Queries[0].Agent = &off
+	check()
+}
+
+func TestImportedActionNameYieldsToLocalIDs(t *testing.T) {
+	crm := appFromYAML(t, crmImporterYAML+`actions:
+  - id: billing__charge
+    kind: insert_data
+    table: deals
+    args: { title: {} }
+`)
+	tools := Build(BuildInput{Perms: member(), Settings: DefaultSettings(), Apps: []App{crm, appFromYAML(t, billingYAML)}})
+	local, imported := Find(tools, "crm", Action, "billing__charge"), Find(tools, "crm", Action, "billing.charge")
+	if local == nil || imported == nil || local.Name != "crm__billing__charge" || imported.Name != "crm__billing__charge_action" {
+		t.Fatalf("tools = %v", names(tools))
+	}
+}

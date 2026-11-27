@@ -389,7 +389,9 @@ Builder tools: `get_manifest_schema`, `scaffold_app`, `validate_manifest`,
 **Per-app tools.** Every app's manifest queries and actions also become typed
 tools named `<app-slug>__<query-or-action>` (for example
 `sales-crm__my_open_deals`). Names over 64 characters are shortened with a
-stable hash; the full name stays in the tool title. `describe_app` returns one
+stable hash; the full name stays in the tool title. When an action has the same
+id as a query, the query keeps the name and the action tool gets an `_action`
+suffix. `describe_app` returns one
 app's exposed queries and actions with generated input/output schemas,
 annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`,
 `openWorldHint`) and descriptions, without SQL or RLS text. `list_apps` reports

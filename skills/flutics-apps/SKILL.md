@@ -263,7 +263,8 @@ actions:
 
 Every published query and action can become a typed MCP tool named
 `<app-slug>__<id>`. The default exposes every query and action. Set
-`agent: read` to expose queries only, or `agent: none` to hide the app from
+`agent: read` to expose queries only (an action sharing a query's id gets an
+`_action` suffix on its tool name), or `agent: none` to hide the app from
 agents. Per item, `agent: true|false` overrides the app default. Agents act as
 the signed-in user: permissions, `require` groups and RLS apply. For a `file`
 argument, agents call `upload_file` and pass the returned id.

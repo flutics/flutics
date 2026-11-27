@@ -139,6 +139,7 @@ func Build(in BuildInput) []*Tool {
 		if !canWrite {
 			continue
 		}
+		names := newNames(app.Slug, m)
 		for _, a := range m.Actions {
 			if !m.ActionExposed(a) {
 				continue
@@ -146,7 +147,11 @@ func Build(in BuildInput) []*Tool {
 			if a.Require != "" && !groups[strings.ToLower(a.Require)] {
 				continue
 			}
-			out = append(out, actionTool(app, appName, a, in.Settings.ConfirmDestructive))
+			t := actionTool(app, appName, a, in.Settings.ConfirmDestructive)
+			if names.queries[t.Name] {
+				t.Name = names.free(a.ID)
+			}
+			out = append(out, t)
 		}
 		// Imported actions are tools of the importing app (`<app-slug>__<id>`
 		// with the dotted import ref as id) so they pass through exactly the
@@ -174,10 +179,47 @@ func Build(in BuildInput) []*Tool {
 			if a.Require != "" && !groups[strings.ToLower(a.Require)] {
 				continue
 			}
-			out = append(out, importedActionTool(app, appName, ex, a, ref, in.Settings.ConfirmDestructive))
+			t := importedActionTool(app, appName, ex, a, ref, in.Settings.ConfirmDestructive)
+			if names.queries[t.Name] || names.actions[t.Name] {
+				t.Name = names.free(strings.ReplaceAll(ref, ".", "__"))
+			}
+			names.actions[t.Name] = true
+			out = append(out, t)
 		}
 	}
 	return out
+}
+
+// toolNames tracks one app's MCP tool names. Query ids, action ids and import
+// refs are separate namespaces in a manifest but one namespace over MCP, where a
+// duplicate name silently replaces the earlier tool. Names are reserved from the
+// whole manifest, not from what this caller sees, so a name never changes
+// between a read and a write for different callers.
+type toolNames struct {
+	app              string
+	queries, actions map[string]bool
+}
+
+func newNames(app string, m *manifest.Manifest) toolNames {
+	n := toolNames{app: app, queries: map[string]bool{}, actions: map[string]bool{}}
+	for _, q := range m.Queries {
+		n.queries[manifest.AgentToolName(app, q.ID)] = true
+	}
+	for _, a := range m.Actions {
+		n.actions[manifest.AgentToolName(app, a.ID)] = true
+	}
+	return n
+}
+
+// free returns the first "_action" suffixed name that nothing else uses.
+func (n toolNames) free(id string) string {
+	for {
+		id += "_action"
+		if name := manifest.AgentToolName(n.app, id); !n.queries[name] && !n.actions[name] {
+			n.actions[name] = true
+			return name
+		}
+	}
 }
 
 // resolveImportedAction resolves an app's "<exporter>.<action>" import to the
