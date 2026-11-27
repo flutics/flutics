@@ -384,12 +384,14 @@ into **Acme Sales** to try them in the shell.
 
 Builder tools: `get_manifest_schema`, `scaffold_app`, `validate_manifest`,
 `publish_app`, `apply_config`, `list_workspaces`, `list_apps` (compact: `folder_path`, `shared_from`, effective `level`), `search_apps`,
-`run_query`, `run_action` (official Go SDK v1.8).
+`run_query`, `run_action`, `upload_file` (official Go SDK v1.8).
 
 **Per-app tools.** Every app's manifest queries and actions also become typed
 tools named `<app-slug>__<query-or-action>` (for example
 `sales-crm__my_open_deals`). Names over 64 characters are shortened with a
-stable hash; the full name stays in the tool title. `describe_app` returns one
+stable hash; the full name stays in the tool title. When an action has the same
+id as a query, the query keeps the name and the action tool gets an `_action`
+suffix. `describe_app` returns one
 app's exposed queries and actions with generated input/output schemas,
 annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`,
 `openWorldHint`) and descriptions, without SQL or RLS text. `list_apps` reports
@@ -397,9 +399,15 @@ how many queries and actions each app exposes.
 
 Exposure is the intersection of the user's permissions (`apps:read`,
 `apps:execute`), the token's scopes, the manifest `agent` flags and the
-workspace admin switches. `agent: read` (the default) exposes queries,
-`agent: all` also exposes actions, `agent: none` hides the app; per-item
-`agent: true|false` overrides, and actions are opt-in. `agent: {confirm: true}`
+workspace admin switches. By default (no `agent` setting, or `agent: all`) every
+query and action is exposed, so every action kind is callable by agents.
+`agent: read` exposes queries only, `agent: none` hides the app; per-item
+`agent: true|false` overrides. A call runs with the caller's permissions and row
+level security, like the same action in the shell. Agents also see only the
+items whose `require` group they belong to. Users who reach an app only through
+a share cannot use it over MCP. Every action tool
+except `insert_data` carries `destructiveHint`. For a file argument, call
+`upload_file` (base64 content) and pass the returned id. `agent: {confirm: true}`
 (or **Confirm destructive actions** in settings) makes the server ask the MCP
 client to confirm before a write; clients without elicitation get an error that
 points at the shell. Add `description` to queries, actions and their args: they
@@ -409,8 +417,8 @@ agent-exposed item has no description or an exposed query has no `order by`.
 
 Imported actions (`imports: [crm.create_deal]`) are tools of the importing app
 (named `<app>__crm__create_deal`, id `crm.create_deal`) and take the same path
-as local actions: the importing app must expose actions (`agent: all`), the
-exporter must expose the action (`agent: all` or `agent: true`), and the
+as local actions: the importing app must expose actions (not `agent: read` or
+`none`), the exporter must expose the action, and the
 workspace switches, `agent:app:<slug>` scopes (both apps), group requirements
 and confirmation rules apply before anything runs. Imports still need an
 approved grant; the runtime enforces that separately.
@@ -444,7 +452,9 @@ page filters by **Agent calls** and **Client**.
 **REST endpoints** (same checks as MCP):
 `GET /api/v1/workspaces/{ws}/agent/tools` (list, with `?tools=`),
 `POST /api/v1/workspaces/{ws}/agent/call` (`{app, kind, id, args, cursor?,
-confirmed?}`), and `GET|PUT /api/v1/workspaces/{ws}/agent/settings` (admins).
+confirmed?}`), `POST /api/v1/workspaces/{ws}/agent/upload` (`{app, action,
+field, filename, content_base64}`), and
+`GET|PUT /api/v1/workspaces/{ws}/agent/settings` (admins).
 
 **Over HTTP, built into the server.** `flutics-server` serves MCP (Streamable
 HTTP) at `/mcp` on the main origin, on by default (`MCP_SERVER_ENABLED=false`

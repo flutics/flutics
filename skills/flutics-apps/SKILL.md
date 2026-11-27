@@ -262,12 +262,15 @@ actions:
 ### Agent access
 
 Every published query and action can become a typed MCP tool named
-`<app-slug>__<id>`. The default is `agent: read`: queries are exposed, actions
-are not. Set `agent: all` to expose actions too, or `agent: none` to hide the
-app from agents. Per item, `agent: true|false` overrides the app default.
+`<app-slug>__<id>`. The default exposes every query and action. Set
+`agent: read` to expose queries only (an action sharing a query's id gets an
+`_action` suffix on its tool name), or `agent: none` to hide the app from
+agents. Per item, `agent: true|false` overrides the app default. Agents act as
+the signed-in user: permissions, `require` groups and RLS apply. For a `file`
+argument, agents call `upload_file` and pass the returned id.
 
 ```yaml
-agent: read                 # read (default) | all | none
+agent: all                  # all (default) | read | none
 
 queries:
   - id: my_open_deals
@@ -281,7 +284,6 @@ actions:
     description: Change the stage or amount of a deal
     kind: merge_data
     table: deals
-    agent: true             # writes are opt-in
     args:
       id: { description: Deal id from my_open_deals }
       stage: { optional: true, description: New stage }
@@ -308,9 +310,9 @@ actions:
   access → Confirm destructive actions**) makes the server ask the MCP client
   to confirm before running it.
 - Imported actions are tools of the importing app (for example
-  `<app>__crm__create_deal`). Both apps must opt in: the importer needs
-  `agent: all`, and the exporter must expose the action (`agent: all` or
-  `agent: true`). Workspace switches, `agent:app:<slug>` scopes (both apps),
+  `<app>__crm__create_deal`). Both apps must allow it: neither the importer nor
+  the exporter may hide actions (`agent: read` or `none`, or `agent: false` on
+  the exported action). Workspace switches, `agent:app:<slug>` scopes (both apps),
   group requirements and confirmation rules apply just like local actions.
 - Workspace admins can turn agent access off, turn writes off, or hide one app
   under **Settings → Workspace → Agent access**. Tokens can be limited with

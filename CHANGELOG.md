@@ -2,7 +2,17 @@
 
 ## Unreleased
 
+### Changed
+- **MCP (breaking default):** apps without an `agent` setting now expose their actions to agents, not only queries, including `delete_data`, `call_webhook` and `transaction` actions. Upgrading changes already published apps. Set `agent: read` (queries only) or `agent: false` on an action to keep it hidden. Permissions, token scopes, workspace switches, `require` groups and RLS are unchanged.
+- **MCP:** more workspaces can pass the 60 per-app tool cap. The default list then holds the generic tools and pinned apps only; use `?tools=apps` for every tool.
+
+### Fixed
+- **MCP:** `merge_data` tools require only their key arguments, optional enum arguments accept `null`, and a `null` optional file argument is treated as no file (on `merge_data` it clears the stored file reference).
+- **MCP:** an action with the same id as a query no longer replaces the query tool; the action tool gets an `_action` suffix.
+- **MCP:** `?tools=apps` now lists every per-app tool, and `describe_app` and `search_apps` cover apps past the 60-tool cap.
+
 ### Added
+- **MCP:** `upload_file` stages a file for an action's file argument (`POST /api/v1/workspaces/{ws}/agent/upload`).
 - **Tests:** `TestPublishFluticsAppsChainPG` includes billing (run via `scripts/test-db.sh` with `FLUTICS_APPS_ROOT`; PG16 export coverage in `flutics-apps` `export-sql-pg16` job).
 - **Operator logs (cell):** Postgres-backed store for `http.access` and ERROR logs; cell admins query via `GET /_cell/v1/operator/logs` (Bearer cell token). Env `FLUTICS_OPERATOR_LOG_STORE` (default on) and `FLUTICS_OPERATOR_LOG_RETENTION_DAYS` (default 7).
 

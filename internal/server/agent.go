@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 	"time"
@@ -196,13 +197,8 @@ func (s *Server) agentCall(c *Ctx) error {
 			Msg:    "this action needs explicit confirmation",
 			Detail: map[string]any{"app": app.Slug, "action": in.ID, "description": t.Description}}
 	}
-	budget := settings.BudgetPerHour
-	if budget <= 0 {
-		budget = core.DefaultAgentSettings().BudgetPerHour
-	}
-	if !s.Svc.Limiter.Allow(ctx, core.AgentBudgetKey(c.P.UserID, agentTokenID(c.P)), budget, time.Hour) {
-		e := &core.Error{Status: 429, Code: "rate_limited", Msg: "agent tool budget exceeded (retry after an hour)", RetryAfter: 3600}
-		return e
+	if err := s.spendAgentBudget(c, settings); err != nil {
+		return err
 	}
 	id, err := s.runtimeIdentity(c, c.WS.ID)
 	if err != nil {
@@ -249,6 +245,76 @@ func (s *Server) agentCall(c *Ctx) error {
 	meta := map[string]any{"app": app.Slug, "kind": kind, "id": in.ID, "rows": res.RowCount, "ms": time.Since(start).Milliseconds()}
 	s.Svc.Audit(ctx, c.WS.ID, c.P.UserID, "", "agent.call", app.Slug+"."+in.ID, meta)
 	return c.OK(out)
+}
+
+// agentUploadIn is POST /api/v1/workspaces/{ws}/agent/upload.
+type agentUploadIn struct {
+	App      string `json:"app"`
+	Action   string `json:"action"`
+	Field    string `json:"field"`
+	Filename string `json:"filename"`
+	Content  []byte `json:"content_base64"`
+}
+
+// agentUpload stages a file for a file argument of an agent-exposed action. The
+// action must be in the caller's tool list, so the same exposure, scope and
+// permission checks apply as for running it.
+func (s *Server) agentUpload(c *Ctx) error {
+	var in agentUploadIn
+	// Not c.Bind: its 1 MiB cap is below the upload limit. The server middleware
+	// already caps the request body.
+	if err := json.NewDecoder(c.R.Body).Decode(&in); err != nil {
+		return &core.Error{Status: 400, Msg: "invalid JSON body or file too large"}
+	}
+	if in.App == "" || in.Action == "" || in.Field == "" || len(in.Content) == 0 {
+		return &core.Error{Status: 400, Msg: "app, action, field and content_base64 are required"}
+	}
+	ctx := c.R.Context()
+	app, err := s.Svc.FindAppInWorkspace(ctx, core.WorkspaceID(c.WS.ID), in.App)
+	if err != nil {
+		return core.ErrNotFound
+	}
+	if err := s.ensureRTApp(ctx, app); err != nil {
+		return err
+	}
+	tools, _, settings, _, err := s.agentRegistry(c, false)
+	if err != nil {
+		return err
+	}
+	if agenttools.Find(tools, app.Slug, agenttools.Action, in.Action) == nil {
+		return &core.Error{Status: 404, Code: "not_exposed", Msg: "this action is not exposed to agents"}
+	}
+	if err := s.spendAgentBudget(c, settings); err != nil {
+		return err
+	}
+	if !s.Svc.Limiter.Allow(ctx, "upload:ip:"+s.clientIP(c.R), 30, time.Minute) {
+		return &core.Error{Status: 429, Code: "rate_limited", Msg: "rate limit exceeded"}
+	}
+	policy, err := s.Svc.UploadPolicyFor(ctx, app.ID, in.Action, in.Field)
+	if err != nil {
+		return err
+	}
+	id, err := s.runtimeIdentity(c, c.WS.ID)
+	if err != nil {
+		return err
+	}
+	uploadID, err := s.Svc.StageUpload(ctx, app.ID, in.Action, in.Field, in.Filename, "", bytes.NewReader(in.Content), policy, id)
+	if err != nil {
+		return err
+	}
+	return c.OK(map[string]any{"id": uploadID})
+}
+
+// spendAgentBudget counts one tool call against the token's hourly budget.
+func (s *Server) spendAgentBudget(c *Ctx, settings core.AgentSettings) error {
+	budget := settings.BudgetPerHour
+	if budget <= 0 {
+		budget = core.DefaultAgentSettings().BudgetPerHour
+	}
+	if !s.Svc.Limiter.Allow(c.R.Context(), core.AgentBudgetKey(c.P.UserID, agentTokenID(c.P)), budget, time.Hour) {
+		return &core.Error{Status: 429, Code: "rate_limited", Msg: "agent tool budget exceeded (retry after an hour)", RetryAfter: 3600}
+	}
+	return nil
 }
 
 // trimAgentResult keeps one tool result under the configured byte cap and
