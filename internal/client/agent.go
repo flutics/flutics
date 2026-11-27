@@ -107,3 +107,12 @@ func JSONMap(v any) map[string]any {
 	json.Unmarshal(b, &out)
 	return out
 }
+
+// AgentUpload stages a file for an agent-exposed action and returns {id}.
+func (c *Client) AgentUpload(w, app, action, field, filename string, content []byte) (map[string]any, error) {
+	var out map[string]any
+	err := c.Do("POST", ws(w)+"/agent/upload", map[string]any{
+		"app": app, "action": action, "field": field, "filename": filename, "content_base64": content,
+	}, &out)
+	return out, err
+}

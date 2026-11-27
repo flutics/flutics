@@ -100,6 +100,7 @@ func (s *Server) buildRoutes() []Route {
 		// agent access (per-app tools, calls and admin switches)
 		{"GET", ws + "/agent/tools", User, rbac.AppsRead, s.agentTools},
 		{"POST", ws + "/agent/call", User, rbac.AppsRead + "|" + rbac.AppsExecute, s.agentCall},
+		{"POST", ws + "/agent/upload", User, rbac.AppsExecute, s.agentUpload},
 		{"GET", ws + "/agent/settings", User, rbac.WorkspacesUpdate, s.agentSettingsGet},
 		{"PUT", ws + "/agent/settings", Session, rbac.WorkspacesUpdate, s.agentSettingsPut},
 		{"POST", ws + "/config/apply", User, rbac.WorkspacesUpdate, s.applyWorkspaceConfig},

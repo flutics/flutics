@@ -13,6 +13,7 @@ package agenttools
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -138,6 +139,7 @@ func Build(in BuildInput) []*Tool {
 		if !canWrite {
 			continue
 		}
+		names := newNames(app.Slug, m)
 		for _, a := range m.Actions {
 			if !m.ActionExposed(a) {
 				continue
@@ -145,14 +147,18 @@ func Build(in BuildInput) []*Tool {
 			if a.Require != "" && !groups[strings.ToLower(a.Require)] {
 				continue
 			}
-			out = append(out, actionTool(app, appName, a, in.Settings.ConfirmDestructive))
+			t := actionTool(app, appName, a, in.Settings.ConfirmDestructive)
+			if names.queries[t.Name] {
+				t.Name = names.free(a.ID)
+			}
+			out = append(out, t)
 		}
 		// Imported actions are tools of the importing app (`<app-slug>__<id>`
 		// with the dotted import ref as id) so they pass through exactly the
 		// same scope, admin-switch, manifest and confirmation checks as local
-		// actions. Both apps must opt in: the importer must expose actions
-		// (agent: all) and the exporter must expose the action (its own agent
-		// mode, per-action flag, admin switch and token app scope).
+		// actions. Both apps must allow it: the importer must expose actions
+		// (not agent: read) and the exporter must expose the action (its own
+		// agent mode, per-action flag, admin switch and token app scope).
 		if m.AgentMode() != manifest.AgentAll {
 			continue
 		}
@@ -173,10 +179,47 @@ func Build(in BuildInput) []*Tool {
 			if a.Require != "" && !groups[strings.ToLower(a.Require)] {
 				continue
 			}
-			out = append(out, importedActionTool(app, appName, ex, a, ref, in.Settings.ConfirmDestructive))
+			t := importedActionTool(app, appName, ex, a, ref, in.Settings.ConfirmDestructive)
+			if names.queries[t.Name] || names.actions[t.Name] {
+				t.Name = names.free(strings.ReplaceAll(ref, ".", "__"))
+			}
+			names.actions[t.Name] = true
+			out = append(out, t)
 		}
 	}
 	return out
+}
+
+// toolNames tracks one app's MCP tool names. Query ids, action ids and import
+// refs are separate namespaces in a manifest but one namespace over MCP, where a
+// duplicate name silently replaces the earlier tool. Names are reserved from the
+// whole manifest, not from what this caller sees, so a name never changes
+// between a read and a write for different callers.
+type toolNames struct {
+	app              string
+	queries, actions map[string]bool
+}
+
+func newNames(app string, m *manifest.Manifest) toolNames {
+	n := toolNames{app: app, queries: map[string]bool{}, actions: map[string]bool{}}
+	for _, q := range m.Queries {
+		n.queries[manifest.AgentToolName(app, q.ID)] = true
+	}
+	for _, a := range m.Actions {
+		n.actions[manifest.AgentToolName(app, a.ID)] = true
+	}
+	return n
+}
+
+// free returns the first "_action" suffixed name that nothing else uses.
+func (n toolNames) free(id string) string {
+	for {
+		id += "_action"
+		if name := manifest.AgentToolName(n.app, id); !n.queries[name] && !n.actions[name] {
+			n.actions[name] = true
+			return name
+		}
+	}
 }
 
 // resolveImportedAction resolves an app's "<exporter>.<action>" import to the
@@ -293,7 +336,7 @@ func newActionTool(appSlug, appName, id, name, fullName string, a *manifest.Acti
 		Kind:          Action,
 		ActionKind:    a.Kind,
 		ID:            id,
-		InputSchema:   inputSchema(a.Args),
+		InputSchema:   actionInputSchema(a),
 		OutputSchema:  actionOutputSchema(),
 		Confirm:       a.AgentConfirm || (confirmDestructive && isDestructive(a.Kind)),
 		RequiresGroup: a.Require,
@@ -442,6 +485,22 @@ func inputSchema(args []*manifest.Arg) *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "object", Properties: props, Required: required}
 }
 
+// actionInputSchema matches the runtime's merge_data semantics: omitted columns
+// stay unchanged, so only key arguments are required and other arguments carry
+// no default (MCP servers write schema defaults into the call).
+func actionInputSchema(a *manifest.Action) *jsonschema.Schema {
+	s := inputSchema(a.Args)
+	if a.Kind == "merge_data" {
+		s.Required = slices.DeleteFunc(s.Required, func(name string) bool { return !slices.Contains(a.Key, name) })
+		for name, p := range s.Properties {
+			if !slices.Contains(a.Key, name) {
+				p.Default = nil
+			}
+		}
+	}
+	return s
+}
+
 func argSchema(a *manifest.Arg) *jsonschema.Schema {
 	desc := manifest.SanitizeDescription(a.Description, manifest.MaxArgDescription)
 	optional := a.Optional || a.Default != nil
@@ -484,7 +543,7 @@ func argSchema(a *manifest.Arg) *jsonschema.Schema {
 	case "file":
 		base.Type = "string"
 		if desc == "" {
-			base.Description = "Uploaded file id"
+			base.Description = "Uploaded file id (from upload_file)"
 		}
 	default:
 		base.Type = "string"
@@ -497,6 +556,9 @@ func argSchema(a *manifest.Arg) *jsonschema.Schema {
 	if optional && base.Type != "" {
 		base.Types = []string{base.Type, "null"}
 		base.Type = ""
+		if base.Enum != nil {
+			base.Enum = append(base.Enum, nil)
+		}
 	}
 	return base
 }

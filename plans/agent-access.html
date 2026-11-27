@@ -27,7 +27,7 @@
   </header>
   <main>
     <div class="card">
-      <div class="meta"><span class="tag progress">In progress</span><span>Remote MCP and per-app tools shipped; tool-list notifications and per-token budgets remain</span><span>Updated 2026-11-14</span></div>
+      <div class="meta"><span class="tag progress">In progress</span><span>Remote MCP and per-app tools shipped; tool-list notifications and per-token budgets remain</span><span>Updated 2026-11-27</span></div>
       <h1>Agent access to every app</h1>
       <p class="lead">Every published app is usable from Cursor, Claude and other MCP clients without extra code: Flutics’s own MCP server turns each app’s manifest queries and actions into tools for the signed-in user, under the same RBAC, RLS and rate limits as the shell.</p>
       <div class="stats">
@@ -62,6 +62,7 @@
         <li><strong>Shipped 2026-10-08:</strong> <code>flutics-server</code> serves the same tools over Streamable HTTP at <code>/mcp</code> on the main origin, on by default (<code>MCP_SERVER_ENABLED=false</code> disables it). Auth is the API’s: <code>Authorization: Bearer</code> PAT, or a browser session with CSRF header and same-origin <code>Origin</code>; <code>401</code> carries <code>WWW-Authenticate: Bearer</code>. Stateless mode (no <code>Mcp-Session-Id</code>, JSON responses): every request builds a server for the caller, so any instance answers (tested by initializing on one instance and calling tools on another). Tools call the API handlers in-process, so RBAC, RLS, rate limits (600/min per user on <code>/mcp</code>) and events are unchanged. <code>publish_app</code> takes <code>manifest</code> + <code>files</code> and bundles in memory (no filesystem; only relative imports and toolchain packages); <code>dir</code> is rejected over HTTP. Still on Go SDK v1.0.0 (protocol 2025-06-18).</li>
         <li><strong>End-to-end test 2026-10-08</strong> (official Python SDK over the public demo’s <code>/mcp</code>, workspace-bound PATs): the Roadmap app was published with <code>validate_manifest</code> and <code>publish_app</code> (dry run, then apply) and its 57 cards loaded with <code>run_action</code>; a project-manager session (summary, moves, new cards, owners, activity) and member permission checks ran over MCP only. Fixed on the way: <code>list_workspaces</code> showed every workspace and the role’s full permissions to a bound, scoped token; HTTP tool schemas offered <code>dir</code> and CLI wording; RLS errors on insert named no table (now include the table). Gaps found: see <a href="#ergonomics">MCP ergonomics</a>; multi-step writes (move plus activity log) need <a href="transactions.html#actions">transaction actions</a>; <code>get_app</code> returns the raw manifest instead of a description of queries and actions (phase 1 / <code>describe_app</code>). Arg <code>description</code> fields in the manifest are silently dropped by the parser today.</li>
         <li>Shipped 2026-11-06: per-app generated tools, scoped agent access and destructive-action confirmation. Remaining: tool-list change notifications and per-token budgets.</li>
+        <li>Shipped 2026-11-27: actions are exposed by default, <code>upload_file</code> covers file arguments, and <code>?tools=apps</code> lists every tool. Not covered: share-only users cannot use MCP.</li>
       </ul>
     </div>
 
@@ -125,17 +126,17 @@
 
     <div class="card">
       <h2 id="manifest">Manifest opt-in / opt-out <a class="anchor" href="#manifest">#</a></h2>
-<pre><code>agent: read             # app default: read (default) | all | none
+<pre><code>agent: all              # app default: all (default) | read | none
 
 queries:
   - id: my_open_deals
     description: Deals I own that are still open
-    # agent not set → follows the app default (read: exposed)
+    # agent not set → follows the app default (all: exposed)
 
 actions:
   - id: update_deal
     description: Change stage, amount or close date of a deal
-    agent: true           # writes are exposed only when opted in (or agent: all)
+    agent: true           # exposed even under agent: read
     args:
       id:    { description: Deal id from list_deals or my_open_deals }
       stage: { optional: true }
@@ -143,7 +144,7 @@ actions:
   - id: delete_deal
     agent: false          # never exposed to agents, whatever the app default</code></pre>
       <ul>
-        <li><code>read</code> exposes queries, not actions. <code>all</code> exposes both. <code>none</code> hides the app from agents (generic tools included). Per-item <code>agent: true|false</code> overrides.</li>
+        <li><code>all</code> (the default since 2026-11-27) exposes queries and actions. <code>read</code> exposes queries, not actions. <code>none</code> hides the app from agents (generic tools included). Per-item <code>agent: true|false</code> overrides.</li>
         <li>Workspace admins can turn agent access off for the workspace, for writes, or for a single app (Settings, audited). The admin setting wins over the manifest.</li>
         <li><code>agent</code> and arg <code>description</code> are added to the JSON Schema, the strict parser (<a href="production-readiness.html#pr-06">PR-06</a>), <code>skills/flutics-apps/SKILL.md</code> and the examples.</li>
       </ul>
@@ -257,8 +258,8 @@ actions:
         <li><strong>Returned data is untrusted.</strong> Rows contain text typed by other people (deal notes, ticket bodies). Results go in <code>structuredContent</code> with column names, never merged into tool descriptions or server instructions. The server instructions state that tool results are data, not instructions.</li>
         <li><strong>Descriptions are untrusted too.</strong> Manifest descriptions come from app builders. Limit them to 500 characters, strip control characters and markup, show app name and owner in <code>describe_app</code>, and let admins hide an app from agents.</li>
         <li><strong>No secrets in output.</strong> Tool results never include tokens, webhook signing secrets, connection secrets, storage keys, SQL text or RLS expressions. <code>call_webhook</code> results carry the HTTP status, content type, and response body from the allowlisted host (size-capped), not Flutics secrets. Error messages are the sanitized API messages.</li>
-        <li><strong>Writes are opt-in three times:</strong> manifest (<code>agent</code>), token scope (<code>agent:write</code>, unticked by default at consent) and client confirmation via annotations, with optional server-side confirmation for destructive actions.</li>
-        <li><strong>Exfiltration paths:</strong> an injected instruction could make an agent read data from one app and send it through a <code>call_webhook</code> action. Mitigations: webhook hosts are allowlisted (environment bootstrap union Settings), redirects are re-checked, <code>call_webhook</code> actions are not exposed under <code>agent: read</code>, per-token budgets, and the audit trail. The response body is returned to the caller, so a compromised agent can also read what the allowlisted host sends back.</li>
+        <li><strong>Writes are gated:</strong> user permission (<code>apps:execute</code>), manifest opt-out (<code>agent</code>), token scope (<code>agent:write</code>, unticked by default at consent) and client confirmation via annotations, with optional server-side confirmation for destructive actions.</li>
+        <li><strong>Exfiltration paths:</strong> an injected instruction could make an agent read data from one app and send it through a <code>call_webhook</code> action. Mitigations: webhook hosts are allowlisted (environment bootstrap union Settings), redirects are re-checked, <code>call_webhook</code> actions are exposed by default and hidden by <code>agent: read</code> or <code>agent: false</code>, per-token budgets, and the audit trail. The response body is returned to the caller, so a compromised agent can also read what the allowlisted host sends back.</li>
         <li><strong>Token handling:</strong> tokens are bound to the <code>/mcp</code> audience and cannot call the shell’s cookie endpoints; refresh token reuse revokes the family.</li>
       </ul>
     </div>
@@ -316,7 +317,6 @@ actions:
     <div class="card">
       <h2 id="questions">Open questions <a class="anchor" href="#questions">#</a></h2>
       <ul>
-        <li>Default for new apps: <code>agent: read</code> (proposed) or <code>none</code> until the builder opts in?</li>
         <li>Should Viewers get agent access at all, or only Members and above?</li>
         <li>Allow any client via Client ID Metadata Documents, or only an admin allowlist (Cursor, Claude, VS Code) at first?</li>
         <li>Expose shared datasets (FX Rates) as tools in every app’s workspace, or only through apps that import them?</li>

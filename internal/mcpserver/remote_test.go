@@ -125,12 +125,12 @@ func TestRemoteMCPOverHTTP(t *testing.T) {
 		must(t, err)
 		tools[tool.Name] = true
 	}
-	if len(tools) != 12 || !tools["publish_app"] || !tools["apply_config"] || !tools["run_query"] || !tools["search_apps"] || !tools["describe_app"] {
+	if len(tools) != 13 || !tools["upload_file"] || !tools["publish_app"] || !tools["apply_config"] || !tools["run_query"] || !tools["search_apps"] || !tools["describe_app"] {
 		t.Fatalf("tools %v", tools)
 	}
 	files, err := scaffold.Files("remote-notes", "")
 	must(t, err)
-	man := files["flutics.yaml"] + "\nagent: all\n"
+	man := files["flutics.yaml"]
 	src := map[string]string{}
 	for p, c := range files {
 		if strings.HasPrefix(p, "src/") {

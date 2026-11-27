@@ -77,7 +77,8 @@ func (s *Server) mcpHTTP(root func() http.Handler) http.Handler {
 		}
 		q := r.URL.Query()
 		return mcpserver.NewRemote(version.Version, c, hook, q.Get("workspace"), q.Get("tools"))
-	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true,
+		MaxRequestBodyBytes: maxBody}) // upload_file needs more than the SDK's 4 MiB
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s.Svc.Cfg.MCPEnabled {
 			writeErr(w, &core.Error{Status: 404, Msg: "MCP server is disabled (MCP_SERVER_ENABLED=false)"})
