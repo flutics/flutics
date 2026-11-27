@@ -352,3 +352,43 @@ func names(tools []*Tool) []string {
 	}
 	return out
 }
+
+const deskYAML = `
+manifest: 1
+name: Desk
+slug: desk
+toolchain: "2026.10"
+tables:
+  notes:
+    columns:
+      title: { type: text, required: true }
+      kind: { type: enum, values: [memo, task] }
+    rls: { select: "true", insert: "true", update: "true" }
+actions:
+  - id: edit_note
+    kind: merge_data
+    table: notes
+    args: { id: {}, title: {}, kind: { optional: true } }
+`
+
+func TestActionsExposedByDefault(t *testing.T) {
+	app := appFromYAML(t, deskYAML)
+	build := func() *Tool {
+		return Find(Build(BuildInput{Perms: member(), Settings: DefaultSettings(), Apps: []App{app}}), "desk", Action, "edit_note")
+	}
+	tool := build()
+	if tool == nil {
+		t.Fatal("action hidden without an agent setting")
+	}
+	if got := tool.InputSchema.Required; len(got) != 1 || got[0] != "id" {
+		t.Fatalf("merge_data requires only its key: %v", got)
+	}
+	kind := tool.InputSchema.Properties["kind"]
+	if len(kind.Enum) != 3 || kind.Enum[2] != nil {
+		t.Fatalf("optional enum must accept null: %v", kind.Enum)
+	}
+	app.Manifest.Agent = manifest.AgentRead
+	if build() != nil {
+		t.Fatal("agent: read exposed an action")
+	}
+}

@@ -13,6 +13,7 @@ package agenttools
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -150,9 +151,9 @@ func Build(in BuildInput) []*Tool {
 		// Imported actions are tools of the importing app (`<app-slug>__<id>`
 		// with the dotted import ref as id) so they pass through exactly the
 		// same scope, admin-switch, manifest and confirmation checks as local
-		// actions. Both apps must opt in: the importer must expose actions
-		// (agent: all) and the exporter must expose the action (its own agent
-		// mode, per-action flag, admin switch and token app scope).
+		// actions. Both apps must allow it: the importer must expose actions
+		// (not agent: read) and the exporter must expose the action (its own
+		// agent mode, per-action flag, admin switch and token app scope).
 		if m.AgentMode() != manifest.AgentAll {
 			continue
 		}
@@ -293,7 +294,7 @@ func newActionTool(appSlug, appName, id, name, fullName string, a *manifest.Acti
 		Kind:          Action,
 		ActionKind:    a.Kind,
 		ID:            id,
-		InputSchema:   inputSchema(a.Args),
+		InputSchema:   actionInputSchema(a),
 		OutputSchema:  actionOutputSchema(),
 		Confirm:       a.AgentConfirm || (confirmDestructive && isDestructive(a.Kind)),
 		RequiresGroup: a.Require,
@@ -442,6 +443,16 @@ func inputSchema(args []*manifest.Arg) *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "object", Properties: props, Required: required}
 }
 
+// actionInputSchema matches the runtime's required arguments: merge_data leaves
+// omitted columns unchanged, so only its key arguments are required.
+func actionInputSchema(a *manifest.Action) *jsonschema.Schema {
+	s := inputSchema(a.Args)
+	if a.Kind == "merge_data" {
+		s.Required = slices.DeleteFunc(s.Required, func(name string) bool { return !slices.Contains(a.Key, name) })
+	}
+	return s
+}
+
 func argSchema(a *manifest.Arg) *jsonschema.Schema {
 	desc := manifest.SanitizeDescription(a.Description, manifest.MaxArgDescription)
 	optional := a.Optional || a.Default != nil
@@ -484,7 +495,7 @@ func argSchema(a *manifest.Arg) *jsonschema.Schema {
 	case "file":
 		base.Type = "string"
 		if desc == "" {
-			base.Description = "Uploaded file id"
+			base.Description = "Uploaded file id (from upload_file)"
 		}
 	default:
 		base.Type = "string"
@@ -497,6 +508,9 @@ func argSchema(a *manifest.Arg) *jsonschema.Schema {
 	if optional && base.Type != "" {
 		base.Types = []string{base.Type, "null"}
 		base.Type = ""
+		if base.Enum != nil {
+			base.Enum = append(base.Enum, nil)
+		}
 	}
 	return base
 }

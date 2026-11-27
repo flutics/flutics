@@ -16,7 +16,7 @@
     "color": { "type": "string", "pattern": "^(#[0-9a-fA-F]{6}|[a-z]+)$" },
     "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$", "description": "Omit to auto-increment the patch version." },
     "toolchain": { "enum": ["2026.10"] },
-    "agent": { "enum": ["read", "all", "none"], "default": "read", "description": "Default agent exposure: read (queries only), all (queries and actions), none (hidden from agents). Per-item agent: true|false overrides." },
+    "agent": { "enum": ["read", "all", "none"], "default": "all", "description": "Default agent exposure: all (queries and actions), read (queries only), none (hidden from agents). Per-item agent: true|false overrides." },
     "owners": { "type": "array", "items": { "type": "string", "pattern": "^(group|user):.+$" } },
     "connections": {
       "type": "array",
