@@ -340,7 +340,7 @@ func TestPlanBoardV1StepList(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := BuildPlan(old, next, n)
-	skip := map[string]bool{"setup": true, "policies": true, "grants": true, "drop_export_views": true}
+	skip := map[string]bool{"setup": true, "policies": true, "grants": true, "ensure_export_view": true}
 	for _, s := range p.Steps {
 		if skip[s.Op] {
 			continue
