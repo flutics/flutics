@@ -225,3 +225,54 @@ exports:
 		t.Fatal("migrator grant lost after republish")
 	}
 }
+
+// A cell migrator is a member of app roles without inheriting them: it must
+// still replace an export view, and a pending importer's hooks must not read
+// through the grant held for approved importers.
+func TestNonInheritingMigrator(t *testing.T) {
+	f := setup(t)
+	ex := func(where string) string {
+		return `manifest: 1
+name: Ex
+slug: ex-ni
+tables:
+  items:
+    columns: { title: { type: text } }
+exports:
+  - name: items_v1
+    visibility: protected
+    share_with: [app:ok-ni]
+    sql: select id from items where deleted_at is null` + where + `
+    columns: { id: uuid }
+`
+	}
+	imp := func(slug, extra string) string {
+		return "manifest: 1\nname: " + slug + "\nslug: " + slug + "\nimports: [ex-ni.items_v1]\n" + extra
+	}
+	hook := func(table string) string {
+		return "tables:\n  settings:\n    columns: { note: { type: text } }\n    hooks:\n      - \"create table if not exists {schema}." + table + " as select * from items_v1\"\n"
+	}
+	_, err := f.publish(t, f.wsA, f.owner, ex(""))
+	must(t, err)
+	noInherit := func(slug string) {
+		var role string
+		must(t, f.s.DB.QueryRow(ctx, `select schema_name || '_rt' from flutics.apps where slug = $1`, slug).Scan(&role))
+		_, err := f.s.DB.Exec(ctx, `grant "`+role+`" to current_user with inherit false`)
+		must(t, err)
+	}
+	noInherit("ex-ni")
+	_, err = f.publish(t, f.wsA, f.owner, ex(" and title is not null"))
+	must(t, err)
+	_, err = f.publish(t, f.wsA, f.owner, imp("ok-ni", hook("copy")))
+	must(t, err)
+	noInherit("ok-ni") // it holds SELECT on the export too
+	_, err = f.publish(t, f.wsA, f.builder, imp("pending-ni", hook("stolen")))
+	if err == nil || !strings.Contains(err.Error(), "permission denied") {
+		t.Fatalf("pending importer hook read the export: %v", err)
+	}
+	_, err = f.publish(t, f.wsA, f.builder, imp("pending-ni", ""))
+	must(t, err)
+	// The approved importer's hooks still work afterwards.
+	_, err = f.publish(t, f.wsA, f.owner, imp("ok-ni", hook("again")))
+	must(t, err)
+}

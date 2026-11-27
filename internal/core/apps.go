@@ -426,6 +426,22 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 			}
 		}
 	}
+	// Hooks run as the migrator, which may hold SELECT for other importers: take
+	// it away for exports this app is not approved to read, and restore it below.
+	for _, im := range imports {
+		if im.export.Kind != "view" {
+			continue
+		}
+		allowed, err := importAllowed(ctx, tx, im.exporter, im.export, m.Slug, in.WorkspaceID, wsSlug)
+		if err != nil {
+			return nil, err
+		}
+		if !allowed {
+			if err := revokeMigratorRead(ctx, tx, im.exporter.ID, im.ref.Export); err != nil {
+				return nil, err
+			}
+		}
+	}
 	var postImport []manifest.Step
 	for _, st := range plan.Steps {
 		if st.Op == "post_import_hooks" {
@@ -516,6 +532,11 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	for _, st := range postImport {
 		if err := execPlanStep(ctx, tx, st, n, m.Tables); err != nil {
 			return res, &Error{Status: 422, Msg: fmt.Sprintf("migration step %s %s failed: %v", st.Op, st.Target, pgMessage(err)), Detail: res}
+		}
+	}
+	for _, id := range exportImporterIDs {
+		if err := syncExporterPrivileges(ctx, tx, id); err != nil {
+			return nil, err
 		}
 	}
 	if err := checkDependentsSurvive(ctx, tx, n, deps); err != nil {

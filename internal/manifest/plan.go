@@ -384,9 +384,11 @@ end $migration$`, QuoteLiteral(n.Schema), QuoteLiteral(t.Name), QuoteLiteral(c.N
 			drops = append(drops, Step{Op: "release_export_view", Target: name, SQL: []string{"drop view if exists " + V}, Note: "recreated below"})
 		}
 		sqls := []string{
-			fmt.Sprintf("create or replace view %s as select %s from (%s) as s", V, strings.Join(cols, ", "), e.SQL),
 			fmt.Sprintf("grant create on schema %s to %s", X, R),
-			fmt.Sprintf("alter view %s owner to %s", V, R),
+			// Replacing a view needs its ownership, which a cell migrator does not inherit.
+			"set local role " + R,
+			fmt.Sprintf("create or replace view %s as select %s from (%s) as s", V, strings.Join(cols, ", "), e.SQL),
+			"reset role",
 			fmt.Sprintf("revoke create on schema %s from %s", X, R),
 		}
 		st := Step{Op: "create_export_view", Target: name, SQL: sqls}

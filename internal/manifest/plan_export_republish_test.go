@@ -1,6 +1,10 @@
 package manifest
 
-import "testing"
+import (
+	"slices"
+	"strings"
+	"testing"
+)
 
 func TestRepublishExportSkipsUnchanged(t *testing.T) {
 	n := Names{Schema: "app_x", ExportSchema: "exports_app_x", Role: "app_x_rt", WorkspaceID: "00000000-0000-0000-0000-000000000001"}
@@ -63,8 +67,7 @@ exports:
 	if rep == nil {
 		t.Fatal("expected replace_export_view for SQL tweak")
 	}
-	const prefix = "create or replace view"
-	if len(rep.SQL) == 0 || len(rep.SQL[0]) < len(prefix) || rep.SQL[0][:len(prefix)] != prefix {
-		t.Fatalf("expected create or replace; got %q", rep.SQL[0])
+	if !slices.ContainsFunc(rep.SQL, func(s string) bool { return strings.HasPrefix(s, "create or replace view") }) {
+		t.Fatalf("expected create or replace; got %q", rep.SQL)
 	}
 }

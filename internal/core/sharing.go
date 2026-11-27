@@ -268,6 +268,20 @@ func syncImporterPrivileges(ctx context.Context, q querier, importerID string) e
 	return nil
 }
 
+func revokeMigratorRead(ctx context.Context, q querier, exporterID, export string) error {
+	var schema, migrator string
+	var exists bool
+	if err := q.QueryRow(ctx, `select schema_name, current_user, to_regclass(format('%I.%I', 'exports_' || schema_name, $2::text)) is not null
+		from flutics.apps where id = $1`, exporterID, export).Scan(&schema, &migrator, &exists); err != nil || !exists {
+		return err
+	}
+	return withExporterRole(ctx, q, schema, func() error {
+		_, err := q.Exec(ctx, fmt.Sprintf("revoke all on %s.%s from %s",
+			manifest.QuoteIdent("exports_"+schema), manifest.QuoteIdent(export), manifest.QuoteIdent(migrator)))
+		return err
+	})
+}
+
 // revokeExportGrants removes every non-owner grant on an app's export views.
 // Views survive republishes, so grants to apps that no longer import them would too.
 func revokeExportGrants(ctx context.Context, q querier, exporterID string) error {
