@@ -368,7 +368,7 @@ actions:
   - id: edit_note
     kind: merge_data
     table: notes
-    args: { id: {}, title: {}, kind: { optional: true } }
+    args: { id: {}, title: {}, kind: { optional: true, default: memo } }
 `
 
 func TestActionsExposedByDefault(t *testing.T) {
@@ -386,6 +386,9 @@ func TestActionsExposedByDefault(t *testing.T) {
 	kind := tool.InputSchema.Properties["kind"]
 	if len(kind.Enum) != 3 || kind.Enum[2] != nil {
 		t.Fatalf("optional enum must accept null: %v", kind.Enum)
+	}
+	if kind.Default != nil {
+		t.Fatalf("a merge_data default would overwrite an omitted column: %s", kind.Default)
 	}
 	app.Manifest.Agent = manifest.AgentRead
 	if build() != nil {

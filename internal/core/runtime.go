@@ -745,6 +745,9 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 		var val any
 		if ar.Type == "file" {
 			if raw == nil {
+				if !ar.Optional {
+					return nil, errf(400, "argument %q is required", ar.Name)
+				}
 				raw = "" // an explicit null is "no file", not the string "<nil>"
 			}
 			sval, err := s.ResolveFileArg(ctx, uploadAppID, ar, fmt.Sprint(raw), id)

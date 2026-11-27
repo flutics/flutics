@@ -1,6 +1,7 @@
 package mcpserver_test
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -32,6 +33,7 @@ tables:
     columns:
       title: { type: text, required: true }
       kind: { type: enum, values: [memo, task] }
+      status: { type: text }
       doc: { type: file }
     rls:
       select: "true"
@@ -40,7 +42,7 @@ tables:
       delete: "created_by = current_user_id()"
 queries:
   - id: notes
-    sql: "select id, title, kind from notes order by title, id"
+    sql: "select id, title, kind, status from notes order by title, id"
 actions:
   - id: add_note
     kind: insert_data
@@ -49,7 +51,7 @@ actions:
   - id: edit_note
     kind: merge_data
     table: notes
-    args: { id: {}, title: {}, kind: { optional: true } }
+    args: { id: {}, title: {}, kind: { optional: true }, status: { optional: true, default: open } }
   - id: drop_note
     kind: delete_data
     table: notes
@@ -70,7 +72,7 @@ actions:
     table: notes
     args:
       title: {}
-      doc: { type: file, mime_types: [text/plain], extensions: [txt], max_bytes: 1000, allow_internal: true }
+      doc: { type: file, mime_types: [text/plain], extensions: [txt], max_bytes: 8388608, allow_internal: true }
   - id: leads_only
     kind: insert_data
     table: notes
@@ -206,6 +208,7 @@ func TestEveryActionKindOverMCP(t *testing.T) {
 	}
 	allowed(own, "describe_app", map[string]any{"slug": "desk"})
 	own = connect(owner)
+	generic := connectTo("", owner)
 	listed := tools(own)
 	for name, destructive := range map[string]bool{
 		"desk__add_note": false, "desk__edit_note": true, "desk__drop_note": true,
@@ -223,8 +226,13 @@ func TestEveryActionKindOverMCP(t *testing.T) {
 
 	allowed(own, "desk__add_note", map[string]any{"title": "first", "kind": nil})
 	first := noteID(own, "first")
-	// merge_data: only the key is required.
+	// merge_data: only the key is required, and an omitted column with an
+	// argument default keeps its value.
+	allowed(own, "desk__edit_note", map[string]any{"id": first, "status": "done"})
 	allowed(own, "desk__edit_note", map[string]any{"id": first, "kind": "task"})
+	if out := allowed(own, "desk__notes", nil); !strings.Contains(out, `"done"`) {
+		t.Fatalf("merge_data overwrote an omitted column: %s", out)
+	}
 	allowed(own, "desk__ping", map[string]any{"reason": "check"})
 	if hooks.Load() != 1 {
 		t.Fatalf("webhook calls: %d", hooks.Load())
@@ -235,8 +243,10 @@ func TestEveryActionKindOverMCP(t *testing.T) {
 	var upload struct{ ID string }
 	must(t, json.Unmarshal([]byte(allowed(own, "upload_file", map[string]any{
 		"app": "desk", "action": "attach", "field": "doc", "filename": "a.txt",
-		"content_base64": base64.StdEncoding.EncodeToString([]byte("hello")),
+		// Over the MCP SDK's 4 MiB default request limit.
+		"content_base64": base64.StdEncoding.EncodeToString(bytes.Repeat([]byte("hello\n"), 1<<20)),
 	})), &upload))
+	refused(generic, "run_action", map[string]any{"app": "desk", "id": "attach", "args": map[string]any{"title": "no", "doc": nil}}, "required")
 	allowed(own, "desk__attach", map[string]any{"title": "with file", "doc": upload.ID})
 
 	// Row level security: another member cannot change or delete the owner's row.
@@ -260,7 +270,6 @@ func TestEveryActionKindOverMCP(t *testing.T) {
 	readOnly := connectTo("", owner, "apps:read", "apps:execute", "agent:read")
 	refused(readOnly, "run_action", add, "not exposed")
 	refused(readOnly, "upload_file", file, "not exposed")
-	generic := connectTo("", owner)
 	for _, id := range []string{"leads_only", "humans_only"} {
 		refused(generic, "run_action", map[string]any{"app": "desk", "id": id, "args": map[string]any{"title": "no"}}, "not exposed")
 	}

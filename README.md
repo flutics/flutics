@@ -400,9 +400,10 @@ Exposure is the intersection of the user's permissions (`apps:read`,
 workspace admin switches. By default (no `agent` setting, or `agent: all`) every
 query and action is exposed, so every action kind is callable by agents.
 `agent: read` exposes queries only, `agent: none` hides the app; per-item
-`agent: true|false` overrides. A call runs with the caller's permissions, group
-requirements and row level security, like the same action in the shell; users
-who reach an app only through a share cannot use it over MCP. Every action tool
+`agent: true|false` overrides. A call runs with the caller's permissions and row
+level security, like the same action in the shell. Agents also see only the
+items whose `require` group they belong to. Users who reach an app only through
+a share cannot use it over MCP. Every action tool
 except `insert_data` carries `destructiveHint`. For a file argument, call
 `upload_file` (base64 content) and pass the returned id. `agent: {confirm: true}`
 (or **Confirm destructive actions** in settings) makes the server ask the MCP

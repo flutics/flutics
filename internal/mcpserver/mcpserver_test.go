@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -26,16 +25,6 @@ func must(t *testing.T, err error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-}
-
-// allowAgentWrites opts a scaffolded app into agent actions so the generic
-// run_action tool can drive it (actions are opt-in under the default read).
-func allowAgentWrites(t *testing.T, dir string) {
-	t.Helper()
-	p := filepath.Join(dir, "flutics.yaml")
-	b, err := os.ReadFile(p)
-	must(t, err)
-	must(t, os.WriteFile(p, append(b, []byte("\nagent: all\n")...), 0o644))
 }
 
 // TestCLIAndMCPPublish drives the same client the CLI uses, then the MCP tools,
@@ -74,7 +63,6 @@ func TestCLIAndMCPPublish(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "todo")
 	_, err = scaffold.Write(dir, "todo-list", "")
 	must(t, err)
-	allowAgentWrites(t, dir)
 	res, err := c.Publish("team", dir, client.PublishOptions{Trigger: "cli"})
 	must(t, err)
 	if res["version"] != "0.1.0" {
@@ -123,7 +111,6 @@ func TestCLIAndMCPPublish(t *testing.T) {
 	}
 	dir2 := filepath.Join(t.TempDir(), "notes")
 	callTool("scaffold_app", map[string]any{"slug": "agent-notes", "dir": dir2})
-	allowAgentWrites(t, dir2)
 	callTool("publish_app", map[string]any{"dir": dir2})
 	callTool("run_action", map[string]any{"app": "agent-notes", "id": "create_item", "args": map[string]any{"title": "from mcp"}})
 	if !strings.Contains(callTool("run_query", map[string]any{"app": "agent-notes", "id": "list_items"}), "from mcp") {

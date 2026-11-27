@@ -443,12 +443,18 @@ func inputSchema(args []*manifest.Arg) *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "object", Properties: props, Required: required}
 }
 
-// actionInputSchema matches the runtime's required arguments: merge_data leaves
-// omitted columns unchanged, so only its key arguments are required.
+// actionInputSchema matches the runtime's merge_data semantics: omitted columns
+// stay unchanged, so only key arguments are required and other arguments carry
+// no default (MCP servers write schema defaults into the call).
 func actionInputSchema(a *manifest.Action) *jsonschema.Schema {
 	s := inputSchema(a.Args)
 	if a.Kind == "merge_data" {
 		s.Required = slices.DeleteFunc(s.Required, func(name string) bool { return !slices.Contains(a.Key, name) })
+		for name, p := range s.Properties {
+			if !slices.Contains(a.Key, name) {
+				p.Default = nil
+			}
+		}
 	}
 	return s
 }

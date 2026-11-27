@@ -130,7 +130,7 @@ func TestRemoteMCPOverHTTP(t *testing.T) {
 	}
 	files, err := scaffold.Files("remote-notes", "")
 	must(t, err)
-	man := files["flutics.yaml"] + "\nagent: all\n"
+	man := files["flutics.yaml"]
 	src := map[string]string{}
 	for p, c := range files {
 		if strings.HasPrefix(p, "src/") {
