@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -274,5 +275,33 @@ exports:
 	must(t, err)
 	// The approved importer's hooks still work afterwards.
 	_, err = f.publish(t, f.wsA, f.owner, imp("ok-ni", hook("again")))
+	must(t, err)
+}
+
+// Installs published before importers got schema USAGE are fixed by -repair.
+func TestRepairRestoresImportAccess(t *testing.T) {
+	f := setup(t)
+	_, err := f.publish(t, f.wsA, f.owner, crmWithExport)
+	must(t, err)
+	res, err := f.publish(t, f.wsA, f.owner, billingImporter)
+	must(t, err)
+	var xs, imR string
+	must(t, f.s.DB.QueryRow(ctx, `select 'exports_' || e.schema_name, a.schema_name || '_rt'
+		from flutics.app_imports i join flutics.apps a on a.id = i.importer_app_id join flutics.apps e on e.id = i.exporter_app_id
+		where a.id = $1`, res.App.ID).Scan(&xs, &imR))
+	for _, sql := range []string{
+		fmt.Sprintf(`revoke usage on schema %q from %q`, xs, imR),
+		fmt.Sprintf(`revoke all on all tables in schema %q from %q`, xs, imR),
+	} {
+		_, err := f.s.DB.Exec(ctx, sql)
+		must(t, err)
+	}
+	alice := f.ident(t, f.alice, f.wsA)
+	if _, err := f.s.RunQuery(ctx, res.App.ID, "q", nil, alice); err == nil {
+		t.Fatal("expected query to fail without import grants")
+	}
+	_, err = f.s.RepairDatabase(ctx, nil)
+	must(t, err)
+	_, err = f.s.RunQuery(ctx, res.App.ID, "q", nil, alice)
 	must(t, err)
 }
