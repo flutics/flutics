@@ -115,6 +115,7 @@
         <li class="checked">Distributed tracing (PR-18): OpenTelemetry spans for every HTTP request and every pgx query over OTLP/HTTP, off unless <code>FLUTICS_OTLP_ENDPOINT</code> is set; the server span continues an incoming W3C <code>traceparent</code>, query spans never carry arguments, and access logs gain <code>trace_id</code></li>
         <li class="checked">Remote MCP ergonomics: <code>Retry-After</code> and a retry hint on 429, optional <code>workspace</code> for a bound token, <code>describe_app</code>, <code>publish_app</code> <code>can_manage</code>, signed <code>next_cursor</code> paging and trimmed dry-run output; arg and query descriptions reach the generated MCP schemas</li>
         <li class="checked">App-row deletion archives rows on authorized real <code>DELETE</code>, hides them from reads/exports, and purges them after a fixed 30 days; expired FK children are removed before parents</li>
+        <li class="checked">Cross-app view imports are readable: the importer’s runtime role gets <code>USAGE</code> on the exporter’s view schema (existing installs: <code>flutics-server -repair</code> or republish)</li>
       </ul>
     </div>
 
@@ -140,6 +141,8 @@
         <li>Test RDS IAM auth and ElastiCache TLS on AWS (<a href="scalability.html#next">Scalability</a>)</li>
         <li>Split the shell bundle (~800 kB)</li>
         <li>Click-through test of grant approval in the UI</li>
+        <li><code>flutics-server -repair</code> fails on an app with export views when the database role does not inherit app roles (<code>must be owner of view</code>)</li>
+        <li>CI skips the Postgres tests: the Go workflow sets <code>FLUTICS_TEST_DATABASE_URL</code>, the tests need <code>FLUTICS_TEST_PG_URL</code></li>
         <li>Copy bundles when switching storage backends (today they need republishing)</li>
       </ul>
     </div>

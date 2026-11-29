@@ -7,6 +7,7 @@
 - **MCP:** more workspaces can pass the 60 per-app tool cap. The default list then holds the generic tools and pinned apps only; use `?tools=apps` for every tool.
 
 ### Fixed
+- **Sharing:** apps can read the views they import: the importer's runtime role now gets `USAGE` on the exporter's view schema. Upgrading alone does not fix installs: run `flutics-server -repair` once, or republish the exporting or importing app (cells with a non-inheriting migrator: republish).
 - **MCP:** `merge_data` tools require only their key arguments, optional enum arguments accept `null`, and a `null` optional file argument is treated as no file (on `merge_data` it clears the stored file reference).
 - **MCP:** an action with the same id as a query no longer replaces the query tool; the action tool gets an `_action` suffix.
 - **MCP:** `?tools=apps` now lists every per-app tool, and `describe_app` and `search_apps` cover apps past the 60-tool cap.

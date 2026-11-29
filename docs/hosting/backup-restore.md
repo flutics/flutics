@@ -104,7 +104,7 @@ Example: all-in-one on `/opt/flutics` (see [single-host.md](single-host.md)).
    docker compose exec flutics flutics-server -repair
    ```
 
-   This recreates each app's `app_*_rt` role, RLS policies, table grants, export-view ownership, and cross-app import `SELECT` grants from live manifests. It uses **`DATABASE_URL`** (the `flutics` role, password in `data/postgres/.flutics_pw`), not the backup role — `flutics_backup` is for read-only dumps only.
+   This recreates each app's `app_*_rt` role, RLS policies, table grants, export-view ownership, and cross-app import grants (schema `USAGE` and view `SELECT`) from live manifests. Also run it once after upgrading from a version where imported views could not be read. It uses **`DATABASE_URL`** (the `flutics` role, password in `data/postgres/.flutics_pw`), not the backup role — `flutics_backup` is for read-only dumps only.
 
 5. **Restore local bundles** if you use `FLUTICS_STORAGE=local`: extract `bundles-local.tgz` into `data/flutics/` (or your `appdata` volume).
 6. **Verify**

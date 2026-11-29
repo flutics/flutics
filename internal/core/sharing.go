@@ -241,11 +241,14 @@ func syncImporterPrivileges(ctx context.Context, q querier, importerID string) e
 			return err
 		}
 		mig := manifest.QuoteIdent(migrator)
+		// The migrator owns the schema; as the exporter role this grant only warns and does nothing.
+		if st == "approved" {
+			if _, err := q.Exec(ctx, fmt.Sprintf("grant usage on schema %s to %s", xs, role)); err != nil {
+				return err
+			}
+		}
 		if err := withExporterRole(ctx, q, x.exSchema, func() error {
 			if st == "approved" {
-				if _, err := q.Exec(ctx, fmt.Sprintf("grant usage on schema %s to %s", xs, role)); err != nil {
-					return err
-				}
 				if _, err := q.Exec(ctx, fmt.Sprintf("grant select on %s to %s", view, role)); err != nil {
 					return err
 				}
