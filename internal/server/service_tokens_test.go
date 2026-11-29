@@ -190,3 +190,23 @@ func TestInstanceServiceTokenAppliesInstanceScope(t *testing.T) {
 		t.Fatalf("workspace token with instance:admin: want 400, got %d", st)
 	}
 }
+
+func TestServiceTokenCannotRunAppCalls(t *testing.T) {
+	e := setup(t)
+	owner := e.login("owner")
+	var created struct {
+		Token string `json:"token"`
+	}
+	if st := owner.do("POST", "/api/v1/workspaces/ws-a/service-tokens", map[string]any{
+		"name": "runner", "scopes": []string{rbac.AppsRead, rbac.AppsExecute},
+	}, &created); st != 201 {
+		t.Fatalf("create: want 201, got %d", st)
+	}
+	client := e.anon()
+	client.bearer = created.Token
+	for _, path := range []string{"actions/x", "queries/x"} {
+		if st := client.do("POST", "/api/v1/w/ws-a/apps/fixture-crm/"+path, map[string]any{}, nil); st != 403 {
+			t.Fatalf("%s: want 403, got %d", path, st)
+		}
+	}
+}

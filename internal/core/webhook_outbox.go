@@ -169,6 +169,10 @@ func renderWebhookRequest(req *manifest.WebhookRequest, vals map[string]string) 
 				return m
 			}
 			if v, ok := vals[k]; ok {
+				if slotKind == secretSlotJSON {
+					// Every body template sits inside a JSON string.
+					return escapeSecretForSlot(v, secretSlotJSON)
+				}
 				return v
 			}
 			rerr = errf(500, "unknown template key %q", k)
