@@ -261,6 +261,8 @@ actions:
   the tables an insert policy for that kind. Hook actions cannot be exported or
   combined with `allow_anonymous`/`allow_external`, and the app need not be public.
   Declare `secrets:` for `{{secret:name}}` placeholders; store values in Settings → Secrets (vault).
+  A declared secret must exist in the vault to publish, unless the entry sets `optional: true`
+  (then the app publishes and whatever needs the secret stays dormant until it is set).
   `{{secret:name}}` works in `after_commit` email subject and bodies too: it is
   resolved by the send-time worker, so the value never lands in
   `flutics.email_outbox` or the delivery log. An undeclared or missing secret

@@ -473,7 +473,7 @@ func (s *Service) checkSecrets(ctx context.Context, wsID string, m *manifest.Man
 		if !secretNameRe.MatchString(sr.Name) {
 			return errf(422, "secrets: invalid name %q", sr.Name)
 		}
-		if s.secretDeclaredExists(ctx, wsID, sr.Name) {
+		if sr.Optional || s.secretDeclaredExists(ctx, wsID, sr.Name) {
 			continue
 		}
 		return errf(422, "secret %q is declared but not found in the workspace or instance vault (apps_may_use)", sr.Name)

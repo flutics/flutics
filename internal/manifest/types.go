@@ -59,6 +59,9 @@ type Connection struct {
 type SecretRef struct {
 	Name        string `json:"name" yaml:"name"`
 	Description string `json:"description,omitempty" yaml:"description"`
+	// Optional lets the app publish while the secret is not in the vault yet.
+	// What needs it (an optional webhook, a signed hook) stays dormant until it is set.
+	Optional bool `json:"optional,omitempty" yaml:"optional"`
 }
 
 // ConnectionKinds are the supported external connection kinds.

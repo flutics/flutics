@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -56,5 +57,18 @@ func TestOptionalWebhookAndStableDeliveryID(t *testing.T) {
 	}
 	if len(hits) != before {
 		t.Fatalf("nothing may be sent while the secret is unset: %v", hits)
+	}
+}
+
+// A secret declared optional does not block publishing; a plain one still does.
+func TestOptionalSecretPublishes(t *testing.T) {
+	f := setup(t)
+	createAppWithManifest(t, f, "opt-secret", "secrets:\n  - name: later_key\n    optional: true\n")
+	_, err := f.s.Publish(context.Background(), PublishInput{
+		WorkspaceID: f.wsA.ID, ManifestYAML: []byte("manifest: 1\nname: req-secret\nslug: req-secret\nversion: 1.0.0\nsecrets:\n  - name: later_key\n"),
+		Bundle: []byte("export default function App(){return null}"), ActorID: f.owner.ID, Perms: f.perms(t, f.owner, f.wsA), Trigger: "test",
+	})
+	if err == nil {
+		t.Fatal("a required secret that is not in the vault must still block publish")
 	}
 }
