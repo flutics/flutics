@@ -172,6 +172,17 @@ type WebhookRequest struct {
 	// manifest declares Sign under secrets:, else FLUTICS_SECRET_<NAME>. Without
 	// Sign the server-wide FLUTICS_WEBHOOK_SIGNING_SECRET is used when set.
 	Sign string `json:"sign,omitempty" yaml:"sign"`
+	// Optional (after_commit webhooks only) skips the step instead of failing
+	// delivery when a {{secret:name}} it references is not configured, so an
+	// app can ship an integration that stays dormant until the secret is set.
+	Optional bool `json:"optional,omitempty" yaml:"optional"`
+}
+
+// ActionHook makes an action callable only by a signed inbound webhook.
+type ActionHook struct {
+	// Secret names a declared secret; the request must carry a valid
+	// Flutics-Signature over its raw body made with it.
+	Secret string `json:"secret" yaml:"secret"`
 }
 
 type Action struct {
@@ -203,6 +214,9 @@ type Action struct {
 	Caches         []*CacheWrite      `json:"caches,omitempty" yaml:"caches"`
 	// Queue lets the app enqueue this action to run later as the enqueuing user.
 	Queue bool `json:"queue,omitempty" yaml:"queue"`
+	// Hook, when set, makes this a hook-only action: it runs for a signed POST
+	// to .../hooks/{id} and for nobody else.
+	Hook *ActionHook `json:"hook,omitempty" yaml:"hook"`
 }
 
 // AfterCommitStep runs after the transaction commits (via the outbox worker).

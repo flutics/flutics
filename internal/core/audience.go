@@ -426,6 +426,18 @@ func (s *Service) CheckRuntimeAccess(ctx context.Context, appID, userID string, 
 	anon := id.Kind == "anonymous"
 	ext := id.Kind == "external"
 	isAction := actionID != ""
+	// Hook actions run for the signed-webhook identity and nobody else; that
+	// identity runs nothing but hook actions.
+	var hookAction bool
+	if isAction {
+		hookAction = m.Action(actionID) != nil && m.Action(actionID).Hook != nil
+	}
+	if hookAction != (id.Kind == IdentityHook) {
+		return errf(403, "action %q is not available to this caller", actionID)
+	}
+	if hookAction {
+		return nil
+	}
 	opID := actionID
 	var allowExt, allowAnon bool
 	if isAction {
@@ -552,6 +564,12 @@ func (s *Service) LoadIdentityForUser(ctx context.Context, u *User, wsID string)
 	return id, nil
 }
 
+// IdentityHook is the Kind of a caller that proved possession of an action's
+// hook secret. It has no user and may only run that app's hook actions.
+const IdentityHook = "hook"
+
+func HookIdentity() *Identity { return &Identity{Kind: IdentityHook, Groups: []string{}} }
+
 func AnonymousIdentity() *Identity {
 	return &Identity{Kind: "anonymous", Groups: []string{}}
 }
@@ -562,7 +580,7 @@ func (s *Service) audienceForApp(ctx context.Context, appID string) (*AppAudienc
 
 func runtimeRateKey(ctx context.Context, id *Identity, appID, opID string) string {
 	actor := id.UserID
-	if id.Kind == "anonymous" || actor == "" {
+	if id.Kind == "anonymous" || id.Kind == IdentityHook || actor == "" {
 		actor = "anon:" + RequestMetaFrom(ctx).IP
 	}
 	return appID + ":" + opID + ":" + actor
@@ -572,4 +590,32 @@ func runtimeRateKey(ctx context.Context, id *Identity, appID, opID string) strin
 func (s *Service) ExternalUserID(ctx context.Context, userID string) bool {
 	u, err := s.GetUser(ctx, userID)
 	return err == nil && u.Kind == "external"
+}
+
+// VerifyActionHook checks a signed inbound call to a hook action: the action
+// must declare a hook, and sig must be a valid Flutics-Signature over the raw
+// body made with the hook's secret (any v1 entry may match, for rotation).
+// Every failure is the same opaque 401 so a caller cannot probe which actions
+// or secrets exist.
+func (s *Service) VerifyActionHook(ctx context.Context, appID, actionID, sig string, body []byte) error {
+	deny := &Error{Status: 401, Msg: "invalid signature"}
+	rt, err := s.runtimeFor(ctx, appID)
+	if err != nil {
+		return err
+	}
+	a := rt.M.Action(actionID)
+	if a == nil || a.Hook == nil {
+		return deny
+	}
+	secret, err := s.resolveAppSecret(ctx, rt, a.Hook.Secret, "hook-verify")
+	if err != nil {
+		if e, ok := AsError(err); ok && e.Code == codeSecretUnset {
+			return deny // dormant until the operator sets the secret
+		}
+		return err
+	}
+	if secret == "" || auth.VerifyWebhook(secret, sig, body, 0) != nil {
+		return deny
+	}
+	return nil
 }

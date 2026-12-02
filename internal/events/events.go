@@ -37,6 +37,7 @@ type EventWebhook struct {
 	AppSlug           string            `json:"app_slug,omitempty"`
 	ActionID          string            `json:"action_id,omitempty"`
 	CorrelationID     string            `json:"correlation_id,omitempty"`
+	Optional          bool              `json:"optional,omitempty"` // skip when a referenced secret is unset
 }
 
 // EventDelivery optional side effects for an outbox row (Phase 3).
@@ -86,6 +87,19 @@ func NewID() string {
 	b[8] = (b[8] & 0x3f) | 0x80
 	h := hex.EncodeToString(b)
 	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]
+}
+
+// outboxSchedule is the wait after each failed outbox delivery (index =
+// attempt-1). Webhook receivers go down for deploys and incidents, so the
+// durable queue keeps trying for about 7.5 hours before dead-lettering (which
+// stays redrivable). The in-process queue keeps the short MaxDeliveries/backoff.
+var outboxSchedule = []time.Duration{10 * time.Second, time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour, 2 * time.Hour, 4 * time.Hour}
+
+// OutboxMaxDeliveries is the number of outbox deliveries before dead-lettering.
+var OutboxMaxDeliveries = len(outboxSchedule) + 1
+
+func outboxBackoff(attempt int) time.Duration {
+	return outboxSchedule[min(max(attempt, 1), len(outboxSchedule))-1]
 }
 
 func backoff(attempt int) time.Duration {

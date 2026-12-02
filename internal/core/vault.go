@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"strings"
 	"sync"
@@ -550,7 +551,7 @@ func (s *Service) resolveAppSecret(ctx context.Context, rt *appRuntime, name, co
 	plain, meta, err = s.Vault.Get(ctx, vault.Scope{Kind: "instance"}, name)
 	if err != nil {
 		if err == vault.ErrNotFound {
-			return "", errf(500, "secret %q is not configured", name)
+			return "", &Error{Status: 500, Code: codeSecretUnset, Msg: fmt.Sprintf("secret %q is not configured", name)}
 		}
 		return "", err
 	}

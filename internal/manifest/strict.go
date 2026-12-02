@@ -46,6 +46,7 @@ var (
 	smKeys            = yamlAllowedKeys(StateMachine{})
 	sequenceKeys      = yamlAllowedKeys(Sequence{})
 	webhookKeys       = yamlAllowedKeys(WebhookRequest{})
+	actionHookKeys    = yamlAllowedKeys(ActionHook{})
 	assertionKeys     = yamlAllowedKeys(Assertion{})
 	assertErrKeys     = yamlAllowedKeys(AssertionError{})
 	mutationKeys      = yamlAllowedKeys(Mutation{})
@@ -279,6 +280,11 @@ func walkActions(n *yaml.Node) error {
 		req := yamlMappingChild(it, "request")
 		if req != nil && req.Kind == yaml.MappingNode {
 			if err := strictMappingKeys(req, path+".request", webhookKeys); err != nil {
+				return err
+			}
+		}
+		if hk := yamlMappingChild(it, "hook"); hk != nil && hk.Kind == yaml.MappingNode {
+			if err := strictMappingKeys(hk, path+".hook", actionHookKeys); err != nil {
 				return err
 			}
 		}

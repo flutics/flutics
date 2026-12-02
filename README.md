@@ -631,7 +631,7 @@ custom event type to the transactional outbox in the same commit. Pass
 without re-executing (24 h retention). **`state_machines:`** compile transition
 graphs; use a `transition` mutation (`machine`, `row`, `event`) to move enum
 state under lock. **`after_commit:`** enqueues signed webhooks on the same
-outbox (delivered after commit; dead-lettered after 5 failures; workspace admins
+outbox (delivered after commit; retried over about 7.5 hours with a stable `Flutics-Delivery` id, then dead-lettered; `optional: true` skips a step whose secret is unset; workspace admins
 can `POST …/events/outbox/{seq}/retry`). See [`plans/transactions.html`](plans/transactions.html).
 `scripts/test-transactions-docker.sh` runs compose and the transaction tests.
 
