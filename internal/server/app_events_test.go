@@ -23,12 +23,10 @@ func TestAppEventRoutesNeedWorkspaceUpdate(t *testing.T) {
 	for _, name := range []string{"builder", "member", "viewer", "outsider"} {
 		c := e.login(name)
 		for _, call := range calls {
-			if st := c.do(call.method, call.path, call.body, nil); st != 403 && st != 404 {
+			// Members are refused before any lookup; an outsider may also get 404.
+			if st := c.do(call.method, call.path, call.body, nil); st != 403 && !(name == "outsider" && st == 404) {
 				t.Errorf("%s %s %s: %d", name, call.method, call.path, st)
 			}
-		}
-		if st := c.do("GET", base, nil, nil); st == 200 {
-			t.Errorf("%s read app events", name)
 		}
 	}
 	for _, call := range calls {

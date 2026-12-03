@@ -883,7 +883,8 @@ its exported actions with a top-level `subscribes:`. Manifest syntax is in
   `flutics_event_deliveries_dead`. Dead deliveries log at error level; a backlog
   older than 5 minutes logs a warning.
 - Events with nothing waiting or dead are pruned after the `events_days`
-  retention window (default 90), with their dedupe keys.
+  retention window (default 90), with their dedupe keys. Parked deliveries
+  expire with them.
 
 Controls, all under `/api/v1/workspaces/{ws}/app-events` and requiring
 `workspaces:update`. Payloads are never returned.

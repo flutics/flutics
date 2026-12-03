@@ -147,9 +147,9 @@ func (s *Service) RetryEventDelivery(ctx context.Context, wsID, id, actorID stri
 	err := s.DB.QueryRow(ctx, `with cur as (
 			select d.id, d.status, s.active from flutics.event_deliveries d
 			join flutics.event_subscriptions s on s.id = d.subscription_id
-			where d.workspace_id = $1 and d.id = $2 for update of d),
+			where d.workspace_id = $1 and d.id = $2 for update of d for share of s),
 		upd as (
-			update flutics.event_deliveries d set status = 'pending', attempts = 0, next_attempt_at = now(), locked_until = null, updated_at = now()
+			update flutics.event_deliveries d set status = 'pending', attempts = 0, next_attempt_at = now(), locked_until = null, created_at = now(), updated_at = now()
 			from cur where d.id = cur.id and cur.status = 'dead' and cur.active returning d.id)
 		select cur.status, cur.active, exists(select 1 from upd) from cur`, wsID, id).Scan(&status, &active, &retried)
 	switch {
@@ -173,23 +173,35 @@ func (s *Service) ReplayEvent(ctx context.Context, wsID, eventID, actorID string
 	if !uuidLike(eventID) {
 		return 0, ErrNotFound
 	}
-	var exists bool
-	if err := s.DB.QueryRow(ctx, `select exists(select 1 from flutics.app_events where workspace_id = $1 and id = $2)`, wsID, eventID).Scan(&exists); err != nil {
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback(ctx)
+	// A no-op update, not just a lock: a prune already running then leaves the
+	// new row version alone.
+	locked, err := tx.Exec(ctx, `update flutics.app_events set depth = depth where workspace_id = $1 and id = $2`, wsID, eventID)
+	if err != nil {
 		return 0, mapPgErr(err)
 	}
-	if !exists {
+	if locked.RowsAffected() == 0 {
 		return 0, ErrNotFound
 	}
-	tag, err := s.DB.Exec(ctx, `insert into flutics.event_deliveries as d (org_id, workspace_id, event_id, subscription_id, consumer_app_id, correlation_id, seq)
+	// The share lock keeps a publish from removing a subscription mid-replay.
+	tag, err := tx.Exec(ctx, `insert into flutics.event_deliveries as d (org_id, workspace_id, event_id, subscription_id, consumer_app_id, correlation_id, seq)
 		select e.org_id, e.workspace_id, e.id, s.id, s.consumer_app_id, e.correlation_id, e.seq
 		from flutics.app_events e
 		join flutics.event_subscriptions s on s.workspace_id = e.workspace_id and s.event_type = e.type and s.active
 		where e.workspace_id = $1 and e.id = $2
+		for share of s
 		on conflict (event_id, subscription_id) do update set status = 'pending', attempts = 0, applied = '{}', deduplicated = false,
-			last_error = null, next_attempt_at = now(), locked_until = null, updated_at = now()
+			last_error = null, next_attempt_at = now(), locked_until = null, created_at = now(), updated_at = now()
 		where d.status in ('done','dead','parked')`, wsID, eventID)
 	if err != nil {
 		return 0, mapPgErr(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, err
 	}
 	s.Audit(ctx, wsID, actorID, "", "events.replay", eventID, map[string]any{"deliveries": tag.RowsAffected()})
 	return tag.RowsAffected(), cluster.Notify(ctx, s.DB, cluster.ChanDeliveries, "")

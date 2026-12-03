@@ -110,6 +110,7 @@ start_docker() {
 	docker run -d \
 		--name "$CONTAINER" \
 		--restart unless-stopped \
+		-e POSTGRES_PASSWORD="$(randpass)" \
 		-p "${HOST}:${PORT}:5432" \
 		--tmpfs /var/lib/postgresql/data:rw,size=1g \
 		--shm-size=128m \
@@ -122,13 +123,13 @@ start_docker() {
 		-c work_mem=4MB >/dev/null
 	i=0
 	while [ "$i" -lt 60 ]; do
-		if docker exec "$CONTAINER" pg_isready -U postgres -q 2>/dev/null; then
+		if docker exec "$CONTAINER" pg_isready -h 127.0.0.1 -U postgres -q 2>/dev/null; then
 			break
 		fi
 		i=$((i + 1))
 		sleep 1
 	done
-	docker exec "$CONTAINER" pg_isready -U postgres -q
+	docker exec "$CONTAINER" pg_isready -h 127.0.0.1 -U postgres -q
 }
 
 configure_local_conf() {
