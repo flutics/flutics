@@ -130,7 +130,7 @@ export FLUTICS_TEST_PG_TEMPLATE="$TMPL"
 
 LOG=$(mktemp)
 set +e
-go test -count=1 -p 2 -v $PKGS >"$LOG" 2>&1
+go test -count=1 -p 2 -v ${GOTESTFLAGS:-} $PKGS >"$LOG" 2>&1
 TEST_RC=$?
 set -e
 cat "$LOG"

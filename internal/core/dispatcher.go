@@ -49,6 +49,10 @@ type delivery struct {
 // pause switch. Running with groups is a privilege, so the publisher must hold
 // them.
 func (s *Service) syncSubscriptions(ctx context.Context, tx pgx.Tx, orgID any, wsID, appID string, m *manifest.Manifest, actorID string, perms rbac.Set) error {
+	// Lock in id order before touching rows, so a replay cannot deadlock with us.
+	if _, err := tx.Exec(ctx, `select 1 from flutics.event_subscriptions where consumer_app_id = $1 order by id for no key update`, appID); err != nil {
+		return err
+	}
 	var held []string
 	keep := []string{}
 	for _, sub := range m.Subscribes {
@@ -92,7 +96,7 @@ func (s *Service) syncSubscriptions(ctx context.Context, tx pgx.Tx, orgID any, w
 		where consumer_app_id = $1 and status in ('pending','retrying') and not (subscription_id = any($2::uuid[]))`, appID, keep); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `update flutics.event_deliveries set status = 'pending', next_attempt_at = now(), updated_at = now()
+	_, err := tx.Exec(ctx, `update flutics.event_deliveries set status = 'pending', next_attempt_at = now(), created_at = now(), updated_at = now()
 		where consumer_app_id = $1 and status = 'parked' and subscription_id = any($2::uuid[])`, appID, keep)
 	return err
 }

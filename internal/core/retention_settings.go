@@ -244,6 +244,14 @@ func (s *Service) RetentionJob(ctx context.Context) error {
 				total += n
 			}
 		}
+		if cfg.EventsDays > 0 {
+			n, err := s.pruneAppEvents(ctx, cfg.EventsDays)
+			if err != nil {
+				slog.ErrorContext(ctx, "retention prune app_events failed", "err", err)
+				pruneErrs = append(pruneErrs, fmt.Errorf("app_events: %w", err))
+			}
+			total += n
+		}
 		if cfg.WebhookDeliveriesDays > 0 {
 			n, err := s.batchDelete(ctx, `delete from flutics.webhook_deliveries where ctid in (
 				select ctid from flutics.webhook_deliveries where at < now() - ($1::int * interval '1 day') limit $2)`, cfg.WebhookDeliveriesDays)
