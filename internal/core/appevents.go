@@ -1,0 +1,117 @@
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/flutics/flutics/internal/cluster"
+	"github.com/flutics/flutics/internal/manifest"
+	"github.com/jackc/pgx/v5"
+)
+
+const (
+	// maxEventsPerEmit bounds one emit statement.
+	maxEventsPerEmit = 1000
+	// maxEventDepth stops apps that keep triggering each other.
+	maxEventDepth = 16
+)
+
+// eventDepthKey carries how many events led to the running action.
+type eventDepthKey struct{}
+
+func eventDepth(ctx context.Context) int {
+	n, _ := ctx.Value(eventDepthKey{}).(int)
+	return n
+}
+
+type emittedRow struct {
+	Subject       *string        `json:"subject"`
+	CorrelationID *string        `json:"correlation_id"`
+	DedupeKey     *string        `json:"dedupe_key"`
+	Data          map[string]any `json:"data"`
+}
+
+// writeEvents runs the action's emits in tx: the select under the app role (so
+// RLS applies), the outbox insert under the server role. Any failure aborts the
+// action, so a change and its events commit together or not at all.
+func (s *Service) writeEvents(ctx context.Context, tx pgx.Tx, rt *appRuntime, a *manifest.Action, binds map[string]string) error {
+	depth := eventDepth(ctx)
+	for _, ce := range rt.C.Emits[a.ID] {
+		raws, err := emitRows(ctx, tx, ce, binds)
+		if err != nil {
+			return err
+		}
+		if len(raws) > 0 && depth > maxEventDepth {
+			return errf(422, "emit %s: event chain is deeper than %d", ce.Emit.Type, maxEventDepth)
+		}
+		for _, raw := range raws {
+			var row emittedRow
+			if err := json.Unmarshal(raw, &row); err != nil || row.Data == nil {
+				return errf(500, "emit %s: rows need text subject/correlation_id and a json object data", ce.Emit.Type)
+			}
+			for _, k := range ce.Emit.Required {
+				if row.Data[k] == nil {
+					return errf(500, "emit %s: data.%s is required", ce.Emit.Type, k)
+				}
+			}
+			data, _ := json.Marshal(row.Data)
+			if len(data) > s.Cfg.MaxResultBytes {
+				return errf(500, "emit %s: data is too large", ce.Emit.Type)
+			}
+			if err := s.withServerRole(ctx, tx, rt, func() error {
+				return insertEvent(ctx, tx, rt, ce.Emit.Type, row, data, depth)
+			}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func emitRows(ctx context.Context, tx pgx.Tx, ce *manifest.CompiledEmit, binds map[string]string) ([][]byte, error) {
+	params := []any{}
+	for _, name := range ce.Params {
+		if v, ok := binds[name]; ok {
+			params = append(params, v)
+		} else {
+			params = append(params, nil)
+		}
+	}
+	rows, err := tx.Query(ctx, fmt.Sprintf("select to_jsonb(e) from (%s\n) e limit %d", ce.SQL, maxEventsPerEmit+1), params...)
+	if err != nil {
+		return nil, mapPgErr(err)
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowTo[[]byte])
+	if err != nil {
+		return nil, mapPgErr(err)
+	}
+	if len(out) > maxEventsPerEmit {
+		return nil, errf(500, "emit %s returned more than %d events", ce.Emit.Type, maxEventsPerEmit)
+	}
+	return out, nil
+}
+
+// insertEvent writes the outbox row and one delivery per active subscription in
+// the same statement. Paused subscriptions get a row too: it waits for resume.
+// A repeated dedupe_key writes nothing.
+func insertEvent(ctx context.Context, tx pgx.Tx, rt *appRuntime, typ string, row emittedRow, data []byte, depth int) error {
+	str := func(p *string) string {
+		if p == nil {
+			return ""
+		}
+		return *p
+	}
+	if _, err := tx.Exec(ctx, `with ev as (
+			insert into flutics.app_events(org_id, workspace_id, publisher_app_id, publisher, type, subject, correlation_id, data, dedupe_key, depth)
+			values ((select w.org_id from flutics.workspaces w where w.id = $1), $1, $2, $3, $4, $5, $6, $7, $8, $9)
+			on conflict (publisher_app_id, type, dedupe_key) where dedupe_key is not null do nothing
+			returning *)
+		insert into flutics.event_deliveries(org_id, workspace_id, event_id, subscription_id, consumer_app_id, correlation_id, seq)
+		select ev.org_id, ev.workspace_id, ev.id, s.id, s.consumer_app_id, ev.correlation_id, ev.seq
+		from ev join flutics.event_subscriptions s on s.workspace_id = ev.workspace_id and s.event_type = ev.type and s.active`,
+		rt.WorkspaceID, rt.AppID, rt.Slug, typ, str(row.Subject), str(row.CorrelationID), data, row.DedupeKey, depth); err != nil {
+		return err
+	}
+	return cluster.Notify(ctx, tx, cluster.ChanDeliveries, "")
+}

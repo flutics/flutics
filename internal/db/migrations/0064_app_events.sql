@@ -13,6 +13,7 @@ create table flutics.app_events (
   correlation_id text not null default '',
   data jsonb not null default '{}'::jsonb,
   dedupe_key text,
+    depth int not null default 0,
   created_at timestamptz not null default now()
 );
 create unique index app_events_dedupe_uq on flutics.app_events (publisher_app_id, type, dedupe_key) where dedupe_key is not null;
