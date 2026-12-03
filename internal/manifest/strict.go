@@ -52,6 +52,8 @@ var (
 	auditKeys         = yamlAllowedKeys(ActionAudit{})
 	afterCommitKeys   = yamlAllowedKeys(AfterCommitStep{})
 	secretRefKeys     = yamlAllowedKeys(SecretRef{})
+	emitKeys          = yamlAllowedKeys(Emit{})
+	subscriptionKeys  = yamlAllowedKeys(Subscription{})
 	emailTemplateKeys = yamlAllowedKeys(EmailTemplate{})
 )
 
@@ -88,6 +90,9 @@ func strictParse(root *yaml.Node) error {
 		return err
 	}
 	if err := walkActions(yamlMappingChild(root, "actions")); err != nil {
+		return err
+	}
+	if err := walkSubscribes(yamlMappingChild(root, "subscribes")); err != nil {
 		return err
 	}
 	if err := walkExports(yamlMappingChild(root, "exports")); err != nil {
@@ -238,6 +243,13 @@ func actionPath(id string, i int) string {
 	return fmt.Sprintf("actions[%d]", i)
 }
 
+func walkSubscribes(n *yaml.Node) error {
+	if n == nil || n.Kind == 0 {
+		return nil
+	}
+	return walkMappingList(n, "subscribes", subscriptionKeys)
+}
+
 func walkActions(n *yaml.Node) error {
 	if n == nil || n.Kind == 0 {
 		return nil
@@ -273,6 +285,9 @@ func walkActions(n *yaml.Node) error {
 			}
 		}
 		if err := walkAfterCommit(yamlMappingChild(it, "after_commit"), path+".after_commit"); err != nil {
+			return err
+		}
+		if err := walkMappingList(yamlMappingChild(it, "emits"), path+".emits", emitKeys); err != nil {
 			return err
 		}
 		lim := yamlMappingChild(it, "limits")
@@ -317,6 +332,10 @@ func walkAssertionList(n *yaml.Node, path string) error {
 }
 
 func walkMutationList(n *yaml.Node, path string) error {
+	return walkMappingList(n, path, mutationKeys)
+}
+
+func walkMappingList(n *yaml.Node, path string, keys map[string]bool) error {
 	if n == nil || n.Kind == 0 {
 		return nil
 	}
@@ -324,7 +343,7 @@ func walkMutationList(n *yaml.Node, path string) error {
 		return &ParseError{fmt.Sprintf("%s: expected a list (line %d)", path, n.Line)}
 	}
 	for i, it := range n.Content {
-		if err := strictMappingKeys(it, fmt.Sprintf("%s[%d]", path, i), mutationKeys); err != nil {
+		if err := strictMappingKeys(it, fmt.Sprintf("%s[%d]", path, i), keys); err != nil {
 			return err
 		}
 	}
