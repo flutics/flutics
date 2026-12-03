@@ -853,6 +853,33 @@ and records `processed_by` and `attempts`; failures retry with backoff up to 5
 times. Processed rows are deleted after 7 days. `FLUTICS_EVENTS=inprocess` keeps
 the old in-memory queue (single instance; buffered events are lost on exit).
 
+## App events
+
+Apps react to each other's changes without a workflow engine. A data action
+records business events with `emits:` in its own transaction (a transactional
+outbox, `flutics.app_events`), and another app in the same workspace runs one of
+its exported actions with a top-level `subscribes:`. Manifest syntax is in
+[the app guide](skills/flutics-apps/SKILL.md#events-between-apps).
+
+- Delivery is at least once, one row per event and subscription. Each applied
+  call is recorded in the consumer's transaction, so retries do not repeat it.
+  `call_webhook` consumers have no transaction and can be called twice.
+- Failures retry after about 10 s, 1 min, 5 min, 30 min and 2 h; the sixth
+  failed attempt marks the delivery `dead`. Dead deliveries are not retried.
+- Deliveries to one app with the same correlation id run in event order. A
+  waiting, retrying or paused one holds back later ones; a dead one does not.
+- The action runs without a user, with only the `groups` the subscription
+  declares (the publisher must hold them or `workspaces:update`), and only while
+  it is exported and shared with the publishing app.
+- Every instance runs the dispatcher (`FOR UPDATE SKIP LOCKED`, woken by
+  `NOTIFY flutics_deliveries`, 5 s poll). Metrics:
+  `flutics_event_deliveries_total{app_id,action_id,outcome}`,
+  `flutics_event_delivery_oldest_pending_seconds` and
+  `flutics_event_deliveries_dead`. Dead deliveries log at error level; a backlog
+  older than 5 minutes logs a warning.
+- Not yet available: an API to list, pause, retry or replay deliveries, and
+  pruning of old events.
+
 ## Audit log
 
 Security-relevant actions are written asynchronously to `flutics.audit_events`

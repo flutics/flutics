@@ -43,6 +43,9 @@ Source: the handoff brief in `flutics-apps` (`docs/catalog/HANDOFF-dispatcher.md
   10s, 1m, 5m, 30m, 2h with jitter). A lease reclaims rows of a dead worker.
 - Order: per consumer app and `correlation_id`; `dead` does not block.
 - `DUPLICATE` / `ALREADY_APPLIED` count as applied; anything else retries.
+- An event chain deeper than 16 is refused, so apps cannot loop each other.
+- Payloads are checked for required keys only, not against the AsyncAPI schema.
+- Per-action rate limits and workspace action quotas do not apply to deliveries.
 - Webhook delivery is a subscription to a `call_webhook` action.
 
 ## Steps

@@ -13,6 +13,7 @@
 - **MCP:** `?tools=apps` now lists every per-app tool, and `describe_app` and `search_apps` cover apps past the 60-tool cap.
 
 ### Added
+- **App events:** data actions publish business events with `emits:` (written in the action's transaction), and apps `subscribes:` exported actions or webhooks to them, with retries, dead-lettering, per-correlation ordering and Prometheus metrics. Migration `0064`.
 - **MCP:** `upload_file` stages a file for an action's file argument (`POST /api/v1/workspaces/{ws}/agent/upload`).
 - **Tests:** `TestPublishFluticsAppsChainPG` includes billing (run via `scripts/test-db.sh` with `FLUTICS_APPS_ROOT`; PG16 export coverage in `flutics-apps` `export-sql-pg16` job).
 - **Operator logs (cell):** Postgres-backed store for `http.access` and ERROR logs; cell admins query via `GET /_cell/v1/operator/logs` (Bearer cell token). Env `FLUTICS_OPERATOR_LOG_STORE` (default on) and `FLUTICS_OPERATOR_LOG_RETENTION_DAYS` (default 7).
