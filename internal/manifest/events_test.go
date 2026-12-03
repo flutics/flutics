@@ -3,6 +3,7 @@ package manifest
 import (
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -129,6 +130,8 @@ func TestCoerceKeepsExactNumbers(t *testing.T) {
 		{"number", "12345678901234567.89", "12345678901234567.89"},
 		{"number", "5.0", "5"},
 		{"int", "1e3", "1000"},
+		{"bigint", "18014398509481990", "18014398509481990"},
+		{"bigint", "1234567890123456800", "1234567890123456800"},
 	} {
 		got, err := (&Arg{Name: "n", Type: c.typ}).Coerce(json.Number(c.in))
 		if err != nil || *got != c.want {
@@ -137,5 +140,16 @@ func TestCoerceKeepsExactNumbers(t *testing.T) {
 	}
 	if _, err := (&Arg{Name: "n", Type: "bigint", Max: &limit}).Coerce(json.Number("9007199254740993")); err == nil {
 		t.Fatal("a value above max passed")
+	}
+	for _, v := range []string{"0.1", "99.99"} {
+		l, _ := strconv.ParseFloat(v, 64)
+		if _, err := (&Arg{Name: "n", Type: "number", Min: &l, Max: &l}).Coerce(json.Number(v)); err != nil {
+			t.Fatalf("%s at its own limit: %v", v, err)
+		}
+	}
+	for _, v := range []string{"9223372036854775808", "9007199254740993.5", "1" + strings.Repeat("0", maxNumberLen)} {
+		if got, err := (&Arg{Name: "n", Type: "bigint"}).Coerce(json.Number(v)); err == nil {
+			t.Fatalf("accepted %.30s as %s", v, *got)
+		}
 	}
 }

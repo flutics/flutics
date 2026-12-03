@@ -44,7 +44,8 @@ Source: the handoff brief in `flutics-apps` (`docs/catalog/HANDOFF-dispatcher.md
 - Order: per consumer app and `correlation_id`; `dead` does not block. A
   publisher app holds one advisory lock from its first ordered emit until
   commit, so events are ordered as they commit. No order is promised across publishers.
-- Deliveries of a removed subscription are `parked` until it returns.
+- Waiting deliveries of a removed subscription are `parked` until it returns; a
+  running one parks if it fails.
 - `DUPLICATE` / `ALREADY_APPLIED` count as applied; anything else retries.
 - An event chain deeper than 16 is refused, so apps cannot loop each other.
 - Payloads are checked for required keys only, not against the AsyncAPI schema.

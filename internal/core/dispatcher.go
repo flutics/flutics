@@ -86,15 +86,14 @@ func (s *Service) syncSubscriptions(ctx context.Context, tx pgx.Tx, orgID any, w
 	if _, err := tx.Exec(ctx, `update flutics.event_subscriptions set active = false where consumer_app_id = $1 and not (id = any($2::uuid[]))`, appID, keep); err != nil {
 		return err
 	}
-	// Unfinished deliveries of a removed subscription leave the queue until it is
-	// declared again.
-	if _, err := tx.Exec(ctx, `update flutics.event_deliveries set status = 'parked', locked_until = null, updated_at = now()
-		where consumer_app_id = $1 and status in ('pending','running','retrying') and not (subscription_id = any($2::uuid[]))`, appID, keep); err != nil {
+	// Waiting deliveries of a removed subscription leave the queue until it is
+	// declared again. A running one keeps its claim and parks if it fails.
+	if _, err := tx.Exec(ctx, `update flutics.event_deliveries set status = 'parked', updated_at = now()
+		where consumer_app_id = $1 and status in ('pending','retrying') and not (subscription_id = any($2::uuid[]))`, appID, keep); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `update flutics.event_deliveries set status = 'pending', next_attempt_at = now(), updated_at = now(),
-			attempts = least(attempts, $3)
-		where consumer_app_id = $1 and status = 'parked' and subscription_id = any($2::uuid[])`, appID, keep, maxDeliveryAttempts-1)
+	_, err := tx.Exec(ctx, `update flutics.event_deliveries set status = 'pending', next_attempt_at = now(), updated_at = now()
+		where consumer_app_id = $1 and status = 'parked' and subscription_id = any($2::uuid[])`, appID, keep)
 	return err
 }
 
@@ -266,7 +265,8 @@ func (s *Service) runDelivery(ctx context.Context, d *delivery) error {
 	// Record the outcome even when the server is shutting down.
 	end, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	tag, uerr := s.DB.Exec(end, `update flutics.event_deliveries set status = $3, last_error = nullif($4, ''), deduplicated = deduplicated or $5,
+	tag, uerr := s.DB.Exec(end, `update flutics.event_deliveries d set status = case when $3::text = 'retrying'
+			and not (select s.active from flutics.event_subscriptions s where s.id = d.subscription_id) then 'parked' else $3::text end, last_error = nullif($4, ''), deduplicated = deduplicated or $5,
 		next_attempt_at = now() + $6::interval, attempts = $7, locked_until = null, updated_at = now()
 		where id = $1 and status = 'running' and attempts = $2`, d.ID, d.Attempts, status, msg, dedup, wait.String(), attempts)
 	if uerr != nil {

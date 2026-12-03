@@ -281,11 +281,23 @@ func TestDeliveryAuthorization(t *testing.T) {
 	if n := l.entries(t); n != 1 { // only SO-2's "closed" row
 		t.Fatalf("entries %d", n)
 	}
+	// A delivery that is running while its subscription is removed parks when it
+	// fails, keeping its claim until then.
+	_, err = l.s.DB.Exec(ctx, `update flutics.event_deliveries set next_attempt_at = now() where status = 'retrying'`)
+	must(t, err)
+	running, err := l.s.claimDelivery(ctx)
+	must(t, err)
 	// A removed subscription goes inactive.
 	_, err = l.publish(t, l.wsA, l.owner, ledgerApp[:strings.Index(ledgerApp, "subscribes:")])
 	must(t, err)
 	if n := l.count(t, `select count(*) from flutics.event_subscriptions where active`); n != 0 {
 		t.Fatalf("active subscriptions %d", n)
+	}
+	running.Action = "missing"
+	running.Spec = []byte(`{"action":"missing"}`)
+	must(t, l.s.runDelivery(ctx, running))
+	if n := l.count(t, `select count(*) from flutics.event_deliveries where id = $1 and status = 'parked'`, running.ID); n != 1 {
+		t.Fatal("a failed run of a removed subscription was not parked")
 	}
 	parked := l.count(t, `select count(*) from flutics.event_deliveries where status = 'parked'`)
 	if parked == 0 || l.count(t, `select count(*) from flutics.event_deliveries where status in ('pending','retrying')`) != 0 {
