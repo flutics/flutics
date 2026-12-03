@@ -882,8 +882,24 @@ its exported actions with a top-level `subscribes:`. Manifest syntax is in
   `flutics_event_delivery_oldest_pending_seconds` and
   `flutics_event_deliveries_dead`. Dead deliveries log at error level; a backlog
   older than 5 minutes logs a warning.
-- Not yet available: an API to list, pause, retry or replay deliveries, and
-  pruning of old events.
+- Events with nothing waiting or dead are pruned after the `events_days`
+  retention window (default 90), with their dedupe keys. Parked deliveries
+  expire with them.
+
+Controls, all under `/api/v1/workspaces/{ws}/app-events` and requiring
+`workspaces:update`. Payloads are never returned.
+
+| Request | Effect |
+| --- | --- |
+| `GET …/app-events` | Event types and subscriptions with counters and the oldest pending age |
+| `GET …/app-events/deliveries?status=dead&limit=50` | Deliveries in one status (default `dead`), at most 200 |
+| `PATCH …/app-events/subscriptions/{id}` `{"enabled": false}` | Pause or resume; the backlog is kept |
+| `POST …/app-events/deliveries/{id}/retry` | Give a `dead` delivery six new attempts, skipping calls already applied |
+| `POST …/app-events/events/{id}/replay` | Deliver the event again to every subscription of its type |
+
+A replay repeats every call, so consumers must recognize it (a unique
+`client_ref`, or an assertion that fails with `DUPLICATE`). Webhooks receive it
+again.
 
 ## Audit log
 
