@@ -1,0 +1,53 @@
+# Event dispatcher and transactional outbox
+
+Source: the handoff brief in `flutics-apps` (`docs/catalog/HANDOFF-dispatcher.md`).
+
+## What already exists
+
+- `flutics.event_outbox` + `internal/events`: a platform *log* queue (SKIP LOCKED,
+  NOTIFY). It retries a whole event, not one subscriber, and rows are cleaned up.
+  It stays as is.
+- `after_commit` webhooks, `call_webhook` actions (allowlist, signing, secrets).
+- Protected `kind: action` exports with `share_with` grants (`accessVia`).
+- Every data action runs in one transaction; the server role can write platform
+  tables from inside it (`emit` hook).
+
+## Open questions, answered from the code
+
+1. No domain event, subscription or per-subscriber retry primitive exists.
+2. The dispatcher calls the consumer action in process, as an identity with no
+   user and only the groups the subscription declares. The publisher of the
+   consumer app must hold those groups (or `workspaces:update`). It calls only
+   actions the consumer exports and has granted to the publishing app.
+3. Yes: an action transaction can write platform tables.
+4. `LISTEN/NOTIFY` works (`internal/cluster`); polling is the fallback.
+5. Shared platform tables with `org_id` + `workspace_id` and forced RLS, like the
+   rest of `flutics.*`. Events never cross workspaces.
+6. Postgres only.
+
+## Design
+
+- `flutics.app_events` (outbox), `flutics.event_subscriptions`,
+  `flutics.event_deliveries` (unique per event and subscription).
+- Publisher: `emits:` on a data action. A read-only SQL select runs under the app
+  role after the mutations; each row (`subject`, `correlation_id`, `data`,
+  optional `dedupe_key`) becomes one event. Zero rows, no event.
+- Consumer: top-level `subscribes:`; synced into the table at publish, keeping the
+  `enabled` switch.
+- Deviation from the brief: delivery rows are inserted in the emitting
+  transaction (paused subscriptions too), so there is no separate fan-out step,
+  no `dispatched_at`, and no race between fan-out workers and ordering.
+- Applied once: each call is marked on its delivery row inside the consumer's own
+  transaction, fenced by the attempt number. Webhook calls are at-least-once.
+- States: `pending` → `running` → `done` | `retrying` → `dead` (6 attempts;
+  10s, 1m, 5m, 30m, 2h with jitter). A lease reclaims rows of a dead worker.
+- Order: per consumer app and `correlation_id`; `dead` does not block.
+- `DUPLICATE` / `ALREADY_APPLIED` count as applied; anything else retries.
+- Webhook delivery is a subscription to a `call_webhook` action.
+
+## Steps
+
+PR 1: migration, `emits:`, dispatcher, `subscribes:`, delivery, metrics and logs.
+PR 2: control API (list, pause, resume, dead list, retry, replay), retention,
+end-to-end test.
+Apps repo (separate): wire `emits:` / `subscribes:`, command-center UI and health.
