@@ -132,7 +132,12 @@ func TestAppEventsOrderToCash(t *testing.T) {
 	// Manual retry succeeds once the consumer is back.
 	_, err = f.s.DB.Exec(ctx, `truncate `+schemas["billing"]+`.down`) // forced RLS would hide the row from a delete
 	must(t, err)
+	_, err = f.s.DB.Exec(ctx, `update flutics.event_deliveries set created_at = now() - interval '80 days' where id = $1`, dead[0].ID)
+	must(t, err)
 	must(t, f.s.RetryEventDelivery(ctx, f.wsA.ID, dead[0].ID, f.owner.ID))
+	if s := overview("billing"); s.Pending != 1 || s.OldestPending > 60 {
+		t.Fatalf("a retry kept its old age %+v", s)
+	}
 	if err := f.s.RetryEventDelivery(ctx, f.wsA.ID, dead[0].ID, f.owner.ID); status(err) != 409 {
 		t.Fatalf("retry of a queued delivery: %v", err)
 	}

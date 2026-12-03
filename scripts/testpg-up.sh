@@ -105,7 +105,8 @@ start_docker() {
 	fi
 	if docker ps -a --format '{{.Names}}' | grep -qx "$CONTAINER"; then
 		docker start "$CONTAINER" >/dev/null
-		return 0
+		wait_docker
+		return
 	fi
 	docker run -d \
 		--name "$CONTAINER" \
@@ -121,6 +122,10 @@ start_docker() {
 		-c synchronous_commit=off \
 		-c full_page_writes=off \
 		-c work_mem=4MB >/dev/null
+	wait_docker
+}
+
+wait_docker() {
 	i=0
 	while [ "$i" -lt 60 ]; do
 		if docker exec "$CONTAINER" pg_isready -h 127.0.0.1 -U postgres -q 2>/dev/null; then

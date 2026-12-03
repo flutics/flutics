@@ -147,7 +147,7 @@ func (s *Service) RetryEventDelivery(ctx context.Context, wsID, id, actorID stri
 	err := s.DB.QueryRow(ctx, `with cur as (
 			select d.id, d.status, s.active from flutics.event_deliveries d
 			join flutics.event_subscriptions s on s.id = d.subscription_id
-			where d.workspace_id = $1 and d.id = $2 for update of d for share of s),
+			where d.workspace_id = $1 and d.id = $2 for share of s for update of d), -- subscription first, as publish does
 		upd as (
 			update flutics.event_deliveries d set status = 'pending', attempts = 0, next_attempt_at = now(), locked_until = null, created_at = now(), updated_at = now()
 			from cur where d.id = cur.id and cur.status = 'dead' and cur.active returning d.id)
@@ -187,13 +187,18 @@ func (s *Service) ReplayEvent(ctx context.Context, wsID, eventID, actorID string
 	if locked.RowsAffected() == 0 {
 		return 0, ErrNotFound
 	}
-	// The share lock keeps a publish from removing a subscription mid-replay.
+	// The share locks keep a publish from removing a subscription mid-replay;
+	// taken in id order, as publish does.
+	if _, err := tx.Exec(ctx, `select 1 from flutics.event_subscriptions s
+		join flutics.app_events e on e.workspace_id = s.workspace_id and e.type = s.event_type
+		where e.id = $1 order by s.id for share of s`, eventID); err != nil {
+		return 0, mapPgErr(err)
+	}
 	tag, err := tx.Exec(ctx, `insert into flutics.event_deliveries as d (org_id, workspace_id, event_id, subscription_id, consumer_app_id, correlation_id, seq)
 		select e.org_id, e.workspace_id, e.id, s.id, s.consumer_app_id, e.correlation_id, e.seq
 		from flutics.app_events e
 		join flutics.event_subscriptions s on s.workspace_id = e.workspace_id and s.event_type = e.type and s.active
 		where e.workspace_id = $1 and e.id = $2
-		for share of s
 		on conflict (event_id, subscription_id) do update set status = 'pending', attempts = 0, applied = '{}', deduplicated = false,
 			last_error = null, next_attempt_at = now(), locked_until = null, created_at = now(), updated_at = now()
 		where d.status in ('done','dead','parked')`, wsID, eventID)
