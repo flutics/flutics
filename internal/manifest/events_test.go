@@ -141,7 +141,7 @@ func TestCoerceKeepsExactNumbers(t *testing.T) {
 	if _, err := (&Arg{Name: "n", Type: "bigint", Max: &limit}).Coerce(json.Number("9007199254740993")); err == nil {
 		t.Fatal("a value above max passed")
 	}
-	for _, v := range []string{"0.1", "99.99"} {
+	for _, v := range []string{"0.1", "99.99", "1152921504606846976"} {
 		l, _ := strconv.ParseFloat(v, 64)
 		if _, err := (&Arg{Name: "n", Type: "number", Min: &l, Max: &l}).Coerce(json.Number(v)); err != nil {
 			t.Fatalf("%s at its own limit: %v", v, err)

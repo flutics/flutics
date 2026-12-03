@@ -164,9 +164,13 @@ func (a *Arg) Coerce(v any) (*string, error) {
 			if x, ok = bigNumber(exact); !ok {
 				return nil, fmt.Errorf("argument %q must be a number", a.Name)
 			}
-			// A limit means its decimal text, not the nearest binary fraction.
+			// A fractional limit means its decimal text, not the nearest binary
+			// fraction; a whole one is the float itself.
 			cmp := func(limit float64) int {
-				l, _ := bigNumber(strconv.FormatFloat(limit, 'g', -1, 64))
+				l := big.NewFloat(limit)
+				if limit != math.Trunc(limit) {
+					l, _ = bigNumber(strconv.FormatFloat(limit, 'g', -1, 64))
+				}
 				return x.Cmp(l)
 			}
 			below = func(limit float64) bool { return cmp(limit) < 0 }

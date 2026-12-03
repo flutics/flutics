@@ -266,7 +266,7 @@ func (s *Service) runDelivery(ctx context.Context, d *delivery) error {
 	end, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	tag, uerr := s.DB.Exec(end, `update flutics.event_deliveries d set status = case when $3::text = 'retrying'
-			and not (select s.active from flutics.event_subscriptions s where s.id = d.subscription_id) then 'parked' else $3::text end, last_error = nullif($4, ''), deduplicated = deduplicated or $5,
+			and not (select s.active from flutics.event_subscriptions s where s.id = d.subscription_id for share) then 'parked' else $3::text end, last_error = nullif($4, ''), deduplicated = deduplicated or $5,
 		next_attempt_at = now() + $6::interval, attempts = $7, locked_until = null, updated_at = now()
 		where id = $1 and status = 'running' and attempts = $2`, d.ID, d.Attempts, status, msg, dedup, wait.String(), attempts)
 	if uerr != nil {
