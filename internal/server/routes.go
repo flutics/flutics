@@ -79,6 +79,12 @@ func (s *Server) buildRoutes() []Route {
 		{"PUT", ws + "/query-limits", Session, rbac.WorkspacesUpdate, s.putWorkspaceQueryLimits},
 		{"GET", ws + "/quotas", User, rbac.WorkspacesUpdate, s.listWorkspaceQuotas},
 		{"PUT", ws + "/quotas", Session, rbac.WorkspacesUpdate, s.putWorkspaceQuota},
+		// app events: overview, pause, dead letters, retry, replay
+		{"GET", ws + "/app-events", User, rbac.WorkspacesUpdate, s.appEvents},
+		{"GET", ws + "/app-events/deliveries", User, rbac.WorkspacesUpdate, s.appEventDeliveries},
+		{"PATCH", ws + "/app-events/subscriptions/{id}", User, rbac.WorkspacesUpdate, s.setEventSubscription},
+		{"POST", ws + "/app-events/deliveries/{id}/retry", User, rbac.WorkspacesUpdate, s.retryEventDelivery},
+		{"POST", ws + "/app-events/events/{id}/replay", User, rbac.WorkspacesUpdate, s.replayEvent},
 		{"GET", ws + "/allowlists", User, rbac.WorkspacesUpdate, s.getAllowlists},
 		{"PUT", ws + "/allowlists/{kind}", Session, rbac.WorkspacesUpdate, s.putWorkspaceAllowlist},
 

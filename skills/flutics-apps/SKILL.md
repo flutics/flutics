@@ -410,6 +410,9 @@ subscribes:
       client_ref: "{{uuid:event.id,item.line_id}}"   # stable UUIDv5 for idempotency
 ```
 
+A workspace admin can replay an event, which repeats every call: make subscribed
+actions safe to run twice for the same `{{event.id}}`.
+
 `for_each` takes at most 1000 items. Large integers and numerics keep every digit.
 
 Placeholders: `{{event.id|type|source|time|subject|correlationid}}`,

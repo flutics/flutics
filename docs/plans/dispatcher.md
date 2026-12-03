@@ -52,6 +52,17 @@ Source: the handoff brief in `flutics-apps` (`docs/catalog/HANDOFF-dispatcher.md
 - Per-action rate limits and workspace action quotas do not apply to deliveries.
 - Webhook delivery is a subscription to a `call_webhook` action.
 
+## Control API (PR 2)
+
+- `/api/v1/workspaces/{ws}/app-events`: overview, deliveries by status, pause and
+  resume, retry a dead delivery, replay an event. Audited; no payloads.
+- Deviation from the brief: gated by `workspaces:update`, not an `ops-admin`
+  group, because platform endpoints are authorized by permissions.
+- Replay resets finished deliveries (applied marks too), since one row exists per
+  event and subscription; it relies on the consumers' own idempotency.
+- A retried dead delivery rejoins its correlation order; later events that
+  already ran are not rerun.
+
 ## Steps
 
 PR 1: migration, `emits:`, dispatcher, `subscribes:`, delivery, metrics and logs.
