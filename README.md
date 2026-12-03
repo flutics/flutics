@@ -863,7 +863,11 @@ its exported actions with a top-level `subscribes:`. Manifest syntax is in
 
 - Delivery is at least once, one row per event and subscription. Each applied
   call is recorded in the consumer's transaction, so retries do not repeat it.
-  `call_webhook` consumers have no transaction and can be called twice.
+  `call_webhook` consumers have no transaction and can be called twice. A server
+  shutdown does not use up an attempt. `for_each` takes at most 1000 items; a
+  longer list goes `dead` at once.
+- Removing a subscription parks its unfinished deliveries until it is declared
+  again. In cell mode one org holds at most two of an instance's four workers.
 - Failures retry after about 10 s, 1 min, 5 min, 30 min and 2 h; the sixth
   failed attempt marks the delivery `dead`. Dead deliveries are not retried.
 - Deliveries to one app with the same correlation id run in event order. A

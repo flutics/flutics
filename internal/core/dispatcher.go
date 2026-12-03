@@ -28,7 +28,9 @@ const (
 	deliveryTimeout = deliveryLease - 30*time.Second
 	// shortcut: fixed worker count, make it a setting when one instance falls behind.
 	dispatchWorkers = 4
-	dispatchPoll    = 5 * time.Second
+	// maxWorkersPerOrg keeps one cell org from taking every worker.
+	maxWorkersPerOrg = 2
+	dispatchPoll     = 5 * time.Second
 )
 
 // deliveryBackoff is the wait after attempt n (1-based), before jitter.
@@ -81,7 +83,17 @@ func (s *Service) syncSubscriptions(ctx context.Context, tx pgx.Tx, orgID any, w
 		}
 		keep = append(keep, id)
 	}
-	_, err := tx.Exec(ctx, `update flutics.event_subscriptions set active = false where consumer_app_id = $1 and not (id = any($2::uuid[]))`, appID, keep)
+	if _, err := tx.Exec(ctx, `update flutics.event_subscriptions set active = false where consumer_app_id = $1 and not (id = any($2::uuid[]))`, appID, keep); err != nil {
+		return err
+	}
+	// Unfinished deliveries of a removed subscription leave the queue until it is
+	// declared again.
+	if _, err := tx.Exec(ctx, `update flutics.event_deliveries set status = 'parked', locked_until = null, updated_at = now()
+		where consumer_app_id = $1 and status in ('pending','running','retrying') and not (subscription_id = any($2::uuid[]))`, appID, keep); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `update flutics.event_deliveries set status = 'pending', next_attempt_at = now(), updated_at = now()
+		where consumer_app_id = $1 and status = 'parked' and subscription_id = any($2::uuid[])`, appID, keep)
 	return err
 }
 
@@ -151,6 +163,18 @@ func (s *Service) DispatchDeliveries(ctx context.Context) (int, error) {
 	for {
 		n := 0
 		err := s.eachOrg(ctx, func(ctx context.Context) error {
+			if id, ok := org.FromContext(ctx); ok && s.Cfg.Cell.Mode {
+				// shortcut: a per-instance cap, so two stuck orgs can still hold
+				// every worker; move to a pool with fair queuing if that happens.
+				v, _ := s.dispatchSlots.LoadOrStore(id, make(chan struct{}, maxWorkersPerOrg))
+				slot := v.(chan struct{})
+				select {
+				case slot <- struct{}{}:
+					defer func() { <-slot }()
+				default:
+					return nil
+				}
+			}
 			// One per org per pass, so a busy org cannot starve the others.
 			d, err := s.claimDelivery(ctx)
 			if err != nil || d == nil {
@@ -166,36 +190,45 @@ func (s *Service) DispatchDeliveries(ctx context.Context) (int, error) {
 	}
 }
 
-// claimDelivery leases the oldest due delivery. Deliveries of one consumer with
+// claimDelivery leases the longest-due delivery. Deliveries of one consumer with
 // the same correlation id run in event order; a dead one no longer blocks.
+// shortcut: due rows held back by a pause or by a waiting earlier event are
+// stepped over one by one; track a head per correlation if backlogs get there.
 func (s *Service) claimDelivery(ctx context.Context) (*delivery, error) {
 	d := &delivery{}
 	var at time.Time
+	var data string
 	err := s.DB.QueryRow(ctx, `with claimed as (
 			update flutics.event_deliveries d set status = 'running', attempts = d.attempts + 1,
 				locked_until = now() + $1::interval, updated_at = now()
 			where d.id = (
 				select c.id from flutics.event_deliveries c
 				join flutics.event_subscriptions s on s.id = c.subscription_id and s.enabled and s.active
-				where ((c.status in ('pending','retrying') and c.next_attempt_at <= now()) or (c.status = 'running' and c.locked_until < now()))
+				where c.status in ('pending','running','retrying') and c.next_attempt_at <= now()
+				and (c.status <> 'running' or c.locked_until < now())
 				and (c.correlation_id = '' or not exists (
 					select 1 from flutics.event_deliveries p
 					join flutics.event_subscriptions ps on ps.id = p.subscription_id and ps.active
 					where p.consumer_app_id = c.consumer_app_id and p.correlation_id = c.correlation_id and p.seq < c.seq
 						and p.status in ('pending','running','retrying')))
-				order by c.seq limit 1 for update of c skip locked)
+				order by c.next_attempt_at, c.seq limit 1 for update of c skip locked)
 			returning d.*)
 		select c.id, c.consumer_app_id, c.attempts, c.applied, s.action, s.spec, e.publisher, e.depth,
-			e.id::text, e.type, e.created_at, e.subject, e.correlation_id, e.data
+			e.id::text, e.type, e.created_at, e.subject, e.correlation_id, e.data::text
 		from claimed c join flutics.event_subscriptions s on s.id = c.subscription_id
 		join flutics.app_events e on e.id = c.event_id`, deliveryLease.String()).
 		Scan(&d.ID, &d.ConsumerAppID, &d.Attempts, &d.Applied, &d.Action, &d.Spec, &d.Publisher, &d.Depth,
-			&d.Event.ID, &d.Event.Type, &at, &d.Event.Subject, &d.Event.CorrelationID, &d.Event.Data)
+			&d.Event.ID, &d.Event.Type, &at, &d.Event.Subject, &d.Event.CorrelationID, &data)
 	if noRows(err) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
+	}
+	dec := json.NewDecoder(strings.NewReader(data))
+	dec.UseNumber()
+	if err := dec.Decode(&d.Event.Data); err != nil {
+		return nil, err // the lease expires and the attempt counts
 	}
 	d.Event.Source = "app:" + d.Publisher
 	d.Event.Time = at.UTC().Format(time.RFC3339Nano)
@@ -213,11 +246,14 @@ func (s *Service) runDelivery(ctx context.Context, d *delivery) error {
 		dedup, err = s.deliver(runCtx, d)
 		cancel()
 	}
-	status, outcome, msg, wait := "done", "ok", "", time.Duration(0)
+	status, outcome, msg, wait, attempts := "done", "ok", "", time.Duration(0), d.Attempts
 	switch {
 	case err == nil && dedup:
 		outcome = "deduplicated"
-	case err != nil && d.Attempts >= maxDeliveryAttempts:
+	case err != nil && ctx.Err() != nil:
+		// The server is stopping: give the attempt back, due at once.
+		status, outcome, msg, attempts = "retrying", "interrupted", err.Error(), d.Attempts-1
+	case err != nil && (d.Attempts >= maxDeliveryAttempts || errors.Is(err, manifest.ErrTooManyItems)):
 		status, outcome, msg = "dead", "dead", err.Error()
 	case err != nil:
 		status, outcome, msg = "retrying", "retry", err.Error()
@@ -230,8 +266,8 @@ func (s *Service) runDelivery(ctx context.Context, d *delivery) error {
 	end, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	tag, uerr := s.DB.Exec(end, `update flutics.event_deliveries set status = $3, last_error = nullif($4, ''), deduplicated = deduplicated or $5,
-		next_attempt_at = now() + $6::interval, locked_until = null, updated_at = now()
-		where id = $1 and status = 'running' and attempts = $2`, d.ID, d.Attempts, status, msg, dedup, wait.String())
+		next_attempt_at = now() + $6::interval, attempts = $7, locked_until = null, updated_at = now()
+		where id = $1 and status = 'running' and attempts = $2`, d.ID, d.Attempts, status, msg, dedup, wait.String(), attempts)
 	if uerr != nil {
 		return uerr
 	}
@@ -243,6 +279,8 @@ func (s *Service) runDelivery(ctx context.Context, d *delivery) error {
 	switch outcome {
 	case "dead":
 		slog.Error("event delivery dead", append(attrs, "err", msg)...)
+	case "interrupted":
+		slog.Info("event delivery interrupted by shutdown", attrs...)
 	case "retry":
 		slog.Warn("event delivery failed; will retry", append(attrs, "err", msg, "in", wait.Round(time.Second))...)
 	default:
@@ -356,7 +394,7 @@ func (s *Service) observeDeliveries(ctx context.Context) error {
 				coalesce(extract(epoch from now() - min(d.created_at) filter (where d.status <> 'dead')), 0)::float8,
 				count(*) filter (where d.status = 'dead')
 			from flutics.event_deliveries d join flutics.event_subscriptions s on s.id = d.subscription_id and s.enabled and s.active
-			where d.status <> 'done'`).Scan(&age, &n); err != nil {
+			where d.status in ('pending','running','retrying','dead')`).Scan(&age, &n); err != nil {
 			return err
 		}
 		oldest, dead = max(oldest, age), dead+n

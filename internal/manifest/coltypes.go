@@ -86,6 +86,9 @@ func (a *Arg) Coerce(v any) (*string, error) {
 		}
 	}
 	s := func(x string) *string { return &x }
+	// exact is a number's literal text (event payloads), kept so that large
+	// values are not rounded through float64.
+	exact := ""
 	switch a.Type {
 	case "text", "enum", "":
 		str, ok := v.(string)
@@ -124,7 +127,7 @@ func (a *Arg) Coerce(v any) (*string, error) {
 			if err != nil {
 				return nil, fmt.Errorf("argument %q must be a number", a.Name)
 			}
-			f = ff
+			f, exact = ff, x.String()
 		case string:
 			ff, err := strconv.ParseFloat(strings.TrimSpace(x), 64)
 			if err != nil {
@@ -145,6 +148,14 @@ func (a *Arg) Coerce(v any) (*string, error) {
 		}
 		if a.Max != nil && f > *a.Max {
 			return nil, fmt.Errorf("argument %q must be <= %v", a.Name, *a.Max)
+		}
+		if exact != "" {
+			if a.Type == "number" {
+				return s(exact), nil
+			}
+			if _, err := strconv.ParseInt(exact, 10, 64); err == nil {
+				return s(exact), nil
+			}
 		}
 		if a.Type == "number" {
 			return s(strconv.FormatFloat(f, 'f', -1, 64)), nil

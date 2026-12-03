@@ -2,11 +2,18 @@ package core
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+
+	"github.com/flutics/flutics/internal/db"
+	"github.com/flutics/flutics/internal/org"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const ledgerApp = `
@@ -278,6 +285,16 @@ func TestDeliveryAuthorization(t *testing.T) {
 	if n := l.count(t, `select count(*) from flutics.event_subscriptions where active`); n != 0 {
 		t.Fatalf("active subscriptions %d", n)
 	}
+	parked := l.count(t, `select count(*) from flutics.event_deliveries where status = 'parked'`)
+	if parked == 0 || l.count(t, `select count(*) from flutics.event_deliveries where status in ('pending','retrying')`) != 0 {
+		t.Fatalf("removed subscriptions left deliveries queued (parked %d)", parked)
+	}
+	// Declaring them again puts the deliveries back.
+	_, err = l.publish(t, l.wsA, l.owner, ledgerApp)
+	must(t, err)
+	if n := l.count(t, `select count(*) from flutics.event_deliveries where status = 'pending'`); n != parked {
+		t.Fatalf("requeued %d of %d", n, parked)
+	}
 }
 
 const hookApp = `
@@ -323,5 +340,164 @@ func TestDeliveryToWebhookRetriesOnErrorStatus(t *testing.T) {
 	l.dispatch(t)
 	if s := l.delivery(t, "notify_v1", "SO-1"); s.Status != "done" || calls.Load() != 2 {
 		t.Fatalf("%+v calls %d", s, calls.Load())
+	}
+}
+
+// numbersApps move values a float64 cannot hold from an event into a row.
+const numbersSource = `
+manifest: 1
+name: Source
+slug: source
+tables:
+  seeds:
+    columns: { ref: { type: text } }
+    rls: { select: "true", insert: "true" }
+actions:
+  - id: emit
+    kind: insert_data
+    table: seeds
+    args: { ref: {} }
+    emits:
+      - type: source.seeded.v1
+        sql: "select jsonb_build_object('big', 9007199254740993::bigint, 'amount', 12345678901234567.89::numeric, 'pad', repeat('x', 4000)) as data"
+        required: [big]
+`
+
+const numbersSink = `
+manifest: 1
+name: Sink
+slug: sink
+tables:
+  nums:
+    columns: { big: { type: bigint }, amount: { type: number }, label: { type: text } }
+    rls: { select: "true", insert: "true" }
+actions:
+  - id: store_v1
+    kind: insert_data
+    table: nums
+    args: { big: {}, amount: {}, label: {} }
+exports:
+  - { name: store_v1, kind: action, share_with: [app:source] }
+subscribes:
+  - on: source.seeded.v1
+    action: store_v1
+    args: { big: "{{data.big}}", amount: "{{data.amount}}", label: "n{{data.big}}" }
+`
+
+func TestDeliveryKeepsLargeNumbersAndBoundsPayloads(t *testing.T) {
+	f := setup(t)
+	r, err := f.publish(t, f.wsA, f.owner, numbersSink)
+	must(t, err)
+	l := &ledger{fixture: f, app: r.App.ID}
+	var schema string
+	must(t, f.s.DB.QueryRow(ctx, `select schema_name from flutics.apps where id = $1`, l.app).Scan(&schema))
+	r, err = f.publish(t, f.wsA, f.owner, numbersSource)
+	must(t, err)
+	source := r.App.ID
+	owner := f.ident(t, f.owner, f.wsA)
+	_, err = f.s.RunAction(ctx, source, "emit", map[string]any{"ref": "a"}, owner, nil)
+	must(t, err)
+	l.dispatch(t)
+	var big, amount, label string
+	must(t, f.s.DB.QueryRow(ctx, `select big::text, amount::text, label from `+schema+`.nums`).Scan(&big, &amount, &label))
+	if big != "9007199254740993" || amount != "12345678901234567.89" || label != "n9007199254740993" {
+		t.Fatalf("big=%s amount=%s label=%s", big, amount, label)
+	}
+	f.s.Cfg.MaxResultBytes = 2000
+	if _, err = f.s.RunAction(ctx, source, "emit", map[string]any{"ref": "b"}, owner, nil); err == nil || !strings.Contains(err.Error(), "too large") {
+		t.Fatalf("oversized event: %v", err)
+	}
+}
+
+func TestDeliveryInterruptedByShutdownKeepsTheAttempt(t *testing.T) {
+	f := setup(t)
+	run, cancel := context.WithCancel(ctx)
+	defer cancel()
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body) // lets the server notice the client leaving
+		cancel()
+		<-r.Context().Done()
+	}))
+	t.Cleanup(srv.Close)
+	r, err := f.publish(t, f.wsA, f.owner, strings.Replace(hookApp, "HOOK_URL", srv.URL, 1))
+	must(t, err)
+	l := &ledger{fixture: f, app: r.App.ID}
+	r, err = f.publish(t, f.wsA, f.owner, shopApp)
+	must(t, err)
+	f.newOrder(t, r.App.ID, "SO-1")
+	_, err = f.s.DB.Exec(ctx, `update flutics.event_deliveries set attempts = $1, status = 'retrying'`, maxDeliveryAttempts-1)
+	must(t, err)
+	d, err := f.s.claimDelivery(ctx)
+	must(t, err)
+	must(t, f.s.runDelivery(run, d))
+	if s := l.delivery(t, "notify_v1", "SO-1"); s.Status != "retrying" || s.Attempts != maxDeliveryAttempts-1 {
+		t.Fatalf("%+v", s)
+	}
+}
+
+func TestDeliveryStaysInItsWorkspace(t *testing.T) {
+	f := setup(t)
+	_, err := f.publish(t, f.wsB, f.owner, ledgerApp)
+	must(t, err)
+	r, err := f.publish(t, f.wsA, f.owner, shopApp)
+	must(t, err)
+	f.newOrder(t, r.App.ID, "SO-1")
+	if n := f.count(t, `select count(*) from flutics.event_deliveries`); n != 0 {
+		t.Fatalf("another workspace got %d deliveries", n)
+	}
+}
+
+func TestDeliveryConcurrentDispatchersKeepOrder(t *testing.T) {
+	l := setupLedger(t)
+	l.flip(t)
+	const orders = 8
+	for i := range orders {
+		id := l.newOrder(t, l.shop, fmt.Sprintf("SO-%d", i))
+		_, err := l.s.RunAction(ctx, l.shop, "confirm", map[string]any{"order_id": id}, l.ident(t, l.owner, l.wsA), nil)
+		must(t, err)
+	}
+	var wg sync.WaitGroup
+	for range 6 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := l.s.DispatchDeliveries(ctx); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	l.dispatch(t)
+	if n := l.entries(t); n != 3*orders {
+		t.Fatalf("entries %d", n)
+	}
+	// The create event's row committed before the confirm event's rows.
+	bad := l.count(t, `select count(*) from `+l.schema+`.entries a join `+l.schema+`.entries b on a.ref = b.ref
+		where a.line = 'closed' and b.line <> 'closed' and a.created_at > b.created_at`)
+	if bad != 0 {
+		t.Fatalf("%d rows out of order", bad)
+	}
+}
+
+func TestDeliveryInCellModeScopesByOrg(t *testing.T) {
+	l := setupLedger(t)
+	l.flip(t)
+	l.newOrder(t, l.shop, "SO-1")
+	cfg := l.s.DB.Config().Copy()
+	db.OrgIsolation(cfg, true)
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	must(t, err)
+	t.Cleanup(pool.Close)
+	admin := l.s.DB
+	_, err = admin.Exec(ctx, `insert into flutics.orgs(slug, name, status) values ('other', 'Other', 'active')`)
+	must(t, err)
+	l.s.DB, l.s.Cfg.Cell.Mode = pool, true
+	t.Cleanup(func() { l.s.DB = admin })
+	// Without an org the rows are invisible, so the dispatcher must scope itself.
+	if d, err := l.s.claimDelivery(org.WithSystem(ctx)); err != nil || d != nil {
+		t.Fatalf("claimed without an org: %+v %v", d, err)
+	}
+	if n := l.dispatch(t); n != 1 {
+		t.Fatalf("delivered %d", n)
 	}
 }

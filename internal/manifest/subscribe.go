@@ -27,6 +27,12 @@ type EventEnvelope struct {
 	Data                                           map[string]any
 }
 
+// MaxForEach bounds the calls one delivery makes, so it can finish within a lease.
+const MaxForEach = 1000
+
+// ErrTooManyItems means no retry can deliver the event.
+var ErrTooManyItems = fmt.Errorf("for_each takes at most %d items", MaxForEach)
+
 // SubscriptionCall is one action invocation an event expands to.
 type SubscriptionCall struct {
 	Key  string // "" or the item index; stable across retries
@@ -49,6 +55,9 @@ func (s *Subscription) Calls(ev *EventEnvelope) ([]SubscriptionCall, error) {
 	items, ok := ev.Data[s.ForEach].([]any)
 	if !ok {
 		return nil, fmt.Errorf("data.%s is not a list", s.ForEach)
+	}
+	if len(items) > MaxForEach {
+		return nil, fmt.Errorf("data.%s has %d items: %w", s.ForEach, len(items), ErrTooManyItems)
 	}
 	out := []SubscriptionCall{}
 	for i, raw := range items {
@@ -113,6 +122,8 @@ func plainString(v any) string {
 		return x
 	case float64:
 		return strconv.FormatFloat(x, 'f', -1, 64)
+	case json.Number:
+		return x.String()
 	}
 	b, _ := json.Marshal(v)
 	return string(b)

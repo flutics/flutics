@@ -25,11 +25,13 @@ func eventDepth(ctx context.Context) int {
 	return n
 }
 
+// emittedRow keeps data as the bytes Postgres produced, so large integers and
+// numerics are not rounded through float64.
 type emittedRow struct {
-	Subject       *string        `json:"subject"`
-	CorrelationID *string        `json:"correlation_id"`
-	DedupeKey     *string        `json:"dedupe_key"`
-	Data          map[string]any `json:"data"`
+	Subject       *string         `json:"subject"`
+	CorrelationID *string         `json:"correlation_id"`
+	DedupeKey     *string         `json:"dedupe_key"`
+	Data          json.RawMessage `json:"data"`
 }
 
 // writeEvents runs the action's emits in tx: the select under the app role (so
@@ -38,7 +40,7 @@ type emittedRow struct {
 func (s *Service) writeEvents(ctx context.Context, tx pgx.Tx, rt *appRuntime, a *manifest.Action, binds map[string]string) error {
 	depth := eventDepth(ctx)
 	for _, ce := range rt.C.Emits[a.ID] {
-		raws, err := emitRows(ctx, tx, ce, binds)
+		raws, err := emitRows(ctx, tx, ce, binds, s.Cfg.MaxResultBytes)
 		if err != nil {
 			return err
 		}
@@ -47,20 +49,17 @@ func (s *Service) writeEvents(ctx context.Context, tx pgx.Tx, rt *appRuntime, a 
 		}
 		for _, raw := range raws {
 			var row emittedRow
-			if err := json.Unmarshal(raw, &row); err != nil || row.Data == nil {
+			var fields map[string]json.RawMessage
+			if json.Unmarshal(raw, &row) != nil || json.Unmarshal(row.Data, &fields) != nil || fields == nil {
 				return errf(500, "emit %s: rows need text subject/correlation_id and a json object data", ce.Emit.Type)
 			}
 			for _, k := range ce.Emit.Required {
-				if row.Data[k] == nil {
+				if v, ok := fields[k]; !ok || string(v) == "null" {
 					return errf(500, "emit %s: data.%s is required", ce.Emit.Type, k)
 				}
 			}
-			data, _ := json.Marshal(row.Data)
-			if len(data) > s.Cfg.MaxResultBytes {
-				return errf(500, "emit %s: data is too large", ce.Emit.Type)
-			}
 			if err := s.withServerRole(ctx, tx, rt, func() error {
-				return insertEvent(ctx, tx, rt, ce.Emit.Type, row, data, depth)
+				return insertEvent(ctx, tx, rt, ce.Emit.Type, row, depth)
 			}); err != nil {
 				return err
 			}
@@ -69,7 +68,8 @@ func (s *Service) writeEvents(ctx context.Context, tx pgx.Tx, rt *appRuntime, a 
 	return nil
 }
 
-func emitRows(ctx context.Context, tx pgx.Tx, ce *manifest.CompiledEmit, binds map[string]string) ([][]byte, error) {
+// emitRows reads one emit's rows, failing as soon as they pass maxBytes in total.
+func emitRows(ctx context.Context, tx pgx.Tx, ce *manifest.CompiledEmit, binds map[string]string, maxBytes int) ([][]byte, error) {
 	params := []any{}
 	for _, name := range ce.Params {
 		if v, ok := binds[name]; ok {
@@ -82,12 +82,22 @@ func emitRows(ctx context.Context, tx pgx.Tx, ce *manifest.CompiledEmit, binds m
 	if err != nil {
 		return nil, mapPgErr(err)
 	}
-	out, err := pgx.CollectRows(rows, pgx.RowTo[[]byte])
-	if err != nil {
-		return nil, mapPgErr(err)
+	defer rows.Close()
+	out, size := [][]byte{}, 0
+	for rows.Next() {
+		var raw []byte
+		if err := rows.Scan(&raw); err != nil {
+			return nil, mapPgErr(err)
+		}
+		if size += len(raw); size > maxBytes {
+			return nil, errf(500, "emit %s: data is too large", ce.Emit.Type)
+		}
+		if out = append(out, raw); len(out) > maxEventsPerEmit {
+			return nil, errf(500, "emit %s returned more than %d events", ce.Emit.Type, maxEventsPerEmit)
+		}
 	}
-	if len(out) > maxEventsPerEmit {
-		return nil, errf(500, "emit %s returned more than %d events", ce.Emit.Type, maxEventsPerEmit)
+	if err := rows.Err(); err != nil {
+		return nil, mapPgErr(err)
 	}
 	return out, nil
 }
@@ -95,12 +105,19 @@ func emitRows(ctx context.Context, tx pgx.Tx, ce *manifest.CompiledEmit, binds m
 // insertEvent writes the outbox row and one delivery per active subscription in
 // the same statement. Paused subscriptions get a row too: it waits for resume.
 // A repeated dedupe_key writes nothing.
-func insertEvent(ctx context.Context, tx pgx.Tx, rt *appRuntime, typ string, row emittedRow, data []byte, depth int) error {
+func insertEvent(ctx context.Context, tx pgx.Tx, rt *appRuntime, typ string, row emittedRow, depth int) error {
 	str := func(p *string) string {
 		if p == nil {
 			return ""
 		}
 		return *p
+	}
+	// seq is taken at insert but visible at commit: hold the publisher's
+	// correlation id until commit so delivery order matches commit order.
+	if c := str(row.CorrelationID); c != "" {
+		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1 || ':' || $2, 0))`, rt.AppID, c); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.Exec(ctx, `with ev as (
 			insert into flutics.app_events(org_id, workspace_id, publisher_app_id, publisher, type, subject, correlation_id, data, dedupe_key, depth)
@@ -110,7 +127,7 @@ func insertEvent(ctx context.Context, tx pgx.Tx, rt *appRuntime, typ string, row
 		insert into flutics.event_deliveries(org_id, workspace_id, event_id, subscription_id, consumer_app_id, correlation_id, seq)
 		select ev.org_id, ev.workspace_id, ev.id, s.id, s.consumer_app_id, ev.correlation_id, ev.seq
 		from ev join flutics.event_subscriptions s on s.workspace_id = ev.workspace_id and s.event_type = ev.type and s.active`,
-		rt.WorkspaceID, rt.AppID, rt.Slug, typ, str(row.Subject), str(row.CorrelationID), data, row.DedupeKey, depth); err != nil {
+		rt.WorkspaceID, rt.AppID, rt.Slug, typ, str(row.Subject), str(row.CorrelationID), []byte(row.Data), row.DedupeKey, depth); err != nil {
 		return err
 	}
 	return cluster.Notify(ctx, tx, cluster.ChanDeliveries, "")

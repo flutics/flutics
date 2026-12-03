@@ -37,6 +37,8 @@ type Service struct {
 	Bus     *events.Bus // nil disables events (some tests)
 	Usage   *Usage      // query/action counters for telemetry
 	rtCache sync.Map    // version id -> *appRuntime
+	// dispatchSlots bounds event delivery workers per cell org.
+	dispatchSlots sync.Map // org.ID -> chan struct{}
 
 	sfExec           snowflake.Executor
 	emailTestSender  email.Sender // test seam; nil uses SMTP with the egress dialer

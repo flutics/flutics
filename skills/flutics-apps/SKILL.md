@@ -410,6 +410,8 @@ subscribes:
       client_ref: "{{uuid:event.id,item.line_id}}"   # stable UUIDv5 for idempotency
 ```
 
+`for_each` takes at most 1000 items. Large integers and numerics keep every digit.
+
 Placeholders: `{{event.id|type|source|time|subject|correlationid}}`,
 `{{data.x}}`, `{{item.x}}`, `{{uuid:a,b}}`. A value that is exactly one
 placeholder keeps its type (lists, numbers) and is omitted when missing.

@@ -1,6 +1,7 @@
 package manifest
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -98,6 +99,11 @@ func TestSubscriptions(t *testing.T) {
 	if calls[0].Args["client_ref"] != again[0].Args["client_ref"] || calls[0].Args["client_ref"] == calls[1].Args["client_ref"] {
 		t.Fatalf("client_ref not stable per line: %+v %+v", calls, again)
 	}
+	ev.Data["lines"] = make([]any, MaxForEach+1)
+	if _, err := m.Subscribes[0].Calls(ev); !errors.Is(err, ErrTooManyItems) {
+		t.Fatalf("oversized fan-out: %v", err)
+	}
+	ev.Data["lines"] = []any{map[string]any{"line_id": "a", "produced": true}}
 	delete(ev.Data, "number")
 	if _, err := m.Subscribes[0].Calls(ev); err == nil {
 		t.Fatal("expected an error for a missing interpolated value")

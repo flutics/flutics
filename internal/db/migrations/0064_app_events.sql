@@ -13,7 +13,7 @@ create table flutics.app_events (
   correlation_id text not null default '',
   data jsonb not null default '{}'::jsonb,
   dedupe_key text,
-    depth int not null default 0,
+  depth int not null default 0, -- events that led to this one
   created_at timestamptz not null default now()
 );
 create unique index app_events_dedupe_uq on flutics.app_events (publisher_app_id, type, dedupe_key) where dedupe_key is not null;
@@ -44,7 +44,7 @@ create table flutics.event_deliveries (
   consumer_app_id uuid not null references flutics.apps (id) on delete cascade,
   correlation_id text not null default '',
   seq bigint not null, -- the event's seq: delivery order within a correlation
-  status text not null default 'pending' check (status in ('pending', 'running', 'retrying', 'done', 'dead')),
+  status text not null default 'pending' check (status in ('pending', 'running', 'retrying', 'done', 'dead', 'parked')),
   attempts int not null default 0,
   next_attempt_at timestamptz not null default now(),
   locked_until timestamptz,
@@ -55,9 +55,11 @@ create table flutics.event_deliveries (
   updated_at timestamptz not null default now(),
   unique (event_id, subscription_id)
 );
-create index event_deliveries_due_idx on flutics.event_deliveries (seq) where status in ('pending', 'running', 'retrying');
+create index event_deliveries_due_idx on flutics.event_deliveries (org_id, next_attempt_at, seq) where status in ('pending', 'running', 'retrying');
 create index event_deliveries_order_idx on flutics.event_deliveries (consumer_app_id, correlation_id, seq) where status in ('pending', 'running', 'retrying');
 create index event_deliveries_sub_idx on flutics.event_deliveries (subscription_id, status);
+-- Backlog gauges: everything unfinished that an operator should see.
+create index event_deliveries_open_idx on flutics.event_deliveries (org_id, subscription_id, created_at) where status in ('pending', 'running', 'retrying', 'dead');
 
 alter table flutics.app_events enable row level security;
 alter table flutics.app_events force row level security;
