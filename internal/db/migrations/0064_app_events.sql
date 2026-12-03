@@ -55,7 +55,10 @@ create table flutics.event_deliveries (
   updated_at timestamptz not null default now(),
   unique (event_id, subscription_id)
 );
+-- Claim order. Cell mode filters by org through RLS; single-org installs connect
+-- as a superuser, which skips RLS, so they need the index without org_id.
 create index event_deliveries_due_idx on flutics.event_deliveries (org_id, next_attempt_at, seq) where status in ('pending', 'running', 'retrying');
+create index event_deliveries_ready_idx on flutics.event_deliveries (next_attempt_at, seq) where status in ('pending', 'running', 'retrying');
 create index event_deliveries_order_idx on flutics.event_deliveries (consumer_app_id, correlation_id, seq) where status in ('pending', 'running', 'retrying');
 create index event_deliveries_sub_idx on flutics.event_deliveries (subscription_id, status);
 -- Backlog gauges: everything unfinished that an operator should see.

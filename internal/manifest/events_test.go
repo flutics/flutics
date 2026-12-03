@@ -1,6 +1,7 @@
 package manifest
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -118,5 +119,23 @@ func TestSubscriptions(t *testing.T) {
 		if _, r := parse(strings.Replace(subManifest, from, to, 1)); r.OK() {
 			t.Errorf("replacing %q with %q should not validate", from, to)
 		}
+	}
+}
+
+func TestCoerceKeepsExactNumbers(t *testing.T) {
+	limit := float64(9007199254740992)
+	for _, c := range []struct{ typ, in, want string }{
+		{"bigint", "9007199254740993", "9007199254740993"},
+		{"number", "12345678901234567.89", "12345678901234567.89"},
+		{"number", "5.0", "5"},
+		{"int", "1e3", "1000"},
+	} {
+		got, err := (&Arg{Name: "n", Type: c.typ}).Coerce(json.Number(c.in))
+		if err != nil || *got != c.want {
+			t.Fatalf("%s %s: %v %v", c.typ, c.in, got, err)
+		}
+	}
+	if _, err := (&Arg{Name: "n", Type: "bigint", Max: &limit}).Coerce(json.Number("9007199254740993")); err == nil {
+		t.Fatal("a value above max passed")
 	}
 }

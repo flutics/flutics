@@ -78,7 +78,9 @@ func emitRows(ctx context.Context, tx pgx.Tx, ce *manifest.CompiledEmit, binds m
 			params = append(params, nil)
 		}
 	}
-	rows, err := tx.Query(ctx, fmt.Sprintf("select to_jsonb(e) from (%s\n) e limit %d", ce.SQL, maxEventsPerEmit+1), params...)
+	// An oversized row comes back null, so it is never loaded into the server.
+	rows, err := tx.Query(ctx, fmt.Sprintf("select case when octet_length(j::text) <= %d then j end from (select to_jsonb(e) as j from (%s\n) e limit %d) r",
+		maxBytes, ce.SQL, maxEventsPerEmit+1), params...)
 	if err != nil {
 		return nil, mapPgErr(err)
 	}
@@ -89,7 +91,7 @@ func emitRows(ctx context.Context, tx pgx.Tx, ce *manifest.CompiledEmit, binds m
 		if err := rows.Scan(&raw); err != nil {
 			return nil, mapPgErr(err)
 		}
-		if size += len(raw); size > maxBytes {
+		if size += len(raw); raw == nil || size > maxBytes {
 			return nil, errf(500, "emit %s: data is too large", ce.Emit.Type)
 		}
 		if out = append(out, raw); len(out) > maxEventsPerEmit {
@@ -112,11 +114,14 @@ func insertEvent(ctx context.Context, tx pgx.Tx, rt *appRuntime, typ string, row
 		}
 		return *p
 	}
-	// seq is taken at insert but visible at commit: hold the publisher's
-	// correlation id until commit so delivery order matches commit order.
-	if c := str(row.CorrelationID); c != "" {
-		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1 || ':' || $2, 0))`, rt.AppID, c); err != nil {
-			return err
+	// seq is taken at insert but visible at commit: a publisher's ordered events
+	// hold its lock until commit, so delivery order matches commit order. One
+	// lock per app, because a lock per correlation id can deadlock.
+	// shortcut: one app's emitting transactions queue; lock per correlation id in
+	// sorted order if that limits throughput.
+	if str(row.CorrelationID) != "" {
+		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, rt.AppID); err != nil {
+			return mapPgErr(err)
 		}
 	}
 	if _, err := tx.Exec(ctx, `with ev as (

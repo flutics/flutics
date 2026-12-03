@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"math/big"
 	"regexp"
 	"strconv"
 	"strings"
@@ -68,6 +69,12 @@ func argPGType(t string) string {
 
 // ArgPGType exposes argPGType.
 func ArgPGType(t string) string { return argPGType(t) }
+
+// bigNumber parses a decimal literal with far more precision than a float64.
+func bigNumber(s string) (*big.Float, bool) {
+	x, _, err := big.ParseFloat(s, 10, 256, big.ToNearestEven)
+	return x, err == nil
+}
 
 func isNumericType(t string) bool {
 	return t == "int" || t == "bigint" || t == "number" || numericRe.MatchString(t)
@@ -143,19 +150,30 @@ func (a *Arg) Coerce(v any) (*string, error) {
 		if a.Type != "number" && f != math.Trunc(f) {
 			return nil, fmt.Errorf("argument %q must be an integer", a.Name)
 		}
-		if a.Min != nil && f < *a.Min {
+		below := func(limit float64) bool { return f < limit }
+		above := func(limit float64) bool { return f > limit }
+		if exact != "" {
+			x, ok := bigNumber(exact)
+			if !ok {
+				return nil, fmt.Errorf("argument %q must be a number", a.Name)
+			}
+			below = func(limit float64) bool { return x.Cmp(big.NewFloat(limit)) < 0 }
+			above = func(limit float64) bool { return x.Cmp(big.NewFloat(limit)) > 0 }
+			// Keep the literal only when the float form would lose digits.
+			if short, ok := bigNumber(strconv.FormatFloat(f, 'f', -1, 64)); ok && short.Cmp(x) == 0 {
+				exact = ""
+			} else if _, err := strconv.ParseInt(exact, 10, 64); err != nil && a.Type != "number" {
+				exact = ""
+			}
+		}
+		if a.Min != nil && below(*a.Min) {
 			return nil, fmt.Errorf("argument %q must be >= %v", a.Name, *a.Min)
 		}
-		if a.Max != nil && f > *a.Max {
+		if a.Max != nil && above(*a.Max) {
 			return nil, fmt.Errorf("argument %q must be <= %v", a.Name, *a.Max)
 		}
 		if exact != "" {
-			if a.Type == "number" {
-				return s(exact), nil
-			}
-			if _, err := strconv.ParseInt(exact, 10, 64); err == nil {
-				return s(exact), nil
-			}
+			return s(exact), nil
 		}
 		if a.Type == "number" {
 			return s(strconv.FormatFloat(f, 'f', -1, 64)), nil

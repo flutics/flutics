@@ -92,8 +92,9 @@ func (s *Service) syncSubscriptions(ctx context.Context, tx pgx.Tx, orgID any, w
 		where consumer_app_id = $1 and status in ('pending','running','retrying') and not (subscription_id = any($2::uuid[]))`, appID, keep); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `update flutics.event_deliveries set status = 'pending', next_attempt_at = now(), updated_at = now()
-		where consumer_app_id = $1 and status = 'parked' and subscription_id = any($2::uuid[])`, appID, keep)
+	_, err := tx.Exec(ctx, `update flutics.event_deliveries set status = 'pending', next_attempt_at = now(), updated_at = now(),
+			attempts = least(attempts, $3)
+		where consumer_app_id = $1 and status = 'parked' and subscription_id = any($2::uuid[])`, appID, keep, maxDeliveryAttempts-1)
 	return err
 }
 
@@ -358,7 +359,10 @@ func (s *Service) deliverCall(ctx context.Context, rt *appRuntime, a *manifest.A
 		if res.Status >= 400 {
 			return false, fmt.Errorf("webhook answered %d", res.Status)
 		}
-		return false, markApplied(ctx, s.DB, d, call.Key)
+		// The webhook was sent: record it even if the server is now stopping.
+		mark, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		return false, markApplied(mark, s.DB, d, call.Key)
 	}
 	return false, nil
 }

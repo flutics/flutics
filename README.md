@@ -871,7 +871,8 @@ its exported actions with a top-level `subscribes:`. Manifest syntax is in
 - Failures retry after about 10 s, 1 min, 5 min, 30 min and 2 h; the sixth
   failed attempt marks the delivery `dead`. Dead deliveries are not retried.
 - Deliveries to one app with the same correlation id run in event order. A
-  waiting, retrying or paused one holds back later ones; a dead one does not.
+  waiting, retrying or paused one holds back later ones; a dead one does not. To keep that
+  order, one app's transactions that emit a correlation id commit one at a time.
 - The action runs without a user, with only the `groups` the subscription
   declares (the publisher must hold them or `workspaces:update`), and only while
   it is exported and shared with the publishing app.

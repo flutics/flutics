@@ -10,9 +10,11 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/flutics/flutics/internal/db"
 	"github.com/flutics/flutics/internal/org"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -500,4 +502,28 @@ func TestDeliveryInCellModeScopesByOrg(t *testing.T) {
 	if n := l.dispatch(t); n != 1 {
 		t.Fatalf("delivered %d", n)
 	}
+}
+
+func TestEmitHoldsPublisherOrderUntilCommit(t *testing.T) {
+	f := setup(t)
+	r, err := f.publish(t, f.wsA, f.owner, shopApp)
+	must(t, err)
+	rt, err := f.s.runtimeFor(ctx, r.App.ID)
+	must(t, err)
+	emit := func(ctx context.Context, corr string) (pgx.Tx, error) {
+		tx, err := f.s.DB.Begin(ctx)
+		must(t, err)
+		t.Cleanup(func() { _ = tx.Rollback(context.WithoutCancel(ctx)) })
+		return tx, insertEvent(ctx, tx, rt, "shop.order_created.v1", emittedRow{CorrelationID: &corr, Data: []byte(`{}`)}, 0)
+	}
+	first, err := emit(ctx, "a")
+	must(t, err)
+	short, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	defer cancel()
+	if _, err := emit(short, "b"); err == nil {
+		t.Fatal("a second ordered emit did not wait for the first to commit")
+	}
+	must(t, first.Commit(ctx))
+	_, err = emit(ctx, "b")
+	must(t, err)
 }

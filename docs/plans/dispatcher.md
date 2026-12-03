@@ -42,8 +42,8 @@ Source: the handoff brief in `flutics-apps` (`docs/catalog/HANDOFF-dispatcher.md
 - States: `pending` → `running` → `done` | `retrying` → `dead` (6 attempts;
   10s, 1m, 5m, 30m, 2h with jitter). A lease reclaims rows of a dead worker.
 - Order: per consumer app and `correlation_id`; `dead` does not block. A
-  publisher holds an advisory lock per correlation id until commit, so events
-  are ordered as they commit. No order is promised across publishers.
+  publisher app holds one advisory lock from its first ordered emit until
+  commit, so events are ordered as they commit. No order is promised across publishers.
 - Deliveries of a removed subscription are `parked` until it returns.
 - `DUPLICATE` / `ALREADY_APPLIED` count as applied; anything else retries.
 - An event chain deeper than 16 is refused, so apps cannot loop each other.
