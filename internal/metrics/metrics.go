@@ -45,6 +45,21 @@ var (
 		Buckets: prometheus.DefBuckets,
 	}, []string{"app_id", "action_id"})
 
+	EventDeliveries = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "flutics_event_deliveries_total",
+		Help: "App event delivery attempts by consumer app id, action id, and outcome (ok, deduplicated, retry, dead).",
+	}, []string{"app_id", "action_id", "outcome"})
+
+	EventDeliveryOldestPending = promauto.NewGauge(prometheus.GaugeOpts{
+		Name: "flutics_event_delivery_oldest_pending_seconds",
+		Help: "Age of the oldest unfinished delivery of an enabled subscription.",
+	})
+
+	EventDeliveriesDead = promauto.NewGauge(prometheus.GaugeOpts{
+		Name: "flutics_event_deliveries_dead",
+		Help: "Dead deliveries of enabled subscriptions.",
+	})
+
 	JobRuns = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "flutics_job_runs_total",
 		Help: "Background cluster job runs by name and outcome.",
