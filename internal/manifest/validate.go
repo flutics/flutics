@@ -86,6 +86,7 @@ type Compiled struct {
 	Queries       map[string]*CompiledQuery
 	Views         map[string]string
 	Transactions  map[string]*CompiledTransaction
+	Emits         map[string][]*CompiledEmit // by action id
 	StateMachines map[string]*CompiledStateMachine
 }
 
@@ -278,7 +279,7 @@ func Validate(m *Manifest) *Result {
 		}
 	}
 
-	comp := &Compiled{Queries: map[string]*CompiledQuery{}, Views: map[string]string{}, Transactions: map[string]*CompiledTransaction{}, StateMachines: map[string]*CompiledStateMachine{}}
+	comp := &Compiled{Queries: map[string]*CompiledQuery{}, Views: map[string]string{}, Transactions: map[string]*CompiledTransaction{}, Emits: map[string][]*CompiledEmit{}, StateMachines: map[string]*CompiledStateMachine{}}
 	qids := map[string]bool{}
 	for i, q := range m.Queries {
 		p := fmt.Sprintf("queries[%d]", i)
@@ -432,9 +433,13 @@ func Validate(m *Manifest) *Result {
 			validateActionLimits(r, p+".limits", a.Limits)
 		}
 		validateAction(r, p, a, m, tables, seqNames, allowed, comp)
+		if a.Kind != "transaction" { // transactions compile emits with their step variables
+			validateEmits(r, p, a, m, nil, allowed, comp)
+		}
 	}
 	validateUploads(r, m)
 	validateAgentMetadata(r, m)
+	validateSubscriptions(r, m)
 
 	exportNames := map[string]bool{}
 	for _, t := range m.Tables {
@@ -1204,6 +1209,7 @@ func validateTransactionAction(r *Result, p string, a *Action, m *Manifest, tabl
 			r.err(sp+".webhook.url", "must be an https URL or {{secret:name}}")
 		}
 	}
+	validateEmits(r, p, a, m, stepVars, allowed, comp)
 	comp.Transactions[a.ID] = ct
 }
 

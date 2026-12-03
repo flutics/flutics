@@ -490,6 +490,9 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	if err := s.syncManifestGrants(ctx, tx, appID, m, in.ActorID); err != nil {
 		return nil, err
 	}
+	if err := s.syncSubscriptions(ctx, tx, writeOrg, in.WorkspaceID, appID, m, in.ActorID, in.Perms); err != nil {
+		return nil, err
+	}
 	if _, err := tx.Exec(ctx, `delete from flutics.app_imports where importer_app_id = $1`, appID); err != nil {
 		return nil, err
 	}

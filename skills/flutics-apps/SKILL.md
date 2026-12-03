@@ -360,6 +360,67 @@ imports:
 - Workspace datasets (`kind: dataset`, managed by admins on the Data page or
   `POST /api/v1/workspaces/{ws}/datasets`) are imported the same way.
 
+## Events between apps
+
+Publish from a data action (`transaction`, `insert_data`, `merge_data`,
+`delete_data`) and subscribe from another app in the same workspace.
+
+```yaml
+# publisher: sales
+actions:
+  - id: confirm_order
+    kind: transaction
+    # …args, assertions, mutations…
+    emits:
+      - type: sales.order_confirmed.v1     # <own slug>.<name>.v<N>
+        required: [order_id]               # data keys that must not be null
+        sql: |
+          select o.id::text as subject, o.id::text as correlation_id,
+                 'confirmed:' || o.id::text as dedupe_key,
+                 jsonb_build_object('order_id', o.id, 'number', o.number,
+                   'lines', (select coalesce(jsonb_agg(jsonb_build_object('line_id', l.id, 'qty', l.qty, 'produced', l.produced)), '[]')
+                             from order_lines l where l.order_id = o.id)) as data
+          from orders o where o.id = :order_id
+```
+
+`sql` is one SELECT run under the app role after the writes. Each row is an
+event: `data` (json object), optional `subject`, `correlation_id` (ordering) and
+`dedupe_key` (a repeated key emits nothing). No row, no event; an error or a
+missing required key rolls the whole action back. `:name` binds action args (and
+transaction variables); in the `*_data` kinds only written columns are bound.
+
+```yaml
+# consumer: production
+actions:
+  - id: intake_order_v1
+    kind: insert_data
+    table: work_orders
+    args: { title: {}, qty: {}, client_ref: { type: uuid } }
+exports:
+  - { name: intake_order_v1, kind: action, share_with: [app:sales] }
+subscribes:
+  - on: sales.order_confirmed.v1
+    action: intake_order_v1
+    for_each: lines                  # optional: one call per item of data.lines
+    only: produced                   # optional: item field that must be true
+    groups: [production]             # groups the action runs with; there is no user
+    args:
+      title: "Order {{data.number}}"
+      qty: "{{item.qty}}"
+      client_ref: "{{uuid:event.id,item.line_id}}"   # stable UUIDv5 for idempotency
+```
+
+`for_each` takes at most 1000 items. Large integers and numerics keep every digit.
+
+Placeholders: `{{event.id|type|source|time|subject|correlationid}}`,
+`{{data.x}}`, `{{item.x}}`, `{{uuid:a,b}}`. A value that is exactly one
+placeholder keeps its type (lists, numbers) and is omitted when missing.
+
+Delivery is at least once with retries and a dead state. An assertion failing
+with code `DUPLICATE` or `ALREADY_APPLIED` counts as success; any other failure
+is retried. To deliver to an outside system, subscribe a `call_webhook` action
+(it may be called more than once; status 400 and above is retried).
+
 ## Snowflake queries
 
 Queries run on Flutics Postgres by default. To read from Snowflake, a workspace

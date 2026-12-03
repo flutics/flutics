@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"math/big"
 	"regexp"
 	"strconv"
 	"strings"
@@ -69,6 +70,14 @@ func argPGType(t string) string {
 // ArgPGType exposes argPGType.
 func ArgPGType(t string) string { return argPGType(t) }
 
+const maxNumberLen = 1000
+
+// bigNumber parses a decimal literal with far more precision than a float64.
+func bigNumber(s string) (*big.Float, bool) {
+	x, _, err := big.ParseFloat(s, 10, 256, big.ToNearestEven)
+	return x, err == nil
+}
+
 func isNumericType(t string) bool {
 	return t == "int" || t == "bigint" || t == "number" || numericRe.MatchString(t)
 }
@@ -86,6 +95,9 @@ func (a *Arg) Coerce(v any) (*string, error) {
 		}
 	}
 	s := func(x string) *string { return &x }
+	// exact is a number's literal text (event payloads), kept so that large
+	// values are not rounded through float64.
+	exact := ""
 	switch a.Type {
 	case "text", "enum", "":
 		str, ok := v.(string)
@@ -124,7 +136,7 @@ func (a *Arg) Coerce(v any) (*string, error) {
 			if err != nil {
 				return nil, fmt.Errorf("argument %q must be a number", a.Name)
 			}
-			f = ff
+			f, exact = ff, x.String()
 		case string:
 			ff, err := strconv.ParseFloat(strings.TrimSpace(x), 64)
 			if err != nil {
@@ -140,11 +152,52 @@ func (a *Arg) Coerce(v any) (*string, error) {
 		if a.Type != "number" && f != math.Trunc(f) {
 			return nil, fmt.Errorf("argument %q must be an integer", a.Name)
 		}
-		if a.Min != nil && f < *a.Min {
+		below := func(limit float64) bool { return f < limit }
+		above := func(limit float64) bool { return f > limit }
+		var x *big.Float // the literal, when there is one
+		if exact != "" {
+			// big parsing is quadratic in the length.
+			if len(exact) > maxNumberLen {
+				return nil, fmt.Errorf("argument %q is too long", a.Name)
+			}
+			var ok bool
+			if x, ok = bigNumber(exact); !ok {
+				return nil, fmt.Errorf("argument %q must be a number", a.Name)
+			}
+			// A fractional limit means its decimal text, not the nearest binary
+			// fraction; a whole one is the float itself.
+			cmp := func(limit float64) int {
+				l := big.NewFloat(limit)
+				if limit != math.Trunc(limit) {
+					l, _ = bigNumber(strconv.FormatFloat(limit, 'g', -1, 64))
+				}
+				return x.Cmp(l)
+			}
+			below = func(limit float64) bool { return cmp(limit) < 0 }
+			above = func(limit float64) bool { return cmp(limit) > 0 }
+		}
+		if a.Min != nil && below(*a.Min) {
 			return nil, fmt.Errorf("argument %q must be >= %v", a.Name, *a.Min)
 		}
-		if a.Max != nil && f > *a.Max {
+		if a.Max != nil && above(*a.Max) {
 			return nil, fmt.Errorf("argument %q must be <= %v", a.Name, *a.Max)
+		}
+		if x != nil && a.Type != "number" {
+			// Format from the literal: int64(f) rounds large integers.
+			if !x.IsInt() {
+				return nil, fmt.Errorf("argument %q must be an integer", a.Name)
+			}
+			i, _ := x.Int(nil)
+			if !i.IsInt64() {
+				return nil, fmt.Errorf("argument %q is out of range", a.Name)
+			}
+			return s(i.String()), nil
+		}
+		if x != nil {
+			// Keep the literal only when the float form would lose digits.
+			if short, ok := bigNumber(strconv.FormatFloat(f, 'f', -1, 64)); !ok || short.Cmp(x) != 0 {
+				return s(exact), nil
+			}
 		}
 		if a.Type == "number" {
 			return s(strconv.FormatFloat(f, 'f', -1, 64)), nil

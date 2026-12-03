@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"sort"
 	"strconv"
@@ -137,6 +138,11 @@ func (s *Service) execTransaction(ctx context.Context, rt *appRuntime, a *manife
 		totalRows += n
 	}
 	res := &Result{RowCount: totalRows}
+	emitBinds := maps.Clone(binds)
+	maps.Copy(emitBinds, stepVars)
+	if err := s.writeEvents(ctx, tx, rt, a, emitBinds); err != nil {
+		return nil, err
+	}
 	correlationID := events.NewID()
 	if a.Audit != nil {
 		payload := resolvePayloadMap(a.Audit.Payload, binds, stepVars)

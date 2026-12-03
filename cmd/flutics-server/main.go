@@ -305,7 +305,15 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 		default:
 		}
 	}
+	deliveryWake := make(chan struct{}, 1)
+	handlers[cluster.ChanDeliveries] = func(string) {
+		select {
+		case deliveryWake <- struct{}{}:
+		default:
+		}
+	}
 	goBG(func() { node.Listen(bgDB, p, handlers) })
+	goBG(func() { svc.RunEventDispatcher(bg, deliveryWake) })
 	goBG(func() { svc.StartEmailDispatcher(bgDB, node.ID, svc.EmailWake()) })
 	goBG(func() { svc.PollSettings(bgDB, 30*time.Second, log) })
 	goBG(func() {

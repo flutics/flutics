@@ -30,6 +30,7 @@ type rawManifest struct {
 	Actions        []rawAction
 	Exports        []rawExport      `yaml:"exports"`
 	Imports        []string         `yaml:"imports"`
+	Subscribes     []*Subscription  `yaml:"subscribes"`
 	Uploads        *Uploads         `yaml:"uploads"`
 	Access         Access           `yaml:"access"`
 	Permissions    []string         `yaml:"permissions"`
@@ -98,6 +99,7 @@ type rawAction struct {
 	Mutations      []*Mutation        `yaml:"mutations"`
 	Audit          *ActionAudit       `yaml:"audit"`
 	AfterCommit    []*AfterCommitStep `yaml:"after_commit"`
+	Emits          []*Emit            `yaml:"emits"`
 }
 
 // ParseError is returned for YAML that cannot be decoded at all.
@@ -211,7 +213,7 @@ func Parse(src []byte) (*Manifest, error) {
 	m := &Manifest{
 		Manifest: raw.Manifest, Kind: raw.Kind, Name: raw.Name, Slug: raw.Slug, Description: strings.TrimSpace(raw.Description),
 		Workspace: raw.Workspace, Category: raw.Category, Color: raw.Color, Version: raw.Version, Toolchain: raw.Toolchain, Agent: raw.Agent,
-		Owners: raw.Owners, Connections: []*Connection{}, Imports: raw.Imports, Uploads: raw.Uploads, Access: raw.Access, Permissions: raw.Permissions,
+		Owners: raw.Owners, Connections: []*Connection{}, Imports: raw.Imports, Subscribes: raw.Subscribes, Uploads: raw.Uploads, Access: raw.Access, Permissions: raw.Permissions,
 		Sequences: raw.Sequences, Tables: []*Table{}, Queries: []*Query{}, Actions: []*Action{},
 		Secrets: raw.Secrets, EmailTemplates: raw.EmailTemplates,
 	}
@@ -276,7 +278,7 @@ func Parse(src []byte) (*Manifest, error) {
 		m.Actions = append(m.Actions, &Action{ID: ra.ID, Description: ra.Description, Agent: agent, AgentConfirm: confirm, Kind: ra.Kind, Connection: ra.Connection, Table: ra.Table, Key: ra.Key,
 			Upsert: ra.Upsert, Args: args, RateLimit: ra.RateLimit, Limits: ra.Limits, Request: ra.Request, Require: ra.Require,
 			AllowExternal: ra.AllowExternal, AllowAnonymous: ra.AllowAnonymous,
-			Assertions: ra.Assertions, Mutations: ra.Mutations, Audit: ra.Audit, AfterCommit: ra.AfterCommit})
+			Assertions: ra.Assertions, Mutations: ra.Mutations, Audit: ra.Audit, AfterCommit: ra.AfterCommit, Emits: ra.Emits})
 	}
 	m.Exports = []*Export{}
 	for i, re := range raw.Exports {
