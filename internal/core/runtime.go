@@ -906,6 +906,15 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 			}
 		}
 	}
+	binds := map[string]string{}
+	for _, x := range append(append([]actionCol{}, keys...), sets...) {
+		if x.val != nil {
+			binds[x.col] = fmt.Sprint(x.val)
+		}
+	}
+	if err := s.writeEvents(ctx, tx, rt, a, binds); err != nil {
+		return nil, err
+	}
 	afterCommit, err := emit(ctx, tx, res)
 	if err != nil {
 		return nil, err

@@ -7,12 +7,14 @@
 - **MCP:** more workspaces can pass the 60 per-app tool cap. The default list then holds the generic tools and pinned apps only; use `?tools=apps` for every tool.
 
 ### Fixed
+- **Actions:** large integer and decimal arguments keep every digit instead of being rounded through floating point.
 - **Sharing:** apps can read the views they import: the importer's runtime role now gets `USAGE` on the exporter's view schema. Upgrading alone does not fix installs: run `flutics-server -repair` once, or republish the exporting or importing app (cells with a non-inheriting migrator: republish).
 - **MCP:** `merge_data` tools require only their key arguments, optional enum arguments accept `null`, and a `null` optional file argument is treated as no file (on `merge_data` it clears the stored file reference).
 - **MCP:** an action with the same id as a query no longer replaces the query tool; the action tool gets an `_action` suffix.
 - **MCP:** `?tools=apps` now lists every per-app tool, and `describe_app` and `search_apps` cover apps past the 60-tool cap.
 
 ### Added
+- **App events:** data actions publish business events with `emits:` (written in the action's transaction), and apps `subscribes:` exported actions or webhooks to them, with retries, dead-lettering, per-correlation ordering and Prometheus metrics. Migration `0064`.
 - **MCP:** `upload_file` stages a file for an action's file argument (`POST /api/v1/workspaces/{ws}/agent/upload`).
 - **Tests:** `TestPublishFluticsAppsChainPG` includes billing (run via `scripts/test-db.sh` with `FLUTICS_APPS_ROOT`; PG16 export coverage in `flutics-apps` `export-sql-pg16` job).
 - **Operator logs (cell):** Postgres-backed store for `http.access` and ERROR logs; cell admins query via `GET /_cell/v1/operator/logs` (Bearer cell token). Env `FLUTICS_OPERATOR_LOG_STORE` (default on) and `FLUTICS_OPERATOR_LOG_RETENTION_DAYS` (default 7).

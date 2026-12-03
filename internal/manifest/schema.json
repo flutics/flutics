@@ -41,6 +41,23 @@
     "queries": { "type": "array", "items": { "$ref": "#/$defs/query" } },
     "actions": { "type": "array", "items": { "$ref": "#/$defs/action" } },
     "exports": { "type": "array", "items": { "$ref": "#/$defs/export" } },
+    "subscribes": {
+      "type": "array",
+      "description": "Run exported actions of this app for events published by other apps in the workspace.",
+      "items": {
+        "type": "object",
+        "required": ["on", "action"],
+        "additionalProperties": false,
+        "properties": {
+          "on": { "type": "string", "description": "Event type: <publisher slug>.<name>.v<N>." },
+          "action": { "type": "string", "description": "Exported action of this app, shared with the publisher." },
+          "for_each": { "type": "string", "description": "data field holding a list; one call per item." },
+          "only": { "type": "string", "description": "Item field that must be true." },
+          "groups": { "type": "array", "items": { "type": "string" }, "description": "Groups the action runs with. The publisher of this app must hold them." },
+          "args": { "type": "object", "description": "Literals or templates: {{event.id}}, {{data.x}}, {{item.x}}, {{uuid:event.id,item.x}}." }
+        }
+      }
+    },
     "imports": { "type": "array", "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,48}[a-z0-9]\\.[a-z][a-z0-9_]{0,62}$" } },
     "secrets": {
       "type": "array",
@@ -209,6 +226,20 @@
           "type": "array",
           "description": "Side effects after the transaction commits (email outbox or event outbox webhooks).",
           "items": { "$ref": "#/$defs/afterCommitStep" }
+        },
+        "emits": {
+          "type": "array",
+          "description": "Business events written to the outbox in the action's transaction.",
+          "items": {
+            "type": "object",
+            "required": ["type", "sql"],
+            "additionalProperties": false,
+            "properties": {
+              "type": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,48}[a-z0-9]\\.[a-z][a-z0-9_]{0,62}\\.v[1-9][0-9]{0,3}$", "description": "<app slug>.<name>.v<N>" },
+              "sql": { "type": "string", "description": "Single SELECT; each row is one event with columns subject, correlation_id, data (json object) and optional dedupe_key." },
+              "required": { "type": "array", "items": { "type": "string" }, "description": "data keys that must be present and not null." }
+            }
+          }
         }
       }
     },

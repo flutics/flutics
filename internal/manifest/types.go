@@ -30,6 +30,7 @@ type Manifest struct {
 	Actions        []*Action        `json:"actions"`
 	Exports        []*Export        `json:"exports"`
 	Imports        []string         `json:"imports,omitempty"`
+	Subscribes     []*Subscription  `json:"subscribes,omitempty" yaml:"subscribes"`
 	Uploads        *Uploads         `json:"uploads,omitempty" yaml:"uploads"`
 	EmailTemplates []*EmailTemplate `json:"email_templates,omitempty" yaml:"email_templates"`
 	Access         Access           `json:"access,omitempty"`
@@ -195,6 +196,7 @@ type Action struct {
 	Mutations      []*Mutation        `json:"mutations,omitempty" yaml:"mutations"`
 	Audit          *ActionAudit       `json:"audit,omitempty" yaml:"audit"`
 	AfterCommit    []*AfterCommitStep `json:"after_commit,omitempty" yaml:"after_commit"`
+	Emits          []*Emit            `json:"emits,omitempty" yaml:"emits"`
 }
 
 // AfterCommitStep runs after the transaction commits (via the outbox worker).
