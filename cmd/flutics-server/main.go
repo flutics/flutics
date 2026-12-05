@@ -363,7 +363,7 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 	srv.Tel, srv.Upd, srv.Node = tel, upd, node.ID
 	srv.OperatorLogs = operatorStore
 	if pg, ok := limiter.(ratelimit.Pinger); ok && limiter.Kind() == "redis" {
-		srv.Ready = func(ctx context.Context) error {
+		srv.Degraded = func(ctx context.Context) error {
 			if err := pg.Ping(ctx); err != nil {
 				return errors.New("redis unavailable")
 			}

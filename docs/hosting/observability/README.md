@@ -66,6 +66,9 @@ failures, and DB pool utilization.
 
 ### Alert rules
 
+`flutics_ready` and `flutics_degraded` update only when `/readyz` is requested, so
+keep a load balancer or probe polling it.
+
 `docs/hosting/observability/alerts.yml` defines Prometheus alerts for high 5xx
 rate, elevated p95 latency, readiness failures, job failures, and DB pool
 saturation. Load it via `rule_files` as in the example above.
