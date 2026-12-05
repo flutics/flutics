@@ -280,6 +280,7 @@ func Validate(m *Manifest) *Result {
 	}
 
 	comp := &Compiled{Queries: map[string]*CompiledQuery{}, Views: map[string]string{}, Transactions: map[string]*CompiledTransaction{}, Emits: map[string][]*CompiledEmit{}, StateMachines: map[string]*CompiledStateMachine{}}
+	validateLive(r, m, allowed)
 	qids := map[string]bool{}
 	for i, q := range m.Queries {
 		p := fmt.Sprintf("queries[%d]", i)
@@ -435,6 +436,7 @@ func Validate(m *Manifest) *Result {
 		validateAction(r, p, a, m, tables, seqNames, allowed, comp)
 		if a.Kind != "transaction" { // transactions compile emits with their step variables
 			validateEmits(r, p, a, m, nil, allowed, comp)
+			validatePublishes(r, p, a, m, nil, allowed)
 		}
 	}
 	validateUploads(r, m)
@@ -1210,6 +1212,7 @@ func validateTransactionAction(r *Result, p string, a *Action, m *Manifest, tabl
 		}
 	}
 	validateEmits(r, p, a, m, stepVars, allowed, comp)
+	validatePublishes(r, p, a, m, stepVars, allowed)
 	comp.Transactions[a.ID] = ct
 }
 

@@ -193,7 +193,7 @@ func collectCTEs(n any) map[string]bool {
 
 var deniedNodes = map[string]string{
 	"InsertStmt": "INSERT", "UpdateStmt": "UPDATE", "DeleteStmt": "DELETE", "MergeStmt": "MERGE",
-	"LockingClause": "FOR UPDATE/SHARE", "IntoClause": "SELECT INTO", "CopyStmt": "COPY",
+	"LockingClause": "FOR UPDATE/SHARE", "intoClause": "SELECT INTO", "CopyStmt": "COPY",
 }
 
 func walkCheck(n any, allowed, ctes map[string]bool, allowLock bool) error {
