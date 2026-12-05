@@ -2,15 +2,15 @@ package manifest
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
 
 // CacheNamespace declares a server-written cache an app may read.
 type CacheNamespace struct {
-	Name  string `json:"name" yaml:"name"`
-	TTL   string `json:"ttl" yaml:"ttl"`               // 1s to 24h
-	Scope string `json:"scope,omitempty" yaml:"scope"` // user (default) | app
+	Name string `json:"name" yaml:"name"`
+	TTL  string `json:"ttl" yaml:"ttl"` // 1s to 24h
 }
 
 // Channel declares a realtime channel browsers may subscribe to.
@@ -18,7 +18,6 @@ type Channel struct {
 	Name      string `json:"name" yaml:"name"`
 	Key       bool   `json:"key,omitempty" yaml:"key"`             // one topic per key value
 	Authorize string `json:"authorize,omitempty" yaml:"authorize"` // read-only SELECT that must return a row
-	Require   string `json:"require,omitempty" yaml:"require"`     // workspace group slug
 }
 
 // Publish sends messages from an action. SQL runs under the app role in the
@@ -28,27 +27,13 @@ type Publish struct {
 	SQL     string `json:"sql" yaml:"sql"`
 }
 
-// CompiledPublish is a validated publish ready to execute.
-type CompiledPublish struct {
-	Publish *Publish
-	SQL     string
-	Params  []string
-}
-
-// CompiledChannel is a channel with its authorize query bound to parameters.
-type CompiledChannel struct {
-	Channel *Channel
-	SQL     string // empty without authorize
-	Params  []string
-}
-
 const (
 	maxCacheNamespaces = 20
 	maxChannels        = 20
 	maxCacheTTL        = 24 * time.Hour
 )
 
-func validateLive(r *Result, m *Manifest, allowed map[string]bool, comp *Compiled) {
+func validateLive(r *Result, m *Manifest, allowed map[string]bool) {
 	if m.Kind == "dataset" && len(m.Cache)+len(m.Realtime) > 0 {
 		r.err("kind", "datasets cannot declare cache or realtime")
 	}
@@ -68,26 +53,20 @@ func validateLive(r *Result, m *Manifest, allowed map[string]bool, comp *Compile
 		if d, err := time.ParseDuration(c.TTL); err != nil || d < time.Second || d > maxCacheTTL {
 			r.err(p+".ttl", "is required, from 1s to 24h")
 		}
-		if c.Scope != "" && c.Scope != "user" && c.Scope != "app" {
-			r.err(p+".scope", "must be user or app")
-		}
 	}
 	if len(m.Realtime) > maxChannels {
 		r.err("realtime", "at most %d channels", maxChannels)
 	}
+	channels := map[string]bool{}
 	for _, ch := range m.Realtime {
 		p := "realtime." + ch.Name
 		if !identRe.MatchString(ch.Name) {
 			r.err(p+".name", "must be a lowercase identifier")
 		}
-		if comp.Channels[ch.Name] != nil {
+		if channels[ch.Name] {
 			r.err(p, "duplicate channel")
 		}
-		cc := &CompiledChannel{Channel: ch}
-		comp.Channels[ch.Name] = cc
-		if ch.Require != "" && !slugRe.MatchString(ch.Require) {
-			r.err(p+".require", "must be a workspace group slug like finance-approvers")
-		}
+		channels[ch.Name] = true
 		if strings.TrimSpace(ch.Authorize) == "" {
 			if ch.Key {
 				r.err(p+".authorize", "is required when key is true")
@@ -101,14 +80,12 @@ func validateLive(r *Result, m *Manifest, allowed map[string]bool, comp *Compile
 			}
 			return "text"
 		}
-		if rw, ok := compileSelect(r, p+".authorize", ch.Authorize, typeOf, declared, CheckSelect, allowed); ok {
-			cc.SQL, cc.Params = rw.SQL, rw.Names
-		}
+		compileSelect(r, p+".authorize", ch.Authorize, typeOf, declared, CheckSelect, allowed)
 	}
 }
 
 // validatePublishes compiles an action's publishes. vars are the transaction step variables.
-func validatePublishes(r *Result, p string, a *Action, vars map[string]bool, allowed map[string]bool, comp *Compiled) {
+func validatePublishes(r *Result, p string, a *Action, m *Manifest, vars, allowed map[string]bool) {
 	if len(a.Publishes) == 0 {
 		return
 	}
@@ -119,11 +96,9 @@ func validatePublishes(r *Result, p string, a *Action, vars map[string]bool, all
 	typeOf, declared := actionBindings(a, vars)
 	for i, pub := range a.Publishes {
 		pp := fmt.Sprintf("%s.publishes[%d]", p, i)
-		if comp.Channels[pub.Channel] == nil {
+		if !slices.ContainsFunc(m.Realtime, func(c *Channel) bool { return c.Name == pub.Channel }) {
 			r.err(pp+".channel", "%q is not declared in realtime", pub.Channel)
 		}
-		if rw, ok := compileSelect(r, pp+".sql", pub.SQL, typeOf, declared, CheckAssertSelect, allowed); ok {
-			comp.Publishes[a.ID] = append(comp.Publishes[a.ID], &CompiledPublish{Publish: pub, SQL: rw.SQL, Params: rw.Names})
-		}
+		compileSelect(r, pp+".sql", pub.SQL, typeOf, declared, CheckAssertSelect, allowed)
 	}
 }

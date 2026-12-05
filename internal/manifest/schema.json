@@ -51,8 +51,7 @@
         "additionalProperties": false,
         "properties": {
           "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
-          "ttl": { "type": "string", "description": "Duration from 1s to 24h." },
-          "scope": { "enum": ["user", "app"], "default": "user" }
+          "ttl": { "type": "string", "description": "Duration from 1s to 24h." }
         }
       }
     },
@@ -67,8 +66,7 @@
         "properties": {
           "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
           "key": { "type": "boolean", "description": "One topic per key value; requires authorize." },
-          "authorize": { "type": "string", "description": "Single read-only SELECT that must return a row. Binds :key, :user_id, :user_email." },
-          "require": { "type": "string", "description": "Workspace group slug required to subscribe." }
+          "authorize": { "type": "string", "description": "Single read-only SELECT that must return a row. Binds :key, :user_id, :user_email." }
         }
       }
     },

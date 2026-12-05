@@ -37,13 +37,12 @@ func TestValidateCacheAndRealtime(t *testing.T) {
 		{"", ok, "not declared in realtime"},
 		{"cache:\n  - { name: rates }", ok, "cache.rates.ttl"},
 		{"cache:\n  - { name: rates, ttl: 25h }", ok, "cache.rates.ttl"},
-		{"cache:\n  - { name: rates, ttl: 1m, scope: team }", ok, "cache.rates.scope"},
 		{"cache:\n  - { name: \"a:b\", ttl: 1m }", ok, "lowercase identifier"},
 		{"cache:\n  - { name: a, ttl: 1m }\n  - { name: a, ttl: 1m }", ok, "duplicate"},
 		{"realtime:\n  - { name: order, key: true }", ok, "authorize"},
 		{"realtime:\n  - { name: order, authorize: \"select 1 from orders where ref = :key\" }", ok, "not declared"},
 		{"realtime:\n  - { name: order, authorize: \"select 1 from orders for update\" }", ok, "realtime.order.authorize"},
-		{"realtime:\n  - { name: order, require: \"Bad Group\" }", ok, "realtime.order.require"},
+		{"realtime:\n  - { name: order, authorize: \"select 1 into zz from orders\" }", ok, "SELECT INTO"},
 		{"kind: dataset\n" + liveSections, ok, "datasets"},
 	} {
 		m, err := Parse([]byte(strings.NewReplacer("EXTRA", c.extra, "SQL", c.sql).Replace(liveManifest)))
@@ -54,8 +53,6 @@ func TestValidateCacheAndRealtime(t *testing.T) {
 		if c.want == "" {
 			if !r.OK() {
 				t.Errorf("valid manifest: %s", r.Error())
-			} else if len(r.Compiled.Publishes["create_order"]) != 1 || r.Compiled.Channels["order"] == nil {
-				t.Errorf("not compiled: %+v", r.Compiled)
 			}
 			continue
 		}
@@ -63,7 +60,22 @@ func TestValidateCacheAndRealtime(t *testing.T) {
 			t.Errorf("%q %q: ok=%v %s, want %q", c.extra, c.sql, r.OK(), r.Error(), c.want)
 		}
 	}
-	if _, err := Parse([]byte("manifest: 1\nname: x\nslug: shop\ncache:\n  - { name: a, ttl: 1m, nope: 1 }\n")); err == nil {
-		t.Error("unknown cache key accepted")
+	for _, bad := range []string{"cache:\n  - { name: a, ttl: 1m, nope: 1 }", "cache: [null]", "realtime: [null]", "actions:\n  - { id: a, kind: insert_data, publishes: [null] }"} {
+		if _, err := Parse([]byte("manifest: 1\nname: x\nslug: shop\n" + bad + "\n")); err == nil {
+			t.Errorf("%q parsed", bad)
+		}
+	}
+	for kind, want := range map[string]string{
+		"kind: transaction\n    mutations: [{ kind: insert, table: orders, set: { ref: x } }]": "not declared in realtime",
+		"kind: call_webhook\n    request: { url: \"https://example.com\" }":                    "no transaction to publish from",
+	} {
+		src := strings.NewReplacer("EXTRA", "", "SQL", "select 1", "kind: insert_data\n    table: orders", kind).Replace(liveManifest)
+		m, err := Parse([]byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r := Validate(m); !strings.Contains(r.Error(), want) {
+			t.Errorf("%q: %s, want %q", kind, r.Error(), want)
+		}
 	}
 }
