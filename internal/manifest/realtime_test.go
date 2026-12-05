@@ -60,7 +60,7 @@ func TestValidateCacheAndRealtime(t *testing.T) {
 			t.Errorf("%q %q: ok=%v %s, want %q", c.extra, c.sql, r.OK(), r.Error(), c.want)
 		}
 	}
-	for _, bad := range []string{"cache:\n  - { name: a, ttl: 1m, nope: 1 }", "cache: [null]", "realtime: [null]", "actions:\n  - { id: a, kind: insert_data, publishes: [null] }"} {
+	for _, bad := range []string{"cache:\n  - { name: a, ttl: 1m, nope: 1 }", "cache: [null]", "realtime: [null]", "actions:\n  - { id: a, kind: insert_data, publishes: [null] }", "actions:\n  - { id: a, kind: insert_data, caches: [null] }", "actions:\n  - { id: a, kind: insert_data, caches: [{ nope: 1 }] }"} {
 		if _, err := Parse([]byte("manifest: 1\nname: x\nslug: shop\n" + bad + "\n")); err == nil {
 			t.Errorf("%q parsed", bad)
 		}
@@ -76,6 +76,30 @@ func TestValidateCacheAndRealtime(t *testing.T) {
 		}
 		if r := Validate(m); !strings.Contains(r.Error(), want) {
 			t.Errorf("%q: %s, want %q", kind, r.Error(), want)
+		}
+	}
+}
+
+func TestValidateCacheWrites(t *testing.T) {
+	const ok = "select :ref::text as key, 1 as value"
+	for _, c := range []struct{ kind, ns, sql, want string }{
+		{"", "rates", ok, ""},
+		{"", "nope", ok, "not declared in cache"},
+		{"", "rates", "delete from orders", "only SELECT"},
+		{"", "rates", "select :nope as key, 1 as value", "not declared"},
+		{"call_webhook\n    request: { url: \"https://example.com\" }", "rates", ok, "no transaction to cache from"},
+		{"transaction\n    mutations: [{ kind: insert, table: orders, set: { ref: x } }]", "nope", "select 'a' as key, 1 as value", "not declared in cache"},
+	} {
+		src := strings.NewReplacer("EXTRA", liveSections, "publishes:", "caches:", `{ channel: order, sql: "SQL" }`, "{ namespace: "+c.ns+", sql: \""+c.sql+"\" }").Replace(liveManifest)
+		if c.kind != "" {
+			src = strings.Replace(src, "insert_data\n    table: orders", c.kind, 1)
+		}
+		m, err := Parse([]byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r := Validate(m); c.want == "" && !r.OK() || c.want != "" && !strings.Contains(r.Error(), c.want) {
+			t.Errorf("%q %q %q: %s, want %q", c.kind, c.ns, c.sql, r.Error(), c.want)
 		}
 	}
 }

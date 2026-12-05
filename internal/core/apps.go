@@ -202,8 +202,11 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 		return res, &Error{Status: 422, Msg: "manifest is invalid: " + vr.Error(), Detail: vr}
 	}
 	// Validated but not served yet: accepting them would drop messages silently.
-	if len(m.Cache)+len(m.Realtime) > 0 {
-		return res, &Error{Status: 422, Msg: "cache and realtime are not available on this server yet"}
+	if len(m.Realtime) > 0 {
+		return res, &Error{Status: 422, Msg: "realtime is not available on this server yet"}
+	}
+	if len(m.Cache) > 0 && s.Cache == nil {
+		return res, &Error{Status: 422, Msg: "cache needs Redis, and this server has no REDIS_URL"}
 	}
 
 	// Existing app?

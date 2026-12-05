@@ -361,11 +361,24 @@ imports:
 - Workspace datasets (`kind: dataset`, managed by admins on the Data page or
   `POST /api/v1/workspaces/{ws}/datasets`) are imported the same way.
 
-## Cache and realtime (declared, not served yet)
+## Cache and realtime
 
-`cache:`, `realtime:` and an action's `publishes:` pass `flutics validate`, but
-publishing an app that declares them fails until the server implements them. Do
-not use them in an app yet.
+`cache:` works on servers with Redis. There is no SDK method yet.
+`realtime:` and an action's `publishes:` pass `flutics validate`, but publishing
+an app that declares `realtime:` fails until the server implements it.
+
+Actions write the cache with `caches:` (not on `call_webhook`). `sql` is one
+SELECT run under the app role in the action's transaction; each row is one entry
+with columns `key` (text, `[A-Za-z0-9._:-]`, up to 200) and `value` (any type,
+stored as JSON; null deletes). At most 50 entries per action, 16 KiB per value,
+1000 live entries per app. Breaking a key, row or size limit rolls the action
+back. Over the app limit, new keys are dropped. The cache can be empty or stale:
+always be able to read the database instead.
+
+A `shared: true` namespace is readable by everyone who can open the app,
+whatever RLS says about the rows it was built from. The value is computed under
+the acting user's RLS, so it must not depend on who runs the action. Actions run
+without a user write shared namespaces only.
 
 ```yaml
 cache:
@@ -378,6 +391,8 @@ realtime:
 actions:
   - id: move_deal
     # ...
+    caches:
+      - { namespace: fx, sql: "select pair as key, rate as value from rates" }
     publishes:                              # not on call_webhook
       - { channel: deal, sql: "select :id::text as key, jsonb_build_object('id', :id) as data" }
 ```
