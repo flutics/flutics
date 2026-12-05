@@ -305,9 +305,62 @@ func TestRealtimeStream(t *testing.T) {
 			t.Fatalf("%v: %v", c.subs, err)
 		}
 	}
-	if len(f.s.realtime.topics) != 0 {
-		t.Fatalf("refused requests left streams registered: %v", f.s.realtime.topics)
+	if h := &f.s.realtime; len(h.topics) != 0 || h.open != 0 || len(h.users) != 0 {
+		t.Fatalf("refused requests left streams registered: %v %d %v", h.topics, h.open, h.users)
 	}
+
+	// Streams are limited per user and per instance, and closing frees a slot.
+	var slots []*RealtimeStream
+	for range maxRealtimeUserStreams {
+		slots = append(slots, open(f.bob.ID, deal("d1", "")))
+	}
+	limited := func(user string) {
+		t.Helper()
+		_, err := f.s.OpenRealtime(ctx, appID, user, []RealtimeSubscription{deal("d1", "")})
+		if err == nil || !strings.Contains(err.Error(), "too many") {
+			t.Fatalf("over the limit: %v", err)
+		}
+	}
+	limited(f.bob.ID)
+	open(f.owner.ID, deal("d1", "")).Close()
+	slots[0].Close()
+	slots[0] = open(f.bob.ID, deal("d1", ""))
+	f.s.realtime.open = maxRealtimeStreams
+	limited(f.owner.ID)
+	f.s.realtime.open = len(slots)
+	for _, st := range slots {
+		st.Close()
+	}
+
+	// The heartbeat reads again, so a lost notification only delays a message.
+	realtimeHeartbeat = 100 * time.Millisecond
+	t.Cleanup(func() { realtimeHeartbeat = 20 * time.Second })
+	hb := open(f.bob.ID, deal("d1", ""))
+	beats := make(chan []RealtimeMessage, 100)
+	hbCtx, hbStop := context.WithCancel(ctx)
+	hbDone := make(chan error, 1)
+	go func() {
+		hbDone <- hb.Run(hbCtx, func(m []RealtimeMessage) error {
+			select {
+			case beats <- m:
+			default:
+			}
+			return nil
+		})
+	}()
+	run("move", map[string]any{"key": "d1", "n": 1, "size": 0}) // no wake-up
+	for empty, got := false, false; !empty || !got; {
+		select {
+		case m := <-beats:
+			empty, got = empty || len(m) == 0, got || len(m) > 0
+		case <-time.After(5 * time.Second):
+			t.Fatalf("heartbeat %v, message %v", empty, got)
+		}
+	}
+	hbStop()
+	must(t, <-hbDone)
+	hb.Close()
+	realtimeHeartbeat = 20 * time.Second
 
 	// A new subscription is a gap and starts after what is there; a topic the
 	// caller may not see is left out.

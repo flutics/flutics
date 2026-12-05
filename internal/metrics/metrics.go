@@ -112,11 +112,18 @@ func Handler() http.Handler { return promhttp.Handler() }
 
 // ObserveHTTP records one HTTP request.
 func ObserveHTTP(route, method string, status int, d time.Duration) {
+	route = CountHTTP(route, method, status)
+	HTTPDuration.WithLabelValues(route, method).Observe(d.Seconds())
+}
+
+// CountHTTP counts one HTTP request without its latency, and returns the route
+// label it used.
+func CountHTTP(route, method string, status int) string {
 	if route == "" {
 		route = "unknown"
 	}
 	HTTPRequests.WithLabelValues(route, method, statusClass(status)).Inc()
-	HTTPDuration.WithLabelValues(route, method).Observe(d.Seconds())
+	return route
 }
 
 // ObserveQuery records a query execution.

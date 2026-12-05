@@ -111,6 +111,10 @@ type Server struct {
 	// Draining is set on SIGTERM: /readyz answers 503 so the load balancer
 	// stops sending new requests before the server shuts down.
 	Draining atomic.Bool
+	// CloseStreams ends the realtime streams and refuses new ones. Call it
+	// before http.Server.Shutdown, which would wait for them.
+	CloseStreams context.CancelFunc
+	streams      context.Context
 	// Degraded, when set, checks dependencies the server can run without (Redis).
 	// A failure is reported by /readyz but never makes the instance unready.
 	Degraded func(ctx context.Context) error
@@ -138,6 +142,7 @@ func (s *Server) InvalidateAgentTools() {
 // New builds the server and its route table.
 func New(svc *core.Service) *Server {
 	s := &Server{Svc: svc, log: slog.Default(), oidc: newOIDCCache()}
+	s.streams, s.CloseStreams = context.WithCancel(context.Background())
 	s.routes = s.buildRoutes()
 	return s
 }
@@ -333,7 +338,11 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 			}
 			route := routeTemplate(r, sw)
 			d := time.Since(start)
-			metrics.ObserveHTTP(route, r.Method, sw.status, d)
+			if sw.stream { // its duration is not latency
+				metrics.CountHTTP(route, r.Method, sw.status)
+			} else {
+				metrics.ObserveHTTP(route, r.Method, sw.status, d)
+			}
 			span.SetName(r.Method + " " + route)
 			span.SetAttributes(attribute.Int("http.status_code", sw.status))
 			if sw.status >= 500 {
@@ -406,6 +415,7 @@ type statusWriter struct {
 	status    int
 	n         int
 	routeTmpl string // mux pattern for access logs (outer middleware may hold another *Request)
+	stream    bool   // a long-lived response: left out of latency and wall-time metering
 }
 
 func (w *statusWriter) WriteHeader(s int) { w.status = s; w.ResponseWriter.WriteHeader(s) }

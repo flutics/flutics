@@ -12,12 +12,13 @@ import (
 	"github.com/flutics/flutics/internal/core"
 )
 
-// realtimeWriteTimeout drops a client that stops reading.
-const realtimeWriteTimeout = 10 * time.Second
+// realtimeWriteTimeout drops a client that stops reading. A variable for tests.
+var realtimeWriteTimeout = 10 * time.Second
 
 // realtimeStream answers with server-sent events: a gap per subscription that
-// may have missed messages, then ready, then messages. It ends no later than
-// the app token; the client reconnects with a new one and its cursors.
+// may have missed messages, then ready, then messages and heartbeats. It ends no
+// later than the app token, or when the server shuts down; the client reconnects
+// with a new token and its cursors.
 func (s *Server) realtimeStream(c *Ctx) error {
 	a, err := s.appCaller(c)
 	if err != nil {
@@ -29,13 +30,20 @@ func (s *Server) realtimeStream(c *Ctx) error {
 	if err := json.NewDecoder(io.LimitReader(c.R.Body, 16<<10)).Decode(&b); err != nil {
 		return &core.Error{Status: 400, Msg: "invalid JSON body"}
 	}
+	if s.streams.Err() != nil {
+		return &core.Error{Status: 503, Msg: "server is shutting down", RetryAfter: 1}
+	}
 	ctx, cancel := context.WithDeadline(c.R.Context(), c.P.AppExpiry)
 	defer cancel()
+	defer context.AfterFunc(s.streams, cancel)()
 	st, err := s.Svc.OpenRealtime(ctx, a.ID, c.P.UserID, b.Subscribe)
 	if err != nil {
 		return err
 	}
 	defer st.Close()
+	if sw, ok := c.W.(*statusWriter); ok {
+		sw.stream = true
+	}
 
 	rc := http.NewResponseController(c.W)
 	// The deadline covers one write only: a quiet stream has none pending.
@@ -64,6 +72,9 @@ func (s *Server) realtimeStream(c *Ctx) error {
 		return nil
 	}
 	err = st.Run(ctx, func(msgs []core.RealtimeMessage) error {
+		if len(msgs) == 0 {
+			return write(": heartbeat\n\n")
+		}
 		var out strings.Builder
 		for _, m := range msgs {
 			sseEvent(&out, "message", m)

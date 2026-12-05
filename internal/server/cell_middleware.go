@@ -163,7 +163,9 @@ func (s *Server) serveWithCellMetering(w http.ResponseWriter, r *http.Request, n
 	defer func() {
 		if s.Svc.Meter != nil && s.Svc.Cfg.Cell.Mode {
 			if id, ok := org.FromContext(r.Context()); ok {
-				s.Svc.Meter.ObserveRequest(id, time.Since(start))
+				if meterSW == nil || !meterSW.stream {
+					s.Svc.Meter.ObserveRequest(id, time.Since(start))
+				}
 				if meterSW != nil && meterSW.n > 0 {
 					s.Svc.Meter.ObserveEgress(id, meterSW.n)
 				}
