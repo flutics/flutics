@@ -915,7 +915,7 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 	if err := s.writeEvents(ctx, tx, rt, a, binds); err != nil {
 		return nil, err
 	}
-	cached, err := s.cacheRows(ctx, tx, rt, a, binds, id.UserID)
+	cached, err := s.cacheRows(ctx, tx, rt, a, binds, id)
 	if err != nil {
 		return nil, err
 	}

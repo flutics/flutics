@@ -42,15 +42,17 @@ type cacheEntry struct {
 
 // cacheRows runs the action's cache selects in tx under the app role, so RLS
 // applies. Nothing reaches Redis until the caller commits and calls writeCache.
-// Without a user, only shared namespaces are written.
-func (s *Service) cacheRows(ctx context.Context, tx pgx.Tx, rt *appRuntime, a *manifest.Action, binds map[string]string, userID string) ([]cacheEntry, error) {
+// Without a user, only shared namespaces are written. Anonymous and external
+// callers delete but never store, so they cannot choose what others read or fill
+// the app's entry limit. The last row for a key wins.
+func (s *Service) cacheRows(ctx context.Context, tx pgx.Tx, rt *appRuntime, a *manifest.Action, binds map[string]string, id *Identity) ([]cacheEntry, error) {
 	if s.Cache == nil {
 		return nil, nil
 	}
-	out := []cacheEntry{}
+	out, at, count := []cacheEntry{}, map[string]int{}, 0
 	for _, cw := range rt.C.Caches[a.ID] {
 		ns := rt.M.CacheNamespace(cw.Namespace)
-		if !ns.Shared && userID == "" {
+		if !ns.Shared && id.UserID == "" {
 			continue
 		}
 		ttl, err := time.ParseDuration(ns.TTL)
@@ -65,9 +67,10 @@ func (s *Service) cacheRows(ctx context.Context, tx pgx.Tx, rt *appRuntime, a *m
 				params = append(params, nil)
 			}
 		}
-		// An oversized value comes back null with its size, so it is never loaded.
+		// An oversized value comes back null with its size, and a long key cut
+		// one character past the limit, so neither is ever loaded whole.
 		rows, err := tx.Query(ctx, fmt.Sprintf(`select k, coalesce(octet_length(v), 0), case when octet_length(v) <= %d then v end
-			from (select e.key::text as k, to_jsonb(e.value)::text as v from (%s
+			from (select left(e.key::text, 201) as k, to_jsonb(e.value)::text as v from (%s
 			) e limit %d) r`, maxCacheValue, cw.SQL, maxCacheRows+1), params...)
 		if err != nil {
 			return nil, mapPgErr(err)
@@ -84,17 +87,26 @@ func (s *Service) cacheRows(ctx context.Context, tx pgx.Tx, rt *appRuntime, a *m
 				err = errf(500, "cache %s: key must match %s", ns.Name, cacheKeyRe)
 			case size > maxCacheValue:
 				err = errf(500, "cache %s: a value is over %d bytes", ns.Name, maxCacheValue)
-			case len(out) == maxCacheRows:
+			case count == maxCacheRows:
 				err = errf(500, "action %s caches more than %d entries", a.ID, maxCacheRows)
 			}
 			if err != nil {
 				rows.Close()
 				return nil, err
 			}
-			e := cacheEntry{key: s.cacheKey(rt, ns, userID, *key), ttl: ttl}
+			count++
+			e := cacheEntry{key: s.cacheKey(rt, ns, id.UserID, *key), ttl: ttl}
 			if value != nil && *value != "null" {
+				if id.Kind != "internal" {
+					continue
+				}
 				e.value = *value
 			}
+			if i, ok := at[e.key]; ok {
+				out[i] = e
+				continue
+			}
+			at[e.key] = len(out)
 			out = append(out, e)
 		}
 		rows.Close()
@@ -105,31 +117,27 @@ func (s *Service) cacheRows(ctx context.Context, tx pgx.Tx, rt *appRuntime, a *m
 	return out, nil
 }
 
-// cacheWriteScript deletes first, then stores. KEYS[1] indexes the app's live
-// entries by expiry time, which bounds how many one app can hold. A new key
-// over the bound is dropped; the script returns how many were.
+// cacheWriteScript stores entries. KEYS[1] indexes the app's live entries by
+// expiry time, which bounds how many one app can hold. A new key over the bound
+// is dropped; the script returns how many were. SET must stay the first write:
+// a full Redis (noeviction) then refuses it, but once a script has written
+// anything, Redis lets the rest through.
 var cacheWriteScript = redis.NewScript(`
 local t = redis.call('TIME')
 local now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
-redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now)
-for i = 2, #KEYS do
-  if ARGV[2*i-2] == '' then
-    redis.call('DEL', KEYS[i])
-    redis.call('ZREM', KEYS[1], KEYS[i])
-  end
-end
+local live = '(' .. string.format('%.0f', now)
 local dropped = 0
 for i = 2, #KEYS do
   local value, ttl = ARGV[2*i-2], tonumber(ARGV[2*i-1])
-  if value ~= '' then
-    if redis.call('ZSCORE', KEYS[1], KEYS[i]) or redis.call('ZCARD', KEYS[1]) < tonumber(ARGV[1]) then
-      redis.call('SET', KEYS[i], value, 'PX', ttl)
-      redis.call('ZADD', KEYS[1], now + ttl, KEYS[i])
-    else
-      dropped = dropped + 1
-    end
+  local score = redis.call('ZSCORE', KEYS[1], KEYS[i])
+  if (score and tonumber(score) > now) or redis.call('ZCOUNT', KEYS[1], live, '+inf') < tonumber(ARGV[1]) then
+    redis.call('SET', KEYS[i], value, 'PX', ttl)
+    redis.call('ZADD', KEYS[1], now + ttl, KEYS[i])
+  else
+    dropped = dropped + 1
   end
 end
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now)
 redis.call('PEXPIRE', KEYS[1], 86400000)
 return dropped
 `)
@@ -140,18 +148,39 @@ func (s *Service) writeCache(ctx context.Context, rt *appRuntime, entries []cach
 	if len(entries) == 0 {
 		return
 	}
-	keys := []string{"flutics:" + s.Cfg.Cell.CellID + ":" + rt.OrgID + ":" + rt.AppID + ":ci"}
-	args := []any{maxCacheEntries}
+	index := "flutics:" + s.Cfg.Cell.CellID + ":" + rt.OrgID + ":" + rt.AppID + ":ci"
+	keys, args, deletes := []string{index}, []any{maxCacheEntries}, []string{}
 	for _, e := range entries {
+		if e.value == "" {
+			deletes = append(deletes, e.key)
+			continue
+		}
 		keys = append(keys, e.key)
 		args = append(args, e.value, e.ttl.Milliseconds())
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ratelimit.RedisTimeout)
 	defer cancel()
-	dropped, err := cacheWriteScript.Run(ctx, s.Cache, keys, args...).Int()
-	if err != nil {
+	failed := func(err error) {
 		metrics.CacheErrors.WithLabelValues("set").Inc()
 		slog.WarnContext(ctx, "cache write failed", "app", rt.Slug, "err", err)
+	}
+	// Deletes are plain commands: a full Redis still takes them.
+	if len(deletes) > 0 {
+		if _, err := s.Cache.Pipelined(ctx, func(p redis.Pipeliner) error {
+			p.Del(ctx, deletes...)
+			p.ZRem(ctx, index, deletes)
+			return nil
+		}); err != nil {
+			failed(err)
+			return
+		}
+	}
+	if len(keys) == 1 {
+		return
+	}
+	dropped, err := cacheWriteScript.Run(ctx, s.Cache, keys, args...).Int()
+	if err != nil {
+		failed(err)
 		return
 	}
 	if dropped > 0 {

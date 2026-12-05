@@ -134,6 +134,10 @@ stay out of access logs.
 - A bad key, a 51st row or an oversize value aborts the action, like a bad emit.
   A new key over the app limit is dropped and counted after commit, because the
   action has already succeeded.
+- Anonymous and external callers delete but never store, so they cannot choose
+  what internal users read or fill the app limit. The last row for a key wins.
+- `SET` is the first write in the script, so a full Redis refuses it. Deletes are
+  plain commands and still work.
 - Limits: 1000 live entries per app, held by one Lua script over one sorted set
   of expiry times, so one app uses at most about 16 MiB. 600 gets per user and
   app per minute through the existing limiter.

@@ -378,7 +378,8 @@ always be able to read the database instead.
 A `shared: true` namespace is readable by everyone who can open the app,
 whatever RLS says about the rows it was built from. The value is computed under
 the acting user's RLS, so it must not depend on who runs the action. Actions run
-without a user write shared namespaces only.
+without a user write shared namespaces only. Actions run by anonymous or external
+callers delete entries but never store them. The last row for a key wins.
 
 ```yaml
 cache:
