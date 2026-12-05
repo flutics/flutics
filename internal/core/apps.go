@@ -201,10 +201,6 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	if !vr.OK() {
 		return res, &Error{Status: 422, Msg: "manifest is invalid: " + vr.Error(), Detail: vr}
 	}
-	// Validated but not served yet: accepting them would drop messages silently.
-	if len(m.Realtime) > 0 {
-		return res, &Error{Status: 422, Msg: "realtime is not available on this server yet"}
-	}
 	if len(m.Cache) > 0 && s.Cache == nil {
 		return res, &Error{Status: 422, Msg: "cache needs Redis, and this server has no REDIS_URL"}
 	}
@@ -748,26 +744,36 @@ func typecheckQueries(ctx context.Context, tx pgx.Tx, schema string, c *manifest
 			return &Error{Status: 422, Msg: fmt.Sprintf("query %s: %s", id, pgMessage(err))}
 		}
 	}
-	actions := make([]string, 0, len(c.Caches))
-	for id := range c.Caches {
-		actions = append(actions, id)
+	// The selects of cache writes, publishes and channel checks.
+	type live struct{ what, sql string }
+	var selects []live
+	for id, cws := range c.Caches {
+		for _, cw := range cws {
+			selects = append(selects, live{fmt.Sprintf("action %s: cache %s", id, cw.Namespace), "select e.key::text, to_jsonb(e.value) from (" + cw.SQL + "\n) e"})
+		}
 	}
-	sort.Strings(actions)
-	for _, id := range actions {
-		for _, cw := range c.Caches[id] {
-			sp, err := tx.Begin(ctx)
-			if err != nil {
-				return err
+	for id, ps := range c.Publishes {
+		for _, p := range ps {
+			selects = append(selects, live{fmt.Sprintf("action %s: publish %s", id, p.Channel), "select e.key::text, to_jsonb(e.data) from (" + p.SQL + "\n) e"})
+		}
+	}
+	for channel, a := range c.Authorize {
+		selects = append(selects, live{"channel " + channel + ": authorize", "select exists(select 1 from (" + a.SQL + "\n) a)"})
+	}
+	slices.SortStableFunc(selects, func(a, b live) int { return strings.Compare(a.what, b.what) })
+	for _, l := range selects {
+		sp, err := tx.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		_, err = sp.Prepare(ctx, "", l.sql)
+		sp.Rollback(ctx)
+		if err != nil {
+			var pe *pgconn.PgError
+			if errors.As(err, &pe) && (pe.Code == "42P01" || pe.Code == "42501" || pe.Code == "3F000") {
+				continue
 			}
-			_, err = sp.Prepare(ctx, "", "select e.key::text, to_jsonb(e.value) from ("+cw.SQL+"\n) e")
-			sp.Rollback(ctx)
-			if err != nil {
-				var pe *pgconn.PgError
-				if errors.As(err, &pe) && (pe.Code == "42P01" || pe.Code == "42501" || pe.Code == "3F000") {
-					continue
-				}
-				return &Error{Status: 422, Msg: fmt.Sprintf("action %s: cache %s: %s", id, cw.Namespace, pgMessage(err))}
-			}
+			return &Error{Status: 422, Msg: fmt.Sprintf("%s: %s", l.what, pgMessage(err))}
 		}
 	}
 	return nil

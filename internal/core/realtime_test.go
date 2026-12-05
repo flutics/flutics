@@ -19,6 +19,9 @@ const liveApp = `
 manifest: 1
 name: Deals
 slug: deals-app
+realtime:
+  - { name: deal, key: true, authorize: "select 1" }
+  - { name: news }
 tables:
   deals:
     columns: { title: { type: text } }
@@ -28,18 +31,15 @@ actions:
     kind: insert_data
     table: deals
     args: { title: {} }
+    publishes:
+      - { channel: news, sql: "select null::text as key, jsonb_build_object('title', :title) as data" }
   - id: move
     kind: transaction
     args: { key: { type: text }, n: { type: int }, size: { type: int } }
     mutations: [{ kind: insert, table: deals, args: { title: moved } }]
+    publishes:
+      - { channel: deal, sql: "select :key::text as key, jsonb_build_object('i', i, 'pad', repeat('x', :size::int)) as data from generate_series(1, :n::int) i" }
 `
-
-// Publishing realtime apps is refused until streams exist, so patch the stored manifest.
-const livePatch = `update flutics.app_versions v set manifest = jsonb_set(jsonb_set(jsonb_set(v.manifest, '{realtime}',
-	'[{"name":"deal","key":true,"authorize":"select 1"},{"name":"news"}]'),
-	'{actions,0,publishes}', '[{"channel":"news","sql":"select null::text as key, jsonb_build_object(''title'', :title::text) as data"}]'),
-	'{actions,1,publishes}', '[{"channel":"deal","sql":"select :key::text as key, jsonb_build_object(''i'', i, ''pad'', repeat(''x'', :size::int)) as data from generate_series(1, :n::int) i"}]')
-	from flutics.apps a where a.current_version_id = v.id and a.id = $1`
 
 func TestRealtimePublish(t *testing.T) {
 	f := setup(t)
@@ -47,8 +47,6 @@ func TestRealtimePublish(t *testing.T) {
 	res, err := f.publish(t, f.wsA, f.owner, liveApp)
 	must(t, err)
 	appID := res.App.ID
-	_, err = f.s.DB.Exec(ctx, livePatch, appID)
-	must(t, err)
 	rt, err := f.s.runtimeFor(ctx, appID)
 	must(t, err)
 	if len(rt.C.Publishes["add"]) != 1 || len(rt.C.Publishes["move"]) != 1 {
@@ -147,8 +145,6 @@ func TestRealtimeTopicOrder(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
 	res, err := f.publish(t, f.wsA, f.owner, liveApp)
-	must(t, err)
-	_, err = f.s.DB.Exec(ctx, livePatch, res.App.ID)
 	must(t, err)
 	rt, err := f.s.runtimeFor(ctx, res.App.ID)
 	must(t, err)
@@ -252,8 +248,6 @@ func TestRealtimeStream(t *testing.T) {
 	res, err := f.publish(t, f.wsA, f.owner, liveApp)
 	must(t, err)
 	appID := res.App.ID
-	_, err = f.s.DB.Exec(ctx, livePatch, appID)
-	must(t, err)
 	// A deal topic is open to anyone who sees a deal titled like its key.
 	_, err = f.s.DB.Exec(ctx, `update flutics.app_versions v set manifest = jsonb_set(v.manifest, '{realtime,0,authorize}',
 		'"select 1 from deals where title = :key"') from flutics.apps a where a.current_version_id = v.id and a.id = $1`, appID)
@@ -300,6 +294,7 @@ func TestRealtimeStream(t *testing.T) {
 		{[]RealtimeSubscription{{Channel: "news", Key: "x"}}, "has no keys"},
 		{[]RealtimeSubscription{deal("d1", ""), deal("d1", "")}, "twice"},
 		{[]RealtimeSubscription{deal("hidden", "")}, "not authorized"},
+		{[]RealtimeSubscription{deal("hidden", ""), {Channel: "nope"}}, "not declared"},
 	} {
 		if _, err := f.s.OpenRealtime(ctx, appID, f.bob.ID, c.subs); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Fatalf("%v: %v", c.subs, err)
@@ -365,7 +360,7 @@ func TestRealtimeStream(t *testing.T) {
 	// A new subscription is a gap and starts after what is there; a topic the
 	// caller may not see is left out.
 	move("d1", 1)
-	st := open(f.bob.ID, deal("d1", ""), deal("hidden", ""))
+	st := open(f.bob.ID, deal("d1", ""), deal("hidden", ""), deal("a b", ""), RealtimeSubscription{Channel: "nope"})
 	if len(st.Accepted) != 1 || len(st.Gaps) != 1 || st.Accepted[0].Cursor == "" {
 		t.Fatalf("accepted %v gaps %v", st.Accepted, st.Gaps)
 	}

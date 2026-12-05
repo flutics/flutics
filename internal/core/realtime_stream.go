@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -187,8 +188,10 @@ func (s *Service) authorizeChannel(ctx context.Context, rt *appRuntime, id *Iden
 }
 
 // OpenRealtime checks the subscriptions and fixes where each starts. A missing or
-// old cursor starts at the topic's newest message and is a gap. The caller must
-// Close the stream.
+// old cursor starts at the topic's newest message and is a gap. A subscription
+// that cannot be followed is left out, so one bad key does not stop the others;
+// when none is left, the first reason is the error. The caller must Close the
+// stream.
 func (s *Service) OpenRealtime(ctx context.Context, appID, userID string, subs []RealtimeSubscription) (_ *RealtimeStream, err error) {
 	if len(subs) == 0 || len(subs) > maxRealtimeSubs {
 		return nil, errf(400, "subscribe takes 1 to %d subscriptions", maxRealtimeSubs)
@@ -212,8 +215,13 @@ func (s *Service) OpenRealtime(ctx context.Context, appID, userID string, subs [
 			st.Close()
 		}
 	}()
+	var refused error
 	for _, sub := range subs {
 		ok, err := s.authorizeChannel(ctx, rt, id, sub.Channel, sub.Key)
+		if e, is := AsError(err); is && (e.Status == 400 || e.Status == 404) {
+			refused = cmp.Or(refused, err)
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -255,7 +263,7 @@ func (s *Service) OpenRealtime(ctx context.Context, appID, userID string, subs [
 		st.mark(name)
 	}
 	if len(st.Accepted) == 0 {
-		return nil, errf(403, "not authorized for any of these channels")
+		return nil, cmp.Or(refused, error(errf(403, "not authorized for any of these channels")))
 	}
 	return st, nil
 }

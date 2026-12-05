@@ -169,6 +169,152 @@ export const queue = {
   },
 };
 
+// One stream per app carries every realtime topic. A change of topics, the end of
+// the app token or a lost connection opens it again from the last cursors.
+const topics = new Map(); // JSON [channel, key] -> { id, channel, key, cursor, listeners }
+const MAX_TOPICS = 20; // the server's limit per stream
+let liveRunning = false;
+let liveAbort = null;
+let liveTimer = 0;
+
+function notify(fn, arg) {
+  try {
+    fn?.(arg);
+  } catch (e) {
+    reportError(e);
+  }
+}
+
+function liveChanged() {
+  clearTimeout(liveTimer); // subscriptions made together open one stream
+  liveTimer = setTimeout(() => {
+    liveAbort?.abort();
+    if (!liveRunning) runLive();
+  }, 20);
+}
+
+function refuse(list, error) {
+  for (const t of list) {
+    if (topics.get(t.id) !== t) continue;
+    topics.delete(t.id);
+    for (const l of t.listeners) notify(l.onError, error);
+  }
+}
+
+async function runLive() {
+  liveRunning = true;
+  let failures = 0;
+  while (topics.size) {
+    const ctrl = (liveAbort = new AbortController());
+    try {
+      await follow(ctrl, () => (failures = 0));
+    } catch {
+      // network error, restart or abort: connect again
+    }
+    if (ctrl.signal.aborted) continue;
+    const ms = Math.min(30000, 1000 * 2 ** failures++) * (0.5 + Math.random() / 2);
+    await new Promise((r) => {
+      setTimeout(r, ms);
+      ctrl.signal.addEventListener('abort', r);
+    });
+  }
+  liveRunning = false;
+}
+
+async function follow(ctrl, onReady) {
+  const t = await token();
+  const asked = new Map(topics);
+  if (!asked.size) return;
+  const res = await fetch(`${cfg.api}/realtime`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ subscribe: [...asked.values()].map(({ channel, key, cursor }) => ({ channel, key, cursor })) }),
+    credentials: 'omit',
+    signal: ctrl.signal,
+  });
+  if (!res.ok) {
+    if (res.status === 401) state.exp = 0; // ask the shell for a new token
+    if ([400, 403, 404].includes(res.status)) {
+      const e = (await res.json().catch(() => ({}))).error;
+      refuse(asked.values(), new FluticsError((typeof e === 'string' ? e : e?.message) || `Request failed (${res.status})`, res.status));
+    }
+    return;
+  }
+  const gaps = new Set();
+  const handle = (block) => {
+    const m = /^event: (\w+)\ndata: (.*)$/.exec(block);
+    if (!m) return; // heartbeat
+    const data = JSON.parse(m[2]);
+    if (m[1] === 'ready') {
+      onReady();
+      const accepted = new Map(data.subscriptions.map((s) => [JSON.stringify([s.channel, s.key || '']), s.cursor]));
+      for (const [id, topic] of asked) {
+        if (!accepted.has(id)) {
+          refuse([topic], new FluticsError(`Subscription to ${topic.channel} refused`, 403));
+          continue;
+        }
+        if (gaps.has(id)) for (const l of topic.listeners) notify(l.onResync);
+        topic.cursor = accepted.get(id);
+      }
+      return;
+    }
+    const id = JSON.stringify([data.channel, data.key || '']);
+    if (m[1] === 'gap') gaps.add(id);
+    const topic = asked.get(id);
+    if (m[1] === 'message' && topic) {
+      for (const l of topic.listeners) notify(l.onMessage, { id: data.id, data: data.data });
+      topic.cursor = data.cursor;
+    }
+  };
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buf = '';
+  let quiet;
+  try {
+    for (;;) {
+      clearTimeout(quiet);
+      quiet = setTimeout(() => ctrl.abort(), 45000); // two heartbeats missed
+      const { value, done } = await reader.read();
+      if (done) return;
+      const blocks = (buf + value).split('\n\n');
+      buf = blocks.pop();
+      blocks.forEach(handle);
+    }
+  } finally {
+    clearTimeout(quiet);
+  }
+}
+
+export const realtime = {
+  /**
+   * Follow a declared realtime channel; returns a function that stops.
+   * onMessage({ id, data }) is at least once: dedupe by id. onResync() asks for a
+   * refetch, at first and after messages may have been missed. onError(error)
+   * ends the subscription.
+   */
+  subscribe(channel, { key = '', onMessage, onResync, onError } = {}) {
+    const k = String(key);
+    const id = JSON.stringify([channel, k]);
+    let topic = topics.get(id);
+    if (!topic) {
+      if (topics.size >= MAX_TOPICS) {
+        queueMicrotask(() => notify(onError, new FluticsError(`At most ${MAX_TOPICS} realtime topics`, 429)));
+        return () => {};
+      }
+      topics.set(id, (topic = { id, channel, key: k, cursor: '', listeners: new Set() }));
+      liveChanged();
+    }
+    const listener = { onMessage, onResync, onError };
+    topic.listeners.add(listener);
+    // A topic that already has a position sends no gap for a newcomer.
+    if (topic.cursor) queueMicrotask(() => topic.listeners.has(listener) && notify(onResync));
+    return () => {
+      if (!topic.listeners.delete(listener) || topic.listeners.size || topics.get(id) !== topic) return;
+      topics.delete(id);
+      liveChanged();
+    };
+  },
+};
+
 /** Upload a file for a declared file argument on an action (returns { id }). */
 export async function uploadFile(actionId, field, blob, contentType) {
   const t = await token();
@@ -396,6 +542,6 @@ export function useAction(id) {
 
 export const config = cfg;
 
-const flutics = { query, action, cache, queue, toast, ready, getUser, getTheme, files, onTheme: (fn) => subscribe(() => fn(state.theme)) };
+const flutics = { query, action, cache, queue, realtime, toast, ready, getUser, getTheme, files, onTheme: (fn) => subscribe(() => fn(state.theme)) };
 if (typeof window !== 'undefined') window.flutics = flutics;
 export default flutics;

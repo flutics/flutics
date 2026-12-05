@@ -933,11 +933,22 @@ per send; webhooks run at least once. There is no ordering and no result.
 Arguments are stored in the database until the event is pruned. Queued actions
 cannot be replayed.
 
-`realtime:` and action `publishes:` are validated and published messages are
-logged and served as server-sent events on
-`POST /api/v1/w/{ws}/apps/{slug}/realtime` (app tokens only), but this is not
-finished: the server still refuses to publish apps that declare `realtime:`. It
-also refuses `cache:` without `REDIS_URL`. Plan:
+An app can declare `realtime:` channels, with or without Redis. An action's
+`publishes:` selects write messages in the action's transaction (at most 50 of
+8 KiB each, kept for 1 hour), and apps follow them with
+`realtime.subscribe(channel, { key, onMessage, onResync, onError })` from
+`@flutics/sdk`. Delivery is at least once: dedupe by `id`, and refetch on
+`onResync` (first connect, and after messages may have been missed). A
+channel's `authorize` select decides who may follow a key; it runs as the
+subscriber. The stream is server-sent events on
+`POST /api/v1/w/{ws}/apps/{slug}/realtime` (app tokens of active internal users
+only), ends with the app token and is reopened by the SDK. Limits: 20 topics per
+app page, 10 streams per user and 1000 per instance. A proxy in front must not
+buffer the response or cut it off sooner than every 20 s of silence, and should
+speak HTTP/2 to browsers, because HTTP/1.1 allows about 6 connections per origin
+and each open app holds one.
+
+The server refuses `cache:` without `REDIS_URL`. Plan:
 [docs/plans/redis-sse.md](docs/plans/redis-sse.md).
 
 ## Audit log
