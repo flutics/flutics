@@ -3,7 +3,8 @@
 Status: in progress. The manifest sections `cache:`, `realtime:` and
 `publishes:` validate (M1). The cache is complete: actions write
 it and apps read it with `cache.get` (C1 to C3). A Redis outage no longer fails
-readiness (R0). Queues and realtime are not served. Limits are fixed starting
+readiness (R0). The server stores and runs queued actions (Q1); `sdk.queue`
+is next. Realtime is not served. Limits are fixed starting
 values, not measurements.
 
 ## Goal and rule
@@ -74,8 +75,8 @@ actions:
     queue: true           # may be enqueued with sdk.queue
 ```
 
-`cache`, `realtime` and `publishes` exist (M1). `queue`
-arrives with its ticket. A publish is refused while the server cannot serve
+`cache`, `realtime` and `publishes` exist (M1), `queue`
+came with Q1. A publish is refused while the server cannot serve
 what the manifest declares.
 
 ## SDK and HTTP
@@ -148,8 +149,8 @@ stay out of access logs.
 
 ## Queue
 
-- `queue.send` writes one `app_events` row with type `queue:{app}:{action}` and
-  its delivery, through the same insert as `emits`. A publish of a manifest with
+- `queue.send` writes one `app_events` row with type `queue:{app id}:{action}` (the
+  id, so a reused slug cannot pick up old events) and its delivery, through the same insert as `emits`. A publish of a manifest with
   `queue: true` creates the matching subscription for the app itself.
 - The delivery runs the action **as the enqueuing user**. This needs one new
   nullable column, `app_events.actor_id`. One core function checks at delivery
@@ -238,7 +239,7 @@ a rebase.
 | C1 (done) | Cache read: `shared`, app-token guard, key builder, get route | Isolation and rejection tests; outage returns a miss |
 | C2 (done) | Cache write: `caches` in action paths, entry limit; lifts refusal when Redis is set | Rolled back actions write nothing; limit and outage tests |
 | C3 (done) | `sdk.cache`, skill guide | Browser check from a published app |
-| Q1 | Queue: `queue: true`, `actor_id`, send route, limits, delivery as the user, replay refusal | Permission, dedupe, retry, suspended-user and republish tests |
+| Q1 (done) | Queue: `queue: true`, `actor_id`, send route, limits, delivery as the user, replay refusal | Permission, dedupe, retry, suspended-user and republish tests |
 | Q2 | `sdk.queue`, skill guide | Browser check from a published app |
 | P1 | Realtime log: migration, publish in action paths, pruning | Rolled back actions publish nothing; per-topic order holds under concurrency |
 | P2 | SSE route: auth, start cursor, replay, `gap`, wake-ups | Revocation, replay and skipped-message tests |

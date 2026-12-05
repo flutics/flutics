@@ -59,7 +59,7 @@ func (s *Service) writeEvents(ctx context.Context, tx pgx.Tx, rt *appRuntime, a 
 				}
 			}
 			if err := s.withServerRole(ctx, tx, rt, func() error {
-				return insertEvent(ctx, tx, rt, ce.Emit.Type, row, depth)
+				return insertEvent(ctx, tx, rt, ce.Emit.Type, row, depth, "")
 			}); err != nil {
 				return err
 			}
@@ -107,7 +107,7 @@ func emitRows(ctx context.Context, tx pgx.Tx, ce *manifest.CompiledEmit, binds m
 // insertEvent writes the outbox row and one delivery per active subscription in
 // the same statement. Paused subscriptions get a row too: it waits for resume.
 // A repeated dedupe_key writes nothing.
-func insertEvent(ctx context.Context, tx pgx.Tx, rt *appRuntime, typ string, row emittedRow, depth int) error {
+func insertEvent(ctx context.Context, tx pgx.Tx, rt *appRuntime, typ string, row emittedRow, depth int, actorID string) error {
 	str := func(p *string) string {
 		if p == nil {
 			return ""
@@ -125,14 +125,14 @@ func insertEvent(ctx context.Context, tx pgx.Tx, rt *appRuntime, typ string, row
 		}
 	}
 	if _, err := tx.Exec(ctx, `with ev as (
-			insert into flutics.app_events(org_id, workspace_id, publisher_app_id, publisher, type, subject, correlation_id, data, dedupe_key, depth)
-			values ((select w.org_id from flutics.workspaces w where w.id = $1), $1, $2, $3, $4, $5, $6, $7, $8, $9)
+			insert into flutics.app_events(org_id, workspace_id, publisher_app_id, publisher, type, subject, correlation_id, data, dedupe_key, depth, actor_id)
+			values ((select w.org_id from flutics.workspaces w where w.id = $1), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 			on conflict (publisher_app_id, type, dedupe_key) where dedupe_key is not null do nothing
 			returning *)
 		insert into flutics.event_deliveries(org_id, workspace_id, event_id, subscription_id, consumer_app_id, correlation_id, seq)
 		select ev.org_id, ev.workspace_id, ev.id, s.id, s.consumer_app_id, ev.correlation_id, ev.seq
 		from ev join flutics.event_subscriptions s on s.workspace_id = ev.workspace_id and s.event_type = ev.type and s.active`,
-		rt.WorkspaceID, rt.AppID, rt.Slug, typ, str(row.Subject), str(row.CorrelationID), []byte(row.Data), row.DedupeKey, depth); err != nil {
+		rt.WorkspaceID, rt.AppID, rt.Slug, typ, str(row.Subject), str(row.CorrelationID), []byte(row.Data), row.DedupeKey, depth, nullable(actorID)); err != nil {
 		return err
 	}
 	return cluster.Notify(ctx, tx, cluster.ChanDeliveries, "")

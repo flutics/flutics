@@ -3,6 +3,7 @@ package manifest
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -435,6 +436,9 @@ func Validate(m *Manifest) *Result {
 			validateActionLimits(r, p+".limits", a.Limits)
 		}
 		validateAction(r, p, a, m, tables, seqNames, allowed, comp)
+		if a.Queue && slices.ContainsFunc(a.Args, func(ar *Arg) bool { return ar.Type == "file" }) {
+			r.err(p+".queue", "queued actions cannot take file arguments")
+		}
 		if a.Kind != "transaction" { // transactions compile emits with their step variables
 			validateEmits(r, p, a, m, nil, allowed, comp)
 			validatePublishes(r, p, a, m, nil, allowed)

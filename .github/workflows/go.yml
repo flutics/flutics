@@ -60,5 +60,5 @@ jobs:
       - name: Test
         env:
           PKGS: ./internal/core ./internal/server
-          GOTESTFLAGS: -run=TestEmit|TestDeliver|TestAppEvent|TestCache
+          GOTESTFLAGS: -run=TestEmit|TestDeliver|TestAppEvent|TestCache|TestQueue
         run: sh scripts/test-db.sh

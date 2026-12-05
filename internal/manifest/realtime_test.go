@@ -103,3 +103,16 @@ func TestValidateCacheWrites(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateQueue(t *testing.T) {
+	for typ, want := range map[string]string{"text": "", "file": "cannot take file arguments"} {
+		m, err := Parse([]byte("manifest: 1\nname: x\nslug: shop\ntables:\n  t:\n    columns: { f: { type: " + typ + " } }\n    rls: { insert: \"true\" }\nactions:\n  - { id: a, kind: insert_data, table: t, args: { f: { type: " + typ + " } }, queue: true }\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := Validate(m)
+		if !m.Actions[0].Queue || want == "" && !r.OK() || want != "" && !strings.Contains(r.Error(), want) {
+			t.Errorf("%s: %s, want %q", typ, r.Error(), want)
+		}
+	}
+}

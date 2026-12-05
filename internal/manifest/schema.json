@@ -257,6 +257,7 @@
           "description": "Side effects after the transaction commits (email outbox or event outbox webhooks).",
           "items": { "$ref": "#/$defs/afterCommitStep" }
         },
+        "queue": { "type": "boolean", "description": "The app may enqueue this action; it runs later as the enqueuing user. No file arguments." },
         "caches": {
           "type": "array",
           "description": "Cache writes sent after the action commits.",
