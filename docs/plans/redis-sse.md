@@ -107,9 +107,11 @@ stay out of access logs.
 - `cache.get`: `apps:read` or an app share. An unshared namespace returns only
   the caller's own entries.
 - A `shared: true` namespace is readable by everyone who can open the app,
-  whatever RLS says about the rows it was built from. The skill guide says so.
+  whatever RLS says about the rows it was built from. Its values are computed
+  under the writer's RLS, so they must not depend on who runs the action. The
+  skill guide says both.
 - `queue.send`: exactly the checks for running that action now (`apps:execute`
-  or an app share, `require`, `rate_limit`), checked again at delivery.
+  or an app share, `require`, `rate_limit`). `rate_limit` applies at send only.
 - Subscribe: `apps:read` or an app share, and `authorize` returns a row. It runs
   read-only under the app role with the caller's identity, so RLS applies.
 - Publishing and cache writes have no route. They happen only inside actions the
@@ -139,15 +141,23 @@ stay out of access logs.
 - `queue.send` writes one `app_events` row with type `queue:{app}:{action}` and
   its delivery, through the same insert as `emits`. A publish of a manifest with
   `queue: true` creates the matching subscription for the app itself.
-- The delivery runs the action **as the enqueuing user**, with identity and
-  permissions loaded at delivery time. A removed or unauthorized user makes the
-  delivery fail and end up dead. This needs one new nullable column,
-  `app_events.actor_id`.
-- Arguments are validated at send and stored in the outbox. File arguments are
-  not allowed on queued actions.
-- Dedupe keys are scoped to the user. Data actions apply once per delivery
-  through the existing mark; webhooks are at least once. No ordering and no
-  result in the first version.
+- The delivery runs the action **as the enqueuing user**. This needs one new
+  nullable column, `app_events.actor_id`. One core function checks at delivery
+  that the user is active and internal, has `apps:execute` or an app share, and
+  is in the `require` group. Otherwise the delivery fails and ends up dead.
+- The dispatcher needs a `queue:` branch. Today `deliver` requires an exported
+  and shared action, builds arguments from a subscription template and runs with
+  no user. The branch skips the export check, passes the stored arguments and
+  keeps `markApplied`. Publish must keep queue subscriptions active, because
+  `syncSubscriptions` switches off any it was not told to keep.
+- Arguments are validated at send and stored in the outbox, at most 16 KiB, and
+  60 sends per user and app per minute. File arguments are not allowed on queued
+  actions.
+- The stored dedupe key is `{user}:{key}`, because the existing unique index has
+  no user. Data actions apply once per delivery through the existing mark;
+  webhooks are at least once. No ordering and no result in the first version.
+- Admin replay refuses `queue:` events, so an admin cannot repeat a user's
+  finished write. Retrying a dead one stays allowed.
 
 ## Realtime
 
@@ -156,11 +166,18 @@ stay out of access logs.
 - `publishes.sql` runs in the action transaction, at most 50 rows of 8 KiB. The
   transaction takes an advisory lock per topic, in sorted order, then inserts and
   calls `pg_notify`. The lock makes `seq` order equal commit order within a
-  topic, so a cursor never skips a late commit.
-- The event id is `seq`. A cursor is `seq` plus the time it was issued.
-- The stream replays rows after each cursor, then waits. A notification wakes it,
-  and the 20 second heartbeat reads again in case one was lost. After a listener
-  reconnect every stream reads.
+  topic, so a cursor never skips a late commit. Publishing is the action's last
+  app SQL, so the lock is held briefly. The created time is `clock_timestamp()`
+  taken under the lock.
+- The event id is `seq`. A cursor is `seq` plus the time it was issued. A new
+  subscription starts at the highest `seq` of its own org, app, channel and key,
+  or 0, read before `ready`. A table-wide maximum would skip messages. Every
+  read filters by app and topic, because single-org installs skip RLS.
+- The stream replays rows after each cursor, then waits. The notification names
+  the topic, never message data, and wakes only streams subscribed to it. A
+  stream reads at most once a second, combining wake-ups. The 20 second
+  heartbeat reads again in case one was lost, and after a listener reconnect
+  every stream reads.
 - Rows are kept for 1 hour. A cursor older than 50 minutes gets `gap`, and so
   does a missing cursor: the SDK calls `onResync`.
 - Before every read the stream repeats the permission checks and `authorize`, so
@@ -177,8 +194,7 @@ stay out of access logs.
   left out of wall-time metering and the latency histogram.
 
 SSE events: `ready` (accepted subscriptions with cursors), `message`
-(`channel`, `key`, `id`, `data`, `cursor`), `gap`, `bye`, and a heartbeat
-comment. The SDK reads with `fetch`, because `EventSource` cannot send the token.
+(`channel`, `key`, `id`, `data`, `cursor`), `gap` and a heartbeat comment. The SDK reads with `fetch`, because `EventSource` cannot send the token.
 
 **Guarantee:** a message of a committed action reaches a subscriber that stays
 authorized at least once, or the subscriber is told `gap`.
@@ -187,7 +203,7 @@ authorized at least once, or the subscriber is told `gap`.
 
 | Failure | Behavior |
 |---------|----------|
-| Redis down or unreachable | Gets return a miss, cache writes are dropped and counted, `/readyz` stays 200 and reports degraded. Rate limits keep today's rules. Queue and realtime are unaffected. |
+| Redis down or unreachable | Calls give up after 200 ms. Gets return a miss, cache writes are dropped and counted, `/readyz` stays 200 and reports degraded. Rate limits keep today's rules. Queue and realtime are unaffected. |
 | Redis memory full | Cache writes fail the same way. Rate limits behave as in an outage. Alert on memory. |
 | Notification lost | The next heartbeat read delivers. |
 | Slow client or instance crash | Reconnect with cursors and replay. |
@@ -208,16 +224,18 @@ a rebase.
 |----|-------|-----------|
 | F0 (done) | Workspace quota route rejects platform scope | A workspace admin writing it is rejected |
 | M1 (done) | `cache`, `realtime`, `publishes` validate; publish refused | Valid and invalid manifests covered |
-| R0 | `/readyz` stays ok and reports degraded when Redis is down; limiter calls time out fast | Down and unreachable Redis tests |
-| C1 | Cache: `shared`, `caches`, app-token guard, writes, get route, limits; lifts refusal when Redis is set | Isolation, permission, limit and outage tests |
-| C2 | `sdk.cache`, skill guide | Browser check from a published app |
-| Q1 | Queue: `queue: true`, `actor_id`, send route, delivery as the user | Permission, dedupe, retry and revoked-user tests |
+| R0 | `/readyz` stays ok and reports degraded when Redis is down; limiter calls give up after 200 ms | Down and unreachable Redis tests, including total request time |
+| C1 | Cache read: `shared`, app-token guard, key builder, get route | Isolation and rejection tests; outage returns a miss |
+| C2 | Cache write: `caches` in action paths, entry limit; lifts refusal when Redis is set | Rolled back actions write nothing; limit and outage tests |
+| C3 | `sdk.cache`, skill guide | Browser check from a published app |
+| Q1 | Queue: `queue: true`, `actor_id`, send route, limits, delivery as the user, replay refusal | Permission, dedupe, retry, suspended-user and republish tests |
 | Q2 | `sdk.queue`, skill guide | Browser check from a published app |
 | P1 | Realtime log: migration, publish in action paths, pruning | Rolled back actions publish nothing; per-topic order holds under concurrency |
-| P2 | SSE route: auth, replay, `gap`, heartbeat, deadlines, limits, drain, metering exclusion | Revocation, replay, slow client and drain tests |
-| P3 | `sdk.realtime`, skill guide; lifts realtime refusal | Playwright and `scripts/e2e-docker.sh`: one user's action updates another's view, also across a server restart |
+| P2 | SSE route: auth, start cursor, replay, `gap`, wake-ups | Revocation, replay and skipped-message tests |
+| P3 | Stream operations: heartbeat, deadlines, limits, drain, metering exclusion | Slow client, limit and drain tests |
+| P4 | `sdk.realtime`, skill guide; lifts realtime refusal | Playwright and `scripts/e2e-docker.sh`: one user's action updates another's view, also across a server restart |
 
-Order: R0, C1, C2, Q1, Q2, P1, P2, P3.
+Order: R0, C1, C2, C3, Q1, Q2, P1, P2, P3, P4.
 
 ## Later
 
