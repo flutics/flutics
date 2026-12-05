@@ -15,6 +15,7 @@ const (
 	ChanEmail      = "flutics_email"        // new email outbox rows
 	ChanDeliveries = "flutics_deliveries"   // new app event deliveries
 	ChanApps       = "flutics_apps_changed" // payload: workspace id (agent tool lists)
+	ChanRealtime   = "flutics_realtime"     // payload: topic (app id:channel:key), never data
 )
 
 // Notify sends a notification; inside a transaction it is delivered at commit.

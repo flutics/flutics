@@ -4,8 +4,9 @@ Status: in progress. The manifest sections `cache:`, `realtime:` and
 `publishes:` validate (M1). The cache is complete: actions write
 it and apps read it with `cache.get` (C1 to C3). A Redis outage no longer fails
 readiness (R0). The queue is complete: apps send actions with `queue.send` and the
-server runs them (Q1, Q2). Realtime is not served. Limits are fixed starting
-values, not measurements.
+server runs them (Q1, Q2). Actions write the realtime log (P1), but nothing
+streams it yet and publish stays refused. Limits are fixed starting values, not
+measurements.
 
 ## Goal and rule
 
@@ -179,7 +180,9 @@ stay out of access logs.
   calls `pg_notify`. The lock makes `seq` order equal commit order within a
   topic, so a cursor never skips a late commit. Publishing is the action's last
   app SQL, so the lock is held briefly. The created time is `clock_timestamp()`
-  taken under the lock.
+  taken under the lock. Keys follow the cache key pattern; a channel without
+  keys takes a null key. A bad key, null data, a 51st row or oversize data
+  aborts the action. A job deletes old rows every 5 minutes.
 - The event id is `seq`. A cursor is `seq` plus the time it was issued. A new
   subscription starts at the highest `seq` of its own org, app, channel and key,
   or 0, read before `ready`. A table-wide maximum would skip messages. Every
@@ -241,10 +244,10 @@ a rebase.
 | C3 (done) | `sdk.cache`, skill guide | Browser check from a published app |
 | Q1 (done) | Queue: `queue: true`, `actor_id`, send route, limits, delivery as the user, replay refusal | Permission, dedupe, retry, suspended-user and republish tests |
 | Q2 (done) | `sdk.queue`, skill guide | Browser check from a published app |
-| P1 | Realtime log: migration, publish in action paths, pruning | Rolled back actions publish nothing; per-topic order holds under concurrency |
+| P1 (done) | Realtime log: migration, publish in action paths, pruning | Rolled back actions publish nothing; per-topic order holds under concurrency |
 | P2 | SSE route: auth, start cursor, replay, `gap`, wake-ups | Revocation, replay and skipped-message tests |
 | P3 | Stream operations: heartbeat, deadlines, limits, drain, metering exclusion | Slow client, limit and drain tests |
-| P4 | `sdk.realtime`, skill guide; lifts realtime refusal | Playwright and `scripts/e2e-docker.sh`: one user's action updates another's view, also across a server restart |
+| P4 | `sdk.realtime`, skill guide; prepares publish SQL at publish like cache writes; lifts realtime refusal | Playwright and `scripts/e2e-docker.sh`: one user's action updates another's view, also across a server restart |
 
 Order: R0, C1, C2, C3, Q1, Q2, P1, P2, P3, P4.
 

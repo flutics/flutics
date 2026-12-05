@@ -2,7 +2,6 @@ package manifest
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 )
@@ -33,6 +32,16 @@ type Channel struct {
 	Authorize string `json:"authorize,omitempty" yaml:"authorize"` // read-only SELECT that must return a row
 }
 
+// Channel returns the declared realtime channel, or nil.
+func (m *Manifest) Channel(name string) *Channel {
+	for _, c := range m.Realtime {
+		if c.Name == name {
+			return c
+		}
+	}
+	return nil
+}
+
 // Publish sends messages from an action. SQL runs under the app role in the
 // action's transaction; every row (key, data) is one message.
 type Publish struct {
@@ -46,6 +55,13 @@ type Publish struct {
 type CacheWrite struct {
 	Namespace string `json:"namespace" yaml:"namespace"`
 	SQL       string `json:"sql" yaml:"sql"`
+}
+
+// CompiledPublish is a validated publish ready to execute.
+type CompiledPublish struct {
+	Channel string
+	SQL     string
+	Params  []string
 }
 
 // CompiledCacheWrite is a validated cache write ready to execute.
@@ -113,7 +129,7 @@ func validateLive(r *Result, m *Manifest, allowed map[string]bool) {
 }
 
 // validatePublishes compiles an action's publishes. vars are the transaction step variables.
-func validatePublishes(r *Result, p string, a *Action, m *Manifest, vars, allowed map[string]bool) {
+func validatePublishes(r *Result, p string, a *Action, m *Manifest, vars, allowed map[string]bool, comp *Compiled) {
 	if len(a.Publishes) == 0 {
 		return
 	}
@@ -124,10 +140,12 @@ func validatePublishes(r *Result, p string, a *Action, m *Manifest, vars, allowe
 	typeOf, declared := actionBindings(a, vars)
 	for i, pub := range a.Publishes {
 		pp := fmt.Sprintf("%s.publishes[%d]", p, i)
-		if !slices.ContainsFunc(m.Realtime, func(c *Channel) bool { return c.Name == pub.Channel }) {
+		if m.Channel(pub.Channel) == nil {
 			r.err(pp+".channel", "%q is not declared in realtime", pub.Channel)
 		}
-		compileSelect(r, pp+".sql", pub.SQL, typeOf, declared, CheckAssertSelect, allowed)
+		if rw, ok := compileSelect(r, pp+".sql", pub.SQL, typeOf, declared, CheckAssertSelect, allowed); ok {
+			comp.Publishes[a.ID] = append(comp.Publishes[a.ID], &CompiledPublish{Channel: pub.Channel, SQL: rw.SQL, Params: rw.Names})
+		}
 	}
 }
 
