@@ -526,7 +526,7 @@ func TestEmitHoldsPublisherOrderUntilCommit(t *testing.T) {
 		tx, err := f.s.DB.Begin(ctx)
 		must(t, err)
 		t.Cleanup(func() { _ = tx.Rollback(context.WithoutCancel(ctx)) })
-		return tx, insertEvent(ctx, tx, rt, "shop.order_created.v1", emittedRow{CorrelationID: &corr, Data: []byte(`{}`)}, 0)
+		return tx, insertEvent(ctx, tx, rt, "shop.order_created.v1", emittedRow{CorrelationID: &corr, Data: []byte(`{}`)}, 0, "")
 	}
 	first, err := emit(ctx, "a")
 	must(t, err)

@@ -41,7 +41,7 @@ type delivery struct {
 	Attempts, Depth           int
 	Applied                   []string
 	Spec                      []byte
-	Publisher                 string
+	Publisher, ActorID        string
 	Event                     manifest.EventEnvelope
 }
 
@@ -55,6 +55,21 @@ func (s *Service) syncSubscriptions(ctx context.Context, tx pgx.Tx, orgID any, w
 	}
 	var held []string
 	keep := []string{}
+	upsert := func(sub manifest.Subscription) error {
+		spec, err := json.Marshal(sub)
+		if err != nil {
+			return err
+		}
+		var id string
+		if err := tx.QueryRow(ctx, `insert into flutics.event_subscriptions(org_id, workspace_id, consumer_app_id, event_type, action, spec)
+			values ($1,$2,$3,$4,$5,$6)
+			on conflict (consumer_app_id, event_type, action) do update set spec = excluded.spec, active = true
+			returning id`, orgID, wsID, appID, sub.On, sub.Action, spec).Scan(&id); err != nil {
+			return err
+		}
+		keep = append(keep, id)
+		return nil
+	}
 	for _, sub := range m.Subscribes {
 		for _, g := range sub.Groups {
 			if perms.Has(rbac.WorkspacesUpdate) {
@@ -74,18 +89,17 @@ func (s *Service) syncSubscriptions(ctx context.Context, tx pgx.Tx, orgID any, w
 				return errf(403, "subscribing %s with group %q needs that group or %s", sub.Action, g, rbac.WorkspacesUpdate)
 			}
 		}
-		spec, err := json.Marshal(sub)
-		if err != nil {
+		if err := upsert(*sub); err != nil {
 			return err
 		}
-		var id string
-		if err := tx.QueryRow(ctx, `insert into flutics.event_subscriptions(org_id, workspace_id, consumer_app_id, event_type, action, spec)
-			values ($1,$2,$3,$4,$5,$6)
-			on conflict (consumer_app_id, event_type, action) do update set spec = excluded.spec, active = true
-			returning id`, orgID, wsID, appID, sub.On, sub.Action, spec).Scan(&id); err != nil {
-			return err
+	}
+	// A queued action is the app's subscription to its own queue.
+	for _, a := range m.Actions {
+		if a.Queue {
+			if err := upsert(manifest.Subscription{On: queueType(appID, a.ID), Action: a.ID}); err != nil {
+				return err
+			}
 		}
-		keep = append(keep, id)
 	}
 	if _, err := tx.Exec(ctx, `update flutics.event_subscriptions set active = false where consumer_app_id = $1 and not (id = any($2::uuid[]))`, appID, keep); err != nil {
 		return err
@@ -218,11 +232,11 @@ func (s *Service) claimDelivery(ctx context.Context) (*delivery, error) {
 				order by c.next_attempt_at, c.seq limit 1 for update of c skip locked)
 			returning d.*)
 		select c.id, c.consumer_app_id, c.attempts, c.applied, s.action, s.spec, e.publisher, e.depth,
-			e.id::text, e.type, e.created_at, e.subject, e.correlation_id, e.data::text
+			e.id::text, e.type, e.created_at, e.subject, e.correlation_id, e.data::text, coalesce(e.actor_id::text, '')
 		from claimed c join flutics.event_subscriptions s on s.id = c.subscription_id
 		join flutics.app_events e on e.id = c.event_id`, deliveryLease.String()).
 		Scan(&d.ID, &d.ConsumerAppID, &d.Attempts, &d.Applied, &d.Action, &d.Spec, &d.Publisher, &d.Depth,
-			&d.Event.ID, &d.Event.Type, &at, &d.Event.Subject, &d.Event.CorrelationID, &data)
+			&d.Event.ID, &d.Event.Type, &at, &d.Event.Subject, &d.Event.CorrelationID, &data, &d.ActorID)
 	if noRows(err) {
 		return nil, nil
 	}
@@ -305,23 +319,37 @@ func (s *Service) deliver(ctx context.Context, d *delivery) (dedup bool, err err
 	if err != nil {
 		return false, err
 	}
-	a, e := rt.M.Action(d.Action), rt.M.Export(d.Action)
-	if a == nil || e == nil || e.Kind != "action" {
-		return false, fmt.Errorf("%s no longer exports the action %q", rt.Slug, d.Action)
+	var a *manifest.Action
+	var id *Identity
+	var calls []manifest.SubscriptionCall
+	if strings.HasPrefix(d.Event.Type, queuePrefix) {
+		// A queued action: the stored arguments, run as the user who sent them.
+		if a = rt.M.Action(d.Action); a == nil || !a.Queue {
+			return false, fmt.Errorf("%s no longer queues the action %q", rt.Slug, d.Action)
+		}
+		if id, err = s.queueIdentity(ctx, rt, a, d.ActorID); err != nil {
+			return false, err
+		}
+		calls = []manifest.SubscriptionCall{{Key: "q", Args: d.Event.Data}}
+	} else {
+		a = rt.M.Action(d.Action)
+		e := rt.M.Export(d.Action)
+		if a == nil || e == nil || e.Kind != "action" {
+			return false, fmt.Errorf("%s no longer exports the action %q", rt.Slug, d.Action)
+		}
+		_, _, st, err := accessVia(ctx, s.DB, rt.AppID, rt.WorkspaceID, e, d.Publisher, rt.WorkspaceID, rt.WorkspaceSlug)
+		if err != nil {
+			return false, err
+		}
+		if st != "approved" {
+			return false, fmt.Errorf("%s is not shared with %s", d.Action, d.Publisher)
+		}
+		if calls, err = sub.Calls(&d.Event); err != nil {
+			return false, err
+		}
+		// No user: the action runs with exactly the groups the subscription declares.
+		id = &Identity{Name: "events", Kind: "internal", Groups: lowerAll(sub.Groups)}
 	}
-	_, _, st, err := accessVia(ctx, s.DB, rt.AppID, rt.WorkspaceID, e, d.Publisher, rt.WorkspaceID, rt.WorkspaceSlug)
-	if err != nil {
-		return false, err
-	}
-	if st != "approved" {
-		return false, fmt.Errorf("%s is not shared with %s", d.Action, d.Publisher)
-	}
-	calls, err := sub.Calls(&d.Event)
-	if err != nil {
-		return false, err
-	}
-	// No user: the action runs with exactly the groups the subscription declares.
-	id := &Identity{Name: "events", Kind: "internal", Groups: lowerAll(sub.Groups)}
 	for _, call := range calls {
 		if slices.Contains(d.Applied, call.Key) {
 			continue
