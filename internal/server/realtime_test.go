@@ -27,7 +27,7 @@ func TestRealtimeRoute(t *testing.T) {
 	e := setup(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	// Publishing realtime apps is refused until the SDK exists, so patch the stored manifest.
+	// The fixture app declares no channel, so patch the stored manifest.
 	var appID, orgID string
 	must(t, e.svc.DB.QueryRow(ctx, `update flutics.app_versions v set manifest = jsonb_set(v.manifest, '{realtime}', '[{"name":"news"}]')
 		from flutics.apps a where a.current_version_id = v.id and a.slug = 'fixture-crm' returning a.id, a.org_id`).Scan(&appID, &orgID))
