@@ -178,8 +178,8 @@ atomically in Lua.
   list in `admin_quotas.go` only drives usage bars.
 - `flutics.quotas` has no org scope. Org budgets are cell settings
   (`FLUTICS_QUOTA_ORG_*`) in v1.
-- Before adding metrics, restrict `putWorkspaceQuota` to workspace, app and user
-  scopes (ticket F0). Today it passes other scope values through.
+- `putWorkspaceQuota` accepts only workspace, app and user scopes (ticket F0,
+  done). Platform scope needs an instance administrator.
 - Byte accounting: one sorted set per org of live entries by expiry, a hash of
   sizes, and app and org totals. A size is key plus value plus 256 bytes of
   overhead. The set script removes at most 100 expired entries, checks the
@@ -403,7 +403,7 @@ job, so each ticket must show an `ok` from `scripts/test-db.sh`.
 
 | ID | Size | Depends on | Steps | Done when |
 |----|------|------------|-------|-----------|
-| F0 | S | none | `putWorkspaceQuota` accepts only workspace, app and user scopes | A workspace admin writing any other scope is rejected |
+| F0 (done) | S | none | `putWorkspaceQuota` accepts only workspace, app and user scopes | A workspace admin writing any other scope is rejected |
 | R0 | M | none | Shared Redis client with circuit breaker; flags and startup checks; `/readyz` reports Redis as degraded | Redis down or blackholed: `/readyz` is 200 degraded and request latency stays bounded |
 | R1 | S | R0 | Key constructor from a typed scope; key validation; prefix purge | Collision and injection tests pass; purge removes one app only |
 | T1 | M | R0 | Test job against real Redis or Valkey with the ACL, TLS and `noeviction` (`miniredis` proves none of these) | CI runs it and prints `ok` |
