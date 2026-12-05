@@ -36,10 +36,11 @@ type Service struct {
 	Cfg     config.Config
 	Limiter *Limiter
 	// Cache is the Redis behind sdk.cache; nil without a Redis URL.
-	Cache   redis.UniversalClient
-	Bus     *events.Bus // nil disables events (some tests)
-	Usage   *Usage      // query/action counters for telemetry
-	rtCache sync.Map    // version id -> *appRuntime
+	Cache    redis.UniversalClient
+	Bus      *events.Bus // nil disables events (some tests)
+	Usage    *Usage      // query/action counters for telemetry
+	rtCache  sync.Map    // version id -> *appRuntime
+	realtime realtimeHub // open streams by topic
 	// dispatchSlots bounds event delivery workers per cell org.
 	dispatchSlots sync.Map // org.ID -> chan struct{}
 

@@ -101,6 +101,7 @@ func (s *Server) buildRoutes() []Route {
 		{"POST", appW + "/{slug}/actions/{id}", AppOrUser, rbac.AppsExecute + "|" + externalPerm, s.appAction},
 		{"POST", appW + "/{slug}/cache/{namespace}/get", AppRT, rbac.AppsRead, s.cacheGet},
 		{"POST", appW + "/{slug}/queue/{action}", AppRT, rbac.AppsExecute, s.queueSend},
+		{"POST", appW + "/{slug}/realtime", AppRT, rbac.AppsRead, s.realtimeStream},
 		{"POST", appW + "/{slug}/uploads", AppOrUser, rbac.AppsExecute + "|" + externalPerm, s.rtUpload},
 		{"DELETE", appW + "/{slug}/uploads/{id}", AppOrUser, rbac.AppsExecute + "|" + externalPerm, s.rtDeleteUpload},
 		{"POST", appW + "/{slug}/files/{id}/url", AppOrUser, rbac.AppsRead + "|" + externalPerm, s.rtFileURL},

@@ -323,6 +323,7 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 		default:
 		}
 	}
+	handlers[cluster.ChanRealtime] = svc.WakeRealtime
 	goBG(func() { node.Listen(bgDB, p, handlers) })
 	goBG(func() { svc.RunEventDispatcher(bg, deliveryWake) })
 	goBG(func() { svc.StartEmailDispatcher(bgDB, node.ID, svc.EmailWake()) })
