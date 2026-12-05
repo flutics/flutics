@@ -392,12 +392,22 @@ the acting user's RLS, so it must not depend on who runs the action. Actions run
 without a user write shared namespaces only. Actions run by anonymous or external
 callers delete entries but never store them. The last row for a key wins.
 
-`queue: true` on an action lets signed-in internal users send it to run later
-through `POST …/apps/{slug}/queue/{action}` (app token); the SDK has no call for
-it yet. It runs as the sender, whose permission and `require` group are checked
-again when it runs. No file arguments, 16 KiB of arguments, 60 sends per user and
-app per minute, no ordering and no result. Do not queue secrets: arguments are
-stored.
+`queue: true` on an action lets signed-in internal users send it to run later:
+
+```ts
+import { queue } from '@flutics/sdk';
+
+await queue.send('send_reminder', { id }, { dedupeKey: `reminder:${id}` }); // returns once stored
+```
+
+It runs as the sender, whose permission and `require` group are checked again
+when it runs. Failures retry, then end dead for a workspace admin to retry. There
+is no ordering and no result: query the database to see the effect. A repeated
+`dedupeKey` of the same user and action stores nothing, so use one that is unique
+per intended run; after a network error, resending with the same key is safe.
+Data actions apply once per send, webhooks at least once. No file arguments,
+16 KiB of arguments, 60 sends per user and app per minute. Do not queue secrets:
+arguments are stored.
 
 ```yaml
 cache:

@@ -917,9 +917,10 @@ miss or a Redis outage). `flutics_cache_errors_total` counts failed reads and
 writes (`op` = `get`, `set`) and dropped entries (`limit`). Apps read with
 `cache.get(namespace, key)` from `@flutics/sdk`.
 
-An action with `queue: true` can be sent to run later, with or without Redis:
+An action with `queue: true` can be sent to run later, with or without Redis, with
+`queue.send(action, args, { dedupeKey })` from `@flutics/sdk` or
 `POST /api/v1/w/{ws}/apps/{slug}/queue/{action}` with
-`{"args": {…}, "dedupe_key": "…"}` returns `{"ok": true}` once stored. It uses
+`{"args": {…}, "dedupe_key": "…"}`. Both return once it is stored. The queue uses
 the app-event outbox and dispatcher (retries, dead letters, pause and retry above;
 the event type is `queue:{app id}:{action}`). The action runs as the sender, who
 must at send and again at every run be an active internal user with
