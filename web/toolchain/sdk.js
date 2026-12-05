@@ -162,6 +162,13 @@ export const cache = {
   },
 };
 
+export const queue = {
+  /** Send a queued action to run later as this user. Resolves once stored; a repeated dedupeKey stores nothing. */
+  async send(actionId, args, { dedupeKey } = {}) {
+    await call('queue', actionId, { args: args || {}, dedupe_key: dedupeKey });
+  },
+};
+
 /** Upload a file for a declared file argument on an action (returns { id }). */
 export async function uploadFile(actionId, field, blob, contentType) {
   const t = await token();
@@ -389,6 +396,6 @@ export function useAction(id) {
 
 export const config = cfg;
 
-const flutics = { query, action, cache, toast, ready, getUser, getTheme, files, onTheme: (fn) => subscribe(() => fn(state.theme)) };
+const flutics = { query, action, cache, queue, toast, ready, getUser, getTheme, files, onTheme: (fn) => subscribe(() => fn(state.theme)) };
 if (typeof window !== 'undefined') window.flutics = flutics;
 export default flutics;

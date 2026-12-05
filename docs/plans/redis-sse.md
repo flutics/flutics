@@ -3,8 +3,8 @@
 Status: in progress. The manifest sections `cache:`, `realtime:` and
 `publishes:` validate (M1). The cache is complete: actions write
 it and apps read it with `cache.get` (C1 to C3). A Redis outage no longer fails
-readiness (R0). The server stores and runs queued actions (Q1); `sdk.queue`
-is next. Realtime is not served. Limits are fixed starting
+readiness (R0). The queue is complete: apps send actions with `queue.send` and the
+server runs them (Q1, Q2). Realtime is not served. Limits are fixed starting
 values, not measurements.
 
 ## Goal and rule
@@ -240,7 +240,7 @@ a rebase.
 | C2 (done) | Cache write: `caches` in action paths, entry limit; lifts refusal when Redis is set | Rolled back actions write nothing; limit and outage tests |
 | C3 (done) | `sdk.cache`, skill guide | Browser check from a published app |
 | Q1 (done) | Queue: `queue: true`, `actor_id`, send route, limits, delivery as the user, replay refusal | Permission, dedupe, retry, suspended-user and republish tests |
-| Q2 | `sdk.queue`, skill guide | Browser check from a published app |
+| Q2 (done) | `sdk.queue`, skill guide | Browser check from a published app |
 | P1 | Realtime log: migration, publish in action paths, pruning | Rolled back actions publish nothing; per-topic order holds under concurrency |
 | P2 | SSE route: auth, start cursor, replay, `gap`, wake-ups | Revocation, replay and skipped-message tests |
 | P3 | Stream operations: heartbeat, deadlines, limits, drain, metering exclusion | Slow client, limit and drain tests |
