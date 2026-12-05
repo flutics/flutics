@@ -5,7 +5,7 @@ Status: in progress. The manifest sections `cache:`, `realtime:` and
 it and apps read it with `cache.get` (C1 to C3). A Redis outage no longer fails
 readiness (R0). The queue is complete: apps send actions with `queue.send` and the
 server runs them (Q1, Q2). Actions write the realtime log (P1) and the
-stream route serves it (P2), but publish stays refused until P4. Limits are fixed starting values, not
+stream route serves and operates it (P2, P3), but publish stays refused until P4. Limits are fixed starting values, not
 measurements.
 
 ## Goal and rule
@@ -210,9 +210,11 @@ stay out of access logs.
   10 second deadline and only then reads more. A slow client is closed. No
   database connection is held while writing or waiting.
 - Limits: 20 subscriptions per stream, 10 streams per user and 1000 per
-  instance, counted in memory.
-- On shutdown, streams close before `http.Server.Shutdown`. The stream route is
-  left out of wall-time metering and the latency histogram.
+  instance, counted in memory. Over a stream limit the answer is 429.
+- On shutdown, after the drain delay, streams close and new ones get 503, before
+  `http.Server.Shutdown`. An opened stream is left out of wall-time metering and
+  the latency histogram; it still counts as a request and its bytes as egress,
+  both recorded when it ends. A refused request is metered as usual.
 
 SSE events, in this order: `gap` (one per subscription that may have missed
 messages, before `ready` so a dropped stream cannot lose it), `ready` (accepted
@@ -255,7 +257,7 @@ a rebase.
 | Q2 (done) | `sdk.queue`, skill guide | Browser check from a published app |
 | P1 (done) | Realtime log: migration, publish in action paths, pruning | Rolled back actions publish nothing; per-topic order holds under concurrency |
 | P2 (done) | SSE route: auth, start cursor, replay, `gap`, wake-ups | Revocation, replay and skipped-message tests |
-| P3 | Stream operations: heartbeat, deadlines, limits, drain, metering exclusion | Slow client, limit and drain tests |
+| P3 (done) | Stream operations: heartbeat, deadlines, limits, drain, metering exclusion | Slow client, limit and drain tests |
 | P4 | `sdk.realtime`, skill guide; prepares publish SQL at publish like cache writes; lifts realtime refusal | Playwright and `scripts/e2e-docker.sh`: one user's action updates another's view, also across a server restart |
 
 Order: R0, C1, C2, C3, Q1, Q2, P1, P2, P3, P4.
