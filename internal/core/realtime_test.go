@@ -213,6 +213,9 @@ func (f followed) run(st *RealtimeStream) (got chan string, ended chan error, st
 	go func() {
 		defer st.Close()
 		ended <- st.Run(ctx, func(msgs []RealtimeMessage) error {
+			if len(msgs) > realtimeBatch {
+				return fmt.Errorf("%d messages in one read", len(msgs))
+			}
 			for _, m := range msgs {
 				var d struct {
 					I     int
@@ -336,6 +339,20 @@ func TestRealtimeStream(t *testing.T) {
 	}
 	stop()
 
+	// A read is bounded over all topics, and none of them starves.
+	st = open(f.bob.ID, deal("d1", start), RealtimeSubscription{Channel: "news", Cursor: cursorAt(0, time.Now())})
+	got, ended, stop := v.run(st)
+	for n := range 3*maxPublishRows + 2 + 2 { // deal d1, and the two titles in news
+		select {
+		case <-got:
+		case err := <-ended:
+			t.Fatalf("ended after %d messages: %v", n, err)
+		case <-time.After(5 * time.Second):
+			t.Fatalf("only %d messages", n)
+		}
+	}
+	stop()
+
 	// An old or unreadable cursor is a gap that replays nothing.
 	seq, _, _ := strings.Cut(start, ".")
 	for _, cursor := range []string{seq + "." + fmt.Sprint(time.Now().Add(-realtimeReplay-time.Minute).Unix()), "junk"} {
@@ -372,7 +389,7 @@ func TestRealtimeStream(t *testing.T) {
 	<-held
 	move("d1", 1)
 	st = open(f.bob.ID, deal("d2", ""))
-	got, ended, stop := v.run(st)
+	got, ended, stop = v.run(st)
 	close(release)
 	must(t, <-done)
 	f.s.WakeRealtime("") // as after a listener reconnect

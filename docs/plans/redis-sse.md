@@ -206,7 +206,7 @@ stay out of access logs.
   Someone newly authorized can replay up to an hour of a topic.
 - A stream ends no later than its app token (5 minutes). The SDK reconnects with
   a new token, its cursors and jittered backoff.
-- No message queue in memory: a stream reads up to 100 rows, writes them with a
+- No message queue in memory: a stream reads up to 100 rows over all its topics, writes them with a
   10 second deadline and only then reads more. A slow client is closed. No
   database connection is held while writing or waiting.
 - Limits: 20 subscriptions per stream, 10 streams per user and 1000 per
