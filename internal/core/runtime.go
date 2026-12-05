@@ -26,10 +26,10 @@ import (
 )
 
 type appRuntime struct {
-	AppID, WorkspaceID, WorkspaceSlug, Slug, Name, Schema, Role, VersionID, Version string
-	M                                                                               *manifest.Manifest
-	C                                                                               *manifest.Compiled
-	ImportSchemas                                                                   []string
+	AppID, OrgID, WorkspaceID, WorkspaceSlug, Slug, Name, Schema, Role, VersionID, Version string
+	M                                                                                      *manifest.Manifest
+	C                                                                                      *manifest.Compiled
+	ImportSchemas                                                                          []string
 }
 
 // Result of a query or action.
@@ -102,10 +102,10 @@ func (s *Service) FindAppOnContentOrigin(ctx context.Context, wsSlug, appSlug st
 func (s *Service) runtimeFor(ctx context.Context, appID string) (*appRuntime, error) {
 	rt := &appRuntime{}
 	var mj []byte
-	err := s.DB.QueryRow(ctx, `select a.id, a.workspace_id, w.slug, a.slug, a.name, a.schema_name, v.id, v.version, v.manifest from flutics.apps a
+	err := s.DB.QueryRow(ctx, `select a.id, a.org_id, a.workspace_id, w.slug, a.slug, a.name, a.schema_name, v.id, v.version, v.manifest from flutics.apps a
 		join flutics.workspaces w on w.id = a.workspace_id
 		join flutics.app_versions v on v.id = a.current_version_id where a.id = $1`, appID).
-		Scan(&rt.AppID, &rt.WorkspaceID, &rt.WorkspaceSlug, &rt.Slug, &rt.Name, &rt.Schema, &rt.VersionID, &rt.Version, &mj)
+		Scan(&rt.AppID, &rt.OrgID, &rt.WorkspaceID, &rt.WorkspaceSlug, &rt.Slug, &rt.Name, &rt.Schema, &rt.VersionID, &rt.Version, &mj)
 	if noRows(err) {
 		return nil, ErrNotFound
 	} else if err != nil {

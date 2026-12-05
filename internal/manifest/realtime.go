@@ -11,6 +11,19 @@ import (
 type CacheNamespace struct {
 	Name string `json:"name" yaml:"name"`
 	TTL  string `json:"ttl" yaml:"ttl"` // 1s to 24h
+	// Shared entries are readable by everyone who can open the app; otherwise
+	// each user has their own.
+	Shared bool `json:"shared,omitempty" yaml:"shared"`
+}
+
+// CacheNamespace returns the declared namespace, or nil.
+func (m *Manifest) CacheNamespace(name string) *CacheNamespace {
+	for _, c := range m.Cache {
+		if c.Name == name {
+			return c
+		}
+	}
+	return nil
 }
 
 // Channel declares a realtime channel browsers may subscribe to.

@@ -17,6 +17,7 @@
 - **MCP:** `?tools=apps` now lists every per-app tool, and `describe_app` and `search_apps` cover apps past the 60-tool cap.
 
 ### Added
+- **Cache (groundwork):** cache namespaces accept `shared: true`, and a read route exists. Apps cannot declare a cache yet. With `REDIS_URL` set, an invalid URL now stops startup also when rate limits use Postgres or memory.
 - **Manifest:** `cache:`, `realtime:` and action `publishes:` are validated. Publishing an app that declares them is refused until the server serves them.
 - **App events:** workspace admins (`workspaces:update`) can list event types,
   subscriptions and dead deliveries, pause and resume subscriptions, retry and

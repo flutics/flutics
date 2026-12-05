@@ -3,6 +3,7 @@ package ratelimit
 import (
 	"context"
 	"net"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -77,4 +78,11 @@ func TestRedisOutageBusyPoolTLS(t *testing.T) {
 	time.Sleep(20 * time.Millisecond)
 	ping(5) // wait for one
 	wg.Wait()
+}
+
+func TestRedisURLErrorHidesPassword(t *testing.T) {
+	_, err := NewRedis("redis://user:hunter2/x@localhost:6379")
+	if err == nil || strings.Contains(err.Error(), "hunter2") {
+		t.Fatalf("got %v", err)
+	}
 }
