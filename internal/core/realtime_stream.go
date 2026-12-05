@@ -16,7 +16,7 @@ import (
 
 const (
 	maxRealtimeSubs = 20  // per stream
-	realtimeBatch   = 100 // rows per topic and read
+	realtimeBatch   = 100 // rows per read, over all topics
 	// realtimeReplay is how old a cursor may be. It is short of the hour rows are
 	// kept, by more than a stream lives, so a replay never meets pruned rows.
 	realtimeReplay = 50 * time.Minute
@@ -84,13 +84,17 @@ type realtimeHub struct {
 func (s *Service) WakeRealtime(topic string) {
 	s.realtime.mu.Lock()
 	defer s.realtime.mu.Unlock()
-	for name, streams := range s.realtime.topics {
-		if topic != "" && name != topic {
-			continue
-		}
-		for st := range streams {
+	wake := func(name string) {
+		for st := range s.realtime.topics[name] {
 			st.mark(name)
 		}
+	}
+	if topic != "" {
+		wake(topic)
+		return
+	}
+	for name := range s.realtime.topics {
+		wake(name)
 	}
 }
 
@@ -265,6 +269,7 @@ func (st *RealtimeStream) Run(ctx context.Context, send func([]RealtimeMessage) 
 		}
 		read := time.Now()
 		msgs, err := st.read(ctx)
+		full := len(msgs) == realtimeBatch
 		if err == nil && len(msgs) > 0 {
 			err = send(msgs)
 		}
@@ -274,11 +279,8 @@ func (st *RealtimeStream) Run(ctx context.Context, send func([]RealtimeMessage) 
 		if err != nil {
 			return err
 		}
-		st.mu.Lock()
-		behind := len(st.dirty) > 0
-		st.mu.Unlock()
-		// A full page continues at once; wake-ups wait out the interval.
-		if behind && len(msgs) >= realtimeBatch {
+		// A full read continues at once; wake-ups wait out the interval.
+		if full {
 			continue
 		}
 		select {
@@ -306,10 +308,15 @@ func (st *RealtimeStream) read(ctx context.Context) ([]RealtimeMessage, error) {
 	var out []RealtimeMessage
 	var found []*realtimeTopic
 	for name := range dirty {
+		limit := realtimeBatch - len(out)
+		if limit == 0 {
+			st.mark(name) // for the next read
+			continue
+		}
 		t := st.topics[name]
 		rows, err := st.s.DB.Query(ctx, `select seq, data::text, created_at from flutics.realtime_messages
 			where org_id = $1 and app_id = $2 and channel = $3 and key = $4 and seq > $5 order by seq limit $6`,
-			rt.OrgID, st.appID, t.channel, t.key, t.after, realtimeBatch)
+			rt.OrgID, st.appID, t.channel, t.key, t.after, limit)
 		if err != nil {
 			return nil, mapPgErr(err)
 		}
@@ -330,7 +337,7 @@ func (st *RealtimeStream) read(ctx context.Context) ([]RealtimeMessage, error) {
 			t.after = m.ID
 			found = append(found, t)
 		}
-		if n == realtimeBatch {
+		if n == limit {
 			st.mark(name)
 		}
 	}
