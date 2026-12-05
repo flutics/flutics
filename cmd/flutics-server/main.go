@@ -415,6 +415,7 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 	time.Sleep(cfg.DrainDelay)
 	sctx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 	defer cancel()
+	srv.CloseStreams() // clients reconnect elsewhere with their cursors
 	api.Shutdown(sctx)
 	content.Shutdown(sctx)
 	cancelBG()
