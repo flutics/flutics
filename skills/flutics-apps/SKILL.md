@@ -360,6 +360,27 @@ imports:
 - Workspace datasets (`kind: dataset`, managed by admins on the Data page or
   `POST /api/v1/workspaces/{ws}/datasets`) are imported the same way.
 
+## Cache and realtime (declared, not served yet)
+
+`cache:`, `realtime:` and an action's `publishes:` pass `flutics validate`, but
+publishing an app that declares them fails until the server implements them. Do
+not use them in an app yet.
+
+```yaml
+cache:
+  - { name: rates, ttl: 10m, scope: app }   # ttl 1s-24h; scope user (default) | app
+realtime:
+  - name: deal
+    key: true                               # one topic per key; requires authorize
+    authorize: select 1 from deals where id = :key::uuid
+    require: sales                          # optional group slug
+actions:
+  - id: move_deal
+    # ...
+    publishes:                              # not on call_webhook
+      - { channel: deal, sql: "select :id::text as key, jsonb_build_object('id', :id) as data" }
+```
+
 ## Events between apps
 
 Publish from a data action (`transaction`, `insert_data`, `merge_data`,

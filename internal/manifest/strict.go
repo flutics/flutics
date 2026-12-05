@@ -54,6 +54,9 @@ var (
 	secretRefKeys     = yamlAllowedKeys(SecretRef{})
 	emitKeys          = yamlAllowedKeys(Emit{})
 	subscriptionKeys  = yamlAllowedKeys(Subscription{})
+	cacheKeys         = yamlAllowedKeys(CacheNamespace{})
+	channelKeys       = yamlAllowedKeys(Channel{})
+	publishKeys       = yamlAllowedKeys(Publish{})
 	emailTemplateKeys = yamlAllowedKeys(EmailTemplate{})
 )
 
@@ -93,6 +96,12 @@ func strictParse(root *yaml.Node) error {
 		return err
 	}
 	if err := walkSubscribes(yamlMappingChild(root, "subscribes")); err != nil {
+		return err
+	}
+	if err := walkMappingList(yamlMappingChild(root, "cache"), "cache", cacheKeys); err != nil {
+		return err
+	}
+	if err := walkMappingList(yamlMappingChild(root, "realtime"), "realtime", channelKeys); err != nil {
 		return err
 	}
 	if err := walkExports(yamlMappingChild(root, "exports")); err != nil {
@@ -288,6 +297,9 @@ func walkActions(n *yaml.Node) error {
 			return err
 		}
 		if err := walkMappingList(yamlMappingChild(it, "emits"), path+".emits", emitKeys); err != nil {
+			return err
+		}
+		if err := walkMappingList(yamlMappingChild(it, "publishes"), path+".publishes", publishKeys); err != nil {
 			return err
 		}
 		lim := yamlMappingChild(it, "limits")

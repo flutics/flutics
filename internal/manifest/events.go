@@ -34,6 +34,21 @@ func validateEmits(r *Result, p string, a *Action, m *Manifest, vars map[string]
 		r.err(p+".emits", "call_webhook actions have no transaction to emit from")
 		return
 	}
+	typeOf, declared := actionBindings(a, vars)
+	for i, e := range a.Emits {
+		ep := fmt.Sprintf("%s.emits[%d]", p, i)
+		if !EventTypeRe.MatchString(e.Type) || !strings.HasPrefix(e.Type, m.Slug+".") {
+			r.err(ep+".type", "must be %s.<name>.v<N>: an app only publishes under its own slug", m.Slug)
+		}
+		if rw, ok := compileSelect(r, ep+".sql", e.SQL, typeOf, declared, CheckAssertSelect, allowed); ok {
+			comp.Emits[a.ID] = append(comp.Emits[a.ID], &CompiledEmit{Emit: e, SQL: rw.SQL, Params: rw.Names})
+		}
+	}
+}
+
+// actionBindings types and resolves the :name placeholders of SQL that runs in an
+// action's transaction. vars are the transaction step variables.
+func actionBindings(a *Action, vars map[string]bool) (func(string) string, func(string) bool) {
 	argMap := map[string]*Arg{}
 	for _, ar := range a.Args {
 		argMap[ar.Name] = ar
@@ -49,29 +64,29 @@ func validateEmits(r *Result, p string, a *Action, m *Manifest, vars map[string]
 		}
 		return "text"
 	}
-	for i, e := range a.Emits {
-		ep := fmt.Sprintf("%s.emits[%d]", p, i)
-		if !EventTypeRe.MatchString(e.Type) || !strings.HasPrefix(e.Type, m.Slug+".") {
-			r.err(ep+".type", "must be %s.<name>.v<N>: an app only publishes under its own slug", m.Slug)
-		}
-		if strings.TrimSpace(e.SQL) == "" {
-			r.err(ep+".sql", "is required")
-			continue
-		}
-		rw, err := RewritePlaceholders(strings.TrimRight(strings.TrimSpace(e.SQL), "; \n\t"), typeOf)
-		if err != nil {
-			r.err(ep+".sql", "%v", err)
-			continue
-		}
-		for _, n := range rw.Names {
-			if argMap[n] == nil && !vars[n] {
-				r.err(ep+".sql", "placeholder :%s is not declared in args", n)
-			}
-		}
-		if err := CheckAssertSelect(rw.SQL, allowed); err != nil {
-			r.err(ep+".sql", "%v", err)
-			continue
-		}
-		comp.Emits[a.ID] = append(comp.Emits[a.ID], &CompiledEmit{Emit: e, SQL: rw.SQL, Params: rw.Names})
+	return typeOf, func(name string) bool { return argMap[name] != nil || vars[name] }
+}
+
+// compileSelect binds the placeholders of one manifest SELECT and checks it.
+func compileSelect(r *Result, p, sql string, typeOf func(string) string, declared func(string) bool, check func(string, map[string]bool) error, allowed map[string]bool) (Rewritten, bool) {
+	sql = strings.TrimRight(strings.TrimSpace(sql), "; \n\t")
+	if sql == "" {
+		r.err(p, "is required")
+		return Rewritten{}, false
 	}
+	rw, err := RewritePlaceholders(sql, typeOf)
+	if err != nil {
+		r.err(p, "%v", err)
+		return rw, false
+	}
+	for _, n := range rw.Names {
+		if !declared(n) {
+			r.err(p, "placeholder :%s is not declared in args", n)
+		}
+	}
+	if err := check(rw.SQL, allowed); err != nil {
+		r.err(p, "%v", err)
+		return rw, false
+	}
+	return rw, true
 }

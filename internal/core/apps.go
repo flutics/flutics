@@ -201,6 +201,10 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	if !vr.OK() {
 		return res, &Error{Status: 422, Msg: "manifest is invalid: " + vr.Error(), Detail: vr}
 	}
+	// Validated but not served yet: accepting them would drop messages silently.
+	if len(m.Cache)+len(m.Realtime) > 0 {
+		return res, &Error{Status: 422, Msg: "cache and realtime are not available on this server yet"}
+	}
 
 	// Existing app?
 	var appID, schema, kind string

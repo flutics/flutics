@@ -86,7 +86,9 @@ type Compiled struct {
 	Queries       map[string]*CompiledQuery
 	Views         map[string]string
 	Transactions  map[string]*CompiledTransaction
-	Emits         map[string][]*CompiledEmit // by action id
+	Emits         map[string][]*CompiledEmit    // by action id
+	Publishes     map[string][]*CompiledPublish // by action id
+	Channels      map[string]*CompiledChannel   // by channel name
 	StateMachines map[string]*CompiledStateMachine
 }
 
@@ -279,7 +281,9 @@ func Validate(m *Manifest) *Result {
 		}
 	}
 
-	comp := &Compiled{Queries: map[string]*CompiledQuery{}, Views: map[string]string{}, Transactions: map[string]*CompiledTransaction{}, Emits: map[string][]*CompiledEmit{}, StateMachines: map[string]*CompiledStateMachine{}}
+	comp := &Compiled{Queries: map[string]*CompiledQuery{}, Views: map[string]string{}, Transactions: map[string]*CompiledTransaction{}, Emits: map[string][]*CompiledEmit{}, StateMachines: map[string]*CompiledStateMachine{},
+		Publishes: map[string][]*CompiledPublish{}, Channels: map[string]*CompiledChannel{}}
+	validateLive(r, m, allowed, comp) // before actions: publishes name channels
 	qids := map[string]bool{}
 	for i, q := range m.Queries {
 		p := fmt.Sprintf("queries[%d]", i)
@@ -435,6 +439,7 @@ func Validate(m *Manifest) *Result {
 		validateAction(r, p, a, m, tables, seqNames, allowed, comp)
 		if a.Kind != "transaction" { // transactions compile emits with their step variables
 			validateEmits(r, p, a, m, nil, allowed, comp)
+			validatePublishes(r, p, a, nil, allowed, comp)
 		}
 	}
 	validateUploads(r, m)
@@ -1210,6 +1215,7 @@ func validateTransactionAction(r *Result, p string, a *Action, m *Manifest, tabl
 		}
 	}
 	validateEmits(r, p, a, m, stepVars, allowed, comp)
+	validatePublishes(r, p, a, stepVars, allowed, comp)
 	comp.Transactions[a.ID] = ct
 }
 

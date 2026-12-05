@@ -41,6 +41,37 @@
     "queries": { "type": "array", "items": { "$ref": "#/$defs/query" } },
     "actions": { "type": "array", "items": { "$ref": "#/$defs/action" } },
     "exports": { "type": "array", "items": { "$ref": "#/$defs/export" } },
+    "cache": {
+      "type": "array",
+      "maxItems": 20,
+      "description": "Cache namespaces the app reads. Publishing apps that declare it is not supported yet.",
+      "items": {
+        "type": "object",
+        "required": ["name", "ttl"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
+          "ttl": { "type": "string", "description": "Duration from 1s to 24h." },
+          "scope": { "enum": ["user", "app"], "default": "user" }
+        }
+      }
+    },
+    "realtime": {
+      "type": "array",
+      "maxItems": 20,
+      "description": "Channels browsers may subscribe to. Publishing apps that declare it is not supported yet.",
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
+          "key": { "type": "boolean", "description": "One topic per key value; requires authorize." },
+          "authorize": { "type": "string", "description": "Single read-only SELECT that must return a row. Binds :key, :user_id, :user_email." },
+          "require": { "type": "string", "description": "Workspace group slug required to subscribe." }
+        }
+      }
+    },
     "subscribes": {
       "type": "array",
       "description": "Run exported actions of this app for events published by other apps in the workspace.",
@@ -226,6 +257,19 @@
           "type": "array",
           "description": "Side effects after the transaction commits (email outbox or event outbox webhooks).",
           "items": { "$ref": "#/$defs/afterCommitStep" }
+        },
+        "publishes": {
+          "type": "array",
+          "description": "Realtime messages sent from the action's transaction.",
+          "items": {
+            "type": "object",
+            "required": ["channel", "sql"],
+            "additionalProperties": false,
+            "properties": {
+              "channel": { "type": "string", "description": "A channel declared in realtime." },
+              "sql": { "type": "string", "description": "Single SELECT; each row is one message with columns key and data (json object)." }
+            }
+          }
         },
         "emits": {
           "type": "array",
