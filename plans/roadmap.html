@@ -199,6 +199,7 @@ flutics action plans release_item --workspace main --args '{
         <table>
           <thead><tr><th>Date</th><th>Decision</th></tr></thead>
           <tbody>
+            <tr><td class="nowrap">2026-12-05</td><td>Apps with no <code>agent</code> setting give agents read-only access. Every action kind is denied unless the app says <code>agent: all</code> or the action says <code>agent: true</code>: a write an app owner never asked for should not be callable. Supersedes the 2026-11-27 default.</td></tr>
             <tr><td class="nowrap">2026-12-03</td><td>App events: a transactional outbox in shared platform tables with forced RLS; delivery rows are written with the event, and each applied call is marked inside the consumer’s transaction. Subscribed actions run in process with no user and only the declared groups, and only while exported to the publisher. This supersedes dropping declarative subscribers from the MVP; workflow engines stay out.</td></tr>
             <tr><td class="nowrap">2026-11-27</td><td>Apps with no <code>agent</code> setting expose queries and actions over MCP, so every action is callable by agents. Explicit <code>agent: read</code>, <code>none</code> and <code>false</code>, workspace switches, token scopes, permissions and RLS still refuse. Supersedes "writes are opt-in".</td></tr>
             <tr><td class="nowrap">2026-11-26</td><td>Cells serve app content from one host per org, <code>{org}.{FLUTICS_CONTENT_BASE_DOMAIN}</code>, on a different registrable domain from the shell. Per-app hosts are not implemented.</td></tr>

@@ -362,15 +362,15 @@ func (m *Manifest) ParsedImports() []ImportRef {
 
 // Agent exposure modes for the app-level agent: field.
 const (
-	AgentRead = "read" // queries only
-	AgentAll  = "all"  // queries and actions (same as unset)
+	AgentRead = "read" // queries only (same as unset)
+	AgentAll  = "all"  // queries and actions
 	AgentNone = "none" // no agent access at all
 )
 
-// AgentMode returns the app-level agent mode, defaulting to all.
+// AgentMode returns the app-level agent mode, defaulting to read.
 func (m *Manifest) AgentMode() string {
 	if m.Agent == "" {
-		return AgentAll
+		return AgentRead
 	}
 	return m.Agent
 }
@@ -389,9 +389,8 @@ func (m *Manifest) QueryExposed(q *Query) bool {
 }
 
 // ActionExposed reports whether an action may be turned into an agent tool.
-// Actions are exposed unless the app says agent: read or the action says
-// agent: false; a per-action agent: true overrides agent: read. agent: none
-// hides everything.
+// Actions of every kind are denied unless the app says agent: all or the action
+// says agent: true; agent: false always hides one. agent: none hides everything.
 func (m *Manifest) ActionExposed(a *Action) bool {
 	if m.AgentMode() == AgentNone {
 		return false

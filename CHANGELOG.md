@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Changed
-- **MCP (breaking default):** apps without an `agent` setting now expose their actions to agents, not only queries, including `delete_data`, `call_webhook` and `transaction` actions. Upgrading changes already published apps. Set `agent: read` (queries only) or `agent: false` on an action to keep it hidden. Permissions, token scopes, workspace switches, `require` groups and RLS are unchanged.
+- **MCP (agent default):** apps without an `agent` setting give agents read-only access: queries only. `insert_data`, `merge_data`, `delete_data`, `call_webhook` and `transaction` actions need `agent: all` on the app or `agent: true` on the action; imported actions need `agent: all` on the importing app. Builds from `main` since #76 exposed actions by default, so agents lose those tools until the app allows them.
 - **MCP:** more workspaces can pass the 60 per-app tool cap. The default list then holds the generic tools and pinned apps only; use `?tools=apps` for every tool.
 
 ### Fixed
