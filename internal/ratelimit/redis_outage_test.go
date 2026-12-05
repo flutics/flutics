@@ -3,6 +3,7 @@ package ratelimit
 import (
 	"context"
 	"net"
+	"sync"
 	"testing"
 	"time"
 )
@@ -49,4 +50,31 @@ func TestRedisOutageIsBounded(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A caller that waited for a pool slot must not get a fresh dial budget.
+func TestRedisOutageBusyPoolTLS(t *testing.T) {
+	r, err := NewRedis(outageURLs(t)["hung tls"] + "?pool_size=10")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	var wg sync.WaitGroup
+	ping := func(n int) {
+		for range n {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				start := time.Now()
+				_ = r.Ping(context.Background())
+				if d := time.Since(start); d > 300*time.Millisecond {
+					t.Errorf("ping took %s", d)
+				}
+			}()
+		}
+	}
+	ping(10) // take every slot
+	time.Sleep(20 * time.Millisecond)
+	ping(5) // wait for one
+	wg.Wait()
 }

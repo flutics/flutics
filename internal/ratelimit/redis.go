@@ -2,6 +2,8 @@ package ratelimit
 
 import (
 	"context"
+	"crypto/tls"
+	"net"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -14,8 +16,8 @@ type Redis struct {
 	Prefix string
 }
 
-// redisTimeout bounds every Redis call, dial and retries included, so a Redis
-// outage slows a request by a fraction of a second at most.
+// redisTimeout bounds each Redis call, dial and retries included. A request
+// that checks several limits waits that long for each.
 const redisTimeout = 200 * time.Millisecond
 
 // NewRedis connects with a redis:// or rediss:// URL.
@@ -24,10 +26,13 @@ func NewRedis(url string) (*Redis, error) {
 	if err != nil {
 		return nil, err
 	}
-	opt.DialTimeout = redisTimeout // the TLS dialer ignores the context
+	opt.DialTimeout = redisTimeout
 	opt.ReadTimeout = redisTimeout
 	opt.WriteTimeout = redisTimeout
 	opt.ContextTimeoutEnabled = true
+	if opt.TLSConfig != nil { // go-redis dials TLS without the context
+		opt.Dialer = (&tls.Dialer{NetDialer: &net.Dialer{Timeout: redisTimeout, KeepAlive: 5 * time.Minute}, Config: opt.TLSConfig}).DialContext
+	}
 	return &Redis{C: redis.NewClient(opt), Prefix: "flutics:rl:"}, nil
 }
 

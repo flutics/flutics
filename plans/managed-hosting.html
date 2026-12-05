@@ -76,7 +76,7 @@
           <tbody>
             <tr><td>Tenant bootstrap without demo data</td><td><code>FLUTICS_BOOTSTRAP_ADMIN_EMAIL</code> / <code>_PASSWORD</code> / <code>_ORG</code> / <code>_WORKSPACE</code> creates one org, one workspace and an Owner; idempotent</td><td>Invite link / forced password change</td></tr>
             <tr><td>Schema migrations</td><td><code>flutics-server -migrate</code> under advisory locks 727001/727002</td><td>Run as a deploy step and gate on exit code</td></tr>
-            <tr><td>Health</td><td><code>/healthz</code> (liveness) and <code>/readyz</code> (DB, migrations, drain, Redis) on both listeners</td><td>Per-tenant probing and alerting</td></tr>
+            <tr><td>Health</td><td><code>/healthz</code> (liveness) and <code>/readyz</code> (DB, migrations, drain; Redis outage reports degraded) on both listeners</td><td>Per-tenant probing and alerting</td></tr>
             <tr><td>Production hardening</td><td><code>FLUTICS_ENV=production</code> strict validation, HSTS, timeouts, trusted proxies</td><td>Nothing; set it per tenant</td></tr>
             <tr><td>Storage</td><td><code>FLUTICS_STORAGE=s3</code>, S3-compatible, encrypted write-only keys</td><td>Per-tenant prefix and IAM condition</td></tr>
             <tr><td>Limits</td><td>Quotas (platform/workspace/app/user) with usage counters; per-app query caps; rate limits</td><td>Plan → quota mapping and seat counting</td></tr>
