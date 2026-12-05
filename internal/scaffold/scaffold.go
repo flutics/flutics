@@ -193,6 +193,7 @@ const SDKTypes = `declare module '@flutics/sdk' {
   export function action<T = any>(id: string, args?: Record<string, unknown>): Promise<Result<T>>;
   export function toast(text: string, kind?: 'success' | 'error'): void;
   export const cache: { get<T = any>(namespace: string, key: string): Promise<T | null> };
+  export const queue: { send(action: string, args?: Record<string, unknown>, opts?: { dedupeKey?: string }): Promise<void> };
   export function ready(): Promise<void>;
   export function getUser(): User | null;
   export function getTheme(): Theme;
