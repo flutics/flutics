@@ -1376,7 +1376,7 @@ Settings. Upgrade every instance before rotating.
 | `REDIS_URL` or `FLUTICS_REDIS_URL` | unset; `redis://` or `rediss://` (TLS) for shared rate limits and quota counters |
 | `FLUTICS_RATE_LIMIT_BACKEND` | `auto` (Redis when `REDIS_URL` is set; Postgres when `FLUTICS_ENV=production`; else in-memory); `postgres`, `redis`, or `memory` |
 | `FLUTICS_AUDIT_RETENTION_DAYS` | `365` (default audit window when no Settings → Data retention override) |
-| `FLUTICS_QUOTA_STORAGE_BYTES`, `FLUTICS_QUOTA_UPLOAD_COUNT`, `FLUTICS_QUOTA_ROWS_PER_TABLE` | `0` = unlimited platform defaults; override per scope in `flutics.quotas` |
+| `FLUTICS_QUOTA_STORAGE_BYTES`, `FLUTICS_QUOTA_UPLOAD_COUNT`, `FLUTICS_QUOTA_ROWS_PER_TABLE` | `0` = unlimited platform defaults; override per scope in `flutics.quotas` (platform scope: instance administrators only) |
 | `FLUTICS_QUOTA_ACTIONS_PER_MINUTE`, `FLUTICS_QUOTA_QUERIES_PER_MINUTE`, `FLUTICS_QUOTA_MCP_CALLS_PER_DAY` | `0` = unlimited; rate-style metrics return **429** when exceeded |
 | `FLUTICS_QUOTA_APPS_PER_WORKSPACE`, `FLUTICS_QUOTA_USERS_PER_WORKSPACE` | `0` = unlimited; hard limits return **403** `quota_exceeded` |
 | `FLUTICS_EVENTS` | `outbox`; `inprocess` for the in-memory queue |
