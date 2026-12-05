@@ -51,6 +51,7 @@
         "additionalProperties": false,
         "properties": {
           "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
+          "shared": { "type": "boolean", "default": false, "description": "Everyone who can open the app reads the same entries; otherwise each user has their own." },
           "ttl": { "type": "string", "description": "Duration from 1s to 24h." }
         }
       }

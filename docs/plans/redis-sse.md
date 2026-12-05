@@ -1,8 +1,8 @@
 # Redis cache, queues and SSE realtime
 
 Status: in progress. The manifest sections `cache:`, `realtime:` and
-`publishes:` validate (M1). Nothing is served yet, and a Redis outage
-no longer fails readiness (R0). Limits are fixed starting
+`publishes:` validate (M1). The cache read route exists (C1) and a
+Redis outage no longer fails readiness (R0). Apps cannot use either yet. Limits are fixed starting
 values, not measurements.
 
 ## Goal and rule
@@ -226,7 +226,7 @@ a rebase.
 | F0 (done) | Workspace quota route rejects platform scope | A workspace admin writing it is rejected |
 | M1 (done) | `cache`, `realtime`, `publishes` validate; publish refused | Valid and invalid manifests covered |
 | R0 (done) | `/readyz` stays ok and reports degraded when Redis is down; limiter calls give up after 200 ms | Down and unreachable Redis tests, including total request time |
-| C1 | Cache read: `shared`, app-token guard, key builder, get route | Isolation and rejection tests; outage returns a miss |
+| C1 (done) | Cache read: `shared`, app-token guard, key builder, get route | Isolation and rejection tests; outage returns a miss |
 | C2 | Cache write: `caches` in action paths, entry limit; lifts refusal when Redis is set | Rolled back actions write nothing; limit and outage tests |
 | C3 | `sdk.cache`, skill guide | Browser check from a published app |
 | Q1 | Queue: `queue: true`, `actor_id`, send route, limits, delivery as the user, replay refusal | Permission, dedupe, retry, suspended-user and republish tests |
