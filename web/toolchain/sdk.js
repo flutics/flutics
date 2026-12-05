@@ -120,15 +120,15 @@ export class FluticsError extends Error {
   }
 }
 
-async function call(kind, id, args) {
+async function call(kind, id, payload, suffix = '') {
   const t = await token();
   const started = performance.now();
   let res, body;
   try {
-    res = await fetch(`${cfg.api}/${kind}/${encodeURIComponent(id)}`, {
+    res = await fetch(`${cfg.api}/${kind}/${encodeURIComponent(id)}${suffix}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ args: args || {} }),
+      body: JSON.stringify(payload),
       credentials: 'omit',
     });
     body = await res.json().catch(() => ({}));
@@ -147,13 +147,20 @@ async function call(kind, id, args) {
 
 /** Run a declared query. Resolves to { rows, columns, row_count, ms }. */
 export function query(id, args) {
-  return call('queries', id, args);
+  return call('queries', id, { args: args || {} });
 }
 
 /** Run a declared action (insert_data, merge_data, call_webhook or an imported action like "crm.create_deal"). */
 export function action(id, args) {
-  return call('actions', id, args);
+  return call('actions', id, { args: args || {} });
 }
+
+export const cache = {
+  /** Read a declared cache namespace. Resolves to the value, or null on a miss or a cache outage. */
+  async get(namespace, key) {
+    return (await call('cache', namespace, { key }, '/get')).value ?? null;
+  },
+};
 
 /** Upload a file for a declared file argument on an action (returns { id }). */
 export async function uploadFile(actionId, field, blob, contentType) {
@@ -382,6 +389,6 @@ export function useAction(id) {
 
 export const config = cfg;
 
-const flutics = { query, action, toast, ready, getUser, getTheme, files, onTheme: (fn) => subscribe(() => fn(state.theme)) };
+const flutics = { query, action, cache, toast, ready, getUser, getTheme, files, onTheme: (fn) => subscribe(() => fn(state.theme)) };
 if (typeof window !== 'undefined') window.flutics = flutics;
 export default flutics;
