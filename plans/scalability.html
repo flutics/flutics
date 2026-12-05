@@ -122,7 +122,7 @@ dispatcher (every instance):  SELECT … WHERE processed_at IS NULL AND availabl
       <h2 id="lifecycle">Startup, health, shutdown <a class="anchor" href="#lifecycle">#</a></h2>
       <ul>
         <li>Migrations run under <code>pg_advisory_lock(727001)</code>; built-in roles and seed data under 727002. Instances started together wait, then find nothing to do. <code>flutics-server -migrate</code> runs them and exits (one-off ECS task).</li>
-        <li><code>/healthz</code>: liveness only. <code>/readyz</code>: 503 while draining, if Postgres is down, if migrations are pending, or if the Redis store is down.</li>
+        <li><code>/healthz</code>: liveness only. <code>/readyz</code>: 503 while draining, if Postgres is down or if migrations are pending. A Redis outage reports degraded and stays 200.</li>
         <li>SIGTERM: mark not ready → wait <code>FLUTICS_DRAIN_DELAY</code> → <code>http.Server.Shutdown</code> within <code>FLUTICS_SHUTDOWN_TIMEOUT</code> → stop scheduler, dispatcher, listener and flush usage → delete the heartbeat row.</li>
         <li>Pool size per instance: <code>FLUTICS_DB_MAX_CONNS</code> (20). Keep <code>tasks × max_conns + 1 LISTEN connection per task</code> under RDS <code>max_connections</code>, or put RDS Proxy in front (LISTEN then needs a pinned session; the poll covers it).</li>
         <li>RDS IAM auth: <code>FLUTICS_DB_IAM_AUTH=true</code> signs a 15-minute token for each new connection (<code>BeforeConnect</code>); requires TLS.</li>

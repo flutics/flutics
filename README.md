@@ -1145,9 +1145,10 @@ VPC). Without it, every request appears to come from the load balancer and all
 users share one sign-in rate limit.
 
 **Health.** `GET /healthz` is liveness (process up, no dependencies).
-`GET /readyz` is readiness: `503` while draining, when Postgres is unreachable,
-when migrations are pending, or when the Redis rate-limit store is unreachable.
-Point the ALB target group at `/readyz`.
+`GET /readyz` is readiness: `503` while draining, when Postgres is unreachable or
+when migrations are pending. A Redis outage does not fail it: the answer stays
+`200` with `ready (degraded: redis unavailable)` and `flutics_degraded` is `1`.
+Redis calls give up after 200 ms. Point the ALB target group at `/readyz`.
 
 **Observability.** Structured logs (`FLUTICS_LOG_FORMAT`, `FLUTICS_LOG_LEVEL`),
 optional Prometheus metrics (`FLUTICS_METRICS=on`) and optional OpenTelemetry

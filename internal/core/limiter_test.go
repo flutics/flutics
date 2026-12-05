@@ -20,8 +20,13 @@ func TestLimiterAuthFallsBackToMemory(t *testing.T) {
 	l.Backend = brokenBackend{}
 	ctx := context.Background()
 	key := "auth:test"
-	if !l.AllowStrict(ctx, key, 5, time.Minute) {
-		t.Fatal("first auth request should pass via memory fallback")
+	for range 5 {
+		if !l.AllowStrict(ctx, key, 5, time.Minute) {
+			t.Fatal("auth request within the limit should pass via memory fallback")
+		}
+	}
+	if l.AllowStrict(ctx, key, 5, time.Minute) {
+		t.Fatal("memory fallback must enforce the limit")
 	}
 	if !l.Allow(ctx, key, 5, time.Minute) {
 		t.Fatal("fail-open should allow when backend is down")

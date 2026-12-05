@@ -70,6 +70,11 @@ var (
 		Help: "1 when /readyz would succeed, 0 otherwise.",
 	})
 
+	Degraded = promauto.NewGauge(prometheus.GaugeOpts{
+		Name: "flutics_degraded",
+		Help: "1 when the last /readyz found an optional dependency (Redis) unreachable.",
+	})
+
 	BuildInfo = promauto.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "flutics_build_info",
 		Help: "Flutics build version (always 1).",
