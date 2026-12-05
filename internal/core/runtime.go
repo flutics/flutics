@@ -919,6 +919,9 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 	if err != nil {
 		return nil, err
 	}
+	if err := s.writeMessages(ctx, tx, rt, a, binds); err != nil {
+		return nil, err
+	}
 	afterCommit, err := emit(ctx, tx, res)
 	if err != nil {
 		return nil, err
