@@ -21,7 +21,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// No agent: setting anywhere except the one opted-out action.
+// No app-level agent: setting; the one opted-out action stays hidden under agent: all.
 const deskYAML = `
 manifest: 1
 name: Desk
@@ -85,9 +85,10 @@ actions:
     args: { title: {} }
 `
 
-// TestEveryActionKindOverMCP calls each action kind of an app with no agent
-// settings through /mcp, and checks that RBAC, group requirements, token
-// scopes, agent: false and row level security still refuse what they should.
+// TestEveryActionKindOverMCP checks that an app with no agent setting is
+// read-only over /mcp, then calls each action kind under agent: all and checks
+// that RBAC, group requirements, token scopes, agent: false and row level
+// security still refuse what they should.
 func TestEveryActionKindOverMCP(t *testing.T) {
 	var hooks atomic.Int32
 	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -199,7 +200,25 @@ func TestEveryActionKindOverMCP(t *testing.T) {
 		})
 		must(t, err)
 	}
-	publish(strings.Replace(deskYAML, "WEBHOOK_URL", hook.URL, 1))
+	desk := strings.Replace(deskYAML, "WEBHOOK_URL", hook.URL, 1)
+	publish(desk)
+
+	unset, unsetGeneric := connect(owner), connectTo("", owner)
+	allowed(unset, "desk__notes", nil)
+	for name := range tools(unset) {
+		if strings.HasPrefix(name, "desk__") && name != "desk__notes" {
+			t.Fatalf("no agent setting listed an action: %s", name)
+		}
+	}
+	for _, id := range []string{"add_note", "edit_note", "drop_note", "ping", "add_pair", "attach"} {
+		refused(unsetGeneric, "run_action", map[string]any{"app": "desk", "id": id, "args": map[string]any{"title": "no"}}, "not exposed")
+	}
+	refused(unsetGeneric, "upload_file", map[string]any{"app": "desk", "action": "attach", "field": "doc", "filename": "a.txt", "content_base64": "aGk="}, "not exposed")
+	if hooks.Load() != 0 {
+		t.Fatalf("webhook ran without an agent setting")
+	}
+
+	publish(desk + "agent: all\n")
 	publish(big)
 
 	own := connectTo("", owner)

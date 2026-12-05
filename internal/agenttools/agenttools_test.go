@@ -236,6 +236,16 @@ func TestImportedActionsUseRegistryPolicy(t *testing.T) {
 	if got := Build(BuildInput{Perms: member(), Settings: DefaultSettings(), Apps: []App{crm, appFromYAML(t, billingYAML)}}); Find(got, "crm", Action, "billing.charge") != nil {
 		t.Fatal("imported action exposed under agent: read")
 	}
+	crm.Manifest.Agent = ""
+	if got := Build(BuildInput{Perms: member(), Settings: DefaultSettings(), Apps: []App{crm, appFromYAML(t, billingYAML)}}); Find(got, "crm", Action, "billing.charge") != nil {
+		t.Fatal("imported action exposed with importer unset")
+	}
+	unset := appFromYAML(t, billingYAML)
+	unset.Manifest.Agent = ""
+	unset.Manifest.Action("charge").Agent = nil
+	if got := Build(BuildInput{Perms: member(), Settings: DefaultSettings(), Apps: []App{appFromYAML(t, crmImporterYAML), unset}}); Find(got, "crm", Action, "billing.charge") != nil {
+		t.Fatal("imported action exposed with exporter unset")
+	}
 	crm.Manifest.Agent = manifest.AgentNone
 	if got := Build(BuildInput{Perms: member(), Settings: DefaultSettings(), Apps: []App{crm, appFromYAML(t, billingYAML)}}); Find(got, "crm", Action, "billing.charge") != nil {
 		t.Fatalf("agent: none importer exposed imports: %v", names(got))
@@ -371,17 +381,57 @@ actions:
     args: { id: {}, title: {}, kind: { optional: true, default: memo } }
 `
 
-func TestActionsExposedByDefault(t *testing.T) {
-	app := appFromYAML(t, deskYAML)
-	build := func() *Tool {
-		return Find(Build(BuildInput{Perms: member(), Settings: DefaultSettings(), Apps: []App{app}}), "desk", Action, "edit_note")
+func TestAgentDefaultIsReadOnly(t *testing.T) {
+	const src = deskYAML + `  - id: add_note
+    kind: insert_data
+    table: notes
+    args: { title: {} }
+  - id: drop_note
+    kind: delete_data
+    table: notes
+    args: { id: {} }
+  - id: ping
+    kind: call_webhook
+    request: { url: "https://example.com" }
+  - id: add_pair
+    kind: transaction
+    args: { title: { type: text } }
+    mutations:
+      - { kind: insert, table: notes, args: { title: ":title" } }
+queries:
+  - id: notes
+    sql: "select id from notes order by id"
+`
+	ids := []string{"edit_note", "add_note", "drop_note", "ping", "add_pair"}
+	app := appFromYAML(t, src)
+	build := func() []*Tool {
+		return Build(BuildInput{Perms: member(), Settings: DefaultSettings(), Apps: []App{app}})
 	}
-	tool := build()
-	if tool == nil {
-		t.Fatal("action hidden without an agent setting")
+	if got := build(); len(got) != 1 || got[0].Kind != Query {
+		t.Fatalf("no agent setting must expose queries only: %v", names(got))
 	}
-	if got := tool.InputSchema.Required; len(got) != 1 || got[0] != "id" {
-		t.Fatalf("merge_data requires only its key: %v", got)
+
+	// Per-action allow exposes that action only.
+	on := true
+	for _, a := range app.Manifest.Actions {
+		if a.ID == "drop_note" {
+			a.Agent = &on
+		}
+	}
+	if got := build(); len(got) != 2 || Find(got, "desk", Action, "drop_note") == nil {
+		t.Fatalf("agent: true on one action: %v", names(got))
+	}
+
+	app = appFromYAML(t, "agent: all\n"+strings.TrimPrefix(src, "\n"))
+	got := build()
+	for _, id := range ids {
+		if Find(got, "desk", Action, id) == nil {
+			t.Fatalf("agent: all hid %s: %v", id, names(got))
+		}
+	}
+	tool := Find(got, "desk", Action, "edit_note")
+	if r := tool.InputSchema.Required; len(r) != 1 || r[0] != "id" {
+		t.Fatalf("merge_data requires only its key: %v", r)
 	}
 	kind := tool.InputSchema.Properties["kind"]
 	if len(kind.Enum) != 3 || kind.Enum[2] != nil {
@@ -390,14 +440,10 @@ func TestActionsExposedByDefault(t *testing.T) {
 	if kind.Default != nil {
 		t.Fatalf("a merge_data default would overwrite an omitted column: %s", kind.Default)
 	}
-	app.Manifest.Agent = manifest.AgentRead
-	if build() != nil {
-		t.Fatal("agent: read exposed an action")
-	}
 }
 
 func TestToolNamesNeverCollide(t *testing.T) {
-	app := appFromYAML(t, deskYAML+`  - id: notes
+	app := appFromYAML(t, "agent: all"+deskYAML+`  - id: notes
     kind: insert_data
     table: notes
     args: { title: {} }
