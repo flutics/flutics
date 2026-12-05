@@ -901,6 +901,12 @@ A replay repeats every call, so consumers must recognize it (a unique
 `client_ref`, or an assertion that fails with `DUPLICATE`). Webhooks receive it
 again.
 
+## Cache and realtime
+
+`cache:`, `realtime:` and action `publishes:` in `flutics.yaml` are validated, but
+the server refuses to publish apps that declare them until it serves them. Plan:
+[docs/plans/redis-sse.md](docs/plans/redis-sse.md).
+
 ## Audit log
 
 Security-relevant actions are written asynchronously to `flutics.audit_events`

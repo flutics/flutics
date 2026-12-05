@@ -15,6 +15,7 @@
 - **MCP:** `?tools=apps` now lists every per-app tool, and `describe_app` and `search_apps` cover apps past the 60-tool cap.
 
 ### Added
+- **Manifest:** `cache:`, `realtime:` and action `publishes:` are validated. Publishing an app that declares them is refused until the server serves them.
 - **App events:** workspace admins (`workspaces:update`) can list event types,
   subscriptions and dead deliveries, pause and resume subscriptions, retry and
   replay over `/api/v1/workspaces/{ws}/app-events`; finished events are pruned
