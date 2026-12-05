@@ -23,11 +23,15 @@ func (f *fixture) connectCache(t *testing.T, addr string) {
 
 func TestPublishRefusesWhatIsNotServed(t *testing.T) {
 	f := setup(t)
+	table := "tables:\n  deals:\n    columns: { title: { type: text } }\n    rls: { select: \"true\", insert: \"true\" }\n"
+	action := "actions:\n  - id: add\n    kind: insert_data\n    table: deals\n    args: { title: {} }\n"
 	for section, want := range map[string]string{
 		"cache:\n  - { name: rates, ttl: 1m }\n": "needs Redis",
-		"realtime:\n  - { name: news }\n":        "realtime is not available",
+		"realtime:\n  - { name: news }\n" + table + action +
+			"    publishes: [{ channel: news, sql: \"select null as key, no_such_function() as data\" }]\n": "action add: publish news",
+		"realtime:\n  - { name: news, authorize: \"select 1 from deals where no_such_column\" }\n" + table: "channel news: authorize",
 	} {
-		_, err := f.publish(t, f.wsA, f.alice, "manifest: 1\nname: Live\nslug: live-app\n"+section)
+		_, err := f.publish(t, f.wsA, f.owner, "manifest: 1\nname: Live\nslug: live-app\n"+section)
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("%q: %v", section, err)
 		}

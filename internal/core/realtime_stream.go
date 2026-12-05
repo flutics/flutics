@@ -1,15 +1,20 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/flutics/flutics/internal/rbac"
 )
@@ -181,14 +186,24 @@ func (s *Service) authorizeChannel(ctx context.Context, rt *appRuntime, id *Iden
 	defer tx.Rollback(ctx)
 	var ok bool
 	if err := tx.QueryRow(ctx, fmt.Sprintf("select exists(select 1 from (%s\n) a)", ca.SQL), params...).Scan(&ok); err != nil {
-		return false, mapPgErr(err)
+		// A select that fails for this key or this app (bad value, too many rows,
+		// bad SQL or grant, raised by a function) refuses this channel only.
+		// Anything else may pass, so it stays a server error.
+		var pe *pgconn.PgError
+		if errors.As(err, &pe) && slices.Contains([]string{"21", "22", "42", "P0"}, pe.Code[:2]) {
+			slog.Warn("channel authorize failed", "app", rt.Slug, "channel", channel, "code", pe.Code)
+			return false, nil
+		}
+		return false, err
 	}
 	return ok, nil
 }
 
 // OpenRealtime checks the subscriptions and fixes where each starts. A missing or
-// old cursor starts at the topic's newest message and is a gap. The caller must
-// Close the stream.
+// old cursor starts at the topic's newest message and is a gap. A subscription
+// that cannot be followed is left out, so one bad key does not stop the others;
+// when none is left, the first reason is the error. The caller must Close the
+// stream.
 func (s *Service) OpenRealtime(ctx context.Context, appID, userID string, subs []RealtimeSubscription) (_ *RealtimeStream, err error) {
 	if len(subs) == 0 || len(subs) > maxRealtimeSubs {
 		return nil, errf(400, "subscribe takes 1 to %d subscriptions", maxRealtimeSubs)
@@ -212,8 +227,13 @@ func (s *Service) OpenRealtime(ctx context.Context, appID, userID string, subs [
 			st.Close()
 		}
 	}()
+	var refused error
 	for _, sub := range subs {
 		ok, err := s.authorizeChannel(ctx, rt, id, sub.Channel, sub.Key)
+		if e, is := AsError(err); is && (e.Status == 400 || e.Status == 404) {
+			refused = cmp.Or(refused, err)
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -255,7 +275,7 @@ func (s *Service) OpenRealtime(ctx context.Context, appID, userID string, subs [
 		st.mark(name)
 	}
 	if len(st.Accepted) == 0 {
-		return nil, errf(403, "not authorized for any of these channels")
+		return nil, cmp.Or(refused, error(errf(403, "not authorized for any of these channels")))
 	}
 	return st, nil
 }

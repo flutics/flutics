@@ -1,12 +1,12 @@
 # Redis cache, queues and SSE realtime
 
-Status: in progress. The manifest sections `cache:`, `realtime:` and
-`publishes:` validate (M1). The cache is complete: actions write
-it and apps read it with `cache.get` (C1 to C3). A Redis outage no longer fails
-readiness (R0). The queue is complete: apps send actions with `queue.send` and the
-server runs them (Q1, Q2). Actions write the realtime log (P1) and the
-stream route serves and operates it (P2, P3), but publish stays refused until P4. Limits are fixed starting values, not
-measurements.
+Status: first version done. The manifest sections `cache:`, `realtime:` and
+`publishes:` validate (M1). The cache is complete: actions write it and apps read
+it with `cache.get` (C1 to C3). A Redis outage no longer fails readiness (R0).
+The queue is complete: apps send actions with `queue.send` and the server runs
+them (Q1, Q2). Realtime is complete: actions write the log, the stream route
+serves it and apps follow it with `realtime.subscribe` (P1 to P4). Limits are
+fixed starting values, not measurements.
 
 ## Goal and rule
 
@@ -202,10 +202,16 @@ stay out of access logs.
   `authorize` after reading and before sending, so revocation, republish and data
   changes apply without a notification of their own. A failure ends the stream;
   the reconnect leaves that subscription out of `ready`, or answers 403 when
-  nothing is left. An unknown channel or a bad key fails the whole request.
+  nothing is left. A subscription to an unknown channel or with a bad key is left
+  out the same way, so it does not stop the others; if nothing is left, its error
+  is the answer.
   Someone newly authorized can replay up to an hour of a topic.
 - A stream ends no later than its app token (5 minutes). The SDK reconnects with
   a new token, its cursors and jittered backoff.
+- The SDK holds one stream for all topics of a page and reopens it when they
+  change. It drops a stream silent for 45 s, retries network errors, 401, 429 and
+  5xx, and ends a subscription with `onError` when it is refused (400, 403, 404,
+  or missing from `ready`). A newcomer to a followed topic gets `onResync` itself.
 - No message queue in memory: a stream reads up to 100 rows over all its topics, writes them with a
   10 second deadline and only then reads more. A slow client is closed. No
   database connection is held while writing or waiting.
@@ -258,7 +264,7 @@ a rebase.
 | P1 (done) | Realtime log: migration, publish in action paths, pruning | Rolled back actions publish nothing; per-topic order holds under concurrency |
 | P2 (done) | SSE route: auth, start cursor, replay, `gap`, wake-ups | Revocation, replay and skipped-message tests |
 | P3 (done) | Stream operations: heartbeat, deadlines, limits, drain, metering exclusion | Slow client, limit and drain tests |
-| P4 | `sdk.realtime`, skill guide; prepares publish SQL at publish like cache writes; lifts realtime refusal | Playwright and `scripts/e2e-docker.sh`: one user's action updates another's view, also across a server restart |
+| P4 (done) | `sdk.realtime`, skill guide; prepares publish SQL at publish like cache writes; lifts realtime refusal | One browser run against a real server (spec not committed): one user's action updates another's view, also across a server restart. No `scripts/e2e-docker.sh` coverage |
 
 Order: R0, C1, C2, C3, Q1, Q2, P1, P2, P3, P4.
 
