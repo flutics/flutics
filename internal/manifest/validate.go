@@ -88,6 +88,7 @@ type Compiled struct {
 	Transactions  map[string]*CompiledTransaction
 	Emits         map[string][]*CompiledEmit // by action id
 	StateMachines map[string]*CompiledStateMachine
+	Caches        map[string][]*CompiledCacheWrite // by action id
 }
 
 var (
@@ -279,7 +280,7 @@ func Validate(m *Manifest) *Result {
 		}
 	}
 
-	comp := &Compiled{Queries: map[string]*CompiledQuery{}, Views: map[string]string{}, Transactions: map[string]*CompiledTransaction{}, Emits: map[string][]*CompiledEmit{}, StateMachines: map[string]*CompiledStateMachine{}}
+	comp := &Compiled{Queries: map[string]*CompiledQuery{}, Views: map[string]string{}, Transactions: map[string]*CompiledTransaction{}, Emits: map[string][]*CompiledEmit{}, StateMachines: map[string]*CompiledStateMachine{}, Caches: map[string][]*CompiledCacheWrite{}}
 	validateLive(r, m, allowed)
 	qids := map[string]bool{}
 	for i, q := range m.Queries {
@@ -437,6 +438,7 @@ func Validate(m *Manifest) *Result {
 		if a.Kind != "transaction" { // transactions compile emits with their step variables
 			validateEmits(r, p, a, m, nil, allowed, comp)
 			validatePublishes(r, p, a, m, nil, allowed)
+			validateCaches(r, p, a, m, nil, allowed, comp)
 		}
 	}
 	validateUploads(r, m)
@@ -1213,6 +1215,7 @@ func validateTransactionAction(r *Result, p string, a *Action, m *Manifest, tabl
 	}
 	validateEmits(r, p, a, m, stepVars, allowed, comp)
 	validatePublishes(r, p, a, m, stepVars, allowed)
+	validateCaches(r, p, a, m, stepVars, allowed, comp)
 	comp.Transactions[a.ID] = ct
 }
 

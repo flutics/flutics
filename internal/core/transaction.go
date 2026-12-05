@@ -143,6 +143,10 @@ func (s *Service) execTransaction(ctx context.Context, rt *appRuntime, a *manife
 	if err := s.writeEvents(ctx, tx, rt, a, emitBinds); err != nil {
 		return nil, err
 	}
+	cached, err := s.cacheRows(ctx, tx, rt, a, emitBinds, id.UserID)
+	if err != nil {
+		return nil, err
+	}
 	correlationID := events.NewID()
 	if a.Audit != nil {
 		payload := resolvePayloadMap(a.Audit.Payload, binds, stepVars)
@@ -180,6 +184,7 @@ func (s *Service) execTransaction(ctx context.Context, rt *appRuntime, a *manife
 		return nil, mapPgErr(err)
 	}
 	afterCommit()
+	s.writeCache(ctx, rt, cached)
 	for _, mu := range a.Mutations {
 		switch mu.Kind {
 		case "insert", "update", "delete", "merge":

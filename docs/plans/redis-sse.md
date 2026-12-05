@@ -1,8 +1,9 @@
 # Redis cache, queues and SSE realtime
 
 Status: in progress. The manifest sections `cache:`, `realtime:` and
-`publishes:` validate (M1). The cache read route exists (C1) and a
-Redis outage no longer fails readiness (R0). Apps cannot use either yet. Limits are fixed starting
+`publishes:` validate (M1). Apps can write and read the cache on the
+server (C1, C2); there is no SDK method yet. A Redis outage no longer fails
+readiness (R0). Queues and realtime are not served. Limits are fixed starting
 values, not measurements.
 
 ## Goal and rule
@@ -73,8 +74,8 @@ actions:
     queue: true           # may be enqueued with sdk.queue
 ```
 
-`cache`, `realtime` and `publishes` exist (M1). `shared`, `caches` and `queue`
-arrive with their tickets. A publish is refused while the server cannot serve
+`cache`, `realtime` and `publishes` exist (M1). `queue`
+arrives with its ticket. A publish is refused while the server cannot serve
 what the manifest declares.
 
 ## SDK and HTTP
@@ -128,7 +129,11 @@ stay out of access logs.
 - `caches.sql` runs inside the action transaction under the app role, like
   `emits`. At most 50 rows per action, 16 KiB per value. The Redis write happens
   after commit with a 200 ms timeout.
-- An action without a user (dispatcher) may write shared namespaces only.
+- An action without a user (dispatcher) writes shared namespaces only; its
+  per-user writes are skipped.
+- A bad key, a 51st row or an oversize value aborts the action, like a bad emit.
+  A new key over the app limit is dropped and counted after commit, because the
+  action has already succeeded.
 - Limits: 1000 live entries per app, held by one Lua script over one sorted set
   of expiry times, so one app uses at most about 16 MiB. 600 gets per user and
   app per minute through the existing limiter.
@@ -227,7 +232,7 @@ a rebase.
 | M1 (done) | `cache`, `realtime`, `publishes` validate; publish refused | Valid and invalid manifests covered |
 | R0 (done) | `/readyz` stays ok and reports degraded when Redis is down; limiter calls give up after 200 ms | Down and unreachable Redis tests, including total request time |
 | C1 (done) | Cache read: `shared`, app-token guard, key builder, get route | Isolation and rejection tests; outage returns a miss |
-| C2 | Cache write: `caches` in action paths, entry limit; lifts refusal when Redis is set | Rolled back actions write nothing; limit and outage tests |
+| C2 (done) | Cache write: `caches` in action paths, entry limit; lifts refusal when Redis is set | Rolled back actions write nothing; limit and outage tests |
 | C3 | `sdk.cache`, skill guide | Browser check from a published app |
 | Q1 | Queue: `queue: true`, `actor_id`, send route, limits, delivery as the user, replay refusal | Permission, dedupe, retry, suspended-user and republish tests |
 | Q2 | `sdk.queue`, skill guide | Browser check from a published app |

@@ -77,7 +77,7 @@ var (
 
 	CacheErrors = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "flutics_cache_errors_total",
-		Help: "App cache operations that failed against Redis, by operation.",
+		Help: "App cache failures: get and set errors against Redis, and entries dropped at the per-app limit.",
 	}, []string{"op"})
 
 	BuildInfo = promauto.NewGaugeVec(prometheus.GaugeOpts{
