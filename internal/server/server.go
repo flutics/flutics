@@ -110,8 +110,9 @@ type Server struct {
 	// Draining is set on SIGTERM: /readyz answers 503 so the load balancer
 	// stops sending new requests before the server shuts down.
 	Draining atomic.Bool
-	// Ready, when set, adds checks to /readyz (e.g. Redis).
-	Ready func(ctx context.Context) error
+	// Degraded, when set, checks dependencies the server can run without (Redis).
+	// A failure is reported by /readyz but never makes the instance unready.
+	Degraded func(ctx context.Context) error
 	// OperatorLogs is nil when FLUTICS_OPERATOR_LOG_STORE=off.
 	OperatorLogs *opslog.Store
 
@@ -269,8 +270,8 @@ func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
 	w.Write([]byte("ok"))
 }
 
-// readyz is readiness: not draining, database reachable, migrations applied,
-// shared backends (Redis) reachable. Load balancer health checks use it.
+// readyz is readiness: not draining, database reachable, migrations applied.
+// Load balancer health checks use it.
 func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	msg, ok := s.readyState(r.Context())
@@ -279,7 +280,14 @@ func (s *Server) readyz(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, msg, http.StatusServiceUnavailable)
 		return
 	}
-	w.Write([]byte("ready"))
+	body, degraded := "ready", 0.0
+	if s.Degraded != nil {
+		if err := s.Degraded(r.Context()); err != nil {
+			body, degraded = "ready (degraded: "+err.Error()+")", 1
+		}
+	}
+	metrics.Degraded.Set(degraded)
+	w.Write([]byte(body))
 }
 
 func (s *Server) readyState(ctx context.Context) (string, bool) {
@@ -296,11 +304,6 @@ func (s *Server) readyState(ctx context.Context) (string, bool) {
 	}
 	if p, err := db.Pending(org.WithSystem(ctx), s.Svc.DB); err != nil || len(p) > 0 {
 		return "migrations pending", false
-	}
-	if s.Ready != nil {
-		if err := s.Ready(ctx); err != nil {
-			return err.Error(), false
-		}
 	}
 	return "", true
 }

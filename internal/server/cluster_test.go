@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -59,6 +60,39 @@ func TestHealthAndReadiness(t *testing.T) {
 	}
 	if st, b := get("/readyz"); st != 200 {
 		t.Fatalf("readyz %d %s", st, b)
+	}
+}
+
+func TestRedisOutageDegradesReadiness(t *testing.T) {
+	e := setup(t)
+	owner := e.login("owner")
+	hung, err := net.Listen("tcp", "127.0.0.1:0") // accepts, never answers
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hung.Close()
+	r, err := ratelimit.NewRedis("redis://" + hung.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	e.svc.Limiter.Backend, e.server.Degraded = r, r.Ping
+
+	start := time.Now()
+	resp, err := http.Get(e.srv.URL + "/readyz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || !strings.HasPrefix(string(b), "ready (degraded: ") {
+		t.Fatalf("readyz %d %s", resp.StatusCode, b)
+	}
+	if st := owner.do("GET", "/api/v1/me", nil, nil); st != 200 {
+		t.Fatalf("api request during outage: %d", st)
+	}
+	if d := time.Since(start); d > 1500*time.Millisecond {
+		t.Fatalf("two requests during outage took %s", d)
 	}
 }
 

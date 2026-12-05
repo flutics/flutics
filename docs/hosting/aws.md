@@ -122,9 +122,10 @@ fetches from S3 directly.
 Only needed when the Postgres rate-limit table shows up as database load.
 Valkey or Redis OSS with in-transit encryption:
 `REDIS_URL=rediss://master.flutics.xxxxxx.euc1.cache.amazonaws.com:6379`
-(with an AUTH token: `rediss://:<token>@host:6379`). `/readyz` fails while
-Redis is unreachable, so the ALB takes tasks out of service; sign-in limits fail
-closed, other limits fail open.
+(with an AUTH token: `rediss://:<token>@host:6379`). While Redis is
+unreachable, `/readyz` stays `200` and reports degraded, so the ALB keeps tasks
+in service; sign-in limits fall back to per-task memory, other limits fail open.
+Alert on `flutics_degraded`.
 
 ## 6. Secrets Manager
 

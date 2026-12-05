@@ -30,6 +30,14 @@ groups:
         annotations:
           summary: Flutics readiness check failing
 
+      - alert: FluticsDegraded
+        expr: flutics_degraded == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Flutics cannot reach an optional dependency (Redis)
+
       - alert: FluticsJobFailures
         expr: increase(flutics_job_runs_total{outcome!="ok"}[15m]) > 0
         for: 5m

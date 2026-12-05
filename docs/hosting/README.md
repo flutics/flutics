@@ -120,8 +120,9 @@ weak configuration (aggregated error listing every problem). **Do not set**:
 - `GET /healthz` (both listeners): liveness, no dependencies. Use it for
   container health checks.
 - `GET /readyz` (both listeners): `503` while draining, while Postgres is
-  unreachable, while migrations are pending, or while the Redis store (if
-  configured) is down. Use it for load balancer health checks on each origin.
+  unreachable or while migrations are pending. A Redis outage keeps it at `200`
+  and the body says degraded. Use it for load balancer health checks on each
+  origin.
 - Every instance applies migrations at start under a Postgres advisory lock
   (727001), then built-in roles and seed data under 727002. Instances starting
   together wait for each other, so concurrent starts are safe.
