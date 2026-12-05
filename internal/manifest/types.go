@@ -201,6 +201,8 @@ type Action struct {
 	Emits          []*Emit            `json:"emits,omitempty" yaml:"emits"`
 	Publishes      []*Publish         `json:"publishes,omitempty" yaml:"publishes"`
 	Caches         []*CacheWrite      `json:"caches,omitempty" yaml:"caches"`
+	// Queue lets the app enqueue this action to run later as the enqueuing user.
+	Queue bool `json:"queue,omitempty" yaml:"queue"`
 }
 
 // AfterCommitStep runs after the transaction commits (via the outbox worker).

@@ -392,6 +392,13 @@ the acting user's RLS, so it must not depend on who runs the action. Actions run
 without a user write shared namespaces only. Actions run by anonymous or external
 callers delete entries but never store them. The last row for a key wins.
 
+`queue: true` on an action lets signed-in internal users send it to run later
+through `POST …/apps/{slug}/queue/{action}` (app token); the SDK has no call for
+it yet. It runs as the sender, whose permission and `require` group are checked
+again when it runs. No file arguments, 16 KiB of arguments, 60 sends per user and
+app per minute, no ordering and no result. Do not queue secrets: arguments are
+stored.
+
 ```yaml
 cache:
   - { name: rates, ttl: 10m }               # ttl 1s-24h; per-user entries

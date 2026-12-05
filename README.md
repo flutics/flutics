@@ -894,7 +894,7 @@ Controls, all under `/api/v1/workspaces/{ws}/app-events` and requiring
 | `GET …/app-events/deliveries?status=dead&limit=50` | Deliveries in one status (default `dead`), at most 200 |
 | `PATCH …/app-events/subscriptions/{id}` `{"enabled": false}` | Pause or resume; the backlog is kept |
 | `POST …/app-events/deliveries/{id}/retry` | Give a `dead` delivery six new attempts, skipping calls already applied |
-| `POST …/app-events/events/{id}/replay` | Deliver the event again to every subscription of its type |
+| `POST …/app-events/events/{id}/replay` | Deliver the event again to every subscription of its type (refused with `409` for queued actions) |
 
 A replay repeats every call, so consumers must recognize it (a unique
 `client_ref`, or an assertion that fails with `DUPLICATE`). Webhooks receive it
@@ -916,6 +916,21 @@ internal users only; 600 gets per user and app per minute; `{"value": null}` on 
 miss or a Redis outage). `flutics_cache_errors_total` counts failed reads and
 writes (`op` = `get`, `set`) and dropped entries (`limit`). Apps read with
 `cache.get(namespace, key)` from `@flutics/sdk`.
+
+An action with `queue: true` can be sent to run later, with or without Redis:
+`POST /api/v1/w/{ws}/apps/{slug}/queue/{action}` with
+`{"args": {…}, "dedupe_key": "…"}` returns `{"ok": true}` once stored. It uses
+the app-event outbox and dispatcher (retries, dead letters, pause and retry above;
+the event type is `queue:{app id}:{action}`). The action runs as the sender, who
+must at send and again at every run be an active internal user with
+`apps:execute` or an app share, in the action's `require` group. The route takes
+only app tokens. Limits: 60 sends per user and app per minute, the action's
+`rate_limit` and the action quota (all at send), 16 KiB of arguments, a 200 byte
+`dedupe_key`, no file arguments. A repeated `dedupe_key` of the same user and
+action stores nothing while the first event is retained. Data actions apply once
+per send; webhooks run at least once. There is no ordering and no result.
+Arguments are stored in the database until the event is pruned. Queued actions
+cannot be replayed.
 
 `realtime:` and action `publishes:` are validated, but the server refuses to
 publish apps that declare `realtime:`, and `cache:` without `REDIS_URL`. Plan:
