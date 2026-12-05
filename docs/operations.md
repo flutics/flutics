@@ -29,7 +29,9 @@ Instance defaults: `FLUTICS_DEFAULT_QUERY_TIMEOUT` (10s), `FLUTICS_DEFAULT_MAX_R
 Shared limits use Redis (`FLUTICS_REDIS_URL`) with GCRA when configured; otherwise
 each instance uses an in-memory bucket. When Redis is unreachable, non-auth
 endpoints fail open (logged); sign-in and SSO use the in-memory fallback (fail
-closed to local limits).
+closed to local limits). Redis calls give up after 200 ms, and `/readyz` stays
+`200` but reports `ready (degraded: redis unavailable)`; alert on
+`flutics_degraded`.
 
 ## Quotas
 

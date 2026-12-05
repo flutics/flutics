@@ -70,8 +70,8 @@ Needs at least two instances behind a load balancer that health-checks
 `/readyz`:
 
 1. The new instance starts, migrates (or waits for the lock), and opens its
-   listeners; `/readyz` turns `200` once Postgres (and Redis, if used) is
-   reachable and no migration is pending.
+   listeners; `/readyz` turns `200` once Postgres is reachable and no
+   migration is pending.
 2. The old instance gets SIGTERM: `/readyz` returns `503` (`draining`), it waits
    `FLUTICS_DRAIN_DELAY` while the load balancer stops routing to it, finishes
    in-flight requests within `FLUTICS_SHUTDOWN_TIMEOUT`, then stops background
@@ -179,6 +179,7 @@ REDIS_URL=redis://redis:6379/0            # Compose: docker compose --profile re
 REDIS_URL=rediss://:<token>@host:6379     # TLS (ElastiCache in-transit encryption)
 ```
 
-With Redis configured, `/readyz` fails while Redis is down (instances leave the
-load balancer), sign-in and SSO limits fail closed, and API, MCP and app limits
-fail open.
+While Redis is down, instances stay in the load balancer: `/readyz` answers `200`
+with `ready (degraded: redis unavailable)` and `flutics_degraded` is `1`. Sign-in
+and SSO limits fall back to per-instance memory; API, MCP and app limits fail
+open. Redis calls give up after 200 ms.
