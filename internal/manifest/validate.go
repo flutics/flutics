@@ -91,6 +91,7 @@ type Compiled struct {
 	StateMachines map[string]*CompiledStateMachine
 	Caches        map[string][]*CompiledCacheWrite // by action id
 	Publishes     map[string][]*CompiledPublish    // by action id
+	Authorize     map[string]*CompiledAuthorize    // by channel name
 }
 
 var (
@@ -282,8 +283,8 @@ func Validate(m *Manifest) *Result {
 		}
 	}
 
-	comp := &Compiled{Queries: map[string]*CompiledQuery{}, Views: map[string]string{}, Transactions: map[string]*CompiledTransaction{}, Emits: map[string][]*CompiledEmit{}, StateMachines: map[string]*CompiledStateMachine{}, Caches: map[string][]*CompiledCacheWrite{}, Publishes: map[string][]*CompiledPublish{}}
-	validateLive(r, m, allowed)
+	comp := &Compiled{Queries: map[string]*CompiledQuery{}, Views: map[string]string{}, Transactions: map[string]*CompiledTransaction{}, Emits: map[string][]*CompiledEmit{}, StateMachines: map[string]*CompiledStateMachine{}, Caches: map[string][]*CompiledCacheWrite{}, Publishes: map[string][]*CompiledPublish{}, Authorize: map[string]*CompiledAuthorize{}}
+	validateLive(r, m, allowed, comp)
 	qids := map[string]bool{}
 	for i, q := range m.Queries {
 		p := fmt.Sprintf("queries[%d]", i)

@@ -933,8 +933,11 @@ per send; webhooks run at least once. There is no ordering and no result.
 Arguments are stored in the database until the event is pruned. Queued actions
 cannot be replayed.
 
-`realtime:` and action `publishes:` are validated, but the server refuses to
-publish apps that declare `realtime:`, and `cache:` without `REDIS_URL`. Plan:
+`realtime:` and action `publishes:` are validated and published messages are
+logged and served as server-sent events on
+`POST /api/v1/w/{ws}/apps/{slug}/realtime` (app tokens only), but this is not
+finished: the server still refuses to publish apps that declare `realtime:`. It
+also refuses `cache:` without `REDIS_URL`. Plan:
 [docs/plans/redis-sse.md](docs/plans/redis-sse.md).
 
 ## Audit log
