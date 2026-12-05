@@ -902,12 +902,23 @@ again.
 
 ## Cache and realtime
 
-`cache:`, `realtime:` and action `publishes:` in `flutics.yaml` are validated, but
-the server refuses to publish apps that declare them until it serves them. The
-read route `POST /api/v1/w/{ws}/apps/{slug}/cache/{namespace}/get` exists (app
-tokens of active internal users only; 600 gets per user and app per minute;
-`{"value": null}` on a miss or a Redis outage). A cache namespace is per user
-unless it sets `shared: true`. Plan:
+With `REDIS_URL` set, an app can declare `cache:` namespaces. Actions write them
+with `caches:`: each row of the select is one `key` and `value` (null deletes),
+sent after the action commits. At most 50 entries per action, 16 KiB per value
+and 1000 live entries per app (new keys beyond that are dropped). A rolled back
+action writes nothing. If Redis is down the action still succeeds and the old
+value can stay until its TTL. A full Redis refuses new entries and still takes
+deletes. Anonymous and external callers'
+actions delete entries but never store them. A namespace is per user unless it sets
+`shared: true`. Read with
+`POST /api/v1/w/{ws}/apps/{slug}/cache/{namespace}/get` (app tokens of active
+internal users only; 600 gets per user and app per minute; `{"value": null}` on a
+miss or a Redis outage). `flutics_cache_errors_total` counts failed reads and
+writes (`op` = `get`, `set`) and dropped entries (`limit`). There is no SDK
+method yet.
+
+`realtime:` and action `publishes:` are validated, but the server refuses to
+publish apps that declare `realtime:`, and `cache:` without `REDIS_URL`. Plan:
 [docs/plans/redis-sse.md](docs/plans/redis-sse.md).
 
 ## Audit log

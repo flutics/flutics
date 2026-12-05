@@ -44,7 +44,7 @@
     "cache": {
       "type": "array",
       "maxItems": 20,
-      "description": "Cache namespaces the app reads. Publishing apps that declare it is not supported yet.",
+      "description": "Cache namespaces the app reads and its actions write. Needs Redis on the server.",
       "items": {
         "type": "object",
         "required": ["name", "ttl"],
@@ -256,6 +256,19 @@
           "type": "array",
           "description": "Side effects after the transaction commits (email outbox or event outbox webhooks).",
           "items": { "$ref": "#/$defs/afterCommitStep" }
+        },
+        "caches": {
+          "type": "array",
+          "description": "Cache writes sent after the action commits.",
+          "items": {
+            "type": "object",
+            "required": ["namespace", "sql"],
+            "additionalProperties": false,
+            "properties": {
+              "namespace": { "type": "string", "description": "A namespace declared in cache." },
+              "sql": { "type": "string", "description": "Single SELECT; each row is one entry with columns key (text) and value. A null value deletes the entry." }
+            }
+          }
         },
         "publishes": {
           "type": "array",

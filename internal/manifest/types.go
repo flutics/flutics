@@ -200,6 +200,7 @@ type Action struct {
 	AfterCommit    []*AfterCommitStep `json:"after_commit,omitempty" yaml:"after_commit"`
 	Emits          []*Emit            `json:"emits,omitempty" yaml:"emits"`
 	Publishes      []*Publish         `json:"publishes,omitempty" yaml:"publishes"`
+	Caches         []*CacheWrite      `json:"caches,omitempty" yaml:"caches"`
 }
 
 // AfterCommitStep runs after the transaction commits (via the outbox worker).
