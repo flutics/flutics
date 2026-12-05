@@ -375,6 +375,10 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 	srv = server.New(svc)
 	srv.Tel, srv.Upd, srv.Node = tel, upd, node.ID
 	srv.OperatorLogs = operatorStore
+	if d := srv.Deploys(); d.Broker != nil {
+		d.OnPublish = func() { srv.InvalidateAgentTools() }
+		goBG(func() { d.Run(bg) })
+	}
 	if redis != nil {
 		srv.Degraded = func(ctx context.Context) error {
 			if err := redis.Ping(ctx); err != nil {

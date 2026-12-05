@@ -123,6 +123,7 @@ type client struct {
 	csrf   string
 	bearer string
 	origin string
+	host   string // set to address a cell-mode org
 }
 
 func (e *env) anon() *client {
@@ -144,6 +145,7 @@ func (e *env) login(name string) *client {
 
 func (c *client) req(method, path string, body io.Reader, ctype string) *http.Response {
 	r, _ := http.NewRequest(method, c.e.srv.URL+path, body)
+	r.Host = c.host
 	if ctype != "" {
 		r.Header.Set("Content-Type", ctype)
 	}

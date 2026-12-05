@@ -137,7 +137,7 @@
         <li>GDPR-style user export and deletion (PR-22) <a href="production-readiness.html#pr-22"><span class="tag p2">PR-22</span></a></li>
         <li>Infrastructure as code and CI deploy for AWS (written guide in <code>docs/hosting/</code>) <a href="production-readiness.html#pr-13"><span class="tag p0">PR-13</span></a></li>
         <li>Run the hosting guide’s untested paths: Fly.io, Railway, Kubernetes on a cluster, CyberPanel’s UI, custom domains on Render</li>
-        <li>Git push-to-deploy: build worker for queued deploys <a href="production-readiness.html#pr-21"><span class="tag p2">PR-21</span></a></li>
+        <li>Git push-to-deploy: cells deploy repository links from the control plane’s GitHub App. Remaining: settings UI, a test against a real GitHub App, and a worker (or removal) for the <code>/hooks/git</code> stub <a href="production-readiness.html#pr-21"><span class="tag p2">PR-21</span></a></li>
         <li>Agent access: tool-list change notifications and per-token budgets remain; per-app MCP tools, pagination, confirmations and admin controls have shipped (<a href="agent-access.html">design</a>)</li>
         <li>Deploy the telemetry collector; confirm the contact address on the public site</li>
         <li>Test RDS IAM auth and ElastiCache TLS on AWS (<a href="scalability.html#next">Scalability</a>)</li>
@@ -203,6 +203,7 @@ flutics action plans release_item --workspace main --args '{
         <table>
           <thead><tr><th>Date</th><th>Decision</th></tr></thead>
           <tbody>
+            <tr><td class="nowrap">2026-12-05</td><td>GitHub push to deploy goes through the control plane’s GitHub App; cells store only repository links. A connected account reaches every installed repository, so connecting and linking need an organization administrator. A link names the one app a push may publish, and each deploy rechecks its creator. Disconnect does not uninstall the App, and one GitHub account serves one org.</td></tr>
             <tr><td class="nowrap">2026-12-05</td><td>Cache, queues and realtime: one Redis per cell holds only cache and rate limits; an outage degrades and does not fail readiness. Realtime is at least once with replay from a Postgres log and never uses Redis. <code>sdk.queue</code> reuses the app-event outbox and dispatcher. Cache writes are server only. Reasons in <code>docs/plans/redis-sse.md</code>. This supersedes "Redis is only for rate limits".</td></tr>
             <tr><td class="nowrap">2026-12-05</td><td>Apps with no <code>agent</code> setting give agents read-only access. Every action kind is denied unless the app says <code>agent: all</code> or the action says <code>agent: true</code>: a write an app owner never asked for should not be callable. Supersedes the 2026-11-27 default.</td></tr>
             <tr><td class="nowrap">2026-12-03</td><td>App events: a transactional outbox in shared platform tables with forced RLS; delivery rows are written with the event, and each applied call is marked inside the consumer’s transaction. Subscribed actions run in process with no user and only the declared groups, and only while exported to the publisher. This supersedes dropping declarative subscribers from the MVP; workflow engines stay out.</td></tr>
