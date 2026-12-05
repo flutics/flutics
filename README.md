@@ -903,7 +903,11 @@ again.
 ## Cache and realtime
 
 `cache:`, `realtime:` and action `publishes:` in `flutics.yaml` are validated, but
-the server refuses to publish apps that declare them until it serves them. Plan:
+the server refuses to publish apps that declare them until it serves them. The
+read route `POST /api/v1/w/{ws}/apps/{slug}/cache/{namespace}/get` exists (app
+tokens of active internal users only; 600 gets per user and app per minute;
+`{"value": null}` on a miss or a Redis outage). A cache namespace is per user
+unless it sets `shared: true`. Plan:
 [docs/plans/redis-sse.md](docs/plans/redis-sse.md).
 
 ## Audit log

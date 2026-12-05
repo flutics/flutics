@@ -75,6 +75,11 @@ var (
 		Help: "1 when the last /readyz found an optional dependency (Redis) unreachable.",
 	})
 
+	CacheErrors = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "flutics_cache_errors_total",
+		Help: "App cache operations that failed against Redis, by operation.",
+	}, []string{"op"})
+
 	BuildInfo = promauto.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "flutics_build_info",
 		Help: "Flutics build version (always 1).",

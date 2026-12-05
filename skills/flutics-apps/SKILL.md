@@ -369,7 +369,8 @@ not use them in an app yet.
 
 ```yaml
 cache:
-  - { name: rates, ttl: 10m }               # ttl 1s-24h
+  - { name: rates, ttl: 10m }               # ttl 1s-24h; per-user entries
+  - { name: fx, ttl: 1m, shared: true }     # one set of entries for everyone who can open the app
 realtime:
   - name: deal
     key: true                               # one topic per key; requires authorize

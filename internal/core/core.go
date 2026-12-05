@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/redis/go-redis/v9"
 	"regexp"
 	"strings"
 	"sync"
@@ -34,6 +35,8 @@ type Service struct {
 	Store   storage.Storage
 	Cfg     config.Config
 	Limiter *Limiter
+	// Cache is the Redis behind sdk.cache; nil without a Redis URL.
+	Cache   redis.UniversalClient
 	Bus     *events.Bus // nil disables events (some tests)
 	Usage   *Usage      // query/action counters for telemetry
 	rtCache sync.Map    // version id -> *appRuntime
