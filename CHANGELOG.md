@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Changed
+- **SDK:** calls fail after 10s without an app token instead of waiting forever.
 - **Readiness:** a Redis outage no longer fails `/readyz`. It answers `200` with `ready (degraded: redis unavailable)` and sets the new `flutics_degraded` gauge. Redis calls give up after 200 ms (before: 1 to 2 s). Load balancers keep instances in service; alert on the gauge instead.
 - **MCP (agent default):** apps without an `agent` setting give agents read-only access: queries only. `insert_data`, `merge_data`, `delete_data`, `call_webhook` and `transaction` actions need `agent: all` on the app or `agent: true` on the action; imported actions need `agent: all` on the importing app. Builds from `main` since #76 exposed actions by default, so agents lose those tools until the app allows them.
 - **MCP:** more workspaces can pass the 60 per-app tool cap. The default list then holds the generic tools and pinned apps only; use `?tools=apps` for every tool.
@@ -19,7 +20,8 @@
 ### Added
 - **App queue:** actions with `queue: true` can be sent over `POST …/apps/{slug}/queue/{action}` and run later through the app-event dispatcher as the sending user, whose access is checked again at every run. Optional `dedupe_key`; queued actions cannot be replayed. Migration `0066`. Apps send with `queue.send(action, args, { dedupeKey })` from `@flutics/sdk`.
 - **App cache:** with `REDIS_URL` set, apps can declare `cache:` namespaces (optionally `shared: true`), write them from actions with `caches:` after commit, and read them over `POST …/cache/{namespace}/get`. Apps read with `cache.get(namespace, key)` from `@flutics/sdk`. With `REDIS_URL` set, an invalid URL now stops startup also when rate limits use Postgres or memory.
-- **Manifest:** `cache:`, `realtime:` and action `publishes:` are validated. Publishing an app that declares `realtime:` is refused until the server serves it.
+- **Manifest:** `cache:`, `realtime:` and action `publishes:` are validated.
+- **Realtime:** apps declare `realtime:` channels, publish to them from actions with `publishes:` and follow them with `realtime.subscribe` from `@flutics/sdk`: at least once with replay, over `POST …/apps/{slug}/realtime` (server-sent events). Works with or without Redis. Migration `0067`. Proxies must not buffer the stream.
 - **App events:** workspace admins (`workspaces:update`) can list event types,
   subscriptions and dead deliveries, pause and resume subscriptions, retry and
   replay over `/api/v1/workspaces/{ws}/app-events`; finished events are pruned

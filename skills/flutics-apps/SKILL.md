@@ -375,9 +375,6 @@ if (rate === null) { /* read it with a query instead */ }
 Reads work for signed-in internal users only (anonymous and external callers get
 an error), 600 per user and app per minute. There is no browser write.
 
-`realtime:` and an action's `publishes:` pass `flutics validate`, but publishing
-an app that declares `realtime:` fails until the server implements it.
-
 Actions write the cache with `caches:` (not on `call_webhook`). `sql` is one
 SELECT run under the app role in the action's transaction; each row is one entry
 with columns `key` (text, `[A-Za-z0-9._:-]`, up to 200) and `value` (any type,
@@ -408,6 +405,30 @@ per intended run; after a network error, resending with the same key is safe.
 Data actions apply once per send, webhooks at least once. No file arguments,
 16 KiB of arguments, 60 sends per user and app per minute. Do not queue secrets:
 arguments are stored.
+
+An action's `publishes:` sends messages to `realtime:` channels, with or without
+Redis. Follow them from the frontend:
+
+```ts
+import { realtime } from '@flutics/sdk';
+
+useEffect(() => realtime.subscribe('deal', {
+  key: dealId,                  // only for channels with `key: true`
+  onMessage: ({ id, data }) => refetch(),
+  onResync: () => refetch(),    // first connect, and when messages may be missing
+  onError: (err) => console.warn(err.message), // refused: the subscription is over
+}), [dealId]);
+```
+
+A publish `sql` is one SELECT run under the app role in the action's transaction;
+each row is one message with columns `key` (text as for the cache; null for a
+channel without keys) and `data` (any type, not null, stored as JSON). At most 50
+messages of 8 KiB per action; breaking a limit rolls the action back. Delivery is
+at least once and ordered within a topic: dedupe by `id`. Everyone who may follow
+a topic gets the whole message, whatever RLS says about the rows it was built
+from, so send ids and refetch. `authorize` is a SELECT run as the subscriber with
+`:key` and the user binds; without it everyone who can open the app may follow.
+Signed-in internal users only, 20 topics per app page.
 
 ```yaml
 cache:
