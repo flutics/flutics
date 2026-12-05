@@ -82,7 +82,8 @@ type Principal struct {
 	AppID     string
 	AppWS     string
 	AppEpoch  int64
-	LinkToken string // capability link embedded in app JWT (anonymous public apps)
+	AppExpiry time.Time // when the app token stops being valid
+	LinkToken string    // capability link embedded in app JWT (anonymous public apps)
 	rawCookie string
 }
 
@@ -629,7 +630,7 @@ func (s *Server) principalFromAppToken(ctx context.Context, tok string) (*Princi
 	if c.Epoch != s.Svc.SharesEpoch(ctx, c.Workspace) {
 		return nil, &core.Error{Status: 401, Msg: "app token was revoked"}
 	}
-	return &Principal{Kind: "app", UserID: c.Subject, AppID: strings.TrimPrefix(c.Audience[0], "app:"), AppWS: c.Workspace, AppEpoch: c.Epoch, LinkToken: c.LinkToken}, nil
+	return &Principal{Kind: "app", UserID: c.Subject, AppID: strings.TrimPrefix(c.Audience[0], "app:"), AppWS: c.Workspace, AppEpoch: c.Epoch, AppExpiry: c.ExpiresAt.Time, LinkToken: c.LinkToken}, nil
 }
 
 func (s *Server) attachActor(ctx context.Context, p *Principal) context.Context {

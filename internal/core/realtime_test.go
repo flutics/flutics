@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -194,5 +195,232 @@ func TestRealtimeTopicOrder(t *testing.T) {
 	must(t, f.s.DB.QueryRow(ctx, `select string_agg(key, ',' order by seq) from flutics.realtime_messages where app_id = $1`, res.App.ID).Scan(&order))
 	if order != "d1,d2,d1" {
 		t.Fatalf("order: %s", order)
+	}
+}
+
+// followed is a user's view of one app's streams.
+type followed struct {
+	t     *testing.T
+	s     *Service
+	appID string
+}
+
+// run follows an open stream. got yields each message's data.i or data.title, and
+// ended the error Run returned.
+func (f followed) run(st *RealtimeStream) (got chan string, ended chan error, stop func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	got, ended = make(chan string, 500), make(chan error, 1)
+	go func() {
+		defer st.Close()
+		ended <- st.Run(ctx, func(msgs []RealtimeMessage) error {
+			if len(msgs) > realtimeBatch {
+				return fmt.Errorf("%d messages in one read", len(msgs))
+			}
+			for _, m := range msgs {
+				var d struct {
+					I     int
+					Title string
+				}
+				if err := json.Unmarshal(m.Data, &d); err != nil {
+					return err
+				}
+				got <- fmt.Sprintf("%s/%s %d%s", m.Channel, m.Key, d.I, d.Title)
+			}
+			return nil
+		})
+	}()
+	return got, ended, cancel
+}
+
+func (f followed) next(got chan string, want ...string) {
+	f.t.Helper()
+	for _, w := range want {
+		select {
+		case g := <-got:
+			if g != w {
+				f.t.Fatalf("got %q, want %q", g, w)
+			}
+		case <-time.After(5 * time.Second):
+			f.t.Fatalf("no message, want %q", w)
+		}
+	}
+}
+
+func TestRealtimeStream(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	res, err := f.publish(t, f.wsA, f.owner, liveApp)
+	must(t, err)
+	appID := res.App.ID
+	_, err = f.s.DB.Exec(ctx, livePatch, appID)
+	must(t, err)
+	// A deal topic is open to anyone who sees a deal titled like its key.
+	_, err = f.s.DB.Exec(ctx, `update flutics.app_versions v set manifest = jsonb_set(v.manifest, '{realtime,0,authorize}',
+		'"select 1 from deals where title = :key"') from flutics.apps a where a.current_version_id = v.id and a.id = $1`, appID)
+	must(t, err)
+	rt, err := f.s.runtimeFor(ctx, appID)
+	must(t, err)
+	id, err := f.s.LoadIdentity(ctx, f.owner.ID, f.wsA.ID)
+	must(t, err)
+	run := func(action string, args map[string]any) {
+		t.Helper()
+		_, err := f.s.RunAction(ctx, appID, action, args, id, nil)
+		must(t, err)
+	}
+	move := func(key string, n int) {
+		t.Helper()
+		run("move", map[string]any{"key": key, "n": n, "size": 0})
+		f.s.WakeRealtime(appID + ":deal:" + key) // no listener in this test
+	}
+	for _, title := range []string{"d1", "d2"} {
+		run("add", map[string]any{"title": title})
+	}
+	v := followed{t: t, s: f.s, appID: appID}
+	deal := func(key, cursor string) RealtimeSubscription {
+		return RealtimeSubscription{Channel: "deal", Key: key, Cursor: cursor}
+	}
+	open := func(user string, subs ...RealtimeSubscription) *RealtimeStream {
+		t.Helper()
+		st, err := f.s.OpenRealtime(ctx, appID, user, subs)
+		must(t, err)
+		return st
+	}
+
+	// Refused requests.
+	many := make([]RealtimeSubscription, maxRealtimeSubs+1)
+	for _, c := range []struct {
+		subs []RealtimeSubscription
+		want string
+	}{
+		{nil, "1 to 20"},
+		{many, "1 to 20"},
+		{[]RealtimeSubscription{{Channel: "nope"}}, "not declared"},
+		{[]RealtimeSubscription{deal("", "")}, "key must match"},
+		{[]RealtimeSubscription{deal("a b", "")}, "key must match"},
+		{[]RealtimeSubscription{{Channel: "news", Key: "x"}}, "has no keys"},
+		{[]RealtimeSubscription{deal("d1", ""), deal("d1", "")}, "twice"},
+		{[]RealtimeSubscription{deal("hidden", "")}, "not authorized"},
+	} {
+		if _, err := f.s.OpenRealtime(ctx, appID, f.bob.ID, c.subs); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Fatalf("%v: %v", c.subs, err)
+		}
+	}
+	if len(f.s.realtime.topics) != 0 {
+		t.Fatalf("refused requests left streams registered: %v", f.s.realtime.topics)
+	}
+
+	// A new subscription is a gap and starts after what is there; a topic the
+	// caller may not see is left out.
+	move("d1", 1)
+	st := open(f.bob.ID, deal("d1", ""), deal("hidden", ""))
+	if len(st.Accepted) != 1 || len(st.Gaps) != 1 || st.Accepted[0].Cursor == "" {
+		t.Fatalf("accepted %v gaps %v", st.Accepted, st.Gaps)
+	}
+	start := st.Accepted[0].Cursor
+	got, _, stop := v.run(st)
+	move("d1", 2)
+	v.next(got, "deal/d1 1", "deal/d1 2") // the second move's two rows, not the first
+	stop()
+
+	// Resuming replays everything after the cursor, over more than one page.
+	for range 3 {
+		move("d1", maxPublishRows)
+	}
+	st = open(f.bob.ID, deal("d1", start))
+	if len(st.Gaps) != 0 || st.Accepted[0].Cursor != start {
+		t.Fatalf("resume: accepted %v gaps %v", st.Accepted, st.Gaps)
+	}
+	got, _, stop = v.run(st)
+	v.next(got, "deal/d1 1", "deal/d1 2")
+	for range 3 {
+		for i := range maxPublishRows {
+			v.next(got, fmt.Sprintf("deal/d1 %d", i+1))
+		}
+	}
+	stop()
+
+	// A read is bounded over all topics, and none of them starves.
+	st = open(f.bob.ID, deal("d1", start), RealtimeSubscription{Channel: "news", Cursor: cursorAt(0, time.Now())})
+	got, ended, stop := v.run(st)
+	for n := range 3*maxPublishRows + 2 + 2 { // deal d1, and the two titles in news
+		select {
+		case <-got:
+		case err := <-ended:
+			t.Fatalf("ended after %d messages: %v", n, err)
+		case <-time.After(5 * time.Second):
+			t.Fatalf("only %d messages", n)
+		}
+	}
+	stop()
+
+	// An old or unreadable cursor is a gap that replays nothing.
+	seq, _, _ := strings.Cut(start, ".")
+	for _, cursor := range []string{seq + "." + fmt.Sprint(time.Now().Add(-realtimeReplay-time.Minute).Unix()), "junk"} {
+		st = open(f.bob.ID, deal("d1", cursor))
+		if len(st.Gaps) != 1 || st.Accepted[0].Cursor == cursor {
+			t.Fatalf("%q: gaps %v", cursor, st.Gaps)
+		}
+		st.Close()
+	}
+	// A caught-up cursor is issued anew, so a quiet topic does not become a gap.
+	st = open(f.bob.ID, deal("d2", ""))
+	quiet, _, _ := strings.Cut(st.Accepted[0].Cursor, ".")
+	st.Close()
+	older := quiet + "." + fmt.Sprint(time.Now().Add(-40*time.Minute).Unix())
+	st = open(f.bob.ID, deal("d2", older))
+	if st.Accepted[0].Cursor == older {
+		t.Fatal("cursor of a caught-up topic was not renewed")
+	}
+	st.Close()
+
+	// A message that commits after the subscription starts is not skipped, even
+	// when another topic has already committed a higher seq.
+	held, release := make(chan struct{}), make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.s.execTransaction(ctx, rt, rt.M.Action("move"), map[string]any{"key": "d2", "n": 1, "size": 0}, id,
+			func(context.Context, pgx.Tx, *Result) (func(), error) {
+				close(held)
+				<-release
+				return func() {}, nil
+			}, "")
+		done <- err
+	}()
+	<-held
+	move("d1", 1)
+	st = open(f.bob.ID, deal("d2", ""))
+	got, ended, stop = v.run(st)
+	close(release)
+	must(t, <-done)
+	f.s.WakeRealtime("") // as after a listener reconnect
+	v.next(got, "deal/d2 1")
+
+	// Losing the authorize row ends the stream before the next message.
+	_, err = f.s.DB.Exec(ctx, fmt.Sprintf(`delete from %s.deals where title = 'd2'`, manifest.QuoteIdent(rt.Schema)))
+	must(t, err)
+	move("d2", 1)
+	refused := func(got chan string, ended chan error, want string) {
+		t.Helper()
+		select {
+		case err := <-ended:
+			if err == nil || !strings.Contains(err.Error(), want) || len(got) != 0 {
+				t.Fatalf("ended with %v and %d messages", err, len(got))
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("stream did not end")
+		}
+	}
+	refused(got, ended, "no longer authorized")
+	stop()
+
+	// So does losing access to the app.
+	st = open(f.bob.ID, deal("d1", ""))
+	got, ended, stop = v.run(st)
+	defer stop()
+	must(t, f.s.RemoveMember(ctx, f.wsA.ID, f.bob.ID))
+	move("d1", 1)
+	refused(got, ended, "missing permission")
+	if _, err := f.s.OpenRealtime(ctx, appID, f.bob.ID, []RealtimeSubscription{deal("d1", "")}); err == nil {
+		t.Fatal("a removed member subscribed")
 	}
 }

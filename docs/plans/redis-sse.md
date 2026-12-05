@@ -4,8 +4,8 @@ Status: in progress. The manifest sections `cache:`, `realtime:` and
 `publishes:` validate (M1). The cache is complete: actions write
 it and apps read it with `cache.get` (C1 to C3). A Redis outage no longer fails
 readiness (R0). The queue is complete: apps send actions with `queue.send` and the
-server runs them (Q1, Q2). Actions write the realtime log (P1), but nothing
-streams it yet and publish stays refused. Limits are fixed starting values, not
+server runs them (Q1, Q2). Actions write the realtime log (P1) and the
+stream route serves it (P2), but publish stays refused until P4. Limits are fixed starting values, not
 measurements.
 
 ## Goal and rule
@@ -183,10 +183,14 @@ stay out of access logs.
   taken under the lock. Keys follow the cache key pattern; a channel without
   keys takes a null key. A bad key, null data, a 51st row or oversize data
   aborts the action. A job deletes old rows every 5 minutes.
-- The event id is `seq`. A cursor is `seq` plus the time it was issued. A new
-  subscription starts at the highest `seq` of its own org, app, channel and key,
-  or 0, read before `ready`. A table-wide maximum would skip messages. Every
-  read filters by app and topic, because single-org installs skip RLS.
+- The event id is `seq`. A cursor is `seq` plus a time before which no later
+  message was created: a message's cursor carries its created time, and a
+  caught-up cursor is issued anew at subscribe, so a quiet topic does not age
+  into a gap. Cursors are not signed: a forged one only replays what the caller
+  may read now. A new subscription starts at the highest `seq` of its own org,
+  app, channel and key, or 0, read before `ready`. A table-wide maximum would
+  skip messages. Every read filters by app and topic, because single-org
+  installs skip RLS.
 - The stream replays rows after each cursor, then waits. The notification names
   the topic, never message data, and wakes only streams subscribed to it. A
   stream reads at most once a second, combining wake-ups. The 20 second
@@ -194,12 +198,15 @@ stay out of access logs.
   every stream reads.
 - Rows are kept for 1 hour. A cursor older than 50 minutes gets `gap`, and so
   does a missing cursor: the SDK calls `onResync`.
-- Before every read the stream repeats the permission checks and `authorize`, so
-  revocation, republish and data changes apply without a notification of their
-  own.
+- Whenever a read finds messages, the stream repeats the permission checks and
+  `authorize` after reading and before sending, so revocation, republish and data
+  changes apply without a notification of their own. A failure ends the stream;
+  the reconnect leaves that subscription out of `ready`, or answers 403 when
+  nothing is left. An unknown channel or a bad key fails the whole request.
+  Someone newly authorized can replay up to an hour of a topic.
 - A stream ends no later than its app token (5 minutes). The SDK reconnects with
   a new token, its cursors and jittered backoff.
-- No message queue in memory: a stream reads up to 100 rows, writes them with a
+- No message queue in memory: a stream reads up to 100 rows over all its topics, writes them with a
   10 second deadline and only then reads more. A slow client is closed. No
   database connection is held while writing or waiting.
 - Limits: 20 subscriptions per stream, 10 streams per user and 1000 per
@@ -207,8 +214,10 @@ stay out of access logs.
 - On shutdown, streams close before `http.Server.Shutdown`. The stream route is
   left out of wall-time metering and the latency histogram.
 
-SSE events: `ready` (accepted subscriptions with cursors), `message`
-(`channel`, `key`, `id`, `data`, `cursor`), `gap` and a heartbeat comment. The SDK reads with `fetch`, because `EventSource` cannot send the token.
+SSE events, in this order: `gap` (one per subscription that may have missed
+messages, before `ready` so a dropped stream cannot lose it), `ready` (accepted
+subscriptions with cursors), `message`
+(`channel`, `key`, `id`, `data`, `cursor`) and a heartbeat comment. The SDK reads with `fetch`, because `EventSource` cannot send the token.
 
 **Guarantee:** a message of a committed action reaches a subscriber that stays
 authorized at least once, or the subscriber is told `gap`.
@@ -245,7 +254,7 @@ a rebase.
 | Q1 (done) | Queue: `queue: true`, `actor_id`, send route, limits, delivery as the user, replay refusal | Permission, dedupe, retry, suspended-user and republish tests |
 | Q2 (done) | `sdk.queue`, skill guide | Browser check from a published app |
 | P1 (done) | Realtime log: migration, publish in action paths, pruning | Rolled back actions publish nothing; per-topic order holds under concurrency |
-| P2 | SSE route: auth, start cursor, replay, `gap`, wake-ups | Revocation, replay and skipped-message tests |
+| P2 (done) | SSE route: auth, start cursor, replay, `gap`, wake-ups | Revocation, replay and skipped-message tests |
 | P3 | Stream operations: heartbeat, deadlines, limits, drain, metering exclusion | Slow client, limit and drain tests |
 | P4 | `sdk.realtime`, skill guide; prepares publish SQL at publish like cache writes; lifts realtime refusal | Playwright and `scripts/e2e-docker.sh`: one user's action updates another's view, also across a server restart |
 

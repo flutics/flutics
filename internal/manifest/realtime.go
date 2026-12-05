@@ -57,6 +57,12 @@ type CacheWrite struct {
 	SQL       string `json:"sql" yaml:"sql"`
 }
 
+// CompiledAuthorize is a channel's validated authorize select.
+type CompiledAuthorize struct {
+	SQL    string
+	Params []string
+}
+
 // CompiledPublish is a validated publish ready to execute.
 type CompiledPublish struct {
 	Channel string
@@ -77,7 +83,7 @@ const (
 	maxCacheTTL        = 24 * time.Hour
 )
 
-func validateLive(r *Result, m *Manifest, allowed map[string]bool) {
+func validateLive(r *Result, m *Manifest, allowed map[string]bool, comp *Compiled) {
 	if m.Kind == "dataset" && len(m.Cache)+len(m.Realtime) > 0 {
 		r.err("kind", "datasets cannot declare cache or realtime")
 	}
@@ -124,7 +130,9 @@ func validateLive(r *Result, m *Manifest, allowed map[string]bool) {
 			}
 			return "text"
 		}
-		compileSelect(r, p+".authorize", ch.Authorize, typeOf, declared, CheckSelect, allowed)
+		if rw, ok := compileSelect(r, p+".authorize", ch.Authorize, typeOf, declared, CheckSelect, allowed); ok {
+			comp.Authorize[ch.Name] = &CompiledAuthorize{SQL: rw.SQL, Params: rw.Names}
+		}
 	}
 }
 
