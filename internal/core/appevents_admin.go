@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/flutics/flutics/internal/cluster"
@@ -180,12 +181,17 @@ func (s *Service) ReplayEvent(ctx context.Context, wsID, eventID, actorID string
 	defer tx.Rollback(ctx)
 	// A no-op update, not just a lock: a prune already running then leaves the
 	// new row version alone.
-	locked, err := tx.Exec(ctx, `update flutics.app_events set depth = depth where workspace_id = $1 and id = $2`, wsID, eventID)
+	var typ string
+	err = tx.QueryRow(ctx, `update flutics.app_events set depth = depth where workspace_id = $1 and id = $2 returning type`, wsID, eventID).Scan(&typ)
+	if noRows(err) {
+		return 0, ErrNotFound
+	}
 	if err != nil {
 		return 0, mapPgErr(err)
 	}
-	if locked.RowsAffected() == 0 {
-		return 0, ErrNotFound
+	// A replay would repeat a user's finished action in their name.
+	if strings.HasPrefix(typ, queuePrefix) {
+		return 0, errf(409, "queued actions cannot be replayed; retry a dead delivery instead")
 	}
 	// The share locks keep a publish from removing a subscription mid-replay;
 	// taken in id order, as publish does.
