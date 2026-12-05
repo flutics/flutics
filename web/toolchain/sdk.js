@@ -105,7 +105,14 @@ window.addEventListener('keydown', (e) => {
 async function token() {
   await readyPromise;
   if (state.token && Date.now() < state.exp - 30000) return state.token;
-  const p = new Promise((r) => waiting.push(r));
+  // The shell sends no reply when its own request fails, so give up and let the caller ask again.
+  const p = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new FluticsError('No token from Flutics', 401)), 10000);
+    waiting.push(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
   post({ type: 'flutics:token-request' });
   await p;
   return state.token;

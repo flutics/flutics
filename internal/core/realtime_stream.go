@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -185,10 +186,11 @@ func (s *Service) authorizeChannel(ctx context.Context, rt *appRuntime, id *Iden
 	defer tx.Rollback(ctx)
 	var ok bool
 	if err := tx.QueryRow(ctx, fmt.Sprintf("select exists(select 1 from (%s\n) a)", ca.SQL), params...).Scan(&ok); err != nil {
-		// A select that fails for this key (class 22) or for this app (42) refuses
-		// this channel only. Anything else may pass, so it stays a server error.
+		// A select that fails for this key or this app (bad value, too many rows,
+		// bad SQL or grant, raised by a function) refuses this channel only.
+		// Anything else may pass, so it stays a server error.
 		var pe *pgconn.PgError
-		if errors.As(err, &pe) && (strings.HasPrefix(pe.Code, "22") || strings.HasPrefix(pe.Code, "42")) {
+		if errors.As(err, &pe) && slices.Contains([]string{"21", "22", "42", "P0"}, pe.Code[:2]) {
 			slog.Warn("channel authorize failed", "app", rt.Slug, "channel", channel, "code", pe.Code)
 			return false, nil
 		}

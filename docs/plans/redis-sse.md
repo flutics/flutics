@@ -264,7 +264,7 @@ a rebase.
 | P1 (done) | Realtime log: migration, publish in action paths, pruning | Rolled back actions publish nothing; per-topic order holds under concurrency |
 | P2 (done) | SSE route: auth, start cursor, replay, `gap`, wake-ups | Revocation, replay and skipped-message tests |
 | P3 (done) | Stream operations: heartbeat, deadlines, limits, drain, metering exclusion | Slow client, limit and drain tests |
-| P4 (done) | `sdk.realtime`, skill guide; prepares publish SQL at publish like cache writes; lifts realtime refusal | Playwright and `scripts/e2e-docker.sh`: one user's action updates another's view, also across a server restart |
+| P4 (done) | `sdk.realtime`, skill guide; prepares publish SQL at publish like cache writes; lifts realtime refusal | One browser run against a real server (spec not committed): one user's action updates another's view, also across a server restart. No `scripts/e2e-docker.sh` coverage |
 
 Order: R0, C1, C2, C3, Q1, Q2, P1, P2, P3, P4.
 

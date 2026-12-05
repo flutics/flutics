@@ -249,9 +249,9 @@ func TestRealtimeStream(t *testing.T) {
 	must(t, err)
 	appID := res.App.ID
 	// A deal topic is open to anyone who sees a deal titled like its key. The key
-	// "boom" makes the select fail.
+	// "boom" and "twin" make the select fail.
 	_, err = f.s.DB.Exec(ctx, `update flutics.app_versions v set manifest = jsonb_set(v.manifest, '{realtime,0,authorize}',
-		'"select 1 from deals where title = :key and 1 / (length(:key) - 4) < 9"') from flutics.apps a where a.current_version_id = v.id and a.id = $1`, appID)
+		'"select 1 from deals where title = :key and 1 / (length(:key) - 4) < 9 or (select true from generate_series(1, 2) where :key = ''twin'')"') from flutics.apps a where a.current_version_id = v.id and a.id = $1`, appID)
 	must(t, err)
 	rt, err := f.s.runtimeFor(ctx, appID)
 	must(t, err)
@@ -296,6 +296,7 @@ func TestRealtimeStream(t *testing.T) {
 		{[]RealtimeSubscription{deal("d1", ""), deal("d1", "")}, "twice"},
 		{[]RealtimeSubscription{deal("hidden", "")}, "not authorized"},
 		{[]RealtimeSubscription{deal("boom", "")}, "not authorized"},
+		{[]RealtimeSubscription{deal("twin", "")}, "not authorized"},
 		{[]RealtimeSubscription{deal("hidden", ""), {Channel: "nope"}}, "not declared"},
 	} {
 		if _, err := f.s.OpenRealtime(ctx, appID, f.bob.ID, c.subs); err == nil || !strings.Contains(err.Error(), c.want) {
