@@ -692,6 +692,7 @@ Existing per-workspace providers and tokens keep working; migration 0044 promote
 - **Org roles** (`GET/POST/PATCH/DELETE /api/v1/org/roles`): org-scoped role catalog (custom roles are org-wide; built-ins per org).
 - **Org grants** (`GET/PUT /api/v1/org/grants`): list or replace one subject’s grants at org, workspace, or folder scope (`access_grants`, dual-write to `role_bindings` when `FLUTICS_GRANTS_V2` is not `write`).
 - **Org billing** (`GET/PATCH /api/v1/org/billing`, managed cell + `FLUTICS_MANAGED_POLICY=operator`): proxies to control plane `/org/v1/orgs/{slug}/billing` with a short-lived signed assertion (`FLUTICS_CELL_BILLING_ASSERTION_KEY`, `FLUTICS_CP_ORG_ORIGIN`).
+- **Connections broker events** (`POST /_cell/v1/integrations/events`, cell mode): events the control plane forwards, signed with its key ([cell contract](docs/cell-contract-v1.md) section D). No provider handler is registered yet, so verified events get `501`.
 - **Operator logs** (`GET /_cell/v1/operator/logs`, cell mode + cell admin Bearer token): query persisted access and error logs (not exposed on `/api/v1`).
 - **`GET /api/v1/me`**: also returns `cell_mode`, `managed_policy`, and `org_permissions` (union for org API authz in the shell).
 - **Access grants (migration 0056):** scoped grant rows for org/workspace/folder RBAC.
