@@ -1,8 +1,8 @@
 # Redis cache, queues and SSE realtime
 
 Status: in progress. The manifest sections `cache:`, `realtime:` and
-`publishes:` validate (M1). Apps can write and read the cache on the
-server (C1, C2); there is no SDK method yet. A Redis outage no longer fails
+`publishes:` validate (M1). The cache is complete: actions write
+it and apps read it with `cache.get` (C1 to C3). A Redis outage no longer fails
 readiness (R0). Queues and realtime are not served. Limits are fixed starting
 values, not measurements.
 
@@ -237,7 +237,7 @@ a rebase.
 | R0 (done) | `/readyz` stays ok and reports degraded when Redis is down; limiter calls give up after 200 ms | Down and unreachable Redis tests, including total request time |
 | C1 (done) | Cache read: `shared`, app-token guard, key builder, get route | Isolation and rejection tests; outage returns a miss |
 | C2 (done) | Cache write: `caches` in action paths, entry limit; lifts refusal when Redis is set | Rolled back actions write nothing; limit and outage tests |
-| C3 | `sdk.cache`, skill guide | Browser check from a published app |
+| C3 (done) | `sdk.cache`, skill guide | Browser check from a published app |
 | Q1 | Queue: `queue: true`, `actor_id`, send route, limits, delivery as the user, replay refusal | Permission, dedupe, retry, suspended-user and republish tests |
 | Q2 | `sdk.queue`, skill guide | Browser check from a published app |
 | P1 | Realtime log: migration, publish in action paths, pruning | Rolled back actions publish nothing; per-topic order holds under concurrency |
