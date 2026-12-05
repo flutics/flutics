@@ -174,7 +174,7 @@
       <ol>
         <li><strong>Claim before starting.</strong> Run the <code>claim_item</code> action with <code>item_ref</code>, <code>plan_slug</code>, <code>item_key</code> and an <code>assignee</code> that identifies the agent (for example <code>claude-code/worktree-3</code>). The lease defaults to 120 minutes.</li>
         <li><strong>Respect the lock.</strong> If the action fails with <code>ITEM_LOCKED</code>, another agent holds the item. Pick a different item, or wait for the lease to expire. Re-claiming with the same <code>assignee</code> renews the lease.</li>
-        <li><strong>Publish progress.</strong> Use <code>set_item_status</code> for status changes and <code>add_note</code> for decisions, blockers and hand-off notes, exactly as before.</li>
+        <li><strong>Publish progress.</strong> Use <code>set_item_status</code> for status changes, with its <code>note</code> field for blockers and hand-offs. <code>add_note</code> is not an agent tool over MCP.</li>
         <li><strong>Release when done.</strong> Run <code>release_item</code> with the same <code>assignee</code> after the last status update. Expired leases free themselves.</li>
       </ol>
       <pre><code>flutics action plans claim_item --workspace main --args '{

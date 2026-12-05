@@ -236,6 +236,16 @@ func TestImportedActionsUseRegistryPolicy(t *testing.T) {
 	if got := Build(BuildInput{Perms: member(), Settings: DefaultSettings(), Apps: []App{crm, appFromYAML(t, billingYAML)}}); Find(got, "crm", Action, "billing.charge") != nil {
 		t.Fatal("imported action exposed under agent: read")
 	}
+	crm.Manifest.Agent = ""
+	if got := Build(BuildInput{Perms: member(), Settings: DefaultSettings(), Apps: []App{crm, appFromYAML(t, billingYAML)}}); Find(got, "crm", Action, "billing.charge") != nil {
+		t.Fatal("imported action exposed with importer unset")
+	}
+	unset := appFromYAML(t, billingYAML)
+	unset.Manifest.Agent = ""
+	unset.Manifest.Action("charge").Agent = nil
+	if got := Build(BuildInput{Perms: member(), Settings: DefaultSettings(), Apps: []App{appFromYAML(t, crmImporterYAML), unset}}); Find(got, "crm", Action, "billing.charge") != nil {
+		t.Fatal("imported action exposed with exporter unset")
+	}
 	crm.Manifest.Agent = manifest.AgentNone
 	if got := Build(BuildInput{Perms: member(), Settings: DefaultSettings(), Apps: []App{crm, appFromYAML(t, billingYAML)}}); Find(got, "crm", Action, "billing.charge") != nil {
 		t.Fatalf("agent: none importer exposed imports: %v", names(got))
