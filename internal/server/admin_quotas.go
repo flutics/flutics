@@ -108,10 +108,10 @@ func (s *Server) putWorkspaceQuota(c *Ctx) error {
 		return err
 	}
 	scope, scopeID := in.Scope, in.ScopeID
-	if scope == "" || scope == "workspace" {
+	switch scope {
+	case "", "workspace":
 		scope, scopeID = "workspace", c.WS.ID
-	}
-	if scope == "app" {
+	case "app":
 		apps, err := s.Svc.ListApps(c.R.Context(), c.WS.ID)
 		if err != nil {
 			return err
@@ -127,11 +127,14 @@ func (s *Server) putWorkspaceQuota(c *Ctx) error {
 			return &core.Error{Status: 404, Msg: "app not found in workspace"}
 		}
 		scopeID = found
-	}
-	if scope == "user" {
+	case "user":
 		if !s.Svc.IsMember(c.R.Context(), c.WS.ID, scopeID) {
 			return &core.Error{Status: 400, Msg: "user is not in this workspace"}
 		}
+	case "platform":
+		return &core.Error{Status: 403, Msg: "platform quotas can only be set by instance administrators"}
+	default:
+		return &core.Error{Status: 400, Msg: "scope must be workspace, app or user"}
 	}
 	if err := s.Svc.SetQuota(c.R.Context(), scope, scopeID, in.Metric, in.Limit); err != nil {
 		return err
