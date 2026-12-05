@@ -907,7 +907,9 @@ with `caches:`: each row of the select is one `key` and `value` (null deletes),
 sent after the action commits. At most 50 entries per action, 16 KiB per value
 and 1000 live entries per app (new keys beyond that are dropped). A rolled back
 action writes nothing. If Redis is down the action still succeeds and the old
-value can stay until its TTL. A namespace is per user unless it sets
+value can stay until its TTL. A full Redis refuses new entries and still takes
+deletes. Anonymous and external callers'
+actions delete entries but never store them. A namespace is per user unless it sets
 `shared: true`. Read with
 `POST /api/v1/w/{ws}/apps/{slug}/cache/{namespace}/get` (app tokens of active
 internal users only; 600 gets per user and app per minute; `{"value": null}` on a

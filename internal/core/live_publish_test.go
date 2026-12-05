@@ -53,6 +53,12 @@ actions:
     caches:
       - { namespace: team, sql: "select :pair::text as key, :value::text as value" }
       - { namespace: mine, sql: "select 'last' as key, jsonb_build_object('pair', :pair::text) as value" }
+  - id: set_then_delete
+    kind: transaction
+    mutations: [{ kind: insert, table: rates, args: { pair: gone } }]
+    caches:
+      - { namespace: team, sql: "select 'gone' as key, 'new' as value" }
+      - { namespace: team, sql: "select 'gone' as key, null::text as value" }
   - id: bulk
     kind: transaction
     args: { n: { type: int }, size: { type: int } }
@@ -101,12 +107,32 @@ func TestCacheWrites(t *testing.T) {
 	tx, err := f.s.DB.Begin(ctx)
 	must(t, err)
 	defer tx.Rollback(ctx)
-	entries, err := f.s.cacheRows(ctx, tx, rt, rt.M.Action("set_rate"), map[string]string{"pair": "A", "value": "1"}, "")
+	entries, err := f.s.cacheRows(ctx, tx, rt, rt.M.Action("set_rate"), map[string]string{"pair": "A", "value": "1"}, &Identity{Kind: "internal"})
 	must(t, err)
 	if len(entries) != 1 || !strings.HasSuffix(entries[0].key, ":team:s:A") {
 		t.Fatalf("no-user entries: %v", entries)
 	}
+	// Anonymous and external callers delete but never store.
+	for _, kind := range []string{"anonymous", "external"} {
+		who := &Identity{Kind: kind, UserID: f.owner.ID}
+		entries, err = f.s.cacheRows(ctx, tx, rt, rt.M.Action("set_rate"), map[string]string{"pair": "A", "value": "1"}, who)
+		must(t, err)
+		if len(entries) != 0 {
+			t.Fatalf("%s stored %v", kind, entries)
+		}
+		entries, err = f.s.cacheRows(ctx, tx, rt, rt.M.Action("set_rate"), map[string]string{"pair": "A"}, who)
+		must(t, err)
+		if len(entries) != 1 || entries[0].value != "" {
+			t.Fatalf("%s delete: %v", kind, entries)
+		}
+	}
 	must(t, tx.Rollback(ctx))
+
+	// The last row for a key wins, so a later delete is not undone.
+	must(t, run("set_then_delete", nil))
+	if v := get("team", "gone"); v != "" {
+		t.Fatalf("delete after write: %q", v)
+	}
 
 	// A rolled back action writes nothing.
 	for want, args := range map[string]map[string]any{
@@ -163,4 +189,50 @@ func indexKey(mr *miniredis.Miniredis) string {
 		}
 	}
 	return ""
+}
+
+const ownApp = `
+manifest: 1
+name: Own
+slug: own-app
+cache:
+  - { name: mine, ttl: 1m }
+tables:
+  notes:
+    columns: { body: { type: text }, owner_id: { type: user, default: $user_id } }
+    rls: { select: "owner_id = current_user_id()", insert: "owner_id = current_user_id()" }
+actions:
+  - id: add
+    kind: insert_data
+    table: notes
+    args: { body: {} }
+    caches:
+      - { namespace: mine, sql: "select 'all' as key, string_agg(body, ',' order by body) as value from notes" }
+`
+
+// The cache select runs under the caller's RLS and lands in the caller's entry.
+func TestCacheWritesRespectRLS(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	f.connectCache(t, miniredis.RunT(t).Addr())
+	_, err := f.publish(t, f.wsA, f.owner, strings.Replace(ownApp, "from notes", "from notes where nope", 1))
+	if err == nil || !strings.Contains(err.Error(), "action add: cache mine") {
+		t.Fatalf("bad column: %v", err)
+	}
+	res, err := f.publish(t, f.wsA, f.owner, ownApp)
+	must(t, err)
+	for _, c := range []struct {
+		u    *User
+		body string
+	}{{f.alice, "a"}, {f.bob, "b"}} {
+		_, err := f.s.RunAction(ctx, res.App.ID, "add", map[string]any{"body": c.body}, f.ident(t, c.u, f.wsA), nil)
+		must(t, err)
+	}
+	for u, want := range map[*User]string{f.alice: `"a"`, f.bob: `"b"`, f.carol: ""} {
+		v, err := f.s.CacheGet(ctx, res.App.ID, u.ID, "mine", "all")
+		must(t, err)
+		if string(v) != want {
+			t.Fatalf("%s: %q, want %q", u.Email, v, want)
+		}
+	}
 }
