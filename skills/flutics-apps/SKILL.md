@@ -368,12 +368,11 @@ not use them in an app yet.
 
 ```yaml
 cache:
-  - { name: rates, ttl: 10m, scope: app }   # ttl 1s-24h; scope user (default) | app
+  - { name: rates, ttl: 10m }               # ttl 1s-24h
 realtime:
   - name: deal
     key: true                               # one topic per key; requires authorize
     authorize: select 1 from deals where id = :key::uuid
-    require: sales                          # optional group slug
 actions:
   - id: move_deal
     # ...

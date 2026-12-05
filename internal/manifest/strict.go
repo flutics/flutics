@@ -355,6 +355,9 @@ func walkMappingList(n *yaml.Node, path string, keys map[string]bool) error {
 		return &ParseError{fmt.Sprintf("%s: expected a list (line %d)", path, n.Line)}
 	}
 	for i, it := range n.Content {
+		if it.Tag == "!!null" { // decodes to a nil entry that validation would dereference
+			return &ParseError{fmt.Sprintf("%s[%d]: is empty (line %d)", path, i, it.Line)}
+		}
 		if err := strictMappingKeys(it, fmt.Sprintf("%s[%d]", path, i), keys); err != nil {
 			return err
 		}
