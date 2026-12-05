@@ -399,10 +399,10 @@ how many queries and actions each app exposes.
 
 Exposure is the intersection of the user's permissions (`apps:read`,
 `apps:execute`), the token's scopes, the manifest `agent` flags and the
-workspace admin switches. By default (no `agent` setting, or `agent: all`) every
-query and action is exposed, so every action kind is callable by agents.
-`agent: read` exposes queries only, `agent: none` hides the app; per-item
-`agent: true|false` overrides. A call runs with the caller's permissions and row
+workspace admin switches. By default (no `agent` setting, or `agent: read`)
+agents get read-only access: queries are exposed and every action is denied.
+`agent: all` also exposes actions, `agent: none` hides the app; per-item
+`agent: true|false` overrides, so `agent: true` allows a single action. A call runs with the caller's permissions and row
 level security, like the same action in the shell. Agents also see only the
 items whose `require` group they belong to. Users who reach an app only through
 a share cannot use it over MCP. Every action tool
@@ -417,8 +417,7 @@ agent-exposed item has no description or an exposed query has no `order by`.
 
 Imported actions (`imports: [crm.create_deal]`) are tools of the importing app
 (named `<app>__crm__create_deal`, id `crm.create_deal`) and take the same path
-as local actions: the importing app must expose actions (not `agent: read` or
-`none`), the exporter must expose the action, and the
+as local actions: the importing app must set `agent: all`, the exporter must expose the action, and the
 workspace switches, `agent:app:<slug>` scopes (both apps), group requirements
 and confirmation rules apply before anything runs. Imports still need an
 approved grant; the runtime enforces that separately.
