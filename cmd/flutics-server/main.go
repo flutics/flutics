@@ -199,6 +199,17 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 	}
 	defer closeLimiter()
 	svc.Limiter.Backend = limiter
+	// One Redis client serves the cache and, when selected, rate limits.
+	redis, _ := limiter.(*ratelimit.Redis)
+	if redis == nil && cfg.RedisURL != "" {
+		if redis, err = ratelimit.NewRedis(cfg.RedisURL); err != nil {
+			return fmt.Errorf("REDIS_URL: %w", err)
+		}
+		defer redis.Close()
+	}
+	if redis != nil {
+		svc.Cache = redis.C
+	}
 
 	// Events: transactional outbox in Postgres (default) or in-process.
 	var q events.Queue
@@ -362,13 +373,7 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 	srv = server.New(svc)
 	srv.Tel, srv.Upd, srv.Node = tel, upd, node.ID
 	srv.OperatorLogs = operatorStore
-	if cfg.RedisURL != "" {
-		redis, err := ratelimit.NewRedis(cfg.RedisURL)
-		if err != nil {
-			return fmt.Errorf("REDIS_URL: %w", err)
-		}
-		defer redis.Close()
-		svc.Cache = redis.C
+	if redis != nil {
 		srv.Degraded = func(ctx context.Context) error {
 			if err := redis.Ping(ctx); err != nil {
 				return errors.New("redis unavailable")

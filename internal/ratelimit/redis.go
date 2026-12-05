@@ -3,6 +3,7 @@ package ratelimit
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"net"
 	"time"
 
@@ -23,8 +24,8 @@ const RedisTimeout = 200 * time.Millisecond
 // NewRedis connects with a redis:// or rediss:// URL.
 func NewRedis(url string) (*Redis, error) {
 	opt, err := redis.ParseURL(url)
-	if err != nil {
-		return nil, err
+	if err != nil { // the parse error can quote the URL, password included
+		return nil, errors.New("not a valid redis:// or rediss:// URL")
 	}
 	opt.DialTimeout = RedisTimeout
 	opt.ReadTimeout = RedisTimeout

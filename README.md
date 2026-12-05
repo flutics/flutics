@@ -1383,7 +1383,7 @@ Settings. Upgrade every instance before rotating.
 | `FLUTICS_DB_IAM_AUTH`, `FLUTICS_DB_REGION` | `false`; region defaults to `AWS_REGION` (RDS IAM tokens, TLS required) |
 | `FLUTICS_DB_ALLOW_INSECURE` | `false`; with `FLUTICS_ENV=production`, allows `sslmode=disable` on a private network (logs a warning) |
 | `FLUTICS_BOOTSTRAP_ADMIN_EMAIL`, `FLUTICS_BOOTSTRAP_ADMIN_PASSWORD` | unset; first start on an empty DB creates org, workspace and Owner (no demo data). Credentials are validated before any writes; bootstrap runs in one transaction and reuses an existing org/workspace slug left by a failed attempt. Optional `FLUTICS_BOOTSTRAP_ORG`, `FLUTICS_BOOTSTRAP_WORKSPACE`. Also `flutics-server -bootstrap-admin`. |
-| `REDIS_URL` or `FLUTICS_REDIS_URL` | unset; `redis://` or `rediss://` (TLS) for shared rate limits and quota counters |
+| `REDIS_URL` or `FLUTICS_REDIS_URL` | unset; `redis://` or `rediss://` (TLS) for shared rate limits, quota counters and the app cache. An invalid URL stops startup |
 | `FLUTICS_RATE_LIMIT_BACKEND` | `auto` (Redis when `REDIS_URL` is set; Postgres when `FLUTICS_ENV=production`; else in-memory); `postgres`, `redis`, or `memory` |
 | `FLUTICS_AUDIT_RETENTION_DAYS` | `365` (default audit window when no Settings → Data retention override) |
 | `FLUTICS_QUOTA_STORAGE_BYTES`, `FLUTICS_QUOTA_UPLOAD_COUNT`, `FLUTICS_QUOTA_ROWS_PER_TABLE` | `0` = unlimited platform defaults; override per scope in `flutics.quotas` (platform scope: instance administrators only) |

@@ -72,6 +72,25 @@ func TestCacheGet(t *testing.T) {
 		}
 	}
 
+	// A share-only user may read; creating the share revokes older tokens.
+	old := token(e.users["outsider"].ID, appID)
+	must(t, e.svc.SetSharingEnabled(ctx, e.wsA.ID, true))
+	if st := e.login("admin").do("POST", scopedAppAPI("ws-a", "fixture-crm", "/shares"),
+		map[string]any{"subject_type": "user", "subject_id": e.users["outsider"].ID}, nil); st != 200 {
+		t.Fatalf("share: %d", st)
+	}
+	if st, _ := get(old, "team", "k"); st != 401 {
+		t.Fatalf("revoked token: %d", st)
+	}
+	if st, v := get(token(e.users["outsider"].ID, appID), "team", "k"); st != 200 || v == nil {
+		t.Fatalf("share-only user: %d %v", st, v)
+	}
+	member, viewer = token(e.users["member"].ID, appID), token(e.users["viewer"].ID, appID)
+
+	svcToken, _, err := e.svc.CreateServiceToken(ctx, e.wsA.ID, e.users["owner"].ID, "svc", []string{"apps:read"})
+	must(t, err)
+	svcClient := e.anon()
+	svcClient.bearer = svcToken
 	pat, _, err := e.svc.CreateAPIToken(ctx, e.users["member"].ID, e.wsA.ID, "pat", []string{"apps:read"}, 0)
 	must(t, err)
 	patClient := e.anon()
@@ -80,14 +99,19 @@ func TestCacheGet(t *testing.T) {
 	must(t, err)
 	_, err = e.svc.DB.Exec(ctx, `update flutics.users set kind = 'external' where id = $1`, ext.ID)
 	must(t, err)
+	noAccess, err := e.svc.CreateUser(ctx, e.org, "none@t.test", "none", pw, "local", nil)
+	must(t, err)
 	suspended := token(e.users["builder"].ID, appID)
-	must(t, e.svc.SetUserStatus(ctx, e.users["builder"].ID, "suspended"))
+	// Status changed directly, so the token stays unrevoked and the route's own check runs.
+	_, err = e.svc.DB.Exec(ctx, `update flutics.users set status = 'suspended' where id = $1`, e.users["builder"].ID)
+	must(t, err)
 	for name, c := range map[string]*client{
 		"session cookie":  e.login("member"),
 		"pat":             patClient,
+		"service token":   svcClient,
 		"other app":       token(e.users["member"].ID, "00000000-0000-0000-0000-000000000001"),
 		"anonymous token": token("", appID),
-		"no access":       token(e.users["outsider"].ID, appID),
+		"no access":       token(noAccess.ID, appID),
 		"external":        token(ext.ID, appID),
 		"suspended":       suspended,
 		"no credentials":  e.anon(),
