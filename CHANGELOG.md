@@ -17,7 +17,7 @@
 - **MCP:** `?tools=apps` now lists every per-app tool, and `describe_app` and `search_apps` cover apps past the 60-tool cap.
 
 ### Added
-- **App queue:** actions with `queue: true` can be sent over `POST …/apps/{slug}/queue/{action}` and run later through the app-event dispatcher as the sending user, whose access is checked again at every run. Optional `dedupe_key`; queued actions cannot be replayed. Migration `0066`. The SDK call follows.
+- **App queue:** actions with `queue: true` can be sent over `POST …/apps/{slug}/queue/{action}` and run later through the app-event dispatcher as the sending user, whose access is checked again at every run. Optional `dedupe_key`; queued actions cannot be replayed. Migration `0066`. Apps send with `queue.send(action, args, { dedupeKey })` from `@flutics/sdk`.
 - **App cache:** with `REDIS_URL` set, apps can declare `cache:` namespaces (optionally `shared: true`), write them from actions with `caches:` after commit, and read them over `POST …/cache/{namespace}/get`. Apps read with `cache.get(namespace, key)` from `@flutics/sdk`. With `REDIS_URL` set, an invalid URL now stops startup also when rate limits use Postgres or memory.
 - **Manifest:** `cache:`, `realtime:` and action `publishes:` are validated. Publishing an app that declares `realtime:` is refused until the server serves it.
 - **App events:** workspace admins (`workspaces:update`) can list event types,
