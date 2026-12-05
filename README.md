@@ -914,8 +914,8 @@ actions delete entries but never store them. A namespace is per user unless it s
 `POST /api/v1/w/{ws}/apps/{slug}/cache/{namespace}/get` (app tokens of active
 internal users only; 600 gets per user and app per minute; `{"value": null}` on a
 miss or a Redis outage). `flutics_cache_errors_total` counts failed reads and
-writes (`op` = `get`, `set`) and dropped entries (`limit`). There is no SDK
-method yet.
+writes (`op` = `get`, `set`) and dropped entries (`limit`). Apps read with
+`cache.get(namespace, key)` from `@flutics/sdk`.
 
 `realtime:` and action `publishes:` are validated, but the server refuses to
 publish apps that declare `realtime:`, and `cache:` without `REDIS_URL`. Plan:

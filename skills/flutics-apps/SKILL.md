@@ -363,7 +363,18 @@ imports:
 
 ## Cache and realtime
 
-`cache:` works on servers with Redis. There is no SDK method yet.
+`cache:` works on servers with Redis. Read it from the frontend:
+
+```ts
+import { cache } from '@flutics/sdk';
+
+const rate = await cache.get('fx', 'EURUSD'); // value, or null on a miss or outage
+if (rate === null) { /* read it with a query instead */ }
+```
+
+Reads work for signed-in internal users only (anonymous and external callers get
+an error), 600 per user and app per minute. There is no browser write.
+
 `realtime:` and an action's `publishes:` pass `flutics validate`, but publishing
 an app that declares `realtime:` fails until the server implements it.
 
