@@ -262,15 +262,16 @@ actions:
 ### Agent access
 
 Every published query and action can become a typed MCP tool named
-`<app-slug>__<id>`. The default exposes every query and action. Set
-`agent: read` to expose queries only (an action sharing a query's id gets an
-`_action` suffix on its tool name), or `agent: none` to hide the app from
-agents. Per item, `agent: true|false` overrides the app default. Agents act as
+`<app-slug>__<id>`. The default is read-only: queries are exposed, actions are
+denied. Set `agent: all` to allow every action, `agent: true` on an action to
+allow just that one, or `agent: none` to hide the app from agents. Per item,
+`agent: true|false` overrides the app default. An exposed action sharing a
+query's id gets an `_action` suffix on its tool name. Agents act as
 the signed-in user: permissions, `require` groups and RLS apply. For a `file`
 argument, agents call `upload_file` and pass the returned id.
 
 ```yaml
-agent: all                  # all (default) | read | none
+agent: read                 # read (default) | all | none
 
 queries:
   - id: my_open_deals
@@ -310,9 +311,9 @@ actions:
   access → Confirm destructive actions**) makes the server ask the MCP client
   to confirm before running it.
 - Imported actions are tools of the importing app (for example
-  `<app>__crm__create_deal`). Both apps must allow it: neither the importer nor
-  the exporter may hide actions (`agent: read` or `none`, or `agent: false` on
-  the exported action). Workspace switches, `agent:app:<slug>` scopes (both apps),
+  `<app>__crm__create_deal`). Both apps must allow it: the importer needs
+  `agent: all`, and the exporter must expose the action (`agent: all` or
+  `agent: true` on it). Workspace switches, `agent:app:<slug>` scopes (both apps),
   group requirements and confirmation rules apply just like local actions.
 - Workspace admins can turn agent access off, turn writes off, or hide one app
   under **Settings → Workspace → Agent access**. Tokens can be limited with

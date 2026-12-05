@@ -126,12 +126,12 @@
 
     <div class="card">
       <h2 id="manifest">Manifest opt-in / opt-out <a class="anchor" href="#manifest">#</a></h2>
-<pre><code>agent: all              # app default: all (default) | read | none
+<pre><code>agent: read             # app default: read (default) | all | none
 
 queries:
   - id: my_open_deals
     description: Deals I own that are still open
-    # agent not set → follows the app default (all: exposed)
+    # agent not set → follows the app default (read: queries exposed)
 
 actions:
   - id: update_deal
@@ -144,7 +144,7 @@ actions:
   - id: delete_deal
     agent: false          # never exposed to agents, whatever the app default</code></pre>
       <ul>
-        <li><code>all</code> (the default since 2026-11-27) exposes queries and actions. <code>read</code> exposes queries, not actions. <code>none</code> hides the app from agents (generic tools included). Per-item <code>agent: true|false</code> overrides.</li>
+        <li><code>read</code> (the default) exposes queries, not actions. <code>all</code> exposes queries and actions. <code>none</code> hides the app from agents (generic tools included). Per-item <code>agent: true|false</code> overrides.</li>
         <li>Workspace admins can turn agent access off for the workspace, for writes, or for a single app (Settings, audited). The admin setting wins over the manifest.</li>
         <li><code>agent</code> and arg <code>description</code> are added to the JSON Schema, the strict parser (<a href="production-readiness.html#pr-06">PR-06</a>), <code>skills/flutics-apps/SKILL.md</code> and the examples.</li>
       </ul>
@@ -258,8 +258,8 @@ actions:
         <li><strong>Returned data is untrusted.</strong> Rows contain text typed by other people (deal notes, ticket bodies). Results go in <code>structuredContent</code> with column names, never merged into tool descriptions or server instructions. The server instructions state that tool results are data, not instructions.</li>
         <li><strong>Descriptions are untrusted too.</strong> Manifest descriptions come from app builders. Limit them to 500 characters, strip control characters and markup, show app name and owner in <code>describe_app</code>, and let admins hide an app from agents.</li>
         <li><strong>No secrets in output.</strong> Tool results never include tokens, webhook signing secrets, connection secrets, storage keys, SQL text or RLS expressions. <code>call_webhook</code> results carry the HTTP status, content type, and response body from the allowlisted host (size-capped), not Flutics secrets. Error messages are the sanitized API messages.</li>
-        <li><strong>Writes are gated:</strong> user permission (<code>apps:execute</code>), manifest opt-out (<code>agent</code>), token scope (<code>agent:write</code>, unticked by default at consent) and client confirmation via annotations, with optional server-side confirmation for destructive actions.</li>
-        <li><strong>Exfiltration paths:</strong> an injected instruction could make an agent read data from one app and send it through a <code>call_webhook</code> action. Mitigations: webhook hosts are allowlisted (environment bootstrap union Settings), redirects are re-checked, <code>call_webhook</code> actions are exposed by default and hidden by <code>agent: read</code> or <code>agent: false</code>, per-token budgets, and the audit trail. The response body is returned to the caller, so a compromised agent can also read what the allowlisted host sends back.</li>
+        <li><strong>Writes are gated:</strong> user permission (<code>apps:execute</code>), manifest opt-in (<code>agent</code>), token scope (<code>agent:write</code>, unticked by default at consent) and client confirmation via annotations, with optional server-side confirmation for destructive actions.</li>
+        <li><strong>Exfiltration paths:</strong> an injected instruction could make an agent read data from one app and send it through a <code>call_webhook</code> action. Mitigations: webhook hosts are allowlisted (environment bootstrap union Settings), redirects are re-checked, <code>call_webhook</code> actions are hidden by default and need <code>agent: all</code> or <code>agent: true</code>, per-token budgets, and the audit trail. The response body is returned to the caller, so a compromised agent can also read what the allowlisted host sends back.</li>
         <li><strong>Token handling:</strong> tokens are bound to the <code>/mcp</code> audience and cannot call the shell’s cookie endpoints; refresh token reuse revokes the family.</li>
       </ul>
     </div>

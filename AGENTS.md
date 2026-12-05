@@ -146,7 +146,8 @@ flutics action plans claim_item --workspace main --args '{
   120).
 - The item reference is the plan slug plus the item key (`roadmap:PR-16`,
   `production-readiness:PR-13`); items without a key use a slug of the title.
-- **Publish progress** with `set_item_status` and `add_note` as usual, and set
+- **Publish progress** with `set_item_status` (its `note` field carries
+  blockers and hand-offs; `add_note` is not an agent tool over MCP), and set
   the status to `in_progress` when you start.
 - **Release when you finish** (or hand off):
 
