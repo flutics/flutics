@@ -22,7 +22,14 @@ const (
 	realtimeReplay = 50 * time.Minute
 	// realtimeMinRead spaces the reads of a stream, combining wake-ups.
 	realtimeMinRead = time.Second
+
+	maxRealtimeUserStreams = 10 // per instance
+	maxRealtimeStreams     = 1000
 )
+
+// realtimeHeartbeat is how often a stream reads without a wake-up, in case one
+// was lost, and shows the client it is alive. A variable for tests.
+var realtimeHeartbeat = 20 * time.Second
 
 // RealtimeSubscription is one requested or accepted topic. A cursor is the last
 // seq seen and a time before which no later message was created.
@@ -73,10 +80,26 @@ type RealtimeStream struct {
 	Accepted, Gaps []RealtimeSubscription
 }
 
-// realtimeHub finds the streams a notification wakes.
+// realtimeHub counts the open streams and finds those a notification wakes.
 type realtimeHub struct {
 	mu     sync.Mutex
 	topics map[string]map[*RealtimeStream]bool
+	open   int
+	users  map[string]int // open streams by user
+}
+
+func (h *realtimeHub) acquire(userID string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.open >= maxRealtimeStreams || h.users[userID] >= maxRealtimeUserStreams {
+		return &Error{Status: 429, Code: "rate_limited", Msg: "too many open realtime streams", RetryAfter: 30}
+	}
+	if h.users == nil {
+		h.users = map[string]int{}
+	}
+	h.open++
+	h.users[userID]++
+	return nil
 }
 
 // WakeRealtime wakes the streams following a topic. An empty topic, sent after a
@@ -166,7 +189,7 @@ func (s *Service) authorizeChannel(ctx context.Context, rt *appRuntime, id *Iden
 // OpenRealtime checks the subscriptions and fixes where each starts. A missing or
 // old cursor starts at the topic's newest message and is a gap. The caller must
 // Close the stream.
-func (s *Service) OpenRealtime(ctx context.Context, appID, userID string, subs []RealtimeSubscription) (*RealtimeStream, error) {
+func (s *Service) OpenRealtime(ctx context.Context, appID, userID string, subs []RealtimeSubscription) (_ *RealtimeStream, err error) {
 	if len(subs) == 0 || len(subs) > maxRealtimeSubs {
 		return nil, errf(400, "subscribe takes 1 to %d subscriptions", maxRealtimeSubs)
 	}
@@ -180,10 +203,18 @@ func (s *Service) OpenRealtime(ctx context.Context, appID, userID string, subs [
 	}
 	st := &RealtimeStream{s: s, appID: appID, userID: userID, topics: map[string]*realtimeTopic{},
 		wake: make(chan struct{}, 1), dirty: map[string]bool{}, Accepted: []RealtimeSubscription{}}
+	// The slot is taken first, so concurrent requests cannot pass the limit.
+	if err := s.realtime.acquire(userID); err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			st.Close()
+		}
+	}()
 	for _, sub := range subs {
 		ok, err := s.authorizeChannel(ctx, rt, id, sub.Channel, sub.Key)
 		if err != nil {
-			st.Close()
 			return nil, err
 		}
 		if !ok {
@@ -191,7 +222,6 @@ func (s *Service) OpenRealtime(ctx context.Context, appID, userID string, subs [
 		}
 		name := message{channel: sub.Channel, key: sub.Key}.topic(appID)
 		if st.topics[name] != nil {
-			st.Close()
 			return nil, errf(400, "channel %s is subscribed twice", sub.Channel)
 		}
 		t := &realtimeTopic{channel: sub.Channel, key: sub.Key}
@@ -212,7 +242,6 @@ func (s *Service) OpenRealtime(ctx context.Context, appID, userID string, subs [
 				where org_id = $1 and app_id = $2 and channel = $3 and key = $4`, rt.OrgID, appID, t.channel, t.key).Scan(&t.after)
 		}
 		if err != nil {
-			st.Close()
 			return nil, mapPgErr(err)
 		}
 		// A caught-up cursor is issued anew, so a quiet topic does not age into a gap.
@@ -244,11 +273,15 @@ func (st *RealtimeStream) register(topic string) {
 	h.topics[topic][st] = true
 }
 
-// Close stops wake-ups.
+// Close stops wake-ups and frees the stream's slot. Call it once.
 func (st *RealtimeStream) Close() {
 	h := &st.s.realtime
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.open--
+	if h.users[st.userID]--; h.users[st.userID] == 0 {
+		delete(h.users, st.userID)
+	}
 	for name := range st.topics {
 		delete(h.topics[name], st)
 		if len(h.topics[name]) == 0 {
@@ -259,18 +292,29 @@ func (st *RealtimeStream) Close() {
 
 // Run replays each topic from its cursor and then follows it, until ctx ends,
 // send fails or the caller loses access to a topic. Nothing is queued: the next
-// read waits for send to return, and send holds no database connection.
+// read waits for send to return, and send holds no database connection. A send
+// without messages is a heartbeat.
 func (st *RealtimeStream) Run(ctx context.Context, send func([]RealtimeMessage) error) error {
+	beat := time.NewTicker(realtimeHeartbeat)
+	defer beat.Stop()
 	for {
+		due := false
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-st.wake:
+		case <-beat.C:
+			due = true
+			st.mu.Lock()
+			for name := range st.topics {
+				st.dirty[name] = true
+			}
+			st.mu.Unlock()
 		}
 		read := time.Now()
 		msgs, err := st.read(ctx)
 		full := len(msgs) == realtimeBatch
-		if err == nil && len(msgs) > 0 {
+		if err == nil && (due || len(msgs) > 0) {
 			err = send(msgs)
 		}
 		if ctx.Err() != nil {

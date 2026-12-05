@@ -4,8 +4,11 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +17,10 @@ import (
 
 	"github.com/flutics/flutics/internal/auth"
 	"github.com/flutics/flutics/internal/cluster"
+	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/metrics"
+	"github.com/flutics/flutics/internal/org"
+	"github.com/flutics/flutics/internal/testdb"
 )
 
 func TestRealtimeRoute(t *testing.T) {
@@ -114,5 +121,95 @@ func TestRealtimeRoute(t *testing.T) {
 	in.Scan()
 	if name, _ := next(); name != "" || in.Err() != nil {
 		t.Fatalf("stream did not end with the token: %q %v", name, in.Err())
+	}
+
+	// A client that stops reading is dropped once a write misses its deadline.
+	realtimeWriteTimeout = 500 * time.Millisecond
+	t.Cleanup(func() { realtimeWriteTimeout = 10 * time.Second })
+	_, err = e.svc.DB.Exec(ctx, `insert into flutics.realtime_messages(org_id, app_id, channel, data, created_at)
+		select $1, $2, 'news', jsonb_build_object('pad', repeat('x', 8000)), clock_timestamp() from generate_series(1, 4000)`, orgID, appID)
+	must(t, err)
+	live := token(e.users["member"].ID, appID)
+	body = fmt.Sprintf(`{"subscribe":[{"channel":"news","cursor":"0.%d"}]}`, time.Now().Unix()) // 32 MB to replay
+	slow := post(live)
+	defer slow.Body.Close()
+	time.Sleep(3 * time.Second) // reading nothing: the socket buffers fill
+	read := make(chan int64, 1)
+	go func() {
+		n, _ := io.Copy(io.Discard, slow.Body)
+		read <- n
+	}()
+	select {
+	case n := <-read:
+		if n >= 4000*8000 {
+			t.Fatalf("the slow client got all %d bytes", n)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the slow client was not dropped")
+	}
+
+	// Shutdown ends open streams and refuses new ones.
+	body = `{"subscribe":[{"channel":"news"}]}`
+	open := post(live)
+	defer open.Body.Close()
+	drained := make(chan error, 1)
+	go func() {
+		_, err := io.Copy(io.Discard, open.Body)
+		drained <- err
+	}()
+	e.server.CloseStreams()
+	select {
+	case err := <-drained:
+		must(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("stream outlived shutdown")
+	}
+	refused := post(live)
+	refused.Body.Close()
+	if refused.StatusCode != 503 {
+		t.Fatalf("subscribe during shutdown: %d", refused.StatusCode)
+	}
+
+	// The streams were counted as requests, not as latency: only the refusals
+	// above were timed.
+	rec := httptest.NewRecorder()
+	metrics.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/metrics", nil))
+	counts := map[string]int{}
+	for _, line := range strings.Split(rec.Body.String(), "\n") {
+		if strings.Contains(line, `/realtime"`) && !strings.Contains(line, "_bucket") {
+			name, _, _ := strings.Cut(line, "{")
+			n, _ := strconv.Atoi(line[strings.LastIndex(line, " ")+1:])
+			if strings.HasSuffix(name, "_total") || strings.HasSuffix(name, "_count") {
+				counts[name] += n
+			}
+		}
+	}
+	if got := counts["flutics_http_requests_total"] - counts["flutics_http_request_duration_seconds_count"]; got != 3 {
+		t.Fatalf("untimed requests %d, want the 3 streams: %v", got, counts)
+	}
+}
+
+func TestRealtimeCellMetering(t *testing.T) {
+	pool, cfg, st := testdb.Open(t, "realtime_meter")
+	ctx := org.WithContext(context.Background(), org.DefaultID)
+	acme, _ := org.ParseID("00000000-0000-0000-0000-000000000020")
+	_, err := pool.Exec(ctx, `insert into flutics.orgs (id, slug, name, status) values ($1,'acme','Acme','active') on conflict do nothing`, acme.String())
+	must(t, err)
+	cfg.Cell.Mode = true
+	cfg.Cell.BaseDomain = "cells.test"
+	svc := core.New(pool, st, cfg)
+	h := New(svc).orgMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.(*statusWriter).stream = true
+		_, _ = w.Write([]byte("ok"))
+	}))
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.Host = "acme.cells.test"
+	h.ServeHTTP(&statusWriter{ResponseWriter: httptest.NewRecorder()}, req)
+	win := time.Now().UTC().Truncate(time.Minute)
+	must(t, svc.Meter.Flush(org.WithSystem(context.Background()), win))
+	var meters string
+	must(t, pool.QueryRow(ctx, `select coalesce(string_agg(meter, ',' order by meter), '') from flutics.meter_events where org_id = $1`, acme.String()).Scan(&meters))
+	if meters != "egress_gb" {
+		t.Fatalf("a stream metered %q, want egress only", meters)
 	}
 }
