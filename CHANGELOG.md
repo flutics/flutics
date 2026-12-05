@@ -7,6 +7,7 @@
 - **MCP:** more workspaces can pass the 60 per-app tool cap. The default list then holds the generic tools and pinned apps only; use `?tools=apps` for every tool.
 
 ### Fixed
+- **Manifest:** `SELECT INTO` is now rejected in manifest SQL, and an empty list item (such as `emits: [null]`) is a parse error instead of a crash.
 - **Quotas (security):** a workspace admin could set platform-scope quotas, which cap every workspace in the org, through `PUT /api/v1/workspaces/{ws}/quotas`. That route now accepts only workspace, app and user scopes; platform quotas need an instance administrator (`PUT /api/v1/admin/quotas`). After upgrading, instance administrators should check `GET /api/v1/admin/quotas?scope=platform` and set any unexpected limit to `0` (no limit).
 - **Actions:** large integer and decimal arguments keep every digit instead of being rounded through floating point.
 - **Sharing:** apps can read the views they import: the importer's runtime role now gets `USAGE` on the exporter's view schema. Upgrading alone does not fix installs: run `flutics-server -repair` once, or republish the exporting or importing app (cells with a non-inheriting migrator: republish).
@@ -15,6 +16,7 @@
 - **MCP:** `?tools=apps` now lists every per-app tool, and `describe_app` and `search_apps` cover apps past the 60-tool cap.
 
 ### Added
+- **Manifest:** `cache:`, `realtime:` and action `publishes:` are validated. Publishing an app that declares them is refused until the server serves them.
 - **App events:** workspace admins (`workspaces:update`) can list event types,
   subscriptions and dead deliveries, pause and resume subscriptions, retry and
   replay over `/api/v1/workspaces/{ws}/app-events`; finished events are pruned

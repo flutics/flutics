@@ -54,6 +54,9 @@ var (
 	secretRefKeys     = yamlAllowedKeys(SecretRef{})
 	emitKeys          = yamlAllowedKeys(Emit{})
 	subscriptionKeys  = yamlAllowedKeys(Subscription{})
+	cacheKeys         = yamlAllowedKeys(CacheNamespace{})
+	channelKeys       = yamlAllowedKeys(Channel{})
+	publishKeys       = yamlAllowedKeys(Publish{})
 	emailTemplateKeys = yamlAllowedKeys(EmailTemplate{})
 )
 
@@ -93,6 +96,12 @@ func strictParse(root *yaml.Node) error {
 		return err
 	}
 	if err := walkSubscribes(yamlMappingChild(root, "subscribes")); err != nil {
+		return err
+	}
+	if err := walkMappingList(yamlMappingChild(root, "cache"), "cache", cacheKeys); err != nil {
+		return err
+	}
+	if err := walkMappingList(yamlMappingChild(root, "realtime"), "realtime", channelKeys); err != nil {
 		return err
 	}
 	if err := walkExports(yamlMappingChild(root, "exports")); err != nil {
@@ -290,6 +299,9 @@ func walkActions(n *yaml.Node) error {
 		if err := walkMappingList(yamlMappingChild(it, "emits"), path+".emits", emitKeys); err != nil {
 			return err
 		}
+		if err := walkMappingList(yamlMappingChild(it, "publishes"), path+".publishes", publishKeys); err != nil {
+			return err
+		}
 		lim := yamlMappingChild(it, "limits")
 		if lim != nil && lim.Kind != yaml.ScalarNode {
 			if err := strictMappingKeys(lim, path+".limits", actionLimitsKeys); err != nil {
@@ -343,6 +355,9 @@ func walkMappingList(n *yaml.Node, path string, keys map[string]bool) error {
 		return &ParseError{fmt.Sprintf("%s: expected a list (line %d)", path, n.Line)}
 	}
 	for i, it := range n.Content {
+		if it.Tag == "!!null" { // decodes to a nil entry that validation would dereference
+			return &ParseError{fmt.Sprintf("%s[%d]: is empty (line %d)", path, i, it.Line)}
+		}
 		if err := strictMappingKeys(it, fmt.Sprintf("%s[%d]", path, i), keys); err != nil {
 			return err
 		}

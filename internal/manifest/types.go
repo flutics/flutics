@@ -19,22 +19,24 @@ type Manifest struct {
 	Toolchain   string `json:"toolchain"`
 	// Agent is the app-wide default for agent exposure: read (queries only),
 	// all (queries and actions) or none. Empty means read.
-	Agent          string           `json:"agent,omitempty" yaml:"agent"`
-	Owners         []string         `json:"owners,omitempty"`
-	Connections    []*Connection    `json:"connections,omitempty"`
-	Secrets        []*SecretRef     `json:"secrets,omitempty" yaml:"secrets"`
-	Sequences      []Sequence       `json:"sequences,omitempty" yaml:"sequences"`
-	StateMachines  []StateMachine   `json:"state_machines,omitempty"`
-	Tables         []*Table         `json:"tables"`
-	Queries        []*Query         `json:"queries"`
-	Actions        []*Action        `json:"actions"`
-	Exports        []*Export        `json:"exports"`
-	Imports        []string         `json:"imports,omitempty"`
-	Subscribes     []*Subscription  `json:"subscribes,omitempty" yaml:"subscribes"`
-	Uploads        *Uploads         `json:"uploads,omitempty" yaml:"uploads"`
-	EmailTemplates []*EmailTemplate `json:"email_templates,omitempty" yaml:"email_templates"`
-	Access         Access           `json:"access,omitempty"`
-	Permissions    []string         `json:"permissions,omitempty" yaml:"permissions"`
+	Agent          string            `json:"agent,omitempty" yaml:"agent"`
+	Owners         []string          `json:"owners,omitempty"`
+	Connections    []*Connection     `json:"connections,omitempty"`
+	Secrets        []*SecretRef      `json:"secrets,omitempty" yaml:"secrets"`
+	Sequences      []Sequence        `json:"sequences,omitempty" yaml:"sequences"`
+	StateMachines  []StateMachine    `json:"state_machines,omitempty"`
+	Tables         []*Table          `json:"tables"`
+	Queries        []*Query          `json:"queries"`
+	Actions        []*Action         `json:"actions"`
+	Exports        []*Export         `json:"exports"`
+	Imports        []string          `json:"imports,omitempty"`
+	Subscribes     []*Subscription   `json:"subscribes,omitempty" yaml:"subscribes"`
+	Cache          []*CacheNamespace `json:"cache,omitempty" yaml:"cache"`
+	Realtime       []*Channel        `json:"realtime,omitempty" yaml:"realtime"`
+	Uploads        *Uploads          `json:"uploads,omitempty" yaml:"uploads"`
+	EmailTemplates []*EmailTemplate  `json:"email_templates,omitempty" yaml:"email_templates"`
+	Access         Access            `json:"access,omitempty"`
+	Permissions    []string          `json:"permissions,omitempty" yaml:"permissions"`
 }
 
 // Access declares whether an app may be shared with external users or opened anonymously.
@@ -197,6 +199,7 @@ type Action struct {
 	Audit          *ActionAudit       `json:"audit,omitempty" yaml:"audit"`
 	AfterCommit    []*AfterCommitStep `json:"after_commit,omitempty" yaml:"after_commit"`
 	Emits          []*Emit            `json:"emits,omitempty" yaml:"emits"`
+	Publishes      []*Publish         `json:"publishes,omitempty" yaml:"publishes"`
 }
 
 // AfterCommitStep runs after the transaction commits (via the outbox worker).
