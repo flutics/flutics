@@ -57,6 +57,7 @@ var (
 	cacheKeys         = yamlAllowedKeys(CacheNamespace{})
 	channelKeys       = yamlAllowedKeys(Channel{})
 	publishKeys       = yamlAllowedKeys(Publish{})
+	cacheWriteKeys    = yamlAllowedKeys(CacheWrite{})
 	emailTemplateKeys = yamlAllowedKeys(EmailTemplate{})
 )
 
@@ -300,6 +301,9 @@ func walkActions(n *yaml.Node) error {
 			return err
 		}
 		if err := walkMappingList(yamlMappingChild(it, "publishes"), path+".publishes", publishKeys); err != nil {
+			return err
+		}
+		if err := walkMappingList(yamlMappingChild(it, "caches"), path+".caches", cacheWriteKeys); err != nil {
 			return err
 		}
 		lim := yamlMappingChild(it, "limits")

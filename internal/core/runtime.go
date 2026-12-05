@@ -915,6 +915,10 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 	if err := s.writeEvents(ctx, tx, rt, a, binds); err != nil {
 		return nil, err
 	}
+	cached, err := s.cacheRows(ctx, tx, rt, a, binds, id)
+	if err != nil {
+		return nil, err
+	}
 	afterCommit, err := emit(ctx, tx, res)
 	if err != nil {
 		return nil, err
@@ -923,6 +927,7 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 		return nil, mapPgErr(err)
 	}
 	afterCommit()
+	s.writeCache(ctx, rt, cached)
 	for _, fid := range consumedFiles {
 		s.MarkUploadConsumed(ctx, fid)
 	}

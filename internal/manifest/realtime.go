@@ -40,6 +40,21 @@ type Publish struct {
 	SQL     string `json:"sql" yaml:"sql"`
 }
 
+// CacheWrite stores or deletes cache entries after an action commits. SQL runs
+// under the app role in the action's transaction; every row (key, value) is one
+// entry, and a null value deletes it.
+type CacheWrite struct {
+	Namespace string `json:"namespace" yaml:"namespace"`
+	SQL       string `json:"sql" yaml:"sql"`
+}
+
+// CompiledCacheWrite is a validated cache write ready to execute.
+type CompiledCacheWrite struct {
+	Namespace string
+	SQL       string
+	Params    []string
+}
+
 const (
 	maxCacheNamespaces = 20
 	maxChannels        = 20
@@ -113,5 +128,26 @@ func validatePublishes(r *Result, p string, a *Action, m *Manifest, vars, allowe
 			r.err(pp+".channel", "%q is not declared in realtime", pub.Channel)
 		}
 		compileSelect(r, pp+".sql", pub.SQL, typeOf, declared, CheckAssertSelect, allowed)
+	}
+}
+
+// validateCaches compiles an action's cache writes. vars are the transaction step variables.
+func validateCaches(r *Result, p string, a *Action, m *Manifest, vars, allowed map[string]bool, comp *Compiled) {
+	if len(a.Caches) == 0 {
+		return
+	}
+	if a.Kind == "call_webhook" {
+		r.err(p+".caches", "call_webhook actions have no transaction to cache from")
+		return
+	}
+	typeOf, declared := actionBindings(a, vars)
+	for i, c := range a.Caches {
+		cp := fmt.Sprintf("%s.caches[%d]", p, i)
+		if m.CacheNamespace(c.Namespace) == nil {
+			r.err(cp+".namespace", "%q is not declared in cache", c.Namespace)
+		}
+		if rw, ok := compileSelect(r, cp+".sql", c.SQL, typeOf, declared, CheckAssertSelect, allowed); ok {
+			comp.Caches[a.ID] = append(comp.Caches[a.ID], &CompiledCacheWrite{Namespace: c.Namespace, SQL: rw.SQL, Params: rw.Names})
+		}
 	}
 }
