@@ -248,9 +248,10 @@ func TestRealtimeStream(t *testing.T) {
 	res, err := f.publish(t, f.wsA, f.owner, liveApp)
 	must(t, err)
 	appID := res.App.ID
-	// A deal topic is open to anyone who sees a deal titled like its key.
+	// A deal topic is open to anyone who sees a deal titled like its key. The key
+	// "boom" makes the select fail.
 	_, err = f.s.DB.Exec(ctx, `update flutics.app_versions v set manifest = jsonb_set(v.manifest, '{realtime,0,authorize}',
-		'"select 1 from deals where title = :key"') from flutics.apps a where a.current_version_id = v.id and a.id = $1`, appID)
+		'"select 1 from deals where title = :key and 1 / (length(:key) - 4) < 9"') from flutics.apps a where a.current_version_id = v.id and a.id = $1`, appID)
 	must(t, err)
 	rt, err := f.s.runtimeFor(ctx, appID)
 	must(t, err)
@@ -294,6 +295,7 @@ func TestRealtimeStream(t *testing.T) {
 		{[]RealtimeSubscription{{Channel: "news", Key: "x"}}, "has no keys"},
 		{[]RealtimeSubscription{deal("d1", ""), deal("d1", "")}, "twice"},
 		{[]RealtimeSubscription{deal("hidden", "")}, "not authorized"},
+		{[]RealtimeSubscription{deal("boom", "")}, "not authorized"},
 		{[]RealtimeSubscription{deal("hidden", ""), {Channel: "nope"}}, "not declared"},
 	} {
 		if _, err := f.s.OpenRealtime(ctx, appID, f.bob.ID, c.subs); err == nil || !strings.Contains(err.Error(), c.want) {
@@ -360,7 +362,7 @@ func TestRealtimeStream(t *testing.T) {
 	// A new subscription is a gap and starts after what is there; a topic the
 	// caller may not see is left out.
 	move("d1", 1)
-	st := open(f.bob.ID, deal("d1", ""), deal("hidden", ""), deal("a b", ""), RealtimeSubscription{Channel: "nope"})
+	st := open(f.bob.ID, deal("d1", ""), deal("hidden", ""), deal("boom", ""), deal("a b", ""), RealtimeSubscription{Channel: "nope"})
 	if len(st.Accepted) != 1 || len(st.Gaps) != 1 || st.Accepted[0].Cursor == "" {
 		t.Fatalf("accepted %v gaps %v", st.Accepted, st.Gaps)
 	}

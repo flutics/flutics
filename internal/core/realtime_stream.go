@@ -4,13 +4,16 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/flutics/flutics/internal/rbac"
 )
@@ -182,7 +185,14 @@ func (s *Service) authorizeChannel(ctx context.Context, rt *appRuntime, id *Iden
 	defer tx.Rollback(ctx)
 	var ok bool
 	if err := tx.QueryRow(ctx, fmt.Sprintf("select exists(select 1 from (%s\n) a)", ca.SQL), params...).Scan(&ok); err != nil {
-		return false, mapPgErr(err)
+		// A select that fails for this key (class 22) or for this app (42) refuses
+		// this channel only. Anything else may pass, so it stays a server error.
+		var pe *pgconn.PgError
+		if errors.As(err, &pe) && (strings.HasPrefix(pe.Code, "22") || strings.HasPrefix(pe.Code, "42")) {
+			slog.Warn("channel authorize failed", "app", rt.Slug, "channel", channel, "code", pe.Code)
+			return false, nil
+		}
+		return false, err
 	}
 	return ok, nil
 }
