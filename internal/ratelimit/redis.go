@@ -16,9 +16,9 @@ type Redis struct {
 	Prefix string
 }
 
-// redisTimeout bounds each Redis call, dial and retries included. A request
+// RedisTimeout bounds each Redis call, dial and retries included. A request
 // that checks several limits waits that long for each.
-const redisTimeout = 200 * time.Millisecond
+const RedisTimeout = 200 * time.Millisecond
 
 // NewRedis connects with a redis:// or rediss:// URL.
 func NewRedis(url string) (*Redis, error) {
@@ -26,12 +26,12 @@ func NewRedis(url string) (*Redis, error) {
 	if err != nil {
 		return nil, err
 	}
-	opt.DialTimeout = redisTimeout
-	opt.ReadTimeout = redisTimeout
-	opt.WriteTimeout = redisTimeout
+	opt.DialTimeout = RedisTimeout
+	opt.ReadTimeout = RedisTimeout
+	opt.WriteTimeout = RedisTimeout
 	opt.ContextTimeoutEnabled = true
 	if opt.TLSConfig != nil { // go-redis dials TLS without the context
-		opt.Dialer = (&tls.Dialer{NetDialer: &net.Dialer{Timeout: redisTimeout, KeepAlive: 5 * time.Minute}, Config: opt.TLSConfig}).DialContext
+		opt.Dialer = (&tls.Dialer{NetDialer: &net.Dialer{Timeout: RedisTimeout, KeepAlive: 5 * time.Minute}, Config: opt.TLSConfig}).DialContext
 	}
 	return &Redis{C: redis.NewClient(opt), Prefix: "flutics:rl:"}, nil
 }
@@ -53,7 +53,7 @@ func (r *Redis) Kind() string { return "redis" }
 
 func (r *Redis) Allow(ctx context.Context, key string, n int, per time.Duration) (bool, error) {
 	t, tau := gcra(n, per)
-	ctx, cancel := context.WithTimeout(ctx, redisTimeout)
+	ctx, cancel := context.WithTimeout(ctx, RedisTimeout)
 	defer cancel()
 	v, err := gcraScript.Run(ctx, r.C, []string{r.Prefix + SpecKey(key, n, per)}, t, tau).Int()
 	if err != nil {
@@ -63,7 +63,7 @@ func (r *Redis) Allow(ctx context.Context, key string, n int, per time.Duration)
 }
 
 func (r *Redis) Ping(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, redisTimeout)
+	ctx, cancel := context.WithTimeout(ctx, RedisTimeout)
 	defer cancel()
 	return r.C.Ping(ctx).Err()
 }
