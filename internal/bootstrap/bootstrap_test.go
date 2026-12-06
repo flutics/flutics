@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"context"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"testing"
 
 	"github.com/flutics/flutics/internal/core"
@@ -22,10 +23,9 @@ func TestBootstrapAdmin_idempotent(t *testing.T) {
 	if err := Run(ctx, svc, opt); err != nil {
 		t.Fatal(err)
 	}
-	var users, orgs, workspaces int
-	pool.QueryRow(ctx, `select count(*) from flutics.users`).Scan(&users)
-	pool.QueryRow(ctx, `select count(*) from flutics.orgs`).Scan(&orgs)
-	pool.QueryRow(ctx, `select count(*) from flutics.workspaces`).Scan(&workspaces)
+	var orgs int
+	pool.QueryRow(ctx, `select count(*) from flutics.orgs where slug = 'my-org'`).Scan(&orgs)
+	users, workspaces := orgCount(t, pool, "my-org", "users"), orgCount(t, pool, "my-org", "workspaces")
 	if users != 1 || orgs != 1 || workspaces != 1 {
 		t.Fatalf("counts users=%d orgs=%d workspaces=%d", users, orgs, workspaces)
 	}
@@ -37,8 +37,7 @@ func TestBootstrapAdmin_idempotent(t *testing.T) {
 	if err := Run(ctx, svc, opt); err != nil {
 		t.Fatal(err)
 	}
-	pool.QueryRow(ctx, `select count(*) from flutics.users`).Scan(&users)
-	if users != 1 {
+	if users = orgCount(t, pool, "my-org", "users"); users != 1 {
 		t.Fatalf("second bootstrap run created users: %d", users)
 	}
 }
@@ -55,11 +54,10 @@ func TestBootstrapAdmin_shortPasswordLeavesNoRows(t *testing.T) {
 	if err == nil || err.Error() != "FLUTICS_BOOTSTRAP_ADMIN_PASSWORD must be at least 8 characters" {
 		t.Fatalf("Run: %v", err)
 	}
-	var orgs, users int
-	pool.QueryRow(ctx, `select count(*) from flutics.orgs`).Scan(&orgs)
-	pool.QueryRow(ctx, `select count(*) from flutics.users`).Scan(&users)
-	if orgs != 0 || users != 0 {
-		t.Fatalf("bootstrap must leave no rows on validation failure: orgs=%d users=%d", orgs, users)
+	var orgs int
+	pool.QueryRow(ctx, `select count(*) from flutics.orgs where slug = 'organization'`).Scan(&orgs)
+	if orgs != 0 {
+		t.Fatalf("bootstrap must leave no rows on validation failure: orgs=%d", orgs)
 	}
 }
 
@@ -80,12 +78,11 @@ func TestBootstrapAdmin_reusesExistingOrg(t *testing.T) {
 	if err := Run(ctx, svc, opt); err != nil {
 		t.Fatal(err)
 	}
-	var orgs, users, workspaces int
+	var orgs int
 	var reusedID string
-	pool.QueryRow(ctx, `select count(*) from flutics.orgs`).Scan(&orgs)
+	pool.QueryRow(ctx, `select count(*) from flutics.orgs where slug = 'organization'`).Scan(&orgs)
 	pool.QueryRow(ctx, `select id from flutics.orgs where slug = 'organization'`).Scan(&reusedID)
-	pool.QueryRow(ctx, `select count(*) from flutics.users`).Scan(&users)
-	pool.QueryRow(ctx, `select count(*) from flutics.workspaces`).Scan(&workspaces)
+	users, workspaces := orgCount(t, pool, "organization", "users"), orgCount(t, pool, "organization", "workspaces")
 	if orgs != 1 || reusedID != orgID || users != 1 || workspaces != 1 {
 		t.Fatalf("orgs=%d reused=%s want %s users=%d workspaces=%d", orgs, reusedID, orgID, users, workspaces)
 	}
@@ -103,4 +100,23 @@ func TestBootstrapAdmin_skipsWithoutCredentials(t *testing.T) {
 	if users != 0 {
 		t.Fatalf("expected no users, got %d", users)
 	}
+}
+
+// orgCount counts rows of table (users or workspaces) visible to the RLS-bound app role inside the org with slug.
+func orgCount(t *testing.T, pool *pgxpool.Pool, slug, table string) int {
+	t.Helper()
+	ctx := context.Background()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	var n int
+	if err := tx.QueryRow(ctx, `select set_config('flutics.org_id', (select id::text from flutics.orgs where slug = $1), true)`, slug).Scan(new(string)); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.QueryRow(ctx, `select count(*) from flutics.`+table).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
 }

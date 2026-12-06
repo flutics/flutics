@@ -9,6 +9,7 @@ import (
 
 	"github.com/flutics/flutics/internal/auth"
 	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/org"
 	"github.com/flutics/flutics/internal/rbac"
 	"github.com/jackc/pgx/v5"
 )
@@ -53,12 +54,20 @@ func Run(ctx context.Context, s *core.Service, opt Options) error {
 	}
 	defer tx.Rollback(ctx)
 
-	if err := rbac.EnsureBuiltins(ctx, tx); err != nil {
-		return err
-	}
 	orgID, err := ensureOrg(ctx, tx, orgSlug, orgName)
 	if err != nil {
 		return fmt.Errorf("bootstrap org: %w", err)
+	}
+	// The app role is subject to RLS; scope this transaction to the new org so the user, workspace and bindings insert.
+	if _, err := tx.Exec(ctx, `select set_config('flutics.org_id', $1, true)`, orgID); err != nil {
+		return fmt.Errorf("bootstrap org scope: %w", err)
+	}
+	oid, err := org.ParseID(orgID)
+	if err != nil {
+		return err
+	}
+	if err := rbac.EnsureBuiltins(org.WithContext(ctx, oid), tx); err != nil {
+		return err
 	}
 	userID, err := ensureBootstrapUser(ctx, tx, orgID, email, password)
 	if err != nil {
@@ -72,7 +81,7 @@ func Run(ctx context.Context, s *core.Service, opt Options) error {
 		return err
 	}
 	var ownerRoleID string
-	if err := tx.QueryRow(ctx, `select id from flutics.roles where workspace_id is null and lower(name) = 'owner'`).Scan(&ownerRoleID); err != nil {
+	if err := tx.QueryRow(ctx, `select id from flutics.roles where workspace_id is null and org_id = $1 and lower(name) = 'owner'`, orgID).Scan(&ownerRoleID); err != nil {
 		return err
 	}
 	if err := bindRole(ctx, s, tx, orgID, wsID, ownerRoleID, userID); err != nil {
@@ -153,12 +162,12 @@ func ensureBootstrapUser(ctx context.Context, tx pgx.Tx, orgID, email, password 
 }
 
 func ensureWorkspace(ctx context.Context, tx pgx.Tx, orgID, name, slug, creatorID string) (string, error) {
-	if _, err := tx.Exec(ctx, `insert into flutics.workspaces(org_id, slug, name, created_by) values ($1,$2,$3,$4) on conflict (slug) do nothing`,
+	if _, err := tx.Exec(ctx, `insert into flutics.workspaces(org_id, slug, name, created_by) values ($1,$2,$3,$4) on conflict (org_id, slug) do nothing`,
 		orgID, slug, name, creatorID); err != nil {
 		return "", err
 	}
 	var id string
-	if err := tx.QueryRow(ctx, `select id from flutics.workspaces where slug = $1`, slug).Scan(&id); err != nil {
+	if err := tx.QueryRow(ctx, `select id from flutics.workspaces where org_id = $1 and slug = $2`, orgID, slug).Scan(&id); err != nil {
 		return "", err
 	}
 	return id, nil

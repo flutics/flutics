@@ -6,6 +6,7 @@ import (
 
 	"github.com/flutics/flutics/internal/bootstrap"
 	"github.com/flutics/flutics/internal/core"
+	orgpkg "github.com/flutics/flutics/internal/org"
 	"github.com/flutics/flutics/internal/rbac"
 	"github.com/flutics/flutics/internal/testdb"
 )
@@ -36,9 +37,23 @@ func TestFreshEmptyDBBootstrapInstanceAdmin(t *testing.T) {
 		t.Fatal(err)
 	}
 	var uid string
-	if err := pool.QueryRow(ctx, `select id::text from flutics.users where lower(email) = lower($1)`, email).Scan(&uid); err != nil {
+	var oidStr string
+	tx, err := pool.Begin(ctx)
+	if err != nil {
 		t.Fatal(err)
 	}
+	defer tx.Rollback(ctx)
+	if err := tx.QueryRow(ctx, `select set_config('flutics.org_id', (select id::text from flutics.orgs where slug = 'org'), true)`).Scan(&oidStr); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.QueryRow(ctx, `select id::text from flutics.users where lower(email) = lower($1)`, email).Scan(&uid); err != nil {
+		t.Fatal(err)
+	}
+	oid, err := orgpkg.ParseID(oidStr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx = orgpkg.WithContext(ctx, oid)
 	if !s.IsInstanceAdmin(ctx, uid) {
 		t.Fatal("bootstrap user should be instance admin")
 	}
