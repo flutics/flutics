@@ -173,6 +173,15 @@ func TestValidationErrors(t *testing.T) {
         set:
           title: "x"
 `, "only insert and sequence.next mutations support into")
+	expectErr(t, base+`actions:
+  - id: tx
+    kind: transaction
+    mutations:
+      - kind: insert
+        table: items
+        set:
+          title: "x"
+`, "is only valid on update")
 }
 
 func TestCoerce(t *testing.T) {
