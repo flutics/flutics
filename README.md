@@ -980,7 +980,7 @@ channel's `authorize` select decides who may follow a key; it runs as the
 subscriber. `require: <group>` limits a channel to members of a workspace group. The stream is server-sent events on
 `POST /api/v1/w/{ws}/apps/{slug}/realtime` (app tokens of active internal users
 only), ends with the app token and is reopened by the SDK. Limits: 20 topics per
-app page, 10 streams per user and 1000 per instance. A proxy in front must not
+app page, 10 streams per user, 200 per org and 1000 per instance. A proxy in front must not
 buffer the response or cut it off sooner than every 20 s of silence, and should
 speak HTTP/2 to browsers, because HTTP/1.1 allows about 6 connections per origin
 and each open app holds one.

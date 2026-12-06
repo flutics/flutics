@@ -270,8 +270,9 @@ Order: R0, C1, C2, C3, Q1, Q2, P1, P2, P3, P4.
 
 ## Later
 
-Not needed for a first working version: org quotas and `flutics.quotas`
-overrides for these features; cache byte budgets and per-app op budgets;
+Not needed for a first working version: configurable org quotas and
+`flutics.quotas` overrides for these features (a fixed 200 streams per org per
+instance is in); cache byte budgets and per-app op budgets;
 `require` on cache namespaces; external and anonymous users; browser
 cache writes or publish; server-side cache reads; cache purge on app delete;
 queue results, status, delay and ordering; a Redis ready-set for the
