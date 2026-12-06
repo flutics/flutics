@@ -43,6 +43,7 @@ func TestValidateCacheAndRealtime(t *testing.T) {
 		{"realtime:\n  - { name: order, authorize: \"select 1 from orders where ref = :key\" }", ok, "not declared"},
 		{"realtime:\n  - { name: order, authorize: \"select 1 from orders for update\" }", ok, "realtime.order.authorize"},
 		{"realtime:\n  - { name: order, authorize: \"select 1 into zz from orders\" }", ok, "SELECT INTO"},
+		{"realtime:\n  - { name: order, require: Not A Slug }", ok, "realtime.order.require"},
 		{"kind: dataset\n" + liveSections, ok, "datasets"},
 	} {
 		m, err := Parse([]byte(strings.NewReplacer("EXTRA", c.extra, "SQL", c.sql).Replace(liveManifest)))
