@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.8.10 — 2026-12-06
+
+Includes `subscribes:` in manifests, app events state, the app queue, realtime and cache, the read-only agent default and the GitHub repository links.
+
 ### Changed
 - **SDK:** calls fail after 10s without an app token instead of waiting forever.
 - **Readiness:** a Redis outage no longer fails `/readyz`. It answers `200` with `ready (degraded: redis unavailable)` and sets the new `flutics_degraded` gauge. Redis calls give up after 200 ms (before: 1 to 2 s). Load balancers keep instances in service; alert on the gauge instead.
