@@ -1142,6 +1142,9 @@ func validateTransactionAction(r *Result, p string, a *Action, m *Manifest, tabl
 				stepVars[mu.Into] = true
 			}
 		case "insert", "merge":
+			if len(mu.Set) > 0 {
+				r.err(mp+".set", "is only valid on update; use args: for %s", mu.Kind)
+			}
 			if mu.Into != "" {
 				if mu.Kind != "insert" {
 					r.err(mp+".into", "only insert and sequence.next mutations support into")

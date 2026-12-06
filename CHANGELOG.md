@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fixed
+- **Manifest:** a transaction `insert` or `merge` mutation with `set:` is rejected at publish (use `args:`); before, it published and failed at run time.
+
 ### Added
 - **Cell API:** read-only `GET /_cell/v1/orgs/{slug}/groups`, `/roles` and `/effective-grants` so the control plane can show org permissions.
 
