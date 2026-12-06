@@ -38,3 +38,13 @@ Org = `{"id","slug","name","status","created_at"}` (RFC 3339 UTC). MeterEvent = 
 ## C. Meter events (cell → control plane, pull)
 
 Core records usage per org into an append-only table and exposes it via `GET /meters` (A). v1 emits at least: `vcpu_seconds` (request + query/action wall time × 1, per minute window), `db_storage_gb_hours` (per org app-schema size, hourly sample), `egress_gb` (response bytes, per minute window). Other meters may emit zero. Core never rates or prices.
+
+## D. Connections broker (cell ↔ control plane)
+
+One provider app (Meta, GitHub) serves all cells; the control plane holds its credentials.
+
+**Cell → control plane.** `<control-plane origin>/integrations/{provider}/…` with `Authorization: Bearer <JWS>`: the org assertion cells already sign for the org API (alg `EdDSA`, `kid` = `cell_id`, lifetime ≤ 60 s, `aud` = `FLUTICS_CP_ISSUER` without a trailing slash, `sub` = the acting user id, `org`, `org_id`, single-use `jti`) plus `body_sha256` = hex SHA-256 of the raw request body (empty body included). `perms` per route: `POST connect`, `GET connections`, `POST disconnect` → `integrations:manage`; `POST messages` → `integrations:send`; `POST source` → `integrations:source`; `POST status` → `integrations:status`. Errors: `{"error":"<code>"}`.
+
+**Control plane → cell.** `POST /_cell/v1/integrations/events`, `Authorization: Bearer <JWS>` signed with a key in `FLUTICS_CP_PUBLIC_KEYS`. Header: alg `EdDSA`, `kid`, `typ` = `flutics-cell-request+jwt`. Claims: `iss` = `FLUTICS_CP_ISSUER`, `aud` = `cell:<FLUTICS_CELL_ID>`, `cell_id`, `org`, `org_id`, `body_sha256`, `iat`, `exp` (≤ 60 s, 30 s skew), `jti` (uuid, single use). Body `{"provider","org","org_id","account_id","delivery_id","event":{}}`; `org` and `org_id` must equal the claims and name an active org. Delivery is at least once and repeats `delivery_id`; the cell deduplicates. A retry is signed anew with a new `jti`: the cell spends a `jti` before it handles the event.
+Answers: 204 stored; 401 bad signature, claim, body hash or reused `jti`; 403 unknown or inactive org; 413 body over 5 MiB; 501 `unsupported` when the cell has no handler for the provider; 500 not stored. The control plane treats every non-2xx as not delivered.
+
