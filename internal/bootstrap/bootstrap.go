@@ -40,7 +40,7 @@ func Run(ctx context.Context, s *core.Service, opt Options) error {
 		return nil
 	}
 
-	orgName, orgSlug, wsName, wsSlug, err := resolveNames(opt)
+	orgName, _, wsName, wsSlug, err := resolveNames(opt)
 	if err != nil {
 		return err
 	}
@@ -54,7 +54,7 @@ func Run(ctx context.Context, s *core.Service, opt Options) error {
 	}
 	defer tx.Rollback(ctx)
 
-	orgID, err := ensureOrg(ctx, tx, orgSlug, orgName)
+	orgID, err := ensureOrg(ctx, tx, orgName)
 	if err != nil {
 		return fmt.Errorf("bootstrap org: %w", err)
 	}
@@ -130,13 +130,16 @@ func validateBootstrap(email, password, wsName, wsSlug string) error {
 	return nil
 }
 
-func ensureOrg(ctx context.Context, tx pgx.Tx, slug, name string) (string, error) {
-	if _, err := tx.Exec(ctx, `insert into flutics.orgs(slug, name) values ($1,$2) on conflict (slug) do nothing`, slug, name); err != nil {
+// ensureOrg names the default org. Single-tenant requests resolve to it (org.DefaultID), so the
+// bootstrap admin must live there or password login cannot see the user under RLS.
+func ensureOrg(ctx context.Context, tx pgx.Tx, name string) (string, error) {
+	id := org.DefaultID.String()
+	tag, err := tx.Exec(ctx, `update flutics.orgs set name = $2 where id = $1`, id, name)
+	if err != nil {
 		return "", err
 	}
-	var id string
-	if err := tx.QueryRow(ctx, `select id from flutics.orgs where slug = $1`, slug).Scan(&id); err != nil {
-		return "", err
+	if tag.RowsAffected() != 1 {
+		return "", fmt.Errorf("default org %s is missing", id)
 	}
 	return id, nil
 }
