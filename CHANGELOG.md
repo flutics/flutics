@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- **Cell API:** read-only `GET /_cell/v1/orgs/{slug}/groups`, `/roles` and `/effective-grants` so the control plane can show org permissions.
+
 ## 1.8.12 — 2026-12-06
 
 ### Fixed
