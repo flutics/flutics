@@ -9,6 +9,7 @@ import {
 } from '../../pages/settings';
 import { SecretsAdmin } from '../secrets';
 import { ServiceTokensAdmin } from '../serviceTokens';
+import { GitHubAdmin } from '../github';
 
 registerSettingsPage({
   section: 'workspace',
@@ -47,6 +48,15 @@ registerSettingsPage({
   order: 45,
   visible: () => true,
   element: () => <ServiceTokensAdmin />,
+});
+
+registerSettingsPage({
+  section: 'workspace',
+  key: 'github',
+  label: 'GitHub',
+  order: 47,
+  visible: (c) => !!c.me.cell_mode,
+  element: () => <GitHubAdmin />,
 });
 
 registerSettingsPage({

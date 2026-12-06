@@ -510,7 +510,8 @@ A cell connected to a control plane can publish an app when a linked GitHub
 branch is pushed. The cell holds no GitHub credential: it needs
 `FLUTICS_CP_ISSUER`, `FLUTICS_CELL_ID`, `FLUTICS_CP_ORG_ORIGIN` (or
 `FLUTICS_CP_ADMIN_ORIGIN`) and `FLUTICS_CELL_BILLING_ASSERTION_KEY`, and the
-control plane must have its GitHub App enabled. There is no settings UI yet.
+control plane must have its GitHub App enabled. The UI is under Settings →
+Workspace → GitHub.
 
 | Route (browser session) | Who |
 |---|---|
