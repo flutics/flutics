@@ -173,6 +173,17 @@ func TestPushPublishesLinkedApp(t *testing.T) {
 		t.Fatalf("other slug: %+v", l)
 	}
 
+	// Raw SQL run at publish is refused, and the live version stays.
+	for _, field := range []string{"migrate", "post_migrate", "hooks"} {
+		x.files["flutics.yaml"] = strings.Replace(pushedManifest, "    rls:\n", "    "+field+": [\"select 1\"]\n    rls:\n", 1)
+		if l := x.deploy(); l.Status != "failed" || !strings.Contains(l.Error, "tables.notes."+field+": raw SQL") {
+			t.Fatalf("%s: %+v", field, l)
+		}
+	}
+	if n := x.liveVersions(); n != 1 {
+		t.Fatalf("versions = %d, want 1", n)
+	}
+
 	// A destructive migration is refused and the live version stays.
 	x.files["flutics.yaml"] = strings.Replace(pushedManifest, "      body:  { type: text }\n", "", 1)
 	if l := x.deploy(); l.Status != "failed" || !strings.HasPrefix(l.Error, "publish:") {

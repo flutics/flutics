@@ -231,6 +231,9 @@ func (s *Service) deploy(ctx context.Context, orgID org.ID, j *job) (outcome, er
 	if m.Slug != j.link.AppSlug {
 		return out, permanent("%s names app %q, but this link deploys %q", manifest, m.Slug, j.link.AppSlug)
 	}
+	if err := refuseRawSQL(m); err != nil {
+		return out, err
+	}
 	bundle, err := bundler.BuildFiles(files, true)
 	if err != nil {
 		return out, permanent("build: %v", err)
@@ -249,4 +252,19 @@ func (s *Service) deploy(ctx context.Context, orgID org.ID, j *job) (outcome, er
 		s.OnPublish()
 	}
 	return out, nil
+}
+
+// refuseRawSQL stops the manifest fields that run free-form SQL at publish with
+// the publisher's rights (table migrate, post_migrate and hooks). A push may
+// carry them only through the CLI, where a person publishes them. Query, action
+// and policy SQL stays: it runs later under the app's own restricted role.
+func refuseRawSQL(m *flm.Manifest) error {
+	for _, t := range m.Tables {
+		for field, stmts := range map[string][]string{"migrate": t.Migrate, "post_migrate": t.PostMigrate, "hooks": t.Hooks} {
+			if len(stmts) > 0 {
+				return permanent("tables.%s.%s: raw SQL is not allowed in a repository deploy; publish it with the CLI", t.Name, field)
+			}
+		}
+	}
+	return nil
 }

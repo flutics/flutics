@@ -521,6 +521,9 @@ control plane must have its GitHub App enabled. There is no settings UI yet.
 - A push publishes the head of the branch: `flutics.yaml` and `src/` of the
   directory, bundled on the server (no npm, at most 200 files, 1 MiB each,
   4 MiB together). The manifest's `slug` must equal the link's `app_slug`.
+- A manifest with a table `migrate`, `post_migrate` or `hooks` is refused: that
+  SQL runs at publish with the publisher's rights, so publish it with the CLI.
+  Query, action and policy SQL is allowed (it runs as the app's own role).
 - It publishes like `flutics publish` without `--force`, with only
   `apps:create` and `apps:update`. A failure leaves the live version alone; the
   list route shows it and GitHub gets a `flutics/deploy` commit status.
