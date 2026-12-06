@@ -116,6 +116,12 @@ func TestAppEventsOrderToCash(t *testing.T) {
 	if len(dead) != 1 || dead[0].App != "billing" || dead[0].LastError == nil || overview("billing").Dead != 1 {
 		t.Fatalf("dead letters %+v", dead)
 	}
+	if s := overview("billing"); s.LastStatus != "dead" || s.LastRunAt == nil {
+		t.Fatalf("billing last run %+v", s)
+	}
+	if s := overview("inventory"); s.LastStatus != "done" || s.LastRunAt == nil {
+		t.Fatalf("inventory last run %+v", s)
+	}
 	// Another workspace cannot see or touch it.
 	if other, err := f.s.EventDeliveries(ctx, f.wsB.ID, "dead", 0); err != nil || len(other) != 0 {
 		t.Fatalf("leaked %v %v", other, err)

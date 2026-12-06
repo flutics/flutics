@@ -506,6 +506,10 @@ Placeholders: `{{event.id|type|source|time|subject|correlationid}}`,
 `{{data.x}}`, `{{item.x}}`, `{{uuid:a,b}}`. A value that is exactly one
 placeholder keeps its type (lists, numbers) and is omitted when missing.
 
+An automations page reads `GET {api}/apps/{slug}/app-events` with the app token
+(user needs `workspaces:update`): subscriptions with counters, `last_run_at` and
+`last_status`. See docs/app-events.md.
+
 Delivery is at least once with retries and a dead state. An assertion failing
 with code `DUPLICATE` or `ALREADY_APPLIED` counts as success; any other failure
 is retried. To deliver to an outside system, subscribe a `call_webhook` action

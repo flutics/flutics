@@ -117,6 +117,7 @@
         <li class="checked">Remote MCP ergonomics: <code>Retry-After</code> and a retry hint on 429, optional <code>workspace</code> for a bound token, <code>describe_app</code>, <code>publish_app</code> <code>can_manage</code>, signed <code>next_cursor</code> paging and trimmed dry-run output; arg and query descriptions reach the generated MCP schemas</li>
         <li class="checked">App-row deletion archives rows on authorized real <code>DELETE</code>, hides them from reads/exports, and purges them after a fixed 30 days; expired FK children are removed before parents</li>
         <li class="checked">Cross-app view imports are readable: the importer’s runtime role gets <code>USAGE</code> on the exporter’s view schema (existing installs: <code>flutics-server -repair</code> or republish)</li>
+        <li><strong>Scheduled actions:</strong> jobs are queued actions (<code>queue: true</code>); nothing runs an action on a timer, so periodic work needs an outside caller. See <code>docs/app-events.md</code>.</li>
         <li><strong>Cache, queues and realtime:</strong> <code>cache:</code>, <code>queue:</code> and <code>realtime:</code> in the manifest, with <code>cache.get</code>, <code>queue.send</code> and <code>realtime.subscribe</code> in the SDK. Plan in <code>docs/plans/redis-sse.md</code>.</li>
       </ul>
     </div>
