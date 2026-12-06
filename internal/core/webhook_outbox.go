@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/url"
 	"strings"
 
@@ -38,11 +39,23 @@ func (s *Service) renderSyncWebhookRequest(ctx context.Context, rt *appRuntime, 
 	return urlS, body, hdrs, sign, nil
 }
 
-func (s *Service) deliverEventWebhook(ctx context.Context, ev events.Event, _ int) error {
+// codeSecretUnset marks a vault secret that is declared but has no value.
+const codeSecretUnset = "secret_unset"
+
+func (s *Service) deliverEventWebhook(ctx context.Context, ev events.Event, attempt int) error {
 	if ev.Delivery == nil || ev.Delivery.Webhook == nil {
 		return nil
 	}
 	w := ev.Delivery.Webhook
+	err := s.sendEventWebhook(ctx, ev, w)
+	if e, ok := AsError(err); ok && w.Optional && e.Code == codeSecretUnset {
+		slog.Info("optional webhook skipped: secret not configured", "event", ev.ID, "app", w.AppSlug, "action", w.ActionID, "msg", e.Msg)
+		return nil
+	}
+	return err
+}
+
+func (s *Service) sendEventWebhook(ctx context.Context, ev events.Event, w *events.EventWebhook) error {
 	rt, err := s.runtimeFor(ctx, ev.AppID)
 	if err != nil {
 		return err
@@ -59,7 +72,8 @@ func (s *Service) deliverEventWebhook(ctx context.Context, ev events.Event, _ in
 		}
 		body = []byte(rendered)
 	}
-	headers := map[string]string{}
+	// The event id is stable across retries so receivers can deduplicate.
+	headers := map[string]string{"Flutics-Delivery": ev.ID}
 	for k, v := range w.Headers {
 		rv, err := s.applySecretMarkers(ctx, rt, v, w.SecretSlots, w.SecretSlotContext, "webhook")
 		if err != nil {
@@ -135,6 +149,7 @@ func (s *Service) enqueueAfterCommitWebhooks(ctx context.Context, tx pgx.Tx, rt 
 					AppSlug:           rt.Slug,
 					ActionID:          a.ID,
 					CorrelationID:     correlationID,
+					Optional:          step.Webhook.Optional,
 				},
 			},
 		}

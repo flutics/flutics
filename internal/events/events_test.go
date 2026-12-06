@@ -71,3 +71,20 @@ func TestInProcessDropsAfterMaxDeliveries(t *testing.T) {
 		t.Fatalf("attempts = %d", attempts)
 	}
 }
+
+func TestOutboxRetryScheduleSpansHours(t *testing.T) {
+	var total time.Duration
+	for a := 1; a < OutboxMaxDeliveries; a++ {
+		d := outboxBackoff(a)
+		if d <= 0 || (a > 1 && d < outboxBackoff(a-1)) {
+			t.Fatalf("attempt %d: backoff %v must be positive and non-decreasing", a, d)
+		}
+		total += d
+	}
+	if total < 6*time.Hour || total > 12*time.Hour {
+		t.Fatalf("outbox keeps retrying for %v, want 6h-12h", total)
+	}
+	if outboxBackoff(1000) != outboxBackoff(OutboxMaxDeliveries-1) || outboxBackoff(0) != outboxBackoff(1) {
+		t.Fatal("out-of-range attempts must clamp")
+	}
+}

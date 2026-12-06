@@ -858,7 +858,37 @@ func validateArg(r *Result, p string, a *Arg, m *Manifest) {
 
 var signNameRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
 
+func validateHook(r *Result, p string, a *Action, m *Manifest) {
+	if a.Hook == nil {
+		return
+	}
+	declared := false
+	for _, sr := range m.Secrets {
+		if sr != nil && sr.Name == a.Hook.Secret {
+			declared = true
+		}
+	}
+	if !declared {
+		r.err(p+".hook.secret", "must name a secret declared under secrets:")
+	}
+	if a.Kind == "call_webhook" {
+		r.err(p+".hook", "call_webhook actions cannot be hooks")
+	}
+	if a.AllowAnonymous || a.AllowExternal {
+		r.err(p+".hook", "hook actions cannot set allow_anonymous or allow_external")
+	}
+	for _, e := range m.Exports {
+		if e.Kind == "action" && e.Name == a.ID {
+			r.err(p+".hook", "hook actions cannot be exported")
+		}
+	}
+}
+
 func validateAction(r *Result, p string, a *Action, m *Manifest, tables map[string]*Table, seqNames map[string]bool, allowed map[string]bool, comp *Compiled) {
+	validateHook(r, p, a, m)
+	if a.Kind == "call_webhook" && a.Request != nil && a.Request.Optional {
+		r.err(p+".request.optional", "only after_commit webhooks can be optional")
+	}
 	switch a.Kind {
 	case "transaction":
 		validateTransactionAction(r, p, a, m, tables, seqNames, allowed, comp)
