@@ -148,9 +148,10 @@ func (s *Server) acceptInvite(c *Ctx) error {
 // per client IP, successful ones are limited per app.
 func (s *Server) hookAction(c *Ctx) error {
 	ctx := c.R.Context()
+	// Unknown workspace, app and bad signature look the same to a caller.
 	ws, err := s.Svc.GetWorkspace(ctx, c.Param("ws"))
 	if err != nil {
-		return err
+		return &core.Error{Status: 401, Msg: "invalid signature"}
 	}
 	a, err := s.Svc.FindAppInWorkspace(ctx, core.WorkspaceID(ws.ID), c.Param("slug"))
 	if err != nil {
