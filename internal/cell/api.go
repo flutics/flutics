@@ -22,6 +22,8 @@ type Admin struct {
 	Svc          *core.Service
 	TokenSHA256  []byte
 	OperatorLogs *opslog.Store
+	// Integrations handles events the control plane forwards, by provider name.
+	Integrations map[string]IntegrationHandler
 }
 
 func (a *Admin) authorize(r *http.Request) bool {
@@ -61,6 +63,7 @@ func (a *Admin) Mount(mux *http.ServeMux, cellMode bool) {
 	mux.HandleFunc("GET /_cell/v1/session/handoff", a.handoffPage)
 	mux.HandleFunc("POST /_cell/v1/session/handoff", a.handoffPost)
 	mux.HandleFunc("GET /_cell/v1/operator/logs", a.listOperatorLogs)
+	mux.HandleFunc("POST /_cell/v1/integrations/events", a.integrationEvents)
 }
 
 func notFound(w http.ResponseWriter, r *http.Request) {

@@ -24,6 +24,8 @@ type OrgUserAssertionClaims struct {
 	Iat    int64    `json:"iat"`
 	Exp    int64    `json:"exp"`
 	Jti    string   `json:"jti"`
+	// BodySHA256 binds the assertion to one request body (integrations routes).
+	BodySHA256 string `json:"body_sha256,omitempty"`
 }
 
 // LoadBillingAssertionKey reads FLUTICS_CELL_BILLING_ASSERTION_KEY (32-byte seed, base64url).
