@@ -892,7 +892,8 @@ Apps react to each other's changes without a workflow engine. A data action
 records business events with `emits:` in its own transaction (a transactional
 outbox, `flutics.app_events`), and another app in the same workspace runs one of
 its exported actions with a top-level `subscribes:`. Manifest syntax is in
-[the app guide](skills/flutics-apps/SKILL.md#events-between-apps).
+[the app guide](skills/flutics-apps/SKILL.md#events-between-apps) and
+[docs/app-events.md](docs/app-events.md).
 
 - Delivery is at least once, one row per event and subscription. Each applied
   call is recorded in the consumer's transaction, so retries do not repeat it.
@@ -925,6 +926,7 @@ Controls, all under `/api/v1/workspaces/{ws}/app-events` and requiring
 | Request | Effect |
 | --- | --- |
 | `GET …/app-events` | Event types and subscriptions with counters and the oldest pending age |
+| `GET /api/v1/w/{ws}/apps/{slug}/app-events` | The same overview for an app token of a user with `workspaces:update` (an automations page); each subscription also has `last_run_at` and `last_status` |
 | `GET …/app-events/deliveries?status=dead&limit=50` | Deliveries in one status (default `dead`), at most 200 |
 | `PATCH …/app-events/subscriptions/{id}` `{"enabled": false}` | Pause or resume; the backlog is kept |
 | `POST …/app-events/deliveries/{id}/retry` | Give a `dead` delivery six new attempts, skipping calls already applied |

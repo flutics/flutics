@@ -32,6 +32,9 @@ type EventSubscription struct {
 	Dead          int64  `json:"dead"`
 	Parked        int64  `json:"parked"`
 	OldestPending int64  `json:"oldest_pending_seconds"`
+	// The latest delivery that finished, done or dead; empty before the first.
+	LastRunAt  *time.Time `json:"last_run_at"`
+	LastStatus string     `json:"last_status"`
 }
 
 type EventOverview struct {
@@ -78,7 +81,9 @@ func (s *Service) EventOverview(ctx context.Context, wsID string) (*EventOvervie
 			count(d.id) filter (where d.status = 'retrying'),
 			count(d.id) filter (where d.status = 'dead'),
 			count(d.id) filter (where d.status = 'parked'),
-			coalesce(extract(epoch from now() - min(d.created_at) filter (where d.status in ('pending','running','retrying'))), 0)::bigint
+			coalesce(extract(epoch from now() - min(d.created_at) filter (where d.status in ('pending','running','retrying'))), 0)::bigint,
+			max(d.updated_at) filter (where d.status in ('done','dead')),
+			coalesce((array_agg(d.status order by d.updated_at desc) filter (where d.status in ('done','dead')))[1], '')
 		from flutics.event_subscriptions s join flutics.apps a on a.id = s.consumer_app_id
 		left join flutics.event_deliveries d on d.subscription_id = s.id
 		where s.workspace_id = $1

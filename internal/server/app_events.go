@@ -4,10 +4,33 @@ import (
 	"strconv"
 
 	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/rbac"
 )
 
 func (s *Server) appEvents(c *Ctx) error {
 	out, err := s.Svc.EventOverview(c.R.Context(), c.WS.ID)
+	if err != nil {
+		return err
+	}
+	return c.OK(out)
+}
+
+// appEventState gives an app the event types and subscriptions of its workspace
+// with counters, the last run and its status (no payloads), for dashboards such
+// as an automations page. It needs workspaces:update, like the admin route.
+func (s *Server) appEventState(c *Ctx) error {
+	a, err := s.appCaller(c)
+	if err != nil {
+		return err
+	}
+	perms, err := rbac.Effective(c.R.Context(), s.Svc.DB, c.P.UserID, a.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	if !perms.Has(rbac.WorkspacesUpdate) {
+		return &core.Error{Status: 403, Msg: "missing permission " + rbac.WorkspacesUpdate}
+	}
+	out, err := s.Svc.EventOverview(c.R.Context(), a.WorkspaceID)
 	if err != nil {
 		return err
 	}

@@ -18,6 +18,7 @@
 - **MCP:** `?tools=apps` now lists every per-app tool, and `describe_app` and `search_apps` cover apps past the 60-tool cap.
 
 ### Added
+- **App events:** `GET /api/v1/w/{ws}/apps/{slug}/app-events` gives an app token of a workspace admin the subscriptions with counters, last run and status, and the admin overview has `last_run_at` and `last_status`. New note: `docs/app-events.md`.
 - **App queue:** actions with `queue: true` can be sent over `POST …/apps/{slug}/queue/{action}` and run later through the app-event dispatcher as the sending user, whose access is checked again at every run. Optional `dedupe_key`; queued actions cannot be replayed. Migration `0066`. Apps send with `queue.send(action, args, { dedupeKey })` from `@flutics/sdk`.
 - **Cell mode:** `POST /_cell/v1/integrations/events` verifies events forwarded by the control plane's connections broker, and a signed client calls the broker. No provider handler yet.
 - **Cell mode, GitHub repository links:** organization administrators connect a GitHub account through the control plane and link a branch to an app; a push publishes it, bundled on the server, without `--force`. Settings → Workspace → GitHub. Migration `0068`. A manifest with table `migrate`, `post_migrate` or `hooks` SQL is refused.
