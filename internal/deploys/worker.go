@@ -78,7 +78,6 @@ func (s *Service) claim(ctx context.Context, orgID org.ID) (*job, error) {
 	j := &job{}
 	err := s.Core.DB.QueryRow(ctx, `update flutics.repo_links set busy_until = now() + make_interval(secs => $2)
 		where id = (select l.id from flutics.repo_links l
-			join flutics.workspaces w on w.id = l.workspace_id
 			where l.org_id = $1 and (l.busy_until is null or l.busy_until < now())
 			and exists (select 1 from flutics.deploys d where d.link_id = l.id and d.status = 'queued' and d.next_attempt_at <= now())
 			order by l.id for update of l skip locked limit 1)
