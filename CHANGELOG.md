@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 1.8.11 — 2026-12-06
+
+### Fixed
+- **Bootstrap:** the first-boot admin (`FLUTICS_BOOTSTRAP_ADMIN_EMAIL`) failed on a fresh install with a row-level security error. The bootstrap now scopes its transaction to the new org, seeds that org's built-in roles and finds workspaces per org. The v1.8.10 image has this bug; use v1.8.11.
+
 ## 1.8.10 — 2026-12-06
 
 Includes `subscribes:` in manifests, app events state, the app queue, realtime and cache, the read-only agent default and the GitHub repository links.
