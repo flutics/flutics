@@ -107,6 +107,7 @@
         <li class="checked">Admin-issued password reset: Users → Reset password returns a one-time link (60 minutes, local accounts only); redeeming it sets the password and revokes sessions, API tokens and OAuth grants (<code>user.password_reset</code> / <code>user.password_set</code>)</li>
         <li class="checked">Agent assignments on the roadmap: <code>claim_item</code>/<code>release_item</code> with a lease in the plans app, so parallel agents see who is working on an item (<a href="#agents">protocol</a>)</li>
         <li class="checked">Writes distinguish RLS refusals from missing rows: 403 <code>forbidden</code> with the table name, 404 <code>not_found</code>, conflicts 409/422 (MDW-71, MDW-83; <code>1df84bf</code>)</li>
+        <li class="checked"><code>after_commit</code> webhooks retry from the outbox with a stable <code>Flutics-Delivery</code> id (#79); the manifest rejects <code>set:</code> on transaction <code>insert</code>/<code>merge</code> mutations at publish</li>
         <li class="checked">MCP and REST app payloads return the shareable <code>url</code>/<code>public_url</code> and never <code>content_url</code> to agents (MDW-2)</li>
         <li class="checked">Config as code: <code>flutics apply</code> and <code>flutics infra</code> reconcile roles, groups, settings and connection enablement from <code>flutics.config.yaml</code>; explicit file flags, SCIM provenance on export, and blocked SCIM membership/name drift keep plans applicable (MDW-30, MDW-115/116)</li>
                 <li class="checked">Workspace-owned service tokens: explicit permission scopes, admin list/revoke, one-time CLI token display, and no inherited creator permissions; <code>workspaces:read</code> + <code>workspaces:update</code> supports infra plan/apply</li>
@@ -148,7 +149,6 @@
         <li><code>flutics-server -repair</code> fails on an app with export views when the database role does not inherit app roles (<code>must be owner of view</code>)</li>
         <li>CI skips the Postgres tests: the Go workflow sets <code>FLUTICS_TEST_DATABASE_URL</code>, the tests need <code>FLUTICS_TEST_PG_URL</code></li>
         <li>Copy bundles when switching storage backends (today they need republishing)</li>
-        <li><code>after_commit</code> webhooks stop retrying within seconds and send a new <code>Flutics-Delivery</code> id on every attempt, so a short receiver outage loses the call and receivers cannot deduplicate retries</li>
       </ul>
     </div>
 
@@ -159,7 +159,6 @@
         <li><strong>Transaction <code>merge</code> mutation:</strong> the validator accepts it, but the executor returns 501 (MDW-23); use <code>update</code> + <code>insert</code>.</li>
         <li><strong>Dolibarr example apps and importer:</strong> see <a href="dolibarr.html">Dolibarr on Flutics</a> (needs bulk import, computed line totals, PDF output and cross-app references; numbering sequences and file attachments ship).</li>
         <li><strong>Cache, queues and realtime:</strong> org quotas and the rest of the Later list in <code>docs/plans/redis-sse.md</code>.</li>
-        <li><strong>Transaction <code>insert</code> mutations with <code>set:</code>:</strong> the manifest validates, then the action fails at run time with a SQL syntax error. Validation should require <code>args:</code>.</li>
         <li><strong><code>emits</code> SQL is not prepared at publish:</strong> a wrong column name publishes, then the action fails at run time. Queries and cache writes are checked.</li>
         <li><strong>Anonymous API rate limit:</strong> requests without a user share one <code>api:</code> bucket (1200 per minute) in <code>serveRoute</code>, counted before the route rejects them. Found by reading, not reproduced.</li>
         <li><strong>App events (remainder):</strong> payload schema validation, a per-workspace delivery quota, and wiring the apps (<code>emits:</code>/<code>subscribes:</code>, the Automations tab) in flutics-apps. The dispatcher, control API and retention shipped.</li>
