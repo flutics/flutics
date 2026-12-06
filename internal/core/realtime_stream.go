@@ -28,7 +28,8 @@ const (
 	// realtimeMinRead spaces the reads of a stream, combining wake-ups.
 	realtimeMinRead = time.Second
 
-	maxRealtimeUserStreams = 10 // per instance
+	maxRealtimeUserStreams = 10  // per instance
+	maxRealtimeOrgStreams  = 200 // per instance, so one org cannot take every slot
 	maxRealtimeStreams     = 1000
 )
 
@@ -75,6 +76,7 @@ type realtimeTopic struct {
 type RealtimeStream struct {
 	s             *Service
 	appID, userID string
+	orgID         string
 	topics        map[string]*realtimeTopic // by topic name
 	wake          chan struct{}
 	mu            sync.Mutex
@@ -91,19 +93,24 @@ type realtimeHub struct {
 	topics map[string]map[*RealtimeStream]bool
 	open   int
 	users  map[string]int // open streams by user
+	orgs   map[string]int // open streams by org
 }
 
-func (h *realtimeHub) acquire(userID string) error {
+func (h *realtimeHub) acquire(orgID, userID string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.open >= maxRealtimeStreams || h.users[userID] >= maxRealtimeUserStreams {
+	if h.open >= maxRealtimeStreams || h.users[userID] >= maxRealtimeUserStreams || h.orgs[orgID] >= maxRealtimeOrgStreams {
 		return &Error{Status: 429, Code: "rate_limited", Msg: "too many open realtime streams", RetryAfter: 30}
 	}
 	if h.users == nil {
 		h.users = map[string]int{}
 	}
+	if h.orgs == nil {
+		h.orgs = map[string]int{}
+	}
 	h.open++
 	h.users[userID]++
+	h.orgs[orgID]++
 	return nil
 }
 
@@ -219,10 +226,10 @@ func (s *Service) OpenRealtime(ctx context.Context, appID, userID string, subs [
 	if err != nil {
 		return nil, err
 	}
-	st := &RealtimeStream{s: s, appID: appID, userID: userID, topics: map[string]*realtimeTopic{},
+	st := &RealtimeStream{s: s, appID: appID, userID: userID, orgID: rt.OrgID, topics: map[string]*realtimeTopic{},
 		wake: make(chan struct{}, 1), dirty: map[string]bool{}, Accepted: []RealtimeSubscription{}}
 	// The slot is taken first, so concurrent requests cannot pass the limit.
-	if err := s.realtime.acquire(userID); err != nil {
+	if err := s.realtime.acquire(rt.OrgID, userID); err != nil {
 		return nil, err
 	}
 	defer func() {
@@ -304,6 +311,9 @@ func (st *RealtimeStream) Close() {
 	h.open--
 	if h.users[st.userID]--; h.users[st.userID] == 0 {
 		delete(h.users, st.userID)
+	}
+	if h.orgs[st.orgID]--; h.orgs[st.orgID] == 0 {
+		delete(h.orgs, st.orgID)
 	}
 	for name := range st.topics {
 		delete(h.topics[name], st)

@@ -303,7 +303,7 @@ func TestRealtimeStream(t *testing.T) {
 			t.Fatalf("%v: %v", c.subs, err)
 		}
 	}
-	if h := &f.s.realtime; len(h.topics) != 0 || h.open != 0 || len(h.users) != 0 {
+	if h := &f.s.realtime; len(h.topics) != 0 || h.open != 0 || len(h.users) != 0 || len(h.orgs) != 0 {
 		t.Fatalf("refused requests left streams registered: %v %d %v", h.topics, h.open, h.users)
 	}
 
@@ -326,6 +326,9 @@ func TestRealtimeStream(t *testing.T) {
 	f.s.realtime.open = maxRealtimeStreams
 	limited(f.owner.ID)
 	f.s.realtime.open = len(slots)
+	f.s.realtime.orgs[rt.OrgID] = maxRealtimeOrgStreams
+	limited(f.owner.ID)
+	f.s.realtime.orgs[rt.OrgID] = len(slots)
 	for _, st := range slots {
 		st.Close()
 	}
