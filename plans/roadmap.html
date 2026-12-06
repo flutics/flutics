@@ -147,6 +147,7 @@
         <li><code>flutics-server -repair</code> fails on an app with export views when the database role does not inherit app roles (<code>must be owner of view</code>)</li>
         <li>CI skips the Postgres tests: the Go workflow sets <code>FLUTICS_TEST_DATABASE_URL</code>, the tests need <code>FLUTICS_TEST_PG_URL</code></li>
         <li>Copy bundles when switching storage backends (today they need republishing)</li>
+        <li><code>after_commit</code> webhooks stop retrying within seconds and send a new <code>Flutics-Delivery</code> id on every attempt, so a short receiver outage loses the call and receivers cannot deduplicate retries</li>
       </ul>
     </div>
 

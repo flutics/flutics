@@ -40,6 +40,8 @@ func reserveManifestSecretPlaceholders(s string, slots map[string]string, slotCt
 	})
 }
 
+// escapeSecretForSlot escapes a substituted value (a secret, or a template
+// value in a JSON body) for the position it lands in.
 func escapeSecretForSlot(secret, kind string) string {
 	switch kind {
 	case secretSlotJSON:
