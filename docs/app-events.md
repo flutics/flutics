@@ -30,7 +30,7 @@ subscribes:
   - on: sales.order_confirmed.v1
     action: intake_order_v1
     groups: [production]
-    args: { title: "Order {{data.number}}", client_ref: "{{uuid:event.id}}" }
+    args: { title: "Order {{data.order_id}}", client_ref: "{{uuid:event.id}}" }
 ```
 
 Delivery is at least once. Make the action safe to run twice for one
