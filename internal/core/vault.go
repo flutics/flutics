@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"strings"
 	"sync"
@@ -472,7 +473,7 @@ func (s *Service) checkSecrets(ctx context.Context, wsID string, m *manifest.Man
 		if !secretNameRe.MatchString(sr.Name) {
 			return errf(422, "secrets: invalid name %q", sr.Name)
 		}
-		if s.secretDeclaredExists(ctx, wsID, sr.Name) {
+		if sr.Optional || s.secretDeclaredExists(ctx, wsID, sr.Name) {
 			continue
 		}
 		return errf(422, "secret %q is declared but not found in the workspace or instance vault (apps_may_use)", sr.Name)
@@ -550,7 +551,7 @@ func (s *Service) resolveAppSecret(ctx context.Context, rt *appRuntime, name, co
 	plain, meta, err = s.Vault.Get(ctx, vault.Scope{Kind: "instance"}, name)
 	if err != nil {
 		if err == vault.ErrNotFound {
-			return "", errf(500, "secret %q is not configured", name)
+			return "", &Error{Status: 500, Code: codeSecretUnset, Msg: fmt.Sprintf("secret %q is not configured", name)}
 		}
 		return "", err
 	}

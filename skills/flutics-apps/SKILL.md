@@ -250,7 +250,19 @@ actions:
   `state_machines:` + `transition` mutations, `audit.event` (custom outbox type),
   `after_commit` webhooks (delivered after commit via the outbox worker), and
   `after_commit` email steps (SMTP outbox worker; templates, attachments, quotas).
+  A failed webhook is retried for about 7.5 hours with the same `Flutics-Delivery`
+  header (the event id; deduplicate on it); `optional: true` on the webhook skips it
+  while a secret it references is unset.
+- Signed inbound hooks: `hook: {secret: name}` on an action makes it callable only by
+  `POST /api/v1/public/w/{ws}/apps/{slug}/hooks/{id}` with a `Flutics-Signature`
+  (HMAC of the raw body, same scheme as outbound webhooks) made with that declared
+  secret. Body `{"args": {...}}`; the caller runs as `current_user_kind() = 'hook'`
+  with no user, so write the action as a SECURITY DEFINER SQL function call or give
+  the tables an insert policy for that kind. Hook actions cannot be exported or
+  combined with `allow_anonymous`/`allow_external`, and the app need not be public.
   Declare `secrets:` for `{{secret:name}}` placeholders; store values in Settings → Secrets (vault).
+  A declared secret must exist in the vault to publish, unless the entry sets `optional: true`
+  (then the app publishes and whatever needs the secret stays dormant until it is set).
   `{{secret:name}}` works in `after_commit` email subject and bodies too: it is
   resolved by the send-time worker, so the value never lands in
   `flutics.email_outbox` or the delivery log. An undeclared or missing secret

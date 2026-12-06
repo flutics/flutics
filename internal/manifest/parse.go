@@ -105,6 +105,7 @@ type rawAction struct {
 	Publishes      []*Publish         `yaml:"publishes"`
 	Caches         []*CacheWrite      `yaml:"caches"`
 	Queue          bool               `yaml:"queue"`
+	Hook           *ActionHook        `yaml:"hook"`
 }
 
 // ParseError is returned for YAML that cannot be decoded at all.
@@ -283,7 +284,7 @@ func Parse(src []byte) (*Manifest, error) {
 		m.Actions = append(m.Actions, &Action{ID: ra.ID, Description: ra.Description, Agent: agent, AgentConfirm: confirm, Kind: ra.Kind, Connection: ra.Connection, Table: ra.Table, Key: ra.Key,
 			Upsert: ra.Upsert, Args: args, RateLimit: ra.RateLimit, Limits: ra.Limits, Request: ra.Request, Require: ra.Require,
 			AllowExternal: ra.AllowExternal, AllowAnonymous: ra.AllowAnonymous,
-			Assertions: ra.Assertions, Mutations: ra.Mutations, Audit: ra.Audit, AfterCommit: ra.AfterCommit, Emits: ra.Emits, Publishes: ra.Publishes, Caches: ra.Caches, Queue: ra.Queue})
+			Assertions: ra.Assertions, Mutations: ra.Mutations, Audit: ra.Audit, AfterCommit: ra.AfterCommit, Emits: ra.Emits, Publishes: ra.Publishes, Caches: ra.Caches, Queue: ra.Queue, Hook: ra.Hook})
 	}
 	m.Exports = []*Export{}
 	for i, re := range raw.Exports {

@@ -130,13 +130,13 @@ func (o *Outbox) DispatchOnce(ctx context.Context, h Handler) (int, error) {
 		case herr == nil:
 			_, err = tx.Exec(bctx, `update flutics.event_outbox set processed_at = now(), processed_by = $2, attempts = $3, last_error = null where seq = $1`,
 				it.seq, o.Instance, attempt)
-		case attempt >= MaxDeliveries:
+		case attempt >= OutboxMaxDeliveries:
 			o.Log.Error("event dead-lettered after max deliveries", "event", it.ev.ID, "type", it.ev.Type, "err", herr)
 			_, err = tx.Exec(bctx, `update flutics.event_outbox set processed_at = now(), processed_by = $2, attempts = $3, last_error = $4, dead_letter = true where seq = $1`,
 				it.seq, o.Instance, attempt, herr.Error())
 		default:
 			_, err = tx.Exec(bctx, `update flutics.event_outbox set attempts = $2, last_error = $3, available_at = now() + make_interval(secs => $4) where seq = $1`,
-				it.seq, attempt, herr.Error(), backoff(attempt).Seconds())
+				it.seq, attempt, herr.Error(), outboxBackoff(attempt).Seconds())
 		}
 		if err != nil {
 			return 0, err

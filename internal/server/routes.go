@@ -140,6 +140,7 @@ func (s *Server) buildRoutes() []Route {
 		{"POST", pubAppW + "/{slug}/token", Public, "", s.publicAppToken},
 		{"POST", pubAppW + "/{slug}/queries/{id}", Public, "", s.publicQuery},
 		{"POST", pubAppW + "/{slug}/actions/{id}", Public, "", s.publicAction},
+		{"POST", pubAppW + "/{slug}/hooks/{id}", Public, "", s.hookAction},
 
 		// data sharing
 		{"GET", ws + "/grants", User, rbac.AppsRead, s.listGrants},

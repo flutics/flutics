@@ -2,10 +2,13 @@ package server
 
 import (
 	"context"
+	"encoding/json"
+	"io"
 	"strings"
 	"time"
 
 	"github.com/flutics/flutics/internal/approute"
+	"github.com/flutics/flutics/internal/auth"
 	"github.com/flutics/flutics/internal/core"
 	"github.com/flutics/flutics/internal/rbac"
 )
@@ -137,6 +140,53 @@ func (s *Server) acceptInvite(c *Ctx) error {
 	}
 	s.setSessionCookie(c.W, tok, int(time.Until(sess.ExpiresAt).Seconds()))
 	return c.OK(map[string]any{"user": u})
+}
+
+// hookAction runs a hook action (manifest `hook:`) for a signed inbound webhook.
+// The raw body must carry a valid Flutics-Signature made with the action's hook
+// secret; the app does not need to be public. Failed attempts are rate limited
+// per client IP, successful ones are limited per app.
+func (s *Server) hookAction(c *Ctx) error {
+	ctx := c.R.Context()
+	// Unknown workspace, app and bad signature look the same to a caller.
+	ws, err := s.Svc.GetWorkspace(ctx, c.Param("ws"))
+	if err != nil {
+		return &core.Error{Status: 401, Msg: "invalid signature"}
+	}
+	a, err := s.Svc.FindAppInWorkspace(ctx, core.WorkspaceID(ws.ID), c.Param("slug"))
+	if err != nil {
+		return &core.Error{Status: 401, Msg: "invalid signature"}
+	}
+	const maxHook = 1 << 20
+	body, err := io.ReadAll(io.LimitReader(c.R.Body, maxHook+1))
+	if err != nil || len(body) > maxHook {
+		return &core.Error{Status: 413, Msg: "body too large"}
+	}
+	if err := s.Svc.VerifyActionHook(ctx, a.ID, c.Param("id"), c.R.Header.Get(auth.SignatureHeader), body); err != nil {
+		if e, ok := core.AsError(err); ok && e.Status == 401 &&
+			!s.Svc.Limiter.Allow(ctx, "hook:bad:"+s.clientIP(c.R), 30, time.Minute) {
+			return &core.Error{Status: 429, Code: "rate_limited", Msg: "rate limit exceeded"}
+		}
+		return err
+	}
+	if !s.Svc.Limiter.Allow(ctx, "hook:app:"+a.ID, 1200, time.Minute) {
+		return &core.Error{Status: 429, Code: "rate_limited", Msg: "rate limit exceeded"}
+	}
+	var in callBody
+	if len(body) > 0 {
+		if err := json.Unmarshal(body, &in); err != nil {
+			return &core.Error{Status: 400, Msg: "invalid JSON body"}
+		}
+	}
+	if in.Args == nil {
+		in.Args = map[string]any{}
+	}
+	opts := &core.ActionRunOpts{IdempotencyKey: c.R.Header.Get("Idempotency-Key")}
+	res, err := s.Svc.RunAction(ctx, a.ID, c.Param("id"), in.Args, core.HookIdentity(), opts)
+	if err != nil {
+		return err
+	}
+	return c.OK(res)
 }
 
 func (s *Server) publicAppToken(c *Ctx) error {
