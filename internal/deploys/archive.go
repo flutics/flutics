@@ -19,7 +19,6 @@ import (
 const (
 	maxArchive  = 20 << 20 // compressed download
 	maxUnpacked = 64 << 20 // everything in the archive, used or not
-	maxEntries  = 20000
 	manifest    = "flutics.yaml"
 )
 
@@ -83,8 +82,8 @@ func (c *capped) Read(p []byte) (int, error) {
 }
 
 // readArchive reads the manifest and the src/ files of directory from a GitHub
-// tar.gz into memory. Nothing is written to disk. Links and unsafe paths are
-// ignored.
+// tar.gz into memory. Nothing is written to disk. Unsafe paths and files outside
+// the manifest and src/ are ignored; a link there fails the deploy.
 func readArchive(r io.Reader, directory string) ([]byte, map[string]string, error) {
 	gz, err := gzip.NewReader(&capped{r: r, n: maxArchive, what: "archive"})
 	if err != nil {
@@ -94,19 +93,13 @@ func readArchive(r io.Reader, directory string) ([]byte, map[string]string, erro
 	var man []byte
 	files := map[string]string{}
 	total := 0
-	for entries := 0; ; entries++ {
+	for {
 		h, err := tr.Next()
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
 			return nil, nil, fmt.Errorf("read archive: %w", err)
-		}
-		if entries >= maxEntries {
-			return nil, nil, permanent("archive has too many entries")
-		}
-		if h.Typeflag != tar.TypeReg {
-			continue
 		}
 		// GitHub puts everything under one "owner-repo-sha/" directory.
 		_, name, ok := strings.Cut(h.Name, "/")
@@ -119,6 +112,13 @@ func readArchive(r io.Reader, directory string) ([]byte, map[string]string, erro
 			}
 		}
 		if name != manifest && !strings.HasPrefix(name, "src/") {
+			continue
+		}
+		if h.Typeflag == tar.TypeSymlink || h.Typeflag == tar.TypeLink {
+			// Dropping it would publish a bundle that lacks what the author sees.
+			return nil, nil, permanent("%s is a link; links are not deployed", name)
+		}
+		if h.Typeflag != tar.TypeReg {
 			continue
 		}
 		if h.Size > bundler.MaxFileBytes {

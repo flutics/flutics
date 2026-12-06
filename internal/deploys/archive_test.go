@@ -69,8 +69,8 @@ func TestReadArchiveKeepsOnlySafeSources(t *testing.T) {
 		entry{name: "o-r-abc/apps/crm/src/../../../etc/passwd", body: "no"},
 		entry{name: "o-r-abc/apps/crm/src/..\\x.ts", body: "no"},
 		entry{name: "/apps/crm/src/abs/../x.ts", body: "no"},
-		entry{name: "o-r-abc/apps/crm/src/link.ts", body: "/etc/passwd", typ: tar.TypeSymlink},
-		entry{name: "o-r-abc/apps/crm/src/hard.ts", body: "o-r-abc/apps/crm/package.json", typ: tar.TypeLink},
+		entry{name: "o-r-abc/apps/other/src/link.ts", body: "/etc/passwd", typ: tar.TypeSymlink},
+		entry{name: "o-r-abc/docs", body: "/etc", typ: tar.TypeSymlink},
 	)
 	man, files, err := readArchive(bytes.NewReader(data), "apps/crm")
 	if err != nil {
@@ -78,6 +78,20 @@ func TestReadArchiveKeepsOnlySafeSources(t *testing.T) {
 	}
 	if string(man) != "slug: crm" || names(files) != "src/lib/a.ts,src/main.tsx" {
 		t.Fatalf("manifest=%q files=%s", man, names(files))
+	}
+}
+
+func TestReadArchiveRefusesLinksInSources(t *testing.T) {
+	for name, e := range map[string]entry{
+		"symlink":  {name: "r/apps/crm/src/assets", body: "../shared", typ: tar.TypeSymlink},
+		"hardlink": {name: "r/apps/crm/src/hard.ts", body: "r/apps/crm/package.json", typ: tar.TypeLink},
+	} {
+		data := tarball(t, entry{name: "r/apps/crm/flutics.yaml", body: "x"}, e)
+		_, _, err := readArchive(bytes.NewReader(data), "apps/crm")
+		var p *permanentError
+		if !errors.As(err, &p) || !strings.Contains(err.Error(), "is a link") {
+			t.Errorf("%s: err = %v", name, err)
+		}
 	}
 }
 
