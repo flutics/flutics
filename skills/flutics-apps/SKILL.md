@@ -232,7 +232,8 @@ actions:
   `request.url` may use `{{args.name}}` (URL-escaped
   per path segment; slashes stay; `.` and `..` segments are rejected),
   `{{user.id}}`, `{{user.email}}`, `{{user.name}}`, `{{app.slug}}`, and
-  `{{secret:name}}`. Values come from the **secrets vault** (Settings → Secrets)
+  `{{secret:name}}`. In `request.body`, placeholders go inside strings and
+  values are JSON-escaped. Values come from the **secrets vault** (Settings → Secrets)
   when declared under top-level `secrets:`; legacy `FLUTICS_SECRET_<NAME>` env
   still works for webhooks with a publish warning. Example:
   with `path: text`. `call_webhook` returns `status`, `content_type`, and

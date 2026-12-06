@@ -243,6 +243,10 @@ func (s *Server) ensureAppRuntimeAccess(c *Ctx, a *core.AppRef, action bool) err
 	if c.External {
 		return nil // RunQuery/RunAction enforce manifest + audience
 	}
+	// A service token has no user, so there is no identity for RLS or {{user.*}}.
+	if c.P.Kind == "service" {
+		return &core.Error{Status: 403, Msg: "service tokens cannot run app queries or actions"}
+	}
 	u, err := s.Svc.GetUser(c.R.Context(), c.P.UserID)
 	if err != nil {
 		return err

@@ -367,7 +367,8 @@ flutics tokens revoke TOKEN_ID --workspace main
 the listed scopes; the creator's roles are never inherited. The matching API is
 `GET|POST /api/v1/workspaces/{ws}/service-tokens` and
 `DELETE /api/v1/workspaces/{ws}/service-tokens/{id}` (browser session and
-`workspaces:update`).
+`workspaces:update`). A service token has no user, so it cannot run app queries
+or actions (`403`); use a personal access token for those.
 
 The manifest format, SDK and sharing rules are in
 [`skills/flutics-apps/SKILL.md`](skills/flutics-apps/SKILL.md); the JSON Schema is
@@ -1055,6 +1056,9 @@ URL templates use `{{args.name}}` (also `{{user.id}}`, `{{user.email}}`,
 `{{user.name}}`, `{{app.slug}}`). Each slash-separated segment is URL-escaped;
 empty, `.`, and `..` segments are rejected. `{{secret:name}}` is inserted raw
 from `FLUTICS_SECRET_<NAME>`.
+
+In a `body`, put each placeholder inside a string; the value is JSON-escaped, so
+it stays text and cannot add fields. `{{secret:name}}` is escaped the same way.
 
 ```yaml
 - id: tse_fetch
