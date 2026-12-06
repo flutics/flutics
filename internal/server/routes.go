@@ -175,6 +175,13 @@ func (s *Server) buildRoutes() []Route {
 
 		{"GET", "/api/v1/org/grants", User, rbac.UsersRead, s.listOrgGrants},
 		{"PUT", "/api/v1/org/grants", Session, rbac.UsersUpdate, s.putOrgGrants},
+		// GitHub App: connected accounts (organization administrators) and repository links
+		{"GET", "/api/v1/org/github", Session, "", s.listGitHubAccounts},
+		{"POST", "/api/v1/org/github/connect", Session, "", s.connectGitHub},
+		{"POST", "/api/v1/org/github/disconnect", Session, "", s.disconnectGitHub},
+		{"GET", ws + "/repo-links", Session, rbac.WorkspacesUpdate, s.listRepoLinks},
+		{"POST", ws + "/repo-links", Session, rbac.WorkspacesUpdate, s.createRepoLink},
+		{"DELETE", ws + "/repo-links/{id}", Session, rbac.WorkspacesUpdate, s.deleteRepoLink},
 		{"GET", "/api/v1/org/billing", User, rbac.BillingView, s.getOrgBilling},
 		{"PATCH", "/api/v1/org/billing", Session, rbac.BillingManage, s.patchOrgBilling},
 

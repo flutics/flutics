@@ -504,6 +504,38 @@ login and can read and write a local app directory (`dir`).
 { "mcpServers": { "flutics": { "command": "flutics", "args": ["mcp"] } } }
 ```
 
+### GitHub repository links (cell mode)
+
+A cell connected to a control plane can publish an app when a linked GitHub
+branch is pushed. The cell holds no GitHub credential: it needs
+`FLUTICS_CP_ISSUER`, `FLUTICS_CELL_ID`, `FLUTICS_CP_ORG_ORIGIN` (or
+`FLUTICS_CP_ADMIN_ORIGIN`) and `FLUTICS_CELL_BILLING_ASSERTION_KEY`, and the
+control plane must have its GitHub App enabled. There is no settings UI yet.
+
+| Route (browser session) | Who |
+|---|---|
+| `GET /api/v1/org/github`, `POST …/connect` `{"target"}`, `POST …/disconnect` `{"account_id"}` | organization administrator |
+| `GET`, `DELETE /api/v1/workspaces/{ws}/repo-links[/{id}]` | `workspaces:update` |
+| `POST /api/v1/workspaces/{ws}/repo-links` `{"account_id","repo","branch","directory","app_slug"}` | `workspaces:update` and organization administrator |
+
+- A push publishes the head of the branch: `flutics.yaml` and `src/` of the
+  directory, bundled on the server (no npm, at most 200 files, 1 MiB each,
+  4 MiB together). The manifest's `slug` must equal the link's `app_slug`.
+- Whoever can write to the linked branch can deploy, so what a manifest may
+  declare is limited only by the creator's permissions (for example public
+  access or open row policies). Protect the branch like production. A link under
+  the manifest or `src/` fails the deploy instead of being skipped.
+- A manifest with a table `migrate`, `post_migrate` or `hooks` is refused: that
+  SQL runs at publish with the publisher's rights, so publish it with the CLI.
+  Query, action and policy SQL is allowed (it runs as the app's own role).
+- It publishes like `flutics publish` without `--force`, with only
+  `apps:create` and `apps:update`. A failure leaves the live version alone; the
+  list route shows it and GitHub gets a `flutics/deploy` commit status.
+- Each deploy rechecks that the link's creator is still an organization
+  administrator with those permissions in the workspace.
+- Deleting the app does not delete its link, so the next push creates it again.
+- Disconnecting an account does not uninstall the GitHub App; do that in GitHub.
+
 ### Push to deploy (stub)
 
 `POST /hooks/git` accepts GitHub-style push webhooks signed with
@@ -692,7 +724,7 @@ Existing per-workspace providers and tokens keep working; migration 0044 promote
 - **Org roles** (`GET/POST/PATCH/DELETE /api/v1/org/roles`): org-scoped role catalog (custom roles are org-wide; built-ins per org).
 - **Org grants** (`GET/PUT /api/v1/org/grants`): list or replace one subject’s grants at org, workspace, or folder scope (`access_grants`, dual-write to `role_bindings` when `FLUTICS_GRANTS_V2` is not `write`).
 - **Org billing** (`GET/PATCH /api/v1/org/billing`, managed cell + `FLUTICS_MANAGED_POLICY=operator`): proxies to control plane `/org/v1/orgs/{slug}/billing` with a short-lived signed assertion (`FLUTICS_CELL_BILLING_ASSERTION_KEY`, `FLUTICS_CP_ORG_ORIGIN`).
-- **Connections broker events** (`POST /_cell/v1/integrations/events`, cell mode): events the control plane forwards, signed with its key ([cell contract](docs/cell-contract-v1.md) section D). No provider handler is registered yet, so verified events get `501`.
+- **Connections broker events** (`POST /_cell/v1/integrations/events`, cell mode): events the control plane forwards, signed with its key ([cell contract](docs/cell-contract-v1.md) section D). The `github` handler is registered when the cell can call the control plane; other providers get `501`.
 - **Operator logs** (`GET /_cell/v1/operator/logs`, cell mode + cell admin Bearer token): query persisted access and error logs (not exposed on `/api/v1`).
 - **`GET /api/v1/me`**: also returns `cell_mode`, `managed_policy`, and `org_permissions` (union for org API authz in the shell).
 - **Access grants (migration 0056):** scoped grant rows for org/workspace/folder RBAC.
