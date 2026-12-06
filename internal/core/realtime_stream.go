@@ -169,6 +169,9 @@ func (s *Service) authorizeChannel(ctx context.Context, rt *appRuntime, id *Iden
 	case !ch.Key && key != "":
 		return false, errf(400, "channel %s has no keys", channel)
 	}
+	if ch.Require != "" && !identityHasGroup(id, ch.Require) {
+		return false, nil
+	}
 	ca := rt.C.Authorize[channel]
 	if ca == nil {
 		return true, nil

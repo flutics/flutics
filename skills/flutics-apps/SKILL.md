@@ -439,7 +439,7 @@ channel without keys) and `data` (any type, not null, stored as JSON). At most 5
 messages of 8 KiB per action; breaking a limit rolls the action back. Delivery is
 at least once and ordered within a topic: dedupe by `id`. Everyone who may follow
 a topic gets the whole message, whatever RLS says about the rows it was built
-from, so send ids and refetch. `authorize` is a SELECT run as the subscriber with
+from, so send ids and refetch. `require: <group>` limits a channel to members of a workspace group. `authorize` is a SELECT run as the subscriber with
 `:key` and the user binds; without it everyone who can open the app may follow.
 Signed-in internal users only, 20 topics per app page.
 

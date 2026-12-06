@@ -977,7 +977,7 @@ An app can declare `realtime:` channels, with or without Redis. An action's
 `@flutics/sdk`. Delivery is at least once: dedupe by `id`, and refetch on
 `onResync` (first connect, and after messages may have been missed). A
 channel's `authorize` select decides who may follow a key; it runs as the
-subscriber. The stream is server-sent events on
+subscriber. `require: <group>` limits a channel to members of a workspace group. The stream is server-sent events on
 `POST /api/v1/w/{ws}/apps/{slug}/realtime` (app tokens of active internal users
 only), ends with the app token and is reopened by the SDK. Limits: 20 topics per
 app page, 10 streams per user and 1000 per instance. A proxy in front must not

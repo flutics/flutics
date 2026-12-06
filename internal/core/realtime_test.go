@@ -475,3 +475,13 @@ func TestRealtimeStream(t *testing.T) {
 		t.Fatal("a removed member subscribed")
 	}
 }
+
+func TestRealtimeChannelRequire(t *testing.T) {
+	f := setup(t)
+	res, err := f.publish(t, f.wsA, f.owner, strings.Replace(liveApp, "{ name: news }", "{ name: news, require: nogroup }", 1))
+	must(t, err)
+	_, err = f.s.OpenRealtime(context.Background(), res.App.ID, f.owner.ID, []RealtimeSubscription{{Channel: "news"}})
+	if err == nil || !strings.Contains(err.Error(), "not authorized") {
+		t.Fatalf("a user outside the group followed the channel: %v", err)
+	}
+}

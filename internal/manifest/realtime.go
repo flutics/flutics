@@ -30,6 +30,7 @@ type Channel struct {
 	Name      string `json:"name" yaml:"name"`
 	Key       bool   `json:"key,omitempty" yaml:"key"`             // one topic per key value
 	Authorize string `json:"authorize,omitempty" yaml:"authorize"` // read-only SELECT that must return a row
+	Require   string `json:"require,omitempty" yaml:"require"`     // workspace group slug the subscriber must be in
 }
 
 // Channel returns the declared realtime channel, or nil.
@@ -117,6 +118,9 @@ func validateLive(r *Result, m *Manifest, allowed map[string]bool, comp *Compile
 			r.err(p, "duplicate channel")
 		}
 		channels[ch.Name] = true
+		if ch.Require != "" && !slugRe.MatchString(ch.Require) {
+			r.err(p+".require", "must be a workspace group slug like finance-approvers")
+		}
 		if strings.TrimSpace(ch.Authorize) == "" {
 			if ch.Key {
 				r.err(p+".authorize", "is required when key is true")
