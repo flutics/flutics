@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"context"
+	orgpkg "github.com/flutics/flutics/internal/org"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"testing"
 
@@ -24,8 +25,8 @@ func TestBootstrapAdmin_idempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 	var orgs int
-	pool.QueryRow(ctx, `select count(*) from flutics.orgs where slug = 'my-org'`).Scan(&orgs)
-	users, workspaces := orgCount(t, pool, "my-org", "users"), orgCount(t, pool, "my-org", "workspaces")
+	pool.QueryRow(ctx, `select count(*) from flutics.orgs where name = 'My Org'`).Scan(&orgs)
+	users, workspaces := orgCount(t, pool, "default", "users"), orgCount(t, pool, "default", "workspaces")
 	if users != 1 || orgs != 1 || workspaces != 1 {
 		t.Fatalf("counts users=%d orgs=%d workspaces=%d", users, orgs, workspaces)
 	}
@@ -37,7 +38,7 @@ func TestBootstrapAdmin_idempotent(t *testing.T) {
 	if err := Run(ctx, svc, opt); err != nil {
 		t.Fatal(err)
 	}
-	if users = orgCount(t, pool, "my-org", "users"); users != 1 {
+	if users = orgCount(t, pool, "default", "users"); users != 1 {
 		t.Fatalf("second bootstrap run created users: %d", users)
 	}
 }
@@ -55,36 +56,30 @@ func TestBootstrapAdmin_shortPasswordLeavesNoRows(t *testing.T) {
 		t.Fatalf("Run: %v", err)
 	}
 	var orgs int
-	pool.QueryRow(ctx, `select count(*) from flutics.orgs where slug = 'organization'`).Scan(&orgs)
+	pool.QueryRow(ctx, `select count(*) from flutics.orgs where name = 'Organization'`).Scan(&orgs)
 	if orgs != 0 {
 		t.Fatalf("bootstrap must leave no rows on validation failure: orgs=%d", orgs)
 	}
 }
 
-func TestBootstrapAdmin_reusesExistingOrg(t *testing.T) {
-	pool, cfg, store := testdb.Open(t, "bootstrap_reuse_org")
+// Single-tenant requests resolve to org.DefaultID, so the admin must be created there for login to see it.
+func TestBootstrapAdmin_usesDefaultOrg(t *testing.T) {
+	pool, cfg, store := testdb.Open(t, "bootstrap_default_org")
 	ctx := context.Background()
 	svc := core.New(pool, store, cfg)
-	var orgID string
-	if err := pool.QueryRow(ctx, `insert into flutics.orgs(slug, name) values ('organization', 'Organization') returning id`).Scan(&orgID); err != nil {
-		t.Fatal(err)
-	}
-	opt := Options{
-		Email:     "owner@example.com",
-		Password:  "long-bootstrap-password-1",
-		OrgName:   "Organization",
-		Workspace: "Main",
-	}
-	if err := Run(ctx, svc, opt); err != nil {
+	if err := Run(ctx, svc, Options{Email: "owner@example.com", Password: "long-bootstrap-password-1", OrgName: "Organization", Workspace: "Main"}); err != nil {
 		t.Fatal(err)
 	}
 	var orgs int
-	var reusedID string
-	pool.QueryRow(ctx, `select count(*) from flutics.orgs where slug = 'organization'`).Scan(&orgs)
-	pool.QueryRow(ctx, `select id from flutics.orgs where slug = 'organization'`).Scan(&reusedID)
-	users, workspaces := orgCount(t, pool, "organization", "users"), orgCount(t, pool, "organization", "workspaces")
-	if orgs != 1 || reusedID != orgID || users != 1 || workspaces != 1 {
-		t.Fatalf("orgs=%d reused=%s want %s users=%d workspaces=%d", orgs, reusedID, orgID, users, workspaces)
+	var name string
+	pool.QueryRow(ctx, `select count(*), min(name) from flutics.orgs`).Scan(&orgs, &name)
+	if orgs != 1 || name != "Organization" {
+		t.Fatalf("orgs=%d name=%q", orgs, name)
+	}
+	octx := orgpkg.WithContext(ctx, orgpkg.DefaultID)
+	u, err := svc.Login(octx, "owner@example.com", "long-bootstrap-password-1")
+	if err != nil || u.OrgID != orgpkg.DefaultID.String() {
+		t.Fatalf("login as bootstrap admin: %v", err)
 	}
 }
 

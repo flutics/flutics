@@ -43,7 +43,7 @@ func TestFreshEmptyDBBootstrapInstanceAdmin(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback(ctx)
-	if err := tx.QueryRow(ctx, `select set_config('flutics.org_id', (select id::text from flutics.orgs where slug = 'org'), true)`).Scan(&oidStr); err != nil {
+	if err := tx.QueryRow(ctx, `select set_config('flutics.org_id', (select id::text from flutics.orgs where slug = 'default'), true)`).Scan(&oidStr); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.QueryRow(ctx, `select id::text from flutics.users where lower(email) = lower($1)`, email).Scan(&uid); err != nil {
