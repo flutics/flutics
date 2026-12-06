@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 1.8.12 — 2026-12-06
+
+### Fixed
+- **Bootstrap:** the first-boot admin is created in the default org, which single-tenant sign-in resolves to. Before, password login failed with "invalid email or password" even though the user existed. `FLUTICS_BOOTSTRAP_ORG` now renames the default org. v1.8.10 and v1.8.11 images cannot start or sign in on a fresh install; use v1.8.12.
+
 ## 1.8.11 — 2026-12-06
 
 ### Fixed
