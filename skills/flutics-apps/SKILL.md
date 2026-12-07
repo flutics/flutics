@@ -149,6 +149,21 @@ queries:
       max_rows: 500               # stop collecting rows at this count (server default 5000; truncated: true, reason: rows)
       max_bytes: 65536            # stop when JSON row payload exceeds this (truncated: true, reason: bytes)
 
+  # Reports need no SQL: an `aggregate` query compiles to a read-only SELECT that runs under
+  # the caller's RLS like any query (same API, MCP and SDK). Bucket by day|week|month; metrics
+  # count|sum|avg|min|max; filters compare a column with a declared arg (omitted optional arg = no filter).
+  - id: score_by_month
+    aggregate:
+      table: reviews
+      group_by: [risk]
+      bucket: { column: due, by: month, as: month }
+      metrics: [{ fn: avg, column: score, as: avg_score }, { fn: count, as: n }]
+      filters: [{ column: risk, op: eq, arg: risk }]
+      limit: 500                  # default 1000, max 10000; server row caps still apply
+    args:
+      risk: { type: enum, ref: reviews.risk, optional: true }
+    rate_limit: 120/min
+
 actions:
   - id: create_review
     kind: insert_data
