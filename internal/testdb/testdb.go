@@ -85,11 +85,15 @@ func Open(t *testing.T, name string) (*pgxpool.Pool, config.Config, storage.Stor
 			}
 			// No WITH (FORCE): never terminate sessions that are not ours; our own
 			// pool's backends exit asynchronously after Close, so retry briefly.
+			var err2 error
 			for i := 0; i < 50; i++ {
-				if _, err := c2.Exec(context.Background(), `drop database if exists `+dbname); err == nil {
+				if _, err2 = c2.Exec(context.Background(), `drop database if exists `+dbname); err2 == nil {
 					break
 				}
 				time.Sleep(100 * time.Millisecond)
+			}
+			if err2 != nil {
+				t.Errorf("drop %s: %v", dbname, err2)
 			}
 			c2.Close(context.Background())
 		})
