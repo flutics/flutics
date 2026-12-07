@@ -74,7 +74,7 @@ func TestImportCSV(t *testing.T) {
 	o.DryRun = true
 	r, err := f.s.ImportCSV(ctx, app, "contacts", strings.NewReader(csv), o, alice)
 	must(t, err)
-	if r.Rows != 5 || r.Written != 2 || r.Failed != 3 || len(r.Errors) != 3 || r.Errors[0].Row != 2 || r.Unmapped[0] != "ignored" || len(r.Headers) != 4 || r.Columns[0] != "id" || len(r.Columns) != 5 {
+	if r.Rows != 5 || r.Written != 2 || r.Failed != 3 || len(r.Errors) != 3 || r.Errors[0].Row != 2 || r.Unmapped[0] != "ignored" || len(r.Headers) != 4 || r.Columns[0] != "email" || len(r.Columns) != 4 {
 		t.Fatalf("dry run: %+v", r)
 	}
 	if n := importCount(t, f, app, alice); n != 0 {
@@ -164,7 +164,7 @@ func TestImportCSVRejects(t *testing.T) {
 		t.Errorf("agent import into an app without agent: all: %v", err)
 	}
 	r, err := f.s.ImportCSV(ctx, app, "contacts", strings.NewReader("Mail,Who\na@x.test,A\n"), ImportOpts{DryRun: true}, alice)
-	if err != nil || r.Problem == "" || len(r.Headers) != 2 || len(r.Columns) != 5 {
+	if err != nil || r.Problem == "" || len(r.Headers) != 2 || len(r.Columns) != 4 {
 		t.Errorf("dry run with unusable mapping should report it with headers: %+v %v", r, err)
 	}
 	if _, err := f.s.ImportCSV(ctx, app, "missing", strings.NewReader("a\n1\n"), ImportOpts{}, alice); status(err) != 404 {
