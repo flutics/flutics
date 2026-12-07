@@ -106,6 +106,8 @@ func (s *Server) buildRoutes() []Route {
 		{"POST", appW + "/{slug}/queue/{action}", AppRT, rbac.AppsExecute, s.queueSend},
 		{"GET", appW + "/{slug}/records/{table}/{id}/comments", AppRT, rbac.AppsRead, s.listComments},
 		{"POST", appW + "/{slug}/records/{table}/{id}/comments", AppRT, rbac.AppsExecute, s.addComment},
+		{"PATCH", appW + "/{slug}/records/{table}/{id}/comments/{cid}", AppRT, rbac.AppsExecute, s.editComment},
+		{"DELETE", appW + "/{slug}/records/{table}/{id}/comments/{cid}", AppRT, rbac.AppsExecute, s.deleteComment},
 		{"POST", appW + "/{slug}/realtime", AppRT, rbac.AppsRead, s.realtimeStream},
 		{"POST", appW + "/{slug}/uploads", AppOrUser, rbac.AppsExecute + "|" + externalPerm, s.rtUpload},
 		{"DELETE", appW + "/{slug}/uploads/{id}", AppOrUser, rbac.AppsExecute + "|" + externalPerm, s.rtDeleteUpload},

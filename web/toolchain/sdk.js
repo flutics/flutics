@@ -176,9 +176,9 @@ export const queue = {
   },
 };
 
-async function recordCall(method, table, id, body) {
+async function recordCall(method, table, id, body, cid) {
   const t = await token();
-  const res = await fetch(`${cfg.api}/records/${encodeURIComponent(table)}/${encodeURIComponent(id)}/comments`, {
+  const res = await fetch(`${cfg.api}/records/${encodeURIComponent(table)}/${encodeURIComponent(id)}/comments${cid ? `/${encodeURIComponent(cid)}` : ''}`, {
     method,
     headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' },
     body: body && JSON.stringify(body),
@@ -197,6 +197,14 @@ export const comments = {
   /** Add a comment; "@person@example.com" notifies that workspace member. Resolves to the comment. */
   add(table, id, body) {
     return recordCall('POST', table, id, { body });
+  },
+  /** Change your own comment. Mentions are not sent again. */
+  edit(table, id, commentId, body) {
+    return recordCall('PATCH', table, id, { body }, commentId);
+  },
+  /** Delete your own comment. */
+  async remove(table, id, commentId) {
+    await recordCall('DELETE', table, id, undefined, commentId);
   },
 };
 

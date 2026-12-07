@@ -406,7 +406,7 @@ callers delete entries but never store them. The last row for a key wins.
 Row comments: `await comments.add('deals', id, 'ask @sam@acme.com')` and
 `await comments.list('deals', id)` (from `@flutics/sdk`). They need a row the user's
 RLS shows; an `@email` of a workspace member who can see the row lands in their
-shell inbox. No edit, delete or email delivery.
+shell inbox. `comments.edit(table, id, commentId, body)` and `comments.remove(...)` work on your own comments only. No email delivery.
 
 `queue: true` on an action lets signed-in internal users send it to run later:
 
