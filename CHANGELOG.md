@@ -22,6 +22,7 @@
 
 ### Added
 - **Metrics:** an app can declare `semantic:` (models, dimensions, measures; simple, ratio and derived metrics; `status`, `owners`, `requires`) over its tables or imported export views. Metrics compile onto the aggregate engine and are queried through `metrics.list|query|explain`, the `query_metrics` MCP tool and the SDK `<Metric>`, under the caller's RLS. An `aggregate:` query can now read an imported export view (`columns:` checked against the export at publish).
+- **Cost allocation:** `semantic.cost_rules` allocate a month's pool metric over a driver metric (largest remainder, exact sums) into `cost_entries`, with a run record and gap notes in `cost_runs`; run with the `metrics.cost_run` action as a finance user.
 - **SDK:** `<ImportButton>` and `<ExportButton>` (plus `tables.import` / `tables.exportCsv`) add CSV import with column mapping, dry-run row errors and an update key, and CSV export of a table view, to any app's collection table.
 - **CSV export:** `GET …/apps/{slug}/tables/{table}/export.csv` and the `export_csv` MCP tool stream a table or a filtered, sorted view as CSV under the caller's RLS; the file re-imports with `key=id` through an upserting action keyed on `id`.
 - **CSV import:** `POST …/apps/{slug}/tables/{table}/import` and the `import_csv` MCP tool load a CSV into a table through its declared insert (or upsert) action, so `require:` groups and argument validation apply to every row (RLS too), with column mapping, `dry_run` row-level errors, batched commits and an optional upsert `key` for idempotent re-imports.

@@ -1,0 +1,157 @@
+package core
+
+import (
+	"github.com/flutics/flutics/internal/manifest"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestAllocateSumsExactlyAndRejectsNoDriver(t *testing.T) {
+	cases := []struct {
+		pool int64
+		w    []int64
+		want []int64
+	}{
+		{100, []int64{1, 1, 1}, []int64{34, 33, 33}},
+		{10, []int64{3, 0, 7}, []int64{3, 0, 7}},
+		{1, []int64{1, 1}, []int64{1, 0}},
+		{9_000_000_000_000_000, []int64{1, 2}, []int64{3_000_000_000_000_000, 6_000_000_000_000_000}}, // no int64 overflow in pool*weight
+	}
+	for _, c := range cases {
+		if got := allocate(c.pool, c.w); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("allocate(%d,%v) = %v, want %v", c.pool, c.w, got, c.want)
+		}
+	}
+	if allocate(5, []int64{4611686018427387905, 4611686018427387905}) != nil {
+		t.Error("an overflowing weight total must allocate nothing, not panic")
+	}
+	if _, err := intOf(1234.56); err == nil {
+		t.Error("a fractional amount must be rejected, not truncated")
+	}
+	if allocate(5, []int64{0, 0}) != nil || allocate(5, []int64{-1, 2}) != nil || allocate(-5, []int64{1}) != nil {
+		t.Error("zero or negative weights, or a negative pool, must allocate nothing")
+	}
+}
+
+const costJobApp = `
+manifest: 1
+name: Cost Job
+slug: costjob-t
+tables:
+  freight:
+    columns:
+      shipped_on: { type: date, required: true }
+      amount: { type: bigint, required: true }
+    rls: { select: "true", insert: "true" }
+  sales:
+    columns:
+      product_code: { type: text, required: true }
+      state: { type: text, required: true }
+      gross: { type: bigint, required: true }
+      sold_on: { type: date, required: true }
+    rls: { select: "true", insert: "true" }
+  cost_entries:
+    columns:
+      period: { type: date, required: true }
+      kind: { type: text, required: true }
+      rule_id: { type: text, required: true }
+      run_id: { type: text, required: true }
+      product_code: { type: text }
+      state: { type: text }
+      amount_minor: { type: bigint, required: true }
+    rls: { select: "has_group('finance')", insert: "has_group('finance')", delete: "has_group('finance')" }
+  cost_runs:
+    columns:
+      run_id: { type: text, required: true }
+      rule_id: { type: text, required: true }
+      period: { type: date, required: true }
+      pool_minor: { type: bigint, required: true }
+      driver_total: { type: bigint, required: true }
+      entries: { type: int, required: true }
+      note: { type: text }
+    rls: { select: "true", insert: "has_group('finance')" }
+actions:
+  - { id: add_freight, kind: insert_data, table: freight, args: { shipped_on: {}, amount: {} }, rate_limit: 1000/min }
+  - { id: add_sale, kind: insert_data, table: sales, args: { product_code: {}, state: {}, gross: {}, sold_on: {} }, rate_limit: 1000/min }
+semantic:
+  models:
+    - name: freight
+      table: freight
+      dimensions: [{ name: shipped_on, type: time, grain: day }]
+      measures: [{ name: freight_minor, agg: sum, column: amount }]
+      time: shipped_on
+    - name: sales
+      table: sales
+      dimensions:
+        - { name: product_code, type: categorical }
+        - { name: state, type: categorical }
+        - { name: sold_on, type: time, grain: day }
+      measures: [{ name: gross_minor, agg: sum, column: gross }]
+      time: sold_on
+  metrics:
+    - { name: freight_total, type: simple, measure: freight_minor, requires: [finance] }
+    - { name: revenue, type: simple, measure: gross_minor }
+  cost_rules:
+    - { id: delivery_by_revenue, kind: delivery, pool: freight_total, driver: revenue, by: [product_code, state] }
+`
+
+func TestCostRunAllocatesIdempotentlyAndRecordsGaps(t *testing.T) {
+	f := setup(t)
+	res, err := f.publish(t, f.wsA, f.owner, costJobApp)
+	must(t, err)
+	app := res.App.ID
+	rt, err := f.s.runtimeFor(ctx, app)
+	must(t, err)
+	alice := f.ident(t, f.alice, f.wsA)
+	fin := *alice
+	fin.Groups = append(append([]string{}, alice.Groups...), "finance")
+	act := func(id *Identity, a string, args map[string]any) {
+		_, err := f.s.RunAction(ctx, app, a, args, id, nil)
+		must(t, err)
+	}
+	act(alice, "add_freight", map[string]any{"shipped_on": "2026-11-04", "amount": 60})
+	act(alice, "add_freight", map[string]any{"shipped_on": "2026-11-20", "amount": 40})
+	act(alice, "add_freight", map[string]any{"shipped_on": "2026-10-31", "amount": 5000}) // another month
+	for _, s := range [][2]string{{"p1", "RJ"}, {"p1", "SP"}, {"p2", "MG"}} {
+		act(alice, "add_sale", map[string]any{"product_code": s[0], "state": s[1], "gross": 500, "sold_on": "2026-11-10"})
+	}
+	run := func(id *Identity, args map[string]any) (*Result, error) {
+		return f.s.RunAction(ctx, app, "metrics.cost_run", args, id, nil)
+	}
+	sum := func() (n int, total int64) {
+		must(t, f.s.DB.QueryRow(ctx, `select count(*), coalesce(sum(amount_minor),0) from `+manifest.QuoteIdent(rt.Schema)+`.cost_entries where deleted_at is null`).Scan(&n, &total))
+		return
+	}
+	// Without finance the pool metric is refused and nothing is written.
+	if _, err := run(alice, map[string]any{"period": "2026-11-01"}); err == nil || !strings.Contains(err.Error(), "finance") {
+		t.Fatalf("non-finance run: %v", err)
+	}
+	if _, err := run(&fin, map[string]any{"period": "2026-11-15"}); status(err) != 400 {
+		t.Fatalf("mid-month period: %v", err)
+	}
+	for i := 0; i < 2; i++ { // the second run replaces, never duplicates
+		r, err := run(&fin, map[string]any{"period": "2026-11-01"})
+		must(t, err)
+		if r.Rows[0]["pool_minor"] != int64(100) || r.Rows[0]["entries"] != 3 || r.Rows[0]["note"] != "" {
+			t.Fatalf("run %d: %v", i, r.Rows)
+		}
+		if n, total := sum(); n != 3 || total != 100 {
+			t.Fatalf("run %d: %d rows, total %d", i, n, total)
+		}
+	}
+	// December has neither freight nor sales: no rows, and the gap is on record.
+	r, err := run(&fin, map[string]any{"period": "2026-12-01", "rule": "delivery_by_revenue"})
+	must(t, err)
+	if r.Rows[0]["entries"] != 0 || !strings.Contains(r.Rows[0]["note"].(string), "no pool data") {
+		t.Fatalf("december: %v", r.Rows)
+	}
+	if _, err := run(&fin, map[string]any{"period": "2026-11-01", "rule": "nope"}); status(err) != 404 {
+		t.Fatalf("unknown rule: %v", err)
+	}
+	var runs int
+	must(t, f.s.DB.QueryRow(ctx, `select count(*) from `+manifest.QuoteIdent(rt.Schema)+`.cost_runs`).Scan(&runs))
+	if runs != 3 {
+		t.Fatalf("cost_runs = %d, want 3", runs)
+	}
+}

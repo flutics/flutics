@@ -1,6 +1,6 @@
 # Semantic layer
 
-Status: v1 query path built (parsing, validation, compilation, `query_metrics`, SDK `<Metric>`), on the `aggregate:` queries of PR #124 (merged). See [Implementation notes](#implementation-notes-v1) for where the build differs from this design.
+Status: v1 built (parsing, validation, compilation, `query_metrics`, SDK `<Metric>`, the cost-allocation job), on the `aggregate:` queries of PR #124 (merged). See [Implementation notes](#implementation-notes-v1) for where the build differs from this design.
 
 Goal: the chat agent answers "What is total profit per product per state?" with governed metrics instead of writing SQL, and the same metrics later feed pricing suggestions.
 
@@ -246,6 +246,7 @@ Where the build differs from the design above:
 - **Dimension = column.** A dimension's name is its column name (no `column:` or `expr:`), so aggregates join with `USING`. The name `time` is reserved for the bucket.
 - **Interfaces.** No new REST routes: `metrics.list`, `metrics.query` and `metrics.explain` are reserved query ids on the existing `POST …/apps/{slug}/queries/{id}` route (a declared id cannot contain a dot), which gives the SDK, the API tokens and the rate limits for free. `query_metrics` (MCP) calls it with `app`. Internal users only.
 - **Access.** `requires` is enforced on the metric and on every component metric, before any SQL runs, and `list` omits what the caller may not query.
+- **Cost allocation is a Go job, not a SQL function.** `semantic.cost_rules` name a pool metric and a driver metric (not raw sources), so access, RLS and imports come from the metric compiler. `metrics.cost_run` is a reserved action id; it runs as the caller, not `SECURITY DEFINER`, so `cost_entries` has finance-only insert and delete policies instead of none, and the tables are fixed in shape (`cost_entries`, `cost_runs`). Deletes archive rows (soft delete), which keeps the history. No `hook:` variant: an external cron uses a finance user's API token.
 - **Not built yet:** coverage against `cost_runs` and the `complete` flag, the app's `agent:` switch for `query_metrics` (it follows workspace RBAC and RLS only), metric versions and diffs, `owners` as a permission (it is descriptive), `<Chart metric>` and `useMetric`.
 
 ## Phased plan

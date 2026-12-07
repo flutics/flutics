@@ -649,6 +649,15 @@ A dimension's name is its column name. Metrics are `simple` (a measure, optional
 
 Query them with `POST …/apps/{slug}/queries/metrics.query` (also `metrics.list`, `metrics.explain`), the MCP tool `query_metrics` (`op: list|query|explain`) or the SDK `<Metric metric="revenue" by="state" time={{from, to, grain}} />`. Each model becomes one aggregate; aggregates are joined with `FULL OUTER JOIN` on the requested dimensions (every dimension must exist in every model used), the date range is widened to whole `day|week|month` periods, and the result carries `lineage` (status, definition, models, range, warnings, `truncated`). It runs as the caller under RLS with the usual row and byte caps; `explain` returns the generated SQL, never RLS expressions. Internal users only.
 
+**Cost allocation.** `semantic.cost_rules` split a monthly pool metric over a driver metric's shares and store the result as rows, so metrics only ever sum rows:
+
+```yaml
+  cost_rules:
+    - { id: delivery_by_revenue, kind: delivery, pool: freight_total, driver: revenue, by: [product_code, state] }
+```
+
+The app declares `cost_entries` (`period date, kind, rule_id, run_id, amount_minor bigint`, plus a column per `by` dimension) and `cost_runs` (`run_id, rule_id, period date, pool_minor bigint, driver_total bigint, entries int, note`). Run it with the action `metrics.cost_run` and `{"period": "2026-11-01", "rule": "<optional id>"}` (the 1st of a month). It runs as the caller, so the pool and driver metrics follow their `requires` and RLS, and writing needs the app's own `insert`/`delete` policies on `cost_entries` and `insert` on `cost_runs`: grant them to finance only. Amounts are integers that sum exactly to the pool (largest remainder). One transaction replaces the rule's rows for that month (the old rows are archived) and records the run; a month with no pool or no driver writes no rows and says why in `cost_runs.note`. Re-running is idempotent. An external scheduler calls the action with an API token for a finance user.
+
 ## Architecture
 
 ```

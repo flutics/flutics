@@ -539,6 +539,9 @@ func (s *Service) RunAction(ctx context.Context, appID, actionID string, args ma
 	if err != nil {
 		return nil, err
 	}
+	if actionID == metricsPrefix+"cost_run" {
+		return s.runCostRun(ctx, appID, args, id)
+	}
 	if strings.Contains(actionID, ".") {
 		return s.runImportedAction(ctx, rt, actionID, args, id, start, opts)
 	}

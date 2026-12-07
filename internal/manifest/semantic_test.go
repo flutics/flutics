@@ -231,3 +231,21 @@ func TestAggregateOverImportNeedsDeclaredColumns(t *testing.T) {
 		t.Fatal("columns on an own table must be rejected")
 	}
 }
+
+func TestCostRulesNeedTheirTablesAndKnownMetrics(t *testing.T) {
+	rule := func(s string) string {
+		return s + "  cost_rules:\n    - { id: r1, kind: delivery, pool: revenue, driver: units, by: [product_code] }\n"
+	}
+	m, err := Parse([]byte(rule(semBase)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := Validate(m)
+	if res.OK() || !strings.Contains(res.Error(), "cost_runs") || !strings.Contains(res.Error(), "rule_id") {
+		t.Fatalf("expected missing tables/columns, got %v", res.Error())
+	}
+	m, _ = Parse([]byte(strings.Replace(rule(semBase), "pool: revenue", "pool: nope", 1)))
+	if res := Validate(m); res.OK() || !strings.Contains(res.Error(), `unknown metric "nope"`) {
+		t.Fatalf("expected unknown metric, got %v", res.Error())
+	}
+}
