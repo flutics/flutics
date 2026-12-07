@@ -48,7 +48,7 @@
     <div class="card">
       <h2 id="done">Done (MVP) <a class="anchor" href="#done">#</a></h2>
       <ul class="checks">
-        <li class="checked">CSV import for any table: mapping, dry run with row-level errors, batched inserts under the caller's RLS, optional upsert key; API and MCP <code>import_csv</code> (export and the shell button follow)</li>
+        <li class="checked">CSV import for any table: mapping, dry run with row-level errors, batched inserts under the caller's RLS, optional upsert key; API and MCP <code>import_csv</code> ; CSV export streams a filtered view under RLS (shell button follows)</li>
         <li class="checked">Go server (pgx, embedded migrations), per-app schema + restricted DB role, per-request user identity for RLS</li>
         <li class="checked">Manifest: tables/RLS, persisted queries (typechecked on publish), typed actions (<code>insert_data</code>, <code>merge_data</code>, <code>call_webhook</code>)</li>
         <li class="checked">Data sharing: private / protected / public exports with grants, admin-curated central datasets (stub)</li>
