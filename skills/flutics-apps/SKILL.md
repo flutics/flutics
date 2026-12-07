@@ -433,6 +433,10 @@ next to a table of rows. Import maps CSV columns, shows a dry run with row-level
 update rows matching a unique column; export saves the view as CSV. The same calls are
 `tables.import(table, csv, { mapping, key, dryRun })` and `tables.exportCsv(table, view)`.
 
+PDFs: `<DownloadPdf document="quote" record={deal.id} />` (from `@flutics/sdk`) renders a document
+declared with MCP `set_document` (restricted HTML with `{{column}}` placeholders and `<tr data-each>`
+rows, bound to a manifest query that takes `id`) as the signed-in user. See `docs/pdf-documents.md`.
+
 `queue: true` on an action lets signed-in internal users send it to run later:
 
 ```ts
