@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- **PDF documents:** `PUT/GET /documents` and `POST /documents/{id}/render` on apps, MCP tools `set_document` and `render_document`, and an SDK `<DownloadPdf document record>` button; see `docs/pdf-documents.md`.
+
 ### Fixed
 - **Cell secrets:** after an org DEK rotation, blobs sealed under the retired DEK can still be opened (before, re-sealing failed with "decrypt org secret").
 - **Updates:** the admin manual check works while the automatic check is off, and the status endpoint no longer fails before the first check (it scanned a NULL `checked_at`).

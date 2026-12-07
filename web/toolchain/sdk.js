@@ -712,6 +712,40 @@ export function ExportButton({ table, view, filename, children = 'Export', ...re
   return h(Button, { loading: busy, onClick: go, ...rest }, children);
 }
 
+/** Render a declared PDF document as the signed-in user (RLS applies) → { url, expires_at, filename }. */
+export async function renderDocument(document, args = {}) {
+  const t = await token();
+  const res = await fetch(`${cfg.api}/documents/${encodeURIComponent(document)}/render`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ args }),
+    credentials: 'omit',
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const e = body.error;
+    throw new FluticsError(typeof e === 'string' ? e : e?.message || `Request failed (${res.status})`, res.status, body.detail);
+  }
+  return body;
+}
+
+/** PDF button: renders `document` for `record` (passed to the document's query as `id`; add more via `args`). */
+export function DownloadPdf({ document, record, args, children = 'Download PDF', ...rest }) {
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setBusy(true);
+    try {
+      const out = await renderDocument(document, { ...(record != null ? { id: record } : {}), ...args });
+      shellFileAction('flutics:file-save', out.url);
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return h(Button, { loading: busy, onClick: go, ...rest }, children);
+}
+
 /**
  * Import button for a collection table: pick a CSV, map its columns, review the
  * row-level errors of a dry run, then import. onDone(result) runs after a real import.
