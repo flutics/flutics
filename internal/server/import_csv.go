@@ -18,7 +18,7 @@ func isImportPath(r *http.Request) bool {
 }
 
 // importCSV: POST /w/{ws}/apps/{slug}/tables/{table}/import. The body is the raw
-// CSV. Query: dry_run=true, agent=true (MCP: requires agent: all), key=<unique column>, mapping=<JSON {header: column}>.
+// CSV. Query: dry_run=true, agent=true (MCP: requires agent: all), key=<unique column>, action=<declared insert_data or upserting merge_data action; default: the table's only one>, mapping=<JSON {header: column}>.
 func (s *Server) importCSV(c *Ctx) error {
 	ctx := c.R.Context()
 	a, err := s.rtAppFromPath(c)
@@ -41,7 +41,7 @@ func (s *Server) importCSV(c *Ctx) error {
 		return err
 	}
 	q := c.R.URL.Query()
-	o := core.ImportOpts{Key: q.Get("key"), DryRun: q.Get("dry_run") == "true", Agent: q.Get("agent") == "true"}
+	o := core.ImportOpts{Key: q.Get("key"), Action: q.Get("action"), DryRun: q.Get("dry_run") == "true", Agent: q.Get("agent") == "true"}
 	if m := q.Get("mapping"); m != "" {
 		if err := json.Unmarshal([]byte(m), &o.Mapping); err != nil {
 			return &core.Error{Status: 400, Msg: "mapping must be a JSON object of CSV header to column"}

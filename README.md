@@ -388,16 +388,21 @@ into **Acme Sales** to try them in the shell.
 ### CSV import
 
 `POST /api/v1/w/{ws}/apps/{slug}/tables/{table}/import` loads a CSV body (up to
-64 MB, header row required) into one table. It needs `apps:execute` and runs as
-the caller under the app's restricted role, so row-level security decides every
-row; it does not run declared actions (and their `require:`, assertions or
-hooks), so only internal users can use it. Query parameters:
-`mapping={"CSV header":"column"}` (headers that already name a column map
-automatically; others are ignored and listed as `unmapped_headers`),
-`key=<column>` to upsert on `id` or a `unique` column (re-importing the same file
-updates instead of duplicating), and `dry_run=true` to validate every row,
+64 MB, header row required) into one table. It needs `apps:execute` and goes
+through a declared action of that table: `insert_data`, or `merge_data` with
+`upsert: true` when `key` is given (`action=<id>` picks one; optional when the
+table has exactly one). The action's access rules, `require:` group, rate limit
+and argument validation apply to every row, only its arguments can be imported,
+and an action with assertions, mutations, emits, publishes, caches, audit,
+`after_commit` steps or file arguments is rejected (400), as is a table with no
+such action. Rows run as the caller under the app's restricted role, so
+row-level security decides each one; only internal users can import. Query
+parameters: `mapping={"CSV header":"argument"}` (headers that already name an
+argument map automatically; others are ignored and listed as
+`unmapped_headers`), `key=<column>` to upsert on `id` or a `unique` column
+(re-importing the same file updates instead of duplicating), and `dry_run=true` to validate every row,
 RLS and constraints included, in one transaction that is rolled back. Empty cells
-become NULL, and required columns without a default must be mapped. A real run
+become NULL, and required arguments without a default must be mapped. A real run
 commits in batches of 500 rows; bad rows are skipped and reported as
 `{rows, written, failed, errors:[{row, error}]}` (first 100 errors). MCP:
 `import_csv` (same arguments; the app must set `agent: all`).

@@ -413,13 +413,16 @@ func GitInfo(dir string) (sha, ref, repo string) {
 
 // ImportCSV loads CSV text into one table of an app as the caller (RLS applies).
 // mapping is CSV header -> column; key is an optional upsert column.
-func (c *Client) ImportCSV(w, slug, table, csvText, key string, mapping map[string]string, dryRun, agent bool) (map[string]any, error) {
+func (c *Client) ImportCSV(w, slug, table, csvText, key, action string, mapping map[string]string, dryRun, agent bool) (map[string]any, error) {
 	q := url.Values{}
 	if dryRun {
 		q.Set("dry_run", "true")
 	}
 	if agent {
 		q.Set("agent", "true")
+	}
+	if action != "" {
+		q.Set("action", action)
 	}
 	if key != "" {
 		q.Set("key", key)

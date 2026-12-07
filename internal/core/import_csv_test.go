@@ -21,6 +21,27 @@ tables:
       select: "true"
       insert: "owner_id = current_user_id()"
       update: "owner_id = current_user_id()"
+actions:
+  - id: add_contact
+    kind: insert_data
+    table: contacts
+    require: sales
+    args:
+      email: { type: text, max_length: 60 }
+      name: { type: text, optional: true }
+      age: { type: int, min: 0, max: 150, optional: true }
+      owner_id: { type: user, optional: true }
+    rate_limit: 1000/min
+  - id: sync_contact
+    kind: merge_data
+    upsert: true
+    table: contacts
+    key: [email]
+    args:
+      email: { type: text }
+      name: { type: text, optional: true }
+      age: { type: int, min: 0, max: 150, optional: true }
+    rate_limit: 1000/min
 queries:
   - id: all
     sql: select email, name, age, owner_id from contacts order by email
@@ -40,6 +61,7 @@ func TestImportCSV(t *testing.T) {
 	must(t, err)
 	app := res.App.ID
 	alice, bob := f.ident(t, f.alice, f.wsA), f.ident(t, f.bob, f.wsA)
+	alice.Groups, bob.Groups = []string{"sales"}, []string{"sales"}
 
 	csv := "\ufeffE-mail,Name,age,ignored\n" +
 		"a@x.test,Ann,30,z\n" +
@@ -114,6 +136,7 @@ func TestImportCSVRejects(t *testing.T) {
 	must(t, err)
 	app := res.App.ID
 	alice := f.ident(t, f.alice, f.wsA)
+	alice.Groups = []string{"sales"}
 	ext := *alice
 	ext.Kind = "external"
 	cases := []struct {
@@ -145,12 +168,67 @@ func TestImportCSVRejects(t *testing.T) {
 	}
 }
 
+// Import runs rows through the declared action: its require group, argument
+// validation and shape rules hold, and it is refused where they cannot.
+func TestImportCSVAction(t *testing.T) {
+	f := setup(t)
+	res, err := f.publish(t, f.wsA, f.owner, contactsApp)
+	must(t, err)
+	app := res.App.ID
+	alice, bob := f.ident(t, f.alice, f.wsA), f.ident(t, f.bob, f.wsA)
+	alice.Groups = []string{"sales"} // bob is not in the action's require: group
+	csv := "email,name\na@x.test,Ann\n"
+
+	if _, err := f.s.ImportCSV(ctx, app, "contacts", strings.NewReader(csv), ImportOpts{}, bob); status(err) != 403 {
+		t.Fatalf("non-member of require: group: %v", err)
+	}
+	if n := importCount(t, f, app, bob); n != 0 {
+		t.Fatalf("rejected import wrote %d rows", n)
+	}
+
+	// Argument validation matches a normal call: add_contact caps email at 60 chars.
+	long := strings.Repeat("x", 61) + "@x.test"
+	r, err := f.s.ImportCSV(ctx, app, "contacts", strings.NewReader("email\n"+long+"\nok@x.test\n"), ImportOpts{}, alice)
+	must(t, err)
+	if r.Written != 1 || r.Failed != 1 || !strings.Contains(r.Errors[0].Error, "max length") {
+		t.Fatalf("validation parity: %+v", r)
+	}
+	_, err = f.s.RunAction(ctx, app, "add_contact", map[string]any{"email": long}, alice, nil)
+	if status(err) != 400 {
+		t.Fatalf("a normal call rejects it too: %v", err)
+	}
+
+	// A column that is not an argument of the action cannot be imported.
+	if _, err := f.s.ImportCSV(ctx, app, "contacts", strings.NewReader("email,id\na@x.test,"+f.alice.ID+"\n"), ImportOpts{Mapping: map[string]string{"id": "id"}}, alice); status(err) != 400 {
+		t.Fatalf("non-argument column: %v", err)
+	}
+	// Unknown or non-matching actions are refused.
+	for _, o := range []ImportOpts{{Action: "nope"}, {Action: "sync_contact"}, {Action: "add_contact", Key: "email"}} {
+		if _, err := f.s.ImportCSV(ctx, app, "contacts", strings.NewReader(csv), o, alice); status(err) == 200 {
+			t.Fatalf("%+v: want an error", o)
+		}
+	}
+
+	// No suitable action, or one with steps a batch cannot run per row: refused.
+	for name, m := range map[string]string{
+		"no action":  strings.Replace(contactsApp, "kind: insert_data\n    table: contacts", "kind: merge_data\n    key: [email]\n    table: contacts", 1),
+		"assertions": strings.Replace(contactsApp, "    require: sales\n", "    require: sales\n    assertions:\n      - id: a\n        sql: \"select true\"\n        error: { code: NOPE, message: no }\n", 1),
+	} {
+		res, err := f.publish(t, f.wsA, f.owner, strings.Replace(m, "slug: contacts", "slug: contacts-"+strings.ReplaceAll(name, " ", "-"), 1))
+		must(t, err)
+		if _, err := f.s.ImportCSV(ctx, res.App.ID, "contacts", strings.NewReader(csv), ImportOpts{}, alice); status(err) != 400 {
+			t.Errorf("%s: want 400, got %v", name, err)
+		}
+	}
+}
+
 func TestImportCSVLarge(t *testing.T) {
 	f := setup(t)
 	res, err := f.publish(t, f.wsA, f.owner, contactsApp)
 	must(t, err)
 	app := res.App.ID
 	alice := f.ident(t, f.alice, f.wsA)
+	alice.Groups = []string{"sales"}
 	const n = 5000
 	bad := 0
 	var b strings.Builder
