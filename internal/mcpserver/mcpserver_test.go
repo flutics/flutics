@@ -170,4 +170,17 @@ semantic:
 	if out := callTool("query_metrics", map[string]any{"app": "agent-kpis", "op": "explain", "metrics": []string{"deals_total"}}); !strings.Contains(out, "count(*)") {
 		t.Fatalf("explain: %s", out)
 	}
+
+	// agent: none hides the metrics from MCP, as it hides queries and actions.
+	m, err := os.ReadFile(filepath.Join(dir3, "flutics.yaml"))
+	must(t, err)
+	must(t, os.WriteFile(filepath.Join(dir3, "flutics.yaml"), []byte(strings.Replace(string(m), "slug: agent-kpis\n", "slug: agent-kpis\nagent: none\n", 1)), 0o644))
+	callTool("publish_app", map[string]any{"dir": dir3})
+	for _, op := range []string{"list", "query", "explain"} {
+		r, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "query_metrics", Arguments: map[string]any{"app": "agent-kpis", "op": op, "metrics": []string{"deals_total"}}})
+		must(t, err)
+		if txt := r.Content[0].(*mcp.TextContent).Text; !r.IsError || !strings.Contains(txt, "agent: none") {
+			t.Fatalf("%s with agent: none: error=%v %s", op, r.IsError, txt)
+		}
+	}
 }

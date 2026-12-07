@@ -123,5 +123,5 @@ func (c *Client) Metrics(w, app, op string, args map[string]any) (map[string]any
 		args = map[string]any{}
 	}
 	var out map[string]any
-	return out, c.Do("POST", wApp(w)+"/"+url.PathEscape(app)+"/queries/metrics."+url.PathEscape(op), map[string]any{"args": args}, &out)
+	return out, c.Do("POST", wApp(w)+"/"+url.PathEscape(app)+"/queries/metrics."+url.PathEscape(op)+"?agent=true", map[string]any{"args": args}, &out)
 }
