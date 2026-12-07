@@ -1,6 +1,9 @@
 package manifest
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 // secrets: and email_templates: are documented and in schema.json, but used to
 // be rejected by the strict key check because rawManifest did not declare them.
@@ -74,5 +77,37 @@ email_templates:
 		if _, err := Parse([]byte(src)); err == nil {
 			t.Fatalf("%s: nested unknown key was accepted", name)
 		}
+	}
+}
+
+// An email-only transaction (no assertions or mutations) is the platform
+// send-email action; an empty transaction is still rejected.
+func TestEmailOnlyTransactionIsAction(t *testing.T) {
+	const tmpl = `manifest: 1
+name: Mailer
+slug: mailer
+version: 1.0.0
+tables:
+  items:
+    columns:
+      title: { type: text }
+    rls:
+      select: "true"
+actions:
+  - id: send_email
+    kind: transaction
+    description: Send a note
+    args:
+      to: { type: text }
+%s`
+	ok := mustParse(t, fmt.Sprintf(tmpl, `    after_commit:
+      - email: { to: ["{{args.to}}"], subject: Hi, text: Hello }
+`))
+	if r := Validate(ok); !r.OK() {
+		t.Fatalf("email-only transaction rejected: %+v", r.Errors)
+	}
+	empty := mustParse(t, fmt.Sprintf(tmpl, ""))
+	if r := Validate(empty); r.OK() {
+		t.Fatal("empty transaction must be rejected")
 	}
 }

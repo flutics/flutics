@@ -250,6 +250,7 @@ actions:
   `state_machines:` + `transition` mutations, `audit.event` (custom outbox type),
   `after_commit` webhooks (delivered after commit via the outbox worker), and
   `after_commit` email steps (SMTP outbox worker; templates, attachments, quotas).
+  A transaction with only an email step (no mutations) is a send-email action.
   A failed webhook is retried for about 7.5 hours with the same `Flutics-Delivery`
   header (the event id; deduplicate on it); `optional: true` on the webhook skips it
   while a secret it references is unset.

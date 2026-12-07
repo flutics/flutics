@@ -3,12 +3,14 @@
 ## Unreleased
 
 ### Fixed
+- **Email:** a second send to the same recipient was silently dropped by the default idempotency key; each action run now sends unless the step sets `idempotency_key`.
 - **API errors:** agent calls to a query or action that is not agent-exposed return 403 (was 404); "upload already used", an already-used SSO domain and conflicting config-file groups return 409 (were 400/422).
 - **Performance:** indexes on the user, folder and exporter foreign keys that permission checks, token and session lookups, app listing and app deletes use (migration `0069`).
 - **Security:** the `/metrics` bearer token is compared in constant time.
 - **Manifest:** a transaction `insert` or `merge` mutation with `set:` is rejected at publish (use `args:`); before, it published and failed at run time.
 
 ### Added
+- **Email:** a `transaction` action with only an `after_commit` email step (no assertions or mutations) is the platform send-email action; it publishes and runs like any action (same SMTP outbox, quotas, rate limits, RLS).
 - **Realtime:** at most 200 open streams per org on an instance, so one org cannot use every slot.
 - **Realtime:** a channel can declare `require: <group>`; only members of that workspace group can follow it.
 - **Cell API:** read-only `GET /_cell/v1/orgs/{slug}/groups`, `/roles` and `/effective-grants` so the control plane can show org permissions.

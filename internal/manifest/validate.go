@@ -1082,8 +1082,12 @@ func validateTransactionAction(r *Result, p string, a *Action, m *Manifest, tabl
 		validateArg(r, p+".args."+ar.Name, ar, m)
 		argMap[ar.Name] = ar
 	}
-	if len(a.Assertions) == 0 && len(a.Mutations) == 0 {
-		r.err(p, "needs at least one assertion or mutation")
+	hasEmail := false // an email-only transaction is the platform send-email action
+	for _, st := range a.AfterCommit {
+		hasEmail = hasEmail || (st != nil && st.Email != nil)
+	}
+	if len(a.Assertions) == 0 && len(a.Mutations) == 0 && !hasEmail {
+		r.err(p, "needs at least one assertion, mutation or after_commit email")
 	}
 	ct := &CompiledTransaction{Assertions: []*CompiledAssertion{}}
 	seenAssert := map[string]bool{}
