@@ -18,6 +18,7 @@
 - **Manifest:** a transaction `insert` or `merge` mutation with `set:` is rejected at publish (use `args:`); before, it published and failed at run time.
 
 ### Added
+- **CSV export:** `GET …/apps/{slug}/tables/{table}/export.csv` and the `export_csv` MCP tool stream a table or a filtered, sorted view as CSV under the caller's RLS; the file re-imports with `key=id` through an upserting action keyed on `id`.
 - **CSV import:** `POST …/apps/{slug}/tables/{table}/import` and the `import_csv` MCP tool load a CSV into a table through its declared insert (or upsert) action, so `require:` groups and argument validation apply to every row (RLS too), with column mapping, `dry_run` row-level errors, batched commits and an optional upsert `key` for idempotent re-imports.
 - **Email:** a `transaction` action with only an `after_commit` email step (no assertions or mutations) is the platform send-email action; it publishes and runs like any action (same SMTP outbox, quotas, rate limits, RLS).
 - **Comments and inbox:** apps can read and add comments on any row (`comments.list/add` in the SDK, `GET/POST /api/v1/w/{ws}/apps/{slug}/records/{table}/{id}/comments`). `@email` mentions notify workspace members; the shell header has a notifications inbox (`GET /api/v1/me/notifications`, `POST …/read`). Comments need app access and a row the caller's RLS shows; a mention never notifies someone who cannot see the row. Migration 0069.

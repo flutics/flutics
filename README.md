@@ -385,7 +385,7 @@ validate and publish apps (CLI or MCP). With `FLUTICS_SEED=true`, the dev seed
 creates the Acme org, workspaces, users and groups only; publish your own apps
 into **Acme Sales** to try them in the shell.
 
-### CSV import
+### CSV import and export
 
 `POST /api/v1/w/{ws}/apps/{slug}/tables/{table}/import` loads a CSV body (up to
 64 MB, header row required) into one table. It needs `apps:execute` and goes
@@ -407,11 +407,20 @@ commits in batches of 500 rows; bad rows are skipped and reported as
 `{rows, written, failed, errors:[{row, error}]}` (first 100 errors). MCP:
 `import_csv` (same arguments; the app must set `agent: all`).
 
+`GET /api/v1/w/{ws}/apps/{slug}/tables/{table}/export.csv` streams a table as CSV
+(`apps:read`, internal users, RLS decides the rows). It takes the view the
+table shows: `columns=a,b` (default `id` plus every column, so the file imports
+back with `key=id` through an upserting `merge_data` action keyed on `id`), `f.<column>=<value>` exact filters, `q=` case-insensitive
+search over text columns, `sort=<column>` or `-<column>`, and `limit=`. Text cells
+starting with `=`, `+`, `-` or `@` are prefixed with `'` so spreadsheets do not
+run them as formulas. MCP: `export_csv` (up to 10 000 rows; refused when the
+app sets `agent: none`).
+
 ### MCP
 
 Builder tools: `get_manifest_schema`, `scaffold_app`, `validate_manifest`,
 `publish_app`, `apply_config`, `list_workspaces`, `list_apps` (compact: `folder_path`, `shared_from`, effective `level`), `search_apps`,
-`run_query`, `run_action`, `import_csv`, `upload_file` (official Go SDK v1.8).
+`run_query`, `run_action`, `import_csv`, `export_csv`, `upload_file` (official Go SDK v1.8).
 
 **Per-app tools.** Every app's manifest queries and actions also become typed
 tools named `<app-slug>__<query-or-action>` (for example

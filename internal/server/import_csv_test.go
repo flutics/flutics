@@ -2,6 +2,7 @@ package server
 
 import (
 	"io"
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -45,5 +46,37 @@ func TestImportCSVOverHTTP(t *testing.T) {
 	member.do("POST", "/api/v1/w/ws-a/apps/fixture-crm/queries/list_companies", map[string]any{}, &list)
 	if list.RowCount != 2 {
 		t.Fatalf("want 2 rows, got %d", list.RowCount)
+	}
+}
+
+func TestExportCSVOverHTTP(t *testing.T) {
+	e := setup(t)
+	viewer, member, anon := e.login("viewer"), e.login("member"), e.anon()
+	base := "/api/v1/w/ws-a/apps/fixture-crm/tables/companies"
+	csv := "name,domain,segment\nAcme,acme.test,smb\nGlobex,globex.test,enterprise\n"
+	if resp := member.req("POST", base+"/import", strings.NewReader(csv), "text/csv"); resp.StatusCode != 200 {
+		t.Fatalf("seed import: %d", resp.StatusCode)
+	}
+	get := func(c *client, query string) (int, string, http.Header) {
+		resp := c.req("GET", base+"/export.csv"+query, nil, "")
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b), resp.Header
+	}
+	if st, _, _ := get(anon, ""); st != 401 {
+		t.Fatalf("anonymous: want 401, got %d", st)
+	}
+	st, body, h := get(viewer, "?columns=name,segment&f.segment=enterprise") // read-only roles may export
+	if st != 200 || body != "name,segment\nGlobex,enterprise\n" {
+		t.Fatalf("filtered view: %d %q", st, body)
+	}
+	if !strings.HasPrefix(h.Get("Content-Type"), "text/csv") || !strings.Contains(h.Get("Content-Disposition"), "companies.csv") {
+		t.Fatalf("headers: %v", h)
+	}
+	if st, _, _ := get(viewer, "?columns=nope"); st != 400 {
+		t.Fatalf("unknown column: %d", st)
+	}
+	if st, _, _ := get(viewer, "?limit=0"); st != 400 {
+		t.Fatalf("bad limit: %d", st)
 	}
 }
