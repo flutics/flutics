@@ -59,6 +59,19 @@ func TestEventLog(t *testing.T) {
 	if got, err := f.s.ListEvents(ctx, f.wsA.ID, EventFilter{Q: "create_note"}); err != nil || len(got) != 1 {
 		t.Fatalf("search: %v %+v", err, got)
 	}
+	if got, err := f.s.ListEvents(ctx, f.wsA.ID, EventFilter{Q: act.ID}); err != nil || len(got) != 1 || got[0].ID != act.ID {
+		t.Fatalf("search by id: %v %+v", err, got)
+	}
+	if _, err := f.s.ListEvents(ctx, f.wsA.ID, EventFilter{Q: "zzzzzzzz-zzzz-zzzz-zzzz-zzzzzzzzzzzz"}); err != nil {
+		t.Fatalf("uuid-shaped non-uuid search must not error: %v", err)
+	}
+	// The Q filter's ilike is served by these trigram indexes (migration 0070).
+	var n int
+	must(t, f.s.DB.QueryRow(ctx, `select count(*) from pg_indexes where schemaname = 'flutics' and tablename = 'events'
+		and indexname in ('events_payload_trgm', 'events_actor_trgm') and indexdef like '%gin_trgm_ops%'`).Scan(&n))
+	if n != 2 {
+		t.Fatalf("trigram indexes on events: found %d, want 2", n)
+	}
 	one, err := f.s.GetEvent(ctx, f.wsA.ID, act.ID)
 	if err != nil || one.ID != act.ID {
 		t.Fatalf("get: %v", err)
