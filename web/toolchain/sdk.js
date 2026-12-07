@@ -616,15 +616,17 @@ export function Chart({ query: id, args, ...view }) {
  * when grouped by one dimension. A metric that is not certified says so, and so does any warning
  * (for a cost metric: a month with unallocated costs or missing drivers).
  */
-export function MetricView({ metric, rows = [], status, warnings = [], by, label, theme, color, height }) {
+export function MetricView({ metric, rows = [], status, warnings: warn, by, label, theme, color, height }) {
   const text = theme === 'dark' ? '#d9d9d9' : '#595959';
   const x = Array.isArray(by) ? by[0] : by;
+  const all = (Array.isArray(warn) ? warn : []).filter((w) => !/ is (draft|deprecated), not certified$/.test(w));
+  const shown = all.length > 5 ? [...all.slice(0, 5), `+${all.length - 5} more warnings`] : all;
   return createElement(
     'div',
     null,
     createElement(ChartView, { rows, theme, color, height, type: x ? 'bar' : 'number', x, y: metric, label: label || metric }),
     status && status !== 'certified' && createElement('div', { style: { color: text, fontSize: 12 } }, status),
-    ...warnings.filter((w) => !/ is (draft|deprecated), not certified$/.test(w)).map((w) =>
+    ...shown.map((w) =>
       createElement('div', { key: w, role: 'note', style: { color: theme === 'dark' ? '#faad14' : '#ad6800', fontSize: 12 } }, w)),
   );
 }
