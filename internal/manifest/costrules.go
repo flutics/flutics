@@ -113,3 +113,13 @@ func (s *Semantic) RequiredGroups(names ...string) []string {
 	}
 	return out
 }
+
+// ModelTable returns the table (or imported view) a semantic model reads.
+func (s *Semantic) ModelTable(name string) string {
+	for _, m := range s.Models {
+		if m.Name == name {
+			return m.Table
+		}
+	}
+	return ""
+}
