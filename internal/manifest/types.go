@@ -142,9 +142,11 @@ type Query struct {
 	ID          string `json:"id"`
 	Description string `json:"description,omitempty"`
 	// Agent overrides the app default for this query (nil follows it).
-	Agent      *bool  `json:"agent,omitempty" yaml:"agent"`
-	SQL        string `json:"sql"`
-	Connection string `json:"connection,omitempty"` // empty = Flutics Postgres
+	Agent *bool  `json:"agent,omitempty" yaml:"agent"`
+	SQL   string `json:"sql"`
+	// Aggregate declares a report instead of hand-written sql (compiled at validation).
+	Aggregate  *Aggregate `json:"aggregate,omitempty" yaml:"aggregate"`
+	Connection string     `json:"connection,omitempty"` // empty = Flutics Postgres
 	// Snowflake session settings (only with a Snowflake connection). The
 	// connection's OAuth scope is session:role-any, so the query picks the role
 	// and Snowflake checks that the signed-in user holds it.

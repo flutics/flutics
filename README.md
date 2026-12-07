@@ -596,6 +596,26 @@ sig=$(printf '%s' "$body" | openssl dgst -sha256 -hmac "$FLUTICS_GIT_WEBHOOK_SEC
 curl -X POST localhost:8080/hooks/git -H "X-Hub-Signature-256: sha256=$sig" -H 'X-GitHub-Event: push' -d "$body"
 ```
 
+## Reports (aggregate queries)
+
+A query can declare `aggregate:` instead of `sql`, so CRM and ERP apps get sales by month, overdue receivables or pipeline by stage without hand-written SQL:
+
+```yaml
+queries:
+  - id: sales_by_month
+    rate_limit: 120/min
+    args: { stage: { type: text, optional: true } }
+    aggregate:
+      table: deals
+      group_by: [stage]
+      bucket: { column: closed_at, by: month, as: month }   # day | week | month
+      metrics: [{ fn: sum, column: amount, as: revenue }, { fn: count, as: n }]
+      filters: [{ column: stage, op: eq, arg: stage }]       # eq ne gt gte lt lte; omitted optional arg = no filter
+      limit: 500                                             # default 1000, max 10000
+```
+
+Publish validates tables, columns, types (`sum`/`avg` need a numeric column), bucket and aliases, and compiles a read-only `SELECT` that runs like any query: under the app's restricted role with the caller's RLS, with `limit` and the server row/byte caps (`truncated: true` when hit). Run it through the same API, MCP `run_query` and SDK `useQuery` as any query. Buckets use the database session time zone (UTC). Not supported on external connections.
+
 ## Architecture
 
 ```

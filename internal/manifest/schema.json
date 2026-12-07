@@ -196,13 +196,50 @@
     },
     "query": {
       "type": "object",
-      "required": ["id", "sql"],
+      "required": ["id"],
+      "oneOf": [{ "required": ["sql"] }, { "required": ["aggregate"] }],
       "additionalProperties": false,
       "properties": {
         "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
         "description": { "type": "string", "maxLength": 500 },
         "agent": { "$ref": "#/$defs/agent" },
         "sql": { "type": "string", "description": "Single SELECT; :name placeholders bind typed args." },
+        "aggregate": {
+          "type": "object",
+          "required": ["table", "metrics"],
+          "additionalProperties": false,
+          "description": "Declared read-only report instead of sql: group-by, date bucket, metrics and filters compile to a SELECT that runs under the caller's RLS.",
+          "properties": {
+            "table": { "type": "string" },
+            "group_by": { "type": "array", "items": { "type": "string" } },
+            "bucket": {
+              "type": "object",
+              "required": ["column", "by"],
+              "additionalProperties": false,
+              "properties": { "column": { "type": "string" }, "by": { "enum": ["day", "week", "month"] }, "as": { "type": "string", "default": "bucket" } }
+            },
+            "metrics": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "required": ["fn", "as"],
+                "additionalProperties": false,
+                "properties": { "fn": { "enum": ["count", "sum", "avg", "min", "max"] }, "column": { "type": "string" }, "as": { "type": "string" } }
+              }
+            },
+            "filters": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["column", "op", "arg"],
+                "additionalProperties": false,
+                "properties": { "column": { "type": "string" }, "op": { "enum": ["eq", "ne", "gt", "gte", "lt", "lte"] }, "arg": { "type": "string", "description": "A declared query arg; an omitted optional arg disables the filter." } }
+              }
+            },
+            "limit": { "type": "integer", "minimum": 1, "maximum": 10000, "default": 1000 }
+          }
+        },
         "connection": { "type": "string", "description": "Name from connections; omit for Flutics Postgres. Snowflake queries are read-only (one SELECT or WITH statement)." },
         "role": { "$ref": "#/$defs/snowflakeIdent", "description": "Snowflake role for this query (OAuth scope session:role-any); Snowflake checks that the user holds it. Defaults to the connection's default role." },
         "warehouse": { "$ref": "#/$defs/snowflakeIdent", "description": "Snowflake warehouse; defaults to the connection's default warehouse and must be in its allowlist when one is set." },

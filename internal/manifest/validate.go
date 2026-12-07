@@ -326,6 +326,13 @@ func Validate(m *Manifest) *Result {
 			validateArg(r, p+".args."+a.Name, a, m)
 			args[a.Name] = a
 		}
+		if q.Aggregate != nil {
+			sql, ok := compileAggregate(r, p, m, q)
+			if !ok {
+				continue
+			}
+			q.SQL = sql
+		}
 		if strings.TrimSpace(q.SQL) == "" {
 			r.err(p+".sql", "is required")
 			continue

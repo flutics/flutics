@@ -41,6 +41,7 @@ var (
 	connectionKeys    = yamlAllowedKeys(Connection{})
 	argKeys           = yamlAllowedKeys(Arg{})
 	limitsKeys        = yamlAllowedKeys(Limits{})
+	aggregateKeys     = yamlAllowedKeys(Aggregate{})
 	actionLimitsKeys  = yamlAllowedKeys(ActionLimits{})
 	rlsKeys           = yamlAllowedKeys(RLS{})
 	smKeys            = yamlAllowedKeys(StateMachine{})
@@ -233,6 +234,11 @@ func walkQueries(n *yaml.Node) error {
 		lim := yamlMappingChild(it, "limits")
 		if lim != nil && lim.Kind != yaml.ScalarNode {
 			if err := strictMappingKeys(lim, path+".limits", limitsKeys); err != nil {
+				return err
+			}
+		}
+		if ag := yamlMappingChild(it, "aggregate"); ag != nil && ag.Kind == yaml.MappingNode {
+			if err := strictMappingKeys(ag, path+".aggregate", aggregateKeys); err != nil {
 				return err
 			}
 		}
