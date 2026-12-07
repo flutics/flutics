@@ -2,31 +2,15 @@ package db
 
 import (
 	"context"
-	"strings"
 	"testing"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/flutics/flutics/internal/testpg"
 )
 
 func TestMigration0062OAuthClientsPerOrgPK(t *testing.T) {
 	ctx := context.Background()
 	admin := testAdminURL(t)
-	conn, err := pgx.Connect(ctx, admin)
-	if err != nil {
-		t.Fatalf("postgres not available: %v", err)
-	}
-	dbName := "flutics_test_mig_0062"
-	conn.Exec(ctx, `drop database if exists `+dbName+` with (force)`)
-	if _, err := conn.Exec(ctx, `create database `+dbName); err != nil {
-		t.Fatal(err)
-	}
-	conn.Close(ctx)
-
-	i := strings.LastIndex(strings.Split(admin, "?")[0], "/")
-	url := admin[:i+1] + dbName
-	if q := strings.Index(admin, "?"); q >= 0 {
-		url += admin[q:]
-	}
+	url := testpg.Create(t, admin, "flutics_test_mig_0062")
 	pool, err := OpenWith(ctx, url, Options{MaxConns: 4})
 	if err != nil {
 		t.Fatal(err)
@@ -45,12 +29,25 @@ func TestMigration0062OAuthClientsPerOrgPK(t *testing.T) {
 	if err := migrateThrough(ctx, pool, "0062_oauth_clients_per_org.sql"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `insert into flutics.oauth_clients (org_id, id, name, redirect_uris)
-		values ($1,$2,'A',array['https://example.test/cb']), ($3,$2,'B',array['https://example.test/cb'])`, org1, cid, org2); err != nil {
-		t.Fatalf("same client id per org: %v", err)
-	}
-	var n int
-	if err := pool.QueryRow(ctx, `select count(*) from flutics.oauth_clients where id = $1`, cid).Scan(&n); err != nil || n != 2 {
-		t.Fatalf("count=%d err=%v", n, err)
+	// FORCE RLS: each org's row is written (and read back) under that org's setting.
+	for i, o := range []string{org1, org2} {
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var n int
+		if _, err := tx.Exec(ctx, `select set_config('flutics.org_id', $1, true)`, o); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(ctx, `insert into flutics.oauth_clients (org_id, id, name, redirect_uris)
+			values ($1,$2,$3,array['https://example.test/cb'])`, o, cid, "client"); err != nil {
+			t.Fatalf("same client id in org %d: %v", i+1, err)
+		}
+		if err := tx.QueryRow(ctx, `select count(*) from flutics.oauth_clients where id = $1`, cid).Scan(&n); err != nil || n != 1 {
+			t.Fatalf("org %d count=%d err=%v", i+1, n, err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
