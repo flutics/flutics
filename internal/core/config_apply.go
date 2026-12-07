@@ -449,7 +449,7 @@ func (s *Service) planWorkspaceConfig(ctx context.Context, wsID string, doc *con
 			rp.change = Change{Kind: "role", Action: "create", Name: r.Name, Detail: "permissions: " + permList(r.Permissions)}
 		default:
 			rp.id = existing.ID
-			if existing.Name != r.Name || (r.DescriptionSet && existing.Description != r.Description) ||
+			if !strings.EqualFold(existing.Name, r.Name) || (r.DescriptionSet && existing.Description != r.Description) ||
 				(r.PermissionsSet && !sameStringSet(existing.Permissions, r.Permissions)) {
 				// Custom roles are org-wide (migration 0061); a workspace apply must not
 				// change them, and failing here keeps the apply from writing anything.
