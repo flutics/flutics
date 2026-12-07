@@ -606,12 +606,25 @@ const InstanceSSOSlug = "_"
 type Prefs struct {
 	Theme            string  `json:"theme"`
 	DefaultWorkspace *string `json:"default_workspace,omitempty"`
+	NotifyMentions   string  `json:"notify_mentions"` // in_app | email | off
 }
 
 func (s *Service) GetPrefs(ctx context.Context, userID string) *Prefs {
-	p := &Prefs{Theme: "system"}
-	s.DB.QueryRow(ctx, `select p.theme, w.slug from flutics.user_prefs p left join flutics.workspaces w on w.id = p.default_workspace_id where p.user_id = $1`, userID).Scan(&p.Theme, &p.DefaultWorkspace)
+	p := &Prefs{Theme: "system", NotifyMentions: "in_app"}
+	s.DB.QueryRow(ctx, `select p.theme, w.slug, p.notify_mentions from flutics.user_prefs p left join flutics.workspaces w on w.id = p.default_workspace_id where p.user_id = $1`, userID).Scan(&p.Theme, &p.DefaultWorkspace, &p.NotifyMentions)
 	return p
+}
+
+// PutNotifyMentions sets how @mentions reach the user: in the inbox only, in the
+// inbox and by email, or not at all.
+func (s *Service) PutNotifyMentions(ctx context.Context, userID, mode string) error {
+	if mode != "in_app" && mode != "email" && mode != "off" {
+		return errf(400, "notify_mentions must be in_app, email or off")
+	}
+	_, err := s.DB.Exec(ctx, `insert into flutics.user_prefs(user_id, org_id, notify_mentions)
+		select $1, u.org_id, $2 from flutics.users u where u.id = $1
+		on conflict (user_id) do update set notify_mentions = excluded.notify_mentions, updated_at = now()`, userID, mode)
+	return err
 }
 
 func (s *Service) PutPrefs(ctx context.Context, userID string, theme string, defaultWS *string) error {
