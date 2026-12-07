@@ -3,7 +3,9 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/mail"
+	"net/url"
 	"strings"
 	"time"
 
@@ -57,6 +59,9 @@ func (s *Service) loadInstanceEmailConfig(ctx context.Context) (map[string]any, 
 	return cfg, &at, by, nil
 }
 
+// emailSecretKeys names the vault-reference field of each provider block.
+var emailSecretKeys = map[string]string{"smtp": "password_secret", "mailgun": "api_key_secret"}
+
 func redactSMTP(m map[string]any) map[string]any {
 	if m == nil {
 		return map[string]any{}
@@ -65,16 +70,18 @@ func redactSMTP(m map[string]any) map[string]any {
 	for k, v := range m {
 		out[k] = v
 	}
-	if smtp, _ := out["smtp"].(map[string]any); smtp != nil {
-		s2 := map[string]any{}
-		for k, v := range smtp {
-			s2[k] = v
+	for sec, key := range emailSecretKeys {
+		if sub, _ := out[sec].(map[string]any); sub != nil {
+			s2 := map[string]any{}
+			for k, v := range sub {
+				s2[k] = v
+			}
+			if ps, _ := s2[key].(string); ps != "" {
+				s2[key+"_set"] = true
+				delete(s2, key)
+			}
+			out[sec] = s2
 		}
-		if ps, _ := s2["password_secret"].(string); ps != "" {
-			s2["password_secret_set"] = true
-			delete(s2, "password_secret")
-		}
-		out["smtp"] = s2
 	}
 	return out
 }
@@ -110,12 +117,24 @@ func (s *Service) SaveInstanceEmailSetting(ctx context.Context, cfg map[string]a
 			return nil, errf(400, "invalid smtp max_per_minute")
 		}
 	}
+	if p, _ := cfg["provider"].(string); p != "" && p != "smtp" && p != "mailgun" {
+		return nil, errf(400, "provider must be smtp or mailgun")
+	}
+	if cfg["provider"] == "mailgun" {
+		mg, _ := cfg["mailgun"].(map[string]any)
+		u, err := url.Parse(fmt.Sprint(mg["url"]))
+		if err != nil || u.Scheme != "https" || u.Host == "" {
+			return nil, errf(400, "mailgun url must be an https URL")
+		}
+	}
 	cur, _, _, _ := s.loadInstanceEmailConfig(ctx)
-	if smtp, ok := cfg["smtp"].(map[string]any); ok {
-		if curSMTP, _ := cur["smtp"].(map[string]any); curSMTP != nil {
-			if _, has := smtp["password_secret"]; !has {
-				if ps, _ := curSMTP["password_secret"].(string); ps != "" {
-					smtp["password_secret"] = ps
+	for sec, key := range emailSecretKeys {
+		if blk, ok := cfg[sec].(map[string]any); ok { // an unset secret reference keeps the stored one
+			if curBlk, _ := cur[sec].(map[string]any); curBlk != nil {
+				if _, has := blk[key]; !has {
+					if ps, _ := curBlk[key].(string); ps != "" {
+						blk[key] = ps
+					}
 				}
 			}
 		}
@@ -218,7 +237,7 @@ func (s *Service) sendTestEmail(ctx context.Context, env email.Envelope, to stri
 	if err != nil {
 		return &TestResult{OK: false, Error: err.Error()}, nil
 	}
-	var sender email.Sender = &email.SMTP{Dial: s.emailDialer}
+	sender := s.emailSender()
 	if s.emailTestSender != nil {
 		sender = s.emailTestSender
 	}
@@ -346,6 +365,9 @@ func (s *Service) CancelEmailOutbox(ctx context.Context, wsID, id, userID string
 
 func (s *Service) smtpFromConfig(ctx context.Context, wsID string, cfg map[string]any, instanceOnly bool) (email.Envelope, error) {
 	var env email.Envelope
+	if cfg["provider"] == "mailgun" {
+		return s.mailgunFromConfig(ctx, wsID, cfg)
+	}
 	smtp, _ := cfg["smtp"].(map[string]any)
 	if smtp == nil {
 		return env, errf(500, "email_not_configured")
@@ -376,5 +398,29 @@ func (s *Service) smtpFromConfig(ctx context.Context, wsID string, cfg map[strin
 	if env.Host == "" || env.Port == 0 {
 		return env, errf(500, "email_not_configured")
 	}
+	return env, nil
+}
+
+// mailgunFromConfig reads the instance-level HTTP provider:
+// {"provider":"mailgun","from_address":…,"mailgun":{"url":"https://…/messages.mime","api_key_secret":"name"}}.
+func (s *Service) mailgunFromConfig(ctx context.Context, wsID string, cfg map[string]any) (email.Envelope, error) {
+	var env email.Envelope
+	mg, _ := cfg["mailgun"].(map[string]any)
+	env.APIURL, _ = mg["url"].(string)
+	u, err := url.Parse(env.APIURL)
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return env, errf(400, "mailgun url must be an https URL")
+	}
+	ks, _ := mg["api_key_secret"].(string)
+	if ks == "" {
+		return env, errf(500, "email_not_configured")
+	}
+	key, err := s.resolvePlatformSecret(ctx, vault.Scope{Kind: "instance"}, ks, "email", wsID)
+	if err != nil {
+		return env, err
+	}
+	env.APIKey = string(key)
+	env.Host = u.Host
+	env.From, _ = cfg["from_address"].(string)
 	return env, nil
 }

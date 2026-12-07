@@ -5,6 +5,7 @@ Flutics sends transactional email from **after_commit** steps in app actions. Me
 ## Configuration
 
 - **Instance defaults:** Settings → Email (instance admins) or `PUT /api/v1/admin/settings/email`. SMTP password references a **vault secret** (`password_secret`), not a plaintext field.
+- **Provider:** `provider: smtp` (default) or `provider: mailgun`, which posts each message to a Mailgun-compatible `messages.mime` HTTPS endpoint: `{"provider":"mailgun","from_address":"…","mailgun":{"url":"https://api.mailgun.net/v3/<domain>/messages.mime","api_key_secret":"<vault name>"}}`. The key is a vault secret, never stored in the setting. Instance-level only: a workspace with its own SMTP keeps SMTP. Same outbox, quotas, retries and egress allowlist.
 - **Workspace overrides:** Settings → Email or `GET/PUT /api/v1/workspaces/{slug}/email` (from address, quotas, optional workspace SMTP).
 - **Retention:** Settings → Data retention → **Email outbox (days)** (`email_days` in the `retention` instance setting).
 

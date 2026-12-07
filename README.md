@@ -1154,7 +1154,7 @@ Transaction actions may include `after_commit: [{email: …}]` steps and optiona
 `email_templates:`. Mail is queued in `flutics.email_outbox` after commit and sent
 by the platform SMTP worker (instance SMTP defaults with optional workspace
 override). Configure **Settings → Email** (SMTP host, TLS, vault-backed
-password secret, from address, test send, delivery log with retry/cancel).
+password secret, or the instance `mailgun` HTTP provider, from address, test send, delivery log with retry/cancel).
 A `transaction` action with only an `after_commit` email step is the
 send-email action apps call. See [`docs/email.md`](docs/email.md).
 

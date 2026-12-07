@@ -230,3 +230,30 @@ func TestEmailDispatchRetryBackoff(t *testing.T) {
 		t.Fatalf("retry state st=%s err=%q next=%v", st, last, next)
 	}
 }
+
+func TestInstanceEmailMailgunProvider(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	for _, cfg := range []map[string]any{
+		{"provider": "sendgrid"},
+		{"provider": "mailgun", "mailgun": map[string]any{"url": "http://api.test/m"}},
+	} {
+		if _, err := f.s.SaveInstanceEmailSetting(ctx, cfg, f.owner.ID); statusOf(err) != 400 {
+			t.Fatalf("%v = %v, want 400", cfg, err)
+		}
+	}
+	good := map[string]any{"provider": "mailgun", "from_address": "a@t.test", "mailgun": map[string]any{"url": "https://api.test/m", "api_key_secret": "mg_key"}}
+	v, err := f.s.SaveInstanceEmailSetting(ctx, good, f.owner.ID)
+	must(t, err)
+	mg, _ := v.Config["mailgun"].(map[string]any)
+	if _, leaked := mg["api_key_secret"]; leaked || mg["api_key_secret_set"] != true {
+		t.Fatalf("api key reference not redacted: %v", mg)
+	}
+	// Saving again without the reference keeps the stored one.
+	_, err = f.s.SaveInstanceEmailSetting(ctx, map[string]any{"provider": "mailgun", "mailgun": map[string]any{"url": "https://api.test/m"}}, f.owner.ID)
+	must(t, err)
+	cur, _, _, _ := f.s.loadInstanceEmailConfig(ctx)
+	if got := cur["mailgun"].(map[string]any)["api_key_secret"]; got != "mg_key" {
+		t.Fatalf("stored key reference lost: %v", got)
+	}
+}

@@ -1524,11 +1524,28 @@ function EmailAdmin() {
     <>
       {me.instance_admin && instCfg && (
         <div className="panel" style={{ maxWidth: 720, marginBottom: 16 }}>
-          <h3 style={{ marginTop: 0 }}>Instance SMTP</h3>
+          <h3 style={{ marginTop: 0 }}>Instance email</h3>
           <div className="fld">
             <label>From address</label>
             <Input value={instCfg.config?.from_address || ''} onChange={(e) => setInstCfg({ ...instCfg, config: { ...instCfg.config, from_address: e.target.value } })} />
           </div>
+          <div className="fld">
+            <label>Provider</label>
+            <Select style={{ width: 200 }} value={instCfg.config?.provider || 'smtp'} onChange={(v) => setInstCfg({ ...instCfg, config: { ...instCfg.config, provider: v } })} options={[{ value: 'smtp', label: 'SMTP' }, { value: 'mailgun', label: 'Mailgun API' }]} />
+          </div>
+          {instCfg.config?.provider === 'mailgun' ? (
+            <>
+              <div className="fld">
+                <label>API URL (https, messages.mime)</label>
+                <Input value={instCfg.config?.mailgun?.url || ''} onChange={(e) => setInstCfg({ ...instCfg, config: { ...instCfg.config, mailgun: { ...(instCfg.config?.mailgun || {}), url: e.target.value } } })} />
+              </div>
+              <div className="fld">
+                <label>API key secret (vault name)</label>
+                <Input placeholder={instCfg.config?.mailgun?.api_key_secret_set ? '•••• (set)' : 'mailgun_api_key'} onChange={(e) => setInstCfg({ ...instCfg, config: { ...instCfg.config, mailgun: { ...(instCfg.config?.mailgun || {}), api_key_secret: e.target.value } } })} />
+              </div>
+            </>
+          ) : (
+            <>
           <div className="fld">
             <label>SMTP host</label>
             <Input value={instCfg.config?.smtp?.host || ''} onChange={(e) => setInstCfg({ ...instCfg, config: { ...instCfg.config, smtp: { ...(instCfg.config?.smtp || {}), host: e.target.value } } })} />
@@ -1542,6 +1559,8 @@ function EmailAdmin() {
             <label>Password secret (vault name)</label>
             <Input placeholder={instCfg.config?.smtp?.password_secret_set ? '•••• (set)' : 'smtp_password'} onChange={(e) => setInstCfg({ ...instCfg, config: { ...instCfg.config, smtp: { ...(instCfg.config?.smtp || {}), password_secret: e.target.value } } })} />
           </div>
+            </>
+          )}
           <button className="btn p" onClick={saveInst}>
             Save instance email
           </button>
