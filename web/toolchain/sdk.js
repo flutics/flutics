@@ -561,6 +561,25 @@ export function useQuery(id, args, opts = {}) {
 }
 
 const fmtNum = (n) => (Number.isFinite(n) ? new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(n) : '–');
+/**
+ * A value formatter for a metric format { type: 'currency'|'percent'|'number', currency, minor, decimals }.
+ * Currency values are minor units (cents); percent values are fractions (0.25 is 25%).
+ */
+export function metricFormatter(f) {
+  if (!f || !f.type) return fmtNum;
+  const digits = (d, max) => (Number.isInteger(d) ? { minimumFractionDigits: d, maximumFractionDigits: d } : { maximumFractionDigits: max });
+  try {
+    if (f.type === 'currency') {
+      const minor = Number.isInteger(f.minor) ? f.minor : 2;
+      const nf = new Intl.NumberFormat(undefined, { style: 'currency', currency: f.currency, minimumFractionDigits: minor, maximumFractionDigits: minor });
+      return (n) => (Number.isFinite(n) ? nf.format(n / 10 ** minor) : '–');
+    }
+    const nf = new Intl.NumberFormat(undefined, f.type === 'percent' ? { style: 'percent', ...digits(f.decimals, 1) } : digits(f.decimals, 2));
+    return (n) => (Number.isFinite(n) ? nf.format(n) : '–');
+  } catch {
+    return fmtNum; // an unknown currency code must not break the page
+  }
+}
 const num = (v) => (v == null || v === '' ? NaN : Number(v));
 const fmtLabel = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v) ? v.slice(0, 10) : String(v ?? ''));
 
@@ -568,7 +587,8 @@ const fmtLabel = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v) 
  * ChartView({ rows, type: 'bar'|'line'|'number', x, y, height }) draws rows as inline SVG:
  * bar/line plot numeric column `y` against column `x`; number shows the first row's `y`.
  */
-export function ChartView({ rows = [], type = 'bar', x, y, height = 200, color, label, theme }) {
+export function ChartView({ rows = [], type = 'bar', x, y, height = 200, color, label, theme, format }) {
+  const fmtNum = metricFormatter(format);
   const fill = color || '#1677ff';
   const text = theme === 'dark' ? '#d9d9d9' : '#595959';
   const pts = rows.map((r) => ({ label: fmtLabel(r[x]), v: num(r[y]) })).filter((p) => Number.isFinite(p.v));
@@ -612,11 +632,11 @@ export function Chart({ query: id, args, ...view }) {
 }
 
 /**
- * MetricView({ metric, rows, status, warnings, by, ... }): a governed metric as a KPI number, or a bar chart
+ * MetricView({ metric, rows, status, warnings, format, by, ... }): a governed metric as a KPI number, or a bar chart
  * when grouped by one dimension. A metric that is not certified says so, and so does any warning
  * (for a cost metric: a month with unallocated costs or missing drivers).
  */
-export function MetricView({ metric, rows = [], status, warnings: warn, by, label, theme, color, height }) {
+export function MetricView({ metric, rows = [], status, warnings: warn, format, by, label, theme, color, height }) {
   const text = theme === 'dark' ? '#d9d9d9' : '#595959';
   const x = Array.isArray(by) ? by[0] : by;
   const all = (Array.isArray(warn) ? warn : []).filter((w) => !/ is (draft|deprecated), not certified$/.test(w));
@@ -624,7 +644,7 @@ export function MetricView({ metric, rows = [], status, warnings: warn, by, labe
   return createElement(
     'div',
     null,
-    createElement(ChartView, { rows, theme, color, height, type: x ? 'bar' : 'number', x, y: metric, label: label || metric }),
+    createElement(ChartView, { rows, theme, color, height, type: x ? 'bar' : 'number', x, y: metric, label: label || metric, format }),
     status && status !== 'certified' && createElement('div', { style: { color: text, fontSize: 12 } }, status),
     ...shown.map((w) =>
       createElement('div', { key: w, role: 'note', style: { color: theme === 'dark' ? '#faad14' : '#ad6800', fontSize: 12 } }, w)),
@@ -644,7 +664,7 @@ export function Metric({ metric, by, time, where, limit, ...view }) {
   if (loading && !rows.length) return createElement('div', { 'aria-busy': 'true', style: { opacity: 0.6, padding: 12 } }, 'Loading…');
   const lin = data && data.metric && data.metric.lineage;
   const status = lin && lin.metrics && lin.metrics[0] && lin.metrics[0].status;
-  return createElement(MetricView, { metric, rows, status, warnings: (lin && lin.warnings) || [], by, theme, color: primary, ...view });
+  return createElement(MetricView, { metric, rows, status, warnings: (lin && lin.warnings) || [], format: lin && lin.metrics && lin.metrics[0] && lin.metrics[0].format, by, theme, color: primary, ...view });
 }
 
 /** useAction(id) → { run(args), loading, error } */
