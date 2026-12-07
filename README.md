@@ -413,6 +413,11 @@ In an app, `tables.import(table, csv, {mapping, key, action, dryRun})` and
 a collection table: pick a file, map its columns, review the dry run's row
 errors, import; export saves the view the table shows.
 
+PDFs: `<DownloadPdf document="quote" record={deal.id}/>` renders a declared HTML
+template bound to a query as the signed-in user (RLS applies) and saves it;
+`PUT /w/{ws}/apps/{slug}/documents/{id}` and MCP `set_document` declare it.
+See `docs/pdf-documents.md`.
+
 `GET /api/v1/w/{ws}/apps/{slug}/tables/{table}/export.csv` streams a table as CSV
 (`apps:read`, internal users, RLS decides the rows). It takes the view the
 table shows: `columns=a,b` (default `id` plus every column, so the file imports
