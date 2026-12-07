@@ -4,6 +4,7 @@
 
 ### Fixed
 - **Performance:** indexes on the user, folder and exporter foreign keys that permission checks, token and session lookups, app listing and app deletes use (migration `0069`).
+- **Security:** the `/metrics` bearer token is compared in constant time.
 - **Manifest:** a transaction `insert` or `merge` mutation with `set:` is rejected at publish (use `args:`); before, it published and failed at run time.
 
 ### Added
