@@ -521,7 +521,7 @@ func build(version string, opts buildOpts, conn func(w string) (*client.Client, 
 			}
 			return jsonResult(map[string]any{"ok": true})
 		}))
-	addTool(s, mode, &mcp.Tool{Name: "render_document", Description: "Render an app's PDF document as the signed-in user (RLS applies) and return a signed download url that expires in 10 minutes, with filename.", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}},
+	addTool(s, mode, &mcp.Tool{Name: "render_document", Description: "Render an app's PDF document as the signed-in user (RLS applies) and return a signed download url that expires in 10 minutes, with filename. Stages a temporary file, so at most 20 unexpired renders per user.", Annotations: &mcp.ToolAnnotations{DestructiveHint: boolPtr(false)}},
 		withHook(hook, "render_document", func(ctx context.Context, _ *mcp.CallToolRequest, in renderDocumentIn) (*mcp.CallToolResult, any, error) {
 			c, w, err := connect(in.Workspace)
 			if err != nil {
