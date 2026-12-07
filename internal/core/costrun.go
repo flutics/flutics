@@ -120,11 +120,9 @@ func (s *Service) runCostRun(ctx context.Context, appID string, args map[string]
 	if err := strictJSON(b, &in); err != nil {
 		return nil, errf(400, "bad arguments: %v", err)
 	}
-	p, err := time.Parse("2006-01-02", in.Period)
-	if err != nil || p.Day() != 1 {
+	if p, err := time.Parse("2006-01-02", in.Period); err != nil || p.Day() != 1 {
 		return nil, errf(400, "period must be the first day of a month (YYYY-MM-01)")
 	}
-	next := p.AddDate(0, 1, 0).Format("2006-01-02")
 	var rules []*manifest.CostRule
 	for _, cr := range sem.CostRules {
 		if in.Rule == "" || in.Rule == cr.ID {
@@ -134,17 +132,35 @@ func (s *Service) runCostRun(ctx context.Context, appID string, args map[string]
 	if len(rules) == 0 {
 		return nil, errf(404, "unknown cost rule %q", in.Rule)
 	}
+	out, err := s.allocateCosts(ctx, rt, id, rules, in.Period)
+	if err != nil {
+		return nil, err
+	}
+	s.Usage.Add("actions", 1)
+	s.auditCostRun(ctx, rt, id.UserID, "", in.Period, in.Rule, out)
+	return &Result{Columns: []string{"rule", "run_id", "pool_minor", "driver_total", "entries", "note"}, Rows: out, Ms: ms(start)}, nil
+}
+
+// allocateCosts runs the rules for one month (period, the 1st) in one
+// transaction as id, and returns one row per rule.
+func (s *Service) allocateCosts(ctx context.Context, rt *appRuntime, id *Identity, rules []*manifest.CostRule, period string) ([]map[string]any, error) {
+	appID := rt.AppID
+	p, err := time.Parse("2006-01-02", period)
+	if err != nil || p.Day() != 1 {
+		return nil, errf(400, "period must be the first day of a month (YYYY-MM-01)")
+	}
+	next := p.AddDate(0, 1, 0).Format("2006-01-02")
 	maxRows, maxBytes, timeout := s.effectiveQueryLimits(ctx, rt.WorkspaceID, nil)
 	tx, err := s.beginSession(ctx, rt, id, false, timeout)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	tm := &manifest.MetricTime{From: in.Period, To: next, Grain: "month"}
+	tm := &manifest.MetricTime{From: period, To: next, Grain: "month"}
 	out := []map[string]any{}
 	for _, cr := range rules {
 		runID := uuid.NewString()
-		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, appID+"/"+cr.ID+"/"+in.Period); err != nil {
+		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, appID+"/"+cr.ID+"/"+period); err != nil {
 			return nil, err
 		}
 		read := func(req manifest.MetricRequest) ([]map[string]any, error) {
@@ -194,19 +210,19 @@ func (s *Service) runCostRun(ctx context.Context, appID string, args map[string]
 			return nil, errf(422, "rule %s: pool is negative (%d); allocate credits by hand", cr.ID, pool)
 		}
 		if pool == 0 {
-			note = "no pool data for " + in.Period
+			note = "no pool data for " + period
 		} else if shares = allocate(pool, weights); shares == nil {
-			note = "no driver data for " + in.Period
+			note = "no driver data for " + period
 		}
-		if _, err := tx.Exec(ctx, `delete from cost_entries where rule_id = $1 and period = $2::date`, cr.ID, in.Period); err != nil {
+		if _, err := tx.Exec(ctx, `delete from cost_entries where rule_id = $1 and period = $2::date`, cr.ID, period); err != nil {
 			return nil, errf(403, "cost_entries: %v", err)
 		}
 		var left int
-		if err := tx.QueryRow(ctx, `select count(*) from cost_entries where rule_id = $1 and period = $2::date`, cr.ID, in.Period).Scan(&left); err != nil {
+		if err := tx.QueryRow(ctx, `select count(*) from cost_entries where rule_id = $1 and period = $2::date`, cr.ID, period).Scan(&left); err != nil {
 			return nil, err
 		}
 		if left > 0 {
-			return nil, errf(409, "rule %s: %d existing rows for %s could not be replaced (the delete policy on cost_entries hides them); nothing was written", cr.ID, left, in.Period)
+			return nil, errf(409, "rule %s: %d existing rows for %s could not be replaced (the delete policy on cost_entries hides them); nothing was written", cr.ID, left, period)
 		}
 		written := 0
 		cols := append([]string{"period", "kind", "rule_id", "run_id", "amount_minor"}, cr.By...)
@@ -215,7 +231,7 @@ func (s *Service) runCostRun(ctx context.Context, appID string, args map[string]
 			if shares == nil || shares[i] == 0 {
 				continue
 			}
-			vals := []any{in.Period, cr.Kind, cr.ID, runID, shares[i]}
+			vals := []any{period, cr.Kind, cr.ID, runID, shares[i]}
 			for _, d := range cr.By {
 				if row[d] == nil {
 					return nil, errf(422, "rule %s: the driver has a group with no %s; fix the data", cr.ID, d)
@@ -228,7 +244,7 @@ func (s *Service) runCostRun(ctx context.Context, appID string, args map[string]
 			written++
 		}
 		if _, err := tx.Exec(ctx, `insert into cost_runs (run_id, rule_id, period, pool_minor, driver_total, entries, note) values ($1, $2, $3::date, $4, $5, $6, $7)`,
-			runID, cr.ID, in.Period, pool, driverTotal, written, note); err != nil {
+			runID, cr.ID, period, pool, driverTotal, written, note); err != nil {
 			return nil, errf(403, "cost_runs: %v", err)
 		}
 		out = append(out, map[string]any{"rule": cr.ID, "run_id": runID, "pool_minor": pool, "driver_total": driverTotal, "entries": written, "note": note})
@@ -236,14 +252,7 @@ func (s *Service) runCostRun(ctx context.Context, appID string, args map[string]
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
-	s.Usage.Add("actions", 1)
-	// Ids and counts only: pool and driver totals can be gated by requires/RLS, and the audit log is not.
-	runs := make([]map[string]any, len(out))
-	for i, o := range out {
-		runs[i] = map[string]any{"rule": o["rule"], "run_id": o["run_id"], "entries": o["entries"]}
-	}
-	s.Audit(ctx, rt.WorkspaceID, id.UserID, "", "metrics.cost_run", rt.Slug+".cost_run:"+in.Period, map[string]any{"period": in.Period, "rule": in.Rule, "runs": runs})
-	return &Result{Columns: []string{"rule", "run_id", "pool_minor", "driver_total", "entries", "note"}, Rows: out, Ms: ms(start)}, nil
+	return out, nil
 }
 
 func quoteAll(cols []string) string {
@@ -261,4 +270,14 @@ func placeholdersFrom(n, from int) []string {
 		out = append(out, ", $"+strconv.Itoa(i))
 	}
 	return out
+}
+
+// auditCostRun records a run. Ids and counts only: pool and driver totals can
+// be gated by requires/RLS, and the audit log is not.
+func (s *Service) auditCostRun(ctx context.Context, rt *appRuntime, actorID, actor, period, rule string, out []map[string]any) {
+	runs := make([]map[string]any, len(out))
+	for i, o := range out {
+		runs[i] = map[string]any{"rule": o["rule"], "run_id": o["run_id"], "entries": o["entries"]}
+	}
+	s.Audit(ctx, rt.WorkspaceID, actorID, actor, "metrics.cost_run", rt.Slug+".cost_run:"+period, map[string]any{"period": period, "rule": rule, "runs": runs})
 }

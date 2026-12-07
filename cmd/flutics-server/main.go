@@ -352,6 +352,8 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 		{Name: "upload_cleanup", Every: 15 * time.Minute, Delay: 90 * time.Second, Run: svc.UploadCleanupJob},
 		{Name: "oauth_dcr_cleanup", Every: 24 * time.Hour, Delay: 3 * time.Minute, Run: svc.OAuthDCRClientsCleanupJob},
 		{Name: "directory_sync", Every: 30 * time.Minute, Delay: 2 * time.Minute, Run: svc.DirectorySyncJob},
+		{Name: "cost_schedule_hourly", Every: time.Hour, Delay: 4 * time.Minute, Run: svc.CostScheduleJob("hourly")},
+		{Name: "cost_schedule_daily", Every: 24 * time.Hour, Delay: 6 * time.Minute, Run: svc.CostScheduleJob("daily")},
 		{Name: "email_maintenance", Every: 2 * time.Minute, Delay: 45 * time.Second, Run: svc.EmailMaintenanceJob},
 	}
 	if cfg.Telemetry {
