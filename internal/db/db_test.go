@@ -2,13 +2,12 @@ package db_test
 
 import (
 	"context"
-	"strings"
 	"sync"
 	"testing"
 
 	"github.com/flutics/flutics/internal/db"
 	"github.com/flutics/flutics/internal/testdb"
-	"github.com/jackc/pgx/v5"
+	"github.com/flutics/flutics/internal/testpg"
 )
 
 // N instances start at once against an empty database: migrations apply once
@@ -19,20 +18,7 @@ func TestMigrationsRaceSafely(t *testing.T) {
 	if admin == "" {
 		t.Skip(testdb.NoDatabaseMsg)
 	}
-	conn, err := pgx.Connect(ctx, admin)
-	if err != nil {
-		t.Fatalf("postgres not available: %v", err)
-	}
-	conn.Exec(ctx, `drop database if exists flutics_test_migrate_race with (force)`)
-	if _, err := conn.Exec(ctx, `create database flutics_test_migrate_race`); err != nil {
-		t.Fatal(err)
-	}
-	conn.Close(ctx)
-	i := strings.LastIndex(strings.Split(admin, "?")[0], "/")
-	url := admin[:i+1] + "flutics_test_migrate_race"
-	if q := strings.Index(admin, "?"); q >= 0 {
-		url += admin[q:]
-	}
+	url := testpg.Create(t, admin, "migrate_race")
 	const n = 6
 	var wg sync.WaitGroup
 	errs := make(chan error, n)

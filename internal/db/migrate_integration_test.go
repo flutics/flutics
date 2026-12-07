@@ -9,6 +9,7 @@ import (
 
 	"github.com/flutics/flutics/internal/org"
 	"github.com/flutics/flutics/internal/rbac"
+	"github.com/flutics/flutics/internal/testpg"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -25,24 +26,15 @@ func integrationAdminURL(t *testing.T) string {
 	return u
 }
 
-func freshDatabase(t *testing.T, adminURL, name string) *pgxpool.Pool {
+// freshDatabase opens a pool on a new uniquely named database that is dropped at test end.
+func freshDatabase(t *testing.T, adminURL, label string) *pgxpool.Pool {
 	t.Helper()
-	ctx := context.Background()
-	conn, err := pgx.Connect(ctx, adminURL)
-	if err != nil {
-		t.Fatalf("postgres: %v", err)
-	}
-	defer conn.Close(ctx)
-	_, _ = conn.Exec(ctx, `drop database if exists `+name+` with (force)`)
-	if _, err := conn.Exec(ctx, `create database `+name); err != nil {
-		t.Fatal(err)
-	}
-	i := strings.LastIndex(strings.Split(adminURL, "?")[0], "/")
-	url := adminURL[:i+1] + name
-	if q := strings.Index(adminURL, "?"); q >= 0 {
-		url += adminURL[q:]
-	}
-	pool, err := OpenWith(ctx, url, Options{MaxConns: 4, OrgIsolation: false})
+	return openPool(t, testpg.Create(t, adminURL, label))
+}
+
+func openPool(t *testing.T, url string) *pgxpool.Pool {
+	t.Helper()
+	pool, err := OpenWith(context.Background(), url, Options{MaxConns: 4, OrgIsolation: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,8 +104,18 @@ func TestIntegrationLeaveDatabaseAtPre0055(t *testing.T) {
 	if dbName == "" {
 		t.Fatal("FLUTICS_MIG_DATABASE required")
 	}
-	pool := freshDatabase(t, admin, dbName)
-	seedPre0055Fixture(t, pool)
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = conn.Exec(ctx, `drop database if exists `+pgx.Identifier{dbName}.Sanitize()+` with (force)`)
+	_, err = conn.Exec(ctx, `create database `+pgx.Identifier{dbName}.Sanitize())
+	conn.Close(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedPre0055Fixture(t, openPool(t, testpg.URLFor(admin, dbName)))
 }
 
 func TestIntegrationMigrationsUpgradeFromPre0055(t *testing.T) {

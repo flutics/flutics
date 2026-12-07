@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/flutics/flutics/internal/db"
+	"github.com/flutics/flutics/internal/testdb"
+	"github.com/flutics/flutics/internal/testpg"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -108,22 +110,9 @@ func TestMigrateRenamesMeadowSchema(t *testing.T) {
 	ctx := context.Background()
 	admin := os.Getenv("FLUTICS_TEST_DATABASE_URL")
 	if admin == "" {
-		admin = "postgres://flutics:flutics@localhost:5432/postgres?sslmode=disable"
+		t.Skip(testdb.NoDatabaseMsg)
 	}
-	base, err := pgx.Connect(ctx, admin)
-	if err != nil {
-		t.Skipf("postgres not available: %v", err)
-	}
-	base.Exec(ctx, `drop database if exists flutics_test_rename with (force)`)
-	if _, err := base.Exec(ctx, `create database flutics_test_rename`); err != nil {
-		t.Fatal(err)
-	}
-	base.Close(ctx)
-	i := strings.LastIndex(strings.Split(admin, "?")[0], "/")
-	url := admin[:i+1] + "flutics_test_rename"
-	if q := strings.Index(admin, "?"); q >= 0 {
-		url += admin[q:]
-	}
+	url := testpg.Create(t, admin, "rename")
 	legacy := migrateOriginMain(t, ctx, url)
 	legacy.Close(ctx)
 
