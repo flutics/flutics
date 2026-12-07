@@ -38,3 +38,14 @@ describe('SDK ChartView', () => {
     assert.match(renderToStaticMarkup(createElement(ChartView, { rows: [{ a: 1, b: 'x' }], type: 'bar', x: 'a', y: 'b' })), /No data/);
   });
 });
+
+describe('SDK DownloadPdf', () => {
+  it('renders a button with a default label', () => {
+    // @ts-ignore plain JS module
+    return import('../toolchain/sdk.js').then(({ DownloadPdf }) => {
+      const html = renderToStaticMarkup(createElement(DownloadPdf, { document: 'quote', record: 'r1' }));
+      assert.match(html, /<button/);
+      assert.match(html, /Download PDF/);
+    });
+  });
+});
