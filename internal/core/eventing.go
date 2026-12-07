@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/flutics/flutics/internal/events"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -155,7 +156,13 @@ func (s *Service) ListEvents(ctx context.Context, wsID string, f EventFilter) ([
 		add("e.app = $%d", f.App)
 	}
 	if f.Q != "" {
-		add("(e.payload::text ilike '%%' || $%d || '%%' or e.actor ilike '%%' || $%[1]d || '%%' or e.id::text = $%[1]d)", f.Q)
+		// Substring match served by the trigram indexes (migration 0070); an exact
+		// id compare keeps the id branch indexable too.
+		if _, err := uuid.Parse(f.Q); err == nil && len(f.Q) == 36 {
+			add("(e.payload::text ilike '%%' || $%d || '%%' or e.actor ilike '%%' || $%[1]d || '%%' or e.id = $%[1]d::uuid)", f.Q)
+		} else {
+			add("(e.payload::text ilike '%%' || $%d || '%%' or e.actor ilike '%%' || $%[1]d || '%%')", f.Q)
+		}
 	}
 	if f.Before != nil {
 		add("e.created_at < $%d", *f.Before)

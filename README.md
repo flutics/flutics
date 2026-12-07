@@ -44,7 +44,8 @@ toolchain). Seed data is loaded on first start (`FLUTICS_SEED=true`).
 ### Native
 
 Requirements: Go 1.27, Node 20, Postgres 15+ (a superuser role for the server,
-because each app gets its own schema and database role).
+because each app gets its own schema and database role; the `pg_trgm` contrib
+extension, created by migration 0070 for event search, must be installed).
 
 ```bash
 createuser -s flutics; psql -c "alter role flutics password 'flutics'"; createdb -O flutics flutics
