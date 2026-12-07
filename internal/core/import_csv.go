@@ -43,8 +43,9 @@ type ImportResult struct {
 	Failed   int              `json:"failed"`
 	Errors   []ImportRowError `json:"errors"` // first importMaxErrors only
 	Unmapped []string         `json:"unmapped_headers"`
-	Headers  []string         `json:"headers"` // the CSV header row
-	Columns  []string         `json:"columns"` // columns a header can map to
+	Headers  []string         `json:"headers"`           // the CSV header row
+	Columns  []string         `json:"columns"`           // columns a header can map to
+	Problem  string           `json:"problem,omitempty"` // dry run only: the mapping is unusable (the real run returns 400)
 }
 
 // ImportCSV loads CSV rows into one table of an app through one of the table's
@@ -104,6 +105,14 @@ func (s *Service) ImportCSV(ctx context.Context, appID, table string, src io.Rea
 	head[0] = strings.TrimPrefix(head[0], "\ufeff")
 	cols, idx, unmapped, err := importColumns(act, head, o)
 	if err != nil {
+		if e, ok := err.(*Error); ok && o.DryRun {
+			// Keep the headers so a UI can still offer the mapping.
+			res := &ImportResult{DryRun: true, Errors: []ImportRowError{}, Unmapped: []string{}, Headers: head, Problem: e.Msg, Columns: []string{"id"}}
+			for _, c := range t.Columns {
+				res.Columns = append(res.Columns, c.Name)
+			}
+			return res, nil
+		}
 		return nil, err
 	}
 	pgType := func(col string) string {
