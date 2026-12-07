@@ -65,20 +65,21 @@ type rawTable struct {
 }
 
 type rawQuery struct {
-	ID             string    `yaml:"id"`
-	Description    string    `yaml:"description"`
-	Agent          yaml.Node `yaml:"agent"`
-	SQL            string    `yaml:"sql"`
-	Connection     string    `yaml:"connection"`
-	Role           string    `yaml:"role"`
-	Warehouse      string    `yaml:"warehouse"`
-	Database       string    `yaml:"database"`
-	Schema         string    `yaml:"schema"`
-	Args           yaml.Node `yaml:"args"`
-	RateLimit      string    `yaml:"rate_limit"`
-	Limits         *Limits   `yaml:"limits"`
-	AllowExternal  bool      `yaml:"allow_external"`
-	AllowAnonymous bool      `yaml:"allow_anonymous"`
+	ID             string     `yaml:"id"`
+	Description    string     `yaml:"description"`
+	Agent          yaml.Node  `yaml:"agent"`
+	SQL            string     `yaml:"sql"`
+	Aggregate      *Aggregate `yaml:"aggregate"`
+	Connection     string     `yaml:"connection"`
+	Role           string     `yaml:"role"`
+	Warehouse      string     `yaml:"warehouse"`
+	Database       string     `yaml:"database"`
+	Schema         string     `yaml:"schema"`
+	Args           yaml.Node  `yaml:"args"`
+	RateLimit      string     `yaml:"rate_limit"`
+	Limits         *Limits    `yaml:"limits"`
+	AllowExternal  bool       `yaml:"allow_external"`
+	AllowAnonymous bool       `yaml:"allow_anonymous"`
 }
 
 type rawAction struct {
@@ -268,7 +269,10 @@ func Parse(src []byte) (*Manifest, error) {
 		if err != nil {
 			return nil, err
 		}
-		m.Queries = append(m.Queries, &Query{ID: rq.ID, Description: rq.Description, Agent: agent, SQL: strings.TrimSpace(rq.SQL), Connection: rq.Connection,
+		if rq.Aggregate != nil && strings.TrimSpace(rq.SQL) != "" {
+			return nil, &ParseError{fmt.Sprintf("queries[%d]: aggregate cannot be combined with sql", i)}
+		}
+		m.Queries = append(m.Queries, &Query{ID: rq.ID, Description: rq.Description, Agent: agent, SQL: strings.TrimSpace(rq.SQL), Aggregate: rq.Aggregate, Connection: rq.Connection,
 			Role: rq.Role, Warehouse: rq.Warehouse, Database: rq.Database, Schema: rq.Schema,
 			Args: args, RateLimit: rq.RateLimit, Limits: rq.Limits, AllowExternal: rq.AllowExternal, AllowAnonymous: rq.AllowAnonymous})
 	}
