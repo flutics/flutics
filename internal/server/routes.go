@@ -47,6 +47,7 @@ func (s *Server) buildRoutes() []Route {
 		{"PATCH", "/api/v1/me", Session, "", s.updateMe},
 		{"POST", "/api/v1/me/password", Session, "", s.changePassword},
 		{"PUT", "/api/v1/me/prefs", User, "", s.putPrefs},
+		{"PUT", "/api/v1/me/notify-prefs", User, "", s.putNotifyPrefs},
 		{"GET", "/api/v1/me/tokens", User, "", s.listTokens},
 		{"POST", "/api/v1/me/tokens", Session, "", s.createToken},
 		{"DELETE", "/api/v1/me/tokens/current", User, "", s.revokeCurrentToken},
@@ -514,6 +515,19 @@ func (s *Server) putPrefs(c *Ctx) error {
 		return err
 	}
 	if err := s.Svc.PutPrefs(c.R.Context(), c.P.UserID, in.Theme, in.DefaultWorkspace); err != nil {
+		return err
+	}
+	return c.OK(s.Svc.GetPrefs(c.R.Context(), c.P.UserID))
+}
+
+func (s *Server) putNotifyPrefs(c *Ctx) error {
+	var in struct {
+		Mentions string `json:"notify_mentions"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return err
+	}
+	if err := s.Svc.PutNotifyMentions(c.R.Context(), c.P.UserID, in.Mentions); err != nil {
 		return err
 	}
 	return c.OK(s.Svc.GetPrefs(c.R.Context(), c.P.UserID))

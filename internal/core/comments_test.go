@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
@@ -141,5 +142,58 @@ func TestCommentEditDeleteAuthorOnly(t *testing.T) {
 	must(t, f.s.DB.QueryRow(ctx, `select count(*) from flutics.record_comments where id=$1`, c.ID).Scan(&kept))
 	if n != 2 || kept != 1 {
 		t.Fatalf("audit rows=%d kept=%d, want 2 and 1", n, kept)
+	}
+}
+
+func TestMentionNotifyPrefs(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	pr, err := f.publish(t, f.wsA, f.owner, commentApp)
+	must(t, err)
+	rt, err := f.s.runtimeFor(ctx, pr.App.ID)
+	must(t, err)
+	var row string
+	must(t, f.s.DB.QueryRow(ctx, `insert into "`+rt.Schema+`".notes (owner_id, shared) values ($1, true) returning id`, f.alice.ID).Scan(&row))
+	count := func() (n int) {
+		must(t, f.s.DB.QueryRow(ctx, `select count(*) from flutics.email_outbox where workspace_id=$1 and action_id='comment.mention'`, f.wsA.ID).Scan(&n))
+		return
+	}
+	if err := f.s.PutNotifyMentions(ctx, f.bob.ID, "sms"); statusOf(err) != 400 {
+		t.Fatalf("bad mode = %v, want 400", err)
+	}
+
+	// email mode but no sender configured: inbox only.
+	must(t, f.s.PutNotifyMentions(ctx, f.bob.ID, "email"))
+	_, err = f.s.AddComment(ctx, pr.App.ID, f.alice.ID, "notes", row, "hi @bob@t.test")
+	must(t, err)
+	if _, unread, _ := f.s.ListNotifications(ctx, f.bob.ID); unread != 1 || count() != 0 {
+		t.Fatalf("unconfigured: unread=%d mails=%d", unread, count())
+	}
+
+	// With a sender, email mode queues one mail; a secret marker is defused.
+	_, err = f.s.DB.Exec(ctx, `insert into flutics.instance_settings(key, config) values ('email', '{"from_address":"noreply@t.test"}')
+		on conflict (key) do update set config = excluded.config`)
+	must(t, err)
+	_, err = f.s.AddComment(ctx, pr.App.ID, f.alice.ID, "notes", row, "@bob@t.test {{secret:token}}")
+	must(t, err)
+	var to []string
+	var text string
+	must(t, f.s.DB.QueryRow(ctx, `select to_addrs, text_body from flutics.email_outbox where workspace_id=$1 and action_id='comment.mention'`, f.wsA.ID).Scan(&to, &text))
+	if len(to) != 1 || to[0] != "bob@t.test" || strings.Contains(text, "{{") {
+		t.Fatalf("mail to=%v text=%q", to, text)
+	}
+
+	// in_app sends no mail; off sends nothing at all.
+	must(t, f.s.PutNotifyMentions(ctx, f.bob.ID, "in_app"))
+	_, err = f.s.AddComment(ctx, pr.App.ID, f.alice.ID, "notes", row, "again @bob@t.test")
+	must(t, err)
+	if count() != 1 {
+		t.Fatalf("in_app queued mail: %d", count())
+	}
+	must(t, f.s.PutNotifyMentions(ctx, f.bob.ID, "off"))
+	_, err = f.s.AddComment(ctx, pr.App.ID, f.alice.ID, "notes", row, "last @bob@t.test")
+	must(t, err)
+	if _, unread, _ := f.s.ListNotifications(ctx, f.bob.ID); unread != 3 || count() != 1 {
+		t.Fatalf("off: unread=%d mails=%d, want 3 and 1", unread, count())
 	}
 }

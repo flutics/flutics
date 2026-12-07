@@ -6,9 +6,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/flutics/flutics/internal/cluster"
+	"github.com/flutics/flutics/internal/events"
 	"github.com/flutics/flutics/internal/manifest"
 	"github.com/flutics/flutics/internal/rbac"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // Record comments and the notifications inbox. A comment belongs to one row of
@@ -139,7 +142,7 @@ func (s *Service) AddComment(ctx context.Context, appID, userID, table, recordID
 	if err := s.rateLimit(ctx, "c:"+userID+":"+appID, commentRate); err != nil {
 		return nil, err
 	}
-	var recipients []string
+	var recipients []mentionRecipient
 	seen := map[string]bool{userID: true}
 	for i, m := range mentionRe.FindAllStringSubmatch(body, -1) {
 		if i >= maxMentions {
@@ -157,8 +160,15 @@ func (s *Service) AddComment(ctx context.Context, appID, userID, table, recordID
 		if ok, err := s.rowVisible(ctx, rt, mid, table, recordID); err != nil || !ok {
 			continue
 		}
-		recipients = append(recipients, mu.ID)
+		pref := "in_app"
+		_ = s.DB.QueryRow(ctx, `select notify_mentions from flutics.user_prefs where user_id = $1`, mu.ID).Scan(&pref)
+		if pref != "off" {
+			recipients = append(recipients, mentionRecipient{mu.ID, mu.Email, pref == "email"})
+		}
 	}
+	// Resolved before the transaction: with no sender address, email is skipped
+	// but the in-app notification is still stored.
+	from, ferr := s.defaultFromAddress(ctx, rt.WorkspaceID)
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		return nil, err
@@ -171,11 +181,24 @@ func (s *Service) AddComment(ctx context.Context, appID, userID, table, recordID
 	if err != nil {
 		return nil, err
 	}
-	for _, uid := range recipients {
+	queued := 0
+	for _, r := range recipients {
 		if _, err := tx.Exec(ctx, `insert into flutics.notifications (org_id, user_id, kind, comment_id) values ($1,$2,'mention',$3)`,
-			rt.OrgID, uid, c.ID); err != nil {
+			rt.OrgID, r.ID, c.ID); err != nil {
 			return nil, err
 		}
+		if r.Email && ferr == nil {
+			ok, err := s.enqueueMentionEmail(ctx, tx, rt, from, userID, r, c)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				queued++
+			}
+		}
+	}
+	if queued > 0 {
+		cluster.Notify(ctx, tx, cluster.ChanEmail, "")
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
@@ -249,6 +272,35 @@ func (s *Service) DeleteComment(ctx context.Context, appID, userID, table, recor
 	}
 	s.Audit(ctx, rt.WorkspaceID, userID, "", "comment.delete", commentID, map[string]any{"app": rt.Slug, "table": table, "record": recordID})
 	return nil
+}
+
+type mentionRecipient struct {
+	ID, Address string
+	Email       bool
+}
+
+// defuse breaks "{{" so user text can never form a {{secret:name}} marker, which
+// the send path would otherwise resolve into the mail.
+func defuse(s string) string { return strings.ReplaceAll(s, "{{", "{ {") }
+
+// enqueueMentionEmail queues the mention mail in the platform email outbox, so
+// it uses the same sender, quota, rate limit and retries as app email. A
+// workspace over its daily quota just skips the mail; the inbox entry stays.
+func (s *Service) enqueueMentionEmail(ctx context.Context, tx pgx.Tx, rt *appRuntime, from, authorID string, r mentionRecipient, c *Comment) (bool, error) {
+	if err := s.checkEmailDailyQuota(ctx, tx, rt.WorkspaceID, 1); err != nil {
+		if e, ok := AsError(err); ok && e.Status == 429 {
+			return false, nil
+		}
+		return false, err
+	}
+	subject := defuse(c.AuthorName + " mentioned you in " + rt.Name)
+	text := defuse(c.AuthorName+" wrote:\n\n"+c.Body) + "\n\n" + s.ShellAppURL(ctx, rt.WorkspaceSlug, rt.Slug)
+	tag, err := tx.Exec(ctx, `insert into flutics.email_outbox(org_id, workspace_id, app_id, app_slug, action_id, idempotency_key,
+		from_addr, to_addrs, subject, text_body, message_id, created_by)
+		values ($1,$2,$3,$4,'comment.mention',$5,$6,$7,$8,$9,$10,$11) on conflict (workspace_id, idempotency_key) do nothing`,
+		rt.OrgID, rt.WorkspaceID, rt.AppID, rt.Slug, "mention:"+c.ID+":"+r.ID, from, []string{strings.ToLower(r.Address)},
+		subject, text, "<"+events.NewID()+"@flutics>", authorID)
+	return err == nil && tag.RowsAffected() > 0, err
 }
 
 // ListNotifications returns the user's newest notifications and the unread count.

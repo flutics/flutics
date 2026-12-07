@@ -15,6 +15,7 @@
 - **Email:** a `transaction` action with only an `after_commit` email step (no assertions or mutations) is the platform send-email action; it publishes and runs like any action (same SMTP outbox, quotas, rate limits, RLS).
 - **Comments and inbox:** apps can read and add comments on any row (`comments.list/add` in the SDK, `GET/POST /api/v1/w/{ws}/apps/{slug}/records/{table}/{id}/comments`). `@email` mentions notify workspace members; the shell header has a notifications inbox (`GET /api/v1/me/notifications`, `POST …/read`). Comments need app access and a row the caller's RLS shows; a mention never notifies someone who cannot see the row. Migration 0069.
 - **Comments:** authors can edit (`PATCH`) and soft-delete (`DELETE`) their own comments; both are audited, and deleting hides the comment's mention notifications. Migration 0070.
+- **Comments:** per-user mention notifications setting (Settings → Profile): in the app, in the app and by email, or off. Email goes through the platform email outbox. Migration 0071.
 - **Realtime:** at most 200 open streams per org on an instance, so one org cannot use every slot.
 - **Realtime:** a channel can declare `require: <group>`; only members of that workspace group can follow it.
 - **Cell API:** read-only `GET /_cell/v1/orgs/{slug}/groups`, `/roles` and `/effective-grants` so the control plane can show org permissions.
