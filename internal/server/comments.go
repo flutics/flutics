@@ -35,6 +35,35 @@ func (s *Server) addComment(c *Ctx) error {
 	return c.JSON(http.StatusCreated, out)
 }
 
+func (s *Server) editComment(c *Ctx) error {
+	a, err := s.appCaller(c)
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Body string `json:"body"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return err
+	}
+	out, err := s.Svc.EditComment(c.R.Context(), a.ID, c.P.UserID, c.Param("table"), c.Param("id"), c.Param("cid"), in.Body)
+	if err != nil {
+		return err
+	}
+	return c.OK(out)
+}
+
+func (s *Server) deleteComment(c *Ctx) error {
+	a, err := s.appCaller(c)
+	if err != nil {
+		return err
+	}
+	if err := s.Svc.DeleteComment(c.R.Context(), a.ID, c.P.UserID, c.Param("table"), c.Param("id"), c.Param("cid")); err != nil {
+		return err
+	}
+	return c.OK(map[string]any{"ok": true})
+}
+
 func (s *Server) listNotifications(c *Ctx) error {
 	out, unread, err := s.Svc.ListNotifications(c.R.Context(), c.P.UserID)
 	if err != nil {
