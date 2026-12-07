@@ -16,8 +16,9 @@ import (
 // aggregate engine (CompileMetrics), so a metric query is an ordinary query:
 // it runs under the app's restricted role with the caller's RLS.
 type Semantic struct {
-	Models  []*SemModel  `json:"models" yaml:"models"`
-	Metrics []*SemMetric `json:"metrics" yaml:"metrics"`
+	Models    []*SemModel  `json:"models" yaml:"models"`
+	Metrics   []*SemMetric `json:"metrics" yaml:"metrics"`
+	CostRules []*CostRule  `json:"cost_rules,omitempty" yaml:"cost_rules"`
 }
 
 type SemModel struct {
@@ -284,6 +285,7 @@ func validateSemantic(r *Result, m *Manifest) {
 			}
 		}
 	}
+	defer validateCostRules(r, m)
 	// cycles
 	state := map[string]int{}
 	var visit func(string) bool
