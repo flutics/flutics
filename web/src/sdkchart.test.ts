@@ -29,6 +29,10 @@ describe('SDK ChartView', () => {
     assert.match(html, /Revenue/);
     assert.match(html, />40</);
   });
+  it('treats null as missing, not zero', () => {
+    assert.match(renderToStaticMarkup(createElement(ChartView, { rows: [{ r: null }], type: 'number', y: 'r' })), />–</);
+    assert.match(renderToStaticMarkup(createElement(ChartView, { rows: [{ a: 1, b: null }], type: 'bar', x: 'a', y: 'b' })), /No data/);
+  });
   it('shows an empty state instead of throwing', () => {
     assert.match(renderToStaticMarkup(createElement(ChartView, { rows: [], type: 'bar', x: 'a', y: 'b' })), /No data/);
     assert.match(renderToStaticMarkup(createElement(ChartView, { rows: [{ a: 1, b: 'x' }], type: 'bar', x: 'a', y: 'b' })), /No data/);
