@@ -35,7 +35,9 @@ With MCP (`flutics mcp` on stdio), the same loop is: `get_manifest_schema` →
 `scaffold_app` → edit → `validate_manifest` → `publish_app` (`dry_run` first) →
 `run_query` / `run_action` to check. `list_apps` returns compact rows (including
 apps shared with you, with `shared_from` and `level`); `search_apps` filters
-them server-side; `get_app` fetches the full manifest.
+them server-side; `get_app` fetches the full manifest. `import_csv` loads CSV rows into a
+table through its declared `insert_data` action (or an upserting `merge_data` with `key`), so `require:` and arg validation apply; RLS applies too; the app needs `agent: all`: run it with `dry_run` first, then
+re-run with `key: <unique column>` to make re-imports idempotent.
 
 `flutics login` uses the browser by default when available. The token can list all
 of the user's workspaces; `flutics workspace use SLUG` selects the default, and

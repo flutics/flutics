@@ -385,11 +385,33 @@ validate and publish apps (CLI or MCP). With `FLUTICS_SEED=true`, the dev seed
 creates the Acme org, workspaces, users and groups only; publish your own apps
 into **Acme Sales** to try them in the shell.
 
+### CSV import
+
+`POST /api/v1/w/{ws}/apps/{slug}/tables/{table}/import` loads a CSV body (up to
+64 MB, header row required) into one table. It needs `apps:execute` and goes
+through a declared action of that table: `insert_data`, or `merge_data` with
+`upsert: true` when `key` is given (`action=<id>` picks one; optional when the
+table has exactly one). The action's access rules, `require:` group, rate limit
+and argument validation apply to every row, only its arguments can be imported,
+and an action with assertions, mutations, emits, publishes, caches, audit,
+`after_commit` steps or file arguments is rejected (400), as is a table with no
+such action. Rows run as the caller under the app's restricted role, so
+row-level security decides each one; only internal users can import. Query
+parameters: `mapping={"CSV header":"argument"}` (headers that already name an
+argument map automatically; others are ignored and listed as
+`unmapped_headers`), `key=<column>` to upsert on `id` or a `unique` column
+(re-importing the same file updates instead of duplicating), and `dry_run=true` to validate every row,
+RLS and constraints included, in one transaction that is rolled back. Empty cells
+become NULL, and required arguments without a default must be mapped. A real run
+commits in batches of 500 rows; bad rows are skipped and reported as
+`{rows, written, failed, errors:[{row, error}]}` (first 100 errors). MCP:
+`import_csv` (same arguments; the app must set `agent: all`).
+
 ### MCP
 
 Builder tools: `get_manifest_schema`, `scaffold_app`, `validate_manifest`,
 `publish_app`, `apply_config`, `list_workspaces`, `list_apps` (compact: `folder_path`, `shared_from`, effective `level`), `search_apps`,
-`run_query`, `run_action`, `upload_file` (official Go SDK v1.8).
+`run_query`, `run_action`, `import_csv`, `upload_file` (official Go SDK v1.8).
 
 **Per-app tools.** Every app's manifest queries and actions also become typed
 tools named `<app-slug>__<query-or-action>` (for example
