@@ -515,7 +515,7 @@ func (s *Service) planWorkspaceConfig(ctx context.Context, wsID string, doc *con
 			existing = groupBySlug[Slugify(g.Name)]
 		}
 		if existing != nil && seenGroups[existing.ID] {
-			return nil, errf(422, "group %q conflicts with another group in the file", g.Name)
+			return nil, errf(409, "group %q conflicts with another group in the file", g.Name)
 		}
 		if existing != nil {
 			seenGroups[existing.ID] = true
