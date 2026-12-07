@@ -34,16 +34,17 @@ func TestAddPricing(t *testing.T) {
 		map[string]any{"product": "a", "revenue": 10000.0, "cost": "7000"},
 		map[string]any{"product": "b", "revenue": 0.0, "cost": 5.0},
 		map[string]any{"product": "c", "revenue": nil, "cost": 5.0},
+		map[string]any{"product": "d", "revenue": 10000.0, "cost": 0.0},
 	}}
 	p := &pricingIn{Revenue: "revenue", Cost: "cost", TargetMargin: 0.3}
 	if err := addPricing(out, p, []string{"revenue", "cost"}); err != nil {
 		t.Fatal(err)
 	}
 	r := out["pricing"].([]map[string]any)
-	if len(r) != 3 || r[0]["margin_pct"] != 0.3 || r[0]["required_revenue"] != 10000.0 || r[0]["price_change_pct"] != 0.0 {
+	if len(r) != 4 || r[0]["margin_pct"] != 0.3 || r[0]["required_revenue"] != 10000.0 || r[0]["price_change_pct"] != 0.0 {
 		t.Fatalf("row 0 = %v", r[0])
 	}
-	if r[1]["margin_pct"] != nil || r[2]["price_change_pct"] != nil {
+	if r[1]["margin_pct"] != nil || r[2]["price_change_pct"] != nil || r[3]["price_change_pct"] != nil {
 		t.Fatalf("zero or null revenue must give nulls: %v %v", r[1], r[2])
 	}
 	if out["pricing_note"] == nil {
