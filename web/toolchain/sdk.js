@@ -693,13 +693,13 @@ export function ImportButton({ table, onDone, children = 'Import', ...rest }) {
     h(Button, { onClick: () => input.current?.click(), ...rest }, children),
     h(
       Modal,
-      { open: csv != null, title: `Import into ${table}`, onCancel: close, width: 720, okText: res ? `Import ${res.written} rows` : 'Import', onOk: run, okButtonProps: { disabled: !res || !res.written || !!error, loading: busy }, destroyOnClose: true },
-      error && h(Alert, { type: 'error', showIcon: true, message: error, style: { marginBottom: 12 } }),
+      { open: csv != null, title: `Import into ${table}`, onCancel: close, width: 720, okText: res ? `Import ${res.written} rows` : 'Import', onOk: run, okButtonProps: { disabled: !res || !res.written || !!error || !!res.problem, loading: busy }, destroyOnClose: true },
+      (error || res?.problem) && h(Alert, { type: 'error', showIcon: true, message: error || res.problem, style: { marginBottom: 12 } }),
       res &&
         h(
           'div',
           null,
-          h('div', { style: { marginBottom: 8 } }, `${res.rows} rows: ${res.written} ready, ${res.failed} with errors. Nothing is written until you import.`),
+          !res.problem && h('div', { style: { marginBottom: 8 } }, `${res.rows} rows: ${res.written} ready, ${res.failed} with errors. Nothing is written until you import.`),
           h(Table, {
             size: 'small',
             pagination: false,
