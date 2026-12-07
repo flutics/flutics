@@ -89,6 +89,52 @@
       }
     },
     "imports": { "type": "array", "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,48}[a-z0-9]\\.[a-z][a-z0-9_]{0,62}$" } },
+    "semantic": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Governed metrics (MetricFlow-style) over the app's tables or imported export views; queried with the metrics.query call, the query_metrics MCP tool and the SDK <Metric>.",
+      "properties": {
+        "models": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "table", "dimensions", "measures"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string" },
+              "table": { "type": "string" },
+              "columns": { "type": "object", "additionalProperties": { "type": "string" } },
+              "entities": { "type": "array", "items": { "type": "object", "required": ["name", "type"], "additionalProperties": false, "properties": { "name": { "type": "string" }, "type": { "enum": ["primary", "foreign", "unique", "natural"] }, "column": { "type": "string" } } } },
+              "dimensions": { "type": "array", "items": { "type": "object", "required": ["name", "type"], "additionalProperties": false, "properties": { "name": { "type": "string", "description": "Also the column name." }, "type": { "enum": ["categorical", "time"] }, "grain": { "enum": ["day", "week", "month"] } } } },
+              "measures": { "type": "array", "items": { "type": "object", "required": ["name", "agg"], "additionalProperties": false, "properties": { "name": { "type": "string" }, "agg": { "enum": ["count", "sum", "avg", "min", "max"] }, "column": { "type": "string" } } } },
+              "time": { "type": "string", "description": "Name of the time dimension." }
+            }
+          }
+        },
+        "metrics": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "type"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string" },
+              "description": { "type": "string" },
+              "type": { "enum": ["simple", "ratio", "derived"] },
+              "measure": { "type": "string" },
+              "where": { "type": "object", "additionalProperties": { "type": "string" } },
+              "numerator": { "type": "string" },
+              "denominator": { "type": "string" },
+              "expr": { "type": "string", "description": "+ - * / and parentheses over metric names and numbers." },
+              "owners": { "type": "array", "items": { "type": "string" } },
+              "status": { "enum": ["draft", "certified", "deprecated"], "default": "draft" },
+              "requires": { "type": "array", "items": { "type": "string" }, "description": "Groups the caller must be in; otherwise the query is refused." },
+              "unit": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
     "secrets": {
       "type": "array",
       "description": "Secret names this app may resolve via {{secret:name}} in webhooks and email templates. Values live in the workspace or instance vault (Settings → Secrets), not in the manifest.",
@@ -210,7 +256,8 @@
           "additionalProperties": false,
           "description": "Declared read-only report instead of sql: group-by, date bucket, metrics and filters compile to a SELECT that runs under the caller's RLS.",
           "properties": {
-            "table": { "type": "string" },
+            "table": { "type": "string", "description": "One of the app's tables, or an imported export view (then declare columns)." },
+            "columns": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Column name to type of an imported export view; checked against the exporter's declared export columns at publish." },
             "group_by": { "type": "array", "items": { "type": "string" } },
             "bucket": {
               "type": "object",

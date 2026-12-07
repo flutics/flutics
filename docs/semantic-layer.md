@@ -1,6 +1,6 @@
 # Semantic layer
 
-Status: design, nothing built. Depends on the `aggregate:` queries of PR #124 (open when this was written; read from branch `feat/aggregate-queries`).
+Status: v1 query path built (parsing, validation, compilation, `query_metrics`, SDK `<Metric>`), on the `aggregate:` queries of PR #124 (merged). See [Implementation notes](#implementation-notes-v1) for where the build differs from this design.
 
 Goal: the chat agent answers "What is total profit per product per state?" with governed metrics instead of writing SQL, and the same metrics later feed pricing suggestions.
 
@@ -25,7 +25,7 @@ The business hub (`flutics-apps`): Sales (orders, order lines, products, BOM, ac
 
 ## Model
 
-A `semantic:` block in the manifest of the app that owns the metric. It sits on the app's own tables or on imported export views, never on another app's private table. **Engine gap:** #124's `compileAggregate` resolves `table:` with `m.Table(...)`, i.e. only the app's own tables. v1 therefore extends it to resolve an imported export by its declared `columns:` (name and type) as a read-only table. Until that lands, the fact view must be a table the metrics app owns and fills.
+A `semantic:` block in the manifest of the app that owns the metric. It sits on the app's own tables or on imported export views, never on another app's private table. **Engine gap (closed):** `aggregate:` now also accepts an imported export as `table:` with its declared `columns:` (name and type), checked against the exporter's declared export columns at publish.
 
 ```yaml
 semantic:
@@ -237,6 +237,17 @@ The business hub does not capture these yet; each needs a change in the owning a
 5. **Clean keys.** Inventory and Billing reference Sales by `uuid` with no foreign key; Production by text. The fact view tolerates this, but mismatches show up as unmatched rows. v1 reports the count of unmatched rows in `coverage`.
 6. **Currency and tax semantics.** Single currency (BRL) assumed; whether line totals are gross of tax is unconfirmed.
 
+## Implementation notes (v1)
+
+Where the build differs from the design above:
+
+- **Engine.** `aggregate:` takes an imported export plus `columns:`; the semantic compiler builds `Aggregate` values and reuses `compileAggregate` for all identifier, type and filter validation. Its `noLimit` option drops the per-aggregate limit; the outer query carries `limit + 1` and `collect` marks `truncated`.
+- **One aggregate per (model, metric `where`).** Not `filter (where …)` on a shared aggregate: the engine has no filtered aggregates. Sibling measures with the same `where` share one aggregate.
+- **Dimension = column.** A dimension's name is its column name (no `column:` or `expr:`), so aggregates join with `USING`. The name `time` is reserved for the bucket.
+- **Interfaces.** No new REST routes: `metrics.list`, `metrics.query` and `metrics.explain` are reserved query ids on the existing `POST …/apps/{slug}/queries/{id}` route (a declared id cannot contain a dot), which gives the SDK, the API tokens and the rate limits for free. `query_metrics` (MCP) calls it with `app`. Internal users only.
+- **Access.** `requires` is enforced on the metric and on every component metric, before any SQL runs, and `list` omits what the caller may not query.
+- **Not built yet:** coverage against `cost_runs` and the `complete` flag, the app's `agent:` switch for `query_metrics` (it follows workspace RBAC and RLS only), metric versions and diffs, `owners` as a permission (it is descriptive), `<Chart metric>` and `useMetric`.
+
 ## Phased plan
 
 **Prerequisite.** #124 merged.
@@ -289,4 +300,4 @@ v1 does not depend on it, so there is nothing to unwind. If the sidecar is rejec
 - The allocation job runs with no user. Each exporter must explicitly allow the `hook` kind on its allocation inputs, or the job sees nothing.
 - A metric over views owned by several apps depends on their `_v1` columns staying stable; a breaking change surfaces as a publish error in the metrics app, not as wrong numbers.
 - Rounding: rows sum exactly to the pool, but a metric at product x state level can differ by a few minor units from a rounded display.
-- Two #124 changes are assumed, both unverified against merged code: resolving imported export views (see Model), and compiling aggregates without their own `limit` so the outer query applies it (see Compilation).
+- Both #124 changes were made and verified against the merged code: resolving imported export views, and compiling aggregates without their own `limit`.

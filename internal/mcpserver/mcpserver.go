@@ -117,6 +117,17 @@ type exportIn struct {
 	Workspace string            `json:"workspace,omitempty" jsonschema:"workspace slug"`
 }
 
+type metricsIn struct {
+	App       string            `json:"app" jsonschema:"slug of the app that declares the metrics"`
+	Op        string            `json:"op" jsonschema:"list, query or explain"`
+	Metrics   []string          `json:"metrics,omitempty" jsonschema:"metric names (query, explain)"`
+	GroupBy   []string          `json:"group_by,omitempty" jsonschema:"categorical dimension names"`
+	Where     map[string]string `json:"where,omitempty" jsonschema:"dimension to exact value"`
+	Time      map[string]string `json:"time,omitempty" jsonschema:"from and to (YYYY-MM-DD, to exclusive) and grain (day, week or month); the range is widened to whole grain periods"`
+	Limit     int               `json:"limit,omitempty" jsonschema:"max rows (default 1000, max 10000)"`
+	Workspace string            `json:"workspace,omitempty" jsonschema:"workspace slug"`
+}
+
 type callIn struct {
 	App       string         `json:"app" jsonschema:"app slug"`
 	ID        string         `json:"id" jsonschema:"query or action id from the manifest"`
@@ -489,6 +500,23 @@ func build(version string, opts buildOpts, conn func(w string) (*client.Client, 
 				return nil, nil, err
 			}
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: out}}}, nil, nil
+		}))
+
+	addTool(s, mode, &mcp.Tool{Name: "query_metrics", Description: "Governed business metrics (no SQL). op=list shows the metrics you may query, their status, owner, definition and available dimensions; op=query returns rows and lineage for metrics grouped by dimensions over a date range; op=explain returns the plan and generated SQL without running it. Always state the metric name, its status, the range and any lineage warnings; never present a draft metric as final.", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}},
+		withHook(hook, "query_metrics", func(ctx context.Context, _ *mcp.CallToolRequest, in metricsIn) (*mcp.CallToolResult, any, error) {
+			c, w, err := connect(in.Workspace)
+			if err != nil {
+				return nil, nil, err
+			}
+			if err := needWS(w); err != nil {
+				return nil, nil, err
+			}
+			args := map[string]any{"metrics": in.Metrics, "group_by": in.GroupBy, "where": in.Where, "time": in.Time, "limit": in.Limit}
+			out, err := c.Metrics(w, in.App, in.Op, args)
+			if err != nil {
+				return nil, nil, err
+			}
+			return structuredResult(out)
 		}))
 
 	call := func(kind, tool string) func(context.Context, *mcp.CallToolRequest, callIn) (*mcp.CallToolResult, any, error) {

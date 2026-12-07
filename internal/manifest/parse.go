@@ -37,6 +37,7 @@ type rawManifest struct {
 	Access         Access            `yaml:"access"`
 	Permissions    []string          `yaml:"permissions"`
 	Secrets        []*SecretRef      `yaml:"secrets"`
+	Semantic       yaml.Node         `yaml:"semantic"`
 	EmailTemplates []*EmailTemplate  `yaml:"email_templates"`
 }
 
@@ -214,7 +215,8 @@ func Parse(src []byte) (*Manifest, error) {
 		return nil, err
 	}
 	var raw rawManifest
-	if err := root.Decode(&raw); err != nil {
+	var err error
+	if err = root.Decode(&raw); err != nil {
 		return nil, &ParseError{"invalid YAML: " + strings.TrimPrefix(err.Error(), "yaml: ")}
 	}
 	m := &Manifest{
@@ -227,12 +229,15 @@ func Parse(src []byte) (*Manifest, error) {
 	if m.Kind == "" {
 		m.Kind = "app"
 	}
+	if m.Semantic, err = parseSemantic(&raw.Semantic); err != nil {
+		return nil, err
+	}
 	if conns, err := decodeConnections(&raw.Connections); err != nil {
 		return nil, err
 	} else {
 		m.Connections = conns
 	}
-	err := eachMapping(&raw.Tables, "tables", nil, func(name string, v *yaml.Node) error {
+	err = eachMapping(&raw.Tables, "tables", nil, func(name string, v *yaml.Node) error {
 		var rt rawTable
 		if err := v.Decode(&rt); err != nil {
 			return &ParseError{fmt.Sprintf("tables.%s: %v", name, err)}

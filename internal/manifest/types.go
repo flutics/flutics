@@ -29,6 +29,7 @@ type Manifest struct {
 	Queries        []*Query          `json:"queries"`
 	Actions        []*Action         `json:"actions"`
 	Exports        []*Export         `json:"exports"`
+	Semantic       *Semantic         `json:"semantic,omitempty" yaml:"semantic"`
 	Imports        []string          `json:"imports,omitempty"`
 	Subscribes     []*Subscription   `json:"subscribes,omitempty" yaml:"subscribes"`
 	Cache          []*CacheNamespace `json:"cache,omitempty" yaml:"cache"`

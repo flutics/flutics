@@ -10,12 +10,19 @@ import (
 // ordinary query: it runs under the app role with the caller's RLS, and the
 // server's row/byte caps apply on top of Limit.
 type Aggregate struct {
-	Table   string       `json:"table" yaml:"table"`
-	GroupBy []string     `json:"group_by,omitempty" yaml:"group_by"`
-	Bucket  *AggBucket   `json:"bucket,omitempty" yaml:"bucket"`
-	Metrics []*AggMetric `json:"metrics" yaml:"metrics"`
-	Filters []*AggFilter `json:"filters,omitempty" yaml:"filters"`
-	Limit   int          `json:"limit,omitempty" yaml:"limit"`
+	Table string `json:"table" yaml:"table"`
+	// Columns declares the name and type of an imported export view's columns
+	// (required when Table is an import, rejected for the app's own tables). A
+	// publish checks them against the exporter's declared export columns.
+	Columns map[string]string `json:"columns,omitempty" yaml:"columns"`
+	GroupBy []string          `json:"group_by,omitempty" yaml:"group_by"`
+	Bucket  *AggBucket        `json:"bucket,omitempty" yaml:"bucket"`
+	Metrics []*AggMetric      `json:"metrics" yaml:"metrics"`
+	Filters []*AggFilter      `json:"filters,omitempty" yaml:"filters"`
+	Limit   int               `json:"limit,omitempty" yaml:"limit"`
+	// noLimit omits the LIMIT: the semantic layer joins aggregates, so the cap
+	// applies to the combined query (a limit per side would drop groups).
+	noLimit bool
 }
 
 type AggBucket struct {
@@ -60,21 +67,41 @@ func compileAggregate(r *Result, p string, m *Manifest, q *Query) (string, bool)
 	ok := true
 	fail := func(path, f string, args ...any) { r.err(p+".aggregate"+path, f, args...); ok = false }
 	t := m.Table(a.Table)
-	if t == nil {
+	var colType func(string) (string, bool)
+	switch {
+	case t != nil:
+		if len(a.Columns) > 0 {
+			fail(".columns", "only valid on an imported export")
+		}
+		colType = func(name string) (string, bool) {
+			if c := t.Column(name); c != nil {
+				return c.Type, true
+			}
+			if isPlatformCol(name) {
+				return platformColType(name), true
+			}
+			return "", false
+		}
+	case importedName(m, a.Table):
+		if len(a.Columns) == 0 {
+			fail(".columns", "declare the columns of imported export %q", a.Table)
+			return "", false
+		}
+		for n, ty := range a.Columns {
+			if _, ok := PGType(ty); !ok || !identRe.MatchString(n) {
+				fail(".columns."+n, "needs a lowercase column name and a column type, got %q", ty)
+			}
+		}
+		colType = func(name string) (string, bool) { ty, ok := a.Columns[name]; return ty, ok }
+	default:
 		fail(".table", "unknown table %q", a.Table)
-		return "", false
-	}
-	colType := func(name string) (string, bool) {
-		if c := t.Column(name); c != nil {
-			return c.Type, true
-		}
-		if isPlatformCol(name) {
-			return platformColType(name), true
-		}
 		return "", false
 	}
 	if q.Connection != "" {
 		fail("", "only supported on Flutics Postgres")
+	}
+	if a.noLimit {
+		a.Limit = 1
 	}
 	if a.Limit < 0 || a.Limit > aggMaxLimit {
 		fail(".limit", "must be from 1 to %d", aggMaxLimit)
@@ -201,7 +228,7 @@ func compileAggregate(r *Result, p string, m *Manifest, q *Query) (string, bool)
 	if !ok {
 		return "", false
 	}
-	sql := "select " + strings.Join(sel, ", ") + ` from "` + t.Name + `"`
+	sql := "select " + strings.Join(sel, ", ") + ` from "` + a.Table + `"`
 	if len(where) > 0 {
 		sql += " where " + strings.Join(where, " and ")
 	}
@@ -211,5 +238,18 @@ func compileAggregate(r *Result, p string, m *Manifest, q *Query) (string, bool)
 	if order != "" {
 		sql += " order by " + order
 	}
+	if a.noLimit {
+		return sql, true
+	}
 	return sql + fmt.Sprintf(" limit %d", a.Limit), true
+}
+
+// importedName reports whether name is the export an import of m brings in.
+func importedName(m *Manifest, name string) bool {
+	for _, ref := range m.ParsedImports() {
+		if ref.Export == name {
+			return true
+		}
+	}
+	return false
 }
