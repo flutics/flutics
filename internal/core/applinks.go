@@ -43,24 +43,24 @@ func (s *Service) fillAppLinksAll(ctx context.Context, wsID string, apps []*AppI
 		enabled bool
 	}
 	auds := map[string]aud{}
+	// The audience rows are an upsert; failing to create them must not hide content URLs.
 	if oid, err := s.orgUUID(ctx); err == nil {
-		if _, err := s.DB.Exec(ctx, `insert into flutics.app_audience(app_id, org_id) select id, $2 from flutics.apps where workspace_id = $1 and kind = 'app' on conflict do nothing`, wsID, oid); err == nil {
-			if rows, err := s.DB.Query(ctx, `select a.id::text, a.content_path, au.mode, au.public_enabled from flutics.apps a
-				left join flutics.app_audience au on au.app_id = a.id where a.workspace_id = $1 and a.kind = 'app'`, wsID); err == nil {
-				for rows.Next() {
-					var id, cp string
-					var mode *string
-					var en *bool
-					if rows.Scan(&id, &cp, &mode, &en) == nil {
-						paths[id] = cp
-						if mode != nil && en != nil {
-							auds[id] = aud{*mode, *en}
-						}
-					}
+		_, _ = s.DB.Exec(ctx, `insert into flutics.app_audience(app_id, org_id) select id, $2 from flutics.apps where workspace_id = $1 and kind = 'app' on conflict do nothing`, wsID, oid)
+	}
+	if rows, err := s.DB.Query(ctx, `select a.id::text, a.content_path, au.mode, au.public_enabled from flutics.apps a
+		left join flutics.app_audience au on au.app_id = a.id where a.workspace_id = $1 and a.kind = 'app'`, wsID); err == nil {
+		for rows.Next() {
+			var id, cp string
+			var mode *string
+			var en *bool
+			if rows.Scan(&id, &cp, &mode, &en) == nil {
+				paths[id] = cp
+				if mode != nil && en != nil {
+					auds[id] = aud{*mode, *en}
 				}
-				rows.Close()
 			}
 		}
+		rows.Close()
 	}
 	for _, a := range apps {
 		if a.Kind != "app" {
