@@ -676,7 +676,7 @@ export function ImportButton({ table, action, onDone, children = 'Import', ...re
     }
   };
   const options = (res?.columns || []).map((c) => ({ value: c, label: c }));
-  const current = (hd) => (hd in map ? map[hd] || undefined : res && !res.unmapped_headers.includes(hd) ? hd : undefined);
+  const current = (hd) => (hd in map ? map[hd] || undefined : res && !res.unmapped_headers.includes(hd) && res.columns.includes(hd) ? hd : undefined);
   return h(
     'span',
     null,
