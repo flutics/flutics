@@ -132,7 +132,7 @@ func group(x *big.Rat, digits int, fixed bool) string {
 	if frac != "" {
 		out += "." + frac
 	}
-	if neg && strings.Trim(out, "0.,") != "" {
+	if neg {
 		out = "-" + out
 	}
 	return out

@@ -296,6 +296,7 @@ func TestFormatValidatedAndRendered(t *testing.T) {
 		{&SemFormat{Type: "number"}, "1234567.891", "1,234,567.89"},
 		{&SemFormat{Type: "number"}, 1200, "1,200"},
 		{nil, "1200", "1,200"},
+		{&SemFormat{Type: "currency", Currency: "BRL"}, "-0.4", "-BRL 0.00"}, // same sign as Intl
 	} {
 		if got := tc.f.Format(tc.in); got != tc.want {
 			t.Errorf("%+v %v = %q, want %q", tc.f, tc.in, got, tc.want)
