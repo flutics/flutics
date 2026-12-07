@@ -49,6 +49,9 @@ type Result struct {
 	// Paged reports that the query was wrapped for agent paging. Unordered
 	// queries are never paged, so they return one truncated page.
 	Paged bool `json:"-"`
+	// Metric carries what a metrics.* call returns beyond rows: the metric
+	// list, lineage, and for explain the generated SQL.
+	Metric map[string]any `json:"metric,omitempty"`
 }
 
 // AppRef is minimal app identity used by HTTP handlers.
@@ -237,6 +240,9 @@ func (s *Service) RunQuery(ctx context.Context, appID, queryID string, args map[
 // wrapped server-side; clients still cannot supply SQL.
 func (s *Service) RunQueryPage(ctx context.Context, appID, queryID string, args map[string]any, id *Identity, opts *AgentQueryOptions) (res *Result, err error) {
 	start := time.Now()
+	if op, ok := strings.CutPrefix(queryID, metricsPrefix); ok {
+		return s.runMetrics(ctx, appID, op, args, id)
+	}
 	defer func() { metrics.ObserveQuery(appID, queryID, start, err) }()
 	// Annotate the active span so a trace identifies the app and query without
 	// adding a per-query span layer; arguments stay out of it.

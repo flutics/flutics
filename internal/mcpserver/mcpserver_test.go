@@ -139,4 +139,35 @@ func TestCLIAndMCPPublish(t *testing.T) {
 	if !strings.Contains(pubOut, "\"url\": \""+srv.URL) {
 		t.Fatalf("publish_app dry_run missing url: %s", pubOut)
 	}
+
+	// query_metrics: list, query and explain over a declared metric.
+	dir3 := filepath.Join(t.TempDir(), "kpis")
+	callTool("scaffold_app", map[string]any{"slug": "agent-kpis", "dir": dir3})
+	must(t, os.WriteFile(filepath.Join(dir3, "flutics.yaml"), []byte(`manifest: 1
+name: KPIs
+slug: agent-kpis
+tables:
+  deals:
+    columns:
+      stage: { type: text, required: true }
+    rls: { select: "true", insert: "true" }
+semantic:
+  models:
+    - name: deals
+      table: deals
+      dimensions: [{ name: stage, type: categorical }]
+      measures: [{ name: deal_count, agg: count }]
+  metrics:
+    - { name: deals_total, type: simple, measure: deal_count, status: certified, description: All deals }
+`), 0o644))
+	callTool("publish_app", map[string]any{"dir": dir3})
+	if out := callTool("query_metrics", map[string]any{"app": "agent-kpis", "op": "list"}); !strings.Contains(out, "deals_total") || !strings.Contains(out, "certified") {
+		t.Fatalf("list: %s", out)
+	}
+	if out := callTool("query_metrics", map[string]any{"app": "agent-kpis", "op": "query", "metrics": []string{"deals_total"}, "group_by": []string{"stage"}}); !strings.Contains(out, "lineage") {
+		t.Fatalf("query: %s", out)
+	}
+	if out := callTool("query_metrics", map[string]any{"app": "agent-kpis", "op": "explain", "metrics": []string{"deals_total"}}); !strings.Contains(out, "count(*)") {
+		t.Fatalf("explain: %s", out)
+	}
 }

@@ -350,6 +350,28 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 		imports = append(imports, resolved{ref, ex, e})
 	}
 
+	// Columns an aggregate or metric model declares for an import must match
+	// the exporter's declared export columns, so a drift fails here, not as
+	// a wrong number.
+	for _, im := range imports {
+		for _, decl := range m.ImportColumnDecls()[im.ref.Export] {
+			for name, ty := range decl {
+				var have *manifest.Column
+				for _, c := range im.export.Columns {
+					if c.Name == name {
+						have = c
+					}
+				}
+				if have == nil {
+					return res, errf(422, "import %s.%s: no declared column %q (the export declares columns %s)", im.ref.App, im.ref.Export, name, exportColumnNames(im.export))
+				}
+				if a, _ := manifest.PGType(have.Type); a != mustPGType(ty) {
+					return res, errf(422, "import %s.%s: column %q is %s, not %s", im.ref.App, im.ref.Export, name, have.Type, ty)
+				}
+			}
+		}
+	}
+
 	// External connections must be registered in the workspace.
 	if err := s.checkConnections(ctx, in.WorkspaceID, m); err != nil {
 		return res, err
@@ -893,4 +915,14 @@ func execMigrationBypassRLS(ctx context.Context, tx pgx.Tx, n manifest.Names, ta
 		}
 	}
 	return nil
+}
+
+func mustPGType(t string) string { p, _ := manifest.PGType(t); return p }
+
+func exportColumnNames(e *manifest.Export) string {
+	names := make([]string, len(e.Columns))
+	for i, c := range e.Columns {
+		names[i] = c.Name
+	}
+	return strings.Join(names, ", ")
 }
