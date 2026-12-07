@@ -73,7 +73,7 @@ func TestCentralLoginRedirect_openRedirectBlocked(t *testing.T) {
 	handler.ServeHTTP(rr, req)
 	loc := rr.Header().Get("Location")
 	u, err := url.Parse(loc)
-	if err != nil || strings.Contains(loc, "evil.com") && u.Host != "" {
+	if rr.Code != http.StatusFound && rr.Code != http.StatusMovedPermanently || loc == "" || err != nil || strings.Contains(loc, "evil.com") && u.Host != "" {
 		t.Fatalf("open redirect: location=%q", loc)
 	}
 	// Either the central login with return=/ or the mux's same-origin path cleaning.
