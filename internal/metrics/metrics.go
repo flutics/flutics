@@ -2,6 +2,7 @@
 package metrics
 
 import (
+	"crypto/subtle"
 	"net/http"
 	"time"
 
@@ -196,5 +197,5 @@ func UnauthorizedMetrics(enabled bool, wantToken, authHeader string) bool {
 	if len(authHeader) < len(prefix) || authHeader[:len(prefix)] != prefix {
 		return true
 	}
-	return authHeader[len(prefix):] != wantToken
+	return subtle.ConstantTimeCompare([]byte(authHeader[len(prefix):]), []byte(wantToken)) != 1
 }

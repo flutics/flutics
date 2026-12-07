@@ -514,7 +514,7 @@ func (s *Service) buildEmailAttachments(ctx context.Context, tx pgx.Tx, rt *appR
 			return nil, err
 		}
 		if tag.RowsAffected() == 0 {
-			return nil, errf(400, "upload already used")
+			return nil, errf(409, "upload already used")
 		}
 	}
 	b, _ := json.Marshal(metas)
