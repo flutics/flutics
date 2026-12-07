@@ -399,6 +399,7 @@ function MobileBar({ onMenu }: { onMenu: () => void }) {
       <button type="button" className="ib" title="Toggle theme" onClick={() => setThemePref(theme === 'dark' ? 'light' : 'dark')}>
         <I n={theme === 'dark' ? 'sun' : 'moon'} />
       </button>
+      <NotificationsMenu />
       <AccountMenu />
     </header>
   );
@@ -814,6 +815,7 @@ function TopBar({ tabApps, active, chrome }: { tabApps: any[]; active: string | 
       <button className="ib" title="Toggle theme" onClick={() => setThemePref(theme === 'dark' ? 'light' : 'dark')}>
         <I n={theme === 'dark' ? 'sun' : 'moon'} />
       </button>
+      <NotificationsMenu />
       <AccountMenu />
     </div>
   );
@@ -852,6 +854,48 @@ function FocusChrome({ app, chrome }: { app: any | null | undefined; chrome: App
         />
       )}
     </div>
+  );
+}
+
+type Notification = { id: string; actor_name: string; body: string; app_name: string; app_url: string; read_at: string | null };
+
+function NotificationsMenu() {
+  const [inbox, setInbox] = useState<{ notifications: Notification[]; unread: number }>({ notifications: [], unread: 0 });
+  const load = useCallback(() => {
+    get('/me/notifications').then(setInbox).catch(() => {});
+  }, []);
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 60000);
+    return () => clearInterval(t);
+  }, [load]);
+  const open = (n: Notification) => {
+    post('/me/notifications/read', { ids: [n.id] })
+      .catch(() => {})
+      .finally(() => {
+        location.href = n.app_url;
+      });
+  };
+  const items = inbox.notifications.length
+    ? inbox.notifications.map((n) => ({
+        key: n.id,
+        onClick: () => open(n),
+        label: (
+          <div style={{ maxWidth: 300, lineHeight: 1.3, fontWeight: n.read_at ? 400 : 600 }}>
+            {n.actor_name} mentioned you in {n.app_name}
+            <div style={{ fontSize: 12, opacity: 0.6, fontWeight: 400, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{n.body}</div>
+          </div>
+        ),
+      }))
+    : [{ key: 'none', label: 'No notifications', disabled: true }];
+  if (inbox.unread > 0) items.push({ key: 'all', label: 'Mark all read', onClick: () => post('/me/notifications/read', { ids: [] }).then(load).catch(() => {}) } as never);
+  return (
+    <Dropdown trigger={['click']} placement="bottomRight" menu={{ items }} onOpenChange={(o) => o && load()}>
+      <button className="ib" title={inbox.unread ? `${inbox.unread} unread notifications` : 'Notifications'} aria-label="Notifications">
+        <I n="bell" />
+        {inbox.unread > 0 && <span style={{ fontSize: 11, marginLeft: 2 }}>{inbox.unread}</span>}
+      </button>
+    </Dropdown>
   );
 }
 
