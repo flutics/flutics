@@ -50,7 +50,7 @@ func (s *Service) enqueueAfterCommitEmails(ctx context.Context, tx pgx.Tx, rt *a
 			}
 			idem := em.IdempotencyKey
 			if idem == "" {
-				h := sha256.Sum256([]byte(strings.Join(batch.To, ",") + fmt.Sprint(batch.rowIndex)))
+				h := sha256.Sum256([]byte(strings.Join(batch.To, ",") + fmt.Sprint(batch.rowIndex) + correlationID)) // correlationID: each invocation sends; only an explicit idempotency_key dedupes
 				idem = fmt.Sprintf("%s:%s:%d:%d:%s", rt.Slug, a.ID, i, batch.rowIndex, hex.EncodeToString(h[:8]))
 			} else {
 				rendered, err := renderEmailTemplate(idem, batchVals, false)

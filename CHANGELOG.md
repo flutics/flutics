@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+- **Email:** a second send to the same recipient was silently dropped by the default idempotency key; each action run now sends unless the step sets `idempotency_key`.
 - **Manifest:** a transaction `insert` or `merge` mutation with `set:` is rejected at publish (use `args:`); before, it published and failed at run time.
 
 ### Added
