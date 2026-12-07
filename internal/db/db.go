@@ -6,6 +6,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"sort"
 	"strings"
@@ -67,6 +68,12 @@ func OpenWith(ctx context.Context, url string, o Options) (*pgxpool.Pool, error)
 	}
 	if o.MinConns > 0 && o.MinConns <= cfg.MaxConns {
 		cfg.MinConns = o.MinConns
+	}
+	// Surface migration warnings (e.g. pg_trgm unavailable) in the app log.
+	cfg.ConnConfig.OnNotice = func(_ *pgconn.PgConn, n *pgconn.Notice) {
+		if n.Severity == "WARNING" {
+			slog.Warn(n.Message)
+		}
 	}
 	if o.Tracer != nil {
 		cfg.ConnConfig.Tracer = o.Tracer

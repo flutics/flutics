@@ -9,7 +9,7 @@
 - **MCP:** `/mcp` accepts public Host headers on a loopback connection (a local reverse proxy); the SDK's localhost check returned 403.
 - **Cell publish:** a context that names an org and is also marked system inserts into that org (it used the default org).
 - **Config as code:** applying a workspace config that changes an existing custom role fails with 422 before writing anything; custom roles are org-wide (`/api/v1/org/roles`).
-- **Performance:** the event log search (`q`) uses trigram indexes on the payload and actor instead of scanning every event (migration `0070`, needs the `pg_trgm` extension; the build briefly blocks event writes).
+- **Performance:** the event log search (`q`) uses trigram indexes on the payload and actor instead of scanning every event (migration `0070`; the build briefly blocks event writes). `pg_trgm` is optional: if the role cannot create it, the migration logs a warning, skips the indexes and the search still works by scanning.
 - **MCP:** the in-process loopback buffers at most 32 MiB of a response and fails the call beyond that (was unbounded).
 - **Email:** a second send to the same recipient was silently dropped by the default idempotency key; each action run now sends unless the step sets `idempotency_key`.
 - **API errors:** agent calls to a query or action that is not agent-exposed return 403 (was 404); "upload already used", an already-used SSO domain and conflicting config-file groups return 409 (were 400/422).
