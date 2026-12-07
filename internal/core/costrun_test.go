@@ -155,3 +155,16 @@ func TestCostRunAllocatesIdempotentlyAndRecordsGaps(t *testing.T) {
 		t.Fatalf("cost_runs = %d, want 3", runs)
 	}
 }
+
+func TestMetricsAgentNoneRefusesOnlyAgentCalls(t *testing.T) {
+	f := setup(t)
+	res, err := f.publish(t, f.wsA, f.owner, strings.Replace(costJobApp, "\ntables:", "\nagent: none\ntables:", 1))
+	must(t, err)
+	alice := f.ident(t, f.alice, f.wsA)
+	if _, err := f.s.RunQuery(WithAgentCall(ctx), res.App.ID, "metrics.list", nil, alice); status(err) != 403 {
+		t.Fatalf("agent call: %v", err)
+	}
+	if _, err := f.s.RunQuery(ctx, res.App.ID, "metrics.list", nil, alice); err != nil {
+		t.Fatalf("a non-agent call must still work: %v", err)
+	}
+}

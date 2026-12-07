@@ -173,7 +173,7 @@ Time: the grain is `day|week|month` (what the engine supports); the query's rang
 - `query`: `{ metrics, group_by, where, time: {from, to, grain}, limit }`. Returns columns, rows, `truncated`, and `lineage`.
 - `explain`: the same input; returns the plan and the generated SQL without running it. This is the one place SQL is returned. It contains no RLS expressions, is generated from the metric (not hand-written), and is only available for metrics the caller may query.
 
-It is exposed like other agent tools: subject to the app's `agent:` setting (`agent: none` refuses every `query_metrics` op), token scopes and workspace switches. A hosted `/mcp` and the CLI `flutics mcp` get it from the same registry.
+It is exposed like other agent tools: subject to the app's `agent:` setting (`agent: none` refuses every `query_metrics` MCP op; like `export_csv`, the marker comes from the MCP client), token scopes and workspace switches. A hosted `/mcp` and the CLI `flutics mcp` get it from the same registry.
 
 **API:** `GET /api/v1/workspaces/{ws}/metrics`, `POST /api/v1/workspaces/{ws}/metrics/query`, `POST …/metrics/explain`. The MCP tool calls these.
 
