@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
 
@@ -59,6 +60,15 @@ func (s *Service) OpenOrg(ctx context.Context, oid org.ID, sealed []byte) ([]byt
 	}
 	if plain, err := ring.Open(sealed); err == nil {
 		return plain, nil
+	}
+	// A blob sealed before a rotation names a retired DEK in its header.
+	if s.orgDEKEnabled() && len(sealed) > 5 {
+		kid := binary.BigEndian.Uint32(sealed[1:5])
+		if dek, err := s.OrgDEKs.ByKeyID(ctx, oid, kid); err == nil {
+			if plain, err := auth.RawKeyRing(dek, kid).Open(sealed); err == nil {
+				return plain, nil
+			}
+		}
 	}
 	inst := s.Ring()
 	if plain, err := inst.Open(sealed); err == nil {

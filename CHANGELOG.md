@@ -3,6 +3,12 @@
 ## Unreleased
 
 ### Fixed
+- **Cell secrets:** after an org DEK rotation, blobs sealed under the retired DEK can still be opened (before, re-sealing failed with "decrypt org secret").
+- **Updates:** the admin manual check works while the automatic check is off, and the status endpoint no longer fails before the first check (it scanned a NULL `checked_at`).
+- **Apps:** versioned app bundles on the content origin are read from where publish stores them (`flutics.blobs`); with a non-Postgres object store they returned 404.
+- **MCP:** `/mcp` accepts public Host headers on a loopback connection (a local reverse proxy); the SDK's localhost check returned 403.
+- **Cell publish:** a context that names an org and is also marked system inserts into that org (it used the default org).
+- **Config as code:** applying a workspace config that changes an existing custom role fails with 422 before writing anything; custom roles are org-wide (`/api/v1/org/roles`).
 - **Performance:** the event log search (`q`) uses trigram indexes on the payload and actor instead of scanning every event (migration `0070`, needs the `pg_trgm` extension; the build briefly blocks event writes).
 - **MCP:** the in-process loopback buffers at most 32 MiB of a response and fails the call beyond that (was unbounded).
 - **Email:** a second send to the same recipient was silently dropped by the default idempotency key; each action run now sends unless the step sets `idempotency_key`.

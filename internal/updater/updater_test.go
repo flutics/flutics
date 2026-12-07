@@ -12,6 +12,7 @@ import (
 	"github.com/flutics/flutics/internal/config"
 	"github.com/flutics/flutics/internal/core"
 	"github.com/flutics/flutics/internal/testdb"
+	"github.com/flutics/flutics/internal/version"
 )
 
 func TestApplySnapshotAndWatchtower(t *testing.T) {
@@ -61,6 +62,10 @@ func TestGetStatusDisabledWithoutImage(t *testing.T) {
 }
 
 func TestCheckReleaseFeed(t *testing.T) {
+	// A dev build ("0.0.0-dev") is not comparable, so pin a release version.
+	old := version.Version
+	version.Version = "1.0.0"
+	t.Cleanup(func() { version.Version = old })
 	pool, cfg, st := testdb.Open(t, "updater_release")
 	cfg.ReleaseURL = ""
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
