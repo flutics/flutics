@@ -25,11 +25,12 @@ const (
 var mentionRe = regexp.MustCompile(`@([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})`)
 
 type Comment struct {
-	ID         string    `json:"id"`
-	AuthorID   string    `json:"author_id"`
-	AuthorName string    `json:"author_name"`
-	Body       string    `json:"body"`
-	CreatedAt  time.Time `json:"created_at"`
+	ID         string     `json:"id"`
+	AuthorID   string     `json:"author_id"`
+	AuthorName string     `json:"author_name"`
+	Body       string     `json:"body"`
+	CreatedAt  time.Time  `json:"created_at"`
+	EditedAt   *time.Time `json:"edited_at"`
 }
 
 type Notification struct {
@@ -105,9 +106,9 @@ func (s *Service) ListComments(ctx context.Context, appID, userID, table, record
 	if _, _, err := s.commentTarget(ctx, appID, userID, table, recordID); err != nil {
 		return nil, err
 	}
-	rows, err := s.DB.Query(ctx, `select c.id, c.author_id, u.name, c.body, c.created_at
+	rows, err := s.DB.Query(ctx, `select c.id, c.author_id, u.name, c.body, c.created_at, c.edited_at
 		from flutics.record_comments c join flutics.users u on u.id = c.author_id
-		where c.app_id = $1 and c.table_name = $2 and c.record_id = $3
+		where c.app_id = $1 and c.table_name = $2 and c.record_id = $3 and c.deleted_at is null
 		order by c.created_at, c.id limit 500`, appID, table, recordID)
 	if err != nil {
 		return nil, err
@@ -116,7 +117,7 @@ func (s *Service) ListComments(ctx context.Context, appID, userID, table, record
 	out := []*Comment{}
 	for rows.Next() {
 		c := &Comment{}
-		if err := rows.Scan(&c.ID, &c.AuthorID, &c.AuthorName, &c.Body, &c.CreatedAt); err != nil {
+		if err := rows.Scan(&c.ID, &c.AuthorID, &c.AuthorName, &c.Body, &c.CreatedAt, &c.EditedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -182,11 +183,79 @@ func (s *Service) AddComment(ctx context.Context, appID, userID, table, recordID
 	return c, nil
 }
 
+// ownComment loads the live comment as its author; anyone else, a deleted
+// comment or one on another record gets the same 404 (no existence leak).
+func (s *Service) ownComment(ctx context.Context, appID, userID, table, recordID, commentID string) (*appRuntime, error) {
+	if _, err := uuid.Parse(commentID); err != nil {
+		return nil, errf(400, "comment id must be a uuid")
+	}
+	rt, _, err := s.commentTarget(ctx, appID, userID, table, recordID)
+	if err != nil {
+		return nil, err
+	}
+	var ok bool
+	err = s.DB.QueryRow(ctx, `select exists(select 1 from flutics.record_comments where id = $1 and app_id = $2
+		and table_name = $3 and record_id = $4 and author_id = $5 and deleted_at is null)`,
+		commentID, appID, table, recordID, userID).Scan(&ok)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, errf(404, "comment not found")
+	}
+	return rt, nil
+}
+
+// EditComment changes the body of the caller's own comment. It does not notify
+// again: mentions are sent once, when the comment is added.
+func (s *Service) EditComment(ctx context.Context, appID, userID, table, recordID, commentID, body string) (*Comment, error) {
+	body = strings.TrimSpace(body)
+	if body == "" || len(body) > maxCommentBody {
+		return nil, errf(400, "comment must be 1 to %d characters", maxCommentBody)
+	}
+	rt, err := s.ownComment(ctx, appID, userID, table, recordID, commentID)
+	if err != nil {
+		return nil, err
+	}
+	c := &Comment{}
+	err = s.DB.QueryRow(ctx, `update flutics.record_comments set body = $2, edited_at = now()
+		where id = $1 and author_id = $3 and deleted_at is null
+		returning id, author_id, (select name from flutics.users where id = $3), body, created_at, edited_at`,
+		commentID, body, userID).Scan(&c.ID, &c.AuthorID, &c.AuthorName, &c.Body, &c.CreatedAt, &c.EditedAt)
+	if noRows(err) {
+		return nil, errf(404, "comment not found")
+	}
+	if err != nil {
+		return nil, err
+	}
+	s.Audit(ctx, rt.WorkspaceID, userID, "", "comment.edit", commentID, map[string]any{"app": rt.Slug, "table": table, "record": recordID})
+	return c, nil
+}
+
+// DeleteComment soft-deletes the caller's own comment; its mention
+// notifications disappear from inboxes with it.
+func (s *Service) DeleteComment(ctx context.Context, appID, userID, table, recordID, commentID string) error {
+	rt, err := s.ownComment(ctx, appID, userID, table, recordID, commentID)
+	if err != nil {
+		return err
+	}
+	tag, err := s.DB.Exec(ctx, `update flutics.record_comments set deleted_at = now()
+		where id = $1 and author_id = $2 and deleted_at is null`, commentID, userID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return errf(404, "comment not found")
+	}
+	s.Audit(ctx, rt.WorkspaceID, userID, "", "comment.delete", commentID, map[string]any{"app": rt.Slug, "table": table, "record": recordID})
+	return nil
+}
+
 // ListNotifications returns the user's newest notifications and the unread count.
 func (s *Service) ListNotifications(ctx context.Context, userID string) ([]*Notification, int, error) {
 	rows, err := s.DB.Query(ctx, `select n.id, n.kind, au.name, c.body, a.name, w.slug, a.slug, c.table_name, c.record_id, n.created_at, n.read_at
 		from flutics.notifications n
-		join flutics.record_comments c on c.id = n.comment_id
+		join flutics.record_comments c on c.id = n.comment_id and c.deleted_at is null
 		join flutics.users au on au.id = c.author_id
 		join flutics.apps a on a.id = c.app_id
 		join flutics.workspaces w on w.id = a.workspace_id
@@ -211,7 +280,7 @@ func (s *Service) ListNotifications(ctx context.Context, userID string) ([]*Noti
 	}
 	var unread int // same membership filter as the list, so a removed member sees nothing
 	err = s.DB.QueryRow(ctx, `select count(*) from flutics.notifications n
-		join flutics.record_comments c on c.id = n.comment_id join flutics.apps a on a.id = c.app_id
+		join flutics.record_comments c on c.id = n.comment_id and c.deleted_at is null join flutics.apps a on a.id = c.app_id
 		join flutics.workspace_members wm on wm.workspace_id = a.workspace_id and wm.user_id = n.user_id
 		where n.user_id = $1 and n.read_at is null`, userID).Scan(&unread)
 	return out, unread, err

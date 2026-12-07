@@ -102,3 +102,44 @@ func TestNotificationsHiddenAfterMemberRemoved(t *testing.T) {
 		t.Fatalf("removed member still sees notifications: %+v unread=%d", ns, unread)
 	}
 }
+
+func TestCommentEditDeleteAuthorOnly(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	pr, err := f.publish(t, f.wsA, f.owner, commentApp)
+	must(t, err)
+	rt, err := f.s.runtimeFor(ctx, pr.App.ID)
+	must(t, err)
+	var row string
+	must(t, f.s.DB.QueryRow(ctx, `insert into "`+rt.Schema+`".notes (owner_id, shared) values ($1, true) returning id`, f.alice.ID).Scan(&row))
+	c, err := f.s.AddComment(ctx, pr.App.ID, f.alice.ID, "notes", row, "hi @bob@t.test")
+	must(t, err)
+
+	if _, err := f.s.EditComment(ctx, pr.App.ID, f.bob.ID, "notes", row, c.ID, "mine now"); statusOf(err) != 404 {
+		t.Fatalf("non-author edit = %v, want 404", err)
+	}
+	if err := f.s.DeleteComment(ctx, pr.App.ID, f.bob.ID, "notes", row, c.ID); statusOf(err) != 404 {
+		t.Fatalf("non-author delete = %v, want 404", err)
+	}
+	e, err := f.s.EditComment(ctx, pr.App.ID, f.alice.ID, "notes", row, c.ID, "edited")
+	must(t, err)
+	if e.Body != "edited" || e.EditedAt == nil {
+		t.Fatalf("edit = %+v", e)
+	}
+	must(t, f.s.DeleteComment(ctx, pr.App.ID, f.alice.ID, "notes", row, c.ID))
+	if cs, _ := f.s.ListComments(ctx, pr.App.ID, f.bob.ID, "notes", row); len(cs) != 0 {
+		t.Fatalf("deleted comment listed: %+v", cs)
+	}
+	if _, unread, _ := f.s.ListNotifications(ctx, f.bob.ID); unread != 0 {
+		t.Fatalf("deleted comment still notifies: %d", unread)
+	}
+	if _, err := f.s.EditComment(ctx, pr.App.ID, f.alice.ID, "notes", row, c.ID, "again"); statusOf(err) != 404 {
+		t.Fatalf("edit after delete = %v, want 404", err)
+	}
+	var n, kept int
+	must(t, f.s.DB.QueryRow(ctx, `select count(*) from flutics.audit_events where action in ('comment.edit','comment.delete') and target_id = $1`, c.ID).Scan(&n))
+	must(t, f.s.DB.QueryRow(ctx, `select count(*) from flutics.record_comments where id=$1`, c.ID).Scan(&kept))
+	if n != 2 || kept != 1 {
+		t.Fatalf("audit rows=%d kept=%d, want 2 and 1", n, kept)
+	}
+}
