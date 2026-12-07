@@ -25,7 +25,7 @@ The business hub (`flutics-apps`): Sales (orders, order lines, products, BOM, ac
 
 ## Model
 
-A `semantic:` block in the manifest of the app that owns the metric. It sits on the app's own tables or on imported export views, never on another app's private table.
+A `semantic:` block in the manifest of the app that owns the metric. It sits on the app's own tables or on imported export views, never on another app's private table. **Engine gap:** #124's `compileAggregate` resolves `table:` with `m.Table(...)`, i.e. only the app's own tables. v1 therefore extends it to resolve an imported export by its declared `columns:` (name and type) as a read-only table. Until that lands, the fact view must be a table the metrics app owns and fills.
 
 ```yaml
 semantic:
@@ -39,7 +39,7 @@ semantic:
         - { name: state, type: categorical }           # delivery state (UF)
         - { name: ordered_on, type: time, grain: day }
       measures:
-        - { name: revenue_minor, agg: sum, column: net_revenue_minor }
+        - { name: revenue_minor, agg: sum, column: gross_revenue_minor }
         - { name: units, agg: sum, column: qty }
         - { name: tax_minor, agg: sum, column: tax_minor }
       time: ordered_on
@@ -61,7 +61,7 @@ Rules:
 - Field names follow MetricFlow (`semantic_models`, `entities`, `dimensions`, `measures`, `agg`, `type_params`). The differences are listed once: `table:` instead of `model: ref(...)`, `grain` instead of `type_params.time_granularity`, and a measure is `agg` + `column` only. A generator can emit the MetricFlow form (see the sidecar section). We do not claim OSI conformance: OSI (now Apache Ossie, incubating) has a draft 0.2 spec and young converters, so an OSI exporter is a later, separate step.
 - v1 joins are by shared dimension name, not by entity traversal: every dimension in a query must exist, with the same name and type, in every model that supplies a requested measure; otherwise the query is refused with the missing dimension named. Entities are declared now so the sidecar can use them later.
 - Validation at publish: table or export exists and is imported, columns exist, `sum/avg` need numeric columns, names are lowercase identifiers, one currency per metric (a metric over money columns declares `currency` or the model has a `currency` dimension that must be filtered).
-- Measure expressions (`qty * price`) are out of v1. A fact view precomputes them (`net_revenue_minor`).
+- Measure expressions (`qty * price`) are out of v1. A fact view precomputes them (`gross_revenue_minor`: the amount charged per line, tax included; the view adds `tax_minor` when the source line total excludes it). Revenue is gross of tax and `tax` is subtracted once, as the profit definition asks.
 
 ## Metrics
 
@@ -80,6 +80,9 @@ Rules:
       type: derived
       expr: revenue - tax - materials - cac - labor - fixed_costs - delivery
     - { name: unit_profit,  type: ratio, numerator: total_profit, denominator: units }
+    - name: profit_before_labor_fixed     # v1: what the data supports today
+      type: derived
+      expr: revenue - tax - materials - cac - delivery
 ```
 
 | Type | v1 | Meaning |
@@ -98,7 +101,7 @@ Allocation is a job, and its output is data.
     - id: delivery_by_revenue
       kind: delivery
       pool: { source: order_shipments_v1, amount: freight_minor }
-      driver: { source: sales_line_facts_v1, amount: net_revenue_minor }   # share of the order's revenue
+      driver: { source: sales_line_facts_v1, amount: gross_revenue_minor }   # share of the order's revenue
     - id: labor_by_production_minutes
       kind: labor
       pool: { source: payroll_costs_v1, amount: amount_minor }             # per month
@@ -110,21 +113,22 @@ Allocation is a job, and its output is data.
     - id: cac_blended
       kind: cac
       pool: { source: marketing_spend_v1, amount: spend_minor }
-      driver: { source: new_customer_orders_v1, amount: net_revenue_minor }
+      driver: { source: new_customer_orders_v1, amount: gross_revenue_minor }
     - id: materials_actual_or_standard
       kind: materials
       pool: { source: material_cost_v1, amount: amount_minor }             # ship movements' unit_cost, else BOM x std cost
+      driver: { source: material_cost_v1, amount: units }                  # already at product x state x month: share is 1
 ```
 
 The job, for one `period` (month) and rule:
 
 1. Reads pool and driver from the imported views, at product x state x month.
 2. Writes `amount = pool * driver_share` (integer minor units, remainder to the largest share so the rows sum exactly to the pool) into `cost_entries`.
-3. Replaces the previous rows for `(rule_id, period)` in one transaction and records `run_id`, pool total, driver total and `ran_at` in `cost_runs`. Re-running is idempotent.
+3. Replaces the previous rows for `(rule_id, period)` in one transaction and records `run_id`, pool total, driver total and `ran_at` in `cost_runs`. Re-running is idempotent: `cost_run` takes an advisory lock per `(rule_id, period)`, and a unique index on `(rule_id, period, product_code, state, order_line_id)` makes a concurrent or repeated run fail instead of duplicating rows.
 
-`cost_entries`: `period date, kind, product_code, state, amount_minor bigint, currency, rule_id, run_id, order_line_id uuid null`. RLS: select for the finance group and the owner group; insert, update, delete for the job only.
+`cost_entries`: `period date, kind, product_code, state, amount_minor bigint, currency, rule_id, run_id, order_line_id uuid null`. RLS: select for the finance and owner groups; no insert, update or delete policy for anyone, so rows are written only through `cost_run`.
 
-How it runs: an action `run_cost_rules(period)` implemented as a `SECURITY DEFINER` SQL function. Triggers: a button for finance (month close) and `hook: {secret}` for an external cron. There is no manifest scheduler today, so a native `schedules:` is a separate roadmap item, not part of this design. The job runs with no user, so each exporter must grant `current_user_kind() = 'hook'` `SELECT` on the allocation input views only; that is an explicit per-export decision.
+How it runs: one SQL function `cost_run(period)` marked `SECURITY DEFINER`, which therefore bypasses `cost_entries` RLS and must authorize itself: it raises unless `has_group('finance') or current_user_kind() = 'hook'`. Two actions call it, because a `hook:` action is callable by the signed webhook and nobody else: `run_cost_rules` (`require: finance`, the month-close button) and `run_cost_rules_hook` (`hook: {secret}`, for an external cron). There is no manifest scheduler today, so a native `schedules:` is a separate roadmap item, not part of this design. The job runs with no user, so each exporter must grant `current_user_kind() = 'hook'` `SELECT` on the allocation input views only; that is an explicit per-export decision.
 
 A period with no pool or driver rows writes no rows and records the gap in `cost_runs`, so "no labor data" is visible rather than a silent zero.
 
@@ -134,7 +138,7 @@ A period with no pool or driver rows writes no rows and records the gap in `cost
 
 1. **Resolve.** Each metric expands to its measures. Ratio and derived metrics expand recursively; cycles are rejected at publish.
 2. **Plan.** Group the measures by model. Every requested dimension must exist in each model used (see Model).
-3. **Aggregate.** Each model becomes one `aggregate:` compilation (`table`, `group_by`, `bucket`, `metrics`, filters). The `where` of a simple metric becomes a filter on the model's aggregate with a bound value. This is the engine from #124 unchanged, except that its metric `as` names and its filters come from the plan, not from a manifest `queries:` entry.
+3. **Aggregate.** Each model becomes one `aggregate:` compilation (`table`, `group_by`, `bucket`, `metrics`, filters). The `where` of a simple metric becomes a filter on the model's aggregate with a bound value. This is the engine from #124, with two changes: its metric `as` names and filters come from the plan, not from a manifest `queries:` entry, and the per-aggregate `limit` is dropped (a limit before the join would truncate each side separately and drop product x state groups). The limit and the byte cap apply to the outer combined query, which also sets `truncated`.
 4. **Combine.** The aggregates join with `FULL OUTER JOIN` on the dimension columns, `coalesce` on the keys. Ratio and derived metrics become an outer `select` with `nullif` on every divisor. Joining already-aggregated subqueries means a fact is never joined to another fact, so no row fans out.
 
 Sketch for profit per product per state, month grain (generated, never hand-written):
@@ -143,7 +147,7 @@ Sketch for profit per product per state, month grain (generated, never hand-writ
 select coalesce(s.product_code, c.product_code) as product_code,
        coalesce(s.state, c.state)               as state,
        s.revenue - s.tax - c.materials - c.cac - c.labor - c.fixed_costs - c.delivery as total_profit
-from (select product_code, state, sum(net_revenue_minor) revenue, sum(tax_minor) tax
+from (select product_code, state, sum(gross_revenue_minor) revenue, sum(tax_minor) tax
       from sales_line_facts_v1 where (:from is null or ordered_on >= :from) and (:to is null or ordered_on < :to)
       group by 1, 2) s
 full outer join
@@ -152,14 +156,14 @@ full outer join
       from cost_entries where (:from is null or period >= :from) and (:to is null or period < :to)
       group by 1, 2) c
   using (product_code, state)
-limit 1000
+limit 1001   -- outer limit + 1 row, to detect truncation
 ```
 
 (A measure with a `where` becomes a `filter (where …)` aggregate when its model is shared with sibling measures. Missing sides are `coalesce(…, 0)` for costs and surfaced as coverage warnings, below.)
 
 Always under the caller's RLS: the SQL runs through the same runtime path as any query. It reads only the metric app's own tables and imported export views. Quoted identifiers, bound args and the allow-listed expression grammar mean no user text reaches the SQL. Limits and byte caps apply on top; a result that hits a cap is marked `truncated`.
 
-Time: the grain is `day|week|month` (what the engine supports); the query's range binds `:from` and `:to` as half-open on each model's `time` dimension. A metric whose models disagree on the time dimension grain is bucketed to the coarser one.
+Time: the grain is `day|week|month` (what the engine supports); the query's range is snapped outward to grain boundaries (`from` down, `to` up) before it binds `:from` and `:to` as half-open on each model's `time` dimension, so a mid-month `from` cannot keep a whole cost month against half a sales month. The snapped range is echoed in `lineage.range`. A metric whose models disagree on the time dimension grain is bucketed to the coarser one.
 
 ## Interfaces
 
@@ -181,7 +185,7 @@ It is exposed like other agent tools: subject to the app's `agent:` setting, tok
 - **Version.** Names carry a version suffix like exports (`total_profit_v1`). A change in meaning (a new cost component, a different driver) is a new version; the old one stays until deprecated. A clarification is a patch in the same version and only the manifest's `version` changes. Publishing shows the metric diff.
 - **Status.** `draft | certified | deprecated`. The agent lists and queries only `certified` metrics unless the user names a draft one, and a draft answer says so.
 - **Access.** `requires: [finance]` lists groups; a metric also needs `SELECT` on every model it touches. The pre-flight check refuses with the missing component named, instead of returning a partial number.
-- **Coverage.** For each cost kind, the result carries the number of rows behind it in the range. A component with zero rows is reported as `no data` and the answer is marked `incomplete`.
+- **Coverage.** For each cost kind, the result carries the visible row count and sum in the range and compares them with the pool and driver totals recorded in `cost_runs` for those periods. A component with zero rows, or whose visible sum is below the recorded total (RLS hid rows that the privilege check cannot see), is reported and the answer is marked `incomplete`. That check needs `cost_runs` readable by every metric user (totals only, no rows).
 
 Lineage returned with every `query` and rendered by the chat agent under the answer:
 
@@ -203,7 +207,7 @@ The agent prompt rule: state the metric name and version, the range, anything in
 
 ## Worked example
 
-**Question.** "What is total profit per product per state?" The agent calls `query_metrics list`, finds `total_profit_v1` (certified, owner finance), then `query` with `group_by: [product_code, state]` and the range the user gave (default: last closed month).
+**Question.** "What is total profit per product per state?" In v1 the agent calls `query_metrics list`, finds `profit_before_labor_fixed_v1` (certified, owner finance) and a draft `total_profit_v1`, tells the user which one it can answer, then `query`s with `group_by: [product_code, state]` and the range the user gave (default: last closed month).
 
 **Definition.** Profit = average sales price − (CAC + materials + labor + fixed costs allocated + taxes + delivery). Totalled per product and state, `total_profit = revenue − all costs`. Dividing by `units` gives the unit form: `avg_sales_price − unit costs`, with `avg_sales_price = revenue / units`.
 
@@ -211,16 +215,16 @@ The agent prompt rule: state the metric name and version, the range, anything in
 | --- | --- | --- | --- |
 | Revenue, units, product | Sales | `sales_order_lines` (`qty`, `unit_price_minor`, `discount_bp`, `line_total_minor`), `products.code`; export `order_lines_v1` | Available |
 | State | Shipping, fallback Sales | `shipments.destination_uf`, joined to the order by the text `sales_order_ref`; else `addresses.region` of the shipping address | Available, joined by a text key |
-| Taxes | Sales | `sales_order_lines.tax_minor` | Available. Unverified whether `line_total_minor` includes tax; the fact view must subtract it so revenue is net and tax is counted once. |
+| Taxes | Sales | `sales_order_lines.tax_minor` | Available. Unverified whether `line_total_minor` includes tax; the fact view makes revenue tax-inclusive (adds `tax_minor` if needed) and `tax` is subtracted once. |
 | Materials | Inventory, Sales | `stock_movements.unit_cost_minor` (kind `ship`, by `sales_order_line_id`); fallback `bom_lines` × `items.std_cost_minor` | Partly: `std_cost_minor` is nullable, `unit_cost_minor` is optional; products with neither get no materials rows and a warning |
 | Delivery | Shipping | `shipments.freight_minor` allocated to lines by revenue share | Available. Freight is per shipment, no weight or volume driver. |
 | CAC | Marketing, Sales | `channel_metrics.spend_minor` ÷ new customers in the month, charged to the first order of each new account | Missing: spend is not exported, no link from an account or deal to a campaign |
 | Labor | People, Production | hours per work order × hourly rate | Missing |
 | Fixed costs | Finance | monthly rent, utilities, depreciation by machine minutes | Missing |
 
-**v1 result.** With the data that exists, v1 can answer `profit_before_labor_fixed_v1` (revenue − tax − materials − CAC − delivery); `total_profit_v1` stays `draft` and the agent says labor and fixed costs are not captured yet. The metric is named for what it contains so nobody reads it as total profit.
+**v1 result.** With the data that exists, v1 can answer `profit_before_labor_fixed_v1` (revenue − tax − materials − CAC − delivery, CAC once spend is exported); `total_profit_v1` stays `draft` and the agent says labor and fixed costs are not captured yet. The metric is named for what it contains so nobody reads it as total profit.
 
-**End to end.** Month close: finance runs `run_cost_rules('2026-11')` → rows land in `cost_entries` → the agent calls `query_metrics` → Go resolves `total_profit` into two aggregates (sales facts, cost entries) joined on product and state → the SQL runs as the user under RLS → rows plus lineage come back → the agent answers with a table, the range, the definition, and any `no data` warning.
+**End to end** (from v2, with `total_profit_v1` certified; v1 is the same with the smaller metric). Month close: finance runs `run_cost_rules('2026-11')` → rows land in `cost_entries` → the agent calls `query_metrics` → Go resolves `total_profit` into two aggregates (sales facts, cost entries) joined on product and state → the SQL runs as the user under RLS → rows plus lineage come back → the agent answers with a table, the range, the definition, and any `no data` warning.
 
 ## Gaps
 
@@ -241,7 +245,7 @@ The business hub does not capture these yet; each needs a change in the owning a
 
 - `semantic:` block parsed and validated at publish (models, simple/ratio/derived metrics, `owners`, `status`, `requires`).
 - `query_metrics` (`list`, `query`, `explain`) in MCP and the API, with lineage and coverage.
-- A metrics app with `sales_line_facts_v1`, `cost_entries`, `cost_runs` and `run_cost_rules` for the rules that have data: delivery, materials, CAC (once marketing exports spend). Labor and fixed rules are declared and disabled.
+- A metrics app with `sales_line_facts_v1`, `cost_entries`, `cost_runs` and `run_cost_rules` for the rules that have data: delivery and materials. CAC joins when Marketing exports its spend (the cheapest of the attribution gaps); until then `profit_before_labor_fixed_v1` lacks CAC and says so through coverage. Labor and fixed rules are declared and disabled.
 - Metrics: revenue, units, tax, materials, delivery, CAC, `avg_sales_price`, `profit_before_labor_fixed_v1`.
 - Out: SDK components, cumulative metrics, multi-hop joins, a native scheduler, OSI export.
 
@@ -285,4 +289,4 @@ v1 does not depend on it, so there is nothing to unwind. If the sidecar is rejec
 - The allocation job runs with no user. Each exporter must explicitly allow the `hook` kind on its allocation inputs, or the job sees nothing.
 - A metric over views owned by several apps depends on their `_v1` columns staying stable; a breaking change surfaces as a publish error in the metrics app, not as wrong numbers.
 - Rounding: rows sum exactly to the pool, but a metric at product x state level can differ by a few minor units from a rounded display.
-- Not verified: how #124's engine will take a computed outer query (the Combine step); the plan is a thin layer over its compiled subqueries, and that must be confirmed against the merged code.
+- Two #124 changes are assumed, both unverified against merged code: resolving imported export views (see Model), and compiling aggregates without their own `limit` so the outer query applies it (see Compilation).
