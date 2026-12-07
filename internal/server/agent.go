@@ -190,7 +190,7 @@ func (s *Server) agentCall(c *Ctx) error {
 	// scopes and confirmation as for local actions.
 	t := agenttools.Find(tools, app.Slug, kind, in.ID)
 	if t == nil {
-		return &core.Error{Status: 404, Code: "not_exposed", Msg: "this " + kind + " is not exposed to agents"}
+		return &core.Error{Status: 403, Code: "not_exposed", Msg: "this " + kind + " is not exposed to agents"}
 	}
 	if t.Confirm && !in.Confirmed {
 		return &core.Error{Status: 409, Code: "confirmation_required",
@@ -282,7 +282,7 @@ func (s *Server) agentUpload(c *Ctx) error {
 		return err
 	}
 	if agenttools.Find(tools, app.Slug, agenttools.Action, in.Action) == nil {
-		return &core.Error{Status: 404, Code: "not_exposed", Msg: "this action is not exposed to agents"}
+		return &core.Error{Status: 403, Code: "not_exposed", Msg: "this action is not exposed to agents"}
 	}
 	if err := s.spendAgentBudget(c, settings); err != nil {
 		return err
