@@ -298,7 +298,9 @@ for a single shell without writing the config file.
 
 `flutics apply` reconciles roles, groups, workspace settings and connection
 enablement from one YAML file (`flutics.config.yaml` by default). Re-running the
-same file is a no-op, and `--dry-run` prints the plan without writing.
+same file is a no-op, and `--dry-run` prints the plan without writing. Custom
+roles are org-wide: a file can create one, but changing an existing one is refused
+(422) and belongs to `/api/v1/org/roles`.
 
 ```yaml
 apiVersion: flutics/v1

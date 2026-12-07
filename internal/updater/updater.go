@@ -128,7 +128,7 @@ func (u *Updater) GetStatus(ctx context.Context) (*Status, error) {
 	}
 	if u.Svc.DB != nil {
 		var latest, lastErr string
-		var at time.Time
+		var at *time.Time // NULL until the first check
 		err := u.Svc.DB.QueryRow(ctx, `select coalesce(latest_version, ''), checked_at, coalesce(last_error, '') from flutics.update_check where id = 1`).Scan(&latest, &at, &lastErr)
 		if err != nil {
 			return st, err
@@ -137,9 +137,7 @@ func (u *Updater) GetStatus(ctx context.Context) (*Status, error) {
 			st.LatestVersion = latest
 			st.UpdateAvailable = compareSemver(st.LatestVersion, st.CurrentVersion) > 0
 		}
-		if !at.IsZero() {
-			st.CheckedAt = &at
-		}
+		st.CheckedAt = at
 		st.LastError = lastErr
 	}
 	return st, nil
@@ -151,6 +149,11 @@ func (u *Updater) Check(ctx context.Context) error {
 	if !on {
 		return nil
 	}
+	return u.lookup(ctx)
+}
+
+// lookup is Check without the automatic-check switch, which a manual check ignores.
+func (u *Updater) lookup(ctx context.Context) error {
 	if releaseURL := strings.TrimSpace(u.Svc.Cfg.ReleaseURL); releaseURL != "" {
 		feedErr := u.checkRelease(ctx)
 		if feedErr == nil {
@@ -190,7 +193,7 @@ func (u *Updater) ForceCheck(ctx context.Context) error {
 		u.lastForceAt = time.Now()
 		u.forceMu.Unlock()
 	}()
-	return u.Check(ctx)
+	return u.lookup(ctx)
 }
 
 func (u *Updater) checkRegistry(ctx context.Context) error {

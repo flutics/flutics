@@ -78,7 +78,11 @@ func (s *Server) mcpHTTP(root func() http.Handler) http.Handler {
 		q := r.URL.Query()
 		return mcpserver.NewRemote(version.Version, c, hook, q.Get("workspace"), q.Get("tools"))
 	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true,
-		MaxRequestBodyBytes: maxBody}) // upload_file needs more than the SDK's 4 MiB
+		// The SDK rejects non-loopback Host headers when the connection arrives on a
+		// loopback address, which is every request behind a local reverse proxy. Every
+		// request is bearer/session authenticated and cell hosts are validated by orgMiddleware.
+		DisableLocalhostProtection: true,
+		MaxRequestBodyBytes:        maxBody}) // upload_file needs more than the SDK's 4 MiB
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s.Svc.Cfg.MCPEnabled {
 			writeErr(w, &core.Error{Status: 404, Msg: "MCP server is disabled (MCP_SERVER_ENABLED=false)"})
