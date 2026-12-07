@@ -403,6 +403,11 @@ the acting user's RLS, so it must not depend on who runs the action. Actions run
 without a user write shared namespaces only. Actions run by anonymous or external
 callers delete entries but never store them. The last row for a key wins.
 
+Row comments: `await comments.add('deals', id, 'ask @sam@acme.com')` and
+`await comments.list('deals', id)` (from `@flutics/sdk`). They need a row the user's
+RLS shows; an `@email` of a workspace member who can see the row lands in their
+shell inbox. No edit, delete or email delivery.
+
 `queue: true` on an action lets signed-in internal users send it to run later:
 
 ```ts

@@ -868,6 +868,19 @@ API: `GET|PUT|DELETE /api/v1/admin/settings/storage`,
 `GET|PUT|DELETE /api/v1/admin/settings/retention` with
 `{"config": {"events_days", "webhook_deliveries_days", "audit_days"}}`.
 
+## Comments and notifications
+
+Any row of an app table can carry comments, added from the app with the SDK
+(`comments.list(table, id)`, `comments.add(table, id, body)`) over
+`GET|POST /api/v1/w/{ws}/apps/{slug}/records/{table}/{id}/comments` (app token,
+internal users only, 30 comments per user and app per minute, 4000 characters).
+The caller needs app access and a row their own RLS shows; otherwise `404`.
+`@person@example.com` in a body notifies that workspace member, but only if the
+row is visible to them too. The shell header bell lists the signed-in user's
+notifications (`GET /api/v1/me/notifications`, `POST /api/v1/me/notifications/read`
+with `{"ids": [...]}`, empty to mark all). Comments are not edited or deleted and
+are not delivered by email, Slack or Teams yet; see `plans/messaging.html`.
+
 ## Events
 
 The platform writes an event log: `app.published`, `app.deleted` and

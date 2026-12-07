@@ -167,7 +167,7 @@
         <li><strong>Event queue backends:</strong> Redis Streams / ElastiCache, SQS, GCP Pub/Sub, Azure Service Bus behind the existing queue interface.</li>
         <li><strong>Business-logic layers (remainder):</strong> declarative validations and defaults, sandboxed server functions. Composite transactional actions and state machines moved to <a href="transactions.html">Transactions</a>
         <a href="workspace-app-slugs.html">Workspace app slugs</a>.</li>
-        <li><strong>In-app messaging and notifications:</strong> comments, @mentions, inbox, action-triggered notify; fan-out to email and Slack/Teams. Not a chat product (<a href="messaging.html">Messaging</a>).</li>
+        <li><strong>In-app messaging and notifications (remainder):</strong> row comments, @mentions and the shell inbox have shipped; still open: action-triggered notify, preferences, comment edit/delete, fan-out to email and Slack/Teams. Not a chat product (<a href="messaging.html">Messaging</a>).</li>
         <li><strong>Outgoing email via provider (in-app notify):</strong> comments, @mentions, inbox fan-out — transactional action email is shipped (MDW-70); see <a href="messaging.html#transactional">Messaging</a>.</li>
         <li>Python SDK (<code>flutics.query</code>, <code>flutics.action</code>, webhook verification).</li>
         <li><strong>In-app agentic builder:</strong> create and change apps from a prompt in the shell, on top of the scaffold, validate and publish tools.</li>
