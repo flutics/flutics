@@ -1,7 +1,8 @@
 // @flutics/sdk: the only way an app talks to Flutics. Runs inside the sandboxed
 // iframe on the content origin; gets a short-lived per-app token from the shell
 // over postMessage and calls the declared queries/actions with it.
-import { createElement, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createElement as h, createElement, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Alert, Button, Modal, Select, Table } from 'antd';
 
 const cfgEl = typeof document !== 'undefined' ? document.getElementById('flutics-config') : null;
 const cfg = cfgEl ? JSON.parse(cfgEl.textContent) : { api: '', shell: '*', app: 'dev' };
@@ -579,8 +580,157 @@ export function useAction(id) {
   return { run, loading: st.loading, error: st.error };
 }
 
+async function tableCall(table, path, init) {
+  const t = await token();
+  const res = await fetch(`${cfg.api}/tables/${encodeURIComponent(table)}/${path}`, { ...init, headers: { Authorization: `Bearer ${t}`, ...init.headers }, credentials: 'omit' });
+  if (!res.ok) {
+    const e = (await res.json().catch(() => ({}))).error;
+    throw new FluticsError(typeof e === 'string' ? e : e?.message || `Request failed (${res.status})`, res.status);
+  }
+  return res;
+}
+
+/** CSV in and out of a table as the signed-in user (RLS applies). */
+export const tables = {
+  /** import(table, csvText, { mapping: {header: column}, key, dryRun }) → { rows, written, failed, errors, headers, columns, unmapped_headers } */
+  async import(table, csv, { mapping, key, dryRun } = {}) {
+    const q = new URLSearchParams();
+    if (dryRun) q.set('dry_run', 'true');
+    if (key) q.set('key', key);
+    if (mapping && Object.keys(mapping).length) q.set('mapping', JSON.stringify(mapping));
+    return (await tableCall(table, `import?${q}`, { method: 'POST', headers: { 'Content-Type': 'text/csv' }, body: csv })).json();
+  },
+  /** exportCsv(table, { columns, filter: {column: value}, q, sort, limit }) → CSV text of the view */
+  async exportCsv(table, { columns, filter, q, sort, limit } = {}) {
+    const p = new URLSearchParams();
+    if (columns?.length) p.set('columns', columns.join(','));
+    for (const [c, v] of Object.entries(filter || {})) p.set(`f.${c}`, v);
+    if (q) p.set('q', q);
+    if (sort) p.set('sort', sort);
+    if (limit) p.set('limit', String(limit));
+    return (await tableCall(table, `export.csv?${p}`, {})).text();
+  },
+};
+
+/** Export button for a collection table: pass the view the table shows (columns, filter, q, sort). */
+export function ExportButton({ table, view, filename, children = 'Export', ...rest }) {
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setBusy(true);
+    try {
+      const text = await tables.exportCsv(table, view);
+      await saveFile(new Blob([text], { type: 'text/csv' }), { filename: filename || `${table}.csv`, contentType: 'text/csv' });
+    } catch (e) {
+      toast(e.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return h(Button, { loading: busy, onClick: go, ...rest }, children);
+}
+
+/**
+ * Import button for a collection table: pick a CSV, map its columns, review the
+ * row-level errors of a dry run, then import. onDone(result) runs after a real import.
+ */
+export function ImportButton({ table, onDone, children = 'Import', ...rest }) {
+  const [csv, setCsv] = useState(null);
+  const [map, setMap] = useState({});
+  const [key, setKey] = useState(undefined);
+  const [res, setRes] = useState(null);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const input = useRef(null);
+  useEffect(() => {
+    if (csv == null) return undefined;
+    let live = true;
+    setBusy(true);
+    tables
+      .import(table, csv, { mapping: map, key, dryRun: true })
+      .then((r) => live && (setRes(r), setError(null)))
+      .catch((e) => live && setError(e.message))
+      .finally(() => live && setBusy(false));
+    return () => {
+      live = false;
+    };
+  }, [table, csv, map, key]);
+  const close = () => {
+    setCsv(null);
+    setMap({});
+    setKey(undefined);
+    setRes(null);
+    setError(null);
+  };
+  const run = async () => {
+    setBusy(true);
+    try {
+      const r = await tables.import(table, csv, { mapping: map, key });
+      toast(`${r.written} rows imported${r.failed ? `, ${r.failed} failed` : ''}`, r.failed ? 'warning' : 'success');
+      close();
+      onDone?.(r);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const options = (res?.columns || []).map((c) => ({ value: c, label: c }));
+  const current = (hd) => (hd in map ? map[hd] || undefined : res && !res.unmapped_headers.includes(hd) ? hd : undefined);
+  return h(
+    'span',
+    null,
+    h('input', {
+      ref: input,
+      type: 'file',
+      accept: '.csv,text/csv',
+      style: { display: 'none' },
+      onChange: async (e) => {
+        const f = e.target.files?.[0];
+        e.target.value = '';
+        if (f) setCsv(await f.text());
+      },
+    }),
+    h(Button, { onClick: () => input.current?.click(), ...rest }, children),
+    h(
+      Modal,
+      { open: csv != null, title: `Import into ${table}`, onCancel: close, width: 720, okText: res ? `Import ${res.written} rows` : 'Import', onOk: run, okButtonProps: { disabled: !res || !res.written || !!error, loading: busy }, destroyOnClose: true },
+      error && h(Alert, { type: 'error', showIcon: true, message: error, style: { marginBottom: 12 } }),
+      res &&
+        h(
+          'div',
+          null,
+          h('div', { style: { marginBottom: 8 } }, `${res.rows} rows: ${res.written} ready, ${res.failed} with errors. Nothing is written until you import.`),
+          h(Table, {
+            size: 'small',
+            pagination: false,
+            rowKey: 'header',
+            dataSource: res.headers.map((header) => ({ header })),
+            columns: [
+              { title: 'CSV column', dataIndex: 'header' },
+              { title: 'Imports into', render: (_, r) => h(Select, { style: { width: 220 }, allowClear: true, placeholder: 'Ignore', value: current(r.header), options, onChange: (v) => setMap({ ...map, [r.header]: v || '' }) }) },
+            ],
+          }),
+          h('div', { style: { margin: '12px 0 4px' } }, 'Update rows that match (optional)'),
+          h(Select, { style: { width: 220 }, allowClear: true, placeholder: 'Always add new rows', value: key, options, onChange: setKey }),
+          res.errors.length > 0 &&
+            h(Table, {
+              style: { marginTop: 12 },
+              size: 'small',
+              pagination: { pageSize: 5, hideOnSinglePage: true },
+              rowKey: 'row',
+              dataSource: res.errors,
+              columns: [
+                { title: 'Row', dataIndex: 'row', width: 70 },
+                { title: 'Error', dataIndex: 'error' },
+              ],
+            }),
+        ),
+    ),
+  );
+}
+
 export const config = cfg;
 
-const flutics = { query, action, cache, queue, comments, realtime, toast, ready, getUser, getTheme, files, onTheme: (fn) => subscribe(() => fn(state.theme)) };
+const flutics = { query, action, cache, queue, comments, tables, realtime, toast, ready, getUser, getTheme, files, onTheme: (fn) => subscribe(() => fn(state.theme)) };
 if (typeof window !== 'undefined') window.flutics = flutics;
 export default flutics;

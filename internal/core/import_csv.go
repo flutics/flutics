@@ -43,6 +43,8 @@ type ImportResult struct {
 	Failed   int              `json:"failed"`
 	Errors   []ImportRowError `json:"errors"` // first importMaxErrors only
 	Unmapped []string         `json:"unmapped_headers"`
+	Headers  []string         `json:"headers"` // the CSV header row
+	Columns  []string         `json:"columns"` // columns a header can map to
 }
 
 // ImportCSV loads CSV rows into one table of an app through one of the table's
@@ -151,7 +153,10 @@ func (s *Service) ImportCSV(ctx context.Context, appID, table string, src io.Rea
 		return sql
 	}
 	batchMax := min(importBatchRows, importMaxParams/len(cols))
-	res := &ImportResult{DryRun: o.DryRun, Unmapped: unmapped, Errors: []ImportRowError{}}
+	res := &ImportResult{DryRun: o.DryRun, Unmapped: unmapped, Errors: []ImportRowError{}, Headers: head, Columns: []string{"id"}}
+	for _, c := range t.Columns {
+		res.Columns = append(res.Columns, c.Name)
+	}
 	var tx pgx.Tx
 	finish := func(commit bool) error {
 		if tx == nil {
