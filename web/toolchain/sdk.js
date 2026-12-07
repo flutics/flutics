@@ -560,6 +560,56 @@ export function useQuery(id, args, opts = {}) {
   return { data: st.data, rows: st.data ? st.data.rows : [], loading: st.loading, error: st.error, refetch: run };
 }
 
+const fmtNum = (n) => (Number.isFinite(n) ? new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(n) : '–');
+const fmtLabel = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v) ? v.slice(0, 10) : String(v ?? ''));
+
+/**
+ * ChartView({ rows, type: 'bar'|'line'|'number', x, y, height }) draws rows as inline SVG:
+ * bar/line plot numeric column `y` against column `x`; number shows the first row's `y`.
+ */
+export function ChartView({ rows = [], type = 'bar', x, y, height = 200, color, label, theme }) {
+  const fill = color || '#1677ff';
+  const text = theme === 'dark' ? '#d9d9d9' : '#595959';
+  const pts = rows.map((r) => ({ label: fmtLabel(r[x]), v: Number(r[y]) })).filter((p) => Number.isFinite(p.v));
+  if (type === 'number') {
+    const v = rows[0] ? Number(rows[0][y]) : NaN;
+    return createElement('div', { className: 'flutics-kpi' }, createElement('div', { style: { color: text } }, label || y), createElement('div', { style: { fontSize: 28, fontWeight: 600 } }, fmtNum(v)));
+  }
+  if (!pts.length) return createElement('div', { style: { color: text, padding: 12 } }, 'No data');
+  const W = 600, pad = 28;
+  const max = Math.max(0, ...pts.map((p) => p.v));
+  const min = Math.min(0, ...pts.map((p) => p.v));
+  const span = max - min || 1;
+  const px = (i) => pad + ((W - 2 * pad) * (i + 0.5)) / pts.length;
+  const py = (v) => 8 + (height - 36) * (1 - (v - min) / span);
+  const step = Math.ceil(pts.length / 8);
+  const marks = pts.map((p, i) => {
+    const bw = Math.max(2, ((W - 2 * pad) / pts.length) * 0.7);
+    return type === 'line'
+      ? createElement('circle', { key: i, cx: px(i), cy: py(p.v), r: 3, fill }, createElement('title', null, `${p.label}: ${fmtNum(p.v)}`))
+      : createElement('rect', { key: i, x: px(i) - bw / 2, y: Math.min(py(p.v), py(0)), width: bw, height: Math.abs(py(p.v) - py(0)), fill }, createElement('title', null, `${p.label}: ${fmtNum(p.v)}`));
+  });
+  return createElement(
+    'svg',
+    { viewBox: `0 0 ${W} ${height}`, width: '100%', role: 'img', 'aria-label': label || `${y} by ${x}` },
+    createElement('line', { x1: pad, x2: W - pad, y1: py(0), y2: py(0), stroke: text, opacity: 0.3 }),
+    type === 'line' && createElement('polyline', { fill: 'none', stroke: fill, strokeWidth: 2, points: pts.map((p, i) => `${px(i)},${py(p.v)}`).join(' ') }),
+    marks,
+    pts.map((p, i) => i % step === 0 && createElement('text', { key: 'l' + i, x: px(i), y: height - 6, fontSize: 10, textAnchor: 'middle', fill: text }, p.label)),
+    createElement('text', { x: 2, y: 12, fontSize: 10, fill: text }, fmtNum(max)),
+  );
+}
+
+/** Chart({ query, args?, type, x, y, ... }): runs a declared (aggregate) query and charts its rows. */
+export function Chart({ query: id, args, ...view }) {
+  const { rows, loading, error } = useQuery(id, args);
+  const theme = useTheme();
+  const primary = usePrimaryColor();
+  if (error) return createElement('div', { role: 'alert', style: { color: '#cf1322' } }, error.message || 'Failed to load');
+  if (loading && !rows.length) return createElement('div', { 'aria-busy': 'true', style: { opacity: 0.6, padding: 12 } }, 'Loading…');
+  return createElement(ChartView, { rows, theme, color: primary, ...view });
+}
+
 /** useAction(id) → { run(args), loading, error } */
 export function useAction(id) {
   const [st, setSt] = useState({ loading: false, error: null });
