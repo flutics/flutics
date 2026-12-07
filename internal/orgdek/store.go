@@ -52,15 +52,29 @@ func (s *Store) Current(ctx context.Context, oid org.ID) (Record, [32]byte, erro
 	return rec, dek, nil
 }
 
-func (s *Store) CurrentByKeyID(ctx context.Context, keyID uuid.UUID) ([32]byte, error) {
+// ByKeyID returns the org's DEK, current or retired, whose 32-bit id (the one in a
+// sealed blob header) is kid, so blobs sealed before a rotation stay readable.
+func (s *Store) ByKeyID(ctx context.Context, oid org.ID, kid uint32) ([32]byte, error) {
 	var zero [32]byte
-	var wrapped []byte
-	err := s.DB.QueryRow(ctx, `select wrapped_dek from flutics.org_deks where key_id = $1::uuid`, keyID.String()).
-		Scan(&wrapped)
+	rows, err := s.DB.Query(ctx, `select key_id, wrapped_dek from flutics.org_deks where org_id = $1::uuid`, oid.String())
 	if err != nil {
 		return zero, err
 	}
-	return UnwrapDEK(s.KEK, wrapped)
+	defer rows.Close()
+	for rows.Next() {
+		var id uuid.UUID
+		var wrapped []byte
+		if err := rows.Scan(&id, &wrapped); err != nil {
+			return zero, err
+		}
+		if KeyIDUint32(id) == kid {
+			return UnwrapDEK(s.KEK, wrapped)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return zero, err
+	}
+	return zero, pgx.ErrNoRows
 }
 
 // Ensure inserts a current DEK for the org when missing.

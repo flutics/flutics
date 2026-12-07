@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
@@ -20,6 +21,7 @@ import (
 	"github.com/flutics/flutics/internal/logx"
 	"github.com/flutics/flutics/internal/metrics"
 	"github.com/flutics/flutics/internal/toolchain"
+	"github.com/jackc/pgx/v5"
 )
 
 // The content origin (e.g. http://127.0.0.1:8081, in production a separate
@@ -210,7 +212,13 @@ func (s *Server) serveAppBundle(w http.ResponseWriter, r *http.Request, appID, v
 		http.NotFound(w, r)
 		return
 	}
-	b, err := s.Svc.Store.Get(r.Context(), *key)
+	// Publish writes bundles to flutics.blobs inside its transaction; versions
+	// published before that lived in the configured object store.
+	var b []byte
+	err = s.Svc.DB.QueryRow(r.Context(), `select data from flutics.blobs where key = $1`, *key).Scan(&b)
+	if errors.Is(err, pgx.ErrNoRows) {
+		b, err = s.Svc.Store.Get(r.Context(), *key)
+	}
 	if err != nil {
 		http.NotFound(w, r)
 		return
