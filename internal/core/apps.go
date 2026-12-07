@@ -50,6 +50,7 @@ type AppInfo struct {
 	FolderID      *string      `json:"folder_id,omitempty"`
 	FolderPath    string       `json:"folder_path,omitempty"`
 	CanManage     bool         `json:"can_manage"`
+	publicAccess  bool         // manifest access.public, for fillAppLinksAll
 }
 
 // AppDetail adds the manifest and version history.
@@ -77,6 +78,18 @@ const appSelect = `select a.id, a.workspace_id, w.slug, a.kind, a.slug, a.name, 
 	left join flutics.users u on u.id = a.created_by`
 
 func (s *Service) scanApps(ctx context.Context, rows pgx.Rows) ([]*AppInfo, error) {
+	out, err := scanAppRows(rows)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range out {
+		s.fillAppLinks(ctx, a)
+	}
+	return out, nil
+}
+
+// scanAppRows scans appSelect rows without the per-app link lookups.
+func scanAppRows(rows pgx.Rows) ([]*AppInfo, error) {
 	defer rows.Close()
 	out := []*AppInfo{}
 	for rows.Next() {
@@ -88,13 +101,13 @@ func (s *Service) scanApps(ctx context.Context, rows pgx.Rows) ([]*AppInfo, erro
 		}
 		if m, err := manifest.FromJSON(mj); err == nil {
 			a.Tables, a.Queries, a.Actions = len(m.Tables), len(m.Queries), len(m.Actions)
+			a.publicAccess = m.Access.Public
 			a.Exports = []ExportInfo{}
 			for _, e := range m.AllExports() {
 				a.Exports = append(a.Exports, ExportInfo{Name: e.Name, Kind: e.Kind, Visibility: e.Visibility, Description: e.Description,
 					Columns: e.Columns, ShareWith: e.ShareWith, Grants: []GrantInfo{}})
 			}
 		}
-		s.fillAppLinks(ctx, a)
 		out = append(out, a)
 	}
 	return out, rows.Err()
@@ -106,17 +119,53 @@ func (s *Service) ListApps(ctx context.Context, wsID string) ([]*AppInfo, error)
 	if err != nil {
 		return nil, err
 	}
-	apps, err := s.scanApps(ctx, rows)
+	apps, err := scanAppRows(rows)
 	if err != nil {
 		return nil, err
 	}
-	for _, a := range apps {
-		s.fillFolderPath(ctx, a)
-		if err := s.fillSharing(ctx, a); err != nil {
-			return nil, err
-		}
+	s.fillAppLinksAll(ctx, wsID, apps)
+	s.fillFolderPaths(ctx, wsID, apps)
+	if err := s.fillSharingAll(ctx, apps); err != nil {
+		return nil, err
 	}
 	return apps, nil
+}
+
+// fillFolderPaths is fillFolderPath for a workspace's apps with one folders query.
+func (s *Service) fillFolderPaths(ctx context.Context, wsID string, apps []*AppInfo) {
+	rows, err := s.DB.Query(ctx, `select id, parent_id, name from flutics.folders where workspace_id = $1`, wsID)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	type node struct {
+		parent *string
+		name   string
+	}
+	nodes := map[string]node{}
+	for rows.Next() {
+		var id string
+		var n node
+		if rows.Scan(&id, &n.parent, &n.name) == nil {
+			nodes[id] = n
+		}
+	}
+	for _, a := range apps {
+		if a.FolderID == nil {
+			continue
+		}
+		path := []*Folder{}
+		for id, ok := a.FolderID, true; id != nil && ok && len(path) <= len(nodes); {
+			var n node
+			if n, ok = nodes[*id]; ok {
+				path = append([]*Folder{{Name: n.name}}, path...)
+				id = n.parent
+			}
+		}
+		if len(path) > 0 {
+			a.FolderPath = FolderPathString(path)
+		}
+	}
 }
 
 // fillFolderPath sets the display path for Apps in a folder ("A / B").
