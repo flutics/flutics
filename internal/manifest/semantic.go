@@ -48,9 +48,10 @@ type SemDimension struct {
 }
 
 type SemMeasure struct {
-	Name   string `json:"name" yaml:"name"`
-	Agg    string `json:"agg" yaml:"agg"` // count | sum | avg | min | max
-	Column string `json:"column,omitempty" yaml:"column"`
+	Name   string     `json:"name" yaml:"name"`
+	Agg    string     `json:"agg" yaml:"agg"` // count | sum | avg | min | max
+	Column string     `json:"column,omitempty" yaml:"column"`
+	Format *SemFormat `json:"format,omitempty" yaml:"format"`
 }
 
 type SemMetric struct {
@@ -66,6 +67,7 @@ type SemMetric struct {
 	Status      string            `json:"status,omitempty" yaml:"status"`     // draft (default) | certified | deprecated
 	Requires    []string          `json:"requires,omitempty" yaml:"requires"` // groups the caller must be in
 	Unit        string            `json:"unit,omitempty" yaml:"unit"`
+	Format      *SemFormat        `json:"format,omitempty" yaml:"format"` // overrides the measure's; needed on ratio and derived metrics
 }
 
 // parseSemantic decodes the semantic block, rejecting unknown keys: a typo in
@@ -219,6 +221,7 @@ func validateSemantic(r *Result, m *Manifest) {
 				r.err(mp+".name", "measure %q is already defined in model %q", x.Name, o.Name)
 			}
 			measureOwner[x.Name] = md
+			validateFormat(r, mp+".format", x.Format)
 		}
 		if len(md.Measures) > 0 {
 			// compileAggregate checks the table, columns and numeric types.
@@ -243,6 +246,7 @@ func validateSemantic(r *Result, m *Manifest) {
 		if !contains(semStatuses, mt.Status) {
 			r.err(p+".status", "must be draft, certified or deprecated")
 		}
+		validateFormat(r, p+".format", mt.Format)
 		for _, g := range mt.Requires {
 			if strings.TrimSpace(g) == "" {
 				r.err(p+".requires", "group names must not be empty")
@@ -468,15 +472,16 @@ type MetricPlan struct {
 
 // MetricInfo describes a metric a caller may query.
 type MetricInfo struct {
-	Name        string   `json:"name"`
-	Description string   `json:"description,omitempty"`
-	Type        string   `json:"type"`
-	Status      string   `json:"status"`
-	Owners      []string `json:"owners,omitempty"`
-	Unit        string   `json:"unit,omitempty"`
-	Definition  string   `json:"definition"`
-	Dimensions  []string `json:"dimensions"`
-	Time        bool     `json:"time"`
+	Name        string     `json:"name"`
+	Description string     `json:"description,omitempty"`
+	Type        string     `json:"type"`
+	Status      string     `json:"status"`
+	Owners      []string   `json:"owners,omitempty"`
+	Unit        string     `json:"unit,omitempty"`
+	Format      *SemFormat `json:"format,omitempty"`
+	Definition  string     `json:"definition"`
+	Dimensions  []string   `json:"dimensions"`
+	Time        bool       `json:"time"`
 }
 
 func hasGroups(have []string, need []string) (missing string, ok bool) {
@@ -572,7 +577,7 @@ func (m *Manifest) ListMetrics(groups []string) []MetricInfo {
 		if !allowed {
 			continue
 		}
-		info := MetricInfo{Name: mt.Name, Description: mt.Description, Type: mt.Type, Status: mt.Status, Owners: mt.Owners, Unit: mt.Unit, Definition: s.definition(mt), Dimensions: []string{}, Time: len(ls) > 0}
+		info := MetricInfo{Name: mt.Name, Description: mt.Description, Type: mt.Type, Status: mt.Status, Owners: mt.Owners, Unit: mt.Unit, Format: s.MetricFormat(mt.Name), Definition: s.definition(mt), Dimensions: []string{}, Time: len(ls) > 0}
 		for i, l := range ls {
 			md := s.modelOf(l)
 			if md == nil {
@@ -690,7 +695,7 @@ func CompileMetrics(m *Manifest, req MetricRequest, groups []string) (*MetricPla
 		if mt.Status != "certified" {
 			warnings = append(warnings, fmt.Sprintf("metric %q is %s, not certified", n, mt.Status))
 		}
-		linMetrics = append(linMetrics, map[string]any{"name": n, "status": mt.Status, "owners": mt.Owners, "definition": s.definition(mt), "unit": mt.Unit})
+		linMetrics = append(linMetrics, map[string]any{"name": n, "status": mt.Status, "owners": mt.Owners, "definition": s.definition(mt), "unit": mt.Unit, "format": s.MetricFormat(n)})
 	}
 	// leaf measures -> groups
 	var leaves []*SemMetric

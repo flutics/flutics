@@ -316,3 +316,36 @@ func TestCostCoverageSaysWhenTheRangeIsTooWide(t *testing.T) {
 		t.Fatalf("lineage: %v", lin)
 	}
 }
+
+func TestMetricFormatIsReturnedByListAndQuery(t *testing.T) {
+	app := strings.Replace(costJobApp, "{ name: gross_minor, agg: sum, column: gross }", "{ name: gross_minor, agg: sum, column: gross, format: { type: currency, currency: BRL, minor: 2 } }", 1)
+	app = strings.Replace(app, "  metrics:\n", "  metrics:\n    - { name: gross_pct, type: ratio, numerator: revenue, denominator: revenue, format: { type: percent } }\n", 1)
+	f := setup(t)
+	res, err := f.publish(t, f.wsA, f.owner, app)
+	must(t, err)
+	alice := f.ident(t, f.alice, f.wsA)
+	fmtOf := func(r *Result, name string) *manifest.SemFormat {
+		for _, m := range r.Metric["lineage"].(map[string]any)["metrics"].([]map[string]any) {
+			if m["name"] == name {
+				f, _ := m["format"].(*manifest.SemFormat)
+				return f
+			}
+		}
+		return nil
+	}
+	q, err := f.s.RunQuery(ctx, res.App.ID, "metrics.explain", map[string]any{"metrics": []string{"revenue", "gross_pct"}}, alice)
+	must(t, err)
+	if c := fmtOf(q, "revenue"); c == nil || c.Type != "currency" || c.Currency != "BRL" {
+		t.Fatalf("revenue inherits its measure's format: %+v", c)
+	}
+	if p := fmtOf(q, "gross_pct"); p == nil || p.Type != "percent" {
+		t.Fatalf("metric format: %+v", p)
+	}
+	l, err := f.s.RunQuery(ctx, res.App.ID, "metrics.list", nil, alice)
+	must(t, err)
+	for _, m := range l.Metric["metrics"].([]manifest.MetricInfo) {
+		if m.Name == "revenue" && (m.Format == nil || m.Format.Currency != "BRL") {
+			t.Fatalf("list: %+v", m)
+		}
+	}
+}
