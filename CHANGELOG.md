@@ -4,6 +4,7 @@
 
 ### Fixed
 - **Performance:** the event log search (`q`) uses trigram indexes on the payload and actor instead of scanning every event (migration `0070`, needs the `pg_trgm` extension; the build briefly blocks event writes).
+- **MCP:** the in-process loopback buffers at most 32 MiB of a response and fails the call beyond that (was unbounded).
 - **Email:** a second send to the same recipient was silently dropped by the default idempotency key; each action run now sends unless the step sets `idempotency_key`.
 - **API errors:** agent calls to a query or action that is not agent-exposed return 403 (was 404); "upload already used", an already-used SSO domain and conflicting config-file groups return 409 (were 400/422).
 - **Performance:** indexes on the user, folder and exporter foreign keys that permission checks, token and session lookups, app listing and app deletes use (migration `0069`).

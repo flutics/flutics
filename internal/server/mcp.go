@@ -1,9 +1,9 @@
 package server
 
 import (
-	"bytes"
 	"context"
-	"io"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -157,11 +157,32 @@ func (l loopback) RoundTrip(req *http.Request) (*http.Response, error) {
 	if r.Body == nil {
 		r.Body = http.NoBody
 	}
-	rec := httptest.NewRecorder()
+	rec := &cappedRecorder{ResponseRecorder: httptest.NewRecorder()}
 	l.h.ServeHTTP(rec, r)
-	res := rec.Result()
-	b, _ := io.ReadAll(res.Body)
-	res.Body = io.NopCloser(bytes.NewReader(b))
+	if rec.over {
+		return nil, fmt.Errorf("mcp loopback response exceeds %d bytes", mcpLoopbackMax)
+	}
+	res := rec.Result() // Body already reads from the recorder's buffer
 	res.Request = req
 	return res, nil
 }
+
+// mcpLoopbackMax caps a buffered loopback response; the client reads at most
+// 32 MiB anyway.
+const mcpLoopbackMax = 32 << 20
+
+// cappedRecorder stops buffering once a handler writes past mcpLoopbackMax.
+type cappedRecorder struct {
+	*httptest.ResponseRecorder
+	over bool
+}
+
+func (c *cappedRecorder) Write(p []byte) (int, error) {
+	if c.over || c.Body.Len()+len(p) > mcpLoopbackMax {
+		c.over = true
+		return 0, errors.New("response too large")
+	}
+	return c.ResponseRecorder.Write(p)
+}
+
+func (c *cappedRecorder) WriteString(s string) (int, error) { return c.Write([]byte(s)) }
