@@ -96,6 +96,8 @@ ensure_roles() {
 			END IF;
 		END
 		\$\$;
+		-- PG16+: lets the admin SET ROLE to roles it creates (internal/seed tests create a database owned by one).
+		ALTER ROLE flutics_test_admin SET createrole_self_grant = 'set, inherit';
 	EOSQL
 }
 
