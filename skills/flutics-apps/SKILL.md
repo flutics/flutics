@@ -411,6 +411,13 @@ Row comments: `await comments.add('deals', id, 'ask @sam@acme.com')` and
 RLS shows; an `@email` of a workspace member who can see the row lands in their
 shell inbox. `comments.edit(table, id, commentId, body)` and `comments.remove(...)` work on your own comments only. Each user chooses inbox only, inbox and email, or off for mentions in Settings.
 
+Bulk data in and out (from `@flutics/sdk`, as the signed-in user, RLS applies, internal users):
+put `<ImportButton table="deals" action="add_deal" onDone={refetch} />` and
+`<ExportButton table="deals" view={{ filter: { stage: 'won' }, q, sort: '-created_at' }} />`
+next to a table of rows. Import maps CSV columns, shows a dry run with row-level errors and can
+update rows matching a unique column; export saves the view as CSV. The same calls are
+`tables.import(table, csv, { mapping, key, dryRun })` and `tables.exportCsv(table, view)`.
+
 `queue: true` on an action lets signed-in internal users send it to run later:
 
 ```ts
