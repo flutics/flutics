@@ -94,7 +94,9 @@ settings:
 	}
 }
 
-func TestApplyWorkspaceConfigUpdatesRole(t *testing.T) {
+// Custom roles are org-wide (migration 0061): a workspace config may create them
+// but must refuse, before writing anything, to change an existing one.
+func TestApplyWorkspaceConfigRejectsOrgRoleChange(t *testing.T) {
 	f := setup(t)
 	id, err := f.s.CreateRole(ctx, f.wsA.ID, "Support", "old", []string{"apps:read"})
 	must(t, err)
@@ -104,17 +106,15 @@ roles:
     description: new
     permissions: [apps:read, apps:execute]
 `)
-	res, err := f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, doc, false)
-	must(t, err)
-	if c := changeFor(res.Changes, "role", "Support"); c == nil || c.Action != "update" {
-		t.Fatalf("changes: %+v", res.Changes)
+	if _, err := f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, doc, false); statusOf(err) != 422 {
+		t.Fatalf("want 422, got %v", err)
 	}
 	roles, err := f.s.ListRoles(ctx, f.wsA.ID)
 	must(t, err)
 	for _, r := range roles {
 		if r.ID == id {
-			if r.Description != "new" || !sameStringSet(r.Permissions, []string{"apps:read", "apps:execute"}) {
-				t.Fatalf("role not updated: %+v", r)
+			if r.Description != "old" || !sameStringSet(r.Permissions, []string{"apps:read"}) {
+				t.Fatalf("role changed despite rejection: %+v", r)
 			}
 			return
 		}
@@ -253,7 +253,6 @@ groups:
 	partial := parseConfig(t, `
 roles:
   - name: Support
-    description: still here
 groups:
   - name: analysts
     description: also still here

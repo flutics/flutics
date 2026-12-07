@@ -104,11 +104,13 @@ var ErrNoOrg = errors.New("missing org in context")
 // InsertUUID returns the org_id value for org-scoped INSERT columns. Cell mode
 // requires a resolved request org; single-tenant installs may fall back to DefaultID.
 func InsertUUID(ctx context.Context, cellMode bool) (uuid.UUID, error) {
-	if System(ctx) {
-		return uuid.UUID(DefaultID), nil
-	}
+	// An explicit org wins over the system flag, as it does when the pool sets
+	// flutics.org_id, so inserts land in the org the connection is scoped to.
 	if id, ok := FromContext(ctx); ok && id != (ID{}) {
 		return uuid.UUID(id), nil
+	}
+	if System(ctx) {
+		return uuid.UUID(DefaultID), nil
 	}
 	if cellMode {
 		return uuid.UUID{}, ErrNoOrg

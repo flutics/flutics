@@ -31,15 +31,12 @@ type ApplyResult struct {
 }
 
 type rolePlan struct {
-	action       string
-	id           string
-	name         string
-	description  string
-	permissions  []string
-	nameChanged  bool
-	descChanged  bool
-	permsChanged bool
-	change       Change
+	action      string
+	id          string
+	name        string
+	description string
+	permissions []string
+	change      Change
 }
 
 type groupPlan struct {
@@ -287,25 +284,6 @@ func (s *Service) ApplyWorkspaceConfig(ctx context.Context, wsID, actorID string
 				return nil, err
 			}
 			roleIDs[strings.ToLower(rp.name)] = id
-		case "update":
-			if rp.nameChanged {
-				name := rp.name
-				if err := s.UpdateRole(ctx, wsID, rp.id, &name, nil, nil); err != nil {
-					return nil, err
-				}
-			}
-			if rp.descChanged {
-				desc := rp.description
-				if err := s.UpdateRole(ctx, wsID, rp.id, nil, &desc, nil); err != nil {
-					return nil, err
-				}
-			}
-			if rp.permsChanged {
-				if err := s.UpdateRole(ctx, wsID, rp.id, nil, nil, rp.permissions); err != nil {
-					return nil, err
-				}
-			}
-			roleIDs[strings.ToLower(rp.name)] = rp.id
 		}
 	}
 
@@ -471,16 +449,14 @@ func (s *Service) planWorkspaceConfig(ctx context.Context, wsID string, doc *con
 			rp.change = Change{Kind: "role", Action: "create", Name: r.Name, Detail: "permissions: " + permList(r.Permissions)}
 		default:
 			rp.id = existing.ID
-			rp.nameChanged = existing.Name != r.Name
-			rp.descChanged = r.DescriptionSet && existing.Description != r.Description
-			rp.permsChanged = r.PermissionsSet && !sameStringSet(existing.Permissions, r.Permissions)
-			if rp.nameChanged || rp.descChanged || rp.permsChanged {
-				rp.action = "update"
-				rp.change = Change{Kind: "role", Action: "update", Name: r.Name, Detail: roleDetail(existing, rp)}
-			} else {
-				rp.action = "noop"
-				rp.change = Change{Kind: "role", Action: "noop", Name: r.Name}
+			if !strings.EqualFold(existing.Name, r.Name) || (r.DescriptionSet && existing.Description != r.Description) ||
+				(r.PermissionsSet && !sameStringSet(existing.Permissions, r.Permissions)) {
+				// Custom roles are org-wide (migration 0061); a workspace apply must not
+				// change them, and failing here keeps the apply from writing anything.
+				return nil, errf(422, "role %s is org-wide and cannot be changed by a workspace config; use /api/v1/org/roles", existing.Name)
 			}
+			rp.action = "noop"
+			rp.change = Change{Kind: "role", Action: "noop", Name: r.Name}
 		}
 		plan.roles = append(plan.roles, rp)
 	}
@@ -765,20 +741,6 @@ func nameList(names []string) string {
 		return "(none)"
 	}
 	return strings.Join(names, ", ")
-}
-
-func roleDetail(cur *Role, rp *rolePlan) string {
-	parts := []string{}
-	if rp.nameChanged {
-		parts = append(parts, fmt.Sprintf("name: %s -> %s", cur.Name, rp.name))
-	}
-	if rp.descChanged {
-		parts = append(parts, fmt.Sprintf("description: %s -> %s", cur.Description, rp.description))
-	}
-	if rp.permsChanged {
-		parts = append(parts, fmt.Sprintf("permissions: %s -> %s", permList(cur.Permissions), permList(rp.permissions)))
-	}
-	return strings.Join(parts, "; ")
 }
 
 func groupDetail(cur *Group, gp *groupPlan, existingEmails []string) string {
