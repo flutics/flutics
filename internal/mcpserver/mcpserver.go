@@ -117,6 +117,22 @@ type exportIn struct {
 	Workspace string            `json:"workspace,omitempty" jsonschema:"workspace slug"`
 }
 
+type setDocumentIn struct {
+	App       string `json:"app" jsonschema:"app slug"`
+	ID        string `json:"id" jsonschema:"document id: lowercase letters, digits, underscores"`
+	Template  string `json:"template" jsonschema:"restricted HTML with {{column}} placeholders and <tr data-each> rows (see docs/pdf-documents.md)"`
+	Query     string `json:"query" jsonschema:"id of a query declared in the app manifest that supplies the rows"`
+	Filename  string `json:"filename,omitempty" jsonschema:"download name (default <id>.pdf)"`
+	Workspace string `json:"workspace,omitempty" jsonschema:"workspace slug"`
+}
+
+type renderDocumentIn struct {
+	App       string         `json:"app" jsonschema:"app slug"`
+	ID        string         `json:"id" jsonschema:"document id"`
+	Args      map[string]any `json:"args,omitempty" jsonschema:"arguments for the document's query, for example the record id"`
+	Workspace string         `json:"workspace,omitempty" jsonschema:"workspace slug"`
+}
+
 type callIn struct {
 	App       string         `json:"app" jsonschema:"app slug"`
 	ID        string         `json:"id" jsonschema:"query or action id from the manifest"`
@@ -489,6 +505,36 @@ func build(version string, opts buildOpts, conn func(w string) (*client.Client, 
 				return nil, nil, err
 			}
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: out}}}, nil, nil
+		}))
+
+	addTool(s, mode, &mcp.Tool{Name: "set_document", Description: "Declare or replace a PDF document template for an app: restricted HTML bound to a declared query. Needs permission to change the app.", Annotations: &mcp.ToolAnnotations{DestructiveHint: boolPtr(false), IdempotentHint: true}},
+		withHook(hook, "set_document", func(ctx context.Context, _ *mcp.CallToolRequest, in setDocumentIn) (*mcp.CallToolResult, any, error) {
+			c, w, err := connect(in.Workspace)
+			if err != nil {
+				return nil, nil, err
+			}
+			if err := needWS(w); err != nil {
+				return nil, nil, err
+			}
+			if err := c.SetDocument(w, in.App, in.ID, in.Template, in.Query, in.Filename); err != nil {
+				return nil, nil, err
+			}
+			return jsonResult(map[string]any{"ok": true})
+		}))
+	addTool(s, mode, &mcp.Tool{Name: "render_document", Description: "Render an app's PDF document as the signed-in user (RLS applies) and return a signed download url that expires in 10 minutes, with filename.", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}},
+		withHook(hook, "render_document", func(ctx context.Context, _ *mcp.CallToolRequest, in renderDocumentIn) (*mcp.CallToolResult, any, error) {
+			c, w, err := connect(in.Workspace)
+			if err != nil {
+				return nil, nil, err
+			}
+			if err := needWS(w); err != nil {
+				return nil, nil, err
+			}
+			out, err := c.RenderDocument(w, in.App, in.ID, in.Args)
+			if err != nil {
+				return nil, nil, err
+			}
+			return jsonResult(out)
 		}))
 
 	call := func(kind, tool string) func(context.Context, *mcp.CallToolRequest, callIn) (*mcp.CallToolResult, any, error) {

@@ -117,3 +117,29 @@ func (s *Service) documentBranding(ctx context.Context, appID string) (pdfdoc.Op
 	}
 	return opt, map[string]string{"brand.name": ib.DisplayCompany(), "brand.color": accent}
 }
+
+// DocumentInfo describes a declared document (the template is omitted).
+type DocumentInfo struct {
+	ID        string    `json:"id"`
+	Query     string    `json:"query"`
+	Filename  string    `json:"filename"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// ListDocuments returns the app's declared documents ordered by id.
+func (s *Service) ListDocuments(ctx context.Context, appID string) ([]DocumentInfo, error) {
+	rows, err := s.DB.Query(ctx, `select id, query_id, filename, updated_at from flutics.app_documents where app_id = $1 order by id`, appID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []DocumentInfo{}
+	for rows.Next() {
+		var d DocumentInfo
+		if err := rows.Scan(&d.ID, &d.Query, &d.Filename, &d.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}

@@ -451,3 +451,16 @@ func (c *Client) ExportCSV(w, slug, table string, query url.Values) (string, err
 	err = c.do(req, &out)
 	return string(out), err
 }
+
+// SetDocument declares or replaces an app's PDF document template.
+func (c *Client) SetDocument(w, slug, id, template, query, filename string) error {
+	return c.Do("PUT", wApp(w)+"/"+url.PathEscape(slug)+"/documents/"+url.PathEscape(id),
+		map[string]any{"template": template, "query": query, "filename": filename}, nil)
+}
+
+// RenderDocument renders a document as the signed-in user and returns a signed download URL.
+func (c *Client) RenderDocument(w, slug, id string, args map[string]any) (map[string]any, error) {
+	var out map[string]any
+	err := c.Do("POST", wApp(w)+"/"+url.PathEscape(slug)+"/documents/"+url.PathEscape(id)+"/render", map[string]any{"args": args}, &out)
+	return out, err
+}
