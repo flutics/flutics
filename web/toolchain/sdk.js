@@ -561,6 +561,7 @@ export function useQuery(id, args, opts = {}) {
 }
 
 const fmtNum = (n) => (Number.isFinite(n) ? new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(n) : '–');
+const num = (v) => (v == null || v === '' ? NaN : Number(v));
 const fmtLabel = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v) ? v.slice(0, 10) : String(v ?? ''));
 
 /**
@@ -570,9 +571,9 @@ const fmtLabel = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v) 
 export function ChartView({ rows = [], type = 'bar', x, y, height = 200, color, label, theme }) {
   const fill = color || '#1677ff';
   const text = theme === 'dark' ? '#d9d9d9' : '#595959';
-  const pts = rows.map((r) => ({ label: fmtLabel(r[x]), v: Number(r[y]) })).filter((p) => Number.isFinite(p.v));
+  const pts = rows.map((r) => ({ label: fmtLabel(r[x]), v: num(r[y]) })).filter((p) => Number.isFinite(p.v));
   if (type === 'number') {
-    const v = rows[0] ? Number(rows[0][y]) : NaN;
+    const v = rows[0] ? num(rows[0][y]) : NaN;
     return createElement('div', { className: 'flutics-kpi' }, createElement('div', { style: { color: text } }, label || y), createElement('div', { style: { fontSize: 28, fontWeight: 600 } }, fmtNum(v)));
   }
   if (!pts.length) return createElement('div', { style: { color: text, padding: 12 } }, 'No data');
