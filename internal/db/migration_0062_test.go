@@ -35,6 +35,7 @@ func TestMigration0062OAuthClientsPerOrgPK(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		defer tx.Rollback(ctx) // a Fatal below must not leave the tx holding a connection
 		var n int
 		if _, err := tx.Exec(ctx, `select set_config('flutics.org_id', $1, true)`, o); err != nil {
 			t.Fatal(err)
@@ -43,7 +44,7 @@ func TestMigration0062OAuthClientsPerOrgPK(t *testing.T) {
 			values ($1,$2,$3,array['https://example.test/cb'])`, o, cid, "client"); err != nil {
 			t.Fatalf("same client id in org %d: %v", i+1, err)
 		}
-		if err := tx.QueryRow(ctx, `select count(*) from flutics.oauth_clients where id = $1`, cid).Scan(&n); err != nil || n != 1 {
+		if err := tx.QueryRow(ctx, `select count(*) from flutics.oauth_clients where id = $1 and org_id = $2`, cid, o).Scan(&n); err != nil || n != 1 {
 			t.Fatalf("org %d count=%d err=%v", i+1, n, err)
 		}
 		if err := tx.Commit(ctx); err != nil {
