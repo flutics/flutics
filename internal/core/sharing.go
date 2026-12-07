@@ -93,10 +93,8 @@ func accessVia(ctx context.Context, q querier, exporterID, exporterWS string, e 
 	if err != nil {
 		return "", nil, "", err
 	}
-	if status == "approved" {
-		return ttype, &id, status, nil
-	}
-	return "", &id, status, nil
+	via, gid, st := grantAccess(id, ttype, status)
+	return via, gid, st, nil
 }
 
 func importAllowed(ctx context.Context, q querier, exporter *AppInfo, e *manifest.Export, importerSlug, importerWS, importerWSSlug string) (bool, error) {
@@ -376,63 +374,161 @@ func scanGrants(ctx context.Context, q querier, where string, args ...any) ([]Gr
 
 // fillSharing populates exports (with grants and importers) and imports (with access status).
 func (s *Service) fillSharing(ctx context.Context, a *AppInfo) error {
-	grants, err := scanGrants(ctx, s.DB, "where g.exporter_app_id = $1", a.ID)
+	return s.fillSharingAll(ctx, []*AppInfo{a})
+}
+
+// grantAccess maps a data_grants row to accessVia's result.
+func grantAccess(id, ttype, status string) (string, *string, string) {
+	if status == "approved" {
+		return ttype, &id, status
+	}
+	return "", &id, status
+}
+
+// fillSharingAll is fillSharing for many apps in a constant number of queries.
+func (s *Service) fillSharingAll(ctx context.Context, apps []*AppInfo) error {
+	if len(apps) == 0 {
+		return nil
+	}
+	ids := make([]string, len(apps))
+	for i, a := range apps {
+		ids[i] = a.ID
+	}
+	grants, err := scanGrants(ctx, s.DB, "where g.exporter_app_id = any($1::uuid[])", ids)
 	if err != nil {
 		return err
 	}
-	irows, err := s.DB.Query(ctx, `select i.export_name, a.id, a.name from flutics.app_imports i join flutics.apps a on a.id = i.importer_app_id where i.exporter_app_id = $1 order by a.name`, a.ID)
+	grantsByApp := map[string][]GrantInfo{}
+	for _, g := range grants {
+		grantsByApp[g.ExporterID] = append(grantsByApp[g.ExporterID], g)
+	}
+	irows, err := s.DB.Query(ctx, `select i.exporter_app_id::text, i.export_name, a.id, a.name from flutics.app_imports i join flutics.apps a on a.id = i.importer_app_id
+		where i.exporter_app_id = any($1::uuid[]) order by a.name`, ids)
 	if err != nil {
 		return err
 	}
-	importers := map[string][]Ref{}
+	type key struct{ app, export string }
+	importers := map[key][]Ref{}
 	for irows.Next() {
-		var en string
+		var k key
 		var r Ref
-		irows.Scan(&en, &r.ID, &r.Name)
-		importers[en] = append(importers[en], r)
+		irows.Scan(&k.app, &k.export, &r.ID, &r.Name)
+		importers[k] = append(importers[k], r)
 	}
 	irows.Close()
-	for i := range a.Exports {
-		e := &a.Exports[i]
-		e.Grants = []GrantInfo{}
-		for _, g := range grants {
-			if g.ExportName == e.Name {
-				e.Grants = append(e.Grants, g)
+	for _, a := range apps {
+		for i := range a.Exports {
+			e := &a.Exports[i]
+			e.Grants = []GrantInfo{}
+			for _, g := range grantsByApp[a.ID] {
+				if g.ExportName == e.Name {
+					e.Grants = append(e.Grants, g)
+				}
+			}
+			e.Importers = importers[key{a.ID, e.Name}]
+			if e.Importers == nil {
+				e.Importers = []Ref{}
 			}
 		}
-		e.Importers = importers[e.Name]
-		if e.Importers == nil {
-			e.Importers = []Ref{}
-		}
+		a.Imports = []ImportInfo{}
 	}
-	a.Imports = []ImportInfo{}
-	rows, err := s.DB.Query(ctx, `select i.export_name, i.kind, e.id, e.slug, e.name, e.workspace_id from flutics.app_imports i
-		join flutics.apps e on e.id = i.exporter_app_id where i.importer_app_id = $1 order by e.name, i.export_name`, a.ID)
+	rows, err := s.DB.Query(ctx, `select i.importer_app_id::text, i.export_name, i.kind, e.id::text, e.slug, e.name, e.workspace_id::text from flutics.app_imports i
+		join flutics.apps e on e.id = i.exporter_app_id where i.importer_app_id = any($1::uuid[]) order by e.name, i.export_name`, ids)
 	if err != nil {
 		return err
 	}
-	type row struct{ name, kind, exID, exSlug, exName, exWS string }
+	type row struct{ importer, name, kind, exID, exSlug, exName, exWS string }
 	list := []row{}
+	exporterIDs := []string{}
+	seen := map[string]bool{}
 	for rows.Next() {
 		var r row
-		rows.Scan(&r.name, &r.kind, &r.exID, &r.exSlug, &r.exName, &r.exWS)
+		rows.Scan(&r.importer, &r.name, &r.kind, &r.exID, &r.exSlug, &r.exName, &r.exWS)
 		list = append(list, r)
+		if !seen[r.exID] {
+			seen[r.exID] = true
+			exporterIDs = append(exporterIDs, r.exID)
+		}
 	}
 	rows.Close()
-	for _, r := range list {
-		e, _, err := exportOf(ctx, s.DB, r.exID, r.name)
-		if err != nil {
+	if len(list) == 0 {
+		return nil
+	}
+	manifests := map[string]*manifest.Manifest{}
+	mrows, err := s.DB.Query(ctx, `select a.id::text, v.manifest from flutics.apps a join flutics.app_versions v on v.id = a.current_version_id
+		where a.id = any($1::uuid[])`, exporterIDs)
+	if err != nil {
+		return err
+	}
+	for mrows.Next() {
+		var id string
+		var mj []byte
+		if err := mrows.Scan(&id, &mj); err != nil {
+			mrows.Close()
 			return err
+		}
+		m, err := manifest.FromJSON(mj)
+		if err != nil {
+			mrows.Close()
+			return err
+		}
+		manifests[id] = m
+	}
+	mrows.Close()
+	type grantRow struct{ exporter, export, id, ttype, target, status string }
+	grows, err := s.DB.Query(ctx, `select exporter_app_id::text, export_name, id::text, target_type, target_slug, status from flutics.data_grants
+		where exporter_app_id = any($1::uuid[])`, exporterIDs)
+	if err != nil {
+		return err
+	}
+	dataGrants := []grantRow{}
+	for grows.Next() {
+		var g grantRow
+		grows.Scan(&g.exporter, &g.export, &g.id, &g.ttype, &g.target, &g.status)
+		dataGrants = append(dataGrants, g)
+	}
+	grows.Close()
+	byID := map[string]*AppInfo{}
+	for _, a := range apps {
+		byID[a.ID] = a
+	}
+	for _, r := range list {
+		a := byID[r.importer]
+		var e *manifest.Export
+		if m := manifests[r.exID]; m != nil {
+			e = m.Export(r.name)
 		}
 		ii := ImportInfo{Ref: r.exSlug + "." + r.name, App: r.exSlug, AppName: r.exName, Export: r.name, Kind: r.kind}
 		if e != nil {
 			ii.Visibility = e.Visibility
 		}
-		via, gid, st, err := accessVia(ctx, s.DB, r.exID, r.exWS, e, a.Slug, a.WorkspaceID, a.WorkspaceSlug)
-		if err != nil {
-			return err
+		// Same rules as accessVia, answered from the prefetched grants.
+		switch {
+		case e == nil || e.Visibility == manifest.Private:
+			ii.Status = "denied"
+		case e.Visibility == manifest.Public && r.exWS == a.WorkspaceID:
+			ii.Via, ii.Status = "public", "approved"
+		default:
+			ii.Status = "denied"
+			best := 3
+			for _, g := range dataGrants {
+				if g.exporter != r.exID || g.export != e.Name ||
+					!(g.ttype == "app" && g.target == a.Slug || g.ttype == "workspace" && g.target == a.WorkspaceSlug) {
+					continue
+				}
+				rank := 2
+				switch g.status {
+				case "approved":
+					rank = 0
+				case "pending":
+					rank = 1
+				}
+				if rank < best {
+					best = rank
+					ii.Via, ii.GrantID, ii.Status = grantAccess(g.id, g.ttype, g.status)
+				}
+			}
 		}
-		ii.Via, ii.GrantID, ii.Status = via, gid, st
 		a.Imports = append(a.Imports, ii)
 	}
 	return nil
