@@ -195,7 +195,7 @@ const SDKTypes = `declare module '@flutics/sdk' {
   export const cache: { get<T = any>(namespace: string, key: string): Promise<T | null> };
   export const realtime: { subscribe<T = any>(channel: string, opts?: { key?: string; onMessage?: (m: { id: number; data: T }) => void; onResync?: () => void; onError?: (error: FluticsError) => void }): () => void };
   export const queue: { send(action: string, args?: Record<string, unknown>, opts?: { dedupeKey?: string }): Promise<void> };
-  export const comments: { list(table: string, id: string): Promise<any[]>; add(table: string, id: string, body: string): Promise<any> };
+  export const comments: { list(table: string, id: string): Promise<any[]>; add(table: string, id: string, body: string): Promise<any>; edit(table: string, id: string, commentId: string, body: string): Promise<any>; remove(table: string, id: string, commentId: string): Promise<void> };
   export function uploadFile(actionId: string, field: string, blob: Blob, contentType?: string): Promise<{ id: string }>;
   export function saveFile(blobOrBytes: Blob | ArrayBuffer | Uint8Array, opts?: { filename?: string; contentType?: string }): Promise<void>;
   export function openFile(blobOrBytes: Blob | ArrayBuffer | Uint8Array, opts?: { filename?: string; contentType?: string }): Promise<void>;
@@ -211,7 +211,7 @@ const SDKTypes = `declare module '@flutics/sdk' {
   export function renderDocument(document: string, args?: Record<string, unknown>): Promise<{ url: string; expires_at: string; filename: string }>;
   export function DownloadPdf(props: { document: string; record?: string | number; args?: Record<string, unknown>; children?: any; [k: string]: any }): any;
   export function ChartView(props: { rows?: any[]; type?: 'bar' | 'line' | 'number'; x?: string; y?: string; height?: number; color?: string; label?: string; theme?: Theme }): any;
-  export function Chart(props: { query: string; args?: Record<string, unknown>; type?: 'bar' | 'line' | 'number'; x?: string; y?: string; height?: number; color?: string; label?: string }): any;
+  export function Chart(props: { query: string; args?: Record<string, unknown>; type?: 'bar' | 'line' | 'number'; x?: string; y?: string; height?: number; color?: string; label?: string; theme?: Theme }): any;
   export function Link(props: { to?: string; search?: string; replace?: boolean; children?: any; className?: string; style?: any; onClick?: (e: any) => void; [k: string]: any }): any;
   export function shellHref(appPath?: string, search?: string): string;
   export function navigateApp(appPath?: string, search?: string, replace?: boolean): void;
