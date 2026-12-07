@@ -106,7 +106,8 @@
               "kind": { "type": "string" },
               "pool": { "type": "string" },
               "driver": { "type": "string" },
-              "by": { "type": "array", "minItems": 1, "items": { "type": "string" } }
+              "by": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+              "schedule": { "enum": ["hourly", "daily"], "description": "Run natively for the current month (and the previous one in its first three days) as a system principal holding only the groups its pool and driver metrics require." }
             }
           }
         },
@@ -122,7 +123,7 @@
               "columns": { "type": "object", "additionalProperties": { "type": "string" } },
               "entities": { "type": "array", "items": { "type": "object", "required": ["name", "type"], "additionalProperties": false, "properties": { "name": { "type": "string" }, "type": { "enum": ["primary", "foreign", "unique", "natural"] }, "column": { "type": "string" } } } },
               "dimensions": { "type": "array", "items": { "type": "object", "required": ["name", "type"], "additionalProperties": false, "properties": { "name": { "type": "string", "description": "Also the column name." }, "type": { "enum": ["categorical", "time"] }, "grain": { "enum": ["day", "week", "month"] } } } },
-              "measures": { "type": "array", "items": { "type": "object", "required": ["name", "agg"], "additionalProperties": false, "properties": { "name": { "type": "string" }, "agg": { "enum": ["count", "sum", "avg", "min", "max"] }, "column": { "type": "string" } } } },
+              "measures": { "type": "array", "items": { "type": "object", "required": ["name", "agg"], "additionalProperties": false, "properties": { "name": { "type": "string" }, "agg": { "enum": ["count", "sum", "avg", "min", "max"] }, "column": { "type": "string" }, "format": { "type": "object", "required": ["type"], "additionalProperties": false, "description": "Display format; values stay raw. currency: value in minor units, ISO 4217 code, minor digits (default 2); percent: value is a fraction; number: plain.", "properties": { "type": { "enum": ["currency", "percent", "number"] }, "currency": { "type": "string", "pattern": "^[A-Z]{3}$" }, "minor": { "type": "integer", "minimum": 0, "maximum": 4 }, "decimals": { "type": "integer", "minimum": 0, "maximum": 6 } } } } } },
               "time": { "type": "string", "description": "Name of the time dimension." }
             }
           }
@@ -145,7 +146,8 @@
               "owners": { "type": "array", "items": { "type": "string" } },
               "status": { "enum": ["draft", "certified", "deprecated"], "default": "draft" },
               "requires": { "type": "array", "items": { "type": "string" }, "description": "Groups the caller must be in; otherwise the query is refused." },
-              "unit": { "type": "string" }
+              "unit": { "type": "string" },
+              "format": { "type": "object", "required": ["type"], "additionalProperties": false, "description": "Display format; values stay raw. currency: value in minor units, ISO 4217 code, minor digits (default 2); percent: value is a fraction; number: plain.", "properties": { "type": { "enum": ["currency", "percent", "number"] }, "currency": { "type": "string", "pattern": "^[A-Z]{3}$" }, "minor": { "type": "integer", "minimum": 0, "maximum": 4 }, "decimals": { "type": "integer", "minimum": 0, "maximum": 6 } } }
             }
           }
         }

@@ -632,6 +632,7 @@ export default function App() {
 ```
 
 - `<Metric metric="revenue" by="state" time={{ from: '2026-11-01', to: '2026-12-01', grain: 'month' }} />` (from `@flutics/sdk`)
+- Money metrics: set `format: {type: currency, currency: BRL, minor: 2}` on the measure (or on a ratio/derived metric; `{type: percent}` for fractions) so `<Metric>` and `query_metrics` do not show raw cents.
 - Cost allocation: `semantic.cost_rules: [{id, kind, pool, driver, by, schedule?}]` (`schedule: hourly|daily` runs it natively for the current month (previous month too in its first three days) as a system principal holding only the groups its pool and driver metrics `require`) plus `cost_entries` and `cost_runs` tables; the action `metrics.cost_run` with `{period: 'YYYY-MM-01', rule?}` writes the rows as the caller (finance-only `insert`/`delete` policies). Queries over cost rows return `lineage.warnings`/`coverage` for unallocated months or missing drivers, and `<Metric>` shows them. See the README.
   runs a governed metric declared under `semantic:` (a KPI number, or bars when `by` is set; a non-certified metric shows its status).
 - `<Chart query="score_by_month" type="bar|line|number" x="month" y="avg_score" />`
