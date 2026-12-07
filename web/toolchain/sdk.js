@@ -176,6 +176,30 @@ export const queue = {
   },
 };
 
+async function recordCall(method, table, id, body) {
+  const t = await token();
+  const res = await fetch(`${cfg.api}/records/${encodeURIComponent(table)}/${encodeURIComponent(id)}/comments`, {
+    method,
+    headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' },
+    body: body && JSON.stringify(body),
+    credentials: 'omit',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new FluticsError(data.error?.message || `Request failed (${res.status})`, res.status);
+  return data;
+}
+
+export const comments = {
+  /** Comments on one row, oldest first. Needs the row to be visible to the user (RLS). */
+  async list(table, id) {
+    return (await recordCall('GET', table, id)).comments;
+  },
+  /** Add a comment; "@person@example.com" notifies that workspace member. Resolves to the comment. */
+  add(table, id, body) {
+    return recordCall('POST', table, id, { body });
+  },
+};
+
 // One stream per app carries every realtime topic. A change of topics, the end of
 // the app token or a lost connection opens it again from the last cursors.
 const topics = new Map(); // JSON [channel, key] -> { id, channel, key, cursor, listeners }
@@ -549,6 +573,6 @@ export function useAction(id) {
 
 export const config = cfg;
 
-const flutics = { query, action, cache, queue, realtime, toast, ready, getUser, getTheme, files, onTheme: (fn) => subscribe(() => fn(state.theme)) };
+const flutics = { query, action, cache, queue, comments, realtime, toast, ready, getUser, getTheme, files, onTheme: (fn) => subscribe(() => fn(state.theme)) };
 if (typeof window !== 'undefined') window.flutics = flutics;
 export default flutics;
