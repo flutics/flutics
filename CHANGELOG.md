@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- **MCP:** server instructions and the `query_metrics` description steer chatbots to `op=list`, then `query`, then `explain`, to cite metric names, period and lineage warnings, and never to compute money from raw rows. `query_metrics` takes `pricing: {revenue, cost, target_margin}` and adds `margin_pct`, `required_revenue` and `price_change_pct` per row (no elasticity).
 - **Semantic layer:** measures and metrics take `format:` (currency with ISO code and minor units, percent, number); `metrics.list` and `query` lineage return it, `<Metric>` renders it and `query_metrics` adds `formatted` rows.
 - **Semantic layer:** metric queries and `metrics.explain` over cost rows flag months a cost rule has not allocated, or allocated nothing because the pool or driver had no data (`lineage.warnings`, `lineage.coverage`, `lineage.complete`); `<Metric>` shows them.
 - **Semantic layer:** `schedule: hourly|daily` on a cost rule runs it natively (current month, plus the previous one in its first three days) as a system principal; no external cron or API token.
