@@ -18,7 +18,7 @@ func TestImportCSVOverHTTP(t *testing.T) {
 		b, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, string(b)
 	}
-	mapping := "?mapping=" + url.QueryEscape(`{"Name":"name"}`) + "&key=domain"
+	mapping := "?mapping=" + url.QueryEscape(`{"Name":"name"}`) + ""
 
 	if st, _ := post(anon, mapping); st != 401 {
 		t.Fatalf("anonymous: want 401, got %d", st)

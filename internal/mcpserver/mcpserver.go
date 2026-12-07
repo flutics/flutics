@@ -99,6 +99,7 @@ type importIn struct {
 	Table     string            `json:"table" jsonschema:"table name from the manifest"`
 	CSV       string            `json:"csv" jsonschema:"CSV text with a header row; empty cells become NULL"`
 	Mapping   map[string]string `json:"mapping,omitempty" jsonschema:"CSV header to column; headers named like a column map automatically"`
+	Action    string            `json:"action,omitempty" jsonschema:"declared insert_data (or upserting merge_data) action whose rules apply to every row; optional when the table has exactly one"`
 	Key       string            `json:"key,omitempty" jsonschema:"upsert column (id or a unique column); re-importing the same file then updates instead of duplicating"`
 	DryRun    bool              `json:"dry_run,omitempty" jsonschema:"validate every row (RLS and constraints included) and roll back; always do this first"`
 	Workspace string            `json:"workspace,omitempty" jsonschema:"workspace slug"`
@@ -437,7 +438,7 @@ func build(version string, opts buildOpts, conn func(w string) (*client.Client, 
 			if err := needWS(w); err != nil {
 				return nil, nil, err
 			}
-			out, err := c.ImportCSV(w, in.App, in.Table, in.CSV, in.Key, in.Mapping, in.DryRun, true)
+			out, err := c.ImportCSV(w, in.App, in.Table, in.CSV, in.Key, in.Action, in.Mapping, in.DryRun, true)
 			if err != nil {
 				return nil, nil, err
 			}
