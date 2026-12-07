@@ -18,6 +18,13 @@ describe('SDK MetricView', () => {
     const html = renderToStaticMarkup(createElement(MetricView, { metric: 'profit', rows: [{ profit: 5 }], status: 'draft' }));
     assert.match(html, />draft</);
   });
+  it('shows cost coverage warnings but not the draft notice twice', () => {
+    const warnings = ['metric "cost" is draft, not certified', 'cost rule "r1", 2026-12: unallocated (no cost run)'];
+    const html = renderToStaticMarkup(createElement(MetricView, { metric: 'cost', rows: [{ cost: 5 }], status: 'draft', warnings }));
+    assert.match(html, /2026-12: unallocated/);
+    assert.equal((html.match(/not certified/g) || []).length, 0);
+    assert.doesNotMatch(renderToStaticMarkup(createElement(MetricView, { metric: 'cost', rows: [{ cost: 5 }] })), /role="note"/);
+  });
   it('draws one bar per group', () => {
     const rows = [{ state: 'SP', revenue: 10 }, { state: 'RJ', revenue: 4 }];
     const html = renderToStaticMarkup(createElement(MetricView, { metric: 'revenue', rows, by: ['state'] }));
