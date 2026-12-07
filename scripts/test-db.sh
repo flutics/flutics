@@ -43,7 +43,7 @@ admin_url_for_db() {
 }
 
 drop_testdb() {
-	"$PSQL" "$FLUTICS_TEST_PG_URL" -v ON_ERROR_STOP=1 -q -c "DROP DATABASE IF EXISTS ${TESTDB} WITH (FORCE)" 2>/dev/null || true
+	"$PSQL" "$FLUTICS_TEST_PG_URL" -v ON_ERROR_STOP=1 -q -c "DROP DATABASE IF EXISTS ${TESTDB}" 2>/dev/null || true
 }
 
 lock_pid=""
@@ -115,7 +115,7 @@ ensure_template() {
 	"$PSQL" "$FLUTICS_TEST_PG_URL" -v ON_ERROR_STOP=1 -q -c "ALTER DATABASE ${TMPL} IS_TEMPLATE true"
 	for old in $("$PSQL" "$FLUTICS_TEST_PG_URL" -Atqc "SELECT datname FROM pg_database WHERE datname LIKE 'flutics_tmpl_%' AND datname <> '${TMPL}'"); do
 		[ -z "$old" ] && continue
-		"$PSQL" "$FLUTICS_TEST_PG_URL" -v ON_ERROR_STOP=1 -q -c "DROP DATABASE IF EXISTS ${old} WITH (FORCE)" 2>/dev/null || true
+		"$PSQL" "$FLUTICS_TEST_PG_URL" -v ON_ERROR_STOP=1 -q -c "DROP DATABASE IF EXISTS ${old}" 2>/dev/null || true
 	done
 	release_lock
 }
@@ -130,7 +130,7 @@ export FLUTICS_TEST_PG_TEMPLATE="$TMPL"
 
 LOG=$(mktemp)
 set +e
-go test -count=1 -p 2 -v ${GOTESTFLAGS:-} $PKGS >"$LOG" 2>&1
+go test -count=1 -p 2 -timeout "${GOTEST_TIMEOUT:-30m}" -v ${GOTESTFLAGS:-} $PKGS >"$LOG" 2>&1
 TEST_RC=$?
 set -e
 cat "$LOG"

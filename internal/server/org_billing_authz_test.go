@@ -42,6 +42,9 @@ func billingTestEnv(t *testing.T) (*env, *httptest.Server) {
 		BillingAssertionKey: base64.RawURLEncoding.EncodeToString(seed),
 	}
 	_ = pub
+	e.host = "default.cells.test"
+	// The org middleware captures the base domain when the handler is built.
+	e.srv.Config.Handler = e.server.Handler()
 	return e, cp
 }
 
@@ -88,7 +91,9 @@ func TestOrgBillingHiddenWhenSelfHosted(t *testing.T) {
 
 func TestOrgBillingHiddenWhenCellSelfPolicy(t *testing.T) {
 	e := setup(t)
-	e.svc.Cfg.Cell = config.Cell{Mode: true, ManagedPolicy: config.ManagedPolicySelf}
+	e.svc.Cfg.Cell = config.Cell{Mode: true, BaseDomain: "cells.test", ManagedPolicy: config.ManagedPolicySelf}
+	e.host = "default.cells.test"
+	e.srv.Config.Handler = e.server.Handler()
 	owner := e.login("owner")
 	if st := owner.do("GET", "/api/v1/org/billing", nil, nil); st != 404 {
 		t.Fatalf("cell self-policy GET billing: %d want 404", st)
