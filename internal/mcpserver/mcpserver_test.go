@@ -167,6 +167,9 @@ semantic:
 	if out := callTool("query_metrics", map[string]any{"app": "agent-kpis", "op": "query", "metrics": []string{"deals_total"}, "group_by": []string{"stage"}}); !strings.Contains(out, "lineage") {
 		t.Fatalf("query: %s", out)
 	}
+	if out := callTool("query_metrics", map[string]any{"app": "agent-kpis", "op": "query", "metrics": []string{"deals_total"}, "pricing": map[string]any{"revenue": "deals_total", "cost": "deals_total", "target_margin": 0.3}}); !strings.Contains(out, "pricing_note") || !strings.Contains(out, "price_change_pct") {
+		t.Fatalf("pricing: %s", out)
+	}
 	if out := callTool("query_metrics", map[string]any{"app": "agent-kpis", "op": "explain", "metrics": []string{"deals_total"}}); !strings.Contains(out, "count(*)") {
 		t.Fatalf("explain: %s", out)
 	}

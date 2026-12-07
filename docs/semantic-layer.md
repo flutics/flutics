@@ -173,6 +173,18 @@ Time: the grain is `day|week|month` (what the engine supports); the query's rang
 - `query`: `{ metrics, group_by, where, time: {from, to, grain}, limit }`. Returns columns, rows, `truncated`, and `lineage`.
 - `explain`: the same input; returns the plan and the generated SQL without running it. This is the one place SQL is returned. It contains no RLS expressions, is generated from the metric (not hand-written), and is only available for metrics the caller may query.
 
+**Chatbot use.** The server instructions and the tool description tell the model to go `op=list` (names, status, dimensions), then `op=query`, then `op=explain` only to show how a number is built; to cite metric names, status, period (`from`, `to`, `grain`) and every `lineage.warnings` entry; to state the `formatted` strings; and never to add up money from `run_query` or `export_csv` rows when a metric exists. Example: "profit per product per state" is `metrics: [total_profit], group_by: [product, state]`.
+
+**Pricing hints.** `op=query` also takes `pricing: {revenue, cost, target_margin}`, naming two queried metrics in the same unit and a target margin as a fraction (`0.3` = 30%). The result gains `pricing` (one object per row, same order) and `pricing_note`:
+
+| Field | Meaning |
+| --- | --- |
+| `margin_pct` | `(revenue - cost) / revenue`, a fraction |
+| `required_revenue` | `cost / (1 - target_margin)`, the revenue that reaches the target at today's volume and cost (minor units for money) |
+| `price_change_pct` | `required_revenue / revenue - 1`; positive means raise the price |
+
+Rows with null or zero revenue or cost get nulls. "Which product should I reprice" is `metrics: [revenue, materials], group_by: [product], pricing: {revenue: revenue, cost: materials, target_margin: 0.3}`, then rank by `price_change_pct`. Elasticity is not modelled: the answer must say demand may fall when price rises. For per-unit price, query a `ratio` metric such as `avg_sales_price` next to `unit_cost` and apply the same formula.
+
 It is exposed like other agent tools: subject to the app's `agent:` setting (`agent: none` refuses every `query_metrics` MCP op; like `export_csv`, the marker comes from the MCP client), token scopes and workspace switches. A hosted `/mcp` and the CLI `flutics mcp` get it from the same registry.
 
 **API:** `GET /api/v1/workspaces/{ws}/metrics`, `POST /api/v1/workspaces/{ws}/metrics/query`, `POST …/metrics/explain`. The MCP tool calls these.
