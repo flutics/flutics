@@ -410,7 +410,7 @@ commits in batches of 500 rows; bad rows are skipped and reported as
 `GET /api/v1/w/{ws}/apps/{slug}/tables/{table}/export.csv` streams a table as CSV
 (`apps:read`, internal users, RLS decides the rows). It takes the view the
 table shows: `columns=a,b` (default `id` plus every column, so the file imports
-back with `key=id`), `f.<column>=<value>` exact filters, `q=` case-insensitive
+back with `key=id` through an upserting `merge_data` action keyed on `id`), `f.<column>=<value>` exact filters, `q=` case-insensitive
 search over text columns, `sort=<column>` or `-<column>`, and `limit=`. Text cells
 starting with `=`, `+`, `-` or `@` are prefixed with `'` so spreadsheets do not
 run them as formulas. MCP: `export_csv` (up to 10 000 rows; refused when the
