@@ -42,7 +42,7 @@ func (e *env) scimAt(path, host, tok, method string, body any) int {
 func cellLogin(t *testing.T, e *env, host, email string) (*http.Client, string) {
 	t.Helper()
 	jar, _ := cookiejar.New(nil)
-	hc := &http.Client{Jar: jar}
+	hc := &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	b, _ := json.Marshal(map[string]string{"email": email, "password": pw})
 	r, _ := http.NewRequest("POST", e.srv.URL+"/api/v1/auth/login", bytes.NewReader(b))
 	r.Host = host
@@ -68,6 +68,7 @@ func cellPostJSON(t *testing.T, hc *http.Client, e *env, host, path, csrf string
 	r.Host = host
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Origin", e.srv.URL)
+	r.Header.Set("X-Forwarded-Proto", "https") // same public origin as the authorize request
 	if csrf != "" {
 		r.Header.Set("X-CSRF-Token", csrf)
 	}

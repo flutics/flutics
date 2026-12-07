@@ -99,13 +99,17 @@ func TestCellOAuthCIMDTwoOrgsSameURL(t *testing.T) {
 		t.Fatal("tokens should differ")
 	}
 
-	sys := org.WithSystem(context.Background())
-	var count int
-	if err := e.svc.DB.QueryRow(sys, `select count(*) from flutics.oauth_clients where id = $1`, docURL).Scan(&count); err != nil {
-		t.Fatal(err)
-	}
-	if count != 2 {
-		t.Fatalf("want 2 oauth_clients rows for same CIMD url, got %d", count)
+	// The test pool scopes each connection to the context org, so count per org.
+	orgB, _ := org.ParseID("00000000-0000-0000-0000-000000000044")
+	for _, oid := range []org.ID{org.DefaultID, orgB} {
+		var count int
+		octx := org.WithContext(context.Background(), oid)
+		if err := e.svc.DB.QueryRow(octx, `select count(*) from flutics.oauth_clients where id = $1`, docURL).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count != 1 {
+			t.Fatalf("org %s: want 1 oauth_clients row for the CIMD url, got %d", oid, count)
+		}
 	}
 
 	ctxA := org.WithContext(context.Background(), org.DefaultID)
