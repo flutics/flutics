@@ -422,6 +422,8 @@ starting with `=`, `+`, `-` or `@` are prefixed with `'` so spreadsheets do not
 run them as formulas. MCP: `export_csv` (up to 10 000 rows; refused when the
 app sets `agent: none`).
 
+The SDK ships `<Chart query="sales_by_month" type="bar" x="month" y="revenue" />` (`type`: `bar`, `line` or `number`): it runs a declared query and draws inline SVG that follows the shell theme; `number` shows the first row's `y` as a KPI.
+
 ### MCP
 
 Builder tools: `get_manifest_schema`, `scaffold_app`, `validate_manifest`,
