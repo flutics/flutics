@@ -3,10 +3,9 @@ package db
 import (
 	"context"
 	_ "embed"
-	"strings"
 	"testing"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/flutics/flutics/internal/testpg"
 )
 
 //go:embed migrations_rollback/0055_org_groups_down.sql
@@ -15,23 +14,8 @@ var migration0055Down string
 func TestMigration0055OrgGroupsBackfillAndRollback(t *testing.T) {
 	ctx := context.Background()
 	admin := testAdminURL(t)
-	conn, err := pgx.Connect(ctx, admin)
-	if err != nil {
-		t.Fatalf("postgres not available: %v", err)
-	}
-	dbName := "flutics_test_mig_0055"
-	conn.Exec(ctx, `drop database if exists `+dbName+` with (force)`)
-	if _, err := conn.Exec(ctx, `create database `+dbName); err != nil {
-		t.Fatal(err)
-	}
-	conn.Close(ctx)
-
-	i := strings.LastIndex(strings.Split(admin, "?")[0], "/")
-	url := admin[:i+1] + dbName
-	if q := strings.Index(admin, "?"); q >= 0 {
-		url += admin[q:]
-	}
-	pool, err := OpenWith(ctx, url, Options{MaxConns: 4})
+	url := testpg.Create(t, admin, "flutics_test_mig_0055")
+	pool, err := OpenWith(ctx, url, Options{MaxConns: 4, OrgIsolation: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,23 +74,8 @@ func TestMigration0055OrgGroupsBackfillAndRollback(t *testing.T) {
 func TestMigration0055SameWorkspaceSlugDifferentExternalID(t *testing.T) {
 	ctx := context.Background()
 	admin := testAdminURL(t)
-	conn, err := pgx.Connect(ctx, admin)
-	if err != nil {
-		t.Fatalf("postgres not available: %v", err)
-	}
-	dbName := "flutics_test_mig_0055_slug"
-	conn.Exec(ctx, `drop database if exists `+dbName+` with (force)`)
-	if _, err := conn.Exec(ctx, `create database `+dbName); err != nil {
-		t.Fatal(err)
-	}
-	conn.Close(ctx)
-
-	i := strings.LastIndex(strings.Split(admin, "?")[0], "/")
-	url := admin[:i+1] + dbName
-	if q := strings.Index(admin, "?"); q >= 0 {
-		url += admin[q:]
-	}
-	pool, err := OpenWith(ctx, url, Options{MaxConns: 4})
+	url := testpg.Create(t, admin, "flutics_test_mig_0055_slug")
+	pool, err := OpenWith(ctx, url, Options{MaxConns: 4, OrgIsolation: true})
 	if err != nil {
 		t.Fatal(err)
 	}

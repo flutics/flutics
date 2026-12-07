@@ -3,10 +3,9 @@ package db
 import (
 	"context"
 	"encoding/json"
-	"strings"
 	"testing"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/flutics/flutics/internal/testpg"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -14,21 +13,7 @@ func openMigrationTestDB(t *testing.T, suffix string) (*pgxpool.Pool, context.Co
 	t.Helper()
 	ctx := context.Background()
 	admin := testAdminURL(t)
-	conn, err := pgx.Connect(ctx, admin)
-	if err != nil {
-		t.Fatalf("postgres not available: %v", err)
-	}
-	dbName := "flutics_test_mig_0036_" + suffix
-	conn.Exec(ctx, `drop database if exists `+dbName+` with (force)`)
-	if _, err := conn.Exec(ctx, `create database `+dbName); err != nil {
-		t.Fatal(err)
-	}
-	conn.Close(ctx)
-	i := strings.LastIndex(strings.Split(admin, "?")[0], "/")
-	url := admin[:i+1] + dbName
-	if q := strings.Index(admin, "?"); q >= 0 {
-		url += admin[q:]
-	}
+	url := testpg.Create(t, admin, "flutics_test_mig_0036_"+suffix)
 	pool, err := OpenWith(ctx, url, Options{MaxConns: 4})
 	if err != nil {
 		t.Fatal(err)
