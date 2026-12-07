@@ -20,6 +20,9 @@ type Envelope struct {
 	Password string
 	From     string
 	To       []string
+	// APIURL and APIKey select the HTTP provider (Mailgun) instead of SMTP.
+	APIURL string
+	APIKey string
 }
 
 // PermanentError should not be retried.

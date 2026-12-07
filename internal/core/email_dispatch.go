@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"html"
 	"net"
+	"net/http"
 	"net/url"
 	"strings"
 	"sync"
@@ -18,9 +19,18 @@ var emailBackoff = []time.Duration{
 	time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour, 3 * time.Hour, 6 * time.Hour,
 }
 
+// emailSender is SMTP plus the HTTP provider; both dial through emailDialer, so
+// the egress allowlist and private-address checks cover either.
+func (s *Service) emailSender() email.Sender {
+	return &email.Router{
+		SMTP: &email.SMTP{Dial: s.emailDialer},
+		API:  &email.Mailgun{Client: &http.Client{Timeout: 60 * time.Second, Transport: &http.Transport{DialContext: s.emailDialer, DisableKeepAlives: true}}},
+	}
+}
+
 // StartEmailDispatcher runs the email outbox worker until ctx is canceled.
 func (s *Service) StartEmailDispatcher(ctx context.Context, nodeID string, wake <-chan struct{}) {
-	smtp := &email.SMTP{Dial: s.emailDialer}
+	sender := s.emailSender()
 	tick := time.NewTicker(10 * time.Second)
 	defer tick.Stop()
 	for {
@@ -30,7 +40,7 @@ func (s *Service) StartEmailDispatcher(ctx context.Context, nodeID string, wake 
 		case <-wake:
 		case <-tick.C:
 		}
-		s.runEmailBatch(ctx, nodeID, smtp)
+		s.runEmailBatch(ctx, nodeID, sender)
 	}
 }
 
@@ -250,7 +260,7 @@ func (s *Service) emailDialer(ctx context.Context, network, address string) (net
 		return nil, err
 	}
 	if len(patterns) > 0 && !allowMatch(patterns, &url.URL{Host: host}) {
-		return nil, errf(403, "smtp host %s is not in the egress allowlist", host)
+		return nil, errf(403, "email host %s is not in the egress allowlist", host)
 	}
 	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
 	if err != nil {
