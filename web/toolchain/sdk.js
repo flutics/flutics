@@ -611,6 +611,37 @@ export function Chart({ query: id, args, ...view }) {
   return createElement(ChartView, { rows, theme, color: primary, ...view });
 }
 
+/**
+ * MetricView({ metric, rows, status, by, ... }): a governed metric as a KPI number, or a bar chart
+ * when grouped by one dimension. A metric that is not certified says so.
+ */
+export function MetricView({ metric, rows = [], status, by, label, theme, color, height }) {
+  const text = theme === 'dark' ? '#d9d9d9' : '#595959';
+  const x = Array.isArray(by) ? by[0] : by;
+  return createElement(
+    'div',
+    null,
+    createElement(ChartView, { rows, theme, color, height, type: x ? 'bar' : 'number', x, y: metric, label: label || metric }),
+    status && status !== 'certified' && createElement('div', { style: { color: text, fontSize: 12 } }, status),
+  );
+}
+
+/**
+ * Metric({ metric, by?, time?, where?, label? }): runs a governed metric of this app (manifest `semantic:`)
+ * under the signed-in user's access. `time` is { from, to, grain }; `where` maps a dimension to a value.
+ */
+export function Metric({ metric, by, time, where, limit, ...view }) {
+  const group_by = by ? [].concat(by) : [];
+  const { data, rows, loading, error } = useQuery('metrics.query', { metrics: [metric], group_by, time, where, limit });
+  const theme = useTheme();
+  const primary = usePrimaryColor();
+  if (error) return createElement('div', { role: 'alert', style: { color: '#cf1322' } }, error.message || 'Failed to load');
+  if (loading && !rows.length) return createElement('div', { 'aria-busy': 'true', style: { opacity: 0.6, padding: 12 } }, 'Loading…');
+  const lin = data && data.metric && data.metric.lineage;
+  const status = lin && lin.metrics && lin.metrics[0] && lin.metrics[0].status;
+  return createElement(MetricView, { metric, rows, status, by, theme, color: primary, ...view });
+}
+
 /** useAction(id) → { run(args), loading, error } */
 export function useAction(id) {
   const [st, setSt] = useState({ loading: false, error: null });
