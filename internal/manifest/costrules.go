@@ -95,3 +95,21 @@ func validateCostRules(r *Result, m *Manifest) {
 		}
 	}
 }
+
+// RequiredGroups returns the groups the named metrics (and the metrics they
+// are built from) require.
+func (s *Semantic) RequiredGroups(names ...string) []string {
+	var out []string
+	for _, n := range names {
+		mt := s.metric(n)
+		if mt == nil {
+			continue
+		}
+		var leaves []*SemMetric
+		s.leaves(n, map[string]bool{}, &leaves)
+		for _, x := range append([]*SemMetric{mt}, leaves...) {
+			out = append(out, x.Requires...)
+		}
+	}
+	return out
+}
