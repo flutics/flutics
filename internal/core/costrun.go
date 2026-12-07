@@ -109,6 +109,9 @@ func (s *Service) runCostRun(ctx context.Context, appID string, args map[string]
 	if err := s.rateLimit(ctx, "cr:"+runtimeRateKey(ctx, id, appID, "cost_run"), "30/min"); err != nil {
 		return nil, err
 	}
+	if err := s.enforceActionQuota(ctx, rt, id.UserID); err != nil {
+		return nil, err
+	}
 	var in struct {
 		Period string `json:"period"`
 		Rule   string `json:"rule"`
@@ -233,6 +236,13 @@ func (s *Service) runCostRun(ctx context.Context, appID string, args map[string]
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
+	s.Usage.Add("actions", 1)
+	// Ids and counts only: pool and driver totals can be gated by requires/RLS, and the audit log is not.
+	runs := make([]map[string]any, len(out))
+	for i, o := range out {
+		runs[i] = map[string]any{"rule": o["rule"], "run_id": o["run_id"], "entries": o["entries"]}
+	}
+	s.Audit(ctx, rt.WorkspaceID, id.UserID, "", "metrics.cost_run", rt.Slug+".cost_run:"+in.Period, map[string]any{"period": in.Period, "rule": in.Rule, "runs": runs})
 	return &Result{Columns: []string{"rule", "run_id", "pool_minor", "driver_total", "entries", "note"}, Rows: out, Ms: ms(start)}, nil
 }
 
