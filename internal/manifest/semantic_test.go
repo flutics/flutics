@@ -77,7 +77,11 @@ func TestSemanticValidatesAndStrictKeys(t *testing.T) {
 		"where on time": func(s string) string {
 			return strings.Replace(s, "where: { kind: materials }", "where: { period: x }", 1)
 		},
-		"bad status": func(s string) string { return strings.Replace(s, "status: certified", "status: final", 1) },
+		"derived without metrics": func(s string) string {
+			return strings.Replace(s, `expr: "revenue - tax - (materials + delivery)"`, `expr: "1 + 2"`, 1)
+		},
+		"metric named time": func(s string) string { return strings.Replace(s, "name: units,", "name: time,", 1) },
+		"bad status":        func(s string) string { return strings.Replace(s, "status: certified", "status: final", 1) },
 		"import without columns": func(s string) string {
 			return strings.Replace(s, "      columns: { product_code: text, state: text, ordered_on: date, gross_revenue_minor: bigint, qty: int, tax_minor: bigint }\n", "", 1)
 		},
@@ -179,6 +183,11 @@ func TestListMetricsHidesWhatTheCallerMayNotQuery(t *testing.T) {
 	if got := names([]string{"Finance"}); !strings.Contains(got, "profit") {
 		t.Errorf("finance: %s", got)
 	}
+	// A derived metric inherits the requires of its components.
+	m.Semantic.Metrics = append(m.Semantic.Metrics, &SemMetric{Name: "leaky", Type: "derived", Expr: "revenue - materials", Status: "certified"})
+	if got := names(nil); strings.Contains(got, "leaky") {
+		t.Errorf("leaky listed without finance: %s", got)
+	}
 	for _, i := range m.ListMetrics([]string{"finance"}) {
 		if i.Name == "profit" && len(i.Dimensions) != 2 {
 			t.Errorf("profit dimensions = %v", i.Dimensions)
@@ -214,7 +223,7 @@ func TestAggregateOverImportNeedsDeclaredColumns(t *testing.T) {
 	if !strings.Contains(m.Queries[0].SQL, `from "facts_v1"`) {
 		t.Errorf("sql = %s", m.Queries[0].SQL)
 	}
-	if got := m.ImportColumnDecls()["facts_v1"]["amount"]; got != "bigint" {
+	if got := m.ImportColumnDecls()["facts_v1"][0]["amount"]; got != "bigint" {
 		t.Errorf("decls = %v", m.ImportColumnDecls())
 	}
 	own := mustParse(t, aggBase+"queries:\n  - id: r\n    rate_limit: 10/min\n    aggregate: { table: orders, columns: { a: text }, metrics: [{ fn: count, as: n }] }\n")

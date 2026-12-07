@@ -354,19 +354,20 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	// the exporter's declared export columns, so a drift fails here, not as
 	// a wrong number.
 	for _, im := range imports {
-		decl := m.ImportColumnDecls()[im.ref.Export]
-		for name, ty := range decl {
-			var have *manifest.Column
-			for _, c := range im.export.Columns {
-				if c.Name == name {
-					have = c
+		for _, decl := range m.ImportColumnDecls()[im.ref.Export] {
+			for name, ty := range decl {
+				var have *manifest.Column
+				for _, c := range im.export.Columns {
+					if c.Name == name {
+						have = c
+					}
 				}
-			}
-			if have == nil {
-				return res, errf(422, "import %s.%s: no declared column %q (the export declares columns %s)", im.ref.App, im.ref.Export, name, exportColumnNames(im.export))
-			}
-			if a, _ := manifest.PGType(have.Type); a != mustPGType(ty) {
-				return res, errf(422, "import %s.%s: column %q is %s, not %s", im.ref.App, im.ref.Export, name, have.Type, ty)
+				if have == nil {
+					return res, errf(422, "import %s.%s: no declared column %q (the export declares columns %s)", im.ref.App, im.ref.Export, name, exportColumnNames(im.export))
+				}
+				if a, _ := manifest.PGType(have.Type); a != mustPGType(ty) {
+					return res, errf(422, "import %s.%s: column %q is %s, not %s", im.ref.App, im.ref.Export, name, have.Type, ty)
+				}
 			}
 		}
 	}
