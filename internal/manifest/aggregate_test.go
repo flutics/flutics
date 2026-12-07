@@ -56,18 +56,19 @@ func TestAggregateCompiles(t *testing.T) {
 
 func TestAggregateRejectsBadDeclarations(t *testing.T) {
 	cases := map[string]string{
-		"unknown table":   "    aggregate: { table: nope, metrics: [{ fn: count, as: n }] }\n",
-		"unknown column":  "    aggregate: { table: orders, group_by: [nope], metrics: [{ fn: count, as: n }] }\n",
-		"sum on text":     "    aggregate: { table: orders, metrics: [{ fn: sum, column: note, as: s }] }\n",
-		"bad fn":          "    aggregate: { table: orders, metrics: [{ fn: median, column: total, as: s }] }\n",
-		"bad bucket":      "    aggregate: { table: orders, bucket: { column: placed, by: year }, metrics: [{ fn: count, as: n }] }\n",
-		"bucket non-date": "    aggregate: { table: orders, bucket: { column: total, by: day }, metrics: [{ fn: count, as: n }] }\n",
-		"no metrics":      "    aggregate: { table: orders, group_by: [status] }\n",
-		"duplicate name":  "    aggregate: { table: orders, group_by: [status], metrics: [{ fn: count, as: status }] }\n",
-		"bad alias":       "    aggregate: { table: orders, metrics: [{ fn: count, as: 'n; drop' }] }\n",
-		"undeclared arg":  "    aggregate: { table: orders, metrics: [{ fn: count, as: n }], filters: [{ column: status, op: eq, arg: s }] }\n",
-		"bad op":          "    aggregate: { table: orders, metrics: [{ fn: count, as: n }], filters: [{ column: status, op: like, arg: s }] }\n",
-		"limit too big":   "    aggregate: { table: orders, limit: 10001, metrics: [{ fn: count, as: n }] }\n",
+		"unknown table":     "    aggregate: { table: nope, metrics: [{ fn: count, as: n }] }\n",
+		"unknown column":    "    aggregate: { table: orders, group_by: [nope], metrics: [{ fn: count, as: n }] }\n",
+		"sum on text":       "    aggregate: { table: orders, metrics: [{ fn: sum, column: note, as: s }] }\n",
+		"bad fn":            "    aggregate: { table: orders, metrics: [{ fn: median, column: total, as: s }] }\n",
+		"bad bucket":        "    aggregate: { table: orders, bucket: { column: placed, by: year }, metrics: [{ fn: count, as: n }] }\n",
+		"bucket non-date":   "    aggregate: { table: orders, bucket: { column: total, by: day }, metrics: [{ fn: count, as: n }] }\n",
+		"no metrics":        "    aggregate: { table: orders, group_by: [status] }\n",
+		"duplicate name":    "    aggregate: { table: orders, group_by: [status], metrics: [{ fn: count, as: status }] }\n",
+		"bad alias":         "    aggregate: { table: orders, metrics: [{ fn: count, as: 'n; drop' }] }\n",
+		"undeclared arg":    "    aggregate: { table: orders, metrics: [{ fn: count, as: n }], filters: [{ column: status, op: eq, arg: s }] }\n",
+		"arg type mismatch": "    args: { s: { type: int, optional: true } }\n    aggregate: { table: orders, metrics: [{ fn: count, as: n }], filters: [{ column: status, op: eq, arg: s }] }\n",
+		"bad op":            "    aggregate: { table: orders, metrics: [{ fn: count, as: n }], filters: [{ column: status, op: like, arg: s }] }\n",
+		"limit too big":     "    aggregate: { table: orders, limit: 10001, metrics: [{ fn: count, as: n }] }\n",
 	}
 	for name, q := range cases {
 		if res := aggValidate(t, q); res.OK() {
