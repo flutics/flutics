@@ -173,7 +173,7 @@ Time: the grain is `day|week|month` (what the engine supports); the query's rang
 - `query`: `{ metrics, group_by, where, time: {from, to, grain}, limit }`. Returns columns, rows, `truncated`, and `lineage`.
 - `explain`: the same input; returns the plan and the generated SQL without running it. This is the one place SQL is returned. It contains no RLS expressions, is generated from the metric (not hand-written), and is only available for metrics the caller may query.
 
-It is exposed like other agent tools: subject to the app's `agent:` setting, token scopes and workspace switches. A hosted `/mcp` and the CLI `flutics mcp` get it from the same registry.
+It is exposed like other agent tools: subject to the app's `agent:` setting (`agent: none` refuses every `query_metrics` op), token scopes and workspace switches. A hosted `/mcp` and the CLI `flutics mcp` get it from the same registry.
 
 **API:** `GET /api/v1/workspaces/{ws}/metrics`, `POST /api/v1/workspaces/{ws}/metrics/query`, `POST …/metrics/explain`. The MCP tool calls these.
 
@@ -247,7 +247,7 @@ Where the build differs from the design above:
 - **Interfaces.** No new REST routes: `metrics.list`, `metrics.query` and `metrics.explain` are reserved query ids on the existing `POST …/apps/{slug}/queries/{id}` route (a declared id cannot contain a dot), which gives the SDK, the API tokens and the rate limits for free. `query_metrics` (MCP) calls it with `app`. Internal users only.
 - **Access.** `requires` is enforced on the metric and on every component metric, before any SQL runs, and `list` omits what the caller may not query.
 - **Cost allocation is a Go job, not a SQL function.** `semantic.cost_rules` name a pool metric and a driver metric (not raw sources), so access, RLS and imports come from the metric compiler. `metrics.cost_run` is a reserved action id; it runs as the caller, not `SECURITY DEFINER`, so `cost_entries` has finance-only insert and delete policies instead of none, and the tables are fixed in shape (`cost_entries`, `cost_runs`). Deletes archive rows (soft delete), which keeps the history. No `hook:` variant: an external cron uses a finance user's API token.
-- **Not built yet:** coverage against `cost_runs` and the `complete` flag, the app's `agent:` switch for `query_metrics` (it follows workspace RBAC and RLS only), metric versions and diffs, `owners` as a permission (it is descriptive), `<Chart metric>` and `useMetric`.
+- **Not built yet:** coverage against `cost_runs` and the `complete` flag, metric versions and diffs, `owners` as a permission (it is descriptive), `<Chart metric>` and `useMetric`.
 
 ## Phased plan
 
