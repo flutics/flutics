@@ -406,9 +406,9 @@ become NULL, and required arguments without a default must be mapped. A real run
 commits in batches of 500 rows; bad rows are skipped and reported as
 `{rows, written, failed, errors:[{row, error}]}` (first 100 errors). MCP:
 `import_csv` (same arguments; the app must set `agent: all`).
-In an app, `tables.import(table, csv, {mapping, key, dryRun})` and
+In an app, `tables.import(table, csv, {mapping, key, action, dryRun})` and
 `tables.exportCsv(table, {columns, filter, q, sort, limit})` call these from
-`@flutics/sdk`, and `<ImportButton table="deals" onDone={refetch}/>` /
+`@flutics/sdk`, and `<ImportButton table="deals" action="add_deal" onDone={refetch}/>` /
 `<ExportButton table="deals" view={{filter, q, sort}}/>` drop the whole flow into
 a collection table: pick a file, map its columns, review the dry run's row
 errors, import; export saves the view the table shows.

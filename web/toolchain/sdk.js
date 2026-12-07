@@ -592,11 +592,12 @@ async function tableCall(table, path, init) {
 
 /** CSV in and out of a table as the signed-in user (RLS applies). */
 export const tables = {
-  /** import(table, csvText, { mapping: {header: column}, key, dryRun }) → { rows, written, failed, errors, headers, columns, unmapped_headers } */
-  async import(table, csv, { mapping, key, dryRun } = {}) {
+  /** import(table, csvText, { mapping: {header: column}, key, action, dryRun }) → { rows, written, failed, errors, headers, columns, unmapped_headers } */
+  async import(table, csv, { mapping, key, action, dryRun } = {}) {
     const q = new URLSearchParams();
     if (dryRun) q.set('dry_run', 'true');
     if (key) q.set('key', key);
+    if (action) q.set('action', action);
     if (mapping && Object.keys(mapping).length) q.set('mapping', JSON.stringify(mapping));
     return (await tableCall(table, `import?${q}`, { method: 'POST', headers: { 'Content-Type': 'text/csv' }, body: csv })).json();
   },
@@ -633,7 +634,7 @@ export function ExportButton({ table, view, filename, children = 'Export', ...re
  * Import button for a collection table: pick a CSV, map its columns, review the
  * row-level errors of a dry run, then import. onDone(result) runs after a real import.
  */
-export function ImportButton({ table, onDone, children = 'Import', ...rest }) {
+export function ImportButton({ table, action, onDone, children = 'Import', ...rest }) {
   const [csv, setCsv] = useState(null);
   const [map, setMap] = useState({});
   const [key, setKey] = useState(undefined);
@@ -646,14 +647,14 @@ export function ImportButton({ table, onDone, children = 'Import', ...rest }) {
     let live = true;
     setBusy(true);
     tables
-      .import(table, csv, { mapping: map, key, dryRun: true })
+      .import(table, csv, { mapping: map, key, action, dryRun: true })
       .then((r) => live && (setRes(r), setError(null)))
       .catch((e) => live && setError(e.message))
       .finally(() => live && setBusy(false));
     return () => {
       live = false;
     };
-  }, [table, csv, map, key]);
+  }, [table, action, csv, map, key]);
   const close = () => {
     setCsv(null);
     setMap({});
@@ -664,7 +665,7 @@ export function ImportButton({ table, onDone, children = 'Import', ...rest }) {
   const run = async () => {
     setBusy(true);
     try {
-      const r = await tables.import(table, csv, { mapping: map, key });
+      const r = await tables.import(table, csv, { mapping: map, key, action });
       toast(`${r.written} rows imported${r.failed ? `, ${r.failed} failed` : ''}`, r.failed ? 'warning' : 'success');
       close();
       onDone?.(r);
