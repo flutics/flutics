@@ -627,6 +627,10 @@ export default function App() {
 }
 ```
 
+- `<Chart query="score_by_month" type="bar|line|number" x="month" y="avg_score" />`
+  (from `@flutics/sdk`) runs a declared query (typically an `aggregate` one) and draws
+  bars, a line, or the first row's `y` as a KPI number; `args`, `label`, `height`
+  and `color` are optional. It follows the shell theme and primary color.
 - Available imports: `react`, `react-dom`, `antd`, `@ant-design/icons`, `dayjs`,
   `@flutics/sdk`. Nothing else is bundled from npm; keep the app self-contained.
 - The app is already wrapped in antd `ConfigProvider` (light/dark follows the
