@@ -86,7 +86,7 @@ func TestSCIMWorkspaceGroupMirrorsOrgGroup(t *testing.T) {
 	ctx := context.Background()
 	oid, _ := svc.OrgID(ctx)
 	var wsID string
-	if err := pool.QueryRow(ctx, `select id::text from flutics.workspaces where org_id = $1 limit 1`, oid.String()).Scan(&wsID); err != nil {
+	if err := pool.QueryRow(ctx, `insert into flutics.workspaces(org_id, slug, name) values ($1,'mirror','Mirror') returning id::text`, oid.String()).Scan(&wsID); err != nil {
 		t.Fatal(err)
 	}
 	ext := "ext-mirror"

@@ -3,7 +3,6 @@ package server
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -15,7 +14,6 @@ import (
 	"testing"
 
 	"github.com/flutics/flutics/internal/core"
-	"github.com/flutics/flutics/internal/org"
 )
 
 func TestCellOAuthChatGPTDCRAndAuthorize(t *testing.T) {
@@ -185,22 +183,11 @@ func TestCellOAuthCIMDAuthorize(t *testing.T) {
 	e, slug, _ := setupCellTwoOrgs(t)
 	host := cellHost(slug, e.svc.Cfg.Cell.BaseDomain)
 
-	sys := org.WithSystem(e.t.Context())
-	must(e.t, e.svc.ReplaceAllowlist(sys, "egress", "instance", "", "", e.users["a"].ID, []string{"127.0.0.1"}))
-
-	var docURL string
-	metaSrv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"client_id": docURL, "client_name": "OpenAI",
-			"redirect_uris":              []string{"https://chatgpt.com/aip/oauth/callback"},
-			"token_endpoint_auth_method": "none", "grant_types": []string{"authorization_code"},
-		})
-	}))
-	metaSrv.TLS = &tls.Config{MinVersion: tls.VersionTLS12}
-	metaSrv.StartTLS()
-	t.Cleanup(metaSrv.Close)
-	docURL = metaSrv.URL + "/openai/oauth/client.json"
+	// The fetcher verifies TLS and egress policy; the hook stands in for the document host.
+	docURL := "https://client.example/openai/oauth/client.json"
+	e.svc.OAuthCIMDFetch = func(_ context.Context, u string) (*core.OAuthCIMDMetadata, error) {
+		return &core.OAuthCIMDMetadata{ClientID: u, ClientName: "OpenAI", RedirectURIs: []string{"https://chatgpt.com/aip/oauth/callback"}, TokenEndpointAuthMethod: "none", GrantTypes: []string{"authorization_code"}}, nil
+	}
 
 	prMeta := cellOAuthGET(t, e, host, "/.well-known/oauth-protected-resource/mcp")
 	resource, _ := prMeta["resource"].(string)

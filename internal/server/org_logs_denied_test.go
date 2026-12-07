@@ -9,6 +9,7 @@ import (
 
 	"github.com/flutics/flutics/internal/core"
 	"github.com/flutics/flutics/internal/opslog"
+	"github.com/flutics/flutics/internal/org"
 	"github.com/flutics/flutics/internal/testdb"
 )
 
@@ -32,6 +33,7 @@ func TestOrgOwnerCannotGETOperatorLogs(t *testing.T) {
 	s.OperatorLogs = opslog.NewStore(pool, 7, nil)
 	e.server = s
 	mux.Handle("/", s.Handler())
+	ctx := org.WithContext(ctx, org.DefaultID) // cell mode requires an org in context
 	orgID, err := e.svc.DefaultOrgID(ctx)
 	must(t, err)
 	e.org = orgID
@@ -43,6 +45,7 @@ func TestOrgOwnerCannotGETOperatorLogs(t *testing.T) {
 	e.wsA = ws
 	must(t, e.svc.EnsureInstanceAdmins(ctx))
 
+	e.host = "default.cells.test"
 	owner := e.login("owner")
 	resp := owner.req(http.MethodGet, "/_cell/v1/operator/logs", nil, "")
 	defer resp.Body.Close()

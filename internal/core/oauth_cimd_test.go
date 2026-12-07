@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"strings"
 	"testing"
 
 	"github.com/flutics/flutics/internal/org"
@@ -56,7 +55,7 @@ func TestOAuthCIMDLookupInjectedFetcher(t *testing.T) {
 			GrantTypes: []string{"authorization_code"}, TokenEndpointAuthMethod: "none",
 		}, nil
 	}
-	if _, reason := s.LookupOAuthClient(ctx, doc); reason == "" || !strings.Contains(reason, "must match") {
+	if _, reason := s.LookupOAuthClient(ctx, doc); reason != "client_id_mismatch" {
 		t.Fatalf("mismatch: %q", reason)
 	}
 
@@ -67,8 +66,8 @@ func TestOAuthCIMDLookupInjectedFetcher(t *testing.T) {
 			GrantTypes: []string{"authorization_code"}, TokenEndpointAuthMethod: "none",
 		}, nil
 	}
-	if !s.OAuthRedirectOK(ctx, doc, "https://clients.example.test/callback") {
-		t.Fatal("expected redirect mismatch")
+	if s.OAuthRedirectOK(ctx, doc, "https://clients.example.test/callback") {
+		t.Fatal("redirect not listed in metadata must be rejected")
 	}
 }
 

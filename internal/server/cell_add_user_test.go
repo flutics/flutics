@@ -43,7 +43,6 @@ func TestCellAddUserIssuesEnrollment(t *testing.T) {
 
 	req, _ := http.NewRequest(http.MethodGet, e.srv.URL+"/api/v1/workspaces/"+wsSlug+"/users", nil)
 	req.Host = hostA
-	req.AddCookie(hc.Jar.Cookies(req.URL)[0])
 	resp, err := hc.Do(req)
 	must(t, err)
 	defer resp.Body.Close()
@@ -84,7 +83,6 @@ func TestCellAddUserMissingCPConfig(t *testing.T) {
 	}
 	req, _ := http.NewRequest(http.MethodGet, e.srv.URL+"/api/v1/workspaces/default/users", nil)
 	req.Host = hostA
-	req.AddCookie(hc.Jar.Cookies(req.URL)[0])
 	resp, err := hc.Do(req)
 	must(t, err)
 	defer resp.Body.Close()
