@@ -72,7 +72,11 @@ func (s *Server) renderDocument(c *Ctx) error {
 			return err
 		}
 	}
-	if !s.Svc.Limiter.Allow(ctx, "doc:"+c.P.UserID+":"+a.ID, 30, time.Minute) {
+	who := c.P.UserID
+	if who == "" { // anonymous visitors of a public app are limited per client IP, like rtCall
+		who = "anon:" + s.clientIP(c.R)
+	}
+	if !s.Svc.Limiter.Allow(ctx, "doc:"+who+":"+a.ID, 30, time.Minute) {
 		return &core.Error{Status: 429, Code: "rate_limited", Msg: "rate limit exceeded"}
 	}
 	args, err := c.args()

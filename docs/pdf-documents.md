@@ -29,6 +29,10 @@ All routes are workspace scoped (`/api/v1/w/{ws}/apps/{slug}/documents...`).
 | `GET /documents` | `apps:read` | list `{id, query, filename, updated_at}` (no templates) |
 | `POST /documents/{id}/render` body `{args}` | same access as running a query (users, app tokens, external users) | runs the query as the caller and returns `{url, expires_at, filename}`; 30 renders per minute per user and app |
 
+Each render stages a 10-minute file, and the delivery store allows 20 unexpired
+files per user (anonymous visitors of a public app share one pool), so a burst
+of renders can hit `429 too many pending file deliveries`.
+
 `args` go to the document's query, so a per-record document is a query with an
 `id` parameter. Unknown documents return 404; a truncated result returns 422.
 
