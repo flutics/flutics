@@ -25,6 +25,13 @@ describe('SDK MetricView', () => {
     assert.equal((html.match(/not certified/g) || []).length, 0);
     assert.doesNotMatch(renderToStaticMarkup(createElement(MetricView, { metric: 'cost', rows: [{ cost: 5 }] })), /role="note"/);
   });
+  it('caps the warning list and tolerates a non-array', () => {
+    const many = Array.from({ length: 9 }, (_, i) => `gap ${i}`);
+    const html = renderToStaticMarkup(createElement(MetricView, { metric: 'cost', rows: [{ cost: 5 }], warnings: many }));
+    assert.equal((html.match(/role="note"/g) || []).length, 6);
+    assert.match(html, /\+4 more warnings/);
+    renderToStaticMarkup(createElement(MetricView, { metric: 'cost', rows: [{ cost: 5 }], warnings: null }));
+  });
   it('draws one bar per group', () => {
     const rows = [{ state: 'SP', revenue: 10 }, { state: 'RJ', revenue: 4 }];
     const html = renderToStaticMarkup(createElement(MetricView, { metric: 'revenue', rows, by: ['state'] }));

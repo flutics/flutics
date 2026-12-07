@@ -301,3 +301,18 @@ func TestMetricsFlagUnallocatedAndMissingDriverCosts(t *testing.T) {
 		t.Fatalf("unrun month: %v", w)
 	}
 }
+
+func TestCostCoverageSaysWhenTheRangeIsTooWide(t *testing.T) {
+	app := strings.Replace(costJobApp, "  metrics:\n", "  metrics:\n    - { name: costs_total, type: simple, measure: cost_minor }\n", 1)
+	app = strings.Replace(app, "  models:\n", "  models:\n    - name: costs\n      table: cost_entries\n      dimensions: [{ name: period, type: time, grain: month }]\n      measures: [{ name: cost_minor, agg: sum, column: amount_minor }]\n      time: period\n", 1)
+	f := setup(t)
+	res, err := f.publish(t, f.wsA, f.owner, app)
+	must(t, err)
+	alice := f.ident(t, f.alice, f.wsA)
+	r, err := f.s.RunQuery(ctx, res.App.ID, "metrics.explain", map[string]any{"metrics": []string{"costs_total"}, "time": map[string]any{"from": "2020-01-01", "to": "2027-01-01", "grain": "month"}}, alice)
+	must(t, err)
+	lin := r.Metric["lineage"].(map[string]any)
+	if lin["complete"] != false || !strings.Contains(strings.Join(lin["warnings"].([]string), "|"), "first 36 months") {
+		t.Fatalf("lineage: %v", lin)
+	}
+}

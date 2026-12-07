@@ -45,6 +45,7 @@ func (s *Service) addCostCoverage(ctx context.Context, rt *appRuntime, id *Ident
 	if len(months) == 0 {
 		return
 	}
+	truncated := time.Date(from.Year(), from.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, len(months), 0).Before(to)
 	cov := []map[string]any{}
 	warn := func(rule, period, status, msg string) {
 		cov = append(cov, map[string]any{"rule": rule, "period": period, "status": status})
@@ -53,6 +54,7 @@ func (s *Service) addCostCoverage(ctx context.Context, rt *appRuntime, id *Ident
 	last, err := s.latestCostRuns(ctx, rt, id, months[0], months[len(months)-1])
 	if err != nil {
 		plan.Lineage["warnings"] = append(asStrings(plan.Lineage["warnings"]), "cost coverage could not be checked; costs may be incomplete")
+		plan.Lineage["complete"] = false
 		return
 	}
 	for _, cr := range sem.CostRules {
@@ -69,7 +71,10 @@ func (s *Service) addCostCoverage(ctx context.Context, rt *appRuntime, id *Ident
 		}
 	}
 	plan.Lineage["coverage"] = cov
-	plan.Lineage["complete"] = len(cov) == 0
+	if truncated {
+		plan.Lineage["warnings"] = append(asStrings(plan.Lineage["warnings"]), fmt.Sprintf("cost coverage checked only the first %d months of the range", maxCoverageMonths))
+	}
+	plan.Lineage["complete"] = len(cov) == 0 && !truncated
 }
 
 func asStrings(v any) []string {
@@ -85,7 +90,7 @@ func (s *Service) latestCostRuns(ctx context.Context, rt *appRuntime, id *Identi
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
-	rows, err := tx.Query(ctx, `select distinct on (rule_id, period) rule_id, period::text, coalesce(note, '') from cost_runs
+	rows, err := tx.Query(ctx, `select distinct on (rule_id, period) rule_id, to_char(period, 'YYYY-MM-DD'), coalesce(note, '') from cost_runs
 		where deleted_at is null and period >= $1::date and period <= $2::date order by rule_id, period, created_at desc`, first, last)
 	if err != nil {
 		return nil, err
