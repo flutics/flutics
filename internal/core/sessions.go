@@ -549,7 +549,7 @@ func (s *Service) replaceSSOEmailDomains(ctx context.Context, tx pgx.Tx, wsID st
 		var other string
 		err := tx.QueryRow(ctx, `select coalesce(workspace_id::text, '') from flutics.workspace_sso_domains where domain = $1`, d).Scan(&other)
 		if err == nil && other != wsID {
-			return errf(400, "domain %q is already used by another scope", d)
+			return errf(409, "domain %q is already used by another scope", d)
 		}
 		if err != nil && !noRows(err) {
 			return err

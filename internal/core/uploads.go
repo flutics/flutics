@@ -119,7 +119,7 @@ func (s *Service) DeleteStagedUpload(ctx context.Context, appID, uploadID string
 		return err
 	}
 	if consumed != nil {
-		return errf(400, "upload already used")
+		return errf(409, "upload already used")
 	}
 	tag, err := s.DB.Exec(ctx, `delete from flutics.app_uploads where id = $1`, uploadID)
 	if err != nil {
@@ -224,7 +224,7 @@ func (s *Service) ResolveFileArg(ctx context.Context, appID string, arg *manifes
 		return "", err
 	}
 	if consumed != nil {
-		return "", errf(400, "upload already used")
+		return "", errf(409, "upload already used")
 	}
 	if len(arg.MimeTypes) > 0 && !mimeAllowed(ct, arg.MimeTypes) {
 		return "", errf(400, "upload content type %q is not allowed for %q", ct, arg.Name)
