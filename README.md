@@ -1138,7 +1138,8 @@ Transaction actions may include `after_commit: [{email: …}]` steps and optiona
 by the platform SMTP worker (instance SMTP defaults with optional workspace
 override). Configure **Settings → Email** (SMTP host, TLS, vault-backed
 password secret, from address, test send, delivery log with retry/cancel). See
-[`docs/email.md`](docs/email.md).
+A `transaction` action with only an `after_commit` email step is the
+send-email action apps call. See [`docs/email.md`](docs/email.md).
 
 ## Connections
 
