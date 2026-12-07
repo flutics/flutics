@@ -16,6 +16,7 @@
     "test:settings-registry": "node --test --experimental-strip-types src/settings/registry.test.ts",
     "test:settings-router": "node --test --experimental-strip-types src/settings/router.test.ts",
     "test:sdk-chart": "node --test --experimental-strip-types src/sdkchart.test.ts",
+    "test:sdk-metric": "node --test --experimental-strip-types src/sdkmetric.test.ts",
     "test:api": "node --test --experimental-strip-types src/api.test.ts",
     "test:snowflake-conn": "node --test --experimental-strip-types src/snowflakeConn.test.ts",
     "typecheck": "tsc --noEmit",

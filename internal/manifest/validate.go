@@ -285,6 +285,7 @@ func Validate(m *Manifest) *Result {
 
 	comp := &Compiled{Queries: map[string]*CompiledQuery{}, Views: map[string]string{}, Transactions: map[string]*CompiledTransaction{}, Emits: map[string][]*CompiledEmit{}, StateMachines: map[string]*CompiledStateMachine{}, Caches: map[string][]*CompiledCacheWrite{}, Publishes: map[string][]*CompiledPublish{}, Authorize: map[string]*CompiledAuthorize{}}
 	validateLive(r, m, allowed, comp)
+	validateSemantic(r, m)
 	qids := map[string]bool{}
 	for i, q := range m.Queries {
 		p := fmt.Sprintf("queries[%d]", i)

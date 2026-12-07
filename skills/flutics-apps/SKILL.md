@@ -627,6 +627,8 @@ export default function App() {
 }
 ```
 
+- `<Metric metric="revenue" by="state" time={{ from: '2026-11-01', to: '2026-12-01', grain: 'month' }} />` (from `@flutics/sdk`)
+  runs a governed metric declared under `semantic:` (a KPI number, or bars when `by` is set; a non-certified metric shows its status).
 - `<Chart query="score_by_month" type="bar|line|number" x="month" y="avg_score" />`
   (from `@flutics/sdk`) runs a declared query (typically an `aggregate` one) and draws
   bars, a line, or the first row's `y` as a KPI number; `args`, `label`, `height`

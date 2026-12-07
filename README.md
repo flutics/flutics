@@ -618,6 +618,32 @@ queries:
 
 Publish validates tables, columns, types (`sum`/`avg` need a numeric column), bucket and aliases, and compiles a read-only `SELECT` that runs like any query: under the app's restricted role with the caller's RLS, with `limit` and the server row/byte caps (`truncated: true` when hit). Run it through the same API, MCP `run_query` and SDK `useQuery` as any query. Buckets use the database session time zone (UTC). Not supported on external connections.
 
+An aggregate can also read an **imported export view**: set `table:` to the import's name and declare `columns: { name: type }`; publish checks them against the exporter's declared export columns and RLS still applies.
+
+## Metrics (semantic layer)
+
+An app declares governed metrics in `semantic:` (MetricFlow naming) over its own tables or imported export views, and anyone asks for them by name instead of writing SQL:
+
+```yaml
+imports: [sales.line_facts_v1]
+semantic:
+  models:
+    - name: sales_lines
+      table: line_facts_v1
+      columns: { product_code: text, state: text, ordered_on: date, gross_revenue_minor: bigint }   # imports only
+      dimensions: [{ name: product_code, type: categorical }, { name: state, type: categorical }, { name: ordered_on, type: time }]
+      measures: [{ name: revenue_minor, agg: sum, column: gross_revenue_minor }]
+      time: ordered_on
+  metrics:
+    - { name: revenue, type: simple, measure: revenue_minor, status: certified }
+    - { name: delivery, type: simple, measure: cost_minor, where: { kind: delivery }, requires: [finance] }
+    - { name: profit, type: derived, expr: "revenue - delivery", requires: [finance] }   # ratio: numerator / denominator
+```
+
+A dimension's name is its column name. Metrics are `simple` (a measure, optional equality `where`), `ratio` or `derived` (`+ - * /` over other metrics, parsed in Go; divisors are `nullif`-guarded). `status` is `draft` (default), `certified` or `deprecated`; `requires` lists groups, and a caller outside them is refused rather than shown a number computed over rows RLS hid.
+
+Query them with `POST …/apps/{slug}/queries/metrics.query` (also `metrics.list`, `metrics.explain`), the MCP tool `query_metrics` (`op: list|query|explain`) or the SDK `<Metric metric="revenue" by="state" time={{from, to, grain}} />`. Each model becomes one aggregate; aggregates are joined with `FULL OUTER JOIN` on the requested dimensions (every dimension must exist in every model used), the date range is widened to whole `day|week|month` periods, and the result carries `lineage` (status, definition, models, range, warnings, `truncated`). It runs as the caller under RLS with the usual row and byte caps; `explain` returns the generated SQL, never RLS expressions. Internal users only.
+
 ## Architecture
 
 ```

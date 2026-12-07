@@ -116,3 +116,12 @@ func (c *Client) AgentUpload(w, app, action, field, filename string, content []b
 	}, &out)
 	return out, err
 }
+
+// Metrics calls the metrics app's reserved query ids: op is list, query or explain.
+func (c *Client) Metrics(w, app, op string, args map[string]any) (map[string]any, error) {
+	if args == nil {
+		args = map[string]any{}
+	}
+	var out map[string]any
+	return out, c.Do("POST", wApp(w)+"/"+url.PathEscape(app)+"/queries/metrics."+url.PathEscape(op), map[string]any{"args": args}, &out)
+}
