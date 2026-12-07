@@ -94,6 +94,16 @@ type uploadIn struct {
 	Workspace string `json:"workspace,omitempty" jsonschema:"workspace slug"`
 }
 
+type importIn struct {
+	App       string            `json:"app" jsonschema:"app slug"`
+	Table     string            `json:"table" jsonschema:"table name from the manifest"`
+	CSV       string            `json:"csv" jsonschema:"CSV text with a header row; empty cells become NULL"`
+	Mapping   map[string]string `json:"mapping,omitempty" jsonschema:"CSV header to column; headers named like a column map automatically"`
+	Key       string            `json:"key,omitempty" jsonschema:"upsert column (id or a unique column); re-importing the same file then updates instead of duplicating"`
+	DryRun    bool              `json:"dry_run,omitempty" jsonschema:"validate every row (RLS and constraints included) and roll back; always do this first"`
+	Workspace string            `json:"workspace,omitempty" jsonschema:"workspace slug"`
+}
+
 type callIn struct {
 	App       string         `json:"app" jsonschema:"app slug"`
 	ID        string         `json:"id" jsonschema:"query or action id from the manifest"`
@@ -416,6 +426,22 @@ func build(version string, opts buildOpts, conn func(w string) (*client.Client, 
 				"app": app.Slug, "name": app.Name, "description": app.Description, "owner": app.Owner,
 				"queries": queries, "actions": actions,
 			})
+		}))
+
+	addTool(s, mode, &mcp.Tool{Name: "import_csv", Description: "Import CSV rows into an app table as the signed-in user (RLS applies, not the app's actions); the app must set agent: all. Run with dry_run first: it reports row-level errors without writing. Returns rows, written, failed and the first 100 errors.", Annotations: &mcp.ToolAnnotations{DestructiveHint: boolPtr(true)}},
+		withHook(hook, "import_csv", func(ctx context.Context, _ *mcp.CallToolRequest, in importIn) (*mcp.CallToolResult, any, error) {
+			c, w, err := connect(in.Workspace)
+			if err != nil {
+				return nil, nil, err
+			}
+			if err := needWS(w); err != nil {
+				return nil, nil, err
+			}
+			out, err := c.ImportCSV(w, in.App, in.Table, in.CSV, in.Key, in.Mapping, in.DryRun, true)
+			if err != nil {
+				return nil, nil, err
+			}
+			return structuredResult(out)
 		}))
 
 	call := func(kind, tool string) func(context.Context, *mcp.CallToolRequest, callIn) (*mcp.CallToolResult, any, error) {

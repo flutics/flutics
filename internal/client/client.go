@@ -410,3 +410,29 @@ func GitInfo(dir string) (sha, ref, repo string) {
 	repo = run("remote", "get-url", "origin")
 	return
 }
+
+// ImportCSV loads CSV text into one table of an app as the caller (RLS applies).
+// mapping is CSV header -> column; key is an optional upsert column.
+func (c *Client) ImportCSV(w, slug, table, csvText, key string, mapping map[string]string, dryRun, agent bool) (map[string]any, error) {
+	q := url.Values{}
+	if dryRun {
+		q.Set("dry_run", "true")
+	}
+	if agent {
+		q.Set("agent", "true")
+	}
+	if key != "" {
+		q.Set("key", key)
+	}
+	if len(mapping) > 0 {
+		b, _ := json.Marshal(mapping)
+		q.Set("mapping", string(b))
+	}
+	req, err := http.NewRequest("POST", c.URL+wApp(w)+"/"+url.PathEscape(slug)+"/tables/"+url.PathEscape(table)+"/import?"+q.Encode(), strings.NewReader(csvText))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "text/csv")
+	var out map[string]any
+	return out, c.do(req, &out)
+}
