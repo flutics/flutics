@@ -84,3 +84,21 @@ func statusOf(err error) int {
 	}
 	return 0
 }
+
+func TestNotificationsHiddenAfterMemberRemoved(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	pr, err := f.publish(t, f.wsA, f.owner, commentApp)
+	must(t, err)
+	rt, err := f.s.runtimeFor(ctx, pr.App.ID)
+	must(t, err)
+	var id string
+	must(t, f.s.DB.QueryRow(ctx, `insert into "`+rt.Schema+`".notes (owner_id, shared) values ($1, true) returning id`, f.alice.ID).Scan(&id))
+	_, err = f.s.AddComment(ctx, pr.App.ID, f.alice.ID, "notes", id, "hi @bob@t.test")
+	must(t, err)
+	_, err = f.s.DB.Exec(ctx, `delete from flutics.workspace_members where workspace_id=$1 and user_id=$2`, f.wsA.ID, f.bob.ID)
+	must(t, err)
+	if ns, unread, _ := f.s.ListNotifications(ctx, f.bob.ID); len(ns) != 0 || unread != 0 {
+		t.Fatalf("removed member still sees notifications: %+v unread=%d", ns, unread)
+	}
+}

@@ -138,14 +138,8 @@ func (s *Service) AddComment(ctx context.Context, appID, userID, table, recordID
 	if err := s.rateLimit(ctx, "c:"+userID+":"+appID, commentRate); err != nil {
 		return nil, err
 	}
-	c := &Comment{Body: body}
-	err = s.DB.QueryRow(ctx, `insert into flutics.record_comments (org_id, app_id, table_name, record_id, author_id, body)
-		values ($1,$2,$3,$4,$5,$6) returning id, author_id, (select name from flutics.users where id = $5), created_at`,
-		rt.OrgID, appID, table, recordID, userID, body).Scan(&c.ID, &c.AuthorID, &c.AuthorName, &c.CreatedAt)
-	if err != nil {
-		return nil, err
-	}
-	seen := map[string]bool{strings.ToLower(userID): true}
+	var recipients []string
+	seen := map[string]bool{userID: true}
 	for i, m := range mentionRe.FindAllStringSubmatch(body, -1) {
 		if i >= maxMentions {
 			break
@@ -162,10 +156,28 @@ func (s *Service) AddComment(ctx context.Context, appID, userID, table, recordID
 		if ok, err := s.rowVisible(ctx, rt, mid, table, recordID); err != nil || !ok {
 			continue
 		}
-		if _, err := s.DB.Exec(ctx, `insert into flutics.notifications (org_id, user_id, kind, comment_id) values ($1,$2,'mention',$3)`,
-			rt.OrgID, mu.ID, c.ID); err != nil {
+		recipients = append(recipients, mu.ID)
+	}
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	c := &Comment{Body: body}
+	err = tx.QueryRow(ctx, `insert into flutics.record_comments (org_id, app_id, table_name, record_id, author_id, body)
+		values ($1,$2,$3,$4,$5,$6) returning id, author_id, (select name from flutics.users where id = $5), created_at`,
+		rt.OrgID, appID, table, recordID, userID, body).Scan(&c.ID, &c.AuthorID, &c.AuthorName, &c.CreatedAt)
+	if err != nil {
+		return nil, err
+	}
+	for _, uid := range recipients {
+		if _, err := tx.Exec(ctx, `insert into flutics.notifications (org_id, user_id, kind, comment_id) values ($1,$2,'mention',$3)`,
+			rt.OrgID, uid, c.ID); err != nil {
 			return nil, err
 		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
 	}
 	return c, nil
 }
@@ -178,6 +190,7 @@ func (s *Service) ListNotifications(ctx context.Context, userID string) ([]*Noti
 		join flutics.users au on au.id = c.author_id
 		join flutics.apps a on a.id = c.app_id
 		join flutics.workspaces w on w.id = a.workspace_id
+		join flutics.workspace_members wm on wm.workspace_id = w.id and wm.user_id = n.user_id
 		where n.user_id = $1 order by n.created_at desc limit 50`, userID)
 	if err != nil {
 		return nil, 0, err
@@ -196,8 +209,11 @@ func (s *Service) ListNotifications(ctx context.Context, userID string) ([]*Noti
 	if err := rows.Err(); err != nil {
 		return nil, 0, err
 	}
-	var unread int
-	err = s.DB.QueryRow(ctx, `select count(*) from flutics.notifications where user_id = $1 and read_at is null`, userID).Scan(&unread)
+	var unread int // same membership filter as the list, so a removed member sees nothing
+	err = s.DB.QueryRow(ctx, `select count(*) from flutics.notifications n
+		join flutics.record_comments c on c.id = n.comment_id join flutics.apps a on a.id = c.app_id
+		join flutics.workspace_members wm on wm.workspace_id = a.workspace_id and wm.user_id = n.user_id
+		where n.user_id = $1 and n.read_at is null`, userID).Scan(&unread)
 	return out, unread, err
 }
 
