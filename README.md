@@ -879,7 +879,10 @@ The caller needs app access and a row their own RLS shows; otherwise `404`.
 row is visible to them too. The shell header bell lists the signed-in user's
 notifications (`GET /api/v1/me/notifications`, `POST /api/v1/me/notifications/read`
 with `{"ids": [...]}`, empty to mark all). Only the author edits (no new mentions) or deletes a comment; delete is soft and
-both are audited (`comment.edit`, `comment.delete`). Comments are not delivered by email, Slack or Teams yet; see `plans/messaging.html`.
+both are audited (`comment.edit`, `comment.delete`). Each user picks how mentions reach them in Settings → Profile (`PUT /api/v1/me/notify-prefs`
+with `{"notify_mentions": "in_app" | "email" | "off"}`, default `in_app`). `email` also queues
+a mail in the platform email outbox (same sender, quotas, rate limit and retries as app email;
+skipped when no sender address is configured). Slack and Teams delivery is not built; see `plans/messaging.html`.
 
 ## Events
 

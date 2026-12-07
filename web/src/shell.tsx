@@ -17,7 +17,7 @@ export type Workspace = { id: string; slug: string; name: string; org: string; m
 export type Me = {
   user: any;
   workspaces: Workspace[];
-  prefs: { theme: string; default_workspace?: string };
+  prefs: { theme: string; default_workspace?: string; notify_mentions?: string };
   can_create_workspace: boolean;
   instance_admin?: boolean;
   content_url: string;

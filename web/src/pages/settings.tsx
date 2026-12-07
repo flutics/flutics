@@ -202,6 +202,7 @@ function Profile() {
   const toast = useToast();
   const [name, setName] = useState(me.user.name);
   const [defWs, setDefWs] = useState<string | undefined>(me.prefs.default_workspace);
+  const [notify, setNotify] = useState(me.prefs.notify_mentions || 'in_app');
   const [pw, setPw] = useState({ current: '', next: '' });
   const role = me.workspaces.find((w) => w.permissions?.includes('workspaces:delete')) ? 'Owner' : '';
   const saveName = async () => {
@@ -264,6 +265,30 @@ function Profile() {
             setDefWs(v);
             await put('/me/prefs', { theme: me.prefs.theme, default_workspace: v });
             toast('Default workspace saved');
+          }}
+        />
+      </div>
+      <div className="srow">
+        <div className="l">
+          <b>Mention notifications</b>
+          <span>When someone @mentions you in a comment</span>
+        </div>
+        <Select
+          style={{ width: 240 }}
+          value={notify}
+          options={[
+            { value: 'in_app', label: 'In the app' },
+            { value: 'email', label: 'In the app and by email' },
+            { value: 'off', label: 'Off' },
+          ]}
+          onChange={async (v) => {
+            try {
+              await put('/me/notify-prefs', { notify_mentions: v });
+              setNotify(v);
+              toast('Notification setting saved');
+            } catch (e: any) {
+              toast(e.message, 'error');
+            }
           }}
         />
       </div>
