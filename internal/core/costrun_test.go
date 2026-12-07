@@ -168,3 +168,43 @@ func TestMetricsAgentNoneRefusesOnlyAgentCalls(t *testing.T) {
 		t.Fatalf("a non-agent call must still work: %v", err)
 	}
 }
+
+func TestCostRunAuditedAndQuotaLimited(t *testing.T) {
+	f := setup(t)
+	res, err := f.publish(t, f.wsA, f.owner, costJobApp)
+	must(t, err)
+	app := res.App.ID
+	alice := f.ident(t, f.alice, f.wsA)
+	fin := *alice
+	fin.Groups = append(append([]string{}, alice.Groups...), "finance")
+	run := func() error {
+		_, err := f.s.RunAction(ctx, app, "metrics.cost_run", map[string]any{"period": "2026-11-01"}, &fin, nil)
+		return err
+	}
+	var n int
+	audits := func() int {
+		must(t, f.s.DB.QueryRow(ctx, `select count(*) from flutics.audit_events where action = 'metrics.cost_run' and workspace_id = $1 and actor_id = $2`, f.wsA.ID, fin.UserID).Scan(&n))
+		return n
+	}
+	before := audits()
+	must(t, run())
+	if got := audits(); got != before+1 {
+		t.Fatalf("audit rows %d -> %d, want one more", before, got)
+	}
+	// A refused run (not finance) is not audited as a run.
+	if _, err := f.s.RunAction(ctx, app, "metrics.cost_run", map[string]any{"period": "2026-11-01"}, alice, nil); err == nil {
+		t.Fatal("non-finance run succeeded")
+	}
+	if audits() != before+1 {
+		t.Fatal("a refused run was audited as a run")
+	}
+	// The workspace actions-per-minute quota applies.
+	mustSetQuota(t, f.s, "workspace", f.wsA.ID, QuotaActionsPerMinute, 1)
+	var qerr error
+	for i := 0; i < 3 && qerr == nil; i++ {
+		qerr = run()
+	}
+	if status(qerr) != 429 {
+		t.Fatalf("over quota: %v", qerr)
+	}
+}
