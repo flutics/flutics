@@ -21,6 +21,8 @@ type Options struct {
 const (
 	pageW, pageH, margin = 595.0, 842.0, 48.0
 	bodySize             = 10.5
+	maxDepth             = 64
+	maxCells             = 12
 )
 
 var hexRe = regexp.MustCompile(`^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$`)
@@ -47,6 +49,9 @@ func Render(filled string, opt Options) ([]byte, error) {
 	if hexRe.MatchString(opt.Accent) {
 		r.accent = parseHex(opt.Accent)
 	}
+	if tooDeep(doc) {
+		return nil, ErrTooLarge
+	}
 	var fail error
 	if body := find(doc, "body"); body != nil {
 		fail = r.block(body)
@@ -56,6 +61,26 @@ func Render(filled string, opt Options) ([]byte, error) {
 	}
 	r.endPage()
 	return r.write()
+}
+
+// tooDeep walks iteratively so hostile nesting cannot overflow the recursive layout.
+func tooDeep(root *html.Node) bool {
+	type item struct {
+		n *html.Node
+		d int
+	}
+	stack := []item{{root, 0}}
+	for len(stack) > 0 {
+		it := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if it.d > maxDepth {
+			return true
+		}
+		for c := it.n.FirstChild; c != nil; c = c.NextSibling {
+			stack = append(stack, item{c, it.d + 1})
+		}
+	}
+	return false
 }
 
 func parseHex(h string) [3]float64 {
@@ -369,6 +394,9 @@ func (r *renderer) table(t *html.Node) error {
 	for _, cells := range rows {
 		if len(cells) == 0 {
 			continue
+		}
+		if len(cells) > maxCells {
+			return ErrTooLarge
 		}
 		cw := (pageW - 2*margin) / float64(len(cells))
 		wrapped := make([][][]word, len(cells))

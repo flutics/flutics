@@ -121,3 +121,17 @@ func TestXrefOffsetsValid(t *testing.T) {
 		t.Fatalf("only %d objects", n)
 	}
 }
+
+func TestHostileStructure(t *testing.T) {
+	deep := strings.Repeat("<div>", 5000) + "x"
+	if _, err := Render(deep, Options{}); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("deep nesting: %v", err)
+	}
+	wide := "<table><tr>" + strings.Repeat("<td>a</td>", maxCells+1) + "</tr></table>"
+	if _, err := Render(wide, Options{}); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("wide row: %v", err)
+	}
+	if p, err := Render("", Options{}); err != nil || !strings.Contains(string(p), "/Count 1") {
+		t.Fatalf("empty document: %v", err)
+	}
+}
