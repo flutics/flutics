@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"math/big"
 	"sort"
 	"strconv"
@@ -20,16 +21,17 @@ import (
 // one unit at a time to the largest fractional parts (ties to the lower index).
 // It returns nil when the weights sum to zero or any is negative.
 func allocate(pool int64, weights []int64) []int64 {
-	var total int64
+	bt := new(big.Int)
 	for _, w := range weights {
 		if w < 0 {
 			return nil
 		}
-		total += w
+		bt.Add(bt, big.NewInt(w))
 	}
-	if total == 0 || pool < 0 {
+	if bt.Sign() == 0 || pool < 0 || !bt.IsInt64() {
 		return nil
 	}
+	total := bt.Int64()
 	out := make([]int64, len(weights))
 	type frac struct {
 		i int
@@ -61,6 +63,9 @@ func intOf(v any) (int64, error) {
 	case int32:
 		return int64(x), nil
 	case float64:
+		if x != math.Trunc(x) || math.Abs(x) >= 1<<63 {
+			return 0, fmt.Errorf("%v is not a whole number in range", x)
+		}
 		return int64(x), nil
 	case string:
 		r, ok := new(big.Rat).SetString(x)
@@ -140,6 +145,7 @@ func (s *Service) runCostRun(ctx context.Context, appID string, args map[string]
 			return nil, err
 		}
 		read := func(req manifest.MetricRequest) ([]map[string]any, error) {
+			req.Limit = min(maxRows, 10000)
 			plan, err := manifest.CompileMetrics(rt.M, req, id.Groups)
 			if err != nil {
 				return nil, errf(400, "rule %s: %v", cr.ID, err)
@@ -148,7 +154,7 @@ func (s *Service) runCostRun(ctx context.Context, appID string, args map[string]
 			if err != nil {
 				return nil, s.importErr(ctx, rt, err)
 			}
-			res, err := collect(rows, maxRows, maxBytes, false)
+			res, err := collect(rows, min(maxRows, plan.Limit), maxBytes, false)
 			if err != nil {
 				return nil, s.importErr(ctx, rt, err)
 			}
@@ -181,6 +187,9 @@ func (s *Service) runCostRun(ctx context.Context, appID string, args map[string]
 		}
 		var shares []int64
 		note := ""
+		if pool < 0 {
+			return nil, errf(422, "rule %s: pool is negative (%d); allocate credits by hand", cr.ID, pool)
+		}
 		if pool == 0 {
 			note = "no pool data for " + in.Period
 		} else if shares = allocate(pool, weights); shares == nil {
@@ -188,6 +197,13 @@ func (s *Service) runCostRun(ctx context.Context, appID string, args map[string]
 		}
 		if _, err := tx.Exec(ctx, `delete from cost_entries where rule_id = $1 and period = $2::date`, cr.ID, in.Period); err != nil {
 			return nil, errf(403, "cost_entries: %v", err)
+		}
+		var left int
+		if err := tx.QueryRow(ctx, `select count(*) from cost_entries where rule_id = $1 and period = $2::date`, cr.ID, in.Period).Scan(&left); err != nil {
+			return nil, err
+		}
+		if left > 0 {
+			return nil, errf(409, "rule %s: %d existing rows for %s could not be replaced (the delete policy on cost_entries hides them); nothing was written", cr.ID, left, in.Period)
 		}
 		written := 0
 		cols := append([]string{"period", "kind", "rule_id", "run_id", "amount_minor"}, cr.By...)
@@ -198,6 +214,9 @@ func (s *Service) runCostRun(ctx context.Context, appID string, args map[string]
 			}
 			vals := []any{in.Period, cr.Kind, cr.ID, runID, shares[i]}
 			for _, d := range cr.By {
+				if row[d] == nil {
+					return nil, errf(422, "rule %s: the driver has a group with no %s; fix the data", cr.ID, d)
+				}
 				vals = append(vals, row[d])
 			}
 			if _, err := tx.Exec(ctx, ins, vals...); err != nil {

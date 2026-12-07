@@ -23,6 +23,12 @@ func TestAllocateSumsExactlyAndRejectsNoDriver(t *testing.T) {
 			t.Errorf("allocate(%d,%v) = %v, want %v", c.pool, c.w, got, c.want)
 		}
 	}
+	if allocate(5, []int64{4611686018427387905, 4611686018427387905}) != nil {
+		t.Error("an overflowing weight total must allocate nothing, not panic")
+	}
+	if _, err := intOf(1234.56); err == nil {
+		t.Error("a fractional amount must be rejected, not truncated")
+	}
 	if allocate(5, []int64{0, 0}) != nil || allocate(5, []int64{-1, 2}) != nil || allocate(-5, []int64{1}) != nil {
 		t.Error("zero or negative weights, or a negative pool, must allocate nothing")
 	}
