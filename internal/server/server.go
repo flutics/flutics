@@ -404,6 +404,9 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 }
 
 func requestBodyLimit(r *http.Request) int64 {
+	if isImportPath(r) {
+		return importMaxBody
+	}
 	if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/deliveries") && strings.Contains(r.URL.Path, "/api/v1/w/") {
 		return int64(core.DeliveryMaxBytes) + 1024
 	}
