@@ -3,6 +3,7 @@ package testpg
 import (
 	"context"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -25,6 +26,7 @@ func TestCreateSweepsStaleAndDropsOwn(t *testing.T) {
 	var own string
 	t.Run("create", func(t *testing.T) {
 		own = Create(t, admin, "x")
+		own = own[strings.LastIndex(own, "/")+1:]
 		var n int
 		c.QueryRow(ctx, `select count(*) from pg_database where datname = 'fxt_1_deadbeef_stale'`).Scan(&n)
 		if n != 0 {
@@ -32,8 +34,9 @@ func TestCreateSweepsStaleAndDropsOwn(t *testing.T) {
 		}
 	})
 	var n int
-	c.QueryRow(ctx, `select count(*) from pg_database where datname like 'fxt\_%'`).Scan(&n)
+	// Only our own database: other packages' tests may hold live fxt_ databases.
+	c.QueryRow(ctx, `select count(*) from pg_database where datname = $1`, own).Scan(&n)
 	if n != 0 {
-		t.Fatalf("%d databases left after test (%s)", n, own)
+		t.Fatalf("database %s left after test", own)
 	}
 }

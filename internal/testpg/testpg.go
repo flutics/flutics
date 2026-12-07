@@ -19,7 +19,8 @@ import (
 const prefix = "fxt_"
 
 // staleAfter is how old a leftover database must be before another run drops it,
-// so a concurrent run's live database is never removed.
+// so a concurrent run's live database is never removed. shortcut: a single test
+// running longer than this loses its database to another run's sweep.
 const staleAfter = time.Hour
 
 // Create makes an empty database named fxt_<unix>_<random>_<label>, drops it when
