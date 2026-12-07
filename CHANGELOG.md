@@ -6,6 +6,7 @@
 - **PDF documents:** `PUT/GET /documents` and `POST /documents/{id}/render` on apps, MCP tools `set_document` and `render_document`, and an SDK `<DownloadPdf document record>` button; see `docs/pdf-documents.md`.
 
 ### Fixed
+- **MCP:** `query_metrics` honors the app's `agent: none` (it returned metrics for apps that hide themselves from agents).
 - **Cell secrets:** after an org DEK rotation, blobs sealed under the retired DEK can still be opened (before, re-sealing failed with "decrypt org secret").
 - **Updates:** the admin manual check works while the automatic check is off, and the status endpoint no longer fails before the first check (it scanned a NULL `checked_at`).
 - **Apps:** versioned app bundles on the content origin are read from where publish stores them (`flutics.blobs`); with a non-Postgres object store they returned 404.
