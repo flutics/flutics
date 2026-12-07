@@ -181,6 +181,11 @@ func TestMetricsAcrossAppsKeepRLSAndFailClosed(t *testing.T) {
 	if _, err := q(alice, "query", map[string]any{"metrics": []any{"revenue"}, "sql": "select 1"}); status(err) != 400 {
 		t.Fatalf("unknown field: %v", err)
 	}
+	shared := *alice
+	shared.Kind = "shared"
+	if _, err := q(&shared, "query", by); status(err) != 403 {
+		t.Fatalf("share recipient: %v", err)
+	}
 	if _, err := q(alice, "drop", nil); status(err) != 404 {
 		t.Fatalf("unknown op: %v", err)
 	}

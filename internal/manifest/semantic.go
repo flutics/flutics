@@ -148,11 +148,11 @@ func (md *SemModel) aggregate() *Aggregate {
 // ImportColumnDecls returns the declared columns per imported export, from
 // aggregate queries and semantic models, so a publish can check them against
 // the exporter's declared export columns.
-func (m *Manifest) ImportColumnDecls() map[string]map[string]string {
-	out := map[string]map[string]string{}
+func (m *Manifest) ImportColumnDecls() map[string][]map[string]string {
+	out := map[string][]map[string]string{}
 	add := func(table string, cols map[string]string) {
 		if len(cols) > 0 && importedName(m, table) {
-			out[table] = cols
+			out[table] = append(out[table], cols)
 		}
 	}
 	for _, q := range m.Queries {
@@ -230,6 +230,8 @@ func validateSemantic(r *Result, m *Manifest) {
 		p := fmt.Sprintf("semantic.metrics[%d]", i)
 		if !identRe.MatchString(mt.Name) {
 			r.err(p+".name", "must be a lowercase identifier")
+		} else if mt.Name == "time" {
+			r.err(p+".name", "\"time\" is reserved for the time bucket")
 		} else if names[mt.Name] {
 			r.err(p+".name", "duplicate metric %q", mt.Name)
 		}
@@ -268,6 +270,9 @@ func validateSemantic(r *Result, m *Manifest) {
 				break
 			}
 			deps[mt.Name] = e.names(nil)
+			if len(deps[mt.Name]) == 0 {
+				r.err(p+".expr", "must reference at least one metric")
+			}
 		default:
 			r.err(p+".type", "must be simple, ratio or derived")
 		}
@@ -554,11 +559,17 @@ func (m *Manifest) ListMetrics(groups []string) []MetricInfo {
 		return out
 	}
 	for _, mt := range s.Metrics {
-		if _, ok := hasGroups(groups, mt.Requires); !ok {
-			continue
-		}
 		var ls []*SemMetric
 		s.leaves(mt.Name, map[string]bool{}, &ls)
+		allowed := true
+		for _, x := range append([]*SemMetric{mt}, ls...) {
+			if _, ok := hasGroups(groups, x.Requires); !ok {
+				allowed = false
+			}
+		}
+		if !allowed {
+			continue
+		}
 		info := MetricInfo{Name: mt.Name, Description: mt.Description, Type: mt.Type, Status: mt.Status, Owners: mt.Owners, Unit: mt.Unit, Definition: s.definition(mt), Dimensions: []string{}, Time: len(ls) > 0}
 		for i, l := range ls {
 			md := s.modelOf(l)
@@ -898,6 +909,9 @@ func CompileMetrics(m *Manifest, req MetricRequest, groups []string) (*MetricPla
 			return nil, err
 		}
 		sel = append(sel, fmt.Sprintf(`%s as "%s"`, x, n))
+	}
+	if len(from) == 0 {
+		return nil, fmt.Errorf("no metric resolves to a measure")
 	}
 	sql := "select " + strings.Join(sel, ", ") + " from " + from[0]
 	for i := 1; i < len(from); i++ {

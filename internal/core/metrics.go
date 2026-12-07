@@ -22,9 +22,9 @@ func (s *Service) runMetrics(ctx context.Context, appID, op string, args map[str
 	if op != "list" && op != "query" && op != "explain" {
 		return nil, errf(404, "unknown metrics operation %q", op)
 	}
-	// An external or anonymous caller never gets a number computed over rows
+	// An external, anonymous or share-only caller never gets a number computed over rows
 	// they may only partly see.
-	if id.Kind == "external" || id.Kind == "anonymous" {
+	if id.Kind != "" && id.Kind != "internal" {
 		return nil, errf(403, "metrics are available to internal users only")
 	}
 	rt, err := s.runtimeFor(ctx, appID)
