@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- **Semantic layer:** `metrics.cost_run` writes a `metrics.cost_run` audit event and counts against the workspace action quota.
 - **PDF documents:** `PUT/GET /documents` and `POST /documents/{id}/render` on apps, MCP tools `set_document` and `render_document`, and an SDK `<DownloadPdf document record>` button; see `docs/pdf-documents.md`.
 
 ### Fixed

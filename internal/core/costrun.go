@@ -109,6 +109,9 @@ func (s *Service) runCostRun(ctx context.Context, appID string, args map[string]
 	if err := s.rateLimit(ctx, "cr:"+runtimeRateKey(ctx, id, appID, "cost_run"), "30/min"); err != nil {
 		return nil, err
 	}
+	if err := s.enforceActionQuota(ctx, rt, id.UserID); err != nil {
+		return nil, err
+	}
 	var in struct {
 		Period string `json:"period"`
 		Rule   string `json:"rule"`
@@ -233,6 +236,8 @@ func (s *Service) runCostRun(ctx context.Context, appID string, args map[string]
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
+	s.Usage.Add("actions", 1)
+	s.Audit(ctx, rt.WorkspaceID, id.UserID, "", "metrics.cost_run", rt.Slug+".cost_run:"+in.Period, map[string]any{"period": in.Period, "rule": in.Rule, "runs": out})
 	return &Result{Columns: []string{"rule", "run_id", "pool_minor", "driver_total", "entries", "note"}, Rows: out, Ms: ms(start)}, nil
 }
 
