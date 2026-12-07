@@ -73,7 +73,7 @@ func withURL(s *core.Service, url string) *core.Service {
 
 // allowedKeys is the complete list of JSON paths a ping may contain.
 var allowedKeys = map[string]bool{
-	"schema": true, "installation_id": true, "version": true, "go_version": true, "os": true, "arch": true,
+	"schema": true, "installation_id": true, "version": true, "edition": true, "go_version": true, "os": true, "arch": true,
 	"deployment": true, "deployment.container": true, "deployment.instances": true, "deployment.storage": true,
 	"deployment.rate_limit": true, "deployment.events": true, "deployment.postgres": true,
 	"counts": true, "counts.workspaces": true, "counts.users": true, "counts.apps": true, "counts.published_apps": true,
