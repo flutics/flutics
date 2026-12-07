@@ -249,3 +249,16 @@ func TestCostRulesNeedTheirTablesAndKnownMetrics(t *testing.T) {
 		t.Fatalf("expected unknown metric, got %v", res.Error())
 	}
 }
+
+func TestCostRuleScheduleValidated(t *testing.T) {
+	for sched, bad := range map[string]bool{"": false, "daily": false, "hourly": false, "weekly": true} {
+		y := semBase + "  cost_rules:\n    - { id: r1, kind: delivery, pool: revenue, driver: units, by: [product_code], schedule: '" + sched + "' }\n"
+		m, err := Parse([]byte(y))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(Validate(m).Error(), "must be hourly or daily"); got != bad {
+			t.Errorf("schedule %q: schedule error = %v, want %v", sched, got, bad)
+		}
+	}
+}
