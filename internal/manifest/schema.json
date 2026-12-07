@@ -94,6 +94,22 @@
       "additionalProperties": false,
       "description": "Governed metrics (MetricFlow-style) over the app's tables or imported export views; queried with the metrics.query call, the query_metrics MCP tool and the SDK <Metric>.",
       "properties": {
+        "cost_rules": {
+          "type": "array",
+          "description": "Month-end allocation jobs: the pool metric's total is split over the driver metric's shares per by dimension and written to cost_entries (run with the metrics.cost_run action).",
+          "items": {
+            "type": "object",
+            "required": ["id", "kind", "pool", "driver", "by"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string" },
+              "kind": { "type": "string" },
+              "pool": { "type": "string" },
+              "driver": { "type": "string" },
+              "by": { "type": "array", "minItems": 1, "items": { "type": "string" } }
+            }
+          }
+        },
         "models": {
           "type": "array",
           "items": {
