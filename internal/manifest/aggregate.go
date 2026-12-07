@@ -172,12 +172,27 @@ func compileAggregate(r *Result, p string, m *Manifest, q *Query) (string, bool)
 		if _, found := colType(f.Column); !found {
 			fail(path+".column", "unknown column %q", f.Column)
 		}
-		declared := false
+		var argType string
 		for _, ar := range q.Args {
-			declared = declared || ar.Name == f.Arg
+			if ar.Name == f.Arg {
+				argType = ar.Type
+			}
 		}
-		if !declared && ReservedArgs[f.Arg] == "" {
+		if argType == "" {
+			argType = ReservedArgs[f.Arg]
+		}
+		if argType == "" {
 			fail(path+".arg", "arg %q is not declared in args", f.Arg)
+		} else if ct, found := colType(f.Column); found {
+			cp, _ := PGType(ct)
+			ap, _ := PGType(argType)
+			dates := (cp == "date" || cp == "timestamptz") && (ap == "date" || ap == "timestamptz")
+			if cp != ap && !dates {
+				fail(path+".arg", "arg %q (%s) does not match column %q (%s)", f.Arg, argType, f.Column, ct)
+			}
+			if f.Op != "eq" && f.Op != "ne" && (cp == "uuid" || cp == "jsonb" || cp == "boolean") {
+				fail(path+".op", "%s columns only support eq and ne", ct)
+			}
 		}
 		if ok && opOK {
 			where = append(where, fmt.Sprintf(`(:%s is null or "%s" %s :%s)`, f.Arg, f.Column, op, f.Arg))
