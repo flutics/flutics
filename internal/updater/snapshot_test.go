@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -42,8 +43,22 @@ func TestPgDumpFailureCoreError(t *testing.T) {
 	}
 }
 
+// skipUnlessBypassRLS skips tests that dump FORCE RLS tables with the test admin role,
+// which pg_dump can only read in full as a superuser or a BYPASSRLS role.
+func skipUnlessBypassRLS(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	var ok bool
+	if err := pool.QueryRow(context.Background(), `select rolsuper or rolbypassrls from pg_roles where rolname = current_user`).Scan(&ok); err != nil {
+		t.Fatal(err)
+	}
+	if !ok {
+		t.Skip("test admin role is neither superuser nor BYPASSRLS; pg_dump cannot read FORCE RLS tables")
+	}
+}
+
 func TestSnapshotDBForceRLSFullDump(t *testing.T) {
 	pool, cfg, _ := testdb.Open(t, "updater_snapshot_rls")
+	skipUnlessBypassRLS(t, pool)
 	ctx := context.Background()
 	adminURL := testdb.TestDatabaseURL()
 	if adminURL == "" {
@@ -128,6 +143,7 @@ func TestSnapshotIntegrationPgRestoreList(t *testing.T) {
 		t.Skip("pg_restore not installed")
 	}
 	pool, cfg, _ := testdb.Open(t, "updater_snapshot_list")
+	skipUnlessBypassRLS(t, pool)
 	ctx := context.Background()
 	adminURL := testdb.TestDatabaseURL()
 	if adminURL == "" {

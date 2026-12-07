@@ -5,24 +5,21 @@ import (
 	"testing"
 
 	"github.com/flutics/flutics/internal/auth"
+	"github.com/flutics/flutics/internal/org"
 	"github.com/flutics/flutics/internal/testdb"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func mustInsertWorkspace(t *testing.T, pool *pgxpool.Pool, ctx context.Context, id string) {
 	t.Helper()
-	var org string
-	if err := pool.QueryRow(ctx, `insert into flutics.orgs(slug, name) values ('vault-org','Vault Org') returning id::text`).Scan(&org); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(ctx, `insert into flutics.workspaces(id, org_id, slug, name) values ($1,$2,'vault-ws','Vault WS')`, id, org); err != nil {
+	if _, err := pool.Exec(ctx, `insert into flutics.workspaces(id, org_id, slug, name) values ($1,$2,'vault-ws','Vault WS')`, id, org.DefaultID.String()); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestVaultPutValueKeepsKindAndDescription(t *testing.T) {
 	pool, _, _ := testdb.Open(t, "vault_meta")
-	ctx := context.Background()
+	ctx := org.WithSystem(context.Background())
 	v := &PG{DB: pool, Ring: func() auth.KeyRing { return auth.NewKeyRing("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "") }}
 	ws := "00000000-0000-0000-0000-000000000101"
 	mustInsertWorkspace(t, pool, ctx, ws)
@@ -53,7 +50,7 @@ func TestVaultPutValueKeepsKindAndDescription(t *testing.T) {
 
 func TestVaultPutGetListDelete(t *testing.T) {
 	pool, _, _ := testdb.Open(t, "vault")
-	ctx := context.Background()
+	ctx := org.WithSystem(context.Background())
 	v := &PG{DB: pool, Ring: func() auth.KeyRing { return auth.NewKeyRing("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "") }}
 	m, err := v.Put(ctx, Scope{Kind: "instance"}, "api_key", PutInput{Value: []byte("sekret"), Description: "k"})
 	if err != nil {

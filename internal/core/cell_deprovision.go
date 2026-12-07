@@ -43,6 +43,11 @@ func (s *Service) purgeOrgTenant(ctx context.Context, id org.ID) error {
 	defer tx.Rollback(ctx)
 
 	oid := id.String()
+	// Scope the transaction to the org being purged so FORCE RLS policies match its
+	// rows even when the server role does not bypass RLS.
+	if _, err := tx.Exec(ctx, `select set_config('flutics.org_id', $1, true)`, oid); err != nil {
+		return err
+	}
 	const maxPass = 64
 	for pass := 0; pass < maxPass; pass++ {
 		progress := false
