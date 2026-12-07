@@ -22,6 +22,24 @@ tables:
       select: "owner_id = current_user_id()"
       insert: "owner_id = current_user_id()"
       update: "owner_id = current_user_id()"
+actions:
+  - id: add_lead
+    kind: insert_data
+    table: leads
+    args:
+      name: {}
+      stage: { type: enum, values: [new, won], optional: true }
+    rate_limit: 1000/min
+  - id: sync_lead
+    kind: merge_data
+    upsert: true
+    table: leads
+    key: [id]
+    args:
+      id: { type: uuid }
+      name: { optional: true }
+      stage: { type: enum, values: [new, won], optional: true }
+    rate_limit: 1000/min
 `
 
 func exportRows(t *testing.T, f *fixture, app string, o ExportOpts, id *Identity) [][]string {
