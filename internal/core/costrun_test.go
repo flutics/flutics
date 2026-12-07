@@ -228,7 +228,7 @@ func TestCostScheduleRunsScheduledRulesAsSystem(t *testing.T) {
 		must(t, f.s.DB.QueryRow(ctx, `select count(*), coalesce(sum(amount_minor),0) from `+manifest.QuoteIdent(rt.Schema)+`.cost_entries where deleted_at is null`).Scan(&n, &total))
 		return
 	}
-	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
 	must(t, f.s.runCostSchedule(ctx, "hourly", now)) // the rule is daily: nothing runs
 	if n, _ := sum(); n != 0 {
 		t.Fatalf("hourly tick ran a daily rule: %d rows", n)
@@ -241,7 +241,7 @@ func TestCostScheduleRunsScheduledRulesAsSystem(t *testing.T) {
 	}
 	var runs, audits int
 	must(t, f.s.DB.QueryRow(ctx, `select count(*) from `+manifest.QuoteIdent(rt.Schema)+`.cost_runs`).Scan(&runs))
-	must(t, f.s.DB.QueryRow(ctx, `select count(*) from flutics.audit_events where action = 'metrics.cost_run' and workspace_id = $1 and actor_id is null`, f.wsA.ID).Scan(&audits))
+	must(t, f.s.DB.QueryRow(ctx, `select count(*) from flutics.audit_events where action = 'metrics.cost_run' and workspace_id = $1 and actor_id is null and actor_kind = 'service'`, f.wsA.ID).Scan(&audits))
 	if runs != 4 || audits != 4 { // two periods x two ticks
 		t.Fatalf("cost_runs = %d, system audits = %d, want 4 and 4", runs, audits)
 	}
