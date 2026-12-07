@@ -647,6 +647,8 @@ semantic:
 
 A dimension's name is its column name. Metrics are `simple` (a measure, optional equality `where`), `ratio` or `derived` (`+ - * /` over other metrics, parsed in Go; divisors are `nullif`-guarded). `status` is `draft` (default), `certified` or `deprecated`; `requires` lists groups, and a caller outside them is refused rather than shown a number computed over rows RLS hid.
 
+A measure or metric may set `format: {type: currency, currency: BRL, minor: 2}` (values in minor units), `{type: percent}` (fractions) or `{type: number, decimals}`; `<Metric>` and the MCP `query_metrics` (`formatted` rows) show it instead of raw cents.
+
 Query them with `POST …/apps/{slug}/queries/metrics.query` (also `metrics.list`, `metrics.explain`), the MCP tool `query_metrics` (`op: list|query|explain`) or the SDK `<Metric metric="revenue" by="state" time={{from, to, grain}} />`. Each model becomes one aggregate; aggregates are joined with `FULL OUTER JOIN` on the requested dimensions (every dimension must exist in every model used), the date range is widened to whole `day|week|month` periods, and the result carries `lineage` (status, definition, models, range, warnings, `truncated`). It runs as the caller under RLS with the usual row and byte caps; `explain` returns the generated SQL, never RLS expressions. Internal users only.
 
 **Cost allocation.** `semantic.cost_rules` split a monthly pool metric over a driver metric's shares and store the result as rows, so metrics only ever sum rows:

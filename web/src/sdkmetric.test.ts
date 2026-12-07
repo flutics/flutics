@@ -32,6 +32,15 @@ describe('SDK MetricView', () => {
     assert.match(html, /\+4 more warnings/);
     renderToStaticMarkup(createElement(MetricView, { metric: 'cost', rows: [{ cost: 5 }], warnings: null }));
   });
+  it('shows money in major units with its currency, and percent as a percentage', () => {
+    const money = renderToStaticMarkup(createElement(MetricView, { metric: 'revenue', rows: [{ revenue: '123456' }], format: { type: 'currency', currency: 'BRL', minor: 2 } }));
+    assert.match(money, /R\$\s?1[.,]234[.,]56/);
+    assert.doesNotMatch(money, /123,?456/);
+    const pct = renderToStaticMarkup(createElement(MetricView, { metric: 'margin', rows: [{ margin: 0.255 }], format: { type: 'percent' } }));
+    assert.match(pct, /25[.,]5%/);
+    const bad = renderToStaticMarkup(createElement(MetricView, { metric: 'x', rows: [{ x: 5 }], format: { type: 'currency', currency: 'nope' } }));
+    assert.match(bad, />5</);
+  });
   it('draws one bar per group', () => {
     const rows = [{ state: 'SP', revenue: 10 }, { state: 'RJ', revenue: 4 }];
     const html = renderToStaticMarkup(createElement(MetricView, { metric: 'revenue', rows, by: ['state'] }));

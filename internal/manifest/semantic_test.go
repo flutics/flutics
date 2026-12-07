@@ -262,3 +262,43 @@ func TestCostRuleScheduleValidated(t *testing.T) {
 		}
 	}
 }
+
+func TestFormatValidatedAndRendered(t *testing.T) {
+	with := func(measureFmt string) *Result {
+		m, err := Parse([]byte(strings.Replace(semBase, "column: gross_revenue_minor }", "column: gross_revenue_minor, format: "+measureFmt+" }", 1)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return Validate(m)
+	}
+	if !with("{ type: number }").OK() {
+		t.Fatalf("baseline with a format must be valid: %v", with("{ type: number }").Error())
+	}
+	for _, bad := range []string{"{ type: currency }", "{ type: currency, currency: brl }", "{ type: percent, currency: BRL }", "{ type: money }", "{ type: number, decimals: 9 }"} {
+		if with(bad).OK() {
+			t.Errorf("%s should be rejected", bad)
+		}
+	}
+	if r := with("{ type: currency, currency: BRL, minor: 2 }"); !r.OK() {
+		t.Errorf("valid currency: %v", r.Error())
+	}
+	two, zero := 2, 0
+	for _, tc := range []struct {
+		f    *SemFormat
+		in   any
+		want string
+	}{
+		{&SemFormat{Type: "currency", Currency: "BRL"}, "123456", "BRL 1,234.56"},
+		{&SemFormat{Type: "currency", Currency: "BRL"}, float64(-5), "-BRL 0.05"},
+		{&SemFormat{Type: "currency", Currency: "JPY", Minor: &zero}, int64(1500), "JPY 1,500"},
+		{&SemFormat{Type: "percent"}, 0.255, "25.5%"},
+		{&SemFormat{Type: "percent", Decimals: &two}, "0.5", "50.00%"},
+		{&SemFormat{Type: "number"}, "1234567.891", "1,234,567.89"},
+		{&SemFormat{Type: "number"}, 1200, "1,200"},
+		{nil, "1200", "1,200"},
+	} {
+		if got := tc.f.Format(tc.in); got != tc.want {
+			t.Errorf("%+v %v = %q, want %q", tc.f, tc.in, got, tc.want)
+		}
+	}
+}

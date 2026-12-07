@@ -547,7 +547,7 @@ func build(version string, opts buildOpts, conn func(w string) (*client.Client, 
 			}
 			return jsonResult(out)
 		}))
-	addTool(s, mode, &mcp.Tool{Name: "query_metrics", Description: "Governed business metrics (no SQL). op=list shows the metrics you may query, their status, owner, definition and available dimensions; op=query returns rows and lineage for metrics grouped by dimensions over a date range; op=explain returns the plan and generated SQL without running it. Always state the metric name, its status, the range and any lineage warnings; never present a draft metric as final.", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}},
+	addTool(s, mode, &mcp.Tool{Name: "query_metrics", Description: "Governed business metrics (no SQL). op=list shows the metrics you may query, their status, owner, definition and available dimensions; op=query returns rows and lineage for metrics grouped by dimensions over a date range; op=explain returns the plan and generated SQL without running it. Values are raw (money in minor units): when formatted is present, state those strings. Always state the metric name, its status, the range and any lineage warnings; never present a draft metric as final.", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}},
 		withHook(hook, "query_metrics", func(ctx context.Context, _ *mcp.CallToolRequest, in metricsIn) (*mcp.CallToolResult, any, error) {
 			c, w, err := connect(in.Workspace)
 			if err != nil {
@@ -560,6 +560,9 @@ func build(version string, opts buildOpts, conn func(w string) (*client.Client, 
 			out, err := c.Metrics(w, in.App, in.Op, args)
 			if err != nil {
 				return nil, nil, err
+			}
+			if in.Op == "query" {
+				addFormatted(out)
 			}
 			return structuredResult(out)
 		}))
@@ -854,6 +857,44 @@ func structuredResult(v map[string]any) (*mcp.CallToolResult, any, error) {
 		return nil, nil, err
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(b)}}, StructuredContent: v}, nil, nil
+}
+
+// addFormatted adds "formatted": one object per row with the display string of
+// each metric that declares a format (money as "BRL 1,234.56", not raw cents).
+// The raw rows stay as they are; state the formatted value in answers.
+func addFormatted(out map[string]any) {
+	b, err := json.Marshal(out)
+	if err != nil {
+		return
+	}
+	var v struct {
+		Rows   []map[string]any `json:"rows"`
+		Metric struct {
+			Lineage struct {
+				Metrics []struct {
+					Name   string              `json:"name"`
+					Format *manifest.SemFormat `json:"format"`
+				} `json:"metrics"`
+			} `json:"lineage"`
+		} `json:"metric"`
+	}
+	if json.Unmarshal(b, &v) != nil {
+		return
+	}
+	formatted := make([]map[string]string, len(v.Rows))
+	has := false
+	for i, row := range v.Rows {
+		formatted[i] = map[string]string{}
+		for _, m := range v.Metric.Lineage.Metrics {
+			if m.Format != nil {
+				formatted[i][m.Name] = m.Format.Format(row[m.Name])
+				has = true
+			}
+		}
+	}
+	if has {
+		out["formatted"] = formatted
+	}
 }
 
 // trimDryRun keeps a dry-run publish result small enough for a model context:
