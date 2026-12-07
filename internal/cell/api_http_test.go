@@ -207,10 +207,10 @@ func TestDeprovisionOrgHTTP(t *testing.T) {
 	}
 	sys := org.WithSystem(t.Context())
 	var n int
-	if err := svc.DB.QueryRow(sys, `select count(*) from flutics.workspaces where org_id = $1`, acmeID.String()).Scan(&n); err != nil || n != 0 {
+	if err := svc.DB.QueryRow(org.WithContext(sys, acmeID), `select count(*) from flutics.workspaces where org_id = $1`, acmeID.String()).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("acme workspaces: %d err=%v", n, err)
 	}
-	if err := svc.DB.QueryRow(sys, `select count(*) from flutics.workspaces where org_id = $1`, betaID.String()).Scan(&n); err != nil || n != 1 {
+	if err := svc.DB.QueryRow(org.WithContext(sys, betaID), `select count(*) from flutics.workspaces where org_id = $1`, betaID.String()).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("beta workspaces: %d err=%v", n, err)
 	}
 }

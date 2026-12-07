@@ -6,6 +6,8 @@
 - **PDF documents:** `PUT/GET /documents` and `POST /documents/{id}/render` on apps, MCP tools `set_document` and `render_document`, and an SDK `<DownloadPdf document record>` button; see `docs/pdf-documents.md`.
 
 ### Fixed
+- **Cell:** org deprovision and DEK rotation scope their transaction to the target org, so they work when the server role does not bypass row-level security (before, they returned 500).
+- **Scaffold:** the generated `flutics-env.d.ts` declares the full SDK surface (`DownloadPdf`, `ExportButton`, `ImportButton`, `tables`, `files`, `Chart`, `Link`, routing helpers and more).
 - **Cell secrets:** after an org DEK rotation, blobs sealed under the retired DEK can still be opened (before, re-sealing failed with "decrypt org secret").
 - **Updates:** the admin manual check works while the automatic check is off, and the status endpoint no longer fails before the first check (it scanned a NULL `checked_at`).
 - **Apps:** versioned app bundles on the content origin are read from where publish stores them (`flutics.blobs`); with a non-Postgres object store they returned 404.
