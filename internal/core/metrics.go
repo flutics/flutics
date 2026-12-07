@@ -63,6 +63,7 @@ func (s *Service) runMetrics(ctx context.Context, appID, op string, args map[str
 	if err != nil {
 		return nil, errf(400, "%v", err)
 	}
+	s.addCostCoverage(ctx, rt, id, plan)
 	if op == "explain" {
 		return &Result{Columns: []string{}, Rows: []map[string]any{}, Ms: ms(start),
 			Metric: map[string]any{"sql": plan.SQL, "params": plan.Params, "columns": plan.Columns, "limit": plan.Limit, "lineage": plan.Lineage}}, nil

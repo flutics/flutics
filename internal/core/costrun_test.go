@@ -246,3 +246,58 @@ func TestCostScheduleRunsScheduledRulesAsSystem(t *testing.T) {
 		t.Fatalf("cost_runs = %d, system audits = %d, want 4 and 4", runs, audits)
 	}
 }
+
+func TestMetricsFlagUnallocatedAndMissingDriverCosts(t *testing.T) {
+	app := strings.Replace(costJobApp, "  metrics:\n", "  metrics:\n    - { name: costs_total, type: simple, measure: cost_minor }\n", 1)
+	app = strings.Replace(app, "  models:\n", "  models:\n    - name: costs\n      table: cost_entries\n      dimensions: [{ name: period, type: time, grain: month }]\n      measures: [{ name: cost_minor, agg: sum, column: amount_minor }]\n      time: period\n", 1)
+	f := setup(t)
+	res, err := f.publish(t, f.wsA, f.owner, app)
+	must(t, err)
+	id := res.App.ID
+	alice := f.ident(t, f.alice, f.wsA)
+	fin := *alice
+	fin.Groups = append(append([]string{}, alice.Groups...), "finance")
+	warnings := func(op, metric, from, to string) []string {
+		t.Helper()
+		r, err := f.s.RunQuery(ctx, id, "metrics."+op, map[string]any{"metrics": []string{metric}, "time": map[string]any{"from": from, "to": to, "grain": "month"}}, &fin)
+		must(t, err)
+		w, _ := r.Metric["lineage"].(map[string]any)["warnings"].([]string)
+		return w
+	}
+	has := func(ws []string, sub string) bool {
+		for _, w := range ws {
+			if strings.Contains(w, sub) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, op := range []string{"query", "explain"} {
+		if w := warnings(op, "costs_total", "2026-11-01", "2026-12-01"); !has(w, "2026-11: unallocated") {
+			t.Fatalf("%s before any run: %v", op, w)
+		}
+	}
+	// Other metrics carry no cost coverage.
+	if w := warnings("query", "revenue", "2026-11-01", "2026-12-01"); has(w, "cost rule") {
+		t.Fatalf("revenue flagged: %v", w)
+	}
+	_, err = f.s.RunAction(ctx, id, "add_freight", map[string]any{"shipped_on": "2026-11-04", "amount": 100}, alice, nil)
+	must(t, err)
+	_, err = f.s.RunAction(ctx, id, "add_sale", map[string]any{"product_code": "p1", "state": "RJ", "gross": 500, "sold_on": "2026-11-10"}, alice, nil)
+	must(t, err)
+	run := func(period string) {
+		_, err := f.s.RunAction(ctx, id, "metrics.cost_run", map[string]any{"period": period}, &fin, nil)
+		must(t, err)
+	}
+	run("2026-11-01")
+	if w := warnings("query", "costs_total", "2026-11-01", "2026-12-01"); has(w, "cost rule") {
+		t.Fatalf("allocated month flagged: %v", w)
+	}
+	run("2026-12-01") // no freight, no sales in December
+	if w := warnings("query", "costs_total", "2026-11-01", "2027-01-01"); !has(w, "2026-12: nothing allocated, the pool has no data") || has(w, "2026-11") {
+		t.Fatalf("gap month: %v", w)
+	}
+	if w := warnings("explain", "costs_total", "2026-11-01", "2027-02-01"); !has(w, "2027-01: unallocated") {
+		t.Fatalf("unrun month: %v", w)
+	}
+}

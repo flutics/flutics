@@ -612,10 +612,11 @@ export function Chart({ query: id, args, ...view }) {
 }
 
 /**
- * MetricView({ metric, rows, status, by, ... }): a governed metric as a KPI number, or a bar chart
- * when grouped by one dimension. A metric that is not certified says so.
+ * MetricView({ metric, rows, status, warnings, by, ... }): a governed metric as a KPI number, or a bar chart
+ * when grouped by one dimension. A metric that is not certified says so, and so does any warning
+ * (for a cost metric: a month with unallocated costs or missing drivers).
  */
-export function MetricView({ metric, rows = [], status, by, label, theme, color, height }) {
+export function MetricView({ metric, rows = [], status, warnings = [], by, label, theme, color, height }) {
   const text = theme === 'dark' ? '#d9d9d9' : '#595959';
   const x = Array.isArray(by) ? by[0] : by;
   return createElement(
@@ -623,6 +624,8 @@ export function MetricView({ metric, rows = [], status, by, label, theme, color,
     null,
     createElement(ChartView, { rows, theme, color, height, type: x ? 'bar' : 'number', x, y: metric, label: label || metric }),
     status && status !== 'certified' && createElement('div', { style: { color: text, fontSize: 12 } }, status),
+    ...warnings.filter((w) => !/ is (draft|deprecated), not certified$/.test(w)).map((w) =>
+      createElement('div', { key: w, role: 'note', style: { color: theme === 'dark' ? '#faad14' : '#ad6800', fontSize: 12 } }, w)),
   );
 }
 
@@ -639,7 +642,7 @@ export function Metric({ metric, by, time, where, limit, ...view }) {
   if (loading && !rows.length) return createElement('div', { 'aria-busy': 'true', style: { opacity: 0.6, padding: 12 } }, 'Loading…');
   const lin = data && data.metric && data.metric.lineage;
   const status = lin && lin.metrics && lin.metrics[0] && lin.metrics[0].status;
-  return createElement(MetricView, { metric, rows, status, by, theme, color: primary, ...view });
+  return createElement(MetricView, { metric, rows, status, warnings: (lin && lin.warnings) || [], by, theme, color: primary, ...view });
 }
 
 /** useAction(id) → { run(args), loading, error } */

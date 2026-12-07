@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- **Semantic layer:** metric queries and `metrics.explain` over cost rows flag months a cost rule has not allocated, or allocated nothing because the pool or driver had no data (`lineage.warnings`, `lineage.coverage`, `lineage.complete`); `<Metric>` shows them.
 - **Semantic layer:** `schedule: hourly|daily` on a cost rule runs it natively (current month, plus the previous one in its first three days) as a system principal; no external cron or API token.
 - **Semantic layer:** `metrics.cost_run` writes a `metrics.cost_run` audit event and counts against the workspace action quota.
 - **PDF documents:** `PUT/GET /documents` and `POST /documents/{id}/render` on apps, MCP tools `set_document` and `render_document`, and an SDK `<DownloadPdf document record>` button; see `docs/pdf-documents.md`.
