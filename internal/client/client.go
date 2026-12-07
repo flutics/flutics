@@ -439,3 +439,15 @@ func (c *Client) ImportCSV(w, slug, table, csvText, key, action string, mapping 
 	var out map[string]any
 	return out, c.do(req, &out)
 }
+
+// ExportCSV returns a table (or a filtered view) as CSV text. query takes the
+// export parameters: columns, f.<column>, q, sort, limit.
+func (c *Client) ExportCSV(w, slug, table string, query url.Values) (string, error) {
+	req, err := http.NewRequest("GET", c.URL+wApp(w)+"/"+url.PathEscape(slug)+"/tables/"+url.PathEscape(table)+"/export.csv?"+query.Encode(), nil)
+	if err != nil {
+		return "", err
+	}
+	var out []byte
+	err = c.do(req, &out)
+	return string(out), err
+}
