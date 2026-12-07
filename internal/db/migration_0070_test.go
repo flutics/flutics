@@ -40,6 +40,13 @@ func TestMigration0070TrigramOptional(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	var ver int
+	if err := pool.QueryRow(ctx, `select current_setting('server_version_num')::int`).Scan(&ver); err != nil {
+		t.Fatal(err)
+	}
+	if ver < 160000 {
+		t.Skip("grant ... with set true needs Postgres 16")
+	}
 	// Denied: a role without CREATE on the database, extension not installed.
 	if _, err := pool.Exec(ctx, `drop role if exists trgm_denied; create role trgm_denied nologin; grant trgm_denied to current_user with set true; revoke create on database `+pgx.Identifier{pool.Config().ConnConfig.Database}.Sanitize()+` from public`); err != nil {
 		t.Fatal(err)
