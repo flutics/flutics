@@ -17,7 +17,7 @@ type Mailgun struct{ Client *http.Client }
 
 func (m *Mailgun) Send(ctx context.Context, env Envelope, raw []byte) (string, error) {
 	u, err := url.Parse(env.APIURL)
-	if err != nil || u.Scheme != "https" || u.Host == "" {
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
 		return "", &PermanentError{Msg: "email API URL must be https"}
 	}
 	if len(env.To) == 0 {

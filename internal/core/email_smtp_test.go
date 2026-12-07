@@ -236,7 +236,8 @@ func TestInstanceEmailMailgunProvider(t *testing.T) {
 	ctx := context.Background()
 	for _, cfg := range []map[string]any{
 		{"provider": "sendgrid"},
-		{"provider": "mailgun", "mailgun": map[string]any{"url": "http://api.test/m"}},
+		{"provider": "mailgun", "mailgun": map[string]any{"url": "http://api.test/m", "api_key_secret": "k"}},
+		{"provider": "mailgun", "mailgun": map[string]any{"url": "https://api.test/m"}}, // no key
 	} {
 		if _, err := f.s.SaveInstanceEmailSetting(ctx, cfg, f.owner.ID); statusOf(err) != 400 {
 			t.Fatalf("%v = %v, want 400", cfg, err)

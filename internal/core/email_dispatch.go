@@ -24,7 +24,7 @@ var emailBackoff = []time.Duration{
 func (s *Service) emailSender() email.Sender {
 	return &email.Router{
 		SMTP: &email.SMTP{Dial: s.emailDialer},
-		API:  &email.Mailgun{Client: &http.Client{Timeout: 60 * time.Second, Transport: &http.Transport{DialContext: s.emailDialer}}},
+		API:  &email.Mailgun{Client: &http.Client{Timeout: 60 * time.Second, Transport: &http.Transport{DialContext: s.emailDialer, DisableKeepAlives: true}}},
 	}
 }
 

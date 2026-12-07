@@ -123,8 +123,8 @@ func (s *Service) SaveInstanceEmailSetting(ctx context.Context, cfg map[string]a
 	if cfg["provider"] == "mailgun" {
 		mg, _ := cfg["mailgun"].(map[string]any)
 		u, err := url.Parse(fmt.Sprint(mg["url"]))
-		if err != nil || u.Scheme != "https" || u.Host == "" {
-			return nil, errf(400, "mailgun url must be an https URL")
+		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+			return nil, errf(400, "mailgun url must be an https URL without credentials")
 		}
 	}
 	cur, _, _, _ := s.loadInstanceEmailConfig(ctx)
@@ -138,6 +138,9 @@ func (s *Service) SaveInstanceEmailSetting(ctx context.Context, cfg map[string]a
 				}
 			}
 		}
+	}
+	if mg, _ := cfg["mailgun"].(map[string]any); cfg["provider"] == "mailgun" && mg["api_key_secret"] == nil {
+		return nil, errf(400, "mailgun needs api_key_secret (a vault secret name)")
 	}
 	oid, err := s.orgUUID(ctx)
 	if err != nil {
@@ -408,8 +411,8 @@ func (s *Service) mailgunFromConfig(ctx context.Context, wsID string, cfg map[st
 	mg, _ := cfg["mailgun"].(map[string]any)
 	env.APIURL, _ = mg["url"].(string)
 	u, err := url.Parse(env.APIURL)
-	if err != nil || u.Scheme != "https" || u.Host == "" {
-		return env, errf(400, "mailgun url must be an https URL")
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+		return env, errf(400, "mailgun url must be an https URL without credentials")
 	}
 	ks, _ := mg["api_key_secret"].(string)
 	if ks == "" {
