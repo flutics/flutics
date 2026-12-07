@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAllocateSumsExactlyAndRejectsNoDriver(t *testing.T) {
@@ -206,5 +207,42 @@ func TestCostRunAuditedAndQuotaLimited(t *testing.T) {
 	}
 	if status(qerr) != 429 {
 		t.Fatalf("over quota: %v", qerr)
+	}
+}
+
+func TestCostScheduleRunsScheduledRulesAsSystem(t *testing.T) {
+	f := setup(t)
+	res, err := f.publish(t, f.wsA, f.owner, strings.Replace(costJobApp, "by: [product_code, state] }", "by: [product_code, state], schedule: daily }", 1))
+	must(t, err)
+	app := res.App.ID
+	rt, err := f.s.runtimeFor(ctx, app)
+	must(t, err)
+	alice := f.ident(t, f.alice, f.wsA)
+	act := func(a string, args map[string]any) {
+		_, err := f.s.RunAction(ctx, app, a, args, alice, nil)
+		must(t, err)
+	}
+	act("add_freight", map[string]any{"shipped_on": "2026-11-04", "amount": 100})
+	act("add_sale", map[string]any{"product_code": "p1", "state": "RJ", "gross": 500, "sold_on": "2026-11-10"})
+	sum := func() (n int, total int64) {
+		must(t, f.s.DB.QueryRow(ctx, `select count(*), coalesce(sum(amount_minor),0) from `+manifest.QuoteIdent(rt.Schema)+`.cost_entries where deleted_at is null`).Scan(&n, &total))
+		return
+	}
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	must(t, f.s.runCostSchedule(ctx, "hourly", now)) // the rule is daily: nothing runs
+	if n, _ := sum(); n != 0 {
+		t.Fatalf("hourly tick ran a daily rule: %d rows", n)
+	}
+	for i := 0; i < 2; i++ { // November is the previous month; a repeat replaces, never duplicates
+		must(t, f.s.runCostSchedule(ctx, "daily", now))
+		if n, total := sum(); n != 1 || total != 100 {
+			t.Fatalf("tick %d: %d rows, total %d", i, n, total)
+		}
+	}
+	var runs, audits int
+	must(t, f.s.DB.QueryRow(ctx, `select count(*) from `+manifest.QuoteIdent(rt.Schema)+`.cost_runs`).Scan(&runs))
+	must(t, f.s.DB.QueryRow(ctx, `select count(*) from flutics.audit_events where action = 'metrics.cost_run' and workspace_id = $1 and actor_id is null`, f.wsA.ID).Scan(&audits))
+	if runs != 4 || audits != 4 { // two periods x two ticks
+		t.Fatalf("cost_runs = %d, system audits = %d, want 4 and 4", runs, audits)
 	}
 }

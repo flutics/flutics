@@ -632,7 +632,7 @@ export default function App() {
 ```
 
 - `<Metric metric="revenue" by="state" time={{ from: '2026-11-01', to: '2026-12-01', grain: 'month' }} />` (from `@flutics/sdk`)
-- Cost allocation: `semantic.cost_rules: [{id, kind, pool, driver, by}]` plus `cost_entries` and `cost_runs` tables; the action `metrics.cost_run` with `{period: 'YYYY-MM-01', rule?}` writes the rows as the caller (finance-only `insert`/`delete` policies). See the README.
+- Cost allocation: `semantic.cost_rules: [{id, kind, pool, driver, by, schedule?}]` (`schedule: hourly|daily` runs it natively for the current and previous month as a system principal holding the groups its metrics `requires`) plus `cost_entries` and `cost_runs` tables; the action `metrics.cost_run` with `{period: 'YYYY-MM-01', rule?}` writes the rows as the caller (finance-only `insert`/`delete` policies). See the README.
   runs a governed metric declared under `semantic:` (a KPI number, or bars when `by` is set; a non-certified metric shows its status).
 - `<Chart query="score_by_month" type="bar|line|number" x="month" y="avg_score" />`
   (from `@flutics/sdk`) runs a declared query (typically an `aggregate` one) and draws

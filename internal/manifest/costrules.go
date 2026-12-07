@@ -12,6 +12,9 @@ type CostRule struct {
 	Pool   string   `json:"pool" yaml:"pool"`
 	Driver string   `json:"driver" yaml:"driver"`
 	By     []string `json:"by" yaml:"by"`
+	// Schedule runs the rule natively for the current and previous month:
+	// "hourly" or "daily" (empty: only on demand).
+	Schedule string `json:"schedule,omitempty" yaml:"schedule"`
 }
 
 // The tables a cost rule writes; their columns are fixed so the job needs no
@@ -61,6 +64,9 @@ func validateCostRules(r *Result, m *Manifest) {
 			r.err(p+".id", "duplicate rule %q", cr.ID)
 		}
 		seen[cr.ID] = true
+		if cr.Schedule != "" && cr.Schedule != "hourly" && cr.Schedule != "daily" {
+			r.err(p+".schedule", "must be hourly or daily")
+		}
 		if cr.Kind == "" {
 			r.err(p+".kind", "is required")
 		}
