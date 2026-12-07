@@ -18,6 +18,7 @@
 - **Manifest:** a transaction `insert` or `merge` mutation with `set:` is rejected at publish (use `args:`); before, it published and failed at run time.
 
 ### Added
+- **SDK:** `<ImportButton>` and `<ExportButton>` (plus `tables.import` / `tables.exportCsv`) add CSV import with column mapping, dry-run row errors and an update key, and CSV export of a table view, to any app's collection table.
 - **CSV export:** `GET …/apps/{slug}/tables/{table}/export.csv` and the `export_csv` MCP tool stream a table or a filtered, sorted view as CSV under the caller's RLS; the file re-imports with `key=id` through an upserting action keyed on `id`.
 - **CSV import:** `POST …/apps/{slug}/tables/{table}/import` and the `import_csv` MCP tool load a CSV into a table through its declared insert (or upsert) action, so `require:` groups and argument validation apply to every row (RLS too), with column mapping, `dry_run` row-level errors, batched commits and an optional upsert `key` for idempotent re-imports.
 - **Email:** a `transaction` action with only an `after_commit` email step (no assertions or mutations) is the platform send-email action; it publishes and runs like any action (same SMTP outbox, quotas, rate limits, RLS).

@@ -74,7 +74,7 @@ func TestImportCSV(t *testing.T) {
 	o.DryRun = true
 	r, err := f.s.ImportCSV(ctx, app, "contacts", strings.NewReader(csv), o, alice)
 	must(t, err)
-	if r.Rows != 5 || r.Written != 2 || r.Failed != 3 || len(r.Errors) != 3 || r.Errors[0].Row != 2 || r.Unmapped[0] != "ignored" {
+	if r.Rows != 5 || r.Written != 2 || r.Failed != 3 || len(r.Errors) != 3 || r.Errors[0].Row != 2 || r.Unmapped[0] != "ignored" || len(r.Headers) != 4 || r.Columns[0] != "id" || len(r.Columns) != 5 {
 		t.Fatalf("dry run: %+v", r)
 	}
 	if n := importCount(t, f, app, alice); n != 0 {
