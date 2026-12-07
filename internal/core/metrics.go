@@ -34,6 +34,9 @@ func (s *Service) runMetrics(ctx context.Context, appID, op string, args map[str
 	if rt.M.Semantic == nil {
 		return nil, errf(404, "%s declares no metrics", rt.Slug)
 	}
+	if IsAgentCall(ctx) && rt.M.AgentMode() == manifest.AgentNone {
+		return nil, errf(403, "%s does not allow agent access (agent: none)", rt.Slug)
+	}
 	aud, err := s.audienceForApp(ctx, appID)
 	if err != nil {
 		return nil, err

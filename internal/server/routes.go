@@ -1011,7 +1011,11 @@ func (s *Server) call(c *Ctx, action bool) error {
 		opts := &core.ActionRunOpts{IdempotencyKey: c.R.Header.Get("Idempotency-Key")}
 		res, err = s.Svc.RunAction(c.R.Context(), a.ID, c.Param("id"), args, id, opts)
 	} else {
-		res, err = s.Svc.RunQuery(c.R.Context(), a.ID, c.Param("id"), args, id)
+		ctx := c.R.Context()
+		if c.R.URL.Query().Get("agent") == "true" {
+			ctx = core.WithAgentCall(ctx) // set by the MCP client so app agent: none applies
+		}
+		res, err = s.Svc.RunQuery(ctx, a.ID, c.Param("id"), args, id)
 	}
 	if err != nil {
 		return err
