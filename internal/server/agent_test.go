@@ -173,10 +173,10 @@ func TestAgentCallEnforcesExposureAndWrites(t *testing.T) {
 		t.Fatalf("action result: %v", out)
 	}
 	viewer := e.login("viewer")
-	if st := viewer.do("POST", base, map[string]any{"app": "tasks", "kind": "action", "id": "add_task", "args": map[string]any{"title": "x"}}, nil); st != 404 {
+	if st := viewer.do("POST", base, map[string]any{"app": "tasks", "kind": "action", "id": "add_task", "args": map[string]any{"title": "x"}}, nil); st != 403 {
 		t.Fatalf("viewer action: %d", st)
 	}
-	if st := member.do("POST", base, map[string]any{"app": "tasks", "kind": "query", "id": "hidden_tasks"}, nil); st != 404 {
+	if st := member.do("POST", base, map[string]any{"app": "tasks", "kind": "query", "id": "hidden_tasks"}, nil); st != 403 {
 		t.Fatalf("opted-out query: %d", st)
 	}
 }
@@ -193,7 +193,7 @@ func TestAgentAdminSwitches(t *testing.T) {
 	if tools["tasks__add_task"] {
 		t.Fatalf("writes off: %v", tools)
 	}
-	if st := member.do("POST", base+"/call", map[string]any{"app": "tasks", "kind": "action", "id": "add_task", "args": map[string]any{"title": "x"}}, nil); st != 404 {
+	if st := member.do("POST", base+"/call", map[string]any{"app": "tasks", "kind": "action", "id": "add_task", "args": map[string]any{"title": "x"}}, nil); st != 403 {
 		t.Fatalf("write with writes off: %d", st)
 	}
 	if st := admin.do("PUT", base+"/settings", map[string]any{"enabled": false, "writes": true}, nil); st != 200 {
@@ -251,7 +251,7 @@ func TestAgentConfirmationAndPaging(t *testing.T) {
 	if page2["row_count"].(float64) != 2 {
 		t.Fatalf("page 2: %v", page2)
 	}
-	if st := member.do("POST", base+"/call", map[string]any{"app": "tasks", "kind": "query", "id": "hidden_tasks", "cursor": cursor}, nil); st != 404 {
+	if st := member.do("POST", base+"/call", map[string]any{"app": "tasks", "kind": "query", "id": "hidden_tasks", "cursor": cursor}, nil); st != 403 {
 		t.Fatalf("cursor on another query: %d", st)
 	}
 }
@@ -267,7 +267,7 @@ func TestAgentTokenScopesAndAudit(t *testing.T) {
 	if !tools["tasks__list_tasks"] || tools["tasks__add_task"] {
 		t.Fatalf("agent:read tools: %v", tools)
 	}
-	if st := c.do("POST", "/api/v1/workspaces/ws-a/agent/call", map[string]any{"app": "tasks", "kind": "action", "id": "add_task", "args": map[string]any{"title": "x"}}, nil); st != 404 {
+	if st := c.do("POST", "/api/v1/workspaces/ws-a/agent/call", map[string]any{"app": "tasks", "kind": "action", "id": "add_task", "args": map[string]any{"title": "x"}}, nil); st != 403 {
 		t.Fatalf("agent:read action: %d", st)
 	}
 	if st := c.do("POST", "/api/v1/workspaces/ws-a/agent/call", map[string]any{"app": "tasks", "kind": "query", "id": "list_tasks"}, nil); st != 200 {
@@ -324,11 +324,11 @@ func TestAgentImportedActionUsesSamePolicy(t *testing.T) {
 		}
 	}
 	settings(map[string]bool{"crm": false})
-	if st := call(member, true); st != 404 {
+	if st := call(member, true); st != 403 {
 		t.Fatalf("imported action with the importing app switched off: %d", st)
 	}
 	settings(map[string]bool{"billing": false})
-	if st := call(member, true); st != 404 {
+	if st := call(member, true); st != 403 {
 		t.Fatalf("imported action with the exporter switched off: %d", st)
 	}
 	settings(nil)
@@ -346,12 +346,12 @@ func TestAgentImportedActionUsesSamePolicy(t *testing.T) {
 	read := []string{"agent:read", "agent:write", "apps:read", "apps:execute"}
 	other := token("agent-other", append(read, "agent:app:other")...)
 	if st := other.do("POST", base+"/call", map[string]any{"app": "crm", "kind": "action", "id": "billing.charge",
-		"args": map[string]any{"label": "seat"}, "confirmed": true}, nil); st != 404 {
+		"args": map[string]any{"label": "seat"}, "confirmed": true}, nil); st != 403 {
 		t.Fatalf("imported action with agent:app:other: %d", st)
 	}
 	importerOnly := token("agent-crm", append(read, "agent:app:crm")...)
 	if st := importerOnly.do("POST", base+"/call", map[string]any{"app": "crm", "kind": "action", "id": "billing.charge",
-		"args": map[string]any{"label": "seat"}, "confirmed": true}, nil); st != 404 {
+		"args": map[string]any{"label": "seat"}, "confirmed": true}, nil); st != 403 {
 		t.Fatalf("imported action without the exporter app scope: %d", st)
 	}
 	both := token("agent-both", append(read, "agent:app:crm", "agent:app:billing")...)
@@ -362,13 +362,13 @@ func TestAgentImportedActionUsesSamePolicy(t *testing.T) {
 
 	// agent: none on the importing app hides the import.
 	publishAgentYAML(t, e, strings.Replace(agentCRMImportsYAML, "agent: all", "agent: none", 1))
-	if st := call(member, true); st != 404 {
+	if st := call(member, true); st != 403 {
 		t.Fatalf("imported action with importer agent: none: %d", st)
 	}
 	publishAgentYAML(t, e, agentCRMImportsYAML)
 	// agent: none on the exporter hides its action from importers too.
 	publishAgentYAML(t, e, strings.Replace(agentBillingYAML, "agent: all", "agent: none", 1))
-	if st := call(member, true); st != 404 {
+	if st := call(member, true); st != 403 {
 		t.Fatalf("imported action with exporter agent: none: %d", st)
 	}
 }

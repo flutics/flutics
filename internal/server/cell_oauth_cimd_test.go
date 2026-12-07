@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -10,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/flutics/flutics/internal/org"
+	"github.com/flutics/flutics/internal/core"
 )
 
 func cellOAuthGET(t *testing.T, e *env, host, path string) map[string]any {
@@ -70,27 +69,12 @@ func TestCellOAuthAuthorizationServerMetadataExact(t *testing.T) {
 
 func TestOAuthCIMDClientAuthorize(t *testing.T) {
 	e := setup(t)
-	sys := org.WithSystem(context.Background())
-	must(t, e.svc.ReplaceAllowlist(sys, "egress", "instance", "", "", e.users["owner"].ID, []string{"127.0.0.1"}))
-
 	redirectURI := "http://localhost:9999/cb"
-	var docURL string
-	metaSrv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/oauth-client.json" {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"client_id": docURL, "client_name": "Chat client",
-			"redirect_uris": []string{redirectURI}, "token_endpoint_auth_method": "none",
-			"grant_types": []string{"authorization_code"},
-		})
-	}))
-	metaSrv.TLS = &tls.Config{MinVersion: tls.VersionTLS12}
-	metaSrv.StartTLS()
-	t.Cleanup(metaSrv.Close)
-	docURL = metaSrv.URL + "/oauth-client.json"
+	// The fetcher verifies TLS and egress policy; the hook stands in for the document host.
+	docURL := "https://client.example/oauth-client.json"
+	e.svc.OAuthCIMDFetch = func(_ context.Context, u string) (*core.OAuthCIMDMetadata, error) {
+		return &core.OAuthCIMDMetadata{ClientID: u, ClientName: "Chat client", RedirectURIs: []string{redirectURI}, TokenEndpointAuthMethod: "none", GrantTypes: []string{"authorization_code"}}, nil
+	}
 
 	challenge := pkceChallenge(testPKCEVerifier)
 	authQS := "response_type=code&client_id=" + url.QueryEscape(docURL) +

@@ -36,6 +36,7 @@ type env struct {
 	wsA     *core.Workspace
 	wsB     *core.Workspace
 	users   map[string]*core.User
+	host    string // default Host for clients; set to address a cell-mode org
 }
 
 const pw = "correct-horse-1"
@@ -128,7 +129,7 @@ type client struct {
 
 func (e *env) anon() *client {
 	jar, _ := cookiejar.New(nil)
-	return &client{e: e, hc: &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, origin: e.srv.URL}
+	return &client{e: e, hc: &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, origin: e.srv.URL, host: e.host}
 }
 
 func (e *env) login(name string) *client {
@@ -136,7 +137,11 @@ func (e *env) login(name string) *client {
 	var out struct {
 		CSRF string `json:"csrf_token"`
 	}
-	if st := c.do("POST", "/api/v1/auth/login", map[string]string{"email": name + "@t.test", "password": pw}, &out); st != 200 {
+	email := name + "@t.test"
+	if strings.Contains(name, "@") {
+		email = name
+	}
+	if st := c.do("POST", "/api/v1/auth/login", map[string]string{"email": email, "password": pw}, &out); st != 200 {
 		e.t.Fatalf("login %s: %d", name, st)
 	}
 	c.csrf = out.CSRF

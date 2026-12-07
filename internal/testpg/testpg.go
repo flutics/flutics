@@ -50,9 +50,16 @@ func Create(t *testing.T, adminURL, label string) string {
 			return
 		}
 		defer c.Close(context.Background())
-		if _, err := c.Exec(context.Background(), `drop database if exists `+pgx.Identifier{name}.Sanitize()+` with (force)`); err != nil {
-			t.Errorf("drop %s: %v", name, err)
+		// No WITH (FORCE): never terminate sessions that are not ours. Our own pool's
+		// backends exit asynchronously after Close, so retry briefly.
+		var err2 error
+		for i := 0; i < 50; i++ {
+			if _, err2 = c.Exec(context.Background(), `drop database if exists `+pgx.Identifier{name}.Sanitize()); err2 == nil {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
 		}
+		t.Errorf("drop %s: %v", name, err2)
 	})
 	return URLFor(adminURL, name)
 }
@@ -67,7 +74,7 @@ func URLFor(adminURL, name string) string {
 }
 
 // sweep drops our databases older than staleAfter. Failures are ignored: a
-// database owned by another role is not ours to remove.
+// database owned by another role, or still in use, is not ours to remove.
 func sweep(ctx context.Context, conn *pgx.Conn) {
 	rows, err := conn.Query(ctx, `select datname from pg_database where datname like 'fxt\_%'`)
 	if err != nil {
@@ -86,6 +93,6 @@ func sweep(ctx context.Context, conn *pgx.Conn) {
 	}
 	rows.Close()
 	for _, n := range stale {
-		_, _ = conn.Exec(ctx, `drop database if exists `+pgx.Identifier{n}.Sanitize()+` with (force)`)
+		_, _ = conn.Exec(ctx, `drop database if exists `+pgx.Identifier{n}.Sanitize())
 	}
 }

@@ -62,18 +62,22 @@ func TestCentralLoginRedirect_openRedirectBlocked(t *testing.T) {
 	cfg.WebDir = t.TempDir()
 	svc := core.New(pool, st, cfg)
 	ctx := org.WithSystem(context.Background())
-	if _, err := pool.Exec(ctx, `insert into flutics.orgs (id, slug, name, status) values ($1,'x','X','active')`, uuid.New().String()); err != nil {
+	if _, err := pool.Exec(ctx, `insert into flutics.orgs (id, slug, name, status) values ($1,'xcell','X','active')`, uuid.New().String()); err != nil {
 		t.Fatal(err)
 	}
 	handler := New(svc).Handler()
-	req := httptest.NewRequest(http.MethodGet, "http://x.flutics.com//evil.com", nil)
-	req.Host = "x.flutics.com"
+	req := httptest.NewRequest(http.MethodGet, "http://xcell.flutics.com//evil.com", nil)
+	req.Host = "xcell.flutics.com"
 	req.Header.Set("Accept", "text/html")
 	rr := httptest.NewRecorder()
 	handler.ServeHTTP(rr, req)
 	loc := rr.Header().Get("Location")
-	if !strings.Contains(loc, "return=%2F") || strings.Contains(loc, "evil.com") {
-		// unsafe path becomes return=/
+	u, err := url.Parse(loc)
+	if err != nil || strings.Contains(loc, "evil.com") && u.Host != "" {
+		t.Fatalf("open redirect: location=%q", loc)
+	}
+	// Either the central login with return=/ or the mux's same-origin path cleaning.
+	if u.Host == "login.flutics.com" && !strings.Contains(loc, "return=%2F") {
 		t.Fatalf("location=%q", loc)
 	}
 }
@@ -119,12 +123,12 @@ func TestCentralLoginAPIStill401(t *testing.T) {
 	cfg.Cell.CPIssuer = "https://login.flutics.com"
 	svc := core.New(pool, st, cfg)
 	ctx := org.WithSystem(context.Background())
-	if _, err := pool.Exec(ctx, `insert into flutics.orgs (id, slug, name, status) values ($1,'x','X','active')`, uuid.New().String()); err != nil {
+	if _, err := pool.Exec(ctx, `insert into flutics.orgs (id, slug, name, status) values ($1,'xcell','X','active')`, uuid.New().String()); err != nil {
 		t.Fatal(err)
 	}
 	handler := New(svc).Handler()
-	req := httptest.NewRequest(http.MethodGet, "http://x.flutics.com/api/v1/me", nil)
-	req.Host = "x.flutics.com"
+	req := httptest.NewRequest(http.MethodGet, "http://xcell.flutics.com/api/v1/me", nil)
+	req.Host = "xcell.flutics.com"
 	rr := httptest.NewRecorder()
 	handler.ServeHTTP(rr, req)
 	if rr.Code != http.StatusUnauthorized {

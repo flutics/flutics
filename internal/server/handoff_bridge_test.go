@@ -26,9 +26,13 @@ func TestHandoffBridgePageCSPAndBody(t *testing.T) {
 	cfg.Cell.BaseDomain = "flutics.com"
 	cfg.InsecureCookies = true
 	svc := core.New(pool, st, cfg)
+	if _, err := pool.Exec(org.WithSystem(context.Background()), `insert into flutics.orgs (id, slug, name, status) values ($1,'acme','Acme','active')`, uuid.New().String()); err != nil {
+		t.Fatal(err)
+	}
 	mux := http.NewServeMux()
-	New(svc).mountCellAdmin(mux)
-	h := New(svc).orgMiddleware(mux)
+	srv := New(svc)
+	srv.mountCellAdmin(mux)
+	h := srv.middleware(srv.orgMiddleware(mux))
 	req := httptest.NewRequest(http.MethodGet, "/_cell/v1/session/handoff", nil)
 	req.Host = "acme.flutics.com"
 	rr := httptest.NewRecorder()

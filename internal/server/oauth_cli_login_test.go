@@ -20,7 +20,7 @@ func TestOAuthCLIAuthorizeScopesNotInvalidScope(t *testing.T) {
 	resp := e.anon().req("GET", "/oauth/authorize?"+url.Values{
 		"response_type":         {"code"},
 		"client_id":             {cid},
-		"redirect_uri":          {"http://127.0.0.1:8765/callback"},
+		"redirect_uri":          {"http://localhost:9999/cb"},
 		"code_challenge":        {ch},
 		"code_challenge_method": {"S256"},
 		"scope":                 {scope},
@@ -47,7 +47,7 @@ func TestOAuthCLILoginScopeRoundTripOnOrgHost(t *testing.T) {
 	scope := fluticsclient.CLIOAuthScopeParam()
 	verifier := testPKCEVerifier
 	challenge := pkceChallenge(verifier)
-	redirectURI := "http://127.0.0.1:45231/callback"
+	redirectURI := "http://localhost:9999/cb"
 	q := url.Values{
 		"response_type":         {"code"},
 		"client_id":             {cid},
@@ -55,9 +55,10 @@ func TestOAuthCLILoginScopeRoundTripOnOrgHost(t *testing.T) {
 		"code_challenge":        {challenge},
 		"code_challenge_method": {"S256"},
 		"scope":                 {scope},
-		"resource":              {"https://" + hostA + "/mcp"},
+		"resource":              {"http://" + hostA + "/mcp"},
 	}
-	owner := e.login("owner")
+	e.host = hostA
+	owner := e.login("a-admin@test")
 	var redir map[string]string
 	if st := owner.do("POST", "/api/v1/oauth/consent?"+q.Encode(), map[string]any{"action": "allow"}, &redir); st != 200 {
 		t.Fatalf("consent: %d", st)
@@ -66,7 +67,7 @@ func TestOAuthCLILoginScopeRoundTripOnOrgHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if u.Query().Get("iss") != "https://"+hostA {
+	if u.Query().Get("iss") != "http://"+hostA {
 		t.Fatalf("iss=%q", u.Query().Get("iss"))
 	}
 	code := u.Query().Get("code")

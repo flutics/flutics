@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/flutics/flutics/internal/config"
 	"github.com/flutics/flutics/internal/db"
@@ -82,7 +83,14 @@ func Open(t *testing.T, name string) (*pgxpool.Pool, config.Config, storage.Stor
 			if err != nil {
 				return
 			}
-			_, _ = c2.Exec(context.Background(), `drop database if exists `+dbname+` with (force)`)
+			// No WITH (FORCE): never terminate sessions that are not ours; our own
+			// pool's backends exit asynchronously after Close, so retry briefly.
+			for i := 0; i < 50; i++ {
+				if _, err := c2.Exec(context.Background(), `drop database if exists `+dbname); err == nil {
+					break
+				}
+				time.Sleep(100 * time.Millisecond)
+			}
 			c2.Close(context.Background())
 		})
 	} else {
