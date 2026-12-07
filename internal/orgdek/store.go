@@ -110,6 +110,10 @@ func (s *Store) InsertRotation(ctx context.Context, oid org.ID) (uuid.UUID, erro
 		return uuid.Nil, err
 	}
 	defer tx.Rollback(ctx)
+	// System-context connections have no flutics.org_id; scope this tx to the org so FORCE RLS applies to its rows.
+	if _, err := tx.Exec(ctx, `select set_config('flutics.org_id', $1, true)`, oid.String()); err != nil {
+		return uuid.Nil, err
+	}
 	var oldID uuid.UUID
 	hasOld := true
 	err = tx.QueryRow(ctx, `select key_id from flutics.org_deks where org_id = $1::uuid and retired_at is null for update`,
