@@ -56,6 +56,7 @@ var (
 	secretRefKeys     = yamlAllowedKeys(SecretRef{})
 	emitKeys          = yamlAllowedKeys(Emit{})
 	subscriptionKeys  = yamlAllowedKeys(Subscription{})
+	scheduleKeys      = yamlAllowedKeys(Schedule{})
 	cacheKeys         = yamlAllowedKeys(CacheNamespace{})
 	channelKeys       = yamlAllowedKeys(Channel{})
 	publishKeys       = yamlAllowedKeys(Publish{})
@@ -99,6 +100,9 @@ func strictParse(root *yaml.Node) error {
 		return err
 	}
 	if err := walkSubscribes(yamlMappingChild(root, "subscribes")); err != nil {
+		return err
+	}
+	if err := walkMappingList(yamlMappingChild(root, "schedules"), "schedules", scheduleKeys); err != nil {
 		return err
 	}
 	if err := walkMappingList(yamlMappingChild(root, "cache"), "cache", cacheKeys); err != nil {

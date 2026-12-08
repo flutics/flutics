@@ -1021,6 +1021,10 @@ its exported actions with a top-level `subscribes:`. Manifest syntax is in
 [the app guide](skills/flutics-apps/SKILL.md#events-between-apps) and
 [docs/app-events.md](docs/app-events.md).
 
+An app can also run one of its own actions on a timer with `schedules:` (`cron`
+or `every`, UTC, service identity with only the declared `groups`); see
+[docs/app-events.md](docs/app-events.md#jobs-schedules).
+
 - Delivery is at least once, one row per event and subscription. Each applied
   call is recorded in the consumer's transaction, so retries do not repeat it.
   `call_webhook` consumers have no transaction and can be called twice. A server
