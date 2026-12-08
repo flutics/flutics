@@ -71,23 +71,8 @@ func (s *Service) syncSubscriptions(ctx context.Context, tx pgx.Tx, orgID any, w
 		return nil
 	}
 	for _, sub := range m.Subscribes {
-		for _, g := range sub.Groups {
-			if perms.Has(rbac.WorkspacesUpdate) {
-				break
-			}
-			if held == nil {
-				if actorID == "" {
-					return errf(403, "subscriptions with groups need a publishing user who holds them")
-				}
-				id, err := s.LoadIdentity(ctx, actorID, wsID)
-				if err != nil {
-					return err
-				}
-				held = lowerAll(id.Groups)
-			}
-			if !slices.Contains(held, strings.ToLower(g)) {
-				return errf(403, "subscribing %s with group %q needs that group or %s", sub.Action, g, rbac.WorkspacesUpdate)
-			}
+		if err := s.requireGroups(ctx, perms, actorID, wsID, &held, "subscribing "+sub.Action, sub.Groups); err != nil {
+			return err
 		}
 		if err := upsert(*sub); err != nil {
 			return err
@@ -113,6 +98,30 @@ func (s *Service) syncSubscriptions(ctx context.Context, tx pgx.Tx, orgID any, w
 	_, err := tx.Exec(ctx, `update flutics.event_deliveries set status = 'pending', next_attempt_at = now(), created_at = now(), updated_at = now()
 		where consumer_app_id = $1 and status = 'parked' and subscription_id = any($2::uuid[])`, appID, keep)
 	return err
+}
+
+// requireGroups lets a manifest run an action with groups and no user only if
+// the publisher holds them (or workspaces:update). held caches their groups.
+func (s *Service) requireGroups(ctx context.Context, perms rbac.Set, actorID, wsID string, held *[]string, what string, groups []string) error {
+	for _, g := range groups {
+		if perms.Has(rbac.WorkspacesUpdate) {
+			return nil
+		}
+		if *held == nil {
+			if actorID == "" {
+				return errf(403, "%s with groups needs a publishing user who holds them", what)
+			}
+			id, err := s.LoadIdentity(ctx, actorID, wsID)
+			if err != nil {
+				return err
+			}
+			*held = lowerAll(id.Groups)
+		}
+		if !slices.Contains(*held, strings.ToLower(g)) {
+			return errf(403, "%s with group %q needs that group or %s", what, g, rbac.WorkspacesUpdate)
+		}
+	}
+	return nil
 }
 
 // RunEventDispatcher delivers app events until ctx is canceled. ctx must not be
