@@ -9,6 +9,7 @@
     "test:bundle-no-eval": "node scripts/check-bundle-no-eval.mjs",
     "build:shell": "vite build",
     "build:toolchain": "node scripts/build-toolchain.mjs",
+    "test:palette-search": "node --test --experimental-strip-types src/palettesearch.test.ts",
     "test:navclick": "node --test --experimental-strip-types src/navclick.test.ts",
     "test:shellfile": "node --test --experimental-strip-types src/shellfile.test.ts",
     "test:sso-domains": "node --test --experimental-strip-types src/ssoDomains.test.ts",

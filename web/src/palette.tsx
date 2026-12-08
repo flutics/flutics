@@ -5,8 +5,9 @@ import { I } from './icons';
 import { PAGES, useShell } from './shell';
 import { AppIcon } from './util';
 import { isModifiedClick } from './navclick';
+import { recordItems, type SearchHit } from './palettesearch';
 
-type Item = { g: string; l: string; h: string; ico: any; to?: string; run?: () => void };
+type Item = { g: string; l: string; h: string; ico: any; to?: string; run?: () => void; sub?: string; k?: string };
 
 export function Palette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { apps, me, ws, can, theme, setThemePref, path, isFavorite, toggleFavorite, newApp, appChrome } = useShell();
@@ -27,6 +28,26 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
       setTimeout(() => input.current?.focus(), 0);
     }
   }, [open]);
+
+  // Records from every app's `search:` query (server-ranked, so not filtered again below); debounced, stale replies dropped.
+  const [hits, setHits] = useState<SearchHit[]>([]);
+  useEffect(() => {
+    const term = q.trim();
+    if (!open || !term) {
+      setHits([]);
+      return;
+    }
+    let stale = false;
+    const t = setTimeout(() => {
+      post(`/w/${ws.slug}/search`, { q: term })
+        .then((r) => !stale && setHits(r.results || []))
+        .catch(() => !stale && setHits([]));
+    }, 200);
+    return () => {
+      stale = true;
+      clearTimeout(t);
+    };
+  }, [q, open, ws.slug]);
 
   const items = useMemo<Item[]>(() => {
     const it: Item[] = [];
@@ -76,7 +97,9 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
 
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const shown = items.filter((x) => words.every((w) => (x.l + ' ' + x.g + ' ' + x.h).toLowerCase().includes(w)));
-  const s = Math.min(sel, Math.max(0, shown.length - 1));
+  const records: Item[] = recordItems(ws.slug, hits).map((r) => ({ g: 'Records', l: r.title, sub: r.subtitle, h: r.label, k: r.key, ico: <I n="search" />, to: r.to }));
+  const all = q.trim() ? [...shown, ...records] : shown;
+  const s = Math.min(sel, Math.max(0, all.length - 1));
 
   useEffect(() => {
     list.current?.querySelector('.pal-it.on')?.scrollIntoView({ block: 'nearest' });
@@ -92,7 +115,7 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
   };
 
   const openSelected = (newTab: boolean) => {
-    const x = shown[s];
+    const x = all[s];
     if (!x) return;
     if (newTab && x.to) {
       onClose();
@@ -124,7 +147,7 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
             onKeyDown={(e) => {
               if (e.key === 'ArrowDown') {
                 e.preventDefault();
-                setSel(Math.min(s + 1, shown.length - 1));
+                setSel(Math.min(s + 1, all.length - 1));
               } else if (e.key === 'ArrowUp') {
                 e.preventDefault();
                 setSel(Math.max(s - 1, 0));
@@ -142,20 +165,21 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
           <kbd>Esc</kbd>
         </div>
         <div className="pal-l" ref={list}>
-          {shown.length === 0 ? (
+          {all.length === 0 ? (
             <div className="pal-empty">No results for “{q}”</div>
           ) : (
-            shown.map((x, i) => {
+            all.map((x, i) => {
               const head = x.g !== g ? (g = x.g) : null;
               const inner = (
                 <>
                   {x.ico}
                   <span>{x.l}</span>
+                  {x.sub && <span className="sub">{x.sub}</span>}
                   <span className="hint">{x.h}</span>
                 </>
               );
               return (
-                <div key={x.g + x.l}>
+                <div key={x.k || x.g + x.l}>
                   {head && <div className="pal-g">{head}</div>}
                   {x.to ? (
                     <a
