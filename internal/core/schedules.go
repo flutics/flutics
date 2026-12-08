@@ -92,7 +92,7 @@ func (s *Service) runSchedules(ctx context.Context, now time.Time) error {
 			if errors.As(runErr, &qe) && qe.Code == "rate_limited" {
 				// Over the workspace action quota: skip this run; the next one is due on schedule.
 				status, msg, runErr = "skipped", runErr.Error(), nil
-				slog.WarnContext(ctx, "schedule skipped over quota", "app_id", j.appID, "schedule", sc.Name)
+				slog.WarnContext(ctx, "schedule skipped over quota", "app_id", j.appID, "schedule", sc.Name, "err", msg)
 			} else if runErr != nil {
 				status, msg = "error", runErr.Error()
 				slog.WarnContext(ctx, "schedule failed", "app_id", j.appID, "schedule", sc.Name, "err", runErr)
