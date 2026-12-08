@@ -33,10 +33,8 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
   const [hits, setHits] = useState<SearchHit[]>([]);
   useEffect(() => {
     const term = q.trim();
-    if (!open || !term) {
-      setHits([]);
-      return;
-    }
+    setHits([]); // drop the previous term's rows so Enter never opens a stale record
+    if (!open || !term || !can('apps:read')) return;
     let stale = false;
     const t = setTimeout(() => {
       post(`/w/${ws.slug}/search`, { q: term })
@@ -47,7 +45,7 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
       stale = true;
       clearTimeout(t);
     };
-  }, [q, open, ws.slug]);
+  }, [q, open, ws.slug, can]);
 
   const items = useMemo<Item[]>(() => {
     const it: Item[] = [];
@@ -137,7 +135,7 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
           <I n="search" />
           <input
             ref={input}
-            placeholder="Search apps, pages and actions…"
+            placeholder="Search apps, records, pages and actions…"
             autoComplete="off"
             value={q}
             onChange={(e) => {
@@ -147,7 +145,7 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
             onKeyDown={(e) => {
               if (e.key === 'ArrowDown') {
                 e.preventDefault();
-                setSel(Math.min(s + 1, all.length - 1));
+                setSel(Math.max(0, Math.min(s + 1, all.length - 1)));
               } else if (e.key === 'ArrowUp') {
                 e.preventDefault();
                 setSel(Math.max(s - 1, 0));
