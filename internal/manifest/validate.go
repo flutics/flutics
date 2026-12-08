@@ -458,6 +458,7 @@ func Validate(m *Manifest) *Result {
 	validateUploads(r, m)
 	validateAgentMetadata(r, m)
 	validateSubscriptions(r, m)
+	validateSchedules(r, m)
 
 	exportNames := map[string]bool{}
 	for _, t := range m.Tables {

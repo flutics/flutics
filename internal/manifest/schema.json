@@ -88,6 +88,23 @@
         }
       }
     },
+    "schedules": {
+      "type": "array",
+      "description": "Run an action of this app on a timer (UTC), as a service identity with only the named groups. A missed run is skipped, not made up. Needs a server with the scheduler (1.9+).",
+      "items": {
+        "type": "object",
+        "required": ["name", "action"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
+          "cron": { "type": "string", "description": "Five fields: minute hour day-of-month month day-of-week. Set cron or every." },
+          "every": { "type": "string", "description": "Duration of at least 1m, such as 15m or 24h. Set cron or every." },
+          "action": { "type": "string", "description": "Action of this app." },
+          "groups": { "type": "array", "items": { "type": "string" }, "description": "Groups the action runs with. The publisher must hold them." },
+          "args": { "type": "object", "description": "Literal arguments." }
+        }
+      }
+    },
     "imports": { "type": "array", "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,48}[a-z0-9]\\.[a-z][a-z0-9_]{0,62}$" } },
     "semantic": {
       "type": "object",

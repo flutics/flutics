@@ -32,6 +32,7 @@ type Manifest struct {
 	Semantic       *Semantic         `json:"semantic,omitempty" yaml:"semantic"`
 	Imports        []string          `json:"imports,omitempty"`
 	Subscribes     []*Subscription   `json:"subscribes,omitempty" yaml:"subscribes"`
+	Schedules      []*Schedule       `json:"schedules,omitempty" yaml:"schedules"`
 	Cache          []*CacheNamespace `json:"cache,omitempty" yaml:"cache"`
 	Realtime       []*Channel        `json:"realtime,omitempty" yaml:"realtime"`
 	Uploads        *Uploads          `json:"uploads,omitempty" yaml:"uploads"`

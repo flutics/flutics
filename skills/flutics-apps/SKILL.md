@@ -545,6 +545,15 @@ subscribes:
       client_ref: "{{uuid:event.id,item.line_id}}"   # stable UUIDv5 for idempotency
 ```
 
+Run an action on a timer with a top-level `schedules:` (server 1.9+, UTC, no user;
+the action runs with only `groups`, a missed run is skipped, no retries, so make the
+action idempotent). Set exactly one of `cron` (5 fields) or `every` (at least `1m`):
+
+```yaml
+schedules:
+  - { name: crm_reminders, cron: "0 7 * * 1-5", action: send_reminders, groups: [sales], args: { window_days: 3 } }
+```
+
 A workspace admin can replay an event, which repeats every call: make subscribed
 actions safe to run twice for the same `{{event.id}}`.
 

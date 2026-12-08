@@ -1,4 +1,4 @@
-# App events, jobs and the automations state
+# App events, jobs, schedules and the automations state
 
 The shape apps use. A server that includes the dispatcher (`emits`, `subscribes`,
 `queue`) is needed: older releases reject `subscribes:` with HTTP 422.
@@ -38,8 +38,35 @@ Delivery is at least once. Make the action safe to run twice for one
 
 **Jobs** are actions with `queue: true`, sent with `queue.send(action, args)` from
 `@flutics/sdk`. They run later as the sender through the same dispatcher, with
-the same retries and dead state. There is no scheduler: something outside calls
-an action for periodic work.
+the same retries and dead state.
+
+<a id="jobs-schedules"></a>
+
+**Schedules** run an action on a timer. Needs a server with the scheduler (1.9 or
+later); older releases reject `schedules:` with HTTP 422.
+
+```yaml
+schedules:
+  - name: crm_reminders          # [a-z][a-z0-9_]*, unique in the app
+    cron: "0 7 * * 1-5"          # or  every: 15m  (at least 1m); set exactly one
+    action: send_reminders       # an action of this app
+    groups: [sales]              # groups the action runs with; there is no user
+    args: { window_days: 3 }     # literals only
+```
+
+Design: one cluster job (`app_schedules`, a tick a minute) reads
+`flutics.app_schedules` and fires what is due, so any instance can run it and the
+existing job claim picks one. A run is also claimed per schedule by moving
+`last_run_at` from the value just read, so two runners never fire the same run.
+The action runs under the app's own restricted role with an internal identity and
+exactly the declared `groups` (publishing needs those groups or
+`workspaces:update`, as for `subscribes`). Times are UTC; cron is the 5-field form
+(lists, ranges, steps; day-of-month and day-of-week match either when both are
+set). Firing is within about a minute of due. A missed run, or downtime, is
+skipped: one run fires and the clock restarts from it, runs never pile up. There
+are no retries; the next run is the retry, so keep actions idempotent. Each row
+records `last_run_at`, `last_status` (`running`, `ok`, `error`) and `last_error`.
+Schedules of one org run one after another within a tick.
 
 **State for an Automations page.** An app token of a user with `workspaces:update`
 reads `GET /api/v1/w/{ws}/apps/{slug}/app-events`: the event types and every
