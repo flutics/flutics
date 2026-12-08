@@ -667,6 +667,53 @@ export function Metric({ metric, by, time, where, limit, ...view }) {
   return createElement(MetricView, { metric, rows, status, warnings: (lin && lin.warnings) || [], format: lin && lin.metrics && lin.metrics[0] && lin.metrics[0].format, by, theme, color: primary, ...view });
 }
 
+// Cross-app: the workspace-level API sits next to this app's own prefix (.../w/{ws}/apps/{slug}).
+async function wsCall(method, path, body) {
+  const t = await token();
+  const res = await fetch(`${cfg.api.replace(/\/apps\/[^/]+$/, '')}${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${t}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+    credentials: 'omit',
+  }).catch(() => {
+    throw new FluticsError('Network error', 0);
+  });
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok) throw new FluticsError(typeof out.error === 'string' ? out.error : out.error?.message || `Request failed (${res.status})`, res.status);
+  return out;
+}
+
+let linksCache; // the manifest `links:` of every app in the workspace; apps republish rarely, so one fetch per page load
+async function recordPath(app, type, id) {
+  linksCache ||= wsCall('GET', '/links').catch((e) => {
+    linksCache = undefined;
+    throw e;
+  });
+  const route = (await linksCache).links?.[app]?.[type];
+  if (!route) throw new FluticsError(`App "${app}" declares no link for record type "${type}"`, 404);
+  return route.replace('{id}', encodeURIComponent(String(id)));
+}
+
+/** Full shell URL of a record in another app (its manifest `links:`), for href and new tabs. */
+export async function recordHref(app, type, id) {
+  const path = await recordPath(app, type, id);
+  const base = (routeState.shellOrigin || '') + (routeState.shellAppPath || '').replace(/\/apps\/[^/]+(\/focus)?$/, `/apps/${app}$1`);
+  return base + path;
+}
+
+/** Open a record of another app (same tab). Rejects when that app declares no link for the type. */
+export async function openRecord(app, type, id) {
+  post({ type: 'flutics:open-app', app, path: await recordPath(app, type, id) });
+}
+
+/**
+ * Search every app in the workspace that declares `search:`, as the signed-in user.
+ * Resolves to { results: [{ app, app_name, type, id, title, subtitle?, path? }], errors: { app: message } }.
+ */
+export function search(q, limit) {
+  return wsCall('POST', '/search', { q, limit });
+}
+
 /** useAction(id) → { run(args), loading, error } */
 export function useAction(id) {
   const [st, setSt] = useState({ loading: false, error: null });

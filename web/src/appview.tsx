@@ -153,6 +153,13 @@ export function AppView({ app, active, focus }: { app: any; active: boolean; foc
           case 'flutics:route':
             pushShellRoute(String(m.path || '/'), String(m.search || ''), !!m.replace);
             break;
+          case 'flutics:open-app': {
+            // Another app of this workspace: same tab, through the shell route.
+            const slug = String(m.app || '');
+            const p = String(m.path || '/');
+            if (/^[a-z0-9][a-z0-9-]*$/.test(slug) && p.startsWith('/') && !p.startsWith('//') && !p.split('/').some((x) => x === '.' || x === '..')) nav(buildAppShellPath(ws.slug, slug, normalizeAppPath(p), !!focus));
+            break;
+          }
           case 'flutics:open': {
             const url = String(m.url || '');
             if (url.startsWith('http://') || url.startsWith('https://')) window.open(url, '_blank', 'noopener,noreferrer');
@@ -175,7 +182,7 @@ export function AppView({ app, active, focus }: { app: any; active: boolean; foc
     };
     window.addEventListener('message', onMsg);
     return () => window.removeEventListener('message', onMsg);
-  }, [contentOrigin, fetchToken, send, me.user, ws.slug, ws.name, toast, openPalette, pushShellRoute, shellAppPath, brandPrimary]);
+  }, [contentOrigin, fetchToken, send, me.user, ws.slug, ws.name, toast, openPalette, pushShellRoute, shellAppPath, brandPrimary, nav, focus]);
 
   const primaryRef = useRef(brandPrimary);
   primaryRef.current = brandPrimary;
