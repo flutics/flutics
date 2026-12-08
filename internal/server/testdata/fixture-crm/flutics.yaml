@@ -36,7 +36,21 @@ tables:
       update: "owner_id = current_user_id() or has_group('sales-ops')"
       delete: "has_group('sales-ops')"
 
+links:
+  company: /companies/{id}
+
+search:
+  query: search
+
 queries:
+  - id: search
+    sql: |
+      select 'company' as type, id::text as id, name as title, domain as subtitle
+      from companies where name ilike '%' || :q || '%' order by name limit 10
+    args:
+      q: { type: text, required: true, max_length: 100 }
+    rate_limit: 60/min
+
   - id: list_deals
     sql: |
       select d.id, d.title, d.stage, d.amount, d.close_date, d.company_id, c.name as company,

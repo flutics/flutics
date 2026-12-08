@@ -32,6 +32,8 @@ type rawManifest struct {
 	Imports        []string          `yaml:"imports"`
 	Subscribes     []*Subscription   `yaml:"subscribes"`
 	Schedules      []*Schedule       `yaml:"schedules"`
+	Links          map[string]string `yaml:"links"`
+	Search         *Search           `yaml:"search"`
 	Cache          []*CacheNamespace `yaml:"cache"`
 	Realtime       []*Channel        `yaml:"realtime"`
 	Uploads        *Uploads          `yaml:"uploads"`
@@ -223,7 +225,7 @@ func Parse(src []byte) (*Manifest, error) {
 	m := &Manifest{
 		Manifest: raw.Manifest, Kind: raw.Kind, Name: raw.Name, Slug: raw.Slug, Description: strings.TrimSpace(raw.Description),
 		Workspace: raw.Workspace, Category: raw.Category, Color: raw.Color, Version: raw.Version, Toolchain: raw.Toolchain, Agent: raw.Agent,
-		Owners: raw.Owners, Connections: []*Connection{}, Imports: raw.Imports, Subscribes: raw.Subscribes, Schedules: raw.Schedules, Cache: raw.Cache, Realtime: raw.Realtime, Uploads: raw.Uploads, Access: raw.Access, Permissions: raw.Permissions,
+		Owners: raw.Owners, Connections: []*Connection{}, Imports: raw.Imports, Subscribes: raw.Subscribes, Schedules: raw.Schedules, Links: raw.Links, Search: raw.Search, Cache: raw.Cache, Realtime: raw.Realtime, Uploads: raw.Uploads, Access: raw.Access, Permissions: raw.Permissions,
 		Sequences: raw.Sequences, Tables: []*Table{}, Queries: []*Query{}, Actions: []*Action{},
 		Secrets: raw.Secrets, EmailTemplates: raw.EmailTemplates,
 	}
