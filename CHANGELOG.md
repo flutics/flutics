@@ -2,7 +2,10 @@
 
 ## Unreleased
 
+## 1.9.0 — 2026-12-08
+
 ### Added
+- **Cross-app links and search:** a manifest can declare `links:` (record type to route, `"/contacts/{id}"`) and `search: {query}` (a query with a text arg `q`). The SDK gains `openRecord(app, type, id)`, `recordHref(app, type, id)` and `search(q)`; `POST /api/v1/w/{ws}/search` merges every app's results, ranked, as the calling user (RLS applies), and `GET /api/v1/w/{ws}/links` lists the links. The scaffolded `flutics-env.d.ts` now declares `Metric`.
 - **Schedules and quotas:** scheduled runs count against the workspace actions-per-minute quota; over quota the run is skipped (`last_status: skipped`) and logged, with no retry.
 - **Schedules:** an app manifest can declare `schedules:` (`name`, `cron` or `every`, `action`, `groups`, `args`). The server fires due schedules once across instances as a service identity under the app's role, skips missed runs and records `last_run_at`, `last_status` and `last_error` per schedule (migration `0073`, needs server 1.9+); see `docs/app-events.md`.
 - **MCP:** server instructions and the `query_metrics` description steer chatbots to `op=list`, then `query`, then `explain`, to cite metric names, period and lineage warnings, and never to compute money from raw rows. `query_metrics` takes `pricing: {revenue, cost, target_margin}` and adds `margin_pct`, `required_revenue` and `price_change_pct` per row (no elasticity).

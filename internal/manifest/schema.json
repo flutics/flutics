@@ -105,6 +105,19 @@
         }
       }
     },
+    "links": {
+      "type": "object",
+      "description": "Record type to in-app route, so other apps can open a record with openRecord(app, type, id). The route starts with / and contains {id}, such as /contacts/{id}.",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_]{0,62}$" },
+      "additionalProperties": { "type": "string", "pattern": "^/.*\\{id\\}" }
+    },
+    "search": {
+      "type": "object",
+      "required": ["query"],
+      "additionalProperties": false,
+      "description": "Joins the workspace-wide search. The query takes a text argument q and returns rows with type, id, title and optionally subtitle; it runs as the searching user, so RLS and groups apply.",
+      "properties": { "query": { "type": "string", "description": "Query of this app with a q argument." } }
+    },
     "imports": { "type": "array", "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,48}[a-z0-9]\\.[a-z][a-z0-9_]{0,62}$" } },
     "semantic": {
       "type": "object",

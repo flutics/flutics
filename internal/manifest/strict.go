@@ -32,6 +32,7 @@ func yamlAllowedKeys(sample interface{}) map[string]bool {
 var (
 	topLevelKeys      = yamlAllowedKeys(rawManifest{})
 	uploadKeys        = yamlAllowedKeys(Uploads{})
+	searchKeys        = yamlAllowedKeys(Search{})
 	uploadSlotKeys    = yamlAllowedKeys(UploadSlot{})
 	rawTableKeys      = yamlAllowedKeys(rawTable{})
 	columnKeys        = yamlAllowedKeys(Column{})
@@ -100,6 +101,9 @@ func strictParse(root *yaml.Node) error {
 		return err
 	}
 	if err := walkSubscribes(yamlMappingChild(root, "subscribes")); err != nil {
+		return err
+	}
+	if err := strictMappingKeys(yamlMappingChild(root, "search"), "search", searchKeys); err != nil {
 		return err
 	}
 	if err := walkMappingList(yamlMappingChild(root, "schedules"), "schedules", scheduleKeys); err != nil {

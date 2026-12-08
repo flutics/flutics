@@ -16,6 +16,7 @@ import (
 )
 
 const ws = "/api/v1/workspaces/{ws}"
+const wsW = "/api/v1/w/{ws}"
 const appW = "/api/v1/w/{ws}/apps"
 const pubAppW = "/api/v1/public/w/{ws}/apps"
 
@@ -93,6 +94,8 @@ func (s *Server) buildRoutes() []Route {
 
 		// apps + datasets (scoped /api/v1/w/{ws}/apps/…)
 		{"GET", appW, User, rbac.AppsRead, s.listApps},
+		{"GET", wsW + "/links", AppOrUser, rbac.AppsRead, s.workspaceLinks},
+		{"POST", wsW + "/search", AppOrUser, rbac.AppsRead, s.workspaceSearch},
 		{"POST", appW + "/validate", User, rbac.AppsRead, s.validate},
 		{"POST", appW + "/publish", User, rbac.AppsCreate + "|" + rbac.AppsUpdate, s.publish},
 		{"POST", ws + "/apps/publish", User, rbac.AppsCreate + "|" + rbac.AppsUpdate, s.publish},
