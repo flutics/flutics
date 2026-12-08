@@ -157,7 +157,7 @@ export function AppView({ app, active, focus }: { app: any; active: boolean; foc
             // Another app of this workspace: same tab, through the shell route.
             const slug = String(m.app || '');
             const p = String(m.path || '/');
-            if (/^[a-z0-9][a-z0-9-]*$/.test(slug) && p.startsWith('/') && !p.startsWith('//')) nav(buildAppShellPath(ws.slug, slug, normalizeAppPath(p), !!focus));
+            if (/^[a-z0-9][a-z0-9-]*$/.test(slug) && p.startsWith('/') && !p.startsWith('//') && !p.split('/').some((x) => x === '.' || x === '..')) nav(buildAppShellPath(ws.slug, slug, normalizeAppPath(p), !!focus));
             break;
           }
           case 'flutics:open': {

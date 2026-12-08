@@ -31,11 +31,11 @@ func validateLinksSearch(r *Result, m *Manifest) {
 			continue
 		}
 		for _, a := range q.Args {
-			if a.Name == "q" {
+			if a.Name == "q" && a.Source == "" && a.Type == "text" {
 				return
 			}
 		}
-		r.err("search.query", "query %q needs a text argument q", q.ID)
+		r.err("search.query", "query %q needs a text argument q (no source)", q.ID)
 		return
 	}
 	r.err("search.query", "unknown query %q", m.Search.Query)
