@@ -74,14 +74,14 @@ func (s *Service) LinkedApps(ctx context.Context, wsID string) ([]*LinkedApp, er
 // rest; ties keep the app's own order.
 func (s *Service) SearchApps(ctx context.Context, apps []*LinkedApp, q string, limit int, id *Identity) (hits []SearchHit, errs map[string]string) {
 	q = strings.TrimSpace(q)
+	errs = map[string]string{}
 	if q == "" {
-		return []SearchHit{}, nil
+		return []SearchHit{}, errs
 	}
 	if r := []rune(q); len(r) > maxSearchQ {
 		q = string(r[:maxSearchQ])
 	}
 	per := make([][]SearchHit, len(apps))
-	errs = map[string]string{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for i, a := range apps {

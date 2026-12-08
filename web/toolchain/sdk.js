@@ -697,7 +697,7 @@ async function recordPath(app, type, id) {
 /** Full shell URL of a record in another app (its manifest `links:`), for href and new tabs. */
 export async function recordHref(app, type, id) {
   const path = await recordPath(app, type, id);
-  const base = (routeState.shellOrigin || '') + (routeState.shellAppPath || '').replace(/[^/]+$/, app);
+  const base = (routeState.shellOrigin || '') + (routeState.shellAppPath || '').replace(/\/apps\/[^/]+(\/focus)?$/, `/apps/${app}$1`);
   return base + path;
 }
 
