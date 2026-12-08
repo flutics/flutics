@@ -1066,6 +1066,26 @@ A replay repeats every call, so consumers must recognize it (a unique
 `client_ref`, or an assertion that fails with `DUPLICATE`). Webhooks receive it
 again.
 
+## Cross-app links and workspace search
+
+An app can be opened from another app and join one workspace-wide search with two optional
+top-level manifest keys (server 1.9+):
+
+```yaml
+links:                      # record type -> in-app route; quote it, {id} is replaced
+  contact: "/contacts/{id}"
+search:
+  query: search_all         # a query with a text arg `q`; rows: type, id, title, subtitle?
+```
+
+The SDK has `openRecord(app, type, id)` (same tab), `recordHref(app, type, id)` (shell URL) and
+`search(q, limit?)`. `POST /api/v1/w/{ws}/search {q, limit?}` runs each app's `search.query`
+as the caller, so RLS, groups and audience apply, and an app that refuses the caller is left
+out. Each app contributes at most 10 rows. Results rank exact title match, title prefix, title
+contains, then the rest, and carry the in-app `path` from the app's `links`; failing apps are
+listed in `errors`. `GET /api/v1/w/{ws}/links` returns every app's `links`. Both need
+`apps:read` (internal users).
+
 ## Cache and realtime
 
 With `REDIS_URL` set, an app can declare `cache:` namespaces. Actions write them

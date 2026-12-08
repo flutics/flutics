@@ -393,6 +393,23 @@ imports:
 - Workspace datasets (`kind: dataset`, managed by admins on the Data page or
   `POST /api/v1/workspaces/{ws}/datasets`) are imported the same way.
 
+## Linking apps and workspace search
+
+Two optional top-level keys (server 1.9+) let other apps open your records and find them in one search:
+
+```yaml
+links:                       # record type -> in-app route; quote the value, {id} is replaced
+  contact: "/contacts/{id}"
+search:
+  query: search_all          # needs a text arg q; rows: type, id (text), title, subtitle?
+queries:
+  - id: search_all
+    sql: select 'contact' as type, id::text as id, name as title, email as subtitle from contacts where name ilike '%' || :q || '%' order by name limit 10
+    args: { q: { type: text, required: true, max_length: 100 } }
+```
+
+SDK (`@flutics/sdk`): `openRecord('crm', 'contact', id)` opens it in the same tab (rejects when `crm` declares no link for `contact`), `await recordHref(app, type, id)` gives a shell URL for `href`, and `const { results } = await search('acme')` returns `{app, app_name, type, id, title, subtitle?, path?}` merged across apps, run as the user (RLS applies). Open a result with `openRecord(r.app, r.type, r.id)`.
+
 ## Cache and realtime
 
 `cache:` works on servers with Redis. Read it from the frontend:
