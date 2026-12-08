@@ -101,3 +101,28 @@ func TestScheduleGroupsNeedAPublisherWhoHoldsThem(t *testing.T) {
 		t.Fatalf("a member without the group published a schedule that runs with it: %v", err)
 	}
 }
+
+func TestScheduleOverActionQuotaIsSkipped(t *testing.T) {
+	f := setup(t)
+	// Both jobs hold the group, so which one the quota admits does not matter.
+	res, err := f.publish(t, f.wsA, f.owner, strings.Replace(scheduleApp, "    action: ping\n    args: { note: nope }", "    groups: [finance]\n    action: ping\n    args: { note: nope }", 1))
+	must(t, err)
+	rt, err := f.s.runtimeFor(ctx, res.App.ID)
+	must(t, err)
+	// The quota window is the wall-clock minute; do not straddle a boundary.
+	if sec := time.Now().Second(); sec >= 56 {
+		time.Sleep(time.Duration(61-sec) * time.Second)
+	}
+	mustSetQuota(t, f.s, "workspace", f.wsA.ID, QuotaActionsPerMinute, 1)
+	// Two schedules are due; the quota admits one, the other is skipped, not failed.
+	must(t, f.s.runSchedules(ctx, time.Now().UTC().Add(240*time.Hour)))
+	var skipped, pings int
+	must(t, f.s.DB.QueryRow(ctx, `select count(*) from flutics.app_schedules where last_status = 'skipped'`).Scan(&skipped))
+	must(t, f.s.DB.QueryRow(ctx, `select count(*) from `+manifest.QuoteIdent(rt.Schema)+`.pings`).Scan(&pings))
+	if skipped != 1 {
+		t.Fatalf("skipped = %d, want 1", skipped)
+	}
+	if pings != 1 {
+		t.Fatalf("pings = %d, quota admits exactly 1", pings)
+	}
+}
