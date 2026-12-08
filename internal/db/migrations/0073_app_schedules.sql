@@ -11,6 +11,7 @@ create table flutics.app_schedules (
   last_error text not null default '',
   primary key (app_id, name)
 );
+create index app_schedules_org on flutics.app_schedules(org_id);
 alter table flutics.app_schedules enable row level security;
 alter table flutics.app_schedules force row level security;
 create policy org_isolation on flutics.app_schedules for all

@@ -54,6 +54,7 @@ schedules:
 		"neither":     {"  - { name: a, action: ping, args: { note: x } }", "exactly one"},
 		"too fast":    {"  - { name: a, every: 30s, action: ping, args: { note: x } }", "at least"},
 		"bad cron":    {"  - { name: a, cron: '99 * * * *', action: ping, args: { note: x } }", "bad value"},
+		"never":       {"  - { name: a, cron: '0 0 30 2 *', action: ping, args: { note: x } }", "never matches"},
 		"bad name":    {"  - { name: A-b, every: 1m, action: ping, args: { note: x } }", "must match"},
 		"no action":   {"  - { name: a, every: 1m, action: nope }", "must be an action"},
 		"missing arg": {"  - { name: a, every: 1m, action: ping }", "required argument"},

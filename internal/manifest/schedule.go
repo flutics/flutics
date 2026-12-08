@@ -142,8 +142,10 @@ func validateSchedules(r *Result, m *Manifest) {
 		case (s.Cron == "") == (s.Every == ""):
 			r.err(p, "set exactly one of cron or every")
 		case s.Cron != "":
-			if _, err := ParseCron(s.Cron); err != nil {
+			if c, err := ParseCron(s.Cron); err != nil {
 				r.err(p+".cron", "%v", err)
+			} else if c.Next(time.Now()).IsZero() {
+				r.err(p+".cron", "never matches a date")
 			}
 		default:
 			if d, err := time.ParseDuration(s.Every); err != nil || d < MinScheduleEvery {

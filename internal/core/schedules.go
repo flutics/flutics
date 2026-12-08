@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -92,11 +93,11 @@ func (s *Service) runSchedules(ctx context.Context, now time.Time) error {
 			}
 			metrics.ObserveJob("app_schedule", runErr)
 			if len(msg) > 1000 {
-				msg = msg[:1000]
+				msg = strings.ToValidUTF8(msg[:1000], "")
 			}
 			// Record the outcome even when the server is shutting down.
 			if _, err := s.DB.Exec(context.WithoutCancel(ctx), `update flutics.app_schedules set last_status = $3, last_error = $4
-				where app_id = $1 and name = $2`, j.appID, j.name, status, msg); err != nil {
+				where app_id = $1 and name = $2 and last_run_at = $5`, j.appID, j.name, status, msg, now); err != nil {
 				return err
 			}
 		}
