@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- **Command palette:** typing also searches every app's `search:` query (debounced, `POST /api/v1/w/{ws}/search`); record results show title, subtitle and app · type, and open through the app's `links:`.
+
 ## 1.9.0 — 2026-12-08
 
 ### Added

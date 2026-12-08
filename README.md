@@ -1084,7 +1084,9 @@ as the caller, so RLS, groups and audience apply, and an app that refuses the ca
 out. Each app contributes at most 10 rows. Results rank exact title match, title prefix, title
 contains, then the rest, and carry the in-app `path` from the app's `links`; failing apps are
 listed in `errors`. `GET /api/v1/w/{ws}/links` returns every app's `links`. Both need
-`apps:read` (internal users).
+`apps:read` (internal users). The shell command palette uses the same endpoint: as you type it
+lists matching records (title, subtitle, app · type) after the local pages and actions, and
+opening one goes to the app route from its `links:`.
 
 ## Cache and realtime
 
