@@ -64,8 +64,8 @@ exactly the declared `groups` (publishing needs those groups or
 (lists, ranges, steps; day-of-month and day-of-week match either when both are
 set). Firing is within about a minute of due. A missed run, or downtime, is
 skipped: one run fires and the clock restarts from it, runs never pile up. There
-are no retries; the next run is the retry, so keep actions idempotent. Each row
-records `last_run_at`, `last_status` (`running`, `ok`, `error`) and `last_error`.
+are no retries (a run over the workspace actions-per-minute quota is skipped and logged, like any action counts against it); the next run is the retry, so keep actions idempotent. Each row
+records `last_run_at`, `last_status` (`running`, `ok`, `error`, `skipped`) and `last_error`.
 Schedules of one org run one after another within a tick.
 
 **State for an Automations page.** An app token of a user with `workspaces:update`

@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -87,7 +88,12 @@ func (s *Service) runSchedules(ctx context.Context, now time.Time) error {
 			}
 			runErr := s.runSchedule(ctx, j.appID, &sc)
 			status, msg := "ok", ""
-			if runErr != nil {
+			var qe *Error
+			if errors.As(runErr, &qe) && qe.Code == "rate_limited" {
+				// Over the workspace action quota: skip this run; the next one is due on schedule.
+				status, msg, runErr = "skipped", runErr.Error(), nil
+				slog.WarnContext(ctx, "schedule skipped over quota", "app_id", j.appID, "schedule", sc.Name, "err", msg)
+			} else if runErr != nil {
 				status, msg = "error", runErr.Error()
 				slog.WarnContext(ctx, "schedule failed", "app_id", j.appID, "schedule", sc.Name, "err", runErr)
 			}
@@ -117,6 +123,9 @@ func (s *Service) runSchedule(ctx context.Context, appID string, sc *manifest.Sc
 	a := rt.M.Action(sc.Action)
 	if a == nil {
 		return fmt.Errorf("%s no longer declares the action %q", rt.Slug, sc.Action)
+	}
+	if err := s.enforceActionQuota(ctx, rt, ""); err != nil {
+		return err
 	}
 	id := &Identity{Email: "system:schedule", Name: "schedule " + sc.Name, Kind: "internal", Groups: lowerAll(sc.Groups)}
 	if a.Kind == "transaction" {
