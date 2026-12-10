@@ -1013,9 +1013,13 @@ transactional outbox (`FLUTICS_EVENTS=outbox`): the event row is inserted into
 event exists exactly when the change committed. Every instance runs a
 dispatcher that claims rows with `FOR UPDATE SKIP LOCKED` (woken by
 `NOTIFY flutics_outbox`, with a 2 s poll as fallback), delivers each event once,
-and records `processed_by` and `attempts`; failures retry with backoff up to 5
-times. Processed rows are deleted after 7 days. `FLUTICS_EVENTS=inprocess` keeps
-the old in-memory queue (single instance; buffered events are lost on exit).
+and records `processed_by` and `attempts`; failures retry with backoff up to 8
+times (about 7.5 hours), then the row is dead-lettered; it is kept for 7 days
+and `POST /api/v1/workspaces/{ws}/events/outbox/{seq}/retry` redrives it.
+Processed rows are deleted after 7 days. The persister
+sets `flutics.org_id` to the event's own org, so forced RLS accepts events
+written by system and agent runs outside a request. `FLUTICS_EVENTS=inprocess`
+keeps the old in-memory queue (single instance; buffered events are lost on exit).
 
 ## App events
 

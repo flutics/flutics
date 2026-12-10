@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/flutics/flutics/internal/events"
+	"github.com/flutics/flutics/internal/org"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -46,17 +47,82 @@ func nullUUID(s string) any {
 	return s
 }
 
+// eventOrg returns the tenant that owns the event's workspace. The outbox
+// consumer runs on the background/system context, where FORCE RLS hides tenant
+// rows and flutics.org_id may be unset, so the persister must apply the event's
+// own org before touching flutics.events.
+func (s *Service) eventOrg(ctx context.Context, ev events.Event) (org.ID, error) {
+	// The workspace is authoritative: an org only counts when it actually owns
+	// the workspace, so a stale envelope cannot write cross-tenant rows.
+	find := func(id org.ID) (bool, error) {
+		var found bool
+		err := s.DB.QueryRow(org.WithContext(ctx, id), `select exists(select 1 from flutics.workspaces where id = $1)`, ev.WorkspaceID).Scan(&found)
+		return found, err
+	}
+	if ev.OrgID != "" {
+		id, err := org.ParseID(ev.OrgID)
+		if err != nil {
+			return org.ID{}, fmt.Errorf("event %s: invalid org_id %q: %w", ev.ID, ev.OrgID, err)
+		}
+		if found, err := find(id); err != nil {
+			return org.ID{}, err
+		} else if found {
+			return id, nil
+		}
+	}
+	if id, ok := org.FromContext(ctx); ok && id != (org.ID{}) {
+		if found, err := find(id); err != nil {
+			return org.ID{}, err
+		} else if found {
+			return id, nil
+		}
+	}
+	// Older events (and publishers without a request org) carry no usable org.
+	// Scan the org directory, which RLS permits because the GUC matches each
+	// tenant in turn.
+	rows, err := s.DB.Query(org.WithSystem(ctx), `select id from flutics.orgs`)
+	if err != nil {
+		return org.ID{}, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[org.ID])
+	if err != nil {
+		return org.ID{}, err
+	}
+	for _, id := range ids {
+		if found, err := find(id); err != nil {
+			return org.ID{}, err
+		} else if found {
+			return id, nil
+		}
+	}
+	return org.ID{}, fmt.Errorf("event %s: workspace %s not found in any org", ev.ID, ev.WorkspaceID)
+}
+
 // persistEvent writes every event to flutics.events (idempotent by id).
 func (s *Service) persistEvent(ctx context.Context, ev events.Event, _ int) error {
+	oid, err := s.eventOrg(ctx, ev)
+	if err != nil {
+		return err
+	}
+	ctx = org.WithContext(ctx, oid)
 	actor := ev.Actor.Email
 	if actor == "" {
 		actor = ev.Actor.Kind
 	}
-	_, err := s.DB.Exec(ctx, `insert into flutics.events(id, org_id, workspace_id, app_id, app, type, payload, actor_id, actor, created_at)
-		values ($1, (select w.org_id from flutics.workspaces w where w.id = $2::uuid), $2::uuid, (select id from flutics.apps where id = $3::uuid), $4, $5, $6, $7, $8, $9)
+	_, err = s.DB.Exec(ctx, `insert into flutics.events(id, org_id, workspace_id, app_id, app, type, payload, actor_id, actor, created_at)
+		values ($1, $2, $3::uuid, (select id from flutics.apps where id = $4::uuid), $5, $6, $7, $8, $9, $10)
 		on conflict (id) do nothing`,
-		ev.ID, ev.WorkspaceID, nullUUID(ev.AppID), ev.App, ev.Type, []byte(ev.Payload), nullUUID(ev.Actor.ID), actor, ev.CreatedAt)
+		ev.ID, oid.String(), ev.WorkspaceID, nullUUID(ev.AppID), ev.App, ev.Type, []byte(ev.Payload), nullUUID(ev.Actor.ID), actor, ev.CreatedAt)
 	return err
+}
+
+// eventOrgID stamps events published from a tenant request so the persister
+// does not have to resolve the workspace org from a background context.
+func eventOrgID(ctx context.Context) string {
+	if id, ok := org.FromContext(ctx); ok && id != (org.ID{}) {
+		return id.String()
+	}
+	return ""
 }
 
 // Emit publishes a platform event (no-op when the bus is disabled). It never
@@ -73,7 +139,7 @@ func (s *Service) emitAs(ctx context.Context, wsID, appID, appSlug, typ string, 
 		return
 	}
 	b, _ := json.Marshal(payload)
-	s.Bus.Publish(context.WithoutCancel(ctx), events.Event{WorkspaceID: wsID, AppID: appID, App: appSlug, Type: typ, Payload: b, Actor: actor})
+	s.Bus.Publish(context.WithoutCancel(ctx), events.Event{OrgID: eventOrgID(ctx), WorkspaceID: wsID, AppID: appID, App: appSlug, Type: typ, Payload: b, Actor: actor})
 }
 
 // emitTx records an event in tx (transactional outbox): it is dispatched only
@@ -85,7 +151,7 @@ func (s *Service) emitTx(ctx context.Context, tx pgx.Tx, wsID, appID, appSlug, t
 		return func() {}, nil
 	}
 	b, _ := json.Marshal(payload)
-	return s.Bus.PublishTx(ctx, tx, events.Event{WorkspaceID: wsID, AppID: appID, App: appSlug, Type: typ, Payload: b, Actor: actor})
+	return s.Bus.PublishTx(ctx, tx, events.Event{OrgID: eventOrgID(ctx), WorkspaceID: wsID, AppID: appID, App: appSlug, Type: typ, Payload: b, Actor: actor})
 }
 
 // actorFor resolves the event actor for a user id ("" = system).
