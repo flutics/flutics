@@ -96,7 +96,8 @@ services:
       FLUTICS_HSTS_MAX_AGE: ${FLUTICS_HSTS_MAX_AGE:-}
       FLUTICS_TELEMETRY: ${FLUTICS_TELEMETRY:-on}
       DO_NOT_TRACK: ${DO_NOT_TRACK:-}
-      FLUTICS_TELEMETRY_URL: ${FLUTICS_TELEMETRY_URL:-https://telemetry.flutics.example/v1/telemetry/ping}
+      # Public collector; override for your own. Never point installs at an internal host.
+      FLUTICS_TELEMETRY_URL: ${FLUTICS_TELEMETRY_URL:-https://telemetry.flutics.com/v1/ping}
       FLUTICS_TELEMETRY_DELAY: ${FLUTICS_TELEMETRY_DELAY:-}
       FLUTICS_TELEMETRY_INTERVAL: ${FLUTICS_TELEMETRY_INTERVAL:-}
       MCP_SERVER_ENABLED: ${MCP_SERVER_ENABLED:-true}

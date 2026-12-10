@@ -118,6 +118,17 @@ func TestValidateProduction_invalid(t *testing.T) {
 	}
 }
 
+func TestValidateProduction_telemetryDefault(t *testing.T) {
+	// The shipped default must pass in production; only an explicit placeholder
+	// or internal host is rejected.
+	cfg := prodCfg()
+	cfg.Telemetry = true
+	cfg.TelemetryURL = DefaultTelemetryURL
+	if err := ValidateProduction(cfg); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestValidateProduction_aggregates(t *testing.T) {
 	cfg := prodCfg()
 	cfg.Secret = DevSecret

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fixed
+- **Telemetry:** installs send to the public collector (`https://telemetry.flutics.com/v1/ping`) by default. The Compose file no longer overrides it with `telemetry.flutics.example/v1/telemetry/ping`, a host that does not resolve, and an internal host such as `telemetry:18091` is only reachable inside the receiver's own stack. `FLUTICS_TELEMETRY_URL` still overrides the endpoint; installs that set it to an internal or placeholder host must unset or correct it.
+
 ## 1.9.0 — 2026-12-08
 
 ### Added
