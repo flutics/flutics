@@ -96,7 +96,7 @@ deployment:
 | `FLUTICS_TRUSTED_PROXIES` | unset | Always behind a proxy: CIDRs or IPs of the proxy/LB, or `private` (RFC 1918, loopback, ULA). Without it every request appears to come from the proxy and all users share one sign-in rate limit (10/min). |
 | `FLUTICS_STORAGE` | `postgres` | `local` for single-node dev with disk; `s3` for object storage at scale. |
 | `FLUTICS_S3_BUCKET`, `FLUTICS_S3_REGION`, `FLUTICS_S3_PREFIX`, `FLUTICS_S3_ENDPOINT`, `FLUTICS_S3_PATH_STYLE`, `FLUTICS_S3_ACCESS_KEY_ID`, `FLUTICS_S3_SECRET_ACCESS_KEY` | – | With `FLUTICS_STORAGE=s3`. Without keys the AWS default credential chain applies (task role). Can also be set in Settings > Storage. |
-| `FLUTICS_TELEMETRY` / `DO_NOT_TRACK` | on | `FLUTICS_TELEMETRY=off` or `DO_NOT_TRACK=1` turns the daily anonymous report off ([what is sent](../../README.md#telemetry)). With `FLUTICS_ENV=production`, telemetry on requires a real `FLUTICS_TELEMETRY_URL` (not the example default). |
+| `FLUTICS_TELEMETRY` / `DO_NOT_TRACK` | on | `FLUTICS_TELEMETRY=off` or `DO_NOT_TRACK=1` turns the daily anonymous report off ([what is sent](../../README.md#telemetry)). The report goes to the public collector (`https://telemetry.flutics.com/v1/ping`); set `FLUTICS_TELEMETRY_URL` only for your own collector, never to an internal compose host. |
 | `MCP_SERVER_ENABLED` | `true` | `false` removes `/mcp` (404). |
 | `FLUTICS_DB_MAX_CONNS` | `20` | Lower it on small databases. |
 | `FLUTICS_DRAIN_DELAY` / `FLUTICS_SHUTDOWN_TIMEOUT` | `0s` / `25s` | Behind a load balancer: drain delay ≥ the LB's deregistration time. |

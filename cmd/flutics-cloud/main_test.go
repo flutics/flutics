@@ -36,13 +36,29 @@ func ping(id string) schema.Ping {
 		Features:   schema.Features{SSO: true}}
 }
 
-func post(t *testing.T, srv *httptest.Server, body string) int {
-	resp, err := http.Post(srv.URL+"/v1/telemetry/ping", "application/json", strings.NewReader(body))
+func postPath(t *testing.T, srv *httptest.Server, path, body string) int {
+	resp, err := http.Post(srv.URL+path, "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
 	return resp.StatusCode
+}
+
+// post targets the canonical route; TestPingPaths also covers the legacy alias
+// that older installs may still be pointed at.
+func post(t *testing.T, srv *httptest.Server, body string) int {
+	return postPath(t, srv, "/v1/ping", body)
+}
+
+func TestPingPaths(t *testing.T) {
+	_, srv := newCloud(t)
+	for i, path := range []string{"/v1/ping", "/v1/telemetry/ping"} {
+		b, _ := json.Marshal(ping(fmt.Sprintf("6f1c1a4e-9a0b-4c55-8d2e-1f0a3b4c5d6%d", i)))
+		if st := postPath(t, srv, path, string(b)); st != 202 {
+			t.Fatalf("%s: %d", path, st)
+		}
+	}
 }
 
 func TestPingValidateStoreAndStats(t *testing.T) {

@@ -37,7 +37,7 @@ start() { # port instance-id
   env DATABASE_URL="$PG/$DB?sslmode=disable" REDIS_URL="${REDIS_URL:-}" \
     FLUTICS_ADDR=:$p FLUTICS_CONTENT_ADDR=:$((p+1)) FLUTICS_PUBLIC_URL=http://localhost:$p FLUTICS_CONTENT_URL=http://127.0.0.1:$((p+1)) \
     FLUTICS_DATA_DIR=/tmp/flutics-demo-data FLUTICS_SEED=true FLUTICS_INSTANCE_ID=$id FLUTICS_TRUSTED_PROXIES=127.0.0.1,::1 \
-    FLUTICS_TELEMETRY_URL=http://127.0.0.1:$CLOUD/v1/telemetry/ping FLUTICS_TELEMETRY_DELAY=10s FLUTICS_DRAIN_DELAY=3s \
+    FLUTICS_TELEMETRY_URL=http://127.0.0.1:$CLOUD/v1/ping FLUTICS_TELEMETRY_DELAY=10s FLUTICS_DRAIN_DELAY=3s \
     FLUTICS_LOG_LEVEL=debug ./bin/flutics-server > $LOG/$id.log 2>&1 &
   PIDS+=($!)
 }
