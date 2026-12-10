@@ -2,6 +2,7 @@ package events_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"testing"
@@ -123,6 +124,36 @@ func TestOutboxTransactionalAndDurable(t *testing.T) {
 	n, err := o2.DispatchOnce(ctx, func(_ context.Context, d events.Delivery) error { got = d.Event.Type; return nil })
 	if err != nil || n != 1 || got != "committed" {
 		t.Fatalf("dispatch %d %q %v", n, got, err)
+	}
+}
+
+// A poison event stops after OutboxMaxDeliveries and is dead-lettered once,
+// instead of being retried forever.
+func TestOutboxDeadLettersPoisonAfterMaxDeliveries(t *testing.T) {
+	pool := openOutbox(t)
+	o := events.NewOutbox(pool, "i-a")
+	o.Publish(ctx, events.Event{ID: events.NewID(), WorkspaceID: "w", Type: "poison"})
+	calls := 0
+	fail := func(_ context.Context, _ events.Delivery) error {
+		calls++
+		return errors.New("boom")
+	}
+	for i := 0; i < events.OutboxMaxDeliveries; i++ {
+		pool.Exec(ctx, `update flutics.event_outbox set available_at = now()`)
+		if _, err := o.DispatchOnce(ctx, fail); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var dead bool
+	var attempts int
+	pool.QueryRow(ctx, `select dead_letter, attempts from flutics.event_outbox`).Scan(&dead, &attempts)
+	if calls != events.OutboxMaxDeliveries || !dead || attempts != events.OutboxMaxDeliveries {
+		t.Fatalf("calls %d attempts %d dead %v", calls, attempts, dead)
+	}
+	// Dead letters are not claimed again until an explicit redrive.
+	n, err := o.DispatchOnce(ctx, fail)
+	if err != nil || n != 0 || calls != events.OutboxMaxDeliveries {
+		t.Fatalf("dead letter retried: n %d calls %d err %v", n, calls, err)
 	}
 }
 
