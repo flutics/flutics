@@ -27,7 +27,7 @@
   </header>
   <main>
     <div class="card">
-      <div class="meta"><span class="tag progress">In progress</span><span>Updated 2026-11-14</span></div>
+      <div class="meta"><span class="tag progress">In progress</span><span>Updated 2026-12-10</span></div>
       <h1>Roadmap</h1>
       <p class="lead">What is built, what comes next, what is deliberately out of scope, and why.</p>
       <ol class="toc">
@@ -131,6 +131,7 @@
         <li class="checked">Test databases are unique per run and drop themselves; the RLS test failures behind them are fixed (#113)</li>
         <li class="checked">Cross-app links and workspace search: manifest <code>links:</code> and <code>search:</code>, SDK <code>openRecord</code>, <code>recordHref</code>, <code>search</code>, and <code>POST /w/{ws}/search</code> (1.9.0)</li>
         <li class="checked">Cross-app view imports are readable: the importer’s runtime role gets <code>USAGE</code> on the exporter’s view schema (existing installs: <code>flutics-server -repair</code> or republish)</li>
+        <li class="checked">Build version: <code>-ldflags</code> still stamps <code>internal/version</code>; without it a binary reports Go’s module version or the short VCS revision (<code>-dirty</code> when uncommitted) instead of <code>0.0.0-dev</code>, and the core Dockerfile takes <code>FLUTICS_VERSION</code> because <code>.git</code> is outside the build context</li>
         <li><strong>Scheduled actions:</strong> jobs are queued actions (<code>queue: true</code>); nothing runs an action on a timer, so periodic work needs an outside caller. See <code>docs/app-events.md</code>.</li>
         <li><strong>Cache, queues and realtime:</strong> <code>cache:</code>, <code>queue:</code> and <code>realtime:</code> in the manifest, with <code>cache.get</code>, <code>queue.send</code> and <code>realtime.subscribe</code> in the SDK. Plan in <code>docs/plans/redis-sse.md</code>.</li>
       </ul>
@@ -218,6 +219,7 @@ flutics action plans release_item --workspace main --args '{
         <table>
           <thead><tr><th>Date</th><th>Decision</th></tr></thead>
           <tbody>
+            <tr><td class="nowrap">2026-12-10</td><td>Build version resolves in one place: <code>-ldflags</code> wins, otherwise <code>runtime/debug.ReadBuildInfo()</code> reports the module version or the short VCS revision with <code>-dirty</code>, and only a build with neither reports <code>0.0.0-dev</code>. Containers cannot read the tag because <code>.git</code> is outside the Docker context, so the core Dockerfile takes <code>FLUTICS_VERSION</code> and the compose stack passes it from the environment (empty by default).</td></tr>
             <tr><td class="nowrap">2026-12-10</td><td>Telemetry defaults to the public collector, <code>https://telemetry.flutics.com/v1/ping</code>, in code and in <code>docker-compose.yml</code>; <code>FLUTICS_TELEMETRY_URL</code> still overrides it. An internal host such as <code>telemetry:18091</code> is only reachable inside the receiver's own stack, so installs that inherited it could never deliver a report. This supersedes the placeholder default (<code>telemetry.flutics.example</code>) from 2026-10-08.</td></tr>
             <tr><td class="nowrap">2026-12-08</td><td>Global search fans out to each app's own declared query through <code>RunQuery</code> as the caller, so RLS, groups and audience need no new code path; it is a query, not an action, because it reads and must not count against action quotas. Ranking is by title match only, at most 10 rows per app; an app that refuses the caller is skipped. The shell palette searches it as you type (debounced) and opens hits through the app's links.</td></tr>
             <tr><td class="nowrap">2026-12-07</td><td>Semantic layer: metrics use MetricFlow-compatible YAML compiled in Go on the <code>aggregate:</code> engine, no sidecar in v1. Cost allocation is a job that writes rows to a shared table; metrics only sum rows. Metrics needing cost data that is not captured are refused or marked incomplete, never partial. MetricFlow as a compile-only sidecar stays a documented later option (<a href="../docs/semantic-layer.md">design</a>).</td></tr>
