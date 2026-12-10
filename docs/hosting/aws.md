@@ -32,7 +32,7 @@ There is no published image; build from the repository and push to ECR:
 
 ```bash
 aws ecr create-repository --repository-name flutics-server
-docker buildx build --platform linux/amd64 --build-arg VERSION=1.0.0 \
+docker buildx build --platform linux/amd64 --build-arg FLUTICS_VERSION=1.0.0 \
   -t 123456789012.dkr.ecr.eu-central-1.amazonaws.com/flutics-server:1.0.0 --push .
 ```
 

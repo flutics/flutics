@@ -13,7 +13,7 @@ MINOR="${MAJOR}.${REST%%.*}"
 BASE_IMAGE="${BASE_IMAGE:-flutics:server-${VERSION}}"
 if [ -z "${BASE_IMAGE_REUSE:-}" ]; then
   $DOCKER build -f "$ROOT/Dockerfile" \
-    --build-arg "VERSION=${VERSION}" \
+    --build-arg "FLUTICS_VERSION=${VERSION}" \
     -t "$BASE_IMAGE" \
     "$ROOT"
 fi
