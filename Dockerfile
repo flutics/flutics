@@ -15,12 +15,19 @@ FROM golang:1.27-alpine AS go
 RUN apk add --no-cache build-base git
 WORKDIR /src
 ENV GOTOOLCHAIN=local CGO_ENABLED=1
-ARG VERSION=0.0.0-dev
+# Release version stamped into the binary. Pass it (the release workflow and
+# scripts/build-aio.sh do); when empty the binary falls back to Go's VCS stamp,
+# but .git is excluded from this build context.
+ARG FLUTICS_VERSION=
 COPY go.mod go.sum ./
 RUN go mod download
 COPY cmd/ cmd/
 COPY internal/ internal/
-RUN go build -trimpath -ldflags="-s -w -X github.com/flutics/flutics/internal/version.Version=${VERSION}" -o /out/flutics-server ./cmd/flutics-server
+RUN VERSION_LDFLAG=""; \
+    if [ -n "${FLUTICS_VERSION}" ]; then \
+      VERSION_LDFLAG="-X github.com/flutics/flutics/internal/version.Version=${FLUTICS_VERSION}"; \
+    fi; \
+    go build -trimpath -ldflags="-s -w ${VERSION_LDFLAG}" -o /out/flutics-server ./cmd/flutics-server
 
 # 3. Runtime
 FROM alpine:3.21

@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+- **Version:** `flutics-server`, the admin UI and `flutics version` no longer report `0.0.0-dev` on real builds. `-ldflags` still wins; without it the binary reports Go's module version, then the short VCS revision (`-dirty` when uncommitted), and only then `0.0.0-dev`. The core Dockerfile takes `FLUTICS_VERSION` (empty by default) because `.git` is outside the build context.
 - **Telemetry:** installs send to the public collector (`https://telemetry.flutics.com/v1/ping`) by default. The Compose file no longer overrides it with `telemetry.flutics.example/v1/telemetry/ping`, a host that does not resolve, and an internal host such as `telemetry:18091` is only reachable inside the receiver's own stack. `FLUTICS_TELEMETRY_URL` still overrides the endpoint; installs that set it to an internal or placeholder host must unset or correct it.
 
 ## 1.9.0 — 2026-12-08

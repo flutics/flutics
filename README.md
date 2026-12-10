@@ -56,6 +56,11 @@ go build -o bin/flutics ./cmd/flutics
 FLUTICS_SEED=true ./bin/flutics-server         # http://localhost:8080
 ```
 
+Release builds stamp `-ldflags "-X github.com/flutics/flutics/internal/version.Version=v1.9.0"`.
+Without it the binaries report the module version, then the short VCS revision
+with `-dirty` for uncommitted changes, and only fall back to `0.0.0-dev` when the
+build carries neither (a tarball with `-buildvcs=false`).
+
 `scripts/dev-reset.sh` drops and re-seeds the local database and restarts the
 server in the background. For shell development, `cd web && npm run dev` serves
 the SPA on :5173 with the API proxied to :8080.
