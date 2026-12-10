@@ -48,6 +48,7 @@ type EventDelivery struct {
 // Event is the envelope carried by the queue.
 type Event struct {
 	ID          string          `json:"id"`
+	OrgID       string          `json:"org_id,omitempty"`
 	WorkspaceID string          `json:"workspace_id"`
 	AppID       string          `json:"app_id,omitempty"`
 	App         string          `json:"app,omitempty"` // app slug
