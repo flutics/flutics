@@ -260,7 +260,12 @@ jobs:
             out="dist/${bin}_${VERSION}_${GOOS}_${GOARCH}${ext}"
             CGO_ENABLED=1 GOOS="$GOOS" GOARCH="$GOARCH" \
               go build -trimpath -ldflags="$ldflags" -o "$out" "./cmd/${bin}"
-            (cd dist && sha256sum "$(basename "$out")" > "$(basename "$out").sha256")
+            # macOS has shasum but no sha256sum; both write "<hash>  <file>".
+            (cd dist && if command -v sha256sum >/dev/null 2>&1; then
+              sha256sum "$(basename "$out")" > "$(basename "$out").sha256"
+            else
+              shasum -a 256 "$(basename "$out")" > "$(basename "$out").sha256"
+            fi)
           done
           ls -la dist
 
@@ -401,7 +406,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install wheel
-        run: python3 -m pip install --disable-pip-version-check wheel
+        run: python3 -m pip install --disable-pip-version-check wheel==0.48.0
 
       - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
         with:
@@ -431,3 +436,6 @@ jobs:
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: pypi-dist
+          # A re-run after a partial upload must not fail on the files that
+          # already landed; PyPI rejects duplicate filenames forever.
+          skip-existing: true

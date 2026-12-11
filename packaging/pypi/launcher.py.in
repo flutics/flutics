@@ -17,10 +17,10 @@ def main():
         "bin",
         BINARY + (".exe" if os.name == "nt" else ""),
     )
-    if os.name != "nt" and not os.access(exe, os.X_OK):
-        os.chmod(exe, 0o755)
     argv = [exe, *sys.argv[1:]]
     try:
+        if os.name != "nt" and not os.access(exe, os.X_OK):
+            os.chmod(exe, 0o755)
         os.execv(exe, argv)
     except OSError as err:
         sys.exit("%s: cannot run %s: %s" % (BINARY, exe, err))
