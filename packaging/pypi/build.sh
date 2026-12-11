@@ -7,7 +7,10 @@
 #
 # <binaries-dir> holds flutics_<version>_<goos>_<goarch> (+ .exe on Windows) as
 # .github/workflows/release.yml builds them. Platforms without a binary are
-# skipped so a partial build can still be tested locally.
+# skipped so a partial build can still be tested locally. FLUTICS_PYPI_PACKAGES
+# (space separated, default "flutics flutics-server") limits the build to some
+# of the packages: the release publishes flutics and flutics-server from
+# separate PyPI jobs, each with its own trusted-publishing environment.
 set -euo pipefail
 
 version=${1:?usage: packaging/pypi/build.sh <version> <binaries-dir> [out-dir]}
@@ -30,7 +33,22 @@ darwin-arm64:darwin:arm64:macosx_11_0_arm64
 win32-x64:windows:amd64:win_amd64
 win32-arm64:windows:arm64:win_arm64"
 
-for bin in flutics flutics-server; do
+# Namespaced so a shell that defines PACKAGES cannot silently narrow the build,
+# and validated so a typo fails here instead of producing an empty upload.
+packages=${FLUTICS_PYPI_PACKAGES:-flutics flutics-server}
+# shellcheck disable=SC2086 # a deliberate word list
+for bin in $packages; do
+  case "$bin" in
+    flutics | flutics-server) ;;
+    *)
+      echo "unknown package: ${bin} (expected flutics or flutics-server)" >&2
+      exit 1
+      ;;
+  esac
+done
+
+# shellcheck disable=SC2086 # a deliberate word list
+for bin in $packages; do
   # flutics -> flutics_cli, flutics-server -> flutics_server_cli
   dist=${bin//-/_}
   module=${dist}_cli

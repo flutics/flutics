@@ -128,7 +128,9 @@ Origin is the source of truth; maintainers cut releases locally (forks may use
    `NPM_TOKEN` (a granular token with publish rights on `flutics` and
    `@flutics/*`) for npm with provenance, and trusted publishing for PyPI,
    which stays off until the `PYPI_PUBLISH` repository variable is `true` and
-   the `pypi` environment is added on PyPI. Without them the run logs a notice
+   the `pypi` (flutics) and `pypi-server` (flutics-server) environments are
+   added on PyPI — one environment per project, since PyPI rejects two
+   otherwise identical pending publishers. Without them the run logs a notice
    and skips that step; nothing else fails.
 3. Docker Hub (`flutics/flutics`, or the `DOCKERHUB_IMAGE` repository variable)
    mirrors the same manifest list when `DOCKERHUB_USERNAME` and
