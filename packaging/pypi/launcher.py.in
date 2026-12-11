@@ -1,0 +1,26 @@
+"""Console entry point: run the bundled @BIN@ binary with the same arguments.
+
+The binary sits next to this module in bin/; it is shipped in this wheel, not
+built at install time. os.execv hands the process (and its exit status, stdin,
+signals) straight to the Go binary.
+"""
+
+import os
+import sys
+
+BINARY = "@BIN@"
+
+
+def main():
+    exe = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "bin",
+        BINARY + (".exe" if os.name == "nt" else ""),
+    )
+    if os.name != "nt" and not os.access(exe, os.X_OK):
+        os.chmod(exe, 0o755)
+    argv = [exe, *sys.argv[1:]]
+    try:
+        os.execv(exe, argv)
+    except OSError as err:
+        sys.exit("%s: cannot run %s: %s" % (BINARY, exe, err))

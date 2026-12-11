@@ -1,0 +1,28 @@
+{
+  "name": "flutics",
+  "version": "0.0.0",
+  "description": "Flutics CLI",
+  "homepage": "https://github.com/flutics/flutics",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/flutics/flutics.git"
+  },
+  "bugs": "https://github.com/flutics/flutics/issues",
+  "bin": {
+    "flutics": "bin/flutics.js"
+  },
+  "files": [
+    "bin/flutics.js"
+  ],
+  "engines": {
+    "node": ">=16"
+  },
+  "optionalDependencies": {
+    "@flutics/flutics-linux-x64": "0.0.0",
+    "@flutics/flutics-linux-arm64": "0.0.0",
+    "@flutics/flutics-darwin-x64": "0.0.0",
+    "@flutics/flutics-darwin-arm64": "0.0.0",
+    "@flutics/flutics-win32-x64": "0.0.0",
+    "@flutics/flutics-win32-arm64": "0.0.0"
+  }
+}

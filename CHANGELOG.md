@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- **Installers:** `npm i -g flutics`, `npm i -g flutics-server`, `pip install flutics`, `pip install flutics-server` and `uv tool install flutics` now install the CLI and the server. Releases build both binaries for linux, darwin and windows on amd64/arm64, attach them (and `.sha256`) to the GitHub Release, and publish npm packages with provenance plus per-platform wheels. npm needs `NPM_TOKEN`; PyPI uses trusted publishing and stays off until the `PYPI_PUBLISH` repository variable is `true`. The generators live in `packaging/npm` and `packaging/pypi`.
+
 ### Fixed
 - **Events:** the outbox persister applies the event's own org (`flutics.org_id`) before inserting into `flutics.events`, so `action.executed` events from system, agent and MCP runs persist under forced RLS instead of failing with `42501` on every delivery until dead-lettered. Events now carry `org_id`; older rows resolve it from their workspace. Poison events still dead-letter after the retry schedule.
 - **Version:** `flutics-server`, the admin UI and `flutics version` no longer report `0.0.0-dev` on real builds. `-ldflags` still wins; without it the binary reports Go's module version, then the short VCS revision (`-dirty` when uncommitted), and only then `0.0.0-dev`. The core Dockerfile takes `FLUTICS_VERSION` (empty by default) because `.git` is outside the build context.

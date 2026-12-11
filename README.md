@@ -78,6 +78,24 @@ make test-db PKGS="./internal/core/..."   # template DB clone; does not start Po
 
 Do not bypass hooks with `git commit --no-verify`.
 
+### CLI (npm, PyPI)
+
+`flutics` (CLI and MCP server) and `flutics-server` are published for Linux,
+macOS and Windows on x64 and arm64:
+
+```bash
+npm i -g flutics flutics-server        # or: npx flutics version
+pip install flutics flutics-server     # or: uv tool install flutics
+flutics version && flutics-server -version
+```
+
+Nothing is compiled at install time. The npm packages are shims around an
+optional per-platform package (`@flutics/flutics-linux-x64`, …); pip installs a
+platform wheel that bundles the same Go binary. The Linux binaries are static
+(musl), so they run without a matching glibc. The installers are generated in
+[`packaging/npm`](packaging/npm) and [`packaging/pypi`](packaging/pypi) from the
+release binaries; the GitHub Release carries the same files plus `.sha256`.
+
 ### Release (maintainers)
 
 Origin is the source of truth; maintainers cut releases locally (forks may use
@@ -90,10 +108,20 @@ Origin is the source of truth; maintainers cut releases locally (forks may use
    it builds the all-in-one image for `linux/amd64`, pushes `X.Y.Z`, `X.Y`, `X`
    and `latest` to `ghcr.io/<owner>/flutics`, pulls the pushed image back and runs
    the Playwright smoke test, then creates the GitHub Release with the matching
-   `CHANGELOG.md` section. Only tags trigger it, so bumping `VERSION` on `main`
-   does not start a second run. arm64 is not built; the Dockerfile stages are
-   ready for it (`FROM --platform=$BUILDPLATFORM` plus `GOOS`/`GOARCH`), so it can
-   be added back as a cross-compiled platform without QEMU emulation.
+   `CHANGELOG.md` section. It also cross-compiles `flutics` and `flutics-server`
+   for linux, darwin and windows on amd64/arm64 (zig as the cgo toolchain, one
+   matrix job per target) and attaches them with `.sha256` files. Only tags
+   trigger it, so bumping `VERSION` on `main` does not start a second run. The
+   container is still amd64 only; the Dockerfile stages are ready for arm64
+   (`FROM --platform=$BUILDPLATFORM` plus `GOOS`/`GOARCH`), so it can be added
+   back as a cross-compiled platform without QEMU emulation.
+
+   The same tag publishes the installers when they are configured:
+   `NPM_TOKEN` (a granular token with publish rights on `flutics` and
+   `@flutics/*`) for npm with provenance, and trusted publishing for PyPI,
+   which stays off until the `PYPI_PUBLISH` repository variable is `true` and
+   the `pypi` environment is added on PyPI. Without them the run logs a notice
+   and skips that step; nothing else fails.
 3. Docker Hub (`flutics/flutics`, or the `DOCKERHUB_IMAGE` repository variable)
    mirrors the same manifest list when `DOCKERHUB_USERNAME` and
    `DOCKERHUB_TOKEN` are set. Without them, or to publish from your machine,
@@ -203,7 +231,7 @@ workflows.
 | [`go.yml`](.github/workflows/go.yml) | every PR and `main` push | `go vet ./...` and `go test ./... -count=1` with a Postgres 16 service (`FLUTICS_TEST_DATABASE_URL`) |
 | [`migrations.yml`](.github/workflows/migrations.yml) | `internal/db/**` changes | Postgres 16 migration integration and server `-migrate` smoke |
 | [`pr-image.yml`](.github/workflows/pr-image.yml) | pull request | Builds the server image (`Dockerfile`), then the all-in-one image (`Dockerfile.aio`) `FROM` it, smoke-testing each with `scripts/e2e-docker.sh`, and for same-repo PRs pushes the all-in-one image to `ghcr.io/<owner>/flutics:pr-<number>` with the pull command in a PR comment |
-| [`release.yml`](.github/workflows/release.yml) | `v*` tag, or `VERSION` on `main` | Server and all-in-one images to GHCR (mirrored to Docker Hub when its secrets exist), smoke-tested after the push; GitHub Release from `CHANGELOG.md` on tags |
+| [`release.yml`](.github/workflows/release.yml) | `v*` tag, or `VERSION` on `main` | Server and all-in-one images to GHCR (mirrored to Docker Hub when its secrets exist), smoke-tested after the push; GitHub Release from `CHANGELOG.md` with CLI binaries for all six platforms, plus the npm and PyPI packages |
 | [`site.yml`](.github/workflows/site.yml) | `site/**` on `main` or a PR | Builds the marketing site and deploys it to Cloudflare Pages: production on `main`, a preview URL on PRs (skipped when the Cloudflare secrets are absent) |
 
 The smoke test signs in to the image and fails on page or console errors. Set

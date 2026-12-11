@@ -1,0 +1,20 @@
+{
+  "name": "@flutics/@NAME@",
+  "version": "0.0.0",
+  "description": "Binary for @BIN@ on @OS@ @CPU@",
+  "homepage": "https://github.com/flutics/flutics",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/flutics/flutics.git"
+  },
+  "os": [
+    "@OS@"
+  ],
+  "cpu": [
+    "@CPU@"
+  ],
+  "files": [
+    "bin"
+  ],
+  "preferUnplugged": true
+}

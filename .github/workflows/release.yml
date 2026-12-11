@@ -4,8 +4,12 @@ name: Release
 # smoke-test the pushed image, and create a GitHub Release from CHANGELOG.md when
 # the ref is a vX.Y.Z tag.
 #
-# arm64 is not built here. A v* tag therefore produces exactly one run: the
-# VERSION-change trigger was removed because bumping VERSION on main commonly
+# The same tag builds the flutics and flutics-server binaries for linux, darwin
+# and windows on amd64/arm64, attaches them to the GitHub Release, and publishes
+# the npm packages and the PyPI wheels (see the binaries, npm and pypi jobs).
+#
+# The Docker image is amd64 only. A v* tag therefore produces exactly one run:
+# the VERSION-change trigger was removed because bumping VERSION on main commonly
 # happened just before tagging, starting a second, redundant release run.
 #
 # Docker Hub (flutics/flutics) is published from a maintainer machine with
@@ -178,12 +182,42 @@ jobs:
           path: web/test-results/
           if-no-files-found: ignore
 
-  cli:
-    name: CLI binaries
+  # Cross-compiled from Linux with zig as the C toolchain wherever zig carries
+  # the target's libc (Linux musl, Windows gnu). CGO cannot be turned off
+  # (internal/manifest needs pg_query_go), and zig has no macOS SDK to link
+  # against, so darwin is built on native macOS runners instead.
+  binaries:
+    name: Binaries ${{ matrix.goos }}/${{ matrix.goarch }}
     needs: image
     if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+            runner: ubuntu-latest
+            zig: x86_64-linux-musl
+          - goos: linux
+            goarch: arm64
+            runner: ubuntu-latest
+            zig: aarch64-linux-musl
+          - goos: darwin
+            goarch: amd64
+            runner: macos-15-intel
+          - goos: darwin
+            goarch: arm64
+            runner: macos-15
+          - goos: windows
+            goarch: amd64
+            runner: ubuntu-latest
+            zig: x86_64-windows-gnu
+          - goos: windows
+            goarch: arm64
+            runner: ubuntu-latest
+            zig: aarch64-windows-gnu
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
@@ -191,10 +225,8 @@ jobs:
         with:
           go-version-file: go.mod
 
-      # The manifest SQL parser (pg_query) needs cgo, so cross-compilation uses
-      # zig cc as the C toolchain instead of CGO_ENABLED=0 (which cannot build
-      # internal/manifest).
       - name: Install zig
+        if: matrix.zig != ''
         run: |
           set -eu
           ZIG_VERSION=0.13.0
@@ -205,49 +237,41 @@ jobs:
       - name: Build
         env:
           VERSION: ${{ needs.image.outputs.version }}
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          ZIG_TARGET: ${{ matrix.zig }}
         run: |
           set -eu
           mkdir -p dist
-          # Linux only: zig targets the C toolchain cleanly. macOS binaries need
-          # the macOS SDK, which is not licensed for cross-export from Linux, so
-          # they are built by the macOS runner job below.
-          #
-          # Static musl, not glibc: the manifest parser forces cgo, so a gnu build
+          ldflags="-s -w -X github.com/flutics/flutics/internal/version.Version=${VERSION}"
+          # Static musl on Linux, not glibc: cgo is mandatory, so a gnu build
           # would need a matching glibc on the user's machine. A static binary
-          # runs on any Linux without a libc in sight (verified: 29 MB, 'not a
-          # dynamic executable').
-          for goarch in amd64; do
-            out="dist/flutics_${VERSION}_linux_${goarch}"
-            # zig names the targets x86_64 and aarch64; 'arm64-linux-musl' is
-            # rejected with "UnknownArchitecture".
-            case "$goarch" in
-              amd64) zarch=x86_64 ;;
-              arm64) zarch=aarch64 ;;
-            esac
-            CGO_ENABLED=1 GOOS=linux GOARCH="$goarch" \
-              CC="zig cc -target ${zarch}-linux-musl" \
-              CXX="zig c++ -target ${zarch}-linux-musl" \
-              go build -trimpath \
-              -ldflags="-s -w -linkmode external -extldflags -static -X github.com/flutics/flutics/internal/version.Version=${VERSION}" \
-              -o "$out" ./cmd/flutics
-            (cd dist && shasum -a 256 "flutics_${VERSION}_linux_${goarch}" > "flutics_${VERSION}_linux_${goarch}.sha256")
+          # runs on any Linux (manylinux wheels, npm) without a libc in sight.
+          if [ "$GOOS" = linux ]; then
+            ldflags="$ldflags -linkmode external -extldflags -static"
+          fi
+          if [ -n "${ZIG_TARGET:-}" ]; then
+            export CC="zig cc -target ${ZIG_TARGET}"
+            export CXX="zig c++ -target ${ZIG_TARGET}"
+          fi
+          ext=""
+          if [ "$GOOS" = windows ]; then ext=".exe"; fi
+          for bin in flutics flutics-server; do
+            out="dist/${bin}_${VERSION}_${GOOS}_${GOARCH}${ext}"
+            CGO_ENABLED=1 GOOS="$GOOS" GOARCH="$GOARCH" \
+              go build -trimpath -ldflags="$ldflags" -o "$out" "./cmd/${bin}"
+            (cd dist && sha256sum "$(basename "$out")" > "$(basename "$out").sha256")
           done
           ls -la dist
 
       - uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08 # v4.6.0
         with:
-          name: flutics-cli
+          name: flutics-binaries-${{ matrix.goos }}-${{ matrix.goarch }}
           path: dist/*
-
-  # macOS CLI builds are disabled: this repo is private, and macOS runners
-  # require a paid plan. The job was never assigned a runner (v1.8.4/v1.8.5:
-  # cancelled with 0 steps), and continue-on-error made that look like success.
-  # Re-enable when the repo is public or a macOS runner is available. Until
-  # then releases ship Linux binaries only; build from source on macOS.
 
   release:
     name: GitHub Release
-    needs: [image, smoke, cli]
+    needs: [image, smoke, binaries]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
@@ -255,7 +279,8 @@ jobs:
 
       - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
         with:
-          name: flutics-cli
+          pattern: flutics-binaries-*
+          merge-multiple: true
           path: dist
 
       - name: Extract release notes
@@ -295,3 +320,114 @@ jobs:
               --verify-tag \
               dist/*
           fi
+
+  # `npm i -g flutics` / `npm i -g flutics-server` (and npx) pull the platform
+  # package that matches os/arch. Platform packages are published first: the
+  # shims only depend on them optionally, so the other platforms install as
+  # no-ops.
+  npm:
+    name: Publish to npm
+    needs: [image, binaries]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write # npm provenance
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "20"
+          registry-url: https://registry.npmjs.org
+
+      - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          pattern: flutics-binaries-*
+          merge-multiple: true
+          path: dist
+
+      - name: Pack
+        env:
+          VERSION: ${{ needs.image.outputs.version }}
+        run: packaging/npm/build.sh "$VERSION" dist npm-dist
+
+      - name: Check npm token
+        id: token
+        env:
+          TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -n "$TOKEN" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::NPM_TOKEN is not set; skipped the npm publish. The tarballs are in the npm-dist artifact of a local run of packaging/npm/build.sh."
+          fi
+
+      - name: Publish
+        if: steps.token.outputs.ready == 'true'
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          VERSION: ${{ needs.image.outputs.version }}
+        run: |
+          set -eu
+          while read -r name tgz; do
+            if npm view "${name}@${VERSION}" version >/dev/null 2>&1; then
+              echo "${name}@${VERSION} is already published"
+              continue
+            fi
+            npm publish "$tgz" --provenance --access public
+          done < npm-dist/npm-packages.txt
+
+  # `pip install flutics` / `pip install flutics-server` with trusted publishing:
+  # no API token, OIDC only. Publishing stays off until the PYPI_PUBLISH
+  # repository variable is "true" and the pypi environment exists on PyPI.
+  pypi:
+    name: Publish to PyPI
+    needs: [image, binaries]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write # trusted publishing
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Install wheel
+        run: python3 -m pip install --disable-pip-version-check wheel
+
+      - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          pattern: flutics-binaries-*
+          merge-multiple: true
+          path: dist
+
+      - name: Build wheels
+        env:
+          VERSION: ${{ needs.image.outputs.version }}
+        run: packaging/pypi/build.sh "$VERSION" dist pypi-dist
+
+      - name: Check PyPI publishing
+        id: check
+        env:
+          ENABLED: ${{ vars.PYPI_PUBLISH }}
+        run: |
+          if [ "$ENABLED" = "true" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::PyPI publishing is not enabled. Set the PYPI_PUBLISH repository variable to \"true\" once the pypi environment is configured on PyPI for trusted publishing."
+          fi
+
+      - name: Publish
+        if: steps.check.outputs.ready == 'true'
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: pypi-dist
