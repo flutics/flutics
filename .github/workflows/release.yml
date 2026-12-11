@@ -6,7 +6,7 @@ name: Release
 #
 # The same tag builds the flutics and flutics-server binaries for linux, darwin
 # and windows on amd64/arm64, attaches them to the GitHub Release, and publishes
-# the npm packages and the PyPI wheels (see the binaries, npm and pypi jobs).
+# the npm and the two PyPI jobs (pypi, pypi-server).
 #
 # The Docker image is amd64 only. A v* tag therefore produces exactly one run:
 # the VERSION-change trigger was removed because bumping VERSION on main commonly
@@ -387,8 +387,9 @@ jobs:
 
   # `pip install flutics` / `pip install flutics-server` with trusted publishing:
   # no API token, OIDC only. Each package publishes from its own job because a
-  # trusted publisher is matched on the workflow *and* its environment, and PyPI
-  # rejects two otherwise identical pending publishers for the same project, so
+  # trusted publisher is identified by owner/repo + workflow file + environment,
+  # and PyPI refuses a configuration that is already in use -- including when
+  # another project holds it, so the two projects need two environments:
   # `pypi` carries flutics and `pypi-server` carries flutics-server.
   # Publishing stays off until the PYPI_PUBLISH repository variable is "true"
   # and both environments exist on PyPI.
@@ -421,7 +422,7 @@ jobs:
       - name: Build wheels
         env:
           VERSION: ${{ needs.image.outputs.version }}
-          PACKAGES: flutics
+          FLUTICS_PYPI_PACKAGES: flutics
         run: packaging/pypi/build.sh "$VERSION" dist pypi-dist
 
       - name: Check PyPI publishing
@@ -474,7 +475,7 @@ jobs:
       - name: Build wheels
         env:
           VERSION: ${{ needs.image.outputs.version }}
-          PACKAGES: flutics-server
+          FLUTICS_PYPI_PACKAGES: flutics-server
         run: packaging/pypi/build.sh "$VERSION" dist pypi-dist
 
       - name: Check PyPI publishing
