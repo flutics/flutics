@@ -72,6 +72,7 @@ Name: $bin
 Version: $version
 Summary: $summary
 Home-page: https://github.com/flutics/flutics
+License: Elastic-2.0
 Requires-Python: >=3.8
 Description-Content-Type: text/markdown
 

@@ -2,6 +2,7 @@
   "name": "flutics-server",
   "version": "0.0.0",
   "description": "Flutics server",
+  "license": "Elastic-2.0",
   "homepage": "https://github.com/flutics/flutics",
   "repository": {
     "type": "git",

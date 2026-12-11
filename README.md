@@ -1722,3 +1722,7 @@ Settings. Upgrade every instance before rotating.
 | `FLUTICS_MANAGED_POLICY` | `self` (default); `operator` reserved for cloud-managed cells (locks instance settings UI in a later release). Default `self` preserves today’s behavior. |
 | `FLUTICS_OPERATOR_LOG_STORE` | on when Postgres is available; set `off` to skip persisting operator logs. Captures `http.access` and ERROR logs via a slog tee (secrets redacted; no bodies). |
 | `FLUTICS_OPERATOR_LOG_RETENTION_DAYS` | 7; trims operator log rows by age and caps at 50k rows. |
+
+## License
+
+Flutics is source-available under the [Elastic License 2.0](https://www.elastic.co/licensing/elastic-license); the full text is in [LICENSE](LICENSE).

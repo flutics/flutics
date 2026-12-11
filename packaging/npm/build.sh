@@ -18,6 +18,8 @@ binaries=${2:?usage: packaging/npm/build.sh <version> <binaries-dir> [out-dir]}
 out=${3:-$PWD/npm-dist}
 
 root=$(cd "$(dirname "$0")" && pwd)
+license=$(cd "$root/../.." && pwd)/LICENSE
+[ -f "$license" ] || { echo "missing $license" >&2; exit 1; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$out"
@@ -54,6 +56,7 @@ for bin in flutics flutics-server; do
       mkdir -p "$dir/bin"
       cp "$src" "$dir/bin/$file"
       chmod 755 "$dir/bin/$file"
+      cp "$license" "$dir/LICENSE"
       sed -e "s/@NAME@/$bin-$key/" \
           -e "s/@BIN@/$bin/" \
           -e "s/@OS@/${key%-*}/" \
@@ -69,6 +72,7 @@ for bin in flutics flutics-server; do
   dir="$work/$bin"
   mkdir -p "$dir/bin"
   cp "$root/$bin/bin/"*.js "$dir/bin/"
+  cp "$license" "$dir/LICENSE"
   sed "s/\"0.0.0\"/\"$version\"/" "$root/$bin/package.json" > "$dir/package.json"
   (cd "$dir" && pack)
 done
