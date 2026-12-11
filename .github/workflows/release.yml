@@ -386,10 +386,14 @@ jobs:
           done < npm-dist/npm-packages.txt
 
   # `pip install flutics` / `pip install flutics-server` with trusted publishing:
-  # no API token, OIDC only. Publishing stays off until the PYPI_PUBLISH
-  # repository variable is "true" and the pypi environment exists on PyPI.
+  # no API token, OIDC only. Each package publishes from its own job because a
+  # trusted publisher is matched on the workflow *and* its environment, and PyPI
+  # rejects two otherwise identical pending publishers for the same project, so
+  # `pypi` carries flutics and `pypi-server` carries flutics-server.
+  # Publishing stays off until the PYPI_PUBLISH repository variable is "true"
+  # and both environments exist on PyPI.
   pypi:
-    name: Publish to PyPI
+    name: Publish flutics to PyPI
     needs: [image, binaries]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
@@ -417,6 +421,7 @@ jobs:
       - name: Build wheels
         env:
           VERSION: ${{ needs.image.outputs.version }}
+          PACKAGES: flutics
         run: packaging/pypi/build.sh "$VERSION" dist pypi-dist
 
       - name: Check PyPI publishing
@@ -428,7 +433,60 @@ jobs:
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::PyPI publishing is not enabled. Set the PYPI_PUBLISH repository variable to \"true\" once the pypi environment is configured on PyPI for trusted publishing."
+            echo "::notice::PyPI publishing is not enabled. Set the PYPI_PUBLISH repository variable to \"true\" once the pypi and pypi-server environments are configured on PyPI for trusted publishing."
+          fi
+
+      - name: Publish
+        if: steps.check.outputs.ready == 'true'
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: pypi-dist
+          # A re-run after a partial upload must not fail on the files that
+          # already landed; PyPI rejects duplicate filenames forever.
+          skip-existing: true
+
+  pypi-server:
+    name: Publish flutics-server to PyPI
+    needs: [image, binaries]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: pypi-server
+    permissions:
+      contents: read
+      id-token: write # trusted publishing
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Install wheel
+        run: python3 -m pip install --disable-pip-version-check wheel==0.48.0
+
+      - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          pattern: flutics-binaries-*
+          merge-multiple: true
+          path: dist
+
+      - name: Build wheels
+        env:
+          VERSION: ${{ needs.image.outputs.version }}
+          PACKAGES: flutics-server
+        run: packaging/pypi/build.sh "$VERSION" dist pypi-dist
+
+      - name: Check PyPI publishing
+        id: check
+        env:
+          ENABLED: ${{ vars.PYPI_PUBLISH }}
+        run: |
+          if [ "$ENABLED" = "true" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::PyPI publishing is not enabled. Set the PYPI_PUBLISH repository variable to \"true\" once the pypi and pypi-server environments are configured on PyPI for trusted publishing."
           fi
 
       - name: Publish
