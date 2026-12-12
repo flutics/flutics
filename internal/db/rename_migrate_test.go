@@ -20,8 +20,8 @@ const legacyWSSlug = "rename-ws"
 // from is not reachable from CI clones after the history rewrite.
 const legacyMigrationsDir = "testdata/legacy_migrations"
 
-// Applies pre-rename embedded migrations (meadow names) into an empty database.
-func migrateOriginMain(t *testing.T, ctx context.Context, url string) *pgx.Conn {
+// Applies the pre-rename (meadow) migrations from testdata into an empty database.
+func migrateLegacyMeadow(t *testing.T, ctx context.Context, url string) *pgx.Conn {
 	t.Helper()
 	ents, err := os.ReadDir(legacyMigrationsDir)
 	if err != nil {
@@ -93,7 +93,7 @@ func TestMigrateRenamesMeadowSchema(t *testing.T) {
 		t.Skip(testdb.NoDatabaseMsg)
 	}
 	url := testpg.Create(t, admin, "rename")
-	legacy := migrateOriginMain(t, ctx, url)
+	legacy := migrateLegacyMeadow(t, ctx, url)
 	legacy.Close(ctx)
 
 	pool, err := db.Open(ctx, url)
