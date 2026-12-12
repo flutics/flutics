@@ -664,11 +664,12 @@ integrations:
 - **Inbound.** `POST /_cell/v1/integrations/events` with a verified `meta`
   delivery runs the declared action as `current_user_kind() = 'hook'` with
   `{"account_id", "delivery_id", "event"}`. `event` is one Meta `entry`
-  object, unchanged. The cell stores `(org, app, provider, delivery_id)` in
-  `flutics.integration_events` (migration `0074`), so a broker retry is
-  delivered once; ids are pruned after 7 days. Return an error from the action
-  to let the control plane retry. Route by the account id inside the action,
-  for example against the app's `channels.external_account_id`.
+  object, unchanged. The cell records `(org, app, provider, delivery_id)` in
+  `flutics.integration_events` (migration `0074`) after the action succeeds, so
+  a broker retry is skipped; ids are pruned after 7 days. A failed action is
+  retried, so keep the action idempotent too (for example on the Meta message
+  id). Route by the account id inside the action, for example against the app's
+  `channels.external_account_id`.
 - **Outbound.** `POST /api/v1/w/{ws}/apps/{slug}/integrations/meta/messages`
   with an app token and `{"account_id","recipient_id","text"}` (numeric Meta
   ids, text up to 1000 bytes) returns `{"message_id"}`. It requires the

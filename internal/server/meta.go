@@ -13,6 +13,7 @@ import (
 	"github.com/flutics/flutics/internal/cpintegrations"
 	"github.com/flutics/flutics/internal/manifest"
 	"github.com/flutics/flutics/internal/org"
+	"github.com/flutics/flutics/internal/rbac"
 )
 
 // metaProvider is the connections broker provider for Instagram DMs.
@@ -38,8 +39,8 @@ func (s *Server) integrationsClient() *cpintegrations.Client {
 
 // handleMetaEvent delivers one verified broker event to every installed app of
 // the org that declares the meta integration. It is idempotent on the broker
-// delivery id and returns an error only when the event was not stored, so the
-// control plane retries.
+// delivery id: the id is recorded only after the action succeeds, so a crash or
+// a failed action is retried instead of being marked delivered.
 func (s *Server) handleMetaEvent(ctx context.Context, orgID org.ID, d cell.IntegrationDelivery) error {
 	if d.Provider != metaProvider {
 		return nil
@@ -76,19 +77,20 @@ func (s *Server) handleMetaEvent(ctx context.Context, orgID org.ID, d cell.Integ
 	}
 	args := map[string]any{"account_id": d.AccountID, "delivery_id": d.DeliveryID, "event": json.RawMessage(d.Event)}
 	for _, t := range targets {
-		tag, err := s.Svc.DB.Exec(ctx, `insert into flutics.integration_events (org_id, app_id, provider, delivery_id)
-			values ($1,$2,$3,$4) on conflict do nothing`, orgID.String(), t.appID, d.Provider, d.DeliveryID)
-		if err != nil {
+		var done bool
+		if err := s.Svc.DB.QueryRow(ctx, `select exists(select 1 from flutics.integration_events
+			where org_id = $1 and app_id = $2 and provider = $3 and delivery_id = $4)`,
+			orgID.String(), t.appID, d.Provider, d.DeliveryID).Scan(&done); err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
+		if done {
 			continue
 		}
 		if _, err := s.Svc.RunAction(ctx, t.appID, t.action, args, core.HookIdentity(), nil); err != nil {
-			// Let the next broker retry handle it again.
-			_, _ = s.Svc.DB.Exec(ctx, `delete from flutics.integration_events
-				where org_id = $1 and app_id = $2 and provider = $3 and delivery_id = $4`,
-				orgID.String(), t.appID, d.Provider, d.DeliveryID)
+			return err
+		}
+		if _, err := s.Svc.DB.Exec(ctx, `insert into flutics.integration_events (org_id, app_id, provider, delivery_id)
+			values ($1,$2,$3,$4) on conflict do nothing`, orgID.String(), t.appID, d.Provider, d.DeliveryID); err != nil {
 			return err
 		}
 	}
@@ -114,6 +116,15 @@ func (s *Server) metaSend(c *Ctx) error {
 		return err
 	}
 	ctx := c.R.Context()
+	perms, err := rbac.Effective(ctx, s.Svc.DB, c.P.UserID, a.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	// A share lets someone use the app, but sending an external message is an
+	// operator action; require the workspace permission itself.
+	if !perms.Has(rbac.AppsExecute) {
+		return &core.Error{Status: 403, Msg: "missing permission " + rbac.AppsExecute}
+	}
 	var raw []byte
 	if err := s.Svc.DB.QueryRow(ctx, `select v.manifest from flutics.apps a
 		join flutics.app_versions v on v.id = a.current_version_id where a.id = $1`, a.ID).Scan(&raw); err != nil {

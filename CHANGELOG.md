@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Added
-- **Meta connections (cell mode):** the cell handles verified `meta` events from the control plane's connections broker and delivers each one once, per installed app that declares `integrations: [{provider: meta, action}]` (migration `0074`; the action runs as `current_user_kind() = 'hook'` with `{account_id, delivery_id, event}`). Apps that declare `permissions: [integrations:send]` can send a DM through the broker with `POST /api/v1/w/{ws}/apps/{slug}/integrations/meta/messages` or the SDK's `sendMetaMessage`; the EdDSA assertion and Meta token stay in the cell and control plane. Requests without the manifest permission or `apps:execute` are rejected.
+- **Meta connections (cell mode):** the cell handles verified `meta` events from the control plane's connections broker and skips repeats of a `delivery_id` per installed app that declares `integrations: [{provider: meta, action}]` (migration `0074`; the action runs as `current_user_kind() = 'hook'` with `{account_id, delivery_id, event}`). Apps that declare `permissions: [integrations:send]` can send a DM through the broker with `POST /api/v1/w/{ws}/apps/{slug}/integrations/meta/messages` or the SDK's `sendMetaMessage`; the EdDSA assertion and Meta token stay in the cell and control plane. Sending needs `apps:execute`; a share is not enough. Requests without the manifest permission are rejected.
 
 ## 1.9.1 — 2026-12-12
 

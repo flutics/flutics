@@ -97,6 +97,27 @@ func TestMetaInboundDeliveredOnce(t *testing.T) {
 	if n != 2 {
 		t.Fatalf("stored %d events, want 2 (the retry must not duplicate)", n)
 	}
+
+	// A failed action must not leave a delivery marker behind: the retry runs it.
+	table := manifest.QuoteIdent(schema) + ".events"
+	_, err := e.svc.DB.Exec(ictx, `alter table `+table+` rename to events_meta_off`)
+	must(t, err)
+	d.DeliveryID, d.Event = "d3", json.RawMessage(`{"id":"1784","messaging":[]}`)
+	if err := e.server.handleMetaEvent(ictx, orgID, d); err == nil {
+		t.Fatal("a missing table must fail the delivery")
+	}
+	var marked int
+	must(t, e.svc.DB.QueryRow(ictx, `select count(*) from flutics.integration_events where delivery_id = 'd3'`).Scan(&marked))
+	if marked != 0 {
+		t.Fatalf("failed delivery was marked processed (%d rows)", marked)
+	}
+	_, err = e.svc.DB.Exec(ictx, `alter table `+manifest.QuoteIdent(schema)+`.events_meta_off rename to events`)
+	must(t, err)
+	must(t, e.server.handleMetaEvent(ictx, orgID, d))
+	must(t, e.svc.DB.QueryRow(ictx, `select count(*) from `+table).Scan(&n))
+	if n != 3 {
+		t.Fatalf("retry after failure stored %d events, want 3", n)
+	}
 }
 
 func TestMetaSendRequiresAppPermission(t *testing.T) {
@@ -172,5 +193,24 @@ func TestMetaSendRequiresAppPermission(t *testing.T) {
 	if st := vrt.do("POST", scopedAppAPI("ws-a", "meta-send", "/integrations/meta/messages"),
 		map[string]any{"account_id": "1784", "recipient_id": "42", "text": "hello"}, nil); st != 403 {
 		t.Fatalf("user without apps:execute: %d", st)
+	}
+
+	// A share lets the outsider open the app but not send an external message.
+	must(t, e.svc.SetSharingEnabled(ctx, e.wsA.ID, true))
+	if st := e.login("admin").do("POST", scopedAppAPI("ws-a", "meta-send", "/shares"),
+		map[string]any{"subject_type": "user", "subject_id": e.users["outsider"].ID}, nil); st != 200 {
+		t.Fatalf("share: %d", st)
+	}
+	var stok struct {
+		Token string `json:"token"`
+	}
+	if st := e.login("outsider").do("POST", scopedAppAPI("ws-a", "meta-send", "/token"), nil, &stok); st != 200 {
+		t.Fatalf("share token: %d", st)
+	}
+	srt := e.anon()
+	srt.bearer = stok.Token
+	if st := srt.do("POST", scopedAppAPI("ws-a", "meta-send", "/integrations/meta/messages"),
+		map[string]any{"account_id": "1784", "recipient_id": "42", "text": "hello"}, nil); st != 403 {
+		t.Fatalf("share recipient sent a message: %d", st)
 	}
 }

@@ -183,7 +183,7 @@ export const queue = {
  * account; the app never sees the Meta token. Resolves to { message_id }.
  */
 export function sendMetaMessage(accountId, recipientId, text) {
-  return call('integrations/meta', 'messages', { account_id: accountId, recipient_id: recipientId, text });
+  return call('integrations/meta', 'messages', { account_id: String(accountId), recipient_id: String(recipientId), text });
 }
 
 async function recordCall(method, table, id, body, cid) {
