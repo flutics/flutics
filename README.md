@@ -1,5 +1,10 @@
 # Flutics
 
+[![Release](https://img.shields.io/github/v/release/flutics/flutics?label=release)](https://github.com/flutics/flutics/releases/latest)
+[![npm](https://img.shields.io/npm/v/flutics?label=npm)](https://www.npmjs.com/package/flutics)
+[![PyPI](https://img.shields.io/pypi/v/flutics?label=pypi)](https://pypi.org/project/flutics/)
+[![License: ELv2](https://img.shields.io/badge/license-ELv2-blue)](LICENSE)
+
 Internal apps with a declarative backend. An app is a `flutics.yaml` manifest
 (tables with row-level security, typed parameterized queries, actions, data
 sharing contracts) plus a small React + antd bundle. Flutics migrates the schema,
