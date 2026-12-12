@@ -13,6 +13,7 @@ skip_path() {
     internal/db/migrations/*_rename_to_flutics.sql) return 0 ;;
     internal/db/db.go) return 0 ;;
     internal/db/rename_migrate_test.go) return 0 ;;
+    internal/db/testdata/legacy_migrations/*) return 0 ;;
     docs/upgrade-0.9.md) return 0 ;;
   esac
   case "$f" in
@@ -152,6 +153,6 @@ if [[ -f "$sf" ]] && grep -q 't.Fatalf("%s: %v", q\[:30\], err)' "$sf" && ! grep
   perl -0777 -i -pe 's/(\t"net\/url"\n)(\t"testing"\n)/$1\t"strings"\n$2/ unless /"strings"/s; s/if _, err := conn.Exec\(ctx, q\); err != nil \{\n\t\t\tconn.Close\(ctx\)\n\t\t\tt.Fatalf/if _, err := conn.Exec(ctx, q); err != nil {\n\t\t\tconn.Close(ctx)\n\t\t\tif strings.Contains(err.Error(), "SET ROLE") {\n\t\t\t\tt.Skip(testdb.NoDatabaseMsg)\n\t\t\t}\n\t\t\tt.Fatalf/s' "$sf"
 fi
 
-count=$(git grep -n -i meadow -- . ':!CHANGELOG*' ':!scripts/rename-to-flutics.sh' ':!internal/db/migrations/*_rename_to_flutics.sql' ':!internal/db/db.go' ':!internal/db/rename_migrate_test.go' ':!docs/upgrade-0.9.md' 2>/dev/null | wc -l | tr -d " ")
+count=$(git grep -n -i meadow -- . ':!CHANGELOG*' ':!scripts/rename-to-flutics.sh' ':!internal/db/migrations/*_rename_to_flutics.sql' ':!internal/db/db.go' ':!internal/db/rename_migrate_test.go' ':!internal/db/testdata/legacy_migrations/*' ':!docs/upgrade-0.9.md' 2>/dev/null | wc -l | tr -d " ")
 echo "remaining meadow references: $count"
-git grep -n -i meadow -- . ':!CHANGELOG*' ':!scripts/rename-to-flutics.sh' ':!internal/db/migrations/*_rename_to_flutics.sql' ':!internal/db/db.go' ':!internal/db/rename_migrate_test.go' ':!docs/upgrade-0.9.md' 2>/dev/null || true
+git grep -n -i meadow -- . ':!CHANGELOG*' ':!scripts/rename-to-flutics.sh' ':!internal/db/migrations/*_rename_to_flutics.sql' ':!internal/db/db.go' ':!internal/db/rename_migrate_test.go' ':!internal/db/testdata/legacy_migrations/*' ':!docs/upgrade-0.9.md' 2>/dev/null || true
