@@ -177,6 +177,15 @@ export const queue = {
   },
 };
 
+/**
+ * Send an Instagram DM through the control plane's connections broker.
+ * Needs `permissions: [integrations:send]` in the manifest and a connected
+ * account; the app never sees the Meta token. Resolves to { message_id }.
+ */
+export function sendMetaMessage(accountId, recipientId, text) {
+  return call('integrations/meta', 'messages', { account_id: accountId, recipient_id: recipientId, text });
+}
+
 async function recordCall(method, table, id, body, cid) {
   const t = await token();
   const res = await fetch(`${cfg.api}/records/${encodeURIComponent(table)}/${encodeURIComponent(id)}/comments${cid ? `/${encodeURIComponent(cid)}` : ''}`, {

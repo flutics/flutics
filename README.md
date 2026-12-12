@@ -634,6 +634,50 @@ Workspace → GitHub.
 - Deleting the app does not delete its link, so the next push creates it again.
 - Disconnecting an account does not uninstall the GitHub App; do that in GitHub.
 
+### Meta connections (cell mode)
+
+The control plane's connections broker owns every Meta token. A cell forwards
+verified Instagram webhook entries to installed apps that declare the channel,
+and sends DMs on their behalf. Both need the same cell configuration as GitHub
+links (`FLUTICS_CP_ISSUER`, `FLUTICS_CELL_ID`, `FLUTICS_CP_ORG_ORIGIN` or
+`FLUTICS_CP_ADMIN_ORIGIN`, `FLUTICS_CELL_BILLING_ASSERTION_KEY`).
+
+```yaml
+permissions: [integrations:send]       # lets the app send, also needs apps:execute
+secrets:
+  - name: meta_broker
+    optional: true                     # broker events are already verified
+actions:
+  - id: meta_event                     # must be a hook action
+    kind: insert_data
+    table: events
+    hook: { secret: meta_broker }
+    args:
+      account_id: {}
+      delivery_id: {}
+      event: { type: json }
+integrations:
+  - provider: meta
+    action: meta_event
+```
+
+- **Inbound.** `POST /_cell/v1/integrations/events` with a verified `meta`
+  delivery runs the declared action as `current_user_kind() = 'hook'` with
+  `{"account_id", "delivery_id", "event"}`. `event` is one Meta `entry`
+  object, unchanged. The cell stores `(org, app, provider, delivery_id)` in
+  `flutics.integration_events` (migration `0074`), so a broker retry is
+  delivered once; ids are pruned after 7 days. Return an error from the action
+  to let the control plane retry. Route by the account id inside the action,
+  for example against the app's `channels.external_account_id`.
+- **Outbound.** `POST /api/v1/w/{ws}/apps/{slug}/integrations/meta/messages`
+  with an app token and `{"account_id","recipient_id","text"}` (numeric Meta
+  ids, text up to 1000 bytes) returns `{"message_id"}`. It requires the
+  manifest permission above and `apps:execute`. The SDK exposes
+  `sendMetaMessage(accountId, recipientId, text)`. The app never sees a Meta
+  token; failures are 404 (not connected), 422 (invalid or rejected) or 502
+  (reconnect required or delivery unknown).
+- The broker provider name is `meta`; one app per org should declare it.
+
 ### Push to deploy (stub)
 
 `POST /hooks/git` accepts GitHub-style push webhooks signed with
@@ -883,7 +927,7 @@ Existing per-workspace providers and tokens keep working; migration 0044 promote
 - **Org roles** (`GET/POST/PATCH/DELETE /api/v1/org/roles`): org-scoped role catalog (custom roles are org-wide; built-ins per org).
 - **Org grants** (`GET/PUT /api/v1/org/grants`): list or replace one subject’s grants at org, workspace, or folder scope (`access_grants`, dual-write to `role_bindings` when `FLUTICS_GRANTS_V2` is not `write`).
 - **Org billing** (`GET/PATCH /api/v1/org/billing`, managed cell + `FLUTICS_MANAGED_POLICY=operator`): proxies to control plane `/org/v1/orgs/{slug}/billing` with a short-lived signed assertion (`FLUTICS_CELL_BILLING_ASSERTION_KEY`, `FLUTICS_CP_ORG_ORIGIN`).
-- **Connections broker events** (`POST /_cell/v1/integrations/events`, cell mode): events the control plane forwards, signed with its key ([cell contract](docs/cell-contract-v1.md) section D). The `github` handler is registered when the cell can call the control plane; other providers get `501`.
+- **Connections broker events** (`POST /_cell/v1/integrations/events`, cell mode): events the control plane forwards, signed with its key ([cell contract](docs/cell-contract-v1.md) section D). The `github` handler is registered when the cell can call the control plane. The `meta` handler delivers verified entries to every installed app in the org that declares `integrations: [{provider: meta, action}]`, once per `delivery_id` (`flutics.integration_events`, migration `0074`); other providers get `501`.
 - **Operator logs** (`GET /_cell/v1/operator/logs`, cell mode + cell admin Bearer token): query persisted access and error logs (not exposed on `/api/v1`).
 - **`GET /api/v1/me`**: also returns `cell_mode`, `managed_policy`, and `org_permissions` (union for org API authz in the shell).
 - **Access grants (migration 0056):** scoped grant rows for org/workspace/folder RBAC.

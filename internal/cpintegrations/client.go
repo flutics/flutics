@@ -25,6 +25,7 @@ const (
 	PermManage = "integrations:manage"
 	PermSource = "integrations:source"
 	PermStatus = "integrations:status"
+	PermSend   = "integrations:send"
 )
 
 // Client signs each request with the cell's assertion key.

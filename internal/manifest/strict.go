@@ -63,6 +63,7 @@ var (
 	publishKeys       = yamlAllowedKeys(Publish{})
 	cacheWriteKeys    = yamlAllowedKeys(CacheWrite{})
 	emailTemplateKeys = yamlAllowedKeys(EmailTemplate{})
+	integrationKeys   = yamlAllowedKeys(Integration{})
 )
 
 func without(m map[string]bool, drop string) map[string]bool {
@@ -125,6 +126,9 @@ func strictParse(root *yaml.Node) error {
 		return err
 	}
 	if err := walkSequenceEntries(yamlMappingChild(root, "email_templates"), "email_templates", emailTemplateKeys); err != nil {
+		return err
+	}
+	if err := walkMappingList(yamlMappingChild(root, "integrations"), "integrations", integrationKeys); err != nil {
 		return err
 	}
 	return nil

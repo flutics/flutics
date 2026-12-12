@@ -199,6 +199,20 @@
     "email_templates": {
       "type": "array",
       "items": { "$ref": "#/$defs/emailTemplate" }
+    },
+    "integrations": {
+      "type": "array",
+      "maxItems": 5,
+      "description": "Provider events this app receives through the control plane's connections broker. The action must be a hook action; broker events run it as the hook identity.",
+      "items": {
+        "type": "object",
+        "required": ["provider", "action"],
+        "additionalProperties": false,
+        "properties": {
+          "provider": { "enum": ["meta"] },
+          "action": { "type": "string", "description": "Hook action id." }
+        }
+      }
     }
   },
   "$defs": {

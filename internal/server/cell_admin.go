@@ -18,6 +18,7 @@ func (s *Server) mountCellAdmin(mux *http.ServeMux) {
 	if d := s.Deploys(); d.Broker != nil {
 		a.Integrations[deploys.Provider] = d.Handle
 	}
+	a.Integrations[metaProvider] = s.handleMetaEvent
 	a.Mount(mux, s.Svc.Cfg.Cell.Mode)
 }
 

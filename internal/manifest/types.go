@@ -39,6 +39,7 @@ type Manifest struct {
 	Realtime       []*Channel        `json:"realtime,omitempty" yaml:"realtime"`
 	Uploads        *Uploads          `json:"uploads,omitempty" yaml:"uploads"`
 	EmailTemplates []*EmailTemplate  `json:"email_templates,omitempty" yaml:"email_templates"`
+	Integrations   []*Integration    `json:"integrations,omitempty" yaml:"integrations"`
 	Access         Access            `json:"access,omitempty"`
 	Permissions    []string          `json:"permissions,omitempty" yaml:"permissions"`
 }
@@ -70,6 +71,19 @@ type SecretRef struct {
 
 // ConnectionKinds are the supported external connection kinds.
 var ConnectionKinds = []string{"snowflake"}
+
+// Integration declares a provider whose events this app handles. The action
+// must be a hook action; the cell runs it only for verified broker events.
+type Integration struct {
+	Provider string `json:"provider" yaml:"provider"`
+	Action   string `json:"action" yaml:"action"`
+}
+
+// IntegrationProviders are the providers an app may declare.
+var IntegrationProviders = []string{"meta"}
+
+// PermissionIntegrationsSend lets an app send through the connections broker.
+const PermissionIntegrationsSend = "integrations:send"
 
 type Table struct {
 	Name           string     `json:"name"`
@@ -334,6 +348,26 @@ func (m *Manifest) Action(id string) *Action {
 		}
 	}
 	return nil
+}
+
+// Integration returns the declared integration for a provider, or nil.
+func (m *Manifest) Integration(provider string) *Integration {
+	for _, in := range m.Integrations {
+		if in.Provider == provider {
+			return in
+		}
+	}
+	return nil
+}
+
+// HasPermission reports whether the app declares a browser permission.
+func (m *Manifest) HasPermission(p string) bool {
+	for _, x := range m.Permissions {
+		if x == p {
+			return true
+		}
+	}
+	return false
 }
 
 // AllExports returns declared exports plus tables with protected/public visibility
