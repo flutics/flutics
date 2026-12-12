@@ -169,8 +169,8 @@ func Validate(m *Manifest) *Result {
 		}
 	}
 	for i, perm := range m.Permissions {
-		if perm != "microphone" {
-			r.err(fmt.Sprintf("permissions[%d]", i), "unknown permission %q (supported: microphone)", perm)
+		if perm != "microphone" && perm != PermissionIntegrationsSend {
+			r.err(fmt.Sprintf("permissions[%d]", i), "unknown permission %q (supported: microphone, %s)", perm, PermissionIntegrationsSend)
 		}
 	}
 	conns := map[string]*Connection{}
@@ -453,6 +453,22 @@ func Validate(m *Manifest) *Result {
 			validateEmits(r, p, a, m, nil, allowed, comp)
 			validatePublishes(r, p, a, m, nil, allowed, comp)
 			validateCaches(r, p, a, m, nil, allowed, comp)
+		}
+	}
+	seenIntegrations := map[string]bool{}
+	for i, in := range m.Integrations {
+		p := fmt.Sprintf("integrations[%d]", i)
+		if !contains(IntegrationProviders, in.Provider) {
+			r.err(p+".provider", "must be meta")
+		}
+		if seenIntegrations[in.Provider] {
+			r.err(p+".provider", "duplicate integration %q", in.Provider)
+		}
+		seenIntegrations[in.Provider] = true
+		if a := m.Action(in.Action); a == nil {
+			r.err(p+".action", "action %q is not declared", in.Action)
+		} else if a.Hook == nil {
+			r.err(p+".action", "must be a hook action")
 		}
 	}
 	validateUploads(r, m)

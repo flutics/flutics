@@ -11,7 +11,10 @@ import (
 // appCaller admits only an active internal user holding an app token for the
 // app in the path, who may open it. PATs, service and OAuth tokens, cookies,
 // anonymous and external callers are rejected.
-func (s *Server) appCaller(c *Ctx) (*core.AppRef, error) {
+func (s *Server) appCaller(c *Ctx) (*core.AppRef, error) { return s.appCallerAction(c, false) }
+
+// appCallerAction is appCaller with the workspace permission the endpoint needs.
+func (s *Server) appCallerAction(c *Ctx, action bool) (*core.AppRef, error) {
 	if c.P.Kind != "app" {
 		return nil, &core.Error{Status: 403, Msg: "this endpoint requires an app token"}
 	}
@@ -34,7 +37,7 @@ func (s *Server) appCaller(c *Ctx) (*core.AppRef, error) {
 	if err != nil {
 		return nil, err
 	}
-	return a, s.appAccess(ctx, u.ID, a, false, perms)
+	return a, s.appAccess(ctx, u.ID, a, action, perms)
 }
 
 func (s *Server) cacheGet(c *Ctx) error {

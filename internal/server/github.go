@@ -16,13 +16,8 @@ import (
 // cell is configured to call the control plane.
 func (s *Server) Deploys() *deploys.Service {
 	d := &deploys.Service{Core: s.Svc}
-	cfg := s.Svc.Cfg.Cell
-	if !cfg.Mode || cfg.BaseDomain == "" || cfg.CPIssuer == "" || s.cpOrgOrigin() == "" {
-		return d
-	}
-	// The cell signs broker calls with the same key as org API calls.
-	if key, kid, err := s.billingSigningKey(); err == nil {
-		d.Broker = &cpintegrations.Client{Origin: s.cpOrgOrigin(), Audience: cfg.CPIssuer, CellID: kid, Key: key}
+	if b := s.integrationsClient(); b != nil {
+		d.Broker = b
 	}
 	return d
 }

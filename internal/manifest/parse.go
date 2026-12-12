@@ -42,6 +42,7 @@ type rawManifest struct {
 	Secrets        []*SecretRef      `yaml:"secrets"`
 	Semantic       yaml.Node         `yaml:"semantic"`
 	EmailTemplates []*EmailTemplate  `yaml:"email_templates"`
+	Integrations   []*Integration    `yaml:"integrations"`
 }
 
 type rawExport struct {
@@ -228,6 +229,7 @@ func Parse(src []byte) (*Manifest, error) {
 		Owners: raw.Owners, Connections: []*Connection{}, Imports: raw.Imports, Subscribes: raw.Subscribes, Schedules: raw.Schedules, Links: raw.Links, Search: raw.Search, Cache: raw.Cache, Realtime: raw.Realtime, Uploads: raw.Uploads, Access: raw.Access, Permissions: raw.Permissions,
 		Sequences: raw.Sequences, Tables: []*Table{}, Queries: []*Query{}, Actions: []*Action{},
 		Secrets: raw.Secrets, EmailTemplates: raw.EmailTemplates,
+		Integrations: raw.Integrations,
 	}
 	if m.Kind == "" {
 		m.Kind = "app"

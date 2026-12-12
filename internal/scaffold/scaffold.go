@@ -195,6 +195,7 @@ const SDKTypes = `declare module '@flutics/sdk' {
   export const cache: { get<T = any>(namespace: string, key: string): Promise<T | null> };
   export const realtime: { subscribe<T = any>(channel: string, opts?: { key?: string; onMessage?: (m: { id: number; data: T }) => void; onResync?: () => void; onError?: (error: FluticsError) => void }): () => void };
   export const queue: { send(action: string, args?: Record<string, unknown>, opts?: { dedupeKey?: string }): Promise<void> };
+  export function sendMetaMessage(accountId: string | number, recipientId: string | number, text: string): Promise<{ message_id: string }>;
   export const comments: { list(table: string, id: string): Promise<any[]>; add(table: string, id: string, body: string): Promise<any>; edit(table: string, id: string, commentId: string, body: string): Promise<any>; remove(table: string, id: string, commentId: string): Promise<void> };
   export function uploadFile(actionId: string, field: string, blob: Blob, contentType?: string): Promise<{ id: string }>;
   export function saveFile(blobOrBytes: Blob | ArrayBuffer | Uint8Array, opts?: { filename?: string; contentType?: string }): Promise<void>;

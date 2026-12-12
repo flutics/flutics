@@ -99,7 +99,7 @@ access:                         # optional; required before admin enables extern
   external: true                # allow sharing with invited external users
   public: true                  # allow anonymous /p/<ws>/<app> when admin enables it
   link_check: link_valid        # optional: query id; must return a row for the capability link
-permissions: []                 # e.g. [microphone] → iframe allow="microphone"
+permissions: []                 # e.g. [microphone] → iframe allow="microphone"; [integrations:send] → send Meta DMs
 
 imports:
   - crm.companies               # public table: no approval needed
@@ -289,6 +289,15 @@ actions:
   `Idempotency-Key` on the run endpoint for safe retries. On `insert` mutations,
   optional `into: step_name` stores the new row's `id` in a step variable for
   later `:step_name` binds (same pattern as `sequence.next` → `into`).
+- Meta DMs (cell mode): declare `integrations: [{provider: meta, action: inbound}]`
+  where `inbound` is a hook action. Verified broker events run it as
+  `current_user_kind() = 'hook'` with `{account_id, delivery_id, event}` (one Meta
+  `entry`, unchanged) and are deduplicated per `delivery_id`. Add
+  `permissions: [integrations:send]` and call
+  `sendMetaMessage(accountId, recipientId, text)` from `@flutics/sdk` (or `POST
+  /api/v1/w/{ws}/apps/{slug}/integrations/meta/messages`) to send as the org's
+  connected account. The app never receives a Meta token; the user also needs
+  `apps:execute`.
 - In YAML flow maps (`{ ... }`), quote anything that looks like a number or contains `:`.
 
 ### Agent access

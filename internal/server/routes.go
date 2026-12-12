@@ -105,6 +105,7 @@ func (s *Server) buildRoutes() []Route {
 		{"POST", appW + "/{slug}/token", Session, rbac.AppsRead + "|" + externalPerm, s.appToken},
 		{"POST", appW + "/{slug}/queries/{id}", AppOrUser, rbac.AppsRead + "|" + externalPerm, s.appQuery},
 		{"POST", appW + "/{slug}/actions/{id}", AppOrUser, rbac.AppsExecute + "|" + externalPerm, s.appAction},
+		{"POST", appW + "/{slug}/integrations/meta/messages", AppRT, rbac.AppsExecute, s.metaSend},
 		{"GET", appW + "/{slug}/documents", User, rbac.AppsRead, s.listDocuments},
 		{"PUT", appW + "/{slug}/documents/{id}", User, rbac.AppsUpdate, s.setDocument},
 		{"POST", appW + "/{slug}/documents/{id}/render", AppOrUser, rbac.AppsRead + "|" + externalPerm, s.renderDocument},
