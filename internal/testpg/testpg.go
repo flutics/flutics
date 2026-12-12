@@ -50,13 +50,16 @@ func Create(t *testing.T, adminURL, label string) string {
 			return
 		}
 		defer c.Close(context.Background())
-		// No WITH (FORCE): never terminate sessions that are not ours. Our own pool's
-		// backends exit asynchronously after Close, so retry briefly.
+		// Our own pool's backends exit asynchronously after Close, so a drop can
+		// hit "is being accessed by other users" for a few seconds. Retry, then
+		// end the sessions on this test's own database (never another, and never
+		// a FORCE drop), so one slow backend cannot fail a test that passed.
 		var err2 error
 		for i := 0; i < 50; i++ {
 			if _, err2 = c.Exec(context.Background(), `drop database if exists `+pgx.Identifier{name}.Sanitize()); err2 == nil {
 				return
 			}
+			_, _ = c.Exec(context.Background(), `select pg_terminate_backend(pid) from pg_stat_activity where datname = $1 and pid <> pg_backend_pid()`, name)
 			time.Sleep(100 * time.Millisecond)
 		}
 		t.Errorf("drop %s: %v", name, err2)
