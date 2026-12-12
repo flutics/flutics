@@ -3,9 +3,7 @@ package db_test
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -18,30 +16,20 @@ import (
 
 const legacyWSSlug = "rename-ws"
 
-// Last main commit before meadow→flutics rename (post–history-rewrite ref for PR #12; merge b828f08^1).
-const legacyMigrationsRef = "651ee01"
-
-func repoRoot(t *testing.T) string {
-	t.Helper()
-	_, file, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("repo root: caller")
-	}
-	return filepath.Clean(filepath.Join(filepath.Dir(file), "..", ".."))
-}
+// Pre-rename (meadow) migrations 0001–0044 are a fixture: the commit they came
+// from is not reachable from CI clones after the history rewrite.
+const legacyMigrationsDir = "testdata/legacy_migrations"
 
 // Applies pre-rename embedded migrations (meadow names) into an empty database.
 func migrateOriginMain(t *testing.T, ctx context.Context, url string) *pgx.Conn {
 	t.Helper()
-	root := repoRoot(t)
-	migDir := filepath.Join(root, "internal", "db", "migrations")
-	ents, err := os.ReadDir(migDir)
+	ents, err := os.ReadDir(legacyMigrationsDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var names []string
 	for _, e := range ents {
-		if strings.HasSuffix(e.Name(), ".sql") && e.Name() != "0050_rename_to_flutics.sql" {
+		if strings.HasSuffix(e.Name(), ".sql") {
 			names = append(names, e.Name())
 		}
 	}
@@ -54,17 +42,9 @@ func migrateOriginMain(t *testing.T, ctx context.Context, url string) *pgx.Conn 
 		t.Fatal(err)
 	}
 	for _, name := range names {
-		// Cell migrations (0045+) assume flutics names; legacy meadow baseline stops at 0044.
-		if name >= "0045_orgs.sql" {
-			continue
-		}
-		if name == "0050_rename_to_flutics.sql" {
-			continue
-		}
-		ref := legacyMigrationsRef + ":internal/db/migrations/" + name
-		body, err := exec.Command("git", "-C", root, "show", ref).Output()
+		body, err := os.ReadFile(filepath.Join(legacyMigrationsDir, name))
 		if err != nil {
-			t.Fatalf("git show %s: %v", ref, err)
+			t.Fatal(err)
 		}
 		tx, err := conn.Begin(ctx)
 		if err != nil {
