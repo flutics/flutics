@@ -407,10 +407,29 @@ func TestForgotPasswordWithoutMail(t *testing.T) {
 	if st := e.anon().do("POST", "/api/v1/auth/password-reset/request", map[string]string{"email": target.Email}, nil); st != 200 {
 		t.Fatalf("request without mail: %d", st)
 	}
-	time.Sleep(500 * time.Millisecond)
+	e.svc.RequestPasswordReset(ctx, target.Email) // synchronous, so the check is not vacuous
 	var live int
 	must(t, e.svc.DB.QueryRow(ctx, `select count(*) from flutics.password_resets where user_id = $1 and used_at is null`, target.ID).Scan(&live))
 	if live != 0 || len(resetMails(t, e, target.Email, 1)) != 0 {
 		t.Fatalf("unmailable request left a live token (%d) or a mail", live)
+	}
+}
+
+func TestForgotPasswordKeepsAdminLink(t *testing.T) {
+	e := setup(t)
+	_, err := e.svc.DB.Exec(ctx, `insert into flutics.instance_settings (key, config) values ('email', '{"from_address":"noreply@example.test"}')
+		on conflict (key) do update set config = excluded.config`)
+	must(t, err)
+	target := e.users["member"]
+	var issued core.PasswordReset
+	if st := e.login("owner").do("POST", adminResetPath(target.ID), nil, &issued); st != 200 {
+		t.Fatalf("issue reset: %d", st)
+	}
+	e.svc.RequestPasswordReset(ctx, target.Email)
+	if st := e.anon().do("POST", "/api/v1/auth/password-reset/verify", map[string]string{"token": resetTokenFromURL(t, issued.URL)}, nil); st != 200 {
+		t.Fatalf("admin link was replaced by a self-service request: %d", st)
+	}
+	if got := resetMails(t, e, target.Email, 1); len(got) != 0 {
+		t.Fatalf("mailed while an admin link is live: %q", got)
 	}
 }

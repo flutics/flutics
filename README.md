@@ -910,7 +910,10 @@ React Router links so modifier-clicks and “open in new tab” work natively.
   outbox with a link that works the same way as the admin-issued one (60 minutes,
   single use, replaces the previous link) and is redeemed on `/reset-password`.
   The work runs after the response so timing does not show whether the address
-  exists. Limits: the `POST /api/v1/auth/*` per-IP limit plus two requests per
+  exists. It never replaces a live admin-issued link, counts against the
+  workspace's daily mail quota, and the link sits in the email outbox body until
+  its retention window ends (it is dead after 60 minutes). Each request is audited
+  as `user.password_reset` with `via: self_service`. Limits: the `POST /api/v1/auth/*` per-IP limit plus two requests per
   address per hour. Cell mode does not send mail (organizations sign in through
   the control plane).
 - Unauthenticated visits to workspace routes redirect to `/login?next=<path>` on

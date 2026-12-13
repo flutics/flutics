@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/flutics/flutics/internal/core"
@@ -74,6 +75,11 @@ func (s *Server) requestPasswordReset(c *Ctx) error {
 	}
 	ctx := context.WithoutCancel(c.R.Context())
 	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				slog.ErrorContext(ctx, "password reset request panicked", "panic", r)
+			}
+		}()
 		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		s.Svc.RequestPasswordReset(ctx, in.Email)

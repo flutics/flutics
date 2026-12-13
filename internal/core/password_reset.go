@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -88,7 +89,7 @@ func (s *Service) RequestPasswordReset(ctx context.Context, address string) {
 	}
 	u, err := s.FindUserByEmail(ctx, address)
 	if err != nil {
-		if !noRows(err) {
+		if !noRows(err) && !errors.Is(err, ErrNotFound) {
 			slog.ErrorContext(ctx, "password reset request", "err", err)
 		}
 		return
@@ -106,6 +107,13 @@ func (s *Service) RequestPasswordReset(ctx context.Context, address string) {
 	if err != nil {
 		return // mail is not configured
 	}
+	// An unauthenticated request must not replace a link an administrator
+	// handed out (one live link per user).
+	var adminLink bool
+	if err := s.DB.QueryRow(ctx, `select exists(select 1 from flutics.password_resets
+		where user_id = $1 and used_at is null and expires_at > now() and created_by is not null)`, u.ID).Scan(&adminLink); err != nil || adminLink {
+		return
+	}
 	res, err := s.CreatePasswordReset(ctx, u.ID, "")
 	if err != nil {
 		slog.ErrorContext(ctx, "password reset request", "err", err)
@@ -120,6 +128,10 @@ func (s *Service) RequestPasswordReset(ctx context.Context, address string) {
 		return
 	}
 	defer tx.Rollback(ctx)
+	// Counts against the workspace's daily mail quota like any other mail.
+	if err := s.checkEmailDailyQuota(ctx, tx, wsID, 1); err != nil {
+		return
+	}
 	if _, err := tx.Exec(ctx, `insert into flutics.email_outbox(org_id, workspace_id, app_slug, action_id, idempotency_key,
 		from_addr, to_addrs, subject, text_body, message_id, created_by)
 		values ($1,$2,'','password.reset',$3,$4,$5,'Reset your password',$6,$7,$8)`,
@@ -131,7 +143,9 @@ func (s *Service) RequestPasswordReset(ctx context.Context, address string) {
 	cluster.Notify(ctx, tx, cluster.ChanEmail, "")
 	if err := tx.Commit(ctx); err != nil {
 		slog.ErrorContext(ctx, "password reset request", "err", err)
+		return
 	}
+	s.Audit(ctx, "", "", "", "user.password_reset", u.Email, map[string]any{"via": "self_service"})
 }
 
 // PasswordResetUser resolves a live reset token to its user. The error is
