@@ -12,6 +12,7 @@ create table flutics.meta_accounts (
 create table flutics.meta_connects (
   org_id uuid not null references flutics.orgs (id) on delete cascade,
   workspace_id uuid not null references flutics.workspaces (id) on delete cascade,
+  known text[] not null default '{}', -- accounts the broker listed when the flow started
   at timestamptz not null default now(),
   primary key (org_id, workspace_id)
 );

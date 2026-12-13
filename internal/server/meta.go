@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/flutics/flutics/internal/cell"
@@ -15,6 +16,7 @@ import (
 	"github.com/flutics/flutics/internal/manifest"
 	"github.com/flutics/flutics/internal/org"
 	"github.com/flutics/flutics/internal/rbac"
+	"github.com/jackc/pgx/v5"
 )
 
 // metaProvider is the connections broker provider for Instagram DMs.
@@ -119,8 +121,10 @@ type metaCall struct {
 
 // metaApp authorizes an app-token request: the user holds apps:execute (a share
 // is not enough for an external side effect), the app declares the
-// integrations:send permission, and this server can reach the broker.
-func (s *Server) metaApp(c *Ctx) (*metaCall, error) {
+// integrations:send permission, and this server can reach the broker. With
+// admin set the user must also administer the organization, because a
+// connection belongs to the whole org.
+func (s *Server) metaApp(c *Ctx, admin bool) (*metaCall, error) {
 	a, err := s.appCallerAction(c, true)
 	if err != nil {
 		return nil, err
@@ -154,6 +158,15 @@ func (s *Server) metaApp(c *Ctx) (*metaCall, error) {
 	}
 	if mc.who, err = s.brokerCaller(ctx, mc.orgID, c.P.UserID); err != nil {
 		return nil, err
+	}
+	if admin {
+		ok, err := s.Deploys().OrgAdmin(ctx, mc.orgID, c.P.UserID)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, &core.Error{Status: 403, Msg: "only an organization administrator can manage Meta connections"}
+		}
 	}
 	return mc, nil
 }
@@ -192,7 +205,7 @@ func (s *Server) metaOwns(ctx context.Context, mc *metaCall, accountID string) (
 // integrations:send, from an account bound to the app's workspace. The app
 // never sees a Meta token.
 func (s *Server) metaSend(c *Ctx) error {
-	mc, err := s.metaApp(c)
+	mc, err := s.metaApp(c, false)
 	if err != nil {
 		return err
 	}
@@ -219,15 +232,41 @@ func (s *Server) metaSend(c *Ctx) error {
 	return c.OK(out)
 }
 
+type metaAccount struct {
+	AccountID string `json:"account_id"`
+	Name      string `json:"name"`
+}
+
+// metaBrokerAccounts lists the org's accounts at the broker. Only account_id and
+// name are decoded, so nothing else the broker returns can reach an app.
+func metaBrokerAccounts(ctx context.Context, mc *metaCall) ([]metaAccount, error) {
+	var out struct {
+		Connections []metaAccount `json:"connections"`
+	}
+	if err := mc.broker.Do(ctx, mc.who, cpintegrations.PermManage, "GET", metaProvider, "connections", nil, &out); err != nil {
+		return nil, metaBrokerError(ctx, err)
+	}
+	return out.Connections, nil
+}
+
 // metaConnect starts the broker's OAuth flow. The account id is unknown until
 // the flow ends, so the workspace is recorded as connecting; metaConnections
 // binds the new account to it.
 func (s *Server) metaConnect(c *Ctx) error {
-	mc, err := s.metaApp(c)
+	mc, err := s.metaApp(c, true)
 	if err != nil {
 		return err
 	}
 	ctx := c.R.Context()
+	// Accounts that exist now can never be claimed by this flow.
+	before, err := metaBrokerAccounts(ctx, mc)
+	if err != nil {
+		return err
+	}
+	known := []string{}
+	for _, b := range before {
+		known = append(known, b.AccountID)
+	}
 	var out struct {
 		URL string `json:"url"`
 	}
@@ -237,49 +276,41 @@ func (s *Server) metaConnect(c *Ctx) error {
 	if u, err := url.Parse(out.URL); err != nil || u.Scheme != "https" || u.Host == "" {
 		return &core.Error{Status: 502, Msg: "the control plane returned an invalid connect link"}
 	}
-	if _, err := s.Svc.DB.Exec(ctx, `insert into flutics.meta_connects (org_id, workspace_id) values ($1,$2)
-		on conflict (org_id, workspace_id) do update set at = now()`, mc.orgID.String(), mc.app.WorkspaceID); err != nil {
+	if _, err := s.Svc.DB.Exec(ctx, `insert into flutics.meta_connects (org_id, workspace_id, known) values ($1,$2,$3)
+		on conflict (org_id, workspace_id) do update set known = excluded.known, at = now()`, mc.orgID.String(), mc.app.WorkspaceID, known); err != nil {
 		return err
 	}
 	s.Svc.Audit(ctx, mc.app.WorkspaceID, c.P.UserID, "", "meta.connect.start", mc.app.Slug, nil)
 	return c.OK(map[string]string{"url": out.URL})
 }
 
-// metaConnections lists the workspace's accounts. An account the org has
-// connected but no workspace has claimed is bound to this workspace if it
-// started a connect within the last hour.
+// metaConnections lists the workspace's accounts. An account that appeared at
+// the broker after this workspace started a connect (within the last hour), and
+// that no workspace owns, is bound to this workspace.
 func (s *Server) metaConnections(c *Ctx) error {
-	mc, err := s.metaApp(c)
+	mc, err := s.metaApp(c, true)
 	if err != nil {
 		return err
 	}
 	ctx := c.R.Context()
-	var brokered struct {
-		Connections []struct {
-			AccountID string `json:"account_id"`
-			Name      string `json:"name"`
-		} `json:"connections"`
-	}
-	if err := mc.broker.Do(ctx, mc.who, cpintegrations.PermManage, "GET", metaProvider, "connections", nil, &brokered); err != nil {
-		return metaBrokerError(ctx, err)
-	}
-	var connecting bool
-	if err := s.Svc.DB.QueryRow(ctx, `select exists(select 1 from flutics.meta_connects
-		where org_id = $1 and workspace_id = $2 and at > now() - interval '1 hour')`,
-		mc.orgID.String(), mc.app.WorkspaceID).Scan(&connecting); err != nil {
+	brokered, err := metaBrokerAccounts(ctx, mc)
+	if err != nil {
 		return err
 	}
-	// Only account_id and name are copied, so nothing else the broker returns reaches the app.
-	type account struct {
-		AccountID string `json:"account_id"`
-		Name      string `json:"name"`
+	var known []string
+	err = s.Svc.DB.QueryRow(ctx, `select known from flutics.meta_connects
+		where org_id = $1 and workspace_id = $2 and at > now() - interval '1 hour'`,
+		mc.orgID.String(), mc.app.WorkspaceID).Scan(&known)
+	connecting := err == nil
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
 	}
-	accounts := []account{}
-	for _, b := range brokered.Connections {
+	accounts := []metaAccount{}
+	for _, b := range brokered {
 		if !metaID.MatchString(b.AccountID) {
 			continue
 		}
-		if connecting {
+		if connecting && !slices.Contains(known, b.AccountID) {
 			if _, err := s.Svc.DB.Exec(ctx, `insert into flutics.meta_accounts (org_id, account_id, workspace_id)
 				values ($1,$2,$3) on conflict do nothing`, mc.orgID.String(), b.AccountID, mc.app.WorkspaceID); err != nil {
 				return err
@@ -290,7 +321,7 @@ func (s *Server) metaConnections(c *Ctx) error {
 			return err
 		}
 		if ok {
-			accounts = append(accounts, account{b.AccountID, b.Name})
+			accounts = append(accounts, metaAccount{b.AccountID, b.Name})
 		}
 	}
 	return c.OK(map[string]any{"connections": accounts})
@@ -298,7 +329,7 @@ func (s *Server) metaConnections(c *Ctx) error {
 
 // metaDisconnect removes one of the workspace's accounts at the broker.
 func (s *Server) metaDisconnect(c *Ctx) error {
-	mc, err := s.metaApp(c)
+	mc, err := s.metaApp(c, true)
 	if err != nil {
 		return err
 	}
@@ -312,9 +343,15 @@ func (s *Server) metaDisconnect(c *Ctx) error {
 	if !metaID.MatchString(in.AccountID) {
 		return &core.Error{Status: 422, Msg: "account_id must be a numeric id"}
 	}
-	if ok, err := s.metaOwns(ctx, mc, in.AccountID); err != nil {
+	// An account no workspace owns (connected before bindings existed) can be
+	// disconnected so it can be connected again; another workspace's cannot.
+	var other bool
+	if err := s.Svc.DB.QueryRow(ctx, `select exists(select 1 from flutics.meta_accounts
+		where org_id = $1 and account_id = $2 and workspace_id <> $3)`,
+		mc.orgID.String(), in.AccountID, mc.app.WorkspaceID).Scan(&other); err != nil {
 		return err
-	} else if !ok {
+	}
+	if other {
 		return &core.Error{Status: 404, Msg: "the Meta account is not connected to this workspace"}
 	}
 	if err := mc.broker.Do(ctx, mc.who, cpintegrations.PermManage, "POST", metaProvider, "disconnect", in, nil); err != nil {
@@ -322,6 +359,11 @@ func (s *Server) metaDisconnect(c *Ctx) error {
 	}
 	if _, err := s.Svc.DB.Exec(ctx, `delete from flutics.meta_accounts where org_id = $1 and account_id = $2`,
 		mc.orgID.String(), in.AccountID); err != nil {
+		return err
+	}
+	// A listing right after must not rebind the account.
+	if _, err := s.Svc.DB.Exec(ctx, `delete from flutics.meta_connects where org_id = $1 and workspace_id = $2`,
+		mc.orgID.String(), mc.app.WorkspaceID); err != nil {
 		return err
 	}
 	s.Svc.Audit(ctx, mc.app.WorkspaceID, c.P.UserID, "", "meta.disconnect", in.AccountID, nil)

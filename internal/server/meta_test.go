@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -220,6 +221,8 @@ func TestMetaSendRequiresAppPermission(t *testing.T) {
 func TestMetaConnectRoutes(t *testing.T) {
 	pub, priv, _ := ed25519.GenerateKey(nil)
 	var disconnected string
+	var listed atomic.Value // the broker's account list
+	listed.Store(`[{"account_id":"9999","name":"other"},{"account_id":"5555","name":"legacy"}]`)
 	broker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		perm := "integrations:manage"
 		tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -230,7 +233,7 @@ func TestMetaConnectRoutes(t *testing.T) {
 		case "/integrations/meta/connect":
 			_, _ = io.WriteString(w, `{"url":"https://broker.test/meta/start?s=1"}`)
 		case "/integrations/meta/connections":
-			_, _ = io.WriteString(w, `{"connections":[{"account_id":"1784","name":"shop","access_token":"SECRET"},{"account_id":"9999","name":"other"}]}`)
+			_, _ = io.WriteString(w, `{"connections":`+listed.Load().(string)+`}`)
 		case "/integrations/meta/disconnect":
 			body, _ := io.ReadAll(r.Body)
 			disconnected = string(body)
@@ -273,7 +276,7 @@ func TestMetaConnectRoutes(t *testing.T) {
 	rt := appToken("owner", "meta-send")
 	path := func(app, route string) string { return scopedAppAPI("ws-a", app, "/integrations/meta/"+route) }
 
-	// Nothing is bound until a connect starts: the foreign and unclaimed accounts stay hidden.
+	// Nothing is bound or listed before a connect: not the foreign account, not the legacy one.
 	var list struct {
 		Connections []map[string]string `json:"connections"`
 	}
@@ -286,6 +289,12 @@ func TestMetaConnectRoutes(t *testing.T) {
 	if st := rt.do("POST", path("meta-send", "connect"), map[string]any{}, &started); st != 200 || started.URL != "https://broker.test/meta/start?s=1" {
 		t.Fatalf("connect: %d %+v", st, started)
 	}
+	// Accounts that already existed stay unclaimed even after a connect.
+	if st := rt.do("POST", path("meta-send", "connections"), map[string]any{}, &list); st != 200 || len(list.Connections) != 0 {
+		t.Fatalf("list after connect without approval: %d %+v", st, list)
+	}
+	// The user approves at Meta: the new account is bound, token fields dropped.
+	listed.Store(`[{"account_id":"9999","name":"other"},{"account_id":"5555","name":"legacy"},{"account_id":"1784","name":"shop","access_token":"SECRET"}]`)
 	var raw map[string]any
 	if st := rt.do("POST", path("meta-send", "connections"), map[string]any{}, &raw); st != 200 {
 		t.Fatalf("list: %d", st)
@@ -295,9 +304,16 @@ func TestMetaConnectRoutes(t *testing.T) {
 		t.Fatalf("list leaked or mis-bound: %s", b)
 	}
 
-	// Disconnecting another workspace's account is refused; our own works.
+	// Another workspace's account can be neither sent from nor disconnected.
+	if st := rt.do("POST", path("meta-send", "messages"), map[string]any{"account_id": "9999", "recipient_id": "42", "text": "hi"}, nil); st != 404 {
+		t.Fatalf("send from a foreign account: %d", st)
+	}
 	if st := rt.do("POST", path("meta-send", "disconnect"), map[string]any{"account_id": "9999"}, nil); st != 404 || disconnected != "" {
 		t.Fatalf("foreign disconnect: %d %q", st, disconnected)
+	}
+	// An unowned legacy account can be disconnected (to be connected again).
+	if st := rt.do("POST", path("meta-send", "disconnect"), map[string]any{"account_id": "5555"}, nil); st != 200 || disconnected != `{"account_id":"5555"}` {
+		t.Fatalf("legacy disconnect: %d %q", st, disconnected)
 	}
 	if st := rt.do("POST", path("meta-send", "disconnect"), map[string]any{"account_id": "1784"}, nil); st != 200 || disconnected != `{"account_id":"1784"}` {
 		t.Fatalf("disconnect: %d %q", st, disconnected)
@@ -313,6 +329,9 @@ func TestMetaConnectRoutes(t *testing.T) {
 		}
 		if st := appToken("viewer", "meta-send").do("POST", path("meta-send", route), map[string]any{"account_id": "1784"}, nil); st != 403 {
 			t.Fatalf("%s without apps:execute: %d", route, st)
+		}
+		if st := appToken("member", "meta-send").do("POST", path("meta-send", route), map[string]any{"account_id": "1784"}, nil); st != 403 {
+			t.Fatalf("%s as a member who is not an organization administrator: %d", route, st)
 		}
 	}
 }
