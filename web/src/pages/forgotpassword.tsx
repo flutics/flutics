@@ -1,0 +1,64 @@
+import { useEffect, useState } from 'react';
+import { get, post } from '../api';
+import { Logo } from '../icons';
+import { applyInstanceBranding, displayCompanyName, type InstanceBranding } from '../branding';
+
+export function ForgotPassword({ mode }: { mode: 'light' | 'dark' }) {
+  const [email, setEmail] = useState(new URLSearchParams(location.search).get('email') || '');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [branding, setBranding] = useState<InstanceBranding | undefined>();
+
+  useEffect(() => {
+    get('/public/branding')
+      .then((b: InstanceBranding) => {
+        setBranding(b);
+        applyInstanceBranding(b, 'Forgot password', mode === 'dark');
+      })
+      .catch(() => applyInstanceBranding(undefined, 'Forgot password', mode === 'dark'));
+  }, [mode]);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setErr('');
+    try {
+      await post('/auth/password-reset/request', { email });
+      setSent(true);
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mk login" data-theme={mode} style={{ display: 'grid', gridTemplateColumns: '1fr' }}>
+      <form className="login-card" onSubmit={submit}>
+        <div className="brand">
+          {branding?.logo_url ? <img src={branding.logo_url} alt="" width={22} height={22} style={{ borderRadius: 5, objectFit: 'cover' }} /> : <Logo size={22} />}
+          {displayCompanyName(branding)}
+        </div>
+        <h1>Forgot password</h1>
+        {sent ? (
+          <div className="ok">If that address can sign in with a password and email is set up, a reset link is on its way. It expires in an hour.</div>
+        ) : (
+          <>
+            {err && <div className="err">{err}</div>}
+            <div className="fld">
+              <label htmlFor="email">Email</label>
+              <input id="email" className="inp" type="email" autoComplete="username" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} required />
+            </div>
+            <button className="btn p" type="submit" disabled={busy} style={{ marginTop: 6 }}>
+              {busy ? 'Sending…' : 'Send reset link'}
+            </button>
+          </>
+        )}
+        <a className="btn" href="/login" style={{ marginTop: 10, fontSize: 13 }}>
+          Back to sign in
+        </a>
+      </form>
+    </div>
+  );
+}

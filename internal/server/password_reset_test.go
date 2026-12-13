@@ -303,3 +303,114 @@ func TestPasswordResetGenericErrorsAndValidation(t *testing.T) {
 		t.Fatalf("token after short password: want 200, got %d", st)
 	}
 }
+
+// resetMails returns the password-reset mails queued for an address, oldest first.
+func resetMails(t *testing.T, e *env, address string, want int) []string {
+	t.Helper()
+	var texts []string
+	for i := 0; i < 50; i++ { // the request is handled after the response
+		texts = nil
+		rows, err := e.svc.DB.Query(ctx, `select text_body from flutics.email_outbox
+			where action_id = 'password.reset' and $1 = any(to_addrs) order by created_at`, address)
+		must(t, err)
+		for rows.Next() {
+			var s string
+			must(t, rows.Scan(&s))
+			texts = append(texts, s)
+		}
+		rows.Close()
+		if len(texts) >= want {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return texts
+}
+
+// mailLink is the reset URL in a mail body.
+func mailLink(body string) string {
+	for _, f := range strings.Fields(body) {
+		if strings.HasPrefix(f, "http") {
+			return f
+		}
+	}
+	return ""
+}
+
+func TestForgotPasswordFlow(t *testing.T) {
+	e := setup(t)
+	_, err := e.svc.DB.Exec(ctx, `insert into flutics.instance_settings (key, config) values ('email', '{"from_address":"noreply@example.test"}')
+		on conflict (key) do update set config = excluded.config`)
+	must(t, err)
+	e.svc.Cfg.DisableRateLimit = false
+	e.svc.Limiter.Disabled = false
+	anon := e.anon()
+	target := e.users["member"]
+	request := func(address string) {
+		t.Helper()
+		var out struct {
+			OK bool `json:"ok"`
+		}
+		if st := anon.do("POST", "/api/v1/auth/password-reset/request", map[string]string{"email": address}, &out); st != 200 || !out.OK {
+			t.Fatalf("request %s: %d %+v", address, st, out)
+		}
+	}
+
+	request(target.Email)
+	mails := resetMails(t, e, target.Email, 1)
+	if len(mails) != 1 || !strings.Contains(mails[0], e.srv.URL+"/reset-password?token=") {
+		t.Fatalf("mails: %q", mails)
+	}
+	first := resetTokenFromURL(t, mailLink(mails[0]))
+	if st := anon.do("POST", "/api/v1/auth/password-reset/verify", map[string]string{"token": first}, nil); st != 200 {
+		t.Fatalf("verify: %d", st)
+	}
+
+	// A second request replaces the link; the third in the hour is dropped.
+	request(strings.ToUpper(target.Email))
+	mails = resetMails(t, e, target.Email, 2)
+	if len(mails) != 2 {
+		t.Fatalf("second request: %d mails", len(mails))
+	}
+	if st := anon.do("POST", "/api/v1/auth/password-reset/verify", map[string]string{"token": first}, nil); st != 400 {
+		t.Fatalf("replaced link still valid: %d", st)
+	}
+	request(target.Email)
+	time.Sleep(500 * time.Millisecond)
+	if mails = resetMails(t, e, target.Email, 3); len(mails) != 2 {
+		t.Fatalf("rate limit: %d mails, want 2", len(mails))
+	}
+
+	// Use the link from the latest mail.
+	body := mails[1]
+	tok := resetTokenFromURL(t, mailLink(body))
+	if st := anon.do("POST", "/api/v1/auth/password-reset", map[string]string{"token": tok, "password": "forgot-new-pass"}, nil); st != 200 {
+		t.Fatalf("reset: %d", st)
+	}
+	if st := e.anon().do("POST", "/api/v1/auth/login", map[string]string{"email": target.Email, "password": "forgot-new-pass"}, nil); st != 200 {
+		t.Fatalf("login with new password: %d", st)
+	}
+
+	// An unknown address gets the same answer and no mail.
+	request("nobody@example.test")
+	time.Sleep(500 * time.Millisecond)
+	if got := resetMails(t, e, "nobody@example.test", 1); len(got) != 0 {
+		t.Fatalf("mail for an unknown address: %q", got)
+	}
+}
+
+func TestForgotPasswordWithoutMail(t *testing.T) {
+	e := setup(t)
+	_, err := e.svc.DB.Exec(ctx, `delete from flutics.instance_settings where key = 'email'`)
+	must(t, err)
+	target := e.users["member"]
+	if st := e.anon().do("POST", "/api/v1/auth/password-reset/request", map[string]string{"email": target.Email}, nil); st != 200 {
+		t.Fatalf("request without mail: %d", st)
+	}
+	time.Sleep(500 * time.Millisecond)
+	var live int
+	must(t, e.svc.DB.QueryRow(ctx, `select count(*) from flutics.password_resets where user_id = $1 and used_at is null`, target.ID).Scan(&live))
+	if live != 0 || len(resetMails(t, e, target.Email, 1)) != 0 {
+		t.Fatalf("unmailable request left a live token (%d) or a mail", live)
+	}
+}

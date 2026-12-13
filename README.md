@@ -902,6 +902,17 @@ React Router links so modifier-clicks and “open in new tab” work natively.
   expired tokens return a generic 400 that does not reveal whether an account
   exists. Issuing and redeeming are audit-logged (`user.password_reset`,
   `user.password_set`) without the token.
+- **Forgot password:** the sign-in page links to `/forgot-password`. The user
+  enters an email and `POST /api/v1/auth/password-reset/request` always answers
+  `{"ok": true}`, whether or not the address exists, is IdP-managed, or the
+  instance has mail. For an active local user and a configured sender (the
+  workspace or instance `from_address`), it queues a mail through the email
+  outbox with a link that works the same way as the admin-issued one (60 minutes,
+  single use, replaces the previous link) and is redeemed on `/reset-password`.
+  The work runs after the response so timing does not show whether the address
+  exists. Limits: the `POST /api/v1/auth/*` per-IP limit plus two requests per
+  address per hour. Cell mode does not send mail (organizations sign in through
+  the control plane).
 - Unauthenticated visits to workspace routes redirect to `/login?next=<path>` on
   a standalone instance; password and SSO sign-in return to `next` when it is a
   safe same-origin path (SSO stores `next` in signed OIDC state). Open redirects

@@ -2,10 +2,14 @@ package core
 
 import (
 	"context"
+	"log/slog"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/flutics/flutics/internal/auth"
+	"github.com/flutics/flutics/internal/cluster"
+	"github.com/flutics/flutics/internal/events"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -67,6 +71,67 @@ func (s *Service) CreatePasswordReset(ctx context.Context, userID, actorID strin
 		return nil, err
 	}
 	return &PasswordReset{URL: strings.TrimRight(s.Cfg.PublicURL, "/") + "/reset-password?token=" + raw, ExpiresAt: expires}, nil
+}
+
+// RequestPasswordReset emails a reset link to a local, active user. It returns
+// nothing about the outcome: an unknown address, an IdP-managed user, a
+// rate-limited address and an instance without mail all look the same to the
+// caller, who is not signed in. Two requests per address per hour; the page
+// route adds the per-IP limit.
+func (s *Service) RequestPasswordReset(ctx context.Context, address string) {
+	address = strings.ToLower(strings.TrimSpace(address))
+	if address == "" || len(address) > 254 || s.Cfg.Cell.Mode {
+		return
+	}
+	if !s.Cfg.DisableRateLimit && !s.Limiter.AllowStrict(ctx, "pwreset:"+address, 2, time.Hour) {
+		return
+	}
+	u, err := s.FindUserByEmail(ctx, address)
+	if err != nil {
+		if !noRows(err) {
+			slog.ErrorContext(ctx, "password reset request", "err", err)
+		}
+		return
+	}
+	if !canResetPassword(u) || u.Status != "active" {
+		return
+	}
+	// The outbox is workspace-scoped; use the user's oldest workspace.
+	var wsID string
+	if err := s.DB.QueryRow(ctx, `select workspace_id from flutics.workspace_members where user_id = $1
+		order by created_at limit 1`, u.ID).Scan(&wsID); err != nil {
+		return
+	}
+	from, err := s.defaultFromAddress(ctx, wsID)
+	if err != nil {
+		return // mail is not configured
+	}
+	res, err := s.CreatePasswordReset(ctx, u.ID, "")
+	if err != nil {
+		slog.ErrorContext(ctx, "password reset request", "err", err)
+		return
+	}
+	text := "Use this link to set a new password. It works once and expires in " +
+		strconv.Itoa(int(PasswordResetTTL/time.Minute)) + " minutes.\n\n" + res.URL +
+		"\n\nIf you did not ask for this, ignore this email; your password is unchanged."
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		slog.ErrorContext(ctx, "password reset request", "err", err)
+		return
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `insert into flutics.email_outbox(org_id, workspace_id, app_slug, action_id, idempotency_key,
+		from_addr, to_addrs, subject, text_body, message_id, created_by)
+		values ($1,$2,'','password.reset',$3,$4,$5,'Reset your password',$6,$7,$8)`,
+		u.OrgID, wsID, "pwreset:"+events.NewID(), from, []string{strings.ToLower(u.Email)}, text,
+		"<"+events.NewID()+"@flutics>", u.ID); err != nil {
+		slog.ErrorContext(ctx, "password reset request", "err", err)
+		return
+	}
+	cluster.Notify(ctx, tx, cluster.ChanEmail, "")
+	if err := tx.Commit(ctx); err != nil {
+		slog.ErrorContext(ctx, "password reset request", "err", err)
+	}
 }
 
 // PasswordResetUser resolves a live reset token to its user. The error is
