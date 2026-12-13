@@ -673,10 +673,26 @@ integrations:
 - **Outbound.** `POST /api/v1/w/{ws}/apps/{slug}/integrations/meta/messages`
   with an app token and `{"account_id","recipient_id","text"}` (numeric Meta
   ids, text up to 1000 bytes) returns `{"message_id"}`. It requires the
-  manifest permission above and `apps:execute`. The SDK exposes
+  manifest permission above, `apps:execute` and an account bound to the app's
+  workspace. The SDK exposes
   `sendMetaMessage(accountId, recipientId, text)`. The app never sees a Meta
   token; failures are 404 (not connected), 422 (invalid or rejected) or 502
   (reconnect required or delivery unknown).
+- **Connect.** The same app token (manifest `integrations:send`, user with
+  `apps:execute`) can manage the workspace's accounts. All three are `POST`s and
+  never return a Meta token:
+  - `…/integrations/meta/connect` `{}` → `{"url"}`: an https broker link to open
+    in a new tab; the user approves at Meta there.
+  - `…/integrations/meta/connections` `{}` → `{"connections":[{"account_id","name"}]}`.
+    Poll it after the user returns. An account the org has connected is bound to
+    the workspace on the first listing within an hour of that workspace's
+    `connect` (`flutics.meta_accounts`, migration `0075`); only bound accounts
+    are listed, sent from or disconnected. Accounts connected before `0075` are
+    unbound: disconnect and reconnect them.
+  - `…/integrations/meta/disconnect` `{"account_id"}` → `{"ok":true}`; 404 for an
+    account not bound to this workspace.
+  SDK: `connectMeta()`, `listMetaConnections()`, `disconnectMeta(accountId)`.
+  Each connect and disconnect is audited.
 - The broker provider name is `meta`; one app per org should declare it.
 
 ### Push to deploy (stub)

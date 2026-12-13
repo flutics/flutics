@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/url"
 	"regexp"
 	"strings"
 
@@ -108,35 +109,94 @@ type metaMessage struct {
 	Text        string `json:"text"`
 }
 
-// metaSend posts one DM through the broker for an app that declares
-// integrations:send. The app never sees a Meta token.
-func (s *Server) metaSend(c *Ctx) error {
+// metaCall is one authorized app request to the Meta broker.
+type metaCall struct {
+	app    *core.AppRef
+	orgID  org.ID
+	who    cpintegrations.Caller
+	broker *cpintegrations.Client
+}
+
+// metaApp authorizes an app-token request: the user holds apps:execute (a share
+// is not enough for an external side effect), the app declares the
+// integrations:send permission, and this server can reach the broker.
+func (s *Server) metaApp(c *Ctx) (*metaCall, error) {
 	a, err := s.appCallerAction(c, true)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	ctx := c.R.Context()
 	perms, err := rbac.Effective(ctx, s.Svc.DB, c.P.UserID, a.WorkspaceID)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	// A share lets someone use the app, but sending an external message is an
-	// operator action; require the workspace permission itself.
 	if !perms.Has(rbac.AppsExecute) {
-		return &core.Error{Status: 403, Msg: "missing permission " + rbac.AppsExecute}
+		return nil, &core.Error{Status: 403, Msg: "missing permission " + rbac.AppsExecute}
 	}
 	var raw []byte
 	if err := s.Svc.DB.QueryRow(ctx, `select v.manifest from flutics.apps a
 		join flutics.app_versions v on v.id = a.current_version_id where a.id = $1`, a.ID).Scan(&raw); err != nil {
-		return err
+		return nil, err
 	}
 	m, err := manifest.FromJSON(raw)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !m.HasPermission(metaAppPermission) {
-		return &core.Error{Status: 403, Msg: "app does not declare the " + metaAppPermission + " permission"}
+		return nil, &core.Error{Status: 403, Msg: "app does not declare the " + metaAppPermission + " permission"}
 	}
+	mc := &metaCall{app: a, broker: s.integrationsClient()}
+	if mc.broker == nil {
+		return nil, &core.Error{Status: 404, Msg: "the Meta integration is not available on this server"}
+	}
+	if mc.orgID, err = s.Svc.OrgID(ctx); err != nil {
+		return nil, err
+	}
+	if mc.who, err = s.brokerCaller(ctx, mc.orgID, c.P.UserID); err != nil {
+		return nil, err
+	}
+	return mc, nil
+}
+
+// metaBrokerError maps a broker refusal to the app-facing error.
+func metaBrokerError(ctx context.Context, err error) error {
+	var refused *cpintegrations.Error
+	if errors.As(err, &refused) {
+		switch refused.Code {
+		case "invalid_message", "invalid_request":
+			return &core.Error{Status: 422, Msg: "Meta rejected the request as invalid"}
+		case "not_found":
+			return &core.Error{Status: 404, Msg: "the Meta account is not connected to this organization"}
+		case "provider_rejected":
+			return &core.Error{Status: 422, Msg: "Meta rejected the message"}
+		case "reconnect_required":
+			return &core.Error{Status: 502, Msg: "the Meta account must be reconnected"}
+		case "delivery_unknown":
+			return &core.Error{Status: 502, Msg: "Meta delivery is unknown; do not retry automatically"}
+		}
+	}
+	slog.ErrorContext(ctx, "meta broker", "err", err)
+	return &core.Error{Status: 502, Msg: "the control plane could not complete the Meta request"}
+}
+
+// metaOwns reports whether the account is bound to this call's workspace.
+func (s *Server) metaOwns(ctx context.Context, mc *metaCall, accountID string) (bool, error) {
+	var ok bool
+	err := s.Svc.DB.QueryRow(ctx, `select exists(select 1 from flutics.meta_accounts
+		where org_id = $1 and account_id = $2 and workspace_id = $3)`,
+		mc.orgID.String(), accountID, mc.app.WorkspaceID).Scan(&ok)
+	return ok, err
+}
+
+// metaSend posts one DM through the broker for an app that declares
+// integrations:send, from an account bound to the app's workspace. The app
+// never sees a Meta token.
+func (s *Server) metaSend(c *Ctx) error {
+	mc, err := s.metaApp(c)
+	if err != nil {
+		return err
+	}
+	ctx := c.R.Context()
 	var in metaMessage
 	if err := c.Bind(&in); err != nil {
 		return err
@@ -145,42 +205,127 @@ func (s *Server) metaSend(c *Ctx) error {
 		strings.TrimSpace(in.Text) == "" || len(in.Text) > 1000 {
 		return &core.Error{Status: 422, Msg: "account_id and recipient_id must be numeric ids and text 1-1000 bytes"}
 	}
-	broker := s.integrationsClient()
-	if broker == nil {
-		return &core.Error{Status: 404, Msg: "the Meta integration is not available on this server"}
-	}
-	orgID, err := s.Svc.OrgID(ctx)
-	if err != nil {
+	if ok, err := s.metaOwns(ctx, mc, in.AccountID); err != nil {
 		return err
-	}
-	who, err := s.brokerCaller(ctx, orgID, c.P.UserID)
-	if err != nil {
-		return err
+	} else if !ok {
+		return &core.Error{Status: 404, Msg: "the Meta account is not connected to this workspace"}
 	}
 	var out struct {
 		MessageID string `json:"message_id"`
 	}
-	err = broker.Do(ctx, who, cpintegrations.PermSend, "POST", metaProvider, "messages", in, &out)
-	if err != nil {
-		var refused *cpintegrations.Error
-		if errors.As(err, &refused) {
-			switch refused.Code {
-			case "invalid_message", "invalid_request":
-				return &core.Error{Status: 422, Msg: "Meta rejected the message as invalid"}
-			case "not_found":
-				return &core.Error{Status: 404, Msg: "the Meta account is not connected to this organization"}
-			case "provider_rejected":
-				return &core.Error{Status: 422, Msg: "Meta rejected the message"}
-			case "reconnect_required":
-				return &core.Error{Status: 502, Msg: "the Meta account must be reconnected"}
-			case "delivery_unknown":
-				return &core.Error{Status: 502, Msg: "Meta delivery is unknown; do not retry automatically"}
-			}
-		}
-		slog.ErrorContext(ctx, "meta broker send", "err", err)
-		return &core.Error{Status: 502, Msg: "the control plane could not send the Meta message"}
+	if err := mc.broker.Do(ctx, mc.who, cpintegrations.PermSend, "POST", metaProvider, "messages", in, &out); err != nil {
+		return metaBrokerError(ctx, err)
 	}
 	return c.OK(out)
+}
+
+// metaConnect starts the broker's OAuth flow. The account id is unknown until
+// the flow ends, so the workspace is recorded as connecting; metaConnections
+// binds the new account to it.
+func (s *Server) metaConnect(c *Ctx) error {
+	mc, err := s.metaApp(c)
+	if err != nil {
+		return err
+	}
+	ctx := c.R.Context()
+	var out struct {
+		URL string `json:"url"`
+	}
+	if err := mc.broker.Do(ctx, mc.who, cpintegrations.PermManage, "POST", metaProvider, "connect", map[string]any{}, &out); err != nil {
+		return metaBrokerError(ctx, err)
+	}
+	if u, err := url.Parse(out.URL); err != nil || u.Scheme != "https" || u.Host == "" {
+		return &core.Error{Status: 502, Msg: "the control plane returned an invalid connect link"}
+	}
+	if _, err := s.Svc.DB.Exec(ctx, `insert into flutics.meta_connects (org_id, workspace_id) values ($1,$2)
+		on conflict (org_id, workspace_id) do update set at = now()`, mc.orgID.String(), mc.app.WorkspaceID); err != nil {
+		return err
+	}
+	s.Svc.Audit(ctx, mc.app.WorkspaceID, c.P.UserID, "", "meta.connect.start", mc.app.Slug, nil)
+	return c.OK(map[string]string{"url": out.URL})
+}
+
+// metaConnections lists the workspace's accounts. An account the org has
+// connected but no workspace has claimed is bound to this workspace if it
+// started a connect within the last hour.
+func (s *Server) metaConnections(c *Ctx) error {
+	mc, err := s.metaApp(c)
+	if err != nil {
+		return err
+	}
+	ctx := c.R.Context()
+	var brokered struct {
+		Connections []struct {
+			AccountID string `json:"account_id"`
+			Name      string `json:"name"`
+		} `json:"connections"`
+	}
+	if err := mc.broker.Do(ctx, mc.who, cpintegrations.PermManage, "GET", metaProvider, "connections", nil, &brokered); err != nil {
+		return metaBrokerError(ctx, err)
+	}
+	var connecting bool
+	if err := s.Svc.DB.QueryRow(ctx, `select exists(select 1 from flutics.meta_connects
+		where org_id = $1 and workspace_id = $2 and at > now() - interval '1 hour')`,
+		mc.orgID.String(), mc.app.WorkspaceID).Scan(&connecting); err != nil {
+		return err
+	}
+	// Only account_id and name are copied, so nothing else the broker returns reaches the app.
+	type account struct {
+		AccountID string `json:"account_id"`
+		Name      string `json:"name"`
+	}
+	accounts := []account{}
+	for _, b := range brokered.Connections {
+		if !metaID.MatchString(b.AccountID) {
+			continue
+		}
+		if connecting {
+			if _, err := s.Svc.DB.Exec(ctx, `insert into flutics.meta_accounts (org_id, account_id, workspace_id)
+				values ($1,$2,$3) on conflict do nothing`, mc.orgID.String(), b.AccountID, mc.app.WorkspaceID); err != nil {
+				return err
+			}
+		}
+		ok, err := s.metaOwns(ctx, mc, b.AccountID)
+		if err != nil {
+			return err
+		}
+		if ok {
+			accounts = append(accounts, account{b.AccountID, b.Name})
+		}
+	}
+	return c.OK(map[string]any{"connections": accounts})
+}
+
+// metaDisconnect removes one of the workspace's accounts at the broker.
+func (s *Server) metaDisconnect(c *Ctx) error {
+	mc, err := s.metaApp(c)
+	if err != nil {
+		return err
+	}
+	ctx := c.R.Context()
+	var in struct {
+		AccountID string `json:"account_id"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return err
+	}
+	if !metaID.MatchString(in.AccountID) {
+		return &core.Error{Status: 422, Msg: "account_id must be a numeric id"}
+	}
+	if ok, err := s.metaOwns(ctx, mc, in.AccountID); err != nil {
+		return err
+	} else if !ok {
+		return &core.Error{Status: 404, Msg: "the Meta account is not connected to this workspace"}
+	}
+	if err := mc.broker.Do(ctx, mc.who, cpintegrations.PermManage, "POST", metaProvider, "disconnect", in, nil); err != nil {
+		return metaBrokerError(ctx, err)
+	}
+	if _, err := s.Svc.DB.Exec(ctx, `delete from flutics.meta_accounts where org_id = $1 and account_id = $2`,
+		mc.orgID.String(), in.AccountID); err != nil {
+		return err
+	}
+	s.Svc.Audit(ctx, mc.app.WorkspaceID, c.P.UserID, "", "meta.disconnect", in.AccountID, nil)
+	return c.OK(map[string]bool{"ok": true})
 }
 
 // brokerCaller fills the org and user an assertion is made for.
