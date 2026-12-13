@@ -95,6 +95,9 @@ export function Login({ mode }: { mode: 'light' | 'dark' }) {
               Sign in with SSO
             </a>
           )}
+          <a href={`/forgot-password${email ? `?email=${encodeURIComponent(email)}` : ''}`} style={{ display: 'block', marginTop: 12, fontSize: 13, textAlign: 'center' }}>
+            Forgot password?
+          </a>
         </form>
       ) : (
         <form className="login-card" onSubmit={submit}>
@@ -119,6 +122,9 @@ export function Login({ mode }: { mode: 'light' | 'dark' }) {
               <button className="btn p" type="submit" disabled={busy} style={{ marginTop: 6 }}>
                 {busy ? 'Signing in…' : 'Sign in with password'}
               </button>
+              <a href={`/forgot-password?email=${encodeURIComponent(email)}`} style={{ display: 'block', marginTop: 12, fontSize: 13, textAlign: 'center' }}>
+                Forgot password?
+              </a>
             </>
           )}
           {ssoHref && showPassword && (

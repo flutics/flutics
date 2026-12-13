@@ -26,6 +26,7 @@ func (s *Server) buildRoutes() []Route {
 		{"POST", "/api/v1/auth/login", Public, "", s.login},
 		{"POST", "/api/v1/auth/discover", Public, "", s.authDiscover},
 		{"POST", "/api/v1/auth/accept-invite", Public, "", s.acceptInvite},
+		{"POST", "/api/v1/auth/password-reset/request", Public, "", s.requestPasswordReset},
 		{"POST", "/api/v1/auth/password-reset/verify", Public, "", s.verifyPasswordReset},
 		{"POST", "/api/v1/auth/password-reset", Public, "", s.resetPassword},
 		{"POST", "/api/v1/auth/logout", Session, "", s.logout},

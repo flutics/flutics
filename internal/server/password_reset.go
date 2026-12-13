@@ -1,6 +1,10 @@
 package server
 
 import (
+	"context"
+	"log/slog"
+	"time"
+
 	"github.com/flutics/flutics/internal/core"
 )
 
@@ -56,5 +60,29 @@ func (s *Server) resetPassword(c *Ctx) error {
 		return err
 	}
 	s.Svc.Audit(c.R.Context(), "", u.ID, "", "user.password_set", u.Email, map[string]any{"via": "reset_link"})
+	return c.OK(map[string]any{"ok": true})
+}
+
+// requestPasswordReset emails a reset link when the address belongs to a local
+// user. The answer is the same either way, and the work runs after it so the
+// response time does not show whether the address exists.
+func (s *Server) requestPasswordReset(c *Ctx) error {
+	var in struct {
+		Email string `json:"email"`
+	}
+	if err := c.Bind(&in); err != nil {
+		return err
+	}
+	ctx := context.WithoutCancel(c.R.Context())
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				slog.ErrorContext(ctx, "password reset request panicked", "panic", r)
+			}
+		}()
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		s.Svc.RequestPasswordReset(ctx, in.Email)
+	}()
 	return c.OK(map[string]any{"ok": true})
 }
