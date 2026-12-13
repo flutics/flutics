@@ -298,6 +298,10 @@ actions:
   /api/v1/w/{ws}/apps/{slug}/integrations/meta/messages`) to send as the org's
   connected account. The app never receives a Meta token; the user also needs
   `apps:execute`.
+  Connect UI: `connectMeta()` → `{url}` (open it in a new tab),
+  `listMetaConnections()` → `{connections:[{account_id,name}]}` (poll after the
+  user returns; accounts are bound to the workspace that started the connect),
+  `disconnectMeta(accountId)`. Same permission and `apps:execute` apply, and the signed-in user must be an organization administrator.
 - In YAML flow maps (`{ ... }`), quote anything that looks like a number or contains `:`.
 
 ### Agent access

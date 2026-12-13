@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -156,6 +157,8 @@ func TestMetaSendRequiresAppPermission(t *testing.T) {
 	e.srv.Config.Handler = e.server.Handler()
 	publishForTest(t, e, metaSendApp)
 	publishForTest(t, e, metaNoPermApp)
+	_, err := e.svc.DB.Exec(org.WithSystem(ctx), `insert into flutics.meta_accounts (org_id, account_id, workspace_id) values ($1,'1784',$2)`, e.org, e.wsA.ID)
+	must(t, err)
 
 	owner := e.login("owner")
 	var tok struct {
@@ -212,5 +215,123 @@ func TestMetaSendRequiresAppPermission(t *testing.T) {
 	if st := srt.do("POST", scopedAppAPI("ws-a", "meta-send", "/integrations/meta/messages"),
 		map[string]any{"account_id": "1784", "recipient_id": "42", "text": "hello"}, nil); st != 403 {
 		t.Fatalf("share recipient sent a message: %d", st)
+	}
+}
+
+func TestMetaConnectRoutes(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(nil)
+	var disconnected string
+	var listed atomic.Value // the broker's account list
+	listed.Store(`[{"account_id":"9999","name":"other"},{"account_id":"5555","name":"legacy"}]`)
+	broker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		perm := "integrations:manage"
+		tok := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if _, err := cell.VerifyOrgUserAssertion(tok, map[string]ed25519.PublicKey{"cell-a": pub}, "https://login.test", perm, time.Now()); err != nil {
+			t.Errorf("assertion for %s: %v", r.URL.Path, err)
+		}
+		switch r.URL.Path {
+		case "/integrations/meta/connect":
+			_, _ = io.WriteString(w, `{"url":"https://broker.test/meta/start?s=1"}`)
+		case "/integrations/meta/connections":
+			_, _ = io.WriteString(w, `{"connections":`+listed.Load().(string)+`}`)
+		case "/integrations/meta/disconnect":
+			body, _ := io.ReadAll(r.Body)
+			disconnected = string(body)
+			_, _ = io.WriteString(w, `{}`)
+		default:
+			t.Errorf("path: %s", r.URL.Path)
+		}
+	}))
+	defer broker.Close()
+
+	e := setup(t)
+	cfg := &e.svc.Cfg
+	cfg.Cell.Mode = true
+	cfg.Cell.BaseDomain = "cells.test"
+	cfg.Cell.CPIssuer = "https://login.test"
+	cfg.Cell.CPAdminOrigin = broker.URL
+	cfg.Cell.CellID = "cell-a"
+	cfg.Cell.BillingAssertionKey = base64.RawURLEncoding.EncodeToString(priv.Seed())
+	var slug string
+	must(t, e.svc.DB.QueryRow(org.WithSystem(ctx), `select slug from flutics.orgs where id = $1`, e.org).Scan(&slug))
+	e.host = slug + ".cells.test"
+	e.srv.Config.Handler = e.server.Handler()
+	publishForTest(t, e, metaSendApp)
+	publishForTest(t, e, metaNoPermApp)
+	// Another workspace already owns 9999.
+	_, err := e.svc.DB.Exec(org.WithSystem(ctx), `insert into flutics.meta_accounts (org_id, account_id, workspace_id) values ($1,'9999',$2)`, e.org, e.wsB.ID)
+	must(t, err)
+
+	appToken := func(user, app string) *client {
+		var tok struct {
+			Token string `json:"token"`
+		}
+		if st := e.login(user).do("POST", scopedAppAPI("ws-a", app, "/token"), nil, &tok); st != 200 {
+			t.Fatalf("token: %d", st)
+		}
+		rt := e.anon()
+		rt.bearer = tok.Token
+		return rt
+	}
+	rt := appToken("owner", "meta-send")
+	path := func(app, route string) string { return scopedAppAPI("ws-a", app, "/integrations/meta/"+route) }
+
+	// Nothing is bound or listed before a connect: not the foreign account, not the legacy one.
+	var list struct {
+		Connections []map[string]string `json:"connections"`
+	}
+	if st := rt.do("POST", path("meta-send", "connections"), map[string]any{}, &list); st != 200 || len(list.Connections) != 0 {
+		t.Fatalf("list before connect: %d %+v", st, list)
+	}
+	var started struct {
+		URL string `json:"url"`
+	}
+	if st := rt.do("POST", path("meta-send", "connect"), map[string]any{}, &started); st != 200 || started.URL != "https://broker.test/meta/start?s=1" {
+		t.Fatalf("connect: %d %+v", st, started)
+	}
+	// Accounts that already existed stay unclaimed even after a connect.
+	if st := rt.do("POST", path("meta-send", "connections"), map[string]any{}, &list); st != 200 || len(list.Connections) != 0 {
+		t.Fatalf("list after connect without approval: %d %+v", st, list)
+	}
+	// The user approves at Meta: the new account is bound, token fields dropped.
+	listed.Store(`[{"account_id":"9999","name":"other"},{"account_id":"5555","name":"legacy"},{"account_id":"1784","name":"shop","access_token":"SECRET"}]`)
+	var raw map[string]any
+	if st := rt.do("POST", path("meta-send", "connections"), map[string]any{}, &raw); st != 200 {
+		t.Fatalf("list: %d", st)
+	}
+	b, _ := json.Marshal(raw)
+	if string(b) != `{"connections":[{"account_id":"1784","name":"shop"}]}` {
+		t.Fatalf("list leaked or mis-bound: %s", b)
+	}
+
+	// Another workspace's account can be neither sent from nor disconnected.
+	if st := rt.do("POST", path("meta-send", "messages"), map[string]any{"account_id": "9999", "recipient_id": "42", "text": "hi"}, nil); st != 404 {
+		t.Fatalf("send from a foreign account: %d", st)
+	}
+	if st := rt.do("POST", path("meta-send", "disconnect"), map[string]any{"account_id": "9999"}, nil); st != 404 || disconnected != "" {
+		t.Fatalf("foreign disconnect: %d %q", st, disconnected)
+	}
+	// An unowned legacy account can be disconnected (to be connected again).
+	if st := rt.do("POST", path("meta-send", "disconnect"), map[string]any{"account_id": "5555"}, nil); st != 200 || disconnected != `{"account_id":"5555"}` {
+		t.Fatalf("legacy disconnect: %d %q", st, disconnected)
+	}
+	if st := rt.do("POST", path("meta-send", "disconnect"), map[string]any{"account_id": "1784"}, nil); st != 200 || disconnected != `{"account_id":"1784"}` {
+		t.Fatalf("disconnect: %d %q", st, disconnected)
+	}
+	if st := rt.do("POST", path("meta-send", "messages"), map[string]any{"account_id": "1784", "recipient_id": "42", "text": "hi"}, nil); st != 404 {
+		t.Fatalf("send after disconnect: %d", st)
+	}
+
+	// Gating: no manifest permission, no apps:execute.
+	for _, route := range []string{"connect", "connections", "disconnect"} {
+		if st := appToken("owner", "meta-noperm").do("POST", path("meta-noperm", route), map[string]any{"account_id": "1784"}, nil); st != 403 {
+			t.Fatalf("%s without the permission: %d", route, st)
+		}
+		if st := appToken("viewer", "meta-send").do("POST", path("meta-send", route), map[string]any{"account_id": "1784"}, nil); st != 403 {
+			t.Fatalf("%s without apps:execute: %d", route, st)
+		}
+		if st := appToken("member", "meta-send").do("POST", path("meta-send", route), map[string]any{"account_id": "1784"}, nil); st != 403 {
+			t.Fatalf("%s as a member who is not an organization administrator: %d", route, st)
+		}
 	}
 }

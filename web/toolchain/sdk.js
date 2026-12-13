@@ -186,6 +186,25 @@ export function sendMetaMessage(accountId, recipientId, text) {
   return call('integrations/meta', 'messages', { account_id: String(accountId), recipient_id: String(recipientId), text });
 }
 
+/**
+ * Start connecting an Instagram account. Resolves to { url }: open it so the
+ * user can approve at Meta. The account appears in listMetaConnections() once
+ * approved. Needs `permissions: [integrations:send]` and `apps:execute`.
+ */
+export function connectMeta() {
+  return call('integrations/meta', 'connect', {});
+}
+
+/** Resolves to { connections: [{ account_id, name }] } for this workspace. */
+export function listMetaConnections() {
+  return call('integrations/meta', 'connections', {});
+}
+
+/** Disconnect one of this workspace's accounts. Resolves to { ok: true }. */
+export function disconnectMeta(accountId) {
+  return call('integrations/meta', 'disconnect', { account_id: String(accountId) });
+}
+
 async function recordCall(method, table, id, body, cid) {
   const t = await token();
   const res = await fetch(`${cfg.api}/records/${encodeURIComponent(table)}/${encodeURIComponent(id)}/comments${cid ? `/${encodeURIComponent(cid)}` : ''}`, {
