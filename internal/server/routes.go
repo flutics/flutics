@@ -206,6 +206,9 @@ func (s *Server) buildRoutes() []Route {
 		{"DELETE", ws + "/repo-links/{id}", Session, rbac.WorkspacesUpdate, s.deleteRepoLink},
 		{"GET", "/api/v1/org/billing", User, rbac.BillingView, s.getOrgBilling},
 		{"PATCH", "/api/v1/org/billing", Session, rbac.BillingManage, s.patchOrgBilling},
+		{"GET", "/api/v1/org/marketplace/listings", User, rbac.WorkspacesUpdate, s.marketplaceListings},
+		{"GET", "/api/v1/org/marketplace/listings/{publisher}/{slug}", User, rbac.WorkspacesUpdate, s.marketplaceListingDetail},
+		{"POST", "/api/v1/org/marketplace/install", Session, rbac.WorkspacesUpdate, s.marketplaceInstall},
 
 		{"GET", ws + "/roles", User, rbac.WorkspacesRead, s.listRoles},
 		{"POST", ws + "/roles", User, rbac.WorkspacesUpdate, s.createRole},
