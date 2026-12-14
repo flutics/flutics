@@ -8,13 +8,14 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 )
 
 const (
 	maxJSONBody   = 2 << 20
-	maxBundleJSON = 5<<20 + (1 << 20) // bundle field + JSON overhead
+	maxBundleJSON = 8 << 20 // 5 MiB bundle as base64 (~6.7 MiB) + JSON overhead
 )
 
 // ListingCard is one row from GET /marketplace/v1/listings.
@@ -114,7 +115,23 @@ func (c *Client) ListListings(ctx context.Context, q url.Values) (ListingsResult
 	return out, nil
 }
 
+// safeSegment rejects "." and ".." and anything outside a plain slug/version charset so a
+// caller cannot steer requests outside /marketplace/v1/listings/.
+var safeSegment = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]*$`)
+
+func checkSegments(parts ...string) error {
+	for _, p := range parts {
+		if !safeSegment.MatchString(p) || strings.Contains(p, "..") {
+			return errors.New("invalid publisher, slug or version")
+		}
+	}
+	return nil
+}
+
 func (c *Client) GetListing(ctx context.Context, publisher, slug string) (ListingDetail, error) {
+	if err := checkSegments(publisher, slug); err != nil {
+		return ListingDetail{}, err
+	}
 	path := fmt.Sprintf("%s/marketplace/v1/listings/%s/%s",
 		c.base, url.PathEscape(publisher), url.PathEscape(slug))
 	var out ListingDetail
@@ -125,6 +142,9 @@ func (c *Client) GetListing(ctx context.Context, publisher, slug string) (Listin
 }
 
 func (c *Client) DownloadBundle(ctx context.Context, publisher, slug, version string) (Bundle, error) {
+	if err := checkSegments(publisher, slug, version); err != nil {
+		return Bundle{}, err
+	}
 	path := fmt.Sprintf("%s/marketplace/v1/listings/%s/%s/versions/%s/bundle",
 		c.base, url.PathEscape(publisher), url.PathEscape(slug), url.PathEscape(version))
 	var wire struct {
@@ -163,9 +183,12 @@ func (c *Client) getJSON(ctx context.Context, url string, limit int64, dst any) 
 		return err
 	}
 	defer res.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(res.Body, limit))
+	body, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
 	if err != nil {
 		return err
+	}
+	if int64(len(body)) > limit {
+		return errors.New("marketplace response too large")
 	}
 	if res.StatusCode != http.StatusOK {
 		return fmt.Errorf("marketplace HTTP %d", res.StatusCode)

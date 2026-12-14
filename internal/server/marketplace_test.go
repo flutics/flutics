@@ -73,6 +73,16 @@ func TestMarketplaceMemberForbidden(t *testing.T) {
 	}
 }
 
+func TestMarketplaceMemberInstallForbidden(t *testing.T) {
+	e, _ := marketplaceFakeEnv(t, true)
+	member := e.login("member")
+	if st := member.do("POST", "/api/v1/org/marketplace/install", map[string]any{
+		"publisher": "pub", "slug": "shop", "workspace": "ws-a",
+	}, nil); st != 403 {
+		t.Fatalf("member install: %d want 403", st)
+	}
+}
+
 func TestMarketplaceAdminList(t *testing.T) {
 	e, _ := marketplaceFakeEnv(t, true)
 	admin := e.login("admin")
@@ -93,10 +103,9 @@ func TestMarketplaceInstallBadSignature(t *testing.T) {
 	}
 	var versions int
 	must(t, e.svc.DB.QueryRow(ctx, `select count(*) from flutics.app_versions av
-		join flutics.apps a on a.id = av.app_id where a.slug = 'fixture-crm'`).Scan(&versions))
-	// setup published once; a failed install must not add versions
-	if versions != 1 {
-		t.Fatalf("version count = %d want 1", versions)
+		join flutics.apps a on a.id = av.app_id where a.slug = 'mp-shop'`).Scan(&versions))
+	if versions != 0 {
+		t.Fatalf("mp-shop versions = %d want 0: a failed install must not publish", versions)
 	}
 }
 
