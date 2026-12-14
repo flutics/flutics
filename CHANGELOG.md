@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.10.0 — 2026-12-14
+
 ### Added
 - **Org sample-stack job (cell mode):** `POST|GET|PATCH /_cell/v1/orgs/{slug}/sample-stack` stores install progress for the control-plane sample stack (`flutics.org_sample_stack_jobs`, migration `0076`). The cell records status only; it does not seed or publish apps. `skip_inbox` is forced when the org Default workspace has a `meta_webhook` secret or a Meta account binding. POST enqueues under a per-org lock so concurrent requests cannot create two active jobs; stale running jobs fail with a note kept in the log tail. PATCH allows `running`→`running` for log-only runner progress.
 - **Forgot password (MDW-107):** the sign-in page links to `/forgot-password`; `POST /api/v1/auth/password-reset/request` emails a single-use link (60 minutes) to an active local user and answers the same for any address. Rate limited per IP and to two requests per address per hour; nothing is sent when no from address is configured.
