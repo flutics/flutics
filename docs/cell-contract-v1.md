@@ -11,7 +11,7 @@ Set `FLUTICS_CONTENT_BASE_DOMAIN` (bare domain, different registrable domain fro
 
 ## A. Cell-admin API (control plane → cell)
 
-Base `https://<cell-internal-host>/_cell/v1`. Auth: `Authorization: Bearer <token>`; cell compares (constant time) the SHA-256 of the token with `FLUTICS_CELL_ADMIN_TOKEN_SHA256` (hex). Missing/wrong → 401 `{"error":"unauthorized"}`. JSON only. Errors: `{"error":"<code>"}` with codes unauthorized, not_found, invalid_slug, conflict, quota_exceeded.
+Base `https://<cell-internal-host>/_cell/v1`. Auth: `Authorization: Bearer <token>`; cell compares (constant time) the SHA-256 of the token with `FLUTICS_CELL_ADMIN_TOKEN_SHA256` (hex). Missing/wrong → 401 `{"error":"unauthorized"}`. JSON only. Errors: `{"error":"<code>"}` with codes unauthorized, not_found, invalid_slug, conflict, quota_exceeded, job_active, bad_request.
 - `PUT /orgs/{slug}` body `{"id":"<OrgID>","name":"<1..100 chars>"}` → 200 Org. Idempotent: same id+slug again → 200 unchanged; slug exists with different id → 409 conflict.
 - `GET /orgs` → 200 `{"orgs":[Org...]}` sorted by slug.
 - `GET /orgs/{slug}` → 200 Org | 404.
@@ -25,10 +25,13 @@ Base `https://<cell-internal-host>/_cell/v1`. Auth: `Authorization: Bearer <toke
 - `GET /orgs/{slug}/roles` → 200 `{"roles":[OrgRole...]}`. Read-only org role catalog (built-in and custom). Each role: `id`, `name`, `description`, `builtin`, `permissions` (`[string]`). Unknown slug → 404.
 - `GET /orgs/{slug}/effective-grants` → 200 `{"grants":[EffectiveGrant...]}`. Grants expanded per user: direct user grants plus grants held through group or org-group membership. Each row: `user_id`, `scope_type`, optional `scope_id`, `role_id`, `role_name`, `via` (`user`|`group`|`org_group`), optional `via_id` (the group id). Unknown slug → 404.
 - `PUT|PATCH /orgs/{slug}/quotas` body partial `{"workspaces", "apps", "users", "storage_bytes"}` (any subset) → 200 same shape as GET. Negative values → 400.
+- `POST /orgs/{slug}/sample-stack` body `{"skip_inbox":<bool>}` → 200 SampleStackJob. The control plane records install progress on the cell; the cell does not seed or publish apps. If the latest job is `queued`, or `running` for less than one hour, the same row is returned unchanged. A `running` job older than one hour is marked `failed` with a stale note so a crashed runner cannot block forever. Otherwise a new `queued` job is inserted. Effective `skip_inbox` is the body value or true when the org Default workspace has a non-empty `meta_webhook` workspace secret or a Meta account binding (`flutics.meta_accounts`). Unknown org → 404.
+- `GET /orgs/{slug}/sample-stack` → 200 SampleStackJob | 404 when none.
+- `PATCH /orgs/{slug}/sample-stack` body `{"status":"running"|"done"|"failed","log":"<text to append, optional>"}` → 200 SampleStackJob. Only `queued`→`running` and `running`→`done`|`failed` are allowed; other transitions → 409 `job_active`. Invalid status → 400. Sets `started_at` on `running`, `finished_at` on `done`|`failed`. Appended log is trimmed to the last 64 KiB.
 - `PUT /orgs/{slug}/directory-users` body `{"email","account_id","org_role"}` → 204. Provisions the cell directory user (same upsert as session handoff). Idempotent for the same email/account. 409 `quota_exceeded` when org member cap is full.
 - `GET /meters?after=<cursor>&limit=<1..1000, default 500>` → 200 `{"events":[MeterEvent...],"next":"<cursor>"}`. Cursor is an opaque string (core uses the last event's bigint id as decimal). Empty `after` = from start. Events are append-only and never mutated; cloud dedupes by `id`.
 - `GET /health` → 200 `{"cell_id":"<FLUTICS_CELL_ID>","version":"<core version>","orgs":<count>}`.
-Org = `{"id","slug","name","status","created_at"}` (RFC 3339 UTC). MeterEvent = `{"id":"<int64 as string>","org_id","meter","value":<float64 ≥0>,"window_start","window_end"}`.
+Org = `{"id","slug","name","status","created_at"}` (RFC 3339 UTC). SampleStackJob = `{"status","skip_inbox","log","started_at","finished_at"}` (`started_at` and `finished_at` are RFC 3339 UTC or null). MeterEvent = `{"id":"<int64 as string>","org_id","meter","value":<float64 ≥0>,"window_start","window_end"}`.
 
 ## B. Signed org session handoff (login → cell)
 
