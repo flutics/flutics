@@ -123,6 +123,11 @@ type Server struct {
 
 	agentToolsMu    sync.Mutex
 	agentToolsCache map[string]agentToolsCacheEntry
+
+	mpOnce    sync.Once
+	mpClient  marketplaceCatalog
+	mpInitErr error
+	mpFake    marketplaceCatalog // tests only
 }
 
 type agentToolsCacheEntry struct {

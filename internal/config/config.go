@@ -149,6 +149,9 @@ type Config struct {
 
 	// Cell (FLUTICS_*): multi-tenant cell mode; default off.
 	Cell Cell
+
+	// MarketplaceURL is the control-plane catalog origin (FLUTICS_MARKETPLACE_URL).
+	MarketplaceURL string
 }
 
 // DefaultTelemetryBase is the public telemetry and release feed host.
@@ -438,6 +441,7 @@ func Load() Config {
 		HSTSMaxAge:        hsts,
 		HSTSMaxAgeInvalid: hstsInvalid,
 		GrantsV2:          ParseGrantsV2(os.Getenv("FLUTICS_GRANTS_V2")),
+		MarketplaceURL:    strings.TrimRight(env("FLUTICS_MARKETPLACE_URL", "https://login.flutics.com"), "/"),
 	}
 	cell, err := LoadCell()
 	if err == nil {
