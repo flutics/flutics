@@ -598,6 +598,9 @@ func publish(args []string) error {
 	})
 	pos := parse(f, args)
 	if *mp {
+		if *dry || *force || *gitRepo != "" || *wsFlag != "" {
+			return errors.New("--marketplace cannot be combined with --dry-run, --force, --git or --workspace")
+		}
 		return publishMarketplace(*mpURL, dirArg(pos), mpOpts)
 	}
 	cfg, c, err := authed()

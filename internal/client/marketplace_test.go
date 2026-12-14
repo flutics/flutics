@@ -44,3 +44,18 @@ func TestPublishMarketplace(t *testing.T) {
 		t.Fatal("want error")
 	}
 }
+
+func TestPublishMarketplaceRejectsPlainHTTPAndRedirects(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "flutics.yaml"), []byte("name: x\n"), 0o600)
+	if _, err := PublishMarketplace("http://example.com", "flmp_t", dir, MarketplaceOptions{}); err == nil {
+		t.Fatal("plain http to a remote host must be refused")
+	}
+	redir := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/login", http.StatusFound)
+	}))
+	defer redir.Close()
+	if _, err := PublishMarketplace(redir.URL, "flmp_t", dir, MarketplaceOptions{}); err == nil {
+		t.Fatal("a redirect must not count as success")
+	}
+}

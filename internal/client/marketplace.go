@@ -3,10 +3,12 @@ package client
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,6 +30,13 @@ func PublishMarketplace(baseURL, token, dir string, o MarketplaceOptions) (map[s
 	man, err := os.ReadFile(filepath.Join(dir, "flutics.yaml"))
 	if err != nil {
 		return nil, fmt.Errorf("read flutics.yaml: %w", err)
+	}
+	u, err := url.Parse(baseURL)
+	if err != nil || u.Host == "" || (u.Scheme != "https" && !(u.Scheme == "http" && isLoopback(u.Hostname()))) {
+		return nil, errors.New("marketplace URL must be https (http only for localhost)")
+	}
+	if len(o.Screenshots) > 4 {
+		return nil, errors.New("at most 4 screenshots")
 	}
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
@@ -51,8 +60,11 @@ func PublishMarketplace(baseURL, token, dir string, o MarketplaceOptions) (map[s
 		if err != nil {
 			return nil, err
 		}
-		h := make(map[string][]string)
 		ct := http.DetectContentType(b)
+		if len(b) > 512<<10 || (ct != "image/png" && ct != "image/jpeg") {
+			return nil, fmt.Errorf("screenshot %s must be a png/jpeg of at most 512 KiB", filepath.Base(p))
+		}
+		h := make(map[string][]string)
 		h["Content-Disposition"] = []string{fmt.Sprintf(`form-data; name="screenshot"; filename=%q`, filepath.Base(p))}
 		h["Content-Type"] = []string{ct}
 		pw, _ := mw.CreatePart(h)
@@ -66,14 +78,18 @@ func PublishMarketplace(baseURL, token, dir string, o MarketplaceOptions) (map[s
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("User-Agent", "flutics-cli")
-	res, err := (&http.Client{Timeout: 2 * time.Minute}).Do(req)
+	res, err := (&http.Client{
+		Timeout: 2 * time.Minute,
+		// A redirect could forward the token to another scheme/host; a submit is never redirected.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}).Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer res.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	var out map[string]any
-	_ = json.Unmarshal(b, &out)
+	jsonErr := json.Unmarshal(b, &out)
 	if res.StatusCode >= 300 {
 		msg, _ := out["error"].(string)
 		if msg == "" {
@@ -81,5 +97,12 @@ func PublishMarketplace(baseURL, token, dir string, o MarketplaceOptions) (map[s
 		}
 		return nil, &APIError{Status: res.StatusCode, Msg: msg}
 	}
+	if jsonErr != nil || out["version_id"] == nil {
+		return nil, fmt.Errorf("unexpected response from marketplace (HTTP %d)", res.StatusCode)
+	}
 	return out, nil
+}
+
+func isLoopback(h string) bool {
+	return h == "localhost" || h == "127.0.0.1" || h == "::1"
 }
