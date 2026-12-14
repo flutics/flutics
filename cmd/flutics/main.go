@@ -50,6 +50,7 @@ Usage:
   flutics dev [DIR]                     rebuild and republish on change
   flutics publish [DIR] [--force] [--dry-run] [--workspace WS]
   flutics publish --git REPO [--ref REF] [--path SUBDIR]
+  flutics publish --marketplace [DIR] [--marketplace-url URL] [--summary S] [--category C] [--description D] [--screenshot FILE]...
   flutics apply [FILE] [--dry-run] [--instance] [--workspace WS]
   flutics infra init [--dir DIR] [--force]
   flutics infra import [-o FILE] [--workspace WS] [--instance]
@@ -585,7 +586,23 @@ func publish(args []string) error {
 	gitRepo := f.String("git", "", "publish from a git repository URL or path")
 	ref := f.String("ref", "", "branch or tag (with --git)")
 	sub := f.String("path", ".", "app directory inside the repository (with --git)")
+	mp := f.Bool("marketplace", false, "submit to the Flutics marketplace for review (token: FLUTICS_MARKETPLACE_TOKEN)")
+	mpURL := f.String("marketplace-url", "https://login.flutics.com", "marketplace base URL (with --marketplace)")
+	mpOpts := client.MarketplaceOptions{}
+	f.StringVar(&mpOpts.Summary, "summary", "", "listing summary (with --marketplace)")
+	f.StringVar(&mpOpts.Category, "category", "", "listing category (with --marketplace)")
+	f.StringVar(&mpOpts.Description, "description", "", "listing description (with --marketplace)")
+	f.Func("screenshot", "png/jpeg screenshot, repeatable (with --marketplace)", func(v string) error {
+		mpOpts.Screenshots = append(mpOpts.Screenshots, v)
+		return nil
+	})
 	pos := parse(f, args)
+	if *mp {
+		if *dry || *force || *gitRepo != "" || *wsFlag != "" {
+			return errors.New("--marketplace cannot be combined with --dry-run, --force, --git or --workspace")
+		}
+		return publishMarketplace(*mpURL, dirArg(pos), mpOpts)
+	}
 	cfg, c, err := authed()
 	if err != nil {
 		return err
@@ -620,6 +637,21 @@ func publish(args []string) error {
 		}
 	}
 	return doPublish(c, cfg, w, dir, opts)
+}
+
+// publishMarketplace submits dir to the marketplace; the token comes from the
+// environment so it never lands in shell history.
+func publishMarketplace(baseURL, dir string, o client.MarketplaceOptions) error {
+	tok := os.Getenv("FLUTICS_MARKETPLACE_TOKEN")
+	if !strings.HasPrefix(tok, "flmp_") {
+		return errors.New("set FLUTICS_MARKETPLACE_TOKEN to a publisher token (flmp_…)")
+	}
+	res, err := client.PublishMarketplace(baseURL, tok, dir, o)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("✓ Submitted for review (version %v). It goes public after admin approval.\n", res["version_id"])
+	return nil
 }
 
 func doPublish(c *client.Client, cfg *client.Config, w, dir string, opts client.PublishOptions) error {
