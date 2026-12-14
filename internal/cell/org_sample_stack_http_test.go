@@ -69,8 +69,13 @@ func TestCellOrgSampleStackHTTP(t *testing.T) {
 	if running.Status != "running" || running.StartedAt == nil || !strings.Contains(running.Log, "start") {
 		t.Fatalf("running body: %+v", running)
 	}
-	if rr := patch("running", ""); rr.Code != 409 || errCode(t, rr) != ErrJobActive {
-		t.Fatalf("running->running: %d", rr.Code)
+	rr = patch("running", "progress")
+	if rr.Code != 200 {
+		t.Fatalf("running->running append: %d %s", rr.Code, rr.Body.String())
+	}
+	_ = json.Unmarshal(rr.Body.Bytes(), &running)
+	if running.Status != "running" || !strings.Contains(running.Log, "progress") {
+		t.Fatalf("running append body: %+v", running)
 	}
 	rr = patch("done", "ok")
 	if rr.Code != 200 {
@@ -103,6 +108,10 @@ func TestCellOrgSampleStackHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	adminID := "00000000-0000-0000-0000-000000000099"
+	if _, err := svc.DB.Exec(octx, `insert into flutics.users (id, org_id, email, name, password_hash, source, status)
+		values ($1,$2,'meta@test','Meta','x','local','active') on conflict do nothing`, adminID, o.ID.String()); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := svc.PutWorkspaceSecret(octx, wsID, "meta_webhook", core.SecretPutInput{
 		Value: []byte("verify-token"), Kind: "webhook_signing",
 	}, adminID); err != nil {
