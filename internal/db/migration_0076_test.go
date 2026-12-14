@@ -6,8 +6,11 @@ import (
 	"testing"
 
 	"github.com/flutics/flutics/internal/testpg"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
+
+const mig0076RLSRole = "mig_0076_rls"
 
 func TestMigration0076OrgSampleStackJobsRLS(t *testing.T) {
 	ctx := context.Background()
@@ -24,6 +27,32 @@ func TestMigration0076OrgSampleStackJobsRLS(t *testing.T) {
 	}
 	if err := applyOneMigration(ctx, pool, "0076_org_sample_stack_jobs.sql"); err != nil {
 		t.Fatal(err)
+	}
+
+	var ver int
+	if err := pool.QueryRow(ctx, `select current_setting('server_version_num')::int`).Scan(&ver); err != nil {
+		t.Fatal(err)
+	}
+	if ver < 160000 {
+		t.Skip("grant ... with set true needs Postgres 16")
+	}
+	if _, err := pool.Exec(ctx, `
+		drop role if exists `+mig0076RLSRole+`;
+		create role `+mig0076RLSRole+` nologin;
+		grant `+mig0076RLSRole+` to current_user with set true;
+		grant usage on schema flutics to `+mig0076RLSRole+`;
+		grant select, insert, update on flutics.org_sample_stack_jobs to `+mig0076RLSRole+`;
+		grant select on flutics.orgs to `+mig0076RLSRole+`;
+	`); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { pool.Exec(ctx, `drop role if exists `+mig0076RLSRole) })
+	var roleSuper, roleBypass bool
+	if err := pool.QueryRow(ctx, `select rolsuper, rolbypassrls from pg_roles where rolname = $1`, mig0076RLSRole).Scan(&roleSuper, &roleBypass); err != nil {
+		t.Fatal(err)
+	}
+	if roleSuper || roleBypass {
+		t.Fatalf("RLS test role must not bypass RLS (super=%v bypass=%v)", roleSuper, roleBypass)
 	}
 
 	var org1 string
@@ -57,6 +86,10 @@ func TestMigration0076OrgSampleStackJobsRLS(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `set local role `+mig0076RLSRole); err != nil {
+		t.Fatal(err)
+	}
+	assertConnNonBypassRLS(t, ctx, tx)
 	if _, err := tx.Exec(ctx, `select set_config('flutics.org_id', $1, true)`, org1); err != nil {
 		t.Fatal(err)
 	}
@@ -92,6 +125,10 @@ func TestMigration0076OrgSampleStackJobsRLS(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `set local role `+mig0076RLSRole); err != nil {
+		t.Fatal(err)
+	}
+	assertConnNonBypassRLS(t, ctx, tx)
 	if _, err := tx.Exec(ctx, `select set_config('flutics.org_id', '', true)`); err != nil {
 		t.Fatal(err)
 	}
@@ -103,5 +140,18 @@ func TestMigration0076OrgSampleStackJobsRLS(t *testing.T) {
 	}
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func assertConnNonBypassRLS(t *testing.T, ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}) {
+	t.Helper()
+	var super, bypass bool
+	if err := q.QueryRow(ctx, `select rolsuper, rolbypassrls from pg_roles where rolname = current_user`).Scan(&super, &bypass); err != nil {
+		t.Fatalf("role check: %v", err)
+	}
+	if super || bypass {
+		t.Fatalf("tests must run under a non-superuser role (super=%v bypass=%v)", super, bypass)
 	}
 }
