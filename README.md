@@ -960,6 +960,7 @@ Existing per-workspace providers and tokens keep working; migration 0044 promote
 - **Org roles** (`GET/POST/PATCH/DELETE /api/v1/org/roles`): org-scoped role catalog (custom roles are org-wide; built-ins per org).
 - **Org grants** (`GET/PUT /api/v1/org/grants`): list or replace one subject’s grants at org, workspace, or folder scope (`access_grants`, dual-write to `role_bindings` when `FLUTICS_GRANTS_V2` is not `write`).
 - **Org billing** (`GET/PATCH /api/v1/org/billing`, managed cell + `FLUTICS_MANAGED_POLICY=operator`): proxies to control plane `/org/v1/orgs/{slug}/billing` with a short-lived signed assertion (`FLUTICS_CELL_BILLING_ASSERTION_KEY`, `FLUTICS_CP_ORG_ORIGIN`).
+- **Marketplace** (`GET /api/v1/org/marketplace/listings`, `GET …/listings/{publisher}/{slug}`, `POST …/install`, org principals with `workspaces:update`): browse the public catalog at `FLUTICS_MARKETPLACE_URL` (default `https://login.flutics.com`), verify Ed25519 signatures against `GET /marketplace/v1/keys`, and publish into a workspace through the normal publish pipeline. Free listings only; no user data is sent to the control plane. Settings → Organization → Marketplace.
 - **Connections broker events** (`POST /_cell/v1/integrations/events`, cell mode): events the control plane forwards, signed with its key ([cell contract](docs/cell-contract-v1.md) section D). The `github` handler is registered when the cell can call the control plane. The `meta` handler delivers verified entries to every installed app in the org that declares `integrations: [{provider: meta, action}]`, once per `delivery_id` (`flutics.integration_events`, migration `0074`); other providers get `501`.
 - **Operator logs** (`GET /_cell/v1/operator/logs`, cell mode + cell admin Bearer token): query persisted access and error logs (not exposed on `/api/v1`).
 - **Org sample-stack job** (`POST|GET|PATCH /_cell/v1/orgs/{slug}/sample-stack`, cell mode + cell admin Bearer token): job record for the control-plane sample-stack install (`flutics.org_sample_stack_jobs`, migration `0076`; see [cell contract](docs/cell-contract-v1.md)). The cell stores status and log text only. PATCH may re-report `running` with appended log while the install is in progress.
@@ -1807,6 +1808,7 @@ Settings. Upgrade every instance before rotating.
 | `FLUTICS_MANAGED_POLICY` | `self` (default); `operator` reserved for cloud-managed cells (locks instance settings UI in a later release). Default `self` preserves today’s behavior. |
 | `FLUTICS_OPERATOR_LOG_STORE` | on when Postgres is available; set `off` to skip persisting operator logs. Captures `http.access` and ERROR logs via a slog tee (secrets redacted; no bodies). |
 | `FLUTICS_OPERATOR_LOG_RETENTION_DAYS` | 7; trims operator log rows by age and caps at 50k rows. |
+| `FLUTICS_MARKETPLACE_URL` | `https://login.flutics.com`; public catalog origin for Settings → Marketplace and `GET /marketplace/v1/*` (HTTPS only, except loopback for tests). Signing keys are fetched from `/marketplace/v1/keys`. |
 
 ## License
 
