@@ -34,7 +34,7 @@ func TestSnowflakeQueryKeypairE2E(t *testing.T) {
 		Name: "analytics", Kind: "snowflake", Account: "acct", OAuthClientID: "cid", OAuthClientSecret: "sec",
 		DefaultRole: "ANALYST", DefaultWarehouse: "WH", Warehouses: []string{"WH"},
 	}
-	c, err := f.s.CreateConnection(ctx, f.wsA.ID, f.owner.ID, in)
+	c, err := createConnection(f.s, ctx, f.wsA.ID, f.owner.ID, in)
 	must(t, err)
 	var secretName string
 	must(t, f.s.DB.QueryRow(ctx, `select oauth_client_secret_secret from flutics.connections where id = $1`, c.ID).Scan(&secretName))
@@ -74,7 +74,7 @@ queries:
 func TestMigrateConnectionOAuthSecretsToVault(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
-	enc, err := f.s.sealSecret(ctx, "legacy-secret")
+	enc, err := f.s.sealOrgEnc(ctx, []byte("legacy-secret"))
 	must(t, err)
 	var id string
 	must(t, f.s.DB.QueryRow(ctx, `insert into flutics.connections(name, kind, account, oauth_client_id, oauth_client_secret_enc, auth_method)
@@ -102,7 +102,7 @@ func TestSnowflakeOAuthUserQueryE2E(t *testing.T) {
 
 	in := ConnectionInput{Name: "oauthconn", Kind: "snowflake", Account: "acct", OAuthClientID: "cid", OAuthClientSecret: "sec",
 		DefaultRole: "ANALYST", DefaultWarehouse: "WH", Warehouses: []string{"WH"}}
-	c, err := f.s.CreateConnection(ctx, f.wsA.ID, f.owner.ID, in)
+	c, err := createConnection(f.s, ctx, f.wsA.ID, f.owner.ID, in)
 	must(t, err)
 	must(t, f.s.putUserRefreshToken(ctx, f.owner.ID, c.ID, "refresh-mock", f.owner.ID))
 
@@ -138,7 +138,7 @@ func TestSnowflakeQueryRejectsAnonymous(t *testing.T) {
 	ctx := context.Background()
 	in := ConnectionInput{Name: "xanon", Kind: "snowflake", Account: "acct", OAuthClientID: "c", OAuthClientSecret: "s",
 		DefaultRole: "R", DefaultWarehouse: "WH", Warehouses: []string{"WH"}}
-	c, err := f.s.CreateConnection(ctx, f.wsA.ID, f.owner.ID, in)
+	c, err := createConnection(f.s, ctx, f.wsA.ID, f.owner.ID, in)
 	must(t, err)
 	rt := &appRuntime{WorkspaceID: f.wsA.ID, WorkspaceSlug: "ws-a", Slug: "t", AppID: f.wsA.ID}
 	cq := &manifest.CompiledQuery{Query: &manifest.Query{ID: "q", Connection: "xanon", Role: "R", Warehouse: "WH"}, SQL: "select 1"}

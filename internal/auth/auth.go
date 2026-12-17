@@ -103,26 +103,6 @@ type AppClaims struct {
 // AppTokenTTL is the lifetime of an app token.
 const AppTokenTTL = 5 * time.Minute
 
-// SignAppToken creates a JWT scoped to one app (aud=app:{id}).
-func SignAppToken(secret, userID, appID, wsID string) (string, time.Time, error) {
-	return SignAppTokenWithLink(secret, userID, appID, wsID, "")
-}
-
-// SignAppTokenWithLink optionally embeds a capability link token for anonymous public apps.
-func SignAppTokenWithLink(secret, userID, appID, wsID, linkToken string) (string, time.Time, error) {
-	return SignAppTokenWithLinkEpoch(secret, userID, appID, wsID, linkToken, 0)
-}
-
-// SignAppTokenWithLinkEpoch signs an app token carrying the workspace revocation epoch.
-func SignAppTokenWithLinkEpoch(secret, userID, appID, wsID, linkToken string, epoch int64) (string, time.Time, error) {
-	return NewKeyRing(secret, "").SignAppTokenWithLinkEpoch(userID, appID, wsID, linkToken, epoch)
-}
-
-// SignAppTokenRing signs with the current key and a kid header.
-func (k KeyRing) SignAppTokenWithLink(userID, appID, wsID, linkToken string) (string, time.Time, error) {
-	return k.SignAppTokenWithLinkEpoch(userID, appID, wsID, linkToken, 0)
-}
-
 // SignAppTokenWithLinkEpoch signs with the current key and a kid header.
 func (k KeyRing) SignAppTokenWithLinkEpoch(userID, appID, wsID, linkToken string, epoch int64) (string, time.Time, error) {
 	exp := time.Now().Add(AppTokenTTL)
@@ -139,11 +119,6 @@ func (k KeyRing) SignAppTokenWithLinkEpoch(userID, appID, wsID, linkToken string
 	t.Header["kid"] = fmt.Sprintf("%08x", KeyID(k.Current))
 	s, err := t.SignedString([]byte(k.Current))
 	return s, exp, err
-}
-
-// ParseAppToken validates an app token and returns its claims.
-func ParseAppToken(secret, tok string) (*AppClaims, error) {
-	return NewKeyRing(secret, "").ParseAppToken(tok)
 }
 
 // ParseAppToken validates a token signed with the current or previous key (previous only within TTL).
@@ -184,16 +159,6 @@ func (k KeyRing) ParseAppToken(tok string) (*AppClaims, error) {
 		return nil, last
 	}
 	return nil, errors.New("invalid token")
-}
-
-// Encrypt seals plaintext with AES-256-GCM under secret (legacy layout, no key id).
-func Encrypt(secret string, plain []byte) ([]byte, error) {
-	return sealLegacy(secret, plain)
-}
-
-// Decrypt opens a value sealed by Encrypt or KeyRing.Seal.
-func Decrypt(secret string, sealed []byte) ([]byte, error) {
-	return NewKeyRing(secret, "").Open(sealed)
 }
 
 // ParseJWTKeyID reads the kid header without validating the token.

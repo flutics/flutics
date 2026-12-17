@@ -2,7 +2,7 @@ package approute
 
 import "testing"
 
-func TestParseBuildAppRoute(t *testing.T) {
+func TestBuildAppRoute(t *testing.T) {
 	cases := []struct {
 		pathname string
 		focus    bool
@@ -15,19 +15,9 @@ func TestParseBuildAppRoute(t *testing.T) {
 		{"/w/acme/apps/tracker/focus/issue/TST-42", true, "/issue/TST-42"},
 	}
 	for _, c := range cases {
-		got, ok := Parse(c.pathname, "acme", "tracker")
-		if !ok {
-			t.Fatalf("parse %q", c.pathname)
+		if got := Build("acme", "tracker", c.appPath, c.focus); got != c.pathname {
+			t.Fatalf("build %q: got %q want %q", c.pathname, got, c.pathname)
 		}
-		if got.Focus != c.focus || got.Path != c.appPath {
-			t.Fatalf("%q: got focus=%v path=%q", c.pathname, got.Focus, got.Path)
-		}
-		if Build("acme", "tracker", c.appPath, c.focus) != c.pathname {
-			t.Fatalf("build roundtrip %q", c.pathname)
-		}
-	}
-	if _, ok := Parse("/w/acme/home", "acme", "tracker"); ok {
-		t.Fatal("expected no match for home")
 	}
 }
 

@@ -125,7 +125,7 @@ func TestCapabilityLinkStudentQueries(t *testing.T) {
 	e := setup(t)
 	publishLinkFixtures(t, e)
 	hw, _ := e.svc.FindAppInWorkspace(ctx, core.WorkspaceID(e.wsA.ID), linkfixtureSlug)
-	tok, _, err := auth.SignAppTokenWithLinkEpoch(e.svc.Cfg.Secret, "", hw.ID, e.wsA.ID, linkFixtureToken, e.svc.SharesEpoch(ctx, e.wsA.ID))
+	tok, _, err := auth.NewKeyRing(e.svc.Cfg.Secret, "").SignAppTokenWithLinkEpoch("", hw.ID, e.wsA.ID, linkFixtureToken, e.svc.SharesEpoch(ctx, e.wsA.ID))
 	must(t, err)
 
 	req, _ := http.NewRequest("POST", e.srv.URL+scopedAppAPI("ws-a", "linkfixture", "/queries/questions"), bytes.NewReader([]byte("{}")))
@@ -149,7 +149,7 @@ func TestCapabilityLinkRevokedForbidden(t *testing.T) {
 	e := setup(t)
 	publishLinkFixtures(t, e)
 	hw, _ := e.svc.FindAppInWorkspace(ctx, core.WorkspaceID(e.wsA.ID), linkfixtureSlug)
-	bad, _, err := auth.SignAppTokenWithLinkEpoch(e.svc.Cfg.Secret, "", hw.ID, e.wsA.ID, "not-the-seed-token-revoked-test-00000001", e.svc.SharesEpoch(ctx, e.wsA.ID))
+	bad, _, err := auth.NewKeyRing(e.svc.Cfg.Secret, "").SignAppTokenWithLinkEpoch("", hw.ID, e.wsA.ID, "not-the-seed-token-revoked-test-00000001", e.svc.SharesEpoch(ctx, e.wsA.ID))
 	must(t, err)
 	var out map[string]any
 	st := e.anon().do("POST", "/api/v1/public/w/ws-a/apps/"+linkfixtureSlug+"/token", map[string]any{"link_token": "not-the-seed-token-revoked-test-00000001"}, &out)

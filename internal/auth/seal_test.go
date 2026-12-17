@@ -9,7 +9,7 @@ import (
 func TestKeyRingSealReseal(t *testing.T) {
 	a, b := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	plain := []byte(`{"s3.secret_access_key":"x"}`)
-	legacy, err := Encrypt(a, plain)
+	legacy, err := NewKeyRing(a, "").Seal(plain)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +49,7 @@ func TestAppTokenKeyRotation(t *testing.T) {
 	cur, prev := "cur-key-at-least-32-chars-long-ok!!", "prev-key-at-least-32-chars-long-ok!"
 	start := time.Now().Add(-time.Minute)
 	ring := NewKeyRing(cur, prev).WithStartedAt(start)
-	tok, _, err := ring.SignAppTokenWithLink("u1", "a1", "w1", "")
+	tok, _, err := ring.SignAppTokenWithLinkEpoch("u1", "a1", "w1", "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestAppTokenKeyRotation(t *testing.T) {
 		t.Fatalf("current parse: %v", err)
 	}
 	oldRing := NewKeyRing(prev, "").WithStartedAt(start)
-	oldTok, _, err := oldRing.SignAppTokenWithLink("u1", "a1", "w1", "")
+	oldTok, _, err := oldRing.SignAppTokenWithLinkEpoch("u1", "a1", "w1", "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

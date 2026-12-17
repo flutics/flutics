@@ -90,7 +90,7 @@ func seedLinkFixtureDemo(ctx context.Context, s *core.Service, wsID, adminID str
 
 func linkFixtureRT(t *testing.T, e *env, token string) (*client, string) {
 	hw, _ := e.svc.FindAppInWorkspace(ctx, core.WorkspaceID(e.wsA.ID), linkfixtureSlug)
-	tok, _, err := auth.SignAppTokenWithLinkEpoch(e.svc.Cfg.Secret, "", hw.ID, e.wsA.ID, token, e.svc.SharesEpoch(ctx, e.wsA.ID))
+	tok, _, err := auth.NewKeyRing(e.svc.Cfg.Secret, "").SignAppTokenWithLinkEpoch("", hw.ID, e.wsA.ID, token, e.svc.SharesEpoch(ctx, e.wsA.ID))
 	must(t, err)
 	c := e.anon()
 	c.bearer = tok

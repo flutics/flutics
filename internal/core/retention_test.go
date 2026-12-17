@@ -171,7 +171,7 @@ func TestResealRotatesBlob(t *testing.T) {
 	a, b := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	f.s.Cfg.Secret = a
 	plain := []byte(`{"s3.secret_access_key":"sekret"}`)
-	enc, err := auth.Encrypt(a, plain)
+	enc, err := auth.NewKeyRing(a, "").Seal(plain)
 	must(t, err)
 	_, err = f.s.DB.Exec(ctx, `insert into flutics.instance_settings(key, config, secrets_enc) values ('storage', '{}', $1)
 		on conflict (key) do update set secrets_enc = excluded.secrets_enc`, enc)
