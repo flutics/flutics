@@ -23,11 +23,23 @@ type ListingCard struct {
 	Publisher     string `json:"publisher"`
 	Slug          string `json:"slug"`
 	Name          string `json:"name"`
+	Kind          string `json:"kind,omitempty"` // app | bundle
 	Summary       string `json:"summary"`
 	Category      string `json:"category"`
 	Official      bool   `json:"official"`
 	PublisherName string `json:"publisher_name"`
 	LatestVersion string `json:"latest_version"`
+}
+
+// BundleMember is one app pinned in a bundle listing (catalog metadata).
+type BundleMember struct {
+	Publisher   string          `json:"publisher"`
+	Slug        string          `json:"slug"`
+	Version     string          `json:"version"`
+	Name        string          `json:"name,omitempty"`
+	SHA256      string          `json:"sha256,omitempty"`
+	DownloadURL string          `json:"download_url,omitempty"`
+	Permissions json.RawMessage `json:"permissions,omitempty"`
 }
 
 type ListingsResult struct {
@@ -41,11 +53,13 @@ type VersionMeta struct {
 	Signature   string          `json:"signature"`
 	Kid         string          `json:"kid"`
 	Permissions json.RawMessage `json:"permissions"`
+	Apps        []BundleMember  `json:"apps,omitempty"`
 	CreatedAt   string          `json:"created_at,omitempty"`
 }
 
 type ListingDetail struct {
 	Slug        string   `json:"slug"`
+	Kind        string   `json:"kind,omitempty"`
 	Name        string   `json:"name"`
 	Summary     string   `json:"summary"`
 	Description string   `json:"description"`
@@ -57,7 +71,8 @@ type ListingDetail struct {
 		DisplayName string `json:"display_name"`
 		Official    bool   `json:"official"`
 	} `json:"publisher"`
-	Versions []VersionMeta `json:"versions"`
+	Apps     []BundleMember `json:"apps,omitempty"`
+	Versions []VersionMeta  `json:"versions"`
 }
 
 // Client reads the public marketplace catalog (no auth).

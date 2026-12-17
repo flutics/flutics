@@ -80,6 +80,21 @@ warnings; membership remains managed by the identity provider. See
 
 ## Manifest
 
+**Marketplace bundles** (listing only, not installable as an app) use `flutics-bundle.yaml`:
+
+```yaml
+manifest: 1
+kind: bundle
+name: IT starter pack
+slug: it-starter
+version: 1.0.0
+apps:                           # 1–20 lines, ordered, unique publisher/slug each
+  - flutics/inbox@1.2.0
+  - acme/vendor-reviews@3.0.1
+```
+
+Submit with `flutics publish --marketplace` (directory or manifest file; no JS bundle). Cells install each pinned app in order when an org admin installs the bundle listing.
+
 Unknown YAML keys are rejected at parse time (including `flutics validate` and
 publish), with an error path such as `queries.list_items.limts`. Typos in field
 names are not silently ignored.

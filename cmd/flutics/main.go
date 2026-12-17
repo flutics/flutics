@@ -50,7 +50,7 @@ Usage:
   flutics dev [DIR]                     rebuild and republish on change
   flutics publish [DIR] [--force] [--dry-run] [--workspace WS]
   flutics publish --git REPO [--ref REF] [--path SUBDIR]
-  flutics publish --marketplace [DIR] [--marketplace-url URL] [--summary S] [--category C] [--description D] [--screenshot FILE]...
+  flutics publish --marketplace [DIR_OR_FILE] [--marketplace-url URL] [--unlisted] [--summary S] [--category C] [--description D] [--screenshot FILE]...
   flutics apply [FILE] [--dry-run] [--instance] [--workspace WS]
   flutics infra init [--dir DIR] [--force]
   flutics infra import [-o FILE] [--workspace WS] [--instance]
@@ -588,6 +588,7 @@ func publish(args []string) error {
 	sub := f.String("path", ".", "app directory inside the repository (with --git)")
 	mp := f.Bool("marketplace", false, "submit to the Flutics marketplace for review (token: FLUTICS_MARKETPLACE_TOKEN)")
 	mpURL := f.String("marketplace-url", "https://login.flutics.com", "marketplace base URL (with --marketplace)")
+	mpUnlisted := f.Bool("unlisted", false, "submit as an unlisted listing (with --marketplace)")
 	mpOpts := client.MarketplaceOptions{}
 	f.StringVar(&mpOpts.Summary, "summary", "", "listing summary (with --marketplace)")
 	f.StringVar(&mpOpts.Category, "category", "", "listing category (with --marketplace)")
@@ -601,7 +602,11 @@ func publish(args []string) error {
 		if *dry || *force || *gitRepo != "" || *wsFlag != "" {
 			return errors.New("--marketplace cannot be combined with --dry-run, --force, --git or --workspace")
 		}
+		mpOpts.Unlisted = *mpUnlisted
 		return publishMarketplace(*mpURL, dirArg(pos), mpOpts)
+	}
+	if *mpUnlisted {
+		return errors.New("--unlisted requires --marketplace")
 	}
 	cfg, c, err := authed()
 	if err != nil {

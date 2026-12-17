@@ -10,6 +10,22 @@ export type PermSummary = {
   action_count?: number;
 };
 
+export type BundleMember = {
+  publisher: string;
+  slug: string;
+  version: string;
+  name?: string;
+  permissions?: PermSummary;
+};
+
+export function bundleMembers(
+  listing: { versions: { version: string; apps?: BundleMember[] }[] } | undefined,
+  version?: string,
+): BundleMember[] {
+  // No fallback to the latest members: the user confirms this version's permissions.
+  return listing?.versions.find((x) => x.version === version)?.apps || [];
+}
+
 export function permLines(p?: PermSummary): string[] {
   if (!p) return ['No permission summary'];
   const lines: string[] = [];
