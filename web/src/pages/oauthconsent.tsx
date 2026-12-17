@@ -29,7 +29,7 @@ export function OAuthConsent({ me }: { me: Me }) {
   };
   if (!info) return null;
   return (
-    <div className="pg" style={{ maxWidth: 520, margin: '48px auto' }}>
+    <div className="pg oauth-consent" style={{ maxWidth: 520, margin: '48px auto' }}>
       <PageH title="Allow access" sub={`${info.client.name} wants to connect to Flutics`} />
       <div className="panel">
         <p className="ds">Redirect: <span className="mono">{info.redirect_host}</span></p>

@@ -4,7 +4,7 @@
   --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
 }
 html,body,#root{margin:0;height:100%}
-body{font-family:var(--font);-webkit-font-smoothing:antialiased;background:#fff}
+body{font-family:var(--font);-webkit-font-smoothing:antialiased;background:#fff;color:var(--tx)}
 body.dark{background:#0d0f12}
 a{color:inherit;text-decoration:none}
 body{
@@ -102,7 +102,7 @@ kbd{font-family:var(--font);font-size:10.5px;border:1px solid var(--bd);border-b
 .btn,a.btn{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border-radius:7px;border:1px solid var(--bd);background:var(--panel);color:var(--tx);font-weight:500;white-space:nowrap;text-decoration:none;box-sizing:border-box}
 .btn:hover{border-color:var(--tx3)}
 .btn.p{background:var(--ac);border-color:var(--ac);color:#fff}
-.mk[data-theme="dark"] .btn.p{color:#04140e}
+.mk[data-theme="dark"] .btn.p,body.dark .btn.p{color:#04140e}
 .btn.p:hover{filter:brightness(1.05)}
 .btn.sm{height:26px;padding:0 9px;font-size:12px}
 .btn.gh{border-color:transparent;background:transparent;color:var(--tx2)}
@@ -164,6 +164,7 @@ kbd{font-family:var(--font);font-size:10.5px;border:1px solid var(--bd);border-b
 .panel{border:1px solid var(--bd);border-radius:11px;background:var(--panel);padding:16px}
 .panel h3{margin:0 0 3px;font-size:13.5px;font-weight:600}
 .panel .ds{color:var(--tx3);font-size:12px;margin:0 0 12px}
+.oauth-consent :is(.ds,.mini,.pg-h p){color:var(--tx2)}
 .kv{display:grid;grid-template-columns:130px 1fr;gap:8px 12px;font-size:12.5px}
 .kv dt{color:var(--tx3)}.kv dd{margin:0;color:var(--tx)}
 .mono{font-family:var(--mono);font-size:11.5px}
