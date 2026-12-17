@@ -13,6 +13,9 @@ type fakeMarketplace struct {
 	keys *marketplace.KeySet
 	priv ed25519.PrivateKey
 	kid  string
+	// optional overrides for auto-update tests
+	listingVersion string
+	manifestYAML   []byte
 }
 
 func (f *fakeMarketplace) ListListings(ctx context.Context, q url.Values) (marketplace.ListingsResult, error) {
@@ -25,7 +28,11 @@ func (f *fakeMarketplace) GetListing(ctx context.Context, publisher, slug string
 	var d marketplace.ListingDetail
 	d.Slug = "mp-shop"
 	d.Name = "Shop"
-	d.Versions = []marketplace.VersionMeta{{Version: "1.0.0", Kid: f.kid}}
+	ver := "1.0.0"
+	if f.listingVersion != "" {
+		ver = f.listingVersion
+	}
+	d.Versions = []marketplace.VersionMeta{{Version: ver, Kid: f.kid}}
 	return d, nil
 }
 
@@ -42,6 +49,9 @@ tables:
 
 func (f *fakeMarketplace) DownloadBundle(ctx context.Context, publisher, slug, version string) (marketplace.Bundle, error) {
 	man := mpShopManifest
+	if len(f.manifestYAML) > 0 {
+		man = f.manifestYAML
+	}
 	bun := []byte("export default function App(){return null}")
 	sha, sig := marketplace.SignTestBundle(f.priv, f.kid, man, bun)
 	return marketplace.Bundle{Manifest: man, Bundle: bun, SHA256: sha, Signature: sig, Kid: f.kid}, nil

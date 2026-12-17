@@ -1005,6 +1005,43 @@ type UpdateView = {
   lookup_note?: string;
 };
 
+const marketplaceAutoOpts = [
+  { value: 'inherit', label: 'Inherit' },
+  { value: 'on', label: 'On' },
+  { value: 'off', label: 'Off' },
+];
+
+export function MarketplaceAutoUpdateAdmin() {
+  const toast = useToast();
+  const [view, setView] = useState<{ value: string; effective: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    get('/admin/marketplace/auto-update').then(setView).catch((e) => toast(e.message, 'error'));
+  }, []);
+  if (!view) return null;
+  const save = async (on: boolean) => {
+    setBusy(true);
+    try {
+      setView(await put('/admin/marketplace/auto-update', { value: on ? 'on' : 'off' }));
+      toast(on ? 'Marketplace auto-update on' : 'Marketplace auto-update off');
+    } catch (e: any) {
+      toast(e.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="panel" style={{ maxWidth: 620, marginTop: 16 }}>
+      <div className="srow">
+        <div className="l">
+          <b>Marketplace auto-update</b>
+        </div>
+        <Switch on={view.value === 'on'} disabled={busy} onChange={save} />
+      </div>
+    </div>
+  );
+}
+
 function SoftwareUpdates() {
   const toast = useToast();
   const [view, setView] = useState<UpdateView | null>(null);
@@ -1246,6 +1283,8 @@ function WorkspaceGeneralAdmin() {
   const [form, setForm] = useState({ icon_url: '', accent_color: '' });
   const [preview, setPreview] = useState<Branding | undefined>();
   const [sharing, setSharing] = useState<boolean | null>(null);
+  const [mpAuto, setMpAuto] = useState<{ value: string; effective: string; global: string } | null>(null);
+  const [mpBusy, setMpBusy] = useState(false);
   useEffect(() => {
     setDisplayName(ws.name);
     get(`/workspaces/${ws.slug}/branding`).then((b: Branding) => {
@@ -1258,7 +1297,19 @@ function WorkspaceGeneralAdmin() {
     get(`/workspaces/${ws.slug}/sharing-settings`)
       .then((r: any) => setSharing(!!r.sharing_enabled))
       .catch(() => setSharing(null));
+    get(`/workspaces/${ws.slug}/marketplace/auto-update`).then(setMpAuto).catch(() => setMpAuto(null));
   }, [ws.slug, ws.name]);
+  const saveMpAuto = async (value: string) => {
+    setMpBusy(true);
+    try {
+      setMpAuto(await put(`/workspaces/${ws.slug}/marketplace/auto-update`, { value }));
+      toast('Marketplace auto-update saved');
+    } catch (e: any) {
+      toast(e.message, 'error');
+    } finally {
+      setMpBusy(false);
+    }
+  };
   const saveSharing = async (on: boolean) => {
     try {
       await put(`/workspaces/${ws.slug}/sharing-settings`, { sharing_enabled: on });
@@ -1322,6 +1373,15 @@ function WorkspaceGeneralAdmin() {
         </div>
         <Switch on={!!sharing} onChange={saveSharing} disabled={sharing === null} />
       </div>
+      {mpAuto && (
+        <div className="srow">
+          <div className="l">
+            <b>Marketplace auto-update</b>
+            {mpAuto.value === 'inherit' && <span>Effective: {mpAuto.effective}</span>}
+          </div>
+          <Select style={{ width: 140 }} options={marketplaceAutoOpts} value={mpAuto.value} disabled={mpBusy} onChange={saveMpAuto} />
+        </div>
+      )}
       <div className="srow">
         <div className="l">
           <b>Accent color</b>

@@ -1,5 +1,5 @@
 import { registerSettingsPage } from '../registry';
-import { DataRetention, OAuthAdmin, SoftwareUpdates, Storage, Telemetry } from '../../pages/settings';
+import { DataRetention, MarketplaceAutoUpdateAdmin, OAuthAdmin, SoftwareUpdates, Storage, Telemetry } from '../../pages/settings';
 import { InstanceBrandingAdmin } from '../branding-admin';
 import { InstanceAdminsAdmin } from '../instance-admins';
 import { InstanceIdentityAdmin } from '../instance-identity';
@@ -90,6 +90,7 @@ registerSettingsPage({
   element: () => (
     <>
       <SoftwareUpdates />
+      <MarketplaceAutoUpdateAdmin />
       <Telemetry />
     </>
   ),

@@ -261,7 +261,11 @@ func (s *Server) marketplaceInstall(c *Ctx) error {
 		WorkspaceID: wsID, ManifestYAML: bundle.Manifest, Bundle: bundle.Bundle,
 		ActorID: c.P.UserID, Perms: perms, Trigger: "marketplace",
 	})
-	if err == nil && res != nil && res.Applied {
+	if publishApplied(res, err) {
+		m, perr := manifest.Parse(bundle.Manifest)
+		if perr == nil {
+			s.recordMarketplaceProvenance(ctx, wsID, m.Slug, in.Publisher, in.Slug, ver, c.P.UserID)
+		}
 		s.InvalidateAgentTools()
 	}
 	return publishResponse(c, res, err)
@@ -302,14 +306,8 @@ func (s *Server) marketplaceInstallBundle(c *Ctx, cat marketplaceCatalog, wsID s
 			ok, stopped = false, true
 			continue
 		}
-		mb, err := cat.DownloadBundle(ctx, ref.Publisher, ref.Slug, ref.Version)
+		mb, err := s.marketplaceFetchVerified(ctx, cat, ref.Publisher, ref.Slug, ref.Version)
 		if err != nil {
-			rows[i].Status = "failed"
-			rows[i].Error = marketplaceSafeErr(marketplaceUpstream(err))
-			ok, stopped = false, true
-			continue
-		}
-		if err := marketplace.VerifyBundle(ctx, cat.Keys(), mb); err != nil {
 			rows[i].Status = "failed"
 			switch {
 			case errors.Is(err, marketplace.ErrUnknownKey), errors.Is(err, marketplace.ErrBadSignature), errors.Is(err, marketplace.ErrSHA256Mismatch), errors.Is(err, marketplace.ErrBadBundleB64):
@@ -351,6 +349,7 @@ func (s *Server) marketplaceInstallBundle(c *Ctx, cat marketplaceCatalog, wsID s
 			// Publish bumps a version number the app has used before.
 			rows[i].Error = "installed as " + res.Version
 		}
+		s.recordMarketplaceProvenance(ctx, wsID, m.Slug, ref.Publisher, ref.Slug, ref.Version, c.P.UserID)
 		anyInstalled = true
 	}
 	if anyInstalled {
