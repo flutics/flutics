@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- **Marketplace bundles:** publishers submit `kind: bundle` manifests with `flutics publish --marketplace` (`flutics-bundle.yaml` or a manifest path; no JS upload; optional `--unlisted`). Cells install bundles in manifest order with per-app status (`skipped` when that version is already installed, stop at first failure). Catalog responses carry `kind` and bundle member metadata; Settings → Marketplace shows bundle members and install results.
+
 ## 1.10.0 — 2026-12-14
 
 ### Added

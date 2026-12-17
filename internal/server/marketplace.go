@@ -4,13 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/manifest"
 	"github.com/flutics/flutics/internal/marketplace"
 	"github.com/flutics/flutics/internal/org"
 	"github.com/flutics/flutics/internal/rbac"
+	"github.com/jackc/pgx/v5"
 )
 
 // marketplaceCatalog is the public catalog (real client or test fake).
@@ -49,6 +53,15 @@ func (s *Server) marketplaceCatalog() (marketplaceCatalog, error) {
 	return s.mpClient, nil
 }
 
+func (s *Server) extendHTTPDeadlines(c *Ctx) {
+	if dl := s.Svc.Cfg.HTTPWriteTimeout; dl > 0 {
+		rc := http.NewResponseController(c.W)
+		until := time.Now().Add(dl)
+		_ = rc.SetReadDeadline(until)
+		_ = rc.SetWriteDeadline(until)
+	}
+}
+
 func (s *Server) marketplaceListings(c *Ctx) error {
 	cat, err := s.marketplaceCatalog()
 	if err != nil {
@@ -83,6 +96,10 @@ func (s *Server) marketplaceListingDetail(c *Ctx) error {
 	if err != nil {
 		return marketplaceUpstream(err)
 	}
+	out := map[string]any{"listing": detail}
+	if detail.Kind == "bundle" {
+		return c.OK(out)
+	}
 	oid, ok := org.FromContext(c.R.Context())
 	if !ok {
 		return &core.Error{Status: 500, Msg: "org context missing"}
@@ -102,11 +119,8 @@ func (s *Server) marketplaceListingDetail(c *Ctx) error {
 			break
 		}
 	}
-	out := map[string]any{
-		"listing":          detail,
-		"installed":        installed,
-		"update_available": update,
-	}
+	out["installed"] = installed
+	out["update_available"] = update
 	return c.OK(out)
 }
 
@@ -131,7 +145,43 @@ func (s *Server) marketplaceInstalled(ctx context.Context, oid org.ID, appSlug s
 	return out, rows.Err()
 }
 
+func (s *Server) workspaceAppVersion(ctx context.Context, wsID, slug string) (version string, installed bool, err error) {
+	err = s.Svc.DB.QueryRow(ctx, `select coalesce(av.version, '') from flutics.apps a
+		left join flutics.app_versions av on av.id = a.current_version_id
+		where a.workspace_id = $1 and a.slug = $2 and a.kind = 'app'`, wsID, slug).Scan(&version)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	return version, true, nil
+}
+
+type bundleInstallAppRow struct {
+	Publisher string `json:"publisher"`
+	Slug      string `json:"slug"`
+	Version   string `json:"version"`
+	Status    string `json:"status"`
+	Error     string `json:"error,omitempty"`
+}
+
+func marketplaceSafeErr(err error) string {
+	if err == nil {
+		return ""
+	}
+	if e, ok := core.AsError(err); ok {
+		return e.Msg
+	}
+	return "install failed"
+}
+
+func publishApplied(res *core.PublishResult, err error) bool {
+	return err == nil && res != nil && res.Applied
+}
+
 func (s *Server) marketplaceInstall(c *Ctx) error {
+	s.extendHTTPDeadlines(c)
 	var in struct {
 		Publisher string `json:"publisher"`
 		Slug      string `json:"slug"`
@@ -153,6 +203,22 @@ func (s *Server) marketplaceInstall(c *Ctx) error {
 		return &core.Error{Status: 503, Msg: "marketplace is not configured"}
 	}
 	ctx := c.R.Context()
+	oid, ok := org.FromContext(ctx)
+	if !ok {
+		return &core.Error{Status: 500, Msg: "org context missing"}
+	}
+	var wsID string
+	if err := s.Svc.DB.QueryRow(ctx, `select id from flutics.workspaces where slug = $1 and org_id = $2`,
+		in.Workspace, oid.String()).Scan(&wsID); err != nil {
+		return core.ErrNotFound
+	}
+	perms, err := rbac.Effective(ctx, s.Svc.DB, c.P.UserID, wsID)
+	if err != nil {
+		return err
+	}
+	if !perms.Has(rbac.AppsCreate) && !perms.Has(rbac.AppsUpdate) {
+		return &core.Error{Status: 403, Msg: "you need apps:create or apps:update on the target workspace"}
+	}
 	detail, err := cat.GetListing(ctx, in.Publisher, in.Slug)
 	if err != nil {
 		return marketplaceUpstream(err)
@@ -179,30 +245,118 @@ func (s *Server) marketplaceInstall(c *Ctx) error {
 			return marketplaceUpstream(err)
 		}
 	}
-	oid, ok := org.FromContext(ctx)
-	if !ok {
-		return &core.Error{Status: 500, Msg: "org context missing"}
+
+	if marketplace.ManifestKind(bundle.Manifest) == "bundle" {
+		bm, err := marketplace.ParseBundleManifest(bundle.Manifest)
+		if err != nil {
+			return &core.Error{Status: 422, Msg: err.Error()}
+		}
+		if bm.Slug != in.Slug || bm.Version != ver {
+			return &core.Error{Status: 422, Msg: "bundle manifest does not match listing reference"}
+		}
+		return s.marketplaceInstallBundle(c, cat, wsID, perms, bm)
 	}
-	var wsID string
-	if err := s.Svc.DB.QueryRow(ctx, `select id from flutics.workspaces where slug = $1 and org_id = $2`,
-		in.Workspace, oid.String()).Scan(&wsID); err != nil {
-		return core.ErrNotFound
-	}
-	perms, err := rbac.Effective(ctx, s.Svc.DB, c.P.UserID, wsID)
-	if err != nil {
-		return err
-	}
-	if !perms.Has(rbac.AppsCreate) && !perms.Has(rbac.AppsUpdate) {
-		return &core.Error{Status: 403, Msg: "you need apps:create or apps:update on the target workspace"}
-	}
+
 	res, err := s.Svc.Publish(ctx, core.PublishInput{
 		WorkspaceID: wsID, ManifestYAML: bundle.Manifest, Bundle: bundle.Bundle,
 		ActorID: c.P.UserID, Perms: perms, Trigger: "marketplace",
 	})
-	if err == nil {
+	if err == nil && res != nil && res.Applied {
 		s.InvalidateAgentTools()
 	}
 	return publishResponse(c, res, err)
+}
+
+func (s *Server) marketplaceInstallBundle(c *Ctx, cat marketplaceCatalog, wsID string, perms rbac.Set, bm *marketplace.BundleManifest) error {
+	ctx := c.R.Context()
+	rows := make([]bundleInstallAppRow, len(bm.Apps))
+	for i, ref := range bm.Apps {
+		rows[i] = bundleInstallAppRow{Publisher: ref.Publisher, Slug: ref.Slug, Version: ref.Version, Status: "not_run"}
+	}
+	ok := true
+	anyInstalled := false
+	stopped := false
+	for i, ref := range bm.Apps {
+		if stopped {
+			break
+		}
+		if cur, have, err := s.workspaceAppVersion(ctx, wsID, ref.Slug); err != nil {
+			rows[i].Status = "failed"
+			rows[i].Error = "install failed"
+			ok, stopped = false, true
+			continue
+		} else if have && cur == ref.Version {
+			rows[i].Status = "skipped"
+			continue
+		}
+		md, err := cat.GetListing(ctx, ref.Publisher, ref.Slug)
+		if err != nil {
+			rows[i].Status = "failed"
+			rows[i].Error = marketplaceSafeErr(marketplaceUpstream(err))
+			ok, stopped = false, true
+			continue
+		}
+		if md.PriceCents != nil && *md.PriceCents > 0 {
+			rows[i].Status = "failed"
+			rows[i].Error = "paid marketplace listings are not supported on this cell"
+			ok, stopped = false, true
+			continue
+		}
+		mb, err := cat.DownloadBundle(ctx, ref.Publisher, ref.Slug, ref.Version)
+		if err != nil {
+			rows[i].Status = "failed"
+			rows[i].Error = marketplaceSafeErr(marketplaceUpstream(err))
+			ok, stopped = false, true
+			continue
+		}
+		if err := marketplace.VerifyBundle(ctx, cat.Keys(), mb); err != nil {
+			rows[i].Status = "failed"
+			switch {
+			case errors.Is(err, marketplace.ErrUnknownKey), errors.Is(err, marketplace.ErrBadSignature), errors.Is(err, marketplace.ErrSHA256Mismatch), errors.Is(err, marketplace.ErrBadBundleB64):
+				rows[i].Error = err.Error()
+			default:
+				rows[i].Error = marketplaceSafeErr(marketplaceUpstream(err))
+			}
+			ok, stopped = false, true
+			continue
+		}
+		m, err := manifest.Parse(mb.Manifest)
+		if err != nil {
+			rows[i].Status = "failed"
+			rows[i].Error = "invalid app manifest"
+			ok, stopped = false, true
+			continue
+		}
+		if m.Slug != ref.Slug || m.Version != ref.Version {
+			rows[i].Status = "failed"
+			rows[i].Error = "app manifest does not match listing reference"
+			ok, stopped = false, true
+			continue
+		}
+		res, err := s.Svc.Publish(ctx, core.PublishInput{
+			WorkspaceID: wsID, ManifestYAML: mb.Manifest, Bundle: mb.Bundle,
+			ActorID: c.P.UserID, Perms: perms, Trigger: "marketplace",
+		})
+		if !publishApplied(res, err) {
+			rows[i].Status = "failed"
+			rows[i].Error = marketplaceSafeErr(err)
+			if rows[i].Error == "" {
+				rows[i].Error = "install failed"
+			}
+			ok, stopped = false, true
+			continue
+		}
+		rows[i].Status = "installed"
+		if res.Version != ref.Version {
+			// Publish bumps a version number the app has used before.
+			rows[i].Error = "installed as " + res.Version
+		}
+		anyInstalled = true
+	}
+	if anyInstalled {
+		s.InvalidateAgentTools()
+	}
+	return c.JSON(200, map[string]any{"kind": "bundle", "ok": ok, "apps": rows})
 }
 
 func marketplaceUpstream(err error) error {
