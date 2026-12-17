@@ -89,11 +89,10 @@ func ParseBundleManifest(manifest []byte) (*BundleManifest, error) {
 		if err := checkSegments(ref.Publisher, ref.Slug, ref.Version); err != nil {
 			return nil, err
 		}
-		slot := ref.Publisher + "/" + ref.Slug
-		if seen[slot] {
+		if seen[ref.Slug] { // cells install by slug, whoever the publisher is
 			return nil, errors.New("duplicate app in bundle")
 		}
-		seen[slot] = true
+		seen[ref.Slug] = true
 		out = append(out, ref)
 	}
 	return &BundleManifest{

@@ -33,7 +33,7 @@ slug: s
 version: 1.0.0
 apps:
   - flutics/a@1.0.0
-  - flutics/a@2.0.0
+  - other/a@2.0.0
 `)
 	if _, err := ParseBundleManifest(dupVer); err == nil {
 		t.Fatal("want duplicate slug error")

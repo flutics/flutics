@@ -29,6 +29,8 @@ type ListingCard struct {
 	Official      bool   `json:"official"`
 	PublisherName string `json:"publisher_name"`
 	LatestVersion string `json:"latest_version"`
+	// Set on bundle cards only.
+	Apps []BundleMember `json:"apps,omitempty"`
 }
 
 // BundleMember is one app pinned in a bundle listing (catalog metadata).

@@ -88,7 +88,7 @@ kind: bundle
 name: IT starter pack
 slug: it-starter
 version: 1.0.0
-apps:                           # 1–20 lines, ordered, unique publisher/slug each
+apps:                           # 1–20 lines, ordered, unique app slug each, even across publishers
   - flutics/inbox@1.2.0
   - acme/vendor-reviews@3.0.1
 ```

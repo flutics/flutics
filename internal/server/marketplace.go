@@ -347,6 +347,10 @@ func (s *Server) marketplaceInstallBundle(c *Ctx, cat marketplaceCatalog, wsID s
 			continue
 		}
 		rows[i].Status = "installed"
+		if res.Version != ref.Version {
+			// Publish bumps a version number the app has used before.
+			rows[i].Error = "installed as " + res.Version
+		}
 		anyInstalled = true
 	}
 	if anyInstalled {
