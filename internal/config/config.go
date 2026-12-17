@@ -152,6 +152,8 @@ type Config struct {
 
 	// MarketplaceURL is the control-plane catalog origin (FLUTICS_MARKETPLACE_URL).
 	MarketplaceURL string
+	// MarketplaceAutoUpdateInterval is how often to poll for catalog updates (0 disables).
+	MarketplaceAutoUpdateInterval time.Duration
 }
 
 // DefaultTelemetryBase is the public telemetry and release feed host.
@@ -438,10 +440,11 @@ func Load() Config {
 		QuotaUsersPerWorkspace: int64Env("FLUTICS_QUOTA_USERS_PER_WORKSPACE", 0),
 		QuotaMCPCallsPerDay:    int64Env("FLUTICS_QUOTA_MCP_CALLS_PER_DAY", 0),
 
-		HSTSMaxAge:        hsts,
-		HSTSMaxAgeInvalid: hstsInvalid,
-		GrantsV2:          ParseGrantsV2(os.Getenv("FLUTICS_GRANTS_V2")),
-		MarketplaceURL:    strings.TrimRight(env("FLUTICS_MARKETPLACE_URL", "https://login.flutics.com"), "/"),
+		HSTSMaxAge:                    hsts,
+		HSTSMaxAgeInvalid:             hstsInvalid,
+		GrantsV2:                      ParseGrantsV2(os.Getenv("FLUTICS_GRANTS_V2")),
+		MarketplaceURL:                strings.TrimRight(env("FLUTICS_MARKETPLACE_URL", "https://login.flutics.com"), "/"),
+		MarketplaceAutoUpdateInterval: durEnv("FLUTICS_MARKETPLACE_AUTO_UPDATE_INTERVAL", time.Hour),
 	}
 	cell, err := LoadCell()
 	if err == nil {

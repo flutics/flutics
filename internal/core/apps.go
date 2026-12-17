@@ -220,7 +220,14 @@ type PublishInput struct {
 	GitSHA       string
 	GitRef       string
 	RepoURL      string
+	// Marketplace records the catalog source on the app in the publish transaction.
+	Marketplace *MarketplaceSource
+	// ExpectVersionID, when set, applies only if the app still is on that version.
+	ExpectVersionID string
 }
+
+// MarketplaceSource is the catalog listing version an app was installed from.
+type MarketplaceSource struct{ Publisher, Listing, Version string }
 
 // PublishResult reports the validation, plan and outcome.
 type PublishResult struct {
@@ -265,6 +272,9 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	}
 	if exists && kind != m.Kind {
 		return nil, errf(409, "%q is a %s; kind cannot change", m.Slug, kind)
+	}
+	if in.ExpectVersionID != "" && (!exists || curVersion == nil || *curVersion != in.ExpectVersionID) {
+		return res, errf(409, "%q changed since it was read", m.Slug)
 	}
 	need := rbac.AppsCreate
 	if exists {
@@ -550,9 +560,20 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 		nullable(in.GitSHA), nullable(in.GitRef), orDefault(in.Trigger, "api"), nullable(in.ActorID)).Scan(&versionID); err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `update flutics.apps set current_version_id = $2, name = $3, description = $4, category = $5, color = $6,
-		repo_url = coalesce($7, repo_url), updated_at = now() where id = $1`, appID, versionID, m.Name, m.Description, m.Category, m.Color, nullable(in.RepoURL)); err != nil {
+	tag, err := tx.Exec(ctx, `update flutics.apps set current_version_id = $2, name = $3, description = $4, category = $5, color = $6,
+		repo_url = coalesce($7, repo_url), updated_at = now() where id = $1 and ($8 = '' or current_version_id::text = $8)`,
+		appID, versionID, m.Name, m.Description, m.Category, m.Color, nullable(in.RepoURL), in.ExpectVersionID)
+	if err != nil {
 		return nil, err
+	}
+	if tag.RowsAffected() == 0 { // published or deleted while we were migrating
+		return res, errf(409, "%q changed since it was read", m.Slug)
+	}
+	if mp := in.Marketplace; mp != nil {
+		if _, err := tx.Exec(ctx, `update flutics.apps set marketplace_publisher = $2, marketplace_listing = $3, marketplace_version = $4,
+			marketplace_installed_by = nullif($5, '')::uuid where id = $1`, appID, mp.Publisher, mp.Listing, mp.Version, in.ActorID); err != nil {
+			return nil, err
+		}
 	}
 	pj, _ := json.Marshal(plan)
 	if _, err := tx.Exec(ctx, `insert into flutics.migrations(app_id, version_id, plan, destructive, forced, applied_by) values ($1,$2,$3,$4,$5,$6)`,

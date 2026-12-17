@@ -162,8 +162,12 @@ func (s *Service) RunEventDispatcher(ctx context.Context, wake <-chan struct{}) 
 	}
 }
 
-// eachOrg calls f once with ctx, or in cell mode once per active org, because
+// EachOrg calls f once with ctx, or in cell mode once per active org, because
 // forced RLS hides tenant rows from a context without one.
+func (s *Service) EachOrg(ctx context.Context, f func(context.Context) error) error {
+	return s.eachOrg(ctx, f)
+}
+
 func (s *Service) eachOrg(ctx context.Context, f func(context.Context) error) error {
 	if !s.Cfg.Cell.Mode {
 		return f(ctx)

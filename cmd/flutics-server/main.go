@@ -344,6 +344,8 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 
 	tel := telemetry.New(svc, node.ID, log)
 	upd := updater.New(svc, log)
+	srv = server.New(svc)
+	srv.Tel, srv.Upd, srv.Node = tel, upd, node.ID
 	jobs := []cluster.Job{
 		{Name: "cleanup", Every: 10 * time.Minute, Delay: time.Minute, Run: svc.Cleanup},
 		{Name: "retention", Every: 24 * time.Hour, Delay: 2 * time.Minute, Run: svc.RetentionJob},
@@ -363,6 +365,10 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 	if cfg.UpdateCheck {
 		jobs = append(jobs, upd.Job())
 	}
+	if cfg.MarketplaceURL != "" && cfg.MarketplaceAutoUpdateInterval > 0 {
+		iv := cfg.MarketplaceAutoUpdateInterval
+		jobs = append(jobs, cluster.Job{Name: "marketplace_auto_update", Every: iv, Delay: 10 * time.Minute, Run: srv.MarketplaceAutoUpdate})
+	}
 	sched := &cluster.Scheduler{Node: node, Jobs: jobs}
 	sched.Start(bgDB)
 	tel.Notice(ctx)
@@ -375,8 +381,6 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 		}
 	}
 
-	srv = server.New(svc)
-	srv.Tel, srv.Upd, srv.Node = tel, upd, node.ID
 	srv.OperatorLogs = operatorStore
 	if d := srv.Deploys(); d.Broker != nil {
 		d.OnPublish = func() { srv.InvalidateAgentTools() }

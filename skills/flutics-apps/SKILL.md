@@ -93,7 +93,7 @@ apps:                           # 1–20 lines, ordered, unique app slug each, e
   - acme/vendor-reviews@3.0.1
 ```
 
-Submit with `flutics publish --marketplace` (directory or manifest file; no JS bundle). Cells install each pinned app in order when an org admin installs the bundle listing.
+Submit with `flutics publish --marketplace` (directory or manifest file; no JS bundle). Cells install each pinned app in order when an org admin installs the bundle listing. Instance admins can enable **marketplace auto-update** (inherit/on/off at workspace and per app) so free catalog semver upgrades apply when non-destructive; a local or CLI publish stops auto-update for that app until the next marketplace install.
 
 Unknown YAML keys are rejected at parse time (including `flutics validate` and
 publish), with an error path such as `queries.list_items.limts`. Typos in field

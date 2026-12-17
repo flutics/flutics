@@ -4,6 +4,7 @@
 
 ### Added
 - **Marketplace bundles:** publishers submit `kind: bundle` manifests with `flutics publish --marketplace` (`flutics-bundle.yaml` or a manifest path; no JS upload; optional `--unlisted`). Cells install bundles in manifest order with per-app status (`skipped` when that version is already installed, stop at first failure). Catalog responses carry `kind` and bundle member metadata; Settings → Marketplace shows bundle members and install results.
+- **Marketplace auto-update:** instance, workspace and per-app inherit/on/off cascade; a scheduled job polls the catalog every `FLUTICS_MARKETPLACE_AUTO_UPDATE_INTERVAL` (default 1h). Non-destructive catalog upgrades publish under the original installer's current `apps:update` rights; destructive plans are skipped with a log warning. Apps installed before this release need one reinstall to record provenance.
 
 ## 1.10.0 — 2026-12-14
 

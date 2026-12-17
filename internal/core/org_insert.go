@@ -17,6 +17,11 @@ func (s *Service) orgUUID(ctx context.Context) (uuid.UUID, error) {
 	return org.InsertUUID(ctx, s.Cfg.Cell.Mode)
 }
 
+// OrgUUID is the tenant org for instance-level settings (see orgUUID).
+func (s *Service) OrgUUID(ctx context.Context) (uuid.UUID, error) {
+	return s.orgUUID(ctx)
+}
+
 // publishWriteOrg is the tenant for publish inserts. CLI and PAT publish often
 // lack a request org on the context; resolve it from the target workspace.
 func (s *Service) publishWriteOrg(ctx context.Context, workspaceID string) (uuid.UUID, error) {

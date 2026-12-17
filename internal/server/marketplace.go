@@ -260,8 +260,9 @@ func (s *Server) marketplaceInstall(c *Ctx) error {
 	res, err := s.Svc.Publish(ctx, core.PublishInput{
 		WorkspaceID: wsID, ManifestYAML: bundle.Manifest, Bundle: bundle.Bundle,
 		ActorID: c.P.UserID, Perms: perms, Trigger: "marketplace",
+		Marketplace: &core.MarketplaceSource{Publisher: in.Publisher, Listing: in.Slug, Version: ver},
 	})
-	if err == nil && res != nil && res.Applied {
+	if publishApplied(res, err) {
 		s.InvalidateAgentTools()
 	}
 	return publishResponse(c, res, err)
@@ -287,6 +288,7 @@ func (s *Server) marketplaceInstallBundle(c *Ctx, cat marketplaceCatalog, wsID s
 			continue
 		} else if have && cur == ref.Version {
 			rows[i].Status = "skipped"
+			s.backfillMarketplaceSource(ctx, wsID, ref, c.P.UserID)
 			continue
 		}
 		md, err := cat.GetListing(ctx, ref.Publisher, ref.Slug)
@@ -302,14 +304,8 @@ func (s *Server) marketplaceInstallBundle(c *Ctx, cat marketplaceCatalog, wsID s
 			ok, stopped = false, true
 			continue
 		}
-		mb, err := cat.DownloadBundle(ctx, ref.Publisher, ref.Slug, ref.Version)
+		mb, err := s.marketplaceFetchVerified(ctx, cat, ref.Publisher, ref.Slug, ref.Version)
 		if err != nil {
-			rows[i].Status = "failed"
-			rows[i].Error = marketplaceSafeErr(marketplaceUpstream(err))
-			ok, stopped = false, true
-			continue
-		}
-		if err := marketplace.VerifyBundle(ctx, cat.Keys(), mb); err != nil {
 			rows[i].Status = "failed"
 			switch {
 			case errors.Is(err, marketplace.ErrUnknownKey), errors.Is(err, marketplace.ErrBadSignature), errors.Is(err, marketplace.ErrSHA256Mismatch), errors.Is(err, marketplace.ErrBadBundleB64):
@@ -336,6 +332,7 @@ func (s *Server) marketplaceInstallBundle(c *Ctx, cat marketplaceCatalog, wsID s
 		res, err := s.Svc.Publish(ctx, core.PublishInput{
 			WorkspaceID: wsID, ManifestYAML: mb.Manifest, Bundle: mb.Bundle,
 			ActorID: c.P.UserID, Perms: perms, Trigger: "marketplace",
+			Marketplace: &core.MarketplaceSource{Publisher: ref.Publisher, Listing: ref.Slug, Version: ref.Version},
 		})
 		if !publishApplied(res, err) {
 			rows[i].Status = "failed"

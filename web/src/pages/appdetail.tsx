@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { ShellLink } from '../shelllink';
 import { Drawer, Modal, Popconfirm, Select } from 'antd';
-import { del, get, post } from '../api';
+import { del, get, post, put } from '../api';
 import { I } from '../icons';
 import { useShell } from '../shell';
 import { AppIcon, STATUS_TAG, Vis, ago, copy, fmtDate, useToast } from '../util';
@@ -178,10 +178,49 @@ function Sharing({ app, grants, reload }: { app: any; grants: Record<string, any
   );
 }
 
-function Overview({ app }: { app: any }) {
+const mpAutoOpts = [
+  { value: 'inherit', label: 'Inherit' },
+  { value: 'on', label: 'On' },
+  { value: 'off', label: 'Off' },
+];
+
+function MarketplaceAutoUpdateApp({ app, onSaved }: { app: any; onSaved: () => void }) {
+  const { ws, can } = useShell();
+  const toast = useToast();
+  const [view, setView] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    get(`/w/${ws.slug}/apps/${app.slug}/auto-update`).then(setView).catch((e) => toast(e.message, 'error'));
+  }, [ws.slug, app.slug]);
+  if (!view?.marketplace) return null;
+  const save = async (value: string) => {
+    setBusy(true);
+    try {
+      setView(await put(`/w/${ws.slug}/apps/${app.slug}/auto-update`, { value }));
+      toast('Auto-update saved');
+      onSaved();
+    } catch (e: any) {
+      toast(e.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="srow" style={{ marginBottom: 16 }}>
+      <div className="l">
+        <b>Marketplace auto-update</b>
+        <span className={'tg ' + (view.effective === 'on' ? 'g' : '')}>{view.effective}</span>
+      </div>
+      <Select style={{ width: 140 }} options={mpAutoOpts} value={view.value} disabled={busy || !can('apps:update')} onChange={save} />
+    </div>
+  );
+}
+
+function Overview({ app, reload }: { app: any; reload: () => void }) {
   const m = app.manifest || {};
   return (
     <>
+      <MarketplaceAutoUpdateApp app={app} onSaved={reload} />
       <dl className="kv" style={{ marginBottom: 16 }}>
         <dt>Kind</dt>
         <dd>{app.kind === 'dataset' ? 'Workspace dataset' : 'App'}</dd>
@@ -347,7 +386,7 @@ export function AppDetailBody({ app, grants, reload, initialTab = 'overview' }: 
           </button>
         ))}
       </div>
-      {tab === 'overview' && <Overview app={app} />}
+      {tab === 'overview' && <Overview app={app} reload={reload} />}
       {tab === 'sharing' && <Sharing app={app} grants={grants} reload={reload} />}
       {tab === 'manifest' && <ManifestView app={app} />}
       {tab === 'versions' && <Versions app={app} />}
