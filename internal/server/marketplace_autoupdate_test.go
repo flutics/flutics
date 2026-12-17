@@ -3,7 +3,9 @@ package server
 import (
 	"testing"
 
+	"github.com/flutics/flutics/internal/core"
 	"github.com/flutics/flutics/internal/org"
+	"github.com/flutics/flutics/internal/rbac"
 )
 
 var mpShopV110 = []byte(`manifest: 1
@@ -210,5 +212,23 @@ func TestMarketplaceAutoUpdateDeletedInstaller(t *testing.T) {
 	must(t, e.svc.DB.QueryRow(ctx, `select marketplace_version from flutics.apps where slug = 'mp-shop'`).Scan(&ver))
 	if ver != "1.0.0" {
 		t.Fatalf("no installer: ver=%q want 1.0.0", ver)
+	}
+}
+
+// A publish (or delete) that lands while the poller is fetching must win.
+func TestMarketplaceAutoUpdateStaleSnapshot(t *testing.T) {
+	e, _ := marketplaceFakeEnv(t, true)
+	mpInstall(t, e)
+	var wsID string
+	must(t, e.svc.DB.QueryRow(ctx, `select workspace_id from flutics.apps where slug = 'mp-shop'`).Scan(&wsID))
+	_, err := e.svc.Publish(ctx, core.PublishInput{WorkspaceID: wsID, ManifestYAML: mpShopV110, Bundle: []byte("x"),
+		ActorID: e.users["admin"].ID, Perms: rbac.Set{rbac.AppsUpdate: true}, ExpectVersionID: org.DefaultID.String()})
+	if ae, ok := core.AsError(err); !ok || ae.Status != 409 {
+		t.Fatalf("stale publish: %v want 409", err)
+	}
+	var n int
+	must(t, e.svc.DB.QueryRow(ctx, `select count(*) from flutics.app_versions av join flutics.apps a on a.id = av.app_id where a.slug = 'mp-shop'`).Scan(&n))
+	if n != 1 {
+		t.Fatalf("versions=%d want 1", n)
 	}
 }

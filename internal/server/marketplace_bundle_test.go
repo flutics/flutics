@@ -196,3 +196,23 @@ func TestMarketplaceBundleStopOnMemberFailure(t *testing.T) {
 		t.Fatalf("%+v %+v", m0, m1)
 	}
 }
+
+// Reinstalling a bundle tracks a member installed before provenance was stored.
+func TestMarketplaceBundleBackfillsSource(t *testing.T) {
+	e := bundleFakeEnv(t, false)
+	admin := e.login("admin")
+	body := map[string]any{"publisher": "pub", "slug": "suite", "workspace": "ws-a"}
+	if st := admin.do("POST", "/api/v1/org/marketplace/install", body, nil); st != 200 {
+		t.Fatalf("st=%d", st)
+	}
+	_, err := e.svc.DB.Exec(ctx, `update flutics.apps set marketplace_publisher = null where slug = 'mp-a'`)
+	must(t, err)
+	if st := admin.do("POST", "/api/v1/org/marketplace/install", body, nil); st != 200 {
+		t.Fatalf("reinstall st=%d", st)
+	}
+	var pub string
+	must(t, e.svc.DB.QueryRow(ctx, `select coalesce(marketplace_publisher, '') from flutics.apps where slug = 'mp-a'`).Scan(&pub))
+	if pub != "pub" {
+		t.Fatalf("publisher=%q want pub", pub)
+	}
+}

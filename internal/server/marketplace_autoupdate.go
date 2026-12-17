@@ -181,15 +181,17 @@ func (s *Server) marketplaceFetchVerified(ctx context.Context, cat marketplaceCa
 }
 
 type marketplaceAutoUpdateCand struct {
-	id, wsID, slug, pub, listing, mpVer, installedBy string
-	appVal, wsVal, orgVal                            string
+	id, versionID, wsID, slug, pub, listing, mpVer, installedBy string
+	appVal, wsVal, orgVal                                       string
 }
 
-func (s *Server) recordMarketplaceProvenance(ctx context.Context, wsID, appSlug, publisher, listing, catalogVersion, installedBy string) {
-	_, err := s.Svc.DB.Exec(ctx, `update flutics.apps set marketplace_publisher = $2, marketplace_listing = $3, marketplace_version = $4, marketplace_installed_by = nullif($5, '')::uuid
-		where workspace_id = $1 and slug = $6`, wsID, publisher, listing, catalogVersion, installedBy, appSlug)
-	if err != nil {
-		s.log.ErrorContext(ctx, "marketplace provenance", "err", err, "slug", appSlug, "workspace_id", wsID)
+// backfillMarketplaceSource tracks a marketplace install that predates provenance.
+func (s *Server) backfillMarketplaceSource(ctx context.Context, wsID string, ref marketplace.AppRef, userID string) {
+	if _, err := s.Svc.DB.Exec(ctx, `update flutics.apps a set marketplace_publisher = $3, marketplace_listing = $2, marketplace_version = $4,
+		marketplace_installed_by = $5 from flutics.app_versions av
+		where a.workspace_id = $1 and a.slug = $2 and a.marketplace_publisher is null
+		and av.id = a.current_version_id and av.trigger = 'marketplace'`, wsID, ref.Slug, ref.Publisher, ref.Version, userID); err != nil {
+		s.log.ErrorContext(ctx, "marketplace provenance", "err", err, "slug", ref.Slug, "workspace_id", wsID)
 	}
 }
 
@@ -204,7 +206,7 @@ func (s *Server) MarketplaceAutoUpdate(ctx context.Context) error {
 	}
 	ctx = core.WithRequestMeta(org.WithSystem(ctx), core.RequestMeta{ActorKind: "service"})
 	return s.Svc.EachOrg(ctx, func(ctx context.Context) error {
-		rows, err := s.Svc.DB.Query(ctx, `select a.id, a.workspace_id, a.slug, a.marketplace_publisher, coalesce(a.marketplace_listing, ''),
+		rows, err := s.Svc.DB.Query(ctx, `select a.id, a.current_version_id::text, a.workspace_id, a.slug, a.marketplace_publisher, coalesce(a.marketplace_listing, ''),
 			coalesce(a.marketplace_version, ''), coalesce(a.marketplace_installed_by::text, ''),
 			a.marketplace_auto_update, w.marketplace_auto_update, o.marketplace_auto_update
 			from flutics.apps a
@@ -218,7 +220,7 @@ func (s *Server) MarketplaceAutoUpdate(ctx context.Context) error {
 		var cands []marketplaceAutoUpdateCand
 		for rows.Next() {
 			var c marketplaceAutoUpdateCand
-			if err := rows.Scan(&c.id, &c.wsID, &c.slug, &c.pub, &c.listing, &c.mpVer, &c.installedBy, &c.appVal, &c.wsVal, &c.orgVal); err != nil {
+			if err := rows.Scan(&c.id, &c.versionID, &c.wsID, &c.slug, &c.pub, &c.listing, &c.mpVer, &c.installedBy, &c.appVal, &c.wsVal, &c.orgVal); err != nil {
 				rows.Close()
 				return err
 			}
@@ -280,9 +282,19 @@ func (s *Server) pollMarketplaceApp(ctx context.Context, cat marketplaceCatalog,
 		s.log.WarnContext(ctx, "marketplace auto-update installer lacks apps:update", "app", c.slug, "user", c.installedBy)
 		return
 	}
+	// The catalog calls take a while: the setting may have been turned off meanwhile.
+	now, err := s.loadAppAutoUpdate(ctx, c.wsID, c.slug)
+	if err != nil {
+		s.log.WarnContext(ctx, "marketplace auto-update recheck", "app", c.slug, "err", err)
+		return
+	}
+	if eff, _ := core.ResolveMarketplaceAutoUpdate(now.appVal, now.wsVal, now.orgVal); eff != "on" {
+		return
+	}
 	res, err := s.Svc.Publish(ctx, core.PublishInput{
 		WorkspaceID: c.wsID, ManifestYAML: bundle.Manifest, Bundle: bundle.Bundle,
-		ActorID: c.installedBy, Perms: perms, Trigger: "marketplace",
+		ActorID: c.installedBy, Perms: perms, Trigger: "marketplace", ExpectVersionID: c.versionID,
+		Marketplace: &core.MarketplaceSource{Publisher: c.pub, Listing: c.listing, Version: latest},
 	})
 	if err != nil {
 		if e, ok := core.AsError(err); ok && e.Status == 409 && res != nil && res.Plan != nil && res.Plan.Destructive {
@@ -297,7 +309,6 @@ func (s *Server) pollMarketplaceApp(ctx context.Context, cat marketplaceCatalog,
 	if !publishApplied(res, err) {
 		return
 	}
-	s.recordMarketplaceProvenance(ctx, c.wsID, c.slug, c.pub, c.listing, latest, c.installedBy)
 	s.InvalidateAgentTools()
 	s.log.InfoContext(ctx, "marketplace auto-update applied", "app", c.slug, "workspace_id", c.wsID, "version", latest)
 }

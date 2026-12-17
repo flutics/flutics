@@ -260,12 +260,9 @@ func (s *Server) marketplaceInstall(c *Ctx) error {
 	res, err := s.Svc.Publish(ctx, core.PublishInput{
 		WorkspaceID: wsID, ManifestYAML: bundle.Manifest, Bundle: bundle.Bundle,
 		ActorID: c.P.UserID, Perms: perms, Trigger: "marketplace",
+		Marketplace: &core.MarketplaceSource{Publisher: in.Publisher, Listing: in.Slug, Version: ver},
 	})
 	if publishApplied(res, err) {
-		m, perr := manifest.Parse(bundle.Manifest)
-		if perr == nil {
-			s.recordMarketplaceProvenance(ctx, wsID, m.Slug, in.Publisher, in.Slug, ver, c.P.UserID)
-		}
 		s.InvalidateAgentTools()
 	}
 	return publishResponse(c, res, err)
@@ -291,6 +288,7 @@ func (s *Server) marketplaceInstallBundle(c *Ctx, cat marketplaceCatalog, wsID s
 			continue
 		} else if have && cur == ref.Version {
 			rows[i].Status = "skipped"
+			s.backfillMarketplaceSource(ctx, wsID, ref, c.P.UserID)
 			continue
 		}
 		md, err := cat.GetListing(ctx, ref.Publisher, ref.Slug)
@@ -334,6 +332,7 @@ func (s *Server) marketplaceInstallBundle(c *Ctx, cat marketplaceCatalog, wsID s
 		res, err := s.Svc.Publish(ctx, core.PublishInput{
 			WorkspaceID: wsID, ManifestYAML: mb.Manifest, Bundle: mb.Bundle,
 			ActorID: c.P.UserID, Perms: perms, Trigger: "marketplace",
+			Marketplace: &core.MarketplaceSource{Publisher: ref.Publisher, Listing: ref.Slug, Version: ref.Version},
 		})
 		if !publishApplied(res, err) {
 			rows[i].Status = "failed"
@@ -349,7 +348,6 @@ func (s *Server) marketplaceInstallBundle(c *Ctx, cat marketplaceCatalog, wsID s
 			// Publish bumps a version number the app has used before.
 			rows[i].Error = "installed as " + res.Version
 		}
-		s.recordMarketplaceProvenance(ctx, wsID, m.Slug, ref.Publisher, ref.Slug, ref.Version, c.P.UserID)
 		anyInstalled = true
 	}
 	if anyInstalled {
