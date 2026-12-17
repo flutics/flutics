@@ -109,10 +109,6 @@ func decryptWithKey(key []byte, sealed []byte) ([]byte, error) {
 	return gcm.Open(nil, sealed[:gcm.NonceSize()], sealed[gcm.NonceSize():], nil)
 }
 
-func decryptLegacy(secret string, sealed []byte) ([]byte, error) {
-	return decryptWithKey(encKey(secret), sealed)
-}
-
 func sealWithKey(key []byte, plain []byte) ([]byte, error) {
 	block, err := aes.NewCipher(key)
 	if err != nil {
@@ -125,10 +121,6 @@ func sealWithKey(key []byte, plain []byte) ([]byte, error) {
 	nonce := make([]byte, gcm.NonceSize())
 	rand.Read(nonce)
 	return gcm.Seal(nonce, nonce, plain, nil), nil
-}
-
-func sealLegacy(secret string, plain []byte) ([]byte, error) {
-	return sealWithKey(encKey(secret), plain)
 }
 
 func (k KeyRing) usePrefixedSeal() bool {

@@ -60,6 +60,21 @@ func must(t *testing.T, err error) {
 	}
 }
 
+func createConnection(s *Service, ctx context.Context, wsID, userID string, in ConnectionInput) (*ConnectionInfo, error) {
+	admin, err := s.CreateAdminConnection(ctx, userID, AdminConnectionInput{
+		ConnectionInput: in,
+		Availability:    "selected",
+		WorkspaceIDs:    []string{wsID},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := s.EnableWorkspaceConnection(ctx, wsID, userID, admin.ID, in.Name, "", nil); err != nil {
+		return nil, err
+	}
+	return s.getConnection(ctx, wsID, admin.ID)
+}
+
 func (f *fixture) perms(t *testing.T, u *User, ws *Workspace) rbac.Set {
 	p, err := rbac.Effective(ctx, f.s.DB, u.ID, ws.ID)
 	must(t, err)

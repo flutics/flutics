@@ -158,7 +158,7 @@ func TestStorageSettingSecretsAreWriteOnly(t *testing.T) {
 	f.s.Store = storage.NewDynamic(f.s.Store)
 	// A stored s3 config with sealed secrets: the API view must never contain them.
 	sec, _ := json.Marshal(map[string]string{"s3.access_key_id": "AKIAEXAMPLE1234", "s3.secret_access_key": "super-secret-value"})
-	enc, err := auth.Encrypt(f.s.Cfg.Secret, sec)
+	enc, err := auth.NewKeyRing(f.s.Cfg.Secret, "").Seal(sec)
 	must(t, err)
 	_, err = f.s.DB.Exec(ctx, `insert into flutics.instance_settings(key, config, secrets_enc) values ('storage', $1, $2)
 		on conflict (key) do update set config = excluded.config, secrets_enc = excluded.secrets_enc`,

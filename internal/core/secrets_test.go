@@ -16,7 +16,7 @@ func TestRingPreviousTTLZeroDisablesVerify(t *testing.T) {
 	start := time.Now().Add(-time.Minute)
 	f.s.startedAt = start
 	oldRing := auth.NewKeyRing(prev, "").WithStartedAt(start)
-	oldTok, _, err := oldRing.SignAppTokenWithLink("u1", "a1", "w1", "")
+	oldTok, _, err := oldRing.SignAppTokenWithLinkEpoch("u1", "a1", "w1", "", 0)
 	must(t, err)
 	if _, err := f.s.Ring().ParseAppToken(oldTok); err == nil {
 		t.Fatal("TTL=0 should not verify JWT signed with previous secret")
@@ -25,7 +25,7 @@ func TestRingPreviousTTLZeroDisablesVerify(t *testing.T) {
 		t.Fatalf("TTL=0 should only HMAC-verify current secret, got %d", len(f.s.Ring().HMACVerifySecrets()))
 	}
 	plain := []byte(`{"k":"v"}`)
-	sealed, err := auth.Encrypt(prev, plain)
+	sealed, err := auth.NewKeyRing(prev, "").Seal(plain)
 	must(t, err)
 	got, err := f.s.Ring().Open(sealed)
 	must(t, err)

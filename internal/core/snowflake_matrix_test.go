@@ -15,7 +15,7 @@ func TestSnowflakeOAuthCallbackMatrix(t *testing.T) {
 	ctx := context.Background()
 	in := ConnectionInput{Name: "mx", Kind: "snowflake", Account: "acct", OAuthClientID: "c", OAuthClientSecret: "s",
 		DefaultRole: "R", DefaultWarehouse: "WH", Warehouses: []string{"WH"}}
-	c, err := f.s.CreateConnection(ctx, f.wsA.ID, f.owner.ID, in)
+	c, err := createConnection(f.s, ctx, f.wsA.ID, f.owner.ID, in)
 	must(t, err)
 	_, err = f.s.DB.Exec(ctx, `insert into flutics.workspace_connections(workspace_id, connection_id, alias, enabled_by) values ($1,$2,'mx',$3) on conflict do nothing`, f.wsA.ID, c.ID, f.owner.ID)
 	must(t, err)
@@ -98,7 +98,7 @@ func TestPublishRejectsKeypairExternal(t *testing.T) {
 	ctx := context.Background()
 	in := ConnectionInput{Name: "kp", Kind: "snowflake", Account: "acct", OAuthClientID: "c", OAuthClientSecret: "s",
 		DefaultRole: "R", DefaultWarehouse: "WH", Warehouses: []string{"WH"}}
-	c, err := f.s.CreateConnection(ctx, f.wsA.ID, f.owner.ID, in)
+	c, err := createConnection(f.s, ctx, f.wsA.ID, f.owner.ID, in)
 	must(t, err)
 	_, err = f.s.DB.Exec(ctx, `update flutics.connections set auth_method='keypair', service_user='SVC', private_key_secret='missing', allowed_roles='{R}' where id=$1`, c.ID)
 	must(t, err)
@@ -131,7 +131,7 @@ func TestPublishRejectsKeypairRoleNotAllowed(t *testing.T) {
 	ctx := context.Background()
 	in := ConnectionInput{Name: "kp2", Kind: "snowflake", Account: "acct", OAuthClientID: "c", OAuthClientSecret: "s",
 		DefaultRole: "R", DefaultWarehouse: "WH", Warehouses: []string{"WH"}}
-	c, err := f.s.CreateConnection(ctx, f.wsA.ID, f.owner.ID, in)
+	c, err := createConnection(f.s, ctx, f.wsA.ID, f.owner.ID, in)
 	must(t, err)
 	_, err = f.s.DB.Exec(ctx, `update flutics.connections set auth_method='keypair', service_user='SVC', private_key_secret='missing', allowed_roles='{R}' where id=$1`, c.ID)
 	must(t, err)

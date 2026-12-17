@@ -11,7 +11,7 @@ func TestSnowflakeOAuthStartIncludesPKCE(t *testing.T) {
 	ctx := context.Background()
 	in := ConnectionInput{Name: "oauth_t", Kind: "snowflake", Account: "acct", OAuthClientID: "c", OAuthClientSecret: "s",
 		DefaultRole: "R", DefaultWarehouse: "WH", Warehouses: []string{"WH"}}
-	c, err := f.s.CreateConnection(ctx, f.wsA.ID, f.owner.ID, in)
+	c, err := createConnection(f.s, ctx, f.wsA.ID, f.owner.ID, in)
 	must(t, err)
 	_, err = f.s.DB.Exec(ctx, `update flutics.connections set auth_method='oauth_user' where id=$1`, c.ID)
 	must(t, err)

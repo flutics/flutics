@@ -16,26 +16,28 @@ func TestPassword(t *testing.T) {
 }
 
 func TestAppToken(t *testing.T) {
-	tok, _, err := SignAppToken("s3cret", "u1", "a1", "w1")
+	ring := NewKeyRing("s3cret", "")
+	tok, _, err := ring.SignAppTokenWithLinkEpoch("u1", "a1", "w1", "", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := ParseAppToken("s3cret", tok)
+	c, err := ring.ParseAppToken(tok)
 	if err != nil || c.Subject != "u1" || c.Audience[0] != "app:a1" {
 		t.Fatalf("parse: %v %+v", err, c)
 	}
-	if _, err := ParseAppToken("other", tok); err == nil {
+	if _, err := NewKeyRing("other", "").ParseAppToken(tok); err == nil {
 		t.Fatal("wrong secret accepted")
 	}
 }
 
 func TestEncrypt(t *testing.T) {
-	s, _ := Encrypt("k", []byte("hello"))
-	p, err := Decrypt("k", s)
+	ring := NewKeyRing("k", "")
+	s, _ := ring.Seal([]byte("hello"))
+	p, err := ring.Open(s)
 	if err != nil || string(p) != "hello" {
 		t.Fatal(err)
 	}
-	if _, err := Decrypt("other", s); err == nil {
+	if _, err := NewKeyRing("other", "").Open(s); err == nil {
 		t.Fatal("wrong key decrypted")
 	}
 }

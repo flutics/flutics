@@ -54,7 +54,7 @@ func TestSnowflakeOAuthInvalidGrantDeletesToken(t *testing.T) {
 	f.s.SnowflakeBaseURL = func(string) string { return mock.HTTP.URL }
 	in := ConnectionInput{Name: "og", Kind: "snowflake", Account: "acct", OAuthClientID: "c", OAuthClientSecret: "s",
 		DefaultRole: "R", DefaultWarehouse: "WH", Warehouses: []string{"WH"}}
-	c, err := f.s.CreateConnection(ctx, f.wsA.ID, f.owner.ID, in)
+	c, err := createConnection(f.s, ctx, f.wsA.ID, f.owner.ID, in)
 	must(t, err)
 	must(t, f.s.putUserRefreshToken(ctx, f.owner.ID, c.ID, "bad-grant", f.owner.ID))
 	var secretName string
@@ -90,7 +90,7 @@ func TestSnowflakeOAuthUnavailable(t *testing.T) {
 	f.s.SnowflakeBaseURL = func(string) string { return mock.HTTP.URL }
 	in := ConnectionInput{Name: "ou", Kind: "snowflake", Account: "acct", OAuthClientID: "c", OAuthClientSecret: "s",
 		DefaultRole: "R", DefaultWarehouse: "WH", Warehouses: []string{"WH"}}
-	c, err := f.s.CreateConnection(ctx, f.wsA.ID, f.owner.ID, in)
+	c, err := createConnection(f.s, ctx, f.wsA.ID, f.owner.ID, in)
 	must(t, err)
 	must(t, f.s.putUserRefreshToken(ctx, f.owner.ID, c.ID, "server-error", f.owner.ID))
 	var secretName string
