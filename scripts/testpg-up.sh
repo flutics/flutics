@@ -32,6 +32,12 @@ find_pg_bin_for_major() {
 			return 0
 		fi
 	done
+	# Cluster first created with a PATH install (e.g. Homebrew): accept PATH binaries of the same major.
+	_p=$(command -v pg_ctl 2>/dev/null || true)
+	if [ -n "$_p" ] && pg_bin_ok "$(dirname "$_p")" && "$_p" --version | grep -q " ${_major}[. ]"; then
+		PG_BIN=$(dirname "$_p")
+		return 0
+	fi
 	return 1
 }
 

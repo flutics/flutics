@@ -83,7 +83,7 @@ function MarketplacePage() {
   const { useBreakpoint } = Grid;
   const screens = useBreakpoint();
   const narrow = !screens.md;
-  const { me, canOrg, ws } = useShell();
+  const { me, canOrg, can, ws } = useShell();
   const toast = useToast();
   const [q, setQ] = useState('');
   const [search, setSearch] = useState('');
@@ -169,7 +169,7 @@ function MarketplacePage() {
     setDetailLoading(true);
     setInstallOpen(true);
     setInstallVer(undefined);
-    const inWs = me.workspaces.some((w) => w.slug === ws.slug);
+    const inWs = can('apps:create') && me.workspaces.some((w) => w.slug === ws.slug);
     setInstallWs(inWs ? ws.slug : me.workspaces[0]?.slug);
     void (async () => {
       try {

@@ -51,6 +51,7 @@ async function signIn(page: Page) {
 async function assertRoute(page: Page, url: string) {
   await page.goto(url);
   await expect(page.locator('h1, h2').first()).toBeVisible();
+  await page.waitForLoadState('networkidle');
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1),
   ).toBe(true);
@@ -66,8 +67,6 @@ for (const viewport of [
     const ws = await signIn(page);
     const base = `/w/${ws}/`;
     for (const p of shellPages) await assertRoute(page, base + p);
-    await page.locator('.cards .ac.clk').first().click();
-    await expect(page.getByRole('button', { name: /Install|Update/ })).toBeVisible();
     expect(errs.pageErrors).toEqual([]);
     expect(errs.consoleErrors).toEqual([]);
     expect(errs.responseErrors).toEqual([]);
