@@ -376,6 +376,7 @@ textarea.code-edit:focus{border-color:var(--ac)}
   .settings-menu-btn{min-height:44px;padding:0 14px}
 }
 @media (max-width:640px){
+  .srow{flex-wrap:wrap}
   .pg .btn:not(.ic),.settings-layout .btn:not(.ic){min-height:44px;padding:0 14px}
   .pg .btn.ic,.pg .btn.sm.ic,.settings-layout .btn.ic,.settings-layout .btn.sm.ic{min-width:44px;min-height:44px}
 }

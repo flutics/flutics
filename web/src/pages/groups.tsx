@@ -3,7 +3,7 @@ import { Drawer, Form, Input, Popconfirm, Select } from 'antd';
 import { del, get, patch, post, put } from '../api';
 import { I } from '../icons';
 import { useShell } from '../shell';
-import { PageH, ago, useToast } from '../util';
+import { PageH, ShellErr, ShellLoading, ago, useToast } from '../util';
 
 export function Groups() {
   const { ws, can } = useShell();
@@ -12,12 +12,22 @@ export function Groups() {
   const [users, setUsers] = useState<any[]>([]);
   const [roles, setRoles] = useState<any[]>([]);
   const [edit, setEdit] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
   const [form] = Form.useForm();
   const load = useCallback(async () => {
-    const [g, u, r] = await Promise.all([get(`/workspaces/${ws.slug}/groups`), can('users:read') ? get(`/workspaces/${ws.slug}/users`) : [], get(`/workspaces/${ws.slug}/roles`)]);
-    setGroups(g);
-    setUsers(u);
-    setRoles(r);
+    setLoading(true);
+    setErr('');
+    try {
+      const [g, u, r] = await Promise.all([get(`/workspaces/${ws.slug}/groups`), can('users:read') ? get(`/workspaces/${ws.slug}/users`) : [], get(`/workspaces/${ws.slug}/roles`)]);
+      setGroups(g);
+      setUsers(u);
+      setRoles(r);
+    } catch (e: any) {
+      setErr(e.message || 'Could not load groups');
+    } finally {
+      setLoading(false);
+    }
   }, [ws.slug, can]);
   useEffect(() => {
     load();
@@ -74,6 +84,11 @@ export function Groups() {
           )
         }
       />
+      {err ? <ShellErr message={err} onRetry={load} /> : null}
+      {loading ? (
+        <ShellLoading rows={5} />
+      ) : (
+      <div className="tbl-wrap">
       <table className="tbl">
         <thead>
           <tr>
@@ -127,6 +142,8 @@ export function Groups() {
           )}
         </tbody>
       </table>
+      </div>
+      )}
       <Drawer
         title={edit === 'new' ? 'New group' : edit?.name}
         open={!!edit}

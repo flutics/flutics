@@ -32,6 +32,7 @@ export function Users() {
   const [form] = Form.useForm();
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
+  const [search, setSearch] = useState('');
   const load = useCallback(async () => {
     setLoading(true);
     setErr('');
@@ -85,6 +86,8 @@ export function Users() {
       toast(e.message, 'error');
     }
   };
+  const q = search.trim().toLowerCase();
+  const shown = q ? users.filter((u) => u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q)) : users;
   const scim = users.filter((u) => u.source === 'scim').length;
   const instanceAdmin = !!me.instance_admin;
   const canReset = (u: any) => u.source === 'local' || u.source === 'invite';
@@ -112,12 +115,15 @@ export function Users() {
         title="Users"
         sub={`${users.length} members${scim ? ` · ${scim} provisioned via SCIM` : ''}`}
         right={
-          can('users:create') && (
-            <button className="btn p" onClick={() => setAdding(true)}>
-              <I n="plus" />
-              Add user
-            </button>
-          )
+          <>
+            <Input allowClear placeholder="Search users" style={{ width: 200 }} value={search} onChange={(e) => setSearch(e.target.value)} />
+            {can('users:create') && (
+              <button className="btn p" onClick={() => setAdding(true)}>
+                <I n="plus" />
+                Add user
+              </button>
+            )}
+          </>
         }
       />
       {err ? <ShellErr message={err} onRetry={load} /> : null}
@@ -138,7 +144,7 @@ export function Users() {
           </tr>
         </thead>
         <tbody>
-          {users.map((u, i) => (
+          {shown.map((u, i) => (
             <tr key={u.id}>
               <td>
                 <Person name={u.name} i={i} />
@@ -173,7 +179,18 @@ export function Users() {
                           label: u.status === 'active' ? 'Suspend' : 'Reactivate',
                           onClick: () => act(() => patch(`/workspaces/${ws.slug}/users/${u.id}`, { status: u.status === 'active' ? 'suspended' : 'active' }), u.status === 'active' ? `${u.name} suspended` : `${u.name} reactivated`),
                         },
-                        can('users:delete') && { key: 'remove', danger: true, label: 'Remove from workspace', onClick: () => act(() => del(`/workspaces/${ws.slug}/users/${u.id}`), `${u.name} removed`) },
+                        can('users:delete') && {
+                          key: 'remove',
+                          danger: true,
+                          label: 'Remove from workspace',
+                          onClick: () =>
+                            Modal.confirm({
+                              title: `Remove ${u.name}?`,
+                              okText: 'Remove',
+                              okButtonProps: { danger: true },
+                              onOk: () => act(() => del(`/workspaces/${ws.slug}/users/${u.id}`), `${u.name} removed`),
+                            }),
+                        },
                       ].filter(Boolean) as any,
                     }}
                   >
@@ -183,9 +200,9 @@ export function Users() {
               </td>
             </tr>
           ))}
-          {users.length === 0 && (
+          {shown.length === 0 && (
             <tr className="empty-row">
-              <td colSpan={7}>No members</td>
+              <td colSpan={7}>{q ? 'No users match' : 'No members'}</td>
             </tr>
           )}
         </tbody>

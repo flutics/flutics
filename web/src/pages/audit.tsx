@@ -6,7 +6,7 @@ import type { Dayjs } from 'dayjs';
 import dayjs from 'dayjs';
 import { get } from '../api';
 import { useShell } from '../shell';
-import { PageH, ago, fmtDate } from '../util';
+import { PageH, ShellErr, ShellLoading, ago, fmtDate } from '../util';
 
 type Row = {
   id: number;
@@ -20,9 +20,11 @@ type Row = {
 };
 
 export function Audit() {
-  const { ws } = useShell();
+  const { ws, path, go } = useShell();
   const { id: routeId } = useParams();
   const [rows, setRows] = useState<Row[] | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
   const [cursor, setCursor] = useState<number | null>(null);
   const [events, setEvents] = useState<string[]>([]);
   const [event, setEvent] = useState<string>();
@@ -58,15 +60,24 @@ export function Audit() {
     get(`${base}/meta`).then((m: { events: string[] }) => setEvents(m.events || []));
   }, [base]);
 
-  useEffect(() => {
-    const t = setTimeout(() => {
-      load().then((r) => {
+  const reload = useCallback(() => {
+    setLoading(true);
+    setErr('');
+    return load()
+      .then((r) => {
         setRows(r.items || []);
         setCursor(r.next_cursor ?? null);
-      });
+      })
+      .catch((e: any) => setErr(e.message || 'Could not load audit log'))
+      .finally(() => setLoading(false));
+  }, [load]);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      void reload();
     }, 200);
     return () => clearTimeout(t);
-  }, [load]);
+  }, [reload]);
 
   useEffect(() => {
     if (!routeId) return;
@@ -79,6 +90,12 @@ export function Audit() {
       setRows((prev) => [...(prev || []), ...(r.items || [])]);
       setCursor(r.next_cursor ?? null);
     });
+  };
+
+  const filtersActive = !!(event || actor.trim() || agentOnly || client.trim() || range?.[0] || range?.[1]);
+  const closeDrawer = () => {
+    setOpen(null);
+    if (routeId) go('audit');
   };
 
   const exportFmt = (format: 'csv' | 'jsonl') => {
@@ -114,7 +131,12 @@ export function Audit() {
           </>
         }
       />
+      {err ? <ShellErr message={err} onRetry={reload} /> : null}
+      {loading ? (
+        <ShellLoading rows={6} />
+      ) : (
       <div className="panel" style={{ padding: 0 }}>
+        <div className="tbl-wrap">
         <table className="tbl">
           <thead>
             <tr>
@@ -131,26 +153,28 @@ export function Audit() {
               <tr key={r.id} className={open?.id === r.id ? 'on' : ''}>
                 <td className="sub" title={fmtDate(r.at)}>{ago(r.at)}</td>
                 <td>{r.actor}</td>
-                <td><ShellLink to={`audit/${r.id}`} className="tg mono">{r.action}</ShellLink></td>
-                <td className="sub"><ShellLink to={`audit/${r.id}`}>{r.target || '—'}</ShellLink></td>
+                <td><ShellLink to={path(`audit/${r.id}`)} className="tg mono">{r.action}</ShellLink></td>
+                <td className="sub"><ShellLink to={path(`audit/${r.id}`)}>{r.target || '—'}</ShellLink></td>
                 <td className="sub mono">{r.ip || '—'}</td>
                 <td className="sub mono" title={r.correlation_id || ''}>{r.correlation_id ? r.correlation_id.slice(0, 8) + '…' : '—'}</td>
               </tr>
             ))}
             {rows && rows.length === 0 && (
               <tr className="empty-row">
-                <td colSpan={6}>No entries</td>
+                <td colSpan={6}>{filtersActive ? 'No entries match these filters' : 'No entries'}</td>
               </tr>
             )}
           </tbody>
         </table>
+        </div>
       </div>
-      {cursor != null && (
+      )}
+      {cursor != null && !loading && (
         <div style={{ display: 'flex', justifyContent: 'center', marginTop: 12 }}>
           <button type="button" className="btn sm" onClick={loadMore}>Load more</button>
         </div>
       )}
-      <Drawer open={!!open} onClose={() => setOpen(null)} width={520} title={open?.action}>
+      <Drawer open={!!open} onClose={closeDrawer} width={520} title={open?.action}>
         {open && (
           <>
             <dl className="kv" style={{ marginBottom: 16 }}>

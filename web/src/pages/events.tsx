@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Drawer, Input, Select } from 'antd';
 import { get } from '../api';
 import { useShell } from '../shell';
-import { PageH, ago, fmtDate } from '../util';
+import { PageH, ShellErr, ShellLoading, ago, fmtDate } from '../util';
 
 type Ev = { id: string; app: string; app_name?: string; type: string; payload: any; actor: string; created_at: string };
 
@@ -18,6 +18,8 @@ function summary(e: Ev) {
 export function Events() {
   const { ws } = useShell();
   const [rows, setRows] = useState<Ev[] | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
   const [meta, setMeta] = useState<{ types: string[]; apps: string[] }>({ types: [], apps: [] });
   const [type, setType] = useState<string>();
   const [app, setApp] = useState<string>();
@@ -36,18 +38,29 @@ export function Events() {
     },
     [base, type, app, q],
   );
-  useEffect(() => {
-    const t = setTimeout(() => {
-      query().then((r) => {
+  const reload = useCallback(() => {
+    setLoading(true);
+    setErr('');
+    return query()
+      .then((r) => {
         setRows(r);
         setMore(r.length === 100);
-      });
+      })
+      .catch((e: any) => setErr(e.message || 'Could not load events'))
+      .finally(() => setLoading(false));
+  }, [query]);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      void reload();
     }, 200);
     return () => clearTimeout(t);
-  }, [query]);
+  }, [reload]);
   useEffect(() => {
     get(`${base}/meta`).then(setMeta);
   }, [base]);
+  const filtersActive = !!(type || app || q.trim());
+
   const loadMore = async () => {
     if (!rows?.length) return;
     const r = await query(rows[rows.length - 1].created_at);
@@ -66,7 +79,12 @@ export function Events() {
           </>
         }
       />
+      {err ? <ShellErr message={err} onRetry={reload} /> : null}
+      {loading ? (
+        <ShellLoading rows={6} />
+      ) : (
       <div className="panel" style={{ padding: 0 }}>
+        <div className="tbl-wrap">
         <table className="tbl">
           <thead>
             <tr>
@@ -93,13 +111,15 @@ export function Events() {
             ))}
             {rows && rows.length === 0 && (
               <tr className="empty-row">
-                <td colSpan={5}>No events</td>
+                <td colSpan={5}>{filtersActive ? 'No events match these filters' : 'No events'}</td>
               </tr>
             )}
           </tbody>
         </table>
+        </div>
       </div>
-      {more && (
+      )}
+      {more && !loading && (
         <div style={{ display: 'flex', justifyContent: 'center', marginTop: 12 }}>
           <button className="btn sm" onClick={loadMore}>
             Load more
