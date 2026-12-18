@@ -160,7 +160,7 @@ for (const viewport of [
     await wsBtn.click();
     await expect(wsBtn).toHaveAttribute('aria-expanded', 'true');
     await expect(page.locator('#ws-switcher-menu')).toBeVisible();
-    await expect(page.locator('#ws-switcher-menu [role="menuitem"]').first()).toBeVisible();
+    await expect(page.locator('#ws-switcher-menu .mi').first()).toBeVisible();
     await wsBtn.click();
     await expect(wsBtn).toHaveAttribute('aria-expanded', 'false');
     if (viewport.width === 390) await page.getByRole('button', { name: 'Close menu' }).click({ position: { x: 370, y: 400 } });

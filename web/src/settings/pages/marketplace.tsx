@@ -218,9 +218,10 @@ function MarketplacePage() {
   const publisherWeb = safePublisherWebsite(detail?.listing.publisher.website_url);
   const publisherEmail = safePublisherEmail(detail?.listing.publisher.support_email);
 
-  const refetchDetail = useCallback(async () => {
+  // gen is captured by the caller when its action started, so a drawer reopened
+  // for another listing meanwhile is not overwritten.
+  const refetchDetail = useCallback(async (gen: number) => {
     if (!detailRow) return;
-    const gen = detailGen.current;
     setDetailErr('');
     try {
       const d = await get<ListingDetail>(
@@ -244,6 +245,7 @@ function MarketplacePage() {
     const installedRow = detail.installed?.find((i) => i.workspace === wsSlug);
     if (opts && !isBundle && installedRow?.version === ver) return;
 
+    const gen = detailGen.current;
     const isUpdate = !isBundle && installedRow && semverLessMP(installedRow.version, ver);
     const isChange = !isBundle && installedRow && installedRow.version !== ver && !isUpdate;
 
@@ -267,7 +269,7 @@ function MarketplacePage() {
       } else {
         toast(isUpdate ? 'App updated' : isChange ? 'App version changed' : 'App installed');
         if (opts?.stayOpen) {
-          await refetchDetail();
+          await refetchDetail(gen);
           load();
         } else {
           setInstallOpen(false);
@@ -284,12 +286,13 @@ function MarketplacePage() {
 
   const doUninstall = async (workspace: string) => {
     if (!detail || submitting || rowBusy) return;
+    const gen = detailGen.current;
     setRowBusy(workspace);
     setDetailErr('');
     try {
       await del(`/w/${workspace}/apps/${detail.listing.slug}`);
       toast('App uninstalled');
-      await refetchDetail();
+      await refetchDetail(gen);
       load();
     } catch (e: any) {
       const msg = e.message || 'Uninstall failed';
@@ -420,6 +423,7 @@ function MarketplacePage() {
                     <button
                       type="button"
                       className="btn sm p"
+                      onKeyDown={(e) => e.stopPropagation()}
                       onClick={(e) => {
                         e.stopPropagation();
                         openDetail(row);
