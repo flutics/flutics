@@ -55,6 +55,15 @@ func setup(t *testing.T) *env {
 	cfg.DisableRateLimit = true
 	if dir := resolveToolchainDir(); dir != "" {
 		cfg.ToolchainDir = dir
+	} else {
+		dir := t.TempDir()
+		verDir := filepath.Join(dir, "2026.10")
+		must(t, os.MkdirAll(verDir, 0o755))
+		must(t, os.WriteFile(filepath.Join(verDir, "manifest.json"), []byte(`{"build_id":"testbuild"}`), 0o644))
+		must(t, os.WriteFile(filepath.Join(verDir, "sdk.js"), []byte("export {};\n"), 0o644))
+		must(t, os.WriteFile(filepath.Join(verDir, "host.js"), []byte("// host\n"), 0o644))
+		must(t, os.WriteFile(filepath.Join(verDir, "host.css"), []byte("/* host */\n"), 0o644))
+		cfg.ToolchainDir = dir
 	}
 	e := &env{t: t, users: map[string]*core.User{}}
 	// Public URL is only known once the test server is up; build the service lazily.

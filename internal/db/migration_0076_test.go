@@ -2,6 +2,8 @@ package db
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"testing"
 
@@ -9,8 +11,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
-
-const mig0076RLSRole = "mig_0076_rls"
 
 func TestMigration0076OrgSampleStackJobsRLS(t *testing.T) {
 	ctx := context.Background()
@@ -20,7 +20,7 @@ func TestMigration0076OrgSampleStackJobsRLS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer pool.Close()
+	t.Cleanup(pool.Close)
 
 	if err := migrateThrough(ctx, pool, "0075_meta_accounts.sql"); err != nil {
 		t.Fatal(err)
@@ -36,6 +36,16 @@ func TestMigration0076OrgSampleStackJobsRLS(t *testing.T) {
 	if ver < 160000 {
 		t.Skip("grant ... with set true needs Postgres 16")
 	}
+	rb := make([]byte, 8)
+	if _, err := rand.Read(rb); err != nil {
+		t.Fatal(err)
+	}
+	mig0076RLSRole := "mig_0076_rls_" + hex.EncodeToString(rb)
+	t.Cleanup(func() {
+		if _, err := pool.Exec(ctx, `drop owned by `+mig0076RLSRole+`; drop role if exists `+mig0076RLSRole); err != nil {
+			t.Errorf("drop role %s: %v", mig0076RLSRole, err)
+		}
+	})
 	if _, err := pool.Exec(ctx, `
 		drop role if exists `+mig0076RLSRole+`;
 		create role `+mig0076RLSRole+` nologin;
@@ -46,7 +56,6 @@ func TestMigration0076OrgSampleStackJobsRLS(t *testing.T) {
 	`); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { pool.Exec(ctx, `drop role if exists `+mig0076RLSRole) })
 	var roleSuper, roleBypass bool
 	if err := pool.QueryRow(ctx, `select rolsuper, rolbypassrls from pg_roles where rolname = $1`, mig0076RLSRole).Scan(&roleSuper, &roleBypass); err != nil {
 		t.Fatal(err)

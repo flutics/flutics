@@ -2,6 +2,8 @@ package db
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"strings"
 	"testing"
 
@@ -31,7 +33,7 @@ func TestMigration0070TrigramOptional(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer pool.Close()
+	t.Cleanup(pool.Close)
 	if err := migrateThrough(ctx, pool, "0069_hot_path_indexes.sql"); err != nil {
 		t.Fatal(err)
 	}
@@ -48,10 +50,19 @@ func TestMigration0070TrigramOptional(t *testing.T) {
 		t.Skip("grant ... with set true needs Postgres 16")
 	}
 	// Denied: a role without CREATE on the database, extension not installed.
-	if _, err := pool.Exec(ctx, `drop role if exists trgm_denied; create role trgm_denied nologin; grant trgm_denied to current_user with set true; revoke create on database `+pgx.Identifier{pool.Config().ConnConfig.Database}.Sanitize()+` from public`); err != nil {
+	rb := make([]byte, 8)
+	if _, err := rand.Read(rb); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { pool.Exec(ctx, `drop role if exists trgm_denied`) })
+	trgmDeniedRole := "trgm_denied_" + hex.EncodeToString(rb)
+	t.Cleanup(func() {
+		if _, err := pool.Exec(ctx, `drop owned by `+trgmDeniedRole+`; drop role if exists `+trgmDeniedRole); err != nil {
+			t.Errorf("drop role %s: %v", trgmDeniedRole, err)
+		}
+	})
+	if _, err := pool.Exec(ctx, `drop role if exists `+trgmDeniedRole+`; create role `+trgmDeniedRole+` nologin; grant `+trgmDeniedRole+` to current_user with set true; revoke create on database `+pgx.Identifier{pool.Config().ConnConfig.Database}.Sanitize()+` from public`); err != nil {
+		t.Fatal(err)
+	}
 	var warned string
 	cc, err := pgx.ParseConfig(url)
 	if err != nil {
@@ -67,7 +78,7 @@ func TestMigration0070TrigramOptional(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.Exec(ctx, `set local role trgm_denied`); err != nil {
+	if _, err := tx.Exec(ctx, `set local role `+trgmDeniedRole); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := tx.Exec(ctx, string(body)); err != nil {
