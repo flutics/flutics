@@ -31,7 +31,14 @@ func (f *bundleFakeMarketplace) GetListing(ctx context.Context, publisher, slug 
 		d.Kind = "bundle"
 		d.Slug = "suite"
 		d.Name = "Suite"
-		d.Versions = []marketplace.VersionMeta{{Version: "1.0.0", Kid: f.kid}}
+		d.Versions = []marketplace.VersionMeta{{
+			Version: "1.0.0",
+			Kid:     f.kid,
+			Apps: []marketplace.BundleMember{
+				{Publisher: "pub", Slug: "mp-a", Version: "1.0.0"},
+				{Publisher: "pub", Slug: "mp-b", Version: "1.0.0"},
+			},
+		}}
 		return d, nil
 	}
 	var d marketplace.ListingDetail
@@ -110,6 +117,33 @@ func bundleFakeEnv(t *testing.T, badMember bool) *env {
 	e.server.mpFake = f
 	e.svc.Cfg.MarketplaceURL = "http://127.0.0.1"
 	return e
+}
+
+func TestMarketplaceBundleDetailInstalled(t *testing.T) {
+	e := bundleFakeEnv(t, false)
+	admin := e.login("admin")
+	var res map[string]any
+	if st := admin.do("POST", "/api/v1/org/marketplace/install", map[string]any{
+		"publisher": "pub", "slug": "suite", "workspace": "ws-a",
+	}, &res); st != 200 {
+		t.Fatalf("install: %d %+v", st, res)
+	}
+	var detail map[string]any
+	if st := admin.do("GET", "/api/v1/org/marketplace/listings/pub/suite", nil, &detail); st != 200 {
+		t.Fatalf("detail: %d", st)
+	}
+	raw, ok := detail["bundle_installed"].([]any)
+	if !ok || len(raw) != 1 {
+		t.Fatalf("bundle_installed %+v", detail["bundle_installed"])
+	}
+	row, _ := raw[0].(map[string]any)
+	if row["workspace"] != "ws-a" {
+		t.Fatalf("workspace %+v", row)
+	}
+	apps, _ := row["apps"].([]any)
+	if len(apps) != 2 {
+		t.Fatalf("apps %+v", apps)
+	}
 }
 
 func TestMarketplaceBundleInstallOrder(t *testing.T) {

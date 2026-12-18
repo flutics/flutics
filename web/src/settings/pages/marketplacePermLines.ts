@@ -18,6 +18,27 @@ export type BundleMember = {
   permissions?: PermSummary;
 };
 
+export type WorkspacePerm = { slug: string; permissions?: string[] };
+
+export function wsCan(workspaces: WorkspacePerm[], slug: string, perm: string): boolean {
+  return (workspaces.find((w) => w.slug === slug)?.permissions || []).includes(perm);
+}
+
+export function wsCanInstall(workspaces: WorkspacePerm[], slug: string): boolean {
+  return wsCan(workspaces, slug, 'apps:create') || wsCan(workspaces, slug, 'apps:update');
+}
+
+/** The server also requires workspaces:update (or app ownership, unknown here) to delete an app. */
+export function wsCanUninstall(workspaces: WorkspacePerm[], slug: string): boolean {
+  return wsCan(workspaces, slug, 'apps:delete') && wsCan(workspaces, slug, 'workspaces:update');
+}
+
+/** Prefer the active workspace when install is allowed; else the first workspace that allows install. */
+export function defaultInstallWorkspace(workspaces: WorkspacePerm[], activeSlug?: string): string | undefined {
+  if (activeSlug && wsCanInstall(workspaces, activeSlug)) return activeSlug;
+  return workspaces.find((w) => wsCanInstall(workspaces, w.slug))?.slug;
+}
+
 export function bundleMembers(
   listing: { versions: { version: string; apps?: BundleMember[] }[] } | undefined,
   version?: string,

@@ -2,10 +2,14 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   bundleMembers,
+  defaultInstallWorkspace,
   permLines,
   safePublisherEmail,
   safePublisherWebsite,
   semverLessMP,
+  wsCan,
+  wsCanInstall,
+  wsCanUninstall,
 } from './marketplacePermLines.ts';
 
 describe('marketplace install form helpers', () => {
@@ -33,6 +37,21 @@ describe('marketplace install form helpers', () => {
     assert.equal(safePublisherEmail('help@example.com?x=1'), null);
     assert.equal(safePublisherEmail('evil%0d%0aBcc:you@example.com'), null);
     assert.equal(safePublisherEmail('user#frag@example.com'), null);
+  });
+
+  it('gates install actions per workspace permissions', () => {
+    const workspaces = [
+      { slug: 'a', permissions: ['apps:delete', 'apps:update'] },
+      { slug: 'b', permissions: ['apps:read'] },
+    ];
+    assert.equal(wsCan(workspaces, 'a', 'apps:delete'), true);
+    assert.equal(wsCan(workspaces, 'b', 'apps:delete'), false);
+    assert.equal(wsCanUninstall(workspaces, 'a'), false); // needs workspaces:update too
+    assert.equal(wsCanUninstall([{ slug: 'a', permissions: ['apps:delete', 'workspaces:update'] }], 'a'), true);
+    assert.equal(wsCanInstall(workspaces, 'a'), true);
+    assert.equal(wsCanInstall(workspaces, 'b'), false);
+    assert.equal(defaultInstallWorkspace(workspaces, 'b'), 'a');
+    assert.equal(defaultInstallWorkspace(workspaces, 'a'), 'a');
   });
 
   it('prefers version-specific bundle members', () => {
