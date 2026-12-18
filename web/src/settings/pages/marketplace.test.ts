@@ -31,6 +31,8 @@ describe('marketplace install form helpers', () => {
     assert.equal(safePublisherWebsite('javascript:alert(1)'), null);
     assert.equal(safePublisherEmail('help@example.com'), 'help@example.com');
     assert.equal(safePublisherEmail('help@example.com?x=1'), null);
+    assert.equal(safePublisherEmail('evil%0d%0aBcc:you@example.com'), null);
+    assert.equal(safePublisherEmail('user#frag@example.com'), null);
   });
 
   it('prefers version-specific bundle members', () => {

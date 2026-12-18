@@ -55,10 +55,11 @@ export function safePublisherWebsite(raw: string | undefined): string | null {
 }
 
 /** Returns a plain email for mailto, or null (rejects query strings and odd chars). */
+const publisherEmailRe = /^[A-Za-z0-9._+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
+
 export function safePublisherEmail(raw: string | undefined): string | null {
   const s = (raw || '').trim();
-  if (!s || /[?&\s<>]/.test(s)) return null;
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)) return null;
+  if (!s || !publisherEmailRe.test(s)) return null;
   return s;
 }
 

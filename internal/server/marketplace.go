@@ -86,22 +86,38 @@ func (s *Server) marketplaceListings(c *Ctx) error {
 	return c.OK(res)
 }
 
+func mpListingCardKey(publisher, slug string) string { return publisher + "\x00" + slug }
+
+func appMatchesMarketplaceListing(appSlug, mpPub, mpListing, cardPublisher, cardSlug string) bool {
+	if mpPub != "" {
+		return mpPub == cardPublisher && mpListing == cardSlug
+	}
+	return appSlug == cardSlug
+}
+
 func (s *Server) annotateMarketplaceListings(ctx context.Context, oid org.ID, res *marketplace.ListingsResult) error {
-	latestBySlug := make(map[string]string)
+	for i := range res.Listings {
+		res.Listings[i].Installed = false
+		res.Listings[i].UpdateAvailable = false
+	}
+	latestByCard := make(map[string]string)
+	slugSet := make(map[string]struct{})
 	for i := range res.Listings {
 		card := &res.Listings[i]
-		if card.Kind == "bundle" {
+		if card.Kind == "bundle" || card.Slug == "" {
 			continue
 		}
-		if card.Slug == "" {
-			continue
-		}
-		latestBySlug[card.Slug] = card.LatestVersion
+		latestByCard[mpListingCardKey(card.Publisher, card.Slug)] = card.LatestVersion
+		slugSet[card.Slug] = struct{}{}
 	}
-	if len(latestBySlug) == 0 {
+	if len(latestByCard) == 0 {
 		return nil
 	}
-	flags, err := s.marketplaceListingInstallFlags(ctx, oid, latestBySlug)
+	slugs := make([]string, 0, len(slugSet))
+	for slug := range slugSet {
+		slugs = append(slugs, slug)
+	}
+	flags, err := s.marketplaceListingInstallFlags(ctx, oid, slugs, latestByCard)
 	if err != nil {
 		return err
 	}
@@ -110,7 +126,7 @@ func (s *Server) annotateMarketplaceListings(ctx context.Context, oid org.ID, re
 		if card.Kind == "bundle" {
 			continue
 		}
-		st := flags[card.Slug]
+		st := flags[mpListingCardKey(card.Publisher, card.Slug)]
 		card.Installed = st.Installed
 		card.UpdateAvailable = st.UpdateAvailable
 	}
@@ -122,14 +138,13 @@ type mpListingInstallFlags struct {
 	UpdateAvailable bool
 }
 
-func (s *Server) marketplaceListingInstallFlags(ctx context.Context, oid org.ID, latestBySlug map[string]string) (map[string]mpListingInstallFlags, error) {
-	out := make(map[string]mpListingInstallFlags, len(latestBySlug))
-	slugs := make([]string, 0, len(latestBySlug))
-	for slug := range latestBySlug {
-		slugs = append(slugs, slug)
-		out[slug] = mpListingInstallFlags{}
+func (s *Server) marketplaceListingInstallFlags(ctx context.Context, oid org.ID, slugs []string, latestByCard map[string]string) (map[string]mpListingInstallFlags, error) {
+	out := make(map[string]mpListingInstallFlags, len(latestByCard))
+	for key := range latestByCard {
+		out[key] = mpListingInstallFlags{}
 	}
-	rows, err := s.Svc.DB.Query(ctx, `select a.slug, coalesce(av.version, '')
+	rows, err := s.Svc.DB.Query(ctx, `select a.slug, coalesce(av.version, ''),
+			coalesce(a.marketplace_publisher, ''), coalesce(a.marketplace_listing, '')
 		from flutics.apps a
 		join flutics.workspaces w on w.id = a.workspace_id and w.org_id = $2
 		left join flutics.app_versions av on av.id = a.current_version_id
@@ -139,16 +154,22 @@ func (s *Server) marketplaceListingInstallFlags(ctx context.Context, oid org.ID,
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var slug, ver string
-		if err := rows.Scan(&slug, &ver); err != nil {
+		var slug, ver, mpPub, mpListing string
+		if err := rows.Scan(&slug, &ver, &mpPub, &mpListing); err != nil {
 			return nil, err
 		}
-		st := out[slug]
-		st.Installed = true
-		if latest := latestBySlug[slug]; latest != "" && semverLessMP(ver, latest) {
-			st.UpdateAvailable = true
+		for key, latest := range latestByCard {
+			pub, cardSlug, _ := strings.Cut(key, "\x00")
+			if !appMatchesMarketplaceListing(slug, mpPub, mpListing, pub, cardSlug) {
+				continue
+			}
+			st := out[key]
+			st.Installed = true
+			if latest != "" && semverLessMP(ver, latest) {
+				st.UpdateAvailable = true
+			}
+			out[key] = st
 		}
-		out[slug] = st
 	}
 	return out, rows.Err()
 }
@@ -177,7 +198,7 @@ func (s *Server) marketplaceListingDetail(c *Ctx) error {
 	if !ok {
 		return &core.Error{Status: 500, Msg: "org context missing"}
 	}
-	installed, err := s.marketplaceInstalled(c.R.Context(), oid, detail.Slug)
+	installed, err := s.marketplaceInstalled(c.R.Context(), oid, pub, detail.Slug)
 	if err != nil {
 		return err
 	}
@@ -197,8 +218,9 @@ func (s *Server) marketplaceListingDetail(c *Ctx) error {
 	return c.OK(out)
 }
 
-func (s *Server) marketplaceInstalled(ctx context.Context, oid org.ID, appSlug string) ([]marketplaceInstallRow, error) {
-	rows, err := s.Svc.DB.Query(ctx, `select w.slug, coalesce(av.version, '')
+func (s *Server) marketplaceInstalled(ctx context.Context, oid org.ID, cardPublisher, appSlug string) ([]marketplaceInstallRow, error) {
+	rows, err := s.Svc.DB.Query(ctx, `select w.slug, coalesce(av.version, ''),
+			coalesce(a.marketplace_publisher, ''), coalesce(a.marketplace_listing, ''), a.slug
 		from flutics.apps a
 		join flutics.workspaces w on w.id = a.workspace_id and w.org_id = $2
 		left join flutics.app_versions av on av.id = a.current_version_id
@@ -210,8 +232,12 @@ func (s *Server) marketplaceInstalled(ctx context.Context, oid org.ID, appSlug s
 	var out []marketplaceInstallRow
 	for rows.Next() {
 		var r marketplaceInstallRow
-		if err := rows.Scan(&r.Workspace, &r.Version); err != nil {
+		var mpPub, mpListing, slug string
+		if err := rows.Scan(&r.Workspace, &r.Version, &mpPub, &mpListing, &slug); err != nil {
 			return nil, err
+		}
+		if !appMatchesMarketplaceListing(slug, mpPub, mpListing, cardPublisher, appSlug) {
+			continue
 		}
 		out = append(out, r)
 	}

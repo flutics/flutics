@@ -209,6 +209,7 @@ function MarketplacePage() {
     const row = detail.installed?.find((i) => i.workspace === installWs);
     if (row?.version === installVer) return { label: 'Installed', disabled: true };
     if (row && semverLessMP(row.version, installVer)) return { label: 'Update', disabled: false };
+    if (row) return { label: 'Change version', disabled: false };
     return { label: 'Install', disabled: false };
   }, [detail, installWs, installVer, isBundle]);
 
@@ -233,7 +234,13 @@ function MarketplacePage() {
         toast(br.ok ? 'Bundle installed' : 'Bundle install finished with errors', br.ok ? 'success' : 'error');
         if (br.ok) load();
       } else {
-        toast(installAction.label === 'Update' ? 'App updated' : 'App installed');
+        toast(
+          installAction.label === 'Update'
+            ? 'App updated'
+            : installAction.label === 'Change version'
+              ? 'App version changed'
+              : 'App installed',
+        );
         setInstallOpen(false);
         load();
       }

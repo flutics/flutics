@@ -16,9 +16,13 @@ type fakeMarketplace struct {
 	// optional overrides for auto-update tests
 	listingVersion string
 	manifestYAML   []byte
+	listings       []marketplace.ListingCard
 }
 
 func (f *fakeMarketplace) ListListings(ctx context.Context, q url.Values) (marketplace.ListingsResult, error) {
+	if len(f.listings) > 0 {
+		return marketplace.ListingsResult{Listings: f.listings}, nil
+	}
 	ver := "1.0.0"
 	if f.listingVersion != "" {
 		ver = f.listingVersion
@@ -110,7 +114,7 @@ func TestMarketplaceListInstallFlags(t *testing.T) {
 	e, f := marketplaceFakeEnv(t, true)
 	admin := e.login("admin")
 	if st := admin.do("POST", "/api/v1/org/marketplace/install", map[string]any{
-		"publisher": "pub", "slug": "shop", "workspace": "ws-a",
+		"publisher": "pub", "slug": "mp-shop", "workspace": "ws-a",
 	}, nil); st != 200 && st != 201 {
 		t.Fatalf("install: %d", st)
 	}
@@ -148,6 +152,68 @@ func TestMarketplaceInstallBadSignature(t *testing.T) {
 		join flutics.apps a on a.id = av.app_id where a.slug = 'mp-shop'`).Scan(&versions))
 	if versions != 0 {
 		t.Fatalf("mp-shop versions = %d want 0: a failed install must not publish", versions)
+	}
+}
+
+func TestMarketplaceListInstallFlagsOtherPublisher(t *testing.T) {
+	e, f := marketplaceFakeEnv(t, true)
+	admin := e.login("admin")
+	if st := admin.do("POST", "/api/v1/org/marketplace/install", map[string]any{
+		"publisher": "pub", "slug": "mp-shop", "workspace": "ws-a",
+	}, nil); st != 200 && st != 201 {
+		t.Fatalf("install: %d", st)
+	}
+	ver := "1.0.0"
+	if f.listingVersion != "" {
+		ver = f.listingVersion
+	}
+	f.listings = []marketplace.ListingCard{
+		{Publisher: "pub", Slug: "mp-shop", Name: "Shop", LatestVersion: ver},
+		{Publisher: "other-pub", Slug: "mp-shop", Name: "Shop clone", LatestVersion: ver},
+	}
+	var list struct {
+		Listings []marketplace.ListingCard `json:"listings"`
+	}
+	if st := admin.do("GET", "/api/v1/org/marketplace/listings", nil, &list); st != 200 {
+		t.Fatalf("list: %d", st)
+	}
+	if len(list.Listings) != 2 {
+		t.Fatalf("listings: %d want 2", len(list.Listings))
+	}
+	for _, c := range list.Listings {
+		switch c.Publisher {
+		case "pub":
+			if !c.Installed || c.UpdateAvailable {
+				t.Fatalf("pub card: %+v want installed, no update", c)
+			}
+		case "other-pub":
+			if c.Installed || c.UpdateAvailable {
+				t.Fatalf("other-pub card: %+v want no install flags", c)
+			}
+		default:
+			t.Fatalf("unexpected publisher %q", c.Publisher)
+		}
+	}
+}
+
+func TestMarketplaceListClearsCatalogBundleFlags(t *testing.T) {
+	e, f := marketplaceFakeEnv(t, true)
+	f.listings = []marketplace.ListingCard{{
+		Publisher: "pub", Slug: "starter", Name: "Starter", Kind: "bundle",
+		Installed: true, UpdateAvailable: true, LatestVersion: "1.0.0",
+	}}
+	admin := e.login("admin")
+	var list struct {
+		Listings []marketplace.ListingCard `json:"listings"`
+	}
+	if st := admin.do("GET", "/api/v1/org/marketplace/listings", nil, &list); st != 200 {
+		t.Fatalf("list: %d", st)
+	}
+	if len(list.Listings) != 1 {
+		t.Fatalf("listings: %d want 1", len(list.Listings))
+	}
+	if list.Listings[0].Installed || list.Listings[0].UpdateAvailable {
+		t.Fatalf("bundle flags: %+v want cleared", list.Listings[0])
 	}
 }
 

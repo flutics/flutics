@@ -383,6 +383,7 @@ textarea.code-edit:focus{border-color:var(--ac)}
 .settings-layout .settings-shell{background:transparent;min-height:320px}
 .settings-sider{background:var(--bg2)!important;border-right:1px solid var(--bd);padding:8px 0}
 .settings-content{padding:0 0 0 20px;min-width:0}
+@media (max-width:768px){.settings-content{padding-left:0}}
 .settings-layout .settings-content .pg{padding:0}
 .settings-menu-btn{margin-bottom:12px}
 .branding-preview-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}

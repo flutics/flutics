@@ -325,7 +325,7 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
   if (!loaded) return <div className="mk" data-theme={theme} />;
   if (wsMissing || !ws)
     return (
-      <div className="mk login" data-theme={theme}>
+      <div className="mk login" data-theme={theme} style={{ display: 'grid', gridTemplateColumns: '1fr' }}>
         <div className="login-card">
           {me.workspaces.length
             ? 'That workspace is not available. Open one from the menu after refresh, or contact your administrator.'
