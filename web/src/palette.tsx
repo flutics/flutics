@@ -98,6 +98,7 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
   const records: Item[] = recordItems(ws.slug, hits).map((r) => ({ g: 'Records', l: r.title, sub: r.subtitle, h: r.label, k: r.key, ico: <I n="search" />, to: r.to }));
   const all = q.trim() ? [...shown, ...records] : shown;
   const s = Math.min(sel, Math.max(0, all.length - 1));
+  const activeOptionId = all.length > 0 ? `pal-opt-${s}` : undefined;
 
   useEffect(() => {
     list.current?.querySelector('.pal-it.on')?.scrollIntoView({ block: 'nearest' });
@@ -135,6 +136,11 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
           <I n="search" />
           <input
             ref={input}
+            role="combobox"
+            aria-expanded={all.length > 0}
+            aria-controls="pal-listbox"
+            aria-activedescendant={activeOptionId}
+            aria-autocomplete="list"
             placeholder="Search apps, records, pages and actions…"
             autoComplete="off"
             value={q}
@@ -162,7 +168,7 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
           />
           <kbd>Esc</kbd>
         </div>
-        <div className="pal-l" ref={list}>
+        <div className="pal-l" id="pal-listbox" ref={list} role="listbox">
           {all.length === 0 ? (
             <div className="pal-empty">No results for “{q}”</div>
           ) : (
@@ -181,7 +187,10 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
                   {head && <div className="pal-g">{head}</div>}
                   {x.to ? (
                     <a
+                      id={`pal-opt-${i}`}
                       href={x.to}
+                      role="option"
+                      aria-selected={i === s}
                       className={'pal-it' + (i === s ? ' on' : '')}
                       onMouseMove={() => i !== s && setSel(i)}
                       onClick={(e) => {
@@ -193,7 +202,14 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
                       {inner}
                     </a>
                   ) : (
-                    <div className={'pal-it' + (i === s ? ' on' : '')} onMouseMove={() => i !== s && setSel(i)} onClick={() => activate(x, false)}>
+                    <div
+                      id={`pal-opt-${i}`}
+                      role="option"
+                      aria-selected={i === s}
+                      className={'pal-it' + (i === s ? ' on' : '')}
+                      onMouseMove={() => i !== s && setSel(i)}
+                      onClick={() => activate(x, false)}
+                    >
                       {inner}
                     </div>
                   )}

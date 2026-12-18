@@ -4,6 +4,7 @@
 
 ### Fixed
 - **OAuth consent:** secondary and body text on `/oauth/consent` are readable in dark mode (the page renders outside the shell theme wrapper).
+- **Shell & marketplace UI:** WCAG AA muted text tokens, focus rings on shell controls, mobile sidebar drawer accessibility, and a card-based Settings → Marketplace with install/update badges and publisher metadata.
 
 ### Added
 - **Marketplace bundles:** publishers submit `kind: bundle` manifests with `flutics publish --marketplace` (`flutics-bundle.yaml` or a manifest path; no JS upload; optional `--unlisted`). Cells install bundles in manifest order with per-app status (`skipped` when that version is already installed, stop at first failure). Catalog responses carry `kind` and bundle member metadata; Settings → Marketplace shows bundle members and install results.

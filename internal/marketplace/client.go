@@ -31,6 +31,9 @@ type ListingCard struct {
 	LatestVersion string `json:"latest_version"`
 	// Set on bundle cards only.
 	Apps []BundleMember `json:"apps,omitempty"`
+	// Set by the cell API on app listings (not bundles).
+	Installed       bool `json:"installed,omitempty"`
+	UpdateAvailable bool `json:"update_available,omitempty"`
 }
 
 // BundleMember is one app pinned in a bundle listing (catalog metadata).
@@ -69,9 +72,12 @@ type ListingDetail struct {
 	Screenshots []string `json:"screenshots"`
 	PriceCents  *int     `json:"price_cents"`
 	Publisher   struct {
-		Slug        string `json:"slug"`
-		DisplayName string `json:"display_name"`
-		Official    bool   `json:"official"`
+		Slug         string `json:"slug"`
+		DisplayName  string `json:"display_name"`
+		Official     bool   `json:"official"`
+		Bio          string `json:"bio,omitempty"`
+		WebsiteURL   string `json:"website_url,omitempty"`
+		SupportEmail string `json:"support_email,omitempty"`
 	} `json:"publisher"`
 	Apps     []BundleMember `json:"apps,omitempty"`
 	Versions []VersionMeta  `json:"versions"`

@@ -1,10 +1,18 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Button, Descriptions, Drawer, Form, Input, Select, Space, Spin, Table, Tag } from 'antd';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, Button, Drawer, Form, Grid, Select, Skeleton, Table, Tag } from 'antd';
 import { get, post } from '../../api';
 import { registerSettingsPage } from '../registry';
 import { useShell } from '../../shell';
-import { PageH, useToast } from '../../util';
-import { bundleMembers, permLines, type BundleMember, type PermSummary } from './marketplacePermLines';
+import { AppIcon, PageH, Seg, useToast } from '../../util';
+import {
+  bundleMembers,
+  permLines,
+  safePublisherEmail,
+  safePublisherWebsite,
+  semverLessMP,
+  type BundleMember,
+  type PermSummary,
+} from './marketplacePermLines';
 
 type ListingCard = {
   publisher: string;
@@ -16,6 +24,9 @@ type ListingCard = {
   official?: boolean;
   publisher_name?: string;
   latest_version?: string;
+  installed?: boolean;
+  update_available?: boolean;
+  apps?: { publisher: string; slug: string; version: string }[];
 };
 
 type VersionRow = {
@@ -32,7 +43,14 @@ type ListingDetail = {
     summary?: string;
     description?: string;
     category?: string;
-    publisher: { slug: string; display_name: string; official?: boolean };
+    publisher: {
+      slug: string;
+      display_name: string;
+      official?: boolean;
+      bio?: string;
+      website_url?: string;
+      support_email?: string;
+    };
     versions: VersionRow[];
   };
   installed?: { workspace: string; version: string }[];
@@ -53,34 +71,59 @@ type BundleInstallResult = {
   apps: BundleInstallApp[];
 };
 
+type KindFilter = 'all' | 'app' | 'bundle';
+
+function categoryLabel(c?: string) {
+  const x = (c || '').trim();
+  if (!x || x === 'other') return '';
+  return x.replace(/_/g, ' ');
+}
+
 function MarketplacePage() {
+  const { useBreakpoint } = Grid;
+  const screens = useBreakpoint();
+  const narrow = !screens.md;
   const { me, canOrg } = useShell();
   const toast = useToast();
   const [q, setQ] = useState('');
   const [search, setSearch] = useState('');
+  const [kindFilter, setKindFilter] = useState<KindFilter>('all');
+  const [category, setCategory] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [list, setList] = useState<ListingCard[]>([]);
   const [err, setErr] = useState('');
   const [detail, setDetail] = useState<ListingDetail | null>(null);
+  const [detailRow, setDetailRow] = useState<ListingCard | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [detailErr, setDetailErr] = useState('');
   const [installOpen, setInstallOpen] = useState(false);
   const [installVer, setInstallVer] = useState<string | undefined>();
   const [installWs, setInstallWs] = useState<string | undefined>();
   const [submitting, setSubmitting] = useState(false);
   const [bundleResult, setBundleResult] = useState<BundleInstallResult | null>(null);
+  const loadGen = useRef(0);
+  const detailGen = useRef(0);
+
+  useEffect(() => {
+    const t = setTimeout(() => setSearch(q.trim()), 300);
+    return () => clearTimeout(t);
+  }, [q]);
 
   const load = useCallback(async () => {
+    const gen = ++loadGen.current;
     setLoading(true);
     setErr('');
     try {
       const qs = search ? `?q=${encodeURIComponent(search)}` : '';
       const res = await get<{ listings: ListingCard[] }>(`/org/marketplace/listings${qs}`);
+      if (gen !== loadGen.current) return;
       setList(res.listings || []);
     } catch (e: any) {
+      if (gen !== loadGen.current) return;
       setErr(e.message || 'Could not load marketplace');
       setList([]);
     } finally {
-      setLoading(false);
+      if (gen === loadGen.current) setLoading(false);
     }
   }, [search]);
 
@@ -88,24 +131,62 @@ function MarketplacePage() {
     load();
   }, [load]);
 
-  const openDetail = async (row: ListingCard) => {
+  const categories = useMemo(() => {
+    const s = new Set<string>();
+    for (const row of list) {
+      const c = categoryLabel(row.category);
+      if (c) s.add(c);
+    }
+    return [...s].sort((a, b) => a.localeCompare(b));
+  }, [list]);
+
+  useEffect(() => {
+    if (category && !categories.includes(category)) setCategory('');
+  }, [categories, category]);
+
+  const filtered = useMemo(() => {
+    return list.filter((row) => {
+      if (kindFilter === 'app' && row.kind === 'bundle') return false;
+      if (kindFilter === 'bundle' && row.kind !== 'bundle') return false;
+      if (category) {
+        const c = categoryLabel(row.category);
+        if (c !== category) return false;
+      }
+      return true;
+    });
+  }, [list, kindFilter, category]);
+
+  const catalogEmpty = !loading && !err && !list.length && !search;
+  const searchEmpty = !loading && !err && !!search && !list.length;
+  const filterEmpty = !loading && !err && list.length > 0 && !filtered.length;
+
+  const openDetail = (row: ListingCard) => {
+    const gen = ++detailGen.current;
+    setDetailRow(row);
     setDetail(null);
+    setDetailErr('');
     setBundleResult(null);
     setDetailLoading(true);
     setInstallOpen(true);
     setInstallVer(undefined);
     setInstallWs(me.workspaces[0]?.slug);
-    try {
-      const d = await get<ListingDetail>(`/org/marketplace/listings/${encodeURIComponent(row.publisher)}/${encodeURIComponent(row.slug)}`);
-      setDetail(d);
-      const latest = d.listing.versions[0]?.version;
-      setInstallVer(latest);
-    } catch (e: any) {
-      toast(e.message, 'error');
-      setInstallOpen(false);
-    } finally {
-      setDetailLoading(false);
-    }
+    void (async () => {
+      try {
+        const d = await get<ListingDetail>(
+          `/org/marketplace/listings/${encodeURIComponent(row.publisher)}/${encodeURIComponent(row.slug)}`,
+        );
+        if (gen !== detailGen.current) return;
+        setDetail(d);
+        const latest = d.listing.versions[0]?.version;
+        setInstallVer(latest);
+      } catch (e: any) {
+        if (gen !== detailGen.current) return;
+        setDetailErr(e.message || 'Could not load listing');
+        toast(e.message, 'error');
+      } finally {
+        if (gen === detailGen.current) setDetailLoading(false);
+      }
+    })();
   };
 
   const workspaceOpts = useMemo(
@@ -122,9 +203,23 @@ function MarketplacePage() {
     return permLines(v?.permissions);
   }, [detail, installVer, isBundle]);
 
+  const installAction = useMemo(() => {
+    if (!detail || !installWs || !installVer) return { label: 'Install', disabled: true };
+    if (isBundle) return { label: 'Install bundle', disabled: false };
+    const row = detail.installed?.find((i) => i.workspace === installWs);
+    if (row?.version === installVer) return { label: 'Installed', disabled: true };
+    if (row && semverLessMP(row.version, installVer)) return { label: 'Update', disabled: false };
+    if (row) return { label: 'Change version', disabled: false };
+    return { label: 'Install', disabled: false };
+  }, [detail, installWs, installVer, isBundle]);
+
+  const publisherWeb = safePublisherWebsite(detail?.listing.publisher.website_url);
+  const publisherEmail = safePublisherEmail(detail?.listing.publisher.support_email);
+
   const doInstall = async () => {
-    if (!detail || !installWs || !installVer || submitting) return;
+    if (!detail || !installWs || !installVer || submitting || installAction.disabled) return;
     setSubmitting(true);
+    setDetailErr('');
     setBundleResult(null);
     try {
       const res = await post<BundleInstallResult | Record<string, unknown>>('/org/marketplace/install', {
@@ -139,11 +234,18 @@ function MarketplacePage() {
         toast(br.ok ? 'Bundle installed' : 'Bundle install finished with errors', br.ok ? 'success' : 'error');
         if (br.ok) load();
       } else {
-        toast('App installed');
+        toast(
+          installAction.label === 'Update'
+            ? 'App updated'
+            : installAction.label === 'Change version'
+              ? 'App version changed'
+              : 'App installed',
+        );
         setInstallOpen(false);
         load();
       }
     } catch (e: any) {
+      setDetailErr(e.message || 'Install failed');
       toast(e.message, 'error');
     } finally {
       setSubmitting(false);
@@ -162,83 +264,200 @@ function MarketplacePage() {
         title="Marketplace"
         sub="Browse approved apps from the public catalog and install them into a workspace. Only free listings are supported."
       />
-      <Space style={{ marginBottom: 16 }} wrap>
-        <Input.Search
-          allowClear
+      <div className="toolbar" style={{ flexWrap: 'wrap' }}>
+        <input
+          className="inp"
+          style={{ maxWidth: 320, flex: '1 1 200px' }}
           placeholder="Search apps"
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          onSearch={(v) => setSearch(v.trim())}
-          style={{ maxWidth: 360 }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') setSearch(q.trim());
+          }}
+          aria-label="Search marketplace"
         />
-        <Button onClick={load} disabled={loading}>
-          Refresh
-        </Button>
-      </Space>
-      {err ? <Alert type="error" message={err} showIcon style={{ marginBottom: 16 }} /> : null}
-      {loading ? (
-        <Spin />
-      ) : !list.length ? (
-        <p className="muted">No listings match your search.</p>
-      ) : (
-        <Table
-          size="small"
-          rowKey={(r) => `${r.publisher}/${r.slug}`}
-          dataSource={list}
-          pagination={{ pageSize: 20 }}
-          onRow={(r) => ({
-            onClick: () => openDetail(r),
-            style: { cursor: 'pointer' },
-          })}
-          columns={[
-            { title: 'App', dataIndex: 'name', render: (n: string, r) => (
-              <>
-                <div>
-                  {n}
-                  {r.kind === 'bundle' ? <Tag style={{ marginLeft: 8 }}>Bundle</Tag> : null}
-                </div>
-                <span className="muted">{r.publisher}/{r.slug}</span>
-              </>
-            )},
-            { title: 'Publisher', dataIndex: 'publisher_name', render: (n: string, r) => (
-              <>
-                {n || r.publisher}
-                {r.official ? <Tag color="blue" style={{ marginLeft: 8 }}>Official</Tag> : null}
-              </>
-            )},
-            { title: 'Category', dataIndex: 'category', width: 120 },
-            { title: 'Latest', dataIndex: 'latest_version', width: 90 },
+        <Seg
+          value={kindFilter}
+          options={[
+            ['all', 'All'],
+            ['app', 'Apps'],
+            ['bundle', 'Bundles'],
           ]}
+          onChange={setKindFilter}
         />
+        {categories.length > 1 ? (
+          <select className="inp" style={{ maxWidth: 180, width: 'auto' }} value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Category">
+            <option value="">All categories</option>
+            {categories.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        ) : null}
+        <button type="button" className="btn sm" onClick={load} disabled={loading}>
+          Refresh
+        </button>
+      </div>
+      {err ? (
+        <Alert
+          type="error"
+          message={err}
+          showIcon
+          style={{ marginBottom: 16 }}
+          action={
+            <Button size="small" onClick={load}>
+              Retry
+            </Button>
+          }
+        />
+      ) : null}
+      {loading ? (
+        <div className="cards">
+          {Array.from({ length: 6 }, (_, i) => (
+            <div key={i} className="ac">
+              <Skeleton active paragraph={{ rows: 3 }} />
+            </div>
+          ))}
+        </div>
+      ) : catalogEmpty ? (
+        <div className="empty">No listings in the catalog.</div>
+      ) : searchEmpty || filterEmpty ? (
+        <div className="empty">No listings match your filters.</div>
+      ) : (
+        <div className="cards">
+          {filtered.map((row) => {
+            const isB = row.kind === 'bundle';
+            const cat = categoryLabel(row.category);
+            const summary = (row.summary || '').trim();
+            return (
+              <div
+                key={`${row.publisher}/${row.slug}`}
+                className="ac clk"
+                role="button"
+                tabIndex={0}
+                onClick={() => openDetail(row)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    openDetail(row);
+                  }
+                }}
+              >
+                <div className="row1">
+                  <AppIcon app={{ name: row.name }} />
+                  <div style={{ minWidth: 0 }}>
+                    <div className="t">{row.name}</div>
+                    <div className="o">
+                      {row.publisher_name || row.publisher}
+                      {row.official ? (
+                        <>
+                          {' '}
+                          <span className="tg b">Official</span>
+                        </>
+                      ) : null}
+                    </div>
+                  </div>
+                </div>
+                {summary ? <div className="d">{summary}</div> : null}
+                <div className="tags">
+                  {isB ? <span className="tg">Bundle · {(row.apps?.length ?? 0)} apps</span> : null}
+                  {cat ? <span className="tg">{cat}</span> : null}
+                  {row.installed ? <span className="tg g">Installed</span> : null}
+                  {row.update_available ? <span className="tg a">Update available</span> : null}
+                </div>
+                <div className="f">
+                  <span className="v">{row.latest_version ? `v${row.latest_version}` : '—'}</span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
       )}
 
       <Drawer
-        title={detail?.listing.name || 'App'}
-        width={480}
+        title={detail?.listing.name || detailRow?.name || 'App'}
+        width={narrow ? '100%' : 480}
         open={installOpen}
         onClose={() => setInstallOpen(false)}
         destroyOnClose
         footer={
-          <Button type="primary" block disabled={!canOrg('workspaces:update') || !installWs || !installVer || submitting || detailLoading} loading={submitting} onClick={doInstall}>
-            Install
+          <Button
+            type="primary"
+            block
+            disabled={!canOrg('workspaces:update') || !detail || !installWs || !installVer || submitting || detailLoading || installAction.disabled}
+            loading={submitting}
+            onClick={doInstall}
+          >
+            {installAction.label}
           </Button>
         }
       >
-        {detailLoading || !detail ? (
-          <Spin />
-        ) : (
+        {detailLoading ? (
+          <Skeleton active paragraph={{ rows: 8 }} />
+        ) : !detail && detailErr ? (
+          <Alert
+            type="error"
+            message={detailErr}
+            showIcon
+            action={
+              detailRow ? (
+                <Button size="small" onClick={() => openDetail(detailRow)}>
+                  Retry
+                </Button>
+              ) : undefined
+            }
+          />
+        ) : detail ? (
           <>
-            <p>{detail.listing.summary}</p>
-            {detail.listing.description ? <p className="muted">{detail.listing.description}</p> : null}
-            {!isBundle && detail.update_available ? <Alert type="info" message="An update is available for an installed copy of this app." showIcon style={{ marginBottom: 12 }} /> : null}
+            {detailErr ? <Alert type="error" message={detailErr} showIcon style={{ marginBottom: 12 }} /> : null}
+            <div className="drawer-sec">
+              <h4>Publisher</h4>
+              <div style={{ fontWeight: 600 }}>
+                {detail.listing.publisher.display_name}
+                {detail.listing.publisher.official ? (
+                  <span className="tg b" style={{ marginLeft: 8 }}>
+                    Official
+                  </span>
+                ) : null}
+              </div>
+              {detail.listing.publisher.bio ? <p className="muted" style={{ margin: '8px 0 0', fontSize: 12.5 }}>{detail.listing.publisher.bio}</p> : null}
+              {(publisherWeb || publisherEmail) && (
+                <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: 12, fontSize: 12.5 }}>
+                  {publisherWeb ? (
+                    <a href={publisherWeb} target="_blank" rel="noopener noreferrer">
+                      Website
+                    </a>
+                  ) : null}
+                  {publisherEmail ? <a href={`mailto:${publisherEmail}`}>Support</a> : null}
+                </div>
+              )}
+            </div>
+            {(detail.listing.summary || detail.listing.description) && (
+              <div className="drawer-sec">
+                {detail.listing.summary ? <p style={{ margin: 0 }}>{detail.listing.summary}</p> : null}
+                {detail.listing.description ? <p className="muted" style={{ margin: '8px 0 0' }}>{detail.listing.description}</p> : null}
+              </div>
+            )}
+            {categoryLabel(detail.listing.category) ? (
+              <p className="mini">
+                Category: {categoryLabel(detail.listing.category)}
+              </p>
+            ) : null}
+            {!isBundle && detail.update_available ? (
+              <Alert type="info" message="An update is available for an installed copy of this app." showIcon style={{ marginBottom: 12 }} />
+            ) : null}
             {!isBundle && detail.installed?.length ? (
-              <Descriptions size="small" column={1} title="Installed on this cell" style={{ marginBottom: 16 }}>
-                {detail.installed.map((i) => (
-                  <Descriptions.Item key={i.workspace} label={i.workspace}>
-                    v{i.version || '—'}
-                  </Descriptions.Item>
-                ))}
-              </Descriptions>
+              <div className="drawer-sec">
+                <h4>Installed on this cell</h4>
+                <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5 }}>
+                  {detail.installed.map((i) => (
+                    <li key={i.workspace}>
+                      {i.workspace} · v{i.version || '—'}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ) : null}
             {bundleResult ? (
               <Table
@@ -249,12 +468,16 @@ function MarketplacePage() {
                 dataSource={bundleResult.apps}
                 columns={[
                   { title: 'App', render: (_, r) => <span>{r.publisher}/{r.slug}@{r.version}</span> },
-                  { title: 'Status', dataIndex: 'status', render: (s: BundleInstallApp['status'], r) => (
-                    <>
-                      <Tag color={statusColor(s)}>{s}</Tag>
-                      {r.error ? <span className="muted"> {r.error}</span> : null}
-                    </>
-                  )},
+                  {
+                    title: 'Status',
+                    dataIndex: 'status',
+                    render: (s: BundleInstallApp['status'], r) => (
+                      <>
+                        <Tag color={statusColor(s)}>{s}</Tag>
+                        {r.error ? <span className="muted"> {r.error}</span> : null}
+                      </>
+                    ),
+                  },
                 ]}
               />
             ) : null}
@@ -274,10 +497,14 @@ function MarketplacePage() {
                   <ul style={{ margin: 0, paddingLeft: 18 }}>
                     {members.map((m) => (
                       <li key={`${m.publisher}/${m.slug}`} style={{ marginBottom: 8 }}>
-                        <div>{m.name || m.slug} <span className="muted">v{m.version}</span></div>
+                        <div>
+                          {m.name || m.slug} <span className="muted">v{m.version}</span>
+                        </div>
                         <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>
                           {permLines(m.permissions).map((line) => (
-                            <li key={line} className="muted">{line}</li>
+                            <li key={line} className="muted">
+                              {line}
+                            </li>
                           ))}
                         </ul>
                       </li>
@@ -295,7 +522,7 @@ function MarketplacePage() {
               )}
             </Form>
           </>
-        )}
+        ) : null}
       </Drawer>
     </div>
   );
