@@ -349,7 +349,7 @@ function ShareDialog({ open, onClose, ws, target }: { open: boolean; onClose: ()
 }
 
 export function Catalog() {
-  const { ws, apps, isFavorite, me, can, newApp, reloadApps } = useShell();
+  const { ws, apps, isFavorite, me, can, canOrg, path, newApp, reloadApps } = useShell();
   const toast = useToast();
   const [seg, setSeg] = useState<'all' | 'pinned' | 'mine' | 'datasets'>('all');
   const [q, setQ] = useState('');
@@ -548,6 +548,11 @@ export function Catalog() {
         {!visibleFolders.length && !list.length && (
           <div className="empty" style={{ gridColumn: '1/-1' }}>
             {q ? `No apps match “${q}”` : folderID ? 'This folder is empty' : 'Nothing here yet'}
+            {!q && !folderID && canOrg('workspaces:update') ? (
+              <div style={{ marginTop: 8 }}>
+                <ShellLink to={path('settings/org/marketplace')}>Browse the Marketplace</ShellLink>
+              </div>
+            ) : null}
           </div>
         )}
       </div>

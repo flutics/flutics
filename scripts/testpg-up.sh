@@ -19,11 +19,33 @@ randpass() {
 	openssl rand -hex 16
 }
 
+pg_bin_ok() {
+	[ -x "$1/pg_ctl" ] && [ -x "$1/initdb" ] && [ -x "$1/psql" ]
+}
+
+find_pg_bin_for_major() {
+	_major="$1"
+	for d in "/usr/lib/postgresql/${_major}/bin" "${HOME}/.local/share/mise/installs/postgres/${_major}"*/bin; do
+		[ -d "$d" ] || continue
+		if pg_bin_ok "$d"; then
+			PG_BIN="$d"
+			return 0
+		fi
+	done
+	# Cluster first created with a PATH install (e.g. Homebrew): accept PATH binaries of the same major.
+	_p=$(command -v pg_ctl 2>/dev/null || true)
+	if [ -n "$_p" ] && pg_bin_ok "$(dirname "$_p")" && "$_p" --version | grep -q " ${_major}[. ]"; then
+		PG_BIN=$(dirname "$_p")
+		return 0
+	fi
+	return 1
+}
+
 find_pg_bin() {
 	_newest=""
 	for d in /usr/lib/postgresql/*/bin "${HOME}/.local/share/mise/installs/postgres"/*/bin; do
 		[ -d "$d" ] || continue
-		[ -x "$d/pg_ctl" ] && [ -x "$d/initdb" ] && [ -x "$d/psql" ] && _newest="$d"
+		pg_bin_ok "$d" && _newest="$d"
 	done
 	if [ -z "$_newest" ]; then
 		_p=$(command -v pg_ctl 2>/dev/null || true)
@@ -33,7 +55,30 @@ find_pg_bin() {
 	PG_BIN="$_newest"
 }
 
+pick_pg_bin() {
+	pick_datadir
+	if [ -f "$DATADIR/PG_VERSION" ]; then
+		_major=$(sed 's/\..*//' "$DATADIR/PG_VERSION")
+		find_pg_bin_for_major "$_major" || {
+			echo "testpg-up: no postgres ${_major} binaries for existing data directory ${DATADIR}" >&2
+			exit 1
+		}
+	else
+		find_pg_bin || {
+			echo "testpg-up: no postgres binaries (initdb/pg_ctl)" >&2
+			exit 1
+		}
+	fi
+}
+
 pick_datadir() {
+	# Reuse an existing data dir: free-space probing flips between runs and would pick a different cluster.
+	for d in /dev/shm/flutics-testpg "${HOME}/.flutics-testpg"; do
+		if [ -f "$d/PG_VERSION" ]; then
+			DATADIR=$d
+			return
+		fi
+	done
 	if [ -w /dev/shm ] 2>/dev/null; then
 		avail=$(df -m /dev/shm 2>/dev/null | awk 'NR==2 {print $4}')
 		if [ -n "$avail" ] && [ "$avail" -ge 1024 ]; then
@@ -161,11 +206,7 @@ EOF
 }
 
 start_local() {
-	pick_datadir
-	find_pg_bin || {
-		echo "testpg-up: no postgres binaries (initdb/pg_ctl)" >&2
-		exit 1
-	}
+	pick_pg_bin
 	if [ ! -f "$DATADIR/PG_VERSION" ]; then
 		mkdir -p "$DATADIR"
 		"$PG_BIN/initdb" -D "$DATADIR" -U postgres -A trust >/dev/null
