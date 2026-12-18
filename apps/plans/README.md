@@ -77,4 +77,3 @@ assignee's lease is live, the same assignee can renew, and an expired lease is
 reclaimed by the next claim. `release_item` deletes the claim (omit `assignee`
 to clear any claim on the item). The roadmap board and plan pages show the
 holder and the remaining lease, and the overview has an **Agent locks** panel.
-The protocol is in [`AGENTS.md`](../../AGENTS.md#roadmap-items-and-agent-locks).
