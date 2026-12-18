@@ -1,6 +1,22 @@
 # AGENTS.md
 
-Instructions for coding agents (Cursor, Claude Code, Codex, etc.) working in this repository.
+Instructions for coding agents working in this repository.
+
+## Engineering standards
+
+1. **Subtract before you add:** delete dead code and weight first; smallest diff that solves the problem; no speculative abstractions, one-caller wrappers, or unnecessary layers.
+2. **Model the domain:** define core types and data shapes first; encode stateful logic in types, state machines, or tables/registries instead of scattered conditionals; make illegal states unrepresentable.
+3. **Boundary discipline and low reader load:** validate and parse external input at system boundaries; trust internal types; keep business logic pure; shrink mutable scope.
+4. **Fix root causes and prove it works:** trace bugs to the first point of failure (guards only for legitimate states); test observable behavior, not internals; verify against the real build/test artifact, not “it compiles”.
+5. **Migrate callers then delete legacy APIs:** no throwaway compatibility shims; migrate and delete in one wave.
+6. **Encode lessons in structure:** prefer lints, types, tests, or scripts over more prose rules.
+7. **Lean PRs and autonomy:** make reversible choices without blocking; open PRs ready for review titled `type(scope): subject` with a concise body (≤40 lines: Why, What changed, Scope, Verification).
+
+## Repo hygiene
+
+- Git author `flutics <354431609+flutics@users.noreply.github.com>`; no co-author trailers; never `git commit --no-verify`.
+- Product name is **Flutics** in public copy, UI, seed data, and demos; no personal names or personal domains.
+- Keep the UI clean: no filler copy; antd defaults; check light and dark mode.
 
 ## Always keep docs current
 
@@ -15,12 +31,14 @@ Instructions for coding agents (Cursor, Claude Code, Codex, etc.) working in thi
 ```
 cmd/flutics-server   API + shell origin (:8080) + app content origin (:8081)
 cmd/flutics          CLI and MCP server
-internal/           manifest, core (publish, runtime, sharing), server (HTTP, SCIM, SSO),
-                    rbac, auth, storage, events, db (migrations), seed, testdb
-web/                shell SPA (React + antd + Vite) and the app toolchain (import map + SDK)
+cmd/flutics-cloud    control-plane binaries (also maintained in flutics-cloud repo)
+internal/            manifest, core (publish, runtime, sharing), server (HTTP, SCIM, SSO),
+                     rbac, auth, storage, events, db (migrations), seed, testdb
+web/                 shell SPA (React + antd + Vite) and the app toolchain (import map + SDK)
+site/                public marketing site (Cloudflare Pages)
 skills/flutics-apps/ SKILL.md for agents building apps on Flutics
-apps/plans/         the plans as a Flutics app (manifest, frontend, generated content)
-plans/              HTML plans: index, roadmap + decision log, production readiness, agent access, …
+apps/plans/          the plans as a Flutics app (manifest, frontend, generated content)
+plans/               HTML plans: index, roadmap + decision log, production readiness, agent access, …
 ```
 
 ## Git hooks
@@ -96,70 +114,6 @@ full-page screenshots to `docs/screenshots/23-25`.
 - **Keep images slim.** Runtime stages carry only what the server needs at
   runtime: no `git`, no CLI binary, no build tooling. Check the size with
   `docker save <image> | wc -c` before and after a change.
-
-## Roadmap items and agent locks
-
-Several agents work this repository at once. The roadmap and the plan
-checklists live in the plans app (`main` workspace,
-https://app.flutics.com/w/main/apps/plans); the HTML under `plans/` is the prose.
-
-**Read the item in the Plans app first.** The HTML gives the plan, but live
-status, notes, blockers and who holds an item are in the app. Over the remote
-MCP (`flutics mcp`, or the hosted `/mcp` endpoint) query the `plans` app in the
-`main` workspace before you start:
-
-- `get_app` with `{"workspace":"main","slug":"plans"}` — the app, its `url` and current version.
-- `run_query` with `list_status` — every item's live status, owner and note
-  (`{"workspace":"main","app":"plans","id":"list_status"}`).
-- `run_query` with `list_claims` — who holds what, and until when.
-- `run_query` with `list_notes` and `plan_slug` — decisions, blockers and
-  hand-off notes for that plan.
-- `run_query` with `recent_changes` — what other agents changed most recently.
-
-Treat the app as the source of truth when it disagrees with the HTML: the HTML
-is regenerated from git, the app has the newest status and notes.
-
-**The Roadmap app is the ticket tracker.** `roadmap` (same workspace) holds the
-MDW-### engineering tickets, sprints and history; `plans` holds the plan prose,
-item status and notes. When an item has a ticket, keep both current: move the
-ticket to `in_progress` when you start and `done` when the work lands, and set
-the Plans status in the same pass. A ticket that is `done` while Plans says
-`next` (or the reverse) means one of the two was not updated — check the code
-and comments before treating the item as open.
-
-**Before starting an item, claim it.** The claim is the lock:
-
-```bash
-flutics action plans claim_item --workspace main --args '{
-  "item_ref": "roadmap:PR-16",
-  "plan_slug": "roadmap",
-  "item_key": "PR-16",
-  "assignee": "claude-code/worktree-3",
-  "lease_minutes": 120
-}'
-```
-
-- Over MCP: `run_action` with `{"workspace":"main","app":"plans","id":"claim_item","args":{…}}`.
-- `ITEM_LOCKED` (HTTP 422) means another agent holds the item: pick a different
-  one or wait for the lease to expire. Re-claiming with the same `assignee`
-  renews the lease. Leases expire on their own after `lease_minutes` (default
-  120).
-- The item reference is the plan slug plus the item key (`roadmap:PR-16`,
-  `production-readiness:PR-13`); items without a key use a slug of the title.
-- **Publish progress** with `set_item_status` (its `note` field carries
-  blockers and hand-offs; `add_note` is not an agent tool over MCP), and set
-  the status to `in_progress` when you start.
-- **Release when you finish** (or hand off):
-
-```bash
-flutics action plans release_item --workspace main --args '{
-  "item_ref": "roadmap:PR-16",
-  "assignee": "claude-code/worktree-3"
-}'
-```
-
-Never start work on an item whose lease is live for someone else, and never
-release a claim you do not hold.
 
 ## Ground rules
 
