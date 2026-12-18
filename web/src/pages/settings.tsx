@@ -140,11 +140,28 @@ export function AgentAccessAdmin() {
   const toast = useToast();
   const [s, setS] = useState<any>(null);
   const [apps, setApps] = useState<{ slug: string; name: string }[]>([]);
-  useEffect(() => {
-    get(`/workspaces/${ws.slug}/agent/settings`).then(setS);
-    get(`/w/${ws.slug}/apps`).then((r: any[]) => setApps((r || []).map((a) => ({ slug: a.slug, name: a.name }))));
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
+  const load = useCallback(async () => {
+    setLoading(true);
+    setErr('');
+    try {
+      const [settings, appList] = await Promise.all([
+        get(`/workspaces/${ws.slug}/agent/settings`),
+        get(`/w/${ws.slug}/apps`),
+      ]);
+      setS(settings);
+      setApps((appList || []).map((a: any) => ({ slug: a.slug, name: a.name })));
+    } catch (e: any) {
+      setErr(e.message || 'Could not load agent access settings');
+      setS(null);
+    } finally {
+      setLoading(false);
+    }
   }, [ws.slug]);
-  if (!s) return <ShellLoading rows={4} />;
+  useEffect(() => {
+    load();
+  }, [load]);
   const save = async (next: any) => {
     const r = await put(`/workspaces/${ws.slug}/agent/settings`, next);
     setS(r);
@@ -155,6 +172,10 @@ export function AgentAccessAdmin() {
   return (
     <div className="pg">
       <PageH title="Agent access" sub="MCP limits for this workspace." />
+      {err ? <ShellErr message={err} onRetry={load} /> : null}
+      {loading ? (
+        <ShellLoading rows={4} />
+      ) : s ? (
     <div className="panel" style={{ maxWidth: 720 }}>
       <p className="ds" style={{ marginBottom: 12 }}>
         MCP clients act as the signed-in user. These switches cap what any agent can reach here; the manifest's agent flags still apply.
@@ -198,6 +219,7 @@ export function AgentAccessAdmin() {
         </div>
       )}
     </div>
+      ) : null}
     </div>
   );
 }
@@ -427,18 +449,22 @@ function OAuthAdmin() {
   const [err, setErr] = useState('');
   const [form, setForm] = useState<{ id: string; name: string; redirect_uris: string } | null>(null);
   const [secret, setSecret] = useState<string | null>(null);
-  const reload = () => {
+  const [loading, setLoading] = useState(true);
+  const reload = useCallback(async () => {
+    setLoading(true);
     setErr('');
-    return get('/admin/oauth/clients')
-      .then(setData)
-      .catch((e: any) => {
-        setErr(e.message || 'Could not load OAuth clients');
-        setData({ clients: [], dcr_enabled: true });
-      });
-  };
+    try {
+      setData(await get('/admin/oauth/clients'));
+    } catch (e: any) {
+      setErr(e.message || 'Could not load OAuth clients');
+      setData(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
   useEffect(() => {
     reload();
-  }, []);
+  }, [reload]);
   const saveDcr = async (on: boolean) => {
     await put('/admin/oauth/settings', { dcr_enabled: on });
     toast('Saved');
@@ -451,11 +477,18 @@ function OAuthAdmin() {
     setForm(null);
     reload();
   };
-  if (!data) return <ShellLoading rows={4} />;
+  if (loading) return <ShellLoading rows={4} />;
+  if (!data) {
+    return (
+      <div className="pg">
+        <PageH title="OAuth clients" sub="Registered clients and dynamic registration." />
+        <ShellErr message={err || 'Could not load OAuth clients'} onRetry={reload} />
+      </div>
+    );
+  }
   return (
     <div className="pg">
       <PageH title="OAuth clients" sub="Registered clients and dynamic registration." />
-      {err ? <ShellErr message={err} onRetry={reload} /> : null}
     <div className="panel" style={{ maxWidth: 900 }}>
       <div className="srow">
         <div className="l"><b>Open dynamic registration</b><span>Let remote clients register via RFC 7591</span></div>
@@ -534,15 +567,26 @@ function SSO() {
   const [oidc, setOidc] = useState<any>(null);
   const [scimToken, setScimToken] = useState<string | null>(null);
   const [scimDays, setScimDays] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
   const load = useCallback(async () => {
-    const c = await get(`/workspaces/${ws.slug}/sso`);
-    setCfg(c);
-    setOidc({ ...c.oidc, client_secret: '' });
+    setLoading(true);
+    setErr('');
+    try {
+      const c = await get(`/workspaces/${ws.slug}/sso`);
+      setCfg(c);
+      setOidc({ ...c.oidc, client_secret: '' });
+    } catch (e: any) {
+      setErr(e.message || 'Could not load SSO settings');
+      setCfg(null);
+      setOidc(null);
+    } finally {
+      setLoading(false);
+    }
   }, [ws.slug]);
   useEffect(() => {
     load();
   }, [load]);
-  if (!cfg || !oidc) return <ShellLoading rows={5} />;
   const save = async (next = oidc) => {
     try {
       const c = await put(`/workspaces/${ws.slug}/sso`, next);
@@ -566,10 +610,14 @@ function SSO() {
     toast('SCIM token revoked');
     load();
   };
-  const active = cfg.oidc.enabled && cfg.oidc.issuer;
+  const active = cfg?.oidc?.enabled && cfg?.oidc?.issuer;
   return (
     <div className="pg">
       <PageH title="Single sign-on & SCIM" sub="OpenID Connect sign-in and directory provisioning." />
+      {err ? <ShellErr message={err} onRetry={load} /> : null}
+      {loading ? (
+        <ShellLoading rows={5} />
+      ) : cfg && oidc ? (
     <div className="split">
       <div className="panel">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -711,6 +759,7 @@ function SSO() {
       </div>
       <GoogleDirectorySync />
     </div>
+      ) : null}
     </div>
   );
 }
@@ -720,15 +769,28 @@ function GoogleDirectorySync() {
   const toast = useToast();
   const [cfg, setCfg] = useState<any>(null);
   const [draft, setDraft] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
   const load = useCallback(async () => {
-    const c = await get(`/workspaces/${ws.slug}/directory-sync`);
-    setCfg(c);
-    setDraft({ ...c, credentials: '' });
+    setLoading(true);
+    setErr('');
+    try {
+      const c = await get(`/workspaces/${ws.slug}/directory-sync`);
+      setCfg(c);
+      setDraft({ ...c, credentials: '' });
+    } catch (e: any) {
+      setErr(e.message || 'Could not load directory sync settings');
+      setCfg(null);
+      setDraft(null);
+    } finally {
+      setLoading(false);
+    }
   }, [ws.slug]);
   useEffect(() => {
     load();
   }, [load]);
-  if (!cfg || !draft) return <ShellLoading rows={3} />;
+  if (loading) return <ShellLoading rows={3} />;
+  if (!cfg || !draft) return <ShellErr message={err || 'Could not load directory sync settings'} onRetry={load} />;
   const save = async () => {
     try {
       const c = await put(`/workspaces/${ws.slug}/directory-sync`, draft);

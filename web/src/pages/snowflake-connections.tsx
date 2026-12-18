@@ -4,7 +4,7 @@ import { del, get, post, put } from '../api';
 import { I } from '../icons';
 import { useShell } from '../shell';
 import { adminConnectAndTestURL, connectedParam, snowflakeConnectURL, snowflakeRedirectURL, SF_CONNECTED_PARAM, userConnectAndTestURL, userConnectURL, warehouseOptions, workspaceOptions, type WorkspaceLite } from '../snowflakeConn';
-import { PageH, ShellLoading, copy, useToast } from '../util';
+import { PageH, ShellErr, ShellLoading, copy, useToast } from '../util';
 
 type AdminConn = {
   id: string;
@@ -96,7 +96,20 @@ export function InstanceConnectionsAdmin() {
   const [workspaces, setWorkspaces] = useState<WorkspaceLite[]>([]);
   const [whFetched, setWhFetched] = useState<string[]>([]);
   const [whNote, setWhNote] = useState('');
-  const load = useCallback(async () => setList(await get('/admin/connections')), []);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
+  const load = useCallback(async () => {
+    setLoading(true);
+    setErr('');
+    try {
+      setList(await get('/admin/connections'));
+    } catch (e: any) {
+      setErr(e.message || 'Could not load connections');
+      setList(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
   useEffect(() => {
     load();
     get('/admin/workspaces')
@@ -121,7 +134,7 @@ export function InstanceConnectionsAdmin() {
         setWhNote(snowflakeConnectURL(e) ? 'Use Connect & test on this connection to sign in to Snowflake and load warehouses. You can still type names.' : `Could not load warehouses: ${e.message}`),
       );
   }, [formId, formOpen]);
-  const redirectURL = snowflakeRedirectURL(list, window.location.origin);
+  const redirectURL = snowflakeRedirectURL(list ?? [], window.location.origin);
   const save = async () => {
     if (!form?.name?.trim() || !form.account?.trim()) return;
     setBusy(true);
@@ -154,7 +167,6 @@ export function InstanceConnectionsAdmin() {
   }, []);
   // Back from "Connect & test": run the test once and drop the marker from the URL.
   useConnectedReturnTest(test);
-  if (!list) return <ShellLoading rows={4} />;
   const set = (p: Partial<typeof form>) => setForm({ ...form!, ...p });
   return (
   <div className="pg">
@@ -162,11 +174,16 @@ export function InstanceConnectionsAdmin() {
         title="Connections"
         sub="Global Snowflake connections."
         right={
-          <button type="button" className="btn p" onClick={() => setForm(emptyAdmin())}>
+          <button type="button" className="btn p" onClick={() => setForm(emptyAdmin())} disabled={!list}>
             <I n="plus" /> Add connection
           </button>
         }
       />
+      {err ? <ShellErr message={err} onRetry={load} /> : null}
+      {loading ? (
+        <ShellLoading rows={4} />
+      ) : list ? (
+      <>
       <div className="fld" style={{ marginBottom: 12 }}>
         <label>OAuth redirect URL (use as OAUTH_REDIRECT_URI in the Snowflake security integration)</label>
         <RedirectURL url={redirectURL} />
@@ -324,6 +341,8 @@ export function InstanceConnectionsAdmin() {
           </div>
         )}
       </Modal>
+      </>
+      ) : null}
   </div>
   );
 }
@@ -351,10 +370,21 @@ export function WorkspaceConnectionsAdmin() {
   const [pick, setPick] = useState<string | undefined>();
   const [requireGroup, setRequireGroup] = useState('');
   const [roles, setRoles] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
   const base = `/workspaces/${ws.slug}/connections`;
   const load = useCallback(async () => {
-    setEnabled(await get(base));
-    setAvailable(await get(`${base}/available`));
+    setLoading(true);
+    setErr('');
+    try {
+      setEnabled(await get(base));
+      setAvailable(await get(`${base}/available`));
+    } catch (e: any) {
+      setErr(e.message || 'Could not load connections');
+      setEnabled(null);
+    } finally {
+      setLoading(false);
+    }
   }, [base]);
   useEffect(() => {
     load();
@@ -398,10 +428,14 @@ export function WorkspaceConnectionsAdmin() {
         load();
       },
     });
-  if (!enabled) return <ShellLoading rows={4} />;
   return (
     <div className="pg">
       <PageH title="Connections" sub={`Snowflake in ${ws.name}.`} />
+      {err ? <ShellErr message={err} onRetry={load} /> : null}
+      {loading ? (
+        <ShellLoading rows={4} />
+      ) : enabled ? (
+      <>
       <p className="muted">Instance admins register connections globally.</p>
       <div className="tbl-wrap">
       <table className="tbl">
@@ -460,6 +494,8 @@ export function WorkspaceConnectionsAdmin() {
           </div>
         </div>
       )}
+      </>
+      ) : null}
     </div>
   );
 }
@@ -481,7 +517,20 @@ const MY_CONN_STATUS: Record<string, string> = { connected: 'Connected', not_con
 export function ProfileSnowflake() {
   const toast = useToast();
   const [rows, setRows] = useState<MyConn[] | null>(null);
-  const load = useCallback(async () => setRows(await get('/me/snowflake/connections')), []);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
+  const load = useCallback(async () => {
+    setLoading(true);
+    setErr('');
+    try {
+      setRows(await get('/me/snowflake/connections'));
+    } catch (e: any) {
+      setErr(e.message || 'Could not load connections');
+      setRows(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
   useEffect(() => {
     load();
   }, [load]);
@@ -497,11 +546,14 @@ export function ProfileSnowflake() {
       toast(e.message, 'error');
     }
   };
-  if (!rows) return <ShellLoading rows={3} />;
   return (
     <div className="pg">
       <PageH title="My connections" sub="Snowflake sign-in for your workspaces." />
-      {!rows.length ? (
+      {err ? <ShellErr message={err} onRetry={load} /> : null}
+      {loading ? (
+        <ShellLoading rows={3} />
+      ) : rows ? (
+      !rows.length ? (
         <div className="empty">No connections enabled in your workspaces yet.</div>
       ) : (
         <div className="tbl-wrap">
@@ -544,7 +596,8 @@ export function ProfileSnowflake() {
           </tbody>
         </table>
         </div>
-      )}
+      )
+      ) : null}
     </div>
   );
 }
