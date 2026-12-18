@@ -202,4 +202,209 @@ for (const viewport of [
     expect(errs.consoleErrors).toEqual([]);
     expect(errs.responseErrors).toEqual([]);
   });
+
+  test(`marketplace per-workspace actions at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+    const errs = wireErrors(page);
+    await page.setViewportSize(viewport);
+    const ws = await signIn(page);
+
+    await page.route('**/api/v1/me', async (route) => {
+      if (route.request().method() !== 'GET' || !route.request().url().endsWith('/api/v1/me')) {
+        await route.continue();
+        return;
+      }
+      const response = await route.fetch();
+      const me = (await response.json()) as {
+        workspaces: { slug: string; name: string; permissions?: string[]; org?: string }[];
+      };
+      const base = me.workspaces[0];
+      me.workspaces = [
+        {
+          ...base,
+          permissions: ['apps:read', 'apps:create', 'apps:update', 'apps:delete'],
+        },
+        {
+          ...base,
+          slug: 'ws-mk-b',
+          name: 'MK B',
+          permissions: ['apps:read'],
+        },
+      ];
+      await route.fulfill({ response, json: me });
+    });
+
+    const publisher = 'pub';
+    const slug = 'perms-app';
+    const detailBody = {
+      listing: {
+        slug,
+        kind: 'app',
+        name: 'Perms App',
+        publisher: { slug: publisher, display_name: 'Publisher' },
+        versions: [{ version: '2.0.0' }, { version: '1.0.0' }],
+      },
+      installed: [
+        { workspace: ws, version: '1.0.0' },
+        { workspace: 'ws-mk-b', version: '1.0.0' },
+      ],
+      update_available: true,
+    };
+
+    await page.route('**/api/v1/org/marketplace/**', async (route) => {
+      const req = route.request();
+      const path = new URL(req.url()).pathname;
+      if (req.method() === 'GET' && /\/listings\/[^/]+\/[^/]+$/.test(path)) {
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(detailBody) });
+        return;
+      }
+      if (req.method() === 'GET' && path.endsWith('/listings')) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            listings: [
+              {
+                publisher,
+                slug,
+                name: 'Perms App',
+                kind: 'app',
+                latest_version: '2.0.0',
+                update_available: true,
+              },
+            ],
+          }),
+        });
+        return;
+      }
+      await route.fulfill({ status: 404, body: 'unmocked marketplace route' });
+    });
+
+    await page.route('**/api/v1/me/notifications', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ notifications: [], unread: 0 }),
+      });
+    });
+
+    await page.goto(`/w/${ws}/settings/org/marketplace`);
+    await expect(page.getByRole('heading', { name: 'Marketplace' })).toBeVisible();
+    await page.locator('.ac').filter({ hasText: 'Perms App' }).click();
+    const drawer = page.locator('.ant-drawer');
+    await expect(drawer.getByText(`${ws} · v1.0.0`)).toBeVisible();
+    await expect(drawer.getByLabel(`Upgrade Perms App in ${ws}`)).toBeVisible();
+    await expect(drawer.getByLabel(`Uninstall Perms App from ${ws}`)).toBeVisible();
+    await expect(drawer.getByLabel('Upgrade Perms App in ws-mk-b')).toHaveCount(0);
+    await expect(drawer.getByLabel('Uninstall Perms App from ws-mk-b')).toHaveCount(0);
+
+    expect(errs.pageErrors).toEqual([]);
+    expect(errs.consoleErrors).toEqual([]);
+    expect(errs.responseErrors).toEqual([]);
+  });
+
+  test(`marketplace bundle uninstall at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+    const errs = wireErrors(page);
+    await page.setViewportSize(viewport);
+    const ws = await signIn(page);
+
+    const publisher = 'pub';
+    const bundleSlug = 'suite';
+    let deleteCalls: { workspace: string; slug: string }[] = [];
+    let removed = new Set<string>();
+    let failSecond = false;
+
+    const bundleDetail = () => ({
+      listing: {
+        slug: bundleSlug,
+        kind: 'bundle',
+        name: 'Suite',
+        publisher: { slug: publisher, display_name: 'Publisher' },
+        versions: [
+          {
+            version: '1.0.0',
+            apps: [
+              { publisher, slug: 'member-a', version: '1.0.0' },
+              { publisher, slug: 'member-b', version: '1.0.0' },
+            ],
+          },
+        ],
+      },
+      bundle_installed: (() => {
+        const apps = ['member-a', 'member-b']
+          .filter((a) => !removed.has(a))
+          .map((a) => ({ publisher, slug: a, version: '1.0.0' }));
+        return apps.length ? [{ workspace: ws, apps }] : [];
+      })(),
+    });
+
+    await page.route('**/api/v1/org/marketplace/**', async (route) => {
+      const req = route.request();
+      const path = new URL(req.url()).pathname;
+      if (req.method() === 'GET' && /\/listings\/[^/]+\/[^/]+$/.test(path)) {
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(bundleDetail()) });
+        return;
+      }
+      if (req.method() === 'GET' && path.endsWith('/listings')) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            listings: [{ publisher, slug: bundleSlug, name: 'Suite', kind: 'bundle', latest_version: '1.0.0' }],
+          }),
+        });
+        return;
+      }
+      await route.fulfill({ status: 404, body: 'unmocked marketplace route' });
+    });
+
+    await page.route('**/api/v1/w/*/apps/*', async (route) => {
+      if (route.request().method() !== 'DELETE') {
+        await route.continue();
+        return;
+      }
+      const m = new URL(route.request().url()).pathname.match(/\/w\/([^/]+)\/apps\/([^/]+)/);
+      const w = m?.[1] ?? '';
+      const app = m?.[2] ?? '';
+      deleteCalls.push({ workspace: w, slug: app });
+      if (failSecond && app === 'member-b') {
+        await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'nope' }) });
+        return;
+      }
+      removed.add(app);
+      await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+    });
+
+    await page.route('**/api/v1/me/notifications', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ notifications: [], unread: 0 }),
+      });
+    });
+
+    const runUninstall = async () => {
+      deleteCalls = [];
+      removed = new Set();
+      await page.goto(`/w/${ws}/settings/org/marketplace`);
+      await page.locator('.ac').filter({ hasText: 'Suite' }).click();
+      const drawer = page.locator('.ant-drawer');
+      await drawer.getByLabel(`Uninstall bundle from ${ws}`).click();
+      await page.locator('.ant-popconfirm').getByRole('button', { name: 'Uninstall' }).click();
+      return drawer;
+    };
+
+    let drawer = await runUninstall();
+    await expect.poll(() => deleteCalls.length).toBe(2);
+    await expect(drawer.getByLabel(`Uninstall bundle from ${ws}`)).toHaveCount(0);
+
+    failSecond = true;
+    drawer = await runUninstall();
+    await expect.poll(() => deleteCalls.length).toBe(2);
+    await expect(page.getByText('Some apps could not be uninstalled')).toBeVisible();
+    await expect(page.getByText('member-b:')).toBeVisible();
+    await expect(drawer.getByLabel(`Uninstall bundle from ${ws}`)).toBeVisible(); // member-b remains
+
+    expect(errs.pageErrors).toEqual([]);
+    expect(errs.responseErrors).toEqual([`500 DELETE ${new URL(page.url()).origin}/api/v1/w/${ws}/apps/member-b`]);
+  });
 }

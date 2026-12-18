@@ -6,10 +6,13 @@ import { useShell } from '../../shell';
 import { AppIcon, PageH, Seg, useToast } from '../../util';
 import {
   bundleMembers,
+  defaultInstallWorkspace,
   permLines,
   safePublisherEmail,
   safePublisherWebsite,
   semverLessMP,
+  wsCan,
+  wsCanInstall,
   type BundleMember,
   type PermSummary,
 } from './marketplacePermLines';
@@ -55,6 +58,7 @@ type ListingDetail = {
   };
   installed?: { workspace: string; version: string }[];
   update_available?: boolean;
+  bundle_installed?: { workspace: string; apps: { publisher: string; slug: string; version: string }[] }[];
 };
 
 type BundleInstallApp = {
@@ -83,7 +87,7 @@ function MarketplacePage() {
   const { useBreakpoint } = Grid;
   const screens = useBreakpoint();
   const narrow = !screens.md;
-  const { me, canOrg, can, ws } = useShell();
+  const { me, canOrg, ws } = useShell();
   const toast = useToast();
   const [q, setQ] = useState('');
   const [search, setSearch] = useState('');
@@ -102,6 +106,7 @@ function MarketplacePage() {
   const [submitting, setSubmitting] = useState(false);
   const [rowBusy, setRowBusy] = useState<string | null>(null);
   const [bundleResult, setBundleResult] = useState<BundleInstallResult | null>(null);
+  const [bundleUninstallErr, setBundleUninstallErr] = useState<{ slug: string; error: string }[] | null>(null);
   const loadGen = useRef(0);
   const detailGen = useRef(0);
 
@@ -119,9 +124,9 @@ function MarketplacePage() {
       const res = await get<{ listings: ListingCard[] }>(`/org/marketplace/listings${qs}`);
       if (gen !== loadGen.current) return;
       setList(res.listings || []);
-    } catch (e: any) {
+    } catch (e: unknown) {
       if (gen !== loadGen.current) return;
-      setErr(e.message || 'Could not load marketplace');
+      setErr(e instanceof Error ? e.message : 'Could not load marketplace');
       setList([]);
     } finally {
       if (gen === loadGen.current) setLoading(false);
@@ -167,11 +172,11 @@ function MarketplacePage() {
     setDetail(null);
     setDetailErr('');
     setBundleResult(null);
+    setBundleUninstallErr(null);
     setDetailLoading(true);
     setInstallOpen(true);
     setInstallVer(undefined);
-    const inWs = can('apps:create') && me.workspaces.some((w) => w.slug === ws.slug);
-    setInstallWs(inWs ? ws.slug : me.workspaces[0]?.slug);
+    setInstallWs(defaultInstallWorkspace(me.workspaces, ws.slug));
     void (async () => {
       try {
         const d = await get<ListingDetail>(
@@ -181,10 +186,11 @@ function MarketplacePage() {
         setDetail(d);
         const latest = d.listing.versions[0]?.version;
         setInstallVer(latest);
-      } catch (e: any) {
+      } catch (e: unknown) {
         if (gen !== detailGen.current) return;
-        setDetailErr(e.message || 'Could not load listing');
-        toast(e.message, 'error');
+        const msg = e instanceof Error ? e.message : 'Could not load listing';
+        setDetailErr(msg);
+        toast(msg, 'error');
       } finally {
         if (gen === detailGen.current) setDetailLoading(false);
       }
@@ -205,15 +211,20 @@ function MarketplacePage() {
     return permLines(v?.permissions);
   }, [detail, installVer, isBundle]);
 
+  const targetCanInstall = installWs ? wsCanInstall(me.workspaces, installWs) : false;
+
   const installAction = useMemo(() => {
     if (!detail || !installWs || !installVer) return { label: 'Install', disabled: true };
+    if (!wsCanInstall(me.workspaces, installWs)) {
+      return { label: isBundle ? 'Install bundle' : 'Install', disabled: true };
+    }
     if (isBundle) return { label: 'Install bundle', disabled: false };
     const row = detail.installed?.find((i) => i.workspace === installWs);
     if (row?.version === installVer) return { label: 'Installed', disabled: true };
     if (row && semverLessMP(row.version, installVer)) return { label: 'Update', disabled: false };
     if (row) return { label: 'Change version', disabled: false };
     return { label: 'Install', disabled: false };
-  }, [detail, installWs, installVer, isBundle]);
+  }, [detail, installWs, installVer, isBundle, me.workspaces]);
 
   const publisherWeb = safePublisherWebsite(detail?.listing.publisher.website_url);
   const publisherEmail = safePublisherEmail(detail?.listing.publisher.support_email);
@@ -229,9 +240,9 @@ function MarketplacePage() {
       );
       if (gen !== detailGen.current) return;
       setDetail(d);
-    } catch (e: any) {
+    } catch (e: unknown) {
       if (gen !== detailGen.current) return;
-      const msg = e.message || 'Could not load listing';
+      const msg = e instanceof Error ? e.message : 'Could not load listing';
       setDetailErr(msg);
       toast(msg, 'error');
     }
@@ -241,6 +252,7 @@ function MarketplacePage() {
     const wsSlug = opts?.workspace ?? installWs;
     const ver = opts?.version ?? installVer;
     if (!detail || !wsSlug || !ver || submitting || rowBusy) return;
+    if (!wsCanInstall(me.workspaces, wsSlug)) return;
     if (!opts && installAction.disabled) return;
     const installedRow = detail.installed?.find((i) => i.workspace === wsSlug);
     if (opts && !isBundle && installedRow?.version === ver) return;
@@ -276,11 +288,43 @@ function MarketplacePage() {
           load();
         }
       }
-    } catch (e: any) {
-      setDetailErr(e.message || 'Install failed');
-      toast(e.message, 'error');
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Install failed';
+      setDetailErr(msg);
+      toast(msg, 'error');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const doBundleUninstall = async (workspace: string, apps: { publisher: string; slug: string; version: string }[]) => {
+    if (!detail || submitting || rowBusy || !apps.length) return;
+    const gen = detailGen.current;
+    setRowBusy(workspace);
+    setDetailErr('');
+    setBundleUninstallErr(null);
+    const failures: { slug: string; error: string }[] = [];
+    let ok = 0;
+    for (const app of apps) {
+      try {
+        await del(`/w/${workspace}/apps/${app.slug}`);
+        ok += 1;
+      } catch (e: unknown) {
+        const msg = e instanceof Error ? e.message : 'Uninstall failed';
+        failures.push({ slug: app.slug, error: msg });
+      }
+    }
+    if (failures.length === 0) {
+      toast('Bundle uninstalled', 'success');
+    } else {
+      toast(`Uninstalled ${ok} of ${apps.length} apps`, 'error');
+      setBundleUninstallErr(failures);
+    }
+    try {
+      await refetchDetail(gen);
+      load();
+    } finally {
+      setRowBusy(null);
     }
   };
 
@@ -294,8 +338,8 @@ function MarketplacePage() {
       toast('App uninstalled');
       await refetchDetail(gen);
       load();
-    } catch (e: any) {
-      const msg = e.message || 'Uninstall failed';
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'Uninstall failed';
       setDetailErr(msg);
       toast(msg, 'error');
     } finally {
@@ -527,7 +571,7 @@ function MarketplacePage() {
                         {i.workspace} · v{i.version || '—'}
                         {needsUpgrade ? ` → v${latest}` : ''}
                       </span>
-                      {needsUpgrade ? (
+                      {needsUpgrade && wsCanInstall(me.workspaces, i.workspace) ? (
                         <Button
                           size="small"
                           type="primary"
@@ -540,7 +584,7 @@ function MarketplacePage() {
                           Upgrade
                         </Button>
                       ) : null}
-                      {can('apps:delete') ? (
+                      {wsCan(me.workspaces, i.workspace, 'apps:delete') ? (
                         <Popconfirm
                           title={`Uninstall ${detail.listing.name} from ${i.workspace}?`}
                           description="Drops its schema and data."
@@ -555,6 +599,67 @@ function MarketplacePage() {
                             aria-label={`Uninstall ${detail.listing.name} from ${i.workspace}`}
                           >
                             Uninstall
+                          </Button>
+                        </Popconfirm>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
+            {isBundle && detail.bundle_installed?.length ? (
+              <div className="drawer-sec">
+                <h4>Installed</h4>
+                {bundleUninstallErr?.length ? (
+                  <Alert
+                    type="error"
+                    showIcon
+                    style={{ marginBottom: 12 }}
+                    message="Some apps could not be uninstalled"
+                    description={
+                      <ul style={{ margin: 0, paddingLeft: 18 }}>
+                        {bundleUninstallErr.map((f) => (
+                          <li key={f.slug}>
+                            {f.slug}: {f.error}
+                          </li>
+                        ))}
+                      </ul>
+                    }
+                  />
+                ) : null}
+                {detail.bundle_installed.map((row) => {
+                  const rowDisabled = submitting || rowBusy !== null;
+                  const appList = row.apps.map((a) => `${a.publisher}/${a.slug}@v${a.version || '—'}`).join(', ');
+                  return (
+                    <div key={row.workspace} style={{ marginBottom: 12, fontSize: 12.5 }}>
+                      <div style={{ fontWeight: 600, marginBottom: 4 }}>{row.workspace}</div>
+                      <ul style={{ margin: 0, paddingLeft: 18 }}>
+                        {row.apps.map((a) => (
+                          <li key={`${a.publisher}/${a.slug}`}>
+                            {a.publisher}/{a.slug} <span className="muted">v{a.version || '—'}</span>
+                          </li>
+                        ))}
+                      </ul>
+                      {wsCan(me.workspaces, row.workspace, 'apps:delete') ? (
+                        <Popconfirm
+                          title={`Uninstall bundle from ${row.workspace}?`}
+                          description={
+                            <span>
+                              Removes {appList}. Drops each app&apos;s schema and data.
+                            </span>
+                          }
+                          okText="Uninstall"
+                          okButtonProps={{ danger: true }}
+                          onConfirm={() => void doBundleUninstall(row.workspace, row.apps)}
+                        >
+                          <Button
+                            size="small"
+                            danger
+                            disabled={rowDisabled}
+                            style={{ marginTop: 8 }}
+                            aria-label={`Uninstall bundle from ${row.workspace}`}
+                          >
+                            Uninstall bundle
                           </Button>
                         </Popconfirm>
                       ) : null}
@@ -624,6 +729,11 @@ function MarketplacePage() {
                   </ul>
                 </Form.Item>
               )}
+              {installWs && !targetCanInstall ? (
+                <p className="muted" style={{ margin: 0, fontSize: 12.5 }}>
+                  apps:create or apps:update is required on the selected workspace to install or update.
+                </p>
+              ) : null}
             </Form>
           </>
         ) : null}

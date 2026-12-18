@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 
@@ -192,6 +193,14 @@ func (s *Server) marketplaceListingDetail(c *Ctx) error {
 	}
 	out := map[string]any{"listing": detail}
 	if detail.Kind == "bundle" {
+		oid, ok := org.FromContext(c.R.Context())
+		if ok {
+			installed, err := s.marketplaceBundleInstalled(c.R.Context(), oid, detail)
+			if err != nil {
+				return err
+			}
+			out["bundle_installed"] = installed
+		}
 		return c.OK(out)
 	}
 	oid, ok := org.FromContext(c.R.Context())
@@ -242,6 +251,60 @@ func (s *Server) marketplaceInstalled(ctx context.Context, oid org.ID, cardPubli
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+type bundleInstalledApp struct {
+	Publisher string `json:"publisher"`
+	Slug      string `json:"slug"`
+	Version   string `json:"version"`
+}
+
+type bundleInstalledRow struct {
+	Workspace string               `json:"workspace"`
+	Apps      []bundleInstalledApp `json:"apps"`
+}
+
+func bundleMemberUnion(detail marketplace.ListingDetail) []marketplace.BundleMember {
+	seen := make(map[string]struct{})
+	var out []marketplace.BundleMember
+	for _, ver := range detail.Versions {
+		for _, m := range ver.Apps {
+			key := m.Publisher + "\x00" + m.Slug
+			if _, ok := seen[key]; ok {
+				continue
+			}
+			seen[key] = struct{}{}
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func (s *Server) marketplaceBundleInstalled(ctx context.Context, oid org.ID, detail marketplace.ListingDetail) ([]bundleInstalledRow, error) {
+	members := bundleMemberUnion(detail)
+	if len(members) == 0 {
+		return nil, nil
+	}
+	byWS := make(map[string][]bundleInstalledApp)
+	for _, m := range members {
+		rows, err := s.marketplaceInstalled(ctx, oid, m.Publisher, m.Slug)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			byWS[row.Workspace] = append(byWS[row.Workspace], bundleInstalledApp{
+				Publisher: m.Publisher,
+				Slug:      m.Slug,
+				Version:   row.Version,
+			})
+		}
+	}
+	out := make([]bundleInstalledRow, 0, len(byWS))
+	for ws, apps := range byWS {
+		out = append(out, bundleInstalledRow{Workspace: ws, Apps: apps})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Workspace < out[j].Workspace })
+	return out, nil
 }
 
 func (s *Server) workspaceAppVersion(ctx context.Context, wsID, slug string) (version string, installed bool, err error) {

@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Added
-- **Marketplace:** per-workspace upgrade and uninstall in the listing drawer, card-level upgrade shortcuts, and mobile toolbar wrap fixes.
+- **Marketplace:** per-workspace upgrade and uninstall in the listing drawer, card-level upgrade shortcuts, and mobile toolbar wrap fixes. Install/update actions use each workspace’s `apps:create` / `apps:update`; uninstall uses that workspace’s `apps:delete`. Bundle listing detail includes `bundle_installed` (member apps per workspace) and **Uninstall bundle** in the drawer.
 
 ### Fixed
 - Marketplace install defaults to the current workspace; catalog empty state links to Marketplace; `testpg-up.sh` matches Postgres binaries to an existing data directory major version.
