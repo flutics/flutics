@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+- Marketplace install defaults to the current workspace; catalog empty state links to Marketplace; `testpg-up.sh` matches Postgres binaries to an existing data directory major version.
 - **Shell settings & home:** home, catalog, users/roles and settings sub-pages (OAuth, tokens, SSO, org, connections) share loading/error/empty patterns, scrollable tables, and contrast tokens from the marketplace polish pass; SDK tests use `toolchain/sdk.d.ts` instead of `@ts-ignore`.
 - **OAuth consent:** secondary and body text on `/oauth/consent` are readable in dark mode (the page renders outside the shell theme wrapper).
 - **Shell & marketplace UI:** WCAG AA muted text tokens, focus rings on shell controls, mobile sidebar drawer accessibility, and a card-based Settings → Marketplace with install/update badges and publisher metadata.
