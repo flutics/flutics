@@ -77,7 +77,80 @@ func (s *Server) marketplaceListings(c *Ctx) error {
 	if err != nil {
 		return marketplaceUpstream(err)
 	}
+	oid, ok := org.FromContext(c.R.Context())
+	if ok {
+		if err := s.annotateMarketplaceListings(c.R.Context(), oid, &res); err != nil {
+			return err
+		}
+	}
 	return c.OK(res)
+}
+
+func (s *Server) annotateMarketplaceListings(ctx context.Context, oid org.ID, res *marketplace.ListingsResult) error {
+	latestBySlug := make(map[string]string)
+	for i := range res.Listings {
+		card := &res.Listings[i]
+		if card.Kind == "bundle" {
+			continue
+		}
+		if card.Slug == "" {
+			continue
+		}
+		latestBySlug[card.Slug] = card.LatestVersion
+	}
+	if len(latestBySlug) == 0 {
+		return nil
+	}
+	flags, err := s.marketplaceListingInstallFlags(ctx, oid, latestBySlug)
+	if err != nil {
+		return err
+	}
+	for i := range res.Listings {
+		card := &res.Listings[i]
+		if card.Kind == "bundle" {
+			continue
+		}
+		st := flags[card.Slug]
+		card.Installed = st.Installed
+		card.UpdateAvailable = st.UpdateAvailable
+	}
+	return nil
+}
+
+type mpListingInstallFlags struct {
+	Installed       bool
+	UpdateAvailable bool
+}
+
+func (s *Server) marketplaceListingInstallFlags(ctx context.Context, oid org.ID, latestBySlug map[string]string) (map[string]mpListingInstallFlags, error) {
+	out := make(map[string]mpListingInstallFlags, len(latestBySlug))
+	slugs := make([]string, 0, len(latestBySlug))
+	for slug := range latestBySlug {
+		slugs = append(slugs, slug)
+		out[slug] = mpListingInstallFlags{}
+	}
+	rows, err := s.Svc.DB.Query(ctx, `select a.slug, coalesce(av.version, '')
+		from flutics.apps a
+		join flutics.workspaces w on w.id = a.workspace_id and w.org_id = $2
+		left join flutics.app_versions av on av.id = a.current_version_id
+		where a.kind = 'app' and a.slug = any($1)`, slugs, oid.String())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var slug, ver string
+		if err := rows.Scan(&slug, &ver); err != nil {
+			return nil, err
+		}
+		st := out[slug]
+		st.Installed = true
+		if latest := latestBySlug[slug]; latest != "" && semverLessMP(ver, latest) {
+			st.UpdateAvailable = true
+		}
+		out[slug] = st
+	}
+	return out, rows.Err()
 }
 
 type marketplaceInstallRow struct {

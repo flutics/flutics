@@ -26,6 +26,42 @@ export function bundleMembers(
   return listing?.versions.find((x) => x.version === version)?.apps || [];
 }
 
+export function semverLessMP(a: string, b: string): boolean {
+  const pa = semverPartsMP(a);
+  const pb = semverPartsMP(b);
+  for (let i = 0; i < 3; i++) {
+    if (pa[i] !== pb[i]) return pa[i] < pb[i];
+  }
+  return false;
+}
+
+function semverPartsMP(v: string): [number, number, number] {
+  const m = /^(\d+)(?:\.(\d+))?(?:\.(\d+))?/.exec(v.trim());
+  return [Number(m?.[1] ?? 0), Number(m?.[2] ?? 0), Number(m?.[3] ?? 0)];
+}
+
+/** Returns a safe https? URL for untrusted publisher website_url, or null. */
+export function safePublisherWebsite(raw: string | undefined): string | null {
+  const s = (raw || '').trim();
+  if (!s) return null;
+  let u: URL;
+  try {
+    u = new URL(s);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+  return u.href;
+}
+
+/** Returns a plain email for mailto, or null (rejects query strings and odd chars). */
+export function safePublisherEmail(raw: string | undefined): string | null {
+  const s = (raw || '').trim();
+  if (!s || /[?&\s<>]/.test(s)) return null;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)) return null;
+  return s;
+}
+
 export function permLines(p?: PermSummary): string[] {
   if (!p) return ['No permission summary'];
   const lines: string[] = [];

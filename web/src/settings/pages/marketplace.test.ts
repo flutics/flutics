@@ -1,6 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { bundleMembers, permLines } from './marketplacePermLines.ts';
+import {
+  bundleMembers,
+  permLines,
+  safePublisherEmail,
+  safePublisherWebsite,
+  semverLessMP,
+} from './marketplacePermLines.ts';
 
 describe('marketplace install form helpers', () => {
   it('summarizes permissions for confirmation', () => {
@@ -13,6 +19,18 @@ describe('marketplace install form helpers', () => {
     });
     assert.ok(lines.some((l) => l.includes('microphone')));
     assert.ok(lines.some((l) => l.includes('orders')));
+  });
+
+  it('compares marketplace semver tuples', () => {
+    assert.equal(semverLessMP('1.0.0', '2.0.0'), true);
+    assert.equal(semverLessMP('2.0.0', '2.0.0'), false);
+  });
+
+  it('sanitizes publisher website and support email', () => {
+    assert.equal(safePublisherWebsite('https://example.com/path'), 'https://example.com/path');
+    assert.equal(safePublisherWebsite('javascript:alert(1)'), null);
+    assert.equal(safePublisherEmail('help@example.com'), 'help@example.com');
+    assert.equal(safePublisherEmail('help@example.com?x=1'), null);
   });
 
   it('prefers version-specific bundle members', () => {

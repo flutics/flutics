@@ -135,6 +135,10 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
           <I n="search" />
           <input
             ref={input}
+            role="combobox"
+            aria-expanded="true"
+            aria-controls="pal-listbox"
+            aria-autocomplete="list"
             placeholder="Search apps, records, pages and actions…"
             autoComplete="off"
             value={q}
@@ -162,7 +166,7 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
           />
           <kbd>Esc</kbd>
         </div>
-        <div className="pal-l" ref={list}>
+        <div className="pal-l" id="pal-listbox" ref={list} role="listbox">
           {all.length === 0 ? (
             <div className="pal-empty">No results for “{q}”</div>
           ) : (
@@ -182,6 +186,8 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
                   {x.to ? (
                     <a
                       href={x.to}
+                      role="option"
+                      aria-selected={i === s}
                       className={'pal-it' + (i === s ? ' on' : '')}
                       onMouseMove={() => i !== s && setSel(i)}
                       onClick={(e) => {
@@ -193,7 +199,13 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
                       {inner}
                     </a>
                   ) : (
-                    <div className={'pal-it' + (i === s ? ' on' : '')} onMouseMove={() => i !== s && setSel(i)} onClick={() => activate(x, false)}>
+                    <div
+                      role="option"
+                      aria-selected={i === s}
+                      className={'pal-it' + (i === s ? ' on' : '')}
+                      onMouseMove={() => i !== s && setSel(i)}
+                      onClick={() => activate(x, false)}
+                    >
                       {inner}
                     </div>
                   )}

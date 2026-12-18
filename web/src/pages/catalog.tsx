@@ -185,7 +185,7 @@ function FolderCard({
         const fid = e.dataTransfer.getData('application/x-flutics-folder');
         if (fid && fid !== folder.id) onDropFolder?.(fid);
       }}
-      style={over ? { outline: '2px solid var(--brand, #059669)', outlineOffset: 2 } : undefined}
+      style={over ? { outline: '2px solid var(--ac)', outlineOffset: 2 } : undefined}
     >
       <div className="row1">
         <span className="ai" style={{ background: '#f59e0b' }}>

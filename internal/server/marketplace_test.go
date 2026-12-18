@@ -19,8 +19,12 @@ type fakeMarketplace struct {
 }
 
 func (f *fakeMarketplace) ListListings(ctx context.Context, q url.Values) (marketplace.ListingsResult, error) {
+	ver := "1.0.0"
+	if f.listingVersion != "" {
+		ver = f.listingVersion
+	}
 	return marketplace.ListingsResult{Listings: []marketplace.ListingCard{
-		{Publisher: "pub", Slug: "shop", Name: "Shop", LatestVersion: "1.0.0"},
+		{Publisher: "pub", Slug: "mp-shop", Name: "Shop", LatestVersion: ver},
 	}}, nil
 }
 
@@ -99,6 +103,34 @@ func TestMarketplaceAdminList(t *testing.T) {
 	var out map[string]any
 	if st := admin.do("GET", "/api/v1/org/marketplace/listings", nil, &out); st != 200 {
 		t.Fatalf("admin list: %d", st)
+	}
+}
+
+func TestMarketplaceListInstallFlags(t *testing.T) {
+	e, f := marketplaceFakeEnv(t, true)
+	admin := e.login("admin")
+	if st := admin.do("POST", "/api/v1/org/marketplace/install", map[string]any{
+		"publisher": "pub", "slug": "shop", "workspace": "ws-a",
+	}, nil); st != 200 && st != 201 {
+		t.Fatalf("install: %d", st)
+	}
+
+	var list struct {
+		Listings []marketplace.ListingCard `json:"listings"`
+	}
+	if st := admin.do("GET", "/api/v1/org/marketplace/listings", nil, &list); st != 200 {
+		t.Fatalf("list: %d", st)
+	}
+	if len(list.Listings) != 1 || !list.Listings[0].Installed || list.Listings[0].UpdateAvailable {
+		t.Fatalf("after install: %+v want installed, no update", list.Listings)
+	}
+
+	f.listingVersion = "2.0.0"
+	if st := admin.do("GET", "/api/v1/org/marketplace/listings", nil, &list); st != 200 {
+		t.Fatalf("list updated catalog: %d", st)
+	}
+	if !list.Listings[0].Installed || !list.Listings[0].UpdateAvailable {
+		t.Fatalf("older install: %+v want installed + update_available", list.Listings)
 	}
 }
 
