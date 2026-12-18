@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- **Marketplace:** per-workspace upgrade and uninstall in the listing drawer, card-level upgrade shortcuts, and mobile toolbar wrap fixes.
+
 ### Fixed
 - Marketplace install defaults to the current workspace; catalog empty state links to Marketplace; `testpg-up.sh` matches Postgres binaries to an existing data directory major version.
 - **Shell settings & home:** home, catalog, users/roles and settings sub-pages (OAuth, tokens, SSO, org, connections) share loading/error/empty patterns, scrollable tables, and contrast tokens from the marketplace polish pass; SDK tests use `toolchain/sdk.d.ts` instead of `@ts-ignore`.
