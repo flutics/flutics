@@ -221,7 +221,7 @@ for (const viewport of [
       me.workspaces = [
         {
           ...base,
-          permissions: ['apps:read', 'apps:create', 'apps:update', 'apps:delete'],
+          permissions: ['apps:read', 'apps:create', 'apps:update', 'apps:delete', 'workspaces:update'],
         },
         {
           ...base,

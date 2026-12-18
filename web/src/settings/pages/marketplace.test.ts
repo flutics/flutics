@@ -9,6 +9,7 @@ import {
   semverLessMP,
   wsCan,
   wsCanInstall,
+  wsCanUninstall,
 } from './marketplacePermLines.ts';
 
 describe('marketplace install form helpers', () => {
@@ -45,6 +46,8 @@ describe('marketplace install form helpers', () => {
     ];
     assert.equal(wsCan(workspaces, 'a', 'apps:delete'), true);
     assert.equal(wsCan(workspaces, 'b', 'apps:delete'), false);
+    assert.equal(wsCanUninstall(workspaces, 'a'), false); // needs workspaces:update too
+    assert.equal(wsCanUninstall([{ slug: 'a', permissions: ['apps:delete', 'workspaces:update'] }], 'a'), true);
     assert.equal(wsCanInstall(workspaces, 'a'), true);
     assert.equal(wsCanInstall(workspaces, 'b'), false);
     assert.equal(defaultInstallWorkspace(workspaces, 'b'), 'a');

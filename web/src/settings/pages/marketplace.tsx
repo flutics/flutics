@@ -11,8 +11,8 @@ import {
   safePublisherEmail,
   safePublisherWebsite,
   semverLessMP,
-  wsCan,
   wsCanInstall,
+  wsCanUninstall,
   type BundleMember,
   type PermSummary,
 } from './marketplacePermLines';
@@ -314,11 +314,14 @@ function MarketplacePage() {
         failures.push({ slug: app.slug, error: msg });
       }
     }
-    if (failures.length === 0) {
-      toast('Bundle uninstalled', 'success');
-    } else {
-      toast(`Uninstalled ${ok} of ${apps.length} apps`, 'error');
-      setBundleUninstallErr(failures);
+    // A drawer reopened for another listing meanwhile must not get this result.
+    if (gen === detailGen.current) {
+      if (failures.length === 0) {
+        toast('Bundle uninstalled', 'success');
+      } else {
+        toast(`Uninstalled ${ok} of ${apps.length} apps`, 'error');
+        setBundleUninstallErr(failures);
+      }
     }
     try {
       await refetchDetail(gen);
@@ -584,7 +587,7 @@ function MarketplacePage() {
                           Upgrade
                         </Button>
                       ) : null}
-                      {wsCan(me.workspaces, i.workspace, 'apps:delete') ? (
+                      {wsCanUninstall(me.workspaces, i.workspace) ? (
                         <Popconfirm
                           title={`Uninstall ${detail.listing.name} from ${i.workspace}?`}
                           description="Drops its schema and data."
@@ -640,7 +643,7 @@ function MarketplacePage() {
                           </li>
                         ))}
                       </ul>
-                      {wsCan(me.workspaces, row.workspace, 'apps:delete') ? (
+                      {wsCanUninstall(me.workspaces, row.workspace) ? (
                         <Popconfirm
                           title={`Uninstall bundle from ${row.workspace}?`}
                           description={

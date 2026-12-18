@@ -28,6 +28,11 @@ export function wsCanInstall(workspaces: WorkspacePerm[], slug: string): boolean
   return wsCan(workspaces, slug, 'apps:create') || wsCan(workspaces, slug, 'apps:update');
 }
 
+/** The server also requires workspaces:update (or app ownership, unknown here) to delete an app. */
+export function wsCanUninstall(workspaces: WorkspacePerm[], slug: string): boolean {
+  return wsCan(workspaces, slug, 'apps:delete') && wsCan(workspaces, slug, 'workspaces:update');
+}
+
 /** Prefer the active workspace when install is allowed; else the first workspace that allows install. */
 export function defaultInstallWorkspace(workspaces: WorkspacePerm[], activeSlug?: string): string | undefined {
   if (activeSlug && wsCanInstall(workspaces, activeSlug)) return activeSlug;
