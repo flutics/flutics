@@ -3,7 +3,7 @@ import { Input, Modal, Popconfirm } from 'antd';
 import { del, get, patch, post } from '../api';
 import { I } from '../icons';
 import { useShell } from '../shell';
-import { PageH, useToast } from '../util';
+import { PageH, ShellErr, ShellLoading, useToast } from '../util';
 
 type Role = { id: string; name: string; description: string; builtin: boolean; permissions: string[]; groups: number; users: number };
 
@@ -13,11 +13,21 @@ export function Roles() {
   const [roles, setRoles] = useState<Role[]>([]);
   const [catalog, setCatalog] = useState<{ group: string; permissions: string[] }[]>([]);
   const [edit, setEdit] = useState<Partial<Role> | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
   const editable = can('workspaces:update');
   const load = useCallback(async () => {
-    const [r, c] = await Promise.all([get(`/workspaces/${ws.slug}/roles`), get('/permissions')]);
-    setRoles(r);
-    setCatalog(c.groups);
+    setLoading(true);
+    setErr('');
+    try {
+      const [r, c] = await Promise.all([get(`/workspaces/${ws.slug}/roles`), get('/permissions')]);
+      setRoles(r);
+      setCatalog(c.groups);
+    } catch (e: any) {
+      setErr(e.message || 'Could not load roles');
+    } finally {
+      setLoading(false);
+    }
   }, [ws.slug]);
   useEffect(() => {
     load();
@@ -67,6 +77,11 @@ export function Roles() {
           )
         }
       />
+      {err ? <ShellErr message={err} onRetry={load} /> : null}
+      {loading ? (
+        <ShellLoading rows={6} />
+      ) : (
+      <div className="tbl-wrap">
       <table className="tbl mx">
         <thead>
           <tr>
@@ -127,7 +142,9 @@ export function Roles() {
           </tr>
         </tbody>
       </table>
-      <p style={{ color: 'var(--tx3)', fontSize: 12, marginTop: 10 }}>Data access between apps is granted per export on each app and on the Data page.</p>
+      </div>
+      )}
+      <p className="muted" style={{ marginTop: 10 }}>Data access between apps is granted per export on each app and on the Data page.</p>
       <Modal
         title={edit?.id ? `Edit ${edit.name}` : 'New role'}
         open={!!edit}

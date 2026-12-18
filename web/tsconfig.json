@@ -15,6 +15,6 @@
     "noFallthroughCasesInSwitch": true,
     "types": ["vite/client"]
   },
-  "include": ["src/**/*.tsx", "src/**/*.ts", "toolchain/**/*.ts", "toolchain/**/*.js"],
+  "include": ["src/**/*.tsx", "src/**/*.ts", "toolchain/**/*.ts", "toolchain/**/*.js", "toolchain/**/*.d.ts"],
   "exclude": ["src/**/*.test.ts"]
 }

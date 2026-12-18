@@ -373,6 +373,11 @@ textarea.code-edit:focus{border-color:var(--ac)}
   .split{grid-template-columns:1fr}
   .hgrid{grid-template-columns:1fr}
   .kpis{grid-template-columns:repeat(2,1fr)}
+  .settings-menu-btn{min-height:44px;padding:0 14px}
+}
+@media (max-width:640px){
+  .pg .btn:not(.ic),.settings-layout .btn:not(.ic){min-height:44px;padding:0 14px}
+  .pg .btn.ic,.pg .btn.sm.ic,.settings-layout .btn.ic,.settings-layout .btn.sm.ic{min-width:44px;min-height:44px}
 }
 .mk.ext-shell,.mk.pub-shell{grid-template-columns:1fr;overflow:hidden}
 .mk.ext-shell iframe,.mk.pub-shell iframe{width:100%;max-width:100vw}
@@ -385,7 +390,15 @@ textarea.code-edit:focus{border-color:var(--ac)}
 .settings-content{padding:0 0 0 20px;min-width:0}
 @media (max-width:768px){.settings-content{padding-left:0}}
 .settings-layout .settings-content .pg{padding:0}
-.settings-menu-btn{margin-bottom:12px}
+.settings-menu-btn{margin-bottom:12px;min-height:36px}
+.settings-h{font-size:13px;font-weight:650;margin:0 0 10px;color:var(--tx);letter-spacing:-.01em}
+.tbl-wrap{max-width:100%;min-width:0;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.settings-layout .ant-menu-item{min-height:36px;line-height:36px}
+.settings-layout .ant-menu-item-group-title{color:var(--tx3)!important;font-size:11px;font-weight:550;padding:14px 16px 4px}
+.settings-layout .ant-table{background:var(--panel);color:var(--tx)}
+.settings-layout .ant-table-thead>tr>th{background:var(--bg2)!important;color:var(--tx3)!important;font-weight:550}
+.settings-layout .ant-select-selector,.settings-layout .ant-input,.settings-layout .ant-input-password{border-color:var(--bd)!important}
+.settings-layout .ant-select-focused .ant-select-selector,.settings-layout .ant-input:focus,.settings-layout .ant-input-focused{border-color:var(--ac)!important;box-shadow:0 0 0 2px var(--acs)!important}
 .branding-preview-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}
 .branding-preview{border:1px solid var(--bd);border-radius:8px;padding:12px}
 .branding-preview.light{background:#fff;color:#111}

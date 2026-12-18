@@ -3,7 +3,7 @@ import { Button, Dropdown, Form, Input, Modal, Select, Tooltip } from 'antd';
 import { del, get, patch, post, put } from '../api';
 import { I } from '../icons';
 import { useShell } from '../shell';
-import { PageH, Person, ago, useToast } from '../util';
+import { PageH, Person, ShellErr, ShellLoading, ago, useToast } from '../util';
 import { centralLoginActive } from '../redirect';
 
 export function sourceTag(source: string) {
@@ -30,11 +30,25 @@ export function Users() {
   const [enrollLink, setEnrollLink] = useState<{ email: string; url: string } | null>(null);
   const hostedOrg = centralLoginActive();
   const [form] = Form.useForm();
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
   const load = useCallback(async () => {
-    const [u, r, g] = await Promise.all([get(`/workspaces/${ws.slug}/users`), get(`/workspaces/${ws.slug}/roles`), can('groups:read') ? get(`/workspaces/${ws.slug}/groups`) : []]);
-    setUsers(u);
-    setRoles(r);
-    setGroups(g);
+    setLoading(true);
+    setErr('');
+    try {
+      const [u, r, g] = await Promise.all([
+        get(`/workspaces/${ws.slug}/users`),
+        get(`/workspaces/${ws.slug}/roles`),
+        can('groups:read') ? get(`/workspaces/${ws.slug}/groups`) : [],
+      ]);
+      setUsers(u);
+      setRoles(r);
+      setGroups(g);
+    } catch (e: any) {
+      setErr(e.message || 'Could not load users');
+    } finally {
+      setLoading(false);
+    }
   }, [ws.slug, can]);
   useEffect(() => {
     load();
@@ -106,6 +120,11 @@ export function Users() {
           )
         }
       />
+      {err ? <ShellErr message={err} onRetry={load} /> : null}
+      {loading ? (
+        <ShellLoading rows={5} />
+      ) : (
+      <div className="tbl-wrap">
       <table className="tbl">
         <thead>
           <tr>
@@ -164,8 +183,15 @@ export function Users() {
               </td>
             </tr>
           ))}
+          {users.length === 0 && (
+            <tr className="empty-row">
+              <td colSpan={7}>No members</td>
+            </tr>
+          )}
         </tbody>
       </table>
+      </div>
+      )}
       <Modal title="Add user" open={adding} onCancel={() => setAdding(false)} onOk={add} okText="Add user" destroyOnClose>
         <Form form={form} layout="vertical" requiredMark={false} preserve={false}>
           <Form.Item name="email" label="Email" rules={[{ required: true, type: 'email' }]}>

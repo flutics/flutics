@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Input, Modal, Select } from 'antd';
 import { del, get, post } from '../api';
 import { useShell } from '../shell';
-import { ago, copy, fmtDate, useToast } from '../util';
+import { ShellErr, ShellLoading, ago, copy, fmtDate, useToast } from '../util';
 
 export type TokenRow = {
   id: string;
@@ -40,14 +40,20 @@ export function TokenManager({ listPath, createPath, deletePath, blurb, createLa
   const [perms, setPerms] = useState<string[]>([]);
   const [created, setCreated] = useState<string | null>(null);
   const [form, setForm] = useState<{ name: string; workspace: string; scopes: string[]; days: number } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
 
-  const load = useCallback(
-    () =>
-      get(listPath)
-        .then((r: TokenRow[]) => setRows(r || []))
-        .catch((e: any) => toast(e.message, 'error')),
-    [listPath, toast],
-  );
+  const load = useCallback(() => {
+    setLoading(true);
+    setErr('');
+    return get(listPath)
+      .then((r: TokenRow[]) => setRows(r || []))
+      .catch((e: any) => {
+        setErr(e.message || 'Could not load tokens');
+        setRows([]);
+      })
+      .finally(() => setLoading(false));
+  }, [listPath]);
   useEffect(() => {
     load();
   }, [load]);
@@ -98,14 +104,30 @@ export function TokenManager({ listPath, createPath, deletePath, blurb, createLa
           </div>
         </div>
       )}
-      <div className="pg-h" style={{ marginBottom: 10 }}>
-        <div>
-          <p style={{ margin: 0 }}>{blurb}</p>
+      {blurb ? (
+        <div className="pg-h" style={{ marginBottom: 10 }}>
+          <div>
+            <p style={{ margin: 0 }} className="muted">
+              {blurb}
+            </p>
+          </div>
+          <button className="btn p" type="button" onClick={() => setForm({ name: '', workspace: defaultWorkspace || ws.slug, scopes: defaultScopes, days: 90 })}>
+            {createLabel}
+          </button>
         </div>
-        <button className="btn p" onClick={() => setForm({ name: '', workspace: defaultWorkspace || ws.slug, scopes: defaultScopes, days: 90 })}>
-          {createLabel}
-        </button>
-      </div>
+      ) : (
+        <div className="pg-h" style={{ marginBottom: 10 }}>
+          <div />
+          <button className="btn p" type="button" onClick={() => setForm({ name: '', workspace: defaultWorkspace || ws.slug, scopes: defaultScopes, days: 90 })}>
+            {createLabel}
+          </button>
+        </div>
+      )}
+      {err ? <ShellErr message={err} onRetry={load} /> : null}
+      {loading ? (
+        <ShellLoading rows={4} />
+      ) : (
+      <div className="tbl-wrap">
       <table className="tbl">
         <thead>
           <tr>
@@ -146,6 +168,8 @@ export function TokenManager({ listPath, createPath, deletePath, blurb, createLa
           )}
         </tbody>
       </table>
+      </div>
+      )}
       <Modal
         title={createLabel}
         open={!!form}
