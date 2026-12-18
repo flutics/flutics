@@ -4,7 +4,6 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 (globalThis as any).window = { addEventListener() {}, parent: { postMessage() {} }, location: { href: '' } };
-// @ts-ignore plain JS module
 const { MetricView } = await import('../toolchain/sdk.js');
 
 describe('SDK MetricView', () => {

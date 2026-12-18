@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Button, Input, Table } from 'antd';
+import { Button, Input } from 'antd';
 import { get, patch } from '../../api';
 import { registerSettingsPage } from '../registry';
 import { orgBillingTabVisible } from './orgBillingVisible';
 import { useShell } from '../../shell';
-import { PageH, useToast } from '../../util';
+import { PageH, ShellErr, ShellLoading, useToast } from '../../util';
 
 type GrantRow = {
   id: string;
@@ -19,18 +19,25 @@ type GrantRow = {
 type OrgRole = { id: string; name: string; builtin: boolean; permissions: string[] };
 
 function OrgAccess() {
-  const toast = useToast();
   const [grants, setGrants] = useState<GrantRow[]>([]);
   const [roles, setRoles] = useState<OrgRole[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
   const load = useCallback(async () => {
+    setLoading(true);
+    setErr('');
     try {
       const [g, r] = await Promise.all([get<{ grants: GrantRow[] }>('/org/grants'), get<OrgRole[]>('/org/roles')]);
       setGrants(g.grants || []);
       setRoles(r || []);
     } catch (e: any) {
-      toast(e.message, 'error');
+      setErr(e.message || 'Could not load access');
+      setGrants([]);
+      setRoles([]);
+    } finally {
+      setLoading(false);
     }
-  }, [toast]);
+  }, []);
   useEffect(() => {
     load();
   }, [load]);
@@ -39,35 +46,71 @@ function OrgAccess() {
     <div className="pg">
       <PageH
         title="Access"
-        sub="Org-scoped role grants apply across workspaces and folders. Manage org roles and groups from the API or upcoming editors."
+        sub="Org-scoped role grants apply across workspaces and folders."
       />
-      <h3 className="settings-h">Grants</h3>
-      <Table
-        size="small"
-        rowKey="id"
-        pagination={false}
-        dataSource={grants}
-        columns={[
-          { title: 'Scope', dataIndex: 'scope_type', width: 100 },
-          { title: 'Scope ID', dataIndex: 'scope_id', render: (v: string) => v || '—' },
-          { title: 'Subject', key: 'sub', render: (_, r) => `${r.subject_type}:${r.subject_id.slice(0, 8)}…` },
-          { title: 'Role', dataIndex: 'role_name' },
-        ]}
-      />
-      <h3 className="settings-h" style={{ marginTop: 24 }}>
-        Org roles
-      </h3>
-      <Table
-        size="small"
-        rowKey="id"
-        pagination={false}
-        dataSource={roles}
-        columns={[
-          { title: 'Name', dataIndex: 'name' },
-          { title: 'Built-in', dataIndex: 'builtin', render: (b: boolean) => (b ? 'Yes' : 'No') },
-          { title: 'Permissions', dataIndex: 'permissions', render: (p: string[]) => p.length },
-        ]}
-      />
+      {err ? <ShellErr message={err} onRetry={load} /> : null}
+      {loading ? (
+        <ShellLoading rows={5} />
+      ) : (
+        <>
+          <h3 className="settings-h">Grants</h3>
+          <div className="tbl-wrap">
+            <table className="tbl">
+              <thead>
+                <tr>
+                  <th>Scope</th>
+                  <th>Scope ID</th>
+                  <th>Subject</th>
+                  <th>Role</th>
+                </tr>
+              </thead>
+              <tbody>
+                {grants.map((r) => (
+                  <tr key={r.id}>
+                    <td>{r.scope_type}</td>
+                    <td className="sub mono">{r.scope_id || '—'}</td>
+                    <td className="mono">{r.subject_type}:{r.subject_id.slice(0, 8)}…</td>
+                    <td>{r.role_name}</td>
+                  </tr>
+                ))}
+                {grants.length === 0 && (
+                  <tr className="empty-row">
+                    <td colSpan={4}>No grants</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          <h3 className="settings-h" style={{ marginTop: 24 }}>
+            Org roles
+          </h3>
+          <div className="tbl-wrap">
+            <table className="tbl">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Built-in</th>
+                  <th>Permissions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {roles.map((r) => (
+                  <tr key={r.id}>
+                    <td>{r.name}</td>
+                    <td>{r.builtin ? 'Yes' : 'No'}</td>
+                    <td>{r.permissions.length}</td>
+                  </tr>
+                ))}
+                {roles.length === 0 && (
+                  <tr className="empty-row">
+                    <td colSpan={3}>No roles</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -83,19 +126,22 @@ function OrgBilling() {
   const toast = useToast();
   const [data, setData] = useState<BillingSummary | null>(null);
   const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
   const [planName, setPlanName] = useState('');
   const load = useCallback(async () => {
     setLoading(true);
+    setErr('');
     try {
       const b = await get<BillingSummary>('/org/billing');
       setData(b);
       setPlanName(b.plan?.name || '');
     } catch (e: any) {
-      toast(e.message, 'error');
+      setErr(e.message || 'Could not load billing');
+      setData(null);
     } finally {
       setLoading(false);
     }
-  }, [toast]);
+  }, []);
   useEffect(() => {
     load();
   }, [load]);
@@ -112,11 +158,12 @@ function OrgBilling() {
 
   return (
     <div className="pg">
-      <PageH title="Billing" sub="Plan and usage for this organization (no payment provider yet)." />
+      <PageH title="Billing" sub="Plan and usage for this organization." />
+      {err ? <ShellErr message={err} onRetry={load} /> : null}
       {loading ? (
-        <p className="muted">Loading…</p>
+        <ShellLoading rows={4} />
       ) : !data?.plan || data.plan.status === 'none' ? (
-        <p className="muted">No plan yet. Usage is metered on the control plane; invoices and payment methods are not enabled.</p>
+        <div className="empty">No plan yet.</div>
       ) : (
         <p>
           Plan: <b>{data.plan.name}</b> ({data.plan.status})
@@ -125,23 +172,31 @@ function OrgBilling() {
       {data?.usage?.totals?.length ? (
         <>
           <h3 className="settings-h">Usage (last {data.usage.window_days} days)</h3>
-          <Table
-            size="small"
-            rowKey="meter"
-            pagination={false}
-            dataSource={data.usage.totals}
-            columns={[
-              { title: 'Meter', dataIndex: 'meter' },
-              { title: 'Total', dataIndex: 'value' },
-            ]}
-          />
+          <div className="tbl-wrap">
+            <table className="tbl">
+              <thead>
+                <tr>
+                  <th>Meter</th>
+                  <th>Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.usage.totals.map((row) => (
+                  <tr key={row.meter}>
+                    <td className="mono">{row.meter}</td>
+                    <td>{row.value}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </>
       ) : null}
       <h3 className="settings-h" style={{ marginTop: 24 }}>
         Plan label
       </h3>
       <p className="muted">Owners can store a display name until checkout exists.</p>
-      <div style={{ display: 'flex', gap: 8, maxWidth: 420 }}>
+      <div style={{ display: 'flex', gap: 8, maxWidth: 420, flexWrap: 'wrap' }}>
         <Input value={planName} onChange={(e) => setPlanName(e.target.value)} placeholder="e.g. Team" disabled={!canOrg('billing:manage')} />
         <Button type="primary" onClick={savePlan} disabled={!canOrg('billing:manage')}>
           Save

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { get } from '../api';
 import { I } from '../icons';
 import { useShell } from '../shell';
-import { PageH, ago } from '../util';
+import { PageH, ShellLoading, ago } from '../util';
 import { AppCard } from './catalog';
 
 const ACTION_ICON: Record<string, string> = { app: 'bolt', grant: 'share', scim: 'sync', user: 'user', group: 'users', role: 'shield', sso: 'shield', auth: 'key' };
@@ -21,7 +21,9 @@ function greeting() {
 export function Home() {
   const { me, ws, apps, sidebar, can, openPalette, newApp } = useShell();
   const [activity, setActivity] = useState<{ icon: string; text: React.ReactNode; who: string; at: string }[]>([]);
+  const [activityLoading, setActivityLoading] = useState(true);
   useEffect(() => {
+    setActivityLoading(true);
     const fromApps = () =>
       apps
         .slice()
@@ -30,6 +32,7 @@ export function Home() {
         .map((a) => ({ icon: 'bolt', text: `${a.name} v${a.version} published`, who: a.owner_name, at: a.published_at }));
     if (!can('workspaces:update')) {
       setActivity(fromApps());
+      setActivityLoading(false);
       return;
     }
     get(`/workspaces/${ws.slug}/audit`)
@@ -44,7 +47,8 @@ export function Home() {
           })),
         );
       })
-      .catch(() => setActivity(fromApps()));
+      .catch(() => setActivity(fromApps()))
+      .finally(() => setActivityLoading(false));
   }, [ws.slug, apps, can]);
   const pinned = sidebar.filter((s) => s.type === 'app').map((s) => apps.find((a) => a.slug === s.ref)).filter(Boolean);
   const first = me.user.name.split(' ')[0];
@@ -69,15 +73,23 @@ export function Home() {
           </>
         }
       />
-      <div style={{ fontSize: 12, color: 'var(--tx3)', fontWeight: 550, marginBottom: 8 }}>Pinned</div>
+      <div className="sect-h" style={{ marginTop: 0 }}>Pinned</div>
       <div className="cards" style={{ marginBottom: 18 }}>
-        {pinned.length ? pinned.map((a: any) => <AppCard key={a.slug} app={a} />) : <div className="empty" style={{ gridColumn: '1/-1' }}>No pinned apps. Pin apps from the catalog to keep them in your sidebar.</div>}
+        {pinned.length ? (
+          pinned.map((a: any) => <AppCard key={a.slug} app={a} />)
+        ) : (
+          <div className="empty" style={{ gridColumn: '1/-1' }}>
+            No pinned apps. Pin apps from the catalog to keep them in your sidebar.
+          </div>
+        )}
       </div>
       <div className="hgrid">
         <div className="panel">
           <h3>Recent activity</h3>
           <p className="ds">{can('workspaces:update') ? 'Audit log for this workspace' : 'Recently published apps'}</p>
-          {activity.length ? (
+          {activityLoading ? (
+            <ShellLoading rows={3} />
+          ) : activity.length ? (
             activity.map((r, i) => (
               <div className="act" key={i}>
                 <I n={r.icon} style={{ color: 'var(--tx3)' }} />
@@ -89,7 +101,9 @@ export function Home() {
               </div>
             ))
           ) : (
-            <div className="mini">Nothing yet</div>
+            <div className="empty" style={{ padding: 16, marginTop: 4 }}>
+              Nothing yet
+            </div>
           )}
         </div>
         <div className="panel">

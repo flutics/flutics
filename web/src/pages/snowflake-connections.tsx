@@ -4,7 +4,7 @@ import { del, get, post, put } from '../api';
 import { I } from '../icons';
 import { useShell } from '../shell';
 import { adminConnectAndTestURL, connectedParam, snowflakeConnectURL, snowflakeRedirectURL, SF_CONNECTED_PARAM, userConnectAndTestURL, userConnectURL, warehouseOptions, workspaceOptions, type WorkspaceLite } from '../snowflakeConn';
-import { copy, useToast } from '../util';
+import { PageH, ShellErr, ShellLoading, copy, useToast } from '../util';
 
 type AdminConn = {
   id: string;
@@ -43,9 +43,9 @@ type TestResult = { ok: boolean; current_user?: string; current_role?: string; c
 function TestResultLine({ r }: { r?: TestResult }) {
   if (!r) return null;
   if (r.busy) return <div className="muted">Testing…</div>;
-  if (!r.ok) return <div style={{ color: 'var(--err, #c0392b)' }}>Test failed: {r.error}</div>;
+  if (!r.ok) return <div style={{ color: 'var(--red)' }}>Test failed: {r.error}</div>;
   return (
-    <div className="mono" style={{ color: 'var(--ok, #2e7d32)' }}>
+    <div className="mono" style={{ color: 'var(--ac2)' }}>
       OK · user {r.current_user || '—'} · role {r.current_role || '—'} · warehouse {r.current_warehouse || '—'}
     </div>
   );
@@ -96,7 +96,20 @@ export function InstanceConnectionsAdmin() {
   const [workspaces, setWorkspaces] = useState<WorkspaceLite[]>([]);
   const [whFetched, setWhFetched] = useState<string[]>([]);
   const [whNote, setWhNote] = useState('');
-  const load = useCallback(async () => setList(await get('/admin/connections')), []);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
+  const load = useCallback(async () => {
+    setLoading(true);
+    setErr('');
+    try {
+      setList(await get('/admin/connections'));
+    } catch (e: any) {
+      setErr(e.message || 'Could not load connections');
+      setList(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
   useEffect(() => {
     load();
     get('/admin/workspaces')
@@ -121,7 +134,7 @@ export function InstanceConnectionsAdmin() {
         setWhNote(snowflakeConnectURL(e) ? 'Use Connect & test on this connection to sign in to Snowflake and load warehouses. You can still type names.' : `Could not load warehouses: ${e.message}`),
       );
   }, [formId, formOpen]);
-  const redirectURL = snowflakeRedirectURL(list, window.location.origin);
+  const redirectURL = snowflakeRedirectURL(list ?? [], window.location.origin);
   const save = async () => {
     if (!form?.name?.trim() || !form.account?.trim()) return;
     setBusy(true);
@@ -154,20 +167,28 @@ export function InstanceConnectionsAdmin() {
   }, []);
   // Back from "Connect & test": run the test once and drop the marker from the URL.
   useConnectedReturnTest(test);
-  if (!list) return null;
   const set = (p: Partial<typeof form>) => setForm({ ...form!, ...p });
   return (
-    <>
-      <div className="pg-h" style={{ marginBottom: 10 }}>
-        <p style={{ margin: 0 }}>Global Snowflake connections. Workspaces opt in under Settings → Workspace → Connections.</p>
-        <button className="btn p" onClick={() => setForm(emptyAdmin())}>
-          <I n="plus" /> Add connection
-        </button>
-      </div>
+  <div className="pg">
+      <PageH
+        title="Connections"
+        sub="Global Snowflake connections."
+        right={
+          <button type="button" className="btn p" onClick={() => setForm(emptyAdmin())} disabled={!list}>
+            <I n="plus" /> Add connection
+          </button>
+        }
+      />
+      {err ? <ShellErr message={err} onRetry={load} /> : null}
+      {loading ? (
+        <ShellLoading rows={4} />
+      ) : list ? (
+      <>
       <div className="fld" style={{ marginBottom: 12 }}>
         <label>OAuth redirect URL (use as OAUTH_REDIRECT_URI in the Snowflake security integration)</label>
         <RedirectURL url={redirectURL} />
       </div>
+      <div className="tbl-wrap">
       <table className="tbl">
         <thead>
           <tr>
@@ -206,8 +227,14 @@ export function InstanceConnectionsAdmin() {
               </td>
             </tr>
           ))}
+          {list.length === 0 && (
+            <tr className="empty-row">
+              <td colSpan={5}>No connections</td>
+            </tr>
+          )}
         </tbody>
       </table>
+      </div>
       <Modal open={!!form} title={form?.id ? `Edit ${form.name}` : 'Add Snowflake connection'} onCancel={() => setForm(null)} onOk={save} confirmLoading={busy} width={640} destroyOnClose>
         {form && (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
@@ -314,7 +341,9 @@ export function InstanceConnectionsAdmin() {
           </div>
         )}
       </Modal>
-    </>
+      </>
+      ) : null}
+  </div>
   );
 }
 
@@ -335,16 +364,27 @@ type WSConn = {
 export function WorkspaceConnectionsAdmin() {
   const { ws } = useShell();
   const toast = useToast();
-  const [enabled, setEnabled] = useState<WSConn[]>([]);
+  const [enabled, setEnabled] = useState<WSConn[] | null>(null);
   const [available, setAvailable] = useState<AdminConn[]>([]);
   const [alias, setAlias] = useState('');
   const [pick, setPick] = useState<string | undefined>();
   const [requireGroup, setRequireGroup] = useState('');
   const [roles, setRoles] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
   const base = `/workspaces/${ws.slug}/connections`;
   const load = useCallback(async () => {
-    setEnabled(await get(base));
-    setAvailable(await get(`${base}/available`));
+    setLoading(true);
+    setErr('');
+    try {
+      setEnabled(await get(base));
+      setAvailable(await get(`${base}/available`));
+    } catch (e: any) {
+      setErr(e.message || 'Could not load connections');
+      setEnabled(null);
+    } finally {
+      setLoading(false);
+    }
   }, [base]);
   useEffect(() => {
     load();
@@ -389,9 +429,15 @@ export function WorkspaceConnectionsAdmin() {
       },
     });
   return (
-    <>
-      <p>Snowflake connections enabled in {ws.name}. Instance admins register connections globally.</p>
-      <p className="ds">Test checks connection and authentication health with the configured default identity. It does not evaluate a particular app query's group gate or requested role.</p>
+    <div className="pg">
+      <PageH title="Connections" sub={`Snowflake in ${ws.name}.`} />
+      {err ? <ShellErr message={err} onRetry={load} /> : null}
+      {loading ? (
+        <ShellLoading rows={4} />
+      ) : enabled ? (
+      <>
+      <p className="muted">Instance admins register connections globally.</p>
+      <div className="tbl-wrap">
       <table className="tbl">
         <thead>
           <tr>
@@ -416,18 +462,24 @@ export function WorkspaceConnectionsAdmin() {
               <td>
                 <TestResultLine r={results[c.id]} />
                 <div className="acts">
-                  <button className="btn sm gh" onClick={() => test(c.id)}>
+                  <button type="button" className="btn sm gh" onClick={() => test(c.id)}>
                     Test
                   </button>
-                  <button className="btn sm gh" onClick={() => disable(c.id)}>
+                  <button type="button" className="btn sm gh" onClick={() => disable(c.id)}>
                     Disable
                   </button>
                 </div>
               </td>
             </tr>
           ))}
+          {enabled.length === 0 && (
+            <tr className="empty-row">
+              <td colSpan={7}>No connections enabled</td>
+            </tr>
+          )}
         </tbody>
       </table>
+      </div>
       {available.length > 0 && (
         <div className="panel" style={{ marginTop: 16 }}>
           <h4 style={{ marginTop: 0 }}>Enable a connection</h4>
@@ -442,7 +494,9 @@ export function WorkspaceConnectionsAdmin() {
           </div>
         </div>
       )}
-    </>
+      </>
+      ) : null}
+    </div>
   );
 }
 
@@ -462,8 +516,21 @@ const MY_CONN_STATUS: Record<string, string> = { connected: 'Connected', not_con
 
 export function ProfileSnowflake() {
   const toast = useToast();
-  const [rows, setRows] = useState<MyConn[]>([]);
-  const load = useCallback(async () => setRows(await get('/me/snowflake/connections')), []);
+  const [rows, setRows] = useState<MyConn[] | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
+  const load = useCallback(async () => {
+    setLoading(true);
+    setErr('');
+    try {
+      setRows(await get('/me/snowflake/connections'));
+    } catch (e: any) {
+      setErr(e.message || 'Could not load connections');
+      setRows(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
   useEffect(() => {
     load();
   }, [load]);
@@ -480,15 +547,16 @@ export function ProfileSnowflake() {
     }
   };
   return (
-    <div className="panel" style={{ marginTop: 16 }}>
-      <h3 style={{ marginTop: 0 }}>My connections</h3>
-      <p className="ds">Data sources available to you in your workspaces. Your Snowflake sign-in is shared across workspaces using the same connection.</p>
-      {!rows.length ? (
-        <p className="ds">
-          No connections are enabled in your workspaces yet. An instance admin makes a connection available to a workspace (Settings → Instance → Connections), then a workspace admin enables it with an
-          alias (Settings → Workspace → Connections). It then shows up here.
-        </p>
+    <div className="pg">
+      <PageH title="My connections" sub="Snowflake sign-in for your workspaces." />
+      {err ? <ShellErr message={err} onRetry={load} /> : null}
+      {loading ? (
+        <ShellLoading rows={3} />
+      ) : rows ? (
+      !rows.length ? (
+        <div className="empty">No connections enabled in your workspaces yet.</div>
       ) : (
+        <div className="tbl-wrap">
         <table className="tbl">
           <thead>
             <tr>
@@ -527,7 +595,9 @@ export function ProfileSnowflake() {
             ))}
           </tbody>
         </table>
-      )}
+        </div>
+      )
+      ) : null}
     </div>
   );
 }

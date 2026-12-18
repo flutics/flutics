@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
+import { Alert, Button, Skeleton } from 'antd';
 import { I } from './icons';
 
 export const PALETTE = ['#6366f1', '#0ea5e9', '#f59e0b', '#10b981', '#ef4444', '#8b5cf6', '#64748b'];
@@ -123,9 +124,35 @@ export function PageH({ title, sub, right }: { title: ReactNode; sub?: ReactNode
         <h1>{title}</h1>
         {sub ? <p>{sub}</p> : null}
       </div>
-      <div style={{ display: 'flex', gap: 8 }}>{right}</div>
+      {right ? <div>{right}</div> : null}
     </div>
   );
+}
+
+export function ShellErr({ message, onRetry }: { message: string; onRetry?: () => void }) {
+  return (
+    <Alert
+      type="error"
+      message={message}
+      showIcon
+      style={{ marginBottom: 16 }}
+      action={
+        onRetry ? (
+          <Button size="small" onClick={onRetry}>
+            Retry
+          </Button>
+        ) : undefined
+      }
+    />
+  );
+}
+
+export function ShellLoading({ rows = 4 }: { rows?: number }) {
+  return <Skeleton active paragraph={{ rows }} />;
+}
+
+export function ShellEmpty({ children }: { children: ReactNode }) {
+  return <div className="empty">{children}</div>;
 }
 
 export function Seg<T extends string>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {

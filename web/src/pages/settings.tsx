@@ -6,7 +6,7 @@ import { I } from '../icons';
 import { useShell } from '../shell';
 import { useDebug } from '../debug';
 import { parseSSOEmailDomains } from '../ssoDomains';
-import { Cli, Seg, Switch, ago, fmtDate, useToast } from '../util';
+import { Cli, PageH, Seg, ShellErr, ShellLoading, Switch, ago, fmtDate, useToast } from '../util';
 import { SettingsLayout } from '../settings/layout';
 import { TokenManager } from '../settings/tokenManager';
 import '../settings/index';
@@ -140,11 +140,28 @@ export function AgentAccessAdmin() {
   const toast = useToast();
   const [s, setS] = useState<any>(null);
   const [apps, setApps] = useState<{ slug: string; name: string }[]>([]);
-  useEffect(() => {
-    get(`/workspaces/${ws.slug}/agent/settings`).then(setS);
-    get(`/w/${ws.slug}/apps`).then((r: any[]) => setApps((r || []).map((a) => ({ slug: a.slug, name: a.name }))));
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
+  const load = useCallback(async () => {
+    setLoading(true);
+    setErr('');
+    try {
+      const [settings, appList] = await Promise.all([
+        get(`/workspaces/${ws.slug}/agent/settings`),
+        get(`/w/${ws.slug}/apps`),
+      ]);
+      setS(settings);
+      setApps((appList || []).map((a: any) => ({ slug: a.slug, name: a.name })));
+    } catch (e: any) {
+      setErr(e.message || 'Could not load agent access settings');
+      setS(null);
+    } finally {
+      setLoading(false);
+    }
   }, [ws.slug]);
-  if (!s) return null;
+  useEffect(() => {
+    load();
+  }, [load]);
   const save = async (next: any) => {
     const r = await put(`/workspaces/${ws.slug}/agent/settings`, next);
     setS(r);
@@ -153,6 +170,12 @@ export function AgentAccessAdmin() {
   const appOn = (slug: string) => s.apps?.[slug] !== false;
   const setApp = (slug: string, on: boolean) => save({ ...s, apps: { ...(s.apps || {}), [slug]: on } });
   return (
+    <div className="pg">
+      <PageH title="Agent access" sub="MCP limits for this workspace." />
+      {err ? <ShellErr message={err} onRetry={load} /> : null}
+      {loading ? (
+        <ShellLoading rows={4} />
+      ) : s ? (
     <div className="panel" style={{ maxWidth: 720 }}>
       <p className="ds" style={{ marginBottom: 12 }}>
         MCP clients act as the signed-in user. These switches cap what any agent can reach here; the manifest's agent flags still apply.
@@ -179,6 +202,7 @@ export function AgentAccessAdmin() {
         />
       </div>
       {apps.length > 0 && (
+        <div className="tbl-wrap">
         <table className="tbl" style={{ marginTop: 12 }}>
           <thead>
             <tr><th>App</th><th style={{ width: 120 }}>Agents</th></tr>
@@ -192,7 +216,10 @@ export function AgentAccessAdmin() {
             ))}
           </tbody>
         </table>
+        </div>
       )}
+    </div>
+      ) : null}
     </div>
   );
 }
@@ -353,7 +380,20 @@ function Appearance() {
 function ConnectedApps() {
   const toast = useToast();
   const [grants, setGrants] = useState<any[]>([]);
-  const load = useCallback(async () => setGrants(await get('/me/oauth/grants')), []);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
+  const load = useCallback(async () => {
+    setLoading(true);
+    setErr('');
+    try {
+      setGrants(await get('/me/oauth/grants'));
+    } catch (e: any) {
+      setErr(e.message || 'Could not load connected apps');
+      setGrants([]);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
   useEffect(() => {
     load();
   }, [load]);
@@ -363,8 +403,13 @@ function ConnectedApps() {
     load();
   };
   return (
-    <>
-      <p className="ds" style={{ marginBottom: 12 }}>Apps that can access Flutics on your behalf via OAuth (ChatGPT, Grok, Claude, …).</p>
+    <div className="pg">
+      <PageH title="Connected apps" sub="OAuth access for external clients." />
+      {err ? <ShellErr message={err} onRetry={load} /> : null}
+      {loading ? (
+        <ShellLoading rows={3} />
+      ) : (
+      <div className="tbl-wrap">
       <table className="tbl">
         <thead>
           <tr>
@@ -392,19 +437,34 @@ function ConnectedApps() {
           )}
         </tbody>
       </table>
-    </>
+      </div>
+      )}
+    </div>
   );
 }
 
 function OAuthAdmin() {
   const toast = useToast();
-  const [data, setData] = useState<{ clients: any[]; dcr_enabled: boolean }>({ clients: [], dcr_enabled: true });
+  const [data, setData] = useState<{ clients: any[]; dcr_enabled: boolean } | null>(null);
+  const [err, setErr] = useState('');
   const [form, setForm] = useState<{ id: string; name: string; redirect_uris: string } | null>(null);
   const [secret, setSecret] = useState<string | null>(null);
-  const reload = () => get('/admin/oauth/clients').then(setData);
+  const [loading, setLoading] = useState(true);
+  const reload = useCallback(async () => {
+    setLoading(true);
+    setErr('');
+    try {
+      setData(await get('/admin/oauth/clients'));
+    } catch (e: any) {
+      setErr(e.message || 'Could not load OAuth clients');
+      setData(null);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
   useEffect(() => {
     reload();
-  }, []);
+  }, [reload]);
   const saveDcr = async (on: boolean) => {
     await put('/admin/oauth/settings', { dcr_enabled: on });
     toast('Saved');
@@ -417,7 +477,18 @@ function OAuthAdmin() {
     setForm(null);
     reload();
   };
+  if (loading) return <ShellLoading rows={4} />;
+  if (!data) {
+    return (
+      <div className="pg">
+        <PageH title="OAuth clients" sub="Registered clients and dynamic registration." />
+        <ShellErr message={err || 'Could not load OAuth clients'} onRetry={reload} />
+      </div>
+    );
+  }
   return (
+    <div className="pg">
+      <PageH title="OAuth clients" sub="Registered clients and dynamic registration." />
     <div className="panel" style={{ maxWidth: 900 }}>
       <div className="srow">
         <div className="l"><b>Open dynamic registration</b><span>Let remote clients register via RFC 7591</span></div>
@@ -433,6 +504,7 @@ function OAuthAdmin() {
         <span>Registered clients</span>
         <button type="button" className="btn p" onClick={() => setForm({ id: '', name: '', redirect_uris: 'http://localhost:9999/cb' })}>Register client</button>
       </div>
+      <div className="tbl-wrap">
       <table className="tbl">
         <thead><tr><th>Name</th><th>Client ID</th><th>Redirects</th><th></th></tr></thead>
         <tbody>
@@ -446,8 +518,14 @@ function OAuthAdmin() {
               </td>
             </tr>
           ))}
+          {data.clients.length === 0 && (
+            <tr className="empty-row">
+              <td colSpan={4}>No clients</td>
+            </tr>
+          )}
         </tbody>
       </table>
+      </div>
       <Modal title="Register OAuth client" open={!!form} onCancel={() => setForm(null)} onOk={create} okText="Create">
         {form && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -458,23 +536,27 @@ function OAuthAdmin() {
         )}
       </Modal>
     </div>
+    </div>
   );
 }
 
 function Tokens() {
   const { ws } = useShell();
   return (
-    <TokenManager
-      listPath="/me/tokens"
-      createPath="/me/tokens"
-      deletePath={(id) => `/me/tokens/${id}`}
-      blurb="Personal tokens for the CLI, CI and MCP clients."
-      createLabel="Create token"
-      withWorkspace
-      withExpiry
-      defaultWorkspace={ws.slug}
-      defaultScopes={['apps:read', 'apps:create', 'apps:update']}
-    />
+    <div className="pg">
+      <PageH title="API tokens" sub="Personal tokens for the CLI, CI and MCP clients." />
+      <TokenManager
+        listPath="/me/tokens"
+        createPath="/me/tokens"
+        deletePath={(id) => `/me/tokens/${id}`}
+        blurb=""
+        createLabel="Create token"
+        withWorkspace
+        withExpiry
+        defaultWorkspace={ws.slug}
+        defaultScopes={['apps:read', 'apps:create', 'apps:update']}
+      />
+    </div>
   );
 }
 
@@ -485,15 +567,26 @@ function SSO() {
   const [oidc, setOidc] = useState<any>(null);
   const [scimToken, setScimToken] = useState<string | null>(null);
   const [scimDays, setScimDays] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
   const load = useCallback(async () => {
-    const c = await get(`/workspaces/${ws.slug}/sso`);
-    setCfg(c);
-    setOidc({ ...c.oidc, client_secret: '' });
+    setLoading(true);
+    setErr('');
+    try {
+      const c = await get(`/workspaces/${ws.slug}/sso`);
+      setCfg(c);
+      setOidc({ ...c.oidc, client_secret: '' });
+    } catch (e: any) {
+      setErr(e.message || 'Could not load SSO settings');
+      setCfg(null);
+      setOidc(null);
+    } finally {
+      setLoading(false);
+    }
   }, [ws.slug]);
   useEffect(() => {
     load();
   }, [load]);
-  if (!cfg || !oidc) return null;
   const save = async (next = oidc) => {
     try {
       const c = await put(`/workspaces/${ws.slug}/sso`, next);
@@ -517,8 +610,14 @@ function SSO() {
     toast('SCIM token revoked');
     load();
   };
-  const active = cfg.oidc.enabled && cfg.oidc.issuer;
+  const active = cfg?.oidc?.enabled && cfg?.oidc?.issuer;
   return (
+    <div className="pg">
+      <PageH title="Single sign-on & SCIM" sub="OpenID Connect sign-in and directory provisioning." />
+      {err ? <ShellErr message={err} onRetry={load} /> : null}
+      {loading ? (
+        <ShellLoading rows={5} />
+      ) : cfg && oidc ? (
     <div className="split">
       <div className="panel">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -613,6 +712,7 @@ function SSO() {
             <Cli text={scimToken} />
           </div>
         )}
+        <div className="tbl-wrap">
         <table className="tbl" style={{ marginBottom: 12 }}>
           <thead>
             <tr>
@@ -644,19 +744,22 @@ function SSO() {
             )}
           </tbody>
         </table>
+        </div>
         <div className="fld" style={{ marginBottom: 12, maxWidth: 200 }}>
           <label>Optional expiry (days)</label>
           <Input placeholder="Never" value={scimDays} onChange={(e) => setScimDays(e.target.value)} />
         </div>
-        <button className="btn sm" onClick={newScim}>
+        <button className="btn sm" type="button" onClick={newScim}>
           <I n="key" />
           {cfg.scim_tokens.length ? 'Rotate token' : 'Generate token'}
         </button>
-        <div style={{ marginTop: 14, fontSize: 12, color: 'var(--tx3)' }}>
+        <p className="muted" style={{ marginTop: 14 }}>
           Works with Microsoft Entra ID, Okta and any SCIM 2.0 directory. For Google Workspace without SCIM, use OIDC groups above and/or directory sync below.
-        </div>
+        </p>
       </div>
       <GoogleDirectorySync />
+    </div>
+      ) : null}
     </div>
   );
 }
@@ -666,15 +769,28 @@ function GoogleDirectorySync() {
   const toast = useToast();
   const [cfg, setCfg] = useState<any>(null);
   const [draft, setDraft] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
   const load = useCallback(async () => {
-    const c = await get(`/workspaces/${ws.slug}/directory-sync`);
-    setCfg(c);
-    setDraft({ ...c, credentials: '' });
+    setLoading(true);
+    setErr('');
+    try {
+      const c = await get(`/workspaces/${ws.slug}/directory-sync`);
+      setCfg(c);
+      setDraft({ ...c, credentials: '' });
+    } catch (e: any) {
+      setErr(e.message || 'Could not load directory sync settings');
+      setCfg(null);
+      setDraft(null);
+    } finally {
+      setLoading(false);
+    }
   }, [ws.slug]);
   useEffect(() => {
     load();
   }, [load]);
-  if (!cfg || !draft) return null;
+  if (loading) return <ShellLoading rows={3} />;
+  if (!cfg || !draft) return <ShellErr message={err || 'Could not load directory sync settings'} onRetry={load} />;
   const save = async () => {
     try {
       const c = await put(`/workspaces/${ws.slug}/directory-sync`, draft);
@@ -1353,10 +1469,9 @@ function WorkspaceGeneralAdmin() {
     }
   };
   return (
+    <div className="pg">
+      <PageH title="General" sub="Workspace name, sharing, and appearance in the shell." />
     <div className="panel" style={{ maxWidth: 620 }}>
-      <p style={{ color: 'var(--tx3)', fontSize: 12.5, marginTop: 0 }}>
-        Workspace display name and optional icon or accent color in the shell switcher. Company branding is configured under Instance → Company &amp; branding.
-      </p>
       <div className="srow">
         <div className="l">
           <b>Display name</b>
@@ -1412,6 +1527,7 @@ function WorkspaceGeneralAdmin() {
       <button type="button" className="btn p" onClick={saveBranding} style={{ marginTop: 8 }}>
         Save appearance
       </button>
+    </div>
     </div>
   );
 }

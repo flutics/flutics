@@ -5,7 +5,6 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 // The SDK registers window listeners at import; stub them for node.
 (globalThis as any).window = { addEventListener() {}, parent: { postMessage() {} }, location: { href: '' } };
-// @ts-ignore plain JS module
 const { ChartView } = await import('../toolchain/sdk.js');
 
 const rows = [
@@ -41,7 +40,6 @@ describe('SDK ChartView', () => {
 
 describe('SDK DownloadPdf', () => {
   it('renders a button with a default label', () => {
-    // @ts-ignore plain JS module
     return import('../toolchain/sdk.js').then(({ DownloadPdf }) => {
       const html = renderToStaticMarkup(createElement(DownloadPdf, { document: 'quote', record: 'r1' }));
       assert.match(html, /<button/);
