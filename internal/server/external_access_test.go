@@ -176,7 +176,7 @@ func TestAnonymousRTRateLimit(t *testing.T) {
 	c.bearer = tok
 	path := scopedAppAPI("ws-a", "fixture-public-form", "/queries/ping")
 	var last int
-	for i := 0; i < 1000; i++ {
+	for i := 0; i < 500; i++ { // stays below the 600/min per-user limit so the 429 is the public 120/min one
 		last = c.do("POST", path, map[string]any{}, nil)
 		if last == 429 {
 			break
