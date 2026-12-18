@@ -51,7 +51,7 @@ body.dark, .mk[data-theme="dark"]{
 .ws .logo{width:24px;height:24px;border-radius:7px;background:linear-gradient(135deg,#10b981,#047857);color:#fff;display:grid;place-items:center;font-weight:700;font-size:12px}
 .ws .nm{font-weight:600;font-size:13px;line-height:1.1}.ws .sb{font-size:11px;color:var(--tx3)}
 .ws .chev{margin-left:auto;color:var(--tx3)}
-.ws-menu{position:absolute;top:52px;left:10px;width:212px;background:var(--panel);border:1px solid var(--bd);border-radius:10px;box-shadow:var(--shadow);padding:5px;z-index:30;display:none}
+.ws-menu{position:absolute;top:calc(100% + 4px);left:0;width:212px;background:var(--panel);border:1px solid var(--bd);border-radius:10px;box-shadow:var(--shadow);padding:5px;z-index:30;display:none}
 .ws-menu.open{display:block}
 .ws-menu .h{font-size:11px;color:var(--tx3);padding:6px 8px 4px}
 .mi,.mi:visited,a.mi,a.mi:visited{display:flex;align-items:center;gap:9px;width:100%;border:0;background:transparent;text-align:left;padding:7px 8px;border-radius:6px;color:var(--tx2);text-decoration:none;box-sizing:border-box}

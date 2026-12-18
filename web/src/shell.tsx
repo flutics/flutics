@@ -629,7 +629,16 @@ function Sidebar({ navOpen, onNavClose, tabApps, activeApp }: { navOpen?: boolea
           <AppTabList tabApps={tabApps} active={activeApp || null} onPick={closeNav} className="tabs mob-tab-list" />
         </div>
       )}
-      <button className="ws" onClick={() => setMenu(!menu)}>
+      <div style={{ position: 'relative' }}>
+      <button
+        type="button"
+        id="ws-switcher"
+        className="ws"
+        aria-haspopup="menu"
+        aria-expanded={menu}
+        aria-controls="ws-switcher-menu"
+        onClick={() => setMenu(!menu)}
+      >
         <span className="logo">{switchLogo ? <img src={switchLogo} alt="" width={22} height={22} style={{ borderRadius: 5, objectFit: 'cover' }} /> : logo(ws.name)}</span>
         <span>
           <div className="nm">{ws.name}</div>
@@ -641,11 +650,11 @@ function Sidebar({ navOpen, onNavClose, tabApps, activeApp }: { navOpen?: boolea
           <I n="updown" />
         </span>
       </button>
-      <div className={'ws-menu pop' + (menu ? ' open' : '')}>
+      <div id="ws-switcher-menu" role="menu" className={'ws-menu pop' + (menu ? ' open' : '')}>
         <div className="h">Workspaces</div>
         {me.workspaces.map((w) =>
           w.slug === ws.slug ? (
-            <button key={w.id} type="button" className="mi" onClick={() => setMenu(false)}>
+            <button key={w.id} type="button" role="menuitem" className="mi" onClick={() => setMenu(false)}>
               <span className="logo" style={{ width: 20, height: 20, borderRadius: 6, background: 'linear-gradient(135deg,#10b981,#047857)', color: '#fff', display: 'grid', placeItems: 'center', fontSize: 10, fontWeight: 700 }}>
                 {logo(w.name)}
               </span>
@@ -657,6 +666,7 @@ function Sidebar({ navOpen, onNavClose, tabApps, activeApp }: { navOpen?: boolea
           ) : (
             <ShellLink
               key={w.id}
+              role="menuitem"
               className="mi"
               to={`/w/${w.slug}/home`}
               onPlainClick={() => setMenu(false)}
@@ -672,6 +682,8 @@ function Sidebar({ navOpen, onNavClose, tabApps, activeApp }: { navOpen?: boolea
           <>
             <div style={{ borderTop: '1px solid var(--bd)', margin: '5px 0' }} />
             <button
+              type="button"
+              role="menuitem"
               className="mi"
               onClick={() => {
                 setMenu(false);
@@ -683,6 +695,7 @@ function Sidebar({ navOpen, onNavClose, tabApps, activeApp }: { navOpen?: boolea
             </button>
           </>
         )}
+      </div>
       </div>
       <nav className="nav">
         <div className="sec" style={{ paddingTop: 4 }}>

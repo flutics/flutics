@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, Drawer, Form, Grid, Select, Skeleton, Table, Tag } from 'antd';
-import { get, post } from '../../api';
+import { Alert, Button, Drawer, Form, Grid, Popconfirm, Select, Skeleton, Table, Tag } from 'antd';
+import { del, get, post } from '../../api';
 import { registerSettingsPage } from '../registry';
 import { useShell } from '../../shell';
 import { AppIcon, PageH, Seg, useToast } from '../../util';
@@ -100,6 +100,7 @@ function MarketplacePage() {
   const [installVer, setInstallVer] = useState<string | undefined>();
   const [installWs, setInstallWs] = useState<string | undefined>();
   const [submitting, setSubmitting] = useState(false);
+  const [rowBusy, setRowBusy] = useState<string | null>(null);
   const [bundleResult, setBundleResult] = useState<BundleInstallResult | null>(null);
   const loadGen = useRef(0);
   const detailGen = useRef(0);
@@ -217,17 +218,46 @@ function MarketplacePage() {
   const publisherWeb = safePublisherWebsite(detail?.listing.publisher.website_url);
   const publisherEmail = safePublisherEmail(detail?.listing.publisher.support_email);
 
-  const doInstall = async () => {
-    if (!detail || !installWs || !installVer || submitting || installAction.disabled) return;
+  const refetchDetail = useCallback(async () => {
+    if (!detailRow) return;
+    const gen = detailGen.current;
+    setDetailErr('');
+    try {
+      const d = await get<ListingDetail>(
+        `/org/marketplace/listings/${encodeURIComponent(detailRow.publisher)}/${encodeURIComponent(detailRow.slug)}`,
+      );
+      if (gen !== detailGen.current) return;
+      setDetail(d);
+    } catch (e: any) {
+      if (gen !== detailGen.current) return;
+      const msg = e.message || 'Could not load listing';
+      setDetailErr(msg);
+      toast(msg, 'error');
+    }
+  }, [detailRow, toast]);
+
+  const doInstall = async (opts?: { workspace?: string; version?: string; stayOpen?: boolean }) => {
+    const wsSlug = opts?.workspace ?? installWs;
+    const ver = opts?.version ?? installVer;
+    if (!detail || !wsSlug || !ver || submitting || rowBusy) return;
+    if (!opts && installAction.disabled) return;
+    const installedRow = detail.installed?.find((i) => i.workspace === wsSlug);
+    if (opts && !isBundle && installedRow?.version === ver) return;
+
+    const isUpdate = !isBundle && installedRow && semverLessMP(installedRow.version, ver);
+    const isChange = !isBundle && installedRow && installedRow.version !== ver && !isUpdate;
+
     setSubmitting(true);
     setDetailErr('');
     setBundleResult(null);
+    if (opts?.workspace) setInstallWs(opts.workspace);
+    if (opts?.version) setInstallVer(opts.version);
     try {
       const res = await post<BundleInstallResult | Record<string, unknown>>('/org/marketplace/install', {
         publisher: detail.listing.publisher.slug,
         slug: detail.listing.slug,
-        version: installVer,
-        workspace: installWs,
+        version: ver,
+        workspace: wsSlug,
       });
       if (res && (res as BundleInstallResult).kind === 'bundle') {
         const br = res as BundleInstallResult;
@@ -235,21 +265,38 @@ function MarketplacePage() {
         toast(br.ok ? 'Bundle installed' : 'Bundle install finished with errors', br.ok ? 'success' : 'error');
         if (br.ok) load();
       } else {
-        toast(
-          installAction.label === 'Update'
-            ? 'App updated'
-            : installAction.label === 'Change version'
-              ? 'App version changed'
-              : 'App installed',
-        );
-        setInstallOpen(false);
-        load();
+        toast(isUpdate ? 'App updated' : isChange ? 'App version changed' : 'App installed');
+        if (opts?.stayOpen) {
+          await refetchDetail();
+          load();
+        } else {
+          setInstallOpen(false);
+          load();
+        }
       }
     } catch (e: any) {
       setDetailErr(e.message || 'Install failed');
       toast(e.message, 'error');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const doUninstall = async (workspace: string) => {
+    if (!detail || submitting || rowBusy) return;
+    setRowBusy(workspace);
+    setDetailErr('');
+    try {
+      await del(`/w/${workspace}/apps/${detail.listing.slug}`);
+      toast('App uninstalled');
+      await refetchDetail();
+      load();
+    } catch (e: any) {
+      const msg = e.message || 'Uninstall failed';
+      setDetailErr(msg);
+      toast(msg, 'error');
+    } finally {
+      setRowBusy(null);
     }
   };
 
@@ -268,7 +315,7 @@ function MarketplacePage() {
       <div className="toolbar" style={{ flexWrap: 'wrap' }}>
         <input
           className="inp"
-          style={{ maxWidth: 320, flex: '1 1 200px' }}
+          style={narrow ? { flex: '1 1 100%' } : { maxWidth: 320, flex: '1 1 200px' }}
           placeholder="Search apps"
           value={q}
           onChange={(e) => setQ(e.target.value)}
@@ -369,6 +416,18 @@ function MarketplacePage() {
                 </div>
                 <div className="f">
                   <span className="v">{row.latest_version ? `v${row.latest_version}` : '—'}</span>
+                  {row.update_available ? (
+                    <button
+                      type="button"
+                      className="btn sm p"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openDetail(row);
+                      }}
+                    >
+                      Upgrade
+                    </button>
+                  ) : null}
                 </div>
               </div>
             );
@@ -388,7 +447,7 @@ function MarketplacePage() {
             block
             disabled={!canOrg('workspaces:update') || !detail || !installWs || !installVer || submitting || detailLoading || installAction.disabled}
             loading={submitting}
-            onClick={doInstall}
+            onClick={() => void doInstall()}
           >
             {installAction.label}
           </Button>
@@ -451,13 +510,53 @@ function MarketplacePage() {
             {!isBundle && detail.installed?.length ? (
               <div className="drawer-sec">
                 <h4>Installed on this cell</h4>
-                <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5 }}>
-                  {detail.installed.map((i) => (
-                    <li key={i.workspace}>
-                      {i.workspace} · v{i.version || '—'}
-                    </li>
-                  ))}
-                </ul>
+                {detail.installed.map((i) => {
+                  const latest = detail.listing.versions[0]?.version;
+                  const needsUpgrade = latest && semverLessMP(i.version, latest);
+                  const rowDisabled = submitting || rowBusy !== null;
+                  return (
+                    <div
+                      key={i.workspace}
+                      style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, fontSize: 12.5, flexWrap: 'wrap' }}
+                    >
+                      <span style={{ flex: '1 1 auto', minWidth: 0 }}>
+                        {i.workspace} · v{i.version || '—'}
+                        {needsUpgrade ? ` → v${latest}` : ''}
+                      </span>
+                      {needsUpgrade ? (
+                        <Button
+                          size="small"
+                          type="primary"
+                          disabled={rowDisabled}
+                          aria-label={`Upgrade ${detail.listing.name} in ${i.workspace}`}
+                          onClick={() =>
+                            void doInstall({ workspace: i.workspace, version: latest, stayOpen: true })
+                          }
+                        >
+                          Upgrade
+                        </Button>
+                      ) : null}
+                      {can('apps:delete') ? (
+                        <Popconfirm
+                          title={`Uninstall ${detail.listing.name} from ${i.workspace}?`}
+                          description="Drops its schema and data."
+                          okText="Uninstall"
+                          okButtonProps={{ danger: true }}
+                          onConfirm={() => void doUninstall(i.workspace)}
+                        >
+                          <Button
+                            size="small"
+                            danger
+                            disabled={rowDisabled}
+                            aria-label={`Uninstall ${detail.listing.name} from ${i.workspace}`}
+                          >
+                            Uninstall
+                          </Button>
+                        </Popconfirm>
+                      ) : null}
+                    </div>
+                  );
+                })}
               </div>
             ) : null}
             {bundleResult ? (
