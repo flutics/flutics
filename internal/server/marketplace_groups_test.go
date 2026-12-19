@@ -237,3 +237,18 @@ func TestMarketplaceListingGroupsPreview(t *testing.T) {
 		t.Fatalf("exists %+v", row)
 	}
 }
+
+func TestMarketplaceInvalidDeclaredGroupsCreateNothing(t *testing.T) {
+	e, f := marketplaceFakeEnv(t, true)
+	f.manifestYAML = mpManifestWithGroups("groups:\n  - name: Admin\n  - name: Finance Approvers\n")
+	admin := e.login("admin")
+	var res map[string]any
+	if st := admin.do("POST", "/api/v1/org/marketplace/install", map[string]any{
+		"publisher": "pub", "slug": "mp-shop", "workspace": "ws-a",
+	}, &res); st != 422 {
+		t.Fatalf("want 422, got %d %+v", st, res)
+	}
+	if g := orgGroupBySlug(t, e, "finance-approvers"); g != nil {
+		t.Fatalf("group created from a rejected manifest: %+v", g)
+	}
+}

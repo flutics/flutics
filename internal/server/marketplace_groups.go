@@ -71,8 +71,9 @@ func (s *Server) marketplaceCollectDeclaredGroups(ctx context.Context, cat marke
 				continue
 			}
 			m, err := manifest.Parse(mb.Manifest)
-			if err != nil {
-				continue
+			if err != nil || m.Slug != ref.Slug || m.Version != ref.Version ||
+				len(manifest.ValidateDeclaredGroups("groups", m.Groups)) > 0 {
+				continue // the install loop fails this member; never create groups for a manifest Publish would reject
 			}
 			parts = append(parts, m.Groups)
 		}
@@ -80,6 +81,9 @@ func (s *Server) marketplaceCollectDeclaredGroups(ctx context.Context, cat marke
 	}
 	m, err := manifest.Parse(bundle)
 	if err != nil {
+		return nil, &core.Error{Status: 422, Msg: err.Error()}
+	}
+	if err := manifest.DeclaredGroupsError(manifest.ValidateDeclaredGroups("groups", m.Groups)); err != nil {
 		return nil, &core.Error{Status: 422, Msg: err.Error()}
 	}
 	return manifest.MergeDeclaredGroups(m.Groups), nil
@@ -180,4 +184,22 @@ func (s *Server) marketplaceListingGroups(c *Ctx) error {
 		return err
 	}
 	return c.OK(map[string]any{"groups": marketplaceGroupPreviews(decls, have)})
+}
+
+// marketplaceEnsureMemberGroups creates a bundle member's declared groups right before it is
+// published, so a member whose pre-check fetch failed still gets its groups (or fails clearly).
+func (s *Server) marketplaceEnsureMemberGroups(c *Ctx, decls []manifest.GroupDecl, auditMeta map[string]any) error {
+	if len(decls) == 0 || len(manifest.ValidateDeclaredGroups("groups", decls)) > 0 {
+		return nil
+	}
+	ctx := c.R.Context()
+	have, err := s.orgGroupSlugExists(ctx)
+	if err != nil {
+		return err
+	}
+	if missing := marketplaceMissingGroupNames(decls, have); len(missing) > 0 && !c.Perms.Has(rbac.GroupsCreate) {
+		return &core.Error{Status: 403, Msg: fmt.Sprintf("requires %s to create groups: %s", rbac.GroupsCreate, strings.Join(missing, ", "))}
+	}
+	_, err = s.Svc.EnsureOrgGroups(ctx, c.P.UserID, decls, auditMeta)
+	return err
 }

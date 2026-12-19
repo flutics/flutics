@@ -505,6 +505,12 @@ func (s *Server) marketplaceInstallBundle(c *Ctx, cat marketplaceCatalog, wsID s
 			ok, stopped = false, true
 			continue
 		}
+		if err := s.marketplaceEnsureMemberGroups(c, m.Groups, auditMeta); err != nil {
+			rows[i].Status = "failed"
+			rows[i].Error = marketplaceSafeErr(err)
+			ok, stopped = false, true
+			continue
+		}
 		res, err := s.Svc.Publish(ctx, core.PublishInput{
 			WorkspaceID: wsID, ManifestYAML: mb.Manifest, Bundle: mb.Bundle,
 			ActorID: c.P.UserID, Perms: perms, Trigger: "marketplace",

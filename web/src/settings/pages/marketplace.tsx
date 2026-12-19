@@ -611,7 +611,7 @@ function MarketplacePage() {
                         <Button
                           size="small"
                           type="primary"
-                          disabled={rowDisabled}
+                          disabled={rowDisabled || groupInstallGate.blocked}
                           aria-label={`Upgrade ${detail.listing.name} in ${i.workspace}`}
                           onClick={() =>
                             void doInstall({ workspace: i.workspace, version: latest, stayOpen: true })
