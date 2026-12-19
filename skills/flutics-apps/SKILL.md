@@ -369,7 +369,11 @@ actions:
   because ties on a non-unique key can repeat or skip rows across pages.
 - `agent: {confirm: true}` on an action (or **Settings → Workspace → Agent
   access → Confirm destructive actions**) makes the server ask the MCP client
-  to confirm before running it.
+  to confirm before running it; clients without elicitation should ask the user
+  in chat and call `run_action` with `confirm=true`.
+- A `403 not_exposed` from `/agent/call` means the app needs `agent: all` (or
+  the item `agent: true`), workspace agent writes enabled, and an `agent:write`
+  token scope.
 - Imported actions are tools of the importing app (for example
   `<app>__crm__create_deal`). Both apps must allow it: the importer needs
   `agent: all`, and the exporter must expose the action (`agent: all` or

@@ -50,6 +50,11 @@ func agentGroups(s *Server, c *Ctx) []string {
 	return id.Groups
 }
 
+func agentNotExposedErr() *core.Error {
+	return &core.Error{Status: 403, Code: "not_exposed",
+		Msg: "Not exposed to agents. Check: the app or item agent flag (agent: all or true), workspace agent access and writes, your token scopes (agent:read/agent:write, app scope) and permissions, and any required group."}
+}
+
 func toAgentSettings(in core.AgentSettings) agenttools.Settings {
 	return agenttools.Settings{
 		Enabled:            in.Enabled,
@@ -190,7 +195,7 @@ func (s *Server) agentCall(c *Ctx) error {
 	// scopes and confirmation as for local actions.
 	t := agenttools.Find(tools, app.Slug, kind, in.ID)
 	if t == nil {
-		return &core.Error{Status: 403, Code: "not_exposed", Msg: "this " + kind + " is not exposed to agents"}
+		return agentNotExposedErr()
 	}
 	if t.Confirm && !in.Confirmed {
 		return &core.Error{Status: 409, Code: "confirmation_required",
@@ -282,7 +287,7 @@ func (s *Server) agentUpload(c *Ctx) error {
 		return err
 	}
 	if agenttools.Find(tools, app.Slug, agenttools.Action, in.Action) == nil {
-		return &core.Error{Status: 403, Code: "not_exposed", Msg: "this action is not exposed to agents"}
+		return agentNotExposedErr()
 	}
 	if err := s.spendAgentBudget(c, settings); err != nil {
 		return err

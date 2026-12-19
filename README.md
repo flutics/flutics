@@ -508,8 +508,12 @@ a share cannot use it over MCP. Every action tool
 except `insert_data` carries `destructiveHint`. For a file argument, call
 `upload_file` (base64 content) and pass the returned id. `agent: {confirm: true}`
 (or **Confirm destructive actions** in settings) makes the server ask the MCP
-client to confirm before a write; clients without elicitation get an error that
-points at the shell. Add `description` to queries, actions and their args: they
+client to confirm before a write; clients without elicitation should ask the
+user in chat and call `run_action` again with `confirm=true` (bulk inserts:
+`import_csv`; many deletes: `run_query` for ids, then one delete action per id).
+Agent `403 not_exposed` means the app needs `agent: all` (or the item `agent:
+true`), workspace agent writes enabled, and an `agent:write` token scope. Add
+`description` to queries, actions and their args: they
 become the tool and argument descriptions, sanitized (markup and control
 characters removed, 500/300 characters max). `flutics validate` warns when an
 agent-exposed item has no description or an exposed query has no `order by`.
