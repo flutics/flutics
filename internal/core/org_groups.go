@@ -103,17 +103,18 @@ func (s *Service) EnsureOrgGroups(ctx context.Context, actorID string, decls []m
 		return nil, err
 	}
 	existing := map[string]bool{}
-	rows, err := s.DB.Query(ctx, `select slug from flutics.org_groups where org_id = $1`, oid.String())
+	rows, err := s.DB.Query(ctx, `select slug, name from flutics.org_groups where org_id = $1`, oid.String())
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
-		var slug string
-		if err := rows.Scan(&slug); err != nil {
+		var slug, gname string
+		if err := rows.Scan(&slug, &gname); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		existing[slug] = true
+		existing[strings.ToLower(strings.TrimSpace(slug))] = true
+		existing[strings.ToLower(strings.TrimSpace(gname))] = true
 	}
 	rows.Close()
 	out := &EnsureOrgGroupsResult{}
@@ -123,7 +124,7 @@ func (s *Service) EnsureOrgGroups(ctx context.Context, actorID string, decls []m
 			continue
 		}
 		slug := Slugify(name)
-		if existing[slug] {
+		if orgGroupDeclaredExists(name, slug, existing) {
 			out.Existing = append(out.Existing, name)
 			continue
 		}
@@ -133,14 +134,14 @@ func (s *Service) EnsureOrgGroups(ctx context.Context, actorID string, decls []m
 			values ($1,$2,$3,$4,'local') on conflict (org_id, slug) do nothing returning id::text`,
 			oid.String(), name, slug, desc).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
-			existing[slug] = true
+			markOrgGroupDeclaredExists(name, slug, existing)
 			out.Existing = append(out.Existing, name)
 			continue
 		}
 		if err != nil {
 			return nil, err
 		}
-		existing[slug] = true
+		markOrgGroupDeclaredExists(name, slug, existing)
 		out.Created = append(out.Created, name)
 		meta := map[string]any{"source": "marketplace"}
 		for k, v := range auditMeta {
@@ -149,6 +150,21 @@ func (s *Service) EnsureOrgGroups(ctx context.Context, actorID string, decls []m
 		s.Audit(ctx, "", actorID, "", "group.create", name, meta)
 	}
 	return out, nil
+}
+
+func orgGroupDeclaredExists(name, slug string, existing map[string]bool) bool {
+	if existing[strings.ToLower(strings.TrimSpace(name))] {
+		return true
+	}
+	if existing[strings.ToLower(strings.TrimSpace(slug))] {
+		return true
+	}
+	return false
+}
+
+func markOrgGroupDeclaredExists(name, slug string, existing map[string]bool) {
+	existing[strings.ToLower(strings.TrimSpace(name))] = true
+	existing[strings.ToLower(strings.TrimSpace(slug))] = true
 }
 
 // CreateOrgGroup inserts a local org group.

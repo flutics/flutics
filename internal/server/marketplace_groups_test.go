@@ -238,6 +238,36 @@ func TestMarketplaceListingGroupsPreview(t *testing.T) {
 	}
 }
 
+func TestMarketplaceGroupExistsByOrgGroupNameCaseInsensitive(t *testing.T) {
+	e, f := marketplaceFakeEnv(t, true)
+	if _, err := e.svc.UpsertOrgGroupFromDirectory(context.Background(), "Sales Team", "ext-12345", "scim", "ext-12345", false); err != nil {
+		t.Fatal(err)
+	}
+	f.manifestYAML = mpManifestWithGroups(`groups:
+  - name: sales team
+    description: Same name different slug
+`)
+	admin := e.login("admin")
+	var out map[string]any
+	if st := admin.do("GET", "/api/v1/org/marketplace/listings/pub/mp-shop/groups", nil, &out); st != 200 {
+		t.Fatalf("preview: %d", st)
+	}
+	rows, _ := out["groups"].([]any)
+	row, _ := rows[0].(map[string]any)
+	if row["exists"] != true {
+		t.Fatalf("preview exists: %+v", row)
+	}
+	var res map[string]any
+	if st := admin.do("POST", "/api/v1/org/marketplace/install", map[string]any{
+		"publisher": "pub", "slug": "mp-shop", "workspace": "ws-a",
+	}, &res); st != 200 && st != 201 {
+		t.Fatalf("install: %d %+v", st, res)
+	}
+	if res["groups_created"] != nil {
+		t.Fatalf("groups_created should be omitted: %+v", res["groups_created"])
+	}
+}
+
 func TestMarketplaceInvalidDeclaredGroupsCreateNothing(t *testing.T) {
 	e, f := marketplaceFakeEnv(t, true)
 	f.manifestYAML = mpManifestWithGroups("groups:\n  - name: Admin\n  - name: Finance Approvers\n")
