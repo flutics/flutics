@@ -23,6 +23,7 @@ type Manifest struct {
 	Owners         []string          `json:"owners,omitempty"`
 	Connections    []*Connection     `json:"connections,omitempty"`
 	Secrets        []*SecretRef      `json:"secrets,omitempty" yaml:"secrets"`
+	Groups         []GroupDecl       `json:"groups,omitempty" yaml:"groups"`
 	Sequences      []Sequence        `json:"sequences,omitempty" yaml:"sequences"`
 	StateMachines  []StateMachine    `json:"state_machines,omitempty"`
 	Tables         []*Table          `json:"tables"`

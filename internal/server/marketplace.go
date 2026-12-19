@@ -419,9 +419,16 @@ func (s *Server) marketplaceInstall(c *Ctx) error {
 		if bm.Slug != in.Slug || bm.Version != ver {
 			return &core.Error{Status: 422, Msg: "bundle manifest does not match listing reference"}
 		}
-		return s.marketplaceInstallBundle(c, cat, wsID, perms, bm)
+		return s.marketplaceInstallBundle(c, cat, wsID, perms, bm, map[string]any{
+			"publisher": in.Publisher, "listing": in.Slug, "version": ver,
+		})
 	}
 
+	auditMeta := map[string]any{"publisher": in.Publisher, "listing": in.Slug, "version": ver}
+	groupsCreated, err := s.marketplacePrepareDeclaredGroups(c, cat, bundle.Manifest, nil, auditMeta)
+	if err != nil {
+		return err
+	}
 	res, err := s.Svc.Publish(ctx, core.PublishInput{
 		WorkspaceID: wsID, ManifestYAML: bundle.Manifest, Bundle: bundle.Bundle,
 		ActorID: c.P.UserID, Perms: perms, Trigger: "marketplace",
@@ -430,11 +437,15 @@ func (s *Server) marketplaceInstall(c *Ctx) error {
 	if publishApplied(res, err) {
 		s.InvalidateAgentTools()
 	}
-	return publishResponse(c, res, err)
+	return marketplaceInstallJSON(c, res, err, groupsCreated)
 }
 
-func (s *Server) marketplaceInstallBundle(c *Ctx, cat marketplaceCatalog, wsID string, perms rbac.Set, bm *marketplace.BundleManifest) error {
+func (s *Server) marketplaceInstallBundle(c *Ctx, cat marketplaceCatalog, wsID string, perms rbac.Set, bm *marketplace.BundleManifest, auditMeta map[string]any) error {
 	ctx := c.R.Context()
+	groupsCreated, err := s.marketplacePrepareDeclaredGroups(c, cat, nil, bm, auditMeta)
+	if err != nil {
+		return err
+	}
 	rows := make([]bundleInstallAppRow, len(bm.Apps))
 	for i, ref := range bm.Apps {
 		rows[i] = bundleInstallAppRow{Publisher: ref.Publisher, Slug: ref.Slug, Version: ref.Version, Status: "not_run"}
@@ -518,7 +529,11 @@ func (s *Server) marketplaceInstallBundle(c *Ctx, cat marketplaceCatalog, wsID s
 	if anyInstalled {
 		s.InvalidateAgentTools()
 	}
-	return c.JSON(200, map[string]any{"kind": "bundle", "ok": ok, "apps": rows})
+	out := map[string]any{"kind": "bundle", "ok": ok, "apps": rows}
+	if len(groupsCreated) > 0 {
+		out["groups_created"] = groupsCreated
+	}
+	return c.JSON(200, out)
 }
 
 func marketplaceUpstream(err error) error {

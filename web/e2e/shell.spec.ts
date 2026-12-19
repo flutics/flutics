@@ -113,6 +113,14 @@ for (const viewport of [
     await page.route('**/api/v1/org/marketplace/**', async (route) => {
       const req = route.request();
       const path = new URL(req.url()).pathname;
+      if (req.method() === 'GET' && path.endsWith('/groups')) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({ groups: [{ name: 'Finance Approvers', exists: false }, { name: 'Ops', exists: true }] }),
+        });
+        return;
+      }
       if (req.method() === 'GET' && /\/listings\/[^/]+\/[^/]+$/.test(path)) {
         await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(detailBody()) });
         return;
@@ -185,6 +193,8 @@ for (const viewport of [
     await expect(card.getByRole('button', { name: 'Upgrade' })).toBeVisible();
     await card.getByRole('button', { name: 'Upgrade' }).click();
     await expect(page.getByText('v1.0.0 → v1.1.0')).toBeVisible();
+    await expect(page.getByText('Finance Approvers')).toBeVisible();
+    await expect(page.getByText('Exists', { exact: true })).toBeVisible();
 
     const drawerUpgrade = page.getByLabel(`Upgrade Shop in ${ws}`);
     await expect(drawerUpgrade).toBeVisible();
@@ -254,6 +264,10 @@ for (const viewport of [
     await page.route('**/api/v1/org/marketplace/**', async (route) => {
       const req = route.request();
       const path = new URL(req.url()).pathname;
+      if (req.method() === 'GET' && path.endsWith('/groups')) {
+        await route.fulfill({ status: 200, contentType: 'application/json', body: '{"groups":[]}' });
+        return;
+      }
       if (req.method() === 'GET' && /\/listings\/[^/]+\/[^/]+$/.test(path)) {
         await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(detailBody) });
         return;
@@ -341,6 +355,10 @@ for (const viewport of [
     await page.route('**/api/v1/org/marketplace/**', async (route) => {
       const req = route.request();
       const path = new URL(req.url()).pathname;
+      if (req.method() === 'GET' && path.endsWith('/groups')) {
+        await route.fulfill({ status: 200, contentType: 'application/json', body: '{"groups":[]}' });
+        return;
+      }
       if (req.method() === 'GET' && /\/listings\/[^/]+\/[^/]+$/.test(path)) {
         await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(bundleDetail()) });
         return;

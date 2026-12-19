@@ -2,8 +2,12 @@ package core
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
+
+	"github.com/flutics/flutics/internal/manifest"
+	"github.com/jackc/pgx/v5"
 )
 
 // OrgGroup is an org-scoped group used as an RBAC subject.
@@ -84,6 +88,67 @@ func (s *Service) GetOrgGroup(ctx context.Context, id string) (*OrgGroup, error)
 		}
 	}
 	return nil, ErrNotFound
+}
+
+// EnsureOrgGroupsResult reports org groups matched or created for manifest declarations.
+type EnsureOrgGroupsResult struct {
+	Created  []string
+	Existing []string
+}
+
+// EnsureOrgGroups inserts missing local org groups by slug (idempotent). Existing groups of any source are left unchanged.
+func (s *Service) EnsureOrgGroups(ctx context.Context, actorID string, decls []manifest.GroupDecl, auditMeta map[string]any) (*EnsureOrgGroupsResult, error) {
+	oid, err := s.OrgID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	existing := map[string]bool{}
+	rows, err := s.DB.Query(ctx, `select slug from flutics.org_groups where org_id = $1`, oid.String())
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var slug string
+		if err := rows.Scan(&slug); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		existing[slug] = true
+	}
+	rows.Close()
+	out := &EnsureOrgGroupsResult{}
+	for _, d := range decls {
+		name := strings.TrimSpace(d.Name)
+		if name == "" {
+			continue
+		}
+		slug := Slugify(name)
+		if existing[slug] {
+			out.Existing = append(out.Existing, name)
+			continue
+		}
+		desc := strings.TrimSpace(d.Description)
+		var id string
+		err = s.DB.QueryRow(ctx, `insert into flutics.org_groups(org_id, name, slug, description, source)
+			values ($1,$2,$3,$4,'local') on conflict (org_id, slug) do nothing returning id::text`,
+			oid.String(), name, slug, desc).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			existing[slug] = true
+			out.Existing = append(out.Existing, name)
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		existing[slug] = true
+		out.Created = append(out.Created, name)
+		meta := map[string]any{"source": "marketplace"}
+		for k, v := range auditMeta {
+			meta[k] = v
+		}
+		s.Audit(ctx, "", actorID, "", "group.create", name, meta)
+	}
+	return out, nil
 }
 
 // CreateOrgGroup inserts a local org group.

@@ -173,6 +173,9 @@ func Validate(m *Manifest) *Result {
 			r.err(fmt.Sprintf("permissions[%d]", i), "unknown permission %q (supported: microphone, %s)", perm, PermissionIntegrationsSend)
 		}
 	}
+	for _, iss := range ValidateDeclaredGroups("groups", m.Groups) {
+		r.Errors = append(r.Errors, iss)
+	}
 	conns := map[string]*Connection{}
 	for i, c := range m.Connections {
 		p := fmt.Sprintf("connections[%d]", i)
