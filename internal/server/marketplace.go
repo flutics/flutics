@@ -207,7 +207,7 @@ func (s *Server) marketplaceListingDetail(c *Ctx) error {
 	if !ok {
 		return &core.Error{Status: 500, Msg: "org context missing"}
 	}
-	installed, err := s.marketplaceInstalled(c.R.Context(), oid, pub, detail.Slug)
+	installed, err := s.marketplaceInstalled(c.R.Context(), oid, pub, detail.Slug, false)
 	if err != nil {
 		return err
 	}
@@ -227,7 +227,9 @@ func (s *Server) marketplaceListingDetail(c *Ctx) error {
 	return c.OK(out)
 }
 
-func (s *Server) marketplaceInstalled(ctx context.Context, oid org.ID, cardPublisher, appSlug string) ([]marketplaceInstallRow, error) {
+// strict skips apps without marketplace provenance: bundle uninstall deletes by slug, so a
+// hand-published app sharing a member's slug must never be listed.
+func (s *Server) marketplaceInstalled(ctx context.Context, oid org.ID, cardPublisher, appSlug string, strict bool) ([]marketplaceInstallRow, error) {
 	rows, err := s.Svc.DB.Query(ctx, `select w.slug, coalesce(av.version, ''),
 			coalesce(a.marketplace_publisher, ''), coalesce(a.marketplace_listing, ''), a.slug
 		from flutics.apps a
@@ -245,7 +247,7 @@ func (s *Server) marketplaceInstalled(ctx context.Context, oid org.ID, cardPubli
 		if err := rows.Scan(&r.Workspace, &r.Version, &mpPub, &mpListing, &slug); err != nil {
 			return nil, err
 		}
-		if !appMatchesMarketplaceListing(slug, mpPub, mpListing, cardPublisher, appSlug) {
+		if strict && mpPub == "" || !appMatchesMarketplaceListing(slug, mpPub, mpListing, cardPublisher, appSlug) {
 			continue
 		}
 		out = append(out, r)
@@ -287,7 +289,7 @@ func (s *Server) marketplaceBundleInstalled(ctx context.Context, oid org.ID, det
 	}
 	byWS := make(map[string][]bundleInstalledApp)
 	for _, m := range members {
-		rows, err := s.marketplaceInstalled(ctx, oid, m.Publisher, m.Slug)
+		rows, err := s.marketplaceInstalled(ctx, oid, m.Publisher, m.Slug, true)
 		if err != nil {
 			return nil, err
 		}

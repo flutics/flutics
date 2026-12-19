@@ -250,3 +250,27 @@ func TestMarketplaceBundleBackfillsSource(t *testing.T) {
 		t.Fatalf("publisher=%q want pub", pub)
 	}
 }
+
+func TestMarketplaceBundleDetailIgnoresUnmanagedSlugCollision(t *testing.T) {
+	e := bundleFakeEnv(t, false)
+	admin := e.login("admin")
+	if st := admin.do("POST", "/api/v1/org/marketplace/install", map[string]any{
+		"publisher": "pub", "slug": "suite", "workspace": "ws-a",
+	}, nil); st != 200 {
+		t.Fatalf("install: %d", st)
+	}
+	// mp-a is now a hand-published app (no provenance) sharing the member's slug; mp-b stays managed.
+	_, err := e.svc.DB.Exec(ctx, `update flutics.apps set marketplace_publisher = null, marketplace_listing = null where slug = 'mp-a'`)
+	must(t, err)
+	var detail struct {
+		Installed []struct {
+			Apps []struct{ Slug string } `json:"apps"`
+		} `json:"bundle_installed"`
+	}
+	if st := admin.do("GET", "/api/v1/org/marketplace/listings/pub/suite", nil, &detail); st != 200 {
+		t.Fatalf("detail: %d", st)
+	}
+	if len(detail.Installed) != 1 || len(detail.Installed[0].Apps) != 1 || detail.Installed[0].Apps[0].Slug != "mp-b" {
+		t.Fatalf("bundle_installed %+v, want only mp-b", detail.Installed)
+	}
+}
