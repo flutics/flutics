@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -596,7 +597,7 @@ func build(version string, opts buildOpts, conn func(w string) (*client.Client, 
 			if err := needWS(w); err != nil {
 				return nil, nil, err
 			}
-			return agentCallResult(ctx, req, c, w, in.App, kind, in.ID, in.Args, in.Cursor, in.Confirm)
+			return agentCallResult(ctx, req, c, w, in.App, kind, in.ID, in.Args, in.Cursor, in.Confirm, mcpConfirmHint)
 		})
 	}
 	addTool(s, mode, &mcp.Tool{Name: "run_query", Description: "Run an agent-exposed query as the signed-in user (RLS applies). Returns columns, rows, row_count and next_cursor when more pages exist."}, call("query", "run_query"))
@@ -651,11 +652,17 @@ func addAgentTools(s *mcp.Server, connect func(string) (*client.Client, string, 
 	}
 	for _, t := range list.Tools {
 		t := t
+		schema := t.InputSchema
+		// An action with its own `confirm` argument keeps it as app data, never as the control flag.
+		confirmTool := t.Confirm && (t.InputSchema == nil || t.InputSchema.Properties[confirmInputKey] == nil)
+		if confirmTool {
+			schema = agentToolInputSchemaWithConfirm(t.InputSchema)
+		}
 		tool := &mcp.Tool{
 			Name:         t.Name,
 			Title:        t.Title,
 			Description:  t.Description,
-			InputSchema:  t.InputSchema,
+			InputSchema:  schema,
 			OutputSchema: t.OutputSchema,
 			Annotations: &mcp.ToolAnnotations{
 				ReadOnlyHint:    t.Annotations.ReadOnlyHint,
@@ -666,18 +673,54 @@ func addAgentTools(s *mcp.Server, connect func(string) (*client.Client, string, 
 			},
 			Meta: mcp.Meta{"flutics/full_name": t.FullName, "flutics/app": t.App, "flutics/kind": t.Kind, "flutics/id": t.ID},
 		}
+		toolName := t.Name
 		mcp.AddTool(s, tool, withHook(hook, t.Name, func(ctx context.Context, req *mcp.CallToolRequest, in map[string]any) (*mcp.CallToolResult, any, error) {
-			return agentCallResult(ctx, req, c, w, t.App, t.Kind, t.ID, in, "", false)
+			args, preconfirmed := agentToolCallArgs(in, confirmTool)
+			return agentCallResult(ctx, req, c, w, t.App, t.Kind, t.ID, args, "", preconfirmed, mcpPerAppConfirmHint(toolName))
 		}))
 	}
 }
 
+func agentToolInputSchemaWithConfirm(schema *jsonschema.Schema) *jsonschema.Schema {
+	var out jsonschema.Schema
+	if schema != nil {
+		b, err := json.Marshal(schema)
+		if err == nil {
+			_ = json.Unmarshal(b, &out)
+		}
+	}
+	if out.Properties == nil {
+		out.Properties = map[string]*jsonschema.Schema{}
+	}
+	if out.Properties[confirmInputKey] == nil {
+		out.Properties[confirmInputKey] = &jsonschema.Schema{
+			Type:        "boolean",
+			Description: "set true only after the user explicitly agreed in chat",
+		}
+	}
+	return &out
+}
+
+func agentToolCallArgs(in map[string]any, confirmTool bool) (map[string]any, bool) {
+	if !confirmTool || in == nil {
+		return in, false
+	}
+	preconfirmed, _ := in[confirmInputKey].(bool)
+	args := maps.Clone(in)
+	delete(args, confirmInputKey)
+	return args, preconfirmed
+}
+
 const mcpConfirmHint = "this action needs user confirmation: ask the user in chat, then call run_action again with confirm=true (use run_action with app, id, args, and confirm=true instead of a per-app tool)"
+
+func mcpPerAppConfirmHint(toolName string) string {
+	return "this action needs user confirmation: ask the user in chat, then call " + toolName + " again with confirm=true"
+}
 
 const confirmInputKey = "confirm"
 
-func agentCallResult(ctx context.Context, req *mcp.CallToolRequest, c *client.Client, w, app, kind, id string, args map[string]any, cursor string, preconfirmed bool) (*mcp.CallToolResult, any, error) {
-	mrtr, out, err := agentCallWithConfirm(ctx, req, c, w, app, kind, id, args, cursor, preconfirmed)
+func agentCallResult(ctx context.Context, req *mcp.CallToolRequest, c *client.Client, w, app, kind, id string, args map[string]any, cursor string, preconfirmed bool, confirmHint string) (*mcp.CallToolResult, any, error) {
+	mrtr, out, err := agentCallWithConfirm(ctx, req, c, w, app, kind, id, args, cursor, preconfirmed, confirmHint)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -690,7 +733,7 @@ func agentCallResult(ctx context.Context, req *mcp.CallToolRequest, c *client.Cl
 // agentCallWithConfirm runs one agent call and, when the server says an action
 // needs confirmation, returns MCP input requests (elicitation) or the caller
 // can pass confirm=true after asking the user in chat.
-func agentCallWithConfirm(ctx context.Context, req *mcp.CallToolRequest, c *client.Client, w, app, kind, id string, args map[string]any, cursor string, preconfirmed bool) (*mcp.CallToolResult, map[string]any, error) {
+func agentCallWithConfirm(ctx context.Context, req *mcp.CallToolRequest, c *client.Client, w, app, kind, id string, args map[string]any, cursor string, preconfirmed bool, confirmHint string) (*mcp.CallToolResult, map[string]any, error) {
 	if req != nil && len(req.Params.InputResponses) > 0 {
 		if res, ok := req.Params.InputResponses[confirmInputKey].(*mcp.ElicitResult); ok {
 			okBool, _ := res.Content["confirm"].(bool)
@@ -714,7 +757,7 @@ func agentCallWithConfirm(ctx context.Context, req *mcp.CallToolRequest, c *clie
 		return nil, nil, err
 	}
 	if !clientSupportsElicitation(req) {
-		return nil, nil, errors.New(mcpConfirmHint)
+		return nil, nil, errors.New(confirmHint)
 	}
 	detail := client.APIErrorDetail(err)
 	desc, _ := detail["description"].(string)

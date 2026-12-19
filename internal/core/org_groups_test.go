@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/flutics/flutics/internal/manifest"
 	"github.com/flutics/flutics/internal/org"
 	"github.com/flutics/flutics/internal/testdb"
 )
@@ -100,5 +101,66 @@ func TestSCIMWorkspaceGroupMirrorsOrgGroup(t *testing.T) {
 	}
 	if g.Slug == "" || ogID == "" {
 		t.Fatal("empty ids")
+	}
+}
+
+func TestEnsureOrgGroupsDedupesByNameCaseInsensitive(t *testing.T) {
+	pool, cfg, st := testdb.Open(t, "org_groups_ensure")
+	svc := New(pool, st, cfg)
+	ctx := context.Background()
+	orgID, err := svc.DefaultOrgID(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	actor, err := svc.CreateUser(ctx, orgID, "ensure-groups@t.test", "actor", "password-123", "local", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.UpsertOrgGroupFromDirectory(ctx, "Sales Team", "ext-12345", "scim", "ext-12345", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.CreateOrgGroup(ctx, "Finance Approvers", ""); err != nil {
+		t.Fatal(err)
+	}
+	var auditsBefore int
+	if err := pool.QueryRow(ctx, `select count(*) from flutics.audit_events where action = 'group.create'`).Scan(&auditsBefore); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := svc.EnsureOrgGroups(ctx, actor.ID, []manifest.GroupDecl{
+		{Name: "sales team"},
+		{Name: "Sales Team"},
+		{Name: "Finance Approvers"},
+		{Name: "New Manifest Group"},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Created) != 1 || res.Created[0] != "New Manifest Group" {
+		t.Fatalf("created %+v", res.Created)
+	}
+	wantExisting := map[string]bool{"sales team": true, "Sales Team": true, "Finance Approvers": true}
+	for _, n := range res.Existing {
+		if !wantExisting[n] {
+			t.Fatalf("unexpected existing %q", n)
+		}
+		delete(wantExisting, n)
+	}
+	if len(wantExisting) != 0 {
+		t.Fatalf("missing existing %+v", wantExisting)
+	}
+	var auditsAfter int
+	if err := pool.QueryRow(ctx, `select count(*) from flutics.audit_events where action = 'group.create'`).Scan(&auditsAfter); err != nil {
+		t.Fatal(err)
+	}
+	if auditsAfter != auditsBefore+1 {
+		t.Fatalf("audit events: before=%d after=%d", auditsBefore, auditsAfter)
+	}
+	var n int
+	if err := pool.QueryRow(ctx, `select count(*) from flutics.org_groups where lower(name) = 'new manifest group'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("new group count=%d err=%v", n, err)
+	}
+	if err := pool.QueryRow(ctx, `select count(*) from flutics.org_groups where lower(name) = 'sales team'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("sales team duplicates=%d err=%v", n, err)
 	}
 }

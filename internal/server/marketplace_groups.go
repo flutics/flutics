@@ -24,11 +24,17 @@ func (s *Server) orgGroupSlugExists(ctx context.Context) (map[string]bool, error
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[string]bool, len(gs))
+	out := make(map[string]bool, len(gs)*2)
 	for _, g := range gs {
-		out[g.Slug] = true
+		out["s:"+strings.ToLower(strings.TrimSpace(g.Slug))] = true
+		out["n:"+strings.ToLower(strings.TrimSpace(g.Name))] = true
 	}
 	return out, nil
+}
+
+func declaredOrgGroupExists(name string, have map[string]bool) bool {
+	name = strings.TrimSpace(name)
+	return have["n:"+strings.ToLower(name)] || have["s:"+manifest.DeclaredGroupSlug(name)]
 }
 
 func marketplaceMissingGroupNames(decls []manifest.GroupDecl, have map[string]bool) []string {
@@ -38,7 +44,7 @@ func marketplaceMissingGroupNames(decls []manifest.GroupDecl, have map[string]bo
 		if name == "" {
 			continue
 		}
-		if !have[manifest.DeclaredGroupSlug(name)] {
+		if !declaredOrgGroupExists(name, have) {
 			names = append(names, name)
 		}
 	}
@@ -55,7 +61,7 @@ func marketplaceGroupPreviews(decls []manifest.GroupDecl, have map[string]bool) 
 		out = append(out, marketplaceGroupPreview{
 			Name:        name,
 			Description: strings.TrimSpace(d.Description),
-			Exists:      have[manifest.DeclaredGroupSlug(name)],
+			Exists:      declaredOrgGroupExists(name, have),
 		})
 	}
 	return out
