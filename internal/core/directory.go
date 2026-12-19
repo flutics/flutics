@@ -803,6 +803,56 @@ func (s *Service) GetGroup(ctx context.Context, wsID, groupID string) (*Group, e
 	return nil, ErrNotFound
 }
 
+// EnsureSCIMGroup links or creates a workspace group for SCIM provisioning: matches
+// external_id first, then case-insensitive name among local and scim groups.
+func (s *Service) EnsureSCIMGroup(ctx context.Context, wsID, name string, externalID *string) (*Group, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil, errf(400, "name is required")
+	}
+	gs, err := s.ListGroups(ctx, wsID)
+	if err != nil {
+		return nil, err
+	}
+	ext := ""
+	if externalID != nil {
+		ext = *externalID
+	}
+	scimLinkable := func(g *Group) bool {
+		return g.Source == "local" || g.Source == "scim"
+	}
+	if ext != "" {
+		for _, g := range gs {
+			if g.ExternalID != nil && *g.ExternalID == ext && scimLinkable(g) {
+				if err := s.linkGroupForSCIM(ctx, g.ID, externalID); err != nil {
+					return nil, err
+				}
+				_ = s.MirrorWorkspaceGroupToOrg(ctx, wsID, g.ID)
+				return s.GetGroup(ctx, wsID, g.ID)
+			}
+		}
+	}
+	for _, g := range gs {
+		if scimLinkable(g) && strings.EqualFold(g.Name, name) {
+			if err := s.linkGroupForSCIM(ctx, g.ID, externalID); err != nil {
+				return nil, err
+			}
+			_ = s.MirrorWorkspaceGroupToOrg(ctx, wsID, g.ID)
+			return s.GetGroup(ctx, wsID, g.ID)
+		}
+	}
+	return s.CreateGroup(ctx, wsID, name, "", "scim", externalID)
+}
+
+func (s *Service) linkGroupForSCIM(ctx context.Context, groupID string, externalID *string) error {
+	ext := ""
+	if externalID != nil {
+		ext = *externalID
+	}
+	_, err := s.DB.Exec(ctx, `update flutics.groups set source = 'scim', external_id = coalesce(nullif($2, ''), external_id), synced_at = now() where id = $1 and source in ('local','scim')`, groupID, ext)
+	return err
+}
+
 func (s *Service) CreateGroup(ctx context.Context, wsID, name, desc, source string, externalID *string) (*Group, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
