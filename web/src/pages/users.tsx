@@ -116,7 +116,7 @@ export function Users() {
         sub={`${users.length} members${scim ? ` · ${scim} provisioned via SCIM` : ''}`}
         right={
           <>
-            <Input allowClear placeholder="Search users" style={{ width: 200 }} value={search} onChange={(e) => setSearch(e.target.value)} />
+            <Input allowClear aria-label="Search users" placeholder="Search users" style={{ width: 200 }} value={search} onChange={(e) => setSearch(e.target.value)} />
             {can('users:create') && (
               <button className="btn p" onClick={() => setAdding(true)}>
                 <I n="plus" />

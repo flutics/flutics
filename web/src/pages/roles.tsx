@@ -88,7 +88,7 @@ export function Roles() {
             <th>Permission</th>
             {roles.map((r) => (
               <th key={r.id}>
-                {!r.builtin && editable ? (
+                {!r.builtin && editable && can('users:update') ? (
                   <button className="rh" onClick={() => setEdit(r)} title="Edit role">
                     {r.name}
                     <I n="edit" style={{ width: 11, height: 11 }} />
@@ -154,7 +154,7 @@ export function Roles() {
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
             <div>
               {edit?.id && (
-                <Popconfirm title="Delete this role?" okText="Delete" okButtonProps={{ danger: true }} onConfirm={remove}>
+                <Popconfirm title={edit.groups || edit.users ? `Delete this role? It is assigned to ${edit.groups} groups and ${edit.users} users, who lose its permissions, and it applies to every workspace.` : 'Delete this role? It applies to every workspace.'} okText="Delete" okButtonProps={{ danger: true }} onConfirm={remove}>
                   <button className="btn gh" style={{ color: 'var(--red)' }}>
                     Delete
                   </button>

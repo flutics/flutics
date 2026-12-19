@@ -80,7 +80,10 @@ export function Audit() {
   }, [reload]);
 
   useEffect(() => {
-    if (!routeId) return;
+    if (!routeId) {
+      setOpen(null);
+      return;
+    }
     get(`${base}/${routeId}`).then((row: Row) => setOpen(row)).catch(() => setOpen(null));
   }, [base, routeId]);
 
