@@ -61,7 +61,7 @@ func (s *Server) addUser(c *Ctx) error {
 		if cellMode {
 			source = "invite"
 		}
-		u, err = s.Svc.CreateUser(ctx, c.WS.OrgID, in.Email, strings.TrimSpace(in.Name), "", source, nil)
+		u, err = s.Svc.CreateUser(ctx, c.WS.OrgID, in.Email, strings.TrimSpace(in.Name), in.Password, source, nil)
 		if err != nil {
 			return err
 		}
@@ -84,7 +84,8 @@ func (s *Server) addUser(c *Ctx) error {
 		return err
 	}
 	roles := in.Roles
-	if len(roles) == 0 && len(in.Groups) == 0 {
+	// A re-add of an existing member must not reset their roles to Member.
+	if len(roles) == 0 && len(in.Groups) == 0 && !alreadyMember {
 		roles = []string{s.Svc.BuiltinRoleID(ctx, "Member")}
 	}
 	if len(roles) > 0 {

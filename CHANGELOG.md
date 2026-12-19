@@ -6,6 +6,7 @@
 - **Marketplace:** per-workspace upgrade and uninstall in the listing drawer, card-level upgrade shortcuts, and mobile toolbar wrap fixes. Install/update actions use each workspace’s `apps:create` / `apps:update`; uninstall uses that workspace’s `apps:delete`. Bundle listing detail includes `bundle_installed` (member apps per workspace) and **Uninstall bundle** in the drawer.
 
 ### Fixed
+- **Admin shell:** audit detail links and drawer routing, mobile table scrolling and load errors on audit/events/groups, user search and remove confirmation, workspace display-name save guard.
 - Marketplace install defaults to the current workspace; catalog empty state links to Marketplace; `testpg-up.sh` matches Postgres binaries to an existing data directory major version.
 - **Shell settings & home:** home, catalog, users/roles and settings sub-pages (OAuth, tokens, SSO, org, connections) share loading/error/empty patterns, scrollable tables, and contrast tokens from the marketplace polish pass; SDK tests use `toolchain/sdk.d.ts` instead of `@ts-ignore`.
 - **OAuth consent:** secondary and body text on `/oauth/consent` are readable in dark mode (the page renders outside the shell theme wrapper).

@@ -36,7 +36,7 @@ export function Roles() {
   const save = async () => {
     if (!edit) return;
     try {
-      if (edit.id) await patch(`/workspaces/${ws.slug}/roles/${edit.id}`, { name: edit.name, description: edit.description, permissions: edit.permissions });
+      if (edit.id) await patch(`/org/roles/${edit.id}`, { name: edit.name, description: edit.description, permissions: edit.permissions });
       else await post(`/workspaces/${ws.slug}/roles`, { name: edit.name, description: edit.description, permissions: edit.permissions });
       toast(edit.id ? 'Role updated' : `${edit.name} created`);
       setEdit(null);
@@ -47,7 +47,7 @@ export function Roles() {
   };
   const remove = async () => {
     try {
-      await del(`/workspaces/${ws.slug}/roles/${edit!.id}`);
+      await del(`/org/roles/${edit!.id}`);
       toast('Role deleted');
       setEdit(null);
       load();
@@ -88,7 +88,7 @@ export function Roles() {
             <th>Permission</th>
             {roles.map((r) => (
               <th key={r.id}>
-                {!r.builtin && editable ? (
+                {!r.builtin && editable && can('users:update') ? (
                   <button className="rh" onClick={() => setEdit(r)} title="Edit role">
                     {r.name}
                     <I n="edit" style={{ width: 11, height: 11 }} />
@@ -154,7 +154,7 @@ export function Roles() {
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
             <div>
               {edit?.id && (
-                <Popconfirm title="Delete this role?" okText="Delete" okButtonProps={{ danger: true }} onConfirm={remove}>
+                <Popconfirm title={edit.groups || edit.users ? `Delete this role? It is assigned to ${edit.groups} groups and ${edit.users} users, who lose its permissions, and it applies to every workspace.` : 'Delete this role? It applies to every workspace.'} okText="Delete" okButtonProps={{ danger: true }} onConfirm={remove}>
                   <button className="btn gh" style={{ color: 'var(--red)' }}>
                     Delete
                   </button>
@@ -177,12 +177,12 @@ export function Roles() {
           <>
             <div className="split" style={{ marginBottom: 14 }}>
               <div className="fld">
-                <label>Name</label>
-                <Input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} autoFocus />
+                <label htmlFor="role-name">Name</label>
+                <Input id="role-name" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} autoFocus />
               </div>
               <div className="fld">
-                <label>Description</label>
-                <Input value={edit.description} onChange={(e) => setEdit({ ...edit, description: e.target.value })} />
+                <label htmlFor="role-desc">Description</label>
+                <Input id="role-desc" value={edit.description} onChange={(e) => setEdit({ ...edit, description: e.target.value })} />
               </div>
             </div>
             {catalog.map((g) => (
@@ -194,7 +194,7 @@ export function Roles() {
                   {g.permissions.map((p) => {
                     const on = edit.permissions?.includes(p);
                     return (
-                      <button key={p} className={'tg' + (on ? ' g' : '')} style={{ cursor: 'pointer', fontFamily: 'var(--mono)' }} onClick={() => toggle(p)}>
+                      <button key={p} className={'tg' + (on ? ' g' : '')} style={{ cursor: 'pointer', fontFamily: 'var(--mono)' }} aria-pressed={!!on} onClick={() => toggle(p)}>
                         {on && <I n="check" style={{ width: 11, height: 11 }} />}
                         {p}
                       </button>

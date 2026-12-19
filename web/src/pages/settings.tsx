@@ -1476,8 +1476,8 @@ function WorkspaceGeneralAdmin() {
         <div className="l">
           <b>Display name</b>
         </div>
-        <input className="inp" style={{ width: 280 }} value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
-        <button type="button" className="btn sm" onClick={saveName}>
+        <input className="inp" style={{ width: 280 }} aria-label="Workspace display name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
+        <button type="button" className="btn sm" onClick={saveName} disabled={!displayName.trim() || displayName.trim() === ws.name}>
           Save name
         </button>
       </div>
