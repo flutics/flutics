@@ -701,7 +701,8 @@ func agentCallWithConfirm(ctx context.Context, req *mcp.CallToolRequest, c *clie
 			return nil, out, err
 		}
 	}
-	if preconfirmed {
+	// confirm=true is only for clients that cannot elicit; otherwise a model could skip the prompt.
+	if preconfirmed && !clientSupportsElicitation(req) {
 		out, err := c.AgentCall(w, app, kind, id, args, cursor, true)
 		return nil, out, err
 	}

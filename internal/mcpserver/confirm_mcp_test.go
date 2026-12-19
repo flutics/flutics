@@ -222,6 +222,15 @@ func TestMCPConfirmBulkImport(t *testing.T) {
 	if noteCount(declining) != before {
 		t.Fatal("declined delete should not remove a row")
 	}
+	// confirm=true must not bypass the prompt for a client that can elicit.
+	if out, isErr = callOn(declining, "run_action", map[string]any{
+		"app": "confirm-desk", "id": "drop_note", "args": map[string]any{"id": declineID}, "confirm": true,
+	}); !isErr || !strings.Contains(out, "cancelled") {
+		t.Fatalf("confirm=true on eliciting client: want cancelled, got error=%v %q", isErr, out)
+	}
+	if noteCount(declining) != before {
+		t.Fatal("confirm=true must not skip elicitation")
+	}
 
 	csv := "title\n"
 	for i := range 10 {

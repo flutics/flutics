@@ -52,7 +52,7 @@ func agentGroups(s *Server, c *Ctx) []string {
 
 func agentNotExposedErr() *core.Error {
 	return &core.Error{Status: 403, Code: "not_exposed",
-		Msg: "Not exposed to agents: the app needs agent: all (or this item agent: true), workspace agent writes enabled, and an agent:write token scope."}
+		Msg: "Not exposed to agents. Check: the app or item agent flag (agent: all or true), workspace agent access and writes, your token scopes (agent:read/agent:write, app scope) and permissions, and any required group."}
 }
 
 func toAgentSettings(in core.AgentSettings) agenttools.Settings {
