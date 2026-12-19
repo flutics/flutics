@@ -854,6 +854,9 @@ func scimCreateGroup(c *scimCtx) error {
 		if err != nil {
 			return err
 		}
+		if mg.ExternalID != nil {
+			ext = *mg.ExternalID // a linked group keeps its existing key
+		}
 		g = &scimGroupView{ID: mg.ID, Name: mg.Name, ExternalID: ext}
 		if err := c.syncGroupMembers(g, ids); err != nil {
 			return err

@@ -46,6 +46,14 @@ func TestSCIMCreateGroupLinksExistingLocalGroup(t *testing.T) {
 		t.Fatalf("members: %v", g["members"])
 	}
 
+	// Re-POST without externalId keeps the linked group's key.
+	var g2 map[string]any
+	if st := e.scim(tk.Token, "POST", "/Groups", map[string]any{
+		"displayName": "Warehouse", "members": []map[string]string{{"value": uid}},
+	}, &g2); st != 201 || g2["id"] != local.ID || g2["externalId"] != "wh-scim" {
+		t.Fatalf("re-post: %d %v", st, g2)
+	}
+
 	var n int
 	must(t, e.svc.DB.QueryRow(ctx, `select count(*) from flutics.groups where workspace_id = $1 and slug = $2`,
 		e.wsA.ID, core.Slugify("Warehouse")).Scan(&n))
