@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Alert, Button, Drawer, Form, Grid, Popconfirm, Select, Skeleton, Table, Tag } from 'antd';
 import { del, get, post } from '../../api';
 import { registerSettingsPage } from '../registry';
@@ -6,11 +7,13 @@ import { useShell } from '../../shell';
 import { AppIcon, PageH, Seg, useToast } from '../../util';
 import {
   bundleMembers,
+  bundleOutdated,
   defaultInstallWorkspace,
   permLines,
   safePublisherEmail,
   safePublisherWebsite,
   semverLessMP,
+  wsCan,
   wsCanInstall,
   wsCanUninstall,
   type BundleMember,
@@ -112,6 +115,7 @@ function MarketplacePage() {
   const [bundleResult, setBundleResult] = useState<BundleInstallResult | null>(null);
   const [bundleUninstallErr, setBundleUninstallErr] = useState<{ slug: string; error: string }[] | null>(null);
   const [installGroups, setInstallGroups] = useState<MarketplaceGroupRow[] | undefined>();
+  const [groupsCallout, setGroupsCallout] = useState<{ workspace: string; groups: MarketplaceGroupRow[] } | null>(null);
   const loadGen = useRef(0);
   const detailGen = useRef(0);
 
@@ -178,6 +182,7 @@ function MarketplacePage() {
     setDetailErr('');
     setBundleResult(null);
     setBundleUninstallErr(null);
+    setGroupsCallout(null);
     setDetailLoading(true);
     setInstallOpen(true);
     setInstallVer(undefined);
@@ -209,6 +214,11 @@ function MarketplacePage() {
 
   const isBundle = detail?.listing.kind === 'bundle';
   const members = useMemo(() => bundleMembers(detail?.listing, installVer), [detail, installVer]);
+  const latestBundleMembers = useMemo(() => detail?.listing.versions[0]?.apps || [], [detail]);
+  const bundleDrawerHasOutdated = useMemo(() => {
+    if (!isBundle || !detail?.bundle_installed?.length) return false;
+    return detail.bundle_installed.some((row) => bundleOutdated(row.apps, latestBundleMembers).length > 0);
+  }, [isBundle, detail, latestBundleMembers]);
 
   const selectedPerms = useMemo(() => {
     if (isBundle) return [];
@@ -297,6 +307,7 @@ function MarketplacePage() {
     setSubmitting(true);
     setDetailErr('');
     setBundleResult(null);
+    setGroupsCallout(null);
     if (opts?.workspace) setInstallWs(opts.workspace);
     if (opts?.version) setInstallVer(opts.version);
     try {
@@ -309,10 +320,20 @@ function MarketplacePage() {
       if (res && (res as BundleInstallResult).kind === 'bundle') {
         const br = res as BundleInstallResult;
         setBundleResult(br);
-        toast(br.ok ? 'Bundle installed' : 'Bundle install finished with errors', br.ok ? 'success' : 'error');
-        if (br.ok) load();
+        const hadBundle =
+          isBundle && (detail.bundle_installed?.some((r) => r.workspace === wsSlug) ?? false);
+        toast(
+          br.ok ? (hadBundle ? 'Bundle updated' : 'Bundle installed') : 'Bundle install finished with errors',
+          br.ok ? 'success' : 'error',
+        );
+        if (br.ok) {
+          if (installGroups?.length) setGroupsCallout({ workspace: wsSlug, groups: installGroups });
+          await refetchDetail(gen);
+          load();
+        }
       } else {
         toast(isUpdate ? 'App updated' : isChange ? 'App version changed' : 'App installed');
+        if (installGroups?.length) setGroupsCallout({ workspace: wsSlug, groups: installGroups });
         if (opts?.stayOpen) {
           await refetchDetail(gen);
           load();
@@ -643,6 +664,9 @@ function MarketplacePage() {
                 })}
               </div>
             ) : null}
+            {isBundle && bundleDrawerHasOutdated ? (
+              <Alert type="info" message="Update available" showIcon style={{ marginBottom: 12 }} />
+            ) : null}
             {isBundle && detail.bundle_installed?.length ? (
               <div className="drawer-sec">
                 <h4>Installed</h4>
@@ -665,17 +689,47 @@ function MarketplacePage() {
                 ) : null}
                 {detail.bundle_installed.map((row) => {
                   const rowDisabled = submitting || rowBusy !== null;
+                  const outdated = bundleOutdated(row.apps, latestBundleMembers);
+                  const latestVer = detail.listing.versions[0]?.version;
                   const appList = row.apps.map((a) => `${a.publisher}/${a.slug}@v${a.version || '—'}`).join(', ');
+                  const latestByKey = new Map(latestBundleMembers.map((m) => [`${m.publisher}/${m.slug}`, m.version]));
                   return (
                     <div key={row.workspace} style={{ marginBottom: 12, fontSize: 12.5 }}>
                       <div style={{ fontWeight: 600, marginBottom: 4 }}>{row.workspace}</div>
                       <ul style={{ margin: 0, paddingLeft: 18 }}>
-                        {row.apps.map((a) => (
-                          <li key={`${a.publisher}/${a.slug}`}>
-                            {a.publisher}/{a.slug} <span className="muted">v{a.version || '—'}</span>
-                          </li>
-                        ))}
+                        {row.apps.map((a) => {
+                          const latest = latestByKey.get(`${a.publisher}/${a.slug}`);
+                          const needsUpgrade = latest && semverLessMP(a.version || '', latest);
+                          return (
+                            <li key={`${a.publisher}/${a.slug}`}>
+                              {a.publisher}/{a.slug}{' '}
+                              <span className="muted">
+                                v{a.version || '—'}
+                                {needsUpgrade ? ` → v${latest}` : ''}
+                              </span>
+                            </li>
+                          );
+                        })}
                       </ul>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+                        {outdated.length > 0 && wsCanInstall(me.workspaces, row.workspace) ? (
+                          <Button
+                            size="small"
+                            type="primary"
+                            // groups gate and callout are computed for installVer, so it must be the version posted
+                            disabled={rowDisabled || groupInstallGate.blocked || installVer !== latestVer}
+                            aria-label={`Update bundle in ${row.workspace}`}
+                            onClick={() =>
+                              void doInstall({
+                                workspace: row.workspace,
+                                version: latestVer,
+                                stayOpen: true,
+                              })
+                            }
+                          >
+                            Update bundle
+                          </Button>
+                        ) : null}
                       {wsCanUninstall(me.workspaces, row.workspace) ? (
                         <Popconfirm
                           title={`Uninstall bundle from ${row.workspace}?`}
@@ -692,13 +746,13 @@ function MarketplacePage() {
                             size="small"
                             danger
                             disabled={rowDisabled}
-                            style={{ marginTop: 8 }}
                             aria-label={`Uninstall bundle from ${row.workspace}`}
                           >
                             Uninstall bundle
                           </Button>
                         </Popconfirm>
                       ) : null}
+                      </div>
                     </div>
                   );
                 })}
@@ -726,14 +780,21 @@ function MarketplacePage() {
                 ]}
               />
             ) : null}
-            {installGroups?.length ? (
+            {installGroups?.length && !groupsCallout ? (
               <div className="drawer-sec">
                 <h4>Groups</h4>
                 <ul style={{ margin: 0, paddingLeft: 18 }}>
                   {installGroups.map((g) => (
                     <li key={g.name} style={{ marginBottom: 6 }}>
-                      {g.name}{' '}
-                      <Tag>{g.exists ? 'Exists' : 'New'}</Tag>
+                      <div>
+                        {g.name}{' '}
+                        <Tag>{g.exists ? 'Exists' : 'New'}</Tag>
+                      </div>
+                      {g.description ? (
+                        <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+                          {g.description}
+                        </div>
+                      ) : null}
                     </li>
                   ))}
                 </ul>
@@ -741,6 +802,33 @@ function MarketplacePage() {
                   <Alert type="error" message={groupInstallGate.message} showIcon style={{ marginTop: 12 }} />
                 ) : null}
               </div>
+            ) : null}
+            {groupsCallout ? (
+              <Alert
+                type="success"
+                showIcon
+                style={{ marginBottom: 16 }}
+                message="Groups declared by this listing"
+                description={
+                  <ul style={{ margin: '8px 0 0', paddingLeft: 18 }}>
+                    {groupsCallout.groups.map((g) => (
+                      <li key={g.name} style={{ marginBottom: 8 }}>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 8px', alignItems: 'baseline' }}>
+                          <span>
+                            <strong>{g.name}</strong>
+                            {g.description ? <span className="muted"> — {g.description}</span> : null}
+                          </span>
+                          {wsCan(me.workspaces, groupsCallout.workspace, 'groups:update') ? (
+                            <Link to={`/w/${groupsCallout.workspace}/groups?group=${encodeURIComponent(g.name)}`}>
+                              Assign members
+                            </Link>
+                          ) : null}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                }
+              />
             ) : null}
             <Form layout="vertical">
               <Form.Item label="Workspace" required>

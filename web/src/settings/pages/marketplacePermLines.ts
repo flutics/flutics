@@ -47,6 +47,31 @@ export function bundleMembers(
   return listing?.versions.find((x) => x.version === version)?.apps || [];
 }
 
+export type BundleInstalledApp = { publisher: string; slug: string; version: string };
+
+export type BundleOutdatedEntry = BundleInstalledApp & { latest: string };
+
+/** Installed bundle member apps that trail the latest listing members (by publisher/slug). */
+export function bundleOutdated(
+  installedApps: BundleInstalledApp[],
+  latestMembers: BundleMember[],
+): BundleOutdatedEntry[] {
+  const latestByKey = new Map(latestMembers.map((m) => [`${m.publisher}/${m.slug}`, m.version]));
+  const out: BundleOutdatedEntry[] = [];
+  // Members the latest listing added show as not installed (version '').
+  const have = new Set(installedApps.map((a) => `${a.publisher}/${a.slug}`));
+  for (const m of latestMembers) {
+    if (!have.has(`${m.publisher}/${m.slug}`)) out.push({ publisher: m.publisher, slug: m.slug, version: '', latest: m.version });
+  }
+  for (const a of installedApps) {
+    const latest = latestByKey.get(`${a.publisher}/${a.slug}`);
+    if (latest && semverLessMP(a.version || '', latest)) {
+      out.push({ ...a, latest });
+    }
+  }
+  return out;
+}
+
 export function semverLessMP(a: string, b: string): boolean {
   const pa = semverPartsMP(a);
   const pb = semverPartsMP(b);

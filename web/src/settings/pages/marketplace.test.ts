@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   bundleMembers,
+  bundleOutdated,
   defaultInstallWorkspace,
   permLines,
   safePublisherEmail,
@@ -65,6 +66,29 @@ describe('marketplace install form helpers', () => {
     assert.equal(blocked.blocked, true);
     assert.match(blocked.message, /Legal/);
     assert.equal(marketplaceInstallBlockedByGroups(groups, true).blocked, false);
+  });
+
+  it('lists bundle member apps behind the latest listing', () => {
+    const latest = [
+      { publisher: 'p', slug: 'a', version: '2.0.0' },
+      { publisher: 'p', slug: 'b', version: '1.1.0' },
+    ];
+    const installed = [
+      { publisher: 'p', slug: 'a', version: '1.0.0' },
+      { publisher: 'p', slug: 'b', version: '1.1.0' },
+    ];
+    const outdated = bundleOutdated(installed, latest);
+    assert.equal(outdated.length, 1);
+    assert.equal(outdated[0]?.slug, 'a');
+    assert.equal(outdated[0]?.latest, '2.0.0');
+  });
+
+  it('flags members the latest bundle adds', () => {
+    const out = bundleOutdated([{ publisher: 'p', slug: 'a', version: '1.0.0' }], [
+      { publisher: 'p', slug: 'a', version: '1.0.0' },
+      { publisher: 'p', slug: 'b', version: '1.0.0' },
+    ]);
+    assert.deepEqual(out.map((o) => o.slug), ['b']);
   });
 
   it('prefers version-specific bundle members', () => {
