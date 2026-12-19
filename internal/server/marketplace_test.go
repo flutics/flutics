@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"testing"
 
+	"github.com/flutics/flutics/internal/core"
 	"github.com/flutics/flutics/internal/marketplace"
 )
 
@@ -107,6 +108,25 @@ func TestMarketplaceAdminList(t *testing.T) {
 	var out map[string]any
 	if st := admin.do("GET", "/api/v1/org/marketplace/listings", nil, &out); st != 200 {
 		t.Fatalf("admin list: %d", st)
+	}
+}
+
+func TestMarketplaceInstallLeavesAppTablesEmpty(t *testing.T) {
+	e, _ := marketplaceFakeEnv(t, true)
+	admin := e.login("admin")
+	if st := admin.do("POST", "/api/v1/org/marketplace/install", map[string]any{
+		"publisher": "pub", "slug": "mp-shop", "workspace": "ws-a",
+	}, nil); st != 200 && st != 201 {
+		t.Fatalf("install: %d", st)
+	}
+	app, err := e.svc.FindAppInWorkspace(ctx, core.WorkspaceID(e.wsA.ID), "mp-shop")
+	must(t, err)
+	schema, err := core.AppSchemaName(app.ID)
+	must(t, err)
+	var n int
+	must(t, e.svc.DB.QueryRow(ctx, `select count(*) from `+schema+`.items`).Scan(&n))
+	if n != 0 {
+		t.Fatalf("marketplace install seeded %d rows in items, want 0", n)
 	}
 }
 

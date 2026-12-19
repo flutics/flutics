@@ -162,6 +162,7 @@ type callIn struct {
 	ID        string         `json:"id" jsonschema:"query or action id from the manifest"`
 	Args      map[string]any `json:"args,omitempty" jsonschema:"named arguments"`
 	Cursor    string         `json:"cursor,omitempty" jsonschema:"next_cursor from a previous run_query result"`
+	Confirm   bool           `json:"confirm,omitempty" jsonschema:"set true only after the user explicitly agreed in chat"`
 	Workspace string         `json:"workspace,omitempty" jsonschema:"workspace slug"`
 }
 
@@ -595,15 +596,11 @@ func build(version string, opts buildOpts, conn func(w string) (*client.Client, 
 			if err := needWS(w); err != nil {
 				return nil, nil, err
 			}
-			out, err := agentCallWithConfirm(ctx, req, c, w, in.App, kind, in.ID, in.Args, in.Cursor)
-			if err != nil {
-				return nil, nil, err
-			}
-			return structuredResult(out)
+			return agentCallResult(ctx, req, c, w, in.App, kind, in.ID, in.Args, in.Cursor, in.Confirm)
 		})
 	}
 	addTool(s, mode, &mcp.Tool{Name: "run_query", Description: "Run an agent-exposed query as the signed-in user (RLS applies). Returns columns, rows, row_count and next_cursor when more pages exist."}, call("query", "run_query"))
-	addTool(s, mode, &mcp.Tool{Name: "run_action", Description: "Run an agent-exposed action as the signed-in user (insert_data, merge_data, delete_data, call_webhook, transaction). Destructive actions may ask for confirmation.", Annotations: &mcp.ToolAnnotations{DestructiveHint: boolPtr(true)}}, call("action", "run_action"))
+	addTool(s, mode, &mcp.Tool{Name: "run_action", Description: "Run an agent-exposed action as the signed-in user (insert_data, merge_data, delete_data, call_webhook, transaction). Actions that need confirmation ask the MCP client when it supports elicitation; otherwise ask the user in chat and call again with confirm=true. For bulk inserts use import_csv; to delete many rows run_query for ids then one delete action per id.", Annotations: &mcp.ToolAnnotations{DestructiveHint: boolPtr(true)}}, call("action", "run_action"))
 
 	// Registered in every tool mode: per-app tools with file arguments need it.
 	mcp.AddTool(s, &mcp.Tool{Name: "upload_file", Description: "Upload a file for an action's file argument and get the id to pass as that argument. Ids expire.", InputSchema: inputSchema[uploadIn](remote), Annotations: &mcp.ToolAnnotations{DestructiveHint: boolPtr(false), OpenWorldHint: boolPtr(false)}},
@@ -670,28 +667,53 @@ func addAgentTools(s *mcp.Server, connect func(string) (*client.Client, string, 
 			Meta: mcp.Meta{"flutics/full_name": t.FullName, "flutics/app": t.App, "flutics/kind": t.Kind, "flutics/id": t.ID},
 		}
 		mcp.AddTool(s, tool, withHook(hook, t.Name, func(ctx context.Context, req *mcp.CallToolRequest, in map[string]any) (*mcp.CallToolResult, any, error) {
-			out, err := agentCallWithConfirm(ctx, req, c, w, t.App, t.Kind, t.ID, in, "")
-			if err != nil {
-				return nil, nil, err
-			}
-			return structuredResult(out)
+			return agentCallResult(ctx, req, c, w, t.App, t.Kind, t.ID, in, "", false)
 		}))
 	}
 }
 
+const mcpConfirmHint = "this action needs user confirmation: ask the user in chat, then call run_action again with confirm=true (use run_action with app, id, args, and confirm=true instead of a per-app tool)"
+
+const confirmInputKey = "confirm"
+
+func agentCallResult(ctx context.Context, req *mcp.CallToolRequest, c *client.Client, w, app, kind, id string, args map[string]any, cursor string, preconfirmed bool) (*mcp.CallToolResult, any, error) {
+	mrtr, out, err := agentCallWithConfirm(ctx, req, c, w, app, kind, id, args, cursor, preconfirmed)
+	if err != nil {
+		return nil, nil, err
+	}
+	if mrtr != nil {
+		return mrtr, nil, nil
+	}
+	return structuredResult(out)
+}
+
 // agentCallWithConfirm runs one agent call and, when the server says an action
-// needs confirmation, asks the MCP client (elicitation). Clients without
-// elicitation get an error that points at the shell.
-func agentCallWithConfirm(ctx context.Context, req *mcp.CallToolRequest, c *client.Client, w, app, kind, id string, args map[string]any, cursor string) (map[string]any, error) {
+// needs confirmation, returns MCP input requests (elicitation) or the caller
+// can pass confirm=true after asking the user in chat.
+func agentCallWithConfirm(ctx context.Context, req *mcp.CallToolRequest, c *client.Client, w, app, kind, id string, args map[string]any, cursor string, preconfirmed bool) (*mcp.CallToolResult, map[string]any, error) {
+	if req != nil && len(req.Params.InputResponses) > 0 {
+		if res, ok := req.Params.InputResponses[confirmInputKey].(*mcp.ElicitResult); ok {
+			okBool, _ := res.Content["confirm"].(bool)
+			if res.Action != "accept" || !okBool {
+				return nil, nil, errors.New("action cancelled: the user did not confirm")
+			}
+			out, err := c.AgentCall(w, app, kind, id, args, cursor, true)
+			return nil, out, err
+		}
+	}
+	if preconfirmed {
+		out, err := c.AgentCall(w, app, kind, id, args, cursor, true)
+		return nil, out, err
+	}
 	out, err := c.AgentCall(w, app, kind, id, args, cursor, false)
 	if err == nil {
-		return out, nil
+		return nil, out, nil
 	}
 	if client.APIErrorCode(err) != "confirmation_required" {
-		return nil, err
+		return nil, nil, err
 	}
-	if req == nil || req.Session == nil {
-		return nil, errors.New("this action needs confirmation in the Flutics shell")
+	if !clientSupportsElicitation(req) {
+		return nil, nil, errors.New(mcpConfirmHint)
 	}
 	detail := client.APIErrorDetail(err)
 	desc, _ := detail["description"].(string)
@@ -699,22 +721,27 @@ func agentCallWithConfirm(ctx context.Context, req *mcp.CallToolRequest, c *clie
 	if desc != "" {
 		msg += " " + desc
 	}
-	res, eerr := req.Session.Elicit(ctx, &mcp.ElicitParams{
-		Message: msg,
-		RequestedSchema: &jsonschema.Schema{
-			Type:       "object",
-			Properties: map[string]*jsonschema.Schema{"confirm": {Type: "boolean", Description: "Run this action"}},
-			Required:   []string{"confirm"},
+	return &mcp.CallToolResult{
+		InputRequests: mcp.InputRequestMap{
+			confirmInputKey: &mcp.ElicitParams{
+				Message: msg,
+				RequestedSchema: &jsonschema.Schema{
+					Type:       "object",
+					Properties: map[string]*jsonschema.Schema{"confirm": {Type: "boolean", Description: "Run this action"}},
+					Required:   []string{"confirm"},
+				},
+			},
 		},
-	})
-	if eerr != nil {
-		return nil, fmt.Errorf("this action needs confirmation in the Flutics shell (the client cannot ask): %w", eerr)
+		RequestState: "confirm",
+	}, nil, nil
+}
+
+func clientSupportsElicitation(req *mcp.CallToolRequest) bool {
+	if req == nil || req.Session == nil {
+		return false
 	}
-	ok, _ := res.Content["confirm"].(bool)
-	if res.Action != "accept" || !ok {
-		return nil, errors.New("action cancelled: the user did not confirm")
-	}
-	return c.AgentCall(w, app, kind, id, args, cursor, true)
+	p := req.Session.InitializeParams()
+	return p != nil && p.Capabilities != nil && p.Capabilities.Elicitation != nil
 }
 
 func boolPtr(v bool) *bool { return &v }

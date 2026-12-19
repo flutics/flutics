@@ -211,9 +211,9 @@ func TestEveryActionKindOverMCP(t *testing.T) {
 		}
 	}
 	for _, id := range []string{"add_note", "edit_note", "drop_note", "ping", "add_pair", "attach"} {
-		refused(unsetGeneric, "run_action", map[string]any{"app": "desk", "id": id, "args": map[string]any{"title": "no"}}, "not exposed")
+		refused(unsetGeneric, "run_action", map[string]any{"app": "desk", "id": id, "args": map[string]any{"title": "no"}}, "not_exposed")
 	}
-	refused(unsetGeneric, "upload_file", map[string]any{"app": "desk", "action": "attach", "field": "doc", "filename": "a.txt", "content_base64": "aGk="}, "not exposed")
+	refused(unsetGeneric, "upload_file", map[string]any{"app": "desk", "action": "attach", "field": "doc", "filename": "a.txt", "content_base64": "aGk="}, "not_exposed")
 	if hooks.Load() != 0 {
 		t.Fatalf("webhook ran without an agent setting")
 	}
@@ -281,16 +281,16 @@ func TestEveryActionKindOverMCP(t *testing.T) {
 		t.Fatal("viewer lists a write tool")
 	}
 	add := map[string]any{"app": "desk", "id": "add_note", "args": map[string]any{"title": "no"}}
-	refused(view, "run_action", add, "not exposed")
+	refused(view, "run_action", add, "not_exposed")
 	file := map[string]any{"app": "desk", "action": "attach", "field": "doc", "filename": "a.txt", "content_base64": "aGk="}
 	refused(view, "upload_file", file, "permission")
 
 	// Token scope, group requirement and agent: false.
 	readOnly := connectTo("", owner, "apps:read", "apps:execute", "agent:read")
-	refused(readOnly, "run_action", add, "not exposed")
-	refused(readOnly, "upload_file", file, "not exposed")
+	refused(readOnly, "run_action", add, "not_exposed")
+	refused(readOnly, "upload_file", file, "not_exposed")
 	for _, id := range []string{"leads_only", "humans_only"} {
-		refused(generic, "run_action", map[string]any{"app": "desk", "id": id, "args": map[string]any{"title": "no"}}, "not exposed")
+		refused(generic, "run_action", map[string]any{"app": "desk", "id": id, "args": map[string]any{"title": "no"}}, "not_exposed")
 	}
 	if out := allowed(own, "desk__notes", nil); strings.Contains(out, `"no"`) || strings.Contains(out, "stolen") {
 		t.Fatalf("a refused call wrote data: %s", out)
