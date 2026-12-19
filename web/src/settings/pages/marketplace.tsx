@@ -716,7 +716,8 @@ function MarketplacePage() {
                           <Button
                             size="small"
                             type="primary"
-                            disabled={rowDisabled || groupInstallGate.blocked}
+                            // groups gate and callout are computed for installVer, so it must be the version posted
+                            disabled={rowDisabled || groupInstallGate.blocked || installVer !== latestVer}
                             aria-label={`Update bundle in ${row.workspace}`}
                             onClick={() =>
                               void doInstall({

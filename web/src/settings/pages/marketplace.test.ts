@@ -83,6 +83,14 @@ describe('marketplace install form helpers', () => {
     assert.equal(outdated[0]?.latest, '2.0.0');
   });
 
+  it('flags members the latest bundle adds', () => {
+    const out = bundleOutdated([{ publisher: 'p', slug: 'a', version: '1.0.0' }], [
+      { publisher: 'p', slug: 'a', version: '1.0.0' },
+      { publisher: 'p', slug: 'b', version: '1.0.0' },
+    ]);
+    assert.deepEqual(out.map((o) => o.slug), ['b']);
+  });
+
   it('prefers version-specific bundle members', () => {
     const apps = bundleMembers({
       versions: [{ version: '1.0.0', apps: [{ publisher: 'p', slug: 'new', version: '1.0.0' }] }],

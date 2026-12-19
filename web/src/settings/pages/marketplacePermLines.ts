@@ -58,6 +58,11 @@ export function bundleOutdated(
 ): BundleOutdatedEntry[] {
   const latestByKey = new Map(latestMembers.map((m) => [`${m.publisher}/${m.slug}`, m.version]));
   const out: BundleOutdatedEntry[] = [];
+  // Members the latest listing added show as not installed (version '').
+  const have = new Set(installedApps.map((a) => `${a.publisher}/${a.slug}`));
+  for (const m of latestMembers) {
+    if (!have.has(`${m.publisher}/${m.slug}`)) out.push({ publisher: m.publisher, slug: m.slug, version: '', latest: m.version });
+  }
   for (const a of installedApps) {
     const latest = latestByKey.get(`${a.publisher}/${a.slug}`);
     if (latest && semverLessMP(a.version || '', latest)) {
