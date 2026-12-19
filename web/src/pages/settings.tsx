@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ColorPicker, Input, Modal, Select } from 'antd';
+import { ColorPicker, Input, Modal, Popconfirm, Select } from 'antd';
 import { api, del, get, patch, post, put } from '../api';
 import type { Branding } from '../branding';
 import { I } from '../icons';
@@ -466,15 +466,32 @@ function OAuthAdmin() {
     reload();
   }, [reload]);
   const saveDcr = async (on: boolean) => {
-    await put('/admin/oauth/settings', { dcr_enabled: on });
-    toast('Saved');
+    try {
+      await put('/admin/oauth/settings', { dcr_enabled: on });
+      toast('Saved');
+    } catch (e: any) {
+      toast(e.message, 'error');
+    }
     reload();
   };
   const create = async () => {
     const uris = form!.redirect_uris.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
-    const r = await post('/admin/oauth/clients', { id: form!.id || undefined, name: form!.name, redirect_uris: uris, token_endpoint_auth_method: 'none' });
-    setSecret(r.client_secret || null);
-    setForm(null);
+    try {
+      const r = await post('/admin/oauth/clients', { id: form!.id || undefined, name: form!.name, redirect_uris: uris, token_endpoint_auth_method: 'none' });
+      setSecret(r.client_secret || null);
+      setForm(null);
+      reload();
+    } catch (e: any) {
+      toast(e.message, 'error');
+    }
+  };
+  const remove = async (id: string) => {
+    try {
+      await del('/admin/oauth/clients/' + id);
+      toast('Client deleted');
+    } catch (e: any) {
+      toast(e.message, 'error');
+    }
     reload();
   };
   if (loading) return <ShellLoading rows={4} />;
@@ -514,7 +531,9 @@ function OAuthAdmin() {
               <td className="mono">{c.id}</td>
               <td className="sub mono" style={{ maxWidth: 280, whiteSpace: 'normal' }}>{c.redirect_uris?.join(', ')}</td>
               <td style={{ textAlign: 'right' }}>
-                <button type="button" className="btn sm gh" onClick={async () => { await del('/admin/oauth/clients/' + c.id); reload(); }}>Delete</button>
+                <Popconfirm title={`Delete ${c.name}?`} description="Apps using this client lose access." okText="Delete" okButtonProps={{ danger: true }} onConfirm={() => void remove(c.id)}>
+                  <button type="button" className="btn sm gh" aria-label={`Delete ${c.name}`}>Delete</button>
+                </Popconfirm>
               </td>
             </tr>
           ))}
