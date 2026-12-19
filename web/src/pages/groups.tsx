@@ -1,12 +1,26 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Drawer, Form, Input, Popconfirm, Select } from 'antd';
 import { del, get, patch, post, put } from '../api';
 import { I } from '../icons';
 import { useShell } from '../shell';
 import { PageH, ShellErr, ShellLoading, ago, useToast } from '../util';
 
+function groupQueryMatches(name: string, query: string): boolean {
+  const n = name.trim().toLowerCase();
+  const q = query.trim().toLowerCase();
+  if (!q) return false;
+  if (n === q) return true;
+  const slug = (s: string) => s.replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
+  const ns = slug(n);
+  const qs = slug(q);
+  return ns.length > 0 && ns === qs;
+}
+
 export function Groups() {
   const { ws, can } = useShell();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const deepLinkHandled = useRef(false);
   const toast = useToast();
   const [groups, setGroups] = useState<any[]>([]);
   const [users, setUsers] = useState<any[]>([]);
@@ -37,6 +51,19 @@ export function Groups() {
     setEdit(g);
     form.setFieldsValue(g === 'new' ? { name: '', description: '', members: [], roles: [] } : { name: g.name, description: g.description, members: g.members.map((m: any) => m.id), roles: g.roles.map((r: any) => r.id) });
   };
+
+  useEffect(() => {
+    if (loading || deepLinkHandled.current || !can('groups:update')) return;
+    const q = searchParams.get('group');
+    if (!q) return;
+    const g = groups.find((x) => groupQueryMatches(x.name, q));
+    if (!g) return;
+    deepLinkHandled.current = true;
+    open(g);
+    const next = new URLSearchParams(searchParams);
+    next.delete('group');
+    setSearchParams(next, { replace: true });
+  }, [loading, groups, searchParams, setSearchParams, can, form]);
   const save = async () => {
     const v = await form.validateFields();
     try {

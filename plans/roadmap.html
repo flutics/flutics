@@ -86,6 +86,7 @@
         <li class="checked">Shell and marketplace UI polish: AA muted tokens, focus rings, mobile drawer/touch targets, responsive Settings → Marketplace card grid with install/update badges and publisher metadata on listing detail</li>
         <li class="checked">Marketplace auto-update: org/workspace/app cascade, provenance on install, poller job (<code>FLUTICS_MARKETPLACE_AUTO_UPDATE_INTERVAL</code>), Settings controls and <code>/api/v1/…/auto-update</code> endpoints</li>
         <li class="checked">Marketplace declared org <code>groups:</code> on app and bundle manifests; install ensures missing groups by slug (<code>groups:create</code>), preview endpoint and install drawer</li>
+        <li class="checked">Marketplace bundle <strong>Update bundle</strong> in the listing drawer (per-workspace member semver) and post-install groups callout with assign-members links</li>
         <li class="checked">CLI browser login: one-time loopback authorization code with PKCE, unbound tokens list all memberships, and <code>flutics workspace use</code> selects the default; password login stays available for CI</li>
         <li class="checked">Manifest parser rejects unknown YAML keys with a path (<a href="production-readiness.html#pr-06">PR-06</a>)</li>
         <li class="checked">Default-workspace preference rejects non-member workspaces (<a href="production-readiness.html#pr-08">PR-08</a>)</li>
