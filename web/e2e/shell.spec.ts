@@ -217,7 +217,8 @@ for (const viewport of [
       const me = (await response.json()) as {
         workspaces: { slug: string; name: string; permissions?: string[]; org?: string }[];
       };
-      const base = me.workspaces[0];
+      // Sign-in lands on the user's default workspace, which is not necessarily workspaces[0].
+      const base = me.workspaces.find((w) => w.slug === ws) ?? me.workspaces[0];
       me.workspaces = [
         {
           ...base,

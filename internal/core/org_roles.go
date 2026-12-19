@@ -78,10 +78,11 @@ func (s *Service) CreateOrgRole(ctx context.Context, name, desc string, perms []
 	if err := s.bumpOrgGrantsEpoch(ctx); err != nil {
 		return nil, err
 	}
-	return s.getOrgRole(ctx, id)
+	return s.GetOrgRole(ctx, id)
 }
 
-func (s *Service) getOrgRole(ctx context.Context, id string) (*OrgRole, error) {
+// GetOrgRole returns one org role by id.
+func (s *Service) GetOrgRole(ctx context.Context, id string) (*OrgRole, error) {
 	rs, err := s.ListOrgRoles(ctx)
 	if err != nil {
 		return nil, err
@@ -130,7 +131,25 @@ func (s *Service) UpdateOrgRole(ctx context.Context, roleID string, name, desc *
 	if err := s.bumpOrgGrantsEpoch(ctx); err != nil {
 		return nil, err
 	}
-	return s.getOrgRole(ctx, roleID)
+	return s.GetOrgRole(ctx, roleID)
+}
+
+// rejectRoleInUse refuses to delete a role that still has bindings, grants or IdP rules,
+// which would otherwise be cascade-deleted and silently strip people's access.
+func (s *Service) rejectRoleInUse(ctx context.Context, roleID string) error {
+	var n int
+	err := s.DB.QueryRow(ctx, `select
+		(select count(*) from flutics.role_bindings where role_id = $1) +
+		(select count(*) from flutics.access_grants where role_id = $1) +
+		(select count(*) from flutics.idp_group_mappings where role_id = $1) +
+		(select count(*) from flutics.idp_role_grants where role_id = $1)`, roleID).Scan(&n)
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		return errf(409, "role is still assigned; remove its assignments before deleting it")
+	}
+	return nil
 }
 
 // DeleteOrgRole removes a custom org role.
@@ -141,6 +160,9 @@ func (s *Service) DeleteOrgRole(ctx context.Context, roleID string) error {
 	}
 	if builtin {
 		return errf(400, "built-in roles cannot be deleted")
+	}
+	if err := s.rejectRoleInUse(ctx, roleID); err != nil {
+		return err
 	}
 	if _, err := s.DB.Exec(ctx, `delete from flutics.roles where id = $1`, roleID); err != nil {
 		return err
