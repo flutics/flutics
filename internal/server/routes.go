@@ -212,6 +212,7 @@ func (s *Server) buildRoutes() []Route {
 		{"PATCH", "/api/v1/org/billing", Session, rbac.BillingManage, s.patchOrgBilling},
 		{"GET", "/api/v1/org/marketplace/listings", User, rbac.WorkspacesUpdate, s.marketplaceListings},
 		{"GET", "/api/v1/org/marketplace/listings/{publisher}/{slug}", User, rbac.WorkspacesUpdate, s.marketplaceListingDetail},
+		{"GET", "/api/v1/org/marketplace/listings/{publisher}/{slug}/groups", User, rbac.WorkspacesUpdate, s.marketplaceListingGroups},
 		{"POST", "/api/v1/org/marketplace/install", Session, rbac.WorkspacesUpdate, s.marketplaceInstall},
 		{"GET", "/api/v1/admin/marketplace/auto-update", Session, InstanceAdmin, s.getAdminMarketplaceAutoUpdate},
 		{"PUT", "/api/v1/admin/marketplace/auto-update", Session, InstanceAdmin, s.putAdminMarketplaceAutoUpdate},

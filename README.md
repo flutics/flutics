@@ -1227,6 +1227,17 @@ listed in `errors`. `GET /api/v1/w/{ws}/links` returns every app's `links`. Both
 lists matching records (title, subtitle, app · type) after the local pages and actions, and
 opening one goes to the app route from its `links:`.
 
+### Declared org groups (marketplace)
+
+Apps and marketplace bundle listings may declare optional top-level `groups:` with
+`name` and optional `description` (at most 10 per manifest; names must not
+collide with built-in role slugs such as `admin` or `member`). On marketplace
+install the cell creates missing org groups by slug when the installer has org
+`groups:create`; an existing org group with the same slug is reused and is never
+updated or deleted when the app is uninstalled. The install drawer and
+`GET /api/v1/org/marketplace/listings/{publisher}/{slug}/groups?version=` show
+whether each declared group already exists on the cell.
+
 ## Cache and realtime
 
 With `REDIS_URL` set, an app can declare `cache:` namespaces. Actions write them

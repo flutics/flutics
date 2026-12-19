@@ -91,6 +91,9 @@ version: 1.0.0
 apps:                           # 1–20 lines, ordered, unique app slug each, even across publishers
   - flutics/inbox@1.2.0
   - acme/vendor-reviews@3.0.1
+groups:                         # optional; org groups merged with member app groups on install
+  - name: Finance Approvers
+    description: Can approve invoices
 ```
 
 Submit with `flutics publish --marketplace` (directory or manifest file; no JS bundle). Cells install each pinned app in order when an org admin installs the bundle listing. Instance admins can enable **marketplace auto-update** (inherit/on/off at workspace and per app) so free catalog semver upgrades apply when non-destructive; a local or CLI publish stops auto-update for that app until the next marketplace install.
@@ -115,6 +118,9 @@ access:                         # optional; required before admin enables extern
   public: true                  # allow anonymous /p/<ws>/<app> when admin enables it
   link_check: link_valid        # optional: query id; must return a row for the capability link
 permissions: []                 # e.g. [microphone] → iframe allow="microphone"; [integrations:send] → send Meta DMs
+groups:                           # optional; org groups expected on the cell (marketplace install creates missing by slug)
+  - name: Finance Approvers
+    description: Can approve invoices
 
 imports:
   - crm.companies               # public table: no approval needed

@@ -40,6 +40,7 @@ type rawManifest struct {
 	Access         Access            `yaml:"access"`
 	Permissions    []string          `yaml:"permissions"`
 	Secrets        []*SecretRef      `yaml:"secrets"`
+	Groups         []GroupDecl       `yaml:"groups"`
 	Semantic       yaml.Node         `yaml:"semantic"`
 	EmailTemplates []*EmailTemplate  `yaml:"email_templates"`
 	Integrations   []*Integration    `yaml:"integrations"`
@@ -228,7 +229,7 @@ func Parse(src []byte) (*Manifest, error) {
 		Workspace: raw.Workspace, Category: raw.Category, Color: raw.Color, Version: raw.Version, Toolchain: raw.Toolchain, Agent: raw.Agent,
 		Owners: raw.Owners, Connections: []*Connection{}, Imports: raw.Imports, Subscribes: raw.Subscribes, Schedules: raw.Schedules, Links: raw.Links, Search: raw.Search, Cache: raw.Cache, Realtime: raw.Realtime, Uploads: raw.Uploads, Access: raw.Access, Permissions: raw.Permissions,
 		Sequences: raw.Sequences, Tables: []*Table{}, Queries: []*Query{}, Actions: []*Action{},
-		Secrets: raw.Secrets, EmailTemplates: raw.EmailTemplates,
+		Secrets: raw.Secrets, Groups: raw.Groups, EmailTemplates: raw.EmailTemplates,
 		Integrations: raw.Integrations,
 	}
 	if m.Kind == "" {

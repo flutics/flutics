@@ -16,6 +16,10 @@ import {
   type BundleMember,
   type PermSummary,
 } from './marketplacePermLines';
+import {
+  marketplaceInstallBlockedByGroups,
+  type MarketplaceGroupRow,
+} from './marketplaceGroups';
 
 type ListingCard = {
   publisher: string;
@@ -107,6 +111,7 @@ function MarketplacePage() {
   const [rowBusy, setRowBusy] = useState<string | null>(null);
   const [bundleResult, setBundleResult] = useState<BundleInstallResult | null>(null);
   const [bundleUninstallErr, setBundleUninstallErr] = useState<{ slug: string; error: string }[] | null>(null);
+  const [installGroups, setInstallGroups] = useState<MarketplaceGroupRow[] | undefined>();
   const loadGen = useRef(0);
   const detailGen = useRef(0);
 
@@ -213,8 +218,36 @@ function MarketplacePage() {
 
   const targetCanInstall = installWs ? wsCanInstall(me.workspaces, installWs) : false;
 
+  const groupInstallGate = useMemo(
+    () => marketplaceInstallBlockedByGroups(installGroups, canOrg('groups:create')),
+    [installGroups, canOrg],
+  );
+
+  useEffect(() => {
+    if (!installOpen || !detailRow || !installVer) {
+      setInstallGroups(undefined);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const q = `?version=${encodeURIComponent(installVer)}`;
+        const res = await get<{ groups?: MarketplaceGroupRow[] }>(
+          `/org/marketplace/listings/${encodeURIComponent(detailRow.publisher)}/${encodeURIComponent(detailRow.slug)}/groups${q}`,
+        );
+        if (!cancelled) setInstallGroups(res.groups || []);
+      } catch {
+        if (!cancelled) setInstallGroups(undefined);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [installOpen, detailRow, installVer]);
+
   const installAction = useMemo(() => {
     if (!detail || !installWs || !installVer) return { label: 'Install', disabled: true };
+    if (groupInstallGate.blocked) return { label: isBundle ? 'Install bundle' : 'Install', disabled: true };
     if (!wsCanInstall(me.workspaces, installWs)) {
       return { label: isBundle ? 'Install bundle' : 'Install', disabled: true };
     }
@@ -224,7 +257,7 @@ function MarketplacePage() {
     if (row && semverLessMP(row.version, installVer)) return { label: 'Update', disabled: false };
     if (row) return { label: 'Change version', disabled: false };
     return { label: 'Install', disabled: false };
-  }, [detail, installWs, installVer, isBundle, me.workspaces]);
+  }, [detail, installWs, installVer, isBundle, me.workspaces, groupInstallGate.blocked]);
 
   const publisherWeb = safePublisherWebsite(detail?.listing.publisher.website_url);
   const publisherEmail = safePublisherEmail(detail?.listing.publisher.support_email);
@@ -578,7 +611,7 @@ function MarketplacePage() {
                         <Button
                           size="small"
                           type="primary"
-                          disabled={rowDisabled}
+                          disabled={rowDisabled || groupInstallGate.blocked}
                           aria-label={`Upgrade ${detail.listing.name} in ${i.workspace}`}
                           onClick={() =>
                             void doInstall({ workspace: i.workspace, version: latest, stayOpen: true })
@@ -692,6 +725,22 @@ function MarketplacePage() {
                   },
                 ]}
               />
+            ) : null}
+            {installGroups?.length ? (
+              <div className="drawer-sec">
+                <h4>Groups</h4>
+                <ul style={{ margin: 0, paddingLeft: 18 }}>
+                  {installGroups.map((g) => (
+                    <li key={g.name} style={{ marginBottom: 6 }}>
+                      {g.name}{' '}
+                      <Tag>{g.exists ? 'Exists' : 'New'}</Tag>
+                    </li>
+                  ))}
+                </ul>
+                {groupInstallGate.blocked ? (
+                  <Alert type="error" message={groupInstallGate.message} showIcon style={{ marginTop: 12 }} />
+                ) : null}
+              </div>
             ) : null}
             <Form layout="vertical">
               <Form.Item label="Workspace" required>

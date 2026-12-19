@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/flutics/flutics/internal/manifest"
 	"gopkg.in/yaml.v3"
 )
 
@@ -32,6 +33,7 @@ type BundleManifest struct {
 	Slug    string
 	Version string
 	Apps    []AppRef
+	Groups  []manifest.GroupDecl
 }
 
 // ManifestKind reads the top-level kind from manifest YAML without full validation.
@@ -54,16 +56,17 @@ func ParseAppRef(s string) (AppRef, error) {
 }
 
 // ParseBundleManifest validates a signed bundle manifest body.
-func ParseBundleManifest(manifest []byte) (*BundleManifest, error) {
+func ParseBundleManifest(body []byte) (*BundleManifest, error) {
 	var raw struct {
-		Manifest int      `yaml:"manifest"`
-		Kind     string   `yaml:"kind"`
-		Name     string   `yaml:"name"`
-		Slug     string   `yaml:"slug"`
-		Version  string   `yaml:"version"`
-		Apps     []string `yaml:"apps"`
+		Manifest int                  `yaml:"manifest"`
+		Kind     string               `yaml:"kind"`
+		Name     string               `yaml:"name"`
+		Slug     string               `yaml:"slug"`
+		Version  string               `yaml:"version"`
+		Apps     []string             `yaml:"apps"`
+		Groups   []manifest.GroupDecl `yaml:"groups"`
 	}
-	if err := yaml.Unmarshal(manifest, &raw); err != nil {
+	if err := yaml.Unmarshal(body, &raw); err != nil {
 		return nil, errors.New("invalid bundle manifest")
 	}
 	if raw.Manifest != 1 {
@@ -95,7 +98,10 @@ func ParseBundleManifest(manifest []byte) (*BundleManifest, error) {
 		seen[ref.Slug] = true
 		out = append(out, ref)
 	}
+	if err := manifest.DeclaredGroupsError(manifest.ValidateDeclaredGroups("groups", raw.Groups)); err != nil {
+		return nil, err
+	}
 	return &BundleManifest{
-		Kind: "bundle", Name: raw.Name, Slug: raw.Slug, Version: raw.Version, Apps: out,
+		Kind: "bundle", Name: raw.Name, Slug: raw.Slug, Version: raw.Version, Apps: out, Groups: raw.Groups,
 	}, nil
 }

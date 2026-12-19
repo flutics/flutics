@@ -11,6 +11,7 @@ import {
   wsCanInstall,
   wsCanUninstall,
 } from './marketplacePermLines.ts';
+import { marketplaceInstallBlockedByGroups, marketplaceNewGroupNames } from './marketplaceGroups.ts';
 
 describe('marketplace install form helpers', () => {
   it('summarizes permissions for confirmation', () => {
@@ -52,6 +53,18 @@ describe('marketplace install form helpers', () => {
     assert.equal(wsCanInstall(workspaces, 'b'), false);
     assert.equal(defaultInstallWorkspace(workspaces, 'b'), 'a');
     assert.equal(defaultInstallWorkspace(workspaces, 'a'), 'a');
+  });
+
+  it('lists new marketplace groups and blocks install without groups:create', () => {
+    const groups = [
+      { name: 'Finance', exists: true },
+      { name: 'Legal', exists: false },
+    ];
+    assert.deepEqual(marketplaceNewGroupNames(groups), ['Legal']);
+    const blocked = marketplaceInstallBlockedByGroups(groups, false);
+    assert.equal(blocked.blocked, true);
+    assert.match(blocked.message, /Legal/);
+    assert.equal(marketplaceInstallBlockedByGroups(groups, true).blocked, false);
   });
 
   it('prefers version-specific bundle members', () => {
