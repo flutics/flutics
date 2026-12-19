@@ -850,9 +850,12 @@ func scimCreateGroup(c *scimCtx) error {
 		}
 		g, _ = c.group(ig.ID)
 	} else {
-		mg, err := c.s.Svc.CreateGroup(ctx, c.wsID, in.DisplayName, "", "scim", in.ExternalID)
+		mg, err := c.s.Svc.EnsureSCIMGroup(ctx, c.wsID, in.DisplayName, in.ExternalID)
 		if err != nil {
 			return err
+		}
+		if mg.ExternalID != nil {
+			ext = *mg.ExternalID // a linked group keeps its existing key
 		}
 		g = &scimGroupView{ID: mg.ID, Name: mg.Name, ExternalID: ext}
 		if err := c.syncGroupMembers(g, ids); err != nil {

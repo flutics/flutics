@@ -526,9 +526,12 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 			}
 		}
 	}
+	// Defer post_import_hooks only when this app imports exports; otherwise run them
+	// in plan order so hook-created objects exist before create_export_view steps.
+	deferPostImportHooks := len(imports) > 0
 	var postImport []manifest.Step
 	for _, st := range plan.Steps {
-		if st.Op == "post_import_hooks" {
+		if st.Op == "post_import_hooks" && deferPostImportHooks {
 			postImport = append(postImport, st)
 			continue
 		}
