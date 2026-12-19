@@ -26,21 +26,15 @@ func (s *Server) orgGroupSlugExists(ctx context.Context) (map[string]bool, error
 	}
 	out := make(map[string]bool, len(gs)*2)
 	for _, g := range gs {
-		out[strings.ToLower(strings.TrimSpace(g.Slug))] = true
-		out[strings.ToLower(strings.TrimSpace(g.Name))] = true
+		out["s:"+strings.ToLower(strings.TrimSpace(g.Slug))] = true
+		out["n:"+strings.ToLower(strings.TrimSpace(g.Name))] = true
 	}
 	return out, nil
 }
 
 func declaredOrgGroupExists(name string, have map[string]bool) bool {
 	name = strings.TrimSpace(name)
-	if have[strings.ToLower(name)] {
-		return true
-	}
-	if have[manifest.DeclaredGroupSlug(name)] {
-		return true
-	}
-	return false
+	return have["n:"+strings.ToLower(name)] || have["s:"+manifest.DeclaredGroupSlug(name)]
 }
 
 func marketplaceMissingGroupNames(decls []manifest.GroupDecl, have map[string]bool) []string {

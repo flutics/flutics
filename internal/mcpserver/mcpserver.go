@@ -653,7 +653,9 @@ func addAgentTools(s *mcp.Server, connect func(string) (*client.Client, string, 
 	for _, t := range list.Tools {
 		t := t
 		schema := t.InputSchema
-		if t.Confirm {
+		// An action with its own `confirm` argument keeps it as app data, never as the control flag.
+		confirmTool := t.Confirm && (t.InputSchema == nil || t.InputSchema.Properties[confirmInputKey] == nil)
+		if confirmTool {
 			schema = agentToolInputSchemaWithConfirm(t.InputSchema)
 		}
 		tool := &mcp.Tool{
@@ -672,7 +674,6 @@ func addAgentTools(s *mcp.Server, connect func(string) (*client.Client, string, 
 			Meta: mcp.Meta{"flutics/full_name": t.FullName, "flutics/app": t.App, "flutics/kind": t.Kind, "flutics/id": t.ID},
 		}
 		toolName := t.Name
-		confirmTool := t.Confirm
 		mcp.AddTool(s, tool, withHook(hook, t.Name, func(ctx context.Context, req *mcp.CallToolRequest, in map[string]any) (*mcp.CallToolResult, any, error) {
 			args, preconfirmed := agentToolCallArgs(in, confirmTool)
 			return agentCallResult(ctx, req, c, w, t.App, t.Kind, t.ID, args, "", preconfirmed, mcpPerAppConfirmHint(toolName))

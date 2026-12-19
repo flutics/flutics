@@ -113,8 +113,7 @@ func (s *Service) EnsureOrgGroups(ctx context.Context, actorID string, decls []m
 			rows.Close()
 			return nil, err
 		}
-		existing[strings.ToLower(strings.TrimSpace(slug))] = true
-		existing[strings.ToLower(strings.TrimSpace(gname))] = true
+		markOrgGroupExists(gname, slug, existing)
 	}
 	rows.Close()
 	out := &EnsureOrgGroupsResult{}
@@ -134,14 +133,14 @@ func (s *Service) EnsureOrgGroups(ctx context.Context, actorID string, decls []m
 			values ($1,$2,$3,$4,'local') on conflict (org_id, slug) do nothing returning id::text`,
 			oid.String(), name, slug, desc).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
-			markOrgGroupDeclaredExists(name, slug, existing)
+			markOrgGroupExists(name, slug, existing)
 			out.Existing = append(out.Existing, name)
 			continue
 		}
 		if err != nil {
 			return nil, err
 		}
-		markOrgGroupDeclaredExists(name, slug, existing)
+		markOrgGroupExists(name, slug, existing)
 		out.Created = append(out.Created, name)
 		meta := map[string]any{"source": "marketplace"}
 		for k, v := range auditMeta {
@@ -153,18 +152,14 @@ func (s *Service) EnsureOrgGroups(ctx context.Context, actorID string, decls []m
 }
 
 func orgGroupDeclaredExists(name, slug string, existing map[string]bool) bool {
-	if existing[strings.ToLower(strings.TrimSpace(name))] {
-		return true
-	}
-	if existing[strings.ToLower(strings.TrimSpace(slug))] {
-		return true
-	}
-	return false
+	return existing["n:"+strings.ToLower(strings.TrimSpace(name))] || existing["s:"+strings.ToLower(strings.TrimSpace(slug))]
 }
 
-func markOrgGroupDeclaredExists(name, slug string, existing map[string]bool) {
-	existing[strings.ToLower(strings.TrimSpace(name))] = true
-	existing[strings.ToLower(strings.TrimSpace(slug))] = true
+// markOrgGroupExists records a group's name and slug in separate key spaces so a name
+// like "finance-team" never shadows another group's slug.
+func markOrgGroupExists(name, slug string, existing map[string]bool) {
+	existing["n:"+strings.ToLower(strings.TrimSpace(name))] = true
+	existing["s:"+strings.ToLower(strings.TrimSpace(slug))] = true
 }
 
 // CreateOrgGroup inserts a local org group.
