@@ -47,6 +47,7 @@ if [ "$aio" = "1" ]; then
   docker run -d --name "$api" --network "$net" \
     -p "$port:8080" -p "$content_port:8081" \
     -e FLUTICS_ENV=development \
+    -e FLUTICS_DISABLE_RATE_LIMIT=true \
     -e FLUTICS_PUBLIC_URL="http://localhost:$port" \
     -e FLUTICS_CONTENT_URL="http://localhost:$content_port" \
     -e FLUTICS_BOOTSTRAP_ADMIN_EMAIL="$email" \
@@ -67,6 +68,7 @@ else
     -e FLUTICS_PUBLIC_URL="http://localhost:$port" \
     -e FLUTICS_CONTENT_URL="http://localhost:$content_port" \
     -e FLUTICS_SECRET='dev-insecure-secret-change-me-0123456789' \
+    -e FLUTICS_DISABLE_RATE_LIMIT=true \
     -e FLUTICS_SEED=true -e FLUTICS_SEED_PASSWORD="$password" \
     "$image" >/dev/null
 fi

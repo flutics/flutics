@@ -102,9 +102,39 @@ for (const viewport of [
     await page.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByRole('status')).toContainText('created');
 
-    await page.getByRole('button', { name: roleName }).click();
-    await page.locator('.ant-modal').getByRole('button', { name: 'Delete', exact: true }).click();
-    await page.locator('.ant-popconfirm').getByRole('button', { name: 'Delete', exact: true }).click();
+    // Assign the role to the group via the API, then deleting it must be refused (409).
+    const setGroupRole = (assign: boolean) =>
+      page.evaluate(
+        async ({ ws, groupName, roleName, assign }) => {
+          const j = async (path: string, init?: RequestInit) => (await fetch('/api/v1' + path, init)).json();
+          const me = await j('/me');
+          const groups = await j(`/workspaces/${ws}/groups`);
+          const roles = await j(`/workspaces/${ws}/roles`);
+          const gid = groups.find((g: { name: string }) => g.name === groupName).id;
+          const rid = roles.find((r: { name: string }) => r.name === roleName).id;
+          const res = await fetch(`/api/v1/workspaces/${ws}/groups/${gid}/roles`, {
+            method: 'PUT',
+            headers: { 'content-type': 'application/json', 'X-CSRF-Token': me.csrf_token },
+            body: JSON.stringify({ roles: assign ? [rid] : [] }),
+          });
+          return res.status;
+        },
+        { ws, groupName, roleName, assign },
+      );
+    expect(await setGroupRole(true)).toBe(200);
+    const openRoleDelete = async () => {
+      await page.reload();
+      await page.getByRole('button', { name: roleName }).click();
+      await page.locator('.ant-modal').getByRole('button', { name: 'Delete', exact: true }).click();
+      await page.locator('.ant-popconfirm').getByRole('button', { name: 'Delete', exact: true }).click();
+    };
+    await openRoleDelete();
+    await expect(page.getByRole('status')).toContainText('still assigned');
+    await expect(page.locator('.ant-modal')).toBeVisible();
+    await page.locator('.ant-modal').getByRole('button', { name: 'Cancel' }).click();
+
+    expect(await setGroupRole(false)).toBe(200);
+    await openRoleDelete();
     await expect(page.getByRole('status')).toContainText('deleted');
 
     await page.goto(base + 'audit');

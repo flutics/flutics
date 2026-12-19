@@ -78,10 +78,11 @@ func (s *Service) CreateOrgRole(ctx context.Context, name, desc string, perms []
 	if err := s.bumpOrgGrantsEpoch(ctx); err != nil {
 		return nil, err
 	}
-	return s.getOrgRole(ctx, id)
+	return s.GetOrgRole(ctx, id)
 }
 
-func (s *Service) getOrgRole(ctx context.Context, id string) (*OrgRole, error) {
+// GetOrgRole returns one org role by id.
+func (s *Service) GetOrgRole(ctx context.Context, id string) (*OrgRole, error) {
 	rs, err := s.ListOrgRoles(ctx)
 	if err != nil {
 		return nil, err
@@ -130,7 +131,20 @@ func (s *Service) UpdateOrgRole(ctx context.Context, roleID string, name, desc *
 	if err := s.bumpOrgGrantsEpoch(ctx); err != nil {
 		return nil, err
 	}
-	return s.getOrgRole(ctx, roleID)
+	return s.GetOrgRole(ctx, roleID)
+}
+
+// roleInUseQuery counts what a role delete would cascade away. Legacy role_bindings are
+// not maintained in grants-v2 write mode, so stale rows there must not block a delete.
+func (s *Service) roleInUseQuery() string {
+	bindings := "(select count(*) from flutics.role_bindings where role_id = $1)"
+	if s.Cfg.WriteAccessGrantsOnly() {
+		bindings = "0"
+	}
+	return `select ` + bindings + ` +
+		(select count(*) from flutics.access_grants where role_id = $1) +
+		(select count(*) from flutics.idp_group_mappings where role_id = $1) +
+		(select count(*) from flutics.idp_role_grants where role_id = $1)`
 }
 
 // DeleteOrgRole removes a custom org role.
@@ -142,7 +156,27 @@ func (s *Service) DeleteOrgRole(ctx context.Context, roleID string) error {
 	if builtin {
 		return errf(400, "built-in roles cannot be deleted")
 	}
-	if _, err := s.DB.Exec(ctx, `delete from flutics.roles where id = $1`, roleID); err != nil {
+	// Lock the role row so a concurrent assignment (FK insert takes KEY SHARE) cannot slip in
+	// between the check and the delete and be cascade-deleted.
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `select 1 from flutics.roles where id = $1 for update`, roleID); err != nil {
+		return err
+	}
+	var n int
+	if err := tx.QueryRow(ctx, s.roleInUseQuery(), roleID).Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return errf(409, "role is still assigned; remove its assignments before deleting it")
+	}
+	if _, err := tx.Exec(ctx, `delete from flutics.roles where id = $1`, roleID); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
 	return s.bumpOrgGrantsEpoch(ctx)
