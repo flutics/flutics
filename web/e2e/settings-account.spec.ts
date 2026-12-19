@@ -61,7 +61,7 @@ for (const viewport of [
     await page.getByPlaceholder('Current password').fill('definitely-wrong-password');
     await page.getByPlaceholder('New password').fill('another-long-password-1');
     await page.getByRole('button', { name: 'Change password' }).click();
-    await expect(page.getByRole('status').filter({ hasText: /\S/ })).toBeVisible();
+    await expect(page.locator('.toast.show')).toBeVisible();
     await expect(page.getByText('Password changed')).toHaveCount(0);
 
     // OAuth clients: a rejected create reports the error; a valid one is listed, then deleted.
@@ -71,7 +71,7 @@ for (const viewport of [
     await dialog.locator('textarea').fill('not a url');
     await dialog.getByRole('button', { name: 'Create', exact: true }).click();
     await expect(dialog).toBeVisible();
-    await expect(page.getByRole('status').filter({ hasText: /\S/ })).toBeVisible();
+    await expect(page.locator('.toast.show')).toBeVisible();
     await dialog.locator('textarea').fill('http://localhost:9999/cb');
     await dialog.locator('input').nth(1).fill(`e2e-client-${run}`);
     await dialog.getByRole('button', { name: 'Create', exact: true }).click();

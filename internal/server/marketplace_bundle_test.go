@@ -259,8 +259,9 @@ func TestMarketplaceBundleDetailIgnoresUnmanagedSlugCollision(t *testing.T) {
 	}, nil); st != 200 {
 		t.Fatalf("install: %d", st)
 	}
-	// mp-a is now a hand-published app (no provenance) sharing the member's slug; mp-b stays managed.
-	_, err := e.svc.DB.Exec(ctx, `update flutics.apps set marketplace_publisher = null, marketplace_listing = null where slug = 'mp-a'`)
+	// mp-a was hand-republished (provenance kept, version no longer marketplace-triggered); mp-b stays managed.
+	_, err := e.svc.DB.Exec(ctx, `update flutics.app_versions set trigger = 'manual'
+		where id = (select current_version_id from flutics.apps where slug = 'mp-a')`)
 	must(t, err)
 	var detail struct {
 		Installed []struct {

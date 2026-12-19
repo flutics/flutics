@@ -227,11 +227,12 @@ func (s *Server) marketplaceListingDetail(c *Ctx) error {
 	return c.OK(out)
 }
 
-// strict skips apps without marketplace provenance: bundle uninstall deletes by slug, so a
-// hand-published app sharing a member's slug must never be listed.
+// strict keeps only apps whose current version came from the marketplace (same rule as
+// auto-update): bundle uninstall deletes by slug, so a hand-published or hand-republished app
+// sharing a member's slug must never be listed.
 func (s *Server) marketplaceInstalled(ctx context.Context, oid org.ID, cardPublisher, appSlug string, strict bool) ([]marketplaceInstallRow, error) {
 	rows, err := s.Svc.DB.Query(ctx, `select w.slug, coalesce(av.version, ''),
-			coalesce(a.marketplace_publisher, ''), coalesce(a.marketplace_listing, ''), a.slug
+			coalesce(a.marketplace_publisher, ''), coalesce(a.marketplace_listing, ''), a.slug, coalesce(av.trigger, '')
 		from flutics.apps a
 		join flutics.workspaces w on w.id = a.workspace_id and w.org_id = $2
 		left join flutics.app_versions av on av.id = a.current_version_id
@@ -243,11 +244,11 @@ func (s *Server) marketplaceInstalled(ctx context.Context, oid org.ID, cardPubli
 	var out []marketplaceInstallRow
 	for rows.Next() {
 		var r marketplaceInstallRow
-		var mpPub, mpListing, slug string
-		if err := rows.Scan(&r.Workspace, &r.Version, &mpPub, &mpListing, &slug); err != nil {
+		var mpPub, mpListing, slug, trigger string
+		if err := rows.Scan(&r.Workspace, &r.Version, &mpPub, &mpListing, &slug, &trigger); err != nil {
 			return nil, err
 		}
-		if strict && mpPub == "" || !appMatchesMarketplaceListing(slug, mpPub, mpListing, cardPublisher, appSlug) {
+		if strict && trigger != "marketplace" || !appMatchesMarketplaceListing(slug, mpPub, mpListing, cardPublisher, appSlug) {
 			continue
 		}
 		out = append(out, r)
