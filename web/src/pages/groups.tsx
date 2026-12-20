@@ -207,10 +207,17 @@ export function Groups() {
             <Input />
           </Form.Item>
           <Form.Item name="members" label="Members" extra={scim ? 'Membership is managed by your identity provider.' : undefined}>
-            <Select mode="multiple" disabled={scim} optionFilterProp="label" options={users.map((u) => ({ value: u.id, label: u.name }))} />
+            <Select
+              mode="multiple"
+              disabled={scim}
+              showSearch
+              placeholder="Search people by name or email"
+              optionFilterProp="search"
+              options={users.map((u) => ({ value: u.id, label: u.name, search: `${u.name} ${u.email}` }))}
+            />
           </Form.Item>
           <Form.Item name="roles" label="Roles">
-            <Select mode="multiple" options={roles.map((r) => ({ value: r.id, label: r.name }))} />
+            <Select mode="multiple" placeholder="Assign roles" options={roles.map((r) => ({ value: r.id, label: r.name }))} />
           </Form.Item>
         </Form>
       </Drawer>
