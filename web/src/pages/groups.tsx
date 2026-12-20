@@ -133,6 +133,7 @@ export function Groups() {
               <td>
                 <b style={{ fontWeight: 550 }}>{g.name}</b>
                 {g.description && <div className="sub">{g.description}</div>}
+                {g.apps?.length ? <div className="sub">Used by: {g.apps.join(', ')}</div> : null}
               </td>
               <td>
                 {g.source === 'scim' ? (

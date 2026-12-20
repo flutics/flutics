@@ -2,11 +2,13 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"strings"
 	"time"
 
 	"github.com/flutics/flutics/internal/auth"
+	"github.com/flutics/flutics/internal/manifest"
 	"github.com/flutics/flutics/internal/rbac"
 	"github.com/jackc/pgx/v5"
 )
@@ -57,6 +59,7 @@ type Group struct {
 	SyncedAt    *time.Time `json:"synced_at,omitempty"`
 	Members     []Ref      `json:"members"`
 	Roles       []Ref      `json:"roles"`
+	Apps        []string   `json:"apps,omitempty"`
 }
 
 type Role struct {
@@ -787,7 +790,63 @@ func (s *Service) ListGroups(ctx context.Context, wsID string) ([]*Group, error)
 		}
 	}
 	rrows.Close()
+	if err := s.attachDeclaredAppsToGroups(ctx, wsID, out); err != nil {
+		return nil, err
+	}
 	return out, nil
+}
+
+func (s *Service) attachDeclaredAppsToGroups(ctx context.Context, wsID string, gs []*Group) error {
+	if len(gs) == 0 {
+		return nil
+	}
+	bySlug := make(map[string]*Group, len(gs))
+	byNameLower := make(map[string]*Group, len(gs))
+	for _, g := range gs {
+		bySlug[g.Slug] = g
+		byNameLower[strings.ToLower(g.Name)] = g
+	}
+	rows, err := s.DB.Query(ctx, `select a.name, v.manifest->'groups' from flutics.apps a
+		join flutics.app_versions v on v.id = a.current_version_id
+		where a.workspace_id = $1 and a.kind = 'app' and jsonb_typeof(v.manifest->'groups') = 'array'
+		order by a.name`, wsID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	seen := make(map[string]map[string]bool)
+	for rows.Next() {
+		var appName string
+		var raw []byte
+		if err := rows.Scan(&appName, &raw); err != nil {
+			return err
+		}
+		var decls []manifest.GroupDecl
+		if err := json.Unmarshal(raw, &decls); err != nil {
+			return err
+		}
+		for _, d := range decls {
+			var g *Group
+			if slug := manifest.DeclaredGroupSlug(d.Name); slug != "" {
+				g = bySlug[slug]
+			}
+			if g == nil {
+				g = byNameLower[strings.ToLower(strings.TrimSpace(d.Name))]
+			}
+			if g == nil {
+				continue
+			}
+			if seen[g.ID] == nil {
+				seen[g.ID] = map[string]bool{}
+			}
+			if seen[g.ID][appName] {
+				continue
+			}
+			seen[g.ID][appName] = true
+			g.Apps = append(g.Apps, appName)
+		}
+	}
+	return rows.Err()
 }
 
 func (s *Service) GetGroup(ctx context.Context, wsID, groupID string) (*Group, error) {
