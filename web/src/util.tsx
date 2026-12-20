@@ -94,15 +94,15 @@ export function ToastHost({ children }: { children: ReactNode }) {
   );
 }
 
-export function copy(text: string) {
+export async function copy(text: string) {
   if (navigator.clipboard) return navigator.clipboard.writeText(text);
   const ta = document.createElement('textarea');
   ta.value = text;
   document.body.appendChild(ta);
   ta.select();
-  document.execCommand('copy');
+  const ok = document.execCommand('copy');
   ta.remove();
-  return Promise.resolve();
+  if (!ok) throw new Error('Copy failed');
 }
 
 export function Cli({ text }: { text: string }) {
