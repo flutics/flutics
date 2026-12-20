@@ -131,6 +131,7 @@ func (s *Server) annotateMarketplaceListings(ctx context.Context, oid org.ID, re
 			card.UpdateAvailable = st.UpdateAvailable
 		}
 	}
+	memberRows := map[string][]marketplaceInstallRow{} // members repeat across bundles: query each once
 	for i := range res.Listings {
 		card := &res.Listings[i]
 		if card.Kind != "bundle" {
@@ -139,9 +140,14 @@ func (s *Server) annotateMarketplaceListings(ctx context.Context, oid org.ID, re
 		var installed bool
 		var updateCount int
 		for _, m := range card.Apps {
-			rows, err := s.marketplaceInstalled(ctx, oid, m.Publisher, m.Slug, true)
-			if err != nil {
-				return err
+			key := mpListingCardKey(m.Publisher, m.Slug)
+			rows, ok := memberRows[key]
+			if !ok {
+				var err error
+				if rows, err = s.marketplaceInstalled(ctx, oid, m.Publisher, m.Slug, true); err != nil {
+					return err
+				}
+				memberRows[key] = rows
 			}
 			if len(rows) > 0 {
 				installed = true
