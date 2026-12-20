@@ -12,6 +12,7 @@
 - **Marketplace:** per-workspace upgrade and uninstall in the listing drawer, card-level upgrade shortcuts, and mobile toolbar wrap fixes. Install/update actions use each workspace’s `apps:create` / `apps:update`; uninstall uses that workspace’s `apps:delete`. Bundle listing detail includes `bundle_installed` (member apps per workspace) and **Uninstall bundle** in the drawer.
 
 ### Fixed
+- **Shell:** copy-to-clipboard buttons report failure when the clipboard is unavailable; New app modal shows the `/mcp` URL for remote MCP clients and labels the CLI stdio proxy separately.
 - **Marketplace bundles:** the bundle drawer lists (and "Uninstall bundle" removes) only member apps with marketplace provenance, so a hand-published app sharing a member's slug is never touched.
 - **OAuth clients:** register, delete and dynamic-registration toggle report server errors instead of failing silently; delete asks for confirmation. New `settings-account` Playwright spec covers profile, API tokens and OAuth clients at 1280px and 390px.
 - **Roles:** org role create/update/delete write `role.create` / `role.update` / `role.delete` audit entries (`scope: org`); deleting a role that is still bound to a user or group, granted, or mapped from an IdP group is refused with `409 Conflict`.

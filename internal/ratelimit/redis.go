@@ -1,6 +1,7 @@
 package ratelimit
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -13,8 +14,9 @@ import (
 // Redis runs GCRA in a Lua script (atomic per key, server clock). Works with
 // Redis, Valkey and ElastiCache, including TLS (rediss://).
 type Redis struct {
-	C      redis.UniversalClient
-	Prefix string
+	C       redis.UniversalClient
+	Prefix  string
+	Timeout time.Duration // zero → RedisTimeout
 }
 
 // RedisTimeout bounds each Redis call, dial and retries included. A request
@@ -54,7 +56,7 @@ func (r *Redis) Kind() string { return "redis" }
 
 func (r *Redis) Allow(ctx context.Context, key string, n int, per time.Duration) (bool, error) {
 	t, tau := gcra(n, per)
-	ctx, cancel := context.WithTimeout(ctx, RedisTimeout)
+	ctx, cancel := context.WithTimeout(ctx, cmp.Or(r.Timeout, RedisTimeout))
 	defer cancel()
 	v, err := gcraScript.Run(ctx, r.C, []string{r.Prefix + SpecKey(key, n, per)}, t, tau).Int()
 	if err != nil {
@@ -64,7 +66,7 @@ func (r *Redis) Allow(ctx context.Context, key string, n int, per time.Duration)
 }
 
 func (r *Redis) Ping(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, RedisTimeout)
+	ctx, cancel := context.WithTimeout(ctx, cmp.Or(r.Timeout, RedisTimeout))
 	defer cancel()
 	return r.C.Ping(ctx).Err()
 }
