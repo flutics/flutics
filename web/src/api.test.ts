@@ -12,6 +12,7 @@ describe('API login redirect', () => {
     assert.equal(shouldRedirectToLogin(401, '/auth/me', '/w/acme', 'unauthorized'), false);
     assert.equal(shouldRedirectToLogin(401, '/apps', '/login', 'unauthorized'), false);
     assert.equal(shouldRedirectToLogin(401, '/apps', '/p/acme/app', 'unauthorized'), false);
+    for (const page of ['/forgot-password', '/reset-password', '/accept-invite']) assert.equal(shouldRedirectToLogin(401, '/me', page, 'unauthorized'), false);
     assert.equal(shouldRedirectToLogin(403, '/apps', '/w/acme/apps', 'unauthorized'), false);
   });
 });
