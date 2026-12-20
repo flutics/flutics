@@ -394,6 +394,9 @@ func (s *Server) createGroup(c *Ctx) error {
 	}
 	s.Svc.Audit(ctx, c.WS.ID, c.P.UserID, "", "group.create", g.Name, nil)
 	g, _ = s.Svc.GetGroup(ctx, c.WS.ID, g.ID)
+	if !c.Perms.Has(rbac.GroupsUpdate) {
+		g.Apps = nil // app names are for groups:update callers, as in listGroups
+	}
 	return c.JSON(201, g)
 }
 
