@@ -22,13 +22,13 @@ export function AcceptInvite({ mode }: { mode: 'light' | 'dark' }) {
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr('');
-    if (password.length > 0 && password.length < 8) {
+    if (password.length < 8) {
       setErr('Password must be at least 8 characters.');
       return;
     }
     setBusy(true);
     try {
-      await post('/auth/accept-invite', password ? { token, password } : { token });
+      await post('/auth/accept-invite', { token, password });
       location.href = '/';
     } catch (e: any) {
       setErr(e.message);
@@ -64,6 +64,7 @@ export function AcceptInvite({ mode }: { mode: 'light' | 'dark' }) {
                 autoFocus
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
+                required
               />
             </div>
             <button className="btn p" type="submit" disabled={busy} style={{ marginTop: 6 }}>
