@@ -548,9 +548,14 @@ export function Catalog() {
         {!visibleFolders.length && !list.length && (
           <div className="empty" style={{ gridColumn: '1/-1' }}>
             {q ? `No apps match “${q}”` : folderID ? 'This folder is empty' : 'Nothing here yet'}
+            {!q && !folderID && !canOrg('workspaces:update') ? (
+              <div style={{ marginTop: 8 }}>Ask a workspace admin to install apps.</div>
+            ) : null}
             {!q && !folderID && canOrg('workspaces:update') ? (
               <div style={{ marginTop: 8 }}>
-                <ShellLink to={path('settings/org/marketplace')}>Browse the Marketplace</ShellLink>
+                <ShellLink className="btn p" to={path('settings/org/marketplace')}>
+                  Browse the Marketplace
+                </ShellLink>
               </div>
             ) : null}
           </div>

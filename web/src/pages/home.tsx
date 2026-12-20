@@ -3,6 +3,7 @@ import { get } from '../api';
 import { I } from '../icons';
 import { useShell } from '../shell';
 import { PageH, ShellLoading, ago } from '../util';
+import { ShellLink } from '../shelllink';
 import { AppCard } from './catalog';
 
 const ACTION_ICON: Record<string, string> = { app: 'bolt', grant: 'share', scim: 'sync', user: 'user', group: 'users', role: 'shield', sso: 'shield', auth: 'key' };
@@ -19,7 +20,7 @@ function greeting() {
 }
 
 export function Home() {
-  const { me, ws, apps, sidebar, can, openPalette, newApp } = useShell();
+  const { me, ws, apps, sidebar, can, canOrg, path, openPalette, newApp } = useShell();
   const [activity, setActivity] = useState<{ icon: string; text: React.ReactNode; who: string; at: string }[]>([]);
   const [activityLoading, setActivityLoading] = useState(true);
   useEffect(() => {
@@ -79,7 +80,20 @@ export function Home() {
           pinned.map((a: any) => <AppCard key={a.slug} app={a} />)
         ) : (
           <div className="empty" style={{ gridColumn: '1/-1' }}>
-            No pinned apps. Pin apps from the catalog to keep them in your sidebar.
+            {apps.length ? (
+              'No pinned apps. Pin apps from the catalog to keep them in your sidebar.'
+            ) : canOrg('workspaces:update') ? (
+              <>
+                No apps installed yet.
+                <div style={{ marginTop: 8 }}>
+                  <ShellLink className="btn p" to={path('settings/org/marketplace')}>
+                    Browse the Marketplace
+                  </ShellLink>
+                </div>
+              </>
+            ) : (
+              'No apps yet. Ask a workspace admin to install apps.'
+            )}
           </div>
         )}
       </div>

@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- **Catalog & groups:** Home and Catalog first-run empty states: admins get a Marketplace button, non-admins are told to ask an admin; group drawer member search by name or email and role placeholder.
 - **Marketplace:** bundle grid cards show Installed / update badges (with member count when multiple apps lag); app auto-update setting shows effective value and source (`app`, `workspace`, or `global`).
 - **Marketplace:** bundle drawers show **Update bundle** per workspace when member apps lag the latest listing; a post-install groups callout links to assign members; workspace Groups honors `?group=` deep links.
 - **Marketplace:** optional manifest `groups:` on apps and bundle listings; install creates missing org groups when the installer has `groups:create`, reuses existing groups by slug, preview endpoint and install-drawer New/Exists tags; groups are kept on uninstall.
