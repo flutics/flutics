@@ -72,6 +72,54 @@ for (const viewport of [
     expect(errs.responseErrors).toEqual([]);
   });
 
+  test(`bundle update badge and auto-update source at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+    const errs = wireErrors(page);
+    await page.setViewportSize(viewport);
+    const ws = await signIn(page);
+    await page.route('**/api/v1/org/marketplace/listings', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          listings: [
+            {
+              publisher: 'pub', slug: 'suite', name: 'Suite', kind: 'bundle', latest_version: '2.0.0',
+              apps: [{ publisher: 'pub', slug: 'a', version: '2.0.0' }, { publisher: 'pub', slug: 'b', version: '2.0.0' }],
+              installed: true, update_available: true, update_count: 2,
+            },
+          ],
+        }),
+      });
+    });
+    await page.goto(`/w/${ws}/settings/org/marketplace`);
+    const card = page.locator('.ac').filter({ hasText: 'Suite' });
+    await expect(card.getByText('2 updates')).toBeVisible();
+    await expect(card.getByText('Installed', { exact: true })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
+
+    const slug = 'mp-shop';
+    await page.route(`**/api/v1/w/*/apps/${slug}`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ slug, name: 'Shop', kind: 'app', version: '1.0.0', manifest: {}, can_manage: true, imports: [], exports: [], versions: [] }),
+      });
+    });
+    await page.route('**/apps/*/auto-update', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ marketplace: true, value: 'inherit', effective: 'on', source: 'workspace' }),
+      });
+    });
+    await page.goto(`/w/${ws}/catalog/${slug}`);
+    await expect(page.getByText('on · workspace')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
+    expect(errs.pageErrors).toEqual([]);
+    expect(errs.consoleErrors).toEqual([]);
+    expect(errs.responseErrors).toEqual([]);
+  });
+
   test(`shell marketplace and a11y at ${viewport.width}x${viewport.height}`, async ({ page }) => {
     const errs = wireErrors(page);
     await page.setViewportSize(viewport);

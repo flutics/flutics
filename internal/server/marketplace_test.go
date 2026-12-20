@@ -216,13 +216,18 @@ func TestMarketplaceListInstallFlagsOtherPublisher(t *testing.T) {
 	}
 }
 
-func TestMarketplaceListClearsCatalogBundleFlags(t *testing.T) {
+func TestMarketplaceListBundleInstallFlags(t *testing.T) {
 	e, f := marketplaceFakeEnv(t, true)
-	f.listings = []marketplace.ListingCard{{
-		Publisher: "pub", Slug: "starter", Name: "Starter", Kind: "bundle",
-		Installed: true, UpdateAvailable: true, LatestVersion: "1.0.0",
-	}}
 	admin := e.login("admin")
+	if st := admin.do("POST", "/api/v1/org/marketplace/install", map[string]any{
+		"publisher": "pub", "slug": "mp-shop", "workspace": "ws-a",
+	}, nil); st != 200 && st != 201 {
+		t.Fatalf("install: %d", st)
+	}
+	f.listings = []marketplace.ListingCard{{
+		Publisher: "pub", Slug: "starter", Name: "Starter", Kind: "bundle", LatestVersion: "1.0.0",
+		Apps: []marketplace.BundleMember{{Publisher: "pub", Slug: "mp-shop", Version: "2.0.0"}},
+	}}
 	var list struct {
 		Listings []marketplace.ListingCard `json:"listings"`
 	}
@@ -232,8 +237,21 @@ func TestMarketplaceListClearsCatalogBundleFlags(t *testing.T) {
 	if len(list.Listings) != 1 {
 		t.Fatalf("listings: %d want 1", len(list.Listings))
 	}
-	if list.Listings[0].Installed || list.Listings[0].UpdateAvailable {
-		t.Fatalf("bundle flags: %+v want cleared", list.Listings[0])
+	c := list.Listings[0]
+	if !c.Installed || !c.UpdateAvailable || c.UpdateCount != 1 {
+		t.Fatalf("bundle with outdated member: %+v want installed, update_available, update_count=1", c)
+	}
+
+	f.listings = []marketplace.ListingCard{{
+		Publisher: "pub", Slug: "empty-suite", Name: "Empty", Kind: "bundle", LatestVersion: "1.0.0",
+		Apps: []marketplace.BundleMember{{Publisher: "pub", Slug: "mp-nope", Version: "1.0.0"}},
+	}}
+	if st := admin.do("GET", "/api/v1/org/marketplace/listings", nil, &list); st != 200 {
+		t.Fatalf("list empty bundle: %d", st)
+	}
+	c = list.Listings[0]
+	if c.Installed || c.UpdateAvailable || c.UpdateCount != 0 {
+		t.Fatalf("bundle no installs: %+v want no flags", c)
 	}
 }
 

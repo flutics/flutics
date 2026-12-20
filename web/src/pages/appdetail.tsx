@@ -209,7 +209,9 @@ function MarketplaceAutoUpdateApp({ app, onSaved }: { app: any; onSaved: () => v
     <div className="srow" style={{ marginBottom: 16 }}>
       <div className="l">
         <b>Marketplace auto-update</b>
-        <span className={'tg ' + (view.effective === 'on' ? 'g' : '')}>{view.effective}</span>
+        <span className={'tg ' + (view.effective === 'on' ? 'g' : '')}>
+          {view.effective} · {view.source}
+        </span>
       </div>
       <Select style={{ width: 140 }} options={mpAutoOpts} value={view.value} disabled={busy || !can('apps:update')} onChange={save} />
     </div>
