@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- **Users:** change a member’s workspace group memberships from the user row (non-SCIM groups only).
 - **Groups:** workspace group list shows installed apps that declare each group (`apps` when you have `groups:update`); invite/add user with `groups` is covered by API tests.
 - **Catalog & groups:** Home and Catalog first-run empty states: admins get a Marketplace button, non-admins are told to ask an admin; group drawer member search by name or email and role placeholder.
 - **Marketplace:** bundle grid cards show Installed / update badges (with member count when multiple apps lag); app auto-update setting shows effective value and source (`app`, `workspace`, or `global`).
