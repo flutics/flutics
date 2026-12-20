@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- **Marketplace:** bundle grid cards show Installed / update badges (with member count when multiple apps lag); app auto-update setting shows effective value and source (`app`, `workspace`, or `global`).
 - **Marketplace:** bundle drawers show **Update bundle** per workspace when member apps lag the latest listing; a post-install groups callout links to assign members; workspace Groups honors `?group=` deep links.
 - **Marketplace:** optional manifest `groups:` on apps and bundle listings; install creates missing org groups when the installer has `groups:create`, reuses existing groups by slug, preview endpoint and install-drawer New/Exists tags; groups are kept on uninstall.
 - **Marketplace:** per-workspace upgrade and uninstall in the listing drawer, card-level upgrade shortcuts, and mobile toolbar wrap fixes. Install/update actions use each workspace’s `apps:create` / `apps:update`; uninstall uses that workspace’s `apps:delete`. Bundle listing detail includes `bundle_installed` (member apps per workspace) and **Uninstall bundle** in the drawer.

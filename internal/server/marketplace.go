@@ -100,6 +100,7 @@ func (s *Server) annotateMarketplaceListings(ctx context.Context, oid org.ID, re
 	for i := range res.Listings {
 		res.Listings[i].Installed = false
 		res.Listings[i].UpdateAvailable = false
+		res.Listings[i].UpdateCount = 0
 	}
 	latestByCard := make(map[string]string)
 	slugSet := make(map[string]struct{})
@@ -111,25 +112,57 @@ func (s *Server) annotateMarketplaceListings(ctx context.Context, oid org.ID, re
 		latestByCard[mpListingCardKey(card.Publisher, card.Slug)] = card.LatestVersion
 		slugSet[card.Slug] = struct{}{}
 	}
-	if len(latestByCard) == 0 {
-		return nil
-	}
-	slugs := make([]string, 0, len(slugSet))
-	for slug := range slugSet {
-		slugs = append(slugs, slug)
-	}
-	flags, err := s.marketplaceListingInstallFlags(ctx, oid, slugs, latestByCard)
-	if err != nil {
-		return err
+	if len(latestByCard) > 0 {
+		slugs := make([]string, 0, len(slugSet))
+		for slug := range slugSet {
+			slugs = append(slugs, slug)
+		}
+		flags, err := s.marketplaceListingInstallFlags(ctx, oid, slugs, latestByCard)
+		if err != nil {
+			return err
+		}
+		for i := range res.Listings {
+			card := &res.Listings[i]
+			if card.Kind == "bundle" {
+				continue
+			}
+			st := flags[mpListingCardKey(card.Publisher, card.Slug)]
+			card.Installed = st.Installed
+			card.UpdateAvailable = st.UpdateAvailable
+		}
 	}
 	for i := range res.Listings {
 		card := &res.Listings[i]
-		if card.Kind == "bundle" {
+		if card.Kind != "bundle" {
 			continue
 		}
-		st := flags[mpListingCardKey(card.Publisher, card.Slug)]
-		card.Installed = st.Installed
-		card.UpdateAvailable = st.UpdateAvailable
+		var installed bool
+		var updateCount int
+		for _, m := range card.Apps {
+			rows, err := s.marketplaceInstalled(ctx, oid, m.Publisher, m.Slug, true)
+			if err != nil {
+				return err
+			}
+			if len(rows) > 0 {
+				installed = true
+			}
+			if m.Version == "" {
+				continue
+			}
+			outdated := false
+			for _, row := range rows {
+				if semverLessMP(row.Version, m.Version) {
+					outdated = true
+					break
+				}
+			}
+			if outdated {
+				updateCount++
+			}
+		}
+		card.Installed = installed
+		card.UpdateCount = updateCount
+		card.UpdateAvailable = updateCount > 0
 	}
 	return nil
 }

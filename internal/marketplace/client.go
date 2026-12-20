@@ -31,9 +31,11 @@ type ListingCard struct {
 	LatestVersion string `json:"latest_version"`
 	// Set on bundle cards only.
 	Apps []BundleMember `json:"apps,omitempty"`
-	// Set by the cell API on app listings (not bundles).
+	// Set by the cell API on listings.
 	Installed       bool `json:"installed,omitempty"`
 	UpdateAvailable bool `json:"update_available,omitempty"`
+	// Bundle cards only: member apps behind the listing pin count.
+	UpdateCount int `json:"update_count,omitempty"`
 }
 
 // BundleMember is one app pinned in a bundle listing (catalog metadata).

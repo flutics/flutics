@@ -36,6 +36,7 @@ type ListingCard = {
   latest_version?: string;
   installed?: boolean;
   update_available?: boolean;
+  update_count?: number;
   apps?: { publisher: string; slug: string; version: string }[];
 };
 
@@ -516,7 +517,13 @@ function MarketplacePage() {
                   {isB ? <span className="tg">Bundle · {(row.apps?.length ?? 0)} apps</span> : null}
                   {cat ? <span className="tg">{cat}</span> : null}
                   {row.installed ? <span className="tg g">Installed</span> : null}
-                  {row.update_available ? <span className="tg a">Update available</span> : null}
+                  {row.update_available ? (
+                    isB && (row.update_count ?? 0) > 1 ? (
+                      <span className="tg a">{row.update_count} updates</span>
+                    ) : (
+                      <span className="tg a">Update available</span>
+                    )
+                  ) : null}
                 </div>
                 <div className="f">
                   <span className="v">{row.latest_version ? `v${row.latest_version}` : '—'}</span>
