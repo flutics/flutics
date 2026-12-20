@@ -246,6 +246,7 @@ func TestMarketplaceListBundleInstallFlags(t *testing.T) {
 		Publisher: "pub", Slug: "empty-suite", Name: "Empty", Kind: "bundle", LatestVersion: "1.0.0",
 		Apps: []marketplace.BundleMember{{Publisher: "pub", Slug: "mp-nope", Version: "1.0.0"}},
 	}}
+	list.Listings = nil // omitempty flags are absent from JSON; decoding into reused elements would keep stale values
 	if st := admin.do("GET", "/api/v1/org/marketplace/listings", nil, &list); st != 200 {
 		t.Fatalf("list empty bundle: %d", st)
 	}

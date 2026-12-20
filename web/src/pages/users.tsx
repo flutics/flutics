@@ -5,6 +5,7 @@ import { I } from '../icons';
 import { useShell } from '../shell';
 import { PageH, Person, ShellErr, ShellLoading, ago, useToast } from '../util';
 import { centralLoginActive } from '../redirect';
+import { groupMemberChanges } from '../usergroups';
 
 export function sourceTag(source: string) {
   if (source === 'scim')
@@ -26,6 +27,7 @@ export function Users() {
   const [groups, setGroups] = useState<any[]>([]);
   const [adding, setAdding] = useState(false);
   const [editRoles, setEditRoles] = useState<any>(null);
+  const [editGroups, setEditGroups] = useState<any>(null);
   const [resetLink, setResetLink] = useState<{ user: any; url: string; expiresAt: string } | null>(null);
   const [enrollLink, setEnrollLink] = useState<{ email: string; url: string } | null>(null);
   const hostedOrg = centralLoginActive();
@@ -91,6 +93,30 @@ export function Users() {
   const scim = users.filter((u) => u.source === 'scim').length;
   const instanceAdmin = !!me.instance_admin;
   const canReset = (u: any) => u.source === 'local' || u.source === 'invite';
+  const editableGroups = groups.filter((g) => g.source !== 'scim');
+  const userEditableGroupIds = (u: any) => {
+    const ids = new Set(editableGroups.map((g) => g.id));
+    return u.groups.filter((g: any) => ids.has(g.id)).map((g: any) => g.id);
+  };
+  const saveUserGroups = async (user: any, selectedIds: string[]) => {
+    try {
+      const fresh = await get(`/workspaces/${ws.slug}/groups`);
+      const changes = groupMemberChanges(
+        fresh.filter((g: any) => g.source !== 'scim'),
+        user.id,
+        selectedIds,
+      );
+      for (const ch of changes) {
+        await put(`/workspaces/${ws.slug}/groups/${ch.id}/members`, { members: ch.members });
+      }
+      toast('Groups updated');
+      setEditGroups(null);
+      load();
+    } catch (e: any) {
+      toast(e.message, 'error');
+      load(); // earlier groups may already have changed
+    }
+  };
   const resetPassword = async (u: any) => {
     try {
       const r = await post(`/admin/users/${u.id}/password-reset`);
@@ -164,6 +190,9 @@ export function Users() {
                     menu={{
                       items: [
                         can('users:update') && { key: 'roles', label: 'Change role', onClick: () => setEditRoles(u) },
+                        can('groups:update') &&
+                          can('groups:read') &&
+                          editableGroups.length > 0 && { key: 'groups', label: 'Change groups', onClick: () => setEditGroups(u) },
                         instanceAdmin && {
                           key: 'reset',
                           disabled: !canReset(u),
@@ -241,6 +270,15 @@ export function Users() {
           onSave={(ids) => act(() => put(`/workspaces/${ws.slug}/users/${editRoles.id}/roles`, { roles: ids }), 'Roles updated').then(() => setEditRoles(null))}
         />
       )}
+      {editGroups && (
+        <GroupsModal
+          title={`Groups for ${editGroups.name}`}
+          groups={editableGroups}
+          value={userEditableGroupIds(editGroups)}
+          onClose={() => setEditGroups(null)}
+          onSave={(ids) => saveUserGroups(editGroups, ids)}
+        />
+      )}
       <Modal
         title="Enrollment link"
         open={!!enrollLink}
@@ -298,6 +336,43 @@ export function RolesModal({ title, roles, value, onClose, onSave }: { title: st
   return (
     <Modal title={title} open onCancel={onClose} onOk={() => onSave(v)} okText="Save">
       <Select mode="multiple" style={{ width: '100%' }} value={v} onChange={setV} options={roles.map((r) => ({ value: r.id, label: r.name }))} />
+    </Modal>
+  );
+}
+
+export function GroupsModal({
+  title,
+  groups,
+  value,
+  onClose,
+  onSave,
+}: {
+  title: string;
+  groups: any[];
+  value: string[];
+  onClose: () => void;
+  onSave: (ids: string[]) => Promise<void>;
+}) {
+  const [v, setV] = useState<string[]>(value);
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    setSaving(true);
+    try {
+      await onSave(v);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Modal title={title} open onCancel={onClose} onOk={save} okText="Save" confirmLoading={saving} okButtonProps={{ disabled: saving }}>
+      <Select
+        mode="multiple"
+        style={{ width: '100%' }}
+        value={v}
+        onChange={setV}
+        optionFilterProp="label"
+        options={groups.map((g) => ({ value: g.id, label: g.name }))}
+      />
     </Modal>
   );
 }
