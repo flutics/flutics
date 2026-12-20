@@ -12,6 +12,7 @@
 - **Marketplace:** per-workspace upgrade and uninstall in the listing drawer, card-level upgrade shortcuts, and mobile toolbar wrap fixes. Install/update actions use each workspace’s `apps:create` / `apps:update`; uninstall uses that workspace’s `apps:delete`. Bundle listing detail includes `bundle_installed` (member apps per workspace) and **Uninstall bundle** in the drawer.
 
 ### Fixed
+- Copy buttons on app manifest, OAuth redirect URL and CLI snippets now show an error toast when the clipboard is unavailable.
 - **Shell:** copy-to-clipboard buttons report failure when the clipboard is unavailable; New app modal shows the `/mcp` URL for remote MCP clients and labels the CLI stdio proxy separately.
 - **Marketplace bundles:** the bundle drawer lists (and "Uninstall bundle" removes) only member apps with marketplace provenance, so a hand-published app sharing a member's slug is never touched.
 - **OAuth clients:** register, delete and dynamic-registration toggle report server errors instead of failing silently; delete asks for confirmation. New `settings-account` Playwright spec covers profile, API tokens and OAuth clients at 1280px and 390px.
