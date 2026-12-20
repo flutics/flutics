@@ -114,6 +114,7 @@ export function Users() {
       load();
     } catch (e: any) {
       toast(e.message, 'error');
+      load(); // earlier groups may already have changed
     }
   };
   const resetPassword = async (u: any) => {
