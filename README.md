@@ -986,6 +986,9 @@ Existing per-workspace providers and tokens keep working; migration 0044 promote
   Admins cannot grant permissions they do not hold. Shell admin pages (Users,
   Groups, Roles, Data, Events) require the matching update permission; members
   with read access still get minimal `id` and name from directory list APIs.
+  Workspace **Groups** lists which installed apps declare each group (`apps` on
+  the group when you have `groups:update`). **Add user** accepts `groups` with
+  the new member’s group ids (idempotent re-invite).
 - **Settings layout:** Settings uses a secondary sidebar grouped **Account**,
   **Workspace**, and **Instance** (permission-driven; deep links
   `settings/{section}/{page}`; legacy `settings/{tab}` redirects). Instance
