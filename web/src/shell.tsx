@@ -3,7 +3,7 @@ import { Link, Outlet, useLocation, useNavigate, useParams } from 'react-router-
 import { Dropdown, Input, Modal } from 'antd';
 import { del, get, post, put, setCSRF } from './api';
 import { I } from './icons';
-import { AppIcon, ToastHost, isMac, useToast } from './util';
+import { AppIcon, ToastHost, copy, isMac, useToast } from './util';
 import { AppView } from './appview';
 import { Palette } from './palette';
 import { type Branding, type InstanceBranding, applyInstanceBranding, resolvedPrimary } from './branding';
@@ -964,7 +964,11 @@ function NewAppModal({ open, onClose }: { open: boolean; onClose: () => void }) 
         <CliLine text={`flutics init my-app && cd my-app && flutics publish --workspace ${ws.slug}`} />
       </div>
       <div className="fld" style={{ marginBottom: 10 }}>
-        <label>MCP server</label>
+        <label>MCP URL (Claude, ChatGPT, Cursor)</label>
+        <CliLine text={`${origin}/mcp`} />
+      </div>
+      <div className="fld" style={{ marginBottom: 10 }}>
+        <label>MCP server (CLI)</label>
         <CliLine text={`flutics mcp --url ${origin}`} />
       </div>
       <div className="fld">
@@ -979,12 +983,13 @@ function CliLine({ text }: { text: string }) {
   const toast = useToast();
   return (
     <div className="cli">
-      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{text}</span>
+      <span title={text} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{text}</span>
       <button
         title="Copy"
         onClick={() => {
-          navigator.clipboard?.writeText(text);
-          toast('Copied to clipboard');
+          copy(text)
+            .then(() => toast('Copied to clipboard'))
+            .catch(() => toast('Copy failed. Select the text and copy it manually.', 'error'));
         }}
       >
         <I n="copy" />

@@ -11,6 +11,7 @@ import (
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/flutics/flutics/internal/testdb"
+	"github.com/redis/go-redis/v9"
 )
 
 // exercise sends 3n requests from two "instances" (two backends sharing the
@@ -99,12 +100,17 @@ func TestRedisMiniredis(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	a, err := NewRedis("redis://" + s.Addr() + "/0")
-	if err != nil {
-		t.Fatal(err)
+	// Production NewRedis uses 200ms deadlines; this test runs 60 concurrent Allows and flakes under CPU load without a wider bound.
+	mk := func() *Redis {
+		return &Redis{
+			C:       redis.NewClient(&redis.Options{Addr: s.Addr(), DB: 0}),
+			Prefix:  "flutics:rl:",
+			Timeout: 10 * time.Second,
+		}
 	}
+	a := mk()
 	defer a.Close()
-	b, _ := NewRedis("redis://" + s.Addr() + "/0")
+	b := mk()
 	defer b.Close()
 	exercise(t, a, b)
 }

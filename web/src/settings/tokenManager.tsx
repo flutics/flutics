@@ -98,7 +98,14 @@ export function TokenManager({ listPath, createPath, deletePath, blurb, createLa
           </p>
           <div style={{ display: 'flex', gap: 8 }}>
             <input className="inp mono" readOnly value={created} />
-            <button className="btn" onClick={() => copy(created).then(() => toast('Copied to clipboard'))}>
+            <button
+              className="btn"
+              onClick={() =>
+                copy(created)
+                  .then(() => toast('Copied to clipboard'))
+                  .catch(() => toast('Copy failed. Select the token and copy it manually.', 'error'))
+              }
+            >
               Copy
             </button>
           </div>
