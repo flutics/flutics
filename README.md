@@ -1057,7 +1057,7 @@ tables such as FX Rates) are managed on the Data page or with
 
 **External users and public apps.** Internal members use the catalog as today.
 **External** users (`kind: external`) are invited by email (magic link or
-password), have no workspace roles or admin panel, and open only apps shared
+password); the invite modal shows a copyable link once, which opens `/accept-invite` to complete sign-in. They have no workspace roles or admin panel, and open only apps shared
 with them at `/w/<workspace>/x/<app>`. **Public** apps are anonymous at
 `/p/<workspace>/<app>` when the manifest sets `access.public: true` and an
 admin enables public mode on the app. Per-app audience (`internal` /

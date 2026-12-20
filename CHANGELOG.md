@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- **External users:** invite modal shows a one-time copyable link to `/accept-invite`; new accept-invite page completes signup; removed invite token console logging; signed-out pages (`/accept-invite`, `/reset-password`, `/forgot-password`) no longer bounce to sign-in.
 - **Users:** change a member’s workspace group memberships from the user row (non-SCIM groups only).
 - **Groups:** workspace group list shows installed apps that declare each group (`apps` when you have `groups:update`); invite/add user with `groups` is covered by API tests.
 - **Catalog & groups:** Home and Catalog first-run empty states: admins get a Marketplace button, non-admins are told to ask an admin; group drawer member search by name or email and role placeholder.

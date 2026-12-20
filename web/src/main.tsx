@@ -9,6 +9,7 @@ import { Shell, resolveTheme, type Me } from './shell';
 import { Login } from './pages/login';
 import { ForgotPassword } from './pages/forgotpassword';
 import { ResetPassword } from './pages/resetpassword';
+import { AcceptInvite } from './pages/acceptinvite';
 import { Home } from './pages/home';
 import { Catalog } from './pages/catalog';
 import { Shared } from './pages/shared';
@@ -118,7 +119,7 @@ function Root() {
     document.body.classList.toggle('dark', mode === 'dark');
   }, [mode]);
   const isPublicApp = loc.pathname.startsWith('/p/');
-  if (me === undefined && !isPublicApp && loc.pathname !== '/reset-password' && loc.pathname !== '/forgot-password') return null;
+  if (me === undefined && !isPublicApp && loc.pathname !== '/reset-password' && loc.pathname !== '/forgot-password' && loc.pathname !== '/accept-invite') return null;
   return (
     <ConfigProvider theme={antdTheme(mode, branding)}>
       <Routes>
@@ -136,6 +137,7 @@ function Root() {
         />
         <Route path="/forgot-password" element={<ForgotPassword mode={mode} />} />
         <Route path="/reset-password" element={<ResetPassword mode={mode} />} />
+        <Route path="/accept-invite" element={<AcceptInvite mode={mode} />} />
         <Route path="/oauth/consent" element={<RequireAuth me={me ?? null}>{me && <OAuthConsent me={me} />}</RequireAuth>} />
         <Route path="/" element={me ? <DefaultWorkspace me={me} /> : <Navigate to={loginHref('/')} replace />} />
         <Route path="/w/:ws" element={<RequireAuth me={me ?? null}>{me && <Shell me={me} onTheme={onTheme} onBranding={onBranding} />}</RequireAuth>}>
