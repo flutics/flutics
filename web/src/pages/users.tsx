@@ -5,7 +5,7 @@ import { I } from '../icons';
 import { useShell } from '../shell';
 import { PageH, Person, ShellErr, ShellLoading, ago, useToast } from '../util';
 import { centralLoginActive } from '../redirect';
-import { groupMemberChanges } from '../usergroups';
+import { filterUsers, groupMemberChanges } from '../usergroups';
 
 export function sourceTag(source: string) {
   if (source === 'scim')
@@ -35,6 +35,7 @@ export function Users() {
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
   const [search, setSearch] = useState('');
+  const [groupFilter, setGroupFilter] = useState('');
   const load = useCallback(async () => {
     setLoading(true);
     setErr('');
@@ -88,8 +89,8 @@ export function Users() {
       toast(e.message, 'error');
     }
   };
-  const q = search.trim().toLowerCase();
-  const shown = q ? users.filter((u) => u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q)) : users;
+  const shown = filterUsers(users, search, groupFilter);
+  const filterActive = !!search.trim() || !!groupFilter;
   const scim = users.filter((u) => u.source === 'scim').length;
   const instanceAdmin = !!me.instance_admin;
   const canReset = (u: any) => u.source === 'local' || u.source === 'invite';
@@ -143,6 +144,19 @@ export function Users() {
         right={
           <>
             <Input allowClear aria-label="Search users" placeholder="Search users" style={{ width: 200 }} value={search} onChange={(e) => setSearch(e.target.value)} />
+            {groups.length > 0 && (
+              <Select
+                aria-label="Filter by group"
+                style={{ width: 160 }}
+                value={groupFilter}
+                onChange={setGroupFilter}
+                options={[
+                  { value: '', label: 'All groups' },
+                  ...groups.map((g) => ({ value: g.id, label: g.name })),
+                  { value: '__none', label: 'No group' },
+                ]}
+              />
+            )}
             {can('users:create') && (
               <button className="btn p" onClick={() => setAdding(true)}>
                 <I n="plus" />
@@ -231,7 +245,7 @@ export function Users() {
           ))}
           {shown.length === 0 && (
             <tr className="empty-row">
-              <td colSpan={7}>{q ? 'No users match' : 'No members'}</td>
+              <td colSpan={7}>{filterActive ? 'No users match' : 'No members'}</td>
             </tr>
           )}
         </tbody>

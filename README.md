@@ -1320,8 +1320,8 @@ Workspace admins (`workspaces:update`) use
 `event`, `actor`, `from`, `to`, `limit`, `cursor`. Instance admins also have
 `GET /api/v1/admin/audit` (optional `workspace=` slug filter) and
 `GET /api/v1/admin/audit/{id}`; `?format=csv` on the list endpoint streams CSV.
-`GET …/audit/export?format=csv|jsonl` keeps workspace-scoped export. The shell
-**Audit** page links each row to `/w/{ws}/audit/{id}`.
+`GET …/audit/export?format=csv|jsonl` keeps workspace-scoped export (CSV is UTF-8 with BOM and neutralizes formula injection). The shell
+**Audit** page links each row to `/w/{ws}/audit/{id}`; **Users** can filter by group when groups exist.
 
 ## Outbound webhooks
 

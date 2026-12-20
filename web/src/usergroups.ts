@@ -4,6 +4,22 @@ export type GroupWithMembers = {
   members: { id: string }[];
 };
 
+export type UserForFilter = {
+  name: string;
+  email: string;
+  groups: { id: string }[];
+};
+
+export function filterUsers<T extends UserForFilter>(users: T[], query: string, groupId: string): T[] {
+  const q = query.trim().toLowerCase();
+  return users.filter((u) => {
+    if (q && !u.name.toLowerCase().includes(q) && !u.email.toLowerCase().includes(q)) return false;
+    if (groupId === '') return true;
+    if (groupId === '__none') return u.groups.length === 0;
+    return u.groups.some((g) => g.id === groupId);
+  });
+}
+
 export function groupMemberChanges(
   groups: GroupWithMembers[],
   userId: string,

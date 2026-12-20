@@ -15,6 +15,9 @@ const auditExportBatch = 500
 func (s *Service) ExportAudit(ctx context.Context, f AuditFilter, format string, w io.Writer, onChunk func() error) error {
 	f.Cursor = 0
 	if format == "csv" {
+		if _, err := w.Write([]byte("\xef\xbb\xbf")); err != nil {
+			return err
+		}
 		cw := csv.NewWriter(w)
 		if err := cw.Write([]string{"at", "actor", "actor_kind", "action", "target", "outcome", "ip", "correlation_id", "meta"}); err != nil {
 			return err
@@ -43,14 +46,14 @@ func (s *Service) ExportAudit(ctx context.Context, f AuditFilter, format string,
 				}
 				row := []string{
 					e.At.Format(time.RFC3339Nano),
-					e.Actor,
-					e.ActorKind,
-					e.Action,
-					e.Target,
-					outcome,
-					ptrStr(e.IP),
-					ptrStr(e.CorrelationID),
-					meta,
+					csvCell(e.Actor),
+					csvCell(e.ActorKind),
+					csvCell(e.Action),
+					csvCell(e.Target),
+					csvCell(outcome),
+					csvCell(ptrStr(e.IP)),
+					csvCell(ptrStr(e.CorrelationID)),
+					csvCell(meta),
 				}
 				if err := cw.Write(row); err != nil {
 					return err
@@ -97,4 +100,17 @@ func ptrStr(p *string) string {
 		return ""
 	}
 	return *p
+}
+
+// csvCell neutralizes spreadsheet formula injection on export values.
+func csvCell(s string) string {
+	if s == "" {
+		return s
+	}
+	switch s[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + s
+	default:
+		return s
+	}
 }
