@@ -330,7 +330,14 @@ function ManifestView({ app }: { app: any }) {
     <>
       <div className="sect-h">
         <span className="mono">flutics.yaml</span>
-        <button className="btn sm gh" onClick={() => copy(app.manifest_yaml).then(() => toast('Copied to clipboard'))}>
+        <button
+          className="btn sm gh"
+          onClick={() =>
+            copy(app.manifest_yaml)
+              .then(() => toast('Copied to clipboard'))
+              .catch(() => toast('Copy failed. Select the text and copy it manually.', 'error'))
+          }
+        >
           <I n="copy" />
           Copy
         </button>

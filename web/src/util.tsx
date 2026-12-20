@@ -110,7 +110,14 @@ export function Cli({ text }: { text: string }) {
   return (
     <div className="cli">
       <span>{text}</span>
-      <button title="Copy" onClick={() => copy(text).then(() => toast('Copied to clipboard'))}>
+      <button
+        title="Copy"
+        onClick={() =>
+          copy(text)
+            .then(() => toast('Copied to clipboard'))
+            .catch(() => toast('Copy failed. Select the text and copy it manually.', 'error'))
+        }
+      >
         <I n="copy" />
       </button>
     </div>

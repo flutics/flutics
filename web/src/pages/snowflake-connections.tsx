@@ -31,7 +31,15 @@ function RedirectURL({ url }: { url: string }) {
   return (
     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
       <Input readOnly value={url} className="mono" />
-      <button type="button" className="btn sm gh" onClick={() => copy(url).then(() => toast('Copied to clipboard'))}>
+      <button
+        type="button"
+        className="btn sm gh"
+        onClick={() =>
+          copy(url)
+            .then(() => toast('Copied to clipboard'))
+            .catch(() => toast('Copy failed. Select the text and copy it manually.', 'error'))
+        }
+      >
         Copy
       </button>
     </div>
