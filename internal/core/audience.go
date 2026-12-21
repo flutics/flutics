@@ -39,6 +39,15 @@ type ExternalUser struct {
 	InvitedAt *time.Time `json:"invited_at,omitempty"`
 }
 
+// PendingExternalInvite is an outstanding external invite (no secrets).
+type PendingExternalInvite struct {
+	ID        string    `json:"id"`
+	Email     string    `json:"email"`
+	Apps      []string  `json:"apps,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
 func (s *Service) ensureAppAudience(ctx context.Context, appID string) error {
 	oid, err := s.orgUUID(ctx)
 	if err != nil {
@@ -314,6 +323,94 @@ func (s *Service) AcceptExternalInvite(ctx context.Context, rawToken, password s
 		}
 	}
 	return s.GetUser(ctx, userID)
+}
+
+func (s *Service) ListPendingExternalInvites(ctx context.Context, wsID string) ([]*PendingExternalInvite, error) {
+	rows, err := s.DB.Query(ctx, `select ei.id, ei.email, ei.user_id, ei.created_at, ei.expires_at
+		from flutics.external_invites ei
+		join flutics.users u on u.id = ei.user_id
+		where ei.workspace_id = $1 and ei.accepted_at is null and u.last_active_at is null
+		order by ei.created_at desc`, wsID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*PendingExternalInvite
+	for rows.Next() {
+		inv := &PendingExternalInvite{}
+		var userID string
+		if err := rows.Scan(&inv.ID, &inv.Email, &userID, &inv.CreatedAt, &inv.ExpiresAt); err != nil {
+			return nil, err
+		}
+		slugs, err := s.externalUserAppSlugs(ctx, wsID, userID)
+		if err != nil {
+			return nil, err
+		}
+		inv.Apps = slugs
+		out = append(out, inv)
+	}
+	return out, rows.Err()
+}
+
+// RevokeExternalInvite deletes a pending invite and drops the invited user when safe.
+func (s *Service) RevokeExternalInvite(ctx context.Context, wsID, inviteID, actorID string) error {
+	if _, err := uuid.Parse(inviteID); err != nil {
+		return errf(400, "invalid invite id")
+	}
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var userID, email string
+	err = tx.QueryRow(ctx, `with inv as (
+			select ei.id, ei.user_id, ei.email
+			from flutics.external_invites ei
+			join flutics.users u on u.id = ei.user_id
+			where ei.id = $1 and ei.workspace_id = $2 and ei.accepted_at is null and u.last_active_at is null
+			for update of ei, u
+		)
+		delete from flutics.external_invites ei using inv
+		where ei.id = inv.id
+		returning inv.user_id, inv.email`, inviteID, wsID).Scan(&userID, &email)
+	if noRows(err) {
+		return errf(404, "invite not found")
+	}
+	if err != nil {
+		return err
+	}
+	userRemoved := false
+	var kind, source string
+	var lastActive *time.Time
+	if err := tx.QueryRow(ctx, `select kind, source, last_active_at from flutics.users where id = $1 for update`, userID).
+		Scan(&kind, &source, &lastActive); err != nil {
+		return err
+	}
+	if kind == "external" && source == "invite" && lastActive == nil {
+		var blocked bool
+		if err := tx.QueryRow(ctx, `select exists(
+				select 1 from flutics.workspace_members where user_id = $1
+				union all
+				select 1 from flutics.workspace_external_members where user_id = $1 and workspace_id <> $2
+			)`, userID, wsID).Scan(&blocked); err != nil {
+			return err
+		}
+		if !blocked {
+			if _, err := tx.Exec(ctx, `delete from flutics.app_audience_members where subject_type = 'user' and subject_id = $1`, userID); err != nil {
+				return err
+			}
+			tag, err := tx.Exec(ctx, `delete from flutics.users where id = $1 and kind = 'external' and source = 'invite' and last_active_at is null`, userID)
+			if err != nil {
+				return err
+			}
+			userRemoved = tag.RowsAffected() > 0
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	s.Audit(ctx, wsID, actorID, "", "external.invite_revoke", email, map[string]any{"user_id": userID, "user_removed": userRemoved})
+	return nil
 }
 
 func (s *Service) ListExternalUsers(ctx context.Context, wsID string) ([]*ExternalUser, error) {
