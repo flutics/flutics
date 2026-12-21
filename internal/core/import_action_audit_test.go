@@ -112,8 +112,11 @@ func TestImportActionAuditUndeclared(t *testing.T) {
 	if outcome != "denied" || st == nil || *st != 404 {
 		t.Fatalf("audit: outcome=%q status=%v", outcome, st)
 	}
-	if details["error"] == nil {
-		t.Fatal("expected error in meta")
+	if _, ok := details["error"]; ok {
+		t.Fatalf("audit must not store raw error text: %+v", details)
+	}
+	if details["source_app"] == nil || details["target_app"] == nil {
+		t.Fatalf("missing source/target: %+v", details)
 	}
 }
 

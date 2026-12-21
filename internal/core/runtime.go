@@ -628,9 +628,7 @@ func (s *Service) actionEvent(owner, caller *appRuntime, a *manifest.Action, id 
 }
 
 func (s *Service) runImportedAction(ctx context.Context, rt *appRuntime, ref string, args map[string]any, id *Identity, start time.Time, opts *ActionRunOpts) (*Result, error) {
-	execCtx, cancel := context.WithTimeout(ctx, s.Cfg.MaxActionTimeout)
-	defer cancel()
-	res, err := s.runImportedActionInner(execCtx, rt, ref, args, id, start, opts)
+	res, err := s.runImportedActionInner(ctx, rt, ref, args, id, start, opts)
 	s.auditImportedActionCall(ctx, rt, ref, id, err)
 	return res, err
 }
@@ -651,7 +649,7 @@ func (s *Service) auditImportedActionCall(ctx context.Context, rt *appRuntime, r
 		actorID = id.UserID
 	}
 	if err != nil {
-		meta["error"] = err.Error()
+		// Never store err.Error(): Postgres details can echo argument values.
 		st := 500
 		if e, ok := AsError(err); ok {
 			st = e.Status
