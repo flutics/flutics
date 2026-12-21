@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- **External users:** workspace admins can list and revoke pending external invites from **Admin → External users** (`GET`/`DELETE …/external-invites`); revoke removes the invite and the unused invited account when safe (`external.invite_revoke` audit).
 - **External users:** invite modal shows a one-time copyable link to `/accept-invite`; new accept-invite page (password required) completes signup; removed invite token console logging; signed-out pages (`/accept-invite`, `/reset-password`, `/forgot-password`) no longer bounce to sign-in.
 - **Users:** change a member’s workspace group memberships from the user row (non-SCIM groups only).
 - **Groups:** workspace group list shows installed apps that declare each group (`apps` when you have `groups:update`); invite/add user with `groups` is covered by API tests.

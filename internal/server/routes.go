@@ -160,6 +160,8 @@ func (s *Server) buildRoutes() []Route {
 		{"GET", ws + "/external/apps", User, externalPerm, s.listExternalApps},
 		{"GET", ws + "/external-users", User, rbac.UsersRead, s.listExternalUsers},
 		{"POST", ws + "/external-users", User, rbac.UsersCreate, s.inviteExternalUser},
+		{"GET", ws + "/external-invites", User, rbac.UsersRead, s.listExternalInvites},
+		{"DELETE", ws + "/external-invites/{id}", User, rbac.UsersDelete, s.revokeExternalInvite},
 
 		{"POST", pubAppW + "/{slug}/token", Public, "", s.publicAppToken},
 		{"POST", pubAppW + "/{slug}/queries/{id}", Public, "", s.publicQuery},

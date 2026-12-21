@@ -1,24 +1,33 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Form, Input, Modal } from 'antd';
-import { get, post } from '../api';
+import { del, get, post } from '../api';
 import { I } from '../icons';
+import { inviteExpiryStatus, inviteLink } from '../invite';
 import { useShell } from '../shell';
-import { inviteLink } from '../invite';
-import { PageH, Person, copy, useToast } from '../util';
+import { PageH, Person, copy, fmtDate, useToast } from '../util';
+
+type PendingInvite = { id: string; email: string; apps?: string[]; created_at: string; expires_at: string };
 
 export function ExternalUsers() {
   const { ws, can, apps } = useShell();
   const toast = useToast();
   const [users, setUsers] = useState<any[]>([]);
+  const [invites, setInvites] = useState<PendingInvite[]>([]);
   const [adding, setAdding] = useState(false);
   const [inviteToken, setInviteToken] = useState<string | null>(null);
+  const [revoking, setRevoking] = useState<string | null>(null);
   const [form] = Form.useForm();
   const load = useCallback(async () => {
-    setUsers(await get(`/workspaces/${ws.slug}/external-users`));
+    const [extUsers, pending] = await Promise.all([
+      get(`/workspaces/${ws.slug}/external-users`),
+      get<PendingInvite[]>(`/workspaces/${ws.slug}/external-invites`),
+    ]);
+    setUsers(extUsers);
+    setInvites(pending);
   }, [ws.slug]);
   useEffect(() => {
-    load();
-  }, [load]);
+    load().catch((e: any) => toast(e.message, 'error'));
+  }, [load, toast]);
 
   const invite = async () => {
     const v = await form.validateFields();
@@ -29,10 +38,31 @@ export function ExternalUsers() {
       setAdding(false);
       form.resetFields();
       if (out.invite_token) setInviteToken(out.invite_token);
-      load();
+      load().catch((e: any) => toast(e.message, 'error'));
     } catch (e: any) {
       toast(e.message, 'error');
     }
+  };
+
+  const revoke = (inv: PendingInvite) => {
+    Modal.confirm({
+      title: `Revoke invite for ${inv.email}?`,
+      okText: 'Revoke',
+      okButtonProps: { danger: true },
+      onOk: async () => {
+        if (revoking) return;
+        setRevoking(inv.id);
+        try {
+          await del(`/workspaces/${ws.slug}/external-invites/${inv.id}`);
+          toast(`Revoked ${inv.email}`);
+          await load();
+        } catch (e: any) {
+          toast(e.message, 'error');
+        } finally {
+          setRevoking(null);
+        }
+      },
+    });
   };
 
   return (
@@ -49,24 +79,64 @@ export function ExternalUsers() {
           )
         }
       />
-      <table className="tbl">
-        <thead>
-          <tr>
-            <th>Name</th>
-            <th>Email</th>
-            <th>Apps</th>
-          </tr>
-        </thead>
-        <tbody>
-          {users.map((row) => (
-            <tr key={row.user.id}>
-              <td><Person name={row.user.name} /></td>
-              <td>{row.user.email}</td>
-              <td>{(row.apps || []).join(', ') || '—'}</td>
+      <div className="tbl-wrap">
+        <table className="tbl">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Email</th>
+              <th>Apps</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {users.map((row) => (
+              <tr key={row.user.id}>
+                <td><Person name={row.user.name} /></td>
+                <td>{row.user.email}</td>
+                <td>{(row.apps || []).join(', ') || '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {invites.length > 0 && (
+        <>
+          <h2 className="h2" style={{ marginTop: 28, marginBottom: 12 }}>Pending invites</h2>
+          <div className="tbl-wrap">
+            <table className="tbl">
+              <thead>
+                <tr>
+                  <th>Email</th>
+                  <th>Apps</th>
+                  <th>Status</th>
+                  <th>Expires</th>
+                  {can('users:delete') && <th />}
+                </tr>
+              </thead>
+              <tbody>
+                {invites.map((inv) => {
+                  const status = inviteExpiryStatus(inv.expires_at);
+                  return (
+                    <tr key={inv.id}>
+                      <td>{inv.email}</td>
+                      <td>{(inv.apps || []).join(', ') || '—'}</td>
+                      <td>{status === 'expired' ? 'Expired' : 'Pending'}</td>
+                      <td className="sub" title={fmtDate(inv.expires_at)}>{fmtDate(inv.expires_at)}</td>
+                      {can('users:delete') && (
+                        <td>
+                          <button type="button" className="btn sm gh" disabled={revoking === inv.id} onClick={() => revoke(inv)}>
+                            Revoke
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
       <Modal title="Invite external user" open={adding} onOk={invite} onCancel={() => setAdding(false)} destroyOnClose>
         <Form form={form} layout="vertical">
           <Form.Item name="email" label="Email" rules={[{ required: true, type: 'email' }]}>

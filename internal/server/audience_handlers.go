@@ -53,6 +53,31 @@ func (s *Server) listExternalUsers(c *Ctx) error {
 	return c.OK(us)
 }
 
+func (s *Server) listExternalInvites(c *Ctx) error {
+	if err := c.Need(rbac.UsersRead); err != nil {
+		return err
+	}
+	invites, err := s.Svc.ListPendingExternalInvites(c.R.Context(), c.WS.ID)
+	if err != nil {
+		return err
+	}
+	if invites == nil {
+		invites = []*core.PendingExternalInvite{}
+	}
+	return c.OK(invites)
+}
+
+func (s *Server) revokeExternalInvite(c *Ctx) error {
+	if err := c.Need(rbac.UsersDelete); err != nil {
+		return err
+	}
+	if err := s.Svc.RevokeExternalInvite(c.R.Context(), c.WS.ID, c.Param("id"), c.P.UserID); err != nil {
+		return err
+	}
+	c.W.WriteHeader(204)
+	return nil
+}
+
 func (s *Server) inviteExternalUser(c *Ctx) error {
 	if err := c.Need(rbac.UsersCreate); err != nil {
 		return err
