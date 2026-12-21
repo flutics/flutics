@@ -422,6 +422,9 @@ imports:
   - crm.create_deal              # then: action('crm.create_deal', {...})
 ```
 
+Cross-app action calls write `action.import_call` to the workspace audit log
+(caller app, exporter app, export name, outcome; denials record the status).
+
 - `public`: any app in the same workspace can import without approval.
 - `protected`: needs a grant. `share_with` in the exporter's manifest grants it at
   publish time; otherwise publishing the importer creates a pending request that

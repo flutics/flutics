@@ -232,6 +232,7 @@ flutics action plans release_item --workspace main --args '{
         <table>
           <thead><tr><th>Date</th><th>Decision</th></tr></thead>
           <tbody>
+            <tr><td class="nowrap">2026-12-21</td><td>Cross-app action imports record <code>action.import_call</code> in the workspace audit log on every attempt (caller workspace and actor, source/target app and export; HTTP status on denials).</td></tr>
             <tr><td class="nowrap">2026-12-19</td><td>Marketplace manifests may declare operational org <code>groups:</code>; install is idempotent by slug, never mutates existing groups or removes them on uninstall, and refuses missing creates without org <code>groups:create</code> before any publish.</td></tr>
             <tr><td class="nowrap">2026-12-19</td><td>MCP <code>run_action</code> accepts <code>confirm=true</code> for clients without elicitation (for example ChatGPT) after the user agrees in chat; <code>403 not_exposed</code> messages list agent exposure, workspace writes and <code>agent:write</code>. Marketplace install regression-test: app tables stay empty (no seed step).</td></tr>
             <tr><td class="nowrap">2026-12-17</td><td>Shell and marketplace UI polish: shared design tokens on shell and auth pages, <code>:focus-visible</code> rings on custom controls, mobile sidebar hidden from focus when off-canvas; Settings → Marketplace uses the catalog card pattern with org-scoped <code>installed</code> / <code>update_available</code> on list cards and sanitized publisher links in the detail drawer.</td></tr>
