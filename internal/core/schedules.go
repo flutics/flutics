@@ -75,7 +75,8 @@ func (s *Service) runSchedules(ctx context.Context, now time.Time) error {
 				continue
 			}
 			tag, err := s.DB.Exec(ctx, `update flutics.app_schedules set last_run_at = $3, last_status = 'running', last_error = ''
-				where app_id = $1 and name = $2 and last_run_at = $4`, j.appID, j.name, now, j.last)
+				where app_id = $1 and name = $2 and last_run_at = $4
+				  and (last_status <> 'running' or last_run_at < $5)`, j.appID, j.name, now, j.last, now.Add(-scheduleTimeout)) // a manual run in flight blocks the tick
 			if err != nil {
 				return err
 			}

@@ -96,3 +96,27 @@ func TestScheduleAdminUnknownApp(t *testing.T) {
 		t.Fatalf("app: %v", err)
 	}
 }
+
+func TestScheduleRunNowNeedsTheScheduleGroups(t *testing.T) {
+	f := setup(t)
+	_, err := f.publish(t, f.wsA, f.owner, scheduleApp)
+	must(t, err)
+	if _, err := f.s.RunAppScheduleNow(ctx, f.wsA.ID, "sched-t", "ok_job", f.alice.ID); status(err) != 403 {
+		t.Fatalf("a member without the group ran a schedule with it: %v", err)
+	}
+}
+
+func TestTickSkipsAScheduleRunningManually(t *testing.T) {
+	f := setup(t)
+	_, err := f.publish(t, f.wsA, f.owner, scheduleApp)
+	must(t, err)
+	last := time.Now().UTC().Add(-90 * time.Second) // due, yet inside the run lease
+	_, err = f.s.DB.Exec(ctx, `update flutics.app_schedules set last_status = 'running', last_run_at = $1 where name = 'ok_job'`, last)
+	must(t, err)
+	must(t, f.s.runSchedules(ctx, time.Now().UTC()))
+	var st string
+	must(t, f.s.DB.QueryRow(ctx, `select last_status from flutics.app_schedules where name = 'ok_job'`).Scan(&st))
+	if st != "running" {
+		t.Fatalf("tick claimed a schedule that is running: %s", st)
+	}
+}

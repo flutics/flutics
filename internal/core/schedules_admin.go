@@ -10,6 +10,7 @@ import (
 
 	"github.com/flutics/flutics/internal/manifest"
 	"github.com/flutics/flutics/internal/metrics"
+	"github.com/flutics/flutics/internal/rbac"
 )
 
 // AppSchedule is an admin view of one manifest schedule row (no args).
@@ -94,6 +95,18 @@ func (s *Service) RunAppScheduleNow(ctx context.Context, wsID, appSlug, name, ac
 	if err != nil {
 		return AppSchedule{}, mapPgErr(err)
 	}
+	var sc manifest.Schedule
+	if err := json.Unmarshal(spec, &sc); err != nil {
+		return AppSchedule{}, err
+	}
+	// The run executes with the schedule's groups, so the caller must hold them, as the publisher did.
+	perms, err := rbac.Effective(ctx, s.DB, actorID, wsID)
+	if err != nil {
+		return AppSchedule{}, err
+	}
+	if err := s.requireGroups(ctx, perms, actorID, wsID, new([]string), "schedule "+name, sc.Groups); err != nil {
+		return AppSchedule{}, err
+	}
 	now := time.Now().UTC()
 	if lastStatus == "running" && now.Sub(lastRun) < scheduleTimeout {
 		return AppSchedule{}, errf(409, "schedule is already running")
@@ -105,10 +118,6 @@ func (s *Service) RunAppScheduleNow(ctx context.Context, wsID, appSlug, name, ac
 	}
 	if tag.RowsAffected() != 1 {
 		return AppSchedule{}, errf(409, "schedule is already running")
-	}
-	var sc manifest.Schedule
-	if err := json.Unmarshal(spec, &sc); err != nil {
-		return AppSchedule{}, err
 	}
 	start := time.Now()
 	runErr := s.runSchedule(ctx, app.ID, &sc)
@@ -166,10 +175,13 @@ func (s *Service) recordScheduleOutcome(ctx context.Context, appID, name string,
 		msg = strings.ToValidUTF8(msg[:1000], "")
 	}
 	durationMs := int(time.Since(start).Milliseconds())
-	_, err := s.DB.Exec(context.WithoutCancel(ctx), `update flutics.app_schedules set last_status = $3, last_error = $4, last_duration_ms = $5
+	tag, err := s.DB.Exec(context.WithoutCancel(ctx), `update flutics.app_schedules set last_status = $3, last_error = $4, last_duration_ms = $5
 		where app_id = $1 and name = $2 and last_run_at = $6`, appID, name, status, msg, durationMs, claimTime)
 	if err != nil {
 		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return nil // the row was republished or removed meanwhile; nothing to record
 	}
 	rt, err := s.runtimeFor(ctx, appID)
 	if err != nil {
