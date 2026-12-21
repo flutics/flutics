@@ -300,8 +300,8 @@ func (s *Service) listAuditRows(ctx context.Context, f AuditFilter) ([]AuditEntr
 	}
 	next := int64(0)
 	if len(out) > limit {
-		next = out[limit].ID
 		out = out[:limit]
+		next = out[limit-1].ID
 	}
 	return out, next, nil
 }

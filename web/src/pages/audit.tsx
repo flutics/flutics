@@ -6,6 +6,7 @@ import type { Dayjs } from 'dayjs';
 import dayjs from 'dayjs';
 import { get } from '../api';
 import { useShell } from '../shell';
+import { auditSearchParams } from '../auditfilter';
 import { PageH, ShellErr, ShellLoading, ago, fmtDate } from '../util';
 
 type Row = {
@@ -35,17 +36,10 @@ export function Audit() {
   const [open, setOpen] = useState<Row | null>(null);
   const base = `/workspaces/${ws.slug}/audit`;
 
-  const params = useCallback(() => {
-    const p = new URLSearchParams();
-    if (event) p.set('event', event);
-    if (actor.trim()) p.set('actor', actor.trim());
-    if (agentOnly) p.set('agent', '1');
-    if (client.trim()) p.set('client', client.trim());
-    if (range?.[0]) p.set('from', range[0].toISOString());
-    if (range?.[1]) p.set('to', range[1].endOf('day').toISOString());
-    p.set('limit', '50');
-    return p;
-  }, [event, actor, agentOnly, client, range]);
+  const params = useCallback(
+    () => auditSearchParams({ event, actor, agentOnly, client, range }),
+    [event, actor, agentOnly, client, range],
+  );
 
   const load = useCallback(
     (next?: number) => {

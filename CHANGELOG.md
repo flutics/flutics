@@ -14,6 +14,7 @@
 - **Marketplace:** per-workspace upgrade and uninstall in the listing drawer, card-level upgrade shortcuts, and mobile toolbar wrap fixes. Install/update actions use each workspace’s `apps:create` / `apps:update`; uninstall uses that workspace’s `apps:delete`. Bundle listing detail includes `bundle_installed` (member apps per workspace) and **Uninstall bundle** in the drawer.
 
 ### Fixed
+- **Audit:** pagination and CSV/JSONL export no longer skip a row at each page boundary; the workspace audit date filter sends `from` at start of day (matching `to` at end of day).
 - Copy buttons on app manifest, OAuth redirect URL and CLI snippets now show an error toast when the clipboard is unavailable.
 - **Shell:** copy-to-clipboard buttons report failure when the clipboard is unavailable; New app modal shows the `/mcp` URL for remote MCP clients and labels the CLI stdio proxy separately.
 - **Marketplace bundles:** the bundle drawer lists (and "Uninstall bundle" removes) only member apps with marketplace provenance, so a hand-published app sharing a member's slug is never touched.
