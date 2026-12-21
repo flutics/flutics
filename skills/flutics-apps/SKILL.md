@@ -612,6 +612,9 @@ schedules:
   - { name: crm_reminders, cron: "0 7 * * 1-5", action: send_reminders, groups: [sales], args: { window_days: 3 } }
 ```
 
+The shell app detail page (and `GET/PATCH/POST …/schedules` with session auth)
+lets `apps:update` pause a schedule or run it once; list/read needs `apps:read`.
+
 A workspace admin can replay an event, which repeats every call: make subscribed
 actions safe to run twice for the same `{{event.id}}`.
 

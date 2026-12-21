@@ -3,16 +3,12 @@ package core
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"log/slog"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
 	"github.com/flutics/flutics/internal/manifest"
-	"github.com/flutics/flutics/internal/metrics"
 	"github.com/flutics/flutics/internal/org"
 	"github.com/flutics/flutics/internal/rbac"
 )
@@ -57,7 +53,7 @@ func (s *Service) SchedulesJob(ctx context.Context) error {
 func (s *Service) runSchedules(ctx context.Context, now time.Time) error {
 	ctx = WithRequestMeta(org.WithSystem(ctx), RequestMeta{ActorKind: "service"})
 	return s.eachOrg(ctx, func(ctx context.Context) error {
-		rows, err := s.DB.Query(ctx, `select app_id, name, spec, last_run_at from flutics.app_schedules`)
+		rows, err := s.DB.Query(ctx, `select app_id, name, spec, last_run_at from flutics.app_schedules where enabled`)
 		if err != nil {
 			return err
 		}
@@ -79,31 +75,17 @@ func (s *Service) runSchedules(ctx context.Context, now time.Time) error {
 				continue
 			}
 			tag, err := s.DB.Exec(ctx, `update flutics.app_schedules set last_run_at = $3, last_status = 'running', last_error = ''
-				where app_id = $1 and name = $2 and last_run_at = $4`, j.appID, j.name, now, j.last)
+				where app_id = $1 and name = $2 and last_run_at = $4
+				  and (last_status <> 'running' or last_run_at < $5)`, j.appID, j.name, now, j.last, now.Add(-scheduleTimeout)) // a manual run in flight blocks the tick
 			if err != nil {
 				return err
 			}
 			if tag.RowsAffected() != 1 {
 				continue // another runner fired it
 			}
+			start := time.Now()
 			runErr := s.runSchedule(ctx, j.appID, &sc)
-			status, msg := "ok", ""
-			var qe *Error
-			if errors.As(runErr, &qe) && qe.Code == "rate_limited" {
-				// Over the workspace action quota: skip this run; the next one is due on schedule.
-				status, msg, runErr = "skipped", runErr.Error(), nil
-				slog.WarnContext(ctx, "schedule skipped over quota", "app_id", j.appID, "schedule", sc.Name, "err", msg)
-			} else if runErr != nil {
-				status, msg = "error", runErr.Error()
-				slog.WarnContext(ctx, "schedule failed", "app_id", j.appID, "schedule", sc.Name, "err", runErr)
-			}
-			metrics.ObserveJob("app_schedule", runErr)
-			if len(msg) > 1000 {
-				msg = strings.ToValidUTF8(msg[:1000], "")
-			}
-			// Record the outcome even when the server is shutting down.
-			if _, err := s.DB.Exec(context.WithoutCancel(ctx), `update flutics.app_schedules set last_status = $3, last_error = $4
-				where app_id = $1 and name = $2 and last_run_at = $5`, j.appID, j.name, status, msg, now); err != nil {
+			if err := s.recordScheduleOutcome(ctx, j.appID, j.name, now, start, runErr, "", "system"); err != nil {
 				return err
 			}
 		}

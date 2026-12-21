@@ -1167,7 +1167,9 @@ its exported actions with a top-level `subscribes:`. Manifest syntax is in
 
 An app can also run one of its own actions on a timer with `schedules:` (`cron`
 or `every`, UTC, service identity with only the declared `groups`); see
-[docs/app-events.md](docs/app-events.md#jobs-schedules).
+[docs/app-events.md](docs/app-events.md#jobs-schedules). On the app detail page,
+users with `apps:read` see each schedule's last run; `apps:update` can pause a
+schedule or run it once (`GET`/`PATCH`/`POST …/schedules` on the app API).
 
 - Delivery is at least once, one row per event and subscription. Each applied
   call is recorded in the consumer's transaction, so retries do not repeat it.

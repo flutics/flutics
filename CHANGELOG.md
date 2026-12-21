@@ -4,6 +4,7 @@
 
 ### Added
 - **Sharing:** cross-app action imports (`crm.create_deal` on an importing app) write `action.import_call` audit events for successes and denials (undeclared import, missing exporter, grant pending/revoked, execution/RLS failure).
+- **Schedules:** app detail lists manifest schedules with enable/disable, last run status and duration, and **Run now** (`GET`/`PATCH`/`POST /api/v1/w/{ws}/apps/{slug}/schedules`); disabled schedules skip the cluster tick; runs audit `schedule.run` / `schedule.enable` / `schedule.disable` (migration `0078`).
 - **External users:** workspace admins can list and revoke pending external invites from **Admin → External users** (`GET`/`DELETE …/external-invites`); revoke removes the invite and the unused invited account when safe (`external.invite_revoke` audit).
 - **External users:** invite modal shows a one-time copyable link to `/accept-invite`; new accept-invite page (password required) completes signup; removed invite token console logging; signed-out pages (`/accept-invite`, `/reset-password`, `/forgot-password`) no longer bounce to sign-in.
 - **Users:** change a member’s workspace group memberships from the user row (non-SCIM groups only).

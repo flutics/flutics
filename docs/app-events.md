@@ -65,8 +65,17 @@ exactly the declared `groups` (publishing needs those groups or
 set). Firing is within about a minute of due. A missed run, or downtime, is
 skipped: one run fires and the clock restarts from it, runs never pile up. There
 are no retries (a run over the workspace actions-per-minute quota is skipped and logged, like any action counts against it); the next run is the retry, so keep actions idempotent. Each row
-records `last_run_at`, `last_status` (`running`, `ok`, `error`, `skipped`) and `last_error`.
-Schedules of one org run one after another within a tick.
+records `last_run_at`, `last_status` (`running`, `ok`, `error`, `skipped`), `last_error`, `last_duration_ms`, and `enabled` (default on; republish keeps toggles and run history).
+Schedules of one org run one after another within a tick; disabled schedules are not fired by the tick but may still be run manually.
+
+**Shell admin.** Users with `apps:read` list schedules on the app detail page or
+`GET /api/v1/w/{ws}/apps/{slug}/schedules` (name, `cron` or `every`, action,
+`enabled`, last run fields; no `args`). `PATCH …/schedules/{name}` with
+`{"enabled": bool}` needs `apps:update` and audits `schedule.enable` /
+`schedule.disable`. `POST …/schedules/{name}/run` needs `apps:update`, runs
+synchronously even when disabled, audits `schedule.run` with the outcome; a
+concurrent tick or run returns `409` while status is `running` within the run
+timeout. Scheduled and manual runs both write `schedule.run` audits (scheduled runs use the service actor).
 
 **State for an Automations page.** An app token of a user with `workspaces:update`
 reads `GET /api/v1/w/{ws}/apps/{slug}/app-events`: the event types and every

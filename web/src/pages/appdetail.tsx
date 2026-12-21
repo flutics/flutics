@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { ShellLink } from '../shelllink';
-import { Drawer, Modal, Popconfirm, Select } from 'antd';
+import { Button, Drawer, Modal, Popconfirm, Select, Switch, Table, Tag } from 'antd';
 import { del, get, post, put } from '../api';
+import { type AppSchedule, listAppSchedules, runAppScheduleNow, scheduleStatusColor, scheduleTimingLabel, setAppScheduleEnabled } from '../appSchedules';
 import { I } from '../icons';
 import { useShell } from '../shell';
 import { AppIcon, STATUS_TAG, Vis, ago, copy, fmtDate, useToast } from '../util';
@@ -218,11 +219,94 @@ function MarketplaceAutoUpdateApp({ app, onSaved }: { app: any; onSaved: () => v
   );
 }
 
+function AppSchedules({ app }: { app: any }) {
+  const { ws, can } = useShell();
+  const toast = useToast();
+  const [rows, setRows] = useState<AppSchedule[] | null>(null);
+  const [running, setRunning] = useState<string | null>(null);
+  const canUpdate = can('apps:update');
+  const load = useCallback(() => {
+    listAppSchedules(ws.slug, app.slug)
+      .then(setRows)
+      .catch((e: any) => toast(e.message, 'error'));
+  }, [ws.slug, app.slug, toast]);
+  useEffect(() => {
+    if ((app.manifest?.schedules || []).length > 0) load();
+  }, [app.manifest?.schedules, load]);
+  if (!rows?.length) return null;
+  const toggle = async (name: string, enabled: boolean) => {
+    try {
+      await setAppScheduleEnabled(ws.slug, app.slug, name, enabled);
+      setRows((prev) => prev?.map((r) => (r.name === name ? { ...r, enabled } : r)) ?? prev);
+    } catch (e: any) {
+      toast(e.message, 'error');
+      load();
+    }
+  };
+  const runNow = async (name: string) => {
+    setRunning(name);
+    try {
+      const sch = await runAppScheduleNow(ws.slug, app.slug, name);
+      setRows((prev) => prev?.map((r) => (r.name === name ? sch : r)) ?? prev);
+      toast('Schedule run finished');
+    } catch (e: any) {
+      toast(e.message, 'error');
+    } finally {
+      setRunning(null);
+    }
+  };
+  return (
+    <>
+      <div className="sect-h">Schedules</div>
+      <div style={{ overflowX: 'auto', maxWidth: '100%' }}>
+        <Table
+          size="small"
+          pagination={false}
+          rowKey="name"
+          dataSource={rows}
+          columns={[
+            { title: 'Name', dataIndex: 'name', render: (n) => <span className="mono">{n}</span> },
+            { title: 'When', key: 'when', render: (_, r) => <span className="mono">{scheduleTimingLabel(r)}</span> },
+            { title: 'Action', dataIndex: 'action', render: (a) => <span className="mono">{a}</span> },
+            {
+              title: 'On',
+              key: 'enabled',
+              render: (_, r) => <Switch size="small" checked={r.enabled} disabled={!canUpdate} onChange={(v) => toggle(r.name, v)} />,
+            },
+            {
+              title: 'Last run',
+              key: 'last',
+              render: (_, r) => (
+                <div style={{ minWidth: 120 }}>
+                  {r.last_status ? <Tag color={scheduleStatusColor(r.last_status)}>{r.last_status}</Tag> : <span className="sub">—</span>}
+                  <div className="mini sub">{r.last_run_at ? ago(r.last_run_at) : '—'}</div>
+                  {r.last_error && <div className="mini" style={{ color: 'var(--red)', whiteSpace: 'normal' }}>{r.last_error}</div>}
+                </div>
+              ),
+            },
+            {
+              title: '',
+              key: 'run',
+              render: (_, r) =>
+                canUpdate ? (
+                  <Button size="small" loading={running === r.name} disabled={running !== null} onClick={() => runNow(r.name)}>
+                    Run now
+                  </Button>
+                ) : null,
+            },
+          ]}
+        />
+      </div>
+    </>
+  );
+}
+
 function Overview({ app, reload }: { app: any; reload: () => void }) {
   const m = app.manifest || {};
   return (
     <>
       <MarketplaceAutoUpdateApp app={app} onSaved={reload} />
+      <AppSchedules app={app} />
       <dl className="kv" style={{ marginBottom: 16 }}>
         <dt>Kind</dt>
         <dd>{app.kind === 'dataset' ? 'Workspace dataset' : 'App'}</dd>
