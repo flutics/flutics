@@ -23,6 +23,7 @@
     "test:marketplace": "node --test --experimental-strip-types src/settings/pages/marketplace.test.ts",
     "test:usergroups": "node --test --experimental-strip-types src/usergroups.test.ts",
     "test:audit": "node --test --experimental-strip-types src/auditfilter.test.ts",
+    "test:app-schedules": "node --test --experimental-strip-types src/appSchedules.test.ts",
     "test:snowflake-conn": "node --test --experimental-strip-types src/snowflakeConn.test.ts",
     "typecheck": "tsc --noEmit",
     "lint": "cd .. && npx eslint --config web/eslint.config.js web/src",
