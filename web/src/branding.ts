@@ -22,11 +22,6 @@ export function displayCompanyName(b: InstanceBranding | undefined) {
   return (b?.company_name || '').trim() || FLUTICS_NAME;
 }
 
-/** @deprecated use displayCompanyName */
-export function displayBrandName(b: Branding | undefined, _workspaceName?: string) {
-  return displayCompanyName(b);
-}
-
 export function resolvedInstancePrimary(b: InstanceBranding | undefined, dark: boolean) {
   const key = dark ? 'primary_color_dark' : 'primary_color';
   const c = ((b as Branding)?.[key] || (b as Branding)?.primary_color || '').trim();
@@ -54,9 +49,4 @@ export function applyInstanceBranding(b: InstanceBranding | undefined, pageTitle
   if (href) link.href = href;
   else link.remove();
   document.documentElement.style.setProperty('--brand-primary', resolvedInstancePrimary(b, dark));
-}
-
-/** @deprecated use applyInstanceBranding */
-export function applyDocumentBranding(b: Branding | undefined, _workspaceName: string, dark: boolean) {
-  applyInstanceBranding(b, undefined, dark);
 }

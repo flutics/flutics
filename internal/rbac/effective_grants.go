@@ -2,10 +2,6 @@ package rbac
 
 import "context"
 
-func effectiveFromAccessGrants(ctx context.Context, db Querier, userID, workspaceID string) (Set, error) {
-	return effectiveFromAccessGrantsScoped(ctx, db, userID, workspaceID, nil)
-}
-
 // effectiveFromAccessGrantsScoped resolves grants at org, workspace, and optional folder ancestor scopes.
 func effectiveFromAccessGrantsScoped(ctx context.Context, db Querier, userID, workspaceID string, folderID *string) (Set, error) {
 	rows, err := db.Query(ctx, `

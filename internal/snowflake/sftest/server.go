@@ -47,8 +47,6 @@ func New() *Server {
 
 func (s *Server) Close() { s.HTTP.Close() }
 
-func (s *Server) ResetAsync() { s.asyncFirst.Store(false) }
-
 func (s *Server) SetHugePartition0(cell string) {
 	s.mu.Lock()
 	s.hugePartition0 = cell

@@ -1,7 +1,6 @@
 package server
 
 import (
-	"log/slog"
 	"net/http"
 
 	"github.com/flutics/flutics/internal/cell"
@@ -21,5 +20,3 @@ func (s *Server) mountCellAdmin(mux *http.ServeMux) {
 	a.Integrations[metaProvider] = s.handleMetaEvent
 	a.Mount(mux, s.Svc.Cfg.Cell.Mode)
 }
-
-func (s *Server) logCellAdmin() *slog.Logger { return s.log }

@@ -208,15 +208,6 @@ func (s *Service) AddExternalMember(ctx context.Context, wsID, userID string) er
 	return err
 }
 
-func (s *Service) appManifest(ctx context.Context, appID string) (*manifest.Manifest, error) {
-	var mj []byte
-	err := s.DB.QueryRow(ctx, `select v.manifest from flutics.apps a join flutics.app_versions v on v.id = a.current_version_id where a.id = $1`, appID).Scan(&mj)
-	if err != nil {
-		return nil, err
-	}
-	return manifest.FromJSON(mj)
-}
-
 // CreateExternalUser creates an external user, invite, and app grants in one transaction.
 func (s *Service) CreateExternalUser(ctx context.Context, orgID, wsID, email, name, password, actorID string, appIDs []string) (*User, string, error) {
 	if appIDs == nil {
