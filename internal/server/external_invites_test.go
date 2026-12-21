@@ -97,6 +97,77 @@ func TestExternalInvitesAcceptedAndSignedInNotListed(t *testing.T) {
 	}
 }
 
+func TestExternalInviteRevokeClearsThisWorkspaceWhenPreserved(t *testing.T) {
+	e := setup(t)
+	publishPublicForm(t, e, fixturePublicFormYAML)
+	appA, _ := e.svc.FindAppInWorkspace(ctx, core.WorkspaceID(e.wsA.ID), "fixture-public-form")
+	u, _, err := e.svc.CreateExternalUser(ctx, e.org, e.wsA.ID, "preserved@t.test", "Preserved", "", e.users["admin"].ID, []string{appA.ID})
+	must(t, err)
+	var inviteID string
+	must(t, e.svc.DB.QueryRow(ctx, `select id::text from flutics.external_invites where email = 'preserved@t.test'`).Scan(&inviteID))
+	must(t, e.svc.AddExternalMember(ctx, e.wsB.ID, u.ID))
+
+	admin := e.login("admin")
+	if st := admin.do("DELETE", "/api/v1/workspaces/ws-a/external-invites/"+inviteID, nil, nil); st != 204 {
+		t.Fatalf("revoke: %d", st)
+	}
+	var n int
+	must(t, e.svc.DB.QueryRow(ctx, `select count(*) from flutics.users where id = $1`, u.ID).Scan(&n))
+	if n != 1 {
+		t.Fatalf("user removed unexpectedly")
+	}
+	must(t, e.svc.DB.QueryRow(ctx, `select count(*) from flutics.workspace_external_members where workspace_id = $1 and user_id = $2`, e.wsA.ID, u.ID).Scan(&n))
+	if n != 0 {
+		t.Fatalf("ws-a external membership left: %d", n)
+	}
+	must(t, e.svc.DB.QueryRow(ctx, `select count(*) from flutics.workspace_external_members where workspace_id = $1 and user_id = $2`, e.wsB.ID, u.ID).Scan(&n))
+	if n != 1 {
+		t.Fatalf("ws-b external membership gone: %d", n)
+	}
+	must(t, e.svc.DB.QueryRow(ctx, `select count(*) from flutics.app_audience_members m join flutics.apps a on a.id = m.app_id
+		where a.workspace_id = $1 and m.subject_type = 'user' and m.subject_id = $2`, e.wsA.ID, u.ID).Scan(&n))
+	if n != 0 {
+		t.Fatalf("ws-a app grant left: %d", n)
+	}
+}
+
+func TestExternalInviteAcceptAfterSignInFails(t *testing.T) {
+	e := setup(t)
+	_, raw, err := e.svc.CreateExternalUser(ctx, e.org, e.wsA.ID, "logged@t.test", "Logged", "password-123", e.users["admin"].ID, nil)
+	must(t, err)
+	ext := e.anon()
+	ext.do("POST", "/api/v1/auth/login", map[string]string{"email": "logged@t.test", "password": "password-123"}, nil)
+	if st := ext.do("POST", "/api/v1/auth/accept-invite", map[string]string{"token": raw}, nil); st != 400 {
+		t.Fatalf("accept after sign-in: want 400, got %d", st)
+	}
+}
+
+func TestExternalInviteRevokeDeletesUserShares(t *testing.T) {
+	e := setup(t)
+	must(t, e.svc.SetSharingEnabled(ctx, e.wsA.ID, true))
+	u, _, err := e.svc.CreateExternalUser(ctx, e.org, e.wsA.ID, "shared-inv@t.test", "Shared", "", e.users["admin"].ID, nil)
+	must(t, err)
+	var inviteID string
+	must(t, e.svc.DB.QueryRow(ctx, `select id::text from flutics.external_invites where email = 'shared-inv@t.test'`).Scan(&inviteID))
+	admin := e.login("admin")
+	if st := admin.do("POST", "/api/v1/w/ws-a/apps/fixture-crm/shares",
+		map[string]any{"subject_type": "user", "subject_id": u.ID}, nil); st != 200 {
+		t.Fatalf("grant share: %d", st)
+	}
+	if st := admin.do("DELETE", "/api/v1/workspaces/ws-a/external-invites/"+inviteID, nil, nil); st != 204 {
+		t.Fatalf("revoke: %d", st)
+	}
+	var n int
+	must(t, e.svc.DB.QueryRow(ctx, `select count(*) from flutics.users where id = $1`, u.ID).Scan(&n))
+	if n != 0 {
+		t.Fatalf("user still exists: %d", n)
+	}
+	must(t, e.svc.DB.QueryRow(ctx, `select count(*) from flutics.shares where subject_type = 'user' and subject_id = $1`, u.ID).Scan(&n))
+	if n != 0 {
+		t.Fatalf("shares left: %d", n)
+	}
+}
+
 func TestExternalInviteRevokeKeepsWorkspaceMember(t *testing.T) {
 	e := setup(t)
 	u, _, err := e.svc.CreateExternalUser(ctx, e.org, e.wsA.ID, "dual@t.test", "Dual", "", e.users["admin"].ID, nil)

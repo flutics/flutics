@@ -309,8 +309,10 @@ func (s *Service) appManifestTx(ctx context.Context, tx pgx.Tx, appID string) (*
 func (s *Service) AcceptExternalInvite(ctx context.Context, rawToken, password string) (*User, error) {
 	hash := sha256.Sum256([]byte(strings.TrimSpace(rawToken)))
 	var userID string
-	err := s.DB.QueryRow(ctx, `update flutics.external_invites set accepted_at = now()
-		where token_hash = $1 and accepted_at is null and expires_at > now() returning user_id`, hash[:]).Scan(&userID)
+	err := s.DB.QueryRow(ctx, `update flutics.external_invites ei set accepted_at = now()
+		from flutics.users u
+		where ei.user_id = u.id and ei.token_hash = $1 and ei.accepted_at is null and ei.expires_at > now() and u.last_active_at is null
+		returning ei.user_id`, hash[:]).Scan(&userID)
 	if noRows(err) {
 		return nil, errf(400, "invite is invalid, expired or already used")
 	}
@@ -379,6 +381,13 @@ func (s *Service) RevokeExternalInvite(ctx context.Context, wsID, inviteID, acto
 	if err != nil {
 		return err
 	}
+	if _, err := tx.Exec(ctx, `delete from flutics.workspace_external_members where workspace_id = $1 and user_id = $2`, wsID, userID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `delete from flutics.app_audience_members m using flutics.apps a
+		where m.app_id = a.id and a.workspace_id = $1 and m.subject_type = 'user' and m.subject_id = $2`, wsID, userID); err != nil {
+		return err
+	}
 	userRemoved := false
 	var kind, source string
 	var lastActive *time.Time
@@ -391,11 +400,18 @@ func (s *Service) RevokeExternalInvite(ctx context.Context, wsID, inviteID, acto
 		if err := tx.QueryRow(ctx, `select exists(
 				select 1 from flutics.workspace_members where user_id = $1
 				union all
-				select 1 from flutics.workspace_external_members where user_id = $1 and workspace_id <> $2
-			)`, userID, wsID).Scan(&blocked); err != nil {
+				select 1 from flutics.workspace_external_members where user_id = $1
+			)`, userID).Scan(&blocked); err != nil {
 			return err
 		}
 		if !blocked {
+			tx.Exec(ctx, `delete from flutics.group_members where user_id = $1`, userID)
+			tx.Exec(ctx, `delete from flutics.role_bindings where subject_type = 'user' and subject_id = $1`, userID)
+			tx.Exec(ctx, `delete from flutics.shares where subject_type = 'user' and subject_id = $1`, userID)
+			tx.Exec(ctx, `delete from flutics.app_pins where user_id = $1`, userID)
+			if err := s.deleteWorkspaceSubjectAccessGrants(ctx, tx, wsID, "user", userID); err != nil {
+				return err
+			}
 			if _, err := tx.Exec(ctx, `delete from flutics.app_audience_members where subject_type = 'user' and subject_id = $1`, userID); err != nil {
 				return err
 			}
