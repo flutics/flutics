@@ -523,7 +523,9 @@ Imported actions (`imports: [crm.create_deal]`) are tools of the importing app
 as local actions: the importing app must set `agent: all`, the exporter must expose the action, and the
 workspace switches, `agent:app:<slug>` scopes (both apps), group requirements
 and confirmation rules apply before anything runs. Imports still need an
-approved grant; the runtime enforces that separately.
+approved grant; the runtime enforces that separately. Each attempt writes an
+`action.import_call` audit row (caller workspace, actor, source and target app,
+export name; denials include the HTTP status).
 
 Agent query paging is only enabled for queries with a top-level `order by`:
 LIMIT/OFFSET alone cannot promise stable pages, so an unordered query comes back

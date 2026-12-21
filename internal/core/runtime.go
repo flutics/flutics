@@ -628,6 +628,41 @@ func (s *Service) actionEvent(owner, caller *appRuntime, a *manifest.Action, id 
 }
 
 func (s *Service) runImportedAction(ctx context.Context, rt *appRuntime, ref string, args map[string]any, id *Identity, start time.Time, opts *ActionRunOpts) (*Result, error) {
+	execCtx, cancel := context.WithTimeout(ctx, s.Cfg.MaxActionTimeout)
+	defer cancel()
+	res, err := s.runImportedActionInner(execCtx, rt, ref, args, id, start, opts)
+	s.auditImportedActionCall(ctx, rt, ref, id, err)
+	return res, err
+}
+
+func (s *Service) auditImportedActionCall(ctx context.Context, rt *appRuntime, ref string, id *Identity, err error) {
+	ir, _ := manifest.ParseImport(ref)
+	target := ref
+	if ir.App != "" && ir.Export != "" {
+		target = string(ir.App) + "." + ir.Export
+	}
+	meta := map[string]any{
+		"source_app": rt.Slug,
+		"target_app": string(ir.App),
+		"action":     ir.Export,
+	}
+	actorID := ""
+	if id != nil {
+		actorID = id.UserID
+	}
+	if err != nil {
+		meta["error"] = err.Error()
+		st := 500
+		if e, ok := AsError(err); ok {
+			st = e.Status
+		}
+		s.AuditDenied(ctx, rt.WorkspaceID, actorID, "action.import_call", target, st, meta)
+		return
+	}
+	s.Audit(ctx, rt.WorkspaceID, actorID, "", "action.import_call", target, meta)
+}
+
+func (s *Service) runImportedActionInner(ctx context.Context, rt *appRuntime, ref string, args map[string]any, id *Identity, start time.Time, opts *ActionRunOpts) (*Result, error) {
 	declared := false
 	for _, im := range rt.M.Imports {
 		if im == ref {
