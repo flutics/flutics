@@ -635,14 +635,3 @@ func oauthUnknownClientMessage(clientID, reason string) string {
 	}
 	return "unknown client: register the client with POST /oauth/register on this host, or use an HTTPS client metadata document URL as client_id"
 }
-
-func oauthClientIDForLog(id string) string {
-	id = strings.TrimSpace(id)
-	if len(id) <= 120 {
-		return id
-	}
-	if u, err := url.Parse(id); err == nil && u.Host != "" {
-		return u.Scheme + "://" + u.Host + u.Path
-	}
-	return id[:120] + "…"
-}

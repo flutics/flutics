@@ -136,29 +136,15 @@ func (s *Service) SetPassword(ctx context.Context, userID, password string) erro
 }
 
 // SetUserStatus suspends or reactivates a user. Suspension revokes sessions and tokens immediately.
-// Non-directory status changes clear directory_suspended so admin actions are not undone by sync.
+// Clears directory_suspended so admin actions are not undone by directory sync.
 func (s *Service) SetUserStatus(ctx context.Context, userID, status string) error {
 	if status != "active" && status != "suspended" {
 		return errf(400, "status must be active or suspended")
 	}
-	if isDirectoryStatusChange(ctx) {
-		if _, err := s.DB.Exec(ctx, `update flutics.users set status = $2 where id = $1`, userID, status); err != nil {
-			return err
-		}
-	} else if _, err := s.DB.Exec(ctx, `update flutics.users set status = $2, directory_suspended = false where id = $1`, userID, status); err != nil {
+	if _, err := s.DB.Exec(ctx, `update flutics.users set status = $2, directory_suspended = false where id = $1`, userID, status); err != nil {
 		return err
 	}
 	return s.afterUserStatusChange(ctx, userID, status)
-}
-
-type directoryStatusCtxKey struct{}
-
-func ctxDirectoryStatusChange(ctx context.Context) context.Context {
-	return context.WithValue(ctx, directoryStatusCtxKey{}, true)
-}
-
-func isDirectoryStatusChange(ctx context.Context) bool {
-	return ctx.Value(directoryStatusCtxKey{}) != nil
 }
 
 func (s *Service) afterUserStatusChange(ctx context.Context, userID, status string) error {

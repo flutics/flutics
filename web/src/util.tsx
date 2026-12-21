@@ -158,10 +158,6 @@ export function ShellLoading({ rows = 4 }: { rows?: number }) {
   return <Skeleton active paragraph={{ rows }} />;
 }
 
-export function ShellEmpty({ children }: { children: ReactNode }) {
-  return <div className="empty">{children}</div>;
-}
-
 export function Seg<T extends string>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
   return (
     <div className="seg">

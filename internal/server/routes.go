@@ -993,9 +993,6 @@ func (c *Ctx) args() (map[string]any, error) {
 	return b.Args, nil
 }
 
-func (s *Server) runQuery(c *Ctx) error  { return s.call(c, false) }
-func (s *Server) runAction(c *Ctx) error { return s.call(c, true) }
-
 func (s *Server) appQuery(c *Ctx) error {
 	if c.P.Kind == "app" {
 		return s.rtCall(c, false)
