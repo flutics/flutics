@@ -47,9 +47,9 @@ func webhookCallOutcome(err error, httpStatus int) (metaOutcome string, st int) 
 	return "failed", 502
 }
 
-func (s *Service) auditAppWebhookCall(ctx context.Context, wsID, appSlug, actionID string, id *Identity, method, host string, signed bool, attempt, httpStatus int, err error) {
-	// An unset secret is a configuration state (optional webhooks skip it), not a delivery.
-	if e, ok := AsError(err); ok && e.Code == codeSecretUnset {
+func (s *Service) auditAppWebhookCall(ctx context.Context, wsID, appSlug, actionID string, id *Identity, method, host string, signed bool, attempt, httpStatus int, err error, optional bool) {
+	// An optional webhook skips an unset secret; that is not a delivery.
+	if e, ok := AsError(err); ok && optional && e.Code == codeSecretUnset {
 		return
 	}
 	target := appSlug + ".action:" + actionID
@@ -84,7 +84,11 @@ func (s *Service) auditAppWebhookCall(ctx context.Context, wsID, appSlug, action
 		if st <= 0 {
 			st = 502
 		}
-		s.AuditDenied(ctx, wsID, actorID, "app.webhook_call", target, st, meta)
+		outcome := "denied"
+		if metaOutcome == "failed" {
+			outcome = "error"
+		}
+		s.recordAudit(ctx, wsID, actorID, "", "app.webhook_call", target, outcome, st, meta)
 		return
 	}
 	s.Audit(ctx, wsID, actorID, actor, "app.webhook_call", target, meta)
