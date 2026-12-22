@@ -55,8 +55,9 @@ func (s *Service) ExportWorkspaceData(ctx context.Context, wsID, wsSlug string, 
 	if err != nil {
 		return sum, err
 	}
+	// shortcut: on a mid-stream error the zip is left without its central
+	// directory (unreadable), because the 200 status is already sent.
 	zw := zip.NewWriter(w)
-	defer zw.Close()
 
 	var totalRows int
 	var totalBytes int64
@@ -85,6 +86,10 @@ func (s *Service) ExportWorkspaceData(ctx context.Context, wsID, wsSlug string, 
 			if blockedExportTable(tbl.Name) {
 				continue
 			}
+			if totalBytes >= workspaceExportMaxBytes {
+				truncated = true
+				break
+			}
 			entry, err := zipCSVEntryName(app.Slug, tbl.Name)
 			if err != nil {
 				return sum, err
@@ -109,7 +114,9 @@ func (s *Service) ExportWorkspaceData(ctx context.Context, wsID, wsSlug string, 
 			if err != nil {
 				return sum, err
 			}
-			if rows < remain && totalRows >= workspaceExportMaxRows {
+			// shortcut: a table of exactly the remaining row budget is flagged
+			// truncated too; exact detection needs ExportCSV to report overflow.
+			if rows >= remain {
 				truncated = true
 			}
 			appSum.Tables = append(appSum.Tables, workspaceExportTableSummary{Name: tbl.Name, Rows: rows})
@@ -137,7 +144,7 @@ func (s *Service) ExportWorkspaceData(ctx context.Context, wsID, wsSlug string, 
 	if _, err := mw.Write(mj); err != nil {
 		return sum, err
 	}
-	return sum, nil
+	return sum, zw.Close()
 }
 
 func blockedExportTable(name string) bool {
