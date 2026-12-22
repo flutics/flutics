@@ -1312,8 +1312,10 @@ status, and a `details` JSON object (column names for mutations, never secret
 values). Examples: sign-in success and failure, logout, permission denials,
 token create/revoke, membership and role changes, app publish/delete, grants,
 SCIM changes, settings updates, `allowlist.update` (before/after patterns), `upload.create` / `upload.delete`, per-tool
-`mcp.tool` calls, `query.run`, and `action.mutation` (table, row id, changed
-column names only — never argument values).
+`mcp.tool` calls, `query.run`, `action.mutation` (table, row id, changed
+column names only — never argument values), and `app.webhook_call` (sync
+`call_webhook` and `after_commit` outbox delivery: method, target hostname,
+outcome and HTTP status — never URL, path, or signing secrets).
 
 Retention defaults come from the environment: `FLUTICS_AUDIT_RETENTION_DAYS`
 (default **365** for audit). Instance admins override all three windows under
@@ -1335,6 +1337,8 @@ Workspace admins (`workspaces:update`) use
 ## Outbound webhooks
 
 `call_webhook` actions send an HTTP request to a host on the webhook allowlist.
+Each attempt (sync action or `after_commit` outbox delivery) audits
+`app.webhook_call` with hostname, method, outcome, and HTTP status only.
 The effective list is the union of `FLUTICS_WEBHOOK_ALLOWLIST` (read-only
 bootstrap, shown as such in Settings) and entries saved under Settings →
 Allowlists. Workspace admins (`workspaces:update`) edit the workspace list.

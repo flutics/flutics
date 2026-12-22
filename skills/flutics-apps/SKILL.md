@@ -283,7 +283,9 @@ actions:
   allowlisted. Requests carry `Flutics-Delivery`, `Flutics-App`, `Flutics-Action`
   and, when a signing secret is configured (`request.sign` or the server
   default), `Flutics-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, "<t>.<body>")>`.
-  Receivers should verify it and deduplicate on `Flutics-Delivery`.
+  Receivers should verify it and deduplicate on `Flutics-Delivery`. Sync and
+  `after_commit` deliveries audit `app.webhook_call` (hostname, method, outcome,
+  HTTP status, signing flag; never URL path/query or secret material).
 - Every successful action is recorded as an `action.executed` event (action id,
   kind and row count; arguments are not logged) on the admin Events page.
 - Transaction actions also support `sequences:` (mask like `RV-{0000}`),
