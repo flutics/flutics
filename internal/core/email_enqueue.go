@@ -43,7 +43,7 @@ func actionHasAfterCommitEmail(a *manifest.Action) bool {
 }
 
 func (s *Service) auditAppEmailSend(ctx context.Context, rt *appRuntime, actionID string, id *Identity, snap emailSendAuditSnap, err error) {
-	target := rt.Slug + "." + actionID
+	target := rt.Slug + ".action:" + actionID
 	meta := map[string]any{
 		"app":    rt.Slug,
 		"action": actionID,
@@ -221,6 +221,7 @@ func (s *Service) enqueueAfterCommitEmails(ctx context.Context, tx pgx.Tx, rt *a
 			if err != nil {
 				return snap, err
 			}
+			replyTo = strings.TrimSpace(replyTo)
 			if err := validateRenderedReplyTo(replyTo); err != nil {
 				return snap, err
 			}
