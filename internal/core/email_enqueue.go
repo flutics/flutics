@@ -10,6 +10,7 @@ import (
 	"net/mail"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/flutics/flutics/internal/cluster"
 	"github.com/flutics/flutics/internal/events"
@@ -18,9 +19,147 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func (s *Service) enqueueAfterCommitEmails(ctx context.Context, tx pgx.Tx, rt *appRuntime, a *manifest.Action, argMap map[string]*manifest.Arg, args map[string]any, binds, stepVars map[string]string, id *Identity, correlationID string) error {
-	if len(a.AfterCommit) == 0 {
+const (
+	emailMaxSubjectRunes = 200
+	emailMaxBodyBytes    = 256 * 1024
+)
+
+// errEmailFromNotConfigured is returned when no instance/workspace from address exists.
+var errEmailFromNotConfigured = &Error{Status: 503, Code: "email_from_unconfigured", Msg: "email from address is not configured"}
+
+type emailSendAuditSnap struct {
+	recipients int
+	addresses  []string
+	subject    string
+}
+
+func actionHasAfterCommitEmail(a *manifest.Action) bool {
+	for _, step := range a.AfterCommit {
+		if step.Email != nil {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Service) auditAppEmailSend(ctx context.Context, rt *appRuntime, actionID string, id *Identity, snap emailSendAuditSnap, err error) {
+	target := rt.Slug + ".action:" + actionID
+	meta := map[string]any{
+		"app":    rt.Slug,
+		"action": actionID,
+	}
+	if snap.recipients > 0 {
+		meta["recipients"] = snap.recipients
+	}
+	if len(snap.addresses) > 0 {
+		meta["addresses"] = snap.addresses
+	}
+	if snap.subject != "" {
+		meta["subject"] = snap.subject
+	}
+	outcome, httpSt := "queued", 0
+	if err != nil {
+		outcome, httpSt = emailSendOutcome(err)
+	}
+	meta["outcome"] = outcome
+	actorID := ""
+	if id != nil {
+		actorID = id.UserID
+	}
+	actor := ""
+	if actorID == "" {
+		actor = "system"
+	}
+	if err != nil {
+		s.AuditDenied(ctx, rt.WorkspaceID, actorID, "app.email_send", target, httpSt, meta)
+		return
+	}
+	s.Audit(ctx, rt.WorkspaceID, actorID, actor, "app.email_send", target, meta)
+}
+
+func emailSendOutcome(err error) (outcome string, httpStatus int) {
+	if err == nil {
+		return "queued", 0
+	}
+	e, ok := AsError(err)
+	if !ok {
+		return "failed", 500
+	}
+	if e.Status == 429 {
+		return "rate_limited", 429
+	}
+	if e.Status == 503 && e.Code == errEmailFromNotConfigured.Code {
+		return "unconfigured", 503
+	}
+	if e.Status >= 400 && e.Status < 500 {
+		return "denied", e.Status
+	}
+	return "failed", e.Status
+}
+
+func truncateEmailAuditSubject(subj string) string {
+	if utf8.RuneCountInString(subj) <= emailMaxSubjectRunes {
+		return subj
+	}
+	var n int
+	for i := range subj {
+		if n >= emailMaxSubjectRunes {
+			return subj[:i]
+		}
+		n++
+	}
+	return subj
+}
+
+func (snap *emailSendAuditSnap) noteBatch(batch emailRecipientBatch, subj string) {
+	snap.recipients += len(batch.To) + len(batch.Cc) + len(batch.Bcc)
+	if snap.subject == "" && subj != "" {
+		snap.subject = truncateEmailAuditSubject(subj)
+	}
+	for _, list := range [][]string{batch.To, batch.Cc, batch.Bcc} {
+		for _, a := range list {
+			if len(snap.addresses) >= 10 {
+				return
+			}
+			snap.addresses = append(snap.addresses, strings.ToLower(a))
+		}
+	}
+}
+
+func validateRenderedEmailContent(subj, text, htmlBody string) error {
+	if strings.ContainsAny(subj, "\r\n") {
+		return errf(400, "email subject cannot contain line breaks")
+	}
+	if utf8.RuneCountInString(subj) > emailMaxSubjectRunes {
+		return errf(400, "email subject is too long")
+	}
+	if len(text) > emailMaxBodyBytes {
+		return errf(400, "email text body is too large")
+	}
+	if len(htmlBody) > emailMaxBodyBytes {
+		return errf(400, "email html body is too large")
+	}
+	return nil
+}
+
+func validateRenderedReplyTo(replyTo string) error {
+	replyTo = strings.TrimSpace(replyTo)
+	if replyTo == "" {
 		return nil
+	}
+	if strings.ContainsAny(replyTo, "\r\n") {
+		return errf(400, "invalid reply_to address")
+	}
+	if _, err := mail.ParseAddress(replyTo); err != nil {
+		return errf(400, "invalid reply_to address")
+	}
+	return nil
+}
+
+func (s *Service) enqueueAfterCommitEmails(ctx context.Context, tx pgx.Tx, rt *appRuntime, a *manifest.Action, argMap map[string]*manifest.Arg, args map[string]any, binds, stepVars map[string]string, id *Identity, correlationID string) (emailSendAuditSnap, error) {
+	var snap emailSendAuditSnap
+	if len(a.AfterCommit) == 0 {
+		return snap, nil
 	}
 	vals := emailVals(rt, id, binds, stepVars)
 	templates := map[string]*manifest.EmailTemplate{}
@@ -37,7 +176,7 @@ func (s *Service) enqueueAfterCommitEmails(ctx context.Context, tx pgx.Tx, rt *a
 		em := step.Email
 		recipients, err := s.resolveEmailRecipients(ctx, tx, rt, a, em, argMap, binds, vals)
 		if err != nil {
-			return err
+			return snap, err
 		}
 		for _, batch := range recipients {
 			batchVals := batch.vals
@@ -46,8 +185,9 @@ func (s *Service) enqueueAfterCommitEmails(ctx context.Context, tx pgx.Tx, rt *a
 			}
 			subj, text, htmlBody, err := resolveEmailContent(em, templates, batchVals, rt.M)
 			if err != nil {
-				return err
+				return snap, err
 			}
+			snap.noteBatch(batch, subj)
 			idem := em.IdempotencyKey
 			if idem == "" {
 				h := sha256.Sum256([]byte(strings.Join(batch.To, ",") + fmt.Sprint(batch.rowIndex) + correlationID)) // correlationID: each invocation sends; only an explicit idempotency_key dedupes
@@ -55,7 +195,7 @@ func (s *Service) enqueueAfterCommitEmails(ctx context.Context, tx pgx.Tx, rt *a
 			} else {
 				rendered, err := renderEmailTemplate(idem, batchVals, false)
 				if err != nil {
-					return err
+					return snap, err
 				}
 				idem = rt.Slug + ":" + a.ID + ":" + rendered
 			}
@@ -63,23 +203,27 @@ func (s *Service) enqueueAfterCommitEmails(ctx context.Context, tx pgx.Tx, rt *a
 			if from == "" {
 				from, err = s.defaultFromAddress(ctx, rt.WorkspaceID)
 				if err != nil {
-					return err
+					return snap, err
 				}
 			}
 			if err := s.checkEmailFrom(ctx, rt.WorkspaceID, from); err != nil {
-				return err
+				return snap, err
 			}
 			if err := s.checkEmailDailyQuota(ctx, tx, rt.WorkspaceID, len(batch.To)+len(batch.Cc)+len(batch.Bcc)); err != nil {
-				return err
+				return snap, err
 			}
 			msgID := fmt.Sprintf("<%s@flutics>", events.NewID())
 			attJSON, err := s.buildEmailAttachments(ctx, tx, rt, em, argMap, args, batch.vals, id)
 			if err != nil {
-				return err
+				return snap, err
 			}
 			replyTo, err := renderEmailTemplate(em.ReplyTo, batchVals, false)
 			if err != nil {
-				return err
+				return snap, err
+			}
+			replyTo = strings.TrimSpace(replyTo)
+			if err := validateRenderedReplyTo(replyTo); err != nil {
+				return snap, err
 			}
 			var outID string
 			err = tx.QueryRow(ctx, `insert into flutics.email_outbox(
@@ -88,9 +232,9 @@ func (s *Service) enqueueAfterCommitEmails(ctx context.Context, tx pgx.Tx, rt *a
 				values ((select w.org_id from flutics.workspaces w where w.id = $1),$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
 				on conflict (workspace_id, idempotency_key) do nothing
 				returning id`, rt.WorkspaceID, rt.AppID, rt.Slug, a.ID, i, correlationID, idem,
-				from, nullStr(replyTo), batch.To, batch.Cc, batch.Bcc, subj, text, htmlBody, attJSON, msgID, id.UserID).Scan(&outID)
+				from, nullStr(replyTo), batch.To, batch.Cc, batch.Bcc, subj, text, htmlBody, attJSON, msgID, nullStr(id.UserID)).Scan(&outID)
 			if err != nil && !noRows(err) {
-				return err
+				return snap, err
 			}
 			if outID != "" {
 				count++
@@ -102,7 +246,7 @@ func (s *Service) enqueueAfterCommitEmails(ctx context.Context, tx pgx.Tx, rt *a
 		_, _ = s.emitTx(ctx, tx, rt.WorkspaceID, rt.AppID, rt.Slug, "email.queued", events.Actor{ID: id.UserID, Email: id.Email, Kind: "user"},
 			map[string]any{"count": count, "app": rt.Slug, "action": a.ID})
 	}
-	return nil
+	return snap, nil
 }
 
 type emailRecipientBatch struct {
@@ -159,6 +303,9 @@ func resolveEmailContent(em *manifest.EmailStep, templates map[string]*manifest.
 	}
 	if strings.TrimSpace(subj) == "" || (text == "" && htmlBody == "") {
 		return "", "", "", errf(500, "email step needs subject and body")
+	}
+	if err := validateRenderedEmailContent(subj, text, htmlBody); err != nil {
+		return "", "", "", err
 	}
 	return subj, text, htmlBody, nil
 }
@@ -426,7 +573,7 @@ func (s *Service) defaultFromAddress(ctx context.Context, wsID string) (string, 
 			return v, nil
 		}
 	}
-	return "", errf(500, "email from address is not configured")
+	return "", errEmailFromNotConfigured
 }
 
 func (s *Service) checkEmailFrom(ctx context.Context, wsID, from string) error {

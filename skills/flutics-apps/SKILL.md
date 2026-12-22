@@ -289,6 +289,11 @@ actions:
   `state_machines:` + `transition` mutations, `audit.event` (custom outbox type),
   `after_commit` webhooks (delivered after commit via the outbox worker), and
   `after_commit` email steps (SMTP outbox worker; templates, attachments, quotas).
+  The same steps run from manifest `schedules:` on the scheduled action. Subject
+  (≤200 runes, no line breaks), bodies (≤256 KiB each), and reply-to are
+  validated after render; runs audit `app.email_send` (`queued` / `denied` /
+  `rate_limited` / `unconfigured`). Billing, CRM, or inventory apps can use this
+  for invoices, quotes, and low-stock alerts without a separate email API.
   A transaction with only an email step (no mutations) is a send-email action.
   A failed webhook is retried for about 7.5 hours with the same `Flutics-Delivery`
   header (the event id; deduplicate on it); `optional: true` on the webhook skips it

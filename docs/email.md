@@ -21,6 +21,20 @@ Workspace admins can list, retry, and cancel rows via Settings → Email or:
 
 See `get_manifest_schema` for `email_templates`, `after_commit` email steps, and workspace/instance secret references.
 
+## Validation
+
+After templates are rendered, the platform rejects enqueue when:
+
+- **Subject** contains CR/LF or is longer than 200 Unicode code points.
+- **Text or HTML body** is larger than 256 KiB each.
+- **Reply-To** fails `net/mail.ParseAddress` or contains CR/LF.
+
+## Audit
+
+Each action run that includes one or more `after_commit` email steps writes one `app.email_send` audit row (outside the action transaction, like `action.import_call`). Target is `<appSlug>.<actionId>`. Meta includes `outcome` (`queued`, `denied`, `rate_limited`, `unconfigured`, or `failed`), recipient count, up to ten lowercase addresses, and a subject truncated to 200 characters. Bodies and secrets are never stored. Scheduled runs use actor `system` when there is no user id.
+
+If no **from** address is configured at instance or workspace level, enqueue returns **503** with message `email from address is not configured` (outcome `unconfigured`).
+
 ## Security
 
 - SMTP uses TLS (STARTTLS or implicit); plain SMTP is rejected.

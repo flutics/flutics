@@ -158,13 +158,22 @@ func (s *Service) execTransaction(ctx context.Context, rt *appRuntime, a *manife
 			return nil, err
 		}
 	}
+	emailAfterCommit := actionHasAfterCommitEmail(a)
+	var emailSnap emailSendAuditSnap
+	emailStarted := false
 	if len(a.AfterCommit) > 0 {
 		if err := s.withServerRole(ctx, tx, rt, func() error {
-			if err := s.enqueueAfterCommitWebhooks(ctx, tx, rt, a, binds, stepVars, id, correlationID); err != nil {
+			var err error
+			if err = s.enqueueAfterCommitWebhooks(ctx, tx, rt, a, binds, stepVars, id, correlationID); err != nil {
 				return err
 			}
-			return s.enqueueAfterCommitEmails(ctx, tx, rt, a, argMap, args, binds, stepVars, id, correlationID)
+			emailStarted = true
+			emailSnap, err = s.enqueueAfterCommitEmails(ctx, tx, rt, a, argMap, args, binds, stepVars, id, correlationID)
+			return err
 		}); err != nil {
+			if emailStarted {
+				s.auditAppEmailSend(ctx, rt, a.ID, id, emailSnap, err)
+			}
 			return nil, err
 		}
 	}
@@ -187,6 +196,9 @@ func (s *Service) execTransaction(ctx context.Context, rt *appRuntime, a *manife
 		return nil, mapPgErr(err)
 	}
 	afterCommit()
+	if emailAfterCommit {
+		s.auditAppEmailSend(ctx, rt, a.ID, id, emailSnap, nil) // after commit: a rolled-back run must not audit "queued"
+	}
 	s.writeCache(ctx, rt, cached)
 	for _, mu := range a.Mutations {
 		switch mu.Kind {
