@@ -341,7 +341,9 @@ use SLUG` remains an alias). For CI, `FLUTICS_PASSWORD` and `flutics login
 --password-stdin` keep password login available.
 
 The CLI keeps one session in `~/.config/flutics/config.json` (`FLUTICS_CONFIG_DIR` to
-use a different file). There is no named `profile` command: run `flutics login --url …`
+use a different file). OAuth sessions auto-refresh on API calls (including publish and
+other POSTs) and pick up a newer on-disk refresh token when another CLI process rotated it.
+There is no named `profile` command: run `flutics login --url …`
 to switch servers, or set `FLUTICS_URL`, `FLUTICS_TOKEN`, and `FLUTICS_WORKSPACE`
 for a single shell without writing the config file.
 
