@@ -169,10 +169,19 @@ func (s *Server) acceptInvite(c *Ctx) error {
 
 func (s *Server) auditHookCall(c *Ctx, wsID, appSlug, appID, actionID string, httpStatus int, reason string, actionErr error, bodyBytes int) {
 	ctx := c.R.Context()
-	if httpStatus == 429 {
-		if !s.Svc.Limiter.Allow(ctx, "hook:audit429:"+appID+":"+s.clientIP(c.R), 1, time.Minute) {
+	// Unauthenticated rejections are capped per app+IP+reason so a caller who
+	// only knows public slugs cannot flood the audit log; 429s are sampled harder.
+	if httpStatus == 429 || reason == "body_too_large" || reason == "invalid_signature" {
+		n := 10
+		if httpStatus == 429 {
+			n = 1
+		}
+		if !s.Svc.Limiter.Allow(ctx, "hook:audit:"+reason+":"+appID+":"+s.clientIP(c.R), n, time.Minute) {
 			return
 		}
+	}
+	if len(actionID) > 64 {
+		actionID = actionID[:64]
 	}
 	s.Svc.AuditHookCall(ctx, wsID, appSlug, actionID, httpStatus, reason, actionErr, bodyBytes)
 }
