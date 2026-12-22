@@ -140,6 +140,7 @@ func (s *Server) buildRoutes() []Route {
 		{"PUT", ws + "/agent/settings", Session, rbac.WorkspacesUpdate, s.agentSettingsPut},
 		{"POST", ws + "/config/apply", User, rbac.WorkspacesUpdate, s.applyWorkspaceConfig},
 		{"GET", ws + "/config/export", User, rbac.WorkspacesRead, s.exportWorkspaceConfig},
+		{"POST", ws + "/export", Session, rbac.WorkspacesUpdate, s.exportWorkspaceData},
 
 		{"GET", appW + "/{slug}/audience", User, rbac.AppsRead, s.getAppAudience},
 		{"PUT", appW + "/{slug}/audience", User, rbac.AppsUpdate, s.putAppAudience},

@@ -58,6 +58,23 @@ func (s *Service) AuditDenied(ctx context.Context, wsID, actorID, action, target
 	s.recordAudit(ctx, wsID, actorID, "", action, target, "denied", httpStatus, meta)
 }
 
+// AuditWithOutcome records an audit row whose details include outcome (ok, error,
+// rate_limited, forbidden, …). The stored row outcome is ok, denied, or error.
+func (s *Service) AuditWithOutcome(ctx context.Context, wsID, actorID, action, target, outcome string, httpStatus int, meta map[string]any) {
+	if meta == nil {
+		meta = map[string]any{}
+	}
+	meta["outcome"] = outcome
+	rowOutcome := "error"
+	switch outcome {
+	case "ok":
+		rowOutcome = "ok"
+	case "forbidden":
+		rowOutcome = "denied"
+	}
+	s.recordAudit(ctx, wsID, actorID, "", action, target, rowOutcome, httpStatus, meta)
+}
+
 func (s *Service) recordAudit(ctx context.Context, wsID, actorID, actor, action, target, outcome string, httpStatus int, meta map[string]any) {
 	rm := RequestMetaFrom(ctx)
 	var ws, aid *string
