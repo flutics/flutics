@@ -167,6 +167,16 @@ func (s *Server) acceptInvite(c *Ctx) error {
 	return c.OK(map[string]any{"user": u})
 }
 
+func (s *Server) auditHookCall(c *Ctx, wsID, appSlug, appID, actionID string, httpStatus int, reason string, actionErr error, bodyBytes int) {
+	ctx := c.R.Context()
+	if httpStatus == 429 {
+		if !s.Svc.Limiter.Allow(ctx, "hook:audit429:"+appID+":"+s.clientIP(c.R), 1, time.Minute) {
+			return
+		}
+	}
+	s.Svc.AuditHookCall(ctx, wsID, appSlug, actionID, httpStatus, reason, actionErr, bodyBytes)
+}
+
 // hookAction runs a hook action (manifest `hook:`) for a signed inbound webhook.
 // The raw body must carry a valid Flutics-Signature made with the action's hook
 // secret; the app does not need to be public. Failed attempts are rate limited
@@ -182,24 +192,34 @@ func (s *Server) hookAction(c *Ctx) error {
 	if err != nil {
 		return &core.Error{Status: 401, Msg: "invalid signature"}
 	}
+	actionID := c.Param("id")
 	const maxHook = 1 << 20
 	body, err := io.ReadAll(io.LimitReader(c.R.Body, maxHook+1))
 	if err != nil || len(body) > maxHook {
+		s.auditHookCall(c, ws.ID, a.Slug, a.ID, actionID, 413, "body_too_large", nil, len(body))
 		return &core.Error{Status: 413, Msg: "body too large"}
 	}
-	if err := s.Svc.VerifyActionHook(ctx, a.ID, c.Param("id"), c.R.Header.Get(auth.SignatureHeader), body); err != nil {
+	if err := s.Svc.VerifyActionHook(ctx, a.ID, actionID, c.R.Header.Get(auth.SignatureHeader), body); err != nil {
 		if e, ok := core.AsError(err); ok && e.Status == 401 &&
 			!s.Svc.Limiter.Allow(ctx, "hook:bad:"+s.clientIP(c.R), 30, time.Minute) {
+			s.auditHookCall(c, ws.ID, a.Slug, a.ID, actionID, 429, "rate_limited", nil, len(body))
 			return &core.Error{Status: 429, Code: "rate_limited", Msg: "rate limit exceeded"}
 		}
+		reason, st := "invalid_signature", 401
+		if e, ok := core.AsError(err); ok && e.Status > 0 && e.Status != 401 {
+			reason, st = "action_error", e.Status
+		}
+		s.auditHookCall(c, ws.ID, a.Slug, a.ID, actionID, st, reason, err, len(body))
 		return err
 	}
 	if !s.Svc.Limiter.Allow(ctx, "hook:app:"+a.ID, 1200, time.Minute) {
+		s.auditHookCall(c, ws.ID, a.Slug, a.ID, actionID, 429, "rate_limited", nil, len(body))
 		return &core.Error{Status: 429, Code: "rate_limited", Msg: "rate limit exceeded"}
 	}
 	var in callBody
 	if len(body) > 0 {
 		if err := json.Unmarshal(body, &in); err != nil {
+			s.auditHookCall(c, ws.ID, a.Slug, a.ID, actionID, 400, "invalid_json", nil, len(body))
 			return &core.Error{Status: 400, Msg: "invalid JSON body"}
 		}
 	}
@@ -207,10 +227,16 @@ func (s *Server) hookAction(c *Ctx) error {
 		in.Args = map[string]any{}
 	}
 	opts := &core.ActionRunOpts{IdempotencyKey: c.R.Header.Get("Idempotency-Key")}
-	res, err := s.Svc.RunAction(ctx, a.ID, c.Param("id"), in.Args, core.HookIdentity(), opts)
+	res, err := s.Svc.RunAction(ctx, a.ID, actionID, in.Args, core.HookIdentity(), opts)
 	if err != nil {
+		st := 500
+		if e, ok := core.AsError(err); ok && e.Status > 0 {
+			st = e.Status
+		}
+		s.auditHookCall(c, ws.ID, a.Slug, a.ID, actionID, st, "action_error", err, len(body))
 		return err
 	}
+	s.auditHookCall(c, ws.ID, a.Slug, a.ID, actionID, 200, "", nil, len(body))
 	return c.OK(res)
 }
 

@@ -200,6 +200,9 @@ func normalizeActorKind(ctx context.Context, actor, fallback string) string {
 	case "anonymous":
 		return "anonymous"
 	}
+	if actor == "hook" {
+		return "hook"
+	}
 	if fallback != "" {
 		return fallback
 	}

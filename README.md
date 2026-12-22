@@ -659,7 +659,7 @@ actions:
   - id: meta_event                     # must be a hook action
     kind: insert_data
     table: events
-    hook: { secret: meta_broker }
+    hook: { secret: meta_broker }      # or POST …/public/w/{ws}/apps/{slug}/hooks/{id}
     args:
       account_id: {}
       delivery_id: {}
@@ -669,7 +669,7 @@ integrations:
     action: meta_event
 ```
 
-- **Inbound.** `POST /_cell/v1/integrations/events` with a verified `meta`
+- **Inbound (Meta).** `POST /_cell/v1/integrations/events` with a verified `meta`
   delivery runs the declared action as `current_user_kind() = 'hook'` with
   `{"account_id", "delivery_id", "event"}`. `event` is one Meta `entry`
   object, unchanged. The cell records `(org, app, provider, delivery_id)` in
@@ -1306,14 +1306,16 @@ The server refuses `cache:` without `REDIS_URL`. Plan:
 Security-relevant actions are written asynchronously to `flutics.audit_events`
 (batched inserts with synchronous fallback when the queue is full; events are
 never dropped). Each row has actor kind (`user`, `external`, `anonymous`,
-`service`, `mcp`), client IP, user agent, action, target type/id, app slug,
+`service`, `mcp`, `hook`), client IP, user agent, action, target type/id, app slug,
 `X-Request-Id` as `request_id`, outcome (`ok`, `denied`, `error`), optional HTTP
 status, and a `details` JSON object (column names for mutations, never secret
 values). Examples: sign-in success and failure, logout, permission denials,
 token create/revoke, membership and role changes, app publish/delete, grants,
 SCIM changes, settings updates, `allowlist.update` (before/after patterns), `upload.create` / `upload.delete`, per-tool
 `mcp.tool` calls, `query.run`, `action.mutation` (table, row id, changed
-column names only — never argument values), and `app.webhook_call` (sync
+column names only — never argument values), `app.hook_call` (signed inbound
+`POST …/hooks/{id}`: app, action, outcome, HTTP status, body size, denial reason
+— never signature, secret, body, or args), and `app.webhook_call` (sync
 `call_webhook` and `after_commit` outbox delivery: method, target hostname,
 outcome and HTTP status — never URL, path, or signing secrets).
 
@@ -1339,6 +1341,13 @@ Workspace admins (`workspaces:update`) use
 `call_webhook` actions send an HTTP request to a host on the webhook allowlist.
 Each attempt (sync action or `after_commit` outbox delivery) audits
 `app.webhook_call` with hostname, method, outcome, and HTTP status only.
+
+Signed inbound hook actions (`hook: { secret: name }` on an action) are called at
+`POST /api/v1/public/w/{ws}/apps/{slug}/hooks/{id}` with a `Flutics-Signature`
+over the raw body. Each attempt after the workspace and app resolve audits
+`app.hook_call` (outcome, HTTP status, body size, and a reason on denials such as
+`invalid_signature` — never the signature header, secret, body, or args).
+Unknown workspace or app returns the same opaque **401** and is not audited.
 The effective list is the union of `FLUTICS_WEBHOOK_ALLOWLIST` (read-only
 bootstrap, shown as such in Settings) and entries saved under Settings →
 Allowlists. Workspace admins (`workspaces:update`) edit the workspace list.

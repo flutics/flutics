@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/flutics/flutics/internal/auth"
 	"github.com/flutics/flutics/internal/core"
+	"github.com/flutics/flutics/internal/rbac"
 	"github.com/flutics/flutics/internal/vault"
 )
 
@@ -45,8 +47,12 @@ actions:
 `
 
 func hookPost(t *testing.T, e *env, id string, body []byte, sig string, hdr map[string]string) int {
+	return hookPostWS(t, e, "ws-a", id, body, sig, hdr)
+}
+
+func hookPostWS(t *testing.T, e *env, wsSlug, id string, body []byte, sig string, hdr map[string]string) int {
 	t.Helper()
-	r, _ := http.NewRequest("POST", e.srv.URL+"/api/v1/public/w/ws-a/apps/fixture-hook/hooks/"+id, bytes.NewReader(body))
+	r, _ := http.NewRequest("POST", e.srv.URL+"/api/v1/public/w/"+wsSlug+"/apps/fixture-hook/hooks/"+id, bytes.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	if sig != "" {
 		r.Header.Set(auth.SignatureHeader, sig)
@@ -129,5 +135,115 @@ func TestSignedHookAction(t *testing.T) {
 	}
 	if _, err := e.svc.RunQuery(ctx, app.ID, "nope", map[string]any{}, core.HookIdentity()); err == nil {
 		t.Fatal("hook identity must not run queries")
+	}
+}
+
+func hookAuditCount(t *testing.T, e *env, wsID string) int {
+	t.Helper()
+	var n int
+	must(t, e.svc.DB.QueryRow(ctx, `select count(*) from flutics.audit_events where action = 'app.hook_call' and workspace_id = $1`, wsID).Scan(&n))
+	return n
+}
+
+func latestHookAudit(t *testing.T, e *env, wsID string) (outcome string, details map[string]any, httpSt *int32) {
+	t.Helper()
+	var raw []byte
+	var st *int32
+	must(t, e.svc.DB.QueryRow(ctx, `select outcome, details, http_status from flutics.audit_events
+		where action = 'app.hook_call' and workspace_id = $1 order by id desc limit 1`, wsID).
+		Scan(&outcome, &raw, &st))
+	details = map[string]any{}
+	must(t, json.Unmarshal(raw, &details))
+	return outcome, details, st
+}
+
+func assertHookAuditsLeakFree(t *testing.T, e *env, wsID, secret string, bodySnippet string) {
+	t.Helper()
+	rows, err := e.svc.DB.Query(ctx, `select coalesce(target_id,''), coalesce(app_slug,''), details::text
+		from flutics.audit_events where action = 'app.hook_call' and workspace_id = $1`, wsID)
+	must(t, err)
+	defer rows.Close()
+	for rows.Next() {
+		var targetID, appSlug, detailText string
+		must(t, rows.Scan(&targetID, &appSlug, &detailText))
+		blob := targetID + appSlug + detailText
+		for _, needle := range []string{secret, bodySnippet, "Flutics-Signature", "v1,"} {
+			if needle != "" && strings.Contains(blob, needle) {
+				t.Fatalf("audit leak %q in %s", needle, blob)
+			}
+		}
+	}
+}
+
+func publishHookFixture(t *testing.T, e *env, wsID, actorID string) {
+	t.Helper()
+	perms, _ := rbac.Effective(ctx, e.svc.DB, actorID, wsID)
+	_, err := e.svc.Publish(ctx, core.PublishInput{
+		WorkspaceID: wsID, ManifestYAML: []byte(fixtureHookYAML), Bundle: []byte("export default function App(){return null}"),
+		ActorID: actorID, Perms: perms, Trigger: "test",
+	})
+	must(t, err)
+}
+
+func TestHookActionAudit(t *testing.T) {
+	e := setup(t)
+	yes := true
+	scope := vault.Scope{Kind: "workspace", WorkspaceID: e.wsA.ID}
+	const secret = "hook-secret-1"
+	_, err := e.svc.Vault.Put(ctx, scope, "intake_secret", vault.PutInput{Value: []byte(secret), Kind: "generic", AppsMayUse: &yes})
+	must(t, err)
+	publishHookFixture(t, e, e.wsA.ID, e.users["admin"].ID)
+
+	body := []byte(`{"args":{"msg":"hello"}}`)
+	sign := func(sec string, ts int64, b []byte) string { return auth.SignWebhook(sec, ts, b) }
+	now := time.Now().Unix()
+
+	if st := hookPost(t, e, "ingest", body, sign("wrong-secret", now, body), nil); st != 401 {
+		t.Fatalf("wrong secret: %d", st)
+	}
+	outcome, details, st := latestHookAudit(t, e, e.wsA.ID)
+	if outcome != "denied" || st == nil || *st != 401 || details["reason"] != "invalid_signature" {
+		t.Fatalf("wrong secret audit: outcome=%s details=%#v http=%v", outcome, details, st)
+	}
+
+	if st := hookPost(t, e, "ingest", body, sign(secret, now-3600, body), nil); st != 401 {
+		t.Fatalf("stale ts: %d", st)
+	}
+	outcome, details, _ = latestHookAudit(t, e, e.wsA.ID)
+	if outcome != "denied" || details["reason"] != "invalid_signature" {
+		t.Fatalf("stale audit: %#v", details)
+	}
+
+	oversize := make([]byte, (1<<20)+1)
+	if st := hookPost(t, e, "ingest", oversize, sign(secret, now, oversize), nil); st != 413 {
+		t.Fatalf("oversize: %d", st)
+	}
+	outcome, details, st = latestHookAudit(t, e, e.wsA.ID)
+	if outcome != "denied" || st == nil || *st != 413 || details["reason"] != "body_too_large" {
+		t.Fatalf("oversize audit: outcome=%s details=%#v http=%v", outcome, details, st)
+	}
+
+	good := sign(secret, time.Now().Unix(), body)
+	if st := hookPost(t, e, "ingest", body, good, nil); st != 200 {
+		t.Fatalf("success: %d", st)
+	}
+	outcome, details, st = latestHookAudit(t, e, e.wsA.ID)
+	if outcome != "ok" || details["outcome"] != "ok" {
+		t.Fatalf("success audit: outcome=%s details=%#v", outcome, details)
+	}
+
+	assertHookAuditsLeakFree(t, e, e.wsA.ID, secret, "hello")
+
+	// Cross-workspace: valid signature for ws-a must not audit ws-a when posted to ws-b.
+	beforeCross := hookAuditCount(t, e, e.wsA.ID)
+	scopeB := vault.Scope{Kind: "workspace", WorkspaceID: e.wsB.ID}
+	_, err = e.svc.Vault.Put(ctx, scopeB, "intake_secret", vault.PutInput{Value: []byte("other-hook-secret"), Kind: "generic", AppsMayUse: &yes})
+	must(t, err)
+	publishHookFixture(t, e, e.wsB.ID, e.users["outsider"].ID)
+	if st := hookPostWS(t, e, "ws-b", "ingest", body, good, nil); st != 401 {
+		t.Fatalf("cross workspace: %d", st)
+	}
+	if after := hookAuditCount(t, e, e.wsA.ID); after != beforeCross {
+		t.Fatalf("cross workspace wrote %d ws-a audits (was %d)", after, beforeCross)
 	}
 }
