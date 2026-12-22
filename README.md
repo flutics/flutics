@@ -1447,7 +1447,10 @@ by the platform SMTP worker (instance SMTP defaults with optional workspace
 override). Configure **Settings → Email** (SMTP host, TLS, vault-backed
 password secret, or the instance `mailgun` HTTP provider, from address, test send, delivery log with retry/cancel).
 A `transaction` action with only an `after_commit` email step is the
-send-email action apps call. See [`docs/email.md`](docs/email.md).
+send-email action apps call (including from manifest `schedules:`). Enqueue
+validates rendered subject, body, and reply-to; daily quotas return **429**;
+missing from-address config returns **503**. Each run audits `app.email_send`.
+See [`docs/email.md`](docs/email.md).
 
 ## Connections
 

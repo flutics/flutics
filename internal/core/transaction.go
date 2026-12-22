@@ -158,14 +158,24 @@ func (s *Service) execTransaction(ctx context.Context, rt *appRuntime, a *manife
 			return nil, err
 		}
 	}
+	emailAfterCommit := actionHasAfterCommitEmail(a)
+	var emailSnap emailSendAuditSnap
 	if len(a.AfterCommit) > 0 {
 		if err := s.withServerRole(ctx, tx, rt, func() error {
-			if err := s.enqueueAfterCommitWebhooks(ctx, tx, rt, a, binds, stepVars, id, correlationID); err != nil {
+			var err error
+			if err = s.enqueueAfterCommitWebhooks(ctx, tx, rt, a, binds, stepVars, id, correlationID); err != nil {
 				return err
 			}
-			return s.enqueueAfterCommitEmails(ctx, tx, rt, a, argMap, args, binds, stepVars, id, correlationID)
+			emailSnap, err = s.enqueueAfterCommitEmails(ctx, tx, rt, a, argMap, args, binds, stepVars, id, correlationID)
+			return err
 		}); err != nil {
+			if emailAfterCommit {
+				s.auditAppEmailSend(ctx, rt, a.ID, id, emailSnap, err)
+			}
 			return nil, err
+		}
+		if emailAfterCommit {
+			s.auditAppEmailSend(ctx, rt, a.ID, id, emailSnap, nil)
 		}
 	}
 	if err := s.writeMessages(ctx, tx, rt, a, emitBinds); err != nil {
