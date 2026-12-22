@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fixed
+- **Publish:** per-slug transaction lock and stale `current_version_id` check; reject new explicit manifest versions older than the newest published release; `app.publish` audit includes `from_version`/`to_version`, with `error` outcome rows on failed applies.
+
 ### Security
 - **Uploads:** signed download URLs (`GET /api/v1/rt/files/{id}`) send `Content-Disposition: attachment` except for safe image, PDF, audio, and video types; responses include `Content-Security-Policy: sandbox; default-src 'none'` and `X-Content-Type-Options: nosniff`.
 
