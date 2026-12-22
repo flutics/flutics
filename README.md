@@ -1075,6 +1075,11 @@ set `uploads.enabled: true` and declare `uploads.slots` (or `file` action
 arguments with MIME types, extensions, `max_bytes`, `max_files_per_actor`,
 `retention`, and who may upload). Bytes are stored in Postgres
 (`flutics.app_upload_chunks`) unless legacy bundle storage keys are present.
+Mint a short-lived download URL with `POST …/apps/{slug}/files/{id}/url`; the
+signed `GET /api/v1/rt/files/{id}` streams bytes with `nosniff`, CSP
+`sandbox`, and `Content-Disposition: attachment` except for safe image, PDF,
+audio, and video types (HTML, SVG, XML, and other manifest-allowed types
+download as attachments).
 Instance admins can read per-app usage at `GET /api/v1/admin/uploads/usage`.
 `permissions: [microphone]` grants the iframe microphone capability. See
 `docs/external-access.md`.

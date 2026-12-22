@@ -128,6 +128,7 @@ imports:
 uploads:                        # required for runtime file uploads (off by default)
   enabled: true
   retention: 24h
+  # signed GET downloads are attachment-only except safe image/pdf/audio/video; CSP sandbox on the response
   slots:
     attachment_id:
       mime_types: [application/pdf]
@@ -339,7 +340,9 @@ allow just that one, or `agent: none` to hide the app from agents. Per item,
 `agent: true|false` overrides the app default. An exposed action sharing a
 query's id gets an `_action` suffix on its tool name. Agents act as
 the signed-in user: permissions, `require` groups and RLS apply. For a `file`
-argument, agents call `upload_file` and pass the returned id.
+argument, agents call `upload_file` and pass the returned id. Playback uses
+`POST …/files/{id}/url` then the signed shell-origin GET; non-safe types (e.g.
+HTML, SVG) always download as attachments with CSP `sandbox`.
 
 ```yaml
 agent: read                 # read (default) | all | none

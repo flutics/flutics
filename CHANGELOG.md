@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Security
+- **Uploads:** signed download URLs (`GET /api/v1/rt/files/{id}`) send `Content-Disposition: attachment` except for safe image, PDF, audio, and video types; responses include `Content-Security-Policy: sandbox; default-src 'none'` and `X-Content-Type-Options: nosniff`.
+
 ### Added
 - **Email:** `after_commit` email enqueue validates rendered subject, body, and reply-to; missing from-address config returns **503**; each action run with email steps audits `app.email_send` (outcome, recipient count, addresses, subject — never bodies).
 - **Sharing:** cross-app action imports (`crm.create_deal` on an importing app) write `action.import_call` audit events for successes and denials (undeclared import, missing exporter, grant pending/revoked, execution/RLS failure).
