@@ -47,7 +47,7 @@ func (s *Service) deliverEventWebhook(ctx context.Context, ev events.Event, atte
 		return nil
 	}
 	w := ev.Delivery.Webhook
-	err := s.sendEventWebhook(ctx, ev, w)
+	err := s.sendEventWebhook(ctx, ev, w, attempt)
 	if e, ok := AsError(err); ok && w.Optional && e.Code == codeSecretUnset {
 		slog.Info("optional webhook skipped: secret not configured", "event", ev.ID, "app", w.AppSlug, "action", w.ActionID, "msg", e.Msg)
 		return nil
@@ -55,19 +55,27 @@ func (s *Service) deliverEventWebhook(ctx context.Context, ev events.Event, atte
 	return err
 }
 
-func (s *Service) sendEventWebhook(ctx context.Context, ev events.Event, w *events.EventWebhook) error {
+func (s *Service) sendEventWebhook(ctx context.Context, ev events.Event, w *events.EventWebhook, attempt int) error {
 	rt, err := s.runtimeFor(ctx, ev.AppID)
 	if err != nil {
+		s.auditAppWebhookCall(ctx, ev.WorkspaceID, w.AppSlug, w.ActionID, eventWebhookActor(ev),
+			strings.ToUpper(orDefault(w.Method, "POST")), "", false, attempt, 0, err)
 		return err
 	}
 	target, err := s.applySecretMarkers(ctx, rt, w.URL, w.SecretSlots, w.SecretSlotContext, "webhook")
+	host := webhookHostname(target)
+	method := strings.ToUpper(orDefault(w.Method, "POST"))
 	if err != nil {
+		s.auditAppWebhookCall(ctx, ev.WorkspaceID, w.AppSlug, w.ActionID, eventWebhookActor(ev), method, host,
+			false, attempt, 0, err)
 		return err
 	}
 	body := w.Body
 	if len(body) > 0 {
 		rendered, err := s.applySecretMarkers(ctx, rt, string(body), w.SecretSlots, w.SecretSlotContext, "webhook")
 		if err != nil {
+			s.auditAppWebhookCall(ctx, ev.WorkspaceID, w.AppSlug, w.ActionID, eventWebhookActor(ev), method, host,
+				webhookWillSign(w.Sign, "", s.Cfg), attempt, 0, err)
 			return err
 		}
 		body = []byte(rendered)
@@ -77,6 +85,8 @@ func (s *Service) sendEventWebhook(ctx context.Context, ev events.Event, w *even
 	for k, v := range w.Headers {
 		rv, err := s.applySecretMarkers(ctx, rt, v, w.SecretSlots, w.SecretSlotContext, "webhook")
 		if err != nil {
+			s.auditAppWebhookCall(ctx, ev.WorkspaceID, w.AppSlug, w.ActionID, eventWebhookActor(ev), method, host,
+				webhookWillSign(w.Sign, "", s.Cfg), attempt, 0, err)
 			return err
 		}
 		headers[k] = rv
@@ -87,10 +97,14 @@ func (s *Service) sendEventWebhook(ctx context.Context, ev events.Event, w *even
 		var err error
 		signPlain, err = s.resolveWebhookSigningSecret(ctx, rt, signName)
 		if err != nil {
+			s.auditAppWebhookCall(ctx, ev.WorkspaceID, w.AppSlug, w.ActionID, eventWebhookActor(ev), method, host,
+				false, attempt, 0, err)
 			return err
 		}
 	}
+	signed := webhookWillSign(signName, signPlain, s.Cfg)
 	status, err := s.sendWebhookHTTP(ctx, ev.WorkspaceID, w.Method, target, headers, body, signName, signPlain, w.AppSlug, w.ActionID, w.CorrelationID)
+	s.auditAppWebhookCall(ctx, ev.WorkspaceID, w.AppSlug, w.ActionID, eventWebhookActor(ev), method, host, signed, attempt, status, err)
 	if err != nil {
 		return err
 	}
@@ -98,6 +112,13 @@ func (s *Service) sendEventWebhook(ctx context.Context, ev events.Event, w *even
 		return errf(status, "webhook returned HTTP %d", status)
 	}
 	return nil
+}
+
+func eventWebhookActor(ev events.Event) *Identity {
+	if ev.Actor.ID == "" {
+		return nil
+	}
+	return &Identity{UserID: ev.Actor.ID, Email: ev.Actor.Email}
 }
 
 func (s *Service) sendWebhookHTTP(ctx context.Context, wsID, method, target string, headers map[string]string, payload []byte, signName, signPlain, appSlug, actionID, correlationID string) (int, error) {
