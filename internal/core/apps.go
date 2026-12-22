@@ -247,7 +247,7 @@ func names(appID, wsID, schema string) manifest.Names {
 
 // Publish validates a manifest, plans and applies the migration, stores the
 // bundle, registers the new version and updates data-sharing grants.
-func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult, error) {
+func (s *Service) Publish(ctx context.Context, in PublishInput) (_ *PublishResult, retErr error) {
 	m, err := manifest.Parse(in.ManifestYAML)
 	if err != nil {
 		return nil, &Error{Status: 422, Msg: err.Error()}
@@ -454,47 +454,42 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	if err != nil {
 		return nil, err
 	}
-	txBegun := true
-	var txFail error
-	fail := func(ret *PublishResult, err error) (*PublishResult, error) {
-		txFail = err
-		return ret, err
-	}
-	failNil := func(err error) (*PublishResult, error) {
-		txFail = err
-		return nil, err
-	}
 	defer func() {
 		tx.Rollback(ctx)
-		if in.DryRun || !txBegun || txFail == nil {
+		if in.DryRun || retErr == nil {
 			return
 		}
-		if e, ok := AsError(txFail); ok && e.Status > 0 {
-			s.auditPublishFailure(ctx, in.WorkspaceID, in.ActorID, m.Slug, fromVersion, version, e)
+		e, ok := AsError(retErr)
+		if !ok { // raw DB/internal failure: keep the audit row, not the driver text
+			e = &Error{Status: 500, Msg: "internal error"}
 		}
+		s.auditPublishFailure(ctx, in.WorkspaceID, in.ActorID, m.Slug, fromVersion, version, e)
 	}()
 	if s.Cfg.Cell.Mode {
 		if err := SetOrgLocal(ctx, tx, org.ID(writeOrg)); err != nil {
-			return failNil(err)
+			return nil, err
 		}
 	}
 	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, "app_publish:"+in.WorkspaceID+"/"+m.Slug); err != nil {
-		return failNil(err)
+		return nil, err
 	}
 	if exists {
 		var liveCur *string
 		if err := tx.QueryRow(ctx, `select current_version_id from flutics.apps where id = $1`, appID).Scan(&liveCur); err != nil {
-			return failNil(err)
+			if noRows(err) { // deleted since it was read
+				return res, errf(409, "%q changed since it was read", m.Slug)
+			}
+			return nil, err
 		}
 		if (curVersion == nil) != (liveCur == nil) || (curVersion != nil && liveCur != nil && *curVersion != *liveCur) {
-			return fail(res, errf(409, "%q changed since it was read", m.Slug))
+			return res, errf(409, "%q changed since it was read", m.Slug)
 		}
 	}
 	var bundleKey, bundleSum *string
 	if len(in.Bundle) > 0 {
 		k := fmt.Sprintf("%s/%s/app.js", appID, version)
 		if err := putBlobTx(ctx, tx, writeOrg, k, in.Bundle, "text/javascript"); err != nil {
-			return fail(nil, errf(422, "store bundle: %v", pgMessage(err)))
+			return nil, errf(422, "store bundle: %v", pgMessage(err))
 		}
 		sum := sha256.Sum256(in.Bundle)
 		h := hex.EncodeToString(sum[:])
@@ -512,7 +507,7 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 		if _, err := tx.Exec(ctx, `insert into flutics.apps(id, workspace_id, org_id, kind, slug, name, schema_name, content_path, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
 			appID, in.WorkspaceID, writeOrg, m.Kind, m.Slug, m.Name, schema, contentPath, nullable(in.ActorID)); err != nil {
 			if isUnique(err) {
-				return fail(nil, errf(409, "slug %q is taken", m.Slug))
+				return nil, errf(409, "slug %q is taken", m.Slug)
 			}
 			return nil, err
 		}
@@ -587,7 +582,7 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 					msg += "; imported by app(s): " + strings.Join(slugs, ", ")
 				}
 			}
-			return fail(res, &Error{Status: 422, Msg: msg, Detail: res})
+			return res, &Error{Status: 422, Msg: msg, Detail: res}
 		}
 		if len(exportImporterIDs) > 0 && st.Op == "migrate_data" && strings.HasSuffix(st.Target, " hooks") {
 			if _, err := tx.Exec(ctx, fmt.Sprintf(`set local search_path = %s, flutics_rt, pg_catalog`, manifest.QuoteIdent(schema))); err != nil {
@@ -609,7 +604,7 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 		return nil, err
 	}
 	if tag.RowsAffected() == 0 { // published or deleted while we were migrating
-		return fail(res, errf(409, "%q changed since it was read", m.Slug))
+		return res, errf(409, "%q changed since it was read", m.Slug)
 	}
 	if mp := in.Marketplace; mp != nil {
 		if _, err := tx.Exec(ctx, `update flutics.apps set marketplace_publisher = $2, marketplace_listing = $3, marketplace_version = $4,
@@ -674,7 +669,7 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	}
 	for _, st := range postImport {
 		if err := execPlanStep(ctx, tx, st, n, m.Tables); err != nil {
-			return fail(res, &Error{Status: 422, Msg: fmt.Sprintf("migration step %s %s failed: %v", st.Op, st.Target, pgMessage(err)), Detail: res})
+			return res, &Error{Status: 422, Msg: fmt.Sprintf("migration step %s %s failed: %v", st.Op, st.Target, pgMessage(err)), Detail: res}
 		}
 	}
 	for _, id := range exportImporterIDs {
@@ -683,10 +678,10 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 		}
 	}
 	if err := checkDependentsSurvive(ctx, tx, n, deps); err != nil {
-		return fail(res, err)
+		return res, err
 	}
 	if err := typecheckQueries(ctx, tx, schema, vr.Compiled); err != nil {
-		return fail(res, err)
+		return res, err
 	}
 	if err := syncExporterPrivileges(ctx, tx, appID); err != nil {
 		return nil, err

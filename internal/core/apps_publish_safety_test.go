@@ -117,10 +117,11 @@ tables:
       insert: "true"
 `, slug, extra)
 	}
+	perms := f.perms(t, f.owner, f.wsA)
 	in := func(yaml string) PublishInput {
 		return PublishInput{
 			WorkspaceID: f.wsA.ID, ManifestYAML: []byte(yaml), Bundle: []byte("x"),
-			ActorID: f.owner.ID, Perms: f.perms(t, f.owner, f.wsA), Trigger: "test",
+			ActorID: f.owner.ID, Perms: perms, Trigger: "test",
 		}
 	}
 	start := make(chan struct{})
@@ -147,18 +148,14 @@ tables:
 			t.Fatalf("unexpected error: %v", e)
 		}
 	}
-	if ok != 1 || conflict != 1 {
-		t.Fatalf("want one success and one 409, got ok=%d conflict=%d errs=%v", ok, conflict, errs)
+	// Timing decides whether the loser saw the winner's commit (auto-bump, ok) or the lock (409).
+	if ok < 1 {
+		t.Fatalf("want at least one success, got ok=%d conflict=%d errs=%v", ok, conflict, errs)
 	}
-	app, err := f.s.GetApp(ctx, WorkspaceID(f.wsA.ID), AppSlug(slug))
-	must(t, err)
-	if app.Version != "2.0.0" {
-		t.Fatalf("winner version %q, want 2.0.0", app.Version)
-	}
-	var n int
-	must(t, f.s.DB.QueryRow(ctx, `select count(*) from flutics.app_versions where app_id = $1`, pr.App.ID).Scan(&n))
-	if n != 2 {
-		t.Fatalf("app_versions count %d, want 2", n)
+	var n, distinct int
+	must(t, f.s.DB.QueryRow(ctx, `select count(*), count(distinct version) from flutics.app_versions where app_id = $1`, pr.App.ID).Scan(&n, &distinct))
+	if n != 1+ok || distinct != n {
+		t.Fatalf("app_versions count %d (distinct %d), want %d unique", n, distinct, 1+ok)
 	}
 }
 
