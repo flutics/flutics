@@ -304,7 +304,9 @@ actions:
 - Signed inbound hooks: `hook: {secret: name}` on an action makes it callable only by
   `POST /api/v1/public/w/{ws}/apps/{slug}/hooks/{id}` with a `Flutics-Signature`
   (HMAC of the raw body, same scheme as outbound webhooks) made with that declared
-  secret. Body `{"args": {...}}`; the caller runs as `current_user_kind() = 'hook'`
+  secret. Body `{"args": {...}}`; the caller runs as `current_user_kind() = 'hook'`.
+  Each call audits `app.hook_call` (app, action, outcome, HTTP status, body size,
+  denial reason — never signature, secret, body, or args). Unknown workspace/app is not audited.
   with no user, so write the action as a SECURITY DEFINER SQL function call or give
   the tables an insert policy for that kind. Hook actions cannot be exported or
   combined with `allow_anonymous`/`allow_external`, and the app need not be public.

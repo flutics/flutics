@@ -128,7 +128,7 @@ type AuditFilter struct {
 	WorkspaceID string
 	Action      string
 	Actor       string
-	ActorKind   string // user | mcp | service | external | anonymous
+	ActorKind   string // user | mcp | service | external | anonymous | hook
 	Agent       bool   // mcp calls and agent.call/mcp.tool actions
 	Client      string // OAuth client or MCP client name/id
 	AppSlug     string

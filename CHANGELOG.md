@@ -6,6 +6,7 @@
 - **Uploads:** signed download URLs (`GET /api/v1/rt/files/{id}`) send `Content-Disposition: attachment` except for safe image, PDF, audio, and video types; responses include `Content-Security-Policy: sandbox; default-src 'none'` and `X-Content-Type-Options: nosniff`.
 
 ### Added
+- **Hooks:** signed inbound `POST …/hooks/{id}` calls audit `app.hook_call` per attempt after the workspace and app resolve (app, action, outcome, HTTP status, body size, denial reason — never signature, secret, body, or args).
 - **Webhooks:** sync `call_webhook` and `after_commit` outbox deliveries audit `app.webhook_call` per attempt (app, action, method, hostname, outcome, HTTP status, signed flag; optional-secret skips are not deliveries and are not audited).
 - **Email:** `after_commit` email enqueue validates rendered subject, body, and reply-to; missing from-address config returns **503**; each action run with email steps audits `app.email_send` (outcome, recipient count, addresses, subject — never bodies).
 - **Sharing:** cross-app action imports (`crm.create_deal` on an importing app) write `action.import_call` audit events for successes and denials (undeclared import, missing exporter, grant pending/revoked, execution/RLS failure).
