@@ -391,12 +391,17 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	}
 
 	// Version.
-	version := m.Version
+	manifestVersion := m.Version
+	version := manifestVersion
 	var latest string
 	if exists {
 		s.DB.QueryRow(ctx, `select version from flutics.app_versions where app_id = $1 order by published_at desc limit 1`, appID).Scan(&latest)
 		var taken bool
 		s.DB.QueryRow(ctx, `select exists(select 1 from flutics.app_versions where app_id = $1 and version = $2)`, appID, version).Scan(&taken)
+		// A version already published auto-bumps (redeploys); a new one below the newest is a downgrade.
+		if manifestVersion != "" && !taken && semverLess(manifestVersion, latest) {
+			return res, errf(409, "version %s is older than the published %s", manifestVersion, latest)
+		}
 		if version == "" || taken {
 			base := latest
 			if semverLess(latest, version) {
@@ -408,6 +413,10 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 		version = "0.1.0"
 	}
 	res.Version = version
+	fromVersion := ""
+	if exists && curVersion != nil {
+		_ = s.DB.QueryRow(ctx, `select version from flutics.app_versions where id = $1`, *curVersion).Scan(&fromVersion)
+	}
 
 	n := names(appID, in.WorkspaceID, schema)
 	plan := manifest.BuildPlan(old, m, n)
@@ -445,17 +454,47 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(ctx)
+	txBegun := true
+	var txFail error
+	fail := func(ret *PublishResult, err error) (*PublishResult, error) {
+		txFail = err
+		return ret, err
+	}
+	failNil := func(err error) (*PublishResult, error) {
+		txFail = err
+		return nil, err
+	}
+	defer func() {
+		tx.Rollback(ctx)
+		if in.DryRun || !txBegun || txFail == nil {
+			return
+		}
+		if e, ok := AsError(txFail); ok && e.Status > 0 {
+			s.auditPublishFailure(ctx, in.WorkspaceID, in.ActorID, m.Slug, fromVersion, version, e)
+		}
+	}()
 	if s.Cfg.Cell.Mode {
 		if err := SetOrgLocal(ctx, tx, org.ID(writeOrg)); err != nil {
-			return nil, err
+			return failNil(err)
+		}
+	}
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, "app_publish:"+in.WorkspaceID+"/"+m.Slug); err != nil {
+		return failNil(err)
+	}
+	if exists {
+		var liveCur *string
+		if err := tx.QueryRow(ctx, `select current_version_id from flutics.apps where id = $1`, appID).Scan(&liveCur); err != nil {
+			return failNil(err)
+		}
+		if (curVersion == nil) != (liveCur == nil) || (curVersion != nil && liveCur != nil && *curVersion != *liveCur) {
+			return fail(res, errf(409, "%q changed since it was read", m.Slug))
 		}
 	}
 	var bundleKey, bundleSum *string
 	if len(in.Bundle) > 0 {
 		k := fmt.Sprintf("%s/%s/app.js", appID, version)
 		if err := putBlobTx(ctx, tx, writeOrg, k, in.Bundle, "text/javascript"); err != nil {
-			return nil, errf(422, "store bundle: %v", pgMessage(err))
+			return fail(nil, errf(422, "store bundle: %v", pgMessage(err)))
 		}
 		sum := sha256.Sum256(in.Bundle)
 		h := hex.EncodeToString(sum[:])
@@ -473,7 +512,7 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 		if _, err := tx.Exec(ctx, `insert into flutics.apps(id, workspace_id, org_id, kind, slug, name, schema_name, content_path, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
 			appID, in.WorkspaceID, writeOrg, m.Kind, m.Slug, m.Name, schema, contentPath, nullable(in.ActorID)); err != nil {
 			if isUnique(err) {
-				return nil, errf(409, "slug %q is taken", m.Slug)
+				return fail(nil, errf(409, "slug %q is taken", m.Slug))
 			}
 			return nil, err
 		}
@@ -548,7 +587,7 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 					msg += "; imported by app(s): " + strings.Join(slugs, ", ")
 				}
 			}
-			return res, &Error{Status: 422, Msg: msg, Detail: res}
+			return fail(res, &Error{Status: 422, Msg: msg, Detail: res})
 		}
 		if len(exportImporterIDs) > 0 && st.Op == "migrate_data" && strings.HasSuffix(st.Target, " hooks") {
 			if _, err := tx.Exec(ctx, fmt.Sprintf(`set local search_path = %s, flutics_rt, pg_catalog`, manifest.QuoteIdent(schema))); err != nil {
@@ -570,7 +609,7 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 		return nil, err
 	}
 	if tag.RowsAffected() == 0 { // published or deleted while we were migrating
-		return res, errf(409, "%q changed since it was read", m.Slug)
+		return fail(res, errf(409, "%q changed since it was read", m.Slug))
 	}
 	if mp := in.Marketplace; mp != nil {
 		if _, err := tx.Exec(ctx, `update flutics.apps set marketplace_publisher = $2, marketplace_listing = $3, marketplace_version = $4,
@@ -635,7 +674,7 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	}
 	for _, st := range postImport {
 		if err := execPlanStep(ctx, tx, st, n, m.Tables); err != nil {
-			return res, &Error{Status: 422, Msg: fmt.Sprintf("migration step %s %s failed: %v", st.Op, st.Target, pgMessage(err)), Detail: res}
+			return fail(res, &Error{Status: 422, Msg: fmt.Sprintf("migration step %s %s failed: %v", st.Op, st.Target, pgMessage(err)), Detail: res})
 		}
 	}
 	for _, id := range exportImporterIDs {
@@ -644,10 +683,10 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 		}
 	}
 	if err := checkDependentsSurvive(ctx, tx, n, deps); err != nil {
-		return res, err
+		return fail(res, err)
 	}
 	if err := typecheckQueries(ctx, tx, schema, vr.Compiled); err != nil {
-		return res, err
+		return fail(res, err)
 	}
 	if err := syncExporterPrivileges(ctx, tx, appID); err != nil {
 		return nil, err
@@ -664,7 +703,10 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (*PublishResult,
 	cluster.Notify(ctx, s.DB, cluster.ChanApps, in.WorkspaceID) // agent tool lists change
 	res.Applied = true
 	res.Created = !exists
-	s.Audit(ctx, in.WorkspaceID, in.ActorID, "", "app.publish", m.Slug, map[string]any{"version": version, "trigger": in.Trigger, "destructive": plan.Destructive, "forced": in.Force})
+	s.Audit(ctx, in.WorkspaceID, in.ActorID, "", "app.publish", m.Slug, map[string]any{
+		"version": version, "from_version": fromVersion, "to_version": version,
+		"trigger": in.Trigger, "destructive": plan.Destructive, "forced": in.Force,
+	})
 	app, err := s.appBySlugInWorkspace(ctx, WorkspaceID(in.WorkspaceID), AppSlug(m.Slug))
 	if err != nil {
 		return nil, err
@@ -749,6 +791,18 @@ func (s *Service) DeleteApp(ctx context.Context, appID string) error {
 	}
 	cluster.Notify(ctx, s.DB, cluster.ChanApps, wsID)
 	return nil
+}
+
+func (s *Service) auditPublishFailure(ctx context.Context, wsID, actorID, slug, fromVer, toVer string, e *Error) {
+	msg := e.Msg
+	if len(msg) > 300 {
+		msg = msg[:300]
+	}
+	s.recordAudit(ctx, wsID, actorID, "", "app.publish", slug, "error", e.Status, map[string]any{
+		"from_version": fromVer,
+		"to_version":   toVer,
+		"error":        msg,
+	})
 }
 
 func semverParts(v string) [3]int {
