@@ -108,3 +108,71 @@ func TestStageUploadRoundTripPostgresChunks(t *testing.T) {
 		t.Fatalf("chunks: %d %v", n, err)
 	}
 }
+
+func TestUploadSignedFileURLWrongApp(t *testing.T) {
+	pool, cfg, st := testdb.Open(t, "upload_wrong_app")
+	s := New(pool, st, cfg)
+	org, err := s.DefaultOrgID(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err := s.CreateUser(ctx, org, "owner@t.test", "owner", "password-123", "local", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws, err := s.CreateWorkspace(ctx, org, "WS", "ws-up", owner.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddMember(ctx, ws.ID, owner.ID, "local"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetSubjectRoles(ctx, ws.ID, "user", owner.ID, []string{s.BuiltinRoleID(ctx, "Builder")}); err != nil {
+		t.Fatal(err)
+	}
+	perms, err := rbac.Effective(ctx, pool, owner.ID, ws.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubYAML, err := os.ReadFile("../server/testdata/linkfixture-publisher/flutics.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prPub, err := s.Publish(ctx, PublishInput{
+		WorkspaceID: ws.ID, ManifestYAML: pubYAML, Bundle: []byte("export default function App(){return null}"),
+		ActorID: owner.ID, Perms: perms, Trigger: "test",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hwYAML, err := os.ReadFile("../server/testdata/linkfixture/flutics.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prHw, err := s.Publish(ctx, PublishInput{
+		WorkspaceID: ws.ID, ManifestYAML: hwYAML, Bundle: []byte("export default function App(){return null}"),
+		ActorID: owner.ID, Perms: perms, Trigger: "test",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, err := manifest.MergeUploadPolicy(nil, &manifest.Arg{
+		Type: "file", MimeTypes: []string{"audio/webm"}, Extensions: []string{"webm"},
+		MaxBytes: 8388608, MaxFilesPerActor: 10, AllowInternal: true,
+	}, "24h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := s.LoadIdentity(ctx, owner.ID, ws.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := []byte{0x1a, 0x45, 0xdf, 0xa3}
+	uploadID, err := s.StageUpload(ctx, prPub.App.ID, "save_answer", "file_id", "a.webm", "application/octet-stream", bytes.NewReader(payload), policy, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.SignedFileURL(ctx, prHw.App.ID, uploadID, id); err != ErrNotFound {
+		t.Fatalf("wrong app: got %v, want ErrNotFound", err)
+	}
+}

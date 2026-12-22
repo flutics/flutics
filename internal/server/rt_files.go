@@ -113,12 +113,33 @@ func (s *Server) rtFileGet(c *Ctx) error {
 	if err != nil {
 		return err
 	}
+	disp := uploadFileDisposition(ct)
 	c.W.Header().Set("Content-Type", ct)
 	c.W.Header().Set("X-Content-Type-Options", "nosniff")
-	c.W.Header().Set("Content-Disposition", fmt.Sprintf("inline; filename=\"%s\"", uploadID))
+	c.W.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
+	c.W.Header().Set("Content-Disposition", fmt.Sprintf("%s; filename=\"%s\"", disp, uploadID))
 	c.W.Header().Set("Cache-Control", "private, max-age=60")
 	c.W.Write(data)
 	return nil
+}
+
+func uploadFileDisposition(contentType string) string {
+	ct := strings.ToLower(strings.TrimSpace(contentType))
+	if i := strings.Index(ct, ";"); i >= 0 {
+		ct = strings.TrimSpace(ct[:i])
+	}
+	if uploadFileInlineOK(ct) {
+		return "inline"
+	}
+	return "attachment"
+}
+
+func uploadFileInlineOK(mediaType string) bool {
+	switch mediaType {
+	case "image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf", "video/mp4", "video/webm":
+		return true
+	}
+	return strings.HasPrefix(mediaType, "audio/")
 }
 
 func (s *Server) rtIdentity(c *Ctx, wsID string) *core.Identity {
