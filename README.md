@@ -1336,6 +1336,8 @@ Workspace admins (`workspaces:update`) use
 `GET …/audit/export?format=csv|jsonl` keeps workspace-scoped export (CSV is UTF-8 with BOM and neutralizes formula injection). The shell
 **Audit** page links each row to `/w/{ws}/audit/{id}`; **Users** can filter by group when groups exist.
 
+`POST /api/v1/workspaces/{ws}/export` (session, `workspaces:update` and `groups:update`) streams a zip with `manifest.json` and one CSV per manifest-declared table for each app in that workspace (`<app-slug>/<table>.csv`). Export uses the caller’s identity and RLS, caps total rows and uncompressed bytes, and is rate-limited; **Settings → Workspace → General** has **Export workspace data**.
+
 ## Outbound webhooks
 
 `call_webhook` actions send an HTTP request to a host on the webhook allowlist.

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ColorPicker, Input, Modal, Popconfirm, Select } from 'antd';
-import { api, del, get, patch, post, put } from '../api';
+import { ApiError, api, apiErrorMessage, del, get, patch, post, put } from '../api';
 import type { Branding } from '../branding';
 import { I } from '../icons';
 import { useShell } from '../shell';
@@ -1420,6 +1420,8 @@ function WorkspaceGeneralAdmin() {
   const [sharing, setSharing] = useState<boolean | null>(null);
   const [mpAuto, setMpAuto] = useState<{ value: string; effective: string; global: string } | null>(null);
   const [mpBusy, setMpBusy] = useState(false);
+  const [exportBusy, setExportBusy] = useState(false);
+  const [exportErr, setExportErr] = useState('');
   useEffect(() => {
     setDisplayName(ws.name);
     get(`/workspaces/${ws.slug}/branding`).then((b: Branding) => {
@@ -1487,6 +1489,37 @@ function WorkspaceGeneralAdmin() {
       toast(e.message, 'error');
     }
   };
+  const exportWorkspaceData = async () => {
+    setExportBusy(true);
+    setExportErr('');
+    try {
+      const res = (await api('POST', `/workspaces/${ws.slug}/export`, undefined, { raw: true })) as Response;
+      if (!res.ok) {
+        const text = await res.text();
+        let data: any = null;
+        try {
+          data = text ? JSON.parse(text) : null;
+        } catch {
+          data = text;
+        }
+        throw new ApiError(apiErrorMessage(data, res.status), res.status, data);
+      }
+      const blob = await res.blob();
+      const cd = res.headers.get('Content-Disposition') || '';
+      const m = /filename="?([^";]+)"?/.exec(cd);
+      const filename = m?.[1] || `flutics-${ws.slug}-export.zip`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } catch (e: any) {
+      setExportErr(e instanceof ApiError ? e.message : e.message || 'Export failed');
+    } finally {
+      setExportBusy(false);
+    }
+  };
   return (
     <div className="pg">
       <PageH title="General" sub="Workspace name, sharing, and appearance in the shell." />
@@ -1546,6 +1579,15 @@ function WorkspaceGeneralAdmin() {
       <button type="button" className="btn p" onClick={saveBranding} style={{ marginTop: 8 }}>
         Save appearance
       </button>
+      <div className="srow" style={{ marginTop: 16 }}>
+        <div className="l">
+          <b>Export workspace data</b>
+        </div>
+        <button type="button" className="btn" disabled={exportBusy} onClick={exportWorkspaceData}>
+          {exportBusy ? 'Exporting…' : 'Export'}
+        </button>
+      </div>
+      {exportErr ? <ShellErr message={exportErr} /> : null}
     </div>
     </div>
   );
