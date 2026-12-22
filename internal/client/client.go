@@ -224,24 +224,62 @@ func isOAuthInvalidGrant(err error) bool {
 	return code == "invalid_grant"
 }
 
+// lockConfig serializes refresh across CLI/MCP processes: concurrent refreshes
+// with one rotating refresh token would trip server reuse detection and revoke
+// the session. shortcut: O_EXCL lockfile (portable, no new dependency); a lock
+// older than 30s is treated as stale.
+func lockConfig() (func(), error) {
+	lock := ConfigPath() + ".lock"
+	if err := os.MkdirAll(filepath.Dir(lock), 0o700); err != nil {
+		return nil, err
+	}
+	for i := 0; i < 100; i++ {
+		f, err := os.OpenFile(lock, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err == nil {
+			f.Close()
+			return func() { os.Remove(lock) }, nil
+		}
+		if !errors.Is(err, os.ErrExist) {
+			return nil, err
+		}
+		if st, serr := os.Stat(lock); serr == nil && time.Since(st.ModTime()) > 30*time.Second {
+			os.Remove(lock)
+			continue
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return nil, errors.New("config is locked by another flutics process")
+}
+
 func (c *Client) tryRefresh() error {
 	if c.cfg == nil || c.cfg.RefreshToken == "" || c.cfg.OAuthClientID == "" {
 		return errors.New("no refresh token")
 	}
-	if disk, err := loadConfigFile(); err == nil && disk.RefreshToken != "" && disk.RefreshToken != c.cfg.RefreshToken {
-		c.Token = disk.Token
-		c.cfg.Token = disk.Token
-		c.cfg.RefreshToken = disk.RefreshToken
+	unlock, err := lockConfig()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	// Under the lock the file is the source of truth: honor a concurrent
+	// logout/login (no refresh token) and adopt tokens another process rotated.
+	disk, derr := loadConfigFile()
+	if derr != nil {
+		return derr
+	}
+	if disk.RefreshToken == "" || disk.OAuthClientID == "" {
+		return errors.New("no refresh token")
+	}
+	if disk.RefreshToken != c.cfg.RefreshToken {
+		c.Token, c.cfg.Token, c.cfg.RefreshToken = disk.Token, disk.Token, disk.RefreshToken
 		return nil
 	}
 	access, refresh, err := c.RefreshOAuthAccessToken(c.cfg.OAuthClientID, c.cfg.RefreshToken)
 	if err != nil {
 		return err
 	}
-	c.Token = access
-	c.cfg.Token = access
-	c.cfg.RefreshToken = refresh
-	return c.cfg.Save()
+	c.Token, c.cfg.Token, c.cfg.RefreshToken = access, access, refresh
+	disk.Token, disk.RefreshToken = access, refresh
+	return disk.Save()
 }
 
 // Do sends a JSON request.

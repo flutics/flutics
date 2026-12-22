@@ -319,3 +319,15 @@ func TestTryRefreshAdoptsNewerOnDiskTokens(t *testing.T) {
 		t.Fatalf("client cfg after adopt = token %q refresh %q", c.Token, c.cfg.RefreshToken)
 	}
 }
+
+func TestTryRefreshSkipsAfterConcurrentLogout(t *testing.T) {
+	testConfigDir(t)
+	writeTestConfig(t, &Config{URL: "http://test.invalid", Token: "pat"})
+	c := New(&Config{URL: "http://test.invalid", Token: "old", OAuthClientID: "cli", RefreshToken: "r-old"})
+	if err := c.tryRefresh(); err == nil {
+		t.Fatal("refresh must not run after logout/login cleared the refresh token")
+	}
+	if disk, _ := loadConfigFile(); disk.Token != "pat" || disk.RefreshToken != "" {
+		t.Fatalf("disk credentials were overwritten: %+v", disk)
+	}
+}
