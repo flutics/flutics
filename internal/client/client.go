@@ -66,8 +66,56 @@ func (c *Config) Save() error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		return err
 	}
-	b, _ := json.MarshalIndent(c, "", "  ")
-	return os.WriteFile(p, b, 0o600)
+	b, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(p)
+	tmp, err := os.CreateTemp(dir, ".config-*.json")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			os.Remove(tmpPath)
+		}
+	}()
+	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(b); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, p); err != nil {
+		return err
+	}
+	cleanup = false
+	return os.Chmod(p, 0o600)
+}
+
+// loadConfigFile reads the on-disk config without FLUTICS_* env overrides.
+func loadConfigFile() (*Config, error) {
+	b, err := os.ReadFile(ConfigPath())
+	if err != nil {
+		return nil, err
+	}
+	c := &Config{URL: "http://localhost:8080"}
+	if err := json.Unmarshal(b, c); err != nil {
+		return nil, err
+	}
+	c.URL = strings.TrimRight(c.URL, "/")
+	return c, nil
 }
 
 // Client talks to the Flutics API with a bearer token.
@@ -116,8 +164,21 @@ func (c *Client) doOnce(req *http.Request, out any, retry bool) error {
 	defer res.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 32<<20))
 	if res.StatusCode >= 300 {
-		if retry && res.StatusCode == 401 && req.Method == http.MethodGet && c.tryRefresh() == nil {
-			return c.doOnce(req, out, false)
+		refreshInvalidGrant := false
+		if retry && res.StatusCode == 401 && canRetryAfterRefresh(req) {
+			switch err := c.tryRefresh(); {
+			case err == nil:
+				if req.GetBody != nil {
+					body, err := req.GetBody()
+					if err != nil {
+						return err
+					}
+					req.Body = body
+				}
+				return c.doOnce(req, out, false)
+			case isOAuthInvalidGrant(err):
+				refreshInvalidGrant = true
+			}
 		}
 		e := &APIError{Status: res.StatusCode, Msg: HumanAPIStatus(res.StatusCode)}
 		if json.Unmarshal(b, &e.Body) == nil {
@@ -126,7 +187,11 @@ func (c *Client) doOnce(req *http.Request, out any, retry bool) error {
 			}
 		}
 		if res.StatusCode == 401 {
-			e.Msg += " (run `flutics login` or `flutics login --token`)"
+			if refreshInvalidGrant {
+				e.Msg = "session expired or was revoked (run `flutics login`)"
+			} else {
+				e.Msg += " (run `flutics login` or `flutics login --token`)"
+			}
 		}
 		return e
 	}
@@ -140,18 +205,81 @@ func (c *Client) doOnce(req *http.Request, out any, retry bool) error {
 	return json.Unmarshal(b, out)
 }
 
+func canRetryAfterRefresh(req *http.Request) bool {
+	if req.Body != nil && req.Body != http.NoBody && req.GetBody == nil {
+		return false
+	}
+	if req.URL != nil && strings.HasSuffix(req.URL.Path, "/oauth/token") {
+		return false
+	}
+	return true
+}
+
+func isOAuthInvalidGrant(err error) bool {
+	var ae *APIError
+	if !errors.As(err, &ae) || ae.Status != http.StatusBadRequest {
+		return false
+	}
+	code, _ := ae.Body["error"].(string)
+	return code == "invalid_grant"
+}
+
+// lockConfig serializes refresh across CLI/MCP processes: concurrent refreshes
+// with one rotating refresh token would trip server reuse detection and revoke
+// the session. shortcut: O_EXCL lockfile (portable, no new dependency); a lock
+// older than 30s is treated as stale.
+func lockConfig() (func(), error) {
+	lock := ConfigPath() + ".lock"
+	if err := os.MkdirAll(filepath.Dir(lock), 0o700); err != nil {
+		return nil, err
+	}
+	for i := 0; i < 100; i++ {
+		f, err := os.OpenFile(lock, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err == nil {
+			f.Close()
+			return func() { os.Remove(lock) }, nil
+		}
+		if !errors.Is(err, os.ErrExist) {
+			return nil, err
+		}
+		if st, serr := os.Stat(lock); serr == nil && time.Since(st.ModTime()) > 30*time.Second {
+			os.Remove(lock)
+			continue
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return nil, errors.New("config is locked by another flutics process")
+}
+
 func (c *Client) tryRefresh() error {
 	if c.cfg == nil || c.cfg.RefreshToken == "" || c.cfg.OAuthClientID == "" {
 		return errors.New("no refresh token")
+	}
+	unlock, err := lockConfig()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	// Under the lock the file is the source of truth: honor a concurrent
+	// logout/login (no refresh token) and adopt tokens another process rotated.
+	disk, derr := loadConfigFile()
+	if derr != nil {
+		return derr
+	}
+	if disk.RefreshToken == "" || disk.OAuthClientID == "" {
+		return errors.New("no refresh token")
+	}
+	if disk.RefreshToken != c.cfg.RefreshToken {
+		c.Token, c.cfg.Token, c.cfg.RefreshToken = disk.Token, disk.Token, disk.RefreshToken
+		return nil
 	}
 	access, refresh, err := c.RefreshOAuthAccessToken(c.cfg.OAuthClientID, c.cfg.RefreshToken)
 	if err != nil {
 		return err
 	}
-	c.Token = access
-	c.cfg.Token = access
-	c.cfg.RefreshToken = refresh
-	return c.cfg.Save()
+	c.Token, c.cfg.Token, c.cfg.RefreshToken = access, access, refresh
+	disk.Token, disk.RefreshToken = access, refresh
+	return disk.Save()
 }
 
 // Do sends a JSON request.

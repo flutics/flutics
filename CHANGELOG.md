@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+- **CLI:** refresh OAuth access tokens on 401 for replayable POST/DELETE (and other non-GET) requests; re-read the config file before refreshing to avoid refresh-token reuse when multiple CLI/MCP processes run; atomically rewrite `config.json` with mode `0600`; surface `flutics login` when the refresh grant is invalid.
 - **Publish:** per-slug transaction lock and stale `current_version_id` check; reject new explicit manifest versions older than the newest published release; `app.publish` audit includes `from_version`/`to_version`, with `error` outcome rows on failed applies.
 
 ### Security
