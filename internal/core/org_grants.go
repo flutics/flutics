@@ -78,6 +78,12 @@ func (s *Service) ReplaceOrgSubjectGrants(ctx context.Context, scopeType string,
 		return err
 	}
 	defer tx.Rollback(ctx)
+	ownersBefore := 0
+	if scopeType == "workspace" && scopeID != nil {
+		if ownersBefore, err = s.lockWorkspaceAndCountOwners(ctx, tx, *scopeID); err != nil {
+			return err
+		}
+	}
 
 	if !useGrantSync {
 		if workspaceMirror {
@@ -130,6 +136,9 @@ func (s *Service) ReplaceOrgSubjectGrants(ctx context.Context, scopeType string,
 	}
 	if scopeType == "workspace" && scopeID != nil {
 		if _, err := tx.Exec(ctx, `update flutics.workspaces set grants_epoch = grants_epoch + 1 where id = $1`, *scopeID); err != nil {
+			return err
+		}
+		if err := s.guardWorkspaceOwners(ctx, tx, *scopeID, ownersBefore); err != nil {
 			return err
 		}
 	}

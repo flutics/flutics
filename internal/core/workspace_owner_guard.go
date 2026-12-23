@@ -32,13 +32,20 @@ func (s *Service) guardWorkspaceOwners(ctx context.Context, tx pgx.Tx, wsID stri
 	return nil
 }
 
+// ownerRoleID reads the built-in Owner role inside the caller's transaction and
+// returns lookup errors, so a failed lookup refuses the change instead of disabling the guard.
+func ownerRoleID(ctx context.Context, tx pgx.Tx) (string, error) {
+	var id string
+	err := tx.QueryRow(ctx, `select id::text from flutics.roles where workspace_id is null and builtin and lower(name) = 'owner'`).Scan(&id)
+	return id, err
+}
+
 func (s *Service) countActiveWorkspaceOwners(ctx context.Context, q pgx.Tx, wsID string) (int, error) {
-	ownerRole := s.BuiltinRoleID(ctx, "Owner")
-	if ownerRole == "" {
-		return 0, nil
+	ownerRole, err := ownerRoleID(ctx, q)
+	if err != nil {
+		return 0, err
 	}
 	var n int
-	var err error
 	if s.Cfg.ReadAccessGrants() {
 		err = q.QueryRow(ctx, `
 			select count(distinct wm.user_id)
@@ -54,6 +61,9 @@ func (s *Service) countActiveWorkspaceOwners(ctx context.Context, q pgx.Tx, wsID
 			      select gm.group_id from flutics.group_members gm
 			      join flutics.groups g on g.id = gm.group_id
 			      where gm.user_id = wm.user_id and g.workspace_id = $1
+			    )) or
+			    (ag.subject_type = 'org_group' and ag.subject_id in (
+			      select ogm.group_id from flutics.org_group_members ogm where ogm.user_id = wm.user_id
 			    ))
 			  )
 			)`, wsID, ownerRole).Scan(&n)
@@ -80,12 +90,11 @@ func (s *Service) countActiveWorkspaceOwners(ctx context.Context, q pgx.Tx, wsID
 }
 
 func (s *Service) workspacesWhereUserIsActiveOwner(ctx context.Context, q pgx.Tx, userID string) ([]string, error) {
-	ownerRole := s.BuiltinRoleID(ctx, "Owner")
-	if ownerRole == "" {
-		return nil, nil
+	ownerRole, err := ownerRoleID(ctx, q)
+	if err != nil {
+		return nil, err
 	}
 	var rows pgx.Rows
-	var err error
 	if s.Cfg.ReadAccessGrants() {
 		rows, err = q.Query(ctx, `
 			select distinct wm.workspace_id::text
@@ -101,6 +110,9 @@ func (s *Service) workspacesWhereUserIsActiveOwner(ctx context.Context, q pgx.Tx
 			      select gm.group_id from flutics.group_members gm
 			      join flutics.groups g on g.id = gm.group_id
 			      where gm.user_id = wm.user_id and g.workspace_id = wm.workspace_id
+			    )) or
+			    (ag.subject_type = 'org_group' and ag.subject_id in (
+			      select ogm.group_id from flutics.org_group_members ogm where ogm.user_id = wm.user_id
 			    ))
 			  )
 			)`, userID, ownerRole)

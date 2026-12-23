@@ -108,3 +108,13 @@ func TestRemoveMemberRevokesWorkspacePAT(t *testing.T) {
 		t.Fatalf("workspace PAT revived after re-add: %v", err)
 	}
 }
+
+func TestOrgGrantsCannotDemoteLastWorkspaceOwner(t *testing.T) {
+	f := setup(t)
+	wsID := f.wsA.ID
+	member := f.s.BuiltinRoleID(ctx, "Member")
+	err := f.s.ReplaceOrgSubjectGrants(ctx, "workspace", &wsID, "user", f.owner.ID, []string{member})
+	if status(err) != 409 {
+		t.Fatalf("org grants demote sole owner: got %v want 409", err)
+	}
+}
