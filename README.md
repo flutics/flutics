@@ -987,7 +987,12 @@ Existing per-workspace providers and tokens keep working; migration 0044 promote
   matrix. Roles bind to users or groups.
 - Every route declares its permission in one table (`internal/server/routes.go`),
   enforced by middleware. A test fails if a workspace route has none.
-  Admins cannot grant permissions they do not hold. Shell admin pages (Users,
+  Admins cannot grant permissions they do not hold. A workspace that has an
+  Owner cannot be left without one: removing or demoting the last active Owner
+  (direct or via group), suspending them, or concurrent removals that would
+  empty the owner set return **409**; removing a member revokes their
+  workspace-scoped personal API tokens and OAuth grants for that workspace.
+  Shell admin pages (Users,
   Groups, Roles, Data, Events) require the matching update permission; members
   with read access still get minimal `id` and name from directory list APIs.
   Workspace **Groups** lists which installed apps declare each group (`apps` on

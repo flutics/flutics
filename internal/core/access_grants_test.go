@@ -19,7 +19,12 @@ func TestSetSubjectRolesDualWriteOff(t *testing.T) {
 	must(t, err)
 	ws, err := svc.CreateWorkspace(ctx, org, "G Off", "g-off", owner.ID)
 	must(t, err)
+	other, err := svc.CreateUser(ctx, org, "grants-off-co@t.test", "co", "password-123", "local", nil)
+	must(t, err)
+	ownerRole := svc.BuiltinRoleID(ctx, "Owner")
 	member := svc.BuiltinRoleID(ctx, "Member")
+	must(t, svc.AddMember(ctx, ws.ID, other.ID, "local"))
+	must(t, svc.SetSubjectRoles(ctx, ws.ID, "user", other.ID, []string{ownerRole}))
 	must(t, svc.AddMember(ctx, ws.ID, owner.ID, "local"))
 	must(t, svc.SetSubjectRoles(ctx, ws.ID, "user", owner.ID, []string{member}))
 	var n int
@@ -40,7 +45,12 @@ func TestSetSubjectRolesDualWrite(t *testing.T) {
 	must(t, err)
 	ws, err := svc.CreateWorkspace(ctx, org, "G On", "g-on", u.ID)
 	must(t, err)
+	co, err := svc.CreateUser(ctx, org, "grants-on-co@t.test", "co", "password-123", "local", nil)
+	must(t, err)
+	ownerRole := svc.BuiltinRoleID(ctx, "Owner")
 	member := svc.BuiltinRoleID(ctx, "Member")
+	must(t, svc.AddMember(ctx, ws.ID, co.ID, "local"))
+	must(t, svc.SetSubjectRoles(ctx, ws.ID, "user", co.ID, []string{ownerRole}))
 	must(t, svc.AddMember(ctx, ws.ID, u.ID, "local"))
 	must(t, svc.SetSubjectRoles(ctx, ws.ID, "user", u.ID, []string{member}))
 	var n int
@@ -66,13 +76,15 @@ func TestRemoveMemberClearsDualWrittenGrants(t *testing.T) {
 	must(t, err)
 	ws, err := svc.CreateWorkspace(ctx, org, "G Rm", "g-rm", owner.ID)
 	must(t, err)
+	subject, err := svc.CreateUser(ctx, org, "grants-rm-sub@t.test", "sub", "password-123", "local", nil)
+	must(t, err)
 	member := svc.BuiltinRoleID(ctx, "Member")
-	must(t, svc.AddMember(ctx, ws.ID, owner.ID, "local"))
-	must(t, svc.SetSubjectRoles(ctx, ws.ID, "user", owner.ID, []string{member}))
-	must(t, svc.RemoveMember(ctx, ws.ID, owner.ID))
+	must(t, svc.AddMember(ctx, ws.ID, subject.ID, "local"))
+	must(t, svc.SetSubjectRoles(ctx, ws.ID, "user", subject.ID, []string{member}))
+	must(t, svc.RemoveMember(ctx, ws.ID, subject.ID))
 	var n int
-	must(t, pool.QueryRow(ctx, `select count(*) from flutics.access_grants where scope_id = $1`, ws.ID).Scan(&n))
+	must(t, pool.QueryRow(ctx, `select count(*) from flutics.access_grants where scope_id = $1 and subject_type = 'user' and subject_id = $2`, ws.ID, subject.ID).Scan(&n))
 	if n != 0 {
-		t.Fatalf("access_grants count = %d after RemoveMember, want 0", n)
+		t.Fatalf("subject access_grants count = %d after RemoveMember, want 0", n)
 	}
 }

@@ -198,7 +198,7 @@ func (s *Service) SetDirectoryUserStatus(ctx context.Context, userID, status str
 	if err := guardLastActiveAdmin(ctx, tx, userID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `update flutics.users set status = 'suspended', directory_suspended = false where id = $1`, userID); err != nil {
+	if err := s.suspendUserInTx(ctx, tx, userID); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -234,7 +234,7 @@ func (s *Service) DeprovisionDirectoryUser(ctx context.Context, userID, wsID str
 		if err := guardLastActiveAdmin(ctx, tx, userID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `update flutics.users set status = 'suspended', directory_suspended = false where id = $1`, userID); err != nil {
+		if err := s.suspendUserInTx(ctx, tx, userID); err != nil {
 			return err
 		}
 	}

@@ -56,6 +56,16 @@ func TestStageUploadRoundTripPostgresChunks(t *testing.T) {
 	if err := s.AddMember(ctx, ws.ID, owner.ID, "local"); err != nil {
 		t.Fatal(err)
 	}
+	co, err := s.CreateUser(ctx, org, "upload-co@t.test", "co", "password-123", "local", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddMember(ctx, ws.ID, co.ID, "local"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetSubjectRoles(ctx, ws.ID, "user", co.ID, []string{s.BuiltinRoleID(ctx, "Owner")}); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.SetSubjectRoles(ctx, ws.ID, "user", owner.ID, []string{s.BuiltinRoleID(ctx, "Builder")}); err != nil {
 		t.Fatal(err)
 	}
@@ -125,6 +135,16 @@ func TestUploadSignedFileURLWrongApp(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := s.AddMember(ctx, ws.ID, owner.ID, "local"); err != nil {
+		t.Fatal(err)
+	}
+	co, err := s.CreateUser(ctx, org, "upload-wa-co@t.test", "co", "password-123", "local", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddMember(ctx, ws.ID, co.ID, "local"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetSubjectRoles(ctx, ws.ID, "user", co.ID, []string{s.BuiltinRoleID(ctx, "Owner")}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetSubjectRoles(ctx, ws.ID, "user", owner.ID, []string{s.BuiltinRoleID(ctx, "Builder")}); err != nil {
