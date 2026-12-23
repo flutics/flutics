@@ -116,8 +116,8 @@ actions:
     args:
       id:    {}
       risk:  { optional: true }
-    rate_limit: 60/min
       score: { optional: true }
+    rate_limit: 60/min
 
   - id: issue_review
     kind: transaction
