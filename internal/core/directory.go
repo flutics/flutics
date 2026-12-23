@@ -500,7 +500,7 @@ func (s *Service) DeleteWorkspace(ctx context.Context, wsID string) error {
 	}
 	rows.Close()
 	for _, id := range ids {
-		if err := s.DeleteApp(ctx, id); err != nil {
+		if err := s.deleteApp(ctx, id, false); err != nil {
 			return err
 		}
 	}
