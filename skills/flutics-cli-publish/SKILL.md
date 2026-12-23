@@ -42,9 +42,7 @@ flutics tokens create --name ci --scope workspaces:read --scope workspaces:updat
 | Symptom | Cause |
 |--------|--------|
 | Dotted path e.g. `queries.list_items.limts` | Unknown YAML key (typo) |
-| Webhook publish error | Host not on webhook allowlist |
+| 403 `webhook host … is not in the webhook allowlist` (at run time) | Add host in Settings → Allowlists |
 | Publish blocked on secret | Declared secret missing from vault (set `optional: true` to allow dormant) |
 | `version X is older than the published Y` | Bump semver |
-| `no app named` / private export | Publish exporter first; same workspace |
-| `cannot drop export … imported` | Remove importers' imports first |
-| `app is imported by: …` | Drop imports elsewhere before delete |
+| `no app named` / `export is private` / `cannot drop export … imported` / `app is imported by: …` | See flutics-cross-app (publish order, `_vN` contracts, retiring exports) |

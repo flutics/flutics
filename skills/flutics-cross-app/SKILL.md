@@ -5,7 +5,7 @@ description: Share data and events between Flutics apps (exports, imports, visib
 
 # Cross-app sharing
 
-Tables are private unless `visibility: public` on the table or exposed via `exports:`.
+Tables are private unless `visibility: public|protected` (plus `share_with`) on the table or exposed via `exports:`.
 
 ## Exports and imports
 
@@ -43,12 +43,12 @@ imports:
 
 **Visibility:** `public` — workspace-wide import. `protected` — `share_with` or Data-page grant. Importers: SELECT on views; RLS applies. Cross-app actions audit `action.import_call`.
 
-**Publish contracts (verified):**
+**Publish contracts (verified; `--force` overrides the first two):**
 
 - Changing a view export's `columns`/contract while another app imports it → publish fails; publish a **new** export name (e.g. `deals_v2`).
 - Dropping an imported export → `"cannot drop export … imported by app(s)"`.
 - Deleting an app others import → `409` `"app is imported by: …"`.
-- Importer publish fails if exporter missing in **same workspace** (`"no app named"`), export missing, export/table is private, or wrong kind.
+- Importer publish fails if exporter missing in **same workspace** (`"no app named"`), export missing, or the export/table is private.
 - **Order:** publish exporter first, then importer. Keep imports a one-way DAG: the server does not reject cycles, but they block ordered publish and delete (409), so never import back.
 
 **Retire an export:** publish `deals_v2` → migrate importers → publish importers without old import → drop old export → delete app if needed.

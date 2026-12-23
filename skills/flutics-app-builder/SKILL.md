@@ -52,6 +52,10 @@ uploads:
       max_files_per_actor: 20
       allow_internal: true
 
+secrets:
+  - { name: slack_webhook }
+  - { name: slack_signing }
+
 tables:
   reviews:
     columns:
@@ -159,7 +163,7 @@ actions:
 - **RLS helpers:** `current_user_id()`, `current_user_email()`, `has_group('slug')`. Views: `flutics_users`, `flutics_groups`, `flutics_group_members` (workspace-scoped).
 - **Queries:** `:named` params only; declare every arg with `type` or `ref: table.column`. Optional args are NULL — use `(:x is null or col = :x)`. `:user_id` / `:user_email` from session. One read-only statement; no DDL/`set`/other schemas. Publishing typechecks SQL against migrated schema.
 - **Destructive changes:** dropping/retyping columns needs `flutics publish --force`. `rename_from` renames in place; pair `migrate` / `post_migrate` (`{schema}` in SQL) and `hooks` (idempotent, reapplied each publish).
-- **Webhooks:** hosts on allowlist (`FLUTICS_WEBHOOK_ALLOWLIST`, Settings → Allowlists). `request.url`: `{{args.*}}`, `{{user.*}}`, `{{app.slug}}`, `{{secret:name}}` (vault via top-level `secrets:`; legacy `FLUTICS_SECRET_*` warns). `call_webhook` returns `status`, `content_type`, `body` (JSON or text), capped by `FLUTICS_WEBHOOK_MAX_BODY_BYTES`. Signed outbound: `Flutics-Signature`. Inbound: `hook: {secret: name}` on an action → `POST …/hooks/{id}` with HMAC; caller is `current_user_kind() = 'hook'` **with no user**, so write the action as a SECURITY DEFINER SQL function call or give the tables an insert policy for that kind. Hook actions cannot be exported or use `allow_anonymous`/`allow_external`. Declared secrets must exist in vault unless `optional: true`.
+- **Webhooks:** hosts must be on the allowlist, enforced when the webhook runs (`FLUTICS_WEBHOOK_ALLOWLIST`, Settings → Allowlists). `request.url`: `{{args.*}}`, `{{user.*}}`, `{{app.slug}}`, `{{secret:name}}` (must be declared under top-level `secrets:`; values live in the vault). `call_webhook` returns `status`, `content_type`, `body` (JSON or text), capped by `FLUTICS_WEBHOOK_MAX_BODY_BYTES`. Signed outbound: `Flutics-Signature`. Inbound: `hook: {secret: name}` on an action → `POST …/hooks/{id}` with HMAC; caller is `current_user_kind() = 'hook'` **with no user**, so write the action as a SECURITY DEFINER SQL function call or give the tables an insert policy for that kind. Hook actions cannot be exported or use `allow_anonymous`/`allow_external`. Declared secrets must exist in vault unless `optional: true`.
 - **Transactions:** `sequences:`, `state_machines:` + `transition`, `audit.event`, `after_commit` webhooks/email (same steps as `schedules:`). Email/webhook retries ~7.5h; dedupe on `Flutics-Delivery`. `optional: true` webhook skips when secret unset.
 - **Meta DMs:** `integrations: [{provider: meta, action: inbound}]`; `permissions: [integrations:send]`; SDK `connectMeta`, `sendMetaMessage`, etc.
 
@@ -214,7 +218,7 @@ realtime:
 
 ## Uploads, imports, Snowflake, links
 
-- **uploads:** required for runtime uploads; slot mime/extension/size limits; signed GET rules per manifest comment in example.
+- **uploads:** required for runtime uploads; slot mime/extension/size limits; signed GET downloads are attachment-only except safe image/pdf/audio/video types.
 - **Snowflake:** `connections: [{name, kind: snowflake}]`; query `connection:`, optional `role`/`warehouse`/`database`/`schema`; OAuth per user; one SELECT/WITH; no actions on connection. Handle `snowflake_auth_required`.
 - **links / search:**
 
