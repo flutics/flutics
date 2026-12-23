@@ -303,10 +303,15 @@ func (s *Server) setUserRoles(c *Ctx) error {
 	if err := s.checkAssignable(c, in.Roles); err != nil {
 		return err
 	}
-	if err := s.Svc.SetSubjectRoles(c.R.Context(), c.WS.ID, "user", u.ID, in.Roles); err != nil {
+	ctx := c.R.Context()
+	rolesBefore, _ := s.memberRoleGroupNames(ctx, c.WS.ID, u.ID)
+	if err := s.Svc.SetSubjectRoles(ctx, c.WS.ID, "user", u.ID, in.Roles); err != nil {
 		return err
 	}
-	s.Svc.Audit(c.R.Context(), c.WS.ID, c.P.UserID, "", "user.roles", u.Email, map[string]any{"roles": in.Roles})
+	s.Svc.Audit(ctx, c.WS.ID, c.P.UserID, "", "user.roles", u.Email, map[string]any{
+		"from": rolesBefore,
+		"to":   s.roleIDsToNames(ctx, c.WS.ID, in.Roles),
+	})
 	return c.OK(map[string]any{"ok": true})
 }
 
@@ -318,10 +323,15 @@ func (s *Server) removeUser(c *Ctx) error {
 	if u.ID == c.P.UserID {
 		return &core.Error{Status: 400, Msg: "you cannot remove yourself"}
 	}
-	if err := s.Svc.RemoveMember(c.R.Context(), c.WS.ID, u.ID); err != nil {
+	ctx := c.R.Context()
+	rolesBefore, groupsBefore := s.memberRoleGroupNames(ctx, c.WS.ID, u.ID)
+	if err := s.Svc.RemoveMember(ctx, c.WS.ID, u.ID); err != nil {
 		return err
 	}
-	s.Svc.Audit(c.R.Context(), c.WS.ID, c.P.UserID, "", "user.remove", u.Email, nil)
+	s.Svc.Audit(ctx, c.WS.ID, c.P.UserID, "", "user.remove", u.Email, map[string]any{
+		"roles_before":  rolesBefore,
+		"groups_before": groupsBefore,
+	})
 	return c.OK(map[string]any{"ok": true})
 }
 
@@ -464,11 +474,16 @@ func (s *Server) setGroupRoles(c *Ctx) error {
 	if err := s.checkAssignable(c, in.Roles); err != nil {
 		return err
 	}
-	if err := s.Svc.SetSubjectRoles(c.R.Context(), c.WS.ID, "group", g.ID, in.Roles); err != nil {
+	ctx := c.R.Context()
+	from := roleRefNames(g.Roles)
+	if err := s.Svc.SetSubjectRoles(ctx, c.WS.ID, "group", g.ID, in.Roles); err != nil {
 		return err
 	}
-	s.Svc.Audit(c.R.Context(), c.WS.ID, c.P.UserID, "", "group.roles", g.Name, map[string]any{"roles": in.Roles})
-	g, _ = s.Svc.GetGroup(c.R.Context(), c.WS.ID, g.ID)
+	s.Svc.Audit(ctx, c.WS.ID, c.P.UserID, "", "group.roles", g.Name, map[string]any{
+		"from": from,
+		"to":   s.roleIDsToNames(ctx, c.WS.ID, in.Roles),
+	})
+	g, _ = s.Svc.GetGroup(ctx, c.WS.ID, g.ID)
 	return c.OK(g)
 }
 
@@ -721,6 +736,49 @@ func (s *Server) revokeInstanceServiceToken(c *Ctx) error {
 		return err
 	}
 	return c.OK(map[string]any{"ok": true})
+}
+
+func roleRefNames(refs []core.Ref) []string {
+	out := make([]string, len(refs))
+	for i, r := range refs {
+		out[i] = r.Name
+	}
+	return out
+}
+
+func (s *Server) roleIDsToNames(ctx context.Context, wsID string, roleIDs []string) []string {
+	if len(roleIDs) == 0 {
+		return []string{}
+	}
+	roles, err := s.Svc.ListRoles(ctx, wsID)
+	if err != nil {
+		return nil
+	}
+	byID := map[string]string{}
+	for _, r := range roles {
+		byID[r.ID] = r.Name
+	}
+	out := make([]string, 0, len(roleIDs))
+	for _, id := range roleIDs {
+		if n := byID[id]; n != "" {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+func (s *Server) memberRoleGroupNames(ctx context.Context, wsID, userID string) (roles, groups []string) {
+	members, err := s.Svc.ListMembers(ctx, wsID)
+	if err != nil {
+		return nil, nil
+	}
+	for _, m := range members {
+		if m.ID != userID {
+			continue
+		}
+		return roleRefNames(m.Roles), roleRefNames(m.Groups)
+	}
+	return []string{}, []string{}
 }
 
 func (s *Server) auditGroupMemberChanges(ctx context.Context, wsID, actorID string, g *core.Group, want []string) {

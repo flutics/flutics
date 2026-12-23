@@ -9,6 +9,8 @@ func TestCRMSlugAcrossOrgsAndWorkspaces(t *testing.T) {
 	f := setup(t)
 	wsA2, err := f.s.CreateWorkspace(ctx, f.org, "WS A2", "ws-a2", f.owner.ID)
 	must(t, err)
+	must(t, f.s.AddMember(ctx, wsA2.ID, f.alice.ID, "local"))
+	must(t, f.s.SetSubjectRoles(ctx, wsA2.ID, "user", f.alice.ID, []string{f.s.BuiltinRoleID(ctx, "Owner")}))
 	must(t, f.s.AddMember(ctx, wsA2.ID, f.owner.ID, "local"))
 	must(t, f.s.SetSubjectRoles(ctx, wsA2.ID, "user", f.owner.ID, []string{f.s.BuiltinRoleID(ctx, "Builder")}))
 

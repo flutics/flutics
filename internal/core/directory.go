@@ -141,7 +141,21 @@ func (s *Service) SetUserStatus(ctx context.Context, userID, status string) erro
 	if status != "active" && status != "suspended" {
 		return errf(400, "status must be active or suspended")
 	}
-	if _, err := s.DB.Exec(ctx, `update flutics.users set status = $2, directory_suspended = false where id = $1`, userID, status); err != nil {
+	if status == "active" {
+		if _, err := s.DB.Exec(ctx, `update flutics.users set status = $2, directory_suspended = false where id = $1`, userID, status); err != nil {
+			return err
+		}
+		return s.afterUserStatusChange(ctx, userID, status)
+	}
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if err := s.suspendUserInTx(ctx, tx, userID); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
 	return s.afterUserStatusChange(ctx, userID, status)
@@ -192,6 +206,10 @@ func (s *Service) RemoveMember(ctx context.Context, wsID, userID string) error {
 // removeMemberTx is RemoveMember inside a caller's transaction, so a
 // deprovision can remove the membership and change the status atomically.
 func (s *Service) removeMemberTx(ctx context.Context, tx pgx.Tx, wsID, userID string) error {
+	ownersBefore, err := s.lockWorkspaceAndCountOwners(ctx, tx, wsID)
+	if err != nil {
+		return err
+	}
 	tx.Exec(ctx, `delete from flutics.group_members where user_id = $2 and group_id in (select id from flutics.groups where workspace_id = $1)`, wsID, userID)
 	if err := s.deleteWorkspaceSubjectAccessGrants(ctx, tx, wsID, "user", userID); err != nil {
 		return err
@@ -202,6 +220,9 @@ func (s *Service) removeMemberTx(ctx context.Context, tx pgx.Tx, wsID, userID st
 		or app_id in (select id from flutics.apps where workspace_id = $1))`, wsID, userID)
 	tx.Exec(ctx, `delete from flutics.app_pins where user_id = $2 and app_id in (select id from flutics.apps where workspace_id = $1)`, wsID, userID)
 	tx.Exec(ctx, `update flutics.workspaces set shares_epoch = shares_epoch + 1, grants_epoch = grants_epoch + 1 where id = $1`, wsID)
+	if err := s.revokeWorkspaceMemberTokens(ctx, tx, wsID, userID); err != nil {
+		return err
+	}
 	tag, err := tx.Exec(ctx, `delete from flutics.workspace_members where workspace_id = $1 and user_id = $2`, wsID, userID)
 	if err != nil {
 		return err
@@ -209,7 +230,7 @@ func (s *Service) removeMemberTx(ctx context.Context, tx pgx.Tx, wsID, userID st
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return nil
+	return s.guardWorkspaceOwners(ctx, tx, wsID, ownersBefore)
 }
 
 // ListOrgUsers lists every user in an org, which is the directory an instance
@@ -692,6 +713,10 @@ func (s *Service) SetSubjectRoles(ctx context.Context, wsID, subjectType, subjec
 		return err
 	}
 	defer tx.Rollback(ctx)
+	ownersBefore, err := s.lockWorkspaceAndCountOwners(ctx, tx, wsID)
+	if err != nil {
+		return err
+	}
 	if !s.Cfg.WriteAccessGrantsOnly() {
 		if _, err := tx.Exec(ctx, `delete from flutics.role_bindings where workspace_id = $1 and subject_type = $2 and subject_id = $3`, wsID, subjectType, subjectID); err != nil {
 			return err
@@ -710,6 +735,9 @@ func (s *Service) SetSubjectRoles(ctx context.Context, wsID, subjectType, subjec
 		}
 	}
 	if _, err := tx.Exec(ctx, `update flutics.workspaces set grants_epoch = grants_epoch + 1 where id = $1`, wsID); err != nil {
+		return err
+	}
+	if err := s.guardWorkspaceOwners(ctx, tx, wsID, ownersBefore); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -951,6 +979,10 @@ func (s *Service) DeleteGroup(ctx context.Context, wsID, groupID string) error {
 	if !exists {
 		return ErrNotFound
 	}
+	ownersBefore, err := s.lockWorkspaceAndCountOwners(ctx, tx, wsID)
+	if err != nil {
+		return err
+	}
 	if err := s.deleteWorkspaceSubjectAccessGrants(ctx, tx, wsID, "group", groupID); err != nil {
 		return err
 	}
@@ -963,6 +995,9 @@ func (s *Service) DeleteGroup(ctx context.Context, wsID, groupID string) error {
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
+	}
+	if err := s.guardWorkspaceOwners(ctx, tx, wsID, ownersBefore); err != nil {
+		return err
 	}
 	return tx.Commit(ctx)
 }
@@ -979,6 +1014,10 @@ func (s *Service) setGroupMembers(ctx context.Context, wsID, groupID string, use
 		return err
 	}
 	defer tx.Rollback(ctx)
+	ownersBefore, err := s.lockWorkspaceAndCountOwners(ctx, tx, wsID)
+	if err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `delete from flutics.group_members where group_id = $1`, groupID); err != nil {
 		return err
 	}
@@ -999,6 +1038,9 @@ func (s *Service) setGroupMembers(ctx context.Context, wsID, groupID string, use
 			select $1, $2, g.org_id from flutics.groups g where g.id = $1 on conflict do nothing`, groupID, u); err != nil {
 			return err
 		}
+	}
+	if err := s.guardWorkspaceOwners(ctx, tx, wsID, ownersBefore); err != nil {
+		return err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return err

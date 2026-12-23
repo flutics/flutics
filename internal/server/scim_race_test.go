@@ -178,6 +178,7 @@ func TestSCIMMutationsThatRefuseLeaveNoMembership(t *testing.T) {
 		t.Fatal("refused workspace create added the last admin")
 	}
 	must(t, e.svc.AddMember(ctx, e.wsB.ID, ownerID, "local"))
+	must(t, e.svc.SetSubjectRoles(ctx, e.wsA.ID, "user", e.users["admin"].ID, []string{e.svc.BuiltinRoleID(ctx, "Owner")}))
 	if st := e.scim(wsATok.Token, "DELETE", "/Users/"+ownerID, nil, nil); st != 204 {
 		t.Fatalf("workspace delete with another membership: want 204, got %d", st)
 	}

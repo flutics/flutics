@@ -106,10 +106,10 @@ func TestAdminOAuthForbidden(t *testing.T) {
 
 func TestSuspendedUserOAuthFails(t *testing.T) {
 	e := setup(t)
-	owner := e.login("owner")
+	member := e.login("member")
 	cid := registerTestClient(t, e)
-	access := oauthAccessToken(t, e, owner, cid)
-	must(t, e.svc.SetUserStatus(ctx, e.users["owner"].ID, "suspended"))
+	access := oauthAccessToken(t, e, member, cid)
+	must(t, e.svc.SetUserStatus(ctx, e.users["member"].ID, "suspended"))
 	r, _ := http.NewRequest("POST", e.srv.URL+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
 	r.Header.Set("Authorization", "Bearer "+access)
 	r.Header.Set("Content-Type", "application/json")
