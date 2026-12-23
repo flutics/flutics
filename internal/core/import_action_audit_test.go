@@ -127,7 +127,7 @@ func TestImportActionAuditMissingExporter(t *testing.T) {
 	rep, err := f.publish(t, f.wsA, f.builder, importAuditImporter([]string{"crm.deals_v1", "crm.create_deal"}))
 	must(t, err)
 	crm, _ := f.s.FindAppInWorkspace(ctx, WorkspaceID(f.wsA.ID), "crm")
-	must(t, f.s.DeleteApp(ctx, crm.ID))
+	must(t, f.s.deleteApp(ctx, crm.ID, false)) // workspace-style: importer kept to assert missing exporter
 	alice := f.ident(t, f.alice, f.wsA)
 	if _, err := f.s.RunAction(ctx, rep.App.ID, "crm.create_deal", map[string]any{"title": "nope"}, alice, nil); !isNotFound(err) {
 		t.Fatalf("want not found, got %v", err)

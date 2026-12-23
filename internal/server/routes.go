@@ -697,6 +697,7 @@ func (s *Server) deleteWorkspace(c *Ctx) error {
 	if err := s.Svc.DeleteWorkspace(c.R.Context(), c.WS.ID); err != nil {
 		return err
 	}
+	s.Svc.Audit(c.R.Context(), c.WS.ID, c.P.UserID, "", "workspace.delete", c.WS.Slug, map[string]any{"name": c.WS.Name})
 	return c.OK(map[string]any{"ok": true})
 }
 
@@ -944,7 +945,7 @@ func (s *Server) deleteApp(c *Ctx) error {
 		return err
 	}
 	s.InvalidateAgentTools()
-	s.Svc.Audit(c.R.Context(), c.WS.ID, c.P.UserID, "", "app.delete", a.Slug, nil)
+	s.Svc.Audit(c.R.Context(), c.WS.ID, c.P.UserID, "", "app.delete", a.Slug, map[string]any{"name": a.Name})
 	s.Svc.Emit(c.R.Context(), c.WS.ID, a.ID, a.Slug, "app.deleted", c.P.UserID, map[string]any{"app": a.Slug, "name": a.Name})
 	return c.OK(map[string]any{"ok": true})
 }

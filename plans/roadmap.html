@@ -27,7 +27,7 @@
   </header>
   <main>
     <div class="card">
-      <div class="meta"><span class="tag progress">In progress</span><span>Updated 2026-12-10</span></div>
+      <div class="meta"><span class="tag progress">In progress</span><span>Updated 2026-12-23</span></div>
       <h1>Roadmap</h1>
       <p class="lead">What is built, what comes next, what is deliberately out of scope, and why.</p>
       <ol class="toc">
@@ -48,6 +48,7 @@
     <div class="card">
       <h2 id="done">Done (MVP) <a class="anchor" href="#done">#</a></h2>
       <ul class="checks">
+        <li class="checked">App delete: refuse removal while another app imports the export (**409**); serialize delete with publish; clear pending outbox rows; <code>workspace.delete</code> audit</li>
         <li class="checked">Manifest <code>schedules:</code> (<code>cron</code> or <code>every</code>, UTC): one cluster tick fires due schedules once per run (compare-and-swap on <code>last_run_at</code>) as a service identity with only the declared groups; missed runs are skipped, no retries, last run/status/error/duration recorded per schedule; shell admin can pause or run once. Docs in <code>docs/app-events.md</code></li>
         <li class="checked">CSV import for any table: mapping, dry run with row-level errors, batched inserts under the caller's RLS, optional upsert key; API and MCP <code>import_csv</code> ; CSV export streams a filtered view under RLS ; SDK <code>ImportButton</code> / <code>ExportButton</code> for app collection tables</li>
         <li class="checked">Go server (pgx, embedded migrations), per-app schema + restricted DB role, per-request user identity for RLS</li>

@@ -742,8 +742,12 @@ func (s *Service) liveManifest(ctx context.Context, versionID string) (*manifest
 
 // DeleteApp drops an app, its schemas and runtime role.
 func (s *Service) DeleteApp(ctx context.Context, appID string) error {
-	var schema, wsID string
-	if err := s.DB.QueryRow(ctx, `select schema_name, workspace_id from flutics.apps where id = $1`, appID).Scan(&schema, &wsID); err != nil {
+	return s.deleteApp(ctx, appID, true)
+}
+
+func (s *Service) deleteApp(ctx context.Context, appID string, checkDependents bool) error {
+	var schema, wsID, slug string
+	if err := s.DB.QueryRow(ctx, `select schema_name, workspace_id, slug from flutics.apps where id = $1`, appID).Scan(&schema, &wsID, &slug); err != nil {
 		if noRows(err) {
 			return ErrNotFound
 		}
@@ -754,16 +758,48 @@ func (s *Service) DeleteApp(ctx context.Context, appID string) error {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	n := names(appID, "", schema)
-	// Importers lose access first.
-	rows, _ := tx.Query(ctx, `select distinct a.schema_name from flutics.app_imports i join flutics.apps a on a.id = i.importer_app_id where i.exporter_app_id = $1`, appID)
-	others := []string{}
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, "app_publish:"+wsID+"/"+slug); err != nil {
+		return err
+	}
+	// FOR UPDATE conflicts with the key-share lock an importer's publish holds
+	// while inserting app_imports, so the check below cannot miss it.
+	if _, err := tx.Exec(ctx, `select 1 from flutics.apps where id = $1 for update`, appID); err != nil {
+		return err
+	}
+	depQ := `select distinct a.slug from flutics.app_imports i
+		join flutics.apps a on a.id = i.importer_app_id
+		where i.exporter_app_id = $1 and i.importer_app_id <> $1`
+	depArgs := []any{appID}
+	if !checkDependents {
+		depQ += ` and a.workspace_id <> $2`
+		depArgs = append(depArgs, wsID)
+	}
+	depQ += ` order by a.slug`
+	rows, err := tx.Query(ctx, depQ, depArgs...)
+	if err != nil {
+		return err
+	}
+	importers := []string{}
 	for rows.Next() {
-		var sn string
-		rows.Scan(&sn)
-		others = append(others, sn)
+		var sslug string
+		if err := rows.Scan(&sslug); err != nil {
+			rows.Close()
+			return err
+		}
+		importers = append(importers, sslug)
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(importers) > 0 {
+		return errf(409, "app is imported by: %s", strings.Join(importers, ", "))
+	}
+	if _, err := tx.Exec(ctx, `update flutics.event_outbox set processed_at = now(), processed_by = 'app.delete'
+		where processed_at is null and event->>'app_id' = $1`, appID); err != nil {
+		return err
+	}
+	n := names(appID, "", schema)
 	for _, sql := range []string{
 		"drop schema if exists " + manifest.QuoteIdent(n.ExportSchema) + " cascade",
 		"drop schema if exists " + manifest.QuoteIdent(n.Schema) + " cascade",
@@ -774,7 +810,6 @@ func (s *Service) DeleteApp(ctx context.Context, appID string) error {
 	}
 	tx.Exec(ctx, fmt.Sprintf(`do $$ begin if exists (select 1 from pg_roles where rolname = %s) then execute 'drop owned by %s cascade'; execute 'drop role %s'; end if; end $$`,
 		manifest.QuoteLiteral(n.Role), manifest.QuoteIdent(n.Role), manifest.QuoteIdent(n.Role)))
-	_ = others
 	if _, err := tx.Exec(ctx, `delete from flutics.data_grants where target_type = 'app' and target_slug = (select slug from flutics.apps where id = $1)`, appID); err != nil {
 		return err
 	}
