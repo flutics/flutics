@@ -3,7 +3,7 @@
 // report: the point is to show shared, governed data rather than a static image.
 //
 // The MANIFEST strings below are real Flutics manifests, not illustrations: the
-// shapes follow skills/flutics-apps/SKILL.md (tables.rls with select/insert/
+// shapes follow skills/flutics-app-builder/SKILL.md (tables.rls with select/insert/
 // update/delete predicates, queries and actions as arrays, enum declared with
 // values, current_user_id()/has_group() helpers). Keep them that way — a demo
 // that claims to show the manifest and shows invented syntax is worse than no

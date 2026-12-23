@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Changed
+- **Agent skills:** `skills/flutics-apps` is split into `flutics-app-builder`, `flutics-cross-app` and `flutics-cli-publish`, with install notes in `skills/README.md`.
+
 ### Security
 - **Workspaces:** refuse removing, demoting, or suspending the last active Owner of a workspace (row lock + owner count, including group-granted Owner); revoking workspace-bound personal API tokens and OAuth grants on member removal; richer user/group role and remove audit metadata.
 

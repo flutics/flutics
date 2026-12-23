@@ -23,7 +23,7 @@ Instructions for coding agents working in this repository.
 - **Every change that affects behavior, setup, configuration, the manifest format, the CLI, the API, or the architecture must update `README.md` in the same commit.** If a README (`README.md` or `README.html`) exists in a subdirectory you touch, keep it current too. Stale docs are a bug.
 - **Keep the plans in `plans/` current.** When you finish, update `plans/roadmap.html` (move completed items to Done, add anything you found but did not do to Next or Deferred, record notable design decisions in the decision log) and any plan your change touches (`plans/production-readiness.html`, `plans/agent-access.html`, …), including its status in `plans/index.html`.
 - **New plans are HTML in `plans/`**, not Markdown: one self-contained file per plan using the shared `plans/plans.css` (no external CDNs, scripts or fonts), linked from `plans/index.html` with a status (Done / In progress / Next / Deferred). Copy the header/nav from an existing plan and add the new page to every plan's nav.
-- If you change the manifest format, actions, queries, sharing, or the CLI, also update `skills/flutics-apps/SKILL.md` (the guide other agents use to build Flutics apps).
+- If you change the manifest format, actions, queries, sharing, or the CLI, also update the matching skill under `skills/` (`flutics-app-builder`, `flutics-cross-app`, `flutics-cli-publish`).
 - Add a screenshot to `docs/screenshots/` when you add or substantially change a page.
 
 ## Project map
@@ -36,7 +36,7 @@ internal/            manifest, core (publish, runtime, sharing), server (HTTP, S
                      rbac, auth, storage, events, db (migrations), seed, testdb
 web/                 shell SPA (React + antd + Vite) and the app toolchain (import map + SDK)
 site/                public marketing site (Cloudflare Pages)
-skills/flutics-apps/ SKILL.md for agents building apps on Flutics
+skills/              Agent Skills (SKILL.md) for building apps on Flutics
 apps/plans/          the plans as a Flutics app (manifest, frontend, generated content)
 plans/               HTML plans: index, roadmap + decision log, production readiness, agent access, …
 ```
