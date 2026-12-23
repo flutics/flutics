@@ -28,7 +28,7 @@ cmd/flutics-cloud telemetry collector and release feed (separate deployable)
 internal/        manifest, core (publish, runtime, sharing), server (HTTP, SCIM, SSO), rbac, auth, …
 web/             shell SPA (React, antd, Vite) and the app toolchain (import map + SDK)
 site/            marketing site (static Vite + React; own README, deploys separately)
-skills/flutics-apps/SKILL.md   guide for coding agents
+skills/          Agent Skills for building, wiring and publishing apps (see skills/README.md)
 apps/plans/      the plans as a Flutics app; MCP agents can update plan status and claim/release item leases (see apps/plans/README.md)
 AGENTS.md        rules for agents working on this repo (keep README.md and plans/ current)
 plans/           roadmap, decision log and design plans (HTML; open plans/index.html)
@@ -427,12 +427,12 @@ the listed scopes; the creator's roles are never inherited. The matching API is
 or actions (`403`); use a personal access token for those.
 
 The manifest format, SDK and sharing rules are in
-[`skills/flutics-apps/SKILL.md`](skills/flutics-apps/SKILL.md); the JSON Schema is
+[`skills/flutics-app-builder/SKILL.md`](skills/flutics-app-builder/SKILL.md) and [`skills/flutics-cross-app/SKILL.md`](skills/flutics-cross-app/SKILL.md); the JSON Schema is
 served at `GET /api/v1/manifest/schema`.
 
 ### Building apps
 
-Use [`skills/flutics-apps/SKILL.md`](skills/flutics-apps/SKILL.md) to scaffold,
+Use the [agent skills](skills/README.md) to scaffold, wire,
 validate and publish apps (CLI or MCP). With `FLUTICS_SEED=true`, the dev seed
 creates the Acme org, workspaces, users and groups only; publish your own apps
 into **Acme Sales** to try them in the shell.
@@ -880,7 +880,7 @@ full-screen with the same `postMessage` handshake as an in-tab app; pin,
 manifest, reload, and focus links are in the top-bar app menu, tab context menu,
 and command palette (Esc exits focus). Apps can sync client routes with
 the shell URL (`/w/{workspace}/apps/{slug}/…`) via `@flutics/sdk` (`navigateApp`,
-`Link`, `useAppRoute`); see `skills/flutics-apps/SKILL.md`. **Exports and downloads**
+`Link`, `useAppRoute`); see `skills/flutics-app-builder/SKILL.md`. **Exports and downloads**
 use `files.save` / `files.open` in `@flutics/sdk`: the app uploads bytes to the
 runtime API, Flutics returns a short-lived signed URL on the shell origin, and the
 shell performs the download or `window.open` (sandboxed iframes cannot reliably
@@ -1174,7 +1174,7 @@ Apps react to each other's changes without a workflow engine. A data action
 records business events with `emits:` in its own transaction (a transactional
 outbox, `flutics.app_events`), and another app in the same workspace runs one of
 its exported actions with a top-level `subscribes:`. Manifest syntax is in
-[the app guide](skills/flutics-apps/SKILL.md#events-between-apps) and
+[the app guide](skills/flutics-cross-app/SKILL.md#events-between-apps) and
 [docs/app-events.md](docs/app-events.md).
 
 An app can also run one of its own actions on a timer with `schedules:` (`cron`
