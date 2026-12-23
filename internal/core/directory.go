@@ -499,6 +499,17 @@ func (s *Service) DeleteWorkspace(ctx context.Context, wsID string) error {
 		ids = append(ids, id)
 	}
 	rows.Close()
+	// Refuse before deleting anything, so a blocked workspace is left intact.
+	var blockers []string
+	if err := s.DB.QueryRow(ctx, `select coalesce(array_agg(distinct e.slug || ' <- ' || i.slug), '{}')
+		from flutics.app_imports x
+		join flutics.apps e on e.id = x.exporter_app_id and e.workspace_id = $1
+		join flutics.apps i on i.id = x.importer_app_id and i.workspace_id <> $1`, wsID).Scan(&blockers); err != nil {
+		return err
+	}
+	if len(blockers) > 0 {
+		return errf(409, "apps are imported from other workspaces: %s", strings.Join(blockers, ", "))
+	}
 	for _, id := range ids {
 		if err := s.deleteApp(ctx, id, false); err != nil {
 			return err

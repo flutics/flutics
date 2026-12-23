@@ -761,6 +761,11 @@ func (s *Service) deleteApp(ctx context.Context, appID string, checkDependents b
 	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, "app_publish:"+wsID+"/"+slug); err != nil {
 		return err
 	}
+	// FOR UPDATE conflicts with the key-share lock an importer's publish holds
+	// while inserting app_imports, so the check below cannot miss it.
+	if _, err := tx.Exec(ctx, `select 1 from flutics.apps where id = $1 for update`, appID); err != nil {
+		return err
+	}
 	depQ := `select distinct a.slug from flutics.app_imports i
 		join flutics.apps a on a.id = i.importer_app_id
 		where i.exporter_app_id = $1 and i.importer_app_id <> $1`

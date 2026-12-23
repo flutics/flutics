@@ -111,10 +111,30 @@ func TestDeleteWorkspaceIgnoresIntraWorkspaceImports(t *testing.T) {
 	pubWS(strings.ReplaceAll(strings.ReplaceAll(deleteGuardWarehouse, "slug: warehouse", "slug: wh-del"), "app:reports", "app:rp-del"))
 	pubWS(strings.ReplaceAll(strings.ReplaceAll(deleteGuardReports, "slug: reports", "slug: rp-del"), "warehouse.stock_v1", "wh-del.stock_v1"))
 	pubWS(strings.ReplaceAll(deleteScheduledApp, "slug: standalone", "slug: sched-del"))
-	must(t, f.s.DeleteWorkspace(ctx, ws.ID))
+	// A cross-workspace importer blocks the delete before anything is removed.
+	other, err := f.publish(t, f.wsA, f.owner, deleteScheduledApp)
+	must(t, err)
+	wh, _ := f.s.FindAppInWorkspace(ctx, WorkspaceID(ws.ID), "wh-del")
+	_, err = f.s.DB.Exec(ctx, `insert into flutics.app_imports(importer_app_id, exporter_app_id, export_name, kind, org_id)
+		select $1, $2, 'stock_v1', 'view', org_id from flutics.apps where id = $1`, other.App.ID, wh.ID)
+	must(t, err)
+	if err := f.s.DeleteWorkspace(ctx, ws.ID); status(err) != 409 {
+		t.Fatalf("cross-workspace importer: %v", err)
+	}
 	var n int
+	must(t, f.s.DB.QueryRow(ctx, `select count(*) from flutics.apps where workspace_id = $1`, ws.ID).Scan(&n))
+	if n != 3 {
+		t.Fatalf("apps removed by refused delete: %d left", 3-n)
+	}
+	_, err = f.s.DB.Exec(ctx, `delete from flutics.app_imports where importer_app_id = $1`, other.App.ID)
+	must(t, err)
+	must(t, f.s.DeleteWorkspace(ctx, ws.ID))
 	must(t, f.s.DB.QueryRow(ctx, `select count(*) from flutics.app_schedules s join flutics.apps a on a.id = s.app_id where a.workspace_id = $1`, ws.ID).Scan(&n))
 	if n != 0 {
 		t.Fatalf("schedules left: %d", n)
+	}
+	must(t, f.s.DB.QueryRow(ctx, `select count(*) from flutics.workspaces where id = $1`, ws.ID).Scan(&n))
+	if n != 0 {
+		t.Fatal("workspace still exists")
 	}
 }
