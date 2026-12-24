@@ -80,6 +80,7 @@ tables:
 
 queries:
   - id: list_items
+    description: List items with owner and status.
     sql: |
       select i.id, i.title, i.status, u.name as owner, i.updated_at
       from items i left join flutics_users u on u.id = i.owner_id
@@ -89,6 +90,7 @@ queries:
 
 actions:
   - id: create_item
+    description: Create an item.
     kind: insert_data
     table: items
     args:
@@ -97,6 +99,7 @@ actions:
     rate_limit: 30/min
 
   - id: update_item
+    description: Update an item.
     kind: merge_data
     table: items
     args:
@@ -106,6 +109,7 @@ actions:
     rate_limit: 60/min
 
   - id: delete_item
+    description: Archive and delete an item.
     kind: delete_data
     table: items
     args:

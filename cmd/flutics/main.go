@@ -467,6 +467,13 @@ func validate(args []string) error {
 	return nil
 }
 
+func issueLine(mark, path, msg string) string {
+	if path == "" {
+		return fmt.Sprintf("  %s %s", mark, msg)
+	}
+	return fmt.Sprintf("  %s %s: %s", mark, path, msg)
+}
+
 func printIssues(rep map[string]any) {
 	b, _ := json.Marshal(rep)
 	var r struct {
@@ -474,10 +481,10 @@ func printIssues(rep map[string]any) {
 	}
 	json.Unmarshal(b, &r)
 	for _, e := range r.Errors {
-		fmt.Fprintf(os.Stderr, "  ✗ %s: %s\n", e.Path, e.Message)
+		fmt.Fprintln(os.Stderr, issueLine("✗", e.Path, e.Message))
 	}
 	for _, w := range r.Warnings {
-		fmt.Fprintf(os.Stderr, "  ! %s: %s\n", w.Path, w.Message)
+		fmt.Fprintln(os.Stderr, issueLine("!", w.Path, w.Message))
 	}
 }
 
