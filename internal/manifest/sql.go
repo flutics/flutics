@@ -118,7 +118,10 @@ func isIdentChar(c byte) bool { return isIdentStart(c) || (c >= '0' && c <= '9')
 
 // Functions that must never appear in app SQL (privilege, file system, session state).
 var deniedFuncPrefixes = []string{"pg_", "lo_", "dblink", "set_config", "query_to_xml", "table_to_xml", "cursor_to_xml",
-	"schema_to_xml", "database_to_xml", "txid_", "current_setting", "inet_server", "inet_client", "version"}
+	"schema_to_xml", "database_to_xml", "txid_", "current_setting", "inet_server", "inet_client", "version",
+	// Sequence functions mutate state and catalog introspection leaks the app's
+	// own session/SQL, so neither belongs in a read-only SELECT.
+	"nextval", "setval", "currval", "lastval", "current_query", "current_database", "current_schema"}
 
 // CheckSelect verifies that sql (already rewritten with $n parameters) is a single
 // read-only SELECT that only references allowed relations (app tables, imported

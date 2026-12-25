@@ -7,6 +7,9 @@
 
 ### Security
 - **Workspaces:** refuse removing, demoting, or suspending the last active Owner of a workspace (row lock + owner count, including group-granted Owner); revoking workspace-bound personal API tokens and OAuth grants on member removal; richer user/group role and remove audit metadata.
+- **Public apps:** the direct public query/action endpoints (`POST /api/v1/public/w/{ws}/apps/{slug}/queries/{id}` and `/actions/{id}`) now enforce a manifest `access.link_check` capability link exactly like the app-token mint endpoint, so an anonymous caller must present a valid `link_token` before a link-gated query or action runs.
+- **SSO:** OIDC discovery and token exchange now dial through the same private/loopback/link-local address blocklist as outbound webhooks and Snowflake, so a workspace-configured identity-provider issuer cannot reach internal hosts.
+- **Queries:** the read-only SQL guard now also rejects the sequence functions (`nextval`, `setval`, `currval`, `lastval`) and catalog introspection (`current_query`, `current_database`, `current_schema`), which mutate state or leak the app's own session SQL.
 
 ### Fixed
 - **Apps:** refuse `DELETE` of an exported app while another app still imports it (**409**, message lists importer slugs); app delete shares the publish advisory lock, marks pending `event_outbox` rows for that app handled, and audits `app.delete` with the app name; workspace delete audits `workspace.delete` and drops apps that import each other within the workspace.

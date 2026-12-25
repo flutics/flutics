@@ -983,7 +983,8 @@ func (s *Server) appToken(c *Ctx) error {
 }
 
 type callBody struct {
-	Args map[string]any `json:"args"`
+	Args      map[string]any `json:"args"`
+	LinkToken string         `json:"link_token"`
 }
 
 func (c *Ctx) args() (map[string]any, error) {
@@ -996,6 +997,20 @@ func (c *Ctx) args() (map[string]any, error) {
 		b.Args = map[string]any{}
 	}
 	return b.Args, nil
+}
+
+// argsWithLink returns the call arguments and an optional capability-link token
+// carried alongside them (used by the direct public query/action endpoints).
+func (c *Ctx) argsWithLink() (map[string]any, string, error) {
+	var b callBody
+	dec := json.NewDecoder(io.LimitReader(c.R.Body, 1<<20))
+	if err := dec.Decode(&b); err != nil && err != io.EOF {
+		return nil, "", &core.Error{Status: 400, Msg: "invalid JSON body"}
+	}
+	if b.Args == nil {
+		b.Args = map[string]any{}
+	}
+	return b.Args, strings.TrimSpace(b.LinkToken), nil
 }
 
 func (s *Server) appQuery(c *Ctx) error {

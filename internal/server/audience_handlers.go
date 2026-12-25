@@ -318,11 +318,29 @@ func (s *Server) publicCall(c *Ctx, action bool) error {
 	if err != nil {
 		return &core.Error{Status: 404, Msg: "app not found"}
 	}
-	args, err := c.args()
+	args, linkToken, err := c.argsWithLink()
 	if err != nil {
 		return err
 	}
+	// The capability-link gate must apply to direct public calls exactly as it
+	// does when minting an app token; skipping it would let an anonymous caller
+	// run link-gated queries and actions without a valid link.
+	detail, err := s.Svc.GetApp(ctx, core.WorkspaceID(ws.ID), core.AppSlug(a.Slug))
+	if err != nil {
+		return err
+	}
+	if detail.Manifest == nil {
+		return &core.Error{Status: 500, Msg: "app manifest missing"}
+	}
+	if detail.Manifest.Access.LinkCheck != "" {
+		if err := s.Svc.CheckCapabilityLink(ctx, a.ID, detail.Manifest.Access.LinkCheck, linkToken); err != nil {
+			return err
+		}
+	}
 	id := core.AnonymousIdentity()
+	if linkToken != "" {
+		id.LinkToken = linkToken
+	}
 	var res *core.Result
 	if action {
 		res, err = s.Svc.RunAction(ctx, a.ID, c.Param("id"), args, id, nil)

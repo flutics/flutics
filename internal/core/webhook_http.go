@@ -47,6 +47,41 @@ func (s *Service) webhookMaxBody() int {
 	return n
 }
 
+// GuardedHTTPClient returns an HTTP client whose dialer refuses blocked
+// addresses (private, loopback, link-local, multicast, CGNAT) unless they are
+// explicitly allowlisted at instance scope. It is used for OIDC SSO discovery
+// and token exchange so a workspace-configured issuer cannot reach internal
+// hosts, matching the webhook, Snowflake, email and CIMD clients.
+func (s *Service) GuardedHTTPClient(ctx context.Context, timeout time.Duration) *http.Client {
+	if timeout <= 0 {
+		timeout = defaultWebhookTimeout
+	}
+	dialPatterns, _ := s.dialPermitPatterns(ctx)
+	dialer := &net.Dialer{Timeout: 10 * time.Second}
+	transport := &http.Transport{
+		Proxy: nil,
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			host, port, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			ips, err := lookupWebhookIPs(ctx, host)
+			if err != nil {
+				return nil, err
+			}
+			ip, err := chooseDialIP(ips, dialPatterns)
+			if err != nil {
+				return nil, err
+			}
+			return dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+		},
+		ForceAttemptHTTP2:     true,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: timeout,
+	}
+	return &http.Client{Timeout: timeout, Transport: transport}
+}
+
 func (s *Service) webhookPermit(ctx context.Context, wsID string) (func(*url.URL) error, []string, error) {
 	wh, err := s.effectiveAllowPatterns(ctx, wsID, allowWebhook)
 	if err != nil {

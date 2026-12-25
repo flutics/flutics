@@ -56,7 +56,9 @@ func (s *Server) provider(r *http.Request, key, issuer string) (*oidc.Provider, 
 	if ok && cp.iss == issuer && time.Since(cp.at) < time.Hour {
 		return cp.p, nil
 	}
-	p, err := oidc.NewProvider(r.Context(), issuer)
+	// SSRF guard: discovery and JWKS fetches must not reach internal hosts.
+	ctx := oidc.ClientContext(r.Context(), s.Svc.GuardedHTTPClient(r.Context(), 30*time.Second))
+	p, err := oidc.NewProvider(ctx, issuer)
 	if err != nil {
 		return nil, err
 	}
@@ -229,6 +231,9 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	oc := s.oauthConfig(r, p, cfg)
+	// The token exchange posts the client_secret to the token endpoint, so it
+	// must be guarded against SSRF just like discovery.
+	ctx = oidc.ClientContext(ctx, s.Svc.GuardedHTTPClient(ctx, 30*time.Second))
 	tok, err := oc.Exchange(ctx, r.URL.Query().Get("code"), oauth2.VerifierOption(st.Verifier))
 	if err != nil {
 		s.log.Error("oidc exchange", "err", err)

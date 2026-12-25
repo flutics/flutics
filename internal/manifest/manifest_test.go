@@ -100,6 +100,12 @@ func TestRejectsBadSQL(t *testing.T) {
 		"select * from items for update":                     "FOR UPDATE",
 		"with x as (delete from items returning *) select 1": "DELETE",
 		"select current_setting('flutics.user_id')":          "not allowed",
+		"select nextval('s')":                                "not allowed",
+		"select setval('s', 1)":                              "not allowed",
+		"select pg_catalog.currval('s')":                     "not allowed",
+		"select current_query()":                             "not allowed",
+		"select current_database()":                          "not allowed",
+		"select current_schema()":                            "not allowed",
 		"select * from items where title = :missing":         "not declared",
 	}
 	for sql, want := range cases {
