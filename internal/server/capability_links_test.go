@@ -196,3 +196,27 @@ func TestCapabilityLinkAndUploads(t *testing.T) {
 		t.Fatalf("bad link token on public mint: want 403, got %d", st)
 	}
 }
+
+func TestPublicCallEnforcesCapabilityLink(t *testing.T) {
+	e := setup(t)
+	_, tokA, _ := publishLinkLab(t, e)
+
+	var dbg map[string]any
+	// A direct public query must enforce the capability-link gate, not just the
+	// app-token mint path.
+	if st := e.anon().do("POST", "/api/v1/public/w/ws-a/apps/link-lab/queries/mine", map[string]any{}, &dbg); st != 403 {
+		t.Fatalf("public query without a link token: want 403, got %d (%v)", st, dbg)
+	}
+	if st := e.anon().do("POST", "/api/v1/public/w/ws-a/apps/link-lab/queries/mine", map[string]any{"link_token": "not-a-real-token"}, &dbg); st != 403 {
+		t.Fatalf("public query with a bad link token: want 403, got %d (%v)", st, dbg)
+	}
+	var out struct {
+		Rows []map[string]any `json:"rows"`
+	}
+	if st := e.anon().do("POST", "/api/v1/public/w/ws-a/apps/link-lab/queries/mine", map[string]any{"link_token": tokA}, &out); st != 200 {
+		t.Fatalf("public query with a valid link token: status=%d", st)
+	}
+	if len(out.Rows) != 1 || out.Rows[0]["note"] != "hello-a" {
+		t.Fatalf("public query rows=%v", out.Rows)
+	}
+}

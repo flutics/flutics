@@ -118,7 +118,10 @@ func isIdentChar(c byte) bool { return isIdentStart(c) || (c >= '0' && c <= '9')
 
 // Functions that must never appear in app SQL (privilege, file system, session state).
 var deniedFuncPrefixes = []string{"pg_", "lo_", "dblink", "set_config", "query_to_xml", "table_to_xml", "cursor_to_xml",
-	"schema_to_xml", "database_to_xml", "txid_", "current_setting", "inet_server", "inet_client", "version"}
+	"schema_to_xml", "database_to_xml", "txid_", "current_setting", "inet_server", "inet_client", "version",
+	// Sequence functions mutate state and catalog introspection leaks the app's
+	// own session/SQL, so neither belongs in a read-only SELECT.
+	"nextval", "setval", "currval", "lastval", "current_query", "current_database", "current_schema"}
 
 // CheckSelect verifies that sql (already rewritten with $n parameters) is a single
 // read-only SELECT that only references allowed relations (app tables, imported
@@ -196,6 +199,14 @@ var deniedNodes = map[string]string{
 	"LockingClause": "FOR UPDATE/SHARE", "intoClause": "SELECT INTO", "CopyStmt": "COPY",
 }
 
+// deniedValueFuncs rejects the parenthesis-free SQL-standard forms that parse as
+// SQLValueFunction nodes rather than FuncCall, so the deny-list prefix match
+// cannot see them.
+var deniedValueFuncs = map[string]string{
+	"SVFOP_CURRENT_SCHEMA":  "current_schema",
+	"SVFOP_CURRENT_CATALOG": "current_catalog",
+}
+
 func walkCheck(n any, allowed, ctes map[string]bool, allowLock bool) error {
 	switch v := n.(type) {
 	case map[string]any:
@@ -238,6 +249,13 @@ func walkCheck(n any, allowed, ctes map[string]bool, allowLock bool) error {
 				for _, p := range deniedFuncPrefixes {
 					if strings.HasPrefix(fn, p) {
 						return fmt.Errorf("function %s() is not allowed", fn)
+					}
+				}
+			case "SQLValueFunction":
+				svf, _ := child.(map[string]any)
+				if op, _ := svf["op"].(string); op != "" {
+					if name, bad := deniedValueFuncs[op]; bad {
+						return fmt.Errorf("%s is not allowed", name)
 					}
 				}
 			}
