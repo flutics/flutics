@@ -106,6 +106,8 @@ func TestRejectsBadSQL(t *testing.T) {
 		"select current_query()":                             "not allowed",
 		"select current_database()":                          "not allowed",
 		"select current_schema()":                            "not allowed",
+		"select current_schema":                              "not allowed",
+		"select current_catalog":                             "not allowed",
 		"select * from items where title = :missing":         "not declared",
 	}
 	for sql, want := range cases {

@@ -199,6 +199,14 @@ var deniedNodes = map[string]string{
 	"LockingClause": "FOR UPDATE/SHARE", "intoClause": "SELECT INTO", "CopyStmt": "COPY",
 }
 
+// deniedValueFuncs rejects the parenthesis-free SQL-standard forms that parse as
+// SQLValueFunction nodes rather than FuncCall, so the deny-list prefix match
+// cannot see them.
+var deniedValueFuncs = map[string]string{
+	"SVFOP_CURRENT_SCHEMA":  "current_schema",
+	"SVFOP_CURRENT_CATALOG": "current_catalog",
+}
+
 func walkCheck(n any, allowed, ctes map[string]bool, allowLock bool) error {
 	switch v := n.(type) {
 	case map[string]any:
@@ -241,6 +249,13 @@ func walkCheck(n any, allowed, ctes map[string]bool, allowLock bool) error {
 				for _, p := range deniedFuncPrefixes {
 					if strings.HasPrefix(fn, p) {
 						return fmt.Errorf("function %s() is not allowed", fn)
+					}
+				}
+			case "SQLValueFunction":
+				svf, _ := child.(map[string]any)
+				if op, _ := svf["op"].(string); op != "" {
+					if name, bad := deniedValueFuncs[op]; bad {
+						return fmt.Errorf("%s is not allowed", name)
 					}
 				}
 			}
