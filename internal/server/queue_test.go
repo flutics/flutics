@@ -49,13 +49,13 @@ func TestQueueSend(t *testing.T) {
 		t.Fatalf("action that is not queued: %d", st)
 	}
 
-	// A share-only user may send; creating the share revokes older tokens.
+	// A share-only (Viewer) user may not send: queueing is an action; creating the share revokes older tokens.
 	must(t, e.svc.SetSharingEnabled(ctx, e.wsA.ID, true))
 	if st := e.login("admin").do("POST", scopedAppAPI("ws-a", "fixture-crm", "/shares"),
 		map[string]any{"subject_type": "user", "subject_id": e.users["outsider"].ID}, nil); st != 200 {
 		t.Fatalf("share: %d", st)
 	}
-	if st := token(e.users["outsider"].ID, appID).do("POST", path, body, nil); st != 200 || events() != 2 {
+	if st := token(e.users["outsider"].ID, appID).do("POST", path, body, nil); st != 403 || events() != 1 {
 		t.Fatalf("share-only user: %d, events %d", st, events())
 	}
 
@@ -96,7 +96,7 @@ func TestQueueSend(t *testing.T) {
 	if st := token(e.users["member"].ID, appID).do("POST", scopedAppAPI("ws-b", "fixture-crm", "/queue/create_deal"), body, nil); st != 404 {
 		t.Errorf("other workspace: %d", st)
 	}
-	if n := events(); n != 2 {
+	if n := events(); n != 1 {
 		t.Fatalf("a rejected send stored an event: %d", n)
 	}
 }
