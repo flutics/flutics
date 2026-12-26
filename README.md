@@ -1093,10 +1093,12 @@ Instance admins can read per-app usage at `GET /api/v1/admin/uploads/usage`.
 
 ## Storage
 
-App bundles are stored under `<app id>/<version>/app.js`, either on the local
-filesystem, in any S3-compatible bucket (Amazon S3, Cloudflare R2, MinIO, …;
-`internal/storage`, aws-sdk-go-v2) or in the Postgres database itself
-(`flutics.blobs`). Database storage needs no disk or bucket and every instance
+App bundles are stored under `<app id>/<version>/app.js`. New publishes go to the
+active backend from `FLUTICS_STORAGE` or Settings → Storage: local filesystem,
+any S3-compatible bucket (Amazon S3, Cloudflare R2, MinIO, …; `internal/storage`,
+aws-sdk-go-v2), or Postgres (`flutics.blobs` when the backend is `postgres`).
+The content origin reads the configured store and falls back to `flutics.blobs`
+for bundles published before a move off Postgres. Database storage needs no disk or bucket and every instance
 sharing the database serves every bundle, which suits hosts with an ephemeral
 filesystem (free container tiers such as Render's) and small installations;
 prefer S3 for large volumes of assets.

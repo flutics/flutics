@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -26,6 +27,15 @@ func TestCellPublishedAppOpensOnContentHost(t *testing.T) {
 
 	e.svc.Cfg.Cell = config.Cell{Mode: true, BaseDomain: "cell.test", ContentBaseDomain: "usercontent.test"}
 	e.svc.Store = &storage.Postgres{DB: e.svc.DB} // cell default; publish writes bundles to blobs
+	var bundleKey string
+	must(t, e.svc.DB.QueryRow(ctx, `select v.bundle_key from flutics.apps a
+		join flutics.app_versions v on v.id = a.current_version_id
+		where a.slug = 'fixture-crm' and a.workspace_id = $1`, e.wsA.ID).Scan(&bundleKey))
+	// setup() published fixture-crm with local storage; mirror bytes into postgres for this cell case.
+	local := &storage.Local{Dir: filepath.Join(e.svc.Cfg.DataDir, "bundles")}
+	b, err := local.Get(ctx, bundleKey)
+	must(t, err)
+	must(t, e.svc.Store.Put(ctx, bundleKey, b, "text/javascript"))
 	s := New(e.svc)
 	shell, content := s.Handler(), s.ContentHandler()
 	const shellOrigin, contentOrigin = "http://acme.cell.test", "http://acme.usercontent.test"

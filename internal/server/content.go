@@ -20,8 +20,8 @@ import (
 	"github.com/flutics/flutics/internal/events"
 	"github.com/flutics/flutics/internal/logx"
 	"github.com/flutics/flutics/internal/metrics"
+	"github.com/flutics/flutics/internal/storage"
 	"github.com/flutics/flutics/internal/toolchain"
-	"github.com/jackc/pgx/v5"
 )
 
 // The content origin (e.g. http://127.0.0.1:8081, in production a separate
@@ -212,12 +212,11 @@ func (s *Server) serveAppBundle(w http.ResponseWriter, r *http.Request, appID, v
 		http.NotFound(w, r)
 		return
 	}
-	// Publish writes bundles to flutics.blobs inside its transaction; versions
-	// published before that lived in the configured object store.
+	// Active storage is tried first; older publishes may have bytes only in flutics.blobs.
 	var b []byte
-	err = s.Svc.DB.QueryRow(r.Context(), `select data from flutics.blobs where key = $1`, *key).Scan(&b)
-	if errors.Is(err, pgx.ErrNoRows) {
-		b, err = s.Svc.Store.Get(r.Context(), *key)
+	b, err = s.Svc.Store.Get(r.Context(), *key)
+	if errors.Is(err, storage.ErrNotFound) {
+		err = s.Svc.DB.QueryRow(r.Context(), `select data from flutics.blobs where key = $1`, *key).Scan(&b)
 	}
 	if err != nil {
 		http.NotFound(w, r)

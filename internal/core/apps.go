@@ -17,6 +17,7 @@ import (
 	"github.com/flutics/flutics/internal/manifest"
 	"github.com/flutics/flutics/internal/org"
 	"github.com/flutics/flutics/internal/rbac"
+	"github.com/flutics/flutics/internal/storage"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -488,8 +489,15 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (_ *PublishResul
 	var bundleKey, bundleSum *string
 	if len(in.Bundle) > 0 {
 		k := fmt.Sprintf("%s/%s/app.js", appID, version)
-		if err := putBlobTx(ctx, tx, writeOrg, k, in.Bundle, "text/javascript"); err != nil {
-			return nil, errf(422, "store bundle: %v", pgMessage(err))
+		if storage.IsPostgres(s.Store) {
+			if err := putBlobTx(ctx, tx, writeOrg, k, in.Bundle, "text/javascript"); err != nil {
+				return nil, errf(422, "store bundle: %v", pgMessage(err))
+			}
+		} else {
+			// shortcut: a rolled-back publish may leave an orphan object; retries overwrite the key.
+			if err := s.Store.Put(ctx, k, in.Bundle, "text/javascript"); err != nil {
+				return nil, errf(422, "store bundle: %v", err)
+			}
 		}
 		sum := sha256.Sum256(in.Bundle)
 		h := hex.EncodeToString(sum[:])
