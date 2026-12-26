@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Changed
-- **Agent skills:** `skills/flutics-apps` is split into `flutics-app-builder`, `flutics-cross-app` and `flutics-cli-publish`, with install notes in `skills/README.md`.
+- **Agent skills:** the pack has four Agent Skills — `flutics-app-builder` (manifests, RLS, queries/actions, `share_with` contracts, SDK UI, validate/publish), `flutics-testing-and-review` (Go/web/Playwright tests, security checklist, PR hygiene), `flutics-mcp-operator` (workspace operations, confirmations, audit) and `flutics-dolibarr-migration` (CSV migrations, load order, verification) — with install notes in `skills/README.md` and a Go hygiene test.
 
 ### Security
 - **Workspaces:** refuse removing, demoting, or suspending the last active Owner of a workspace (row lock + owner count, including group-granted Owner); revoking workspace-bound personal API tokens and OAuth grants on member removal; richer user/group role and remove audit metadata.
