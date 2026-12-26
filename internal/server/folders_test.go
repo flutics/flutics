@@ -117,7 +117,7 @@ func TestShareRoutesAuthorityAndAudit(t *testing.T) {
 		Level *string `json:"level"`
 	}
 	if st := builder.do("POST", "/api/v1/workspaces/ws-a/folders/"+bf.ID+"/shares",
-		map[string]any{"subject_type": "user", "subject_id": outsiderID}, &sh); st != 200 || sh.Level == nil || *sh.Level != "operate" {
+		map[string]any{"subject_type": "user", "subject_id": outsiderID}, &sh); st != 200 || sh.Level == nil || *sh.Level != "viewer" {
 		t.Fatalf("owner shares own folder: %d %+v", st, sh)
 	}
 	// unknown subject_type -> 400
@@ -190,7 +190,7 @@ func TestMeSharedProjection(t *testing.T) {
 		t.Fatalf("me/shared: %d %v", st, shared)
 	}
 	row := shared[0]
-	if row["slug"] != "fixture-crm" || row["workspace"] != "ws-a" || row["level"] != "operate" {
+	if row["slug"] != "fixture-crm" || row["workspace"] != "ws-a" || row["level"] != "viewer" {
 		t.Fatalf("projection: %v", row)
 	}
 	if row["via_name"] == nil || row["via_name"] == "" {

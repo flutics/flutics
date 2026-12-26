@@ -7,15 +7,15 @@ import (
 	"github.com/flutics/flutics/internal/rbac"
 )
 
-// appAccess is the single answer to "can this user open/operate this app"
+// appAccess is the single answer to "can this user open or run this app"
 // (FOLDERS_DESIGN_REVIEW.md §4, §8e). The three former copies in routes.go,
 // rt_deliveries.go and audience_handlers.go now call this.
 //
 // Absence of a workspace role is the identity, not denial: a non-member with an
-// active operate share may open and run the app, bounded by the app's own RLS.
-// Shares never enter c.Perms and never grant management (publish/delete/move/
-// share). Perms are passed in because callers already intersect token/OAuth
-// scopes.
+// active Viewer share may open the app and run read-only queries under the
+// app's own RLS; shares never grant actions in phase 1. Shares never enter
+// c.Perms and never grant management (publish/delete/move/share). Perms are
+// passed in because callers already intersect token/OAuth scopes.
 func (s *Server) appAccess(ctx context.Context, userID string, a *core.AppRef, action bool, perms rbac.Set) error {
 	if userID == "" {
 		return nil // anonymous/public paths enforce audience + capability links elsewhere
@@ -28,7 +28,13 @@ func (s *Server) appAccess(ctx context.Context, userID string, a *core.AppRef, a
 		return nil
 	}
 	if s.Svc.UserHasShareOnApp(ctx, userID, a.ID) {
-		return nil // operate: open + run queries/actions, never management
+		if !action {
+			return nil
+		}
+		if s.Svc.UserShareCanExecuteOnApp(ctx, userID, a.ID) {
+			return nil
+		}
+		return &core.Error{Status: 403, Msg: "missing permission " + need}
 	}
 	if s.Svc.IsMember(ctx, a.WorkspaceID, userID) {
 		return &core.Error{Status: 403, Msg: "missing permission " + need}

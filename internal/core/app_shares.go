@@ -7,15 +7,15 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// App/folder shares (FOLDERS_DESIGN_REVIEW.md §3-§5). One level exists in
-// phase 1: "operate" = open + run queries/actions bounded by the app's own
-// RLS; never publish, delete, move or manage shares. Public rows carry a
-// NULL subject and NULL level. Revocation is a hard DELETE plus an epoch bump
+// App/folder shares (FOLDERS_DESIGN_REVIEW.md §3-§5). Phase 1 ships Viewer
+// only: open the app and run read-only queries under the app's own RLS; never
+// actions, publish, delete, move or manage shares. Public rows carry a NULL
+// subject and NULL level. Revocation is a hard DELETE plus an epoch bump
 // (workspaces.shares_epoch) so live app tokens and signed URLs die on the
 // next request.
 
-// ShareLevelOperate is the only share level in phase 1.
-const ShareLevelOperate = "operate"
+// ShareLevelViewer is the only non-public share level in phase 1.
+const ShareLevelViewer = "viewer"
 
 // Share is one row of flutics.shares.
 type Share struct {
@@ -117,8 +117,8 @@ func (s *Service) GetShare(ctx context.Context, shareID string) (*Share, error) 
 
 // CreateShare grants a share. Validation order per spec §5: target exists →
 // sharing enabled → level legal → subject valid. The caller's authority
-// (apps:update + Admin-or-owner) is checked in the route layer. No same-org
-// check exists on purpose (spec §8c/§11-2: org boundary dropped).
+// (apps:update + Admin-or-owner) is checked in the route layer. User and
+// workspace subjects must belong to the home workspace's org (same company).
 func (s *Service) CreateShare(ctx context.Context, wsID, actorID string, folderID, appID *string, subjectType string, subjectID *string) (*Share, error) {
 	if (folderID == nil) == (appID == nil) {
 		return nil, errf(400, "exactly one of folder_id or app_id is required")
@@ -141,6 +141,10 @@ func (s *Service) CreateShare(ctx context.Context, wsID, actorID string, folderI
 	if !s.SharingEnabled(ctx, wsID) {
 		return nil, errf(403, "sharing is disabled for this workspace")
 	}
+	var homeOrgID string
+	if err := s.DB.QueryRow(ctx, `select org_id from flutics.workspaces where id = $1`, wsID).Scan(&homeOrgID); err != nil {
+		return nil, err
+	}
 	// 3/4. subject + level
 	var level *string
 	switch subjectType {
@@ -152,10 +156,14 @@ func (s *Service) CreateShare(ctx context.Context, wsID, actorID string, folderI
 		if subjectID == nil {
 			return nil, errf(400, "subject_id is required")
 		}
-		if !s.userExists(ctx, *subjectID) {
+		var userOrg string
+		if err := s.DB.QueryRow(ctx, `select org_id from flutics.users where id = $1`, *subjectID).Scan(&userOrg); err != nil || userOrg == "" {
 			return nil, errf(404, "user not found")
 		}
-		level = strPtr(ShareLevelOperate)
+		if userOrg != homeOrgID {
+			return nil, errf(400, "cannot share with a user outside your organization")
+		}
+		level = strPtr(ShareLevelViewer)
 	case "workspace":
 		if subjectID == nil {
 			return nil, errf(400, "subject_id is required")
@@ -163,14 +171,14 @@ func (s *Service) CreateShare(ctx context.Context, wsID, actorID string, folderI
 		if *subjectID == wsID {
 			return nil, errf(400, "cannot share with the home workspace")
 		}
-		var n int
-		if err := s.DB.QueryRow(ctx, `select count(*)::int from flutics.workspaces where id = $1`, *subjectID).Scan(&n); err != nil {
-			return nil, err
-		}
-		if n == 0 {
+		var subOrg string
+		if err := s.DB.QueryRow(ctx, `select org_id from flutics.workspaces where id = $1`, *subjectID).Scan(&subOrg); err != nil || subOrg == "" {
 			return nil, errf(404, "workspace not found")
 		}
-		level = strPtr(ShareLevelOperate)
+		if subOrg != homeOrgID {
+			return nil, errf(400, "cannot share with a workspace outside your organization")
+		}
+		level = strPtr(ShareLevelViewer)
 	case "group":
 		if subjectID == nil {
 			return nil, errf(400, "subject_id is required")
@@ -183,7 +191,7 @@ func (s *Service) CreateShare(ctx context.Context, wsID, actorID string, folderI
 		if n == 0 {
 			return nil, errf(404, "group not found in this workspace")
 		}
-		level = strPtr(ShareLevelOperate)
+		level = strPtr(ShareLevelViewer)
 	default:
 		return nil, errf(400, "unknown subject_type %q", subjectType)
 	}
@@ -257,14 +265,29 @@ func (s *Service) RevokeShare(ctx context.Context, wsID string, t ShareTarget) (
 }
 
 // UserHasShareOnApp reports whether an active share (user/group/workspace
-// subject, direct or via a folder subtree) grants the user operate access to
-// one app. Evaluated against current DB state on every call — no caching, so
+// subject, direct or via a folder subtree) grants the user read access to one
+// app. Evaluated against current DB state on every call — no caching, so
 // revocation takes effect immediately (spec §8g-2). Public shares are NOT
 // matched here; they belong to the anonymous link path.
 func (s *Service) UserHasShareOnApp(ctx context.Context, userID, appID string) bool {
 	var ok bool
 	s.DB.QueryRow(ctx, `select exists(`+shareMatchSQL()+`)`, userID, appID).Scan(&ok)
 	return ok
+}
+
+// UserShareCanExecuteOnApp reports whether a live share grants run-action
+// access (phase 1: never — only Viewer shares exist).
+func (s *Service) UserShareCanExecuteOnApp(ctx context.Context, userID, appID string) bool {
+	var ok bool
+	s.DB.QueryRow(ctx, `select exists(`+shareMatchSQL()+` and coalesce(sh.level, '') <> $3)`, userID, appID, ShareLevelViewer).Scan(&ok)
+	return ok
+}
+
+// UserRecipientWorkspaceID returns the user's oldest workspace membership, if any.
+func (s *Service) UserRecipientWorkspaceID(ctx context.Context, userID string) string {
+	var wsID string
+	s.DB.QueryRow(ctx, `select workspace_id from flutics.workspace_members where user_id = $1 order by created_at limit 1`, userID).Scan(&wsID)
+	return wsID
 }
 
 // UserHasAnyShareInWorkspace reports whether the user is a share recipient of
@@ -335,7 +358,7 @@ func (s *Service) SharesForUser(ctx context.Context, userID string) ([]*SharedAp
 			select f.id, fold.root from flutics.folders f join fold on f.parent_id = fold.id
 		)
 		select distinct on (a.id)
-			a.id, a.slug, a.name, a.kind, a.color, av.version, a.folder_id, coalesce(sh.level, 'operate'),
+			a.id, a.slug, a.name, a.kind, a.color, av.version, a.folder_id, coalesce(sh.level, 'viewer'),
 			coalesce(su.name, su.email, w.name, g.name, 'Public link'),
 			ws.slug
 		from flutics.shares sh
@@ -376,7 +399,7 @@ func (s *Service) SharesForUser(ctx context.Context, userID string) ([]*SharedAp
 
 // ListPins returns the user's pinned apps (compact refs; dead pins are gone via FK cascade).
 func (s *Service) ListPins(ctx context.Context, userID string) ([]*SharedApp, error) {
-	rows, err := s.DB.Query(ctx, `select a.id, a.slug, a.name, a.kind, a.color, av.version, a.folder_id, 'operate', '', ws.slug
+	rows, err := s.DB.Query(ctx, `select a.id, a.slug, a.name, a.kind, a.color, av.version, a.folder_id, 'viewer', '', ws.slug
 		from flutics.app_pins p
 		join flutics.apps a on a.id = p.app_id
 		join flutics.app_versions av on av.id = a.current_version_id

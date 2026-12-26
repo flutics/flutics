@@ -2,6 +2,8 @@ package server
 
 import (
 	"testing"
+
+	"github.com/flutics/flutics/internal/org"
 )
 
 // Spec §8 non-negotiable tests: shared-principal route allowlist, operate vs
@@ -62,7 +64,7 @@ func TestSharedPrincipalRouteAllowlist(t *testing.T) {
 		t.Fatalf("viewer delete app: %d (want 403)", st)
 	}
 
-	// Operate: app token + query on the app surface.
+	// Viewer share: app token + read-only query on the app surface.
 	var tok struct {
 		Token string `json:"token"`
 		AppID string `json:"app_id"`
@@ -73,7 +75,11 @@ func TestSharedPrincipalRouteAllowlist(t *testing.T) {
 	var qres map[string]any
 	if st := outsider.do("POST", "/api/v1/w/ws-a/apps/fixture-crm/queries/list_deals",
 		map[string]any{"args": map[string]any{}}, &qres); st != 200 {
-		t.Fatalf("shared operate query: %d", st)
+		t.Fatalf("shared viewer query: %d", st)
+	}
+	if st := outsider.do("POST", "/api/v1/w/ws-a/apps/fixture-crm/actions/create_company",
+		map[string]any{"args": map[string]any{"name": "Acme"}}, nil); st != 403 {
+		t.Fatalf("shared viewer action: %d (want 403)", st)
 	}
 	rt := e.anon()
 	rt.bearer = tok.Token
@@ -179,5 +185,44 @@ func TestGroupShareStaysInSharingWorkspace(t *testing.T) {
 	var shared []map[string]any
 	if st := outsider.do("GET", "/api/v1/me/shared", nil, &shared); st != 200 || len(shared) != 0 {
 		t.Fatalf("non-member got group share: %d %v", st, shared)
+	}
+}
+
+func TestCrossOrgShareRefused(t *testing.T) {
+	e := setup(t)
+	ctxA := org.WithContext(ctx, org.DefaultID)
+	otherOrg, _ := org.ParseID("00000000-0000-0000-0000-00000000c0de")
+	_, err := e.svc.DB.Exec(ctxA, `insert into flutics.orgs (id, slug, name, status) values ($1,'other-co','Other Co','active') on conflict do nothing`, otherOrg.String())
+	must(t, err)
+	ctxO := org.WithContext(ctx, otherOrg)
+	other, err := e.svc.CreateUser(ctxO, otherOrg.String(), "otherco@t.test", "otherco", pw, "local", nil)
+	must(t, err)
+	must(t, e.svc.SetSharingEnabled(ctx, e.wsA.ID, true))
+	admin := e.login("admin")
+	if st := admin.do("POST", "/api/v1/w/ws-a/apps/fixture-crm/shares",
+		map[string]any{"subject_type": "user", "subject_id": other.ID}, nil); st != 400 && st != 404 {
+		t.Fatalf("cross-org user share: %d (want 400 or 404)", st)
+	}
+	var otherWSID string
+	must(t, e.svc.DB.QueryRow(ctxO, `insert into flutics.workspaces (org_id, slug, name) values ($1,'other-ws','Other WS') returning id::text`, otherOrg.String()).Scan(&otherWSID))
+	if st := admin.do("POST", "/api/v1/w/ws-a/apps/fixture-crm/shares",
+		map[string]any{"subject_type": "workspace", "subject_id": otherWSID}, nil); st != 400 && st != 404 {
+		t.Fatalf("cross-org workspace share: %d (want 400 or 404)", st)
+	}
+}
+
+func TestUserShareAuditBothWorkspaces(t *testing.T) {
+	e := setup(t)
+	admin := e.login("admin")
+	must(t, e.svc.SetSharingEnabled(ctx, e.wsA.ID, true))
+	if st := admin.do("POST", "/api/v1/w/ws-a/apps/fixture-crm/shares",
+		map[string]any{"subject_type": "user", "subject_id": e.users["outsider"].ID}, nil); st != 200 {
+		t.Fatalf("grant: %d", st)
+	}
+	var home, inbound int
+	must(t, e.svc.DB.QueryRow(ctx, `select count(*)::int from flutics.audit_events where workspace_id = $1 and action = 'app.share'`, e.wsA.ID).Scan(&home))
+	must(t, e.svc.DB.QueryRow(ctx, `select count(*)::int from flutics.audit_events where workspace_id = $1 and action = 'app.share.inbound'`, e.wsB.ID).Scan(&inbound))
+	if home == 0 || inbound == 0 {
+		t.Fatalf("user share audit: home=%d inbound=%d (both required)", home, inbound)
 	}
 }

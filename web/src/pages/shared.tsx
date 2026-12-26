@@ -45,7 +45,7 @@ export function Shared() {
               </div>
             </div>
             <div className="d">
-              <span className="tg b">{s.level}</span> Open and run, bounded by the app's own RLS. No publish, delete or move.
+              <span className="tg b">{s.level === 'viewer' ? 'Viewer' : s.level}</span> Open and run read-only queries, bounded by the app's own RLS. No actions, publish, delete or move.
             </div>
             <div className="f">
               <span className="v">v{s.version || ''}</span>

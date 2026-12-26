@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Dropdown, Input, Modal, Select } from 'antd';
 import { del, get, patch, post, put } from '../api';
 import { I } from '../icons';
@@ -290,8 +291,8 @@ function ShareDialog({ open, onClose, ws, target }: { open: boolean; onClose: ()
     <Modal open={open} onCancel={onClose} footer={null} title={target ? `Share ${target.name}` : 'Share'} destroyOnClose>
       <div style={{ display: 'grid', gap: 10 }}>
         <div className="mini">
-          Access level <b>operate</b>: they can open and run this {target?.type === 'folder' ? "folder's apps" : 'app'}, bounded by each app's own RLS.
-          They cannot publish, delete, move or manage shares.
+          Access level <b>Viewer</b>: they can open this {target?.type === 'folder' ? "folder's apps" : 'app'} and run read-only queries, bounded by each app's own RLS.
+          They cannot run actions, publish, delete, move or manage shares.
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <Select
@@ -324,7 +325,7 @@ function ShareDialog({ open, onClose, ws, target }: { open: boolean; onClose: ()
           </button>
         </div>
         <div className="mini">
-          <b>Change preview:</b> {label} will gain operate access. Existing workspace roles are unchanged; a share never narrows or widens workspace permissions.
+          <b>Change preview:</b> {label} will gain Viewer access. Existing workspace roles are unchanged; a share never narrows or widens workspace permissions.
         </div>
         <div style={{ borderTop: '1px solid var(--bd)', paddingTop: 8 }}>
           <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Current access</div>
@@ -353,7 +354,8 @@ export function Catalog() {
   const toast = useToast();
   const [seg, setSeg] = useState<'all' | 'pinned' | 'mine' | 'datasets'>('all');
   const [q, setQ] = useState('');
-  const [folderID, setFolderID] = useState<string | null>(null);
+  const [searchParams] = useSearchParams();
+  const [folderID, setFolderID] = useState<string | null>(() => searchParams.get('folder'));
   const [trail, setTrail] = useState<{ id: string; name: string }[]>([]);
   const [folders, setFolders] = useState<Folder[]>([]);
   const [allFolders, setAllFolders] = useState<Folder[]>([]);
