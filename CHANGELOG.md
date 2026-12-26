@@ -12,6 +12,7 @@
 - **Queries:** the read-only SQL guard now also rejects the sequence functions (`nextval`, `setval`, `currval`, `lastval`) and catalog introspection (`current_query`, `current_database`, `current_schema`), which mutate state or leak the app's own session SQL.
 
 ### Fixed
+- **Storage:** app bundles now publish to the configured object store (`local`/`s3`); `postgres` keeps transactional `flutics.blobs` writes, and the content origin serves store objects with a `flutics.blobs` fallback for older publishes.
 - **Apps:** refuse `DELETE` of an exported app while another app still imports it (**409**, message lists importer slugs); app delete shares the publish advisory lock, marks pending `event_outbox` rows for that app handled, and audits `app.delete` with the app name; workspace delete audits `workspace.delete` and drops apps that import each other within the workspace.
 - **CLI:** refresh OAuth access tokens on 401 for replayable POST/DELETE (and other non-GET) requests; re-read the config file before refreshing to avoid refresh-token reuse when multiple CLI/MCP processes run; atomically rewrite `config.json` with mode `0600`; surface `flutics login` when the refresh grant is invalid.
 - **Publish:** per-slug transaction lock and stale `current_version_id` check; reject new explicit manifest versions older than the newest published release; `app.publish` audit includes `from_version`/`to_version`, with `error` outcome rows on failed applies.

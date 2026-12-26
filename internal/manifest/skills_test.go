@@ -126,3 +126,19 @@ func TestSkills(t *testing.T) {
 		}
 	}
 }
+
+func TestSkillFluticsAppBuilderMarketplaceDocs(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "skills", "flutics-app-builder", "SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	md := string(raw)
+	for _, needle := range []string{
+		"--marketplace", "--unlisted", "--marketplace-url", "--summary",
+		"--category", "--description", "--screenshot", "FLUTICS_MARKETPLACE_TOKEN", "flutics-bundle.yaml",
+	} {
+		if !strings.Contains(md, needle) {
+			t.Fatalf("SKILL.md missing %q", needle)
+		}
+	}
+}

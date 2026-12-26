@@ -26,9 +26,14 @@ flutics build [DIR]                       # writes dist/app.js
 flutics dev [DIR]                         # publish, then republish on change
 flutics publish [DIR] [--force] [--dry-run] [--workspace WS]
 flutics publish --git REPO [--ref REF] [--path SUBDIR]
+flutics publish --marketplace [DIR_OR_FILE] [--marketplace-url URL] [--unlisted] [--summary S] [--category C] [--description D] [--screenshot FILE]...
 ```
 
 Environment: `FLUTICS_URL`, `FLUTICS_TOKEN`, `FLUTICS_WORKSPACE`, `FLUTICS_CONFIG_DIR`, `FLUTICS_PASSWORD` (non-interactive login; `--password-stdin` also works). Config is `~/.config/flutics/config.json` (mode `0600`).
+
+**Marketplace publish** (`publish --marketplace`, not combinable with `--dry-run`, `--force`, `--git`, or `--workspace`; `--unlisted` requires `--marketplace`): set `FLUTICS_MARKETPLACE_TOKEN` to a publisher token (`flmp_…`). `--marketplace-url` defaults to `https://login.flutics.com` (must be `https`, or `http` only for localhost). Up to four `--screenshot` files (png/jpeg, each ≤512 KiB). Directory prefers `flutics.yaml`, else `flutics-bundle.yaml`.
+
+**Bundle listings** (`flutics-bundle.yaml`): `manifest: 1`, `kind: bundle`, `name`, `slug`, `version`, ordered `apps:` (1–20 lines, each `publisher/slug@MAJOR.MINOR.PATCH`, no duplicate slugs), optional `groups:` — submit with `publish --marketplace` (no JS bundle upload).
 
 `flutics validate` parses and validates the manifest without a database (errors and warnings; unknown keys are hard errors with a dotted path such as `queries.list_items.limts`). `flutics publish --dry-run` prints the migration plan; always dry-run before changing existing tables. Publishing applies additive migrations; dropping or retyping columns, dropping tables, narrowing constraints, or dropping exports needs `--force`. A manifest version already published auto-bumps the patch version; an explicit version older than the newest published fails with `409 version X is older than the published Y`. Publishing typechecks SQL against the migrated schema. Publish editors/exporters before importers in the same workspace.
 
