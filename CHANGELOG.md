@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+- **GDPR (instance admins):** `GET /api/v1/admin/users/{id}/export` streams a zip of profile, memberships, token metadata, audit entries, and manifest-declared app rows with `user`-typed columns; `POST …/anonymize` revokes access, removes memberships, pseudonymizes the user row and audit metadata, and returns app tables that still reference the user id (`user.export` / `user.anonymize` audits).
+- **Supply chain:** Dependabot for Go, npm, Docker and GitHub Actions; Docker base images pinned by digest in `Dockerfile`, `Dockerfile.aio`, and `Dockerfile.cloud`.
+
 ### Changed
 - **Agent skills:** the pack has four Agent Skills — `flutics-app-builder` (manifests, RLS, queries/actions, `share_with` contracts, SDK UI, validate/publish), `flutics-testing-and-review` (Go/web/Playwright tests, security checklist, PR hygiene), `flutics-mcp-operator` (workspace operations, confirmations, audit) and `flutics-dolibarr-migration` (CSV migrations, load order, verification) — with install notes in `skills/README.md` and a Go hygiene test.
 
