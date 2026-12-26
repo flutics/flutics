@@ -7,7 +7,7 @@ Four Agent Skills give coding agents the verified Flutics model: manifests, secu
 | [flutics-app-builder](./flutics-app-builder/SKILL.md) | `flutics.yaml`, tables/RLS, SQL queries, actions, `share_with` contracts, SDK UI, validate/publish |
 | [flutics-testing-and-review](./flutics-testing-and-review/SKILL.md) | Go/web tests, Playwright E2E (1280x800 + 390x844), security checklist, lean PR review |
 | [flutics-mcp-operator](./flutics-mcp-operator/SKILL.md) | Operating a workspace through the platform MCP server, confirmations, audit logs |
-| [flutics-dolibarr-migration](./flutics-dolibarr-migration/SKILL.md) | Dolibarr CSV migrations, `apps/import`, load order, encoding edge cases, verification |
+| [flutics-dolibarr-migration](./flutics-dolibarr-migration/SKILL.md) | Dolibarr CSV migrations, `erp-import`, load order, encoding edge cases, verification |
 
 ## Install
 

@@ -1,6 +1,6 @@
 ---
 name: flutics-dolibarr-migration
-description: 'Guide Dolibarr ERP/CRM data migrations into Flutics apps - CSV preparation, `apps/import` run tracking, dependency-ordered loads, encoding/delimiter edge cases, idempotent upserts and post-import verification. Use when importing Dolibarr data or building migration tooling.'
+description: 'Guide Dolibarr ERP/CRM data migrations into Flutics apps - CSV preparation, `erp-import` run tracking, dependency-ordered loads, encoding/delimiter edge cases, idempotent upserts and post-import verification. Use when importing Dolibarr data or building migration tooling.'
 ---
 
 # Dolibarr to Flutics migration
@@ -9,7 +9,7 @@ Dolibarr data lands in Flutics app tables through the platform CSV import path. 
 
 ## Control panel and tools
 
-- Keep run state, dry-run counts, row errors and the user map (Dolibarr email/login → Flutics user) in the dedicated import app at **`apps/import`**. Credentials and raw dumps never belong in the manifest, git, or Flutics tables.
+- Keep run state, dry-run counts, row errors and the user map (Dolibarr email/login → Flutics user) in the dedicated import app (**`erp-import`** in the Dolibarr plan, kept outside this repo). Credentials and raw dumps never belong in the manifest, git, or Flutics tables.
 - The actual write path is `POST /api/v1/w/{ws}/apps/{slug}/tables/{table}/import` (raw CSV body, `apps:execute`, internal user only, up to 64 MB), SDK `tables.import(table, csv, { mapping, key, action, dryRun })`, or MCP `import_csv` (requires the app to set `agent: all`; JSON request body is capped at 12 MB, so split larger files). `import_csv` and the HTTP endpoint are equivalent; `<ImportButton>` is the same flow in UI. There is no `flutics import` CLI subcommand.
 - The target table needs a declared import action: `insert_data` for new rows, or `merge_data` with `upsert: true` and `key: [<column>]` for idempotent upserts. The `key` query/param must equal the action's single key column and must be `id` or a `unique` column. The action may declare `require: <group>` and argument validation; callers must hold that group. Actions with assertions, mutations, `after_commit`, emits, publishes, caches, audit, hook, or file arguments are rejected for import (400).
 - Rows run as the caller under RLS and per-row argument validation; external/anonymous users cannot import. Import commits in batches of 500; bad rows are skipped and reported in `errors` (first 100, 1-based data row numbers). A `dry_run` validates every row and RLS in one transaction and rolls everything back. `rows = written + failed`; `unmapped_headers` lists ignored columns; headers matching action args map automatically, otherwise pass `mapping: {"CSV header": "arg"}` (duplicate mappings rejected).
@@ -48,7 +48,7 @@ Keep historical documents exactly as Dolibarr computed them: carry original refs
 
 ## Post-import verification
 
-Run these checks after each dry run and real load, and record the results in `apps/import`:
+Run these checks after each dry run and real load, and record the results in `erp-import`:
 
 1. **Dry run first:** `dry_run=true` reports `rows`, `written`, `failed`, row errors and `unmapped_headers`. Fix mapping/encoding/action errors until `failed == 0` (or every failure is explained) and the expected headers are mapped.
 2. **Counts and reconciliation:** compare source counts per table/entity with Flutics counts (query under an admin/migration group and as a normal user to confirm RLS); check line totals vs header totals, payment allocations vs payments, and status/date/currency distributions.
