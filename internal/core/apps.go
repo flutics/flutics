@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"sort"
 	"strconv"
@@ -487,16 +488,13 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (_ *PublishResul
 		}
 	}
 	var bundleKey, bundleSum *string
+	pgStore := storage.IsPostgres(s.Store)
+	storeBundle := len(in.Bundle) > 0 && !pgStore
 	if len(in.Bundle) > 0 {
 		k := fmt.Sprintf("%s/%s/app.js", appID, version)
-		if storage.IsPostgres(s.Store) {
+		if pgStore {
 			if err := putBlobTx(ctx, tx, writeOrg, k, in.Bundle, "text/javascript"); err != nil {
 				return nil, errf(422, "store bundle: %v", pgMessage(err))
-			}
-		} else {
-			// shortcut: a rolled-back publish may leave an orphan object; retries overwrite the key.
-			if err := s.Store.Put(ctx, k, in.Bundle, "text/javascript"); err != nil {
-				return nil, errf(422, "store bundle: %v", err)
 			}
 		}
 		sum := sha256.Sum256(in.Bundle)
@@ -699,7 +697,21 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (_ *PublishResul
 	if err != nil {
 		return nil, err
 	}
+	// Write after the version row insert (which rejects duplicate versions)
+	// and just before commit so a failed publish cannot replace a committed bundle.
+	if storeBundle {
+		if err := s.Store.Put(ctx, *bundleKey, in.Bundle, "text/javascript"); err != nil {
+			return nil, errf(422, "store bundle: %v", err)
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
+		if storeBundle {
+			cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			if derr := s.Store.Delete(cleanupCtx, *bundleKey); derr != nil {
+				slog.WarnContext(cleanupCtx, "delete unpublished bundle failed", "key", *bundleKey, "err", derr)
+			}
+			cancel()
+		}
 		return nil, err
 	}
 	afterCommit()
