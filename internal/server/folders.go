@@ -178,7 +178,7 @@ func (s *Server) createFolderShare(c *Ctx) error {
 		return err
 	}
 	// A1: a share may never exceed the granter's own effective access. Phase 1
-	// has exactly one level ('operate') and granting already requires
+	// has exactly one level ('viewer') and granting already requires
 	// apps:update on the workspace, so the bound holds by construction.
 	// shortcut: when phase 2 adds finer levels, cap the granted level by the
 	// granter's own effective level here.
@@ -247,8 +247,8 @@ func (s *Server) revokeAppShare(c *Ctx) error {
 	return c.OK(map[string]any{"revoked": sh.ID})
 }
 
-// auditShare writes the audit row in the home workspace and, for workspace
-// subjects, a second row in the subject workspace (spec §8 test 8).
+// auditShare writes an audit row in the home workspace and, when the recipient
+// workspace is known, a second inbound row there (spec §8 test 8).
 func (s *Server) auditShare(c *Ctx, action string, sh *core.Share, folderID, appSlug string) {
 	meta := map[string]any{
 		"share_id":     sh.ID,
@@ -267,8 +267,19 @@ func (s *Server) auditShare(c *Ctx, action string, sh *core.Share, folderID, app
 		target = appSlug
 	}
 	s.Svc.Audit(c.R.Context(), c.WS.ID, c.P.UserID, "", action, target, meta)
-	if sh.SubjectType == "workspace" && sh.SubjectID != nil {
-		s.Svc.Audit(c.R.Context(), *sh.SubjectID, c.P.UserID, "", action+".inbound", c.WS.Slug, meta)
+	recipientWS := ""
+	switch sh.SubjectType {
+	case "workspace":
+		if sh.SubjectID != nil {
+			recipientWS = *sh.SubjectID
+		}
+	case "user":
+		if sh.SubjectID != nil {
+			recipientWS = s.Svc.UserRecipientWorkspaceID(c.R.Context(), *sh.SubjectID)
+		}
+	}
+	if recipientWS != "" && recipientWS != c.WS.ID {
+		s.Svc.Audit(c.R.Context(), recipientWS, c.P.UserID, "", action+".inbound", c.WS.Slug, meta)
 	}
 }
 

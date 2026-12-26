@@ -1536,7 +1536,7 @@ function WorkspaceGeneralAdmin() {
       <div className="srow">
         <div className="l">
           <b>Cross-workspace sharing</b>
-          <span>Off by default. Grants only the operate level to people, workspaces, groups or public links.</span>
+          <span>Off by default. Grants Viewer access to people, workspaces, groups or public links.</span>
         </div>
         <Switch on={!!sharing} onChange={saveSharing} disabled={sharing === null} />
       </div>

@@ -1048,8 +1048,8 @@ organization, not an ACL in phase 1: every workspace member who can read apps
 still sees the whole catalog. Workspace admins opt in to sharing per workspace
 (off by default) with the Cross-workspace sharing toggle under Workspace →
 General or `GET/PUT /api/v1/workspaces/{ws}/sharing-settings`; shared apps then
-appear under **Shared with me**. A share grants a single **operate**
-level — open the app and run its queries/actions under the app's own RLS — to a
+appear under **Shared with me**. A share grants **Viewer** access — open the
+app and run read-only queries under the app's own RLS — to a
 user, workspace, workspace group or public link; it never grants publish,
 delete, move or share management. Share rows live in `flutics.shares`
 (file-level and folder-level); `GET /api/v1/me/shared` returns a projection with

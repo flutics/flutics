@@ -167,7 +167,7 @@ func TestShareValidationOrderAndLifecycle(t *testing.T) {
 		sh, err = f.s.CreateShare(ctx, f.wsA.ID, f.owner.ID, &dir.ID, nil, "user", &f.alice.ID)
 		must(t, err)
 	}
-	if sh.Level == nil || *sh.Level != ShareLevelOperate {
+	if sh.Level == nil || *sh.Level != ShareLevelViewer {
 		t.Fatalf("level: %v", sh.Level)
 	}
 	if f.s.SharesEpoch(ctx, f.wsA.ID) != ep0+1 {
@@ -244,7 +244,7 @@ func TestSharesForUserProjection(t *testing.T) {
 		t.Fatalf("shared apps: %+v", shared)
 	}
 	sp := shared[0]
-	if sp.Slug != "notes" || sp.Level != ShareLevelOperate || sp.WorkspaceSlug != "ws-a" || sp.ViaName == "" {
+	if sp.Slug != "notes" || sp.Level != ShareLevelViewer || sp.WorkspaceSlug != "ws-a" || sp.ViaName == "" {
 		t.Fatalf("projection: %+v", sp)
 	}
 	// workspace-subject share reaches members of the subject workspace

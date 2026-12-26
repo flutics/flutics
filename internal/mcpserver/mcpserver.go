@@ -878,7 +878,7 @@ func jsonResult(v any) (*mcp.CallToolResult, any, error) {
 
 // compactApps merges a workspace catalog with apps shared with the caller.
 // A shared-only recipient has no catalog (the API answers 404), but still sees
-// their shares with shared_from and the effective operate level.
+// their shares with shared_from, level and can_execute.
 func compactApps(c *client.Client, workspace, query string) ([]map[string]any, error) {
 	apps, appsErr := c.AppsSearch(workspace, query)
 	if appsErr != nil {
@@ -933,6 +933,7 @@ func compactApps(c *client.Client, workspace, query string) ([]map[string]any, e
 		}
 		if level != "" {
 			row["level"] = level
+			row["can_execute"] = level != "viewer"
 		}
 		out = append(out, row)
 	}
