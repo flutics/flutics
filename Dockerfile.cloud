@@ -1,6 +1,6 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1@sha256:5ced2b5924f16646d161345ccad27201d92ad077c3037adeff7b630528fbf12
 # flutics-cloud: telemetry collector + release API (no cgo, no web assets).
-FROM golang:1.27-alpine AS go
+FROM golang:1.27-alpine@sha256:bb0124fdd77229d64a02467c0767f5b4f5909e3a16698c50044e5c9c972eddc5 AS go
 WORKDIR /src
 ENV GOTOOLCHAIN=local CGO_ENABLED=0
 ARG VERSION=0.0.0-dev
@@ -10,7 +10,7 @@ COPY cmd/ cmd/
 COPY internal/ internal/
 RUN go build -trimpath -ldflags="-s -w -X github.com/flutics/flutics/internal/version.Version=${VERSION}" -o /out/flutics-cloud ./cmd/flutics-cloud
 
-FROM alpine:3.21
+FROM alpine:3.21@sha256:2d8a11041a92082ba21e364dec73559ce44f1de69b60fa68315f6d3774e59117
 RUN apk add --no-cache ca-certificates && adduser -D -u 10001 flutics
 COPY --from=go /out/flutics-cloud /usr/local/bin/
 USER flutics

@@ -239,7 +239,9 @@ dispatch-only and runs three parallel jobs:
 | **Container** | `docker build`, Trivy image scan (fail on fixable HIGH/CRITICAL), CycloneDX SBOM uploaded as a workflow artifact |
 
 Go and npm dependencies are cached; newer runs on the same branch cancel in-flight
-workflows.
+workflows. [Dependabot](.github/dependabot.yml) opens weekly update PRs for Go,
+npm, Docker base images and GitHub Actions. Runtime Dockerfiles pin base images by
+digest.
 
 | Workflow | Trigger | What it does |
 | --- | --- | --- |
@@ -910,8 +912,17 @@ React Router links so modifier-clicks and “open in new tab” work natively.
   directory users are managed by the identity provider and return 409. Both
   public endpoints share the `POST /api/v1/auth/*` rate limit, and invalid or
   expired tokens return a generic 400 that does not reveal whether an account
-  exists. Issuing and redeeming are audit-logged (`user.password_reset`,
+  exists.   Issuing and redeeming are audit-logged (`user.password_reset`,
   `user.password_set`) without the token.
+- **User data export and anonymization (instance administrators):**
+  `GET /api/v1/admin/users/{id}/export` streams a zip of platform-held data for
+  one user (profile, memberships, API token metadata, related audit rows, and
+  rows in manifest-declared app tables where a `user`-typed column matches).
+  `POST /api/v1/admin/users/{id}/anonymize` revokes sessions and tokens, removes
+  workspace memberships, replaces PII on the user row, scrubs that email from
+  audit metadata, and returns a report of app tables that still reference the user
+  id for follow-up in the owning apps. Both routes are audited (`user.export`,
+  `user.anonymize`).
 - **Forgot password:** the sign-in page links to `/forgot-password`. The user
   enters an email and `POST /api/v1/auth/password-reset/request` always answers
   `{"ok": true}`, whether or not the address exists, is IdP-managed, or the

@@ -152,6 +152,9 @@
         <li class="checked">Admin workflow QA: Audit detail drawer opens, Users search and remove confirmation, custom roles editable/deletable from Roles, initial password honored when adding a user, re-adding a member keeps their roles, mobile-safe Groups/Events/Audit tables with error and no-match states; covered by <code>web/e2e/admin-workflows.spec.ts</code></li>
         <li class="checked">Audit log pagination and export page boundaries (no dropped rows); workspace audit date range uses start-of-day for <code>from</code></li>
         <li class="checked">Workspace data export: <code>POST /api/v1/workspaces/{ws}/export</code> zips manifest-declared app table CSVs for that workspace; rows are exported as the calling admin under RLS (app policies may hide rows the admin cannot read)</li>
+        <li class="checked">Per-app database concurrency limits (<code>FLUTICS_MAX_CONNS_PER_APP</code>, <code>FLUTICS_RESERVED_CONNS</code>) with <code>pool_exhausted</code> 503 (<a href="production-readiness.html#pr-16">PR-16</a>)</li>
+        <li class="checked">Dependabot and digest-pinned Docker base images (<a href="production-readiness.html#pr-12">PR-12</a> partial; SBOM on release images waits on PR-13)</li>
+        <li class="checked">GDPR-style user export and anonymization for instance administrators (<a href="production-readiness.html#pr-22">PR-22</a>)</li>
         <li><strong>Scheduled actions:</strong> jobs are queued actions (<code>queue: true</code>); nothing runs an action on a timer, so periodic work needs an outside caller. See <code>docs/app-events.md</code>.</li>
         <li><strong>Cache, queues and realtime:</strong> <code>cache:</code>, <code>queue:</code> and <code>realtime:</code> in the manifest, with <code>cache.get</code>, <code>queue.send</code> and <code>realtime.subscribe</code> in the SDK. Plan in <code>docs/plans/redis-sse.md</code>.</li>
       </ul>
@@ -166,11 +169,9 @@
         <li>Managed hosting, self-serve and scale (MH-4): metering, plan changes and the second cell after the concierge launch (<a href="managed-hosting.html">plan</a>) <a href="managed-hosting.html"><span class="tag p2">P2</span></a></li>
         <li>Verify storage against real AWS S3 and Cloudflare R2 <a href="production-readiness.html#pr-02"><span class="tag p0">PR-02</span></a></li>
         <li>Finish hardened production configuration: Mozilla Observatory grade A on staging, production compose template that never seeds (PR-03 remainder) <a href="production-readiness.html#pr-03"><span class="tag p0">PR-03</span></a></li>
-        <li>Finish the supply-chain gates: Dependabot for Go, npm, Docker and Actions, base images pinned by digest, SBOM and scan reports attached to release images (PR-12 remainder) <a href="production-readiness.html#pr-12"><span class="tag p0">PR-12</span></a></li>
-        <li>Connection pool limits per app (PR-16) <a href="production-readiness.html#pr-16"><span class="tag p1">PR-16</span></a></li>
+        <li>Attach SBOM and scan reports to release images (PR-12 remainder) <a href="production-readiness.html#pr-12"><span class="tag p0">PR-12</span></a></li>
         <li>External penetration test and security review, then the fixes it finds (PR-19) <a href="production-readiness.html#pr-19"><span class="tag p1">PR-19</span></a></li>
         <li>Semantic layer remainder: comparing visible cost rows with the <code>cost_runs</code> totals (the unallocated/missing-driver warnings, the <code>agent:</code> switch, cost-run audit and quota, and the native <code>schedule:</code> are built); v1 answers profit before labor and fixed costs (<a href="../docs/semantic-layer.md">design</a>)</li>
-        <li>GDPR-style user export and deletion (PR-22) <a href="production-readiness.html#pr-22"><span class="tag p2">PR-22</span></a></li>
         <li>Infrastructure as code and CI deploy for AWS (written guide in <code>docs/hosting/</code>) <a href="production-readiness.html#pr-13"><span class="tag p0">PR-13</span></a></li>
         <li>Run the hosting guide’s untested paths: Fly.io, Railway, Kubernetes on a cluster, CyberPanel’s UI, custom domains on Render</li>
         <li>Git push-to-deploy: cells deploy repository links from the control plane’s GitHub App. Remaining: a test against a real GitHub App, and a worker (or removal) for the <code>/hooks/git</code> stub <a href="production-readiness.html#pr-21"><span class="tag p2">PR-21</span></a></li>

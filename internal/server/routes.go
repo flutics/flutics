@@ -335,6 +335,8 @@ func (s *Server) buildRoutes() []Route {
 		// A password and the login identity it unlocks are instance-wide, so
 		// only instance administrators may issue a reset for any local user.
 		{"POST", "/api/v1/admin/users/{id}/password-reset", Session, InstanceAdmin, s.adminCreatePasswordReset},
+		{"GET", "/api/v1/admin/users/{id}/export", Session, InstanceAdmin, s.adminExportUserData},
+		{"POST", "/api/v1/admin/users/{id}/anonymize", Session, InstanceAdmin, s.adminAnonymizeUser},
 	}
 }
 
