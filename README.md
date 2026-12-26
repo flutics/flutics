@@ -577,8 +577,10 @@ tool call (same as PATs without a workspace binding). Re-consent updates scopes
 and revokes older tokens for that OAuth client.
 Each request builds a fresh MCP server bound to the caller, and tools call the
 same API handlers in-process, so RBAC, row-level security, rate limits (600/min
-per user for MCP) and audit events are identical to the CLI. It is stateless (no
-MCP session ids), so any instance behind a load balancer can answer any request.
+per user for MCP), per-token hourly agent budgets, and audit events match the
+REST agent API. It is stateless (no MCP session ids), so any instance behind a
+load balancer can answer any request; clients refresh tools with `tools/list`
+(stateless mode does not push `notifications/tools/list_changed`).
 Cross-origin `/mcp` requests that include a `Bearer` token are authenticated
 (cookie-less remote MCP clients); without a bearer, foreign origins are rejected.
 A missing token gets `401` with `WWW-Authenticate` and `resource_metadata` pointing

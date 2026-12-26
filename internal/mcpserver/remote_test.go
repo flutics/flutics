@@ -117,6 +117,9 @@ func TestRemoteMCPOverHTTP(t *testing.T) {
 	a, err := connect(instances[0], devTok)
 	must(t, err)
 	defer a.Close()
+	if caps := a.InitializeResult().Capabilities; caps.Tools == nil || caps.Tools.ListChanged {
+		t.Fatalf("stateless /mcp must not advertise tools listChanged: %+v", caps.Tools)
+	}
 	b, err := connect(instances[1], devTok)
 	must(t, err)
 	defer b.Close()

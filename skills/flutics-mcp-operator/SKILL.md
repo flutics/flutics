@@ -47,7 +47,7 @@ Read first, show the exact app/action/args and expected effect, and ask the user
 
 - `403 not_exposed`: item/app not exposed or caller lacks permission/scope/group/workspace switch. Do not retry blindly; report what is missing.
 - `409 confirmation_required`: ask the user, then re-call with explicit confirmation as above.
-- `429 rate_limited`: per-user MCP limit (600/min) or per-token hourly agent budget (default 600, configurable in **Settings → Workspace → Agent access**). Respect `Retry-After` / the retry hint rather than looping.
+- `429 rate_limited`: per-user MCP limit (600/min) or per-token hourly agent budget on **every** MCP tool (default 600/hour, configurable in **Settings → Workspace → Agent access**; same counter as REST `agent/call`). Respect `Retry-After` / the retry hint rather than looping.
 - `401 invalid_token`, `403` external user, `404` app/route (`MCP_SERVER_ENABLED=false`), `400` bad args or cursor. Never expose `content_url` to end users — use `url` (or `public_url` for anonymous public apps).
 
 ## Audit logs
