@@ -1,23 +1,38 @@
 ---
 name: flutics-app-builder
-description: Author flutics.yaml manifests and React/antd frontends for Flutics apps (tables, RLS, queries, actions, SDK). Use when building or changing app behavior or UI—not CLI publish or cross-app sharing (see flutics-cross-app, flutics-cli-publish).
+description: 'Build and change Flutics apps - flutics.yaml manifests, tables and RLS, SQL queries, actions, cross-app share_with/imports and cursors, React + antd SDK UI, validate and publish. Use for app code or manifest work.'
 ---
 
 # Flutics app builder
 
-Cross-app exports/imports and events: **flutics-cross-app**. CLI, MCP publish loop, and bundles: **flutics-cli-publish**.
+App code is a declarative `flutics.yaml` plus one React bundle in `src/main.tsx`; the platform owns the schema, runs SQL under the signed-in user (RLS), and serves the bundle in a sandboxed iframe. There is no server code; data access goes only through `@flutics/sdk`.
 
-## Layout
+Related skills: MCP operations `flutics-mcp-operator`, testing/review `flutics-testing-and-review`, Dolibarr imports `flutics-dolibarr-migration`.
 
-```
+## Layout and loop
+
+```text
 my-app/
-  flutics.yaml    # tables, RLS, queries, actions, optional exports/imports
+  flutics.yaml    # manifest: tables, RLS, queries, actions, imports/exports, ...
   src/main.tsx    # default-export a React component
 ```
 
-No server code. The platform creates schema, runs queries under the signed-in user (RLS), serves the bundle in a sandboxed iframe. Data only via `@flutics/sdk`.
+```bash
+flutics login [--url URL] [--token TOKEN] [--web] [--password-stdin] [--email EMAIL] [--workspace WS]
+flutics workspace use SLUG
+flutics init SLUG [--name NAME] [--dir DIR]
+flutics validate [DIR]
+flutics build [DIR]                       # writes dist/app.js
+flutics dev [DIR]                         # publish, then republish on change
+flutics publish [DIR] [--force] [--dry-run] [--workspace WS]
+flutics publish --git REPO [--ref REF] [--path SUBDIR]
+```
 
-Unknown YAML keys are rejected at parse time (`flutics validate`, publish), with a path like `queries.list_items.limts`. In flow maps (`{ ... }`), quote values that look like numbers or contain `:`.
+Environment: `FLUTICS_URL`, `FLUTICS_TOKEN`, `FLUTICS_WORKSPACE`, `FLUTICS_CONFIG_DIR`, `FLUTICS_PASSWORD` (non-interactive login; `--password-stdin` also works). Config is `~/.config/flutics/config.json` (mode `0600`).
+
+`flutics validate` parses and validates the manifest without a database (errors and warnings; unknown keys are hard errors with a dotted path such as `queries.list_items.limts`). `flutics publish --dry-run` prints the migration plan; always dry-run before changing existing tables. Publishing applies additive migrations; dropping or retyping columns, dropping tables, narrowing constraints, or dropping exports needs `--force`. A manifest version already published auto-bumps the patch version; an explicit version older than the newest published fails with `409 version X is older than the published Y`. Publishing typechecks SQL against the migrated schema. Publish editors/exporters before importers in the same workspace.
+
+## Manifest example
 
 ```yaml
 manifest: 1
@@ -29,14 +44,15 @@ category: IT
 color: "#6366f1"
 toolchain: "2026.10"            # must be quoted; YAML reads 2026.10 as a number
 owners: [group:it]
+agent: read                     # default: read (queries only); all | read | none
 
-access:                         # optional; for external/public sharing (docs/external-access.md)
+access:                         # optional external/public sharing
   external: true
   public: true
-  # link_check: <query id>     # optional: query that must return a row for the capability link
+  # link_check: <query id>      # query must return a row for a capability link (allow_anonymous: true)
 
-permissions: []
-groups: []
+permissions: []                 # supported: microphone, integrations:send
+groups: []                      # declared org groups, if needed
 
 imports:
   - crm.companies
@@ -75,13 +91,14 @@ tables:
 
 queries:
   - id: list_reviews
+    description: List vendor reviews, optionally filtered by risk.
     allow_external: false
     allow_anonymous: false
     sql: |
       select r.id, r.vendor, r.risk, r.score, r.due, u.name as reviewer
       from reviews r left join flutics_users u on u.id = r.reviewer_id
       where (:risk is null or r.risk = :risk)
-      order by r.due nulls last
+      order by r.due nulls last, r.id
       limit :limit
     args:
       risk:  { type: enum, ref: reviews.risk, optional: true }
@@ -106,6 +123,7 @@ queries:
 
 actions:
   - id: create_review
+    description: Create a review assigned to the signed-in user.
     kind: insert_data
     table: reviews
     args:
@@ -115,6 +133,7 @@ actions:
     rate_limit: 30/min
 
   - id: update_review
+    description: Update a review.
     kind: merge_data
     table: reviews
     args:
@@ -126,6 +145,8 @@ actions:
   - id: issue_review
     kind: transaction
     require: compliance
+    description: Close a review atomically with version checking.
+    agent: { enabled: true, confirm: true }
     args:
       id: { type: uuid, required: true }
       expected_version: { type: int, required: true }
@@ -157,87 +178,71 @@ actions:
     rate_limit: 10/min
 ```
 
-## Rules
+Unknown YAML keys are rejected at parse time. In flow maps (`{ ... }`), quote values that look like numbers or contain `:`.
 
-- **Column types:** `text`, `int`, `bigint`, `number`, `numeric(p,s)` (quoted), `boolean`, `date`, `timestamp`, `uuid`, `json`, `enum` (`values`), `user`, `ref` (`table`, optional `on_delete: cascade`).
-- **RLS helpers:** `current_user_id()`, `current_user_email()`, `has_group('slug')`. Views: `flutics_users`, `flutics_groups`, `flutics_group_members` (workspace-scoped).
-- **Queries:** `:named` params only; declare every arg with `type` or `ref: table.column`. Optional args are NULL — use `(:x is null or col = :x)`. `:user_id` / `:user_email` from session. One read-only statement; no DDL/`set`/other schemas. Publishing typechecks SQL against migrated schema.
-- **Destructive changes:** dropping/retyping columns needs `flutics publish --force`. `rename_from` renames in place; pair `migrate` / `post_migrate` (`{schema}` in SQL) and `hooks` (idempotent, reapplied each publish).
-- **Webhooks:** hosts must be on the allowlist, enforced when the webhook runs (`FLUTICS_WEBHOOK_ALLOWLIST`, Settings → Allowlists). `request.url`: `{{args.*}}`, `{{user.*}}`, `{{app.slug}}`, `{{secret:name}}` (must be declared under top-level `secrets:`; values live in the vault). `call_webhook` returns `status`, `content_type`, `body` (JSON or text), capped by `FLUTICS_WEBHOOK_MAX_BODY_BYTES`. Signed outbound: `Flutics-Signature`. Inbound: `hook: {secret: name}` on an action → `POST …/hooks/{id}` with HMAC; caller is `current_user_kind() = 'hook'` **with no user**, so write the action as a SECURITY DEFINER SQL function call or give the tables an insert policy for that kind. Hook actions cannot be exported or use `allow_anonymous`/`allow_external`. Declared secrets must exist in vault unless `optional: true`.
-- **Transactions:** `sequences:`, `state_machines:` + `transition`, `audit.event`, `after_commit` webhooks/email (same steps as `schedules:`). Email/webhook retries ~7.5h; dedupe on `Flutics-Delivery`. `optional: true` webhook skips when secret unset.
-- **Meta DMs:** `integrations: [{provider: meta, action: inbound}]`; `permissions: [integrations:send]`; SDK `connectMeta`, `sendMetaMessage`, etc.
+## Manifest rules
 
-## Agent access
+- **Columns:** `text`, `int`, `bigint`, `number`, `numeric(p,s)` (quoted), `boolean`, `date`, `timestamp`, `uuid`, `json`, `enum` (`values`), `user`, `ref` (`table`, optional `on_delete: cascade`), `file` (upload). Platform columns (`id`, `created_at`, `created_by`, `updated_at`, `updated_by`, `deleted_at`, `deleted_by`) are added automatically and must not be declared. Defaults: `$user_id`, `$user_email`, `$now`, `$today`, or a literal.
+- **RLS:** every table needs `rls.select/insert/update/delete` predicates (missing policies hide rows and deny writes). Expressions are validated, single expressions (no semicolons) and may only reference this app's tables, imported views, and `flutics_users`, `flutics_groups`, `flutics_group_members`. Helpers: `current_user_id()`, `current_user_email()`, `current_user_kind()`, `has_group('slug')`, `flutics_rt.link_token_hash()`. Writes distinguish 403 `forbidden` (RLS) from 404 `not_found`.
+- **Queries:** single read-only `SELECT` with `:named` args; declare every arg with `type` or `ref: table.column` (arg types/defaults inherit from columns when omitted). Optional args are NULL when omitted: use `(:x is null or col = :x)`. `:user_id` / `:user_email` are session-injected. No schema-qualified names, no DDL/DML/multi-statement, no `FOR UPDATE` (except transaction assertions), and no dangerous/denying functions (`pg_*`, `set_config`, sequence functions, `current_setting`, catalog introspection, etc.). Defaults: `rate_limit` `120/min` (warning if omitted); `limits` allows `max_rows` 1–10000, `max_bytes` 1–10 MiB, `timeout` up to `30s`.
+- **Actions:** `kind` is `insert_data`, `merge_data`, `delete_data`, `call_webhook`, or `transaction`. Args map to table columns; keys default to `[id]` for `merge_data`/`delete_data`. Action arg defaults/types inherit from columns. Default `rate_limit` is `60/min`. `delete_data` archives a row and the system purges it after 30 days. `require:` limits an action to a workspace group slug.
+- **Transactions:** `kind: transaction` uses `assertions` (SELECT ... with `error: {code, message}` and optional `for update`) then ordered `mutations` (`sequence.next`, `insert`, `merge`, `update`, `delete`, `transition`; update/delete support `optional: true`, `set` supports `{increment: N}`), optional `audit: {event, payload}` and `after_commit` steps. Define top-level `sequences:` with a mask like `FA{yy}{mm}-{0000}` and `state_machines:` for `transition`.
+- **Webhooks:** `call_webhook` `request.method` is `GET/POST/PUT/PATCH/DELETE`, URL must be https (http only warns for dev) or `{{secret:name}}`, host must be on the runtime allowlist (Settings → Allowlists / `FLUTICS_WEBHOOK_ALLOWLIST`). Template placeholders: `{{args.*}}`, `{{user.*}}`, `{{app.slug}}`, `{{secret:name}}`; declared top-level `secrets:` must exist in the vault unless `optional: true`. Returns `status`, `content_type`, `body` (capped by `FLUTICS_WEBHOOK_MAX_BODY_BYTES`); signing adds `Flutics-Signature`. Signed inbound hooks: `hook: { secret: name }` on an action, `POST …/hooks/{id}`; caller is `current_user_kind() = 'hook'` with no user, so use a SECURITY DEFINER SQL function or add an RLS insert policy for `hook`. Hook actions cannot be exported or use `allow_anonymous`/`allow_external`.
+- **Uploads:** runtime uploads need top-level `uploads.enabled: true` and a slot with `mime_types` + `max_bytes` + at least one of `allow_internal` / `allow_external` / `allow_anonymous`; `max_files_per_actor` defaults to 100, retention defaults to `24h`. Slot keys are field names or `action.field`.
+- **Schedules:** top-level `schedules:` `{ name, cron | every (>= 1m), action, groups, args }`, UTC, runs with only declared groups (no user); missed runs are skipped; make actions idempotent.
+- **Cache / realtime / queue:** `cache: [{name, ttl, shared?}]` (frontend `cache.get`; actions `caches:`; 50 entries/action, 16 KiB/value, 1000 keys/app); `realtime:` channels with `publishes:` on actions (`realtime.subscribe`; 50 messages/action, 8 KiB each); `queue: true` on an action (`queue.send(id, args, {dedupeKey})`; 16 KiB args, no file args, 60/min/user/app).
+- **Reports, links, search:** `aggregate:` queries compile to SELECTs (group_by, day/week/month `bucket`, `metrics` count/sum/avg/min/max, `filters`; imported table requires `columns:`). `links:` maps record type to `"/path/{id}"`; `search: { query: <id> }` query needs a text arg `q` and returns `type, id, title, subtitle?`. SDK: `openRecord`, `recordHref`, `search`.
+- **Snowflake:** `connections: [{name, kind: snowflake}]`; query `connection:`, optional `role`/`warehouse`/`database`/`schema`; one read-only SELECT/WITH; actions cannot target a connection; handle `snowflake_auth_required`.
+- **Meta:** `integrations: [{provider: meta, action: <hook action>}]`; `permissions: [integrations:send]` for `connectMeta`, `listMetaConnections`, `disconnectMeta`, `sendMetaMessage`.
+- **Schema changes:** `rename_from` renames in place; `migrate` / `post_migrate` SQL arrays use `{schema}` placeholder; `hooks` are idempotent SQL reapplied each publish. Destructive changes require `publish --force`.
 
-Default **read-only** (queries exposed, actions denied). `agent: all | read | none`; per-item `agent: true|false`. Tool names `<app-slug>__<id>`; colliding query/action id gets `_action` suffix. Descriptions become JSON Schema hints; `flutics validate` warns on missing descriptions. Paged queries need top-level `order by` with unique tiebreaker (`created_at, id`). `agent: {confirm: true}` for destructive runs. `403 not_exposed`: need exposure + workspace agent writes + `agent:write` scope. Imported exported actions: both apps must allow agent access.
+## Cross-app contracts (`exports`, `imports`, `share_with`)
 
-```yaml
-agent: read
-
-queries:
-  - id: my_open_deals
-    description: Deals I own that are still open
-    sql: "select id, name from deals where stage = 'open' order by name"
-
-actions:
-  - id: delete_deal
-    kind: delete_data
-    table: deals
-    agent: false
-    args: { id: {} }
-```
-
-`delete_data` archives then purges after 30 days.
-
-## Schedules
-
-Top-level `schedules:` (UTC, no user; action runs with `groups` only; missed run skipped; idempotent actions):
+Tables are private unless `visibility: private|protected|public` (a table with `protected`/`public` is exported read-only under its table name), or declared in `exports:`. Export view names must match `^[a-z][a-z0-9_]*_v[0-9]+$`, declare a stable `columns:` contract, have parameterless read-only `sql:`, and `visibility`; optional `share_with: [app:<slug>, workspace:<slug>]` only applies to `protected`. Action exports use `kind: action`, `name` equal to an action id, no `sql`/`columns`.
 
 ```yaml
-schedules:
-  - { name: crm_reminders, cron: "0 7 * * 1-5", action: send_reminders, groups: [sales], args: { window_days: 3 } }
+# exporter: crm
+tables:
+  companies:
+    visibility: protected
+    share_with: [app:revenue-report]
+    columns: { name: text }
+    rls: { select: "true" }
+exports:
+  - name: deals_v1
+    visibility: protected
+    share_with: [app:revenue-report, workspace:acme-finance]
+    sql: |
+      select d.id, d.title, d.stage, d.amount, c.name as company
+      from deals d join companies c on c.id = d.company_id
+    columns: { id: uuid, title: text, stage: text, amount: number, company: text }
+  - name: create_deal
+    kind: action
+    visibility: protected
+    share_with: [app:revenue-report]
 ```
-
-Exactly one of `cron` (5 fields) or `every` (≥ `1m`).
-
-## Cache, realtime, queue
 
 ```yaml
-cache:
-  - { name: rates, ttl: 10m }
-  - { name: fx, ttl: 1m, shared: true }
-realtime:
-  - name: deal
-    key: true
-    authorize: select 1 from deals where id = :key::uuid
+# importer: revenue-report
+imports:
+  - crm.deals_v1
+  - crm.create_deal
 ```
 
-- **cache:** frontend `cache.get(ns, key)` (signed-in internal only). Actions `caches:` SQL → rows `key`/`value` (not on `call_webhook`). Limits: 50 entries/action, 16 KiB/value, 1000 keys/app.
-- **realtime:** `publishes:` on actions; `realtime.subscribe(channel, { key, onMessage, onResync, onError })`. At-most 50 messages/action, 8 KiB each; `require:` / `authorize` on channels.
-- **queue:** `queue: true` on action; `queue.send(id, args, { dedupeKey })` — 16 KiB args, no file args, 60/min/user/app.
+- Imports are `<app-slug>.<export_id>`. Cannot import self, duplicate an import, or collide with a table/import name. Imported views are read-only (`SELECT`); writes go through exported actions. RLS applies on the exporter view. Cross-app actions audit `action.import_call`.
+- `public` lets any app in the same workspace import; other workspaces need a grant. `protected` requires an approved grant to the importing app or workspace; `share_with` auto-approves its targets on exporter publish and removes stale manifest-sourced grants. `private` is never importable.
+- Publish contracts: changing an imported view's `columns`/contract fails publish (422 `export ... contract changed; imported by app(s): ...`); publish a new export name (`deals_v2`), move importers, then drop `deals_v1`. Dropping an imported export fails (`cannot drop export ...`). Deleting an imported app fails 409 (`app is imported by: ...`). Importer publish fails if the exporter is missing in the same workspace, the export is missing, or private. Order exporter first, then importer. Keep imports a one-way DAG; cycles are not rejected but block ordered publish/delete.
+### Events between apps
 
-## Uploads, imports, Snowflake, links
+Emit on `transaction`/data actions with `emits: [{type: "<app-slug>.<name>.v<N>", required: [...], sql: ...}]`; each result row emits one event (`subject`, `correlation_id`, `dedupe_key`, `data`). Consume with `subscribes: [{on: <type>, action: <exported action>, for_each?, only?, groups?, args?}]`; placeholders `{{event.*}}`, `{{data.*}}`, `{{item.*}}`, `{{uuid:a,b}}`; at-least-once delivery, handler must be idempotent (`DUPLICATE`/`ALREADY_APPLIED` are success).
 
-- **uploads:** required for runtime uploads; slot mime/extension/size limits; signed GET downloads are attachment-only except safe image/pdf/audio/video types.
-- **Snowflake:** `connections: [{name, kind: snowflake}]`; query `connection:`, optional `role`/`warehouse`/`database`/`schema`; OAuth per user; one SELECT/WITH; no actions on connection. Handle `snowflake_auth_required`.
-- **links / search:**
+## Agent exposure
 
-```yaml
-links:
-  contact: "/contacts/{id}"
-search:
-  query: search_all
-queries:
-  - id: search_all
-    sql: select 'contact' as type, id::text as id, name as title, email as subtitle from contacts where name ilike '%' || :q || '%' order by name limit 10
-    args: { q: { type: text, required: true, max_length: 100 } }
-```
-
-SDK: `openRecord`, `recordHref`, `search`, `openRecord` on results.
+Default is read-only (`agent: read`): queries exposed, actions denied. Set top-level `agent: all | read | none`, and per query/action `agent: true|false` or `{ enabled: true|false, confirm: true }`. Descriptions become MCP hints (and arg `description`s); `flutics validate` warns on missing descriptions and on exposed queries without a top-level `order by`. Agent-paged queries need a top-level `order by` with a unique tiebreaker (`created_at, id`); unordered queries return one truncated page. Imported actions require both apps to allow agent access. `agent: { enabled: true, confirm: true }` (or workspace "Confirm destructive actions") requires explicit confirmation before a write.
 
 ## Frontend SDK
 
-Allowed imports: `react`, `react-dom`, `antd`, `@ant-design/icons`, `dayjs`, `@flutics/sdk` only.
+Allowed imports: `react`, `react-dom`, `antd`, `@ant-design/icons`, `dayjs`, `@flutics/sdk` only. No direct network access (CSP allows only Flutics API), no extra npm packages, no `<a download>`, no `window.prompt`/`alert`/`confirm` (use antd `Modal`/`Popconfirm`/`message`). Assets imported are inlined; no external fonts/CDNs.
 
 ```tsx
 import { useQuery, useAction, toast, Link, useAppRoute, navigateApp, files } from '@flutics/sdk';
@@ -247,20 +252,18 @@ const act = useAction('create_review');
 await files.save(bytes, { filename: 'report.pdf', contentType: 'application/pdf' });
 ```
 
-- No direct network (CSP → Flutics API only). No `<a download>`, `window.prompt`/`alert`/`confirm` — use antd `Modal`/`Popconfirm`/`message`.
-- `query` / `action` throw `FluticsError`. Shell routing: `useAppRoute`, `Link`, `navigateApp` (`/w/{ws}/apps/{slug}/…`).
-- Also: `comments.*`, `tables.import`/`exportCsv`, `ImportButton`/`ExportButton`, `DownloadPdf`, `<Metric>`, `<Chart>`, `cache`, `realtime`, `queue`.
+- `useQuery(id, args?)` / `useAction(id)` call declared queries/actions; failures throw `FluticsError` (`status`, `detail`). Shell routing: `useAppRoute`, `Link`, `navigateApp` (`/w/{ws}/apps/{slug}/...`). Also `comments.*`, `tables.import`/`exportCsv`, `ImportButton`/`ExportButton`, `DownloadPdf`, `<Metric>`, `<Chart>`, `cache`, `realtime`, `queue`.
+- Design: start from antd; one layout pattern per screen with its own route; max width ~1280px data / ~720px forms; 4px spacing grid; use `theme.useToken()` and verify light and dark mode. Loading `Skeleton`; empty `Empty` + one action; errors `Alert` + retry; touch targets >= 40px; no filler copy; demo data uses neutral names and `example.com`.
 
-## Design guidelines (condensed)
+## Publish errors and pitfalls
 
-Start from antd; one layout pattern per screen with its own route. Max width ~1280px data / ~720px forms; 4px spacing grid; `theme.useToken()` for colors (light+dark required). Patterns: dashboard (KPI `Card`s), list/detail (`Table` + `/item/:id`), steps (`Steps` + `/step/:n`), board columns, public landing (hero + one CTA). Loading: `Skeleton`; empty: `Empty` + one action; errors: `Alert` + retry. Navigation via `Link`/`useAppRoute`; touch targets ≥40px. No filler copy; demo uses neutral names and `example.com`. Assets via `import` → data URLs; no external fonts/CDNs. Public apps: `allow_anonymous` + rate limits + tight RLS.
-
-## Common pitfalls
-
-- Unknown YAML keys → hard fail with dotted path.
-- Unquoted `toolchain` / numeric-looking flow-map values.
-- Destructive schema without `--force`.
-- Webhook host not on allowlist; missing vault secret blocks publish (unless `optional: true`).
-- Queries without stable `order by` break paging.
-- Hook actions need DEFINER SQL or RLS for `hook` kind — no session user.
-- iframe: no extra npm packages, no arbitrary fetch, no `<a download>`.
+| Symptom | Fix |
+|---|---|
+| `queries.list_items.limts: unknown key` | typo/unknown YAML key; dotted path names it |
+| `toolchain` parsed as number / flow-map value mangled | quote `toolchain: "2026.10"` and numeric/colon flow values |
+| destructive publish blocked | `flutics publish --dry-run`, then `--force` only when intentional |
+| publish blocked on secret | declare value in vault (Settings → Secrets) or set `optional: true` |
+| `403 webhook host ... is not in the webhook allowlist` | add host in Settings → Allowlists |
+| `version X is older than the published Y` | bump semver (or remove explicit version to auto-bump) |
+| `no app named` / `export is private` / contract changed / imported by | publish exporter first; use a new `_vN` export; do not delete imported apps/exports |
+| exposed agent query paging skips/repeats | add top-level unique `order by` |

@@ -17,7 +17,7 @@ func TestIssueLine(t *testing.T) {
 	}
 }
 
-// Hard-coded mirror of the commands in skills/flutics-cli-publish/SKILL.md; update both together.
+// Hard-coded mirror of the CLI command switch in main.go; update both together.
 func TestUsageListsVerifiedCLICommands(t *testing.T) {
 	for _, word := range []string{
 		"login", "logout", "whoami", "workspace", "use", "workspaces", "init",
