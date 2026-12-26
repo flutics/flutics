@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"strings"
 	"time"
@@ -312,14 +313,41 @@ func (s *Server) agentUpload(c *Ctx) error {
 
 // spendAgentBudget counts one tool call against the token's hourly budget.
 func (s *Server) spendAgentBudget(c *Ctx, settings core.AgentSettings) error {
+	if mcpLoopbackFrom(c.R.Context()) {
+		return nil // MCP ToolHook.Before already charged this call
+	}
+	return s.spendAgentBudgetForPrincipal(c.R.Context(), c.P, settings)
+}
+
+func (s *Server) spendAgentBudgetForPrincipal(ctx context.Context, p *Principal, settings core.AgentSettings) error {
 	budget := settings.BudgetPerHour
 	if budget <= 0 {
 		budget = core.DefaultAgentSettings().BudgetPerHour
 	}
-	if !s.Svc.Limiter.Allow(c.R.Context(), core.AgentBudgetKey(c.P.UserID, agentTokenID(c.P)), budget, time.Hour) {
+	if !s.Svc.Limiter.Allow(ctx, core.AgentBudgetKey(p.UserID, agentTokenID(p)), budget, time.Hour) {
 		return &core.Error{Status: 429, Code: "rate_limited", Msg: "agent tool budget exceeded (retry after an hour)", RetryAfter: 3600}
 	}
 	return nil
+}
+
+func (s *Server) agentSettingsForMCP(ctx context.Context, p *Principal, workspaceSlug string) (core.AgentSettings, error) {
+	wsID := ""
+	if workspaceSlug != "" {
+		if ws, err := s.Svc.GetWorkspace(ctx, workspaceSlug); err == nil {
+			wsID = ws.ID
+		}
+	}
+	if wsID == "" && p != nil {
+		if p.Token != nil && p.Token.WorkspaceID != nil {
+			wsID = *p.Token.WorkspaceID
+		} else if p.OAuth != nil && p.OAuth.WorkspaceID != nil {
+			wsID = *p.OAuth.WorkspaceID
+		}
+	}
+	if wsID == "" {
+		return core.DefaultAgentSettings(), nil
+	}
+	return s.Svc.GetAgentSettings(ctx, wsID)
 }
 
 // trimAgentResult keeps one tool result under the configured byte cap and

@@ -46,16 +46,25 @@ func (s *Server) mcpHTTP(root func() http.Handler) http.Handler {
 		if c == nil {
 			return nil
 		}
+		// Tool handlers do not inherit request context values; bind the principal here.
+		p, _ := r.Context().Value(mcpPrincipalKey{}).(*Principal)
+		q := r.URL.Query()
+		wsQuery := q.Get("workspace")
 		hook := &mcpserver.ToolHook{
 			Before: func(ctx context.Context, info mcpserver.CallInfo) error {
-				p, _ := ctx.Value(mcpPrincipalKey{}).(*Principal)
 				if p == nil {
 					return nil
 				}
-				return s.Svc.EnforceMCPQuota(ctx, p.UserID)
+				if err := s.Svc.EnforceMCPQuota(ctx, p.UserID); err != nil {
+					return err
+				}
+				settings, err := s.agentSettingsForMCP(ctx, p, wsQuery)
+				if err != nil {
+					return err
+				}
+				return s.spendAgentBudgetForPrincipal(ctx, p, settings)
 			},
 			After: func(ctx context.Context, info mcpserver.CallInfo, err error) {
-				p, _ := ctx.Value(mcpPrincipalKey{}).(*Principal)
 				if p == nil {
 					return
 				}
@@ -75,8 +84,7 @@ func (s *Server) mcpHTTP(root func() http.Handler) http.Handler {
 				s.Svc.Audit(ctx, "", p.UserID, "", "mcp.tool", info.Tool, meta)
 			},
 		}
-		q := r.URL.Query()
-		return mcpserver.NewRemote(version.Version, c, hook, q.Get("workspace"), q.Get("tools"))
+		return mcpserver.NewRemote(version.Version, c, hook, wsQuery, q.Get("tools"))
 	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true,
 		// The SDK rejects non-loopback Host headers when the connection arrives on a
 		// loopback address, which is every request behind a local reverse proxy. Every

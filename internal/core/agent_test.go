@@ -142,3 +142,16 @@ func TestAgentPagingRequiresOrderBy(t *testing.T) {
 		t.Fatalf("unordered query should be one truncated page: %+v", res)
 	}
 }
+
+func TestAgentBudgetKeySeparatesTokens(t *testing.T) {
+	u := "user-1"
+	if AgentBudgetKey(u, "t-a") == AgentBudgetKey(u, "t-b") {
+		t.Fatal("different token ids must not share a limiter key")
+	}
+	if AgentBudgetKey(u, "") == AgentBudgetKey(u, "") {
+		// session-style (no token id) uses user key
+	}
+	if AgentBudgetKey(u, "") != "agent:user:"+u {
+		t.Fatalf("empty token id: %q", AgentBudgetKey(u, ""))
+	}
+}

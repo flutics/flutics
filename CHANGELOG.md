@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- **MCP:** per-token hourly agent budgets apply to every remote MCP tool call (same `agent:token:` limiter and `429`/`Retry-After` as REST agent endpoints); stateless `/mcp` advertises `tools.listChanged: false` because it cannot push list-changed notifications (tool lists still refresh on each `tools/list`; `flutics_apps_changed` NOTIFY keeps the server cache coherent).
 - **GDPR (instance admins):** `GET /api/v1/admin/users/{id}/export` streams a zip of profile, memberships, token metadata, audit entries, and manifest-declared app rows with `user`-typed columns; `POST …/anonymize` revokes access, removes memberships, pseudonymizes the user row and audit metadata, and returns app tables that still reference the user id (`user.export` / `user.anonymize` audits).
 - **Supply chain:** Dependabot for Go, npm, Docker and GitHub Actions; Docker base images pinned by digest in `Dockerfile`, `Dockerfile.aio`, and `Dockerfile.cloud`.
 

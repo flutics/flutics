@@ -219,7 +219,15 @@ var errNoFS = errors.New("dir is not available over HTTP: pass the file contents
 
 func build(version string, opts buildOpts, conn func(w string) (*client.Client, string, error), hook *ToolHook) *mcp.Server {
 	remote := opts.remote
-	s := mcp.NewServer(&mcp.Implementation{Name: "flutics", Version: version}, &mcp.ServerOptions{Instructions: instructions})
+	serverOpts := &mcp.ServerOptions{Instructions: instructions}
+	// Streamable HTTP is stateless: no long-lived session to push
+	// notifications/tools/list_changed. Do not advertise listChanged.
+	if remote {
+		serverOpts.Capabilities = &mcp.ServerCapabilities{
+			Tools: &mcp.ToolCapabilities{ListChanged: false},
+		}
+	}
+	s := mcp.NewServer(&mcp.Implementation{Name: "flutics", Version: version}, serverOpts)
 	mode := opts.tools
 	if mode == "" {
 		mode = "both"
