@@ -12,6 +12,7 @@ type SharedApp = {
   version?: string;
   folder_path?: string;
   level: string;
+  can_execute?: boolean;
   via_name: string;
   workspace: string;
   url: string;
@@ -45,7 +46,8 @@ export function Shared() {
               </div>
             </div>
             <div className="d">
-              <span className="tg b">{s.level === 'viewer' ? 'Viewer' : s.level}</span> Open and run read-only queries, bounded by the app's own RLS. No actions, publish, delete or move.
+              <span className="tg b">{s.level === 'viewer' ? 'Viewer' : s.level}</span>{' '}
+              {s.can_execute ? 'Read-only queries plus opted-in actions.' : 'Read-only queries only.'} No publish, delete, move or share management.
             </div>
             <div className="f">
               <span className="v">v{s.version || ''}</span>

@@ -981,7 +981,7 @@ func (s *Service) execAction(ctx context.Context, rt *appRuntime, a *manifest.Ac
 	}
 	cols := columnNamesFromSets(keys, sets)
 	rowID := rowIDFromResult(res)
-	s.AuditActionMutation(ctx, rt.WorkspaceID, id.UserID, rt.Slug, a.ID, t.Name, rowID, cols, "ok", 0)
+	s.AuditActionMutation(ctx, rt.WorkspaceID, id.UserID, rt.AppID, rt.Slug, a.ID, t.Name, rowID, cols, "ok", 0, id)
 	return res, nil
 }
 

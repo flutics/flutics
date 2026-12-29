@@ -122,7 +122,7 @@ func TestShareRoutesAuthorityAndAudit(t *testing.T) {
 	}
 	// unknown subject_type -> 400
 	if st := builder.do("POST", "/api/v1/workspaces/ws-a/folders/"+bf.ID+"/shares",
-		map[string]any{"subject_type": "team", "subject_id": outsiderID}, nil); st != 400 {
+		map[string]any{"subject_type": "bogus", "subject_id": outsiderID}, nil); st != 400 {
 		t.Fatalf("bad subject_type: %d", st)
 	}
 	// workspace-subject share writes audit rows in BOTH workspaces

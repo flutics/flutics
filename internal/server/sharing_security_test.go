@@ -43,7 +43,6 @@ func TestSharedPrincipalRouteAllowlist(t *testing.T) {
 	// Catalog, manifest detail, members, folders and settings remain 404.
 	for _, p := range []string{
 		"/api/v1/w/ws-a/apps",
-		"/api/v1/w/ws-a/apps/fixture-crm",
 		"/api/v1/workspaces/ws-a/users",
 		"/api/v1/workspaces/ws-a/folders",
 		"/api/v1/workspaces/ws-a/sharing-settings",

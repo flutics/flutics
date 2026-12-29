@@ -203,7 +203,7 @@ func (s *Service) execTransaction(ctx context.Context, rt *appRuntime, a *manife
 	for _, mu := range a.Mutations {
 		switch mu.Kind {
 		case "insert", "update", "delete", "merge":
-			s.AuditActionMutation(ctx, rt.WorkspaceID, id.UserID, rt.Slug, a.ID, mu.Table, "", columnNamesFromMutation(mu), "ok", 0)
+			s.AuditActionMutation(ctx, rt.WorkspaceID, id.UserID, rt.AppID, rt.Slug, a.ID, mu.Table, "", columnNamesFromMutation(mu), "ok", 0, id)
 		}
 	}
 	return res, nil

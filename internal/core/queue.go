@@ -34,8 +34,13 @@ func (s *Service) queueIdentity(ctx context.Context, rt *appRuntime, a *manifest
 	if err != nil {
 		return nil, err
 	}
-	if !perms.Has(rbac.AppsExecute) && !s.UserShareCanExecuteOnApp(ctx, u.ID, rt.AppID) {
-		return nil, errf(403, "missing permission %s", rbac.AppsExecute)
+	if !perms.Has(rbac.AppsExecute) {
+		if !s.UserShareCanExecuteOnApp(ctx, u.ID, rt.AppID) {
+			return nil, errf(403, "missing permission %s", rbac.AppsExecute)
+		}
+		if !a.AllowShared {
+			return nil, errf(403, "action %q does not allow shared access", a.ID)
+		}
 	}
 	id, err := s.LoadIdentityForUser(ctx, u, rt.WorkspaceID)
 	if err != nil {

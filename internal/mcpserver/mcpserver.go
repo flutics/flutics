@@ -933,7 +933,11 @@ func compactApps(c *client.Client, workspace, query string) ([]map[string]any, e
 		}
 		if level != "" {
 			row["level"] = level
-			row["can_execute"] = level != "viewer"
+		}
+		if v, ok := m["can_execute"].(bool); ok {
+			row["can_execute"] = v
+		} else if level != "" {
+			row["can_execute"] = false
 		}
 		out = append(out, row)
 	}

@@ -89,6 +89,7 @@ type BuildInput struct {
 	Apps     []App
 	Pinned   map[string]bool // pinned app slugs (shell sidebar)
 	Mode     string          // "apps" | "generic" | "both"; empty = default
+	Shared   bool            // share-only principal in the home workspace
 }
 
 // Build returns the tools this caller may use, in a stable order: app slug,
@@ -100,8 +101,12 @@ func Build(in BuildInput) []*Tool {
 	if !scopeAllows(in.Scopes, "agent:read") {
 		return nil
 	}
-	canWrite := in.Perms.Has(rbac.AppsExecute) && in.Settings.Writes && scopeAllows(in.Scopes, "agent:write")
 	canRead := in.Perms.Has(rbac.AppsRead)
+	canWrite := in.Perms.Has(rbac.AppsExecute) && in.Settings.Writes && scopeAllows(in.Scopes, "agent:write")
+	if in.Shared {
+		canRead = scopeAllows(in.Scopes, "agent:read")
+		canWrite = canRead && in.Settings.Writes && scopeAllows(in.Scopes, "agent:write")
+	}
 	allowedApps := scopeApps(in.Scopes)
 	groups := lowerSet(in.Groups)
 
@@ -141,6 +146,9 @@ func Build(in BuildInput) []*Tool {
 		}
 		names := newNames(app.Slug, m)
 		for _, a := range m.Actions {
+			if in.Shared && !a.AllowShared {
+				continue
+			}
 			if !m.ActionExposed(a) {
 				continue
 			}
@@ -159,7 +167,7 @@ func Build(in BuildInput) []*Tool {
 		// actions. Both apps must allow it: the importer must expose actions
 		// (not agent: read) and the exporter must expose the action (its own
 		// agent mode, per-action flag, admin switch and token app scope).
-		if m.AgentMode() != manifest.AgentAll {
+		if in.Shared || m.AgentMode() != manifest.AgentAll {
 			continue
 		}
 		for _, ref := range m.Imports {

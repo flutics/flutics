@@ -508,8 +508,10 @@ agents get read-only access: queries are exposed and every action is denied.
 `agent: all` also exposes actions, `agent: none` hides the app; per-item
 `agent: true|false` overrides, so `agent: true` allows a single action. A call runs with the caller's permissions and row
 level security, like the same action in the shell. Agents also see only the
-items whose `require` group they belong to. Users who reach an app only through
-a share cannot use it over MCP. Every action tool
+items whose `require` group they belong to. Users who reach an app only through a share get read-only MCP on that workspace
+(list/describe/query and per-app tools for exposed queries; actions only when
+the manifest sets `allow_shared: true`). Catalog and management MCP tools stay
+unavailable. Every action tool
 except `insert_data` carries `destructiveHint`. For a file argument, call
 `upload_file` (base64 content) and pass the returned id. `agent: {confirm: true}`
 (or **Confirm destructive actions** in settings) makes the server ask the MCP
@@ -1051,7 +1053,10 @@ still sees the whole catalog. Workspace admins opt in to sharing per workspace
 General or `GET/PUT /api/v1/workspaces/{ws}/sharing-settings`; shared apps then
 appear under **Shared with me**. A share grants **Viewer** access — open the
 app and run read-only queries under the app's own RLS — to a
-user, workspace, workspace group or public link; it never grants publish,
+user, org **team** (`flutics.org_groups`), workspace, workspace group or public
+link; optional manifest `allow_shared: true` on an action lets share recipients
+run that action (403 otherwise). Publish warns when any action opts in. Share
+recipients are not workspace members and never get publish,
 delete, move or share management. Share rows live in `flutics.shares`
 (file-level and folder-level); `GET /api/v1/me/shared` returns a projection with
 no home-workspace members, settings or other apps (A5). A non-member with a

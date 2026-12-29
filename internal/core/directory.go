@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -411,7 +412,9 @@ func (s *Service) ListUserWorkspaces(ctx context.Context, userID string) ([]*Wor
 		out = append(out, w)
 	}
 	rows.Close()
+	seen := map[string]bool{}
 	for _, w := range out {
+		seen[w.ID] = true
 		if w.External {
 			w.Perms = []string{}
 			continue
@@ -421,6 +424,38 @@ func (s *Service) ListUserWorkspaces(ctx context.Context, userID string) ([]*Wor
 			return nil, err
 		}
 		w.Perms = p.List()
+	}
+	if u.Kind != "external" {
+		srows, err := s.DB.Query(ctx, `select distinct coalesce(a.workspace_id, fo.workspace_id)
+			from flutics.shares sh
+			left join flutics.apps a on a.id = sh.app_id
+			left join flutics.folders fo on fo.id = sh.folder_id
+			where sh.subject_type in ('user','group','workspace','team')
+			  and coalesce(a.workspace_id, fo.workspace_id) is not null
+			  and (`+subjectMatchSQL(`sh`)+`)`, userID)
+		if err != nil {
+			return nil, err
+		}
+		for srows.Next() {
+			var wsID string
+			if err := srows.Scan(&wsID); err != nil {
+				srows.Close()
+				return nil, err
+			}
+			if seen[wsID] {
+				continue
+			}
+			seen[wsID] = true
+			w, err := s.GetWorkspace(ctx, wsID)
+			if err != nil {
+				srows.Close()
+				return nil, err
+			}
+			w.Perms = []string{}
+			out = append(out, w)
+		}
+		srows.Close()
+		slices.SortFunc(out, func(a, b *Workspace) int { return strings.Compare(a.Name, b.Name) })
 	}
 	return out, nil
 }

@@ -548,6 +548,11 @@ func Validate(m *Manifest) *Result {
 		r.warn("exports", "datasets are only useful when a table or view is protected or public")
 	}
 	r.Compiled = comp
+	for _, a := range m.Actions {
+		if a.AllowShared {
+			r.warn("actions."+a.ID, "allow_shared lets cross-workspace share recipients run this action against the home workspace data; scope RLS with current_user_kind() = 'shared'")
+		}
+	}
 	sort.SliceStable(r.Errors, func(i, j int) bool { return r.Errors[i].Path < r.Errors[j].Path })
 	return r
 }
@@ -904,8 +909,8 @@ func validateHook(r *Result, p string, a *Action, m *Manifest) {
 	if a.Kind == "call_webhook" {
 		r.err(p+".hook", "call_webhook actions cannot be hooks")
 	}
-	if a.AllowAnonymous || a.AllowExternal {
-		r.err(p+".hook", "hook actions cannot set allow_anonymous or allow_external")
+	if a.AllowAnonymous || a.AllowExternal || a.AllowShared {
+		r.err(p+".hook", "hook actions cannot set allow_anonymous, allow_external or allow_shared")
 	}
 	for _, e := range m.Exports {
 		if e.Kind == "action" && e.Name == a.ID {

@@ -13,7 +13,7 @@ import (
 //
 // Absence of a workspace role is the identity, not denial: a non-member with an
 // active Viewer share may open the app and run read-only queries under the
-// app's own RLS; shares never grant actions in phase 1. Shares never enter
+// app's own RLS, and manifest allow_shared actions only. Shares never enter
 // c.Perms and never grant management (publish/delete/move/share). Perms are
 // passed in because callers already intersect token/OAuth scopes.
 func (s *Server) appAccess(ctx context.Context, userID string, a *core.AppRef, action bool, perms rbac.Set) error {
@@ -49,6 +49,9 @@ func (s *Server) appAccess(ctx context.Context, userID string, a *core.AppRef, a
 // new app-surface route requires an explicit entry here.
 var sharedRouteAllowlist = map[string]bool{
 	"GET /api/v1/workspaces/{ws}":                           true,
+	"GET /api/v1/w/{ws}/apps/{slug}":                        true,
+	"GET /api/v1/workspaces/{ws}/agent/tools":               true,
+	"POST /api/v1/workspaces/{ws}/agent/call":               true,
 	"POST /api/v1/w/{ws}/apps/{slug}/token":                 true,
 	"POST /api/v1/w/{ws}/apps/{slug}/queries/{id}":          true,
 	"POST /api/v1/w/{ws}/apps/{slug}/actions/{id}":          true,

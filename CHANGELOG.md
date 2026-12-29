@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- **Sharing (DS-5):** manifest action flag `allow_shared` (default off); share recipients run as `current_user_kind() = 'shared'` and may call opted-in actions; publish/API/CLI warnings; action audits record `identity_kind: shared` and `share_id`; org **team** share subjects (`flutics.org_groups`); read-only remote MCP on shared workspaces (queries plus `allow_shared` actions); Settings → Org → Teams admin.
+
 ## 1.11.1 — 2026-12-29
 
 ### Fixed

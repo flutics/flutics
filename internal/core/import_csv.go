@@ -293,7 +293,7 @@ func (s *Service) ImportCSV(ctx context.Context, appID, table string, src io.Rea
 		return nil, mapPgErr(err)
 	}
 	if !o.DryRun && res.Written > 0 {
-		s.AuditActionMutation(ctx, rt.WorkspaceID, id.UserID, rt.Slug, act.ID, t.Name, "", cols, "ok", 0)
+		s.AuditActionMutation(ctx, rt.WorkspaceID, id.UserID, rt.AppID, rt.Slug, act.ID, t.Name, "", cols, "ok", 0, id)
 	}
 	sort.Slice(res.Errors, func(i, j int) bool { return res.Errors[i].Row < res.Errors[j].Row })
 	return res, nil

@@ -591,7 +591,7 @@ func (s *Server) createToken(c *Ctx) error {
 	wsID := ""
 	if in.Workspace != "" {
 		w, err := s.Svc.GetWorkspace(ctx, in.Workspace)
-		if err != nil || !s.Svc.IsMember(ctx, w.ID, c.P.UserID) {
+		if err != nil || !(s.Svc.IsMember(ctx, w.ID, c.P.UserID) || s.Svc.UserHasAnyShareInWorkspace(ctx, w.ID, c.P.UserID)) {
 			return &core.Error{Status: 404, Msg: "workspace not found"}
 		}
 		wsID = w.ID
@@ -790,6 +790,13 @@ func (s *Server) decorate(c *Ctx, a *core.AppInfo) {
 }
 
 func (s *Server) getApp(c *Ctx) error {
+	ref, err := s.appInWS(c)
+	if err != nil {
+		return err
+	}
+	if err := s.appAccess(c.R.Context(), c.P.UserID, ref, false, c.Perms); err != nil {
+		return err
+	}
 	d, err := s.Svc.GetApp(c.R.Context(), core.WorkspaceID(c.WS.ID), core.AppSlug(c.Param("slug")))
 	if err != nil {
 		return err
