@@ -6,6 +6,7 @@
 
 ### Fixed
 - **Supply chain:** restore the full 64-character `docker/dockerfile:1` syntax digest (truncated pin broke release image builds).
+- **Release smoke:** Playwright smoke expects the home activity heading `What changed` (not stale `Recent activity`).
 
 ## 1.11.0 — 2026-12-29
 
