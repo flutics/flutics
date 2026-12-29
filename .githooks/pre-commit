@@ -1,2 +1,14 @@
 #!/bin/sh
+set -eu
+err=0
+for f in $(git ls-files 'Dockerfile' 'Dockerfile.*' '*/Dockerfile' '*/Dockerfile.*'); do
+  [ -f "$f" ] || continue
+  for h in $(grep -ohE '@sha256:[a-f0-9]+' "$f" 2>/dev/null | sed 's/@sha256://'); do
+    if [ "${#h}" -ne 64 ]; then
+      echo "pre-commit: $f: @sha256 pin must be 64 hex chars (got ${#h}): $h" >&2
+      err=1
+    fi
+  done
+done
+[ "$err" -eq 0 ] || exit 1
 exec sh scripts/check.sh --staged

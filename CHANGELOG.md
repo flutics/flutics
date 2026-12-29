@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Fixed
+- **Supply chain:** restore the full 64-character `docker/dockerfile:1` syntax digest (truncated pin broke release image builds).
+
 ## 1.11.0 — 2026-12-29
 
 ### Added
