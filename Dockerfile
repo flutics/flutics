@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1@sha256:5ced2b5924f16646d161345ccad27201d92ad077c3037adeff7b630528fbf12
+# syntax=docker/dockerfile:1@sha256:5ced2b5924f16646d161345ccad27201d92ad077c3037ad9eff7b630528fbf12
 
 # 1. Shell SPA + app toolchain (React, antd, SDK served on the content origin)
 # Built on the build platform: the bundle is static, and esbuild crashes under

@@ -71,7 +71,8 @@ server in the background. For shell development, `cd web && npm run dev` serves
 the SPA on :5173 with the API proxied to :8080.
 
 Install git hooks before committing (fast checks on changed files: `tsc`, ESLint
-`no-undef`, `gofmt`/`go vet`, and `web` build when `web/` changes):
+`no-undef`, `gofmt`/`go vet`, `web` build when `web/` changes, and 64-character
+`@sha256` pins in Dockerfiles):
 
 ```bash
 git config core.hooksPath .githooks
