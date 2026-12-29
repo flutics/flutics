@@ -227,6 +227,7 @@ function ShareDialog({ open, onClose, ws, target }: { open: boolean; onClose: ()
   const [users, setUsers] = useState<any[]>([]);
   const [workspaces, setWorkspaces] = useState<any[]>([]);
   const [groups, setGroups] = useState<any[]>([]);
+  const [teams, setTeams] = useState<any[]>([]);
   const [kind, setKind] = useState('user');
   const [subject, setSubject] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
@@ -250,15 +251,17 @@ function ShareDialog({ open, onClose, ws, target }: { open: boolean; onClose: ()
       get(`/workspaces/${ws.slug}/users`).catch(() => []),
       get('/workspaces').catch(() => []),
       get(`/workspaces/${ws.slug}/groups`).catch(() => []),
-    ]).then(([u, w, g]) => {
+      get('/org/groups').catch(() => []),
+    ]).then(([u, w, g, t]) => {
       setUsers(u || []);
       setWorkspaces((w || []).filter((x: any) => x.id !== ws.id));
       setGroups(g || []);
+      setTeams(t || []);
     });
   }, [open, target, reload, ws.id, ws.slug]);
 
   const subjectOptions = useMemo(() => {
-    const list = kind === 'user' ? users : kind === 'workspace' ? workspaces : groups;
+    const list = kind === 'user' ? users : kind === 'workspace' ? workspaces : kind === 'team' ? teams : groups;
     return list.map((x: any) => ({ value: x.id, label: x.name || x.slug || x.email }));
   }, [kind, users, workspaces, groups]);
 
@@ -291,8 +294,7 @@ function ShareDialog({ open, onClose, ws, target }: { open: boolean; onClose: ()
     <Modal open={open} onCancel={onClose} footer={null} title={target ? `Share ${target.name}` : 'Share'} destroyOnClose>
       <div style={{ display: 'grid', gap: 10 }}>
         <div className="mini">
-          Access level <b>Viewer</b>: they can open this {target?.type === 'folder' ? "folder's apps" : 'app'} and run read-only queries, bounded by each app's own RLS.
-          They cannot run actions, publish, delete, move or manage shares.
+          Access level <b>Viewer</b>: read-only queries bounded by each app's RLS. Manifest actions with <code>allow_shared</code> can also run.
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <Select
@@ -304,6 +306,7 @@ function ShareDialog({ open, onClose, ws, target }: { open: boolean; onClose: ()
             style={{ width: 140 }}
             options={[
               { value: 'user', label: 'User' },
+              { value: 'team', label: 'Team' },
               { value: 'workspace', label: 'Workspace' },
               { value: 'group', label: 'Group' },
               { value: 'public', label: 'Public link' },
@@ -315,7 +318,7 @@ function ShareDialog({ open, onClose, ws, target }: { open: boolean; onClose: ()
               value={subject}
               onChange={setSubject}
               style={{ flex: 1 }}
-              placeholder={kind === 'group' ? 'Group in this workspace' : `Pick a ${kind}`}
+              placeholder={kind === 'group' ? 'Group in this workspace' : kind === 'team' ? 'Org team' : `Pick a ${kind}`}
               optionFilterProp="label"
               options={subjectOptions}
             />
@@ -332,7 +335,7 @@ function ShareDialog({ open, onClose, ws, target }: { open: boolean; onClose: ()
           {shares.length ? (
             shares.map((s) => (
               <div key={s.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0' }}>
-                <I n={s.subject_type === 'public' ? 'share' : s.subject_type === 'workspace' ? 'grid' : s.subject_type === 'group' ? 'users' : 'user'} />
+                <I n={s.subject_type === 'public' ? 'share' : s.subject_type === 'workspace' ? 'grid' : s.subject_type === 'group' || s.subject_type === 'team' ? 'users' : 'user'} />
                 <span style={{ flex: 1 }}>{s.subject_name || (s.subject_type === 'public' ? 'Public link' : s.subject_type)}</span>
                 <span className="tg">{s.level || 'link'}</span>
                 <button className="btn sm gh" onClick={() => revoke(s.id)}>

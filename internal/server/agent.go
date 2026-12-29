@@ -100,6 +100,17 @@ func (s *Server) agentRegistry(c *Ctx, useCache bool) ([]*agenttools.Tool, []age
 	if err != nil {
 		return nil, nil, settings, key, err
 	}
+	if c.Shared {
+		filtered := make([]*core.AgentApp, 0, len(raw))
+		for _, a := range raw {
+			ref, err := s.Svc.FindAppInWorkspace(c.R.Context(), core.WorkspaceID(c.WS.ID), a.Slug)
+			if err != nil || !s.Svc.UserHasShareOnApp(c.R.Context(), c.P.UserID, ref.ID) {
+				continue
+			}
+			filtered = append(filtered, a)
+		}
+		raw = filtered
+	}
 	apps := toAgentApps(raw)
 	layout := s.Svc.GetLayout(c.R.Context(), c.P.UserID, c.WS.ID)
 	pinned := map[string]bool{}
@@ -115,6 +126,7 @@ func (s *Server) agentRegistry(c *Ctx, useCache bool) ([]*agenttools.Tool, []age
 		Settings: toAgentSettings(settings),
 		Apps:     apps,
 		Pinned:   pinned,
+		Shared:   c.Shared,
 	})
 	s.agentToolsMu.Lock()
 	if s.agentToolsCache == nil {

@@ -227,6 +227,7 @@ type Action struct {
 	Limits         *ActionLimits      `json:"limits,omitempty" yaml:"limits"`
 	AllowExternal  bool               `json:"allow_external,omitempty" yaml:"allow_external"`
 	AllowAnonymous bool               `json:"allow_anonymous,omitempty" yaml:"allow_anonymous"`
+	AllowShared    bool               `json:"allow_shared,omitempty" yaml:"allow_shared"`
 	Request        *WebhookRequest    `json:"request,omitempty"`
 	Require        string             `json:"require,omitempty" yaml:"require"` // workspace group slug
 	Assertions     []*Assertion       `json:"assertions,omitempty" yaml:"assertions"`

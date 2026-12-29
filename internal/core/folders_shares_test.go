@@ -155,7 +155,7 @@ func TestShareValidationOrderAndLifecycle(t *testing.T) {
 		t.Fatalf("self-share: got %v want 400", err)
 	}
 	// unknown subject type
-	bad := "team"
+	bad := "bogus"
 	if _, err := f.s.CreateShare(ctx, f.wsA.ID, f.owner.ID, &dir.ID, nil, bad, &f.alice.ID); status(err) != 400 {
 		t.Fatalf("bad subject_type: got %v want 400", err)
 	}

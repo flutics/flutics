@@ -102,6 +102,7 @@ type rawAction struct {
 	Limits         *ActionLimits      `yaml:"limits"`
 	AllowExternal  bool               `yaml:"allow_external"`
 	AllowAnonymous bool               `yaml:"allow_anonymous"`
+	AllowShared    bool               `yaml:"allow_shared"`
 	Request        *WebhookRequest    `yaml:"request"`
 	Require        string             `yaml:"require"`
 	Assertions     []*Assertion       `yaml:"assertions"`
@@ -298,7 +299,7 @@ func Parse(src []byte) (*Manifest, error) {
 		}
 		m.Actions = append(m.Actions, &Action{ID: ra.ID, Description: ra.Description, Agent: agent, AgentConfirm: confirm, Kind: ra.Kind, Connection: ra.Connection, Table: ra.Table, Key: ra.Key,
 			Upsert: ra.Upsert, Args: args, RateLimit: ra.RateLimit, Limits: ra.Limits, Request: ra.Request, Require: ra.Require,
-			AllowExternal: ra.AllowExternal, AllowAnonymous: ra.AllowAnonymous,
+			AllowExternal: ra.AllowExternal, AllowAnonymous: ra.AllowAnonymous, AllowShared: ra.AllowShared,
 			Assertions: ra.Assertions, Mutations: ra.Mutations, Audit: ra.Audit, AfterCommit: ra.AfterCommit, Emits: ra.Emits, Publishes: ra.Publishes, Caches: ra.Caches, Queue: ra.Queue, Hook: ra.Hook})
 	}
 	m.Exports = []*Export{}

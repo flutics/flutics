@@ -588,6 +588,12 @@ func (s *Service) CheckRuntimeAccess(ctx context.Context, appID, userID string, 
 		}
 		return nil
 	}
+	if id.Kind == "shared" && isAction {
+		a := m.Action(actionID)
+		if a == nil || !a.AllowShared {
+			return errf(403, "action %q does not allow shared access", opID)
+		}
+	}
 	return nil
 }
 

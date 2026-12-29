@@ -724,10 +724,14 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (_ *PublishResul
 	cluster.Notify(ctx, s.DB, cluster.ChanApps, in.WorkspaceID) // agent tool lists change
 	res.Applied = true
 	res.Created = !exists
-	s.Audit(ctx, in.WorkspaceID, in.ActorID, "", "app.publish", m.Slug, map[string]any{
+	pubMeta := map[string]any{
 		"version": version, "from_version": fromVersion, "to_version": version,
 		"trigger": in.Trigger, "destructive": plan.Destructive, "forced": in.Force,
-	})
+	}
+	for _, w := range vr.Warnings {
+		pubMeta["warnings"] = append(asStrings(pubMeta["warnings"]), w.String())
+	}
+	s.Audit(ctx, in.WorkspaceID, in.ActorID, "", "app.publish", m.Slug, pubMeta)
 	app, err := s.appBySlugInWorkspace(ctx, WorkspaceID(in.WorkspaceID), AppSlug(m.Slug))
 	if err != nil {
 		return nil, err

@@ -409,6 +409,7 @@
             "sign": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$", "description": "Secret name (FLUTICS_SECRET_<NAME>) used to HMAC-sign the request in the Flutics-Signature header." }
           }
         },
+        "allow_shared": { "type": "boolean", "default": false, "description": "When true, a cross-workspace share recipient (current_user_kind() = shared) may run this action." },
         "require": { "type": "string", "description": "Workspace group slug required to run this transaction." },
         "assertions": { "type": "array", "items": { "$ref": "#/$defs/assertion" } },
         "mutations": { "type": "array", "items": { "$ref": "#/$defs/mutation" } },

@@ -78,13 +78,14 @@ func (s *Service) ListShares(ctx context.Context, wsID string, folderID, appID *
 }
 
 const shareSelect = `select sh.id, sh.folder_id, sh.app_id, sh.subject_type, sh.subject_id, sh.level, sh.created_by, sh.created_at,
-	coalesce(su.name, su.email, w.name, g.name, 'Public link')
+	coalesce(su.name, su.email, w.name, g.name, og.name, 'Public link')
 	from flutics.shares sh
 	left join flutics.folders f on f.id = sh.folder_id
 	left join flutics.apps a on a.id = sh.app_id
 	left join flutics.users su on su.id = sh.subject_id and sh.subject_type = 'user'
 	left join flutics.workspaces w on w.id = sh.subject_id and sh.subject_type = 'workspace'
-	left join flutics.groups g on g.id = sh.subject_id and sh.subject_type = 'group'`
+	left join flutics.groups g on g.id = sh.subject_id and sh.subject_type = 'group'
+	left join flutics.org_groups og on og.id = sh.subject_id and sh.subject_type = 'team'`
 
 func scanShares(rows pgx.Rows) ([]*Share, error) {
 	defer rows.Close()
@@ -192,6 +193,18 @@ func (s *Service) CreateShare(ctx context.Context, wsID, actorID string, folderI
 			return nil, errf(404, "group not found in this workspace")
 		}
 		level = strPtr(ShareLevelViewer)
+	case "team":
+		if subjectID == nil {
+			return nil, errf(400, "subject_id is required")
+		}
+		var n int
+		if err := s.DB.QueryRow(ctx, `select count(*)::int from flutics.org_groups where id = $1 and org_id = $2`, *subjectID, homeOrgID).Scan(&n); err != nil {
+			return nil, err
+		}
+		if n == 0 {
+			return nil, errf(404, "team not found in this organization")
+		}
+		level = strPtr(ShareLevelViewer)
 	default:
 		return nil, errf(400, "unknown subject_type %q", subjectType)
 	}
@@ -275,12 +288,44 @@ func (s *Service) UserHasShareOnApp(ctx context.Context, userID, appID string) b
 	return ok
 }
 
-// UserShareCanExecuteOnApp reports whether a live share grants run-action
-// access (phase 1: never — only Viewer shares exist).
+// UserShareCanExecuteOnApp reports whether the user may enter the action path
+// via a live Viewer share; CheckRuntimeAccess still requires allow_shared per action.
 func (s *Service) UserShareCanExecuteOnApp(ctx context.Context, userID, appID string) bool {
-	var ok bool
-	s.DB.QueryRow(ctx, `select exists(`+shareMatchSQL()+` and coalesce(sh.level, '') <> $3)`, userID, appID, ShareLevelViewer).Scan(&ok)
-	return ok
+	return s.UserHasShareOnApp(ctx, userID, appID)
+}
+
+// UserShareIDForApp returns one matching share id for audit (direct or folder subtree).
+func (s *Service) UserShareIDForApp(ctx context.Context, userID, appID string) string {
+	var id string
+	s.DB.QueryRow(ctx, `select sh.id from flutics.shares sh
+		join flutics.apps a on a.id = $2::uuid
+		where sh.subject_type in ('user','group','workspace','team')
+		  and (`+subjectMatchSQL(`sh`)+`)
+		  and (
+			sh.app_id = a.id
+			or (sh.folder_id is not null and a.folder_id is not null and exists (
+				with recursive sub as (
+					select sh.folder_id as id
+					union all
+					select f.id from flutics.folders f join sub on f.parent_id = sub.id
+				) select 1 from sub where sub.id = a.folder_id))
+		  )
+		order by sh.created_at desc limit 1`, userID, appID).Scan(&id)
+	return id
+}
+
+// AppHasAllowSharedAction reports whether the live manifest opts any action into shared callers.
+func (s *Service) AppHasAllowSharedAction(ctx context.Context, appID string) bool {
+	rt, err := s.runtimeFor(ctx, appID)
+	if err != nil {
+		return false
+	}
+	for _, a := range rt.M.Actions {
+		if a.AllowShared {
+			return true
+		}
+	}
+	return false
 }
 
 // UserRecipientWorkspaceID returns the user's oldest workspace membership, if any.
@@ -309,6 +354,7 @@ func subjectMatchSQL(alias string) string {
 		(` + alias + `.subject_type = 'user' and ` + alias + `.subject_id = $1::uuid)
 		or (` + alias + `.subject_type = 'group' and exists (select 1 from flutics.group_members gm where gm.group_id = ` + alias + `.subject_id and gm.user_id = $1::uuid))
 		or (` + alias + `.subject_type = 'workspace' and exists (select 1 from flutics.workspace_members wm where wm.workspace_id = ` + alias + `.subject_id and wm.user_id = $1::uuid))
+		or (` + alias + `.subject_type = 'team' and exists (select 1 from flutics.org_group_members ogm where ogm.group_id = ` + alias + `.subject_id and ogm.user_id = $1::uuid))
 	)`
 }
 
@@ -318,7 +364,7 @@ func shareMatchSQL() string {
 	return `
 	select 1 from flutics.shares sh
 	join flutics.apps a on a.id = $2::uuid
-	where sh.subject_type in ('user','group','workspace')
+	where sh.subject_type in ('user','group','workspace','team')
 	  and (` + subjectMatchSQL(`sh`) + `)
 	  and (
 		sh.app_id = a.id
@@ -343,6 +389,7 @@ type SharedApp struct {
 	FolderID      *string `json:"folder_id,omitempty"`
 	FolderPath    string  `json:"folder_path,omitempty"`
 	Level         string  `json:"level"`
+	CanExecute    bool    `json:"can_execute,omitempty"`
 	ViaName       string  `json:"via_name"`
 	WorkspaceSlug string  `json:"workspace"`
 	URL           string  `json:"url"`
@@ -359,7 +406,7 @@ func (s *Service) SharesForUser(ctx context.Context, userID string) ([]*SharedAp
 		)
 		select distinct on (a.id)
 			a.id, a.slug, a.name, a.kind, a.color, av.version, a.folder_id, coalesce(sh.level, 'viewer'),
-			coalesce(su.name, su.email, w.name, g.name, 'Public link'),
+			coalesce(su.name, su.email, w.name, g.name, og.name, 'Public link'),
 			ws.slug
 		from flutics.shares sh
 		join flutics.apps a on sh.app_id = a.id
@@ -369,7 +416,8 @@ func (s *Service) SharesForUser(ctx context.Context, userID string) ([]*SharedAp
 		left join flutics.users su on su.id = sh.subject_id and sh.subject_type = 'user'
 		left join flutics.workspaces w on w.id = sh.subject_id and sh.subject_type = 'workspace'
 		left join flutics.groups g on g.id = sh.subject_id and sh.subject_type = 'group'
-		where sh.subject_type in ('user','group','workspace')
+		left join flutics.org_groups og on og.id = sh.subject_id and sh.subject_type = 'team'
+		where sh.subject_type in ('user','group','workspace','team')
 		  and (`+subjectMatchSQL(`sh`)+`)
 		order by a.id, sh.created_at desc`, userID)
 	if err != nil {
@@ -392,6 +440,7 @@ func (s *Service) SharesForUser(ctx context.Context, userID string) ([]*SharedAp
 		if sp.Kind == "app" {
 			sp.URL = s.ShellAppURL(ctx, wsSlug, sp.Slug)
 		}
+		sp.CanExecute = s.AppHasAllowSharedAction(ctx, sp.AppID)
 		out = append(out, sp)
 	}
 	return out, rows.Err()

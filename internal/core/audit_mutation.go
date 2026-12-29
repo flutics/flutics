@@ -12,10 +12,18 @@ type actionCol struct {
 }
 
 // AuditActionMutation records a data change without argument values.
-func (s *Service) AuditActionMutation(ctx context.Context, wsID, actorID, appSlug, actionID, table, rowID string, columns []string, outcome string, httpStatus int) {
+func (s *Service) AuditActionMutation(ctx context.Context, wsID, actorID, appID, appSlug, actionID, table, rowID string, columns []string, outcome string, httpStatus int, id *Identity) {
 	meta := map[string]any{"table": table, "columns": columns}
 	if rowID != "" {
 		meta["row_id"] = rowID
+	}
+	if id != nil && id.Kind == "shared" {
+		meta["identity_kind"] = "shared"
+		if appID != "" {
+			if sid := s.UserShareIDForApp(ctx, actorID, appID); sid != "" {
+				meta["share_id"] = sid
+			}
+		}
 	}
 	target := appSlug + "." + actionID
 	if outcome == "denied" || outcome == "error" {
