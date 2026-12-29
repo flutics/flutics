@@ -325,7 +325,7 @@ func walkActions(n *yaml.Node) error {
 		if err := walkAfterCommit(yamlMappingChild(it, "after_commit"), path+".after_commit"); err != nil {
 			return err
 		}
-		if err := walkMappingList(yamlMappingChild(it, "emits"), path+".emits", emitKeys); err != nil {
+		if err := walkEmits(yamlMappingChild(it, "emits"), path+".emits"); err != nil {
 			return err
 		}
 		if err := walkMappingList(yamlMappingChild(it, "publishes"), path+".publishes", publishKeys); err != nil {
@@ -377,6 +377,34 @@ func walkAssertionList(n *yaml.Node, path string) error {
 
 func walkMutationList(n *yaml.Node, path string) error {
 	return walkMappingList(n, path, mutationKeys)
+}
+
+func walkEmits(n *yaml.Node, path string) error {
+	if n == nil || n.Kind == 0 {
+		return nil
+	}
+	if n.Kind != yaml.SequenceNode {
+		return &ParseError{fmt.Sprintf("%s: expected a list (line %d)", path, n.Line)}
+	}
+	for i, it := range n.Content {
+		p := fmt.Sprintf("%s[%d]", path, i)
+		if err := strictMappingKeys(it, p, emitKeys); err != nil {
+			return err
+		}
+		schema := yamlMappingChild(it, "schema")
+		if schema == nil || schema.Kind == 0 {
+			continue
+		}
+		if schema.Kind != yaml.SequenceNode {
+			return &ParseError{fmt.Sprintf("%s.schema: expected a list (line %d)", p, schema.Line)}
+		}
+		for j, arg := range schema.Content {
+			if err := strictMappingKeys(arg, fmt.Sprintf("%s.schema[%d]", p, j), argKeys); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func walkMappingList(n *yaml.Node, path string, keys map[string]bool) error {

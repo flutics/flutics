@@ -12,13 +12,32 @@ actions:
     kind: transaction
     emits:
       - type: sales.order_confirmed.v1          # <own slug>.<name>.v<N>
-        required: [order_id]
+        required: [order_id]                    # shorthand: these keys must be present
+        schema:                                 # optional; uses the same Arg types as actions
+          - { name: order_id, type: uuid, required: true }
+          - { name: note, type: text, optional: true }
         sql: |
           select o.id::text as subject, o.id::text as correlation_id,
                  'confirmed:' || o.id::text as dedupe_key,
-                 jsonb_build_object('order_id', o.id) as data
+                 jsonb_build_object('order_id', o.id, 'note', o.note) as data
           from orders o where o.id = :order_id
 ```
+
+Each emit row must expose `subject`, `correlation_id`, optional `dedupe_key`, and
+`data` (`jsonb`). Emit SQL is prepared at **publish** (like queries and cache
+writes); bad columns or types fail before deploy. Payload `data` is checked at emit
+time against `schema` / `required` — a bad row aborts the action with **422** and
+stores no event.
+
+**Publish rules for subscriptions.** A subscriber must publish after an app in the
+same workspace already publishes that event type (otherwise publish fails:
+publish the emitter first). Every `{{data.<field>}}`, `for_each` and `only` must
+exist on the publisher schema; a lone `{{data.field}}` placeholder must be type-
+compatible with that action argument (`text`→`enum` ok, `int`→`number` ok, etc.).
+When an emitter republishes a tighter schema (field removed or incompatible type)
+while another app still subscribes, publish is refused and names the subscriber;
+bump the version in the type name (`v1`→`v2`) instead. Schemas are stored in
+`flutics.app_event_types` at publish.
 
 **Subscribe** from another app in the workspace: export an action to the
 publisher, then declare it. There is no user, so name the groups it runs with.
@@ -84,3 +103,21 @@ subscription with `enabled`, `active`, counters (`done`, `pending`, `retrying`,
 (`done`, `dead` or empty before the first run). Payloads are never returned.
 Other users get `403`. Pausing, retrying and replaying stay admin routes (see the
 README, "App events").
+
+**Own automations read (any `apps:read`).** The running app can read its own wiring
+without `workspaces:update`:
+
+- `GET …/apps/{slug}/app-events/own` — subscriptions where this app is the
+  consumer, with the same counters as the admin overview.
+- `GET …/apps/{slug}/app-events/own/deliveries?status=&limit=` — recent deliveries
+  to this app (any status, `last_error` included) plus a separate list of events
+  it published (`type`, `subject`, `correlation_id`, `created_at` only).
+
+SDK: `events.own()` and `events.deliveries({ status, limit })` from `@flutics/sdk`.
+
+**Delivery quota.** `FLUTICS_QUOTA_DELIVERIES_PER_MINUTE` (workspace scope, `0` =
+unlimited; override in `flutics.quotas`) caps how many deliveries run per minute.
+Over quota the delivery is **deferred** (`retrying`, `last_error` explains why,
+attempt not counted) until the next minute boundary — never `dead`. The
+dispatcher checks usage before consuming; deferred attempts do not call
+`ConsumeQuota`. Action rate limits still do not apply to deliveries.

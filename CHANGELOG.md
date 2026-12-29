@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- **App events:** optional `emits[].schema` (manifest Arg types) with publish-time emit SQL preparation, subscriber schema checks (`flutics.app_event_types`), emit-time payload validation (**422**), workspace `deliveries_per_minute` quota deferral, and app-scoped `GET …/app-events/own` / `own/deliveries` plus SDK `events.own()` / `events.deliveries()`.
 - **Home:** KPI strip (apps, shared-with-me count, publishes this week, folders), recent activity in plain language, top-level folder grid, and shared-with-me cards on the business home view.
 - **Sharing:** phase-1 cross-workspace shares use the **Viewer** level (read-only queries; actions refused with **403** for REST, shell and MCP). Same-org enforcement on user and workspace subjects; share create/revoke audits the recipient workspace when known (including the user's primary workspace).
 - **MCP:** per-token hourly agent budgets apply to every remote MCP tool call (same `agent:token:` limiter and `429`/`Retry-After` as REST agent endpoints); stateless `/mcp` advertises `tools.listChanged: false` because it cannot push list-changed notifications (tool lists still refresh on each `tools/list`; `flutics_apps_changed` NOTIFY keeps the server cache coherent).

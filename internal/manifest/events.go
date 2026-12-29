@@ -13,6 +13,7 @@ type Emit struct {
 	Type     string   `json:"type" yaml:"type"`                   // <app slug>.<name>.v<N>
 	SQL      string   `json:"sql" yaml:"sql"`                     // single SELECT; :name binds action args
 	Required []string `json:"required,omitempty" yaml:"required"` // data keys that must be present
+	Schema   []*Arg   `json:"schema,omitempty" yaml:"schema"`     // optional payload fields (Arg types)
 }
 
 // CompiledEmit is a validated emit ready to execute.
@@ -20,6 +21,7 @@ type CompiledEmit struct {
 	Emit   *Emit
 	SQL    string
 	Params []string
+	Schema []*Arg
 }
 
 // EventTypeRe is an event type: publisher slug, name and version.
@@ -41,7 +43,7 @@ func validateEmits(r *Result, p string, a *Action, m *Manifest, vars map[string]
 			r.err(ep+".type", "must be %s.<name>.v<N>: an app only publishes under its own slug", m.Slug)
 		}
 		if rw, ok := compileSelect(r, ep+".sql", e.SQL, typeOf, declared, CheckAssertSelect, allowed); ok {
-			comp.Emits[a.ID] = append(comp.Emits[a.ID], &CompiledEmit{Emit: e, SQL: rw.SQL, Params: rw.Names})
+			comp.Emits[a.ID] = append(comp.Emits[a.ID], &CompiledEmit{Emit: e, SQL: rw.SQL, Params: rw.Names, Schema: EffectiveEmitSchema(e)})
 		}
 	}
 }

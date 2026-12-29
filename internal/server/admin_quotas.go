@@ -69,7 +69,7 @@ func (s *Server) listWorkspaceQuotas(c *Ctx) error {
 		return err
 	}
 	metrics := []string{
-		core.QuotaStorageBytes, core.QuotaUploadCount, core.QuotaQueriesPerMinute, core.QuotaActionsPerMinute,
+		core.QuotaStorageBytes, core.QuotaUploadCount, core.QuotaQueriesPerMinute, core.QuotaActionsPerMinute, core.QuotaDeliveriesPerMinute,
 		core.QuotaAppsPerWorkspace, core.QuotaUsersPerWorkspace,
 	}
 	bars := []map[string]any{}

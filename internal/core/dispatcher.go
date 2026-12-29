@@ -37,12 +37,12 @@ const (
 var deliveryBackoff = [maxDeliveryAttempts - 1]time.Duration{10 * time.Second, time.Minute, 5 * time.Minute, 30 * time.Minute, 2 * time.Hour}
 
 type delivery struct {
-	ID, ConsumerAppID, Action string
-	Attempts, Depth           int
-	Applied                   []string
-	Spec                      []byte
-	Publisher, ActorID        string
-	Event                     manifest.EventEnvelope
+	ID, WorkspaceID, ConsumerAppID, Action string
+	Attempts, Depth                        int
+	Applied                                []string
+	Spec                                   []byte
+	Publisher, ActorID                     string
+	Event                                  manifest.EventEnvelope
 }
 
 // syncSubscriptions records a published manifest's subscriptions, keeping each
@@ -244,11 +244,11 @@ func (s *Service) claimDelivery(ctx context.Context) (*delivery, error) {
 						and p.status in ('pending','running','retrying')))
 				order by c.next_attempt_at, c.seq limit 1 for update of c skip locked)
 			returning d.*)
-		select c.id, c.consumer_app_id, c.attempts, c.applied, s.action, s.spec, e.publisher, e.depth,
+		select c.id, c.workspace_id::text, c.consumer_app_id, c.attempts, c.applied, s.action, s.spec, e.publisher, e.depth,
 			e.id::text, e.type, e.created_at, e.subject, e.correlation_id, e.data::text, coalesce(e.actor_id::text, '')
 		from claimed c join flutics.event_subscriptions s on s.id = c.subscription_id
 		join flutics.app_events e on e.id = c.event_id`, deliveryLease.String()).
-		Scan(&d.ID, &d.ConsumerAppID, &d.Attempts, &d.Applied, &d.Action, &d.Spec, &d.Publisher, &d.Depth,
+		Scan(&d.ID, &d.WorkspaceID, &d.ConsumerAppID, &d.Attempts, &d.Applied, &d.Action, &d.Spec, &d.Publisher, &d.Depth,
 			&d.Event.ID, &d.Event.Type, &at, &d.Event.Subject, &d.Event.CorrelationID, &data, &d.ActorID)
 	if noRows(err) {
 		return nil, nil
@@ -270,25 +270,49 @@ func (s *Service) claimDelivery(ctx context.Context) (*delivery, error) {
 func (s *Service) runDelivery(ctx context.Context, d *delivery) error {
 	var dedup bool
 	var err error
+	status, outcome, msg, wait, attempts := "done", "ok", "", time.Duration(0), d.Attempts
 	if d.Attempts > maxDeliveryAttempts {
 		err = errors.New("the lease expired on the last attempt")
 	} else {
-		runCtx, cancel := context.WithTimeout(context.WithValue(ctx, eventDepthKey{}, d.Depth+1), deliveryTimeout)
-		dedup, err = s.deliver(runCtx, d)
-		cancel()
+		sc := QuotaScope{WorkspaceID: d.WorkspaceID}
+		over, qerr := s.overQuota(ctx, "workspace", d.WorkspaceID, sc, QuotaDeliveriesPerMinute, 1)
+		if qerr == nil && !over {
+			// Another dispatcher may have taken the last slot since the read.
+			if qerr = s.ConsumeQuota(ctx, "workspace", d.WorkspaceID, sc, QuotaDeliveriesPerMinute, 1); qerr != nil {
+				var ce *Error
+				if errors.As(qerr, &ce) && ce.Code == "rate_limited" {
+					over, qerr = true, nil
+				}
+			}
+		}
+		if qerr != nil {
+			err = qerr
+		} else if over {
+			now := time.Now().UTC()
+			wait = now.Truncate(time.Minute).Add(time.Minute).Sub(now)
+			if wait < time.Second {
+				wait = time.Minute
+			}
+			status, outcome, msg, attempts = "retrying", "deferred", "deferred: workspace deliveries_per_minute quota exceeded", d.Attempts-1
+		} else {
+			runCtx, cancel := context.WithTimeout(context.WithValue(ctx, eventDepthKey{}, d.Depth+1), deliveryTimeout)
+			dedup, err = s.deliver(runCtx, d)
+			cancel()
+		}
 	}
-	status, outcome, msg, wait, attempts := "done", "ok", "", time.Duration(0), d.Attempts
-	switch {
-	case err == nil && dedup:
-		outcome = "deduplicated"
-	case err != nil && ctx.Err() != nil:
-		// The server is stopping: give the attempt back, due at once.
-		status, outcome, msg, attempts = "retrying", "interrupted", err.Error(), d.Attempts-1
-	case err != nil && (d.Attempts >= maxDeliveryAttempts || errors.Is(err, manifest.ErrTooManyItems)):
-		status, outcome, msg = "dead", "dead", err.Error()
-	case err != nil:
-		status, outcome, msg = "retrying", "retry", err.Error()
-		wait = time.Duration(float64(deliveryBackoff[d.Attempts-1]) * (0.8 + 0.4*rand.Float64()))
+	if outcome != "deferred" {
+		switch {
+		case err == nil && dedup:
+			outcome = "deduplicated"
+		case err == nil:
+		case err != nil && ctx.Err() != nil:
+			status, outcome, msg, attempts = "retrying", "interrupted", err.Error(), d.Attempts-1
+		case err != nil && (d.Attempts >= maxDeliveryAttempts || errors.Is(err, manifest.ErrTooManyItems)):
+			status, outcome, msg = "dead", "dead", err.Error()
+		case err != nil:
+			status, outcome, msg = "retrying", "retry", err.Error()
+			wait = time.Duration(float64(deliveryBackoff[d.Attempts-1]) * (0.8 + 0.4*rand.Float64()))
+		}
 	}
 	if len(msg) > 1000 {
 		msg = strings.ToValidUTF8(msg[:1000], "")
@@ -315,6 +339,8 @@ func (s *Service) runDelivery(ctx context.Context, d *delivery) error {
 		slog.Info("event delivery interrupted by shutdown", attrs...)
 	case "retry":
 		slog.Warn("event delivery failed; will retry", append(attrs, "err", msg, "in", wait.Round(time.Second))...)
+	case "deferred":
+		slog.Info("event delivery deferred", append(attrs, "in", wait.Round(time.Second))...)
 	default:
 		slog.Info("event delivered", append(attrs, "outcome", outcome)...)
 	}

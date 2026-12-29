@@ -7,14 +7,15 @@ import (
 
 // Quota metrics (see flutics.quotas).
 const (
-	QuotaStorageBytes      = "storage_bytes"
-	QuotaUploadCount       = "upload_count"
-	QuotaRowsPerTable      = "rows_per_table"
-	QuotaActionsPerMinute  = "actions_per_minute"
-	QuotaQueriesPerMinute  = "queries_per_minute"
-	QuotaAppsPerWorkspace  = "apps_per_workspace"
-	QuotaUsersPerWorkspace = "users_per_workspace"
-	QuotaMCPCallsPerDay    = "mcp_calls_per_day"
+	QuotaStorageBytes        = "storage_bytes"
+	QuotaUploadCount         = "upload_count"
+	QuotaRowsPerTable        = "rows_per_table"
+	QuotaActionsPerMinute    = "actions_per_minute"
+	QuotaDeliveriesPerMinute = "deliveries_per_minute"
+	QuotaQueriesPerMinute    = "queries_per_minute"
+	QuotaAppsPerWorkspace    = "apps_per_workspace"
+	QuotaUsersPerWorkspace   = "users_per_workspace"
+	QuotaMCPCallsPerDay      = "mcp_calls_per_day"
 )
 
 type QuotaScope struct {
@@ -33,6 +34,8 @@ func (s *Service) platformQuotaDefault(metric string) int64 {
 		return s.Cfg.QuotaRowsPerTable
 	case QuotaActionsPerMinute:
 		return s.Cfg.QuotaActionsPerMinute
+	case QuotaDeliveriesPerMinute:
+		return s.Cfg.QuotaDeliveriesPerMinute
 	case QuotaQueriesPerMinute:
 		return s.Cfg.QuotaQueriesPerMinute
 	case QuotaAppsPerWorkspace:
@@ -96,7 +99,7 @@ func capQuota(parent, child int64) int64 {
 func quotaPeriod(metric string) string {
 	now := time.Now().UTC()
 	switch metric {
-	case QuotaActionsPerMinute, QuotaQueriesPerMinute:
+	case QuotaActionsPerMinute, QuotaDeliveriesPerMinute, QuotaQueriesPerMinute:
 		return now.Format("2006-01-02T15:04")
 	case QuotaMCPCallsPerDay:
 		return now.Format("2006-01-02")
@@ -137,7 +140,7 @@ func (s *Service) ConsumeQuota(ctx context.Context, scope, scopeID string, sc Qu
 	}
 	if n > limit {
 		switch metric {
-		case QuotaActionsPerMinute, QuotaQueriesPerMinute, QuotaMCPCallsPerDay:
+		case QuotaActionsPerMinute, QuotaDeliveriesPerMinute, QuotaQueriesPerMinute, QuotaMCPCallsPerDay:
 			return codedErr(429, "rate_limited", "quota exceeded for %s", metric)
 		default:
 			return codedErr(403, "quota_exceeded", "quota exceeded for %s", metric)
@@ -209,4 +212,17 @@ func (s *Service) enforceQueryQuota(ctx context.Context, rt *appRuntime, userID 
 func (s *Service) enforceActionQuota(ctx context.Context, rt *appRuntime, userID string) error {
 	sc := QuotaScope{WorkspaceID: rt.WorkspaceID, AppID: rt.AppID, UserID: userID}
 	return s.ConsumeQuota(ctx, "workspace", rt.WorkspaceID, sc, QuotaActionsPerMinute, 1)
+}
+
+// overQuota reads usage without incrementing (for deferring deliveries without burning attempts).
+func (s *Service) overQuota(ctx context.Context, scope, scopeID string, sc QuotaScope, metric string, delta int64) (bool, error) {
+	limit := s.EffectiveQuotaLimit(ctx, sc, metric)
+	if limit <= 0 {
+		return false, nil
+	}
+	used, err := s.QuotaUsage(ctx, scope, scopeID, metric)
+	if err != nil {
+		return false, err
+	}
+	return used+delta > limit, nil
 }

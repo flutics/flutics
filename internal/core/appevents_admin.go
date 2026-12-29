@@ -225,6 +225,77 @@ func (s *Service) ReplayEvent(ctx context.Context, wsID, eventID, actorID string
 
 // pruneAppEvents deletes events older than days that have nothing left to do:
 // no waiting or dead delivery, and none touched within the window.
+type PublishedEventSummary struct {
+	Type          string    `json:"type"`
+	Subject       string    `json:"subject"`
+	CorrelationID string    `json:"correlation_id"`
+	CreatedAt     time.Time `json:"created_at"`
+}
+
+// EventOwnSubscriptions lists this app's subscriptions with delivery counters.
+func (s *Service) EventOwnSubscriptions(ctx context.Context, wsID, appID string) ([]EventSubscription, error) {
+	rows, err := s.DB.Query(ctx, `select s.id::text, a.slug, s.event_type, s.action, s.enabled, s.active,
+			count(d.id) filter (where d.status = 'done'),
+			count(d.id) filter (where d.status in ('pending','running')),
+			count(d.id) filter (where d.status = 'retrying'),
+			count(d.id) filter (where d.status = 'dead'),
+			count(d.id) filter (where d.status = 'parked'),
+			coalesce(extract(epoch from now() - min(d.created_at) filter (where d.status in ('pending','running','retrying'))), 0)::bigint,
+			max(d.updated_at) filter (where d.status in ('done','dead')),
+			coalesce((array_agg(d.status order by d.updated_at desc) filter (where d.status in ('done','dead')))[1], '')
+		from flutics.event_subscriptions s join flutics.apps a on a.id = s.consumer_app_id
+		left join flutics.event_deliveries d on d.subscription_id = s.id
+		where s.workspace_id = $1 and s.consumer_app_id = $2
+		group by s.id, a.slug order by s.event_type, s.action`, wsID, appID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[EventSubscription])
+}
+
+// EventOwnDeliveries returns recent deliveries to this app and events it published (no payloads).
+func (s *Service) EventOwnDeliveries(ctx context.Context, wsID, appID, status string, limit int) ([]EventDelivery, []PublishedEventSummary, error) {
+	if status != "" && status != "pending" && status != "running" && status != "retrying" && status != "done" && status != "dead" && status != "parked" {
+		return nil, nil, errf(400, "unknown status %q", status)
+	}
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	q := `select d.id::text, e.id::text, e.type, e.subject, d.correlation_id, s.id::text, a.slug, s.action,
+			d.status, d.attempts, d.deduplicated, d.last_error, d.next_attempt_at, d.created_at, d.updated_at
+		from flutics.event_deliveries d
+		join flutics.app_events e on e.id = d.event_id
+		join flutics.event_subscriptions s on s.id = d.subscription_id
+		join flutics.apps a on a.id = d.consumer_app_id
+		where d.workspace_id = $1 and d.consumer_app_id = $2`
+	args := []any{wsID, appID}
+	if status != "" {
+		q += ` and d.status = $3`
+		args = append(args, status)
+		q += ` order by d.updated_at desc, d.seq desc limit $4`
+		args = append(args, limit)
+	} else {
+		q += ` order by d.updated_at desc, d.seq desc limit $3`
+		args = append(args, limit)
+	}
+	rows, err := s.DB.Query(ctx, q, args...)
+	if err != nil {
+		return nil, nil, err
+	}
+	deliveries, err := pgx.CollectRows(rows, pgx.RowToStructByPos[EventDelivery])
+	if err != nil {
+		return nil, nil, err
+	}
+	prows, err := s.DB.Query(ctx, `select type, subject, correlation_id, created_at
+		from flutics.app_events where workspace_id = $1 and publisher_app_id = $2
+		order by created_at desc limit $3`, wsID, appID, limit)
+	if err != nil {
+		return nil, nil, err
+	}
+	published, err := pgx.CollectRows(prows, pgx.RowToStructByPos[PublishedEventSummary])
+	return deliveries, published, err
+}
+
 func (s *Service) pruneAppEvents(ctx context.Context, days int) (total int64, err error) {
 	err = s.eachOrg(ctx, func(ctx context.Context) error {
 		n, err := s.batchDelete(ctx, `delete from flutics.app_events where ctid in (

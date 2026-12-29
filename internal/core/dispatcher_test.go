@@ -83,12 +83,12 @@ func setupLedger(t *testing.T) *ledger {
 	t.Helper()
 	f := setup(t)
 	l := &ledger{fixture: f}
-	r, err := f.publish(t, f.wsA, f.owner, ledgerApp)
-	must(t, err)
-	l.app = r.App.ID
-	r, err = f.publish(t, f.wsA, f.owner, shopApp)
+	r, err := f.publish(t, f.wsA, f.owner, shopApp)
 	must(t, err)
 	l.shop = r.App.ID
+	r, err = f.publish(t, f.wsA, f.owner, ledgerApp)
+	must(t, err)
+	l.app = r.App.ID
 	must(t, f.s.DB.QueryRow(ctx, `select schema_name from flutics.apps where id = $1`, l.app).Scan(&l.schema))
 	return l
 }
@@ -231,12 +231,13 @@ func TestDeliveryRetriesDeadLettersAndKeepsOrder(t *testing.T) {
 func TestDeliveryCountsDuplicateAsApplied(t *testing.T) {
 	f := setup(t)
 	dup := strings.Replace(ledgerApp, `error: { code: NOT_READY, message: "not ready" }`, `error: { code: DUPLICATE, message: "already there" }`, 1)
-	r, err := f.publish(t, f.wsA, f.owner, dup)
+	r, err := f.publish(t, f.wsA, f.owner, shopApp)
 	must(t, err)
-	l := &ledger{fixture: f, app: r.App.ID}
-	r, err = f.publish(t, f.wsA, f.owner, shopApp)
+	shop := r.App.ID
+	r, err = f.publish(t, f.wsA, f.owner, dup)
 	must(t, err)
-	f.newOrder(t, r.App.ID, "SO-1")
+	l := &ledger{fixture: f, app: r.App.ID, shop: shop}
+	f.newOrder(t, shop, "SO-1")
 	l.dispatch(t)
 	if s := l.delivery(t, "close_v1", "SO-1"); s.Status != "done" || !s.Dedup {
 		t.Fatalf("%+v", s)
@@ -340,12 +341,13 @@ func TestDeliveryToWebhookRetriesOnErrorStatus(t *testing.T) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	r, err := f.publish(t, f.wsA, f.owner, strings.Replace(hookApp, "HOOK_URL", srv.URL, 1))
+	r, err := f.publish(t, f.wsA, f.owner, shopApp)
+	must(t, err)
+	shop := r.App.ID
+	r, err = f.publish(t, f.wsA, f.owner, strings.Replace(hookApp, "HOOK_URL", srv.URL, 1))
 	must(t, err)
 	l := &ledger{fixture: f, app: r.App.ID}
-	r, err = f.publish(t, f.wsA, f.owner, shopApp)
-	must(t, err)
-	f.newOrder(t, r.App.ID, "SO-1")
+	f.newOrder(t, shop, "SO-1")
 	l.dispatch(t)
 	if s := l.delivery(t, "notify_v1", "SO-1"); s.Status != "retrying" || !strings.Contains(s.Error, "503") {
 		t.Fatalf("%+v", s)
@@ -373,8 +375,10 @@ actions:
     args: { ref: {} }
     emits:
       - type: source.seeded.v1
+        schema:
+          - { name: big, type: bigint, required: true }
+          - { name: amount, type: number }
         sql: "select jsonb_build_object('big', 9007199254740993::bigint, 'amount', 12345678901234567.89::numeric, 'pad', repeat('x', 4000)) as data"
-        required: [big]
 `
 
 const numbersSink = `
@@ -400,14 +404,14 @@ subscribes:
 
 func TestDeliveryKeepsLargeNumbersAndBoundsPayloads(t *testing.T) {
 	f := setup(t)
-	r, err := f.publish(t, f.wsA, f.owner, numbersSink)
+	r, err := f.publish(t, f.wsA, f.owner, numbersSource)
+	must(t, err)
+	source := r.App.ID
+	r, err = f.publish(t, f.wsA, f.owner, numbersSink)
 	must(t, err)
 	l := &ledger{fixture: f, app: r.App.ID}
 	var schema string
 	must(t, f.s.DB.QueryRow(ctx, `select schema_name from flutics.apps where id = $1`, l.app).Scan(&schema))
-	r, err = f.publish(t, f.wsA, f.owner, numbersSource)
-	must(t, err)
-	source := r.App.ID
 	owner := f.ident(t, f.owner, f.wsA)
 	_, err = f.s.RunAction(ctx, source, "emit", map[string]any{"ref": "a"}, owner, nil)
 	must(t, err)
@@ -433,12 +437,13 @@ func TestDeliveryInterruptedByShutdownKeepsTheAttempt(t *testing.T) {
 		<-r.Context().Done()
 	}))
 	t.Cleanup(srv.Close)
-	r, err := f.publish(t, f.wsA, f.owner, strings.Replace(hookApp, "HOOK_URL", srv.URL, 1))
+	r, err := f.publish(t, f.wsA, f.owner, shopApp)
+	must(t, err)
+	shop := r.App.ID
+	r, err = f.publish(t, f.wsA, f.owner, strings.Replace(hookApp, "HOOK_URL", srv.URL, 1))
 	must(t, err)
 	l := &ledger{fixture: f, app: r.App.ID}
-	r, err = f.publish(t, f.wsA, f.owner, shopApp)
-	must(t, err)
-	f.newOrder(t, r.App.ID, "SO-1")
+	f.newOrder(t, shop, "SO-1")
 	_, err = f.s.DB.Exec(ctx, `update flutics.event_deliveries set attempts = $1, status = 'retrying'`, maxDeliveryAttempts-1)
 	must(t, err)
 	d, err := f.s.claimDelivery(ctx)
@@ -451,7 +456,9 @@ func TestDeliveryInterruptedByShutdownKeepsTheAttempt(t *testing.T) {
 
 func TestDeliveryStaysInItsWorkspace(t *testing.T) {
 	f := setup(t)
-	_, err := f.publish(t, f.wsB, f.owner, ledgerApp)
+	_, err := f.publish(t, f.wsB, f.owner, shopApp)
+	must(t, err)
+	_, err = f.publish(t, f.wsB, f.owner, ledgerApp)
 	must(t, err)
 	r, err := f.publish(t, f.wsA, f.owner, shopApp)
 	must(t, err)

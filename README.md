@@ -1230,6 +1230,8 @@ Controls, all under `/api/v1/workspaces/{ws}/app-events` and requiring
 | --- | --- |
 | `GET …/app-events` | Event types and subscriptions with counters and the oldest pending age |
 | `GET /api/v1/w/{ws}/apps/{slug}/app-events` | The same overview for an app token of a user with `workspaces:update` (an automations page); each subscription also has `last_run_at` and `last_status` |
+| `GET …/apps/{slug}/app-events/own` | This app's subscriptions and counters (`apps:read`, no payloads) |
+| `GET …/apps/{slug}/app-events/own/deliveries` | Recent deliveries to this app and events it published (`status`, `limit`; no payloads) |
 | `GET …/app-events/deliveries?status=dead&limit=50` | Deliveries in one status (default `dead`), at most 200 |
 | `PATCH …/app-events/subscriptions/{id}` `{"enabled": false}` | Pause or resume; the backlog is kept |
 | `POST …/app-events/deliveries/{id}/retry` | Give a `dead` delivery six new attempts, skipping calls already applied |
@@ -1822,7 +1824,7 @@ Settings. Upgrade every instance before rotating.
 | `FLUTICS_RATE_LIMIT_BACKEND` | `auto` (Redis when `REDIS_URL` is set; Postgres when `FLUTICS_ENV=production`; else in-memory); `postgres`, `redis`, or `memory` |
 | `FLUTICS_AUDIT_RETENTION_DAYS` | `365` (default audit window when no Settings → Data retention override) |
 | `FLUTICS_QUOTA_STORAGE_BYTES`, `FLUTICS_QUOTA_UPLOAD_COUNT`, `FLUTICS_QUOTA_ROWS_PER_TABLE` | `0` = unlimited platform defaults; override per scope in `flutics.quotas` (platform scope: instance administrators only) |
-| `FLUTICS_QUOTA_ACTIONS_PER_MINUTE`, `FLUTICS_QUOTA_QUERIES_PER_MINUTE`, `FLUTICS_QUOTA_MCP_CALLS_PER_DAY` | `0` = unlimited; rate-style metrics return **429** when exceeded |
+| `FLUTICS_QUOTA_ACTIONS_PER_MINUTE`, `FLUTICS_QUOTA_DELIVERIES_PER_MINUTE`, `FLUTICS_QUOTA_QUERIES_PER_MINUTE`, `FLUTICS_QUOTA_MCP_CALLS_PER_DAY` | `0` = unlimited; action/query/MCP return **429** when exceeded; deliveries over `deliveries_per_minute` are deferred to the next minute |
 | `FLUTICS_QUOTA_APPS_PER_WORKSPACE`, `FLUTICS_QUOTA_USERS_PER_WORKSPACE` | `0` = unlimited; hard limits return **403** `quota_exceeded` |
 | `FLUTICS_EVENTS` | `outbox`; `inprocess` for the in-memory queue |
 | `FLUTICS_TRUSTED_PROXIES` | unset; CIDRs or IPs of load balancers, or `private` |

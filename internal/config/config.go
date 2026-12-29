@@ -130,14 +130,15 @@ type Config struct {
 	AuditRetentionDays int
 
 	// Platform quota defaults (0 = unlimited). See README and flutics.quotas.
-	QuotaStorageBytes      int64
-	QuotaUploadCount       int64
-	QuotaRowsPerTable      int64
-	QuotaActionsPerMinute  int64
-	QuotaQueriesPerMinute  int64
-	QuotaAppsPerWorkspace  int64
-	QuotaUsersPerWorkspace int64
-	QuotaMCPCallsPerDay    int64
+	QuotaStorageBytes        int64
+	QuotaUploadCount         int64
+	QuotaRowsPerTable        int64
+	QuotaActionsPerMinute    int64
+	QuotaDeliveriesPerMinute int64
+	QuotaQueriesPerMinute    int64
+	QuotaAppsPerWorkspace    int64
+	QuotaUsersPerWorkspace   int64
+	QuotaMCPCallsPerDay      int64
 
 	// HSTS max-age in seconds; 0 disables the header. Production defaults to one year.
 	HSTSMaxAge int
@@ -431,14 +432,15 @@ func Load() Config {
 		HTTPIdleTimeout:       durEnv("FLUTICS_HTTP_IDLE_TIMEOUT", 120*time.Second),
 		AuditRetentionDays:    intEnv("FLUTICS_AUDIT_RETENTION_DAYS", 365),
 
-		QuotaStorageBytes:      int64Env("FLUTICS_QUOTA_STORAGE_BYTES", 0),
-		QuotaUploadCount:       int64Env("FLUTICS_QUOTA_UPLOAD_COUNT", 0),
-		QuotaRowsPerTable:      int64Env("FLUTICS_QUOTA_ROWS_PER_TABLE", 0),
-		QuotaActionsPerMinute:  int64Env("FLUTICS_QUOTA_ACTIONS_PER_MINUTE", 0),
-		QuotaQueriesPerMinute:  int64Env("FLUTICS_QUOTA_QUERIES_PER_MINUTE", 0),
-		QuotaAppsPerWorkspace:  int64Env("FLUTICS_QUOTA_APPS_PER_WORKSPACE", 0),
-		QuotaUsersPerWorkspace: int64Env("FLUTICS_QUOTA_USERS_PER_WORKSPACE", 0),
-		QuotaMCPCallsPerDay:    int64Env("FLUTICS_QUOTA_MCP_CALLS_PER_DAY", 0),
+		QuotaStorageBytes:        int64Env("FLUTICS_QUOTA_STORAGE_BYTES", 0),
+		QuotaUploadCount:         int64Env("FLUTICS_QUOTA_UPLOAD_COUNT", 0),
+		QuotaRowsPerTable:        int64Env("FLUTICS_QUOTA_ROWS_PER_TABLE", 0),
+		QuotaActionsPerMinute:    int64Env("FLUTICS_QUOTA_ACTIONS_PER_MINUTE", 0),
+		QuotaDeliveriesPerMinute: int64Env("FLUTICS_QUOTA_DELIVERIES_PER_MINUTE", 0),
+		QuotaQueriesPerMinute:    int64Env("FLUTICS_QUOTA_QUERIES_PER_MINUTE", 0),
+		QuotaAppsPerWorkspace:    int64Env("FLUTICS_QUOTA_APPS_PER_WORKSPACE", 0),
+		QuotaUsersPerWorkspace:   int64Env("FLUTICS_QUOTA_USERS_PER_WORKSPACE", 0),
+		QuotaMCPCallsPerDay:      int64Env("FLUTICS_QUOTA_MCP_CALLS_PER_DAY", 0),
 
 		HSTSMaxAge:                    hsts,
 		HSTSMaxAgeInvalid:             hstsInvalid,
