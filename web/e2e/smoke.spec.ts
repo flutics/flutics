@@ -32,7 +32,7 @@ test('signs in and loads the shell without page or console errors', async ({ pag
 
   await expect(page).not.toHaveURL(/\/login/);
   await expect(page.getByText(/Good (morning|afternoon|evening)/)).toBeVisible();
-  await expect(page.getByText('Recent activity')).toBeVisible();
+  await expect(page.getByText('What changed')).toBeVisible();
   await page.screenshot({ path: 'test-results/shell.png', fullPage: true });
 
   expect(pageErrors).toEqual([]);
