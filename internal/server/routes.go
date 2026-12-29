@@ -122,6 +122,8 @@ func (s *Server) buildRoutes() []Route {
 		{"POST", appW + "/{slug}/tables/{table}/import", AppOrUser, rbac.AppsExecute, s.importCSV},
 		{"POST", appW + "/{slug}/cache/{namespace}/get", AppRT, rbac.AppsRead, s.cacheGet},
 		{"GET", appW + "/{slug}/app-events", AppRT, rbac.AppsRead, s.appEventState},
+		{"GET", appW + "/{slug}/app-events/own", AppRT, rbac.AppsRead, s.appEventOwn},
+		{"GET", appW + "/{slug}/app-events/own/deliveries", AppRT, rbac.AppsRead, s.appEventOwnDeliveries},
 		{"POST", appW + "/{slug}/queue/{action}", AppRT, rbac.AppsExecute, s.queueSend},
 		{"GET", appW + "/{slug}/records/{table}/{id}/comments", AppRT, rbac.AppsRead, s.listComments},
 		{"POST", appW + "/{slug}/records/{table}/{id}/comments", AppRT, rbac.AppsExecute, s.addComment},

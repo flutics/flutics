@@ -70,6 +70,32 @@ func (s *Server) retryEventDelivery(c *Ctx) error {
 	return c.OK(map[string]any{"ok": true})
 }
 
+func (s *Server) appEventOwn(c *Ctx) error {
+	a, err := s.appCaller(c)
+	if err != nil {
+		return err
+	}
+	out, err := s.Svc.EventOwnSubscriptions(c.R.Context(), a.WorkspaceID, a.ID)
+	if err != nil {
+		return err
+	}
+	return c.OK(map[string]any{"subscriptions": out})
+}
+
+func (s *Server) appEventOwnDeliveries(c *Ctx) error {
+	a, err := s.appCaller(c)
+	if err != nil {
+		return err
+	}
+	q := c.R.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	deliveries, published, err := s.Svc.EventOwnDeliveries(c.R.Context(), a.WorkspaceID, a.ID, q.Get("status"), limit)
+	if err != nil {
+		return err
+	}
+	return c.OK(map[string]any{"deliveries": deliveries, "published": published})
+}
+
 func (s *Server) replayEvent(c *Ctx) error {
 	n, err := s.Svc.ReplayEvent(c.R.Context(), c.WS.ID, c.Param("id"), c.P.UserID)
 	if err != nil {

@@ -689,6 +689,12 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (_ *PublishResul
 	if err := typecheckQueries(ctx, tx, schema, vr.Compiled); err != nil {
 		return res, err
 	}
+	if err := s.validatePublishAppEvents(ctx, tx, in.WorkspaceID, appID, m); err != nil {
+		return res, err
+	}
+	if err := s.syncEventTypes(ctx, tx, writeOrg, in.WorkspaceID, appID, m); err != nil {
+		return nil, err
+	}
 	if err := syncExporterPrivileges(ctx, tx, appID); err != nil {
 		return nil, err
 	}
@@ -977,6 +983,58 @@ func typecheckQueries(ctx context.Context, tx pgx.Tx, schema string, c *manifest
 			}
 			return &Error{Status: 422, Msg: fmt.Sprintf("%s: %s", l.what, pgMessage(err))}
 		}
+	}
+	actionIDs := make([]string, 0, len(c.Emits))
+	for id := range c.Emits {
+		actionIDs = append(actionIDs, id)
+	}
+	sort.Strings(actionIDs)
+	for _, id := range actionIDs {
+		for _, ce := range c.Emits[id] {
+			what := fmt.Sprintf("action %s: emit %s", id, ce.Emit.Type)
+			if err := typecheckEmitSQL(ctx, tx, ce.SQL); err != nil {
+				var pe *pgconn.PgError
+				if errors.As(err, &pe) && (pe.Code == "42P01" || pe.Code == "42501" || pe.Code == "3F000") {
+					continue
+				}
+				return &Error{Status: 422, Msg: fmt.Sprintf("%s: %s", what, pgMessage(err))}
+			}
+		}
+	}
+	return nil
+}
+
+// emitTypecheckSQL prepares each emit: data (jsonb) is required; subject,
+// correlation_id and dedupe_key are type-checked when present.
+func emitTypecheckSQL(inner string) string {
+	return "select e.data::jsonb from (" + inner + "\n) e limit 0"
+}
+
+func typecheckEmitSQL(ctx context.Context, tx pgx.Tx, inner string) error {
+	stmts := []struct {
+		required bool
+		sql      string
+	}{
+		{true, emitTypecheckSQL(inner)},
+		{false, "select e.subject::text from (" + inner + "\n) e limit 0"},
+		{false, "select e.correlation_id::text from (" + inner + "\n) e limit 0"},
+		{false, "select e.dedupe_key::text from (" + inner + "\n) e limit 0"},
+	}
+	for _, s := range stmts {
+		sp, err := tx.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		_, err = sp.Prepare(ctx, "", s.sql)
+		sp.Rollback(ctx)
+		if err == nil {
+			continue
+		}
+		var pe *pgconn.PgError
+		if errors.As(err, &pe) && pe.Code == "42703" && !s.required {
+			continue
+		}
+		return err
 	}
 	return nil
 }

@@ -48,8 +48,10 @@ Source: the handoff brief in `flutics-apps` (`docs/catalog/HANDOFF-dispatcher.md
   running one parks if it fails.
 - `DUPLICATE` / `ALREADY_APPLIED` count as applied; anything else retries.
 - An event chain deeper than 16 is refused, so apps cannot loop each other.
-- Payloads are checked for required keys only, not against the AsyncAPI schema.
-- Per-action rate limits and workspace action quotas do not apply to deliveries.
+- Emit `schema:` (manifest Arg types) is validated at emit time; publish prepares
+  emit SQL and checks subscriber references against `flutics.app_event_types`.
+- Workspace `deliveries_per_minute` quota defers over-limit deliveries to the next
+  minute (not dead); per-action rate limits still do not apply to deliveries.
 - Webhook delivery is a subscription to a `call_webhook` action.
 
 ## Control API (PR 2)

@@ -177,6 +177,38 @@ export const queue = {
   },
 };
 
+async function appGet(path) {
+  const t = await token();
+  const res = await fetch(`${cfg.api}${path}`, {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${t}` },
+    credentials: 'omit',
+  }).catch(() => {
+    throw new FluticsError('Network error', 0);
+  });
+  const out = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const e = out.error;
+    throw new FluticsError(typeof e === 'string' ? e : e?.message || `Request failed (${res.status})`, res.status, out.detail);
+  }
+  return out;
+}
+
+export const events = {
+  /** This app's subscriptions and delivery counters (no payloads). */
+  own() {
+    return appGet('/app-events/own');
+  },
+  /** Recent deliveries to this app and events it published (no payloads). */
+  deliveries({ status, limit } = {}) {
+    const q = new URLSearchParams();
+    if (status) q.set('status', status);
+    if (limit != null) q.set('limit', String(limit));
+    const s = q.toString();
+    return appGet('/app-events/own/deliveries' + (s ? `?${s}` : ''));
+  },
+};
+
 /**
  * Send an Instagram DM through the control plane's connections broker.
  * Needs `permissions: [integrations:send]` in the manifest and a connected
@@ -948,6 +980,6 @@ export function ImportButton({ table, action, onDone, children = 'Import', ...re
 
 export const config = cfg;
 
-const flutics = { query, action, cache, queue, comments, tables, realtime, toast, ready, getUser, getTheme, files, onTheme: (fn) => subscribe(() => fn(state.theme)) };
+const flutics = { query, action, cache, queue, events, comments, tables, realtime, toast, ready, getUser, getTheme, files, onTheme: (fn) => subscribe(() => fn(state.theme)) };
 if (typeof window !== 'undefined') window.flutics = flutics;
 export default flutics;

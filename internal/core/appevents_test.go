@@ -23,8 +23,9 @@ actions:
     rate_limit: 1000/min
     emits:
       - type: shop.order_created.v1
+        schema:
+          - { name: ref, type: text, required: true }
         sql: "select id::text as subject, id::text as correlation_id, jsonb_build_object('ref', ref) as data from orders where ref = :ref"
-        required: [ref]
   - id: confirm
     kind: transaction
     args:
@@ -38,6 +39,10 @@ actions:
         set: { status: confirmed }
     emits:
       - type: shop.order_confirmed.v1
+        schema:
+          - { name: order_id, type: uuid, required: true }
+          - { name: ref, type: text, required: true }
+          - { name: lines, type: json, required: true }
         sql: |
           select id::text as subject, id::text as correlation_id, 'confirmed:' || id::text as dedupe_key,
                  jsonb_build_object('order_id', id, 'ref', case when :fail::boolean then null else ref end,
@@ -46,7 +51,6 @@ actions:
                      jsonb_build_object('line_id', 'b', 'qty', 1, 'produced', false),
                      jsonb_build_object('line_id', 'c', 'qty', 3, 'produced', true))) as data
           from orders where id = :order_id and status = 'confirmed'
-        required: [order_id, ref]
 `
 
 // newOrder creates a draft order and returns its id.

@@ -48,6 +48,9 @@ subscribes:
 
 func TestAppEventsOrderToCash(t *testing.T) {
 	f := setup(t)
+	r, err := f.publish(t, f.wsA, f.owner, shopApp)
+	must(t, err)
+	shop := r.App.ID
 	apps, schemas := map[string]string{}, map[string]string{}
 	for _, name := range []string{"inventory", "production", "billing"} {
 		r, err := f.publish(t, f.wsA, f.owner, strings.ReplaceAll(consumerApp, "NAME", name))
@@ -57,9 +60,6 @@ func TestAppEventsOrderToCash(t *testing.T) {
 		must(t, f.s.DB.QueryRow(ctx, `select schema_name from flutics.apps where id = $1`, r.App.ID).Scan(&schema))
 		schemas[name] = schema
 	}
-	r, err := f.publish(t, f.wsA, f.owner, shopApp)
-	must(t, err)
-	shop := r.App.ID
 	owner := f.ident(t, f.owner, f.wsA)
 	confirm := func(ref string) {
 		t.Helper()

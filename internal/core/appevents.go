@@ -53,9 +53,15 @@ func (s *Service) writeEvents(ctx context.Context, tx pgx.Tx, rt *appRuntime, a 
 			if json.Unmarshal(raw, &row) != nil || json.Unmarshal(row.Data, &fields) != nil || fields == nil {
 				return errf(500, "emit %s: rows need text subject/correlation_id and a json object data", ce.Emit.Type)
 			}
-			for _, k := range ce.Emit.Required {
-				if v, ok := fields[k]; !ok || string(v) == "null" {
-					return errf(500, "emit %s: data.%s is required", ce.Emit.Type, k)
+			if len(ce.Schema) > 0 {
+				if err := manifest.ValidateEventPayload(ce.Emit.Type, ce.Schema, fields); err != nil {
+					return errf(422, "%s", err.Error())
+				}
+			} else {
+				for _, k := range ce.Emit.Required {
+					if v, ok := fields[k]; !ok || string(v) == "null" {
+						return errf(422, "emit %s: data.%s is required", ce.Emit.Type, k)
+					}
 				}
 			}
 			if err := s.withServerRole(ctx, tx, rt, func() error {
