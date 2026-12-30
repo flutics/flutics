@@ -7,16 +7,17 @@ import "strings"
 
 // Manifest is the normalized form of flutics.yaml. It is stored as JSON per app version.
 type Manifest struct {
-	Manifest    int    `json:"manifest"`
-	Kind        string `json:"kind"` // app | dataset
-	Name        string `json:"name"`
-	Slug        string `json:"slug"`
-	Description string `json:"description,omitempty"`
-	Workspace   string `json:"workspace,omitempty"`
-	Category    string `json:"category,omitempty"`
-	Color       string `json:"color,omitempty"`
-	Version     string `json:"version,omitempty"`
-	Toolchain   string `json:"toolchain"`
+	Manifest    int                       `json:"manifest"`
+	Kind        string                    `json:"kind"` // app | dataset
+	Name        string                    `json:"name"`
+	Slug        string                    `json:"slug"`
+	Description string                    `json:"description,omitempty"`
+	Labels      map[string]LocalizedLabel `json:"labels,omitempty" yaml:"labels,omitempty"`
+	Workspace   string                    `json:"workspace,omitempty"`
+	Category    string                    `json:"category,omitempty"`
+	Color       string                    `json:"color,omitempty"`
+	Version     string                    `json:"version,omitempty"`
+	Toolchain   string                    `json:"toolchain"`
 	// Agent is the app-wide default for agent exposure: read (queries only),
 	// all (queries and actions) or none. Empty means read.
 	Agent          string            `json:"agent,omitempty" yaml:"agent"`
@@ -43,6 +44,12 @@ type Manifest struct {
 	Integrations   []*Integration    `json:"integrations,omitempty" yaml:"integrations"`
 	Access         Access            `json:"access,omitempty"`
 	Permissions    []string          `json:"permissions,omitempty" yaml:"permissions"`
+}
+
+// LocalizedLabel is a manifest's display name and description for one locale.
+type LocalizedLabel struct {
+	Name        string `json:"name,omitempty" yaml:"name,omitempty"`
+	Description string `json:"description,omitempty" yaml:"description,omitempty"`
 }
 
 // Access declares whether an app may be shared with external users or opened anonymously.

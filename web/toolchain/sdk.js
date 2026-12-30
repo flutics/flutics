@@ -7,7 +7,7 @@ import { Alert, Button, Modal, Select, Table } from 'antd';
 const cfgEl = typeof document !== 'undefined' ? document.getElementById('flutics-config') : null;
 const cfg = cfgEl ? JSON.parse(cfgEl.textContent) : { api: '', shell: '*', app: 'dev' };
 
-const state = { token: null, exp: 0, user: null, theme: 'light', primaryColor: null, workspace: null, ready: false };
+const state = { token: null, exp: 0, user: null, theme: 'light', primaryColor: null, workspace: null, locale: 'en', ready: false };
 const routeState = { path: '/', search: '', shellOrigin: '', shellAppPath: '' };
 let routeSnapshot = { path: '/', search: '' };
 const subs = new Set();
@@ -69,6 +69,7 @@ window.addEventListener('message', (ev) => {
       state.workspace = m.workspace || null;
       state.theme = m.theme === 'dark' ? 'dark' : 'light';
       state.primaryColor = m.primary_color || null;
+      state.locale = m.locale === 'pt-BR' ? 'pt-BR' : 'en';
       if (m.api_url) cfg.api = String(m.api_url).replace(/\/$/, '');
       routeState.shellOrigin = m.shell_origin || '';
       routeState.shellAppPath = m.shell_app_path || '';
@@ -88,6 +89,10 @@ window.addEventListener('message', (ev) => {
     case 'flutics:theme':
       state.theme = m.theme === 'dark' ? 'dark' : 'light';
       if (m.primary_color) state.primaryColor = m.primary_color;
+      emit();
+      break;
+    case 'flutics:locale':
+      state.locale = m.locale === 'pt-BR' ? 'pt-BR' : 'en';
       emit();
       break;
   }
@@ -529,6 +534,40 @@ export function getTheme() {
   return state.theme;
 }
 
+export function getLocale() {
+  return state.locale;
+}
+
+export function useLocale() {
+  return useSyncExternalStore(subscribe, () => state.locale);
+}
+
+function resolveIntlLocale(locale) {
+  return locale === 'pt-BR' ? 'pt-BR' : 'en-US';
+}
+
+/** Format a date with Intl for the active app locale (or an explicit locale). */
+export function formatDate(value, opts = { month: 'short', day: 'numeric', year: 'numeric' }, locale = state.locale) {
+  if (value == null || value === '') return '—';
+  return new Date(value).toLocaleDateString(resolveIntlLocale(locale), opts);
+}
+
+/** Format a number with Intl for the active app locale. */
+export function formatNumber(value, opts, locale = state.locale) {
+  if (!Number.isFinite(value)) return '—';
+  return new Intl.NumberFormat(resolveIntlLocale(locale), opts).format(value);
+}
+
+/** Format currency with Intl for the active app locale (major units). */
+export function formatCurrency(value, currency, opts, locale = state.locale) {
+  if (!Number.isFinite(value)) return '—';
+  try {
+    return new Intl.NumberFormat(resolveIntlLocale(locale), { style: 'currency', currency, ...(opts || {}) }).format(value);
+  } catch {
+    return String(value);
+  }
+}
+
 export function getShellOrigin() {
   return routeState.shellOrigin || '';
 }
@@ -620,7 +659,7 @@ export function useQuery(id, args, opts = {}) {
   return { data: st.data, rows: st.data ? st.data.rows : [], loading: st.loading, error: st.error, refetch: run };
 }
 
-const fmtNum = (n) => (Number.isFinite(n) ? new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(n) : '–');
+const fmtNum = (n) => (Number.isFinite(n) ? new Intl.NumberFormat(resolveIntlLocale(state.locale), { maximumFractionDigits: 2 }).format(n) : '–');
 /**
  * A value formatter for a metric format { type: 'currency'|'percent'|'number', currency, minor, decimals }.
  * Currency values are minor units (cents); percent values are fractions (0.25 is 25%).
@@ -631,10 +670,10 @@ export function metricFormatter(f) {
   try {
     if (f.type === 'currency') {
       const minor = Number.isInteger(f.minor) ? f.minor : 2;
-      const nf = new Intl.NumberFormat(undefined, { style: 'currency', currency: f.currency, minimumFractionDigits: minor, maximumFractionDigits: minor });
+      const nf = new Intl.NumberFormat(resolveIntlLocale(state.locale), { style: 'currency', currency: f.currency, minimumFractionDigits: minor, maximumFractionDigits: minor });
       return (n) => (Number.isFinite(n) ? nf.format(n / 10 ** minor) : '–');
     }
-    const nf = new Intl.NumberFormat(undefined, f.type === 'percent' ? { style: 'percent', ...digits(f.decimals, 1) } : digits(f.decimals, 2));
+    const nf = new Intl.NumberFormat(resolveIntlLocale(state.locale), f.type === 'percent' ? { style: 'percent', ...digits(f.decimals, 1) } : digits(f.decimals, 2));
     return (n) => (Number.isFinite(n) ? nf.format(n) : '–');
   } catch {
     return fmtNum; // an unknown currency code must not break the page

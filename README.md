@@ -440,6 +440,20 @@ validate and publish apps (CLI or MCP). With `FLUTICS_SEED=true`, the dev seed
 creates the Acme org, workspaces, users and groups only; publish your own apps
 into **Acme Sales** to try them in the shell.
 
+### Localization
+
+The shell and built-in apps support English (`en`) and Brazilian Portuguese (`pt-BR`). The active locale is the user's saved preference (`PUT /api/v1/me/prefs` with `locale: "en" | "pt-BR" | ""`), otherwise the browser/OS `Accept-Language` / `navigator.languages`, otherwise English. Users pick **System default**, **English**, or **Português (Brasil)** in **Settings → Profile → Language**. Core emails use the recipient's preference (password reset also honors the request's `Accept-Language`).
+
+Manifests may add localized display labels next to the English source `name`/`description`:
+
+```yaml
+labels:
+  en: { name: Sales, description: Quotes and orders. }
+  pt-BR: { name: Vendas, description: Orçamentos e pedidos. }
+```
+
+The shell exposes the resolved locale to sandboxed apps in the `flutics:init`/`flutics:locale` bridge messages; `@flutics/sdk` provides `useLocale()`, `getLocale()`, `formatDate`, `formatNumber`, and `formatCurrency` (Intl). Apps can translate with the toolchain's `i18next` and `react-i18next`. Run `npm run test:i18n` in `web/` to check the `en` and `pt-BR` shell catalogs have the same keys.
+
 ### CSV import and export
 
 `POST /api/v1/w/{ws}/apps/{slug}/tables/{table}/import` loads a CSV body (up to
@@ -878,7 +892,7 @@ origin (`FLUTICS_CONTENT_URL`, `127.0.0.1:8081` locally) with
 different site, `allow-same-origin` gives the app no access to the shell's
 cookies or DOM. The host page sets a nonce CSP (`connect-src` = API only,
 `frame-ancestors` = shell only) and an import map that points React, antd,
-icons, dayjs and `@flutics/sdk` at one shared toolchain build. The shell hands
+icons, dayjs, i18next, react-i18next and `@flutics/sdk` at one shared toolchain build. The shell hands
 the app a 5-minute HS256 app token over `postMessage` (`aud=app:{id}`), the SDK
 refreshes it before expiry, and the runtime API accepts it only for that app's
 queries and actions (CORS: content origin only, no credentials). **Focus mode**

@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { get, post } from '../api';
 import { Logo } from '../icons';
 import { applyInstanceBranding, displayCompanyName, type InstanceBranding } from '../branding';
 
 export function ForgotPassword({ mode }: { mode: 'light' | 'dark' }) {
+  const { t } = useTranslation();
   const [email, setEmail] = useState(new URLSearchParams(location.search).get('email') || '');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -14,9 +16,9 @@ export function ForgotPassword({ mode }: { mode: 'light' | 'dark' }) {
     get('/public/branding')
       .then((b: InstanceBranding) => {
         setBranding(b);
-        applyInstanceBranding(b, 'Forgot password', mode === 'dark');
+        applyInstanceBranding(b, t('Forgot password'), mode === 'dark');
       })
-      .catch(() => applyInstanceBranding(undefined, 'Forgot password', mode === 'dark'));
+      .catch(() => applyInstanceBranding(undefined, t('Forgot password'), mode === 'dark'));
   }, [mode]);
 
   const submit = async (e: React.FormEvent) => {
@@ -40,23 +42,23 @@ export function ForgotPassword({ mode }: { mode: 'light' | 'dark' }) {
           {branding?.logo_url ? <img src={branding.logo_url} alt="" width={22} height={22} style={{ borderRadius: 5, objectFit: 'cover' }} /> : <Logo size={22} />}
           {displayCompanyName(branding)}
         </div>
-        <h1>Forgot password</h1>
+        <h1>{t('Forgot password')}</h1>
         {sent ? (
-          <div className="ok">If that address can sign in with a password and email is set up, a reset link is on its way. It expires in an hour.</div>
+          <div className="ok">{t('If that address can sign in with a password and email is set up, a reset link is on its way. It expires in an hour.')}</div>
         ) : (
           <>
             {err && <div className="err">{err}</div>}
             <div className="fld">
-              <label htmlFor="email">Email</label>
+              <label htmlFor="email">{t('Email')}</label>
               <input id="email" className="inp" type="email" autoComplete="username" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} required />
             </div>
             <button className="btn p" type="submit" disabled={busy} style={{ marginTop: 6 }}>
-              {busy ? 'Sending…' : 'Send reset link'}
+              {busy ? t('Sending…') : t('Send reset link')}
             </button>
           </>
         )}
         <a className="btn" href="/login" style={{ marginTop: 10, fontSize: 13 }}>
-          Back to sign in
+          {t('Back to sign in')}
         </a>
       </form>
     </div>

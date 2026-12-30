@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { ShellLink } from '../shelllink';
 import { Modal } from 'antd';
@@ -30,6 +31,7 @@ tables:
 `;
 
 function DatasetEditor({ slug, onClose, onSaved }: { slug: string | 'new'; onClose: () => void; onSaved: () => void }) {
+  const { t } = useTranslation();
   const { ws } = useShell();
   const toast = useToast();
   const [yaml, setYaml] = useState(slug === 'new' ? TEMPLATE : '');
@@ -51,9 +53,9 @@ function DatasetEditor({ slug, onClose, onSaved }: { slug: string | 'new'; onClo
       const dry = await api('POST', `/workspaces/${ws.slug}/datasets?dry_run=true${force ? '&force=true' : ''}`, { manifest: yaml }).catch((e) => {
         if (e.status === 409 && !force) {
           Modal.confirm({
-            title: 'Destructive change',
+            title: t('Destructive change'),
             content: (e.body?.result?.summary || []).join('\n') || e.message,
-            okText: 'Apply anyway',
+            okText: t('Apply anyway'),
             okButtonProps: { danger: true },
             onOk: () => publish(true),
           });
@@ -64,7 +66,7 @@ function DatasetEditor({ slug, onClose, onSaved }: { slug: string | 'new'; onClo
       if (!dry) return;
       setPlan(dry.summary);
       await api('POST', `/workspaces/${ws.slug}/datasets${force ? '?force=true' : ''}`, { manifest: yaml });
-      toast('Dataset published');
+      toast(t('Dataset published'));
       onSaved();
       onClose();
     } catch (e: any) {
@@ -76,17 +78,17 @@ function DatasetEditor({ slug, onClose, onSaved }: { slug: string | 'new'; onClo
   };
   return (
     <Modal
-      title={slug === 'new' ? 'New dataset' : `Edit ${slug}`}
+      title={slug === 'new' ? t('New dataset') : t('Edit {{slug}}', { slug })}
       open
       onCancel={onClose}
       width={760}
       footer={
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
           <button className="btn" onClick={validate}>
-            Validate
+            {t('Validate')}
           </button>
           <button className="btn p" onClick={() => publish()} disabled={busy}>
-            {busy ? 'Publishing…' : 'Publish'}
+            {busy ? t('Publishing…') : t('Publish')}
           </button>
         </div>
       }
@@ -106,7 +108,7 @@ function DatasetEditor({ slug, onClose, onSaved }: { slug: string | 'new'; onClo
               {e.message}
             </li>
           ))}
-          {issues.errors.length === 0 && issues.warnings.length === 0 && <li style={{ color: 'var(--ac)' }}>Manifest is valid</li>}
+          {issues.errors.length === 0 && issues.warnings.length === 0 && <li style={{ color: 'var(--ac)' }}>{t('Manifest is valid')}</li>}
         </ul>
       )}
       {plan && plan.length > 0 && <div className="code-view" style={{ marginTop: 8 }}>{plan.join('\n')}</div>}
@@ -115,6 +117,7 @@ function DatasetEditor({ slug, onClose, onSaved }: { slug: string | 'new'; onClo
 }
 
 export function Data() {
+  const { t } = useTranslation();
   const { ws, apps, can, reloadApps, path } = useShell();
   const [params, setParams] = useSearchParams();
   const [grants, setGrants] = useState<any[]>([]);
@@ -139,26 +142,26 @@ export function Data() {
   return (
     <div className="pg wide" style={{ maxWidth: 1180 }}>
       <PageH
-        title="Data"
-        sub="Workspace datasets, app exports and the grants between them"
+        title={t('Data')}
+        sub={t('Workspace datasets, app exports and the grants between them')}
         right={
           can('workspaces:update') && (
             <button className="btn p" onClick={() => setEditing('new')}>
               <I n="plus" />
-              New dataset
+              {t('New dataset')}
             </button>
           )
         }
       />
-      <div className="sect-h">Datasets</div>
+      <div className="sect-h">{t('Datasets')}</div>
       <table className="tbl click">
         <thead>
           <tr>
-            <th>Dataset</th>
-            <th>Tables</th>
-            <th>Visibility</th>
-            <th>Version</th>
-            <th>Updated</th>
+            <th>{t('Dataset')}</th>
+            <th>{t('Tables')}</th>
+            <th>{t('Visibility')}</th>
+            <th>{t('Version')}</th>
+            <th>{t('Updated')}</th>
             <th></th>
           </tr>
         </thead>
@@ -196,7 +199,7 @@ export function Data() {
                       setEditing(d.slug);
                     }}
                   >
-                    Edit
+                    {t('Edit')}
                   </button>
                 )}
               </td>
@@ -204,21 +207,21 @@ export function Data() {
           ))}
           {datasets.length === 0 && (
             <tr className="empty-row">
-              <td colSpan={6}>No datasets yet</td>
+              <td colSpan={6}>{t('No datasets yet')}</td>
             </tr>
           )}
         </tbody>
       </table>
 
-      <div className="sect-h">Exports</div>
+      <div className="sect-h">{t('Exports')}</div>
       <table className="tbl">
         <thead>
           <tr>
-            <th>Export</th>
-            <th>Owner</th>
-            <th>Kind</th>
-            <th>Visibility</th>
-            <th>Used by</th>
+            <th>{t('Export')}</th>
+            <th>{t('Owner')}</th>
+            <th>{t('Kind')}</th>
+            <th>{t('Visibility')}</th>
+            <th>{t('Used by')}</th>
             <th></th>
           </tr>
         </thead>
@@ -238,7 +241,7 @@ export function Data() {
                 {e.visibility !== 'private' && app.can_manage && (
                   <button className="btn sm gh" onClick={() => setShare({ app, name: e.name })}>
                     <I n="share" />
-                    Share
+                    {t('Share')}
                   </button>
                 )}
               </td>
@@ -246,32 +249,32 @@ export function Data() {
           ))}
           {exports.length === 0 && (
             <tr className="empty-row">
-              <td colSpan={6}>Nothing is exported. Tables are private to their app by default.</td>
+              <td colSpan={6}>{t('Nothing is exported. Tables are private to their app by default.')}</td>
             </tr>
           )}
         </tbody>
       </table>
 
       <div className="sect-h">
-        <span>Grants</span>
+        <span>{t('Grants')}</span>
         <Seg
           value={seg}
           onChange={(v) => setSeg(v as typeof seg)}
           options={[
-            ['all', 'All'],
-            ['pending', pending ? `Pending · ${pending}` : 'Pending'],
+            ['all', t('All')],
+            ['pending', pending ? t('Pending · {{n}}', { n: pending }) : t('Pending')],
           ]}
         />
       </div>
       <table className="tbl">
         <thead>
           <tr>
-            <th>Export</th>
-            <th>Visibility</th>
-            <th>Granted to</th>
-            <th>Status</th>
-            <th>Source</th>
-            <th>Requested</th>
+            <th>{t('Export')}</th>
+            <th>{t('Visibility')}</th>
+            <th>{t('Granted to')}</th>
+            <th>{t('Status')}</th>
+            <th>{t('Source')}</th>
+            <th>{t('Requested')}</th>
             <th></th>
           </tr>
         </thead>
@@ -307,7 +310,7 @@ export function Data() {
           ))}
           {shown.length === 0 && (
             <tr className="empty-row">
-              <td colSpan={7}>{seg === 'pending' ? 'No pending requests' : 'No grants yet'}</td>
+              <td colSpan={7}>{seg === 'pending' ? t('No pending requests') : t('No grants yet')}</td>
             </tr>
           )}
         </tbody>
@@ -328,12 +331,13 @@ export function Data() {
 }
 
 function GrantRowActions({ g, onChange }: { g: any; onChange: () => void }) {
+  const { t } = useTranslation();
   const { ws } = useShell();
   const toast = useToast();
   const decide = async (status: string) => {
     try {
       await post(`/workspaces/${ws.slug}/grants/${g.id}`, { status });
-      toast(status === 'approved' ? 'Grant approved' : 'Grant revoked');
+      toast(status === 'approved' ? t('Grant approved') : t('Grant revoked'));
       onChange();
     } catch (e: any) {
       toast(e.message, 'error');
@@ -343,12 +347,12 @@ function GrantRowActions({ g, onChange }: { g: any; onChange: () => void }) {
     <span style={{ display: 'flex', gap: 4 }}>
       {g.status !== 'approved' && (
         <button className="btn sm" onClick={() => decide('approved')}>
-          Approve
+          {t('Approve')}
         </button>
       )}
       {g.status !== 'revoked' && (
         <button className="btn sm gh" style={{ color: 'var(--red)' }} onClick={() => decide('revoked')}>
-          Revoke
+          {t('Revoke')}
         </button>
       )}
     </span>

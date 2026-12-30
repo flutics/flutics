@@ -25,34 +25,35 @@ import (
 
 // AppInfo is catalog metadata for an app or dataset.
 type AppInfo struct {
-	ID            string       `json:"id"`
-	WorkspaceID   string       `json:"workspace_id"`
-	WorkspaceSlug string       `json:"workspace"`
-	Kind          string       `json:"kind"`
-	Slug          string       `json:"slug"`
-	Name          string       `json:"name"`
-	Description   string       `json:"description"`
-	Category      string       `json:"category"`
-	Color         string       `json:"color"`
-	Version       string       `json:"version"`
-	VersionID     string       `json:"version_id"`
-	Toolchain     string       `json:"toolchain"`
-	PublishedAt   time.Time    `json:"published_at"`
-	CreatedBy     *string      `json:"created_by,omitempty"`
-	OwnerName     string       `json:"owner_name"`
-	RepoURL       *string      `json:"repo_url,omitempty"`
-	Tables        int          `json:"tables"`
-	Queries       int          `json:"queries"`
-	Actions       int          `json:"actions"`
-	Exports       []ExportInfo `json:"exports"`
-	Imports       []ImportInfo `json:"imports"`
-	URL           string       `json:"url,omitempty"`
-	PublicLink    string       `json:"public_url,omitempty"`
-	ContentURL    string       `json:"content_url,omitempty"`
-	FolderID      *string      `json:"folder_id,omitempty"`
-	FolderPath    string       `json:"folder_path,omitempty"`
-	CanManage     bool         `json:"can_manage"`
-	publicAccess  bool         // manifest access.public, for fillAppLinksAll
+	ID            string                             `json:"id"`
+	WorkspaceID   string                             `json:"workspace_id"`
+	WorkspaceSlug string                             `json:"workspace"`
+	Kind          string                             `json:"kind"`
+	Slug          string                             `json:"slug"`
+	Name          string                             `json:"name"`
+	Description   string                             `json:"description"`
+	Labels        map[string]manifest.LocalizedLabel `json:"labels,omitempty"`
+	Category      string                             `json:"category"`
+	Color         string                             `json:"color"`
+	Version       string                             `json:"version"`
+	VersionID     string                             `json:"version_id"`
+	Toolchain     string                             `json:"toolchain"`
+	PublishedAt   time.Time                          `json:"published_at"`
+	CreatedBy     *string                            `json:"created_by,omitempty"`
+	OwnerName     string                             `json:"owner_name"`
+	RepoURL       *string                            `json:"repo_url,omitempty"`
+	Tables        int                                `json:"tables"`
+	Queries       int                                `json:"queries"`
+	Actions       int                                `json:"actions"`
+	Exports       []ExportInfo                       `json:"exports"`
+	Imports       []ImportInfo                       `json:"imports"`
+	URL           string                             `json:"url,omitempty"`
+	PublicLink    string                             `json:"public_url,omitempty"`
+	ContentURL    string                             `json:"content_url,omitempty"`
+	FolderID      *string                            `json:"folder_id,omitempty"`
+	FolderPath    string                             `json:"folder_path,omitempty"`
+	CanManage     bool                               `json:"can_manage"`
+	publicAccess  bool                               // manifest access.public, for fillAppLinksAll
 }
 
 // AppDetail adds the manifest and version history.
@@ -103,6 +104,7 @@ func scanAppRows(rows pgx.Rows) ([]*AppInfo, error) {
 		}
 		if m, err := manifest.FromJSON(mj); err == nil {
 			a.Tables, a.Queries, a.Actions = len(m.Tables), len(m.Queries), len(m.Actions)
+			a.Labels = m.Labels
 			a.publicAccess = m.Access.Public
 			a.Exports = []ExportInfo{}
 			for _, e := range m.AllExports() {

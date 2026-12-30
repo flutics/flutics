@@ -1,4 +1,5 @@
 import { StrictMode, useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { centralLoginActive, loadCentralLoginConfig, loginHref, postLoginDestination, safeRedirectPath } from './redirect';
@@ -29,6 +30,8 @@ import { OAuthConsent } from './pages/oauthconsent';
 import { Forbidden } from './forbidden';
 import { useShell } from './shell';
 import { type Branding, resolvedPrimary } from './branding';
+import { applyLocale } from './i18n';
+import { browserLanguages, resolveLocale } from './locale';
 import './styles.css';
 
 function Guard({ perm, children }: { perm: string; children: ReactNode }) {
@@ -99,6 +102,7 @@ function Root() {
           .then((m) => {
             setCSRF(m.csrf_token);
             if (m.prefs?.theme) localStorage.setItem('flutics-theme', m.prefs.theme);
+            applyLocale(resolveLocale(m.prefs?.locale, browserLanguages()));
             setMe(m);
           })
           .catch(() => setMe(null)),
@@ -108,6 +112,7 @@ function Root() {
           .then((m) => {
             setCSRF(m.csrf_token);
             if (m.prefs?.theme) localStorage.setItem('flutics-theme', m.prefs.theme);
+            applyLocale(resolveLocale(m.prefs?.locale, browserLanguages()));
             setMe(m);
           })
           .catch(() => setMe(null)),
@@ -170,6 +175,7 @@ function Root() {
 }
 
 function DefaultWorkspace({ me }: { me: Me }) {
+  const { t } = useTranslation();
   const nav = useNavigate();
   useEffect(() => {
     const def = pickWorkspace(me);
@@ -185,7 +191,7 @@ function DefaultWorkspace({ me }: { me: Me }) {
   if (!me.workspaces.length)
     return (
       <div className="login">
-        <div className="login-card">You are not a member of any workspace yet.</div>
+        <div className="login-card">{t('You are not a member of any workspace yet.')}</div>
       </div>
     );
   return null;

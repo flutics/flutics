@@ -56,6 +56,7 @@ var (
 	afterCommitKeys   = yamlAllowedKeys(AfterCommitStep{})
 	secretRefKeys     = yamlAllowedKeys(SecretRef{})
 	groupDeclKeys     = yamlAllowedKeys(GroupDecl{})
+	labelKeys         = yamlAllowedKeys(LocalizedLabel{})
 	emitKeys          = yamlAllowedKeys(Emit{})
 	subscriptionKeys  = yamlAllowedKeys(Subscription{})
 	scheduleKeys      = yamlAllowedKeys(Schedule{})
@@ -127,6 +128,11 @@ func strictParse(root *yaml.Node) error {
 		return err
 	}
 	if err := walkSequenceEntries(yamlMappingChild(root, "groups"), "groups", groupDeclKeys); err != nil {
+		return err
+	}
+	if err := eachMapping(yamlMappingChild(root, "labels"), "labels", nil, func(k string, v *yaml.Node) error {
+		return strictMappingKeys(v, "labels."+k, labelKeys)
+	}); err != nil {
 		return err
 	}
 	if err := walkSequenceEntries(yamlMappingChild(root, "email_templates"), "email_templates", emailTemplateKeys); err != nil {

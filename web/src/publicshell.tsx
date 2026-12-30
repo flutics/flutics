@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { useThemePref } from './shell';
 import { handleAppFileMessage } from './shellfile';
+import { activeLocale } from './i18n';
 
 function iframeAllow(perms?: string[]) {
   const base = ['clipboard-write'];
@@ -93,6 +94,7 @@ export function PublicShell() {
             expires_at: t.expires_at,
             api_url: t.api_url,
             theme: themeRef.current,
+            locale: activeLocale(),
             workspace: { slug: ws },
             shell_origin: window.location.origin,
             shell_app_path: linkToken ? `/p/${ws}/${appSlug}/t/${linkToken}` : `/p/${ws}/${appSlug}`,

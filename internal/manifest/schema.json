@@ -11,6 +11,15 @@
     "name": { "type": "string", "maxLength": 80 },
     "slug": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,48}[a-z0-9]$" },
     "description": { "type": "string", "maxLength": 500 },
+    "labels": {
+      "type": "object",
+      "description": "Localized display name and description by locale. Top-level name/description stay the English source.",
+      "properties": {
+        "en": { "$ref": "#/$defs/localizedLabel" },
+        "pt-BR": { "$ref": "#/$defs/localizedLabel" }
+      },
+      "additionalProperties": false
+    },
     "workspace": { "type": "string", "description": "Workspace slug; the CLI flag or token workspace wins when set." },
     "category": { "type": "string" },
     "color": { "type": "string", "pattern": "^(#[0-9a-fA-F]{6}|[a-z]+)$" },
@@ -230,6 +239,14 @@
     }
   },
   "$defs": {
+    "localizedLabel": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 500 }
+      }
+    },
     "visibility": { "enum": ["private", "protected", "public"] },
     "shareTarget": { "type": "string", "pattern": "^(app|workspace):[a-z][a-z0-9-]{1,48}[a-z0-9]$" },
     "columnType": {

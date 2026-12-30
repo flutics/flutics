@@ -235,6 +235,12 @@ const SDKTypes = `declare module '@flutics/sdk' {
   export function ready(): Promise<void>;
   export function getUser(): User | null;
   export function getTheme(): Theme;
+  export type Locale = 'en' | 'pt-BR';
+  export function getLocale(): Locale;
+  export function useLocale(): Locale;
+  export function formatDate(value: string | number | Date | null | undefined, opts?: Intl.DateTimeFormatOptions, locale?: Locale): string;
+  export function formatNumber(value: number, opts?: Intl.NumberFormatOptions, locale?: Locale): string;
+  export function formatCurrency(value: number, currency: string, opts?: Intl.NumberFormatOptions, locale?: Locale): string;
   export function useTheme(): Theme;
   export function useUser(): User | null;
   export function useQuery<T = any>(id: string, args?: Record<string, unknown>, opts?: { enabled?: boolean }): {

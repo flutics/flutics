@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Link, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Dropdown, Input, Modal } from 'antd';
 import { del, get, post, put, setCSRF } from './api';
@@ -12,12 +13,14 @@ import type { AppChrome } from './appchrome';
 import { AppMenuButton, appMenuItems } from './appmenu';
 import { ShellLink } from './shelllink';
 import { canAccessWorkspace, pickWorkspace } from './workspace';
+import { applyLocale } from './i18n';
+import { browserLanguages, localizeApp, resolveLocale, type Locale } from './locale';
 
 export type Workspace = { id: string; slug: string; name: string; org: string; members: number; groups: number; apps: number; permissions?: string[]; branding?: Branding; external?: boolean };
 export type Me = {
   user: any;
   workspaces: Workspace[];
-  prefs: { theme: string; default_workspace?: string; notify_mentions?: string };
+  prefs: { theme: string; default_workspace?: string; notify_mentions?: string; locale?: string };
   can_create_workspace: boolean;
   instance_admin?: boolean;
   content_url: string;
@@ -67,6 +70,8 @@ type ShellCtx = {
   theme: 'light' | 'dark';
   themePref: string;
   setThemePref: (t: string) => void;
+  locale: Locale;
+  setLocalePref: (locale: Locale | '') => void;
   branding: Branding | undefined;
   brandPrimary: string;
   go: (page: string) => void;
@@ -101,12 +106,14 @@ export function useThemePref(initial?: string) {
 }
 
 export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme: (t: 'light' | 'dark') => void; onBranding?: (b: Branding | undefined) => void }) {
+  const { t } = useTranslation();
   const { ws: wsSlug = '' } = useParams();
   const nav = useNavigate();
   const loc = useLocation();
   const [me, setMe] = useState(initialMe);
   const [ws, setWs] = useState<Workspace | null>(null);
   const [apps, setApps] = useState<any[]>([]);
+  const [locale, setLocale] = useState<Locale>(() => resolveLocale(me.prefs.locale, browserLanguages()));
   const [sidebar, setSidebarState] = useState<SidebarItem[]>(DEFAULT_SIDEBAR);
   const [tabs, setTabs] = useState<string[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -129,6 +136,9 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
   }, [navOpen]);
 
   useEffect(() => onTheme(theme), [theme, onTheme]);
+  useEffect(() => {
+    applyLocale(locale);
+  }, [locale]);
   const instanceBranding = me.branding;
   const themeBranding = useMemo((): Branding | undefined => {
     if (!instanceBranding && !ws?.branding) return undefined;
@@ -138,9 +148,9 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
   const pageTitle = useMemo(() => {
     const seg = loc.pathname.split('/').filter(Boolean);
     const page = seg[2] || 'home';
-    if (page === 'settings') return 'Settings';
-    return PAGES[page]?.label;
-  }, [loc.pathname]);
+    if (page === 'settings') return t('Settings');
+    return PAGES[page]?.label ? t(PAGES[page].label) : undefined;
+  }, [loc.pathname, t]);
   useEffect(() => {
     onBranding?.(themeBranding);
     if (ws) applyInstanceBranding(instanceBranding, pageTitle, theme === 'dark');
@@ -153,6 +163,7 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
     const m = await get('/me');
     setCSRF(m.csrf_token);
     setMe(m);
+    setLocale(resolveLocale(m.prefs?.locale, browserLanguages()));
   }, []);
 
   // react-router's navigate changes identity on every location change; keep it
@@ -298,11 +309,18 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
   }, [loaded, activeApp, tabs, apps, saveTabs, focusMode]);
 
   const setThemePref = useCallback(
-    (t: string) => {
-      setPref(t);
-      put('/me/prefs', { theme: t }).catch(() => {});
+    (next: string) => {
+      setPref(next);
+      put('/me/prefs', { theme: next }).catch(() => {});
     },
     [setPref],
+  );
+  const setLocalePref = useCallback(
+    (next: Locale | '') => {
+      setLocale(resolveLocale(next, browserLanguages()));
+      put('/me/prefs', { theme: themePref, locale: next }).catch(() => {});
+    },
+    [themePref],
   );
 
   useEffect(() => {
@@ -322,26 +340,27 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
     if (activeApp && !visited.has(activeApp)) setVisited(new Set(visited).add(activeApp));
   }, [activeApp, visited]);
 
+  const locApps = useMemo(() => apps.map((a) => localizeApp(a, locale)), [apps, locale]);
   if (!loaded) return <div className="mk" data-theme={theme} />;
   if (wsMissing || !ws)
     return (
       <div className="mk login" data-theme={theme} style={{ display: 'grid', gridTemplateColumns: '1fr' }}>
         <div className="login-card">
           {me.workspaces.length
-            ? 'That workspace is not available. Open one from the menu after refresh, or contact your administrator.'
-            : 'You are not a member of any workspace yet.'}
+            ? t('That workspace is not available. Open one from the menu after refresh, or contact your administrator.')
+            : t('You are not a member of any workspace yet.')}
         </div>
       </div>
     );
 
-  const focusApp = focusMode && activeApp ? apps.find((a) => a.slug === activeApp && a.kind === 'app') : null;
+  const focusApp = focusMode && activeApp ? locApps.find((a) => a.slug === activeApp && a.kind === 'app') : null;
 
   const ctx: ShellCtx = {
-    me, ws, apps, reloadApps, reloadMe, can, canOrg, sidebar, setSidebar, isFavorite, toggleFavorite, tabs, openApp, closeTab,
-    theme, themePref, setThemePref, branding: themeBranding, brandPrimary, go, path, openPalette: () => setPalOpen(true), newApp: () => setNewAppOpen(true),
+    me, ws, apps: locApps, reloadApps, reloadMe, can, canOrg, sidebar, setSidebar, isFavorite, toggleFavorite, tabs, openApp, closeTab,
+    theme, themePref, setThemePref, locale, setLocalePref, branding: themeBranding, brandPrimary, go, path, openPalette: () => setPalOpen(true), newApp: () => setNewAppOpen(true),
     appChrome, registerAppChrome,
   };
-  const tabApps = tabs.map((s) => apps.find((a) => a.slug === s && a.kind === 'app')).filter(Boolean);
+  const tabApps = tabs.map((s) => locApps.find((a) => a.slug === s && a.kind === 'app')).filter(Boolean);
 
   if (focusMode) {
     return (
@@ -351,7 +370,7 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
             <FocusChrome app={focusApp} chrome={appChrome} />
             <div className="mk-main">
               <div className="content">
-                {focusApp ? <AppView app={focusApp} active focus /> : <div className="pg"><div className="empty">App not found</div></div>}
+                {focusApp ? <AppView app={focusApp} active focus /> : <div className="pg"><div className="empty">{t('App not found')}</div></div>}
               </div>
             </div>
             <Palette open={palOpen} onClose={() => setPalOpen(false)} />
@@ -365,7 +384,7 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
     <Ctx.Provider value={ctx}>
       <div className="mk" data-theme={theme}>
         <ToastHost>
-          {navOpen && <button type="button" className="mk-nav-backdrop" aria-label="Close menu" onClick={() => setNavOpen(false)} />}
+          {navOpen && <button type="button" className="mk-nav-backdrop" aria-label={t('Close menu')} onClick={() => setNavOpen(false)} />}
           <MobileBar onMenu={() => setNavOpen(true)} />
           <Sidebar navOpen={navOpen} onNavClose={() => setNavOpen(false)} tabApps={tabApps} activeApp={activeApp} />
           <div className="mk-main">
@@ -381,7 +400,7 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
               ))}
               {activeApp && !focusMode && !tabApps.some((a: any) => a.slug === activeApp) && (
                 <div className="pg">
-                  <div className="empty">{apps.length ? 'App not found' : ''}</div>
+                  <div className="empty">{locApps.length ? t('App not found') : ''}</div>
                 </div>
               )}
             </div>
@@ -395,19 +414,20 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
 }
 
 function MobileBar({ onMenu }: { onMenu: () => void }) {
+  const { t } = useTranslation();
   const { ws, openPalette, theme, setThemePref, path } = useShell();
   return (
     <header className="mk-mob-bar">
-      <button type="button" className="ib" title="Menu" onClick={onMenu}>
+      <button type="button" className="ib" title={t('Menu')} onClick={onMenu}>
         <I n="menu" />
       </button>
       <Link className="mk-mob-title" to={path('home')}>
         {ws.name}
       </Link>
-      <button type="button" className="ib" title="Search" onClick={openPalette}>
+      <button type="button" className="ib" title={t('Search')} onClick={openPalette}>
         <I n="search" />
       </button>
-      <button type="button" className="ib" title="Toggle theme" onClick={() => setThemePref(theme === 'dark' ? 'light' : 'dark')}>
+      <button type="button" className="ib" title={t('Toggle theme')} onClick={() => setThemePref(theme === 'dark' ? 'light' : 'dark')}>
         <I n={theme === 'dark' ? 'sun' : 'moon'} />
       </button>
       <NotificationsMenu />
@@ -417,6 +437,7 @@ function MobileBar({ onMenu }: { onMenu: () => void }) {
 }
 
 function AppTabList({ tabApps, active, onPick, className }: { tabApps: any[]; active: string | null; onPick?: () => void; className?: string }) {
+  const { t } = useTranslation();
   const { closeTab, path, apps, tabs, appChrome, isFavorite, toggleFavorite } = useShell();
   const [addOpen, setAddOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -451,7 +472,7 @@ function AppTabList({ tabApps, active, onPick, className }: { tabApps: any[]; ac
             <span className="lbl">{a.name}</span>
             <span
               className="x"
-              title="Close tab"
+              title={t('Close tab')}
               onClick={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
@@ -474,11 +495,11 @@ function AppTabList({ tabApps, active, onPick, className }: { tabApps: any[]; ac
           </Dropdown>
         );
       })}
-      <button className="ib" title="Open app" onClick={() => setAddOpen(!addOpen)}>
+      <button className="ib" title={t('Open app')} onClick={() => setAddOpen(!addOpen)}>
         <I n="plus" />
       </button>
       <div className={'pop' + (addOpen ? ' open' : '')} style={{ left: 8, top: '100%', marginTop: 4 }}>
-        <div className="pal-g" style={{ padding: '6px 8px 4px' }}>Open an app</div>
+        <div className="pal-g" style={{ padding: '6px 8px 4px' }}>{t('Open an app')}</div>
         {avail.length ? (
           avail.map((a) => (
             <ShellLink
@@ -495,12 +516,12 @@ function AppTabList({ tabApps, active, onPick, className }: { tabApps: any[]; ac
             </ShellLink>
           ))
         ) : (
-          <div className="mi" style={{ cursor: 'default' }}>All apps are open</div>
+          <div className="mi" style={{ cursor: 'default' }}>{t('All apps are open')}</div>
         )}
         <div style={{ borderTop: '1px solid var(--bd)', margin: '5px 0' }} />
         <ShellLink className="mi" to={path('catalog')} onPlainClick={() => { setAddOpen(false); onPick?.(); }}>
           <I n="grid" />
-          Browse catalog
+          {t('Browse catalog')}
         </ShellLink>
       </div>
     </div>
@@ -508,6 +529,7 @@ function AppTabList({ tabApps, active, onPick, className }: { tabApps: any[]; ac
 }
 
 function NavItem({ item, on, to, edit, dragProps, onRemove, onPlainClick }: { item: any; on: boolean; to?: string; edit?: boolean; dragProps?: any; onRemove?: () => void; onPlainClick?: () => void }) {
+  const { t } = useTranslation();
   const body = (
     <>
       {edit && (
@@ -520,7 +542,7 @@ function NavItem({ item, on, to, edit, dragProps, onRemove, onPlainClick }: { it
       {edit ? (
         <span
           className="rm"
-          title="Remove"
+          title={t('Remove')}
           onClick={(e) => {
             e.stopPropagation();
             onRemove?.();
@@ -548,6 +570,7 @@ function NavItem({ item, on, to, edit, dragProps, onRemove, onPlainClick }: { it
 }
 
 function Sidebar({ navOpen, onNavClose, tabApps, activeApp }: { navOpen?: boolean; onNavClose?: () => void; tabApps?: any[]; activeApp?: string | null }) {
+  const { t } = useTranslation();
   const { ws, me, apps, sidebar, setSidebar, can, path } = useShell();
   const loc = useLocation();
   const toast = useToast();
@@ -577,7 +600,7 @@ function Sidebar({ navOpen, onNavClose, tabApps, activeApp }: { navOpen?: boolea
     if (it.type === 'page') {
       const p = PAGES[it.ref];
       if (!p || (p.perm && !can(p.perm))) return null;
-      return { label: p.label, icon: <I n={p.icon} />, cnt: counts[it.ref], to: path(it.ref) };
+      return { label: t(p.label), icon: <I n={p.icon} />, cnt: counts[it.ref], to: path(it.ref) };
     }
     const a = apps.find((x) => x.slug === it.ref);
     if (!a) return null;
@@ -597,7 +620,7 @@ function Sidebar({ navOpen, onNavClose, tabApps, activeApp }: { navOpen?: boolea
   const candidates = [
     ...Object.entries(PAGES)
       .filter(([k, p]) => ['home', 'shared', 'catalog'].includes(k) && !sidebar.some((s) => s.type === 'page' && s.ref === k) && (!p.perm || can(p.perm)))
-      .map(([k, p]) => ({ type: 'page' as const, ref: k, label: p.label, icon: <I n={p.icon} /> })),
+      .map(([k, p]) => ({ type: 'page' as const, ref: k, label: t(p.label), icon: <I n={p.icon} /> })),
     ...apps
       .filter((a) => !sidebar.some((s) => s.type === 'app' && s.ref === a.slug))
       .map((a) => ({ type: 'app' as const, ref: a.slug, label: a.name, icon: <AppIcon app={a} size={20} radius={6} font={9.5} /> })),
@@ -625,7 +648,7 @@ function Sidebar({ navOpen, onNavClose, tabApps, activeApp }: { navOpen?: boolea
     <aside className={'mk-side' + (navOpen ? ' nav-open' : '')} ref={menuRef}>
       {tabApps != null && (
         <div className="mob-tabs">
-          <div className="sec" style={{ paddingTop: 0 }}>Open apps</div>
+          <div className="sec" style={{ paddingTop: 0 }}>{t('Open apps')}</div>
           <AppTabList tabApps={tabApps} active={activeApp || null} onPick={closeNav} className="tabs mob-tab-list" />
         </div>
       )}
@@ -642,7 +665,7 @@ function Sidebar({ navOpen, onNavClose, tabApps, activeApp }: { navOpen?: boolea
         <span>
           <div className="nm">{ws.name}</div>
           <div className="sb">
-            {ws.org} · {ws.members} members
+            {ws.org} · {t('{{n}} members', { n: ws.members })}
           </div>
         </span>
         <span className="chev">
@@ -650,7 +673,7 @@ function Sidebar({ navOpen, onNavClose, tabApps, activeApp }: { navOpen?: boolea
         </span>
       </button>
       <div id="ws-switcher-menu" className={'ws-menu pop' + (menu ? ' open' : '')}>
-        <div className="h">Workspaces</div>
+        <div className="h">{t('Workspaces')}</div>
         {me.workspaces.map((w) =>
           w.slug === ws.slug ? (
             <button key={w.id} type="button" className="mi" onClick={() => setMenu(false)}>
@@ -688,7 +711,7 @@ function Sidebar({ navOpen, onNavClose, tabApps, activeApp }: { navOpen?: boolea
               }}
             >
               <I n="plus" />
-              Create workspace
+              {t('Create workspace')}
             </button>
           </>
         )}
@@ -696,12 +719,12 @@ function Sidebar({ navOpen, onNavClose, tabApps, activeApp }: { navOpen?: boolea
       </div>
       <nav className="nav">
         <div className="sec" style={{ paddingTop: 4 }}>
-          <span>Favorites</span>
+          <span>{t('Favorites')}</span>
           <span style={{ display: 'flex', gap: 2 }}>
-            <button className={'ib' + (adding ? ' on' : '')} title="Add to sidebar" onClick={() => setAdding(!adding)}>
+            <button className={'ib' + (adding ? ' on' : '')} title={t('Add to sidebar')} onClick={() => setAdding(!adding)}>
               <I n="plus" />
             </button>
-            <button className={'ib' + (edit ? ' on' : '')} title={edit ? 'Done' : 'Edit sidebar'} onClick={() => setEdit(!edit)}>
+            <button className={'ib' + (edit ? ' on' : '')} title={edit ? t('Done') : t('Edit sidebar')} onClick={() => setEdit(!edit)}>
               <I n={edit ? 'check' : 'edit'} />
             </button>
           </span>
@@ -766,7 +789,7 @@ function Sidebar({ navOpen, onNavClose, tabApps, activeApp }: { navOpen?: boolea
               style={{ boxShadow: over === sidebar.length && drag != null ? 'inset 0 2px 0 var(--ac)' : undefined }}
             >
               <I n="plus" />
-              <span>Add</span>
+              <span>{t('Add')}</span>
             </div>
           )}
           <div className={'pop' + (adding ? ' open' : '')} style={{ left: 0, right: 0, top: '100%', marginTop: 4, maxHeight: 320, overflow: 'auto' }}>
@@ -778,7 +801,7 @@ function Sidebar({ navOpen, onNavClose, tabApps, activeApp }: { navOpen?: boolea
                   onClick={() => {
                     setSidebar([...sidebar, { type: c.type, ref: c.ref }]);
                     setAdding(false);
-                    toast(`${c.label} added to sidebar`);
+                    toast(t('{{label}} added to sidebar', { label: c.label }));
                   }}
                 >
                   {c.icon}
@@ -787,24 +810,24 @@ function Sidebar({ navOpen, onNavClose, tabApps, activeApp }: { navOpen?: boolea
               ))
             ) : (
               <div className="mi" style={{ cursor: 'default' }}>
-                Everything is in your sidebar
+                {t('Everything is in your sidebar')}
               </div>
             )}
           </div>
         </div>
-        {admin.length > 0 && <div className="sec">Admin</div>}
+        {admin.length > 0 && <div className="sec">{t('Admin')}</div>}
         {admin.map((k) => (
-          <NavItem key={k} item={{ label: PAGES[k].label, icon: <I n={PAGES[k].icon} />, cnt: counts[k] }} on={cur[0] === k} to={path(k)} onPlainClick={closeNav} />
+          <NavItem key={k} item={{ label: t(PAGES[k].label), icon: <I n={PAGES[k].icon} />, cnt: counts[k] }} on={cur[0] === k} to={path(k)} onPlainClick={closeNav} />
         ))}
-        <div className="sec">Account</div>
-        <NavItem item={{ label: 'Settings', icon: <I n="sliders" /> }} on={cur[0] === 'settings'} to={path('settings')} onPlainClick={closeNav} />
+        <div className="sec">{t('Account')}</div>
+        <NavItem item={{ label: t('Settings'), icon: <I n="sliders" /> }} on={cur[0] === 'settings'} to={path('settings')} onPlainClick={closeNav} />
       </nav>
       <div className="side-foot">
         <span className="dot" />
-        All systems normal
+        {t('All systems normal')}
       </div>
-      <Modal title="Create workspace" open={creating} onCancel={() => setCreating(false)} onOk={createWs} okText="Create" okButtonProps={{ disabled: !wsName.trim() }}>
-        <Input autoFocus placeholder="e.g. Acme Marketing" value={wsName} onChange={(e) => setWsName(e.target.value)} onPressEnter={createWs} />
+      <Modal title={t('Create workspace')} open={creating} onCancel={() => setCreating(false)} onOk={createWs} okText={t('Create')} okButtonProps={{ disabled: !wsName.trim() }}>
+        <Input autoFocus placeholder={t('e.g. Acme Marketing')} value={wsName} onChange={(e) => setWsName(e.target.value)} onPressEnter={createWs} />
       </Modal>
     </aside>
   );
@@ -813,6 +836,7 @@ function Sidebar({ navOpen, onNavClose, tabApps, activeApp }: { navOpen?: boolea
 // TopBar is the desktop header. At 768px and below it is hidden and MobileBar
 // carries the same search, theme toggle and account menu, so each shows once.
 function TopBar({ tabApps, active, chrome }: { tabApps: any[]; active: string | null; chrome: AppChrome | null }) {
+  const { t } = useTranslation();
   const { theme, setThemePref, openPalette, isFavorite, toggleFavorite } = useShell();
   const activeApp = active && chrome?.slug === active ? chrome : null;
   const fav = activeApp ? isFavorite('app', activeApp.slug) : false;
@@ -825,15 +849,15 @@ function TopBar({ tabApps, active, chrome }: { tabApps: any[]; active: string | 
           fav={fav}
           onPin={() => toggleFavorite('app', activeApp.slug)}
           inFocus={false}
-          title={`${activeApp.name} actions`}
+          title={t('{{name}} actions', { name: activeApp.name })}
         />
       )}
       <button className="search" onClick={openPalette}>
         <I n="search" />
-        <span>Search or jump to…</span>
+        <span>{t('Search or jump to…')}</span>
         <kbd>{isMac ? '⌘K' : 'Ctrl K'}</kbd>
       </button>
-      <button className="ib" title="Toggle theme" onClick={() => setThemePref(theme === 'dark' ? 'light' : 'dark')}>
+      <button className="ib" title={t('Toggle theme')} onClick={() => setThemePref(theme === 'dark' ? 'light' : 'dark')}>
         <I n={theme === 'dark' ? 'sun' : 'moon'} />
       </button>
       <NotificationsMenu />
@@ -843,6 +867,7 @@ function TopBar({ tabApps, active, chrome }: { tabApps: any[]; active: string | 
 }
 
 function FocusChrome({ app, chrome }: { app: any | null | undefined; chrome: AppChrome | null }) {
+  const { t } = useTranslation();
   const { ws, path, isFavorite, toggleFavorite } = useShell();
   const nav = useNavigate();
   const exitHref = app && chrome ? chrome.shellHref : app ? buildAppShellPath(ws.slug, app.slug, '/', false) : path('home');
@@ -860,9 +885,9 @@ function FocusChrome({ app, chrome }: { app: any | null | undefined; chrome: App
   const fav = isFavorite('app', app.slug);
   return (
     <div className="focus-chrome">
-      <a className="focus-exit" href={exitHref} title="Exit focus (Esc)">
+      <a className="focus-exit" href={exitHref} title={t('Exit focus (Esc)')}>
         <I n="x" />
-        <span>Exit focus</span>
+        <span>{t('Exit focus')}</span>
       </a>
       {chrome && (
         <AppMenuButton
@@ -871,7 +896,7 @@ function FocusChrome({ app, chrome }: { app: any | null | undefined; chrome: App
           onPin={() => toggleFavorite('app', app.slug)}
           inFocus
           className="ib focus-more"
-          title={`${chrome.name} actions`}
+          title={t('{{name}} actions', { name: chrome.name })}
         />
       )}
     </div>
@@ -881,6 +906,7 @@ function FocusChrome({ app, chrome }: { app: any | null | undefined; chrome: App
 type Notification = { id: string; actor_name: string; body: string; app_name: string; app_url: string; read_at: string | null };
 
 function NotificationsMenu() {
+  const { t } = useTranslation();
   const [inbox, setInbox] = useState<{ notifications: Notification[]; unread: number }>({ notifications: [], unread: 0 });
   const load = useCallback(() => {
     get('/me/notifications').then(setInbox).catch(() => {});
@@ -903,16 +929,16 @@ function NotificationsMenu() {
         onClick: () => open(n),
         label: (
           <div style={{ maxWidth: 300, lineHeight: 1.3, fontWeight: n.read_at ? 400 : 600 }}>
-            {n.actor_name} mentioned you in {n.app_name}
+            {t('{{actor}} mentioned you in {{app}}', { actor: n.actor_name, app: n.app_name })}
             <div style={{ fontSize: 12, opacity: 0.6, fontWeight: 400, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{n.body}</div>
           </div>
         ),
       }))
-    : [{ key: 'none', label: 'No notifications', disabled: true }];
-  if (inbox.unread > 0) items.push({ key: 'all', label: 'Mark all read', onClick: () => post('/me/notifications/read', { ids: [] }).then(load).catch(() => {}) } as never);
+    : [{ key: 'none', label: t('No notifications'), disabled: true }];
+  if (inbox.unread > 0) items.push({ key: 'all', label: t('Mark all read'), onClick: () => post('/me/notifications/read', { ids: [] }).then(load).catch(() => {}) } as never);
   return (
     <Dropdown trigger={['click']} placement="bottomRight" menu={{ items }} onOpenChange={(o) => o && load()}>
-      <button className="ib" title={inbox.unread ? `${inbox.unread} unread notifications` : 'Notifications'} aria-label="Notifications">
+      <button className="ib" title={inbox.unread ? t('{{n}} unread notifications', { n: inbox.unread }) : t('Notifications')} aria-label={t('Notifications')}>
         <I n="bell" />
         {inbox.unread > 0 && <span style={{ fontSize: 11, marginLeft: 2 }}>{inbox.unread}</span>}
       </button>
@@ -921,6 +947,7 @@ function NotificationsMenu() {
 }
 
 function AccountMenu() {
+  const { t } = useTranslation();
   const { me, path } = useShell();
   const logout = async () => {
     await post('/auth/logout').catch(() => {});
@@ -934,8 +961,8 @@ function AccountMenu() {
         items: [
           { key: 'who', label: <div style={{ lineHeight: 1.3 }}><b>{me.user.name}</b><div style={{ fontSize: 12, opacity: 0.6 }}>{me.user.email}</div></div>, disabled: true },
           { type: 'divider' },
-          { key: 'settings', label: <Link to={path('settings')}>Settings</Link> },
-          { key: 'logout', label: 'Sign out', onClick: logout },
+          { key: 'settings', label: <Link to={path('settings')}>{t('Settings')}</Link> },
+          { key: 'logout', label: t('Sign out'), onClick: logout },
         ],
       }}
     >
@@ -952,27 +979,28 @@ function AccountMenu() {
 }
 
 function NewAppModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { t } = useTranslation();
   const { ws } = useShell();
   const origin = location.origin;
   return (
-    <Modal title="New app" open={open} onCancel={onClose} footer={null} width={520}>
+    <Modal title={t('New app')} open={open} onCancel={onClose} footer={null} width={520}>
       <p className="mini" style={{ marginTop: 0 }}>
-        Scaffold locally or with your coding agent, then publish from git or the CLI.
+        {t('Scaffold locally or with your coding agent, then publish from git or the CLI.')}
       </p>
       <div className="fld" style={{ marginBottom: 10 }}>
         <label>CLI</label>
         <CliLine text={`flutics init my-app && cd my-app && flutics publish --workspace ${ws.slug}`} />
       </div>
       <div className="fld" style={{ marginBottom: 10 }}>
-        <label>MCP URL (Claude, ChatGPT, Cursor)</label>
+        <label>{t('MCP URL (Claude, ChatGPT, Cursor)')}</label>
         <CliLine text={`${origin}/mcp`} />
       </div>
       <div className="fld" style={{ marginBottom: 10 }}>
-        <label>MCP server (CLI)</label>
+        <label>{t('MCP server (CLI)')}</label>
         <CliLine text={`flutics mcp --url ${origin}`} />
       </div>
       <div className="fld">
-        <label>Git push-to-deploy</label>
+        <label>{t('Git push-to-deploy')}</label>
         <CliLine text={`${origin}/hooks/git`} />
       </div>
     </Modal>
@@ -980,16 +1008,17 @@ function NewAppModal({ open, onClose }: { open: boolean; onClose: () => void }) 
 }
 
 function CliLine({ text }: { text: string }) {
+  const { t } = useTranslation();
   const toast = useToast();
   return (
     <div className="cli">
       <span title={text} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{text}</span>
       <button
-        title="Copy"
+        title={t('Copy')}
         onClick={() => {
           copy(text)
-            .then(() => toast('Copied to clipboard'))
-            .catch(() => toast('Copy failed. Select the text and copy it manually.', 'error'));
+            .then(() => toast(t('Copied to clipboard')))
+            .catch(() => toast(t('Copy failed. Select the text and copy it manually.'), 'error'));
         }}
       >
         <I n="copy" />

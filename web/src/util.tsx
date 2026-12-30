@@ -1,6 +1,9 @@
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
 import { Alert, Button, Skeleton } from 'antd';
+import { useTranslation } from 'react-i18next';
 import { I } from './icons';
+import i18n, { activeLocale } from './i18n';
+import { formatDate } from './locale';
 
 export const PALETTE = ['#6366f1', '#0ea5e9', '#f59e0b', '#10b981', '#ef4444', '#8b5cf6', '#64748b'];
 
@@ -28,19 +31,18 @@ export function ago(ts?: string | null) {
   if (!ts) return '—';
   const d = new Date(ts).getTime();
   const s = Math.round((Date.now() - d) / 1000);
-  if (s < 60) return 'Just now';
+  if (s < 60) return i18n.t('Just now');
   const m = Math.round(s / 60);
-  if (m < 60) return `${m} min ago`;
+  if (m < 60) return i18n.t('{{n}} min ago', { n: m });
   const h = Math.round(m / 60);
-  if (h < 24) return `${h} h ago`;
+  if (h < 24) return i18n.t('{{n}} h ago', { n: h });
   const days = Math.round(h / 24);
-  if (days === 1) return 'Yesterday';
-  if (days < 30) return `${days} days ago`;
+  if (days === 1) return i18n.t('Yesterday');
+  if (days < 30) return i18n.t('{{n}} days ago', { n: days });
   return fmtDate(ts);
 }
 
-export const fmtDate = (ts?: string | null) =>
-  ts ? new Date(ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—';
+export const fmtDate = (ts?: string | null) => formatDate(ts ?? '', activeLocale());
 
 export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
@@ -106,16 +108,17 @@ export async function copy(text: string) {
 }
 
 export function Cli({ text }: { text: string }) {
+  const { t } = useTranslation();
   const toast = useToast();
   return (
     <div className="cli">
       <span>{text}</span>
       <button
-        title="Copy"
+        title={t('Copy')}
         onClick={() =>
           copy(text)
-            .then(() => toast('Copied to clipboard'))
-            .catch(() => toast('Copy failed. Select the text and copy it manually.', 'error'))
+            .then(() => toast(t('Copied to clipboard')))
+            .catch(() => toast(t('Copy failed. Select the text and copy it manually.'), 'error'))
         }
       >
         <I n="copy" />
@@ -137,6 +140,7 @@ export function PageH({ title, sub, right }: { title: ReactNode; sub?: ReactNode
 }
 
 export function ShellErr({ message, onRetry }: { message: string; onRetry?: () => void }) {
+  const { t } = useTranslation();
   return (
     <Alert
       type="error"
@@ -146,7 +150,7 @@ export function ShellErr({ message, onRetry }: { message: string; onRetry?: () =
       action={
         onRetry ? (
           <Button size="small" onClick={onRetry}>
-            Retry
+            {t('Retry')}
           </Button>
         ) : undefined
       }

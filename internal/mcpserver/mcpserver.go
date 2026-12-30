@@ -1072,4 +1072,4 @@ const rules = `Authoring rules:
 - Email: optional email_templates: [{id, subject, text, html}] and after_commit: [{email: {to, subject, text|html|template, attachments: [{file: arg_name}]}}] on transaction actions. Mail is queued after commit (at-least-once). From address must be allowed for the workspace; anonymous/external actions cannot use {{args.*}} for recipients.
 - Removing or retyping columns is destructive and requires force.
 - In YAML flow maps quote values that look like numbers or contain ':' (e.g. toolchain: "2026.10").
-- Frontend: export default a React component from src/main.tsx. Only react, react-dom, antd, @ant-design/icons, dayjs and @flutics/sdk are available; no network access other than the SDK.`
+- Frontend: export default a React component from src/main.tsx. Only react, react-dom, antd, @ant-design/icons, dayjs, i18next, react-i18next and @flutics/sdk are available; no network access other than the SDK. Follow the app locale with useLocale() from @flutics/sdk and format dates/numbers/currencies with its Intl helpers.`

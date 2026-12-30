@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Button, Input, Select } from 'antd';
 import { del, get, post, put } from '../../api';
 import { registerSettingsPage } from '../registry';
@@ -8,6 +9,7 @@ import { PageH, ShellErr, ShellLoading, useToast } from '../../util';
 type OrgGroup = { id: string; name: string; slug: string; members?: { id: string; name?: string; email: string }[] };
 
 function OrgTeams() {
+  const { t } = useTranslation();
   const { canOrg, me } = useShell();
   const toast = useToast();
   const [teams, setTeams] = useState<OrgGroup[]>([]);
@@ -33,7 +35,7 @@ function OrgTeams() {
         setUsers([]);
       }
     } catch (e: any) {
-      setErr(e.message || 'Could not load teams');
+      setErr(e.message || t('Could not load teams'));
       setTeams([]);
     } finally {
       setLoading(false);
@@ -49,7 +51,7 @@ function OrgTeams() {
     try {
       await post('/org/groups', { name: name.trim() });
       setName('');
-      toast('Team created');
+      toast(t('Team created'));
       load();
     } catch (e: any) {
       toast(e.message, 'error');
@@ -60,7 +62,7 @@ function OrgTeams() {
     try {
       await del('/org/groups/' + id);
       if (pick === id) setPick(undefined);
-      toast('Team deleted');
+      toast(t('Team deleted'));
       load();
     } catch (e: any) {
       toast(e.message, 'error');
@@ -71,7 +73,7 @@ function OrgTeams() {
     if (!pick) return;
     try {
       await put('/org/groups/' + pick + '/members', { members: memberIds });
-      toast('Members updated');
+      toast(t('Members updated'));
       load();
     } catch (e: any) {
       toast(e.message, 'error');
@@ -82,7 +84,7 @@ function OrgTeams() {
 
   return (
     <div className="pg">
-      <PageH title="Teams" sub="Org-wide groups for cross-workspace shares." />
+      <PageH title={t('Teams')} sub={t('Org-wide groups for cross-workspace shares.')} />
       {err ? <ShellErr message={err} onRetry={load} /> : null}
       {loading ? (
         <ShellLoading rows={4} />
@@ -90,9 +92,9 @@ function OrgTeams() {
         <>
           {canOrg('groups:create') && (
             <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
-              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Team name" />
+              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={t('Team name')} />
               <Button type="primary" onClick={create}>
-                Create
+                {t('Create')}
               </Button>
             </div>
           )}
@@ -100,29 +102,29 @@ function OrgTeams() {
             <table className="tbl">
               <thead>
                 <tr>
-                  <th>Name</th>
-                  <th>Members</th>
+                  <th>{t('Name')}</th>
+                  <th>{t('Members')}</th>
                   <th />
                 </tr>
               </thead>
               <tbody>
-                {teams.map((t) => (
-                  <tr key={t.id}>
-                    <td>{t.name}</td>
-                    <td>{t.members?.length ?? '—'}</td>
+                {teams.map((team) => (
+                  <tr key={team.id}>
+                    <td>{team.name}</td>
+                    <td>{team.members?.length ?? '—'}</td>
                     <td style={{ textAlign: 'right' }}>
                       <Button
                         size="small"
                         onClick={() => {
-                          setPick(t.id);
-                          setMemberIds((t.members || []).map((m) => m.id));
+                          setPick(team.id);
+                          setMemberIds((team.members || []).map((m) => m.id));
                         }}
                       >
-                        Members
+                        {t('Members')}
                       </Button>
                       {canOrg('groups:delete') && (
-                        <Button size="small" danger onClick={() => remove(t.id)} style={{ marginLeft: 8 }}>
-                          Delete
+                        <Button size="small" danger onClick={() => remove(team.id)} style={{ marginLeft: 8 }}>
+                          {t('Delete')}
                         </Button>
                       )}
                     </td>
@@ -130,7 +132,7 @@ function OrgTeams() {
                 ))}
                 {teams.length === 0 && (
                   <tr className="empty-row">
-                    <td colSpan={3}>No teams</td>
+                    <td colSpan={3}>{t('No teams')}</td>
                   </tr>
                 )}
               </tbody>
@@ -138,7 +140,7 @@ function OrgTeams() {
           </div>
           {selected && canEdit && (
             <div style={{ marginTop: 16, maxWidth: 480 }}>
-              <div className="settings-h">{selected.name} members</div>
+              <div className="settings-h">{t('{{name}} members', { name: selected.name })}</div>
               <Select
                 mode="multiple"
                 style={{ width: '100%' }}
@@ -148,7 +150,7 @@ function OrgTeams() {
                 options={users.map((u) => ({ value: u.id, label: u.name || u.email }))}
               />
               <Button type="primary" onClick={saveMembers} style={{ marginTop: 8 }}>
-                Save
+                {t('Save')}
               </Button>
             </div>
           )}

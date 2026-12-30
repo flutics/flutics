@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { Dropdown, Input, Modal, Select } from 'antd';
 import { del, get, patch, post, put } from '../api';
@@ -8,17 +9,18 @@ import { ShellLink } from '../shelllink';
 import { AppIcon, PageH, Seg, STATUS_TAG, VIS_TAG, useToast } from '../util';
 
 export function SharingTags({ app, max = 3 }: { app: any; max?: number }) {
+  const { t } = useTranslation();
   const tags: JSX.Element[] = [];
   for (const e of app.exports || []) {
     tags.push(
-      <span key={'e' + e.name} className={'tg ' + (VIS_TAG[e.visibility] ?? '')} title={`Exports ${e.name} (${e.kind}, ${e.visibility})`}>
+      <span key={'e' + e.name} className={'tg ' + (VIS_TAG[e.visibility] ?? '')} title={t('Exports {{name}} ({{kind}}, {{visibility}})', { name: e.name, kind: e.kind, visibility: e.visibility })}>
         ↗ {e.name}
       </span>,
     );
   }
   for (const i of app.imports || []) {
     tags.push(
-      <span key={'i' + i.ref} className={'tg ' + (i.status === 'approved' ? 'b' : STATUS_TAG[i.status] ?? '')} title={`Imports ${i.ref} (${i.status})`}>
+      <span key={'i' + i.ref} className={'tg ' + (i.status === 'approved' ? 'b' : STATUS_TAG[i.status] ?? '')} title={t('Imports {{ref}} ({{status}})', { ref: i.ref, status: i.status })}>
         ↙ {i.ref}
       </span>,
     );
@@ -66,12 +68,13 @@ export function AppCard({
   onShare?: () => void;
   onDragStart?: (e: React.DragEvent) => void;
 }) {
+  const { t } = useTranslation();
   const { isFavorite, toggleFavorite, path } = useShell();
   const fav = isFavorite('app', app.slug);
   const detailTo = path('catalog/' + app.slug);
   const openTo = path('apps/' + app.slug);
   const moveItems = [
-    { key: 'root', label: 'Workspace root' },
+    { key: 'root', label: t('Workspace root') },
     ...(moveTargets || []).filter((f) => f.id !== app.folder_id).map((f) => ({ key: f.id, label: f.label })),
   ];
   // Apps open the runner, datasets open their detail page. The title link
@@ -82,8 +85,8 @@ export function AppCard({
       <button
         type="button"
         className={'pinb' + (fav ? ' on' : '')}
-        title={fav ? 'Unpin from sidebar' : 'Pin to sidebar'}
-        aria-label={fav ? 'Unpin from sidebar' : 'Pin to sidebar'}
+        title={fav ? t('Unpin from sidebar') : t('Pin to sidebar')}
+        aria-label={fav ? t('Unpin from sidebar') : t('Pin to sidebar')}
         aria-pressed={fav}
         onClick={(e) => {
           e.stopPropagation();
@@ -101,7 +104,7 @@ export function AppCard({
             </ShellLink>
           </div>
           <div className="o">
-            {app.category || app.owner_name} · {app.kind === 'dataset' ? 'Dataset' : 'Postgres'}
+            {app.category || app.owner_name} · {app.kind === 'dataset' ? t('Dataset') : 'Postgres'}
             {app.folder_path ? ` · ${app.folder_path}` : ''}
           </div>
         </div>
@@ -118,13 +121,13 @@ export function AppCard({
               onClick: ({ key }) => onMove?.(key === 'root' ? null : key),
             }}
           >
-            <button className="btn sm gh ic" title="Move to folder" aria-label="Move to folder">
+            <button className="btn sm gh ic" title={t('Move to folder')} aria-label={t('Move to folder')}>
               <I n="folder" />
             </button>
           </Dropdown>
         )}
         {onShare && (
-          <button className="btn sm gh ic" title="Share" aria-label="Share" onClick={onShare}>
+          <button className="btn sm gh ic" title={t('Share')} aria-label={t('Share')} onClick={onShare}>
             <I n="share" />
           </button>
         )}
@@ -156,10 +159,11 @@ function FolderCard({
   onDropFolder?: (id: string) => void;
   onDragStart?: (e: React.DragEvent) => void;
 }) {
+  const { t } = useTranslation();
   const [over, setOver] = useState(false);
   // A folder cannot move into itself or into its own parent (a no-op).
   const moveItems = [
-    { key: 'root', label: 'Workspace root' },
+    { key: 'root', label: t('Workspace root') },
     ...(moveTargets || []).filter((f) => f.id !== folder.id && f.id !== folder.parent_id).map((f) => ({ key: f.id, label: f.label })),
   ];
   return (
@@ -206,13 +210,13 @@ function FolderCard({
             trigger={['click']}
             menu={{ items: moveItems, onClick: ({ key }) => onMove?.(key === 'root' ? null : key) }}
           >
-            <button className="btn sm gh ic" title="Move folder" aria-label="Move folder">
+            <button className="btn sm gh ic" title={t('Move folder')} aria-label={t('Move folder')}>
               <I n="folder" />
             </button>
           </Dropdown>
         )}
         {canManage && (
-          <button className="btn sm gh ic" title="Share" aria-label="Share" onClick={onShare}>
+          <button className="btn sm gh ic" title={t('Share')} aria-label={t('Share')} onClick={onShare}>
             <I n="share" />
           </button>
         )}
@@ -228,6 +232,7 @@ function ShareDialog({ open, onClose, ws, target }: { open: boolean; onClose: ()
   const [workspaces, setWorkspaces] = useState<any[]>([]);
   const [groups, setGroups] = useState<any[]>([]);
   const [teams, setTeams] = useState<any[]>([]);
+  const { t } = useTranslation();
   const [kind, setKind] = useState('user');
   const [subject, setSubject] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
@@ -270,7 +275,7 @@ function ShareDialog({ open, onClose, ws, target }: { open: boolean; onClose: ()
     setBusy(true);
     try {
       await post(base, { subject_type: kind, subject_id: kind === 'public' ? undefined : subject });
-      toast('Access granted');
+      toast(t('Access granted'));
       setSubject(undefined);
       reload();
     } catch (e: any) {
@@ -282,19 +287,19 @@ function ShareDialog({ open, onClose, ws, target }: { open: boolean; onClose: ()
   const revoke = async (sid: string) => {
     try {
       await del(base + '/' + sid);
-      toast('Access revoked');
+      toast(t('Access revoked'));
       reload();
     } catch (e: any) {
       toast(e.message, 'error');
     }
   };
-  const label = kind === 'public' ? 'Anyone with the public link' : subjectOptions.find((o) => o.value === subject)?.label || 'the recipient';
+  const label = kind === 'public' ? t('Anyone with the public link') : subjectOptions.find((o) => o.value === subject)?.label || t('the recipient');
 
   return (
-    <Modal open={open} onCancel={onClose} footer={null} title={target ? `Share ${target.name}` : 'Share'} destroyOnClose>
+    <Modal open={open} onCancel={onClose} footer={null} title={target ? t('Share {{name}}', { name: target.name }) : t('Share')} destroyOnClose>
       <div style={{ display: 'grid', gap: 10 }}>
         <div className="mini">
-          Access level <b>Viewer</b>: read-only queries bounded by each app's RLS. Manifest actions with <code>allow_shared</code> can also run.
+          {t('Access level')} <b>{t('Viewer')}</b>: {t('read-only queries bounded by each app RLS. Manifest actions with allow_shared can also run.')}
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <Select
@@ -305,11 +310,11 @@ function ShareDialog({ open, onClose, ws, target }: { open: boolean; onClose: ()
             }}
             style={{ width: 140 }}
             options={[
-              { value: 'user', label: 'User' },
-              { value: 'team', label: 'Team' },
-              { value: 'workspace', label: 'Workspace' },
-              { value: 'group', label: 'Group' },
-              { value: 'public', label: 'Public link' },
+              { value: 'user', label: t('User') },
+              { value: 'team', label: t('Team') },
+              { value: 'workspace', label: t('Workspace') },
+              { value: 'group', label: t('Group') },
+              { value: 'public', label: t('Public link') },
             ]}
           />
           {kind !== 'public' && (
@@ -318,7 +323,7 @@ function ShareDialog({ open, onClose, ws, target }: { open: boolean; onClose: ()
               value={subject}
               onChange={setSubject}
               style={{ flex: 1 }}
-              placeholder={kind === 'group' ? 'Group in this workspace' : kind === 'team' ? 'Org team' : `Pick a ${kind}`}
+              placeholder={kind === 'group' ? t('Group in this workspace') : kind === 'team' ? t('Org team') : t('Pick a {{kind}}', { kind })}
               optionFilterProp="label"
               options={subjectOptions}
             />
@@ -328,15 +333,15 @@ function ShareDialog({ open, onClose, ws, target }: { open: boolean; onClose: ()
           </button>
         </div>
         <div className="mini">
-          <b>Change preview:</b> {label} will gain Viewer access. Existing workspace roles are unchanged; a share never narrows or widens workspace permissions.
+          <b>{t('Change preview:')}</b> {t('{{label}} will gain Viewer access. Existing workspace roles are unchanged; a share never narrows or widens workspace permissions.', { label })}
         </div>
         <div style={{ borderTop: '1px solid var(--bd)', paddingTop: 8 }}>
-          <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>Current access</div>
+          <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6 }}>{t('Current access')}</div>
           {shares.length ? (
             shares.map((s) => (
               <div key={s.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0' }}>
                 <I n={s.subject_type === 'public' ? 'share' : s.subject_type === 'workspace' ? 'grid' : s.subject_type === 'group' || s.subject_type === 'team' ? 'users' : 'user'} />
-                <span style={{ flex: 1 }}>{s.subject_name || (s.subject_type === 'public' ? 'Public link' : s.subject_type)}</span>
+                <span style={{ flex: 1 }}>{s.subject_name || (s.subject_type === 'public' ? t('Public link') : s.subject_type)}</span>
                 <span className="tg">{s.level || 'link'}</span>
                 <button className="btn sm gh" onClick={() => revoke(s.id)}>
                   Revoke
@@ -344,7 +349,7 @@ function ShareDialog({ open, onClose, ws, target }: { open: boolean; onClose: ()
               </div>
             ))
           ) : (
-            <div className="mini">No one else has access through a share.</div>
+            <div className="mini">{t('No one else has access through a share.')}</div>
           )}
         </div>
       </div>
@@ -353,6 +358,7 @@ function ShareDialog({ open, onClose, ws, target }: { open: boolean; onClose: ()
 }
 
 export function Catalog() {
+  const { t } = useTranslation();
   const { ws, apps, isFavorite, me, can, canOrg, path, newApp, reloadApps } = useShell();
   const toast = useToast();
   const [seg, setSeg] = useState<'all' | 'pinned' | 'mine' | 'datasets'>('all');
@@ -402,7 +408,7 @@ export function Catalog() {
   const moveApp = async (slug: string, target: string | null) => {
     try {
       await put(`/w/${ws.slug}/apps/${slug}/folder`, { folder_id: target });
-      toast(target ? 'Moved to folder' : 'Moved to workspace root');
+      toast(target ? t('Moved to folder') : t('Moved to workspace root'));
       await reloadApps().catch(() => {});
       await load();
     } catch (e: any) {
@@ -414,7 +420,7 @@ export function Catalog() {
   const moveFolder = async (id: string, target: string | null) => {
     try {
       await patch(`/workspaces/${ws.slug}/folders/${id}`, { parent_id: target });
-      toast(target ? 'Folder moved' : 'Folder moved to workspace root');
+      toast(target ? t('Folder moved') : t('Folder moved to workspace root'));
       await load();
     } catch (e: any) {
       toast(e.message, 'error');
@@ -428,7 +434,7 @@ export function Catalog() {
       await post(`/workspaces/${ws.slug}/folders`, { name, parent_id: folderID });
       setNewFolderOpen(false);
       setFolderName('');
-      toast('Folder created');
+      toast(t('Folder created'));
       await load();
     } catch (e: any) {
       toast(e.message, 'error');
@@ -450,8 +456,8 @@ export function Catalog() {
   return (
     <div className="pg">
       <PageH
-        title="Catalog"
-        sub={`Apps published in ${ws.name}`}
+        title={t('Catalog')}
+        sub={t('Apps published in {{workspace}}', { workspace: ws.name })}
         right={
           <>
             {can('apps:create') && (
@@ -470,15 +476,15 @@ export function Catalog() {
         }
       />
       <div className="toolbar">
-        <input className="inp" placeholder="Search apps" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="inp" placeholder={t('Search apps')} value={q} onChange={(e) => setQ(e.target.value)} />
         <Seg
           value={seg}
           onChange={(v) => setSeg(v as typeof seg)}
           options={[
-            ['all', 'All'],
-            ['pinned', 'Pinned'],
-            ['mine', 'Mine'],
-            ['datasets', 'Datasets'],
+            ['all', t('All')],
+            ['pinned', t('Pinned')],
+            ['mine', t('Mine')],
+            ['datasets', t('Datasets')],
           ]}
         />
       </div>
@@ -552,9 +558,9 @@ export function Catalog() {
         ))}
         {!visibleFolders.length && !list.length && (
           <div className="empty" style={{ gridColumn: '1/-1' }}>
-            {q ? `No apps match “${q}”` : folderID ? 'This folder is empty' : 'Nothing here yet'}
+            {q ? t('No apps match “{{q}}”', { q }) : folderID ? t('This folder is empty') : t('Nothing here yet')}
             {!q && !folderID && !canOrg('workspaces:update') ? (
-              <div style={{ marginTop: 8 }}>Ask a workspace admin to install apps.</div>
+              <div style={{ marginTop: 8 }}>{t('Ask a workspace admin to install apps.')}</div>
             ) : null}
             {!q && !folderID && canOrg('workspaces:update') ? (
               <div style={{ marginTop: 8 }}>
@@ -572,9 +578,9 @@ export function Catalog() {
         onCancel={() => setNewFolderOpen(false)}
         onOk={createFolder}
         okText="Create"
-        title={folderID ? 'New subfolder' : 'New folder'}
+        title={folderID ? t('New subfolder') : t('New folder')}
       >
-        <Input autoFocus placeholder="Folder name" value={folderName} onChange={(e) => setFolderName(e.target.value)} onPressEnter={createFolder} />
+        <Input autoFocus placeholder={t('Folder name')} value={folderName} onChange={(e) => setFolderName(e.target.value)} onPressEnter={createFolder} />
       </Modal>
     </div>
   );

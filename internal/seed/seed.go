@@ -114,7 +114,7 @@ func Run(ctx context.Context, s *core.Service, password string) error {
 		return err
 	}
 
-	if err := s.PutPrefs(ctx, ids["admin"], "light", &sales.ID); err != nil {
+	if err := s.PutPrefs(ctx, ids["admin"], "light", &sales.ID, nil); err != nil {
 		return err
 	}
 	if err := s.PutTabs(ctx, ids["admin"], sales.ID, []string{"home", "catalog"}); err != nil {

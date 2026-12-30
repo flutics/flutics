@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { get } from '../api';
 import { I } from '../icons';
 import { PageH, ago } from '../util';
@@ -19,6 +20,7 @@ type SharedApp = {
 };
 
 export function Shared() {
+  const { t } = useTranslation();
   const [items, setItems] = useState<SharedApp[]>([]);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -28,7 +30,7 @@ export function Shared() {
   }, []);
   return (
     <div className="pg">
-      <PageH title="Shared with me" sub="Apps other people shared with you" />
+      <PageH title={t('Shared with me')} sub={t('Apps other people shared with you')} />
       {error && <div className="mini">{error}</div>}
       <div className="cards">
         {items.map((s) => (
@@ -40,31 +42,31 @@ export function Shared() {
               <div style={{ minWidth: 0 }}>
                 <div className="t">{s.name}</div>
                 <div className="o">
-                  {s.workspace} · shared by {s.via_name}
+                  {s.workspace} · {t('shared by {{name}}', { name: s.via_name })}
                   {s.folder_path ? ` · ${s.folder_path}` : ''}
                 </div>
               </div>
             </div>
             <div className="d">
-              <span className="tg b">{s.level === 'viewer' ? 'Viewer' : s.level}</span>{' '}
-              {s.can_execute ? 'Read-only queries plus opted-in actions.' : 'Read-only queries only.'} No publish, delete, move or share management.
+              <span className="tg b">{s.level === 'viewer' ? t('Viewer') : s.level}</span>{' '}
+              {s.can_execute ? t('Read-only queries plus opted-in actions.') : t('Read-only queries only.')} {t('No publish, delete, move or share management.')}
             </div>
             <div className="f">
               <span className="v">v{s.version || ''}</span>
               {s.url ? (
                 <a className="btn sm" href={s.url}>
                   <I n="ext" />
-                  Open
+                  {t('Open')}
                 </a>
               ) : null}
             </div>
           </div>
         ))}
-        {!items.length && !error && <div className="empty" style={{ gridColumn: '1/-1' }}>Nothing has been shared with you yet.</div>}
+        {!items.length && !error && <div className="empty" style={{ gridColumn: '1/-1' }}>{t('Nothing has been shared with you yet.')}</div>}
       </div>
       {items.length > 0 && (
         <div className="mini" style={{ marginTop: 12 }}>
-          Last checked {ago(new Date().toISOString())}
+          {t('Last checked')} {ago(new Date().toISOString())}
         </div>
       )}
     </div>

@@ -1,5 +1,6 @@
 // Thin JSON client for the Flutics API (same origin, session cookie + CSRF header).
 import { loginHref } from './redirect';
+import i18n from './i18n';
 import { shouldRedirectToLogin } from './apiRedirect';
 let csrf = '';
 
@@ -11,7 +12,7 @@ export function apiErrorMessage(data: any, status: number): string {
   const e = data?.error;
   if (typeof e === 'string') return e;
   if (e && typeof e === 'object' && typeof e.message === 'string') return e.message;
-  return `Request failed (${status})`;
+  return i18n.t('Request failed ({{status}})', { status });
 }
 
 export class ApiError extends Error {

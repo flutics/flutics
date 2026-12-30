@@ -43,6 +43,8 @@ var ToolchainModules = map[string]string{
 	"antd":              "antd.js",
 	"@ant-design/icons": "icons.js",
 	"dayjs":             "dayjs.js",
+	"i18next":           "i18next.js",
+	"react-i18next":     "react-i18next.js",
 	"@flutics/sdk":      "sdk.js",
 }
 

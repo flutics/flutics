@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { get, post, setCSRF } from '../api';
 import { postLoginDestination, safeRedirectPath } from '../redirect';
 import { Logo } from '../icons';
@@ -12,6 +13,7 @@ function ssoLoginHref(base: string): string {
 }
 
 export function Login({ mode }: { mode: 'light' | 'dark' }) {
+  const { t } = useTranslation();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [err, setErr] = useState(new URLSearchParams(location.search).get('error') || '');
@@ -80,23 +82,23 @@ export function Login({ mode }: { mode: 'light' | 'dark' }) {
             {branding?.logo_url ? <img src={branding.logo_url} alt="" width={22} height={22} style={{ borderRadius: 5, objectFit: 'cover' }} /> : <Logo size={22} />}
             {displayCompanyName(branding)}
           </div>
-          <h1>Sign in</h1>
-          {resetDone && <div className="ok">Password updated. Sign in with your new password.</div>}
+          <h1>{t('Sign in')}</h1>
+          {resetDone && <div className="ok">{t('Password updated. Sign in with your new password.')}</div>}
           {err && <div className="err">{err}</div>}
           <div className="fld">
-            <label htmlFor="email">Email</label>
+            <label htmlFor="email">{t('Email')}</label>
             <input id="email" className="inp" type="email" autoComplete="username" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} required />
           </div>
           <button className="btn p" type="submit" disabled={busy} style={{ marginTop: 6 }}>
-            {busy ? 'Continuing…' : 'Continue'}
+            {busy ? t('Continuing…') : t('Continue')}
           </button>
           {sso.length > 0 && (
             <a className="btn" href={ssoLoginHref(sso[0].url)} style={{ marginTop: 10 }}>
-              Sign in with SSO
+              {t('Sign in with SSO')}
             </a>
           )}
           <a href={`/forgot-password${email ? `?email=${encodeURIComponent(email)}` : ''}`} style={{ display: 'block', marginTop: 12, fontSize: 13, textAlign: 'center' }}>
-            Forgot password?
+            {t('Forgot password?')}
           </a>
         </form>
       ) : (
@@ -105,35 +107,35 @@ export function Login({ mode }: { mode: 'light' | 'dark' }) {
             {branding?.logo_url ? <img src={branding.logo_url} alt="" width={22} height={22} style={{ borderRadius: 5, objectFit: 'cover' }} /> : <Logo size={22} />}
             {displayCompanyName(branding)}
           </div>
-          <h1>Sign in</h1>
+          <h1>{t('Sign in')}</h1>
           <p className="ds" style={{ marginBottom: 12 }}>{email}</p>
           {err && <div className="err">{err}</div>}
           {discover?.method === 'sso' && (
             <a className="btn p" href={ssoLoginHref(discover.redirect)} style={{ marginBottom: 10 }}>
-              Continue with SSO
+              {t('Continue with SSO')}
             </a>
           )}
           {showPassword && (
             <>
               <div className="fld">
-                <label htmlFor="password">Password</label>
+                <label htmlFor="password">{t('Password')}</label>
                 <input id="password" className="inp" type="password" autoComplete="current-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} required />
               </div>
               <button className="btn p" type="submit" disabled={busy} style={{ marginTop: 6 }}>
-                {busy ? 'Signing in…' : 'Sign in with password'}
+                {busy ? t('Signing in…') : t('Sign in with password')}
               </button>
               <a href={`/forgot-password?email=${encodeURIComponent(email)}`} style={{ display: 'block', marginTop: 12, fontSize: 13, textAlign: 'center' }}>
-                Forgot password?
+                {t('Forgot password?')}
               </a>
             </>
           )}
           {ssoHref && showPassword && (
             <a className="btn" href={ssoHref} style={{ marginTop: 10, fontSize: 13 }}>
-              Sign in with SSO
+              {t('Sign in with SSO')}
             </a>
           )}
           <button type="button" className="btn" style={{ marginTop: 10, fontSize: 13 }} onClick={() => { setStep('email'); setDiscover(null); setPassword(''); }}>
-            Use a different email
+            {t('Use a different email')}
           </button>
         </form>
       )}

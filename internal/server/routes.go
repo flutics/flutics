@@ -543,11 +543,12 @@ func (s *Server) putPrefs(c *Ctx) error {
 	var in struct {
 		Theme            string  `json:"theme"`
 		DefaultWorkspace *string `json:"default_workspace"`
+		Locale           *string `json:"locale"`
 	}
 	if err := c.Bind(&in); err != nil {
 		return err
 	}
-	if err := s.Svc.PutPrefs(c.R.Context(), c.P.UserID, in.Theme, in.DefaultWorkspace); err != nil {
+	if err := s.Svc.PutPrefs(c.R.Context(), c.P.UserID, in.Theme, in.DefaultWorkspace, in.Locale); err != nil {
 		return err
 	}
 	return c.OK(s.Svc.GetPrefs(c.R.Context(), c.P.UserID))

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Navigate, useParams } from 'react-router-dom';
 import { Drawer, Grid, Layout, Menu, type MenuProps } from 'antd';
 import { MenuOutlined } from '@ant-design/icons';
@@ -52,6 +53,7 @@ export function SettingsPageRoute() {
 }
 
 export function SettingsLayout() {
+  const { t } = useTranslation();
   const ctx = useSettingsCtx();
   const { section = '', page = '' } = useParams();
   const grouped = settingsPages(ctx);
@@ -69,10 +71,10 @@ export function SettingsLayout() {
     if (!list.length) continue;
     menuItems.push({
       type: 'group',
-      label: sectionTitles[sec],
+      label: t(sectionTitles[sec]),
       children: list.map((p) => ({
         key: `${p.section}/${p.key}`,
-        label: p.label,
+        label: t(p.label),
       })),
     });
   }
@@ -94,10 +96,10 @@ export function SettingsLayout() {
 
   return (
     <div className="pg settings-layout">
-      <PageH title="Settings" />
+      <PageH title={t('Settings')} />
       {narrow && (
-        <button type="button" className="btn sm settings-menu-btn" onClick={() => setDrawerOpen(true)} aria-label="Settings sections">
-          <MenuOutlined /> {sectionTitles[(section as SettingsSection) || 'account'] || 'Menu'}
+        <button type="button" className="btn sm settings-menu-btn" onClick={() => setDrawerOpen(true)} aria-label={t('Settings sections')}>
+          <MenuOutlined /> {sectionTitles[(section as SettingsSection) || 'account'] ? t(sectionTitles[(section as SettingsSection) || 'account']) : t('Menu')}
         </button>
       )}
       <Layout className="settings-shell" hasSider={!narrow}>
@@ -108,7 +110,7 @@ export function SettingsLayout() {
         )}
         <Layout.Content className="settings-content">{<SettingsPageRoute />}</Layout.Content>
       </Layout>
-      <Drawer title="Settings" placement="left" open={narrow && drawerOpen} onClose={() => setDrawerOpen(false)} width={280} className="settings-drawer">
+      <Drawer title={t('Settings')} placement="left" open={narrow && drawerOpen} onClose={() => setDrawerOpen(false)} width={280} className="settings-drawer">
         {menu}
       </Drawer>
     </div>
