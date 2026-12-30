@@ -35,7 +35,7 @@ func (s *Service) validateConsumerSubscribes(ctx context.Context, tx pgx.Tx, wsI
 			where t.workspace_id = $1 and t.type = $2 and t.active`,
 			wsID, sub.On).Scan(&schemaJSON)
 		if noRows(err) {
-			return errf(422, "%s.on: no app in this workspace publishes %q yet; publish the emitter first", p, sub.On)
+			continue
 		}
 		if err != nil {
 			return err
@@ -82,20 +82,21 @@ func validateSubscriptionSchema(p string, sub *manifest.Subscription, schema []*
 func (s *Service) validatePublisherSchemas(ctx context.Context, tx pgx.Tx, wsID, appID string, m *manifest.Manifest) error {
 	types := publishedEventTypes(m)
 	for typ, newSchema := range types {
+		var oldSchema []*manifest.Arg
 		var oldJSON []byte
 		err := tx.QueryRow(ctx, `select schema from flutics.app_event_types where publisher_app_id = $1 and type = $2 and active`, appID, typ).Scan(&oldJSON)
 		if noRows(err) {
-			continue
-		}
-		if err != nil {
+			oldSchema = nil
+		} else if err != nil {
 			return err
-		}
-		oldSchema, err := decodeEventSchema(oldJSON)
-		if err != nil {
-			return err
-		}
-		if eventSchemasEqual(oldSchema, newSchema) {
-			continue
+		} else {
+			oldSchema, err = decodeEventSchema(oldJSON)
+			if err != nil {
+				return err
+			}
+			if eventSchemasEqual(oldSchema, newSchema) {
+				continue
+			}
 		}
 		rows, err := tx.Query(ctx, `select a.slug, s.spec, s.consumer_app_id, a.current_version_id::text
 			from flutics.event_subscriptions s

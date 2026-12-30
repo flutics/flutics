@@ -29,14 +29,15 @@ writes); bad columns or types fail before deploy. Payload `data` is checked at e
 time against `schema` / `required` — a bad row aborts the action with **422** and
 stores no event.
 
-**Publish rules for subscriptions.** A subscriber must publish after an app in the
-same workspace already publishes that event type (otherwise publish fails:
-publish the emitter first). Every `{{data.<field>}}`, `for_each` and `only` must
-exist on the publisher schema; a lone `{{data.field}}` placeholder must be type-
-compatible with that action argument (`text`→`enum` ok, `int`→`number` ok, etc.).
-When an emitter republishes a tighter schema (field removed or incompatible type)
-while another app still subscribes, publish is refused and names the subscriber;
-bump the version in the type name (`v1`→`v2`) instead. Schemas are stored in
+**Publish rules for subscriptions.** A subscriber may publish before any emitter
+exists for that type; the subscription is stored and receives nothing until an
+app in the workspace emits it. Every `{{data.<field>}}`, `for_each` and `only`
+must exist on the publisher schema once the emitter publishes (or republishes);
+a lone `{{data.field}}` placeholder must be type-compatible with that action
+argument (`text`→`enum` ok, `int`→`number` ok, etc.). When an emitter publishes
+or republishes a schema that is missing a field a subscriber uses (or changes a
+field type incompatibly), publish is refused and names the subscriber; bump the
+version in the type name (`v1`→`v2`) instead. Schemas are stored in
 `flutics.app_event_types` at publish.
 
 **Subscribe** from another app in the workspace: export an action to the
