@@ -222,11 +222,8 @@ func (k KeyRing) Open(sealed []byte) ([]byte, error) {
 		}
 	}
 	var last error
-	for i, key := range k.openKeys() {
-		if sealed[0] == sealVersion {
-			break
-		}
-		_ = i
+	// A legacy blob's random first byte can equal sealVersion, so always try the unprefixed form.
+	for _, key := range k.openKeys() {
 		if p, err := decryptWithKey(key, sealed); err == nil {
 			return p, nil
 		} else {

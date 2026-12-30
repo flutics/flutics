@@ -41,3 +41,19 @@ func TestEncrypt(t *testing.T) {
 		t.Fatal("wrong key decrypted")
 	}
 }
+
+// A legacy blob's first (nonce) byte equals sealVersion about 1 time in 256.
+func TestOpenLegacyBlobStartingWithVersionByte(t *testing.T) {
+	ring := NewKeyRing("k", "")
+	for i := 0; i < 5000; i++ {
+		s, _ := ring.Seal([]byte("hello"))
+		if s[0] != sealVersion {
+			continue
+		}
+		if p, err := ring.Open(s); err != nil || string(p) != "hello" {
+			t.Fatalf("open: %v", err)
+		}
+		return
+	}
+	t.Skip("no blob started with the version byte")
+}
