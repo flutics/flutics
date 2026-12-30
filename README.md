@@ -124,9 +124,10 @@ Origin is the source of truth; maintainers cut releases locally (forks may use
    `CHANGELOG.md` section. It also builds `flutics` and `flutics-server` for
    linux, darwin and windows on amd64/arm64 and attaches them with `.sha256`
    files: linux and windows are cross-compiled with zig as the cgo toolchain,
-   darwin is built on macOS runners because zig cannot link against the macOS
-   SDK. Only tags trigger it, so bumping `VERSION` on `main` does not start a
-   second run. The container is still amd64 only; the Dockerfile stages are
+   darwin is built on Intel macOS runners (cross-compiling arm64 with the SDK
+   toolchain) because zig cannot link against the macOS SDK. Only tags trigger
+   it, so bumping `VERSION` on `main` does not start a second run; maintainers
+   can recover an existing tag with `gh workflow run release.yml -f tag=vX.Y.Z`. The container is still amd64 only; the Dockerfile stages are
    ready for arm64 (`FROM --platform=$BUILDPLATFORM` plus `GOOS`/`GOARCH`), so
    it can be added back as a cross-compiled platform without QEMU emulation.
 
@@ -249,7 +250,7 @@ digest.
 | [`go.yml`](.github/workflows/go.yml) | every PR and `main` push | `go vet ./...` and `scripts/test-db.sh` (every package, test Postgres from `scripts/testpg-up.sh`, fails on database skips) |
 | [`migrations.yml`](.github/workflows/migrations.yml) | `internal/db/**` changes | Postgres 16 migration integration and server `-migrate` smoke |
 | [`pr-image.yml`](.github/workflows/pr-image.yml) | pull request | Builds the server image (`Dockerfile`), then the all-in-one image (`Dockerfile.aio`) `FROM` it, smoke-testing each with `scripts/e2e-docker.sh`, and for same-repo PRs pushes the all-in-one image to `ghcr.io/<owner>/flutics:pr-<number>` with the pull command in a PR comment |
-| [`release.yml`](.github/workflows/release.yml) | `v*` tag | Server and all-in-one images to GHCR (mirrored to Docker Hub when its secrets exist), smoke-tested after the push; GitHub Release from `CHANGELOG.md` with CLI binaries for all six platforms, plus the npm and PyPI packages |
+| [`release.yml`](.github/workflows/release.yml) | `v*` tag or manual dispatch | Server and all-in-one images to GHCR (mirrored to Docker Hub when its secrets exist), smoke-tested after the push; GitHub Release from `CHANGELOG.md` with CLI binaries for all six platforms, plus the npm and PyPI packages |
 | [`site.yml`](.github/workflows/site.yml) | `site/**` on `main` or a PR | Builds the marketing site and deploys it to Cloudflare Pages: production on `main`, a preview URL on PRs (skipped when the Cloudflare secrets are absent) |
 
 The smoke test signs in to the image and fails on page or console errors. Set
