@@ -248,7 +248,7 @@ Default is read-only (`agent: read`): queries exposed, actions denied. Set top-l
 
 ## Frontend SDK
 
-Allowed imports: `react`, `react-dom`, `antd`, `@ant-design/icons`, `dayjs`, `@flutics/sdk` only. No direct network access (CSP allows only Flutics API), no extra npm packages, no `<a download>`, no `window.prompt`/`alert`/`confirm` (use antd `Modal`/`Popconfirm`/`message`). Assets imported are inlined; no external fonts/CDNs.
+Allowed imports: `react`, `react-dom`, `antd`, `@ant-design/icons`, `dayjs`, `i18next`, `react-i18next`, `@flutics/sdk` only. No direct network access (CSP allows only Flutics API), no extra npm packages, no `<a download>`, no `window.prompt`/`alert`/`confirm` (use antd `Modal`/`Popconfirm`/`message`). Assets imported are inlined; no external fonts/CDNs.
 
 ```tsx
 import { useQuery, useAction, toast, Link, useAppRoute, navigateApp, files } from '@flutics/sdk';
@@ -259,6 +259,12 @@ await files.save(bytes, { filename: 'report.pdf', contentType: 'application/pdf'
 ```
 
 - `useQuery(id, args?)` / `useAction(id)` call declared queries/actions; failures throw `FluticsError` (`status`, `detail`). Shell routing: `useAppRoute`, `Link`, `navigateApp` (`/w/{ws}/apps/{slug}/...`). Also `comments.*`, `tables.import`/`exportCsv`, `ImportButton`/`ExportButton`, `DownloadPdf`, `<Metric>`, `<Chart>`, `cache`, `realtime`, `queue`.
+- **Locale and i18n:** the shell resolves the user's saved language, then browser/OS languages, then English, and passes `'en'` or `'pt-BR'` to the app. Read it with `useLocale()` (or `getLocale()`), format with `formatDate`, `formatNumber`, `formatCurrency` from `@flutics/sdk` (Intl), and translate UI copy with `i18next` + `react-i18next` (`en` source catalog and `pt-BR` catalog with the same keys). Manifest `labels:` can carry localized app display names/descriptions:
+  ```yaml
+  labels:
+    en: { name: Sales, description: Quotes and orders. }
+    pt-BR: { name: Vendas, description: Orçamentos e pedidos. }
+  ```
 - Design: start from antd; one layout pattern per screen with its own route; max width ~1280px data / ~720px forms; 4px spacing grid; use `theme.useToken()` and verify light and dark mode. Loading `Skeleton`; empty `Empty` + one action; errors `Alert` + retry; touch targets >= 40px; no filler copy; demo data uses neutral names and `example.com`.
 
 ## Publish errors and pitfalls

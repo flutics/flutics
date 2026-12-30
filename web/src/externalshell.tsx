@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { get, post } from './api';
 import type { Me } from './shell';
 import { handleAppFileMessage } from './shellfile';
+import { activeLocale } from './i18n';
 
 export function ExternalShell({ me }: { me: Me }) {
   const { ws: wsSlug = '', app: appSlug = '' } = useParams();
@@ -34,7 +35,7 @@ export function ExternalShell({ me }: { me: Me }) {
       if (m?.type === 'flutics:ready') {
         const t = await fetchToken();
         send({
-          type: 'flutics:init', token: t.token, expires_at: t.expires_at, theme: 'light',
+          type: 'flutics:init', token: t.token, expires_at: t.expires_at, theme: 'light', locale: activeLocale(),
           user: { id: me.user.id, name: me.user.name, email: me.user.email },
           workspace: { slug: wsSlug, name: me.workspaces.find((w) => w.slug === wsSlug)?.name || wsSlug },
         });

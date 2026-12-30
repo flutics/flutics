@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ColorPicker, Input } from 'antd';
 import { api, get, put } from '../api';
 import type { InstanceBranding } from '../branding';
@@ -11,6 +12,7 @@ function normHex(c: string | undefined, fallback: string) {
 }
 
 export function InstanceBrandingAdmin() {
+  const { t } = useTranslation();
   const toast = useToast();
   const [form, setForm] = useState<InstanceBranding>({
     company_name: '',
@@ -46,7 +48,7 @@ export function InstanceBrandingAdmin() {
         primary_color_dark: previewDark,
       });
       setForm((f) => ({ ...f, ...b }));
-      toast('Company branding saved');
+      toast(t('Company branding saved'));
     } catch (e: any) {
       toast(e.message, 'error');
     }
@@ -58,7 +60,7 @@ export function InstanceBrandingAdmin() {
     fd.append('file', file);
     try {
       await api('POST', `/admin/branding/${kind}`, fd);
-      toast(kind === 'logo' ? 'Logo uploaded' : 'Favicon uploaded');
+      toast(kind === 'logo' ? t('Logo uploaded') : t('Favicon uploaded'));
       const b: InstanceBranding = await get('/admin/branding');
       setForm((f) => ({ ...f, logo_url: b.logo_url, favicon_url: b.favicon_url }));
     } catch (e: any) {
@@ -75,13 +77,13 @@ export function InstanceBrandingAdmin() {
       </p>
       <div className="srow">
         <div className="l">
-          <b>Company name</b>
+          <b>{t('Company name')}</b>
         </div>
         <Input style={{ width: 280 }} value={form.company_name} onChange={(e) => setForm({ ...form, company_name: e.target.value })} placeholder={FLUTICS_NAME} />
       </div>
       <div className="srow">
         <div className="l">
-          <b>Primary color (light)</b>
+          <b>{t('Primary color (light)')}</b>
         </div>
         <ColorPicker
           format="hex"
@@ -92,31 +94,31 @@ export function InstanceBrandingAdmin() {
       </div>
       <div className="srow">
         <div className="l">
-          <b>Primary color (dark)</b>
+          <b>{t('Primary color (dark)')}</b>
         </div>
         <ColorPicker format="hex" disabledAlpha value={previewDark} onChange={(_, hex) => setPreviewDark(hex)} />
       </div>
       <div className="srow">
         <div className="l">
-          <b>Logo URL</b>
+          <b>{t('Logo URL')}</b>
         </div>
         <Input style={{ width: 280 }} value={form.logo_url} onChange={(e) => setForm({ ...form, logo_url: e.target.value })} placeholder="https://…" />
       </div>
       <div className="srow">
         <div className="l">
-          <b>Logo file</b>
+          <b>{t('Logo file')}</b>
         </div>
         <input type="file" accept="image/*" onChange={(e) => upload('logo', e.target.files?.[0] || null)} />
       </div>
       <div className="srow">
         <div className="l">
-          <b>Favicon URL</b>
+          <b>{t('Favicon URL')}</b>
         </div>
         <Input style={{ width: 280 }} value={form.favicon_url} onChange={(e) => setForm({ ...form, favicon_url: e.target.value })} />
       </div>
       <div className="srow">
         <div className="l">
-          <b>Favicon file</b>
+          <b>{t('Favicon file')}</b>
         </div>
         <input type="file" accept="image/*,.ico" onChange={(e) => upload('favicon', e.target.files?.[0] || null)} />
       </div>

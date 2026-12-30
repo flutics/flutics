@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/flutics/flutics/internal/manifest"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -380,19 +381,20 @@ func shareMatchSQL() string {
 // SharedApp is the "Shared with me" projection (spec A5): no home-workspace
 // detail beyond its slug, no members, no settings, no other apps.
 type SharedApp struct {
-	AppID         string  `json:"app_id"`
-	Slug          string  `json:"slug"`
-	Name          string  `json:"name"`
-	Kind          string  `json:"kind"`
-	Color         string  `json:"color,omitempty"`
-	Version       string  `json:"version,omitempty"`
-	FolderID      *string `json:"folder_id,omitempty"`
-	FolderPath    string  `json:"folder_path,omitempty"`
-	Level         string  `json:"level"`
-	CanExecute    bool    `json:"can_execute,omitempty"`
-	ViaName       string  `json:"via_name"`
-	WorkspaceSlug string  `json:"workspace"`
-	URL           string  `json:"url"`
+	AppID         string                             `json:"app_id"`
+	Slug          string                             `json:"slug"`
+	Name          string                             `json:"name"`
+	Labels        map[string]manifest.LocalizedLabel `json:"labels,omitempty"`
+	Kind          string                             `json:"kind"`
+	Color         string                             `json:"color,omitempty"`
+	Version       string                             `json:"version,omitempty"`
+	FolderID      *string                            `json:"folder_id,omitempty"`
+	FolderPath    string                             `json:"folder_path,omitempty"`
+	Level         string                             `json:"level"`
+	CanExecute    bool                               `json:"can_execute,omitempty"`
+	ViaName       string                             `json:"via_name"`
+	WorkspaceSlug string                             `json:"workspace"`
+	URL           string                             `json:"url"`
 }
 
 // SharesForUser lists apps shared with a user across all workspaces, deduped
@@ -407,7 +409,7 @@ func (s *Service) SharesForUser(ctx context.Context, userID string) ([]*SharedAp
 		select distinct on (a.id)
 			a.id, a.slug, a.name, a.kind, a.color, av.version, a.folder_id, coalesce(sh.level, 'viewer'),
 			coalesce(su.name, su.email, w.name, g.name, og.name, 'Public link'),
-			ws.slug
+			ws.slug, av.manifest
 		from flutics.shares sh
 		join flutics.apps a on sh.app_id = a.id
 		   or exists (select 1 from fold where fold.id = a.folder_id and fold.root = sh.folder_id)
@@ -428,10 +430,14 @@ func (s *Service) SharesForUser(ctx context.Context, userID string) ([]*SharedAp
 	for rows.Next() {
 		sp := &SharedApp{}
 		var wsSlug string
-		if err := rows.Scan(&sp.AppID, &sp.Slug, &sp.Name, &sp.Kind, &sp.Color, &sp.Version, &sp.FolderID, &sp.Level, &sp.ViaName, &wsSlug); err != nil {
+		var mj []byte
+		if err := rows.Scan(&sp.AppID, &sp.Slug, &sp.Name, &sp.Kind, &sp.Color, &sp.Version, &sp.FolderID, &sp.Level, &sp.ViaName, &wsSlug, &mj); err != nil {
 			return nil, err
 		}
 		sp.WorkspaceSlug = wsSlug
+		if m, err := manifest.FromJSON(mj); err == nil {
+			sp.Labels = m.Labels
+		}
 		if sp.FolderID != nil {
 			if path, err := s.FolderPath(ctx, s.appWorkspaceID(ctx, sp.AppID), *sp.FolderID); err == nil {
 				sp.FolderPath = FolderPathString(path)
@@ -448,7 +454,7 @@ func (s *Service) SharesForUser(ctx context.Context, userID string) ([]*SharedAp
 
 // ListPins returns the user's pinned apps (compact refs; dead pins are gone via FK cascade).
 func (s *Service) ListPins(ctx context.Context, userID string) ([]*SharedApp, error) {
-	rows, err := s.DB.Query(ctx, `select a.id, a.slug, a.name, a.kind, a.color, av.version, a.folder_id, 'viewer', '', ws.slug
+	rows, err := s.DB.Query(ctx, `select a.id, a.slug, a.name, a.kind, a.color, av.version, a.folder_id, 'viewer', '', ws.slug, av.manifest
 		from flutics.app_pins p
 		join flutics.apps a on a.id = p.app_id
 		join flutics.app_versions av on av.id = a.current_version_id
@@ -463,10 +469,14 @@ func (s *Service) ListPins(ctx context.Context, userID string) ([]*SharedApp, er
 	for rows.Next() {
 		sp := &SharedApp{}
 		var wsSlug string
-		if err := rows.Scan(&sp.AppID, &sp.Slug, &sp.Name, &sp.Kind, &sp.Color, &sp.Version, &sp.FolderID, &sp.Level, &sp.ViaName, &wsSlug); err != nil {
+		var mj []byte
+		if err := rows.Scan(&sp.AppID, &sp.Slug, &sp.Name, &sp.Kind, &sp.Color, &sp.Version, &sp.FolderID, &sp.Level, &sp.ViaName, &wsSlug, &mj); err != nil {
 			return nil, err
 		}
 		sp.WorkspaceSlug = wsSlug
+		if m, err := manifest.FromJSON(mj); err == nil {
+			sp.Labels = m.Labels
+		}
 		if sp.FolderID != nil {
 			if path, err := s.FolderPath(ctx, s.appWorkspaceID(ctx, sp.AppID), *sp.FolderID); err == nil {
 				sp.FolderPath = FolderPathString(path)

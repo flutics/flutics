@@ -1,3 +1,4 @@
+import { useTranslation } from 'react-i18next';
 import { useEffect, useState } from 'react';
 import { Input, Modal, Select, Switch, Table } from 'antd';
 import { del, get, patch, put, ApiError } from '../api';
@@ -27,6 +28,7 @@ type SecretRow = {
 type Scope = 'workspace' | 'instance';
 
 export function SecretsAdmin({ scope }: { scope: Scope }) {
+  const { t } = useTranslation();
   const { ws, me } = useShell();
   const toast = useToast();
   const [items, setItems] = useState<SecretRow[]>([]);
@@ -77,7 +79,7 @@ export function SecretsAdmin({ scope }: { scope: Scope }) {
     });
     setCreateOpen(false);
     setForm({ name: '', kind: 'generic', description: '', value: '', apps_may_use: false });
-    toast('Secret saved');
+    toast(t('Secret saved'));
     load();
   };
 
@@ -86,7 +88,7 @@ export function SecretsAdmin({ scope }: { scope: Scope }) {
     await put(itemPath(replaceOpen), { value: replaceValue });
     setReplaceOpen(null);
     setReplaceValue('');
-    toast('Secret value replaced');
+    toast(t('Secret value replaced'));
     load();
   };
 
@@ -98,18 +100,18 @@ export function SecretsAdmin({ scope }: { scope: Scope }) {
       apps_may_use: scope === 'instance' && !managingWorkspace ? editForm.apps_may_use : undefined,
     });
     setEditOpen(null);
-    toast('Secret updated');
+    toast(t('Secret updated'));
     load();
   };
 
   const remove = async (name: string) => {
     try {
       await del(itemPath(name));
-      toast('Secret deleted');
+      toast(t('Secret deleted'));
       load();
     } catch (e: any) {
       const users = (e instanceof ApiError ? e.detail : e?.detail)?.users as string[] | undefined;
-      setDeleteErr({ message: e.message || 'Delete failed', users });
+      setDeleteErr({ message: e.message || t('Delete failed'), users });
     }
   };
 
@@ -118,14 +120,14 @@ export function SecretsAdmin({ scope }: { scope: Scope }) {
       {scope === 'instance' && (
         <div className="srow" style={{ marginBottom: 12 }}>
           <div className="l">
-            <b>Scope</b>
+            <b>{t('Scope')}</b>
           </div>
           <Select
             style={{ minWidth: 280 }}
             value={wsScope}
             onChange={setWsScope}
             options={[
-              { value: 'instance', label: 'Instance' },
+              { value: 'instance', label: t('Instance') },
               ...workspaces.map((w) => ({ value: w.id, label: `Workspace: ${w.name}` })),
             ]}
           />
@@ -145,12 +147,12 @@ export function SecretsAdmin({ scope }: { scope: Scope }) {
         pagination={false}
         dataSource={items}
         columns={[
-          { title: 'Name', dataIndex: 'name', render: (n) => <span className="mono">{n}</span> },
-          { title: 'Kind', dataIndex: 'kind' },
-          { title: 'Description', dataIndex: 'description', render: (d) => d || '—' },
-          { title: 'Version', dataIndex: 'version' },
+          { title: t('Name'), dataIndex: 'name', render: (n) => <span className="mono">{n}</span> },
+          { title: t('Kind'), dataIndex: 'kind' },
+          { title: t('Description'), dataIndex: 'description', render: (d) => d || '—' },
+          { title: t('Version'), dataIndex: 'version' },
           {
-            title: 'Used by',
+            title: t('Used by'),
             dataIndex: 'used_by',
             render: (u: SecretRow['used_by']) => (u || []).map((x) => `${x.kind}:${x.name}`).join(', ') || '—',
           },
@@ -180,54 +182,54 @@ export function SecretsAdmin({ scope }: { scope: Scope }) {
           },
         ]}
       />
-      <Modal title="Add secret" open={createOpen} onCancel={() => setCreateOpen(false)} onOk={saveCreate} okText="Save">
+      <Modal title={t('Add secret')} open={createOpen} onCancel={() => setCreateOpen(false)} onOk={saveCreate} okText={t('Save')}>
         <div className="fld">
-          <label>Name</label>
+          <label>{t('Name')}</label>
           <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} autoComplete="off" />
         </div>
         <div className="fld">
-          <label>Kind</label>
+          <label>{t('Kind')}</label>
           <Select value={form.kind} onChange={(k) => setForm({ ...form, kind: k })} options={SECRET_KINDS.map((k) => ({ value: k, label: k }))} />
         </div>
         <div className="fld">
-          <label>Description</label>
+          <label>{t('Description')}</label>
           <Input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
         </div>
         {scope === 'instance' && !managingWorkspace && (
           <div className="srow">
             <div className="l">
-              <b>Apps may use</b>
+              <b>{t('Apps may use')}</b>
             </div>
             <Switch checked={form.apps_may_use} onChange={(v) => setForm({ ...form, apps_may_use: v })} />
           </div>
         )}
         <div className="fld">
-          <label>Value</label>
+          <label>{t('Value')}</label>
           <Input.Password value={form.value} onChange={(e) => setForm({ ...form, value: e.target.value })} autoComplete="new-password" />
         </div>
       </Modal>
-      <Modal title="Replace secret value" open={!!replaceOpen} onCancel={() => setReplaceOpen(null)} onOk={saveReplace} okText="Replace">
-        <Input.Password value={replaceValue} onChange={(e) => setReplaceValue(e.target.value)} autoComplete="new-password" placeholder="New value" />
+      <Modal title={t('Replace secret value')} open={!!replaceOpen} onCancel={() => setReplaceOpen(null)} onOk={saveReplace} okText={t('Replace')}>
+        <Input.Password value={replaceValue} onChange={(e) => setReplaceValue(e.target.value)} autoComplete="new-password" placeholder={t('New value')} />
       </Modal>
-      <Modal title="Edit secret details" open={!!editOpen} onCancel={() => setEditOpen(null)} onOk={saveEdit} okText="Save">
+      <Modal title={t('Edit secret details')} open={!!editOpen} onCancel={() => setEditOpen(null)} onOk={saveEdit} okText={t('Save')}>
         <div className="fld">
-          <label>Kind</label>
+          <label>{t('Kind')}</label>
           <Select value={editForm.kind} onChange={(k) => setEditForm({ ...editForm, kind: k })} options={SECRET_KINDS.map((k) => ({ value: k, label: k }))} />
         </div>
         <div className="fld">
-          <label>Description</label>
+          <label>{t('Description')}</label>
           <Input value={editForm.description} onChange={(e) => setEditForm({ ...editForm, description: e.target.value })} />
         </div>
         {scope === 'instance' && !managingWorkspace && (
           <div className="srow">
             <div className="l">
-              <b>Apps may use</b>
+              <b>{t('Apps may use')}</b>
             </div>
             <Switch checked={editForm.apps_may_use} onChange={(v) => setEditForm({ ...editForm, apps_may_use: v })} />
           </div>
         )}
       </Modal>
-      <Modal title="Cannot delete secret" open={!!deleteErr} onCancel={() => setDeleteErr(null)} footer={null}>
+      <Modal title={t('Cannot delete secret')} open={!!deleteErr} onCancel={() => setDeleteErr(null)} footer={null}>
         <p>{deleteErr?.message}</p>
         {deleteErr?.users?.length ? (
           <ul>

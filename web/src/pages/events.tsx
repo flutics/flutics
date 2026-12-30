@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Drawer, Input, Select } from 'antd';
 import { get } from '../api';
 import { useShell } from '../shell';
@@ -16,6 +17,7 @@ function summary(e: Ev) {
 }
 
 export function Events() {
+  const { t } = useTranslation();
   const { ws } = useShell();
   const [rows, setRows] = useState<Ev[] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -46,9 +48,9 @@ export function Events() {
         setRows(r);
         setMore(r.length === 100);
       })
-      .catch((e: any) => setErr(e.message || 'Could not load events'))
+      .catch((e: any) => setErr(e.message || t('Could not load events')))
       .finally(() => setLoading(false));
-  }, [query]);
+  }, [query, t]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -70,12 +72,12 @@ export function Events() {
   return (
     <div className="pg">
       <PageH
-        title="Events"
+        title={t('Events')}
         right={
           <>
-            <Input.Search allowClear placeholder="Search" style={{ width: 200 }} value={q} onChange={(e) => setQ(e.target.value)} />
-            <Select allowClear placeholder="Type" style={{ width: 170 }} value={type} onChange={setType} options={meta.types.map((t) => ({ value: t, label: t }))} />
-            <Select allowClear placeholder="App" style={{ width: 160 }} value={app} onChange={setApp} options={meta.apps.map((a) => ({ value: a, label: a }))} />
+            <Input.Search allowClear placeholder={t('Search')} style={{ width: 200 }} value={q} onChange={(e) => setQ(e.target.value)} />
+            <Select allowClear placeholder={t('Type')} style={{ width: 170 }} value={type} onChange={setType} options={meta.types.map((t) => ({ value: t, label: t }))} />
+            <Select allowClear placeholder={t('App')} style={{ width: 160 }} value={app} onChange={setApp} options={meta.apps.map((a) => ({ value: a, label: a }))} />
           </>
         }
       />
@@ -88,11 +90,11 @@ export function Events() {
         <table className="tbl">
           <thead>
             <tr>
-              <th style={{ width: 130 }}>Time</th>
-              <th>Type</th>
-              <th>App</th>
-              <th>Details</th>
-              <th>Actor</th>
+              <th style={{ width: 130 }}>{t('Time')}</th>
+              <th>{t('Type')}</th>
+              <th>{t('App')}</th>
+              <th>{t('Details')}</th>
+              <th>{t('Actor')}</th>
             </tr>
           </thead>
           <tbody>
@@ -111,7 +113,7 @@ export function Events() {
             ))}
             {rows && rows.length === 0 && (
               <tr className="empty-row">
-                <td colSpan={5}>{filtersActive ? 'No events match these filters' : 'No events'}</td>
+                <td colSpan={5}>{filtersActive ? t('No events match these filters') : t('No events')}</td>
               </tr>
             )}
           </tbody>
@@ -130,13 +132,13 @@ export function Events() {
         {open && (
           <>
             <dl className="kv" style={{ marginBottom: 16 }}>
-              <dt>Event ID</dt>
+              <dt>{t('Event ID')}</dt>
               <dd className="mono">{open.id}</dd>
-              <dt>Time</dt>
-              <dd>{new Date(open.created_at).toLocaleString()}</dd>
-              <dt>App</dt>
+              <dt>{t('Time')}</dt>
+              <dd>{fmtDate(open.created_at)}</dd>
+              <dt>{t('App')}</dt>
               <dd>{open.app_name || open.app || '—'}</dd>
-              <dt>Actor</dt>
+              <dt>{t('Actor')}</dt>
               <dd>{open.actor || '—'}</dd>
             </dl>
             <div className="mini" style={{ marginBottom: 6 }}>

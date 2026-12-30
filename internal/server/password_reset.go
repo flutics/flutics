@@ -74,6 +74,7 @@ func (s *Server) requestPasswordReset(c *Ctx) error {
 		return err
 	}
 	ctx := context.WithoutCancel(c.R.Context())
+	acceptLanguage := c.R.Header.Get("Accept-Language")
 	go func() {
 		defer func() {
 			if r := recover(); r != nil {
@@ -82,7 +83,7 @@ func (s *Server) requestPasswordReset(c *Ctx) error {
 		}()
 		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
-		s.Svc.RequestPasswordReset(ctx, in.Email)
+		s.Svc.RequestPasswordReset(ctx, in.Email, acceptLanguage)
 	}()
 	return c.OK(map[string]any{"ok": true})
 }

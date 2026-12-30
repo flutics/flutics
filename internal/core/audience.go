@@ -499,6 +499,7 @@ func (s *Service) ListExternalApps(ctx context.Context, wsID, userID string) ([]
 			continue
 		}
 		a.Tables, a.Queries, a.Actions = len(m.Tables), len(m.Queries), len(m.Actions)
+		a.Labels = m.Labels
 		s.fillAppLinks(ctx, a)
 		out = append(out, a)
 	}

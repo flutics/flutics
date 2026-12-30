@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { get } from '../api';
 import { I } from '../icons';
 import { useShell } from '../shell';
+import { localizeApp } from '../locale';
 import { PageH, ShellLoading, ago } from '../util';
 import { ShellLink } from '../shelllink';
 import { AppCard } from './catalog';
@@ -54,6 +57,7 @@ type SharedRow = {
   app_id: string;
   slug: string;
   name: string;
+  labels?: Record<string, { name?: string; description?: string }>;
   kind: string;
   color?: string;
   version?: string;
@@ -63,9 +67,9 @@ type SharedRow = {
   url: string;
 };
 
-function greeting() {
+function greeting(t: TFunction) {
   const h = new Date().getHours();
-  return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+  return h < 12 ? t('Good morning') : h < 18 ? t('Good afternoon') : t('Good evening');
 }
 
 function publishedThisWeek(apps: { published_at?: string; kind?: string }[]) {
@@ -73,16 +77,17 @@ function publishedThisWeek(apps: { published_at?: string; kind?: string }[]) {
   return apps.filter((a) => a.kind === 'app' && a.published_at && Date.parse(a.published_at) >= cut).length;
 }
 
-function activitySentence(action: string, target: string) {
+function activitySentence(action: string, target: string, t: TFunction) {
   const [kind, verb] = action.split('.');
   const mapped = ACTION_TEXT[action];
-  if (mapped) return `${mapped} ${target}`.trim();
+  if (mapped) return `${t(mapped)} ${target}`.trim();
   if (kind === 'folder' && verb) return `${verb.replace(/_/g, ' ')} folder ${target}`.trim();
   return `${action.replace(/\./g, ' ')} ${target}`.trim();
 }
 
 export function Home() {
-  const { me, ws, apps, sidebar, can, canOrg, path, openPalette, newApp } = useShell();
+  const { t } = useTranslation();
+  const { me, ws, apps, sidebar, can, canOrg, path, openPalette, newApp, locale } = useShell();
   const [activity, setActivity] = useState<{ icon: string; text: string; who: string; at: string }[]>([]);
   const [activityLoading, setActivityLoading] = useState(true);
   const [folders, setFolders] = useState<FolderRow[]>([]);
@@ -99,7 +104,7 @@ export function Home() {
         .slice()
         .sort((a, b) => b.published_at.localeCompare(a.published_at))
         .slice(0, 6)
-        .map((a) => ({ icon: 'bolt', text: `${a.name} v${a.version} published`, who: a.owner_name || '', at: a.published_at }));
+        .map((a) => ({ icon: 'bolt', text: t('{{name}} v{{version}} published', { name: a.name, version: a.version }), who: a.owner_name || '', at: a.published_at }));
     if (!can('workspaces:update')) {
       setActivity(fromApps());
       setActivityLoading(false);
@@ -111,7 +116,7 @@ export function Home() {
         setActivity(
           rows.slice(0, 8).map((r: { action: string; target: string; actor: string; at: string }) => ({
             icon: ACTION_ICON[r.action.split('.')[0]] || 'bolt',
-            text: activitySentence(r.action, r.target),
+            text: activitySentence(r.action, r.target, t),
             who: r.actor,
             at: r.at,
           })),
@@ -119,7 +124,7 @@ export function Home() {
       })
       .catch(() => setActivity(fromApps()))
       .finally(() => setActivityLoading(false));
-  }, [ws.slug, apps, can]);
+  }, [ws.slug, apps, can, t]);
 
   useEffect(() => {
     setFoldersLoading(true);
@@ -140,27 +145,27 @@ export function Home() {
   const pinned = sidebar.filter((s) => s.type === 'app').map((s) => apps.find((a) => a.slug === s.ref)).filter(Boolean);
   const first = me.user.name.split(' ')[0];
   const kpis = [
-    { label: 'Apps', value: appCount },
-    { label: 'Shared with me', value: shared.length },
-    { label: 'Published this week', value: publishedThisWeek(apps) },
-    { label: 'Folders', value: folders.length },
+    { label: t('Apps'), value: appCount },
+    { label: t('Shared with me'), value: shared.length },
+    { label: t('Published this week'), value: publishedThisWeek(apps) },
+    { label: t('Folders'), value: folders.length },
   ];
 
   return (
     <div className="pg">
       <PageH
-        title={`${greeting()}, ${first}`}
+        title={`${greeting(t)}, ${first}`}
         sub={ws.name}
         right={
           <>
             <button className="btn" onClick={openPalette}>
               <I n="search" />
-              Jump to…
+              {t('Jump to…')}
             </button>
             {can('apps:create') && (
               <button className="btn p" onClick={newApp}>
                 <I n="plus" />
-                New app
+                {t('New app')}
               </button>
             )}
           </>
@@ -177,7 +182,7 @@ export function Home() {
         ))}
       </div>
       <div className="sect-h" style={{ marginTop: 0 }}>
-        What changed
+        {t('What changed')}
       </div>
       <div className="panel" style={{ marginBottom: 18 }}>
         {activityLoading ? (
@@ -195,11 +200,11 @@ export function Home() {
           ))
         ) : (
           <div className="empty" style={{ padding: 16 }}>
-            Nothing yet
+            {t('Nothing yet')}
           </div>
         )}
       </div>
-      <div className="sect-h">Folders</div>
+      <div className="sect-h">{t('Folders')}</div>
       {foldersLoading ? (
         <ShellLoading rows={2} />
       ) : folders.length ? (
@@ -213,8 +218,8 @@ export function Home() {
                 <div style={{ minWidth: 0 }}>
                   <div className="t">{f.name}</div>
                   <div className="o">
-                    {f.apps ?? 0} app{(f.apps ?? 0) === 1 ? '' : 's'}
-                    {(f.subfolders ?? 0) > 0 ? ` · ${f.subfolders} subfolder${f.subfolders === 1 ? '' : 's'}` : ''}
+                    {t('{{n}} apps', { n: f.apps ?? 0 })}
+                    {(f.subfolders ?? 0) > 0 ? ` · ${t('{{n}} subfolders', { n: f.subfolders ?? 0 })}` : ''}
                   </div>
                 </div>
               </div>
@@ -223,24 +228,26 @@ export function Home() {
         </div>
       ) : (
         <div className="empty" style={{ marginBottom: 18 }}>
-          {can('apps:create') ? 'No folders yet. Create one from the catalog.' : 'No folders in this workspace.'}
+          {can('apps:create') ? t('No folders yet. Create one from the catalog.') : t('No folders in this workspace.')}
         </div>
       )}
-      <div className="sect-h">Shared with me</div>
+      <div className="sect-h">{t('Shared with me')}</div>
       {sharedLoading ? (
         <ShellLoading rows={2} />
       ) : shared.length ? (
         <div className="cards" style={{ marginBottom: 18 }}>
-          {shared.map((s) => (
+          {shared.map((s) => {
+            const shown = localizeApp(s, locale);
+            return (
             <div className="ac" key={s.app_id}>
               <div className="row1">
                 <span className="ai" style={{ background: s.color || '#64748b' }}>
-                  {s.name?.[0]?.toUpperCase()}
+                  {shown.name?.[0]?.toUpperCase()}
                 </span>
                 <div style={{ minWidth: 0 }}>
-                  <div className="t">{s.name}</div>
+                  <div className="t">{shown.name}</div>
                   <div className="o">
-                    <span className="tg">From {s.via_name || s.workspace}</span> · {s.level === 'viewer' ? 'Viewer' : s.level}
+                    <span className="tg">{t('From {{source}}', { source: s.via_name || s.workspace })}</span> · {s.level === 'viewer' ? t('Viewer') : s.level}
                   </div>
                 </div>
               </div>
@@ -249,37 +256,38 @@ export function Home() {
                 {s.url ? (
                   <a className="btn sm" href={s.url}>
                     <I n="ext" />
-                    Open
+                    {t('Open')}
                   </a>
                 ) : null}
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       ) : (
         <div className="empty" style={{ marginBottom: 18 }}>
-          Nothing has been shared with you yet.
+          {t('Nothing has been shared with you yet.')}
         </div>
       )}
-      <div className="sect-h">Pinned</div>
+      <div className="sect-h">{t('Pinned')}</div>
       <div className="cards">
         {pinned.length ? (
           pinned.map((a: any) => <AppCard key={a.slug} app={a} />)
         ) : (
           <div className="empty" style={{ gridColumn: '1/-1' }}>
             {apps.length ? (
-              'No pinned apps. Pin apps from the catalog to keep them in your sidebar.'
+              t('No pinned apps. Pin apps from the catalog to keep them in your sidebar.')
             ) : canOrg('workspaces:update') ? (
               <>
-                No apps installed yet.
+                {t('No apps installed yet.')}
                 <div style={{ marginTop: 8 }}>
                   <ShellLink className="btn p" to={path('settings/org/marketplace')}>
-                    Browse the Marketplace
+                    {t('Browse the Marketplace')}
                   </ShellLink>
                 </div>
               </>
             ) : (
-              'No apps yet. Ask a workspace admin to install apps.'
+              t('No apps yet. Ask a workspace admin to install apps.')
             )}
           </div>
         )}

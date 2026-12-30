@@ -4,7 +4,9 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { App as AntApp, ConfigProvider, theme as antTheme } from 'antd';
-import { config, ready, usePrimaryColor, useTheme } from './sdk.js';
+import enUS from 'antd/locale/en_US';
+import ptBR from 'antd/locale/pt_BR';
+import { config, getLocale, ready, useLocale, usePrimaryColor, useTheme } from './sdk.js';
 
 const FONT = 'ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif';
 
@@ -34,7 +36,7 @@ class Boundary extends React.Component {
     if (this.state.error) {
       return (
         <div style={{ padding: 24, fontSize: 13 }}>
-          <b>This app crashed.</b>
+          <b>{document.documentElement.lang === 'pt-BR' ? 'Este app falhou.' : 'This app crashed.'}</b>
           <pre style={{ whiteSpace: 'pre-wrap', opacity: 0.7 }}>{String(this.state.error.message || this.state.error)}</pre>
         </div>
       );
@@ -45,6 +47,7 @@ class Boundary extends React.Component {
 
 function Host({ Component }) {
   const mode = useTheme();
+  const locale = useLocale();
   const primaryOverride = usePrimaryColor();
   const isDark = mode === 'dark';
   const base = isDark ? dark : light;
@@ -54,8 +57,12 @@ function Host({ Component }) {
     document.documentElement.dataset.theme = mode;
     document.documentElement.style.colorScheme = mode;
   }, [mode]);
+  React.useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
   return (
     <ConfigProvider
+      locale={locale === 'pt-BR' ? ptBR : enUS}
       theme={{
         algorithm: isDark ? antTheme.darkAlgorithm : antTheme.defaultAlgorithm,
         token: { ...tokens, fontFamily: FONT, fontSize: 13, borderRadius: 7, controlHeight: 30 },
@@ -78,21 +85,22 @@ function Host({ Component }) {
 async function main() {
   const el = document.getElementById('root');
   await ready();
+  document.documentElement.lang = getLocale();
   let mod;
   try {
     mod = await import(config.bundle);
   } catch (e) {
-    el.textContent = 'Could not load this app.';
+    el.textContent = document.documentElement.lang === 'pt-BR' ? 'Não foi possível carregar este app.' : 'Could not load this app.';
     window.parent.postMessage({ type: 'flutics:error', message: String(e && e.message) }, config.shell);
     return;
   }
   if (typeof mod.mount === 'function') {
-    mod.mount(el, { config });
+    mod.mount(el, { config, locale: getLocale() });
     return;
   }
   const Component = mod.default;
   if (!Component) {
-    el.textContent = 'This app has no default export.';
+    el.textContent = document.documentElement.lang === 'pt-BR' ? 'Este app não tem export default.' : 'This app has no default export.';
     return;
   }
   createRoot(el).render(<Host Component={Component} />);

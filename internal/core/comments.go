@@ -160,10 +160,10 @@ func (s *Service) AddComment(ctx context.Context, appID, userID, table, recordID
 		if ok, err := s.rowVisible(ctx, rt, mid, table, recordID); err != nil || !ok {
 			continue
 		}
-		pref := "in_app"
-		_ = s.DB.QueryRow(ctx, `select notify_mentions from flutics.user_prefs where user_id = $1`, mu.ID).Scan(&pref)
+		pref, locale := "in_app", ""
+		_ = s.DB.QueryRow(ctx, `select notify_mentions, locale from flutics.user_prefs where user_id = $1`, mu.ID).Scan(&pref, &locale)
 		if pref != "off" {
-			recipients = append(recipients, mentionRecipient{mu.ID, mu.Email, pref == "email"})
+			recipients = append(recipients, mentionRecipient{mu.ID, mu.Email, pref == "email", locale})
 		}
 	}
 	// Resolved before the transaction: with no sender address, email is skipped
@@ -277,6 +277,7 @@ func (s *Service) DeleteComment(ctx context.Context, appID, userID, table, recor
 type mentionRecipient struct {
 	ID, Address string
 	Email       bool
+	Locale      string
 }
 
 // defuse breaks "{{" so user text can never form a {{secret:name}} marker, which
@@ -293,8 +294,9 @@ func (s *Service) enqueueMentionEmail(ctx context.Context, tx pgx.Tx, rt *appRun
 		}
 		return false, err
 	}
-	subject := defuse(c.AuthorName + " mentioned you in " + rt.Name)
-	text := defuse(c.AuthorName+" wrote:\n\n"+c.Body) + "\n\n" + s.ShellAppURL(ctx, rt.WorkspaceSlug, rt.Slug)
+	copy := emailStrings(ResolveLocale(r.Locale, ""))
+	subject := defuse(strings.NewReplacer("{{actor}}", c.AuthorName, "{{app}}", rt.Name).Replace(copy.mentionSubj))
+	text := defuse(strings.NewReplacer("{{actor}}", c.AuthorName, "{{app}}", rt.Name).Replace(copy.mentionText)+c.Body) + "\n\n" + s.ShellAppURL(ctx, rt.WorkspaceSlug, rt.Slug)
 	tag, err := tx.Exec(ctx, `insert into flutics.email_outbox(org_id, workspace_id, app_id, app_slug, action_id, idempotency_key,
 		from_addr, to_addrs, subject, text_body, message_id, created_by)
 		values ($1,$2,$3,$4,'comment.mention',$5,$6,$7,$8,$9,$10,$11) on conflict (workspace_id, idempotency_key) do nothing`,

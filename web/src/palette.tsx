@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { post } from './api';
 import { I } from './icons';
@@ -10,6 +11,7 @@ import { recordItems, type SearchHit } from './palettesearch';
 type Item = { g: string; l: string; h: string; ico: any; to?: string; run?: () => void; sub?: string; k?: string };
 
 export function Palette({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { t } = useTranslation();
   const { apps, me, ws, can, theme, setThemePref, path, isFavorite, toggleFavorite, newApp, appChrome } = useShell();
   const nav = useNavigate();
   const [q, setQ] = useState('');
@@ -51,51 +53,51 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
     const it: Item[] = [];
     apps.forEach((a) =>
       it.push({
-        g: 'Apps',
+        g: t('Apps'),
         l: a.name,
-        h: a.kind === 'dataset' ? 'Dataset' : a.category || a.owner_name,
+        h: a.kind === 'dataset' ? t('Dataset') : a.category || a.owner_name,
         ico: <AppIcon app={a} size={20} radius={6} font={9.5} />,
         to: a.kind === 'app' ? path('apps/' + a.slug) : path('catalog/' + a.slug),
       }),
     );
-    const pages: [string, string][] = [['home', 'Home'], ['catalog', 'Catalog'], ['data', 'Data'], ['users', 'Users'], ['groups', 'Groups'], ['roles', 'Roles & permissions'], ['settings', 'Settings']];
+    const pages: [string, string][] = [['home', t('Home')], ['catalog', t('Catalog')], ['data', t('Data')], ['users', t('Users')], ['groups', t('Groups')], ['roles', t('Roles & permissions')], ['settings', t('Settings')]];
     pages.forEach(([k, l]) => {
       const p = PAGES[k];
-      if (!p.perm || can(p.perm)) it.push({ g: 'Pages', l, h: 'Go to', ico: <I n={p.icon} />, to: path(k) });
+      if (!p.perm || can(p.perm)) it.push({ g: t('Pages'), l, h: t('Go to'), ico: <I n={p.icon} />, to: path(k) });
     });
-    it.push({ g: 'Actions', l: theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode', h: 'Theme', ico: <I n={theme === 'dark' ? 'sun' : 'moon'} />, run: () => setThemePref(theme === 'dark' ? 'light' : 'dark') });
+    it.push({ g: t('Actions'), l: theme === 'dark' ? t('Switch to light mode') : t('Switch to dark mode'), h: t('Theme'), ico: <I n={theme === 'dark' ? 'sun' : 'moon'} />, run: () => setThemePref(theme === 'dark' ? 'light' : 'dark') });
     if (currentApp)
       it.push({
-        g: 'Actions', l: (isFavorite('app', currentApp.slug) ? 'Unpin ' : 'Pin ') + currentApp.name, h: 'Sidebar', ico: <I n="pin" />,
+        g: t('Actions'), l: (isFavorite('app', currentApp.slug) ? t('Unpin') : t('Pin')) + ' ' + currentApp.name, h: t('Sidebar'), ico: <I n="pin" />,
         run: () => toggleFavorite('app', currentApp.slug),
       });
     if (chrome) {
-      it.push({ g: 'Actions', l: 'Reload ' + chrome.name, h: `v${chrome.version}`, ico: <I n="sync" />, run: () => chrome.reload() });
-      it.push({ g: 'Actions', l: 'Manifest · ' + chrome.name, h: 'App', ico: <I n="code" />, run: () => chrome.openManifest() });
+      it.push({ g: t('Actions'), l: t('Reload {{name}}', { name: chrome.name }), h: `v${chrome.version}`, ico: <I n="sync" />, run: () => chrome.reload() });
+      it.push({ g: t('Actions'), l: t('Manifest · {{name}}', { name: chrome.name }), h: t('App'), ico: <I n="code" />, run: () => chrome.openManifest() });
       if (inFocus)
-        it.push({ g: 'Actions', l: 'Exit focus mode', h: chrome.name, ico: <I n="arrow" />, to: chrome.shellHref });
+        it.push({ g: t('Actions'), l: t('Exit focus mode'), h: chrome.name, ico: <I n="arrow" />, to: chrome.shellHref });
       else
-        it.push({ g: 'Actions', l: 'Open ' + chrome.name + ' in focus mode', h: 'New tab', ico: <I n="ext" />, to: chrome.focusHref });
+        it.push({ g: t('Actions'), l: t('Open {{name}} in focus mode', { name: chrome.name }), h: t('New tab'), ico: <I n="ext" />, to: chrome.focusHref });
     }
-    if (can('apps:create')) it.push({ g: 'Actions', l: 'New app', h: 'Create', ico: <I n="plus" />, run: newApp });
-    it.push({ g: 'Actions', l: 'Create API token', h: 'Settings', ico: <I n="key" />, to: path('settings/tokens') });
-    if (can('workspaces:update')) it.push({ g: 'Actions', l: 'Configure SSO & SCIM', h: 'Settings', ico: <I n="shield" />, to: path('settings/sso') });
+    if (can('apps:create')) it.push({ g: t('Actions'), l: t('New app'), h: t('Create'), ico: <I n="plus" />, run: newApp });
+    it.push({ g: t('Actions'), l: t('Create API token'), h: t('Settings'), ico: <I n="key" />, to: path('settings/account/api-tokens') });
+    if (can('workspaces:update')) it.push({ g: t('Actions'), l: t('Configure SSO & SCIM'), h: t('Settings'), ico: <I n="shield" />, to: path('settings/workspace/sso-scim') });
     me.workspaces
       .filter((w) => w.slug !== ws.slug)
-      .forEach((w) => it.push({ g: 'Actions', l: 'Switch to ' + w.name, h: 'Workspace', ico: <I n="updown" />, to: `/w/${w.slug}/home` }));
+      .forEach((w) => it.push({ g: t('Actions'), l: t('Switch to {{name}}', { name: w.name }), h: t('Workspace'), ico: <I n="updown" />, to: `/w/${w.slug}/home` }));
     it.push({
-      g: 'Actions', l: 'Sign out', h: 'Account', ico: <I n="logout" />,
+      g: t('Actions'), l: t('Sign out'), h: t('Account'), ico: <I n="logout" />,
       run: async () => {
         await post('/auth/logout').catch(() => {});
         location.href = '/login';
       },
     });
     return it;
-  }, [apps, me, ws, can, theme, setThemePref, path, currentApp, inFocus, chrome, isFavorite, toggleFavorite, newApp]);
+  }, [apps, me, ws, can, theme, setThemePref, path, currentApp, inFocus, chrome, isFavorite, toggleFavorite, newApp, t]);
 
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const shown = items.filter((x) => words.every((w) => (x.l + ' ' + x.g + ' ' + x.h).toLowerCase().includes(w)));
-  const records: Item[] = recordItems(ws.slug, hits).map((r) => ({ g: 'Records', l: r.title, sub: r.subtitle, h: r.label, k: r.key, ico: <I n="search" />, to: r.to }));
+  const records: Item[] = recordItems(ws.slug, hits).map((r) => ({ g: t('Records'), l: r.title, sub: r.subtitle, h: r.label, k: r.key, ico: <I n="search" />, to: r.to }));
   const all = q.trim() ? [...shown, ...records] : shown;
   const s = Math.min(sel, Math.max(0, all.length - 1));
   const activeOptionId = all.length > 0 ? `pal-opt-${s}` : undefined;
@@ -131,7 +133,7 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
   let g = '';
   return (
     <div className={'ov' + (open ? ' open' : '')} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="pal" role="dialog" aria-label="Command palette">
+      <div className="pal" role="dialog" aria-label={t('Command palette')}>
         <div className="pal-in">
           <I n="search" />
           <input
@@ -141,7 +143,7 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
             aria-controls="pal-listbox"
             aria-activedescendant={activeOptionId}
             aria-autocomplete="list"
-            placeholder="Search apps, records, pages and actions…"
+            placeholder={t('Search apps, records, pages and actions…')}
             autoComplete="off"
             value={q}
             onChange={(e) => {
@@ -170,7 +172,7 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
         </div>
         <div className="pal-l" id="pal-listbox" ref={list} role="listbox">
           {all.length === 0 ? (
-            <div className="pal-empty">No results for “{q}”</div>
+            <div className="pal-empty">{t('No results for “{{q}}”', { q })}</div>
           ) : (
             all.map((x, i) => {
               const head = x.g !== g ? (g = x.g) : null;
@@ -220,16 +222,16 @@ export function Palette({ open, onClose }: { open: boolean; onClose: () => void 
         </div>
         <div className="pal-f">
           <span>
-            <kbd>↑</kbd> <kbd>↓</kbd> navigate
+            <kbd>↑</kbd> <kbd>↓</kbd> {t('navigate')}
           </span>
           <span>
-            <kbd>↵</kbd> open
+            <kbd>↵</kbd> {t('open')}
           </span>
           <span>
-            <kbd>{navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'}</kbd> <kbd>↵</kbd> new tab
+            <kbd>{navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'}</kbd> <kbd>↵</kbd> {t('new tab')}
           </span>
           <span>
-            <kbd>Esc</kbd> close
+            <kbd>Esc</kbd> {t('close')}
           </span>
         </div>
       </div>

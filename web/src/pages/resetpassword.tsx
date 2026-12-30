@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { get, post } from '../api';
 import { Logo } from '../icons';
 import { applyInstanceBranding, displayCompanyName, type InstanceBranding } from '../branding';
 
 export function ResetPassword({ mode }: { mode: 'light' | 'dark' }) {
+  const { t } = useTranslation();
   const token = new URLSearchParams(location.search).get('token') || '';
   const [email, setEmail] = useState('');
   const [valid, setValid] = useState(false);
@@ -18,14 +20,14 @@ export function ResetPassword({ mode }: { mode: 'light' | 'dark' }) {
     get('/public/branding')
       .then((b: InstanceBranding) => {
         setBranding(b);
-        applyInstanceBranding(b, 'Reset password', mode === 'dark');
+        applyInstanceBranding(b, t('Reset password'), mode === 'dark');
       })
-      .catch(() => applyInstanceBranding(undefined, 'Reset password', mode === 'dark'));
-  }, [mode]);
+      .catch(() => applyInstanceBranding(undefined, t('Reset password'), mode === 'dark'));
+  }, [mode, t]);
 
   useEffect(() => {
     if (!token) {
-      setErr('This reset link is missing or invalid.');
+      setErr(t('This reset link is missing or invalid.'));
       setChecking(false);
       return;
     }
@@ -36,17 +38,17 @@ export function ResetPassword({ mode }: { mode: 'light' | 'dark' }) {
       })
       .catch((e: any) => setErr(e.message))
       .finally(() => setChecking(false));
-  }, [token]);
+  }, [token, t]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr('');
     if (password.length < 8) {
-      setErr('Password must be at least 8 characters.');
+      setErr(t('Password must be at least 8 characters.'));
       return;
     }
     if (password !== confirm) {
-      setErr('Passwords do not match.');
+      setErr(t('Passwords do not match.'));
       return;
     }
     setBusy(true);
@@ -66,30 +68,30 @@ export function ResetPassword({ mode }: { mode: 'light' | 'dark' }) {
           {branding?.logo_url ? <img src={branding.logo_url} alt="" width={22} height={22} style={{ borderRadius: 5, objectFit: 'cover' }} /> : <Logo size={22} />}
           {displayCompanyName(branding)}
         </div>
-        <h1>Set a new password</h1>
+        <h1>{t('Set a new password')}</h1>
         {checking ? (
-          <p className="ds">Checking link…</p>
+          <p className="ds">{t('Checking link…')}</p>
         ) : valid ? (
           <>
             {email && <p className="ds" style={{ marginBottom: 12 }}>{email}</p>}
             {err && <div className="err">{err}</div>}
             <div className="fld">
-              <label htmlFor="password">New password</label>
+              <label htmlFor="password">{t('New password')}</label>
               <input id="password" className="inp" type="password" autoComplete="new-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} required />
             </div>
             <div className="fld">
-              <label htmlFor="confirm">Confirm password</label>
+              <label htmlFor="confirm">{t('Confirm password')}</label>
               <input id="confirm" className="inp" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
             </div>
             <button className="btn p" type="submit" disabled={busy} style={{ marginTop: 6 }}>
-              {busy ? 'Saving…' : 'Set password'}
+              {busy ? t('Saving…') : t('Set password')}
             </button>
           </>
         ) : (
           <>
-            <div className="err">{err || 'This reset link is invalid or has expired.'}</div>
+            <div className="err">{err || t('This reset link is invalid or has expired.')}</div>
             <a className="btn" href="/login">
-              Back to sign in
+              {t('Back to sign in')}
             </a>
           </>
         )}

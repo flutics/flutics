@@ -146,6 +146,20 @@ func Validate(m *Manifest) *Result {
 	if len(m.Description) > 500 {
 		r.err("description", "max 500 characters")
 	}
+	for loc, l := range m.Labels {
+		if loc != "en" && loc != "pt-BR" {
+			r.err("labels."+loc, "unsupported locale %q (supported: en, pt-BR)", loc)
+		}
+		if l.Name == "" && l.Description == "" {
+			r.err("labels."+loc, "needs name or description")
+		}
+		if len(l.Name) > 80 {
+			r.err("labels."+loc+".name", "max 80 characters")
+		}
+		if len(l.Description) > 500 {
+			r.err("labels."+loc+".description", "max 500 characters")
+		}
+	}
 	if m.Toolchain == "" {
 		m.Toolchain = SupportedToolchains[len(SupportedToolchains)-1]
 	}

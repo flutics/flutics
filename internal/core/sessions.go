@@ -607,11 +607,12 @@ type Prefs struct {
 	Theme            string  `json:"theme"`
 	DefaultWorkspace *string `json:"default_workspace,omitempty"`
 	NotifyMentions   string  `json:"notify_mentions"` // in_app | email | off
+	Locale           string  `json:"locale"`          // "" follows the browser
 }
 
 func (s *Service) GetPrefs(ctx context.Context, userID string) *Prefs {
 	p := &Prefs{Theme: "system", NotifyMentions: "in_app"}
-	s.DB.QueryRow(ctx, `select p.theme, w.slug, p.notify_mentions from flutics.user_prefs p left join flutics.workspaces w on w.id = p.default_workspace_id where p.user_id = $1`, userID).Scan(&p.Theme, &p.DefaultWorkspace, &p.NotifyMentions)
+	s.DB.QueryRow(ctx, `select p.theme, w.slug, p.notify_mentions, p.locale from flutics.user_prefs p left join flutics.workspaces w on w.id = p.default_workspace_id where p.user_id = $1`, userID).Scan(&p.Theme, &p.DefaultWorkspace, &p.NotifyMentions, &p.Locale)
 	return p
 }
 
@@ -627,9 +628,12 @@ func (s *Service) PutNotifyMentions(ctx context.Context, userID, mode string) er
 	return err
 }
 
-func (s *Service) PutPrefs(ctx context.Context, userID string, theme string, defaultWS *string) error {
+func (s *Service) PutPrefs(ctx context.Context, userID string, theme string, defaultWS *string, locale *string) error {
 	if theme != "light" && theme != "dark" && theme != "system" {
 		return errf(400, "theme must be light, dark or system")
+	}
+	if locale != nil && *locale != "" && *locale != "en" && *locale != "pt-BR" {
+		return errf(400, "locale must be en, pt-BR or empty")
 	}
 	var wsID any
 	if defaultWS != nil && *defaultWS != "" {
@@ -639,9 +643,9 @@ func (s *Service) PutPrefs(ctx context.Context, userID string, theme string, def
 		}
 		wsID = w.ID
 	}
-	_, err := s.DB.Exec(ctx, `insert into flutics.user_prefs(user_id, org_id, theme, default_workspace_id)
-		select $1, u.org_id, $2, $3 from flutics.users u where u.id = $1
-		on conflict (user_id) do update set theme = excluded.theme, default_workspace_id = coalesce(excluded.default_workspace_id, flutics.user_prefs.default_workspace_id), updated_at = now()`, userID, theme, wsID)
+	_, err := s.DB.Exec(ctx, `insert into flutics.user_prefs(user_id, org_id, theme, default_workspace_id, locale)
+		select $1, u.org_id, $2, $3, coalesce($4, '') from flutics.users u where u.id = $1
+		on conflict (user_id) do update set theme = excluded.theme, default_workspace_id = coalesce(excluded.default_workspace_id, flutics.user_prefs.default_workspace_id), locale = coalesce($4, flutics.user_prefs.locale), updated_at = now()`, userID, theme, wsID, locale)
 	return err
 }
 

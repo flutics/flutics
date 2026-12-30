@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 1.13.0 — 2026-12-30
+
+### Added
+- **Localization:** shell and web UI are available in English and Brazilian Portuguese; the language follows the saved user preference, then browser/OS language, then English, with a picker in Settings → Profile → Language. Built-in emails (password reset, mentions, test) follow the recipient's locale, with password reset also honoring `Accept-Language`.
+- **Apps:** the shell passes the active locale to sandboxed apps (`flutics:init`/`flutics:locale`) and `@flutics/sdk` adds `useLocale()`, `getLocale()`, `formatDate`, `formatNumber`, and `formatCurrency`; the toolchain exposes `i18next` and `react-i18next`. Manifests accept localized display `labels` (`en`, `pt-BR`) next to the English source name and description.
+
 ## 1.12.1 — 2026-12-30
 
 ### Fixed

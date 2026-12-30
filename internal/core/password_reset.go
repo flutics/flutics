@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"strconv"
 	"strings"
 	"time"
 
@@ -79,7 +78,7 @@ func (s *Service) CreatePasswordReset(ctx context.Context, userID, actorID strin
 // rate-limited address and an instance without mail all look the same to the
 // caller, who is not signed in. Two requests per address per hour; the page
 // route adds the per-IP limit.
-func (s *Service) RequestPasswordReset(ctx context.Context, address string) {
+func (s *Service) RequestPasswordReset(ctx context.Context, address string, acceptLanguage ...string) {
 	address = strings.ToLower(strings.TrimSpace(address))
 	if address == "" || len(address) > 254 || s.Cfg.Cell.Mode {
 		return
@@ -119,9 +118,13 @@ func (s *Service) RequestPasswordReset(ctx context.Context, address string) {
 		slog.ErrorContext(ctx, "password reset request", "err", err)
 		return
 	}
-	text := "Use this link to set a new password. It works once and expires in " +
-		strconv.Itoa(int(PasswordResetTTL/time.Minute)) + " minutes.\n\n" + res.URL +
-		"\n\nIf you did not ask for this, ignore this email; your password is unchanged."
+	header := ""
+	if len(acceptLanguage) > 0 {
+		header = acceptLanguage[0]
+	}
+	locale := ResolveLocale(s.GetPrefs(ctx, u.ID).Locale, header)
+	emailText := emailStrings(locale)
+	text := emailText.resetText + res.URL + emailText.resetAfter
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
 		slog.ErrorContext(ctx, "password reset request", "err", err)
@@ -134,8 +137,8 @@ func (s *Service) RequestPasswordReset(ctx context.Context, address string) {
 	}
 	if _, err := tx.Exec(ctx, `insert into flutics.email_outbox(org_id, workspace_id, app_slug, action_id, idempotency_key,
 		from_addr, to_addrs, subject, text_body, message_id, created_by)
-		values ($1,$2,'','password.reset',$3,$4,$5,'Reset your password',$6,$7,$8)`,
-		u.OrgID, wsID, "pwreset:"+events.NewID(), from, []string{strings.ToLower(u.Email)}, text,
+		values ($1,$2,'','password.reset',$3,$4,$5,$6,$7,$8,$9)`,
+		u.OrgID, wsID, "pwreset:"+events.NewID(), from, []string{strings.ToLower(u.Email)}, emailText.resetSubject, text,
 		"<"+events.NewID()+"@flutics>", u.ID); err != nil {
 		slog.ErrorContext(ctx, "password reset request", "err", err)
 		return

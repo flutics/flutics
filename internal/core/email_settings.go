@@ -174,7 +174,7 @@ func (s *Service) TestInstanceEmail(ctx context.Context, cfg map[string]any, to,
 	if err != nil {
 		return &TestResult{OK: false, Error: err.Error()}, nil
 	}
-	res, err := s.sendTestEmail(ctx, env, to)
+	res, err := s.sendTestEmail(ctx, env, to, s.GetPrefs(ctx, userID).Locale)
 	if err == nil && res.OK {
 		s.Audit(ctx, "", userID, "", "email.test", SettingEmail, map[string]any{"scope": "instance"})
 	}
@@ -220,14 +220,14 @@ func (s *Service) TestWorkspaceEmail(ctx context.Context, wsID, to, userID strin
 			env.From = v
 		}
 	}
-	res, err := s.sendTestEmail(ctx, env, to)
+	res, err := s.sendTestEmail(ctx, env, to, s.GetPrefs(ctx, userID).Locale)
 	if err == nil && res.OK {
 		s.Audit(ctx, wsID, userID, "", "email.test", wsID, map[string]any{"scope": "workspace"})
 	}
 	return res, err
 }
 
-func (s *Service) sendTestEmail(ctx context.Context, env email.Envelope, to string) (*TestResult, error) {
+func (s *Service) sendTestEmail(ctx context.Context, env email.Envelope, to, locale string) (*TestResult, error) {
 	addr, err := mail.ParseAddress(to)
 	if err != nil {
 		return nil, errf(400, "invalid test recipient %q", to)
@@ -235,7 +235,8 @@ func (s *Service) sendTestEmail(ctx context.Context, env email.Envelope, to stri
 	// The SMTP envelope (RCPT TO) is separate from the To: header; without it the
 	// relay sees no recipients and rejects DATA ("554 5.5.1 no valid recipients").
 	env.To = []string{addr.Address}
-	msg := email.Message{From: env.From, To: []string{addr.Address}, Subject: "Flutics email test", Text: "This is a test message from Flutics.", MessageID: "<flutics-test@flutics>"}
+	copy := emailStrings(locale)
+	msg := email.Message{From: env.From, To: []string{addr.Address}, Subject: copy.testSubject, Text: copy.testText, MessageID: "<flutics-test@flutics>"}
 	raw, err := email.Build(msg)
 	if err != nil {
 		return &TestResult{OK: false, Error: err.Error()}, nil

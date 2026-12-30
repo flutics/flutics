@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { ColorPicker, Input, Modal, Popconfirm, Select } from 'antd';
 import { ApiError, api, apiErrorMessage, del, get, patch, post, put } from '../api';
 import type { Branding } from '../branding';
 import { I } from '../icons';
 import { useShell } from '../shell';
 import { useDebug } from '../debug';
+import i18n from '../i18n';
+import { LOCALE_LABELS, type Locale } from '../locale';
 import { parseSSOEmailDomains } from '../ssoDomains';
 import { Cli, PageH, Seg, ShellErr, ShellLoading, Switch, ago, fmtDate, useToast } from '../util';
 import { SettingsLayout } from '../settings/layout';
@@ -38,7 +41,7 @@ function QuotasAdmin() {
     const body: Record<string, unknown> = { metric, limit: n, scope };
     if (scope !== 'workspace') body.scope_id = scopeID;
     await put(`/workspaces/${ws.slug}/quotas`, body);
-    toast('Quota saved');
+    toast(i18n.t('Quota saved'));
     reload();
   };
   const metricOpts = [
@@ -78,10 +81,10 @@ function QuotasAdmin() {
         <table className="tbl" style={{ marginTop: 16 }}>
           <thead>
             <tr>
-              <th>Scope</th>
-              <th>Target</th>
-              <th>Metric</th>
-              <th>Limit</th>
+              <th>{i18n.t('Scope')}</th>
+              <th>{i18n.t('Target')}</th>
+              <th>{i18n.t('Metric')}</th>
+              <th>{i18n.t('Limit')}</th>
             </tr>
           </thead>
           <tbody>
@@ -105,14 +108,14 @@ function QuotasAdmin() {
       )}
       <div className="srow" style={{ marginTop: 16, flexWrap: 'wrap', gap: 8 }}>
         <Select style={{ width: 130 }} value={scope} onChange={(v) => { setScope(v); setScopeID(''); }} options={[
-          { value: 'workspace', label: 'Workspace' },
-          { value: 'app', label: 'App' },
-          { value: 'user', label: 'User' },
+          { value: 'workspace', label: i18n.t('Workspace') },
+          { value: 'app', label: i18n.t('App') },
+          { value: 'user', label: i18n.t('User') },
         ]} />
         {scope === 'app' && (
           <Select
             style={{ width: 200 }}
-            placeholder="App"
+            placeholder={i18n.t('App')}
             value={scopeID || undefined}
             onChange={setScopeID}
             options={apps.map((a) => ({ value: a.id, label: a.slug }))}
@@ -121,15 +124,15 @@ function QuotasAdmin() {
         {scope === 'user' && (
           <Select
             style={{ width: 220 }}
-            placeholder="User"
+            placeholder={i18n.t('User')}
             value={scopeID || undefined}
             onChange={setScopeID}
             options={users.map((u) => ({ value: u.id, label: u.email }))}
           />
         )}
         <Select style={{ width: 200 }} value={metric} onChange={setMetric} options={metricOpts} />
-        <input className="inp" style={{ width: 100 }} placeholder="Limit" value={limit} onChange={(e) => setLimit(e.target.value)} />
-        <button type="button" className="btn p" onClick={save}>Save limit</button>
+        <input className="inp" style={{ width: 100 }} placeholder={i18n.t('Limit')} value={limit} onChange={(e) => setLimit(e.target.value)} />
+        <button type="button" className="btn p" onClick={save}>{i18n.t('Save limit')}</button>
       </div>
     </div>
   );
@@ -165,13 +168,13 @@ export function AgentAccessAdmin() {
   const save = async (next: any) => {
     const r = await put(`/workspaces/${ws.slug}/agent/settings`, next);
     setS(r);
-    toast('Agent access updated');
+    toast(i18n.t('Agent access updated'));
   };
   const appOn = (slug: string) => s.apps?.[slug] !== false;
   const setApp = (slug: string, on: boolean) => save({ ...s, apps: { ...(s.apps || {}), [slug]: on } });
   return (
     <div className="pg">
-      <PageH title="Agent access" sub="MCP limits for this workspace." />
+      <PageH title={i18n.t('Agent access')} sub={i18n.t('MCP limits for this workspace.')} />
       {err ? <ShellErr message={err} onRetry={load} /> : null}
       {loading ? (
         <ShellLoading rows={4} />
@@ -181,19 +184,19 @@ export function AgentAccessAdmin() {
         MCP clients act as the signed-in user. These switches cap what any agent can reach here; the manifest's agent flags still apply.
       </p>
       <div className="srow">
-        <div className="l"><b>Agent access</b><span>Allow MCP clients to use apps in this workspace</span></div>
+        <div className="l"><b>{i18n.t('Agent access')}</b><span>{i18n.t('Allow MCP clients to use apps in this workspace')}</span></div>
         <Switch on={s.enabled} onChange={(v: boolean) => save({ ...s, enabled: v })} />
       </div>
       <div className="srow">
-        <div className="l"><b>Actions</b><span>Allow agent-exposed actions (writes) as well as queries</span></div>
+        <div className="l"><b>{i18n.t('Actions')}</b><span>{i18n.t('Allow agent-exposed actions (writes) as well as queries')}</span></div>
         <Switch on={s.writes} onChange={(v: boolean) => save({ ...s, writes: v })} />
       </div>
       <div className="srow">
-        <div className="l"><b>Confirm destructive actions</b><span>Ask before merge, delete, webhook and transaction actions</span></div>
+        <div className="l"><b>{i18n.t('Confirm destructive actions')}</b><span>{i18n.t('Ask before merge, delete, webhook and transaction actions')}</span></div>
         <Switch on={s.confirm_destructive} onChange={(v: boolean) => save({ ...s, confirm_destructive: v })} />
       </div>
       <div className="srow">
-        <div className="l"><b>Hourly budget per token</b><span>Tool calls allowed per token before a retry hint</span></div>
+        <div className="l"><b>{i18n.t('Hourly budget per token')}</b><span>{i18n.t('Tool calls allowed per token before a retry hint')}</span></div>
         <Input
           style={{ width: 120 }}
           value={String(s.budget_per_hour ?? 600)}
@@ -205,7 +208,7 @@ export function AgentAccessAdmin() {
         <div className="tbl-wrap">
         <table className="tbl" style={{ marginTop: 12 }}>
           <thead>
-            <tr><th>App</th><th style={{ width: 120 }}>Agents</th></tr>
+            <tr><th>{i18n.t('App')}</th><th style={{ width: 120 }}>{i18n.t('Agents')}</th></tr>
           </thead>
           <tbody>
             {apps.map((a) => (
@@ -225,8 +228,10 @@ export function AgentAccessAdmin() {
 }
 
 function Profile() {
-  const { me, reloadMe } = useShell();
+  const { t } = useTranslation();
+  const { me, reloadMe, setLocalePref } = useShell();
   const toast = useToast();
+  const [lang, setLang] = useState(me.prefs.locale || '');
   const [name, setName] = useState(me.user.name);
   const [defWs, setDefWs] = useState<string | undefined>(me.prefs.default_workspace);
   const [notify, setNotify] = useState(me.prefs.notify_mentions || 'in_app');
@@ -237,7 +242,7 @@ function Profile() {
     try {
       await patch('/me', { name });
       await reloadMe();
-      toast('Profile updated');
+      toast(t('Profile updated'));
     } catch (e: any) {
       toast(e.message, 'error');
     }
@@ -246,7 +251,7 @@ function Profile() {
     try {
       await post('/me/password', { current: pw.current, new: pw.next });
       setPw({ current: '', next: '' });
-      toast('Password changed');
+      toast(t('Password changed'));
     } catch (e: any) {
       toast(e.message, 'error');
     }
@@ -267,22 +272,22 @@ function Profile() {
       </div>
       <div className="srow">
         <div className="l">
-          <b>Display name</b>
-          <span>Shown to other members</span>
+          <b>{t('Display name')}</b>
+          <span>{t('Shown to other members')}</span>
         </div>
         <input className="inp" style={{ width: 240 }} value={name} onChange={(e) => setName(e.target.value)} onBlur={saveName} onKeyDown={(e) => e.key === 'Enter' && saveName()} />
       </div>
       <div className="srow">
         <div className="l">
-          <b>Email</b>
-          <span>{me.user.source === 'local' ? 'Contact an admin to change it' : 'Managed by your identity provider'}</span>
+          <b>{t('Email')}</b>
+          <span>{me.user.source === 'local' ? t('Contact an admin to change it') : t('Managed by your identity provider')}</span>
         </div>
         <input className="inp" style={{ width: 240, opacity: 0.6 }} value={me.user.email} disabled />
       </div>
       <div className="srow">
         <div className="l">
-          <b>Default workspace</b>
-          <span>Opened after sign-in</span>
+          <b>{t('Default workspace')}</b>
+          <span>{t('Opened after sign-in')}</span>
         </div>
         <Select
           style={{ width: 240 }}
@@ -291,45 +296,66 @@ function Profile() {
           onChange={async (v) => {
             setDefWs(v);
             await put('/me/prefs', { theme: me.prefs.theme, default_workspace: v });
-            toast('Default workspace saved');
+            toast(t('Default workspace saved'));
           }}
         />
       </div>
       <div className="srow">
         <div className="l">
-          <b>Mention notifications</b>
-          <span>When someone @mentions you in a comment</span>
+          <b>{t('Mention notifications')}</b>
+          <span>{t('When someone @mentions you in a comment')}</span>
         </div>
         <Select
           style={{ width: 240 }}
           value={notify}
           options={[
-            { value: 'in_app', label: 'In the app' },
-            { value: 'email', label: 'In the app and by email' },
-            { value: 'off', label: 'Off' },
+            { value: 'in_app', label: t('In the app') },
+            { value: 'email', label: t('In the app and by email') },
+            { value: 'off', label: t('Off') },
           ]}
           onChange={async (v) => {
             try {
               await put('/me/notify-prefs', { notify_mentions: v });
               setNotify(v);
-              toast('Notification setting saved');
+              toast(t('Notification setting saved'));
             } catch (e: any) {
               toast(e.message, 'error');
             }
           }}
         />
       </div>
+      <div className="srow">
+        <div className="l">
+          <b>{t('Language')}</b>
+          <span>{t('Follows your browser unless you choose a language')}</span>
+        </div>
+        <Select
+          style={{ width: 240 }}
+          value={lang}
+          aria-label={t('Language')}
+          options={[
+            { value: '', label: t('System default (browser)') },
+            { value: 'en', label: LOCALE_LABELS.en },
+            { value: 'pt-BR', label: LOCALE_LABELS['pt-BR'] },
+          ]}
+          onChange={(v: string) => {
+            setLang(v);
+            setLocalePref(v as Locale | '');
+            toast(t('Language saved'));
+          }}
+        />
+      </div>
       {me.user.source === 'local' && (
         <div className="srow" style={{ alignItems: 'flex-start' }}>
           <div className="l">
-            <b>Password</b>
-            <span>At least 10 characters</span>
+            <b>{t('Password')}</b>
+            <span>{t('At least 10 characters')}</span>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6, width: 240 }}>
-            <Input.Password placeholder="Current password" value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} autoComplete="current-password" />
-            <Input.Password placeholder="New password" value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} autoComplete="new-password" />
+            <Input.Password placeholder={t('Current password')} value={pw.current} onChange={(e) => setPw({ ...pw, current: e.target.value })} autoComplete="current-password" />
+            <Input.Password placeholder={t('New password')} value={pw.next} onChange={(e) => setPw({ ...pw, next: e.target.value })} autoComplete="new-password" />
             <button className="btn" disabled={!pw.current || pw.next.length < 10} onClick={changePw} style={{ alignSelf: 'flex-end' }}>
-              Change password
+              {t('Change password')}
             </button>
           </div>
         </div>
@@ -339,18 +365,19 @@ function Profile() {
 }
 
 function Appearance() {
+  const { t } = useTranslation();
   const { themePref, setThemePref } = useShell();
   const [debug, setDebug] = useDebug();
   return (
     <>
       <div className="panel" style={{ maxWidth: 620 }}>
-        <h3>Theme</h3>
-        <p className="ds">Applies to the shell and every app.</p>
+        <h3>{t('Theme')}</h3>
+        <p className="ds">{t('Applies to the shell and every app.')}</p>
         <div className="themes">
           {[
-            ['light', 'Light', ''],
-            ['dark', 'Dark', 'dk'],
-            ['system', 'System', 'sys'],
+            ['light', t('Light'), ''],
+            ['dark', t('Dark'), 'dk'],
+            ['system', t('System'), 'sys'],
           ].map(([v, l, c]) => (
             <button key={v} className={`th ${c}${themePref === v ? ' on' : ''}`} onClick={() => setThemePref(v)}>
               <div className="pv">
@@ -365,12 +392,12 @@ function Appearance() {
       <div className="panel" style={{ maxWidth: 620, marginTop: 12 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{ flex: 1 }}>
-            <h3>Debug mode</h3>
+            <h3>{t('Debug mode')}</h3>
             <p className="ds" style={{ margin: 0 }}>
-              Show the frame's URL bar and bridge status around every app. Applies to this browser only. <span className="mono" style={{ whiteSpace: 'nowrap' }}>?debug=1</span> on any URL also turns it on.
+              {t('Show the frame URL bar and bridge status around every app. Applies to this browser only. Use ?debug=1 on any URL to turn it on.')}
             </p>
           </div>
-          <button type="button" role="switch" aria-checked={debug} aria-label="Debug mode" className={`sw${debug ? ' on' : ''}`} onClick={() => setDebug(!debug)} />
+          <button type="button" role="switch" aria-checked={debug} aria-label={t('Debug mode')} className={`sw${debug ? ' on' : ''}`} onClick={() => setDebug(!debug)} />
         </div>
       </div>
     </>
@@ -399,12 +426,12 @@ function ConnectedApps() {
   }, [load]);
   const revoke = async (id: string) => {
     await del('/me/oauth/grants/' + id);
-    toast('Disconnected');
+    toast(i18n.t('Disconnected'));
     load();
   };
   return (
     <div className="pg">
-      <PageH title="Connected apps" sub="OAuth access for external clients." />
+      <PageH title={i18n.t('Connected apps')} sub={i18n.t('OAuth access for external clients.')} />
       {err ? <ShellErr message={err} onRetry={load} /> : null}
       {loading ? (
         <ShellLoading rows={3} />
@@ -413,10 +440,10 @@ function ConnectedApps() {
       <table className="tbl">
         <thead>
           <tr>
-            <th>App</th>
-            <th>Scopes</th>
-            <th>Workspace</th>
-            <th>Connected</th>
+            <th>{i18n.t('App')}</th>
+            <th>{i18n.t('Scopes')}</th>
+            <th>{i18n.t('Workspace')}</th>
+            <th>{i18n.t('Connected')}</th>
             <th></th>
           </tr>
         </thead>
@@ -428,12 +455,12 @@ function ConnectedApps() {
               <td className="sub">{g.workspace || '—'}</td>
               <td className="sub">{fmtDate(g.created_at)}</td>
               <td style={{ textAlign: 'right' }}>
-                <button type="button" className="btn sm gh" style={{ color: 'var(--red)' }} onClick={() => revoke(g.id)}>Revoke</button>
+                <button type="button" className="btn sm gh" style={{ color: 'var(--red)' }} onClick={() => revoke(g.id)}>{i18n.t('Revoke')}</button>
               </td>
             </tr>
           ))}
           {grants.length === 0 && (
-            <tr className="empty-row"><td colSpan={5}>No connected apps</td></tr>
+            <tr className="empty-row"><td colSpan={5}>{i18n.t('No connected apps')}</td></tr>
           )}
         </tbody>
       </table>
@@ -456,7 +483,7 @@ function OAuthAdmin() {
     try {
       setData(await get('/admin/oauth/clients'));
     } catch (e: any) {
-      setErr(e.message || 'Could not load OAuth clients');
+      setErr(e.message || i18n.t('Could not load OAuth clients'));
       setData(null);
     } finally {
       setLoading(false);
@@ -468,7 +495,7 @@ function OAuthAdmin() {
   const saveDcr = async (on: boolean) => {
     try {
       await put('/admin/oauth/settings', { dcr_enabled: on });
-      toast('Saved');
+      toast(i18n.t('Saved'));
     } catch (e: any) {
       toast(e.message, 'error');
     }
@@ -488,7 +515,7 @@ function OAuthAdmin() {
   const remove = async (id: string) => {
     try {
       await del('/admin/oauth/clients/' + id);
-      toast('Client deleted');
+      toast(i18n.t('Client deleted'));
     } catch (e: any) {
       toast(e.message, 'error');
     }
@@ -498,32 +525,32 @@ function OAuthAdmin() {
   if (!data) {
     return (
       <div className="pg">
-        <PageH title="OAuth clients" sub="Registered clients and dynamic registration." />
-        <ShellErr message={err || 'Could not load OAuth clients'} onRetry={reload} />
+        <PageH title={i18n.t('OAuth clients')} sub={i18n.t('Registered clients and dynamic registration.')} />
+        <ShellErr message={err || i18n.t('Could not load OAuth clients')} onRetry={reload} />
       </div>
     );
   }
   return (
     <div className="pg">
-      <PageH title="OAuth clients" sub="Registered clients and dynamic registration." />
+      <PageH title={i18n.t('OAuth clients')} sub={i18n.t('Registered clients and dynamic registration.')} />
     <div className="panel" style={{ maxWidth: 900 }}>
       <div className="srow">
-        <div className="l"><b>Open dynamic registration</b><span>Let remote clients register via RFC 7591</span></div>
+        <div className="l"><b>{i18n.t('Open dynamic registration')}</b><span>{i18n.t('Let remote clients register via RFC 7591')}</span></div>
         <button type="button" role="switch" aria-checked={data.dcr_enabled} className={`sw${data.dcr_enabled ? ' on' : ''}`} onClick={() => saveDcr(!data.dcr_enabled)} />
       </div>
       {secret && (
         <div className="panel" style={{ marginTop: 12, borderColor: 'var(--acbd)' }}>
-          <p className="ds">Client secret (copy now):</p>
+          <p className="ds">{i18n.t('Client secret (copy now):')}</p>
           <input className="inp mono" readOnly value={secret} />
         </div>
       )}
       <div className="pg-h" style={{ marginTop: 16 }}>
-        <span>Registered clients</span>
-        <button type="button" className="btn p" onClick={() => setForm({ id: '', name: '', redirect_uris: 'http://localhost:9999/cb' })}>Register client</button>
+        <span>{i18n.t('Registered clients')}</span>
+        <button type="button" className="btn p" onClick={() => setForm({ id: '', name: '', redirect_uris: 'http://localhost:9999/cb' })}>{i18n.t('Register client')}</button>
       </div>
       <div className="tbl-wrap">
       <table className="tbl">
-        <thead><tr><th>Name</th><th>Client ID</th><th>Redirects</th><th></th></tr></thead>
+        <thead><tr><th>{i18n.t('Name')}</th><th>{i18n.t('Client ID')}</th><th>{i18n.t('Redirects')}</th><th></th></tr></thead>
         <tbody>
           {data.clients.map((c) => (
             <tr key={c.id}>
@@ -531,26 +558,26 @@ function OAuthAdmin() {
               <td className="mono">{c.id}</td>
               <td className="sub mono" style={{ maxWidth: 280, whiteSpace: 'normal' }}>{c.redirect_uris?.join(', ')}</td>
               <td style={{ textAlign: 'right' }}>
-                <Popconfirm title={`Delete ${c.name}?`} description="Apps using this client lose access." okText="Delete" okButtonProps={{ danger: true }} onConfirm={() => void remove(c.id)}>
-                  <button type="button" className="btn sm gh" aria-label={`Delete ${c.name}`}>Delete</button>
+                <Popconfirm title={i18n.t('Delete {{name}}?', { name: c.name })} description={i18n.t('Apps using this client lose access.')} okText={i18n.t('Delete')} okButtonProps={{ danger: true }} onConfirm={() => void remove(c.id)}>
+                  <button type="button" className="btn sm gh" aria-label={i18n.t('Delete {{name}}?', { name: c.name })}>{i18n.t('Delete')}</button>
                 </Popconfirm>
               </td>
             </tr>
           ))}
           {data.clients.length === 0 && (
             <tr className="empty-row">
-              <td colSpan={4}>No clients</td>
+              <td colSpan={4}>{i18n.t('No clients')}</td>
             </tr>
           )}
         </tbody>
       </table>
       </div>
-      <Modal title="Register OAuth client" open={!!form} onCancel={() => setForm(null)} onOk={create} okText="Create">
+      <Modal title={i18n.t('Register OAuth client')} open={!!form} onCancel={() => setForm(null)} onOk={create} okText={i18n.t('Create')}>
         {form && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div className="fld"><label>Client ID (optional)</label><Input value={form.id} onChange={(e) => setForm({ ...form, id: e.target.value })} placeholder="Auto-generated if empty" /></div>
-            <div className="fld"><label>Name</label><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
-            <div className="fld"><label>Redirect URIs (one per line)</label><Input.TextArea rows={3} value={form.redirect_uris} onChange={(e) => setForm({ ...form, redirect_uris: e.target.value })} /></div>
+            <div className="fld"><label>{i18n.t('Client ID (optional)')}</label><Input value={form.id} onChange={(e) => setForm({ ...form, id: e.target.value })} placeholder={i18n.t('Auto-generated if empty')} /></div>
+            <div className="fld"><label>{i18n.t('Name')}</label><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
+            <div className="fld"><label>{i18n.t('Redirect URIs (one per line)')}</label><Input.TextArea rows={3} value={form.redirect_uris} onChange={(e) => setForm({ ...form, redirect_uris: e.target.value })} /></div>
           </div>
         )}
       </Modal>
@@ -563,7 +590,7 @@ function Tokens() {
   const { ws } = useShell();
   return (
     <div className="pg">
-      <PageH title="API tokens" sub="Personal tokens for the CLI, CI and MCP clients." />
+      <PageH title={i18n.t('API tokens')} sub={i18n.t('Personal tokens for the CLI, CI and MCP clients.')} />
       <TokenManager
         listPath="/me/tokens"
         createPath="/me/tokens"
@@ -611,7 +638,7 @@ function SSO() {
       const c = await put(`/workspaces/${ws.slug}/sso`, next);
       setCfg(c);
       setOidc({ ...c.oidc, client_secret: '' });
-      toast('Single sign-on saved');
+      toast(i18n.t('Single sign-on saved'));
     } catch (e: any) {
       toast(e.message, 'error');
     }
@@ -626,13 +653,13 @@ function SSO() {
   };
   const revokeScim = async (id: string) => {
     await del(`/workspaces/${ws.slug}/scim-tokens/${id}`);
-    toast('SCIM token revoked');
+    toast(i18n.t('SCIM token revoked'));
     load();
   };
   const active = cfg?.oidc?.enabled && cfg?.oidc?.issuer;
   return (
     <div className="pg">
-      <PageH title="Single sign-on & SCIM" sub="OpenID Connect sign-in and directory provisioning." />
+      <PageH title={i18n.t('Single sign-on & SCIM')} sub={i18n.t('OpenID Connect sign-in and directory provisioning.')} />
       {err ? <ShellErr message={err} onRetry={load} /> : null}
       {loading ? (
         <ShellLoading rows={5} />
@@ -640,56 +667,56 @@ function SSO() {
     <div className="split">
       <div className="panel">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <h3>Single sign-on</h3>
+          <h3>{i18n.t('Single sign-on')}</h3>
           <span className={'tg' + (active ? ' g' : '')}>{active ? 'Active' : 'Off'}</span>
         </div>
         <p className="ds">OpenID Connect{cfg.oidc.global ? ' · inherited from server configuration' : ''}</p>
         <div className="fld" style={{ marginBottom: 10 }}>
-          <label>Issuer URL</label>
+          <label>{i18n.t('Issuer URL')}</label>
           <Input placeholder="https://login.microsoftonline.com/<tenant>/v2.0" value={oidc.issuer} onChange={(e) => setOidc({ ...oidc, issuer: e.target.value })} />
         </div>
         <div className="fld" style={{ marginBottom: 10 }}>
-          <label>Client ID</label>
+          <label>{i18n.t('Client ID')}</label>
           <Input value={oidc.client_id} onChange={(e) => setOidc({ ...oidc, client_id: e.target.value })} />
         </div>
         <div className="fld" style={{ marginBottom: 10 }}>
-          <label>Client secret</label>
+          <label>{i18n.t('Client secret')}</label>
           <Input.Password placeholder={cfg.oidc.has_secret ? '•••••••• (stored encrypted)' : ''} value={oidc.client_secret} onChange={(e) => setOidc({ ...oidc, client_secret: e.target.value })} autoComplete="new-password" />
         </div>
         <dl className="kv" style={{ margin: '12px 0' }}>
-          <dt>Redirect URI</dt>
+          <dt>{i18n.t('Redirect URI')}</dt>
           <dd className="mono">{cfg.redirect_uri}</dd>
-          <dt>Sign-in URL</dt>
+          <dt>{i18n.t('Sign-in URL')}</dt>
           <dd className="mono">{cfg.login_url}</dd>
         </dl>
         <div className="srow">
           <div className="l">
-            <b>Enabled</b>
-            <span>Show single sign-on on the sign-in page</span>
+            <b>{i18n.t('Enabled')}</b>
+            <span>{i18n.t('Show single sign-on on the sign-in page')}</span>
           </div>
           <Switch on={oidc.enabled} onChange={(v) => setOidc({ ...oidc, enabled: v })} />
         </div>
         <div className="srow">
           <div className="l">
-            <b>Just-in-time provisioning</b>
-            <span>Create members on first sign-in</span>
+            <b>{i18n.t('Just-in-time provisioning')}</b>
+            <span>{i18n.t('Create members on first sign-in')}</span>
           </div>
           <Switch on={oidc.jit} onChange={(v) => setOidc({ ...oidc, jit: v })} />
         </div>
         <div className="srow">
           <div className="l">
-            <b>Require SSO</b>
-            <span>Password sign-in disabled for members</span>
+            <b>{i18n.t('Require SSO')}</b>
+            <span>{i18n.t('Password sign-in disabled for members')}</span>
           </div>
           <Switch on={oidc.require_sso} onChange={(v) => setOidc({ ...oidc, require_sso: v })} />
         </div>
         <div className="fld" style={{ marginTop: 12 }}>
-          <label>Groups claim</label>
+          <label>{i18n.t('Groups claim')}</label>
           <Input placeholder="groups" value={oidc.groups_claim || ''} onChange={(e) => setOidc({ ...oidc, groups_claim: e.target.value })} />
-          <div className="mini" style={{ marginTop: 4 }}>Optional ID token claim (array of group names or object IDs). Syncs source=oidc groups on sign-in; SCIM and local groups are unchanged.</div>
+          <div className="mini" style={{ marginTop: 4 }}>{i18n.t('Optional ID token claim (array of group names or object IDs). Syncs source=oidc groups on sign-in; SCIM and local groups are unchanged.')}</div>
         </div>
         <div className="fld" style={{ marginTop: 12 }}>
-          <label>SSO email domains</label>
+          <label>{i18n.t('SSO email domains')}</label>
           <Input.TextArea
             rows={3}
             placeholder="example.com&#10;subsidiary.example.com"
@@ -701,32 +728,32 @@ function SSO() {
               })
             }
           />
-          <div className="mini" style={{ marginTop: 4 }}>One domain per line. Used on the sign-in page to suggest SSO. Domains must be unique across the instance.</div>
+          <div className="mini" style={{ marginTop: 4 }}>{i18n.t('One domain per line. Used on the sign-in page to suggest SSO. Domains must be unique across the instance.')}</div>
         </div>
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
           <button className="btn p" onClick={() => save()}>
-            Save
+            {i18n.t('Save')}
           </button>
         </div>
       </div>
       <div className="panel">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <h3>SCIM provisioning</h3>
+          <h3>{i18n.t('SCIM provisioning')}</h3>
           <span className={'tg' + (cfg.scim_tokens.length ? ' g' : '')}>{cfg.scim_tokens.length ? 'Configured' : 'Off'}</span>
         </div>
-        <p className="ds">Users and groups from your directory (SCIM 2.0)</p>
+        <p className="ds">{i18n.t('Users and groups from your directory (SCIM 2.0)')}</p>
         <dl className="kv" style={{ marginBottom: 12 }}>
-          <dt>Endpoint</dt>
+          <dt>{i18n.t('Endpoint')}</dt>
           <dd className="mono">{cfg.scim_base_url}</dd>
-          <dt>Groups</dt>
-          <dd>Synced as Flutics groups; bind roles on the Groups page</dd>
-          <dt>Deprovisioning</dt>
-          <dd>Suspend user, revoke sessions and tokens</dd>
+          <dt>{i18n.t('Groups')}</dt>
+          <dd>{i18n.t('Synced as Flutics groups; bind roles on the Groups page')}</dd>
+          <dt>{i18n.t('Deprovisioning')}</dt>
+          <dd>{i18n.t('Suspend user, revoke sessions and tokens')}</dd>
         </dl>
         {scimToken && (
           <div style={{ marginBottom: 12 }}>
             <div className="mini" style={{ marginBottom: 4 }}>
-              Copy this token now. It will not be shown again.
+              {i18n.t('Copy this token now. It will not be shown again.')}
             </div>
             <Cli text={scimToken} />
           </div>
@@ -735,10 +762,10 @@ function SSO() {
         <table className="tbl" style={{ marginBottom: 12 }}>
           <thead>
             <tr>
-              <th>Token</th>
-              <th>Created</th>
-              <th>Last used</th>
-              <th>Expires</th>
+              <th>{i18n.t('Token')}</th>
+              <th>{i18n.t('Created')}</th>
+              <th>{i18n.t('Last used')}</th>
+              <th>{i18n.t('Expires')}</th>
               <th></th>
             </tr>
           </thead>
@@ -758,22 +785,22 @@ function SSO() {
             ))}
             {cfg.scim_tokens.length === 0 && (
               <tr className="empty-row">
-                <td colSpan={4}>No tokens</td>
+                <td colSpan={4}>{i18n.t('No tokens')}</td>
               </tr>
             )}
           </tbody>
         </table>
         </div>
         <div className="fld" style={{ marginBottom: 12, maxWidth: 200 }}>
-          <label>Optional expiry (days)</label>
-          <Input placeholder="Never" value={scimDays} onChange={(e) => setScimDays(e.target.value)} />
+          <label>{i18n.t('Optional expiry (days)')}</label>
+          <Input placeholder={i18n.t('Never')} value={scimDays} onChange={(e) => setScimDays(e.target.value)} />
         </div>
         <button className="btn sm" type="button" onClick={newScim}>
           <I n="key" />
-          {cfg.scim_tokens.length ? 'Rotate token' : 'Generate token'}
+          {cfg.scim_tokens.length ? i18n.t('Rotate token') : i18n.t('Generate token')}
         </button>
         <p className="muted" style={{ marginTop: 14 }}>
-          Works with Microsoft Entra ID, Okta and any SCIM 2.0 directory. For Google Workspace without SCIM, use OIDC groups above and/or directory sync below.
+          {i18n.t('Works with Microsoft Entra ID, Okta and any SCIM 2.0 directory. For Google Workspace without SCIM, use OIDC groups above and/or directory sync below.')}
         </p>
       </div>
       <GoogleDirectorySync />
@@ -815,7 +842,7 @@ function GoogleDirectorySync() {
       const c = await put(`/workspaces/${ws.slug}/directory-sync`, draft);
       setCfg(c);
       setDraft({ ...c, credentials: '' });
-      toast('Directory sync saved');
+      toast(i18n.t('Directory sync saved'));
     } catch (e: any) {
       toast(e.message, 'error');
     }
@@ -825,7 +852,7 @@ function GoogleDirectorySync() {
       const c = await post(`/workspaces/${ws.slug}/directory-sync/run`);
       setCfg(c);
       setDraft({ ...c, credentials: '' });
-      toast('Sync finished');
+      toast(i18n.t('Sync finished'));
     } catch (e: any) {
       toast(e.message, 'error');
     }
@@ -834,26 +861,26 @@ function GoogleDirectorySync() {
   return (
     <div className="panel">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <h3>Google Workspace directory</h3>
+        <h3>{i18n.t('Google Workspace directory')}</h3>
         <span className={'tg' + (active ? ' g' : '')}>{active ? 'Active' : 'Off'}</span>
       </div>
-      <p className="ds">Users and groups via Admin SDK (domain-wide delegation)</p>
+      <p className="ds">{i18n.t('Users and groups via Admin SDK (domain-wide delegation)')}</p>
       <div className="fld" style={{ marginBottom: 10 }}>
-        <label>Customer ID or domain</label>
+        <label>{i18n.t('Customer ID or domain')}</label>
         <Input placeholder="my_customer or example.com" value={draft.customer} onChange={(e) => setDraft({ ...draft, customer: e.target.value })} />
       </div>
       <div className="fld" style={{ marginBottom: 10 }}>
-        <label>Admin email to impersonate</label>
+        <label>{i18n.t('Admin email to impersonate')}</label>
         <Input placeholder="admin@example.com" value={draft.admin_email} onChange={(e) => setDraft({ ...draft, admin_email: e.target.value })} />
       </div>
       <div className="fld" style={{ marginBottom: 10 }}>
-        <label>Service account JSON</label>
+        <label>{i18n.t('Service account JSON')}</label>
         <Input.TextArea rows={4} placeholder={cfg.has_credentials ? '•••• (stored encrypted)' : '{ "client_email": … }'} value={draft.credentials} onChange={(e) => setDraft({ ...draft, credentials: e.target.value })} />
       </div>
       <div className="srow">
         <div className="l">
-          <b>Enabled</b>
-          <span>Sync on schedule and when you click Sync now</span>
+          <b>{i18n.t('Enabled')}</b>
+          <span>{i18n.t('Sync on schedule and when you click Sync now')}</span>
         </div>
         <Switch on={draft.enabled} onChange={(v) => setDraft({ ...draft, enabled: v })} />
       </div>
@@ -861,10 +888,10 @@ function GoogleDirectorySync() {
       {cfg.last_stats && <div className="mini" style={{ marginTop: 8 }}>Last run: {JSON.stringify(cfg.last_stats)}</div>}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>
         <button className="btn sm" onClick={runNow} disabled={!draft.enabled}>
-          Sync now
+          {i18n.t('Sync now')}
         </button>
         <button className="btn p" onClick={save}>
-          Save
+          {i18n.t('Save')}
         </button>
       </div>
     </div>
@@ -916,7 +943,7 @@ function DataRetention() {
       const v = await del('/admin/settings/retention');
       setView(v);
       setCfg(v.config);
-      toast('Using server defaults');
+      toast(i18n.t('Using server defaults'));
     } catch (e: any) {
       toast(e.message, 'error');
     } finally {
@@ -926,41 +953,41 @@ function DataRetention() {
   return (
     <div className="panel" style={{ maxWidth: 620 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <h3>Data retention</h3>
-        <span className="tg">{view.source === 'env' ? 'Server defaults' : 'Saved setting'}</span>
+        <h3>{i18n.t('Data retention')}</h3>
+        <span className="tg">{view.source === 'env' ? i18n.t('Server defaults') : i18n.t('Saved setting')}</span>
       </div>
-      <p className="ds">Daily purge of platform events, webhook delivery log, and audit history. Sessions expire on their own TTL.</p>
+      <p className="ds">{i18n.t('Daily purge of platform events, webhook delivery log, and audit history. Sessions expire on their own TTL.')}</p>
       {view.updated_at && (
         <dl className="kv" style={{ margin: '12px 0' }}>
-          <dt>Updated</dt>
+          <dt>{i18n.t('Updated')}</dt>
           <dd>
             {ago(view.updated_at)}
-            {view.updated_by ? ` by ${view.updated_by}` : ''}
+            {view.updated_by ? ` ${i18n.t('by {{name}}', { name: view.updated_by })}` : ''}
           </dd>
         </dl>
       )}
       <div className="fld">
-        <label>Events (days)</label>
+        <label>{i18n.t('Events (days)')}</label>
         <Input type="number" min={0} value={cfg.events_days} onChange={(e) => setCfg({ ...cfg, events_days: parseInt(e.target.value, 10) || 0 })} />
       </div>
       <div className="fld">
-        <label>Webhook deliveries (days)</label>
+        <label>{i18n.t('Webhook deliveries (days)')}</label>
         <Input type="number" min={0} value={cfg.webhook_deliveries_days} onChange={(e) => setCfg({ ...cfg, webhook_deliveries_days: parseInt(e.target.value, 10) || 0 })} />
       </div>
       <div className="fld">
-        <label>Email outbox (days)</label>
+        <label>{i18n.t('Email outbox (days)')}</label>
         <Input type="number" min={0} value={cfg.email_days} onChange={(e) => setCfg({ ...cfg, email_days: parseInt(e.target.value, 10) || 0 })} />
       </div>
       <div className="fld">
-        <label>Audit log (days)</label>
+        <label>{i18n.t('Audit log (days)')}</label>
         <Input type="number" min={0} value={cfg.audit_days} onChange={(e) => setCfg({ ...cfg, audit_days: parseInt(e.target.value, 10) || 0 })} />
       </div>
       <p className="mini" style={{ marginTop: 8 }}>
-        Audit default follows <span className="mono">FLUTICS_AUDIT_RETENTION_DAYS</span> until you save here. Use 0 to keep a category forever.
+        {i18n.t('Audit default follows FLUTICS_AUDIT_RETENTION_DAYS until you save here. Use 0 to keep a category forever.')}
       </p>
       <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
         <button className="btn p" disabled={!!busy} onClick={save}>
-          Save
+          {i18n.t('Save')}
         </button>
         {view.source === 'settings' && (
           <button className="btn gh" disabled={!!busy} onClick={reset}>
@@ -1025,39 +1052,39 @@ function Storage() {
     run('reset', async () => {
       apply(await del('/admin/settings/storage'));
       setTest(null);
-      toast('Using server configuration');
+      toast(i18n.t('Using server configuration'));
     });
   const secretPh = (k: string) => (view.secrets[k]?.set ? (view.secrets[k].hint ? `${view.secrets[k].hint} · stored encrypted` : '•••••••• · stored encrypted') : '');
   return (
     <div className="panel" style={{ maxWidth: 620 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <h3>Storage</h3>
-        <span className="tg">{view.source === 'env' ? 'Server configuration' : 'Saved setting'}</span>
+        <h3>{i18n.t('Storage')}</h3>
+        <span className="tg">{view.source === 'env' ? i18n.t('Server configuration') : i18n.t('Saved setting')}</span>
       </div>
-      <p className="ds">App bundles and assets</p>
+      <p className="ds">{i18n.t('App bundles and assets')}</p>
       <dl className="kv" style={{ margin: '12px 0' }}>
-        <dt>Active</dt>
+        <dt>{i18n.t('Active')}</dt>
         <dd className="mono">{view.active}</dd>
         {view.updated_at && (
           <>
-            <dt>Updated</dt>
+            <dt>{i18n.t('Updated')}</dt>
             <dd>
               {ago(view.updated_at)}
-              {view.updated_by ? ` by ${view.updated_by}` : ''}
+              {view.updated_by ? ` ${i18n.t('by {{name}}', { name: view.updated_by })}` : ''}
             </dd>
           </>
         )}
       </dl>
       <div className="srow">
         <div className="l">
-          <b>Backend</b>
+          <b>{i18n.t('Backend')}</b>
         </div>
         <Seg
           value={cfg.kind === 's3' || cfg.kind === 'postgres' ? cfg.kind : 'local'}
           options={[
-            ['local', 'Local filesystem'],
-            ['s3', 'S3-compatible'],
-            ['postgres', 'Database'],
+            ['local', i18n.t('Local filesystem')],
+            ['s3', i18n.t('S3-compatible')],
+            ['postgres', i18n.t('Database')],
           ]}
           onChange={(k) => {
             setCfg({ ...cfg, kind: k });
@@ -1067,38 +1094,38 @@ function Storage() {
       </div>
       {cfg.kind === 'postgres' ? null : cfg.kind !== 's3' ? (
         <div className="fld" style={{ margin: '12px 0' }}>
-          <label>Path</label>
+          <label>{i18n.t('Path')}</label>
           <Input value={cfg.path} onChange={(e) => setCfg({ ...cfg, path: e.target.value })} />
         </div>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, margin: '12px 0' }}>
           <div className="fld">
-            <label>Bucket</label>
+            <label>{i18n.t('Bucket')}</label>
             <Input value={s3.bucket} onChange={(e) => setS3({ bucket: e.target.value })} />
           </div>
           <div className="fld">
-            <label>Region</label>
+            <label>{i18n.t('Region')}</label>
             <Input value={s3.region} onChange={(e) => setS3({ region: e.target.value })} />
           </div>
           <div className="fld" style={{ gridColumn: '1 / -1' }}>
-            <label>Endpoint</label>
-            <Input placeholder="Amazon S3" value={s3.endpoint} onChange={(e) => setS3({ endpoint: e.target.value })} />
+            <label>{i18n.t('Endpoint')}</label>
+            <Input placeholder={i18n.t('Amazon S3')} value={s3.endpoint} onChange={(e) => setS3({ endpoint: e.target.value })} />
           </div>
           <div className="fld">
-            <label>Access key ID</label>
+            <label>{i18n.t('Access key ID')}</label>
             <Input.Password placeholder={secretPh('s3.access_key_id')} value={keyId} onChange={(e) => setKeyId(e.target.value)} autoComplete="new-password" visibilityToggle={false} />
           </div>
           <div className="fld">
-            <label>Secret access key</label>
+            <label>{i18n.t('Secret access key')}</label>
             <Input.Password placeholder={secretPh('s3.secret_access_key')} value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="new-password" visibilityToggle={false} />
           </div>
           <div className="fld">
-            <label>Key prefix</label>
-            <Input placeholder="None" value={s3.prefix} onChange={(e) => setS3({ prefix: e.target.value })} />
+            <label>{i18n.t('Key prefix')}</label>
+            <Input placeholder={i18n.t('None')} value={s3.prefix} onChange={(e) => setS3({ prefix: e.target.value })} />
           </div>
           <div className="srow" style={{ border: 0, padding: '18px 0 0' }}>
             <div className="l">
-              <b>Path-style URLs</b>
+              <b>{i18n.t('Path-style URLs')}</b>
             </div>
             <Switch on={!!s3.path_style} onChange={(v) => setS3({ path_style: v })} />
           </div>
@@ -1106,20 +1133,20 @@ function Storage() {
       )}
       {test && (
         <div className={'tg ' + (test.ok ? 'g' : 'r')} style={{ display: 'block', whiteSpace: 'normal', padding: '8px 10px', margin: '4px 0 12px', lineHeight: 1.45 }}>
-          {test.ok ? `Connected to ${test.backend} · ${Math.round(test.ms)} ms` : test.error}
+          {test.ok ? i18n.t('Connected to {{backend}} · {{ms}} ms', { backend: test.backend, ms: Math.round(test.ms) }) : test.error}
         </div>
       )}
       <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
         {view.source === 'settings' && (
           <button className="btn gh" disabled={!!busy} onClick={reset} style={{ marginRight: 'auto' }}>
-            Use server configuration
+            {i18n.t('Use server configuration')}
           </button>
         )}
         <button className="btn" disabled={!!busy} onClick={doTest}>
-          {busy === 'test' ? 'Testing…' : 'Test connection'}
+          {busy === 'test' ? i18n.t('Testing…') : i18n.t('Test connection')}
         </button>
         <button className="btn p" disabled={!!busy} onClick={save}>
-          {busy === 'save' ? 'Saving…' : 'Save'}
+          {busy === 'save' ? i18n.t('Saving…') : i18n.t('Save')}
         </button>
       </div>
     </div>
@@ -1169,7 +1196,7 @@ export function MarketplaceAutoUpdateAdmin() {
     <div className="panel" style={{ maxWidth: 620, marginTop: 16 }}>
       <div className="srow">
         <div className="l">
-          <b>Marketplace auto-update</b>
+          <b>{i18n.t('Marketplace auto-update')}</b>
         </div>
         <Switch on={view.value === 'on'} disabled={busy} onChange={save} />
       </div>
@@ -1266,10 +1293,10 @@ function SoftwareUpdates() {
   return (
     <div className="panel" style={{ maxWidth: 620, marginBottom: 16 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <h3>Software updates</h3>
+        <h3>{i18n.t('Software updates')}</h3>
         {view.update_available ? <span className="tg g">Update available: v{view.latest_version}</span> : null}
       </div>
-      <p className="ds">Compares the running version with the release feed and, when configured, registry tags in the same major version</p>
+      <p className="ds">{i18n.t('Compares the running version with the release feed and, when configured, registry tags in the same major version')}</p>
       <dl className="kv" style={{ margin: '12px 0' }}>
         <dt>Image</dt>
         <dd className="mono">{view.image || '—'}</dd>
@@ -1353,12 +1380,12 @@ function Telemetry() {
   return (
     <div className="panel" style={{ maxWidth: 620 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <h3>Telemetry</h3>
+        <h3>{i18n.t('Telemetry')}</h3>
         <span className={'tg ' + (view.enabled ? 'g' : '')}>{status}</span>
       </div>
-      <p className="ds">Anonymous, aggregate usage report sent once a day by one instance</p>
+      <p className="ds">{i18n.t('Anonymous, aggregate usage report sent once a day by one instance')}</p>
       <dl className="kv" style={{ margin: '12px 0' }}>
-        <dt>Endpoint</dt>
+        <dt>{i18n.t('Endpoint')}</dt>
         <dd className="mono">{view.endpoint}</dd>
         <dt>Installation ID</dt>
         <dd className="mono">{view.installation_id}</dd>
@@ -1376,8 +1403,8 @@ function Telemetry() {
       </dl>
       <div className="srow">
         <div className="l">
-          <b>Send usage report</b>
-          {envOff && <span>Disabled by the server environment</span>}
+          <b>{i18n.t('Send usage report')}</b>
+          {envOff && <span>{i18n.t('Disabled by the server environment')}</span>}
         </div>
         <Switch on={view.enabled} disabled={envOff || busy} onChange={toggle} />
       </div>
@@ -1387,7 +1414,7 @@ function Telemetry() {
         </button>
       </div>
       <Modal
-        title="Telemetry payload"
+        title={i18n.t('Telemetry payload')}
         open={!!show}
         onCancel={() => setShow('')}
         footer={null}
@@ -1522,11 +1549,11 @@ function WorkspaceGeneralAdmin() {
   };
   return (
     <div className="pg">
-      <PageH title="General" sub="Workspace name, sharing, and appearance in the shell." />
+      <PageH title={i18n.t('General')} sub={i18n.t('Workspace name, sharing, and appearance in the shell.')} />
     <div className="panel" style={{ maxWidth: 620 }}>
       <div className="srow">
         <div className="l">
-          <b>Display name</b>
+          <b>{i18n.t('Display name')}</b>
         </div>
         <input className="inp" style={{ width: 280 }} aria-label="Workspace display name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
         <button type="button" className="btn sm" onClick={saveName} disabled={!displayName.trim() || displayName.trim() === ws.name}>
@@ -1535,15 +1562,15 @@ function WorkspaceGeneralAdmin() {
       </div>
       <div className="srow">
         <div className="l">
-          <b>Cross-workspace sharing</b>
-          <span>Off by default. Grants Viewer access to people, workspaces, groups or public links.</span>
+          <b>{i18n.t('Cross-workspace sharing')}</b>
+          <span>{i18n.t('Off by default. Grants Viewer access to people, workspaces, groups or public links.')}</span>
         </div>
         <Switch on={!!sharing} onChange={saveSharing} disabled={sharing === null} />
       </div>
       {mpAuto && (
         <div className="srow">
           <div className="l">
-            <b>Marketplace auto-update</b>
+            <b>{i18n.t('Marketplace auto-update')}</b>
             {mpAuto.value === 'inherit' && <span>Effective: {mpAuto.effective}</span>}
           </div>
           <Select style={{ width: 140 }} options={marketplaceAutoOpts} value={mpAuto.value} disabled={mpBusy} onChange={saveMpAuto} />
@@ -1551,8 +1578,8 @@ function WorkspaceGeneralAdmin() {
       )}
       <div className="srow">
         <div className="l">
-          <b>Accent color</b>
-          <span>Optional; defaults to company primary</span>
+          <b>{i18n.t('Accent color')}</b>
+          <span>{i18n.t('Optional; defaults to company primary')}</span>
         </div>
         <ColorPicker
           format="hex"
@@ -1564,27 +1591,27 @@ function WorkspaceGeneralAdmin() {
       </div>
       <div className="srow">
         <div className="l">
-          <b>Icon URL</b>
-          <span>Or upload below</span>
+          <b>{i18n.t('Icon URL')}</b>
+          <span>{i18n.t('Or upload below')}</span>
         </div>
         <input className="inp" style={{ width: 280 }} value={form.icon_url} onChange={(e) => setForm({ ...form, icon_url: e.target.value })} placeholder="https://…" />
       </div>
       <div className="srow">
         <div className="l">
-          <b>Icon file</b>
+          <b>{i18n.t('Icon file')}</b>
         </div>
         <input type="file" accept="image/*" onChange={(e) => upload(e.target.files?.[0] || null)} />
-        {preview?.icon_url && <span style={{ fontSize: 12, color: 'var(--tx3)' }}>Current icon set</span>}
+        {preview?.icon_url && <span style={{ fontSize: 12, color: 'var(--tx3)' }}>{i18n.t('Current icon set')}</span>}
       </div>
       <button type="button" className="btn p" onClick={saveBranding} style={{ marginTop: 8 }}>
-        Save appearance
+        {i18n.t('Save appearance')}
       </button>
       <div className="srow" style={{ marginTop: 16 }}>
         <div className="l">
-          <b>Export workspace data</b>
+          <b>{i18n.t('Export workspace data')}</b>
         </div>
         <button type="button" className="btn" disabled={exportBusy} onClick={exportWorkspaceData}>
-          {exportBusy ? 'Exporting…' : 'Export'}
+          {exportBusy ? i18n.t('Exporting…') : i18n.t('Export')}
         </button>
       </div>
       {exportErr ? <ShellErr message={exportErr} /> : null}
@@ -1618,12 +1645,12 @@ function AllowRows({
       {items.map((p) => (
         <div key={p} className="srow">
           <span className="mono" style={{ flex: 1 }}>{p}</span>
-          <button className="btn" onClick={() => onChange(items.filter((x) => x !== p))}>Remove</button>
+          <button className="btn" onClick={() => onChange(items.filter((x) => x !== p))}>{i18n.t('Remove')}</button>
         </div>
       ))}
       <div className="srow" style={{ gap: 8 }}>
         <input className="inp" style={{ flex: 1 }} value={draft} placeholder={placeholder} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add(); }} />
-        <button className="btn" onClick={add}>Add</button>
+        <button className="btn" onClick={add}>{i18n.t('Add')}</button>
       </div>
     </>
   );
@@ -1632,9 +1659,9 @@ function AllowRows({
 function ReadOnlyPatterns({ label, items }: { label: string; items: AllowItem[] }) {
   return (
     <div className="srow">
-      <div className="l"><b>{label}</b><span>Read-only</span></div>
+      <div className="l"><b>{label}</b><span>{i18n.t('Read-only')}</span></div>
       <div>
-        {items.length === 0 && <span style={{ color: 'var(--tx3)' }}>None</span>}
+        {items.length === 0 && <span style={{ color: 'var(--tx3)' }}>{i18n.t('None')}</span>}
         {items.map((i) => (
           <span key={i.pattern} className="tg" style={{ marginRight: 6 }}>{i.pattern}</span>
         ))}
@@ -1688,23 +1715,23 @@ function AllowlistEditor({
       {!instanceOnly && !instanceAdmin && <ReadOnlyPatterns label="Instance" items={view.instance || []} />}
       {!instanceOnly && (
         <>
-          <div className="srow"><div className="l"><b>Workspace</b></div></div>
+          <div className="srow"><div className="l"><b>{i18n.t('Workspace')}</b></div></div>
           <AllowRows items={rows} onChange={setRows} placeholder="resultados.tse.jus.br" />
-          <button className="btn p" style={{ marginTop: 8 }} onClick={() => save(() => put(`/workspaces/${ws.slug}/allowlists/${kind}`, { entries: rows }), 'Saved')}>Save</button>
+          <button className="btn p" style={{ marginTop: 8 }} onClick={() => save(() => put(`/workspaces/${ws.slug}/allowlists/${kind}`, { entries: rows }), 'Saved')}>{i18n.t('Save')}</button>
         </>
       )}
       {!instanceOnly && instanceAdmin && (
         <>
-          <div className="srow" style={{ marginTop: 16 }}><div className="l"><b>Organization</b><span>{orgSlug}</span></div></div>
+          <div className="srow" style={{ marginTop: 16 }}><div className="l"><b>{i18n.t('Organization')}</b><span>{orgSlug}</span></div></div>
           <AllowRows items={orgRows} onChange={setOrgRows} placeholder="*.example.com" />
-          <button className="btn" style={{ marginTop: 8 }} onClick={() => save(() => put(`/admin/allowlists/${kind}`, { scope: 'org', org: orgSlug, entries: orgRows }), 'Saved')}>Save organization</button>
+          <button className="btn" style={{ marginTop: 8 }} onClick={() => save(() => put(`/admin/allowlists/${kind}`, { scope: 'org', org: orgSlug, entries: orgRows }), 'Saved')}>{i18n.t('Save organization')}</button>
         </>
       )}
       {instanceAdmin && (
         <>
-          <div className="srow" style={{ marginTop: 16 }}><div className="l"><b>Instance</b></div></div>
+          <div className="srow" style={{ marginTop: 16 }}><div className="l"><b>{i18n.t('Instance')}</b></div></div>
           <AllowRows items={inst} onChange={setInst} placeholder="example.com" />
-          <button className={instanceOnly ? 'btn p' : 'btn'} style={{ marginTop: 8 }} onClick={() => save(() => put(`/admin/allowlists/${kind}`, { scope: 'instance', entries: inst }), 'Saved')}>Save instance</button>
+          <button className={instanceOnly ? 'btn p' : 'btn'} style={{ marginTop: 8 }} onClick={() => save(() => put(`/admin/allowlists/${kind}`, { scope: 'instance', entries: inst }), 'Saved')}>{i18n.t('Save instance')}</button>
         </>
       )}
     </div>
@@ -1721,8 +1748,8 @@ function AllowlistsAdmin() {
   if (!page) return null;
   return (
     <>
-      <AllowlistEditor title="Webhook allowlist" kind="webhook" view={page.webhook} orgSlug={page.org_slug} instanceAdmin={!!me.instance_admin} instanceOnly={false} onSaved={load} />
-      <AllowlistEditor title="Egress allowlist" kind="egress" view={page.egress} orgSlug={page.org_slug} instanceAdmin={!!me.instance_admin} instanceOnly onSaved={load} />
+      <AllowlistEditor title={i18n.t('Webhook allowlist')} kind="webhook" view={page.webhook} orgSlug={page.org_slug} instanceAdmin={!!me.instance_admin} instanceOnly={false} onSaved={load} />
+      <AllowlistEditor title={i18n.t('Egress allowlist')} kind="egress" view={page.egress} orgSlug={page.org_slug} instanceAdmin={!!me.instance_admin} instanceOnly onSaved={load} />
     </>
   );
 }
@@ -1761,39 +1788,39 @@ function EmailAdmin() {
     <>
       {me.instance_admin && instCfg && (
         <div className="panel" style={{ maxWidth: 720, marginBottom: 16 }}>
-          <h3 style={{ marginTop: 0 }}>Instance email</h3>
+          <h3 style={{ marginTop: 0 }}>{i18n.t('Instance email')}</h3>
           <div className="fld">
-            <label>From address</label>
+            <label>{i18n.t('From address')}</label>
             <Input value={instCfg.config?.from_address || ''} onChange={(e) => setInstCfg({ ...instCfg, config: { ...instCfg.config, from_address: e.target.value } })} />
           </div>
           <div className="fld">
-            <label>Provider</label>
+            <label>{i18n.t('Provider')}</label>
             <Select style={{ width: 200 }} value={instCfg.config?.provider || 'smtp'} onChange={(v) => setInstCfg({ ...instCfg, config: { ...instCfg.config, provider: v } })} options={[{ value: 'smtp', label: 'SMTP' }, { value: 'mailgun', label: 'Mailgun API' }]} />
           </div>
           {instCfg.config?.provider === 'mailgun' ? (
             <>
               <div className="fld">
-                <label>API URL (https, messages.mime)</label>
+                <label>{i18n.t('API URL (https, messages.mime)')}</label>
                 <Input value={instCfg.config?.mailgun?.url || ''} onChange={(e) => setInstCfg({ ...instCfg, config: { ...instCfg.config, mailgun: { ...(instCfg.config?.mailgun || {}), url: e.target.value } } })} />
               </div>
               <div className="fld">
-                <label>API key secret (vault name)</label>
+                <label>{i18n.t('API key secret (vault name)')}</label>
                 <Input placeholder={instCfg.config?.mailgun?.api_key_secret_set ? '•••• (set)' : 'mailgun_api_key'} onChange={(e) => setInstCfg({ ...instCfg, config: { ...instCfg.config, mailgun: { ...(instCfg.config?.mailgun || {}), api_key_secret: e.target.value } } })} />
               </div>
             </>
           ) : (
             <>
           <div className="fld">
-            <label>SMTP host</label>
+            <label>{i18n.t('SMTP host')}</label>
             <Input value={instCfg.config?.smtp?.host || ''} onChange={(e) => setInstCfg({ ...instCfg, config: { ...instCfg.config, smtp: { ...(instCfg.config?.smtp || {}), host: e.target.value } } })} />
           </div>
           <div className="fld">
-            <label>Port / TLS</label>
+            <label>{i18n.t('Port / TLS')}</label>
             <Input style={{ width: 100, marginRight: 8 }} type="number" value={instCfg.config?.smtp?.port || 587} onChange={(e) => setInstCfg({ ...instCfg, config: { ...instCfg.config, smtp: { ...(instCfg.config?.smtp || {}), port: parseInt(e.target.value, 10) } } })} />
             <Select style={{ width: 140 }} value={instCfg.config?.smtp?.tls || 'starttls'} onChange={(v) => setInstCfg({ ...instCfg, config: { ...instCfg.config, smtp: { ...(instCfg.config?.smtp || {}), tls: v } } })} options={[{ value: 'starttls', label: 'STARTTLS' }, { value: 'implicit', label: 'Implicit TLS' }]} />
           </div>
           <div className="fld">
-            <label>Password secret (vault name)</label>
+            <label>{i18n.t('Password secret (vault name)')}</label>
             <Input placeholder={instCfg.config?.smtp?.password_secret_set ? '•••• (set)' : 'smtp_password'} onChange={(e) => setInstCfg({ ...instCfg, config: { ...instCfg.config, smtp: { ...(instCfg.config?.smtp || {}), password_secret: e.target.value } } })} />
           </div>
             </>
@@ -1804,19 +1831,19 @@ function EmailAdmin() {
         </div>
       )}
       <div className="panel" style={{ maxWidth: 720, marginBottom: 16 }}>
-        <h3 style={{ marginTop: 0 }}>Workspace email</h3>
+        <h3 style={{ marginTop: 0 }}>{i18n.t('Workspace email')}</h3>
         <div className="srow">
           <div className="l">
-            <b>Enabled</b>
+            <b>{i18n.t('Enabled')}</b>
           </div>
           <Switch on={wsCfg.enabled !== false} onChange={(v) => setWsCfg({ ...wsCfg, enabled: v })} />
         </div>
         <div className="fld">
-          <label>From address</label>
+          <label>{i18n.t('From address')}</label>
           <Input value={wsCfg.from_address || ''} onChange={(e) => setWsCfg({ ...wsCfg, from_address: e.target.value })} />
         </div>
         <div className="fld">
-          <label>Test send to</label>
+          <label>{i18n.t('Test send to')}</label>
           <Input value={testTo} onChange={(e) => setTestTo(e.target.value)} placeholder="you@example.com" />
           <button className="btn sm" style={{ marginTop: 8 }} onClick={testSend}>
             Send test
@@ -1827,14 +1854,14 @@ function EmailAdmin() {
         </button>
       </div>
       <div className="panel" style={{ maxWidth: 920 }}>
-        <h3 style={{ marginTop: 0 }}>Delivery log</h3>
+        <h3 style={{ marginTop: 0 }}>{i18n.t('Delivery log')}</h3>
         <table className="tbl">
           <thead>
             <tr>
-              <th>Status</th>
-              <th>Subject</th>
-              <th>To</th>
-              <th>App</th>
+              <th>{i18n.t('Status')}</th>
+              <th>{i18n.t('Subject')}</th>
+              <th>{i18n.t('To')}</th>
+              <th>{i18n.t('App')}</th>
               <th />
             </tr>
           </thead>

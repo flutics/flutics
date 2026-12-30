@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Form, Input, Modal } from 'antd';
 import { del, get, post } from '../api';
 import { I } from '../icons';
@@ -9,6 +10,7 @@ import { PageH, Person, copy, fmtDate, useToast } from '../util';
 type PendingInvite = { id: string; email: string; apps?: string[]; created_at: string; expires_at: string };
 
 export function ExternalUsers() {
+  const { t } = useTranslation();
   const { ws, can, apps } = useShell();
   const toast = useToast();
   const [users, setUsers] = useState<any[]>([]);
@@ -46,15 +48,15 @@ export function ExternalUsers() {
 
   const revoke = (inv: PendingInvite) => {
     Modal.confirm({
-      title: `Revoke invite for ${inv.email}?`,
-      okText: 'Revoke',
+      title: t('Revoke invite for {{email}}?', { email: inv.email }),
+      okText: t('Revoke'),
       okButtonProps: { danger: true },
       onOk: async () => {
         if (revoking) return;
         setRevoking(inv.id);
         try {
           await del(`/workspaces/${ws.slug}/external-invites/${inv.id}`);
-          toast(`Revoked ${inv.email}`);
+          toast(t('Revoked {{email}}', { email: inv.email }));
           await load();
         } catch (e: any) {
           toast(e.message, 'error');
@@ -68,7 +70,7 @@ export function ExternalUsers() {
   return (
     <div className="pg wide" style={{ maxWidth: 1180 }}>
       <PageH
-        title="External users"
+        title={t('External users')}
         sub="Invite-only users who see only shared apps"
         right={
           can('users:create') && (
@@ -83,9 +85,9 @@ export function ExternalUsers() {
         <table className="tbl">
           <thead>
             <tr>
-              <th>Name</th>
-              <th>Email</th>
-              <th>Apps</th>
+              <th>{t('Name')}</th>
+              <th>{t('Email')}</th>
+              <th>{t('Apps')}</th>
             </tr>
           </thead>
           <tbody>
@@ -101,15 +103,15 @@ export function ExternalUsers() {
       </div>
       {invites.length > 0 && (
         <>
-          <h2 className="h2" style={{ marginTop: 28, marginBottom: 12 }}>Pending invites</h2>
+          <h2 className="h2" style={{ marginTop: 28, marginBottom: 12 }}>{t('Pending invites')}</h2>
           <div className="tbl-wrap">
             <table className="tbl">
               <thead>
                 <tr>
-                  <th>Email</th>
-                  <th>Apps</th>
-                  <th>Status</th>
-                  <th>Expires</th>
+                  <th>{t('Email')}</th>
+                  <th>{t('Apps')}</th>
+                  <th>{t('Status')}</th>
+                  <th>{t('Expires')}</th>
                   {can('users:delete') && <th />}
                 </tr>
               </thead>
@@ -120,7 +122,7 @@ export function ExternalUsers() {
                     <tr key={inv.id}>
                       <td>{inv.email}</td>
                       <td>{(inv.apps || []).join(', ') || '—'}</td>
-                      <td>{status === 'expired' ? 'Expired' : 'Pending'}</td>
+                      <td>{status === 'expired' ? t('Expired') : t('Pending')}</td>
                       <td className="sub" title={fmtDate(inv.expires_at)}>{fmtDate(inv.expires_at)}</td>
                       {can('users:delete') && (
                         <td>
@@ -137,34 +139,34 @@ export function ExternalUsers() {
           </div>
         </>
       )}
-      <Modal title="Invite external user" open={adding} onOk={invite} onCancel={() => setAdding(false)} destroyOnClose>
+      <Modal title={t('Invite external user')} open={adding} onOk={invite} onCancel={() => setAdding(false)} destroyOnClose>
         <Form form={form} layout="vertical">
-          <Form.Item name="email" label="Email" rules={[{ required: true, type: 'email' }]}>
+          <Form.Item name="email" label={t('Email')} rules={[{ required: true, type: 'email' }]}>
             <Input />
           </Form.Item>
-          <Form.Item name="name" label="Name">
+          <Form.Item name="name" label={t('Name')}>
             <Input />
           </Form.Item>
-          <Form.Item name="password" label="Password (optional)">
+          <Form.Item name="password" label={t('Password (optional)')}>
             <Input.Password />
           </Form.Item>
-          <Form.Item name="apps" label="App slugs">
+          <Form.Item name="apps" label={t('App slugs')}>
             <Input placeholder={apps.map((a) => a.slug).join(', ')} />
           </Form.Item>
         </Form>
       </Modal>
       <Modal
-        title="Invite link"
+        title={t('Invite link')}
         open={inviteToken !== null}
         onCancel={() => setInviteToken(null)}
         footer={
           <button type="button" className="btn p" onClick={() => setInviteToken(null)}>
-            Done
+            {t('Done')}
           </button>
         }
         destroyOnClose
       >
-        <p style={{ marginBottom: 12 }}>Shown once. Anyone with this link can sign in as this user.</p>
+        <p style={{ marginBottom: 12 }}>{t('Shown once. Anyone with this link can sign in as this user.')}</p>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <Input readOnly value={inviteToken ? inviteLink(location.origin, inviteToken) : ''} className="mono" />
           <button
@@ -172,11 +174,11 @@ export function ExternalUsers() {
             className="btn sm gh"
             onClick={() =>
               copy(inviteLink(location.origin, inviteToken!))
-                .then(() => toast('Copied to clipboard'))
-                .catch(() => toast('Copy failed. Select the text and copy it manually.', 'error'))
+                .then(() => toast(t('Copied to clipboard')))
+                .catch(() => toast(t('Copy failed. Select the text and copy it manually.'), 'error'))
             }
           >
-            Copy link
+            {t('Copy link')}
           </button>
         </div>
       </Modal>

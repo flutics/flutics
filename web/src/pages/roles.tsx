@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Input, Modal, Popconfirm } from 'antd';
 import { del, get, patch, post } from '../api';
 import { I } from '../icons';
@@ -8,6 +9,7 @@ import { PageH, ShellErr, ShellLoading, useToast } from '../util';
 type Role = { id: string; name: string; description: string; builtin: boolean; permissions: string[]; groups: number; users: number };
 
 export function Roles() {
+  const { t } = useTranslation();
   const { ws, can } = useShell();
   const toast = useToast();
   const [roles, setRoles] = useState<Role[]>([]);
@@ -24,11 +26,11 @@ export function Roles() {
       setRoles(r);
       setCatalog(c.groups);
     } catch (e: any) {
-      setErr(e.message || 'Could not load roles');
+      setErr(e.message || t('Could not load roles'));
     } finally {
       setLoading(false);
     }
-  }, [ws.slug]);
+  }, [ws.slug, t]);
   useEffect(() => {
     load();
   }, [load]);
@@ -38,7 +40,7 @@ export function Roles() {
     try {
       if (edit.id) await patch(`/org/roles/${edit.id}`, { name: edit.name, description: edit.description, permissions: edit.permissions });
       else await post(`/workspaces/${ws.slug}/roles`, { name: edit.name, description: edit.description, permissions: edit.permissions });
-      toast(edit.id ? 'Role updated' : `${edit.name} created`);
+      toast(edit.id ? t('Role updated') : t('{{name}} created', { name: edit.name }));
       setEdit(null);
       load();
     } catch (e: any) {
@@ -48,7 +50,7 @@ export function Roles() {
   const remove = async () => {
     try {
       await del(`/org/roles/${edit!.id}`);
-      toast('Role deleted');
+      toast(t('Role deleted'));
       setEdit(null);
       load();
     } catch (e: any) {
@@ -66,7 +68,7 @@ export function Roles() {
   return (
     <div className="pg">
       <PageH
-        title="Roles & permissions"
+        title={t('Roles & permissions')}
         sub="Roles bundle workspace-scoped permissions. Assign them to groups or users."
         right={
           editable && (
@@ -85,11 +87,11 @@ export function Roles() {
       <table className="tbl mx">
         <thead>
           <tr>
-            <th>Permission</th>
+            <th>{t('Permission')}</th>
             {roles.map((r) => (
               <th key={r.id}>
                 {!r.builtin && editable && can('users:update') ? (
-                  <button className="rh" onClick={() => setEdit(r)} title="Edit role">
+                  <button className="rh" onClick={() => setEdit(r)} title={t('Edit role')}>
                     {r.name}
                     <I n="edit" style={{ width: 11, height: 11 }} />
                   </button>
@@ -130,10 +132,10 @@ export function Roles() {
             )),
           ])}
           <tr className="grp">
-            <td colSpan={roles.length + 1}>Assigned to</td>
+            <td colSpan={roles.length + 1}>{t('Assigned to')}</td>
           </tr>
           <tr>
-            <td className="sub">Groups · users</td>
+            <td className="sub">{t('Groups · users')}</td>
             {roles.map((r) => (
               <td key={r.id} className="sub">
                 {r.groups} · {r.users}
@@ -144,9 +146,9 @@ export function Roles() {
       </table>
       </div>
       )}
-      <p className="muted" style={{ marginTop: 10 }}>Data access between apps is granted per export on each app and on the Data page.</p>
+      <p className="muted" style={{ marginTop: 10 }}>{t('Data access between apps is granted per export on each app and on the Data page.')}</p>
       <Modal
-        title={edit?.id ? `Edit ${edit.name}` : 'New role'}
+        title={edit?.id ? t('Edit {{name}}', { name: edit.name }) : t('New role')}
         open={!!edit}
         onCancel={() => setEdit(null)}
         width={560}
@@ -154,7 +156,7 @@ export function Roles() {
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
             <div>
               {edit?.id && (
-                <Popconfirm title="Delete this role? It applies to every workspace." okText="Delete" okButtonProps={{ danger: true }} onConfirm={remove}>
+                <Popconfirm title={t('Delete this role? It applies to every workspace.')} okText={t('Delete')} okButtonProps={{ danger: true }} onConfirm={remove}>
                   <button className="btn gh" style={{ color: 'var(--red)' }}>
                     Delete
                   </button>
@@ -177,11 +179,11 @@ export function Roles() {
           <>
             <div className="split" style={{ marginBottom: 14 }}>
               <div className="fld">
-                <label htmlFor="role-name">Name</label>
+                <label htmlFor="role-name">{t('Name')}</label>
                 <Input id="role-name" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} autoFocus />
               </div>
               <div className="fld">
-                <label htmlFor="role-desc">Description</label>
+                <label htmlFor="role-desc">{t('Description')}</label>
                 <Input id="role-desc" value={edit.description} onChange={(e) => setEdit({ ...edit, description: e.target.value })} />
               </div>
             </div>

@@ -10,22 +10,23 @@ import (
 )
 
 type rawManifest struct {
-	Manifest       int        `yaml:"manifest"`
-	Kind           string     `yaml:"kind"`
-	Name           string     `yaml:"name"`
-	Slug           string     `yaml:"slug"`
-	Description    string     `yaml:"description"`
-	Workspace      string     `yaml:"workspace"`
-	Category       string     `yaml:"category"`
-	Color          string     `yaml:"color"`
-	Version        string     `yaml:"version"`
-	Toolchain      string     `yaml:"toolchain"`
-	Agent          string     `yaml:"agent"`
-	Owners         []string   `yaml:"owners"`
-	Connections    yaml.Node  `yaml:"connections"`
-	Sequences      []Sequence `yaml:"sequences"`
-	StateMachines  yaml.Node  `yaml:"state_machines"`
-	Tables         yaml.Node  `yaml:"tables"`
+	Manifest       int                       `yaml:"manifest"`
+	Kind           string                    `yaml:"kind"`
+	Name           string                    `yaml:"name"`
+	Slug           string                    `yaml:"slug"`
+	Description    string                    `yaml:"description"`
+	Labels         map[string]LocalizedLabel `yaml:"labels"`
+	Workspace      string                    `yaml:"workspace"`
+	Category       string                    `yaml:"category"`
+	Color          string                    `yaml:"color"`
+	Version        string                    `yaml:"version"`
+	Toolchain      string                    `yaml:"toolchain"`
+	Agent          string                    `yaml:"agent"`
+	Owners         []string                  `yaml:"owners"`
+	Connections    yaml.Node                 `yaml:"connections"`
+	Sequences      []Sequence                `yaml:"sequences"`
+	StateMachines  yaml.Node                 `yaml:"state_machines"`
+	Tables         yaml.Node                 `yaml:"tables"`
 	Queries        []rawQuery
 	Actions        []rawAction
 	Exports        []rawExport       `yaml:"exports"`
@@ -226,7 +227,7 @@ func Parse(src []byte) (*Manifest, error) {
 		return nil, &ParseError{"invalid YAML: " + strings.TrimPrefix(err.Error(), "yaml: ")}
 	}
 	m := &Manifest{
-		Manifest: raw.Manifest, Kind: raw.Kind, Name: raw.Name, Slug: raw.Slug, Description: strings.TrimSpace(raw.Description),
+		Manifest: raw.Manifest, Kind: raw.Kind, Name: raw.Name, Slug: raw.Slug, Description: strings.TrimSpace(raw.Description), Labels: raw.Labels,
 		Workspace: raw.Workspace, Category: raw.Category, Color: raw.Color, Version: raw.Version, Toolchain: raw.Toolchain, Agent: raw.Agent,
 		Owners: raw.Owners, Connections: []*Connection{}, Imports: raw.Imports, Subscribes: raw.Subscribes, Schedules: raw.Schedules, Links: raw.Links, Search: raw.Search, Cache: raw.Cache, Realtime: raw.Realtime, Uploads: raw.Uploads, Access: raw.Access, Permissions: raw.Permissions,
 		Sequences: raw.Sequences, Tables: []*Table{}, Queries: []*Query{}, Actions: []*Action{},

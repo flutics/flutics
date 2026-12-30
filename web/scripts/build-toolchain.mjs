@@ -40,8 +40,12 @@ for (const [name, spec] of Object.entries(cjs)) {
 }
 writeFileSync(join(tmp, 'antd.js'), `export * from 'antd';\n`);
 writeFileSync(join(tmp, 'icons.js'), `export * from '@ant-design/icons';\n`);
+writeFileSync(join(tmp, 'i18next.js'), `export * from 'i18next';\nexport { default } from 'i18next';\n`);
+writeFileSync(join(tmp, 'react-i18next.js'), `export * from 'react-i18next';\n`);
 entries.antd = join(tmp, 'antd.js');
 entries.icons = join(tmp, 'icons.js');
+entries.i18next = join(tmp, 'i18next.js');
+entries['react-i18next'] = join(tmp, 'react-i18next.js');
 entries.sdk = join(root, 'toolchain', 'sdk.js');
 entries.host = join(root, 'toolchain', 'host.jsx');
 

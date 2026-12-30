@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { Drawer, Form, Input, Popconfirm, Select } from 'antd';
 import { del, get, patch, post, put } from '../api';
@@ -18,6 +19,7 @@ function groupQueryMatches(name: string, query: string): boolean {
 }
 
 export function Groups() {
+  const { t } = useTranslation();
   const { ws, can } = useShell();
   const [searchParams, setSearchParams] = useSearchParams();
   const deepLinkHandled = useRef(false);
@@ -38,11 +40,11 @@ export function Groups() {
       setUsers(u);
       setRoles(r);
     } catch (e: any) {
-      setErr(e.message || 'Could not load groups');
+      setErr(e.message || t('Could not load groups'));
     } finally {
       setLoading(false);
     }
-  }, [ws.slug, can]);
+  }, [ws.slug, can, t]);
   useEffect(() => {
     load();
   }, [load]);
@@ -76,7 +78,7 @@ export function Groups() {
         else if (v.description !== edit.description) await patch(base, { description: v.description });
         if (edit.source !== 'scim') await put(base + '/members', { members: v.members });
         await put(base + '/roles', { roles: v.roles });
-        toast('Group saved');
+        toast(t('Group saved'));
       }
       setEdit(null);
       load();
@@ -100,13 +102,13 @@ export function Groups() {
   return (
     <div className="pg">
       <PageH
-        title="Groups"
-        sub={synced ? 'Synced groups are managed by your identity provider; map them to roles here.' : 'Groups bundle people; roles are bound to groups.'}
+        title={t('Groups')}
+        sub={synced ? t('Synced groups are managed by your identity provider; map them to roles here.') : t('Groups bundle people; roles are bound to groups.')}
         right={
           can('groups:create') && (
             <button className="btn p" onClick={() => open('new')}>
               <I n="plus" />
-              New group
+              {t('New group')}
             </button>
           )
         }
@@ -119,11 +121,11 @@ export function Groups() {
       <table className="tbl">
         <thead>
           <tr>
-            <th>Group</th>
-            <th>Source</th>
-            <th className="num">Members</th>
-            <th>Roles in {ws.name}</th>
-            <th>Last synced</th>
+            <th>{t('Group')}</th>
+            <th>{t('Source')}</th>
+            <th className="num">{t('Members')}</th>
+            <th>{t('Roles in {{workspace}}', { workspace: ws.name })}</th>
+            <th>{t('Last synced')}</th>
             <th></th>
           </tr>
         </thead>
@@ -133,16 +135,16 @@ export function Groups() {
               <td>
                 <b style={{ fontWeight: 550 }}>{g.name}</b>
                 {g.description && <div className="sub">{g.description}</div>}
-                {g.apps?.length ? <div className="sub">Used by: {g.apps.join(', ')}</div> : null}
+                {g.apps?.length ? <div className="sub">{t('Used by:')} {g.apps.join(', ')}</div> : null}
               </td>
               <td>
                 {g.source === 'scim' ? (
                   <span className="tg b">
                     <I n="sync" style={{ width: 11, height: 11 }} />
-                    Synced via SCIM
+                    {t('Synced via SCIM')}
                   </span>
                 ) : (
-                  <span className="tg">Local</span>
+                  <span className="tg">{t('Local')}</span>
                 )}
               </td>
               <td className="num">{g.members.length}</td>
@@ -157,7 +159,7 @@ export function Groups() {
               <td style={{ textAlign: 'right' }}>
                 {can('groups:update') && (
                   <button className="btn sm gh" onClick={() => open(g)}>
-                    Edit
+                    {t('Edit')}
                   </button>
                 )}
               </td>
@@ -165,7 +167,7 @@ export function Groups() {
           ))}
           {groups.length === 0 && (
             <tr className="empty-row">
-              <td colSpan={6}>No groups yet</td>
+              <td colSpan={6}>{t('No groups yet')}</td>
             </tr>
           )}
         </tbody>
@@ -173,7 +175,7 @@ export function Groups() {
       </div>
       )}
       <Drawer
-        title={edit === 'new' ? 'New group' : edit?.name}
+        title={edit === 'new' ? t('New group') : edit?.name}
         open={!!edit}
         onClose={() => setEdit(null)}
         width={420}
@@ -182,43 +184,43 @@ export function Groups() {
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
             <div>
               {edit && edit !== 'new' && !scim && can('groups:delete') && (
-                <Popconfirm title={`Delete ${edit.name}?`} okText="Delete" okButtonProps={{ danger: true }} onConfirm={remove}>
+                <Popconfirm title={t('Delete {{name}}?', { name: edit!.name })} okText={t('Delete')} okButtonProps={{ danger: true }} onConfirm={remove}>
                   <button className="btn gh" style={{ color: 'var(--red)' }}>
-                    Delete
+                    {t('Delete')}
                   </button>
                 </Popconfirm>
               )}
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
               <button className="btn" onClick={() => setEdit(null)}>
-                Cancel
+                {t('Cancel')}
               </button>
               <button className="btn p" onClick={save}>
-                {edit === 'new' ? 'Create group' : 'Save'}
+                {edit === 'new' ? t('Create group') : t('Save')}
               </button>
             </div>
           </div>
         }
       >
         <Form form={form} layout="vertical" requiredMark={false}>
-          <Form.Item name="name" label="Name" rules={[{ required: true }]}>
+          <Form.Item name="name" label={t('Name')} rules={[{ required: true }]}>
             <Input disabled={scim} />
           </Form.Item>
-          <Form.Item name="description" label="Description">
+          <Form.Item name="description" label={t('Description')}>
             <Input />
           </Form.Item>
-          <Form.Item name="members" label="Members" extra={scim ? 'Membership is managed by your identity provider.' : undefined}>
+          <Form.Item name="members" label={t('Members')} extra={scim ? t('Membership is managed by your identity provider.') : undefined}>
             <Select
               mode="multiple"
               disabled={scim}
               showSearch
-              placeholder="Search people by name or email"
+              placeholder={t('Search people by name or email')}
               optionFilterProp="search"
               options={users.map((u) => ({ value: u.id, label: u.name, search: `${u.name} ${u.email}` }))}
             />
           </Form.Item>
-          <Form.Item name="roles" label="Roles">
-            <Select mode="multiple" placeholder="Assign roles" options={roles.map((r) => ({ value: r.id, label: r.name }))} />
+          <Form.Item name="roles" label={t('Roles')}>
+            <Select mode="multiple" placeholder={t('Assign roles')} options={roles.map((r) => ({ value: r.id, label: r.name }))} />
           </Form.Item>
         </Form>
       </Drawer>

@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import i18n from '../i18n';
+import { activeLocale } from '../i18n';
+import { formatDate } from '../locale';
 import { Button, Dropdown, Form, Input, Modal, Select, Tooltip } from 'antd';
 import { del, get, patch, post, put } from '../api';
 import { I } from '../icons';
@@ -15,11 +19,12 @@ export function sourceTag(source: string) {
         SCIM
       </span>
     );
-  if (source === 'sso') return <span className="tg b">SSO</span>;
-  return <span className="tg">Local</span>;
+  if (source === 'sso') return <span className="tg b">{i18n.t('SSO')}</span>;
+  return <span className="tg">{i18n.t('Local')}</span>;
 }
 
 export function Users() {
+  const { t } = useTranslation();
   const { ws, can, me } = useShell();
   const toast = useToast();
   const [users, setUsers] = useState<any[]>([]);
@@ -49,11 +54,11 @@ export function Users() {
       setRoles(r);
       setGroups(g);
     } catch (e: any) {
-      setErr(e.message || 'Could not load users');
+      setErr(e.message || t('Could not load users'));
     } finally {
       setLoading(false);
     }
-  }, [ws.slug, can]);
+  }, [ws.slug, can, t]);
   useEffect(() => {
     load();
   }, [load]);
@@ -110,7 +115,7 @@ export function Users() {
       for (const ch of changes) {
         await put(`/workspaces/${ws.slug}/groups/${ch.id}/members`, { members: ch.members });
       }
-      toast('Groups updated');
+      toast(t('Groups updated'));
       setEditGroups(null);
       load();
     } catch (e: any) {
@@ -130,37 +135,37 @@ export function Users() {
     if (!resetLink) return;
     try {
       await navigator.clipboard.writeText(resetLink.url);
-      toast('Link copied');
+      toast(t('Link copied'));
     } catch {
-      toast('Could not copy the link', 'error');
+      toast(t('Could not copy the link'), 'error');
     }
   };
 
   return (
     <div className="pg wide" style={{ maxWidth: 1180 }}>
       <PageH
-        title="Users"
-        sub={`${users.length} members${scim ? ` · ${scim} provisioned via SCIM` : ''}`}
+        title={t('Users')}
+        sub={t('{{n}} members', { n: users.length }) + (scim ? ` · ${t('{{n}} provisioned via SCIM', { n: scim })}` : '')}
         right={
           <>
-            <Input allowClear aria-label="Search users" placeholder="Search users" style={{ width: 200 }} value={search} onChange={(e) => setSearch(e.target.value)} />
+            <Input allowClear aria-label={t('Search users')} placeholder={t('Search users')} style={{ width: 200 }} value={search} onChange={(e) => setSearch(e.target.value)} />
             {groups.length > 0 && (
               <Select
-                aria-label="Filter by group"
+                aria-label={t('Filter by group')}
                 style={{ width: 160 }}
                 value={groupFilter}
                 onChange={setGroupFilter}
                 options={[
-                  { value: '', label: 'All groups' },
+                  { value: '', label: t('All groups') },
                   ...groups.map((g) => ({ value: g.id, label: g.name })),
-                  { value: '__none', label: 'No group' },
+                  { value: '__none', label: t('No group') },
                 ]}
               />
             )}
             {can('users:create') && (
               <button className="btn p" onClick={() => setAdding(true)}>
                 <I n="plus" />
-                Add user
+                {t('Add user')}
               </button>
             )}
           </>
@@ -174,12 +179,12 @@ export function Users() {
       <table className="tbl">
         <thead>
           <tr>
-            <th>Name</th>
-            <th>Email</th>
-            <th>Groups</th>
-            <th>Role</th>
-            <th>Source</th>
-            <th>Last active</th>
+            <th>{t('Name')}</th>
+            <th>{t('Email')}</th>
+            <th>{t('Groups')}</th>
+            <th>{t('Role')}</th>
+            <th>{t('Source')}</th>
+            <th>{t('Last active')}</th>
             <th></th>
           </tr>
         </thead>
@@ -192,44 +197,44 @@ export function Users() {
               <td className="sub">{u.email}</td>
               <td style={{ whiteSpace: 'normal' }}>{u.groups.map((g: any) => g.name).join(', ') || <span className="sub">—</span>}</td>
               <td>
-                {u.roles?.length ? u.roles.map((r: any) => <span key={r.id} className={'tg' + (r.name === 'Owner' ? ' g' : '')} style={{ marginRight: 4 }}>{r.name}</span>) : <span className="sub">via groups</span>}
-                {u.status !== 'active' && <span className="tg r">suspended</span>}
+                {u.roles?.length ? u.roles.map((r: any) => <span key={r.id} className={'tg' + (r.name === 'Owner' ? ' g' : '')} style={{ marginRight: 4 }}>{r.name}</span>) : <span className="sub">{t('via groups')}</span>}
+                {u.status !== 'active' && <span className="tg r">{t('suspended')}</span>}
               </td>
               <td>{sourceTag(u.source)}</td>
-              <td className="sub">{u.id === me.user.id ? 'Now' : ago(u.last_active_at)}</td>
+              <td className="sub">{u.id === me.user.id ? t('Now') : ago(u.last_active_at)}</td>
               <td style={{ textAlign: 'right' }}>
                 {(can('users:update') || can('users:delete') || instanceAdmin) && u.id !== me.user.id && (
                   <Dropdown
                     trigger={['click']}
                     menu={{
                       items: [
-                        can('users:update') && { key: 'roles', label: 'Change role', onClick: () => setEditRoles(u) },
+                        can('users:update') && { key: 'roles', label: t('Change role'), onClick: () => setEditRoles(u) },
                         can('groups:update') &&
                           can('groups:read') &&
-                          editableGroups.length > 0 && { key: 'groups', label: 'Change groups', onClick: () => setEditGroups(u) },
+                          editableGroups.length > 0 && { key: 'groups', label: t('Change groups'), onClick: () => setEditGroups(u) },
                         instanceAdmin && {
                           key: 'reset',
                           disabled: !canReset(u),
-                          label: canReset(u) ? 'Reset password' : (
-                            <Tooltip title="This user signs in through your identity provider">
-                              <span>Reset password</span>
+                          label: canReset(u) ? t('Reset password') : (
+                            <Tooltip title={t('This user signs in through your identity provider')}>
+                              <span>{t('Reset password')}</span>
                             </Tooltip>
                           ),
                           onClick: () => resetPassword(u),
                         },
                         can('users:update') && u.source !== 'scim' && {
                           key: 'status',
-                          label: u.status === 'active' ? 'Suspend' : 'Reactivate',
+                          label: u.status === 'active' ? t('Suspend') : t('Reactivate'),
                           onClick: () => act(() => patch(`/workspaces/${ws.slug}/users/${u.id}`, { status: u.status === 'active' ? 'suspended' : 'active' }), u.status === 'active' ? `${u.name} suspended` : `${u.name} reactivated`),
                         },
                         can('users:delete') && {
                           key: 'remove',
                           danger: true,
-                          label: 'Remove from workspace',
+                          label: t('Remove from workspace'),
                           onClick: () =>
                             Modal.confirm({
-                              title: `Remove ${u.name}?`,
-                              okText: 'Remove',
+                              title: t('Remove {{name}}?', { name: u.name }),
+                              okText: t('Remove'),
                               okButtonProps: { danger: true },
                               onOk: () => act(() => del(`/workspaces/${ws.slug}/users/${u.id}`), `${u.name} removed`),
                             }),
@@ -245,31 +250,31 @@ export function Users() {
           ))}
           {shown.length === 0 && (
             <tr className="empty-row">
-              <td colSpan={7}>{filterActive ? 'No users match' : 'No members'}</td>
+              <td colSpan={7}>{filterActive ? t('No users match') : t('No members')}</td>
             </tr>
           )}
         </tbody>
       </table>
       </div>
       )}
-      <Modal title="Add user" open={adding} onCancel={() => setAdding(false)} onOk={add} okText="Add user" destroyOnClose>
+      <Modal title={t('Add user')} open={adding} onCancel={() => setAdding(false)} onOk={add} okText={t('Add user')} destroyOnClose>
         <Form form={form} layout="vertical" requiredMark={false} preserve={false}>
-          <Form.Item name="email" label="Email" rules={[{ required: true, type: 'email' }]}>
+          <Form.Item name="email" label={t('Email')} rules={[{ required: true, type: 'email' }]}>
             <Input autoFocus />
           </Form.Item>
-          <Form.Item name="name" label="Name">
+          <Form.Item name="name" label={t('Name')}>
             <Input />
           </Form.Item>
           {!hostedOrg && (
-            <Form.Item name="password" label="Initial password" extra="Leave empty for SSO-only accounts.">
+            <Form.Item name="password" label={t('Initial password')} extra={t('Leave empty for SSO-only accounts.')}>
               <Input.Password autoComplete="new-password" />
             </Form.Item>
           )}
-          <Form.Item name="roles" label="Role">
-            <Select allowClear options={roles.map((r) => ({ value: r.id, label: r.name }))} placeholder="Member" />
+          <Form.Item name="roles" label={t('Role')}>
+            <Select allowClear options={roles.map((r) => ({ value: r.id, label: r.name }))} placeholder={t('Member')} />
           </Form.Item>
           {groups.length > 0 && (
-            <Form.Item name="groups" label="Groups">
+            <Form.Item name="groups" label={t('Groups')}>
               <Select mode="multiple" options={groups.filter((g) => g.source !== 'scim').map((g) => ({ value: g.id, label: g.name }))} />
             </Form.Item>
           )}
@@ -277,7 +282,7 @@ export function Users() {
       </Modal>
       {editRoles && (
         <RolesModal
-          title={`Roles for ${editRoles.name}`}
+          title={t('Roles for {{name}}', { name: editRoles.name })}
           roles={roles}
           value={editRoles.roles.map((r: any) => r.id)}
           onClose={() => setEditRoles(null)}
@@ -286,7 +291,7 @@ export function Users() {
       )}
       {editGroups && (
         <GroupsModal
-          title={`Groups for ${editGroups.name}`}
+          title={t('Groups for {{name}}', { name: editGroups.name })}
           groups={editableGroups}
           value={userEditableGroupIds(editGroups)}
           onClose={() => setEditGroups(null)}
@@ -294,16 +299,16 @@ export function Users() {
         />
       )}
       <Modal
-        title="Enrollment link"
+        title={t('Enrollment link')}
         open={!!enrollLink}
         onCancel={() => setEnrollLink(null)}
-        footer={<Button type="primary" onClick={() => setEnrollLink(null)}>Done</Button>}
+        footer={<Button type="primary" onClick={() => setEnrollLink(null)}>{t('Done')}</Button>}
         destroyOnClose
       >
         {enrollLink && (
           <>
             <div style={{ color: 'var(--tx3)', fontSize: 12, marginBottom: 12 }}>
-              Send this link to {enrollLink.email} so they can sign in with a passkey on the control plane.
+              {t('Send this link to {{email}} so they can sign in with a passkey on the control plane.', { email: enrollLink.email })}
             </div>
             <Input readOnly value={enrollLink.url} onFocus={(e) => e.currentTarget.select()} />
             <Button
@@ -317,13 +322,13 @@ export function Users() {
               }}
               style={{ marginTop: 10 }}
             >
-              Copy link
+              {t('Copy link')}
             </Button>
           </>
         )}
       </Modal>
       <Modal
-        title="Password reset link"
+        title={t('Password reset link')}
         open={!!resetLink}
         onCancel={() => setResetLink(null)}
         footer={<Button type="primary" onClick={() => setResetLink(null)}>Done</Button>}
@@ -332,11 +337,11 @@ export function Users() {
         {resetLink && (
           <>
             <div style={{ color: 'var(--tx3)', fontSize: 12, marginBottom: 12 }}>
-              Send this link to {resetLink.user.email}. It works once, expires {new Date(resetLink.expiresAt).toLocaleString()}, and asks the user to set a new password.
+              {t('Send this link to {{email}}. It works once, expires {{expires}}, and asks the user to set a new password.', { email: resetLink.user.email, expires: formatDate(resetLink.expiresAt, activeLocale(), { dateStyle: 'short', timeStyle: 'short' }) })}
             </div>
             <Input readOnly value={resetLink.url} onFocus={(e) => e.currentTarget.select()} />
             <Button onClick={copyLink} style={{ marginTop: 10 }}>
-              Copy link
+              {t('Copy link')}
             </Button>
           </>
         )}
@@ -346,9 +351,10 @@ export function Users() {
 }
 
 export function RolesModal({ title, roles, value, onClose, onSave }: { title: string; roles: any[]; value: string[]; onClose: () => void; onSave: (ids: string[]) => void }) {
+  const { t } = useTranslation();
   const [v, setV] = useState<string[]>(value);
   return (
-    <Modal title={title} open onCancel={onClose} onOk={() => onSave(v)} okText="Save">
+    <Modal title={title} open onCancel={onClose} onOk={() => onSave(v)} okText={t('Save')}>
       <Select mode="multiple" style={{ width: '100%' }} value={v} onChange={setV} options={roles.map((r) => ({ value: r.id, label: r.name }))} />
     </Modal>
   );
@@ -367,6 +373,7 @@ export function GroupsModal({
   onClose: () => void;
   onSave: (ids: string[]) => Promise<void>;
 }) {
+  const { t } = useTranslation();
   const [v, setV] = useState<string[]>(value);
   const [saving, setSaving] = useState(false);
   const save = async () => {
@@ -378,7 +385,7 @@ export function GroupsModal({
     }
   };
   return (
-    <Modal title={title} open onCancel={onClose} onOk={save} okText="Save" confirmLoading={saving} okButtonProps={{ disabled: saving }}>
+    <Modal title={title} open onCancel={onClose} onOk={save} okText={t('Save')} confirmLoading={saving} okButtonProps={{ disabled: saving }}>
       <Select
         mode="multiple"
         style={{ width: '100%' }}

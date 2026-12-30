@@ -23,7 +23,7 @@ import { handleAppFileMessage } from './shellfile';
 // tabs or pages keeps the app's state. The bridge hands the iframe a short-lived
 // app token and keeps theme and telemetry in sync over postMessage.
 export function AppView({ app, active, focus }: { app: any; active: boolean; focus?: boolean }) {
-  const { ws, me, theme, brandPrimary, openPalette, registerAppChrome } = useShell();
+  const { ws, me, theme, brandPrimary, locale, openPalette, registerAppChrome } = useShell();
   const toast = useToast();
   const loc = useLocation();
   const nav = useNavigate();
@@ -44,6 +44,8 @@ export function AppView({ app, active, focus }: { app: any; active: boolean; foc
   const src = `${contentBase}?v=${encodeURIComponent(app.version)}`;
   const themeRef = useRef(theme);
   themeRef.current = theme;
+  const localeRef = useRef(locale);
+  localeRef.current = locale;
 
   const ready = useRef(false);
   const send = useCallback(
@@ -102,7 +104,7 @@ export function AppView({ app, active, focus }: { app: any; active: boolean; foc
             const r = routeRef.current;
             send({
               type: 'flutics:init', token: t.token, expires_at: t.expires_at, theme: themeRef.current,
-              primary_color: brandPrimary,
+              primary_color: brandPrimary, locale: localeRef.current,
               user: { id: me.user.id, name: me.user.name, email: me.user.email }, workspace: { slug: ws.slug, name: ws.name },
               shell_origin: window.location.origin,
               shell_app_path: shellAppPath,
@@ -189,6 +191,10 @@ export function AppView({ app, active, focus }: { app: any; active: boolean; foc
   useEffect(() => {
     send({ type: 'flutics:theme', theme, primary_color: primaryRef.current });
   }, [theme, brandPrimary, send]);
+
+  useEffect(() => {
+    send({ type: 'flutics:locale', locale });
+  }, [locale, send]);
 
   useEffect(() => {
     if (!active) return;

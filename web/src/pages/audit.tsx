@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
 import { DatePicker, Drawer, Dropdown, Input, Select } from 'antd';
 import { ShellLink } from '../shelllink';
@@ -21,6 +22,7 @@ type Row = {
 };
 
 export function Audit() {
+  const { t } = useTranslation();
   const { ws, path, go } = useShell();
   const { id: routeId } = useParams();
   const [rows, setRows] = useState<Row[] | null>(null);
@@ -62,9 +64,9 @@ export function Audit() {
         setRows(r.items || []);
         setCursor(r.next_cursor ?? null);
       })
-      .catch((e: any) => setErr(e.message || 'Could not load audit log'))
+      .catch((e: any) => setErr(e.message || t('Could not load audit log')))
       .finally(() => setLoading(false));
-  }, [load]);
+  }, [load, t]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -104,26 +106,26 @@ export function Audit() {
   return (
     <div className="pg">
       <PageH
-        title="Audit"
+        title={t('Audit')}
         right={
           <>
-            <Input allowClear placeholder="Actor" style={{ width: 140 }} value={actor} onChange={(e) => setActor(e.target.value)} />
+            <Input allowClear placeholder={t('Actor')} style={{ width: 140 }} value={actor} onChange={(e) => setActor(e.target.value)} />
             <Select style={{ width: 140 }} value={agentOnly ? '1' : ''} onChange={(v) => setAgentOnly(v === '1')} options={[
-              { value: '', label: 'All activity' },
-              { value: '1', label: 'Agent calls' },
+              { value: '', label: t('All activity') },
+              { value: '1', label: t('Agent calls') },
             ]} />
-            <Input allowClear placeholder="Client" style={{ width: 140 }} value={client} onChange={(e) => setClient(e.target.value)} />
-            <Select allowClear placeholder="Event" style={{ width: 200 }} value={event} onChange={setEvent} options={events.map((e) => ({ value: e, label: e }))} />
+            <Input allowClear placeholder={t('Client')} style={{ width: 140 }} value={client} onChange={(e) => setClient(e.target.value)} />
+            <Select allowClear placeholder={t('Event')} style={{ width: 200 }} value={event} onChange={setEvent} options={events.map((e) => ({ value: e, label: e }))} />
             <DatePicker.RangePicker value={range} onChange={(v) => setRange(v)} />
             <Dropdown
               menu={{
                 items: [
                   { key: 'csv', label: 'CSV', onClick: () => exportFmt('csv') },
-                  { key: 'jsonl', label: 'JSON Lines', onClick: () => exportFmt('jsonl') },
+                  { key: 'jsonl', label: t('JSON Lines'), onClick: () => exportFmt('jsonl') },
                 ],
               }}
             >
-              <button type="button" className="btn">Export</button>
+              <button type="button" className="btn">{t('Export')}</button>
             </Dropdown>
           </>
         }
@@ -137,12 +139,12 @@ export function Audit() {
         <table className="tbl">
           <thead>
             <tr>
-              <th style={{ width: 130 }}>Time</th>
-              <th>Actor</th>
-              <th>Event</th>
-              <th>Target</th>
-              <th>IP</th>
-              <th>Correlation</th>
+              <th style={{ width: 130 }}>{t('Time')}</th>
+              <th>{t('Actor')}</th>
+              <th>{t('Event')}</th>
+              <th>{t('Target')}</th>
+              <th>{t('IP')}</th>
+              <th>{t('Correlation')}</th>
             </tr>
           </thead>
           <tbody>
@@ -158,7 +160,7 @@ export function Audit() {
             ))}
             {rows && rows.length === 0 && (
               <tr className="empty-row">
-                <td colSpan={6}>{filtersActive ? 'No entries match these filters' : 'No entries'}</td>
+                <td colSpan={6}>{filtersActive ? t('No entries match these filters') : t('No entries')}</td>
               </tr>
             )}
           </tbody>
@@ -168,24 +170,24 @@ export function Audit() {
       )}
       {cursor != null && !loading && (
         <div style={{ display: 'flex', justifyContent: 'center', marginTop: 12 }}>
-          <button type="button" className="btn sm" onClick={loadMore}>Load more</button>
+          <button type="button" className="btn sm" onClick={loadMore}>{t('Load more')}</button>
         </div>
       )}
       <Drawer open={!!open} onClose={closeDrawer} width={520} title={open?.action}>
         {open && (
           <>
             <dl className="kv" style={{ marginBottom: 16 }}>
-              <dt>Time</dt>
+              <dt>{t('Time')}</dt>
               <dd>{dayjs(open.at).format('YYYY-MM-DD HH:mm:ss')}</dd>
-              <dt>Actor</dt>
+              <dt>{t('Actor')}</dt>
               <dd>{open.actor}</dd>
-              <dt>Event</dt>
+              <dt>{t('Event')}</dt>
               <dd className="mono">{open.action}</dd>
-              <dt>Target</dt>
+              <dt>{t('Target')}</dt>
               <dd>{open.target || '—'}</dd>
-              <dt>IP</dt>
+              <dt>{t('IP')}</dt>
               <dd className="mono">{open.ip || '—'}</dd>
-              <dt>Correlation</dt>
+              <dt>{t('Correlation')}</dt>
               <dd className="mono">{open.correlation_id || '—'}</dd>
             </dl>
             <pre className="mono" style={{ fontSize: 11, whiteSpace: 'pre-wrap', margin: 0 }}>{JSON.stringify(open, null, 2)}</pre>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
 import { ShellLink } from '../shelllink';
 import { Button, Drawer, Modal, Popconfirm, Select, Switch, Table, Tag } from 'antd';
@@ -7,9 +8,10 @@ import { type AppSchedule, listAppSchedules, runAppScheduleNow, scheduleStatusCo
 import { I } from '../icons';
 import { useShell } from '../shell';
 import { AppIcon, STATUS_TAG, Vis, ago, copy, fmtDate, useToast } from '../util';
+import { localizeApp } from '../locale';
 
 export function useAppDetail(slug: string | undefined, enabled = true) {
-  const { ws } = useShell();
+  const { ws, locale } = useShell();
   const [app, setApp] = useState<any>(null);
   const [grants, setGrants] = useState<Record<string, any>>({});
   const [err, setErr] = useState('');
@@ -17,12 +19,12 @@ export function useAppDetail(slug: string | undefined, enabled = true) {
     if (!slug) return;
     try {
       const [a, g] = await Promise.all([get(`/w/${ws.slug}/apps/${slug}`), get(`/workspaces/${ws.slug}/grants`).catch(() => [])]);
-      setApp(a);
+      setApp(localizeApp(a, locale));
       setGrants(Object.fromEntries(g.map((x: any) => [x.id, x])));
     } catch (e: any) {
       setErr(e.message);
     }
-  }, [ws.slug, slug]);
+  }, [ws.slug, slug, locale]);
   useEffect(() => {
     if (enabled) load();
   }, [load, enabled]);
@@ -468,13 +470,14 @@ const TABS: [string, string][] = [
 ];
 
 export function AppDetailBody({ app, grants, reload, initialTab = 'overview' }: { app: any; grants: Record<string, any>; reload: () => void; initialTab?: string }) {
+  const { t } = useTranslation();
   const [tab, setTab] = useState(initialTab);
   return (
     <>
       <div className="stabs">
         {TABS.map(([k, l]) => (
           <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
-            {l}
+            {t(l)}
             {k === 'sharing' && app.exports.length + app.imports.length > 0 && <span className="tg" style={{ marginLeft: 6 }}>{app.exports.length + app.imports.length}</span>}
           </button>
         ))}
@@ -488,6 +491,7 @@ export function AppDetailBody({ app, grants, reload, initialTab = 'overview' }: 
 }
 
 export function AppDetailPage() {
+  const { t } = useTranslation();
   const { slug } = useParams();
   const { ws, can, isFavorite, toggleFavorite, reloadApps, go, me } = useShell();
   const toast = useToast();
@@ -514,14 +518,14 @@ export function AppDetailPage() {
           <div>
             <h1 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               {app.name} <span className="tg">v{app.version}</span>
-              {app.kind === 'dataset' && <span className="tg b">dataset</span>}
+              {app.kind === 'dataset' && <span className="tg b">{t('dataset')}</span>}
             </h1>
             <p>{app.description}</p>
           </div>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           {canDelete && (
-            <Popconfirm title={`Delete ${app.name}?`} description="Drops its schema and data." okText="Delete" okButtonProps={{ danger: true }} onConfirm={remove}>
+            <Popconfirm title={t('Delete {{name}}?', { name: app.name })} description={t('Drops its schema and data.')} okText={t('Delete')} okButtonProps={{ danger: true }} onConfirm={remove}>
               <button className="btn gh" style={{ color: 'var(--red)' }}>
                 <I n="trash" />
               </button>
@@ -529,7 +533,7 @@ export function AppDetailPage() {
           )}
           <button className="btn" onClick={() => toggleFavorite('app', app.slug)}>
             <I n="pin" />
-            {fav ? 'Pinned' : 'Pin'}
+            {fav ? t('Pinned') : t('Pin')}
           </button>
           {app.kind === 'app' ? (
             <ShellLink className="btn p" to={`/w/${ws.slug}/apps/${app.slug}`}>
