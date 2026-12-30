@@ -317,10 +317,19 @@ export function Shell({ me: initialMe, onTheme, onBranding }: { me: Me; onTheme:
   );
   const setLocalePref = useCallback(
     (next: Locale | '') => {
-      setLocale(resolveLocale(next, browserLanguages()));
-      put('/me/prefs', { theme: themePref, locale: next }).catch(() => {});
+      const resolved = resolveLocale(next, browserLanguages());
+      applyLocale(resolved);
+      setLocale(resolved);
+      setMe((prev) => ({ ...prev, prefs: { ...prev.prefs, locale: next } }));
+      put('/me/prefs', { theme: themePref, locale: next }).catch(() => {
+        const previous = me.prefs?.locale || '';
+        setMe((prev) => ({ ...prev, prefs: { ...prev.prefs, locale: previous } }));
+        const back = resolveLocale(previous, browserLanguages());
+        applyLocale(back);
+        setLocale(back);
+      });
     },
-    [themePref],
+    [themePref, me.prefs?.locale],
   );
 
   useEffect(() => {

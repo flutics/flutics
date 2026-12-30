@@ -27,6 +27,7 @@ describe('i18n catalogs', () => {
     assert.notEqual(formatNumber(1234.5, 'pt-BR'), formatNumber(1234.5, 'en'));
     assert.match(formatCurrency(1234.5, 'BRL', 'pt-BR'), /R\$/);
     assert.notEqual(formatDate('2026-01-15', 'pt-BR'), formatDate('2026-01-15', 'en'));
+    assert.match(formatDate('2026-01-15', 'en', { month: 'long', day: 'numeric', timeZone: 'America/Sao_Paulo' }), /15/);
   });
 
   it('picks localized manifest labels with fallback', () => {

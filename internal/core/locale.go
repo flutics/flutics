@@ -1,6 +1,10 @@
 package core
 
-import "strings"
+import (
+	"sort"
+	"strconv"
+	"strings"
+)
 
 const (
 	LocaleEnglish          = "en"
@@ -16,14 +20,38 @@ func ResolveLocale(pref, acceptLanguage string) string {
 	return LocaleFromAcceptLanguage(acceptLanguage)
 }
 
-// LocaleFromAcceptLanguage returns the first supported tag in the header.
+// LocaleFromAcceptLanguage picks the highest-weighted supported tag in the
+// header (q=0 excludes a tag).
 func LocaleFromAcceptLanguage(header string) string {
-	for _, part := range strings.Split(header, ",") {
-		tag := strings.ToLower(strings.TrimSpace(strings.SplitN(part, ";", 2)[0]))
-		if tag == "pt" || strings.HasPrefix(tag, "pt-") || strings.HasPrefix(tag, "pt_") {
+	type candidate struct {
+		tag string
+		q   float64
+		i   int
+	}
+	var list []candidate
+	for i, part := range strings.Split(header, ",") {
+		bits := strings.Split(part, ";")
+		tag := strings.ToLower(strings.TrimSpace(bits[0]))
+		q := 1.0
+		for _, p := range bits[1:] {
+			p = strings.TrimSpace(p)
+			if strings.HasPrefix(p, "q=") {
+				if v, err := strconv.ParseFloat(strings.TrimPrefix(p, "q="), 64); err == nil {
+					q = v
+				}
+			}
+		}
+		if q <= 0 {
+			continue
+		}
+		list = append(list, candidate{tag: tag, q: q, i: i})
+	}
+	sort.SliceStable(list, func(i, j int) bool { return list[i].q > list[j].q })
+	for _, c := range list {
+		if c.tag == "pt" || strings.HasPrefix(c.tag, "pt-") || strings.HasPrefix(c.tag, "pt_") {
 			return LocalePortugueseBrazil
 		}
-		if tag == "en" || strings.HasPrefix(tag, "en-") || strings.HasPrefix(tag, "en_") {
+		if c.tag == "en" || strings.HasPrefix(c.tag, "en-") || strings.HasPrefix(c.tag, "en_") {
 			return LocaleEnglish
 		}
 	}

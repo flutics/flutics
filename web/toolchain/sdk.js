@@ -70,6 +70,7 @@ window.addEventListener('message', (ev) => {
       state.theme = m.theme === 'dark' ? 'dark' : 'light';
       state.primaryColor = m.primary_color || null;
       state.locale = m.locale === 'pt-BR' ? 'pt-BR' : 'en';
+      if (typeof document !== 'undefined') document.documentElement.lang = state.locale;
       if (m.api_url) cfg.api = String(m.api_url).replace(/\/$/, '');
       routeState.shellOrigin = m.shell_origin || '';
       routeState.shellAppPath = m.shell_app_path || '';
@@ -93,6 +94,7 @@ window.addEventListener('message', (ev) => {
       break;
     case 'flutics:locale':
       state.locale = m.locale === 'pt-BR' ? 'pt-BR' : 'en';
+      if (typeof document !== 'undefined') document.documentElement.lang = state.locale;
       emit();
       break;
   }
@@ -549,7 +551,8 @@ function resolveIntlLocale(locale) {
 /** Format a date with Intl for the active app locale (or an explicit locale). */
 export function formatDate(value, opts = { month: 'short', day: 'numeric', year: 'numeric' }, locale = state.locale) {
   if (value == null || value === '') return '—';
-  return new Date(value).toLocaleDateString(resolveIntlLocale(locale), opts);
+  const dateOnly = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+  return new Date(value).toLocaleDateString(resolveIntlLocale(locale), dateOnly ? { ...opts, timeZone: 'UTC' } : opts);
 }
 
 /** Format a number with Intl for the active app locale. */
@@ -724,6 +727,7 @@ export function ChartView({ rows = [], type = 'bar', x, y, height = 200, color, 
 export function Chart({ query: id, args, ...view }) {
   const { rows, loading, error } = useQuery(id, args);
   const theme = useTheme();
+  useLocale();
   const primary = usePrimaryColor();
   if (error) return createElement('div', { role: 'alert', style: { color: '#cf1322' } }, error.message || 'Failed to load');
   if (loading && !rows.length) return createElement('div', { 'aria-busy': 'true', style: { opacity: 0.6, padding: 12 } }, 'Loading…');
@@ -758,6 +762,7 @@ export function Metric({ metric, by, time, where, limit, ...view }) {
   const group_by = by ? [].concat(by) : [];
   const { data, rows, loading, error } = useQuery('metrics.query', { metrics: [metric], group_by, time, where, limit });
   const theme = useTheme();
+  useLocale();
   const primary = usePrimaryColor();
   if (error) return createElement('div', { role: 'alert', style: { color: '#cf1322' } }, error.message || 'Failed to load');
   if (loading && !rows.length) return createElement('div', { 'aria-busy': 'true', style: { opacity: 0.6, padding: 12 } }, 'Loading…');

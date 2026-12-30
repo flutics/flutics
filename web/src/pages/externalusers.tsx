@@ -48,7 +48,7 @@ export function ExternalUsers() {
 
   const revoke = (inv: PendingInvite) => {
     Modal.confirm({
-      title: `Revoke invite for ${inv.email}?`,
+      title: t('Revoke invite for {{email}}?', { email: inv.email }),
       okText: t('Revoke'),
       okButtonProps: { danger: true },
       onOk: async () => {
@@ -56,7 +56,7 @@ export function ExternalUsers() {
         setRevoking(inv.id);
         try {
           await del(`/workspaces/${ws.slug}/external-invites/${inv.id}`);
-          toast(`Revoked ${inv.email}`);
+          toast(t('Revoked {{email}}', { email: inv.email }));
           await load();
         } catch (e: any) {
           toast(e.message, 'error');
@@ -141,16 +141,16 @@ export function ExternalUsers() {
       )}
       <Modal title={t('Invite external user')} open={adding} onOk={invite} onCancel={() => setAdding(false)} destroyOnClose>
         <Form form={form} layout="vertical">
-          <Form.Item name="email" label="Email" rules={[{ required: true, type: 'email' }]}>
+          <Form.Item name="email" label={t('Email')} rules={[{ required: true, type: 'email' }]}>
             <Input />
           </Form.Item>
-          <Form.Item name="name" label="Name">
+          <Form.Item name="name" label={t('Name')}>
             <Input />
           </Form.Item>
-          <Form.Item name="password" label="Password (optional)">
+          <Form.Item name="password" label={t('Password (optional)')}>
             <Input.Password />
           </Form.Item>
-          <Form.Item name="apps" label="App slugs">
+          <Form.Item name="apps" label={t('App slugs')}>
             <Input placeholder={apps.map((a) => a.slug).join(', ')} />
           </Form.Item>
         </Form>
@@ -161,7 +161,7 @@ export function ExternalUsers() {
         onCancel={() => setInviteToken(null)}
         footer={
           <button type="button" className="btn p" onClick={() => setInviteToken(null)}>
-            Done
+            {t('Done')}
           </button>
         }
         destroyOnClose
@@ -178,7 +178,7 @@ export function ExternalUsers() {
                 .catch(() => toast(t('Copy failed. Select the text and copy it manually.'), 'error'))
             }
           >
-            Copy link
+            {t('Copy link')}
           </button>
         </div>
       </Modal>

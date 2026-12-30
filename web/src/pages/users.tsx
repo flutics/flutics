@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '../i18n';
+import { activeLocale } from '../i18n';
+import { formatDate } from '../locale';
 import { Button, Dropdown, Form, Input, Modal, Select, Tooltip } from 'antd';
 import { del, get, patch, post, put } from '../api';
 import { I } from '../icons';
@@ -56,7 +58,7 @@ export function Users() {
     } finally {
       setLoading(false);
     }
-  }, [ws.slug, can]);
+  }, [ws.slug, can, t]);
   useEffect(() => {
     load();
   }, [load]);
@@ -272,7 +274,7 @@ export function Users() {
             <Select allowClear options={roles.map((r) => ({ value: r.id, label: r.name }))} placeholder={t('Member')} />
           </Form.Item>
           {groups.length > 0 && (
-            <Form.Item name="groups" label="Groups">
+            <Form.Item name="groups" label={t('Groups')}>
               <Select mode="multiple" options={groups.filter((g) => g.source !== 'scim').map((g) => ({ value: g.id, label: g.name }))} />
             </Form.Item>
           )}
@@ -280,7 +282,7 @@ export function Users() {
       </Modal>
       {editRoles && (
         <RolesModal
-          title={`Roles for ${editRoles.name}`}
+          title={t('Roles for {{name}}', { name: editRoles.name })}
           roles={roles}
           value={editRoles.roles.map((r: any) => r.id)}
           onClose={() => setEditRoles(null)}
@@ -289,7 +291,7 @@ export function Users() {
       )}
       {editGroups && (
         <GroupsModal
-          title={`Groups for ${editGroups.name}`}
+          title={t('Groups for {{name}}', { name: editGroups.name })}
           groups={editableGroups}
           value={userEditableGroupIds(editGroups)}
           onClose={() => setEditGroups(null)}
@@ -306,7 +308,7 @@ export function Users() {
         {enrollLink && (
           <>
             <div style={{ color: 'var(--tx3)', fontSize: 12, marginBottom: 12 }}>
-              Send this link to {enrollLink.email} so they can sign in with a passkey on the control plane.
+              {t('Send this link to {{email}} so they can sign in with a passkey on the control plane.', { email: enrollLink.email })}
             </div>
             <Input readOnly value={enrollLink.url} onFocus={(e) => e.currentTarget.select()} />
             <Button
@@ -320,7 +322,7 @@ export function Users() {
               }}
               style={{ marginTop: 10 }}
             >
-              Copy link
+              {t('Copy link')}
             </Button>
           </>
         )}
@@ -335,11 +337,11 @@ export function Users() {
         {resetLink && (
           <>
             <div style={{ color: 'var(--tx3)', fontSize: 12, marginBottom: 12 }}>
-              Send this link to {resetLink.user.email}. It works once, expires {new Date(resetLink.expiresAt).toLocaleString()}, and asks the user to set a new password.
+              {t('Send this link to {{email}}. It works once, expires {{expires}}, and asks the user to set a new password.', { email: resetLink.user.email, expires: formatDate(resetLink.expiresAt, activeLocale(), { dateStyle: 'short', timeStyle: 'short' }) })}
             </div>
             <Input readOnly value={resetLink.url} onFocus={(e) => e.currentTarget.select()} />
             <Button onClick={copyLink} style={{ marginTop: 10 }}>
-              Copy link
+              {t('Copy link')}
             </Button>
           </>
         )}

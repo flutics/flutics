@@ -329,7 +329,7 @@ function ShareDialog({ open, onClose, ws, target }: { open: boolean; onClose: ()
             />
           )}
           <button className="btn p" disabled={busy || (kind !== 'public' && !subject)} onClick={grant}>
-            Grant
+            {t('Grant')}
           </button>
         </div>
         <div className="mini">
@@ -344,7 +344,7 @@ function ShareDialog({ open, onClose, ws, target }: { open: boolean; onClose: ()
                 <span style={{ flex: 1 }}>{s.subject_name || (s.subject_type === 'public' ? t('Public link') : s.subject_type)}</span>
                 <span className="tg">{s.level || 'link'}</span>
                 <button className="btn sm gh" onClick={() => revoke(s.id)}>
-                  Revoke
+                  {t('Revoke')}
                 </button>
               </div>
             ))

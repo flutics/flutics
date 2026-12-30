@@ -23,7 +23,7 @@ export function ResetPassword({ mode }: { mode: 'light' | 'dark' }) {
         applyInstanceBranding(b, t('Reset password'), mode === 'dark');
       })
       .catch(() => applyInstanceBranding(undefined, t('Reset password'), mode === 'dark'));
-  }, [mode]);
+  }, [mode, t]);
 
   useEffect(() => {
     if (!token) {
@@ -38,7 +38,7 @@ export function ResetPassword({ mode }: { mode: 'light' | 'dark' }) {
       })
       .catch((e: any) => setErr(e.message))
       .finally(() => setChecking(false));
-  }, [token]);
+  }, [token, t]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();

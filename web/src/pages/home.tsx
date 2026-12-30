@@ -4,6 +4,7 @@ import type { TFunction } from 'i18next';
 import { get } from '../api';
 import { I } from '../icons';
 import { useShell } from '../shell';
+import { localizeApp } from '../locale';
 import { PageH, ShellLoading, ago } from '../util';
 import { ShellLink } from '../shelllink';
 import { AppCard } from './catalog';
@@ -56,6 +57,7 @@ type SharedRow = {
   app_id: string;
   slug: string;
   name: string;
+  labels?: Record<string, { name?: string; description?: string }>;
   kind: string;
   color?: string;
   version?: string;
@@ -85,7 +87,7 @@ function activitySentence(action: string, target: string, t: TFunction) {
 
 export function Home() {
   const { t } = useTranslation();
-  const { me, ws, apps, sidebar, can, canOrg, path, openPalette, newApp } = useShell();
+  const { me, ws, apps, sidebar, can, canOrg, path, openPalette, newApp, locale } = useShell();
   const [activity, setActivity] = useState<{ icon: string; text: string; who: string; at: string }[]>([]);
   const [activityLoading, setActivityLoading] = useState(true);
   const [folders, setFolders] = useState<FolderRow[]>([]);
@@ -234,14 +236,16 @@ export function Home() {
         <ShellLoading rows={2} />
       ) : shared.length ? (
         <div className="cards" style={{ marginBottom: 18 }}>
-          {shared.map((s) => (
+          {shared.map((s) => {
+            const shown = localizeApp(s, locale);
+            return (
             <div className="ac" key={s.app_id}>
               <div className="row1">
                 <span className="ai" style={{ background: s.color || '#64748b' }}>
-                  {s.name?.[0]?.toUpperCase()}
+                  {shown.name?.[0]?.toUpperCase()}
                 </span>
                 <div style={{ minWidth: 0 }}>
-                  <div className="t">{s.name}</div>
+                  <div className="t">{shown.name}</div>
                   <div className="o">
                     <span className="tg">{t('From {{source}}', { source: s.via_name || s.workspace })}</span> · {s.level === 'viewer' ? t('Viewer') : s.level}
                   </div>
@@ -257,7 +261,8 @@ export function Home() {
                 ) : null}
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       ) : (
         <div className="empty" style={{ marginBottom: 18 }}>

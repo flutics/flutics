@@ -40,7 +40,7 @@ function OrgTeams() {
     } finally {
       setLoading(false);
     }
-  }, [me?.workspaces]);
+  }, [me?.workspaces, t]);
 
   useEffect(() => {
     load();

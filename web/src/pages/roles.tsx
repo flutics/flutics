@@ -30,7 +30,7 @@ export function Roles() {
     } finally {
       setLoading(false);
     }
-  }, [ws.slug]);
+  }, [ws.slug, t]);
   useEffect(() => {
     load();
   }, [load]);

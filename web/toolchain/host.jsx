@@ -6,7 +6,7 @@ import { createRoot } from 'react-dom/client';
 import { App as AntApp, ConfigProvider, theme as antTheme } from 'antd';
 import enUS from 'antd/locale/en_US';
 import ptBR from 'antd/locale/pt_BR';
-import { config, ready, useLocale, usePrimaryColor, useTheme } from './sdk.js';
+import { config, getLocale, ready, useLocale, usePrimaryColor, useTheme } from './sdk.js';
 
 const FONT = 'ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif';
 
@@ -85,6 +85,7 @@ function Host({ Component }) {
 async function main() {
   const el = document.getElementById('root');
   await ready();
+  document.documentElement.lang = getLocale();
   let mod;
   try {
     mod = await import(config.bundle);
@@ -94,7 +95,7 @@ async function main() {
     return;
   }
   if (typeof mod.mount === 'function') {
-    mod.mount(el, { config });
+    mod.mount(el, { config, locale: getLocale() });
     return;
   }
   const Component = mod.default;

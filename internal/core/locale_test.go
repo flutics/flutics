@@ -10,6 +10,9 @@ func TestResolveLocale(t *testing.T) {
 		{"", "pt-BR,pt;q=0.9,en;q=0.8", "pt-BR"},
 		{"", "fr-FR,pt;q=0.9", "pt-BR"},
 		{"", "en-US,en;q=0.9", "en"},
+		{"", "en;q=0.1, pt-BR;q=0.9", "pt-BR"},
+		{"", "pt-BR;q=0, en;q=0.8", "en"},
+		{"", "pt-BR;q=0", "en"},
 		{"en", "pt-BR,pt;q=0.9", "en"},
 		{"pt-BR", "en-US", "pt-BR"},
 	}

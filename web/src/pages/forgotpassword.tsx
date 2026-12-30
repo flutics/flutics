@@ -19,7 +19,7 @@ export function ForgotPassword({ mode }: { mode: 'light' | 'dark' }) {
         applyInstanceBranding(b, t('Forgot password'), mode === 'dark');
       })
       .catch(() => applyInstanceBranding(undefined, t('Forgot password'), mode === 'dark'));
-  }, [mode]);
+  }, [mode, t]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();

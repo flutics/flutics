@@ -50,7 +50,7 @@ export function Events() {
       })
       .catch((e: any) => setErr(e.message || t('Could not load events')))
       .finally(() => setLoading(false));
-  }, [query]);
+  }, [query, t]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -135,7 +135,7 @@ export function Events() {
               <dt>{t('Event ID')}</dt>
               <dd className="mono">{open.id}</dd>
               <dt>{t('Time')}</dt>
-              <dd>{new Date(open.created_at).toLocaleString()}</dd>
+              <dd>{fmtDate(open.created_at)}</dd>
               <dt>{t('App')}</dt>
               <dd>{open.app_name || open.app || '—'}</dd>
               <dt>{t('Actor')}</dt>

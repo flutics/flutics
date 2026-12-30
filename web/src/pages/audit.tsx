@@ -66,7 +66,7 @@ export function Audit() {
       })
       .catch((e: any) => setErr(e.message || t('Could not load audit log')))
       .finally(() => setLoading(false));
-  }, [load]);
+  }, [load, t]);
 
   useEffect(() => {
     const t = setTimeout(() => {

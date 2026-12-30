@@ -19,7 +19,7 @@ export function AcceptInvite({ mode }: { mode: 'light' | 'dark' }) {
         applyInstanceBranding(b, t('Accept invite'), mode === 'dark');
       })
       .catch(() => applyInstanceBranding(undefined, t('Accept invite'), mode === 'dark'));
-  }, [mode]);
+  }, [mode, t]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();

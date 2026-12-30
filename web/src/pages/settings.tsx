@@ -943,7 +943,7 @@ function DataRetention() {
       const v = await del('/admin/settings/retention');
       setView(v);
       setCfg(v.config);
-      toast('Using server defaults');
+      toast(i18n.t('Using server defaults'));
     } catch (e: any) {
       toast(e.message, 'error');
     } finally {
@@ -954,15 +954,15 @@ function DataRetention() {
     <div className="panel" style={{ maxWidth: 620 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <h3>{i18n.t('Data retention')}</h3>
-        <span className="tg">{view.source === 'env' ? 'Server defaults' : 'Saved setting'}</span>
+        <span className="tg">{view.source === 'env' ? i18n.t('Server defaults') : i18n.t('Saved setting')}</span>
       </div>
       <p className="ds">{i18n.t('Daily purge of platform events, webhook delivery log, and audit history. Sessions expire on their own TTL.')}</p>
       {view.updated_at && (
         <dl className="kv" style={{ margin: '12px 0' }}>
-          <dt>Updated</dt>
+          <dt>{i18n.t('Updated')}</dt>
           <dd>
             {ago(view.updated_at)}
-            {view.updated_by ? ` by ${view.updated_by}` : ''}
+            {view.updated_by ? ` ${i18n.t('by {{name}}', { name: view.updated_by })}` : ''}
           </dd>
         </dl>
       )}
@@ -1052,25 +1052,25 @@ function Storage() {
     run('reset', async () => {
       apply(await del('/admin/settings/storage'));
       setTest(null);
-      toast('Using server configuration');
+      toast(i18n.t('Using server configuration'));
     });
   const secretPh = (k: string) => (view.secrets[k]?.set ? (view.secrets[k].hint ? `${view.secrets[k].hint} · stored encrypted` : '•••••••• · stored encrypted') : '');
   return (
     <div className="panel" style={{ maxWidth: 620 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <h3>{i18n.t('Storage')}</h3>
-        <span className="tg">{view.source === 'env' ? 'Server configuration' : 'Saved setting'}</span>
+        <span className="tg">{view.source === 'env' ? i18n.t('Server configuration') : i18n.t('Saved setting')}</span>
       </div>
       <p className="ds">{i18n.t('App bundles and assets')}</p>
       <dl className="kv" style={{ margin: '12px 0' }}>
-        <dt>Active</dt>
+        <dt>{i18n.t('Active')}</dt>
         <dd className="mono">{view.active}</dd>
         {view.updated_at && (
           <>
-            <dt>Updated</dt>
+            <dt>{i18n.t('Updated')}</dt>
             <dd>
               {ago(view.updated_at)}
-              {view.updated_by ? ` by ${view.updated_by}` : ''}
+              {view.updated_by ? ` ${i18n.t('by {{name}}', { name: view.updated_by })}` : ''}
             </dd>
           </>
         )}
@@ -1082,9 +1082,9 @@ function Storage() {
         <Seg
           value={cfg.kind === 's3' || cfg.kind === 'postgres' ? cfg.kind : 'local'}
           options={[
-            ['local', 'Local filesystem'],
-            ['s3', 'S3-compatible'],
-            ['postgres', 'Database'],
+            ['local', i18n.t('Local filesystem')],
+            ['s3', i18n.t('S3-compatible')],
+            ['postgres', i18n.t('Database')],
           ]}
           onChange={(k) => {
             setCfg({ ...cfg, kind: k });
@@ -1109,7 +1109,7 @@ function Storage() {
           </div>
           <div className="fld" style={{ gridColumn: '1 / -1' }}>
             <label>{i18n.t('Endpoint')}</label>
-            <Input placeholder="Amazon S3" value={s3.endpoint} onChange={(e) => setS3({ endpoint: e.target.value })} />
+            <Input placeholder={i18n.t('Amazon S3')} value={s3.endpoint} onChange={(e) => setS3({ endpoint: e.target.value })} />
           </div>
           <div className="fld">
             <label>{i18n.t('Access key ID')}</label>
@@ -1121,7 +1121,7 @@ function Storage() {
           </div>
           <div className="fld">
             <label>{i18n.t('Key prefix')}</label>
-            <Input placeholder="None" value={s3.prefix} onChange={(e) => setS3({ prefix: e.target.value })} />
+            <Input placeholder={i18n.t('None')} value={s3.prefix} onChange={(e) => setS3({ prefix: e.target.value })} />
           </div>
           <div className="srow" style={{ border: 0, padding: '18px 0 0' }}>
             <div className="l">
@@ -1133,20 +1133,20 @@ function Storage() {
       )}
       {test && (
         <div className={'tg ' + (test.ok ? 'g' : 'r')} style={{ display: 'block', whiteSpace: 'normal', padding: '8px 10px', margin: '4px 0 12px', lineHeight: 1.45 }}>
-          {test.ok ? `Connected to ${test.backend} · ${Math.round(test.ms)} ms` : test.error}
+          {test.ok ? i18n.t('Connected to {{backend}} · {{ms}} ms', { backend: test.backend, ms: Math.round(test.ms) }) : test.error}
         </div>
       )}
       <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
         {view.source === 'settings' && (
           <button className="btn gh" disabled={!!busy} onClick={reset} style={{ marginRight: 'auto' }}>
-            Use server configuration
+            {i18n.t('Use server configuration')}
           </button>
         )}
         <button className="btn" disabled={!!busy} onClick={doTest}>
-          {busy === 'test' ? 'Testing…' : 'Test connection'}
+          {busy === 'test' ? i18n.t('Testing…') : i18n.t('Test connection')}
         </button>
         <button className="btn p" disabled={!!busy} onClick={save}>
-          {busy === 'save' ? 'Saving…' : 'Save'}
+          {busy === 'save' ? i18n.t('Saving…') : i18n.t('Save')}
         </button>
       </div>
     </div>
@@ -1604,14 +1604,14 @@ function WorkspaceGeneralAdmin() {
         {preview?.icon_url && <span style={{ fontSize: 12, color: 'var(--tx3)' }}>{i18n.t('Current icon set')}</span>}
       </div>
       <button type="button" className="btn p" onClick={saveBranding} style={{ marginTop: 8 }}>
-        Save appearance
+        {i18n.t('Save appearance')}
       </button>
       <div className="srow" style={{ marginTop: 16 }}>
         <div className="l">
           <b>{i18n.t('Export workspace data')}</b>
         </div>
         <button type="button" className="btn" disabled={exportBusy} onClick={exportWorkspaceData}>
-          {exportBusy ? 'Exporting…' : 'Export'}
+          {exportBusy ? i18n.t('Exporting…') : i18n.t('Export')}
         </button>
       </div>
       {exportErr ? <ShellErr message={exportErr} /> : null}

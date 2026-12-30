@@ -44,7 +44,7 @@ export function Groups() {
     } finally {
       setLoading(false);
     }
-  }, [ws.slug, can]);
+  }, [ws.slug, can, t]);
   useEffect(() => {
     load();
   }, [load]);

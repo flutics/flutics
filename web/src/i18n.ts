@@ -4,9 +4,11 @@ import en from './locales/en';
 import ptBR from './locales/pt-BR';
 import { browserLanguages, resolveLocale, type Locale } from './locale';
 
+const initialLocale = resolveLocale(undefined, browserLanguages());
+if (typeof document !== 'undefined') document.documentElement.lang = initialLocale;
 void i18next.use(initReactI18next).init({
   resources: { en: { translation: en }, 'pt-BR': { translation: ptBR } },
-  lng: resolveLocale(undefined, browserLanguages()),
+  lng: initialLocale,
   fallbackLng: 'en',
   supportedLngs: ['en', 'pt-BR'],
   keySeparator: false,
