@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.12.1 — 2026-12-30
+
 ### Fixed
 - **Sealed secrets:** a legacy (unprefixed) sealed value whose first byte happened to equal the version marker could not be opened (about 1 in 256); grant listings now have a stable order.
 - **App events:** subscribers can publish before an emitter exists for that type; the first emitter publish is checked against pending subscribers so incompatible schemas still fail with **422**.
