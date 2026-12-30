@@ -235,7 +235,7 @@ dispatch-only and runs three parallel jobs:
 
 | Job | Checks |
 | --- | --- |
-| **Go** | `go build`, `go vet`, `go test ./...` against a Postgres 17 service (`FLUTICS_TEST_DATABASE_URL`; fails if any test skips), `govulncheck` |
+| **Go** | `go build`, `go vet`, `go test ./...` via `scripts/test-db.sh` against the shared test Postgres (`scripts/testpg-up.sh`; fails if any test skips), `govulncheck` |
 | **Web** | `npm ci`, `npm run build`, plans-app typecheck, `build-content.py --check` (generated `src/content.ts` matches `plans/*.html`), `npm audit --omit=dev --audit-level=high` |
 | **Container** | `docker build`, Trivy image scan (fail on fixable HIGH/CRITICAL), CycloneDX SBOM uploaded as a workflow artifact |
 
@@ -246,7 +246,7 @@ digest.
 
 | Workflow | Trigger | What it does |
 | --- | --- | --- |
-| [`go.yml`](.github/workflows/go.yml) | every PR and `main` push | `go vet ./...` and `go test ./... -count=1` with a Postgres 16 service (`FLUTICS_TEST_DATABASE_URL`) |
+| [`go.yml`](.github/workflows/go.yml) | every PR and `main` push | `go vet ./...` and `scripts/test-db.sh` (every package, test Postgres from `scripts/testpg-up.sh`, fails on database skips) |
 | [`migrations.yml`](.github/workflows/migrations.yml) | `internal/db/**` changes | Postgres 16 migration integration and server `-migrate` smoke |
 | [`pr-image.yml`](.github/workflows/pr-image.yml) | pull request | Builds the server image (`Dockerfile`), then the all-in-one image (`Dockerfile.aio`) `FROM` it, smoke-testing each with `scripts/e2e-docker.sh`, and for same-repo PRs pushes the all-in-one image to `ghcr.io/<owner>/flutics:pr-<number>` with the pull command in a PR comment |
 | [`release.yml`](.github/workflows/release.yml) | `v*` tag | Server and all-in-one images to GHCR (mirrored to Docker Hub when its secrets exist), smoke-tested after the push; GitHub Release from `CHANGELOG.md` with CLI binaries for all six platforms, plus the npm and PyPI packages |
@@ -258,7 +258,7 @@ The smoke test signs in to the image and fails on page or console errors. Set
 ### Tests
 
 ```bash
-go test ./...        # needs Postgres; uses FLUTICS_TEST_DATABASE_URL or postgres://flutics:flutics@localhost:5432/postgres
+sh scripts/testpg-up.sh && sh scripts/test-db.sh   # DB tests SKIP under plain `go test ./...`
 scripts/test-migrations-postgres.sh  # Postgres 16-docker: all migrations, upgrade from pre-0055, flutics-server -migrate
 ```
 

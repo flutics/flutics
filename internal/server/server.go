@@ -666,6 +666,16 @@ func (s *Server) attachActor(ctx context.Context, p *Principal) context.Context 
 	return core.WithRequestMeta(ctx, rm)
 }
 
+func apiRateLimitKey(p *Principal, ip string) string {
+	limitKey := p.UserID
+	if p.Kind == "service" && p.Token != nil {
+		limitKey = "service:" + p.Token.ID
+	} else if limitKey == "" {
+		limitKey = "anon:" + ip
+	}
+	return "api:" + limitKey
+}
+
 func (s *Server) serveRoute(rt Route, w http.ResponseWriter, r *http.Request) {
 	if sw, ok := w.(*statusWriter); ok {
 		sw.routeTmpl = rt.Method + " " + rt.Path
@@ -716,11 +726,7 @@ func (s *Server) serveRoute(rt Route, w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	limitKey := p.UserID
-	if p.Kind == "service" && p.Token != nil {
-		limitKey = "service:" + p.Token.ID
-	}
-	if !limiter.Allow(ctx, "api:"+limitKey, 1200, time.Minute) {
+	if !limiter.Allow(ctx, apiRateLimitKey(p, s.clientIP(r)), 1200, time.Minute) {
 		writeErr(w, &core.Error{Status: 429, Code: "rate_limited", Msg: "rate limit exceeded"})
 		return
 	}

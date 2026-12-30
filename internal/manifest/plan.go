@@ -66,7 +66,10 @@ func RepairSteps(m *Manifest, n Names) []Step {
 			Target: e.Name,
 			SQL: []string{
 				fmt.Sprintf("grant usage on schema %s to %s", X, R),
+				// ALTER VIEW ownership needs the view owner, which a cell migrator does not inherit.
+				"set local role " + R,
 				fmt.Sprintf("alter view %s owner to %s", V, R),
+				"reset role",
 			},
 		})
 	}

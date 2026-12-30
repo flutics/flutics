@@ -51,6 +51,21 @@ func TestRepairDatabaseRestoresAppRole(t *testing.T) {
 	}
 }
 
+// Repair must recreate export-view ownership when the server role is a member of
+// app roles without inheriting them (cell-style migrators).
+func TestRepairDatabaseExportViewsNoInherit(t *testing.T) {
+	f := setup(t)
+	_, err := f.publish(t, f.wsA, f.owner, crmWithExport)
+	must(t, err)
+	var role string
+	must(t, f.s.DB.QueryRow(ctx, `select schema_name || '_rt' from flutics.apps where slug = 'crm'`).Scan(&role))
+	_, err = f.s.DB.Exec(ctx, `grant "`+role+`" to current_user with inherit false`)
+	must(t, err)
+	if _, err := f.s.RepairDatabase(ctx, nil); err != nil {
+		t.Fatalf("repair: %v", err)
+	}
+}
+
 func TestBackupScriptParses(t *testing.T) {
 	root := filepath.Join("..", "..")
 	script := filepath.Join(root, "scripts", "backup.sh")

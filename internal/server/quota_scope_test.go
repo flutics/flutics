@@ -6,6 +6,47 @@ import (
 	"github.com/flutics/flutics/internal/core"
 )
 
+func TestWorkspaceAdminCannotOverwriteInstanceWorkspaceQuota(t *testing.T) {
+	e := setup(t)
+	if err := e.svc.SetQuota(ctx, "workspace", e.wsA.ID, core.QuotaQueriesPerMinute, 25); err != nil {
+		t.Fatal(err)
+	}
+	admin := e.login("admin")
+	body := map[string]any{"scope": "workspace", "metric": core.QuotaQueriesPerMinute, "limit": 5}
+	if st := admin.do("PUT", "/api/v1/workspaces/ws-a/quotas", body, nil); st != 200 {
+		t.Fatalf("local cap: want 200 got %d", st)
+	}
+	var inst int64
+	must(t, e.svc.DB.QueryRow(ctx, `select limit_value from flutics.quotas where scope = 'workspace' and scope_id = $1 and metric = $2`,
+		e.wsA.ID, core.QuotaQueriesPerMinute).Scan(&inst))
+	if inst != 25 {
+		t.Fatalf("instance row overwritten: want 25 got %d", inst)
+	}
+	body["limit"] = 99
+	if st := admin.do("PUT", "/api/v1/workspaces/ws-a/quotas", body, nil); st != 400 {
+		t.Fatalf("above ceiling: want 400 got %d", st)
+	}
+}
+
+func TestWorkspaceQuotaListingReturnsOnlyThisWorkspace(t *testing.T) {
+	e := setup(t)
+	if err := e.svc.SetQuota(ctx, "workspace", e.wsB.ID, core.QuotaQueriesPerMinute, 77); err != nil {
+		t.Fatal(err)
+	}
+	admin := e.login("admin")
+	var out struct {
+		Quotas []map[string]any `json:"quotas"`
+	}
+	if st := admin.do("GET", "/api/v1/workspaces/ws-a/quotas", nil, &out); st != 200 {
+		t.Fatalf("list: want 200 got %d", st)
+	}
+	for _, q := range out.Quotas {
+		if q["scope"] == "workspace" && q["scope_id"] == e.wsB.ID {
+			t.Fatalf("ws-a list included ws-b quota: %#v", q)
+		}
+	}
+}
+
 func TestWorkspaceQuotaRouteCannotSetPlatformScope(t *testing.T) {
 	e := setup(t)
 	wsAdmin := e.login("outsider") // Owner of ws-b only, not an instance administrator
