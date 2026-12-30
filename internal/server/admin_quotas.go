@@ -56,11 +56,17 @@ func (s *Server) listWorkspaceQuotas(c *Ctx) error {
 	if err := c.Need("workspaces:update"); err != nil {
 		return err
 	}
-	items, err := s.Svc.ListQuotas(c.R.Context(), "", "")
+	apps, err := s.Svc.ListApps(c.R.Context(), c.WS.ID)
 	if err != nil {
 		return err
 	}
-	apps, err := s.Svc.ListApps(c.R.Context(), c.WS.ID)
+	appIDs := make([]string, 0, len(apps))
+	for _, a := range apps {
+		if a.Kind == "app" {
+			appIDs = append(appIDs, a.ID)
+		}
+	}
+	items, err := s.Svc.ListWorkspaceQuotas(c.R.Context(), c.WS.ID, appIDs)
 	if err != nil {
 		return err
 	}
@@ -136,7 +142,7 @@ func (s *Server) putWorkspaceQuota(c *Ctx) error {
 	default:
 		return &core.Error{Status: 400, Msg: "scope must be workspace, app or user"}
 	}
-	if err := s.Svc.SetQuota(c.R.Context(), scope, scopeID, in.Metric, in.Limit); err != nil {
+	if err := s.Svc.SetWorkspaceQuota(c.R.Context(), c.WS.ID, scope, scopeID, in.Metric, in.Limit); err != nil {
 		return err
 	}
 	s.Svc.Audit(c.R.Context(), c.WS.ID, c.P.UserID, "", "quota.update", scope+":"+scopeID, map[string]any{"metric": in.Metric, "limit": in.Limit})

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixed
+- **Sealed secrets:** a legacy (unprefixed) sealed value whose first byte happened to equal the version marker could not be opened (about 1 in 256); grant listings now have a stable order.
+- **App events:** subscribers can publish before an emitter exists for that type; the first emitter publish is checked against pending subscribers so incompatible schemas still fail with **422**.
+- **CI:** the Go workflow now runs the whole suite against the test Postgres through `scripts/test-db.sh` (it used to set a variable the tests ignore, so database tests skipped) and fails on database skips.
+- **Quotas:** user-scope quotas apply only in the workspace they were set in; workspace admins can no longer overwrite instance-set workspace or app limits or exceed them; the workspace quota listing returns only that workspace's rows.
+- **Repair:** `flutics-server -repair` no longer fails with `must be owner of view` on apps with export views when the database role does not inherit app roles.
+- **API rate limit:** anonymous requests are limited per client IP (trusted-proxy aware) instead of sharing one bucket.
+
 ## 1.12.0 — 2026-12-29
 
 ### Added

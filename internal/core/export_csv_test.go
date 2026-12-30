@@ -85,7 +85,7 @@ func TestExportCSV(t *testing.T) {
 	want("sort desc", ExportOpts{Columns: []string{"name"}, Sort: "-name"}, "Zed", 4)
 	want("q", ExportOpts{Columns: []string{"name"}, Q: "ann"}, "Ann", 1)
 	want("q escapes wildcards", ExportOpts{Columns: []string{"name"}, Q: "%"}, "", 0)
-	want("limit", ExportOpts{Columns: []string{"name"}, Sort: "name", Limit: 1}, "'=cmd()", 1)
+	want("limit", ExportOpts{Columns: []string{"name"}, Sort: "-name", Limit: 1}, "Zed", 1) // not "name": punctuation order is collation-dependent
 	if got := exportRows(t, f, app, ExportOpts{}, alice); got[0][0] != "id" || len(got[0]) != 4 || len(got[1][0]) != 36 {
 		t.Fatalf("default columns: %v", got[0])
 	}

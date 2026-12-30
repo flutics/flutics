@@ -53,7 +53,6 @@ func TestCellMCPPublishApplyOrgHostURLs(t *testing.T) {
 		ws, err := svc.GetWorkspace(tenant, "default")
 		must(t, err)
 		must(t, svc.AddMember(tenant, ws.ID, u.ID, "local"))
-		must(t, svc.SetSubjectRoles(tenant, ws.ID, "user", u.ID, []string{svc.BuiltinRoleID(tenant, "Admin")}))
 		tok, _, err := svc.CreateAPIToken(tenant, u.ID, ws.ID, "mcp-"+oc.slug, []string{"*"}, 0)
 		must(t, err)
 

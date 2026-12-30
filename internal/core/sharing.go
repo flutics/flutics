@@ -355,7 +355,7 @@ const grantSelect = `select g.id, a.id, a.slug, a.name, w.slug, g.export_name, g
 	left join flutics.users du on du.id = g.decided_by`
 
 func scanGrants(ctx context.Context, q querier, where string, args ...any) ([]GrantInfo, error) {
-	rows, err := q.Query(ctx, grantSelect+" "+where+" order by g.requested_at desc", args...)
+	rows, err := q.Query(ctx, grantSelect+" "+where+" order by g.requested_at desc, g.id", args...)
 	if err != nil {
 		return nil, err
 	}

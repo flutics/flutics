@@ -2,8 +2,19 @@ package core
 
 import (
 	"context"
+	"strings"
 	"time"
 )
+
+const quotaLocalSuffix = "#local"
+
+func quotaWorkspaceLocalID(workspaceID string) string { return workspaceID + quotaLocalSuffix }
+
+func quotaAppLocalID(appID string) string { return appID + quotaLocalSuffix }
+
+func quotaUserInWorkspaceID(workspaceID, userID string) string { return workspaceID + "|" + userID }
+
+func quotaUserInWorkspacePrefix(workspaceID string) string { return workspaceID + "|" }
 
 // Quota metrics (see flutics.quotas).
 const (
@@ -61,26 +72,46 @@ func (s *Service) dbQuotaLimit(ctx context.Context, scope, scopeID, metric strin
 
 // EffectiveQuotaLimit returns the active cap (0 = unlimited).
 func (s *Service) EffectiveQuotaLimit(ctx context.Context, sc QuotaScope, metric string) int64 {
+	return s.effectiveQuotaLimit(ctx, sc, metric, "", "")
+}
+
+func (s *Service) effectiveQuotaLimit(ctx context.Context, sc QuotaScope, metric, skipScope, skipScopeID string) int64 {
 	parent := s.platformQuotaDefault(metric)
-	if v, ok := s.dbQuotaLimit(ctx, "platform", "", metric); ok {
+	if v, ok := s.dbQuotaLimit(ctx, "platform", "", metric); ok && !quotaRowSkipped("platform", "", skipScope, skipScopeID) {
 		parent = capQuota(parent, v)
 	}
 	if sc.WorkspaceID != "" {
-		if v, ok := s.dbQuotaLimit(ctx, "workspace", sc.WorkspaceID, metric); ok {
+		if v, ok := s.dbQuotaLimit(ctx, "workspace", sc.WorkspaceID, metric); ok && !quotaRowSkipped("workspace", sc.WorkspaceID, skipScope, skipScopeID) {
+			parent = capQuota(parent, v)
+		}
+		if v, ok := s.dbQuotaLimit(ctx, "workspace", quotaWorkspaceLocalID(sc.WorkspaceID), metric); ok && !quotaRowSkipped("workspace", quotaWorkspaceLocalID(sc.WorkspaceID), skipScope, skipScopeID) {
 			parent = capQuota(parent, v)
 		}
 	}
 	if sc.AppID != "" {
-		if v, ok := s.dbQuotaLimit(ctx, "app", sc.AppID, metric); ok {
+		if v, ok := s.dbQuotaLimit(ctx, "app", sc.AppID, metric); ok && !quotaRowSkipped("app", sc.AppID, skipScope, skipScopeID) {
+			parent = capQuota(parent, v)
+		}
+		if v, ok := s.dbQuotaLimit(ctx, "app", quotaAppLocalID(sc.AppID), metric); ok && !quotaRowSkipped("app", quotaAppLocalID(sc.AppID), skipScope, skipScopeID) {
 			parent = capQuota(parent, v)
 		}
 	}
 	if sc.UserID != "" {
-		if v, ok := s.dbQuotaLimit(ctx, "user", sc.UserID, metric); ok {
+		if sc.WorkspaceID != "" {
+			wsUser := quotaUserInWorkspaceID(sc.WorkspaceID, sc.UserID)
+			if v, ok := s.dbQuotaLimit(ctx, "user", wsUser, metric); ok && !quotaRowSkipped("user", wsUser, skipScope, skipScopeID) {
+				parent = capQuota(parent, v)
+			}
+		}
+		if v, ok := s.dbQuotaLimit(ctx, "user", sc.UserID, metric); ok && !quotaRowSkipped("user", sc.UserID, skipScope, skipScopeID) {
 			parent = capQuota(parent, v)
 		}
 	}
 	return parent
+}
+
+func quotaRowSkipped(scope, scopeID, skipScope, skipScopeID string) bool {
+	return skipScope != "" && scope == skipScope && scopeID == skipScopeID
 }
 
 func capQuota(parent, child int64) int64 {
@@ -158,6 +189,52 @@ func (s *Service) SetQuota(ctx context.Context, scope, scopeID, metric string, l
 	return err
 }
 
+// SetWorkspaceQuota stores a workspace-admin override without touching instance-set rows.
+func (s *Service) SetWorkspaceQuota(ctx context.Context, workspaceID string, scope, scopeID, metric string, limit int64) error {
+	sc := QuotaScope{WorkspaceID: workspaceID}
+	storeScope, storeID := scope, scopeID
+	switch scope {
+	case "workspace":
+		storeScope, storeID = "workspace", quotaWorkspaceLocalID(workspaceID)
+		sc.WorkspaceID = workspaceID
+	case "app":
+		storeScope, storeID = "app", quotaAppLocalID(scopeID)
+		sc.AppID = scopeID
+	case "user":
+		storeScope, storeID = "user", quotaUserInWorkspaceID(workspaceID, scopeID)
+		sc.UserID = scopeID
+	default:
+		return codedErr(400, "invalid_scope", "unsupported quota scope %s", scope)
+	}
+	ceiling := s.effectiveQuotaLimit(ctx, sc, metric, storeScope, storeID)
+	if limit > 0 && ceiling > 0 && limit > ceiling {
+		return codedErr(400, "quota_above_ceiling", "limit exceeds the maximum allowed (%d)", ceiling)
+	}
+	_, err := s.DB.Exec(ctx, `
+		insert into flutics.quotas(scope, scope_id, metric, limit_value) values ($1,$2,$3,$4)
+		on conflict (scope, scope_id, metric) do update set limit_value = excluded.limit_value`,
+		storeScope, storeID, metric, limit)
+	return err
+}
+
+// ListWorkspaceQuotas returns quota overrides visible to a workspace administrator.
+func (s *Service) ListWorkspaceQuotas(ctx context.Context, workspaceID string, appIDs []string) ([]map[string]any, error) {
+	ids := []string{workspaceID, quotaWorkspaceLocalID(workspaceID)}
+	for _, id := range appIDs {
+		ids = append(ids, id, quotaAppLocalID(id))
+	}
+	rows, err := s.DB.Query(ctx, `select scope, scope_id, metric, limit_value from flutics.quotas
+		where scope_id = any($1::text[])
+		   or scope_id like $2
+		order by scope, scope_id, metric`,
+		ids, quotaUserInWorkspacePrefix(workspaceID)+"%")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanQuotaRows(rows)
+}
+
 // ListQuotas returns rows for a scope prefix.
 func (s *Service) ListQuotas(ctx context.Context, scope, scopeID string) ([]map[string]any, error) {
 	rows, err := s.DB.Query(ctx, `select scope, scope_id, metric, limit_value from flutics.quotas
@@ -167,12 +244,25 @@ func (s *Service) ListQuotas(ctx context.Context, scope, scopeID string) ([]map[
 		return nil, err
 	}
 	defer rows.Close()
+	return scanQuotaRows(rows)
+}
+
+func scanQuotaRows(rows interface {
+	Next() bool
+	Scan(dest ...any) error
+	Err() error
+}) ([]map[string]any, error) {
 	out := []map[string]any{}
 	for rows.Next() {
 		var sc, sid, metric string
 		var lim int64
 		if err := rows.Scan(&sc, &sid, &metric, &lim); err != nil {
 			return nil, err
+		}
+		if strings.HasSuffix(sid, quotaLocalSuffix) {
+			sid = strings.TrimSuffix(sid, quotaLocalSuffix)
+		} else if i := strings.Index(sid, "|"); i >= 0 {
+			sid = sid[i+1:]
 		}
 		out = append(out, map[string]any{"scope": sc, "scope_id": sid, "metric": metric, "limit": lim})
 	}

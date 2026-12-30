@@ -11,13 +11,13 @@ Verify observable behavior, not internals or "it compiles". Run the relevant che
 
 ```bash
 go build ./... && go vet ./...
-go test ./...                 # needs Postgres; FLUTICS_TEST_DATABASE_URL or default URL
+sh scripts/testpg-up.sh && sh scripts/test-db.sh   # DB tests skip under plain go test
 (cd web && npm ci && npm run build)
 (cd web && npm run check:frontend)   # typecheck + lint
 (cd web && npm run test:api)         # other scripts: test:settings-registry, test:navclick, ...
 ```
 
-- Go tests need Postgres (`FLUTICS_TEST_DATABASE_URL`, default `postgres://flutics:flutics@localhost:5432/postgres`). Each package creates/drops a unique `flutics_test_*` database. Tests **skip** when Postgres is unreachable — confirm output says `ok`, not skipped. Migration changes also run `scripts/test-migrations-postgres.sh`.
+- Go DB tests need the shared test Postgres: run them through `scripts/test-db.sh` (it sets `FLUTICS_TEST_PG_URL`, `FLUTICS_TEST_PG_TEMPLATE` and `FLUTICS_TEST_DATABASE_URL`; CI does the same). Each test creates/drops a database from a migrated template. Tests **skip** when Postgres is unreachable — confirm output says `ok`, not skipped. Migration changes also run `scripts/test-migrations-postgres.sh`.
 - Web unit tests use `node --test --experimental-strip-types src/<name>.test.ts` (or an `npm run test:<name>` script); `npm run test:bundle-no-eval` guards the app bundle.
 - For a package under `web/`, run `npm run build` as well as typecheck/lint. `apps/plans` changes need `python3 apps/plans/scripts/build-content.py` and `build-content.py --check` (CI checks generated `apps/plans/src/content.ts`).
 - App changes: validate the manifest (`flutics validate`), dry-run publish, and test the actual flow in the shell. Unit-test pure helpers; cover success, empty, loading, error and duplicate-submit paths.
