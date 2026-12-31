@@ -460,10 +460,15 @@ served at `GET /api/v1/manifest/schema`.
 ### Building apps
 
 Use the [agent skills](skills/README.md) to scaffold, wire,
-validate and publish apps (CLI or MCP). `flutics init` writes
-`src/flutics-env.d.ts` with the types of `@flutics/sdk`; the SDK is part of the
-server and is not on npm. With `FLUTICS_SEED=true`, the dev seed creates the Acme org, workspaces, users and groups only; publish your
-own apps into **Acme Sales** to try them in the shell.
+validate and publish apps (CLI or MCP). `flutics init` writes a starter manifest
+(items with status, owner and due date), a decision-queue style `src/main.tsx`
+(summary counts, filter, list and detail drawer), and `src/flutics-env.d.ts`
+with the types of `@flutics/sdk`; the SDK is part of the server and is not on
+npm. Screen layout guidance for agents lives in
+[`skills/flutics-app-builder/design.md`](skills/flutics-app-builder/design.md).
+With `FLUTICS_SEED=true`, the dev seed creates the Acme org, workspaces, users
+and groups only; publish your own apps into **Acme Sales** to try them in the
+shell.
 
 ### Localization
 

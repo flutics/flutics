@@ -66,12 +66,15 @@ description: ""
 category: General
 toolchain: "2026.10"
 
+color: "#4f46e5"
+
 tables:
   items:
     columns:
       title:    { type: text, required: true, max_length: 200 }
       status:   { type: enum, values: [open, done], default: open }
       owner_id: { type: user, default: $user_id }
+      due:      { type: date }
     rls:
       select: "true"
       insert: "owner_id = current_user_id()"
@@ -80,12 +83,15 @@ tables:
 
 queries:
   - id: list_items
-    description: List items with owner and status.
+    description: List items with owner, status and due date.
     sql: |
-      select i.id, i.title, i.status, u.name as owner, i.updated_at
+      select i.id, i.title, i.status, u.name as owner, i.due, i.updated_at
       from items i left join flutics_users u on u.id = i.owner_id
-      order by i.updated_at desc
+      where (:status is null or i.status = :status)
+      order by i.due nulls last, i.updated_at desc
       limit 200
+    args:
+      status: { type: enum, ref: items.status, optional: true }
     rate_limit: 120/min
 
 actions:
@@ -96,6 +102,7 @@ actions:
     args:
       title:  {}
       status: { optional: true }
+      due:    { optional: true }
     rate_limit: 30/min
 
   - id: update_item
@@ -106,6 +113,7 @@ actions:
       id:     {}
       title:  { optional: true }
       status: { optional: true }
+      due:    { optional: true }
     rate_limit: 60/min
 
   - id: delete_item
@@ -117,57 +125,161 @@ actions:
     rate_limit: 20/min
 `
 
-const mainTmpl = `import { useState } from 'react';
-import { Button, Flex, Input, Table, Tag, Typography } from 'antd';
+const mainTmpl = `import { useMemo, useRef, useState } from 'react';
+import {
+  Alert, Button, DatePicker, Drawer, Empty, Flex, Grid, Input, type InputRef, List, Segmented, Skeleton, Space, Statistic, Tag, Typography, theme,
+} from 'antd';
 import { PlusOutlined } from '@ant-design/icons';
-import { toast, useAction, useQuery } from '@flutics/sdk';
+import dayjs from 'dayjs';
+import { formatDate, toast, useAction, useQuery } from '@flutics/sdk';
 
-type Item = { id: string; title: string; status: 'open' | 'done'; owner: string | null; updated_at: string };
+type Item = { id: string; title: string; status: 'open' | 'done'; owner: string | null; due: string | null; updated_at: string };
+type Filter = 'open' | 'done' | 'all';
 
 export default function App() {
-  const items = useQuery<Item>('list_items');
+  const { token } = theme.useToken();
+  const phone = !Grid.useBreakpoint().md;
+  const [filter, setFilter] = useState<Filter>('open');
+  const [pick, setPick] = useState<Item | null>(null);
+  const [title, setTitle] = useState('');
+  const input = useRef<InputRef>(null);
+  const summary = useQuery<Item>('list_items');
+  const items = useQuery<Item>('list_items', filter === 'all' ? {} : { status: filter });
+  const refresh = () => { summary.refetch(); items.refetch(); };
   const create = useAction('create_item');
   const update = useAction('update_item');
-  const [title, setTitle] = useState('');
+  const deleteItem = useAction('delete_item');
+
+  const stats = useMemo(() => {
+    const rows = summary.rows;
+    return {
+      open: rows.filter((r) => r.status === 'open').length,
+      done: rows.filter((r) => r.status === 'done').length,
+      overdue: rows.filter((r) => r.status === 'open' && r.due && dayjs(r.due).isBefore(dayjs(), 'day')).length,
+    };
+  }, [summary.rows]);
 
   const add = async () => {
-    if (!title.trim()) return;
-    await create.run({ title: title.trim() });
+    const t = title.trim();
+    if (!t) return;
+    await create.run({ title: t });
     setTitle('');
     toast('Item added');
-    items.refetch();
+    refresh();
   };
 
-  return (
-    <div style={{ padding: 16 }}>
-      <Flex justify="space-between" align="center" style={{ marginBottom: 12 }}>
-        <Typography.Title level={5} style={{ margin: 0 }}>{{name}}</Typography.Title>
-        <Flex gap={8}>
-          <Input placeholder="New item" value={title} onChange={(e) => setTitle(e.target.value)} onPressEnter={add} style={{ width: 240 }} />
-          <Button type="primary" icon={<PlusOutlined />} loading={create.loading} onClick={add}>Add</Button>
-        </Flex>
+  const toggleStatus = async (row: Item) => {
+    await update.run({ id: row.id, status: row.status === 'done' ? 'open' : 'done' });
+    toast('Updated');
+    refresh();
+    if (pick?.id === row.id) setPick({ ...row, status: row.status === 'done' ? 'open' : 'done' });
+  };
+
+  const error = items.error ?? summary.error;
+  if (error) {
+    return (
+      <div style={{ maxWidth: 1280, margin: '0 auto', padding: token.paddingLG }}>
+        <Alert type="error" message={error.message} action={<Button size="small" onClick={refresh}>Retry</Button>} />
+      </div>
+    );
+  }
+
+  const body = items.loading && !items.rows.length ? (
+    <Skeleton active title paragraph={{ rows: phone ? 6 : 10 }} />
+  ) : (
+    <>
+      <Flex gap={token.marginLG} wrap="wrap" style={{ marginBottom: token.marginLG }}>
+        <Statistic title="Open" value={stats.open} />
+        <Statistic title="Overdue" value={stats.overdue} />
+        <Statistic title="Done" value={stats.done} />
       </Flex>
-      <Table<Item>
-        rowKey="id"
-        size="middle"
-        loading={items.loading}
-        dataSource={items.rows}
-        pagination={false}
-        columns={[
-          { title: 'Title', dataIndex: 'title' },
-          {
-            title: 'Status',
-            dataIndex: 'status',
-            render: (s: Item['status'], r) => (
-              <Tag color={s === 'done' ? 'green' : 'default'} style={{ cursor: 'pointer' }}
-                onClick={async () => { await update.run({ id: r.id, status: s === 'done' ? 'open' : 'done' }); items.refetch(); }}>
-                {s}
-              </Tag>
-            ),
-          },
-          { title: 'Owner', dataIndex: 'owner' },
-        ]}
-      />
+      <Flex vertical={phone} gap={token.marginSM} align={phone ? 'stretch' : 'center'} justify="space-between" style={{ marginBottom: token.marginMD }}>
+        <Segmented value={filter} onChange={(v) => setFilter(v as Filter)} options={[
+          { label: 'Open', value: 'open' },
+          { label: 'Done', value: 'done' },
+          { label: 'All', value: 'all' },
+        ]} />
+        <Space.Compact style={{ width: phone ? '100%' : undefined }}>
+          <Input ref={input} placeholder="New item" aria-label="New item" value={title} onChange={(e) => setTitle(e.target.value)} onPressEnter={add} />
+          <Button type="primary" icon={<PlusOutlined />} loading={create.loading} onClick={add}>Add</Button>
+        </Space.Compact>
+      </Flex>
+      {!items.rows.length ? (
+        <Empty description="No items yet" style={{ marginTop: 48 }}>
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => input.current?.focus()}>Add item</Button>
+        </Empty>
+      ) : (
+        <List
+          dataSource={items.rows}
+          rowKey="id"
+          itemLayout="horizontal"
+          renderItem={(row) => (
+            <List.Item
+              onClick={() => setPick(row)}
+              onKeyDown={(e) => { if (e.key === 'Enter') setPick(row); }}
+              role="button"
+              tabIndex={0}
+              style={{ cursor: 'pointer', paddingBlock: phone ? 14 : 10 }}
+              actions={phone ? undefined : [
+                <Tag key="s" color={row.status === 'done' ? 'success' : 'processing'}>{row.status}</Tag>,
+              ]}
+            >
+              <List.Item.Meta
+                title={row.title}
+                description={row.due ? 'Due ' + formatDate(row.due) : (row.owner ?? 'Unassigned')}
+              />
+              {phone && <Tag color={row.status === 'done' ? 'success' : 'processing'}>{row.status}</Tag>}
+            </List.Item>
+          )}
+        />
+      )}
+      <Drawer
+        title={pick?.title}
+        open={!!pick}
+        width={phone ? '100%' : 400}
+        onClose={() => setPick(null)}
+        extra={pick && (
+          <Space>
+            <Button onClick={async () => { await toggleStatus(pick); }} loading={update.loading}>
+              {pick.status === 'done' ? 'Reopen' : 'Mark done'}
+            </Button>
+            <Button danger loading={deleteItem.loading} onClick={async () => {
+              await deleteItem.run({ id: pick.id });
+              toast('Item removed');
+              setPick(null);
+              refresh();
+            }}>Delete</Button>
+          </Space>
+        )}
+      >
+        {pick && (
+          <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+            <Typography.Text type="secondary">{pick.owner ?? 'Unassigned'}</Typography.Text>
+            <DatePicker
+              style={{ width: '100%' }}
+              allowClear={false}
+              aria-label="Due date"
+              value={pick.due ? dayjs(pick.due) : null}
+              onChange={async (d) => {
+                if (!d) return;
+                const due = d.format('YYYY-MM-DD');
+                await update.run({ id: pick.id, due });
+                const next = { ...pick, due };
+                setPick(next);
+                toast('Due date saved');
+                refresh();
+              }}
+            />
+          </Space>
+        )}
+      </Drawer>
+    </>
+  );
+
+  return (
+    <div style={{ maxWidth: 1280, margin: '0 auto', padding: token.paddingLG }}>
+      <Typography.Title level={4} style={{ marginTop: 0, marginBottom: token.marginLG }}>{{name}}</Typography.Title>
+      {body}
     </div>
   );
 }

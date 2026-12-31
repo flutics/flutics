@@ -1,9 +1,12 @@
 package scaffold_test
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/flutics/flutics/internal/bundler"
 	"github.com/flutics/flutics/internal/manifest"
 	"github.com/flutics/flutics/internal/scaffold"
 )
@@ -34,5 +37,34 @@ func TestScaffoldManifestValidatesClean(t *testing.T) {
 	}
 	if !strings.Contains(typings, "declare module '@flutics/sdk'") {
 		t.Fatal("scaffold should declare @flutics/sdk types")
+	}
+	main, ok := files["src/main.tsx"]
+	if !ok {
+		t.Fatal("missing src/main.tsx")
+	}
+	for _, needle := range []string{"Drawer", "Segmented", "Statistic", "theme.useToken", "list_items"} {
+		if !strings.Contains(main, needle) {
+			t.Fatalf("main.tsx should include %q", needle)
+		}
+	}
+}
+
+func TestScaffoldBundles(t *testing.T) {
+	files, err := scaffold.Files("demo-app", "Demo App")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	for name, body := range files {
+		full := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := bundler.Build(dir, true); err != nil {
+		t.Fatal(err)
 	}
 }

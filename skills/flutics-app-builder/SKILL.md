@@ -265,7 +265,7 @@ await files.save(bytes, { filename: 'report.pdf', contentType: 'application/pdf'
     en: { name: Sales, description: Quotes and orders. }
     pt-BR: { name: Vendas, description: Orçamentos e pedidos. }
   ```
-- Design: start from antd; one layout pattern per screen with its own route; max width ~1280px data / ~720px forms; 4px spacing grid; use `theme.useToken()` and verify light and dark mode. Loading `Skeleton`; empty `Empty` + one action; errors `Alert` + retry; touch targets >= 40px; no filler copy; demo data uses neutral names and `example.com`.
+- **Design:** read [design.md](./design.md) before writing any screen.
 
 ## Publish errors and pitfalls
 
