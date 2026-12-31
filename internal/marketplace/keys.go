@@ -49,15 +49,21 @@ func (k *KeySet) resolve(ctx context.Context, kid string, allowRefetch bool) (ed
 	if kid == "" {
 		return nil, ErrUnknownKey
 	}
-	if pub, ok, fresh := k.lookup(kid); ok {
+	pub, ok, fresh := k.lookup(kid)
+	if ok {
 		return pub, nil
-	} else if fresh && !allowRefetch {
+	}
+	if fresh && !allowRefetch {
 		return nil, ErrUnknownKey
 	}
-	if refetched := k.refetch(ctx, allowRefetch); refetched {
-		if pub, ok, _ := k.lookup(kid); ok {
-			return pub, nil
+	if err := k.fetch(ctx); err != nil {
+		if fresh {
+			return nil, ErrUnknownKey
 		}
+		return nil, err
+	}
+	if pub, ok, _ := k.lookup(kid); ok {
+		return pub, nil
 	}
 	return nil, ErrUnknownKey
 }
@@ -68,23 +74,6 @@ func (k *KeySet) lookup(kid string) (ed25519.PublicKey, bool, bool) {
 	fresh := len(k.keys) > 0 && time.Since(k.fetched) < k.ttl
 	pub, ok := k.keys[kid]
 	return pub, ok && fresh, fresh
-}
-
-func (k *KeySet) refetch(ctx context.Context, allow bool) bool {
-	k.mu.Lock()
-	empty := len(k.keys) == 0
-	fresh := !empty && time.Since(k.fetched) < k.ttl
-	k.mu.Unlock()
-	if !empty && fresh && !allow {
-		return false
-	}
-	if empty || !fresh || allow {
-		if err := k.fetch(ctx); err != nil {
-			return false
-		}
-		return true
-	}
-	return false
 }
 
 func (k *KeySet) fetch(ctx context.Context) error {

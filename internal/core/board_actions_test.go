@@ -19,7 +19,7 @@ func TestTrackerStartSprintAsMember(t *testing.T) {
 	yaml = []byte(strings.ReplaceAll(string(yaml), "rate_limit: 60/min", "rate_limit: 10000/min"))
 	yaml = []byte(strings.ReplaceAll(string(yaml), "rate_limit: 120/min", "rate_limit: 10000/min"))
 
-	pr, err := f.publish(t, f.wsA, f.owner, string(yaml))
+	pr, err := f.publishAllowRaw(t, f.wsA, f.owner, string(yaml))
 	must(t, err)
 	app := pr.App.ID
 	admins, err := f.s.CreateGroup(ctx, f.wsA.ID, "platform-admins", "", "local", nil)
@@ -64,7 +64,7 @@ func TestTrackerIssueFieldHistory(t *testing.T) {
 	yaml = []byte(strings.Replace(string(yaml), "slug: fixture-tracker", "slug: "+slug, 1))
 	yaml = []byte(strings.ReplaceAll(string(yaml), "rate_limit: 60/min", "rate_limit: 10000/min"))
 	yaml = []byte(strings.ReplaceAll(string(yaml), "rate_limit: 120/min", "rate_limit: 10000/min"))
-	pr, err := f.publish(t, f.wsA, f.owner, string(yaml))
+	pr, err := f.publishAllowRaw(t, f.wsA, f.owner, string(yaml))
 	must(t, err)
 	app := pr.App.ID
 	var schema string

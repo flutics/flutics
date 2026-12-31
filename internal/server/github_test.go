@@ -176,7 +176,7 @@ func TestPushPublishesLinkedApp(t *testing.T) {
 	// Raw SQL run at publish is refused, and the live version stays.
 	for _, field := range []string{"migrate", "post_migrate", "hooks"} {
 		x.files["flutics.yaml"] = strings.Replace(pushedManifest, "    rls:\n", "    "+field+": [\"select 1\"]\n    rls:\n", 1)
-		if l := x.deploy(); l.Status != "failed" || !strings.Contains(l.Error, "tables.notes."+field+": raw SQL") {
+		if l := x.deploy(); l.Status != "failed" || !strings.Contains(l.Error, "tables.notes."+field+": raw SQL at publish") {
 			t.Fatalf("%s: %+v", field, l)
 		}
 	}

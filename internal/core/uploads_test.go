@@ -69,6 +69,9 @@ func TestStageUploadRoundTripPostgresChunks(t *testing.T) {
 	if err := s.SetSubjectRoles(ctx, ws.ID, "user", owner.ID, []string{s.BuiltinRoleID(ctx, "Builder")}); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.GrantInstanceAdmin(ctx, owner.ID, owner.ID); err != nil {
+		t.Fatal(err)
+	}
 	perms, err := rbac.Effective(ctx, pool, owner.ID, ws.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -84,6 +87,7 @@ func TestStageUploadRoundTripPostgresChunks(t *testing.T) {
 		ActorID:      owner.ID,
 		Perms:        perms,
 		Trigger:      "test",
+		AllowRawSQL:  true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -150,6 +154,9 @@ func TestUploadSignedFileURLWrongApp(t *testing.T) {
 	if err := s.SetSubjectRoles(ctx, ws.ID, "user", owner.ID, []string{s.BuiltinRoleID(ctx, "Builder")}); err != nil {
 		t.Fatal(err)
 	}
+	if err := s.GrantInstanceAdmin(ctx, owner.ID, owner.ID); err != nil {
+		t.Fatal(err)
+	}
 	perms, err := rbac.Effective(ctx, pool, owner.ID, ws.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -160,7 +167,7 @@ func TestUploadSignedFileURLWrongApp(t *testing.T) {
 	}
 	prPub, err := s.Publish(ctx, PublishInput{
 		WorkspaceID: ws.ID, ManifestYAML: pubYAML, Bundle: []byte("export default function App(){return null}"),
-		ActorID: owner.ID, Perms: perms, Trigger: "test",
+		ActorID: owner.ID, Perms: perms, Trigger: "test", AllowRawSQL: true,
 	})
 	if err != nil {
 		t.Fatal(err)

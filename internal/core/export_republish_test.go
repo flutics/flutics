@@ -41,7 +41,7 @@ queries:
 `
 	pub := func(y string, force bool) error {
 		_, err := f.s.Publish(ctx, PublishInput{WorkspaceID: f.wsA.ID, ManifestYAML: []byte(y), Bundle: []byte("x"),
-			ActorID: f.owner.ID, Perms: f.perms(t, f.owner, f.wsA), Force: force})
+			ActorID: f.owner.ID, Perms: f.perms(t, f.owner, f.wsA), Force: force, AllowRawSQL: true})
 		return err
 	}
 	v1 := ex("int", "", "")
@@ -81,7 +81,7 @@ exports:
     columns: { id: uuid, title: text }
 `
 	for _, y := range []string{base, full, full} {
-		_, err := f.publish(t, f.wsA, f.owner, y)
+		_, err := f.publishAllowRaw(t, f.wsA, f.owner, y)
 		must(t, err)
 	}
 	var found bool
@@ -118,7 +118,7 @@ exports:
 		return "manifest: 1\nname: Fn\nslug: " + slug + "\ntables:\n  items:\n    columns: { title: { type: text } }\n"
 	}
 	pub := func(y string) error {
-		_, err := f.publish(t, f.wsA, f.owner, y)
+		_, err := f.publishAllowRaw(t, f.wsA, f.owner, y)
 		return err
 	}
 	// No dependents: republishing works although the export view uses the function.
@@ -264,17 +264,23 @@ exports:
 	noInherit("ex-ni")
 	_, err = f.publish(t, f.wsA, f.owner, ex(" and title is not null"))
 	must(t, err)
-	_, err = f.publish(t, f.wsA, f.owner, imp("ok-ni", hook("copy")))
+	_, err = f.publishAllowRaw(t, f.wsA, f.owner, imp("ok-ni", hook("copy")))
 	must(t, err)
 	noInherit("ok-ni") // it holds SELECT on the export too
 	_, err = f.publish(t, f.wsA, f.builder, imp("pending-ni", hook("stolen")))
+	if err == nil || status(err) != 403 || !strings.Contains(err.Error(), "raw SQL at publish") {
+		t.Fatalf("builder must not publish importer hooks: %v", err)
+	}
+	// Past the gate, a pending importer's hook still cannot read the export.
+	_, err = f.s.Publish(ctx, PublishInput{WorkspaceID: f.wsA.ID, ManifestYAML: []byte(imp("pending-ni", hook("stolen"))), Bundle: []byte("x"),
+		ActorID: f.builder.ID, Perms: f.perms(t, f.builder, f.wsA), Trigger: "test", MarketplaceVerified: true})
 	if err == nil || !strings.Contains(err.Error(), "permission denied") {
 		t.Fatalf("pending importer hook read the export: %v", err)
 	}
 	_, err = f.publish(t, f.wsA, f.builder, imp("pending-ni", ""))
 	must(t, err)
 	// The approved importer's hooks still work afterwards.
-	_, err = f.publish(t, f.wsA, f.owner, imp("ok-ni", hook("again")))
+	_, err = f.publishAllowRaw(t, f.wsA, f.owner, imp("ok-ni", hook("again")))
 	must(t, err)
 }
 

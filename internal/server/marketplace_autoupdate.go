@@ -294,7 +294,8 @@ func (s *Server) pollMarketplaceApp(ctx context.Context, cat marketplaceCatalog,
 	res, err := s.Svc.Publish(ctx, core.PublishInput{
 		WorkspaceID: c.wsID, ManifestYAML: bundle.Manifest, Bundle: bundle.Bundle,
 		ActorID: c.installedBy, Perms: perms, Trigger: "marketplace", ExpectVersionID: c.versionID,
-		Marketplace: &core.MarketplaceSource{Publisher: c.pub, Listing: c.listing, Version: latest},
+		MarketplaceVerified: true,
+		Marketplace:         &core.MarketplaceSource{Publisher: c.pub, Listing: c.listing, Version: latest},
 	})
 	if err != nil {
 		if e, ok := core.AsError(err); ok && e.Status == 409 && res != nil && res.Plan != nil && res.Plan.Destructive {

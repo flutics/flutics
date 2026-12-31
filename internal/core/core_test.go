@@ -87,6 +87,12 @@ func (f *fixture) publish(t *testing.T, ws *Workspace, actor *User, yaml string)
 		ActorID: actor.ID, Perms: f.perms(t, actor, ws), Trigger: "test"})
 }
 
+func (f *fixture) publishAllowRaw(t *testing.T, ws *Workspace, actor *User, yaml string) (*PublishResult, error) {
+	t.Helper()
+	return f.s.Publish(ctx, PublishInput{WorkspaceID: ws.ID, ManifestYAML: []byte(yaml), Bundle: []byte("export default function App(){return null}"),
+		ActorID: actor.ID, Perms: f.perms(t, actor, ws), Trigger: "test", AllowRawSQL: true})
+}
+
 func (f *fixture) ident(t *testing.T, u *User, ws *Workspace) *Identity {
 	id, err := f.s.LoadIdentity(ctx, u.ID, ws.ID)
 	must(t, err)

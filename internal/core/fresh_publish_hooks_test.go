@@ -18,7 +18,7 @@ exports:
     sql: select id, up(title) as title from items where deleted_at is null
     columns: { id: uuid, title: text }
 `
-	_, err := f.publish(t, f.wsA, f.owner, yaml)
+	_, err := f.publishAllowRaw(t, f.wsA, f.owner, yaml)
 	must(t, err)
 	var found bool
 	must(t, f.s.DB.QueryRow(ctx, `select exists(select 1 from pg_views v join flutics.apps a on v.schemaname = 'exports_' || a.schema_name

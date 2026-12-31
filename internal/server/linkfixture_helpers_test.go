@@ -19,13 +19,13 @@ const (
 )
 
 func publishLinkFixtures(t *testing.T, e *env) {
-	perms, _ := rbac.Effective(ctx, e.svc.DB, e.users["admin"].ID, e.wsA.ID)
+	perms, _ := rbac.Effective(ctx, e.svc.DB, e.users["owner"].ID, e.wsA.ID)
 	for _, slug := range []string{linkfixturePublisherSlug, linkfixtureSlug} {
 		yaml, err := os.ReadFile("testdata/" + slug + "/flutics.yaml")
 		must(t, err)
 		_, err = e.svc.Publish(ctx, core.PublishInput{
 			WorkspaceID: e.wsA.ID, ManifestYAML: yaml, Bundle: []byte("export default function App(){return null}"),
-			ActorID: e.users["admin"].ID, Perms: perms, Trigger: "test",
+			ActorID: e.users["owner"].ID, Perms: perms, Trigger: "test", AllowRawSQL: true,
 		})
 		must(t, err)
 	}
