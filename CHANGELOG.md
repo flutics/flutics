@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.15.0 — 2026-12-31
+
 ### Security
 - **Database role:** the Compose files create `flutics` as a `LOGIN CREATEROLE` role instead of a superuser on new volumes, and the server warns at startup when its role bypasses row-level security. Existing volumes keep working. On new volumes, run manual dumps with `pg_dump -U postgres`.
 - **Reporting:** `SECURITY.md` describes how to report a vulnerability.
