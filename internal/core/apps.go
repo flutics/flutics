@@ -251,7 +251,7 @@ type PublishResult struct {
 }
 
 func names(appID, wsID, schema string) manifest.Names {
-	return manifest.Names{Schema: schema, ExportSchema: "exports_" + schema, Role: schema + "_rt", WorkspaceID: wsID}
+	return manifest.Names{Schema: schema, ExportSchema: "exports_" + schema, Role: schema + "_rt", Owner: schema + "_own", WorkspaceID: wsID}
 }
 
 // Publish validates a manifest, plans and applies the migration, stores the
@@ -571,22 +571,6 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (_ *PublishResul
 			}
 		}
 	}
-	// Hooks run as the migrator, which may hold SELECT for other importers: take
-	// it away for exports this app is not approved to read, and restore it below.
-	for _, im := range imports {
-		if im.export.Kind != "view" {
-			continue
-		}
-		allowed, err := importAllowed(ctx, tx, im.exporter, im.export, m.Slug, in.WorkspaceID, wsSlug)
-		if err != nil {
-			return nil, err
-		}
-		if !allowed {
-			if err := revokeMigratorRead(ctx, tx, im.exporter.ID, im.ref.Export); err != nil {
-				return nil, err
-			}
-		}
-	}
 	// Defer post_import_hooks only when this app imports exports; otherwise run them
 	// in plan order so hook-created objects exist before create_export_view steps.
 	deferPostImportHooks := len(imports) > 0
@@ -610,6 +594,22 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (_ *PublishResul
 				}
 			}
 			return res, &Error{Status: 422, Msg: msg, Detail: res}
+		}
+		if st.Op == "setup" { // the owner role exists now; its hooks may read approved imports
+			for _, im := range imports {
+				if im.export.Kind != "view" {
+					continue
+				}
+				allowed, err := importAllowed(ctx, tx, im.exporter, im.export, m.Slug, in.WorkspaceID, wsSlug)
+				if err != nil {
+					return nil, err
+				}
+				if allowed {
+					if err := grantExportRead(ctx, tx, im.exporter.ID, im.ref.Export, n.Owner); err != nil {
+						return nil, err
+					}
+				}
+			}
 		}
 		if len(exportImporterIDs) > 0 && st.Op == "migrate_data" && strings.HasSuffix(st.Target, " hooks") {
 			if _, err := tx.Exec(ctx, fmt.Sprintf(`set local search_path = %s, flutics_rt, pg_catalog`, manifest.QuoteIdent(schema))); err != nil {
@@ -718,6 +718,9 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (_ *PublishResul
 	}
 	if err := syncExporterPrivileges(ctx, tx, appID); err != nil {
 		return nil, err
+	}
+	if err := checkOwnerScope(ctx, tx, n); err != nil {
+		return res, err
 	}
 	afterCommit, err := s.emitTx(ctx, tx, in.WorkspaceID, appID, m.Slug, "app.published", s.actorFor(ctx, in.ActorID), map[string]any{"app": m.Slug, "name": m.Name, "version": version,
 		"trigger": orDefault(in.Trigger, "api"), "created": !exists, "git_sha": in.GitSHA})
@@ -852,6 +855,45 @@ func (s *Service) deleteApp(ctx context.Context, appID string, checkDependents b
 		return err
 	}
 	n := names(appID, "", schema)
+	rows, err = tx.Query(ctx, `select 'exports_' || a.schema_name, i.export_name from flutics.app_imports i
+		join flutics.apps a on a.id = i.exporter_app_id where i.importer_app_id = $1 and i.kind = 'view'`, appID)
+	if err != nil {
+		return err
+	}
+	type exportGrant struct{ xs, ex string }
+	revoke := []exportGrant{}
+	for rows.Next() {
+		var g exportGrant
+		if err := rows.Scan(&g.xs, &g.ex); err != nil {
+			rows.Close()
+			return err
+		}
+		revoke = append(revoke, g)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	// Owner is missing on apps not republished since it was introduced.
+	rows, err = tx.Query(ctx, `select rolname from pg_roles where rolname = any($1)`, []string{n.Role, n.Owner})
+	if err != nil {
+		return err
+	}
+	roles, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, role := range roles {
+		R := manifest.QuoteIdent(role)
+		for _, g := range revoke { // only the exporter role, which owns the view, can revoke this
+			if err := withExporterRole(ctx, tx, strings.TrimPrefix(g.xs, "exports_"), func() error {
+				_, err := tx.Exec(ctx, fmt.Sprintf("revoke all on %s.%s from %s", manifest.QuoteIdent(g.xs), manifest.QuoteIdent(g.ex), R))
+				return err
+			}); err != nil {
+				return err
+			}
+		}
+	}
 	for _, sql := range []string{
 		"drop schema if exists " + manifest.QuoteIdent(n.ExportSchema) + " cascade",
 		"drop schema if exists " + manifest.QuoteIdent(n.Schema) + " cascade",
@@ -860,8 +902,14 @@ func (s *Service) deleteApp(ctx context.Context, appID string, checkDependents b
 			return err
 		}
 	}
-	tx.Exec(ctx, fmt.Sprintf(`do $$ begin if exists (select 1 from pg_roles where rolname = %s) then execute 'drop owned by %s cascade'; execute 'drop role %s'; end if; end $$`,
-		manifest.QuoteLiteral(n.Role), manifest.QuoteIdent(n.Role), manifest.QuoteIdent(n.Role)))
+	for _, role := range roles {
+		R := manifest.QuoteIdent(role)
+		for _, sql := range []string{manifest.GrantInherit(role), "drop owned by " + R + " cascade", "drop role " + R} {
+			if _, err := tx.Exec(ctx, sql); err != nil {
+				return err
+			}
+		}
+	}
 	if _, err := tx.Exec(ctx, `delete from flutics.data_grants where target_type = 'app' and target_slug = (select slug from flutics.apps where id = $1)`, appID); err != nil {
 		return err
 	}
@@ -1067,6 +1115,26 @@ func typecheckEmitSQL(ctx context.Context, tx pgx.Tx, inner string) error {
 	return nil
 }
 
+func planStepUsesMigratorRole(op string) bool {
+	switch op {
+	case "setup", "release_export_view", "drop_export_view", "create_export_view", "replace_export_view", "ensure_export_view", "repair_export_view":
+		return true
+	}
+	return false
+}
+
+func execAsOwner(ctx context.Context, tx pgx.Tx, n manifest.Names, fn func() error) error {
+	n.EnsureOwner()
+	if _, err := tx.Exec(ctx, "set local role "+manifest.QuoteIdent(n.Owner)); err != nil {
+		return err
+	}
+	err := fn()
+	if _, rr := tx.Exec(ctx, "reset role"); rr != nil && err == nil {
+		err = rr
+	}
+	return err
+}
+
 func execPlanStep(ctx context.Context, tx pgx.Tx, st manifest.Step, n manifest.Names, tables []*manifest.Table) error {
 	if st.Op == "migrate_data" || st.Op == "post_import_hooks" {
 		return execMigrationBypassRLS(ctx, tx, n, tables, nil, st.SQL)
@@ -1081,10 +1149,15 @@ func execPlanStep(ctx context.Context, tx pgx.Tx, st manifest.Step, n manifest.N
 	}
 	if st.Op == "rename_table" {
 		ddl, dml := splitMigrationDDL(st.SQL)
-		for _, sql := range ddl {
-			if _, err := tx.Exec(ctx, sql); err != nil {
-				return err
+		if err := execAsOwner(ctx, tx, n, func() error {
+			for _, sql := range ddl {
+				if _, err := tx.Exec(ctx, sql); err != nil {
+					return err
+				}
 			}
+			return nil
+		}); err != nil {
+			return err
 		}
 		if len(dml) == 0 {
 			return nil
@@ -1095,12 +1168,22 @@ func execPlanStep(ctx context.Context, tx pgx.Tx, st manifest.Step, n manifest.N
 		}
 		return execMigrationBypassRLS(ctx, tx, n, tables, extra, dml)
 	}
-	for _, sql := range st.SQL {
-		if _, err := tx.Exec(ctx, sql); err != nil {
-			return err
+	if planStepUsesMigratorRole(st.Op) {
+		for _, sql := range st.SQL {
+			if _, err := tx.Exec(ctx, sql); err != nil {
+				return err
+			}
 		}
+		return nil
 	}
-	return nil
+	return execAsOwner(ctx, tx, n, func() error {
+		for _, sql := range st.SQL {
+			if _, err := tx.Exec(ctx, sql); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func splitMigrationDDL(sqls []string) (ddl, dml []string) {
@@ -1120,18 +1203,70 @@ func migrationDML(sql string) bool {
 		strings.HasPrefix(s, "delete ") || strings.HasPrefix(s, "with ")
 }
 
-// Migration DML (rename_table migrate SQL, migrate_data, post_migrate) runs as the table owner.
-// App tables do not force RLS, so resetting the role is enough to bypass the policies.
+// execMigrationBypassRLS runs app-written SQL as the app's owner role, which
+// also bypasses the policies: app tables do not force RLS. SET ROLE alone would
+// not contain it, because the SQL could RESET ROLE; inside a SECURITY DEFINER
+// function Postgres refuses that. Deferred triggers fire inside it too.
 func execMigrationBypassRLS(ctx context.Context, tx pgx.Tx, n manifest.Names, tables []*manifest.Table, extraTableNames []string, sqls []string) error {
-	if _, err := tx.Exec(ctx, "reset role"); err != nil {
+	if len(sqls) == 0 {
+		return nil
+	}
+	fn := manifest.QuoteIdent(n.Schema) + ".flutics_apply(sql text)"
+	var searchPath, orgID string
+	if err := tx.QueryRow(ctx, `select current_setting('search_path'), coalesce(current_setting('flutics.org_id', true), '')`).Scan(&searchPath, &orgID); err != nil {
 		return err
 	}
 	for _, sql := range sqls {
-		if _, err := tx.Exec(ctx, sql); err != nil {
+		// The owner role owns the function, so SQL may redefine it: create it anew for each statement.
+		if err := execAsOwner(ctx, tx, n, func() error {
+			_, err := tx.Exec(ctx, fmt.Sprintf(`create or replace function %s returns void language plpgsql security definer as
+				$fn$ begin execute sql; set constraints all immediate; end $fn$; revoke all on function %s from public`, fn, fn))
+			return err
+		}); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "select "+manifest.QuoteIdent(n.Schema)+".flutics_apply($1::text)", sql); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `select pg_catalog.set_config('search_path', $1, true), pg_catalog.set_config('flutics.org_id', $2, true)`, searchPath, orgID); err != nil {
 			return err
 		}
 	}
-	return nil
+	return execAsOwner(ctx, tx, n, func() error {
+		_, err := tx.Exec(ctx, "drop function if exists "+fn)
+		return err
+	})
+}
+
+func checkOwnerScope(ctx context.Context, tx pgx.Tx, n manifest.Names) error {
+	n.EnsureOwner()
+	var desc string
+	err := tx.QueryRow(ctx, `
+select pg_describe_object(d.classid, d.objid, 0)
+from pg_shdepend d
+join pg_roles r on r.oid = d.refobjid
+left join pg_proc p on d.classid = 'pg_proc'::regclass::oid and p.oid = d.objid
+where d.dbid = (select oid from pg_database where datname = current_database())
+  and d.deptype = 'o'
+  and r.rolname = $1
+  and not (
+    (d.classid = 'pg_namespace'::regclass::oid and d.objid = (select oid from pg_namespace where nspname = $2))
+    or exists (select 1 from pg_class c join pg_namespace ns on ns.oid = c.relnamespace
+      where c.oid = d.objid and d.classid = 'pg_class'::regclass::oid and ns.nspname = $2)
+    or exists (select 1 from pg_proc p2 join pg_namespace ns on ns.oid = p2.pronamespace
+      where p2.oid = d.objid and d.classid = 'pg_proc'::regclass::oid and ns.nspname = $2)
+    or exists (select 1 from pg_type t join pg_namespace ns on ns.oid = t.typnamespace
+      where t.oid = d.objid and d.classid = 'pg_type'::regclass::oid and ns.nspname = $2)
+  )
+  and not (d.classid = 'pg_proc'::regclass::oid and coalesce(p.prosecdef, false) = false)
+limit 1`, n.Owner, n.Schema).Scan(&desc)
+	if noRows(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return &Error{Status: 422, Msg: fmt.Sprintf("app owner role must not own objects outside %s (found %s)", n.Schema, desc)}
 }
 
 func mustPGType(t string) string { p, _ := manifest.PGType(t); return p }

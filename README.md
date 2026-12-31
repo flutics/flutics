@@ -818,7 +818,8 @@ The app declares `cost_entries` (`period date, kind, rule_id, run_id, amount_min
  :8081 content origin ─ /w/{ws}/apps/{slug}/    ├─ app_{id}           one schema per app
    strict CSP, import map, /tc/{toolchain}/?v=   ├─ exports_app_{id}   versioned export views
    (build id in manifest; immutable cache)     │
-   app.js bundles                               └─ role app_{id}_rt   per-app runtime role
+   app.js bundles                               ├─ role app_{id}_own  owns app DDL (publish hooks)
+                                                └─ role app_{id}_rt   per-app runtime role
 ```
 
 **Publishing.** `POST /api/v1/w/{ws}/apps/publish` (same handler at `POST /api/v1/workspaces/{ws}/apps/publish` for older clients; multipart:
@@ -844,7 +845,8 @@ so type errors fail the publish. Concurrent publishes of the same slug serialize
 
 **Runtime.** Queries and actions run in a transaction that sets
 `flutics.user_id`, `flutics.user_email` and `flutics.groups` with `set_config`,
-then `SET LOCAL ROLE app_{id}_rt`. That role owns nothing, can only reach its own
+then `SET LOCAL ROLE app_{id}_rt`. Publish-time DDL and hook SQL run as a separate
+`app_{id}_own` role that owns the app schema; the runtime role owns nothing and can only reach its own
 schema plus granted export views, and RLS policies call
 `current_user_id()` / `has_group()`. Arguments are typed, bound as parameters,
 and limited (rows, statement timeout, per-user rate limits).

@@ -74,6 +74,17 @@ func (s *Service) purgeSchema(ctx context.Context, schema string) (int64, error)
 		return 0, err
 	}
 	defer tx.Rollback(ctx)
+	owner := schema + "_own"
+	var asOwner bool
+	if err := tx.QueryRow(ctx, `select exists(select 1 from pg_roles where rolname = $1)`, owner).Scan(&asOwner); err != nil {
+		return 0, err
+	}
+	if asOwner {
+		if _, err := tx.Exec(ctx, "set local role "+manifest.QuoteIdent(owner)); err != nil {
+			return 0, err
+		}
+		defer tx.Exec(ctx, "reset role")
+	}
 	var rel int64
 	var purgeErr error
 	for i, t := range tables {

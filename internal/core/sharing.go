@@ -201,7 +201,12 @@ func syncImporterPrivileges(ctx context.Context, q querier, importerID string) e
 		Scan(&slug, &wsID, &wsSlug, &schema); err != nil {
 		return err
 	}
-	role := manifest.QuoteIdent(schema + "_rt")
+	rtRole := manifest.QuoteIdent(schema + "_rt")
+	ownerRole := manifest.QuoteIdent(schema + "_own")
+	var ownerRoleExists bool
+	if err := q.QueryRow(ctx, `select exists(select 1 from pg_roles where rolname = $1)`, schema+"_own").Scan(&ownerRoleExists); err != nil {
+		return err
+	}
 	rows, err := q.Query(ctx, `select i.exporter_app_id, i.export_name, i.kind, a.workspace_id, a.schema_name from flutics.app_imports i
 		join flutics.apps a on a.id = i.exporter_app_id where i.importer_app_id = $1`, importerID)
 	if err != nil {
@@ -241,26 +246,40 @@ func syncImporterPrivileges(ctx context.Context, q querier, importerID string) e
 		mig := manifest.QuoteIdent(migrator)
 		// The migrator owns the schema; as the exporter role this grant only warns and does nothing.
 		if st == "approved" {
-			if _, err := q.Exec(ctx, fmt.Sprintf("grant usage on schema %s to %s", xs, role)); err != nil {
+			if _, err := q.Exec(ctx, fmt.Sprintf("grant usage on schema %s to %s", xs, rtRole)); err != nil {
 				return err
+			}
+			if ownerRoleExists {
+				if _, err := q.Exec(ctx, fmt.Sprintf("grant usage on schema %s to %s", xs, ownerRole)); err != nil {
+					return err
+				}
 			}
 		}
 		if err := withExporterRole(ctx, q, x.exSchema, func() error {
 			if st == "approved" {
-				if _, err := q.Exec(ctx, fmt.Sprintf("grant select on %s to %s", view, role)); err != nil {
+				if _, err := q.Exec(ctx, fmt.Sprintf("grant select on %s to %s", view, rtRole)); err != nil {
 					return err
 				}
-				// post_import_hooks run as current_user after reset role, not the app rt role.
+				if ownerRoleExists {
+					if _, err := q.Exec(ctx, fmt.Sprintf("grant select on %s to %s", view, ownerRole)); err != nil {
+						return err
+					}
+					return nil
+				}
+				// Apps not republished yet: hooks still run as the migrator.
 				if _, err := q.Exec(ctx, fmt.Sprintf("grant select on %s to %s", view, mig)); err != nil {
 					return err
 				}
 				return nil
 			}
-			if _, err := q.Exec(ctx, fmt.Sprintf("revoke all on %s from %s", view, role)); err != nil {
+			if _, err := q.Exec(ctx, fmt.Sprintf("revoke all on %s from %s", view, rtRole)); err != nil {
 				return err
 			}
-			// The migrator grant is shared by all importers, so only
-			// revokeExportGrants clears it.
+			if ownerRoleExists {
+				if _, err := q.Exec(ctx, fmt.Sprintf("revoke all on %s from %s", view, ownerRole)); err != nil {
+					return err
+				}
+			}
 			return nil
 		}); err != nil {
 			return err
@@ -269,16 +288,18 @@ func syncImporterPrivileges(ctx context.Context, q querier, importerID string) e
 	return nil
 }
 
-func revokeMigratorRead(ctx context.Context, q querier, exporterID, export string) error {
-	var schema, migrator string
-	var exists bool
-	if err := q.QueryRow(ctx, `select schema_name, current_user, to_regclass(format('%I.%I', 'exports_' || schema_name, $2::text)) is not null
-		from flutics.apps where id = $1`, exporterID, export).Scan(&schema, &migrator, &exists); err != nil || !exists {
+// grantExportRead lets role read one export view.
+func grantExportRead(ctx context.Context, q querier, exporterID, export, role string) error {
+	var schema string
+	if err := q.QueryRow(ctx, `select schema_name from flutics.apps where id = $1`, exporterID).Scan(&schema); err != nil {
+		return err
+	}
+	xs, R := manifest.QuoteIdent("exports_"+schema), manifest.QuoteIdent(role)
+	if _, err := q.Exec(ctx, fmt.Sprintf("grant usage on schema %s to %s", xs, R)); err != nil {
 		return err
 	}
 	return withExporterRole(ctx, q, schema, func() error {
-		_, err := q.Exec(ctx, fmt.Sprintf("revoke all on %s.%s from %s",
-			manifest.QuoteIdent("exports_"+schema), manifest.QuoteIdent(export), manifest.QuoteIdent(migrator)))
+		_, err := q.Exec(ctx, fmt.Sprintf("grant select on %s.%s to %s", xs, manifest.QuoteIdent(export), R))
 		return err
 	})
 }

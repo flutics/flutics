@@ -126,7 +126,7 @@ pg_restore -U postgres -d flutics --exit-on-error flutics-YYYY-MM-DD.dump
 Then start Flutics with the **same** `FLUTICS_SECRET` and restore the bundles
 (volume, bucket, or nothing with `postgres` storage). On managed Postgres where
 `pg_dumpall --roles-only` is not allowed, run `flutics-server -repair` to
-recreate per-app roles, RLS, and grants from the live manifests (see
+recreate per-app owner and runtime roles, RLS, and grants from the live manifests (see
 [backup-restore.md](backup-restore.md)). AWS RDS restore is covered in
 [aws.md](aws.md).
 

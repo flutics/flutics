@@ -6,12 +6,23 @@ import (
 	"log/slog"
 
 	"github.com/flutics/flutics/internal/manifest"
+	"github.com/jackc/pgx/v5"
 )
 
 // RepairDatabase recreates missing per-app Postgres roles, RLS policies, grants,
 // and cross-app import privileges from each app's live manifest. Safe to run
 // repeatedly (for example after a logical restore).
 func (s *Service) RepairDatabase(ctx context.Context, log *slog.Logger) (int, error) {
+	total := 0
+	err := s.eachOrg(ctx, func(ctx context.Context) error { // a cell sees one org's apps at a time
+		n, err := s.repairApps(ctx, log)
+		total += n
+		return err
+	})
+	return total, err
+}
+
+func (s *Service) repairApps(ctx context.Context, log *slog.Logger) (int, error) {
 	rows, err := s.DB.Query(ctx, `select a.id, a.workspace_id, a.schema_name, v.manifest
 		from flutics.apps a
 		join flutics.app_versions v on v.id = a.current_version_id
@@ -70,7 +81,9 @@ func (s *Service) RepairDatabase(ctx context.Context, log *slog.Logger) (int, er
 	}
 
 	for _, a := range apps {
-		if err := syncImporterPrivileges(ctx, s.DB, a.id); err != nil {
+		if err := pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error { // it switches roles with SET LOCAL
+			return syncImporterPrivileges(ctx, tx, a.id)
+		}); err != nil {
 			return 0, fmt.Errorf("repair import grants for %s: %w", a.id, err)
 		}
 	}

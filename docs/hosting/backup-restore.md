@@ -53,7 +53,7 @@ docker compose exec -T db pg_dump -U postgres -d flutics -Fc > flutics-$(date -u
 
 `postgres` is the admin role of the current Compose files. A volume first started with `POSTGRES_USER=flutics` (older Compose files) has no `postgres` role: use `-U flutics` there.
 
-A `pg_dump` of one database **does not** include cluster-wide app roles (`app_<id>_rt`). After restore into a fresh Postgres, run [`flutics-server -repair`](#repair-after-logical-restore) (or restore `roles.sql` when your provider allows `pg_dumpall --roles-only`).
+A `pg_dump` of one database **does not** include cluster-wide app roles (`app_<id>_rt` and `app_<id>_own`). After restore into a fresh Postgres, run [`flutics-server -repair`](#repair-after-logical-restore) (or restore `roles.sql` when your provider allows `pg_dumpall --roles-only`).
 
 ### 3. Automatic pre-update backups
 
