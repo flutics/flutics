@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.16.0 — 2026-12-31
+
 ### Added
 - **Sharing:** validate and publish warn when a query lets every user of an app read an export shared with that app.
 - **Config files:** `flutics apply` and `flutics infra` read `from_env` variables on the machine that runs the CLI and send the values with the request. This also works on hosted workspaces. The MCP `apply_config` tool never sends variables.
