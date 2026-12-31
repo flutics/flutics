@@ -298,7 +298,7 @@ What a spike (scratch only, nothing committed) established:
 
 Pins (verified on PyPI on 2026-12-07; pin exactly and re-check on upgrade): `metricflow==0.214.0` (Apache-2.0), `dbt-metricflow==0.16.0` (Apache-2.0), `dbt-core==1.12.8` (Apache-2.0), `dbt-postgres==1.11.0`. Python 3.10 to 3.14. Package licenses, including transitive ones, need a review before shipping.
 
-Deployment on a cell: one container beside the Go core, no inbound port from outside the cell, no database credentials, no secrets, read-only filesystem, non-root, resource limits, health check. Go calls it with the semantic manifest (the generated YAML) and the query, and receives SQL plus column metadata. Go validates that the SQL is one `SELECT` over the allowed relations before running it under the caller's RLS. The sidecar image is built in the same pipeline as the core, with an SBOM, and the images stay slim per the repository rules. A sidecar failure degrades `query_metrics` only; apps and queries are unaffected.
+Deployment on a cell: one container beside the Go core, no inbound port from outside the cell, no database credentials, no secrets, read-only filesystem, non-root, resource limits, health check. Go calls it with the semantic manifest (the generated YAML) and the query, and receives SQL plus column metadata. Go validates that the SQL is one `SELECT` over the allowed relations before running it under the caller's RLS. The sidecar image is built in the same pipeline as the core, and the images stay slim per the repository rules. A sidecar failure degrades `query_metrics` only; apps and queries are unaffected.
 
 ## Fallback: if MetricFlow does not fit
 

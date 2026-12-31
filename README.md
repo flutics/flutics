@@ -231,30 +231,18 @@ free-tier limits): [render.md](docs/hosting/render.md).
 
 ### CI
 
-GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) is
-dispatch-only and runs three parallel jobs:
-
-| Job | Checks |
-| --- | --- |
-| **Go** | `go build`, `go vet`, `go test ./...` via `scripts/test-db.sh` against the shared test Postgres (`scripts/testpg-up.sh`; fails if any test skips), `govulncheck` |
-| **Web** | `npm ci`, `npm run build`, plans-app typecheck, `build-content.py --check` (generated `src/content.ts` matches `plans/*.html`), `npm audit --omit=dev --audit-level=high` |
-| **Container** | `docker build`, Trivy image scan (fail on fixable HIGH/CRITICAL), CycloneDX SBOM uploaded as a workflow artifact |
-
-Go and npm dependencies are cached; newer runs on the same branch cancel in-flight
-workflows. [Dependabot](.github/dependabot.yml) opens weekly update PRs for Go,
-npm, Docker base images and GitHub Actions. Runtime Dockerfiles pin base images by
-digest.
+[Dependabot](.github/dependabot.yml) opens weekly update PRs for Go, npm, Docker
+base images and GitHub Actions. Runtime Dockerfiles pin base images by digest.
 
 | Workflow | Trigger | What it does |
 | --- | --- | --- |
 | [`go.yml`](.github/workflows/go.yml) | every PR and `main` push | `go vet ./...` and `scripts/test-db.sh` (every package, test Postgres from `scripts/testpg-up.sh`, fails on database skips) |
 | [`migrations.yml`](.github/workflows/migrations.yml) | `internal/db/**` changes | Postgres 16 migration integration and server `-migrate` smoke |
-| [`pr-image.yml`](.github/workflows/pr-image.yml) | pull request | Builds the server image (`Dockerfile`), then the all-in-one image (`Dockerfile.aio`) `FROM` it, smoke-testing each with `scripts/e2e-docker.sh`, and for same-repo PRs pushes the all-in-one image to `ghcr.io/<owner>/flutics:pr-<number>` with the pull command in a PR comment |
 | [`release.yml`](.github/workflows/release.yml) | `v*` tag or manual dispatch | Server and all-in-one images to GHCR (mirrored to Docker Hub when its secrets exist), smoke-tested after the push; GitHub Release from `CHANGELOG.md` with CLI binaries for all six platforms, plus the npm and PyPI packages |
-| [`site.yml`](.github/workflows/site.yml) | `site/**` on `main` or a PR | Builds the marketing site and deploys it to Cloudflare Pages: production on `main`, a preview URL on PRs (skipped when the Cloudflare secrets are absent) |
 
-The smoke test signs in to the image and fails on page or console errors. Set
-`FLUTICS_E2E_KEEP=1` locally to keep the containers running after the test.
+`scripts/e2e-docker.sh` signs in to a built image and fails on page or console errors.
+Run it locally after `docker build`; set `FLUTICS_E2E_KEEP=1` to keep the containers
+running after the test.
 
 ### Tests
 
@@ -1761,14 +1749,11 @@ reduced-motion aware). It builds and deploys separately from the product; set
 live in `site/src/data/`. Photo credits: `site/CREDITS.md`. See
 [`site/README.md`](site/README.md).
 
-**Deploy.** [`.github/workflows/site.yml`](.github/workflows/site.yml) builds
-`site/` on every change and deploys it to Cloudflare Pages: `main` goes to
-production, a pull request gets a preview at `pr-<number>.<project>.pages.dev`
-(linked in a PR comment). Set the repository secrets `CLOUDFLARE_API_TOKEN`
-(Pages: Edit) and `CLOUDFLARE_ACCOUNT_ID`; without them the workflow still
-builds and skips the deploy. `CLOUDFLARE_PAGES_PROJECT` (repository variable)
-defaults to `flutics-site`. The Render static site in `render.yaml` is an
-alternative host, not a second production target.
+**Deploy.** Build with `npm run build` in `site/` and upload `dist/` to any static
+host (for example Cloudflare Pages with `npx wrangler pages deploy`). This repo
+does not include a GitHub Actions workflow that deploys the marketing site. The
+Render static site in `render.yaml` is an alternative host, not a second production
+target.
 
 ## AWS target
 
