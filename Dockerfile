@@ -3,7 +3,7 @@
 # 1. Shell SPA + app toolchain (React, antd, SDK served on the content origin)
 # Built on the build platform: the bundle is static, and esbuild crashes under
 # QEMU when cross-building linux/amd64 on Apple Silicon.
-FROM --platform=$BUILDPLATFORM node:20-alpine@sha256:afdf98210b07b586eb71fa22ba2e432e058e4cd1304d31ed60888755b8c865fb AS web
+FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
