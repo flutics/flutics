@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/flutics/flutics/internal/rbac"
@@ -59,8 +60,46 @@ func (d *Document) EnvVarNames() []string {
 }
 
 // ForbiddenEnvVars are never accepted, whoever sends the value: a config file
-// has no reason to name them.
-var ForbiddenEnvVars = []string{"DATABASE_URL", "FLUTICS_SECRET", "FLUTICS_CELL_MASTER_KEY"}
+// has no reason to name the server's own database URLs, signing keys, storage
+// credentials, bootstrap passwords, or other platform secrets.
+//
+// FLUTICS_OIDC_CLIENT_SECRET is deliberately omitted: instance exports name it
+// with identity.oidc.client_secret.from_env when the operator allowlists it.
+var ForbiddenEnvVars = []string{
+	"DATABASE_URL",
+	"FLUTICS_DATABASE_URL",
+	"FLUTICS_DATABASE_MIGRATE_URL",
+	"FLUTICS_MIGRATE_DATABASE_URL",
+	"FLUTICS_BACKUP_DATABASE_URL",
+	"FLUTICS_ADMIN_DATABASE_URL",
+	"FLUTICS_SECRET",
+	"FLUTICS_PREVIOUS_SECRET",
+	"FLUTICS_CELL_MASTER_KEY",
+	"FLUTICS_CELL_MASTER_KEY_PREVIOUS",
+	"FLUTICS_S3_ACCESS_KEY_ID",
+	"FLUTICS_S3_SECRET_ACCESS_KEY",
+	"FLUTICS_SEED_PASSWORD",
+	"FLUTICS_WEBHOOK_SIGNING_SECRET",
+	"FLUTICS_WEBHOOK_SIGNING_SECRET_PREVIOUS",
+	"FLUTICS_GIT_WEBHOOK_SECRET",
+	"FLUTICS_BOOTSTRAP_ADMIN_PASSWORD",
+	"REDIS_URL",
+	"FLUTICS_REDIS_URL",
+	"FLUTICS_METRICS_TOKEN",
+	"FLUTICS_UPDATER_TOKEN",
+	"FLUTICS_CP_ADMIN_TOKEN",
+	"FLUTICS_CELL_BILLING_ASSERTION_KEY",
+	"FLUTICS_CELL_ADMIN_TOKEN_SHA256",
+}
+
+// ForbiddenEnvVar reports whether name must never appear in a config from_env,
+// including FLUTICS_SECRET_<SIGN> webhook signing keys on self-hosted installs.
+func ForbiddenEnvVar(name string) bool {
+	if slices.Contains(ForbiddenEnvVars, name) {
+		return true
+	}
+	return strings.HasPrefix(name, "FLUTICS_SECRET_")
+}
 
 // FilterApplyEnv keeps only non-empty values for from_env names declared in the document.
 func (d *Document) FilterApplyEnv(in map[string]string) {

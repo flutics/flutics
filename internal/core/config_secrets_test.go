@@ -304,8 +304,7 @@ func TestConfigEnvFromRequestStoredWithoutAllowlist(t *testing.T) {
 }
 
 func TestForbiddenConfigEnvVars(t *testing.T) {
-	names := []string{"DATABASE_URL", "FLUTICS_SECRET", "FLUTICS_CELL_MASTER_KEY"}
-	for _, env := range names {
+	for _, env := range configfile.ForbiddenEnvVars {
 		env := env
 		t.Run(env, func(t *testing.T) {
 			msg := "environment variable " + env + " cannot be referenced from config files"
@@ -337,6 +336,17 @@ func TestForbiddenConfigEnvVars(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+func TestForbiddenConfigEnvVarWebhookSignPrefix(t *testing.T) {
+	f := setup(t)
+	env := "FLUTICS_SECRET_MYSIGN"
+	msg := "environment variable " + env + " cannot be referenced from config files"
+	doc := parseConfig(t, secretFromEnv("blocked", env))
+	_, err := f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, doc, false)
+	if err == nil || !strings.Contains(err.Error(), msg) {
+		t.Fatalf("want %q, got %v", msg, err)
 	}
 }
 
