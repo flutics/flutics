@@ -767,6 +767,8 @@ Publish validates tables, columns, types (`sum`/`avg` need a numeric column), bu
 
 **Raw SQL at publish.** Table `hooks`, `migrate` and `post_migrate` run as the server's database role. On self-hosted instances only an **instance admin** may publish them, and only via API/CLI with `allow_raw_sql` / `--allow-raw-sql` (not git deploy, MCP or datasets). On hosted cells only marketplace-signed bundles may contain them; signing keys come from `FLUTICS_MARKETPLACE_URL` (`GET …/marketplace/v1/keys`, default `https://login.flutics.com`). Prefer manifest features over free-form SQL when you can.
 
+**Functions in query SQL.** Queries, views, assertions and RLS expressions may call the standard Postgres functions listed in `internal/manifest/sqlfuncs.go`, the `flutics_rt` helpers and functions the app creates in its own `hooks`, `migrate` or `post_migrate`. Validate and publish refuse any other name; an installed app keeps running until its next publish.
+
 An aggregate can also read an **imported export view**: set `table:` to the import's name and declare `columns: { name: type }`; publish checks them against the exporter's declared export columns and RLS still applies.
 
 ## Metrics (semantic layer)

@@ -229,7 +229,7 @@ func walkCheck(n any, allowed, ctes map[string]bool, allowLock bool) error {
 					return fmt.Errorf("catalog-qualified names are not allowed")
 				}
 				rel, _ := rv["relname"].(string)
-				if !allowed[rel] && !ctes[rel] {
+				if (!allowed[rel] || strings.HasSuffix(rel, "()")) && !ctes[rel] { // "name()" keys are functions
 					return fmt.Errorf("unknown table %q (only this app's tables, imported views and the flutics_users / flutics_groups / flutics_group_members views are visible)", rel)
 				}
 			case "FuncCall":
@@ -252,6 +252,9 @@ func walkCheck(n any, allowed, ctes map[string]bool, allowLock bool) error {
 					if strings.HasPrefix(fn, p) {
 						return fmt.Errorf("function %s() is not allowed", fn)
 					}
+				}
+				if !allowedFuncs[fn] && !allowed[fn+"()"] && !allowed[anyFunc] {
+					return fmt.Errorf("function %s() is not known; use a standard Postgres function or create it in this app's table hooks", fn)
 				}
 			case "SQLValueFunction":
 				svf, _ := child.(map[string]any)

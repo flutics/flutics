@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Changed
+- **Publish:** app SQL may call a reviewed list of standard Postgres functions, the `flutics_rt` helpers and functions the app creates in its own `hooks`, `migrate` or `post_migrate` SQL. Other functions are refused at validate and publish. Installed apps keep running unchanged until their next publish.
+
 ### Security
 - **Publish:** each app gets an owner role (`app_<id>_own`) that owns its tables, sequences and functions. Generated DDL, `hooks`, `migrate` and `post_migrate` SQL run as that role instead of the server's role, so an app's publish SQL reaches only its own schema and the exports it may import. Existing apps move on their next publish, or all at once with `flutics-server -repair`.
 - **Go dependencies updated:** `x/net`, `x/crypto`, `go-jose`, `grpc`, OpenTelemetry and `pgx` move to versions without known vulnerabilities. The released CLI binaries are built with Go 1.27.5 instead of 1.27.0, which fixes 20 standard-library vulnerabilities (the Docker images already used it). CI now fails on known Go vulnerabilities and on high-severity npm ones.
