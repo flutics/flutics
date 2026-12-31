@@ -82,6 +82,7 @@ type rawQuery struct {
 	Warehouse      string     `yaml:"warehouse"`
 	Database       string     `yaml:"database"`
 	Schema         string     `yaml:"schema"`
+	Require        string     `yaml:"require"`
 	Args           yaml.Node  `yaml:"args"`
 	RateLimit      string     `yaml:"rate_limit"`
 	Limits         *Limits    `yaml:"limits"`
@@ -286,7 +287,7 @@ func Parse(src []byte) (*Manifest, error) {
 			return nil, &ParseError{fmt.Sprintf("queries[%d]: aggregate cannot be combined with sql", i)}
 		}
 		m.Queries = append(m.Queries, &Query{ID: rq.ID, Description: rq.Description, Agent: agent, SQL: strings.TrimSpace(rq.SQL), Aggregate: rq.Aggregate, Connection: rq.Connection,
-			Role: rq.Role, Warehouse: rq.Warehouse, Database: rq.Database, Schema: rq.Schema,
+			Role: rq.Role, Warehouse: rq.Warehouse, Database: rq.Database, Schema: rq.Schema, Require: rq.Require,
 			Args: args, RateLimit: rq.RateLimit, Limits: rq.Limits, AllowExternal: rq.AllowExternal, AllowAnonymous: rq.AllowAnonymous})
 	}
 	for i, ra := range raw.Actions {

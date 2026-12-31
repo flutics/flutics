@@ -121,7 +121,9 @@ var deniedFuncPrefixes = []string{"pg_", "lo_", "dblink", "set_config", "query_t
 	"schema_to_xml", "database_to_xml", "txid_", "current_setting", "inet_server", "inet_client", "version",
 	// Sequence functions mutate state and catalog introspection leaks the app's
 	// own session/SQL, so neither belongs in a read-only SELECT.
-	"nextval", "setval", "currval", "lastval", "current_query", "current_database", "current_schema"}
+	"nextval", "setval", "currval", "lastval", "current_query", "current_database", "current_schema",
+	// Some built-ins take SQL text and would let apps bypass the SELECT checker.
+	"ts_stat", "ts_rewrite", "crosstab", "connectby", "xpath_table"}
 
 // CheckSelect verifies that sql (already rewritten with $n parameters) is a single
 // read-only SELECT that only references allowed relations (app tables, imported

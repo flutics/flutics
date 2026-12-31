@@ -12,6 +12,11 @@
 ### Changed
 - **Dependencies:** `react-router-dom` 7 in the web shell and `i18next` 26 in the shell and the app toolchain (it no longer accepts the old `initImmediate` and `interpolation.format` options); `npm audit` reports no known vulnerabilities.
 
+### Fixed
+- **Queries:** `require:` on a manifest query was refused as an unknown key. It is now accepted and enforced on every query; callers outside the group get 403.
+- **Queries and RLS expressions:** functions that take SQL text as an argument (`ts_stat`, `ts_rewrite`, `crosstab`, `connectby`, `xpath_table`) are refused at publish.
+- **Transactions:** `$user_id` and `$user_email` in insert and update mutations store the signed-in user instead of the literal text.
+
 ## 1.14.0 — 2026-12-31
 
 ### Security

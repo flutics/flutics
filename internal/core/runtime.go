@@ -267,6 +267,9 @@ func (s *Service) RunQueryPage(ctx context.Context, appID, queryID string, args 
 	if err := s.CheckRuntimeAccess(ctx, appID, id.UserID, rt.M, aud, id, queryID, ""); err != nil {
 		return nil, err
 	}
+	if err := checkQueryRequire(cq, id); err != nil {
+		return nil, err
+	}
 	rlKey := "q:" + runtimeRateKey(ctx, id, appID, queryID)
 	if err := s.rateLimit(ctx, rlKey, cq.Query.RateLimit); err != nil {
 		return nil, err

@@ -316,6 +316,9 @@ func Validate(m *Manifest) *Result {
 			r.err(p, "duplicate query id")
 		}
 		qids[q.ID] = true
+		if q.Require != "" && !slugRe.MatchString(q.Require) {
+			r.err(p+".require", "must be a workspace group slug like finance-approvers")
+		}
 		external := q.Connection != ""
 		if external && conns[q.Connection] == nil {
 			r.err(p+".connection", "connection %q is not declared in connections", q.Connection)
