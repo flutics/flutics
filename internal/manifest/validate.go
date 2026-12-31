@@ -966,7 +966,7 @@ func validateAction(r *Result, p string, a *Action, m *Manifest, tables map[stri
 				r.err(p+".request.method", "unsupported method")
 			}
 			if a.Request.Sign != "" && !signNameRe.MatchString(a.Request.Sign) {
-				r.err(p+".request.sign", "must be a secret name like crm_hook (read from FLUTICS_SECRET_CRM_HOOK)")
+				r.err(p+".request.sign", "must be a secret name like crm_hook")
 			}
 		}
 		for _, arg := range a.Args {

@@ -263,8 +263,8 @@ func TestInstanceIdentityExportRoundTrips(t *testing.T) {
 	if strings.Contains(raw, secret) {
 		t.Fatalf("export leaked the client secret:\n%s", raw)
 	}
-	if !strings.Contains(raw, "from_env") || !strings.Contains(raw, "FLUTICS_OIDC_CLIENT_SECRET") {
-		t.Fatalf("export must name the environment variable:\n%s", raw)
+	if strings.Contains(raw, "client_secret:") {
+		t.Fatalf("default export must omit client_secret:\n%s", raw)
 	}
 	doc, err := configfile.Parse([]byte(raw))
 	must(t, err)
@@ -315,10 +315,28 @@ func TestInstanceIdentityExportIncludesEmptyMappings(t *testing.T) {
 	}
 }
 
+func TestInstanceIdentityExportWithAllowlistedFromEnv(t *testing.T) {
+	f := setup(t)
+	f.s.Cfg.ConfigEnvAllowlist = []string{"FLUTICS_OIDC_CLIENT_SECRET"}
+	secret := "super-secret-value-456"
+	if _, err := f.s.SetInstanceIdentity(ctx, f.owner.ID, &IdPConfig{
+		Issuer: "https://idp.test", ClientID: "cid", ClientSecret: secret, Enabled: true,
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	exp, err := f.s.ExportInstanceConfig(ctx)
+	must(t, err)
+	raw := renderConfig(t, exp.Document)
+	if !strings.Contains(raw, "from_env") || !strings.Contains(raw, "FLUTICS_OIDC_CLIENT_SECRET") {
+		t.Fatalf("allowlisted export must name the environment variable:\n%s", raw)
+	}
+}
+
 // A secret exported as from_env is read on apply, so a rotation in CI lands
 // without the value ever entering the file.
 func TestInstanceIdentitySecretFromEnv(t *testing.T) {
 	f := setup(t)
+	f.s.Cfg.ConfigEnvAllowlist = []string{"FLUTICS_OIDC_CLIENT_SECRET_TEST"}
 	t.Setenv("FLUTICS_OIDC_CLIENT_SECRET_TEST", "rotated-secret")
 	doc := parseConfig(t, `
 identity:
@@ -358,6 +376,47 @@ identity:
 		t.Fatal("secret value in export")
 	}
 	os.Unsetenv("FLUTICS_OIDC_CLIENT_SECRET_TEST")
+}
+
+func TestInstanceIdentitySecretFromEnvRefusedByDefault(t *testing.T) {
+	f := setup(t)
+	t.Setenv("FLUTICS_OIDC_CLIENT_SECRET_TEST", "rotated-secret")
+	doc := parseConfig(t, `
+identity:
+  oidc:
+    issuer: https://idp.test
+    client_id: cid
+    enabled: true
+    client_secret:
+      from_env: FLUTICS_OIDC_CLIENT_SECRET_TEST
+`)
+	msg := "environment variable FLUTICS_OIDC_CLIENT_SECRET_TEST is not allowed"
+	for _, dry := range []bool{false, true} {
+		_, err := f.s.ApplyInstanceIdentity(ctx, f.owner.ID, doc, dry)
+		if err == nil || !strings.Contains(err.Error(), msg) {
+			t.Fatalf("dry=%v: want refusal, got %v", dry, err)
+		}
+	}
+	_, _, err := f.s.PlanInstanceIdentity(ctx, doc.Identity)
+	if err == nil || !strings.Contains(err.Error(), msg) {
+		t.Fatalf("plan: %v", err)
+	}
+}
+
+func TestInstanceIdentitySecretFromEnvRefusedInCellMode(t *testing.T) {
+	f := setup(t)
+	f.s.Cfg.Cell.Mode = true
+	f.s.Cfg.ConfigEnvAllowlist = []string{"FLUTICS_OIDC_CLIENT_SECRET_TEST"}
+	doc := parseConfig(t, `
+identity:
+  oidc:
+    client_secret:
+      from_env: FLUTICS_OIDC_CLIENT_SECRET_TEST
+`)
+	_, err := f.s.ApplyInstanceIdentity(ctx, f.owner.ID, doc, false)
+	if err == nil || !strings.Contains(err.Error(), "hosted workspaces") {
+		t.Fatalf("want hosted refusal, got %v", err)
+	}
 }
 
 // Two rules that grant the same role are one binding: removing either rule

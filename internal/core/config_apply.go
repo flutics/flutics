@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 
@@ -102,6 +103,20 @@ func sameSecretValue(a, b []byte) bool {
 	return subtle.ConstantTimeCompare(ah[:], bh[:]) == 1
 }
 
+// lookupConfigEnv reads the variable named by a config file's from_env field.
+// Workspace admins write that name, so only names the instance operator listed
+// are read, and hosted cells read none. The refusal is the same whether or not
+// the variable is set.
+func (s *Service) lookupConfigEnv(name string) (string, error) {
+	if s.Cfg.Cell.Mode {
+		return "", errf(422, "from_env is not available on hosted workspaces; set the secret in Settings instead")
+	}
+	if !slices.Contains(s.Cfg.ConfigEnvAllowlist, name) {
+		return "", errf(422, "environment variable %s is not allowed in config files; the instance operator can allow it with FLUTICS_CONFIG_ENV_ALLOWLIST", name)
+	}
+	return os.Getenv(name), nil
+}
+
 // planSecrets reconciles the declared secrets against the vault. The value is
 // read from the environment named by the document and compared by hash with the
 // stored value; neither value ever reaches the plan, the output or the audit log.
@@ -131,7 +146,11 @@ func (s *Service) planSecrets(ctx context.Context, wsID string, in []configfile.
 		envName := ""
 		if sc.Value != nil {
 			envName = sc.Value.FromEnv
-			if raw, ok := os.LookupEnv(envName); ok && raw != "" {
+			raw, err := s.lookupConfigEnv(envName)
+			if err != nil {
+				return nil, nil, err
+			}
+			if raw != "" {
 				incoming = []byte(raw)
 			}
 		}

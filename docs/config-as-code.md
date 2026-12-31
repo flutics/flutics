@@ -15,7 +15,7 @@ Applied from one file (`flutics.config.yaml` by default):
 | `groups` | `name`, `description`, `roles[]` (names), `members[]` (emails), `source`, `external_id` | Matched by slug. Members must already be workspace members (users are provisioned by SCIM/SSO, not here). `source: scim` and `external_id` are informational provenance markers emitted by import; apply does not set or change directory ownership from file values. |
 | `settings` | `agent.{enabled,writes,confirm_destructive,budget_per_hour}`, `sharing_enabled` | Only keys present in the file are applied. |
 | `connections` | `name` (instance connection name), `alias`, `require_group`, `allowed_roles[]`, `enabled` | Enables/disables an existing instance connection for the workspace. Credentials are never in the file: connection *definitions* stay in **Settings → Instance → Connections** and the vault. |
-| `secrets` | `name`, `kind`, `description`, `apps_may_use`, `value.from_env` | Declares a workspace secret and where its **value** comes from. The file never carries a value: `value: {from_env: SNOWFLAKE_PASSWORD}` names an environment variable that `apply` reads on the server. The supplied value is compared by hash with the stored secret — equal is a noop, different rotates it, and an unset or empty variable is a warning that leaves the stored value untouched. Plain-text `value:` is rejected by the parser. |
+| `secrets` | `name`, `kind`, `description`, `apps_may_use`, `value.from_env` | Declares a workspace secret and where its **value** comes from. The file never carries a value: `value: {from_env: SNOWFLAKE_PASSWORD}` names an environment variable that `apply` reads on the server when that exact name is listed in `FLUTICS_CONFIG_ENV_ALLOWLIST` (default none; the variable must also be present in the server process). On hosted cells, `from_env` is refused — set the value under **Settings → Secrets** instead. When allowed, the supplied value is compared by hash with the stored secret — equal is a noop, different rotates it, and an unset or empty variable is a warning that leaves the stored value untouched. Plain-text `value:` is rejected by the parser. |
 
 Instance scope (`flutics apply --instance`, or `platform.yaml` in a config
 directory) covers `branding.{company_name,primary_color,primary_color_dark}` and
@@ -23,13 +23,15 @@ directory) covers `branding.{company_name,primary_color,primary_color_dark}` and
 
 | Kind | Fields | Notes |
 | --- | --- | --- |
-| `identity.oidc` | `issuer`, `client_id`, `client_secret.from_env`, `enabled`, `jit`, `require_sso`, `groups_claim` | The one provider for every workspace. Pointers mean an absent key keeps the stored value. The client secret is a `from_env` pointer, exactly like workspace secrets; a plain-text value is rejected, and an unset variable is a warning that leaves the stored secret untouched. |
+| `identity.oidc` | `issuer`, `client_id`, `client_secret.from_env`, `enabled`, `jit`, `require_sso`, `groups_claim` | The one provider for every workspace. Pointers mean an absent key keeps the stored value. The client secret is a `from_env` pointer, exactly like workspace secrets, with the same `FLUTICS_CONFIG_ENV_ALLOWLIST` and hosted-cell rules; a plain-text value is rejected, and an unset variable (when allowed) is a warning that leaves the stored secret untouched. |
 | `identity.sso_email_domains` | list, or one comma/space-separated string | Drives sign-in discovery. An absent key keeps the stored domains; `[]` clears them. |
 | `identity.mappings` | `group`, `workspace`, `role` | IdP group → workspace role rules. The list is declarative: removing a rule revokes what it granted (and nothing it did not). An absent `mappings` key keeps the stored rules; `mappings: []` removes them. Unknown workspace or role is `422`, including during `--dry-run`. |
 
 Instance exports contain `apiVersion`, branding and `identity`; the client secret
-is exported only as `client_secret: {from_env: FLUTICS_OIDC_CLIENT_SECRET}`. When
-the deployment reads its provider from `FLUTICS_OIDC_*`, the provider is not
+is exported as `client_secret: {from_env: FLUTICS_OIDC_CLIENT_SECRET}` only when
+that name is allowlisted and the instance is not a hosted cell; otherwise export
+omits `client_secret` and warns that the stored secret is left alone on apply.
+When the deployment reads its provider from `FLUTICS_OIDC_*`, the provider is not
 exported and a warning says so. Storage, SMTP and OAuth client secrets still stay
 out of git by design.
 
@@ -93,7 +95,7 @@ SCIM-sourced groups also include `source: scim` and `external_id` when present;
 these markers preserve provenance in the file and do not grant SCIM ownership.
 Instance export contains `apiVersion`, branding and `identity` (provider fields,
 SSO email domains and the rule list; a stored client secret is exported only as
-its `from_env` variable name).
+its `from_env` variable name when allowlisted).
 
 The workspace export is gated on the permissions its data is gated on
 elsewhere, not just `workspaces:read`: agent and sharing settings need

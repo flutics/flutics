@@ -1,6 +1,7 @@
 package core
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -21,6 +22,7 @@ secrets:
 
 func TestApplySecretFromEnv(t *testing.T) {
 	f := setup(t)
+	f.s.Cfg.ConfigEnvAllowlist = []string{"SNOWFLAKE_PASSWORD"}
 	t.Setenv("SNOWFLAKE_PASSWORD", "placeholder-value-one")
 
 	res, err := f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, parseConfig(t, secretFromEnv("snowflake", "SNOWFLAKE_PASSWORD")), false)
@@ -77,6 +79,7 @@ func TestApplySecretFromEnv(t *testing.T) {
 // secret: a CI run without the credential exported still applies the rest.
 func TestApplySecretMissingEnvKeepsStoredValue(t *testing.T) {
 	f := setup(t)
+	f.s.Cfg.ConfigEnvAllowlist = []string{"SNOWFLAKE_PASSWORD"}
 	t.Setenv("SNOWFLAKE_PASSWORD", "placeholder-keep")
 	doc := parseConfig(t, secretFromEnv("snowflake", "SNOWFLAKE_PASSWORD"))
 	_, err := f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, doc, false)
@@ -99,6 +102,7 @@ func TestApplySecretMissingEnvKeepsStoredValue(t *testing.T) {
 // warning rather than a failure so one missing credential cannot block an apply.
 func TestApplySecretMissingEnvIsAWarning(t *testing.T) {
 	f := setup(t)
+	f.s.Cfg.ConfigEnvAllowlist = []string{"NOT_SET_ANYWHERE"}
 	res, err := f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, parseConfig(t, secretFromEnv("absent", "NOT_SET_ANYWHERE")), false)
 	must(t, err)
 	if !res.OK {
@@ -112,6 +116,78 @@ func TestApplySecretMissingEnvIsAWarning(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("want a warning naming the missing variable, got %+v", res.Warnings)
+	}
+}
+
+func TestConfigEnvAllowlistRefusesFromEnv(t *testing.T) {
+	f := setup(t)
+	msg := "environment variable NOT_IN_ALLOWLIST is not allowed in config files"
+	doc := parseConfig(t, secretFromEnv("blocked", "NOT_IN_ALLOWLIST"))
+
+	for _, set := range []bool{true, false} {
+		if set {
+			t.Setenv("NOT_IN_ALLOWLIST", "should-not-leak")
+		} else {
+			t.Setenv("NOT_IN_ALLOWLIST", "")
+		}
+		_, err := f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, doc, false)
+		if err == nil || !strings.Contains(err.Error(), msg) || strings.Contains(err.Error(), "should-not-leak") {
+			t.Fatalf("set=%v: want refusal %q, got %v", set, msg, err)
+		}
+		_, err = f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, doc, true)
+		if err == nil || !strings.Contains(err.Error(), msg) {
+			t.Fatalf("dry-run set=%v: want refusal, got %v", set, err)
+		}
+	}
+	_, _, err := f.s.Vault.Get(ctx, vault.Scope{Kind: "workspace", WorkspaceID: f.wsA.ID}, "blocked")
+	if err == nil || !errors.Is(err, vault.ErrNotFound) {
+		t.Fatalf("secret storage: %v", err)
+	}
+}
+
+func TestConfigEnvAllowlistCellModeRefusesFromEnv(t *testing.T) {
+	f := setup(t)
+	f.s.Cfg.Cell.Mode = true
+	f.s.Cfg.ConfigEnvAllowlist = []string{"SNOWFLAKE_PASSWORD"}
+	t.Setenv("SNOWFLAKE_PASSWORD", "secret")
+	_, err := f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, parseConfig(t, secretFromEnv("snowflake", "SNOWFLAKE_PASSWORD")), false)
+	if err == nil || !strings.Contains(err.Error(), "hosted workspaces") {
+		t.Fatalf("want hosted refusal, got %v", err)
+	}
+}
+
+func TestConfigEnvAllowlistExactNameOnly(t *testing.T) {
+	f := setup(t)
+	f.s.Cfg.ConfigEnvAllowlist = []string{"MY_SECRET"}
+	t.Setenv("MY_SECRET_SUFFIX", "x")
+	_, err := f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, parseConfig(t, secretFromEnv("s", "MY_SECRET_SUFFIX")), false)
+	if err == nil || !strings.Contains(err.Error(), "MY_SECRET_SUFFIX") {
+		t.Fatalf("prefix/suffix name should be refused: %v", err)
+	}
+}
+
+func TestConfigEnvAllowlistRefusalWritesNothing(t *testing.T) {
+	f := setup(t)
+	doc := parseConfig(t, `
+apiVersion: flutics/v1
+roles:
+  - name: ConfigOnlyRole
+    permissions: [apps:read]
+secrets:
+  - name: blocked
+    value:
+      from_env: NOT_ALLOWED
+`)
+	_, err := f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, doc, false)
+	if err == nil {
+		t.Fatal("expected refusal")
+	}
+	roles, err := f.s.ListRoles(ctx, f.wsA.ID)
+	must(t, err)
+	for _, r := range roles {
+		if r.Name == "ConfigOnlyRole" {
+			t.Fatal("role was created despite secret refusal")
+		}
 	}
 }
 
@@ -202,6 +278,7 @@ func TestExportNeverIncludesSecretValues(t *testing.T) {
 // is readable by workspace admins.
 func TestAuditLogCarriesNoSecretValue(t *testing.T) {
 	f := setup(t)
+	f.s.Cfg.ConfigEnvAllowlist = []string{"SNOWFLAKE_PASSWORD"}
 	t.Setenv("SNOWFLAKE_PASSWORD", "placeholder-audit-canary")
 	res, err := f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, parseConfig(t, secretFromEnv("snowflake", "SNOWFLAKE_PASSWORD")), false)
 	must(t, err)
