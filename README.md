@@ -127,8 +127,10 @@ Origin is the source of truth; maintainers cut releases locally (forks may use
 2. Tag the release commit: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 
    The tag triggers [`.github/workflows/release.yml`](.github/workflows/release.yml):
-   it builds the all-in-one image for `linux/amd64`, pushes `X.Y.Z`, `X.Y`, `X`
-   and `latest` to `ghcr.io/<owner>/flutics`, pulls the pushed image back and runs
+   it runs `govulncheck` and `npm audit`, builds the all-in-one image for
+   `linux/amd64`, pushes `X.Y.Z` to `ghcr.io/<owner>/flutics` and scans it with
+   Trivy. A HIGH or CRITICAL finding with a fix stops the run there. A clean image
+   gets the `X.Y`, `X` and `latest` tags; the run then pulls it back, runs
    the Playwright smoke test, then creates the GitHub Release with the matching
    `CHANGELOG.md` section. It also builds `flutics` and `flutics-server` for
    linux, darwin and windows on amd64/arm64 and attaches them with `.sha256`

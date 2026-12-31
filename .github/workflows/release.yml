@@ -111,6 +111,7 @@ jobs:
           push: true
           build-args: |
             FLUTICS_VERSION=${{ steps.ver.outputs.version }}
+          no-cache-filters: runtime # so `apk upgrade` is never an old cached layer
           cache-from: type=gha,scope=server
           cache-to: type=gha,mode=max,scope=server
           tags: ${{ steps.ver.outputs.image }}:${{ steps.ver.outputs.version }}-server

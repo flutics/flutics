@@ -3,6 +3,8 @@ package core
 import (
 	"strings"
 	"testing"
+
+	"github.com/flutics/flutics/internal/manifest"
 )
 
 func TestOpenImportWarning(t *testing.T) {
@@ -130,5 +132,60 @@ METRICS
 				t.Fatalf("warnings: %+v", pr.Validation.Warnings)
 			}
 		})
+	}
+}
+
+func TestOpenImportMetricWarningNamesOnlySharedMetrics(t *testing.T) {
+	f := setup(t)
+	_, err := f.publish(t, f.wsA, f.owner, `
+manifest: 1
+name: Src
+slug: src
+tables:
+  deals:
+    columns: { title: { type: text } }
+    rls: { select: "true", insert: "true" }
+exports:
+  - { name: deals_v1, visibility: protected, share_with: ["app:reader"], sql: "select id, title from deals", columns: { id: { type: uuid }, title: { type: text } } }
+`)
+	must(t, err)
+	m, err := manifest.Parse([]byte(`
+manifest: 1
+name: Reader
+slug: reader
+imports: [src.deals_v1]
+tables:
+  notes:
+    columns: { body: { type: text } }
+    rls: { select: "true", insert: "true" }
+semantic:
+  models:
+    - name: deals
+      table: deals_v1
+      columns: { title: text }
+      dimensions: [{ name: title, type: categorical }]
+      measures: [{ name: n, agg: count, column: title }]
+    - name: notes
+      table: notes
+      dimensions: [{ name: body, type: categorical }]
+      measures: [{ name: note_n, agg: count, column: body }]
+  metrics:
+    - { name: b_deals, type: simple, measure: n }
+    - { name: a_deals, type: simple, measure: n }
+    - { name: note_count, type: simple, measure: note_n }
+`))
+	must(t, err)
+	vr := f.s.ValidateManifest(ctx, f.wsA.ID, m)
+	if !vr.OK() {
+		t.Fatalf("errors: %+v", vr.Errors)
+	}
+	var got []string
+	for _, w := range vr.Warnings {
+		if strings.Contains(w.Message, "through metric") {
+			got = append(got, w.Message)
+		}
+	}
+	if len(got) != 1 || !strings.Contains(got[0], "through metric a_deals, b_deals;") {
+		t.Fatalf("metric warnings: %q", got)
 	}
 }
