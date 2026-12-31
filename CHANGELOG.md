@@ -8,7 +8,7 @@
 - **Telemetry collector:** the per-IP rate limit uses the client address added by the trusted proxy, not the first `X-Forwarded-For` entry.
 
 ### Changed
-- **Dependencies:** `react-router-dom` 7 and `i18next` 26 in the web shell; `npm audit` reports no known vulnerabilities.
+- **Dependencies:** `react-router-dom` 7 in the web shell and `i18next` 26 in the shell and the app toolchain (it no longer accepts the old `initImmediate` and `interpolation.format` options); `npm audit` reports no known vulnerabilities.
 
 ## 1.14.0 — 2026-12-31
 

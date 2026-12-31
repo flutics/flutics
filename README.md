@@ -60,6 +60,7 @@ initialized with `POSTGRES_USER=flutics` keeps that superuser and still works. P
 demote that role in place; to leave it, dump and restore into a new volume.
 
 ```bash
+# "postgres" is your cluster's admin role; use your own if it has another name.
 # CREATEDB is only for scripts/dev-reset.sh; the server needs LOGIN and CREATEROLE
 psql -U postgres -c "CREATE ROLE flutics LOGIN CREATEROLE CREATEDB PASSWORD 'flutics'"
 psql -U postgres -c "CREATE DATABASE flutics OWNER flutics"

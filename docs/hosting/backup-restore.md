@@ -95,6 +95,8 @@ Example: all-in-one on `/opt/flutics` (see [single-host.md](single-host.md)).
      ```bash
      # If you have roles.sql from pg_dumpall:
      psql -U postgres -d postgres -f roles-YYYY-MM-DD.sql   # "role flutics already exists" is OK
+     # A roles file from an older Compose volume makes flutics a superuser again; undo that:
+     psql -U postgres -d postgres -c "ALTER ROLE flutics NOSUPERUSER NOBYPASSRLS NOREPLICATION"
 
      pg_restore -U postgres -d flutics --clean --if-exists --exit-on-error flutics-YYYY-MM-DD.dump
      ```
