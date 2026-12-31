@@ -95,11 +95,13 @@ type Compiled struct {
 }
 
 var (
-	identRe  = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
-	slugRe   = regexp.MustCompile(`^[a-z][a-z0-9-]{1,48}[a-z0-9]$`)
-	semverRe = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
-	exportRe = regexp.MustCompile(`^[a-z][a-z0-9_]*_v[0-9]+$`)
-	colorRe  = regexp.MustCompile(`^(#[0-9a-fA-F]{6}|[a-z]+)$`)
+	identRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
+	slugRe  = regexp.MustCompile(`^[a-z][a-z0-9-]{1,48}[a-z0-9]$`)
+	// Group slugs come from the group name (core.Slugify), so "hr" and "3d-team" are valid.
+	groupSlugRe = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+	semverRe    = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
+	exportRe    = regexp.MustCompile(`^[a-z][a-z0-9_]*_v[0-9]+$`)
+	colorRe     = regexp.MustCompile(`^(#[0-9a-fA-F]{6}|[a-z]+)$`)
 )
 
 // SupportedToolchains are the toolchain versions served by the content origin.
@@ -316,7 +318,7 @@ func Validate(m *Manifest) *Result {
 			r.err(p, "duplicate query id")
 		}
 		qids[q.ID] = true
-		if q.Require != "" && !slugRe.MatchString(q.Require) {
+		if q.Require != "" && !groupSlugRe.MatchString(q.Require) {
 			r.err(p+".require", "must be a workspace group slug like finance-approvers")
 		}
 		external := q.Connection != ""
@@ -411,6 +413,8 @@ func Validate(m *Manifest) *Result {
 			r.err("access.link_check", "unknown query %q", m.Access.LinkCheck)
 		} else if !cq.Query.AllowAnonymous {
 			r.err("access.link_check", "query %q must set allow_anonymous: true", m.Access.LinkCheck)
+		} else if cq.Query.Require != "" {
+			r.err("access.link_check", "query %q cannot use require: link checks run without a signed-in user", m.Access.LinkCheck)
 		}
 	}
 
@@ -1126,7 +1130,7 @@ func validateTransactionAction(r *Result, p string, a *Action, m *Manifest, tabl
 	if a.Table != "" || a.Request != nil {
 		r.err(p, "transaction actions use assertions and mutations, not table or request")
 	}
-	if a.Require != "" && !slugRe.MatchString(a.Require) {
+	if a.Require != "" && !groupSlugRe.MatchString(a.Require) {
 		r.err(p+".require", "must be a workspace group slug like finance-approvers")
 	}
 	argMap := map[string]*Arg{}
@@ -1409,6 +1413,12 @@ func validateMutationValue(r *Result, path, colName string, v any, t *Table, arg
 			c := t.Column(colName)
 			if c == nil && colName != "id" {
 				return fmt.Errorf("%q is not a column", colName)
+			}
+			if c != nil && x == "$user_id" && c.Type != "user" && c.Type != "uuid" && c.Type != "text" {
+				return fmt.Errorf("$user_id only fits user, uuid or text columns")
+			}
+			if c != nil && x == "$user_email" && c.Type != "text" {
+				return fmt.Errorf("$user_email only fits text columns")
 			}
 		}
 		return nil

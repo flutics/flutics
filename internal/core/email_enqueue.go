@@ -174,6 +174,11 @@ func (s *Service) enqueueAfterCommitEmails(ctx context.Context, tx pgx.Tx, rt *a
 			continue
 		}
 		em := step.Email
+		if em.ToQuery != "" {
+			if err := checkQueryRequire(rt.C.Queries[em.ToQuery], id); err != nil {
+				return snap, err
+			}
+		}
 		recipients, err := s.resolveEmailRecipients(ctx, tx, rt, a, em, argMap, binds, vals)
 		if err != nil {
 			return snap, err

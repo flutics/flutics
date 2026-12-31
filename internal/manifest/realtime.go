@@ -118,7 +118,7 @@ func validateLive(r *Result, m *Manifest, allowed map[string]bool, comp *Compile
 			r.err(p, "duplicate channel")
 		}
 		channels[ch.Name] = true
-		if ch.Require != "" && !slugRe.MatchString(ch.Require) {
+		if ch.Require != "" && !groupSlugRe.MatchString(ch.Require) {
 			r.err(p+".require", "must be a workspace group slug like finance-approvers")
 		}
 		if strings.TrimSpace(ch.Authorize) == "" {
