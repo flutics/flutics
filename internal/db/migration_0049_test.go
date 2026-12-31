@@ -15,7 +15,8 @@ func openMigration0049DB(t *testing.T, suffix string) (*pgxpool.Pool, context.Co
 	ctx := context.Background()
 	admin := testAdminURL(t)
 	url := testpg.Create(t, admin, "flutics_test_mig_0049_"+suffix)
-	pool, err := OpenWith(ctx, url, Options{MaxConns: 4})
+	// One connection: the seed sets flutics.org_id for the session.
+	pool, err := OpenWith(ctx, url, Options{MaxConns: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

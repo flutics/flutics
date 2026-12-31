@@ -30,6 +30,8 @@ type appRuntime struct {
 	M                                                                                      *manifest.Manifest
 	C                                                                                      *manifest.Compiled
 	ImportSchemas                                                                          []string
+	Owner                                                                                  string // role that owns the app's tables
+	columns                                                                                columnCache
 }
 
 // Result of a query or action.
@@ -140,6 +142,12 @@ func (s *Service) runtimeFor(ctx context.Context, appID string) (*appRuntime, er
 		rt.ImportSchemas = append(rt.ImportSchemas, sn)
 	}
 	rows.Close()
+	rt.Owner = names("", "", rt.Schema).Owner
+	for _, schema := range append([]string{rt.Schema}, rt.ImportSchemas...) { // an imported view runs its exporter's functions
+		if err := s.ensureContained(ctx, strings.TrimPrefix(schema, "exports_")); err != nil {
+			return nil, err
+		}
+	}
 	loadedAt.Store(rt, time.Now())
 	s.rtCache.Store(rt.VersionID, rt)
 	return rt, nil
@@ -161,12 +169,12 @@ func (s *Service) beginSession(ctx context.Context, rt *appRuntime, id *Identity
 	if err != nil {
 		return nil, err
 	}
-	tx, err := s.DB.BeginTx(ctx, opts)
+	raw, err := s.DB.BeginTx(ctx, opts)
 	if err != nil {
 		release()
 		return nil, err
 	}
-	tx = &pooledTx{Tx: tx, release: release}
+	raw = &pooledTx{Tx: raw, release: release}
 	groups, _ := json.Marshal(lowerAll(id.Groups))
 	path := []string{manifest.QuoteIdent(rt.Schema)}
 	for _, x := range rt.ImportSchemas {
@@ -188,25 +196,17 @@ func (s *Service) beginSession(ctx context.Context, rt *appRuntime, id *Identity
 	if orgID == (org.ID{}) {
 		orgID = org.DefaultID
 	}
-	if _, err := tx.Exec(ctx, `select set_config('flutics.user_id', $1, true), set_config('flutics.user_email', $2, true),
-		set_config('flutics.groups', $3, true), set_config('flutics.user_kind', $4, true),
-		set_config('flutics.link_token_hash', $5, true), set_config('flutics.org_id', $6, true),
-		set_config('search_path', $7, true), set_config('statement_timeout', $8, true)`,
-		id.UserID, id.Email, string(groups), kind, linkHash, orgID.String(), strings.Join(path, ", "), statementTimeout.String()); err != nil {
-		tx.Rollback(ctx)
+	tx, err := newAppTx(ctx, raw, rt.Role, strings.Join(path, ", "), [][2]string{
+		{"flutics.user_id", id.UserID}, {"flutics.user_email", id.Email}, {"flutics.groups", string(groups)},
+		{"flutics.user_kind", kind}, {"flutics.link_token_hash", linkHash}, {"flutics.org_id", orgID.String()},
+		{"statement_timeout", statementTimeout.String()}, {"lock_timeout", s.Cfg.LockTimeout.String()},
+		{"idle_in_transaction_session_timeout", s.Cfg.MaxActionTimeout.String()},
+	})
+	if err != nil {
+		raw.Rollback(ctx)
 		return nil, err
 	}
-	lock := s.Cfg.LockTimeout.String()
-	idle := s.Cfg.MaxActionTimeout.String()
-	if _, err := tx.Exec(ctx, `select set_config('lock_timeout', $1, true), set_config('idle_in_transaction_session_timeout', $2, true)`,
-		lock, idle); err != nil {
-		tx.Rollback(ctx)
-		return nil, err
-	}
-	if _, err := tx.Exec(ctx, "set local role "+manifest.QuoteIdent(rt.Role)); err != nil {
-		tx.Rollback(ctx)
-		return nil, err
-	}
+	tx.readOnly, tx.columns = readOnly, &rt.columns
 	return tx, nil
 }
 
@@ -619,17 +619,15 @@ func (s *Service) actionEvent(owner, caller *appRuntime, a *manifest.Action, id 
 		actor := events.Actor{ID: id.UserID, Email: id.Email, Kind: "user"}
 		s.Usage.Add("actions", 1)
 		if tx != nil {
-			// The transaction runs as the app's role; leave it before writing
-			// the platform outbox. No app SQL runs after this point.
-			if _, err := tx.Exec(ctx, "reset role"); err != nil {
-				return func() {}, err
-			}
+			after := func() {}
+			err := withServerRole(tx, func() (err error) {
+				after, err = s.emitTx(ctx, tx, owner.WorkspaceID, owner.AppID, owner.Slug, "action.executed", actor, p)
+				return err
+			})
+			return after, err
 		}
-		if tx == nil {
-			s.emitAs(ctx, owner.WorkspaceID, owner.AppID, owner.Slug, "action.executed", actor, p)
-			return func() {}, nil
-		}
-		return s.emitTx(ctx, tx, owner.WorkspaceID, owner.AppID, owner.Slug, "action.executed", actor, p)
+		s.emitAs(ctx, owner.WorkspaceID, owner.AppID, owner.Slug, "action.executed", actor, p)
+		return func() {}, nil
 	}
 }
 

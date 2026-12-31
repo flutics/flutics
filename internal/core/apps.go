@@ -483,12 +483,12 @@ func (s *Service) publish(ctx context.Context, in PublishInput, last bool) (_ *P
 		return nil, err
 	}
 
-	tx, err := s.DB.Begin(ctx)
+	raw, err := s.DB.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
 	defer func() {
-		tx.Rollback(ctx)
+		raw.Rollback(ctx)
 		if in.DryRun || retErr == nil || (!last && catalogConflict(retErr)) {
 			return
 		}
@@ -499,11 +499,15 @@ func (s *Service) publish(ctx context.Context, in PublishInput, last bool) (_ *P
 		s.auditPublishFailure(ctx, in.WorkspaceID, in.ActorID, m.Slug, fromVersion, version, e, rawSQLMeta)
 	}()
 	if s.Cfg.Cell.Mode {
-		if err := SetOrgLocal(ctx, tx, org.ID(writeOrg)); err != nil {
+		if err := SetOrgLocal(ctx, raw, org.ID(writeOrg)); err != nil {
 			return nil, err
 		}
 	}
-	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, "app_publish:"+in.WorkspaceID+"/"+m.Slug); err != nil {
+	if _, err := raw.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, "app_publish:"+in.WorkspaceID+"/"+m.Slug); err != nil {
+		return nil, err
+	}
+	tx, err := newServerTx(ctx, raw, n.Owner, publishPath(schema), [2]string{"lock_timeout", "10s"})
+	if err != nil {
 		return nil, err
 	}
 	if exists {
@@ -552,10 +556,6 @@ func (s *Service) publish(ctx context.Context, in PublishInput, last bool) (_ *P
 			return nil, err
 		}
 	}
-	if _, err := tx.Exec(ctx, fmt.Sprintf(`set local search_path = %s, flutics_rt, pg_catalog`, manifest.QuoteIdent(schema))); err != nil {
-		return nil, err
-	}
-	tx.Exec(ctx, `set local lock_timeout = '10s'`)
 	exportImporterIDs := []string{}
 	seenExporter := map[string]bool{}
 	for _, im := range imports {
@@ -621,11 +621,7 @@ func (s *Service) publish(ctx context.Context, in PublishInput, last bool) (_ *P
 				}
 			}
 		}
-		if len(exportImporterIDs) > 0 && st.Op == "migrate_data" && strings.HasSuffix(st.Target, " hooks") {
-			if _, err := tx.Exec(ctx, fmt.Sprintf(`set local search_path = %s, flutics_rt, pg_catalog`, manifest.QuoteIdent(schema))); err != nil {
-				return nil, err
-			}
-		}
+		tx.path = publishPath(schema)
 	}
 	mj, _ := json.Marshal(m)
 	var versionID string
@@ -742,6 +738,9 @@ func (s *Service) publish(ctx context.Context, in PublishInput, last bool) (_ *P
 		return nil, err
 	}
 	if err := checkOwnerScope(ctx, tx, n); err != nil {
+		return res, err
+	}
+	if err := refuseDeferrableTriggers(ctx, tx, schema); err != nil {
 		return res, err
 	}
 	afterCommit, err := s.emitTx(ctx, tx, in.WorkspaceID, appID, m.Slug, "app.published", s.actorFor(ctx, in.ActorID), map[string]any{"app": m.Slug, "name": m.Name, "version": version,
@@ -989,7 +988,26 @@ func bumpPatch(v string) string {
 	return fmt.Sprintf("%d.%d.%d", p[0], p[1], p[2]+1)
 }
 
-func setImportSearchPath(ctx context.Context, tx pgx.Tx, schema string, exporterAppIDs []string) error {
+func publishPath(schema string) string {
+	return manifest.QuoteIdent(schema) + ", flutics_rt, pg_catalog"
+}
+
+// refuseDeferrableTriggers fails a publish whose schema could run app code at
+// commit. A session that writes to such a table would fail too (appTx.Commit).
+func refuseDeferrableTriggers(ctx context.Context, tx pgx.Tx, schema string) error {
+	var table string
+	err := tx.QueryRow(ctx, deferrableTriggers+" and n.nspname = $1 limit 1", schema).Scan(&table)
+	if noRows(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return errDeferrable(table)
+}
+
+// setImportSearchPath lets the app's next SQL name the exports it imports.
+func setImportSearchPath(ctx context.Context, tx *appTx, schema string, exporterAppIDs []string) error {
 	sp := []string{manifest.QuoteIdent(schema)}
 	seen := map[string]bool{}
 	for _, id := range exporterAppIDs {
@@ -1005,13 +1023,13 @@ func setImportSearchPath(ctx context.Context, tx pgx.Tx, schema string, exporter
 		sp = append(sp, xs)
 	}
 	sp = append(sp, "flutics_rt", "pg_catalog")
-	_, err := tx.Exec(ctx, fmt.Sprintf("set local search_path = %s", strings.Join(sp, ", ")))
-	return err
+	tx.path = strings.Join(sp, ", ")
+	return nil
 }
 
 // typecheckQueries prepares every query against the migrated schema so type and
 // name errors surface at publish time instead of at the first call.
-func typecheckQueries(ctx context.Context, tx pgx.Tx, schema string, c *manifest.Compiled) error {
+func typecheckQueries(ctx context.Context, tx *appTx, schema string, c *manifest.Compiled) error {
 	if c == nil {
 		return nil
 	}
@@ -1028,9 +1046,7 @@ func typecheckQueries(ctx context.Context, tx pgx.Tx, schema string, c *manifest
 	}
 	rows.Close()
 	path = append(path, "flutics_rt", "pg_catalog")
-	if _, err := tx.Exec(ctx, "set local search_path = "+strings.Join(path, ", ")); err != nil {
-		return err
-	}
+	tx.path = strings.Join(path, ", ")
 	ids := make([]string, 0, len(c.Queries))
 	for id := range c.Queries {
 		ids = append(ids, id)
@@ -1040,12 +1056,7 @@ func typecheckQueries(ctx context.Context, tx pgx.Tx, schema string, c *manifest
 		if c.Queries[id].Query.Connection != "" {
 			continue // runs on an external connection, not in Postgres
 		}
-		sp, err := tx.Begin(ctx)
-		if err != nil {
-			return err
-		}
-		_, err = sp.Prepare(ctx, "", c.Queries[id].SQL)
-		sp.Rollback(ctx)
+		err := checkSQL(ctx, tx, c.Queries[id].SQL)
 		if err != nil {
 			var pe *pgconn.PgError
 			if errors.As(err, &pe) && (pe.Code == "42P01" || pe.Code == "42501" || pe.Code == "3F000") {
@@ -1072,12 +1083,7 @@ func typecheckQueries(ctx context.Context, tx pgx.Tx, schema string, c *manifest
 	}
 	slices.SortStableFunc(selects, func(a, b live) int { return strings.Compare(a.what, b.what) })
 	for _, l := range selects {
-		sp, err := tx.Begin(ctx)
-		if err != nil {
-			return err
-		}
-		_, err = sp.Prepare(ctx, "", l.sql)
-		sp.Rollback(ctx)
+		err := checkSQL(ctx, tx, l.sql)
 		if err != nil {
 			var pe *pgconn.PgError
 			if errors.As(err, &pe) && (pe.Code == "42P01" || pe.Code == "42501" || pe.Code == "3F000") {
@@ -1112,7 +1118,17 @@ func emitTypecheckSQL(inner string) string {
 	return "select e.data::jsonb from (" + inner + "\n) e limit 0"
 }
 
-func typecheckEmitSQL(ctx context.Context, tx pgx.Tx, inner string) error {
+// checkSQL type-checks app SQL as the app's owner role, in a savepoint.
+func checkSQL(ctx context.Context, tx *appTx, sql string) error {
+	sp, err := tx.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer sp.Rollback(ctx)
+	return tx.asRole(tx.role, func() error { return tx.check(ctx, sql) })
+}
+
+func typecheckEmitSQL(ctx context.Context, tx *appTx, inner string) error {
 	stmts := []struct {
 		required bool
 		sql      string
@@ -1123,12 +1139,7 @@ func typecheckEmitSQL(ctx context.Context, tx pgx.Tx, inner string) error {
 		{false, "select e.dedupe_key::text from (" + inner + "\n) e limit 0"},
 	}
 	for _, s := range stmts {
-		sp, err := tx.Begin(ctx)
-		if err != nil {
-			return err
-		}
-		_, err = sp.Prepare(ctx, "", s.sql)
-		sp.Rollback(ctx)
+		err := checkSQL(ctx, tx, s.sql)
 		if err == nil {
 			continue
 		}
@@ -1149,19 +1160,7 @@ func planStepUsesMigratorRole(op string) bool {
 	return false
 }
 
-func execAsOwner(ctx context.Context, tx pgx.Tx, n manifest.Names, fn func() error) error {
-	n.EnsureOwner()
-	if _, err := tx.Exec(ctx, "set local role "+manifest.QuoteIdent(n.Owner)); err != nil {
-		return err
-	}
-	err := fn()
-	if _, rr := tx.Exec(ctx, "reset role"); rr != nil && err == nil {
-		err = rr
-	}
-	return err
-}
-
-func execPlanStep(ctx context.Context, tx pgx.Tx, st manifest.Step, n manifest.Names) error {
+func execPlanStep(ctx context.Context, tx *appTx, st manifest.Step, n manifest.Names) error {
 	switch st.Op {
 	case "migrate_data", "post_import_hooks":
 		return execMigrationBypassRLS(ctx, tx, n, st.SQL)
@@ -1178,14 +1177,39 @@ func execPlanStep(ctx context.Context, tx pgx.Tx, st manifest.Step, n manifest.N
 		}
 	}
 	if planStepUsesMigratorRole(st.Op) {
-		return execAsMigrator(ctx, tx, st, n)
+		if err := execAsMigrator(ctx, tx, st, n); err != nil {
+			return err
+		}
+		if st.Op == "setup" { // the app's roles exist now; the next steps run as them
+			return ensureRunners(ctx, tx, n.Role, n.Owner)
+		}
+		return nil
 	}
-	return execAsOwner(ctx, tx, n, func() error { return execAsMigrator(ctx, tx, st, n) })
+	n.EnsureOwner()
+	return tx.asRole(n.Owner, func() error { return execAll(ctx, tx, st.SQL) })
 }
 
-// execAsMigrator runs a step's platform-generated SQL as the current role.
-func execAsMigrator(ctx context.Context, tx pgx.Tx, st manifest.Step, _ manifest.Names) error {
-	for _, sql := range st.SQL {
+// execAsMigrator runs a step's platform-generated SQL as the server's role. The
+// part a step runs as the app's runtime role holds app SQL (an export view's
+// select), so that part is contained.
+func execAsMigrator(ctx context.Context, tx *appTx, st manifest.Step, n manifest.Names) error {
+	sqls := st.SQL
+	from := slices.Index(sqls, "set local role "+manifest.QuoteIdent(n.Role))
+	to := slices.Index(sqls, "reset role")
+	if from < 0 || to < from {
+		return execAll(ctx, tx, sqls)
+	}
+	if err := execAll(ctx, tx, sqls[:from]); err != nil {
+		return err
+	}
+	if err := tx.asRole(n.Role, func() error { return execAll(ctx, tx, sqls[from+1:to]) }); err != nil {
+		return err
+	}
+	return execAll(ctx, tx, sqls[to+1:])
+}
+
+func execAll(ctx context.Context, tx pgx.Tx, sqls []string) error {
+	for _, sql := range sqls {
 		if _, err := tx.Exec(ctx, sql); err != nil {
 			return err
 		}
@@ -1210,38 +1234,18 @@ func migrationDML(sql string) bool {
 		strings.HasPrefix(s, "delete ") || strings.HasPrefix(s, "with ")
 }
 
-// execMigrationBypassRLS runs app-written SQL as the app's owner role, which
-// also bypasses the policies: app tables do not force RLS. SET ROLE alone would
-// not contain it, because the SQL could RESET ROLE; inside a SECURITY DEFINER
-// function Postgres refuses that. Deferred triggers fire inside it too.
-func execMigrationBypassRLS(ctx context.Context, tx pgx.Tx, n manifest.Names, sqls []string) error {
-	if len(sqls) == 0 {
+// execMigrationBypassRLS runs app-written SQL, contained, as the app's owner
+// role, which also bypasses the policies: app tables do not force RLS. Deferred
+// triggers fire after each statement, so a later step can alter the table.
+func execMigrationBypassRLS(ctx context.Context, tx *appTx, n manifest.Names, sqls []string) error {
+	n.EnsureOwner()
+	return tx.asRole(n.Owner, func() error {
+		for _, sql := range sqls {
+			if err := execAll(ctx, tx, []string{sql, "set constraints all immediate"}); err != nil {
+				return err
+			}
+		}
 		return nil
-	}
-	fn := manifest.QuoteIdent(n.Schema) + ".flutics_apply(sql text)"
-	var searchPath, orgID string
-	if err := tx.QueryRow(ctx, `select current_setting('search_path'), coalesce(current_setting('flutics.org_id', true), '')`).Scan(&searchPath, &orgID); err != nil {
-		return err
-	}
-	for _, sql := range sqls {
-		// The owner role owns the function, so SQL may redefine it: create it anew for each statement.
-		if err := execAsOwner(ctx, tx, n, func() error {
-			_, err := tx.Exec(ctx, fmt.Sprintf(`create or replace function %s returns void language plpgsql security definer as
-				$fn$ begin execute sql; set constraints all immediate; end $fn$; revoke all on function %s from public`, fn, fn))
-			return err
-		}); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, "select "+manifest.QuoteIdent(n.Schema)+".flutics_apply($1::text)", sql); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `select pg_catalog.set_config('search_path', $1, true), pg_catalog.set_config('flutics.org_id', $2, true)`, searchPath, orgID); err != nil {
-			return err
-		}
-	}
-	return execAsOwner(ctx, tx, n, func() error {
-		_, err := tx.Exec(ctx, "drop function if exists "+fn)
-		return err
 	})
 }
 
@@ -1260,7 +1264,7 @@ where d.dbid = (select oid from pg_database where datname = current_database())
     or exists (select 1 from pg_class c join pg_namespace ns on ns.oid = c.relnamespace
       where c.oid = d.objid and d.classid = 'pg_class'::regclass::oid and ns.nspname = $2)
     or exists (select 1 from pg_proc p2 join pg_namespace ns on ns.oid = p2.pronamespace
-      where p2.oid = d.objid and d.classid = 'pg_proc'::regclass::oid and ns.nspname = $2)
+      where p2.oid = d.objid and d.classid = 'pg_proc'::regclass::oid and ns.nspname in ($2, 'flutics_exec'))
     or exists (select 1 from pg_type t join pg_namespace ns on ns.oid = t.typnamespace
       where t.oid = d.objid and d.classid = 'pg_type'::regclass::oid and ns.nspname = $2)
   )

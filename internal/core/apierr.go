@@ -72,7 +72,7 @@ func (s *Service) tableRowExists(ctx context.Context, tx pgx.Tx, rt *appRuntime,
 	T := manifest.QuoteIdent(rt.Schema) + "." + manifest.QuoteIdent(table)
 	sql := fmt.Sprintf("select exists(select 1 from %s where %s)", T, whereSQL)
 	var ok bool
-	err := s.withServerRole(ctx, tx, rt, func() error {
+	err := asOwner(tx, rt, func() error {
 		return tx.QueryRow(ctx, sql, params...).Scan(&ok)
 	})
 	return ok, err
@@ -99,7 +99,7 @@ func (s *Service) resolveDeleteMiss(ctx context.Context, tx pgx.Tx, rt *appRunti
 	q := append(params, userID)
 	userParam := len(params) + 1
 	var live, archivedByUser bool
-	err := s.withServerRole(ctx, tx, rt, func() error {
+	err := asOwner(tx, rt, func() error {
 		return tx.QueryRow(ctx, fmt.Sprintf(`select count(*) filter (where deleted_at is null) > 0,
 			count(*) filter (where deleted_at is not null and deleted_by = ($%d::text)::uuid) > 0 from %s where %s`,
 			userParam, T, whereSQL), q...).Scan(&live, &archivedByUser)

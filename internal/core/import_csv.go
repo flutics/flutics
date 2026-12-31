@@ -202,19 +202,19 @@ func (s *Service) ImportCSV(ctx context.Context, appID, table string, src io.Rea
 				args = append(args, v)
 			}
 		}
-		if _, err := tx.Exec(ctx, "savepoint imp"); err != nil {
+		sp, err := tx.Begin(ctx)
+		if err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, sqlFor(len(rows)), args...)
+		tag, err := sp.Exec(ctx, sqlFor(len(rows)), args...)
 		if err != nil {
-			if _, e := tx.Exec(ctx, "rollback to savepoint imp"); e != nil {
+			if e := sp.Rollback(ctx); e != nil {
 				return e
 			}
 			return err
 		}
 		res.Written += int(tag.RowsAffected())
-		_, err = tx.Exec(ctx, "release savepoint imp")
-		return err
+		return sp.Commit(ctx)
 	}
 	// A real run commits per batch; a dry run keeps one transaction for the whole
 	// file (so duplicates across batches show up) and rolls it back at the end.

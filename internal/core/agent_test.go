@@ -51,14 +51,14 @@ func seedItems(t *testing.T, n int) (*fixture, string, []string) {
 
 func TestAgentPageSQLKeepsTrailingLineComment(t *testing.T) {
 	wrapped, args := agentPageSQL("select id from items -- explanation", 0, 10, 20)
-	want := "select * from (\nselect id from items -- explanation\n) q limit $1 offset $2"
+	want := "select * from (\nselect id from items -- explanation\n) q limit ($1::text)::bigint offset ($2::text)::bigint"
 	if wrapped != want {
 		t.Fatalf("wrapped sql:\n%q\nwant:\n%q", wrapped, want)
 	}
 	if len(args) != 2 || args[0] != 11 || args[1] != 20 {
 		t.Fatalf("args = %v", args)
 	}
-	if got, _ := agentPageSQL("select 1;", 1, 5, 0); got != "select * from (\nselect 1\n) q limit $2 offset $3" {
+	if got, _ := agentPageSQL("select 1;", 1, 5, 0); got != "select * from (\nselect 1\n) q limit ($2::text)::bigint offset ($3::text)::bigint" {
 		t.Fatalf("semicolon trimming: %q", got)
 	}
 }

@@ -413,7 +413,7 @@ func (s *Service) deliverCall(ctx context.Context, rt *appRuntime, a *manifest.A
 		if err != nil || tx == nil {
 			return after, err
 		}
-		return after, markApplied(ctx, tx, d, call.Key)
+		return after, withServerRole(tx, func() error { return markApplied(ctx, tx, d, call.Key) })
 	}
 	if err := checkActionRequire(a, id); err != nil {
 		return false, err

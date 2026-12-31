@@ -74,38 +74,36 @@ func (s *Service) purgeSchema(ctx context.Context, schema string) (int64, error)
 		return 0, err
 	}
 	defer tx.Rollback(ctx)
-	owner := schema + "_own"
-	var asOwner bool
-	if err := tx.QueryRow(ctx, `select exists(select 1 from pg_roles where rolname = $1)`, owner).Scan(&asOwner); err != nil {
+	n := names("", "", schema)
+	if err := containApp(ctx, tx, n); err != nil {
 		return 0, err
 	}
-	if asOwner {
-		if _, err := tx.Exec(ctx, "set local role "+manifest.QuoteIdent(owner)); err != nil {
-			return 0, err
-		}
-		defer tx.Exec(ctx, "reset role")
+	at, err := newServerTx(ctx, tx, n.Owner, manifest.QuoteIdent(schema)+", flutics_rt")
+	if err != nil {
+		return 0, err
 	}
+	at.server = false
 	var rel int64
 	var purgeErr error
-	for i, t := range tables {
-		sp := fmt.Sprintf("purge_%d", i)
-		if _, err := tx.Exec(ctx, "savepoint "+sp); err != nil {
+	for _, t := range tables {
+		sp, err := at.Begin(ctx)
+		if err != nil {
 			return 0, err
 		}
 		sql := purgeDeleteSQL(schema, t, inbound[t])
-		tag, err := tx.Exec(ctx, sql, deletedRetentionDays)
+		tag, err := sp.Exec(ctx, sql, deletedRetentionDays)
 		if err != nil {
-			_, _ = tx.Exec(ctx, "rollback to savepoint "+sp)
+			_ = sp.Rollback(ctx)
 			purgeErr = errors.Join(purgeErr, fmt.Errorf("table %s: %w", t, err))
 			slog.ErrorContext(ctx, "purge table failed", "schema", schema, "table", t, "err", err)
 			continue
 		}
-		if _, err := tx.Exec(ctx, "release savepoint "+sp); err != nil {
+		if err := sp.Commit(ctx); err != nil {
 			return rel, err
 		}
 		rel += tag.RowsAffected()
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := at.Commit(ctx); err != nil {
 		return 0, err
 	}
 	return rel, purgeErr
@@ -114,8 +112,8 @@ func (s *Service) purgeSchema(ctx context.Context, schema string) (int64, error)
 func purgeDeleteSQL(schema, table string, refs []inboundFK) string {
 	T := manifest.QuoteIdent(schema) + "." + manifest.QuoteIdent(table)
 	var b strings.Builder
-	fmt.Fprintf(&b, "delete from %s as t where t.deleted_at < now() - make_interval(days => $1)", T)
-	window := "now() - make_interval(days => $1)"
+	fmt.Fprintf(&b, "delete from %s as t where t.deleted_at < now() - make_interval(days => ($1::text)::int)", T)
+	window := "now() - make_interval(days => ($1::text)::int)"
 	for _, ref := range refs {
 		R := manifest.QuoteIdent(schema) + "." + manifest.QuoteIdent(ref.childTable)
 		join := make([]string, len(ref.parentCols))
@@ -312,25 +310,21 @@ func (s *Service) upgradeArchiveDDL(ctx context.Context, log *slog.Logger) error
 		if len(steps) == 0 {
 			continue
 		}
-		tx, err := s.DB.Begin(ctx)
+		raw, err := s.DB.Begin(ctx)
 		if err != nil {
 			return err
 		}
 		err = func() error {
-			defer tx.Rollback(ctx)
-			if _, err := tx.Exec(ctx, fmt.Sprintf(`set local search_path = %s, flutics_rt, pg_catalog`, manifest.QuoteIdent(a.schema))); err != nil {
-				return fmt.Errorf("search_path: %w", err)
+			defer raw.Rollback(ctx)
+			tx, err := newServerTx(ctx, raw, n.Owner, publishPath(a.schema))
+			if err != nil {
+				return err
 			}
-			var hasOwner bool
-			if err := tx.QueryRow(ctx, `select exists(select 1 from pg_roles where rolname = $1)`, n.Owner).Scan(&hasOwner); err != nil {
+			if err := containApp(ctx, tx, n); err != nil {
 				return err
 			}
 			for _, st := range steps {
-				run := execPlanStep
-				if !hasOwner { // not republished or repaired yet: this role still owns the tables
-					run = execAsMigrator
-				}
-				if err := run(ctx, tx, st, n); err != nil {
+				if err := execPlanStep(ctx, tx, st, n); err != nil {
 					return fmt.Errorf("%s %s: %w", st.Op, st.Target, err)
 				}
 			}

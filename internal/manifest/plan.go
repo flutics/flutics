@@ -163,6 +163,12 @@ end $flutics_own$`, sch, QuoteLiteral(n.Owner)),
 	}
 }
 
+// OwnerSQL moves everything in an app's schema to the app's owner role, which it
+// creates when missing. The server's role runs it.
+func OwnerSQL(n Names) []string {
+	return append(ownerRoleBootstrapSQL(n), ownerRehomeSQL(n)...)
+}
+
 // BuildPlan diffs old (nil for a new app) against next and renders DDL.
 func BuildPlan(old, next *Manifest, n Names) *Plan {
 	p := &Plan{Steps: []Step{}}

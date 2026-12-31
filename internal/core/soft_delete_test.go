@@ -220,7 +220,7 @@ func TestSoftDeleteAppRoleCannotHardDelete(t *testing.T) {
 	liveID := createNote(t, f, app, alice, "live row")
 	tx2, err := f.s.beginSession(ctx, rt, carol, false, 5*time.Second)
 	must(t, err)
-	_, err = tx2.Exec(ctx, `update `+notesTable(t, f, app)+` set deleted_at = now() where id = $1`, liveID)
+	_, err = tx2.Exec(ctx, `update `+notesTable(t, f, app)+` set deleted_at = now() where id = $1::text::uuid`, liveID)
 	tx2.Rollback(ctx)
 	if err == nil || !strings.Contains(err.Error(), "row-level security") {
 		t.Fatalf("app role must not set deleted_at directly: %v", err)
@@ -290,7 +290,7 @@ func TestSoftDeleteUpgradeRemovesForceRLS(t *testing.T) {
 	must(t, err)
 	tx, err := f.s.beginSession(ctx, rt, carol, false, 5*time.Second)
 	must(t, err)
-	_, err = tx.Exec(ctx, `update `+T+` set deleted_at = now() where id = $1`, liveID)
+	_, err = tx.Exec(ctx, `update `+T+` set deleted_at = now() where id = $1::text::uuid`, liveID)
 	tx.Rollback(ctx)
 	if err == nil || !strings.Contains(err.Error(), "row-level security") {
 		t.Fatalf("app role must not set deleted_at directly after upgrade: %v", err)

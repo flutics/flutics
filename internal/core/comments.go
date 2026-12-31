@@ -76,7 +76,7 @@ func (s *Service) rowVisible(ctx context.Context, rt *appRuntime, id *Identity, 
 	}
 	defer tx.Rollback(ctx)
 	var ok bool
-	err = tx.QueryRow(ctx, "select exists(select 1 from "+manifest.QuoteIdent(rt.Schema)+"."+manifest.QuoteIdent(table)+" where id = $1)", recordID).Scan(&ok)
+	err = tx.QueryRow(ctx, "select exists(select 1 from "+manifest.QuoteIdent(rt.Schema)+"."+manifest.QuoteIdent(table)+" where id = ($1::text)::uuid)", recordID).Scan(&ok)
 	return ok, err
 }
 

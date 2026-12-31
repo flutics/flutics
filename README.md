@@ -796,7 +796,7 @@ queries:
 
 Publish validates tables, columns, types (`sum`/`avg` need a numeric column), bucket and aliases, and compiles a read-only `SELECT` that runs like any query: under the app's restricted role with the caller's RLS, with `limit` and the server row/byte caps (`truncated: true` when hit). Run it through the same API, MCP `run_query` and SDK `useQuery` as any query. Optional `require:` on a query limits it to members of a workspace group (as on transactions; table actions are limited by their table's RLS). A query over an imported export view runs with the **exporter's** row policies for the signed-in user; use `require:` when only some groups should run it. Buckets use the database session time zone (UTC). Not supported on external connections.
 
-**Raw SQL at publish.** Table `hooks`, `migrate` and `post_migrate` run as the server's database role. On self-hosted instances only an **instance admin** may publish them, and only via API/CLI with `allow_raw_sql` / `--allow-raw-sql` (not git deploy, MCP or datasets). On hosted cells only marketplace-signed bundles may contain them; signing keys come from `FLUTICS_MARKETPLACE_URL` (`GET …/marketplace/v1/keys`, default `https://login.flutics.com`). Prefer manifest features over free-form SQL when you can.
+**Raw SQL at publish.** Table `hooks`, `migrate` and `post_migrate` run as the app's owner role, which cannot switch to the server's role. On self-hosted instances only an **instance admin** may publish them, and only via API/CLI with `allow_raw_sql` / `--allow-raw-sql` (not git deploy, MCP or datasets). On hosted cells only marketplace-signed bundles may contain them; signing keys come from `FLUTICS_MARKETPLACE_URL` (`GET …/marketplace/v1/keys`, default `https://login.flutics.com`). Prefer manifest features over free-form SQL when you can. Deferrable constraint triggers and deferrable exclusion constraints are refused, because they could run app code at commit; deferrable foreign and unique keys are fine.
 
 **Functions in query SQL.** Queries, views, assertions and RLS expressions may call the standard Postgres functions listed in `internal/manifest/sqlfuncs.go`, the `flutics_rt` helpers and functions the app creates in its own `hooks`, `migrate` or `post_migrate`. Validate and publish refuse any other name; an installed app keeps running until its next publish.
 
@@ -878,10 +878,15 @@ so type errors fail the publish. Concurrent publishes of the same slug serialize
 
 **Runtime.** Queries and actions run in a transaction that sets
 `flutics.user_id`, `flutics.user_email` and `flutics.groups` with `set_config`,
-then `SET LOCAL ROLE app_{id}_rt`. Publish-time DDL and hook SQL run as a separate
+and run app SQL as `app_{id}_rt`. Publish-time DDL and hook SQL run as a separate
 `app_{id}_own` role that owns the app's tables, sequences and functions; the runtime role owns nothing and can only reach its own
 schema plus granted export views, and RLS policies call
-`current_user_id()` / `has_group()`. Arguments are typed, bound as parameters,
+`current_user_id()` / `has_group()`. App SQL runs inside
+functions in the `flutics_exec` schema that the app's role owns (`SECURITY DEFINER`)
+and only the server may call. Postgres refuses every role change there, so a trigger,
+default or policy left by a hook cannot get back to the server's role. Settings are
+restored before the server's own SQL, and a connection that ran app SQL is reset
+before it returns to the pool. Arguments are typed, bound as parameters,
 and limited (rows, statement timeout, per-user rate limits).
 
 App tables include Flutics-managed `updated_by`, `deleted_at` and `deleted_by`

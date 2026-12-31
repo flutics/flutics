@@ -7,7 +7,6 @@ import (
 	"math"
 	"math/big"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -160,7 +159,7 @@ func (s *Service) allocateCosts(ctx context.Context, rt *appRuntime, id *Identit
 	out := []map[string]any{}
 	for _, cr := range rules {
 		runID := uuid.NewString()
-		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, appID+"/"+cr.ID+"/"+period); err != nil {
+		if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1::text, 0))`, appID+"/"+cr.ID+"/"+period); err != nil {
 			return nil, err
 		}
 		read := func(req manifest.MetricRequest) ([]map[string]any, error) {
@@ -226,7 +225,7 @@ func (s *Service) allocateCosts(ctx context.Context, rt *appRuntime, id *Identit
 		}
 		written := 0
 		cols := append([]string{"period", "kind", "rule_id", "run_id", "amount_minor"}, cr.By...)
-		ins := `insert into cost_entries (` + quoteAll(cols) + `) values ($1::date, $2, $3, $4, $5` + strings.Join(placeholdersFrom(len(cols), 6), "") + `)`
+		ins := insertSQLFor(rt.M.Table("cost_entries"), cols)
 		for i, row := range drvRows {
 			if shares == nil || shares[i] == 0 {
 				continue
@@ -243,7 +242,7 @@ func (s *Service) allocateCosts(ctx context.Context, rt *appRuntime, id *Identit
 			}
 			written++
 		}
-		if _, err := tx.Exec(ctx, `insert into cost_runs (run_id, rule_id, period, pool_minor, driver_total, entries, note) values ($1, $2, $3::date, $4, $5, $6, $7)`,
+		if _, err := tx.Exec(ctx, insertSQLFor(rt.M.Table("cost_runs"), []string{"run_id", "rule_id", "period", "pool_minor", "driver_total", "entries", "note"}),
 			runID, cr.ID, period, pool, driverTotal, written, note); err != nil {
 			return nil, errf(403, "cost_runs: %v", err)
 		}
@@ -263,13 +262,17 @@ func quoteAll(cols []string) string {
 	return strings.Join(q, ", ")
 }
 
-// placeholdersFrom returns ", $6", ", $7" ... up to $n.
-func placeholdersFrom(n, from int) []string {
-	var out []string
-	for i := from; i <= n; i++ {
-		out = append(out, ", $"+strconv.Itoa(i))
+// insertSQLFor renders an insert of one row, each parameter cast to its column's type.
+func insertSQLFor(t *manifest.Table, cols []string) string {
+	vals := make([]string, len(cols))
+	for i, c := range cols {
+		typ := "text"
+		if col := t.Column(c); col != nil {
+			typ, _ = manifest.PGType(col.Type)
+		}
+		vals[i] = fmt.Sprintf("($%d::text)::%s", i+1, typ)
 	}
-	return out
+	return "insert into " + manifest.QuoteIdent(t.Name) + " (" + quoteAll(cols) + ") values (" + strings.Join(vals, ", ") + ")"
 }
 
 // auditCostRun records a run. Ids and counts only: pool and driver totals can

@@ -14,6 +14,8 @@
 - **Actions:** an imported transaction called twice with the same `Idempotency-Key` returns the stored result instead of running again.
 
 ### Security
+- **App SQL is contained.** Queries, actions, hooks, migrations, exports, imports and the purge now run inside functions owned by the app's role, where Postgres refuses every role change. Before, a trigger, default or policy left by a hook could reset to the server's role. Session settings, cursors and prepared statements that app SQL leaves behind no longer reach the server's SQL or the next request. Installed apps are covered from their first query, which also moves objects the server's role still owned to the app's owner role; `flutics-server -repair` does it for all apps at once.
+- Publish refuses deferrable constraint triggers and deferrable exclusion constraints in hooks: they could run app code at commit. Make them `not deferrable`. Deferrable foreign and unique keys still work.
 - **Images:** builds install Alpine's current security fixes, including busybox CVE-2026-140044.
 - **Config files:** `from_env` refuses every server credential environment variable the platform reads (database URLs, signing keys, storage and bootstrap secrets, Redis, webhook signing, cell admin tokens, `FLUTICS_SECRET_<SIGN>`), not only `DATABASE_URL`, `FLUTICS_SECRET` and `FLUTICS_CELL_MASTER_KEY`. The AWS SDK names (`AWS_SECRET_ACCESS_KEY` and the like), `PGPASSWORD` and the CLI's own `FLUTICS_TOKEN`, `FLUTICS_PASSWORD` and `FLUTICS_MARKETPLACE_TOKEN` are refused too: to store an app's own AWS key, export it under another name. `FLUTICS_OIDC_CLIENT_SECRET` stays allowed for instance identity exports.
 

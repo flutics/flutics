@@ -60,11 +60,6 @@ tables:
 	if fnOwner != want {
 		t.Fatalf("function owner %s", fnOwner)
 	}
-	var left bool
-	must(t, f.s.DB.QueryRow(ctx, `select to_regprocedure($1) is not null`, schema+".flutics_apply(text)").Scan(&left))
-	if left {
-		t.Fatal("flutics_apply left behind")
-	}
 }
 
 func TestAppOwnerHookRejectsEscalation(t *testing.T) {
@@ -105,14 +100,6 @@ tables:
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("want an error with %q, got %v", c.want, err)
 			}
-			var schema string
-			if e := f.s.DB.QueryRow(ctx, `select schema_name from flutics.apps where slug = $1`, slug).Scan(&schema); e == nil {
-				var left bool
-				must(t, f.s.DB.QueryRow(ctx, `select to_regprocedure($1) is not null`, schema+".flutics_apply(text)").Scan(&left))
-				if left {
-					t.Fatal("flutics_apply left behind")
-				}
-			}
 		})
 	}
 }
@@ -147,30 +134,7 @@ tables:
 	}
 }
 
-// The app's role owns the runner while hooks execute: one that redefines it must
-// not change the role the next hook runs as.
-func TestAppOwnerRunnerIsRecreatedPerHook(t *testing.T) {
-	f := setup(t)
-	_, err := f.publishAllowRaw(t, f.wsA, f.owner, `manifest: 1
-name: Runner
-slug: own-runner
-tables:
-  items:
-    columns: { title: { type: text } }
-    hooks:
-      - create or replace function {schema}.flutics_apply(sql text) returns void language plpgsql security invoker as $$ begin execute sql; end $$
-      - create table {schema}.second as select current_user::text as role
-`)
-	must(t, err)
-	var schema, role string
-	must(t, f.s.DB.QueryRow(ctx, `select schema_name from flutics.apps where slug = 'own-runner'`).Scan(&schema))
-	must(t, f.s.DB.QueryRow(ctx, "select role from "+manifest.QuoteIdent(schema)+".second").Scan(&role))
-	if role != schema+"_own" {
-		t.Fatalf("second hook ran as %q", role)
-	}
-}
-
-func TestAppOwnerDeferredConstraintRunsAsOwner(t *testing.T) {
+func TestAppOwnerDeferredConstraints(t *testing.T) {
 	f := setup(t)
 	slug := "own-def-" + strings.ToLower(strings.ReplaceAll(t.Name(), "/", "-"))
 	yaml := fmt.Sprintf(`manifest: 1
@@ -186,18 +150,24 @@ tables:
         begin insert into {schema}.def_log values (current_user); return NEW; end $$;
         create table {schema}.parents (id int primary key);
         create table {schema}.children (id int references {schema}.parents(id) deferrable initially deferred);
-        create constraint trigger children_def after insert on {schema}.children deferrable initially deferred for each row execute function {schema}.def_trg();
+        create constraint trigger children_def after insert on {schema}.children TIMING for each row execute function {schema}.def_trg();
         insert into {schema}.parents values (1);
         insert into {schema}.children values (1);
 `, slug)
-	_, err := f.publishAllowRaw(t, f.wsA, f.owner, yaml)
+	// A deferred trigger could run at commit, as the server's role. Postgres's own
+	// deferred checks run no app code.
+	_, err := f.publishAllowRaw(t, f.wsA, f.owner, strings.Replace(yaml, "TIMING", "deferrable initially deferred", 1))
+	if err == nil || !strings.Contains(err.Error(), "deferrable") {
+		t.Fatalf("a deferred trigger must be refused: %v", err)
+	}
+	_, err = f.publishAllowRaw(t, f.wsA, f.owner, strings.Replace(yaml, "TIMING", "", 1))
 	must(t, err)
 	var schema string
 	must(t, f.s.DB.QueryRow(ctx, `select schema_name from flutics.apps where slug = $1`, slug).Scan(&schema))
 	var role string
 	must(t, f.s.DB.QueryRow(ctx, fmt.Sprintf(`select role from %s.def_log limit 1`, manifest.QuoteIdent(schema))).Scan(&role))
 	if role != schema+"_own" {
-		t.Fatalf("deferred check saw %q", role)
+		t.Fatalf("trigger saw %q", role)
 	}
 }
 
@@ -251,19 +221,24 @@ queries:
 	if typeOwner != own {
 		t.Fatalf("enum owner %s", typeOwner)
 	}
-	for _, sql := range []string{
-		`reassign owned by ` + manifest.QuoteIdent(own) + ` to ` + manifest.QuoteIdent(srv),
-		`drop owned by ` + manifest.QuoteIdent(own),
-		`revoke ` + manifest.QuoteIdent(own) + ` from ` + manifest.QuoteIdent(srv),
-		`drop role ` + manifest.QuoteIdent(own),
-	} {
-		_, err = f.s.DB.Exec(ctx, sql)
-		must(t, err)
+	dropOwner := func() {
+		t.Helper()
+		for _, sql := range []string{
+			`reassign owned by ` + manifest.QuoteIdent(own) + ` to ` + manifest.QuoteIdent(srv),
+			`drop owned by ` + manifest.QuoteIdent(own),
+			`revoke ` + manifest.QuoteIdent(own) + ` from ` + manifest.QuoteIdent(srv),
+			`drop role ` + manifest.QuoteIdent(own),
+		} {
+			_, err := f.s.DB.Exec(ctx, sql)
+			must(t, err)
+		}
 	}
+	dropOwner()
 	must(t, f.s.UpgradeArchiveDDL(ctx, nil)) // server start before the app has an owner role
-	if got := tableOwner(t, f, schema, "items"); got != srv {
-		t.Fatalf("startup changed the owner to %s", got)
+	if got := tableOwner(t, f, schema, "items"); got != own {
+		t.Fatalf("startup left the owner as %s", got)
 	}
+	dropOwner()
 	n, err := f.s.RepairDatabase(ctx, nil)
 	must(t, err)
 	if n < 1 {
