@@ -53,7 +53,7 @@ docker compose exec -T db pg_dump -U postgres -d flutics -Fc > flutics-$(date -u
 
 `postgres` is the admin role of the current Compose files. A volume first started with `POSTGRES_USER=flutics` (older Compose files) has no `postgres` role: use `-U flutics` there.
 
-A `pg_dump` of one database **does not** include cluster-wide app roles (`app_<id>_rt` and `app_<id>_own`). After restore into a fresh Postgres, run [`flutics-server -repair`](#repair-after-logical-restore) (or restore `roles.sql` when your provider allows `pg_dumpall --roles-only`).
+A `pg_dump` of one database **does not** include cluster-wide app roles (`app_<id>_rt` and `app_<id>_own`). Keep `roles.sql` next to every dump. Without it, create the roles from the dump before restoring, as shown in [Restore onto a new host](#restore-onto-a-new-host).
 
 ### 3. Automatic pre-update backups
 
@@ -98,11 +98,19 @@ Example: all-in-one on `/opt/flutics` (see [single-host.md](single-host.md)).
      # A roles file from an older Compose volume makes flutics a superuser again; undo that:
      psql -U postgres -d postgres -c "ALTER ROLE flutics NOSUPERUSER NOBYPASSRLS NOREPLICATION"
 
-     pg_restore -U postgres -d flutics --clean --if-exists --exit-on-error flutics-YYYY-MM-DD.dump
+     # Only if you have no roles.sql: create the app roles named in the dump.
+     { echo 'set role flutics;'
+       pg_restore -l flutics-YYYY-MM-DD.dump | grep -oE 'app_[0-9a-f]{32}' | sort -u |
+         sed 's/.*/create role &_rt nologin; create role &_own nologin;/'
+     } | psql -U postgres -d postgres -v ON_ERROR_STOP=1
+
+     pg_restore -U postgres -d flutics --exit-on-error flutics-YYYY-MM-DD.dump
      ```
 
+     The `flutics` database must exist and be empty. Do not add `--clean`: on an empty database it stops at the first app view that groups by a primary key (`schema "exports_app_…" does not exist`). To restore over a database that has data, drop and create the database first.
+
 3. **Start Flutics once** so platform migrations run: `docker compose up -d`.
-4. **Repair app roles** {#repair-after-logical-restore} (required after logical restore without roles, and safe after any restore):
+4. **Repair app roles** {#repair-after-logical-restore} (required after a logical restore, safe after any restore):
 
    ```bash
    docker compose exec flutics flutics-server -repair
@@ -127,6 +135,21 @@ Flutics does not auto-rollback.
 5. Confirm `/readyz` and a spot-check in the UI.
 
 Forward-only schema migrations mean rolling back the **image** without restoring the **database** can leave an incompatible schema; always pair image rollback with a pre-migration backup when a release changes the DB.
+
+## Measured restore
+
+Rehearsed on 2026-12-31 with the logical dump path: a new, empty Postgres 16 cluster on the same machine (6 vCPU, 11 GB RAM, Postgres defaults), eight apps, 1.3 million rows, 443 MB database, 47 MB dump.
+
+| Step | Time |
+|---|---|
+| `pg_dump` (server running) | 8 s |
+| Restore roles and `pg_restore` | 36 s |
+| `flutics-server -repair` | 2 s |
+| Server start until healthy | 1 s |
+
+- **Time to restore:** about 40 seconds from an empty Postgres to a healthy server. Installing the host, copying the backup, DNS, object storage and sign-in checks come on top and were not timed. Index builds dominate, so expect longer with more data.
+- **Data loss:** everything written after the dump started. With the daily cron above that is up to 24 hours. For less, dump more often or use Postgres with point-in-time recovery ([aws.md](aws.md)).
+- **Checked:** row counts of every table, owners, grants, row-level security policies and functions matched the source, with `roles.sql` and with roles created from the dump.
 
 ## Restore drill checklist
 
