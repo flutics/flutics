@@ -1,7 +1,7 @@
 {
   "name": "flutics-server",
   "version": "0.0.0",
-  "description": "Flutics server",
+  "description": "Flutics API server binary without the web shell (see Docker for the full product)",
   "license": "Elastic-2.0",
   "homepage": "https://github.com/flutics/flutics",
   "repository": {
@@ -13,7 +13,8 @@
     "flutics-server": "bin/flutics-server.js"
   },
   "files": [
-    "bin/flutics-server.js"
+    "bin/flutics-server.js",
+    "README.md"
   ],
   "engines": {
     "node": ">=16"

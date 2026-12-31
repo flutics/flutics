@@ -105,7 +105,7 @@ func TestCellMCPPublishApplyOrgHostURLs(t *testing.T) {
 		}
 
 		applyYAML := "apiVersion: flutics/v1\nworkspace: default\nsettings:\n  sharing_enabled: true\n"
-		applyRes, err := api.ApplyConfig("default", applyYAML, true, false)
+		applyRes, err := api.ApplyConfig("default", applyYAML, nil, true, false)
 		must(t, err)
 		if applyRes["dry_run"] != true {
 			t.Fatalf("%s apply dry_run: %+v", oc.slug, applyRes)

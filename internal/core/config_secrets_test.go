@@ -121,7 +121,7 @@ func TestApplySecretMissingEnvIsAWarning(t *testing.T) {
 
 func TestConfigEnvAllowlistRefusesFromEnv(t *testing.T) {
 	f := setup(t)
-	msg := "environment variable NOT_IN_ALLOWLIST is not allowed in config files"
+	msg := "environment variable NOT_IN_ALLOWLIST is not allowed in config files; export it where you run the Flutics CLI"
 	doc := parseConfig(t, secretFromEnv("blocked", "NOT_IN_ALLOWLIST"))
 
 	for _, set := range []bool{true, false} {
@@ -270,6 +270,73 @@ func TestExportNeverIncludesSecretValues(t *testing.T) {
 	must(t, err)
 	if string(got) != "placeholder-never-export" {
 		t.Fatalf("value changed by round-trip: %q", got)
+	}
+}
+
+func TestConfigEnvFromRequestStoredHosted(t *testing.T) {
+	f := setup(t)
+	f.s.Cfg.Cell.Mode = true
+	doc := parseConfig(t, secretFromEnv("snowflake", "SNOWFLAKE_PASSWORD"))
+	doc.ApplyEnv = map[string]string{"SNOWFLAKE_PASSWORD": "placeholder-hosted-cli"}
+	res, err := f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, doc, false)
+	must(t, err)
+	if c := changeFor(res.Changes, "secret", "snowflake"); c == nil || c.Action != "create" {
+		t.Fatalf("secret change: %+v", res.Changes)
+	}
+	got, _, err := f.s.Vault.Get(ctx, vault.Scope{Kind: "workspace", WorkspaceID: f.wsA.ID}, "snowflake")
+	must(t, err)
+	if string(got) != "placeholder-hosted-cli" {
+		t.Fatalf("stored value: %q", got)
+	}
+}
+
+func TestConfigEnvFromRequestStoredWithoutAllowlist(t *testing.T) {
+	f := setup(t)
+	doc := parseConfig(t, secretFromEnv("snowflake", "SNOWFLAKE_PASSWORD"))
+	doc.ApplyEnv = map[string]string{"SNOWFLAKE_PASSWORD": "placeholder-request-only"}
+	_, err := f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, doc, false)
+	must(t, err)
+	got, _, err := f.s.Vault.Get(ctx, vault.Scope{Kind: "workspace", WorkspaceID: f.wsA.ID}, "snowflake")
+	must(t, err)
+	if string(got) != "placeholder-request-only" {
+		t.Fatalf("stored value: %q", got)
+	}
+}
+
+func TestForbiddenConfigEnvVars(t *testing.T) {
+	names := []string{"DATABASE_URL", "FLUTICS_SECRET", "FLUTICS_CELL_MASTER_KEY"}
+	for _, env := range names {
+		env := env
+		t.Run(env, func(t *testing.T) {
+			msg := "environment variable " + env + " cannot be referenced from config files"
+			for _, cell := range []bool{true, false} {
+				cell := cell
+				t.Run(fmt.Sprintf("cell=%v", cell), func(t *testing.T) {
+					f := setup(t)
+					f.s.Cfg.Cell.Mode = cell
+					doc := parseConfig(t, secretFromEnv("blocked", env))
+					for _, set := range []bool{true, false} {
+						if set {
+							doc.ApplyEnv = map[string]string{env: "placeholder-forbidden"}
+							t.Setenv(env, "placeholder-forbidden")
+						} else {
+							doc.ApplyEnv = nil
+							t.Setenv(env, "")
+						}
+						for _, dry := range []bool{false, true} {
+							_, err := f.s.ApplyWorkspaceConfig(ctx, f.wsA.ID, f.owner.ID, doc, dry)
+							if err == nil || !strings.Contains(err.Error(), msg) || strings.Contains(err.Error(), "placeholder-forbidden") {
+								t.Fatalf("dry=%v set=%v: want %q, got %v", dry, set, msg, err)
+							}
+						}
+					}
+					_, _, err := f.s.Vault.Get(ctx, vault.Scope{Kind: "workspace", WorkspaceID: f.wsA.ID}, "blocked")
+					if err == nil || !errors.Is(err, vault.ErrNotFound) {
+						t.Fatalf("secret storage: %v", err)
+					}
+				})
+			}
+		})
 	}
 }
 

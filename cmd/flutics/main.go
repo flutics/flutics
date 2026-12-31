@@ -545,7 +545,7 @@ func applyConfig(args []string) error {
 			return err
 		}
 	}
-	res, err := c.ApplyConfig(w, string(b), *dry, *instance)
+	res, err := c.ApplyConfig(w, string(b), configEnv(b), *dry, *instance)
 	if err != nil {
 		return err
 	}

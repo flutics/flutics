@@ -101,12 +101,13 @@ func boolDetail(name string, old, next bool) string {
 
 // PlanInstanceIdentity computes the identity part of an instance plan: which
 // provider fields differ and which rules would be created or removed.
-func (s *Service) PlanInstanceIdentity(ctx context.Context, in *configfile.Identity) ([]Change, []string, error) {
+func (s *Service) PlanInstanceIdentity(ctx context.Context, doc *configfile.Document) ([]Change, []string, error) {
 	changes := []Change{}
 	warnings := []string{}
-	if in == nil {
+	if doc == nil || doc.Identity == nil {
 		return changes, warnings, nil
 	}
+	in := doc.Identity
 	if in.OIDC != nil {
 		cur, err := s.GetIdP(ctx, "", true)
 		if err != nil {
@@ -141,7 +142,7 @@ func (s *Service) PlanInstanceIdentity(ctx context.Context, in *configfile.Ident
 		// A declared client secret is compared by value, never echoed. An equal
 		// secret is a noop, so CI re-applies converge without re-sealing it.
 		if in.OIDC.ClientSecret != nil {
-			raw, err := s.lookupConfigEnv(in.OIDC.ClientSecret.FromEnv)
+			raw, err := s.lookupConfigEnv(doc, in.OIDC.ClientSecret.FromEnv)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -249,11 +250,11 @@ func (s *Service) planIdPMappings(ctx context.Context, in []configfile.IdPMappin
 
 // ApplyInstanceIdentity reconciles the identity part of a platform document.
 func (s *Service) ApplyInstanceIdentity(ctx context.Context, actorID string, doc *configfile.Document, dryRun bool) (*ApplyResult, error) {
-	in := doc.Identity
-	if in == nil {
+	if doc.Identity == nil {
 		return &ApplyResult{OK: true, DryRun: dryRun, Changes: []Change{}}, nil
 	}
-	changes, warnings, err := s.PlanInstanceIdentity(ctx, in)
+	in := doc.Identity
+	changes, warnings, err := s.PlanInstanceIdentity(ctx, doc)
 	if err != nil {
 		return nil, err
 	}
@@ -273,7 +274,7 @@ func (s *Service) ApplyInstanceIdentity(ctx context.Context, actorID string, doc
 			next.ClientID = strings.TrimSpace(*v)
 		}
 		if in.OIDC.ClientSecret != nil {
-			raw, err := s.lookupConfigEnv(in.OIDC.ClientSecret.FromEnv)
+			raw, err := s.lookupConfigEnv(doc, in.OIDC.ClientSecret.FromEnv)
 			if err != nil {
 				return nil, err
 			}
@@ -347,7 +348,7 @@ func (s *Service) ExportInstanceIdentity(ctx context.Context, doc *configfile.Do
 			oidc = nil
 			warnings = append(warnings, "single sign-on comes from FLUTICS_OIDC_*; it is not exported, so the file cannot change it")
 		} else if cfg.HasSecret {
-			if _, err := s.lookupConfigEnv("FLUTICS_OIDC_CLIENT_SECRET"); err == nil {
+			if _, err := s.lookupConfigEnv(nil, "FLUTICS_OIDC_CLIENT_SECRET"); err == nil {
 				oidc.ClientSecret = &configfile.SecretSource{FromEnv: "FLUTICS_OIDC_CLIENT_SECRET"}
 				warnings = append(warnings, "identity.oidc.client_secret is exported as $FLUTICS_OIDC_CLIENT_SECRET; export that variable on apply or the stored secret is left alone")
 			} else {

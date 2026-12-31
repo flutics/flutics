@@ -361,7 +361,8 @@ func build(version string, opts buildOpts, conn func(w string) (*client.Client, 
 			} else {
 				w = ""
 			}
-			res, err := c.ApplyConfig(w, in.Yaml, in.DryRun, in.Instance)
+			// No env: the hosted endpoint runs this inside the server process.
+			res, err := c.ApplyConfig(w, in.Yaml, nil, in.DryRun, in.Instance)
 			if err != nil {
 				return nil, nil, err
 			}

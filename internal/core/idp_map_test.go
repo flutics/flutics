@@ -397,7 +397,7 @@ identity:
 			t.Fatalf("dry=%v: want refusal, got %v", dry, err)
 		}
 	}
-	_, _, err := f.s.PlanInstanceIdentity(ctx, doc.Identity)
+	_, _, err := f.s.PlanInstanceIdentity(ctx, doc)
 	if err == nil || !strings.Contains(err.Error(), msg) {
 		t.Fatalf("plan: %v", err)
 	}

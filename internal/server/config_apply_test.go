@@ -281,6 +281,38 @@ func TestConfigApplyAcceptsAPIToken(t *testing.T) {
 	}
 }
 
+func TestServiceTokenAppliesUnchangedGroupWithoutGroupsUpdate(t *testing.T) {
+	e := setup(t)
+	owner := e.login("owner")
+	if st := owner.do("POST", "/api/v1/workspaces/ws-a/config/apply", map[string]any{"yaml": configApplyYAML}, nil); st != 200 {
+		t.Fatalf("seed support group: %d", st)
+	}
+	var out struct {
+		Token string `json:"token"`
+	}
+	scopes := []string{rbac.WorkspacesRead, rbac.WorkspacesUpdate, rbac.AppsRead, rbac.AppsExecute}
+	if st := owner.do("POST", "/api/v1/workspaces/ws-a/service-tokens", map[string]any{"name": "no-groups-update", "scopes": scopes}, &out); st != 201 {
+		t.Fatalf("create token: %d", st)
+	}
+	unchangedYAML := `apiVersion: flutics/v1
+groups:
+  - name: support
+`
+	token := e.anon()
+	token.bearer = out.Token
+	if st := token.do("POST", "/api/v1/workspaces/ws-a/config/apply", map[string]any{"yaml": unchangedYAML}, nil); st != 200 {
+		t.Fatalf("unchanged support group: want 200, got %d", st)
+	}
+	changedYAML := `apiVersion: flutics/v1
+groups:
+  - name: support
+    description: drift
+`
+	if st := token.do("POST", "/api/v1/workspaces/ws-a/config/apply", map[string]any{"yaml": changedYAML}, nil); st != 403 {
+		t.Fatalf("changed support group: want 403, got %d", st)
+	}
+}
+
 func TestServiceTokenScopesConfigApply(t *testing.T) {
 	e := setup(t)
 	owner := e.login("owner")
@@ -322,5 +354,25 @@ func TestServiceTokenScopesConfigApply(t *testing.T) {
 	readOnly.bearer = create("infra-readonly", []string{rbac.WorkspacesRead, rbac.GroupsCreate, rbac.GroupsUpdate})
 	if st := readOnly.do("POST", "/api/v1/workspaces/ws-a/config/apply", map[string]any{"yaml": configApplyYAML, "dry_run": true}, nil); st != 403 {
 		t.Fatalf("service token without workspaces:update: want 403, got %d", st)
+	}
+}
+
+// The MCP endpoint runs the client inside the server process: a file that names
+// a server variable must not be filled from the server's environment.
+func TestMCPApplyConfigNeverSendsServerEnv(t *testing.T) {
+	e := setup(t)
+	t.Setenv("SERVER_ONLY_VAR", "placeholder-server-value")
+	owner := e.login("owner")
+	if st := owner.do("PUT", "/api/v1/workspaces/ws-a/agent/settings", map[string]any{"enabled": true, "writes": true}, nil); st != 200 {
+		t.Fatalf("agent settings: %d", st)
+	}
+	var tok struct{ Token string }
+	if st := owner.do("POST", "/api/v1/me/tokens", map[string]any{"name": "mcp", "workspace": "ws-a", "scopes": []string{"*"}}, &tok); st != 201 {
+		t.Fatalf("token: %d", st)
+	}
+	yaml := "apiVersion: flutics/v1\nsecrets:\n  - name: copied\n    value: { from_env: SERVER_ONLY_VAR }\n"
+	text, isErr := mcpCallTool(t, e, tok.Token, "apply_config", map[string]any{"workspace": "ws-a", "yaml": yaml})
+	if !isErr || !strings.Contains(text, "SERVER_ONLY_VAR is not allowed in config files") {
+		t.Fatalf("want refusal, got isErr=%v %s", isErr, text)
 	}
 }

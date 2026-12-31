@@ -27,6 +27,55 @@ type Document struct {
 	// every workspace, plus the IdP-group rules that map directory groups to
 	// workspace roles.
 	Identity *Identity `yaml:"identity,omitempty"`
+	// ApplyEnv carries values the CLI read from its environment for from_env
+	// fields in this document. Never serialized to YAML.
+	ApplyEnv map[string]string `yaml:"-"`
+}
+
+// EnvVarNames returns the environment variable names referenced by from_env in this document.
+func (d *Document) EnvVarNames() []string {
+	if d == nil {
+		return nil
+	}
+	seen := map[string]bool{}
+	var names []string
+	add := func(n string) {
+		n = strings.TrimSpace(n)
+		if n == "" || seen[n] {
+			return
+		}
+		seen[n] = true
+		names = append(names, n)
+	}
+	for _, sc := range d.Secrets {
+		if sc.Value != nil {
+			add(sc.Value.FromEnv)
+		}
+	}
+	if d.Identity != nil && d.Identity.OIDC != nil && d.Identity.OIDC.ClientSecret != nil {
+		add(d.Identity.OIDC.ClientSecret.FromEnv)
+	}
+	return names
+}
+
+// FilterApplyEnv keeps only non-empty values for from_env names declared in the document.
+func (d *Document) FilterApplyEnv(in map[string]string) {
+	d.ApplyEnv = nil
+	if d == nil || len(in) == 0 {
+		return
+	}
+	allowed := map[string]bool{}
+	for _, n := range d.EnvVarNames() {
+		allowed[n] = true
+	}
+	for n, v := range in {
+		if allowed[n] && v != "" {
+			if d.ApplyEnv == nil {
+				d.ApplyEnv = map[string]string{}
+			}
+			d.ApplyEnv[n] = v
+		}
+	}
 }
 
 // Identity is the instance-wide identity provider configuration. It lives in

@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"golang.org/x/term"
+
+	"github.com/flutics/flutics/internal/configfile"
 )
 
 // exitError tells main to exit with a status after the command has already
@@ -275,7 +277,7 @@ func infraPlan(args []string) error {
 		if err != nil {
 			return err
 		}
-		res, err := c.ApplyConfig(w, string(b), true, t.Instance)
+		res, err := c.ApplyConfig(w, string(b), configEnv(b), true, t.Instance)
 		if err != nil {
 			return fmt.Errorf("%s: %w", t.File, err)
 		}
@@ -333,7 +335,7 @@ func infraApply(args []string) error {
 		if err != nil {
 			return err
 		}
-		plan, err := c.ApplyConfig(w, string(b), true, t.Instance)
+		plan, err := c.ApplyConfig(w, string(b), configEnv(b), true, t.Instance)
 		if err != nil {
 			return fmt.Errorf("%s: %w", t.File, err)
 		}
@@ -358,7 +360,7 @@ func infraApply(args []string) error {
 
 	applied := 0
 	for _, r := range planned {
-		res, err := c.ApplyConfig(r.ws, r.body, false, r.target.Instance)
+		res, err := c.ApplyConfig(r.ws, r.body, configEnv([]byte(r.body)), false, r.target.Instance)
 		if err != nil {
 			// Earlier documents are already committed; say which one failed and
 			// that the rest did not run, rather than implying a clean rollback.
@@ -374,4 +376,21 @@ func infraApply(args []string) error {
 	}
 	fmt.Printf("%d change(s) applied\n", applied)
 	return nil
+}
+
+// configEnv returns this machine's values for the variables a config file names
+// with from_env. Only the CLI does this: the MCP tools share the client but also
+// run inside the server.
+func configEnv(b []byte) map[string]string {
+	doc, err := configfile.Parse(b)
+	if err != nil {
+		return nil // the server reports the parse error
+	}
+	env := map[string]string{}
+	for _, name := range doc.EnvVarNames() {
+		if v := os.Getenv(name); v != "" {
+			env[name] = v
+		}
+	}
+	return env
 }

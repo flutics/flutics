@@ -103,16 +103,24 @@ func sameSecretValue(a, b []byte) bool {
 	return subtle.ConstantTimeCompare(ah[:], bh[:]) == 1
 }
 
-// lookupConfigEnv reads the variable named by a config file's from_env field.
-// Workspace admins write that name, so only names the instance operator listed
-// are read, and hosted cells read none. The refusal is the same whether or not
-// the variable is set.
-func (s *Service) lookupConfigEnv(name string) (string, error) {
+// Never accepted, whoever sends the value: a config file has no reason to name them.
+var forbiddenConfigEnvVars = []string{"DATABASE_URL", "FLUTICS_SECRET", "FLUTICS_CELL_MASTER_KEY"}
+
+// lookupConfigEnv reads the value for a config file's from_env field. A value
+// sent with the apply request wins; otherwise self-hosted installs read the
+// server environment when the name is allowlisted; hosted cells read none.
+func (s *Service) lookupConfigEnv(doc *configfile.Document, name string) (string, error) {
+	if slices.Contains(forbiddenConfigEnvVars, name) {
+		return "", errf(422, "environment variable %s cannot be referenced from config files", name)
+	}
+	if doc != nil && doc.ApplyEnv[name] != "" {
+		return doc.ApplyEnv[name], nil
+	}
 	if s.Cfg.Cell.Mode {
-		return "", errf(422, "from_env is not available on hosted workspaces; set the secret in Settings instead")
+		return "", errf(422, "environment variable %s is not set where you run the Flutics CLI; hosted workspaces never read server variables, so export it there or set the secret in Settings", name)
 	}
 	if !slices.Contains(s.Cfg.ConfigEnvAllowlist, name) {
-		return "", errf(422, "environment variable %s is not allowed in config files; the instance operator can allow it with FLUTICS_CONFIG_ENV_ALLOWLIST", name)
+		return "", errf(422, "environment variable %s is not allowed in config files; export it where you run the Flutics CLI, or allow it with FLUTICS_CONFIG_ENV_ALLOWLIST on the server", name)
 	}
 	return os.Getenv(name), nil
 }
@@ -121,10 +129,11 @@ func (s *Service) lookupConfigEnv(name string) (string, error) {
 // read from the environment named by the document and compared by hash with the
 // stored value; neither value ever reaches the plan, the output or the audit log.
 // An unset or empty variable is not an error and never clears a stored secret.
-func (s *Service) planSecrets(ctx context.Context, wsID string, in []configfile.Secret) ([]*secretPlan, []string, error) {
-	if len(in) == 0 {
+func (s *Service) planSecrets(ctx context.Context, wsID string, doc *configfile.Document) ([]*secretPlan, []string, error) {
+	if doc == nil || len(doc.Secrets) == 0 {
 		return nil, nil, nil
 	}
+	in := doc.Secrets
 	if s.Vault == nil {
 		return nil, nil, errf(500, "vault not configured")
 	}
@@ -146,7 +155,7 @@ func (s *Service) planSecrets(ctx context.Context, wsID string, in []configfile.
 		envName := ""
 		if sc.Value != nil {
 			envName = sc.Value.FromEnv
-			raw, err := s.lookupConfigEnv(envName)
+			raw, err := s.lookupConfigEnv(doc, envName)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -432,6 +441,22 @@ func resolveRoleIDs(byName map[string]string, names []string) ([]string, error) 
 	return ids, nil
 }
 
+// UnchangedGroups names the file's groups that apply would leave as they are.
+// It returns none when the file cannot be planned, so callers stay strict.
+func (s *Service) UnchangedGroups(ctx context.Context, wsID string, doc *configfile.Document) map[string]bool {
+	plan, err := s.planWorkspaceConfig(ctx, wsID, &configfile.Document{Roles: doc.Roles, Groups: doc.Groups}, true)
+	if err != nil {
+		return nil
+	}
+	out := map[string]bool{}
+	for _, g := range plan.groups {
+		if g.action == "noop" {
+			out[g.name] = true
+		}
+	}
+	return out
+}
+
 func (s *Service) planWorkspaceConfig(ctx context.Context, wsID string, doc *configfile.Document, dryRun bool) (*workspaceConfigPlan, error) {
 	plan := &workspaceConfigPlan{}
 
@@ -593,7 +618,7 @@ func (s *Service) planWorkspaceConfig(ctx context.Context, wsID string, doc *con
 	}
 	plan.connections = connections
 
-	secrets, secretWarnings, err := s.planSecrets(ctx, wsID, doc.Secrets)
+	secrets, secretWarnings, err := s.planSecrets(ctx, wsID, doc)
 	if err != nil {
 		return nil, err
 	}
