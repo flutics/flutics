@@ -44,6 +44,7 @@ import (
 
 func main() {
 	migrateOnly := flag.Bool("migrate", false, "apply migrations (and seed if enabled) then exit")
+	purgeCount := flag.Bool("purge-count", false, "count the deleted rows the daily purge would remove, per workspace, then exit; changes nothing")
 	repairOnly := flag.Bool("repair", false, "recreate per-app Postgres roles, grants and RLS policies from live manifests then exit")
 	resealOnly := flag.Bool("reseal", false, "re-encrypt stored secrets under the current FLUTICS_SECRET then exit")
 	bootstrapAdmin := flag.Bool("bootstrap-admin", false, "create the first org, workspace and Owner when no users exist (uses FLUTICS_BOOTSTRAP_ADMIN_* env)")
@@ -59,13 +60,13 @@ func main() {
 	level.UnmarshalText([]byte(cfg.LogLevel))
 	log := logx.New(level, cfg.LogFormat)
 	slog.SetDefault(log)
-	if err := run(cfg, *migrateOnly, *repairOnly, *resealOnly, *bootstrapAdmin, log); err != nil {
+	if err := run(cfg, *migrateOnly, *purgeCount, *repairOnly, *resealOnly, *bootstrapAdmin, log); err != nil {
 		log.Error("fatal", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag bool, log *slog.Logger) error {
+func run(cfg config.Config, migrateOnly, purgeCount, repairOnly, resealOnly, bootstrapFlag bool, log *slog.Logger) error {
 	if cell, err := config.LoadCell(); err != nil {
 		return err
 	} else {
@@ -121,6 +122,22 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 	boot := ctx
 	if cfg.Cell.Mode {
 		boot = org.WithSystem(ctx)
+	}
+	if purgeCount {
+		if err := db.CheckCellDatabaseRole(boot, p, cfg.Cell.Mode); err != nil {
+			return err
+		}
+		store := storage.NewDynamic(&storage.Local{Dir: filepath.Join(cfg.DataDir, "bundles")})
+		counts, err := core.New(p, store, cfg).CountDeletedRows(ctx)
+		fmt.Println("org\tworkspace\twould_delete\tkept_referenced\toldest_deleted_at")
+		for _, c := range counts {
+			oldest := "-"
+			if c.Oldest != nil {
+				oldest = c.Oldest.UTC().Format(time.RFC3339)
+			}
+			fmt.Printf("%s\t%s\t%d\t%d\t%s\n", c.Org, c.Workspace, c.Delete, c.Kept, oldest)
+		}
+		return err
 	}
 	if err := db.CheckCellDatabaseRole(boot, p, cfg.Cell.Mode); err != nil {
 		return err

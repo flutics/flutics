@@ -894,9 +894,13 @@ columns. A permitted `delete_data` action issues a real `DELETE`, which a
 security-definer trigger turns into an archive; reads and exports hide archived
 rows. The daily system purge physically removes archived rows after a fixed
 30-day retention window, deleting FK children before parents so `ON DELETE
-RESTRICT` relationships are respected. Republish upgrades existing tables by
-removing `FORCE ROW LEVEL SECURITY` (the restricted app role remains subject to
-RLS); this lets the trigger stamp archives while keeping purge access system-only.
+RESTRICT` relationships are respected. Run `flutics-server -purge-count` for a
+read-only, per-workspace report of how many archived rows would be removed
+versus kept because of live references (`would_delete`, `kept_referenced`,
+`oldest_deleted_at`). It runs no migrations; in cell mode it covers every active
+organization. Republish upgrades existing tables by removing `FORCE ROW LEVEL
+SECURITY` (the restricted app role remains subject to RLS); this lets the
+trigger stamp archives while keeping purge access system-only.
 At startup the server applies the same upgrade to every published app, serialized
 by a cluster advisory lock; an app that cannot be upgraded is logged and retried
 on the next start rather than blocking startup.

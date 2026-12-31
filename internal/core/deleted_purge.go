@@ -6,10 +6,13 @@ import (
 	"fmt"
 	"log/slog"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/flutics/flutics/internal/db"
 	"github.com/flutics/flutics/internal/manifest"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -111,9 +114,13 @@ func (s *Service) purgeSchema(ctx context.Context, schema string) (int64, error)
 
 func purgeDeleteSQL(schema, table string, refs []inboundFK) string {
 	T := manifest.QuoteIdent(schema) + "." + manifest.QuoteIdent(table)
+	return fmt.Sprintf("delete from %s as t where %s", T, purgeWhere(schema, refs))
+}
+
+func purgeWhere(schema string, refs []inboundFK) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "delete from %s as t where t.deleted_at < now() - make_interval(days => ($1::text)::int)", T)
 	window := "now() - make_interval(days => ($1::text)::int)"
+	b.WriteString("t.deleted_at < " + window)
 	for _, ref := range refs {
 		R := manifest.QuoteIdent(schema) + "." + manifest.QuoteIdent(ref.childTable)
 		join := make([]string, len(ref.parentCols))
@@ -124,6 +131,101 @@ func purgeDeleteSQL(schema, table string, refs []inboundFK) string {
 			R, strings.Join(join, " and "), window)
 	}
 	return b.String()
+}
+
+// PurgeCount is what the purge would do to one workspace's archived rows past retention.
+type PurgeCount struct {
+	Org, Workspace string
+	Delete, Kept   int64
+	Oldest         *time.Time
+}
+
+// CountDeletedRows reports what PurgeDeletedRows would remove, per workspace of
+// every active org, without changing anything.
+func (s *Service) CountDeletedRows(ctx context.Context) ([]PurgeCount, error) {
+	var out []PurgeCount
+	err := s.eachOrg(ctx, func(ctx context.Context) error {
+		rows, err := s.DB.Query(ctx, `select o.slug, w.slug, array(select a.schema_name from flutics.apps a where a.workspace_id = w.id order by 1)
+			from flutics.workspaces w
+			join flutics.orgs o on o.id = w.org_id
+			order by o.slug, w.slug`)
+		if err != nil {
+			return err
+		}
+		type workspace struct {
+			Org, Slug string
+			Schemas   []string
+		}
+		workspaces, err := pgx.CollectRows(rows, pgx.RowToStructByPos[workspace])
+		if err != nil {
+			return err
+		}
+		var errs error
+		for _, w := range workspaces {
+			c := PurgeCount{Org: w.Org, Workspace: w.Slug}
+			for _, schema := range w.Schemas {
+				errs = errors.Join(errs, s.countPurgeSchema(ctx, schema, &c))
+			}
+			out = append(out, c)
+		}
+		return errs
+	})
+	return out, err
+}
+
+func (s *Service) countPurgeSchema(ctx context.Context, schema string, c *PurgeCount) error {
+	tables, err := s.appTables(ctx, schema)
+	if err != nil {
+		return fmt.Errorf("%s: %w", schema, err)
+	}
+	inbound, err := s.appInboundFKs(ctx, schema)
+	if err != nil {
+		return fmt.Errorf("%s: %w", schema, err)
+	}
+	var errs error
+	for _, t := range tables {
+		del, kept, oldest, err := s.countPurgeTable(ctx, schema, t, inbound[t])
+		if err != nil {
+			errs = errors.Join(errs, fmt.Errorf("%s.%s: %w", schema, t, err))
+			continue
+		}
+		c.Delete += del
+		c.Kept += kept
+		if oldest != nil && (c.Oldest == nil || oldest.Before(*c.Oldest)) {
+			c.Oldest = oldest
+		}
+	}
+	return errs
+}
+
+// countPurgeTable reads as the table's owner, in a read-only transaction.
+func (s *Service) countPurgeTable(ctx context.Context, schema, table string, refs []inboundFK) (deleteN, keptN int64, oldest *time.Time, err error) {
+	var owner string
+	if err := s.DB.QueryRow(ctx, `select pg_get_userbyid(c.relowner) from pg_class c
+		join pg_namespace n on n.oid = c.relnamespace
+		where n.nspname = $1 and c.relname = $2`, schema, table).Scan(&owner); err != nil {
+		return 0, 0, nil, err
+	}
+	tx, err := s.DB.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	defer tx.Rollback(ctx)
+	for _, stmt := range []string{
+		`set local statement_timeout = '60s'`,
+		`set local lock_timeout = '5s'`,
+		`set local search_path = pg_catalog`,
+		`set local row_security = off`, // fail rather than count with rows hidden
+		`set local role ` + manifest.QuoteIdent(owner),
+	} {
+		if _, err := tx.Exec(ctx, stmt); err != nil {
+			return 0, 0, nil, err
+		}
+	}
+	T := manifest.QuoteIdent(schema) + "." + manifest.QuoteIdent(table)
+	err = tx.QueryRow(ctx, fmt.Sprintf("select x.del, x.expired - x.del, x.oldest from (select count(*) filter (where %s) as del, count(*) as expired, min(t.deleted_at) as oldest from %s as t where %s) x",
+		purgeWhere(schema, refs), T, purgeWhere(schema, nil)), strconv.Itoa(deletedRetentionDays)).Scan(&deleteN, &keptN, &oldest)
+	return deleteN, keptN, oldest, err
 }
 
 func (s *Service) appInboundFKs(ctx context.Context, schema string) (map[string][]inboundFK, error) {
