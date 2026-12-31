@@ -47,9 +47,11 @@ docker compose exec -T flutics pg_dump \
   -Fc -f /data/flutics/backups/manual-$(date -u +%Y%m%d).dump
 
 # Split Postgres + roles (host paths):
-docker compose exec -T db pg_dumpall -U flutics --roles-only --no-role-passwords > roles-$(date -u +%Y%m%d).sql
-docker compose exec -T db pg_dump -U flutics -d flutics -Fc > flutics-$(date -u +%Y%m%d).dump
+docker compose exec -T db pg_dumpall -U postgres --roles-only --no-role-passwords > roles-$(date -u +%Y%m%d).sql
+docker compose exec -T db pg_dump -U postgres -d flutics -Fc > flutics-$(date -u +%Y%m%d).dump
 ```
+
+`postgres` is the admin role of the current Compose files. A volume first started with `POSTGRES_USER=flutics` (older Compose files) has no `postgres` role: use `-U flutics` there.
 
 A `pg_dump` of one database **does not** include cluster-wide app roles (`app_<id>_rt`). After restore into a fresh Postgres, run [`flutics-server -repair`](#repair-after-logical-restore) (or restore `roles.sql` when your provider allows `pg_dumpall --roles-only`).
 
@@ -92,9 +94,9 @@ Example: all-in-one on `/opt/flutics` (see [single-host.md](single-host.md)).
 
      ```bash
      # If you have roles.sql from pg_dumpall:
-     psql -U flutics -d postgres -f roles-YYYY-MM-DD.sql   # "role flutics already exists" is OK
+     psql -U postgres -d postgres -f roles-YYYY-MM-DD.sql   # "role flutics already exists" is OK
 
-     pg_restore -U flutics -d flutics --clean --if-exists --exit-on-error flutics-YYYY-MM-DD.dump
+     pg_restore -U postgres -d flutics --clean --if-exists --exit-on-error flutics-YYYY-MM-DD.dump
      ```
 
 3. **Start Flutics once** so platform migrations run: `docker compose up -d`.

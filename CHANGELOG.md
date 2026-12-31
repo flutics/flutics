@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Security
+- **Database role:** the Compose files create `flutics` as a `LOGIN CREATEROLE` role instead of a superuser on new volumes, and the server warns at startup when its role bypasses row-level security. Existing volumes keep working. On new volumes, run manual dumps with `pg_dump -U postgres`.
+- **Reporting:** `SECURITY.md` describes how to report a vulnerability.
+- **Telemetry collector:** the per-IP rate limit uses the client address added by the trusted proxy, not the first `X-Forwarded-For` entry.
+
+### Changed
+- **Dependencies:** `react-router-dom` 7 and `i18next` 26 in the web shell; `npm audit` reports no known vulnerabilities.
+
 ## 1.14.0 — 2026-12-31
 
 ### Security

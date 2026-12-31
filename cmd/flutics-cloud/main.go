@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/netip"
 	"os"
@@ -27,6 +26,7 @@ import (
 	"github.com/flutics/flutics/internal/config"
 	"github.com/flutics/flutics/internal/db"
 	"github.com/flutics/flutics/internal/ratelimit"
+	"github.com/flutics/flutics/internal/server"
 	"github.com/flutics/flutics/internal/telemetry/schema"
 	"github.com/flutics/flutics/internal/version"
 	"github.com/jackc/pgx/v5"
@@ -171,7 +171,7 @@ func migrate(ctx context.Context, pool *pgxpool.Pool) error {
 }
 
 func (c *cloud) ping(w http.ResponseWriter, r *http.Request) {
-	ip := clientIP(r, c.proxies)
+	ip := server.ClientIP(r, c.proxies)
 	body, err := ioReadLimit(r.Body, 1<<16)
 	if err != nil {
 		writeJSON(w, 400, map[string]any{"error": "invalid body"})
@@ -268,34 +268,6 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(v)
-}
-
-func clientIP(r *http.Request, trusted []netip.Prefix) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
-	}
-	peer, err := netip.ParseAddr(host)
-	if err != nil || len(trusted) == 0 {
-		return host
-	}
-	ok := false
-	for _, p := range trusted {
-		if p.Contains(peer.Unmap()) {
-			ok = true
-		}
-	}
-	if !ok {
-		return host
-	}
-	xff := r.Header.Get("X-Forwarded-For")
-	if i := strings.Index(xff, ","); i >= 0 {
-		xff = xff[:i]
-	}
-	if a, err := netip.ParseAddr(strings.TrimSpace(xff)); err == nil {
-		return a.Unmap().String()
-	}
-	return host
 }
 
 func ioReadLimit(r io.Reader, n int64) ([]byte, error) {

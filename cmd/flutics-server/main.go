@@ -125,6 +125,7 @@ func run(cfg config.Config, migrateOnly, repairOnly, resealOnly, bootstrapFlag b
 	if err := db.CheckCellDatabaseRole(boot, p, cfg.Cell.Mode); err != nil {
 		return err
 	}
+	db.WarnDatabaseRole(boot, p, cfg.Cell.Mode, log)
 	// Instances that start together take turns on advisory locks: the first
 	// applies migrations and bootstrap data, the others find nothing to do.
 	if err := db.ApplyMigrations(boot, p, cfg.MigrateDatabaseURL); err != nil {

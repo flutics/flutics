@@ -21,6 +21,8 @@ with its section).
 Self-hosting (VPS, AWS, Render, Fly.io, Railway, Kubernetes):
 [`docs/hosting/`](docs/hosting/README.md).
 
+Security policy: [`SECURITY.md`](SECURITY.md).
+
 ```
 cmd/flutics-server  API + shell origin (:8080) + app content origin (:8081)
 cmd/flutics       CLI and MCP server (stdio)
@@ -48,13 +50,19 @@ toolchain). Seed data is loaded on first start (`FLUTICS_SEED=true`).
 
 ### Native
 
-Requirements: Go 1.27, Node 20, Postgres 15+ (a superuser role for the server,
-because each app gets its own schema and database role; the optional `pg_trgm` contrib
-extension, which migration 0070 creates for event search when the role may; without it the
-migration logs a warning, skips the trigram indexes and event search scans).
+Requirements: Go 1.27, Node 20, Postgres 15+ (a `LOGIN CREATEROLE` role that owns the
+Flutics database — not a superuser — because each app gets its own schema and database
+role; the optional `pg_trgm` contrib extension, which migration 0070 creates for event
+search when the role may; without it the migration logs a warning, skips the trigram
+indexes and event search scans). `docker compose` creates this role on a **new**
+Postgres volume via `deploy/postgres-init-flutics.sh`; an **existing** volume that was
+initialized with `POSTGRES_USER=flutics` keeps that superuser and still works. Postgres cannot
+demote that role in place; to leave it, dump and restore into a new volume.
 
 ```bash
-createuser -s flutics; psql -c "alter role flutics password 'flutics'"; createdb -O flutics flutics
+# CREATEDB is only for scripts/dev-reset.sh; the server needs LOGIN and CREATEROLE
+psql -U postgres -c "CREATE ROLE flutics LOGIN CREATEROLE CREATEDB PASSWORD 'flutics'"
+psql -U postgres -c "CREATE DATABASE flutics OWNER flutics"
 (cd web && npm ci && npm run build)          # shell → web/dist, toolchain → web/dist-toolchain (fails if bundles contain eval/CSP patterns)
 go build -o bin/flutics-server ./cmd/flutics-server
 go build -o bin/flutics ./cmd/flutics

@@ -9,12 +9,13 @@ lock; app schemas only change when an app is published.
 
   ```bash
   cd /opt/flutics
-  docker compose exec -T db pg_dump -U flutics -d flutics -Fc > backup-$(date +%F).dump
+  docker compose exec -T db pg_dump -U postgres -d flutics -Fc > backup-$(date +%F).dump
   git -C src pull                      # or check out a release tag
   docker compose up -d --build         # rebuilds, recreates flutics, migrates on start
   docker compose ps && curl -fsS https://flutics.example.com/readyz
   ```
 
+  Volumes first started with `POSTGRES_USER=flutics` use `-U flutics` (see [Backups](#backups)).
   Expect a few seconds of downtime while the container restarts
   (`stop_grace_period: 30s` lets in-flight requests finish).
 - **Several instances (ECS, Kubernetes, Fly):** run `flutics-server -migrate`
@@ -105,17 +106,19 @@ cross-app export views):
 
 ```bash
 cd /opt/flutics
-docker compose exec -T db pg_dumpall -U flutics --roles-only --no-role-passwords > roles-$(date +%F).sql
-docker compose exec -T db pg_dump -U flutics -d flutics -Fc > flutics-$(date +%F).dump
+docker compose exec -T db pg_dumpall -U postgres --roles-only --no-role-passwords > roles-$(date +%F).sql
+docker compose exec -T db pg_dump -U postgres -d flutics -Fc > flutics-$(date +%F).dump
 docker run --rm -v flutics_appdata:/data -v "$PWD":/backup alpine \
   tar czf /backup/appdata-$(date +%F).tgz -C /data .      # local storage only
 ```
 
+`postgres` is the admin role of the current Compose files. A volume first started with `POSTGRES_USER=flutics` (older Compose files) has no `postgres` role: use `-U flutics` there.
+
 Restore into a fresh database:
 
 ```bash
-psql -U flutics -d postgres -f roles-YYYY-MM-DD.sql      # "role flutics already exists" is fine
-pg_restore -U flutics -d flutics --exit-on-error flutics-YYYY-MM-DD.dump
+psql -U postgres -d postgres -f roles-YYYY-MM-DD.sql      # "role flutics already exists" is fine
+pg_restore -U postgres -d flutics --exit-on-error flutics-YYYY-MM-DD.dump
 ```
 
 Then start Flutics with the **same** `FLUTICS_SECRET` and restore the bundles
