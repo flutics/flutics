@@ -7,8 +7,7 @@
 - **CI:** weekly scheduled `go.yml` run; release builds run `govulncheck`, npm audit and a Trivy image scan before `latest` moves and before the Docker Hub mirror.
 
 ### Security
-- **Images:** builds install Alpine's current security fixes, including busybox CVE-2026-140044.
-- **Config files:** `from_env` refuses every server credential environment variable the platform reads at startup (database URLs, signing keys, storage and bootstrap secrets, Redis, webhook signing, cell admin tokens, and `FLUTICS_SECRET_<SIGN>` for outbound webhooks), not only `DATABASE_URL`, `FLUTICS_SECRET` and `FLUTICS_CELL_MASTER_KEY`. `FLUTICS_OIDC_CLIENT_SECRET` stays allowed for instance identity exports.
+
 
 ## 1.16.0 — 2026-12-31
 

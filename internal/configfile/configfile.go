@@ -90,6 +90,16 @@ var ForbiddenEnvVars = []string{
 	"FLUTICS_CP_ADMIN_TOKEN",
 	"FLUTICS_CELL_BILLING_ASSERTION_KEY",
 	"FLUTICS_CELL_ADMIN_TOKEN_SHA256",
+	// Read by the AWS SDK (S3, RDS IAM) and by libpq in pg_dump.
+	"AWS_ACCESS_KEY_ID",
+	"AWS_SECRET_ACCESS_KEY",
+	"AWS_SESSION_TOKEN",
+	"AWS_CONTAINER_AUTHORIZATION_TOKEN",
+	"PGPASSWORD",
+	// The CLI's own credentials, present on the machine that runs apply.
+	"FLUTICS_TOKEN",
+	"FLUTICS_PASSWORD",
+	"FLUTICS_MARKETPLACE_TOKEN",
 }
 
 // ForbiddenEnvVar reports whether name must never appear in a config from_env,
