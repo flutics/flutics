@@ -19,7 +19,7 @@ func mentions(sql, name string) bool {
 // share_with admits an app, not a person, so the check on the person has to be
 // in the query, the export or the row-level rules of the exporter's tables.
 // shortcut: matches names in the SQL text, fine for a warning, parse it if this ever refuses.
-func warnOpenImport(vr *manifest.Result, exporter *manifest.Manifest, app string, e *manifest.Export) {
+func warnOpenImport(vr *manifest.Result, importer *manifest.Manifest, exporter *manifest.Manifest, app string, e *manifest.Export) {
 	if e.Kind != "view" || e.Visibility == manifest.Public || userCheckRe.MatchString(e.SQL) {
 		return
 	}
@@ -41,12 +41,24 @@ func warnOpenImport(vr *manifest.Result, exporter *manifest.Manifest, app string
 			open = append(open, id)
 		}
 	}
-	if len(open) == 0 {
+	if len(open) > 0 {
+		slices.Sort(open)
+		vr.Warnings = append(vr.Warnings, manifest.Issue{Path: "imports." + app + "." + e.Name,
+			Message: "every user of this app can read this shared export through " + strings.Join(open, ", ") + "; add require: <group> to the query, or check the user in its SQL"})
+	}
+	warnOpenImportMetrics(vr, importer, app, e)
+}
+
+// warnOpenImportMetrics warns when semantic metrics over e lack requires:.
+func warnOpenImportMetrics(vr *manifest.Result, importer *manifest.Manifest, app string, e *manifest.Export) {
+	s := importer.Semantic
+	if s == nil {
 		return
 	}
-	slices.Sort(open)
-	vr.Warnings = append(vr.Warnings, manifest.Issue{Path: "imports." + app + "." + e.Name,
-		Message: "every user of this app can read this shared export through " + strings.Join(open, ", ") + "; add require: <group> to the query, or check the user in its SQL"})
+	if open := s.OpenMetricsOnExport(e.Name); len(open) > 0 {
+		vr.Warnings = append(vr.Warnings, manifest.Issue{Path: "imports." + app + "." + e.Name,
+			Message: "every user of this app can read this shared export through metric " + strings.Join(open, ", ") + "; add requires: [<group>] to the metric"})
+	}
 }
 
 // ValidateManifest is manifest.Validate plus the warnings that need the
@@ -66,7 +78,7 @@ func (s *Service) ValidateManifest(ctx context.Context, wsID string, m *manifest
 			continue
 		}
 		if e := em.Export(ref.Export); e != nil && e.Visibility != manifest.Private {
-			warnOpenImport(vr, em, ref.App, e)
+			warnOpenImport(vr, m, em, ref.App, e)
 		}
 	}
 	return vr

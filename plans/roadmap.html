@@ -96,7 +96,7 @@
         <li class="checked">Default-workspace preference rejects non-member workspaces (<a href="production-readiness.html#pr-08">PR-08</a>)</li>
         <li class="checked">Per-app query row/byte caps, action timeouts, and transaction lock limits (<a href="production-readiness.html#pr-09">PR-09</a>)</li>
         <li class="checked">Admin pages and directory list APIs hidden from members (<a href="production-readiness.html#pr-07">PR-07</a>)</li>
-        <li class="checked">GitHub Actions CI: Go vet and tests with Postgres, plus Postgres 16 migration checks; the vulnerability scans and SBOM job were removed on 2026-11-24 (<a href="production-readiness.html#pr-12">PR-12</a>, partly done)</li>
+        <li class="checked">GitHub Actions CI: Go vet and tests with Postgres, plus Postgres 16 migration checks; PR/release vuln scans restored 2026-12-31 (weekly <code>go.yml</code>, release Trivy; SBOM still open) (<a href="production-readiness.html#pr-12">PR-12</a>, partly done)</li>
         <li class="checked">External users and public apps: per-app audience, <code>current_user_kind()</code>, <code>/w/&lt;ws&gt;/x/&lt;app&gt;</code> and <code>/p/&lt;ws&gt;/&lt;app&gt;</code>, public signup manifests; anonymous signup RETURNING fix for waitlist apps (MDW-87)</li>
         <li class="checked">External users: list and revoke pending invites from Admin → External users (<code>GET</code>/<code>DELETE …/external-invites</code>, <code>external.invite_revoke</code> audit)</li>
         <li class="checked">Capability links (<code>flutics_rt.link_token_hash()</code>, <code>access.link_check</code>), anonymous <code>file</code> uploads, iframe <code>permissions: [microphone]</code> (server tests under <code>internal/server</code>)</li>

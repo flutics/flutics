@@ -69,3 +69,66 @@ queries:
 		})
 	}
 }
+
+func TestOpenImportMetricWarning(t *testing.T) {
+	const exporter = `
+manifest: 1
+name: Src
+slug: src
+tables:
+  deals:
+    columns: { title: { type: text }, owner_id: { type: user } }
+    rls: { select: "true", insert: "true" }
+exports:
+  - { name: deals_v1, visibility: VIS, share_with: ["app:reader"], sql: "SQL", columns: { id: { type: uuid }, title: { type: text } } }
+`
+	const importer = `
+manifest: 1
+name: Reader
+slug: reader
+imports: [src.deals_v1]
+semantic:
+  models:
+    - name: deals
+      table: deals_v1
+      columns: { title: text }
+      dimensions:
+        - { name: title, type: categorical }
+      measures:
+        - { name: n, agg: count, column: title }
+  metrics:
+METRICS
+`
+	type tc struct {
+		rls, vis, sql, metrics string
+		warn                   bool
+	}
+	for name, c := range map[string]tc{
+		"open metric":        {"true", "protected", "select id, title from deals", "    - { name: deal_count, type: simple, measure: n }", true},
+		"requires on metric": {"true", "protected", "select id, title from deals", "    - { name: deal_count, type: simple, measure: n, requires: [sales] }", false},
+		"checked in export":  {"true", "protected", "select id, title from deals where owner_id = current_user_id()", "    - { name: deal_count, type: simple, measure: n }", false},
+		"leaf requires":      {"true", "protected", "select id, title from deals", "    - { name: deal_count, type: simple, measure: n, requires: [sales] }\n    - { name: twice, type: derived, expr: deal_count + deal_count }", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := setup(t)
+			src := strings.NewReplacer("RLS", c.rls, "VIS", c.vis, "SQL", c.sql).Replace(exporter)
+			_, err := f.publish(t, f.wsA, f.owner, src)
+			must(t, err)
+			y := strings.Replace(importer, "METRICS", c.metrics, 1)
+			pr, err := f.publish(t, f.wsA, f.owner, y)
+			must(t, err)
+			n := 0
+			for _, w := range pr.Validation.Warnings {
+				if w.Path == "imports.src.deals_v1" && strings.Contains(w.Message, "metric") {
+					n++
+					if !strings.Contains(w.Message, "deal_count") {
+						t.Fatalf("warning does not name the metric: %s", w.Message)
+					}
+				}
+			}
+			if (n == 1) != c.warn || n > 1 {
+				t.Fatalf("warnings: %+v", pr.Validation.Warnings)
+			}
+		})
+	}
+}

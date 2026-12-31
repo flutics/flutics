@@ -499,6 +499,41 @@ func hasGroups(have []string, need []string) (missing string, ok bool) {
 	return "", true
 }
 
+// OpenMetricsOnExport names metrics any app member could query that read export.
+func (s *Semantic) OpenMetricsOnExport(export string) []string {
+	var open []string
+	for _, mt := range s.Metrics {
+		if !metricOpenToAll(s, mt) || !metricTouchesExport(s, mt, export) {
+			continue
+		}
+		open = append(open, mt.Name)
+	}
+	sort.Strings(open)
+	return open
+}
+
+func metricOpenToAll(s *Semantic, mt *SemMetric) bool {
+	var leaves []*SemMetric
+	s.leaves(mt.Name, map[string]bool{}, &leaves)
+	for _, x := range append([]*SemMetric{mt}, leaves...) {
+		if len(x.Requires) > 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func metricTouchesExport(s *Semantic, mt *SemMetric, export string) bool {
+	var leaves []*SemMetric
+	s.leaves(mt.Name, map[string]bool{}, &leaves)
+	for _, leaf := range leaves {
+		if md := s.modelOf(leaf); md != nil && md.Table == export {
+			return true
+		}
+	}
+	return false
+}
+
 // leaves returns the (model, measure) behind every simple metric under name.
 func (s *Semantic) leaves(name string, seen map[string]bool, out *[]*SemMetric) {
 	if seen[name] {

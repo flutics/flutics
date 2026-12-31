@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Added
+- **Sharing:** validate and publish warn when a `semantic:` metric over an imported export lacks `requires:` and every user of the app could query it.
+- **CI:** weekly scheduled `go.yml` run; release builds run `govulncheck`, npm audit and a Trivy image scan before `latest` moves and before the Docker Hub mirror.
+
+### Security
+- **Images:** builds install Alpine's current security fixes, including busybox CVE-2026-140044.
+
 ## 1.16.0 — 2026-12-31
 
 ### Added

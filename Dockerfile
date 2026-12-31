@@ -38,7 +38,10 @@ WORKDIR /app
 COPY --from=go /out/flutics-server /usr/local/bin/
 COPY --from=web /src/web/dist ./web/dist
 COPY --from=web /src/web/dist-toolchain ./web/dist-toolchain
-RUN mkdir -p /app/data && chown flutics /app/data
+# After the COPY, so the layer cache never serves an old upgrade: the pinned base
+# image lags behind Alpine's security fixes.
+RUN apk upgrade --no-cache \
+ && mkdir -p /app/data && chown flutics /app/data
 USER flutics
 ENV FLUTICS_ADDR=:8080 \
     FLUTICS_CONTENT_ADDR=:8081 \
