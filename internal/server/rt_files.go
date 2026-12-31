@@ -30,7 +30,7 @@ func (s *Server) rtUpload(c *Ctx) error {
 	if actionID == "" || field == "" {
 		return &core.Error{Status: 400, Msg: "action and field query parameters are required"}
 	}
-	policy, err := s.Svc.UploadPolicyFor(ctx, a.ID, actionID, field)
+	policy, err := s.Svc.UploadPolicyFor(ctx, a.ID, actionID, field, id)
 	if err != nil {
 		return err
 	}

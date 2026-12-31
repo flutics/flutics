@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -149,7 +150,7 @@ func TestActionRequireDataKinds(t *testing.T) {
 
 func TestActionRequireImportedAction(t *testing.T) {
 	f := setup(t)
-	_, err := f.publish(t, f.wsA, f.builder, actionRequireImportCRM)
+	crm, err := f.publish(t, f.wsA, f.builder, actionRequireImportCRM)
 	must(t, err)
 	rep, err := f.publish(t, f.wsA, f.builder, `manifest: 1
 name: Report
@@ -175,6 +176,11 @@ queries:
 	must(t, err)
 	if !again.Replayed {
 		t.Fatal("imported action ran twice for one idempotency key")
+	}
+	own, err := f.s.RunAction(ctx, crm.App.ID, "log_note", map[string]any{}, carol, opts)
+	must(t, err)
+	if own.Replayed {
+		t.Fatal("a key used through an importing app replayed for the exporter's own call")
 	}
 	if _, err := f.s.RunAction(ctx, rep.App.ID, "crm-gated.log_note", map[string]any{}, alice, opts); status(err) != 403 {
 		t.Fatalf("alice must not get the stored imported result: %v", err)
@@ -203,6 +209,9 @@ func TestActionRequireOnSchedule(t *testing.T) {
 	f := setup(t)
 	res, err := f.publish(t, f.wsA, f.owner, actionRequireScheduleApp)
 	must(t, err)
+	if !strings.Contains(fmt.Sprint(res.Validation.Warnings), "requires group sales-ops") {
+		t.Fatalf("publish did not warn: %+v", res.Validation.Warnings)
+	}
 	now := time.Now().UTC().Add(2 * time.Minute)
 	must(t, f.s.runSchedules(ctx, now))
 	var st, errMsg string
@@ -210,4 +219,30 @@ func TestActionRequireOnSchedule(t *testing.T) {
 	if st != "error" || !strings.Contains(errMsg, "missing required group sales-ops") {
 		t.Fatalf("schedule outcome %q %q", st, errMsg)
 	}
+}
+
+func TestActionRequireOnUpload(t *testing.T) {
+	f := setup(t)
+	pr, err := f.publish(t, f.wsA, f.builder, `
+manifest: 1
+name: Gated Files
+slug: gated-files
+uploads: { enabled: true }
+tables:
+  docs:
+    columns: { doc: { type: file } }
+    rls: { select: "true", insert: "true" }
+actions:
+  - id: add_doc
+    kind: insert_data
+    table: docs
+    require: sales-ops
+    args: { doc: { type: file, max_bytes: 1000, mime_types: [text/plain], allow_internal: true } }
+`)
+	must(t, err)
+	if _, err := f.s.UploadPolicyFor(ctx, pr.App.ID, "add_doc", "doc", f.ident(t, f.alice, f.wsA)); status(err) != 403 {
+		t.Fatalf("alice upload: %v", err)
+	}
+	_, err = f.s.UploadPolicyFor(ctx, pr.App.ID, "add_doc", "doc", f.ident(t, f.carol, f.wsA))
+	must(t, err)
 }

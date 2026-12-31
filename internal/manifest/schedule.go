@@ -3,6 +3,7 @@ package manifest
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -161,6 +162,9 @@ func validateSchedules(r *Result, m *Manifest) {
 		if a == nil {
 			r.err(p+".action", "must be an action of this app")
 			continue
+		}
+		if a.Require != "" && !slices.ContainsFunc(s.Groups, func(g string) bool { return strings.EqualFold(g, a.Require) }) {
+			r.warn(p+".groups", "action %s requires group %s, which is not listed here: every run will be refused", a.ID, a.Require)
 		}
 		declared := map[string]bool{}
 		for _, ar := range a.Args {

@@ -427,7 +427,7 @@
           }
         },
         "allow_shared": { "type": "boolean", "default": false, "description": "When true, a cross-workspace share recipient (current_user_kind() = shared) may run this action." },
-        "require": { "type": "string", "description": "Workspace group slug required to run this transaction." },
+        "require": { "type": "string", "description": "Workspace group slug required to run this action." },
         "assertions": { "type": "array", "items": { "$ref": "#/$defs/assertion" } },
         "mutations": { "type": "array", "items": { "$ref": "#/$defs/mutation" } },
         "after_commit": {

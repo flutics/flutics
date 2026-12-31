@@ -480,6 +480,10 @@ func validate(m *Manifest, stored bool) *Result {
 		if a.Limits != nil {
 			validateActionLimits(r, p+".limits", a.Limits)
 		}
+		// Unchecked before require: applied to these kinds, so installed apps are left alone.
+		if !stored && a.Kind != "transaction" && a.Require != "" && !groupSlugRe.MatchString(a.Require) {
+			r.err(p+".require", "must be a workspace group slug like finance-approvers")
+		}
 		validateAction(r, p, a, m, tables, seqNames, allowed, comp)
 		if a.Queue && slices.ContainsFunc(a.Args, func(ar *Arg) bool { return ar.Type == "file" }) {
 			r.err(p+".queue", "queued actions cannot take file arguments")
@@ -928,6 +932,9 @@ var signNameRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,62}$`)
 func validateHook(r *Result, p string, a *Action, m *Manifest) {
 	if a.Hook == nil {
 		return
+	}
+	if a.Require != "" {
+		r.warn(p+".require", "a hook has no user or groups: every call will be refused; remove require")
 	}
 	declared := false
 	for _, sr := range m.Secrets {

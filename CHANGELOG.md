@@ -7,7 +7,7 @@
 - **CI:** weekly scheduled `go.yml` run; release builds run `govulncheck`, npm audit and a Trivy image scan before `latest` moves and before the Docker Hub mirror.
 
 ### Fixed
-- **Actions:** `require: <group>` is now enforced for every action kind, including insert, update, merge, delete, `call_webhook` and imported actions, and for schedules and event deliveries. It was ignored outside transactions, queues and CSV import. Callers outside the group get `403 missing required group …`. Before upgrading, check that each gated action names the group its users are in, and that a schedule or subscription running one lists that group in its `groups:`.
+- **Actions:** `require: <group>` is now enforced for every action kind, including insert, update, merge, delete, `call_webhook` and imported actions, and for schedules and event deliveries. It was ignored outside transactions, queues and CSV import. Callers outside the group get `403 missing required group …`. Before upgrading, check that each gated action names the group its users are in, and that a schedule or subscription running one lists that group in its `groups:`. Publish warns when it does not. File uploads for a gated action need the group too.
 - **Actions:** an imported transaction called twice with the same `Idempotency-Key` returns the stored result instead of running again.
 
 ### Security

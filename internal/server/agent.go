@@ -308,11 +308,11 @@ func (s *Server) agentUpload(c *Ctx) error {
 	if !s.Svc.Limiter.Allow(ctx, "upload:ip:"+s.clientIP(c.R), 30, time.Minute) {
 		return &core.Error{Status: 429, Code: "rate_limited", Msg: "rate limit exceeded"}
 	}
-	policy, err := s.Svc.UploadPolicyFor(ctx, app.ID, in.Action, in.Field)
+	id, err := s.runtimeIdentity(c, c.WS.ID)
 	if err != nil {
 		return err
 	}
-	id, err := s.runtimeIdentity(c, c.WS.ID)
+	policy, err := s.Svc.UploadPolicyFor(ctx, app.ID, in.Action, in.Field, id)
 	if err != nil {
 		return err
 	}

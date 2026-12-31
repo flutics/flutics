@@ -106,11 +106,11 @@ func (s *Service) runSchedule(ctx context.Context, appID string, sc *manifest.Sc
 	if a == nil {
 		return fmt.Errorf("%s no longer declares the action %q", rt.Slug, sc.Action)
 	}
-	if err := s.enforceActionQuota(ctx, rt, ""); err != nil {
-		return err
-	}
 	id := &Identity{Email: "system:schedule", Name: "schedule " + sc.Name, Kind: "internal", Groups: lowerAll(sc.Groups)}
 	if err := checkActionRequire(a, id); err != nil {
+		return err
+	}
+	if err := s.enforceActionQuota(ctx, rt, ""); err != nil {
 		return err
 	}
 	if a.Kind == "transaction" {
