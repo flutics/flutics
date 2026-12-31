@@ -14,7 +14,7 @@ Ask: **what must the user see or decide in the first five seconds?** That answer
 
 ## Theme and density
 
-Use `theme.useToken()` (or read `usePrimaryColor()` from the SDK for the workspace accent). **One accent per app** via manifest `color:`; verify **light and dark** (`useTheme()`). Prefer token colors (`colorTextSecondary`, `colorBorder`) over hard-coded hex. Max width ~**1280px** for data layouts, ~**720px** for forms; **4px** spacing grid (`token.marginSM`, `paddingLG`).
+Use `theme.useToken()` (or read `usePrimaryColor()` from the SDK for the workspace accent). Use **one accent**, the workspace's; manifest `color:` only colors the app's tile in the shell. Verify **light and dark** (`useTheme()`). Prefer token colors (`colorTextSecondary`, `colorBorder`) over hard-coded hex. Max width ~**1280px** for data layouts, ~**720px** for forms; **4px** spacing grid (`token.marginSM`, `paddingLG`).
 
 ## Charts and metrics
 
