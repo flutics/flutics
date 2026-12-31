@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.14.0 — 2026-12-31
+
 ### Security
 - **Publish:** table `hooks`, `migrate` and `post_migrate` SQL now requires a marketplace signature on hosted cells or an instance admin with `--allow-raw-sql` / `allow_raw_sql` on self-hosted installs (not git deploy, MCP or dataset publish). Already-installed apps are unchanged; self-hosted publish scripts that rely on those fields must pass the flag.
 
