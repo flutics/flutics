@@ -7,7 +7,8 @@
 - **CI:** weekly scheduled `go.yml` run; release builds run `govulncheck`, npm audit and a Trivy image scan before `latest` moves and before the Docker Hub mirror.
 
 ### Security
-
+- **Images:** builds install Alpine's current security fixes, including busybox CVE-2026-140044.
+- **Config files:** `from_env` refuses every server credential environment variable the platform reads (database URLs, signing keys, storage and bootstrap secrets, Redis, webhook signing, cell admin tokens, `FLUTICS_SECRET_<SIGN>`), not only `DATABASE_URL`, `FLUTICS_SECRET` and `FLUTICS_CELL_MASTER_KEY`. The AWS SDK names (`AWS_SECRET_ACCESS_KEY` and the like), `PGPASSWORD` and the CLI's own `FLUTICS_TOKEN`, `FLUTICS_PASSWORD` and `FLUTICS_MARKETPLACE_TOKEN` are refused too: to store an app's own AWS key, export it under another name. `FLUTICS_OIDC_CLIENT_SECRET` stays allowed for instance identity exports.
 
 ## 1.16.0 — 2026-12-31
 
