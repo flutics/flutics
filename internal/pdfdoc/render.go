@@ -43,7 +43,8 @@ func Render(filled string, opt Options) ([]byte, error) {
 	}
 	doc, err := html.Parse(strings.NewReader(filled))
 	if err != nil {
-		return nil, err
+		// Parsing a string fails only on the parser's own nesting limit.
+		return nil, ErrTooLarge
 	}
 	r := &renderer{y: pageH - margin, logo: opt.Logo, accent: [3]float64{.1, .1, .1}}
 	if hexRe.MatchString(opt.Accent) {

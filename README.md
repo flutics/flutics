@@ -50,7 +50,7 @@ toolchain). Seed data is loaded on first start (`FLUTICS_SEED=true`).
 
 ### Native
 
-Requirements: Go 1.27, Node 20, Postgres 15+ (a `LOGIN CREATEROLE` role that owns the
+Requirements: Go 1.27.5+, Node 20, Postgres 15+ (a `LOGIN CREATEROLE` role that owns the
 Flutics database — not a superuser — because each app gets its own schema and database
 role; the optional `pg_trgm` contrib extension, which migration 0070 creates for event
 search when the role may; without it the migration logs a warning, skips the trigram
@@ -245,7 +245,7 @@ base images and GitHub Actions. Runtime Dockerfiles pin base images by digest.
 
 | Workflow | Trigger | What it does |
 | --- | --- | --- |
-| [`go.yml`](.github/workflows/go.yml) | every PR and `main` push | `go vet ./...` and `scripts/test-db.sh` (every package, test Postgres from `scripts/testpg-up.sh`, fails on database skips) |
+| [`go.yml`](.github/workflows/go.yml) | every PR and `main` push | `go vet ./...`, a scan for known Go and npm vulnerabilities, and `scripts/test-db.sh` (every package, test Postgres from `scripts/testpg-up.sh`, fails on database skips) |
 | [`migrations.yml`](.github/workflows/migrations.yml) | `internal/db/**` changes | Postgres 16 migration integration and server `-migrate` smoke |
 | [`release.yml`](.github/workflows/release.yml) | `v*` tag or manual dispatch | Server and all-in-one images to GHCR (mirrored to Docker Hub when its secrets exist), smoke-tested after the push; GitHub Release from `CHANGELOG.md` with CLI binaries for all six platforms, plus the npm and PyPI packages |
 
