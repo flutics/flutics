@@ -28,8 +28,10 @@ deployment: there is no multi-org administration.
   provisioning their own workspace.
 - **Secrets.** The OIDC client secret is write-only. In `platform.yaml` it is
   declared as `client_secret: {from_env: FLUTICS_OIDC_CLIENT_SECRET}` and read from
-  the environment on apply; an export names the variable and never the value, and
-  an unset variable leaves the stored secret untouched.
+  the environment on apply only when that exact name is in `FLUTICS_CONFIG_ENV_ALLOWLIST`
+  (and the variable is set in the server container); hosted cells refuse `from_env`.
+  Export names the variable only under the same rules; otherwise it omits
+  `client_secret` and warns. An unset allowlisted variable leaves the stored secret untouched.
 
 Migration 0044 makes `workspace_id` nullable on `idp_configs`,
 `workspace_sso_domains` and `scim_tokens` (NULL = instance scope). When exactly

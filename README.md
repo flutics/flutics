@@ -1429,7 +1429,7 @@ are not returned.
 URL templates use `{{args.name}}` (also `{{user.id}}`, `{{user.email}}`,
 `{{user.name}}`, `{{app.slug}}`). Each slash-separated segment is URL-escaped;
 empty, `.`, and `..` segments are rejected. `{{secret:name}}` is inserted raw
-from `FLUTICS_SECRET_<NAME>`.
+from the secret the app declares under `secrets:`.
 
 In a `body`, put each placeholder inside a string; the value is JSON-escaped, so
 it stays text and cannot add fields. `{{secret:name}}` is escaped the same way.
@@ -1452,8 +1452,9 @@ Each request carries:
 | `Flutics-App`, `Flutics-Action` | the app slug and action id |
 | `Flutics-Signature` | `t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>` (during secret rotation Flutics may send several `v1=` values; accept if any matches) |
 
-The signing secret is the server secret named by the action's `request.sign`
-(`sign: crm_hook` reads `FLUTICS_SECRET_CRM_HOOK`), or else
+The signing secret is the one named by the action's `request.sign`: the app's
+declared secret, or else the server's `FLUTICS_SECRET_<NAME>` (`sign: crm_hook`
+reads `FLUTICS_SECRET_CRM_HOOK`; not on hosted cells). Without `sign` it is
 `FLUTICS_WEBHOOK_SIGNING_SECRET`. During rotation set
 `FLUTICS_WEBHOOK_SIGNING_SECRET_PREVIOUS` or `FLUTICS_SECRET_<NAME>_PREVIOUS` so
 outbound requests include signatures for both keys. If `sign` names a secret that is not set, the
@@ -1886,8 +1887,9 @@ Settings. Upgrade every instance before rotating.
 | `FLUTICS_OIDC_ISSUER`, `FLUTICS_OIDC_CLIENT_ID`, `FLUTICS_OIDC_CLIENT_SECRET` | bootstrap SSO provider when no instance provider is stored (instance and per-workspace SSO can also be configured in Settings or `platform.yaml`) |
 | `FLUTICS_WEBHOOK_ALLOWLIST` | bootstrap hosts `call_webhook` may reach (unioned with Settings → Allowlists; read-only in the UI) |
 | `FLUTICS_EGRESS_ALLOWLIST` | bootstrap outbound hosts; when the effective egress list is non-empty, `call_webhook` must match it too |
+| `FLUTICS_CONFIG_ENV_ALLOWLIST` | comma-separated exact environment variable names that workspace and instance config files may read via `from_env` (default none); each listed name must also be set in the server container. Refused on hosted cells. |
 | `FLUTICS_WEBHOOK_MAX_BODY_BYTES` | `5242880` (5 MiB; max 32 MiB) response body returned by `call_webhook` |
-| `FLUTICS_SECRET_<NAME>` | values for `{{secret:name}}` and `request.sign` in webhook actions |
+| `FLUTICS_SECRET_<NAME>` | signing key for `request.sign` in webhook actions when the app does not declare that secret; ignored on hosted cells |
 | `FLUTICS_WEBHOOK_SIGNING_SECRET` | default HMAC secret for `call_webhook` requests |
 | `FLUTICS_WEBHOOK_SIGNING_SECRET_PREVIOUS` | unset; second `v1=` signature during webhook secret rotation |
 | `FLUTICS_GIT_WEBHOOK_SECRET` | enables `/hooks/git` |

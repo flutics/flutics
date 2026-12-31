@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -142,7 +141,11 @@ func (s *Service) PlanInstanceIdentity(ctx context.Context, in *configfile.Ident
 		// A declared client secret is compared by value, never echoed. An equal
 		// secret is a noop, so CI re-applies converge without re-sealing it.
 		if in.OIDC.ClientSecret != nil {
-			if raw, ok := os.LookupEnv(in.OIDC.ClientSecret.FromEnv); !ok || raw == "" {
+			raw, err := s.lookupConfigEnv(in.OIDC.ClientSecret.FromEnv)
+			if err != nil {
+				return nil, nil, err
+			}
+			if raw == "" {
 				if !cur.HasSecret {
 					warnings = append(warnings, "identity.oidc.client_secret does not exist and "+in.OIDC.ClientSecret.FromEnv+" is not set; skipped")
 				}
@@ -270,7 +273,11 @@ func (s *Service) ApplyInstanceIdentity(ctx context.Context, actorID string, doc
 			next.ClientID = strings.TrimSpace(*v)
 		}
 		if in.OIDC.ClientSecret != nil {
-			if raw, ok := os.LookupEnv(in.OIDC.ClientSecret.FromEnv); ok && raw != "" {
+			raw, err := s.lookupConfigEnv(in.OIDC.ClientSecret.FromEnv)
+			if err != nil {
+				return nil, err
+			}
+			if raw != "" {
 				next.ClientSecret = raw
 			}
 		}
@@ -340,8 +347,12 @@ func (s *Service) ExportInstanceIdentity(ctx context.Context, doc *configfile.Do
 			oidc = nil
 			warnings = append(warnings, "single sign-on comes from FLUTICS_OIDC_*; it is not exported, so the file cannot change it")
 		} else if cfg.HasSecret {
-			oidc.ClientSecret = &configfile.SecretSource{FromEnv: "FLUTICS_OIDC_CLIENT_SECRET"}
-			warnings = append(warnings, "identity.oidc.client_secret is exported as $FLUTICS_OIDC_CLIENT_SECRET; export that variable on apply or the stored secret is left alone")
+			if _, err := s.lookupConfigEnv("FLUTICS_OIDC_CLIENT_SECRET"); err == nil {
+				oidc.ClientSecret = &configfile.SecretSource{FromEnv: "FLUTICS_OIDC_CLIENT_SECRET"}
+				warnings = append(warnings, "identity.oidc.client_secret is exported as $FLUTICS_OIDC_CLIENT_SECRET; export that variable on apply or the stored secret is left alone")
+			} else {
+				warnings = append(warnings, "identity.oidc.client_secret is not exported; the stored secret is left alone on apply")
+			}
 		}
 		if oidc != nil {
 			doc.Identity = &configfile.Identity{OIDC: oidc}

@@ -23,3 +23,10 @@ func TestPreviousSecretEnvName(t *testing.T) {
 		t.Fatalf("PreviousSecret: %q", cfg.PreviousSecret)
 	}
 }
+
+func TestWebhookSigningSecretsHostedCellIgnoresEnv(t *testing.T) {
+	t.Setenv("FLUTICS_SECRET_MYHOOK", "action-cur")
+	if got := WebhookSigningSecrets("myhook", Config{Cell: Cell{Mode: true}}); len(got) != 0 {
+		t.Fatalf("hosted cell resolved %d secrets from the environment", len(got))
+	}
+}

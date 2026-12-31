@@ -42,6 +42,7 @@ type Config struct {
 	SeedPassword           string
 	WebhookAllow           []string
 	EgressAllow            []string // FLUTICS_EGRESS_ALLOWLIST; empty does not constrain call_webhook
+	ConfigEnvAllowlist     []string // FLUTICS_CONFIG_ENV_ALLOWLIST; exact names allowed in config from_env (default none)
 	WebhookMaxBody         int      // FLUTICS_WEBHOOK_MAX_BODY_BYTES, default 5 MiB
 	WebhookSigning         string   // default HMAC secret for call_webhook requests
 	WebhookSigningPrevious string   // FLUTICS_WEBHOOK_SIGNING_SECRET_PREVIOUS overlap
@@ -366,6 +367,7 @@ func Load() Config {
 		SeedPassword:           env("FLUTICS_SEED_PASSWORD", "flutics-dev"),
 		WebhookAllow:           list("FLUTICS_WEBHOOK_ALLOWLIST"),
 		EgressAllow:            list("FLUTICS_EGRESS_ALLOWLIST"),
+		ConfigEnvAllowlist:     list("FLUTICS_CONFIG_ENV_ALLOWLIST"),
 		WebhookMaxBody:         capBody(intEnv("FLUTICS_WEBHOOK_MAX_BODY_BYTES", 5<<20)),
 		WebhookSigning:         env("FLUTICS_WEBHOOK_SIGNING_SECRET", ""),
 		WebhookSigningPrevious: strings.TrimSpace(os.Getenv("FLUTICS_WEBHOOK_SIGNING_SECRET_PREVIOUS")),

@@ -101,7 +101,7 @@ deployment:
 | `FLUTICS_DB_MAX_CONNS` | `20` | Lower it on small databases. |
 | `FLUTICS_DRAIN_DELAY` / `FLUTICS_SHUTDOWN_TIMEOUT` | `0s` / `25s` | Behind a load balancer: drain delay ≥ the LB's deregistration time. |
 | `FLUTICS_OIDC_ISSUER`, `FLUTICS_OIDC_CLIENT_ID`, `FLUTICS_OIDC_CLIENT_SECRET` | – | Global SSO; redirect URI `https://flutics.example.com/sso/callback`. Per-workspace SSO is set in Settings. |
-| `FLUTICS_WEBHOOK_ALLOWLIST`, `FLUTICS_EGRESS_ALLOWLIST`, `FLUTICS_WEBHOOK_MAX_BODY_BYTES`, `FLUTICS_WEBHOOK_SIGNING_SECRET`, `FLUTICS_SECRET_<NAME>` | – | Apps with `call_webhook` actions. Webhook allowlists are also editable in Settings; egress is instance-scoped plus this env list. Env entries are the read-only bootstrap. Private addresses resolve only when the IP is listed in the env or instance list. |
+| `FLUTICS_WEBHOOK_ALLOWLIST`, `FLUTICS_EGRESS_ALLOWLIST`, `FLUTICS_CONFIG_ENV_ALLOWLIST`, `FLUTICS_WEBHOOK_MAX_BODY_BYTES`, `FLUTICS_WEBHOOK_SIGNING_SECRET`, `FLUTICS_SECRET_<NAME>` | – | Apps with `call_webhook` actions. Webhook allowlists are also editable in Settings; egress is instance-scoped plus this env list. `FLUTICS_CONFIG_ENV_ALLOWLIST` lists exact variable names config `from_env` may read (default none); listed names must also be passed into the container. Env entries are the read-only bootstrap. Private addresses resolve only when the IP is listed in the env or instance list. |
 | `FLUTICS_GIT_WEBHOOK_SECRET` | – | Enables `/hooks/git`. |
 
 **Optional**: `REDIS_URL` (`redis://` or `rediss://` for TLS), `FLUTICS_DB_IAM_AUTH`
