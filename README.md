@@ -1457,7 +1457,8 @@ declared secret, or else the server's `FLUTICS_SECRET_<NAME>` (`sign: crm_hook`
 reads `FLUTICS_SECRET_CRM_HOOK`; not on hosted cells). Without `sign` it is
 `FLUTICS_WEBHOOK_SIGNING_SECRET`. During rotation set
 `FLUTICS_WEBHOOK_SIGNING_SECRET_PREVIOUS` or `FLUTICS_SECRET_<NAME>_PREVIOUS` so
-outbound requests include signatures for both keys. If `sign` names a secret that is not set, the
+outbound requests include signatures for both keys; a declared secret is signed
+with its current value only. If `sign` names a secret that is not set, the
 action fails instead of sending an unsigned request. Manifest `headers` cannot
 override the signature.
 

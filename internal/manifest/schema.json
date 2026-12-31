@@ -423,7 +423,7 @@
             "url": { "type": "string", "description": "http(s) URL. {{args.name}}, {{user.id}}, {{user.email}}, {{user.name}} and {{app.slug}} are substituted and URL-escaped per path segment. {{secret:name}} is left as a placeholder in the outbox and resolved from the vault at delivery time." },
             "headers": { "type": "object", "additionalProperties": { "type": "string" } },
             "body": {},
-            "sign": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$", "description": "Secret name (FLUTICS_SECRET_<NAME>) used to HMAC-sign the request in the Flutics-Signature header." }
+            "sign": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$", "description": "Name of a declared secret, or on self-hosted servers of FLUTICS_SECRET_<NAME>, used to HMAC-sign the request in the Flutics-Signature header." }
           }
         },
         "allow_shared": { "type": "boolean", "default": false, "description": "When true, a cross-workspace share recipient (current_user_kind() = shared) may run this action." },
