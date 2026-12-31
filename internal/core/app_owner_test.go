@@ -69,17 +69,28 @@ tables:
 
 func TestAppOwnerHookRejectsEscalation(t *testing.T) {
 	f := setup(t)
+	other, err := f.publishAllowRaw(t, f.wsA, f.owner, `manifest: 1
+name: Other
+slug: own-other
+tables:
+  items:
+    columns: { title: { type: text } }
+`)
+	must(t, err)
+	var otherSchema string
+	must(t, f.s.DB.QueryRow(ctx, `select schema_name from flutics.apps where id = $1`, other.App.ID).Scan(&otherSchema))
 	cases := []struct {
-		name, hook string
+		name, hook, want string
 	}{
-		{"flutics_users", `select 1 from {schema}.flutics_users limit 1`},
-		{"platform_users", `select 1 from flutics.users limit 1`},
-		{"flutics_rt_fn", `create function flutics_rt.own_leak_%s() returns int language sql as $$ select 1 $$`},
-		{"reset_role", `do $x$ begin perform set_config('role', current_user, true); reset role; end $x$`},
+		{"other_app", `select 1 from ` + otherSchema + `.items limit 1`, "permission denied for schema " + otherSchema},
+		{"set_role", `set role none`, `cannot set parameter "role"`},
+		{"platform_users", `select 1 from flutics.users limit 1`, "permission denied for schema flutics"},
+		{"flutics_rt_fn", `create function flutics_rt.own_leak_%s() returns int language sql as $$ select 1 $$`, "permission denied for schema flutics_rt"},
+		{"reset_role", `do $x$ begin perform set_config('role', current_user, true); reset role; end $x$`, `cannot set parameter "role"`},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			slug := "own-bad-" + c.name + "-" + strings.ToLower(strings.ReplaceAll(t.Name(), "/", "-"))
+			slug := "own-bad-" + strings.ReplaceAll(c.name, "_", "-")
 			hook := strings.ReplaceAll(c.hook, "%s", strings.ReplaceAll(slug, "-", "_"))
 			yaml := fmt.Sprintf(`manifest: 1
 name: Bad
@@ -91,8 +102,8 @@ tables:
       - %q
 `, slug, hook)
 			_, err := f.publishAllowRaw(t, f.wsA, f.owner, yaml)
-			if err == nil {
-				t.Fatal("expected publish failure")
+			if err == nil || !strings.Contains(err.Error(), c.want) {
+				t.Fatalf("want an error with %q, got %v", c.want, err)
 			}
 			var schema string
 			if e := f.s.DB.QueryRow(ctx, `select schema_name from flutics.apps where slug = $1`, slug).Scan(&schema); e == nil {
@@ -335,8 +346,8 @@ queries:
 		ActorID: f.builder.ID, Perms: f.perms(t, f.builder, f.wsA), Trigger: "test",
 		MarketplaceVerified: true, AllowRawSQL: true,
 	})
-	if err == nil {
-		t.Fatal("pending import publish should fail")
+	if err == nil || !strings.Contains(err.Error(), `"items_v1" does not exist`) {
+		t.Fatalf("pending import publish: %v", err)
 	}
 }
 
