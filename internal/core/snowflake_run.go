@@ -63,9 +63,6 @@ func (s *Service) runSnowflakeQuery(ctx context.Context, rt *appRuntime, cq *man
 	if g.RequireGroup != "" && !identityHasGroup(id, g.RequireGroup) {
 		return nil, errf(403, "missing required group %s", g.RequireGroup)
 	}
-	if cq.Query.Require != "" && !identityHasGroup(id, cq.Query.Require) {
-		return nil, errf(403, "missing required group %s", cq.Query.Require)
-	}
 	role := cq.Query.Role
 	if role == "" {
 		role = g.DefaultRole

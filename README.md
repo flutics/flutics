@@ -763,7 +763,7 @@ queries:
       limit: 500                                             # default 1000, max 10000
 ```
 
-Publish validates tables, columns, types (`sum`/`avg` need a numeric column), bucket and aliases, and compiles a read-only `SELECT` that runs like any query: under the app's restricted role with the caller's RLS, with `limit` and the server row/byte caps (`truncated: true` when hit). Run it through the same API, MCP `run_query` and SDK `useQuery` as any query. Buckets use the database session time zone (UTC). Not supported on external connections.
+Publish validates tables, columns, types (`sum`/`avg` need a numeric column), bucket and aliases, and compiles a read-only `SELECT` that runs like any query: under the app's restricted role with the caller's RLS, with `limit` and the server row/byte caps (`truncated: true` when hit). Run it through the same API, MCP `run_query` and SDK `useQuery` as any query. Optional `require:` on a query limits it to members of a workspace group (as on transactions; table actions are limited by their table's RLS). A query over an imported export view runs with the **exporter's** row policies for the signed-in user; use `require:` when only some groups should run it. Buckets use the database session time zone (UTC). Not supported on external connections.
 
 **Raw SQL at publish.** Table `hooks`, `migrate` and `post_migrate` run as the server's database role. On self-hosted instances only an **instance admin** may publish them, and only via API/CLI with `allow_raw_sql` / `--allow-raw-sql` (not git deploy, MCP or datasets). On hosted cells only marketplace-signed bundles may contain them; signing keys come from `FLUTICS_MARKETPLACE_URL` (`GET …/marketplace/v1/keys`, default `https://login.flutics.com`). Prefer manifest features over free-form SQL when you can.
 
@@ -866,7 +866,7 @@ on the next start rather than blocking startup.
 **mutations** (`sequence.next`, `insert` with optional `into` to capture the new
 row `id`, `update`, `delete`) in one transaction. In `insert` mutations,
 optional action args bound to omitted `:name` placeholders are left out of the
-column list. In `update` mutations, `:arg` placeholders for optional action
+column list. Insert and update values may use `$user_id` or `$user_email` (the signed-in identity, not an action argument). In `update` mutations, `:arg` placeholders for optional action
 arguments that were omitted (including JSON `null`) are left out of the `SET`
 clause so the column is unchanged—e.g. `move_issue` without `sprint_id` for
 backlog issues. An `update` or `delete` mutation may set `optional: true` so

@@ -35,6 +35,16 @@ func identityHasGroup(id *Identity, slug string) bool {
 	return false
 }
 
+func checkQueryRequire(cq *manifest.CompiledQuery, id *Identity) error {
+	if cq == nil || cq.Query == nil || cq.Query.Require == "" {
+		return nil
+	}
+	if !identityHasGroup(id, cq.Query.Require) {
+		return errf(403, "missing required group %s", cq.Query.Require)
+	}
+	return nil
+}
+
 func mustJSON(v any) []byte {
 	b, _ := json.Marshal(v)
 	return b
@@ -351,6 +361,25 @@ func formatSequenceMask(mask string, n int64) string {
 	return out
 }
 
+// sessionValue resolves $user_id and $user_email to the signed-in identity, as column defaults do.
+func sessionValue(v any, id *Identity) (string, bool) {
+	switch v {
+	case "$user_id":
+		return id.UserID, true
+	case "$user_email":
+		return id.Email, true
+	}
+	return "", false
+}
+
+// mutationParam stores NULL, not an empty string, when $user_id has no signed-in user.
+func mutationParam(v any, s string, id *Identity) any {
+	if _, ok := sessionValue(v, id); ok && s == "" {
+		return nil
+	}
+	return s
+}
+
 func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntime, mu *manifest.Mutation, argMap map[string]*manifest.Arg, binds, stepVars map[string]string, id *Identity) (int, error) {
 	t := rt.M.Table(mu.Table)
 	if t == nil {
@@ -374,6 +403,9 @@ func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntim
 	resolve = func(v any) (string, bool, error) {
 		switch x := v.(type) {
 		case string:
+			if s, ok := sessionValue(x, id); ok {
+				return s, true, nil
+			}
 			if strings.HasPrefix(x, ":") {
 				name := strings.TrimPrefix(x, ":")
 				if sv, ok := stepVars[name]; ok {
@@ -420,7 +452,7 @@ func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntim
 			// Optional action arg omitted (e.g. null sprint_id): leave column unchanged.
 			return "", false, nil
 		}
-		setParams = append(setParams, s)
+		setParams = append(setParams, mutationParam(v, s, id))
 		return fmt.Sprintf("%s = ($%d::text)::%s", manifest.QuoteIdent(col), len(setParams), colType(col)), true, nil
 	}
 	switch mu.Kind {
@@ -443,7 +475,7 @@ func (s *Service) runTableMutation(ctx context.Context, tx pgx.Tx, rt *appRuntim
 			if !ok {
 				return "", false, nil
 			}
-			params = append(params, s)
+			params = append(params, mutationParam(v, s, id))
 			return fmt.Sprintf("($%d::text)::%s", len(params), colType(col)), true, nil
 		}
 		for _, k := range keys {
