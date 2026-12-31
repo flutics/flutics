@@ -86,9 +86,6 @@ its own Postgres and requires a bootstrap admin. Test it with `FLUTICS_E2E_AIO=1
 FLUTICS_E2E_AIO=1 FLUTICS_E2E_IMAGE=flutics/flutics:1.7.6 scripts/e2e-docker.sh
 ```
 
-Pull requests get the same check automatically in
-`.github/workflows/pr-image.yml` (build the image, then run the smoke test).
-
 The public marketing site has its own Playwright capture: `cd web && npm run
 test:site` builds `site/`, serves `dist/`, and writes the hero, product and
 full-page screenshots to `docs/screenshots/23-25`.
@@ -97,16 +94,12 @@ full-page screenshots to `docs/screenshots/23-25`.
 
 - **Images.** `scripts/release.sh` publishes to Docker Hub from a maintainer
   machine. Pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`, which
-  publishes the multi-arch all-in-one image to GHCR, mirrors it to Docker Hub
+  publishes the `linux/amd64` all-in-one image to GHCR, mirrors it to Docker Hub
   when the Docker Hub secrets exist, smoke-tests the pushed image and creates the
   GitHub Release from `CHANGELOG.md`. Every user-visible change needs a
   `CHANGELOG.md` entry under `Unreleased`.
-- **PR images.** Same-repo PRs get `ghcr.io/<owner>/flutics:pr-<number>` with the
-  `docker run` command in a comment, and Render preview environments build the
-  PR branch (see `render.yaml`).
-- **Site.** `.github/workflows/site.yml` deploys `site/` to Cloudflare Pages on
-  `main` and posts a preview URL on PRs. Without the Cloudflare secrets it
-  builds and skips the deploy.
+- **Render previews.** Pull requests can use preview environments from
+  `render.yaml` when configured.
 - **Prod.** `app.flutics.com` runs `flutics/flutics:latest`; Render auto-deploys
   the demo from `render.yaml` on every commit. `Dockerfile.aio` (all-in-one)
   is built `FROM` the `Dockerfile` (two-process) image, so the web bundle and
