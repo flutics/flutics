@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+	"go.opentelemetry.io/otel"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
@@ -26,6 +27,18 @@ func TestLoadReadsEnv(t *testing.T) {
 	}
 	if c.Endpoint != "http://collector:4318" {
 		t.Fatalf("endpoint = %q", c.Endpoint)
+	}
+}
+
+func TestSetupEnabled(t *testing.T) {
+	prev := otel.GetTracerProvider()
+	t.Cleanup(func() { otel.SetTracerProvider(prev) })
+	shutdown, err := Setup(context.Background(), Config{Endpoint: "http://127.0.0.1:1"}, "test")
+	if err != nil {
+		t.Fatalf("enabled Setup returned error: %v", err)
+	}
+	if err := shutdown(context.Background()); err != nil {
+		t.Fatalf("shutdown: %v", err)
 	}
 }
 

@@ -43,8 +43,8 @@ func Setup(ctx context.Context, c Config, version string) (func(context.Context)
 	if err != nil {
 		return nil, fmt.Errorf("otlp exporter: %w", err)
 	}
-	res, err := resource.Merge(resource.Default(), resource.NewWithAttributes(
-		semconv.SchemaURL,
+	// Schemaless: a schema version other than the SDK's own makes Merge fail.
+	res, err := resource.Merge(resource.Default(), resource.NewSchemaless(
 		semconv.ServiceName("flutics"),
 		semconv.ServiceVersion(version),
 	))

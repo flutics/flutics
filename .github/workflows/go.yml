@@ -22,6 +22,11 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+      - name: Known vulnerabilities
+        run: |
+          go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+          npm audit --prefix web --audit-level=high --package-lock-only
+
       - name: Start test Postgres
         run: sh scripts/testpg-up.sh
 
