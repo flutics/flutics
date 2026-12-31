@@ -131,7 +131,13 @@ func isPlatformCol(n string) bool {
 
 // Validate checks a manifest, normalizes defaults (argument types inherited from
 // columns, default rate limits) and compiles queries. It never touches a database.
-func Validate(m *Manifest) *Result {
+func Validate(m *Manifest) *Result { return validate(m, false) }
+
+// ValidateStored is Validate for the manifest of an installed app: SQL functions
+// that are no longer accepted at publish keep working until its next publish.
+func ValidateStored(m *Manifest) *Result { return validate(m, true) }
+
+func validate(m *Manifest, stored bool) *Result {
 	r := &Result{Errors: []Issue{}, Warnings: []Issue{}}
 	if m.Manifest != 1 {
 		r.err("manifest", "must be 1")
@@ -228,6 +234,10 @@ func Validate(m *Manifest) *Result {
 	}
 	for n := range tables {
 		allowed[n] = true
+	}
+	allowOwnFuncs(m, allowed)
+	if stored {
+		allowed[anyFunc] = true
 	}
 	viewAllowed := map[string]bool{}
 	for k, v := range allowed {

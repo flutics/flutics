@@ -124,7 +124,7 @@ func (s *Service) runtimeFor(ctx context.Context, appID string) (*appRuntime, er
 	if rt.M, err = manifest.FromJSON(mj); err != nil {
 		return nil, err
 	}
-	vr := manifest.Validate(rt.M)
+	vr := manifest.ValidateStored(rt.M)
 	if !vr.OK() {
 		return nil, fmt.Errorf("stored manifest no longer validates: %s", vr.Error())
 	}

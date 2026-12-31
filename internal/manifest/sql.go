@@ -253,6 +253,9 @@ func walkCheck(n any, allowed, ctes map[string]bool, allowLock bool) error {
 						return fmt.Errorf("function %s() is not allowed", fn)
 					}
 				}
+				if !allowedFuncs[fn] && !allowed[fn+"()"] && !allowed[anyFunc] {
+					return fmt.Errorf("function %s() is not known; use a standard Postgres function or create it in this app's table hooks", fn)
+				}
 			case "SQLValueFunction":
 				svf, _ := child.(map[string]any)
 				if op, _ := svf["op"].(string); op != "" {
