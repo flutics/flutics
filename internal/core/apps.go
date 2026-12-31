@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -430,12 +431,18 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (_ *PublishResul
 	plan := manifest.BuildPlan(old, m, n)
 	res.Plan = plan
 	res.Summary = plan.Summary()
-	rawSQLAuthBy := ""
+	rawSQLMeta := map[string]any{}
 	if !in.DryRun {
-		var authErr error
-		rawSQLAuthBy, authErr = s.authorizeRawSQLPublish(ctx, in, m)
+		authBy, authErr := s.authorizeRawSQLPublish(ctx, in, m)
 		if authErr != nil {
+			if e, ok := AsError(authErr); ok {
+				s.auditPublishFailure(ctx, in.WorkspaceID, in.ActorID, m.Slug, fromVersion, version, e, map[string]any{"raw_sql_sha256": rawSQLSHA256(m)})
+			}
 			return res, authErr
+		}
+		if authBy != "" {
+			rawSQLMeta["raw_sql_sha256"] = rawSQLSHA256(m)
+			rawSQLMeta["raw_sql_authorized_by"] = authBy
 		}
 	}
 	if in.DryRun {
@@ -479,7 +486,7 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (_ *PublishResul
 		if !ok { // raw DB/internal failure: keep the audit row, not the driver text
 			e = &Error{Status: 500, Msg: "internal error"}
 		}
-		s.auditPublishFailure(ctx, in.WorkspaceID, in.ActorID, m.Slug, fromVersion, version, e)
+		s.auditPublishFailure(ctx, in.WorkspaceID, in.ActorID, m.Slug, fromVersion, version, e, rawSQLMeta)
 	}()
 	if s.Cfg.Cell.Mode {
 		if err := SetOrgLocal(ctx, tx, org.ID(writeOrg)); err != nil {
@@ -742,10 +749,7 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (_ *PublishResul
 		"version": version, "from_version": fromVersion, "to_version": version,
 		"trigger": in.Trigger, "destructive": plan.Destructive, "forced": in.Force,
 	}
-	if rawSQLAuthBy != "" {
-		pubMeta["raw_sql_sha256"] = rawSQLSHA256(m)
-		pubMeta["raw_sql_authorized_by"] = rawSQLAuthBy
-	}
+	maps.Copy(pubMeta, rawSQLMeta)
 	for _, w := range vr.Warnings {
 		pubMeta["warnings"] = append(asStrings(pubMeta["warnings"]), w.String())
 	}
@@ -871,16 +875,18 @@ func (s *Service) deleteApp(ctx context.Context, appID string, checkDependents b
 	return nil
 }
 
-func (s *Service) auditPublishFailure(ctx context.Context, wsID, actorID, slug, fromVer, toVer string, e *Error) {
+func (s *Service) auditPublishFailure(ctx context.Context, wsID, actorID, slug, fromVer, toVer string, e *Error, extra map[string]any) {
 	msg := e.Msg
 	if len(msg) > 300 {
 		msg = msg[:300]
 	}
-	s.recordAudit(ctx, wsID, actorID, "", "app.publish", slug, "error", e.Status, map[string]any{
+	meta := map[string]any{
 		"from_version": fromVer,
 		"to_version":   toVer,
 		"error":        msg,
-	})
+	}
+	maps.Copy(meta, extra)
+	s.recordAudit(ctx, wsID, actorID, "", "app.publish", slug, "error", e.Status, meta)
 }
 
 func semverParts(v string) [3]int {

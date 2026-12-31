@@ -309,7 +309,7 @@ flutics workspace use acme-sales
 flutics init vendor-reviews && cd vendor-reviews
 flutics dev                    # publish, then republish on every save
 flutics publish --dry-run      # show the migration plan
-flutics publish --allow-raw-sql   # instance admins only: hooks / migrate / post_migrate SQL (also on dev)
+flutics publish --allow-raw-sql   # self-hosted instance admins only: hooks / migrate / post_migrate SQL (also on dev)
 flutics publish                # records git sha, branch and origin when run in a repo
 flutics publish --git https://github.com/acme/vendor-reviews --ref main --path .
 flutics publish --marketplace .            # submit app or bundle to the public marketplace (FLUTICS_MARKETPLACE_TOKEN)

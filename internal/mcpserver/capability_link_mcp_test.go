@@ -33,6 +33,7 @@ func TestCapabilityLinkFixtureMCP(t *testing.T) {
 	must(t, err)
 	ws, err := svc.CreateWorkspace(ctx, org, "WS", "ws-a", u.ID)
 	must(t, err)
+	must(t, svc.GrantInstanceAdmin(ctx, u.ID, u.ID))
 	perms, _ := rbac.Effective(ctx, pool, u.ID, ws.ID)
 	for _, slug := range []string{"linkfixture-publisher", "linkfixture"} {
 		yaml, err := os.ReadFile("../server/testdata/" + slug + "/flutics.yaml")
@@ -40,7 +41,7 @@ func TestCapabilityLinkFixtureMCP(t *testing.T) {
 		yaml = append(yaml, []byte("\nagent: all\n")...)
 		_, err = svc.Publish(ctx, core.PublishInput{
 			WorkspaceID: ws.ID, ManifestYAML: yaml, Bundle: []byte("export default {}"),
-			ActorID: u.ID, Perms: perms, Trigger: "test",
+			ActorID: u.ID, Perms: perms, Trigger: "test", AllowRawSQL: true,
 		})
 		must(t, err)
 	}

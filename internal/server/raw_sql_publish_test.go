@@ -135,7 +135,7 @@ func TestHTTPPublishMarketplaceGarbageSignature(t *testing.T) {
 
 func TestHTTPPublishDatasetRawSQLRefused(t *testing.T) {
 	e := setup(t)
-	admin := e.login("admin")
+	owner := e.login("owner") // an instance admin: datasets have no raw SQL path at all
 	body := []byte(`manifest: 1
 kind: dataset
 name: DS
@@ -146,7 +146,7 @@ tables:
     hooks:
       - "select 1"
 `)
-	resp := admin.req("POST", "/api/v1/workspaces/ws-a/datasets", bytes.NewReader(body), "application/yaml")
+	resp := owner.req("POST", "/api/v1/workspaces/ws-a/datasets?allow_raw_sql=true", bytes.NewReader(body), "application/yaml")
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != 403 || !strings.Contains(string(b), "raw_sql_not_allowed") {
@@ -190,6 +190,11 @@ func TestHTTPPublishManifestFieldBytesVerified(t *testing.T) {
 		b, _ := io.ReadAll(resp.Body)
 		t.Fatalf("file bytes published: %d %s", resp.StatusCode, b)
 	}
+	var slugs string
+	must(t, e.svc.DB.QueryRow(ctx, `select coalesce(string_agg(slug, ','), '') from flutics.apps where slug like 'raw-http-%'`).Scan(&slugs))
+	if slugs != "raw-http-field" {
+		t.Fatalf("published %q, want the signed manifest", slugs)
+	}
 }
 
 func TestHTTPPublishAuditRawSQL(t *testing.T) {
@@ -203,6 +208,13 @@ func TestHTTPPublishAuditRawSQL(t *testing.T) {
 	must(t, e.svc.DB.QueryRow(ctx, `select details from flutics.audit_events where action = 'app.publish' and target_id = 'raw-http-audit' order by id desc limit 1`).Scan(&raw))
 	if !strings.Contains(string(raw), "raw_sql_sha256") || !strings.Contains(string(raw), "instance_admin") {
 		t.Fatalf("audit: %s", raw)
+	}
+	if st, _ := publishMultipart(t, owner, rawSQLHTTPManifest("raw-http-refused"), []byte("x"), nil); st != 403 {
+		t.Fatalf("publish without the flag: %d", st)
+	}
+	must(t, e.svc.DB.QueryRow(ctx, `select details from flutics.audit_events where action = 'app.publish' and target_id = 'raw-http-refused' order by id desc limit 1`).Scan(&raw))
+	if !strings.Contains(string(raw), "raw_sql_sha256") {
+		t.Fatalf("refusal audit: %s", raw)
 	}
 }
 
