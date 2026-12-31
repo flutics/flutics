@@ -1795,9 +1795,9 @@ Route 53 ─► CloudFront ─┬─► S3 (OAC)        shell SPA, toolchain, ap
   cross-site. CloudFront serves `/apps/*` and `/tc/*` from S3, with a response
   headers policy or a CloudFront Function setting the CSP.
 - ECS tasks run `flutics-server -migrate` as a one-off task before rolling deploys
-  (tasks also migrate on start, serialized by an advisory lock). After a logical
-  `pg_restore` without app roles, run `flutics-server -repair` once (see
-  [backup-restore.md](docs/hosting/backup-restore.md)).
+  (tasks also migrate on start, serialized by an advisory lock). A logical
+  restore needs the app roles before `pg_restore` and `flutics-server -repair`
+  after it (see [backup-restore.md](docs/hosting/backup-restore.md)).
 - ALB target group health check: `/readyz`; deregistration delay ≥
   `FLUTICS_DRAIN_DELAY`. Details in [Scaling out](#scaling-out).
 - WAF on CloudFront/ALB for coarse rate limiting at the edge. CloudWatch logs and

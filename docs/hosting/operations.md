@@ -96,7 +96,7 @@ State lives in three places:
 | What | How |
 |---|---|
 | Postgres: platform tables, one schema per app, bundles with `FLUTICS_STORAGE=postgres` | managed snapshots + point-in-time recovery, or `pg_dump` |
-| Postgres **roles**: each app has a cluster-wide `nologin` role (`app_<id>_rt`) | included in RDS/managed snapshots; **not** in `pg_dump` of one database |
+| Postgres **roles**: each app has two cluster-wide `nologin` roles (`app_<id>_rt` and `app_<id>_own`) | included in RDS/managed snapshots; **not** in `pg_dump` of one database |
 | Bundles with `local` or `s3` storage | the `appdata` volume, or S3 versioning / replication |
 | `FLUTICS_SECRET` | secret manager plus an offline copy; without it stored storage keys and IdP/connection secrets cannot be decrypted |
 
@@ -114,20 +114,11 @@ docker run --rm -v flutics_appdata:/data -v "$PWD":/backup alpine \
 
 `postgres` is the admin role of the current Compose files. A volume first started with `POSTGRES_USER=flutics` (older Compose files) has no `postgres` role: use `-U flutics` there.
 
-Restore into a fresh database:
-
-```bash
-psql -U postgres -d postgres -f roles-YYYY-MM-DD.sql      # "role flutics already exists" is fine
-# A roles file from an older Compose volume makes flutics a superuser again; undo that:
-psql -U postgres -d postgres -c "ALTER ROLE flutics NOSUPERUSER NOBYPASSRLS NOREPLICATION"
-pg_restore -U postgres -d flutics --exit-on-error flutics-YYYY-MM-DD.dump
-```
-
-Then start Flutics with the **same** `FLUTICS_SECRET` and restore the bundles
-(volume, bucket, or nothing with `postgres` storage). On managed Postgres where
-`pg_dumpall --roles-only` is not allowed, run `flutics-server -repair` to
-recreate per-app owner and runtime roles, RLS, and grants from the live manifests (see
-[backup-restore.md](backup-restore.md)). AWS RDS restore is covered in
+To restore, follow [backup-restore.md](backup-restore.md#restore-onto-a-new-host),
+with the **same** `FLUTICS_SECRET` and the bundles (volume, bucket, or nothing with
+`postgres` storage). Where `pg_dumpall --roles-only` is not allowed (managed
+Postgres), that page shows how to create the app roles from the dump **before**
+`pg_restore`; `flutics-server -repair` runs after it. AWS RDS restore is covered in
 [aws.md](aws.md).
 
 ## Scaling out
