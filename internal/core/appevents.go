@@ -64,7 +64,7 @@ func (s *Service) writeEvents(ctx context.Context, tx pgx.Tx, rt *appRuntime, a 
 					}
 				}
 			}
-			if err := s.withServerRole(ctx, tx, rt, func() error {
+			if err := withServerRole(tx, func() error {
 				return insertEvent(ctx, tx, rt, ce.Emit.Type, row, depth, "")
 			}); err != nil {
 				return err

@@ -99,6 +99,7 @@ func OpenWith(ctx context.Context, url string, o Options) (*pgxpool.Pool, error)
 			return nil
 		}
 	}
+	PooledSessionReset(cfg)
 	if o.OrgIsolation {
 		OrgIsolation(cfg, o.CellMode)
 	}

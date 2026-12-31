@@ -168,7 +168,7 @@ func (s *Service) execTransaction(ctx context.Context, rt *appRuntime, a *manife
 	if a.Audit != nil {
 		payload := resolvePayloadMap(a.Audit.Payload, binds, stepVars)
 		actor := events.Actor{ID: id.UserID, Email: id.Email, Kind: "user"}
-		if err := s.withServerRole(ctx, tx, rt, func() error {
+		if err := withServerRole(tx, func() error {
 			_, err := s.emitTx(ctx, tx, rt.WorkspaceID, rt.AppID, rt.Slug, a.Audit.Event, actor, payload)
 			return err
 		}); err != nil {
@@ -179,7 +179,7 @@ func (s *Service) execTransaction(ctx context.Context, rt *appRuntime, a *manife
 	var emailSnap emailSendAuditSnap
 	emailStarted := false
 	if len(a.AfterCommit) > 0 {
-		if err := s.withServerRole(ctx, tx, rt, func() error {
+		if err := withServerRole(tx, func() error {
 			var err error
 			if err = s.enqueueAfterCommitWebhooks(ctx, tx, rt, a, binds, stepVars, id, correlationID); err != nil {
 				return err
@@ -203,7 +203,7 @@ func (s *Service) execTransaction(ctx context.Context, rt *appRuntime, a *manife
 	}
 	if idemKey != "" {
 		hash := hashActionArgs(args)
-		if err := s.withServerRole(ctx, tx, rt, func() error {
+		if err := withServerRole(tx, func() error {
 			return s.recordIdempotency(ctx, tx, rt.AppID, a.ID, idemKey, hash, res, nil)
 		}); err != nil {
 			return nil, err
@@ -226,19 +226,25 @@ func (s *Service) execTransaction(ctx context.Context, rt *appRuntime, a *manife
 	return res, nil
 }
 
-func (s *Service) setSessionRole(ctx context.Context, tx pgx.Tx, rt *appRuntime) error {
-	_, err := tx.Exec(ctx, "set local role "+manifest.QuoteIdent(rt.Role))
-	return err
+// withServerRole runs fn's statements as the server's role. They must be the
+// platform's own SQL on its own tables: anything that reaches an app's tables
+// can run the app's code.
+func withServerRole(tx pgx.Tx, fn func() error) error {
+	t, err := asAppTx(tx)
+	if err != nil {
+		return err
+	}
+	return t.asServer(fn)
 }
 
-func (s *Service) withServerRole(ctx context.Context, tx pgx.Tx, rt *appRuntime, fn func() error) error {
-	if _, err := tx.Exec(ctx, "reset role"); err != nil {
+// asOwner runs fn's statements, contained, as the role that owns the app's
+// tables. Row-level policies do not filter it.
+func asOwner(tx pgx.Tx, rt *appRuntime, fn func() error) error {
+	t, err := asAppTx(tx)
+	if err != nil {
 		return err
 	}
-	if err := fn(); err != nil {
-		return err
-	}
-	return s.setSessionRole(ctx, tx, rt)
+	return t.asRole(rt.Owner, fn)
 }
 
 func coerceActionArgs(a *manifest.Action, args map[string]any) (map[string]*manifest.Arg, map[string]string, error) {
@@ -322,7 +328,7 @@ func (s *Service) runMutation(ctx context.Context, tx pgx.Tx, rt *appRuntime, mu
 			return 0, errf(500, "sequence %q is not declared", mu.Sequence)
 		}
 		var val string
-		if err := s.withServerRole(ctx, tx, rt, func() error {
+		if err := withServerRole(tx, func() error {
 			v, err := s.nextSequence(ctx, tx, rt.WorkspaceID, &def)
 			if err != nil {
 				return err

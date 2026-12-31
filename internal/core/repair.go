@@ -59,12 +59,13 @@ func (s *Service) repairApps(ctx context.Context, log *slog.Logger) (int, error)
 		if len(steps) == 0 {
 			continue
 		}
-		tx, err := s.DB.Begin(ctx)
+		raw, err := s.DB.Begin(ctx)
 		if err != nil {
 			return 0, err
 		}
-		defer tx.Rollback(ctx)
-		if _, err := tx.Exec(ctx, fmt.Sprintf(`set local search_path = %s, flutics_rt, pg_catalog`, manifest.QuoteIdent(a.schema))); err != nil {
+		defer raw.Rollback(ctx)
+		tx, err := newServerTx(ctx, raw, n.Owner, publishPath(a.schema))
+		if err != nil {
 			return 0, err
 		}
 		for _, st := range steps {

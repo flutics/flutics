@@ -14,6 +14,57 @@ type Rewritten struct {
 	Names []string // parameter order ($1 = Names[0])
 }
 
+// skipQuoted returns the end of the string, quoted identifier, comment or
+// dollar-quoted body that starts at i, or i when none does.
+func skipQuoted(sql string, i int) (int, error) {
+	n, c := len(sql), sql[i]
+	switch {
+	case c == '\'':
+		for j := i + 1; j < n; j++ {
+			if sql[j] == '\'' {
+				if j+1 < n && sql[j+1] == '\'' {
+					j++
+					continue
+				}
+				return j + 1, nil
+			}
+		}
+		return i, fmt.Errorf("unterminated string literal")
+	case c == '"':
+		j := strings.IndexByte(sql[i+1:], '"')
+		if j < 0 {
+			return i, fmt.Errorf("unterminated quoted identifier")
+		}
+		return i + j + 2, nil
+	case c == '-' && i+1 < n && sql[i+1] == '-':
+		if j := strings.IndexByte(sql[i:], '\n'); j >= 0 {
+			return i + j, nil
+		}
+		return n, nil
+	case c == '/' && i+1 < n && sql[i+1] == '*':
+		j := strings.Index(sql[i+2:], "*/")
+		if j < 0 {
+			return i, fmt.Errorf("unterminated comment")
+		}
+		return i + j + 4, nil
+	case c == '$' && i+1 < n && (sql[i+1] == '$' || isIdentStart(sql[i+1])):
+		j := i + 1
+		for j < n && sql[j] != '$' && isIdentChar(sql[j]) {
+			j++
+		}
+		if j == n || sql[j] != '$' {
+			return i, nil
+		}
+		tag := sql[i : j+1]
+		end := strings.Index(sql[j+1:], tag)
+		if end < 0 {
+			return i, fmt.Errorf("unterminated dollar-quoted string")
+		}
+		return j + 1 + end + len(tag), nil
+	}
+	return i, nil
+}
+
 // RewritePlaceholders converts :name placeholders into ($n::text)::<type> parameters.
 // Strings, quoted identifiers, dollar-quoted bodies, comments and :: casts are left alone.
 // typeOf returns the Postgres type for an argument name ("" if unknown).
@@ -24,64 +75,17 @@ func RewritePlaceholders(sql string, typeOf func(string) string) (Rewritten, err
 	n := len(sql)
 	i := 0
 	for i < n {
+		end, err := skipQuoted(sql, i)
+		if err != nil {
+			return Rewritten{}, err
+		}
+		if end > i {
+			b.WriteString(sql[i:end])
+			i = end
+			continue
+		}
 		c := sql[i]
 		switch {
-		case c == '\'':
-			j := i + 1
-			for j < n {
-				if sql[j] == '\'' {
-					if j+1 < n && sql[j+1] == '\'' {
-						j += 2
-						continue
-					}
-					break
-				}
-				j++
-			}
-			if j >= n {
-				return Rewritten{}, fmt.Errorf("unterminated string literal")
-			}
-			b.WriteString(sql[i : j+1])
-			i = j + 1
-		case c == '"':
-			j := strings.IndexByte(sql[i+1:], '"')
-			if j < 0 {
-				return Rewritten{}, fmt.Errorf("unterminated quoted identifier")
-			}
-			b.WriteString(sql[i : i+j+2])
-			i += j + 2
-		case c == '-' && i+1 < n && sql[i+1] == '-':
-			j := strings.IndexByte(sql[i:], '\n')
-			if j < 0 {
-				j = n - i
-			}
-			b.WriteString(sql[i : i+j])
-			i += j
-		case c == '/' && i+1 < n && sql[i+1] == '*':
-			j := strings.Index(sql[i+2:], "*/")
-			if j < 0 {
-				return Rewritten{}, fmt.Errorf("unterminated comment")
-			}
-			b.WriteString(sql[i : i+j+4])
-			i += j + 4
-		case c == '$' && i+1 < n && (sql[i+1] == '$' || isIdentStart(sql[i+1])):
-			// dollar quoting: $tag$ ... $tag$
-			j := i + 1
-			for j < n && sql[j] != '$' && isIdentChar(sql[j]) {
-				j++
-			}
-			if j < n && sql[j] == '$' {
-				tag := sql[i : j+1]
-				end := strings.Index(sql[j+1:], tag)
-				if end < 0 {
-					return Rewritten{}, fmt.Errorf("unterminated dollar-quoted string")
-				}
-				b.WriteString(sql[i : j+1+end+len(tag)])
-				i = j + 1 + end + len(tag)
-			} else {
-				b.WriteByte(c)
-				i++
-			}
 		case c == ':' && i+1 < n && sql[i+1] == ':':
 			b.WriteString("::")
 			i += 2

@@ -79,7 +79,7 @@ func (s *Service) runTransition(ctx context.Context, tx pgx.Tx, rt *appRuntime, 
 	typ := sm.Machine.ID + "." + event
 	payload := map[string]any{"row_id": rowID, "from": from, "to": to}
 	actor := events.Actor{ID: id.UserID, Email: id.Email, Kind: "user"}
-	if err := s.withServerRole(ctx, tx, rt, func() error {
+	if err := withServerRole(tx, func() error {
 		_, err := s.Bus.PublishTx(ctx, tx, events.Event{
 			WorkspaceID: rt.WorkspaceID, AppID: rt.AppID, App: rt.Slug, Type: typ, Actor: actor,
 			Payload: json.RawMessage(mustJSON(payload)),

@@ -110,7 +110,7 @@ full-page screenshots to `docs/screenshots/23-25`.
 
 ## Ground rules
 
-- **Security model is non-negotiable.** Every app query runs under the app's own restricted Postgres role (`SET LOCAL ROLE app_<id>`) with the user's identity set via `set_config('flutics.*', …)` so RLS applies. Never run app SQL as the server role, never build SQL from user input, never weaken CSP/iframe sandboxing or the separate content origin.
+- **Security model is non-negotiable.** App SQL, and any statement on an app's tables, runs through `appTx` (`internal/core/apptx.go`): a SECURITY DEFINER function owned by the app's own restricted role, with the user's identity set via `set_config('flutics.*', …)` so RLS applies. Triggers, defaults and policies are app code too. Never run them as the server role or under a bare `SET ROLE`, which they can reset, never build SQL from user input, never weaken CSP/iframe sandboxing or the separate content origin.
 - Secrets (storage keys, SCIM tokens, webhook signing secrets) are write-only: encrypted at rest, never returned by the API, never logged.
 - RBAC is scoped to workspaces (`apps:*`, `workspaces:*`, `groups:*`, `users:*`). New endpoints must check permissions and have a test proving non-admins are rejected.
 - Keep the UI clean: no explanatory filler, no text that echoes instructions, antd defaults, light and dark mode both checked.

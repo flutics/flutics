@@ -40,7 +40,7 @@ func (s *Service) writeMessages(ctx context.Context, tx pgx.Tx, rt *appRuntime, 
 	}
 	slices.Sort(topics)
 	topics = slices.Compact(topics)
-	return s.withServerRole(ctx, tx, rt, func() error {
+	return withServerRole(tx, func() error {
 		for _, t := range topics {
 			if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, "realtime:"+t); err != nil {
 				return mapPgErr(err)

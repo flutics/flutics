@@ -124,8 +124,12 @@ func (s *Service) cachedTableRows(ctx context.Context, rt *appRuntime, table str
 	}
 	T := manifest.QuoteIdent(rt.Schema) + "." + manifest.QuoteIdent(table)
 	var n int64
-	err := s.DB.QueryRow(ctx, fmt.Sprintf("select count(*)::bigint from %s", T)).Scan(&n)
+	tx, err := s.ownerTx(ctx, rt)
 	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback(ctx)
+	if err := tx.QueryRow(ctx, fmt.Sprintf("select count(*)::bigint from %s", T)).Scan(&n); err != nil {
 		return 0, err
 	}
 	rowCountCache.Store(key, rowCountEntry{n: n, at: time.Now()})

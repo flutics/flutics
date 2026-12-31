@@ -488,7 +488,8 @@ func (s *Service) runEmailQuery(ctx context.Context, tx pgx.Tx, rt *appRuntime, 
 	if cq == nil {
 		return nil, errf(404, "query %q not compiled", q.ID)
 	}
-	if err := s.setSessionRole(ctx, tx, rt); err != nil {
+	at, err := asAppTx(tx)
+	if err != nil {
 		return nil, err
 	}
 	// Same identifiers the query API sets, so an email-driven statement is
@@ -510,9 +511,11 @@ func (s *Service) runEmailQuery(ctx context.Context, tx pgx.Tx, rt *appRuntime, 
 			params[i] = v
 		}
 	}
-	rows, err := tx.Query(ctx, cq.SQL, params...)
-	if err != nil {
-		_, _ = tx.Exec(ctx, "reset role")
+	var rows pgx.Rows
+	if err := at.asRole(rt.Role, func() (err error) {
+		rows, err = tx.Query(ctx, cq.SQL, params...)
+		return err
+	}); err != nil {
 		return nil, err
 	}
 	desc := rows.FieldDescriptions()
@@ -521,7 +524,6 @@ func (s *Service) runEmailQuery(ctx context.Context, tx pgx.Tx, rt *appRuntime, 
 		vals, err := rows.Values()
 		if err != nil {
 			rows.Close()
-			_, _ = tx.Exec(ctx, "reset role")
 			return nil, err
 		}
 		row := map[string]string{}
@@ -537,7 +539,6 @@ func (s *Service) runEmailQuery(ctx context.Context, tx pgx.Tx, rt *appRuntime, 
 	}
 	err = rows.Err()
 	rows.Close()
-	_, _ = tx.Exec(ctx, "reset role")
 	if err != nil {
 		return nil, err
 	}

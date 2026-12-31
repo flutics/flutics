@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Security
+
+- **App SQL is contained.** Queries, actions, hooks, migrations, exports, imports and the purge now run inside functions owned by the app's role, where Postgres refuses every role change. Before, a trigger, default or policy left by a hook could reset to the server's role. Session settings, cursors and prepared statements that app SQL leaves behind no longer reach the server's SQL or the next request. Installed apps are covered from their first query; run `flutics-server -repair` once to also move old objects to the app's owner role.
+- Publish refuses deferrable constraint triggers and deferrable exclusion constraints in hooks: they could run app code at commit. Make them `not deferrable`. Deferrable foreign and unique keys still work.
+- The 30-day purge skips an app that has no owner role yet and logs a warning. Publish the app again or run `-repair`.
+
 ### Changed
 - **`flutics init`:** default app uses a decision-queue UI (summary metrics, status filter, list with drawer) on an items table with owner, status and due date. The app-builder skill adds [`design.md`](skills/flutics-app-builder/design.md) for screen layout patterns.
 

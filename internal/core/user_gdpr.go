@@ -262,7 +262,7 @@ func (s *Service) writeUserAppExports(ctx context.Context, userID string, zw *zi
 			if len(cols) == 0 || blockedExportTable(tbl.Name) {
 				continue
 			}
-			rows, err := s.queryAppUserRows(ctx, ar.Schema, tbl.Name, cols, userID, userExportMaxAppRows)
+			rows, err := s.queryAppUserRows(ctx, rt, tbl.Name, cols, userID, userExportMaxAppRows)
 			if err != nil {
 				return refs, totalRows, err
 			}
@@ -313,14 +313,19 @@ func userTypedColumns(tbl *manifest.Table) []string {
 	return cols
 }
 
-func (s *Service) queryAppUserRows(ctx context.Context, schema, table string, userCols []string, userID string, limit int) ([]map[string]any, error) {
-	qTable := manifest.QuoteIdent(schema) + "." + manifest.QuoteIdent(table)
+func (s *Service) queryAppUserRows(ctx context.Context, rt *appRuntime, table string, userCols []string, userID string, limit int) ([]map[string]any, error) {
+	qTable := manifest.QuoteIdent(rt.Schema) + "." + manifest.QuoteIdent(table)
 	var where []string
 	for _, c := range userCols {
-		where = append(where, manifest.QuoteIdent(c)+" = $1::uuid")
+		where = append(where, manifest.QuoteIdent(c)+" = ($1::text)::uuid")
 	}
 	q := fmt.Sprintf(`select to_jsonb(t) from (select * from %s where %s limit %d) t`, qTable, strings.Join(where, " or "), limit)
-	rows, err := s.DB.Query(ctx, q, userID)
+	tx, err := s.ownerTx(ctx, rt)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	rows, err := tx.Query(ctx, q, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -359,7 +364,7 @@ func (s *Service) countAppUserReferences(ctx context.Context, userID string) ([]
 			if len(cols) == 0 || blockedExportTable(tbl.Name) {
 				continue
 			}
-			n, err := s.countAppUserRows(ctx, ar.Schema, tbl.Name, cols, userID)
+			n, err := s.countAppUserRows(ctx, rt, tbl.Name, cols, userID)
 			if err != nil {
 				return nil, err
 			}
@@ -371,15 +376,20 @@ func (s *Service) countAppUserReferences(ctx context.Context, userID string) ([]
 	return refs, nil
 }
 
-func (s *Service) countAppUserRows(ctx context.Context, schema, table string, userCols []string, userID string) (int, error) {
-	qTable := manifest.QuoteIdent(schema) + "." + manifest.QuoteIdent(table)
+func (s *Service) countAppUserRows(ctx context.Context, rt *appRuntime, table string, userCols []string, userID string) (int, error) {
+	qTable := manifest.QuoteIdent(rt.Schema) + "." + manifest.QuoteIdent(table)
 	var where []string
 	for _, c := range userCols {
-		where = append(where, manifest.QuoteIdent(c)+" = $1::uuid")
+		where = append(where, manifest.QuoteIdent(c)+" = ($1::text)::uuid")
 	}
 	q := fmt.Sprintf(`select count(*)::int from %s where %s`, qTable, strings.Join(where, " or "))
+	tx, err := s.ownerTx(ctx, rt)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback(ctx)
 	var n int
-	err := s.DB.QueryRow(ctx, q, userID).Scan(&n)
+	err = tx.QueryRow(ctx, q, userID).Scan(&n)
 	return n, err
 }
 
