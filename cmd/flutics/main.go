@@ -47,8 +47,8 @@ Usage:
   flutics init SLUG [--name NAME] [--dir DIR]
   flutics validate [DIR]
   flutics build [DIR]                   write dist/app.js
-  flutics dev [DIR]                     rebuild and republish on change
-  flutics publish [DIR] [--force] [--dry-run] [--workspace WS]
+  flutics dev [DIR] [--allow-raw-sql]   rebuild and republish on change
+  flutics publish [DIR] [--force] [--dry-run] [--allow-raw-sql] [--workspace WS]
   flutics publish --git REPO [--ref REF] [--path SUBDIR]
   flutics publish --marketplace [DIR_OR_FILE] [--marketplace-url URL] [--unlisted] [--summary S] [--category C] [--description D] [--screenshot FILE]...
   flutics apply [FILE] [--dry-run] [--instance] [--workspace WS]
@@ -589,6 +589,7 @@ func publish(args []string) error {
 	f := flag.NewFlagSet("publish", flag.ExitOnError)
 	force := f.Bool("force", false, "allow destructive schema changes")
 	dry := f.Bool("dry-run", false, "plan without applying")
+	allowRawSQL := f.Bool("allow-raw-sql", false, "run the manifest's hooks, migrate and post_migrate SQL; instance admins only")
 	wsFlag := f.String("workspace", "", "workspace slug")
 	gitRepo := f.String("git", "", "publish from a git repository URL or path")
 	ref := f.String("ref", "", "branch or tag (with --git)")
@@ -606,8 +607,8 @@ func publish(args []string) error {
 	})
 	pos := parse(f, args)
 	if *mp {
-		if *dry || *force || *gitRepo != "" || *wsFlag != "" {
-			return errors.New("--marketplace cannot be combined with --dry-run, --force, --git or --workspace")
+		if *dry || *force || *allowRawSQL || *gitRepo != "" || *wsFlag != "" {
+			return errors.New("--marketplace cannot be combined with --dry-run, --force, --allow-raw-sql, --git or --workspace")
 		}
 		mpOpts.Unlisted = *mpUnlisted
 		return publishMarketplace(*mpURL, dirArg(pos), mpOpts)
@@ -624,7 +625,7 @@ func publish(args []string) error {
 		return err
 	}
 	dir := dirArg(pos)
-	opts := client.PublishOptions{Force: *force, DryRun: *dry, Trigger: "cli"}
+	opts := client.PublishOptions{Force: *force, DryRun: *dry, AllowRawSQL: *allowRawSQL, Trigger: "cli"}
 	if *gitRepo != "" {
 		tmp, err := os.MkdirTemp("", "flutics-git-")
 		if err != nil {
@@ -722,6 +723,7 @@ func printPublish(res map[string]any, dry bool) {
 // dev publishes, then watches the directory and republishes on change.
 func dev(args []string) error {
 	f := flag.NewFlagSet("dev", flag.ExitOnError)
+	allowRawSQL := f.Bool("allow-raw-sql", false, "run the manifest's hooks, migrate and post_migrate SQL; instance admins only")
 	wsFlag := f.String("workspace", "", "workspace slug")
 	pos := parse(f, args)
 	cfg, c, err := authed()
@@ -733,7 +735,7 @@ func dev(args []string) error {
 		return err
 	}
 	dir := dirArg(pos)
-	opts := client.PublishOptions{Trigger: "cli"}
+	opts := client.PublishOptions{AllowRawSQL: *allowRawSQL, Trigger: "cli"}
 	last := snapshot(dir)
 	if err := doPublish(c, cfg, w, dir, opts); err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)

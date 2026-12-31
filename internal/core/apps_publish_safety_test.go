@@ -56,7 +56,7 @@ tables:
 `, slug)
 	_, err = f.s.Publish(ctx, PublishInput{
 		WorkspaceID: f.wsA.ID, ManifestYAML: []byte(v2), Bundle: []byte("x"),
-		ActorID: f.owner.ID, Perms: f.perms(t, f.owner, f.wsA), Trigger: "test",
+		ActorID: f.owner.ID, Perms: f.perms(t, f.owner, f.wsA), Trigger: "test", AllowRawSQL: true,
 	})
 	if err == nil || status(err) != 422 {
 		t.Fatalf("want migration 422, got %v", err)

@@ -309,6 +309,7 @@ flutics workspace use acme-sales
 flutics init vendor-reviews && cd vendor-reviews
 flutics dev                    # publish, then republish on every save
 flutics publish --dry-run      # show the migration plan
+flutics publish --allow-raw-sql   # instance admins only: hooks / migrate / post_migrate SQL (also on dev)
 flutics publish                # records git sha, branch and origin when run in a repo
 flutics publish --git https://github.com/acme/vendor-reviews --ref main --path .
 flutics publish --marketplace .            # submit app or bundle to the public marketplace (FLUTICS_MARKETPLACE_TOKEN)
@@ -643,9 +644,10 @@ Workspace → GitHub.
   declare is limited only by the creator's permissions (for example public
   access or open row policies). Protect the branch like production. A link under
   the manifest or `src/` fails the deploy instead of being skipped.
-- A manifest with a table `migrate`, `post_migrate` or `hooks` is refused: that
-  SQL runs at publish with the publisher's rights, so publish it with the CLI.
-  Query, action and policy SQL is allowed (it runs as the app's own role).
+- A manifest with table `hooks`, `migrate` or `post_migrate` is refused (that
+  SQL runs at publish as the server database role). Publish it with the CLI
+  (`flutics publish --allow-raw-sql` as an instance admin) or install a signed
+  marketplace bundle. Query, action and policy SQL is still allowed on push.
 - It publishes like `flutics publish` without `--force`, with only
   `apps:create` and `apps:update`. A failure leaves the live version alone; the
   list route shows it and GitHub gets a `flutics/deploy` commit status.
@@ -753,6 +755,8 @@ queries:
 ```
 
 Publish validates tables, columns, types (`sum`/`avg` need a numeric column), bucket and aliases, and compiles a read-only `SELECT` that runs like any query: under the app's restricted role with the caller's RLS, with `limit` and the server row/byte caps (`truncated: true` when hit). Run it through the same API, MCP `run_query` and SDK `useQuery` as any query. Buckets use the database session time zone (UTC). Not supported on external connections.
+
+**Raw SQL at publish.** Table `hooks`, `migrate` and `post_migrate` run as the server's database role. On self-hosted instances only an **instance admin** may publish them, and only via API/CLI with `allow_raw_sql` / `--allow-raw-sql` (not git deploy, MCP or datasets). On hosted cells only marketplace-signed bundles may contain them; signing keys come from `FLUTICS_MARKETPLACE_URL` (`GET …/marketplace/v1/keys`, default `https://login.flutics.com`). Prefer manifest features over free-form SQL when you can.
 
 An aggregate can also read an **imported export view**: set `table:` to the import's name and declare `columns: { name: type }`; publish checks them against the exporter's declared export columns and RLS still applies.
 

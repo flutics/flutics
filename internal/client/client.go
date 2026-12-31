@@ -456,11 +456,11 @@ func (c *Client) Schema() ([]byte, error) {
 
 // PublishOptions control a publish.
 type PublishOptions struct {
-	Force, DryRun bool
-	Trigger       string
-	GitSHA        string
-	GitRef        string
-	RepoURL       string
+	Force, DryRun, AllowRawSQL bool
+	Trigger                    string
+	GitSHA                     string
+	GitRef                     string
+	RepoURL                    string
 }
 
 // Publish builds the app in dir (datasets need no bundle) and uploads it.
@@ -501,6 +501,9 @@ func (c *Client) PublishBytes(w string, man, bundle []byte, o PublishOptions) (m
 	}
 	if o.DryRun {
 		mw.WriteField("dry_run", "true")
+	}
+	if o.AllowRawSQL {
+		mw.WriteField("allow_raw_sql", "true")
 	}
 	mw.Close()
 	req, err := http.NewRequest("POST", c.URL+wApp(w)+"/publish", &buf)

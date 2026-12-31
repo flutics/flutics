@@ -59,7 +59,7 @@ queries:
 `, slug)
 	_, err = f.s.Publish(ctx, PublishInput{
 		WorkspaceID: f.wsA.ID, ManifestYAML: []byte(v2), Bundle: []byte("x"),
-		ActorID: f.owner.ID, Perms: f.perms(t, f.owner, f.wsA), Trigger: "test", Force: true,
+		ActorID: f.owner.ID, Perms: f.perms(t, f.owner, f.wsA), Trigger: "test", Force: true, AllowRawSQL: true,
 	})
 	must(t, err)
 	res, err := f.s.RunQuery(ctx, pr.App.ID, "secure_count", nil, f.ident(t, f.owner, f.wsA))
@@ -117,7 +117,7 @@ tables:
 `, slug)
 	_, err = f.s.Publish(ctx, PublishInput{
 		WorkspaceID: f.wsA.ID, ManifestYAML: []byte(v2), Bundle: []byte("x"),
-		ActorID: f.owner.ID, Perms: f.perms(t, f.owner, f.wsA), Trigger: "test", Force: true,
+		ActorID: f.owner.ID, Perms: f.perms(t, f.owner, f.wsA), Trigger: "test", Force: true, AllowRawSQL: true,
 	})
 	must(t, err)
 }

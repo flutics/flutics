@@ -27,13 +27,13 @@ func TestPublishFluticsAppsChainPG(t *testing.T) {
 		t.Helper()
 		_, err := f.s.Publish(ctx, PublishInput{
 			WorkspaceID: f.wsA.ID, ManifestYAML: appsYAML(t, app), Bundle: []byte("x"),
-			ActorID: f.owner.ID, Perms: f.perms(t, f.owner, f.wsA), Trigger: "test",
+			ActorID: f.owner.ID, Perms: f.perms(t, f.owner, f.wsA), Trigger: "test", MarketplaceVerified: true,
 		})
 		if err != nil {
 			t.Fatalf("%s publish: %v", app, err)
 		}
 	}
-	chain := []string{"inventory", "sales", "billing", "inbox"}
+	chain := []string{"inventory", "shipping", "production", "sales", "billing", "inbox", "command-center", "import"}
 	for _, app := range chain {
 		pub(app)
 	}

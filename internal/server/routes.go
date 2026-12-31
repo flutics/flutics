@@ -881,8 +881,13 @@ func (s *Server) publish(c *Ctx) error {
 	if t := r.FormValue("trigger"); t == "mcp" || t == "git" || t == "cli" {
 		trigger = t
 	}
+	mpVerified, mpErr := s.verifyPublishMarketplace(r.Context(), man, bundle, r.FormValue("marketplace_signature"), r.FormValue("marketplace_kid"))
+	if mpErr != nil {
+		return mpErr
+	}
 	res, err := s.Svc.Publish(r.Context(), core.PublishInput{
 		WorkspaceID: c.WS.ID, ManifestYAML: man, Bundle: bundle, Force: formBool(r, "force"), DryRun: formBool(r, "dry_run"),
+		AllowRawSQL: formBool(r, "allow_raw_sql"), MarketplaceVerified: mpVerified,
 		ActorID: c.P.UserID, Perms: c.Perms, Trigger: trigger, GitSHA: r.FormValue("git_sha"), GitRef: r.FormValue("git_ref"), RepoURL: r.FormValue("repo_url"),
 	})
 	if err == nil {

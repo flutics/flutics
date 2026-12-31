@@ -200,7 +200,7 @@ Unknown YAML keys are rejected at parse time. In flow maps (`{ ... }`), quote va
 - **Reports, links, search:** `aggregate:` queries compile to SELECTs (group_by, day/week/month `bucket`, `metrics` count/sum/avg/min/max, `filters`; imported table requires `columns:`). `links:` maps record type to `"/path/{id}"`; `search: { query: <id> }` query needs a text arg `q` and returns `type, id, title, subtitle?`. SDK: `openRecord`, `recordHref`, `search`.
 - **Snowflake:** `connections: [{name, kind: snowflake}]`; query `connection:`, optional `role`/`warehouse`/`database`/`schema`; one read-only SELECT/WITH; actions cannot target a connection; handle `snowflake_auth_required`.
 - **Meta:** `integrations: [{provider: meta, action: <hook action>}]`; `permissions: [integrations:send]` for `connectMeta`, `listMetaConnections`, `disconnectMeta`, `sendMetaMessage`.
-- **Schema changes:** `rename_from` renames in place; `migrate` / `post_migrate` SQL arrays use `{schema}` placeholder; `hooks` are idempotent SQL reapplied each publish. Destructive changes require `publish --force`.
+- **Schema changes:** `rename_from` renames in place; `migrate` / `post_migrate` SQL arrays use `{schema}` placeholder; `hooks` are idempotent SQL reapplied each publish. Those three need a signed marketplace install or instance admin `--allow-raw-sql` (not MCP/git); prefer declarative features. Destructive changes require `publish --force`.
 
 ## Cross-app contracts (`exports`, `imports`, `share_with`)
 

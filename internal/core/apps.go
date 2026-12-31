@@ -228,6 +228,10 @@ type PublishInput struct {
 	Marketplace *MarketplaceSource
 	// ExpectVersionID, when set, applies only if the app still is on that version.
 	ExpectVersionID string
+	// AllowRawSQL lets an instance admin publish hooks/migrate/post_migrate (never from MCP/git).
+	AllowRawSQL bool
+	// MarketplaceVerified is set only after marketplace.VerifyBundle on the publish bytes.
+	MarketplaceVerified bool
 }
 
 // MarketplaceSource is the catalog listing version an app was installed from.
@@ -426,6 +430,14 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (_ *PublishResul
 	plan := manifest.BuildPlan(old, m, n)
 	res.Plan = plan
 	res.Summary = plan.Summary()
+	rawSQLAuthBy := ""
+	if !in.DryRun {
+		var authErr error
+		rawSQLAuthBy, authErr = s.authorizeRawSQLPublish(ctx, in, m)
+		if authErr != nil {
+			return res, authErr
+		}
+	}
 	if in.DryRun {
 		if exists {
 			app, err := s.appBySlugInWorkspace(ctx, WorkspaceID(in.WorkspaceID), AppSlug(m.Slug))
@@ -729,6 +741,10 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (_ *PublishResul
 	pubMeta := map[string]any{
 		"version": version, "from_version": fromVersion, "to_version": version,
 		"trigger": in.Trigger, "destructive": plan.Destructive, "forced": in.Force,
+	}
+	if rawSQLAuthBy != "" {
+		pubMeta["raw_sql_sha256"] = rawSQLSHA256(m)
+		pubMeta["raw_sql_authorized_by"] = rawSQLAuthBy
 	}
 	for _, w := range vr.Warnings {
 		pubMeta["warnings"] = append(asStrings(pubMeta["warnings"]), w.String())

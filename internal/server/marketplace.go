@@ -470,7 +470,7 @@ func (s *Server) marketplaceInstall(c *Ctx) error {
 	}
 	res, err := s.Svc.Publish(ctx, core.PublishInput{
 		WorkspaceID: wsID, ManifestYAML: bundle.Manifest, Bundle: bundle.Bundle,
-		ActorID: c.P.UserID, Perms: perms, Trigger: "marketplace",
+		ActorID: c.P.UserID, Perms: perms, Trigger: "marketplace", MarketplaceVerified: true,
 		Marketplace: &core.MarketplaceSource{Publisher: in.Publisher, Listing: in.Slug, Version: ver},
 	})
 	if publishApplied(res, err) {
@@ -552,7 +552,7 @@ func (s *Server) marketplaceInstallBundle(c *Ctx, cat marketplaceCatalog, wsID s
 		}
 		res, err := s.Svc.Publish(ctx, core.PublishInput{
 			WorkspaceID: wsID, ManifestYAML: mb.Manifest, Bundle: mb.Bundle,
-			ActorID: c.P.UserID, Perms: perms, Trigger: "marketplace",
+			ActorID: c.P.UserID, Perms: perms, Trigger: "marketplace", MarketplaceVerified: true,
 			Marketplace: &core.MarketplaceSource{Publisher: ref.Publisher, Listing: ref.Slug, Version: ref.Version},
 		})
 		if !publishApplied(res, err) {
