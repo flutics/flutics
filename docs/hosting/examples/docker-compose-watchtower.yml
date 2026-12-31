@@ -17,6 +17,8 @@ services:
       FLUTICS_PUBLIC_URL: https://flutics.example
       FLUTICS_SECRET: ${FLUTICS_SECRET:?}
       DATABASE_URL: ${DATABASE_URL:?}
+      # Update now runs pg_dump first; its role must be able to read all rows (superuser or BYPASSRLS).
+      FLUTICS_BACKUP_DATABASE_URL: ${FLUTICS_BACKUP_DATABASE_URL:-}
       FLUTICS_UPDATER_URL: http://watchtower:8080
       FLUTICS_UPDATER_TOKEN: ${FLUTICS_UPDATER_TOKEN:?}
     ports:

@@ -15,11 +15,10 @@ services:
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: flutics
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
-      POSTGRES_DB: flutics
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ${FLUTICS_SRC:-./src}/deploy/postgres-init-flutics.sh:/docker-entrypoint-initdb.d/01-flutics.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U flutics -d flutics"]
       interval: 5s

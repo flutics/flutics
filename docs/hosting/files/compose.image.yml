@@ -9,16 +9,28 @@
 # COMPOSE_PROFILES=valkey adds Valkey; set REDIS_URL=redis://valkey:6379/0 in .env.
 name: flutics
 
+configs:
+  pg_init_flutics:
+    content: |
+      #!/bin/sh
+      set -e
+      psql -v ON_ERROR_STOP=1 -v pw="$$POSTGRES_PASSWORD" --username "$$POSTGRES_USER" <<'EOSQL'
+      CREATE ROLE flutics LOGIN CREATEROLE PASSWORD :'pw';
+      CREATE DATABASE flutics OWNER flutics;
+      EOSQL
+
 services:
   db:
     image: postgres:17-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: flutics
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
-      POSTGRES_DB: flutics
     volumes:
       - pgdata:/var/lib/postgresql/data
+    configs:
+      - source: pg_init_flutics
+        target: /docker-entrypoint-initdb.d/01-flutics.sh
+        mode: 0555
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U flutics -d flutics"]
       interval: 5s

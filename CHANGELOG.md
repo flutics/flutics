@@ -5,6 +5,16 @@
 ## 1.14.0 — 2026-12-31
 
 ### Security
+- **Database role:** the Compose files create `flutics` as a `LOGIN CREATEROLE` role instead of a superuser on new volumes, and the server warns at startup when its role bypasses row-level security. Existing volumes keep working. On new volumes, run manual dumps with `pg_dump -U postgres`.
+- **Reporting:** `SECURITY.md` describes how to report a vulnerability.
+- **Telemetry collector:** the per-IP rate limit uses the client address added by the trusted proxy, not the first `X-Forwarded-For` entry.
+
+### Changed
+- **Dependencies:** `react-router-dom` 7 in the web shell and `i18next` 26 in the shell and the app toolchain (it no longer accepts the old `initImmediate` and `interpolation.format` options); `npm audit` reports no known vulnerabilities.
+
+## 1.14.0 — 2026-12-31
+
+### Security
 - **Publish:** table `hooks`, `migrate` and `post_migrate` SQL now requires a marketplace signature on hosted cells or an instance admin with `--allow-raw-sql` / `allow_raw_sql` on self-hosted installs (not git deploy, MCP or dataset publish). Already-installed apps are unchanged; self-hosted publish scripts that rely on those fields must pass the flag.
 
 ## 1.13.0 — 2026-12-30
