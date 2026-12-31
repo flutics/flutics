@@ -3,6 +3,7 @@ package mcpserver_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -85,6 +86,18 @@ func TestCLIAndMCPPublish(t *testing.T) {
 	must(t, err)
 	if out["row_count"].(float64) != 1 {
 		t.Fatalf("expected 1 row, got %v", out)
+	}
+	_, err = c.Call("team", "todo-list", "actions", "create_item", map[string]any{"title": "late", "due": "2020-01-31"})
+	must(t, err)
+	out, err = c.Call("team", "todo-list", "queries", "list_items", map[string]any{"status": "done"})
+	must(t, err)
+	if out["row_count"].(float64) != 0 {
+		t.Fatalf("expected no done items, got %v", out)
+	}
+	out, err = c.Call("team", "todo-list", "queries", "item_summary", nil)
+	must(t, err)
+	if got := fmt.Sprint(out["rows"]); got != "[map[done:0 open:2 overdue:1]]" {
+		t.Fatalf("item_summary: %s", got)
 	}
 
 	// MCP path over an in-memory transport
