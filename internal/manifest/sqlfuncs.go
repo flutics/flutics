@@ -26,7 +26,8 @@ var allowedFuncs = funcSet(`
 	justify_hours justify_interval make_date make_interval make_time make_timestamp make_timestamptz now overlaps
 	statement_timestamp timeofday timezone to_char to_date to_number to_timestamp transaction_timestamp
 
-	bool bpchar date float4 float8 int2 int4 int8 interval money numeric text time timestamp timestamptz timetz varchar
+	bool bpchar bytea cidr date float4 float8 inet int2 int4 int8 interval json jsonb macaddr money numeric text time
+	timestamp timestamptz timetz uuid varchar
 
 	any_value array_agg avg bit_and bit_or bit_xor bool_and bool_or corr count covar_pop covar_samp every json_agg
 	json_agg_strict json_object_agg json_object_agg_strict json_object_agg_unique json_object_agg_unique_strict

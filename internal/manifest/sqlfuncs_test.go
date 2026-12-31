@@ -29,6 +29,7 @@ tables:
 	for _, ok := range []struct{ hook, sql string }{
 		{"", "select coalesce(lower(title), '') as t, count(*) as n, extract(year from now()) as y from items group by 1"},
 		{"", "select id from items where flutics_rt.has_group('ops') and pg_catalog.length(title) > 1"},
+		{"", "select id from items where jsonb(title) is not null"},
 		{hook, "select my_total(1) as n from items"},
 	} {
 		if r := Validate(src(ok.hook, ok.sql)); !r.OK() {
@@ -43,6 +44,9 @@ tables:
 		if r := ValidateStored(m); !r.OK() { // an installed app keeps running
 			t.Errorf("stored %s: %s", sql, r.Error())
 		}
+	}
+	if r := Validate(src(hook, `select 1 as n from "my_total()"`)); r.OK() {
+		t.Error("a function name was accepted as a table")
 	}
 	if r := ValidateStored(src("", "select pg_sleep(1) as n from items")); r.OK() {
 		t.Error("the deny list must also hold for installed apps")
