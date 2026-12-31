@@ -700,7 +700,9 @@ func printPublish(res map[string]any, dry bool) {
 	if v, ok := res["validation"].(map[string]any); ok {
 		printIssues(v)
 	}
-	if s, ok := res["summary"].([]any); ok && len(s) > 0 {
+	if s, ok := res["summary"].([]any); ok && len(s) == 0 {
+		fmt.Println("no changes")
+	} else if ok {
 		label := "Changes"
 		if dry || res["applied"] != true {
 			label = "Planned changes"

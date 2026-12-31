@@ -1096,6 +1096,11 @@ export (`deals_v1`, a view in `exports_app_{id}`) declares a visibility level:
 | `public` | any app in the same workspace | none (other workspaces need a grant) |
 
 Importers get `SELECT` on the export views only, with end-user RLS still on.
+`share_with: [app:importer]` admits an app, not a person: unless the exporter's
+RLS or the export's SQL checks the user, every user of the importing app can read
+the view through its queries. Limit such a query with `require: finance-team` (a
+workspace group) or a user check such as `has_group('finance-team')` in its SQL.
+Validate and publish warn about queries that have neither.
 Writes across apps go through exported actions, which run under the exporter's
 role and RLS. Grants are stored in `flutics.data_grants`; requests, approvals
 and revocations are shown in the catalog, on the app detail page and on the

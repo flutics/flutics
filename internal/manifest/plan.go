@@ -2,7 +2,6 @@ package manifest
 
 import (
 	"fmt"
-	"reflect"
 	"regexp"
 	"slices"
 	"sort"
@@ -80,7 +79,8 @@ func RepairSteps(m *Manifest, n Names) []Step {
 func (p *Plan) Summary() []string {
 	out := []string{}
 	for _, s := range p.Steps {
-		if s.Op == "setup" || s.Op == "policies" || s.Op == "grants" || s.Op == "ensure_export_view" {
+		switch s.Op { // run on every publish and change no app data
+		case "setup", "policies", "grants", "ensure_export_view", "no_force_rls", "platform_columns", "soft_delete":
 			continue
 		}
 		line := s.Op + " " + s.Target
@@ -790,6 +790,17 @@ func diffTableAddColumns(p *Plan, ot, t *Table, n Names) {
 	}
 }
 
+// sameDefault compares what the database gets: a stored manifest comes back from
+// JSON with other Go types (3 is a float64) than one parsed from YAML.
+func sameDefault(a, b *Column) bool {
+	if a.Default == nil || b.Default == nil {
+		return a.Default == nil && b.Default == nil
+	}
+	x, xerr := DefaultSQL(a)
+	y, yerr := DefaultSQL(b)
+	return xerr == nil && yerr == nil && x == y
+}
+
 func diffTableAlterColumns(p *Plan, ot, t *Table, n Names) {
 	T := q(n.Schema) + "." + q(t.Name)
 	for _, c := range t.Columns {
@@ -828,7 +839,7 @@ func diffTableAlterColumns(p *Plan, ot, t *Table, n Names) {
 				p.add(Step{Op: "drop_not_null", Target: target, SQL: []string{fmt.Sprintf("alter table %s alter column %s drop not null", T, C)}})
 			}
 		}
-		if !reflect.DeepEqual(c.Default, oc.Default) {
+		if !sameDefault(c, oc) {
 			s := fmt.Sprintf("alter table %s alter column %s drop default", T, C)
 			if c.Default != nil {
 				ds, _ := DefaultSQL(c)
