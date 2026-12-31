@@ -103,14 +103,11 @@ func sameSecretValue(a, b []byte) bool {
 	return subtle.ConstantTimeCompare(ah[:], bh[:]) == 1
 }
 
-// Never accepted, whoever sends the value: a config file has no reason to name them.
-var forbiddenConfigEnvVars = []string{"DATABASE_URL", "FLUTICS_SECRET", "FLUTICS_CELL_MASTER_KEY"}
-
 // lookupConfigEnv reads the value for a config file's from_env field. A value
 // sent with the apply request wins; otherwise self-hosted installs read the
 // server environment when the name is allowlisted; hosted cells read none.
 func (s *Service) lookupConfigEnv(doc *configfile.Document, name string) (string, error) {
-	if slices.Contains(forbiddenConfigEnvVars, name) {
+	if slices.Contains(configfile.ForbiddenEnvVars, name) {
 		return "", errf(422, "environment variable %s cannot be referenced from config files", name)
 	}
 	if doc != nil && doc.ApplyEnv[name] != "" {

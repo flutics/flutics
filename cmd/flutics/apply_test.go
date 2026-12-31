@@ -111,6 +111,7 @@ func TestApplyConfigSendsLocalEnv(t *testing.T) {
 	t.Setenv("CRM_API_KEY", "placeholder-local")
 	t.Setenv("CRM_UNSET", "")
 	t.Setenv("CRM_OTHER", "placeholder-not-in-file")
+	t.Setenv("DATABASE_URL", "placeholder-forbidden")
 	var body map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		json.NewDecoder(r.Body).Decode(&body)
@@ -123,7 +124,7 @@ func TestApplyConfigSendsLocalEnv(t *testing.T) {
 		t.Fatal(err)
 	}
 	file := filepath.Join(dir, "flutics.config.yaml")
-	yaml := "apiVersion: flutics/v1\nsecrets:\n  - name: crm\n    value: { from_env: CRM_API_KEY }\n  - name: other\n    value: { from_env: CRM_UNSET }\n"
+	yaml := "apiVersion: flutics/v1\nsecrets:\n  - name: crm\n    value: { from_env: CRM_API_KEY }\n  - name: other\n    value: { from_env: CRM_UNSET }\n  - name: db\n    value: { from_env: DATABASE_URL }\n"
 	if err := os.WriteFile(file, []byte(yaml), 0o600); err != nil {
 		t.Fatal(err)
 	}

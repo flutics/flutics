@@ -313,6 +313,31 @@ groups:
 	}
 }
 
+func TestConfigApplyChecksStoredRolePermissions(t *testing.T) {
+	e := setup(t)
+	var out struct {
+		Token string `json:"token"`
+	}
+	scopes := []string{rbac.WorkspacesUpdate, rbac.GroupsCreate, rbac.GroupsUpdate}
+	if st := e.login("owner").do("POST", "/api/v1/workspaces/ws-a/service-tokens", map[string]any{"name": "groups", "scopes": scopes}, &out); st != 201 {
+		t.Fatalf("create token: %d", st)
+	}
+	token := e.anon()
+	token.bearer = out.Token
+	doc := `apiVersion: flutics/v1
+roles:
+  - name: Admin
+groups:
+  - name: by-name-only
+    roles: [Admin]
+`
+	for _, dryRun := range []bool{true, false} {
+		if st := token.do("POST", "/api/v1/workspaces/ws-a/config/apply", map[string]any{"yaml": doc, "dry_run": dryRun}, nil); st != 403 {
+			t.Fatalf("role listed by name only, dry_run=%v: want 403, got %d", dryRun, st)
+		}
+	}
+}
+
 func TestServiceTokenScopesConfigApply(t *testing.T) {
 	e := setup(t)
 	owner := e.login("owner")

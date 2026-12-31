@@ -58,12 +58,16 @@ func (d *Document) EnvVarNames() []string {
 	return names
 }
 
+// ForbiddenEnvVars are never accepted, whoever sends the value: a config file
+// has no reason to name them.
+var ForbiddenEnvVars = []string{"DATABASE_URL", "FLUTICS_SECRET", "FLUTICS_CELL_MASTER_KEY"}
+
 // FilterApplyEnv keeps only non-empty values for from_env names declared in the document.
 func (d *Document) FilterApplyEnv(in map[string]string) {
-	d.ApplyEnv = nil
-	if d == nil || len(in) == 0 {
+	if d == nil {
 		return
 	}
+	d.ApplyEnv = nil
 	allowed := map[string]bool{}
 	for _, n := range d.EnvVarNames() {
 		allowed[n] = true

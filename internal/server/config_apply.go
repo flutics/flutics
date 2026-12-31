@@ -119,14 +119,14 @@ func (s *Server) checkConfigPermissions(c *Ctx, doc *configfile.Document) error 
 	}
 	for _, g := range changing {
 		for _, name := range g.Roles {
+			// The stored role wins: apply never changes an existing role, and the
+			// file may list it by name only, without its permissions.
 			key := strings.ToLower(name)
 			perms, ok := fileRoles[key]
-			if !ok {
-				r := byName[key]
-				if r == nil {
-					return &core.Error{Status: 422, Msg: "unknown role " + name}
-				}
+			if r := byName[key]; r != nil {
 				perms = r.Permissions
+			} else if !ok {
+				return &core.Error{Status: 422, Msg: "unknown role " + name}
 			}
 			for _, p := range perms {
 				if !c.Perms.Has(p) {

@@ -423,10 +423,11 @@ flutics tokens revoke TOKEN_ID --workspace main
 | Command | Scopes |
 | --- | --- |
 | `flutics infra plan`, `flutics infra apply`, `flutics apply` | `workspaces:update` |
-| the same, when the file changes an existing group | also `groups:update` |
+| the same, when the file changes an existing group | also `groups:update` and every permission in the roles the group already has |
 | the same, when the file adds a group | also `groups:create` (and `groups:update` if it has roles) |
 | the same, when the file defines roles or gives a group a role | also every permission in those roles |
 | `flutics infra import` | `workspaces:read`, `workspaces:update` and `groups:update` (the file lists member emails) |
+| `platform.yaml`, or any of these with `--instance` | `instance:admin` |
 | `flutics publish` | `apps:create` for a new app, `apps:update` for an existing one |
 
 A GitHub Actions step, with the URL, the token and any value the file reads with
@@ -439,6 +440,7 @@ A GitHub Actions step, with the URL, the token and any value the file reads with
   env:
     FLUTICS_URL: ${{ secrets.FLUTICS_URL }}
     FLUTICS_TOKEN: ${{ secrets.FLUTICS_TOKEN }}
+    FLUTICS_WORKSPACE: main
     CRM_API_KEY: ${{ secrets.CRM_API_KEY }}
 ```
 
