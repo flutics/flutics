@@ -15,7 +15,7 @@ Applied from one file (`flutics.config.yaml` by default):
 | `groups` | `name`, `description`, `roles[]` (names), `members[]` (emails), `source`, `external_id` | Matched by slug. Members must already be workspace members (users are provisioned by SCIM/SSO, not here). `source: scim` and `external_id` are informational provenance markers emitted by import; apply does not set or change directory ownership from file values. |
 | `settings` | `agent.{enabled,writes,confirm_destructive,budget_per_hour}`, `sharing_enabled` | Only keys present in the file are applied. |
 | `connections` | `name` (instance connection name), `alias`, `require_group`, `allowed_roles[]`, `enabled` | Enables/disables an existing instance connection for the workspace. Credentials are never in the file: connection *definitions* stay in **Settings → Instance → Connections** and the vault. |
-| `secrets` | `name`, `kind`, `description`, `apps_may_use`, `value.from_env` | Declares a workspace secret and where its **value** comes from. The file never carries a value: `value: {from_env: SNOWFLAKE_PASSWORD}` names an environment variable that `apply` reads on the server when that exact name is listed in `FLUTICS_CONFIG_ENV_ALLOWLIST` (default none; the variable must also be present in the server process). On hosted cells, `from_env` is refused — set the value under **Settings → Secrets** instead. When allowed, the supplied value is compared by hash with the stored secret — equal is a noop, different rotates it, and an unset or empty variable is a warning that leaves the stored value untouched. Plain-text `value:` is rejected by the parser. |
+| `secrets` | `name`, `kind`, `description`, `apps_may_use`, `value.from_env` | Declares a workspace secret and where its **value** comes from. The file never carries a value: `value: {from_env: SNOWFLAKE_PASSWORD}` names an environment variable. `flutics apply` and `flutics infra plan/apply` read each referenced name from the **CLI environment** and send non-empty values in the apply request; that value is used even on hosted cells. Self-hosted servers may still read allowlisted names from `FLUTICS_CONFIG_ENV_ALLOWLIST` (default none) in the server process when the CLI did not supply a value. Certain platform variable names are always refused. When a value is available, it is compared by hash with the stored secret — equal is a noop, different rotates it, and an unset or empty variable is a warning that leaves the stored value untouched. Plain-text `value:` is rejected by the parser. |
 
 Instance scope (`flutics apply --instance`, or `platform.yaml` in a config
 directory) covers `branding.{company_name,primary_color,primary_color_dark}` and
@@ -23,7 +23,7 @@ directory) covers `branding.{company_name,primary_color,primary_color_dark}` and
 
 | Kind | Fields | Notes |
 | --- | --- | --- |
-| `identity.oidc` | `issuer`, `client_id`, `client_secret.from_env`, `enabled`, `jit`, `require_sso`, `groups_claim` | The one provider for every workspace. Pointers mean an absent key keeps the stored value. The client secret is a `from_env` pointer, exactly like workspace secrets, with the same `FLUTICS_CONFIG_ENV_ALLOWLIST` and hosted-cell rules; a plain-text value is rejected, and an unset variable (when allowed) is a warning that leaves the stored secret untouched. |
+| `identity.oidc` | `issuer`, `client_id`, `client_secret.from_env`, `enabled`, `jit`, `require_sso`, `groups_claim` | The one provider for every workspace. Pointers mean an absent key keeps the stored value. The client secret is a `from_env` pointer, exactly like workspace secrets: the CLI may supply the value in the apply request; self-hosted servers otherwise use `FLUTICS_CONFIG_ENV_ALLOWLIST`; a plain-text value is rejected, and an unset variable is a warning that leaves the stored secret untouched. |
 | `identity.sso_email_domains` | list, or one comma/space-separated string | Drives sign-in discovery. An absent key keeps the stored domains; `[]` clears them. |
 | `identity.mappings` | `group`, `workspace`, `role` | IdP group → workspace role rules. The list is declarative: removing a rule revokes what it granted (and nothing it did not). An absent `mappings` key keeps the stored rules; `mappings: []` removes them. Unknown workspace or role is `422`, including during `--dry-run`. |
 
@@ -48,8 +48,12 @@ revokes what that rule granted.
 ```
 POST /api/v1/workspaces/{ws}/config/apply     User (session or PAT), workspaces:update
 POST /api/v1/admin/config/apply               User (session or PAT), instance admin
-Body: {"yaml": "<file text>", "dry_run": false}
+Body: {"yaml": "<file text>", "dry_run": false, "env": {"SNOWFLAKE_PASSWORD": "…"}}
 ```
+
+`env` is optional. The CLI fills it from its own environment, for the `from_env`
+names in the file only; MCP tools never send it. The server ignores names the
+file does not declare, and never logs a value or shows it in a plan.
 
 Response:
 

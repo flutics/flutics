@@ -17,23 +17,31 @@ func (s *Service) BackfillOrgDEKs(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer rows.Close()
-	n := 0
+	var ids []org.ID
 	for rows.Next() {
 		var id uuid.UUID
 		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		ids = append(ids, org.ID(id))
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, oid := range ids {
+		octx := org.WithContext(sys, oid)
+		if err := s.EnsureOrgDEK(octx, oid); err != nil {
 			return n, err
 		}
-		oid := org.ID(id)
-		if err := s.EnsureOrgDEK(sys, oid); err != nil {
-			return n, err
-		}
-		if _, err := s.resealOrgSecrets(sys, oid); err != nil {
+		if _, err := s.resealOrgSecrets(octx, oid); err != nil {
 			return n, err
 		}
 		n++
 	}
-	return n, rows.Err()
+	return n, nil
 }
 
 func (s *Service) resealOrgSecrets(ctx context.Context, oid org.ID) (int, error) {

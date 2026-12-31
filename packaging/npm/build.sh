@@ -73,6 +73,9 @@ for bin in flutics flutics-server; do
   mkdir -p "$dir/bin"
   cp "$root/$bin/bin/"*.js "$dir/bin/"
   cp "$license" "$dir/LICENSE"
+  if [ -f "$root/$bin/README.md" ]; then
+    cp "$root/$bin/README.md" "$dir/README.md"
+  fi
   sed "s/\"0.0.0\"/\"$version\"/" "$root/$bin/package.json" > "$dir/package.json"
   (cd "$dir" && pack)
 done

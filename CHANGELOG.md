@@ -4,12 +4,14 @@
 
 ### Added
 - **Sharing:** validate and publish warn when a query lets every user of an app read an export shared with that app.
+- **Config files:** `flutics apply` and `flutics infra` read `from_env` variables on the machine that runs the CLI and send the values with the request. This also works on hosted workspaces. The MCP `apply_config` tool never sends variables.
 
 ### Changed
 - **Publish:** app SQL may call a reviewed list of standard Postgres functions, the `flutics_rt` helpers and functions the app creates in its own `hooks`, `migrate` or `post_migrate` SQL. Other functions are refused at validate and publish. Installed apps keep running unchanged until their next publish.
 
 ### Security
 - **Publish:** each app gets an owner role (`app_<id>_own`) that owns its tables, sequences and functions. Generated DDL, `hooks`, `migrate` and `post_migrate` SQL run as that role instead of the server's role, so an app's publish SQL reaches only its own schema and the exports it may import. Existing apps move on their next publish, or all at once with `flutics-server -repair`.
+- **Config files:** when a file gives a group an existing role, the caller must hold that role's stored permissions, also when the file lists the role by name only.
 - **Go dependencies updated:** `x/net`, `x/crypto`, `go-jose`, `grpc`, OpenTelemetry and `pgx` move to versions without known vulnerabilities. The released CLI binaries are built with Go 1.27.5 instead of 1.27.0, which fixes 20 standard-library vulnerabilities (the Docker images already used it). CI now fails on known Go vulnerabilities and on high-severity npm ones.
 
 ### Fixed
@@ -17,6 +19,8 @@
 - **Repair:** `flutics-server -repair` covers every organization on a hosted cell.
 - **Publish:** two publishes at the same time no longer fail with "tuple concurrently updated"; the affected one is retried.
 - **Publish:** the change summary lists real changes only, and the CLI prints "no changes" when there are none. Unchanged column defaults are no longer reported as `set_default`.
+- **Hosted cells:** the server creates missing organization encryption keys at startup instead of stopping on row-level security.
+- **Config files:** a service token needs `groups:update` only when the file changes a group, not when it mentions one. `DATABASE_URL`, `FLUTICS_SECRET` and `FLUTICS_CELL_MASTER_KEY` are always refused in `from_env`.
 
 ## 1.15.1 — 2026-12-31
 

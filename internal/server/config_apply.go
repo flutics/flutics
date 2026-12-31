@@ -11,8 +11,9 @@ import (
 )
 
 type applyConfigRequest struct {
-	YAML   string `json:"yaml"`
-	DryRun bool   `json:"dry_run"`
+	YAML   string            `json:"yaml"`
+	DryRun bool              `json:"dry_run"`
+	Env    map[string]string `json:"env,omitempty"`
 }
 
 func (s *Server) applyWorkspaceConfig(c *Ctx) error {
@@ -27,6 +28,7 @@ func (s *Server) applyWorkspaceConfig(c *Ctx) error {
 	if doc.Workspace != "" && doc.Workspace != c.WS.Slug {
 		return &core.Error{Status: 422, Msg: fmt.Sprintf("configured workspace %s does not match %s", doc.Workspace, c.WS.Slug)}
 	}
+	doc.FilterApplyEnv(in.Env)
 	if err := s.checkConfigPermissions(c, doc); err != nil {
 		return err
 	}
@@ -60,6 +62,18 @@ func (s *Server) checkConfigPermissions(c *Ctx, doc *configfile.Document) error 
 		return nil
 	}
 
+	// A group the file only mentions needs no group permission.
+	unchanged := s.Svc.UnchangedGroups(c.R.Context(), c.WS.ID, doc)
+	var changing []configfile.Group
+	for _, g := range doc.Groups {
+		if !unchanged[g.Name] {
+			changing = append(changing, g)
+		}
+	}
+	if len(changing) == 0 {
+		return nil
+	}
+
 	groups, err := s.Svc.ListGroups(c.R.Context(), c.WS.ID)
 	if err != nil {
 		return err
@@ -69,7 +83,7 @@ func (s *Server) checkConfigPermissions(c *Ctx, doc *configfile.Document) error 
 		bySlug[g.Slug] = g
 		bySlug[strings.ToLower(g.Name)] = g
 	}
-	for _, g := range doc.Groups {
+	for _, g := range changing {
 		cur := bySlug[core.Slugify(g.Name)]
 		if cur == nil {
 			cur = bySlug[strings.ToLower(g.Name)]
@@ -103,16 +117,16 @@ func (s *Server) checkConfigPermissions(c *Ctx, doc *configfile.Document) error 
 	for _, r := range roles {
 		byName[strings.ToLower(r.Name)] = r
 	}
-	for _, g := range doc.Groups {
+	for _, g := range changing {
 		for _, name := range g.Roles {
+			// The stored role wins: apply never changes an existing role, and the
+			// file may list it by name only, without its permissions.
 			key := strings.ToLower(name)
 			perms, ok := fileRoles[key]
-			if !ok {
-				r := byName[key]
-				if r == nil {
-					return &core.Error{Status: 422, Msg: "unknown role " + name}
-				}
+			if r := byName[key]; r != nil {
 				perms = r.Permissions
+			} else if !ok {
+				return &core.Error{Status: 422, Msg: "unknown role " + name}
 			}
 			for _, p := range perms {
 				if !c.Perms.Has(p) {
@@ -136,6 +150,7 @@ func (s *Server) applyInstanceConfig(c *Ctx) error {
 	if len(doc.Roles) > 0 || len(doc.Groups) > 0 || doc.Settings != nil || len(doc.Connections) > 0 || doc.Workspace != "" {
 		return &core.Error{Status: 400, Msg: "instance config accepts only apiVersion, branding and identity"}
 	}
+	doc.FilterApplyEnv(in.Env)
 
 	cur, err := s.Svc.GetInstanceBranding(c.R.Context())
 	if err != nil {
@@ -157,7 +172,7 @@ func (s *Server) applyInstanceConfig(c *Ctx) error {
 			next.PrimaryColorDark = *v
 		}
 	}
-	identityChanges, identityWarnings, err := s.Svc.PlanInstanceIdentity(c.R.Context(), doc.Identity)
+	identityChanges, identityWarnings, err := s.Svc.PlanInstanceIdentity(c.R.Context(), doc)
 	if err != nil {
 		return err
 	}

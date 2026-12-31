@@ -420,9 +420,32 @@ flutics tokens list --workspace main
 flutics tokens revoke TOKEN_ID --workspace main
 ```
 
-`flutics infra plan` and `flutics infra apply --auto-approve` need both
-`workspaces:read` and `workspaces:update`. Service-token permissions are exactly
-the listed scopes; the creator's roles are never inherited. The matching API is
+| Command | Scopes |
+| --- | --- |
+| `flutics infra plan`, `flutics infra apply`, `flutics apply` | `workspaces:update` |
+| the same, when the file changes an existing group | also `groups:update` and every permission in the roles the group already has |
+| the same, when the file adds a group | also `groups:create` (and `groups:update` if it has roles) |
+| the same, when the file defines roles or gives a group a role | also every permission in those roles |
+| `flutics infra import` | `workspaces:read`, `workspaces:update` and `groups:update` (the file lists member emails) |
+| `platform.yaml`, or any of these with `--instance` | `instance:admin` |
+| `flutics publish` | `apps:create` for a new app, `apps:update` for an existing one |
+
+A GitHub Actions step, with the URL, the token and any value the file reads with
+`from_env` stored as repository secrets:
+
+```yaml
+- run: |
+    npm install -g flutics
+    flutics infra apply --auto-approve
+  env:
+    FLUTICS_URL: ${{ secrets.FLUTICS_URL }}
+    FLUTICS_TOKEN: ${{ secrets.FLUTICS_TOKEN }}
+    FLUTICS_WORKSPACE: main
+    CRM_API_KEY: ${{ secrets.CRM_API_KEY }}
+```
+
+Service-token permissions are exactly the listed scopes; the creator's roles are
+never inherited. The matching API is
 `GET|POST /api/v1/workspaces/{ws}/service-tokens` and
 `DELETE /api/v1/workspaces/{ws}/service-tokens/{id}` (browser session and
 `workspaces:update`). A service token has no user, so it cannot run app queries
@@ -435,9 +458,10 @@ served at `GET /api/v1/manifest/schema`.
 ### Building apps
 
 Use the [agent skills](skills/README.md) to scaffold, wire,
-validate and publish apps (CLI or MCP). With `FLUTICS_SEED=true`, the dev seed
-creates the Acme org, workspaces, users and groups only; publish your own apps
-into **Acme Sales** to try them in the shell.
+validate and publish apps (CLI or MCP). `flutics init` writes
+`src/flutics-env.d.ts` with the types of `@flutics/sdk`; the SDK is part of the
+server and is not on npm. With `FLUTICS_SEED=true`, the dev seed creates the Acme org, workspaces, users and groups only; publish your
+own apps into **Acme Sales** to try them in the shell.
 
 ### Localization
 
@@ -1897,7 +1921,7 @@ Settings. Upgrade every instance before rotating.
 | `FLUTICS_OIDC_ISSUER`, `FLUTICS_OIDC_CLIENT_ID`, `FLUTICS_OIDC_CLIENT_SECRET` | bootstrap SSO provider when no instance provider is stored (instance and per-workspace SSO can also be configured in Settings or `platform.yaml`) |
 | `FLUTICS_WEBHOOK_ALLOWLIST` | bootstrap hosts `call_webhook` may reach (unioned with Settings → Allowlists; read-only in the UI) |
 | `FLUTICS_EGRESS_ALLOWLIST` | bootstrap outbound hosts; when the effective egress list is non-empty, `call_webhook` must match it too |
-| `FLUTICS_CONFIG_ENV_ALLOWLIST` | comma-separated exact environment variable names that workspace and instance config files may read via `from_env` (default none); each listed name must also be set in the server container. Refused on hosted cells. |
+| `FLUTICS_CONFIG_ENV_ALLOWLIST` | comma-separated exact environment variable names that self-hosted config `apply` may read from the **server** environment when the CLI did not send a value (default none). `flutics apply` / `flutics infra` read `from_env` on the machine running the CLI and send values in the apply request. |
 | `FLUTICS_WEBHOOK_MAX_BODY_BYTES` | `5242880` (5 MiB; max 32 MiB) response body returned by `call_webhook` |
 | `FLUTICS_SECRET_<NAME>` | signing key for `request.sign` in webhook actions when the app does not declare that secret; ignored on hosted cells |
 | `FLUTICS_WEBHOOK_SIGNING_SECRET` | default HMAC secret for `call_webhook` requests |

@@ -395,13 +395,17 @@ func (c *Client) Validate(w string, manifest []byte) (map[string]any, error) {
 }
 
 // ApplyConfig applies a flutics.config.yaml document to a workspace or the instance.
-func (c *Client) ApplyConfig(w, yamlText string, dryRun, instance bool) (map[string]any, error) {
+func (c *Client) ApplyConfig(w, yamlText string, env map[string]string, dryRun, instance bool) (map[string]any, error) {
 	path := "/api/v1/admin/config/apply"
 	if !instance {
 		path = ws(w) + "/config/apply"
 	}
+	body := map[string]any{"yaml": yamlText, "dry_run": dryRun}
+	if len(env) > 0 {
+		body["env"] = env
+	}
 	var out map[string]any
-	return out, c.Do("POST", path, map[string]any{"yaml": yamlText, "dry_run": dryRun}, &out)
+	return out, c.Do("POST", path, body, &out)
 }
 
 // ExportConfig returns the current workspace or instance state as a flutics/v1

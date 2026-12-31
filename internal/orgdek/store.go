@@ -79,6 +79,7 @@ func (s *Store) ByKeyID(ctx context.Context, oid org.ID, kid uint32) ([32]byte, 
 
 // Ensure inserts a current DEK for the org when missing.
 func (s *Store) Ensure(ctx context.Context, oid org.ID) (uuid.UUID, error) {
+	ctx = org.WithContext(ctx, oid)
 	_, _, err := s.Current(ctx, oid)
 	if err == nil {
 		return uuid.Nil, nil

@@ -1,6 +1,7 @@
 package scaffold_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/flutics/flutics/internal/manifest"
@@ -26,5 +27,12 @@ func TestScaffoldManifestValidatesClean(t *testing.T) {
 	}
 	if len(r.Warnings) != 0 {
 		t.Fatalf("warnings: %v", r.Warnings)
+	}
+	typings, ok := files["src/flutics-env.d.ts"]
+	if !ok {
+		t.Fatal("missing src/flutics-env.d.ts")
+	}
+	if !strings.Contains(typings, "declare module '@flutics/sdk'") {
+		t.Fatal("scaffold should declare @flutics/sdk types")
 	}
 }

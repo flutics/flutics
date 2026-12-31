@@ -111,6 +111,37 @@ func TestRewrapKEK(t *testing.T) {
 	}
 }
 
+func TestBackfillOrgDEKsNewOrgUnderRLS(t *testing.T) {
+	setCellKEK(t)
+	pool, cfg, st := testdb.Open(t, "org_dek_backfill_rls")
+	cfg.Cell.Mode = true
+	kek, _ := orgdek.LoadKEK()
+	cfg.Cell.KEK = kek
+	cfg.Cell.KEKConfigured = true
+	s := New(pool, st, cfg)
+	sys := org.WithSystem(context.Background())
+	testdb.AssertNonSuperuser(t, pool, sys)
+	orgB, _ := org.ParseID("00000000-0000-0000-0000-000000000099")
+	if _, err := pool.Exec(sys, `insert into flutics.orgs (id, slug, name, status) values ($1,'rls-org','RLS Org','active') on conflict do nothing`, orgB.String()); err != nil {
+		t.Fatal(err)
+	}
+	n, err := s.BackfillOrgDEKs(sys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n < 1 {
+		t.Fatalf("backfill orgs: %d", n)
+	}
+	var count int
+	octx := org.WithContext(sys, orgB)
+	if err := pool.QueryRow(octx, `select count(*) from flutics.org_deks where org_id = $1::uuid`, orgB.String()).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("org dek rows: %d", count)
+	}
+}
+
 func TestCellWithoutKEKFailsWrap(t *testing.T) {
 	t.Setenv("FLUTICS_CELL_MODE", "true")
 	t.Setenv("FLUTICS_CELL_BASE_DOMAIN", "cells.example.com")

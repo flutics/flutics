@@ -104,3 +104,40 @@ func TestPrintPublishNoChangesOnlyOnSuccess(t *testing.T) {
 		t.Fatalf("unchanged publish printed %q", out)
 	}
 }
+
+func TestApplyConfigSendsLocalEnv(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("FLUTICS_CONFIG_DIR", dir)
+	t.Setenv("CRM_API_KEY", "placeholder-local")
+	t.Setenv("CRM_UNSET", "")
+	t.Setenv("CRM_OTHER", "placeholder-not-in-file")
+	t.Setenv("DATABASE_URL", "placeholder-forbidden")
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		json.NewDecoder(r.Body).Decode(&body)
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"ok":true,"changes":[]}`)
+	}))
+	defer srv.Close()
+	cfg := &client.Config{URL: srv.URL, Token: "t", Workspace: "ws-a"}
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "flutics.config.yaml")
+	yaml := "apiVersion: flutics/v1\nsecrets:\n  - name: crm\n    value: { from_env: CRM_API_KEY }\n  - name: other\n    value: { from_env: CRM_UNSET }\n  - name: db\n    value: { from_env: DATABASE_URL }\n"
+	if err := os.WriteFile(file, []byte(yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out := capture(func() {
+		if err := applyConfig([]string{file}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	env, _ := body["env"].(map[string]any)
+	if len(env) != 1 || env["CRM_API_KEY"] != "placeholder-local" {
+		t.Fatalf("env sent: %v", body["env"])
+	}
+	if strings.Contains(out, "placeholder-local") {
+		t.Fatalf("output shows the value: %q", out)
+	}
+}
