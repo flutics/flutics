@@ -559,6 +559,9 @@ func (s *Service) RunAction(ctx context.Context, appID, actionID string, args ma
 	if err := s.CheckRuntimeAccess(ctx, appID, id.UserID, rt.M, aud, id, "", actionID); err != nil {
 		return nil, err
 	}
+	if err := checkActionRequire(a, id); err != nil {
+		return nil, err
+	}
 	rlKey := "a:" + runtimeRateKey(ctx, id, appID, actionID)
 	if err := s.rateLimit(ctx, rlKey, a.RateLimit); err != nil {
 		return nil, err
@@ -663,6 +666,16 @@ func (s *Service) auditImportedActionCall(ctx context.Context, rt *appRuntime, r
 	s.Audit(ctx, rt.WorkspaceID, actorID, "", "action.import_call", target, meta)
 }
 
+// identityInWorkspace is id with the groups it has in workspace to.
+func (s *Service) identityInWorkspace(ctx context.Context, id *Identity, from, to string) *Identity {
+	if from != to {
+		if li, err := s.LoadIdentity(ctx, id.UserID, to); err == nil {
+			return li
+		}
+	}
+	return id
+}
+
 func (s *Service) runImportedActionInner(ctx context.Context, rt *appRuntime, ref string, args map[string]any, id *Identity, start time.Time, opts *ActionRunOpts) (*Result, error) {
 	declared := false
 	for _, im := range rt.M.Imports {
@@ -703,20 +716,31 @@ func (s *Service) runImportedActionInner(ctx context.Context, rt *appRuntime, re
 	if err != nil {
 		return nil, err
 	}
+	// The exporter's action runs under the exporter's role; the end user's RLS applies.
+	idInExporter := s.identityInWorkspace(ctx, id, rt.WorkspaceID, ex.WorkspaceID)
+	act := exrt.M.Action(a.ID)
+	if err := checkActionRequire(act, idInExporter); err != nil {
+		return nil, err
+	}
 	if err := s.rateLimit(ctx, "a:"+ex.ID+":"+a.ID+":"+rt.AppID+":"+id.UserID, a.RateLimit); err != nil {
 		return nil, err
 	}
-	// The exporter's action runs under the exporter's role; the end user's RLS applies.
-	idInExporter := id
-	if ex.WorkspaceID != rt.WorkspaceID {
-		if li, err := s.LoadIdentity(ctx, id.UserID, ex.WorkspaceID); err == nil {
-			idInExporter = li
-		}
-	}
-	act := exrt.M.Action(a.ID)
 	idemKey := ""
 	if opts != nil {
 		idemKey = strings.TrimSpace(opts.IdempotencyKey)
+	}
+	if idemKey != "" {
+		// Keys are unique per exporter action: two importing apps must not share one.
+		idemKey = rt.AppID + ":" + idemKey
+		var done bool
+		var res *Result
+		res, done, err = s.checkIdempotency(ctx, ex.ID, act.ID, idemKey, hashActionArgs(args))
+		if done || err != nil {
+			if res != nil {
+				res.Ms = float64(time.Since(start).Microseconds()) / 1000
+			}
+			return res, err
+		}
 	}
 	var res *Result
 	if act.Kind == "transaction" {

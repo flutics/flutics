@@ -912,7 +912,10 @@ triggers). Failed assertions return HTTP 422 with a stable
 `{"error":{"code","message"}}` (for example `403 forbidden` when RLS blocks an
 update but the row exists, `404 not_found` when it does not; constraint
 violations are `409 conflict` or `422 unprocessable_entity`). Optional
-`require:` names a workspace group (same slugs as `has_group()`). `sequences:` declares gap-free
+`require:` on any action kind limits callers to a workspace group slug (same as
+`has_group()`), including imports (checked with the caller's groups in the
+exporter workspace), schedules, event subscriptions, queue delivery, and CSV
+import—not only transactions. `sequences:` declares gap-free
 numbering masks (`INV-{0000}`). An optional `audit:` block writes a
 custom event type to the transactional outbox in the same commit. Pass
 `Idempotency-Key` on `POST …/actions/{id}` to replay a completed run

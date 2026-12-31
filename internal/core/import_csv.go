@@ -85,8 +85,8 @@ func (s *Service) ImportCSV(ctx context.Context, appID, table string, src io.Rea
 	if err := CheckTableAccess(id, t); err != nil {
 		return nil, err
 	}
-	if act.Require != "" && !identityHasGroup(id, act.Require) {
-		return nil, errf(403, "missing required group %s", act.Require)
+	if err := checkActionRequire(act, id); err != nil {
+		return nil, err
 	}
 	if err := s.rateLimit(ctx, "a:"+runtimeRateKey(ctx, id, appID, act.ID), act.RateLimit); err != nil {
 		return nil, err

@@ -124,7 +124,7 @@ func TestEmailAttachmentConcurrentConsume(t *testing.T) {
 	ctx := context.Background()
 	pr, err := f.publish(t, f.wsA, f.owner, fileMailApp)
 	must(t, err)
-	policy, err := f.s.UploadPolicyFor(ctx, pr.App.ID, "send", "doc")
+	policy, err := f.s.UploadPolicyFor(ctx, pr.App.ID, "send", "doc", f.ident(t, f.owner, f.wsA))
 	must(t, err)
 	upID, err := f.s.StageUpload(ctx, pr.App.ID, "send", "doc", "x.txt", "text/plain", strings.NewReader("data"), policy, f.ident(t, f.owner, f.wsA))
 	must(t, err)
