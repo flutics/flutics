@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## 1.17.0 — 2026-12-31
+## 1.17.0 — 2027-01-01
 
 ### Changed
 - **`flutics init`:** default app uses a decision-queue UI (summary metrics, status filter, list with drawer) on an items table with owner, status and due date. The app-builder skill adds [`design.md`](skills/flutics-app-builder/design.md) for screen layout patterns.
