@@ -23,10 +23,17 @@ func warnOpenImport(vr *manifest.Result, exporter *manifest.Manifest, app string
 	if e.Kind != "view" || e.Visibility == manifest.Public || userCheckRe.MatchString(e.SQL) {
 		return
 	}
+	checked := false
 	for _, t := range exporter.Tables {
-		if userCheckRe.MatchString(t.RLS.Select) && (t.Name == e.Name || mentions(e.SQL, t.Name)) {
-			return
+		if t.Name != e.Name && !mentions(e.SQL, t.Name) {
+			continue
 		}
+		if checked = userCheckRe.MatchString(t.RLS.Select); !checked {
+			break // one open table is enough to leak
+		}
+	}
+	if checked {
+		return
 	}
 	var open []string
 	for id, q := range vr.Compiled.Queries {

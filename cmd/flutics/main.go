@@ -671,7 +671,7 @@ func doPublish(c *client.Client, cfg *client.Config, w, dir string, opts client.
 	start := time.Now()
 	res, err := c.Publish(w, dir, opts)
 	if res != nil {
-		printPublish(res, opts.DryRun)
+		printPublish(res, opts.DryRun, err != nil)
 	}
 	if err != nil {
 		return err
@@ -696,12 +696,14 @@ func doPublish(c *client.Client, cfg *client.Config, w, dir string, opts client.
 	return nil
 }
 
-func printPublish(res map[string]any, dry bool) {
+func printPublish(res map[string]any, dry, failed bool) {
 	if v, ok := res["validation"].(map[string]any); ok {
 		printIssues(v)
 	}
 	if s, ok := res["summary"].([]any); ok && len(s) == 0 {
-		fmt.Println("no changes")
+		if !failed { // a refused publish has an empty summary too
+			fmt.Println("no changes")
+		}
 	} else if ok {
 		label := "Changes"
 		if dry || res["applied"] != true {

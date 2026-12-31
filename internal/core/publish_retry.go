@@ -26,7 +26,7 @@ func retryCatalogConflict(ctx context.Context, f func(last bool) error) error {
 		}
 		select {
 		case <-ctx.Done():
-			return err
+			return ctx.Err()
 		case <-time.After(time.Duration(10*try+int(time.Now().UnixNano()%30)) * time.Millisecond):
 		}
 	}

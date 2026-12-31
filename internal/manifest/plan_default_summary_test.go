@@ -15,6 +15,7 @@ tables:
   items:
     columns:
       qty: { type: int, default: 3 }
+      big: { type: int, default: 5000000 }
       price: { type: number, default: 1.5 }
       active: { type: boolean, default: true }
       label: { type: text, default: "x" }

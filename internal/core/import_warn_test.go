@@ -14,6 +14,9 @@ tables:
   deals:
     columns: { title: { type: text }, owner_id: { type: user } }
     rls: { select: "RLS", insert: "true" }
+  notes:
+    columns: { body: { type: text } }
+    rls: { select: "true" }
 exports:
   - { name: deals_v1, visibility: VIS, share_with: ["app:reader"], sql: "SQL", columns: { id: { type: uuid }, title: { type: text } } }
 `
@@ -36,6 +39,7 @@ queries:
 		"require on query":  {"true", "protected", plain, "select title from deals_v1\"\n    require: \"sales", false},
 		"checked in export": {"true", "protected", plain + " where owner_id = current_user_id()", "select title from deals_v1", false},
 		"checked in rls":    {"owner_id = current_user_id()", "protected", plain, "select title from deals_v1", false},
+		"one open table":    {"owner_id = current_user_id()", "protected", "select n.id, n.body as title from notes n join deals d on true", "select title from deals_v1", true},
 		"public export":     {"true", "public", plain, "select title from deals_v1", false},
 		"import not read":   {"true", "protected", plain, "select 1 as deals_v10", false},
 	} {
