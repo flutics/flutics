@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.15.1 — 2026-12-31
+
 ### Security
 
 - **`from_env` in config files is limited to names the operator allows:** workspace and instance config documents read an environment variable only when its exact name is in the new `FLUTICS_CONFIG_ENV_ALLOWLIST` (default none); any other name is refused before anything is written. Hosted cells refuse `from_env` always, and no longer use `FLUTICS_SECRET_<NAME>` for `request.sign`. **Self-hosted installs that use `from_env` must set the allowlist before upgrading.** An instance export names `FLUTICS_OIDC_CLIENT_SECRET` only when it is allowed.
