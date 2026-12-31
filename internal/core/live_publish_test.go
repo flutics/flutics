@@ -28,7 +28,7 @@ func TestPublishRefusesWhatIsNotServed(t *testing.T) {
 	for section, want := range map[string]string{
 		"cache:\n  - { name: rates, ttl: 1m }\n": "needs Redis",
 		"realtime:\n  - { name: news }\n" + table + action +
-			"    publishes: [{ channel: news, sql: \"select null as key, no_such_function() as data\" }]\n": "action add: publish news",
+			"    publishes: [{ channel: news, sql: \"select null as key, no_such_column as data\" }]\n": "action add: publish news",
 		"realtime:\n  - { name: news, authorize: \"select 1 from deals where no_such_column\" }\n" + table: "channel news: authorize",
 	} {
 		_, err := f.publish(t, f.wsA, f.owner, "manifest: 1\nname: Live\nslug: live-app\n"+section)
