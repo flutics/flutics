@@ -29,8 +29,8 @@ RUN VERSION_LDFLAG=""; \
     fi; \
     go build -trimpath -ldflags="-s -w ${VERSION_LDFLAG}" -o /out/flutics-server ./cmd/flutics-server
 
-# 3. Runtime
-FROM alpine:3.21@sha256:2d8a11041a92082ba21e364dec73559ce44f1de69b60fa68315f6d3774e59117
+# 3. Runtime (release.yml builds this stage without cache)
+FROM alpine:3.21@sha256:2d8a11041a92082ba21e364dec73559ce44f1de69b60fa68315f6d3774e59117 AS runtime
 ARG UPDATE_IMAGE=
 RUN apk add --no-cache ca-certificates tzdata postgresql17-client \
  && adduser -D -u 10001 flutics
@@ -38,7 +38,9 @@ WORKDIR /app
 COPY --from=go /out/flutics-server /usr/local/bin/
 COPY --from=web /src/web/dist ./web/dist
 COPY --from=web /src/web/dist-toolchain ./web/dist-toolchain
-RUN mkdir -p /app/data && chown flutics /app/data
+# The pinned base image lags behind Alpine's security fixes.
+RUN apk upgrade --no-cache \
+ && mkdir -p /app/data && chown flutics /app/data
 USER flutics
 ENV FLUTICS_ADDR=:8080 \
     FLUTICS_CONTENT_ADDR=:8081 \

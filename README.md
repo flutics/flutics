@@ -127,8 +127,10 @@ Origin is the source of truth; maintainers cut releases locally (forks may use
 2. Tag the release commit: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 
    The tag triggers [`.github/workflows/release.yml`](.github/workflows/release.yml):
-   it builds the all-in-one image for `linux/amd64`, pushes `X.Y.Z`, `X.Y`, `X`
-   and `latest` to `ghcr.io/<owner>/flutics`, pulls the pushed image back and runs
+   it runs `govulncheck` and `npm audit`, builds the all-in-one image for
+   `linux/amd64`, pushes `X.Y.Z` to `ghcr.io/<owner>/flutics` and scans it with
+   Trivy. A HIGH or CRITICAL finding with a fix stops the run there. A clean image
+   gets the `X.Y`, `X` and `latest` tags; the run then pulls it back, runs
    the Playwright smoke test, then creates the GitHub Release with the matching
    `CHANGELOG.md` section. It also builds `flutics` and `flutics-server` for
    linux, darwin and windows on amd64/arm64 and attaches them with `.sha256`
@@ -245,9 +247,9 @@ base images and GitHub Actions. Runtime Dockerfiles pin base images by digest.
 
 | Workflow | Trigger | What it does |
 | --- | --- | --- |
-| [`go.yml`](.github/workflows/go.yml) | every PR and `main` push | `go vet ./...`, a scan for known Go and npm vulnerabilities, and `scripts/test-db.sh` (every package, test Postgres from `scripts/testpg-up.sh`, fails on database skips) |
+| [`go.yml`](.github/workflows/go.yml) | every PR and `main` push, and weekly (Mondays 06:00 UTC) | `go vet ./...`, a scan for known Go and npm vulnerabilities, and `scripts/test-db.sh` (every package, test Postgres from `scripts/testpg-up.sh`, fails on database skips) |
 | [`migrations.yml`](.github/workflows/migrations.yml) | `internal/db/**` changes | Postgres 16 migration integration and server `-migrate` smoke |
-| [`release.yml`](.github/workflows/release.yml) | `v*` tag or manual dispatch | Server and all-in-one images to GHCR (mirrored to Docker Hub when its secrets exist), smoke-tested after the push; GitHub Release from `CHANGELOG.md` with CLI binaries for all six platforms, plus the npm and PyPI packages |
+| [`release.yml`](.github/workflows/release.yml) | `v*` tag or manual dispatch | `govulncheck` and high-severity npm audit before the image build; server and all-in-one images to GHCR, Trivy scan (HIGH/CRITICAL, fixable only) before the minor, major and `latest` tags move and the image is mirrored to Docker Hub (when its secrets exist); smoke-tested after the push; GitHub Release from `CHANGELOG.md` with CLI binaries for all six platforms, plus the npm and PyPI packages |
 
 `scripts/e2e-docker.sh` signs in to a built image and fails on page or console errors.
 Run it locally after `docker build`; set `FLUTICS_E2E_KEEP=1` to keep the containers
@@ -1124,7 +1126,8 @@ Importers get `SELECT` on the export views only, with end-user RLS still on.
 RLS or the export's SQL checks the user, every user of the importing app can read
 the view through its queries. Limit such a query with `require: finance-team` (a
 workspace group) or a user check such as `has_group('finance-team')` in its SQL.
-Validate and publish warn about queries that have neither.
+Validate and publish warn about queries that have neither and about
+`semantic:` metrics over the import that lack `requires:`.
 Writes across apps go through exported actions, which run under the exporter's
 role and RLS. Grants are stored in `flutics.data_grants`; requests, approvals
 and revocations are shown in the catalog, on the app detail page and on the

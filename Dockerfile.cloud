@@ -11,7 +11,8 @@ COPY internal/ internal/
 RUN go build -trimpath -ldflags="-s -w -X github.com/flutics/flutics/internal/version.Version=${VERSION}" -o /out/flutics-cloud ./cmd/flutics-cloud
 
 FROM alpine:3.21@sha256:2d8a11041a92082ba21e364dec73559ce44f1de69b60fa68315f6d3774e59117
-RUN apk add --no-cache ca-certificates && adduser -D -u 10001 flutics
+# The pinned base image lags behind Alpine's security fixes.
+RUN apk upgrade --no-cache && apk add --no-cache ca-certificates && adduser -D -u 10001 flutics
 COPY --from=go /out/flutics-cloud /usr/local/bin/
 USER flutics
 ENV FLUTICS_CLOUD_ADDR=:8090

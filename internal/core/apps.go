@@ -376,7 +376,7 @@ func (s *Service) publish(ctx context.Context, in PublishInput, last bool) (_ *P
 			return res, errf(422, "import %s.%s: export is private", ref.App, ref.Export)
 		}
 		imports = append(imports, resolved{ref, ex, e})
-		warnOpenImport(vr, em, ref.App, e)
+		warnOpenImport(vr, m, em, ref.App, e)
 	}
 
 	// Columns an aggregate or metric model declares for an import must match
