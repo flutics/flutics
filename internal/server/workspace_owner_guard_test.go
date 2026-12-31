@@ -80,8 +80,15 @@ func TestConcurrentHTTPRemoveBothOwners(t *testing.T) {
 	for st := range statuses {
 		got[st]++
 	}
-	if got[200] != 1 || got[409] != 1 {
-		t.Fatalf("concurrent owner removals: %v want one 200 and one 409", got)
+	// 404 when the losing request arrives after its caller was already removed.
+	if got[200] != 1 || got[409]+got[404] != 1 {
+		t.Fatalf("concurrent owner removals: %v want one 200 and one 409 or 404", got)
+	}
+	var owners int
+	must(t, e.svc.DB.QueryRow(ctx, `select count(*) from flutics.role_bindings where workspace_id = $1 and subject_type = 'user' and role_id = $2`,
+		e.wsA.ID, e.svc.BuiltinRoleID(ctx, "Owner")).Scan(&owners))
+	if owners != 1 {
+		t.Fatalf("owners left: %d want 1", owners)
 	}
 }
 
