@@ -199,32 +199,28 @@ exports:
     sql: select id from items where deleted_at is null
     columns: { id: uuid }
 `
-	imp := func(slug string) string {
-		return "manifest: 1\nname: " + slug + "\nslug: " + slug + "\nimports: [ex-mg.items_v1]\nqueries:\n  - id: q\n    sql: select id from items_v1\n    rate_limit: 10/min\n"
+	imp := func(slug, hook string) string {
+		return "manifest: 1\nname: " + slug + "\nslug: " + slug + "\nimports: [ex-mg.items_v1]\n" + hook + "\nqueries:\n  - id: q\n    sql: select id from items_v1\n    rate_limit: 10/min\n"
 	}
-	granted := func() bool {
-		t.Helper()
-		var ok bool
-		must(t, f.s.DB.QueryRow(ctx, `select exists(select 1 from flutics.apps a
-			join pg_namespace n on n.nspname = 'exports_' || a.schema_name join pg_class c on c.relnamespace = n.oid
-			cross join lateral aclexplode(c.relacl) x
-			where a.slug = 'ex-mg' and c.relname = 'items_v1' and x.grantee = current_user::regrole)`).Scan(&ok))
-		return ok
-	}
+	hook := `tables:
+  scratch:
+    columns: { note: { type: text } }
+    hooks:
+      - "create table {schema}.copy as select * from items_v1"`
 	_, err := f.publish(t, f.wsA, f.owner, ex)
 	must(t, err)
-	_, err = f.publish(t, f.wsA, f.owner, imp("ok-mg"))
+	_, err = f.publishAllowRaw(t, f.wsA, f.owner, imp("ok-mg", hook))
 	must(t, err)
-	_, err = f.publish(t, f.wsA, f.builder, imp("pending-mg"))
+	_, err = f.publish(t, f.wsA, f.builder, imp("pending-mg", ""))
 	must(t, err)
-	if !granted() {
-		t.Fatal("migrator grant lost after a pending importer published")
+	_, err = f.s.Publish(ctx, PublishInput{WorkspaceID: f.wsA.ID, ManifestYAML: []byte(imp("pending-mg", hook)), Bundle: []byte("x"),
+		ActorID: f.builder.ID, Perms: f.perms(t, f.builder, f.wsA), Trigger: "test", MarketplaceVerified: true, AllowRawSQL: true})
+	if err == nil || !strings.Contains(err.Error(), `"items_v1" does not exist`) { // no USAGE on the export schema
+		t.Fatalf("pending importer hook read export: %v", err)
 	}
-	_, err = f.publish(t, f.wsA, f.owner, ex)
+	// A changed hook runs during the migration, before imports are synced.
+	_, err = f.publishAllowRaw(t, f.wsA, f.owner, imp("ok-mg", strings.Replace(hook, "}.copy", "}.copy2", 1)))
 	must(t, err)
-	if !granted() {
-		t.Fatal("migrator grant lost after republish")
-	}
 }
 
 // A cell migrator is a member of app roles without inheriting them: it must
@@ -274,7 +270,7 @@ exports:
 	// Past the gate, a pending importer's hook still cannot read the export.
 	_, err = f.s.Publish(ctx, PublishInput{WorkspaceID: f.wsA.ID, ManifestYAML: []byte(imp("pending-ni", hook("stolen"))), Bundle: []byte("x"),
 		ActorID: f.builder.ID, Perms: f.perms(t, f.builder, f.wsA), Trigger: "test", MarketplaceVerified: true})
-	if err == nil || !strings.Contains(err.Error(), "permission denied") {
+	if err == nil || !strings.Contains(err.Error(), `"items_v1" does not exist`) { // no USAGE on the export schema
 		t.Fatalf("pending importer hook read the export: %v", err)
 	}
 	_, err = f.publish(t, f.wsA, f.builder, imp("pending-ni", ""))

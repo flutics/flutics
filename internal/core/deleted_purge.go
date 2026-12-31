@@ -74,6 +74,17 @@ func (s *Service) purgeSchema(ctx context.Context, schema string) (int64, error)
 		return 0, err
 	}
 	defer tx.Rollback(ctx)
+	owner := schema + "_own"
+	var asOwner bool
+	if err := tx.QueryRow(ctx, `select exists(select 1 from pg_roles where rolname = $1)`, owner).Scan(&asOwner); err != nil {
+		return 0, err
+	}
+	if asOwner {
+		if _, err := tx.Exec(ctx, "set local role "+manifest.QuoteIdent(owner)); err != nil {
+			return 0, err
+		}
+		defer tx.Exec(ctx, "reset role")
+	}
 	var rel int64
 	var purgeErr error
 	for i, t := range tables {
@@ -310,8 +321,16 @@ func (s *Service) upgradeArchiveDDL(ctx context.Context, log *slog.Logger) error
 			if _, err := tx.Exec(ctx, fmt.Sprintf(`set local search_path = %s, flutics_rt, pg_catalog`, manifest.QuoteIdent(a.schema))); err != nil {
 				return fmt.Errorf("search_path: %w", err)
 			}
+			var hasOwner bool
+			if err := tx.QueryRow(ctx, `select exists(select 1 from pg_roles where rolname = $1)`, n.Owner).Scan(&hasOwner); err != nil {
+				return err
+			}
 			for _, st := range steps {
-				if err := execPlanStep(ctx, tx, st, n, m.Tables); err != nil {
+				run := execPlanStep
+				if !hasOwner { // not republished or repaired yet: this role still owns the tables
+					run = execAsMigrator
+				}
+				if err := run(ctx, tx, st, n); err != nil {
 					return fmt.Errorf("%s %s: %w", st.Op, st.Target, err)
 				}
 			}

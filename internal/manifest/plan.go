@@ -32,6 +32,7 @@ type Names struct {
 	Schema       string // app_{id}
 	ExportSchema string // exports_app_{id}
 	Role         string // app_{id}_rt
+	Owner        string // app_{id}_own
 	WorkspaceID  string
 }
 
@@ -103,15 +104,78 @@ func trunc63(s string) string {
 	return s
 }
 
+func ensureOwnerName(n *Names) string {
+	if n.Owner == "" {
+		n.Owner = n.Schema + "_own"
+	}
+	return n.Owner
+}
+
+// EnsureOwner sets Owner when empty.
+func (n *Names) EnsureOwner() { ensureOwnerName(n) }
+
+// GrantInherit makes the server role a member of role that also holds its
+// privileges, even where the server role is NOINHERIT (hosted cells).
+func GrantInherit(role string) string {
+	return fmt.Sprintf(`do $$ begin execute format('grant %%I to current_user', %s) || case when current_setting('server_version_num')::int >= 160000 then ' with inherit true, set true' else '' end; end $$`, QuoteLiteral(role))
+}
+
+func ownerRoleBootstrapSQL(n Names) []string {
+	O := q(ensureOwnerName(&n))
+	S := q(n.Schema)
+	return []string{
+		fmt.Sprintf("do $$ begin if not exists (select 1 from pg_roles where rolname = %s) then create role %s nologin noinherit; end if; end $$", QuoteLiteral(n.Owner), O),
+		GrantInherit(n.Owner),
+		fmt.Sprintf("grant usage, create on schema %s to %s", S, O),
+		fmt.Sprintf("grant usage on schema flutics_rt to %s", O),
+	}
+}
+
+func ownerRehomeSQL(n Names) []string {
+	O := q(ensureOwnerName(&n))
+	S := q(n.Schema)
+	sch := QuoteLiteral(n.Schema)
+	return []string{
+		fmt.Sprintf("grant select on %s.flutics_users, %s.flutics_groups, %s.flutics_group_members to %s", S, S, S, O),
+		fmt.Sprintf(`do $flutics_own$ declare sch text := %s; own name := %s; rec record; oid_own oid := (select oid from pg_roles where rolname = own);
+begin
+  for rec in select c.relkind, format('%%I.%%I', n.nspname, c.relname) obj from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = sch and c.relowner <> oid_own and c.relname not in ('flutics_users','flutics_groups','flutics_group_members')
+      and (c.relkind <> 'S' or not exists (select 1 from pg_depend d where d.objid = c.oid and d.deptype = 'a' and d.classid = 'pg_class'::regclass))
+  loop
+    if rec.relkind in ('r','p') then execute 'alter table '||rec.obj||' owner to '||quote_ident(own);
+    elsif rec.relkind = 'S' then execute 'alter sequence '||rec.obj||' owner to '||quote_ident(own);
+    elsif rec.relkind = 'v' then execute 'alter view '||rec.obj||' owner to '||quote_ident(own);
+    elsif rec.relkind = 'm' then execute 'alter materialized view '||rec.obj||' owner to '||quote_ident(own);
+    end if;
+  end loop;
+  for rec in select p.oid::regprocedure::text sig from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = sch and p.proowner <> oid_own
+  loop execute 'alter routine '||rec.sig||' owner to '||quote_ident(own); end loop;
+  for rec in select format('%%I.%%I', n.nspname, t.typname) obj from pg_type t join pg_namespace n on n.oid = t.typnamespace
+    where n.nspname = sch and t.typtype in ('c','d','e','r') and t.typowner <> oid_own and not exists (select 1 from pg_class c where c.reltype = t.oid and c.relkind <> 'c')
+  loop execute 'alter type '||rec.obj||' owner to '||quote_ident(own); end loop;
+end $flutics_own$`, sch, QuoteLiteral(n.Owner)),
+		fmt.Sprintf(`do $$ declare r record; sch text := %s; begin
+  for r in select p.oid::regprocedure sig from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'flutics_rt' and coalesce(p.prosrc, '') like '%%'||sch||'%%'
+  loop execute 'drop function '||r.sig; end loop; end $$`, sch),
+	}
+}
+
 // BuildPlan diffs old (nil for a new app) against next and renders DDL.
 func BuildPlan(old, next *Manifest, n Names) *Plan {
 	p := &Plan{Steps: []Step{}}
+	ensureOwnerName(&n)
 	S, X, R := q(n.Schema), q(n.ExportSchema), q(n.Role)
 	setup := []string{
 		"create schema if not exists " + S,
 		"create schema if not exists " + X,
 		fmt.Sprintf("do $$ begin if not exists (select 1 from pg_roles where rolname = %s) then create role %s nologin; end if; end $$", QuoteLiteral(n.Role), R),
 		fmt.Sprintf("grant %s to current_user", R),
+	}
+	setup = append(setup, ownerRoleBootstrapSQL(n)...)
+	setup = append(setup,
 		fmt.Sprintf("grant usage on schema %s, %s, flutics_rt to %s", S, X, R),
 		fmt.Sprintf("create or replace view %s.flutics_users as select u.id, u.name, u.email from flutics.users u join flutics.workspace_members m on m.user_id = u.id where m.workspace_id = %s::uuid and u.status = 'active'", S, QuoteLiteral(n.WorkspaceID)),
 		fmt.Sprintf("grant select on %s.flutics_users to %s", S, R),
@@ -121,7 +185,8 @@ func BuildPlan(old, next *Manifest, n Names) *Plan {
 		// the workspace must not stay visible through a group they still belong to.
 		fmt.Sprintf("create or replace view %s.flutics_group_members as select gm.group_id, gm.user_id, u.email, u.name from flutics.group_members gm join flutics.groups g on g.id = gm.group_id join flutics.users u on u.id = gm.user_id join flutics.workspace_members m on m.user_id = u.id and m.workspace_id = g.workspace_id where g.workspace_id = %s::uuid and u.status = 'active'", S, QuoteLiteral(n.WorkspaceID)),
 		fmt.Sprintf("grant select on %s.flutics_group_members to %s", S, R),
-	}
+	)
+	setup = append(setup, ownerRehomeSQL(n)...)
 	op := "setup"
 	if old == nil {
 		op = "setup"

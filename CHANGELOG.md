@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Security
+- **Publish:** each app gets an owner role (`app_<id>_own`) that owns its tables, sequences and functions. Generated DDL, `hooks`, `migrate` and `post_migrate` SQL run as that role instead of the server's role, so an app's publish SQL reaches only its own schema and the exports it may import. Existing apps move on their next publish, or all at once with `flutics-server -repair`.
+
+### Fixed
+- **Apps:** deleting an app works when the server role does not inherit app roles (hosted cells), and removes both of the app's roles.
+- **Repair:** `flutics-server -repair` covers every organization on a hosted cell.
+
 ## 1.15.1 — 2026-12-31
 
 ### Security
