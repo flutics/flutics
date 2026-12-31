@@ -53,7 +53,7 @@ docker compose exec -T db pg_dump -U postgres -d flutics -Fc > flutics-$(date -u
 
 `postgres` is the admin role of the current Compose files. A volume first started with `POSTGRES_USER=flutics` (older Compose files) has no `postgres` role: use `-U flutics` there.
 
-A `pg_dump` of one database **does not** include cluster-wide app roles (`app_<id>_rt` and `app_<id>_own`). After restore into a fresh Postgres, run [`flutics-server -repair`](#repair-after-logical-restore) (or restore `roles.sql` when your provider allows `pg_dumpall --roles-only`).
+A `pg_dump` of one database **does not** include cluster-wide app roles (`app_<id>_rt` and `app_<id>_own`). Keep `roles.sql` next to every dump. Without it, create the roles from the dump before restoring, as shown in [Restore onto a new host](#restore-onto-a-new-host).
 
 ### 3. Automatic pre-update backups
 
@@ -75,34 +75,47 @@ Assume the VPS disk is not reliable enough on its own:
 - Encrypt archives that contain `.env` or `secret/` (`gpg`, restic, provider-side encryption).
 - Restrict access: archives contain database content and often `FLUTICS_SECRET`.
 
-Example cron (daily logical backup + weekly off-host sync):
+Example cron (daily backup and daily off-host sync; what has not left the host is lost with it):
 
 ```cron
 # /etc/cron.d/flutics-backup — adjust paths and user
 15 3 * * * flutics FLUTICS_DIR=/opt/flutics /opt/flutics/scripts/backup.sh >> /var/log/flutics-backup.log 2>&1
-30 4 * * 0 flutics rclone sync /opt/flutics/backups remote:flutics-backups --max-age 90d
+30 4 * * * flutics rclone sync /opt/flutics/backups remote:flutics-backups --max-age 90d
 ```
 
 ## Restore onto a new host
 
-Example: all-in-one on `/opt/flutics` (see [single-host.md](single-host.md)).
+Example paths use `/opt/flutics`.
 
 1. **Install** Docker Compose on the new host; copy `docker-compose.yml` and restore `.env` from backup (same `FLUTICS_PUBLIC_URL`, `FLUTICS_CONTENT_URL`, `FLUTICS_SECRET`, and DB settings).
 2. **Restore data**
-   - **Cold archive:** extract into `/opt/flutics/data` while Flutics is stopped.
-   - **Logical dump:** start Postgres empty, then:
+   - **Cold archive (all-in-one):** extract into `/opt/flutics/data` while Flutics is stopped.
+   - **Logical dump (Compose with a `db` service):** start only Postgres. On a new volume that gives you the `flutics` role and an empty `flutics` database. An all-in-one container always starts Postgres together with the server, so use the cold archive there.
 
      ```bash
-     # If you have roles.sql from pg_dumpall:
-     psql -U postgres -d postgres -f roles-YYYY-MM-DD.sql   # "role flutics already exists" is OK
-     # A roles file from an older Compose volume makes flutics a superuser again; undo that:
-     psql -U postgres -d postgres -c "ALTER ROLE flutics NOSUPERUSER NOBYPASSRLS NOREPLICATION"
+     cd /opt/flutics
+     docker compose up -d --wait db
 
-     pg_restore -U postgres -d flutics --clean --if-exists --exit-on-error flutics-YYYY-MM-DD.dump
+     # If you have the roles file from pg_dumpall ("role ... already exists" is OK):
+     docker compose exec -T db psql -U postgres -d postgres < roles-YYYYMMDD.sql
+     # A roles file from an older Compose volume makes flutics a superuser again; undo that:
+     docker compose exec -T db psql -U postgres -d postgres -c "ALTER ROLE flutics NOSUPERUSER NOBYPASSRLS NOREPLICATION"
+
+     # Only if you have no roles file: create the app roles named in the dump.
+     { echo 'set role flutics;'
+       docker compose exec -T db pg_restore -l < flutics-YYYYMMDD.dump | grep -oE 'app_[0-9a-f]{32}' | sort -u |
+         sed 's/.*/create role &_rt nologin; create role &_own nologin noinherit;/'
+     } | docker compose exec -T db psql -U postgres -d postgres -v ON_ERROR_STOP=1
+
+     docker compose exec -T db pg_restore -U postgres -d flutics --exit-on-error < flutics-YYYYMMDD.dump
      ```
 
+     With managed Postgres, run the same `psql` and `pg_restore` commands from a machine that can reach it, with `--host` and the admin user.
+
+     The `flutics` database must be empty. Do not add `--clean`: on an empty database it stops at the first app view that groups by a primary key (`schema "exports_app_…" does not exist`). To restore over a database that has data, stop Flutics, then drop the database and create it again with `OWNER flutics`.
+
 3. **Start Flutics once** so platform migrations run: `docker compose up -d`.
-4. **Repair app roles** {#repair-after-logical-restore} (required after logical restore without roles, and safe after any restore):
+4. **Repair app roles** {#repair-after-logical-restore} (required after a logical restore, safe after any restore):
 
    ```bash
    docker compose exec flutics flutics-server -repair
@@ -127,6 +140,21 @@ Flutics does not auto-rollback.
 5. Confirm `/readyz` and a spot-check in the UI.
 
 Forward-only schema migrations mean rolling back the **image** without restoring the **database** can leave an incompatible schema; always pair image rollback with a pre-migration backup when a release changes the DB.
+
+## Measured restore
+
+Rehearsed on 2026-12-31 with a logical dump: a new, empty Postgres 16 cluster on the same machine (6 vCPU, 11 GB RAM, Postgres defaults), eight apps, 1.3 million rows, 443 MB database, 47 MB dump. Postgres ran directly on the machine, not in Docker.
+
+| Step | Time (two runs) |
+|---|---|
+| `pg_dump` (server running) | 8–9 s |
+| Create roles and `pg_restore` | 36–70 s |
+| Server start until healthy | 1–2 s |
+| `flutics-server -repair` | 2–3 s |
+
+- **Time to restore:** 40 to 75 seconds from an empty Postgres to a healthy, repaired server. Installing the host, copying the backup, DNS, object storage and sign-in checks come on top and were not timed. Index builds dominate, so expect longer with more data.
+- **Data loss:** everything written after the last backup that you still have. With the daily cron above that is about 24 hours, also when the host is lost. For less, back up and sync more often or use Postgres with point-in-time recovery ([aws.md](aws.md)).
+- **Checked:** row counts of every table, owners, grants, row-level security policies and functions matched the source, with a roles file and with roles created from the dump. Sequence values and a sign-in were not checked.
 
 ## Restore drill checklist
 
