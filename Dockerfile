@@ -30,7 +30,7 @@ RUN VERSION_LDFLAG=""; \
     go build -trimpath -ldflags="-s -w ${VERSION_LDFLAG}" -o /out/flutics-server ./cmd/flutics-server
 
 # 3. Runtime (release.yml builds this stage without cache)
-FROM alpine:3.21@sha256:2d8a11041a92082ba21e364dec73559ce44f1de69b60fa68315f6d3774e59117 AS runtime
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS runtime
 ARG UPDATE_IMAGE=
 RUN apk add --no-cache ca-certificates tzdata postgresql17-client \
  && adduser -D -u 10001 flutics
