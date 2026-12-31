@@ -1,0 +1,71 @@
+package core
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestOpenImportWarning(t *testing.T) {
+	const exporter = `
+manifest: 1
+name: Src
+slug: src
+tables:
+  deals:
+    columns: { title: { type: text }, owner_id: { type: user } }
+    rls: { select: "RLS", insert: "true" }
+  notes:
+    columns: { body: { type: text } }
+    rls: { select: "true" }
+exports:
+  - { name: deals_v1, visibility: VIS, share_with: ["app:reader"], sql: "SQL", columns: { id: { type: uuid }, title: { type: text } } }
+`
+	const importer = `
+manifest: 1
+name: Reader
+slug: reader
+imports: [src.deals_v1]
+queries:
+  - id: all_deals
+    sql: "QUERY"
+`
+	plain := "select id, title from deals"
+	for name, c := range map[string]struct {
+		rls, vis, sql, query string
+		warn                 bool
+	}{
+		"open":              {"true", "protected", plain, "select title from deals_v1", true},
+		"checked in query":  {"true", "protected", plain, "select title from deals_v1 where has_group('sales')", false},
+		"require on query":  {"true", "protected", plain, "select title from deals_v1\"\n    require: \"sales", false},
+		"checked in export": {"true", "protected", plain + " where owner_id = current_user_id()", "select title from deals_v1", false},
+		"checked in rls":    {"owner_id = current_user_id()", "protected", plain, "select title from deals_v1", false},
+		"one open table":    {"owner_id = current_user_id()", "protected", "select n.id, n.body as title from notes n join deals d on true", "select title from deals_v1", true},
+		"public export":     {"true", "public", plain, "select title from deals_v1", false},
+		"import not read":   {"true", "protected", plain, "select 1 as deals_v10", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := setup(t)
+			src := strings.NewReplacer("RLS", c.rls, "VIS", c.vis, "SQL", c.sql).Replace(exporter)
+			if c.vis == "public" {
+				src = strings.Replace(src, `, share_with: ["app:reader"]`, "", 1)
+			}
+			_, err := f.publish(t, f.wsA, f.owner, src)
+			must(t, err)
+			y := strings.Replace(importer, "QUERY", c.query, 1)
+			pr, err := f.publish(t, f.wsA, f.owner, y)
+			must(t, err)
+			n := 0
+			for _, w := range pr.Validation.Warnings {
+				if w.Path == "imports.src.deals_v1" {
+					n++
+					if !strings.Contains(w.Message, "all_deals") {
+						t.Fatalf("warning does not name the query: %s", w.Message)
+					}
+				}
+			}
+			if (n == 1) != c.warn || n > 1 {
+				t.Fatalf("warnings: %+v", pr.Validation.Warnings)
+			}
+		})
+	}
+}

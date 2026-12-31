@@ -256,7 +256,16 @@ func names(appID, wsID, schema string) manifest.Names {
 
 // Publish validates a manifest, plans and applies the migration, stores the
 // bundle, registers the new version and updates data-sharing grants.
-func (s *Service) Publish(ctx context.Context, in PublishInput) (_ *PublishResult, retErr error) {
+func (s *Service) Publish(ctx context.Context, in PublishInput) (res *PublishResult, err error) {
+	err = retryCatalogConflict(ctx, func(last bool) error {
+		res, err = s.publish(ctx, in, last)
+		return err
+	})
+	return res, err
+}
+
+// publish is one attempt; last is false when a catalog conflict will be retried.
+func (s *Service) publish(ctx context.Context, in PublishInput, last bool) (_ *PublishResult, retErr error) {
 	m, err := manifest.Parse(in.ManifestYAML)
 	if err != nil {
 		return nil, &Error{Status: 422, Msg: err.Error()}
@@ -367,6 +376,7 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (_ *PublishResul
 			return res, errf(422, "import %s.%s: export is private", ref.App, ref.Export)
 		}
 		imports = append(imports, resolved{ref, ex, e})
+		warnOpenImport(vr, em, ref.App, e)
 	}
 
 	// Columns an aggregate or metric model declares for an import must match
@@ -479,7 +489,7 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (_ *PublishResul
 	}
 	defer func() {
 		tx.Rollback(ctx)
-		if in.DryRun || retErr == nil {
+		if in.DryRun || retErr == nil || (!last && catalogConflict(retErr)) {
 			return
 		}
 		e, ok := AsError(retErr)
@@ -813,6 +823,10 @@ func (s *Service) DeleteApp(ctx context.Context, appID string) error {
 }
 
 func (s *Service) deleteApp(ctx context.Context, appID string, checkDependents bool) error {
+	return retryCatalogConflict(ctx, func(bool) error { return s.deleteAppOnce(ctx, appID, checkDependents) })
+}
+
+func (s *Service) deleteAppOnce(ctx context.Context, appID string, checkDependents bool) error {
 	var schema, wsID, slug string
 	if err := s.DB.QueryRow(ctx, `select schema_name, workspace_id, slug from flutics.apps where id = $1`, appID).Scan(&schema, &wsID, &slug); err != nil {
 		if noRows(err) {

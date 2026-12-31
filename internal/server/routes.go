@@ -815,7 +815,7 @@ func (s *Server) validate(c *Ctx) error {
 	if err != nil {
 		return c.OK(map[string]any{"ok": false, "errors": []manifest.Issue{{Path: "", Message: err.Error()}}, "warnings": []manifest.Issue{}})
 	}
-	vr := manifest.Validate(m)
+	vr := s.Svc.ValidateManifest(c.R.Context(), c.WS.ID, m)
 	out := map[string]any{"ok": vr.OK(), "errors": nonNil(vr.Errors), "warnings": nonNil(vr.Warnings), "manifest": m}
 	return c.OK(out)
 }

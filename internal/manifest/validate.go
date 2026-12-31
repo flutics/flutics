@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -1102,6 +1103,9 @@ func DefaultSQL(c *Column) (string, error) {
 	case int, int64, float64:
 		if !isNumericType(c.Type) {
 			return "", fmt.Errorf("numeric default on %s column", c.Type)
+		}
+		if f, ok := d.(float64); ok { // a stored manifest has 5000000 as a float64, which prints as 5e+06
+			return strconv.FormatFloat(f, 'f', -1, 64), nil
 		}
 		return fmt.Sprint(d), nil
 	}

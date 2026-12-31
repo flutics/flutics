@@ -94,3 +94,13 @@ func TestApplyConfigFlags(t *testing.T) {
 		t.Fatalf("instance output: %q", out)
 	}
 }
+
+func TestPrintPublishNoChangesOnlyOnSuccess(t *testing.T) {
+	res := map[string]any{"summary": []any{}}
+	if out := capture(func() { printPublish(res, false, true) }); out != "" {
+		t.Fatalf("refused publish printed %q", out)
+	}
+	if out := capture(func() { printPublish(res, false, false) }); out != "no changes\n" {
+		t.Fatalf("unchanged publish printed %q", out)
+	}
+}

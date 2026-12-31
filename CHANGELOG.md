@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- **Sharing:** validate and publish warn when a query lets every user of an app read an export shared with that app.
+
 ### Changed
 - **Publish:** app SQL may call a reviewed list of standard Postgres functions, the `flutics_rt` helpers and functions the app creates in its own `hooks`, `migrate` or `post_migrate` SQL. Other functions are refused at validate and publish. Installed apps keep running unchanged until their next publish.
 
@@ -12,6 +15,8 @@
 ### Fixed
 - **Apps:** deleting an app works when the server role does not inherit app roles (hosted cells), and removes both of the app's roles.
 - **Repair:** `flutics-server -repair` covers every organization on a hosted cell.
+- **Publish:** two publishes at the same time no longer fail with "tuple concurrently updated"; the affected one is retried.
+- **Publish:** the change summary lists real changes only, and the CLI prints "no changes" when there are none. Unchanged column defaults are no longer reported as `set_default`.
 
 ## 1.15.1 — 2026-12-31
 
