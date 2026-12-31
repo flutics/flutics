@@ -221,19 +221,24 @@ queries:
 	if typeOwner != own {
 		t.Fatalf("enum owner %s", typeOwner)
 	}
-	for _, sql := range []string{
-		`reassign owned by ` + manifest.QuoteIdent(own) + ` to ` + manifest.QuoteIdent(srv),
-		`drop owned by ` + manifest.QuoteIdent(own),
-		`revoke ` + manifest.QuoteIdent(own) + ` from ` + manifest.QuoteIdent(srv),
-		`drop role ` + manifest.QuoteIdent(own),
-	} {
-		_, err = f.s.DB.Exec(ctx, sql)
-		must(t, err)
+	dropOwner := func() {
+		t.Helper()
+		for _, sql := range []string{
+			`reassign owned by ` + manifest.QuoteIdent(own) + ` to ` + manifest.QuoteIdent(srv),
+			`drop owned by ` + manifest.QuoteIdent(own),
+			`revoke ` + manifest.QuoteIdent(own) + ` from ` + manifest.QuoteIdent(srv),
+			`drop role ` + manifest.QuoteIdent(own),
+		} {
+			_, err := f.s.DB.Exec(ctx, sql)
+			must(t, err)
+		}
 	}
+	dropOwner()
 	must(t, f.s.UpgradeArchiveDDL(ctx, nil)) // server start before the app has an owner role
-	if got := tableOwner(t, f, schema, "items"); got != srv {
-		t.Fatalf("startup changed the owner to %s", got)
+	if got := tableOwner(t, f, schema, "items"); got != own {
+		t.Fatalf("startup left the owner as %s", got)
 	}
+	dropOwner()
 	n, err := f.s.RepairDatabase(ctx, nil)
 	must(t, err)
 	if n < 1 {
