@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"golang.org/x/term"
@@ -389,7 +388,7 @@ func configEnv(b []byte) map[string]string {
 	}
 	env := map[string]string{}
 	for _, name := range doc.EnvVarNames() {
-		if v := os.Getenv(name); v != "" && !slices.Contains(configfile.ForbiddenEnvVars, name) {
+		if v := os.Getenv(name); v != "" && !configfile.ForbiddenEnvVar(name) {
 			env[name] = v
 		}
 	}

@@ -35,6 +35,13 @@ When the deployment reads its provider from `FLUTICS_OIDC_*`, the provider is no
 exported and a warning says so. Storage, SMTP and OAuth client secrets still stay
 out of git by design.
 
+`from_env` always refuses the server’s own credentials (database URLs,
+`FLUTICS_SECRET` and rotation keys, cell master keys, S3 keys, bootstrap and
+seed passwords, webhook signing secrets including `FLUTICS_SECRET_<SIGN>`,
+Redis URLs, metrics/updater/cell admin tokens, and the rest of the list in
+`configfile.ForbiddenEnvVars`). `FLUTICS_OIDC_CLIENT_SECRET` is not on that list:
+instance exports may name it when the operator allowlists it.
+
 Explicitly out of scope for v1: user creation (SCIM), app publishing, secret
 **values** inline in the file (only `from_env` pointers, see `secrets` above),
 and deletions of roles/groups that are absent from the file (`apply` never

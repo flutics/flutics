@@ -107,7 +107,7 @@ func sameSecretValue(a, b []byte) bool {
 // sent with the apply request wins; otherwise self-hosted installs read the
 // server environment when the name is allowlisted; hosted cells read none.
 func (s *Service) lookupConfigEnv(doc *configfile.Document, name string) (string, error) {
-	if slices.Contains(configfile.ForbiddenEnvVars, name) {
+	if configfile.ForbiddenEnvVar(name) {
 		return "", errf(422, "environment variable %s cannot be referenced from config files", name)
 	}
 	if doc != nil && doc.ApplyEnv[name] != "" {
