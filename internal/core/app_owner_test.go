@@ -117,6 +117,36 @@ tables:
 	}
 }
 
+func TestAppOwnerRenameMigrateIsContained(t *testing.T) {
+	f := setup(t)
+	yaml := func(version, table, extra string) string {
+		return `manifest: 1
+name: Ren
+slug: own-ren
+version: ` + version + `
+tables:
+  ` + table + `:
+` + extra + `    columns: { title: { type: text } }
+`
+	}
+	_, err := f.publishAllowRaw(t, f.wsA, f.owner, yaml("1.0.0", "items", ""))
+	must(t, err)
+	migrate := func(sql string) string {
+		return "    rename_from: items\n    migrate: [" + fmt.Sprintf("%q", sql) + "]\n"
+	}
+	_, err = f.publishAllowRaw(t, f.wsA, f.owner, yaml("2.0.0", "things", migrate("reset role")))
+	if err == nil || !strings.Contains(err.Error(), `cannot set parameter "role"`) {
+		t.Fatalf("migrate on a renamed table: %v", err)
+	}
+	res, err := f.publishAllowRaw(t, f.wsA, f.owner, yaml("2.0.0", "things", migrate("create index things_title on things (title)")))
+	must(t, err)
+	var schema string
+	must(t, f.s.DB.QueryRow(ctx, `select schema_name from flutics.apps where id = $1`, res.App.ID).Scan(&schema))
+	if got := tableOwner(t, f, schema, "things"); got != schema+"_own" {
+		t.Fatalf("renamed table owner %s", got)
+	}
+}
+
 // The app's role owns the runner while hooks execute: one that redefines it must
 // not change the role the next hook runs as.
 func TestAppOwnerRunnerIsRecreatedPerHook(t *testing.T) {
@@ -195,6 +225,8 @@ queries:
 		_, err := f.s.DB.Exec(ctx, fmt.Sprintf(`alter table %s.%s owner to %s`, manifest.QuoteIdent(schema), manifest.QuoteIdent(rel), manifest.QuoteIdent(srv)))
 		must(t, err)
 	}
+	_, err = f.s.DB.Exec(ctx, `create type `+manifest.QuoteIdent(schema)+`.state as enum ('a')`) // left by an old hook
+	must(t, err)
 	v2 := fmt.Sprintf(`manifest: 1
 name: Up
 slug: %s
@@ -214,6 +246,11 @@ queries:
 	if tableOwner(t, f, schema, "items") != own {
 		t.Fatalf("republish did not restore owner")
 	}
+	var typeOwner string
+	must(t, f.s.DB.QueryRow(ctx, `select typowner::regrole::text from pg_type where oid = to_regtype($1)`, schema+".state").Scan(&typeOwner))
+	if typeOwner != own {
+		t.Fatalf("enum owner %s", typeOwner)
+	}
 	for _, sql := range []string{
 		`reassign owned by ` + manifest.QuoteIdent(own) + ` to ` + manifest.QuoteIdent(srv),
 		`drop owned by ` + manifest.QuoteIdent(own),
@@ -222,6 +259,10 @@ queries:
 	} {
 		_, err = f.s.DB.Exec(ctx, sql)
 		must(t, err)
+	}
+	must(t, f.s.UpgradeArchiveDDL(ctx, nil)) // server start before the app has an owner role
+	if got := tableOwner(t, f, schema, "items"); got != srv {
+		t.Fatalf("startup changed the owner to %s", got)
 	}
 	n, err := f.s.RepairDatabase(ctx, nil)
 	must(t, err)
@@ -348,6 +389,21 @@ queries:
 	})
 	if err == nil || !strings.Contains(err.Error(), `"items_v1" does not exist`) {
 		t.Fatalf("pending import publish: %v", err)
+	}
+	var impSchema, exSchema string
+	must(t, f.s.DB.QueryRow(ctx, `select i.schema_name, e.schema_name from flutics.apps i, flutics.apps e where i.slug = 'imp-own' and e.slug = 'ex-own'`).Scan(&impSchema, &exSchema))
+	canRead := func(role string) (ok bool) {
+		must(t, f.s.DB.QueryRow(ctx, `select has_table_privilege($1, $2, 'select')`, impSchema+role, "exports_"+exSchema+".items_v1").Scan(&ok))
+		return ok
+	}
+	if !canRead("_own") || !canRead("_rt") {
+		t.Fatal("import not granted")
+	}
+	dropped := strings.Replace(strings.Replace(imp, "imports: [ex-own.items_v1]\n", "version: 9.0.0\n", 1), "create table {schema}.snap as select * from items_v1", "select 1", 1)
+	_, err = f.publishAllowRaw(t, f.wsA, f.owner, dropped)
+	must(t, err)
+	if canRead("_own") || canRead("_rt") {
+		t.Fatal("dropped import is still readable")
 	}
 }
 

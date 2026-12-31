@@ -153,7 +153,7 @@ begin
     where n.nspname = sch and p.proowner <> oid_own
   loop execute 'alter routine '||rec.sig||' owner to '||quote_ident(own); end loop;
   for rec in select format('%%I.%%I', n.nspname, t.typname) obj from pg_type t join pg_namespace n on n.oid = t.typnamespace
-    where n.nspname = sch and t.typtype in ('c','d') and t.typowner <> oid_own and not exists (select 1 from pg_class c where c.reltype = t.oid)
+    where n.nspname = sch and t.typtype in ('c','d','e','r') and t.typowner <> oid_own and not exists (select 1 from pg_class c where c.reltype = t.oid and c.relkind <> 'c')
   loop execute 'alter type '||rec.obj||' owner to '||quote_ident(own); end loop;
 end $flutics_own$`, sch, QuoteLiteral(n.Owner)),
 		fmt.Sprintf(`do $$ declare r record; sch text := %s; begin

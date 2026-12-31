@@ -585,7 +585,7 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (_ *PublishResul
 				return nil, err
 			}
 		}
-		if err := execPlanStep(ctx, tx, st, n, m.Tables); err != nil {
+		if err := execPlanStep(ctx, tx, st, n); err != nil {
 			msg := fmt.Sprintf("migration step %s %s failed: %v", st.Op, st.Target, pgMessage(err))
 			if st.Op == "release_export_view" || st.Op == "drop_export_view" {
 				// The tx is aborted, so look the importers up outside it.
@@ -655,7 +655,12 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (_ *PublishResul
 	if err := s.syncSchedules(ctx, tx, writeOrg, in.WorkspaceID, appID, m, in.ActorID, in.Perms); err != nil {
 		return nil, err
 	}
-	if _, err := tx.Exec(ctx, `delete from flutics.app_imports where importer_app_id = $1`, appID); err != nil {
+	rows, err := tx.Query(ctx, `delete from flutics.app_imports where importer_app_id = $1 returning exporter_app_id, export_name`, appID)
+	if err != nil {
+		return nil, err
+	}
+	oldImports, err := pgx.CollectRows(rows, pgx.RowToStructByPos[struct{ ExporterID, Export string }])
+	if err != nil {
 		return nil, err
 	}
 	for _, im := range imports {
@@ -686,6 +691,13 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (_ *PublishResul
 			}
 		}
 	}
+	for _, o := range oldImports { // an import this version dropped must not stay readable
+		if !slices.ContainsFunc(imports, func(im resolved) bool { return im.exporter.ID == o.ExporterID && im.ref.Export == o.Export }) {
+			if err := syncExporterPrivileges(ctx, tx, o.ExporterID); err != nil {
+				return nil, err
+			}
+		}
+	}
 	if err := syncImporterPrivileges(ctx, tx, appID); err != nil {
 		return nil, err
 	}
@@ -695,7 +707,7 @@ func (s *Service) Publish(ctx context.Context, in PublishInput) (_ *PublishResul
 		}
 	}
 	for _, st := range postImport {
-		if err := execPlanStep(ctx, tx, st, n, m.Tables); err != nil {
+		if err := execPlanStep(ctx, tx, st, n); err != nil {
 			return res, &Error{Status: 422, Msg: fmt.Sprintf("migration step %s %s failed: %v", st.Op, st.Target, pgMessage(err)), Detail: res}
 		}
 	}
@@ -1135,9 +1147,13 @@ func execAsOwner(ctx context.Context, tx pgx.Tx, n manifest.Names, fn func() err
 	return err
 }
 
-func execPlanStep(ctx context.Context, tx pgx.Tx, st manifest.Step, n manifest.Names, tables []*manifest.Table) error {
-	if st.Op == "migrate_data" || st.Op == "post_import_hooks" {
-		return execMigrationBypassRLS(ctx, tx, n, tables, nil, st.SQL)
+func execPlanStep(ctx context.Context, tx pgx.Tx, st manifest.Step, n manifest.Names) error {
+	switch st.Op {
+	case "migrate_data", "post_import_hooks":
+		return execMigrationBypassRLS(ctx, tx, n, st.SQL)
+	case "rename_table": // carries the table's own migrate statements
+		ddl, dml := splitMigrationDDL(st.SQL)
+		return execMigrationBypassRLS(ctx, tx, n, append(ddl, dml...))
 	}
 	if st.Op == "ensure_export_view" {
 		// A hook may have cascaded the view away; otherwise leave it alone.
@@ -1147,43 +1163,20 @@ func execPlanStep(ctx context.Context, tx pgx.Tx, st manifest.Step, n manifest.N
 			return err
 		}
 	}
-	if st.Op == "rename_table" {
-		ddl, dml := splitMigrationDDL(st.SQL)
-		if err := execAsOwner(ctx, tx, n, func() error {
-			for _, sql := range ddl {
-				if _, err := tx.Exec(ctx, sql); err != nil {
-					return err
-				}
-			}
-			return nil
-		}); err != nil {
+	if planStepUsesMigratorRole(st.Op) {
+		return execAsMigrator(ctx, tx, st, n)
+	}
+	return execAsOwner(ctx, tx, n, func() error { return execAsMigrator(ctx, tx, st, n) })
+}
+
+// execAsMigrator runs a step's platform-generated SQL as the current role.
+func execAsMigrator(ctx context.Context, tx pgx.Tx, st manifest.Step, _ manifest.Names) error {
+	for _, sql := range st.SQL {
+		if _, err := tx.Exec(ctx, sql); err != nil {
 			return err
 		}
-		if len(dml) == 0 {
-			return nil
-		}
-		extra := []string{}
-		if i := strings.Index(st.Target, " -> "); i > 0 {
-			extra = append(extra, strings.TrimSpace(st.Target[i+3:]))
-		}
-		return execMigrationBypassRLS(ctx, tx, n, tables, extra, dml)
 	}
-	if planStepUsesMigratorRole(st.Op) {
-		for _, sql := range st.SQL {
-			if _, err := tx.Exec(ctx, sql); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	return execAsOwner(ctx, tx, n, func() error {
-		for _, sql := range st.SQL {
-			if _, err := tx.Exec(ctx, sql); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	return nil
 }
 
 func splitMigrationDDL(sqls []string) (ddl, dml []string) {
@@ -1207,7 +1200,7 @@ func migrationDML(sql string) bool {
 // also bypasses the policies: app tables do not force RLS. SET ROLE alone would
 // not contain it, because the SQL could RESET ROLE; inside a SECURITY DEFINER
 // function Postgres refuses that. Deferred triggers fire inside it too.
-func execMigrationBypassRLS(ctx context.Context, tx pgx.Tx, n manifest.Names, tables []*manifest.Table, extraTableNames []string, sqls []string) error {
+func execMigrationBypassRLS(ctx context.Context, tx pgx.Tx, n manifest.Names, sqls []string) error {
 	if len(sqls) == 0 {
 		return nil
 	}
@@ -1245,7 +1238,6 @@ func checkOwnerScope(ctx context.Context, tx pgx.Tx, n manifest.Names) error {
 select pg_describe_object(d.classid, d.objid, 0)
 from pg_shdepend d
 join pg_roles r on r.oid = d.refobjid
-left join pg_proc p on d.classid = 'pg_proc'::regclass::oid and p.oid = d.objid
 where d.dbid = (select oid from pg_database where datname = current_database())
   and d.deptype = 'o'
   and r.rolname = $1
@@ -1258,7 +1250,6 @@ where d.dbid = (select oid from pg_database where datname = current_database())
     or exists (select 1 from pg_type t join pg_namespace ns on ns.oid = t.typnamespace
       where t.oid = d.objid and d.classid = 'pg_type'::regclass::oid and ns.nspname = $2)
   )
-  and not (d.classid = 'pg_proc'::regclass::oid and coalesce(p.prosecdef, false) = false)
 limit 1`, n.Owner, n.Schema).Scan(&desc)
 	if noRows(err) {
 		return nil

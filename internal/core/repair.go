@@ -68,7 +68,7 @@ func (s *Service) repairApps(ctx context.Context, log *slog.Logger) (int, error)
 			return 0, err
 		}
 		for _, st := range steps {
-			if err := execPlanStep(ctx, tx, st, n, m.Tables); err != nil {
+			if err := execPlanStep(ctx, tx, st, n); err != nil {
 				return 0, fmt.Errorf("repair %s (%s %s): %w", m.Slug, st.Op, st.Target, err)
 			}
 		}

@@ -846,7 +846,7 @@ so type errors fail the publish. Concurrent publishes of the same slug serialize
 **Runtime.** Queries and actions run in a transaction that sets
 `flutics.user_id`, `flutics.user_email` and `flutics.groups` with `set_config`,
 then `SET LOCAL ROLE app_{id}_rt`. Publish-time DDL and hook SQL run as a separate
-`app_{id}_own` role that owns the app schema; the runtime role owns nothing and can only reach its own
+`app_{id}_own` role that owns the app's tables, sequences and functions; the runtime role owns nothing and can only reach its own
 schema plus granted export views, and RLS policies call
 `current_user_id()` / `has_group()`. Arguments are typed, bound as parameters,
 and limited (rows, statement timeout, per-user rate limits).
