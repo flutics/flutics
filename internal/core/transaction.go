@@ -35,6 +35,16 @@ func identityHasGroup(id *Identity, slug string) bool {
 	return false
 }
 
+func checkActionRequire(a *manifest.Action, id *Identity) error {
+	if a == nil || a.Require == "" {
+		return nil
+	}
+	if id == nil || !identityHasGroup(id, a.Require) {
+		return errf(403, "missing required group %s", a.Require)
+	}
+	return nil
+}
+
 func checkQueryRequire(cq *manifest.CompiledQuery, id *Identity) error {
 	if cq == nil || cq.Query == nil || cq.Query.Require == "" {
 		return nil
@@ -108,9 +118,6 @@ func (s *Service) recordIdempotency(ctx context.Context, tx pgx.Tx, appID, actio
 }
 
 func (s *Service) execTransaction(ctx context.Context, rt *appRuntime, a *manifest.Action, args map[string]any, id *Identity, emit emitFn, idemKey string) (*Result, error) {
-	if a.Require != "" && !identityHasGroup(id, a.Require) {
-		return nil, errf(403, "missing required group %s", a.Require)
-	}
 	ct := rt.C.Transactions[a.ID]
 	if ct == nil {
 		return nil, errf(500, "transaction action is not compiled")

@@ -110,6 +110,9 @@ func (s *Service) runSchedule(ctx context.Context, appID string, sc *manifest.Sc
 		return err
 	}
 	id := &Identity{Email: "system:schedule", Name: "schedule " + sc.Name, Kind: "internal", Groups: lowerAll(sc.Groups)}
+	if err := checkActionRequire(a, id); err != nil {
+		return err
+	}
 	if a.Kind == "transaction" {
 		_, err = s.execTransaction(ctx, rt, a, sc.Args, id, s.actionEvent(rt, rt, a, id), "")
 	} else {

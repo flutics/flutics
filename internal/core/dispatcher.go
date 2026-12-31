@@ -415,6 +415,9 @@ func (s *Service) deliverCall(ctx context.Context, rt *appRuntime, a *manifest.A
 		}
 		return after, markApplied(ctx, tx, d, call.Key)
 	}
+	if err := checkActionRequire(a, id); err != nil {
+		return false, err
+	}
 	var res *Result
 	if a.Kind == "transaction" {
 		res, err = s.execTransaction(ctx, rt, a, call.Args, id, emit, "")

@@ -566,6 +566,9 @@ func (s *Service) RunAction(ctx context.Context, appID, actionID string, args ma
 	if err := s.enforceActionQuota(ctx, rt, id.UserID); err != nil {
 		return nil, err
 	}
+	if err := checkActionRequire(a, id); err != nil {
+		return nil, err
+	}
 	idemKey := ""
 	if opts != nil {
 		idemKey = strings.TrimSpace(opts.IdempotencyKey)
@@ -714,9 +717,23 @@ func (s *Service) runImportedActionInner(ctx context.Context, rt *appRuntime, re
 		}
 	}
 	act := exrt.M.Action(a.ID)
+	if err := checkActionRequire(act, idInExporter); err != nil {
+		return nil, err
+	}
 	idemKey := ""
 	if opts != nil {
 		idemKey = strings.TrimSpace(opts.IdempotencyKey)
+	}
+	if idemKey != "" {
+		var done bool
+		var res *Result
+		res, done, err = s.checkIdempotency(ctx, ex.ID, act.ID, idemKey, hashActionArgs(args))
+		if done || err != nil {
+			if res != nil {
+				res.Ms = float64(time.Since(start).Microseconds()) / 1000
+			}
+			return res, err
+		}
 	}
 	var res *Result
 	if act.Kind == "transaction" {

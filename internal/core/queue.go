@@ -46,8 +46,8 @@ func (s *Service) queueIdentity(ctx context.Context, rt *appRuntime, a *manifest
 	if err != nil {
 		return nil, err
 	}
-	if a.Require != "" && !identityHasGroup(id, a.Require) {
-		return nil, errf(403, "missing required group %s", a.Require)
+	if err := checkActionRequire(a, id); err != nil {
+		return nil, err
 	}
 	return id, nil
 }

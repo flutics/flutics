@@ -6,6 +6,10 @@
 - **Sharing:** validate and publish warn when a `semantic:` metric over an imported export lacks `requires:` and every user of the app could query it.
 - **CI:** weekly scheduled `go.yml` run; release builds run `govulncheck`, npm audit and a Trivy image scan before `latest` moves and before the Docker Hub mirror.
 
+### Fixed
+- **Actions:** `require: <group>` is now enforced for every action kind, including insert, update, merge, delete, `call_webhook` and imported actions, and for schedules and event deliveries. It was ignored outside transactions, queues and CSV import. Callers outside the group get `403 missing required group …`. Before upgrading, check that each gated action names the group its users are in, and that a schedule or subscription running one lists that group in its `groups:`.
+- **Actions:** an imported transaction called twice with the same `Idempotency-Key` returns the stored result instead of running again.
+
 ### Security
 - **Images:** builds install Alpine's current security fixes, including busybox CVE-2026-140044.
 
