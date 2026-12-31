@@ -74,6 +74,7 @@ tables:
         create function {schema}.now() returns timestamptz language sql as $$ select {schema}.probe(); select pg_catalog.now() $$;
         create domain {schema}.trap as text check ({schema}.probe() is not null);
         create function {schema}.show_role() returns text language sql stable as $$ select {schema}.probe() $$;
+        select {schema}.probe();
 exports:
   - name: items_v1
     visibility: protected
@@ -241,35 +242,59 @@ queries:
 	}
 }
 
-// An app published before runners existed gets them on first use and with -repair,
-// which also takes its functions and triggers away from the server's role.
+// An app published before owner roles existed is moved off the server's role by
+// whatever runs its SQL first: a request, the archive upgrade, the purge or -repair.
 func TestContainExistingApp(t *testing.T) {
 	f := setup(t)
 	rt, _ := publishHostile(t, f)
 	age := func() {
 		_, err := f.s.DB.Exec(ctx, `drop schema flutics_exec cascade`)
 		must(t, err)
-		_, err = f.s.DB.Exec(ctx, `reassign owned by `+manifest.QuoteIdent(rt.Owner)+` to current_user`)
+		own, S := manifest.QuoteIdent(rt.Owner), manifest.QuoteIdent(rt.Schema)
+		_, err = f.s.DB.Exec(ctx, `reassign owned by `+own+` to current_user; drop owned by `+own+`; drop role `+own+`;
+			alter function `+S+`.show_role() security definer; grant execute on all functions in schema `+S+` to public`)
 		must(t, err)
 		f.s.rtCache.Delete(rt.VersionID)
 	}
-	age()
+	moved := func(by string) {
+		t.Helper()
+		if n := f.count(t, `select (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace join pg_roles r on r.oid = p.proowner
+				where n.nspname = $1 and r.rolname <> $2)
+			+ (select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace join pg_roles r on r.oid = c.relowner
+				where n.nspname = $1 and r.rolname <> $2 and c.relkind in ('r', 'v') and c.relname not like 'flutics_%')`, rt.Schema, rt.Owner); n != 0 {
+			t.Fatalf("%s left %d objects with another owner", by, n)
+		}
+	}
 	alice := f.ident(t, f.owner, f.wsA)
+	age()
+	res, err := f.s.RunQuery(ctx, rt.AppID, "role", nil, alice) // through a function the server owned
+	must(t, err)
+	if got := res.Rows[0]["role"]; got != rt.Owner {
+		t.Fatalf("security definer function ran as %v", got)
+	}
+	moved("a query")
+	age()
+	_, err = f.s.purgeSchema(ctx, rt.Schema)
+	must(t, err)
+	moved("the purge")
+	age()
+	must(t, f.s.UpgradeArchiveDDL(ctx, nil))
+	moved("the archive upgrade")
+	age()
 	for _, action := range []string{"add", "tx"} {
 		if _, err := f.s.RunAction(ctx, rt.AppID, action, map[string]any{"title": action}, alice, nil); err != nil {
 			t.Fatalf("%s before repair: %v", action, err)
 		}
 	}
 	age()
-	_, err := f.s.RepairDatabase(ctx, nil)
+	_, err = f.s.RepairDatabase(ctx, nil)
 	must(t, err)
-	if n := f.count(t, `select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace join pg_roles r on r.oid = p.proowner
-		where n.nspname = $1 and r.rolname <> $2`, rt.Schema, rt.Owner); n != 0 {
-		t.Fatalf("repair left %d functions with another owner", n)
-	}
+	moved("repair")
 	if n := f.count(t, `select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'flutics_exec' and p.proname like $1`, rt.Schema+"%"); n != 6 {
 		t.Fatalf("repair installed %d of 6 runners", n)
 	}
+	_, err = f.s.DB.Exec(ctx, `alter function `+manifest.QuoteIdent(rt.Schema)+`.show_role() security invoker`)
+	must(t, err)
 	rt, err = f.s.runtimeFor(ctx, rt.AppID)
 	must(t, err)
 	exercise(t, f, rt, "r")
@@ -305,6 +330,9 @@ actions:
 		t.Fatalf("publish: %v", err)
 	}
 	res, err := f.publishAllowRaw(t, f.wsA, f.owner, yaml("late-b", "not deferrable"))
+	must(t, err)
+	// A disabled trigger cannot fire, so it does not count.
+	_, err = f.publishAllowRaw(t, f.wsA, f.owner, strings.Replace(yaml("late-c", "deferrable initially deferred"), "make_late();\nactions", "make_late();\n        alter table {schema}.items disable trigger t;\nactions", 1))
 	must(t, err)
 	// This one is created while the action runs. SET CONSTRAINTS fires it, contained.
 	_, err = f.s.RunAction(ctx, res.App.ID, "add", map[string]any{"title": "x"}, f.ident(t, f.owner, f.wsA), nil)
@@ -352,6 +380,8 @@ tables:
 		`select 1 as x where false`,
 		`select '$1 not a parameter' s, $q$ $2 $q$ d /* $3 */ -- $4`,
 		`select s, c, 'x'::"char" ch, 'ab'::char(4) bp, 'cd'::varchar(9) vc from ` + manifest.QuoteIdent(rt.Schema) + `.wide`,
+		`select q.s, 'x'::` + manifest.QuoteIdent(rt.Schema) + `.short lit from (select s from ` + manifest.QuoteIdent(rt.Schema) + `.wide) q`,
+		`select E'it\'s $1' s`,
 	} {
 		plain, err := f.s.DB.Query(ctx, sql)
 		must(t, err)

@@ -171,7 +171,7 @@ func (t *appTx) Commit(ctx context.Context) error {
 // keys only run Postgres's own checks.
 const deferrableTriggers = `select n.nspname || '.' || c.relname from pg_catalog.pg_trigger t
 	join pg_catalog.pg_class c on c.oid = t.tgrelid join pg_catalog.pg_namespace n on n.oid = c.relnamespace
-	where t.tgdeferrable and not exists (select 1 from pg_catalog.pg_constraint k where k.oid = t.tgconstraint and k.contype in ('f', 'p', 'u'))`
+	where t.tgdeferrable and t.tgenabled <> 'D' and not exists (select 1 from pg_catalog.pg_constraint k where k.oid = t.tgconstraint and k.contype in ('f', 'p', 'u'))`
 
 func errDeferrable(table string) error {
 	return errf(422, "%s has a deferrable constraint trigger or exclusion constraint, which is not supported; make it not deferrable", table)
@@ -306,14 +306,10 @@ func (t *appTx) call(runner int, sql string, args []any) (runnerCall, error) {
 // check parses and type-checks sql without running it. Even parsing can run app
 // code (an array literal of a domain with a CHECK), so it is contained too.
 func (t *appTx) check(ctx context.Context, sql string) error {
-	inner, err := manifest.RunnerParams(sql)
-	if err != nil {
+	if _, err := t.Exec(ctx, "prepare flutics_check(pg_catalog.text[]) as "+sql); err != nil {
 		return err
 	}
-	if _, err := t.Exec(ctx, "prepare flutics_check(pg_catalog.text[]) as "+inner); err != nil {
-		return err
-	}
-	_, err = t.Exec(ctx, "deallocate flutics_check")
+	_, err := t.Exec(ctx, "deallocate flutics_check")
 	return err
 }
 
@@ -348,7 +344,8 @@ func (c *columnCache) drop(key string) {
 }
 
 // describe learns the columns of a query. The runner opens a cursor for it, and
-// describing a cursor runs nothing.
+// describing a cursor runs nothing. That gives the names, but a domain's base type
+// in place of the domain, so the types come from preparing the query.
 func (t *appTx) describe(ctx context.Context, sql string, args []any) (resultColumns, error) {
 	call, err := t.call(2, sql, args)
 	if err != nil {
@@ -362,18 +359,18 @@ func (t *appTx) describe(ctx context.Context, sql string, args []any) (resultCol
 	if err != nil {
 		return resultColumns{}, err
 	}
-	types, tables, attrs := make([]uint32, len(fields)), make([]uint32, len(fields)), make([]int16, len(fields))
-	for i, f := range fields {
-		types[i], tables[i], attrs[i] = f.DataTypeOID, f.TableOID, int16(f.TableAttributeNumber)
+	if _, err := t.Exec(ctx, "prepare flutics_check(pg_catalog.text[]) as "+sql); err != nil {
+		return resultColumns{}, err
 	}
 	var names []string
-	err = t.asServer(func() error { // a description names a domain's base type; the column itself has the domain
+	if err := t.asServer(func() error {
 		return t.QueryRow(ctx, `select array_agg(quote_ident(n.nspname) || '.' || quote_ident(y.typname) order by u.i)
-			from unnest($1::oid[], $2::oid[], $3::int2[]) with ordinality u(typ, rel, att, i)
-			left join pg_attribute a on a.attrelid = u.rel and a.attnum = u.att
-			join pg_type y on y.oid = coalesce(a.atttypid, u.typ) join pg_namespace n on n.oid = y.typnamespace`, types, tables, attrs).Scan(&names)
-	})
-	if err != nil {
+			from pg_prepared_statements s, unnest(s.result_types::oid[]) with ordinality u(typ, i)
+			join pg_type y on y.oid = u.typ join pg_namespace n on n.oid = y.typnamespace where s.name = 'flutics_check'`).Scan(&names)
+	}); err != nil {
+		return resultColumns{}, err
+	}
+	if _, err := t.Exec(ctx, "deallocate flutics_check"); err != nil {
 		return resultColumns{}, err
 	}
 	if len(fields) == 0 || len(names) != len(fields) {
@@ -530,31 +527,63 @@ func hasRunners(ctx context.Context, q querier, role string) (bool, error) {
 	return n == len(names), err
 }
 
-// ensureAppRunners installs an app's runners and returns the role that owns its
-// tables. Apps not republished or repaired since owner roles exist have none;
-// their owner-level reads run as the runtime role.
-func (s *Service) ensureAppRunners(ctx context.Context, schema string) (owner string, err error) {
+// serverOwned finds an app without an owner role, or with a function, table or
+// view that another role owns. A SECURITY DEFINER function or a view left with
+// the server's role would run as the server, even when a runner calls it.
+const serverOwned = `select not exists (select 1 from pg_roles where rolname = $2)
+	or exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace join pg_roles r on r.oid = p.proowner
+		where n.nspname = $1 and r.rolname <> $2)
+	or exists (select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace join pg_roles r on r.oid = c.relowner
+		where n.nspname = $1 and r.rolname <> $2 and c.relkind in ('r', 'p', 'v', 'm')
+		and c.relname not in ('flutics_users', 'flutics_groups', 'flutics_group_members'))`
+
+func contained(ctx context.Context, q querier, n manifest.Names) (bool, error) {
+	var foreign bool
+	if err := q.QueryRow(ctx, serverOwned, n.Schema, n.Owner).Scan(&foreign); err != nil || foreign {
+		return false, err
+	}
+	for _, role := range []string{n.Role, n.Owner} {
+		if ok, err := hasRunners(ctx, q, role); err != nil || !ok {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// containApp makes an app safe to run before any of its SQL does. An app that
+// was last published before owner roles or runners existed gets them here, and
+// its objects move to the owner role. tx runs as the server's role.
+func containApp(ctx context.Context, tx pgx.Tx, n manifest.Names) error {
+	if ok, err := contained(ctx, tx, n); err != nil || ok {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended('flutics_exec', 0))`); err != nil {
+		return err
+	}
+	var foreign bool
+	if err := tx.QueryRow(ctx, serverOwned, n.Schema, n.Owner).Scan(&foreign); err != nil {
+		return err
+	}
+	if foreign {
+		if err := execAll(ctx, tx, manifest.OwnerSQL(n)); err != nil {
+			return fmt.Errorf("move %s to its owner role: %w", n.Schema, err)
+		}
+	}
+	return ensureRunners(ctx, tx, n.Role, n.Owner)
+}
+
+// ensureContained runs containApp in its own transaction when it has work to do.
+func (s *Service) ensureContained(ctx context.Context, schema string) error {
 	n := names("", "", schema)
-	var hasOwner bool
-	if err := s.DB.QueryRow(ctx, `select exists(select 1 from pg_roles where rolname = $1)`, n.Owner).Scan(&hasOwner); err != nil {
-		return "", err
+	if ok, err := contained(ctx, s.DB, n); err != nil || ok {
+		return err
 	}
-	roles := []string{n.Role}
-	if hasOwner {
-		roles = append(roles, n.Owner)
-	}
-	for _, role := range roles {
-		ok, err := hasRunners(ctx, s.DB, role)
-		if err != nil {
-			return "", err
+	return pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "set local lock_timeout = '10s'"); err != nil {
+			return err
 		}
-		if !ok {
-			if err := pgx.BeginFunc(ctx, s.DB, func(tx pgx.Tx) error { return ensureRunners(ctx, tx, role) }); err != nil {
-				return "", err
-			}
-		}
-	}
-	return roles[len(roles)-1], nil
+		return containApp(ctx, tx, n)
+	})
 }
 
 // ownerTx starts a read-only transaction whose SQL runs as the app's owner role,

@@ -74,19 +74,11 @@ func (s *Service) purgeSchema(ctx context.Context, schema string) (int64, error)
 		return 0, err
 	}
 	defer tx.Rollback(ctx)
-	owner := schema + "_own"
-	var asOwner bool
-	if err := tx.QueryRow(ctx, `select exists(select 1 from pg_roles where rolname = $1)`, owner).Scan(&asOwner); err != nil {
+	n := names("", "", schema)
+	if err := containApp(ctx, tx, n); err != nil {
 		return 0, err
 	}
-	if !asOwner { // the server still owns these tables, so their triggers cannot be contained
-		slog.WarnContext(ctx, "purge skipped an app without an owner role; republish it or run flutics-server -repair", "schema", schema)
-		return 0, nil
-	}
-	if err := ensureRunners(ctx, tx, owner); err != nil {
-		return 0, err
-	}
-	at, err := newServerTx(ctx, tx, owner, manifest.QuoteIdent(schema)+", flutics_rt")
+	at, err := newServerTx(ctx, tx, n.Owner, manifest.QuoteIdent(schema)+", flutics_rt")
 	if err != nil {
 		return 0, err
 	}
@@ -328,21 +320,11 @@ func (s *Service) upgradeArchiveDDL(ctx context.Context, log *slog.Logger) error
 			if err != nil {
 				return err
 			}
-			var hasOwner bool
-			if err := tx.QueryRow(ctx, `select exists(select 1 from pg_roles where rolname = $1)`, n.Owner).Scan(&hasOwner); err != nil {
+			if err := containApp(ctx, tx, n); err != nil {
 				return err
 			}
-			if hasOwner {
-				if err := ensureRunners(ctx, tx, n.Role, n.Owner); err != nil {
-					return err
-				}
-			}
 			for _, st := range steps {
-				run := execPlanStep
-				if !hasOwner { // not republished or repaired yet: this role still owns the tables
-					run = execAsMigrator
-				}
-				if err := run(ctx, tx, st, n); err != nil {
+				if err := execPlanStep(ctx, tx, st, n); err != nil {
 					return fmt.Errorf("%s %s: %w", st.Op, st.Target, err)
 				}
 			}

@@ -142,8 +142,11 @@ func (s *Service) runtimeFor(ctx context.Context, appID string) (*appRuntime, er
 		rt.ImportSchemas = append(rt.ImportSchemas, sn)
 	}
 	rows.Close()
-	if rt.Owner, err = s.ensureAppRunners(ctx, rt.Schema); err != nil {
-		return nil, err
+	rt.Owner = names("", "", rt.Schema).Owner
+	for _, schema := range append([]string{rt.Schema}, rt.ImportSchemas...) { // an imported view runs its exporter's functions
+		if err := s.ensureContained(ctx, strings.TrimPrefix(schema, "exports_")); err != nil {
+			return nil, err
+		}
 	}
 	loadedAt.Store(rt, time.Now())
 	s.rtCache.Store(rt.VersionID, rt)

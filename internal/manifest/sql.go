@@ -20,7 +20,12 @@ func skipQuoted(sql string, i int) (int, error) {
 	n, c := len(sql), sql[i]
 	switch {
 	case c == '\'':
+		escapes := i > 0 && (sql[i-1] == 'e' || sql[i-1] == 'E') && (i == 1 || !isIdentChar(sql[i-2]))
 		for j := i + 1; j < n; j++ {
+			if escapes && sql[j] == '\\' {
+				j++
+				continue
+			}
 			if sql[j] == '\'' {
 				if j+1 < n && sql[j+1] == '\'' {
 					j++

@@ -209,6 +209,7 @@ func TestEmailPerRowRecipientsAndIdempotency(t *testing.T) {
 	must(t, err)
 	tx, err := f.s.beginSession(ctx, rt, f.ident(t, f.owner, f.wsA), false, 30*time.Second)
 	must(t, err)
+	defer tx.Rollback(ctx)
 	_, err = tx.Exec(ctx, `insert into `+manifest.QuoteIdent(rt.Schema)+`.targets(email, label) values ('a@example.com','Alpha'), ('b@example.com','Beta')`)
 	must(t, err)
 
@@ -219,8 +220,10 @@ func TestEmailPerRowRecipientsAndIdempotency(t *testing.T) {
 	if len(batches) != 2 {
 		t.Fatalf("batches=%d", len(batches))
 	}
-	_, err = f.s.enqueueAfterCommitEmails(ctx, tx, rt, a, nil, nil, nil, nil, f.ident(t, f.owner, f.wsA), "corr-1")
-	must(t, err)
+	must(t, withServerRole(tx, func() error {
+		_, err := f.s.enqueueAfterCommitEmails(ctx, tx, rt, a, nil, nil, nil, nil, f.ident(t, f.owner, f.wsA), "corr-1")
+		return err
+	}))
 	must(t, tx.Commit(ctx))
 	rows, err := f.s.DB.Query(ctx, `select idempotency_key, subject from flutics.email_outbox where workspace_id=$1 order by subject`, f.wsA.ID)
 	must(t, err)
