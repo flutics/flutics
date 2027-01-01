@@ -35,7 +35,7 @@ Environment: `FLUTICS_URL`, `FLUTICS_TOKEN`, `FLUTICS_WORKSPACE`, `FLUTICS_CONFI
 
 **Bundle listings** (`flutics-bundle.yaml`): `manifest: 1`, `kind: bundle`, `name`, `slug`, `version`, ordered `apps:` (1–20 lines, each `publisher/slug@MAJOR.MINOR.PATCH`, no duplicate slugs), optional `groups:` — submit with `publish --marketplace` (no JS bundle upload).
 
-`flutics validate` parses and validates the manifest without a database (errors and warnings; unknown keys are hard errors with a dotted path such as `queries.list_items.limts`). When the app has `src/main.tsx`, validate also runs a frontend TypeScript check (needs `tsc` on `PATH` or `npx`); fix every reported error before publishing. Run `flutics validate` after each edit round. `flutics publish --dry-run` prints the migration plan; always dry-run before changing existing tables. Publish prints the same frontend findings as warnings and still uploads. Publishing applies additive migrations; dropping or retyping columns, dropping tables, narrowing constraints, or dropping exports needs `--force`. A manifest version already published auto-bumps the patch version; an explicit version older than the newest published fails with `409 version X is older than the published Y`. Publishing typechecks SQL against the migrated schema; hooks may not create deferrable constraint triggers. Publish editors/exporters before importers in the same workspace.
+`flutics validate` checks the manifest without a database (unknown keys are errors with a dotted path such as `queries.list_items.limts`). It also type-checks `src/main.tsx` and its imports (needs `tsc` or `npx`), naming file and line; run it after every edit round. Publish only warns. `flutics publish --dry-run` prints the migration plan; always run it before changing existing tables. Publishing applies additive migrations; dropping or retyping columns, dropping tables, narrowing constraints, or dropping exports needs `--force`. A manifest version already published auto-bumps the patch version; an explicit version older than the newest published fails with `409 version X is older than the published Y`. Publishing typechecks SQL against the migrated schema; hooks may not create deferrable constraint triggers. Publish editors/exporters before importers in the same workspace.
 
 ## Manifest example
 
@@ -183,7 +183,7 @@ actions:
     rate_limit: 10/min
 ```
 
-Unknown YAML keys are rejected at parse time. In flow maps (`{ ... }`), quote values that look like numbers or contain `:`.
+In flow maps (`{ ... }`), quote values that look like numbers or contain `:`.
 
 ## Manifest rules
 
@@ -237,7 +237,7 @@ imports:
 
 - Imports are `<app-slug>.<export_id>`. Cannot import self, duplicate an import, or collide with a table/import name. Imported views are read-only (`SELECT`); writes go through exported actions. RLS applies on the exporter view. Cross-app actions audit `action.import_call`.
 - `public` lets any app in the same workspace import; other workspaces need a grant. `protected` requires an approved grant to the importing app or workspace; `share_with` auto-approves its targets on exporter publish and removes stale manifest-sourced grants. `private` is never importable.
-- Publish contracts: changing an imported view's `columns`/contract fails publish (422 `export ... contract changed; imported by app(s): ...`); publish a new export name (`deals_v2`), move importers, then drop `deals_v1`. Dropping an imported export fails (`cannot drop export ...`). Deleting an imported app fails 409 (`app is imported by: ...`). Importer publish fails if the exporter is missing in the same workspace, the export is missing, or private. Order exporter first, then importer. Keep imports a one-way DAG; cycles are not rejected but block ordered publish/delete.
+- Publish contracts: changing an imported view's `columns`/contract fails publish (422 `export ... contract changed; imported by app(s): ...`); publish a new export name (`deals_v2`), move importers, then drop `deals_v1`. Dropping an imported export fails (`cannot drop export ...`). Deleting an imported app fails 409 (`app is imported by: ...`). Importer publish fails if the exporter is missing in the same workspace, the export is missing, or private. Keep imports a one-way DAG; cycles are not rejected but block ordered publish/delete.
 ### Events between apps
 
 Emit on `transaction`/data actions with `emits: [{type: "<app-slug>.<name>.v<N>", required: [...], schema: [...], sql: ...}]` (`schema` uses the same Arg types as actions; emit SQL is checked at publish). Each result row emits one event (`subject`, `correlation_id`, `dedupe_key`, `data`); bad payload aborts the action with 422. Consume with `subscribes: [{on: <type>, action: <exported action>, for_each?, only?, groups?, args?}]` (publish after the emitter; `on` fields must exist on its schema); placeholders `{{event.*}}`, `{{data.*}}`, `{{item.*}}`, `{{uuid:a,b}}`; at-least-once delivery, handler must be idempotent (`DUPLICATE`/`ALREADY_APPLIED` are success). SDK: `events.own()` and `events.deliveries({ status, limit })` for this app's subscriptions/deliveries (no payloads).
@@ -256,21 +256,12 @@ import { useQuery, useAction, toast, Link, useAppRoute, navigateApp, files } fro
 const data = useQuery('list_reviews', { limit: 100 });
 const act = useAction('create_review');
 await files.save(bytes, { filename: 'report.pdf', contentType: 'application/pdf' });
+const { path, search } = useAppRoute();
+const status = new URLSearchParams(search).get('status');
+navigateApp('/items', 'status=open'); // <Link to="/items" search="status=open">
 ```
 
-- `useQuery(id, args?)` / `useAction(id)` call declared queries/actions; failures throw `FluticsError` (`status`, `detail`). Shell routing: `useAppRoute()` returns `{ path, search }` (not `query`); read URL params with `new URLSearchParams(search)`. Pass filters as the query string: `navigateApp('/items', 'status=open')` (second argument is `search`, not part of `path`). `Link` and `shellHref` follow the same rule.
-  ```tsx
-  import { useAppRoute, navigateApp, Link } from '@flutics/sdk';
-  const { path, search } = useAppRoute();
-  const tab = new URLSearchParams(search).get('tab') ?? 'all';
-  return (
-    <>
-      <Link to="/items" search="status=open">Open</Link>
-      <button type="button" onClick={() => navigateApp('/items', 'status=done')}>Done</button>
-    </>
-  );
-  ```
-  Also `comments.*`, `tables.import`/`exportCsv`, `ImportButton`/`ExportButton`, `DownloadPdf`, `<Metric>`, `<Chart>`, `cache`, `realtime`, `queue`.
+- `useQuery(id, args?)` / `useAction(id)` call declared queries/actions; failures throw `FluticsError` (`status`, `detail`). `useAppRoute()` returns only `{ path, search }`; filters go in `search`. Also `comments.*`, `tables.import`/`exportCsv`, `ImportButton`/`ExportButton`, `DownloadPdf`, `<Metric>`, `<Chart>`, `cache`, `realtime`, `queue`.
 - **Locale and i18n:** the shell resolves the user's saved language, then browser/OS languages, then English, and passes `'en'` or `'pt-BR'` to the app. Read it with `useLocale()` (or `getLocale()`), format with `formatDate`, `formatNumber`, `formatCurrency` from `@flutics/sdk` (Intl), and translate UI copy with `i18next` + `react-i18next` (`en` source catalog and `pt-BR` catalog with the same keys). Manifest `labels:` can carry localized app display names/descriptions:
   ```yaml
   labels:
@@ -283,9 +274,7 @@ await files.save(bytes, { filename: 'report.pdf', contentType: 'application/pdf'
 
 | Symptom | Fix |
 |---|---|
-| `queries.list_items.limts: unknown key` | typo/unknown YAML key; dotted path names it |
 | `toolchain` parsed as number / flow-map value mangled | quote `toolchain: "2026.10"` and numeric/colon flow values |
-| destructive publish blocked | `flutics publish --dry-run`, then `--force` only when intentional |
 | publish blocked on secret | declare value in vault (Settings → Secrets) or set `optional: true` |
 | `403 webhook host ... is not in the webhook allowlist` | add host in Settings → Allowlists |
 | `version X is older than the published Y` | bump semver (or remove explicit version to auto-bump) |

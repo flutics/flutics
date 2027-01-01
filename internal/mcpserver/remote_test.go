@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -185,29 +183,9 @@ func TestRemoteMCPOverHTTP(t *testing.T) {
 			t.Fatalf("%s schema over HTTP: %s", tool.Name, b)
 		}
 	}
-	// validate_manifest with inline manifest must not read or typecheck dir over HTTP.
-	dirType := t.TempDir()
-	os.MkdirAll(filepath.Join(dirType, "src"), 0o755)
-	os.WriteFile(filepath.Join(dirType, "src/main.tsx"), []byte(`import { useAppRoute } from '@flutics/sdk';
-export default function App() {
-  const { query } = useAppRoute();
-  return <div>{query}</div>;
-}
-`), 0o644)
-	validMan := "manifest: 1\nname: Remote OK\nslug: remote-ok\nversion: 0.1.0\n"
-	out, isErr := call(a, "validate_manifest", map[string]any{"manifest": validMan, "dir": dirType})
-	if isErr {
-		t.Fatalf("validate_manifest manifest+dir: %s", out)
-	}
-	var vrep map[string]any
-	json.Unmarshal([]byte(out), &vrep)
-	if vrep["ok"] != true {
-		t.Fatalf("remote validate_manifest must ignore dir frontend, got: %s", out)
-	}
-
 	for name, args := range map[string]map[string]any{
 		"scaffold_app":      {"slug": "x-app", "dir": t.TempDir()},
-		"validate_manifest": {"dir": "/etc"},
+		"validate_manifest": {"manifest": "manifest: 1\nname: Remote\nslug: remote-ok\nversion: 0.1.0\n", "dir": t.TempDir()},
 		"publish_app":       {"workspace": "team", "dir": "/tmp"},
 	} {
 		r, err := a.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
