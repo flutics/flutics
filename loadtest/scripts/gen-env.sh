@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Writes loadtest/.env.generated (cell secrets + admin token). Safe to delete between runs.
 set -euo pipefail
+umask 077
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/.env.generated"
 MASTER="${FLUTICS_CELL_MASTER_KEY:-$(openssl rand -base64 32)}"

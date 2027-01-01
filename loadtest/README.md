@@ -5,10 +5,9 @@ See [docs/operations/load-test.md](../docs/operations/load-test.md) for methodol
 Quick start:
 
 ```bash
-./scripts/gen-env.sh
-sudo ./scripts/hosts.sh
+# needs docker, go, node, python3 and k6
+git clone https://github.com/flutics/flutics-apps /tmp/flutics-apps   # or set FLUTICS_APPS_DIR
 # optional: export LOADTEST_PASSWORD=...  (else provision generates one into .loadtest-password)
-FLUTICS_DISABLE_RATE_LIMIT=1 ./scripts/provision.sh
-./scripts/run-benchmark.sh small
+./scripts/run-benchmark.sh small   # starts the stack, provisions it, then runs k6
 ./scripts/run-benchmark.sh large --no-provision
 ```

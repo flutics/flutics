@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Provisions 5 cell orgs, publishes the Business Suite, seeds bulk data.
 set -euo pipefail
+umask 077
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 REPO="$(cd "$ROOT/.." && pwd)"
 APPS_ROOT="${FLUTICS_APPS_DIR:-/tmp/flutics-apps}"
@@ -8,6 +9,14 @@ BASE_DOMAIN=cells.test
 API_PORT="${FLUTICS_API_PORT:-8080}"
 BASE_URL="http://cells.test:${API_PORT}"
 ENV_FILE="$ROOT/.env.generated"
+
+for tool in go node python3 curl openssl; do
+  command -v "$tool" >/dev/null || { echo "provision: $tool is not installed" >&2; exit 1; }
+done
+[ -f "$APPS_ROOT/.github/scripts/publish_order.py" ] || {
+  echo "provision: no flutics-apps checkout at $APPS_ROOT (git clone it there or set FLUTICS_APPS_DIR)" >&2
+  exit 1
+}
 
 if [ ! -f "$ENV_FILE" ]; then
   "$ROOT/scripts/gen-env.sh" >/dev/null
@@ -28,6 +37,14 @@ if ! grep -q '^FLUTICS_DISABLE_RATE_LIMIT=' "$ENV_FILE"; then
   echo 'FLUTICS_DISABLE_RATE_LIMIT=1' >>"$ENV_FILE"
   "${COMPOSE[@]}" up -d --force-recreate --wait api
 fi
+MOCK_PID=
+cleanup() {
+  [ -z "$MOCK_PID" ] || kill "$MOCK_PID" 2>/dev/null || true
+  # Rate limits come back, also when provisioning failed halfway.
+  sed -i '/^FLUTICS_DISABLE_RATE_LIMIT=/d' "$ENV_FILE"
+  "${COMPOSE[@]}" up -d --force-recreate --wait api
+}
+trap cleanup EXIT
 
 echo "== build CLI"
 mkdir -p "$ROOT/bin"
@@ -133,21 +150,23 @@ printf '%s' "$LOAD_PW" >"$ROOT/.loadtest-password"
 chmod 600 "$ROOT/.loadtest-password"
 
 mapfile -t PUBLISH_ORDER < <(cd "$APPS_ROOT" && python3 .github/scripts/publish_order.py --all)
+[ "${#PUBLISH_ORDER[@]}" -gt 0 ] || { echo "provision: no apps to publish" >&2; exit 1; }
 unset GROUPS 2>/dev/null || true
-sudo bash "$ROOT/scripts/fix-groups.sh"
+PSQL="${COMPOSE[*]} exec -T db psql -U postgres -d flutics" bash "$ROOT/scripts/fix-groups.sh"
 
 echo "== marketplace keys mock (signed publish for cell mode)"
 if [ ! -f "$ROOT/.mp-keys/ed25519.pub" ]; then
   (cd "$REPO" && go run ./loadtest/tools/gen-mp-keys)
 fi
-pkill -f 'loadtest/tools/mp-keys-server' 2>/dev/null || true
-LOADTEST_MP_KID=loadtest-k1 nohup go run "$REPO/loadtest/tools/mp-keys-server" -pub "$ROOT/.mp-keys/ed25519.pub" \
+(cd "$REPO" && go build -o "$ROOT/bin/mp-keys-server" ./loadtest/tools/mp-keys-server)
+LOADTEST_MP_KID=loadtest-k1 "$ROOT/bin/mp-keys-server" -pub "$ROOT/.mp-keys/ed25519.pub" \
   >>"$ROOT/mp-keys.log" 2>&1 &
+MOCK_PID=$!
 for _ in $(seq 30); do
   curl -sf http://127.0.0.1:19999/marketplace/v1/keys >/dev/null && break
   sleep 1
 done
-curl -sf http://127.0.0.1:19999/marketplace/v1/keys >/dev/null || {
+kill -0 "$MOCK_PID" 2>/dev/null && curl -sf http://127.0.0.1:19999/marketplace/v1/keys >/dev/null || {
   echo "marketplace keys mock did not start on :19999" >&2
   exit 1
 }
@@ -177,13 +196,8 @@ for i in $(seq 1 5); do
   url="http://${slug}.${BASE_DOMAIN}:${API_PORT}"
   email="${slug}-admin@load.test"
   "$FL" login --url "$url" --email "$email" --password-stdin <"$ROOT/.loadtest-password" >/dev/null
-  NODE="${NODE:-$(command -v node || true)}"
-  NODE="${NODE:-/home/ubuntu/.nvm/versions/node/v22.24.0/bin/node}"
-  "$NODE" "$ROOT/scripts/seed-bulk.mjs" --org "$slug" --url "$url" --workspace default \
+  node "$ROOT/scripts/seed-bulk.mjs" --org "$slug" --url "$url" --workspace default \
     --contacts 600 --accounts 120 --products 80 --orders 200
 done
-
-sed -i '/^FLUTICS_DISABLE_RATE_LIMIT=/d' "$ENV_FILE"
-"${COMPOSE[@]}" up -d --force-recreate --wait api
 
 echo "provision: ok"

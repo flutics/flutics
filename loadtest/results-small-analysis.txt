@@ -1,23 +1,23 @@
 window_sec 30
 from 2027-01-01T01:49:24.056Z to 2027-01-01T01:57:51.565Z
-03:38:24 vus~1 rps=2.9 ok=87 fail=0 p50=45ms p95=116ms
-03:38:54 vus~6 rps=37.1 ok=1112 fail=0 p50=75ms p95=179ms
-03:39:24 vus~11 rps=45.4 ok=1362 fail=0 p50=147ms p95=465ms
-03:39:54 vus~17 rps=43.7 ok=1312 fail=0 p50=256ms p95=718ms
-03:40:24 vus~25 rps=41.4 ok=1242 fail=0 p50=392ms p95=1268ms
-03:40:54 vus~33 rps=41.8 ok=1253 fail=0 p50=559ms p95=1366ms
-03:41:24 vus~43 rps=39.9 ok=1196 fail=0 p50=804ms p95=2060ms
-03:41:54 vus~54 rps=43.8 ok=1313 fail=0 p50=992ms p95=1991ms
-03:42:24 vus~67 rps=40.4 ok=1211 fail=0 p50=1312ms p95=2495ms
-03:42:54 vus~77 rps=37.9 ok=1137 fail=0 p50=1859ms p95=3674ms
-03:43:24 vus~83 rps=33.4 ok=1002 fail=0 p50=2122ms p95=4525ms
-03:43:54 vus~89 rps=37.1 ok=1113 fail=699 p50=1947ms p95=5794ms
-03:44:24 vus~96 rps=28.8 ok=863 fail=18267 p50=2028ms p95=3930ms
-03:44:54 vus~102 rps=38.4 ok=1153 fail=2061 p50=2107ms p95=6595ms
-03:45:24 vus~108 rps=26.9 ok=807 fail=15638 p50=2907ms p95=9598ms
-03:45:54 vus~114 rps=15.2 ok=455 fail=23755 p50=1584ms p95=2998ms
-03:46:24 vus~121 rps=25.9 ok=777 fail=5636 p50=3540ms p95=24774ms
-03:46:54 vus~29 rps=12.2 ok=367 fail=1040 p50=5547ms p95=15665ms
+01:49:00 vus~1 rps=2.9 ok=87 fail=0 p50=45ms p95=116ms
+01:49:30 vus~6 rps=37.1 ok=1112 fail=0 p50=75ms p95=179ms
+01:50:00 vus~11 rps=45.4 ok=1362 fail=0 p50=147ms p95=465ms
+01:50:30 vus~17 rps=43.7 ok=1312 fail=0 p50=256ms p95=718ms
+01:51:00 vus~25 rps=41.4 ok=1242 fail=0 p50=392ms p95=1268ms
+01:51:30 vus~33 rps=41.8 ok=1253 fail=0 p50=559ms p95=1366ms
+01:52:00 vus~43 rps=39.9 ok=1196 fail=0 p50=804ms p95=2060ms
+01:52:30 vus~54 rps=43.8 ok=1313 fail=0 p50=992ms p95=1991ms
+01:53:00 vus~67 rps=40.4 ok=1211 fail=0 p50=1312ms p95=2495ms
+01:53:30 vus~77 rps=37.9 ok=1137 fail=0 p50=1859ms p95=3674ms
+01:54:00 vus~83 rps=33.4 ok=1002 fail=0 p50=2122ms p95=4525ms
+01:54:30 vus~89 rps=37.1 ok=1113 fail=699 p50=1947ms p95=5794ms
+01:55:00 vus~96 rps=28.8 ok=863 fail=18267 p50=2028ms p95=3930ms
+01:55:30 vus~102 rps=38.4 ok=1153 fail=2061 p50=2107ms p95=6595ms
+01:56:00 vus~108 rps=26.9 ok=807 fail=15638 p50=2907ms p95=9598ms
+01:56:30 vus~114 rps=15.2 ok=455 fail=23755 p50=1584ms p95=2998ms
+01:57:00 vus~121 rps=25.9 ok=777 fail=5636 p50=3540ms p95=24774ms
+01:57:30 vus~29 rps=12.2 ok=367 fail=1040 p50=5547ms p95=15665ms
 
 slowest endpoints (p95, n):
   contacts_list: 18244ms n=2004

@@ -28,11 +28,11 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgres://flutics:flutics@127.0.0.1:55432/flutics?sslmode=disable
-      FLUTICS_ADDR: :8080
-      FLUTICS_CONTENT_ADDR: :8081
+      FLUTICS_ADDR: 127.0.0.1:8080
+      FLUTICS_CONTENT_ADDR: 127.0.0.1:8081
       FLUTICS_PUBLIC_URL: http://cells.test:8080
       FLUTICS_CONTENT_URL: http://content.test:8081
-      FLUTICS_SECRET: ${FLUTICS_SECRET:-loadtest-cell-secret-8f3c9a2e1b7d4f6a0c5e8b1d4a7f0c3e}
+      FLUTICS_SECRET: ${FLUTICS_SECRET:?run loadtest/scripts/gen-env.sh}
       FLUTICS_DATA_DIR: /app/data
       FLUTICS_STORAGE: postgres
       FLUTICS_SEED: "false"

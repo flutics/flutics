@@ -18,10 +18,9 @@ Capacity test for Flutics core running in **cell mode** with the Business Suite 
 Build the server image from repo root (`Dockerfile`). On a clean VM:
 
 ```bash
-./loadtest/scripts/gen-env.sh
-sudo ./loadtest/scripts/hosts.sh
-FLUTICS_DISABLE_RATE_LIMIT=1 ./loadtest/scripts/provision.sh   # once, long-running
-./loadtest/scripts/run-benchmark.sh small
+# needs docker, go, node, python3 and k6
+git clone https://github.com/flutics/flutics-apps /tmp/flutics-apps   # or set FLUTICS_APPS_DIR
+./loadtest/scripts/run-benchmark.sh small   # starts the stack, provisions it (long), then runs k6
 ./loadtest/scripts/run-benchmark.sh large --no-provision
 ```
 
@@ -29,7 +28,7 @@ FLUTICS_DISABLE_RATE_LIMIT=1 ./loadtest/scripts/provision.sh   # once, long-runn
 
 **App install in cell mode.** Business Suite apps contain publish-time SQL, so the harness uses the **supported marketplace path**: a local mock of `GET /marketplace/v1/keys` (`loadtest/tools/mp-keys-server`) and **`publish-signed`** (`marketplace_kid` + `marketplace_signature` on multipart publish). No raw-SQL bypass flags.
 
-**Note:** API uses `network_mode: host` (Postgres stays on the published Docker port). cgroup limits on `api` still apply.
+**Note:** API uses `network_mode: host` (Postgres stays on the published Docker port). the limits on `api` still apply, and it listens on `127.0.0.1` only.
 
 ## Workload model
 
@@ -39,29 +38,41 @@ FLUTICS_DISABLE_RATE_LIMIT=1 ./loadtest/scripts/provision.sh   # once, long-runn
 
 Seed scale (per org, after provision): on the order of **hundreds** of contacts/accounts/products and **100+** orders (see `seed-bulk.mjs`).
 
-## Results (2027-01-01, this VM)
+## Results (2027-01-01, one VM)
+
+These runs used earlier limits: `GOMEMLIMIT` at 85% of the cap and 503s from 82%, with file cache counted as used memory. The limits changed afterwards (see [CPU / memory](#cpu--memory)), so the failure rates above ~90 VUs need a new run. The throughput numbers in the healthy range do not depend on them.
 
 ### Summary table
 
 | API limits | Steady capacity (p95 &lt; 500 ms, 30 s windows) | Steady capacity (p95 &lt; 1 s) | At max ramp (125 VU target) | Stability |
 |------------|--------------------------------------------------|--------------------------------|-----------------------------|-----------|
 | **0.5 vCPU, 1 GiB** | **~45 HTTP req/s**, **~11 VUs** (p95 ~465 ms) | same as left column | Above ~90 VUs: **~80% HTTP failures** (mostly **503 overloaded**); container **stays up** (no cgroup OOM / exit 137) with `GOMEMLIMIT` + shedding | Healthy band **~10–15** concurrent users; shedding instead of OOM above that |
-| **1 vCPU, 2 GiB** | **~48.3 HTTP req/s**, **~13 VUs** (p95 ~490 ms) | **~48.6 req/s**, **~20 VUs** (p95 ~661 ms) | Lists **p95 ~2.4–3.7 s** at high VU when limits are correct; failures rise if compose is still on 1 GiB | Peak RSS **~1.3 GiB / 2 GiB**; always verify `compose.large.yml` via `docker inspect` |
+| **1 vCPU, 2 GiB** | **~48.3 HTTP req/s**, **~13 VUs** (p95 ~490 ms) | **~48.6 req/s**, **~20 VUs** (p95 ~661 ms) | Lists **p95 ~2.4–3.7 s** at high VU, then mostly 503s above ~110 VUs | Peak RSS **~1.3 GiB / 2 GiB** |
 
-**Caveat:** Re-run `run-benchmark.sh` with `docker inspect` memory limit after each size; a recreate without `compose.large.yml` invalidates the large-cell row.
+`run-benchmark.sh` stops when the API container has no memory or CPU limit, and prints the limits it found.
 
-### Slowest endpoints (large cell, successful requests)
+### Slowest endpoints (large cell, whole ramp)
 
 | Tag | p95 (typical) |
 |-----|----------------|
-| `orders_list`, `accounts_list`, `contacts_list` | ~2.4–2.5 s |
-| `products_list`, `stock_list`, `invoices_list` | ~2.4 s |
+| `contacts_list` | 12.7 s |
+| `accounts_list` | 5.1 s |
+| `invoices_list`, `stock_list`, `products_list`, `orders_list` | 3.3–4.2 s |
+
+Full numbers: `loadtest/results-large-analysis.txt` and `loadtest/results-small-analysis.txt`.
 
 Likely cause in Business Suite manifests: `contacts_list` uses a per-row `count(*)` subquery (`companies_count`); fix belongs in **flutics-apps**, not core.
 
 ### CPU / memory
 
-- Server sets **`GOMEMLIMIT`** to ~**85%** of cgroup cap and returns **`503 overloaded`** when cgroup usage ≥ **~82%**, with a coarse in-flight cap under pressure.
+When the container has a memory cap, the server adapts to it. File cache does not count as used memory, because the kernel drops it before it kills anything.
+
+| Share of the cap | What happens |
+|------------------|--------------|
+| 75% | Go's memory limit (`GOMEMLIMIT`): garbage collection works harder. Set `GOMEMLIMIT` yourself to override it. |
+| 82% | At most 48 requests run at once; more get `503 overloaded` with `Retry-After: 2`. Open realtime streams do not count. |
+| 90% | Every request gets `503 overloaded`, except `/healthz`, `/readyz` and `/metrics`. The server hands unused memory back to the system. |
+
 - **Small cell:** RSS approaches **1 GiB**; shedding increases under ramp; older runs without shedding could **OOM (exit 137)**.
 
 ### Postgres pool (`FLUTICS_DB_MAX_CONNS=20`)
@@ -79,16 +90,16 @@ With session cookies, `tools/list` succeeds when k6 sends `Accept: application/j
 | 0.5 vCPU, 1 GiB | **≤ 3** | ≤ 12 (4 per org) | **~10–15** | Expect **503 shedding** if many orgs ramp together |
 | 1 vCPU, 2 GiB | **5** (tested) | **20** (4 × 5 orgs) | **15–20** at p95 &lt; 1 s (healthy window) | **~50 req/s** in the sub-500 ms band |
 
-## Changes in this branch
+## What the server and tools gained
 
 1. **Load harness:** Docker compose, k6 scenario, provision, marketplace-signed publish tools, analysis script.
 2. **Provision RBAC:** **Member** role bindings on workspace groups (`fix-groups.sh` / `provision.sh`).
-3. **Server:** cgroup **`GOMEMLIMIT`**, memory-pressure **503** shedding, agent tool-list cache cap (256 entries).
-4. **CLI:** optional `marketplace_kid` / `marketplace_signature` on publish multipart (for signing tools).
+3. **Server:** memory limits from the container's cap (above), agent tool-list cache cap (256 entries).
+4. **Go client library:** optional `marketplace_kid` / `marketplace_signature` on publish, used by `publish-signed` (the CLI has no flag for it).
 5. **k6:** per-VU sessions, MCP `Accept` header.
 
 ## Follow-ups
 
 - Reduce list-query latency in **flutics-apps** (e.g. `contacts_list` correlated subquery).
-- Tighten shedding thresholds vs observed **503** rates on 1 GiB at 125 VU ramp targets.
+- Run both sizes again with the current memory limits.
 - Optional: Prometheus export for k6; keep large `results-*.json` out of git (see `loadtest/.gitignore`).

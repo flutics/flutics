@@ -7,5 +7,6 @@ results-*.json
 stats-*.log
 provision*.log
 pg-pool-*.txt
-bin/results-*-summary.txt
+bin/
+results-*-summary.txt
 results-*-steady.txt

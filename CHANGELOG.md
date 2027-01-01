@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Fixed
-- **Server:** apply `GOMEMLIMIT` from the cgroup memory cap when present, and return `503 overloaded` under cgroup memory pressure instead of growing until the process is OOM-killed.
+- **Server:** in a container with a memory cap, the Go memory limit follows the cap (unless you set `GOMEMLIMIT`), and requests get `503 overloaded` with `Retry-After` when memory runs short, instead of the process being killed. Health checks always pass.
 
 ### Added
 - **Ops:** shared-cell load test harness and capacity notes in [`docs/operations/load-test.md`](docs/operations/load-test.md).

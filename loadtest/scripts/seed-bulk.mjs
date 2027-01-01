@@ -168,7 +168,7 @@ if (locId) {
       unit_cost_minor: 1000,
       reason: 'loadtest seed',
       client_ref: randomUUID(),
-    }).catch(() => {});
+    }).catch((e) => console.warn(`[seed] stock for ${p.code}: ${e.message}`));
   }
 }
 
@@ -190,7 +190,7 @@ await batch('orders', counts.orders, 6, async (n) => {
     unit_price_minor: 2500,
   });
   if (n % 3 === 0) {
-    await action('sales', 'confirm_order', { order_id: orderId }).catch(() => {});
+    await action('sales', 'confirm_order', { order_id: orderId }).catch((e) => console.warn(`[seed] confirm order ${n}: ${e.message}`));
   }
 });
 

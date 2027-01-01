@@ -365,8 +365,8 @@ func run(cfg config.Config, migrateOnly, purgeCount, repairOnly, resealOnly, boo
 	upd := updater.New(svc, log)
 	srv = server.New(svc)
 	srv.Tel, srv.Upd, srv.Node = tel, upd, node.ID
-	if _, applied := cgroup.ApplyGoMemoryLimit(0.85); applied > 0 {
-		srv.MemPressure = &cgroup.Pressure{Threshold: 0.82}
+	if p := cgroup.Setup(log); p != nil {
+		srv.MemLevel = p.Level
 	}
 	jobs := []cluster.Job{
 		{Name: "cleanup", Every: 10 * time.Minute, Delay: time.Minute, Run: svc.Cleanup},

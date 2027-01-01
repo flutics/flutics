@@ -49,7 +49,7 @@ func main() {
 			os.Exit(1)
 		}
 	}
-	sha, sig := marketplace.SignTestBundle(priv, *kid, man, bundle)
+	_, sig := marketplace.SignTestBundle(priv, *kid, man, bundle)
 	gitSHA, gitRef, repoURL := client.GitInfo(*dir)
 	_, err = c.PublishBytes(*ws, man, bundle, client.PublishOptions{
 		Trigger:              "cli",
@@ -63,5 +63,4 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	_ = sha
 }

@@ -69,7 +69,7 @@ let best1000 = { rps: 0, vu: 0, p95: 0 };
 for (const [win, b] of [...buckets.entries()].sort((a, c) => a[0] - c[0])) {
   const total = b.ok + b.fail;
   if (!total) continue;
-  const start = new Date(t0 + win * windowSec * 1000).toISOString().slice(11, 19);
+  const start = new Date(win * windowSec * 1000).toISOString().slice(11, 19);
   const rps = b.ok / windowSec;
   const p95 = pctl(b.dur, 95);
   const p50 = pctl(b.dur, 50);

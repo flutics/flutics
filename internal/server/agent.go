@@ -132,9 +132,11 @@ func (s *Server) agentRegistry(c *Ctx, useCache bool) ([]*agenttools.Tool, []age
 	if s.agentToolsCache == nil {
 		s.agentToolsCache = map[string]agentToolsCacheEntry{}
 	}
-	// ponytail: coarse cap — list_apps is cheap to rebuild; avoids unbounded map growth under load.
-	if len(s.agentToolsCache) > 256 {
-		s.agentToolsCache = map[string]agentToolsCacheEntry{}
+	if len(s.agentToolsCache) >= 256 { // full: drop any one entry
+		for k := range s.agentToolsCache {
+			delete(s.agentToolsCache, k)
+			break
+		}
 	}
 	s.agentToolsCache[key] = agentToolsCacheEntry{tools: tools, apps: apps, at: time.Now()}
 	s.agentToolsMu.Unlock()

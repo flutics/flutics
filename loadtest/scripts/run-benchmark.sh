@@ -5,6 +5,7 @@ SIZE=${1:?usage: run-benchmark.sh small|large [--no-provision]}
 NOPROV=0
 if [ "${2:-}" = --no-provision ]; then NOPROV=1; fi
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+[ -f "$ROOT/compose.$SIZE.yml" ] || { echo "run-benchmark: unknown size $SIZE" >&2; exit 2; }
 OUT="$ROOT/results-${SIZE}.json"
 SUMMARY="$ROOT/results-${SIZE}-summary.txt"
 ENV_FILE="$ROOT/.env.generated"
@@ -25,6 +26,9 @@ if [ "$NOPROV" = 0 ]; then
   "${COMPOSE[@]}" down -v >/dev/null 2>&1 || true
 fi
 
+if [ "$NOPROV" = 1 ] && ! [ -f "$ROOT/.loadtest-password" ] && [ -z "${LOADTEST_PASSWORD:-}" ]; then
+  echo "run-benchmark: nothing provisioned yet, run without --no-provision first" >&2; exit 1
+fi
 "${COMPOSE[@]}" up -d --build --wait
 
 "$ROOT/scripts/hosts.sh"
@@ -35,15 +39,20 @@ for _ in $(seq 120); do
 done
 
 if [ "$NOPROV" = 0 ]; then
-  FLUTICS_DISABLE_RATE_LIMIT=1 "$ROOT/scripts/provision.sh" | tee "$ROOT/provision.log"
+  "$ROOT/scripts/provision.sh" | tee "$ROOT/provision.log"
+  # provision.sh recreates the API without the size file: bring the limits back.
+  "${COMPOSE[@]}" up -d --wait api
 fi
+CAP=$("${DOCKER[@]}" inspect -f '{{.HostConfig.Memory}} {{.HostConfig.NanoCpus}}' "$("${COMPOSE[@]}" ps -q api)")
+[ "${CAP%% *}" -gt 0 ] && [ "${CAP##* }" -gt 0 ] || { echo "run-benchmark: the API has no memory or CPU limit ($CAP)" >&2; exit 1; }
+echo "== API limits: bytes and nano-CPUs $CAP"
 
 STATS_LOG="$ROOT/stats-${SIZE}.log"
 : >"$STATS_LOG"
 (
   while true; do
     date -u +%Y-%m-%dT%H:%M:%SZ
-    docker stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}' 2>/dev/null || true
+    "${DOCKER[@]}" stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}' 2>/dev/null || true
     sleep 5
   done
 ) >>"$STATS_LOG" &
@@ -51,11 +60,12 @@ STATS_PID=$!
 trap 'kill $STATS_PID 2>/dev/null || true' EXIT
 
 echo "== k6"
+K6=0
 k6 run --summary-trend-stats="avg,p(50),p(95),p(99),max" \
   -e LOADTEST_PASSWORD="$("$ROOT/scripts/load-password.sh")" \
   -e FLUTICS_PORT=8080 \
   --out "json=$OUT" \
-  "$ROOT/k6/scenario.js" | tee "$SUMMARY"
+  "$ROOT/k6/scenario.js" | tee "$SUMMARY" || K6=$?   # the ramp goes past the thresholds on purpose
 
 node "$ROOT/scripts/analyze-k6.mjs" "$OUT" | tee "$ROOT/results-${SIZE}-analysis.txt" || true
 
@@ -65,3 +75,4 @@ echo "== pool snapshot"
 "${COMPOSE[@]}" exec -T db psql -U flutics -d flutics -c \
   "select state, count(*) from pg_stat_activity where datname='flutics' group by 1 order by 1;" \
   | tee "$ROOT/pg-pool-${SIZE}.txt"
+exit "$K6"
