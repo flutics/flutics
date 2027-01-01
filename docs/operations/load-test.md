@@ -46,7 +46,7 @@ Shedding uses **75% / 82% / 90%** of the cgroup cap with **file cache excluded**
 
 | API limits | Steady capacity (p95 &lt; 500 ms, 30 s windows) | Steady capacity (p95 &lt; 1 s) | At max ramp (125 VU target) | Stability (OOM) |
 |------------|--------------------------------------------------|--------------------------------|-----------------------------|-----------------|
-| **0.5 vCPU, 1 GiB** | **~51.3 req/s**, **~11 VUs** (p95 ~345 ms) | **~57.5 req/s**, **~24 VUs** (p95 ~592 ms) | **~28%** HTTP failures overall; shedding from ~**32 VUs** upward (503s); lists **p95 ~2.5 s** on surviving requests at high VU | **No OOM** — peak RSS **~742 MiB / 1 GiB**, `oom=false` |
+| **0.5 vCPU, 1 GiB** | **~51.3 req/s**, **~11 VUs** (p95 ~345 ms) | **~57.5 req/s**, **~24 VUs** (p95 ~592 ms) | **~28%** HTTP failures overall; shedding from ~**24 VUs** upward (503s); lists **p95 ~2.5 s** on surviving requests at high VU | **No OOM** — peak RSS **~742 MiB / 1 GiB**, `oom=false` |
 | **1 vCPU, 2 GiB** | **~60.3 req/s**, **~17 VUs** (p95 ~335 ms) | same band through **~67 VUs** (p95 &lt; 1 s) | **~39%** HTTP failures at top ramp; lists **p95 ~1.6–1.7 s** on surviving requests | **No OOM** — peak RSS **~1.06 GiB / 2 GiB**, `oom=false` |
 
 `run-benchmark.sh` stops when the API container has no memory or CPU limit, and prints the limits it found.
