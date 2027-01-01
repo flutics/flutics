@@ -62,6 +62,7 @@
         <li class="checked">RBAC scoped to workspaces; groups; per-workspace app catalog</li>
         <li class="checked">Shell: catalog, pinned tabs, customizable sidebar, Cmd+K, dark mode, settings, admin pages</li>
         <li class="checked">CLI (<code>login</code>, <code>workspace use</code>, <code>init</code>, <code>validate</code>, <code>build</code>, <code>dev</code>, <code>publish</code>, <code>apps</code>, <code>tokens</code>, <code>query</code>, <code>action</code>), MCP server, Agent Skills pack under <code>skills/</code></li>
+        <li class="checked"><code>flutics validate</code>, local <code>publish</code> and stdio <code>validate_manifest</code> / <code>publish_app</code>: frontend TypeScript check via isolated <code>tsc</code> (SDK types ship with the CLI; remote HTTP MCP skips it)</li>
         <li class="checked">Storage setting: local, S3-compatible (AWS, R2, MinIO) or Postgres, encrypted write-only keys, Test connection</li>
         <li class="checked">Signed outbound webhooks (<code>Flutics-Signature</code> HMAC-SHA256). <code>call_webhook</code> returns <code>status</code>, <code>content_type</code> and <code>body</code>. Webhook allowlists are editable in Settings (workspace, organization, instance). Egress is env plus instance only. Both union with <code>FLUTICS_WEBHOOK_ALLOWLIST</code> / <code>FLUTICS_EGRESS_ALLOWLIST</code></li>
         <li class="checked">Minimal event log (<code>app.published</code>, <code>app.deleted</code>, <code>action.executed</code>) and admin Events page</li>

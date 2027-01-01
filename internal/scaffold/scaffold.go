@@ -327,6 +327,12 @@ const SDKTypes = `declare module '@flutics/sdk' {
   export const cache: { get<T = any>(namespace: string, key: string): Promise<T | null> };
   export const realtime: { subscribe<T = any>(channel: string, opts?: { key?: string; onMessage?: (m: { id: number; data: T }) => void; onResync?: () => void; onError?: (error: FluticsError) => void }): () => void };
   export const queue: { send(action: string, args?: Record<string, unknown>, opts?: { dedupeKey?: string }): Promise<void> };
+  export type EventSubscriptionRow = { id: string; app: string; event_type: string; action: string; enabled: boolean; active: boolean; done: number; pending: number; retrying: number; dead: number; parked: number; oldest_pending_seconds: number; last_run_at: string | null; last_status: string };
+  export type EventDeliveryRow = { id: string; event_id: string; event_type: string; subject: string; correlation_id: string; subscription_id: string; app: string; action: string; status: string; attempts: number; deduplicated: boolean; last_error: string | null; next_attempt_at: string; created_at: string; updated_at: string };
+  export type PublishedEventRow = { type: string; subject: string; correlation_id: string; created_at: string };
+  export type AppEventsOwnResponse = { subscriptions: EventSubscriptionRow[] };
+  export type AppEventsDeliveriesResponse = { deliveries: EventDeliveryRow[]; published: PublishedEventRow[] };
+  export const events: { own(): Promise<AppEventsOwnResponse>; deliveries(opts?: { status?: string; limit?: number }): Promise<AppEventsDeliveriesResponse> };
   export function sendMetaMessage(accountId: string | number, recipientId: string | number, text: string): Promise<{ message_id: string }>;
   export function connectMeta(): Promise<{ url: string }>;
   export function listMetaConnections(): Promise<{ connections: { account_id: string; name: string }[] }>;
@@ -346,7 +352,9 @@ const SDKTypes = `declare module '@flutics/sdk' {
   export function ImportButton(props: { table: string; action?: string; onDone?: (result: any) => void; children?: any; [k: string]: any }): any;
   export function renderDocument(document: string, args?: Record<string, unknown>): Promise<{ url: string; expires_at: string; filename: string }>;
   export function DownloadPdf(props: { document: string; record?: string | number; args?: Record<string, unknown>; children?: any; [k: string]: any }): any;
-  export function ChartView(props: { rows?: any[]; type?: 'bar' | 'line' | 'number'; x?: string; y?: string; height?: number; color?: string; label?: string; theme?: Theme }): any;
+  export function metricFormatter(f?: { type?: string; currency?: string; minor?: number; decimals?: number }): (n: number) => string;
+  export function ChartView(props: { rows?: any[]; type?: 'bar' | 'line' | 'number'; x?: string; y?: string; height?: number; color?: string; label?: string; theme?: Theme; format?: any }): any;
+  export function MetricView(props: { metric: string; rows?: any[]; status?: string; warnings?: string[]; format?: any; by?: string | string[]; label?: string; theme?: Theme; color?: string; height?: number }): any;
   export function Metric(props: { metric: string; by?: string | string[]; time?: { from?: string; to?: string; grain?: 'day' | 'week' | 'month' }; where?: Record<string, string>; limit?: number; type?: 'bar' | 'line' | 'number'; label?: string; height?: number; color?: string; theme?: Theme }): any;
   export type SearchHit = { app: string; app_name: string; type: string; id: string; title: string; subtitle?: string; path?: string };
   export function search(q: string, limit?: number): Promise<{ results: SearchHit[]; errors: Record<string, string> }>;
@@ -378,5 +386,7 @@ const SDKTypes = `declare module '@flutics/sdk' {
     run: (args?: Record<string, unknown>) => Promise<Result<T>>; loading: boolean; error: FluticsError | null;
   };
   export const config: { app: string; app_id: string; name: string; version: string; toolchain: string };
+  const flutics: any;
+  export default flutics;
 }
 `

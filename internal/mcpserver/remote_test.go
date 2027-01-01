@@ -185,7 +185,7 @@ func TestRemoteMCPOverHTTP(t *testing.T) {
 	}
 	for name, args := range map[string]map[string]any{
 		"scaffold_app":      {"slug": "x-app", "dir": t.TempDir()},
-		"validate_manifest": {"dir": "/etc"},
+		"validate_manifest": {"manifest": "manifest: 1\nname: Remote\nslug: remote-ok\nversion: 0.1.0\n", "dir": t.TempDir()},
 		"publish_app":       {"workspace": "team", "dir": "/tmp"},
 	} {
 		r, err := a.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
