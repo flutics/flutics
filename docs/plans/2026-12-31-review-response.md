@@ -55,5 +55,6 @@ A second layer behind the gate, described in the release that ships it.
 
 - New CI workflow files or link-check tests. Scans run as steps in the existing ones.
 - Bundling the web interface in the npm server: Docker already covers it.
+- A load test, until a pilot customer gives us a realistic target.
 - A site rewrite around "internal apps platform": the product goal stays the
   business suite.
