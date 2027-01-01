@@ -140,8 +140,9 @@ type PurgeCount struct {
 	Oldest         *time.Time
 }
 
-// CountDeletedRows reports what PurgeDeletedRows would remove, per workspace of
-// every active org, without changing anything.
+// CountDeletedRows reports what the purge would remove, per workspace of every
+// active org, without changing anything. In cell mode the scheduled purge has no
+// org context and so reaches no apps: there this is what enabling it would remove.
 func (s *Service) CountDeletedRows(ctx context.Context) ([]PurgeCount, error) {
 	var out []PurgeCount
 	err := s.eachOrg(ctx, func(ctx context.Context) error {
@@ -223,8 +224,11 @@ func (s *Service) countPurgeTable(ctx context.Context, schema, table string, ref
 		}
 	}
 	T := manifest.QuoteIdent(schema) + "." + manifest.QuoteIdent(table)
-	err = tx.QueryRow(ctx, fmt.Sprintf("select x.del, x.expired - x.del, x.oldest from (select count(*) filter (where %s) as del, count(*) as expired, min(t.deleted_at) as oldest from %s as t where %s) x",
-		purgeWhere(schema, refs), T, purgeWhere(schema, nil)), strconv.Itoa(deletedRetentionDays)).Scan(&deleteN, &keptN, &oldest)
+	// Two subqueries: inside an aggregate filter the reference checks would run once per row.
+	err = tx.QueryRow(ctx, fmt.Sprintf(`select d.n, e.n - d.n, e.oldest
+		from (select count(*) as n from %s as t where %s) d,
+		(select count(*) as n, min(t.deleted_at) as oldest from %s as t where %s) e`,
+		T, purgeWhere(schema, refs), T, purgeWhere(schema, nil)), strconv.Itoa(deletedRetentionDays)).Scan(&deleteN, &keptN, &oldest)
 	return deleteN, keptN, oldest, err
 }
 

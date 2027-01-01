@@ -406,6 +406,32 @@ func TestCountDeletedRowsEstimatesPurge(t *testing.T) {
 	}
 }
 
+// A table that would hide rows is an error, and the other tables still count.
+func TestCountDeletedRowsReportsUnreadableTable(t *testing.T) {
+	f := setup(t)
+	pr, err := f.publish(t, f.wsA, f.owner, purgeDependencyApp)
+	must(t, err)
+	schema := quoteTestIdent(appSchema(t, f, pr.App.ID))
+	for _, stmt := range []string{
+		`with p as (insert into ` + schema + `.parents (title) values ('live') returning id)
+			insert into ` + schema + `.children (parent_id, label, deleted_at) select id, 'expired', now() - interval '31 days' from p`,
+		`alter table ` + schema + `.parents force row level security`,
+	} {
+		_, err := f.s.DB.Exec(ctx, stmt)
+		must(t, err)
+	}
+	counts, err := f.s.CountDeletedRows(ctx)
+	if err == nil || !strings.Contains(err.Error(), ".parents") {
+		t.Fatalf("unreadable table must be reported: %v", err)
+	}
+	for _, c := range counts {
+		if c.Workspace == f.wsA.Slug && c.Delete == 1 {
+			return
+		}
+	}
+	t.Fatalf("other tables must still be counted: %+v", counts)
+}
+
 func TestCountDeletedRowsCellMode(t *testing.T) {
 	f := setup(t)
 	f.s.Cfg.Cell.Mode = true

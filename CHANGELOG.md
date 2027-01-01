@@ -6,7 +6,7 @@
 - **`flutics init`:** default app uses a decision-queue UI (summary metrics, status filter, list with drawer) on an items table with owner, status and due date. The app-builder skill adds [`design.md`](skills/flutics-app-builder/design.md) for screen layout patterns.
 
 ### Added
-- **`flutics-server -purge-count`:** read-only per-workspace report of archived rows the daily purge would delete versus keep because of live references; in cell mode it covers every active org.
+- **`flutics-server -purge-count`:** read-only per-workspace report of archived rows past retention: how many the purge would delete, and how many it keeps because another row references them. In cell mode it covers every active org, which the scheduled purge does not reach yet.
 - **Sharing:** validate and publish warn when a `semantic:` metric over an imported export lacks `requires:` and every user of the app could query it.
 - **CI:** weekly scheduled `go.yml` run; release builds run `govulncheck`, npm audit and a Trivy image scan before `latest` moves and before the Docker Hub mirror.
 
