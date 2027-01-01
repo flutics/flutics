@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -14,15 +15,17 @@ import (
 )
 
 func TestPurgeDeleteSQLChecksEachInboundFKSeparately(t *testing.T) {
-	sql := purgeDeleteSQL("app_x", "parents", []inboundFK{
-		{childTable: "children", childCols: []string{"parent_a"}, parentCols: []string{"id"}},
-		{childTable: "children", childCols: []string{"parent_b"}, parentCols: []string{"id"}},
-	})
-	if got := strings.Count(sql, "not exists"); got != 2 {
-		t.Fatalf("expected one independent guard per FK, got %d: %s", got, sql)
+	inbound := map[string][]inboundFK{
+		"parents": {
+			{childTable: "children", childCols: []string{"parent_a"}, parentCols: []string{"id"}},
+			{childTable: "children", childCols: []string{"parent_b"}, parentCols: []string{"id"}},
+		},
 	}
-	if !strings.Contains(sql, `r."parent_a" = t."id"`) || !strings.Contains(sql, `r."parent_b" = t."id"`) {
-		t.Fatalf("purge guards do not preserve both FK joins: %s", sql)
+	sql := purgeDeleteSQL("app_x", "parents", inbound)
+	for _, want := range []string{`c."parent_a" = p."id"`, `c."parent_b" = p."id"`} {
+		if got := strings.Count(sql, want); got != 2 { // once as a seed, once as a step
+			t.Fatalf("%s: got %d, want 2: %s", want, got, sql)
+		}
 	}
 }
 
@@ -766,5 +769,337 @@ func TestDeletedPurgeKeepsParentWithRetainedArchivedChild(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatalf("expired parent with retained archived child must be kept, found %d", n)
+	}
+}
+
+const purgeCascadeChainApp = `
+manifest: 1
+name: Cascade chain
+slug: cascade-chain
+tables:
+  parents:
+    columns:
+      title: { type: text, required: true }
+    rls: { select: "true", insert: "true" }
+  children:
+    columns:
+      parent_id: { type: ref, table: parents, on_delete: cascade, required: true }
+    rls: { select: "true", insert: "true" }
+  grandchildren:
+    columns:
+      child_id: { type: ref, table: children, on_delete: cascade, required: true }
+    rls: { select: "true", insert: "true" }
+`
+
+const purgeCascadeRestrictApp = `
+manifest: 1
+name: Cascade restrict
+slug: cascade-restrict
+tables:
+  parents:
+    columns:
+      title: { type: text, required: true }
+    rls: { select: "true", insert: "true" }
+  children:
+    columns:
+      parent_id: { type: ref, table: parents, on_delete: restrict, required: true }
+    rls: { select: "true", insert: "true" }
+  grandchildren:
+    columns:
+      child_id: { type: ref, table: children, on_delete: restrict, required: true }
+    rls: { select: "true", insert: "true" }
+`
+
+const purgeSelfRefApp = `
+manifest: 1
+name: Self ref purge
+slug: self-ref-purge
+tables:
+  nodes:
+    columns:
+      label: { type: text, required: true }
+      parent_id: { type: ref, table: nodes, on_delete: cascade }
+    rls: { select: "true", insert: "true" }
+`
+
+const purgeTwoTableCycleApp = `
+manifest: 1
+name: Two table cycle
+slug: two-table-cycle
+tables:
+  a_rows:
+    columns:
+      label: { type: text, required: true }
+      b_id: { type: ref, table: b_rows, on_delete: cascade }
+    rls: { select: "true", insert: "true" }
+  b_rows:
+    columns:
+      label: { type: text, required: true }
+      a_id: { type: ref, table: a_rows, on_delete: cascade }
+    rls: { select: "true", insert: "true" }
+`
+
+func publishCascadeChain(t *testing.T, f *fixture, manifestYAML string) (schema string, parentTable, childTable, grandchildTable string) {
+	t.Helper()
+	pr, err := f.publish(t, f.wsA, f.owner, manifestYAML)
+	must(t, err)
+	must(t, f.s.DB.QueryRow(ctx, `select schema_name from flutics.apps where id = $1`, pr.App.ID).Scan(&schema))
+	q := quoteTestIdent(schema)
+	return schema, q + ".parents", q + ".children", q + ".grandchildren"
+}
+
+func TestDeletedPurgeCascadeChainKeepsAllWithLiveGrandchild(t *testing.T) {
+	f := setup(t)
+	_, parentTable, childTable, grandchildTable := publishCascadeChain(t, f, purgeCascadeChainApp)
+	var p, c, g string
+	must(t, f.s.DB.QueryRow(ctx, `insert into `+parentTable+`(title) values('p') returning id`).Scan(&p))
+	must(t, f.s.DB.QueryRow(ctx, `insert into `+childTable+`(parent_id) values($1) returning id`, p).Scan(&c))
+	must(t, f.s.DB.QueryRow(ctx, `insert into `+grandchildTable+`(child_id) values($1) returning id`, c).Scan(&g))
+	for _, tbl := range []string{parentTable, childTable} {
+		if _, err := f.s.DB.Exec(ctx, `update `+tbl+` set deleted_at = now() - interval '31 days'`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.s.PurgeDeletedRows(ctx); err != nil {
+		t.Fatalf("purge: %v", err)
+	}
+	var liveGrand int
+	must(t, f.s.DB.QueryRow(ctx, `select count(*) from `+grandchildTable+` where id = $1 and deleted_at is null`, g).Scan(&liveGrand))
+	if liveGrand != 1 {
+		t.Fatalf("live grandchild must remain, got %d", liveGrand)
+	}
+	for _, row := range []struct{ table, id string }{
+		{parentTable, p},
+		{childTable, c},
+		{grandchildTable, g},
+	} {
+		var n int
+		must(t, f.s.DB.QueryRow(ctx, `select count(*) from `+row.table+` where id = $1`, row.id).Scan(&n))
+		if n != 1 {
+			t.Fatalf("%s %s: row must survive purge", row.table, row.id)
+		}
+	}
+	counts, err := f.s.CountDeletedRows(ctx)
+	must(t, err)
+	var kept int64
+	for _, c := range counts {
+		kept += c.Kept
+	}
+	if kept == 0 {
+		t.Fatal("count must report kept archived rows blocked by the live grandchild chain")
+	}
+}
+
+func TestDeletedPurgeCascadeChainKeepsAllWithRetainedGrandchild(t *testing.T) {
+	f := setup(t)
+	_, parentTable, childTable, grandchildTable := publishCascadeChain(t, f, purgeCascadeChainApp)
+	var p, c, g string
+	must(t, f.s.DB.QueryRow(ctx, `insert into `+parentTable+`(title) values('p') returning id`).Scan(&p))
+	must(t, f.s.DB.QueryRow(ctx, `insert into `+childTable+`(parent_id) values($1) returning id`, p).Scan(&c))
+	must(t, f.s.DB.QueryRow(ctx, `insert into `+grandchildTable+`(child_id) values($1) returning id`, c).Scan(&g))
+	for _, tbl := range []string{parentTable, childTable, grandchildTable} {
+		age := "31 days"
+		if tbl == grandchildTable {
+			age = "2 days"
+		}
+		if _, err := f.s.DB.Exec(ctx, `update `+tbl+` set deleted_at = now() - $1::interval`, age); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.s.PurgeDeletedRows(ctx); err != nil {
+		t.Fatalf("purge: %v", err)
+	}
+	for _, id := range []struct{ table, id string }{
+		{parentTable, p},
+		{childTable, c},
+		{grandchildTable, g},
+	} {
+		var n int
+		must(t, f.s.DB.QueryRow(ctx, `select count(*) from `+id.table+` where id = $1`, id.id).Scan(&n))
+		if n != 1 {
+			t.Fatalf("row %s in %s must be kept", id.id, id.table)
+		}
+	}
+}
+
+func TestDeletedPurgeCascadeChainPurgesFullyExpired(t *testing.T) {
+	f := setup(t)
+	_, parentTable, childTable, grandchildTable := publishCascadeChain(t, f, purgeCascadeChainApp)
+	var p, c, g string
+	must(t, f.s.DB.QueryRow(ctx, `insert into `+parentTable+`(title) values('p') returning id`).Scan(&p))
+	must(t, f.s.DB.QueryRow(ctx, `insert into `+childTable+`(parent_id) values($1) returning id`, p).Scan(&c))
+	must(t, f.s.DB.QueryRow(ctx, `insert into `+grandchildTable+`(child_id) values($1) returning id`, c).Scan(&g))
+	for _, tbl := range []string{parentTable, childTable, grandchildTable} {
+		if _, err := f.s.DB.Exec(ctx, `update `+tbl+` set deleted_at = now() - interval '31 days'`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	countsBefore, err := f.s.CountDeletedRows(ctx)
+	must(t, err)
+	var delBefore int64
+	for _, row := range countsBefore {
+		delBefore += row.Delete
+	}
+	if delBefore != 3 {
+		t.Fatalf("count delete before purge: got %d, want 3", delBefore)
+	}
+	if err := f.s.PurgeDeletedRows(ctx); err != nil {
+		t.Fatalf("purge: %v", err)
+	}
+	for _, tbl := range []string{parentTable, childTable, grandchildTable} {
+		var n int
+		must(t, f.s.DB.QueryRow(ctx, `select count(*) from `+tbl).Scan(&n))
+		if n != 0 {
+			t.Fatalf("%s: expected 0 rows after purge, got %d", tbl, n)
+		}
+	}
+}
+
+func TestDeletedPurgeRestrictChainWithLiveGrandchild(t *testing.T) {
+	f := setup(t)
+	_, parentTable, childTable, grandchildTable := publishCascadeChain(t, f, purgeCascadeRestrictApp)
+	blockParent, blockChild, blockGrand := insertCascadeTriple(t, f, parentTable, childTable, grandchildTable)
+	expParent, expChild, expGrand := insertCascadeTriple(t, f, parentTable, childTable, grandchildTable)
+	for _, row := range []struct{ table, id, age string }{
+		{parentTable, blockParent, "31 days"},
+		{childTable, blockChild, "31 days"},
+		{parentTable, expParent, "31 days"},
+		{childTable, expChild, "31 days"},
+		{grandchildTable, expGrand, "31 days"},
+	} {
+		if _, err := f.s.DB.Exec(ctx, `update `+row.table+` set deleted_at = now() - $1::interval where id = $2`, row.age, row.id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.s.PurgeDeletedRows(ctx); err != nil {
+		t.Fatalf("restrict purge must not fail on blocked chain: %v", err)
+	}
+	for _, row := range []struct {
+		table, id string
+		want      int
+	}{
+		{parentTable, blockParent, 1},
+		{childTable, blockChild, 1},
+		{grandchildTable, blockGrand, 1},
+		{parentTable, expParent, 0},
+		{childTable, expChild, 0},
+		{grandchildTable, expGrand, 0},
+	} {
+		var n int
+		must(t, f.s.DB.QueryRow(ctx, `select count(*) from `+row.table+` where id = $1`, row.id).Scan(&n))
+		if n != row.want {
+			t.Fatalf("%s row %s: got %d, want %d", row.table, row.id, n, row.want)
+		}
+	}
+}
+
+func insertCascadeTriple(t *testing.T, f *fixture, parentTable, childTable, grandchildTable string) (p, c, g string) {
+	t.Helper()
+	must(t, f.s.DB.QueryRow(ctx, `insert into `+parentTable+`(title) values('x') returning id`).Scan(&p))
+	must(t, f.s.DB.QueryRow(ctx, `insert into `+childTable+`(parent_id) values($1) returning id`, p).Scan(&c))
+	must(t, f.s.DB.QueryRow(ctx, `insert into `+grandchildTable+`(child_id) values($1) returning id`, c).Scan(&g))
+	return p, c, g
+}
+
+func TestDeletedPurgeSelfReferenceExpiredChain(t *testing.T) {
+	f := setup(t)
+	pr, err := f.publish(t, f.wsA, f.owner, purgeSelfRefApp)
+	must(t, err)
+	var schema string
+	must(t, f.s.DB.QueryRow(ctx, `select schema_name from flutics.apps where id = $1`, pr.App.ID).Scan(&schema))
+	nodes := quoteTestIdent(schema) + ".nodes"
+	var root, child string
+	must(t, f.s.DB.QueryRow(ctx, `insert into `+nodes+`(label) values('root') returning id`).Scan(&root))
+	must(t, f.s.DB.QueryRow(ctx, `insert into `+nodes+`(label, parent_id) values('child', $1) returning id`, root).Scan(&child))
+	for _, id := range []string{root, child} {
+		if _, err := f.s.DB.Exec(ctx, `update `+nodes+` set deleted_at = now() - interval '31 days' where id = $1`, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.s.PurgeDeletedRows(ctx); err != nil {
+		t.Fatalf("purge: %v", err)
+	}
+	var n int
+	must(t, f.s.DB.QueryRow(ctx, `select count(*) from `+nodes).Scan(&n))
+	if n != 0 {
+		t.Fatalf("expired self-referencing chain should purge, got %d rows", n)
+	}
+}
+
+// root <- mid <- leaf: purging root would cascade over the expired mid onto the live leaf.
+func TestDeletedPurgeCycleKeepsLiveRow(t *testing.T) {
+	f := setup(t)
+	for name, tc := range map[string]struct {
+		app    string
+		tables [3]string
+		refs   [3]string
+	}{
+		"self":      {purgeSelfRefApp, [3]string{"nodes", "nodes", "nodes"}, [3]string{"", "parent_id", "parent_id"}},
+		"two-table": {purgeTwoTableCycleApp, [3]string{"a_rows", "b_rows", "a_rows"}, [3]string{"", "a_id", "b_id"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pr, err := f.publish(t, f.wsA, f.owner, tc.app)
+			must(t, err)
+			var schema, parent string
+			must(t, f.s.DB.QueryRow(ctx, `select schema_name from flutics.apps where id = $1`, pr.App.ID).Scan(&schema))
+			for i, table := range tc.tables {
+				tbl := quoteTestIdent(schema) + "." + table
+				sql, args := `insert into `+tbl+`(label) values('n') returning id`, []any{}
+				if i > 0 {
+					sql, args = `insert into `+tbl+`(label, `+tc.refs[i]+`) values('n', $1) returning id`, []any{parent}
+				}
+				must(t, f.s.DB.QueryRow(ctx, sql, args...).Scan(&parent))
+				if i < 2 {
+					_, err := f.s.DB.Exec(ctx, `update `+tbl+` set deleted_at = now() - interval '31 days' where id = $1`, parent)
+					must(t, err)
+				}
+			}
+			counts, err := f.s.CountDeletedRows(ctx)
+			must(t, err)
+			var del int64
+			for _, c := range counts {
+				del += c.Delete
+			}
+			must(t, f.s.PurgeDeletedRows(ctx))
+			var live, archived int
+			for _, table := range slices.Compact(slices.Sorted(slices.Values(tc.tables[:]))) {
+				var l, a int
+				must(t, f.s.DB.QueryRow(ctx, `select count(*) filter (where deleted_at is null), count(deleted_at) from `+quoteTestIdent(schema)+"."+table).Scan(&l, &a))
+				live, archived = live+l, archived+a
+			}
+			if del != 0 || live != 1 || archived != 2 {
+				t.Fatalf("would delete %d, live %d, archived %d; want 0, 1, 2", del, live, archived)
+			}
+		})
+	}
+}
+
+func TestDeletedPurgeTwoTableCycleExpired(t *testing.T) {
+	f := setup(t)
+	pr, err := f.publish(t, f.wsA, f.owner, purgeTwoTableCycleApp)
+	must(t, err)
+	var schema string
+	must(t, f.s.DB.QueryRow(ctx, `select schema_name from flutics.apps where id = $1`, pr.App.ID).Scan(&schema))
+	q := quoteTestIdent(schema)
+	aTable, bTable := q+".a_rows", q+".b_rows"
+	var aID, bID string
+	must(t, f.s.DB.QueryRow(ctx, `insert into `+aTable+`(label) values('a') returning id`).Scan(&aID))
+	must(t, f.s.DB.QueryRow(ctx, `insert into `+bTable+`(label, a_id) values('b', $1) returning id`, aID).Scan(&bID))
+	if _, err := f.s.DB.Exec(ctx, `update `+aTable+` set b_id = $1 where id = $2`, bID, aID); err != nil {
+		t.Fatal(err)
+	}
+	for _, tbl := range []string{aTable, bTable} {
+		if _, err := f.s.DB.Exec(ctx, `update `+tbl+` set deleted_at = now() - interval '31 days'`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.s.PurgeDeletedRows(ctx); err != nil {
+		t.Fatalf("purge: %v", err)
+	}
+	var na, nb int
+	must(t, f.s.DB.QueryRow(ctx, `select count(*) from `+aTable).Scan(&na))
+	must(t, f.s.DB.QueryRow(ctx, `select count(*) from `+bTable).Scan(&nb))
+	if na != 0 || nb != 0 {
+		t.Fatalf("expired two-table cycle should purge, got a=%d b=%d", na, nb)
 	}
 }

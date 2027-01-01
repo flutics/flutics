@@ -93,7 +93,7 @@ func (s *Service) purgeSchema(ctx context.Context, schema string) (int64, error)
 		if err != nil {
 			return 0, err
 		}
-		sql := purgeDeleteSQL(schema, t, inbound[t])
+		sql := purgeDeleteSQL(schema, t, inbound)
 		tag, err := sp.Exec(ctx, sql, deletedRetentionDays)
 		if err != nil {
 			_ = sp.Rollback(ctx)
@@ -112,25 +112,56 @@ func (s *Service) purgeSchema(ctx context.Context, schema string) (int64, error)
 	return rel, purgeErr
 }
 
-func purgeDeleteSQL(schema, table string, refs []inboundFK) string {
-	T := manifest.QuoteIdent(schema) + "." + manifest.QuoteIdent(table)
-	return fmt.Sprintf("delete from %s as t where %s", T, purgeWhere(schema, refs))
+func purgeDeleteSQL(schema, table string, inbound map[string][]inboundFK) string {
+	return fmt.Sprintf("%sdelete from %s as t where %s", purgeBlockedCTE(schema, table, inbound), purgeTable(schema, table), purgeWhere(table, inbound))
 }
 
-func purgeWhere(schema string, refs []inboundFK) string {
-	var b strings.Builder
-	window := "now() - make_interval(days => ($1::text)::int)"
-	b.WriteString("t.deleted_at < " + window)
-	for _, ref := range refs {
-		R := manifest.QuoteIdent(schema) + "." + manifest.QuoteIdent(ref.childTable)
-		join := make([]string, len(ref.parentCols))
-		for i := range ref.parentCols {
-			join[i] = fmt.Sprintf("r.%s = t.%s", manifest.QuoteIdent(ref.childCols[i]), manifest.QuoteIdent(ref.parentCols[i]))
-		}
-		fmt.Fprintf(&b, " and not exists (select 1 from %s as r where %s and (r.deleted_at is null or r.deleted_at >= %s))",
-			R, strings.Join(join, " and "), window)
+func purgeTable(schema, table string) string {
+	return manifest.QuoteIdent(schema) + "." + manifest.QuoteIdent(table)
+}
+
+const purgeRetentionWindow = "now() - make_interval(days => ($1::text)::int)"
+
+// purgeWhere is true for archived rows past retention that may be hard-deleted.
+// With inbound it needs purgeBlockedCTE in front of the statement; inbound nil
+// skips the reference checks (used to count all rows past retention).
+func purgeWhere(table string, inbound map[string][]inboundFK) string {
+	where := "t.deleted_at < " + purgeRetentionWindow
+	if len(inbound[table]) > 0 {
+		where += " and not exists (select 1 from blocked b where b.tab = t.tableoid and b.rid = t.ctid)"
 	}
-	return b.String()
+	return where
+}
+
+// purgeBlockedCTE lists the expired rows that must stay: those a live or retained
+// row references, and, step by step, those a blocked row references. Deleting one
+// would cascade onto the live row. `union` drops repeats, so FK cycles end.
+func purgeBlockedCTE(schema, table string, inbound map[string][]inboundFK) string {
+	if len(inbound[table]) == 0 {
+		return ""
+	}
+	var seeds, steps []string
+	seen := map[string]bool{table: true}
+	for queue := []string{table}; len(queue) > 0; queue = queue[1:] {
+		for _, ref := range inbound[queue[0]] {
+			P, C := purgeTable(schema, queue[0]), purgeTable(schema, ref.childTable)
+			join := make([]string, len(ref.parentCols))
+			for i := range ref.parentCols {
+				join[i] = fmt.Sprintf("c.%s = p.%s", manifest.QuoteIdent(ref.childCols[i]), manifest.QuoteIdent(ref.parentCols[i]))
+			}
+			on := strings.Join(join, " and ")
+			seeds = append(seeds, fmt.Sprintf("select p.tableoid, p.ctid from %s p where p.deleted_at < %s and exists (select 1 from %s c where %s and (c.deleted_at is null or c.deleted_at >= %s))",
+				P, purgeRetentionWindow, C, on, purgeRetentionWindow))
+			steps = append(steps, fmt.Sprintf("select p.tableoid, p.ctid from %s c join %s p on %s where c.tableoid = b.tab and c.ctid = b.rid and p.deleted_at < %s",
+				C, P, on, purgeRetentionWindow))
+			if !seen[ref.childTable] {
+				seen[ref.childTable] = true
+				queue = append(queue, ref.childTable)
+			}
+		}
+	}
+	return fmt.Sprintf("with recursive blocked(tab, rid) as (select * from (%s) seed union select n.* from blocked b cross join lateral (%s) n) ",
+		strings.Join(seeds, " union all "), strings.Join(steps, " union all "))
 }
 
 // PurgeCount is what the purge would do to one workspace's archived rows past retention.
@@ -185,7 +216,7 @@ func (s *Service) countPurgeSchema(ctx context.Context, schema string, c *PurgeC
 	}
 	var errs error
 	for _, t := range tables {
-		del, kept, oldest, err := s.countPurgeTable(ctx, schema, t, inbound[t])
+		del, kept, oldest, err := s.countPurgeTable(ctx, schema, t, inbound)
 		if err != nil {
 			errs = errors.Join(errs, fmt.Errorf("%s.%s: %w", schema, t, err))
 			continue
@@ -200,7 +231,7 @@ func (s *Service) countPurgeSchema(ctx context.Context, schema string, c *PurgeC
 }
 
 // countPurgeTable reads as the table's owner, in a read-only transaction.
-func (s *Service) countPurgeTable(ctx context.Context, schema, table string, refs []inboundFK) (deleteN, keptN int64, oldest *time.Time, err error) {
+func (s *Service) countPurgeTable(ctx context.Context, schema, table string, inbound map[string][]inboundFK) (deleteN, keptN int64, oldest *time.Time, err error) {
 	var owner string
 	if err := s.DB.QueryRow(ctx, `select pg_get_userbyid(c.relowner) from pg_class c
 		join pg_namespace n on n.oid = c.relnamespace
@@ -225,10 +256,10 @@ func (s *Service) countPurgeTable(ctx context.Context, schema, table string, ref
 	}
 	T := manifest.QuoteIdent(schema) + "." + manifest.QuoteIdent(table)
 	// Two subqueries: inside an aggregate filter the reference checks would run once per row.
-	err = tx.QueryRow(ctx, fmt.Sprintf(`select d.n, e.n - d.n, e.oldest
+	err = tx.QueryRow(ctx, fmt.Sprintf(`%sselect d.n, e.n - d.n, e.oldest
 		from (select count(*) as n from %s as t where %s) d,
 		(select count(*) as n, min(t.deleted_at) as oldest from %s as t where %s) e`,
-		T, purgeWhere(schema, refs), T, purgeWhere(schema, nil)), strconv.Itoa(deletedRetentionDays)).Scan(&deleteN, &keptN, &oldest)
+		purgeBlockedCTE(schema, table, inbound), T, purgeWhere(table, inbound), T, purgeWhere(table, nil)), strconv.Itoa(deletedRetentionDays)).Scan(&deleteN, &keptN, &oldest)
 	return deleteN, keptN, oldest, err
 }
 
