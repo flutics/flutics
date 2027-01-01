@@ -21,29 +21,47 @@ const ORGS = [1, 2, 3, 4, 5].map((n) => ({
   users: [1, 2, 3, 4].map((u) => `org${n}-user${u}@load.test`),
 }));
 
-export const options = {
-  scenarios: {
-    ramp: {
-      executor: 'ramping-vus',
-      startVUs: 0,
-      stages: [
-        { duration: '30s', target: 5 },
-        { duration: '60s', target: 15 },
-        { duration: '60s', target: 30 },
-        { duration: '60s', target: 50 },
-        { duration: '60s', target: 75 },
-        { duration: '120s', target: 100 },
-        { duration: '120s', target: 125 },
-      ],
-      gracefulRampDown: '20s',
-    },
-  },
-  thresholds: {
-    errors: ['rate<0.05'],
-    http_req_failed: ['rate<0.10'],
-    http_req_duration: ['p(95)<1000'],
-  },
-};
+const minute = __ENV.K6_PROFILE === 'minute';
+
+export const options = minute
+  ? {
+      scenarios: {
+        steady: {
+          executor: 'constant-vus',
+          vus: Number(__ENV.K6_VUS || 25),
+          duration: __ENV.K6_DURATION || '60s',
+          gracefulStop: '5s',
+        },
+      },
+      thresholds: {
+        errors: ['rate<0.15'],
+        http_req_failed: ['rate<0.20'],
+        http_req_duration: ['p(95)<2000'],
+      },
+    }
+  : {
+      scenarios: {
+        ramp: {
+          executor: 'ramping-vus',
+          startVUs: 0,
+          stages: [
+            { duration: '30s', target: 5 },
+            { duration: '60s', target: 15 },
+            { duration: '60s', target: 30 },
+            { duration: '60s', target: 50 },
+            { duration: '60s', target: 75 },
+            { duration: '120s', target: 100 },
+            { duration: '120s', target: 125 },
+          ],
+          gracefulRampDown: '20s',
+        },
+      },
+      thresholds: {
+        errors: ['rate<0.05'],
+        http_req_failed: ['rate<0.10'],
+        http_req_duration: ['p(95)<1000'],
+      },
+    };
 
 function jarHeaders(jar, host, csrf, extra) {
   const cookies = jar.cookiesForURL(`http://${host}:${BASE_PORT}/`);

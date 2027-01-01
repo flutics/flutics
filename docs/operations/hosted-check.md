@@ -125,8 +125,8 @@ rotate them. Use **`secret.create`** /
 
 ## 3. Archive purge backlog (`-purge-count`)
 
-Read-only; does not delete. In cell mode this lists every active org (the scheduled
-purge may still be gated separately).
+Read-only; does not delete. In cell mode this lists every active org.
+`FLUTICS_CELL_DELETED_PURGE` is **off** by default in cell mode; the scheduled purge runs only when the operator sets `FLUTICS_CELL_DELETED_PURGE=true`.
 
 ```bash
 flutics-server -purge-count

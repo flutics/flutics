@@ -4,6 +4,7 @@
 
 ### Added
 - **Ops:** hosted read-only checklist in [`docs/operations/hosted-check.md`](docs/operations/hosted-check.md).
+- **Ops:** shared-cell load test can open parallel SSE realtime streams via `loadtest/scripts/realtime-clients.mjs` (`RT_CONNECTIONS`, wired from `run-benchmark.sh`). Native ~60s mixes without Docker: `loadtest/scripts/run-native.sh`.
 
 ### Changed
 - **Docs:** product positioning in the review response plan leads with internal apps; the Business Suite is secondary.

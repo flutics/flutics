@@ -1,0 +1,33 @@
+manifest: 1
+name: Load RT Ping
+slug: rt-ping
+version: 0.0.1
+description: Minimal realtime channel for the shared-cell load harness.
+toolchain: "2026.10"
+
+realtime:
+  - name: ping
+
+tables:
+  pings:
+    columns:
+      n: { type: int }
+    rls:
+      select: "true"
+      insert: "true"
+
+actions:
+  - id: ping
+    description: Insert a row and publish one ping event (load test only).
+    kind: insert_data
+    table: pings
+    args:
+      n: {}
+    publishes:
+      - channel: ping
+        sql: >-
+          select null::text as key,
+          jsonb_build_object(
+            'n', :n::int,
+            'sent_ms', (extract(epoch from clock_timestamp()) * 1000)::bigint
+          ) as data

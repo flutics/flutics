@@ -5,6 +5,7 @@ import readline from 'readline';
 
 const path = process.argv[2];
 const windowSec = Number(process.env.WINDOW_SEC || 30);
+const warmupSec = Number(process.env.WARMUP_SEC || 0); // leaves the login burst out of the endpoint table
 if (!path) {
   console.error('usage: analyze-k6.mjs results.json');
   process.exit(1);
@@ -51,7 +52,7 @@ for await (const line of rl) {
     b.dur.push(o.data.value);
     const name = o.data.tags?.name || 'unknown';
     if (!byName.has(name)) byName.set(name, []);
-    byName.get(name).push(o.data.value);
+    byName.get(name).push([t, o.data.value]);
   } else b.fail++;
 }
 
@@ -82,11 +83,14 @@ for (const [win, b] of [...buckets.entries()].sort((a, c) => a[0] - c[0])) {
 }
 
 const slow = [...byName.entries()]
-  .map(([name, vals]) => ({ name, p95: pctl(vals, 95), n: vals.length }))
+  .map(([name, pts]) => {
+    const vals = pts.filter(([t]) => t - t0 >= warmupSec * 1000).map(([, v]) => v);
+    return { name, p50: pctl(vals, 50), p95: pctl(vals, 95), n: vals.length };
+  })
   .sort((a, b) => b.p95 - a.p95)
-  .slice(0, 12);
-console.log('\nslowest endpoints (p95, n):');
-for (const s of slow) console.log(`  ${s.name}: ${s.p95.toFixed(0)}ms n=${s.n}`);
+  .slice(0, 20);
+console.log(`\nslowest endpoints (after ${warmupSec}s warm-up):`);
+for (const s of slow) console.log(`  ${s.name}: p50=${s.p50.toFixed(0)}ms p95=${s.p95.toFixed(0)}ms n=${s.n}`);
 console.log('\ncapacity (sustained 30s windows):');
 console.log('  p95<500ms:', best500);
 console.log('  p95<1s:', best1000);
