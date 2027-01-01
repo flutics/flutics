@@ -12,8 +12,10 @@ Capacity test for Flutics core running in **cell mode** with the Business Suite 
 | Postgres | **1 CPU, 1536 MiB**, `127.0.0.1:55432` (see compose `db` service) |
 | Provision + seed | `loadtest/scripts/provision.sh` (5 orgs, marketplace-signed publish, bulk seed) |
 | k6 scenario | `loadtest/k6/scenario.js` — session per VU, mixed read/write/MCP |
+| Realtime SSE clients | `loadtest/scripts/realtime-clients.mjs` — parallel streams (k6 has no SSE); fixture app `loadtest/fixtures/rt-ping` |
 | Run both sizes | `loadtest/scripts/run-all.sh` |
-| Run one size | `loadtest/scripts/run-benchmark.sh small\|large` |
+| Run one size | `loadtest/scripts/run-benchmark.sh small\|large` (`RT_CONNECTIONS=0` default; set `RT_CONNECTIONS` to run SSE clients beside k6) |
+| Native ~60s mixes | `loadtest/scripts/run-native.sh` (no Docker; see [Native realtime checks](#native-realtime-checks)) |
 | Summarize JSON | `loadtest/scripts/analyze-k6.mjs` |
 
 Build the server image from repo root (`Dockerfile`). On a clean VM:
@@ -38,6 +40,12 @@ git clone https://github.com/flutics/flutics-apps /tmp/flutics-apps   # or set F
 
 Seed scale (per org, after provision): on the order of **hundreds** of contacts/accounts/products and **100+** orders (see `seed-bulk.mjs`).
 
+### Realtime streams
+
+`POST /api/v1/w/{ws}/apps/{slug}/realtime` is server-sent events. Limits (per instance): **10** open streams per user, **200** per org, **1000** total — excess returns **429** `too many open realtime streams` (not counted as a harness failure).
+
+`realtime-clients.mjs` logs in as load-test users, opens `RT_CONNECTIONS` streams (default **0**, ramped over `RT_RAMP_SECONDS`), subscribes to `rt-ping` / channel `ping`, issues `ping` actions for delay measurement, and reports open latency and event delay percentiles. With Docker, `run-benchmark.sh` starts it when `RT_CONNECTIONS` ≠ 0 (default **0**).
+
 ## Results (2027-01-01, Flutics **v1.17.1**, one VM)
 
 Shedding uses **75% / 82% / 90%** of the cgroup cap with **file cache excluded** from pressure (see [CPU / memory](#cpu--memory)). `run-benchmark.sh` prints cgroup limits before k6 and **`oom=false`** on the API container after each run.
@@ -60,7 +68,7 @@ Shedding uses **75% / 82% / 90%** of the cgroup cap with **file cache excluded**
 
 Full windowed breakdown: `loadtest/results-small-analysis.txt` and `loadtest/results-large-analysis.txt`.
 
-Likely cause in Business Suite manifests: `contacts_list` uses a per-row `count(*)` subquery (`companies_count`); fix belongs in **flutics-apps**, not core.
+`contacts_list` in the Business Suite counts companies per row; flutics-apps now has an index for it, see [before and after](#contacts_list-before-and-after-its-index).
 
 ### CPU / memory
 
@@ -80,6 +88,40 @@ Typical post-run snapshot: **21** backends (`active` 1 + `idle` 20).
 
 With session cookies, `tools/list` succeeds when k6 sends `Accept: application/json, text/event-stream`. Under heavy shedding, MCP checks fail with the same 503/timeouts as other routes.
 
+## Native realtime checks
+
+These numbers are **not comparable** to the Docker results above: 25 users for 60 s, a server built from source on 2 CPUs (`FLUTICS_CPUSET=0,1`) with a soft memory limit (`GOMEMLIMIT=1500MiB`) and a throwaway Postgres without a CPU cap. k6 and the realtime clients share the same host.
+
+```bash
+FLUTICS_APPS_DIR=/path/to/flutics-apps loadtest/scripts/run-native.sh 0 0 100 200
+```
+
+Each argument is one 60 s run with that many realtime streams. Percentiles leave out the first 15 s, when all 25 users sign in at once.
+
+### Results (2027-01-01, after v1.17.1)
+
+| Streams | Requests/s | Errors | `contacts_list` p50 / p95 | Stream open p95 | Event delay p50 / p95 |
+|---|---|---|---|---|---|
+| 0 (run 1) | 64.6 | 0 | 266 / 786 ms | | |
+| 0 (run 2) | 74.7 | 0 | 253 / 487 ms | | |
+| 100 | 64.4 | 0 | 257 / 505 ms | 308 ms | 199 / 319 ms |
+| 200 | 70.0 | 0 | 224 / 509 ms | 225 ms | 282 / 442 ms |
+
+- All 100 and 200 streams opened, and none dropped early. The spread between the two runs without streams is larger than any effect of the streams.
+- 15 s after the streams closed, the server was back at 29 open files and 22 database connections, the same as without streams, and one user could open 10 new streams (the per-user limit).
+- Server memory after each run was 497, 689, 762 and 1051 MiB. It also rose between the runs without streams, so these short runs do not separate streams from other load. A longer run is needed to rule out a leak.
+
+### `contacts_list` before and after its index
+
+[flutics-apps#221](https://github.com/flutics/flutics-apps/pull/221) added an index for the company count per contact. Two runs each, no streams:
+
+| Apps | p50 | p95 |
+|---|---|---|
+| Before | 267 / 240 ms | 499 / 401 ms |
+| After | 266 / 253 ms | 786 / 487 ms |
+
+With the 600 contacts per organization seeded here the index makes no measurable difference. It matters for larger tables: with 20,000 contacts and 60,000 links a page of 100 went from 1795 ms to 69 ms.
+
 ## Recommended sizing (shared cell)
 
 | Cell API size | Orgs per cell | End-user accounts (Member) | Concurrent interactive users | Notes |
@@ -97,5 +139,5 @@ With session cookies, `tools/list` succeeds when k6 sends `Accept: application/j
 
 ## Follow-ups
 
-- Reduce list-query latency in **flutics-apps** (e.g. `contacts_list` correlated subquery).
+- Measure lists with larger tables (this seed has 600 contacts per organization), and memory over a longer run.
 - Optional: Prometheus export for k6; keep large `results-*.json` out of git (see `loadtest/.gitignore`).

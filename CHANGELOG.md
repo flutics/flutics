@@ -5,12 +5,18 @@
 ### Added
 - **CLI:** `flutics validate` type-checks app frontends (`src/main.tsx` and imports) with the TypeScript compiler; `flutics publish` reports the same issues as warnings and still uploads. Stdio MCP `validate_manifest` reports type errors as validation errors (`ok: false`); `publish_app` adds them under `validation.warnings`. Requires `tsc` or `npx` on the machine running the CLI (hosted HTTP MCP and server `publish_app` with manifest + files do not run it). `scaffold` SDK typings now include `events` counters, `metricFormatter`, `MetricView`, and related event row types aligned with `web/toolchain/sdk.js`.
 - **Docs:** app-builder skill documents `useAppRoute` / `navigateApp` query strings and running `flutics validate` after edits; MCP operator skill clarifies where the frontend check runs.
+
+## 1.17.2 — 2027-01-01
+
+### Added
 - **Ops:** hosted read-only checklist in [`docs/operations/hosted-check.md`](docs/operations/hosted-check.md).
+- **Ops:** shared-cell load test can open parallel SSE realtime streams via `loadtest/scripts/realtime-clients.mjs` (`RT_CONNECTIONS`, wired from `run-benchmark.sh`). Native ~60s mixes without Docker: `loadtest/scripts/run-native.sh`.
 
 ### Changed
 - **Docs:** product positioning in the review response plan leads with internal apps; the Business Suite is secondary.
 
 ### Fixed
+- **SDK and shell:** `formatDate` with `timeStyle` shows date and time. Before, it threw and broke the screen, for example the password reset link dialog and the Automations panel in the suite apps.
 - **Archive purge on hosted cells:** the daily purge now goes through every active organization. Before, it saw no apps in cell mode and removed nothing, although the docs promised removal after 30 days. An organization that fails no longer stops the others. It stays **off** on hosted cells until the operator sets `FLUTICS_CELL_DELETED_PURGE=true`; each daily run logs that it is off. Self-hosted servers behave as before.
 
 ## 1.17.1 — 2027-01-01

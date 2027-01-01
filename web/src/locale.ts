@@ -29,7 +29,9 @@ export function intlLocale(locale: Locale): string {
 export function formatDate(value: string | number | Date, locale: Locale, opts: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' }): string {
   if (value === '' || value == null) return '—';
   const dateOnly = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
-  return new Date(value).toLocaleDateString(intlLocale(locale), dateOnly ? { ...opts, timeZone: 'UTC' } : opts);
+  const o = dateOnly ? { ...opts, timeZone: 'UTC' } : opts;
+  // toLocaleDateString throws on timeStyle.
+  return o.timeStyle ? new Date(value).toLocaleString(intlLocale(locale), o) : new Date(value).toLocaleDateString(intlLocale(locale), o);
 }
 
 export function formatNumber(value: number, locale: Locale, opts?: Intl.NumberFormatOptions): string {

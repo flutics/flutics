@@ -20,7 +20,7 @@ const { values: opt } = parseArgs({
 const base = (opt.url || '').replace(/\/$/, '');
 const ws = opt.workspace || 'default';
 const host = new URL(base).host;
-const shellOrigin = process.env.FLUTICS_PUBLIC_URL || 'http://cells.test:8080';
+const shellOrigin = process.env.FLUTICS_PUBLIC_URL || `http://cells.test:${new URL(base).port || '8080'}`;
 const password = opt.passwordFile
   ? (await import('node:fs')).readFileSync(opt.passwordFile, 'utf8').trim()
   : process.env.LOADTEST_PASSWORD;

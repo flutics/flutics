@@ -59,6 +59,20 @@ STATS_LOG="$ROOT/stats-${SIZE}.log"
 STATS_PID=$!
 trap 'kill $STATS_PID 2>/dev/null || true' EXIT
 
+RT_CONNECTIONS=${RT_CONNECTIONS:-0}
+RT_PID=
+RT_LOG="$ROOT/realtime-${SIZE}.log"
+if [ "$RT_CONNECTIONS" != 0 ]; then
+  echo "== realtime clients (RT_CONNECTIONS=$RT_CONNECTIONS)"
+  : >"$RT_LOG"
+  RT_SECONDS=${RT_SECONDS:-540}
+  LOADTEST_PASSWORD="$("$ROOT/scripts/load-password.sh")" \
+    RT_CONNECTIONS="$RT_CONNECTIONS" RT_SECONDS="$RT_SECONDS" \
+    FLUTICS_PORT=8080 FLUTICS_PUBLIC_URL="${FLUTICS_PUBLIC_URL:-http://cells.test:8080}" \
+    node "$ROOT/scripts/realtime-clients.mjs" >>"$RT_LOG" 2>&1 &
+  RT_PID=$!
+fi
+
 echo "== k6"
 K6=0
 k6 run --summary-trend-stats="avg,p(50),p(95),p(99),max" \
@@ -66,6 +80,14 @@ k6 run --summary-trend-stats="avg,p(50),p(95),p(99),max" \
   -e FLUTICS_PORT=8080 \
   --out "json=$OUT" \
   "$ROOT/k6/scenario.js" | tee "$SUMMARY" || K6=$?   # the ramp goes past the thresholds on purpose
+
+if [ -n "$RT_PID" ]; then
+  RT=0
+  wait "$RT_PID" || RT=$?
+  echo "== realtime log tail"
+  tail -20 "$RT_LOG" || true
+  [ "$RT" = 0 ] || { echo "realtime clients failed (exit $RT), see $RT_LOG" >&2; [ "$K6" != 0 ] || K6=$RT; }
+fi
 
 node "$ROOT/scripts/analyze-k6.mjs" "$OUT" | tee "$ROOT/results-${SIZE}-analysis.txt" || true
 
