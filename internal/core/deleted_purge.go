@@ -74,12 +74,12 @@ func (s *Service) purgeSchema(ctx context.Context, schema string) (int64, error)
 	}
 	defer tx.Rollback(ctx)
 	n := names("", "", schema)
-	if err := containApp(ctx, tx, n); err != nil {
-		return 0, err
-	}
 	at, err := newServerTx(ctx, tx, n.Owner, manifest.QuoteIdent(schema)+", flutics_rt",
 		[2]string{"lock_timeout", "5s"}, [2]string{"statement_timeout", "5min"})
 	if err != nil {
+		return 0, err
+	}
+	if err := containApp(ctx, at, n); err != nil {
 		return 0, err
 	}
 	tables, err := appTables(ctx, at, schema)
@@ -115,6 +115,9 @@ func (s *Service) purgeSchema(ctx context.Context, schema string) (int64, error)
 	for _, t := range tables {
 		if expired[t] == 0 {
 			continue
+		}
+		if err := at.clean(ctx); err != nil { // a trigger of the previous table may have changed the time limits
+			return 0, err
 		}
 		sp, err := at.Begin(ctx)
 		if err != nil {

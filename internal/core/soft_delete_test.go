@@ -1213,3 +1213,30 @@ func TestDeletedPurgeWaitsForConcurrentReference(t *testing.T) {
 		})
 	}
 }
+
+// A delete trigger of one table must not lift the time limits for the next one.
+func TestDeletedPurgeRestoresTimeLimits(t *testing.T) {
+	f := setup(t)
+	schema, parents, children, grandchildren := publishCascadeChain(t, f, purgeCascadeChainApp)
+	p, c, g := insertCascadeTriple(t, f, parents, children, grandchildren)
+	fn := quoteTestIdent(schema) + ".note_limit"
+	_, err := f.s.DB.Exec(ctx, `create table public.seen_limits(v text); grant all on public.seen_limits to public;
+		create function `+fn+`() returns trigger language plpgsql as $$ begin
+			insert into public.seen_limits values(current_setting('statement_timeout') || ' ' || current_setting('lock_timeout'));
+			perform set_config('statement_timeout', '0', false), set_config('lock_timeout', '0', false);
+			return old; end $$;
+		create trigger zz_limit before delete on `+parents+` for each row execute function `+fn+`();
+		create trigger zz_limit before delete on `+children+` for each row execute function `+fn+`();
+		create trigger zz_limit before delete on `+grandchildren+` for each row execute function `+fn+`()`)
+	must(t, err)
+	for _, r := range [][2]string{{parents, p}, {children, c}, {grandchildren, g}} {
+		expire(t, f, r[0], r[1])
+	}
+	must(t, f.s.PurgeDeletedRows(ctx))
+	var n int
+	var limits string
+	must(t, f.s.DB.QueryRow(ctx, `select count(*), string_agg(distinct v, ',') from public.seen_limits`).Scan(&n, &limits))
+	if n != 3 || limits != "5min 5s" {
+		t.Fatalf("%d deletes ran with limits %q, want 3 with 5min 5s", n, limits)
+	}
+}
