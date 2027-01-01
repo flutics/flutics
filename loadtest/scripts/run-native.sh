@@ -39,8 +39,9 @@ command -v "$K6_BIN" >/dev/null || { echo "run-native: k6 not found (install or 
 APPS_ROOT="${FLUTICS_APPS_DIR:-}"
 [ -n "$APPS_ROOT" ] || { echo "run-native: set FLUTICS_APPS_DIR" >&2; exit 1; }
 
-MPID=
 SRV_PID=
+PG_STARTED=
+rt_pid=
 PG_SU="$(id -un)"
 fp() { python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])'; }
 DBP=$(fp)
@@ -52,20 +53,24 @@ echo "== memory cap: $MEM_CAP_MODE=$MEM_CAP_VALUE (soft limit, no cgroup)"
 
 cleanup() {
   local st=$?
-  [ -z "$MPID" ] || kill "$MPID" 2>/dev/null || true
+  [ -z "$rt_pid" ] || kill "$rt_pid" 2>/dev/null || true
   [ -z "$SRV_PID" ] || kill "$SRV_PID" 2>/dev/null || true
-  "$PG_BIN/pg_ctl" -D "$RUN_DIR/pg" -m immediate stop >/dev/null 2>&1 || true
+  [ -z "$PG_STARTED" ] || "$PG_BIN/pg_ctl" -D "$RUN_DIR/pg" -m immediate stop >/dev/null 2>&1 || true
   exit "$st"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 echo "== run dir $RUN_DIR"
+[ ! -e "$RUN_DIR/pg" ] || { echo "run-native: $RUN_DIR/pg exists; use a new LOADTEST_RUN_DIR" >&2; exit 1; }
 "$ROOT/scripts/gen-env.sh" >/dev/null
 # shellcheck disable=SC1090
 source "$ROOT/.env.generated"
 
 "$PG_BIN/initdb" -D "$RUN_DIR/pg" --auth=trust -U "$PG_SU" >/dev/null
-"$PG_BIN/pg_ctl" -D "$RUN_DIR/pg" -o "-p $DBP -k $RUN_DIR -c listen_addresses=127.0.0.1" -l "$RUN_DIR/pg.log" -w start >/dev/null
+"$PG_BIN/pg_ctl" -D "$RUN_DIR/pg" -o "-p $DBP -c unix_socket_directories='' -c listen_addresses=127.0.0.1" -l "$RUN_DIR/pg.log" -w start >/dev/null
+PG_STARTED=1
 "$PG_BIN/psql" -h 127.0.0.1 -p "$DBP" -U "$PG_SU" -d postgres -v ON_ERROR_STOP=1 <<'EOSQL'
 CREATE ROLE flutics LOGIN CREATEROLE PASSWORD 'flutics';
 CREATE DATABASE flutics OWNER flutics;
@@ -105,6 +110,7 @@ taskset -c "$CPUSET" "$SRV_BIN" >"$RUN_DIR/srv.log" 2>&1 &
 SRV_PID=$!
 
 for _ in $(seq 90); do
+  kill -0 "$SRV_PID" 2>/dev/null || { echo "run-native: server exited" >&2; tail -n 30 "$RUN_DIR/srv.log" >&2; exit 1; }
   curl -sf -m2 "http://127.0.0.1:$API/healthz" >/dev/null && break
   sleep 1
 done
@@ -155,7 +161,6 @@ run_mix() {
   local sum="$RUN_DIR/k6-${tag}-summary.txt"
   local analysis="$RUN_DIR/k6-${tag}-analysis.txt"
   local rtlog="$RUN_DIR/rt-${tag}.log"
-  local rt_pid=
 
   echo "======== RT=$rt tag=$tag ========"
   if ! server_alive; then
@@ -185,6 +190,7 @@ run_mix() {
 
   if [ -n "$rt_pid" ]; then
     wait "$rt_pid"
+    rt_pid=
   fi
 
   if ! server_alive; then
@@ -201,7 +207,7 @@ run_mix() {
   else
     print_diag "post-RT-0"
   fi
-  if [ -n "$rtlog" ]; then
+  if [ "$rt" != 0 ]; then
     echo "== artifacts: $out $sum $analysis $rtlog"
   else
     echo "== artifacts: $out $sum $analysis"

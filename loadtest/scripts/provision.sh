@@ -204,7 +204,7 @@ publish_signed() {
     --key "$ROOT/.mp-keys/ed25519.key" --kid loadtest-k1)
 }
 
-echo "== publish ${#PUBLISH_ORDER[@]} apps to each org (marketplace-signed, dependency order)"
+echo "== publish ${#PUBLISH_ORDER[@]} apps and the rt-ping fixture to each org (marketplace-signed, dependency order)"
 for i in $(seq 1 5); do
   slug="org${i}"
   host="${slug}.${BASE_DOMAIN}"

@@ -82,9 +82,11 @@ k6 run --summary-trend-stats="avg,p(50),p(95),p(99),max" \
   "$ROOT/k6/scenario.js" | tee "$SUMMARY" || K6=$?   # the ramp goes past the thresholds on purpose
 
 if [ -n "$RT_PID" ]; then
-  wait "$RT_PID" 2>/dev/null || true
+  RT=0
+  wait "$RT_PID" || RT=$?
   echo "== realtime log tail"
   tail -20 "$RT_LOG" || true
+  [ "$RT" = 0 ] || { echo "realtime clients failed (exit $RT), see $RT_LOG" >&2; [ "$K6" != 0 ] || K6=$RT; }
 fi
 
 node "$ROOT/scripts/analyze-k6.mjs" "$OUT" | tee "$ROOT/results-${SIZE}-analysis.txt" || true

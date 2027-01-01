@@ -44,7 +44,7 @@ Seed scale (per org, after provision): on the order of **hundreds** of contacts/
 
 `POST /api/v1/w/{ws}/apps/{slug}/realtime` is server-sent events. Limits (per instance): **10** open streams per user, **200** per org, **1000** total — excess returns **429** `too many open realtime streams` (not counted as a harness failure).
 
-`realtime-clients.mjs` logs in as load-test users, opens `RT_CONNECTIONS` streams (default **100**, ramped over `RT_RAMP_SECONDS`), subscribes to `rt-ping` / channel `ping`, issues `ping` actions for delay measurement, and reports open latency and event delay percentiles. With Docker, `run-benchmark.sh` starts it when `RT_CONNECTIONS` ≠ 0 (default **0**).
+`realtime-clients.mjs` logs in as load-test users, opens `RT_CONNECTIONS` streams (default **0**, ramped over `RT_RAMP_SECONDS`), subscribes to `rt-ping` / channel `ping`, issues `ping` actions for delay measurement, and reports open latency and event delay percentiles. With Docker, `run-benchmark.sh` starts it when `RT_CONNECTIONS` ≠ 0 (default **0**).
 
 ## Results (2027-01-01, Flutics **v1.17.1**, one VM)
 
