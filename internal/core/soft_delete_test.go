@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/flutics/flutics/internal/db"
+	"github.com/flutics/flutics/internal/org"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -330,6 +331,147 @@ tables:
       select: "true"
       insert: "true"
 `
+
+func TestCountDeletedRowsEstimatesPurge(t *testing.T) {
+	f := setup(t)
+	pr, err := f.publish(t, f.wsA, f.owner, purgeDependencyApp)
+	must(t, err)
+	var schema string
+	must(t, f.s.DB.QueryRow(ctx, `select schema_name from flutics.apps where id = $1`, pr.App.ID).Scan(&schema))
+	parentTable := quoteTestIdent(schema) + ".parents"
+	childTable := quoteTestIdent(schema) + ".children"
+
+	insertPair := func(title, label, age string) (string, string) {
+		t.Helper()
+		var parentID, childID string
+		must(t, f.s.DB.QueryRow(ctx, `insert into `+parentTable+` (title) values ($1) returning id`, title).Scan(&parentID))
+		must(t, f.s.DB.QueryRow(ctx, `insert into `+childTable+` (parent_id, label) values ($1, $2) returning id`, parentID, label).Scan(&childID))
+		if _, err := f.s.DB.Exec(ctx, `update `+parentTable+` set deleted_at = now() - $1::interval where id = $2`, age, parentID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.s.DB.Exec(ctx, `update `+childTable+` set deleted_at = now() - $1::interval where id = $2`, age, childID); err != nil {
+			t.Fatal(err)
+		}
+		return parentID, childID
+	}
+	oldParent, oldChild := insertPair("expired parent", "expired child", "31 days")
+	freshParent, freshChild := insertPair("fresh parent", "fresh child", "2 days")
+
+	var blockedParent string
+	must(t, f.s.DB.QueryRow(ctx, `insert into `+parentTable+` (title) values ($1) returning id`, "blocked parent").Scan(&blockedParent))
+	if _, err := f.s.DB.Exec(ctx, `insert into `+childTable+` (parent_id, label) values ($1, 'live child')`, blockedParent); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.DB.Exec(ctx, `update `+parentTable+` set deleted_at = now() - interval '40 days' where id = $1`, blockedParent); err != nil {
+		t.Fatal(err)
+	}
+
+	for range 2 { // the second pass proves the first removed nothing
+		counts, err := f.s.CountDeletedRows(ctx)
+		must(t, err)
+		got := map[string]PurgeCount{}
+		for _, c := range counts {
+			got[c.Workspace] = c
+		}
+		a, b := got[f.wsA.Slug], got[f.wsB.Slug]
+		if a.Delete != 2 || a.Kept != 1 || a.Oldest == nil || time.Since(*a.Oldest).Round(24*time.Hour) != 40*24*time.Hour {
+			t.Fatalf("workspace with expired rows: %+v", a)
+		}
+		if b.Workspace == "" || b.Delete != 0 || b.Kept != 0 || b.Oldest != nil {
+			t.Fatalf("workspace without expired rows: %+v", b)
+		}
+	}
+
+	if err := f.s.PurgeDeletedRows(ctx); err != nil {
+		t.Fatalf("purge: %v", err)
+	}
+	for _, row := range []struct {
+		table string
+		id    string
+		want  int
+	}{
+		{parentTable, oldParent, 0},
+		{childTable, oldChild, 0},
+		{parentTable, freshParent, 1},
+		{childTable, freshChild, 1},
+		{parentTable, blockedParent, 1},
+	} {
+		var n int
+		if err := f.s.DB.QueryRow(ctx, `select count(*) from `+row.table+` where id = $1`, row.id).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n != row.want {
+			t.Fatalf("%s row %s: got count %d, want %d", row.table, row.id, n, row.want)
+		}
+	}
+}
+
+// A table that would hide rows is an error, and the other tables still count.
+func TestCountDeletedRowsReportsUnreadableTable(t *testing.T) {
+	f := setup(t)
+	pr, err := f.publish(t, f.wsA, f.owner, purgeDependencyApp)
+	must(t, err)
+	schema := quoteTestIdent(appSchema(t, f, pr.App.ID))
+	for _, stmt := range []string{
+		`with p as (insert into ` + schema + `.parents (title) values ('live') returning id)
+			insert into ` + schema + `.children (parent_id, label, deleted_at) select id, 'expired', now() - interval '31 days' from p`,
+		`alter table ` + schema + `.parents force row level security`,
+	} {
+		_, err := f.s.DB.Exec(ctx, stmt)
+		must(t, err)
+	}
+	counts, err := f.s.CountDeletedRows(ctx)
+	if err == nil || !strings.Contains(err.Error(), ".parents") {
+		t.Fatalf("unreadable table must be reported: %v", err)
+	}
+	for _, c := range counts {
+		if c.Workspace == f.wsA.Slug && c.Delete == 1 {
+			return
+		}
+	}
+	t.Fatalf("other tables must still be counted: %+v", counts)
+}
+
+func TestCountDeletedRowsCellMode(t *testing.T) {
+	f := setup(t)
+	f.s.Cfg.Cell.Mode = true
+	sys := org.WithSystem(ctx)
+	orgB, _ := org.ParseID("00000000-0000-0000-0000-000000000044")
+	if _, err := f.s.DB.Exec(sys, `insert into flutics.orgs (id, slug, name, status) values ($1,'tenant-og','OG','active') on conflict do nothing`, orgB.String()); err != nil {
+		t.Fatal(err)
+	}
+	ctxB := org.WithContext(context.Background(), orgB)
+	if _, err := f.s.DB.Exec(ctxB, `insert into flutics.workspaces (org_id, slug, name) values ($1,'og-empty','Empty')`, orgB.String()); err != nil {
+		t.Fatal(err)
+	}
+
+	pr, err := f.publish(t, f.wsA, f.owner, purgeDependencyApp)
+	must(t, err)
+	var schema string
+	must(t, f.s.DB.QueryRow(ctx, `select schema_name from flutics.apps where id = $1`, pr.App.ID).Scan(&schema))
+	parentTable := quoteTestIdent(schema) + ".parents"
+	var parentID string
+	must(t, f.s.DB.QueryRow(ctx, `insert into `+parentTable+` (title) values ($1) returning id`, "solo").Scan(&parentID))
+	if _, err := f.s.DB.Exec(ctx, `update `+parentTable+` set deleted_at = now() - interval '31 days' where id = $1`, parentID); err != nil {
+		t.Fatal(err)
+	}
+
+	counts, err := f.s.CountDeletedRows(ctx)
+	must(t, err)
+	got := map[string]int64{}
+	for _, c := range counts {
+		got[c.Org+"/"+c.Workspace] += c.Delete
+	}
+	if n, ok := got["tenant-og/og-empty"]; !ok || n != 0 {
+		t.Fatalf("empty org: %v", got)
+	}
+	if got["default/"+f.wsA.Slug] != 1 {
+		t.Fatalf("org with one expired row: %v", got)
+	}
+	if len(counts) != len(got) {
+		t.Fatalf("a workspace was reported under more than one org: %+v", counts)
+	}
+}
 
 func TestDeletedPurgeDeletesRestrictedChildrenBeforeParents(t *testing.T) {
 	f := setup(t)
