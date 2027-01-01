@@ -1,0 +1,12 @@
+.mp-keys/
+.env.generated
+.loadtest-password*
+.flutics-config/
+*.log
+results-*.json
+stats-*.log
+provision*.log
+pg-pool-*.txt
+bin/
+results-*-summary.txt
+results-*-steady.txt

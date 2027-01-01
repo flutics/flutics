@@ -465,6 +465,8 @@ type PublishOptions struct {
 	GitSHA                     string
 	GitRef                     string
 	RepoURL                    string
+	MarketplaceKid             string
+	MarketplaceSignature       string
 }
 
 // Publish builds the app in dir (datasets need no bundle) and uploads it.
@@ -508,6 +510,12 @@ func (c *Client) PublishBytes(w string, man, bundle []byte, o PublishOptions) (m
 	}
 	if o.AllowRawSQL {
 		mw.WriteField("allow_raw_sql", "true")
+	}
+	if o.MarketplaceKid != "" {
+		mw.WriteField("marketplace_kid", o.MarketplaceKid)
+	}
+	if o.MarketplaceSignature != "" {
+		mw.WriteField("marketplace_signature", o.MarketplaceSignature)
 	}
 	mw.Close()
 	req, err := http.NewRequest("POST", c.URL+wApp(w)+"/publish", &buf)

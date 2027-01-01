@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/flutics/flutics/internal/agenttools"
+	"github.com/flutics/flutics/internal/cgroup"
 	"github.com/flutics/flutics/internal/config"
 	"github.com/flutics/flutics/internal/core"
 	"github.com/flutics/flutics/internal/db"
@@ -128,6 +129,9 @@ type Server struct {
 	mpClient  marketplaceCatalog
 	mpInitErr error
 	mpFake    marketplaceCatalog // tests only
+
+	MemLevel func() cgroup.Level // nil: the container has no memory cap
+	inflight atomic.Int32
 }
 
 type agentToolsCacheEntry struct {
@@ -403,9 +407,44 @@ func (s *Server) middleware(next http.Handler) http.Handler {
 		if !s.cors(sw, r) {
 			return
 		}
+		done, ok := s.admit(r)
+		if !ok {
+			writeErr(sw, &core.Error{Status: 503, Code: "overloaded", Msg: "the server is short on memory; try again in a moment", RetryAfter: 2})
+			return
+		}
+		defer done()
 		r.Body = http.MaxBytesReader(sw, r.Body, requestBodyLimit(r))
 		next.ServeHTTP(sw, r)
 	})
+}
+
+// busyRequests is how many requests may run at once when memory is getting short.
+const busyRequests = 48
+
+// admit refuses a request when the container is about to run out of memory. Health checks and metrics always
+// pass: a failed check would restart a server that is only busy. Realtime streams stay open for hours, so they
+// do not take one of the busy slots.
+func (s *Server) admit(r *http.Request) (done func(), ok bool) {
+	done = func() {}
+	if s.MemLevel == nil {
+		return done, true
+	}
+	switch r.URL.Path {
+	case "/healthz", "/readyz", "/metrics":
+		return done, true
+	}
+	level := s.MemLevel()
+	if level == cgroup.Full {
+		return done, false
+	}
+	if strings.HasSuffix(r.URL.Path, "/realtime") {
+		return done, true
+	}
+	if n := s.inflight.Add(1); level == cgroup.Busy && n > busyRequests {
+		s.inflight.Add(-1)
+		return done, false
+	}
+	return func() { s.inflight.Add(-1) }, true
 }
 
 func requestBodyLimit(r *http.Request) int64 {

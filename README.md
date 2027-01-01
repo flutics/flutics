@@ -234,7 +234,8 @@ Compose behind Caddy, nginx or CyberPanel/OpenLiteSpeed
 an ALB and RDS ([aws.md](docs/hosting/aws.md)), Render
 ([render.md](docs/hosting/render.md)), Fly.io, Railway and Kubernetes
 ([other-platforms.md](docs/hosting/other-platforms.md)), upgrades and scaling
-([operations.md](docs/hosting/operations.md)), and backups, restore and DR for
+([operations.md](docs/hosting/operations.md)), shared-cell load testing
+([load-test.md](docs/operations/load-test.md)), and backups, restore and DR for
 single-host Compose ([backup-restore.md](docs/hosting/backup-restore.md)).
 Copy-paste configs
 are in `docs/hosting/files/`. Render-specific setup (Blueprint, trusted proxies,
@@ -1959,6 +1960,7 @@ Settings. Upgrade every instance before rotating.
 | `FLUTICS_WEBHOOK_SIGNING_SECRET_PREVIOUS` | unset; second `v1=` signature during webhook secret rotation |
 | `FLUTICS_GIT_WEBHOOK_SECRET` | enables `/hooks/git` |
 | `FLUTICS_GRANTS_V2` | `off` (default); `dual-write` mirrors binding writes into `access_grants`; `read` resolves `rbac.Effective` from `access_grants` (enable after backfill) with a 60s `grants_epoch` LRU cache, folder-scoped grants via `EffectiveInFolder`, and per-connection `connection_grants` via `EffectiveForConnection`; `write` is read + dual-write. |
+| `GOMEMLIMIT` | 75% of the container's memory cap when there is one; set it to override. See [load-test.md](docs/operations/load-test.md#cpu--memory) |
 | `FLUTICS_DISABLE_RATE_LIMIT` | turns off all rate limits (tests only) |
 | `FLUTICS_SEED`, `FLUTICS_SEED_PASSWORD` | dev/demo seed into the default org (no-op when demo data or a legacy `acme` org already exists); off in production; skipped when `FLUTICS_CELL_MODE` is on |
 | `FLUTICS_INSECURE_COOKIES` | drop the `Secure` cookie flag (plain-http hosts other than localhost) |

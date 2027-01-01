@@ -132,6 +132,12 @@ func (s *Server) agentRegistry(c *Ctx, useCache bool) ([]*agenttools.Tool, []age
 	if s.agentToolsCache == nil {
 		s.agentToolsCache = map[string]agentToolsCacheEntry{}
 	}
+	if len(s.agentToolsCache) >= 256 { // full: drop any one entry
+		for k := range s.agentToolsCache {
+			delete(s.agentToolsCache, k)
+			break
+		}
+	}
 	s.agentToolsCache[key] = agentToolsCacheEntry{tools: tools, apps: apps, at: time.Now()}
 	s.agentToolsMu.Unlock()
 	return tools, apps, settings, key, nil
