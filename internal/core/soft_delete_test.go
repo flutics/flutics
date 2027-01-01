@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/flutics/flutics/internal/db"
 	"github.com/flutics/flutics/internal/org"
+	"github.com/flutics/flutics/internal/rbac"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -473,6 +475,98 @@ func TestCountDeletedRowsCellMode(t *testing.T) {
 	}
 	if len(counts) != len(got) {
 		t.Fatalf("a workspace was reported under more than one org: %+v", counts)
+	}
+}
+
+// cellPurgeOrg is one org's copy of purgeDependencyApp with an expired and a
+// newer archived row in parents.
+type cellPurgeOrg struct {
+	ctx            context.Context
+	table          string
+	expired, fresh string
+}
+
+func (o cellPurgeOrg) check(t *testing.T, f *fixture, wantExpired, wantFresh int) {
+	t.Helper()
+	var expired, fresh int
+	must(t, f.s.DB.QueryRow(o.ctx, `select count(*) filter (where id = $1), count(*) filter (where id = $2) from `+o.table, o.expired, o.fresh).Scan(&expired, &fresh))
+	if expired != wantExpired || fresh != wantFresh {
+		t.Fatalf("%s: expired rows %d (want %d), newer rows %d (want %d)", o.table, expired, wantExpired, fresh, wantFresh)
+	}
+}
+
+// setupCellPurge turns cell mode on and publishes the app in the default org and
+// in a second one.
+func setupCellPurge(t *testing.T) (f *fixture, a, b cellPurgeOrg) {
+	t.Helper()
+	f = setup(t)
+	f.s.Cfg.Cell.Mode, f.s.Cfg.Cell.DeletedPurge = true, true
+	idB, _ := org.ParseID("00000000-0000-0000-0000-000000000044")
+	if _, err := f.s.DB.Exec(org.WithSystem(ctx), `insert into flutics.orgs (id, slug, name, status) values ($1,'tenant-og','OG','active')`, idB.String()); err != nil {
+		t.Fatal(err)
+	}
+	ctxA, ctxB := org.WithContext(ctx, org.DefaultID), org.WithContext(ctx, idB)
+	must(t, rbac.EnsureBuiltins(ctxB, f.s.DB))
+	ownerB, err := f.s.CreateUser(ctxB, idB.String(), "og-owner@t.test", "Owner", "password-123", "local", nil)
+	must(t, err)
+	wsB, err := f.s.CreateWorkspace(ctxB, idB.String(), "OG WS", "og-ws", ownerB.ID)
+	must(t, err)
+	seed := func(ctx context.Context, ws *Workspace, owner *User) cellPurgeOrg {
+		perms, err := rbac.Effective(ctx, f.s.DB, owner.ID, ws.ID)
+		must(t, err)
+		pr, err := f.s.Publish(ctx, PublishInput{WorkspaceID: ws.ID, ManifestYAML: []byte(purgeDependencyApp),
+			Bundle: []byte("export default function App(){return null}"), ActorID: owner.ID, Perms: perms, Trigger: "test"})
+		must(t, err)
+		var schema string
+		must(t, f.s.DB.QueryRow(ctx, `select schema_name from flutics.apps where id = $1`, pr.App.ID).Scan(&schema))
+		o := cellPurgeOrg{ctx: ctx, table: quoteTestIdent(schema) + ".parents"}
+		for age, id := range map[string]*string{"31 days": &o.expired, "2 days": &o.fresh} {
+			must(t, f.s.DB.QueryRow(ctx, `insert into `+o.table+` (title) values ($1) returning id`, age).Scan(id))
+			if _, err := f.s.DB.Exec(ctx, `update `+o.table+` set deleted_at = now() - $1::interval where id = $2`, age, *id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return o
+	}
+	return f, seed(ctxA, f.wsA, f.owner), seed(ctxB, wsB, ownerB)
+}
+
+func TestPurgeDeletedRowsCellMode(t *testing.T) {
+	f, a, b := setupCellPurge(t)
+	must(t, f.s.PurgeDeletedRows(ctx))
+	a.check(t, f, 0, 1)
+	b.check(t, f, 0, 1)
+}
+
+func TestPurgeDeletedRowsCellModeOff(t *testing.T) {
+	f, a, b := setupCellPurge(t)
+	f.s.Cfg.Cell.DeletedPurge = false
+	must(t, f.s.PurgeDeletedRows(ctx))
+	a.check(t, f, 1, 1)
+	b.check(t, f, 1, 1)
+}
+
+func TestPurgeDeletedRowsCellModeBrokenOrgContinues(t *testing.T) {
+	// Either org may come first, so break each in turn.
+	for _, broken := range []int{0, 1} {
+		t.Run(strconv.Itoa(broken), func(t *testing.T) {
+			f, a, b := setupCellPurge(t)
+			orgs := []cellPurgeOrg{a, b}
+			schema, _, _ := strings.Cut(orgs[broken].table, ".")
+			for _, q := range []string{
+				`create function ` + schema + `.refuse() returns trigger language plpgsql as 'begin raise exception ''refused''; end'`,
+				`create trigger refuse before delete on ` + orgs[broken].table + ` for each row execute function ` + schema + `.refuse()`,
+			} {
+				if _, err := f.s.DB.Exec(orgs[broken].ctx, q); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := f.s.PurgeDeletedRows(ctx); err == nil || !strings.Contains(err.Error(), "refused") {
+				t.Fatalf("the broken org must be reported: %v", err)
+			}
+			orgs[broken].check(t, f, 1, 1)
+			orgs[1-broken].check(t, f, 0, 1)
+		})
 	}
 }
 

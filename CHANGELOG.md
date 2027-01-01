@@ -8,6 +8,9 @@
 ### Changed
 - **Docs:** product positioning in the review response plan leads with internal apps; the Business Suite is secondary.
 
+### Fixed
+- **Archive purge on hosted cells:** the daily purge now goes through every active organization. Before, it saw no apps in cell mode and removed nothing, although the docs promised removal after 30 days. An organization that fails no longer stops the others. It stays **off** on hosted cells until the operator sets `FLUTICS_CELL_DELETED_PURGE=true`; each daily run logs that it is off. Self-hosted servers behave as before.
+
 ## 1.17.1 — 2027-01-01
 
 ### Fixed

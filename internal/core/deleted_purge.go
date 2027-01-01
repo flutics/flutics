@@ -12,6 +12,7 @@ import (
 
 	"github.com/flutics/flutics/internal/db"
 	"github.com/flutics/flutics/internal/manifest"
+	"github.com/flutics/flutics/internal/org"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -22,36 +23,52 @@ const deletedRetentionDays = 30
 // app schema, as the system connection. A row is removed only when it is past
 // retention and no live or still-retained row references it via a foreign key.
 // Dependent tables are purged before parents. Runs under the retention cluster lock.
+// In cell mode it is a no-op unless FLUTICS_CELL_DELETED_PURGE is enabled.
 func (s *Service) PurgeDeletedRows(ctx context.Context) error {
+	if s.Cfg.Cell.Mode && !s.Cfg.Cell.DeletedPurge {
+		slog.InfoContext(ctx, "deleted rows are not purged: the purge is off in cell mode",
+			"enable_with", "FLUTICS_CELL_DELETED_PURGE=true", "preview_with", "flutics-server -purge-count")
+		return nil
+	}
 	return db.WithLock(ctx, s.DB, db.LockDeletedPurge, func(*pgxpool.Conn) error {
-		rows, err := s.DB.Query(ctx, `select schema_name from flutics.apps`)
-		if err != nil {
-			return err
-		}
-		schemas := []string{}
-		for rows.Next() {
-			var schema string
-			if err := rows.Scan(&schema); err != nil {
-				rows.Close()
+		return s.eachOrg(ctx, func(ctx context.Context) error {
+			orgID, hasOrg := org.FromContext(ctx)
+			rows, err := s.DB.Query(ctx, `select schema_name from flutics.apps order by 1`)
+			if err != nil {
+				if hasOrg {
+					return fmt.Errorf("org %s: list apps: %w", orgID, err)
+				}
 				return err
 			}
-			schemas = append(schemas, schema)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return err
-		}
-		var purgeErr error
-		for _, schema := range schemas {
-			rel, err := s.purgeSchema(ctx, schema)
+			schemas, err := pgx.CollectRows(rows, pgx.RowTo[string])
 			if err != nil {
-				purgeErr = errors.Join(purgeErr, fmt.Errorf("%s: %w", schema, err))
+				if hasOrg {
+					return fmt.Errorf("org %s: list apps: %w", orgID, err)
+				}
+				return err
 			}
-			if rel > 0 {
-				slog.InfoContext(ctx, "deleted rows purged", "schema", schema, "deleted", rel, "retention_days", deletedRetentionDays)
+			var purgeErr error
+			for _, schema := range schemas {
+				rel, err := s.purgeSchema(ctx, schema)
+				if err != nil {
+					if hasOrg {
+						slog.ErrorContext(ctx, "purge schema failed", "org_id", orgID, "schema", schema, "err", err)
+						purgeErr = errors.Join(purgeErr, fmt.Errorf("org %s: %s: %w", orgID, schema, err))
+					} else {
+						purgeErr = errors.Join(purgeErr, fmt.Errorf("%s: %w", schema, err))
+					}
+					continue
+				}
+				if rel > 0 {
+					args := []any{"schema", schema, "deleted", rel, "retention_days", deletedRetentionDays}
+					if hasOrg {
+						args = append([]any{"org_id", orgID}, args...)
+					}
+					slog.InfoContext(ctx, "deleted rows purged", args...)
+				}
 			}
-		}
-		return purgeErr
+			return purgeErr
+		})
 	})
 }
 
@@ -212,8 +229,8 @@ type PurgeCount struct {
 }
 
 // CountDeletedRows reports what the purge would remove, per workspace of every
-// active org, without changing anything. In cell mode the scheduled purge has no
-// org context and so reaches no apps: there this is what enabling it would remove.
+// active org, without changing anything. In cell mode, when FLUTICS_CELL_DELETED_PURGE
+// is off, the scheduled purge deletes nothing; -purge-count still previews every org.
 func (s *Service) CountDeletedRows(ctx context.Context) ([]PurgeCount, error) {
 	var out []PurgeCount
 	err := s.eachOrg(ctx, func(ctx context.Context) error {
