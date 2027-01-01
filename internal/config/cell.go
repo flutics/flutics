@@ -25,6 +25,7 @@ type Cell struct {
 	ManagedPolicy       string // FLUTICS_MANAGED_POLICY: self (default) | operator
 	KEK                 orgdek.KEK
 	KEKConfigured       bool
+	DeletedPurge        bool // FLUTICS_CELL_DELETED_PURGE: run archived-row purge in cell mode (default off)
 }
 
 const (
@@ -71,6 +72,7 @@ func LoadCell() (Cell, error) {
 		CPOrgOrigin:         strings.TrimSpace(os.Getenv("FLUTICS_CP_ORG_ORIGIN")),
 		BillingAssertionKey: strings.TrimSpace(os.Getenv("FLUTICS_CELL_BILLING_ASSERTION_KEY")),
 		ManagedPolicy:       ParseManagedPolicy(os.Getenv("FLUTICS_MANAGED_POLICY")),
+		DeletedPurge:        envBool("FLUTICS_CELL_DELETED_PURGE"),
 	}
 	if c.Mode && c.BaseDomain == "" {
 		return c, errors.New("FLUTICS_CELL_MODE requires FLUTICS_CELL_BASE_DOMAIN")

@@ -2,6 +2,19 @@ package config
 
 import "testing"
 
+func TestLoadCellDeletedPurge(t *testing.T) {
+	t.Setenv("FLUTICS_CELL_MODE", "true")
+	t.Setenv("FLUTICS_CELL_BASE_DOMAIN", "example.com")
+	t.Setenv("FLUTICS_CELL_DELETED_PURGE", "true")
+	c, err := LoadCell()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.DeletedPurge {
+		t.Fatal("FLUTICS_CELL_DELETED_PURGE=true must enable purge")
+	}
+}
+
 func TestLoadCellContentBaseDomain(t *testing.T) {
 	t.Setenv("FLUTICS_CELL_MODE", "true")
 	t.Setenv("FLUTICS_CELL_BASE_DOMAIN", "example.com")

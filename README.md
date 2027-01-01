@@ -909,9 +909,12 @@ are never removed: Postgres refuses, the purge logs the error, and
 `would_delete` still counts them. Run `flutics-server -purge-count` for a read-only, per-workspace report of
 how many archived rows would be removed versus kept because a live or still-
 retained row references them (directly or transitively)
-(`would_delete`, `kept_referenced`, `oldest_deleted_at`). It runs no migrations;
-in cell mode it covers every active organization, which the scheduled purge does
-not reach yet. Republish upgrades existing tables by removing `FORCE ROW LEVEL
+(`would_delete`, `kept_referenced`, `oldest_deleted_at`). It runs no migrations.
+On a self-hosted instance the scheduled job purges every app. On a **hosted cell**
+(`FLUTICS_CELL_MODE`), the scheduled purge is **off by default**; set
+`FLUTICS_CELL_DELETED_PURGE=true` when you want the daily job to hard-delete
+expired archived rows for every active org. `-purge-count` always shows what
+would be removed. Republish upgrades existing tables by removing `FORCE ROW LEVEL
 SECURITY` (the restricted app role remains subject to RLS); this lets the
 trigger stamp archives while keeping purge access system-only.
 At startup the server applies the same upgrade to every published app, serialized
@@ -1967,6 +1970,7 @@ Settings. Upgrade every instance before rotating.
 | `FLUTICS_INSECURE_COOKIES` | drop the `Secure` cookie flag (plain-http hosts other than localhost) |
 | `FLUTICS_CELL_MODE`, `FLUTICS_CELL_BASE_DOMAIN`, … | off; see [docs/cell-contract-v1.md](docs/cell-contract-v1.md). When on, tenant UI/API/MCP requests resolve org from `Host: {slug}.{FLUTICS_CELL_BASE_DOMAIN}`; OAuth/MCP metadata uses that org origin (not `FLUTICS_PUBLIC_URL`). **Apps need `FLUTICS_CONTENT_BASE_DOMAIN`**: a bare domain on a different registrable domain; each org's apps load from `https://{slug}.{FLUTICS_CONTENT_BASE_DOMAIN}`, so point a wildcard DNS record and TLS certificate for it at the content listener (`FLUTICS_CONTENT_ADDR`, `:8081`), preserving `Host`. `FLUTICS_CP_ADMIN_ORIGIN` and `FLUTICS_CP_ADMIN_TOKEN` let the cell call `POST /admin/v1/orgs/{slug}/members` for Settings → Add user enrollment links. If enrollment fails after the user is added locally, `POST /api/v1/workspaces/{slug}/users` returns HTTP 207 with `added`, `steps`, and `warnings` (never a hard error when the member exists). `/healthz` and `/_cell/v1/*` (except handoff) bypass host lookup. |
 | `FLUTICS_CELL_MASTER_KEY`, `FLUTICS_CELL_MASTER_KEY_PREVIOUS` | Cell mode only: 32-byte KEK (base64, hex, or raw) wrapping per-org DEKs. Required in production when `FLUTICS_CELL_MODE` is on. Optional previous key during KEK rotation; call `POST /_cell/v1/kek/rewrap` before dropping it. |
+| `FLUTICS_CELL_DELETED_PURGE` | off; cell mode only. When `true`, the daily job hard-deletes archived app rows past the 30-day window for every active org. Self-hosted (non-cell) behavior is unchanged. Use `flutics-server -purge-count` while this is off to preview counts. |
 | `FLUTICS_MANAGED_POLICY` | `self` (default); `operator` reserved for cloud-managed cells (locks instance settings UI in a later release). Default `self` preserves today’s behavior. |
 | `FLUTICS_OPERATOR_LOG_STORE` | on when Postgres is available; set `off` to skip persisting operator logs. Captures `http.access` and ERROR logs via a slog tee (secrets redacted; no bodies). |
 | `FLUTICS_OPERATOR_LOG_RETENTION_DAYS` | 7; trims operator log rows by age and caps at 50k rows. |
