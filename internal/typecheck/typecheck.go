@@ -24,6 +24,11 @@ import (
 // typescriptVersion is pinned for npx fallback (first run may download).
 const typescriptVersion = "5.8.3"
 
+const (
+	maxCopyFileBytes  = 2 << 20  // 2 MiB per source file
+	maxCopyTotalBytes = 20 << 20 // 20 MiB total
+)
+
 //go:embed ambient.d.ts
 var ambientTypes string
 
@@ -67,25 +72,33 @@ var diagRe = regexp.MustCompile(`^(.+)\((\d+),(\d+)\): error (TS\d+): (.+)$`)
 var relModRe = regexp.MustCompile(`Cannot find module '(\.[^']*)'`)
 
 // allowedTS reports only errors that tend to crash the app at runtime; ambient
-// `any` deps hide most strictness noise.
+// `any` deps hide most strictness noise. Syntax errors (TS1xxx) are kept separately.
 var allowedTS = map[string]bool{
 	"TS2304": true, // cannot find name
 	"TS2552": true, // cannot find name (did you mean)
 	"TS2339": true, // property does not exist
 	"TS2551": true, // property does not exist (did you mean)
 	"TS2305": true, // module has no exported member
-	"TS2724": true, // no exported member
-	"TS2614": true, // no exported member
+	"TS2724": true, // no exported member (did you mean)
+	"TS2614": true, // no exported member (default import?)
 	"TS2307": true, // cannot find module
 	"TS2604": true, // JSX element type is not a constructor
 	"TS2607": true, // JSX element class does not support attributes
 	"TS2786": true, // JSX component type is not valid
 }
 
-// HasFrontend reports whether dir has a bundler entry (src/main.tsx, …).
+type skipReason string
+
+func (s skipReason) Error() string { return string(s) }
+
+// HasFrontend reports whether dir has a regular-file bundler entry (src/main.tsx, …).
 func HasFrontend(dir string) bool {
-	_, err := bundler.Entry(dir)
-	return err == nil
+	path, err := bundler.Entry(dir)
+	if err != nil {
+		return false
+	}
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode().IsRegular()
 }
 
 // Check type-checks the app frontend under dir. skipped is set when tsc cannot
@@ -94,7 +107,7 @@ func Check(ctx context.Context, dir string) (issues []Issue, skipped string, err
 	if !HasFrontend(dir) {
 		return nil, "", nil
 	}
-	appDir, err := filepath.Abs(dir)
+	appDir, err := resolveAppDir(dir)
 	if err != nil {
 		return nil, "", err
 	}
@@ -103,8 +116,16 @@ func Check(ctx context.Context, dir string) (issues []Issue, skipped string, err
 		return nil, "", err
 	}
 	defer os.RemoveAll(tmp)
+	// tsc prints paths relative to the real directory (macOS: /var is a symlink).
+	if tmp, err = filepath.EvalSymlinks(tmp); err != nil {
+		return nil, "", err
+	}
 
 	if err := writeTree(appDir, tmp); err != nil {
+		var sr skipReason
+		if errors.As(err, &sr) {
+			return nil, string(sr), nil
+		}
 		return nil, "", err
 	}
 	tsc, skipped, err := resolveTSC(appDir, tmp)
@@ -112,14 +133,22 @@ func Check(ctx context.Context, dir string) (issues []Issue, skipped string, err
 		return nil, skipped, err
 	}
 	out, runErr := runTSC(ctx, tsc, tmp)
-	issues, parsed := parseDiagnostics(out, tmp)
+	issues, stats := parseDiagnostics(out, tmp)
 	if runErr != nil && len(issues) == 0 {
-		if parsed > 0 {
+		if stats.parsed > 0 && stats.dropped == stats.parsed {
 			return nil, "", nil
 		}
 		return nil, tscFailureReason(out, runErr), nil
 	}
 	return issues, "", nil
+}
+
+func resolveAppDir(dir string) (string, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(abs)
 }
 
 func writeTree(appDir, tmp string) error {
@@ -136,23 +165,18 @@ func writeTree(appDir, tmp string) error {
 	}
 	srcRoot := filepath.Join(appDir, "src")
 	dstRoot := filepath.Join(tmp, "src")
-	return filepath.WalkDir(srcRoot, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				return nil
-			}
-			return err
-		}
-		rel, err := filepath.Rel(srcRoot, path)
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			return os.MkdirAll(filepath.Join(dstRoot, rel), 0o755)
-		}
+	var total int64
+	return walkSrcRegular(srcRoot, func(rel, path string, info fs.FileInfo) error {
 		base := filepath.Base(path)
 		if !isSource(base) || isExcludedTest(base) || base == "flutics-env.d.ts" {
 			return nil
+		}
+		if info.Size() > maxCopyFileBytes {
+			return skipReason(fmt.Sprintf("type check skipped: %s exceeds %d byte limit", filepath.ToSlash(rel), maxCopyFileBytes))
+		}
+		total += info.Size()
+		if total > maxCopyTotalBytes {
+			return skipReason(fmt.Sprintf("type check skipped: copied sources exceed %d bytes", maxCopyTotalBytes))
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
@@ -164,6 +188,48 @@ func writeTree(appDir, tmp string) error {
 		}
 		return os.WriteFile(dst, data, 0o644)
 	})
+}
+
+func walkSrcRegular(srcRoot string, fn func(rel, path string, info fs.FileInfo) error) error {
+	_, err := os.Lstat(srcRoot)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return walkDirNoSymlink(srcRoot, srcRoot, fn)
+}
+
+func walkDirNoSymlink(root, dir string, fn func(rel, path string, info fs.FileInfo) error) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, ent := range entries {
+		path := filepath.Join(dir, ent.Name())
+		info, err := os.Lstat(path)
+		if err != nil {
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			continue
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		if info.IsDir() {
+			if err := walkDirNoSymlink(root, path, fn); err != nil {
+				return err
+			}
+			continue
+		}
+		if !info.Mode().IsRegular() {
+			continue
+		}
+		if err := fn(rel, path, info); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func isSource(name string) bool {
@@ -178,12 +244,12 @@ func isExcludedTest(name string) bool {
 func resolveTSC(appDir, tmp string) (tsc []string, skipped string, err error) {
 	cfg := filepath.Join(tmp, "tsconfig.json")
 	args := []string{"--noEmit", "--pretty", "false", "-p", cfg}
-	if path, ok, err := tscOnPath(appDir); err != nil {
+	if path, ok, err := compilerOnPath("tsc", appDir); err != nil {
 		return nil, "", err
 	} else if ok {
 		return append([]string{path}, args...), "", nil
 	}
-	if path, ok, err := npxOnPath(appDir); err != nil {
+	if path, ok, err := compilerOnPath("npx", appDir); err != nil {
 		return nil, "", err
 	} else if ok {
 		return append([]string{path, "--yes", "--package", "typescript@" + typescriptVersion, "tsc"}, args...), "", nil
@@ -191,42 +257,26 @@ func resolveTSC(appDir, tmp string) (tsc []string, skipped string, err error) {
 	return nil, "typescript compiler not found (install Node or add tsc to PATH)", nil
 }
 
-func tscOnPath(appDir string) (path string, ok bool, err error) {
-	p, err := exec.LookPath("tsc")
+func compilerOnPath(name, appDir string) (resolved string, ok bool, err error) {
+	lookup, err := exec.LookPath(name)
 	if err != nil {
 		return "", false, nil
 	}
-	abs, err := resolvePath(p)
+	unresolved, err := filepath.Abs(lookup)
 	if err != nil {
 		return "", false, err
 	}
-	if under(abs, appDir) {
+	if under(unresolved, appDir) {
 		return "", false, nil
 	}
-	return abs, true, nil
-}
-
-func npxOnPath(appDir string) (path string, ok bool, err error) {
-	p, err := exec.LookPath("npx")
-	if err != nil {
-		return "", false, nil
-	}
-	abs, err := resolvePath(p)
+	resolved, err = filepath.EvalSymlinks(unresolved)
 	if err != nil {
 		return "", false, err
 	}
-	if under(abs, appDir) {
+	if under(resolved, appDir) {
 		return "", false, nil
 	}
-	return abs, true, nil
-}
-
-func resolvePath(p string) (string, error) {
-	abs, err := filepath.Abs(p)
-	if err != nil {
-		return "", err
-	}
-	return filepath.EvalSymlinks(abs)
+	return resolved, true, nil
 }
 
 func under(path, root string) bool {
@@ -241,6 +291,7 @@ func runTSC(ctx context.Context, args []string, tmp string) (string, error) {
 	defer cancel()
 	cmd := exec.CommandContext(cctx, args[0], args[1:]...)
 	cmd.Dir = tmp
+	configureTSCmd(cmd)
 	out, err := cmd.CombinedOutput()
 	if cctx.Err() != nil {
 		return string(out), cctx.Err()
@@ -292,8 +343,16 @@ func stripTempPaths(s string) string {
 	return strings.TrimSpace(s)
 }
 
+var syntaxCodeRe = regexp.MustCompile(`^TS1[0-9]{3}$`)
+
+func isSyntaxCode(code string) bool {
+	return syntaxCodeRe.MatchString(code)
+}
+
 func keepDiagnostic(code, msg string) bool {
-	// Erased react/antd module typings turn ConfigProvider props into unknown.
+	if isSyntaxCode(code) {
+		return true
+	}
 	if (code == "TS2339" || code == "TS2551") && strings.HasSuffix(strings.TrimSpace(msg), "on type 'unknown'.") {
 		return false
 	}
@@ -306,7 +365,12 @@ func keepDiagnostic(code, msg string) bool {
 	return true
 }
 
-func parseDiagnostics(out, tmp string) (issues []Issue, parsed int) {
+type diagStats struct {
+	parsed, dropped int
+}
+
+func parseDiagnostics(out, tmp string) (issues []Issue, stats diagStats) {
+	tmp = filepath.Clean(tmp)
 	sc := bufio.NewScanner(strings.NewReader(out))
 	for sc.Scan() {
 		line := sc.Text()
@@ -314,19 +378,28 @@ func parseDiagnostics(out, tmp string) (issues []Issue, parsed int) {
 		if len(m) != 6 {
 			continue
 		}
-		parsed++
-		if !keepDiagnostic(m[4], m[5]) {
+		stats.parsed++
+		file := m[1]
+		if !strings.HasPrefix(filepath.Clean(file), tmp) {
+			if !filepath.IsAbs(file) {
+				file = filepath.Join(tmp, file)
+			}
+			file = filepath.Clean(file)
+		}
+		if !under(file, tmp) {
+			stats.dropped++
 			continue
 		}
-		file := m[1]
-		if strings.HasPrefix(file, tmp) {
-			rel, err := filepath.Rel(tmp, file)
-			if err != nil {
-				continue
-			}
-			file = rel
+		if !keepDiagnostic(m[4], m[5]) {
+			stats.dropped++
+			continue
 		}
-		file = filepath.ToSlash(file)
+		rel, err := filepath.Rel(tmp, file)
+		if err != nil {
+			stats.dropped++
+			continue
+		}
+		file = filepath.ToSlash(rel)
 		var ln, col int
 		fmt.Sscanf(m[2], "%d", &ln)
 		fmt.Sscanf(m[3], "%d", &col)
@@ -334,7 +407,8 @@ func parseDiagnostics(out, tmp string) (issues []Issue, parsed int) {
 			File: file, Line: ln, Col: col, Code: m[4], Message: strings.TrimSpace(m[5]),
 		})
 	}
-	return issues, parsed
+	stats.dropped = stats.parsed - len(issues)
+	return issues, stats
 }
 
 // ManifestIssues converts diagnostics for validate/publish reports.
@@ -359,7 +433,10 @@ func Apply(ctx context.Context, dir string, rep map[string]any, fail bool) {
 		return
 	}
 	if skipped != "" {
-		appendWarn(rep, manifest.Issue{Message: "type check skipped: " + skipped})
+		if !strings.HasPrefix(skipped, "type check skipped:") {
+			skipped = "type check skipped: " + skipped
+		}
+		appendWarn(rep, manifest.Issue{Message: skipped})
 	}
 	if len(issues) == 0 {
 		return
@@ -377,12 +454,12 @@ func appendErrAll(rep map[string]any, add []manifest.Issue) {
 	if len(add) == 0 {
 		return
 	}
-	cur, _ := rep["errors"].([]manifest.Issue)
+	cur := IssuesFromAny(rep["errors"])
 	rep["errors"] = append(cur, add...)
 }
 
 func appendWarn(rep map[string]any, iss manifest.Issue) {
-	cur, _ := rep["warnings"].([]manifest.Issue)
+	cur := IssuesFromAny(rep["warnings"])
 	rep["warnings"] = append(cur, iss)
 }
 
@@ -390,25 +467,6 @@ func appendWarnAll(rep map[string]any, add []manifest.Issue) {
 	if len(add) == 0 {
 		return
 	}
-	cur, _ := rep["warnings"].([]manifest.Issue)
+	cur := IssuesFromAny(rep["warnings"])
 	rep["warnings"] = append(cur, add...)
-}
-
-// MergePublishValidation adds frontend warnings to a publish API result's
-// validation.warnings (MCP publish_app).
-func MergePublishValidation(res map[string]any, tc map[string]any) {
-	if res == nil {
-		return
-	}
-	val, ok := res["validation"].(map[string]any)
-	if !ok {
-		val = map[string]any{"ok": true, "errors": []manifest.Issue{}, "warnings": []manifest.Issue{}}
-		res["validation"] = val
-	}
-	add, _ := tc["warnings"].([]manifest.Issue)
-	if len(add) == 0 {
-		return
-	}
-	cur, _ := val["warnings"].([]manifest.Issue)
-	val["warnings"] = append(cur, add...)
 }

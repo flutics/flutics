@@ -40,6 +40,7 @@ func writeApp(t *testing.T, main string) string {
 }
 
 func TestUseAppRouteQueryField(t *testing.T) {
+	t.Parallel()
 	if !haveTSC(t) {
 		return
 	}
@@ -63,6 +64,7 @@ export default function App() {
 }
 
 func TestMissingComponentImport(t *testing.T) {
+	t.Parallel()
 	if !haveTSC(t) {
 		return
 	}
@@ -84,6 +86,7 @@ func TestMissingComponentImport(t *testing.T) {
 }
 
 func TestDOMGlobalUsedAsJSXComponent(t *testing.T) {
+	t.Parallel()
 	if !haveTSC(t) {
 		return
 	}
@@ -108,6 +111,7 @@ func TestDOMGlobalUsedAsJSXComponent(t *testing.T) {
 }
 
 func TestJSXDomGlobalsTable(t *testing.T) {
+	t.Parallel()
 	if !haveTSC(t) {
 		return
 	}
@@ -169,6 +173,7 @@ export default function App() { return <Button type="primary">Save</Button>; }`,
 }
 
 func TestUnknownSDKExport(t *testing.T) {
+	t.Parallel()
 	if !haveTSC(t) {
 		return
 	}
@@ -185,6 +190,7 @@ export default function App() { return <div />; }
 }
 
 func TestCleanAppPasses(t *testing.T) {
+	t.Parallel()
 	if !haveTSC(t) {
 		return
 	}
@@ -204,6 +210,7 @@ export default function App() {
 }
 
 func TestRelativeImportsIgnored(t *testing.T) {
+	t.Parallel()
 	if !haveTSC(t) {
 		return
 	}
@@ -306,21 +313,29 @@ func TestFakeFailingTSCSkips(t *testing.T) {
 }
 
 func TestTscFailureReasonTimeout(t *testing.T) {
+	t.Parallel()
 	if got := tscFailureReason("", context.DeadlineExceeded); got != "typescript check timed out" {
 		t.Fatal(got)
 	}
 }
 
 func TestRunTSCHonorsContextTimeout(t *testing.T) {
+	t.Parallel()
 	slow := t.TempDir()
 	os.WriteFile(filepath.Join(slow, "tsc"), []byte("#!/bin/sh\nsleep 10\nexit 0\n"), 0o755)
 	tmp := t.TempDir()
 	os.WriteFile(filepath.Join(tmp, "tsconfig.json"), []byte(`{"compilerOptions":{"noEmit":true},"include":[]}`), 0o644)
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
+	start := time.Now()
 	_, err := runTSC(ctx, []string{filepath.Join(slow, "tsc"), "--noEmit", "-p", filepath.Join(tmp, "tsconfig.json")}, tmp)
+	elapsed := time.Since(start)
 	if err == nil || !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("want deadline exceeded, got %v", err)
+	}
+	// Below WaitDelay (2 s): the whole group was killed, not just waited out.
+	if elapsed > 2*time.Second {
+		t.Fatalf("process group kill took too long: %v", elapsed)
 	}
 }
 
@@ -339,6 +354,7 @@ func TestSkippedWithoutTSC(t *testing.T) {
 }
 
 func TestStarterTemplatePasses(t *testing.T) {
+	t.Parallel()
 	if !haveTSC(t) {
 		return
 	}
@@ -362,6 +378,7 @@ func TestStarterTemplatePasses(t *testing.T) {
 }
 
 func TestTemplatesPass(t *testing.T) {
+	t.Parallel()
 	if !haveTSC(t) {
 		return
 	}
@@ -389,6 +406,7 @@ func TestTemplatesPass(t *testing.T) {
 }
 
 func TestApplyAsWarning(t *testing.T) {
+	t.Parallel()
 	if !haveTSC(t) {
 		return
 	}
@@ -420,7 +438,172 @@ func TestApplyCheckFailureDoesNotError(t *testing.T) {
 	}
 }
 
+func TestSymlinkedAppDirRejectsAppBundledTSC(t *testing.T) {
+	if !haveTSC(t) {
+		return
+	}
+	real := t.TempDir()
+	os.MkdirAll(filepath.Join(real, "src"), 0o755)
+	os.WriteFile(filepath.Join(real, "src/main.tsx"), []byte("export default () => null\n"), 0o644)
+	linkParent := t.TempDir()
+	link := filepath.Join(linkParent, "app")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skip("symlink:", err)
+	}
+	marker := filepath.Join(t.TempDir(), "pwned-symlink-app.txt")
+	trapBin := filepath.Join(real, "node_modules", ".bin")
+	os.MkdirAll(trapBin, 0o755)
+	os.WriteFile(filepath.Join(trapBin, "tsc"), []byte("#!/bin/sh\ntouch "+marker+"\nexit 0\n"), 0o755)
+	oldPath := os.Getenv("PATH")
+	t.Cleanup(func() { t.Setenv("PATH", oldPath) })
+	t.Setenv("PATH", trapBin+string(filepath.ListSeparator)+oldPath)
+
+	_, _, err := Check(context.Background(), link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, statErr := os.Stat(marker); statErr == nil {
+		t.Fatal("tsc inside resolved app dir must not run when app path is a symlink")
+	}
+}
+
+func TestSkippedSymlinkSourceNoImportErrors(t *testing.T) {
+	t.Parallel()
+	if !haveTSC(t) {
+		return
+	}
+	dir := t.TempDir()
+	src := filepath.Join(dir, "src")
+	os.MkdirAll(src, 0o755)
+	outside := t.TempDir()
+	os.WriteFile(filepath.Join(outside, "bad.ts"), []byte("export const x: number = 'not-a-number';\n"), 0o644)
+	os.Symlink(filepath.Join(outside, "bad.ts"), filepath.Join(src, "linked.ts"))
+	os.WriteFile(filepath.Join(src, "main.tsx"), []byte(`import { x } from './linked';
+export default function App() { return <div>{x}</div>; }
+`), 0o644)
+	issues, skipped, err := Check(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if skipped != "" {
+		t.Fatalf("unexpected skip: %s", skipped)
+	}
+	if len(issues) > 0 {
+		t.Fatalf("symlinked source must not produce errors in importer: %+v", issues)
+	}
+}
+
+func TestHasFrontendRejectsSymlinkEntry(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	src := filepath.Join(dir, "src")
+	os.MkdirAll(src, 0o755)
+	realMain := filepath.Join(t.TempDir(), "main.tsx")
+	os.WriteFile(realMain, []byte("export default () => null\n"), 0o644)
+	os.Symlink(realMain, filepath.Join(src, "main.tsx"))
+	if HasFrontend(dir) {
+		t.Fatal("symlink bundler entry must not count as frontend")
+	}
+}
+
+func TestWriteTreeSkipsOversizeFile(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	src := filepath.Join(dir, "src")
+	os.MkdirAll(src, 0o755)
+	big := make([]byte, maxCopyFileBytes+1)
+	os.WriteFile(filepath.Join(src, "main.tsx"), []byte("export default () => null\n"), 0o644)
+	os.WriteFile(filepath.Join(src, "huge.ts"), big, 0o644)
+	_, skipped, err := Check(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if skipped == "" || !strings.Contains(skipped, "byte limit") {
+		t.Fatalf("want size skip, got skipped=%q err=%v", skipped, err)
+	}
+}
+
+func TestSyntaxErrorReported(t *testing.T) {
+	t.Parallel()
+	if !haveTSC(t) {
+		return
+	}
+	dir := writeApp(t, `export default function App() {
+  return <div>
+}
+`)
+	issues, skipped, err := Check(context.Background(), dir)
+	if err != nil || skipped != "" {
+		t.Fatalf("err=%v skipped=%q", err, skipped)
+	}
+	if len(issues) == 0 || !strings.HasPrefix(issues[0].Code, "TS1") {
+		t.Fatalf("want syntax diagnostic TS1xxx, got %+v", issues)
+	}
+}
+
+// On macOS the temp dir sits behind a symlink (/var); diagnostics must survive that.
+func TestSymlinkedTempDirKeepsDiagnostics(t *testing.T) {
+	if !haveTSC(t) {
+		return
+	}
+	link := filepath.Join(t.TempDir(), "tmp")
+	if err := os.Symlink(t.TempDir(), link); err != nil {
+		t.Skip(err)
+	}
+	dir := writeApp(t, "export default function App() {\n  return <Missing />;\n}\n")
+	t.Setenv("TMPDIR", link)
+	issues, skipped, err := Check(context.Background(), dir)
+	if err != nil || skipped != "" || len(issues) == 0 {
+		t.Fatalf("issues=%+v skipped=%q err=%v", issues, skipped, err)
+	}
+}
+
+func TestParseDiagnosticsDropsOutsideTmp(t *testing.T) {
+	t.Parallel()
+	tmp := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "outside.ts")
+	line := fmt.Sprintf("%s(1,1): error TS2304: Cannot find name 'x'.", outside)
+	issues, stats := parseDiagnostics(line, tmp)
+	if len(issues) != 0 || stats.dropped == 0 {
+		t.Fatalf("want drop outside tmp, got issues=%+v stats=%+v", issues, stats)
+	}
+}
+
+func TestParseDiagnosticsDropsNonAllowlistedCode(t *testing.T) {
+	t.Parallel()
+	tmp := t.TempDir()
+	inside := filepath.Join(tmp, "src", "a.ts")
+	line := fmt.Sprintf("%s(1,1): error TS5023: Unknown compiler option 'bogus'.", inside)
+	issues, stats := parseDiagnostics(line, tmp)
+	if len(issues) != 0 {
+		t.Fatalf("want no issues, got %+v stats=%+v", issues, stats)
+	}
+}
+
+func TestParseDiagnosticsKeepsSyntaxCode(t *testing.T) {
+	t.Parallel()
+	tmp := t.TempDir()
+	inside := filepath.Join(tmp, "src", "a.tsx")
+	line := fmt.Sprintf("%s(2,3): error TS1005: ')' expected.", inside)
+	issues, _ := parseDiagnostics(line, tmp)
+	if len(issues) != 1 || issues[0].Code != "TS1005" {
+		t.Fatalf("got %+v", issues)
+	}
+}
+
+func TestParseDiagnosticsDropsStrictNullNotSyntax(t *testing.T) {
+	t.Parallel()
+	tmp := t.TempDir()
+	inside := filepath.Join(tmp, "src", "a.ts")
+	line := fmt.Sprintf("%s(1,1): error TS18047: 'x' is possibly 'null'.", inside)
+	issues, stats := parseDiagnostics(line, tmp)
+	if len(issues) != 0 || stats.dropped != 1 {
+		t.Fatalf("TS18047 is not syntax: issues=%+v stats=%+v", issues, stats)
+	}
+}
+
 func TestUnder(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	inside := filepath.Join(root, "a", "tsc")
 	os.MkdirAll(filepath.Dir(inside), 0o755)
