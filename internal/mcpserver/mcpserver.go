@@ -28,6 +28,7 @@ import (
 	"github.com/flutics/flutics/internal/client"
 	"github.com/flutics/flutics/internal/manifest"
 	"github.com/flutics/flutics/internal/scaffold"
+	"github.com/flutics/flutics/internal/typecheck"
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -301,7 +302,11 @@ func build(version string, opts buildOpts, conn func(w string) (*client.Client, 
 				}
 				src = b
 			}
-			return jsonResult(Validate(src))
+			rep := Validate(src)
+			if !remote && in.Dir != "" {
+				ValidateFrontend(ctx, in.Dir, rep, true)
+			}
+			return jsonResult(rep)
 		}))
 
 	addTool(s, mode, &mcp.Tool{Name: "publish_app", Description: pick(remote, "Build and publish an app: either dir or manifest plus files (src/main.tsx and its relative imports). Applies additive schema migrations; destructive changes need force. Use dry_run to preview the plan (large plans are summarised). The result app object includes url to share with users (not content_url).",
@@ -315,6 +320,11 @@ func build(version string, opts buildOpts, conn func(w string) (*client.Client, 
 				return nil, nil, err
 			}
 			opts := client.PublishOptions{Force: in.Force, DryRun: in.DryRun, Trigger: "mcp"}
+			var tc map[string]any
+			if !remote && in.Dir != "" {
+				tc = map[string]any{"warnings": []manifest.Issue{}}
+				ValidateFrontend(ctx, in.Dir, tc, false)
+			}
 			var res map[string]any
 			switch {
 			case in.Manifest != "":
@@ -341,6 +351,7 @@ func build(version string, opts buildOpts, conn func(w string) (*client.Client, 
 				return nil, nil, err
 			}
 			trimDryRun(res, in.DryRun)
+			typecheck.MergePublishValidation(res, tc)
 			return jsonResult(res)
 		}))
 
@@ -841,6 +852,12 @@ func Validate(src []byte) map[string]any {
 		warns = []manifest.Issue{}
 	}
 	return map[string]any{"ok": vr.OK(), "errors": errs, "warnings": warns, "slug": m.Slug, "version": m.Version}
+}
+
+// ValidateFrontend runs the app frontend typecheck when dir is set and merges
+// into rep (validate_manifest / flutics validate shape).
+func ValidateFrontend(ctx context.Context, dir string, rep map[string]any, fail bool) {
+	typecheck.Apply(ctx, dir, rep, fail)
 }
 
 func pick(remote bool, stdio, http string) string {

@@ -462,7 +462,12 @@ served at `GET /api/v1/manifest/schema`.
 ### Building apps
 
 Use the [agent skills](skills/README.md) to scaffold, wire,
-validate and publish apps (CLI or MCP). `flutics init` writes a starter manifest
+validate and publish apps (CLI or MCP). `flutics validate` checks `flutics.yaml`
+and, when `src/main.tsx` exists, runs a frontend TypeScript check in an isolated
+temp directory (needs `tsc` on `PATH` or `npx`; missing toolchain prints
+`! type check skipped` and does not fail). `flutics publish` prints the same
+findings as warnings and still uploads. Remote HTTP MCP and server-side git
+bundling do not run the frontend check (no Node on the server). `flutics init` writes a starter manifest
 (items with status, owner and due date), a decision-queue style `src/main.tsx`
 (summary counts, filter, list and detail drawer), and `src/flutics-env.d.ts`
 with the types of `@flutics/sdk`; the SDK is part of the server and is not on

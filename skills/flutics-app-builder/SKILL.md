@@ -35,7 +35,7 @@ Environment: `FLUTICS_URL`, `FLUTICS_TOKEN`, `FLUTICS_WORKSPACE`, `FLUTICS_CONFI
 
 **Bundle listings** (`flutics-bundle.yaml`): `manifest: 1`, `kind: bundle`, `name`, `slug`, `version`, ordered `apps:` (1–20 lines, each `publisher/slug@MAJOR.MINOR.PATCH`, no duplicate slugs), optional `groups:` — submit with `publish --marketplace` (no JS bundle upload).
 
-`flutics validate` parses and validates the manifest without a database (errors and warnings; unknown keys are hard errors with a dotted path such as `queries.list_items.limts`). `flutics publish --dry-run` prints the migration plan; always dry-run before changing existing tables. Publishing applies additive migrations; dropping or retyping columns, dropping tables, narrowing constraints, or dropping exports needs `--force`. A manifest version already published auto-bumps the patch version; an explicit version older than the newest published fails with `409 version X is older than the published Y`. Publishing typechecks SQL against the migrated schema; hooks may not create deferrable constraint triggers. Publish editors/exporters before importers in the same workspace.
+`flutics validate` parses and validates the manifest without a database (errors and warnings; unknown keys are hard errors with a dotted path such as `queries.list_items.limts`). When the app has `src/main.tsx`, validate also runs a frontend TypeScript check (needs `tsc` on `PATH` or `npx`); fix every reported error before publishing. Run `flutics validate` after each edit round. `flutics publish --dry-run` prints the migration plan; always dry-run before changing existing tables. Publish prints the same frontend findings as warnings and still uploads. Publishing applies additive migrations; dropping or retyping columns, dropping tables, narrowing constraints, or dropping exports needs `--force`. A manifest version already published auto-bumps the patch version; an explicit version older than the newest published fails with `409 version X is older than the published Y`. Publishing typechecks SQL against the migrated schema; hooks may not create deferrable constraint triggers. Publish editors/exporters before importers in the same workspace.
 
 ## Manifest example
 
@@ -258,7 +258,19 @@ const act = useAction('create_review');
 await files.save(bytes, { filename: 'report.pdf', contentType: 'application/pdf' });
 ```
 
-- `useQuery(id, args?)` / `useAction(id)` call declared queries/actions; failures throw `FluticsError` (`status`, `detail`). Shell routing: `useAppRoute`, `Link`, `navigateApp` (`/w/{ws}/apps/{slug}/...`). Also `comments.*`, `tables.import`/`exportCsv`, `ImportButton`/`ExportButton`, `DownloadPdf`, `<Metric>`, `<Chart>`, `cache`, `realtime`, `queue`.
+- `useQuery(id, args?)` / `useAction(id)` call declared queries/actions; failures throw `FluticsError` (`status`, `detail`). Shell routing: `useAppRoute()` returns `{ path, search }` (not `query`); read URL params with `new URLSearchParams(search)`. Pass filters as the query string: `navigateApp('/items', 'status=open')` (second argument is `search`, not part of `path`). `Link` and `shellHref` follow the same rule.
+  ```tsx
+  import { useAppRoute, navigateApp, Link } from '@flutics/sdk';
+  const { path, search } = useAppRoute();
+  const tab = new URLSearchParams(search).get('tab') ?? 'all';
+  return (
+    <>
+      <Link to="/items" search="status=open">Open</Link>
+      <button type="button" onClick={() => navigateApp('/items', 'status=done')}>Done</button>
+    </>
+  );
+  ```
+  Also `comments.*`, `tables.import`/`exportCsv`, `ImportButton`/`ExportButton`, `DownloadPdf`, `<Metric>`, `<Chart>`, `cache`, `realtime`, `queue`.
 - **Locale and i18n:** the shell resolves the user's saved language, then browser/OS languages, then English, and passes `'en'` or `'pt-BR'` to the app. Read it with `useLocale()` (or `getLocale()`), format with `formatDate`, `formatNumber`, `formatCurrency` from `@flutics/sdk` (Intl), and translate UI copy with `i18next` + `react-i18next` (`en` source catalog and `pt-BR` catalog with the same keys). Manifest `labels:` can carry localized app display names/descriptions:
   ```yaml
   labels:

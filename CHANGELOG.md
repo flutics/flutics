@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Added
+- **CLI:** `flutics validate` type-checks app frontends (`src/main.tsx` and imports) with the TypeScript compiler; `flutics publish` and local MCP report the same issues as warnings. Requires `tsc` or `npx` on the machine running the CLI. `scaffold` SDK typings now include `events` counters, `metricFormatter`, `MetricView`, and related event row types aligned with `web/toolchain/sdk.js`.
+- **Docs:** app-builder skill documents `useAppRoute` / `navigateApp` query strings and running `flutics validate` after edits; MCP operator skill notes HTTP publish skips the frontend check.
 - **Ops:** hosted read-only checklist in [`docs/operations/hosted-check.md`](docs/operations/hosted-check.md).
 
 ### Changed

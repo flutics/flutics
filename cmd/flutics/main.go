@@ -23,6 +23,7 @@ import (
 	"github.com/flutics/flutics/internal/bundler"
 	"github.com/flutics/flutics/internal/client"
 	"github.com/flutics/flutics/internal/configfile"
+	"github.com/flutics/flutics/internal/manifest"
 	"github.com/flutics/flutics/internal/mcpserver"
 	"github.com/flutics/flutics/internal/scaffold"
 	fluticsversion "github.com/flutics/flutics/internal/version"
@@ -460,8 +461,13 @@ func validate(args []string) error {
 		return err
 	}
 	rep := mcpserver.Validate(src)
+	manifestOK := rep["ok"] == true
+	mcpserver.ValidateFrontend(context.Background(), dir, rep, true)
 	printIssues(rep)
 	if rep["ok"] != true {
+		if manifestOK {
+			return errors.New("app has type errors")
+		}
 		return errors.New("manifest is invalid")
 	}
 	fmt.Printf("✓ %s %s is valid\n", rep["slug"], rep["version"])
@@ -612,7 +618,9 @@ func publish(args []string) error {
 			return errors.New("--marketplace cannot be combined with --dry-run, --force, --allow-raw-sql, --git or --workspace")
 		}
 		mpOpts.Unlisted = *mpUnlisted
-		return publishMarketplace(*mpURL, dirArg(pos), mpOpts)
+		dir := dirArg(pos)
+		printFrontendTypeWarnings(context.Background(), dir)
+		return publishMarketplace(*mpURL, dir, mpOpts)
 	}
 	if *mpUnlisted {
 		return errors.New("--unlisted requires --marketplace")
@@ -650,7 +658,14 @@ func publish(args []string) error {
 			opts.GitRef = *ref
 		}
 	}
+	printFrontendTypeWarnings(context.Background(), dir)
 	return doPublish(c, cfg, w, dir, opts)
+}
+
+func printFrontendTypeWarnings(ctx context.Context, dir string) {
+	rep := map[string]any{"warnings": []manifest.Issue{}}
+	mcpserver.ValidateFrontend(ctx, dir, rep, false)
+	printIssues(rep)
 }
 
 // publishMarketplace submits dir to the marketplace; the token comes from the
