@@ -73,7 +73,7 @@ func TestCLIAndMCPPublish(t *testing.T) {
 	must(t, conf.Save())
 	c = client.New(conf)
 	dir := filepath.Join(t.TempDir(), "todo")
-	_, err = scaffold.Write(dir, "todo-list", "")
+	_, err = scaffold.Write(dir, "todo-list", "", "")
 	must(t, err)
 	res, err := c.Publish("team", dir, client.PublishOptions{Trigger: "cli"})
 	must(t, err)

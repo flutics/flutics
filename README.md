@@ -247,7 +247,7 @@ base images and GitHub Actions. Runtime Dockerfiles pin base images by digest.
 
 | Workflow | Trigger | What it does |
 | --- | --- | --- |
-| [`go.yml`](.github/workflows/go.yml) | every PR and `main` push, and weekly (Mondays 06:00 UTC) | `go vet ./...`, a scan for known Go and npm vulnerabilities, and `scripts/test-db.sh` (every package, test Postgres from `scripts/testpg-up.sh`, fails on database skips) |
+| [`go.yml`](.github/workflows/go.yml) | every PR and `main` push, and weekly (Mondays 06:00 UTC) | `go vet ./...`, a scan for known Go and npm vulnerabilities, and `scripts/test-db.sh` (every package, test Postgres from `scripts/testpg-up.sh`, fails on database skips); the weekly run also scans the published `latest` image with Trivy (HIGH/CRITICAL, fixable only) |
 | [`migrations.yml`](.github/workflows/migrations.yml) | `internal/db/**` changes | Postgres 16 migration integration and server `-migrate` smoke |
 | [`release.yml`](.github/workflows/release.yml) | `v*` tag or manual dispatch | `govulncheck` and high-severity npm audit before the image build; server and all-in-one images to GHCR, Trivy scan (HIGH/CRITICAL, fixable only) before the minor, major and `latest` tags move and the image is mirrored to Docker Hub (when its secrets exist); smoke-tested after the push; GitHub Release from `CHANGELOG.md` with CLI binaries for all six platforms, plus the npm and PyPI packages |
 
@@ -464,8 +464,10 @@ validate and publish apps (CLI or MCP). `flutics init` writes a starter manifest
 (items with status, owner and due date), a decision-queue style `src/main.tsx`
 (summary counts, filter, list and detail drawer), and `src/flutics-env.d.ts`
 with the types of `@flutics/sdk`; the SDK is part of the server and is not on
-npm. Screen layout guidance for agents lives in
+npm. Optional `--template approvals|dashboard|inbox` scaffolds a finished example
+(approval queue, operations dashboard, or support inbox); see
 [`skills/flutics-app-builder/design.md`](skills/flutics-app-builder/design.md).
+Screen layout guidance for agents lives in the same file.
 With `FLUTICS_SEED=true`, the dev seed creates the Acme org, workspaces, users
 and groups only; publish your own apps into **Acme Sales** to try them in the
 shell.
@@ -894,9 +896,22 @@ columns. A permitted `delete_data` action issues a real `DELETE`, which a
 security-definer trigger turns into an archive; reads and exports hide archived
 rows. The daily system purge physically removes archived rows after a fixed
 30-day retention window, deleting FK children before parents so `ON DELETE
-RESTRICT` relationships are respected. Republish upgrades existing tables by
-removing `FORCE ROW LEVEL SECURITY` (the restricted app role remains subject to
-RLS); this lets the trigger stamp archives while keeping purge access system-only.
+RESTRICT` relationships are respected. A row is removed only when every
+referencing row is also past retention or gone, including indirect references
+through expired intermediates, so `ON DELETE CASCADE` never reaches a live
+row. The purge locks expired rows first, so a reference added meanwhile counts
+too; if it cannot get a lock within five seconds it skips that app until the next
+day. Rows of a table without `deleted_at` always count as live. Archived rows in
+different tables that reference each other in a circle with `on_delete: restrict`
+are never removed: Postgres refuses, the purge logs the error, and
+`would_delete` still counts them. Run `flutics-server -purge-count` for a read-only, per-workspace report of
+how many archived rows would be removed versus kept because a live or still-
+retained row references them (directly or transitively)
+(`would_delete`, `kept_referenced`, `oldest_deleted_at`). It runs no migrations;
+in cell mode it covers every active organization, which the scheduled purge does
+not reach yet. Republish upgrades existing tables by removing `FORCE ROW LEVEL
+SECURITY` (the restricted app role remains subject to RLS); this lets the
+trigger stamp archives while keeping purge access system-only.
 At startup the server applies the same upgrade to every published app, serialized
 by a cluster advisory lock; an app that cannot be upgraded is logged and retried
 on the next start rather than blocking startup.

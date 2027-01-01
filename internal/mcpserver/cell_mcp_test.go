@@ -59,7 +59,7 @@ func TestCellMCPPublishApplyOrgHostURLs(t *testing.T) {
 		host := oc.slug + ".flutics.com"
 		api := &client.Client{URL: srv.URL, Token: tok, HTTP: &http.Client{Transport: roundTripHost{host: host, addr: srvAddr}}}
 
-		files, err := scaffold.Files(oc.appSlug, "Cell MCP App")
+		files, err := scaffold.Files(oc.appSlug, "Cell MCP App", "")
 		must(t, err)
 		man := []byte(files["flutics.yaml"] + "\nagent: all\n")
 		src := map[string]string{}

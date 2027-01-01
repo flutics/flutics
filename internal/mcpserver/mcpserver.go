@@ -54,9 +54,10 @@ type listAppsIn struct {
 }
 
 type scaffoldIn struct {
-	Slug string `json:"slug" jsonschema:"app slug, lowercase with dashes, e.g. vendor-reviews"`
-	Name string `json:"name,omitempty" jsonschema:"display name"`
-	Dir  string `json:"dir,omitempty" jsonschema:"directory to write into; omit to only return the file contents"`
+	Slug     string `json:"slug" jsonschema:"app slug, lowercase with dashes, e.g. vendor-reviews"`
+	Name     string `json:"name,omitempty" jsonschema:"display name"`
+	Template string `json:"template,omitempty" jsonschema:"optional starter: approvals, dashboard, or inbox"`
+	Dir      string `json:"dir,omitempty" jsonschema:"directory to write into; omit to only return the file contents"`
 }
 
 type validateIn struct {
@@ -271,13 +272,13 @@ func build(version string, opts buildOpts, conn func(w string) (*client.Client, 
 				return nil, nil, errNoFS
 			}
 			if in.Dir != "" {
-				paths, err := scaffold.Write(in.Dir, in.Slug, in.Name)
+				paths, err := scaffold.Write(in.Dir, in.Slug, in.Name, in.Template)
 				if err != nil {
 					return nil, nil, err
 				}
 				return jsonResult(map[string]any{"created": paths})
 			}
-			files, err := scaffold.Files(in.Slug, in.Name)
+			files, err := scaffold.Files(in.Slug, in.Name, in.Template)
 			if err != nil {
 				return nil, nil, err
 			}

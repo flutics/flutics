@@ -49,6 +49,22 @@ Animate only to **explain a state change** (e.g. list item removed). Respect `pr
 
 `flutics init` writes one in `src/main.tsx`: counts, status filter, list, detail drawer, and all four states. Start from it. Count from an unfiltered query, not from the filtered list, and refetch both after every write.
 
+## Starter templates (`flutics init --template`)
+
+| First-five-seconds question | Template | Pattern |
+| --- | --- | --- |
+| What needs my approval right now? | `approvals` | Decision queue + guarded transaction |
+| How are we doing this period? | `dashboard` | KPI row, trend + breakdown charts, exceptions table |
+| Which conversation needs a reply? | `inbox` | Master–detail (split on desktop, stacked on phone) |
+
+Default `flutics init` (no `--template`) is still the items decision queue.
+
+| Chart question | Use |
+| --- | --- |
+| How did volume change over time? | `<Chart type="line" … />` on a dated aggregate query |
+| What dominates the mix today? | `<Chart type="bar" … />` grouped by category |
+| What is the headline number? | Query row + `Statistic`, or `<Chart type="number" y="…" />` |
+
 ## Before you ship
 
-No hero copy or decorative charts. Publish with realistic seed data; screenshot desktop and phone, light and dark; fix contrast and empty states; then finish.
+No hero copy or decorative charts. Publish with realistic seed data; screenshot **desktop (≈1440px) and phone (≈390px)**, **light and dark** (`useTheme()`); fix contrast and empty states; then finish.
