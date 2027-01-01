@@ -1,0 +1,235 @@
+package core
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/flutics/flutics/internal/scaffold"
+)
+
+func publishScaffold(t *testing.T, f *fixture, slug, template string, yamlExtra string) string {
+	t.Helper()
+	files, err := scaffold.Files(slug, "Scaffold "+template, template)
+	must(t, err)
+	yaml := files["flutics.yaml"]
+	if yamlExtra != "" {
+		yaml = strings.Replace(yaml, "  - id: create_request", yamlExtra+"  - id: create_request", 1)
+	}
+	pr, err := f.publish(t, f.wsA, f.builder, yaml)
+	must(t, err)
+	return pr.App.ID
+}
+
+func TestScaffoldApprovalsDecideRules(t *testing.T) {
+	f := setup(t)
+	app := publishScaffold(t, f, "approval-demo", "approvals", "")
+
+	alice := f.ident(t, f.alice, f.wsA)
+	carol := f.ident(t, f.carol, f.wsA)
+	bob := f.ident(t, f.bob, f.wsA)
+
+	create, err := f.s.RunAction(ctx, app, "create_request", map[string]any{
+		"title":   "Travel budget",
+		"details": "Team offsite transport",
+	}, alice, nil)
+	must(t, err)
+	if create.RowCount != 1 {
+		t.Fatalf("create rows: %d", create.RowCount)
+	}
+	reqID := create.Rows[0]["id"].(string)
+
+	own, err := f.s.RunAction(ctx, app, "create_request", map[string]any{
+		"title": "Desk upgrade",
+	}, carol, nil)
+	must(t, err)
+	ownID := own.Rows[0]["id"].(string)
+
+	for _, who := range []struct {
+		id   *Identity
+		want int
+	}{{alice, 1}, {bob, 0}, {carol, 2}} {
+		list, err := f.s.RunQuery(ctx, app, "list_requests", nil, who.id)
+		must(t, err)
+		if len(list.Rows) != who.want {
+			t.Fatalf("sees %d requests, want %d", len(list.Rows), who.want)
+		}
+	}
+
+	if _, err := f.s.RunAction(ctx, app, "decide_request", map[string]any{
+		"request_id": ownID,
+		"decision":   "approved",
+	}, carol, nil); status(err) != 422 || !strings.Contains(err.Error(), "own request") {
+		t.Fatalf("self-approval want 422, got %v", err)
+	}
+
+	if _, err := f.s.RunAction(ctx, app, "decide_request", map[string]any{
+		"request_id": reqID,
+		"decision":   "approved",
+		"reason":     "Within policy",
+	}, bob, nil); status(err) != 403 {
+		t.Fatalf("non-approver want 403, got %v", err)
+	}
+
+	if _, err := f.s.RunAction(ctx, app, "decide_request", map[string]any{
+		"request_id": reqID,
+		"decision":   "rejected",
+	}, carol, nil); status(err) != 422 || !strings.Contains(err.Error(), "reason") {
+		t.Fatalf("reject without reason want 422, got %v", err)
+	}
+
+	if _, err := f.s.RunAction(ctx, app, "decide_request", map[string]any{
+		"request_id": reqID,
+		"decision":   "approved",
+		"reason":     "Within policy",
+	}, carol, nil); err != nil {
+		t.Fatalf("approver decide: %v", err)
+	}
+
+	if _, err := f.s.RunAction(ctx, app, "decide_request", map[string]any{
+		"request_id": reqID,
+		"decision":   "rejected",
+	}, carol, nil); status(err) != 422 || !strings.Contains(err.Error(), "already decided") {
+		t.Fatalf("second decision want 422, got %v", err)
+	}
+}
+
+func TestScaffoldApprovalsInsertApprovedDenied(t *testing.T) {
+	f := setup(t)
+	extra := `  - id: insert_request_raw
+    kind: insert_data
+    table: requests
+    args:
+      title: {}
+      status: { type: enum, ref: requests.status, optional: true }
+`
+	app := publishScaffold(t, f, "approval-insert", "approvals", extra)
+	alice := f.ident(t, f.alice, f.wsA)
+	if _, err := f.s.RunAction(ctx, app, "insert_request_raw", map[string]any{
+		"title":  "Pre-approved",
+		"status": "approved",
+	}, alice, nil); status(err) != 403 {
+		t.Fatalf("insert approved want 403 from RLS, got %v", err)
+	}
+}
+
+func TestScaffoldInboxAccess(t *testing.T) {
+	f := setup(t)
+	app := publishScaffold(t, f, "inbox-demo", "inbox", "")
+	alice := f.ident(t, f.alice, f.wsA)
+	bob := f.ident(t, f.bob, f.wsA)
+	carol := f.ident(t, f.carol, f.wsA)
+
+	if _, err := f.s.RunAction(ctx, app, "open_thread", map[string]any{
+		"subject": "VPN",
+		"body":    "Cannot connect",
+	}, alice, nil); err != nil {
+		t.Fatal(err)
+	}
+	listAlice, err := f.s.RunQuery(ctx, app, "list_threads", nil, alice)
+	must(t, err)
+	if len(listAlice.Rows) != 1 {
+		t.Fatalf("alice threads: %d", len(listAlice.Rows))
+	}
+	threadID := listAlice.Rows[0]["id"].(string)
+
+	if _, err := f.s.RunQuery(ctx, app, "list_threads", nil, bob); err != nil {
+		t.Fatalf("bob list: %v", err)
+	}
+	listBob, _ := f.s.RunQuery(ctx, app, "list_threads", nil, bob)
+	if len(listBob.Rows) != 0 {
+		t.Fatalf("bob should see no threads, got %d", len(listBob.Rows))
+	}
+
+	if _, err := f.s.RunQuery(ctx, app, "thread_messages", map[string]any{"thread_id": threadID}, bob); err != nil {
+		t.Fatalf("bob messages query: %v", err)
+	}
+	msgsBob, _ := f.s.RunQuery(ctx, app, "thread_messages", map[string]any{"thread_id": threadID}, bob)
+	if len(msgsBob.Rows) != 0 {
+		t.Fatal("bob should see no messages")
+	}
+
+	if _, err := f.s.RunAction(ctx, app, "reply", map[string]any{
+		"thread_id": threadID,
+		"body":      "Same here",
+	}, bob, nil); status(err) != 403 && status(err) != 404 && status(err) != 422 {
+		t.Fatalf("bob reply want forbidden/not found, got %v", err)
+	}
+
+	if _, err := f.s.RunAction(ctx, app, "update_thread", map[string]any{
+		"id": threadID, "status": "closed",
+	}, alice, nil); status(err) != 403 {
+		t.Fatalf("requester status change want 403, got %v", err)
+	}
+
+	if _, err := f.s.RunAction(ctx, app, "update_thread", map[string]any{
+		"id": threadID, "status": "pending",
+	}, carol, nil); err != nil {
+		t.Fatalf("ops status change: %v", err)
+	}
+	if _, err := f.s.RunAction(ctx, app, "reply", map[string]any{"thread_id": threadID, "body": "Any news?"}, alice, nil); err != nil {
+		t.Fatalf("requester reply: %v", err)
+	}
+	assign := func(who *Identity, args map[string]any) error {
+		args["id"] = threadID
+		_, err := f.s.RunAction(ctx, app, "assign_thread", args, who, nil)
+		return err
+	}
+	if err := assign(alice, map[string]any{"assignee_id": f.alice.ID}); status(err) != 403 {
+		t.Fatalf("requester assign want 403, got %v", err)
+	}
+	if err := assign(carol, map[string]any{"assignee_id": "11111111-1111-4111-8111-111111111111"}); status(err) != 422 {
+		t.Fatalf("assign outsider want 422, got %v", err)
+	}
+	assignee := func(want any) {
+		t.Helper()
+		list, err := f.s.RunQuery(ctx, app, "list_threads", nil, carol)
+		must(t, err)
+		if got := list.Rows[0]["assignee_id"]; got != want {
+			t.Fatalf("assignee %v, want %v", got, want)
+		}
+	}
+	must(t, assign(carol, map[string]any{"assignee_id": f.carol.ID}))
+	assignee(f.carol.ID)
+	_, err = f.s.RunAction(ctx, app, "unassign_thread", map[string]any{"id": threadID}, carol, nil)
+	must(t, err)
+	assignee(nil)
+	_, err = f.s.RunAction(ctx, app, "update_thread", map[string]any{"id": threadID, "status": "closed"}, carol, nil)
+	must(t, err)
+	if _, err := f.s.RunAction(ctx, app, "reply", map[string]any{"thread_id": threadID, "body": "Late"}, alice, nil); status(err) != 422 {
+		t.Fatalf("reply to a closed thread want 422, got %v", err)
+	}
+}
+
+func TestScaffoldDashboardOps(t *testing.T) {
+	f := setup(t)
+	app := publishScaffold(t, f, "dash-demo", "dashboard", "")
+	alice := f.ident(t, f.alice, f.wsA)
+	carol := f.ident(t, f.carol, f.wsA)
+	now := "2026-01-01T12:00:00Z"
+
+	rec, err := f.s.RunAction(ctx, app, "record_signal", map[string]any{
+		"label":    "High CPU",
+		"category": "capacity",
+		"severity": "high",
+		"observed": now,
+	}, carol, nil)
+	must(t, err)
+	sigID := rec.Rows[0]["id"].(string)
+
+	if _, err := f.s.RunAction(ctx, app, "record_signal", map[string]any{
+		"label": "Blocked", "category": "errors", "observed": now,
+	}, alice, nil); status(err) != 403 {
+		t.Fatalf("non-member record want 403, got %v", err)
+	}
+
+	if _, err := f.s.RunAction(ctx, app, "resolve_signal", map[string]any{"id": sigID}, alice, nil); status(err) != 403 {
+		t.Fatalf("non-member resolve want 403, got %v", err)
+	}
+
+	if _, err := f.s.RunAction(ctx, app, "resolve_signal", map[string]any{"id": sigID}, carol, nil); err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	if _, err := f.s.RunAction(ctx, app, "resolve_signal", map[string]any{"id": sigID}, carol, nil); status(err) != 404 && status(err) != 422 {
+		t.Fatalf("second resolve want miss, got %v", err)
+	}
+}

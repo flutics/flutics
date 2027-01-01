@@ -289,6 +289,10 @@ func runAssertion(ctx context.Context, tx pgx.Tx, ca *manifest.CompiledAssertion
 		}
 		v, ok := binds[name]
 		if !ok {
+			if ar.Optional {
+				params = append(params, nil)
+				continue
+			}
 			return errf(400, "argument %q is required", name)
 		}
 		params = append(params, v)
@@ -387,6 +391,9 @@ func sessionValue(v any, id *Identity) (string, bool) {
 
 // mutationParam stores NULL, not an empty string, when $user_id has no signed-in user.
 func mutationParam(v any, s string, id *Identity) any {
+	if v == nil { // `column: null` clears the column
+		return nil
+	}
 	if _, ok := sessionValue(v, id); ok && s == "" {
 		return nil
 	}

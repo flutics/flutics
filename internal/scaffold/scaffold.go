@@ -12,7 +12,8 @@ import (
 var slugRe = regexp.MustCompile(`^[a-z][a-z0-9-]{1,48}[a-z0-9]$`)
 
 // Files returns the starter files for an app, keyed by relative path.
-func Files(slug, name string) (map[string]string, error) {
+// template is optional ("" = default decision-queue starter); an unknown name returns an error listing the valid ones.
+func Files(slug, name, template string) (map[string]string, error) {
 	if !slugRe.MatchString(slug) {
 		return nil, fmt.Errorf("slug %q must be lowercase letters, digits and dashes (3-50 chars)", slug)
 	}
@@ -23,10 +24,14 @@ func Files(slug, name string) (map[string]string, error) {
 		}
 		name = strings.Join(parts, " ")
 	}
+	manifest, main, err := templateContent(template)
+	if err != nil {
+		return nil, err
+	}
 	r := strings.NewReplacer("{{slug}}", slug, "{{name}}", name)
 	return map[string]string{
-		"flutics.yaml":         r.Replace(manifestTmpl),
-		"src/main.tsx":         r.Replace(mainTmpl),
+		"flutics.yaml":         r.Replace(manifest),
+		"src/main.tsx":         r.Replace(main),
 		"tsconfig.json":        tsconfigTmpl,
 		"src/flutics-env.d.ts": SDKTypes,
 		".gitignore":           "dist/\nnode_modules/\n",
@@ -34,8 +39,8 @@ func Files(slug, name string) (map[string]string, error) {
 }
 
 // Write creates the files under dir, refusing to overwrite existing ones.
-func Write(dir, slug, name string) ([]string, error) {
-	files, err := Files(slug, name)
+func Write(dir, slug, name, template string) ([]string, error) {
+	files, err := Files(slug, name, template)
 	if err != nil {
 		return nil, err
 	}

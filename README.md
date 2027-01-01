@@ -464,8 +464,10 @@ validate and publish apps (CLI or MCP). `flutics init` writes a starter manifest
 (items with status, owner and due date), a decision-queue style `src/main.tsx`
 (summary counts, filter, list and detail drawer), and `src/flutics-env.d.ts`
 with the types of `@flutics/sdk`; the SDK is part of the server and is not on
-npm. Screen layout guidance for agents lives in
+npm. Optional `--template approvals|dashboard|inbox` scaffolds a finished example
+(approval queue, operations dashboard, or support inbox); see
 [`skills/flutics-app-builder/design.md`](skills/flutics-app-builder/design.md).
+Screen layout guidance for agents lives in the same file.
 With `FLUTICS_SEED=true`, the dev seed creates the Acme org, workspaces, users
 and groups only; publish your own apps into **Acme Sales** to try them in the
 shell.
