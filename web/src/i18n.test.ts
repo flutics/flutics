@@ -28,6 +28,8 @@ describe('i18n catalogs', () => {
     assert.match(formatCurrency(1234.5, 'BRL', 'pt-BR'), /R\$/);
     assert.notEqual(formatDate('2026-01-15', 'pt-BR'), formatDate('2026-01-15', 'en'));
     assert.match(formatDate('2026-01-15', 'en', { month: 'long', day: 'numeric', timeZone: 'America/Sao_Paulo' }), /15/);
+    // timeStyle must give date and time, not throw.
+    assert.match(formatDate('2026-01-15T14:30:00Z', 'en', { dateStyle: 'short', timeStyle: 'short', timeZone: 'UTC' }), /1\/15\/26.*2:30/);
   });
 
   it('picks localized manifest labels with fallback', () => {

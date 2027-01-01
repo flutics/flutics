@@ -4,7 +4,14 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 (globalThis as any).window = { addEventListener() {}, parent: { postMessage() {} }, location: { href: '' } };
-const { MetricView } = await import('../toolchain/sdk.js');
+const { MetricView, formatDate } = await import('../toolchain/sdk.js');
+
+describe('SDK formatDate', () => {
+  it('shows date and time with timeStyle, and only the date by default', () => {
+    assert.match(formatDate('2026-01-15T14:30:00Z', { dateStyle: 'short', timeStyle: 'short', timeZone: 'UTC' }, 'en'), /1\/15\/26.*2:30/);
+    assert.equal(formatDate('2026-01-15', undefined, 'en'), 'Jan 15, 2026');
+  });
+});
 
 describe('SDK MetricView', () => {
   it('shows a certified metric as a number without a badge', () => {
