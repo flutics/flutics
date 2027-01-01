@@ -13,8 +13,8 @@ Sizes: S = under about 100 changed lines, M = one normal PR, L = several PRs.
 Thirteen of the 14 items were confirmed in full or in part. Two sub-items were
 already fixed (`internal/telemetry/telemetry.go:261`, `docs/hosting/README.md:54`),
 and item 14, repositioning the product, is an owner decision: **internal apps
-first**, with the Business Suite as a reference app set, not the sole product
-goal. The checks also found three problems the review missed.
+first**, with the Business Suite second, as a sample to install and change.
+A load test exists now: [load-test.md](../operations/load-test.md). The checks also found three problems the review missed.
 
 ## Item 1: design
 
@@ -62,5 +62,3 @@ A second layer behind the gate, described in the release that ships it.
 
 - New CI workflow files or link-check tests. Scans run as steps in the existing ones.
 - Bundling the web interface in the npm server: Docker already covers it.
-- A separate load test before using the one already documented in
-  [`docs/operations/load-test.md`](../operations/load-test.md).
