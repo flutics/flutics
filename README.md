@@ -247,7 +247,7 @@ base images and GitHub Actions. Runtime Dockerfiles pin base images by digest.
 
 | Workflow | Trigger | What it does |
 | --- | --- | --- |
-| [`go.yml`](.github/workflows/go.yml) | every PR and `main` push, and weekly (Mondays 06:00 UTC) | `go vet ./...`, a scan for known Go and npm vulnerabilities, and `scripts/test-db.sh` (every package, test Postgres from `scripts/testpg-up.sh`, fails on database skips) |
+| [`go.yml`](.github/workflows/go.yml) | every PR and `main` push, and weekly (Mondays 06:00 UTC) | `go vet ./...`, a scan for known Go and npm vulnerabilities, and `scripts/test-db.sh` (every package, test Postgres from `scripts/testpg-up.sh`, fails on database skips); the weekly run also scans the published `latest` image with Trivy (HIGH/CRITICAL, fixable only) |
 | [`migrations.yml`](.github/workflows/migrations.yml) | `internal/db/**` changes | Postgres 16 migration integration and server `-migrate` smoke |
 | [`release.yml`](.github/workflows/release.yml) | `v*` tag or manual dispatch | `govulncheck` and high-severity npm audit before the image build; server and all-in-one images to GHCR, Trivy scan (HIGH/CRITICAL, fixable only) before the minor, major and `latest` tags move and the image is mirrored to Docker Hub (when its secrets exist); smoke-tested after the push; GitHub Release from `CHANGELOG.md` with CLI binaries for all six platforms, plus the npm and PyPI packages |
 

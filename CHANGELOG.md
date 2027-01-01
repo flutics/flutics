@@ -8,7 +8,7 @@
 ### Added
 - **`flutics-server -purge-count`:** read-only per-workspace report of archived rows past retention: how many the purge would delete, and how many it keeps because another row references them. In cell mode it covers every active org, which the scheduled purge does not reach yet.
 - **Sharing:** validate and publish warn when a `semantic:` metric over an imported export lacks `requires:` and every user of the app could query it.
-- **CI:** weekly scheduled `go.yml` run; release builds run `govulncheck`, npm audit and a Trivy image scan before `latest` moves and before the Docker Hub mirror.
+- **CI:** weekly scheduled `go.yml` run; release builds run `govulncheck`, npm audit and a Trivy image scan before `latest` moves and before the Docker Hub mirror. The weekly run also scans the published image.
 
 ### Fixed
 - **Actions:** `require: <group>` is now enforced for every action kind, including insert, update, merge, delete, `call_webhook` and imported actions, and for schedules and event deliveries. It was ignored outside transactions, queues and CSV import. Callers outside the group get `403 missing required group …`. Before upgrading, check that each gated action names the group its users are in, and that a schedule or subscription running one lists that group in its `groups:`. Publish warns when it does not. File uploads for a gated action need the group too.
