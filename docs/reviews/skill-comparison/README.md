@@ -6,8 +6,9 @@ the design rework, the other the version after it. Neither was told that there w
 comparison.
 
 **How to judge:** for each app, pick left or right before you open [key.md](key.md).
-The sides are shuffled per app. The desktop picture shows the main screen and, below
-it, a form or detail screen; the phone picture shows both screens next to each other.
+The sides are shuffled per app. In the desktop picture each column is one version: the
+main screen, and below it a form or detail screen. In the phone picture the first two
+screens (main, detail) are the left version and the last two the right version.
 
 ## 1. room-booking
 

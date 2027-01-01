@@ -31,6 +31,9 @@ opening. Layout and styling were not touched.
   `navigateApp`, which takes it as its second argument.
 - The new-skill crash used `Grid` without importing it.
 - `flutics validate` and `flutics publish` accepted all of them. Neither version of the
-  skill tells the builder to type-check or to open the app once.
+  skill asks for a type check, which would have caught the crashes.
+- The task text told both builders not to take screenshots. That overruled the new
+  skill, which asks for desktop and phone screenshots before finishing, and may have
+  hidden its own crash. So this does not show how often the new skill ships a crash.
 
 One build per prompt and skill is a small sample: it shows examples, not a rate.
