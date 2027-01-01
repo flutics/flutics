@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+- **Ops:** hosted read-only checklist in [`docs/operations/hosted-check.md`](docs/operations/hosted-check.md).
+
+### Changed
+- **Docs:** product positioning in the review response plan leads with internal apps; the Business Suite is secondary.
+
 ## 1.17.1 — 2027-01-01
 
 ### Fixed

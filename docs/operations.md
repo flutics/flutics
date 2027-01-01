@@ -1,7 +1,9 @@
 # Operations
 
-Hosting runbooks live in [hosting/operations.md](hosting/operations.md). This page
-covers platform behaviour operators tune in production.
+Hosting runbooks live in [hosting/operations.md](hosting/operations.md). For a
+short hosted-instance checklist (version, audits, purge backlog, installs), see
+[operations/hosted-check.md](operations/hosted-check.md). This page covers
+platform behaviour operators tune in production.
 
 ## Audit log
 

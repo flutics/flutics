@@ -12,8 +12,9 @@ Sizes: S = under about 100 changed lines, M = one normal PR, L = several PRs.
 
 Thirteen of the 14 items were confirmed in full or in part. Two sub-items were
 already fixed (`internal/telemetry/telemetry.go:261`, `docs/hosting/README.md:54`),
-and item 14, repositioning the product, is an opinion: the goal stays a sellable
-CRM/ERP suite. The checks also found three problems the review missed.
+and item 14, repositioning the product, is an owner decision: **internal apps
+first**, with the Business Suite second, as a sample to install and change.
+A load test exists now: [load-test.md](../operations/load-test.md). The checks also found three problems the review missed.
 
 ## Item 1: design
 
@@ -51,10 +52,13 @@ A second layer behind the gate, described in the release that ships it.
 | 7 | One timed restore onto an empty machine, published | flutics | S |
 | 8 | External penetration test | outside | n/a |
 
+## Decisions
+
+| Date | Decision |
+| --- | --- |
+| 2027-01-01 | Product positioning leads with **governed internal apps**; the Business Suite in flutics-apps is a reference install, not the primary pitch. |
+
 ## Not doing
 
 - New CI workflow files or link-check tests. Scans run as steps in the existing ones.
 - Bundling the web interface in the npm server: Docker already covers it.
-- A load test, until a pilot customer gives us a realistic target.
-- A site rewrite around "internal apps platform": the product goal stays the
-  business suite.

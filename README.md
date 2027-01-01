@@ -234,7 +234,8 @@ Compose behind Caddy, nginx or CyberPanel/OpenLiteSpeed
 an ALB and RDS ([aws.md](docs/hosting/aws.md)), Render
 ([render.md](docs/hosting/render.md)), Fly.io, Railway and Kubernetes
 ([other-platforms.md](docs/hosting/other-platforms.md)), upgrades and scaling
-([operations.md](docs/hosting/operations.md)), shared-cell load testing
+([operations.md](docs/hosting/operations.md)), hosted read-only checks
+([hosted-check.md](docs/operations/hosted-check.md)), shared-cell load testing
 ([load-test.md](docs/operations/load-test.md)), and backups, restore and DR for
 single-host Compose ([backup-restore.md](docs/hosting/backup-restore.md)).
 Copy-paste configs
