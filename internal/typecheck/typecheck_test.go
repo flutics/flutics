@@ -476,7 +476,7 @@ func TestSkippedSymlinkSourceNoImportErrors(t *testing.T) {
 	src := filepath.Join(dir, "src")
 	os.MkdirAll(src, 0o755)
 	outside := t.TempDir()
-	os.WriteFile(filepath.Join(outside, "bad.ts"), []byte("export const x: number = 'not-a-number';\n"), 0o644)
+	os.WriteFile(filepath.Join(outside, "bad.ts"), []byte("export const x = missingName;\n"), 0o644)
 	os.Symlink(filepath.Join(outside, "bad.ts"), filepath.Join(src, "linked.ts"))
 	os.WriteFile(filepath.Join(src, "main.tsx"), []byte(`import { x } from './linked';
 export default function App() { return <div>{x}</div>; }
@@ -553,6 +553,31 @@ func TestSymlinkedTempDirKeepsDiagnostics(t *testing.T) {
 	dir := writeApp(t, "export default function App() {\n  return <Missing />;\n}\n")
 	t.Setenv("TMPDIR", link)
 	issues, skipped, err := Check(context.Background(), dir)
+	if err != nil || skipped != "" || len(issues) != 1 || issues[0].File != "src/main.tsx" {
+		t.Fatalf("issues=%+v skipped=%q err=%v", issues, skipped, err)
+	}
+}
+
+func TestSymlinkedSrcIsReportedAsSkipped(t *testing.T) {
+	t.Parallel()
+	real := writeApp(t, "export default () => null\n")
+	dir := t.TempDir()
+	if err := os.Symlink(filepath.Join(real, "src"), filepath.Join(dir, "src")); err != nil {
+		t.Skip(err)
+	}
+	issues, skipped, err := Check(context.Background(), dir)
+	if err != nil || len(issues) != 0 || !strings.Contains(skipped, "src is not a regular directory") {
+		t.Fatalf("issues=%+v skipped=%q err=%v", issues, skipped, err)
+	}
+}
+
+func TestWrongJSXClosingTagReported(t *testing.T) {
+	t.Parallel()
+	if !haveTSC(t) {
+		return
+	}
+	dir := writeApp(t, "export default function App() {\n  return <div></span>;\n}\n")
+	issues, skipped, err := Check(context.Background(), dir)
 	if err != nil || skipped != "" || len(issues) == 0 {
 		t.Fatalf("issues=%+v skipped=%q err=%v", issues, skipped, err)
 	}
@@ -575,7 +600,7 @@ func TestParseDiagnosticsDropsNonAllowlistedCode(t *testing.T) {
 	inside := filepath.Join(tmp, "src", "a.ts")
 	line := fmt.Sprintf("%s(1,1): error TS5023: Unknown compiler option 'bogus'.", inside)
 	issues, stats := parseDiagnostics(line, tmp)
-	if len(issues) != 0 {
+	if len(issues) != 0 || stats.parsed != 1 || stats.dropped != 1 {
 		t.Fatalf("want no issues, got %+v stats=%+v", issues, stats)
 	}
 }

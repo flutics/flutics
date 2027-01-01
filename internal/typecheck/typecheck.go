@@ -191,9 +191,15 @@ func writeTree(appDir, tmp string) error {
 }
 
 func walkSrcRegular(srcRoot string, fn func(rel, path string, info fs.FileInfo) error) error {
-	_, err := os.Lstat(srcRoot)
+	info, err := os.Lstat(srcRoot)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return skipReason("type check skipped: src is not a regular directory")
 	}
 	return walkDirNoSymlink(srcRoot, srcRoot, fn)
 }
@@ -343,7 +349,8 @@ func stripTempPaths(s string) string {
 	return strings.TrimSpace(s)
 }
 
-var syntaxCodeRe = regexp.MustCompile(`^TS1[0-9]{3}$`)
+// TS1xxx: syntax; TS17xxx: JSX grammar such as a wrong closing tag.
+var syntaxCodeRe = regexp.MustCompile(`^TS17?[0-9]{3}$`)
 
 func isSyntaxCode(code string) bool {
 	return syntaxCodeRe.MatchString(code)

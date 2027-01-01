@@ -466,8 +466,8 @@ validate and publish apps (CLI or MCP). `flutics validate` checks `flutics.yaml`
 and, when `src/main.tsx` exists, runs a frontend TypeScript check in an isolated
 temp directory (needs `tsc` on `PATH` or `npx`; missing toolchain prints
 `! type check skipped` and does not fail). `flutics publish` prints the same
-findings as warnings and still uploads. Stdio MCP `validate_manifest` fails on
-type errors; `publish_app` warns. `flutics publish --git` clones the repo on the
+findings as warnings and still uploads. Stdio MCP `validate_manifest` reports
+type errors as validation errors (`ok: false`); `publish_app` warns. `flutics publish --git` clones the repo on the
 client and runs the same checks as local publish. Hosted HTTP MCP and server-side
 `publish_app` (manifest + files in the request) do not run the frontend check.
 `flutics init` writes a starter manifest
