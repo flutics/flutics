@@ -528,7 +528,7 @@ func TestAppTablesReturnsCatalogErrors(t *testing.T) {
 	f := setup(t)
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err := f.s.appTables(canceled, "app_missing"); err == nil {
+	if _, err := appTables(canceled, f.s.DB, "app_missing"); err == nil {
 		t.Fatal("catalog query failure must be returned")
 	}
 }
@@ -1101,5 +1101,115 @@ func TestDeletedPurgeTwoTableCycleExpired(t *testing.T) {
 	must(t, f.s.DB.QueryRow(ctx, `select count(*) from `+bTable).Scan(&nb))
 	if na != 0 || nb != 0 {
 		t.Fatalf("expired two-table cycle should purge, got a=%d b=%d", na, nb)
+	}
+}
+
+// createAsOwner is the DDL of a table made by app SQL, which belongs to the app's owner role.
+func createAsOwner(table, cols, like string) string {
+	return `do $$ declare o text := (select relowner::regrole from pg_class where oid = '` + like + `'::regclass);
+		begin create table ` + table + `(` + cols + `); execute 'alter table ` + table + ` owner to ' || o; end $$`
+}
+
+func expire(t *testing.T, f *fixture, table, id string) {
+	t.Helper()
+	_, err := f.s.DB.Exec(ctx, `update `+table+` set deleted_at = now() - interval '31 days' where id = $1`, id)
+	must(t, err)
+}
+
+// a and b reference each other and are expired; a live row references b.
+func TestDeletedPurgeClosedCycleKeepsLiveRow(t *testing.T) {
+	f := setup(t)
+	pr, err := f.publish(t, f.wsA, f.owner, purgeTwoTableCycleApp)
+	must(t, err)
+	q := quoteTestIdent(appSchema(t, f, pr.App.ID))
+	var a, b, live string
+	must(t, f.s.DB.QueryRow(ctx, `insert into `+q+`.a_rows(label) values('a') returning id`).Scan(&a))
+	must(t, f.s.DB.QueryRow(ctx, `insert into `+q+`.b_rows(label, a_id) values('b', $1) returning id`, a).Scan(&b))
+	must(t, f.s.DB.QueryRow(ctx, `insert into `+q+`.a_rows(label, b_id) values('live', $1) returning id`, b).Scan(&live))
+	_, err = f.s.DB.Exec(ctx, `update `+q+`.a_rows set b_id = $1 where id = $2`, b, a)
+	must(t, err)
+	expire(t, f, q+".a_rows", a)
+	expire(t, f, q+".b_rows", b)
+	must(t, f.s.PurgeDeletedRows(ctx))
+	var rows, alive int
+	must(t, f.s.DB.QueryRow(ctx, `select count(*), count(*) filter (where deleted_at is null) from (select deleted_at from `+q+`.a_rows union all select deleted_at from `+q+`.b_rows) r`).Scan(&rows, &alive))
+	if rows != 3 || alive != 1 {
+		t.Fatalf("rows %d, live %d; want 3, 1", rows, alive)
+	}
+}
+
+// A raw-SQL table without deleted_at can only hold live rows.
+func TestDeletedPurgeTreatsTableWithoutArchiveAsLive(t *testing.T) {
+	f := setup(t)
+	schema, parents, children, grandchildren := publishCascadeChain(t, f, purgeCascadeChainApp)
+	kept, keptChild, keptGrand := insertCascadeTriple(t, f, parents, children, grandchildren)
+	gone, goneChild, goneGrand := insertCascadeTriple(t, f, parents, children, grandchildren)
+	extra := quoteTestIdent(schema) + ".extra"
+	_, err := f.s.DB.Exec(ctx, createAsOwner(extra, `g uuid references `+grandchildren+`(id) on delete cascade`, grandchildren))
+	must(t, err)
+	_, err = f.s.DB.Exec(ctx, `insert into `+extra+` values($1)`, keptGrand)
+	must(t, err)
+	for _, r := range [][2]string{{parents, kept}, {children, keptChild}, {grandchildren, keptGrand}, {parents, gone}, {children, goneChild}, {grandchildren, goneGrand}} {
+		expire(t, f, r[0], r[1])
+	}
+	counts, err := f.s.CountDeletedRows(ctx)
+	must(t, err)
+	var del, keep int64
+	for _, c := range counts {
+		del, keep = del+c.Delete, keep+c.Kept
+	}
+	if del != 3 || keep != 3 {
+		t.Fatalf("count: delete %d, kept %d; want 3, 3", del, keep)
+	}
+	must(t, f.s.PurgeDeletedRows(ctx))
+	for _, tbl := range []string{parents, children, grandchildren, extra} {
+		var n int
+		must(t, f.s.DB.QueryRow(ctx, `select count(*) from `+tbl).Scan(&n))
+		if n != 1 {
+			t.Fatalf("%s: got %d rows, want 1", tbl, n)
+		}
+	}
+}
+
+// Another transaction attaches a live row, or a whole new foreign key, to an
+// expired row and commits only after the purge has started.
+func TestDeletedPurgeWaitsForConcurrentReference(t *testing.T) {
+	f := setup(t)
+	schema, parents, children, _ := publishCascadeChain(t, f, purgeCascadeChainApp)
+	extra := quoteTestIdent(schema) + ".extra"
+	for name, attach := range map[string][]string{
+		"row":         {`insert into ` + children + `(parent_id) values('%s')`},
+		"foreign key": {createAsOwner(extra, `p uuid references `+parents+`(id) on delete cascade`, parents), `insert into ` + extra + ` values('%s')`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var parent string
+			must(t, f.s.DB.QueryRow(ctx, `insert into `+parents+`(title) values('x') returning id`).Scan(&parent))
+			expire(t, f, parents, parent)
+			tx, err := f.s.DB.Begin(ctx)
+			must(t, err)
+			defer tx.Rollback(ctx)
+			for _, sql := range attach {
+				_, err := tx.Exec(ctx, strings.ReplaceAll(sql, "%s", parent))
+				must(t, err)
+			}
+			done := make(chan error, 1)
+			go func() { done <- f.s.PurgeDeletedRows(ctx) }()
+			for waiting := false; !waiting; time.Sleep(10 * time.Millisecond) {
+				select {
+				case err := <-done:
+					t.Fatalf("the purge did not wait: %v", err)
+				default:
+				}
+				must(t, f.s.DB.QueryRow(ctx, `select exists (select 1 from pg_locks l join pg_stat_activity a using (pid) where not l.granted and a.datname = current_database())`).Scan(&waiting))
+			}
+			must(t, tx.Commit(ctx))
+			must(t, <-done)
+			var n, archived int
+			must(t, f.s.DB.QueryRow(ctx, `select count(*) from `+parents+` where id = $1`, parent).Scan(&n))
+			must(t, f.s.DB.QueryRow(ctx, `select count(deleted_at) from `+children).Scan(&archived))
+			if n != 1 || archived != 0 {
+				t.Fatalf("parent rows %d, archived children %d; want 1, 0", n, archived)
+			}
+		})
 	}
 }

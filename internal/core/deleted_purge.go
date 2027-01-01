@@ -60,19 +60,15 @@ type inboundFK struct {
 	childTable string
 	childCols  []string
 	parentCols []string
+	noArchive  bool // the child table has no deleted_at, so its rows are always live
 }
 
-// purgeSchema purges one app schema in a single transaction.
+// purgeSchema purges one app schema in a single transaction. The locks come
+// first: a row or foreign key added while it runs could otherwise make a delete
+// cascade onto a live row. Read committed lets each delete see what was
+// committed while the purge waited for a lock.
 func (s *Service) purgeSchema(ctx context.Context, schema string) (int64, error) {
-	tables, err := s.appTables(ctx, schema)
-	if err != nil {
-		return 0, err
-	}
-	inbound, err := s.appInboundFKs(ctx, schema)
-	if err != nil {
-		return 0, err
-	}
-	tx, err := s.DB.Begin(ctx)
+	tx, err := s.DB.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return 0, err
 	}
@@ -81,7 +77,35 @@ func (s *Service) purgeSchema(ctx context.Context, schema string) (int64, error)
 	if err := containApp(ctx, tx, n); err != nil {
 		return 0, err
 	}
-	at, err := newServerTx(ctx, tx, n.Owner, manifest.QuoteIdent(schema)+", flutics_rt")
+	at, err := newServerTx(ctx, tx, n.Owner, manifest.QuoteIdent(schema)+", flutics_rt",
+		[2]string{"lock_timeout", "5s"}, [2]string{"statement_timeout", "5min"})
+	if err != nil {
+		return 0, err
+	}
+	tables, err := appTables(ctx, at, schema)
+	if err != nil {
+		return 0, err
+	}
+	expired := map[string]int64{}
+	err = at.asRole(n.Owner, func() error {
+		for _, t := range tables { // adding a foreign key needs a stronger lock on the table it references
+			if _, err := at.Exec(ctx, "lock table "+purgeTable(schema, t)+" in row exclusive mode"); err != nil {
+				return fmt.Errorf("lock table %s: %w", t, err)
+			}
+		}
+		for _, t := range tables { // a row that references a locked row cannot be inserted
+			tag, err := at.Exec(ctx, fmt.Sprintf("select 1 from %s as t where %s for update", purgeTable(schema, t), purgeWhere(t, nil)), deletedRetentionDays)
+			if err != nil {
+				return fmt.Errorf("lock rows of %s: %w", t, err)
+			}
+			expired[t] = tag.RowsAffected()
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	inbound, err := appInboundFKs(ctx, at, schema)
 	if err != nil {
 		return 0, err
 	}
@@ -89,6 +113,9 @@ func (s *Service) purgeSchema(ctx context.Context, schema string) (int64, error)
 	var rel int64
 	var purgeErr error
 	for _, t := range tables {
+		if expired[t] == 0 {
+			continue
+		}
 		sp, err := at.Begin(ctx)
 		if err != nil {
 			return 0, err
@@ -150,8 +177,15 @@ func purgeBlockedCTE(schema, table string, inbound map[string][]inboundFK) strin
 				join[i] = fmt.Sprintf("c.%s = p.%s", manifest.QuoteIdent(ref.childCols[i]), manifest.QuoteIdent(ref.parentCols[i]))
 			}
 			on := strings.Join(join, " and ")
-			seeds = append(seeds, fmt.Sprintf("select p.tableoid, p.ctid from %s p where p.deleted_at < %s and exists (select 1 from %s c where %s and (c.deleted_at is null or c.deleted_at >= %s))",
-				P, purgeRetentionWindow, C, on, purgeRetentionWindow))
+			stays := "(c.deleted_at is null or c.deleted_at >= " + purgeRetentionWindow + ")"
+			if ref.noArchive {
+				stays = "true"
+			}
+			seeds = append(seeds, fmt.Sprintf("select p.tableoid, p.ctid from %s p where p.deleted_at < %s and exists (select 1 from %s c where %s and %s)",
+				P, purgeRetentionWindow, C, on, stays))
+			if ref.noArchive {
+				continue
+			}
 			steps = append(steps, fmt.Sprintf("select p.tableoid, p.ctid from %s c join %s p on %s where c.tableoid = b.tab and c.ctid = b.rid and p.deleted_at < %s",
 				C, P, on, purgeRetentionWindow))
 			if !seen[ref.childTable] {
@@ -159,6 +193,9 @@ func purgeBlockedCTE(schema, table string, inbound map[string][]inboundFK) strin
 				queue = append(queue, ref.childTable)
 			}
 		}
+	}
+	if len(steps) == 0 {
+		return fmt.Sprintf("with blocked(tab, rid) as (%s) ", strings.Join(seeds, " union all "))
 	}
 	return fmt.Sprintf("with recursive blocked(tab, rid) as (select * from (%s) seed union select n.* from blocked b cross join lateral (%s) n) ",
 		strings.Join(seeds, " union all "), strings.Join(steps, " union all "))
@@ -206,11 +243,11 @@ func (s *Service) CountDeletedRows(ctx context.Context) ([]PurgeCount, error) {
 }
 
 func (s *Service) countPurgeSchema(ctx context.Context, schema string, c *PurgeCount) error {
-	tables, err := s.appTables(ctx, schema)
+	tables, err := appTables(ctx, s.DB, schema)
 	if err != nil {
 		return fmt.Errorf("%s: %w", schema, err)
 	}
-	inbound, err := s.appInboundFKs(ctx, schema)
+	inbound, err := appInboundFKs(ctx, s.DB, schema)
 	if err != nil {
 		return fmt.Errorf("%s: %w", schema, err)
 	}
@@ -263,8 +300,9 @@ func (s *Service) countPurgeTable(ctx context.Context, schema, table string, inb
 	return deleteN, keptN, oldest, err
 }
 
-func (s *Service) appInboundFKs(ctx context.Context, schema string) (map[string][]inboundFK, error) {
-	rows, err := s.DB.Query(ctx, `select con.oid::text, parent.relname, child.relname, parent_att.attname, child_att.attname, u.ord
+func appInboundFKs(ctx context.Context, q querier, schema string) (map[string][]inboundFK, error) {
+	rows, err := q.Query(ctx, `select con.oid::text, parent.relname, child.relname, parent_att.attname, child_att.attname, u.ord,
+			not exists (select 1 from pg_attribute a where a.attrelid = child.oid and a.attname = 'deleted_at' and not a.attisdropped)
 		from pg_constraint con
 		join pg_class child on child.oid = con.conrelid
 		join pg_class parent on parent.oid = con.confrelid
@@ -284,19 +322,21 @@ func (s *Service) appInboundFKs(ctx context.Context, schema string) (map[string]
 		child      string
 		childCol   []string
 		parentCol  []string
+		noArchive  bool
 	}
 	byKey := map[string]*partial{}
 	var order []string
 	for rows.Next() {
 		var constraint, parent, child, parentCol, childCol string
 		var ord int
-		if err := rows.Scan(&constraint, &parent, &child, &parentCol, &childCol, &ord); err != nil {
+		var noArchive bool
+		if err := rows.Scan(&constraint, &parent, &child, &parentCol, &childCol, &ord, &noArchive); err != nil {
 			return nil, err
 		}
 		key := parent + "\x00" + constraint
 		p := byKey[key]
 		if p == nil {
-			p = &partial{constraint: constraint, child: child}
+			p = &partial{constraint: constraint, child: child, noArchive: noArchive}
 			byKey[key] = p
 			order = append(order, key)
 		}
@@ -315,14 +355,15 @@ func (s *Service) appInboundFKs(ctx context.Context, schema string) (map[string]
 			childTable: p.child,
 			childCols:  p.childCol,
 			parentCols: p.parentCol,
+			noArchive:  p.noArchive,
 		})
 	}
 	return out, nil
 }
 
 // appTables lists archive tables in child-before-parent FK order.
-func (s *Service) appTables(ctx context.Context, schema string) ([]string, error) {
-	rows, err := s.DB.Query(ctx, `select c.relname, coalesce(p.relname, '') from pg_class c
+func appTables(ctx context.Context, q querier, schema string) ([]string, error) {
+	rows, err := q.Query(ctx, `select c.relname, coalesce(p.relname, '') from pg_class c
 		join pg_namespace n on n.oid = c.relnamespace
 		left join pg_constraint fk on fk.conrelid = c.oid and fk.contype = 'f'
 		left join pg_class p on p.oid = fk.confrelid and p.relnamespace = n.oid

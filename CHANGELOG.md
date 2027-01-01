@@ -11,7 +11,7 @@
 - **CI:** weekly scheduled `go.yml` run; release builds run `govulncheck`, npm audit and a Trivy image scan before `latest` moves and before the Docker Hub mirror. The weekly run also scans the published image.
 
 ### Fixed
-- **Archive purge:** an expired row stays while a live or still-retained row references it through other archived rows. Before, purging it could cascade and archive that live row. `-purge-count` uses the same rule.
+- **Archive purge:** an expired row stays while a live or still-retained row references it through other archived rows. Before, purging it could cascade and archive that live row. The purge also locks expired rows before it checks them, so a row or foreign key added while it runs is respected, and a table without `deleted_at` no longer makes it fail. `-purge-count` uses the same rule.
 - **Actions:** `require: <group>` is now enforced for every action kind, including insert, update, merge, delete, `call_webhook` and imported actions, and for schedules and event deliveries. It was ignored outside transactions, queues and CSV import. Callers outside the group get `403 missing required group …`. Before upgrading, check that each gated action names the group its users are in, and that a schedule or subscription running one lists that group in its `groups:`. Publish warns when it does not. File uploads for a gated action need the group too.
 - **Actions:** an imported transaction called twice with the same `Idempotency-Key` returns the stored result instead of running again.
 

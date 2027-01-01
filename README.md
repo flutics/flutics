@@ -897,7 +897,12 @@ rows. The daily system purge physically removes archived rows after a fixed
 RESTRICT` relationships are respected. A row is removed only when every
 referencing row is also past retention or gone, including indirect references
 through expired intermediates, so `ON DELETE CASCADE` never reaches a live
-row. Run `flutics-server -purge-count` for a read-only, per-workspace report of
+row. The purge locks expired rows first, so a reference added meanwhile counts
+too; if it cannot get a lock within five seconds it skips that app until the next
+day. Rows of a table without `deleted_at` always count as live. Archived rows in
+different tables that reference each other in a circle with `on_delete: restrict`
+are never removed: Postgres refuses, the purge logs the error, and
+`would_delete` still counts them. Run `flutics-server -purge-count` for a read-only, per-workspace report of
 how many archived rows would be removed versus kept because a live or still-
 retained row references them (directly or transitively)
 (`would_delete`, `kept_referenced`, `oldest_deleted_at`). It runs no migrations;
