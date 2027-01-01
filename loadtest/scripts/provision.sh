@@ -27,19 +27,30 @@ CELL_ADMIN_TOKEN="${FLUTICS_CELL_ADMIN_TOKEN:?missing admin token in $ENV_FILE}"
 
 "$ROOT/scripts/hosts.sh"
 
-if docker info >/dev/null 2>&1; then
-  DOCKER=(docker)
-else
-  DOCKER=(sudo docker)
+NATIVE=
+if [ "${LOADTEST_NATIVE:-}" = 1 ]; then
+  NATIVE=1
+  [ -n "${LOADTEST_DATABASE_URL:-}" ] || { echo "provision: LOADTEST_DATABASE_URL required for LOADTEST_NATIVE=1" >&2; exit 1; }
 fi
-COMPOSE=("${DOCKER[@]}" compose -f "$ROOT/docker-compose.yml" --env-file "$ENV_FILE")
-if ! grep -q '^FLUTICS_DISABLE_RATE_LIMIT=' "$ENV_FILE"; then
-  echo 'FLUTICS_DISABLE_RATE_LIMIT=1' >>"$ENV_FILE"
-  "${COMPOSE[@]}" up -d --force-recreate --wait api
+
+if [ -z "$NATIVE" ]; then
+  if docker info >/dev/null 2>&1; then
+    DOCKER=(docker)
+  else
+    DOCKER=(sudo docker)
+  fi
+  COMPOSE=("${DOCKER[@]}" compose -f "$ROOT/docker-compose.yml" --env-file "$ENV_FILE")
+  if ! grep -q '^FLUTICS_DISABLE_RATE_LIMIT=' "$ENV_FILE"; then
+    echo 'FLUTICS_DISABLE_RATE_LIMIT=1' >>"$ENV_FILE"
+    "${COMPOSE[@]}" up -d --force-recreate --wait api
+  fi
 fi
 MOCK_PID=
 cleanup() {
   [ -z "$MOCK_PID" ] || kill "$MOCK_PID" 2>/dev/null || true
+  if [ -n "$NATIVE" ]; then
+    return
+  fi
   # Rate limits come back, also when provisioning failed halfway.
   sed -i '/^FLUTICS_DISABLE_RATE_LIMIT=/d' "$ENV_FILE"
   "${COMPOSE[@]}" up -d --force-recreate --wait api
@@ -57,10 +68,15 @@ mkdir -p "$FLUTICS_CONFIG_DIR"
 curl_cell() {
   local method=$1 host=$2 path=$3
   shift 3
-  curl -sfS -X "$method" -H "Host: $host" \
+  local url="http://${host}:${API_PORT}${path}"
+  local proxy=()
+  if [ -n "${LOADTEST_HTTP_PROXY:-}" ]; then
+    proxy=(--proxy "$LOADTEST_HTTP_PROXY")
+  fi
+  curl -sfS "${proxy[@]}" -X "$method" -H "Host: $host" \
     -H "Authorization: Bearer ${CELL_ADMIN_TOKEN}" \
     -H "Content-Type: application/json" \
-    "${BASE_URL}${path}" "$@"
+    "$url" "$@"
 }
 
 echo "== wait for healthz"
@@ -102,6 +118,10 @@ PW_SQL=${PW_HASH//\'/\'\'}
 echo "== provision users + groups (SQL)"
 # Load-test provisioning only: use the cluster superuser so RLS can be bypassed for seed SQL.
 psql_exec() {
+  if [ -n "$NATIVE" ]; then
+    psql "$LOADTEST_DATABASE_URL" -v ON_ERROR_STOP=1 "$@"
+    return
+  fi
   "${COMPOSE[@]}" exec -T -e PGPASSWORD=flutics db \
     psql -v ON_ERROR_STOP=1 -U postgres -d flutics "$@"
 }
@@ -156,7 +176,11 @@ chmod 600 "$ROOT/.loadtest-password"
 mapfile -t PUBLISH_ORDER < <(cd "$APPS_ROOT" && python3 .github/scripts/publish_order.py --all)
 [ "${#PUBLISH_ORDER[@]}" -gt 0 ] || { echo "provision: no apps to publish" >&2; exit 1; }
 unset GROUPS 2>/dev/null || true
-PSQL="${COMPOSE[*]} exec -T db psql -U postgres -d flutics" bash "$ROOT/scripts/fix-groups.sh"
+if [ -n "$NATIVE" ]; then
+  PSQL="psql $LOADTEST_DATABASE_URL" bash "$ROOT/scripts/fix-groups.sh"
+else
+  PSQL="${COMPOSE[*]} exec -T db psql -U postgres -d flutics" bash "$ROOT/scripts/fix-groups.sh"
+fi
 
 echo "== marketplace keys mock (signed publish for cell mode)"
 if [ ! -f "$ROOT/.mp-keys/ed25519.pub" ]; then
@@ -167,10 +191,10 @@ LOADTEST_MP_KID=loadtest-k1 "$ROOT/bin/mp-keys-server" -pub "$ROOT/.mp-keys/ed25
   >>"$ROOT/mp-keys.log" 2>&1 &
 MOCK_PID=$!
 for _ in $(seq 30); do
-  curl -sf http://127.0.0.1:19999/marketplace/v1/keys >/dev/null && break
+  curl -sf --noproxy '*' http://127.0.0.1:19999/marketplace/v1/keys >/dev/null && break
   sleep 1
 done
-kill -0 "$MOCK_PID" 2>/dev/null && curl -sf http://127.0.0.1:19999/marketplace/v1/keys >/dev/null || {
+kill -0 "$MOCK_PID" 2>/dev/null && curl -sf --noproxy '*' http://127.0.0.1:19999/marketplace/v1/keys >/dev/null || {
   echo "marketplace keys mock did not start on :19999" >&2
   exit 1
 }
@@ -180,7 +204,7 @@ publish_signed() {
     --key "$ROOT/.mp-keys/ed25519.key" --kid loadtest-k1)
 }
 
-echo "== publish ${#PUBLISH_ORDER[@]} apps to each org (marketplace-signed, dependency order)"
+echo "== publish ${#PUBLISH_ORDER[@]} apps and the rt-ping fixture to each org (marketplace-signed, dependency order)"
 for i in $(seq 1 5); do
   slug="org${i}"
   host="${slug}.${BASE_DOMAIN}"
@@ -192,6 +216,8 @@ for i in $(seq 1 5); do
     echo "   $slug: $(basename "$app")"
     publish_signed "$APPS_ROOT/$app"
   done
+  echo "   $slug: rt-ping (loadtest fixture)"
+  publish_signed "$ROOT/fixtures/rt-ping"
 done
 
 echo "== bulk seed (contacts, accounts, products, stock, orders)"
@@ -200,7 +226,9 @@ for i in $(seq 1 5); do
   url="http://${slug}.${BASE_DOMAIN}:${API_PORT}"
   email="${slug}-admin@load.test"
   "$FL" login --url "$url" --email "$email" --password-stdin <"$ROOT/.loadtest-password" >/dev/null
-  node "$ROOT/scripts/seed-bulk.mjs" --org "$slug" --url "$url" --workspace default \
+  FLUTICS_PUBLIC_URL="http://cells.test:${API_PORT}" FLUTICS_PORT="${API_PORT}" \
+    NODE_USE_ENV_PROXY=1 \
+    node "$ROOT/scripts/seed-bulk.mjs" --org "$slug" --url "$url" --workspace default \
     --contacts 600 --accounts 120 --products 80 --orders 200
 done
 
