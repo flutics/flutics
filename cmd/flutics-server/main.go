@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/flutics/flutics/internal/bootstrap"
+	"github.com/flutics/flutics/internal/cgroup"
 	"github.com/flutics/flutics/internal/cluster"
 	"github.com/flutics/flutics/internal/config"
 	"github.com/flutics/flutics/internal/core"
@@ -364,6 +365,9 @@ func run(cfg config.Config, migrateOnly, purgeCount, repairOnly, resealOnly, boo
 	upd := updater.New(svc, log)
 	srv = server.New(svc)
 	srv.Tel, srv.Upd, srv.Node = tel, upd, node.ID
+	if _, applied := cgroup.ApplyGoMemoryLimit(0.85); applied > 0 {
+		srv.MemPressure = &cgroup.Pressure{Threshold: 0.82}
+	}
 	jobs := []cluster.Job{
 		{Name: "cleanup", Every: 10 * time.Minute, Delay: time.Minute, Run: svc.Cleanup},
 		{Name: "retention", Every: 24 * time.Hour, Delay: 2 * time.Minute, Run: svc.RetentionJob},

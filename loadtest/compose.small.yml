@@ -1,0 +1,4 @@
+services:
+  api:
+    cpus: 0.5
+    mem_limit: 1g

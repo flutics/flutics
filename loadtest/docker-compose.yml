@@ -1,0 +1,60 @@
+# Shared-cell load test stack (Postgres + Flutics API in cell mode).
+# Resource limits on `api` are set by loadtest/scripts/run-benchmark.sh via `docker compose up`.
+services:
+  db:
+    image: postgres:17-alpine
+    cpus: 1
+    mem_limit: 1536m
+    ports:
+      - "127.0.0.1:55432:5432"
+    environment:
+      POSTGRES_PASSWORD: flutics
+    volumes:
+      - loadtest_pgdata:/var/lib/postgresql/data
+      - ../deploy/postgres-init-flutics.sh:/docker-entrypoint-initdb.d/01-flutics.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U flutics -d flutics"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    network_mode: host
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://flutics:flutics@127.0.0.1:55432/flutics?sslmode=disable
+      FLUTICS_ADDR: :8080
+      FLUTICS_CONTENT_ADDR: :8081
+      FLUTICS_PUBLIC_URL: http://cells.test:8080
+      FLUTICS_CONTENT_URL: http://content.test:8081
+      FLUTICS_SECRET: ${FLUTICS_SECRET:-loadtest-cell-secret-8f3c9a2e1b7d4f6a0c5e8b1d4a7f0c3e}
+      FLUTICS_DATA_DIR: /app/data
+      FLUTICS_STORAGE: postgres
+      FLUTICS_SEED: "false"
+      FLUTICS_INSECURE_COOKIES: "true"
+      FLUTICS_TELEMETRY: "off"
+      FLUTICS_DISABLE_RATE_LIMIT: ${FLUTICS_DISABLE_RATE_LIMIT:-}
+      FLUTICS_DB_MAX_CONNS: ${FLUTICS_DB_MAX_CONNS:-20}
+      FLUTICS_DB_MIN_CONNS: ${FLUTICS_DB_MIN_CONNS:-2}
+      FLUTICS_LOG_LEVEL: warn
+      MCP_SERVER_ENABLED: "true"
+      FLUTICS_CELL_MODE: "true"
+      FLUTICS_CELL_ID: loadtest-cell
+      FLUTICS_CELL_BASE_DOMAIN: cells.test
+      FLUTICS_CONTENT_BASE_DOMAIN: content.test
+      FLUTICS_CELL_MASTER_KEY: ${FLUTICS_CELL_MASTER_KEY}
+      FLUTICS_CELL_ADMIN_TOKEN_SHA256: ${FLUTICS_CELL_ADMIN_TOKEN_SHA256}
+      FLUTICS_MARKETPLACE_URL: http://127.0.0.1:19999
+      FLUTICS_CP_ISSUER: https://login.flutics.test
+      FLUTICS_CP_PUBLIC_KEYS: ${FLUTICS_CP_PUBLIC_KEYS:-{"k1":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}}
+    volumes:
+      - loadtest_appdata:/app/data
+
+volumes:
+  loadtest_pgdata:
+  loadtest_appdata:

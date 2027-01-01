@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+- **Server:** apply `GOMEMLIMIT` from the cgroup memory cap when present, and return `503 overloaded` under cgroup memory pressure instead of growing until the process is OOM-killed.
+
+### Added
+- **Ops:** shared-cell load test harness and capacity notes in [`docs/operations/load-test.md`](docs/operations/load-test.md).
+
 ## 1.17.0 — 2027-01-01
 
 ### Changed
