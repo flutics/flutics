@@ -20,9 +20,9 @@ tables:
       reason:       { type: text, max_length: 500 }
       decided_by:   { type: user }
     rls:
-      select: "true"
-      insert: "requester_id = current_user_id() and status = 'pending' and decided_by is null"
       # Change sales-ops to your workspace approver group.
+      select: "requester_id = current_user_id() or has_group('sales-ops')"
+      insert: "requester_id = current_user_id() and status = 'pending' and decided_by is null"
       update: "has_group('sales-ops') and requester_id <> current_user_id()"
       delete: "requester_id = current_user_id() and status = 'pending'"
 
@@ -32,7 +32,7 @@ queries:
     sql: |
       select count(*) filter (where r.status = 'pending')::int as pending,
              count(*) filter (where r.status = 'approved'
-               and r.updated_at >= date_trunc('day', now() at time zone 'UTC'))::int as approved_today,
+               and r.updated_at >= date_trunc('day', now(), 'UTC'))::int as approved_today,
              count(*) filter (where r.status = 'rejected')::int as rejected
       from requests r
       order by 1

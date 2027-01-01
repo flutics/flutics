@@ -44,6 +44,17 @@ func TestScaffoldApprovalsDecideRules(t *testing.T) {
 	must(t, err)
 	ownID := own.Rows[0]["id"].(string)
 
+	for _, who := range []struct {
+		id   *Identity
+		want int
+	}{{alice, 1}, {bob, 0}, {carol, 2}} {
+		list, err := f.s.RunQuery(ctx, app, "list_requests", nil, who.id)
+		must(t, err)
+		if len(list.Rows) != who.want {
+			t.Fatalf("sees %d requests, want %d", len(list.Rows), who.want)
+		}
+	}
+
 	if _, err := f.s.RunAction(ctx, app, "decide_request", map[string]any{
 		"request_id": ownID,
 		"decision":   "approved",
@@ -154,6 +165,38 @@ func TestScaffoldInboxAccess(t *testing.T) {
 		"id": threadID, "status": "pending",
 	}, carol, nil); err != nil {
 		t.Fatalf("ops status change: %v", err)
+	}
+	if _, err := f.s.RunAction(ctx, app, "reply", map[string]any{"thread_id": threadID, "body": "Any news?"}, alice, nil); err != nil {
+		t.Fatalf("requester reply: %v", err)
+	}
+	assign := func(who *Identity, args map[string]any) error {
+		args["id"] = threadID
+		_, err := f.s.RunAction(ctx, app, "assign_thread", args, who, nil)
+		return err
+	}
+	if err := assign(alice, map[string]any{"assignee_id": f.alice.ID}); status(err) != 403 {
+		t.Fatalf("requester assign want 403, got %v", err)
+	}
+	if err := assign(carol, map[string]any{"assignee_id": "11111111-1111-4111-8111-111111111111"}); status(err) != 422 {
+		t.Fatalf("assign outsider want 422, got %v", err)
+	}
+	assignee := func(want any) {
+		t.Helper()
+		list, err := f.s.RunQuery(ctx, app, "list_threads", nil, carol)
+		must(t, err)
+		if got := list.Rows[0]["assignee_id"]; got != want {
+			t.Fatalf("assignee %v, want %v", got, want)
+		}
+	}
+	must(t, assign(carol, map[string]any{"assignee_id": f.carol.ID}))
+	assignee(f.carol.ID)
+	_, err = f.s.RunAction(ctx, app, "unassign_thread", map[string]any{"id": threadID}, carol, nil)
+	must(t, err)
+	assignee(nil)
+	_, err = f.s.RunAction(ctx, app, "update_thread", map[string]any{"id": threadID, "status": "closed"}, carol, nil)
+	must(t, err)
+	if _, err := f.s.RunAction(ctx, app, "reply", map[string]any{"thread_id": threadID, "body": "Late"}, alice, nil); status(err) != 422 {
+		t.Fatalf("reply to a closed thread want 422, got %v", err)
 	}
 }
 

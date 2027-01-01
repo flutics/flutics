@@ -84,7 +84,7 @@ queries:
   - id: thread_messages
     description: Messages in a thread oldest first.
     sql: |
-      select m.id, m.body, u.name as author, m.created_at
+      select m.id, m.thread_id, m.body, u.name as author, m.created_at
       from messages m
       left join flutics_users u on u.id = m.author_id
       where m.thread_id = :thread_id
@@ -122,7 +122,7 @@ actions:
       body:      { type: text, required: true, max_length: 4000 }
     assertions:
       - id: not_closed
-        sql: "select status <> 'closed' from threads where id = :thread_id for update"
+        sql: "select status <> 'closed' from threads where id = :thread_id"
         error: { code: THREAD_CLOSED, message: "This thread is closed" }
     mutations:
       - kind: insert
@@ -133,14 +133,46 @@ actions:
     rate_limit: 60/min
 
   - id: update_thread
-    description: Change status or assignee.
+    description: Change a thread's status.
     kind: merge_data
     table: threads
     require: sales-ops
     args:
-      id:            {}
-      status:        { optional: true }
-      assignee_id:   { optional: true }
+      id:     {}
+      status: {}
+    rate_limit: 60/min
+
+  - id: assign_thread
+    description: Assign a thread to a workspace member.
+    kind: transaction
+    require: sales-ops
+    args:
+      id:          { type: uuid, required: true }
+      assignee_id: { type: uuid, required: true }
+    assertions:
+      - id: is_member
+        sql: "select exists (select 1 from flutics_users u where u.id = :assignee_id::uuid)"
+        error: { code: NOT_A_MEMBER, message: "Assign a member of this workspace" }
+    mutations:
+      - kind: update
+        table: threads
+        where: "id = :id"
+        set:
+          assignee_id: ":assignee_id"
+    rate_limit: 60/min
+
+  - id: unassign_thread
+    description: Clear a thread's assignee.
+    kind: transaction
+    require: sales-ops
+    args:
+      id: { type: uuid, required: true }
+    mutations:
+      - kind: update
+        table: threads
+        where: "id = :id"
+        set:
+          assignee_id: null
     rate_limit: 60/min
 `
 
@@ -152,7 +184,7 @@ import { ArrowLeftOutlined, PlusOutlined } from '@ant-design/icons';
 import { formatDate, toast, useAction, useQuery, useUser } from '@flutics/sdk';
 
 type Thread = { id: string; subject: string; status: 'open' | 'pending' | 'closed'; requester: string | null; assignee_id: string | null; assignee: string | null; updated_at: string };
-type Message = { id: string; body: string; author: string | null; created_at: string };
+type Message = { id: string; thread_id: string; body: string; author: string | null; created_at: string };
 type Summary = { open: number; pending: number; closed: number };
 type Caps = { can_triage: boolean; user_id: string };
 type WsUser = { id: string; name: string | null };
@@ -177,7 +209,11 @@ export default function App() {
   const openThread = useAction('open_thread');
   const replyAction = useAction('reply');
   const updateThread = useAction('update_thread');
-  const busy = openThread.loading || replyAction.loading || updateThread.loading;
+  const assignThread = useAction('assign_thread');
+  const unassignThread = useAction('unassign_thread');
+  const busy = openThread.loading || replyAction.loading || updateThread.loading || assignThread.loading || unassignThread.loading;
+  // useQuery keeps the previous rows while it loads: never show them under another thread.
+  const shown = messages.rows.filter((m) => m.thread_id === active?.id);
   const canTriage = !!caps.rows[0]?.can_triage;
   const meId = caps.rows[0]?.user_id ?? shellUser?.id;
 
@@ -225,7 +261,7 @@ export default function App() {
 
   const setAssignee = async (assignee_id: string | null) => {
     if (!active || !canTriage) return;
-    if (!(await save(() => updateThread.run({ id: active.id, assignee_id }), assignee_id ? 'Assigned' : 'Unassigned'))) return;
+    if (!(await save(() => assignee_id ? assignThread.run({ id: active.id, assignee_id }) : unassignThread.run({ id: active.id }), assignee_id ? 'Assigned' : 'Unassigned'))) return;
     setActive({ ...active, assignee_id, assignee: people.rows.find((p) => p.id === assignee_id)?.name ?? null });
   };
 
@@ -280,9 +316,9 @@ export default function App() {
         </Space>
       )}
       <div style={{ flex: 1, overflow: 'auto', border: '1px solid ' + token.colorBorder, borderRadius: token.borderRadius, padding: token.paddingSM }}>
-        {messages.loading && !messages.rows.length ? <Skeleton active paragraph={{ rows: 4 }} /> : !messages.rows.length ? (
+        {messages.loading && !shown.length ? <Skeleton active paragraph={{ rows: 4 }} /> : !shown.length ? (
           <Empty description="No messages" />
-        ) : messages.rows.map((m) => (
+        ) : shown.map((m) => (
           <div key={m.id} style={{ marginBottom: token.marginMD }}>
             <Typography.Text strong>{m.author ?? 'Unknown'}</Typography.Text>
             <Typography.Text type="secondary"> · {formatDate(m.created_at)}</Typography.Text>
