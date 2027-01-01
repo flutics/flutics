@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.17.1 — 2027-01-01
+
 ### Fixed
 - **Server:** in a container with a memory cap, the Go memory limit follows the cap (unless you set `GOMEMLIMIT`), and requests get `503 overloaded` with `Retry-After` when memory runs short, instead of the process being killed. Health checks always pass.
 
