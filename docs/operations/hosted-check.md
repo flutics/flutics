@@ -22,8 +22,9 @@ tag to the image you expect to run.
 
 Before release **1.15.1** (2026-12-31), anyone allowed to apply a workspace config
 could store any environment variable of the server as a secret with `from_env`, on
-hosted cells too. Since 1.15.1 hosted cells refuse `from_env` and self-hosted
-servers accept only names the operator allows. This step looks for applies that may
+hosted cells too. Since 1.15.1 hosted cells never read the server's
+environment for a config file and self-hosted servers read only names the operator
+allows. This step looks for applies that may
 have done that before the server was updated. A successful apply
 still writes only **`config.apply`**, **`config.apply.failed`**, or
 **`config.apply.instance`** audit rows whose `details` carry **`changes`** (or
@@ -34,12 +35,13 @@ rows name the secret in `target_id` (`secret:<name>`) but never the value
 
 ### Row-level security (cell mode)
 
-`flutics.audit_events` and `flutics.secrets` use `org_isolation` policies keyed on
+Every tenant table read on this page (audit events, secrets, apps, app versions,
+workspaces, sign-in providers) has an `org_isolation` policy keyed on
 `current_setting('flutics.org_id', true)` (migration `0045_orgs.sql`). When that
-setting is unset, no tenant rows match. The runtime `DATABASE_URL` role must not
+setting is unset, **every query here returns zero rows without an error**. The runtime `DATABASE_URL` role must not
 bypass RLS in cell mode (`internal/db/cell_startup.go`).
 
-For a cross-org checklist, connect with a role that has **`BYPASSRLS`** (for
+So for every SQL block on this page, connect with a role that has **`BYPASSRLS`** (for
 example **`flutics_backup`** on the all-in-one image, created in
 `deploy/aio/pg_auth.sh`) or run the same SQL once per org:
 
@@ -71,7 +73,7 @@ commit;
 
 ### Secret names near those applies (heuristic)
 
-Correlates workspace or instance secrets whose `created_at` / `updated_at` fall
+Correlates workspace secrets whose `created_at` / `updated_at` fall
 within one minute of an apply. False positives are possible when other writes
 happened in the same window.
 
@@ -80,10 +82,8 @@ begin read only;
 with applies as (
   select e.id, e.org_id, e.workspace_id, e.ts
   from flutics.audit_events e
-  where e.action in ('config.apply', 'config.apply.instance')
-    and e.outcome = 'ok'
-    and coalesce(e.details->>'dry_run', 'false') <> 'true'
-    and coalesce((e.details->>'changes')::int, 0) > 0
+  where e.action in ('config.apply', 'config.apply.failed') -- a failed apply may have stored some
+    and coalesce((e.details->>'changes')::int, (e.details->>'planned')::int, 0) > 0
     and e.ts < '2027-01-01' -- same cut-off as above
 )
 select s.org_id,
@@ -93,14 +93,25 @@ select s.org_id,
        s.updated_at,
        a.ts as apply_ts
 from flutics.secrets s
-join applies a on (
-      (s.scope = 'workspace' and s.workspace_id is not distinct from a.workspace_id)
-      or (s.scope = 'instance' and a.workspace_id is null)
-    )
+join applies a on s.scope = 'workspace' and s.workspace_id = a.workspace_id
 left join flutics.workspaces w on w.id = s.workspace_id
 where s.created_at between a.ts - interval '1 minute' and a.ts + interval '1 minute'
    or s.updated_at between a.ts - interval '1 minute' and a.ts + interval '1 minute'
 order by a.ts desc, s.name;
+commit;
+```
+
+### Sign-in client secrets
+
+`config.apply.instance` stores no vault secret, but before 1.15.1 it could store a
+server variable as the client secret of a sign-in provider. Look for providers
+changed near a `config.apply.instance` row from the first query:
+
+```sql
+begin read only;
+select org_id, workspace_id, kind, client_secret_enc is not null as has_secret, updated_at
+from flutics.idp_configs
+order by updated_at;
 commit;
 ```
 
@@ -157,4 +168,4 @@ curl -sL -o /dev/null -w '%{http_code}\n' https://flutics.com/demo
 ```
 
 Expect **200** from both. The second only proves the page is served; open it once to
-see that it signs in.
+see that the demo loads.
