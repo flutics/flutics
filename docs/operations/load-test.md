@@ -47,7 +47,7 @@ These runs used earlier limits: `GOMEMLIMIT` at 85% of the cap and 503s from 82%
 | API limits | Steady capacity (p95 &lt; 500 ms, 30 s windows) | Steady capacity (p95 &lt; 1 s) | At max ramp (125 VU target) | Stability |
 |------------|--------------------------------------------------|--------------------------------|-----------------------------|-----------|
 | **0.5 vCPU, 1 GiB** | **~45 HTTP req/s**, **~11 VUs** (p95 ~465 ms) | same as left column | Above ~90 VUs: **~80% HTTP failures** (mostly **503 overloaded**); container **stays up** (no cgroup OOM / exit 137) with `GOMEMLIMIT` + shedding | Healthy band **~10–15** concurrent users; shedding instead of OOM above that |
-| **1 vCPU, 2 GiB** | **~48.3 HTTP req/s**, **~13 VUs** (p95 ~490 ms) | **~48.6 req/s**, **~20 VUs** (p95 ~661 ms) | Lists **p95 ~2.4–3.7 s** at high VU, then mostly 503s above ~110 VUs | Peak RSS **~1.3 GiB / 2 GiB** |
+| **1 vCPU, 2 GiB** | **~48.3 HTTP req/s**, **~13 VUs** (p95 ~490 ms) | **~48.6 req/s**, **~20 VUs** (p95 ~661 ms) | Lists **p95 ~2.4–3.7 s** at high VU, then mostly 503s above ~95 VUs | Peak RSS **~1.3 GiB / 2 GiB** |
 
 `run-benchmark.sh` stops when the API container has no memory or CPU limit, and prints the limits it found.
 
