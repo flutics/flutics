@@ -121,6 +121,9 @@ EOSQL
   admin_id=$(psql_exec -tA -c "select id::text from flutics.users where org_id='${oid}' and email='${admin_email}'")
   psql_exec -c "insert into flutics.org_members(org_id,user_id,role) values ('${oid}','${admin_id}','admin') on conflict do nothing"
   psql_exec -c "insert into flutics.workspace_members(workspace_id,user_id,org_id,source) values ('${ws_id}','${admin_id}','${oid}','local') on conflict do nothing"
+  owner_role=$(psql_exec -tA -c "select id::text from flutics.roles where workspace_id is null and org_id='${oid}' and name='Owner' limit 1")
+  psql_exec -c "insert into flutics.role_bindings(workspace_id,role_id,subject_type,subject_id,org_id)
+    values ('${ws_id}','${owner_role}'::uuid,'user','${admin_id}','${oid}') on conflict do nothing"
   for g in "${LOAD_GROUPS[@]}"; do
     psql_exec -c "insert into flutics.groups(workspace_id,org_id,name,slug) values ('${ws_id}','${oid}','${g}','${g}') on conflict do nothing"
     psql_exec -c "insert into flutics.group_members(group_id,user_id,org_id)
