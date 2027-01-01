@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.17.2 — 2027-01-01
+
 ### Added
 - **Ops:** hosted read-only checklist in [`docs/operations/hosted-check.md`](docs/operations/hosted-check.md).
 - **Ops:** shared-cell load test can open parallel SSE realtime streams via `loadtest/scripts/realtime-clients.mjs` (`RT_CONNECTIONS`, wired from `run-benchmark.sh`). Native ~60s mixes without Docker: `loadtest/scripts/run-native.sh`.
