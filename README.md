@@ -896,7 +896,7 @@ and limited (rows, statement timeout, per-user rate limits).
 App tables include Flutics-managed `updated_by`, `deleted_at` and `deleted_by`
 columns. A permitted `delete_data` action issues a real `DELETE`, which a
 security-definer trigger turns into an archive; reads and exports hide archived
-rows. The daily system purge physically removes archived rows after a fixed
+rows. The daily system purge (off by default on hosted cells, see below) physically removes archived rows after a fixed
 30-day retention window, deleting FK children before parents so `ON DELETE
 RESTRICT` relationships are respected. A row is removed only when every
 referencing row is also past retention or gone, including indirect references
