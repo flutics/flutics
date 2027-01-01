@@ -35,7 +35,7 @@ rows name the secret in `target_id` (`secret:<name>`) but never the value
 
 ### Row-level security (cell mode)
 
-Every tenant table read on this page (audit events, secrets, apps, app versions,
+Every org-scoped table read on this page (audit events, secrets, apps, app versions,
 workspaces, sign-in providers) has an `org_isolation` policy keyed on
 `current_setting('flutics.org_id', true)` (migration `0045_orgs.sql`). When that
 setting is unset, **every query here returns zero rows without an error**. The runtime `DATABASE_URL` role must not
