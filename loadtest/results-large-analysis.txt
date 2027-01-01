@@ -1,38 +1,38 @@
 window_sec 30
-from 2027-01-01T01:58:14.579Z to 2027-01-01T02:06:39.139Z
-01:58:00 vus~3 rps=10.1 ok=302 fail=2 p50=51ms p95=135ms
-01:58:30 vus~8 rps=41.3 ok=1238 fail=0 p50=91ms p95=272ms
-01:59:00 vus~13 rps=48.3 ok=1450 fail=0 p50=165ms p95=490ms
-01:59:30 vus~20 rps=48.6 ok=1457 fail=0 p50=262ms p95=661ms
-02:00:00 vus~27 rps=45.0 ok=1349 fail=0 p50=430ms p95=968ms
-02:00:30 vus~36 rps=43.0 ok=1291 fail=0 p50=577ms p95=1485ms
-02:01:00 vus~46 rps=40.7 ok=1220 fail=0 p50=821ms p95=1947ms
-02:01:30 vus~58 rps=42.0 ok=1261 fail=0 p50=1150ms p95=2324ms
-02:02:00 vus~71 rps=39.8 ok=1193 fail=0 p50=1561ms p95=2428ms
-02:02:30 vus~79 rps=39.5 ok=1184 fail=0 p50=1667ms p95=3951ms
-02:03:00 vus~85 rps=40.7 ok=1222 fail=0 p50=1790ms p95=3920ms
-02:03:30 vus~91 rps=43.4 ok=1301 fail=0 p50=1824ms p95=4059ms
-02:04:00 vus~98 rps=31.4 ok=942 fail=751 p50=2371ms p95=8336ms
-02:04:30 vus~104 rps=34.2 ok=1027 fail=16790 p50=1826ms p95=5991ms
-02:05:00 vus~110 rps=12.7 ok=380 fail=4798 p50=5321ms p95=20867ms
-02:05:30 vus~116 rps=14.1 ok=423 fail=40464 p50=2313ms p95=13213ms
-02:06:00 vus~123 rps=17.8 ok=535 fail=35455 p50=3467ms p95=11028ms
-02:06:30 vus~124 rps=4.2 ok=126 fail=3829 p50=6015ms p95=12675ms
+from 2027-01-01T06:02:54.116Z to 2027-01-01T06:11:24.754Z
+06:02:30 vus~1 rps=2.5 ok=76 fail=0 p50=45ms p95=147ms
+06:03:00 vus~6 rps=39.8 ok=1194 fail=0 p50=71ms p95=156ms
+06:03:30 vus~11 rps=54.3 ok=1629 fail=6 p50=132ms p95=258ms
+06:04:00 vus~17 rps=60.3 ok=1808 fail=14 p50=204ms p95=335ms
+06:04:30 vus~25 rps=58.7 ok=1762 fail=69 p50=298ms p95=479ms
+06:05:00 vus~33 rps=58.5 ok=1754 fail=151 p50=388ms p95=600ms
+06:05:30 vus~43 rps=59.8 ok=1795 fail=283 p50=480ms p95=641ms
+06:06:00 vus~54 rps=59.3 ok=1779 fail=436 p50=569ms p95=789ms
+06:06:30 vus~67 rps=57.8 ok=1735 fail=637 p50=655ms p95=971ms
+06:07:00 vus~77 rps=58.8 ok=1765 fail=825 p50=728ms p95=1113ms
+06:07:30 vus~83 rps=58.3 ok=1748 fail=904 p50=836ms p95=1133ms
+06:08:00 vus~89 rps=55.3 ok=1658 fail=917 p50=924ms p95=1596ms
+06:08:30 vus~96 rps=56.8 ok=1704 fail=948 p50=1021ms p95=1553ms
+06:09:00 vus~102 rps=57.3 ok=1718 fail=1003 p50=1102ms p95=1571ms
+06:09:30 vus~108 rps=56.0 ok=1679 fail=1022 p50=1203ms p95=1928ms
+06:10:00 vus~114 rps=56.8 ok=1703 fail=1055 p50=1311ms p95=1833ms
+06:10:30 vus~121 rps=56.0 ok=1681 fail=1078 p50=1367ms p95=2139ms
+06:11:00 vus~35 rps=46.3 ok=1390 fail=657 p50=1410ms p95=2647ms
 
 slowest endpoints (p95, n):
-  contacts_list: 12665ms n=2006
-  me: 9884ms n=2694
-  login: 5584ms n=177
-  accounts_list: 5058ms n=1854
-  write_contact: 4382ms n=116
-  invoices_list: 4200ms n=1705
-  contacts_pick: 3897ms n=1684
-  stock_list: 3708ms n=1719
-  products_list: 3663ms n=1743
-  orders_list: 3322ms n=1757
-  mcp_tools_list: 3321ms n=47
-  contact_detail: 2870ms n=241
+  mcp_tools_list: 1875ms n=89
+  accounts_list: 1711ms n=3081
+  products_list: 1709ms n=3081
+  orders_list: 1672ms n=3081
+  write_contact: 1671ms n=229
+  invoices_list: 1670ms n=3081
+  stock_list: 1648ms n=3081
+  contacts_pick: 1642ms n=3081
+  contacts_list: 1636ms n=3081
+  contact_detail: 1602ms n=438
+  me: 1195ms n=3081
+  login: 825ms n=93
 
 capacity (sustained 30s windows):
-  p95<500ms: { rps: 48.333333333333336, vu: 13, p95: 490.430006 }
-  p95<1s: { rps: 48.56666666666667, vu: 20, p95: 661.142054 }
+  p95<500ms: { rps: 60.266666666666666, vu: 17, p95: 334.586729 }
+  p95<1s: { rps: 60.266666666666666, vu: 17, p95: 334.586729 }

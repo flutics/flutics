@@ -40,8 +40,8 @@ done
 
 if [ "$NOPROV" = 0 ]; then
   "$ROOT/scripts/provision.sh" | tee "$ROOT/provision.log"
-  # provision.sh recreates the API without the size file: bring the limits back.
-  "${COMPOSE[@]}" up -d --wait api
+  # provision.sh EXIT trap recreates api without compose.$SIZE.yml; force limits back.
+  "${COMPOSE[@]}" up -d --force-recreate --wait api
 fi
 CAP=$("${DOCKER[@]}" inspect -f '{{.HostConfig.Memory}} {{.HostConfig.NanoCpus}}' "$("${COMPOSE[@]}" ps -q api)")
 [ "${CAP%% *}" -gt 0 ] && [ "${CAP##* }" -gt 0 ] || { echo "run-benchmark: the API has no memory or CPU limit ($CAP)" >&2; exit 1; }
@@ -70,6 +70,10 @@ k6 run --summary-trend-stats="avg,p(50),p(95),p(99),max" \
 node "$ROOT/scripts/analyze-k6.mjs" "$OUT" | tee "$ROOT/results-${SIZE}-analysis.txt" || true
 
 kill $STATS_PID 2>/dev/null || true
+
+API_CID=$("${COMPOSE[@]}" ps -q api)
+API_OOM=$("${DOCKER[@]}" inspect -f '{{.State.OOMKilled}} {{.State.ExitCode}} {{.State.Status}}' "$API_CID")
+echo "== API after run: $API_OOM (want oom=false exit=0 status=running)"
 
 echo "== pool snapshot"
 "${COMPOSE[@]}" exec -T db psql -U flutics -d flutics -c \
