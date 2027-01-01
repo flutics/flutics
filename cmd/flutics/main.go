@@ -44,7 +44,7 @@ Usage:
   flutics workspace use SLUG            set the default workspace
   flutics use WORKSPACE                 alias for workspace use
   flutics workspaces list
-  flutics init SLUG [--name NAME] [--dir DIR]
+  flutics init SLUG [--name NAME] [--dir DIR] [--template approvals|dashboard|inbox]
   flutics validate [DIR]
   flutics build [DIR]                   write dist/app.js
   flutics dev [DIR] [--allow-raw-sql]   rebuild and republish on change
@@ -424,15 +424,16 @@ func initApp(args []string) error {
 	f := flag.NewFlagSet("init", flag.ExitOnError)
 	name := f.String("name", "", "display name")
 	dir := f.String("dir", "", "target directory (default ./SLUG)")
+	tmpl := f.String("template", "", "starter template: approvals, dashboard, or inbox")
 	pos := parse(f, args)
 	if len(pos) != 1 {
-		return errors.New("usage: flutics init SLUG [--name NAME] [--dir DIR]")
+		return errors.New("usage: flutics init SLUG [--name NAME] [--dir DIR] [--template approvals|dashboard|inbox]")
 	}
 	d := *dir
 	if d == "" {
 		d = pos[0]
 	}
-	paths, err := scaffold.Write(d, pos[0], *name)
+	paths, err := scaffold.Write(d, pos[0], *name, *tmpl)
 	if err != nil {
 		return err
 	}

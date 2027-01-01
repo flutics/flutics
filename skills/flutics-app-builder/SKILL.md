@@ -20,7 +20,7 @@ my-app/
 ```bash
 flutics login [--url URL] [--token TOKEN] [--web] [--password-stdin] [--email EMAIL] [--workspace WS]
 flutics workspace use SLUG
-flutics init SLUG [--name NAME] [--dir DIR]
+flutics init SLUG [--name NAME] [--dir DIR] [--template approvals|dashboard|inbox]
 flutics validate [DIR]
 flutics build [DIR]                       # writes dist/app.js
 flutics dev [DIR]                         # publish, then republish on change

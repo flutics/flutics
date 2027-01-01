@@ -289,6 +289,10 @@ func runAssertion(ctx context.Context, tx pgx.Tx, ca *manifest.CompiledAssertion
 		}
 		v, ok := binds[name]
 		if !ok {
+			if ar.Optional {
+				params = append(params, nil)
+				continue
+			}
 			return errf(400, "argument %q is required", name)
 		}
 		params = append(params, v)
