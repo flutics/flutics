@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert, Button, Col, Descriptions, Empty, Flex, Form, Grid, Input, Modal, Popconfirm, Row, Segmented, Select, Skeleton, Space, Table, Tag, Typography, theme,
+  Alert, Button, Descriptions, Empty, Flex, Form, Grid, Input, Modal, Popconfirm, Segmented, Select, Skeleton, Space, Table, Tag, Typography, theme,
 } from 'antd';
 import { ArrowLeftOutlined, CaretDownOutlined, CaretUpOutlined, PlusOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
@@ -48,7 +48,6 @@ function ageLabel(observed: string) {
 }
 
 function severityLabel(s: string) {
-  if (s === 'critical') return 'Critical';
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
@@ -82,8 +81,9 @@ function StatCell({ label, value, delta, goodWhenDown, days, neutral }: {
 
 export default function App() {
   const { token } = theme.useToken();
-  const phone = !Grid.useBreakpoint().md;
-  const desk = !!Grid.useBreakpoint().xl;
+  const screens = Grid.useBreakpoint();
+  const phone = !screens.md;
+  const desk = !!screens.lg; // room for the panel beside the table; below this it takes the page
   const [days, setDays] = useState<Period>(7);
   const [chartGen, setChartGen] = useState(0);
   const [recordOpen, setRecordOpen] = useState(false);
@@ -137,11 +137,15 @@ export default function App() {
   }, [signals.rows, q, severity, status, dayFilter, catFilter]);
 
   useEffect(() => {
-    if (phone || !desk || !filtered.length) return;
+    if (!desk || !filtered.length) return;
     setPick((prev) => (prev && filtered.some((r) => r.id === prev.id) ? prev : filtered[0]));
-  }, [phone, desk, filtered]);
+  }, [desk, filtered]);
 
   const applyChartFilter = (kind: 'day' | 'category', value: string) => {
+    // Show exactly the rows the chart counted: all of a day, or the open ones of a category.
+    setQ('');
+    setSeverity(null);
+    setStatus(kind === 'day' ? null : 'open');
     if (kind === 'day') {
       setDayFilter((prev) => (prev === value ? null : value));
       setCatFilter(null);
@@ -205,7 +209,7 @@ export default function App() {
     }
     setSampleBusy(false);
     if (!failed) {
-      toast('Sample loaded');
+      toast('Sample data loaded');
       refresh();
     }
   };
@@ -232,7 +236,7 @@ export default function App() {
   const panelBody = pick && detailRow && (
     <>
       <Flex align="center" gap={GAP} style={{ flexShrink: 0 }}>
-        {phone && <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => setPick(null)} aria-label="Back to list">Back</Button>}
+        {!desk && <Button type="text" size={phone ? 'large' : 'middle'} icon={<ArrowLeftOutlined />} onClick={() => setPick(null)} aria-label="Back to list">Back</Button>}
         <Typography.Title level={5} style={{ margin: 0, flex: 1, minWidth: 0 }} ellipsis={{ tooltip: detailRow.label }}>{detailRow.label}</Typography.Title>
         {detailRow.sample && <Tag>Sample</Tag>}
       </Flex>
@@ -286,7 +290,8 @@ export default function App() {
   );
 
   const chartKey = chartGen + '-' + days;
-  const pad = phone && pick ? 0 : phone ? 0 : token.paddingXS;
+  const pad = phone ? 0 : token.paddingXS;
+  const page = !desk && pick; // the panel takes the page
 
   const error = summary.error ?? signals.error ?? caps.error ?? sampleQ.error;
   if (error) {
@@ -327,33 +332,33 @@ export default function App() {
   ) : null;
 
   return (
-    <div style={{ height: PAGE_H, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: GAP, padding: pad, overflow: 'hidden', minWidth: 0 }}>
-      {phone && pick ? (
-        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: GAP, padding: token.paddingXS }}>{panelBody}</div>
+    <div style={{ height: desk || page ? PAGE_H : undefined, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: GAP, padding: pad, minWidth: 0 }}>
+      {page ? (
+        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: GAP }}>{panelBody}</div>
       ) : (
         <>
           {titleRow}
           {sampleBar}
           {loading ? <Skeleton active paragraph={{ rows: 10 }} style={{ flex: 1 }} /> : (
             <>
-              <Row gutter={[GAP, GAP]} style={{ flexShrink: 0, margin: 0 }}>
-                <Col xs={12} md={6}><StatCell label="Open" value={stats.open_count} delta={stats.open_delta} goodWhenDown days={days} /></Col>
-                <Col xs={12} md={6}><StatCell label="High or critical" value={stats.critical_open} delta={stats.critical_delta} goodWhenDown days={days} /></Col>
-                <Col xs={12} md={6}><StatCell label="Resolved" value={stats.resolved_recent} delta={stats.resolved_delta} goodWhenDown={false} days={days} /></Col>
-                <Col xs={12} md={6}><StatCell label="Signals in period" value={stats.signal_count} delta={stats.signal_delta} days={days} neutral /></Col>
-              </Row>
-              <Row gutter={[GAP, GAP]} style={{ flexShrink: 0, margin: 0 }}>
-                <Col xs={24} lg={12}>
+              <div style={{ display: 'grid', gridTemplateColumns: phone ? '1fr 1fr' : 'repeat(4, 1fr)', gap: GAP, flexShrink: 0 }}>
+                <StatCell label="Open" value={stats.open_count} delta={stats.open_delta} goodWhenDown days={days} />
+                <StatCell label="High or critical" value={stats.critical_open} delta={stats.critical_delta} goodWhenDown days={days} />
+                <StatCell label="Resolved" value={stats.resolved_recent} delta={stats.resolved_delta} days={days} />
+                <StatCell label="Signals in period" value={stats.signal_count} delta={stats.signal_delta} days={days} neutral />
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: phone ? 'minmax(0, 1fr)' : 'repeat(2, minmax(0, 1fr))', gap: GAP, flexShrink: 0 }}>
+                <div>
                   <Typography.Text strong style={{ display: 'block', marginBottom: token.marginXS }}>Signals per day</Typography.Text>
                   <Chart key={'trend-' + chartKey} query="trend_by_day" args={args} type="line" x="day" y="count" height={CHART_H} formatX={fmtDay}
                     onSelect={(row: { day?: string }) => row?.day && applyChartFilter('day', row.day)} />
-                </Col>
-                <Col xs={24} lg={12}>
+                </div>
+                <div>
                   <Typography.Text strong style={{ display: 'block', marginBottom: token.marginXS }}>Open by category</Typography.Text>
                   <Chart key={'brk-' + chartKey} query="breakdown_by_category" args={args} type="bar" x="category_label" y="count" height={CHART_H}
                     onSelect={(row: { category?: string }) => row?.category && applyChartFilter('category', row.category)} />
-                </Col>
-              </Row>
+                </div>
+              </div>
               {(dayFilter || catFilter) && (
                 <Space wrap style={{ flexShrink: 0 }}>
                   {dayFilter && <Tag closable onClose={() => setDayFilter(null)}>{fmtDay(dayFilter)}</Tag>}
@@ -373,7 +378,7 @@ export default function App() {
                   size={phone ? 'large' : 'middle'} aria-label="Status filter"
                   options={[{ value: 'open', label: 'Open' }, { value: 'resolved', label: 'Resolved' }]} />
               </Flex>
-              <Flex gap={GAP} style={{ flex: 1, minHeight: 0 }} align="stretch" vertical={phone}>
+              <Flex gap={GAP} style={{ flex: 1, minHeight: 0 }} align="stretch">
                 <div ref={tableWrap} style={{ flex: 1, minHeight: 0, minWidth: 0, overflow: 'auto' }}>
                   {signals.loading && !signals.rows.length ? <Skeleton active paragraph={{ rows: 5 }} /> : !signals.rows.length ? (
                     <Empty description="No signals in this period">
@@ -397,7 +402,7 @@ export default function App() {
                     />
                   )}
                 </div>
-                {desk && !phone && pick && (
+                {desk && pick && (
                   <div style={{ width: 400, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: GAP, minHeight: 0, borderLeft: `1px solid ${token.colorBorder}`, paddingLeft: GAP }}>
                     {panelBody}
                   </div>
