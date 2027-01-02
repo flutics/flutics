@@ -1349,6 +1349,8 @@ type TelemetryView = {
   interval_hours: number;
   installation_id: string;
   last_sent_at?: string;
+  last_attempt_at?: string;
+  last_error: string;
   last_status: string;
   next_run_at?: string;
   payload: unknown;
@@ -1376,27 +1378,49 @@ function Telemetry() {
       setBusy(false);
     }
   };
-  const status = view.enabled ? 'On' : envOff ? `Off · ${view.disabled_by === 'DO_NOT_TRACK' ? 'DO_NOT_TRACK=1' : 'FLUTICS_TELEMETRY=off'}` : 'Off';
+  const failing = view.enabled && !!view.last_error;
+  const status = failing
+    ? i18n.t('Failing')
+    : view.enabled
+      ? 'On'
+      : envOff
+        ? `Off · ${view.disabled_by === 'DO_NOT_TRACK' ? 'DO_NOT_TRACK=1' : 'FLUTICS_TELEMETRY=off'}`
+        : 'Off';
+  const lastAttemptLabel = view.last_error
+    ? view.last_error
+    : view.last_attempt_at
+      ? i18n.t('succeeded')
+      : '';
   return (
     <div className="panel" style={{ maxWidth: 620 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <h3>{i18n.t('Telemetry')}</h3>
-        <span className={'tg ' + (view.enabled ? 'g' : '')}>{status}</span>
+        <span className={'tg ' + (failing ? 'r' : view.enabled ? 'g' : '')}>{status}</span>
       </div>
       <p className="ds">{i18n.t('Anonymous, aggregate usage report sent once a day by one instance')}</p>
+      {failing && view.next_run_at && (
+        <p className="bad" style={{ margin: '8px 0' }}>
+          {i18n.t('The last report failed ({{status}}). Flutics keeps working; it will try again at {{time}}.', {
+            status: view.last_error,
+            time: fmtDate(view.next_run_at),
+          })}
+        </p>
+      )}
       <dl className="kv" style={{ margin: '12px 0' }}>
         <dt>{i18n.t('Endpoint')}</dt>
         <dd className="mono">{view.endpoint}</dd>
         <dt>Installation ID</dt>
         <dd className="mono">{view.installation_id}</dd>
-        <dt>Last sent</dt>
+        <dt>{i18n.t('Last successful report')}</dt>
+        <dd>{view.last_sent_at ? ago(view.last_sent_at) : 'Never'}</dd>
+        <dt>{i18n.t('Last attempt')}</dt>
         <dd>
-          {view.last_sent_at ? ago(view.last_sent_at) : 'Never'}
-          {view.last_status ? <span className="sub"> · {view.last_status}</span> : null}
+          {view.last_attempt_at ? ago(view.last_attempt_at) : 'Never'}
+          {lastAttemptLabel ? <span className={view.last_error ? 'bad' : 'sub'}> · {lastAttemptLabel}</span> : null}
         </dd>
         {view.enabled && view.next_run_at && (
           <>
-            <dt>Next report</dt>
+            <dt>{i18n.t('Next try')}</dt>
             <dd>{fmtDate(view.next_run_at)}</dd>
           </>
         )}

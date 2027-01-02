@@ -75,6 +75,7 @@ dck run -d --name "$container" \
   -e FLUTICS_CONTENT_URL=https://apps.release-smoke.example.net \
   -e FLUTICS_BOOTSTRAP_ADMIN_EMAIL=admin@release-smoke.example \
   -e FLUTICS_BOOTSTRAP_ADMIN_PASSWORD=release-smoke-pass \
+  -e FLUTICS_TELEMETRY=off \
   -p 127.0.0.1:0:8080 \
   "${image_ref}" >/dev/null
 

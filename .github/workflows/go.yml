@@ -11,6 +11,8 @@ jobs:
   test:
     name: Go test
     runs-on: ubuntu-latest
+    env:
+      FLUTICS_TELEMETRY: off
     permissions:
       contents: read
       packages: read
