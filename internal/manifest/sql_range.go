@@ -2,6 +2,7 @@ package manifest
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
 	"strings"
 )
@@ -23,20 +24,47 @@ type sqlScope struct {
 
 func newSQLScope(stmt any, allowed map[string]bool) *sqlScope {
 	s := &sqlScope{allowed: allowed, ctes: map[string][]map[string]any{}, items: map[string][]map[string]any{}, names: map[string]bool{}}
-	s.collect(stmt)
+	s.collect(stmt, nil)
 	return s
 }
 
-func (s *sqlScope) collect(n any) {
+// inCTEScope marks a RangeVar that Postgres resolves to a WITH query. Every
+// other RangeVar is a real relation, also when a WITH query shares its name.
+const inCTEScope = "flutics:cte"
+
+// collect walks the statement. visible holds the WITH names in scope at n.
+func (s *sqlScope) collect(n any, visible map[string]bool) {
 	switch v := n.(type) {
 	case map[string]any:
+		if with, ok := v["withClause"].(map[string]any); ok {
+			visible = maps.Clone(visible)
+			if visible == nil {
+				visible = map[string]bool{}
+			}
+			ctes, _ := with["ctes"].([]any)
+			if with["recursive"] == true { // every name is visible in every query of the list
+				for _, c := range ctes {
+					visible[str(child(c, "CommonTableExpr")["ctename"])] = true
+				}
+			}
+			for _, c := range ctes { // otherwise only in the queries after it
+				s.collect(c, visible)
+				visible[str(child(c, "CommonTableExpr")["ctename"])] = true
+			}
+		}
 		for k, c := range v {
+			if k == "withClause" {
+				continue
+			}
 			node, _ := c.(map[string]any)
 			switch k {
 			case "CommonTableExpr":
 				name := str(node["ctename"])
 				s.ctes[name] = append(s.ctes[name], node)
 			case "RangeVar", "RangeSubselect", "RangeFunction", "JoinExpr", "RangeTableFunc", "JsonTable":
+				if k == "RangeVar" && visible[str(node["relname"])] {
+					node[inCTEScope] = true
+				}
 				if label := s.label(k, node); label != "" {
 					s.items[label] = append(s.items[label], map[string]any{k: node})
 				}
@@ -53,11 +81,11 @@ func (s *sqlScope) collect(n any) {
 					s.names[name] = true
 				}
 			}
-			s.collect(c)
+			s.collect(c, visible)
 		}
 	case []any:
 		for _, c := range v {
-			s.collect(c)
+			s.collect(c, visible)
 		}
 	}
 }

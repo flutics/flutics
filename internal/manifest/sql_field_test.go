@@ -229,3 +229,31 @@ actions:
 		}
 	}
 }
+
+// The same forms are compared with Postgres in TestWithNamesFollowPostgresScope.
+func TestWithNamesAreScoped(t *testing.T) {
+	for _, sql := range []string{
+		"with pg_class as (select relname from pg_class) select relname from pg_class",
+		"with a as (select relname from pg_class), pg_class as (select 1) select relname from a",
+		"select relname from pg_class where exists (with pg_class as (select 1) select 1 from pg_class)",
+		"(with pg_class as (select 1) select 1 from pg_class) union select 1 from pg_class",
+		"select 1 from notes n, lateral (with pg_class as (select 1) select 1 from pg_class) l, lateral (select 1 from pg_class) m",
+	} {
+		for _, stored := range []bool{false, true} {
+			if err := checkFieldSQL(t, sql, stored); err == nil || !strings.Contains(err.Error(), `unknown table "pg_class"`) {
+				t.Errorf("stored=%v %s: %v", stored, sql, err)
+			}
+		}
+	}
+	for _, sql := range []string{
+		"with a as (select title from notes), b as (select title from a) select b.title from b",
+		"with notes as (select title from notes) select n.title from notes n",
+		"with recursive r(n) as (select 1 union all select n + 1 from r where n < 3) select r.n from r",
+		"with recursive a as (select title from b), b as (select title from notes) select a.title from a",
+		"with a as (select title from notes) select x.title from (with b as (select title from a) select title from b) x union all select title from a",
+	} {
+		if err := checkFieldSQL(t, sql, false); err != nil {
+			t.Errorf("%s: %v", sql, err)
+		}
+	}
+}

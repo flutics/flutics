@@ -224,7 +224,7 @@ func walkCheck(n any, scope *sqlScope, allowLock bool) error {
 					return fmt.Errorf("catalog-qualified names are not allowed")
 				}
 				rel, _ := rv["relname"].(string)
-				if (!allowed[rel] || strings.HasSuffix(rel, "()") || strings.Contains(rel, ".")) && scope.ctes[rel] == nil { // "name()" keys are functions, "table.column" keys are columns
+				if (!allowed[rel] || strings.HasSuffix(rel, "()") || strings.Contains(rel, ".")) && rv[inCTEScope] != true { // "name()" keys are functions, "table.column" keys are columns
 					return fmt.Errorf("unknown table %q (only this app's tables, imported views and the flutics_users / flutics_groups / flutics_group_members views are visible)", rel)
 				}
 			case "FuncCall":
