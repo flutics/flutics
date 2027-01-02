@@ -109,7 +109,7 @@ Each argument is one 60 s run with that many realtime streams. Percentiles leave
 
 - All 100 and 200 streams opened, and none dropped early. The spread between the two runs without streams is larger than any effect of the streams.
 - 15 s after the streams closed, the server was back at 29 open files and 22 database connections, the same as without streams, and one user could open 10 new streams (the per-user limit).
-- Server memory after each run was 497, 689, 762 and 1051 MiB. It also rose between the runs without streams, so these short runs do not separate streams from other load. A longer run is needed to rule out a leak.
+- Server memory after each run was 497, 689, 762 and 1051 MiB. It also rose between the runs without streams, so these short runs do not separate streams from other load. The cause was a leak, fixed after v1.17.1: see [Soak results](#soak-results).
 
 ### `contacts_list` before and after its index
 
@@ -156,11 +156,21 @@ mkdir -p /tmp/flutics-soak && LOADTEST_RUN_DIR=/tmp/flutics-soak \
 
 ### Soak results
 
-| Run | Minutes | RT streams | RSS trend | Notes |
-|-----|---------|------------|-----------|-------|
-| | | | | |
+65 minutes on 2027-01-02 with the v1.18.0 code: 25 k6 users, 100 streams, server limited to 2 CPUs and `GOMEMLIMIT=1500MiB`. The first five minutes are warm-up and left out.
+
+| Minutes | Live heap after GC, median (min to max) | RSS, median (max) |
+|---|---|---|
+| 5 to 20 | 62 MB (39 to 177) | 228 MB (323) |
+| 20 to 35 | 64 MB (47 to 145) | 207 MB (293) |
+| 35 to 50 | 67 MB (50 to 128) | 203 MB (285) |
+| 50 to 65 | 62 MB (35 to 130) | 189 MB (261) |
+
+- **No leak in this run.** The heap profile at the end was 3 MB larger than the one after warm-up. Goroutines (about 290), open files (160) and database connections (22 to 23) stayed level.
+- **The growth seen in v1.17.1 was a leak.** The server kept one parsed manifest per app in use every 30 seconds. [#280](https://github.com/flutics/flutics/pull/280) fixed it in v1.18.0. In a 7-minute run with 20 streams, live heap went from 226 to 483 MB before the fix, and from 75 to 41 MB after it.
+- **Requests:** 360,598 at 92 per second, p50 216 ms, p95 509 ms. All 100 streams opened and none dropped early. Event delay was 210 ms p50 and 552 ms p95.
+- **Nine sign-ins got a 503.** All 25 users signed in at the same moment when the load started. Password checks run at most four at a time here, and a request that waits longer than 3 seconds is told to try again. No other request failed.
 
 ## Follow-ups
 
-- Measure lists with larger tables (this seed has 600 contacts per organization), and memory over a longer run.
+- Measure lists with larger tables (this seed has 600 contacts per organization).
 - Optional: Prometheus export for k6; keep large `results-*.json` out of git (see `loadtest/.gitignore`).
