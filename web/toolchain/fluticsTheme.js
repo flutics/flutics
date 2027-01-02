@@ -82,12 +82,10 @@ function expandHex(hex) {
   return hex;
 }
 
-function primaryTint(hex, alpha) {
-  const h = expandHex(hex).replace('#', '');
-  const r = parseInt(h.slice(0, 2), 16);
-  const g = parseInt(h.slice(2, 4), 16);
-  const b = parseInt(h.slice(4, 6), 16);
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+/** The accent mixed into the surface colour: a solid, calm tint for selected and hovered rows. */
+function tint(hex, surface, share) {
+  const part = (h, i) => parseInt(expandHex(h).slice(1 + i * 2, 3 + i * 2), 16);
+  return '#' + [0, 1, 2].map((i) => Math.round(part(hex, i) * share + part(surface, i) * (1 - share)).toString(16).padStart(2, '0')).join('');
 }
 
 /** Map legacy stored instance green to the current default accent. */
@@ -106,6 +104,9 @@ export function fluticsThemeConfig({ dark = false, primary = null } = {}) {
     ...base,
     colorPrimary,
     colorLink: colorPrimary,
+    // antd derives a murky grey-green from a dark accent, so the tints are set here.
+    colorPrimaryBg: tint(colorPrimary, base.colorBgContainer, dark ? 0.2 : 0.1),
+    colorPrimaryBgHover: tint(colorPrimary, base.colorBgContainer, dark ? 0.26 : 0.16),
     fontFamily: FONT,
     fontSize: 13,
     borderRadius: 7,
@@ -122,10 +123,11 @@ export function fluticsThemeConfig({ dark = false, primary = null } = {}) {
         cellPaddingBlock: 9,
         cellPaddingInline: 12,
         headerSplitColor: 'transparent',
-        rowHoverBg: primaryTint(colorPrimary, dark ? 0.12 : 0.06),
-        rowSelectedBg: primaryTint(colorPrimary, dark ? 0.18 : 0.1),
-        rowSelectedHoverBg: primaryTint(colorPrimary, dark ? 0.22 : 0.14),
+        rowHoverBg: tint(colorPrimary, base.colorBgContainer, dark ? 0.1 : 0.05),
+        rowSelectedBg: tokens.colorPrimaryBg,
+        rowSelectedHoverBg: tokens.colorPrimaryBgHover,
       },
+      Button: { primaryShadow: 'none', defaultShadow: 'none', dangerShadow: 'none' },
       Tag: { fontSize: 12, lineHeight: 1.5 },
       Segmented: { controlHeightLG: 40, itemSelectedBg: dark ? '#1f2329' : '#ffffff', trackBg: dark ? '#121418' : '#f7f8fa' },
       Select: { controlHeightLG: 40 },

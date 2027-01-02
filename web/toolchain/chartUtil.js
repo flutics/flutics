@@ -34,7 +34,7 @@ export function formatChartXLabel(value, locale, formatX) {
 }
 
 /**
- * Y domain includes 0; 3–5 whole-number ticks with 1/2/5 stepping.
+ * Y domain includes 0; 3 to 6 ticks with 1/2/5 stepping.
  * @param {number[]} values
  */
 export function yAxisTicks(values) {
@@ -45,26 +45,14 @@ export function yAxisTicks(values) {
   let min = Math.min(0, dataMin);
   let max = Math.max(0, dataMax);
   if (min === max) max = min + 1;
-  const range = max - min;
-  const raw = range / 4;
+  const raw = (max - min) / 4;
   const mag = 10 ** Math.floor(Math.log10(raw));
-  const norm = raw / mag;
-  const step = (norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10) * mag;
-  let tMin = Math.floor(min / step) * step;
-  let tMax = Math.ceil(max / step) * step;
-  if (tMin > min) tMin -= step;
-  if (tMax < max) tMax += step;
-  if (tMin > 0) tMin = 0;
+  const step = [1, 2, 5, 10].find((n) => n * mag >= raw * 0.999) * mag;
+  const from = Math.floor(min / step);
+  const to = Math.ceil(max / step);
   const ticks = [];
-  for (let t = tMin; t <= tMax + step * 0.001; t += step) {
-    ticks.push(Math.round(t) === t ? Math.round(t) : Number(t.toFixed(6)));
-    if (ticks.length > 6) break;
-  }
-  while (ticks.length < 3 && step > 0) {
-    tMax += step;
-    ticks.push(Math.round(tMax) === tMax ? Math.round(tMax) : tMax);
-  }
-  return { min: tMin, max: tMax, ticks: ticks.slice(0, 5) };
+  for (let i = from; i <= to; i++) ticks.push(Number((i * step).toPrecision(12)));
+  return { min: ticks[0], max: ticks[ticks.length - 1], ticks };
 }
 
 /**
@@ -79,8 +67,8 @@ export function xLabelIndices(count, chartWidth, minGap = 52) {
   if (count <= maxLabels) return Array.from({ length: count }, (_, i) => i);
   const step = Math.ceil(count / maxLabels);
   const out = [];
-  for (let i = 0; i < count; i += step) out.push(i);
-  if (out[out.length - 1] !== count - 1) out.push(count - 1);
+  // Counted from the newest point, so the last label always shows and none overlap.
+  for (let i = count - 1; i >= 0; i -= step) out.unshift(i);
   return out;
 }
 

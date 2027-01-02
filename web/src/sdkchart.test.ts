@@ -30,9 +30,8 @@ describe('chartUtil', () => {
   });
   it('thins x labels when crowded', () => {
     const idx = xLabelIndices(24, 400, 52);
-    assert.ok(idx.length < 24);
-    assert.equal(idx[0], 0);
-    assert.equal(idx[idx.length - 1], 23);
+    assert.equal(idx[idx.length - 1], 23); // the newest point always has its label
+    for (let i = 1; i < idx.length; i++) assert.ok((idx[i] - idx[i - 1]) * (400 / 24) >= 50, 'labels overlap');
   });
 });
 

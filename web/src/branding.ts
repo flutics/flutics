@@ -1,3 +1,5 @@
+import { FLUTICS_PRIMARY_DARK, FLUTICS_PRIMARY_LIGHT } from '../toolchain/fluticsTheme.js';
+
 export type InstanceBranding = {
   company_name?: string;
   logo_url?: string;
@@ -13,8 +15,6 @@ export type Branding = InstanceBranding & {
   brand_name?: string;
   primary_color?: string;
 };
-
-import { FLUTICS_PRIMARY_DARK, FLUTICS_PRIMARY_LIGHT } from '../toolchain/fluticsTheme.js';
 
 export { FLUTICS_PRIMARY_LIGHT, FLUTICS_PRIMARY_DARK };
 export const FLUTICS_NAME = 'Flutics';

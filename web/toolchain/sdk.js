@@ -723,7 +723,7 @@ export function ChartView({
   const fmtNum = metricFormatter(format);
   const locale = state.locale;
   const shellPrimary = usePrimaryColor();
-  const fill = normalizeAppPrimary(color || shellPrimary, theme === 'dark');
+  const fill = color || normalizeAppPrimary(shellPrimary, theme === 'dark');
   const text = theme === 'dark' ? '#d9d9d9' : '#595959';
   const grid = theme === 'dark' ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)';
   const wrapRef = useRef(null);
@@ -761,12 +761,12 @@ export function ChartView({
   if (!plotted.length) return createElement('div', { style: { color: text, padding: 12 } }, 'No data');
 
   const W = width;
-  const padL = 44;
   const padR = 12;
   const padT = 12;
   const padB = 28;
   const innerH = height - padT - padB;
   const { min: yMin, max: yMax, ticks } = yAxisTicks(plotted.map((p) => p.v));
+  const padL = Math.max(28, 12 + 6.5 * Math.max(...ticks.map((t) => fmtNum(t).length)));
   const span = yMax - yMin || 1;
   const py = (v) => padT + innerH * (1 - (v - yMin) / span);
   const y0 = py(0);
@@ -789,7 +789,7 @@ export function ChartView({
         tabIndex: 0,
         role: 'button',
         'aria-label': tip(p),
-        style: { cursor: 'pointer', outline: 'none' },
+        style: { cursor: 'pointer' },
         onClick: () => pick(p),
         onKeyDown: (e) => {
           if (e.key === 'Enter' || e.key === ' ') {
