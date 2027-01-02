@@ -33,8 +33,8 @@ unless you set it yourself. Near the cap, new requests get **503** `overloaded`
 with `Retry-After`; see [load-test.md](operations/load-test.md) for the limits.
 
 Each password hash or check needs 64 MiB, so only 2 to 4 run at once: one per
-512 MiB of the cap, 4 without a cap. Others wait up to 3 seconds and then get
-the same 503.
+512 MiB of the cap, 4 without a cap. Others wait up to 10 seconds and then get
+the same 503. A proxy in front of the server should allow at least 30 seconds.
 
 ## Rate limiting
 

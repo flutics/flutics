@@ -12,7 +12,7 @@ var ErrBusy = errors.New("password hashing is busy")
 // Each argon2id run holds 64 MiB, so only a few may run at once.
 var (
 	hashSem  = make(chan struct{}, 2)
-	hashWait = 3 * time.Second
+	hashWait = 10 * time.Second
 )
 
 // SetHashLimit sets how many argon2id runs may be active at once and how long others wait for a slot.
