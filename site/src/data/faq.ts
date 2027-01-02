@@ -30,7 +30,7 @@ export const faq = [
   },
   {
     q: 'Are the prices final?',
-    a: 'No. Managed Cloud is indicative at $100 a month for up to 50 users, and final pricing is published at general availability. Support and implementation consulting are separate services, quoted after a short call. The self-hosted edition stays free.',
+    a: 'No. Managed Cloud is set up by hand for early customers, and final pricing for up to 50 users is published at general availability. Support and implementation consulting are separate services, quoted after a short call. The self-hosted edition stays free.',
   },
   {
     q: 'What counts as a user?',
@@ -42,7 +42,7 @@ export const faq = [
   },
   {
     q: 'Is Flutics open source?',
-    a: 'Not in the OSI sense. The code is source-available under the Elastic License 2.0: you can read the code that runs your data, self-host it for your own use, and audit it, but you may not offer it to third parties as a hosted or managed service. The repository is not public today, so the site describes the self-hosted edition as “source available” rather than open source.',
+    a: 'Not in the OSI sense. The code is source-available under the Elastic License 2.0: you can read the code that runs your data, self-host it for your own use, and audit it, but you may not offer it to third parties as a hosted or managed service. The site therefore describes the self-hosted edition as “source available” rather than open source.',
   },
   {
     q: 'Can I move between self-hosted and Managed Cloud?',

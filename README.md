@@ -305,11 +305,11 @@ instead of seeding a demo workspace, and does not start a database container.
 
 ## Build an app
 
-**Hosted cell org (e.g. `https://demo.flutics.com`):**
+**Hosted cell org (e.g. `https://flutics.com/demo`):**
 
 ```bash
 go build -o flutics ./cmd/flutics
-flutics login --url https://demo.flutics.com   # browser OAuth; or flutics login --url … --token flt_pat_…
+flutics login --url https://flutics.com/demo   # browser OAuth; or flutics login --url … --token flt_pat_…
 flutics workspace use default
 flutics publish                                    # from the app directory (flutics.yaml + src)
 flutics users invite teammate@example.com          # enrollment link printed when the control plane is wired
