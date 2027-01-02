@@ -19,46 +19,13 @@ tables:
       owner_display_name: { type: text, max_length: 80 }
       due:                { type: date }
       sample:             { type: bool }
-    hooks:
-      - |
-        create or replace function {schema}.seed_work_item_samples() returns boolean
-        language plpgsql security definer set search_path = {schema}, flutics_rt, public as $$
-        begin
-          if exists (select 1 from {schema}.items where sample = true and deleted_at is null) then
-            return false;
-          end if;
-          insert into {schema}.items (title, notes, status, priority, due, sample, owner_id, owner_display_name, updated_at)
-          select v.title, v.notes, v.status, v.priority, v.due, true, null::uuid, v.owner_name, now() - v.ago from (values
-            ('Renew vendor contract', 'Legal review before signature.', 'in_progress', 'high', current_date - 5, 'Jordan Lee', interval '3 hours'),
-            ('Prep board metrics pack', null, 'open', 'high', current_date - 9, 'Alex Rivera', interval '1 day'),
-            ('Confirm payroll cutoff', null, 'open', 'high', current_date - 3, 'Morgan Patel', interval '6 hours'),
-            ('Ship Q1 forecast deck', null, 'open', 'normal', current_date - 1, 'Avery Kim', interval '2 days'),
-            ('Schedule customer council', null, 'open', 'normal', current_date + 1, 'Riley Chen', interval '4 hours'),
-            ('Replace failover switch', 'Maintenance window booked.', 'in_progress', 'high', current_date + 2, 'Casey Wong', interval '8 hours'),
-            ('Triage billing disputes', null, 'in_progress', 'normal', current_date + 4, 'Quinn Brooks', interval '1 day'),
-            ('Approve travel policy update', null, 'open', 'normal', current_date + 5, 'Jamie Holt', interval '12 hours'),
-            ('Reconcile expense batch 184', null, 'open', 'normal', current_date + 6, 'Sam Okonkwo', interval '3 days'),
-            ('Onboard design contractor', null, 'open', 'normal', null::date, 'Taylor Reed', interval '5 hours'),
-            ('Draft partner FAQ', null, 'open', 'low', null::date, 'Robin Nash', interval '2 days'),
-            ('Audit warehouse access logs', null, 'open', 'low', null::date, 'Drew Martinez', interval '18 hours'),
-            ('Review SOC evidence folder', null, 'open', 'normal', current_date + 12, 'Avery Kim', interval '4 days'),
-            ('Order office supplies', null, 'open', 'low', current_date + 18, 'Alex Rivera', interval '6 days'),
-            ('Plan onsite kickoff', null, 'open', 'normal', current_date + 15, 'Morgan Patel', interval '5 days'),
-            ('Close laptop refresh batch', null, 'done', 'normal', current_date - 7, 'Jordan Lee', interval '2 days'),
-            ('Update support macros', null, 'done', 'low', null::date, 'Riley Chen', interval '1 day'),
-            ('Ship analytics export fix', null, 'done', 'high', current_date - 2, 'Casey Wong', interval '3 days'),
-            ('Publish API changelog', null, 'done', 'low', current_date + 3, 'Quinn Brooks', interval '5 hours')
-          ) as v(title, notes, status, priority, due, owner_name, ago);
-          return true;
-        end;
-        $$;
     rls:
       select: "true"
-      # Normal rows: creator is owner; sample rows are inserted by sales-ops with sample = true.
+      # Real rows: creator owns; sales-ops may insert demo rows (sample = true, no owner).
       insert: "(owner_id = current_user_id() and coalesce(sample, false) = false) or (has_group('sales-ops') and sample = true)"
-      # Only the current owner may change a row (including handing it to another member via owner_id).
-      update: "owner_id = current_user_id()"
-      # Real rows: owner only; sample rows: sales-ops may remove via remove_sample_data.
+      # Real rows: owner only; sales-ops may edit demo rows for try-out.
+      update: "owner_id = current_user_id() or (has_group('sales-ops') and sample = true)"
+      # Real rows: owner only; sales-ops may remove all demo rows.
       delete: "owner_id = current_user_id() or (has_group('sales-ops') and sample = true)"
 
 queries:
@@ -145,19 +112,33 @@ actions:
       id: {}
     rate_limit: 20/min
 
-  # load_sample_data: sales-ops only. Dates are relative to current_date inside seed_work_item_samples().
-  - id: load_sample_data
-    description: Insert demo work items (once per app).
+  # Only sales-ops; updated_at is not accepted on create_item.
+  - id: add_sample_item
+    description: Insert one demo work item with a fixed activity time.
     kind: transaction
     require: sales-ops
-    assertions:
-      - id: sample_free
-        sql: "select not exists (select 1 from items where sample = true and deleted_at is null)"
-        error: { code: SAMPLE_EXISTS, message: "Sample data is already loaded" }
-      - id: seed
-        sql: "select 1 where seed_work_item_samples()"
-        error: { code: SEED_FAILED, message: "Sample data could not be loaded" }
-    rate_limit: 10/min
+    args:
+      title:              { type: text, required: true, max_length: 200 }
+      notes:              { type: text, optional: true, max_length: 4000 }
+      status:             { type: enum, ref: items.status, optional: true }
+      priority:           { type: enum, ref: items.priority, optional: true }
+      due:                { type: date, optional: true }
+      owner_display_name: { type: text, max_length: 80, required: true }
+      updated_at:         { type: timestamp, required: true }
+    mutations:
+      - kind: insert
+        table: items
+        args:
+          title: ":title"
+          notes: ":notes"
+          status: ":status"
+          priority: ":priority"
+          due: ":due"
+          sample: true
+          owner_id: null
+          owner_display_name: ":owner_display_name"
+          updated_at: ":updated_at"
+    rate_limit: 120/min
 
   - id: remove_sample_data
     description: Remove all demo work items.
@@ -166,5 +147,5 @@ actions:
     mutations:
       - kind: delete
         table: items
-        where: "sample = true"
+        where: "sample = true and deleted_at is null"
     rate_limit: 10/min

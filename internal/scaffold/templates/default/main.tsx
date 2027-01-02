@@ -7,6 +7,7 @@ import { ArrowLeftOutlined, FlagFilled, PlusOutlined, SearchOutlined } from '@an
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { formatDate, toast, useAction, useQuery, useUser } from '@flutics/sdk';
+import { dueFromDays, sampleItems, updatedAtHoursAgo } from './sample';
 
 type Status = 'open' | 'in_progress' | 'done';
 type Priority = 'high' | 'normal' | 'low';
@@ -18,12 +19,13 @@ type Item = {
 type Summary = { open: number; overdue: number; due_this_week: number; done_this_week: number; done: number };
 type Caps = { can_manage_samples: boolean; user_id: string };
 type WsUser = { id: string; name: string | null };
-type StatusFilter = 'open' | 'done' | 'all';
 type SortKey = 'due' | 'updated_at' | 'priority' | 'title';
 
 const LIMIT = 200;
 const ROW_H = 44;
 const PANEL_W = 400;
+const GAP = 12;
+const SHELL_H = 'calc(100vh - 32px)';
 
 const statusTag = (s: Status): { color: string; label: string } => {
   if (s === 'done') return { color: 'success', label: 'Done' };
@@ -33,9 +35,9 @@ const statusTag = (s: Status): { color: string; label: string } => {
 
 const priorityLabel = (p: Priority) => (p === 'high' ? 'High' : p === 'low' ? 'Low' : 'Normal');
 
-function initials(name: string | null | undefined) {
-  if (!name) return '?';
-  return name.trim().split(/\s+/).slice(0, 2).map((p) => p[0]?.toUpperCase() ?? '').join('') || '?';
+function initials(name: string) {
+  const parts = name.trim().split(/\s+/).slice(0, 2);
+  return parts.map((p) => p[0]?.toUpperCase() ?? '').join('') || '?';
 }
 
 function ownerName(row: Item) {
@@ -89,17 +91,17 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 export default function App() {
   const { token } = theme.useToken();
   const avatarPalettes = useMemo(() => [
-    { bg: token.colorPrimaryBg, fg: token.colorPrimaryText },
-    { bg: token.colorInfoBg, fg: token.colorInfoText },
-    { bg: token.colorSuccessBg, fg: token.colorSuccessText },
-    { bg: token.colorWarningBg, fg: token.colorWarningText },
-    { bg: token.colorFillSecondary, fg: token.colorText },
+    { bg: token.colorPrimary, fg: token.colorWhite },
+    { bg: token.colorInfo, fg: token.colorWhite },
+    { bg: token.colorSuccess, fg: token.colorWhite },
+    { bg: token.colorWarning, fg: token.colorWhite },
+    { bg: token.colorPrimaryActive, fg: token.colorWhite },
   ], [token]);
   const phone = !Grid.useBreakpoint().md;
   const shellUser = useUser();
   const pad = phone ? 0 : 8;
 
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('open');
+  const [statusFilter, setStatusFilter] = useState<'open' | 'done' | 'all'>('open');
   const [ownerFilter, setOwnerFilter] = useState<'mine' | 'all'>('all');
   const [priorityFilter, setPriorityFilter] = useState<Priority | 'all'>('all');
   const [search, setSearch] = useState('');
@@ -108,6 +110,7 @@ export default function App() {
   const [pick, setPick] = useState<Item | null>(null);
   const [draft, setDraft] = useState<Partial<Item>>({});
   const [quickTitle, setQuickTitle] = useState('');
+  const [sampleBusy, setSampleBusy] = useState(false);
   const quickRef = useRef<InputRef>(null);
 
   const summary = useQuery<Summary>('item_summary');
@@ -118,18 +121,19 @@ export default function App() {
   const create = useAction('create_item');
   const update = useAction('update_item');
   const deleteItem = useAction('delete_item');
-  const loadSample = useAction('load_sample_data');
+  const addSample = useAction('add_sample_item');
   const removeSample = useAction('remove_sample_data');
 
   const meId = caps.rows[0]?.user_id ?? shellUser?.id;
   const canManageSamples = !!caps.rows[0]?.can_manage_samples;
   const stats = summary.rows[0] ?? { open: 0, overdue: 0, due_this_week: 0, done_this_week: 0, done: 0 };
-  const busy = create.loading || update.loading || deleteItem.loading || loadSample.loading || removeSample.loading;
+  const busy = create.loading || update.loading || deleteItem.loading || sampleBusy || removeSample.loading;
   const hasSample = items.rows.some((r) => r.sample);
   const dirty = pick && Object.keys(draft).length > 0;
   const scopeLine = stats.open + ' open · ' + stats.overdue + ' overdue';
-  const readOnlyPick = pick?.sample && !pick.owner_id;
-  const canEditPick = pick && pick.owner_id === meId;
+
+  const canChangeRow = (row: Item) => (row.sample ? canManageSamples : row.owner_id === meId);
+  const canEditPanel = pick && (pick.sample ? canManageSamples : pick.owner_id === meId);
 
   const refresh = () => { summary.refetch(); items.refetch(); caps.refetch(); };
 
@@ -165,7 +169,7 @@ export default function App() {
 
   useEffect(() => { if (pick) setDraft({}); }, [pick?.id]);
 
-  const openRow = (row: Item) => setPick(row);
+  const focusNew = () => quickRef.current?.focus();
   const quickAdd = async () => {
     const t = quickTitle.trim();
     if (!t || !(await saveWrite(() => create.run({ title: t }), 'Item added'))) return;
@@ -173,7 +177,35 @@ export default function App() {
     setStatusFilter('open');
   };
 
+  const loadSamples = async () => {
+    if (sampleBusy || hasSample) return;
+    setSampleBusy(true);
+    try {
+      for (let i = 0; i < sampleItems.length; i += 5) {
+        const batch = sampleItems.slice(i, i + 5);
+        for (const row of batch) {
+          await addSample.run({
+            title: row.title,
+            notes: row.notes,
+            status: row.status,
+            priority: row.priority,
+            due: dueFromDays(row.dueDays),
+            owner_display_name: row.owner_display_name,
+            updated_at: updatedAtHoursAgo(row.updatedHoursAgo),
+          });
+        }
+      }
+      toast('Sample data loaded');
+      refresh();
+    } catch (e) {
+      toast((e as Error).message, 'error');
+    } finally {
+      setSampleBusy(false);
+    }
+  };
+
   const toggleDone = async (row: Item, checked: boolean) => {
+    if (!canChangeRow(row)) return;
     const status: Status = checked ? 'done' : 'open';
     if (await saveWrite(() => update.run({ id: row.id, status }), checked ? 'Marked done' : 'Reopened') && pick?.id === row.id) {
       setPick({ ...row, status });
@@ -181,7 +213,7 @@ export default function App() {
   };
 
   const savePanel = async () => {
-    if (!pick || !dirty) return;
+    if (!pick || !dirty || !canEditPanel) return;
     const patch: Record<string, unknown> = { id: pick.id };
     (['title', 'notes', 'status', 'priority', 'due', 'owner_id'] as const).forEach((k) => {
       if (draft[k] !== undefined && draft[k] !== pick[k]) patch[k] = draft[k] ?? null;
@@ -192,18 +224,13 @@ export default function App() {
   };
 
   const remove = async () => {
-    if (!pick || !(await saveWrite(() => deleteItem.run({ id: pick.id }), 'Deleted'))) return;
+    if (!pick || !canEditPanel || !(await saveWrite(() => deleteItem.run({ id: pick.id }), 'Deleted'))) return;
     setPick(null);
     setDraft({});
   };
 
   const panelVal = <K extends keyof Item>(key: K, fallback: Item[K]) => (draft[key] !== undefined ? draft[key] as Item[K] : fallback);
-  const avatarFor = (name: string) => {
-    let n = 0;
-    for (let i = 0; i < name.length; i++) n += name.charCodeAt(i);
-    const p = avatarPalettes[n % avatarPalettes.length];
-    return { bg: p.bg, fg: p.fg };
-  };
+  const avatarFor = (name: string) => avatarPalettes[[...name].reduce((n, c) => n + c.charCodeAt(0), 0) % avatarPalettes.length];
 
   const error = items.error ?? summary.error ?? caps.error;
   if (error) {
@@ -226,23 +253,15 @@ export default function App() {
 
   const columns: ColumnsType<Item> = [
     {
-      title: '', width: 40, fixed: 'left',
+      title: '', width: 40,
       render: (_, row) => (
-        <Checkbox
-          checked={row.status === 'done'}
-          disabled={busy || (row.sample && !row.owner_id)}
-          aria-label={row.status === 'done' ? 'Mark not done' : 'Mark done'}
-          onClick={(e) => e.stopPropagation()}
-          onChange={(e) => toggleDone(row, e.target.checked)}
-        />
+        <Checkbox checked={row.status === 'done'} disabled={busy || !canChangeRow(row)} aria-label="Mark done"
+          onClick={(e) => e.stopPropagation()} onChange={(e) => toggleDone(row, e.target.checked)} />
       ),
     },
+    { title: 'Title', key: 'title', dataIndex: 'title', minWidth: 240, ellipsis: true, sorter: true, render: (t: string) => <span title={t}>{t}</span> },
     {
-      title: 'Title', key: 'title', dataIndex: 'title', minWidth: 240, ellipsis: true, sorter: true,
-      render: (t: string) => <span title={t}>{t}</span>,
-    },
-    {
-      title: 'Priority', key: 'priority', dataIndex: 'priority', width: 80, sorter: true,
+      title: 'Priority', key: 'priority', dataIndex: 'priority', width: 76, sorter: true,
       render: (p: Priority) => (
         <Space size={4}>
           {p === 'high' ? <FlagFilled style={{ fontSize: 11, color: token.colorTextSecondary }} /> : null}
@@ -251,7 +270,7 @@ export default function App() {
       ),
     },
     {
-      title: 'Owner', dataIndex: 'owner', width: 130, ellipsis: true,
+      title: 'Owner', dataIndex: 'owner', width: 120, ellipsis: true,
       render: (_: string, row) => {
         const name = ownerName(row);
         const av = avatarFor(name);
@@ -263,16 +282,10 @@ export default function App() {
         );
       },
     },
+    { title: 'Due', key: 'due', dataIndex: 'due', width: 92, sorter: true, align: 'right', render: (due: string | null) => <DueCell due={due} /> },
+    { title: 'Status', dataIndex: 'status', width: 100, render: (s: Status) => { const t = statusTag(s); return <Tag color={t.color} style={{ margin: 0 }}>{t.label}</Tag>; } },
     {
-      title: 'Due', key: 'due', dataIndex: 'due', width: 96, sorter: true, align: 'right',
-      render: (due: string | null) => <DueCell due={due} />,
-    },
-    {
-      title: 'Status', dataIndex: 'status', width: 104,
-      render: (s: Status) => { const t = statusTag(s); return <Tag color={t.color} style={{ margin: 0 }}>{t.label}</Tag>; },
-    },
-    {
-      title: 'Updated', key: 'updated_at', dataIndex: 'updated_at', width: 72, sorter: true, align: 'right',
+      title: 'Updated', key: 'updated_at', dataIndex: 'updated_at', width: 68, sorter: true, align: 'right',
       render: (ts: string) => {
         const u = updatedShort(ts);
         return <span title={u.title} style={{ fontVariantNumeric: 'tabular-nums', color: token.colorTextSecondary, fontSize: 12 }}>{u.text}</span>;
@@ -280,102 +293,92 @@ export default function App() {
     },
   ];
 
-  const detailBody = pick && (
-    <>
-      <div style={{ flex: 1, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: token.marginMD }}>
-        <Field label="Title">
-          <Input value={panelVal('title', pick.title)} maxLength={200} disabled={busy || readOnlyPick} size={phone ? 'large' : 'middle'}
-            onChange={(e) => setDraft((d) => ({ ...d, title: e.target.value }))} />
-        </Field>
-        <Field label="Notes">
-          <Input.TextArea rows={4} maxLength={4000} disabled={busy || readOnlyPick} size={phone ? 'large' : 'middle'}
-            value={panelVal('notes', pick.notes) ?? ''} onChange={(e) => setDraft((d) => ({ ...d, notes: e.target.value || null }))} />
-        </Field>
-        <Flex gap={token.marginSM}>
-          <div style={{ flex: 1 }}>
-            <Field label="Status">
-              <Select style={{ width: '100%' }} disabled={busy || readOnlyPick} value={panelVal('status', pick.status)}
-                onChange={(v) => setDraft((d) => ({ ...d, status: v }))}
-                options={(['open', 'in_progress', 'done'] as Status[]).map((v) => ({ value: v, label: statusTag(v).label }))} />
-            </Field>
-          </div>
-          <div style={{ flex: 1 }}>
-            <Field label="Priority">
-              <Select style={{ width: '100%' }} disabled={busy || readOnlyPick} value={panelVal('priority', pick.priority)}
-                onChange={(v) => setDraft((d) => ({ ...d, priority: v }))}
-                options={(['high', 'normal', 'low'] as Priority[]).map((v) => ({ value: v, label: priorityLabel(v) }))} />
-            </Field>
-          </div>
-        </Flex>
-        <Field label="Owner">
-          <Select style={{ width: '100%' }} showSearch optionFilterProp="label" disabled={busy || readOnlyPick || !canEditPick}
-            value={panelVal('owner_id', pick.owner_id) ?? undefined} placeholder={ownerName(pick)}
-            onChange={(v) => setDraft((d) => ({ ...d, owner_id: v }))}
-            options={people.rows.map((p) => ({ value: p.id, label: p.name ?? p.id }))} />
-        </Field>
-        <Field label="Due">
-          <DatePicker style={{ width: '100%' }} allowClear disabled={busy || readOnlyPick} size={phone ? 'large' : 'middle'}
-            format={(v) => formatDate(v.format('YYYY-MM-DD'))}
-            value={panelVal('due', pick.due) ? dayjs(panelVal('due', pick.due) as string) : null}
-            onChange={(d) => setDraft((dr) => ({ ...dr, due: d ? d.format('YYYY-MM-DD') : null }))} />
-        </Field>
-        {readOnlyPick ? <Typography.Text type="secondary">Sample rows are read-only.</Typography.Text> : null}
-        {!readOnlyPick && pick.owner_id && pick.owner_id !== meId ? <Typography.Text type="secondary">Only the owner can edit.</Typography.Text> : null}
-      </div>
-      <Flex justify="space-between" align="center" style={{ paddingTop: token.paddingMD, borderTop: '1px solid ' + token.colorBorder }}>
-        <Button type="primary" disabled={!dirty || busy || !canEditPick} loading={update.loading} onClick={savePanel}>Save</Button>
-        <Popconfirm title="Delete this item?" onConfirm={remove} disabled={busy || !canEditPick}>
-          <Button type="link" danger disabled={busy || !canEditPick} style={{ paddingInline: 4 }}>Delete</Button>
-        </Popconfirm>
+  const panelFields = pick && (
+    <div style={{ flex: 1, minHeight: 0, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: GAP }}>
+      <Field label="Title">
+        <Input value={panelVal('title', pick.title)} maxLength={200} disabled={busy || !canEditPanel} size={phone ? 'large' : 'middle'}
+          onChange={(e) => setDraft((d) => ({ ...d, title: e.target.value }))} />
+      </Field>
+      <Field label="Notes">
+        <Input.TextArea rows={4} maxLength={4000} disabled={busy || !canEditPanel} size={phone ? 'large' : 'middle'}
+          value={panelVal('notes', pick.notes) ?? ''} onChange={(e) => setDraft((d) => ({ ...d, notes: e.target.value || null }))} />
+      </Field>
+      <Flex gap={GAP}>
+        <div style={{ flex: 1 }}>
+          <Field label="Status">
+            <Select style={{ width: '100%' }} disabled={busy || !canEditPanel} value={panelVal('status', pick.status)}
+              onChange={(v) => setDraft((d) => ({ ...d, status: v }))}
+              options={(['open', 'in_progress', 'done'] as Status[]).map((v) => ({ value: v, label: statusTag(v).label }))} />
+          </Field>
+        </div>
+        <div style={{ flex: 1 }}>
+          <Field label="Priority">
+            <Select style={{ width: '100%' }} disabled={busy || !canEditPanel} value={panelVal('priority', pick.priority)}
+              onChange={(v) => setDraft((d) => ({ ...d, priority: v }))}
+              options={(['high', 'normal', 'low'] as Priority[]).map((v) => ({ value: v, label: priorityLabel(v) }))} />
+          </Field>
+        </div>
       </Flex>
-    </>
+      <Field label="Owner">
+        <Select style={{ width: '100%' }} showSearch optionFilterProp="label" disabled={busy || !canEditPanel}
+          value={panelVal('owner_id', pick.owner_id) ?? undefined} placeholder={ownerName(pick)}
+          onChange={(v) => setDraft((d) => ({ ...d, owner_id: v }))}
+          options={people.rows.map((p) => ({ value: p.id, label: p.name ?? p.id }))} />
+      </Field>
+      <Field label="Due">
+        <DatePicker style={{ width: '100%' }} allowClear disabled={busy || !canEditPanel} size={phone ? 'large' : 'middle'}
+          format={(v) => formatDate(v.format('YYYY-MM-DD'))}
+          value={panelVal('due', pick.due) ? dayjs(panelVal('due', pick.due) as string) : null}
+          onChange={(d) => setDraft((dr) => ({ ...dr, due: d ? d.format('YYYY-MM-DD') : null }))} />
+      </Field>
+    </div>
+  );
+
+  const panelFooter = pick && (
+    <Flex justify="space-between" align="center" style={{ flexShrink: 0, paddingTop: GAP, borderTop: '1px solid ' + token.colorBorder }}>
+      <Button type="primary" disabled={!dirty || busy || !canEditPanel} loading={update.loading} onClick={savePanel}>Save</Button>
+      <Popconfirm title="Delete this item?" onConfirm={remove} disabled={busy || !canEditPanel}>
+        <Button type="link" danger disabled={busy || !canEditPanel} style={{ paddingInline: 4 }}>Delete</Button>
+      </Popconfirm>
+    </Flex>
   );
 
   const detail = pick && (
     <div style={{
       width: phone ? '100%' : PANEL_W, flexShrink: 0, borderLeft: phone ? undefined : '1px solid ' + token.colorBorder,
-      paddingLeft: phone ? 0 : token.paddingMD, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden',
-      height: '100%',
+      paddingLeft: phone ? 0 : GAP, display: 'flex', flexDirection: 'column', minHeight: 0, height: '100%',
     }}>
-      <Flex align="center" gap={token.marginSM} style={{ marginBottom: token.marginMD, flexShrink: 0 }}>
+      <Flex align="center" gap={GAP} style={{ marginBottom: GAP, flexShrink: 0 }}>
         {phone ? <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => setPick(null)} aria-label="Back">Back</Button> : null}
         <Typography.Text strong ellipsis style={{ flex: 1 }}>{panelVal('title', pick.title)}</Typography.Text>
         {pick.sample ? <Tag>Sample</Tag> : null}
       </Flex>
-      {detailBody}
+      {panelFields}
+      {panelFooter}
     </div>
   );
 
-  const toolbar = (
-    <Flex gap={token.marginSM} wrap={!phone} align="center" style={{ marginBottom: phone ? 8 : token.marginSM, flexShrink: 0 }}>
-      <Input prefix={<SearchOutlined />} placeholder="Search" aria-label="Search" allowClear value={search}
-        onChange={(e) => setSearch(e.target.value)} style={{ width: phone ? '100%' : 200 }} size={phone ? 'middle' : 'middle'} />
-      <div style={{
-        display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, width: phone ? '100%' : 'auto', minWidth: phone ? undefined : 360,
-      }}>
-        <Select aria-label="Status" value={statusFilter} onChange={setStatusFilter} size={phone ? 'middle' : 'middle'}
-          options={[{ value: 'open', label: 'Open' }, { value: 'done', label: 'Done' }, { value: 'all', label: 'All' }]} />
-        <Select aria-label="Owner" value={ownerFilter} onChange={setOwnerFilter}
-          options={[{ value: 'all', label: 'Everyone' }, { value: 'mine', label: 'Mine' }]} />
-        <Select aria-label="Priority" value={priorityFilter} onChange={setPriorityFilter}
-          options={[{ value: 'all', label: 'All' }, { value: 'high', label: 'High' }, { value: 'normal', label: 'Normal' }, { value: 'low', label: 'Low' }]} />
+  const titleRow = (
+    <Flex justify="space-between" align={phone ? 'center' : 'flex-start'} gap={GAP} style={{ flexShrink: 0, marginBottom: GAP }}>
+      <div style={{ minWidth: 0 }}>
+        <Typography.Title level={4} style={{ margin: 0 }}>{{name}}</Typography.Title>
+        <Typography.Text type="secondary">{scopeLine}</Typography.Text>
       </div>
-      {phone ? (
-        <Input ref={quickRef} placeholder="Quick add" aria-label="Quick add" maxLength={200} value={quickTitle} size="large"
-          onChange={(e) => setQuickTitle(e.target.value)} onPressEnter={quickAdd}
-          suffix={<Button type="text" icon={<PlusOutlined />} loading={create.loading} onClick={quickAdd} aria-label="Add" />} />
-      ) : null}
+      <Button type="primary" size={phone ? 'large' : 'middle'} icon={<PlusOutlined />} onClick={focusNew}>New item</Button>
     </Flex>
   );
 
+  const sampleBar = hasSample ? (
+    <Alert type="info" showIcon style={{ marginBottom: GAP, flexShrink: 0 }} message="Sample data"
+      action={canManageSamples ? (
+        <Popconfirm title="Remove all sample items?" onConfirm={() => saveWrite(() => removeSample.run({}), 'Sample data removed')}>
+          <Button size="small" loading={removeSample.loading}>Remove</Button>
+        </Popconfirm>
+      ) : undefined} />
+  ) : null;
+
   const summaryGrid = (
-    <div style={{
-      display: 'grid',
-      gridTemplateColumns: phone ? 'repeat(2, 1fr)' : 'repeat(4, 1fr)',
-      gap: phone ? 6 : token.marginSM,
-      marginBottom: phone ? 8 : token.marginMD,
-      flexShrink: 0,
-    }}>
+    <div style={{ display: 'grid', gridTemplateColumns: phone ? 'repeat(2, 1fr)' : 'repeat(4, 1fr)', gap: GAP, marginBottom: GAP, flexShrink: 0 }}>
       {[
         { label: 'Open', value: stats.open, hint: stats.overdue ? stats.overdue + ' overdue' : 'Active' },
         { label: 'Overdue', value: stats.overdue, hint: 'Past due' },
@@ -391,14 +394,37 @@ export default function App() {
     </div>
   );
 
+  const toolbar = (
+    <Flex gap={GAP} wrap={!phone} align="center" style={{ marginBottom: GAP, flexShrink: 0 }}>
+      <Input prefix={<SearchOutlined />} placeholder="Search" aria-label="Search" allowClear value={search}
+        onChange={(e) => setSearch(e.target.value)} style={{ width: phone ? '100%' : 200 }} />
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6, width: phone ? '100%' : 380 }}>
+        <Select aria-label="Status" value={statusFilter} onChange={setStatusFilter} options={[
+          { value: 'open', label: 'Open' }, { value: 'done', label: 'Done' }, { value: 'all', label: 'All statuses' },
+        ]} />
+        <Select aria-label="Owner" value={ownerFilter} onChange={setOwnerFilter} options={[
+          { value: 'all', label: 'Everyone' }, { value: 'mine', label: 'Mine' },
+        ]} />
+        <Select aria-label="Priority" value={priorityFilter} onChange={setPriorityFilter} options={[
+          { value: 'all', label: 'All priorities' }, { value: 'high', label: 'High' }, { value: 'normal', label: 'Normal' }, { value: 'low', label: 'Low' },
+        ]} />
+      </div>
+      {phone ? (
+        <Input ref={quickRef} placeholder="Quick add" aria-label="Quick add" maxLength={200} value={quickTitle} size="large"
+          onChange={(e) => setQuickTitle(e.target.value)} onPressEnter={quickAdd}
+          suffix={<Button type="text" icon={<PlusOutlined />} loading={create.loading} onClick={quickAdd} aria-label="Add" />} />
+      ) : null}
+    </Flex>
+  );
+
   const listBody = items.loading && !items.rows.length ? (
     <Skeleton active paragraph={{ rows: 8 }} />
   ) : !filtered.length ? (
     <Empty description="No work items">
       <Space direction="vertical">
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => quickRef.current?.focus()}>Add item</Button>
+        <Button type="primary" icon={<PlusOutlined />} onClick={focusNew}>New item</Button>
         {canManageSamples && !hasSample ? (
-          <Button type="link" loading={loadSample.loading} onClick={() => saveWrite(() => loadSample.run({}), 'Sample data loaded')}>Load sample data</Button>
+          <Button type="link" loading={sampleBusy} onClick={loadSamples}>Load sample data</Button>
         ) : null}
       </Space>
     </Empty>
@@ -406,17 +432,13 @@ export default function App() {
     <List
       dataSource={filtered}
       rowKey="id"
-      style={{ overflow: 'auto', flex: 1 }}
+      style={{ flex: 1, minHeight: 0, overflow: 'auto' }}
       renderItem={(row) => {
         const p = dueParts(row.due);
         const st = statusTag(row.status);
         return (
-          <List.Item
-            onClick={() => openRow(row)}
-            onKeyDown={(e) => { if (e.key === 'Enter') openRow(row); }}
-            tabIndex={0}
-            style={{ cursor: 'pointer', minHeight: ROW_H, paddingBlock: 8, background: pick?.id === row.id ? token.colorPrimaryBg : undefined }}
-          >
+          <List.Item onClick={() => setPick(row)} onKeyDown={(e) => { if (e.key === 'Enter') setPick(row); }} tabIndex={0}
+            style={{ cursor: 'pointer', minHeight: ROW_H, paddingBlock: 8, background: pick?.id === row.id ? token.colorPrimaryBg : undefined }}>
             <div style={{ width: '100%' }}>
               <Flex justify="space-between" gap={8}><Typography.Text ellipsis strong>{row.title}</Typography.Text><Tag color={st.color} style={{ margin: 0 }}>{st.label}</Tag></Flex>
               <Typography.Text type="secondary" style={{ fontSize: 12 }}>{ownerName(row)}{p.line !== '—' ? ' · ' + p.line : ''}</Typography.Text>
@@ -426,73 +448,49 @@ export default function App() {
       }}
     />
   ) : (
-    <Table
-      size="small"
-      rowKey="id"
-      tableLayout="fixed"
-      columns={columns}
-      dataSource={filtered}
-      pagination={false}
-      sticky
-      scroll={{ y: 'calc(100vh - 280px)', x: 'max-content' }}
-      onChange={(_, __, sorter) => {
-        const s = Array.isArray(sorter) ? sorter[0] : sorter;
-        if (!s?.columnKey && !s?.field) return;
-        setSortKey((s.columnKey ?? s.field) as SortKey);
-        setSortDesc(s.order === 'descend');
-      }}
-      onRow={(row) => ({
-        onClick: () => openRow(row),
-        onKeyDown: (e) => { if (e.key === 'Enter') openRow(row); },
-        tabIndex: 0,
-        style: { cursor: 'pointer', height: ROW_H, background: pick?.id === row.id ? token.colorPrimaryBg : undefined },
-      })}
-      footer={items.rows.length === LIMIT ? () => 'Showing the first ' + LIMIT + ' items' : undefined}
-      summary={() => (
-        <Table.Summary fixed="top">
-          <Table.Summary.Row>
-            <Table.Summary.Cell index={0} colSpan={columns.length}>
-              <Input ref={quickRef} variant="borderless" placeholder="Quick add — press Enter" maxLength={200} value={quickTitle}
-                onChange={(e) => setQuickTitle(e.target.value)} onPressEnter={quickAdd}
-                suffix={<Button type="text" size="small" icon={<PlusOutlined />} loading={create.loading} onClick={quickAdd} />} />
-            </Table.Summary.Cell>
-          </Table.Summary.Row>
-        </Table.Summary>
-      )}
-    />
+    <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+      <Table size="small" rowKey="id" tableLayout="fixed" columns={columns} dataSource={filtered} pagination={false} sticky
+        onChange={(_, __, sorter) => {
+          const s = Array.isArray(sorter) ? sorter[0] : sorter;
+          if (!s?.columnKey && !s?.field) return;
+          setSortKey((s.columnKey ?? s.field) as SortKey);
+          setSortDesc(s.order === 'descend');
+        }}
+        onRow={(row) => ({
+          onClick: () => setPick(row),
+          onKeyDown: (e) => { if (e.key === 'Enter') setPick(row); },
+          tabIndex: 0,
+          style: { cursor: 'pointer', height: ROW_H, background: pick?.id === row.id ? token.colorPrimaryBg : undefined },
+        })}
+        summary={() => (
+          <Table.Summary fixed="top">
+            <Table.Summary.Row>
+              <Table.Summary.Cell index={0} colSpan={columns.length}>
+                <Input ref={quickRef} variant="borderless" placeholder="Quick add — press Enter" maxLength={200} value={quickTitle}
+                  onChange={(e) => setQuickTitle(e.target.value)} onPressEnter={quickAdd}
+                  suffix={<Button type="text" size="small" icon={<PlusOutlined />} loading={create.loading} onClick={quickAdd} />} />
+              </Table.Summary.Cell>
+            </Table.Summary.Row>
+          </Table.Summary>
+        )}
+      />
+    </div>
   );
 
+  const shellStyle = { display: 'flex', flexDirection: 'column' as const, height: SHELL_H, minHeight: 0, padding: pad, boxSizing: 'border-box' as const };
+
   if (phone && pick) {
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', padding: pad, boxSizing: 'border-box' }}>
-        {detail}
-      </div>
-    );
+    return <div style={shellStyle}>{detail}</div>;
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', padding: pad, boxSizing: 'border-box' }}>
-      <Flex justify="space-between" align="center" style={{ marginBottom: phone ? 8 : token.marginSM, flexShrink: 0 }}>
-        <div>
-          <Typography.Title level={4} style={{ margin: 0 }}>{{name}}</Typography.Title>
-          <Typography.Text type="secondary">{scopeLine}</Typography.Text>
-        </div>
-      </Flex>
-
-      {hasSample ? (
-        <Alert type="info" showIcon style={{ marginBottom: 8, flexShrink: 0 }} message="Sample data"
-          action={canManageSamples ? (
-            <Popconfirm title="Remove all sample items?" onConfirm={() => saveWrite(() => removeSample.run({}), 'Sample data removed')}>
-              <Button size="small" loading={removeSample.loading}>Remove</Button>
-            </Popconfirm>
-          ) : undefined} />
-      ) : null}
-
+    <div style={shellStyle}>
+      {titleRow}
+      {sampleBar}
       {summaryGrid}
       {toolbar}
-
-      <Flex gap={token.marginMD} style={{ flex: 1, minHeight: 0, height: '100%' }}>
-        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0, overflow: 'hidden' }}>{listBody}</div>
+      <Flex gap={GAP} style={{ flex: 1, minHeight: 0 }}>
+        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0 }}>{listBody}</div>
         {!phone && (pick ? detail : (
           <Flex align="center" justify="center" style={{ width: PANEL_W, color: token.colorTextSecondary, borderLeft: '1px solid ' + token.colorBorder, flexShrink: 0 }}>Select an item</Flex>
         ))}
