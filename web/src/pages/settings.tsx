@@ -6,8 +6,8 @@ import type { Branding } from '../branding';
 import { I } from '../icons';
 import { useShell } from '../shell';
 import { useDebug } from '../debug';
-import i18n from '../i18n';
-import { LOCALE_LABELS, type Locale } from '../locale';
+import i18n, { activeLocale } from '../i18n';
+import { LOCALE_LABELS, formatDate, type Locale } from '../locale';
 import { parseSSOEmailDomains } from '../ssoDomains';
 import { Cli, PageH, Seg, ShellErr, ShellLoading, Switch, ago, fmtDate, useToast } from '../util';
 import { SettingsLayout } from '../settings/layout';
@@ -1349,6 +1349,8 @@ type TelemetryView = {
   interval_hours: number;
   installation_id: string;
   last_sent_at?: string;
+  last_attempt_at?: string;
+  last_error: string;
   last_status: string;
   next_run_at?: string;
   payload: unknown;
@@ -1376,28 +1378,51 @@ function Telemetry() {
       setBusy(false);
     }
   };
-  const status = view.enabled ? 'On' : envOff ? `Off · ${view.disabled_by === 'DO_NOT_TRACK' ? 'DO_NOT_TRACK=1' : 'FLUTICS_TELEMETRY=off'}` : 'Off';
+  const failing = view.enabled && !!view.last_error;
+  const nextTry = view.next_run_at ? formatDate(view.next_run_at, activeLocale(), { dateStyle: 'medium', timeStyle: 'short' }) : '';
+  const status = failing
+    ? i18n.t('Failing')
+    : view.enabled
+      ? 'On'
+      : envOff
+        ? `Off · ${view.disabled_by === 'DO_NOT_TRACK' ? 'DO_NOT_TRACK=1' : 'FLUTICS_TELEMETRY=off'}`
+        : 'Off';
+  const lastAttemptLabel = view.last_error
+    ? view.last_error
+    : view.last_attempt_at
+      ? i18n.t('succeeded')
+      : '';
   return (
     <div className="panel" style={{ maxWidth: 620 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <h3>{i18n.t('Telemetry')}</h3>
-        <span className={'tg ' + (view.enabled ? 'g' : '')}>{status}</span>
+        <span className={'tg ' + (failing ? 'r' : view.enabled ? 'g' : '')}>{status}</span>
       </div>
       <p className="ds">{i18n.t('Anonymous, aggregate usage report sent once a day by one instance')}</p>
+      {failing && view.next_run_at && (
+        <p role="alert" style={{ margin: '8px 0', color: 'var(--red)' }}>
+          {i18n.t('The last report failed ({{status}}). Flutics keeps working; it will try again at {{time}}.', {
+            status: view.last_error,
+            time: nextTry,
+          })}
+        </p>
+      )}
       <dl className="kv" style={{ margin: '12px 0' }}>
         <dt>{i18n.t('Endpoint')}</dt>
-        <dd className="mono">{view.endpoint}</dd>
+        <dd className="mono" style={{ overflowWrap: 'anywhere' }}>{view.endpoint}</dd>
         <dt>Installation ID</dt>
         <dd className="mono">{view.installation_id}</dd>
-        <dt>Last sent</dt>
+        <dt>{i18n.t('Last successful report')}</dt>
+        <dd>{view.last_sent_at ? ago(view.last_sent_at) : 'Never'}</dd>
+        <dt>{i18n.t('Last attempt')}</dt>
         <dd>
-          {view.last_sent_at ? ago(view.last_sent_at) : 'Never'}
-          {view.last_status ? <span className="sub"> · {view.last_status}</span> : null}
+          {view.last_attempt_at ? ago(view.last_attempt_at) + (lastAttemptLabel ? ' · ' : '') : lastAttemptLabel ? '' : 'Never'}
+          {lastAttemptLabel ? <span className="sub" style={view.last_error ? { color: 'var(--red)' } : undefined}>{lastAttemptLabel}</span> : null}
         </dd>
         {view.enabled && view.next_run_at && (
           <>
-            <dt>Next report</dt>
-            <dd>{fmtDate(view.next_run_at)}</dd>
+            <dt>{failing ? i18n.t('Next try') : i18n.t('Next report')}</dt>
+            <dd>{nextTry}</dd>
           </>
         )}
       </dl>

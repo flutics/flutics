@@ -6,6 +6,7 @@
 - **npm:** `@flutics/sdk` on npm (types only); the Flutics server still provides the runtime SDK via the import map. Optional `npm i -D @flutics/sdk` for editors; `flutics init` continues to write the same types in `src/flutics-env.d.ts`.
 - **Ops:** soak mode for the native load test.
 - **CLI:** the starter app and the `approvals`, `dashboard` and `inbox` templates are complete apps: search, filters and sorting, a detail panel beside the list, a phone layout, and a history in approvals. New apps still open empty; **Load sample data** adds marked rows that **Remove** deletes in one step.
+- **Telemetry:** a failed report is tried again about an hour later, up to three times, then daily; Settings shows last attempt, next try and a failing state, with at most one log warning per day per installation.
 
 ### Fixed
 - **Docs:** the skills and plans no longer say that nothing runs an action on a timer (`schedules:` does), and the app-builder skill says where the types of `@flutics/sdk` are.

@@ -1787,7 +1787,10 @@ The collector rejects payloads with unknown fields.
 **When.** One report `FLUTICS_TELEMETRY_DELAY` (5 min) after startup, then every
 `FLUTICS_TELEMETRY_INTERVAL` (24 h) with up to an hour of jitter. Only one
 instance per cluster sends (a `flutics.jobs` claim). Requests time out after 10 s
-and never block anything; failures are logged at debug level.
+and never block anything. After a failed attempt Flutics retries about once an
+hour for the first three failures, then waits for the normal daily schedule until
+a report succeeds. Instance admins see the last attempt, the next try and any
+error in Settings > Telemetry; at most one warning per day is written to the log.
 
 ## Software updates (self-hosted)
 
