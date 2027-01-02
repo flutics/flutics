@@ -124,7 +124,7 @@ Postgres), that page shows how to create the app roles from the dump **before**
 ## Scaling out
 
 Any number of `flutics-server` instances can share one database
-([README, Scaling out](../../README.md#scaling-out)):
+([Architecture, Scaling out](../architecture.md#scaling-out)):
 
 | Requirement | Why |
 |---|---|
@@ -141,7 +141,7 @@ period), settings changes (`LISTEN/NOTIFY` plus a 30 s poll) and migrations
 
 ## Secret rotation
 
-See the [README secret rotation runbook](../../README.md#secret-rotation). On
+See the [secret rotation runbook](../operations.md#secret-rotation). On
 every instance during overlap:
 
 | Step | Action |

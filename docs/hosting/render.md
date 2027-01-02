@@ -42,7 +42,7 @@ default hostnames are already different sites.
 
 Step-by-step Blueprint setup (Cursor Origin git credentials, `FLUTICS_SEED_PASSWORD`,
 migrations, smoke test) lives in the README section
-[Deploy on Render](../../README.md#deploy-on-render). Summary:
+[Deploy on Render](../development.md#deploy-on-render). Summary:
 
 1. **New → Blueprint** from [`render.yaml`](../../render.yaml) with Origin connected
    (see comments at the top of `render.yaml`).
