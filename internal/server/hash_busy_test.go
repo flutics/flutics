@@ -14,7 +14,7 @@ import (
 // noHashSlots makes every password operation busy.
 func noHashSlots(t *testing.T) {
 	t.Helper()
-	t.Cleanup(func() { auth.SetHashLimit(2, 3*time.Second) })
+	t.Cleanup(func() { auth.SetHashLimit(2, 10*time.Second) })
 	auth.SetHashLimit(0, 50*time.Millisecond)
 }
 

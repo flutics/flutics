@@ -246,7 +246,7 @@ func run(cfg config.Config, migrateOnly, purgeCount, repairOnly, resealOnly, boo
 	bus := svc.InitEvents(q)
 	bus.Log = log
 	hashSlots := auth.HashSlots(cgroup.MemoryCap())
-	auth.SetHashLimit(hashSlots, 3*time.Second)
+	auth.SetHashLimit(hashSlots, 10*time.Second)
 	log.Info("password hash concurrency", "slots", hashSlots)
 	var seedErr error
 	if err := db.WithLock(boot, p, db.LockBootstrap, func(*pgxpool.Conn) error {
