@@ -159,5 +159,3 @@ var wsSlugRe = regexp.MustCompile(`^[a-z][a-z0-9-]{1,48}[a-z0-9]$`)
 func ValidWorkspaceSlug(slug string) bool {
 	return wsSlugRe.MatchString(slug)
 }
-
-var loadedAt sync.Map

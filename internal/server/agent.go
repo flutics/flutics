@@ -13,6 +13,14 @@ import (
 
 const agentToolsTTL = 15 * time.Second
 
+func purgeExpiredAgentTools(m map[string]agentToolsCacheEntry) {
+	for k, e := range m {
+		if time.Since(e.at) >= agentToolsTTL {
+			delete(m, k)
+		}
+	}
+}
+
 func agentScopes(p *Principal) []string {
 	if p == nil {
 		return nil
@@ -132,6 +140,7 @@ func (s *Server) agentRegistry(c *Ctx, useCache bool) ([]*agenttools.Tool, []age
 	if s.agentToolsCache == nil {
 		s.agentToolsCache = map[string]agentToolsCacheEntry{}
 	}
+	purgeExpiredAgentTools(s.agentToolsCache)
 	if len(s.agentToolsCache) >= 256 { // full: drop any one entry
 		for k := range s.agentToolsCache {
 			delete(s.agentToolsCache, k)
