@@ -142,7 +142,7 @@ async function appToken(sess) {
   return res.json.token;
 }
 
-function openStream(org, bearer) {
+function openStream(org, bearer, holdSec = HOLD_SEC) {
   const started = Date.now();
   return new Promise((resolve) => {
     const state = {
@@ -204,7 +204,7 @@ function openStream(org, bearer) {
         holdTimer = setTimeout(() => {
           intentionalClose = true;
           req.destroy();
-        }, HOLD_SEC * 1000);
+        }, holdSec * 1000);
         res.on('data', (chunk) => {
           buf += chunk.toString('utf8');
           const parts = buf.split('\n\n');
@@ -317,8 +317,49 @@ async function main() {
   let limitRefused = 0;
   let otherFail = 0;
 
+  const TOKEN_REFRESH_SEC = Math.max(60, parseInt(process.env.RT_TOKEN_REFRESH_SEC || '240', 10));
+  const longHold = HOLD_SEC > TOKEN_REFRESH_SEC;
+
+  async function holdOne(slot, delayMs) {
+    await new Promise((r) => setTimeout(r, delayMs));
+    const endAt = Date.now() + HOLD_SEC * 1000;
+    const agg = {
+      opened: false,
+      refused: null,
+      droppedEarly: 0,
+      events: 0,
+      openMs: null,
+      delays: [],
+    };
+    while (Date.now() < endAt) {
+      const sess = sessions.get(slot.email);
+      sess.bearer = await appToken(sess);
+      const sliceSec = Math.min(
+        TOKEN_REFRESH_SEC - 15,
+        Math.max(1, Math.ceil((endAt - Date.now()) / 1000)),
+      );
+      const st = await openStream(slot.org, sess.bearer, sliceSec);
+      if (st.refused) {
+        agg.refused = st.refused;
+        return agg;
+      }
+      if (st.opened) {
+        agg.opened = true;
+        if (agg.openMs == null && st.openMs != null) agg.openMs = st.openMs;
+        agg.events += st.events;
+        agg.delays.push(...(st.delays || []));
+      }
+      if (st.droppedEarly) {
+        agg.droppedEarly++;
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+    }
+    return agg;
+  }
+
   const opens = slots.map((slot, i) => {
     const delay = RAMP_SEC > 0 ? (i / N) * RAMP_SEC * 1000 : 0;
+    if (longHold) return holdOne(slot, delay);
     const { bearer } = sessions.get(slot.email);
     return new Promise((resolve) => {
       setTimeout(() => openStream(slot.org, bearer).then(resolve), delay);
@@ -341,15 +382,15 @@ async function main() {
           dead = true;
         }
       }
-      continue;
     }
     if (st.opened) {
       opened++;
       if (st.openMs != null) openMs.push(st.openMs);
       events += st.events;
-      if (st.droppedEarly) droppedEarly++;
       delays.push(...(st.delays || []));
-    } else otherFail++;
+    } else if (!st.refused) otherFail++;
+    if (typeof st.droppedEarly === 'number') droppedEarly += st.droppedEarly;
+    else if (st.droppedEarly) droppedEarly++;
   }
 
   clearInterval(pingTimer);

@@ -109,7 +109,7 @@ Each argument is one 60 s run with that many realtime streams. Percentiles leave
 
 - All 100 and 200 streams opened, and none dropped early. The spread between the two runs without streams is larger than any effect of the streams.
 - 15 s after the streams closed, the server was back at 29 open files and 22 database connections, the same as without streams, and one user could open 10 new streams (the per-user limit).
-- Server memory after each run was 497, 689, 762 and 1051 MiB. It also rose between the runs without streams, so these short runs do not separate streams from other load. A longer run is needed to rule out a leak.
+- Server memory after each run was 497, 689, 762 and 1051 MiB. It also rose between the runs without streams, so these short runs do not separate streams from other load. The cause was a leak, fixed after v1.17.1: see [Soak results](#soak-results).
 
 ### `contacts_list` before and after its index
 
@@ -137,7 +137,40 @@ With the 600 contacts per organization seeded here the index makes no measurable
 4. **Go client library:** optional `marketplace_kid` / `marketplace_signature` on publish, used by `publish-signed` (the CLI has no flag for it).
 5. **k6:** per-VU sessions, MCP `Accept` header.
 
+## Memory soak (native)
+
+Steady load for **60+ minutes** with **100** realtime streams held open (reconnecting before the **5 minute** app token expires). k6 uses the same 25-user minute profile for the full window; soak mode does **not** write per-request k6 JSON.
+
+Builds `cmd/flutics-server` with `-tags loadtest` only for this harness: loopback `net/http/pprof` and `/loadtest/stats` when `FLUTICS_LOADTEST_PPROF` is set (not present in normal release binaries). Profiles: heap after GC at warmup (~5 minutes, or one tenth of the run if shorter) and at the end while k6 and streams still run, plus `heap-diff-top.txt` from `go tool pprof -top -diff_base`.
+
+Once per minute while the soak runs, `soak.csv` in the run dir gets one line: elapsed seconds, `VmRSS` and `RssAnon` in **KiB** (the `_kb` columns), `heap_inuse_bytes` and `heap_live_gc_bytes` in **bytes**, goroutines, open file descriptors, Postgres backends (empty fields when a value is unavailable). Heap columns come from `GET /loadtest/stats`, which runs a full garbage collection on each request so the live-heap number is comparable minute to minute. One last line is written after the load has stopped.
+
+When `RT_SECONDS` is longer than four minutes (also with `run-benchmark.sh`), each stream reconnects shortly before its five-minute app token expires (`RT_TOKEN_REFRESH_SEC`, default 240).
+
+```bash
+export K6_BIN=/path/to/k6
+export FLUTICS_APPS_DIR=/path/to/flutics-apps
+mkdir -p /tmp/flutics-soak && LOADTEST_RUN_DIR=/tmp/flutics-soak \
+  SOAK_MINUTES=65 ./loadtest/scripts/run-native.sh 100
+```
+
+### Soak results
+
+65 minutes on 2027-01-02 with the v1.18.0 code: 25 k6 users, 100 streams, server limited to 2 CPUs and `GOMEMLIMIT=1500MiB`. The first five minutes are warm-up and left out.
+
+| Minutes | Live heap after GC, median (min to max) | RSS, median (max) |
+|---|---|---|
+| 5 to 20 | 62 MiB (39 to 177) | 228 MiB (323) |
+| 20 to 35 | 64 MiB (47 to 145) | 207 MiB (293) |
+| 35 to 50 | 67 MiB (50 to 128) | 203 MiB (285) |
+| 50 to 65 | 62 MiB (35 to 130) | 189 MiB (261) |
+
+- **No leak in this run.** The heap profile at the end was 3 MiB larger than the one after warm-up. Goroutines (about 290), open files (160) and database connections (22 to 23) stayed level.
+- **The growth seen in v1.17.1 was a leak.** The server kept one parsed manifest per app in use every 30 seconds. [#280](https://github.com/flutics/flutics/pull/280) fixed it in v1.18.0. In a 7-minute run with 20 streams, live heap went from 216 MiB in the first minute to 463 MiB in the last before the fix, and from 72 to 42 MiB after it.
+- **Requests:** 360,598 at 92 per second, p50 216 ms, p95 509 ms. All 100 streams opened and none dropped early. Event delay was 210 ms p50 and 552 ms p95.
+- **Nine sign-ins got a 503.** All 25 users signed in at the same moment when the load started. Password checks run at most four at a time here, and a request that waits longer than 3 seconds is told to try again. No other request failed.
+
 ## Follow-ups
 
-- Measure lists with larger tables (this seed has 600 contacts per organization), and memory over a longer run.
+- Measure lists with larger tables (this seed has 600 contacts per organization).
 - Optional: Prometheus export for k6; keep large `results-*.json` out of git (see `loadtest/.gitignore`).
