@@ -1,299 +1,187 @@
 // Sample rows for trying the app. Delete this file and the two sample actions when you no longer need them.
 
-export type SampleMsg = {
-  body: string;
-  daysAgo: number;
-  /** Minutes since midnight on that day (e.g. 9:30 → 570). */
-  minuteOfDay?: number;
-  fromCustomer: boolean;
-  internal?: boolean;
-  authorName?: string;
+type SampleMessage = { from: 'customer' | 'agent' | 'note'; hoursAgo: number; body: string };
+type SampleThread = {
+  subject: string; status: 'open' | 'pending' | 'closed'; customer: string; mine: boolean;
+  messages: [SampleMessage, SampleMessage, SampleMessage];
 };
 
-export type SampleThread = {
-  subject: string;
-  status: 'open' | 'pending' | 'closed';
-  customer: string;
-  assign?: boolean;
-  messages: SampleMsg[];
-};
-
-const PAD = '—';
-
-/** Turn "days before today" and a time-of-day into an ISO timestamp in the browser. */
-export function sampleSentAt(daysAgo: number, minuteOfDay = 10 * 60): string {
-  const d = new Date();
-  d.setSeconds(0, 0);
-  d.setMilliseconds(0);
-  d.setDate(d.getDate() - daysAgo);
-  const h = Math.floor(minuteOfDay / 60);
-  const m = minuteOfDay % 60;
-  d.setHours(h, m, 0, 0);
-  return d.toISOString();
-}
-
-function msg(m: SampleMsg, customer: string) {
-  const internal = !!m.internal;
-  const fromCustomer = m.fromCustomer && !internal;
-  let authorName = m.authorName ?? '';
-  if (fromCustomer) authorName = customer;
-  if (internal) authorName = authorName || 'Support';
-  if (!fromCustomer && !internal && !authorName) authorName = 'Alex Morgan';
-  return {
-    body: m.body,
-    sent_at: sampleSentAt(m.daysAgo, m.minuteOfDay),
-    from_customer: fromCustomer,
-    is_internal: internal,
-    author_name: authorName,
+/** Arguments of add_sample_thread. Times count back from now, so the inbox never looks old. */
+export function sampleArgs(t: SampleThread, me?: string) {
+  const args: Record<string, unknown> = {
+    subject: t.subject, status: t.status, requester_name: t.customer,
+    ...(t.mine && me ? { assignee_id: me } : {}),
   };
+  t.messages.forEach((m, i) => {
+    const key = 'm' + (i + 1);
+    args[key + '_body'] = m.body;
+    args[key + '_sent_at'] = new Date(Date.now() - m.hoursAgo * 3_600_000).toISOString();
+    args[key + '_from_customer'] = m.from === 'customer';
+    args[key + '_internal'] = m.from === 'note';
+    args[key + '_author_name'] = m.from === 'customer' ? t.customer : 'Alex Morgan';
+  });
+  return args;
 }
 
-export function addSampleThreadArgs(t: SampleThread, assigneeId?: string) {
-  const filled = [...t.messages];
-  while (filled.length < 3) {
-    const last = filled[filled.length - 1];
-    filled.push({ body: PAD, daysAgo: last.daysAgo, minuteOfDay: last.minuteOfDay, fromCustomer: false });
-  }
-  const triple = filled.slice(0, 3).map((m) => msg(m, t.customer));
-  const lastReal = [...t.messages].reverse()[0];
-  const payload: Record<string, unknown> = {
-    subject: t.subject,
-    status: t.status,
-    requester_name: t.customer,
-    last_message_at: sampleSentAt(lastReal.daysAgo, lastReal.minuteOfDay),
-    m1_body: triple[0].body,
-    m1_sent_at: triple[0].sent_at,
-    m1_from_customer: triple[0].from_customer,
-    m1_internal: triple[0].is_internal,
-    m1_author_name: triple[0].author_name,
-    m2_body: triple[1].body,
-    m2_sent_at: triple[1].sent_at,
-    m2_from_customer: triple[1].from_customer,
-    m2_internal: triple[1].is_internal,
-    m2_author_name: triple[1].author_name,
-    m3_body: triple[2].body,
-    m3_sent_at: triple[2].sent_at,
-    m3_from_customer: triple[2].from_customer,
-    m3_internal: triple[2].is_internal,
-    m3_author_name: triple[2].author_name,
-  };
-  if (t.assign && assigneeId) payload.assignee_id = assigneeId;
-  return payload;
-}
-
-export const SAMPLE_THREADS: SampleThread[] = [
+export const sampleThreads: SampleThread[] = [
   {
-    subject: 'Export button does nothing',
-    status: 'open',
-    customer: 'Jordan Ellis',
-    assign: true,
+    subject: 'Export button does nothing', status: 'open', customer: 'Jordan Ellis', mine: true,
     messages: [
-      { body: 'The export on the billing report spins forever.', daysAgo: 0, minuteOfDay: 9 * 60 + 20, fromCustomer: true },
-      { body: 'Which browser are you using?', daysAgo: 0, minuteOfDay: 10 * 60 + 5, fromCustomer: false },
-      { body: 'Chrome 120 on Windows.', daysAgo: 0, minuteOfDay: 10 * 60 + 40, fromCustomer: true },
+      { from: 'customer', hoursAgo: 4, body: 'The export on the billing report spins forever.' },
+      { from: 'agent', hoursAgo: 3, body: 'Which browser are you using?' },
+      { from: 'customer', hoursAgo: 1, body: 'Chrome on Windows, latest version.' },
     ],
   },
   {
-    subject: 'Cannot reset password',
-    status: 'open',
-    customer: 'Sam Rivera',
+    subject: 'Cannot reset password', status: 'open', customer: 'Sam Rivera', mine: false,
     messages: [
-      { body: 'Reset link says expired right after I request it.', daysAgo: 0, minuteOfDay: 11 * 60, fromCustomer: true },
-      { body: 'We are checking the mail logs on our side.', daysAgo: 0, minuteOfDay: 14 * 60 + 10, fromCustomer: false },
+      { from: 'customer', hoursAgo: 6, body: 'The reset link says expired right after I request it.' },
+      { from: 'agent', hoursAgo: 5, body: 'We are checking the mail logs on our side.' },
+      { from: 'customer', hoursAgo: 2, body: 'Thanks. I have a demo at 4 pm, so sooner is better.' },
     ],
   },
   {
-    subject: 'Invoice total looks wrong',
-    status: 'pending',
-    customer: 'Alex Chen',
-    assign: true,
+    subject: 'Print view cuts off the table', status: 'open', customer: 'Morgan Blake', mine: false,
     messages: [
-      { body: 'March invoice is 400 higher than February.', daysAgo: 1, minuteOfDay: 9 * 60 + 30, fromCustomer: true },
-      { body: 'Customer upgraded mid-month.', daysAgo: 1, minuteOfDay: 11 * 60, fromCustomer: false, internal: true },
-      { body: 'Can you send the PDF?', daysAgo: 1, minuteOfDay: 15 * 60, fromCustomer: true },
+      { from: 'customer', hoursAgo: 9, body: 'The print layout cuts off the last two columns.' },
+      { from: 'agent', hoursAgo: 8, body: 'Which page is it?' },
+      { from: 'customer', hoursAgo: 7, body: 'Purchase orders, landscape.' },
     ],
   },
   {
-    subject: 'Add user to workspace',
-    status: 'open',
-    customer: 'Morgan Blake',
+    subject: 'Invoice total looks wrong', status: 'pending', customer: 'Alex Chen', mine: true,
     messages: [
-      { body: 'Need access for a new hire starting Monday.', daysAgo: 1, minuteOfDay: 16 * 60, fromCustomer: true },
-      { body: 'Send their work email and role.', daysAgo: 2, minuteOfDay: 9 * 60 + 15, fromCustomer: false },
+      { from: 'customer', hoursAgo: 30, body: 'Our last invoice is $400 higher than the one before.' },
+      { from: 'note', hoursAgo: 28, body: 'The account upgraded in the middle of the month.' },
+      { from: 'agent', hoursAgo: 27, body: 'The difference is the upgrade, charged from the day it started. Shall I send the breakdown?' },
     ],
   },
   {
-    subject: 'API rate limit errors',
-    status: 'open',
-    customer: 'Casey Webb',
-    assign: true,
+    subject: 'Dark mode contrast on charts', status: 'open', customer: 'Riley Foster', mine: true,
     messages: [
-      { body: 'Seeing 429 on our nightly sync since Tuesday.', daysAgo: 2, minuteOfDay: 10 * 60, fromCustomer: true },
-      { body: 'Please share a request id from the response.', daysAgo: 2, minuteOfDay: 13 * 60, fromCustomer: false },
+      { from: 'customer', hoursAgo: 33, body: 'Axis labels are hard to read in dark mode.' },
+      { from: 'agent', hoursAgo: 31, body: 'A screenshot would help us find the right chart.' },
+      { from: 'customer', hoursAgo: 26, body: 'Attached in the ticket form. It is the revenue chart.' },
     ],
   },
   {
-    subject: 'Duplicate charges on card',
-    status: 'pending',
-    customer: 'Riley Foster',
+    subject: 'Add user to workspace', status: 'open', customer: 'Morgan Blake', mine: false,
     messages: [
-      { body: 'Two charges for the same subscription.', daysAgo: 3, minuteOfDay: 9 * 60, fromCustomer: true },
-      { body: 'Escalated to billing.', daysAgo: 3, minuteOfDay: 11 * 60, fromCustomer: false, internal: true },
+      { from: 'customer', hoursAgo: 50, body: 'We need access for a new hire starting Monday.' },
+      { from: 'agent', hoursAgo: 49, body: 'Please send their work email and role.' },
+      { from: 'customer', hoursAgo: 29, body: 'It is ops@example.com, role Editor.' },
     ],
   },
   {
-    subject: 'Mobile app crashes on open',
-    status: 'open',
-    customer: 'Taylor Brooks',
-    assign: true,
+    subject: 'API rate limit errors', status: 'open', customer: 'Casey Webb', mine: true,
     messages: [
-      { body: 'Crashes immediately after the latest update.', daysAgo: 3, minuteOfDay: 14 * 60, fromCustomer: true },
-      { body: 'iPhone 14, iOS 17.', daysAgo: 4, minuteOfDay: 9 * 60 + 45, fromCustomer: true },
-      { body: 'Reproduced. Fix is in review.', daysAgo: 4, minuteOfDay: 11 * 60, fromCustomer: false },
+      { from: 'customer', hoursAgo: 54, body: 'We see 429 on our nightly sync since Tuesday.' },
+      { from: 'agent', hoursAgo: 51, body: 'Please share a request id from the response.' },
+      { from: 'customer', hoursAgo: 48, body: 'Sent. It always fails after about 600 calls.' },
     ],
   },
   {
-    subject: 'SSO login loop',
-    status: 'closed',
-    customer: 'Jamie North',
-    assign: true,
+    subject: 'Duplicate charges on card', status: 'pending', customer: 'Riley Foster', mine: false,
     messages: [
-      { body: 'Users bounce between our IdP and your login.', daysAgo: 5, minuteOfDay: 10 * 60, fromCustomer: true },
-      { body: 'Adjusted redirect URI. Please retry.', daysAgo: 5, minuteOfDay: 15 * 60, fromCustomer: false },
-      { body: 'Works now, thanks.', daysAgo: 4, minuteOfDay: 9 * 60, fromCustomer: true },
+      { from: 'customer', hoursAgo: 77, body: 'There are two charges for the same subscription.' },
+      { from: 'note', hoursAgo: 75, body: 'Passed to billing, they expect an answer tomorrow.' },
+      { from: 'agent', hoursAgo: 74, body: 'Billing is looking into it. I will write back tomorrow.' },
     ],
   },
   {
-    subject: 'Webhook deliveries failing',
-    status: 'open',
-    customer: 'Drew Parker',
+    subject: 'Deactivate old API keys', status: 'pending', customer: 'Taylor Brooks', mine: false,
     messages: [
-      { body: 'Endpoint returns 200 but dashboard shows failures.', daysAgo: 5, minuteOfDay: 16 * 60, fromCustomer: true },
-      { body: 'Send the delivery id from the log.', daysAgo: 6, minuteOfDay: 10 * 60, fromCustomer: false },
+      { from: 'customer', hoursAgo: 100, body: 'Please rotate the keys we issued two years ago.' },
+      { from: 'note', hoursAgo: 98, body: 'Policy asks for an owner per key before we revoke it.' },
+      { from: 'agent', hoursAgo: 97, body: 'Here is the list of keys. Which ones are still in use?' },
     ],
   },
   {
-    subject: 'Request archived data export',
-    status: 'pending',
-    customer: 'Quinn Hayes',
-    assign: true,
+    subject: 'Mobile app closes on start', status: 'open', customer: 'Taylor Brooks', mine: true,
     messages: [
-      { body: 'Need last year activity for an audit.', daysAgo: 6, minuteOfDay: 14 * 60, fromCustomer: true },
-      { body: 'Legal review required.', daysAgo: 7, minuteOfDay: 9 * 60, fromCustomer: false, internal: true },
+      { from: 'customer', hoursAgo: 104, body: 'It closes right after the latest update.' },
+      { from: 'agent', hoursAgo: 102, body: 'Which phone and system version?' },
+      { from: 'customer', hoursAgo: 99, body: 'iPhone 14. A colleague has the same problem.' },
     ],
   },
   {
-    subject: 'Seat count mismatch',
-    status: 'open',
-    customer: 'Avery Cole',
+    subject: 'SSO login loop', status: 'closed', customer: 'Jamie North', mine: true,
     messages: [
-      { body: 'Billing shows 12 seats, we have 9 active users.', daysAgo: 7, minuteOfDay: 11 * 60, fromCustomer: true },
-      { body: 'Pulling the seat report.', daysAgo: 7, minuteOfDay: 15 * 60, fromCustomer: false },
+      { from: 'customer', hoursAgo: 130, body: 'Users bounce between our identity provider and your login.' },
+      { from: 'agent', hoursAgo: 127, body: 'We corrected the redirect address. Please try again.' },
+      { from: 'customer', hoursAgo: 120, body: 'Works now, thanks.' },
     ],
   },
   {
-    subject: 'Custom field not saving',
-    status: 'open',
-    customer: 'Logan Price',
-    assign: true,
+    subject: 'Refund status', status: 'closed', customer: 'Casey Webb', mine: false,
     messages: [
-      { body: 'Region field clears after save.', daysAgo: 8, minuteOfDay: 10 * 60, fromCustomer: true },
-      { body: 'Which form and browser?', daysAgo: 8, minuteOfDay: 13 * 60, fromCustomer: false },
+      { from: 'customer', hoursAgo: 150, body: 'The refund was approved last week but is not on the card.' },
+      { from: 'agent', hoursAgo: 146, body: 'Finance posted it yesterday. It can take three days to show.' },
+      { from: 'customer', hoursAgo: 125, body: 'It arrived. Thank you.' },
     ],
   },
   {
-    subject: 'Slow dashboard load',
-    status: 'open',
-    customer: 'Skylar Reed',
+    subject: 'Webhook deliveries failing', status: 'open', customer: 'Drew Parker', mine: false,
     messages: [
-      { body: 'Dashboard takes 30 seconds with full filters.', daysAgo: 9, minuteOfDay: 9 * 60, fromCustomer: true },
-      { body: 'Still slow after cache clear.', daysAgo: 8, minuteOfDay: 16 * 60, fromCustomer: true },
+      { from: 'customer', hoursAgo: 152, body: 'Our endpoint returns 200 but the dashboard shows failures.' },
+      { from: 'agent', hoursAgo: 149, body: 'Please send the delivery id from the log.' },
+      { from: 'customer', hoursAgo: 147, body: 'del_48213, and two more from the same hour.' },
     ],
   },
   {
-    subject: 'Wrong tax on quote',
-    status: 'pending',
-    customer: 'Parker Dunn',
-    assign: true,
+    subject: 'Archived data export', status: 'pending', customer: 'Quinn Hayes', mine: true,
     messages: [
-      { body: 'EU VAT missing on the generated quote.', daysAgo: 10, minuteOfDay: 10 * 60, fromCustomer: true },
-      { body: 'Checking tax profile for the account.', daysAgo: 10, minuteOfDay: 14 * 60, fromCustomer: false },
+      { from: 'customer', hoursAgo: 172, body: 'We need last year\'s activity for an audit.' },
+      { from: 'note', hoursAgo: 170, body: 'Legal wants to confirm the scope first.' },
+      { from: 'agent', hoursAgo: 169, body: 'We are confirming the scope and will reply this week.' },
     ],
   },
   {
-    subject: 'Integration auth expired',
-    status: 'open',
-    customer: 'Reese Walton',
+    subject: 'Seat count mismatch', status: 'open', customer: 'Avery Cole', mine: false,
     messages: [
-      { body: 'Slack stopped posting since yesterday.', daysAgo: 11, minuteOfDay: 9 * 60, fromCustomer: true },
-      { body: 'Done reconnecting, still failing.', daysAgo: 10, minuteOfDay: 17 * 60, fromCustomer: true },
+      { from: 'customer', hoursAgo: 178, body: 'Billing shows 12 seats, we have 9 active users.' },
+      { from: 'agent', hoursAgo: 175, body: 'Three seats belong to deactivated users. Shall we remove them?' },
+      { from: 'customer', hoursAgo: 171, body: 'Yes please, from the next invoice.' },
     ],
   },
   {
-    subject: 'Delete test workspace',
-    status: 'closed',
-    customer: 'Jordan Ellis',
-    assign: true,
+    subject: 'Custom field not saving', status: 'open', customer: 'Logan Price', mine: true,
     messages: [
-      { body: 'Please remove our sandbox workspace.', daysAgo: 12, minuteOfDay: 11 * 60, fromCustomer: true },
-      { body: 'Removed. Data purges in 30 days.', daysAgo: 11, minuteOfDay: 9 * 60, fromCustomer: false },
+      { from: 'customer', hoursAgo: 200, body: 'The region field clears after I save.' },
+      { from: 'agent', hoursAgo: 197, body: 'Which form is it?' },
+      { from: 'customer', hoursAgo: 194, body: 'The customer form, only for new customers.' },
     ],
   },
   {
-    subject: 'Attachment upload limit',
-    status: 'open',
-    customer: 'Sam Rivera',
+    subject: 'Slow dashboard', status: 'open', customer: 'Skylar Reed', mine: false,
     messages: [
-      { body: 'PDF uploads fail at 8 MB though limit says 10.', daysAgo: 13, minuteOfDay: 10 * 60, fromCustomer: true },
-      { body: 'Try a single PDF under 8 MB while we check.', daysAgo: 12, minuteOfDay: 15 * 60, fromCustomer: false },
+      { from: 'customer', hoursAgo: 222, body: 'The dashboard takes 30 seconds with all filters on.' },
+      { from: 'agent', hoursAgo: 219, body: 'Is it faster with a shorter period?' },
+      { from: 'customer', hoursAgo: 196, body: 'Yes, with one month it opens at once.' },
     ],
   },
   {
-    subject: 'Calendar sync off by one day',
-    status: 'open',
-    customer: 'Alex Chen',
-    assign: true,
+    subject: 'Wrong tax on quote', status: 'pending', customer: 'Parker Dunn', mine: true,
     messages: [
-      { body: 'Events show a day earlier in Outlook.', daysAgo: 14, minuteOfDay: 9 * 60 + 30, fromCustomer: true },
-      { body: 'Checking timezone mapping.', daysAgo: 13, minuteOfDay: 14 * 60, fromCustomer: false },
+      { from: 'customer', hoursAgo: 246, body: 'VAT is missing on the generated quote.' },
+      { from: 'note', hoursAgo: 244, body: 'Tax profile of this account has no country.' },
+      { from: 'agent', hoursAgo: 243, body: 'Which country should the quote use?' },
     ],
   },
   {
-    subject: 'Printer friendly view broken',
-    status: 'open',
-    customer: 'Morgan Blake',
+    subject: 'Calendar sync off by one day', status: 'open', customer: 'Alex Chen', mine: true,
     messages: [
-      { body: 'Print layout cuts off the table.', daysAgo: 0, minuteOfDay: 8 * 60 + 50, fromCustomer: true },
-      { body: 'Purchase orders.', daysAgo: 0, minuteOfDay: 9 * 60 + 10, fromCustomer: true },
-      { body: 'Fix shipped in today\'s release.', daysAgo: 0, minuteOfDay: 9 * 60 + 55, fromCustomer: false },
+      { from: 'customer', hoursAgo: 342, body: 'Events show a day earlier in Outlook.' },
+      { from: 'agent', hoursAgo: 339, body: 'Which time zone is set in your profile?' },
+      { from: 'customer', hoursAgo: 316, body: 'It was UTC. Changing it fixed new events, not old ones.' },
     ],
   },
   {
-    subject: 'Refund status for ticket 8841',
-    status: 'closed',
-    customer: 'Casey Webb',
+    subject: 'Delete test workspace', status: 'closed', customer: 'Jordan Ellis', mine: true,
     messages: [
-      { body: 'Refund was approved last week but not on the card.', daysAgo: 6, minuteOfDay: 12 * 60, fromCustomer: true },
-      { body: 'Confirmed with finance; posted yesterday.', daysAgo: 5, minuteOfDay: 10 * 60, fromCustomer: false },
-    ],
-  },
-  {
-    subject: 'Dark mode contrast on charts',
-    status: 'open',
-    customer: 'Riley Foster',
-    assign: true,
-    messages: [
-      { body: 'Axis labels are hard to read in dark mode.', daysAgo: 2, minuteOfDay: 16 * 60 + 30, fromCustomer: true },
-      { body: 'Sending a screenshot would help.', daysAgo: 1, minuteOfDay: 9 * 60 + 20, fromCustomer: false },
-    ],
-  },
-  {
-    subject: 'Deactivate old API keys',
-    status: 'pending',
-    customer: 'Taylor Brooks',
-    messages: [
-      { body: 'Please rotate keys issued in 2024.', daysAgo: 4, minuteOfDay: 11 * 60 + 45, fromCustomer: true },
-      { body: 'Security policy requires 90-day rotation.', daysAgo: 3, minuteOfDay: 9 * 60, fromCustomer: false, internal: true },
+      { from: 'customer', hoursAgo: 298, body: 'Please remove our sandbox workspace.' },
+      { from: 'agent', hoursAgo: 290, body: 'Done. The data is deleted for good after 30 days.' },
+      { from: 'customer', hoursAgo: 288, body: 'Perfect.' },
     ],
   },
 ];

@@ -246,6 +246,32 @@ func TestScaffoldInboxAccess(t *testing.T) {
 	if _, err := f.s.RunAction(ctx, app, "reply", map[string]any{"thread_id": threadID, "body": "Any news?"}, alice, nil); err != nil {
 		t.Fatalf("requester reply: %v", err)
 	}
+	// The requester's own reply is the customer's side, and makes the thread unread for the team.
+	msgs, err := f.s.RunQuery(ctx, app, "thread_messages", map[string]any{"thread_id": threadID}, carol)
+	must(t, err)
+	if last := msgs.Rows[len(msgs.Rows)-1]; last["body"] != "Any news?" || last["from_customer"] != true {
+		t.Fatalf("requester reply: %v", last)
+	}
+	inbox := func() map[string]any {
+		t.Helper()
+		list, err := f.s.RunQuery(ctx, app, "list_threads", nil, carol)
+		must(t, err)
+		return list.Rows[0]
+	}
+	if row := inbox(); row["unread"] != true || row["waiting_reply"] != true {
+		t.Fatalf("after the requester's reply: %v", row)
+	}
+	_, err = f.s.RunAction(ctx, app, "mark_read", map[string]any{"thread_id": threadID}, carol, nil)
+	must(t, err)
+	_, err = f.s.RunAction(ctx, app, "add_note", map[string]any{"thread_id": threadID, "body": "Secret"}, carol, nil)
+	must(t, err)
+	msgs, err = f.s.RunQuery(ctx, app, "thread_messages", map[string]any{"thread_id": threadID}, alice)
+	must(t, err)
+	for _, m := range msgs.Rows {
+		if m["body"] == "Secret" {
+			t.Fatal("the requester sees an internal note")
+		}
+	}
 	assign := func(who *Identity, args map[string]any) error {
 		args["id"] = threadID
 		_, err := f.s.RunAction(ctx, app, "assign_thread", args, who, nil)

@@ -17,7 +17,6 @@ tables:
       requester_id:    { type: user, default: $user_id }
       requester_name:  { type: text, max_length: 120 }
       sample:          { type: boolean, default: false }
-      last_message_at: { type: timestamp }
     rls:
       # Real rows: requester_id = $user; sample rows use requester_name only (requester_id null).
       select: "requester_id = current_user_id() or has_group('sales-ops')"
@@ -31,6 +30,7 @@ tables:
       body:          { type: text, required: true, max_length: 4000 }
       author_id:     { type: user, default: $user_id }
       author_name:   { type: text, max_length: 120 }
+      # Set on sample rows only. On real rows a message from the requester is the customer's.
       from_customer: { type: boolean, default: false }
       is_internal:   { type: boolean, default: false }
       sent_at:       { type: timestamp, default: $now, required: true }
@@ -67,7 +67,7 @@ queries:
              count(*) filter (where t.status in ('open', 'pending') and t.assignee_id is null)::int as unassigned,
              count(*) filter (where t.status in ('open', 'pending') and t.assignee_id = current_user_id())::int as mine,
              count(*) filter (where t.status = 'closed'
-               and coalesce(t.last_message_at, t.updated_at) >= date_trunc('week', now()))::int as closed_week
+               and t.updated_at >= date_trunc('week', now()))::int as closed_week
       from threads t
       order by 1
     rate_limit: 120/min
@@ -95,19 +95,19 @@ queries:
       select t.id, t.subject, t.status, t.sample, t.assignee_id,
              coalesce(t.requester_name, req.name) as requester,
              asn.name as assignee,
-             coalesce(t.last_message_at, t.updated_at) as activity_at,
+             coalesce(lm.sent_at, t.created_at) as activity_at,
              lm.preview,
              coalesce(lm.waiting_reply, false) as waiting_reply,
-             (tr.read_at is null or tr.read_at < coalesce(t.last_message_at, lm.sent_at, t.updated_at)) as unread
+             (tr.read_at is null or tr.read_at < lm.sent_at) as unread
       from threads t
       left join flutics_users req on req.id = t.requester_id
       left join flutics_users asn on asn.id = t.assignee_id
       left join thread_reads tr on tr.thread_id = t.id and tr.user_id = current_user_id()
       left join lateral (
         select m.body as preview, m.sent_at,
-               (m.from_customer and not m.is_internal) as waiting_reply
+               ((m.from_customer or m.author_id = t.requester_id) and not m.is_internal) as waiting_reply
         from messages m
-        where m.thread_id = t.id and (not m.is_internal or has_group('sales-ops')) and m.body <> '—'
+        where m.thread_id = t.id and (not m.is_internal or has_group('sales-ops'))
         order by m.sent_at desc
         limit 1
       ) lm on true
@@ -126,7 +126,7 @@ queries:
             where m2.thread_id = t.id and m2.body ilike '%' || trim(:q) || '%'
           )
         )
-      order by coalesce(t.last_message_at, t.updated_at) desc nulls last
+      order by coalesce(lm.sent_at, t.created_at) desc
       limit 200
     args:
       status: { type: enum, ref: threads.status, optional: true }
@@ -137,13 +137,15 @@ queries:
   - id: thread_messages
     description: Messages in a thread oldest first.
     sql: |
-      select m.id, m.thread_id, m.body, m.sent_at, m.from_customer, m.is_internal,
+      select m.id, m.thread_id, m.body, m.sent_at, m.is_internal,
+             (m.from_customer or m.author_id = t.requester_id) as from_customer,
              coalesce(m.author_name, u.name) as author
       from messages m
+      join threads t on t.id = m.thread_id
       left join flutics_users u on u.id = m.author_id
       where m.thread_id = :thread_id
         and (not m.is_internal or has_group('sales-ops'))
-        and m.body <> '—'
+       
       order by m.sent_at asc, m.id asc
       limit 500
     args:
@@ -152,7 +154,7 @@ queries:
 
 actions:
   - id: open_thread
-    description: Start a support thread (open_thread does not accept sample or requester_name).
+    description: Start a support thread.
     kind: transaction
     args:
       subject: { type: text, required: true, max_length: 200 }
@@ -168,16 +170,10 @@ actions:
         args:
           thread_id: ":thread_id"
           body: ":body"
-          from_customer: true
-      - kind: update
-        table: threads
-        where: "id = :thread_id"
-        set:
-          last_message_at: $now
     rate_limit: 30/min
 
   - id: reply
-    description: Reply in a thread (uses sent_at default now).
+    description: Reply in a thread.
     kind: transaction
     args:
       thread_id: { type: uuid, required: true }
@@ -192,12 +188,6 @@ actions:
         args:
           thread_id: ":thread_id"
           body: ":body"
-          from_customer: false
-      - kind: update
-        table: threads
-        where: "id = :thread_id"
-        set:
-          last_message_at: $now
     rate_limit: 60/min
 
   - id: add_note
@@ -217,13 +207,7 @@ actions:
         args:
           thread_id: ":thread_id"
           body: ":body"
-          from_customer: false
           is_internal: true
-      - kind: update
-        table: threads
-        where: "id = :thread_id"
-        set:
-          last_message_at: $now
     rate_limit: 60/min
 
   - id: mark_read
@@ -293,7 +277,6 @@ actions:
       subject:          { type: text, required: true, max_length: 200 }
       status:           { type: enum, ref: threads.status, required: true }
       requester_name:   { type: text, required: true, max_length: 120 }
-      last_message_at:  { type: timestamp, required: true }
       assignee_id:      { type: uuid, optional: true }
       m1_body: { type: text, required: true, max_length: 4000 }
       m1_sent_at: { type: timestamp, required: true }
@@ -320,7 +303,6 @@ actions:
           sample: true
           requester_id: null
           requester_name: ":requester_name"
-          last_message_at: ":last_message_at"
           assignee_id: ":assignee_id"
       - kind: insert
         table: messages

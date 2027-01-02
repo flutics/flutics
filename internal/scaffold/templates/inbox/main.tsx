@@ -5,7 +5,7 @@ import {
 import { ArrowLeftOutlined, EllipsisOutlined, MailOutlined, MessageOutlined, PlusOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { formatDate, toast, useAction, useQuery, useUser } from '@flutics/sdk';
-import { SAMPLE_THREADS, addSampleThreadArgs } from './sample';
+import { sampleArgs, sampleThreads } from './sample';
 
 type Thread = {
   id: string; subject: string; status: 'open' | 'pending' | 'closed'; sample: boolean;
@@ -27,18 +27,12 @@ const PAGE_H = 'calc(100vh - 32px)';
 const GAP = 12;
 const tagStyle = { fontSize: 12, lineHeight: '20px' } as const;
 const statusLabel: Record<Thread['status'], string> = { open: 'Open', pending: 'Pending', closed: 'Closed' };
-const statusColor: Record<Thread['status'], string> = { open: 'warning', pending: 'warning', closed: 'success' };
+const statusColor: Record<Thread['status'], string> = { open: 'default', pending: 'warning', closed: 'success' };
 
 function initials(name: string | null | undefined) {
   const p = (name ?? '?').trim().split(/\s+/).filter(Boolean);
   if (!p.length) return '?';
   return ((p[0][0] ?? '') + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase();
-}
-
-function avatarBg(name: string | null | undefined, token: ReturnType<typeof theme.useToken>['token']) {
-  const palette = [token.colorPrimary, token.colorInfo, token.colorSuccess, token.colorWarning];
-  const n = name ?? '?';
-  return palette[(n.charCodeAt(0) + (n.charCodeAt(1) ?? 0)) % palette.length];
 }
 
 function formatWhenLabel(iso: string) {
@@ -67,15 +61,15 @@ export default function App() {
   const [status, setStatus] = useState<StatusFilter>('open');
   const [q, setQ] = useState('');
   const [search, setSearch] = useState('');
-  const [active, setActive] = useState<Thread | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
   const [reply, setReply] = useState('');
-  const [note, setNote] = useState('');
+  const [mode, setMode] = useState<'reply' | 'note'>('reply');
   const [compose, setCompose] = useState(false);
   const [subject, setSubject] = useState('');
   const [firstMsg, setFirstMsg] = useState('');
   const [sampleBusy, setSampleBusy] = useState(false);
   const [sampleProgress, setSampleProgress] = useState(0);
-  const msgEnd = useRef<HTMLDivElement>(null);
+  const msgBox = useRef<HTMLDivElement>(null);
 
   const summary = useQuery<Summary>('inbox_summary');
   const sampleQ = useQuery<{ has_sample: boolean }>('has_sample');
@@ -87,6 +81,7 @@ export default function App() {
     ...(search.trim() ? { q: search.trim() } : {}),
   }), [owner, status, search]);
   const threads = useQuery<Thread>('list_threads', threadArgs);
+  const active = threads.rows.find((t) => t.id === activeId) ?? null;
   const messages = useQuery<Message>('thread_messages', { thread_id: active?.id ?? '' }, { enabled: !!active });
 
   const openThread = useAction('open_thread');
@@ -107,19 +102,21 @@ export default function App() {
   const hasSample = !!sampleQ.rows[0]?.has_sample;
   const stats = summary.rows[0] ?? { open_count: 0, unassigned: 0, mine: 0, closed_week: 0 };
 
-  const refresh = () => { summary.refetch(); threads.refetch(); messages.refetch(); caps.refetch(); sampleQ.refetch(); };
+  const refresh = () => { summary.refetch(); threads.refetch(); if (active) messages.refetch(); caps.refetch(); sampleQ.refetch(); };
 
   useEffect(() => {
     if (phone || active || !threads.rows.length || threads.loading) return;
-    setActive(threads.rows[0]);
+    setActiveId(threads.rows[0].id);
   }, [phone, active, threads.rows, threads.loading]);
 
   useEffect(() => {
     if (!active) return;
     markRead.run({ thread_id: active.id }).then(() => threads.refetch()).catch(() => {});
-  }, [active?.id]);
+  }, [active?.id, active?.activity_at]);
 
-  useEffect(() => { msgEnd.current?.scrollIntoView({ behavior: 'smooth' }); }, [active?.id, shown.length]);
+  useEffect(() => { setReply(''); setMode('reply'); }, [activeId]);
+
+  useEffect(() => { msgBox.current?.scrollTo({ top: msgBox.current.scrollHeight }); }, [active?.id, shown.length]);
 
   const save = async (write: () => Promise<unknown>, done: string) => {
     if (busy) return false;
@@ -133,10 +130,10 @@ export default function App() {
     if (sampleBusy || hasSample || !canTriage) return;
     setSampleBusy(true);
     setSampleProgress(0);
-    const total = SAMPLE_THREADS.length;
+    const total = sampleThreads.length;
     try {
       for (let i = 0; i < total; i++) {
-        await addSample.run(addSampleThreadArgs(SAMPLE_THREADS[i], meId));
+        await addSample.run(sampleArgs(sampleThreads[i], meId));
         setSampleProgress(Math.round(((i + 1) / total) * 100));
       }
       toast('Sample data loaded');
@@ -150,15 +147,19 @@ export default function App() {
     }
   };
 
-  const sendReply = async () => {
-    const b = reply.trim();
-    if (!active || !b || active.status === 'closed') return;
-    if (!(await save(() => replyAction.run({ thread_id: active.id, body: b }), 'Sent'))) return;
-    setReply('');
+  const send = async () => {
+    const args = { thread_id: active?.id ?? '', body: reply.trim() };
+    if (!args.thread_id || !args.body) return;
+    const ok = mode === 'note'
+      ? await save(() => noteAction.run(args), 'Note added')
+      : await save(() => replyAction.run(args), 'Sent');
+    if (ok) setReply('');
   };
+  const changeStatus = (v: Thread['status']) => active && save(() => updateThread.run({ id: active.id, status: v }), 'Updated');
+  const assign = (v?: string) => active && save(() => (v ? assignThread.run({ id: active.id, assignee_id: v }) : unassignThread.run({ id: active.id })), v ? 'Assigned' : 'Unassigned');
 
   const onReplyKey = (e: { metaKey: boolean; ctrlKey: boolean; key: string; preventDefault: () => void }) => {
-    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); sendReply(); }
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); send(); }
   };
 
   const error = threads.error ?? summary.error ?? caps.error ?? sampleQ.error ?? (active && messages.error);
@@ -173,7 +174,7 @@ export default function App() {
   const summaryRow = (
     <div style={{ display: 'grid', gridTemplateColumns: phone ? '1fr 1fr' : 'repeat(4, 1fr)', gap: GAP }}>
       {[
-        { label: 'Open', value: stats.open_count, hint: `${stats.unassigned} unassigned` },
+        { label: 'Active', value: stats.open_count, hint: 'Open or pending' },
         { label: 'Unassigned', value: stats.unassigned, hint: 'Need an owner' },
         { label: 'Mine', value: stats.mine, hint: 'Assigned to you' },
         { label: 'Closed this week', value: stats.closed_week, hint: 'Resolved threads' },
@@ -181,7 +182,7 @@ export default function App() {
         <div key={c.label} style={{ border: `1px solid ${token.colorBorder}`, borderRadius: token.borderRadius, padding: '8px 10px' }}>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>{c.label}</Typography.Text>
           <div style={{ fontSize: 22, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{c.value}</div>
-          <Typography.Text type="secondary" style={{ fontSize: 11 }}>{c.hint}</Typography.Text>
+          {!phone && <Typography.Text type="secondary" style={{ fontSize: 12 }}>{c.hint}</Typography.Text>}
         </div>
       ))}
     </div>
@@ -212,8 +213,8 @@ export default function App() {
           </Space>
         </Empty>
       ) : threads.rows.map((row) => (
-        <div key={row.id} role="button" tabIndex={0} onClick={() => setActive(row)}
-          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActive(row); } }}
+        <div key={row.id} role="button" tabIndex={0} onClick={() => setActiveId(row.id)}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActiveId(row.id); } }}
           style={{
             display: 'flex', gap: 10, padding: '10px 12px', cursor: 'pointer', alignItems: 'flex-start',
             borderBottom: `1px solid ${token.colorBorderSecondary}`,
@@ -221,7 +222,7 @@ export default function App() {
           }}
         >
           <div style={{ position: 'relative', flexShrink: 0 }}>
-            <Avatar size={phone ? 28 : 26} style={{ background: avatarBg(row.requester, token), flexShrink: 0 }}>{initials(row.requester)}</Avatar>
+            <Avatar size={phone ? 28 : 26} style={{ background: token.colorFillSecondary, color: token.colorText, fontSize: 11, flexShrink: 0 }}>{initials(row.requester)}</Avatar>
             {row.unread && <span aria-hidden style={{ position: 'absolute', top: 0, right: 0, width: 8, height: 8, borderRadius: '50%', background: token.colorPrimary, border: `2px solid ${token.colorBgContainer}` }} />}
           </div>
           <div style={{ flex: 1, minWidth: 0 }}>
@@ -234,7 +235,7 @@ export default function App() {
           </div>
           <Flex vertical align="flex-end" gap={4} style={{ flexShrink: 0 }}>
             <Typography.Text type="secondary" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>{formatWhenLabel(row.activity_at)}</Typography.Text>
-            {row.assignee ? <Avatar size={22} title={row.assignee} style={{ background: avatarBg(row.assignee, token), fontSize: 10, flexShrink: 0 }}>{initials(row.assignee)}</Avatar>
+            {row.assignee ? <Avatar size={22} title={row.assignee} style={{ background: token.colorFillSecondary, color: token.colorText, fontSize: 10, flexShrink: 0 }}>{initials(row.assignee)}</Avatar>
               : <MailOutlined style={{ color: token.colorTextQuaternary, fontSize: 14 }} title="Unassigned" />}
           </Flex>
         </div>
@@ -247,25 +248,22 @@ export default function App() {
       {active.status === 'closed' ? (
         <Typography.Text type="secondary">This thread is closed. Reopen it to reply.</Typography.Text>
       ) : (
-        <Space direction="vertical" style={{ width: '100%' }} size={GAP}>
-          <Input.TextArea rows={phone ? 3 : 2} maxLength={4000} placeholder="Reply to customer" aria-label="Reply"
-            size={phone ? 'large' : 'middle'} value={reply} onChange={(e) => setReply(e.target.value)} onKeyDown={onReplyKey} />
-          <Flex justify="space-between" align="center">
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>Ctrl+Enter to send</Typography.Text>
-            <Button type="primary" size={phone ? 'large' : 'middle'} loading={replyAction.loading} disabled={busy} onClick={sendReply}>Send</Button>
-          </Flex>
+        <Flex vertical gap={8}>
           {canTriage && (
-            <>
-              <Input.TextArea rows={2} maxLength={4000} placeholder="Internal note" aria-label="Internal note" size={phone ? 'large' : 'middle'} value={note} onChange={(e) => setNote(e.target.value)} />
-              <Button size={phone ? 'large' : 'small'} disabled={busy || !note.trim()} onClick={async () => {
-                const b = note.trim();
-                if (!active || !b) return;
-                if (!(await save(() => noteAction.run({ thread_id: active.id, body: b }), 'Note added'))) return;
-                setNote('');
-              }}>Add note</Button>
-            </>
+            <Segmented size={phone ? 'large' : 'middle'} style={{ alignSelf: 'flex-start' }} value={mode} onChange={(v) => setMode(v as 'reply' | 'note')}
+              options={[{ label: 'Reply', value: 'reply' }, { label: 'Internal note', value: 'note' }]} />
           )}
-        </Space>
+          <Input.TextArea rows={3} maxLength={4000} size={phone ? 'large' : 'middle'} value={reply}
+            placeholder={mode === 'note' ? 'Only your team sees this note' : 'Write a reply'} aria-label={mode === 'note' ? 'Internal note' : 'Reply'}
+            style={mode === 'note' ? { background: token.colorWarningBg } : undefined}
+            onChange={(e) => setReply(e.target.value)} onKeyDown={onReplyKey} />
+          <Flex justify="flex-end" align="center" gap={GAP}>
+            {!phone && <Typography.Text type="secondary" style={{ fontSize: 12 }}>Ctrl+Enter to send</Typography.Text>}
+            <Button type="primary" size={phone ? 'large' : 'middle'} loading={replyAction.loading || noteAction.loading} disabled={busy || !reply.trim()} onClick={send}>
+              {mode === 'note' ? 'Add note' : 'Send'}
+            </Button>
+          </Flex>
+        </Flex>
       )}
     </div>
   );
@@ -273,21 +271,28 @@ export default function App() {
   const conversation = active && (
     <Flex vertical style={{ flex: 1, minHeight: 0, minWidth: 0 }} gap={GAP}>
       <Flex align="center" gap={GAP} style={{ flexShrink: 0 }}>
-        {phone && <Button type="text" size="large" icon={<ArrowLeftOutlined />} onClick={() => setActive(null)} aria-label="Back to list" style={{ flexShrink: 0 }} />}
+        {phone && <Button type="text" size="large" icon={<ArrowLeftOutlined />} onClick={() => setActiveId(null)} aria-label="Back to list" style={{ flexShrink: 0 }} />}
         <Typography.Text strong ellipsis style={{ flex: 1, minWidth: 0, fontSize: phone ? 16 : 15 }} title={active.subject}>{active.subject}</Typography.Text>
-        {!phone && <Tag color={statusColor[active.status]} style={tagStyle}>{statusLabel[active.status]}</Tag>}
-        {phone && (
-          <Dropdown menu={{ items: canTriage ? [
-            { key: 'st', label: <Select style={{ width: '100%' }} size="large" value={active.status} onChange={(v) => save(() => updateThread.run({ id: active.id, status: v }), 'Updated').then((ok) => ok && setActive({ ...active, status: v }))}
-              options={(['open', 'pending', 'closed'] as const).map((v) => ({ value: v, label: statusLabel[v] }))} /> },
-          ] : [] }} trigger={['click']}>
+        {!phone && !canTriage && <Tag color={statusColor[active.status]} style={tagStyle}>{statusLabel[active.status]}</Tag>}
+        {phone && canTriage && (
+          <Dropdown trigger={['click']} menu={{
+            items: [
+              ...(['open', 'pending', 'closed'] as const).filter((v) => v !== active.status).map((v) => ({ key: v, label: 'Mark as ' + statusLabel[v].toLowerCase() })),
+              active.assignee_id === meId ? { key: 'unassign', label: 'Unassign' } : { key: 'mine', label: 'Assign to me' },
+            ],
+            onClick: ({ key }) => (key === 'mine' ? assign(meId) : key === 'unassign' ? assign() : changeStatus(key as Thread['status'])),
+          }}>
             <Button type="text" size="large" icon={<EllipsisOutlined />} aria-label="Thread actions" style={{ flexShrink: 0 }} />
           </Dropdown>
         )}
         {!phone && canTriage && (
-          <Select size="small" allowClear placeholder="Assign" style={{ minWidth: 130 }} value={active.assignee_id ?? undefined} disabled={busy}
-            onChange={(v) => save(() => (v ? assignThread.run({ id: active.id, assignee_id: v }) : unassignThread.run({ id: active.id })), v ? 'Assigned' : 'Unassigned')}
-            options={people.rows.map((p) => ({ value: p.id, label: p.name ?? p.id }))} />
+          <>
+            <Select aria-label="Status" style={{ width: 110 }} value={active.status} disabled={busy} onChange={changeStatus}
+              options={(['open', 'pending', 'closed'] as const).map((v) => ({ value: v, label: statusLabel[v] }))} />
+            <Select aria-label="Assignee" allowClear showSearch optionFilterProp="label" placeholder="Assign" style={{ width: 160 }}
+              value={active.assignee_id ?? undefined} disabled={busy} onChange={(v?: string) => assign(v)}
+              options={people.rows.map((p) => ({ value: p.id, label: p.name ?? p.id }))} />
+          </>
         )}
       </Flex>
       {phone && (
@@ -296,8 +301,8 @@ export default function App() {
           <Tag color={statusColor[active.status]} style={tagStyle}>{statusLabel[active.status]}</Tag>
         </Flex>
       )}
-      {!phone && <Typography.Text type="secondary" style={{ fontSize: 13, flexShrink: 0 }}>{active.requester ?? 'Unknown customer'}{active.assignee ? ` · ${active.assignee}` : ' · Unassigned'}{active.sample ? ' · Sample' : ''}</Typography.Text>}
-      <div style={{ flex: 1, minHeight: 0, overflow: 'auto', border: `1px solid ${token.colorBorder}`, borderRadius: token.borderRadius, padding: GAP, background: token.colorFillAlter }}>
+      {!phone && <Typography.Text type="secondary" style={{ fontSize: 13, flexShrink: 0 }}>{active.requester ?? 'Unknown customer'}{active.sample ? ' · Sample' : ''}</Typography.Text>}
+      <div ref={msgBox} style={{ flex: 1, minHeight: 0, overflow: 'auto', border: `1px solid ${token.colorBorder}`, borderRadius: token.borderRadius, padding: GAP, background: token.colorFillAlter }}>
         {messages.loading && !shown.length ? <Skeleton active paragraph={{ rows: 5 }} /> : (
           <>
             {shown.map((m, i) => {
@@ -323,7 +328,6 @@ export default function App() {
                 </div>
               );
             })}
-            <div ref={msgEnd} />
           </>
         )}
       </div>
@@ -355,59 +359,34 @@ export default function App() {
     </>
   );
 
-  if (phone && active) {
-    return (
-      <div style={{ height: PAGE_H, display: 'flex', flexDirection: 'column', padding: GAP, boxSizing: 'border-box', overflow: 'hidden' }}>
-        {conversation}
-        <Modal title="New thread" open={compose} onCancel={() => setCompose(false)} onOk={async () => {
-          const s = subject.trim(); const b = firstMsg.trim();
-          if (!s || !b || !(await save(() => openThread.run({ subject: s, body: b }), 'Thread opened'))) return;
-          setSubject(''); setFirstMsg(''); setCompose(false);
-        }} okText="Open" confirmLoading={openThread.loading} destroyOnClose>
-          <Space direction="vertical" style={{ width: '100%' }}>
-            <Input maxLength={200} placeholder="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} size="large" />
-            <Input.TextArea rows={3} maxLength={4000} placeholder="First message" value={firstMsg} onChange={(e) => setFirstMsg(e.target.value)} size="large" />
-          </Space>
-        </Modal>
-      </div>
-    );
-  }
+  const composeModal = (
+    <Modal title="New thread" open={compose} onCancel={() => setCompose(false)} okText="Open" confirmLoading={openThread.loading}
+      okButtonProps={{ disabled: !subject.trim() || !firstMsg.trim() }}
+      onOk={async () => {
+        if (!(await save(() => openThread.run({ subject: subject.trim(), body: firstMsg.trim() }), 'Thread opened'))) return;
+        setSubject(''); setFirstMsg(''); setCompose(false);
+      }}>
+      <Flex vertical gap={GAP}>
+        <Input maxLength={200} placeholder="Subject" aria-label="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} size={phone ? 'large' : 'middle'} />
+        <Input.TextArea rows={4} maxLength={4000} placeholder="First message" aria-label="First message" value={firstMsg} onChange={(e) => setFirstMsg(e.target.value)} size={phone ? 'large' : 'middle'} />
+      </Flex>
+    </Modal>
+  );
 
   return (
-    <div style={{ height: PAGE_H, display: 'flex', flexDirection: 'column', gap: GAP, padding: phone ? GAP : GAP, boxSizing: 'border-box', overflow: 'hidden' }}>
-      {shell}
-      <Flex gap={GAP} style={{ flex: 1, minHeight: 0 }}>
-        <Flex vertical style={{ width: phone ? '100%' : 400, flexShrink: 0, minHeight: 0 }} gap={GAP}>
-          {listBody}
-        </Flex>
-        {!phone && (active ? conversation : (
-          <Flex flex={1} align="center" justify="center" minWidth={0}><Empty description="Select a thread" /></Flex>
-        ))}
-      </Flex>
-      {compose && !phone && (
-        <Modal title="New thread" open onCancel={() => setCompose(false)} onOk={async () => {
-          const s = subject.trim(); const b = firstMsg.trim();
-          if (!s || !b || !(await save(() => openThread.run({ subject: s, body: b }), 'Thread opened'))) return;
-          setSubject(''); setFirstMsg(''); setCompose(false);
-        }} okText="Open" confirmLoading={openThread.loading}>
-          <Space direction="vertical" style={{ width: '100%' }}>
-            <Input maxLength={200} placeholder="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} />
-            <Input.TextArea rows={3} maxLength={4000} placeholder="First message" value={firstMsg} onChange={(e) => setFirstMsg(e.target.value)} />
-          </Space>
-        </Modal>
+    <div style={{ height: PAGE_H, display: 'flex', flexDirection: 'column', gap: GAP, padding: phone ? 0 : 8, boxSizing: 'border-box', overflow: 'hidden' }}>
+      {phone && active ? conversation : (
+        <>
+          {shell}
+          <Flex gap={GAP} style={{ flex: 1, minHeight: 0 }}>
+            <Flex vertical style={{ width: phone ? '100%' : 400, flexShrink: 0, minHeight: 0 }}>{listBody}</Flex>
+            {!phone && (active ? conversation : (
+              <Flex flex={1} align="center" justify="center"><Empty description="Select a thread" /></Flex>
+            ))}
+          </Flex>
+        </>
       )}
-      {compose && phone && !active && (
-        <Modal title="New thread" open onCancel={() => setCompose(false)} onOk={async () => {
-          const s = subject.trim(); const b = firstMsg.trim();
-          if (!s || !b || !(await save(() => openThread.run({ subject: s, body: b }), 'Thread opened'))) return;
-          setSubject(''); setFirstMsg(''); setCompose(false);
-        }} okText="Open" confirmLoading={openThread.loading}>
-          <Space direction="vertical" style={{ width: '100%' }}>
-            <Input maxLength={200} placeholder="Subject" value={subject} onChange={(e) => setSubject(e.target.value)} size="large" />
-            <Input.TextArea rows={3} maxLength={4000} placeholder="First message" value={firstMsg} onChange={(e) => setFirstMsg(e.target.value)} size="large" />
-          </Space>
-        </Modal>
-      )}
+      {composeModal}
     </div>
   );
 }
