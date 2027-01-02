@@ -1,9 +1,11 @@
 package telemetry
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -33,27 +35,50 @@ func setup(t *testing.T) *core.Service {
 		t.Fatal(err)
 	}
 	s.InitEvents(events.NewOutbox(pool, "test"))
-	pool.Exec(ctx, `update flutics.telemetry set enabled = true, last_sent_at = null, last_payload = null`)
+	pool.Exec(ctx, `update flutics.telemetry set enabled = true, last_sent_at = null, last_payload = null, last_attempt_at = null, failures = 0, last_warned_at = null`)
 	pool.Exec(ctx, `delete from flutics.jobs`)
 	return s
 }
 
+func ensureJob(t *testing.T, s *core.Service, next time.Duration) {
+	t.Helper()
+	s.DB.Exec(ctx, `insert into flutics.jobs(name, next_run_at) values ($1, now() + make_interval(secs => $2))
+		on conflict (name) do update set next_run_at = excluded.next_run_at`, JobName, next.Seconds())
+}
+
 type collector struct {
-	srv  *httptest.Server
-	hits atomic.Int64
-	last atomic.Value
+	srv    *httptest.Server
+	hits   atomic.Int64
+	last   atomic.Value
+	status atomic.Int32
 }
 
 func newCollector(t *testing.T) *collector {
+	return newStatusCollector(t, 202)
+}
+
+func newStatusCollector(t *testing.T, code int) *collector {
 	c := &collector{}
+	c.status.Store(int32(code))
 	c.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		c.last.Store(b)
 		c.hits.Add(1)
-		w.WriteHeader(202)
+		w.WriteHeader(int(c.status.Load()))
 	}))
 	t.Cleanup(c.srv.Close)
 	return c
+}
+
+func runTelemetryJob(t *testing.T, tel *Telemetry) error {
+	t.Helper()
+	return tel.Job().Run(ctx)
+}
+
+func warnLogger(t *testing.T) (*slog.Logger, *bytes.Buffer) {
+	t.Helper()
+	var buf bytes.Buffer
+	return slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo})), &buf
 }
 
 // clone returns a service on the same database with a modified config.
@@ -246,5 +271,102 @@ func TestSingleSenderAcrossInstances(t *testing.T) {
 	s.DB.QueryRow(ctx, `select last_sender from flutics.telemetry`).Scan(&by)
 	if !strings.HasPrefix(by, "i-") {
 		t.Fatalf("last sender %q", by)
+	}
+}
+
+func TestFailureRetriesHourlyThenDaily(t *testing.T) {
+	s := setup(t)
+	c := newStatusCollector(t, 503)
+	tel := New(withURL(s, c.srv.URL), "i-test", nil)
+	ensureJob(t, s, 24*time.Hour)
+
+	if err := runTelemetryJob(t, tel); err == nil {
+		t.Fatal("want send error")
+	}
+	var failures int
+	var lastSent *time.Time
+	s.DB.QueryRow(ctx, `select failures, last_sent_at from flutics.telemetry where id = 1`).Scan(&failures, &lastSent)
+	if failures != 1 || lastSent != nil {
+		t.Fatalf("failures=%d last_sent_at=%v", failures, lastSent)
+	}
+	var next time.Time
+	s.DB.QueryRow(ctx, `select next_run_at from flutics.jobs where name = $1`, JobName).Scan(&next)
+	if d := time.Until(next); d < 50*time.Minute || d > 70*time.Minute {
+		t.Fatalf("next_run_at in %v, want ~1h", d)
+	}
+	st, err := tel.GetStatus(ctx)
+	if err != nil || st.LastError != "HTTP 503" || st.LastSentAt != nil {
+		t.Fatalf("status %+v err=%v", st, err)
+	}
+
+	for i := 0; i < 2; i++ {
+		s.DB.Exec(ctx, `update flutics.jobs set next_run_at = now() + interval '24 hours' where name = $1`, JobName)
+		if err := runTelemetryJob(t, tel); err == nil {
+			t.Fatal("want send error")
+		}
+	}
+	s.DB.Exec(ctx, `update flutics.jobs set next_run_at = now() + interval '24 hours' where name = $1`, JobName)
+	var beforeNext time.Time
+	s.DB.QueryRow(ctx, `select next_run_at from flutics.jobs where name = $1`, JobName).Scan(&beforeNext)
+	if err := runTelemetryJob(t, tel); err == nil {
+		t.Fatal("want send error")
+	}
+	var afterNext time.Time
+	s.DB.QueryRow(ctx, `select next_run_at from flutics.jobs where name = $1`, JobName).Scan(&afterNext)
+	if d := afterNext.Sub(beforeNext); d < -time.Second || d > time.Second {
+		t.Fatalf("4th failure changed next_run_at from %v to %v", beforeNext, afterNext)
+	}
+	if time.Until(afterNext) < 20*time.Hour {
+		t.Fatalf("next_run_at %v, want ~24h ahead", afterNext)
+	}
+	s.DB.QueryRow(ctx, `select failures from flutics.telemetry where id = 1`).Scan(&failures)
+	if failures != 4 {
+		t.Fatalf("failures=%d", failures)
+	}
+}
+
+func TestSuccessResetsFailures(t *testing.T) {
+	s := setup(t)
+	c := newStatusCollector(t, 503)
+	tel := New(withURL(s, c.srv.URL), "i-test", nil)
+	ensureJob(t, s, time.Hour)
+	runTelemetryJob(t, tel)
+	c.status.Store(202)
+	if err := runTelemetryJob(t, tel); err != nil {
+		t.Fatal(err)
+	}
+	var failures int
+	var lastSent *time.Time
+	s.DB.QueryRow(ctx, `select failures, last_sent_at from flutics.telemetry where id = 1`).Scan(&failures, &lastSent)
+	if failures != 0 || lastSent == nil {
+		t.Fatalf("failures=%d last_sent=%v", failures, lastSent)
+	}
+	st, _ := tel.GetStatus(ctx)
+	if st.LastError != "" {
+		t.Fatalf("last_error %q", st.LastError)
+	}
+}
+
+func TestFailureWarnOncePerDay(t *testing.T) {
+	s := setup(t)
+	c := newStatusCollector(t, 503)
+	log, buf := warnLogger(t)
+	tel1 := New(withURL(s, c.srv.URL), "i-one", log)
+	tel2 := New(withURL(s, c.srv.URL), "i-two", log)
+	ensureJob(t, s, time.Hour)
+	for _, tel := range []*Telemetry{tel1, tel2} {
+		if err := runTelemetryJob(t, tel); err == nil {
+			t.Fatal("want error")
+		}
+	}
+	if strings.Count(buf.String(), "level=WARN") != 1 {
+		t.Fatalf("warns:\n%s", buf.String())
+	}
+	buf.Reset()
+	if err := runTelemetryJob(t, tel1); err == nil {
+		t.Fatal("want error")
+	}
+	if strings.Contains(buf.String(), "level=WARN") {
+		t.Fatalf("second failure warned again:\n%s", buf.String())
 	}
 }

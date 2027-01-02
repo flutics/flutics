@@ -52,6 +52,7 @@ if [ "$aio" = "1" ]; then
     -e FLUTICS_CONTENT_URL="http://localhost:$content_port" \
     -e FLUTICS_BOOTSTRAP_ADMIN_EMAIL="$email" \
     -e FLUTICS_BOOTSTRAP_ADMIN_PASSWORD="$password" \
+    -e FLUTICS_TELEMETRY=off \
     "$image" >/dev/null
 else
   docker run -d --name "$db" --network "$net" \
@@ -70,6 +71,7 @@ else
     -e FLUTICS_SECRET='dev-insecure-secret-change-me-0123456789' \
     -e FLUTICS_DISABLE_RATE_LIMIT=true \
     -e FLUTICS_SEED=true -e FLUTICS_SEED_PASSWORD="$password" \
+    -e FLUTICS_TELEMETRY=off \
     "$image" >/dev/null
 fi
 

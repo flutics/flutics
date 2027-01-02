@@ -3,6 +3,15 @@
 // over postMessage and calls the declared queries/actions with it.
 import { createElement as h, createElement, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Alert, Button, Modal, Select, Table } from 'antd';
+import {
+  CHART_AXIS_PX,
+  CHART_MAX_BAR_WIDTH,
+  formatChartXLabel,
+  xLabelIndices,
+  yAxisTicks,
+} from './chartUtil.js';
+import { normalizeAppPrimary } from './fluticsTheme.js';
+
 
 const cfgEl = typeof document !== 'undefined' ? document.getElementById('flutics-config') : null;
 const cfg = cfgEl ? JSON.parse(cfgEl.textContent) : { api: '', shell: '*', app: 'dev' };
@@ -541,7 +550,7 @@ export function getLocale() {
 }
 
 export function useLocale() {
-  return useSyncExternalStore(subscribe, () => state.locale);
+  return useSyncExternalStore(subscribe, () => state.locale, () => state.locale);
 }
 
 function resolveIntlLocale(locale) {
@@ -582,11 +591,11 @@ export function getWorkspaceSlug() {
 }
 
 export function useTheme() {
-  return useSyncExternalStore(subscribe, () => state.theme);
+  return useSyncExternalStore(subscribe, () => state.theme, () => state.theme);
 }
 
 export function usePrimaryColor() {
-  return useSyncExternalStore(subscribe, () => state.primaryColor);
+  return useSyncExternalStore(subscribe, () => state.primaryColor, () => state.primaryColor);
 }
 
 export function useUser() {
@@ -685,43 +694,194 @@ export function metricFormatter(f) {
   }
 }
 const num = (v) => (v == null || v === '' ? NaN : Number(v));
-const fmtLabel = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(v) ? v.slice(0, 10) : String(v ?? ''));
+
+function chartSummary(pts, fmtNum, label, y, x) {
+  const title = label || `${y} by ${x}`;
+  if (!pts.length) return `${title}, no data`;
+  const vals = pts.map((p) => p.v);
+  return `${title}, ${pts.length} points, from ${fmtNum(Math.min(...vals))} to ${fmtNum(Math.max(...vals))}`;
+}
 
 /**
  * ChartView({ rows, type: 'bar'|'line'|'number', x, y, height }) draws rows as inline SVG:
  * bar/line plot numeric column `y` against column `x`; number shows the first row's `y`.
  */
-export function ChartView({ rows = [], type = 'bar', x, y, height = 200, color, label, theme, format }) {
+export function ChartView({
+  rows = [],
+  type = 'bar',
+  x,
+  y,
+  height = 200,
+  color,
+  label,
+  theme,
+  format,
+  onSelect,
+  formatX,
+}) {
   const fmtNum = metricFormatter(format);
-  const fill = color || '#1677ff';
+  const locale = useLocale();
+  const shellPrimary = usePrimaryColor();
+  const fill = color || normalizeAppPrimary(shellPrimary, theme === 'dark');
   const text = theme === 'dark' ? '#d9d9d9' : '#595959';
-  const pts = rows.map((r) => ({ label: fmtLabel(r[x]), v: num(r[y]) })).filter((p) => Number.isFinite(p.v));
+  const grid = theme === 'dark' ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)';
+  const wrapRef = useRef(null);
+  const [width, setWidth] = useState(600);
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect?.width;
+      if (w && w > 40) setWidth(Math.round(w));
+    });
+    ro.observe(el);
+    const w = el.getBoundingClientRect().width;
+    if (w > 40) setWidth(Math.round(w));
+    return () => ro.disconnect();
+  }, []);
+
+  const pts = rows.map((r, i) => ({
+    row: r,
+    i,
+    label: formatChartXLabel(r[x], locale, formatX),
+    v: num(r[y]),
+  }));
+  const plotted = pts.filter((p) => Number.isFinite(p.v));
+
   if (type === 'number') {
     const v = rows[0] ? num(rows[0][y]) : NaN;
-    return createElement('div', { className: 'flutics-kpi' }, createElement('div', { style: { color: text } }, label || y), createElement('div', { style: { fontSize: 28, fontWeight: 600 } }, fmtNum(v)));
+    return createElement(
+      'div',
+      { className: 'flutics-kpi' },
+      createElement('div', { style: { color: text } }, label || y),
+      createElement('div', { style: { fontSize: 28, fontWeight: 600 } }, fmtNum(v)),
+    );
   }
-  if (!pts.length) return createElement('div', { style: { color: text, padding: 12 } }, 'No data');
-  const W = 600, pad = 28;
-  const max = Math.max(0, ...pts.map((p) => p.v));
-  const min = Math.min(0, ...pts.map((p) => p.v));
-  const span = max - min || 1;
-  const px = (i) => pad + ((W - 2 * pad) * (i + 0.5)) / pts.length;
-  const py = (v) => 8 + (height - 36) * (1 - (v - min) / span);
-  const step = Math.ceil(pts.length / 8);
-  const marks = pts.map((p, i) => {
-    const bw = Math.max(2, ((W - 2 * pad) / pts.length) * 0.7);
-    return type === 'line'
-      ? createElement('circle', { key: i, cx: px(i), cy: py(p.v), r: 3, fill }, createElement('title', null, `${p.label}: ${fmtNum(p.v)}`))
-      : createElement('rect', { key: i, x: px(i) - bw / 2, y: Math.min(py(p.v), py(0)), width: bw, height: Math.abs(py(p.v) - py(0)), fill }, createElement('title', null, `${p.label}: ${fmtNum(p.v)}`));
+  if (!plotted.length) return createElement('div', { style: { color: text, padding: 12 } }, 'No data');
+
+  const W = width;
+  const padR = 12;
+  const padT = 12;
+  const padB = 28;
+  const innerH = height - padT - padB;
+  const { min: yMin, max: yMax, ticks } = yAxisTicks(plotted.map((p) => p.v));
+  const padL = Math.max(28, 12 + 6.5 * Math.max(...ticks.map((t) => fmtNum(t).length)));
+  const span = yMax - yMin || 1;
+  const py = (v) => padT + innerH * (1 - (v - yMin) / span);
+  const y0 = py(0);
+  const slot = (W - padL - padR) / plotted.length;
+  const px = (i) => padL + slot * (i + 0.5);
+  const barW = Math.min(CHART_MAX_BAR_WIDTH, Math.max(2, slot * 0.75));
+  const labelIdx = new Set(xLabelIndices(plotted.length, W - padL - padR));
+  const summary = chartSummary(plotted, fmtNum, label, y, x);
+  const tip = (p) => `${p.label}: ${fmtNum(p.v)}`;
+
+  const pick = (p) => {
+    if (onSelect) onSelect(p.row);
+  };
+  const keyMark = (p, i, el) => {
+    if (!onSelect) return el;
+    return createElement(
+      'g',
+      {
+        key: i,
+        tabIndex: 0,
+        role: 'button',
+        'aria-label': tip(p),
+        style: { cursor: 'pointer' },
+        onClick: () => pick(p),
+        onKeyDown: (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            pick(p);
+          }
+        },
+      },
+      el,
+    );
+  };
+
+  const marks = plotted.map((p, i) => {
+    const cx = px(i);
+    const cy = py(p.v);
+    const mark =
+      type === 'line'
+        ? createElement('circle', { key: 'm', cx, cy, r: 4, fill }, createElement('title', null, tip(p)))
+        : createElement(
+            'rect',
+            {
+              key: 'm',
+              x: cx - barW / 2,
+              y: Math.min(cy, y0),
+              width: barW,
+              height: Math.max(1, Math.abs(cy - y0)),
+              fill,
+              rx: 2,
+            },
+            createElement('title', null, tip(p)),
+          );
+    return keyMark(p, i, mark);
   });
+
   return createElement(
-    'svg',
-    { viewBox: `0 0 ${W} ${height}`, width: '100%', role: 'img', 'aria-label': label || `${y} by ${x}` },
-    createElement('line', { x1: pad, x2: W - pad, y1: py(0), y2: py(0), stroke: text, opacity: 0.3 }),
-    type === 'line' && createElement('polyline', { fill: 'none', stroke: fill, strokeWidth: 2, points: pts.map((p, i) => `${px(i)},${py(p.v)}`).join(' ') }),
-    marks,
-    pts.map((p, i) => i % step === 0 && createElement('text', { key: 'l' + i, x: px(i), y: height - 6, fontSize: 10, textAnchor: 'middle', fill: text }, p.label)),
-    createElement('text', { x: 2, y: 12, fontSize: 10, fill: text }, fmtNum(max)),
+    'div',
+    { ref: wrapRef, style: { width: '100%' } },
+    createElement(
+      'svg',
+      {
+        width: W,
+        height,
+        viewBox: `0 0 ${W} ${height}`,
+        style: { display: 'block', width: '100%', height },
+        role: 'img',
+        'aria-label': summary,
+      },
+      ticks.map((t) =>
+        createElement('line', {
+          key: 'g' + t,
+          x1: padL,
+          x2: W - padR,
+          y1: py(t),
+          y2: py(t),
+          stroke: grid,
+        }),
+      ),
+      createElement('line', { x1: padL, x2: W - padR, y1: y0, y2: y0, stroke: text, opacity: 0.35 }),
+      type === 'line' &&
+        createElement('polyline', {
+          fill: 'none',
+          stroke: fill,
+          strokeWidth: 2,
+          points: plotted.map((p, i) => `${px(i)},${py(p.v)}`).join(' '),
+        }),
+      marks,
+      plotted.map(
+        (p, i) =>
+          labelIdx.has(i) &&
+          createElement('text', {
+            key: 'l' + i,
+            x: px(i),
+            y: height - 8,
+            fontSize: CHART_AXIS_PX,
+            textAnchor: 'middle',
+            fill: text,
+          }, p.label),
+      ),
+      ticks.map((t, i) =>
+        createElement(
+          'text',
+          {
+            key: 'yt' + i,
+            x: padL - 6,
+            y: py(t) + CHART_AXIS_PX / 3,
+            fontSize: CHART_AXIS_PX,
+            textAnchor: 'end',
+            fill: text,
+          },
+          fmtNum(t),
+        ),
+      ),
+    ),
   );
 }
 

@@ -1,37 +1,56 @@
 package scaffold
 
 import (
+	"embed"
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 )
 
-var optionalTemplates = map[string]struct {
-	manifest string
-	main     string
-}{
-	"approvals": {approvalsManifestTmpl, approvalsMainTmpl},
-	"dashboard": {dashboardManifestTmpl, dashboardMainTmpl},
-	"inbox":     {inboxManifestTmpl, inboxMainTmpl},
-}
+// templates/<name>/ holds flutics.yaml, main.tsx and other sources; {{name}} and {{slug}} are replaced.
+//
+//go:embed templates
+var templateFS embed.FS
+
+const defaultTemplate = "default"
 
 // TemplateNames lists optional starter templates (default init omits --template).
 func TemplateNames() []string {
-	names := make([]string, 0, len(optionalTemplates))
-	for n := range optionalTemplates {
-		names = append(names, n)
+	entries, err := templateFS.ReadDir("templates")
+	if err != nil {
+		panic(err) // embedded at build time
 	}
-	sort.Strings(names)
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if e.Name() != defaultTemplate {
+			names = append(names, e.Name())
+		}
+	}
 	return names
 }
 
-func templateContent(name string) (manifest, main string, err error) {
+// templateFiles returns the files of one template, keyed by their path in the app: flutics.yaml, and its sources under src/.
+func templateFiles(name string) (map[string]string, error) {
 	if name == "" {
-		return manifestTmpl, mainTmpl, nil
+		name = defaultTemplate
+	} else if !slices.Contains(TemplateNames(), name) {
+		return nil, fmt.Errorf("unknown template %q; valid: %s", name, strings.Join(TemplateNames(), ", "))
 	}
-	t, ok := optionalTemplates[name]
-	if !ok {
-		return "", "", fmt.Errorf("unknown template %q; valid: %s", name, strings.Join(TemplateNames(), ", "))
+	entries, err := templateFS.ReadDir("templates/" + name)
+	if err != nil {
+		return nil, err
 	}
-	return t.manifest, t.main, nil
+	files := map[string]string{}
+	for _, e := range entries {
+		b, err := templateFS.ReadFile("templates/" + name + "/" + e.Name())
+		if err != nil {
+			return nil, err
+		}
+		p := e.Name()
+		if p != "flutics.yaml" {
+			p = "src/" + p
+		}
+		files[p] = string(b)
+	}
+	return files, nil
 }

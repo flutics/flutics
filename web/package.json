@@ -18,6 +18,7 @@
     "test:settings-registry": "node --test --experimental-strip-types src/settings/registry.test.ts",
     "test:settings-router": "node --test --experimental-strip-types src/settings/router.test.ts",
     "test:sdk-chart": "node --test --experimental-strip-types src/sdkchart.test.ts",
+    "test:theme-contrast": "node --test --experimental-strip-types src/themeContrast.test.ts",
     "test:sdk-metric": "node --test --experimental-strip-types src/sdkmetric.test.ts",
     "test:api": "node --test --experimental-strip-types src/api.test.ts",
     "test:marketplace": "node --test --experimental-strip-types src/settings/pages/marketplace.test.ts",

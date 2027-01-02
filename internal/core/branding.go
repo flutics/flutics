@@ -25,7 +25,7 @@ type WorkspaceBranding struct {
 
 const (
 	defaultBrandName    = "Flutics"
-	defaultPrimaryLight = "#059669"
+	defaultPrimaryLight = "#047857"
 	defaultPrimaryDark  = "#34d399"
 )
 
