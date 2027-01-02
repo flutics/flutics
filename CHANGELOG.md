@@ -2,8 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+- **Server:** memory no longer grows with every app reload.
+
 ### Added
-- **CLI:** `flutics validate` type-checks app frontends (`src/main.tsx` and imports) with the TypeScript compiler; `flutics publish` reports the same issues as warnings and still uploads. Stdio MCP `validate_manifest` reports type errors as validation errors (`ok: false`); `publish_app` adds them under `validation.warnings`. Requires `tsc` or `npx` on the machine running the CLI (hosted HTTP MCP and server `publish_app` with manifest + files do not run it). `scaffold` SDK typings now include `events` counters, `metricFormatter`, `MetricView`, and related event row types aligned with `web/toolchain/sdk.js`.
+- **CLI:** `flutics validate` type-checks app frontends (`src/main.tsx` and imports) with the TypeScript compiler; `flutics publish` reports the same issues as warnings and still uploads. Stdio MCP `validate_manifest` reports type errors as validation errors (`ok: false`); `publish_app` adds them under `validation.warnings`. Requires `tsc` or `npx` on the machine running the CLI. Hosted HTTP MCP and server `publish_app` (manifest + files) do not type-check the frontend; validate and publish answers add a warning to open the app before sharing. `scaffold` SDK typings now include `events` counters, `metricFormatter`, `MetricView`, and related event row types aligned with `web/toolchain/sdk.js`.
 - **Docs:** app-builder skill documents `useAppRoute` / `navigateApp` query strings and running `flutics validate` after edits; MCP operator skill clarifies where the frontend check runs.
 
 ## 1.17.2 — 2027-01-01

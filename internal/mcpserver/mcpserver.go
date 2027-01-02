@@ -305,6 +305,8 @@ func build(version string, opts buildOpts, conn func(w string) (*client.Client, 
 			rep := Validate(src)
 			if !remote && in.Dir != "" {
 				ValidateFrontend(ctx, in.Dir, rep, true)
+			} else {
+				typecheck.AppendFrontendUncheckedWarning(rep)
 			}
 			return jsonResult(rep)
 		}))
@@ -321,9 +323,11 @@ func build(version string, opts buildOpts, conn func(w string) (*client.Client, 
 			}
 			opts := client.PublishOptions{Force: in.Force, DryRun: in.DryRun, Trigger: "mcp"}
 			var tc map[string]any
-			if !remote && in.Dir != "" {
+			if !remote && in.Dir != "" && in.Manifest == "" { // a manifest wins over dir below
 				tc = map[string]any{"warnings": []manifest.Issue{}}
 				ValidateFrontend(ctx, in.Dir, tc, false)
+			} else if len(in.Files) > 0 {
+				tc = map[string]any{"warnings": typecheck.FrontendUncheckedWarnings()}
 			}
 			var res map[string]any
 			switch {

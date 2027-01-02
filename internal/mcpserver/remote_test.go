@@ -13,6 +13,7 @@ import (
 	"github.com/flutics/flutics/internal/scaffold"
 	"github.com/flutics/flutics/internal/server"
 	"github.com/flutics/flutics/internal/testdb"
+	"github.com/flutics/flutics/internal/typecheck"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -231,6 +232,50 @@ func TestRemoteMCPOverHTTP(t *testing.T) {
 	}
 	if out, isErr := call(v, "publish_app", map[string]any{"workspace": "team", "manifest": man, "files": src}); !isErr || !strings.Contains(out, "permission") {
 		t.Fatalf("viewer publish: %v %s", isErr, out)
+	}
+
+	out, _ = call(a, "validate_manifest", map[string]any{"manifest": "manifest: 1\nname: Remote\nslug: remote-val\nversion: 0.1.0\n"})
+	var valRep map[string]any
+	json.Unmarshal([]byte(out), &valRep)
+	if valRep["ok"] != true || !mcpWarningsContain(valRep["warnings"], typecheck.FrontendUncheckedMessage) {
+		t.Fatalf("remote validate unchecked warning: %s", out)
+	}
+	uncheckedFiles, err := scaffold.Files("unchecked-http", "", "")
+	must(t, err)
+	pubMan := uncheckedFiles["flutics.yaml"] + "\nagent: all\n"
+	pubSrc := map[string]string{}
+	for p, c := range uncheckedFiles {
+		if strings.HasPrefix(p, "src/") {
+			pubSrc[p] = c
+		}
+	}
+	pubOut, isErr := call(a, "publish_app", map[string]any{
+		"workspace": "team",
+		"manifest":  pubMan,
+		"files":     pubSrc,
+		"dry_run":   true,
+	})
+	if isErr {
+		t.Fatalf("publish dry_run: %s", pubOut)
+	}
+	var pubRep map[string]any
+	json.Unmarshal([]byte(pubOut), &pubRep)
+	pubVal, _ := pubRep["validation"].(map[string]any)
+	if !mcpWarningsContain(pubVal["warnings"], typecheck.FrontendUncheckedMessage) {
+		t.Fatalf("remote publish unchecked warning: %s", pubOut)
+	}
+	schemaOnly, isErr := call(a, "publish_app", map[string]any{
+		"workspace": "team",
+		"manifest":  "manifest: 1\nname: Schema\nslug: schema-only-http\nversion: 0.1.0\n",
+		"dry_run":   true,
+	})
+	if isErr {
+		t.Fatalf("schema-only publish: %s", schemaOnly)
+	}
+	json.Unmarshal([]byte(schemaOnly), &pubRep)
+	pubVal, _ = pubRep["validation"].(map[string]any)
+	if mcpWarningsContain(pubVal["warnings"], typecheck.FrontendUncheckedMessage) {
+		t.Fatalf("unexpected unchecked warning without files: %s", schemaOnly)
 	}
 }
 
