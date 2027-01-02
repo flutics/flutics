@@ -23,25 +23,22 @@ tables:
       select: "true"
       # Real rows: creator owns; sales-ops may insert demo rows (sample = true, no owner).
       insert: "(owner_id = current_user_id() and coalesce(sample, false) = false) or (has_group('sales-ops') and sample = true)"
-      # Real rows: owner only; sales-ops may edit demo rows for try-out.
-      update: "owner_id = current_user_id() or (has_group('sales-ops') and sample = true)"
-      # Real rows: owner only; sales-ops may remove all demo rows.
-      delete: "owner_id = current_user_id() or (has_group('sales-ops') and sample = true)"
+      # Real rows: owner or creator; only the creator can hand an item to someone else,
+      # because the rule also checks the row after the change. sales-ops may edit demo rows.
+      update: "owner_id = current_user_id() or created_by = current_user_id() or (has_group('sales-ops') and sample = true)"
+      delete: "owner_id = current_user_id() or created_by = current_user_id() or (has_group('sales-ops') and sample = true)"
 
 queries:
   - id: list_items
     description: List work items with owner, status and due date.
     sql: |
-      select i.id, i.title, i.notes, i.status, i.priority, i.owner_id,
+      select i.id, i.title, i.notes, i.status, i.priority, i.owner_id, i.created_by,
              coalesce(u.name, i.owner_display_name) as owner,
              i.owner_display_name, i.due, i.updated_at, i.sample
       from items i
       left join flutics_users u on u.id = i.owner_id
-      where (:status is null or i.status = :status)
-      order by i.due nulls last, i.updated_at desc
+      order by i.status = 'done', i.due nulls last, i.updated_at desc
       limit 200
-    args:
-      status: { type: enum, ref: items.status, optional: true }
     rate_limit: 120/min
 
   - id: item_summary
@@ -91,7 +88,7 @@ actions:
     rate_limit: 30/min
 
   - id: update_item
-    description: Update a work item (owner may reassign to another member).
+    description: Update a work item you own or created (the creator may reassign it).
     kind: merge_data
     table: items
     args:
@@ -105,16 +102,16 @@ actions:
     rate_limit: 60/min
 
   - id: delete_item
-    description: Delete a work item you own.
+    description: Delete a work item you own or created.
     kind: delete_data
     table: items
     args:
       id: {}
     rate_limit: 20/min
 
-  # Only sales-ops; updated_at is not accepted on create_item.
+  # Only sales-ops; called by sample.ts.
   - id: add_sample_item
-    description: Insert one demo work item with a fixed activity time.
+    description: Insert one demo work item.
     kind: transaction
     require: sales-ops
     args:
@@ -124,7 +121,6 @@ actions:
       priority:           { type: enum, ref: items.priority, optional: true }
       due:                { type: date, optional: true }
       owner_display_name: { type: text, max_length: 80, required: true }
-      updated_at:         { type: timestamp, required: true }
     mutations:
       - kind: insert
         table: items
@@ -137,7 +133,6 @@ actions:
           sample: true
           owner_id: null
           owner_display_name: ":owner_display_name"
-          updated_at: ":updated_at"
     rate_limit: 120/min
 
   - id: remove_sample_data
