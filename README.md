@@ -105,7 +105,8 @@ flutics version && flutics-server -version
 ```
 
 Nothing is compiled at install time. The npm packages are shims around an
-optional per-platform package (`@flutics/flutics-linux-x64`, …); pip installs a
+optional per-platform package (`@flutics/flutics-linux-x64`, …). The optional
+`@flutics/sdk` package has types only. pip installs a
 platform wheel that bundles the same Go binary. The Linux binaries are static
 (musl), so they run without a matching glibc and the wheels are published for
 both `manylinux2014` and `musllinux_1_1`. The installers are generated in
@@ -474,8 +475,9 @@ validate and publish answers include a warning to open the app before sharing.
 `flutics init` writes a starter manifest
 (items with status, owner and due date), a decision-queue style `src/main.tsx`
 (summary counts, filter, list and detail drawer), and `src/flutics-env.d.ts`
-with the types of `@flutics/sdk`; the SDK is part of the server and is not on
-npm. Optional `--template approvals|dashboard|inbox` scaffolds a finished example
+with the types of `@flutics/sdk`. The server provides the SDK at run time; optional
+`npm i -D @flutics/sdk` adds the same types for editors (`src/flutics-env.d.ts`
+from `flutics init` wins if both are present). Optional `--template approvals|dashboard|inbox` scaffolds a finished example
 (approval queue, operations dashboard, or support inbox); see
 [`skills/flutics-app-builder/design.md`](skills/flutics-app-builder/design.md).
 Screen layout guidance for agents lives in the same file.

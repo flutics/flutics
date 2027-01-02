@@ -249,7 +249,7 @@ Default is read-only (`agent: read`): queries exposed, actions denied. Set top-l
 
 ## Frontend SDK
 
-Allowed imports: `react`, `react-dom`, `antd`, `@ant-design/icons`, `dayjs`, `i18next`, `react-i18next`, `@flutics/sdk` only. The server provides the SDK: not on npm, do not `npm install` it. Its types are in `src/flutics-env.d.ts`, which `flutics init` writes. No direct network access (CSP allows only Flutics API), no other npm packages, no `<a download>`, no `window.prompt`/`alert`/`confirm` (use antd `Modal`/`Popconfirm`/`message`). Imported assets are inlined; no external fonts/CDNs.
+Allowed imports: `react`, `react-dom`, `antd`, `@ant-design/icons`, `dayjs`, `i18next`, `react-i18next`, `@flutics/sdk` only. The server provides the SDK at run time; `src/flutics-env.d.ts` from `flutics init` has its types. Optional, types only: `npm i -D @flutics/sdk`. No direct network access (CSP allows only Flutics API), no other npm packages, no `<a download>`, no `window.prompt`/`alert`/`confirm` (use antd `Modal`/`Popconfirm`/`message`). Imported assets are inlined; no external fonts/CDNs.
 
 ```tsx
 import { useQuery, useAction, toast, Link, useAppRoute, navigateApp, files } from '@flutics/sdk';
