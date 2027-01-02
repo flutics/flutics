@@ -38,7 +38,7 @@
     "antd": "^5.26.0",
     "dayjs": "^1.11.13",
     "i18next": "^26.3.4",
-    "react": "^18.3.1",
+    "react": "^19.3.1",
     "react-dom": "^18.3.1",
     "react-i18next": "^16.6.6",
     "react-router-dom": "^7.18.8",
@@ -47,7 +47,7 @@
   "devDependencies": {
     "@eslint/js": "^9.39.5",
     "@playwright/test": "^1.64.1",
-    "@types/react": "^18.3.23",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^18.3.7",
     "@vitejs/plugin-react": "^4.5.2",
     "esbuild": "^0.25.5",
