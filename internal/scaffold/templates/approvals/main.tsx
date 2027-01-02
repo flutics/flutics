@@ -6,7 +6,7 @@ import {
 import type { TableColumnsType } from 'antd';
 import { ArrowLeftOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
-import { formatCurrency, formatDate, toast, useAction, useQuery } from '@flutics/sdk';
+import { formatCurrency, formatDate, query, toast, useAction, useQuery } from '@flutics/sdk';
 import { SAMPLE_REQUESTS, dateFromToday, utcDaysAgo, type SampleCategory } from './sample';
 
 type Row = {
@@ -66,19 +66,12 @@ function parseTotals(raw: Summary['waiting_totals']) {
   return [];
 }
 
-function decidedWeekText(a: number, r: number) {
-  const parts: string[] = [];
-  if (a) parts.push(`${a} approved`);
-  if (r) parts.push(`${r} rejected`);
-  return parts.length ? parts.join(', ') : 'None this week';
-}
-
 function SummaryCell({ label, value, sub, compact }: { label: string; value: string; sub?: string; compact?: boolean }) {
   const { token } = theme.useToken();
   return (
     <div style={{
       flex: 1, minWidth: compact ? 0 : 140,
-      border: `1px solid ${token.colorBorder}`, borderRadius: token.borderRadius,
+      border: `1px solid ${token.colorBorder}`, borderRadius: token.borderRadius, overflow: 'hidden',
       padding: compact ? '6px 8px' : '10px 12px',
     }}>
       <Typography.Text type="secondary" style={{ fontSize: compact ? 11 : 13 }}>{label}</Typography.Text>
@@ -116,9 +109,10 @@ export default function App() {
     return a;
   }, [status, category, search]);
   const listArgs = useMemo(() => ({ ...filterArgs, sort }), [filterArgs, sort]);
+  const summaryArgs = useMemo(() => ({ category: filterArgs.category, q: filterArgs.q }), [filterArgs]);
 
   const caps = useQuery<Caps>('session_caps');
-  const summary = useQuery<Summary>('queue_summary', filterArgs);
+  const summary = useQuery<Summary>('queue_summary', summaryArgs);
   const rows = useQuery<Row>('list_requests', listArgs);
   const events = useQuery<Event>('request_events', { request_id: pick?.id ?? '' }, { enabled: !!pick });
   const create = useAction('create_request');
@@ -134,7 +128,7 @@ export default function App() {
   const hasSample = !!stats?.has_sample;
   const limitHit = list.length === LIMIT;
 
-  const refresh = () => { summary.refetch(); rows.refetch(); caps.refetch(); events.refetch(); };
+  const refresh = () => { summary.refetch(); rows.refetch(); caps.refetch(); if (pick) events.refetch(); };
 
   useEffect(() => {
     if (!pick && list.length && !phone) setPick(list[0]);
@@ -148,9 +142,10 @@ export default function App() {
     const totals = parseTotals(stats?.waiting_totals ?? []);
     if (!totals.length) return { main: '—', sub: 'No pending spend' };
     const primary = totals.find((t) => t.currency === 'USD') ?? totals[0];
-    const main = formatCurrency(primary.total, primary.currency);
+    const whole = { maximumFractionDigits: 0 };
+    const main = formatCurrency(primary.total, primary.currency, whole);
     const rest = totals.filter((t) => t.currency !== primary.currency);
-    const sub = rest.map((t) => `+ ${formatCurrency(t.total, t.currency)} in ${t.currency}`).join(' ');
+    const sub = rest.map((t) => `+ ${formatCurrency(t.total, t.currency, whole)}`).join(' ');
     return { main, sub: sub || undefined };
   };
 
@@ -159,22 +154,17 @@ export default function App() {
     setSampleBusy(true);
     try {
       for (const row of SAMPLE_REQUESTS) {
-        const res = await addSample.run({
+        await addSample.run({
           title: row.title, details: row.details, amount: row.amount, currency: row.currency,
           category: row.category, cost_center: row.cost_center, needed_by: dateFromToday(row.neededByDays),
           submitted_at: utcDaysAgo(row.submittedDaysAgo), requester_name: row.requester,
         });
-        let id = '';
-        for (const r of res.rows ?? []) {
-          if (r && typeof (r as { id?: string }).id === 'string') { id = (r as { id: string }).id; break; }
-        }
-        if (row.auto && id) {
-          await decide.run({
-            request_id: id,
-            decision: row.auto,
-            reason: row.auto === 'rejected' ? row.rejectReason ?? 'Not approved' : undefined,
-          });
-        }
+      }
+      // Decide a few rows so the history and the weekly count have something to show.
+      const added = await query<Row>('list_requests', { status: 'pending' });
+      for (const row of SAMPLE_REQUESTS.filter((x) => x.auto)) {
+        const id = added.rows.find((r) => r.sample && r.title === row.title)?.id;
+        if (id) await decide.run({ request_id: id, decision: row.auto, reason: row.rejectReason });
       }
       toast('Sample data loaded');
       refresh();
@@ -223,13 +213,13 @@ export default function App() {
   const pad = phone ? 0 : 8;
   const shell: CSSProperties = { height: 'calc(100vh - 32px)', display: 'flex', flexDirection: 'column', minHeight: 0, padding: pad, gap: GAP };
 
-  const Person = ({ name }: { name: string | null }) => {
+  const Person = ({ name, size = 26 }: { name: string | null; size?: number }) => {
     const n = name ?? 'Unknown';
     const hues = [token.colorPrimary, token.colorInfo, token.colorSuccess, token.colorWarning];
     const bg = hues[(n.charCodeAt(0) + (n.charCodeAt(1) ?? 0)) % hues.length];
     return (
       <Flex align="center" gap={8} style={{ minWidth: 0 }}>
-        <div aria-hidden style={{ width: 26, height: 26, flexShrink: 0, borderRadius: '50%', background: bg, color: token.colorTextLightSolid, fontSize: 11, fontWeight: 600, display: 'grid', placeItems: 'center' }}>{initials(n)}</div>
+        <div aria-hidden style={{ width: size, height: size, flexShrink: 0, borderRadius: '50%', background: bg, color: token.colorTextLightSolid, fontSize: size < 24 ? 9 : 11, fontWeight: 600, display: 'grid', placeItems: 'center' }}>{initials(n)}</div>
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{n}</span>
       </Flex>
     );
@@ -238,13 +228,13 @@ export default function App() {
   const columns: TableColumnsType<Row> = [
     {
       title: 'Request', dataIndex: 'title', ellipsis: true, minWidth: 240,
-      render: (t, r) => <span title={t}><Typography.Text strong ellipsis>{t}</Typography.Text><div style={{ marginTop: 2 }}><Person name={r.requester} /></div></span>,
+      render: (t, r) => <span title={t}><Typography.Text strong ellipsis>{t}</Typography.Text><div style={{ marginTop: 2 }}><Person name={r.requester} size={18} /></div></span>,
     },
-    { title: 'Category', dataIndex: 'category', width: 80, ellipsis: true, render: (c: SampleCategory) => catLabel(c) },
+    { title: 'Category', dataIndex: 'category', width: 96, ellipsis: true, render: (c: SampleCategory) => catLabel(c) },
     { title: 'Cost center', dataIndex: 'cost_center', width: 96, ellipsis: true },
     { title: 'Amount', dataIndex: 'amount', width: 100, align: 'right', render: (v, r) => <span style={{ fontVariantNumeric: 'tabular-nums' }}>{formatCurrency(v, r.currency)}</span> },
-    { title: 'Needed by', dataIndex: 'needed_by', width: 104, render: (d: string) => { const x = neededByLabel(d); return <span title={x.title} style={{ color: x.overdue ? token.colorError : undefined }}>{x.text}</span>; } },
-    { title: 'Waiting', dataIndex: 'submitted_at', width: 72, render: (c: string, r) => (r.status === 'pending' ? waitingDays(c) : '—') },
+    { title: 'Needed by', dataIndex: 'needed_by', width: 124, render: (d: string) => { const x = neededByLabel(d); return <span title={x.title} style={{ color: x.overdue ? token.colorError : undefined }}>{x.text}</span>; } },
+    { title: 'Waiting', dataIndex: 'submitted_at', width: 80, render: (c: string, r) => (r.status === 'pending' ? waitingDays(c) : '—') },
     ...(status === 'all' ? [{ title: 'Status', dataIndex: 'status', width: 92, render: (s: Row['status']) => <Tag color={statusColor(s)}>{statusLabel(s)}</Tag> }] as TableColumnsType<Row> : []),
   ];
 
@@ -261,12 +251,13 @@ export default function App() {
         const nb = neededByLabel(r.needed_by);
         return (
           <div key={r.id} role="button" tabIndex={0} onClick={() => { setPick(r); setReason(''); }}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPick(r); setReason(''); } }}
             style={{ padding: '8px 0', borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
             <Flex justify="space-between" gap={8}>
               <Typography.Text strong ellipsis style={{ flex: 1 }}>{r.title}</Typography.Text>
               <Typography.Text style={{ fontVariantNumeric: 'tabular-nums' }}>{formatCurrency(r.amount, r.currency)}</Typography.Text>
             </Flex>
-            <Typography.Text type="secondary" ellipsis style={{ fontSize: 12 }}>{waitingDays(r.submitted_at)} · {nb.text}</Typography.Text>
+            <Typography.Text type="secondary" ellipsis style={{ fontSize: 12 }}>{r.requester ?? 'Unknown'} · {r.status === 'pending' ? `waiting ${waitingDays(r.submitted_at).toLowerCase()}` : statusLabel(r.status)} · <span style={{ color: nb.overdue && r.status === 'pending' ? token.colorError : undefined }}>{nb.text}</span></Typography.Text>
           </div>
         );
       })}
@@ -286,8 +277,8 @@ export default function App() {
   );
 
   const detailPanel = pick && (
-    <div style={{ width: phone ? '100%' : 430, flexShrink: 0, borderLeft: phone ? undefined : `1px solid ${token.colorBorder}`, paddingLeft: phone ? 0 : pad, display: 'flex', flexDirection: 'column', minHeight: 0, flex: phone ? 1 : undefined }}>
-      {phone && <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => setPick(null)} aria-label="Back">Back</Button>}
+    <div style={{ width: phone ? '100%' : 430, flexShrink: 0, borderLeft: phone ? undefined : `1px solid ${token.colorBorder}`, paddingLeft: phone ? 0 : 16, marginLeft: phone ? 0 : 16, display: 'flex', flexDirection: 'column', minHeight: 0, flex: phone ? 1 : undefined }}>
+      {phone && <Button type="text" icon={<ArrowLeftOutlined />} style={{ alignSelf: 'flex-start', minHeight: 40, paddingLeft: 0 }} onClick={() => setPick(null)}>Back</Button>}
       <div style={{ flexShrink: 0 }}>
         <Flex justify="space-between" align="start" gap={8}>
           <Typography.Title level={5} style={{ margin: 0, flex: 1 }}>{pick.title}</Typography.Title>
@@ -341,6 +332,7 @@ export default function App() {
 
   return (
     <div style={shell}>
+      {!(phone && pick) && <>
       <Flex justify="space-between" align="center" gap={8} style={{ flexShrink: 0 }}>
         <div style={{ minWidth: 0 }}>
           <Typography.Title level={4} style={{ margin: 0 }}>{{name}}</Typography.Title>
@@ -355,9 +347,8 @@ export default function App() {
       )}
       <Flex wrap={phone ? 'wrap' : undefined} gap={GAP} style={{ flexShrink: 0 }}>
         <SummaryCell compact={phone} label="Waiting value" value={wv.main} sub={wv.sub} />
-        <SummaryCell compact={phone} label="Oldest request" value={stats?.oldest_wait_days != null && stats.oldest_title ? `${stats.oldest_wait_days} days` : '—'} sub={stats?.oldest_title ?? undefined} />
-        <SummaryCell compact={phone} label="Decided this week" value={decidedWeekText(stats?.approved_week ?? 0, stats?.rejected_week ?? 0)} />
-        <SummaryCell compact={phone} label="Waiting" value={String(stats?.waiting_count ?? 0)} />
+        <SummaryCell compact={phone} label="Oldest request" value={stats?.oldest_wait_days != null && stats.oldest_title ? waitingDays(dayjs().subtract(stats.oldest_wait_days, 'day').toISOString()) : '—'} sub={stats?.oldest_title ?? undefined} />
+        <SummaryCell compact={phone} label="Decided this week" value={String((stats?.approved_week ?? 0) + (stats?.rejected_week ?? 0))} sub={`${stats?.approved_week ?? 0} approved, ${stats?.rejected_week ?? 0} rejected`} />
       </Flex>
       <Flex gap={8} wrap={phone ? 'nowrap' : 'wrap'} align="center" style={{ flexShrink: 0, width: '100%' }}>
         <Input allowClear prefix={<SearchOutlined />} placeholder="Search" aria-label="Search requests" value={q} onChange={(e) => setQ(e.target.value)}
@@ -368,6 +359,7 @@ export default function App() {
           options={[{ value: 'all', label: 'All categories' }, ...CATEGORIES]} />
         {!phone && <Select aria-label="Sort" value={sort} onChange={setSort} style={{ width: 130 }} options={[{ value: 'waiting', label: 'Waiting time' }, { value: 'amount', label: 'Amount' }, { value: 'needed_by', label: 'Needed by' }]} />}
       </Flex>
+      </>}
       {mainArea}
       <Modal title="New request" open={newOpen} onCancel={() => setNewOpen(false)} onOk={async () => {
         const vals = await form.validateFields().catch(() => null);

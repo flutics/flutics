@@ -38,14 +38,19 @@ func TestScaffoldApprovalsDecideRules(t *testing.T) {
 	if create.RowCount != 2 {
 		t.Fatalf("create rows: %d", create.RowCount)
 	}
-	reqID := create.Rows[0]["id"].(string)
 
-	own, err := f.s.RunAction(ctx, app, "create_request", map[string]any{
+	_, err = f.s.RunAction(ctx, app, "create_request", map[string]any{
 		"title": "Desk upgrade", "amount": 450, "category": "equipment",
 		"cost_center": "FAC-01", "needed_by": "2030-07-01",
 	}, carol, nil)
 	must(t, err)
-	ownID := own.Rows[0]["id"].(string)
+	all, err := f.s.RunQuery(ctx, app, "list_requests", nil, carol)
+	must(t, err)
+	ids := map[string]string{}
+	for _, row := range all.Rows {
+		ids[row["title"].(string)] = row["id"].(string)
+	}
+	reqID, ownID := ids["Travel budget"], ids["Desk upgrade"]
 
 	for _, who := range []struct {
 		id   *Identity
@@ -108,7 +113,7 @@ func TestScaffoldApprovalsSampleGuards(t *testing.T) {
       cost_center: {}
       needed_by: { type: date }
       submitted_at: { type: timestamp }
-      sample: { type: bool, optional: true }
+      sample: { type: boolean, optional: true }
       requester_name: { type: text, optional: true }
 `
 	app := publishScaffold(t, f, "approval-sample", "approvals", extra)
@@ -168,13 +173,17 @@ func TestScaffoldApprovalsInsertApprovedDenied(t *testing.T) {
     table: requests
     args:
       title: {}
+      amount: { type: number }
+      category: { type: enum, ref: requests.category }
+      cost_center: {}
+      needed_by: { type: date }
       status: { type: enum, ref: requests.status, optional: true }
 `
 	app := publishScaffold(t, f, "approval-insert", "approvals", extra)
 	alice := f.ident(t, f.alice, f.wsA)
 	if _, err := f.s.RunAction(ctx, app, "insert_request_raw", map[string]any{
-		"title":  "Pre-approved",
-		"status": "approved",
+		"title": "Pre-approved", "amount": 10, "category": "other",
+		"cost_center": "A", "needed_by": "2030-01-01", "status": "approved",
 	}, alice, nil); status(err) != 403 {
 		t.Fatalf("insert approved want 403 from RLS, got %v", err)
 	}

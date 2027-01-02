@@ -50,7 +50,7 @@ tables:
 
 queries:
   - id: queue_summary
-    description: Summary counts for the current filter scope.
+    description: Totals for the current category and search, whatever the status filter.
     sql: |
       select count(*) filter (where r.status = 'pending')::int as waiting_count,
              count(*) filter (where r.status = 'approved'
@@ -60,13 +60,11 @@ queries:
              (select extract(day from (now() at time zone 'UTC') - min(r2.submitted_at))::int
                 from requests r2
                where r2.status = 'pending'
-                 and (:status is null or r2.status = :status)
                  and (:category is null or r2.category = :category)
                  and (:q is null or r2.title ilike ('%' || trim(:q) || '%') or coalesce(r2.cost_center, '') ilike ('%' || trim(:q) || '%') or coalesce(r2.requester_name, '') ilike ('%' || trim(:q) || '%'))
              ) as oldest_wait_days,
              (select r2.title from requests r2
                where r2.status = 'pending'
-                 and (:status is null or r2.status = :status)
                  and (:category is null or r2.category = :category)
                  and (:q is null or r2.title ilike ('%' || trim(:q) || '%') or coalesce(r2.cost_center, '') ilike ('%' || trim(:q) || '%') or coalesce(r2.requester_name, '') ilike ('%' || trim(:q) || '%'))
                order by r2.submitted_at asc limit 1) as oldest_title,
@@ -75,20 +73,17 @@ queries:
                 from (select currency, sum(amount)::float8 as total
                         from requests
                        where status = 'pending'
-                         and (:status is null or status = :status)
                          and (:category is null or category = :category)
                          and (:q is null or title ilike ('%' || trim(:q) || '%') or coalesce(cost_center, '') ilike ('%' || trim(:q) || '%') or coalesce(requester_name, '') ilike ('%' || trim(:q) || '%'))
                        group by currency) t
              ) as waiting_totals
       from requests r
-      where (:status is null or r.status = :status)
-        and (:category is null or r.category = :category)
+      where (:category is null or r.category = :category)
         and (:q is null or r.title ilike ('%' || trim(:q) || '%') or coalesce(r.cost_center, '') ilike ('%' || trim(:q) || '%') or coalesce(r.requester_name, '') ilike ('%' || trim(:q) || '%') or exists (
               select 1 from flutics_users u where u.id = r.requester_id and u.name ilike ('%' || trim(:q) || '%')
             ))
       order by 1
     args:
-      status:   { type: enum, ref: requests.status, optional: true }
       category: { type: enum, ref: requests.category, optional: true }
       q:        { type: text, optional: true, max_length: 120 }
     rate_limit: 120/min
