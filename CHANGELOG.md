@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.18.0 — 2027-01-02
+
 ### Changed
 - **Server:** only 2 to 4 password hashes or checks run at once, depending on the container memory. Other sign-ins and password changes wait up to 3 seconds, then get 503 `overloaded` with `Retry-After`.
 
