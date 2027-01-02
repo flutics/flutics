@@ -288,32 +288,20 @@ soak_monitor() {
   done
 }
 
-soak_sleep_watch() {
-  local total=$1
-  local left=$total reason
-  while [ "$left" -gt 0 ]; do
-    local chunk=5
-    [ "$left" -lt "$chunk" ] && chunk=$left
-    sleep "$chunk"
-    left=$((left - chunk))
-    if ! server_alive; then
-      reason="server stopped"
-      break
+# Waits until $SECONDS reaches $1; fails at once when a part of the test has stopped.
+soak_wait_until() {
+  local gone=
+  while [ "$SECONDS" -lt "$1" ]; do
+    sleep 5
+    if ! kill -0 "$SRV_PID" 2>/dev/null; then gone="server"
+    elif ! kill -0 "$k6_pid" 2>/dev/null; then gone="k6"
+    elif [ -n "$rt_pid" ] && ! kill -0 "$rt_pid" 2>/dev/null; then gone="realtime clients"
     fi
-    if [ -n "${k6_pid:-}" ] && ! kill -0 "$k6_pid" 2>/dev/null; then
-      reason="k6 exited"
-      break
-    fi
-    if [ -n "${rt_pid:-}" ] && ! kill -0 "$rt_pid" 2>/dev/null; then
-      reason="realtime clients exited"
-      break
+    if [ -n "$gone" ]; then
+      echo "run-native: $gone stopped, ending the soak early" >&2
+      return 1
     fi
   done
-  if [ -n "${reason:-}" ]; then
-    echo "run-native: soak stopping early ($reason)" >&2
-    return 1
-  fi
-  return 0
 }
 
 soak_rt_summary_bad() {
@@ -373,18 +361,17 @@ run_soak() {
   k6_pid=$!
 
   local soak_early=0
-  soak_sleep_watch "$warmup_sec" || soak_early=1
-  echo "== soak heap profile (warmup, load running)"
-  soak_take_heap warmup || true
-
-  local end_heap_at=$((SOAK_START + soak_sec - 20))
-  local wait_main=$((end_heap_at - SECONDS))
-  [ "$wait_main" -lt 0 ] && wait_main=0
-  if [ "$soak_early" -eq 0 ] && [ "$wait_main" -gt 0 ]; then
-    soak_sleep_watch "$wait_main" || soak_early=1
+  soak_wait_until "$((SOAK_START + warmup_sec))" || soak_early=1
+  if [ "$soak_early" -eq 0 ]; then
+    echo "== soak heap profile (warmup, load running)"
+    soak_take_heap warmup || true
+    soak_wait_until "$((SOAK_START + soak_sec - 20))" || soak_early=1
   fi
-  echo "== soak heap profile (end, load running)"
+  echo "== soak heap profile (end)"
   soak_take_heap end || true
+  if [ "$soak_early" -ne 0 ]; then
+    kill "$k6_pid" $rt_pid 2>/dev/null || true
+  fi
 
   local k6_st=0 rt_st=0 exit_st=0
   set +e
@@ -422,9 +409,7 @@ run_soak() {
     exit_st=1
   fi
   set -e
-  if [ "$exit_st" -ne 0 ]; then
-    exit "$exit_st"
-  fi
+  [ "$exit_st" -eq 0 ] || exit "$exit_st"
 }
 
 if [ "$SOAK_MODE" -eq 1 ]; then

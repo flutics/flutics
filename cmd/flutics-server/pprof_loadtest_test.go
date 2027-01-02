@@ -2,9 +2,7 @@
 
 package main
 
-import (
-	"testing"
-)
+import "testing"
 
 func TestLoadtestPprofListenAddr(t *testing.T) {
 	tests := []struct {
@@ -20,11 +18,7 @@ func TestLoadtestPprofListenAddr(t *testing.T) {
 		{"not-an-addr", ""},
 	}
 	for _, tc := range tests {
-		if tc.env != "" {
-			t.Setenv("FLUTICS_LOADTEST_PPROF", tc.env)
-		} else {
-			t.Setenv("FLUTICS_LOADTEST_PPROF", "")
-		}
+		t.Setenv("FLUTICS_LOADTEST_PPROF", tc.env)
 		if got := loadtestPprofListenAddr(); got != tc.want {
 			t.Errorf("FLUTICS_LOADTEST_PPROF=%q: got %q want %q", tc.env, got, tc.want)
 		}
