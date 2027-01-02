@@ -5,7 +5,7 @@ description: 'Build and change Flutics apps - flutics.yaml manifests, tables and
 
 # Flutics app builder
 
-App code is a declarative `flutics.yaml` plus one React bundle in `src/main.tsx`; the platform owns the schema, runs SQL under the signed-in user (RLS), and serves the bundle in a sandboxed iframe. There is no server code; data access goes only through `@flutics/sdk`.
+App code is `flutics.yaml` plus one React bundle in `src/main.tsx`; the platform owns the schema, runs SQL under the signed-in user (RLS), and serves the bundle in a sandboxed iframe. There is no server code; data access goes only through `@flutics/sdk`.
 
 Related skills: MCP operations `flutics-mcp-operator`, testing/review `flutics-testing-and-review`, Dolibarr imports `flutics-dolibarr-migration`.
 
@@ -29,13 +29,13 @@ flutics publish --git REPO [--ref REF] [--path SUBDIR]
 flutics publish --marketplace [DIR_OR_FILE] [--marketplace-url URL] [--unlisted] [--summary S] [--category C] [--description D] [--screenshot FILE]...
 ```
 
-Environment: `FLUTICS_URL`, `FLUTICS_TOKEN`, `FLUTICS_WORKSPACE`, `FLUTICS_CONFIG_DIR`, `FLUTICS_PASSWORD` (non-interactive login; `--password-stdin` also works). Config is `~/.config/flutics/config.json` (mode `0600`).
+Environment: `FLUTICS_URL`, `FLUTICS_TOKEN`, `FLUTICS_WORKSPACE`, `FLUTICS_CONFIG_DIR`, `FLUTICS_PASSWORD` (non-interactive login; `--password-stdin` also works). Config: `~/.config/flutics/config.json` (mode `0600`).
 
 **Marketplace publish** (`publish --marketplace`, not combinable with `--dry-run`, `--force`, `--git`, or `--workspace`; `--unlisted` requires `--marketplace`): set `FLUTICS_MARKETPLACE_TOKEN` to a publisher token (`flmp_…`). `--marketplace-url` defaults to `https://login.flutics.com` (must be `https`, or `http` only for localhost). Up to four `--screenshot` files (png/jpeg, each ≤512 KiB). Directory prefers `flutics.yaml`, else `flutics-bundle.yaml`.
 
-**Bundle listings** (`flutics-bundle.yaml`): `manifest: 1`, `kind: bundle`, `name`, `slug`, `version`, ordered `apps:` (1–20 lines, each `publisher/slug@MAJOR.MINOR.PATCH`, no duplicate slugs), optional `groups:` — submit with `publish --marketplace` (no JS bundle upload).
+**Bundle listings** (`flutics-bundle.yaml`): `manifest: 1`, `kind: bundle`, `name`, `slug`, `version`, ordered `apps:` (1–20 lines, each `publisher/slug@MAJOR.MINOR.PATCH`, no duplicates), optional `groups:` — submit with `publish --marketplace` (no JS bundle upload).
 
-`flutics validate` checks the manifest without a database (unknown keys are dotted-path errors). It type-checks `src/main.tsx` (needs `tsc`/`npx`); run after edits. Publish/stdio `publish_app` warn on TS; stdio `validate_manifest` errors (HTTP MCP skips). `publish --git` is checked client-side. `flutics publish --dry-run` prints the migration plan; always run it before changing existing tables. Publishing applies additive migrations; dropping or retyping columns, dropping tables, narrowing constraints, or dropping exports needs `--force`. A manifest version already published auto-bumps the patch version; an explicit version older than the newest published fails with `409 version X is older than the published Y`. Publishing typechecks SQL against the migrated schema; hooks may not create deferrable constraint triggers. Publish editors/exporters before importers in the same workspace.
+`flutics validate` checks the manifest (unknown keys are dotted-path errors) and type-checks `src/main.tsx` (needs `tsc`/`npx`); run it after every edit round. Publish only warns. Hosted MCP does not type-check the frontend and warns so: open the app and check it before sharing. `flutics publish --dry-run` prints the migration plan; always run it before changing existing tables. Publishing applies additive migrations; dropping or retyping columns, dropping tables, narrowing constraints, or dropping exports needs `--force`. A manifest version already published auto-bumps the patch version; an explicit version older than the newest published fails with `409 version X is older than the published Y`. Publishing typechecks SQL against the migrated schema; hooks may not create deferrable constraint triggers. Publish editors/exporters before importers in the same workspace.
 
 ## Manifest example
 

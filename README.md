@@ -469,7 +469,8 @@ temp directory (needs `tsc` on `PATH` or `npx`; missing toolchain prints
 findings as warnings and still uploads. Stdio MCP `validate_manifest` reports
 type errors as validation errors (`ok: false`); `publish_app` warns. `flutics publish --git` clones the repo on the
 client and runs the same checks as local publish. Hosted HTTP MCP and server-side
-`publish_app` (manifest + files in the request) do not run the frontend check.
+`publish_app` (manifest + files in the request) do not type-check the frontend;
+validate and publish answers include a warning to open the app before sharing.
 `flutics init` writes a starter manifest
 (items with status, owner and due date), a decision-queue style `src/main.tsx`
 (summary counts, filter, list and detail drawer), and `src/flutics-env.d.ts`

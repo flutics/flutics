@@ -6,6 +6,23 @@ import (
 	"github.com/flutics/flutics/internal/manifest"
 )
 
+// FrontendUncheckedMessage is returned when MCP validates or publishes without a
+// local app directory (hosted HTTP or manifest+files without dir).
+const FrontendUncheckedMessage = "The frontend was not type-checked. Open the app and check it before sharing it."
+
+// FrontendUncheckedWarnings is the shared warning shape for validate_manifest and publish_app.
+func FrontendUncheckedWarnings() []manifest.Issue {
+	return []manifest.Issue{{Path: "src/main.tsx", Message: FrontendUncheckedMessage}}
+}
+
+// AppendFrontendUncheckedWarning adds FrontendUncheckedWarnings to a validate report.
+func AppendFrontendUncheckedWarning(rep map[string]any) {
+	if rep == nil {
+		return
+	}
+	rep["warnings"] = mergeIssues(rep["warnings"], FrontendUncheckedWarnings())
+}
+
 // IssuesFromAny decodes errors or warnings from a validate/publish report value.
 func IssuesFromAny(v any) []manifest.Issue {
 	switch x := v.(type) {
