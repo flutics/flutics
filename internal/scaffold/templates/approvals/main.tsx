@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import {
-  Alert, Button, Empty, Flex, Form, Grid, Input, InputNumber, Modal, Select, Skeleton, Space, Table, Tag,
+  Alert, Avatar, Button, Empty, Flex, Form, Grid, Input, InputNumber, Modal, Select, Skeleton, Space, Table, Tag,
   Typography, theme,
 } from 'antd';
 import type { TableColumnsType } from 'antd';
@@ -215,11 +215,9 @@ export default function App() {
 
   const Person = ({ name, size = 26 }: { name: string | null; size?: number }) => {
     const n = name ?? 'Unknown';
-    const hues = [token.colorPrimary, token.colorInfo, token.colorSuccess, token.colorWarning];
-    const bg = hues[(n.charCodeAt(0) + (n.charCodeAt(1) ?? 0)) % hues.length];
     return (
       <Flex align="center" gap={8} style={{ minWidth: 0 }}>
-        <div aria-hidden style={{ width: size, height: size, flexShrink: 0, borderRadius: '50%', background: bg, color: token.colorTextLightSolid, fontSize: size < 24 ? 9 : 11, fontWeight: 600, display: 'grid', placeItems: 'center' }}>{initials(n)}</div>
+        <Avatar size={size} style={{ background: token.colorFillSecondary, color: token.colorText, fontSize: size < 24 ? 9 : 11, flexShrink: 0 }}>{initials(n)}</Avatar>
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{n}</span>
       </Flex>
     );
@@ -341,8 +339,8 @@ export default function App() {
         <Button type="primary" size={phone ? 'large' : 'middle'} icon={<PlusOutlined />} onClick={() => setNewOpen(true)}>New request</Button>
       </Flex>
       {hasSample && (
-        <Alert type="info" showIcon message="Sample data" style={{ flexShrink: 0, padding: '4px 12px' }}
-          action={canApprove ? <Button size="small" type="text" danger loading={removeSample.loading} onClick={() => Modal.confirm({ title: 'Remove sample data?', onOk: async () => { try { await removeSample.run({}); toast('Sample removed'); refresh(); } catch (e) { toast((e as Error).message, 'error'); } } })}>Remove</Button> : undefined}
+        <Alert type="info" showIcon message="Sample data" style={{ flexShrink: 0, padding: '8px 12px' }}
+          action={canApprove ? <Button size="small" loading={removeSample.loading} onClick={() => Modal.confirm({ title: 'Remove sample data?', onOk: async () => { try { await removeSample.run({}); toast('Sample removed'); refresh(); } catch (e) { toast((e as Error).message, 'error'); } } })}>Remove</Button> : undefined}
         />
       )}
       <Flex wrap={phone ? 'wrap' : undefined} gap={GAP} style={{ flexShrink: 0 }}>

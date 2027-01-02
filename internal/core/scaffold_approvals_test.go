@@ -308,19 +308,17 @@ func TestScaffoldDashboardOps(t *testing.T) {
 	app := publishScaffold(t, f, "dash-demo", "dashboard", "")
 	alice := f.ident(t, f.alice, f.wsA)
 	carol := f.ident(t, f.carol, f.wsA)
-	now := "2026-01-01T12:00:00Z"
 
 	rec, err := f.s.RunAction(ctx, app, "record_signal", map[string]any{
 		"label":    "High CPU",
 		"category": "capacity",
 		"severity": "high",
-		"observed": now,
 	}, carol, nil)
 	must(t, err)
 	sigID := rec.Rows[0]["id"].(string)
 
 	if _, err := f.s.RunAction(ctx, app, "record_signal", map[string]any{
-		"label": "Blocked", "category": "errors", "observed": now,
+		"label": "Blocked", "category": "errors",
 	}, alice, nil); status(err) != 403 {
 		t.Fatalf("non-member record want 403, got %v", err)
 	}

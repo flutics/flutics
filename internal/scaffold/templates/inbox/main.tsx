@@ -223,7 +223,7 @@ export default function App() {
         >
           <div style={{ position: 'relative', flexShrink: 0 }}>
             <Avatar size={phone ? 28 : 26} style={{ background: token.colorFillSecondary, color: token.colorText, fontSize: 11, flexShrink: 0 }}>{initials(row.requester)}</Avatar>
-            {row.unread && <span aria-hidden style={{ position: 'absolute', top: 0, right: 0, width: 8, height: 8, borderRadius: '50%', background: token.colorPrimary, border: `2px solid ${token.colorBgContainer}` }} />}
+            {row.unread && <span aria-hidden style={{ position: 'absolute', top: -3, right: -3, width: 8, height: 8, borderRadius: '50%', background: token.colorPrimary, border: `2px solid ${token.colorBgContainer}` }} />}
           </div>
           <div style={{ flex: 1, minWidth: 0 }}>
             <Flex align="center" gap={6}>

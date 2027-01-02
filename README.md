@@ -473,8 +473,9 @@ client and runs the same checks as local publish. Hosted HTTP MCP and server-sid
 `publish_app` (manifest + files in the request) do not type-check the frontend;
 validate and publish answers include a warning to open the app before sharing.
 `flutics init` writes a starter manifest
-(items with status, owner and due date), a decision-queue style `src/main.tsx`
-(summary counts, filter, list and detail drawer), and `src/flutics-env.d.ts`
+(items with status, priority, owner and due date), a decision-queue style `src/main.tsx`
+(summary counts, search and filters, a list with a side panel, and an optional
+**Load sample data** button whose rows are marked and removed in one step), and `src/flutics-env.d.ts`
 with the types of `@flutics/sdk`. The server provides the SDK at run time; optional
 `npm i -D @flutics/sdk` adds the same types for editors (`src/flutics-env.d.ts`
 from `flutics init` wins if both are present). Optional `--template approvals|dashboard|inbox` scaffolds a finished example
