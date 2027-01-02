@@ -26,6 +26,15 @@ Instance defaults: `FLUTICS_DEFAULT_QUERY_TIMEOUT` (10s), `FLUTICS_DEFAULT_MAX_R
 `limits` are capped by the workspace and instance ceilings. Timeouts return HTTP
 **408** (`query_timeout`); oversized results return **413** (`result_too_large`).
 
+## Memory and load shedding
+
+In a container with a memory cap, the process sets `GOMEMLIMIT` from the cap
+(unless you set `GOMEMLIMIT` yourself). When cgroup memory use crosses about
+82% of the cap, new requests can get **503** `overloaded` with `Retry-After`
+until memory eases. Password hashing (sign-in, password change, user create)
+uses the same pattern: only a few argon2 runs at once (from the cap, usually
+2–4), so many parallel sign-ins cannot exhaust RAM.
+
 ## Rate limiting
 
 Shared limits use Redis (`FLUTICS_REDIS_URL`) with GCRA when configured; otherwise

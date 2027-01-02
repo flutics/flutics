@@ -173,8 +173,11 @@ func (s *Service) PasswordResetUser(ctx context.Context, raw string) (*User, err
 // ResetPassword consumes a reset token, sets the new password and revokes every
 // existing session, API token and OAuth grant for the user in one transaction.
 func (s *Service) ResetPassword(ctx context.Context, raw, password string) (*User, error) {
-	hash, err := auth.HashPassword(password)
+	hash, err := auth.HashPassword(ctx, password)
 	if err != nil {
+		if e, ok := AuthPasswordHTTPError(err); ok {
+			return nil, e
+		}
 		return nil, errf(400, "%v", err)
 	}
 	tx, err := s.DB.Begin(ctx)
