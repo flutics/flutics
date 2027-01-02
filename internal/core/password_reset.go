@@ -175,10 +175,7 @@ func (s *Service) PasswordResetUser(ctx context.Context, raw string) (*User, err
 func (s *Service) ResetPassword(ctx context.Context, raw, password string) (*User, error) {
 	hash, err := auth.HashPassword(ctx, password)
 	if err != nil {
-		if e, ok := AuthPasswordHTTPError(err); ok {
-			return nil, e
-		}
-		return nil, errf(400, "%v", err)
+		return nil, PasswordError(err)
 	}
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {

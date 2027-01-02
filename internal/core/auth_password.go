@@ -7,21 +7,13 @@ import (
 	"github.com/flutics/flutics/internal/auth"
 )
 
-// AuthPasswordHTTPError maps password-hash limiter errors to API errors.
-func AuthPasswordHTTPError(err error) (*Error, bool) {
-	if err == nil {
-		return nil, false
+// PasswordError maps an error from hashing or checking a password to an API error.
+func PasswordError(err error) error {
+	switch {
+	case errors.Is(err, auth.ErrBusy):
+		return &Error{Status: 503, Code: "overloaded", Msg: "too many sign-ins at once; try again in a few seconds", RetryAfter: 2}
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return codedErr(408, "query_timeout", "request canceled")
 	}
-	if errors.Is(err, auth.ErrBusy) {
-		return &Error{
-			Status:     503,
-			Code:       "overloaded",
-			Msg:        "password operations are busy; try again shortly",
-			RetryAfter: 2,
-		}, true
-	}
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		return codedErr(408, "query_timeout", "request canceled"), true
-	}
-	return nil, false
+	return errf(400, "%v", err)
 }

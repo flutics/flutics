@@ -533,10 +533,7 @@ func (s *Server) changePassword(c *Ctx) error {
 	if u.PasswordHash != nil {
 		ok, err := auth.VerifyPassword(ctx, *u.PasswordHash, in.Current)
 		if err != nil {
-			if e, mapped := core.AuthPasswordHTTPError(err); mapped {
-				return e
-			}
-			return err
+			return core.PasswordError(err)
 		}
 		if !ok {
 			return &core.Error{Status: 400, Msg: "current password is incorrect"}

@@ -11,30 +11,11 @@ import (
 	"github.com/flutics/flutics/internal/auth"
 )
 
-func withSaturatedHashPool(t *testing.T) (release func()) {
+// noHashSlots makes every password operation busy.
+func noHashSlots(t *testing.T) {
 	t.Helper()
-	origWait := 3 * time.Second
-	auth.SetHashWait(150 * time.Millisecond)
-	auth.SetHashConcurrency(1)
-	entered := make(chan struct{}, 1)
-	releaseCh := make(chan struct{})
-	auth.TestSetHashRunHook(func(run func()) {
-		entered <- struct{}{}
-		<-releaseCh
-		run()
-	})
-	t.Cleanup(func() {
-		auth.TestSetHashRunHook(nil)
-		auth.SetHashConcurrency(2)
-		auth.SetHashWait(origWait)
-	})
-	go func() { _, _ = auth.HashPassword(t.Context(), "blocker-abcdef") }()
-	select {
-	case <-entered:
-	case <-time.After(2 * time.Second):
-		t.Fatal("hash slot did not start")
-	}
-	return func() { close(releaseCh) }
+	t.Cleanup(func() { auth.SetHashLimit(2, 3*time.Second) })
+	auth.SetHashLimit(0, 50*time.Millisecond)
 }
 
 func postStatusRetry(t *testing.T, c *client, path string, body any) (int, int) {
@@ -52,10 +33,8 @@ func postStatusRetry(t *testing.T, c *client, path string, body any) (int, int) 
 
 func TestLoginOverloadedKnownAndUnknownAddress(t *testing.T) {
 	e := setup(t)
-	release := withSaturatedHashPool(t)
-	defer release()
-
 	anon := e.anon()
+	noHashSlots(t)
 	st, ra := postStatusRetry(t, anon, "/api/v1/auth/login", map[string]string{
 		"email": "member@t.test", "password": "wrong-password-1",
 	})
@@ -78,10 +57,8 @@ func TestLoginOverloadedKnownAndUnknownAddress(t *testing.T) {
 
 func TestChangePasswordAndAddUserOverloaded(t *testing.T) {
 	e := setup(t)
-	release := withSaturatedHashPool(t)
-	defer release()
-
 	admin := e.login("admin")
+	noHashSlots(t)
 	st, ra := postStatusRetry(t, admin, "/api/v1/me/password", map[string]string{
 		"current": pw, "new": "new-correct-horse-9",
 	})

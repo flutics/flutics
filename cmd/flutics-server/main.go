@@ -366,12 +366,11 @@ func run(cfg config.Config, migrateOnly, purgeCount, repairOnly, resealOnly, boo
 	upd := updater.New(svc, log)
 	srv = server.New(svc)
 	srv.Tel, srv.Upd, srv.Node = tel, upd, node.ID
-	hashSlots := auth.SlotsFromMemoryCap(cgroup.MemoryCap())
+	hashSlots := auth.HashSlots(cgroup.MemoryCap())
 	if p := cgroup.Setup(log); p != nil {
 		srv.MemLevel = p.Level
-		hashSlots = auth.SlotsFromMemoryCap(p.Limit())
 	}
-	auth.SetHashConcurrency(hashSlots)
+	auth.SetHashLimit(hashSlots, 3*time.Second)
 	log.Info("password hash concurrency", "slots", hashSlots)
 	jobs := []cluster.Job{
 		{Name: "cleanup", Every: 10 * time.Minute, Delay: time.Minute, Run: svc.Cleanup},

@@ -55,9 +55,6 @@ func MemoryCap() uint64 {
 	return 0
 }
 
-// Limit returns this pressure reader's memory cap in bytes.
-func (p *Pressure) Limit() uint64 { return p.limit }
-
 // Setup sets the Go memory limit from the container's cap, unless the operator set GOMEMLIMIT.
 // It returns nil when there is no cap.
 func Setup(log *slog.Logger) *Pressure {

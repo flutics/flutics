@@ -3,8 +3,7 @@
 ## Unreleased
 
 ### Changed
-
-- **Server:** concurrent argon2 password work is capped from the container memory limit (2–4 slots). Extra sign-ins and password changes return **503** `overloaded` with `Retry-After` instead of piling up 64 MiB hashes.
+- **Server:** only 2 to 4 password hashes or checks run at once, depending on the container memory. Other sign-ins and password changes wait up to 3 seconds, then get 503 `overloaded` with `Retry-After`.
 
 ### Added
 - **CLI:** `flutics validate` type-checks app frontends (`src/main.tsx` and imports) with the TypeScript compiler; `flutics publish` reports the same issues as warnings and still uploads. Stdio MCP `validate_manifest` reports type errors as validation errors (`ok: false`); `publish_app` adds them under `validation.warnings`. Requires `tsc` or `npx` on the machine running the CLI (hosted HTTP MCP and server `publish_app` with manifest + files do not run it). `scaffold` SDK typings now include `events` counters, `metricFormatter`, `MetricView`, and related event row types aligned with `web/toolchain/sdk.js`.

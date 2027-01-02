@@ -28,12 +28,13 @@ Instance defaults: `FLUTICS_DEFAULT_QUERY_TIMEOUT` (10s), `FLUTICS_DEFAULT_MAX_R
 
 ## Memory and load shedding
 
-In a container with a memory cap, the process sets `GOMEMLIMIT` from the cap
-(unless you set `GOMEMLIMIT` yourself). When cgroup memory use crosses about
-82% of the cap, new requests can get **503** `overloaded` with `Retry-After`
-until memory eases. Password hashing (sign-in, password change, user create)
-uses the same pattern: only a few argon2 runs at once (from the cap, usually
-2–4), so many parallel sign-ins cannot exhaust RAM.
+In a container with a memory cap, the server sets `GOMEMLIMIT` from the cap
+unless you set it yourself. Near the cap, new requests get **503** `overloaded`
+with `Retry-After`; see [load-test.md](operations/load-test.md) for the limits.
+
+Each password hash or check needs 64 MiB, so only 2 to 4 run at once: one per
+512 MiB of the cap, 4 without a cap. Others wait up to 3 seconds and then get
+the same 503.
 
 ## Rate limiting
 

@@ -4,130 +4,87 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
-func TestSlotsFromMemoryCap(t *testing.T) {
-	if got := SlotsFromMemoryCap(0); got != 4 {
-		t.Fatalf("no cap: got %d", got)
-	}
-	if got := SlotsFromMemoryCap(400 << 20); got != 2 {
-		t.Fatalf("400MiB: got %d", got)
-	}
-	if got := SlotsFromMemoryCap(1536 << 20); got != 3 {
-		t.Fatalf("1.5GiB: got %d", got)
-	}
-	if got := SlotsFromMemoryCap(4 << 30); got != 4 {
-		t.Fatalf("4GiB: got %d", got)
+func setLimit(t *testing.T, slots int, wait time.Duration) {
+	sem, w := hashSem, hashWait
+	t.Cleanup(func() { hashSem, hashWait = sem, w })
+	SetHashLimit(slots, wait)
+}
+
+func TestHashSlots(t *testing.T) {
+	for capMiB, want := range map[uint64]int{0: 4, 400: 2, 1024: 2, 1536: 3, 2048: 4, 65536: 4} {
+		if got := HashSlots(capMiB << 20); got != want {
+			t.Errorf("%d MiB: got %d, want %d", capMiB, got, want)
+		}
 	}
 }
 
-func TestHashConcurrencyCap(t *testing.T) {
-	origWait := hashWait
-	t.Cleanup(func() {
-		TestSetHashRunHook(nil)
-		SetHashWait(origWait)
-		SetHashConcurrency(2)
-	})
-
-	const slots = 2
-	SetHashConcurrency(slots)
-	SetHashWait(150 * time.Millisecond)
-
-	entered := make(chan struct{}, slots)
-	release := make(chan struct{})
-	TestSetHashRunHook(func(run func()) {
-		entered <- struct{}{}
-		<-release
-		run()
-	})
-
+// Many callers at once never exceed the limit, and all that wait long enough finish.
+func TestHashLimitHolds(t *testing.T) {
+	setLimit(t, 3, time.Minute)
+	var running, peak, done atomic.Int32
 	var wg sync.WaitGroup
-	errs := make([]error, slots)
-	for i := 0; i < slots; i++ {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
-			_, errs[i] = HashPassword(context.Background(), "hold-pass-"+string(rune('a'+i)))
-		}(i)
+	for range 40 {
+		wg.Go(func() {
+			err := withHashSlot(context.Background(), func() {
+				n := running.Add(1)
+				for p := peak.Load(); n > p && !peak.CompareAndSwap(p, n); p = peak.Load() {
+				}
+				time.Sleep(5 * time.Millisecond)
+				running.Add(-1)
+			})
+			if err == nil {
+				done.Add(1)
+			}
+		})
 	}
-	for i := 0; i < slots; i++ {
-		select {
-		case <-entered:
-		case <-time.After(2 * time.Second):
-			t.Fatal("hash slots did not start")
-		}
-	}
-	if n := hashRunningCount(); n != slots {
-		t.Fatalf("running %d want %d", n, slots)
-	}
-
-	t0 := time.Now()
-	_, err := HashPassword(context.Background(), "extra-password")
-	if !errors.Is(err, ErrBusy) {
-		t.Fatalf("want ErrBusy, got %v", err)
-	}
-	if d := time.Since(t0); d > time.Second {
-		t.Fatalf("extra hash waited %s", d)
-	}
-
-	close(release)
 	wg.Wait()
-	for i, err := range errs {
-		if err != nil {
-			t.Fatalf("holder %d: %v", i, err)
-		}
+	if peak.Load() != 3 || done.Load() != 40 {
+		t.Fatalf("peak %d (want 3), done %d (want 40)", peak.Load(), done.Load())
 	}
 }
 
-func TestHashWaiterCanceledFreesNoSlot(t *testing.T) {
-	origWait := hashWait
-	t.Cleanup(func() {
-		TestSetHashRunHook(nil)
-		SetHashWait(origWait)
-		SetHashConcurrency(2)
-	})
-
-	SetHashConcurrency(1)
-	SetHashWait(3 * time.Second)
-
-	entered := make(chan struct{}, 1)
-	release := make(chan struct{})
-	TestSetHashRunHook(func(run func()) {
-		entered <- struct{}{}
-		<-release
-		run()
-	})
-
-	go func() {
-		_, _ = HashPassword(context.Background(), "blocker-xx")
-	}()
-	select {
-	case <-entered:
-	case <-time.After(2 * time.Second):
-		t.Fatal("blocker did not start")
+// Every password function goes through the limit.
+func TestPasswordFunctionsReportBusy(t *testing.T) {
+	setLimit(t, 0, 10*time.Millisecond)
+	ctx := context.Background()
+	if _, err := HashPassword(ctx, "correct horse"); !errors.Is(err, ErrBusy) {
+		t.Errorf("HashPassword: %v", err)
 	}
+	if ok, err := VerifyPassword(ctx, dummyHash, "not-a-real-password"); ok || !errors.Is(err, ErrBusy) {
+		t.Errorf("VerifyPassword: %v %v", ok, err)
+	}
+	if err := BurnTime(ctx, "whatever"); !errors.Is(err, ErrBusy) {
+		t.Errorf("BurnTime: %v", err)
+	}
+}
+
+func TestCanceledWaiterFreesItsPlace(t *testing.T) {
+	setLimit(t, 1, time.Minute)
+	started, release, held := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		held <- withHashSlot(context.Background(), func() { close(started); <-release })
+	}()
+	<-started
 
 	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
+	waiter := make(chan error, 1)
 	go func() {
-		_, err := HashPassword(ctx, "waiter-xx")
-		done <- err
+		waiter <- withHashSlot(ctx, func() { t.Error("canceled caller ran") })
 	}()
-	time.Sleep(30 * time.Millisecond)
 	cancel()
-	select {
-	case err := <-done:
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("want canceled, got %v", err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("waiter did not return")
-	}
-	if n := hashRunningCount(); n != 1 {
-		t.Fatalf("running %d want 1 after cancel", n)
+	if err := <-waiter; !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled waiter: %v", err)
 	}
 	close(release)
-	time.Sleep(50 * time.Millisecond)
+	if err := <-held; err != nil {
+		t.Fatal(err)
+	}
+	if err := withHashSlot(context.Background(), func() {}); err != nil {
+		t.Fatalf("slot not free: %v", err)
+	}
 }

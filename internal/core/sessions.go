@@ -30,10 +30,7 @@ func (s *Service) Login(ctx context.Context, email, password string) (*User, err
 	u, err := s.FindUserByEmail(ctx, email)
 	if err != nil {
 		if err := auth.BurnTime(ctx, password); err != nil {
-			if e, ok := AuthPasswordHTTPError(err); ok {
-				return nil, e
-			}
-			return nil, err
+			return nil, PasswordError(err)
 		}
 		return nil, bad
 	}
@@ -42,13 +39,9 @@ func (s *Service) Login(ctx context.Context, email, password string) (*User, err
 		ok, err = auth.VerifyPassword(ctx, *u.PasswordHash, password)
 	} else {
 		err = auth.BurnTime(ctx, password)
-		ok = false
 	}
 	if err != nil {
-		if e, ok2 := AuthPasswordHTTPError(err); ok2 {
-			return nil, e
-		}
-		return nil, err
+		return nil, PasswordError(err)
 	}
 	if !ok {
 		return nil, bad
