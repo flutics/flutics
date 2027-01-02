@@ -71,13 +71,9 @@ func TestCanceledWaiterFreesItsPlace(t *testing.T) {
 	}()
 	<-started
 
-	ctx, cancel := context.WithCancel(context.Background())
-	waiter := make(chan error, 1)
-	go func() {
-		waiter <- withHashSlot(ctx, func() { t.Error("canceled caller ran") })
-	}()
-	cancel()
-	if err := <-waiter; !errors.Is(err, context.Canceled) {
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond) // ends while queued
+	defer cancel()
+	if err := withHashSlot(ctx, func() { t.Error("canceled caller ran") }); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("canceled waiter: %v", err)
 	}
 	close(release)

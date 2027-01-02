@@ -40,12 +40,16 @@ func withHashSlot(ctx context.Context, fn func()) error {
 	defer timer.Stop()
 	select {
 	case sem <- struct{}{}:
+		defer func() { <-sem }()
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-timer.C:
 		return ErrBusy
 	}
-	defer func() { <-sem }()
+	// Both could be ready at once; never start for a caller that is gone.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	fn()
 	return nil
 }

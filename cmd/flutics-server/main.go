@@ -245,6 +245,9 @@ func run(cfg config.Config, migrateOnly, purgeCount, repairOnly, resealOnly, boo
 	}
 	bus := svc.InitEvents(q)
 	bus.Log = log
+	hashSlots := auth.HashSlots(cgroup.MemoryCap())
+	auth.SetHashLimit(hashSlots, 3*time.Second)
+	log.Info("password hash concurrency", "slots", hashSlots)
 	var seedErr error
 	if err := db.WithLock(boot, p, db.LockBootstrap, func(*pgxpool.Conn) error {
 		if cfg.Cell.Mode {
@@ -366,12 +369,9 @@ func run(cfg config.Config, migrateOnly, purgeCount, repairOnly, resealOnly, boo
 	upd := updater.New(svc, log)
 	srv = server.New(svc)
 	srv.Tel, srv.Upd, srv.Node = tel, upd, node.ID
-	hashSlots := auth.HashSlots(cgroup.MemoryCap())
 	if p := cgroup.Setup(log); p != nil {
 		srv.MemLevel = p.Level
 	}
-	auth.SetHashLimit(hashSlots, 3*time.Second)
-	log.Info("password hash concurrency", "slots", hashSlots)
 	jobs := []cluster.Job{
 		{Name: "cleanup", Every: 10 * time.Minute, Delay: time.Minute, Run: svc.Cleanup},
 		{Name: "retention", Every: 24 * time.Hour, Delay: 2 * time.Minute, Run: svc.RetentionJob},
