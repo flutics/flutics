@@ -161,7 +161,6 @@
         <li class="checked">Dependabot and digest-pinned Docker base images (<a href="production-readiness.html#pr-12">PR-12</a> partial; SBOM on release images waits on PR-13)</li>
         <li class="checked">GDPR-style user export and anonymization for instance administrators (<a href="production-readiness.html#pr-22">PR-22</a>)</li>
         <li class="checked">Shell localization (en, pt-BR): saved user language → browser/OS → English, picker in Settings → Profile, shell/auth/settings/admin/catalog catalogs with a key-parity test, localized core emails, locale passed to sandboxed apps with Intl helpers in <code>@flutics/sdk</code>, toolchain <code>i18next</code>/<code>react-i18next</code>, and manifest <code>labels</code> (<code>en</code>/<code>pt-BR</code>)</li>
-        <li><strong>Scheduled actions:</strong> jobs are queued actions (<code>queue: true</code>); nothing runs an action on a timer, so periodic work needs an outside caller. See <code>docs/app-events.md</code>.</li>
         <li><strong>Cache, queues and realtime:</strong> <code>cache:</code>, <code>queue:</code> and <code>realtime:</code> in the manifest, with <code>cache.get</code>, <code>queue.send</code> and <code>realtime.subscribe</code> in the SDK. Plan in <code>docs/plans/redis-sse.md</code>.</li>
       </ul>
     </div>

@@ -408,9 +408,8 @@ RLS: private projects visible to members only (<code>exists (select 1 from
 project_members m where m.project_id = id and m.user_id = current_user_id())</code>).</p>
 <h3 id="erp-import-dolibarr-import-runs-app-importer-tool">2.8 <code>erp-import</code> — Dolibarr import runs (app) + importer (tool) <a class="anchor" href="#erp-import-dolibarr-import-runs-app-importer-tool">#</a></h3>
 <p>The Flutics app is the control panel; the importer itself runs outside Flutics
-(Flutics has no user-scheduled jobs — its cluster jobs are internal: outbox,
-cleanup and telemetry. <code>call_webhook</code> can return a capped response body,
-but nothing schedules an import).</p>
+(<code>schedules:</code> runs an app's actions on a timer, but cannot read Dolibarr or
+start a CSV import).</p>
 <p>App tables: <code>runs</code> (source kind, Dolibarr version, entity, started_at,
 finished_at, status, <code>counts json</code>, dry_run), <code>run_errors</code> (run, object type,
 dolibarr_id, message), <code>user_map</code> (Dolibarr login/email → Flutics user, editable
