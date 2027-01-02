@@ -268,11 +268,11 @@ export default function App() {
   ) : (
     <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
       <Table size="small" rowKey="id" columns={columns} dataSource={list} pagination={false} tableLayout="fixed"
-        rowSelection={{ type: 'radio', selectedRowKeys: pick ? [pick.id] : [], columnWidth: 0, hideSelectAll: true }}
+        rowClassName={(r) => (r.id === pick?.id ? 'ant-table-row-selected' : '')}
         onRow={(r) => ({
           onClick: () => { setPick(r); setReason(''); setRejectErr(''); },
           onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPick(r); } },
-          tabIndex: 0, role: 'button', style: { cursor: 'pointer', height: 52 },
+          tabIndex: 0, role: 'button', 'aria-pressed': r.id === pick?.id, style: { cursor: 'pointer', height: 52 },
         })}
       />
       {limitNote}
