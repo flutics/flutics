@@ -1416,12 +1416,12 @@ function Telemetry() {
         <dd>{view.last_sent_at ? ago(view.last_sent_at) : 'Never'}</dd>
         <dt>{i18n.t('Last attempt')}</dt>
         <dd>
-          {view.last_attempt_at ? ago(view.last_attempt_at) : 'Never'}
-          {lastAttemptLabel ? <span className="sub" style={view.last_error ? { color: 'var(--red)' } : undefined}> · {lastAttemptLabel}</span> : null}
+          {view.last_attempt_at ? ago(view.last_attempt_at) + (lastAttemptLabel ? ' · ' : '') : lastAttemptLabel ? '' : 'Never'}
+          {lastAttemptLabel ? <span className="sub" style={view.last_error ? { color: 'var(--red)' } : undefined}>{lastAttemptLabel}</span> : null}
         </dd>
         {view.enabled && view.next_run_at && (
           <>
-            <dt>{i18n.t('Next try')}</dt>
+            <dt>{failing ? i18n.t('Next try') : i18n.t('Next report')}</dt>
             <dd>{nextTry}</dd>
           </>
         )}

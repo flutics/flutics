@@ -309,6 +309,7 @@ const ptBR: Record<string, string> = {
   "New subfolder": "Nova subpasta",
   "New tab": "Nova aba",
   "New value": "Novo valor",
+  "Next report": "Próximo relatório",
   "Next try": "Próxima tentativa",
   "No": "Não",
   "No apps installed yet.": "Nenhum app instalado ainda.",

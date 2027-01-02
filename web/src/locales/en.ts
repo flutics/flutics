@@ -309,6 +309,7 @@ const en: Record<string, string> = {
   "New subfolder": "New subfolder",
   "New tab": "New tab",
   "New value": "New value",
+  "Next report": "Next report",
   "Next try": "Next try",
   "No": "No",
   "No apps installed yet.": "No apps installed yet.",
