@@ -170,7 +170,7 @@ func checkSelect(sql string, allowed map[string]bool, allowLock bool) error {
 			return fmt.Errorf("only SELECT statements are allowed (found %s)", strings.TrimSuffix(k, "Stmt"))
 		}
 	}
-	return walkCheck(stmt, allowed, collectCTEs(stmt), allowLock)
+	return walkCheck(stmt, newSQLScope(stmt, allowed), allowLock)
 }
 
 // CheckExpr validates an RLS policy expression in the context of a table.
@@ -179,30 +179,6 @@ func CheckExpr(expr string, table string, allowed map[string]bool) error {
 		return fmt.Errorf("semicolons are not allowed in expressions")
 	}
 	return checkSelect(fmt.Sprintf("select 1 from %s where (%s)", quoteIdent(table), expr), allowed, false)
-}
-
-func collectCTEs(n any) map[string]bool {
-	out := map[string]bool{}
-	var walk func(any)
-	walk = func(n any) {
-		switch v := n.(type) {
-		case map[string]any:
-			if cte, ok := v["CommonTableExpr"].(map[string]any); ok {
-				if name, ok := cte["ctename"].(string); ok {
-					out[name] = true
-				}
-			}
-			for _, c := range v {
-				walk(c)
-			}
-		case []any:
-			for _, c := range v {
-				walk(c)
-			}
-		}
-	}
-	walk(n)
-	return out
 }
 
 var deniedNodes = map[string]string{
@@ -218,7 +194,17 @@ var deniedValueFuncs = map[string]string{
 	"SVFOP_CURRENT_CATALOG": "current_catalog",
 }
 
-func walkCheck(n any, allowed, ctes map[string]bool, allowLock bool) error {
+func deniedFunc(fn string) bool {
+	for _, p := range deniedFuncPrefixes {
+		if strings.HasPrefix(fn, p) {
+			return true
+		}
+	}
+	return false
+}
+
+func walkCheck(n any, scope *sqlScope, allowLock bool) error {
+	allowed := scope.allowed
 	switch v := n.(type) {
 	case map[string]any:
 		for k, child := range v {
@@ -238,32 +224,39 @@ func walkCheck(n any, allowed, ctes map[string]bool, allowLock bool) error {
 					return fmt.Errorf("catalog-qualified names are not allowed")
 				}
 				rel, _ := rv["relname"].(string)
-				if (!allowed[rel] || strings.HasSuffix(rel, "()")) && !ctes[rel] { // "name()" keys are functions
+				if (!allowed[rel] || strings.HasSuffix(rel, "()") || strings.Contains(rel, ".")) && scope.ctes[rel] == nil { // "name()" keys are functions, "table.column" keys are columns
 					return fmt.Errorf("unknown table %q (only this app's tables, imported views and the flutics_users / flutics_groups / flutics_group_members views are visible)", rel)
 				}
 			case "FuncCall":
 				fc, _ := child.(map[string]any)
-				parts := []string{}
-				if names, ok := fc["funcname"].([]any); ok {
-					for _, nm := range names {
-						if m, ok := nm.(map[string]any); ok {
-							if s, ok := m["String"].(map[string]any); ok {
-								parts = append(parts, fmt.Sprint(s["sval"]))
-							}
-						}
-					}
-				}
+				parts := stringList(fc["funcname"])
 				if len(parts) > 1 && parts[0] != "flutics_rt" && parts[0] != "pg_catalog" {
 					return fmt.Errorf("schema-qualified function %q is not allowed", strings.Join(parts, "."))
 				}
 				fn := strings.ToLower(parts[len(parts)-1])
-				for _, p := range deniedFuncPrefixes {
-					if strings.HasPrefix(fn, p) {
-						return fmt.Errorf("function %s() is not allowed", fn)
-					}
+				if deniedFunc(fn) {
+					return fmt.Errorf("function %s() is not allowed", fn)
 				}
 				if !allowedFuncs[fn] && !allowed[fn+"()"] && !allowed[anyFunc] {
 					return fmt.Errorf("function %s() is not known; use a standard Postgres function or create it in this app's table hooks", fn)
+				}
+			case "ColumnRef":
+				ref, _ := child.(map[string]any)
+				if parts := stringList(ref["fields"]); len(parts) == 2 {
+					if err := scope.checkField(parts[0], parts[1]); err != nil {
+						return err
+					}
+				} else if len(parts) > 2 {
+					if err := scope.checkField("", parts[len(parts)-1]); err != nil {
+						return err
+					}
+				}
+			case "A_Indirection":
+				ind, _ := child.(map[string]any)
+				for _, name := range stringList(ind["indirection"]) {
+					if err := scope.checkField("", name); err != nil {
+						return err
+					}
 				}
 			case "SQLValueFunction":
 				svf, _ := child.(map[string]any)
@@ -273,13 +266,13 @@ func walkCheck(n any, allowed, ctes map[string]bool, allowLock bool) error {
 					}
 				}
 			}
-			if err := walkCheck(child, allowed, ctes, allowLock); err != nil {
+			if err := walkCheck(child, scope, allowLock); err != nil {
 				return err
 			}
 		}
 	case []any:
 		for _, c := range v {
-			if err := walkCheck(c, allowed, ctes, allowLock); err != nil {
+			if err := walkCheck(c, scope, allowLock); err != nil {
 				return err
 			}
 		}
