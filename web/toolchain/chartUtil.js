@@ -45,7 +45,8 @@ export function yAxisTicks(values) {
   let min = Math.min(0, dataMin);
   let max = Math.max(0, dataMax);
   if (min === max) max = min + 1;
-  const raw = (max - min) / 4;
+  // Whole numbers (counts) never get ticks like 0.5.
+  const raw = Math.max((max - min) / 4, finite.every(Number.isInteger) ? 1 : 0);
   const mag = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 5, 10].find((n) => n * mag >= raw * 0.999) * mag;
   const from = Math.floor(min / step);

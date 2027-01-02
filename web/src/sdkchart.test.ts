@@ -29,6 +29,10 @@ describe('chartUtil', () => {
     assert.equal(ticks.length >= 3 && ticks.length <= 6, true);
     ticks.forEach((t) => assert.equal(Number.isInteger(t), true));
   });
+  it('y axis of a count has no fractions', () => {
+    assert.deepEqual(yAxisTicks([1, 2, 0]).ticks, [0, 1, 2]);
+    assert.deepEqual(yAxisTicks([0.5, 1]).ticks, [0, 0.5, 1]);
+  });
   it('y axis reaches the largest and the smallest value', () => {
     for (const vals of [[1], [13], [0.4, 0.1], [999, 20], [-5, 12], [51, 3]]) {
       const { min, max, ticks } = yAxisTicks(vals);
