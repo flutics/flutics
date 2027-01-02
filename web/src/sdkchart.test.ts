@@ -5,18 +5,42 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 // The SDK registers window listeners at import; stub them for node.
 (globalThis as any).window = { addEventListener() {}, parent: { postMessage() {} }, location: { href: '' } };
-const { ChartView } = await import('../toolchain/sdk.js');
+const { ChartView, formatChartXLabel, xLabelIndices, yAxisTicks } = await import('../toolchain/sdk.js');
 
 const rows = [
   { month: '2026-01-01T00:00:00Z', revenue: '40' },
   { month: '2026-02-01T00:00:00Z', revenue: 10 },
 ];
 
+describe('chartUtil', () => {
+  it('formats ISO dates without UTC day shift', () => {
+    assert.equal(formatChartXLabel('2027-12-27'), 'Dec 27');
+    assert.equal(formatChartXLabel('2027-01-15T23:00:00Z'), 'Jan 15');
+    assert.equal(formatChartXLabel('2025-12-01'), 'Dec 1, 2025');
+  });
+  it('formats ISO months', () => {
+    assert.match(formatChartXLabel('2026-12'), /Dec.*2026/);
+  });
+  it('y axis ticks include zero and use whole steps', () => {
+    const { min, ticks } = yAxisTicks([4, 40, 10]);
+    assert.ok(min <= 0);
+    assert.ok(ticks.includes(0));
+    assert.equal(ticks.length >= 3 && ticks.length <= 5, true);
+    ticks.forEach((t) => assert.equal(Number.isInteger(t), true));
+  });
+  it('thins x labels when crowded', () => {
+    const idx = xLabelIndices(24, 400, 52);
+    assert.ok(idx.length < 24);
+    assert.equal(idx[0], 0);
+    assert.equal(idx[idx.length - 1], 23);
+  });
+});
+
 describe('SDK ChartView', () => {
   it('draws one bar per row', () => {
     const html = renderToStaticMarkup(createElement(ChartView, { rows, type: 'bar', x: 'month', y: 'revenue' }));
     assert.equal((html.match(/<rect/g) || []).length, 2);
-    assert.match(html, /2026-01-01: 40/);
+    assert.match(html, /Jan 1, 2026: 40/);
   });
   it('draws a line with points', () => {
     const html = renderToStaticMarkup(createElement(ChartView, { rows, type: 'line', x: 'month', y: 'revenue' }));
@@ -35,6 +59,23 @@ describe('SDK ChartView', () => {
   it('shows an empty state instead of throwing', () => {
     assert.match(renderToStaticMarkup(createElement(ChartView, { rows: [], type: 'bar', x: 'a', y: 'b' })), /No data/);
     assert.match(renderToStaticMarkup(createElement(ChartView, { rows: [{ a: 1, b: 'x' }], type: 'bar', x: 'a', y: 'b' })), /No data/);
+  });
+  it('supports onSelect as focusable marks', () => {
+    const html = renderToStaticMarkup(
+      createElement(ChartView, { rows, type: 'bar', x: 'month', y: 'revenue', onSelect: () => {} }),
+    );
+    assert.match(html, /role="button"/);
+  });
+  it('draws negative values', () => {
+    const html = renderToStaticMarkup(
+      createElement(ChartView, {
+        rows: [{ d: '2026-01-01', v: -5 }, { d: '2026-02-01', v: 10 }],
+        type: 'bar',
+        x: 'd',
+        y: 'v',
+      }),
+    );
+    assert.equal((html.match(/<rect/g) || []).length, 2);
   });
 });
 
