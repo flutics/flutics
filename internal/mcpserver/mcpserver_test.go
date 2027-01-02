@@ -17,6 +17,7 @@ import (
 	"github.com/flutics/flutics/internal/scaffold"
 	"github.com/flutics/flutics/internal/server"
 	"github.com/flutics/flutics/internal/testdb"
+	"github.com/flutics/flutics/internal/typecheck"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -133,9 +134,18 @@ func TestCLIAndMCPPublish(t *testing.T) {
 	if v["ok"] != false {
 		t.Fatalf("invalid manifest reported ok: %v", v)
 	}
+	manOK := "manifest: 1\nname: X\nslug: x\nversion: 0.1.0\n"
+	json.Unmarshal([]byte(callTool("validate_manifest", map[string]any{"manifest": manOK})), &v)
+	if !mcpWarningsContain(v["warnings"], typecheck.FrontendUncheckedMessage) {
+		t.Fatalf("manifest-only validate missing unchecked warning: %v", v)
+	}
 	dir2 := filepath.Join(t.TempDir(), "notes")
 	callTool("scaffold_app", map[string]any{"slug": "agent-notes", "dir": dir2})
 	allowAgentWrites(t, dir2)
+	json.Unmarshal([]byte(callTool("validate_manifest", map[string]any{"dir": dir2})), &v)
+	if mcpWarningsContain(v["warnings"], typecheck.FrontendUncheckedMessage) {
+		t.Fatalf("dir validate should not skip typecheck warning: %v", v)
+	}
 	callTool("publish_app", map[string]any{"dir": dir2})
 	callTool("run_action", map[string]any{"app": "agent-notes", "id": "create_item", "args": map[string]any{"title": "from mcp"}})
 	if !strings.Contains(callTool("run_query", map[string]any{"app": "agent-notes", "id": "list_items"}), "from mcp") {
@@ -199,4 +209,9 @@ semantic:
 			t.Fatalf("%s with agent: none: error=%v %s", op, r.IsError, txt)
 		}
 	}
+}
+
+func mcpWarningsContain(v any, msg string) bool {
+	b, _ := json.Marshal(v)
+	return strings.Contains(string(b), msg)
 }
