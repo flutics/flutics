@@ -32,7 +32,11 @@ type appRuntime struct {
 	ImportSchemas                                                                          []string
 	Owner                                                                                  string // role that owns the app's tables
 	columns                                                                                columnCache
+	loadedAt                                                                               time.Time
 }
+
+// An app in use reloads every 30 s, so an older entry is a replaced version or an idle app.
+const rtCacheTTL = 10 * time.Minute
 
 // Result of a query or action.
 type Result struct {
@@ -118,7 +122,7 @@ func (s *Service) runtimeFor(ctx context.Context, appID string) (*appRuntime, er
 	}
 	if c, ok := s.rtCache.Load(rt.VersionID); ok {
 		cached := c.(*appRuntime)
-		if time.Since(cachedAt(cached)) < 30*time.Second {
+		if time.Since(cached.loadedAt) < 30*time.Second {
 			return cached, nil
 		}
 	}
@@ -148,16 +152,20 @@ func (s *Service) runtimeFor(ctx context.Context, appID string) (*appRuntime, er
 			return nil, err
 		}
 	}
-	loadedAt.Store(rt, time.Now())
+	rt.loadedAt = time.Now()
 	s.rtCache.Store(rt.VersionID, rt)
+	s.evictStaleRuntimes()
 	return rt, nil
 }
 
-func cachedAt(rt *appRuntime) time.Time {
-	if t, ok := loadedAt.Load(rt); ok {
-		return t.(time.Time)
-	}
-	return time.Time{}
+func (s *Service) evictStaleRuntimes() {
+	cutoff := time.Now().Add(-rtCacheTTL)
+	s.rtCache.Range(func(k, v any) bool {
+		if v.(*appRuntime).loadedAt.Before(cutoff) {
+			s.rtCache.Delete(k)
+		}
+		return true
+	})
 }
 
 func (s *Service) beginSession(ctx context.Context, rt *appRuntime, id *Identity, readOnly bool, statementTimeout time.Duration) (pgx.Tx, error) {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/flutics/flutics/internal/core"
 	"github.com/flutics/flutics/internal/rbac"
@@ -511,5 +512,19 @@ func TestAgentToolsRequirePermission(t *testing.T) {
 	// An outsider is not a member of ws-a.
 	if st := e.login("outsider").do("GET", "/api/v1/workspaces/ws-a/agent/tools", nil, nil); st != 404 && st != 403 {
 		t.Fatalf("outsider tools: %d", st)
+	}
+}
+
+func TestPurgeExpiredAgentTools(t *testing.T) {
+	m := map[string]agentToolsCacheEntry{
+		"expired": {at: time.Now().Add(-agentToolsTTL - time.Second)},
+		"live":    {at: time.Now()},
+	}
+	purgeExpiredAgentTools(m)
+	if len(m) != 1 {
+		t.Fatalf("entries: %d", len(m))
+	}
+	if _, ok := m["live"]; !ok {
+		t.Fatal("live entry removed")
 	}
 }
