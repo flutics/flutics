@@ -550,7 +550,7 @@ export function getLocale() {
 }
 
 export function useLocale() {
-  return useSyncExternalStore(subscribe, () => state.locale);
+  return useSyncExternalStore(subscribe, () => state.locale, () => state.locale);
 }
 
 function resolveIntlLocale(locale) {
@@ -720,7 +720,7 @@ export function ChartView({
   formatX,
 }) {
   const fmtNum = metricFormatter(format);
-  const locale = state.locale;
+  const locale = useLocale();
   const shellPrimary = usePrimaryColor();
   const fill = color || normalizeAppPrimary(shellPrimary, theme === 'dark');
   const text = theme === 'dark' ? '#d9d9d9' : '#595959';

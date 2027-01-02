@@ -25,6 +25,7 @@ type Period = 7 | 30 | 90;
 
 const PAGE_H = 'calc(100vh - 32px)';
 const CHART_H = 170;
+const LIMIT = 200; // same as list_signals
 const GAP = 12;
 
 const CATEGORY_LABEL: Record<string, string> = { uptime: 'Uptime', latency: 'Latency', errors: 'Errors', capacity: 'Capacity' };
@@ -39,7 +40,7 @@ function fmtDay(v: string) {
 
 function ageLabel(observed: string) {
   const d = dayjs(observed);
-  const min = dayjs().diff(d, 'minute');
+  const min = Math.max(0, dayjs().diff(d, 'minute'));
   if (min < 90) return `${min} min ago`;
   const h = dayjs().diff(d, 'hour');
   if (h < 48) return `${h} h ago`;
@@ -232,7 +233,8 @@ export default function App() {
     },
   ];
 
-  const detailRow = detail.rows[0] ?? pick;
+  // The query keeps the previous row while the next one loads.
+  const detailRow = detail.rows.find((r) => r.id === pick?.id) ?? pick;
   const panelBody = pick && detailRow && (
     <>
       <Flex align="center" gap={GAP} style={{ flexShrink: 0 }}>
@@ -400,6 +402,9 @@ export default function App() {
                       onRow={(r) => ({ onClick: () => setPick(r), style: { cursor: 'pointer', background: pick?.id === r.id ? token.colorPrimaryBg : undefined } })}
                       locale={{ emptyText: <Empty description="No matches" /> }}
                     />
+                  )}
+                  {signals.rows.length === LIMIT && (
+                    <Typography.Text type="secondary" style={{ display: 'block', marginTop: 8 }}>Newest {LIMIT} signals shown. Choose a shorter period.</Typography.Text>
                   )}
                 </div>
                 {desk && pick && (

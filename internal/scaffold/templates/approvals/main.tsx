@@ -7,7 +7,7 @@ import type { TableColumnsType } from 'antd';
 import { ArrowLeftOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { formatCurrency, formatDate, query, toast, useAction, useQuery } from '@flutics/sdk';
-import { SAMPLE_REQUESTS, dateFromToday, utcDaysAgo, type SampleCategory } from './sample';
+import { SAMPLE_REQUESTS, dateFromToday, daysAgo, type SampleCategory } from './sample';
 
 type Row = {
   id: string; title: string; details: string | null; status: 'pending' | 'approved' | 'rejected';
@@ -15,10 +15,10 @@ type Row = {
   amount: number; currency: string; category: SampleCategory; cost_center: string; needed_by: string;
   reason: string | null; decided_by: string | null; submitted_at: string; updated_at: string;
 };
-type Event = { id: string; kind: string; actor: string | null; reason: string | null; created_at: string };
+type Event = { id: string; request_id: string; kind: string; actor: string | null; reason: string | null; created_at: string };
 type Summary = {
   waiting_count: number; approved_week: number; rejected_week: number;
-  oldest_wait_days: number | null; oldest_title: string | null; has_sample: boolean;
+  oldest_submitted_at: string | null; oldest_title: string | null; has_sample: boolean;
   waiting_totals: { currency: string; total: number }[] | string;
 };
 type Caps = { can_approve: boolean; user_id: string };
@@ -126,7 +126,11 @@ export default function App() {
   const stats = summary.rows[0];
   const list = rows.rows;
   const hasSample = !!stats?.has_sample;
-  const limitHit = list.length === LIMIT;
+  const limitNote = list.length === LIMIT && (
+    <Typography.Text type="secondary" style={{ display: 'block', marginTop: 8 }}>First {LIMIT} rows shown. Narrow filters.</Typography.Text>
+  );
+  // The query keeps the previous rows while the next request loads.
+  const history = events.rows.filter((e) => e.request_id === pick?.id);
 
   const refresh = () => { summary.refetch(); rows.refetch(); caps.refetch(); if (pick) events.refetch(); };
 
@@ -157,7 +161,7 @@ export default function App() {
         await addSample.run({
           title: row.title, details: row.details, amount: row.amount, currency: row.currency,
           category: row.category, cost_center: row.cost_center, needed_by: dateFromToday(row.neededByDays),
-          submitted_at: utcDaysAgo(row.submittedDaysAgo), requester_name: row.requester,
+          submitted_at: daysAgo(row.submittedDaysAgo), requester_name: row.requester,
         });
       }
       // Decide a few rows so the history and the weekly count have something to show.
@@ -259,6 +263,7 @@ export default function App() {
           </div>
         );
       })}
+      {limitNote}
     </div>
   ) : (
     <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
@@ -270,7 +275,7 @@ export default function App() {
           tabIndex: 0, role: 'button', style: { cursor: 'pointer', height: 52 },
         })}
       />
-      {limitHit && <Typography.Text type="secondary" style={{ display: 'block', marginTop: 8 }}>First {LIMIT} rows shown. Narrow filters.</Typography.Text>}
+      {limitNote}
     </div>
   );
 
@@ -295,7 +300,7 @@ export default function App() {
       </div>
       <Typography.Text strong style={{ flexShrink: 0 }}>History</Typography.Text>
       <div style={{ flex: 1, minHeight: 0, overflow: 'auto', margin: '8px 0' }}>
-        {(events.loading && !events.rows.length) ? <Skeleton active paragraph={{ rows: 2 }} /> : events.rows.map((e) => (
+        {(events.loading && !history.length) ? <Skeleton active paragraph={{ rows: 2 }} /> : history.map((e) => (
           <div key={e.id} style={{ marginBottom: 8 }}>
             <Typography.Text>{e.actor ?? 'Unknown'} {e.kind === 'submitted' ? 'submitted' : e.kind}</Typography.Text>
             <Typography.Text type="secondary"> · <span title={formatDate(e.created_at, { dateStyle: 'medium', timeStyle: 'short' })}>{formatDate(e.created_at, { month: 'short', day: 'numeric' })}</span></Typography.Text>
@@ -345,11 +350,11 @@ export default function App() {
       )}
       <Flex wrap={phone ? 'wrap' : undefined} gap={GAP} style={{ flexShrink: 0 }}>
         <SummaryCell compact={phone} label="Waiting value" value={wv.main} sub={wv.sub} />
-        <SummaryCell compact={phone} label="Oldest request" value={stats?.oldest_wait_days != null && stats.oldest_title ? waitingDays(dayjs().subtract(stats.oldest_wait_days, 'day').toISOString()) : '—'} sub={stats?.oldest_title ?? undefined} />
+        <SummaryCell compact={phone} label="Oldest request" value={stats?.oldest_submitted_at ? waitingDays(stats.oldest_submitted_at) : '—'} sub={stats?.oldest_title ?? undefined} />
         <SummaryCell compact={phone} label="Decided this week" value={String((stats?.approved_week ?? 0) + (stats?.rejected_week ?? 0))} sub={`${stats?.approved_week ?? 0} approved, ${stats?.rejected_week ?? 0} rejected`} />
       </Flex>
       <Flex gap={8} wrap={phone ? 'nowrap' : 'wrap'} align="center" style={{ flexShrink: 0, width: '100%' }}>
-        <Input allowClear prefix={<SearchOutlined />} placeholder="Search" aria-label="Search requests" value={q} onChange={(e) => setQ(e.target.value)}
+        <Input allowClear prefix={<SearchOutlined />} placeholder="Search" aria-label="Search requests" maxLength={120} value={q} onChange={(e) => setQ(e.target.value)}
           style={{ flex: phone ? 1 : '1 1 200px', minWidth: phone ? 80 : 200, maxWidth: phone ? undefined : 360 }} size={phone ? 'large' : 'middle'} />
         <Select aria-label="Status" value={status} onChange={setStatus} size={phone ? 'large' : 'middle'} style={{ flex: phone ? 1 : undefined, width: phone ? undefined : 120 }}
           options={[{ value: 'pending', label: 'Pending' }, { value: 'approved', label: 'Approved' }, { value: 'rejected', label: 'Rejected' }, { value: 'all', label: 'All' }]} />

@@ -1,8 +1,10 @@
 package core
 
 import (
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/flutics/flutics/internal/scaffold"
 )
@@ -272,6 +274,16 @@ func TestScaffoldInboxAccess(t *testing.T) {
 			t.Fatal("the requester sees an internal note")
 		}
 	}
+	mine, err := f.s.RunQuery(ctx, app, "list_threads", nil, alice)
+	must(t, err)
+	if mine.Rows[0]["preview"] != "Any news?" {
+		t.Fatalf("requester preview: %v", mine.Rows[0]["preview"])
+	}
+	found, err := f.s.RunQuery(ctx, app, "list_threads", map[string]any{"q": "Secret"}, alice)
+	must(t, err)
+	if len(found.Rows) != 0 {
+		t.Fatal("the requester finds a thread by an internal note")
+	}
 	assign := func(who *Identity, args map[string]any) error {
 		args["id"] = threadID
 		_, err := f.s.RunAction(ctx, app, "assign_thread", args, who, nil)
@@ -332,5 +344,137 @@ func TestScaffoldDashboardOps(t *testing.T) {
 	}
 	if _, err := f.s.RunAction(ctx, app, "resolve_signal", map[string]any{"id": sigID}, carol, nil); status(err) != 404 && status(err) != 422 {
 		t.Fatalf("second resolve want miss, got %v", err)
+	}
+}
+
+// Loading and removing sample data must leave real rows alone in every starter.
+func TestScaffoldSampleDataLifecycle(t *testing.T) {
+	f := setup(t)
+	alice, carol := f.ident(t, f.alice, f.wsA), f.ident(t, f.carol, f.wsA)
+	msg := func(n, body string, internal bool) map[string]any {
+		return map[string]any{n + "_body": body, n + "_sent_at": "2026-12-01T10:00:00Z", n + "_from_customer": !internal, n + "_internal": internal, n + "_author_name": "Sam"}
+	}
+	thread := map[string]any{"subject": "Sample", "status": "open", "requester_name": "Sam Lee"}
+	for _, m := range []map[string]any{msg("m1", "Hi", false), msg("m2", "Look", true), msg("m3", "Bye", false)} {
+		for k, v := range m {
+			thread[k] = v
+		}
+	}
+	for _, c := range []struct {
+		template, list, create, add string
+		real, sample                map[string]any
+		touch                       func(app, id string) error
+	}{
+		{"", "list_items", "create_item", "add_sample_item",
+			map[string]any{"title": "Real"}, map[string]any{"title": "Sample", "owner_display_name": "Sam Lee"},
+			func(app, id string) error {
+				_, err := f.s.RunAction(ctx, app, "update_item", map[string]any{"id": id, "owner_id": f.alice.ID}, carol, nil)
+				if err != nil {
+					return err
+				}
+				// Being assigned a sample row does not let a member change it.
+				if _, err := f.s.RunAction(ctx, app, "delete_item", map[string]any{"id": id}, alice, nil); err == nil {
+					t.Error("default: an assigned member deleted a sample row")
+				}
+				return nil
+			}},
+		{"approvals", "list_requests", "create_request", "add_sample_request",
+			map[string]any{"title": "Real", "amount": 5, "category": "other", "cost_center": "A", "needed_by": "2030-01-01"},
+			map[string]any{"title": "Sample", "amount": 5, "category": "other", "cost_center": "A", "needed_by": "2030-01-01", "submitted_at": "2026-12-01T10:00:00Z", "requester_name": "Sam Lee"},
+			func(app, id string) error {
+				_, err := f.s.RunAction(ctx, app, "decide_request", map[string]any{"request_id": id, "decision": "approved"}, carol, nil)
+				return err
+			}},
+		{"dashboard", "list_signals", "record_signal", "add_sample_signal",
+			map[string]any{"label": "Real", "category": "errors"},
+			map[string]any{"label": "Sample", "category": "errors", "observed": time.Now().UTC().Format(time.RFC3339), "operator_name": "Sam Lee"},
+			func(app, id string) error {
+				_, err := f.s.RunAction(ctx, app, "resolve_signal", map[string]any{"id": id}, carol, nil)
+				return err
+			}},
+		{"inbox", "list_threads", "open_thread", "add_sample_thread",
+			map[string]any{"subject": "Real", "body": "Hello"}, thread,
+			func(app, id string) error {
+				_, err := f.s.RunAction(ctx, app, "reply", map[string]any{"thread_id": id, "body": "Thanks"}, carol, nil)
+				return err
+			}},
+	} {
+		t.Run(c.list, func(t *testing.T) {
+			app := publishScaffold(t, f, "sample-"+strings.ReplaceAll(c.list, "_", "-"), c.template, "")
+			for _, a := range []struct {
+				id   string
+				args map[string]any
+			}{{c.create, c.real}, {c.add, c.sample}} {
+				_, err := f.s.RunAction(ctx, app, a.id, a.args, carol, nil)
+				must(t, err)
+			}
+			rows := func() (ids map[bool]string, n int) {
+				t.Helper()
+				out, err := f.s.RunQuery(ctx, app, c.list, nil, carol)
+				must(t, err)
+				ids = map[bool]string{}
+				for _, r := range out.Rows {
+					ids[r["sample"] == true] = r["id"].(string)
+				}
+				return ids, len(out.Rows)
+			}
+			before, n := rows()
+			if n != 2 || before[true] == "" || before[false] == "" {
+				t.Fatalf("want one real and one sample row, got %v (%d)", before, n)
+			}
+			must(t, c.touch(app, before[true]))
+			if _, err := f.s.RunAction(ctx, app, "remove_sample_data", nil, alice, nil); status(err) != 403 {
+				t.Fatalf("member remove want 403, got %v", err)
+			}
+			_, err := f.s.RunAction(ctx, app, "remove_sample_data", nil, carol, nil)
+			must(t, err)
+			if after, n := rows(); n != 1 || after[false] != before[false] {
+				t.Fatalf("after remove: %v (%d)", after, n)
+			}
+		})
+	}
+}
+
+// The totals above the list follow the same search as the list.
+func TestScaffoldApprovalsSummaryMatchesSearch(t *testing.T) {
+	f := setup(t)
+	app := publishScaffold(t, f, "approval-summary", "approvals", "")
+	alice, carol := f.ident(t, f.alice, f.wsA), f.ident(t, f.carol, f.wsA)
+	for who, title := range map[*Identity]string{alice: "Train tickets", carol: "Monitor"} {
+		_, err := f.s.RunAction(ctx, app, "create_request", map[string]any{
+			"title": title, "amount": 100, "category": "travel", "cost_center": "A", "needed_by": "2030-01-01",
+		}, who, nil)
+		must(t, err)
+	}
+	out, err := f.s.RunQuery(ctx, app, "queue_summary", map[string]any{"q": f.alice.Name}, carol)
+	must(t, err)
+	row := out.Rows[0]
+	if fmt.Sprint(row["waiting_count"]) != "1" || row["oldest_title"] != "Train tickets" || row["oldest_submitted_at"] == nil ||
+		!strings.Contains(fmt.Sprint(row["waiting_totals"]), "100") {
+		t.Fatalf("summary for the requester's name: %v", row)
+	}
+}
+
+func TestScaffoldDashboardQueries(t *testing.T) {
+	f := setup(t)
+	app := publishScaffold(t, f, "dash-queries", "dashboard", "")
+	carol := f.ident(t, f.carol, f.wsA)
+	_, err := f.s.RunAction(ctx, app, "record_signal", map[string]any{"label": "High CPU", "category": "capacity", "severity": "high"}, carol, nil)
+	must(t, err)
+	get := func(q string) []map[string]any {
+		t.Helper()
+		out, err := f.s.RunQuery(ctx, app, q, map[string]any{"days": 7}, carol)
+		must(t, err)
+		return out.Rows
+	}
+	if r := get("ops_summary")[0]; fmt.Sprint(r["open_count"], r["critical_open"], r["signal_count"]) != "1 1 1" {
+		t.Fatalf("summary: %v", r)
+	}
+	days := get("trend_by_day")
+	if len(days) != 7 || fmt.Sprint(days[6]["count"]) != "1" {
+		t.Fatalf("trend: %v", days)
+	}
+	if r := get("breakdown_by_category"); !strings.Contains(fmt.Sprint(r), "capacity") {
+		t.Fatalf("breakdown: %v", r)
 	}
 }

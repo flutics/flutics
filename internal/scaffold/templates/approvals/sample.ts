@@ -1,4 +1,5 @@
 // Sample rows for trying the app. Delete this file and the two sample actions when you no longer need them.
+import dayjs from 'dayjs';
 
 export type SampleCategory = 'software' | 'equipment' | 'travel' | 'services' | 'marketing' | 'other';
 
@@ -11,7 +12,7 @@ export type SampleRequest = {
   cost_center: string;
   /** Days from today for needed_by (negative = overdue). */
   neededByDays: number;
-  /** Whole days before today at 10:00 UTC for submitted_at. */
+  /** Whole days before today at 10:00 for submitted_at. */
   submittedDaysAgo: number;
   requester: string;
   /** Decide this row after loading. */
@@ -20,16 +21,13 @@ export type SampleRequest = {
 };
 
 export function dateFromToday(days: number): string {
-  const d = new Date();
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
+  return dayjs().add(days, 'day').format('YYYY-MM-DD');
 }
 
-export function utcDaysAgo(days: number): string {
-  const d = new Date();
-  d.setUTCDate(d.getUTCDate() - days);
-  d.setUTCHours(10, 0, 0, 0);
-  return d.toISOString();
+/** 10:00 local time some days ago, never in the future. */
+export function daysAgo(days: number): string {
+  const d = dayjs().subtract(days, 'day').hour(10).minute(0).second(0).millisecond(0);
+  return (d.isAfter(dayjs()) ? dayjs() : d).toISOString();
 }
 
 export const SAMPLE_REQUESTS: SampleRequest[] = [

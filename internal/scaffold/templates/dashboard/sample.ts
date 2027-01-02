@@ -3,7 +3,8 @@
 import dayjs from 'dayjs';
 
 export function atDaysAgo(days: number, hour = 10, minute = 0) {
-  return dayjs().subtract(days, 'day').hour(hour).minute(minute).second(0).millisecond(0).toISOString();
+  const d = dayjs().subtract(days, 'day').hour(hour).minute(minute).second(0).millisecond(0);
+  return (d.isAfter(dayjs()) ? dayjs() : d).toISOString(); // never in the future
 }
 
 export type SampleSignal = {

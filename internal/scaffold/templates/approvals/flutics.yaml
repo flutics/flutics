@@ -54,19 +54,21 @@ queries:
     sql: |
       select count(*) filter (where r.status = 'pending')::int as waiting_count,
              count(*) filter (where r.status = 'approved'
-               and coalesce(r.decided_at, r.updated_at) >= date_trunc('week', (now() at time zone 'UTC')))::int as approved_week,
+               and coalesce(r.decided_at, r.updated_at) >= date_trunc('week', now(), 'UTC'))::int as approved_week,
              count(*) filter (where r.status = 'rejected'
-               and coalesce(r.decided_at, r.updated_at) >= date_trunc('week', (now() at time zone 'UTC')))::int as rejected_week,
-             (select extract(day from (now() at time zone 'UTC') - min(r2.submitted_at))::int
+               and coalesce(r.decided_at, r.updated_at) >= date_trunc('week', now(), 'UTC'))::int as rejected_week,
+             (select min(r2.submitted_at)
                 from requests r2
                where r2.status = 'pending'
                  and (:category is null or r2.category = :category)
-                 and (:q is null or r2.title ilike ('%' || trim(:q) || '%') or coalesce(r2.cost_center, '') ilike ('%' || trim(:q) || '%') or coalesce(r2.requester_name, '') ilike ('%' || trim(:q) || '%'))
-             ) as oldest_wait_days,
+                 and (:q is null or r2.title ilike ('%' || trim(:q) || '%') or coalesce(r2.cost_center, '') ilike ('%' || trim(:q) || '%') or coalesce(r2.requester_name, '') ilike ('%' || trim(:q) || '%')
+                  or exists (select 1 from flutics_users u2 where u2.id = r2.requester_id and u2.name ilike ('%' || trim(:q) || '%')))
+             ) as oldest_submitted_at,
              (select r2.title from requests r2
                where r2.status = 'pending'
                  and (:category is null or r2.category = :category)
-                 and (:q is null or r2.title ilike ('%' || trim(:q) || '%') or coalesce(r2.cost_center, '') ilike ('%' || trim(:q) || '%') or coalesce(r2.requester_name, '') ilike ('%' || trim(:q) || '%'))
+                 and (:q is null or r2.title ilike ('%' || trim(:q) || '%') or coalesce(r2.cost_center, '') ilike ('%' || trim(:q) || '%') or coalesce(r2.requester_name, '') ilike ('%' || trim(:q) || '%')
+                  or exists (select 1 from flutics_users u2 where u2.id = r2.requester_id and u2.name ilike ('%' || trim(:q) || '%')))
                order by r2.submitted_at asc limit 1) as oldest_title,
              exists(select 1 from requests s where s.sample) as has_sample,
              (select coalesce(json_agg(row_to_json(t) order by case t.currency when 'USD' then 0 when 'EUR' then 1 else 2 end), '[]'::json)
@@ -74,7 +76,8 @@ queries:
                         from requests
                        where status = 'pending'
                          and (:category is null or category = :category)
-                         and (:q is null or title ilike ('%' || trim(:q) || '%') or coalesce(cost_center, '') ilike ('%' || trim(:q) || '%') or coalesce(requester_name, '') ilike ('%' || trim(:q) || '%'))
+                         and (:q is null or title ilike ('%' || trim(:q) || '%') or coalesce(cost_center, '') ilike ('%' || trim(:q) || '%') or coalesce(requester_name, '') ilike ('%' || trim(:q) || '%')
+                  or exists (select 1 from flutics_users u2 where u2.id = requests.requester_id and u2.name ilike ('%' || trim(:q) || '%')))
                        group by currency) t
              ) as waiting_totals
       from requests r
@@ -127,7 +130,7 @@ queries:
   - id: request_events
     description: Audit trail for one request.
     sql: |
-      select e.id, e.kind, coalesce(u.name, e.actor_name) as actor, e.reason,
+      select e.id, e.request_id, e.kind, coalesce(u.name, e.actor_name) as actor, e.reason,
              coalesce(e.occurred_at, e.created_at) as created_at
       from request_events e
       left join flutics_users u on u.id = e.actor_id

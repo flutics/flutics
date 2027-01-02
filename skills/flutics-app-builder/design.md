@@ -19,7 +19,7 @@ Use `theme.useToken()` (or read `usePrimaryColor()` from the SDK for the workspa
 ## Look like a company app (check every point)
 
 - [ ] The first useful row is visible without scrolling at 1440x900 and 390x844.
-- [ ] Main list on desktop: `Table size="small"` with the fields people decide on (amount, owner, due date, age), sortable headers, numbers right-aligned with tabular figures. A title and a status are not enough.
+- [ ] Main list on desktop: `Table size="small"` with the fields people decide on (amount, owner, due date, age), sortable headers or a sort control, numbers right-aligned with tabular figures. A title and a status are not enough.
 - [ ] Main list on phone: compact rows, no cut-off table, no sideways scrolling.
 - [ ] Detail opens **beside** the list on desktop and full screen on phone, with its actions in it and a history of who did what and when.
 - [ ] Search, sort and the one or two filters people use, on one line on desktop.
@@ -30,7 +30,7 @@ Use `theme.useToken()` (or read `usePrimaryColor()` from the SDK for the workspa
 - [ ] Dates read "Dec 27" or "2 h ago", with the full date in `title`. Money uses `formatCurrency`. Long ages use days, not minutes. "1 load", "2 loads".
 - [ ] People have an avatar with initials and a name, never an id.
 - [ ] Text contrast is at least 4.5:1 in light and dark.
-- [ ] Each action has one button per screen. No "New order" in two places.
+- [ ] Each action has one button per screen; only an empty state may repeat it. No "New order" in two places.
 - [ ] A disabled or missing action says why, next to it.
 - [ ] The app name is the title; no product name or slogan under it.
 - [ ] No gradients, decorative cards, hero areas or texts that explain the obvious.

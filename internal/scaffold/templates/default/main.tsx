@@ -21,7 +21,7 @@ type Caps = { can_manage_samples: boolean; user_id: string };
 type WsUser = { id: string; name: string | null };
 type SortKey = 'due' | 'priority' | 'title';
 
-const LIMIT = 200;
+const LIMIT = 200; // same as list_items
 const ROW_H = 44;
 const PANEL_W = 400;
 const GAP = 12;
@@ -434,7 +434,10 @@ export default function App() {
       {summaryGrid}
       {toolbar}
       <Flex gap={GAP} style={{ flex: 1, minHeight: 0 }}>
-        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0 }}>{listBody}</div>
+        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+          {listBody}
+          {items.rows.length === LIMIT && <Typography.Text type="secondary" style={{ marginTop: 8 }}>First {LIMIT} items loaded; finished items beyond that are not shown.</Typography.Text>}
+        </div>
         {!phone && (pick ? detail : (
           <Flex align="center" justify="center" style={{ width: PANEL_W, color: token.colorTextSecondary, borderLeft: '1px solid ' + token.colorBorder, flexShrink: 0 }}>Select an item</Flex>
         ))}

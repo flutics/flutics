@@ -190,7 +190,7 @@ export default function App() {
 
   const toolbar = (
     <Flex gap={GAP} wrap="wrap" align="center">
-      <Input.Search allowClear placeholder="Search threads" aria-label="Search threads"
+      <Input.Search allowClear placeholder="Search threads" aria-label="Search threads" maxLength={120}
         size={phone ? 'large' : 'middle'} style={{ flex: phone ? '1 1 100%' : '1 1 220px', maxWidth: phone ? '100%' : 300 }}
         value={q} onChange={(e) => setQ(e.target.value)} onSearch={setSearch} />
       <Segmented value={owner} onChange={(v) => setOwner(v as OwnerFilter)} size={phone ? 'large' : 'middle'}
@@ -235,7 +235,7 @@ export default function App() {
           </div>
           <Flex vertical align="flex-end" gap={4} style={{ flexShrink: 0 }}>
             <Typography.Text type="secondary" style={{ fontSize: 12, whiteSpace: 'nowrap' }}>{formatWhenLabel(row.activity_at)}</Typography.Text>
-            {row.assignee ? <Avatar size={22} title={row.assignee} style={{ background: token.colorFillSecondary, color: token.colorText, fontSize: 10, flexShrink: 0 }}>{initials(row.assignee)}</Avatar>
+            {row.assignee ? <span title={row.assignee}><Avatar size={22} style={{ background: token.colorFillSecondary, color: token.colorText, fontSize: 10, flexShrink: 0 }}>{initials(row.assignee)}</Avatar></span>
               : <MailOutlined style={{ color: token.colorTextQuaternary, fontSize: 14 }} title="Unassigned" />}
           </Flex>
         </div>

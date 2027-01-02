@@ -15,9 +15,10 @@ const rows = [
 
 describe('chartUtil', () => {
   it('formats ISO dates without UTC day shift', () => {
-    assert.equal(formatChartXLabel('2027-12-27'), 'Dec 27');
-    assert.equal(formatChartXLabel('2027-01-15T23:00:00Z'), 'Jan 15');
-    assert.equal(formatChartXLabel('2025-12-01'), 'Dec 1, 2025');
+    const year = new Date().getUTCFullYear();
+    assert.equal(formatChartXLabel(`${year}-12-27`), 'Dec 27');
+    assert.equal(formatChartXLabel(`${year}-01-15T23:00:00Z`), 'Jan 15');
+    assert.equal(formatChartXLabel('2020-12-01'), 'Dec 1, 2020');
   });
   it('formats ISO months', () => {
     assert.match(formatChartXLabel('2026-12'), /Dec.*2026/);

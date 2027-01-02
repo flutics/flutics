@@ -25,8 +25,8 @@ tables:
       insert: "(owner_id = current_user_id() and coalesce(sample, false) = false) or (has_group('sales-ops') and sample = true)"
       # Real rows: owner or creator; only the creator can hand an item to someone else,
       # because the rule also checks the row after the change. sales-ops may edit demo rows.
-      update: "owner_id = current_user_id() or created_by = current_user_id() or (has_group('sales-ops') and sample = true)"
-      delete: "owner_id = current_user_id() or created_by = current_user_id() or (has_group('sales-ops') and sample = true)"
+      update: "(coalesce(sample, false) = false and (owner_id = current_user_id() or created_by = current_user_id())) or (has_group('sales-ops') and sample = true)"
+      delete: "(coalesce(sample, false) = false and (owner_id = current_user_id() or created_by = current_user_id())) or (has_group('sales-ops') and sample = true)"
 
 queries:
   - id: list_items
@@ -142,5 +142,5 @@ actions:
     mutations:
       - kind: delete
         table: items
-        where: "sample = true and deleted_at is null"
+        where: "sample = true"
     rate_limit: 10/min

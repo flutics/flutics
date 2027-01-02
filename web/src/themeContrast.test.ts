@@ -6,6 +6,7 @@ import {
   FLUTICS_INFO_LIGHT,
   FLUTICS_PRIMARY_DARK,
   FLUTICS_PRIMARY_LIGHT,
+  fluticsThemeConfig,
   lightTokens,
 } from '../toolchain/fluticsTheme.js';
 
@@ -31,11 +32,25 @@ function contrast(a: string, b: string) {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-function minRatio(pairs: [string, string][]) {
-  return Math.min(...pairs.map(([fg, bg]) => contrast(fg, bg)));
-}
-
 describe('flutics theme contrast (WCAG AA 4.5:1)', () => {
+  for (const dark of [false, true]) {
+    const { token: t, components } = fluticsThemeConfig({ dark });
+    it(`${dark ? 'dark' : 'light'}: status tags use colorX on colorXBg`, () => {
+      for (const [fg, bg] of [
+        [t.colorSuccess, t.colorSuccessBg],
+        [t.colorWarning, t.colorWarningBg],
+        [t.colorError, t.colorErrorBg],
+        [t.colorInfo, t.colorInfoBg],
+      ]) assert.ok(contrast(fg, bg) >= 4.5, `${fg} on ${bg}`);
+    });
+    it(`${dark ? 'dark' : 'light'}: overdue text on plain, hovered and selected rows`, () => {
+      const { rowHoverBg, rowSelectedBg, rowSelectedHoverBg } = components.Table;
+      for (const bg of [t.colorBgContainer, rowHoverBg, rowSelectedBg, rowSelectedHoverBg]) {
+        assert.ok(contrast(t.colorError, bg) >= 4.5, `${t.colorError} on ${bg}`);
+      }
+    });
+  }
+
   it('light: text, tertiary, table header, tags, primary button', () => {
     const t = lightTokens;
     const headerBg = '#f7f8fa';
@@ -47,7 +62,6 @@ describe('flutics theme contrast (WCAG AA 4.5:1)', () => {
     assert.ok(contrast(t.colorErrorText, t.colorErrorBg) >= 4.5);
     assert.ok(contrast(t.colorInfoText, t.colorInfoBg) >= 4.5);
     assert.ok(contrast(t.colorTextLightSolid, FLUTICS_PRIMARY_LIGHT) >= 4.5);
-    assert.ok(contrast(t.colorInfoText, t.colorInfoBg) >= 4.5);
     assert.notEqual(FLUTICS_INFO_LIGHT, FLUTICS_PRIMARY_LIGHT);
   });
 
