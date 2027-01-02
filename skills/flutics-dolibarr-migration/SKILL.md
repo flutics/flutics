@@ -5,7 +5,7 @@ description: 'Guide Dolibarr ERP/CRM data migrations into Flutics apps - CSV pre
 
 # Dolibarr to Flutics migration
 
-Dolibarr data lands in Flutics app tables through the platform CSV import path. Preserve Dolibarr identities and historical numbers; make every load repeatable and verify before cutover. Flutics has no user-scheduled jobs, so run migrations from outside the app and record progress in the workspace's import app.
+Dolibarr data lands in Flutics app tables through the platform CSV import path. Preserve Dolibarr identities and historical numbers; make every load repeatable and verify before cutover. Schedules only run an app's actions; they cannot read Dolibarr or start a CSV import, so run migrations from outside the app and record progress in the workspace's import app.
 
 ## Control panel and tools
 

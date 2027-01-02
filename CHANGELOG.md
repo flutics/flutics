@@ -5,6 +5,9 @@
 ### Added
 - **Ops:** soak mode for the native load test.
 
+### Fixed
+- **Docs:** the skills and plans no longer say that nothing runs an action on a timer (`schedules:` does), and the app-builder skill says where the types of `@flutics/sdk` are.
+
 ## 1.18.0 — 2027-01-02
 
 ### Changed
