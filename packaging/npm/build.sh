@@ -79,3 +79,12 @@ for bin in flutics flutics-server; do
   sed "s/\"0.0.0\"/\"$version\"/" "$root/$bin/package.json" > "$dir/package.json"
   (cd "$dir" && pack)
 done
+
+# @flutics/sdk types-only package (packed last for first-time npm publish ordering).
+dir="$work/sdk"
+mkdir -p "$dir"
+cp "$root/../../internal/scaffold/sdk.d.ts" "$dir/index.d.ts"
+cp "$root/sdk/index.js" "$root/sdk/README.md" "$dir/"
+cp "$license" "$dir/LICENSE"
+sed "s/\"0.0.0\"/\"$version\"/" "$root/sdk/package.json" > "$dir/package.json"
+(cd "$dir" && pack)

@@ -2,12 +2,16 @@
 package scaffold
 
 import (
+	_ "embed"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 )
+
+//go:embed sdk.d.ts
+var sdkDTS []byte
 
 var slugRe = regexp.MustCompile(`^[a-z][a-z0-9-]{1,48}[a-z0-9]$`)
 
@@ -316,77 +320,22 @@ const tsconfigTmpl = `{
 `
 
 // SDKTypes describes @flutics/sdk for editors; the runtime comes from the toolchain import map.
-const SDKTypes = `declare module '@flutics/sdk' {
-  export type Theme = 'light' | 'dark';
-  export type User = { id: string; name: string; email: string };
-  export type Result<T> = { columns: { name: string; type: string }[]; rows: T[]; row_count: number; truncated?: boolean; reason?: 'rows' | 'bytes'; ms: number };
-  export class FluticsError extends Error { status: number; detail?: unknown }
-  export function query<T = any>(id: string, args?: Record<string, unknown>): Promise<Result<T>>;
-  export function action<T = any>(id: string, args?: Record<string, unknown>): Promise<Result<T>>;
-  export function toast(text: string, kind?: 'success' | 'error'): void;
-  export const cache: { get<T = any>(namespace: string, key: string): Promise<T | null> };
-  export const realtime: { subscribe<T = any>(channel: string, opts?: { key?: string; onMessage?: (m: { id: number; data: T }) => void; onResync?: () => void; onError?: (error: FluticsError) => void }): () => void };
-  export const queue: { send(action: string, args?: Record<string, unknown>, opts?: { dedupeKey?: string }): Promise<void> };
-  export type EventSubscriptionRow = { id: string; app: string; event_type: string; action: string; enabled: boolean; active: boolean; done: number; pending: number; retrying: number; dead: number; parked: number; oldest_pending_seconds: number; last_run_at: string | null; last_status: string };
-  export type EventDeliveryRow = { id: string; event_id: string; event_type: string; subject: string; correlation_id: string; subscription_id: string; app: string; action: string; status: string; attempts: number; deduplicated: boolean; last_error: string | null; next_attempt_at: string; created_at: string; updated_at: string };
-  export type PublishedEventRow = { type: string; subject: string; correlation_id: string; created_at: string };
-  export type AppEventsOwnResponse = { subscriptions: EventSubscriptionRow[] };
-  export type AppEventsDeliveriesResponse = { deliveries: EventDeliveryRow[]; published: PublishedEventRow[] };
-  export const events: { own(): Promise<AppEventsOwnResponse>; deliveries(opts?: { status?: string; limit?: number }): Promise<AppEventsDeliveriesResponse> };
-  export function sendMetaMessage(accountId: string | number, recipientId: string | number, text: string): Promise<{ message_id: string }>;
-  export function connectMeta(): Promise<{ url: string }>;
-  export function listMetaConnections(): Promise<{ connections: { account_id: string; name: string }[] }>;
-  export function disconnectMeta(accountId: string | number): Promise<{ ok: true }>;
-  export const comments: { list(table: string, id: string): Promise<any[]>; add(table: string, id: string, body: string): Promise<any>; edit(table: string, id: string, commentId: string, body: string): Promise<any>; remove(table: string, id: string, commentId: string): Promise<void> };
-  export function uploadFile(actionId: string, field: string, blob: Blob, contentType?: string): Promise<{ id: string }>;
-  export function saveFile(blobOrBytes: Blob | ArrayBuffer | Uint8Array, opts?: { filename?: string; contentType?: string }): Promise<void>;
-  export function openFile(blobOrBytes: Blob | ArrayBuffer | Uint8Array, opts?: { filename?: string; contentType?: string }): Promise<void>;
-  export const files: { save: typeof saveFile; open: typeof openFile };
-  export function filePlayUrl(fileId: string): Promise<string>;
-  export type TableView = { columns?: string[]; filter?: Record<string, string>; q?: string; sort?: string; limit?: number };
-  export const tables: {
-    import(table: string, csv: string, opts?: { mapping?: Record<string, string>; key?: string; action?: string; dryRun?: boolean }): Promise<any>;
-    exportCsv(table: string, view?: TableView): Promise<string>;
-  };
-  export function ExportButton(props: { table: string; view?: TableView; filename?: string; children?: any; [k: string]: any }): any;
-  export function ImportButton(props: { table: string; action?: string; onDone?: (result: any) => void; children?: any; [k: string]: any }): any;
-  export function renderDocument(document: string, args?: Record<string, unknown>): Promise<{ url: string; expires_at: string; filename: string }>;
-  export function DownloadPdf(props: { document: string; record?: string | number; args?: Record<string, unknown>; children?: any; [k: string]: any }): any;
-  export function metricFormatter(f?: { type?: string; currency?: string; minor?: number; decimals?: number }): (n: number) => string;
-  export function ChartView(props: { rows?: any[]; type?: 'bar' | 'line' | 'number'; x?: string; y?: string; height?: number; color?: string; label?: string; theme?: Theme; format?: any }): any;
-  export function MetricView(props: { metric: string; rows?: any[]; status?: string; warnings?: string[]; format?: any; by?: string | string[]; label?: string; theme?: Theme; color?: string; height?: number }): any;
-  export function Metric(props: { metric: string; by?: string | string[]; time?: { from?: string; to?: string; grain?: 'day' | 'week' | 'month' }; where?: Record<string, string>; limit?: number; type?: 'bar' | 'line' | 'number'; label?: string; height?: number; color?: string; theme?: Theme }): any;
-  export type SearchHit = { app: string; app_name: string; type: string; id: string; title: string; subtitle?: string; path?: string };
-  export function search(q: string, limit?: number): Promise<{ results: SearchHit[]; errors: Record<string, string> }>;
-  export function recordHref(app: string, type: string, id: string | number): Promise<string>;
-  export function openRecord(app: string, type: string, id: string | number): Promise<void>;
-  export function Chart(props: { query: string; args?: Record<string, unknown>; type?: 'bar' | 'line' | 'number'; x?: string; y?: string; height?: number; color?: string; label?: string; theme?: Theme }): any;
-  export function Link(props: { to?: string; search?: string; replace?: boolean; children?: any; className?: string; style?: any; onClick?: (e: any) => void; [k: string]: any }): any;
-  export function shellHref(appPath?: string, search?: string): string;
-  export function navigateApp(appPath?: string, search?: string, replace?: boolean): void;
-  export function useAppRoute(): { path: string; search: string };
-  export function getShellOrigin(): string;
-  export function getWorkspaceSlug(): string;
-  export function usePrimaryColor(): string | null;
-  export function ready(): Promise<void>;
-  export function getUser(): User | null;
-  export function getTheme(): Theme;
-  export type Locale = 'en' | 'pt-BR';
-  export function getLocale(): Locale;
-  export function useLocale(): Locale;
-  export function formatDate(value: string | number | Date | null | undefined, opts?: Intl.DateTimeFormatOptions, locale?: Locale): string;
-  export function formatNumber(value: number, opts?: Intl.NumberFormatOptions, locale?: Locale): string;
-  export function formatCurrency(value: number, currency: string, opts?: Intl.NumberFormatOptions, locale?: Locale): string;
-  export function useTheme(): Theme;
-  export function useUser(): User | null;
-  export function useQuery<T = any>(id: string, args?: Record<string, unknown>, opts?: { enabled?: boolean }): {
-    data: Result<T> | null; rows: T[]; loading: boolean; error: FluticsError | null; refetch: () => Promise<Result<T> | null>;
-  };
-  export function useAction<T = any>(id: string): {
-    run: (args?: Record<string, unknown>) => Promise<Result<T>>; loading: boolean; error: FluticsError | null;
-  };
-  export const config: { app: string; app_id: string; name: string; version: string; toolchain: string };
-  const flutics: any;
-  export default flutics;
+var SDKTypes = wrapSDKTypes(string(sdkDTS))
+
+func wrapSDKTypes(moduleBody string) string {
+	body := strings.TrimRight(moduleBody, "\n")
+	body = strings.Replace(body, "declare const flutics", "const flutics", 1)
+	var indented strings.Builder
+	indented.WriteString("declare module '@flutics/sdk' {\n")
+	for line := range strings.SplitSeq(body, "\n") {
+		if line == "" {
+			indented.WriteByte('\n')
+			continue
+		}
+		indented.WriteString("  ")
+		indented.WriteString(line)
+		indented.WriteByte('\n')
+	}
+	indented.WriteString("}\n")
+	return indented.String()
 }
-`

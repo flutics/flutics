@@ -1,0 +1,57 @@
+// Types only: the Flutics server provides the real module. CommonJS, so that both import and require reach the error.
+exports.FluticsError = undefined;
+exports.query = undefined;
+exports.action = undefined;
+exports.toast = undefined;
+exports.cache = undefined;
+exports.realtime = undefined;
+exports.queue = undefined;
+exports.events = undefined;
+exports.sendMetaMessage = undefined;
+exports.connectMeta = undefined;
+exports.listMetaConnections = undefined;
+exports.disconnectMeta = undefined;
+exports.comments = undefined;
+exports.uploadFile = undefined;
+exports.saveFile = undefined;
+exports.openFile = undefined;
+exports.files = undefined;
+exports.filePlayUrl = undefined;
+exports.ready = undefined;
+exports.getUser = undefined;
+exports.getTheme = undefined;
+exports.getLocale = undefined;
+exports.useLocale = undefined;
+exports.formatDate = undefined;
+exports.formatNumber = undefined;
+exports.formatCurrency = undefined;
+exports.getShellOrigin = undefined;
+exports.getWorkspaceSlug = undefined;
+exports.useTheme = undefined;
+exports.usePrimaryColor = undefined;
+exports.useUser = undefined;
+exports.shellHref = undefined;
+exports.navigateApp = undefined;
+exports.useAppRoute = undefined;
+exports.Link = undefined;
+exports.useQuery = undefined;
+exports.metricFormatter = undefined;
+exports.ChartView = undefined;
+exports.Chart = undefined;
+exports.MetricView = undefined;
+exports.Metric = undefined;
+exports.recordHref = undefined;
+exports.openRecord = undefined;
+exports.search = undefined;
+exports.useAction = undefined;
+exports.tables = undefined;
+exports.ExportButton = undefined;
+exports.renderDocument = undefined;
+exports.DownloadPdf = undefined;
+exports.ImportButton = undefined;
+exports.config = undefined;
+exports.default = undefined;
+
+throw new Error(
+  '@flutics/sdk is provided by the Flutics server when your app runs. This npm package contains TypeScript types only; do not import it at runtime outside the Flutics sandbox.',
+);
