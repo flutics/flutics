@@ -14,7 +14,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"runtime"
 	"strings"
@@ -113,10 +115,28 @@ type Status struct {
 	IntervalHours  float64      `json:"interval_hours"`
 	InstallationID string       `json:"installation_id"`
 	LastSentAt     *time.Time   `json:"last_sent_at,omitempty"`
+	LastAttemptAt  *time.Time   `json:"last_attempt_at,omitempty"`
+	LastError      string       `json:"last_error"`
 	LastStatus     string       `json:"last_status"`
 	NextRunAt      *time.Time   `json:"next_run_at,omitempty"`
 	Payload        *schema.Ping `json:"payload"`
 	LastPayload    *schema.Ping `json:"last_payload,omitempty"`
+}
+
+func lastErrorFrom(status string) string {
+	if status == "" {
+		return ""
+	}
+	if strings.HasPrefix(status, "HTTP ") {
+		var code int
+		if _, err := fmt.Sscanf(status, "HTTP %d", &code); err == nil && code/100 == 2 {
+			return ""
+		}
+	}
+	if strings.HasPrefix(status, "error:") || strings.HasPrefix(status, "HTTP ") {
+		return status
+	}
+	return ""
 }
 
 // adminEnabled reads the Settings switch.
@@ -149,10 +169,11 @@ func (t *Telemetry) GetStatus(ctx context.Context) (*Status, error) {
 		return nil, err
 	}
 	var last []byte
-	if err := t.Svc.DB.QueryRow(ctx, `select installation_id::text, enabled, last_sent_at, last_status, last_payload from flutics.telemetry where id = 1`).
-		Scan(&st.InstallationID, &st.AdminEnabled, &st.LastSentAt, &st.LastStatus, &last); err != nil {
+	if err := t.Svc.DB.QueryRow(ctx, `select installation_id::text, enabled, last_sent_at, last_attempt_at, last_status, last_payload from flutics.telemetry where id = 1`).
+		Scan(&st.InstallationID, &st.AdminEnabled, &st.LastSentAt, &st.LastAttemptAt, &st.LastStatus, &last); err != nil {
 		return nil, err
 	}
+	st.LastError = lastErrorFrom(st.LastStatus)
 	if len(last) > 0 {
 		st.LastPayload = &schema.Ping{}
 		json.Unmarshal(last, st.LastPayload)
@@ -183,8 +204,33 @@ func nullable(s string) any {
 // ErrDisabled is returned by Send when telemetry is off.
 var ErrDisabled = errors.New("telemetry is disabled")
 
-// Send posts the report once. Failures are returned (and logged at debug by
-// the job); they never affect the server.
+func requestStatus(err error) string {
+	if err == nil {
+		return ""
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "error: timed out"
+	}
+	var ne net.Error
+	if errors.As(err, &ne) && ne.Timeout() {
+		return "error: timed out"
+	}
+	return "error: request failed"
+}
+
+func (t *Telemetry) recordSuccess(ctx context.Context, status string, payload []byte) {
+	rctx := context.WithoutCancel(ctx)
+	t.Svc.DB.Exec(rctx, `update flutics.telemetry set last_attempt_at = now(), last_sent_at = now(), last_status = $1, failures = 0, last_sender = $2, last_payload = $3 where id = 1`,
+		status, t.Node, payload)
+}
+
+func (t *Telemetry) recordFailure(ctx context.Context, status string) {
+	rctx := context.WithoutCancel(ctx)
+	t.Svc.DB.Exec(rctx, `update flutics.telemetry set last_attempt_at = now(), last_status = $1, failures = failures + 1, last_sender = $2 where id = 1`, status, t.Node)
+}
+
+// Send posts the report once. Failures are recorded and returned (the job
+// retries and warns); they never affect the server.
 func (t *Telemetry) Send(ctx context.Context) error {
 	on, _, err := t.Enabled(ctx)
 	if err != nil {
@@ -196,6 +242,7 @@ func (t *Telemetry) Send(ctx context.Context) error {
 	t.Svc.FlushUsage(ctx)
 	p, err := t.Collect(ctx)
 	if err != nil {
+		t.recordFailure(ctx, "error: could not build the report")
 		return err
 	}
 	body, _ := json.Marshal(p)
@@ -203,6 +250,7 @@ func (t *Telemetry) Send(ctx context.Context) error {
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, t.Svc.Cfg.TelemetryURL, bytes.NewReader(body))
 	if err != nil {
+		t.recordFailure(ctx, "error: could not build the report")
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
@@ -210,22 +258,50 @@ func (t *Telemetry) Send(ctx context.Context) error {
 	status := ""
 	resp, err := t.Client.Do(req)
 	if err != nil {
-		status = "error: request failed"
-	} else {
-		io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-		resp.Body.Close()
-		status = fmt.Sprintf("HTTP %d", resp.StatusCode)
-		if resp.StatusCode/100 != 2 {
-			err = fmt.Errorf("collector answered %d", resp.StatusCode)
-		}
+		status = requestStatus(err)
+		t.recordFailure(ctx, status)
+		return err
 	}
-	rctx := context.WithoutCancel(ctx)
-	if err == nil {
-		t.Svc.DB.Exec(rctx, `update flutics.telemetry set last_sent_at = now(), last_status = $1, last_sender = $2, last_payload = $3 where id = 1`, status, t.Node, body)
-	} else {
-		t.Svc.DB.Exec(rctx, `update flutics.telemetry set last_status = $1, last_sender = $2 where id = 1`, status, t.Node)
+	io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	resp.Body.Close()
+	status = fmt.Sprintf("HTTP %d", resp.StatusCode)
+	if resp.StatusCode/100 != 2 {
+		t.recordFailure(ctx, status)
+		return fmt.Errorf("collector answered %d", resp.StatusCode)
 	}
-	return err
+	t.recordSuccess(ctx, status, body)
+	return nil
+}
+
+func (t *Telemetry) scheduleRetry(ctx context.Context) {
+	var failures int
+	if err := t.Svc.DB.QueryRow(ctx, `select failures from flutics.telemetry where id = 1`).Scan(&failures); err != nil || failures > 3 {
+		return
+	}
+	t.Svc.DB.Exec(ctx, `update flutics.jobs set next_run_at = least(next_run_at, now() + interval '1 hour') where name = $1`, JobName)
+}
+
+func (t *Telemetry) maybeWarn(ctx context.Context) {
+	tag, err := t.Svc.DB.Exec(ctx, `update flutics.telemetry set last_warned_at = now()
+		where id = 1 and (last_warned_at is null or last_warned_at < now() - interval '24 hours')`)
+	if err != nil || tag.RowsAffected() != 1 {
+		return
+	}
+	var status string
+	var nextRun *time.Time
+	t.Svc.DB.QueryRow(ctx, `select last_status from flutics.telemetry where id = 1`).Scan(&status)
+	t.Svc.DB.QueryRow(ctx, `select next_run_at from flutics.jobs where name = $1`, JobName).Scan(&nextRun)
+	host := t.Svc.Cfg.TelemetryURL
+	if u, err := url.Parse(t.Svc.Cfg.TelemetryURL); err == nil && u.Host != "" {
+		host = u.Host
+	}
+	retry := "soon"
+	if nextRun != nil {
+		retry = nextRun.UTC().Format(time.RFC3339)
+	}
+	t.Log.Warn("telemetry report failed",
+		"host", host, "status", status, "retry_at", retry,
+		"off", "FLUTICS_TELEMETRY=off or Settings > Telemetry")
 }
 
 // JobName is the cluster job that sends the report.
@@ -244,6 +320,8 @@ func (t *Telemetry) Job() cluster.Job {
 			return nil
 		}
 		if err != nil {
+			t.scheduleRetry(ctx)
+			t.maybeWarn(ctx)
 			t.Log.Debug("telemetry not sent", "err", err)
 		} else {
 			t.Log.Debug("telemetry sent", "endpoint", t.Svc.Cfg.TelemetryURL)

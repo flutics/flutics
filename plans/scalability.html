@@ -102,7 +102,7 @@ dispatcher (every instance):  SELECT … WHERE processed_at IS NULL AND availabl
         <table>
           <thead><tr><th>Job</th><th>Every</th><th>Does</th></tr></thead>
           <tbody>
-            <tr><td><code>telemetry</code></td><td>24 h ± 1 h (first after 5 min)</td><td>One anonymous report per cluster (README, Telemetry).</td></tr>
+            <tr><td><code>telemetry</code></td><td>24 h ± 1 h (first after 5 min; a failure is retried after 1 h, up to 3 times)</td><td>One anonymous report per cluster (README, Telemetry).</td></tr>
             <tr><td><code>cleanup</code></td><td>10 min</td><td>Expired sessions, outbox &gt; 7 d, stale heartbeats, usage &gt; 35 d, idle rate-limit rows.</td></tr>
             <tr><td>deploy worker</td><td>–</td><td>Not built (<a href="production-readiness.html#pr-21">PR-21</a>). Push webhooks are deduplicated by delivery id today.</td></tr>
           </tbody>
