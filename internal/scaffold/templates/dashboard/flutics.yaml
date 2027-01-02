@@ -11,11 +11,16 @@ color: "#4f46e5"
 tables:
   signals:
     columns:
-      label:    { type: text, required: true, max_length: 120 }
-      category: { type: enum, values: [uptime, latency, errors, capacity], required: true }
-      severity: { type: enum, values: [low, medium, high, critical], default: medium }
-      status:   { type: enum, values: [open, resolved], default: open }
-      observed: { type: timestamp, required: true }
+      label:          { type: text, required: true, max_length: 120 }
+      category:       { type: enum, values: [uptime, latency, errors, capacity], required: true }
+      severity:       { type: enum, values: [low, medium, high, critical], default: medium }
+      status:         { type: enum, values: [open, resolved], default: open }
+      observed:       { type: timestamp, required: true, default: $now }
+      resolved_at:    { type: timestamp }
+      resolved_by:    { type: user }
+      resolver_name:  { type: text, max_length: 80 }
+      operator_name:  { type: text, max_length: 80 }
+      sample:         { type: boolean, default: false }
     rls:
       select: "true"
       # Change sales-ops to your workspace operator group.
@@ -25,20 +30,46 @@ tables:
 
 queries:
   - id: ops_summary
-    description: KPI counts for the selected period.
+    description: KPI counts and change vs the previous period of the same length.
     sql: |
-      select count(*) filter (where s.status = 'open')::int as open_count,
-             count(*) filter (where s.status = 'open' and s.severity in ('high', 'critical'))::int as critical_open,
-             count(*) filter (where s.status = 'resolved' and s.observed >= now() - make_interval(days => :days::int))::int as resolved_recent
-      from signals s
-      where s.observed >= now() - make_interval(days => :days::int)
+      with bounds as (
+        select now() - make_interval(days => :days::int) as cur_start,
+               now() - make_interval(days => :days::int * 2) as prev_start,
+               now() - make_interval(days => :days::int) as prev_end
+      ),
+      cur as (
+        select count(*) filter (where s.status = 'open')::int as open_count,
+               count(*) filter (where s.status = 'open' and s.severity in ('high', 'critical'))::int as critical_open,
+               count(*) filter (where s.status = 'resolved')::int as resolved_recent,
+               count(*)::int as signal_count
+        from signals s, bounds b
+        where s.observed >= b.cur_start
+      ),
+      prev as (
+        select count(*) filter (where s.status = 'open')::int as open_count,
+               count(*) filter (where s.status = 'open' and s.severity in ('high', 'critical'))::int as critical_open,
+               count(*) filter (where s.status = 'resolved')::int as resolved_recent,
+               count(*)::int as signal_count
+        from signals s, bounds b
+        where s.observed >= b.prev_start and s.observed < b.prev_end
+      )
+      select c.open_count,
+             c.open_count - p.open_count as open_delta,
+             c.critical_open,
+             c.critical_open - p.critical_open as critical_delta,
+             c.resolved_recent,
+             c.resolved_recent - p.resolved_recent as resolved_delta,
+             c.signal_count,
+             c.signal_count - p.signal_count as signal_delta
+      from cur c
+      cross join prev p
       order by 1
     args:
       days: { type: int, default: 7, min: 1, max: 90 }
     rate_limit: 120/min
 
   - id: trend_by_day
-    description: All signals per calendar day in the period.
+    description: Signals per calendar day in the period.
     sql: |
       with days as (
         select generate_series(
@@ -50,7 +81,9 @@ queries:
       select to_char(d.day, 'YYYY-MM-DD') as day,
              count(s.id)::int as count
       from days d
-      left join signals s on date_trunc('day', s.observed at time zone 'UTC') = d.day
+      left join signals s
+        on date_trunc('day', s.observed at time zone 'UTC') = d.day
+       and s.observed >= now() - make_interval(days => :days::int)
       group by d.day
       order by d.day
     args:
@@ -58,9 +91,11 @@ queries:
     rate_limit: 120/min
 
   - id: breakdown_by_category
-    description: Open signals by category.
+    description: Open signals by category with a display label.
     sql: |
-      select s.category, count(*)::int as count
+      select s.category,
+             initcap(s.category) as category_label,
+             count(*)::int as count
       from signals s
       where s.status = 'open' and s.observed >= now() - make_interval(days => :days::int)
       group by s.category
@@ -69,17 +104,38 @@ queries:
       days: { type: int, default: 7, min: 1, max: 90 }
     rate_limit: 120/min
 
-  - id: list_exceptions
-    description: Open high-severity signals to address.
+  - id: list_signals
+    description: Signals in the period for the exceptions table.
     sql: |
-      select s.id, s.label, s.category, s.severity, s.observed
+      select s.id, s.label, s.category, s.severity, s.status, s.observed, s.sample,
+             s.operator_name, s.resolved_at, coalesce(s.resolver_name, u.name) as resolved_by_name
       from signals s
-      where s.status = 'open' and s.severity in ('high', 'critical')
-        and s.observed >= now() - make_interval(days => :days::int)
+      left join flutics_users u on u.id = s.resolved_by
+      where s.observed >= now() - make_interval(days => :days::int)
       order by s.observed desc
-      limit 100
+      limit 200
     args:
       days: { type: int, default: 7, min: 1, max: 90 }
+    rate_limit: 120/min
+
+  - id: signal_detail
+    description: One signal for the detail panel.
+    sql: |
+      select s.id, s.label, s.category, s.severity, s.status, s.observed, s.sample,
+             s.operator_name, s.resolved_at, coalesce(s.resolver_name, u.name) as resolved_by_name
+      from signals s
+      left join flutics_users u on u.id = s.resolved_by
+      where s.id = :id
+      order by 1
+    args:
+      id: { type: uuid, required: true }
+    rate_limit: 120/min
+
+  - id: has_sample
+    description: Whether demo sample rows exist.
+    sql: |
+      select exists (select 1 from signals where sample = true) as has_sample
+      order by 1
     rate_limit: 120/min
 
   - id: session_caps
@@ -99,7 +155,6 @@ actions:
       label:    {}
       category: {}
       severity: { optional: true }
-      observed: {}
     rate_limit: 30/min
 
   - id: resolve_signal
@@ -108,10 +163,55 @@ actions:
     require: sales-ops
     args:
       id: { type: uuid, required: true }
+    assertions:
+      - id: still_open
+        sql: "select status = 'open' from signals where id = :id for update"
+        error: { code: ALREADY_RESOLVED, message: "This signal is already resolved" }
     mutations:
       - kind: update
         table: signals
         where: "id = :id and status = 'open'"
         set:
-          status: "resolved"
+          status: resolved
+          resolved_at: $now
+          resolved_by: $user_id
     rate_limit: 60/min
+
+  # sales-ops only; record_signal cannot set sample or operator_name (args + RLS).
+  - id: add_sample_signal
+    description: Insert one demo signal with explicit dates.
+    kind: transaction
+    require: sales-ops
+    rate_limit: 120/min
+    args:
+      label:          { type: text, required: true, max_length: 120 }
+      category:       { type: enum, ref: signals.category, required: true }
+      severity:       { type: enum, ref: signals.severity, optional: true }
+      status:         { type: enum, ref: signals.status, optional: true }
+      observed:       { type: timestamp, required: true }
+      operator_name:  { type: text, required: true, max_length: 80 }
+      resolved_at:    { type: timestamp, optional: true }
+      resolver_name:  { type: text, max_length: 80, optional: true }
+    mutations:
+      - kind: insert
+        table: signals
+        args:
+          label: ":label"
+          category: ":category"
+          severity: ":severity"
+          status: ":status"
+          observed: ":observed"
+          operator_name: ":operator_name"
+          sample: true
+          resolved_at: ":resolved_at"
+          resolver_name: ":resolver_name"
+
+  - id: remove_sample_data
+    description: Remove all demo sample signals.
+    kind: transaction
+    require: sales-ops
+    mutations:
+      - kind: delete
+        table: signals
+        where: "sample = true"
+    rate_limit: 10/min
