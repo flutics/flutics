@@ -10,7 +10,7 @@
   "containerDefinitions": [
     {
       "name": "flutics",
-      "image": "123456789012.dkr.ecr.eu-central-1.amazonaws.com/flutics-server:1.0.0-rds",
+      "image": "123456789012.dkr.ecr.eu-central-1.amazonaws.com/flutics-server:1.18.0-rds",
       "essential": true,
       "portMappings": [
         { "name": "app", "containerPort": 8080, "protocol": "tcp" },

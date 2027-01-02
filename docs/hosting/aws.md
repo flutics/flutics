@@ -32,8 +32,8 @@ There is no published image; build from the repository and push to ECR:
 
 ```bash
 aws ecr create-repository --repository-name flutics-server
-docker buildx build --platform linux/amd64 --build-arg FLUTICS_VERSION=1.0.0 \
-  -t 123456789012.dkr.ecr.eu-central-1.amazonaws.com/flutics-server:1.0.0 --push .
+docker buildx build --platform linux/amd64 --build-arg FLUTICS_VERSION=1.18.0 \
+  -t 123456789012.dkr.ecr.eu-central-1.amazonaws.com/flutics-server:1.18.0 --push .
 ```
 
 The image does not include the Amazon RDS CA, so `sslmode=verify-full`
@@ -44,8 +44,8 @@ fails against RDS with the stock image. Either use `sslmode=require`
 
 ```bash
 docker buildx build --platform linux/amd64 -f docs/hosting/files/Dockerfile.rds \
-  --build-arg BASE=123456789012.dkr.ecr.eu-central-1.amazonaws.com/flutics-server:1.0.0 \
-  -t 123456789012.dkr.ecr.eu-central-1.amazonaws.com/flutics-server:1.0.0-rds --push docs/hosting/files
+  --build-arg BASE=123456789012.dkr.ecr.eu-central-1.amazonaws.com/flutics-server:1.18.0 \
+  -t 123456789012.dkr.ecr.eu-central-1.amazonaws.com/flutics-server:1.18.0-rds --push docs/hosting/files
 ```
 
 ## 2. Network and security groups
@@ -202,7 +202,7 @@ than serve `/apps/*` from S3.
   "memory": "1024",
   "containerDefinitions": [{
     "name": "flutics",
-    "image": "123456789012.dkr.ecr.eu-central-1.amazonaws.com/flutics-server:1.0.0-rds",
+    "image": "123456789012.dkr.ecr.eu-central-1.amazonaws.com/flutics-server:1.18.0-rds",
     "portMappings": [
       { "name": "app", "containerPort": 8080, "protocol": "tcp" },
       { "name": "content", "containerPort": 8081, "protocol": "tcp" }

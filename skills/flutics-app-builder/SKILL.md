@@ -5,9 +5,9 @@ description: 'Build and change Flutics apps - flutics.yaml manifests, tables and
 
 # Flutics app builder
 
-App code is `flutics.yaml` plus one React bundle in `src/main.tsx`; the platform owns the schema, runs SQL under the signed-in user (RLS), and serves the bundle in a sandboxed iframe. There is no server code; data access goes only through `@flutics/sdk`.
+App code is `flutics.yaml` plus one React bundle in `src/main.tsx`; the platform owns the schema, runs SQL under the signed-in user (RLS), and serves the bundle in a sandboxed iframe. No server code; data access goes only through `@flutics/sdk`.
 
-Related skills: MCP operations `flutics-mcp-operator`, testing/review `flutics-testing-and-review`, Dolibarr imports `flutics-dolibarr-migration`.
+Related: MCP `flutics-mcp-operator`, testing/review `flutics-testing-and-review`, Dolibarr `flutics-dolibarr-migration`.
 
 ## Layout and loop
 
@@ -23,8 +23,8 @@ flutics workspace use SLUG
 flutics init SLUG [--name NAME] [--dir DIR] [--template approvals|dashboard|inbox]
 flutics validate [DIR]
 flutics build [DIR]                       # writes dist/app.js
-flutics dev [DIR]                         # publish, then republish on change
-flutics publish [DIR] [--force] [--dry-run] [--workspace WS]
+flutics dev [DIR] [--allow-raw-sql]       # publish, then republish on change
+flutics publish [DIR] [--force] [--dry-run] [--allow-raw-sql] [--workspace WS]
 flutics publish --git REPO [--ref REF] [--path SUBDIR]
 flutics publish --marketplace [DIR_OR_FILE] [--marketplace-url URL] [--unlisted] [--summary S] [--category C] [--description D] [--screenshot FILE]...
 ```
