@@ -5,9 +5,9 @@ description: 'Build and change Flutics apps - flutics.yaml manifests, tables and
 
 # Flutics app builder
 
-App code is `flutics.yaml` plus one React bundle in `src/main.tsx`; the platform owns the schema, runs SQL under the signed-in user (RLS), and serves the bundle in a sandboxed iframe. There is no server code; data access goes only through `@flutics/sdk`.
+App code is `flutics.yaml` plus one React bundle in `src/main.tsx`; the platform owns the schema, runs SQL under the signed-in user (RLS), and serves the bundle in a sandboxed iframe. No server code; data access goes only through `@flutics/sdk`.
 
-Related skills: MCP operations `flutics-mcp-operator`, testing/review `flutics-testing-and-review`, Dolibarr imports `flutics-dolibarr-migration`.
+Related: MCP `flutics-mcp-operator`, testing/review `flutics-testing-and-review`, Dolibarr `flutics-dolibarr-migration`.
 
 ## Layout and loop
 
