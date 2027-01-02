@@ -2,7 +2,7 @@ manifest: 1
 name: {{name}}
 slug: {{slug}}
 version: 0.1.0
-description: ""
+description: Work items with owners, priorities and due dates.
 category: General
 toolchain: "2026.10"
 
@@ -11,22 +11,65 @@ color: "#4f46e5"
 tables:
   items:
     columns:
-      title:    { type: text, required: true, max_length: 200 }
-      status:   { type: enum, values: [open, done], default: open }
-      owner_id: { type: user, default: $user_id }
-      due:      { type: date }
+      title:              { type: text, required: true, max_length: 200 }
+      notes:              { type: text, max_length: 4000 }
+      status:             { type: enum, values: [open, in_progress, done], default: open }
+      priority:           { type: enum, values: [high, normal, low], default: normal }
+      owner_id:           { type: user, default: $user_id }
+      owner_display_name: { type: text, max_length: 80 }
+      due:                { type: date }
+      sample:             { type: bool }
+    hooks:
+      - |
+        create or replace function {schema}.seed_work_item_samples() returns boolean
+        language plpgsql security definer set search_path = {schema}, flutics_rt, public as $$
+        begin
+          if exists (select 1 from {schema}.items where sample = true and deleted_at is null) then
+            return false;
+          end if;
+          insert into {schema}.items (title, notes, status, priority, due, sample, owner_id, owner_display_name, updated_at)
+          select v.title, v.notes, v.status, v.priority, v.due, true, null::uuid, v.owner_name, now() - v.ago from (values
+            ('Renew vendor contract', 'Legal review before signature.', 'in_progress', 'high', current_date - 5, 'Jordan Lee', interval '3 hours'),
+            ('Prep board metrics pack', null, 'open', 'high', current_date - 9, 'Alex Rivera', interval '1 day'),
+            ('Confirm payroll cutoff', null, 'open', 'high', current_date - 3, 'Morgan Patel', interval '6 hours'),
+            ('Ship Q1 forecast deck', null, 'open', 'normal', current_date - 1, 'Avery Kim', interval '2 days'),
+            ('Schedule customer council', null, 'open', 'normal', current_date + 1, 'Riley Chen', interval '4 hours'),
+            ('Replace failover switch', 'Maintenance window booked.', 'in_progress', 'high', current_date + 2, 'Casey Wong', interval '8 hours'),
+            ('Triage billing disputes', null, 'in_progress', 'normal', current_date + 4, 'Quinn Brooks', interval '1 day'),
+            ('Approve travel policy update', null, 'open', 'normal', current_date + 5, 'Jamie Holt', interval '12 hours'),
+            ('Reconcile expense batch 184', null, 'open', 'normal', current_date + 6, 'Sam Okonkwo', interval '3 days'),
+            ('Onboard design contractor', null, 'open', 'normal', null::date, 'Taylor Reed', interval '5 hours'),
+            ('Draft partner FAQ', null, 'open', 'low', null::date, 'Robin Nash', interval '2 days'),
+            ('Audit warehouse access logs', null, 'open', 'low', null::date, 'Drew Martinez', interval '18 hours'),
+            ('Review SOC evidence folder', null, 'open', 'normal', current_date + 12, 'Avery Kim', interval '4 days'),
+            ('Order office supplies', null, 'open', 'low', current_date + 18, 'Alex Rivera', interval '6 days'),
+            ('Plan onsite kickoff', null, 'open', 'normal', current_date + 15, 'Morgan Patel', interval '5 days'),
+            ('Close laptop refresh batch', null, 'done', 'normal', current_date - 7, 'Jordan Lee', interval '2 days'),
+            ('Update support macros', null, 'done', 'low', null::date, 'Riley Chen', interval '1 day'),
+            ('Ship analytics export fix', null, 'done', 'high', current_date - 2, 'Casey Wong', interval '3 days'),
+            ('Publish API changelog', null, 'done', 'low', current_date + 3, 'Quinn Brooks', interval '5 hours')
+          ) as v(title, notes, status, priority, due, owner_name, ago);
+          return true;
+        end;
+        $$;
     rls:
       select: "true"
-      insert: "owner_id = current_user_id()"
+      # Normal rows: creator is owner; sample rows are inserted by sales-ops with sample = true.
+      insert: "(owner_id = current_user_id() and coalesce(sample, false) = false) or (has_group('sales-ops') and sample = true)"
+      # Only the current owner may change a row (including handing it to another member via owner_id).
       update: "owner_id = current_user_id()"
-      delete: "owner_id = current_user_id()"
+      # Real rows: owner only; sample rows: sales-ops may remove via remove_sample_data.
+      delete: "owner_id = current_user_id() or (has_group('sales-ops') and sample = true)"
 
 queries:
   - id: list_items
-    description: List items with owner, status and due date.
+    description: List work items with owner, status and due date.
     sql: |
-      select i.id, i.title, i.status, u.name as owner, i.due, i.updated_at
-      from items i left join flutics_users u on u.id = i.owner_id
+      select i.id, i.title, i.notes, i.status, i.priority, i.owner_id,
+             coalesce(u.name, i.owner_display_name) as owner,
+             i.owner_display_name, i.due, i.updated_at, i.sample
+      from items i
+      left join flutics_users u on u.id = i.owner_id
       where (:status is null or i.status = :status)
       order by i.due nulls last, i.updated_at desc
       limit 200
@@ -35,41 +78,93 @@ queries:
     rate_limit: 120/min
 
   - id: item_summary
-    description: Count open, overdue and done items.
+    description: Count open, overdue, due this week, done this week and done items.
     sql: |
-      select count(*) filter (where i.status = 'open')::int as open,
-             count(*) filter (where i.status = 'open' and i.due < current_date)::int as overdue,
+      select count(*) filter (where i.status in ('open', 'in_progress'))::int as open,
+             count(*) filter (where i.status in ('open', 'in_progress')
+               and i.due is not null and i.due < current_date)::int as overdue,
+             count(*) filter (where i.status in ('open', 'in_progress')
+               and i.due is not null and i.due >= current_date
+               and i.due < current_date + 7)::int as due_this_week,
+             count(*) filter (where i.status = 'done'
+               and i.updated_at >= date_trunc('week', now()))::int as done_this_week,
              count(*) filter (where i.status = 'done')::int as done
       from items i
       order by 1
     rate_limit: 120/min
 
+  - id: session_caps
+    description: Caller identity and whether sample data may be loaded.
+    sql: |
+      select has_group('sales-ops') as can_manage_samples,
+             current_user_id() as user_id
+      order by 1
+    rate_limit: 120/min
+
+  - id: workspace_users
+    description: Workspace members for assignment.
+    sql: |
+      select u.id, u.name
+      from flutics_users u
+      order by u.name
+      limit 200
+    rate_limit: 120/min
+
 actions:
   - id: create_item
-    description: Create an item.
+    description: Create a work item assigned to you.
     kind: insert_data
     table: items
     args:
-      title:  {}
-      status: { optional: true }
-      due:    { optional: true }
+      title:    {}
+      notes:    { optional: true }
+      status:   { optional: true }
+      priority: { optional: true }
+      due:      { optional: true }
     rate_limit: 30/min
 
   - id: update_item
-    description: Update an item.
+    description: Update a work item (owner may reassign to another member).
     kind: merge_data
     table: items
     args:
-      id:     {}
-      title:  { optional: true }
-      status: { optional: true }
-      due:    { optional: true }
+      id:       {}
+      title:    { optional: true }
+      notes:    { optional: true }
+      status:   { optional: true }
+      priority: { optional: true }
+      due:      { optional: true }
+      owner_id: { optional: true }
     rate_limit: 60/min
 
   - id: delete_item
-    description: Archive and delete an item.
+    description: Delete a work item you own.
     kind: delete_data
     table: items
     args:
       id: {}
     rate_limit: 20/min
+
+  # load_sample_data: sales-ops only. Dates are relative to current_date inside seed_work_item_samples().
+  - id: load_sample_data
+    description: Insert demo work items (once per app).
+    kind: transaction
+    require: sales-ops
+    assertions:
+      - id: sample_free
+        sql: "select not exists (select 1 from items where sample = true and deleted_at is null)"
+        error: { code: SAMPLE_EXISTS, message: "Sample data is already loaded" }
+      - id: seed
+        sql: "select 1 where seed_work_item_samples()"
+        error: { code: SEED_FAILED, message: "Sample data could not be loaded" }
+    rate_limit: 10/min
+
+  - id: remove_sample_data
+    description: Remove all demo work items.
+    kind: transaction
+    require: sales-ops
+    mutations:
+      - kind: delete
+        table: items
+        where: "sample = true"
+    rate_limit: 10/min
