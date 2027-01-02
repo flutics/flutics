@@ -219,9 +219,9 @@ func (s *Service) CreateExternalUser(ctx context.Context, orgID, wsID, email, na
 	}
 	var hash *string
 	if password != "" {
-		h, err := auth.HashPassword(password)
+		h, err := auth.HashPassword(ctx, password)
 		if err != nil {
-			return nil, "", errf(400, "%v", err)
+			return nil, "", PasswordError(err)
 		}
 		hash = &h
 	}

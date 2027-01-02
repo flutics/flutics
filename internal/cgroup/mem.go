@@ -47,6 +47,14 @@ type Pressure struct {
 	level    Level
 }
 
+// MemoryCap returns the container memory limit in bytes, or 0 when unknown or uncapped.
+func MemoryCap() uint64 {
+	if p := open("/sys/fs/cgroup"); p != nil {
+		return p.limit
+	}
+	return 0
+}
+
 // Setup sets the Go memory limit from the container's cap, unless the operator set GOMEMLIMIT.
 // It returns nil when there is no cap.
 func Setup(log *slog.Logger) *Pressure {

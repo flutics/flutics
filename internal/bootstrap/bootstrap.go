@@ -47,6 +47,10 @@ func Run(ctx context.Context, s *core.Service, opt Options) error {
 	if err := validateBootstrap(email, password, wsName, wsSlug); err != nil {
 		return err
 	}
+	pwdHash, err := auth.HashPassword(ctx, password)
+	if err != nil {
+		return err
+	}
 
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
@@ -69,7 +73,7 @@ func Run(ctx context.Context, s *core.Service, opt Options) error {
 	if err := rbac.EnsureBuiltins(org.WithContext(ctx, oid), tx); err != nil {
 		return err
 	}
-	userID, err := ensureBootstrapUser(ctx, tx, orgID, email, password)
+	userID, err := ensureBootstrapUser(ctx, tx, orgID, email, pwdHash)
 	if err != nil {
 		return fmt.Errorf("bootstrap user: %w", err)
 	}
@@ -144,7 +148,7 @@ func ensureOrg(ctx context.Context, tx pgx.Tx, name string) (string, error) {
 	return id, nil
 }
 
-func ensureBootstrapUser(ctx context.Context, tx pgx.Tx, orgID, email, password string) (string, error) {
+func ensureBootstrapUser(ctx context.Context, tx pgx.Tx, orgID, email, pwdHash string) (string, error) {
 	email = strings.TrimSpace(strings.ToLower(email))
 	var id string
 	err := tx.QueryRow(ctx, `select id from flutics.users where lower(email) = lower($1)`, email).Scan(&id)
@@ -154,13 +158,9 @@ func ensureBootstrapUser(ctx context.Context, tx pgx.Tx, orgID, email, password 
 	if !errorsIsNoRows(err) {
 		return "", err
 	}
-	hash, err := auth.HashPassword(password)
-	if err != nil {
-		return "", err
-	}
 	name := strings.Split(email, "@")[0]
 	err = tx.QueryRow(ctx, `insert into flutics.users(org_id, email, name, password_hash, source, is_instance_admin)
-		values ($1,$2,$3,$4,'local',true) returning id`, orgID, email, name, hash).Scan(&id)
+		values ($1,$2,$3,$4,'local',true) returning id`, orgID, email, name, pwdHash).Scan(&id)
 	return id, err
 }
 

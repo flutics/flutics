@@ -530,8 +530,14 @@ func (s *Server) changePassword(c *Ctx) error {
 	if err != nil {
 		return err
 	}
-	if u.PasswordHash != nil && !auth.VerifyPassword(*u.PasswordHash, in.Current) {
-		return &core.Error{Status: 400, Msg: "current password is incorrect"}
+	if u.PasswordHash != nil {
+		ok, err := auth.VerifyPassword(ctx, *u.PasswordHash, in.Current)
+		if err != nil {
+			return core.PasswordError(err)
+		}
+		if !ok {
+			return &core.Error{Status: 400, Msg: "current password is incorrect"}
+		}
 	}
 	if err := s.Svc.SetPassword(ctx, u.ID, in.New); err != nil {
 		return err

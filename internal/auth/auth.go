@@ -3,6 +3,7 @@
 package auth
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -24,8 +25,7 @@ const (
 	argonKeyLen  = 32
 )
 
-// HashPassword returns a PHC-formatted argon2id hash.
-func HashPassword(pw string) (string, error) {
+func hashPasswordPHC(pw string) (string, error) {
 	if len(pw) < 8 {
 		return "", errors.New("password must be at least 8 characters")
 	}
@@ -38,34 +38,66 @@ func HashPassword(pw string) (string, error) {
 		base64.RawStdEncoding.EncodeToString(salt), base64.RawStdEncoding.EncodeToString(key)), nil
 }
 
+// HashPassword returns a PHC-formatted argon2id hash.
+func HashPassword(ctx context.Context, pw string) (string, error) {
+	if len(pw) < 8 {
+		return "", errors.New("password must be at least 8 characters")
+	}
+	var out string
+	var hErr error
+	if err := withHashSlot(ctx, func() {
+		out, hErr = hashPasswordPHC(pw)
+	}); err != nil {
+		return "", err
+	}
+	return out, hErr
+}
+
 // VerifyPassword checks pw against an argon2id hash in constant time.
-func VerifyPassword(hash, pw string) bool {
+func VerifyPassword(ctx context.Context, hash, pw string) (bool, error) {
 	parts := strings.Split(hash, "$")
 	if len(parts) != 6 || parts[1] != "argon2id" {
-		return false
+		return false, nil
 	}
 	var m uint32
 	var t uint32
 	var p uint8
 	if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &m, &t, &p); err != nil {
-		return false
+		return false, nil
 	}
 	salt, err := base64.RawStdEncoding.DecodeString(parts[4])
 	if err != nil {
-		return false
+		return false, nil
 	}
 	want, err := base64.RawStdEncoding.DecodeString(parts[5])
 	if err != nil {
-		return false
+		return false, nil
 	}
-	got := argon2.IDKey([]byte(pw), salt, t, m, p, uint32(len(want)))
-	return subtle.ConstantTimeCompare(got, want) == 1
+	var match bool
+	if err := withHashSlot(ctx, func() {
+		got := argon2.IDKey([]byte(pw), salt, t, m, p, uint32(len(want)))
+		match = subtle.ConstantTimeCompare(got, want) == 1
+	}); err != nil {
+		return false, err
+	}
+	return match, nil
 }
 
-var dummyHash, _ = HashPassword("not-a-real-password")
+var dummyHash string
+
+func init() {
+	h, err := hashPasswordPHC("not-a-real-password")
+	if err != nil {
+		panic(err)
+	}
+	dummyHash = h
+}
 
 // BurnTime runs a verification against a dummy hash (timing equalization for unknown users).
-func BurnTime(pw string) { VerifyPassword(dummyHash, pw) }
+func BurnTime(ctx context.Context, pw string) error {
+	_, err := VerifyPassword(ctx, dummyHash, pw)
+	return err
+}
 
 // NewToken returns a random opaque token with a prefix, e.g. flt_pat_xxx.
 func NewToken(prefix string) string {

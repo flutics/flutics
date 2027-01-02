@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/flutics/flutics/internal/auth"
 	"github.com/flutics/flutics/internal/bootstrap"
 	"github.com/flutics/flutics/internal/cgroup"
 	"github.com/flutics/flutics/internal/cluster"
@@ -244,6 +245,9 @@ func run(cfg config.Config, migrateOnly, purgeCount, repairOnly, resealOnly, boo
 	}
 	bus := svc.InitEvents(q)
 	bus.Log = log
+	hashSlots := auth.HashSlots(cgroup.MemoryCap())
+	auth.SetHashLimit(hashSlots, 3*time.Second)
+	log.Info("password hash concurrency", "slots", hashSlots)
 	var seedErr error
 	if err := db.WithLock(boot, p, db.LockBootstrap, func(*pgxpool.Conn) error {
 		if cfg.Cell.Mode {

@@ -29,13 +29,21 @@ func (s *Service) Login(ctx context.Context, email, password string) (*User, err
 	bad := errf(401, "invalid email or password")
 	u, err := s.FindUserByEmail(ctx, email)
 	if err != nil {
-		auth.BurnTime(password)
+		if err := auth.BurnTime(ctx, password); err != nil {
+			return nil, PasswordError(err)
+		}
 		return nil, bad
 	}
-	if u.PasswordHash == nil || !auth.VerifyPassword(*u.PasswordHash, password) {
-		if u.PasswordHash == nil {
-			auth.BurnTime(password)
-		}
+	var ok bool
+	if u.PasswordHash != nil {
+		ok, err = auth.VerifyPassword(ctx, *u.PasswordHash, password)
+	} else {
+		err = auth.BurnTime(ctx, password)
+	}
+	if err != nil {
+		return nil, PasswordError(err)
+	}
+	if !ok {
 		return nil, bad
 	}
 	if u.Status != "active" {
