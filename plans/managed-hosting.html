@@ -251,13 +251,13 @@
 
     <div class="card">
       <h2 id="billing">Pricing and metering <a class="anchor" href="#billing">#</a></h2>
-      <p><strong>Managed Cloud is $100 per month per tenant for up to 50 active users.</strong> The price is the dedicated instance, not the headcount: no per-seat billing, and viewers, members and agents do not each add a line. Larger user bands and Enterprise are custom. Support and implementation consulting are separate services, quoted after a call.</p>
+      <p><strong>Managed Cloud is priced per tenant for up to 50 active users.</strong> The price is the dedicated instance, not the headcount: no per-seat billing, and viewers, members and agents do not each add a line. Larger user bands and Enterprise are custom. Support and implementation consulting are separate services, quoted after a call.</p>
       <div class="table-wrap">
         <table>
           <thead><tr><th>Offer</th><th>Price</th><th>Includes</th></tr></thead>
           <tbody>
             <tr><td>Self-hosted</td><td>Free</td><td>Every feature, unlimited users and workspaces; community support</td></tr>
-            <tr><td>Managed Cloud</td><td>$100/month</td><td>Dedicated instance and database, up to 50 users, unlimited apps and workspaces, upgrades, backups, monitoring, OIDC SSO, SCIM, 25 GB storage</td></tr>
+            <tr><td>Managed Cloud</td><td>Flat monthly</td><td>Dedicated instance and database, up to 50 users, unlimited apps and workspaces, upgrades, backups, monitoring, OIDC SSO, SCIM, 25 GB storage</td></tr>
             <tr><td>Managed Cloud, larger band</td><td>Custom</td><td>Above 50 users, same instance with higher limits</td></tr>
             <tr><td>Enterprise</td><td>Annual</td><td>BYOC or managed, SLA, security review, DPA, data residency, custom retention</td></tr>
             <tr><td>Implementation consulting</td><td>Quoted</td><td>20 hours across 10 weeks: workspace setup, first apps, data model and access review</td></tr>
@@ -363,7 +363,7 @@
           </tbody>
         </table>
       </div>
-      <p>At <strong>$100/month for up to 50 users</strong>, a single-task tenant leaves roughly $55 of gross margin before payment fees and support; two tasks for HA leaves roughly $37. Support and consulting are separate revenue, so they do not have to fit inside the $100.</p>
+      <p>At the planned flat monthly price for up to 50 users, a single-task tenant leaves roughly $55 of gross margin before payment fees and support; two tasks for HA leaves roughly $37. Support and consulting are separate revenue, so they do not have to fit inside that price.</p>
       <div class="alert"><strong>Keep the band honest.</strong> The 50-user ceiling is enforced from the daily usage report, not from a billing meter. Define "active user" once, exclude public and anonymous visitors, and treat an agent as the person who connected it. A plan that is unlimited in the contract and capped in the product is worse than a clear band.</div>
       <p>Also decide what is included: storage GB, retention days, webhook volume and the larger-band price. The quota system can enforce whatever is chosen.</p>
     </div>

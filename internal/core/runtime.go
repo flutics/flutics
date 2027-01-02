@@ -132,20 +132,19 @@ func (s *Service) runtimeFor(ctx context.Context, appID string) (*appRuntime, er
 	}
 	vr := manifest.ValidateStored(rt.M)
 	if !vr.OK() {
-		return nil, fmt.Errorf("stored manifest no longer validates: %s", vr.Error())
+		return nil, errf(409, "app %s must be corrected and published again: %s", rt.Slug, vr.Error())
 	}
 	rt.C = vr.Compiled
-	rows, err := s.DB.Query(ctx, `select distinct 'exports_' || a.schema_name from flutics.app_imports i join flutics.apps a on a.id = i.exporter_app_id
-		where i.importer_app_id = $1 and i.kind = 'view'`, appID)
+	exporters, err := s.viewExporters(ctx, appID)
 	if err != nil {
 		return nil, err
 	}
-	for rows.Next() {
-		var sn string
-		rows.Scan(&sn)
-		rt.ImportSchemas = append(rt.ImportSchemas, sn)
+	for _, e := range exporters {
+		if err := s.checkExporter(e); err != nil { // an imported view runs its exporter's SQL
+			return nil, err
+		}
+		rt.ImportSchemas = append(rt.ImportSchemas, "exports_"+e.schema)
 	}
-	rows.Close()
 	rt.Owner = names("", "", rt.Schema).Owner
 	for _, schema := range append([]string{rt.Schema}, rt.ImportSchemas...) { // an imported view runs its exporter's functions
 		if err := s.ensureContained(ctx, strings.TrimPrefix(schema, "exports_")); err != nil {
@@ -156,6 +155,43 @@ func (s *Service) runtimeFor(ctx context.Context, appID string) (*appRuntime, er
 	s.rtCache.Store(rt.VersionID, rt)
 	s.evictStaleRuntimes()
 	return rt, nil
+}
+
+type viewExporter struct {
+	schema, slug string
+	versionID    *string
+	manifest     []byte
+}
+
+func (s *Service) viewExporters(ctx context.Context, importerID string) ([]viewExporter, error) {
+	rows, err := s.DB.Query(ctx, `select a.schema_name, a.slug, v.id, v.manifest from flutics.apps a
+		left join flutics.app_versions v on v.id = a.current_version_id
+		where a.id in (select exporter_app_id from flutics.app_imports where importer_app_id = $1 and kind = 'view')
+		order by a.schema_name`, importerID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (e viewExporter, err error) {
+		err = row.Scan(&e.schema, &e.slug, &e.versionID, &e.manifest)
+		return e, err
+	})
+}
+
+func (s *Service) checkExporter(e viewExporter) error {
+	if e.versionID == nil {
+		return nil
+	}
+	if c, ok := s.rtCache.Load(*e.versionID); ok && time.Since(c.(*appRuntime).loadedAt) < 30*time.Second {
+		return nil // checked when it was loaded
+	}
+	m, err := manifest.FromJSON(e.manifest)
+	if err != nil {
+		return err
+	}
+	if vr := manifest.ValidateStored(m); !vr.OK() {
+		return errf(409, "imported app %s must be corrected and published again: %s", e.slug, vr.Error())
+	}
+	return nil
 }
 
 func (s *Service) evictStaleRuntimes() {

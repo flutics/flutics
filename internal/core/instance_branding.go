@@ -40,7 +40,7 @@ func (b InstanceBranding) ResolvedPrimary(dark bool) string {
 		return defaultPrimaryDark
 	}
 	if c != "" {
-		return expandHexColor(c)
+		return normalizeLegacyPrimary(expandHexColor(c))
 	}
 	return defaultPrimaryLight
 }
@@ -77,6 +77,9 @@ func normalizeInstanceBranding(b InstanceBranding) InstanceBranding {
 	}
 	if b.FaviconURL != "" && !isHTTPURL(b.FaviconURL) {
 		b.FaviconURL = ""
+	}
+	if b.PrimaryColor != "" {
+		b.PrimaryColor = normalizeLegacyPrimary(b.PrimaryColor)
 	}
 	if b.PrimaryColor == "" {
 		b.PrimaryColor = defaultPrimaryLight

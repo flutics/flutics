@@ -78,3 +78,15 @@ func TestBrandingBlocksCrossWorkspaceStorageKey(t *testing.T) {
 		t.Fatalf("expected not found for foreign key, got %v", err)
 	}
 }
+
+func TestLegacyDefaultPrimaryNormalizes(t *testing.T) {
+	if got := normalizeInstanceBranding(InstanceBranding{PrimaryColor: "#059669"}).PrimaryColor; got != defaultPrimaryLight {
+		t.Fatalf("stored legacy default: got %q want %q", got, defaultPrimaryLight)
+	}
+	if got := (InstanceBranding{PrimaryColor: "#059669"}).ResolvedPrimary(false); got != defaultPrimaryLight {
+		t.Fatalf("resolved legacy default: got %q want %q", got, defaultPrimaryLight)
+	}
+	if got := (InstanceBranding{PrimaryColor: "#112233"}).ResolvedPrimary(false); got != "#112233" {
+		t.Fatalf("custom primary must stay: got %q", got)
+	}
+}
