@@ -137,6 +137,27 @@ With the 600 contacts per organization seeded here the index makes no measurable
 4. **Go client library:** optional `marketplace_kid` / `marketplace_signature` on publish, used by `publish-signed` (the CLI has no flag for it).
 5. **k6:** per-VU sessions, MCP `Accept` header.
 
+## Memory soak (native)
+
+Steady load for **60+ minutes** with **100** realtime streams held open (reconnecting before the **5 minute** app token expires). k6 uses the same 25-user minute profile for the full window; soak mode does **not** write per-request k6 JSON.
+
+Builds `cmd/flutics-server` with `-tags loadtest` only for this harness: loopback `net/http/pprof` and `/loadtest/stats` when `FLUTICS_LOADTEST_PPROF` is set (not present in normal release binaries). Profiles: heap after GC at warmup (~5 minutes, or one tenth of the run if shorter) and at the end while k6 and streams still run, plus `heap-diff-top.txt` from `go tool pprof -top -diff_base`.
+
+Once per minute while the soak runs, `soak.csv` in the run dir gets one line: elapsed seconds, `VmRSS`, `RssAnon`, heap in use, heap live after GC, goroutines, open file descriptors, Postgres backends (empty fields when a value is unavailable).
+
+```bash
+export K6_BIN=/path/to/k6
+export FLUTICS_APPS_DIR=/path/to/flutics-apps
+mkdir -p /tmp/flutics-soak && LOADTEST_RUN_DIR=/tmp/flutics-soak \
+  SOAK_MINUTES=65 ./loadtest/scripts/run-native.sh 100
+```
+
+### Soak results
+
+| Run | Minutes | RT streams | RSS trend | Notes |
+|-----|---------|------------|-----------|-------|
+| | | | | |
+
 ## Follow-ups
 
 - Measure lists with larger tables (this seed has 600 contacts per organization), and memory over a longer run.
