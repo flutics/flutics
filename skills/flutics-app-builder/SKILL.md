@@ -35,7 +35,7 @@ Environment: `FLUTICS_URL`, `FLUTICS_TOKEN`, `FLUTICS_WORKSPACE`, `FLUTICS_CONFI
 
 **Bundle listings** (`flutics-bundle.yaml`): `manifest: 1`, `kind: bundle`, `name`, `slug`, `version`, ordered `apps:` (1–20 lines, each `publisher/slug@MAJOR.MINOR.PATCH`, no duplicates), optional `groups:` — submit with `publish --marketplace` (no JS bundle upload).
 
-`flutics validate` checks the manifest (unknown keys are dotted-path errors) and type-checks `src/main.tsx` (needs `tsc`/`npx`); run it after every edit round. Publish only warns. Hosted MCP does not type-check the frontend and warns so: open the app and check it before sharing. `flutics publish --dry-run` prints the migration plan; always run it before changing existing tables. Publishing applies additive migrations; dropping or retyping columns, dropping tables, narrowing constraints, or dropping exports needs `--force`. A manifest version already published auto-bumps the patch version; an explicit version older than the newest published fails with `409 version X is older than the published Y`. Publishing typechecks SQL against the migrated schema; hooks may not create deferrable constraint triggers. Publish editors/exporters before importers in the same workspace.
+`flutics validate` checks the manifest (unknown keys are dotted-path errors) and type-checks `src/main.tsx` (needs `tsc`/`npx`); run it after every edit round. Publish only warns. Hosted MCP does not type-check the frontend: open the app and check it before sharing. `flutics publish --dry-run` prints the migration plan; always run it before changing existing tables. Publishing applies additive migrations; dropping or retyping columns, dropping tables or exports, or narrowing constraints needs `--force`. A manifest version already published auto-bumps the patch version; an explicit older version fails with `409 version X is older than the published Y`. Publishing typechecks SQL against the migrated schema; hooks may not create deferrable constraint triggers. Publish editors/exporters before importers in the same workspace.
 
 ## Manifest example
 
@@ -115,6 +115,7 @@ queries:
       max_bytes: 65536
 
   - id: score_by_month
+    description: Average score per month and risk
     aggregate:
       table: reviews
       group_by: [risk]
@@ -244,11 +245,11 @@ Emit on `transaction`/data actions with `emits: [{type: "<app-slug>.<name>.v<N>"
 
 ## Agent exposure
 
-Default is read-only (`agent: read`): queries exposed, actions denied. Set top-level `agent: all | read | none`, and per query/action `agent: true|false` or `{ enabled: true|false, confirm: true }`. Descriptions become MCP hints (and arg `description`s); `flutics validate` warns on missing descriptions and on exposed queries without a top-level `order by`. Agent-paged queries need a top-level `order by` with a unique tiebreaker (`created_at, id`); unordered queries return one truncated page. Imported actions require both apps to allow agent access. `agent: { enabled: true, confirm: true }` (or workspace "Confirm destructive actions") requires explicit confirmation before a write.
+Default is read-only (`agent: read`): queries exposed, actions denied. Set top-level `agent: all | read | none`, and per query/action `agent: true|false` or `{ enabled: true|false, confirm: true }`. Descriptions become MCP hints (and arg `description`s); `flutics validate` warns on missing descriptions and on exposed queries without a top-level `order by`. End it with a unique tiebreaker (`created_at, id`); unordered queries return one truncated page. Imported actions need agent access on both apps. `agent: { enabled: true, confirm: true }` (or workspace "Confirm destructive actions") requires confirmation before a write.
 
 ## Frontend SDK
 
-Allowed imports: `react`, `react-dom`, `antd`, `@ant-design/icons`, `dayjs`, `i18next`, `react-i18next`, `@flutics/sdk` only. No direct network access (CSP allows only Flutics API), no extra npm packages, no `<a download>`, no `window.prompt`/`alert`/`confirm` (use antd `Modal`/`Popconfirm`/`message`). Assets imported are inlined; no external fonts/CDNs.
+Allowed imports: `react`, `react-dom`, `antd`, `@ant-design/icons`, `dayjs`, `i18next`, `react-i18next`, `@flutics/sdk` only. The server provides the SDK: not on npm, do not `npm install` it. Its types are in `src/flutics-env.d.ts`, which `flutics init` writes. No direct network access (CSP allows only Flutics API), no other npm packages, no `<a download>`, no `window.prompt`/`alert`/`confirm` (use antd `Modal`/`Popconfirm`/`message`). Imported assets are inlined; no external fonts/CDNs.
 
 ```tsx
 import { useQuery, useAction, toast, Link, useAppRoute, navigateApp, files } from '@flutics/sdk';
@@ -262,7 +263,7 @@ navigateApp('/items', 'status=open'); // <Link to="/items" search="status=open">
 ```
 
 - `useQuery(id, args?)` / `useAction(id)` call declared queries/actions; failures throw `FluticsError` (`status`, `detail`). `useAppRoute()` returns only `{ path, search }`; filters go in `search`. Also `comments.*`, `tables.import`/`exportCsv`, `ImportButton`/`ExportButton`, `DownloadPdf`, `<Metric>`, `<Chart>`, `cache`, `realtime`, `queue`.
-- **Locale and i18n:** the shell resolves the user's saved language, then browser/OS languages, then English, and passes `'en'` or `'pt-BR'` to the app. Read it with `useLocale()` (or `getLocale()`), format with `formatDate`, `formatNumber`, `formatCurrency` from `@flutics/sdk` (Intl), and translate UI copy with `i18next` + `react-i18next` (`en` source catalog and `pt-BR` catalog with the same keys). Manifest `labels:` can carry localized app display names/descriptions:
+- **Locale and i18n:** the shell takes the user's saved language, then browser/OS, then English, and passes `'en'` or `'pt-BR'` to the app. Read it with `useLocale()` (or `getLocale()`), format with `formatDate`, `formatNumber`, `formatCurrency` from `@flutics/sdk` (Intl), and translate UI copy with `i18next` + `react-i18next` (`en` and `pt-BR` catalogs with the same keys). Manifest `labels:` can localize app names/descriptions:
   ```yaml
   labels:
     en: { name: Sales, description: Quotes and orders. }
