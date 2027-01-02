@@ -9,7 +9,6 @@
     "url": "git+https://github.com/flutics/flutics.git"
   },
   "bugs": "https://github.com/flutics/flutics/issues",
-  "type": "module",
   "types": "index.d.ts",
   "exports": {
     ".": {

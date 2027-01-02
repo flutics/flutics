@@ -20,7 +20,7 @@ import (
 
 var (
 	dtsValueExportRe = regexp.MustCompile(`^export (?:function|class|const) ([A-Za-z_$][\w$]*)`)
-	jsExportRe       = regexp.MustCompile(`missing as ([A-Za-z_$][\w$]*)`)
+	jsExportRe       = regexp.MustCompile(`(?m)^exports\.([A-Za-z_$][\w$]*) = `)
 )
 
 func repoRoot(t *testing.T) string {
@@ -122,9 +122,6 @@ func indexJSImportNames(t *testing.T, path string) map[string]bool {
 	for _, m := range jsExportRe.FindAllStringSubmatch(string(b), -1) {
 		out[m[1]] = true
 	}
-	if strings.Contains(string(b), "export default") {
-		out["default"] = true
-	}
 	return out
 }
 
@@ -136,6 +133,9 @@ func TestInitFluticsEnvDTS(t *testing.T) {
 	got := files["src/flutics-env.d.ts"]
 	if got != scaffold.SDKTypes {
 		t.Fatalf("flutics-env.d.ts changed (%d bytes, want %d)", len(got), len(scaffold.SDKTypes))
+	}
+	if !strings.HasPrefix(got, "declare module '@flutics/sdk' {\n  ") || !strings.HasSuffix(got, "export default flutics;\n}\n") {
+		t.Fatalf("bad module wrapper: %q … %q", got[:40], got[len(got)-40:])
 	}
 }
 

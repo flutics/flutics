@@ -1,61 +1,56 @@
-// Types-only stub: the server import map provides @flutics/sdk in the shell.
-const missing = undefined;
-
-export {
-  missing as FluticsError,
-  missing as query,
-  missing as action,
-  missing as toast,
-  missing as cache,
-  missing as realtime,
-  missing as queue,
-  missing as events,
-  missing as sendMetaMessage,
-  missing as connectMeta,
-  missing as listMetaConnections,
-  missing as disconnectMeta,
-  missing as comments,
-  missing as uploadFile,
-  missing as saveFile,
-  missing as openFile,
-  missing as files,
-  missing as filePlayUrl,
-  missing as ready,
-  missing as getUser,
-  missing as getTheme,
-  missing as getLocale,
-  missing as useLocale,
-  missing as formatDate,
-  missing as formatNumber,
-  missing as formatCurrency,
-  missing as getShellOrigin,
-  missing as getWorkspaceSlug,
-  missing as useTheme,
-  missing as usePrimaryColor,
-  missing as useUser,
-  missing as shellHref,
-  missing as navigateApp,
-  missing as useAppRoute,
-  missing as Link,
-  missing as useQuery,
-  missing as metricFormatter,
-  missing as ChartView,
-  missing as Chart,
-  missing as MetricView,
-  missing as Metric,
-  missing as recordHref,
-  missing as openRecord,
-  missing as search,
-  missing as useAction,
-  missing as tables,
-  missing as ExportButton,
-  missing as renderDocument,
-  missing as DownloadPdf,
-  missing as ImportButton,
-  missing as config,
-};
-
-export default missing;
+// Types only: the Flutics server provides the real module. CommonJS, so that both import and require reach the error.
+exports.FluticsError = undefined;
+exports.query = undefined;
+exports.action = undefined;
+exports.toast = undefined;
+exports.cache = undefined;
+exports.realtime = undefined;
+exports.queue = undefined;
+exports.events = undefined;
+exports.sendMetaMessage = undefined;
+exports.connectMeta = undefined;
+exports.listMetaConnections = undefined;
+exports.disconnectMeta = undefined;
+exports.comments = undefined;
+exports.uploadFile = undefined;
+exports.saveFile = undefined;
+exports.openFile = undefined;
+exports.files = undefined;
+exports.filePlayUrl = undefined;
+exports.ready = undefined;
+exports.getUser = undefined;
+exports.getTheme = undefined;
+exports.getLocale = undefined;
+exports.useLocale = undefined;
+exports.formatDate = undefined;
+exports.formatNumber = undefined;
+exports.formatCurrency = undefined;
+exports.getShellOrigin = undefined;
+exports.getWorkspaceSlug = undefined;
+exports.useTheme = undefined;
+exports.usePrimaryColor = undefined;
+exports.useUser = undefined;
+exports.shellHref = undefined;
+exports.navigateApp = undefined;
+exports.useAppRoute = undefined;
+exports.Link = undefined;
+exports.useQuery = undefined;
+exports.metricFormatter = undefined;
+exports.ChartView = undefined;
+exports.Chart = undefined;
+exports.MetricView = undefined;
+exports.Metric = undefined;
+exports.recordHref = undefined;
+exports.openRecord = undefined;
+exports.search = undefined;
+exports.useAction = undefined;
+exports.tables = undefined;
+exports.ExportButton = undefined;
+exports.renderDocument = undefined;
+exports.DownloadPdf = undefined;
+exports.ImportButton = undefined;
+exports.config = undefined;
+exports.default = undefined;
 
 throw new Error(
   '@flutics/sdk is provided by the Flutics server when your app runs. This npm package contains TypeScript types only; do not import it at runtime outside the Flutics sandbox.',

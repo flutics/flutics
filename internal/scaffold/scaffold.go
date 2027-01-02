@@ -323,7 +323,7 @@ const tsconfigTmpl = `{
 var SDKTypes = wrapSDKTypes(string(sdkDTS))
 
 func wrapSDKTypes(moduleBody string) string {
-	body := strings.TrimRight(moduleBody, "\n") + "\n"
+	body := strings.TrimRight(moduleBody, "\n")
 	body = strings.Replace(body, "declare const flutics", "const flutics", 1)
 	var indented strings.Builder
 	indented.WriteString("declare module '@flutics/sdk' {\n")
