@@ -1,0 +1,98 @@
+manifest: 1
+name: {{name}}
+slug: {{slug}}
+version: 0.1.0
+description: Approval queue with guarded approve and reject decisions.
+category: Operations
+toolchain: "2026.10"
+
+color: "#4f46e5"
+
+tables:
+  requests:
+    columns:
+      title:        { type: text, required: true, max_length: 200 }
+      details:      { type: text, max_length: 2000 }
+      requester_id: { type: user, default: $user_id }
+      status:       { type: enum, values: [pending, approved, rejected], default: pending }
+      reason:       { type: text, max_length: 500 }
+      decided_by:   { type: user }
+    rls:
+      # Change sales-ops to your workspace approver group.
+      select: "requester_id = current_user_id() or has_group('sales-ops')"
+      insert: "requester_id = current_user_id() and status = 'pending' and decided_by is null"
+      update: "has_group('sales-ops') and requester_id <> current_user_id()"
+      delete: "requester_id = current_user_id() and status = 'pending'"
+
+queries:
+  - id: queue_summary
+    description: Count pending, approved today and rejected requests.
+    sql: |
+      select count(*) filter (where r.status = 'pending')::int as pending,
+             count(*) filter (where r.status = 'approved'
+               and r.updated_at >= date_trunc('day', now(), 'UTC'))::int as approved_today,
+             count(*) filter (where r.status = 'rejected')::int as rejected
+      from requests r
+      order by 1
+    rate_limit: 120/min
+
+  - id: session_caps
+    description: Whether the caller can approve requests.
+    sql: |
+      select has_group('sales-ops') as can_approve,
+             current_user_id() as user_id
+      order by 1
+    rate_limit: 120/min
+
+  - id: list_requests
+    description: Requests newest first with requester name.
+    sql: |
+      select r.id, r.title, r.details, r.status, r.requester_id, u.name as requester,
+             r.reason, dec.name as decided_by, r.updated_at
+      from requests r
+      left join flutics_users u on u.id = r.requester_id
+      left join flutics_users dec on dec.id = r.decided_by
+      where (:status is null or r.status = :status)
+      order by r.updated_at desc
+      limit 200
+    args:
+      status: { type: enum, ref: requests.status, optional: true }
+    rate_limit: 120/min
+
+actions:
+  - id: create_request
+    description: Submit a request for approval.
+    kind: insert_data
+    table: requests
+    args:
+      title:   {}
+      details: { optional: true }
+    rate_limit: 30/min
+
+  - id: decide_request
+    description: Approve or reject a pending request (approvers only).
+    kind: transaction
+    require: sales-ops
+    args:
+      request_id: { type: uuid, required: true }
+      decision:   { type: enum, values: [approved, rejected], required: true }
+      reason:     { type: text, max_length: 500, optional: true }
+    assertions:
+      - id: not_self
+        sql: "select requester_id <> current_user_id() from requests where id = :request_id for update"
+        error: { code: SELF_APPROVAL, message: "You cannot decide your own request" }
+      - id: pending
+        sql: "select status = 'pending' from requests where id = :request_id"
+        error: { code: ALREADY_DECIDED, message: "This request was already decided" }
+      - id: reject_reason
+        sql: "select :decision::text <> 'rejected' or nullif(trim(both from coalesce(:reason, '')), '') is not null"
+        error: { code: REJECT_REASON, message: "A reason is required to reject" }
+    mutations:
+      - kind: update
+        table: requests
+        where: "id = :request_id and status = 'pending'"
+        set:
+          status: ":decision"
+          reason: ":reason"
+          decided_by: $user_id
+    rate_limit: 60/min

@@ -1,37 +1,47 @@
 package scaffold
 
 import (
+	"embed"
 	"fmt"
-	"sort"
+	"slices"
 	"strings"
 )
 
-var optionalTemplates = map[string]struct {
-	manifest string
-	main     string
-}{
-	"approvals": {approvalsManifestTmpl, approvalsMainTmpl},
-	"dashboard": {dashboardManifestTmpl, dashboardMainTmpl},
-	"inbox":     {inboxManifestTmpl, inboxMainTmpl},
-}
+// templates/<name>/ holds flutics.yaml and main.tsx; {{name}} and {{slug}} are replaced.
+//
+//go:embed templates
+var templateFS embed.FS
+
+const defaultTemplate = "default"
 
 // TemplateNames lists optional starter templates (default init omits --template).
 func TemplateNames() []string {
-	names := make([]string, 0, len(optionalTemplates))
-	for n := range optionalTemplates {
-		names = append(names, n)
+	entries, err := templateFS.ReadDir("templates")
+	if err != nil {
+		panic(err) // embedded at build time
 	}
-	sort.Strings(names)
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if e.Name() != defaultTemplate {
+			names = append(names, e.Name())
+		}
+	}
 	return names
 }
 
 func templateContent(name string) (manifest, main string, err error) {
 	if name == "" {
-		return manifestTmpl, mainTmpl, nil
-	}
-	t, ok := optionalTemplates[name]
-	if !ok {
+		name = defaultTemplate
+	} else if !slices.Contains(TemplateNames(), name) {
 		return "", "", fmt.Errorf("unknown template %q; valid: %s", name, strings.Join(TemplateNames(), ", "))
 	}
-	return t.manifest, t.main, nil
+	m, err := templateFS.ReadFile("templates/" + name + "/flutics.yaml")
+	if err != nil {
+		return "", "", err
+	}
+	t, err := templateFS.ReadFile("templates/" + name + "/main.tsx")
+	if err != nil {
+		return "", "", err
+	}
+	return string(m), string(t), nil
 }

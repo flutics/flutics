@@ -1,0 +1,75 @@
+manifest: 1
+name: {{name}}
+slug: {{slug}}
+version: 0.1.0
+description: ""
+category: General
+toolchain: "2026.10"
+
+color: "#4f46e5"
+
+tables:
+  items:
+    columns:
+      title:    { type: text, required: true, max_length: 200 }
+      status:   { type: enum, values: [open, done], default: open }
+      owner_id: { type: user, default: $user_id }
+      due:      { type: date }
+    rls:
+      select: "true"
+      insert: "owner_id = current_user_id()"
+      update: "owner_id = current_user_id()"
+      delete: "owner_id = current_user_id()"
+
+queries:
+  - id: list_items
+    description: List items with owner, status and due date.
+    sql: |
+      select i.id, i.title, i.status, u.name as owner, i.due, i.updated_at
+      from items i left join flutics_users u on u.id = i.owner_id
+      where (:status is null or i.status = :status)
+      order by i.due nulls last, i.updated_at desc
+      limit 200
+    args:
+      status: { type: enum, ref: items.status, optional: true }
+    rate_limit: 120/min
+
+  - id: item_summary
+    description: Count open, overdue and done items.
+    sql: |
+      select count(*) filter (where i.status = 'open')::int as open,
+             count(*) filter (where i.status = 'open' and i.due < current_date)::int as overdue,
+             count(*) filter (where i.status = 'done')::int as done
+      from items i
+      order by 1
+    rate_limit: 120/min
+
+actions:
+  - id: create_item
+    description: Create an item.
+    kind: insert_data
+    table: items
+    args:
+      title:  {}
+      status: { optional: true }
+      due:    { optional: true }
+    rate_limit: 30/min
+
+  - id: update_item
+    description: Update an item.
+    kind: merge_data
+    table: items
+    args:
+      id:     {}
+      title:  { optional: true }
+      status: { optional: true }
+      due:    { optional: true }
+    rate_limit: 60/min
+
+  - id: delete_item
+    description: Archive and delete an item.
+    kind: delete_data
+    table: items
+    args:
+      id: {}
+    rate_limit: 20/min

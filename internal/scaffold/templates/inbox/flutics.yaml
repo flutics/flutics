@@ -1,0 +1,174 @@
+manifest: 1
+name: {{name}}
+slug: {{slug}}
+version: 0.1.0
+description: Support inbox with threads, assignment and replies.
+category: Support
+toolchain: "2026.10"
+
+color: "#4f46e5"
+
+tables:
+  threads:
+    columns:
+      subject:      { type: text, required: true, max_length: 200 }
+      status:       { type: enum, values: [open, pending, closed], default: open }
+      assignee_id:  { type: user }
+      requester_id: { type: user, default: $user_id }
+    rls:
+      # Change sales-ops to your workspace support group.
+      select: "requester_id = current_user_id() or has_group('sales-ops')"
+      insert: "requester_id = current_user_id() or has_group('sales-ops')"
+      update: "has_group('sales-ops')"
+      delete: "has_group('sales-ops')"
+
+  messages:
+    columns:
+      thread_id: { type: ref, table: threads, on_delete: cascade, required: true }
+      body:      { type: text, required: true, max_length: 4000 }
+      author_id: { type: user, default: $user_id }
+    rls:
+      select: "thread_id in (select t.id from threads t)"
+      insert: "author_id = current_user_id() and thread_id in (select t.id from threads t)"
+      update: "author_id = current_user_id() and thread_id in (select t.id from threads t)"
+      delete: "author_id = current_user_id() and thread_id in (select t.id from threads t)"
+
+queries:
+  - id: inbox_summary
+    description: Count threads by status.
+    sql: |
+      select count(*) filter (where t.status = 'open')::int as open,
+             count(*) filter (where t.status = 'pending')::int as pending,
+             count(*) filter (where t.status = 'closed')::int as closed
+      from threads t
+      order by 1
+    rate_limit: 120/min
+
+  - id: session_caps
+    description: Whether the caller can triage threads.
+    sql: |
+      select has_group('sales-ops') as can_triage,
+             current_user_id() as user_id
+      order by 1
+    rate_limit: 120/min
+
+  - id: workspace_users
+    description: Workspace members for assignment.
+    sql: |
+      select u.id, u.name
+      from flutics_users u
+      order by u.name
+      limit 200
+    rate_limit: 120/min
+
+  - id: list_threads
+    description: Threads with assignee ordered by latest activity.
+    sql: |
+      select t.id, t.subject, t.status, req.name as requester, t.assignee_id, asn.name as assignee,
+             coalesce(lm.last_at, t.updated_at) as updated_at
+      from threads t
+      left join flutics_users req on req.id = t.requester_id
+      left join flutics_users asn on asn.id = t.assignee_id
+      left join lateral (
+        select max(m.created_at) as last_at from messages m where m.thread_id = t.id
+      ) lm on true
+      where (:status is null or t.status = :status)
+      order by coalesce(lm.last_at, t.updated_at) desc
+      limit 200
+    args:
+      status: { type: enum, ref: threads.status, optional: true }
+    rate_limit: 120/min
+
+  - id: thread_messages
+    description: Messages in a thread oldest first.
+    sql: |
+      select m.id, m.thread_id, m.body, u.name as author, m.created_at
+      from messages m
+      left join flutics_users u on u.id = m.author_id
+      where m.thread_id = :thread_id
+      order by m.created_at asc
+      limit 500
+    args:
+      thread_id: { type: uuid, required: true }
+    rate_limit: 120/min
+
+actions:
+  - id: open_thread
+    description: Start a support thread with the first message.
+    kind: transaction
+    args:
+      subject: { type: text, required: true, max_length: 200 }
+      body:    { type: text, required: true, max_length: 4000 }
+    mutations:
+      - kind: insert
+        table: threads
+        into: thread_id
+        args:
+          subject: ":subject"
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":thread_id"
+          body: ":body"
+    rate_limit: 30/min
+
+  - id: reply
+    description: Reply in a thread.
+    kind: transaction
+    args:
+      thread_id: { type: uuid, required: true }
+      body:      { type: text, required: true, max_length: 4000 }
+    assertions:
+      - id: not_closed
+        sql: "select status <> 'closed' from threads where id = :thread_id"
+        error: { code: THREAD_CLOSED, message: "This thread is closed" }
+    mutations:
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":thread_id"
+          body: ":body"
+    rate_limit: 60/min
+
+  - id: update_thread
+    description: Change a thread's status.
+    kind: merge_data
+    table: threads
+    require: sales-ops
+    args:
+      id:     {}
+      status: {}
+    rate_limit: 60/min
+
+  - id: assign_thread
+    description: Assign a thread to a workspace member.
+    kind: transaction
+    require: sales-ops
+    args:
+      id:          { type: uuid, required: true }
+      assignee_id: { type: uuid, required: true }
+    assertions:
+      - id: is_member
+        sql: "select exists (select 1 from flutics_users u where u.id = :assignee_id::uuid)"
+        error: { code: NOT_A_MEMBER, message: "Assign a member of this workspace" }
+    mutations:
+      - kind: update
+        table: threads
+        where: "id = :id"
+        set:
+          assignee_id: ":assignee_id"
+    rate_limit: 60/min
+
+  - id: unassign_thread
+    description: Clear a thread's assignee.
+    kind: transaction
+    require: sales-ops
+    args:
+      id: { type: uuid, required: true }
+    mutations:
+      - kind: update
+        table: threads
+        where: "id = :id"
+        set:
+          assignee_id: null
+    rate_limit: 60/min
