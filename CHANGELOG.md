@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.19.0 — 2027-01-02
+
 ### Security
 - App SQL checks now also cover functions written as fields and resolve WITH names by scope; upgrade recommended.
 
