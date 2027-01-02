@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Security
+- App SQL checks now also cover functions written as fields and resolve WITH names by scope; upgrade recommended.
+
 ### Added
 - **npm:** `@flutics/sdk` on npm (types only); the Flutics server still provides the runtime SDK via the import map. Optional `npm i -D @flutics/sdk` for editors; `flutics init` continues to write the same types in `src/flutics-env.d.ts`.
 - **Ops:** soak mode for the native load test.

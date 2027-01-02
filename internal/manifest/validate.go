@@ -130,6 +130,35 @@ func isPlatformCol(n string) bool {
 	return false
 }
 
+var alterTableRe = regexp.MustCompile(`(?i)\balter\s+table\b`)
+
+// allowColumns adds the real columns to a set of allowed relations, keyed
+// "table.column", and "table.*" where no column can be missing from them.
+func allowColumns(m *Manifest, allowed map[string]bool) {
+	altered := false // a hook may add columns to any table of the app
+	for _, t := range m.Tables {
+		for _, stmts := range [][]string{t.Hooks, t.Migrate, t.PostMigrate} {
+			altered = altered || alterTableRe.MatchString(strings.Join(stmts, "\n"))
+		}
+	}
+	for _, t := range m.Tables {
+		allowed[t.Name+".*"] = !altered
+		for _, c := range t.Columns {
+			allowed[t.Name+"."+c.Name] = true
+		}
+		for _, c := range append([]string{"tableoid", "ctid", "xmin", "xmax", "cmin", "cmax"}, PlatformColumns...) {
+			allowed[t.Name+"."+c] = true
+		}
+	}
+	for view, cols := range map[string]string{
+		"flutics_users": "* id name email", "flutics_groups": "* id name slug description", "flutics_group_members": "* group_id user_id email name",
+	} {
+		for _, c := range strings.Fields(cols) {
+			allowed[view+"."+c] = true
+		}
+	}
+}
+
 // Validate checks a manifest, normalizes defaults (argument types inherited from
 // columns, default rate limits) and compiles queries. It never touches a database.
 func Validate(m *Manifest) *Result { return validate(m, false) }
@@ -237,6 +266,7 @@ func validate(m *Manifest, stored bool) *Result {
 		allowed[n] = true
 	}
 	allowOwnFuncs(m, allowed)
+	allowColumns(m, allowed)
 	if stored {
 		allowed[anyFunc] = true
 	}
