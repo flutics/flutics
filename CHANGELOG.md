@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Changed
-- **Server:** sign-ins and password changes now wait up to 10 seconds for a free password check instead of 3, so a team that signs in at the same moment gets in instead of a 503.
+- **Server:** sign-ins and password changes now wait up to 10 seconds for each password check instead of 3, so a team that signs in at the same moment gets in instead of a 503.
 
 ## 1.18.0 — 2027-01-02
 
