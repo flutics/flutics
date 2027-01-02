@@ -339,7 +339,10 @@ async function main() {
         Math.max(1, Math.ceil((endAt - Date.now()) / 1000)),
       );
       const st = await openStream(slot.org, sess.bearer, sliceSec);
-      if (st.refused) return st;
+      if (st.refused) {
+        agg.refused = st.refused;
+        return agg;
+      }
       if (st.opened) {
         agg.opened = true;
         if (agg.openMs == null && st.openMs != null) agg.openMs = st.openMs;
@@ -379,7 +382,6 @@ async function main() {
           dead = true;
         }
       }
-      continue;
     }
     if (st.opened) {
       opened++;

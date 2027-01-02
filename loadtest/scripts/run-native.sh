@@ -335,6 +335,7 @@ run_soak() {
   fi
 
   echo "seconds,vmrss_kb,rssanon_kb,heap_inuse_bytes,heap_live_gc_bytes,goroutines,open_fds,db_backends" >"$RUN_DIR/soak.csv"
+  rm -f "$RUN_DIR/heap-warmup.pb.gz" "$RUN_DIR/heap-end.pb.gz"
 
   if [ "$rt" != 0 ]; then
     RT_SECONDS="$soak_sec" RT_RAMP_SECONDS=10 RT_TOKEN_REFRESH_SEC=240 RT_CONNECTIONS="$rt" \
@@ -390,6 +391,10 @@ run_soak() {
   go tool pprof -top -diff_base="$RUN_DIR/heap-warmup.pb.gz" "$RUN_DIR/heap-end.pb.gz" \
     >"$RUN_DIR/heap-diff-top.txt" 2>&1 || true
   cat "$RUN_DIR/heap-diff-top.txt"
+  if [ "$soak_early" -eq 0 ] && { [ ! -s "$RUN_DIR/heap-warmup.pb.gz" ] || [ ! -s "$RUN_DIR/heap-end.pb.gz" ]; }; then
+    echo "run-native: a heap profile is missing" >&2
+    exit_st=1
+  fi
 
   if server_alive; then
     print_diag "post-soak"

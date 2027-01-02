@@ -143,7 +143,7 @@ Steady load for **60+ minutes** with **100** realtime streams held open (reconne
 
 Builds `cmd/flutics-server` with `-tags loadtest` only for this harness: loopback `net/http/pprof` and `/loadtest/stats` when `FLUTICS_LOADTEST_PPROF` is set (not present in normal release binaries). Profiles: heap after GC at warmup (~5 minutes, or one tenth of the run if shorter) and at the end while k6 and streams still run, plus `heap-diff-top.txt` from `go tool pprof -top -diff_base`.
 
-Once per minute while the soak runs, `soak.csv` in the run dir gets one line: elapsed seconds, `VmRSS` and `RssAnon` in **kilobytes**, `heap_inuse_bytes` and `heap_live_gc_bytes` in **bytes**, goroutines, open file descriptors, Postgres backends (empty fields when a value is unavailable). Heap columns come from `GET /loadtest/stats`, which runs a full garbage collection on each request so the live-heap number is comparable minute to minute.
+Once per minute while the soak runs, `soak.csv` in the run dir gets one line: elapsed seconds, `VmRSS` and `RssAnon` in **KiB** (the `_kb` columns), `heap_inuse_bytes` and `heap_live_gc_bytes` in **bytes**, goroutines, open file descriptors, Postgres backends (empty fields when a value is unavailable). Heap columns come from `GET /loadtest/stats`, which runs a full garbage collection on each request so the live-heap number is comparable minute to minute. One last line is written after the load has stopped.
 
 When `RT_SECONDS` is longer than four minutes (also with `run-benchmark.sh`), each stream reconnects shortly before its five-minute app token expires (`RT_TOKEN_REFRESH_SEC`, default 240).
 
@@ -160,13 +160,13 @@ mkdir -p /tmp/flutics-soak && LOADTEST_RUN_DIR=/tmp/flutics-soak \
 
 | Minutes | Live heap after GC, median (min to max) | RSS, median (max) |
 |---|---|---|
-| 5 to 20 | 62 MB (39 to 177) | 228 MB (323) |
-| 20 to 35 | 64 MB (47 to 145) | 207 MB (293) |
-| 35 to 50 | 67 MB (50 to 128) | 203 MB (285) |
-| 50 to 65 | 62 MB (35 to 130) | 189 MB (261) |
+| 5 to 20 | 62 MiB (39 to 177) | 228 MiB (323) |
+| 20 to 35 | 64 MiB (47 to 145) | 207 MiB (293) |
+| 35 to 50 | 67 MiB (50 to 128) | 203 MiB (285) |
+| 50 to 65 | 62 MiB (35 to 130) | 189 MiB (261) |
 
-- **No leak in this run.** The heap profile at the end was 3 MB larger than the one after warm-up. Goroutines (about 290), open files (160) and database connections (22 to 23) stayed level.
-- **The growth seen in v1.17.1 was a leak.** The server kept one parsed manifest per app in use every 30 seconds. [#280](https://github.com/flutics/flutics/pull/280) fixed it in v1.18.0. In a 7-minute run with 20 streams, live heap went from 226 to 483 MB before the fix, and from 75 to 41 MB after it.
+- **No leak in this run.** The heap profile at the end was 3 MiB larger than the one after warm-up. Goroutines (about 290), open files (160) and database connections (22 to 23) stayed level.
+- **The growth seen in v1.17.1 was a leak.** The server kept one parsed manifest per app in use every 30 seconds. [#280](https://github.com/flutics/flutics/pull/280) fixed it in v1.18.0. In a 7-minute run with 20 streams, live heap went from 216 MiB in the first minute to 463 MiB in the last before the fix, and from 72 to 42 MiB after it.
 - **Requests:** 360,598 at 92 per second, p50 216 ms, p95 509 ms. All 100 streams opened and none dropped early. Event delay was 210 ms p50 and 552 ms p95.
 - **Nine sign-ins got a 503.** All 25 users signed in at the same moment when the load started. Password checks run at most four at a time here, and a request that waits longer than 3 seconds is told to try again. No other request failed.
 
