@@ -96,29 +96,68 @@ func TestScaffoldApprovalsDecideRules(t *testing.T) {
 	}
 }
 
-func TestScaffoldApprovalsSampleBypassDenied(t *testing.T) {
+func TestScaffoldApprovalsSampleGuards(t *testing.T) {
 	f := setup(t)
-	app := publishScaffold(t, f, "approval-sample", "approvals", "")
+	extra := `  - id: insert_request_raw
+    kind: insert_data
+    table: requests
+    args:
+      title: {}
+      amount: { type: number }
+      category: { type: enum, ref: requests.category }
+      cost_center: {}
+      needed_by: { type: date }
+      submitted_at: { type: timestamp }
+      sample: { type: bool, optional: true }
+      requester_name: { type: text, optional: true }
+`
+	app := publishScaffold(t, f, "approval-sample", "approvals", extra)
 	carol := f.ident(t, f.carol, f.wsA)
+	bob := f.ident(t, f.bob, f.wsA)
+	alice := f.ident(t, f.alice, f.wsA)
+
 	if _, err := f.s.RunAction(ctx, app, "create_request", map[string]any{
-		"title": "Marked sample", "amount": 99, "category": "other",
-		"cost_center": "X", "needed_by": "2030-01-01", "requester_name": "Fake",
-	}, carol, nil); err == nil {
+		"title": "X", "amount": 10, "category": "other", "cost_center": "A", "needed_by": "2030-01-01",
+		"requester_name": "Fake",
+	}, alice, nil); err == nil {
 		t.Fatal("create must not accept requester_name")
 	}
-	bob := f.ident(t, f.bob, f.wsA)
-	if _, err := f.s.RunAction(ctx, app, "load_sample_data", nil, bob, nil); status(err) != 403 {
-		t.Fatalf("load sample want 403, got %v", err)
+	if _, err := f.s.RunAction(ctx, app, "insert_request_raw", map[string]any{
+		"title": "S", "amount": 1, "category": "other", "cost_center": "A", "needed_by": "2030-01-01",
+		"submitted_at": "2030-01-01T00:00:00Z", "sample": true,
+	}, alice, nil); status(err) != 403 {
+		t.Fatalf("requester insert sample want 403 from RLS, got %v", err)
 	}
-	if _, err := f.s.RunAction(ctx, app, "load_sample_data", nil, carol, nil); err != nil {
-		t.Fatalf("load sample: %v", err)
+	if _, err := f.s.RunAction(ctx, app, "add_sample_request", map[string]any{
+		"title": "Demo row", "amount": 50, "category": "other", "cost_center": "DEMO", "needed_by": "2030-02-01",
+		"submitted_at": "2030-01-01T10:00:00Z", "requester_name": "Sample User",
+	}, bob, nil); status(err) != 403 {
+		t.Fatalf("non-approver add sample want 403, got %v", err)
+	}
+	if _, err := f.s.RunAction(ctx, app, "add_sample_request", map[string]any{
+		"title": "Demo row", "amount": 50, "category": "other", "cost_center": "DEMO", "needed_by": "2030-02-01",
+		"submitted_at": "2030-01-01T10:00:00Z", "requester_name": "Sample User",
+	}, carol, nil); err != nil {
+		t.Fatalf("approver add sample: %v", err)
 	}
 	list, err := f.s.RunQuery(ctx, app, "list_requests", map[string]any{"status": "pending"}, carol)
 	must(t, err)
+	var sampleID string
 	for _, row := range list.Rows {
-		if rid, _ := row["requester_id"].(string); rid == f.carol.ID {
-			t.Fatal("sample load must not create rows carol can self-approve")
+		if row["sample"] == true && row["requester_id"] == nil {
+			sampleID = row["id"].(string)
 		}
+		if rid, _ := row["requester_id"].(string); rid == f.carol.ID {
+			t.Fatal("sample row must not be self-approvable")
+		}
+	}
+	if sampleID == "" {
+		t.Fatal("missing sample row")
+	}
+	if _, err := f.s.RunAction(ctx, app, "decide_request", map[string]any{
+		"request_id": sampleID, "decision": "approved",
+	}, bob, nil); status(err) != 403 {
+		t.Fatalf("non-approver decide sample want 403, got %v", err)
 	}
 }
 
