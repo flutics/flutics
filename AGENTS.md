@@ -35,7 +35,7 @@ cmd/flutics-cloud    control-plane binaries (also maintained in flutics-cloud re
 internal/            manifest, core (publish, runtime, sharing), server (HTTP, SCIM, SSO),
                      rbac, auth, storage, events, db (migrations), seed, testdb
 web/                 shell SPA (React + antd + Vite) and the app toolchain (import map + SDK)
-site/                public marketing site (Cloudflare Pages)
+site/                bundled marketing-site copy (live site: flutics-site)
 skills/              Agent Skills (SKILL.md): build, test, operate and migrate Flutics apps
 apps/plans/          the plans as a Flutics app (manifest, frontend, generated content)
 plans/               HTML plans: index, roadmap + decision log, production readiness, agent access, …
@@ -83,10 +83,10 @@ The released image is the all-in-one build (`scripts/build-aio.sh`), which runs
 its own Postgres and requires a bootstrap admin. Test it with `FLUTICS_E2E_AIO=1`:
 
 ```bash
-FLUTICS_E2E_AIO=1 FLUTICS_E2E_IMAGE=flutics/flutics:1.7.6 scripts/e2e-docker.sh
+FLUTICS_E2E_AIO=1 FLUTICS_E2E_IMAGE=flutics/flutics:1.18.0 scripts/e2e-docker.sh
 ```
 
-The public marketing site has its own Playwright capture: `cd web && npm run
+The bundled `site/` copy has its own Playwright capture: `cd web && npm run
 test:site` builds `site/`, serves `dist/`, and writes the hero, product and
 full-page screenshots to `docs/screenshots/23-25`.
 

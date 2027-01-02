@@ -138,10 +138,10 @@ Exit code 1 on validation errors, 0 otherwise (including an empty plan).
 `flutics infra` manages the same documents without touching the app scaffolder:
 
 ```bash
-flutics infra init [--dir .] [--force]
-flutics infra import [-o flutics.config.yaml] [--workspace WS] [--instance]
-flutics infra plan [FILE] [--file FILE|-f FILE] [--instance]
-flutics infra apply [FILE] [--file FILE|-f FILE] [--auto-approve] [--instance]
+flutics infra init [--dir DIR] [--force]
+flutics infra import [-o FILE] [--workspace WS] [--instance] [--dir DIR]
+flutics infra plan [FILE] [--file FILE|-f FILE] [--workspace WS] [--instance]
+flutics infra apply [FILE] [--file FILE|-f FILE] [--workspace WS] [--auto-approve] [--instance]
 ```
 
 - `init` writes a commented starter `flutics.config.yaml` and a `.gitignore` for

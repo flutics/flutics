@@ -23,8 +23,8 @@ flutics workspace use SLUG
 flutics init SLUG [--name NAME] [--dir DIR] [--template approvals|dashboard|inbox]
 flutics validate [DIR]
 flutics build [DIR]                       # writes dist/app.js
-flutics dev [DIR]                         # publish, then republish on change
-flutics publish [DIR] [--force] [--dry-run] [--workspace WS]
+flutics dev [DIR] [--allow-raw-sql]       # publish, then republish on change
+flutics publish [DIR] [--force] [--dry-run] [--allow-raw-sql] [--workspace WS]
 flutics publish --git REPO [--ref REF] [--path SUBDIR]
 flutics publish --marketplace [DIR_OR_FILE] [--marketplace-url URL] [--unlisted] [--summary S] [--category C] [--description D] [--screenshot FILE]...
 ```

@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Adds the Amazon RDS CA bundle so DATABASE_URL can use sslmode=verify-full:
-#   docker build -f Dockerfile.rds --build-arg BASE=flutics-server:1.0.0 -t flutics-server:1.0.0-rds .
+#   docker build -f Dockerfile.rds --build-arg BASE=flutics-server:1.18.0 -t flutics-server:1.18.0-rds .
 #   DATABASE_URL=postgres://...?sslmode=verify-full&sslrootcert=/etc/ssl/rds-global-bundle.pem
 ARG BASE=flutics-server:latest
 FROM ${BASE}

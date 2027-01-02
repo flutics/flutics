@@ -29,7 +29,7 @@ cmd/flutics       CLI and MCP server (stdio)
 cmd/flutics-cloud telemetry collector and release feed (separate deployable)
 internal/        manifest, core (publish, runtime, sharing), server (HTTP, SCIM, SSO), rbac, auth, …
 web/             shell SPA (React, antd, Vite) and the app toolchain (import map + SDK)
-site/            marketing site (static Vite + React; own README, deploys separately)
+site/            bundled marketing-site copy (live site lives in flutics-site)
 skills/          Agent Skills for building, testing, operating and migrating apps (see skills/README.md)
 apps/plans/      the plans as a Flutics app; MCP agents can update plan status and claim/release item leases (see apps/plans/README.md)
 AGENTS.md        rules for agents working on this repo (keep README.md and plans/ current)
@@ -70,7 +70,7 @@ go build -o bin/flutics ./cmd/flutics
 FLUTICS_SEED=true ./bin/flutics-server         # http://localhost:8080
 ```
 
-Release builds stamp `-ldflags "-X github.com/flutics/flutics/internal/version.Version=v1.9.0"`.
+Release builds stamp `-ldflags "-X github.com/flutics/flutics/internal/version.Version=v1.18.0"`.
 Without it the binaries report the module version, then the short VCS revision
 with `-dirty` for uncommitted changes, and only fall back to `0.0.0-dev` when the
 build carries neither (a tarball with `-buildvcs=false`).
@@ -212,7 +212,7 @@ not run.
 ### Local dev sign-in
 
 The seed creates the workspace **Acme Sales** (plus Acme Finance and Acme Ops)
-with demo users, groups and the example apps. For local development only:
+with demo users and groups. For local development only:
 
 | | |
 |---|---|
@@ -297,7 +297,7 @@ The all-in-one image (`scripts/build-aio.sh`, the one released to Docker Hub)
 runs its own Postgres, so test it with `FLUTICS_E2E_AIO=1`:
 
 ```bash
-FLUTICS_E2E_AIO=1 FLUTICS_E2E_IMAGE=flutics/flutics:1.7.6 scripts/e2e-docker.sh
+FLUTICS_E2E_AIO=1 FLUTICS_E2E_IMAGE=flutics/flutics:1.18.0 scripts/e2e-docker.sh
 ```
 
 It creates the first admin from `FLUTICS_E2E_EMAIL` and `FLUTICS_E2E_PASSWORD`
@@ -488,7 +488,7 @@ shell.
 
 ### Localization
 
-The shell and built-in apps support English (`en`) and Brazilian Portuguese (`pt-BR`). The active locale is the user's saved preference (`PUT /api/v1/me/prefs` with `locale: "en" | "pt-BR" | ""`), otherwise the browser/OS `Accept-Language` / `navigator.languages`, otherwise English. Users pick **System default**, **English**, or **Português (Brasil)** in **Settings → Profile → Language**. Core emails use the recipient's preference (password reset also honors the request's `Accept-Language`).
+The shell supports English (`en`) and Brazilian Portuguese (`pt-BR`). The active locale is the user's saved preference (`PUT /api/v1/me/prefs` with `locale: "en" | "pt-BR" | ""`), otherwise the browser/OS `Accept-Language` / `navigator.languages`, otherwise English. Users pick **System default**, **English**, or **Português (Brasil)** in **Settings → Profile → Language**. Core emails use the recipient's preference (password reset also honors the request's `Accept-Language`).
 
 Manifests may add localized display labels next to the English source `name`/`description`:
 
@@ -1840,19 +1840,15 @@ runs it on :8090.
 
 ## Marketing site
 
-`site/` is the public landing page (static Vite + React, light and dark,
-reduced-motion aware). It builds and deploys separately from the product; set
+The live marketing site is the separate
+[`flutics-site`](https://github.com/flutics/flutics-site) repository. This repo
+keeps a static Vite + React copy in `site/` that `render.yaml` and
+`npm run test:site` still build; it deploys separately from the product. Set
 `VITE_SITE_URL` (e.g. `https://flutics.example.com`) and `VITE_APP_URL`
 (`https://app.flutics.example.com`) at build time; `VITE_CONTACT_URL` is optional
 (contact links are hidden when it is unset). Pricing, comparison and FAQ content
 live in `site/src/data/`. Photo credits: `site/CREDITS.md`. See
-[`site/README.md`](site/README.md).
-
-**Deploy.** Build with `npm run build` in `site/` and upload `dist/` to any static
-host (for example Cloudflare Pages with `npx wrangler pages deploy`). This repo
-does not include a GitHub Actions workflow that deploys the marketing site. The
-Render static site in `render.yaml` is an alternative host, not a second production
-target.
+[`site/README.md`](site/README.md). Build with `npm run build` in `site/`.
 
 ## AWS target
 

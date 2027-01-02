@@ -14,6 +14,7 @@
 
 ### Changed
 - **Docs:** Removed stale pricing and repository-visibility copy from the bundled marketing site and plans, and switched hosted-demo references to `https://flutics.com/demo`.
+- **Docs:** Swept stale references: seed and version examples match 1.18.0, self-hosting guides cover SSE realtime, CLI/config docs include current flags, and obsolete review, dispatcher, tenancy, rename and 0.9 upgrade notes are gone.
 - **Apps:** the theme for published apps shows waiting states in amber, done in green and rejected or overdue in red, with text contrast of at least 4.5:1 in light and dark. Charts start at 0, use whole numbers for counts, show dates like "Dec 27", and call `onSelect` when a point or bar is clicked.
 - **Server:** sign-ins and password changes now wait up to 10 seconds for each password check instead of 3, so a team that signs in at the same moment gets in instead of a 503.
 
@@ -419,7 +420,7 @@ Includes `subscribes:` in manifests, app events state, the app queue, realtime a
 ## 0.9.0 (pre-alpha) — 2026-11-24
 
 ### Changed
-- **Clean Flutics rename (pre-alpha):** the product, module path, CLI binaries, environment variables, Postgres schemas, metrics, headers, SDK package, and token prefixes use only Flutics names. Pre-launch versioning stays on `v0.x` tags. See [docs/upgrade-0.9.md](docs/upgrade-0.9.md) before upgrading.
+- **Clean Flutics rename (pre-alpha):** the product, module path, CLI binaries, environment variables, Postgres schemas, metrics, headers, SDK package, and token prefixes use only Flutics names. Pre-launch versioning stays on `v0.x` tags.
 
 ## 1.8.9 — 2026-11-16
 

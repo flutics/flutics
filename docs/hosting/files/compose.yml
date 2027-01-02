@@ -35,7 +35,7 @@ services:
     build:
       context: ${FLUTICS_SRC:-./src}
       args:
-        FLUTICS_VERSION: ${FLUTICS_VERSION:-1.0.0}
+        FLUTICS_VERSION: ${FLUTICS_VERSION:-1.18.0}
     image: flutics-server:local
     restart: unless-stopped
     depends_on:

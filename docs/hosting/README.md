@@ -58,8 +58,10 @@ flowchart LR
   domain work, but are same-site: app code could then set cookies for the
   parent domain. Platform hostnames on the Public Suffix List
   (`*.onrender.com`, `*.fly.dev`, `*.up.railway.app`) are already separate sites.
-- Flutics uses no WebSockets and no SSE: MCP over HTTP answers with plain JSON
-  (`GET /mcp` returns 405). A proxy needs no upgrade or streaming settings.
+- Realtime uses server-sent events on
+  `POST /api/v1/w/{ws}/apps/{slug}/realtime`; disable proxy buffering for that
+  route (the supplied nginx config sets `proxy_buffering off`). MCP over HTTP
+  answers with plain JSON (`GET /mcp` returns 405).
 - The server reads only `X-Forwarded-For` (for the client IP) from the proxy.
   It does not use `Host` or `X-Forwarded-Proto`; the public URLs come from the
   environment.
@@ -69,7 +71,7 @@ flowchart LR
 | | Minimum | Notes |
 |---|---|---|
 | Postgres | 15+ (Compose uses 17) | The database user must own the database (or have `CREATE` on it) and have `CREATEROLE`: Flutics creates a schema and a `nologin` role per app. A superuser is not required; managed Postgres (RDS, Render) works. |
-| flutics-server | 0.25 vCPU, 512 MB | About 140 MB resident at idle with the demo data; the Render free tier (0.1 CPU, 512 MB) runs it slowly. Plan 0.5–1 vCPU and 1 GB per instance for real use. |
+| flutics-server | 0.25 vCPU, 512 MB | About 140 MB resident at idle; the Render free tier (0.1 CPU, 512 MB) runs it slowly. Plan 0.5–1 vCPU and 1 GB per instance for real use. |
 | Database size | 1 GB+ | Platform tables, one schema per app, and bundles too with `FLUTICS_STORAGE=postgres`. |
 | Connections | `instances × FLUTICS_DB_MAX_CONNS + instances` | Pool default 20 per instance, plus one `LISTEN` connection each. |
 | Redis / Valkey | optional | Only for shared rate limits across many instances; Postgres is the default store. |
@@ -137,7 +139,7 @@ Flutics creates one org, one workspace and an Owner user with no demo apps. The
 step is idempotent. Unset the bootstrap password after sign-in.
 
 **Demo / Render:** start once with `FLUTICS_SEED=true` and `FLUTICS_SEED_PASSWORD`
-(creates the Acme org, example apps and `admin@acme.test`). Not allowed when
+(creates the Acme org, workspaces, users and groups plus `admin@acme.test`). Not allowed when
 `FLUTICS_ENV=production`.
 
 ## Production checklist

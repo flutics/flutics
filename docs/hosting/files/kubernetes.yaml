@@ -27,7 +27,7 @@ spec:
         runAsUser: 10001
       containers:
         - name: flutics
-          image: registry.example.com/flutics-server:1.0.0
+          image: registry.example.com/flutics-server:1.18.0
           ports:
             - { name: app, containerPort: 8080 }
             - { name: content, containerPort: 8081 }
