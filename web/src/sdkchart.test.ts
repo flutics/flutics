@@ -5,7 +5,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 // The SDK registers window listeners at import; stub them for node.
 (globalThis as any).window = { addEventListener() {}, parent: { postMessage() {} }, location: { href: '' } };
-const { ChartView, formatChartXLabel, xLabelIndices, yAxisTicks } = await import('../toolchain/sdk.js');
+const { ChartView } = await import('../toolchain/sdk.js');
+const { formatChartXLabel, xLabelIndices, yAxisTicks } = await import('../toolchain/chartUtil.js');
 
 const rows = [
   { month: '2026-01-01T00:00:00Z', revenue: '40' },
@@ -25,8 +26,15 @@ describe('chartUtil', () => {
     const { min, ticks } = yAxisTicks([4, 40, 10]);
     assert.ok(min <= 0);
     assert.ok(ticks.includes(0));
-    assert.equal(ticks.length >= 3 && ticks.length <= 5, true);
+    assert.equal(ticks.length >= 3 && ticks.length <= 6, true);
     ticks.forEach((t) => assert.equal(Number.isInteger(t), true));
+  });
+  it('y axis reaches the largest and the smallest value', () => {
+    for (const vals of [[1], [13], [0.4, 0.1], [999, 20], [-5, 12], [51, 3]]) {
+      const { min, max, ticks } = yAxisTicks(vals);
+      assert.ok(min <= Math.min(0, ...vals) && max >= Math.max(...vals), String(vals));
+      assert.ok(ticks[0] === min && ticks[ticks.length - 1] === max && ticks.length <= 6, String(ticks));
+    }
   });
   it('thins x labels when crowded', () => {
     const idx = xLabelIndices(24, 400, 52);

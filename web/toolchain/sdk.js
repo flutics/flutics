@@ -12,7 +12,6 @@ import {
 } from './chartUtil.js';
 import { normalizeAppPrimary } from './fluticsTheme.js';
 
-export { formatChartXLabel, xLabelIndices, yAxisTicks } from './chartUtil.js';
 
 const cfgEl = typeof document !== 'undefined' ? document.getElementById('flutics-config') : null;
 const cfg = cfgEl ? JSON.parse(cfgEl.textContent) : { api: '', shell: '*', app: 'dev' };
