@@ -56,6 +56,7 @@ APPS_ROOT="${FLUTICS_APPS_DIR:-}"
 SRV_PID=
 PG_STARTED=
 rt_pid=
+k6_pid=
 monitor_pid=
 PPROF=
 SOAK_START=
@@ -71,6 +72,7 @@ echo "== memory cap: $MEM_CAP_MODE=$MEM_CAP_VALUE (soft limit, no cgroup)"
 cleanup() {
   local st=$?
   [ -z "$monitor_pid" ] || kill "$monitor_pid" 2>/dev/null || true
+  [ -z "$k6_pid" ] || kill "$k6_pid" 2>/dev/null || true
   [ -z "$rt_pid" ] || kill "$rt_pid" 2>/dev/null || true
   [ -z "$SRV_PID" ] || kill "$SRV_PID" 2>/dev/null || true
   [ -z "$PG_STARTED" ] || "$PG_BIN/pg_ctl" -D "$RUN_DIR/pg" -m immediate stop >/dev/null 2>&1 || true
@@ -263,9 +265,9 @@ soak_csv_line() {
   fi
   {
     printf '%s' "$elapsed"
-  for v in "$rss" "$rssanon" "$heap_in" "$heap_live" "$gor" "$fds" "$pool"; do
-    printf ',%s' "${v:-}"
-  done
+    for v in "$rss" "$rssanon" "$heap_in" "$heap_live" "$gor" "$fds" "$pool"; do
+      printf ',%s' "${v:-}"
+    done
     printf '\n'
   } >>"$RUN_DIR/soak.csv"
 }
@@ -319,16 +321,24 @@ run_soak() {
     -e LOADTEST_PASSWORD="$LOADTEST_PASSWORD" \
     -e FLUTICS_PORT="$API" \
     -e FLUTICS_PUBLIC_URL="http://cells.test:$API" \
-    "$ROOT/k6/scenario.js" | tee "$sum" &
-  local k6_pid=$!
+    "$ROOT/k6/scenario.js" >"$sum" 2>&1 &
+  k6_pid=$!
 
   sleep "$warmup_sec"
   echo "== soak heap profile (warmup, load running)"
   soak_take_heap warmup
 
-  wait "$k6_pid"
+  local end_heap_at=$((SOAK_START + soak_sec - 20))
+  local now=$SECONDS
+  if [ "$end_heap_at" -gt "$now" ]; then
+    sleep $((end_heap_at - now))
+  fi
   echo "== soak heap profile (end, load running)"
   soak_take_heap end
+
+  local k6_st=0
+  wait "$k6_pid" || k6_st=$?
+  k6_pid=
 
   if [ -n "$rt_pid" ]; then
     wait "$rt_pid"
@@ -351,6 +361,11 @@ run_soak() {
 
   print_diag "post-soak"
   echo "== soak artifacts: $RUN_DIR/soak.csv $sum $rtlog heap-*.pb.gz heap-diff-top.txt"
+
+  if [ "$k6_st" -ne 0 ]; then
+    echo "run-native: k6 exited $k6_st" >&2
+    exit "$k6_st"
+  fi
 }
 
 if [ "$SOAK_MODE" -eq 1 ]; then

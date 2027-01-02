@@ -326,7 +326,7 @@ async function main() {
     const agg = {
       opened: false,
       refused: null,
-      droppedEarly: false,
+      droppedEarly: 0,
       events: 0,
       openMs: null,
       delays: [],
@@ -344,8 +344,11 @@ async function main() {
         agg.opened = true;
         if (agg.openMs == null && st.openMs != null) agg.openMs = st.openMs;
         agg.events += st.events;
-        if (st.droppedEarly && Date.now() >= endAt - 2000) agg.droppedEarly = true;
         agg.delays.push(...(st.delays || []));
+      }
+      if (st.droppedEarly) {
+        agg.droppedEarly++;
+        await new Promise((r) => setTimeout(r, 1000));
       }
     }
     return agg;
@@ -382,9 +385,10 @@ async function main() {
       opened++;
       if (st.openMs != null) openMs.push(st.openMs);
       events += st.events;
-      if (st.droppedEarly) droppedEarly++;
       delays.push(...(st.delays || []));
-    } else otherFail++;
+    } else if (!st.refused) otherFail++;
+    if (typeof st.droppedEarly === 'number') droppedEarly += st.droppedEarly;
+    else if (st.droppedEarly) droppedEarly++;
   }
 
   clearInterval(pingTimer);
