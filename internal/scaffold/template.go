@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// templates/<name>/ holds flutics.yaml and main.tsx; {{name}} and {{slug}} are replaced.
+// templates/<name>/ holds flutics.yaml, main.tsx and other sources; {{name}} and {{slug}} are replaced.
 //
 //go:embed templates
 var templateFS embed.FS
@@ -29,19 +29,28 @@ func TemplateNames() []string {
 	return names
 }
 
-func templateContent(name string) (manifest, main string, err error) {
+// templateFiles returns the files of one template, keyed by their path in the app: flutics.yaml, and its sources under src/.
+func templateFiles(name string) (map[string]string, error) {
 	if name == "" {
 		name = defaultTemplate
 	} else if !slices.Contains(TemplateNames(), name) {
-		return "", "", fmt.Errorf("unknown template %q; valid: %s", name, strings.Join(TemplateNames(), ", "))
+		return nil, fmt.Errorf("unknown template %q; valid: %s", name, strings.Join(TemplateNames(), ", "))
 	}
-	m, err := templateFS.ReadFile("templates/" + name + "/flutics.yaml")
+	entries, err := templateFS.ReadDir("templates/" + name)
 	if err != nil {
-		return "", "", err
+		return nil, err
 	}
-	t, err := templateFS.ReadFile("templates/" + name + "/main.tsx")
-	if err != nil {
-		return "", "", err
+	files := map[string]string{}
+	for _, e := range entries {
+		b, err := templateFS.ReadFile("templates/" + name + "/" + e.Name())
+		if err != nil {
+			return nil, err
+		}
+		p := e.Name()
+		if p != "flutics.yaml" {
+			p = "src/" + p
+		}
+		files[p] = string(b)
 	}
-	return string(m), string(t), nil
+	return files, nil
 }

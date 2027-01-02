@@ -4,9 +4,11 @@ package scaffold
 import (
 	_ "embed"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -28,18 +30,18 @@ func Files(slug, name, template string) (map[string]string, error) {
 		}
 		name = strings.Join(parts, " ")
 	}
-	manifest, main, err := templateContent(template)
+	files, err := templateFiles(template)
 	if err != nil {
 		return nil, err
 	}
 	r := strings.NewReplacer("{{slug}}", slug, "{{name}}", name)
-	return map[string]string{
-		"flutics.yaml":         r.Replace(manifest),
-		"src/main.tsx":         r.Replace(main),
-		"tsconfig.json":        tsconfigTmpl,
-		"src/flutics-env.d.ts": SDKTypes,
-		".gitignore":           "dist/\nnode_modules/\n",
-	}, nil
+	for p, content := range files {
+		files[p] = r.Replace(content)
+	}
+	files["tsconfig.json"] = tsconfigTmpl
+	files["src/flutics-env.d.ts"] = SDKTypes
+	files[".gitignore"] = "dist/\nnode_modules/\n"
+	return files, nil
 }
 
 // Write creates the files under dir, refusing to overwrite existing ones.
@@ -54,7 +56,7 @@ func Write(dir, slug, name, template string) ([]string, error) {
 		}
 	}
 	out := []string{}
-	for _, p := range []string{"flutics.yaml", "src/main.tsx", "src/flutics-env.d.ts", "tsconfig.json", ".gitignore"} {
+	for _, p := range slices.Sorted(maps.Keys(files)) {
 		full := filepath.Join(dir, p)
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 			return nil, err
