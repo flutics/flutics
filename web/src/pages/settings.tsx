@@ -6,8 +6,8 @@ import type { Branding } from '../branding';
 import { I } from '../icons';
 import { useShell } from '../shell';
 import { useDebug } from '../debug';
-import i18n from '../i18n';
-import { LOCALE_LABELS, type Locale } from '../locale';
+import i18n, { activeLocale } from '../i18n';
+import { LOCALE_LABELS, formatDate, type Locale } from '../locale';
 import { parseSSOEmailDomains } from '../ssoDomains';
 import { Cli, PageH, Seg, ShellErr, ShellLoading, Switch, ago, fmtDate, useToast } from '../util';
 import { SettingsLayout } from '../settings/layout';
@@ -1379,6 +1379,7 @@ function Telemetry() {
     }
   };
   const failing = view.enabled && !!view.last_error;
+  const nextTry = view.next_run_at ? formatDate(view.next_run_at, activeLocale(), { dateStyle: 'medium', timeStyle: 'short' }) : '';
   const status = failing
     ? i18n.t('Failing')
     : view.enabled
@@ -1399,16 +1400,16 @@ function Telemetry() {
       </div>
       <p className="ds">{i18n.t('Anonymous, aggregate usage report sent once a day by one instance')}</p>
       {failing && view.next_run_at && (
-        <p className="bad" style={{ margin: '8px 0' }}>
+        <p role="alert" style={{ margin: '8px 0', color: 'var(--red)' }}>
           {i18n.t('The last report failed ({{status}}). Flutics keeps working; it will try again at {{time}}.', {
             status: view.last_error,
-            time: fmtDate(view.next_run_at),
+            time: nextTry,
           })}
         </p>
       )}
       <dl className="kv" style={{ margin: '12px 0' }}>
         <dt>{i18n.t('Endpoint')}</dt>
-        <dd className="mono">{view.endpoint}</dd>
+        <dd className="mono" style={{ overflowWrap: 'anywhere' }}>{view.endpoint}</dd>
         <dt>Installation ID</dt>
         <dd className="mono">{view.installation_id}</dd>
         <dt>{i18n.t('Last successful report')}</dt>
@@ -1416,12 +1417,12 @@ function Telemetry() {
         <dt>{i18n.t('Last attempt')}</dt>
         <dd>
           {view.last_attempt_at ? ago(view.last_attempt_at) : 'Never'}
-          {lastAttemptLabel ? <span className={view.last_error ? 'bad' : 'sub'}> · {lastAttemptLabel}</span> : null}
+          {lastAttemptLabel ? <span className="sub" style={view.last_error ? { color: 'var(--red)' } : undefined}> · {lastAttemptLabel}</span> : null}
         </dd>
         {view.enabled && view.next_run_at && (
           <>
             <dt>{i18n.t('Next try')}</dt>
-            <dd>{fmtDate(view.next_run_at)}</dd>
+            <dd>{nextTry}</dd>
           </>
         )}
       </dl>

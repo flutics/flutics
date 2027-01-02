@@ -229,8 +229,8 @@ func (t *Telemetry) recordFailure(ctx context.Context, status string) {
 	t.Svc.DB.Exec(rctx, `update flutics.telemetry set last_attempt_at = now(), last_status = $1, failures = failures + 1, last_sender = $2 where id = 1`, status, t.Node)
 }
 
-// Send posts the report once. Failures are returned (and logged at debug by
-// the job); they never affect the server.
+// Send posts the report once. Failures are recorded and returned (the job
+// retries and warns); they never affect the server.
 func (t *Telemetry) Send(ctx context.Context) error {
 	on, _, err := t.Enabled(ctx)
 	if err != nil {
