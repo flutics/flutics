@@ -11,10 +11,13 @@ color: "#4f46e5"
 tables:
   threads:
     columns:
-      subject:      { type: text, required: true, max_length: 200 }
-      status:       { type: enum, values: [open, pending, closed], default: open }
-      assignee_id:  { type: user }
-      requester_id: { type: user, default: $user_id }
+      subject:        { type: text, required: true, max_length: 200 }
+      status:         { type: enum, values: [open, pending, closed], default: open }
+      assignee_id:    { type: user }
+      requester_id:   { type: user, default: $user_id }
+      requester_name: { type: text, max_length: 120 }
+      sample:         { type: boolean, default: false }
+      sample_rank:    { type: int }
     rls:
       # Change sales-ops to your workspace support group.
       select: "requester_id = current_user_id() or has_group('sales-ops')"
@@ -24,22 +27,46 @@ tables:
 
   messages:
     columns:
-      thread_id: { type: ref, table: threads, on_delete: cascade, required: true }
-      body:      { type: text, required: true, max_length: 4000 }
-      author_id: { type: user, default: $user_id }
+      thread_id:     { type: ref, table: threads, on_delete: cascade, required: true }
+      body:          { type: text, required: true, max_length: 4000 }
+      author_id:     { type: user, default: $user_id }
+      author_name:   { type: text, max_length: 120 }
+      from_customer: { type: boolean, default: false }
+      is_internal:   { type: boolean, default: false }
     rls:
-      select: "thread_id in (select t.id from threads t)"
-      insert: "author_id = current_user_id() and thread_id in (select t.id from threads t)"
+      select: "thread_id in (select t.id from threads t) and (not is_internal or has_group('sales-ops'))"
+      insert: "thread_id in (select t.id from threads t) and (author_id = current_user_id() or (has_group('sales-ops') and author_id is null))"
       update: "author_id = current_user_id() and thread_id in (select t.id from threads t)"
-      delete: "author_id = current_user_id() and thread_id in (select t.id from threads t)"
+      delete: "has_group('sales-ops')"
+
+  thread_reads:
+    columns:
+      thread_id: { type: ref, table: threads, on_delete: cascade, required: true }
+      user_id:   { type: user, default: $user_id, required: true }
+      read_at:   { type: timestamp, default: $now, required: true }
+    indexes: [[thread_id, user_id]]
+    rls:
+      select: "user_id = current_user_id()"
+      insert: "user_id = current_user_id()"
+      update: "user_id = current_user_id()"
+      delete: "user_id = current_user_id()"
 
 queries:
-  - id: inbox_summary
-    description: Count threads by status.
+  - id: has_sample
+    description: Whether sample threads exist.
     sql: |
-      select count(*) filter (where t.status = 'open')::int as open,
-             count(*) filter (where t.status = 'pending')::int as pending,
-             count(*) filter (where t.status = 'closed')::int as closed
+      select exists (select 1 from threads t where t.sample = true) as has_sample
+      order by 1
+    rate_limit: 120/min
+
+  - id: inbox_summary
+    description: Inbox headline counts.
+    sql: |
+      select count(*) filter (where t.status in ('open', 'pending'))::int as open_count,
+             count(*) filter (where t.status in ('open', 'pending') and t.assignee_id is null)::int as unassigned,
+             count(*) filter (where t.status in ('open', 'pending') and t.assignee_id = current_user_id())::int as mine,
+             count(*) filter (where t.status = 'closed'
+               and coalesce(t.updated_at, t.created_at) >= date_trunc('week', now()))::int as closed_week
       from threads t
       order by 1
     rate_limit: 120/min
@@ -62,31 +89,101 @@ queries:
     rate_limit: 120/min
 
   - id: list_threads
-    description: Threads with assignee ordered by latest activity.
+    description: Threads with preview; unread from thread_reads per user (read_at vs last message).
     sql: |
-      select t.id, t.subject, t.status, req.name as requester, t.assignee_id, asn.name as assignee,
-             coalesce(lm.last_at, t.updated_at) as updated_at
+      select t.id, t.subject, t.status, t.sample, t.assignee_id,
+             coalesce(t.requester_name, req.name) as requester,
+             asn.name as assignee,
+             coalesce(
+               case when t.sample then
+                 now() - make_interval(
+                   days => ((coalesce(t.sample_rank, 1) - 1) / 4)::int,
+                   hours => ((coalesce(t.sample_rank, 1) * 17 + 5) % 23)::int,
+                   mins => ((coalesce(t.sample_rank, 1) * 41 + 13) % 55)::int
+                 )
+               end,
+               lm.last_at,
+               t.updated_at
+             ) as activity_at,
+             lm.preview,
+             coalesce(lm.waiting_reply, false) as waiting_reply,
+             (tr.read_at is null or tr.read_at < coalesce(lm.last_at, t.updated_at, t.created_at)) as unread
       from threads t
       left join flutics_users req on req.id = t.requester_id
       left join flutics_users asn on asn.id = t.assignee_id
+      left join thread_reads tr on tr.thread_id = t.id and tr.user_id = current_user_id()
       left join lateral (
-        select max(m.created_at) as last_at from messages m where m.thread_id = t.id
+        select m.body as preview,
+               case when t.sample then
+                 now() - make_interval(
+                   days => ((coalesce(t.sample_rank, 1) - 1) / 4)::int,
+                   hours => ((coalesce(t.sample_rank, 1) * 17 + 5) % 23)::int,
+                   mins => ((coalesce(t.sample_rank, 1) * 41 + 13) % 55)::int
+                 )
+               else m.created_at end as last_at,
+               (m.from_customer and not m.is_internal) as waiting_reply
+        from messages m
+        where m.thread_id = t.id and (not m.is_internal or has_group('sales-ops'))
+        order by m.created_at desc
+        limit 1
       ) lm on true
       where (:status is null or t.status = :status)
-      order by coalesce(lm.last_at, t.updated_at) desc
+        and (
+          :owner is null or :owner = 'all'
+          or (:owner = 'unassigned' and t.assignee_id is null)
+          or (:owner = 'mine' and t.assignee_id = current_user_id())
+        )
+        and (
+          :q is null or length(trim(:q)) = 0
+          or t.subject ilike '%' || trim(:q) || '%'
+          or coalesce(t.requester_name, req.name) ilike '%' || trim(:q) || '%'
+          or exists (
+            select 1 from messages m2
+            where m2.thread_id = t.id and m2.body ilike '%' || trim(:q) || '%'
+          )
+        )
+      order by coalesce(
+        case when t.sample then
+          now() - make_interval(
+            days => ((coalesce(t.sample_rank, 1) - 1) / 4)::int,
+            hours => ((coalesce(t.sample_rank, 1) * 17 + 5) % 23)::int,
+            mins => ((coalesce(t.sample_rank, 1) * 41 + 13) % 55)::int
+          )
+        end,
+        lm.last_at,
+        t.updated_at
+      ) desc nulls last
       limit 200
     args:
       status: { type: enum, ref: threads.status, optional: true }
+      owner:  { type: text, optional: true }
+      q:      { type: text, optional: true, max_length: 120 }
     rate_limit: 120/min
 
   - id: thread_messages
     description: Messages in a thread oldest first.
     sql: |
-      select m.id, m.thread_id, m.body, u.name as author, m.created_at
-      from messages m
-      left join flutics_users u on u.id = m.author_id
-      where m.thread_id = :thread_id
-      order by m.created_at asc
+      select x.id, x.thread_id, x.body, x.display_at, x.from_customer, x.is_internal, x.author
+      from (
+        select m.id, m.thread_id, m.body, m.from_customer, m.is_internal,
+               coalesce(m.author_name, u.name) as author,
+               case when t.sample then
+                 (now()
+                   - make_interval(
+                       days => ((coalesce(t.sample_rank, 1) - 1) / 4)::int,
+                       hours => ((coalesce(t.sample_rank, 1) * 17 + 5) % 23)::int,
+                       mins => ((coalesce(t.sample_rank, 1) * 41 + 13) % 55)::int
+                     )
+                   - make_interval(mins => (row_number() over (order by m.created_at asc, m.id asc) - 1) * 13)
+                 )::timestamptz
+               else m.created_at end as display_at
+        from messages m
+        join threads t on t.id = m.thread_id
+        left join flutics_users u on u.id = m.author_id
+        where m.thread_id = :thread_id
+          and (not m.is_internal or has_group('sales-ops'))
+      ) x
+      order by x.display_at asc, x.id asc
       limit 500
     args:
       thread_id: { type: uuid, required: true }
@@ -110,6 +207,7 @@ actions:
         args:
           thread_id: ":thread_id"
           body: ":body"
+          from_customer: true
     rate_limit: 30/min
 
   - id: reply
@@ -128,7 +226,45 @@ actions:
         args:
           thread_id: ":thread_id"
           body: ":body"
+          from_customer: false
     rate_limit: 60/min
+
+  - id: add_note
+    description: Add an internal note visible to agents only.
+    kind: transaction
+    require: sales-ops
+    args:
+      thread_id: { type: uuid, required: true }
+      body:      { type: text, required: true, max_length: 4000 }
+    assertions:
+      - id: not_closed
+        sql: "select status <> 'closed' from threads where id = :thread_id"
+        error: { code: THREAD_CLOSED, message: "This thread is closed" }
+    mutations:
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":thread_id"
+          body: ":body"
+          from_customer: false
+          is_internal: true
+    rate_limit: 60/min
+
+  - id: mark_read
+    description: Record that the signed-in user has read a thread.
+    kind: transaction
+    args:
+      thread_id: { type: uuid, required: true }
+    mutations:
+      - kind: delete
+        table: thread_reads
+        where: "thread_id = :thread_id and user_id = current_user_id()"
+        optional: true
+      - kind: insert
+        table: thread_reads
+        args:
+          thread_id: ":thread_id"
+    rate_limit: 120/min
 
   - id: update_thread
     description: Change a thread's status.
@@ -172,3 +308,537 @@ actions:
         set:
           assignee_id: null
     rate_limit: 60/min
+
+
+  - id: load_sample_data
+    description: Insert demo threads and messages (sales-ops only).
+    kind: transaction
+    require: sales-ops
+    rate_limit: 10/min
+    assertions:
+      - id: no_sample
+        sql: "select not exists (select 1 from threads where sample = true)"
+        error: { code: SAMPLE_EXISTS, message: "Sample data is already loaded" }
+    mutations:
+      - kind: insert
+        table: threads
+        into: t0
+        args:
+          subject: "Export button does nothing"
+          status: "open"
+          sample: true
+          sample_rank: 1
+          requester_name: "Jordan Ellis"
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t0"
+          body: "The export on the billing report spins forever."
+          from_customer: true
+          is_internal: false
+          author_name: "Jordan Ellis"
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t0"
+          body: "Thanks for reaching out. Which browser are you using?"
+          from_customer: false
+          is_internal: false
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t0"
+          body: "Chrome 120 on Windows."
+          from_customer: true
+          is_internal: false
+          author_name: "Jordan Ellis"
+      - kind: insert
+        table: threads
+        into: t1
+        args:
+          subject: "Cannot reset password"
+          status: "open"
+          sample: true
+          sample_rank: 2
+          requester_name: "Sam Rivera"
+          assignee_id: $user_id
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t1"
+          body: "Reset link says expired right after I request it."
+          from_customer: true
+          is_internal: false
+          author_name: "Sam Rivera"
+      - kind: insert
+        table: threads
+        into: t2
+        args:
+          subject: "Invoice total looks wrong"
+          status: "pending"
+          sample: true
+          sample_rank: 3
+          requester_name: "Alex Chen"
+          assignee_id: $user_id
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t2"
+          body: "March invoice is 400 higher than February."
+          from_customer: true
+          is_internal: false
+          author_name: "Alex Chen"
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t2"
+          body: "Checking the line items now."
+          from_customer: false
+          is_internal: false
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t2"
+          body: "Customer upgraded mid-month."
+          from_customer: false
+          is_internal: true
+          author_name: "Support"
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t2"
+          body: "Can you send the PDF?"
+          from_customer: true
+          is_internal: false
+          author_name: "Alex Chen"
+      - kind: insert
+        table: threads
+        into: t3
+        args:
+          subject: "Add user to workspace"
+          status: "open"
+          sample: true
+          sample_rank: 4
+          requester_name: "Morgan Blake"
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t3"
+          body: "Need access for our new hire starting Monday."
+          from_customer: true
+          is_internal: false
+          author_name: "Morgan Blake"
+      - kind: insert
+        table: threads
+        into: t4
+        args:
+          subject: "API rate limit errors"
+          status: "open"
+          sample: true
+          sample_rank: 5
+          requester_name: "Casey Webb"
+          assignee_id: $user_id
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t4"
+          body: "Seeing 429 on our nightly sync since Tuesday."
+          from_customer: true
+          is_internal: false
+          author_name: "Casey Webb"
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t4"
+          body: "Please share the request id from the response."
+          from_customer: false
+          is_internal: false
+      - kind: insert
+        table: threads
+        into: t5
+        args:
+          subject: "Duplicate charges on card"
+          status: "pending"
+          sample: true
+          sample_rank: 6
+          requester_name: "Riley Foster"
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t5"
+          body: "Two charges for the same subscription."
+          from_customer: true
+          is_internal: false
+          author_name: "Riley Foster"
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t5"
+          body: "Escalated to billing."
+          from_customer: false
+          is_internal: true
+          author_name: "Support"
+      - kind: insert
+        table: threads
+        into: t6
+        args:
+          subject: "Mobile app crashes on open"
+          status: "open"
+          sample: true
+          sample_rank: 7
+          requester_name: "Taylor Brooks"
+          assignee_id: $user_id
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t6"
+          body: "Crashes immediately after the latest update."
+          from_customer: true
+          is_internal: false
+          author_name: "Taylor Brooks"
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t6"
+          body: "What device and OS version?"
+          from_customer: false
+          is_internal: false
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t6"
+          body: "iPhone 14, iOS 17."
+          from_customer: true
+          is_internal: false
+          author_name: "Taylor Brooks"
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t6"
+          body: "Reproduced. Fix is in review."
+          from_customer: false
+          is_internal: false
+      - kind: insert
+        table: threads
+        into: t7
+        args:
+          subject: "SSO login loop"
+          status: "closed"
+          sample: true
+          sample_rank: 8
+          requester_name: "Jamie North"
+          assignee_id: $user_id
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t7"
+          body: "Users bounce between our IdP and your login."
+          from_customer: true
+          is_internal: false
+          author_name: "Jamie North"
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t7"
+          body: "Adjusted redirect URI. Please retry."
+          from_customer: false
+          is_internal: false
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t7"
+          body: "Works now, thanks."
+          from_customer: true
+          is_internal: false
+          author_name: "Jamie North"
+      - kind: insert
+        table: threads
+        into: t8
+        args:
+          subject: "Webhook deliveries failing"
+          status: "open"
+          sample: true
+          sample_rank: 9
+          requester_name: "Drew Parker"
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t8"
+          body: "Our endpoint returns 200 but dashboard shows failures."
+          from_customer: true
+          is_internal: false
+          author_name: "Drew Parker"
+      - kind: insert
+        table: threads
+        into: t9
+        args:
+          subject: "Request archived data export"
+          status: "pending"
+          sample: true
+          sample_rank: 10
+          requester_name: "Quinn Hayes"
+          assignee_id: $user_id
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t9"
+          body: "Need last year's activity for an audit."
+          from_customer: true
+          is_internal: false
+          author_name: "Quinn Hayes"
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t9"
+          body: "Legal review required."
+          from_customer: false
+          is_internal: true
+          author_name: "Support"
+      - kind: insert
+        table: threads
+        into: t10
+        args:
+          subject: "Seat count mismatch"
+          status: "open"
+          sample: true
+          sample_rank: 11
+          requester_name: "Avery Cole"
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t10"
+          body: "Billing shows 12 seats, we only have 9 active users."
+          from_customer: true
+          is_internal: false
+          author_name: "Avery Cole"
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t10"
+          body: "Pulling the seat report."
+          from_customer: false
+          is_internal: false
+      - kind: insert
+        table: threads
+        into: t11
+        args:
+          subject: "Custom field not saving"
+          status: "open"
+          sample: true
+          sample_rank: 12
+          requester_name: "Logan Price"
+          assignee_id: $user_id
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t11"
+          body: "Region field clears after save."
+          from_customer: true
+          is_internal: false
+          author_name: "Logan Price"
+      - kind: insert
+        table: threads
+        into: t12
+        args:
+          subject: "Slow dashboard load"
+          status: "open"
+          sample: true
+          sample_rank: 13
+          requester_name: "Skylar Reed"
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t12"
+          body: "Dashboard takes 30 seconds with full filters."
+          from_customer: true
+          is_internal: false
+          author_name: "Skylar Reed"
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t12"
+          body: "Try clearing cache first."
+          from_customer: false
+          is_internal: false
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t12"
+          body: "Still slow."
+          from_customer: true
+          is_internal: false
+          author_name: "Skylar Reed"
+      - kind: insert
+        table: threads
+        into: t13
+        args:
+          subject: "Wrong tax on quote"
+          status: "pending"
+          sample: true
+          sample_rank: 14
+          requester_name: "Parker Dunn"
+          assignee_id: $user_id
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t13"
+          body: "EU VAT missing on the generated quote."
+          from_customer: true
+          is_internal: false
+          author_name: "Parker Dunn"
+      - kind: insert
+        table: threads
+        into: t14
+        args:
+          subject: "Integration auth expired"
+          status: "open"
+          sample: true
+          sample_rank: 15
+          requester_name: "Reese Walton"
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t14"
+          body: "Slack stopped posting since yesterday."
+          from_customer: true
+          is_internal: false
+          author_name: "Reese Walton"
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t14"
+          body: "Reconnect from Settings."
+          from_customer: false
+          is_internal: false
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t14"
+          body: "Done, still failing."
+          from_customer: true
+          is_internal: false
+          author_name: "Reese Walton"
+      - kind: insert
+        table: threads
+        into: t15
+        args:
+          subject: "Delete test workspace"
+          status: "closed"
+          sample: true
+          sample_rank: 16
+          requester_name: "Jordan Ellis"
+          assignee_id: $user_id
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t15"
+          body: "Please remove our sandbox workspace."
+          from_customer: true
+          is_internal: false
+          author_name: "Jordan Ellis"
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t15"
+          body: "Removed. Data purges in 30 days."
+          from_customer: false
+          is_internal: false
+      - kind: insert
+        table: threads
+        into: t16
+        args:
+          subject: "Attachment upload limit"
+          status: "open"
+          sample: true
+          sample_rank: 17
+          requester_name: "Sam Rivera"
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t16"
+          body: "PDF uploads fail at 8 MB though limit says 10."
+          from_customer: true
+          is_internal: false
+          author_name: "Sam Rivera"
+      - kind: insert
+        table: threads
+        into: t17
+        args:
+          subject: "Calendar sync off by one day"
+          status: "open"
+          sample: true
+          sample_rank: 18
+          requester_name: "Alex Chen"
+          assignee_id: $user_id
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t17"
+          body: "Events show a day earlier in Outlook."
+          from_customer: true
+          is_internal: false
+          author_name: "Alex Chen"
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t17"
+          body: "Checking timezone mapping."
+          from_customer: false
+          is_internal: false
+      - kind: insert
+        table: threads
+        into: t18
+        args:
+          subject: "Printer friendly view broken"
+          status: "open"
+          sample: true
+          sample_rank: 19
+          requester_name: "Morgan Blake"
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t18"
+          body: "Print layout cuts off the table."
+          from_customer: true
+          is_internal: false
+          author_name: "Morgan Blake"
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t18"
+          body: "Which record type?"
+          from_customer: false
+          is_internal: false
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t18"
+          body: "Purchase orders."
+          from_customer: true
+          is_internal: false
+          author_name: "Morgan Blake"
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t18"
+          body: "Fix shipped in today's release."
+          from_customer: false
+          is_internal: false
+      - kind: insert
+        table: messages
+        args:
+          thread_id: ":t18"
+          body: "Will verify."
+          from_customer: true
+          is_internal: false
+          author_name: "Morgan Blake"
+
+  - id: remove_sample_data
+    description: Remove all sample threads and related rows.
+    kind: transaction
+    require: sales-ops
+    mutations:
+      - kind: delete
+        table: threads
+        where: "sample = true"
+    rate_limit: 30/min
