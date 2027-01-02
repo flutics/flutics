@@ -26,8 +26,8 @@ export const pricing = {
     {
       id: 'managed',
       name: 'Managed Cloud',
-      price: '$100',
-      unit: 'per month, up to 50 users',
+      price: 'Flat monthly',
+      unit: 'up to 50 users',
       blurb: 'We run a dedicated Flutics instance and database for you on AWS.',
       highlight: true,
       cta: { label: 'Book a demo', href: 'contact' },

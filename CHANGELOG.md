@@ -12,6 +12,7 @@
 - **Docs:** the skills and plans no longer say that nothing runs an action on a timer (`schedules:` does), and the app-builder skill says where the types of `@flutics/sdk` are.
 
 ### Changed
+- **Docs:** Removed stale pricing and repository-visibility copy from the bundled marketing site and plans, and switched hosted-demo references to `https://flutics.com/demo`.
 - **Apps:** the theme for published apps shows waiting states in amber, done in green and rejected or overdue in red, with text contrast of at least 4.5:1 in light and dark. Charts start at 0, use whole numbers for counts, show dates like "Dec 27", and call `onSelect` when a point or bar is clicked.
 - **Server:** sign-ins and password changes now wait up to 10 seconds for each password check instead of 3, so a team that signs in at the same moment gets in instead of a 503.
 
@@ -351,7 +352,7 @@ Includes `subscribes:` in manifests, app events state, the app queue, realtime a
 - **CLI:** API errors include server `error.code` plus message in the failure string.
 
 ### Changed
-- **Docs and deploy references:** Replace remaining personal Docker Hub, Render origin, and hosted demo hostnames with neutral `flutics/flutics`, `github.com/flutics/flutics`, `app.flutics.com`, and `demo.flutics.com` in README, AGENTS, release workflow, Render blueprint, plans HTML, and cell handoff tests.
+- **Docs and deploy references:** Replace remaining personal Docker Hub, Render origin, and hosted demo hostnames with neutral `flutics/flutics`, `github.com/flutics/flutics`, `app.flutics.com`, and `flutics.com/demo` in README, AGENTS, release workflow, Render blueprint, plans HTML, and cell handoff tests.
 
 ### Added
 - **Org billing (3c):** `GET/PATCH /api/v1/org/billing` on managed cells proxies to the control plane with a short-lived signed org-user assertion; Settings → Organization → Billing shows plan/usage or “no plan yet” (no payment provider).
