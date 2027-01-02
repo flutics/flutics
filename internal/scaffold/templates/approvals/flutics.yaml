@@ -2,7 +2,7 @@ manifest: 1
 name: {{name}}
 slug: {{slug}}
 version: 0.1.0
-description: Approval queue with guarded approve and reject decisions.
+description: Spend approval queue with guarded decisions and audit history.
 category: Operations
 toolchain: "2026.10"
 
@@ -11,29 +11,85 @@ color: "#4f46e5"
 tables:
   requests:
     columns:
-      title:        { type: text, required: true, max_length: 200 }
-      details:      { type: text, max_length: 2000 }
-      requester_id: { type: user, default: $user_id }
-      status:       { type: enum, values: [pending, approved, rejected], default: pending }
-      reason:       { type: text, max_length: 500 }
-      decided_by:   { type: user }
+      title:           { type: text, required: true, max_length: 200 }
+      details:         { type: text, max_length: 2000 }
+      amount:          { type: "numeric(12,2)", required: true, min: 0.01 }
+      currency:        { type: enum, values: [USD, EUR, GBP, CAD, BRL], default: USD }
+      category:        { type: enum, values: [software, equipment, travel, services, marketing, other], required: true }
+      cost_center:     { type: text, required: true, max_length: 80 }
+      needed_by:       { type: date, required: true }
+      submitted_at:    { type: timestamp }
+      requester_id:    { type: user }
+      requester_name:  { type: text, max_length: 120 }
+      sample:          { type: bool }
+      status:          { type: enum, values: [pending, approved, rejected], default: pending }
+      reason:          { type: text, max_length: 500 }
+      decided_by:      { type: user }
+      decided_at:      { type: timestamp }
+    indexes: [[status, submitted_at], [category], [needed_by]]
     rls:
-      # Change sales-ops to your workspace approver group.
-      select: "requester_id = current_user_id() or has_group('sales-ops')"
-      insert: "requester_id = current_user_id() and status = 'pending' and decided_by is null"
-      update: "has_group('sales-ops') and requester_id <> current_user_id()"
-      delete: "requester_id = current_user_id() and status = 'pending'"
+      select: "requester_id = current_user_id() or has_group('sales-ops') or (sample = true and requester_id is null)"
+      insert: "(requester_id = current_user_id() and status = 'pending' and decided_by is null and coalesce(sample, false) = false) or (has_group('sales-ops') and sample = true and requester_id is null)"
+      update: "has_group('sales-ops') and (requester_id is null or requester_id <> current_user_id())"
+      delete: "(requester_id = current_user_id() and status = 'pending' and coalesce(sample, false) = false) or (has_group('sales-ops') and sample = true)"
+
+  request_events:
+    columns:
+      request_id:  { type: ref, table: requests, on_delete: cascade, required: true }
+      kind:        { type: enum, values: [submitted, approved, rejected], required: true }
+      actor_id:    { type: user }
+      actor_name:  { type: text, max_length: 120 }
+      reason:      { type: text, max_length: 500 }
+    indexes: [[request_id, created_at]]
+    rls:
+      select: "request_id in (select r.id from requests r)"
+      insert: "request_id in (select r.id from requests r) and (actor_id = current_user_id() or has_group('sales-ops'))"
+      update: "false"
+      delete: "has_group('sales-ops') and request_id in (select r.id from requests r where r.sample = true)"
 
 queries:
   - id: queue_summary
-    description: Count pending, approved today and rejected requests.
+    description: Summary counts for the current filter scope.
     sql: |
-      select count(*) filter (where r.status = 'pending')::int as pending,
+      select count(*) filter (where r.status = 'pending')::int as waiting_count,
              count(*) filter (where r.status = 'approved'
-               and r.updated_at >= date_trunc('day', now(), 'UTC'))::int as approved_today,
-             count(*) filter (where r.status = 'rejected')::int as rejected
+               and coalesce(r.decided_at, r.updated_at) >= date_trunc('week', (now() at time zone 'UTC')))::int as approved_week,
+             count(*) filter (where r.status = 'rejected'
+               and coalesce(r.decided_at, r.updated_at) >= date_trunc('week', (now() at time zone 'UTC')))::int as rejected_week,
+             (select extract(day from (now() at time zone 'UTC') - min(coalesce(r2.submitted_at, r2.created_at)))::int
+                from requests r2
+               where r2.status = 'pending'
+                 and (:status is null or r2.status = :status)
+                 and (:category is null or r2.category = :category)
+                 and (:q is null or r2.title ilike ('%' || trim(:q) || '%') or coalesce(r2.cost_center, '') ilike ('%' || trim(:q) || '%') or coalesce(r2.requester_name, '') ilike ('%' || trim(:q) || '%'))
+             ) as oldest_wait_days,
+             (select r2.title from requests r2
+               where r2.status = 'pending'
+                 and (:status is null or r2.status = :status)
+                 and (:category is null or r2.category = :category)
+                 and (:q is null or r2.title ilike ('%' || trim(:q) || '%') or coalesce(r2.cost_center, '') ilike ('%' || trim(:q) || '%') or coalesce(r2.requester_name, '') ilike ('%' || trim(:q) || '%'))
+               order by coalesce(r2.submitted_at, r2.created_at) asc limit 1) as oldest_title,
+             exists(select 1 from requests s where s.sample) as has_sample,
+             (select coalesce(json_agg(row_to_json(t) order by case t.currency when 'USD' then 0 when 'EUR' then 1 else 2 end), '[]'::json)
+                from (select currency, sum(amount)::float8 as total
+                        from requests
+                       where status = 'pending'
+                         and (:status is null or status = :status)
+                         and (:category is null or category = :category)
+                         and (:q is null or title ilike ('%' || trim(:q) || '%') or coalesce(cost_center, '') ilike ('%' || trim(:q) || '%') or coalesce(requester_name, '') ilike ('%' || trim(:q) || '%'))
+                       group by currency) t
+             ) as waiting_totals
       from requests r
+      where (:status is null or r.status = :status)
+        and (:category is null or r.category = :category)
+        and (:q is null or r.title ilike ('%' || trim(:q) || '%') or coalesce(r.cost_center, '') ilike ('%' || trim(:q) || '%') or coalesce(r.requester_name, '') ilike ('%' || trim(:q) || '%') or exists (
+              select 1 from flutics_users u where u.id = r.requester_id and u.name ilike ('%' || trim(:q) || '%')
+            ))
       order by 1
+    args:
+      status:   { type: enum, ref: requests.status, optional: true }
+      category: { type: enum, ref: requests.category, optional: true }
+      q:        { type: text, optional: true, max_length: 120 }
     rate_limit: 120/min
 
   - id: session_caps
@@ -45,28 +101,78 @@ queries:
     rate_limit: 120/min
 
   - id: list_requests
-    description: Requests newest first with requester name.
+    description: Approval requests with filters and sort.
     sql: |
-      select r.id, r.title, r.details, r.status, r.requester_id, u.name as requester,
-             r.reason, dec.name as decided_by, r.updated_at
+      select r.id, r.title, r.details, r.status, r.requester_id,
+             coalesce(u.name, r.requester_name) as requester,
+             r.requester_name, coalesce(r.sample, false) as sample,
+             r.amount::float8 as amount, r.currency, r.category, r.cost_center, r.needed_by,
+             r.reason, dec.name as decided_by, r.decided_at,
+             coalesce(r.submitted_at, r.created_at) as submitted_at, r.created_at, r.updated_at
       from requests r
       left join flutics_users u on u.id = r.requester_id
       left join flutics_users dec on dec.id = r.decided_by
       where (:status is null or r.status = :status)
-      order by r.updated_at desc
+        and (:category is null or r.category = :category)
+        and (:q is null or r.title ilike ('%' || trim(:q) || '%') or coalesce(r.cost_center, '') ilike ('%' || trim(:q) || '%') or coalesce(r.requester_name, '') ilike ('%' || trim(:q) || '%') or coalesce(u.name, '') ilike ('%' || trim(:q) || '%'))
+      order by
+        case when :sort = 'amount' then r.amount end desc nulls last,
+        case when :sort = 'needed_by' then r.needed_by end asc nulls last,
+        case when coalesce(:sort, 'waiting') = 'waiting' then coalesce(r.submitted_at, r.created_at) end asc nulls last,
+        r.id
       limit 200
     args:
-      status: { type: enum, ref: requests.status, optional: true }
+      status:   { type: enum, ref: requests.status, optional: true }
+      category: { type: enum, ref: requests.category, optional: true }
+      sort:     { type: enum, values: [waiting, amount, needed_by], optional: true }
+      q:        { type: text, optional: true, max_length: 120 }
+    rate_limit: 120/min
+
+  - id: request_events
+    description: Audit trail for one request.
+    sql: |
+      select e.id, e.kind, coalesce(u.name, e.actor_name) as actor, e.reason, e.created_at
+      from request_events e
+      left join flutics_users u on u.id = e.actor_id
+      where e.request_id = :request_id
+      order by e.created_at asc
+      limit 100
+    args:
+      request_id: { type: uuid, required: true }
     rate_limit: 120/min
 
 actions:
   - id: create_request
     description: Submit a request for approval.
-    kind: insert_data
-    table: requests
+    kind: transaction
     args:
-      title:   {}
-      details: { optional: true }
+      title:       { type: text, required: true, max_length: 200 }
+      details:     { type: text, max_length: 2000, optional: true }
+      amount:      { type: number, required: true, min: 0.01 }
+      currency:    { type: enum, ref: requests.currency, optional: true }
+      category:    { type: enum, ref: requests.category, required: true }
+      cost_center: { type: text, required: true, max_length: 80 }
+      needed_by:   { type: date, required: true }
+    mutations:
+      - kind: insert
+        table: requests
+        into: request_id
+        args:
+          title: ":title"
+          details: ":details"
+          amount: ":amount"
+          currency: ":currency"
+          category: ":category"
+          cost_center: ":cost_center"
+          needed_by: ":needed_by"
+          submitted_at: ":now"
+          requester_id: $user_id
+      - kind: insert
+        table: request_events
+        args:
+          request_id: ":request_id"
+          kind: "submitted"
+          actor_id: $user_id
     rate_limit: 30/min
 
   - id: decide_request
@@ -79,7 +185,7 @@ actions:
       reason:     { type: text, max_length: 500, optional: true }
     assertions:
       - id: not_self
-        sql: "select requester_id <> current_user_id() from requests where id = :request_id for update"
+        sql: "select requester_id is null or requester_id <> current_user_id() from requests where id = :request_id for update"
         error: { code: SELF_APPROVAL, message: "You cannot decide your own request" }
       - id: pending
         sql: "select status = 'pending' from requests where id = :request_id"
@@ -95,4 +201,493 @@ actions:
           status: ":decision"
           reason: ":reason"
           decided_by: $user_id
+          decided_at: ":now"
+      - kind: insert
+        table: request_events
+        args:
+          request_id: ":request_id"
+          kind: ":decision"
+          actor_id: $user_id
+          reason: ":reason"
     rate_limit: 60/min
+
+  - id: load_sample_data
+    description: Insert demo requests for training and screenshots.
+    kind: transaction
+    require: sales-ops
+    assertions:
+      - id: no_sample
+        sql: "select not exists (select 1 from requests where sample = true)"
+        error: { code: SAMPLE_EXISTS, message: "Sample data is already loaded" }
+    mutations:
+      - kind: insert
+        table: requests
+        into: rid0
+        args:
+          title: "Annual IDE licenses"
+          details: "Fleet renewal for engineering"
+          amount: "12450"
+          currency: "USD"
+          category: "software"
+          cost_center: "ENG-420"
+          needed_by: "2027-01-16"
+          submitted_at: "2026-12-15T10:00:00Z"
+          requester_name: "Morgan Lee"
+          sample: true
+          status: "pending"
+      - kind: insert
+        table: request_events
+        args:
+          request_id: ":rid0"
+          kind: submitted
+          actor_name: "Morgan Lee"
+      - kind: insert
+        table: requests
+        into: rid1
+        args:
+          title: "MacBook Pro replacements"
+          details: "Design team laptops"
+          amount: "8799"
+          currency: "USD"
+          category: "equipment"
+          cost_center: "DES-110"
+          needed_by: "2027-01-23"
+          submitted_at: "2026-12-21T10:00:00Z"
+          requester_name: "Jordan Blake"
+          sample: true
+          status: "pending"
+      - kind: insert
+        table: request_events
+        args:
+          request_id: ":rid1"
+          kind: submitted
+          actor_name: "Jordan Blake"
+      - kind: insert
+        table: requests
+        into: rid2
+        args:
+          title: "Q1 trade show booth"
+          details: "Modular booth panels"
+          amount: "6200"
+          currency: "USD"
+          category: "marketing"
+          cost_center: "MKT-330"
+          needed_by: "2027-02-16"
+          submitted_at: "2026-12-24T10:00:00Z"
+          requester_name: "Casey Rivera"
+          sample: true
+          status: "pending"
+      - kind: insert
+        table: request_events
+        args:
+          request_id: ":rid2"
+          kind: submitted
+          actor_name: "Casey Rivera"
+      - kind: insert
+        table: requests
+        into: rid3
+        args:
+          title: "On-site printer lease"
+          details: "Chicago field office"
+          amount: "890"
+          currency: "USD"
+          category: "equipment"
+          cost_center: "OPS-210"
+          needed_by: "2027-01-09"
+          submitted_at: "2026-12-29T10:00:00Z"
+          requester_name: "Taylor Brooks"
+          sample: true
+          status: "pending"
+      - kind: insert
+        table: request_events
+        args:
+          request_id: ":rid3"
+          kind: submitted
+          actor_name: "Taylor Brooks"
+      - kind: insert
+        table: requests
+        into: rid4
+        args:
+          title: "Sales kickoff flights"
+          details: "DEN to SFO round trip"
+          amount: "1840"
+          currency: "USD"
+          category: "travel"
+          cost_center: "SAL-510"
+          needed_by: "2027-01-12"
+          submitted_at: "2026-12-31T10:00:00Z"
+          requester_name: "Riley Parker"
+          sample: true
+          status: "pending"
+      - kind: insert
+        table: request_events
+        args:
+          request_id: ":rid4"
+          kind: submitted
+          actor_name: "Riley Parker"
+      - kind: insert
+        table: requests
+        into: rid5
+        args:
+          title: "Penetration test retainer"
+          details: "External security firm"
+          amount: "4500"
+          currency: "EUR"
+          category: "services"
+          cost_center: "SEC-900"
+          needed_by: "2027-02-01"
+          submitted_at: "2026-12-12T10:00:00Z"
+          requester_name: "Sam Nguyen"
+          sample: true
+          status: "pending"
+      - kind: insert
+        table: request_events
+        args:
+          request_id: ":rid5"
+          kind: submitted
+          actor_name: "Sam Nguyen"
+      - kind: insert
+        table: requests
+        into: rid6
+        args:
+          title: "CRM seat expansion"
+          details: "40 additional seats"
+          amount: "9600"
+          currency: "USD"
+          category: "software"
+          cost_center: "REV-120"
+          needed_by: "2027-01-07"
+          submitted_at: "2026-12-27T10:00:00Z"
+          requester_name: "Alex Turner"
+          sample: true
+          status: "approved"
+          reason: "Within policy"
+          decided_at: "2026-12-31T17:25:16Z"
+      - kind: insert
+        table: request_events
+        args:
+          request_id: ":rid6"
+          kind: submitted
+          actor_name: "Alex Turner"
+      - kind: insert
+        table: request_events
+        args:
+          request_id: ":rid6"
+          kind: "approved"
+          actor_name: "Demo approver"
+          reason: "Within policy"
+      - kind: insert
+        table: requests
+        into: rid7
+        args:
+          title: "Standing desks (batch)"
+          details: "Hybrid workspace refresh"
+          amount: "3150"
+          currency: "USD"
+          category: "equipment"
+          cost_center: "FAC-050"
+          needed_by: "2026-12-28"
+          submitted_at: "2026-12-18T10:00:00Z"
+          requester_name: "Drew Coleman"
+          sample: true
+          status: "rejected"
+          reason: "Over budget this quarter"
+          decided_at: "2026-12-29T17:25:16Z"
+      - kind: insert
+        table: request_events
+        args:
+          request_id: ":rid7"
+          kind: submitted
+          actor_name: "Drew Coleman"
+      - kind: insert
+        table: request_events
+        args:
+          request_id: ":rid7"
+          kind: "rejected"
+          actor_name: "Demo approver"
+          reason: "Over budget this quarter"
+      - kind: insert
+        table: requests
+        into: rid8
+        args:
+          title: "Conference sponsorship"
+          details: "Regional ops summit"
+          amount: "2500"
+          currency: "USD"
+          category: "marketing"
+          cost_center: "OPS-330"
+          needed_by: "2027-03-03"
+          submitted_at: "2026-12-22T10:00:00Z"
+          requester_name: "Jamie Foster"
+          sample: true
+          status: "pending"
+      - kind: insert
+        table: request_events
+        args:
+          request_id: ":rid8"
+          kind: submitted
+          actor_name: "Jamie Foster"
+      - kind: insert
+        table: requests
+        into: rid9
+        args:
+          title: "Freight forwarding"
+          details: "EU warehouse inbound"
+          amount: "1380"
+          currency: "EUR"
+          category: "services"
+          cost_center: "LOG-440"
+          needed_by: "2027-01-14"
+          submitted_at: "2026-12-26T10:00:00Z"
+          requester_name: "Quinn Hayes"
+          sample: true
+          status: "pending"
+      - kind: insert
+        table: request_events
+        args:
+          request_id: ":rid9"
+          kind: submitted
+          actor_name: "Quinn Hayes"
+      - kind: insert
+        table: requests
+        into: rid10
+        args:
+          title: "Visitor badge system"
+          details: "Lobby hardware refresh"
+          amount: "2100"
+          currency: "USD"
+          category: "equipment"
+          cost_center: "FAC-050"
+          needed_by: "2027-01-20"
+          submitted_at: "2026-12-17T10:00:00Z"
+          requester_name: "Harper Wells"
+          sample: true
+          status: "pending"
+      - kind: insert
+        table: request_events
+        args:
+          request_id: ":rid10"
+          kind: submitted
+          actor_name: "Harper Wells"
+      - kind: insert
+        table: requests
+        into: rid11
+        args:
+          title: "Team offsite lodging"
+          details: "Austin leadership meetup"
+          amount: "4200"
+          currency: "USD"
+          category: "travel"
+          cost_center: "LDR-010"
+          needed_by: "2027-01-27"
+          submitted_at: "2026-12-30T10:00:00Z"
+          requester_name: "Parker Quinn"
+          sample: true
+          status: "pending"
+      - kind: insert
+        table: request_events
+        args:
+          request_id: ":rid11"
+          kind: submitted
+          actor_name: "Parker Quinn"
+      - kind: insert
+        table: requests
+        into: rid12
+        args:
+          title: "Analytics warehouse"
+          details: "Snowflake capacity top-up"
+          amount: "7800"
+          currency: "USD"
+          category: "software"
+          cost_center: "DATA-700"
+          needed_by: "2026-12-31"
+          submitted_at: "2026-12-28T10:00:00Z"
+          requester_name: "Reese Morgan"
+          sample: true
+          status: "pending"
+      - kind: insert
+        table: request_events
+        args:
+          request_id: ":rid12"
+          kind: submitted
+          actor_name: "Reese Morgan"
+      - kind: insert
+        table: requests
+        into: rid13
+        args:
+          title: "Contractor SOW"
+          details: "Localization sprint"
+          amount: "5600"
+          currency: "USD"
+          category: "services"
+          cost_center: "PROD-220"
+          needed_by: "2027-01-22"
+          submitted_at: "2026-12-25T10:00:00Z"
+          requester_name: "Avery Cooper"
+          sample: true
+          status: "approved"
+          reason: "Within policy"
+          decided_at: "2026-12-29T17:25:16Z"
+      - kind: insert
+        table: request_events
+        args:
+          request_id: ":rid13"
+          kind: submitted
+          actor_name: "Avery Cooper"
+      - kind: insert
+        table: request_events
+        args:
+          request_id: ":rid13"
+          kind: "approved"
+          actor_name: "Demo approver"
+          reason: "Within policy"
+      - kind: insert
+        table: requests
+        into: rid14
+        args:
+          title: "Podcast ad spend"
+          details: "Product launch campaign"
+          amount: "1900"
+          currency: "USD"
+          category: "marketing"
+          cost_center: "MKT-880"
+          needed_by: "2026-12-30"
+          submitted_at: "2026-12-23T10:00:00Z"
+          requester_name: "Jordan Ellis"
+          sample: true
+          status: "rejected"
+          reason: "Over budget this quarter"
+          decided_at: "2026-12-31T17:25:16Z"
+      - kind: insert
+        table: request_events
+        args:
+          request_id: ":rid14"
+          kind: submitted
+          actor_name: "Jordan Ellis"
+      - kind: insert
+        table: request_events
+        args:
+          request_id: ":rid14"
+          kind: "rejected"
+          actor_name: "Demo approver"
+          reason: "Over budget this quarter"
+      - kind: insert
+        table: requests
+        into: rid15
+        args:
+          title: "Field toolkit kits"
+          details: "Replacement torque sets"
+          amount: "640"
+          currency: "USD"
+          category: "equipment"
+          cost_center: "FLD-300"
+          needed_by: "2027-01-11"
+          submitted_at: "2026-12-19T10:00:00Z"
+          requester_name: "Cameron Reed"
+          sample: true
+          status: "pending"
+      - kind: insert
+        table: request_events
+        args:
+          request_id: ":rid15"
+          kind: submitted
+          actor_name: "Cameron Reed"
+      - kind: insert
+        table: requests
+        into: rid16
+        args:
+          title: "EU rail passes"
+          details: "Customer advisory council"
+          amount: "920"
+          currency: "EUR"
+          category: "travel"
+          cost_center: "CS-410"
+          needed_by: "2027-01-18"
+          submitted_at: "2026-12-14T10:00:00Z"
+          requester_name: "Logan Price"
+          sample: true
+          status: "pending"
+      - kind: insert
+        table: request_events
+        args:
+          request_id: ":rid16"
+          kind: submitted
+          actor_name: "Logan Price"
+      - kind: insert
+        table: requests
+        into: rid17
+        args:
+          title: "SSL wildcard upgrade"
+          details: "Edge cert consolidation"
+          amount: "499"
+          currency: "USD"
+          category: "software"
+          cost_center: "INF-050"
+          needed_by: "2027-01-06"
+          submitted_at: "2027-01-01T10:00:00Z"
+          requester_name: "Skyler Ward"
+          sample: true
+          status: "pending"
+      - kind: insert
+        table: request_events
+        args:
+          request_id: ":rid17"
+          kind: submitted
+          actor_name: "Skyler Ward"
+      - kind: insert
+        table: requests
+        into: rid18
+        args:
+          title: "Office catering"
+          details: "All-hands quarterly"
+          amount: "1100"
+          currency: "USD"
+          category: "services"
+          cost_center: "FAC-100"
+          needed_by: "2027-01-04"
+          submitted_at: "2026-12-20T10:00:00Z"
+          requester_name: "Dakota Hayes"
+          sample: true
+          status: "pending"
+      - kind: insert
+        table: request_events
+        args:
+          request_id: ":rid18"
+          kind: submitted
+          actor_name: "Dakota Hayes"
+      - kind: insert
+        table: requests
+        into: rid19
+        args:
+          title: "Warehouse lift rental"
+          details: "Peak season overflow"
+          amount: "1750"
+          currency: "USD"
+          category: "equipment"
+          cost_center: "LOG-210"
+          needed_by: "2027-01-01"
+          submitted_at: "2026-12-16T10:00:00Z"
+          requester_name: "Rowan Blake"
+          sample: true
+          status: "pending"
+      - kind: insert
+        table: request_events
+        args:
+          request_id: ":rid19"
+          kind: submitted
+          actor_name: "Rowan Blake"
+    rate_limit: 10/min
+
+  - id: remove_sample_data
+    description: Remove all demo rows.
+    kind: transaction
+    require: sales-ops
+    assertions:
+      - id: has_sample
+        sql: "select exists (select 1 from requests where sample = true)"
+        error: { code: NO_SAMPLE, message: "No sample data to remove" }
+    mutations:
+      - kind: delete
+        table: requests
+        where: "sample = true"
+    rate_limit: 10/min

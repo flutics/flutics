@@ -28,18 +28,21 @@ func TestScaffoldApprovalsDecideRules(t *testing.T) {
 	carol := f.ident(t, f.carol, f.wsA)
 	bob := f.ident(t, f.bob, f.wsA)
 
-	create, err := f.s.RunAction(ctx, app, "create_request", map[string]any{
-		"title":   "Travel budget",
-		"details": "Team offsite transport",
-	}, alice, nil)
+	req := map[string]any{
+		"title": "Travel budget", "details": "Team offsite transport",
+		"amount": 1200, "currency": "USD", "category": "travel",
+		"cost_center": "OPS-100", "needed_by": "2030-06-01",
+	}
+	create, err := f.s.RunAction(ctx, app, "create_request", req, alice, nil)
 	must(t, err)
-	if create.RowCount != 1 {
+	if create.RowCount != 2 {
 		t.Fatalf("create rows: %d", create.RowCount)
 	}
 	reqID := create.Rows[0]["id"].(string)
 
 	own, err := f.s.RunAction(ctx, app, "create_request", map[string]any{
-		"title": "Desk upgrade",
+		"title": "Desk upgrade", "amount": 450, "category": "equipment",
+		"cost_center": "FAC-01", "needed_by": "2030-07-01",
 	}, carol, nil)
 	must(t, err)
 	ownID := own.Rows[0]["id"].(string)
@@ -90,6 +93,32 @@ func TestScaffoldApprovalsDecideRules(t *testing.T) {
 		"decision":   "rejected",
 	}, carol, nil); status(err) != 422 || !strings.Contains(err.Error(), "already decided") {
 		t.Fatalf("second decision want 422, got %v", err)
+	}
+}
+
+func TestScaffoldApprovalsSampleBypassDenied(t *testing.T) {
+	f := setup(t)
+	app := publishScaffold(t, f, "approval-sample", "approvals", "")
+	carol := f.ident(t, f.carol, f.wsA)
+	if _, err := f.s.RunAction(ctx, app, "create_request", map[string]any{
+		"title": "Marked sample", "amount": 99, "category": "other",
+		"cost_center": "X", "needed_by": "2030-01-01", "requester_name": "Fake",
+	}, carol, nil); err == nil {
+		t.Fatal("create must not accept requester_name")
+	}
+	bob := f.ident(t, f.bob, f.wsA)
+	if _, err := f.s.RunAction(ctx, app, "load_sample_data", nil, bob, nil); status(err) != 403 {
+		t.Fatalf("load sample want 403, got %v", err)
+	}
+	if _, err := f.s.RunAction(ctx, app, "load_sample_data", nil, carol, nil); err != nil {
+		t.Fatalf("load sample: %v", err)
+	}
+	list, err := f.s.RunQuery(ctx, app, "list_requests", map[string]any{"status": "pending"}, carol)
+	must(t, err)
+	for _, row := range list.Rows {
+		if rid, _ := row["requester_id"].(string); rid == f.carol.ID {
+			t.Fatal("sample load must not create rows carol can self-approve")
+		}
 	}
 }
 
