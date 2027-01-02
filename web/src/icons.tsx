@@ -45,7 +45,7 @@ export function I({ n, style, className }: { n: string; style?: CSSProperties; c
 export function Logo({ size = 20 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24">
-      <rect width="24" height="24" rx="6" fill="#059669" />
+      <rect width="24" height="24" rx="6" fill="#047857" />
       <path d="M5 17c2-5 3-8 4-8s1 5 3 5 2-7 3-7 2 6 4 10" stroke="#fff" strokeWidth="1.8" fill="none" strokeLinecap="round" />
     </svg>
   );

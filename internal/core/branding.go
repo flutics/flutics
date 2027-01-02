@@ -24,10 +24,20 @@ type WorkspaceBranding struct {
 }
 
 const (
-	defaultBrandName    = "Flutics"
-	defaultPrimaryLight = "#047857"
-	defaultPrimaryDark  = "#34d399"
+	defaultBrandName          = "Flutics"
+	defaultPrimaryLight       = "#047857"
+	defaultPrimaryDark        = "#34d399"
+	legacyDefaultPrimaryLight = "#059669"
 )
+
+// normalizeLegacyPrimary maps the old default green stored by early installs
+// to the current default, matching the shell's client-side migration.
+func normalizeLegacyPrimary(c string) string {
+	if strings.EqualFold(strings.TrimSpace(c), legacyDefaultPrimaryLight) {
+		return defaultPrimaryLight
+	}
+	return c
+}
 
 var hexColor = regexp.MustCompile(`^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$`)
 

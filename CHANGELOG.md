@@ -9,6 +9,7 @@
 - **Telemetry:** a failed report is tried again about an hour later, up to three times, then daily; Settings shows last attempt, next try and a failing state, with at most one log warning per day per installation.
 
 ### Fixed
+- **Branding:** Legacy stored default green (`#059669`) resolves to the accessible default across the API, documents and emails, and the shell logo and bundled site use the same accent.
 - **Docs:** the skills and plans no longer say that nothing runs an action on a timer (`schedules:` does), and the app-builder skill says where the types of `@flutics/sdk` are.
 
 ### Changed
