@@ -1,0 +1,146 @@
+manifest: 1
+name: {{name}}
+slug: {{slug}}
+version: 0.1.0
+description: Work items with owners, priorities and due dates.
+category: General
+toolchain: "2026.10"
+
+color: "#4f46e5"
+
+tables:
+  items:
+    columns:
+      title:              { type: text, required: true, max_length: 200 }
+      notes:              { type: text, max_length: 4000 }
+      status:             { type: enum, values: [open, in_progress, done], default: open }
+      priority:           { type: enum, values: [high, normal, low], default: normal }
+      owner_id:           { type: user, default: $user_id }
+      owner_display_name: { type: text, max_length: 80 }
+      due:                { type: date }
+      sample:             { type: bool }
+    rls:
+      select: "true"
+      # Real rows: creator owns; sales-ops may insert demo rows (sample = true, no owner).
+      insert: "(owner_id = current_user_id() and coalesce(sample, false) = false) or (has_group('sales-ops') and sample = true)"
+      # Real rows: owner or creator; only the creator can hand an item to someone else,
+      # because the rule also checks the row after the change. sales-ops may edit demo rows.
+      update: "(coalesce(sample, false) = false and (owner_id = current_user_id() or created_by = current_user_id())) or (has_group('sales-ops') and sample = true)"
+      delete: "(coalesce(sample, false) = false and (owner_id = current_user_id() or created_by = current_user_id())) or (has_group('sales-ops') and sample = true)"
+
+queries:
+  - id: list_items
+    description: List work items with owner, status and due date.
+    sql: |
+      select i.id, i.title, i.notes, i.status, i.priority, i.owner_id, i.created_by,
+             coalesce(u.name, i.owner_display_name) as owner,
+             i.owner_display_name, i.due, i.updated_at, i.sample
+      from items i
+      left join flutics_users u on u.id = i.owner_id
+      order by i.status = 'done', i.due nulls last, i.updated_at desc
+      limit 200
+    rate_limit: 120/min
+
+  - id: item_summary
+    description: Count open, overdue, due this week, done this week and done items.
+    sql: |
+      select count(*) filter (where i.status in ('open', 'in_progress'))::int as open,
+             count(*) filter (where i.status in ('open', 'in_progress')
+               and i.due is not null and i.due < current_date)::int as overdue,
+             count(*) filter (where i.status in ('open', 'in_progress')
+               and i.due is not null and i.due >= current_date
+               and i.due < current_date + 7)::int as due_this_week,
+             count(*) filter (where i.status = 'done'
+               and i.updated_at >= date_trunc('week', now()))::int as done_this_week,
+             count(*) filter (where i.status = 'done')::int as done
+      from items i
+      order by 1
+    rate_limit: 120/min
+
+  - id: session_caps
+    description: Caller identity and whether sample data may be loaded.
+    sql: |
+      select has_group('sales-ops') as can_manage_samples,
+             current_user_id() as user_id
+      order by 1
+    rate_limit: 120/min
+
+  - id: workspace_users
+    description: Workspace members for assignment.
+    sql: |
+      select u.id, u.name
+      from flutics_users u
+      order by u.name
+      limit 200
+    rate_limit: 120/min
+
+actions:
+  - id: create_item
+    description: Create a work item assigned to you.
+    kind: insert_data
+    table: items
+    args:
+      title:    {}
+      notes:    { optional: true }
+      status:   { optional: true }
+      priority: { optional: true }
+      due:      { optional: true }
+    rate_limit: 30/min
+
+  - id: update_item
+    description: Update a work item you own or created (the creator may reassign it).
+    kind: merge_data
+    table: items
+    args:
+      id:       {}
+      title:    { optional: true }
+      notes:    { optional: true }
+      status:   { optional: true }
+      priority: { optional: true }
+      due:      { optional: true }
+      owner_id: { optional: true }
+    rate_limit: 60/min
+
+  - id: delete_item
+    description: Delete a work item you own or created.
+    kind: delete_data
+    table: items
+    args:
+      id: {}
+    rate_limit: 20/min
+
+  # Only sales-ops; called by sample.ts.
+  - id: add_sample_item
+    description: Insert one demo work item.
+    kind: transaction
+    require: sales-ops
+    args:
+      title:              { type: text, required: true, max_length: 200 }
+      notes:              { type: text, optional: true, max_length: 4000 }
+      status:             { type: enum, ref: items.status, optional: true }
+      priority:           { type: enum, ref: items.priority, optional: true }
+      due:                { type: date, optional: true }
+      owner_display_name: { type: text, max_length: 80, required: true }
+    mutations:
+      - kind: insert
+        table: items
+        args:
+          title: ":title"
+          notes: ":notes"
+          status: ":status"
+          priority: ":priority"
+          due: ":due"
+          sample: true
+          owner_id: null
+          owner_display_name: ":owner_display_name"
+    rate_limit: 120/min
+
+  - id: remove_sample_data
+    description: Remove all demo work items.
+    kind: transaction
+    require: sales-ops
+    mutations:
+      - kind: delete
+        table: items
+        where: "sample = true"
+    rate_limit: 10/min

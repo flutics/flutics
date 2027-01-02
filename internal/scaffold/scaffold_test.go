@@ -54,7 +54,7 @@ func TestScaffoldDefaultMainPatterns(t *testing.T) {
 		t.Fatal(err)
 	}
 	main := files["src/main.tsx"]
-	for _, needle := range []string{"Drawer", "Segmented", "Statistic", "theme.useToken", "list_items"} {
+	for _, needle := range []string{"Table", "theme.useToken", "list_items", "item_summary"} {
 		if !strings.Contains(main, needle) {
 			t.Fatalf("main.tsx should include %q", needle)
 		}

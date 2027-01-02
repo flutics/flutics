@@ -9,7 +9,7 @@ body.dark{background:#0d0f12}
 a{color:inherit;text-decoration:none}
 body, .mk{
   --bg:#ffffff; --bg2:#f7f8fa; --bg3:#f1f3f5; --panel:#ffffff; --bd:#e6e8eb; --bd2:#eef0f2;
-  --tx:#111827; --tx2:#4b5563; --tx3:#667085; --ac:#059669; --ac2:#047857; --acs:#e9f8f1; --acbd:#b5e8d2;
+  --tx:#111827; --tx2:#4b5563; --tx3:#667085; --ac:#047857; --ac2:#065f46; --acs:#e9f8f1; --acbd:#b5e8d2;
   --hover:#f3f4f6; --sel:#eef1f4; --shadow:0 1px 2px rgba(16,24,40,.04),0 8px 24px rgba(16,24,40,.08);
   --red:#dc2626; --reds:#fef2f2; --amb:#b45309; --ambs:#fffbeb; --blu:#2563eb; --blus:#eff6ff; --pur:#7c3aed; --purs:#f5f3ff;
 }

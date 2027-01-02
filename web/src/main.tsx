@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { centralLoginActive, loadCentralLoginConfig, loginHref, postLoginDestination, safeRedirectPath } from './redirect';
 import { pickWorkspace } from './workspace';
-import { ConfigProvider, theme as antTheme } from 'antd';
+import { ConfigProvider } from 'antd';
 import { get, setCSRF } from './api';
 import { Shell, resolveTheme, type Me } from './shell';
 import { Login } from './pages/login';
@@ -32,6 +32,7 @@ import { useShell } from './shell';
 import { type Branding, resolvedPrimary } from './branding';
 import { applyLocale } from './i18n';
 import { browserLanguages, resolveLocale } from './locale';
+import { fluticsThemeConfig } from '../toolchain/fluticsTheme.js';
 import './styles.css';
 
 function Guard({ perm, children }: { perm: string; children: ReactNode }) {
@@ -47,31 +48,8 @@ function ConnectionsRedirect() {
   return <Navigate to={path('settings/connections')} replace />;
 }
 
-const FONT = 'ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif';
-
 function antdTheme(mode: 'light' | 'dark', branding?: Branding) {
-  const dark = mode === 'dark';
-  const primary = resolvedPrimary(branding, dark);
-  return {
-    algorithm: dark ? antTheme.darkAlgorithm : antTheme.defaultAlgorithm,
-    token: {
-      colorPrimary: primary,
-      colorInfo: primary,
-      colorLink: primary,
-      colorBgContainer: dark ? '#14171b' : '#ffffff',
-      colorBgElevated: dark ? '#14171b' : '#ffffff',
-      colorBorder: dark ? '#23272e' : '#e6e8eb',
-      colorBorderSecondary: dark ? '#1c1f25' : '#eef0f2',
-      colorText: dark ? '#e7e9ec' : '#111827',
-      colorTextSecondary: dark ? '#a3a9b3' : '#4b5563',
-      colorTextTertiary: dark ? '#6b7280' : '#8a94a3',
-      colorTextLightSolid: dark ? '#04140e' : '#ffffff',
-      fontFamily: FONT,
-      fontSize: 13,
-      borderRadius: 7,
-      controlHeight: 30,
-    },
-  };
+  return fluticsThemeConfig({ dark: mode === 'dark', primary: resolvedPrimary(branding, mode === 'dark') });
 }
 
 function ExternalLoginRedirect({ from }: { from: string }) {
