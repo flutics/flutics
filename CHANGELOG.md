@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Changed
+- **Server:** only 2 to 4 password hashes or checks run at once, depending on the container memory. Other sign-ins and password changes wait up to 3 seconds, then get 503 `overloaded` with `Retry-After`.
+
 ### Fixed
 - **Server:** memory no longer grows with every app reload.
 

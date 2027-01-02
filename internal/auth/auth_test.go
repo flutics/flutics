@@ -1,16 +1,23 @@
 package auth
 
-import "testing"
+import (
+	"context"
+	"testing"
+)
 
 func TestPassword(t *testing.T) {
-	h, err := HashPassword("correct horse")
+	ctx := context.Background()
+	h, err := HashPassword(ctx, "correct horse")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !VerifyPassword(h, "correct horse") || VerifyPassword(h, "wrong horse") {
-		t.Fatal("verify mismatch")
+	if ok, err := VerifyPassword(ctx, h, "correct horse"); err != nil || !ok {
+		t.Fatalf("right password: ok=%v err=%v", ok, err)
 	}
-	if _, err := HashPassword("short"); err == nil {
+	if ok, err := VerifyPassword(ctx, h, "wrong horse"); err != nil || ok {
+		t.Fatalf("wrong password: ok=%v err=%v", ok, err)
+	}
+	if _, err := HashPassword(ctx, "short"); err == nil {
 		t.Fatal("short passwords must be rejected")
 	}
 }

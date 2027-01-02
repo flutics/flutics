@@ -110,9 +110,9 @@ func (s *Service) CreateUser(ctx context.Context, orgID, email, name, password, 
 	}
 	var hash *string
 	if password != "" {
-		h, err := auth.HashPassword(password)
+		h, err := auth.HashPassword(ctx, password)
 		if err != nil {
-			return nil, errf(400, "%v", err)
+			return nil, PasswordError(err)
 		}
 		hash = &h
 	}
@@ -128,9 +128,9 @@ func (s *Service) CreateUser(ctx context.Context, orgID, email, name, password, 
 }
 
 func (s *Service) SetPassword(ctx context.Context, userID, password string) error {
-	h, err := auth.HashPassword(password)
+	h, err := auth.HashPassword(ctx, password)
 	if err != nil {
-		return errf(400, "%v", err)
+		return PasswordError(err)
 	}
 	_, err = s.DB.Exec(ctx, `update flutics.users set password_hash = $2 where id = $1`, userID, h)
 	return err
