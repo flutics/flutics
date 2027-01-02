@@ -143,7 +143,9 @@ Steady load for **60+ minutes** with **100** realtime streams held open (reconne
 
 Builds `cmd/flutics-server` with `-tags loadtest` only for this harness: loopback `net/http/pprof` and `/loadtest/stats` when `FLUTICS_LOADTEST_PPROF` is set (not present in normal release binaries). Profiles: heap after GC at warmup (~5 minutes, or one tenth of the run if shorter) and at the end while k6 and streams still run, plus `heap-diff-top.txt` from `go tool pprof -top -diff_base`.
 
-Once per minute while the soak runs, `soak.csv` in the run dir gets one line: elapsed seconds, `VmRSS`, `RssAnon`, heap in use, heap live after GC, goroutines, open file descriptors, Postgres backends (empty fields when a value is unavailable). Heap columns come from `GET /loadtest/stats`, which runs a full garbage collection on each request so the live-heap number is comparable minute to minute.
+Once per minute while the soak runs, `soak.csv` in the run dir gets one line: elapsed seconds, `VmRSS` and `RssAnon` in **kilobytes**, `heap_inuse_bytes` and `heap_live_gc_bytes` in **bytes**, goroutines, open file descriptors, Postgres backends (empty fields when a value is unavailable). Heap columns come from `GET /loadtest/stats`, which runs a full garbage collection on each request so the live-heap number is comparable minute to minute.
+
+When `RT_SECONDS` is longer than four minutes (native soak and Docker `run-benchmark.sh`), the realtime harness sets `RT_TOKEN_REFRESH_SEC=240` so each stream reconnects before the five-minute app token expires.
 
 ```bash
 export K6_BIN=/path/to/k6

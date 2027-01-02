@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- **Ops:** soak mode for the native load test.
+
 ## 1.18.0 — 2027-01-02
 
 ### Changed

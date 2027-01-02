@@ -66,8 +66,10 @@ if [ "$RT_CONNECTIONS" != 0 ]; then
   echo "== realtime clients (RT_CONNECTIONS=$RT_CONNECTIONS)"
   : >"$RT_LOG"
   RT_SECONDS=${RT_SECONDS:-540}
+  rt_extra=()
+  [ "$RT_SECONDS" -gt 240 ] && rt_extra=(RT_TOKEN_REFRESH_SEC=240)
   LOADTEST_PASSWORD="$("$ROOT/scripts/load-password.sh")" \
-    RT_CONNECTIONS="$RT_CONNECTIONS" RT_SECONDS="$RT_SECONDS" \
+    RT_CONNECTIONS="$RT_CONNECTIONS" RT_SECONDS="$RT_SECONDS" "${rt_extra[@]}" \
     FLUTICS_PORT=8080 FLUTICS_PUBLIC_URL="${FLUTICS_PUBLIC_URL:-http://cells.test:8080}" \
     node "$ROOT/scripts/realtime-clients.mjs" >>"$RT_LOG" 2>&1 &
   RT_PID=$!

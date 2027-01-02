@@ -8,6 +8,7 @@ SOAK_MODE=0
 if [ -n "$SOAK_MINUTES" ]; then
   case "$SOAK_MINUTES" in
     *[!0-9]*|'') echo "run-native: SOAK_MINUTES must be a positive integer" >&2; exit 2 ;;
+    0*) echo "run-native: SOAK_MINUTES must not have a leading zero" >&2; exit 2 ;;
   esac
   [ "$SOAK_MINUTES" -gt 0 ] || { echo "run-native: SOAK_MINUTES must be > 0" >&2; exit 2; }
   [ "$#" -eq 1 ] || { echo "usage: SOAK_MINUTES=N run-native.sh <rt_connections>" >&2; exit 2; }
@@ -249,19 +250,26 @@ soak_csv_line() {
   local elapsed=$1
   local rss="" rssanon="" fds="" pool="" heap_in="" heap_live="" gor=""
   if [ -r "/proc/$SRV_PID/status" ]; then
-    rss=$(awk '/VmRSS/ {print $2; exit}' "/proc/$SRV_PID/status")
-    rssanon=$(awk '/RssAnon/ {print $2; exit}' "/proc/$SRV_PID/status")
+    rss=$(awk '/VmRSS/ {print $2; exit}' "/proc/$SRV_PID/status" 2>/dev/null || true)
+    rssanon=$(awk '/RssAnon/ {print $2; exit}' "/proc/$SRV_PID/status" 2>/dev/null || true)
   fi
   if [ -d "/proc/$SRV_PID/fd" ]; then
-    fds=$(ls "/proc/$SRV_PID/fd" 2>/dev/null | wc -l)
+    fds=$(ls "/proc/$SRV_PID/fd" 2>/dev/null | wc -l || true)
   fi
   pool=$($PSQL_Q -tA -c "select count(*) from pg_stat_activity where datname='flutics';" 2>/dev/null || true)
-  local stats
+  local stats heap_fields
   stats=$(curl -sf -m3 "http://127.0.0.1:$PPROF/loadtest/stats" 2>/dev/null || true)
-  if [ -n "$stats" ]; then
-    heap_in=$(printf '%s' "$stats" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["heap_inuse"])')
-    heap_live=$(printf '%s' "$stats" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["heap_live_gc"])')
-    gor=$(printf '%s' "$stats" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["goroutines"])')
+  heap_fields=$(printf '%s' "$stats" | python3 -c 'import json,sys
+s=sys.stdin.read().strip()
+if s:
+  try:
+    d=json.loads(s)
+    print(d.get("heap_inuse",""), d.get("heap_live_gc",""), d.get("goroutines",""), sep="\t")
+  except (json.JSONDecodeError,TypeError,ValueError):
+    pass
+' 2>/dev/null || true)
+  if [ -n "$heap_fields" ]; then
+    IFS=$'\t' read -r heap_in heap_live gor <<<"$heap_fields"
   fi
   {
     printf '%s' "$elapsed"
@@ -276,8 +284,48 @@ soak_monitor() {
   while kill -0 "$SRV_PID" 2>/dev/null; do
     sleep 60
     [ -n "${SOAK_START:-}" ] || continue
-    soak_csv_line "$((SECONDS - SOAK_START))"
+    soak_csv_line "$((SECONDS - SOAK_START))" || true
   done
+}
+
+soak_sleep_watch() {
+  local total=$1
+  local left=$total reason
+  while [ "$left" -gt 0 ]; do
+    local chunk=5
+    [ "$left" -lt "$chunk" ] && chunk=$left
+    sleep "$chunk"
+    left=$((left - chunk))
+    if ! server_alive; then
+      reason="server stopped"
+      break
+    fi
+    if [ -n "${k6_pid:-}" ] && ! kill -0 "$k6_pid" 2>/dev/null; then
+      reason="k6 exited"
+      break
+    fi
+    if [ -n "${rt_pid:-}" ] && ! kill -0 "$rt_pid" 2>/dev/null; then
+      reason="realtime clients exited"
+      break
+    fi
+  done
+  if [ -n "${reason:-}" ]; then
+    echo "run-native: soak stopping early ($reason)" >&2
+    return 1
+  fi
+  return 0
+}
+
+soak_rt_summary_bad() {
+  local log=$1 line refused dropped
+  [ -f "$log" ] || return 1
+  line=$(grep -E 'opened=.*refused=.*dropped_early=' "$log" | tail -1 || true)
+  [ -n "$line" ] || return 1
+  refused=$(printf '%s' "$line" | sed -n 's/.*refused=\([^ ]*\).*/\1/p')
+  dropped=$(printf '%s' "$line" | sed -n 's/.*dropped_early=\([0-9]*\).*/\1/p')
+  [ "${dropped:-0}" != 0 ] && return 0
+  [ -n "$refused" ] && [ "$refused" != "0" ] && return 0
+  return 1
 }
 
 run_soak() {
@@ -298,7 +346,7 @@ run_soak() {
     exit 1
   fi
 
-  echo "seconds,vmrss_kb,rssanon_kb,heap_inuse,heap_live_gc,goroutines,open_fds,db_backends" >"$RUN_DIR/soak.csv"
+  echo "seconds,vmrss_kb,rssanon_kb,heap_inuse_bytes,heap_live_gc_bytes,goroutines,open_fds,db_backends" >"$RUN_DIR/soak.csv"
 
   if [ "$rt" != 0 ]; then
     RT_SECONDS="$soak_sec" RT_RAMP_SECONDS=10 RT_TOKEN_REFRESH_SEC=240 RT_CONNECTIONS="$rt" \
@@ -324,47 +372,58 @@ run_soak() {
     "$ROOT/k6/scenario.js" >"$sum" 2>&1 &
   k6_pid=$!
 
-  sleep "$warmup_sec"
+  local soak_early=0
+  soak_sleep_watch "$warmup_sec" || soak_early=1
   echo "== soak heap profile (warmup, load running)"
-  soak_take_heap warmup
+  soak_take_heap warmup || true
 
   local end_heap_at=$((SOAK_START + soak_sec - 20))
-  local now=$SECONDS
-  if [ "$end_heap_at" -gt "$now" ]; then
-    sleep $((end_heap_at - now))
+  local wait_main=$((end_heap_at - SECONDS))
+  [ "$wait_main" -lt 0 ] && wait_main=0
+  if [ "$soak_early" -eq 0 ] && [ "$wait_main" -gt 0 ]; then
+    soak_sleep_watch "$wait_main" || soak_early=1
   fi
   echo "== soak heap profile (end, load running)"
-  soak_take_heap end
+  soak_take_heap end || true
 
-  local k6_st=0
-  wait "$k6_pid" || k6_st=$?
+  local k6_st=0 rt_st=0 exit_st=0
+  set +e
+  wait "$k6_pid"
+  k6_st=$?
   k6_pid=
-
-  if [ -n "$rt_pid" ]; then
-    wait "$rt_pid"
+  if [ -n "${rt_pid:-}" ]; then
+    wait "$rt_pid" || rt_st=$?
     rt_pid=
   fi
-
   kill "$monitor_pid" 2>/dev/null || true
   monitor_pid=
-  soak_csv_line "$((SECONDS - SOAK_START))"
-
-  if ! server_alive; then
-    echo "run-native: server died during soak"
-    exit 1
-  fi
+  soak_csv_line "$((SECONDS - SOAK_START))" || true
 
   echo "== heap pprof top diff (end vs warmup)"
   go tool pprof -top -diff_base="$RUN_DIR/heap-warmup.pb.gz" "$RUN_DIR/heap-end.pb.gz" \
     >"$RUN_DIR/heap-diff-top.txt" 2>&1 || true
   cat "$RUN_DIR/heap-diff-top.txt"
 
-  print_diag "post-soak"
+  if server_alive; then
+    print_diag "post-soak"
+  else
+    echo "== post-soak: server not running"
+  fi
+  if [ -f "$rtlog" ]; then
+    sed -n '/== realtime clients summary ==/,$p' "$rtlog" || true
+  fi
   echo "== soak artifacts: $RUN_DIR/soak.csv $sum $rtlog heap-*.pb.gz heap-diff-top.txt"
 
-  if [ "$k6_st" -ne 0 ]; then
-    echo "run-native: k6 exited $k6_st" >&2
-    exit "$k6_st"
+  [ "$soak_early" -ne 0 ] && exit_st=1
+  [ "$k6_st" -ne 0 ] && exit_st=1
+  [ "$rt_st" -ne 0 ] && exit_st=1
+  if [ "$rt" != 0 ] && soak_rt_summary_bad "$rtlog"; then
+    echo "run-native: realtime summary shows refused or dropped_early streams" >&2
+    exit_st=1
+  fi
+  set -e
+  if [ "$exit_st" -ne 0 ]; then
+    exit "$exit_st"
   fi
 }
 
